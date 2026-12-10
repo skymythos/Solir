@@ -19,7 +19,8 @@ Never fake a privileged native capability on a host that does not possess it, an
 * `@solir/native-spec` puts all 16 universal native primitives in `NativeBaseModules` (`cache`, `storage`, `hostUI`, `link`, `secureStorage`, `trust` — required on every Desktop & Mobile shell) and isolates desktop-only folder pickers in `desktop: { file? }` (2 methods).
 * **Zero Standalone Browser Web**: Production `@solir/canvas` fails closed outside a native host; `vite dev` uses a tree-shaken dev-only preview host (`@solir/dev-host-modules`, 0 bytes in prod).
 * **Mobile (iOS / Android)** exposes all 16 `NativeBaseModules` with `desktop: {}` — zero desktop-only `file.*` stubs.
-* **Desktop (macOS / Tauri)** exposes all 18 methods (`NativeBaseModules` + `desktop.file`) with real OS implementations.
+* **Desktop (`apps/electron` primary Chromium shell; legacy `apps/macos` / `apps/desktop` kept compiling until retired)** exposes all 21 desktop methods (`NativeBaseModules` + desktop capabilities) with real OS implementations (`safeStorage`/Keychain, `systemPreferences.promptTouchID`, native menus, `vibrancy`/`hiddenInset`, `acceptFirstMouse`).
+* **Electron Lightweight Budget**: Zero Node backend workers (Go `solird` owns all state/sandbox/git/indexing), single main Renderer process, lazy `WebContentsView` browser guests (0 extra processes until a browser tab opens), and arch-specific `arm64` + en/zh-CN pruned builds.
 * In `@solir/stave`, controllers consume `ctx.native.secureStorage` and `ctx.native.trust` unconditionally, and check optional `ctx.native.desktop.file` cleanly for mobile compatibility.
 
 ### P2. Single-Custodian Secrets & Fail-Closed Trust Boundaries
@@ -30,15 +31,17 @@ Security boundaries are physical and unconditional — never guarded by `if (isD
 
 ### P3. Microkernel Unification & Single-Channel Native Bridge
 Keep the control plane narrow, binary, and single-source-of-truth.
-* One wire protocol: Protobuf v3 under `proto/solir/clef/v1/` over 5-byte binary frames (`internal/bus`, `packages/protocol`). Never add an HTTP server or ad-hoc REST JSON glue endpoints to `solird`.
-* One macOS WebView bridge channel: `WKScriptMessageHandler("solirBridge")` multiplexing `link`, `native`, and `component` envelopes. Never register extra parallel `WKScriptMessageHandler` names.
-* Strictly zero HTTP/WS TCP ports in `solird`: `solird --socket <0600-uds> --handshake-stdin` + `solir://app/*` custom scheme serving bundled `@solir/canvas` assets.
+* One wire protocol: Protobuf v3 under `proto/solir/clef/v1/` over 5-byte binary frames (`internal/bus`, `packages/protocol`), including `FrameKindPTYChunk (0x31)` for interactive terminals. Never add an HTTP server or ad-hoc REST JSON glue endpoints to `solird` or Electron main.
+* Single host bridge channel (`solirBridge` in Electron preload / macOS `WKScriptMessageHandler`) with 16ms coalesced `projection.patch` and batched `link` frames; zero duplicate host-side tab/UI state stores (`@solir/stave` + `solird` are the sole source of truth).
+* Strictly zero HTTP/WS TCP ports in `solird` and desktop shell: `solird --socket <0600-uds> --handshake-stdin` + `solir://` custom protocol serving bundled `@solir/canvas` assets.
 
-### P4. Dual-Boundary Sandbox & Opt-In Discovery
+### P4. Dual-Boundary Sandbox, Opt-In Discovery & Dual-Lane PTY/Browser
 Respect user consent and isolate agent runtime artifacts from host identity.
-* **Zero silent scanning**: `DiscoveryAccess` defaults to `false`; never scan `PATH` or host auth files before explicit opt-in.
+* **Zero silent scanning**: `DiscoveryAccess` defaults to `false`; all host scanners MUST require a compile-time `sandbox.DiscoveryGrant` capability token before scanning `PATH` or host auth/config files.
 * **Immutable protected paths**: `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, `~/Desktop`, `~/Documents`, `~/Downloads`, `.env`, and key files are permanently blocked (lexical + `EvalSymlinks` + raw control-char validation).
 * **Live egress elevation**: Unknown outbound domains pause cleanly in `NetworkProxy` for live `APPROVAL_REQUEST` (`ONCE` / `PROJECT` / `DENY`).
+* **Dual-Lane Interactive Terminal**: Agent execution is 100% P4-sandboxed. User interactive terminals run via `solird` UDS `0x31` (`PTY_PROFILE_SANDBOXED` default with Seatbelt/bwrap + `ProtectedPaths` + sandbox Auto-allow; explicit `TrustLocalHostOnly` `PTY_PROFILE_HOST_SHELL` visibly badged and physically invisible/unwritable to agents).
+* **Hardened Partitioned Embedded Browser**: Regular user browsing uses isolated named partition (`persist:solir-browser`); sandbox/cloud previews use non-persistent partitions cleared on close; guest views enforce `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, default-deny permissions; agent `CLEF_OP_BROWSER_ACTION` requires explicit authorization + `NetworkProxy` / loopback guardrails + live agent-active banner.
 
 ### P5. Zero Hollowing & Clean Cut (No Backward-Compat Cruft)
 When redesigning a contract, cut cleanly and wire 100% of it end-to-end.
@@ -58,6 +61,7 @@ Ask these 6 questions against your diff before running final gates:
 4. **Did I leave any dead method, dead fallback, or unused parameter behind?** If yes, delete it now.
 5. **Can any invariant I just explained in prose be enforced by a type, `solir-go-guard.go`, `check-native-spec.mjs`, or `.tla` instead?** If yes, encode it there.
 6. **Did I prove it live with `verify-solir` (not just unit tests)?** If it touches runtime/bridge/sandbox/trust, run `verify-solir` and cite the evidence run ID.
+7. **Did I satisfy code-taste & formal hygiene?** Zero unauthorized CJK, zero prose comments, zero runtime ternaries, L0-only input parsing, and `make check-formal` green (0 `sorry`, 0 TLC errors) whenever protocol/trust/sandbox/PTY/i18n changed.
 
 ## 3. Compounding Taste via `/learn` (Poteto Pyramid Escalation)
 
