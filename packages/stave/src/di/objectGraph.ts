@@ -25,6 +25,8 @@ import { createSessionHandlers } from "../controllers/sessionController";
 import { SyncCoordinator } from "../controllers/syncController";
 import { createToolsHandlers } from "../controllers/toolsController";
 import { createUIHandlers } from "../controllers/uiController";
+import { createWorkspaceTabHandlers } from "../controllers/workspaceTabsController";
+import { createWorktreeHandlers } from "../controllers/worktreeController";
 import {
   createIntentDispatcher,
   type IntentDispatcher,
@@ -129,6 +131,8 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     ...createSandboxHandlers(ctx),
     ...createSecretsHandlers(ctx),
     ...createToolsHandlers(ctx),
+    ...createWorkspaceTabHandlers(ctx),
+    ...createWorktreeHandlers(ctx),
     ...ptyController.handlers,
     ...browserController.handlers,
   };

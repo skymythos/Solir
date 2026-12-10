@@ -88,6 +88,7 @@ type Gateway struct {
 	sessionsMeta         map[string]*clefpb.Session
 	workspaceTabs        []*clefpb.WorkspaceTab
 	activeWorkspaceTabID string
+	workspaceLayoutMode  string
 	profiles             map[string]*clefpb.AgentProfile
 	automations          map[string]*clefpb.Automation
 	approvals            map[string]*clefpb.ApprovalRecord
@@ -107,21 +108,22 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		cfg.Loop = supervisor.NewSessionLoop()
 	}
 	g := &Gateway{
-		cfg:            cfg,
-		scrubber:       NewSecretScrubber(),
-		secrets:        NewRuntimeSecretStore(),
-		idem:           NewIdempotencyStore(512),
-		handlers:       make(map[clefpb.ClefOp]opHandler),
-		permissionMode: clefpb.PermissionMode_PERMISSION_MODE_STANDARD,
-		locale:         "en-US",
-		projectsMeta:   make(map[string]*clefpb.Project),
-		sessionsMeta:   make(map[string]*clefpb.Session),
-		profiles:       defaultAgentProfiles(),
-		automations:    make(map[string]*clefpb.Automation),
-		approvals:      make(map[string]*clefpb.ApprovalRecord),
-		maasProviders:  make(map[string]*maas.MaasProvider),
-		maasRouting:    defaultMaasRouting(),
-		peers:          make(map[*peerConn]struct{}),
+		cfg:                 cfg,
+		scrubber:            NewSecretScrubber(),
+		secrets:             NewRuntimeSecretStore(),
+		idem:                NewIdempotencyStore(512),
+		handlers:            make(map[clefpb.ClefOp]opHandler),
+		permissionMode:      clefpb.PermissionMode_PERMISSION_MODE_STANDARD,
+		locale:              "en-US",
+		projectsMeta:        make(map[string]*clefpb.Project),
+		sessionsMeta:        make(map[string]*clefpb.Session),
+		workspaceLayoutMode: "chat",
+		profiles:            defaultAgentProfiles(),
+		automations:         make(map[string]*clefpb.Automation),
+		approvals:           make(map[string]*clefpb.ApprovalRecord),
+		maasProviders:       make(map[string]*maas.MaasProvider),
+		maasRouting:         defaultMaasRouting(),
+		peers:               make(map[*peerConn]struct{}),
 	}
 	g.loadPersistedState()
 	proxy, err := sandbox.StartNetworkProxy(cfg.Policy, g.handleDomainElevation)

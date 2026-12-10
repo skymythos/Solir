@@ -140,7 +140,13 @@ export type HostMenuAction =
   | "command-palette"
   | "new-thread"
   | "new-terminal"
+  | "toggle-terminal"
   | "toggle-browser"
+  | "cycle-layout"
+  | "reopen-closed-tab"
+  | "open-review"
+  | "mode-chat"
+  | "mode-code"
   | "open-settings"
   | "reload-view";
 

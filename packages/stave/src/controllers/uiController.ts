@@ -1,6 +1,11 @@
 import { LOCALE_STORAGE_KEY, resolveLocale } from "@solir/i18n";
 import { ClefOp, LocaleSettingsSchema } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import {
+  createAdeNavigationHandlers,
+  resolveNextLayoutForToggle,
+  type AdeNavigationHandlers,
+} from "./adeNavigationHelpers";
 import { isSessionCliLocked, resolveCliSelection, resolveEffortForModel } from "./cliSelection";
 import type { ControllerContext } from "./types";
 
@@ -51,7 +56,8 @@ type UIHandlers = Pick<
   | "ui.copyText"
   | "ui.notify"
   | "cache.evict"
->;
+> &
+  AdeNavigationHandlers;
 
 function withLockedSession(
   locks: Readonly<Record<string, true>>,
@@ -78,6 +84,28 @@ function handleSetModel(ctx: ControllerContext, model: string): void {
   ctx.store.setState({ selectedModel: model, selectedEffort: nextEffort });
 }
 
+function handleSetTheme(ctx: ControllerContext, intent: ParsedIntentByKind<"ui.setTheme">): void {
+  ctx.native.hostUI.setColorScheme(intent.preference);
+  if (intent.preference === "system") {
+    ctx.native.storage.remove("color-scheme");
+  } else {
+    ctx.native.storage.setString("color-scheme", intent.preference);
+  }
+  ctx.store.setState({ themePreference: intent.preference });
+}
+
+async function handleCopyText(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"ui.copyText">
+): Promise<void> {
+  await ctx.native.hostUI.copyToClipboard(intent.text);
+  if (intent.label) {
+    ctx.showToast(`Copied ${intent.label}`);
+    return;
+  }
+  ctx.showToast("Copied to clipboard");
+}
+
 export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => void): UIHandlers {
   return {
     "nav.setTab": (intent) =>
@@ -100,13 +128,22 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
       ctx.store.setState((s) => ({ sidebarOpenDesktop: !s.sidebarOpenDesktop })),
     "ui.setMobileDrawer": (intent) => ctx.store.setState({ mobileDrawerOpen: intent.open }),
     "ui.toggleWorkbench": (intent) =>
+      ctx.store.setState((s) => {
+        const nextOpen = Boolean(intent.tab) || !s.workbenchOpen;
+        return {
+          workbenchOpen: nextOpen,
+          workbenchTab: intent.tab ?? s.workbenchTab,
+          workspaceLayoutMode: resolveNextLayoutForToggle(nextOpen, s.workspaceLayoutMode),
+          sideChatOpen: false,
+        };
+      }),
+    "ui.setWorkbenchTab": (intent) =>
       ctx.store.setState((s) => ({
-        workbenchOpen: Boolean(intent.tab) || !s.workbenchOpen,
-        workbenchTab: intent.tab ?? s.workbenchTab,
+        workbenchTab: intent.tab,
+        workbenchOpen: true,
+        workspaceLayoutMode: resolveNextLayoutForToggle(true, s.workspaceLayoutMode),
         sideChatOpen: false,
       })),
-    "ui.setWorkbenchTab": (intent) =>
-      ctx.store.setState({ workbenchTab: intent.tab, workbenchOpen: true, sideChatOpen: false }),
     "ui.toggleSideChat": () =>
       ctx.store.setState((s) => ({
         sideChatOpen: !s.sideChatOpen,
@@ -125,15 +162,7 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
         }
         return { settingsDialogOpen: false, activeTab: nextTab };
       }),
-    "ui.setTheme": (intent) => {
-      ctx.native.hostUI.setColorScheme(intent.preference);
-      if (intent.preference === "system") {
-        ctx.native.storage.remove("color-scheme");
-      } else {
-        ctx.native.storage.setString("color-scheme", intent.preference);
-      }
-      ctx.store.setState({ themePreference: intent.preference });
-    },
+    "ui.setTheme": (intent) => handleSetTheme(ctx, intent),
     "ui.setLocale": (intent) => applySetLocale(ctx, intent),
     "ui.setViewportClass": (intent) =>
       ctx.store.setState((s) => {
@@ -149,19 +178,13 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
       clearToastTimer();
       ctx.store.setState({ toastMessage: null });
     },
-    "ui.copyText": async (intent) => {
-      await ctx.native.hostUI.copyToClipboard(intent.text);
-      if (intent.label) {
-        ctx.showToast(`Copied ${intent.label}`);
-        return;
-      }
-      ctx.showToast("Copied to clipboard");
-    },
+    "ui.copyText": (intent) => handleCopyText(ctx, intent),
     "ui.notify": (intent) => {
       ctx.native.hostUI.notify(intent.title, intent.body);
     },
     "cache.evict": async (intent) => {
       await ctx.native.cache.evict(intent.handle);
     },
+    ...createAdeNavigationHandlers(ctx),
   };
 }

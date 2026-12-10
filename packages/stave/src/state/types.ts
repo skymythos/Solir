@@ -16,11 +16,14 @@ import type {
   StreamBlock,
   ToolEntrySummary,
   WorkspaceFileNode,
+  WorkspaceLayoutMode,
   WorkspaceProject,
   WorkspaceTabDescriptor,
+  WorktreeSummary,
 } from "@solir/protocol";
 import type { Capabilities, ComputerUseHostStatus, ThemePreference } from "@solir/native-spec";
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
+import type { AdeModeId, PinnedDestinationId } from "./adeModes";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
 export type WorkbenchTab = "files" | "diff" | "tasks" | "p2p" | "terminal" | "browser";
@@ -119,6 +122,16 @@ export interface StaveState {
   readonly replayPendingByTopic: Readonly<Record<number, true>>;
   readonly workspaceTabs: readonly WorkspaceTabDescriptor[];
   readonly activeWorkspaceTabId: string;
+  readonly workspaceLayoutMode: WorkspaceLayoutMode;
+  readonly fullComposerCollapsed: boolean;
+  readonly closedTabUndoStack: readonly WorkspaceTabDescriptor[];
+  readonly adeMode: AdeModeId;
+  readonly pinnedDestinations: readonly PinnedDestinationId[];
+  readonly activeDestination: PinnedDestinationId;
+  readonly reviewRailOpen: boolean;
+  readonly worktreesByProjectId: Readonly<Record<string, readonly WorktreeSummary[]>>;
+  readonly activeWorktreePathByProjectId: Readonly<Record<string, string>>;
+  readonly worktreeBusy: boolean;
 
   readonly blockIdsBySession: Readonly<Record<string, readonly string[]>>;
   readonly blocksById: Readonly<Record<string, StreamBlock>>;

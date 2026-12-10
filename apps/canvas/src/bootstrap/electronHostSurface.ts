@@ -52,12 +52,34 @@ function dispatchMenuAction(graph: StaveObjectGraph, action: string): void {
         void graph.dispatcher.dispatch({ kind: "pty.spawn", profile: "sandboxed" });
       }
     },
+    "toggle-terminal": () => {
+      if (state.workbenchOpen && state.workbenchTab === "terminal") {
+        void graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
+        return;
+      }
+      void graph.dispatcher.dispatch({ kind: "ui.setWorkbenchTab", tab: "terminal" });
+    },
     "toggle-browser": () => {
       if (state.workbenchOpen && state.workbenchTab === "browser") {
         void graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
         return;
       }
       void graph.dispatcher.dispatch({ kind: "ui.setWorkbenchTab", tab: "browser" });
+    },
+    "cycle-layout": () => {
+      void graph.dispatcher.dispatch({ kind: "workspace.cycleLayoutMode" });
+    },
+    "reopen-closed-tab": () => {
+      void graph.dispatcher.dispatch({ kind: "workspaceTab.undoClose" });
+    },
+    "open-review": () => {
+      void graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "review" });
+    },
+    "mode-chat": () => {
+      void graph.dispatcher.dispatch({ kind: "ade.setMode", mode: "chat" });
+    },
+    "mode-code": () => {
+      void graph.dispatcher.dispatch({ kind: "ade.setMode", mode: "code" });
     },
     "open-settings": () => {
       void graph.dispatcher.dispatch({ kind: "ui.setSettingsDialog", open: true });

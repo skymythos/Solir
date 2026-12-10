@@ -77,8 +77,7 @@ func CollectDiff(ctx context.Context, workDir string) (summary string, files []D
 	}
 
 	statusOut, _ := runGit(ctx, workDir, "status", "--porcelain")
-	numstatOut, _ := runGit(ctx, workDir, "diff", "--numstat")
-	patchOut, _ := runGit(ctx, workDir, "diff", "--no-ext-diff")
+	numstatOut, patchOut := collectGitDiffOutput(ctx, workDir)
 
 	statByFile := parseGitNumstat(numstatOut)
 	patchByFile := splitUnifiedDiff(patchOut)
@@ -86,6 +85,17 @@ func CollectDiff(ctx context.Context, workDir string) (summary string, files []D
 	files, seen := parseGitStatusFiles(workDir, statusOut, statByFile, patchByFile)
 	files = appendUnseenStatFiles(files, seen, statByFile, patchByFile)
 	return summarizeDiffFiles(files), files
+}
+
+func collectGitDiffOutput(ctx context.Context, workDir string) (string, string) {
+	if hasGitHEAD(ctx, workDir) {
+		numstatOut, _ := runGit(ctx, workDir, "diff", "HEAD", "--numstat")
+		patchOut, _ := runGit(ctx, workDir, "diff", "HEAD", "--no-ext-diff")
+		return numstatOut, patchOut
+	}
+	numstatOut, _ := runGit(ctx, workDir, "diff", "--numstat")
+	patchOut, _ := runGit(ctx, workDir, "diff", "--no-ext-diff")
+	return numstatOut, patchOut
 }
 
 func parseGitNumstat(numstatOut string) map[string][2]int {
@@ -117,10 +127,17 @@ func parseGitStatusFiles(workDir, statusOut string, statByFile map[string][2]int
 		counts := statByFile[path]
 		patch := patchByFile[path]
 		if patch == "" && code == "??" {
-			patch = readUntrackedPreview(filepath.Join(workDir, path))
-			if counts[0] == 0 && patch != "" {
-				counts[0] = strings.Count(patch, "\n") + 1
+			patch, addedLines := readUntrackedPreview(path, filepath.Join(workDir, path))
+			if counts[0] == 0 && addedLines > 0 {
+				counts[0] = addedLines
 			}
+			files = append(files, DiffFile{
+				Path:    path,
+				Added:   counts[0],
+				Deleted: counts[1],
+				Patch:   truncateString(patch, maxDiffBytes),
+			})
+			continue
 		}
 		files = append(files, DiffFile{
 			Path:    path,
@@ -227,6 +244,10 @@ func currentGitBranch(ctx context.Context, dir string) string {
 	return "main"
 }
 
+func RunGit(ctx context.Context, dir string, args ...string) (string, error) {
+	return runGit(ctx, dir, args...)
+}
+
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 	full := append([]string{"-C", dir}, args...)
 	out, err := exec.CommandContext(ctx, "git", full...).CombinedOutput()
@@ -255,28 +276,35 @@ func splitUnifiedDiff(raw string) map[string]string {
 	return out
 }
 
-func readUntrackedPreview(fullPath string) string {
+func readUntrackedPreview(relPath, fullPath string) (string, int) {
 	info, err := os.Lstat(fullPath)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || info.IsDir() || info.Size() > 128*1024 {
-		return ""
+		return "", 0
 	}
 	raw, err := os.ReadFile(fullPath)
 	if err != nil {
-		return ""
+		return "", 0
 	}
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	trimmed := strings.TrimRight(string(raw), "\n")
+	if trimmed == "" {
+		return "", 0
+	}
+	lines := strings.Split(trimmed, "\n")
+	shown := len(lines)
+	if shown > 120 {
+		shown = 120
+	}
 	var b strings.Builder
-	b.WriteString("+++ new file\n")
-	for i, l := range lines {
-		if i >= 120 {
-			b.WriteString("+... (truncated)\n")
-			break
-		}
+	fmt.Fprintf(&b, "diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n", relPath, relPath, relPath, shown)
+	for i := range shown {
 		b.WriteByte('+')
-		b.WriteString(l)
+		b.WriteString(lines[i])
 		b.WriteByte('\n')
 	}
-	return b.String()
+	if len(lines) > shown {
+		b.WriteString("+... (truncated)\n")
+	}
+	return b.String(), len(lines)
 }
 
 func slugify(s string) string {

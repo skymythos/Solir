@@ -1,6 +1,48 @@
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from "electron";
 import type { HostMenuAction, NativeContextMenuItem } from "../shared/bridgeContract";
 
+function buildViewSubmenu(
+  onAction: (action: HostMenuAction) => void
+): MenuItemConstructorOptions[] {
+  return [
+    {
+      label: "Command Palette",
+      accelerator: "CommandOrControl+K",
+      click: () => onAction("command-palette"),
+    },
+    {
+      label: "Cycle Layout",
+      accelerator: "CommandOrControl+Shift+B",
+      click: () => onAction("cycle-layout"),
+    },
+    {
+      label: "Toggle Terminal",
+      accelerator: "CommandOrControl+J",
+      click: () => onAction("toggle-terminal"),
+    },
+    {
+      label: "Toggle Embedded Browser",
+      accelerator: "CommandOrControl+Shift+E",
+      click: () => onAction("toggle-browser"),
+    },
+    {
+      label: "Review",
+      accelerator: "CommandOrControl+Shift+R",
+      click: () => onAction("open-review"),
+    },
+    { type: "separator" },
+    { label: "Chat Mode", accelerator: "Control+1", click: () => onAction("mode-chat") },
+    { label: "Code Mode", accelerator: "Control+2", click: () => onAction("mode-code") },
+    { type: "separator" },
+    {
+      label: "Reload View",
+      accelerator: "CommandOrControl+R",
+      click: () => onAction("reload-view"),
+    },
+    { role: "togglefullscreen" },
+  ];
+}
+
 export function installApplicationMenu(onAction: (action: HostMenuAction) => void): void {
   const template: MenuItemConstructorOptions[] = [];
 
@@ -41,6 +83,11 @@ export function installApplicationMenu(onAction: (action: HostMenuAction) => voi
           accelerator: "CommandOrControl+T",
           click: () => onAction("new-terminal"),
         },
+        {
+          label: "Reopen Closed Tab",
+          accelerator: "CommandOrControl+Shift+T",
+          click: () => onAction("reopen-closed-tab"),
+        },
         { type: "separator" },
         { role: "close" },
       ],
@@ -57,32 +104,8 @@ export function installApplicationMenu(onAction: (action: HostMenuAction) => voi
         { role: "selectAll" },
       ],
     },
-    {
-      label: "View",
-      submenu: [
-        {
-          label: "Command Palette",
-          accelerator: "CommandOrControl+K",
-          click: () => onAction("command-palette"),
-        },
-        {
-          label: "Toggle Embedded Browser",
-          accelerator: "CommandOrControl+Shift+B",
-          click: () => onAction("toggle-browser"),
-        },
-        { type: "separator" },
-        {
-          label: "Reload View",
-          accelerator: "CommandOrControl+R",
-          click: () => onAction("reload-view"),
-        },
-        { role: "togglefullscreen" },
-      ],
-    },
-    {
-      label: "Window",
-      submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "front" }],
-    }
+    { label: "View", submenu: buildViewSubmenu(onAction) },
+    { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "front" }] }
   );
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

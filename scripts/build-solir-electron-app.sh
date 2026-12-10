@@ -14,6 +14,64 @@ echo "[solir-electron] Building stripped arm64 solird daemon..."
 mkdir -p bin
 GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/solird ./cmd/solird
 
+ensure_electron_binary() {
+  local pkg_dir=""
+  if [[ -d "$ROOT_DIR/apps/electron/node_modules/electron" ]]; then
+    pkg_dir="$(cd "$ROOT_DIR/apps/electron/node_modules/electron" && pwd -P)"
+  else
+    local candidate
+    for candidate in "$ROOT_DIR"/node_modules/.pnpm/electron@*/node_modules/electron; do
+      if [[ -d "$candidate" ]]; then
+        pkg_dir="$candidate"
+        break
+      fi
+    done
+  fi
+  if [[ -z "$pkg_dir" ]]; then
+    return 0
+  fi
+  if [[ -d "$pkg_dir/dist/Electron.app" ]]; then
+    if [[ ! -f "$pkg_dir/path.txt" ]]; then
+      printf 'Electron.app/Contents/MacOS/Electron' > "$pkg_dir/path.txt"
+    fi
+    return 0
+  fi
+  if [[ "$(uname -s)" != "Darwin" ]] || [[ ! -x /usr/bin/unzip ]]; then
+    return 0
+  fi
+  local ver=""
+  if [[ -f "$pkg_dir/package.json" ]]; then
+    ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pkg_dir/package.json" | head -n 1)"
+  fi
+  local cached_zip=""
+  local zip_cand
+  if [[ -n "$ver" ]]; then
+    for zip_cand in "$HOME"/Library/Caches/electron/*/electron-v"$ver"-darwin-arm64.zip; do
+      if [[ -f "$zip_cand" ]]; then
+        cached_zip="$zip_cand"
+        break
+      fi
+    done
+  fi
+  if [[ -z "$cached_zip" ]]; then
+    for zip_cand in "$HOME"/Library/Caches/electron/*/electron-*-darwin-arm64.zip; do
+      if [[ -f "$zip_cand" ]]; then
+        cached_zip="$zip_cand"
+        break
+      fi
+    done
+  fi
+  if [[ -z "$cached_zip" ]]; then
+    return 0
+  fi
+  echo "[solir-electron] Unpacking cached Electron binary via /usr/bin/unzip from $cached_zip..."
+  mkdir -p "$pkg_dir/dist"
+  /usr/bin/unzip -q -o "$cached_zip" -d "$pkg_dir/dist"
+  printf 'Electron.app/Contents/MacOS/Electron' > "$pkg_dir/path.txt"
+}
+
+ensure_electron_binary
+
 ELECTRON_DIST="$ROOT_DIR/apps/electron/node_modules/electron/dist/Electron.app"
 if [[ ! -d "$ELECTRON_DIST" ]]; then
   echo "[solir-electron] ERROR: Electron.app not found at $ELECTRON_DIST" >&2

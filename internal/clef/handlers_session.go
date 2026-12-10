@@ -45,6 +45,7 @@ func (g *Gateway) registerAllHandlers() {
 
 	g.registerSandboxAndToolHandlers()
 	g.registerWorkspaceHandlers()
+	g.registerWorktreeHandlers()
 	g.registerMaasHandlers()
 	g.registerPTYHandlers()
 }
@@ -54,7 +55,7 @@ func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcReque
 }
 
 func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
-	mode, locale, prefSeq, sessions, profiles, approvals, tabs, activeTabID := g.snapshotBootstrapMeta()
+	mode, locale, prefSeq, sessions, profiles, approvals, tabs, activeTabID, layoutMode := g.snapshotBootstrapMeta()
 	sbPB, skillsPB, mcpsPB := g.buildBootstrapSandboxAndDiscovery()
 	rawTools, toolEntries := g.snapshotBootstrapTools()
 	daemonPub, epoch, topicSeqs := g.snapshotBootstrapRuntime()
@@ -81,6 +82,7 @@ func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
 		WorkspaceTabs:        tabs,
 		ActiveWorkspaceTabId: activeTabID,
 		TopicSeqs:            topicSeqs,
+		WorkspaceLayoutMode:  layoutMode,
 	}, nil
 }
 
@@ -93,6 +95,7 @@ func (g *Gateway) snapshotBootstrapMeta() (
 	approvals []*clefpb.ApprovalRecord,
 	tabs []*clefpb.WorkspaceTab,
 	activeTabID string,
+	layoutMode string,
 ) {
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
@@ -116,6 +119,7 @@ func (g *Gateway) snapshotBootstrapMeta() (
 		tabs = append(tabs, proto.Clone(t).(*clefpb.WorkspaceTab))
 	}
 	activeTabID = g.activeWorkspaceTabID
+	layoutMode = normalizeWorkspaceLayoutMode(g.workspaceLayoutMode)
 	return
 }
 
@@ -573,6 +577,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	if pid := strings.TrimSpace(sendReq.GetProjectId()); pid != "" {
 		workDir = g.ProjectDir(pid)
 	}
+	execGrants := g.grantsWithExplicitBinaryDir(snap.PathGrants, binPath, layout.Root)
 	prepared, err := g.cfg.Driver.Prepare(ctx, sandbox.ExecSpec{
 		SessionID:         sessionID,
 		ProfileID:         snap.ActiveProfileID,
@@ -583,7 +588,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		EnvUnset:          envUnset,
 		Layout:            layout,
 		UserHome:          g.cfg.UserHome,
-		Grants:            snap.PathGrants,
+		Grants:            execGrants,
 		ProxyURL:          g.ProxyURL(),
 		ComputerUseSocket: ep.SocketPath,
 		ComputerUseBinary: ep.BinaryPath,
@@ -850,9 +855,28 @@ func (g *Gateway) buildMaasBindingSpec(sandboxRoot, cliID, selectedModel string)
 	}
 }
 
+func (g *Gateway) grantsWithExplicitBinaryDir(base []sandbox.PathGrant, binPath, sandboxRoot string) []sandbox.PathGrant {
+	out := append([]sandbox.PathGrant(nil), base...)
+	binDir := filepath.Clean(filepath.Dir(strings.TrimSpace(binPath)))
+	if binDir == "" || binDir == "." || binDir == "/" {
+		return out
+	}
+	if strings.HasPrefix(binDir, filepath.Clean(sandboxRoot)) {
+		return out
+	}
+	if err := sandbox.ValidateGrantPath(binDir, g.cfg.UserHome); err != nil {
+		return out
+	}
+	return append(out, sandbox.PathGrant{
+		Path:   binDir,
+		Access: sandbox.AccessReadOnly,
+		Scope:  sandbox.ScopeOnce,
+	})
+}
+
 func (g *Gateway) resolveToolBinary(toolID string) string {
 	if g.cfg.Tools == nil {
-		return ""
+		return tools.ExplicitEnvToolPath(toolID, g.cfg.UserHome)
 	}
 	for _, entry := range g.cfg.Tools.List().Tools {
 		if entry.ID == toolID && entry.Installed {

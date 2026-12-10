@@ -1,4 +1,9 @@
-import type { MaasConnectorType, PtyProfileName } from "@solir/protocol";
+import type {
+  MaasConnectorType,
+  PtyProfileName,
+  WorkspaceLayoutMode,
+  WorkspaceTabDescriptor,
+} from "@solir/protocol";
 import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
 import type { NonBlankString, NonEmptyTrimmedString } from "./parsePrimitives";
 import type { AppIntent, IntentByKind } from "./types";
@@ -136,6 +141,57 @@ export type ParsedIntentOverrides = {
   readonly "browser.setBounds": {
     readonly kind: "browser.setBounds";
     readonly bounds: BrowserBoundsRect;
+  };
+  readonly "workspaceTab.upsert": {
+    readonly kind: "workspaceTab.upsert";
+    readonly tab: WorkspaceTabDescriptor;
+    readonly activate: boolean;
+    readonly layoutMode?: WorkspaceLayoutMode;
+  };
+  readonly "workspaceTab.close": {
+    readonly kind: "workspaceTab.close";
+    readonly tabId: NonEmptyTrimmedString;
+  };
+  readonly "workspaceTab.select": {
+    readonly kind: "workspaceTab.select";
+    readonly tabId: NonEmptyTrimmedString;
+    readonly layoutMode?: WorkspaceLayoutMode;
+  };
+  readonly "workspaceTab.promote": {
+    readonly kind: "workspaceTab.promote";
+    readonly tabId: NonEmptyTrimmedString;
+  };
+  readonly "workspaceTab.reorder": {
+    readonly kind: "workspaceTab.reorder";
+    readonly tabIds: readonly NonEmptyTrimmedString[];
+  };
+  readonly "worktree.list": {
+    readonly kind: "worktree.list";
+    readonly projectId: NonEmptyTrimmedString;
+  };
+  readonly "worktree.create": {
+    readonly kind: "worktree.create";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly name: NonEmptyTrimmedString;
+    readonly branch?: NonEmptyTrimmedString;
+    readonly baseRef?: NonEmptyTrimmedString;
+  };
+  readonly "worktree.delete": {
+    readonly kind: "worktree.delete";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly worktreeId?: NonEmptyTrimmedString;
+    readonly path?: NonEmptyTrimmedString;
+    readonly force: boolean;
+  };
+  readonly "worktree.select": {
+    readonly kind: "worktree.select";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly path: NonEmptyTrimmedString;
+  };
+  readonly "project.refreshDiff": {
+    readonly kind: "project.refreshDiff";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly sessionId?: NonEmptyTrimmedString;
   };
 };
 

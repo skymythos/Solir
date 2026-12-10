@@ -1,6 +1,7 @@
 // @solir/stave Intents — Exhaustive Compile-Time AppIntent Union (INV-04, INV-05, INV-09)
 import type { JsonObject } from "../types/json";
 import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
+import type { AdeAppIntent } from "./adeTypes";
 import type { MaasAppIntent } from "./maasTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
@@ -202,7 +203,8 @@ export type AppIntent =
     } & JsonObject)
   | MaasAppIntent
   | PtyAppIntent
-  | BrowserAppIntent;
+  | BrowserAppIntent
+  | AdeAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

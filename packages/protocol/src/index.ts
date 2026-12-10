@@ -101,6 +101,8 @@ export interface WorkspaceProject {
   readonly archived: boolean;
 }
 
+export type WorkspaceLayoutMode = "chat" | "split" | "full";
+
 export interface WorkspaceTabDescriptor {
   readonly id: string;
   readonly kind: string;
@@ -110,6 +112,18 @@ export interface WorkspaceTabDescriptor {
   readonly sessionId?: string;
   readonly pinned?: boolean;
   readonly order: number;
+  readonly isPreview?: boolean;
+  readonly openerTabId?: string;
+}
+
+export interface WorktreeSummary {
+  readonly id: string;
+  readonly projectId: string;
+  readonly path: string;
+  readonly branch: string;
+  readonly headSha: string;
+  readonly isMain: boolean;
+  readonly dirty: boolean;
 }
 
 export interface AgentProfileSummary {

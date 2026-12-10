@@ -18,6 +18,7 @@ import {
 import {
   assertInv08StateSafety,
   evictPassiveSessionBlocks,
+  parseWorkspaceLayoutMode,
   touchLruOrder,
   type AuthoritativeApprovalRecord,
   type StaveState,
@@ -121,11 +122,15 @@ function applyDiffUpdated(state: StaveState, delta: SyncDelta): Partial<StaveSta
   return { diffs: res.files.map(mapDiffFile) };
 }
 
-function applyWorkspaceTabsUpdated(_state: StaveState, delta: SyncDelta): Partial<StaveState> {
+function applyWorkspaceTabsUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const tabsState = fromBinary(WorkspaceTabsStateSchema, delta.payload);
+  const parsedMode = parseWorkspaceLayoutMode(tabsState.layoutMode);
+  const nextMode = parsedMode ?? state.workspaceLayoutMode;
   return {
     workspaceTabs: tabsState.tabs.map(mapWorkspaceTab),
     activeWorkspaceTabId: tabsState.activeTabId,
+    workspaceLayoutMode: nextMode,
+    workbenchOpen: nextMode !== "chat",
   };
 }
 

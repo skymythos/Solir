@@ -44,14 +44,16 @@ type persistedSessionRecord struct {
 }
 
 type persistedWorkspaceTabRecord struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Title     string `json:"title"`
-	TargetID  string `json:"targetId,omitempty"`
-	ProjectID string `json:"projectId,omitempty"`
-	SessionID string `json:"sessionId,omitempty"`
-	Pinned    bool   `json:"pinned,omitempty"`
-	Order     int32  `json:"order"`
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Title       string `json:"title"`
+	TargetID    string `json:"targetId,omitempty"`
+	ProjectID   string `json:"projectId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
+	Pinned      bool   `json:"pinned,omitempty"`
+	Order       int32  `json:"order"`
+	IsPreview   bool   `json:"isPreview,omitempty"`
+	OpenerTabID string `json:"openerTabId,omitempty"`
 }
 
 type persistedGatewayState struct {
@@ -63,6 +65,7 @@ type persistedGatewayState struct {
 	Sessions             []persistedSessionRecord         `json:"sessions,omitempty"`
 	WorkspaceTabs        []persistedWorkspaceTabRecord    `json:"workspaceTabs,omitempty"`
 	ActiveWorkspaceTabID string                           `json:"activeWorkspaceTabId,omitempty"`
+	WorkspaceLayoutMode  string                           `json:"workspaceLayoutMode,omitempty"`
 	MaasProviders        []*maas.MaasProvider             `json:"maasProviders,omitempty"`
 	MaasRouting          map[string]maas.CLIRoutingConfig `json:"maasRouting,omitempty"`
 }
@@ -127,7 +130,7 @@ func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 	}
 	g.restoreProjectsLocked(st.Projects)
 	g.restoreSessionsLocked(st.Sessions)
-	g.restoreWorkspaceTabsLocked(st.WorkspaceTabs, st.ActiveWorkspaceTabID)
+	g.restoreWorkspaceTabsLocked(st.WorkspaceTabs, st.ActiveWorkspaceTabID, st.WorkspaceLayoutMode)
 	for _, prov := range st.MaasProviders {
 		if prov != nil && prov.ID != "" {
 			prov.MaskedAPIKey = ""
@@ -176,21 +179,23 @@ func (g *Gateway) restoreSessionsLocked(items []persistedSessionRecord) {
 	}
 }
 
-func (g *Gateway) restoreWorkspaceTabsLocked(items []persistedWorkspaceTabRecord, activeID string) {
+func (g *Gateway) restoreWorkspaceTabsLocked(items []persistedWorkspaceTabRecord, activeID, layoutMode string) {
 	tabs := make([]*clefpb.WorkspaceTab, 0, len(items))
 	for _, t := range items {
 		if t.ID == "" {
 			continue
 		}
 		tabs = append(tabs, &clefpb.WorkspaceTab{
-			Id:        t.ID,
-			Kind:      t.Kind,
-			Title:     t.Title,
-			TargetId:  t.TargetID,
-			ProjectId: t.ProjectID,
-			SessionId: t.SessionID,
-			Pinned:    t.Pinned,
-			Order:     t.Order,
+			Id:          t.ID,
+			Kind:        t.Kind,
+			Title:       t.Title,
+			TargetId:    t.TargetID,
+			ProjectId:   t.ProjectID,
+			SessionId:   t.SessionID,
+			Pinned:      t.Pinned,
+			Order:       t.Order,
+			IsPreview:   t.IsPreview,
+			OpenerTabId: t.OpenerTabID,
 		})
 	}
 	sort.Slice(tabs, func(i, j int) bool {
@@ -201,6 +206,7 @@ func (g *Gateway) restoreWorkspaceTabsLocked(items []persistedWorkspaceTabRecord
 	})
 	g.workspaceTabs = tabs
 	g.activeWorkspaceTabID = activeID
+	g.workspaceLayoutMode = normalizeWorkspaceLayoutMode(layoutMode)
 }
 
 func (g *Gateway) mergeSessionLogSummaries() {
@@ -287,6 +293,7 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 		Sessions:             sessions,
 		WorkspaceTabs:        tabs,
 		ActiveWorkspaceTabID: g.activeWorkspaceTabID,
+		WorkspaceLayoutMode:  normalizeWorkspaceLayoutMode(g.workspaceLayoutMode),
 		MaasProviders:        provs,
 		MaasRouting:          routing,
 	}
@@ -335,14 +342,16 @@ func (g *Gateway) snapshotWorkspaceTabsLocked() []persistedWorkspaceTabRecord {
 	tabs := make([]persistedWorkspaceTabRecord, 0, len(g.workspaceTabs))
 	for _, t := range g.workspaceTabs {
 		tabs = append(tabs, persistedWorkspaceTabRecord{
-			ID:        t.GetId(),
-			Kind:      t.GetKind(),
-			Title:     t.GetTitle(),
-			TargetID:  t.GetTargetId(),
-			ProjectID: t.GetProjectId(),
-			SessionID: t.GetSessionId(),
-			Pinned:    t.GetPinned(),
-			Order:     t.GetOrder(),
+			ID:          t.GetId(),
+			Kind:        t.GetKind(),
+			Title:       t.GetTitle(),
+			TargetID:    t.GetTargetId(),
+			ProjectID:   t.GetProjectId(),
+			SessionID:   t.GetSessionId(),
+			Pinned:      t.GetPinned(),
+			Order:       t.GetOrder(),
+			IsPreview:   t.GetIsPreview(),
+			OpenerTabID: t.GetOpenerTabId(),
 		})
 	}
 	return tabs

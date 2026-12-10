@@ -1,4 +1,16 @@
 import {
+  parseProjectRefreshDiff,
+  parseWorkspaceTabClose,
+  parseWorkspaceTabPromote,
+  parseWorkspaceTabReorder,
+  parseWorkspaceTabSelect,
+  parseWorkspaceTabUpsert,
+  parseWorktreeCreate,
+  parseWorktreeDelete,
+  parseWorktreeList,
+  parseWorktreeSelect,
+} from "./parseAde";
+import {
   parseNonBlank,
   parseNonEmptyTrimmed,
   parseOptionalNonEmptyTrimmed,
@@ -234,6 +246,16 @@ const INTENT_PARSERS: Readonly<
   "browser.closeTab": parseBrowserCloseTab,
   "browser.navigate": parseBrowserNavigate,
   "browser.setBounds": parseBrowserSetBounds,
+  "workspaceTab.upsert": parseWorkspaceTabUpsert,
+  "workspaceTab.close": parseWorkspaceTabClose,
+  "workspaceTab.select": parseWorkspaceTabSelect,
+  "workspaceTab.promote": parseWorkspaceTabPromote,
+  "workspaceTab.reorder": parseWorkspaceTabReorder,
+  "worktree.list": parseWorktreeList,
+  "worktree.create": parseWorktreeCreate,
+  "worktree.delete": parseWorktreeDelete,
+  "worktree.select": parseWorktreeSelect,
+  "project.refreshDiff": parseProjectRefreshDiff,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {

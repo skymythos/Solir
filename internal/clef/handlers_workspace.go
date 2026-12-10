@@ -203,6 +203,31 @@ func (g *Gateway) workspaceTabsStatePB() *clefpb.WorkspaceTabsState {
 	return &clefpb.WorkspaceTabsState{
 		Tabs:        tabs,
 		ActiveTabId: g.activeWorkspaceTabID,
+		LayoutMode:  normalizeWorkspaceLayoutMode(g.workspaceLayoutMode),
+	}
+}
+
+func parseWorkspaceLayoutMode(raw string) (string, error) {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if trimmed == "" {
+		return "", nil
+	}
+	switch trimmed {
+	case "chat", "split", "full":
+		return trimmed, nil
+	default:
+		return "", fmt.Errorf("invalid layout_mode %q", raw)
+	}
+}
+
+func normalizeWorkspaceLayoutMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "split":
+		return "split"
+	case "full":
+		return "full"
+	default:
+		return "chat"
 	}
 }
 
@@ -211,19 +236,37 @@ func (g *Gateway) opWorkspaceTabUpsert(_ context.Context, _ *peerConn, req *clef
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	layoutMode, err := parseWorkspaceLayoutMode(in.GetLayoutMode())
+	if err != nil {
+		return nil, err
+	}
 	tab := in.GetTab()
+	if tab == nil && layoutMode != "" {
+		g.stateMu.Lock()
+		g.workspaceLayoutMode = layoutMode
+		g.stateMu.Unlock()
+		return g.persistAndPublishWorkspaceTabs(), nil
+	}
 	if tab == nil || strings.TrimSpace(tab.GetId()) == "" {
 		return nil, fmt.Errorf("tab id is required")
 	}
 	cleanTab := proto.Clone(tab).(*clefpb.WorkspaceTab)
 	cleanTab.Id = strings.TrimSpace(cleanTab.GetId())
+	cleanTab.OpenerTabId = strings.TrimSpace(cleanTab.GetOpenerTabId())
 	g.stateMu.Lock()
 	g.upsertWorkspaceTabLocked(cleanTab, in.GetActivate())
+	if layoutMode != "" {
+		g.workspaceLayoutMode = layoutMode
+	}
 	g.stateMu.Unlock()
+	return g.persistAndPublishWorkspaceTabs(), nil
+}
+
+func (g *Gateway) persistAndPublishWorkspaceTabs() *clefpb.WorkspaceTabsState {
 	g.savePersistedState()
 	out := g.workspaceTabsStatePB()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED, "", out)
-	return out, nil
+	return out
 }
 
 func (g *Gateway) upsertWorkspaceTabLocked(tab *clefpb.WorkspaceTab, activate bool) {
@@ -282,7 +325,17 @@ func (g *Gateway) opWorkspaceTabSelect(_ context.Context, _ *peerConn, req *clef
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	layoutMode, err := parseWorkspaceLayoutMode(in.GetLayoutMode())
+	if err != nil {
+		return nil, err
+	}
 	tid := strings.TrimSpace(in.GetTabId())
+	if tid == "" && layoutMode != "" {
+		g.stateMu.Lock()
+		g.workspaceLayoutMode = layoutMode
+		g.stateMu.Unlock()
+		return g.persistAndPublishWorkspaceTabs(), nil
+	}
 	if tid == "" {
 		return nil, fmt.Errorf("tab_id is required")
 	}
@@ -295,14 +348,14 @@ func (g *Gateway) opWorkspaceTabSelect(_ context.Context, _ *peerConn, req *clef
 			break
 		}
 	}
+	if found && layoutMode != "" {
+		g.workspaceLayoutMode = layoutMode
+	}
 	g.stateMu.Unlock()
 	if !found {
 		return nil, fmt.Errorf("workspace tab %q not found", tid)
 	}
-	g.savePersistedState()
-	out := g.workspaceTabsStatePB()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED, "", out)
-	return out, nil
+	return g.persistAndPublishWorkspaceTabs(), nil
 }
 
 func (g *Gateway) opWorkspaceTabReorder(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -383,20 +436,52 @@ func (g *Gateway) opProjectDiff(ctx context.Context, _ *peerConn, req *clefpb.Rp
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	if g.cfg.Projects == nil {
-		return &clefpb.ProjectDiffResponse{ProjectId: in.GetProjectId()}, nil
-	}
-	diff, err := g.cfg.Projects.ProjectDiff(ctx, in.GetProjectId(), in.GetSessionId())
+	pid := strings.TrimSpace(in.GetProjectId())
+	sid := strings.TrimSpace(in.GetSessionId())
+	rawFiles, err := g.collectProjectDiffFiles(ctx, pid, sid)
 	if err != nil {
 		return nil, err
 	}
-	files := make([]*clefpb.DiffFile, 0, len(diff.Files))
-	for _, f := range diff.Files {
+	files := make([]*clefpb.DiffFile, 0, len(rawFiles))
+	for _, f := range rawFiles {
 		files = append(files, &clefpb.DiffFile{
 			Path: f.Path, Added: clampInt32(f.Added), Deleted: clampInt32(f.Deleted), Patch: g.scrubber.ScrubString(f.Patch),
 		})
 	}
-	return &clefpb.ProjectDiffResponse{ProjectId: in.GetProjectId(), Files: files}, nil
+	resp := &clefpb.ProjectDiffResponse{ProjectId: pid, Files: files}
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_DIFFS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED, sid, resp)
+	return resp, nil
+}
+
+func (g *Gateway) collectProjectDiffFiles(ctx context.Context, projectID, sessionID string) ([]projects.DiffFile, error) {
+	if g.cfg.Projects != nil {
+		diff, err := g.cfg.Projects.ProjectDiff(ctx, projectID, sessionID)
+		if err != nil {
+			return nil, err
+		}
+		return diff.Files, nil
+	}
+	dir := g.resolveDiffWorkDir(projectID, sessionID)
+	if dir == "" {
+		return nil, nil
+	}
+	_, files := projects.CollectDiff(ctx, dir)
+	return files, nil
+}
+
+func (g *Gateway) resolveDiffWorkDir(projectID, sessionID string) string {
+	if sessionID != "" {
+		g.stateMu.RLock()
+		sess := g.sessionsMeta[sessionID]
+		g.stateMu.RUnlock()
+		if sess != nil && strings.TrimSpace(sess.GetWorktreePath()) != "" {
+			return strings.TrimSpace(sess.GetWorktreePath())
+		}
+	}
+	if projectID == "" {
+		return ""
+	}
+	return g.ProjectDir(projectID)
 }
 
 func clampInt32(v int) int32 {

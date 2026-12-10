@@ -87,6 +87,9 @@ const (
 	ClefOp_CLEF_OP_PTY_SPAWN                 ClefOp = 73
 	ClefOp_CLEF_OP_PTY_RESIZE                ClefOp = 74
 	ClefOp_CLEF_OP_PTY_KILL                  ClefOp = 75
+	ClefOp_CLEF_OP_WORKTREE_LIST             ClefOp = 76
+	ClefOp_CLEF_OP_WORKTREE_CREATE           ClefOp = 77
+	ClefOp_CLEF_OP_WORKTREE_DELETE           ClefOp = 78
 )
 
 // Enum value maps for ClefOp.
@@ -148,6 +151,9 @@ var (
 		73: "CLEF_OP_PTY_SPAWN",
 		74: "CLEF_OP_PTY_RESIZE",
 		75: "CLEF_OP_PTY_KILL",
+		76: "CLEF_OP_WORKTREE_LIST",
+		77: "CLEF_OP_WORKTREE_CREATE",
+		78: "CLEF_OP_WORKTREE_DELETE",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -206,6 +212,9 @@ var (
 		"CLEF_OP_PTY_SPAWN":                    73,
 		"CLEF_OP_PTY_RESIZE":                   74,
 		"CLEF_OP_PTY_KILL":                     75,
+		"CLEF_OP_WORKTREE_LIST":                76,
+		"CLEF_OP_WORKTREE_CREATE":              77,
+		"CLEF_OP_WORKTREE_DELETE":              78,
 	}
 )
 
@@ -304,7 +313,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xb0\r\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x85\x0e\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -362,7 +371,10 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x10CLEF_OP_PTY_LIST\x10H\x12\x15\n" +
 	"\x11CLEF_OP_PTY_SPAWN\x10I\x12\x16\n" +
 	"\x12CLEF_OP_PTY_RESIZE\x10J\x12\x14\n" +
-	"\x10CLEF_OP_PTY_KILL\x10K*\xd1\x01\n" +
+	"\x10CLEF_OP_PTY_KILL\x10K\x12\x19\n" +
+	"\x15CLEF_OP_WORKTREE_LIST\x10L\x12\x1b\n" +
+	"\x17CLEF_OP_WORKTREE_CREATE\x10M\x12\x1b\n" +
+	"\x17CLEF_OP_WORKTREE_DELETE\x10N*\xd1\x01\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

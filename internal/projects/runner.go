@@ -28,11 +28,8 @@ func ResolveCLI(ctx context.Context, userHome, cliID string) (resolvedID string,
 	}
 
 	for _, id := range candidates {
-		overrideKey := "SKYBOT_CLI_OVERRIDE_" + strings.ToUpper(id)
-		if p := strings.TrimSpace(os.Getenv(overrideKey)); p != "" {
-			if info, sErr := os.Stat(p); sErr == nil && !info.IsDir() {
-				return id, p, nil
-			}
+		if p := resolveExplicitEnvCLIPath(id); p != "" {
+			return id, p, nil
 		}
 		if bin := localenv.ResolveCLIPath(userHome, id); bin != "" {
 			return id, bin, nil
@@ -180,6 +177,21 @@ func cliArgs(cliID, prompt string) []string {
 	default:
 		return []string{"-p", prompt}
 	}
+}
+
+func resolveExplicitEnvCLIPath(cliID string) string {
+	upper := strings.ToUpper(cliID)
+	for _, key := range []string{"SOLIR_" + upper + "_BIN", "SKYBOT_CLI_OVERRIDE_" + upper} {
+		p := strings.TrimSpace(os.Getenv(key))
+		if p == "" {
+			continue
+		}
+		info, err := os.Stat(p)
+		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
 }
 
 func setEnvPair(env []string, key, val string) []string {

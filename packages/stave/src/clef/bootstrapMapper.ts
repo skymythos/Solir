@@ -1,5 +1,15 @@
-import type { AgentProfile, BootstrapResponse, P2PStatus } from "@solir/protocol";
-import type { AuthoritativeApprovalRecord, StaveState, TopicCursorState } from "../state/store";
+import type {
+  AgentProfile,
+  BootstrapResponse,
+  P2PStatus,
+  WorkspaceLayoutMode,
+} from "@solir/protocol";
+import {
+  parseWorkspaceLayoutMode,
+  type AuthoritativeApprovalRecord,
+  type StaveState,
+  type TopicCursorState,
+} from "../state/store";
 import {
   mapApprovalRecord,
   mapPermissionMode,
@@ -70,6 +80,8 @@ export interface ParsedBootstrapState {
   readonly topicCursors: Readonly<Record<number, TopicCursorState>>;
   readonly workspaceTabs: StaveState["workspaceTabs"];
   readonly activeWorkspaceTabId: string;
+  readonly workspaceLayoutMode: WorkspaceLayoutMode;
+  readonly workbenchOpen: boolean;
   readonly permissionMode: StaveState["permissionMode"];
   readonly sandbox: StaveState["sandbox"];
   readonly tools: StaveState["tools"];
@@ -104,11 +116,14 @@ export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapSta
   if (boot.sandbox) {
     sandbox = mapSandboxSettings(boot.sandbox);
   }
+  const workspaceLayoutMode = parseWorkspaceLayoutMode(boot.workspaceLayoutMode) ?? "split";
   return {
     daemonEpoch,
     topicCursors: parseTopicCursors(boot.topicSeqs, daemonEpoch),
     workspaceTabs: boot.workspaceTabs.map(mapWorkspaceTab),
     activeWorkspaceTabId: boot.activeWorkspaceTabId,
+    workspaceLayoutMode,
+    workbenchOpen: workspaceLayoutMode !== "chat",
     permissionMode: mapPermissionMode(boot.permissionMode),
     sandbox,
     tools: boot.tools.map(mapToolEntry),

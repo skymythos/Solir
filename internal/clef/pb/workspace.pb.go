@@ -3188,6 +3188,8 @@ type WorkspaceTab struct {
 	SessionId     string                 `protobuf:"bytes,6,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	Pinned        bool                   `protobuf:"varint,7,opt,name=pinned,proto3" json:"pinned,omitempty"`
 	Order         int32                  `protobuf:"varint,8,opt,name=order,proto3" json:"order,omitempty"`
+	IsPreview     bool                   `protobuf:"varint,9,opt,name=is_preview,json=isPreview,proto3" json:"is_preview,omitempty"`
+	OpenerTabId   string                 `protobuf:"bytes,10,opt,name=opener_tab_id,json=openerTabId,proto3" json:"opener_tab_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3278,10 +3280,25 @@ func (x *WorkspaceTab) GetOrder() int32 {
 	return 0
 }
 
+func (x *WorkspaceTab) GetIsPreview() bool {
+	if x != nil {
+		return x.IsPreview
+	}
+	return false
+}
+
+func (x *WorkspaceTab) GetOpenerTabId() string {
+	if x != nil {
+		return x.OpenerTabId
+	}
+	return ""
+}
+
 type WorkspaceTabsState struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Tabs          []*WorkspaceTab        `protobuf:"bytes,1,rep,name=tabs,proto3" json:"tabs,omitempty"`
 	ActiveTabId   string                 `protobuf:"bytes,2,opt,name=active_tab_id,json=activeTabId,proto3" json:"active_tab_id,omitempty"`
+	LayoutMode    string                 `protobuf:"bytes,3,opt,name=layout_mode,json=layoutMode,proto3" json:"layout_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3330,10 +3347,18 @@ func (x *WorkspaceTabsState) GetActiveTabId() string {
 	return ""
 }
 
+func (x *WorkspaceTabsState) GetLayoutMode() string {
+	if x != nil {
+		return x.LayoutMode
+	}
+	return ""
+}
+
 type UpsertWorkspaceTabRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Tab           *WorkspaceTab          `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
 	Activate      bool                   `protobuf:"varint,2,opt,name=activate,proto3" json:"activate,omitempty"`
+	LayoutMode    string                 `protobuf:"bytes,3,opt,name=layout_mode,json=layoutMode,proto3" json:"layout_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3380,6 +3405,13 @@ func (x *UpsertWorkspaceTabRequest) GetActivate() bool {
 		return x.Activate
 	}
 	return false
+}
+
+func (x *UpsertWorkspaceTabRequest) GetLayoutMode() string {
+	if x != nil {
+		return x.LayoutMode
+	}
+	return ""
 }
 
 type CloseWorkspaceTabRequest struct {
@@ -3429,6 +3461,7 @@ func (x *CloseWorkspaceTabRequest) GetTabId() string {
 type SelectWorkspaceTabRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TabId         string                 `protobuf:"bytes,1,opt,name=tab_id,json=tabId,proto3" json:"tab_id,omitempty"`
+	LayoutMode    string                 `protobuf:"bytes,2,opt,name=layout_mode,json=layoutMode,proto3" json:"layout_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3466,6 +3499,13 @@ func (*SelectWorkspaceTabRequest) Descriptor() ([]byte, []int) {
 func (x *SelectWorkspaceTabRequest) GetTabId() string {
 	if x != nil {
 		return x.TabId
+	}
+	return ""
+}
+
+func (x *SelectWorkspaceTabRequest) GetLayoutMode() string {
+	if x != nil {
+		return x.LayoutMode
 	}
 	return ""
 }
@@ -4054,6 +4094,442 @@ func (x *PtyKillResponse) GetKilled() bool {
 	return false
 }
 
+type WorktreeInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ProjectId     string                 `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Branch        string                 `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
+	HeadSha       string                 `protobuf:"bytes,5,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	IsMain        bool                   `protobuf:"varint,6,opt,name=is_main,json=isMain,proto3" json:"is_main,omitempty"`
+	Dirty         bool                   `protobuf:"varint,7,opt,name=dirty,proto3" json:"dirty,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorktreeInfo) Reset() {
+	*x = WorktreeInfo{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorktreeInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorktreeInfo) ProtoMessage() {}
+
+func (x *WorktreeInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorktreeInfo.ProtoReflect.Descriptor instead.
+func (*WorktreeInfo) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *WorktreeInfo) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *WorktreeInfo) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *WorktreeInfo) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WorktreeInfo) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *WorktreeInfo) GetHeadSha() string {
+	if x != nil {
+		return x.HeadSha
+	}
+	return ""
+}
+
+func (x *WorktreeInfo) GetIsMain() bool {
+	if x != nil {
+		return x.IsMain
+	}
+	return false
+}
+
+func (x *WorktreeInfo) GetDirty() bool {
+	if x != nil {
+		return x.Dirty
+	}
+	return false
+}
+
+type WorktreeListRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorktreeListRequest) Reset() {
+	*x = WorktreeListRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorktreeListRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorktreeListRequest) ProtoMessage() {}
+
+func (x *WorktreeListRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorktreeListRequest.ProtoReflect.Descriptor instead.
+func (*WorktreeListRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *WorktreeListRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+type WorktreeListResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Worktrees     []*WorktreeInfo        `protobuf:"bytes,2,rep,name=worktrees,proto3" json:"worktrees,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorktreeListResponse) Reset() {
+	*x = WorktreeListResponse{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorktreeListResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorktreeListResponse) ProtoMessage() {}
+
+func (x *WorktreeListResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorktreeListResponse.ProtoReflect.Descriptor instead.
+func (*WorktreeListResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *WorktreeListResponse) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *WorktreeListResponse) GetWorktrees() []*WorktreeInfo {
+	if x != nil {
+		return x.Worktrees
+	}
+	return nil
+}
+
+type WorktreeCreateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Branch        string                 `protobuf:"bytes,3,opt,name=branch,proto3" json:"branch,omitempty"`
+	BaseRef       string                 `protobuf:"bytes,4,opt,name=base_ref,json=baseRef,proto3" json:"base_ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorktreeCreateRequest) Reset() {
+	*x = WorktreeCreateRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorktreeCreateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorktreeCreateRequest) ProtoMessage() {}
+
+func (x *WorktreeCreateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorktreeCreateRequest.ProtoReflect.Descriptor instead.
+func (*WorktreeCreateRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *WorktreeCreateRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *WorktreeCreateRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *WorktreeCreateRequest) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *WorktreeCreateRequest) GetBaseRef() string {
+	if x != nil {
+		return x.BaseRef
+	}
+	return ""
+}
+
+type WorktreeCreateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Worktree      *WorktreeInfo          `protobuf:"bytes,1,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorktreeCreateResponse) Reset() {
+	*x = WorktreeCreateResponse{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorktreeCreateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorktreeCreateResponse) ProtoMessage() {}
+
+func (x *WorktreeCreateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorktreeCreateResponse.ProtoReflect.Descriptor instead.
+func (*WorktreeCreateResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *WorktreeCreateResponse) GetWorktree() *WorktreeInfo {
+	if x != nil {
+		return x.Worktree
+	}
+	return nil
+}
+
+type WorktreeDeleteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	WorktreeId    string                 `protobuf:"bytes,2,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Force         bool                   `protobuf:"varint,4,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorktreeDeleteRequest) Reset() {
+	*x = WorktreeDeleteRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorktreeDeleteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorktreeDeleteRequest) ProtoMessage() {}
+
+func (x *WorktreeDeleteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorktreeDeleteRequest.ProtoReflect.Descriptor instead.
+func (*WorktreeDeleteRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *WorktreeDeleteRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *WorktreeDeleteRequest) GetWorktreeId() string {
+	if x != nil {
+		return x.WorktreeId
+	}
+	return ""
+}
+
+func (x *WorktreeDeleteRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WorktreeDeleteRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type WorktreeDeleteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	WorktreeId    string                 `protobuf:"bytes,2,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Deleted       bool                   `protobuf:"varint,4,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorktreeDeleteResponse) Reset() {
+	*x = WorktreeDeleteResponse{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorktreeDeleteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorktreeDeleteResponse) ProtoMessage() {}
+
+func (x *WorktreeDeleteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorktreeDeleteResponse.ProtoReflect.Descriptor instead.
+func (*WorktreeDeleteResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *WorktreeDeleteResponse) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *WorktreeDeleteResponse) GetWorktreeId() string {
+	if x != nil {
+		return x.WorktreeId
+	}
+	return ""
+}
+
+func (x *WorktreeDeleteResponse) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WorktreeDeleteResponse) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
 type BootstrapRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -4062,7 +4538,7 @@ type BootstrapRequest struct {
 
 func (x *BootstrapRequest) Reset() {
 	*x = BootstrapRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[60]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4074,7 +4550,7 @@ func (x *BootstrapRequest) String() string {
 func (*BootstrapRequest) ProtoMessage() {}
 
 func (x *BootstrapRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[60]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4087,7 +4563,7 @@ func (x *BootstrapRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapRequest.ProtoReflect.Descriptor instead.
 func (*BootstrapRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{60}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{67}
 }
 
 type BootstrapResponse struct {
@@ -4111,13 +4587,14 @@ type BootstrapResponse struct {
 	WorkspaceTabs        []*WorkspaceTab        `protobuf:"bytes,17,rep,name=workspace_tabs,json=workspaceTabs,proto3" json:"workspace_tabs,omitempty"`
 	ActiveWorkspaceTabId string                 `protobuf:"bytes,18,opt,name=active_workspace_tab_id,json=activeWorkspaceTabId,proto3" json:"active_workspace_tab_id,omitempty"`
 	TopicSeqs            map[int32]int64        `protobuf:"bytes,19,rep,name=topic_seqs,json=topicSeqs,proto3" json:"topic_seqs,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	WorkspaceLayoutMode  string                 `protobuf:"bytes,20,opt,name=workspace_layout_mode,json=workspaceLayoutMode,proto3" json:"workspace_layout_mode,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
 
 func (x *BootstrapResponse) Reset() {
 	*x = BootstrapResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[61]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4129,7 +4606,7 @@ func (x *BootstrapResponse) String() string {
 func (*BootstrapResponse) ProtoMessage() {}
 
 func (x *BootstrapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[61]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4142,7 +4619,7 @@ func (x *BootstrapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapResponse.ProtoReflect.Descriptor instead.
 func (*BootstrapResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{61}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *BootstrapResponse) GetDaemonEpoch() int64 {
@@ -4276,6 +4753,13 @@ func (x *BootstrapResponse) GetTopicSeqs() map[int32]int64 {
 		return x.TopicSeqs
 	}
 	return nil
+}
+
+func (x *BootstrapResponse) GetWorkspaceLayoutMode() string {
+	if x != nil {
+		return x.WorkspaceLayoutMode
+	}
+	return ""
 }
 
 var File_solir_clef_v1_workspace_proto protoreflect.FileDescriptor
@@ -4563,7 +5047,7 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\rpqc_handshake\x18\x06 \x01(\tR\fpqcHandshake\x12\x1f\n" +
 	"\vpqc_updater\x18\a \x01(\tR\n" +
 	"pqcUpdater\x12\x17\n" +
-	"\anode_id\x18\b \x01(\tR\x06nodeId\"\xd1\x01\n" +
+	"\anode_id\x18\b \x01(\tR\x06nodeId\"\x94\x02\n" +
 	"\fWorkspaceTab\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
@@ -4574,17 +5058,27 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x06 \x01(\tR\tsessionId\x12\x16\n" +
 	"\x06pinned\x18\a \x01(\bR\x06pinned\x12\x14\n" +
-	"\x05order\x18\b \x01(\x05R\x05order\"i\n" +
+	"\x05order\x18\b \x01(\x05R\x05order\x12\x1d\n" +
+	"\n" +
+	"is_preview\x18\t \x01(\bR\tisPreview\x12\"\n" +
+	"\ropener_tab_id\x18\n" +
+	" \x01(\tR\vopenerTabId\"\x8a\x01\n" +
 	"\x12WorkspaceTabsState\x12/\n" +
 	"\x04tabs\x18\x01 \x03(\v2\x1b.solir.clef.v1.WorkspaceTabR\x04tabs\x12\"\n" +
-	"\ractive_tab_id\x18\x02 \x01(\tR\vactiveTabId\"f\n" +
+	"\ractive_tab_id\x18\x02 \x01(\tR\vactiveTabId\x12\x1f\n" +
+	"\vlayout_mode\x18\x03 \x01(\tR\n" +
+	"layoutMode\"\x87\x01\n" +
 	"\x19UpsertWorkspaceTabRequest\x12-\n" +
 	"\x03tab\x18\x01 \x01(\v2\x1b.solir.clef.v1.WorkspaceTabR\x03tab\x12\x1a\n" +
-	"\bactivate\x18\x02 \x01(\bR\bactivate\"1\n" +
+	"\bactivate\x18\x02 \x01(\bR\bactivate\x12\x1f\n" +
+	"\vlayout_mode\x18\x03 \x01(\tR\n" +
+	"layoutMode\"1\n" +
 	"\x18CloseWorkspaceTabRequest\x12\x15\n" +
-	"\x06tab_id\x18\x01 \x01(\tR\x05tabId\"2\n" +
+	"\x06tab_id\x18\x01 \x01(\tR\x05tabId\"S\n" +
 	"\x19SelectWorkspaceTabRequest\x12\x15\n" +
-	"\x06tab_id\x18\x01 \x01(\tR\x05tabId\"6\n" +
+	"\x06tab_id\x18\x01 \x01(\tR\x05tabId\x12\x1f\n" +
+	"\vlayout_mode\x18\x02 \x01(\tR\n" +
+	"layoutMode\"6\n" +
 	"\x1bReorderWorkspaceTabsRequest\x12\x17\n" +
 	"\atab_ids\x18\x01 \x03(\tR\x06tabIds\"\xa9\x02\n" +
 	"\x0ePtySessionInfo\x12\x1d\n" +
@@ -4630,8 +5124,46 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x0fPtyKillResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06killed\x18\x02 \x01(\bR\x06killed\"\x12\n" +
-	"\x10BootstrapRequest\"\xfa\b\n" +
+	"\x06killed\x18\x02 \x01(\bR\x06killed\"\xb3\x01\n" +
+	"\fWorktreeInfo\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x16\n" +
+	"\x06branch\x18\x04 \x01(\tR\x06branch\x12\x19\n" +
+	"\bhead_sha\x18\x05 \x01(\tR\aheadSha\x12\x17\n" +
+	"\ais_main\x18\x06 \x01(\bR\x06isMain\x12\x14\n" +
+	"\x05dirty\x18\a \x01(\bR\x05dirty\"4\n" +
+	"\x13WorktreeListRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"p\n" +
+	"\x14WorktreeListResponse\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x129\n" +
+	"\tworktrees\x18\x02 \x03(\v2\x1b.solir.clef.v1.WorktreeInfoR\tworktrees\"}\n" +
+	"\x15WorktreeCreateRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06branch\x18\x03 \x01(\tR\x06branch\x12\x19\n" +
+	"\bbase_ref\x18\x04 \x01(\tR\abaseRef\"Q\n" +
+	"\x16WorktreeCreateResponse\x127\n" +
+	"\bworktree\x18\x01 \x01(\v2\x1b.solir.clef.v1.WorktreeInfoR\bworktree\"\x81\x01\n" +
+	"\x15WorktreeDeleteRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1f\n" +
+	"\vworktree_id\x18\x02 \x01(\tR\n" +
+	"worktreeId\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x14\n" +
+	"\x05force\x18\x04 \x01(\bR\x05force\"\x86\x01\n" +
+	"\x16WorktreeDeleteResponse\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1f\n" +
+	"\vworktree_id\x18\x02 \x01(\tR\n" +
+	"worktreeId\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x18\n" +
+	"\adeleted\x18\x04 \x01(\bR\adeleted\"\x12\n" +
+	"\x10BootstrapRequest\"\xae\t\n" +
 	"\x11BootstrapResponse\x12!\n" +
 	"\fdaemon_epoch\x18\x01 \x01(\x03R\vdaemonEpoch\x121\n" +
 	"\x15daemon_public_key_hex\x18\x02 \x01(\tR\x12daemonPublicKeyHex\x12F\n" +
@@ -4654,7 +5186,8 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x0eworkspace_tabs\x18\x11 \x03(\v2\x1b.solir.clef.v1.WorkspaceTabR\rworkspaceTabs\x125\n" +
 	"\x17active_workspace_tab_id\x18\x12 \x01(\tR\x14activeWorkspaceTabId\x12N\n" +
 	"\n" +
-	"topic_seqs\x18\x13 \x03(\v2/.solir.clef.v1.BootstrapResponse.TopicSeqsEntryR\ttopicSeqs\x1a<\n" +
+	"topic_seqs\x18\x13 \x03(\v2/.solir.clef.v1.BootstrapResponse.TopicSeqsEntryR\ttopicSeqs\x122\n" +
+	"\x15workspace_layout_mode\x18\x14 \x01(\tR\x13workspaceLayoutMode\x1a<\n" +
 	"\x0eTopicSeqsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x05R\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01*`\n" +
@@ -4677,7 +5210,7 @@ func file_solir_clef_v1_workspace_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 69)
+var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 76)
 var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(PtyProfile)(0),                       // 0: solir.clef.v1.PtyProfile
 	(*Project)(nil),                       // 1: solir.clef.v1.Project
@@ -4740,37 +5273,44 @@ var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(*PtyResizeResponse)(nil),             // 58: solir.clef.v1.PtyResizeResponse
 	(*PtyKillRequest)(nil),                // 59: solir.clef.v1.PtyKillRequest
 	(*PtyKillResponse)(nil),               // 60: solir.clef.v1.PtyKillResponse
-	(*BootstrapRequest)(nil),              // 61: solir.clef.v1.BootstrapRequest
-	(*BootstrapResponse)(nil),             // 62: solir.clef.v1.BootstrapResponse
-	nil,                                   // 63: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	nil,                                   // 64: solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	nil,                                   // 65: solir.clef.v1.MaasProvider.ModelProtocolsEntry
-	nil,                                   // 66: solir.clef.v1.MaasState.CliRoutingEntry
-	nil,                                   // 67: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	nil,                                   // 68: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
-	nil,                                   // 69: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
-	(PermissionMode)(0),                   // 70: solir.clef.v1.PermissionMode
-	(*SandboxSettings)(nil),               // 71: solir.clef.v1.SandboxSettings
-	(*Session)(nil),                       // 72: solir.clef.v1.Session
-	(*ToolEntry)(nil),                     // 73: solir.clef.v1.ToolEntry
-	(*ApprovalRecord)(nil),                // 74: solir.clef.v1.ApprovalRecord
-	(*StreamBlock)(nil),                   // 75: solir.clef.v1.StreamBlock
+	(*WorktreeInfo)(nil),                  // 61: solir.clef.v1.WorktreeInfo
+	(*WorktreeListRequest)(nil),           // 62: solir.clef.v1.WorktreeListRequest
+	(*WorktreeListResponse)(nil),          // 63: solir.clef.v1.WorktreeListResponse
+	(*WorktreeCreateRequest)(nil),         // 64: solir.clef.v1.WorktreeCreateRequest
+	(*WorktreeCreateResponse)(nil),        // 65: solir.clef.v1.WorktreeCreateResponse
+	(*WorktreeDeleteRequest)(nil),         // 66: solir.clef.v1.WorktreeDeleteRequest
+	(*WorktreeDeleteResponse)(nil),        // 67: solir.clef.v1.WorktreeDeleteResponse
+	(*BootstrapRequest)(nil),              // 68: solir.clef.v1.BootstrapRequest
+	(*BootstrapResponse)(nil),             // 69: solir.clef.v1.BootstrapResponse
+	nil,                                   // 70: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	nil,                                   // 71: solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	nil,                                   // 72: solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	nil,                                   // 73: solir.clef.v1.MaasState.CliRoutingEntry
+	nil,                                   // 74: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	nil,                                   // 75: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	nil,                                   // 76: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	(PermissionMode)(0),                   // 77: solir.clef.v1.PermissionMode
+	(*SandboxSettings)(nil),               // 78: solir.clef.v1.SandboxSettings
+	(*Session)(nil),                       // 79: solir.clef.v1.Session
+	(*ToolEntry)(nil),                     // 80: solir.clef.v1.ToolEntry
+	(*ApprovalRecord)(nil),                // 81: solir.clef.v1.ApprovalRecord
+	(*StreamBlock)(nil),                   // 82: solir.clef.v1.StreamBlock
 }
 var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	5,  // 0: solir.clef.v1.ListThreadsResponse.threads:type_name -> solir.clef.v1.SessionThread
-	63, // 1: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	70, // 1: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
 	12, // 2: solir.clef.v1.MaasProvider.models:type_name -> solir.clef.v1.MaasModel
-	64, // 3: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	65, // 4: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	71, // 3: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	72, // 4: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
 	13, // 5: solir.clef.v1.MaasState.providers:type_name -> solir.clef.v1.MaasProvider
-	66, // 6: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
-	67, // 7: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	68, // 8: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	73, // 6: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
+	74, // 7: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	75, // 8: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
 	22, // 9: solir.clef.v1.ProjectDiffResponse.files:type_name -> solir.clef.v1.DiffFile
 	25, // 10: solir.clef.v1.ListFilesResponse.files:type_name -> solir.clef.v1.FileNode
 	32, // 11: solir.clef.v1.ListProfilesResponse.profiles:type_name -> solir.clef.v1.AgentProfile
 	35, // 12: solir.clef.v1.ListAutomationsResponse.automations:type_name -> solir.clef.v1.Automation
-	70, // 13: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
+	77, // 13: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
 	46, // 14: solir.clef.v1.WorkspaceTabsState.tabs:type_name -> solir.clef.v1.WorkspaceTab
 	46, // 15: solir.clef.v1.UpsertWorkspaceTabRequest.tab:type_name -> solir.clef.v1.WorkspaceTab
 	0,  // 16: solir.clef.v1.PtySessionInfo.profile:type_name -> solir.clef.v1.PtyProfile
@@ -4778,31 +5318,33 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	0,  // 18: solir.clef.v1.PtySpawnRequest.profile:type_name -> solir.clef.v1.PtyProfile
 	52, // 19: solir.clef.v1.PtySpawnResponse.session:type_name -> solir.clef.v1.PtySessionInfo
 	52, // 20: solir.clef.v1.PtyResizeResponse.session:type_name -> solir.clef.v1.PtySessionInfo
-	70, // 21: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	43, // 22: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
-	71, // 23: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
-	45, // 24: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
-	1,  // 25: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
-	72, // 26: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
-	32, // 27: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
-	73, // 28: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
-	74, // 29: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
-	75, // 30: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
-	9,  // 31: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
-	10, // 32: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
-	11, // 33: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
-	15, // 34: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
-	46, // 35: solir.clef.v1.BootstrapResponse.workspace_tabs:type_name -> solir.clef.v1.WorkspaceTab
-	69, // 36: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
-	8,  // 37: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
-	8,  // 38: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	14, // 39: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
-	8,  // 40: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	41, // [41:41] is the sub-list for method output_type
-	41, // [41:41] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	61, // 21: solir.clef.v1.WorktreeListResponse.worktrees:type_name -> solir.clef.v1.WorktreeInfo
+	61, // 22: solir.clef.v1.WorktreeCreateResponse.worktree:type_name -> solir.clef.v1.WorktreeInfo
+	77, // 23: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	43, // 24: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
+	78, // 25: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
+	45, // 26: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
+	1,  // 27: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
+	79, // 28: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
+	32, // 29: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
+	80, // 30: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
+	81, // 31: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
+	82, // 32: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
+	9,  // 33: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
+	10, // 34: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
+	11, // 35: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
+	15, // 36: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
+	46, // 37: solir.clef.v1.BootstrapResponse.workspace_tabs:type_name -> solir.clef.v1.WorkspaceTab
+	76, // 38: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	8,  // 39: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
+	8,  // 40: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	14, // 41: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
+	8,  // 42: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	43, // [43:43] is the sub-list for method output_type
+	43, // [43:43] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_workspace_proto_init() }
@@ -4820,7 +5362,7 @@ func file_solir_clef_v1_workspace_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_workspace_proto_rawDesc), len(file_solir_clef_v1_workspace_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   69,
+			NumMessages:   76,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

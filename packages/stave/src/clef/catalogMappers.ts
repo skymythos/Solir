@@ -15,9 +15,11 @@ import type {
   PbSessionThread,
   PbSkillInfo,
   PbWorkspaceTab,
+  PbWorktreeInfo,
   SessionThreadSummary,
   SkillInfo,
   WorkspaceTabDescriptor,
+  WorktreeSummary,
 } from "@solir/protocol";
 
 function mapConnectorType(raw: string): MaasConnectorType {
@@ -195,5 +197,19 @@ export function mapWorkspaceTab(pb: PbWorkspaceTab): WorkspaceTabDescriptor {
     sessionId: pb.sessionId || undefined,
     pinned: pb.pinned,
     order: pb.order,
+    isPreview: pb.isPreview,
+    openerTabId: pb.openerTabId || undefined,
+  };
+}
+
+export function mapWorktreeInfo(pb: PbWorktreeInfo): WorktreeSummary {
+  return {
+    id: pb.id,
+    projectId: pb.projectId,
+    path: pb.path,
+    branch: pb.branch,
+    headSha: pb.headSha,
+    isMain: pb.isMain,
+    dirty: pb.dirty,
   };
 }

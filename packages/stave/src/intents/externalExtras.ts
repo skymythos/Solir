@@ -10,6 +10,7 @@ import {
   reqStrArray,
   type RawIntentObject as Obj,
 } from "./externalFields";
+import { EXTERNAL_ADE_PARSERS, type AdeIntentKind } from "./externalAde";
 import { EXTERNAL_PTY_BROWSER_PARSERS, type PtyBrowserIntentKind } from "./externalPtyBrowser";
 import type { MaasAppIntent } from "./maasTypes";
 import { parseSettingsSection } from "./parse";
@@ -71,7 +72,8 @@ export type ExtraIntentKind =
   | "project.pickDirectory"
   | "project.select"
   | MaasAppIntent["kind"]
-  | PtyBrowserIntentKind;
+  | PtyBrowserIntentKind
+  | AdeIntentKind;
 
 export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) => AppIntent>> = {
   "chat.stop": () => ({ kind: "chat.stop" }),
@@ -160,6 +162,7 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     defaultModel: optStr(o, "defaultModel", "maas.setCliRouting"),
   }),
   ...EXTERNAL_PTY_BROWSER_PARSERS,
+  ...EXTERNAL_ADE_PARSERS,
 };
 
 export function parseChatSendExtra(o: Obj): AppIntent {

@@ -14,7 +14,7 @@
 
   /* Pure Sans-Serif (Inter / SF Pro / PingFang SC) + Mono tabular-nums */
   --font-sans:
-    "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC",
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "PingFang SC",
     "Hiragino Sans GB", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, monospace;
 
@@ -46,6 +46,9 @@
   --ink-subtle: #857d73;
   --ok: #266b49;
   --warn: #b45309;
+  --diff-add-bg: rgba(38, 107, 73, 0.11);
+  --diff-del-bg: rgba(196, 50, 37, 0.1);
+  --diff-hunk-bg: rgba(22, 21, 19, 0.055);
   --radius: 0.75rem;
   --brand-badge-bg: linear-gradient(180deg, #fcfbf8 0%, #eae4da 100%);
   --brand-badge-border: rgba(22, 21, 19, 0.12);
@@ -88,6 +91,9 @@
     --ink-subtle: #6e6e73;
     --ok: #34d399;
     --warn: #f59e0b;
+    --diff-add-bg: rgba(52, 211, 153, 0.12);
+    --diff-del-bg: rgba(239, 68, 68, 0.14);
+    --diff-hunk-bg: rgba(255, 255, 255, 0.06);
     --brand-badge-bg: linear-gradient(180deg, #242428 0%, #121214 100%);
     --brand-badge-border: rgba(255, 255, 255, 0.15);
     --brand-badge-fg: #f4f4f6;
@@ -125,6 +131,9 @@
   --ink-subtle: #6e6e73;
   --ok: #34d399;
   --warn: #f59e0b;
+  --diff-add-bg: rgba(52, 211, 153, 0.12);
+  --diff-del-bg: rgba(239, 68, 68, 0.14);
+  --diff-hunk-bg: rgba(255, 255, 255, 0.06);
   --brand-badge-bg: linear-gradient(180deg, #242428 0%, #121214 100%);
   --brand-badge-border: rgba(255, 255, 255, 0.15);
   --brand-badge-fg: #f4f4f6;
@@ -297,14 +306,27 @@ html[data-solir-host="electron"][data-solir-platform="macos"] #root {
 }
 
 [data-solir-host="electron"][data-solir-platform="macos"] .solir-rail-surface {
-  background-color: color-mix(in srgb, var(--sidebar) 68%, transparent);
+  background-color: color-mix(in srgb, var(--sidebar) 70%, transparent);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  border-color: color-mix(in srgb, var(--border-strong) 65%, transparent);
 }
 
 [data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-sidebar-drag-strip {
   -webkit-app-region: drag;
+  padding-left: 78px;
+}
+
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-topbar-safe {
+  -webkit-app-region: drag;
+  border-bottom-color: color-mix(in srgb, var(--border-strong) 55%, transparent);
 }
 
 [data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-sidebar-drag-strip button,
-[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-sidebar-drag-strip a {
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-sidebar-drag-strip a,
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-topbar-safe button,
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-topbar-safe a,
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-topbar-safe input,
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-topbar-safe [role="tab"] {
   -webkit-app-region: no-drag;
 }
