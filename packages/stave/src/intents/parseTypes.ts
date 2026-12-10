@@ -193,6 +193,11 @@ export type ParsedIntentOverrides = {
     readonly projectId: NonEmptyTrimmedString;
     readonly sessionId?: NonEmptyTrimmedString;
   };
+  readonly "project.readFile": {
+    readonly kind: "project.readFile";
+    readonly projectId?: NonEmptyTrimmedString;
+    readonly path: NonEmptyTrimmedString;
+  };
 };
 
 export type ParsedIntentByKind<K extends AppIntent["kind"]> = K extends keyof ParsedIntentOverrides

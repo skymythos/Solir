@@ -1,4 +1,5 @@
 import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "@solir/protocol";
+import type { WorkbenchTab } from "./types";
 
 export const WORKSPACE_CHAT_HOME_TAB_ID = "workspace-chat";
 export const MAX_CLOSED_TAB_UNDO_STACK = 20;
@@ -178,4 +179,40 @@ export function cycleWorkspaceTabFocus(
   if (direction === "prev") offset = -1;
   const nextIdx = (idx + offset + tabIds.length) % tabIds.length;
   return tabIds[nextIdx] ?? null;
+}
+
+const WORKSPACE_KIND_TO_WORKBENCH_TAB: Readonly<Record<string, WorkbenchTab>> = {
+  diff: "diff",
+  files: "files",
+  tasks: "tasks",
+  approvals: "tasks",
+  p2p: "p2p",
+  terminal: "terminal",
+  browser: "browser",
+  threads: "threads",
+  sidechat: "sidechat",
+};
+
+export function resolveWorkbenchSyncForTab(
+  tabs: readonly WorkspaceTabDescriptor[],
+  activeTabId: string,
+  layoutMode: WorkspaceLayoutMode,
+  fallbackTab: WorkbenchTab
+): { readonly workbenchTab: WorkbenchTab; readonly sideChatOpen: boolean } {
+  if (!activeTabId || activeTabId === WORKSPACE_CHAT_HOME_TAB_ID) {
+    let nextTab = fallbackTab;
+    if (nextTab === "sidechat") nextTab = "diff";
+    return { workbenchTab: nextTab, sideChatOpen: false };
+  }
+  const active = tabs.find((item) => item.id === activeTabId);
+  if (!active) {
+    let nextTab = fallbackTab;
+    if (nextTab === "sidechat") nextTab = "diff";
+    return { workbenchTab: nextTab, sideChatOpen: false };
+  }
+  const mapped = WORKSPACE_KIND_TO_WORKBENCH_TAB[active.kind] ?? fallbackTab;
+  return {
+    workbenchTab: mapped,
+    sideChatOpen: layoutMode === "split" && mapped === "sidechat",
+  };
 }

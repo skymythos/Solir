@@ -1,4 +1,5 @@
 import {
+  parseProjectReadFile,
   parseProjectRefreshDiff,
   parseWorkspaceTabClose,
   parseWorkspaceTabPromote,
@@ -256,6 +257,7 @@ const INTENT_PARSERS: Readonly<
   "worktree.delete": parseWorktreeDelete,
   "worktree.select": parseWorktreeSelect,
   "project.refreshDiff": parseProjectRefreshDiff,
+  "project.readFile": parseProjectReadFile,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {

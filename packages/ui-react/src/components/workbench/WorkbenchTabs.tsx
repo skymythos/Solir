@@ -1,12 +1,13 @@
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, FileCode2, Folder, GitBranch, ShieldCheck } from "lucide-react";
-import type { SessionThreadSummary, WorkspaceFileNode } from "@solir/protocol";
+import { CheckCircle2, GitBranch, ShieldCheck } from "lucide-react";
+import type { SessionThreadSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import { RichDiffView } from "./RichDiffView";
+import { WorkbenchFileViewer } from "./WorkbenchFileViewer";
 
 const EMPTY_THREADS: readonly SessionThreadSummary[] = Object.freeze([]);
 
@@ -29,13 +30,6 @@ function resolveApprovalBadgeLabel(
   return t("sidebar.pendingCount");
 }
 
-function formatFileSize(file: WorkspaceFileNode): string {
-  if (file.kind === "file") {
-    return `${(file.size / 1024).toFixed(1)} KB`;
-  }
-  return "dir";
-}
-
 function formatApprovalStamp(signature: string | undefined, status: string): string {
   if (signature) return signature.slice(0, 14);
   return status;
@@ -46,30 +40,7 @@ export function WorkbenchDiffTab({ focusPath }: { focusPath?: string }) {
 }
 
 export function WorkbenchFilesTab() {
-  const files = useSlice((s) => s.files);
-  return (
-    <ScrollArea className="h-full pr-1">
-      <div className="space-y-1 pb-4">
-        {files.map((f) => (
-          <div
-            key={f.path}
-            className="flex items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-xs hover:border-border hover:bg-secondary/60"
-          >
-            <span className="inline-flex min-w-0 items-center gap-2">
-              {f.kind === "directory" && <Folder className="size-3.5 shrink-0 text-primary" />}
-              {f.kind !== "directory" && (
-                <FileCode2 className="size-3.5 shrink-0 text-muted-foreground" />
-              )}
-              <span className="truncate font-mono text-foreground">{f.path}</span>
-            </span>
-            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-              {formatFileSize(f)}
-            </span>
-          </div>
-        ))}
-      </div>
-    </ScrollArea>
-  );
+  return <WorkbenchFileViewer />;
 }
 
 export function WorkbenchApprovalsTab() {

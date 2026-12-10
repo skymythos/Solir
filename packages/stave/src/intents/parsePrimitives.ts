@@ -57,7 +57,9 @@ export function parseWorkbenchTab(raw: unknown): WorkbenchTab | null {
     raw === "tasks" ||
     raw === "p2p" ||
     raw === "terminal" ||
-    raw === "browser"
+    raw === "browser" ||
+    raw === "threads" ||
+    raw === "sidechat"
   ) {
     return raw;
   }

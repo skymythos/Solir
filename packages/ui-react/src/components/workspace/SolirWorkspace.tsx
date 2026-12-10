@@ -58,16 +58,17 @@ function RightWorkbenchRegion() {
   const viewportClass = useSlice((s) => s.capabilities.viewportClass);
 
   const showSplitWorkbench = layoutMode === "split" && workbenchOpen;
-  const isOpen = activeTab === "chat" && (showSplitWorkbench || sideChatOpen);
+  const showStandaloneSideChat = sideChatOpen && !showSplitWorkbench;
+  const isOpen = activeTab === "chat" && (showSplitWorkbench || showStandaloneSideChat);
   if (!isOpen) return null;
 
   const closePane = () => {
-    void dispatch({ kind: togglePaneKind(sideChatOpen) });
+    void dispatch({ kind: togglePaneKind(showStandaloneSideChat) });
   };
 
-  const body = renderRightPaneBody(sideChatOpen, closePane);
+  const body = renderRightPaneBody(showStandaloneSideChat, closePane);
   let titleText = t("nav.workbench");
-  if (sideChatOpen) titleText = t("nav.sideChat");
+  if (showStandaloneSideChat) titleText = t("nav.sideChat");
 
   if (viewportClass === "wide") {
     return (

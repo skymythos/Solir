@@ -37,7 +37,7 @@ export function TopBarWorkbenchMenu() {
   const [open, setOpen] = useState(false);
 
   const toggleSplitPane = () => {
-    if (sideChatOpen) {
+    if (sideChatOpen && !workbenchOpen) {
       void dispatch({ kind: "ui.toggleSideChat" });
       return;
     }
@@ -52,7 +52,7 @@ export function TopBarWorkbenchMenu() {
         aria-label={t("layout.cycleAria")}
         title={t("layout.cycleAria")}
         onClick={() => void dispatch({ kind: "workspace.cycleLayoutMode" })}
-        className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground"
+        className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground"
       >
         {renderLayoutIcon(layoutMode)}
         <span className="hidden sm:inline">{t(LAYOUT_LABEL_KEY[layoutMode])}</span>

@@ -145,10 +145,18 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
         sideChatOpen: false,
       })),
     "ui.toggleSideChat": () =>
-      ctx.store.setState((s) => ({
-        sideChatOpen: !s.sideChatOpen,
-        workbenchOpen: s.sideChatOpen && s.workbenchOpen,
-      })),
+      ctx.store.setState((s) => {
+        const nextSideChatOpen = !s.sideChatOpen;
+        let nextWorkbenchTab = s.workbenchTab;
+        if (!nextSideChatOpen && s.workbenchTab === "sidechat") {
+          nextWorkbenchTab = "diff";
+        }
+        return {
+          sideChatOpen: nextSideChatOpen,
+          workbenchOpen: s.sideChatOpen && s.workbenchOpen,
+          workbenchTab: nextWorkbenchTab,
+        };
+      }),
     "ui.setSpotlight": (intent) => ctx.store.setState({ spotlightOpen: intent.open }),
     "ui.setNewProjectDialog": (intent) => ctx.store.setState({ newProjectDialogOpen: intent.open }),
     "ui.setSettingsDialog": (intent) =>

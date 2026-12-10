@@ -39,7 +39,12 @@ function hasOverlayModalOpen(state: StaveState): boolean {
 }
 
 function isBrowserSlotDisplayed(state: StaveState): boolean {
-  return state.activeTab === "chat" && state.workbenchOpen && state.workbenchTab === "browser";
+  if (state.activeTab !== "chat") return false;
+  if (state.workspaceLayoutMode === "full") {
+    const activeTab = state.workspaceTabs.find((tab) => tab.id === state.activeWorkspaceTabId);
+    return activeTab?.kind === "browser";
+  }
+  return state.workbenchOpen && state.workbenchTab === "browser";
 }
 
 function updateTabById(

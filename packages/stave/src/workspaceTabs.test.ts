@@ -9,10 +9,14 @@ import {
   encodeProtoFrame,
   FRAME_KIND,
   fromBinary,
+  ProjectDiffRequestSchema,
   ProjectDiffResponseSchema,
+  ReadFileRequestSchema,
+  ReadFileResponseSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   SelectWorkspaceTabRequestSchema,
+  StatusCode,
   toArrayBuffer,
   toBinary,
   UpsertWorkspaceTabRequestSchema,
@@ -43,7 +47,14 @@ interface RecordedRpc {
   readonly payload: Uint8Array;
 }
 
-function makeAdeTestHarness() {
+function makeAdeTestHarness(options?: {
+  readonly bootstrapProjects?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly dir: string;
+  }[];
+  readonly bootstrapLayoutMode?: string;
+}) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const rpcs: RecordedRpc[] = [];
   let serverTabs: {
@@ -113,14 +124,25 @@ function makeAdeTestHarness() {
 
   const rpcHandlers: Readonly<Record<number, (reqId: string, payload: Uint8Array) => void>> = {
     [ClefOp.SESSION_BOOTSTRAP]: (reqId) => {
+      const projects = (options?.bootstrapProjects ?? []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        dir: p.dir,
+        dirs: [p.dir],
+        branch: "main",
+        coordinatorTool: "claude",
+        isGitRepo: true,
+        archived: false,
+      }));
       replyOk(
         reqId,
         toBinary(
           BootstrapResponseSchema,
           create(BootstrapResponseSchema, {
             daemonEpoch: BigInt(4),
-            workspaceLayoutMode: "full",
+            workspaceLayoutMode: options?.bootstrapLayoutMode ?? "full",
             activeWorkspaceTabId: "tab-diff-1",
+            projects,
             workspaceTabs: [
               {
                 id: "tab-diff-1",
@@ -213,21 +235,52 @@ function makeAdeTestHarness() {
         )
       );
     },
-    [ClefOp.PROJECT_DIFF]: (reqId) => {
+    [ClefOp.PROJECT_DIFF]: (reqId, payload) => {
+      const body = fromBinary(ProjectDiffRequestSchema, payload);
+      let filePath = "src/main.ts";
+      if (body.projectId === "proj-2") filePath = "pkg/helper.ts";
       replyOk(
         reqId,
         toBinary(
           ProjectDiffResponseSchema,
           create(ProjectDiffResponseSchema, {
-            projectId: "proj-1",
+            projectId: body.projectId || "proj-1",
             files: [
               {
-                path: "src/main.ts",
+                path: filePath,
                 added: 3,
                 deleted: 1,
                 patch: "@@ -1,2 +1,4 @@\n-old\n+new",
               },
             ],
+          })
+        )
+      );
+    },
+    [ClefOp.PROJECT_READ_FILE]: (reqId, payload) => {
+      const body = fromBinary(ReadFileRequestSchema, payload);
+      if (body.relPath === "missing.ts") {
+        emit(
+          encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+            reqId,
+            ok: false,
+            error: {
+              code: StatusCode.NOT_FOUND,
+              reason: "ERR_NOT_FOUND",
+              detail: "file not found",
+            },
+          })
+        );
+        return;
+      }
+      replyOk(
+        reqId,
+        toBinary(
+          ReadFileResponseSchema,
+          create(ReadFileResponseSchema, {
+            relPath: body.relPath,
+            content: `export const file = "${body.relPath}";\nexport const ok = true;`,
+            revision: "rev-1",
           })
         )
       );
@@ -454,6 +507,94 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
     });
     expect(parsed.kind).toBe("worktree.create");
     expect(() => parseExternalAppIntent({ kind: "ade.setMode", mode: "hollow" })).toThrow();
+    graph.dispose();
+  });
+
+  it("wires project.readFile over CLEF_OP_PROJECT_READ_FILE with error handling and L0 parsing", async () => {
+    const { graph, rpcs } = makeAdeTestHarness({
+      bootstrapProjects: [{ id: "proj-1", name: "solir-core", dir: "/repo" }],
+      bootstrapLayoutMode: "split",
+    });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+
+    await graph.dispatcher.dispatch({
+      kind: "project.readFile",
+      projectId: "proj-1",
+      path: "src/main.ts",
+    });
+    expect(rpcs.some((r) => r.op === ClefOp.PROJECT_READ_FILE)).toBe(true);
+    expect(graph.getState().selectedFilePath).toBe("src/main.ts");
+    expect(graph.getState().selectedFileContent).toContain('export const file = "src/main.ts"');
+    expect(graph.getState().selectedFileLoading).toBe(false);
+    expect(graph.getState().selectedFileError).toBeNull();
+
+    await graph.dispatcher.dispatch({
+      kind: "project.readFile",
+      projectId: "proj-1",
+      path: "missing.ts",
+    });
+    expect(graph.getState().selectedFileContent).toBeNull();
+    expect(graph.getState().selectedFileLoading).toBe(false);
+    expect(graph.getState().selectedFileError).toContain("file not found");
+
+    const parsed = parseExternalAppIntent({
+      kind: "project.readFile",
+      projectId: "proj-1",
+      path: "src/main.ts",
+    });
+    expect(parsed).toEqual({
+      kind: "project.readFile",
+      projectId: "proj-1",
+      path: "src/main.ts",
+    });
+    graph.dispose();
+  });
+
+  it("syncs workbenchTab and sideChatOpen on workspaceTab.upsert/select in split mode and auto-fetches diffs on Review", async () => {
+    const { graph, rpcs } = makeAdeTestHarness({
+      bootstrapProjects: [
+        { id: "proj-1", name: "core", dir: "/repo/core" },
+        { id: "proj-2", name: "extra", dir: "/repo/extra" },
+      ],
+      bootstrapLayoutMode: "split",
+    });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "tab-files", kind: "files", title: "Files", order: 0 },
+      activate: true,
+      layoutMode: "split",
+    });
+    expect(graph.getState().workbenchTab).toBe("files");
+    expect(graph.getState().sideChatOpen).toBe(false);
+
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "tab-threads", kind: "threads", title: "Threads", order: 1 },
+      activate: true,
+      layoutMode: "split",
+    });
+    expect(graph.getState().workbenchTab).toBe("threads");
+    expect(graph.getState().sideChatOpen).toBe(false);
+
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "tab-sidechat", kind: "sidechat", title: "Side Chat", order: 2 },
+      activate: true,
+      layoutMode: "split",
+    });
+    expect(graph.getState().workbenchTab).toBe("sidechat");
+    expect(graph.getState().sideChatOpen).toBe(true);
+
+    await graph.dispatcher.dispatch({ kind: "workspaceTab.select", tabId: "tab-files" });
+    expect(graph.getState().workbenchTab).toBe("files");
+    expect(graph.getState().sideChatOpen).toBe(false);
+
+    await graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "review" });
+    expect(rpcs.filter((r) => r.op === ClefOp.PROJECT_DIFF)).toHaveLength(2);
+    expect(graph.getState().diffs.map((d) => d.path)).toEqual(["src/main.ts", "pkg/helper.ts"]);
+
     graph.dispose();
   });
 });

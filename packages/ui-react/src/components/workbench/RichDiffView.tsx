@@ -146,15 +146,37 @@ function selectVisibleDiffs(
   return diffs;
 }
 
+interface DiffFilterSelection {
+  readonly seededFocusPath: string | undefined;
+  readonly path: string | null;
+}
+
+function resolveEffectiveDiffPath(
+  selection: DiffFilterSelection,
+  focusPath: string | undefined
+): string | null {
+  if (selection.seededFocusPath !== focusPath) {
+    return focusPath ?? null;
+  }
+  return selection.path;
+}
+
 export function RichDiffView({ focusPath }: { focusPath?: string }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const diffs = useSlice((s) => s.diffs);
   const activeProjectId = useSlice((s) => s.activeProjectId);
-  const [selectedPath, setSelectedPath] = useState<string | null>(focusPath ?? null);
+  const [selection, setSelection] = useState<DiffFilterSelection>(() => ({
+    seededFocusPath: focusPath,
+    path: focusPath ?? null,
+  }));
 
-  const effectivePath = focusPath ?? selectedPath;
+  const effectivePath = resolveEffectiveDiffPath(selection, focusPath);
   const visibleFiles = selectVisibleDiffs(diffs, effectivePath);
+
+  const selectPath = (nextPath: string | null) => {
+    setSelection({ seededFocusPath: focusPath, path: nextPath });
+  };
 
   return (
     <div data-testid="solir-rich-diff-view" className="flex h-full min-h-0 flex-col gap-2">
@@ -168,7 +190,7 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
               variant="ghost"
               size="sm"
               className="h-6 px-2 text-[11px]"
-              onClick={() => setSelectedPath(null)}
+              onClick={() => selectPath(null)}
             >
               {t("maas.filterAll")}
             </Button>
@@ -194,7 +216,7 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
             <button
               key={file.path}
               type="button"
-              onClick={() => setSelectedPath(file.path)}
+              onClick={() => selectPath(file.path)}
               className={cn(
                 "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10.5px] transition-colors",
                 fileButtonClass(effectivePath === file.path)

@@ -23,6 +23,7 @@ import {
   addProjectDraftDir,
   createProject,
   pickProjectDirectory,
+  readProjectFile,
   removeProjectDraftDir,
   selectProject,
   setProjectDraft,
@@ -45,6 +46,7 @@ type SessionHandlers = Pick<
   | "project.removeDraftDir"
   | "project.pickDirectory"
   | "project.select"
+  | "project.readFile"
   | "project.create"
   | "project.setArchived"
   | "project.delete"
@@ -229,6 +231,7 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "project.removeDraftDir": (intent) => removeProjectDraftDir(ctx, intent),
     "project.pickDirectory": () => pickProjectDirectory(ctx),
     "project.select": (intent) => selectProject(ctx, intent),
+    "project.readFile": (intent) => readProjectFile(ctx, intent),
     "project.create": (intent) => createProject(ctx, intent),
     "project.setArchived": (intent) => setProjectArchived(ctx, intent),
     "project.delete": (intent) => deleteProject(ctx, intent),

@@ -202,7 +202,7 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
           {adeMode === "chat" && (
             <div data-testid="solir-chat-mode-list" className="space-y-3">
               <p className="px-2 text-[11px] text-muted-foreground">{t("ade.chatModeSubtitle")}</p>
-              <SidebarSessionSection query={normalizedQuery} includeProjectSessions />
+              <SidebarSessionSection query={normalizedQuery} includeProjectSessions={false} />
             </div>
           )}
           {adeMode === "code" && (

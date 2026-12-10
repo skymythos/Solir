@@ -26,7 +26,15 @@ import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
-export type WorkbenchTab = "files" | "diff" | "tasks" | "p2p" | "terminal" | "browser";
+export type WorkbenchTab =
+  | "files"
+  | "diff"
+  | "tasks"
+  | "p2p"
+  | "terminal"
+  | "browser"
+  | "threads"
+  | "sidechat";
 export type SettingsSection = "maas" | "appearance" | "isolation" | "archive" | "p2p";
 export type BrowserPartitionMode = "user" | "sandbox_preview";
 
@@ -111,6 +119,10 @@ export interface StaveState {
   readonly employees: readonly EmployeeSummary[];
   readonly diffs: readonly DiffFileSummary[];
   readonly files: readonly WorkspaceFileNode[];
+  readonly selectedFilePath: string | null;
+  readonly selectedFileContent: string | null;
+  readonly selectedFileLoading: boolean;
+  readonly selectedFileError: string | null;
   readonly clis: readonly CLIRuntimeInfo[];
   readonly maas: MaasStateSnapshot;
   readonly maasBusyAction: string | null;

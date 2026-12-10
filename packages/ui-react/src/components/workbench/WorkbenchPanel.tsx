@@ -158,6 +158,14 @@ export function WorkbenchPanel({ onClose }: { onClose: () => void }) {
     void dispatch({ kind: "ui.setWorkbenchTab", tab: parsed });
   };
 
+  const handleCloseSideChatTab = () => {
+    if (activeCustomTab && activeCustomTab.kind === "sidechat") {
+      void dispatch({ kind: "workspaceTab.close", tabId: activeCustomTab.id });
+      return;
+    }
+    void dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+  };
+
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <div className="flex items-center justify-between px-3.5 py-2.5">
@@ -210,6 +218,12 @@ export function WorkbenchPanel({ onClose }: { onClose: () => void }) {
             <EmbeddedBrowserSlotView />
           </TabsContent>
         )}
+        <TabsContent value="threads" className="min-h-0 flex-1 overflow-hidden">
+          <WorkbenchThreadsTab />
+        </TabsContent>
+        <TabsContent value="sidechat" className="min-h-0 flex-1 overflow-hidden">
+          <SideChatPanel onClose={handleCloseSideChatTab} />
+        </TabsContent>
       </Tabs>
     </div>
   );

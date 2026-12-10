@@ -473,5 +473,12 @@
   "diff.emptyTitle": "No uncommitted changes",
   "diff.emptyDesc": "Edits made by you or sandboxed agents will appear here with line-by-line patches.",
   "diff.noPatch": "Binary or empty patch",
-  "diff.hunkLabel": "Hunk"
+  "diff.hunkLabel": "Hunk",
+  "files.emptyList": "No workspace files loaded",
+  "files.selectPrompt": "Select a file to inspect its source",
+  "files.loading": "Loading file…",
+  "files.readError": "Unable to read file",
+  "files.emptyFile": "File is empty",
+  "files.copyAria": "Copy file contents",
+  "files.linesCount": "{{count}} lines"
 }

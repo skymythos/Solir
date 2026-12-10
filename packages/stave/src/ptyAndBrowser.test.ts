@@ -462,6 +462,54 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     graph.dispose();
   });
 
+  it("keeps browser slot displayed in full layout mode when active workspace tab is browser", async () => {
+    const env = makeNativeWithPtyLink();
+    const mockBrowser = makeMockBrowserBridge();
+    const graph = createObjectGraph({
+      native: env.native,
+      capabilities: makeCapabilities(true),
+      ptyBridge: null,
+      browserBridge: mockBrowser.bridge,
+    });
+
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "tab-browser", kind: "browser", title: "Browser", order: 0 },
+      activate: true,
+      layoutMode: "full",
+    });
+    await graph.dispatcher.dispatch({
+      kind: "browser.setBounds",
+      bounds: { x: 16, y: 80, width: 960, height: 600 },
+    });
+    expect(mockBrowser.requests.at(-1)).toEqual({
+      op: "setBounds",
+      bounds: { x: 16, y: 80, width: 960, height: 600 },
+    });
+
+    const hideCountBefore = mockBrowser.requests.filter(
+      (r) =>
+        r.op === "setBounds" &&
+        typeof r.bounds === "object" &&
+        r.bounds !== null &&
+        (r.bounds as { width?: number }).width === 0
+    ).length;
+    expect(hideCountBefore).toBe(0);
+
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "tab-diff", kind: "diff", title: "Diff", order: 1 },
+      activate: true,
+      layoutMode: "full",
+    });
+    expect(mockBrowser.requests.at(-1)).toEqual({
+      op: "setBounds",
+      bounds: { x: 0, y: 0, width: 0, height: 0 },
+    });
+
+    graph.dispose();
+  });
+
   it("gracefully no-ops browser intents on mobile/non-Electron hosts and parses external intents", async () => {
     const env = makeNativeWithPtyLink();
     const graph = createObjectGraph({

@@ -135,3 +135,16 @@ export function parseProjectRefreshDiff(
     },
   };
 }
+
+export function parseProjectReadFile(intent: IntentByKind<"project.readFile">): ParsedIntentResult {
+  const path = parseNonEmptyTrimmed(intent.path);
+  if (!path) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "project.readFile",
+      projectId: parseOptionalNonEmptyTrimmed(intent.projectId),
+      path,
+    },
+  };
+}

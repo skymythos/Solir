@@ -8,6 +8,8 @@ import {
   ProjectDiffRequestSchema,
   ProjectDiffResponseSchema,
   ProjectSchema,
+  ReadFileRequestSchema,
+  ReadFileResponseSchema,
 } from "@solir/protocol";
 import { mapSessionThread } from "../clef/catalogMappers";
 import { mapProject } from "../clef/mappers";
@@ -123,6 +125,10 @@ export async function selectProject(
   const cliPatch = resolveCliSelection(prev.clis, targetProject?.coordinatorCli);
   ctx.store.setState({
     activeProjectId: intent.projectId,
+    selectedFilePath: null,
+    selectedFileContent: null,
+    selectedFileLoading: false,
+    selectedFileError: null,
     ...cliPatch,
   });
   if (!intent.projectId) return;
@@ -171,4 +177,56 @@ export async function selectProject(
       },
     }));
   });
+}
+
+function formatReadFileError(err: unknown): string {
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return "Failed to read file";
+}
+
+export async function readProjectFile(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"project.readFile">
+): Promise<void> {
+  const state = ctx.store.getState();
+  const projectId = intent.projectId ?? state.activeProjectId ?? state.projects[0]?.id ?? "";
+  if (!projectId) {
+    ctx.store.setState({
+      selectedFilePath: intent.path,
+      selectedFileContent: null,
+      selectedFileLoading: false,
+      selectedFileError: "No active project selected",
+    });
+    return;
+  }
+
+  ctx.store.setState({
+    selectedFilePath: intent.path,
+    selectedFileContent: null,
+    selectedFileLoading: true,
+    selectedFileError: null,
+  });
+
+  try {
+    const res = await ctx.clef.call({
+      op: ClefOp.PROJECT_READ_FILE,
+      reqSchema: ReadFileRequestSchema,
+      reqInit: { projectId, relPath: intent.path },
+      resSchema: ReadFileResponseSchema,
+    });
+    if (ctx.store.getState().selectedFilePath !== intent.path) return;
+    ctx.store.setState({
+      selectedFilePath: res.relPath || intent.path,
+      selectedFileContent: res.content,
+      selectedFileLoading: false,
+      selectedFileError: null,
+    });
+  } catch (err) {
+    if (ctx.store.getState().selectedFilePath !== intent.path) return;
+    ctx.store.setState({
+      selectedFileContent: null,
+      selectedFileLoading: false,
+      selectedFileError: formatReadFileError(err),
+    });
+  }
 }

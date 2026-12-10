@@ -82,6 +82,11 @@ export type WorktreeAppIntent =
       readonly kind: "project.refreshDiff";
       readonly projectId: string;
       readonly sessionId?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "project.readFile";
+      readonly projectId?: string;
+      readonly path: string;
     } & JsonObject);
 
 export type AdeAppIntent = WorkspaceTabAppIntent | AdeNavigationAppIntent | WorktreeAppIntent;

@@ -473,5 +473,12 @@
   "diff.emptyTitle": "暂无未提交的变更",
   "diff.emptyDesc": "您或沙箱内 Agent 的修改将在此按行展示差异补丁。",
   "diff.noPatch": "二进制文件或空补丁",
-  "diff.hunkLabel": "变更块"
+  "diff.hunkLabel": "变更块",
+  "files.emptyList": "暂未加载工作区文件",
+  "files.selectPrompt": "点击文件查看源码内容",
+  "files.loading": "正在读取文件…",
+  "files.readError": "无法读取文件",
+  "files.emptyFile": "文件内容为空",
+  "files.copyAria": "复制文件内容",
+  "files.linesCount": "{{count}} 行"
 }

@@ -142,4 +142,9 @@ export const EXTERNAL_ADE_PARSERS: Readonly<Record<AdeIntentKind, (o: Obj) => Ap
     projectId: reqStr(o, "projectId", "project.refreshDiff"),
     sessionId: optStr(o, "sessionId", "project.refreshDiff"),
   }),
+  "project.readFile": (o) => ({
+    kind: "project.readFile",
+    projectId: optStr(o, "projectId", "project.readFile"),
+    path: reqStr(o, "path", "project.readFile"),
+  }),
 };
