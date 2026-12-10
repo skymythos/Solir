@@ -26,6 +26,8 @@ struct SolirSessionProjection: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let cli: String
+    let projectId: String?
+    let updatedAt: String?
     let pendingApproval: Bool
 }
 
@@ -35,16 +37,40 @@ struct SolirProjectProjection: Codable, Identifiable, Equatable, Sendable {
     let dir: String
     let dirs: [String]?
     let branch: String
+    let isGitRepo: Bool?
 }
 
 struct SolirApprovalProjection: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let taskId: String
+    let sessionId: String?
     let title: String
     let action: String
     let impactScope: String
     let channel: String
+    let riskLevel: String?
     let status: String
+}
+
+struct SolirWorkspaceTabProjection: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let kind: String
+    let title: String
+    let targetId: String?
+    let projectId: String?
+    let sessionId: String?
+    let pinned: Bool?
+    let isPreview: Bool?
+}
+
+struct SolirWorktreeProjection: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let projectId: String
+    let path: String
+    let branch: String
+    let headSha: String
+    let isMain: Bool
+    let dirty: Bool
 }
 
 struct SolirDiffProjection: Codable, Identifiable, Equatable, Sendable {
@@ -142,7 +168,7 @@ struct SolirHostProjection: Codable, Equatable, Sendable {
     var composerMountedSkills: [String] = []
     var composerMountedMcps: [String] = []
     var themePreference: SolirColorScheme = .system
-    var locale: String = SolirL10n.systemDefaultLocale
+    var locale: String = SolirLocale.normalize(Locale.preferredLanguages.first ?? "en-US").rawValue
     var runtimeMode: String = "live"
     var sidebarOpenDesktop: Bool = true
     var workbenchOpen: Bool = true
@@ -151,6 +177,16 @@ struct SolirHostProjection: Codable, Equatable, Sendable {
     var activeApprovalModalId: String? = nil
     var hasWebModalOpen: Bool = false
     var isStreaming: Bool = false
+    var adeMode: String? = nil
+    var activeDestination: String? = nil
+    var pinnedDestinations: [String]? = nil
+    var reviewRailOpen: Bool? = nil
+    var workspaceLayoutMode: String? = nil
+    var workspaceTabs: [SolirWorkspaceTabProjection]? = nil
+    var activeWorkspaceTabId: String? = nil
+    var worktrees: [String: [SolirWorktreeProjection]]? = nil
+    var activeWorktreePathByProjectId: [String: String]? = nil
+    var unreadSessionIds: [String]? = nil
     var clis: [SolirCLIProjection] = []
     var sessions: [SolirSessionProjection] = []
     var projects: [SolirProjectProjection] = []
@@ -238,12 +274,9 @@ final class SolirNativeComponentRegistry {
     weak var webView: WKWebView?
 
     init() {
-        // Register macOS 27 true-native shell regions via Stave component registry
         register("solir.sidebar")
         register("solir.toolbar")
-        register("solir.inspector")
         register("solir.security-modal")
-        register("solir.composer")
     }
 
     func register(_ componentId: String) {
@@ -268,7 +301,7 @@ final class SolirNativeComponentRegistry {
         return json
     }
 
-    private var lastSafeInsets: (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) = (60, 266, 132, 0)
+    private var lastSafeInsets: (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) = (0, 0, 0, 0)
 
     /// Pushes live floating-chrome safe-area insets into the 100% full-bleed WKWebView canvas
     /// so the React chat stream & composer respond smoothly as sidebar/workbench open or resize.

@@ -379,12 +379,10 @@ struct SolirDetailWebCanvas: NSViewRepresentable {
           var apply = function() {
             var root = document.documentElement;
             if (!root) return;
-            if (!root.style.getPropertyValue('--solir-safe-top')) {
-              root.style.setProperty('--solir-safe-top', '60px');
-              root.style.setProperty('--solir-safe-left', '266px');
-              root.style.setProperty('--solir-safe-right', '0px');
-              root.style.setProperty('--solir-safe-bottom', '132px');
-            }
+            root.style.setProperty('--solir-safe-top', '0px');
+            root.style.setProperty('--solir-safe-left', '0px');
+            root.style.setProperty('--solir-safe-right', '0px');
+            root.style.setProperty('--solir-safe-bottom', '0px');
           };
           apply();
           document.addEventListener('DOMContentLoaded', apply);
@@ -608,10 +606,9 @@ struct SolirDetailWebCanvas: NSViewRepresentable {
                   let str = String(data: json, encoding: .utf8) else {
                 return
             }
-            Task { @MainActor [weak self] in
-                _ = try? await self?.webView?.evaluateJavaScript(
-                    "window.solirBridgeReceive && window.solirBridgeReceive(\(str));"
-                )
+            let script = "window.solirBridgeReceive && window.solirBridgeReceive(\(str));"
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(script, completionHandler: nil)
             }
         }
     }

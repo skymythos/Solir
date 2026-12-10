@@ -71,13 +71,19 @@ final class SolirTrustSigner: @unchecked Sendable {
 
 /// Opaque binary frame relay over Unix Domain Socket (`LinkModule`, zero domain awareness).
 final class SolirSocketLink: @unchecked Sendable {
+    static let frameKindPTYChunk: UInt8 = 0x31
+
     private let lock = NSLock()
+    private let writeLock = NSLock()
     private var fd: Int32 = -1
     private var onFrame: ((Data) -> Void)?
 
     func connect(socketPath: String, bootSecret: String, onFrame: @escaping (Data) -> Void) -> Bool {
         let sock = socket(AF_UNIX, SOCK_STREAM, 0)
         guard sock >= 0 else { return false }
+
+        var noSigPipe: Int32 = 1
+        _ = setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
 
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
@@ -123,6 +129,8 @@ final class SolirSocketLink: @unchecked Sendable {
     }
 
     func sendFrame(_ data: Data) {
+        writeLock.lock()
+        defer { writeLock.unlock() }
         lock.lock()
         let currentFd = fd
         lock.unlock()
@@ -132,6 +140,7 @@ final class SolirSocketLink: @unchecked Sendable {
             var offset = 0
             while offset < data.count {
                 let n = Darwin.write(currentFd, base.advanced(by: offset), data.count - offset)
+                if n < 0 && errno == EINTR { continue }
                 if n <= 0 { break }
                 offset += n
             }
@@ -170,6 +179,7 @@ final class SolirSocketLink: @unchecked Sendable {
             let n = buf.withUnsafeMutableBytes { ptr in
                 Darwin.read(sock, ptr.baseAddress!.advanced(by: offset), count - offset)
             }
+            if n < 0 && errno == EINTR { continue }
             if n <= 0 { return false }
             offset += n
         }

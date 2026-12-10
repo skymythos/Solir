@@ -72,13 +72,59 @@ public enum SolirTextKey: Int, CaseIterable, Sendable {
     case sidebarNoProjectsYet = 67
     case sidebarOpenProject = 68
     case sidebarDirsUnit = 69
+    case adeModeChat = 70
+    case adeModeCode = 71
+    case adeDestHome = 72
+    case adeDestReview = 73
+    case adeDestAgents = 74
+    case adeDestSkills = 75
+    case adeDestMcp = 76
+    case adePinnedSection = 77
+    case adeDestinationsSection = 78
+    case adeNewProjectSession = 79
+    case adeChatModeHint = 80
+    case reviewTitle = 81
+    case reviewBackToSidebar = 82
+    case reviewPendingApprovals = 83
+    case reviewChangedFiles = 84
+    case reviewNoApprovals = 85
+    case reviewNoDiffs = 86
+    case worktreeTitle = 87
+    case worktreeRefresh = 88
+    case worktreeCreate = 89
+    case worktreeDelete = 90
+    case worktreeNamePlaceholder = 91
+    case worktreeBranchPlaceholder = 92
+    case worktreeMainBadge = 93
+    case worktreeDirtyBadge = 94
+    case worktreeEmpty = 95
+    case toolbarLayoutChat = 96
+    case toolbarLayoutSplit = 97
+    case toolbarLayoutFull = 98
+    case toolbarCycleLayout = 99
+    case toolbarReopenTab = 100
+    case toolbarToggleTerminal = 101
+    case toolbarInspectorToggle = 102
+    case inspectorActiveSession = 103
+    case inspectorNoActiveSession = 104
+    case inspectorQuickActions = 105
+    case inspectorOpenDiff = 106
+    case inspectorOpenFiles = 107
+    case inspectorOpenTerminal = 108
+    case inspectorOpenSideChat = 109
+    case inspectorStreaming = 110
+    case inspectorIdle = 111
+    case inspectorModelLabel = 112
+    case inspectorProjectLabel = 113
+    case inspectorStatusLabel = 114
+    case inspectorCliLabel = 115
 }
 
 public enum SolirBundledI18n {
     public static let bundledSeq: Int = 1
-    public static let schemaHash: String = "acb147177d6a9da1"
-    public static let revision: String = "2839e13c2905adc4"
-    public static let keyCount: Int = 70
+    public static let schemaHash: String = "b9cc8ad94a7ad60e"
+    public static let revision: String = "8bdbea43c8c2fe00"
+    public static let keyCount: Int = 116
 
     public static let enUS: [String] = [
         "Solir",
@@ -151,6 +197,52 @@ public enum SolirBundledI18n {
         "No projects yet · Add",
         "Open Project",
         "dirs",
+        "Chat",
+        "Code",
+        "Home",
+        "Review",
+        "Agents",
+        "Skills",
+        "MCP",
+        "Pinned",
+        "Destinations",
+        "New Project Chat",
+        "Projectless quick chats",
+        "Review Queue",
+        "Back",
+        "Pending Approvals",
+        "Changed Files",
+        "No pending approvals",
+        "No changed files",
+        "Worktrees",
+        "Refresh Worktrees",
+        "Create Worktree",
+        "Delete Worktree",
+        "Worktree name",
+        "Branch (optional)",
+        "Main",
+        "Dirty",
+        "No worktrees loaded",
+        "Chat Layout",
+        "Split Layout",
+        "Full Workbench",
+        "Cycle Layout Mode",
+        "Reopen Closed Tab",
+        "Toggle Terminal",
+        "Toggle Inspector",
+        "Active Session",
+        "No active session",
+        "Quick Workbench",
+        "Open Diff",
+        "Open Files",
+        "Open Terminal",
+        "Open Side Chat",
+        "Streaming",
+        "Idle",
+        "Model",
+        "Project",
+        "Status",
+        "Agent",
     ]
 
     public static let zhCN: [String] = [
@@ -224,6 +316,52 @@ public enum SolirBundledI18n {
         "暂无项目 · 添加",
         "打开项目",
         "个目录",
+        "对话",
+        "开发",
+        "主页",
+        "审阅",
+        "智能体",
+        "技能",
+        "MCP",
+        "已固定",
+        "导航",
+        "新建项目对话",
+        "轻量快速对话",
+        "审阅队列",
+        "返回",
+        "待审批",
+        "变更文件",
+        "暂无待审批项",
+        "暂无文件变更",
+        "工作树",
+        "刷新工作树",
+        "创建工作树",
+        "删除工作树",
+        "工作树名称",
+        "分支名（可选）",
+        "主分支",
+        "已修改",
+        "暂无工作树",
+        "对话布局",
+        "分屏布局",
+        "全屏工作台",
+        "切换布局模式",
+        "恢复已关闭标签",
+        "开关终端",
+        "开关检查器",
+        "当前会话",
+        "暂无活动会话",
+        "快捷工作台",
+        "打开 Diff",
+        "打开文件",
+        "打开终端",
+        "打开侧栏对话",
+        "输出中",
+        "空闲",
+        "模型",
+        "项目",
+        "状态",
+        "引擎",
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {

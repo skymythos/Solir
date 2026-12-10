@@ -56,6 +56,57 @@ function buildCatalogProjection(state: StaveState) {
   };
 }
 
+function buildAdeProjection(state: StaveState) {
+  const worktrees: Record<
+    string,
+    Array<{
+      id: string;
+      projectId: string;
+      path: string;
+      branch: string;
+      headSha: string;
+      isMain: boolean;
+      dirty: boolean;
+    }>
+  > = {};
+  for (const [projectId, items] of Object.entries(state.worktreesByProjectId)) {
+    worktrees[projectId] = items.map((wt) => ({
+      id: wt.id,
+      projectId: wt.projectId,
+      path: wt.path,
+      branch: wt.branch,
+      headSha: wt.headSha,
+      isMain: wt.isMain,
+      dirty: wt.dirty,
+    }));
+  }
+  const unreadSessionIds: string[] = [];
+  for (const [sessionId, count] of Object.entries(state.unreadBySession)) {
+    if (count > 0) unreadSessionIds.push(sessionId);
+  }
+  return {
+    adeMode: state.adeMode,
+    activeDestination: state.activeDestination,
+    pinnedDestinations: [...state.pinnedDestinations],
+    reviewRailOpen: state.reviewRailOpen,
+    workspaceLayoutMode: state.workspaceLayoutMode,
+    workspaceTabs: state.workspaceTabs.map((tab) => ({
+      id: tab.id,
+      kind: tab.kind,
+      title: tab.title,
+      targetId: tab.targetId,
+      projectId: tab.projectId,
+      sessionId: tab.sessionId,
+      pinned: tab.pinned,
+      isPreview: tab.isPreview,
+    })),
+    activeWorkspaceTabId: state.activeWorkspaceTabId,
+    worktrees,
+    activeWorktreePathByProjectId: { ...state.activeWorktreePathByProjectId },
+    unreadSessionIds,
+  };
+}
+
 export function buildHostProjection(state: StaveState): HostShellProjection {
   return {
     activeTab: state.activeTab,
@@ -78,12 +129,15 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
     activeApprovalModalId: state.activeApprovalModalId,
     hasWebModalOpen: state.spotlightOpen || state.newProjectDialogOpen,
     isStreaming: state.isStreaming,
+    ...buildAdeProjection(state),
     sessions: state.sessions
       .filter((s) => !s.archived)
       .map((s) => ({
         id: s.id,
         title: s.title,
         cli: s.cli,
+        projectId: s.projectId,
+        updatedAt: s.updatedAt,
         pendingApproval: s.pendingApproval,
       })),
     projects: state.projects
@@ -94,14 +148,17 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
         dir: p.dir,
         dirs: p.dirs,
         branch: p.branch,
+        isGitRepo: p.isGitRepo,
       })),
     approvals: Object.values(state.approvalsById).map((a) => ({
       id: a.id,
       taskId: a.taskId,
+      sessionId: a.sessionId,
       title: a.title,
       action: a.action,
       impactScope: a.impactScope,
       channel: a.channel,
+      riskLevel: a.riskLevel,
       status: a.status,
     })),
     diffs: state.diffs.map((d) => ({ path: d.path, added: d.added, deleted: d.deleted })),
