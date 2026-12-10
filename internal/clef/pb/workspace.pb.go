@@ -1382,7 +1382,6 @@ type UpsertMaasProviderRequest struct {
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	BaseUrl       string                 `protobuf:"bytes,3,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
-	ApiKey        string                 `protobuf:"bytes,4,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
 	ConnectorType string                 `protobuf:"bytes,5,opt,name=connector_type,json=connectorType,proto3" json:"connector_type,omitempty"`
 	GatewayKind   string                 `protobuf:"bytes,6,opt,name=gateway_kind,json=gatewayKind,proto3" json:"gateway_kind,omitempty"`
 	Enabled       bool                   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`
@@ -1438,13 +1437,6 @@ func (x *UpsertMaasProviderRequest) GetName() string {
 func (x *UpsertMaasProviderRequest) GetBaseUrl() string {
 	if x != nil {
 		return x.BaseUrl
-	}
-	return ""
-}
-
-func (x *UpsertMaasProviderRequest) GetApiKey() string {
-	if x != nil {
-		return x.ApiKey
 	}
 	return ""
 }
@@ -3137,6 +3129,342 @@ func (x *P2PStatus) GetNodeId() string {
 	return ""
 }
 
+type WorkspaceTab struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	TargetId      string                 `protobuf:"bytes,4,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
+	ProjectId     string                 `protobuf:"bytes,5,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,6,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Pinned        bool                   `protobuf:"varint,7,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	Order         int32                  `protobuf:"varint,8,opt,name=order,proto3" json:"order,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceTab) Reset() {
+	*x = WorkspaceTab{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceTab) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceTab) ProtoMessage() {}
+
+func (x *WorkspaceTab) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceTab.ProtoReflect.Descriptor instead.
+func (*WorkspaceTab) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *WorkspaceTab) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *WorkspaceTab) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *WorkspaceTab) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *WorkspaceTab) GetTargetId() string {
+	if x != nil {
+		return x.TargetId
+	}
+	return ""
+}
+
+func (x *WorkspaceTab) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *WorkspaceTab) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *WorkspaceTab) GetPinned() bool {
+	if x != nil {
+		return x.Pinned
+	}
+	return false
+}
+
+func (x *WorkspaceTab) GetOrder() int32 {
+	if x != nil {
+		return x.Order
+	}
+	return 0
+}
+
+type WorkspaceTabsState struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tabs          []*WorkspaceTab        `protobuf:"bytes,1,rep,name=tabs,proto3" json:"tabs,omitempty"`
+	ActiveTabId   string                 `protobuf:"bytes,2,opt,name=active_tab_id,json=activeTabId,proto3" json:"active_tab_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceTabsState) Reset() {
+	*x = WorkspaceTabsState{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceTabsState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceTabsState) ProtoMessage() {}
+
+func (x *WorkspaceTabsState) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceTabsState.ProtoReflect.Descriptor instead.
+func (*WorkspaceTabsState) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *WorkspaceTabsState) GetTabs() []*WorkspaceTab {
+	if x != nil {
+		return x.Tabs
+	}
+	return nil
+}
+
+func (x *WorkspaceTabsState) GetActiveTabId() string {
+	if x != nil {
+		return x.ActiveTabId
+	}
+	return ""
+}
+
+type UpsertWorkspaceTabRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tab           *WorkspaceTab          `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
+	Activate      bool                   `protobuf:"varint,2,opt,name=activate,proto3" json:"activate,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpsertWorkspaceTabRequest) Reset() {
+	*x = UpsertWorkspaceTabRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertWorkspaceTabRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertWorkspaceTabRequest) ProtoMessage() {}
+
+func (x *UpsertWorkspaceTabRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertWorkspaceTabRequest.ProtoReflect.Descriptor instead.
+func (*UpsertWorkspaceTabRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *UpsertWorkspaceTabRequest) GetTab() *WorkspaceTab {
+	if x != nil {
+		return x.Tab
+	}
+	return nil
+}
+
+func (x *UpsertWorkspaceTabRequest) GetActivate() bool {
+	if x != nil {
+		return x.Activate
+	}
+	return false
+}
+
+type CloseWorkspaceTabRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TabId         string                 `protobuf:"bytes,1,opt,name=tab_id,json=tabId,proto3" json:"tab_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CloseWorkspaceTabRequest) Reset() {
+	*x = CloseWorkspaceTabRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CloseWorkspaceTabRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CloseWorkspaceTabRequest) ProtoMessage() {}
+
+func (x *CloseWorkspaceTabRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CloseWorkspaceTabRequest.ProtoReflect.Descriptor instead.
+func (*CloseWorkspaceTabRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *CloseWorkspaceTabRequest) GetTabId() string {
+	if x != nil {
+		return x.TabId
+	}
+	return ""
+}
+
+type SelectWorkspaceTabRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TabId         string                 `protobuf:"bytes,1,opt,name=tab_id,json=tabId,proto3" json:"tab_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SelectWorkspaceTabRequest) Reset() {
+	*x = SelectWorkspaceTabRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SelectWorkspaceTabRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SelectWorkspaceTabRequest) ProtoMessage() {}
+
+func (x *SelectWorkspaceTabRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SelectWorkspaceTabRequest.ProtoReflect.Descriptor instead.
+func (*SelectWorkspaceTabRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *SelectWorkspaceTabRequest) GetTabId() string {
+	if x != nil {
+		return x.TabId
+	}
+	return ""
+}
+
+type ReorderWorkspaceTabsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TabIds        []string               `protobuf:"bytes,1,rep,name=tab_ids,json=tabIds,proto3" json:"tab_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReorderWorkspaceTabsRequest) Reset() {
+	*x = ReorderWorkspaceTabsRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReorderWorkspaceTabsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReorderWorkspaceTabsRequest) ProtoMessage() {}
+
+func (x *ReorderWorkspaceTabsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReorderWorkspaceTabsRequest.ProtoReflect.Descriptor instead.
+func (*ReorderWorkspaceTabsRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *ReorderWorkspaceTabsRequest) GetTabIds() []string {
+	if x != nil {
+		return x.TabIds
+	}
+	return nil
+}
+
 type BootstrapRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -3145,7 +3473,7 @@ type BootstrapRequest struct {
 
 func (x *BootstrapRequest) Reset() {
 	*x = BootstrapRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[45]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3157,7 +3485,7 @@ func (x *BootstrapRequest) String() string {
 func (*BootstrapRequest) ProtoMessage() {}
 
 func (x *BootstrapRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[45]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3170,34 +3498,37 @@ func (x *BootstrapRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapRequest.ProtoReflect.Descriptor instead.
 func (*BootstrapRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{45}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{51}
 }
 
 type BootstrapResponse struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	DaemonEpoch        int64                  `protobuf:"varint,1,opt,name=daemon_epoch,json=daemonEpoch,proto3" json:"daemon_epoch,omitempty"`
-	DaemonPublicKeyHex string                 `protobuf:"bytes,2,opt,name=daemon_public_key_hex,json=daemonPublicKeyHex,proto3" json:"daemon_public_key_hex,omitempty"`
-	PermissionMode     PermissionMode         `protobuf:"varint,3,opt,name=permission_mode,json=permissionMode,proto3,enum=solir.clef.v1.PermissionMode" json:"permission_mode,omitempty"`
-	Locale             *LocaleSettings        `protobuf:"bytes,4,opt,name=locale,proto3" json:"locale,omitempty"`
-	Sandbox            *SandboxSettings       `protobuf:"bytes,5,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
-	P2P                *P2PStatus             `protobuf:"bytes,6,opt,name=p2p,proto3" json:"p2p,omitempty"`
-	Projects           []*Project             `protobuf:"bytes,7,rep,name=projects,proto3" json:"projects,omitempty"`
-	Sessions           []*Session             `protobuf:"bytes,8,rep,name=sessions,proto3" json:"sessions,omitempty"`
-	Profiles           []*AgentProfile        `protobuf:"bytes,9,rep,name=profiles,proto3" json:"profiles,omitempty"`
-	Tools              []*ToolEntry           `protobuf:"bytes,10,rep,name=tools,proto3" json:"tools,omitempty"`
-	Approvals          []*ApprovalRecord      `protobuf:"bytes,11,rep,name=approvals,proto3" json:"approvals,omitempty"`
-	InitialBlocks      []*StreamBlock         `protobuf:"bytes,12,rep,name=initial_blocks,json=initialBlocks,proto3" json:"initial_blocks,omitempty"`
-	Clis               []*CliRuntimeInfo      `protobuf:"bytes,13,rep,name=clis,proto3" json:"clis,omitempty"`
-	Skills             []*SkillInfo           `protobuf:"bytes,14,rep,name=skills,proto3" json:"skills,omitempty"`
-	McpServers         []*McpServerInfo       `protobuf:"bytes,15,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
-	Maas               *MaasState             `protobuf:"bytes,16,opt,name=maas,proto3" json:"maas,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	DaemonEpoch          int64                  `protobuf:"varint,1,opt,name=daemon_epoch,json=daemonEpoch,proto3" json:"daemon_epoch,omitempty"`
+	DaemonPublicKeyHex   string                 `protobuf:"bytes,2,opt,name=daemon_public_key_hex,json=daemonPublicKeyHex,proto3" json:"daemon_public_key_hex,omitempty"`
+	PermissionMode       PermissionMode         `protobuf:"varint,3,opt,name=permission_mode,json=permissionMode,proto3,enum=solir.clef.v1.PermissionMode" json:"permission_mode,omitempty"`
+	Locale               *LocaleSettings        `protobuf:"bytes,4,opt,name=locale,proto3" json:"locale,omitempty"`
+	Sandbox              *SandboxSettings       `protobuf:"bytes,5,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
+	P2P                  *P2PStatus             `protobuf:"bytes,6,opt,name=p2p,proto3" json:"p2p,omitempty"`
+	Projects             []*Project             `protobuf:"bytes,7,rep,name=projects,proto3" json:"projects,omitempty"`
+	Sessions             []*Session             `protobuf:"bytes,8,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	Profiles             []*AgentProfile        `protobuf:"bytes,9,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	Tools                []*ToolEntry           `protobuf:"bytes,10,rep,name=tools,proto3" json:"tools,omitempty"`
+	Approvals            []*ApprovalRecord      `protobuf:"bytes,11,rep,name=approvals,proto3" json:"approvals,omitempty"`
+	InitialBlocks        []*StreamBlock         `protobuf:"bytes,12,rep,name=initial_blocks,json=initialBlocks,proto3" json:"initial_blocks,omitempty"`
+	Clis                 []*CliRuntimeInfo      `protobuf:"bytes,13,rep,name=clis,proto3" json:"clis,omitempty"`
+	Skills               []*SkillInfo           `protobuf:"bytes,14,rep,name=skills,proto3" json:"skills,omitempty"`
+	McpServers           []*McpServerInfo       `protobuf:"bytes,15,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
+	Maas                 *MaasState             `protobuf:"bytes,16,opt,name=maas,proto3" json:"maas,omitempty"`
+	WorkspaceTabs        []*WorkspaceTab        `protobuf:"bytes,17,rep,name=workspace_tabs,json=workspaceTabs,proto3" json:"workspace_tabs,omitempty"`
+	ActiveWorkspaceTabId string                 `protobuf:"bytes,18,opt,name=active_workspace_tab_id,json=activeWorkspaceTabId,proto3" json:"active_workspace_tab_id,omitempty"`
+	TopicSeqs            map[int32]int64        `protobuf:"bytes,19,rep,name=topic_seqs,json=topicSeqs,proto3" json:"topic_seqs,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *BootstrapResponse) Reset() {
 	*x = BootstrapResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[46]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3209,7 +3540,7 @@ func (x *BootstrapResponse) String() string {
 func (*BootstrapResponse) ProtoMessage() {}
 
 func (x *BootstrapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[46]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3222,7 +3553,7 @@ func (x *BootstrapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapResponse.ProtoReflect.Descriptor instead.
 func (*BootstrapResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{46}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *BootstrapResponse) GetDaemonEpoch() int64 {
@@ -3333,6 +3664,27 @@ func (x *BootstrapResponse) GetMcpServers() []*McpServerInfo {
 func (x *BootstrapResponse) GetMaas() *MaasState {
 	if x != nil {
 		return x.Maas
+	}
+	return nil
+}
+
+func (x *BootstrapResponse) GetWorkspaceTabs() []*WorkspaceTab {
+	if x != nil {
+		return x.WorkspaceTabs
+	}
+	return nil
+}
+
+func (x *BootstrapResponse) GetActiveWorkspaceTabId() string {
+	if x != nil {
+		return x.ActiveWorkspaceTabId
+	}
+	return ""
+}
+
+func (x *BootstrapResponse) GetTopicSeqs() map[int32]int64 {
+	if x != nil {
+		return x.TopicSeqs
 	}
 	return nil
 }
@@ -3486,16 +3838,15 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"cliRouting\x1a\\\n" +
 	"\x0fCliRoutingEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
-	"\x05value\x18\x02 \x01(\v2\x1d.solir.clef.v1.MaasCliRoutingR\x05value:\x028\x01\"\xf4\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x1d.solir.clef.v1.MaasCliRoutingR\x05value:\x028\x01\"\xe1\x01\n" +
 	"\x19UpsertMaasProviderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
-	"\bbase_url\x18\x03 \x01(\tR\abaseUrl\x12\x17\n" +
-	"\aapi_key\x18\x04 \x01(\tR\x06apiKey\x12%\n" +
+	"\bbase_url\x18\x03 \x01(\tR\abaseUrl\x12%\n" +
 	"\x0econnector_type\x18\x05 \x01(\tR\rconnectorType\x12!\n" +
 	"\fgateway_kind\x18\x06 \x01(\tR\vgatewayKind\x12\x18\n" +
 	"\aenabled\x18\a \x01(\bR\aenabled\x12\x1b\n" +
-	"\tauto_sync\x18\b \x01(\bR\bautoSync\"g\n" +
+	"\tauto_sync\x18\b \x01(\bR\bautoSyncJ\x04\b\x04\x10\x05\"g\n" +
 	"\x17SyncMaasProviderRequest\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12+\n" +
@@ -3623,8 +3974,31 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\rpqc_handshake\x18\x06 \x01(\tR\fpqcHandshake\x12\x1f\n" +
 	"\vpqc_updater\x18\a \x01(\tR\n" +
 	"pqcUpdater\x12\x17\n" +
-	"\anode_id\x18\b \x01(\tR\x06nodeId\"\x12\n" +
-	"\x10BootstrapRequest\"\xf1\x06\n" +
+	"\anode_id\x18\b \x01(\tR\x06nodeId\"\xd1\x01\n" +
+	"\fWorkspaceTab\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x1b\n" +
+	"\ttarget_id\x18\x04 \x01(\tR\btargetId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x05 \x01(\tR\tprojectId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x06 \x01(\tR\tsessionId\x12\x16\n" +
+	"\x06pinned\x18\a \x01(\bR\x06pinned\x12\x14\n" +
+	"\x05order\x18\b \x01(\x05R\x05order\"i\n" +
+	"\x12WorkspaceTabsState\x12/\n" +
+	"\x04tabs\x18\x01 \x03(\v2\x1b.solir.clef.v1.WorkspaceTabR\x04tabs\x12\"\n" +
+	"\ractive_tab_id\x18\x02 \x01(\tR\vactiveTabId\"f\n" +
+	"\x19UpsertWorkspaceTabRequest\x12-\n" +
+	"\x03tab\x18\x01 \x01(\v2\x1b.solir.clef.v1.WorkspaceTabR\x03tab\x12\x1a\n" +
+	"\bactivate\x18\x02 \x01(\bR\bactivate\"1\n" +
+	"\x18CloseWorkspaceTabRequest\x12\x15\n" +
+	"\x06tab_id\x18\x01 \x01(\tR\x05tabId\"2\n" +
+	"\x19SelectWorkspaceTabRequest\x12\x15\n" +
+	"\x06tab_id\x18\x01 \x01(\tR\x05tabId\"6\n" +
+	"\x1bReorderWorkspaceTabsRequest\x12\x17\n" +
+	"\atab_ids\x18\x01 \x03(\tR\x06tabIds\"\x12\n" +
+	"\x10BootstrapRequest\"\xfa\b\n" +
 	"\x11BootstrapResponse\x12!\n" +
 	"\fdaemon_epoch\x18\x01 \x01(\x03R\vdaemonEpoch\x121\n" +
 	"\x15daemon_public_key_hex\x18\x02 \x01(\tR\x12daemonPublicKeyHex\x12F\n" +
@@ -3643,7 +4017,14 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x06skills\x18\x0e \x03(\v2\x18.solir.clef.v1.SkillInfoR\x06skills\x12=\n" +
 	"\vmcp_servers\x18\x0f \x03(\v2\x1c.solir.clef.v1.McpServerInfoR\n" +
 	"mcpServers\x12,\n" +
-	"\x04maas\x18\x10 \x01(\v2\x18.solir.clef.v1.MaasStateR\x04maasB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x04maas\x18\x10 \x01(\v2\x18.solir.clef.v1.MaasStateR\x04maas\x12B\n" +
+	"\x0eworkspace_tabs\x18\x11 \x03(\v2\x1b.solir.clef.v1.WorkspaceTabR\rworkspaceTabs\x125\n" +
+	"\x17active_workspace_tab_id\x18\x12 \x01(\tR\x14activeWorkspaceTabId\x12N\n" +
+	"\n" +
+	"topic_seqs\x18\x13 \x03(\v2/.solir.clef.v1.BootstrapResponse.TopicSeqsEntryR\ttopicSeqs\x1a<\n" +
+	"\x0eTopicSeqsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\x05R\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01B8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_workspace_proto_rawDescOnce sync.Once
@@ -3657,7 +4038,7 @@ func file_solir_clef_v1_workspace_proto_rawDescGZIP() []byte {
 	return file_solir_clef_v1_workspace_proto_rawDescData
 }
 
-var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
+var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
 var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(*Project)(nil),                       // 0: solir.clef.v1.Project
 	(*CreateProjectRequest)(nil),          // 1: solir.clef.v1.CreateProjectRequest
@@ -3704,59 +4085,70 @@ var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(*LocaleSettings)(nil),                // 42: solir.clef.v1.LocaleSettings
 	(*SetPermissionModeRequest)(nil),      // 43: solir.clef.v1.SetPermissionModeRequest
 	(*P2PStatus)(nil),                     // 44: solir.clef.v1.P2PStatus
-	(*BootstrapRequest)(nil),              // 45: solir.clef.v1.BootstrapRequest
-	(*BootstrapResponse)(nil),             // 46: solir.clef.v1.BootstrapResponse
-	nil,                                   // 47: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	nil,                                   // 48: solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	nil,                                   // 49: solir.clef.v1.MaasProvider.ModelProtocolsEntry
-	nil,                                   // 50: solir.clef.v1.MaasState.CliRoutingEntry
-	nil,                                   // 51: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	nil,                                   // 52: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
-	(PermissionMode)(0),                   // 53: solir.clef.v1.PermissionMode
-	(*SandboxSettings)(nil),               // 54: solir.clef.v1.SandboxSettings
-	(*Session)(nil),                       // 55: solir.clef.v1.Session
-	(*ToolEntry)(nil),                     // 56: solir.clef.v1.ToolEntry
-	(*ApprovalRecord)(nil),                // 57: solir.clef.v1.ApprovalRecord
-	(*StreamBlock)(nil),                   // 58: solir.clef.v1.StreamBlock
+	(*WorkspaceTab)(nil),                  // 45: solir.clef.v1.WorkspaceTab
+	(*WorkspaceTabsState)(nil),            // 46: solir.clef.v1.WorkspaceTabsState
+	(*UpsertWorkspaceTabRequest)(nil),     // 47: solir.clef.v1.UpsertWorkspaceTabRequest
+	(*CloseWorkspaceTabRequest)(nil),      // 48: solir.clef.v1.CloseWorkspaceTabRequest
+	(*SelectWorkspaceTabRequest)(nil),     // 49: solir.clef.v1.SelectWorkspaceTabRequest
+	(*ReorderWorkspaceTabsRequest)(nil),   // 50: solir.clef.v1.ReorderWorkspaceTabsRequest
+	(*BootstrapRequest)(nil),              // 51: solir.clef.v1.BootstrapRequest
+	(*BootstrapResponse)(nil),             // 52: solir.clef.v1.BootstrapResponse
+	nil,                                   // 53: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	nil,                                   // 54: solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	nil,                                   // 55: solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	nil,                                   // 56: solir.clef.v1.MaasState.CliRoutingEntry
+	nil,                                   // 57: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	nil,                                   // 58: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	nil,                                   // 59: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	(PermissionMode)(0),                   // 60: solir.clef.v1.PermissionMode
+	(*SandboxSettings)(nil),               // 61: solir.clef.v1.SandboxSettings
+	(*Session)(nil),                       // 62: solir.clef.v1.Session
+	(*ToolEntry)(nil),                     // 63: solir.clef.v1.ToolEntry
+	(*ApprovalRecord)(nil),                // 64: solir.clef.v1.ApprovalRecord
+	(*StreamBlock)(nil),                   // 65: solir.clef.v1.StreamBlock
 }
 var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	4,  // 0: solir.clef.v1.ListThreadsResponse.threads:type_name -> solir.clef.v1.SessionThread
-	47, // 1: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	53, // 1: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
 	11, // 2: solir.clef.v1.MaasProvider.models:type_name -> solir.clef.v1.MaasModel
-	48, // 3: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	49, // 4: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	54, // 3: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	55, // 4: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
 	12, // 5: solir.clef.v1.MaasState.providers:type_name -> solir.clef.v1.MaasProvider
-	50, // 6: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
-	51, // 7: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	52, // 8: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	56, // 6: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
+	57, // 7: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	58, // 8: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
 	21, // 9: solir.clef.v1.ProjectDiffResponse.files:type_name -> solir.clef.v1.DiffFile
 	24, // 10: solir.clef.v1.ListFilesResponse.files:type_name -> solir.clef.v1.FileNode
 	31, // 11: solir.clef.v1.ListProfilesResponse.profiles:type_name -> solir.clef.v1.AgentProfile
 	34, // 12: solir.clef.v1.ListAutomationsResponse.automations:type_name -> solir.clef.v1.Automation
-	53, // 13: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
-	53, // 14: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	42, // 15: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
-	54, // 16: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
-	44, // 17: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
-	0,  // 18: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
-	55, // 19: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
-	31, // 20: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
-	56, // 21: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
-	57, // 22: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
-	58, // 23: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
-	8,  // 24: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
-	9,  // 25: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
-	10, // 26: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
-	14, // 27: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
-	7,  // 28: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
-	7,  // 29: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	13, // 30: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
-	7,  // 31: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	60, // 13: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
+	45, // 14: solir.clef.v1.WorkspaceTabsState.tabs:type_name -> solir.clef.v1.WorkspaceTab
+	45, // 15: solir.clef.v1.UpsertWorkspaceTabRequest.tab:type_name -> solir.clef.v1.WorkspaceTab
+	60, // 16: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	42, // 17: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
+	61, // 18: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
+	44, // 19: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
+	0,  // 20: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
+	62, // 21: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
+	31, // 22: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
+	63, // 23: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
+	64, // 24: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
+	65, // 25: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
+	8,  // 26: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
+	9,  // 27: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
+	10, // 28: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
+	14, // 29: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
+	45, // 30: solir.clef.v1.BootstrapResponse.workspace_tabs:type_name -> solir.clef.v1.WorkspaceTab
+	59, // 31: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	7,  // 32: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
+	7,  // 33: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	13, // 34: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
+	7,  // 35: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_workspace_proto_init() }
@@ -3774,7 +4166,7 @@ func file_solir_clef_v1_workspace_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_workspace_proto_rawDesc), len(file_solir_clef_v1_workspace_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   53,
+			NumMessages:   60,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

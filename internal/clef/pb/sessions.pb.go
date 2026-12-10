@@ -808,6 +808,8 @@ func (x *UploadAttachmentRequest) GetContent() []byte {
 type UploadAttachmentResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Sha256        string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	SizeBytes     uint64                 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -849,6 +851,156 @@ func (x *UploadAttachmentResponse) GetPath() string {
 	return ""
 }
 
+func (x *UploadAttachmentResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *UploadAttachmentResponse) GetSizeBytes() uint64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+type LoadSessionBlocksRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	BeforeSeq     int64                  `protobuf:"varint,2,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
+	Limit         int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LoadSessionBlocksRequest) Reset() {
+	*x = LoadSessionBlocksRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LoadSessionBlocksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LoadSessionBlocksRequest) ProtoMessage() {}
+
+func (x *LoadSessionBlocksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LoadSessionBlocksRequest.ProtoReflect.Descriptor instead.
+func (*LoadSessionBlocksRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *LoadSessionBlocksRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *LoadSessionBlocksRequest) GetBeforeSeq() int64 {
+	if x != nil {
+		return x.BeforeSeq
+	}
+	return 0
+}
+
+func (x *LoadSessionBlocksRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type LoadSessionBlocksResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Blocks        []*StreamBlock         `protobuf:"bytes,2,rep,name=blocks,proto3" json:"blocks,omitempty"`
+	NextBeforeSeq int64                  `protobuf:"varint,3,opt,name=next_before_seq,json=nextBeforeSeq,proto3" json:"next_before_seq,omitempty"`
+	HasMore       bool                   `protobuf:"varint,4,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	LatestSeq     int64                  `protobuf:"varint,5,opt,name=latest_seq,json=latestSeq,proto3" json:"latest_seq,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LoadSessionBlocksResponse) Reset() {
+	*x = LoadSessionBlocksResponse{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LoadSessionBlocksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LoadSessionBlocksResponse) ProtoMessage() {}
+
+func (x *LoadSessionBlocksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LoadSessionBlocksResponse.ProtoReflect.Descriptor instead.
+func (*LoadSessionBlocksResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *LoadSessionBlocksResponse) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *LoadSessionBlocksResponse) GetBlocks() []*StreamBlock {
+	if x != nil {
+		return x.Blocks
+	}
+	return nil
+}
+
+func (x *LoadSessionBlocksResponse) GetNextBeforeSeq() int64 {
+	if x != nil {
+		return x.NextBeforeSeq
+	}
+	return 0
+}
+
+func (x *LoadSessionBlocksResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
+}
+
+func (x *LoadSessionBlocksResponse) GetLatestSeq() int64 {
+	if x != nil {
+		return x.LatestSeq
+	}
+	return 0
+}
+
 type SendPromptRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	SessionId      string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -867,7 +1019,7 @@ type SendPromptRequest struct {
 
 func (x *SendPromptRequest) Reset() {
 	*x = SendPromptRequest{}
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -879,7 +1031,7 @@ func (x *SendPromptRequest) String() string {
 func (*SendPromptRequest) ProtoMessage() {}
 
 func (x *SendPromptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -892,7 +1044,7 @@ func (x *SendPromptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPromptRequest.ProtoReflect.Descriptor instead.
 func (*SendPromptRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{8}
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SendPromptRequest) GetSessionId() string {
@@ -975,7 +1127,7 @@ type SendPromptResponse struct {
 
 func (x *SendPromptResponse) Reset() {
 	*x = SendPromptResponse{}
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[9]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -987,7 +1139,7 @@ func (x *SendPromptResponse) String() string {
 func (*SendPromptResponse) ProtoMessage() {}
 
 func (x *SendPromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[9]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1000,7 +1152,7 @@ func (x *SendPromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPromptResponse.ProtoReflect.Descriptor instead.
 func (*SendPromptResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{9}
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SendPromptResponse) GetRunId() string {
@@ -1026,7 +1178,7 @@ type StopSessionRequest struct {
 
 func (x *StopSessionRequest) Reset() {
 	*x = StopSessionRequest{}
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[10]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1038,7 +1190,7 @@ func (x *StopSessionRequest) String() string {
 func (*StopSessionRequest) ProtoMessage() {}
 
 func (x *StopSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[10]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1051,7 +1203,7 @@ func (x *StopSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionRequest.ProtoReflect.Descriptor instead.
 func (*StopSessionRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{10}
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *StopSessionRequest) GetSessionId() string {
@@ -1071,7 +1223,7 @@ type ForkSessionRequest struct {
 
 func (x *ForkSessionRequest) Reset() {
 	*x = ForkSessionRequest{}
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[11]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1083,7 +1235,7 @@ func (x *ForkSessionRequest) String() string {
 func (*ForkSessionRequest) ProtoMessage() {}
 
 func (x *ForkSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[11]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1096,7 +1248,7 @@ func (x *ForkSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkSessionRequest.ProtoReflect.Descriptor instead.
 func (*ForkSessionRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{11}
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ForkSessionRequest) GetSessionId() string {
@@ -1124,7 +1276,7 @@ type ItemDelta struct {
 
 func (x *ItemDelta) Reset() {
 	*x = ItemDelta{}
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[12]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1136,7 +1288,7 @@ func (x *ItemDelta) String() string {
 func (*ItemDelta) ProtoMessage() {}
 
 func (x *ItemDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[12]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1149,7 +1301,7 @@ func (x *ItemDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ItemDelta.ProtoReflect.Descriptor instead.
 func (*ItemDelta) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{12}
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ItemDelta) GetSessionId() string {
@@ -1184,7 +1336,7 @@ type TurnEvent struct {
 
 func (x *TurnEvent) Reset() {
 	*x = TurnEvent{}
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[13]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1196,7 +1348,7 @@ func (x *TurnEvent) String() string {
 func (*TurnEvent) ProtoMessage() {}
 
 func (x *TurnEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sessions_proto_msgTypes[13]
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1209,7 +1361,7 @@ func (x *TurnEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEvent.ProtoReflect.Descriptor instead.
 func (*TurnEvent) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{13}
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TurnEvent) GetSessionId() string {
@@ -1310,9 +1462,26 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1a\n" +
 	"\bfilename\x18\x02 \x01(\tR\bfilename\x12\x18\n" +
-	"\acontent\x18\x03 \x01(\fR\acontent\".\n" +
+	"\acontent\x18\x03 \x01(\fR\acontent\"e\n" +
 	"\x18UploadAttachmentResponse\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\"\xc5\x02\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\"n\n" +
+	"\x18LoadSessionBlocksRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
+	"\n" +
+	"before_seq\x18\x02 \x01(\x03R\tbeforeSeq\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\"\xd0\x01\n" +
+	"\x19LoadSessionBlocksResponse\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x122\n" +
+	"\x06blocks\x18\x02 \x03(\v2\x1a.solir.clef.v1.StreamBlockR\x06blocks\x12&\n" +
+	"\x0fnext_before_seq\x18\x03 \x01(\x03R\rnextBeforeSeq\x12\x19\n" +
+	"\bhas_more\x18\x04 \x01(\bR\ahasMore\x12\x1d\n" +
+	"\n" +
+	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\"\xc5\x02\n" +
 	"\x11SendPromptRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
@@ -1375,7 +1544,7 @@ func file_solir_clef_v1_sessions_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_sessions_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(StreamBlockKind)(0),              // 0: solir.clef.v1.StreamBlockKind
 	(StreamBlockRole)(0),              // 1: solir.clef.v1.StreamBlockRole
@@ -1387,26 +1556,29 @@ var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(*SetSessionArchivedRequest)(nil), // 7: solir.clef.v1.SetSessionArchivedRequest
 	(*UploadAttachmentRequest)(nil),   // 8: solir.clef.v1.UploadAttachmentRequest
 	(*UploadAttachmentResponse)(nil),  // 9: solir.clef.v1.UploadAttachmentResponse
-	(*SendPromptRequest)(nil),         // 10: solir.clef.v1.SendPromptRequest
-	(*SendPromptResponse)(nil),        // 11: solir.clef.v1.SendPromptResponse
-	(*StopSessionRequest)(nil),        // 12: solir.clef.v1.StopSessionRequest
-	(*ForkSessionRequest)(nil),        // 13: solir.clef.v1.ForkSessionRequest
-	(*ItemDelta)(nil),                 // 14: solir.clef.v1.ItemDelta
-	(*TurnEvent)(nil),                 // 15: solir.clef.v1.TurnEvent
-	(ApprovalStatus)(0),               // 16: solir.clef.v1.ApprovalStatus
-	(PermissionMode)(0),               // 17: solir.clef.v1.PermissionMode
+	(*LoadSessionBlocksRequest)(nil),  // 10: solir.clef.v1.LoadSessionBlocksRequest
+	(*LoadSessionBlocksResponse)(nil), // 11: solir.clef.v1.LoadSessionBlocksResponse
+	(*SendPromptRequest)(nil),         // 12: solir.clef.v1.SendPromptRequest
+	(*SendPromptResponse)(nil),        // 13: solir.clef.v1.SendPromptResponse
+	(*StopSessionRequest)(nil),        // 14: solir.clef.v1.StopSessionRequest
+	(*ForkSessionRequest)(nil),        // 15: solir.clef.v1.ForkSessionRequest
+	(*ItemDelta)(nil),                 // 16: solir.clef.v1.ItemDelta
+	(*TurnEvent)(nil),                 // 17: solir.clef.v1.TurnEvent
+	(ApprovalStatus)(0),               // 18: solir.clef.v1.ApprovalStatus
+	(PermissionMode)(0),               // 19: solir.clef.v1.PermissionMode
 }
 var file_solir_clef_v1_sessions_proto_depIdxs = []int32{
-	16, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
+	18, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
 	1,  // 1: solir.clef.v1.StreamBlock.role:type_name -> solir.clef.v1.StreamBlockRole
 	0,  // 2: solir.clef.v1.StreamBlock.kind:type_name -> solir.clef.v1.StreamBlockKind
 	2,  // 3: solir.clef.v1.StreamBlock.meta:type_name -> solir.clef.v1.StreamBlockMeta
-	17, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	5,  // [5:5] is the sub-list for method output_type
-	5,  // [5:5] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	19, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	3,  // 5: solir.clef.v1.LoadSessionBlocksResponse.blocks:type_name -> solir.clef.v1.StreamBlock
+	6,  // [6:6] is the sub-list for method output_type
+	6,  // [6:6] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_sessions_proto_init() }
@@ -1421,7 +1593,7 @@ func file_solir_clef_v1_sessions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_sessions_proto_rawDesc), len(file_solir_clef_v1_sessions_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

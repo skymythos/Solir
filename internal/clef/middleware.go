@@ -278,7 +278,23 @@ func (r *RuntimeSecretStore) Apply(set map[string]string, del []string) {
 	}
 }
 
-// Snapshot returns a defensive copy of all active secrets for sandbox child env injection.
+const MaasSecretKeyPrefix = "maas:"
+
+func MaasSecretKey(providerID string) string {
+	return MaasSecretKeyPrefix + strings.TrimSpace(providerID)
+}
+
+func (r *RuntimeSecretStore) Get(key string) (string, bool) {
+	cleanKey := strings.TrimSpace(key)
+	if cleanKey == "" {
+		return "", false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	val, ok := r.secrets[cleanKey]
+	return val, ok
+}
+
 func (r *RuntimeSecretStore) Snapshot() map[string]string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

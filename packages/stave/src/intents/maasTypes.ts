@@ -1,13 +1,16 @@
 import type { MaasConnectorType } from "@solir/protocol";
 import type { JsonObject } from "../types/json";
 
+export function maasSecretKey(providerId: string): string {
+  return `maas:${providerId}`;
+}
+
 export type MaasAppIntent =
   | ({
       readonly kind: "maas.upsertProvider";
       readonly id?: string;
       readonly name: string;
       readonly baseUrl: string;
-      readonly apiKey?: string;
       readonly connectorType?: MaasConnectorType;
       readonly gatewayKind?: "auto" | "apigo" | "generic";
       readonly enabled?: boolean;

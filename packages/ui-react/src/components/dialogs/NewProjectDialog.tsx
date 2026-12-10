@@ -1,4 +1,3 @@
-// New Workspace Project Modal — backed by @radix-ui/react-dialog + @radix-ui/react-select
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { Folder, FolderOpen, Plus, X } from "lucide-react";
 import type { CLIRuntimeInfo } from "@solir/protocol";
@@ -66,11 +65,17 @@ function collectPendingDirs(dirs: readonly string[], draftDir: string): string[]
   return [...dirs, trimmed];
 }
 
+function formatDirCountSuffix(count: number): string {
+  if (count > 0) return ` (${count})`;
+  return "";
+}
+
 function ProjectDirectoriesField() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const dir = useSlice((s) => s.newProjectDir);
   const dirs = useSlice((s) => s.newProjectDirs);
+  const supportsFilePicker = useSlice((s) => s.capabilities.supportsFilePicker);
 
   const handleDirKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter" || !dir.trim()) return;
@@ -81,7 +86,8 @@ function ProjectDirectoriesField() {
   return (
     <div className="space-y-1">
       <label htmlFor="proj-dir" className="text-xs font-medium text-foreground">
-        {t("newProject.dirsLabel")} {dirs.length > 0 ? `(${dirs.length})` : ""}
+        {t("newProject.dirsLabel")}
+        {formatDirCountSuffix(dirs.length)}
       </label>
       <div className="flex items-center gap-2">
         <Input
@@ -103,15 +109,17 @@ function ProjectDirectoriesField() {
             <span>{t("newProject.add")}</span>
           </Button>
         )}
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void dispatch({ kind: "project.pickDirectory" })}
-          className="shrink-0"
-        >
-          <FolderOpen className="h-3.5 w-3.5" />
-          <span>{t("newProject.choose")}</span>
-        </Button>
+        {supportsFilePicker && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void dispatch({ kind: "project.pickDirectory" })}
+            className="shrink-0"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>{t("newProject.choose")}</span>
+          </Button>
+        )}
       </div>
       <ProjectFolderList
         dirs={dirs}

@@ -3,7 +3,8 @@ SOLIRD_BINARY := bin/solird
 SLR_BINARY := bin/slr
 ADDR ?= 127.0.0.1:18790
 FUZZ_TIME ?= 30s
-TLA2TOOLS_JAR ?= $(firstword $(wildcard $(HOME)/.local/share/mise/installs/http-tla2tools/*/tla2tools.jar $(HOME)/.local/share/tla/tla2tools.jar))
+TLA2TOOLS_JAR ?= $(firstword $(wildcard $(HOME)/.local/share/mise/installs/http-tla2tools/*/tla2tools.jar $(HOME)/.local/share/tla/tla2tools.jar /opt/homebrew/share/tla2tools/tla2tools.jar /usr/local/share/tla2tools/tla2tools.jar))
+LEAN_BIN ?= $(firstword $(wildcard $(shell command -v lean 2>/dev/null) $(HOME)/.elan/bin/lean $(HOME)/.local/share/mise/shims/lean /opt/homebrew/bin/lean /usr/local/bin/lean))
 
 .PHONY: build build-solir test race vet run-tui run-solird build-macos run-macos run-macos-native run-tauri test-swift test-rust check-stave check-go-guard check-go fix check-fast check-gate check-deep check-formal check-fuzz test-all clean
 
@@ -83,11 +84,14 @@ check-gate: check-go check-stave test-rust test-swift
 
 # Tier 3: Deep Audit (Nightly / Pre-Release) — NilAway, TLA+, Lean 4, Fuzzing, Deadcode, E2E
 check-formal:
-	@echo "==> [Formal] TLA+ (ClefSync & SolirI18nOta) + Lean 4 (SolirI18nProofs)"
-	@if [ -z "$(TLA2TOOLS_JAR)" ] || [ ! -f "$(TLA2TOOLS_JAR)" ]; then echo "TLA2TOOLS_JAR not found"; exit 1; fi
+	@echo "==> [Formal] TLA+ (ClefSync & SolirI18nOta) + Lean 4 (SolirI18nProofs & ClefInvariants)"
+	@if [ -z "$(TLA2TOOLS_JAR)" ] || [ ! -f "$(TLA2TOOLS_JAR)" ]; then echo "ERROR: TLA2TOOLS_JAR not found (checked mise, ~/.local/share/tla, homebrew)"; exit 1; fi
+	@if [ -z "$(LEAN_BIN)" ] || [ ! -x "$(LEAN_BIN)" ]; then echo "ERROR: LEAN_BIN not found (checked PATH, ~/.elan/bin/lean, mise, homebrew)"; exit 1; fi
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/clef/ClefSync.cfg formal/clef/ClefSync.tla
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/i18n/SolirI18nOta.cfg formal/i18n/SolirI18nOta.tla
-	@if command -v lean >/dev/null 2>&1; then lean formal/i18n/SolirI18nProofs.lean; else echo "lean not installed; skipping Lean 4 proof"; fi
+	"$(LEAN_BIN)" formal/i18n/SolirI18nProofs.lean
+	"$(LEAN_BIN)" formal/clef/ClefInvariants.lean
+	@echo "CHECK-FORMAL OK: TLC (ClefSync, SolirI18nOta) + Lean 4 (SolirI18nProofs, ClefInvariants) passed."
 
 check-fuzz:
 	@echo "==> [Fuzz] Running time-boxed Go fuzzers ($(FUZZ_TIME) each)"

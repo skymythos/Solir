@@ -3,13 +3,13 @@ package maas
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 )
 
 type rawModelsListResponse struct {
@@ -38,19 +38,17 @@ func shouldRetryXAPIKey(err error, status int, apiKey string) bool {
 	return err == nil && (status == http.StatusUnauthorized || status == http.StatusForbidden) && strings.TrimSpace(apiKey) != ""
 }
 
-// FetchModels queries <v1URL>/models and returns the detected gateway kind and parsed models.
 func FetchModels(ctx context.Context, client *http.Client, baseURL, apiKey, gatewayKind string) (string, []MaasModel, error) {
 	_, v1URL, err := NormalizeBaseURL(baseURL)
 	if err != nil {
 		return "", nil, err
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		return "", nil, errors.New("proxied http client is required")
 	}
 
 	status, body, err := doModelsGet(ctx, client, v1URL+"/models", apiKey, false)
 	if shouldRetryXAPIKey(err, status, apiKey) {
-		// Retry with x-api-key for gateways that only accept Anthropic-style header auth.
 		status, body, err = doModelsGet(ctx, client, v1URL+"/models", apiKey, true)
 	}
 	if err != nil {
@@ -93,7 +91,7 @@ func doModelsGet(ctx context.Context, client *http.Client, urlStr, apiKey string
 	if err != nil {
 		return 0, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -229,9 +227,10 @@ func isEmbeddingsOnly(protocols []string) bool {
 	}
 	hasEmb := false
 	for _, p := range protocols {
-		if p == ProtoEmbeddings {
+		switch p {
+		case ProtoEmbeddings:
 			hasEmb = true
-		} else if p == ProtoResponses || p == ProtoMessages || p == ProtoChatCompletions || p == ProtoGemini {
+		case ProtoResponses, ProtoMessages, ProtoChatCompletions, ProtoGemini:
 			return false
 		}
 	}

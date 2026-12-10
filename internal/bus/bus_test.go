@@ -47,12 +47,12 @@ func TestEventBusMonotonicPublishAndTopicReplay(t *testing.T) {
 	e2 := eb.PublishProtoSync(2, 7, "s1", []byte("two"))
 	e3 := eb.PublishProtoSync(1, 3, "s2", []byte("three"))
 
-	if e1.Seq >= e2.Seq || e2.Seq >= e3.Seq {
-		t.Fatalf("seqs not strictly monotonic: %d %d %d", e1.Seq, e2.Seq, e3.Seq)
+	if e1.Seq != 1 || e2.Seq != 1 || e3.Seq != 2 {
+		t.Fatalf("expected independent per-topic monotonic seqs (1,1,2), got %d %d %d", e1.Seq, e2.Seq, e3.Seq)
 	}
 	got := <-ch
-	if got.Seq != e1.Seq {
-		t.Fatalf("expected live seq %d, got %d", e1.Seq, got.Seq)
+	if got.Seq != e1.Seq || got.Topic != 1 {
+		t.Fatalf("expected live topic=1 seq=%d, got topic=%d seq=%d", e1.Seq, got.Topic, got.Seq)
 	}
 	replayed, ok := eb.ReplayTopicSince(1, eb.PublicationEpoch(), e1.Seq)
 	if !ok || len(replayed) != 1 || replayed[0].Seq != e3.Seq {
@@ -60,6 +60,35 @@ func TestEventBusMonotonicPublishAndTopicReplay(t *testing.T) {
 	}
 	if _, ok := eb.ReplayTopicSince(1, eb.PublicationEpoch()-1, 0); ok {
 		t.Fatalf("expected epoch mismatch to request snapshot")
+	}
+	if _, ok := eb.ReplayTopicSince(1, eb.PublicationEpoch(), 99); ok {
+		t.Fatalf("expected forward client cursor beyond latest seq to request snapshot")
+	}
+
+	for i := 0; i < 10; i++ {
+		eb.PublishProtoSync(1, 3, "s1", []byte("flood"))
+	}
+	t2Replayed, t2OK := eb.ReplayTopicSince(2, eb.PublicationEpoch(), 0)
+	if !t2OK || len(t2Replayed) != 1 || t2Replayed[0].Seq != 1 {
+		t.Fatalf("topic 1 ring flood evicted topic 2: ok=%v got=%+v", t2OK, t2Replayed)
+	}
+	if _, ok := eb.ReplayTopicSince(1, eb.PublicationEpoch(), 1); ok {
+		t.Fatalf("expected evicted topic 1 cursor to request snapshot")
+	}
+	if cap(ch) != DefaultSubCap {
+		t.Fatalf("expected subscriber buffer %d, got %d", DefaultSubCap, cap(ch))
+	}
+}
+
+func TestEventBusDefaultCapacitiesAndEpochAdvance(t *testing.T) {
+	eb := NewEventBus(0)
+	if eb.ringCap != DefaultRingCap {
+		t.Fatalf("expected default ring cap %d, got %d", DefaultRingCap, eb.ringCap)
+	}
+	cur := eb.PublicationEpoch()
+	next := eb.EnsureEpochAfter(cur)
+	if next <= cur {
+		t.Fatalf("expected EnsureEpochAfter(%d) > %d, got %d", cur, cur, next)
 	}
 }
 

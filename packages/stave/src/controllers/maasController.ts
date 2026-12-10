@@ -12,7 +12,7 @@ import {
   type PbMaasState,
 } from "@solir/protocol";
 import { mapMaasState } from "../clef/catalogMappers";
-import type { ParsedIntentRegistry } from "../intents";
+import { maasSecretKey, type ParsedIntentRegistry } from "../intents";
 import { showErrorToast, type ControllerContext } from "./types";
 
 type MaasHandlers = Pick<
@@ -60,7 +60,7 @@ async function runMaasRpc<Req extends DescMessage>(
     readonly reqSchema: Req;
     readonly reqInit: MessageInitShape<Req>;
   }
-): Promise<void> {
+): Promise<boolean> {
   ctx.store.setState({ maasBusyAction: call.busyKey });
   try {
     const nextState = await ctx.clef.call({
@@ -70,10 +70,24 @@ async function runMaasRpc<Req extends DescMessage>(
       resSchema: MaasStateSchema,
     });
     applyUpdatedMaasState(ctx, nextState);
+    return true;
   } catch (err) {
     showErrorToast(ctx, err, call.failLabel);
+    return false;
   } finally {
     ctx.store.setState({ maasBusyAction: null });
+  }
+}
+
+async function deleteMaasProviderSecret(ctx: ControllerContext, providerId: string): Promise<void> {
+  const key = maasSecretKey(providerId);
+  try {
+    await ctx.native.secureStorage.deleteSecret(key);
+    ctx.store.setState((s) => ({
+      configuredSecrets: { ...s.configuredSecrets, [key]: false },
+    }));
+  } catch (err) {
+    showErrorToast(ctx, err, "Failed to remove MaaS API key from OS Keychain");
   }
 }
 
@@ -87,8 +101,8 @@ function toPbAssignments(src: Readonly<Record<string, readonly string[]>>) {
 
 export function createMaasHandlers(ctx: ControllerContext): MaasHandlers {
   return {
-    "maas.upsertProvider": (intent) =>
-      runMaasRpc(ctx, {
+    "maas.upsertProvider": async (intent) => {
+      await runMaasRpc(ctx, {
         busyKey: "upsert",
         failLabel: "Failed to save MaaS provider",
         op: ClefOp.MAAS_UPSERT_PROVIDER,
@@ -97,15 +111,15 @@ export function createMaasHandlers(ctx: ControllerContext): MaasHandlers {
           id: intent.id ?? "",
           name: intent.name,
           baseUrl: intent.baseUrl,
-          apiKey: intent.apiKey ?? "",
-          connectorType: intent.connectorType ?? "generic",
-          gatewayKind: intent.gatewayKind ?? "auto",
-          enabled: intent.enabled ?? true,
-          autoSync: intent.autoSync ?? true,
+          connectorType: intent.connectorType,
+          gatewayKind: intent.gatewayKind,
+          enabled: intent.enabled,
+          autoSync: intent.autoSync,
         },
-      }),
-    "maas.syncProvider": (intent) =>
-      runMaasRpc(ctx, {
+      });
+    },
+    "maas.syncProvider": async (intent) => {
+      await runMaasRpc(ctx, {
         busyKey: `sync:${intent.providerId}`,
         failLabel: "Failed to sync MaaS models",
         op: ClefOp.MAAS_SYNC_PROVIDER,
@@ -114,9 +128,10 @@ export function createMaasHandlers(ctx: ControllerContext): MaasHandlers {
           providerId: intent.providerId,
           resetAssignments: intent.resetAssignments ?? false,
         },
-      }),
-    "maas.updateAssignments": (intent) =>
-      runMaasRpc(ctx, {
+      });
+    },
+    "maas.updateAssignments": async (intent) => {
+      await runMaasRpc(ctx, {
         busyKey: `assign:${intent.providerId}`,
         failLabel: "Failed to update MaaS assignments",
         op: ClefOp.MAAS_UPDATE_ASSIGNMENTS,
@@ -126,25 +141,30 @@ export function createMaasHandlers(ctx: ControllerContext): MaasHandlers {
           cliAssignments: toPbAssignments(intent.cliAssignments),
           modelProtocols: { ...intent.modelProtocols },
         },
-      }),
-    "maas.setProviderEnabled": (intent) =>
-      runMaasRpc(ctx, {
+      });
+    },
+    "maas.setProviderEnabled": async (intent) => {
+      await runMaasRpc(ctx, {
         busyKey: `toggle:${intent.providerId}`,
         failLabel: "Failed to toggle MaaS provider",
         op: ClefOp.MAAS_SET_PROVIDER_ENABLED,
         reqSchema: SetMaasProviderEnabledRequestSchema,
         reqInit: { providerId: intent.providerId, enabled: intent.enabled },
-      }),
-    "maas.deleteProvider": (intent) =>
-      runMaasRpc(ctx, {
+      });
+    },
+    "maas.deleteProvider": async (intent) => {
+      const deleted = await runMaasRpc(ctx, {
         busyKey: `delete:${intent.providerId}`,
         failLabel: "Failed to delete MaaS provider",
         op: ClefOp.MAAS_DELETE_PROVIDER,
         reqSchema: DeleteMaasProviderRequestSchema,
         reqInit: { providerId: intent.providerId },
-      }),
-    "maas.setCliRouting": (intent) =>
-      runMaasRpc(ctx, {
+      });
+      if (!deleted) return;
+      await deleteMaasProviderSecret(ctx, intent.providerId);
+    },
+    "maas.setCliRouting": async (intent) => {
+      await runMaasRpc(ctx, {
         busyKey: `route:${intent.cli}`,
         failLabel: "Failed to update CLI routing",
         op: ClefOp.MAAS_SET_CLI_ROUTING,
@@ -155,6 +175,7 @@ export function createMaasHandlers(ctx: ControllerContext): MaasHandlers {
           providerId: intent.providerId ?? "",
           defaultModel: intent.defaultModel ?? "",
         },
-      }),
+      });
+    },
   };
 }

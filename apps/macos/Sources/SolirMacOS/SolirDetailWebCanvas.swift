@@ -8,19 +8,28 @@ final class SolirMacOSSchemeHandler: NSObject, WKURLSchemeHandler {
     private let staticRoot: URL?
 
     override init() {
+        self.staticRoot = Self.resolveStaticRoot()
+        super.init()
+    }
+
+    private static func resolveStaticRoot() -> URL? {
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("canvas-dist"),
            FileManager.default.fileExists(atPath: bundled.path) {
-            self.staticRoot = bundled
-        } else {
-            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            let candidates = [
-                cwd.appendingPathComponent("apps/canvas/dist"),
-                cwd.appendingPathComponent("../../apps/canvas/dist").standardizedFileURL,
-                URL(fileURLWithPath: "/Users/mariexaos/projects/skybot/apps/canvas/dist"),
-            ]
-            self.staticRoot = candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+            return bundled
         }
-        super.init()
+        if let envDist = ProcessInfo.processInfo.environment["SOLIR_CANVAS_DIST"],
+           !envDist.isEmpty,
+           FileManager.default.fileExists(atPath: envDist) {
+            return URL(fileURLWithPath: envDist)
+        }
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let bundleParent = Bundle.main.bundleURL.deletingLastPathComponent()
+        let candidates = [
+            cwd.appendingPathComponent("apps/canvas/dist"),
+            cwd.appendingPathComponent("../../apps/canvas/dist").standardizedFileURL,
+            bundleParent.appendingPathComponent("apps/canvas/dist"),
+        ]
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {

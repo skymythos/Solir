@@ -2,14 +2,11 @@ import {
   BootstrapRequestSchema,
   BootstrapResponseSchema,
   ClefOp,
-  CreateProjectRequestSchema,
   CreateSessionRequestSchema,
   DeleteSessionRequestSchema,
   ForkSessionRequestSchema,
-  ProjectSchema,
   SessionSchema,
   StopSessionRequestSchema,
-  SyncTopic,
   TurnEventSchema,
 } from "@solir/protocol";
 import {
@@ -17,18 +14,21 @@ import {
   resolveActiveSessionId,
   type ParsedBootstrapState,
 } from "../clef/bootstrapMapper";
-import { mapProject, mapSession } from "../clef/mappers";
+import { mapSession } from "../clef/mappers";
 import type { ParsedIntentRegistry } from "../intents";
-import type { StaveState } from "../state/store";
+import { evictPassiveSessionBlocks, touchLruOrder, type StaveState } from "../state/store";
 import { deleteProject, setProjectArchived, setSessionArchived } from "./archiveHelpers";
 import { resolveCliSelection, type CliSelectionPatch } from "./cliSelection";
 import {
   addProjectDraftDir,
+  createProject,
   pickProjectDirectory,
   removeProjectDraftDir,
   selectProject,
   setProjectDraft,
 } from "./projectHelpers";
+import { loadSessionBlocksIfNeeded } from "./sessionBlockLoader";
+import { ALL_SYNC_TOPICS } from "./syncController";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type SessionHandlers = Pick<
@@ -93,59 +93,7 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
       }
       ctx.store.setState({ computerUseHost: hostStatus });
     }
-    await ctx.clef.sendSyncHello(
-      [
-        {
-          $typeName: "solir.clef.v1.SyncCursor",
-          topic: SyncTopic.SESSIONS,
-          epoch: boot.daemonEpoch,
-          lastSeq: 0n,
-        },
-      ],
-      "stave"
-    );
-  });
-}
-
-function resolveCreateProjectDirs(
-  fallbackDir: string,
-  extraDirs: readonly string[] | undefined
-): string[] {
-  if (extraDirs && extraDirs.length > 0) return [...extraDirs];
-  return [fallbackDir];
-}
-
-async function runCreateProject(
-  ctx: ControllerContext,
-  intent: Parameters<SessionHandlers["project.create"]>[0]
-): Promise<void> {
-  await runWithErrorToast(ctx, "Failed to create workspace", async () => {
-    const dirs = resolveCreateProjectDirs(intent.dir, intent.dirs);
-    const created = mapProject(
-      await ctx.clef.call({
-        op: ClefOp.PROJECT_CREATE,
-        reqSchema: CreateProjectRequestSchema,
-        reqInit: {
-          name: intent.name,
-          dir: dirs[0] ?? intent.dir,
-          dirs,
-          coordinatorTool: intent.coordinatorCli,
-        },
-        resSchema: ProjectSchema,
-      })
-    );
-    const prev = ctx.store.getState();
-    const cliPatch = resolveCliSelection(prev.clis, created.coordinatorCli);
-    ctx.store.setState({
-      projects: [created, ...prev.projects.filter((p) => p.id !== created.id)],
-      activeProjectId: created.id,
-      ...cliPatch,
-      newProjectDialogOpen: false,
-      newProjectName: "",
-      newProjectDir: "",
-      newProjectDirs: [],
-    });
-    ctx.showToast(`Added workspace "${created.name}"`);
+    await ctx.sync.beginSyncHello(ALL_SYNC_TOPICS);
   });
 }
 
@@ -182,35 +130,58 @@ async function runCreateSession(
     );
     const createdPatch = resolveCliSelection(prev.clis, created.cli);
     const nextLocks = nextSessionLocks(prev.cliLockedBySession, created.id, Boolean(intent.cli));
-    ctx.store.setState({
-      sessions: [created, ...prev.sessions.filter((s) => s.id !== created.id)],
-      activeSessionId: created.id,
-      ...createdPatch,
-      cliLockedBySession: nextLocks,
-      activeTab: "chat",
-      mobileDrawerOpen: false,
-      blockIdsBySession: { ...prev.blockIdsBySession, [created.id]: [] },
+    ctx.store.setState((s) => {
+      const intermediate: StaveState = {
+        ...s,
+        sessions: [created, ...s.sessions.filter((it) => it.id !== created.id)],
+        activeSessionId: created.id,
+        ...createdPatch,
+        cliLockedBySession: nextLocks,
+        activeTab: "chat",
+        mobileDrawerOpen: false,
+        blockIdsBySession: { ...s.blockIdsBySession, [created.id]: [] },
+        loadedSessionIds: { ...s.loadedSessionIds, [created.id]: true },
+        sessionBlockLruOrder: touchLruOrder(s.sessionBlockLruOrder, created.id),
+      };
+      return { ...intermediate, ...evictPassiveSessionBlocks(intermediate, created.id) };
     });
     ctx.showToast(`Created session "${created.title}"`);
   });
 }
 
+function clearUnreadForSession(
+  unread: Readonly<Record<string, number>>,
+  sessionId: string
+): Readonly<Record<string, number>> {
+  if (!unread[sessionId]) return unread;
+  const next = { ...unread };
+  delete next[sessionId];
+  return next;
+}
+
+async function runSelectSession(ctx: ControllerContext, sessionId: string): Promise<void> {
+  ctx.store.setState((prev) => {
+    const targetSession = prev.sessions.find((s) => s.id === sessionId);
+    const cliPatch = resolveCliSelection(prev.clis, targetSession?.cli);
+    const nextProjectId = targetSession?.projectId ?? prev.activeProjectId;
+    const intermediate: StaveState = {
+      ...prev,
+      activeSessionId: sessionId,
+      activeProjectId: nextProjectId,
+      ...cliPatch,
+      activeTab: "chat",
+      mobileDrawerOpen: false,
+      unreadBySession: clearUnreadForSession(prev.unreadBySession, sessionId),
+    };
+    return { ...intermediate, ...evictPassiveSessionBlocks(intermediate, sessionId) };
+  });
+  await loadSessionBlocksIfNeeded(ctx, sessionId);
+}
+
 export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
   return {
     "session.bootstrap": () => runBootstrap(ctx),
-    "session.select": (intent) => {
-      const prev = ctx.store.getState();
-      const targetSession = prev.sessions.find((s) => s.id === intent.sessionId);
-      const cliPatch = resolveCliSelection(prev.clis, targetSession?.cli);
-      const nextProjectId = targetSession?.projectId ?? prev.activeProjectId;
-      ctx.store.setState({
-        activeSessionId: intent.sessionId,
-        activeProjectId: nextProjectId,
-        ...cliPatch,
-        activeTab: "chat",
-        mobileDrawerOpen: false,
-      });
-    },
+    "session.select": (intent) => runSelectSession(ctx, intent.sessionId),
     "session.create": (intent) => runCreateSession(ctx, intent),
     "session.delete": (intent) =>
       runWithErrorToast(ctx, "Failed to remove session", async () => {
@@ -258,7 +229,7 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "project.removeDraftDir": (intent) => removeProjectDraftDir(ctx, intent),
     "project.pickDirectory": () => pickProjectDirectory(ctx),
     "project.select": (intent) => selectProject(ctx, intent),
-    "project.create": (intent) => runCreateProject(ctx, intent),
+    "project.create": (intent) => createProject(ctx, intent),
     "project.setArchived": (intent) => setProjectArchived(ctx, intent),
     "project.delete": (intent) => deleteProject(ctx, intent),
   };

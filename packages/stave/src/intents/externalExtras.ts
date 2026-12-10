@@ -125,7 +125,6 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     id: optStr(o, "id", "maas.upsertProvider"),
     name: reqStr(o, "name", "maas.upsertProvider"),
     baseUrl: reqStr(o, "baseUrl", "maas.upsertProvider"),
-    apiKey: optStr(o, "apiKey", "maas.upsertProvider"),
     connectorType: optOneOf(o, "connectorType", CONNECTORS),
     gatewayKind: optOneOf(o, "gatewayKind", GATEWAY_KINDS),
     enabled: optBool(o, "enabled", "maas.upsertProvider"),

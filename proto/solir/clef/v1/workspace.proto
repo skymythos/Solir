@@ -160,7 +160,7 @@ message UpsertMaasProviderRequest {
   string id = 1;
   string name = 2;
   string base_url = 3;
-  string api_key = 4;
+  reserved 4;
   string connector_type = 5;
   string gateway_kind = 6;
   bool enabled = 7;
@@ -328,6 +328,39 @@ message P2PStatus {
   string node_id = 8;
 }
 
+message WorkspaceTab {
+  string id = 1;
+  string kind = 2;
+  string title = 3;
+  string target_id = 4;
+  string project_id = 5;
+  string session_id = 6;
+  bool pinned = 7;
+  int32 order = 8;
+}
+
+message WorkspaceTabsState {
+  repeated WorkspaceTab tabs = 1;
+  string active_tab_id = 2;
+}
+
+message UpsertWorkspaceTabRequest {
+  WorkspaceTab tab = 1;
+  bool activate = 2;
+}
+
+message CloseWorkspaceTabRequest {
+  string tab_id = 1;
+}
+
+message SelectWorkspaceTabRequest {
+  string tab_id = 1;
+}
+
+message ReorderWorkspaceTabsRequest {
+  repeated string tab_ids = 1;
+}
+
 message BootstrapRequest {}
 
 message BootstrapResponse {
@@ -347,4 +380,7 @@ message BootstrapResponse {
   repeated SkillInfo skills = 14;
   repeated McpServerInfo mcp_servers = 15;
   MaasState maas = 16;
+  repeated WorkspaceTab workspace_tabs = 17;
+  string active_workspace_tab_id = 18;
+  map<int32, int64> topic_seqs = 19;
 }

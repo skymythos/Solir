@@ -88,6 +88,17 @@ export interface WorkspaceProject {
   readonly archived: boolean;
 }
 
+export interface WorkspaceTabDescriptor {
+  readonly id: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly targetId?: string;
+  readonly projectId?: string;
+  readonly sessionId?: string;
+  readonly pinned?: boolean;
+  readonly order: number;
+}
+
 export interface AgentProfileSummary {
   readonly id: string;
   readonly name: string;

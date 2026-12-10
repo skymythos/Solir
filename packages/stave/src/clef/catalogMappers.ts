@@ -1,18 +1,23 @@
 import type {
   CLIRuntimeInfo,
+  DiffFileSchema,
+  DiffFileSummary,
   MaasCliRouting,
   MaasConnectorType,
   MaasProviderSummary,
   MaasStateSnapshot,
   MCPServerInfo,
+  MessageShape,
   PbCliRuntimeInfo,
   PbMaasProvider,
   PbMaasState,
   PbMcpServerInfo,
   PbSessionThread,
   PbSkillInfo,
+  PbWorkspaceTab,
   SessionThreadSummary,
   SkillInfo,
+  WorkspaceTabDescriptor,
 } from "@solir/protocol";
 
 function mapConnectorType(raw: string): MaasConnectorType {
@@ -168,5 +173,27 @@ export function mapMaasState(pb?: PbMaasState): MaasStateSnapshot {
   return {
     providers: pb.providers.map(mapMaasProvider),
     cliRouting,
+  };
+}
+
+export function mapDiffFile(pb: MessageShape<typeof DiffFileSchema>): DiffFileSummary {
+  return {
+    path: pb.path,
+    added: pb.added,
+    deleted: pb.deleted,
+    patch: pb.patch,
+  };
+}
+
+export function mapWorkspaceTab(pb: PbWorkspaceTab): WorkspaceTabDescriptor {
+  return {
+    id: pb.id,
+    kind: pb.kind,
+    title: pb.title,
+    targetId: pb.targetId || undefined,
+    projectId: pb.projectId || undefined,
+    sessionId: pb.sessionId || undefined,
+    pinned: pb.pinned,
+    order: pb.order,
   };
 }

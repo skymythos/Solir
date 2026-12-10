@@ -2,17 +2,20 @@
 
 Keep this table synchronized whenever state machines move or split.
 
-## 1. Clef Control Plane, Approvals & Sandbox (`formal/clef/ClefSync.tla`)
+## 1. Clef Control Plane, Trust Matrix, Secrets, Sandbox & Causal Sync (`formal/clef/ClefSync.tla`, `formal/clef/ClefInvariants.lean`)
 
-| Formal Invariant / Property | Production Code Owner(s) | What Drift Looks Like |
+| Formal Invariant / Lean Theorem | Production Code Owner(s) | What Drift Looks Like |
 | :--- | :--- | :--- |
-| `CausalMonotonicity` | `internal/clef/gateway.go`, `packages/stave/src/clef/syncController.ts`, `proto/solir/clef/v1/wire.proto` | Allowing out-of-order `epoch`/`seq` deltas to overwrite newer state or resetting seq without bumping `daemonEpoch`. |
-| `NoUnsignedApproval` | `internal/auth/signing.go`, `internal/clef/gateway.go`, `packages/stave/src/controllers/approvalController.ts` | Optimistically marking an approval `approved` in Stave before Ed25519 signature + `ServerApprovedStamp`, or reusing a single-use nonce. |
-| `ProtectedPathsBlocked` | `internal/sandbox/policy.go`, `internal/sandbox/driver_darwin.go` | Allowing a grant on `~/.ssh`, `~/.aws`, `~/.kube`, `.env` (directly or via symlink / control-char bypass). |
-| `EventualSync` (Liveness) | `internal/clef/gateway.go`, `packages/stave/src/clef/client.ts` | Dropping reconnect `SYNC_HELLO` / `SYNC_SNAPSHOT` recovery after transport restart. |
-| *(Watchlist for next extension)* `TrustTierEnforcement` | `internal/clef/trust_policy.go`, `internal/clef/gateway.go` | Adding a new `ClefOp` without classifying it in `opTrustTiers` or permitting a remote/unpaired peer to invoke `TrustLocalHostOnly`. Currently enforced statically + by Go tests (`TestEveryClefOpHasExplicitTrustTier`, `TestAuthorizeOpEnforcesTwoTierNativeMatrix`). |
+| `CausalMonotonicity` | `internal/bus/bus.go`, `internal/clef/gateway.go`, `packages/stave/src/clef/client.ts`, `packages/stave/src/state/causalEnvelope.ts`, `proto/solir/clef/v1/wire.proto` | Allowing out-of-order `(epoch, seq)` deltas to overwrite newer state or resetting `seq` without bumping daemon `epoch`. |
+| `EpochFencedCausalSync` / `epoch_advance_resets_cursor_and_preserves_monotonicity` / `gap_detection_forces_resync_before_apply` / `replay_barrier_prevents_out_of_order_application` | `internal/bus/bus.go`, `internal/clef/gateway.go`, `internal/clef/state_persist.go`, `packages/stave/src/clef/client.ts`, `proto/solir/clef/v1/wire.proto` | Dropping persisted `sessionsMeta` on daemon restart, skipping `SyncHello` resync on a forward sequence gap (`delta.seq > clientSeq + 1`), or applying live deltas out of order before `SYNC_DELTA_OP_REPLAY_COMPLETE` lifts the replay barrier. |
+| `EventualSync` (Liveness) | `internal/bus/bus.go`, `internal/clef/gateway.go`, `packages/stave/src/clef/client.ts` | Stalling per-topic convergence after daemon restart (`SYNC_SNAPSHOT`) or forward sequence gap (`SYNC_HELLO` replay) across `SYNC_TOPIC_SESSIONS` / `SYNC_TOPIC_DIFFS`. |
+| `TrustTierEnforcement` / `paired_device_cannot_grant_path` / `paired_device_cannot_mutate_maas` / `paired_device_cannot_set_computer_use` / `computer_use_disabled_blocks_seatbelt` | `internal/clef/trust_policy.go`, `internal/clef/handlers_sandbox.go`, `internal/clef/handlers_maas.go`, `internal/clef/handlers_workspace.go`, `internal/computeruse/manager.go`, `internal/sandbox/driver_darwin.go` | Allowing a remote `iroh-p2p` (`TrustPairedDevice`) peer to invoke `CLEF_OP_SANDBOX_GRANT_PATH`, auto-grant paths via `CLEF_OP_PROJECT_CREATE`, mutate any `CLEF_OP_MAAS_*` config, toggle `CLEF_OP_SANDBOX_SET_DISCOVERY` / `CLEF_OP_SANDBOX_SET_COMPUTER_USE`, or leaving Seatbelt / `cua-driver` MCP active when computer-use policy is disabled. |
+| `NoSecretOverClefRPC` / `no_secret_field_on_clef_rpc` | `proto/solir/clef/v1/workspace.proto`, `internal/clef/middleware.go`, `internal/clef/handlers_maas.go`, `packages/stave/src/controllers/maasController.ts` | Adding raw `api_key`, `secret`, `token`, or `password` fields to Clef Protobuf RPC requests/responses or bypassing `SecretScrubber.ScrubProto` before `proto.Marshal`. |
+| `NoPlaintextSecretOnDisk` / `plaintext_secret_never_persisted_on_disk` | `internal/clef/middleware.go`, `internal/clef/state_persist.go`, `cmd/solird/main.go`, `apps/macos/Sources/SolirMacOS/SolirdSidecarManager.swift`, `apps/desktop/src-tauri/src/sidecar.rs` | Writing API keys or secrets to `<SolirHome>/meta/*.json` instead of keeping OS Keychain custody in the Native Desktop Host -> private `stdin` `secrets.sync` -> RAM-only `RuntimeSecretStore`. |
+| `ProtectedPathsBlocked` / `protected_path_never_granted` / `discovery_false_never_scans_host` | `internal/sandbox/policy.go`, `internal/sandbox/driver_darwin.go`, `internal/localenv/skills.go`, `internal/localenv/mcp.go`, `internal/clef/handlers_session.go`, `internal/clef/bootstrap_catalog.go` | Granting `~/.ssh`, `~/.aws`, `~/.kube`, `.env` (directly or via symlink/control-char bypass) or scanning host PATH / `~/.claude*` / `~/.codex*` / `~/.gemini*` during bootstrap without a valid `DiscoveryGrant` (`DiscoveryAccess.AllowPathScan = true`). |
+| `NoUnsignedApproval` | `internal/auth/signing.go`, `internal/clef/gateway.go`, `packages/stave/src/controllers/approvalController.ts` | Optimistically marking an approval `approved` before Ed25519 device signature verification + `ServerApprovedStamp`, or reusing a single-use nonce. |
 
-## 2. Cross-Surface i18n OTA & Orthogonal Clocks (`formal/i18n/SolirI18nOta.tla`, `SolirI18nProofs.lean`)
+## 2. Cross-Surface i18n OTA & Orthogonal Clocks (`formal/i18n/SolirI18nOta.tla`, `formal/i18n/SolirI18nProofs.lean`)
 
 | Formal Invariant / Lean Theorem | Production Code Owner(s) | What Drift Looks Like |
 | :--- | :--- | :--- |

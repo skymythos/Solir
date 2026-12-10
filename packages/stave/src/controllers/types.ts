@@ -3,10 +3,12 @@ import type { I18nInstance } from "@solir/i18n";
 import type { ClefClient } from "../clef/client";
 import { createCodesTranslator, formatErrorForToast } from "../clef/errors";
 import type { StaveStoreApi } from "../state/store";
+import type { SyncCoordinator } from "./syncController";
 
 export interface ControllerContext {
   readonly store: StaveStoreApi;
   readonly clef: ClefClient;
+  readonly sync: SyncCoordinator;
   readonly native: NativeModules;
   readonly i18n: I18nInstance;
   readonly showToast: (message: string) => void;

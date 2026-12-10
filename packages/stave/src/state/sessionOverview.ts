@@ -12,6 +12,16 @@ export interface DerivedSessionOverview {
   readonly toolCallCount: number;
 }
 
+export type SessionOverviewInput = Pick<
+  StaveState,
+  | "activeSessionId"
+  | "blockIdsBySession"
+  | "blocksById"
+  | "composerMountedMcps"
+  | "mcpServers"
+  | "threadsBySession"
+>;
+
 interface McpAccumulator {
   callCount: number;
   tools: Set<string>;
@@ -85,7 +95,7 @@ function recordToolCallBlock(
   if (blk.streaming) bucket.active = true;
 }
 
-export function deriveSessionOverview(state: StaveState): DerivedSessionOverview {
+export function deriveSessionOverview(state: SessionOverviewInput): DerivedSessionOverview {
   const sessionId = state.activeSessionId;
   let blockIds: readonly string[] = [];
   if (sessionId) {

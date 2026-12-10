@@ -1,4 +1,3 @@
-// @solir/stave Store — Per-ObjectGraph zustand/vanilla store (INV-02, INV-05, INV-07, INV-08, INV-09)
 import { createStore } from "zustand/vanilla";
 import type { Capabilities } from "@solir/native-spec";
 import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
@@ -8,6 +7,13 @@ export {
   assertInv08StateSafety,
   MAX_STATE_PAYLOAD_BYTES,
 } from "./causalEnvelope";
+export {
+  collectActiveSetSessionIds,
+  evictPassiveSessionBlocks,
+  MAX_HYDRATED_PASSIVE_SESSIONS,
+  touchLruOrder,
+  type SessionHydrationPatch,
+} from "./sessionHydration";
 export type {
   AuthoritativeApprovalRecord,
   PrimaryTab,
@@ -15,6 +21,7 @@ export type {
   SettingsSection,
   StaveState,
   StaveStoreApi,
+  TopicCursorState,
   WorkbenchTab,
 } from "./types";
 
@@ -86,9 +93,19 @@ export function createInitialState(capabilities: Capabilities): StaveState {
       pqcHandshake: "X25519+ML-KEM-1024",
       pqcUpdater: "TUF+Ed25519+ML-DSA-87",
     },
+    daemonEpoch: 0,
+    topicCursors: {},
+    replayPendingByTopic: {},
+    workspaceTabs: [],
+    activeWorkspaceTabId: "",
     blockIdsBySession: {},
     blocksById: {},
+    lastEpochBySession: {},
     lastSeqBySession: {},
+    loadedSessionIds: {},
+    loadingSessionIds: {},
+    sessionBlockLruOrder: [],
+    unreadBySession: {},
     processedIdempotencyKeys: {},
     cliLockedBySession: {},
     approvalsById: {},

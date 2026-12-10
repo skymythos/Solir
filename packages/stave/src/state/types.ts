@@ -16,6 +16,7 @@ import type {
   ToolEntrySummary,
   WorkspaceFileNode,
   WorkspaceProject,
+  WorkspaceTabDescriptor,
 } from "@solir/protocol";
 import type { Capabilities, ComputerUseHostStatus, ThemePreference } from "@solir/native-spec";
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
@@ -30,6 +31,11 @@ export type ServerApprovedStamp = string & { readonly [ServerApprovalBrand]: tru
 export interface AuthoritativeApprovalRecord extends ApprovalItem {
   readonly serverSignature?: ServerApprovedStamp;
   readonly submitting?: boolean;
+}
+
+export interface TopicCursorState {
+  readonly epoch: number;
+  readonly seq: number;
 }
 
 export interface StaveState {
@@ -85,10 +91,20 @@ export interface StaveState {
   readonly skills: readonly SkillInfo[];
   readonly mcpServers: readonly MCPServerInfo[];
   readonly p2p: P2PStatus;
+  readonly daemonEpoch: number;
+  readonly topicCursors: Readonly<Record<number, TopicCursorState>>;
+  readonly replayPendingByTopic: Readonly<Record<number, true>>;
+  readonly workspaceTabs: readonly WorkspaceTabDescriptor[];
+  readonly activeWorkspaceTabId: string;
 
   readonly blockIdsBySession: Readonly<Record<string, readonly string[]>>;
   readonly blocksById: Readonly<Record<string, StreamBlock>>;
+  readonly lastEpochBySession: Readonly<Record<string, number>>;
   readonly lastSeqBySession: Readonly<Record<string, number>>;
+  readonly loadedSessionIds: Readonly<Record<string, true>>;
+  readonly loadingSessionIds: Readonly<Record<string, true>>;
+  readonly sessionBlockLruOrder: readonly string[];
+  readonly unreadBySession: Readonly<Record<string, number>>;
   readonly processedIdempotencyKeys: Readonly<Record<string, true>>;
   readonly cliLockedBySession: Readonly<Record<string, true>>;
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;

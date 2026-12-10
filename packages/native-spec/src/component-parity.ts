@@ -67,9 +67,9 @@ export const COMPONENT_PARITY_REGISTRY: readonly ComponentParityEntry[] = [
     id: "workbench-panel",
     layer: 1,
     webFile: "packages/ui-react/src/components/workbench/WorkbenchPanel.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirMacOSApp.swift",
+    swiftFile: "apps/macos/Sources/SolirMacOS/SolirDockedWorkbenchPane.swift",
     webPopupOrSurface: "Radix Tabs (Diff/Files/Approvals/P2P) + mobile Radix Dialog sheet",
-    swiftNativeSurface: "SolirFloatingWorkbenchPane floating Liquid Glass inspector pane",
+    swiftNativeSurface: "SolirDockedWorkbenchPane docked inspector pane",
   },
   {
     id: "side-chat-drawer",

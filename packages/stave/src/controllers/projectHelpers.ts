@@ -1,13 +1,16 @@
 import {
   ClefOp,
+  CreateProjectRequestSchema,
   ListFilesRequestSchema,
   ListFilesResponseSchema,
   ListThreadsRequestSchema,
   ListThreadsResponseSchema,
   ProjectDiffRequestSchema,
   ProjectDiffResponseSchema,
+  ProjectSchema,
 } from "@solir/protocol";
 import { mapSessionThread } from "../clef/catalogMappers";
+import { mapProject } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
 import { resolveCliSelection } from "./cliSelection";
 import { runWithErrorToast, type ControllerContext } from "./types";
@@ -55,7 +58,11 @@ export function removeProjectDraftDir(
 }
 
 export async function pickProjectDirectory(ctx: ControllerContext): Promise<void> {
-  const picked = await ctx.native.desktop.file?.pickDirectory();
+  if (!ctx.store.getState().capabilities.supportsFilePicker || !ctx.native.desktop.file) {
+    ctx.showToast("Directory picker is only available in the Desktop app");
+    return;
+  }
+  const picked = await ctx.native.desktop.file.pickDirectory();
   if (!picked) return;
   addProjectDraftDir(ctx, { kind: "project.addDraftDir", dir: picked });
 }
@@ -63,6 +70,48 @@ export async function pickProjectDirectory(ctx: ControllerContext): Promise<void
 function mapFileKind(isDir: boolean): "directory" | "file" {
   if (isDir) return "directory";
   return "file";
+}
+
+function resolveCreateProjectDirs(
+  fallbackDir: string,
+  extraDirs: readonly string[] | undefined
+): string[] {
+  if (extraDirs && extraDirs.length > 0) return [...extraDirs];
+  return [fallbackDir];
+}
+
+export async function createProject(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"project.create">
+): Promise<void> {
+  await runWithErrorToast(ctx, "Failed to create workspace", async () => {
+    const dirs = resolveCreateProjectDirs(intent.dir, intent.dirs);
+    const created = mapProject(
+      await ctx.clef.call({
+        op: ClefOp.PROJECT_CREATE,
+        reqSchema: CreateProjectRequestSchema,
+        reqInit: {
+          name: intent.name,
+          dir: dirs[0] ?? intent.dir,
+          dirs,
+          coordinatorTool: intent.coordinatorCli,
+        },
+        resSchema: ProjectSchema,
+      })
+    );
+    const prev = ctx.store.getState();
+    const cliPatch = resolveCliSelection(prev.clis, created.coordinatorCli);
+    ctx.store.setState({
+      projects: [created, ...prev.projects.filter((p) => p.id !== created.id)],
+      activeProjectId: created.id,
+      ...cliPatch,
+      newProjectDialogOpen: false,
+      newProjectName: "",
+      newProjectDir: "",
+      newProjectDirs: [],
+    });
+    ctx.showToast(`Added workspace "${created.name}"`);
+  });
 }
 
 export async function selectProject(

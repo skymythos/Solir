@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-// INV-10 + Native 4-Client Anti-Hollowing Gate:
-// 1. Parses NATIVE_BASE_METHODS (16, required on all native desktop & mobile hosts) and
-//    NATIVE_DESKTOP_ONLY_METHODS (2, file.* desktop-only) from packages/native-spec/src/index.ts.
-// 2. Desktop real dispatch check:
-//    - macOS Swift: declares all 18 in SolirNativeSpecBridge.swift AND implements real `case "<method>":`
-//      dispatch branches in SolirDetailWebCanvas.swift.
-//    - Windows/Linux Tauri Rust: declares all 18 in bridge.rs AND implements real `"<method>" =>`
-//      match arms in lib.rs.
-// 3. Mobile truthful 16-method parity:
-//    - iOS Swift & Android Kotlin declare all 16 mobile methods and MUST NOT declare desktop-only `file.*` stubs.
-// 4. macOS single-channel `solirBridge` assertion:
-//    - Exactly 1 `userContentController.add(..., name: ...)` handler ("solirBridge") in SolirDetailWebCanvas.swift,
-//      zero legacy `solirLink`, `solirTrust`, or `solirComponentBridge` references in macOS Sources.
-// 5. 100% `@solir/stave` primitive consumption check:
-//    - Every one of the 18 NativeModules methods is genuinely invoked by non-test source files in packages/stave/src/.
-// 6. 1:1 UI Component Parity Registry check (React <-> macOS SwiftUI).
 import fs from "node:fs";
 import path from "node:path";
 
@@ -37,17 +21,53 @@ function collectFilesRecursive(dir, predicate, out = []) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       collectFilesRecursive(full, predicate, out);
-    } else if (predicate(entry.name, full)) {
-      out.push(full);
+      continue;
     }
+    if (predicate(entry.name, full)) out.push(full);
   }
   return out;
+}
+
+function parseParityEntries(src) {
+  const blockRe = /\{[^{}]*?id:\s*"([^"]+)"[^{}]*?webFile:\s*"([^"]+)"[^{}]*?swiftFile:\s*"([^"]+)"[^{}]*?swiftNativeSurface:\s*"([^"]+)"[^{}]*?\}/gs;
+  return Array.from(src.matchAll(blockRe), (m) => ({
+    id: m[1],
+    webFile: m[2],
+    swiftFile: m[3],
+    swiftNativeSurface: m[4],
+  }));
+}
+
+function swiftSymbolDeclared(swiftSrc, symbolName) {
+  const declRe = new RegExp(`\\b(?:struct|class|enum|actor|protocol|typealias)\\s+${symbolName}\\b`);
+  return declRe.test(swiftSrc);
+}
+
+function assertNoLegacyHandlers(content, relFile, legacyHandlers) {
+  for (const legacy of legacyHandlers) {
+    if (!content.includes(legacy)) continue;
+    console.error(`INV-10 BRIDGE FAIL: Legacy macOS handler "${legacy}" still referenced in ${relFile}`);
+    process.exit(1);
+  }
+}
+
+function collectStaleParitySymbols(entry, swiftSrc) {
+  const stale = [];
+  const referencedSymbols = Array.from(
+    entry.swiftNativeSurface.matchAll(/\bSolir[A-Z][A-Za-z0-9_]*\b/g),
+    (m) => m[0]
+  );
+  for (const sym of referencedSymbols) {
+    if (!swiftSymbolDeclared(swiftSrc, sym)) {
+      stale.push(`${entry.id}: symbol "${sym}" not declared in ${entry.swiftFile}`);
+    }
+  }
+  return stale;
 }
 
 const tsSpec = fs.readFileSync(tsSpecPath, "utf8");
 const baseMethods = extractConstStringArray(tsSpec, "NATIVE_BASE_METHODS");
 const desktopOnlyMethods = extractConstStringArray(tsSpec, "NATIVE_DESKTOP_ONLY_METHODS");
-
 const desktopMethods = [...baseMethods, ...desktopOnlyMethods];
 const mobileMethods = [...baseMethods];
 
@@ -58,7 +78,6 @@ if (baseMethods.length !== 16 || desktopOnlyMethods.length !== 5 || desktopMetho
   process.exit(1);
 }
 
-// 1. Desktop declaration & real dispatch branch checks
 const DESKTOP_CHECKS = [
   {
     name: "macOS (Swift)",
@@ -97,7 +116,6 @@ for (const check of DESKTOP_CHECKS) {
   }
 }
 
-// 2. Mobile truthful 16-method parity (zero desktop-only file.* stubs)
 const MOBILE_CHECKS = [
   { name: "iOS (Swift)", rel: "apps/ios/Sources/SolirIOS/SolirIOSClient.swift" },
   { name: "Android (Kotlin)", rel: "apps/android/app/src/main/java/ai/solir/app/NativeSpecBridge.kt" },
@@ -117,48 +135,33 @@ for (const mobile of MOBILE_CHECKS) {
   }
   const forbidden = desktopOnlyMethods.filter((m) => src.includes(`"${m}"`));
   if (forbidden.length > 0) {
-    console.error(
-      `INV-10 TIER FAIL: ${mobile.name} must not declare desktop-only methods: ${forbidden.join(", ")}`
-    );
+    console.error(`INV-10 TIER FAIL: ${mobile.name} must not declare desktop-only methods: ${forbidden.join(", ")}`);
     process.exit(1);
   }
 }
 
-// 3. macOS single-channel WKScriptMessageHandler consolidation (`solirBridge` only)
-const macCanvasPath = path.join(
-  root,
-  "apps/macos/Sources/SolirMacOS/SolirDetailWebCanvas.swift"
-);
-const macCanvasSrc = fs.readFileSync(macCanvasPath, "utf8");
-const handlerMatches = Array.from(
-  macCanvasSrc.matchAll(/userContentController\.add\([^,]+,\s*name:\s*"([^"]+)"\)/g),
-  (m) => m[1]
-);
-if (handlerMatches.length !== 1 || handlerMatches[0] !== "solirBridge") {
+const macSwiftFiles = collectFilesRecursive(path.join(root, "apps/macos/Sources"), (name) => name.endsWith(".swift"));
+const allMacHandlers = [];
+const legacyHandlers = ["solirLink", "solirTrust", "solirComponentBridge"];
+
+for (const swiftFile of macSwiftFiles) {
+  const content = fs.readFileSync(swiftFile, "utf8");
+  const relFile = path.relative(root, swiftFile).split(path.sep).join("/");
+  for (const m of content.matchAll(/userContentController\.add\([^,]+,\s*name:\s*"([^"]+)"\)/g)) {
+    allMacHandlers.push({ file: relFile, name: m[1] });
+  }
+  assertNoLegacyHandlers(content, relFile, legacyHandlers);
+}
+
+const expectedBridgeFile = "apps/macos/Sources/SolirMacOS/SolirDetailWebCanvas.swift";
+if (allMacHandlers.length !== 1 || allMacHandlers[0].name !== "solirBridge" || allMacHandlers[0].file !== expectedBridgeFile) {
+  const found = allMacHandlers.map((h) => `${h.file}:${h.name}`).join(", ");
   console.error(
-    `INV-10 BRIDGE FAIL: macOS WKWebView must register exactly 1 WKScriptMessageHandler ("solirBridge"), found: [${handlerMatches.join(", ")}]`
+    `INV-10 BRIDGE FAIL: macOS WKWebView must register exactly 1 WKScriptMessageHandler ("solirBridge") in ${expectedBridgeFile}, found: [${found}]`
   );
   process.exit(1);
 }
 
-const macSwiftFiles = collectFilesRecursive(
-  path.join(root, "apps/macos/Sources"),
-  (name) => name.endsWith(".swift")
-);
-const legacyHandlers = ["solirLink", "solirTrust", "solirComponentBridge"];
-for (const swiftFile of macSwiftFiles) {
-  const content = fs.readFileSync(swiftFile, "utf8");
-  for (const legacy of legacyHandlers) {
-    if (content.includes(legacy)) {
-      console.error(
-        `INV-10 BRIDGE FAIL: Legacy macOS handler "${legacy}" still referenced in ${path.relative(root, swiftFile)}`
-      );
-      process.exit(1);
-    }
-  }
-}
-
-// 4. 100% `@solir/stave` primitive consumption check (zero dead NativeModules methods)
 const staveSrcFiles = collectFilesRecursive(
   path.join(root, "packages/stave/src"),
   (name) => name.endsWith(".ts") && !name.endsWith(".test.ts")
@@ -167,30 +170,25 @@ const staveCorpus = staveSrcFiles.map((f) => fs.readFileSync(f, "utf8")).join("\
 const unconsumedMethods = [];
 for (const method of desktopMethods) {
   const [mod, fn] = method.split(".");
-  // Match either direct `.<mod>.<fn>(` or local binding `const x = ...<mod>` followed by `.<fn>(`
   const directRe = new RegExp(`\\.${mod}\\??\\.${fn}\\s*\\(`);
   const boundRe = new RegExp(`\\.${mod}\\b[\\s\\S]{0,400}?\\.${fn}\\s*\\(`);
-  if (!directRe.test(staveCorpus) && !boundRe.test(staveCorpus)) {
-    unconsumedMethods.push(method);
-  }
+  if (!directRe.test(staveCorpus) && !boundRe.test(staveCorpus)) unconsumedMethods.push(method);
 }
 if (unconsumedMethods.length > 0) {
-  console.error(
-    `INV-10 ALIGNMENT FAIL: NativeModules primitives not consumed in @solir/stave: ${unconsumedMethods.join(", ")}`
-  );
+  console.error(`INV-10 ALIGNMENT FAIL: NativeModules primitives not consumed in @solir/stave: ${unconsumedMethods.join(", ")}`);
   process.exit(1);
 }
 
-// 5. 1:1 UI Component Parity Registry check (React <-> macOS SwiftUI)
 const tsParity = fs.readFileSync(tsParityPath, "utf8");
-const swiftParityPath = path.join(
-  root,
-  "apps/macos/Sources/SolirMacOS/SolirNativeSpecBridge.swift"
-);
+const swiftParityPath = path.join(root, "apps/macos/Sources/SolirMacOS/SolirNativeSpecBridge.swift");
 const swiftParity = fs.readFileSync(swiftParityPath, "utf8");
+const parityEntries = parseParityEntries(tsParity);
 const idMatches = Array.from(tsParity.matchAll(/id:\s*"([^"]+)"/g), (m) => m[1]);
-const webFiles = Array.from(tsParity.matchAll(/webFile:\s*"([^"]+)"/g), (m) => m[1]);
-const swiftFiles = Array.from(tsParity.matchAll(/swiftFile:\s*"([^"]+)"/g), (m) => m[1]);
+
+if (parityEntries.length !== idMatches.length) {
+  console.error(`PARITY FAIL: Parsed ${parityEntries.length} parity entries, expected ${idMatches.length} in packages/native-spec/src/component-parity.ts`);
+  process.exit(1);
+}
 
 const missingIds = idMatches.filter((id) => !swiftParity.includes(`"${id}"`));
 if (missingIds.length > 0) {
@@ -198,13 +196,29 @@ if (missingIds.length > 0) {
   process.exit(1);
 }
 
-for (const rel of [...webFiles, ...swiftFiles]) {
-  if (!fs.existsSync(path.join(root, rel))) {
-    console.error(`PARITY FAIL: Referenced 1:1 component file does not exist: ${rel}`);
+const staleSymbols = [];
+for (const entry of parityEntries) {
+  if (!fs.existsSync(path.join(root, entry.webFile))) {
+    console.error(`PARITY FAIL: Referenced 1:1 component webFile does not exist: ${entry.webFile}`);
     process.exit(1);
   }
+  const swiftFull = path.join(root, entry.swiftFile);
+  if (!fs.existsSync(swiftFull)) {
+    console.error(`PARITY FAIL: Referenced 1:1 component swiftFile does not exist: ${entry.swiftFile}`);
+    process.exit(1);
+  }
+  const swiftSrc = fs.readFileSync(swiftFull, "utf8");
+  staleSymbols.push(...collectStaleParitySymbols(entry, swiftSrc));
+}
+
+if (staleSymbols.length > 0) {
+  console.error(
+    "PARITY SYMBOL FAIL: Stale swiftNativeSurface symbol reference(s) in packages/native-spec/src/component-parity.ts:\n" +
+      staleSymbols.map((s) => `  - ${s}`).join("\n")
+  );
+  process.exit(1);
 }
 
 console.log(
-  `INV-10 + ANTI-HOLLOWING PARITY OK: Verified 21/21 desktop real dispatch branches (macOS single-channel solirBridge + Tauri), 16/16 truthful mobile parity (iOS/Android), 21/21 @solir/stave consumption, and ${idMatches.length} 1:1 React<->Swift components.`
+  `INV-10 + ANTI-HOLLOWING PARITY OK: Verified 21/21 desktop real dispatch branches (macOS single-channel solirBridge + Tauri), 16/16 truthful mobile parity (iOS/Android), 21/21 @solir/stave consumption, and ${idMatches.length} 1:1 React<->Swift components with live symbol checks.`
 );

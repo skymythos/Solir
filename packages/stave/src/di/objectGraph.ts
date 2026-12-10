@@ -1,4 +1,3 @@
-// @solir/stave ObjectGraph — Thin DI Composition Root (INV-02: Zero Module-Level Mutable Singletons)
 import type { EventEnvelope, StreamBlock } from "@solir/protocol";
 import { parseThemePreference, type Capabilities, type NativeModules } from "@solir/native-spec";
 import {
@@ -17,10 +16,7 @@ import { createMaasHandlers } from "../controllers/maasController";
 import { createSandboxHandlers } from "../controllers/sandboxController";
 import { createSecretsHandlers } from "../controllers/secretsController";
 import { createSessionHandlers } from "../controllers/sessionController";
-import {
-  applyBootstrapSnapshotToStore,
-  applySyncDeltaToStore,
-} from "../controllers/syncController";
+import { SyncCoordinator } from "../controllers/syncController";
 import { createToolsHandlers } from "../controllers/toolsController";
 import { createUIHandlers } from "../controllers/uiController";
 import {
@@ -62,14 +58,18 @@ function seedInitialBlocks(
   if (!seedBlocks) return;
   const blocksById: Record<string, StreamBlock> = {};
   const blockIdsBySession: Record<string, string[]> = {};
+  const loadedSessionIds: Record<string, true> = {};
+  const sessionBlockLruOrder: string[] = [];
   for (const [sessionId, list] of Object.entries(seedBlocks)) {
+    loadedSessionIds[sessionId] = true;
+    sessionBlockLruOrder.push(sessionId);
     blockIdsBySession[sessionId] = list.map((b) => {
       assertInv08StateSafety(b);
       blocksById[b.id] = b;
       return b.id;
     });
   }
-  store.setState({ blocksById, blockIdsBySession });
+  store.setState({ blocksById, blockIdsBySession, loadedSessionIds, sessionBlockLruOrder });
 }
 
 export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
@@ -88,10 +88,12 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     toastHandle = scheduler.schedule(3200, () => store.setState({ toastMessage: null }));
   };
 
+  const sync = new SyncCoordinator(store);
   const clef = new ClefClient(deps.native, {
-    onSyncDelta: (delta) => applySyncDeltaToStore(store, delta),
-    onSyncSnapshot: (snap) => applyBootstrapSnapshotToStore(store, snap),
+    onSyncDelta: (delta) => sync.handleSyncDelta(delta),
+    onSyncSnapshot: (snap) => sync.handleSyncSnapshot(snap),
   });
+  sync.attachClef(clef);
 
   seedInitialBlocks(store, deps.seedBlocks);
   const themePreference = parseThemePreference(deps.native.storage.getString("color-scheme"));
@@ -100,7 +102,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const i18n = createSolirI18n(resolvedLocale);
   store.setState({ themePreference, localePreference, resolvedLocale });
 
-  const ctx = { store, clef, native: deps.native, i18n, showToast };
+  const ctx = { store, clef, sync, native: deps.native, i18n, showToast };
   const registry: ParsedIntentRegistry = {
     ...createSessionHandlers(ctx),
     ...createChatHandlers(ctx),

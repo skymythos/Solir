@@ -1,11 +1,10 @@
-import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import type { SandboxState } from "@solir/protocol";
 import type { ThemePreference } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n, type MessageKey, type TranslateFn } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/primitives";
 import { ComputerUseSettingsCard } from "./ComputerUseSettingsCard";
 
 const THEME_BUTTONS: ReadonlyArray<{ readonly id: ThemePreference; readonly key: MessageKey }> = [
@@ -19,6 +18,24 @@ const LOCALE_BUTTONS: ReadonlyArray<{ readonly id: LocalePreference; readonly ke
   { id: "en-US", key: "settings.langEn" },
   { id: "zh-CN", key: "settings.langZh" },
 ];
+
+function buttonVariantFor(active: boolean): "default" | "outline" {
+  if (active) return "default";
+  return "outline";
+}
+
+function formatSandboxDriver(sandbox: SandboxState | null, t: TranslateFn): string {
+  if (sandbox?.driver === "microvm_reserved") {
+    return t("settings.isolationDriverMicroVm");
+  }
+  return t("settings.isolationDriverNative");
+}
+
+function formatDiscoveryPosture(sandbox: SandboxState | null, t: TranslateFn): string {
+  const optedIn = Boolean(sandbox?.discovery.allowPathScan || sandbox?.discovery.allowAuthCheck);
+  if (optedIn) return t("settings.isolationDiscoveryOn");
+  return t("settings.isolationDiscoveryOff");
+}
 
 export function AppearanceSettingsSection() {
   const dispatch = useDispatch();
@@ -39,7 +56,7 @@ export function AppearanceSettingsSection() {
               <Button
                 key={item.id}
                 type="button"
-                variant={localePreference === item.id ? "default" : "outline"}
+                variant={buttonVariantFor(localePreference === item.id)}
                 size="sm"
                 onClick={() => void dispatch({ kind: "ui.setLocale", preference: item.id })}
               >
@@ -56,7 +73,7 @@ export function AppearanceSettingsSection() {
               <Button
                 key={item.id}
                 type="button"
-                variant={themePreference === item.id ? "default" : "outline"}
+                variant={buttonVariantFor(themePreference === item.id)}
                 size="sm"
                 onClick={() => void dispatch({ kind: "ui.setTheme", preference: item.id })}
               >
@@ -76,7 +93,11 @@ export function AppearanceSettingsSection() {
 
 export function IsolationSettingsSection() {
   const { t } = useI18n();
-  const [strictIsolation, setStrictIsolation] = useState(true);
+  const sandbox = useSlice((s) => s.sandbox);
+  const driverLabel = formatSandboxDriver(sandbox, t);
+  const rootPath = sandbox?.rootPath || "~/.solir/runs/";
+  const protectedCount = sandbox?.protectedPaths.length ?? 0;
+  const discoveryLabel = formatDiscoveryPosture(sandbox, t);
 
   return (
     <div className="space-y-4">
@@ -84,15 +105,39 @@ export function IsolationSettingsSection() {
         {t("settings.tabIsolation")}
       </h2>
       <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-xs font-semibold text-foreground">
               {t("settings.isolationTitle")}
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">{t("settings.isolationDesc")}</p>
           </div>
-          <Switch checked={strictIsolation} onCheckedChange={setStrictIsolation} />
+          <span className="shrink-0 rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-[var(--ok)]">
+            {t("settings.isolationEnforcedBadge")}
+          </span>
         </div>
+
+        <div className="space-y-1.5 rounded-lg border border-border/70 bg-secondary/35 p-2.5 text-xs">
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">{t("settings.isolationDriverLabel")}</span>
+            <span className="font-mono text-foreground">{driverLabel}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">{t("settings.isolationRootLabel")}</span>
+            <span className="truncate font-mono text-foreground" title={rootPath}>
+              {rootPath}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">{t("settings.isolationProtectedLabel")}</span>
+            <span className="font-mono tabular-nums text-foreground">{protectedCount}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">{t("settings.isolationDiscoveryLabel")}</span>
+            <span className="font-mono text-foreground">{discoveryLabel}</span>
+          </div>
+        </div>
+
         <div className="flex items-center gap-2 text-xs text-[var(--ok)]">
           <ShieldCheck className="size-4" />
           <span>{t("settings.isolationVerified")}</span>

@@ -44,11 +44,27 @@ type DomainRule struct {
 	ProjectID string     `json:"projectId,omitempty"`
 }
 
-// DiscoveryAccess tracks explicit user opt-in before scanning host PATH or CLI auth files.
 type DiscoveryAccess struct {
 	AllowPathScan  bool  `json:"allowPathScan"`
 	AllowAuthCheck bool  `json:"allowAuthCheck"`
 	GrantedAtUnix  int64 `json:"grantedAtUnix"`
+}
+
+type DiscoveryGrant struct {
+	allowPathScan  bool
+	allowAuthCheck bool
+}
+
+func (g DiscoveryGrant) AllowsPathScan() bool {
+	return g.allowPathScan
+}
+
+func (g DiscoveryGrant) AllowsAuthCheck() bool {
+	return g.allowAuthCheck
+}
+
+func (g DiscoveryGrant) Valid() bool {
+	return g.allowPathScan || g.allowAuthCheck
 }
 
 // ComputerUsePolicy tracks explicit opt-in for embedded cua-driver desktop GUI control.
@@ -139,11 +155,66 @@ func OpenPolicyStore(solirHome, userHome string) (*PolicyStore, error) {
 	return s, nil
 }
 
-// Snapshot returns a safe copy of the current sandbox policy.
 func (s *PolicyStore) Snapshot() PersistedPolicy {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cloneStateLocked()
+}
+
+func (s *PolicyStore) DiscoveryGrant() (DiscoveryGrant, bool) {
+	if s == nil {
+		return DiscoveryGrant{}, false
+	}
+	snap := s.Snapshot()
+	if !snap.Discovery.AllowPathScan && !snap.Discovery.AllowAuthCheck {
+		return DiscoveryGrant{}, false
+	}
+	return DiscoveryGrant{
+		allowPathScan:  snap.Discovery.AllowPathScan,
+		allowAuthCheck: snap.Discovery.AllowAuthCheck,
+	}, true
+}
+
+func (s *PolicyStore) IsPathWithinAllowedScope(targetPath string) bool {
+	if s == nil {
+		return false
+	}
+	trimmed := strings.TrimSpace(targetPath)
+	if trimmed == "" {
+		return false
+	}
+	clean := filepath.Clean(expandHome(trimmed, s.userHome))
+	if err := ValidateGrantPath(clean, s.userHome); err != nil {
+		return false
+	}
+	resolved := resolveWithExistingAncestor(clean)
+	snap := s.Snapshot()
+	if pathWithinRoot(resolved, resolveWithExistingAncestor(filepath.Clean(snap.RootPath))) {
+		return true
+	}
+	for _, g := range snap.PathGrants {
+		if g.Scope == ScopeDeny || strings.TrimSpace(g.Path) == "" {
+			continue
+		}
+		if pathWithinRoot(resolved, resolveWithExistingAncestor(filepath.Clean(g.Path))) {
+			return true
+		}
+	}
+	return false
+}
+
+func pathWithinRoot(target, root string) bool {
+	if root == "" {
+		return false
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func (s *PolicyStore) cloneStateLocked() PersistedPolicy {

@@ -18,7 +18,6 @@ const (
 	DriverMicroVM  DriverKind = "microvm_reserved"
 )
 
-// ExecSpec describes a command launched inside Solir's dual-boundary sandbox.
 type ExecSpec struct {
 	SessionID         string
 	ProfileID         string
@@ -26,12 +25,13 @@ type ExecSpec struct {
 	Binary            string
 	Args              []string
 	Env               map[string]string
+	EnvUnset          []string
 	Layout            *SandboxLayout
 	UserHome          string
 	Grants            []PathGrant
 	ProxyURL          string
 	ProxyPort         int
-	AllowDirect       bool // false enforces loopback-only network through NetworkProxy
+	AllowDirect       bool
 	ComputerUseSocket string
 	ComputerUseBinary string
 }
@@ -80,6 +80,9 @@ func buildSandboxEnv(spec ExecSpec, profileHome, configDir, tmpDir string) []str
 		base["http_proxy"] = spec.ProxyURL
 		base["https_proxy"] = spec.ProxyURL
 		base["NO_PROXY"] = "127.0.0.1,localhost"
+	}
+	for _, k := range spec.EnvUnset {
+		delete(base, k)
 	}
 	maps.Copy(base, spec.Env)
 	out := make([]string, 0, len(base))

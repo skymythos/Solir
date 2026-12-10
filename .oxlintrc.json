@@ -25,6 +25,8 @@
     "eslint/no-nested-ternary": "error",
     "no-unneeded-ternary": "error",
     "stave/no-logic-ternary": "error",
+    "stave/no-full-store-slice": "error",
+    "stave/no-raw-secret-intent": "error",
     "max-lines-per-function": [
       "error",
       { "max": 95, "skipBlankLines": true, "skipComments": true }

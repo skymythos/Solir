@@ -112,10 +112,11 @@ final class SolirdSidecarManager: @unchecked Sendable {
             return envBin
         }
         let cwd = FileManager.default.currentDirectoryPath
+        let bundleParent = Bundle.main.bundleURL.deletingLastPathComponent().path
         let candidates = [
             "\(cwd)/bin/solird",
             "\(cwd)/../../bin/solird",
-            "/Users/mariexaos/projects/skybot/bin/solird",
+            "\(bundleParent)/bin/solird",
         ]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }

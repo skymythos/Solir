@@ -1,0 +1,106 @@
+import {
+  ClefOp,
+  LoadSessionBlocksRequestSchema,
+  LoadSessionBlocksResponseSchema,
+  type StreamBlock,
+} from "@solir/protocol";
+import { mapStreamBlock } from "../clef/mappers";
+import {
+  assertInv08StateSafety,
+  evictPassiveSessionBlocks,
+  touchLruOrder,
+  type StaveState,
+} from "../state/store";
+import { runWithErrorToast, type ControllerContext } from "./types";
+
+const DEFAULT_LAZY_BLOCK_LIMIT = 100;
+
+function mergeSessionBlockIds(
+  existing: readonly string[],
+  incoming: readonly StreamBlock[]
+): readonly string[] {
+  const seen = new Set(existing);
+  const out = [...existing];
+  for (const block of incoming) {
+    if (seen.has(block.id)) continue;
+    seen.add(block.id);
+    out.push(block.id);
+  }
+  return out;
+}
+
+function clearLoadingSession(
+  loading: Readonly<Record<string, true>>,
+  sessionId: string
+): Readonly<Record<string, true>> {
+  if (!loading[sessionId]) return loading;
+  const next = { ...loading };
+  delete next[sessionId];
+  return next;
+}
+
+export async function loadSessionBlocksIfNeeded(
+  ctx: ControllerContext,
+  sessionId: string
+): Promise<void> {
+  const prev = ctx.store.getState();
+  if (!prev.connected || prev.runtimeMode !== "live") return;
+  if (prev.loadedSessionIds[sessionId] || prev.loadingSessionIds[sessionId]) return;
+  if (!prev.sessions.some((s) => s.id === sessionId)) return;
+
+  ctx.store.setState((s) => ({
+    loadingSessionIds: { ...s.loadingSessionIds, [sessionId]: true },
+  }));
+  try {
+    await runWithErrorToast(ctx, "Failed to load session history", async () => {
+      const res = await ctx.clef.call({
+        op: ClefOp.SESSION_LOAD_BLOCKS,
+        reqSchema: LoadSessionBlocksRequestSchema,
+        reqInit: {
+          sessionId,
+          beforeSeq: 0n,
+          limit: DEFAULT_LAZY_BLOCK_LIMIT,
+        },
+        resSchema: LoadSessionBlocksResponseSchema,
+      });
+      const mapped = res.blocks.map(mapStreamBlock);
+      for (const blk of mapped) {
+        assertInv08StateSafety(blk);
+      }
+      ctx.store.setState((s) => applyHydratedBlocks(s, sessionId, mapped, Number(res.latestSeq)));
+    });
+  } finally {
+    ctx.store.setState((s) => ({
+      loadingSessionIds: clearLoadingSession(s.loadingSessionIds, sessionId),
+    }));
+  }
+}
+
+function applyHydratedBlocks(
+  state: StaveState,
+  sessionId: string,
+  blocks: readonly StreamBlock[],
+  latestSeq: number
+): Partial<StaveState> {
+  const nextBlocksById: Record<string, StreamBlock> = { ...state.blocksById };
+  for (const blk of blocks) {
+    nextBlocksById[blk.id] = blk;
+  }
+  const existingIds = state.blockIdsBySession[sessionId] ?? [];
+  const nextIds = mergeSessionBlockIds(existingIds, blocks);
+  const intermediate: StaveState = {
+    ...state,
+    blocksById: nextBlocksById,
+    blockIdsBySession: { ...state.blockIdsBySession, [sessionId]: nextIds },
+    loadedSessionIds: { ...state.loadedSessionIds, [sessionId]: true },
+    sessionBlockLruOrder: touchLruOrder(state.sessionBlockLruOrder, sessionId),
+  };
+  const evicted = evictPassiveSessionBlocks(intermediate, sessionId);
+  return {
+    ...evicted,
+    lastSeqBySession: {
+      ...state.lastSeqBySession,
+      [sessionId]: Math.max(state.lastSeqBySession[sessionId] ?? 0, latestSeq),
+    },
+  };
+}

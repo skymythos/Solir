@@ -26,5 +26,6 @@ export function createIntentDispatcher(
 }
 
 export * from "./types";
+export * from "./maasTypes";
 export * from "./parse";
 export * from "./external";

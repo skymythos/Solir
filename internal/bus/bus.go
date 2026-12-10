@@ -146,46 +146,86 @@ type BusEvent struct {
 	Timestamp time.Time       `json:"timestamp"`
 }
 
-// EventBus provides monotonic {epoch, seq} fan-out with bounded ring replay.
+const (
+	DefaultRingCap = 4096
+	DefaultSubCap  = 1024
+)
+
+type topicRing struct {
+	seq  int64
+	ring []BusEvent
+}
+
 type EventBus struct {
 	mu      sync.RWMutex
 	epoch   int64
 	seq     int64
 	ringCap int
-	ring    []BusEvent
+	topics  map[int32]*topicRing
 	subs    map[chan BusEvent]struct{}
 }
 
-// NewEventBus creates a monotonic causal event bus with replay capacity.
 func NewEventBus(ringCap int) *EventBus {
 	if ringCap <= 0 {
-		ringCap = 512
+		ringCap = DefaultRingCap
 	}
 	return &EventBus{
-		epoch:   time.Now().UTC().Unix(),
+		epoch:   time.Now().UTC().UnixMilli(),
 		ringCap: ringCap,
-		ring:    make([]BusEvent, 0, ringCap),
+		topics:  make(map[int32]*topicRing),
 		subs:    make(map[chan BusEvent]struct{}),
 	}
 }
 
-// PublicationEpoch returns the daemon boot publication epoch.
 func (b *EventBus) PublicationEpoch() int64 {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.epoch
 }
 
-// LatestSeq returns the highest sequence number published so far.
+func (b *EventBus) EnsureEpochAfter(prevEpoch int64) int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.epoch <= prevEpoch {
+		b.epoch = prevEpoch + 1
+	}
+	return b.epoch
+}
+
 func (b *EventBus) LatestSeq() int64 {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.seq
 }
 
-// Publish assigns the next monotonic seq, records in ring buffer, and fans out non-blockingly.
+func (b *EventBus) LatestTopicSeq(topic int32) int64 {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	tr := b.topics[topic]
+	if tr == nil {
+		return 0
+	}
+	return tr.seq
+}
+
+func (b *EventBus) TopicSeqSnapshot() map[int32]int64 {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	out := make(map[int32]int64, len(b.topics))
+	for topic, tr := range b.topics {
+		if topic == 0 {
+			continue
+		}
+		out[topic] = tr.seq
+	}
+	return out
+}
+
 func (b *EventBus) Publish(kind FrameKind, sessionID, runID, eventType string, payload any) BusEvent {
-	raw, _ := json.Marshal(payload)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		raw = nil
+	}
 	return b.appendAndFanout(BusEvent{
 		SessionID: sessionID,
 		RunID:     runID,
@@ -195,7 +235,6 @@ func (b *EventBus) Publish(kind FrameKind, sessionID, runID, eventType string, p
 	})
 }
 
-// PublishProtoSync publishes a Protobuf SyncDelta payload onto the causal bus.
 func (b *EventBus) PublishProtoSync(topic, deltaOp int32, sessionID string, rawProto []byte) BusEvent {
 	copied := make([]byte, len(rawProto))
 	copy(copied, rawProto)
@@ -209,16 +248,30 @@ func (b *EventBus) PublishProtoSync(topic, deltaOp int32, sessionID string, rawP
 	})
 }
 
+func (b *EventBus) topicRingLocked(topic int32) *topicRing {
+	tr := b.topics[topic]
+	if tr != nil {
+		return tr
+	}
+	tr = &topicRing{
+		ring: make([]BusEvent, 0, min(b.ringCap, 64)),
+	}
+	b.topics[topic] = tr
+	return tr
+}
+
 func (b *EventBus) appendAndFanout(ev BusEvent) BusEvent {
 	b.mu.Lock()
 	b.seq++
+	tr := b.topicRingLocked(ev.Topic)
+	tr.seq++
 	ev.Epoch = b.epoch
-	ev.Seq = b.seq
+	ev.Seq = tr.seq
 	ev.Timestamp = time.Now().UTC()
-	if len(b.ring) >= b.ringCap {
-		b.ring = append(b.ring[1:], ev)
+	if len(tr.ring) >= b.ringCap {
+		tr.ring = append(tr.ring[1:], ev)
 	} else {
-		b.ring = append(b.ring, ev)
+		tr.ring = append(tr.ring, ev)
 	}
 	for ch := range b.subs {
 		select {
@@ -230,12 +283,15 @@ func (b *EventBus) appendAndFanout(ev BusEvent) BusEvent {
 	return ev
 }
 
-// ReplaySince returns buffered events strictly after lastSeq (optionally filtered by sessionID).
 func (b *EventBus) ReplaySince(lastSeq int64, sessionID string) []BusEvent {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
+	tr := b.topics[0]
+	if tr == nil {
+		return make([]BusEvent, 0)
+	}
 	out := make([]BusEvent, 0)
-	for _, ev := range b.ring {
+	for _, ev := range tr.ring {
 		if ev.Seq <= lastSeq {
 			continue
 		}
@@ -247,22 +303,31 @@ func (b *EventBus) ReplaySince(lastSeq int64, sessionID string) []BusEvent {
 	return out
 }
 
-// ReplayTopicSince checks whether lastSeq is within ring history and returns missing topic deltas.
 func (b *EventBus) ReplayTopicSince(topic int32, clientEpoch, lastSeq int64) ([]BusEvent, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	if clientEpoch != b.epoch {
 		return nil, false
 	}
-	if len(b.ring) > 0 && lastSeq < b.ring[0].Seq-1 {
+	tr := b.topics[topic]
+	if tr == nil {
+		if lastSeq == 0 {
+			return nil, true
+		}
+		return nil, false
+	}
+	if lastSeq > tr.seq {
+		return nil, false
+	}
+	if lastSeq == tr.seq {
+		return nil, true
+	}
+	if len(tr.ring) > 0 && lastSeq < tr.ring[0].Seq-1 {
 		return nil, false
 	}
 	out := make([]BusEvent, 0)
-	for _, ev := range b.ring {
+	for _, ev := range tr.ring {
 		if ev.Seq <= lastSeq {
-			continue
-		}
-		if topic != 0 && ev.Topic != topic {
 			continue
 		}
 		out = append(out, ev)
@@ -270,9 +335,8 @@ func (b *EventBus) ReplayTopicSince(topic int32, clientEpoch, lastSeq int64) ([]
 	return out, true
 }
 
-// Subscribe registers a live consumer channel and returns an unsubscribe function.
 func (b *EventBus) Subscribe() (<-chan BusEvent, func()) {
-	ch := make(chan BusEvent, 128)
+	ch := make(chan BusEvent, DefaultSubCap)
 	b.mu.Lock()
 	b.subs[ch] = struct{}{}
 	b.mu.Unlock()

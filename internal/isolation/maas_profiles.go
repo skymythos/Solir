@@ -19,11 +19,10 @@ type MaaSModelSpec struct {
 	Vision          bool
 }
 
-// MaaSBindingSpec defines the target CLI, mode, and provider details for INV-12 binding resolution.
 type MaaSBindingSpec struct {
-	SolirHome     string
-	CLI           string // "codex" | "claude" | "pi" | "dsh"
-	Mode          string // "native" | "maas"
+	SandboxRoot   string
+	CLI           string
+	Mode          string
 	ProviderID    string
 	ProviderName  string
 	RootURL       string
@@ -45,22 +44,21 @@ type CLIMaaSBinding struct {
 	ProviderID string
 }
 
-// PrepareCLIMaaSBinding builds native env cleanup or isolated MaaS config files under SolirHome.
 func PrepareCLIMaaSBinding(spec MaaSBindingSpec) (*CLIMaaSBinding, error) {
 	cli := strings.ToLower(strings.TrimSpace(spec.CLI))
 	mode := strings.ToLower(strings.TrimSpace(spec.Mode))
 	if mode != "maas" {
 		return prepareNativeBinding(cli), nil
 	}
-	if strings.TrimSpace(spec.SolirHome) == "" {
-		return nil, fmt.Errorf("solirHome is required for maas mode")
+	if strings.TrimSpace(spec.SandboxRoot) == "" {
+		return nil, fmt.Errorf("sandboxRoot is required for maas mode")
 	}
 	if strings.TrimSpace(spec.RootURL) == "" || strings.TrimSpace(spec.V1URL) == "" {
 		return nil, fmt.Errorf("provider rootUrl and v1Url are required for maas mode")
 	}
 
 	safeProvider := sanitizePathSegment(spec.ProviderID)
-	homeDir := filepath.Join(spec.SolirHome, "maas-homes", safeProvider, cli)
+	homeDir := filepath.Join(spec.SandboxRoot, "maas-homes", safeProvider, cli)
 	if err := os.MkdirAll(homeDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create maas home dir: %w", err)
 	}
@@ -86,13 +84,13 @@ func prepareNativeBinding(cli string) *CLIMaaSBinding {
 	}
 	switch cli {
 	case "codex":
-		b.EnvUnset = []string{"CODEX_HOME", "OPENAI_BASE_URL", "OPENAI_API_KEY", "SKYBOT_MAAS_API_KEY"}
+		b.EnvUnset = []string{"CODEX_HOME", "OPENAI_BASE_URL", "OPENAI_API_KEY", "SOLIR_MAAS_API_KEY"}
 	case "claude":
 		b.EnvUnset = []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"}
 	case "pi":
-		b.EnvUnset = []string{"PI_CODING_AGENT_DIR", "SKYBOT_MAAS_API_KEY"}
+		b.EnvUnset = []string{"PI_CODING_AGENT_DIR", "SOLIR_MAAS_API_KEY"}
 	case "dsh":
-		b.EnvUnset = []string{"DSH_HOME", "DEEPSEEK_BASE_URL", "DEEPSEEK_API_KEY", "SKYBOT_MAAS_API_KEY"}
+		b.EnvUnset = []string{"DSH_HOME", "DEEPSEEK_BASE_URL", "DEEPSEEK_API_KEY", "SOLIR_MAAS_API_KEY"}
 	}
 	return b
 }
@@ -100,15 +98,15 @@ func prepareNativeBinding(cli string) *CLIMaaSBinding {
 func prepareCodexMaaS(homeDir string, spec MaaSBindingSpec) (*CLIMaaSBinding, error) {
 	model := pickSelectedModel(spec.SelectedModel, spec.Models)
 	var sb strings.Builder
-	sb.WriteString("# SkyBot managed isolated Codex config (INV-12)\n")
-	sb.WriteString("model_provider = \"skybot_maas\"\n")
+	sb.WriteString("# Solir managed isolated Codex config (INV-12)\n")
+	sb.WriteString("model_provider = \"solir_maas\"\n")
 	if model != "" {
 		sb.WriteString("model = " + strconv.Quote(model) + "\n")
 	}
-	sb.WriteString("\n[model_providers.skybot_maas]\n")
-	sb.WriteString("name = \"SkyBot MaaS\"\n")
+	sb.WriteString("\n[model_providers.solir_maas]\n")
+	sb.WriteString("name = \"Solir MaaS\"\n")
 	sb.WriteString("base_url = " + strconv.Quote(spec.V1URL) + "\n")
-	sb.WriteString("env_key = \"SKYBOT_MAAS_API_KEY\"\n")
+	sb.WriteString("env_key = \"SOLIR_MAAS_API_KEY\"\n")
 	sb.WriteString("wire_api = \"responses\"\n")
 
 	cfgPath := filepath.Join(homeDir, "config.toml")
@@ -121,8 +119,8 @@ func prepareCodexMaaS(homeDir string, spec MaaSBindingSpec) (*CLIMaaSBinding, er
 		Mode:       "maas",
 		ProviderID: spec.ProviderID,
 		EnvOverlay: map[string]string{
-			"CODEX_HOME":          homeDir,
-			"SKYBOT_MAAS_API_KEY": spec.APIKey,
+			"CODEX_HOME":         homeDir,
+			"SOLIR_MAAS_API_KEY": spec.APIKey,
 		},
 		EnvUnset: []string{"OPENAI_API_KEY", "OPENAI_BASE_URL"},
 	}, nil
@@ -175,9 +173,9 @@ func preparePiMaaS(homeDir string, spec MaaSBindingSpec) (*CLIMaaSBinding, error
 	}
 	payload := map[string]any{
 		"providers": map[string]any{
-			"skybot-maas": map[string]any{
+			"solir-maas": map[string]any{
 				"baseUrl":    spec.V1URL,
-				"apiKey":     "$SKYBOT_MAAS_API_KEY",
+				"apiKey":     "$SOLIR_MAAS_API_KEY",
 				"api":        "openai-completions",
 				"authHeader": true,
 				"models":     piModels,
@@ -192,12 +190,12 @@ func preparePiMaaS(homeDir string, spec MaaSBindingSpec) (*CLIMaaSBinding, error
 	return &CLIMaaSBinding{
 		HomeDir:    homeDir,
 		ConfigPath: cfgPath,
-		PiProvider: "skybot-maas",
+		PiProvider: "solir-maas",
 		Mode:       "maas",
 		ProviderID: spec.ProviderID,
 		EnvOverlay: map[string]string{
 			"PI_CODING_AGENT_DIR": homeDir,
-			"SKYBOT_MAAS_API_KEY": spec.APIKey,
+			"SOLIR_MAAS_API_KEY":  spec.APIKey,
 		},
 	}, nil
 }
@@ -260,9 +258,9 @@ func prepareDshMaaS(homeDir string, spec MaaSBindingSpec) (*CLIMaaSBinding, erro
 		Mode:       "maas",
 		ProviderID: spec.ProviderID,
 		EnvOverlay: map[string]string{
-			"DSH_HOME":            homeDir,
-			"SKYBOT_MAAS_API_KEY": spec.APIKey,
-			"DEEPSEEK_BASE_URL":   spec.RootURL,
+			"DSH_HOME":           homeDir,
+			"SOLIR_MAAS_API_KEY": spec.APIKey,
+			"DEEPSEEK_BASE_URL":  spec.RootURL,
 		},
 		EnvUnset: []string{"DEEPSEEK_API_KEY"},
 	}, nil
@@ -295,11 +293,11 @@ func buildDshModelList(fallbackModel string, models []MaaSModelSpec) []MaaSModel
 
 func renderDshPatchYAML(rootURL, defaultModel string, models []MaaSModelSpec) []byte {
 	var sb strings.Builder
-	sb.WriteString("# SkyBot managed isolated DeepSeek Harness patch (INV-12)\n")
+	sb.WriteString("# Solir managed isolated DeepSeek Harness patch (INV-12)\n")
 	sb.WriteString("- id: llm-deepseek\n")
 	sb.WriteString("  config:\n")
 	sb.WriteString("    baseURL: " + quoteYAML(rootURL) + "\n")
-	sb.WriteString("    apiKeyEnv: \"SKYBOT_MAAS_API_KEY\"\n")
+	sb.WriteString("    apiKeyEnv: \"SOLIR_MAAS_API_KEY\"\n")
 	sb.WriteString("    models:\n")
 	for _, m := range models {
 		ctxWin := m.ContextWindow
