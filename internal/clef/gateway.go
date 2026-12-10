@@ -74,6 +74,7 @@ type GatewayConfig struct {
 type Gateway struct {
 	cfg      GatewayConfig
 	proxy    *sandbox.NetworkProxy
+	pty      *sandbox.PTYManager
 	scrubber *SecretScrubber
 	secrets  *RuntimeSecretStore
 	idem     *IdempotencyStore
@@ -128,12 +129,26 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		return nil, err
 	}
 	g.proxy = proxy
+	g.pty = sandbox.NewPTYManager(sandbox.PTYManagerConfig{
+		Driver:       cfg.Driver,
+		Policy:       cfg.Policy,
+		UserHome:     cfg.UserHome,
+		ProxyURL:     g.ProxyURL,
+		ScrubBytes:   g.scrubber.ScrubBytes,
+		SecretValues: g.scrubber.SnapshotSecrets,
+		OnOutput:     g.handlePTYOutput,
+	})
 	g.registerAllHandlers()
 	return g, nil
 }
 
 // Close shuts down the embedded NetworkProxy, ComputerUse proxy, and SessionLoop cleanly.
 func (g *Gateway) Close() error {
+	if g.pty != nil {
+		if err := g.pty.Close(); err != nil {
+			slog.Debug("pty close error", "err", err)
+		}
+	}
 	if g.cfg.ComputerUse != nil {
 		if err := g.cfg.ComputerUse.Close(); err != nil {
 			slog.Debug("computeruse close error", "err", err)
@@ -267,6 +282,8 @@ func (g *Gateway) dispatchInboundFrame(
 			return
 		}
 		g.spawnBounded(ctx, wg, sem, func() { g.handleSyncHello(conn, &hello) })
+	case bus.FrameKindPTYChunk:
+		g.handleInboundPTYChunk(conn, payload)
 	}
 }
 

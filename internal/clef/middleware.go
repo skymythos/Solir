@@ -44,6 +44,12 @@ func (s *SecretScrubber) SetSecrets(values []string) {
 	s.mu.Unlock()
 }
 
+func (s *SecretScrubber) SnapshotSecrets() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]string(nil), s.secrets...)
+}
+
 // ScrubString replaces any known secret occurrences with "[REDACTED]".
 func (s *SecretScrubber) ScrubString(input string) string {
 	s.mu.RLock()

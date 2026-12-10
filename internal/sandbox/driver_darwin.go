@@ -66,6 +66,7 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 	b.WriteString("(allow process* signal sysctl-read mach-lookup file-read-metadata)\n")
 	b.WriteString("(allow file-read* file-map-executable (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/Library/Frameworks\") (subpath \"/opt/homebrew\") (subpath \"/private/var/db\"))\n")
 	b.WriteString("(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\"))\n")
+	b.WriteString("(allow file-read* file-write* file-ioctl (literal \"/dev/tty\") (regex #\"^/dev/ttys[0-9]+$\"))\n")
 	if spec.UserHome != "" {
 		writeDenySubpathRule(&b, spec.UserHome)
 	}

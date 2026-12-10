@@ -84,6 +84,22 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 	if code, _, _, ok := AuthorizeOp(udsPeer, clefpb.ClefOp_CLEF_OP_SANDBOX_SET_COMPUTER_USE); !ok || code != clefpb.StatusCode_STATUS_CODE_OK {
 		t.Fatalf("expected unix-socket to be allowed on SANDBOX_SET_COMPUTER_USE, got ok=%v code=%v", ok, code)
 	}
+	if code, _, _, ok := AuthorizeOp(mobilePeer, clefpb.ClefOp_CLEF_OP_PTY_LIST); !ok || code != clefpb.StatusCode_STATUS_CODE_OK {
+		t.Fatalf("expected paired mobile to be allowed on PTY_LIST, got ok=%v code=%v", ok, code)
+	}
+	for _, localOnlyOp := range []clefpb.ClefOp{
+		clefpb.ClefOp_CLEF_OP_PTY_SPAWN,
+		clefpb.ClefOp_CLEF_OP_PTY_RESIZE,
+		clefpb.ClefOp_CLEF_OP_PTY_KILL,
+		clefpb.ClefOp_CLEF_OP_BROWSER_ACTION,
+	} {
+		if code, _, _, ok := AuthorizeOp(mobilePeer, localOnlyOp); ok || code != clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED {
+			t.Fatalf("expected paired mobile to be denied on %s, got ok=%v code=%v", localOnlyOp.String(), ok, code)
+		}
+		if code, _, _, ok := AuthorizeOp(udsPeer, localOnlyOp); !ok || code != clefpb.StatusCode_STATUS_CODE_OK {
+			t.Fatalf("expected unix-socket to be allowed on %s, got ok=%v code=%v", localOnlyOp.String(), ok, code)
+		}
+	}
 }
 
 func TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets(t *testing.T) {

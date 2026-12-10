@@ -3,6 +3,7 @@ module github.com/SkyMythos-ai/skybot
 go 1.26.0
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/klauspost/compress v1.20.5
 	go.etcd.io/bbolt v1.5.1
 	go.uber.org/goleak v1.3.0

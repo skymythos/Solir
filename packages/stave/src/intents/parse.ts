@@ -4,6 +4,17 @@ import {
   parseOptionalNonEmptyTrimmed,
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
+import {
+  parseBrowserActivateTab,
+  parseBrowserCloseTab,
+  parseBrowserNavigate,
+  parseBrowserOpenTab,
+  parseBrowserSetBounds,
+  parsePtyKill,
+  parsePtyResize,
+  parsePtySpawn,
+  parsePtyWriteStdin,
+} from "./parsePtyBrowser";
 import type { ParsedAppIntent, ParsedIntentResult } from "./parseTypes";
 import type { AppIntent, IntentByKind } from "./types";
 
@@ -214,6 +225,15 @@ const INTENT_PARSERS: Readonly<
   "secrets.delete": parseSecretsDelete,
   "maas.upsertProvider": parseMaasUpsertProvider,
   "maas.deleteProvider": parseMaasDeleteProvider,
+  "pty.spawn": parsePtySpawn,
+  "pty.resize": parsePtyResize,
+  "pty.kill": parsePtyKill,
+  "pty.writeStdin": parsePtyWriteStdin,
+  "browser.openTab": parseBrowserOpenTab,
+  "browser.activateTab": parseBrowserActivateTab,
+  "browser.closeTab": parseBrowserCloseTab,
+  "browser.navigate": parseBrowserNavigate,
+  "browser.setBounds": parseBrowserSetBounds,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {

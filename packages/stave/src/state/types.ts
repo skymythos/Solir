@@ -8,6 +8,7 @@ import type {
   MCPServerInfo,
   P2PStatus,
   PermissionModeName,
+  PtySessionSummary,
   SandboxState,
   SessionSummary,
   SessionThreadSummary,
@@ -22,8 +23,30 @@ import type { Capabilities, ComputerUseHostStatus, ThemePreference } from "@soli
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
-export type WorkbenchTab = "files" | "diff" | "tasks" | "p2p";
+export type WorkbenchTab = "files" | "diff" | "tasks" | "p2p" | "terminal" | "browser";
 export type SettingsSection = "maas" | "appearance" | "isolation" | "archive" | "p2p";
+export type BrowserPartitionMode = "user" | "sandbox_preview";
+
+export type BrowserBoundsRect = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+export interface BrowserSlotTab {
+  readonly tabId: string;
+  readonly mode: BrowserPartitionMode;
+  readonly url: string;
+  readonly title: string;
+  readonly partition: string;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly isLoading: boolean;
+  readonly suspended: boolean;
+  readonly agentActive: boolean;
+  readonly blockedReason?: string;
+}
 
 declare const ServerApprovalBrand: unique symbol;
 export type ServerApprovedStamp = string & { readonly [ServerApprovalBrand]: true };
@@ -110,6 +133,13 @@ export interface StaveState {
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
   readonly threadsBySession: Readonly<Record<string, readonly SessionThreadSummary[]>>;
   readonly sideChatBlocks: readonly StreamBlock[];
+  readonly ptySessionsById: Readonly<Record<string, PtySessionSummary>>;
+  readonly activePtySessionId: string | null;
+  readonly ptyAvailable: boolean;
+  readonly browserTabs: readonly BrowserSlotTab[];
+  readonly activeBrowserTabId: string | null;
+  readonly browserAgentActive: boolean;
+  readonly browserAvailable: boolean;
 }
 
 export type StaveStoreApi = StoreApi<StaveState>;

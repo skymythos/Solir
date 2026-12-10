@@ -6,5 +6,7 @@ export * from "./clef/errors";
 export * from "./state/store";
 export * from "./state/sessionOverview";
 export { isSessionCliLocked, resolveModelEffortLevels } from "./controllers/cliSelection";
+export type { PtyBinaryBridge, PtyChunkEvent } from "./controllers/ptyChunkHub";
+export type { BrowserSlotBridge } from "./controllers/browserSlotController";
 export * from "./intents";
 export * from "./di/objectGraph";

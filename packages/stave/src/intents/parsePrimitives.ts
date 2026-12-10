@@ -51,7 +51,14 @@ export function parseSettingsSection(raw: unknown): SettingsSection | null {
 }
 
 export function parseWorkbenchTab(raw: unknown): WorkbenchTab | null {
-  if (raw === "files" || raw === "diff" || raw === "tasks" || raw === "p2p") {
+  if (
+    raw === "files" ||
+    raw === "diff" ||
+    raw === "tasks" ||
+    raw === "p2p" ||
+    raw === "terminal" ||
+    raw === "browser"
+  ) {
     return raw;
   }
   return null;

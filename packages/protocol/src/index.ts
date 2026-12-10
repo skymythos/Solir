@@ -17,6 +17,19 @@ export type RiskLevelName = "high" | "critical";
 export type GrantScopeName = "once" | "project" | "deny";
 export type PathAccessName = "read_only" | "read_write";
 export type ToolSourceName = "none" | "sandbox" | "host" | "custom_path";
+export type PtyProfileName = "sandboxed" | "host_shell";
+
+export interface PtySessionSummary {
+  readonly sessionId: string;
+  readonly projectId: string;
+  readonly cwd: string;
+  readonly profile: PtyProfileName;
+  readonly cols: number;
+  readonly rows: number;
+  readonly running: boolean;
+  readonly sandboxAutoAllow: boolean;
+  readonly createdAtMs: number;
+}
 
 export interface StreamBlock {
   readonly id: string;
@@ -184,6 +197,7 @@ export interface SandboxState {
   readonly protectedPaths: readonly string[];
   readonly discovery: DiscoveryAccessState;
   readonly computerUse: ComputerUsePolicyState;
+  readonly sandboxAutoAllow?: boolean;
 }
 
 export interface ToolInstallOption {

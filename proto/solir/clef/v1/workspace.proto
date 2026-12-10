@@ -361,6 +361,66 @@ message ReorderWorkspaceTabsRequest {
   repeated string tab_ids = 1;
 }
 
+enum PtyProfile {
+  PTY_PROFILE_UNSPECIFIED = 0;
+  PTY_PROFILE_SANDBOXED = 1;
+  PTY_PROFILE_HOST_SHELL = 2;
+}
+
+message PtySessionInfo {
+  string session_id = 1;
+  string project_id = 2;
+  string cwd = 3;
+  PtyProfile profile = 4;
+  uint32 cols = 5;
+  uint32 rows = 6;
+  bool running = 7;
+  bool sandbox_auto_allow = 8;
+  int64 created_at_ms = 9;
+}
+
+message PtyListRequest {
+  string project_id = 1;
+}
+
+message PtyListResponse {
+  repeated PtySessionInfo sessions = 1;
+}
+
+message PtySpawnRequest {
+  string session_id = 1;
+  string project_id = 2;
+  string cwd = 3;
+  PtyProfile profile = 4;
+  uint32 cols = 5;
+  uint32 rows = 6;
+  string shell = 7;
+  repeated string args = 8;
+}
+
+message PtySpawnResponse {
+  PtySessionInfo session = 1;
+}
+
+message PtyResizeRequest {
+  string session_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+}
+
+message PtyResizeResponse {
+  PtySessionInfo session = 1;
+}
+
+message PtyKillRequest {
+  string session_id = 1;
+}
+
+message PtyKillResponse {
+  string session_id = 1;
+  bool killed = 2;
+}
+
 message BootstrapRequest {}
 
 message BootstrapResponse {

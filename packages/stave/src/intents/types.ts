@@ -2,6 +2,7 @@
 import type { JsonObject } from "../types/json";
 import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
 import type { MaasAppIntent } from "./maasTypes";
+import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import type {
@@ -199,7 +200,9 @@ export type AppIntent =
       readonly kind: "cache.evict";
       readonly handle: string;
     } & JsonObject)
-  | MaasAppIntent;
+  | MaasAppIntent
+  | PtyAppIntent
+  | BrowserAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

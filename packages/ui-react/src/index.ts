@@ -18,6 +18,8 @@ export { TopGlassBar } from "./components/TopGlassBar";
 export { ComposerDock } from "./components/ComposerDock";
 export { SidebarContent } from "./components/SidebarContent";
 export { WorkbenchPanel } from "./components/workbench/WorkbenchPanel";
+export { TerminalTabView } from "./components/workbench/TerminalTabView";
+export { EmbeddedBrowserSlotView } from "./components/workbench/EmbeddedBrowserSlotView";
 export { SideChatPanel } from "./components/workbench/SideChatPanel";
 export { ApprovalSecurityDialog } from "./components/dialogs/ApprovalSecurityDialog";
 export { SpotlightCommandDialog } from "./components/dialogs/SpotlightCommandDialog";

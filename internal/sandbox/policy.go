@@ -76,13 +76,14 @@ type ComputerUsePolicy struct {
 
 // PersistedPolicy stores durable sandbox preferences under `<SolirHome>/meta/sandbox.json`.
 type PersistedPolicy struct {
-	RootPath        string            `json:"rootPath"`
-	IsCustomRoot    bool              `json:"isCustomRoot"`
-	ActiveProfileID string            `json:"activeProfileId"`
-	PathGrants      []PathGrant       `json:"pathGrants"`
-	DomainRules     []DomainRule      `json:"domainRules"`
-	Discovery       DiscoveryAccess   `json:"discovery"`
-	ComputerUse     ComputerUsePolicy `json:"computerUse"`
+	RootPath         string            `json:"rootPath"`
+	IsCustomRoot     bool              `json:"isCustomRoot"`
+	ActiveProfileID  string            `json:"activeProfileId"`
+	PathGrants       []PathGrant       `json:"pathGrants"`
+	DomainRules      []DomainRule      `json:"domainRules"`
+	Discovery        DiscoveryAccess   `json:"discovery"`
+	ComputerUse      ComputerUsePolicy `json:"computerUse"`
+	SandboxAutoAllow bool              `json:"sandboxAutoAllow"`
 }
 
 // DefaultAllowedDomains lists baseline LLM API & package registry hosts allowed through NetworkProxy.
@@ -135,13 +136,14 @@ func OpenPolicyStore(solirHome, userHome string) (*PolicyStore, error) {
 		metaPath: filepath.Join(metaDir, "sandbox.json"),
 		userHome: userHome,
 		state: PersistedPolicy{
-			RootPath:        DefaultSandboxRoot(userHome),
-			ActiveProfileID: "default",
-			ComputerUse:     ComputerUsePolicy{PermissionMode: "standard"},
+			RootPath:         DefaultSandboxRoot(userHome),
+			ActiveProfileID:  "default",
+			ComputerUse:      ComputerUsePolicy{PermissionMode: "standard"},
+			SandboxAutoAllow: true,
 		},
 	}
 	if raw, err := os.ReadFile(s.metaPath); err == nil {
-		var loaded PersistedPolicy
+		loaded := PersistedPolicy{SandboxAutoAllow: true}
 		if json.Unmarshal(raw, &loaded) == nil && strings.TrimSpace(loaded.RootPath) != "" {
 			if strings.TrimSpace(loaded.ComputerUse.PermissionMode) == "" {
 				loaded.ComputerUse.PermissionMode = "standard"
@@ -288,6 +290,16 @@ func (s *PolicyStore) SetComputerUse(enabled bool) (PersistedPolicy, error) {
 	return s.cloneStateLocked(), nil
 }
 
+func (s *PolicyStore) SetSandboxAutoAllow(enabled bool) (PersistedPolicy, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.SandboxAutoAllow = enabled
+	if err := s.saveLocked(); err != nil {
+		return PersistedPolicy{}, err
+	}
+	return s.cloneStateLocked(), nil
+}
+
 // GrantPath validates and persists an external directory grant.
 func (s *PolicyStore) GrantPath(grant PathGrant) (PersistedPolicy, error) {
 	expanded := filepath.Clean(expandHome(grant.Path, s.userHome))
@@ -411,6 +423,27 @@ func (s *PolicyStore) IsDomainAllowed(host, projectID string) bool {
 	return false
 }
 
+func (s *PolicyStore) HasExplicitLoopbackGrant(rawHost, projectID string) bool {
+	if s == nil {
+		return false
+	}
+	clean := normalizeHost(rawHost)
+	if !isExplicitLoopbackHost(clean) {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, r := range s.state.DomainRules {
+		if r.Scope == ScopeDeny {
+			continue
+		}
+		if (r.ProjectID == "" || r.ProjectID == projectID) && normalizeHost(r.Host) == clean {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidateGrantPath rejects system roots, user home root, control characters,
 // and immutable ProtectedPaths across both lexical paths and symlink-resolved targets.
 func ValidateGrantPath(cleanPath, userHome string) error {
@@ -528,8 +561,15 @@ func expandHome(p, userHome string) string {
 
 func normalizeHost(raw string) string {
 	h := strings.ToLower(strings.TrimSpace(raw))
-	if idx := strings.LastIndex(h, ":"); idx > 0 && !strings.Contains(h, "]") {
-		h = h[:idx]
+	if strings.HasPrefix(h, "[") {
+		if end := strings.Index(h, "]"); end > 1 {
+			h = h[1:end]
+		}
+	}
+	if strings.Count(h, ":") == 1 {
+		if idx := strings.LastIndex(h, ":"); idx > 0 {
+			h = h[:idx]
+		}
 	}
 	return strings.TrimSuffix(h, ".")
 }

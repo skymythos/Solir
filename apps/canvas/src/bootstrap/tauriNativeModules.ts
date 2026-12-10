@@ -13,6 +13,7 @@ import {
   parseComputerUseHostStatus,
   parseOptionalStringField,
 } from "./bridgeParsers";
+import { createElectronNativeModules } from "./electronNativeModules";
 import { createMacOSNativeModules } from "./macosNativeModules";
 import { createWebViewDomHelpers, type WebViewDomHelpers } from "./webviewDomHelpers";
 
@@ -170,6 +171,10 @@ function createTauriTrustModule(tauri: TauriInternals): TrustModule {
 
 export function createHostNativeModules(): NativeModules {
   const dom = createWebViewDomHelpers();
+  const electron = createElectronNativeModules(dom);
+  if (electron) {
+    return electron;
+  }
   const macos = createMacOSNativeModules(dom);
   if (macos) {
     return macos;
@@ -181,7 +186,7 @@ export function createHostNativeModules(): NativeModules {
       return devHost;
     }
     throw new Error(
-      "Solir canvas requires a native desktop or mobile host (macOS, Tauri, iOS, or Android)"
+      "Solir canvas requires a native desktop or mobile host (Electron, macOS, Tauri, iOS, or Android)"
     );
   }
   const platform = (window as unknown as Record<string, unknown>).solirPlatform;

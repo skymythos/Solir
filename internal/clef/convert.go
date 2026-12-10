@@ -55,6 +55,7 @@ func sandboxPolicyToPB(snap sandbox.PersistedPolicy, userHome string) *clefpb.Sa
 			UpdatedAtUnix:  snap.ComputerUse.UpdatedAtUnix,
 			PermissionMode: permMode,
 		},
+		SandboxAutoAllow: snap.SandboxAutoAllow,
 	}
 }
 
@@ -181,5 +182,37 @@ func installMethodFromPB(k clefpb.InstallMethodKind) tools.InstallMethodKind {
 		return tools.MethodCargo
 	default:
 		return ""
+	}
+}
+
+func ptyProfileToPB(p sandbox.PtyProfile) clefpb.PtyProfile {
+	switch p {
+	case sandbox.PtyProfileHostShell:
+		return clefpb.PtyProfile_PTY_PROFILE_HOST_SHELL
+	case sandbox.PtyProfileSandboxed:
+		return clefpb.PtyProfile_PTY_PROFILE_SANDBOXED
+	default:
+		return clefpb.PtyProfile_PTY_PROFILE_UNSPECIFIED
+	}
+}
+
+func ptyProfileFromPB(p clefpb.PtyProfile) sandbox.PtyProfile {
+	if p == clefpb.PtyProfile_PTY_PROFILE_HOST_SHELL {
+		return sandbox.PtyProfileHostShell
+	}
+	return sandbox.PtyProfileSandboxed
+}
+
+func ptySessionInfoToPB(info sandbox.PtySessionInfo) *clefpb.PtySessionInfo {
+	return &clefpb.PtySessionInfo{
+		SessionId:        info.SessionID,
+		ProjectId:        info.ProjectID,
+		Cwd:              info.Cwd,
+		Profile:          ptyProfileToPB(info.Profile),
+		Cols:             uint32(info.Cols),
+		Rows:             uint32(info.Rows),
+		Running:          info.Running,
+		SandboxAutoAllow: info.SandboxAutoAllow,
+		CreatedAtMs:      info.CreatedAtMs,
 	}
 }

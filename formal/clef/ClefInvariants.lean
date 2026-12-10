@@ -28,6 +28,12 @@ inductive ClefOp where
   | maasSetProviderEnabled
   | maasDeleteProvider
   | maasSetCliRouting
+  | ptyList
+  | ptySpawn
+  | ptyResize
+  | ptyKill
+  | ptyStdinWrite
+  | browserAction
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -56,6 +62,12 @@ def opTrustTier : ClefOp → OpTrustTier
   | .maasSetProviderEnabled => .trustLocalHostOnly
   | .maasDeleteProvider     => .trustLocalHostOnly
   | .maasSetCliRouting      => .trustLocalHostOnly
+  | .ptyList                => .trustPairedDevice
+  | .ptySpawn               => .trustLocalHostOnly
+  | .ptyResize              => .trustLocalHostOnly
+  | .ptyKill                => .trustLocalHostOnly
+  | .ptyStdinWrite          => .trustLocalHostOnly
+  | .browserAction          => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -329,5 +341,211 @@ theorem replay_barrier_prevents_out_of_order_application
     (receiveLiveDelta cur delta).replayPending = true := by
   unfold receiveLiveDelta
   simp [hBarrierOn]
+
+inductive PtyProfile where
+  | sandboxed
+  | hostShell
+  deriving DecidableEq, Repr
+
+structure PtySession where
+  sessionId : String
+  profile : PtyProfile
+  cwd : HostPath
+  sandboxAutoAllow : Bool
+  deriving DecidableEq, Repr
+
+structure PtyRegistry where
+  sandboxedSessions : List PtySession
+  hostShellSessions : List PtySession
+  hSandboxedOnly : ∀ s ∈ sandboxedSessions, s.profile = .sandboxed
+  hHostShellOnly : ∀ s ∈ hostShellSessions, s.profile = .hostShell
+
+def isPtyMutationOp : ClefOp → Bool
+  | .ptySpawn      => true
+  | .ptyResize     => true
+  | .ptyKill       => true
+  | .ptyStdinWrite => true
+  | _              => false
+
+def sandboxedPtyAllowsPath (p : HostPath) : Bool :=
+  !isProtectedPath p
+
+def spawnPty
+    (peer : PeerTransport)
+    (reg : PtyRegistry)
+    (sessionId : String)
+    (profile : PtyProfile)
+    (cwd : HostPath)
+    (autoAllow : Bool) : PtyRegistry :=
+  if authorizeOp peer .ptySpawn then
+    match profile with
+    | .sandboxed =>
+        if sandboxedPtyAllowsPath cwd then
+          let s : PtySession :=
+            { sessionId := sessionId
+              profile := .sandboxed
+              cwd := cwd
+              sandboxAutoAllow := autoAllow }
+          { sandboxedSessions := s :: reg.sandboxedSessions
+            hostShellSessions := reg.hostShellSessions
+            hSandboxedOnly := by
+              intro x hx
+              cases hx with
+              | head => rfl
+              | tail _ hTail => exact reg.hSandboxedOnly x hTail
+            hHostShellOnly := reg.hHostShellOnly }
+        else
+          reg
+    | .hostShell =>
+        let s : PtySession :=
+          { sessionId := sessionId
+            profile := .hostShell
+            cwd := cwd
+            sandboxAutoAllow := false }
+        { sandboxedSessions := reg.sandboxedSessions
+          hostShellSessions := s :: reg.hostShellSessions
+          hSandboxedOnly := reg.hSandboxedOnly
+          hHostShellOnly := by
+            intro x hx
+            cases hx with
+            | head => rfl
+            | tail _ hTail => exact reg.hHostShellOnly x hTail }
+  else
+    reg
+
+def writePtyStdin
+    (peer : PeerTransport)
+    (_lane : PtyProfile)
+    (payload : String) : Option String :=
+  if authorizeOp peer .ptyStdinWrite then some payload else none
+
+def listPtysForPeer (peer : PeerTransport) (reg : PtyRegistry) : List PtySession :=
+  match peer with
+  | .localIPC  => reg.sandboxedSessions ++ reg.hostShellSessions
+  | .pairedP2P => reg.sandboxedSessions
+  | .unpaired  => []
+
+def listPtysForAgent (reg : PtyRegistry) : List PtySession :=
+  reg.sandboxedSessions
+
+def agentCanReadPty : PtySession → Bool
+  | { profile := .sandboxed, .. } => true
+  | { profile := .hostShell, .. } => false
+
+def agentCanWritePty : PtySession → Bool
+  | { profile := .sandboxed, .. } => true
+  | { profile := .hostShell, .. } => false
+
+theorem paired_device_cannot_spawn_or_write_pty
+    (op : ClefOp)
+    (reg : PtyRegistry)
+    (sessionId : String)
+    (profile : PtyProfile)
+    (cwd : HostPath)
+    (autoAllow : Bool)
+    (payload : String)
+    (hMut : isPtyMutationOp op = true) :
+    authorizeOp .pairedP2P op = false ∧
+    spawnPty .pairedP2P reg sessionId profile cwd autoAllow = reg ∧
+    writePtyStdin .pairedP2P profile payload = none := by
+  cases op <;> simp [isPtyMutationOp] at hMut <;>
+    simp [authorizeOp, opTrustTier, spawnPty, writePtyStdin]
+
+theorem host_shell_invisible_and_unwritable_to_agent
+    (reg : PtyRegistry)
+    (s : PtySession)
+    (hHost : s.profile = .hostShell) :
+    s ∉ listPtysForAgent reg ∧
+    agentCanReadPty s = false ∧
+    agentCanWritePty s = false := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro hMem
+    have hSand : s.profile = .sandboxed := reg.hSandboxedOnly s hMem
+    rw [hHost] at hSand
+    cases hSand
+  · cases s
+    simp only at hHost
+    simp [agentCanReadPty, hHost]
+  · cases s
+    simp only at hHost
+    simp [agentCanWritePty, hHost]
+
+theorem paired_device_list_filters_host_shell
+    (reg : PtyRegistry)
+    (s : PtySession)
+    (hMem : s ∈ listPtysForPeer .pairedP2P reg) :
+    s.profile ≠ .hostShell ∧ s.profile = .sandboxed := by
+  have hSand : s.profile = .sandboxed := reg.hSandboxedOnly s hMem
+  refine ⟨?_, hSand⟩
+  rw [hSand]
+  intro hEq
+  cases hEq
+
+theorem sandboxed_pty_blocks_protected_paths
+    (peer : PeerTransport)
+    (reg : PtyRegistry)
+    (sessionId : String)
+    (seg : String)
+    (autoAllow : Bool) :
+    sandboxedPtyAllowsPath (.protectedPath seg) = false ∧
+    spawnPty peer reg sessionId .sandboxed (.protectedPath seg) autoAllow = reg := by
+  simp [sandboxedPtyAllowsPath, isProtectedPath, spawnPty]
+
+inductive BrowserUrlClass where
+  | publicAllowedDomain
+  | allowedLocalDevGrant
+  | blockedLoopback
+  | blockedFileScheme
+  | blockedDomain
+  deriving DecidableEq, Repr
+
+def isBrowserTargetAllowed : BrowserUrlClass → Bool
+  | .publicAllowedDomain  => true
+  | .allowedLocalDevGrant => true
+  | .blockedLoopback      => false
+  | .blockedFileScheme    => false
+  | .blockedDomain        => false
+
+structure BrowserAgentActionResult where
+  executed : Bool
+  deriving DecidableEq, Repr
+
+def executeAgentBrowserAction
+    (peer : PeerTransport)
+    (agentAuthorized : Bool)
+    (target : BrowserUrlClass) : BrowserAgentActionResult :=
+  if authorizeOp peer .browserAction && agentAuthorized && isBrowserTargetAllowed target then
+    { executed := true }
+  else
+    { executed := false }
+
+theorem agent_browser_action_requires_auth_and_domain_guard
+    (peer : PeerTransport)
+    (agentAuthorized : Bool)
+    (target : BrowserUrlClass)
+    (hExec : (executeAgentBrowserAction peer agentAuthorized target).executed = true) :
+    peer = .localIPC ∧
+    agentAuthorized = true ∧
+    isBrowserTargetAllowed target = true ∧
+    target ≠ .blockedLoopback ∧
+    target ≠ .blockedFileScheme ∧
+    target ≠ .blockedDomain := by
+  unfold executeAgentBrowserAction at hExec
+  by_cases hCond : (authorizeOp peer .browserAction && agentAuthorized && isBrowserTargetAllowed target) = true
+  · simp only [Bool.and_eq_true] at hCond
+    rcases hCond with ⟨⟨hAuthOp, hAgent⟩, hTarget⟩
+    have hLocal : peer = .localIPC := by
+      cases peer <;> simp [authorizeOp, opTrustTier] at hAuthOp ⊢
+    refine ⟨hLocal, hAgent, hTarget, ?_, ?_, ?_⟩
+    · intro hEq
+      rw [hEq] at hTarget
+      simp [isBrowserTargetAllowed] at hTarget
+    · intro hEq
+      rw [hEq] at hTarget
+      simp [isBrowserTargetAllowed] at hTarget
+    · intro hEq
+      rw [hEq] at hTarget
+      simp [isBrowserTargetAllowed] at hTarget
+  · simp [hCond] at hExec
 
 end SolirClef

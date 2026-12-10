@@ -16,6 +16,9 @@ export {
 } from "./sessionHydration";
 export type {
   AuthoritativeApprovalRecord,
+  BrowserBoundsRect,
+  BrowserPartitionMode,
+  BrowserSlotTab,
   PrimaryTab,
   ServerApprovedStamp,
   SettingsSection,
@@ -111,6 +114,13 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     approvalsById: {},
     threadsBySession: {},
     sideChatBlocks: [],
+    ptySessionsById: {},
+    activePtySessionId: null,
+    ptyAvailable: capabilities.supportsLocalPty,
+    browserTabs: [],
+    activeBrowserTabId: null,
+    browserAgentActive: false,
+    browserAvailable: false,
   };
 }
 

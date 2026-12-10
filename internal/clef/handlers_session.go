@@ -46,6 +46,7 @@ func (g *Gateway) registerAllHandlers() {
 	g.registerSandboxAndToolHandlers()
 	g.registerWorkspaceHandlers()
 	g.registerMaasHandlers()
+	g.registerPTYHandlers()
 }
 
 func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {

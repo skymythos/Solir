@@ -91,6 +91,12 @@ const DESKTOP_CHECKS = [
     dispatchRel: "apps/desktop/src-tauri/src/lib.rs",
     branchPattern: (m) => new RegExp(`"${m.replace(".", "\\.")}"\\s*=>`),
   },
+  {
+    name: "Desktop Electron (Main Host)",
+    declRel: "apps/electron/src/main/ipcParsers.ts",
+    dispatchRel: "apps/electron/src/main/nativeModulesHost.ts",
+    branchPattern: (m) => new RegExp(`command\\.method\\s*===\\s*"${m.replace(".", "\\.")}"`),
+  },
 ];
 
 for (const check of DESKTOP_CHECKS) {
@@ -114,6 +120,27 @@ for (const check of DESKTOP_CHECKS) {
     );
     process.exit(1);
   }
+}
+
+const electronAdapterRel = "apps/canvas/src/bootstrap/electronNativeModules.ts";
+const electronAdapterPath = path.join(root, electronAdapterRel);
+if (!fs.existsSync(electronAdapterPath)) {
+  console.error(`INV-10 FAIL: Missing Electron renderer adapter at ${electronAdapterRel}`);
+  process.exit(1);
+}
+const electronAdapterSrc = fs.readFileSync(electronAdapterPath, "utf8");
+const missingElectronAdapter = desktopMethods.filter((method) => {
+  if (electronAdapterSrc.includes(`"${method}"`)) return false;
+  const [mod, fn] = method.split(".");
+  if (mod === "link" && electronAdapterSrc.includes(`bridge.link.${fn}`)) return false;
+  if (mod === "storage" && electronAdapterSrc.includes(`dom.storage.${fn}`)) return false;
+  return true;
+});
+if (missingElectronAdapter.length > 0) {
+  console.error(
+    `INV-10 ANTI-HOLLOWING FAIL: Electron renderer adapter (${electronAdapterRel}) missing methods: ${missingElectronAdapter.join(", ")}`
+  );
+  process.exit(1);
 }
 
 const MOBILE_CHECKS = [
@@ -220,5 +247,5 @@ if (staleSymbols.length > 0) {
 }
 
 console.log(
-  `INV-10 + ANTI-HOLLOWING PARITY OK: Verified 21/21 desktop real dispatch branches (macOS single-channel solirBridge + Tauri), 16/16 truthful mobile parity (iOS/Android), 21/21 @solir/stave consumption, and ${idMatches.length} 1:1 React<->Swift components with live symbol checks.`
+  `INV-10 + ANTI-HOLLOWING PARITY OK: Verified 21/21 desktop real dispatch branches (Electron main+adapter + macOS single-channel solirBridge + Tauri), 16/16 truthful mobile parity (iOS/Android), 21/21 @solir/stave consumption, and ${idMatches.length} 1:1 React<->Swift components with live symbol checks.`
 );

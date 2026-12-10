@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -519,10 +520,18 @@ func (g *Gateway) opBrowserStatus(ctx context.Context, _ *peerConn, _ *clefpb.Rp
 	}, nil
 }
 
-func (g *Gateway) opBrowserAction(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opBrowserAction(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "browser actions require local native host"); err != nil {
+		return nil, err
+	}
 	var in clefpb.BrowserActionRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if strings.EqualFold(strings.TrimSpace(in.GetAction()), "navigate") {
+		if err := g.validateBrowserNavigateTarget(in.GetTarget()); err != nil {
+			return nil, err
+		}
 	}
 	if g.cfg.Browser == nil {
 		return nil, fmt.Errorf("browser manager unavailable")
@@ -534,6 +543,45 @@ func (g *Gateway) opBrowserAction(ctx context.Context, _ *peerConn, req *clefpb.
 		return nil, err
 	}
 	return &clefpb.BrowserActionResponse{Ok: res.Error == "", Detail: res.Title}, nil
+}
+
+func (g *Gateway) validateBrowserNavigateTarget(rawTarget string) error {
+	trimmed := strings.TrimSpace(rawTarget)
+	if trimmed == "" {
+		return browserTargetBlockedError("navigate target url is required")
+	}
+	err := sandbox.ValidatePublicURL(trimmed)
+	if err == nil {
+		return nil
+	}
+	if g.isExplicitlyAllowedLoopbackURL(trimmed) {
+		return nil
+	}
+	return browserTargetBlockedError(err.Error())
+}
+
+func (g *Gateway) isExplicitlyAllowedLoopbackURL(rawTarget string) bool {
+	if g.cfg.Policy == nil {
+		return false
+	}
+	parsed, err := url.Parse(rawTarget)
+	if err != nil || parsed.User != nil {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	return g.cfg.Policy.HasExplicitLoopbackGrant(parsed.Hostname(), "")
+}
+
+func browserTargetBlockedError(detail string) error {
+	return &RemoteRPCError{
+		Code:    clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED,
+		Reason:  "BROWSER_TARGET_BLOCKED",
+		Domain:  DomainClef,
+		I18NKey: "err.permission_denied",
+		Detail:  detail,
+	}
 }
 
 func (g *Gateway) opBlobFetch(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

@@ -54,6 +54,7 @@ const CJK_SCAN_SPECS = [
   { dir: "packages/stave/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
   { dir: "packages/ui-react/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
   { dir: "apps/canvas/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
+  { dir: "apps/electron/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
   { dir: "apps/macos/Sources", exts: [".swift"], skipTests: false, ratchet: STAGE2_SWIFT_CJK_RATCHET },
   { dir: "apps/ios/Sources", exts: [".swift"], skipTests: false },
   { dir: "apps/android/app/src/main/java", exts: [".kt"], skipTests: false },

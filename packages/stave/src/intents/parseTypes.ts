@@ -1,4 +1,5 @@
-import type { MaasConnectorType } from "@solir/protocol";
+import type { MaasConnectorType, PtyProfileName } from "@solir/protocol";
+import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
 import type { NonBlankString, NonEmptyTrimmedString } from "./parsePrimitives";
 import type { AppIntent, IntentByKind } from "./types";
 
@@ -83,6 +84,58 @@ export type ParsedIntentOverrides = {
   readonly "maas.deleteProvider": {
     readonly kind: "maas.deleteProvider";
     readonly providerId: NonEmptyTrimmedString;
+  };
+  readonly "pty.spawn": {
+    readonly kind: "pty.spawn";
+    readonly profile: PtyProfileName;
+    readonly projectId?: NonEmptyTrimmedString;
+    readonly cwd?: NonEmptyTrimmedString;
+    readonly cols: number;
+    readonly rows: number;
+    readonly shell?: NonEmptyTrimmedString;
+  };
+  readonly "pty.resize": {
+    readonly kind: "pty.resize";
+    readonly sessionId: NonEmptyTrimmedString;
+    readonly cols: number;
+    readonly rows: number;
+  };
+  readonly "pty.kill": {
+    readonly kind: "pty.kill";
+    readonly sessionId: NonEmptyTrimmedString;
+  };
+  readonly "pty.writeStdin": {
+    readonly kind: "pty.writeStdin";
+    readonly sessionId: NonEmptyTrimmedString;
+    readonly data: string;
+  };
+  readonly "browser.openTab": {
+    readonly kind: "browser.openTab";
+    readonly tabId?: NonEmptyTrimmedString;
+    readonly url: NonEmptyTrimmedString;
+    readonly mode: BrowserPartitionMode;
+    readonly bounds?: BrowserBoundsRect;
+    readonly allowedHosts?: readonly string[];
+  };
+  readonly "browser.activateTab": {
+    readonly kind: "browser.activateTab";
+    readonly tabId: NonEmptyTrimmedString;
+    readonly bounds?: BrowserBoundsRect;
+  };
+  readonly "browser.closeTab": {
+    readonly kind: "browser.closeTab";
+    readonly tabId: NonEmptyTrimmedString;
+  };
+  readonly "browser.navigate": {
+    readonly kind: "browser.navigate";
+    readonly tabId?: NonEmptyTrimmedString;
+    readonly url: NonEmptyTrimmedString;
+    readonly actor: "user" | "agent";
+    readonly allowedHosts?: readonly string[];
+  };
+  readonly "browser.setBounds": {
+    readonly kind: "browser.setBounds";
+    readonly bounds: BrowserBoundsRect;
   };
 };
 

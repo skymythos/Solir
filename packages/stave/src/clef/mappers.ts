@@ -250,6 +250,7 @@ export function mapSandboxSettings(pb: SandboxSettings): SandboxState {
       updatedAtUnix: Number(pb.computerUse?.updatedAtUnix ?? 0n),
       permissionMode: "standard",
     },
+    sandboxAutoAllow: pb.sandboxAutoAllow,
   };
 }
 

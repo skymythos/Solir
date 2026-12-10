@@ -289,3 +289,22 @@
 .solir-thin-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--ink-subtle);
 }
+
+html[data-solir-host="electron"][data-solir-platform="macos"],
+html[data-solir-host="electron"][data-solir-platform="macos"] body,
+html[data-solir-host="electron"][data-solir-platform="macos"] #root {
+  background-color: transparent;
+}
+
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-rail-surface {
+  background-color: color-mix(in srgb, var(--sidebar) 68%, transparent);
+}
+
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-sidebar-drag-strip {
+  -webkit-app-region: drag;
+}
+
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-sidebar-drag-strip button,
+[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-sidebar-drag-strip a {
+  -webkit-app-region: no-drag;
+}

@@ -8,17 +8,17 @@
     "dev": "pnpm --filter @solir/canvas dev",
     "build": "pnpm --filter @solir/canvas build && cp design/dist-demo/index.html design/macos-liquid-glass-demo.html && rm -rf design/dist-demo && pnpm --filter @solir/canvas build:embed",
     "typecheck": "pnpm -r typecheck",
-    "fmt": "oxfmt --write -c .oxfmtrc.json packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src",
-    "fmt:check": "oxfmt --check -c .oxfmtrc.json packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src",
-    "lint:stave": "node scripts/check-ts-no-escape.mjs && node scripts/test-oxlint-stave-plugin.mjs && oxlint --deny-warnings -c .oxlintrc.json packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src",
-    "depcruise": "depcruise packages apps/canvas/src --config .dependency-cruiser.cjs",
+    "fmt": "oxfmt --write -c .oxfmtrc.json packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src apps/electron/src",
+    "fmt:check": "oxfmt --check -c .oxfmtrc.json packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src apps/electron/src",
+    "lint:stave": "node scripts/check-ts-no-escape.mjs && node scripts/test-oxlint-stave-plugin.mjs && oxlint --deny-warnings -c .oxlintrc.json packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src apps/electron/src",
+    "depcruise": "depcruise packages apps/canvas/src apps/electron/src --config .dependency-cruiser.cjs",
     "codegen:proto": "buf lint && buf generate",
     "codegen:i18n": "node scripts/generate-i18n.mjs",
     "codegen:check": "buf lint && node scripts/check-native-spec.mjs && node scripts/generate-i18n.mjs --check && node scripts/check-i18n.mjs",
     "check:prod-glass": "node scripts/check-prod-no-dev-glass.mjs && node scripts/check-prod-no-mock.mjs",
     "check:swift": "node scripts/check-swift-guard.mjs --self-test && node scripts/check-swift-guard.mjs",
     "test:stave": "vitest run",
-    "check:stave": "pnpm codegen:check && pnpm depcruise && pnpm fmt:check && pnpm lint:stave && pnpm typecheck && pnpm test:stave && pnpm build && pnpm check:prod-glass && pnpm check:swift"
+    "check:stave": "pnpm codegen:check && pnpm depcruise && pnpm fmt:check && pnpm lint:stave && pnpm typecheck && pnpm test:stave && pnpm --filter @solir/electron build && pnpm --filter @solir/electron test && pnpm build && pnpm check:prod-glass && pnpm check:swift"
   },
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "^2.17.0",

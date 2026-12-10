@@ -10,9 +10,15 @@ import {
 import { HandleLRUCache } from "../cache/lru";
 import { ClefClient } from "../clef/client";
 import { createApprovalHandlers } from "../controllers/approvalController";
+import {
+  createBrowserSlotController,
+  type BrowserSlotBridge,
+} from "../controllers/browserSlotController";
 import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
 import { createMaasHandlers } from "../controllers/maasController";
+import { PtyChunkHub, type PtyBinaryBridge } from "../controllers/ptyChunkHub";
+import { createPtyController } from "../controllers/ptyController";
 import { createSandboxHandlers } from "../controllers/sandboxController";
 import { createSecretsHandlers } from "../controllers/secretsController";
 import { createSessionHandlers } from "../controllers/sessionController";
@@ -37,6 +43,8 @@ export interface ObjectGraphDeps {
   readonly native: NativeModules;
   readonly capabilities: Capabilities;
   readonly seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>;
+  readonly ptyBridge?: PtyBinaryBridge | null;
+  readonly browserBridge?: BrowserSlotBridge | null;
 }
 
 export interface StaveObjectGraph {
@@ -47,6 +55,10 @@ export interface StaveObjectGraph {
   readonly i18n: I18nInstance;
   readonly getState: () => StaveState;
   readonly subscribe: StaveStoreApi["subscribe"];
+  readonly subscribePtyChunks: (
+    sessionId: string,
+    listener: (bytes: Uint8Array) => void
+  ) => () => void;
   readonly applyEnvelope: (env: EventEnvelope) => void;
   readonly dispose: () => void;
 }
@@ -88,10 +100,12 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     toastHandle = scheduler.schedule(3200, () => store.setState({ toastMessage: null }));
   };
 
+  const ptyHub = new PtyChunkHub();
   const sync = new SyncCoordinator(store);
   const clef = new ClefClient(deps.native, {
     onSyncDelta: (delta) => sync.handleSyncDelta(delta),
     onSyncSnapshot: (snap) => sync.handleSyncSnapshot(snap),
+    onPtyChunk: (chunk) => ptyHub.push(chunk.id, chunk.bytes),
   });
   sync.attachClef(clef);
 
@@ -103,6 +117,8 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   store.setState({ themePreference, localePreference, resolvedLocale });
 
   const ctx = { store, clef, sync, native: deps.native, i18n, showToast };
+  const ptyController = createPtyController(ctx, ptyHub, deps.ptyBridge);
+  const browserController = createBrowserSlotController(ctx, deps.browserBridge);
   const registry: ParsedIntentRegistry = {
     ...createSessionHandlers(ctx),
     ...createChatHandlers(ctx),
@@ -113,6 +129,8 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     ...createSandboxHandlers(ctx),
     ...createSecretsHandlers(ctx),
     ...createToolsHandlers(ctx),
+    ...ptyController.handlers,
+    ...browserController.handlers,
   };
 
   return {
@@ -123,8 +141,12 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     i18n,
     getState: () => store.getState(),
     subscribe: store.subscribe,
+    subscribePtyChunks: (sessionId, listener) => ptyHub.subscribe(sessionId, listener),
     applyEnvelope: (env) => store.setState((s) => applyCausalEnvelope(s, env)),
     dispose: () => {
+      ptyController.dispose();
+      browserController.dispose();
+      ptyHub.dispose();
       clef.dispose();
       clearToastTimer();
       scheduler.disposeAll();

@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const ROOTS = ["packages", "apps/canvas/src"];
+const ROOTS = ["packages", "apps/canvas/src", "apps/electron/src"];
 const EXCLUDE_SEGMENTS = [
   `${path.sep}generated${path.sep}`,
   `${path.sep}dev-liquid-glass${path.sep}`,

@@ -83,6 +83,10 @@ const (
 	ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING      ClefOp = 65
 	ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT      ClefOp = 70
 	ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER     ClefOp = 71
+	ClefOp_CLEF_OP_PTY_LIST                  ClefOp = 72
+	ClefOp_CLEF_OP_PTY_SPAWN                 ClefOp = 73
+	ClefOp_CLEF_OP_PTY_RESIZE                ClefOp = 74
+	ClefOp_CLEF_OP_PTY_KILL                  ClefOp = 75
 )
 
 // Enum value maps for ClefOp.
@@ -140,6 +144,10 @@ var (
 		65: "CLEF_OP_MAAS_SET_CLI_ROUTING",
 		70: "CLEF_OP_WORKSPACE_TAB_SELECT",
 		71: "CLEF_OP_WORKSPACE_TAB_REORDER",
+		72: "CLEF_OP_PTY_LIST",
+		73: "CLEF_OP_PTY_SPAWN",
+		74: "CLEF_OP_PTY_RESIZE",
+		75: "CLEF_OP_PTY_KILL",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -194,6 +202,10 @@ var (
 		"CLEF_OP_MAAS_SET_CLI_ROUTING":         65,
 		"CLEF_OP_WORKSPACE_TAB_SELECT":         70,
 		"CLEF_OP_WORKSPACE_TAB_REORDER":        71,
+		"CLEF_OP_PTY_LIST":                     72,
+		"CLEF_OP_PTY_SPAWN":                    73,
+		"CLEF_OP_PTY_RESIZE":                   74,
+		"CLEF_OP_PTY_KILL":                     75,
 	}
 )
 
@@ -292,7 +304,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xd5\f\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xb0\r\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -346,7 +358,11 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1cCLEF_OP_MAAS_DELETE_PROVIDER\x10@\x12 \n" +
 	"\x1cCLEF_OP_MAAS_SET_CLI_ROUTING\x10A\x12 \n" +
 	"\x1cCLEF_OP_WORKSPACE_TAB_SELECT\x10F\x12!\n" +
-	"\x1dCLEF_OP_WORKSPACE_TAB_REORDER\x10G*\xd1\x01\n" +
+	"\x1dCLEF_OP_WORKSPACE_TAB_REORDER\x10G\x12\x14\n" +
+	"\x10CLEF_OP_PTY_LIST\x10H\x12\x15\n" +
+	"\x11CLEF_OP_PTY_SPAWN\x10I\x12\x16\n" +
+	"\x12CLEF_OP_PTY_RESIZE\x10J\x12\x14\n" +
+	"\x10CLEF_OP_PTY_KILL\x10K*\xd1\x01\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +
