@@ -3,12 +3,15 @@ import type {
   BrowserBridgeRequest,
   BrowserBridgeResponse,
   BrowserNavigationActor,
-  BrowserTabSummary,
   BrowserViewEvent,
   DetailBounds,
 } from "../shared/bridgeContract";
 import {
+  buildBrowserTabListResponse,
+  countLiveBrowserGuests,
   createBrowserGuestCallbacks,
+  dispatchSimpleGuestOp,
+  findLruEvictionCandidate,
   type BrowserGuestEvents,
   type BrowserGuestFactory,
   type BrowserGuestHandle,
@@ -20,6 +23,11 @@ import {
   resolveClampedBrowserBounds,
   resolvePartitionForTab,
 } from "./browserPolicy";
+import {
+  dispatchBrowserCookieRequest,
+  isBrowserCookieRequest,
+  type BrowserCookieService,
+} from "./chromeCookieImporter";
 
 export type { BrowserGuestEvents, BrowserGuestFactory, BrowserGuestHandle };
 export { resolveClampedBrowserBounds };
@@ -30,6 +38,7 @@ export class BrowserViewManager {
   private readonly factory: BrowserGuestFactory;
   private readonly emitEvent: (event: BrowserViewEvent) => void;
   private readonly maxLiveViews: number;
+  private readonly cookieService?: BrowserCookieService;
   private readonly tabs = new Map<string, BrowserTabRecord>();
   private activeTabId: string | null = null;
   private bounds: BrowserBounds = DEFAULT_BOUNDS;
@@ -40,19 +49,17 @@ export class BrowserViewManager {
   constructor(
     factory: BrowserGuestFactory,
     emitEvent: (event: BrowserViewEvent) => void,
-    maxLiveViews: number = MAX_LIVE_BROWSER_VIEWS
+    maxLiveViews: number = MAX_LIVE_BROWSER_VIEWS,
+    cookieService?: BrowserCookieService
   ) {
     this.factory = factory;
     this.emitEvent = emitEvent;
     this.maxLiveViews = maxLiveViews;
+    this.cookieService = cookieService;
   }
 
   get liveGuestCount(): number {
-    let count = 0;
-    for (const tab of this.tabs.values()) {
-      if (tab.guest !== null) count += 1;
-    }
-    return count;
+    return countLiveBrowserGuests(this.tabs.values());
   }
 
   setDetailBounds(bounds: DetailBounds | null): void {
@@ -61,18 +68,42 @@ export class BrowserViewManager {
   }
 
   async handleRequest(req: BrowserBridgeRequest): Promise<BrowserBridgeResponse> {
+    if (isBrowserCookieRequest(req)) return dispatchBrowserCookieRequest(this.cookieService, req);
     if (req.op === "openTab") return this.openTab(req);
     if (req.op === "activateTab") return this.activateTab(req.tabId, req.bounds);
     if (req.op === "closeTab") return this.closeTab(req.tabId);
     if (req.op === "navigate") {
       return this.navigate(req.tabId, req.url, req.actor ?? "user", req.allowedHosts);
     }
+    return this.handleAuxiliaryRequest(req);
+  }
+
+  private async handleAuxiliaryRequest(
+    req: Extract<
+      BrowserBridgeRequest,
+      {
+        readonly op:
+          | "setBounds"
+          | "setModalVisible"
+          | "setAgentActive"
+          | "listTabs"
+          | "goBack"
+          | "goForward"
+          | "reload"
+          | "setAnnotationMode"
+          | "syncAnnotationPins";
+      }
+    >
+  ): Promise<BrowserBridgeResponse> {
     if (req.op === "setBounds") return this.setBounds(req.bounds);
     if (req.op === "setModalVisible") return this.setModalVisible(req.visible);
-    if (req.op === "setAgentActive")
+    if (req.op === "setAgentActive") {
       return this.setAgentActive(req.tabId, req.active, req.allowedHosts);
-    if (req.op === "listTabs") return this.buildTabListResponse();
-    return this.handleHistoryOp(req.op, req.tabId);
+    }
+    if (req.op === "listTabs") {
+      return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
+    }
+    return dispatchSimpleGuestOp(this.tabs, req);
   }
 
   async disposeAll(): Promise<void> {
@@ -97,7 +128,7 @@ export class BrowserViewManager {
     await this.ensureLiveGuest(record, false);
     this.switchActiveTab(record);
     record.guest?.loadURL(policy.normalizedUrl);
-    return this.buildTabListResponse();
+    return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
   }
 
   private upsertTabRecord(
@@ -133,19 +164,19 @@ export class BrowserViewManager {
     const wasSuspended = record.guest === null;
     await this.ensureLiveGuest(record, wasSuspended);
     this.switchActiveTab(record);
-    return this.buildTabListResponse();
+    return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
   }
 
   private async closeTab(tabId: string): Promise<BrowserBridgeResponse> {
     const record = this.tabs.get(tabId);
-    if (!record) return this.buildTabListResponse();
+    if (!record) return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
     this.tabs.delete(tabId);
     if (this.activeTabId === tabId) this.activeTabId = null;
     if (record.guest !== null) {
       await record.guest.destroy(record.mode === "preview");
       record.guest = null;
     }
-    return this.buildTabListResponse();
+    return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
   }
 
   private async navigate(
@@ -193,20 +224,6 @@ export class BrowserViewManager {
     return { ok: true };
   }
 
-  private handleHistoryOp(
-    op: "goBack" | "goForward" | "reload",
-    tabId: string
-  ): BrowserBridgeResponse {
-    const record = this.tabs.get(tabId);
-    if (!record || record.guest === null) {
-      return { ok: false, error: `No active browser guest for tab: ${tabId}` };
-    }
-    if (op === "goBack") record.guest.goBack();
-    if (op === "goForward") record.guest.goForward();
-    if (op === "reload") record.guest.reload();
-    return { ok: true };
-  }
-
   private async ensureLiveGuest(record: BrowserTabRecord, restoreUrl: boolean): Promise<void> {
     if (record.guest !== null) return;
     await this.evictLruIfNeeded(record.tabId);
@@ -221,24 +238,13 @@ export class BrowserViewManager {
 
   private async evictLruIfNeeded(incomingTabId: string): Promise<void> {
     while (this.liveGuestCount >= this.maxLiveViews) {
-      const victim = this.findLruEvictionCandidate(incomingTabId);
+      const victim = findLruEvictionCandidate(this.tabs.values(), incomingTabId, this.activeTabId);
       if (victim === null) return;
       const guest = victim.guest;
       victim.guest = null;
       if (guest !== null) await guest.destroy(false);
       this.emitEvent({ type: "suspended", tabId: victim.tabId, lastUrl: victim.lastUrl });
     }
-  }
-
-  private findLruEvictionCandidate(incomingTabId: string): BrowserTabRecord | null {
-    let victim: BrowserTabRecord | null = null;
-    for (const tab of this.tabs.values()) {
-      if (tab.guest === null || tab.tabId === incomingTabId || tab.tabId === this.activeTabId) {
-        continue;
-      }
-      if (victim === null || tab.lastUsedSeq < victim.lastUsedSeq) victim = tab;
-    }
-    return victim;
   }
 
   private switchActiveTab(nextTab: BrowserTabRecord): void {
@@ -260,19 +266,6 @@ export class BrowserViewManager {
     }
     active.guest.attach();
     active.guest.setBounds(effective);
-  }
-
-  private buildTabListResponse(): BrowserBridgeResponse {
-    const tabs: BrowserTabSummary[] = Array.from(this.tabs.values(), (tab) => ({
-      tabId: tab.tabId,
-      mode: tab.mode,
-      url: tab.lastUrl,
-      title: tab.title,
-      suspended: tab.guest === null,
-      agentActive: tab.agentActive,
-      partition: tab.partition,
-    }));
-    return { ok: true, tabs, activeTabId: this.activeTabId };
   }
 
   private nextSeq(): number {

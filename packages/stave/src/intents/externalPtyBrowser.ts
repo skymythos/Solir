@@ -139,4 +139,39 @@ export const EXTERNAL_PTY_BROWSER_PARSERS: Readonly<
     active: reqBool(o, "active", "browser.setAgentActive"),
     allowedHosts: optStrArray(o, "allowedHosts", "browser.setAgentActive"),
   }),
+  "browser.setAnnotationMode": (o) => ({
+    kind: "browser.setAnnotationMode",
+    tabId: optStr(o, "tabId", "browser.setAnnotationMode"),
+    enabled: reqBool(o, "enabled", "browser.setAnnotationMode"),
+  }),
+  "browser.updateAnnotationComment": (o) => ({
+    kind: "browser.updateAnnotationComment",
+    id: reqStr(o, "id", "browser.updateAnnotationComment"),
+    comment: reqStr(o, "comment", "browser.updateAnnotationComment"),
+  }),
+  "browser.removeAnnotation": (o) => ({
+    kind: "browser.removeAnnotation",
+    id: reqStr(o, "id", "browser.removeAnnotation"),
+  }),
+  "browser.clearAnnotations": () => ({ kind: "browser.clearAnnotations" }),
+  "browser.submitAnnotationsBatch": (o) => ({
+    kind: "browser.submitAnnotationsBatch",
+    extraPrompt: optStr(o, "extraPrompt", "browser.submitAnnotationsBatch"),
+  }),
+  "browser.setCookieDialogOpen": (o) => ({
+    kind: "browser.setCookieDialogOpen",
+    open: reqBool(o, "open", "browser.setCookieDialogOpen"),
+  }),
+  "browser.listChromeProfiles": () => ({ kind: "browser.listChromeProfiles" }),
+  "browser.importChromeCookies": (o) => ({
+    kind: "browser.importChromeCookies",
+    profileId: reqStr(o, "profileId", "browser.importChromeCookies"),
+    domainFilter: optStr(o, "domainFilter", "browser.importChromeCookies"),
+  }),
+  "browser.importJsonCookies": (o) => ({
+    kind: "browser.importJsonCookies",
+    rawPayload: reqStr(o, "rawPayload", "browser.importJsonCookies"),
+    domainFilter: optStr(o, "domainFilter", "browser.importJsonCookies"),
+  }),
+  "browser.clearCookies": () => ({ kind: "browser.clearCookies" }),
 };

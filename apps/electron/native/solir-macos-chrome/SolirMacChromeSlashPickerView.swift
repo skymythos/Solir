@@ -93,27 +93,6 @@ struct SolirMacChromeSlashPickerView: View {
         }
     }
 
-    private var cardBg: Color {
-        if colorScheme == .dark {
-            return Color(red: 28 / 255, green: 28 / 255, blue: 31 / 255).opacity(0.96)
-        }
-        return Color(red: 252 / 255, green: 249 / 255, blue: 244 / 255).opacity(0.97)
-    }
-
-    private var borderStroke: Color {
-        if colorScheme == .dark {
-            return Color.white.opacity(0.11)
-        }
-        return Color.black.opacity(0.09)
-    }
-
-    private var cardShadowOpacity: Double {
-        if colorScheme == .dark {
-            return 0.36
-        }
-        return 0.14
-    }
-
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
@@ -207,9 +186,7 @@ struct SolirMacChromeSlashPickerView: View {
             }
         }
         .frame(maxWidth: 520)
-        .background(cardBg, in: shape)
-        .overlay(shape.stroke(borderStroke, lineWidth: 1))
-        .shadow(color: .black.opacity(cardShadowOpacity), radius: 18, y: 6)
+        .glassEffect(.regular, in: shape)
     }
 
     private var mcpSectionTopPadding: CGFloat {

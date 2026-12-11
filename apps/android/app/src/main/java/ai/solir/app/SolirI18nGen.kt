@@ -184,13 +184,18 @@ enum class SolirTextKey(val index: Int) {
     QUICK_MENU_PLUGINS(179),
     QUICK_MENU_THREADS(180),
     QUICK_MENU_PENDING_APPROVALS(181),
+    REVIEW_ANNOTATIONS_SECTION(182),
+    REVIEW_NO_ANNOTATIONS(183),
+    REVIEW_SEND_ANNOTATIONS_BATCH(184),
+    REVIEW_CLEAR_ANNOTATIONS(185),
+    REVIEW_ANNOTATION_NO_COMMENT(186),
 }
 
 object SolirBundledI18n {
     const val BUNDLED_SEQ: Int = 1
-    const val SCHEMA_HASH: String = "8048e8de7125b7ae"
-    const val REVISION: String = "39cbe6f6cf4522d7"
-    const val KEY_COUNT: Int = 182
+    const val SCHEMA_HASH: String = "b1736f594d55b478"
+    const val REVISION: String = "3df1ae85c9fd2ef8"
+    const val KEY_COUNT: Int = 187
 
     val enUS: List<String> = listOf(
         "Solir",
@@ -375,6 +380,11 @@ object SolirBundledI18n {
         "Plugins & Skills",
         "Threads",
         "Pending Approvals",
+        "Batch Annotations",
+        "No browser annotations",
+        "Send to AI ({{count}})",
+        "Clear",
+        "No note added yet",
     )
 
     val zhCN: List<String> = listOf(
@@ -560,6 +570,11 @@ object SolirBundledI18n {
         "技能与插件",
         "子代理线程",
         "待审批",
+        "批量标注",
+        "暂无浏览器标注",
+        "批量发送给 AI ({{count}})",
+        "清空",
+        "暂未填写备注",
     )
 
     fun normalizeLocale(raw: String): String =

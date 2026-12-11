@@ -2,9 +2,9 @@
 #![allow(dead_code)]
 
 pub const NATIVE_I18N_BUNDLED_SEQ: u64 = 1;
-pub const NATIVE_I18N_SCHEMA_HASH: &str = "8048e8de7125b7ae";
-pub const NATIVE_I18N_REVISION: &str = "39cbe6f6cf4522d7";
-pub const NATIVE_I18N_KEY_COUNT: usize = 182;
+pub const NATIVE_I18N_SCHEMA_HASH: &str = "b1736f594d55b478";
+pub const NATIVE_I18N_REVISION: &str = "3df1ae85c9fd2ef8";
+pub const NATIVE_I18N_KEY_COUNT: usize = 187;
 
 #[repr(usize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,9 +191,14 @@ pub enum SolirTextKey {
     QuickmenuPlugins = 179,
     QuickmenuThreads = 180,
     QuickmenuPendingApprovals = 181,
+    ReviewAnnotationsSection = 182,
+    ReviewNoAnnotations = 183,
+    ReviewSendAnnotationsBatch = 184,
+    ReviewClearAnnotations = 185,
+    ReviewAnnotationNoComment = 186,
 }
 
-pub const EN_US_TABLE: [&str; 182] = [
+pub const EN_US_TABLE: [&str; 187] = [
     "Solir",
     "Automation",
     "Agents",
@@ -376,9 +381,14 @@ pub const EN_US_TABLE: [&str; 182] = [
     "Plugins & Skills",
     "Threads",
     "Pending Approvals",
+    "Batch Annotations",
+    "No browser annotations",
+    "Send to AI ({{count}})",
+    "Clear",
+    "No note added yet",
 ];
 
-pub const ZH_CN_TABLE: [&str; 182] = [
+pub const ZH_CN_TABLE: [&str; 187] = [
     "Solir",
     "自动化",
     "员工",
@@ -561,6 +571,11 @@ pub const ZH_CN_TABLE: [&str; 182] = [
     "技能与插件",
     "子代理线程",
     "待审批",
+    "批量标注",
+    "暂无浏览器标注",
+    "批量发送给 AI ({{count}})",
+    "清空",
+    "暂未填写备注",
 ];
 
 pub fn normalize_locale(raw: &str) -> &'static str {
@@ -571,7 +586,7 @@ pub fn normalize_locale(raw: &str) -> &'static str {
     }
 }
 
-pub fn bundled_table(locale: &str) -> &'static [&'static str; 182] {
+pub fn bundled_table(locale: &str) -> &'static [&'static str; 187] {
     if normalize_locale(locale) == "zh-CN" {
         &ZH_CN_TABLE
     } else {

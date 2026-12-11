@@ -31,6 +31,7 @@ import { createWorkspaceTabHandlers } from "../controllers/workspaceTabsControll
 import { createWorktreeHandlers } from "../controllers/worktreeController";
 import {
   createIntentDispatcher,
+  parseNonEmptyTrimmed,
   type IntentDispatcher,
   type ParsedIntentRegistry,
 } from "../intents";
@@ -88,6 +89,30 @@ function seedInitialBlocks(
   store.setState({ blocksById, blockIdsBySession, loadedSessionIds, sessionBlockLruOrder });
 }
 
+function createAnnotationBatchSender(
+  store: StaveStoreApi,
+  chatHandlers: ReturnType<typeof createChatHandlers>
+): (prompt: string) => Promise<void> {
+  let seq = 0;
+  return async (prompt: string) => {
+    const state = store.getState();
+    const sessionId = parseNonEmptyTrimmed(state.activeSessionId);
+    const trimmedPrompt = parseNonEmptyTrimmed(prompt);
+    const cli = parseNonEmptyTrimmed(state.selectedCli);
+    if (!sessionId || !trimmedPrompt || !cli) return;
+    seq += 1;
+    const idempotencyKey = parseNonEmptyTrimmed(`browser-ann-${Date.now()}-${seq}`);
+    if (!idempotencyKey) return;
+    await chatHandlers["chat.send"]({
+      kind: "chat.send",
+      sessionId,
+      prompt: trimmedPrompt,
+      cli,
+      idempotencyKey,
+    });
+  };
+}
+
 export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const store = createStaveStore(deps.capabilities);
   const cache = new HandleLRUCache();
@@ -134,11 +159,16 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
 
   const ctx: ControllerContext = { store, clef, sync, native: deps.native, i18n, showToast };
   syncContext = ctx;
+  const chatHandlers = createChatHandlers(ctx);
   const ptyController = createPtyController(ctx, ptyHub, deps.ptyBridge);
-  const browserController = createBrowserSlotController(ctx, deps.browserBridge);
+  const browserController = createBrowserSlotController(
+    ctx,
+    deps.browserBridge,
+    createAnnotationBatchSender(store, chatHandlers)
+  );
   const registry: ParsedIntentRegistry = {
     ...createSessionHandlers(ctx),
-    ...createChatHandlers(ctx),
+    ...chatHandlers,
     ...createComposerHandlers(ctx),
     ...createMaasHandlers(ctx),
     ...createUIHandlers(ctx, clearToastTimer),

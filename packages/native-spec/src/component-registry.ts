@@ -186,6 +186,15 @@ export interface HostShellProjection {
     readonly active: boolean;
     readonly mounted: boolean;
   }>;
+  readonly browserAnnotationMode?: boolean;
+  readonly browserAnnotations?: ReadonlyArray<{
+    readonly id: string;
+    readonly url: string;
+    readonly selector: string;
+    readonly tagName: string;
+    readonly textExcerpt: string;
+    readonly comment: string;
+  }>;
   readonly p2p: {
     readonly transport: string;
     readonly pqcHandshake: string;

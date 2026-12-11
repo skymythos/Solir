@@ -215,6 +215,14 @@ final class SolirFloatingChromeRootView: NSView {
         trailingPillVisible: Bool,
         webModalActive: Bool
     ) {
+        let layoutChanged = self.composerVisible != composerVisible
+            || self.rightWorkbenchVisible != workbenchVisible
+            || self.fullWorkbenchVisible != fullWorkbenchVisible
+            || self.trailingPillVisible != trailingPillVisible
+            || self.webModalActive != webModalActive
+        guard layoutChanged else {
+            return
+        }
         let zChanged = self.webModalActive != webModalActive
         self.composerVisible = composerVisible
         self.rightWorkbenchVisible = workbenchVisible
@@ -233,10 +241,9 @@ final class SolirFloatingChromeRootView: NSView {
         if isDark {
             canvasColor = NSColor(srgbRed: 19 / 255, green: 19 / 255, blue: 20 / 255, alpha: 1.0).cgColor
         } else {
-            canvasColor = NSColor(srgbRed: 247 / 255, green: 243 / 255, blue: 236 / 255, alpha: 1.0).cgColor
+            canvasColor = NSColor(srgbRed: 248 / 255, green: 247 / 255, blue: 242 / 255, alpha: 1.0).cgColor
         }
         layer?.backgroundColor = canvasColor
-        glassSidebarView.shadow = makeFloatingShadow(isDark: isDark)
     }
 
     func computedDetailInsets() -> NSEdgeInsets {
@@ -486,20 +493,6 @@ final class SolirFloatingChromeRootView: NSView {
         }
         sidebarWidth = clamped
         syncLayout(animated: false)
-    }
-
-    private func makeFloatingShadow(isDark: Bool) -> NSShadow {
-        let shadow = NSShadow()
-        if isDark {
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.32)
-            shadow.shadowBlurRadius = 20
-            shadow.shadowOffset = NSSize(width: 0, height: -6)
-            return shadow
-        }
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.11)
-        shadow.shadowBlurRadius = 18
-        shadow.shadowOffset = NSSize(width: 0, height: -5)
-        return shadow
     }
 
     private func rectsRoughlyEqual(_ lhs: CGRect, _ rhs: CGRect) -> Bool {

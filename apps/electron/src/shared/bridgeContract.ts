@@ -1,3 +1,11 @@
+import type {
+  BrowserBridgeRequest,
+  BrowserBridgeResponse,
+  BrowserViewEvent,
+} from "./browserContract";
+
+export * from "./browserContract";
+
 export const SOLIR_IPC_CHANNELS = {
   NATIVE_INVOKE: "solir:native:invoke",
   LINK_SEND: "solir:link:send",
@@ -22,13 +30,6 @@ export interface PtyChunkPayload {
   readonly bytes: ArrayBuffer;
 }
 
-export interface BrowserBounds {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 export interface DetailBounds {
   readonly x: number;
   readonly y: number;
@@ -37,118 +38,6 @@ export interface DetailBounds {
   readonly topInset?: number;
   readonly bottomInset?: number;
 }
-
-export type BrowserTabMode = "user" | "preview";
-export type BrowserNavigationActor = "user" | "agent";
-
-export type BrowserBridgeRequest =
-  | {
-      readonly op: "openTab";
-      readonly tabId: string;
-      readonly url: string;
-      readonly mode: BrowserTabMode;
-      readonly bounds?: BrowserBounds;
-      readonly allowedHosts?: readonly string[];
-    }
-  | {
-      readonly op: "activateTab";
-      readonly tabId: string;
-      readonly bounds?: BrowserBounds;
-    }
-  | {
-      readonly op: "closeTab";
-      readonly tabId: string;
-    }
-  | {
-      readonly op: "navigate";
-      readonly tabId: string;
-      readonly url: string;
-      readonly actor?: BrowserNavigationActor;
-      readonly allowedHosts?: readonly string[];
-    }
-  | {
-      readonly op: "goBack";
-      readonly tabId: string;
-    }
-  | {
-      readonly op: "goForward";
-      readonly tabId: string;
-    }
-  | {
-      readonly op: "reload";
-      readonly tabId: string;
-    }
-  | {
-      readonly op: "setBounds";
-      readonly bounds: BrowserBounds;
-    }
-  | {
-      readonly op: "setModalVisible";
-      readonly visible: boolean;
-    }
-  | {
-      readonly op: "setAgentActive";
-      readonly tabId: string;
-      readonly active: boolean;
-      readonly allowedHosts?: readonly string[];
-    }
-  | {
-      readonly op: "listTabs";
-    };
-
-export interface BrowserTabSummary {
-  readonly tabId: string;
-  readonly mode: BrowserTabMode;
-  readonly url: string;
-  readonly title: string;
-  readonly suspended: boolean;
-  readonly agentActive: boolean;
-  readonly partition: string;
-}
-
-export interface BrowserBridgeResponse {
-  readonly ok: boolean;
-  readonly error?: string;
-  readonly tabs?: readonly BrowserTabSummary[];
-  readonly activeTabId?: string | null;
-}
-
-export type BrowserViewEvent =
-  | {
-      readonly type: "navigation";
-      readonly tabId: string;
-      readonly url: string;
-      readonly canGoBack: boolean;
-      readonly canGoForward: boolean;
-      readonly isLoading: boolean;
-    }
-  | {
-      readonly type: "title";
-      readonly tabId: string;
-      readonly title: string;
-    }
-  | {
-      readonly type: "suspended";
-      readonly tabId: string;
-      readonly lastUrl: string;
-    }
-  | {
-      readonly type: "restored";
-      readonly tabId: string;
-      readonly url: string;
-    }
-  | {
-      readonly type: "agentState";
-      readonly tabId: string;
-      readonly active: boolean;
-    }
-  | {
-      readonly type: "blocked";
-      readonly tabId: string;
-      readonly url: string;
-      readonly reason: string;
-      readonly actor: BrowserNavigationActor;
-    };
 
 export type HostMenuAction =
   | "command-palette"
@@ -172,14 +61,8 @@ export type HostSurfaceEvent =
       readonly shouldUseDarkColors: boolean;
       readonly themeSource: "system" | "light" | "dark";
     }
-  | {
-      readonly type: "accentColor";
-      readonly accentColorHex: string;
-    }
-  | {
-      readonly type: "menuAction";
-      readonly action: HostMenuAction;
-    };
+  | { readonly type: "accentColor"; readonly accentColorHex: string }
+  | { readonly type: "menuAction"; readonly action: HostMenuAction };
 
 export interface NativeContextMenuItem {
   readonly id: string;

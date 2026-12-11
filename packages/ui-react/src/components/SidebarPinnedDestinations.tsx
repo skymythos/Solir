@@ -39,10 +39,11 @@ export function SidebarPinnedDestinations() {
   const pinnedDestinations = useSlice((s) => s.pinnedDestinations);
   const activeDestination = useSlice((s) => s.activeDestination);
   const diffCount = useSlice((s) => s.diffs.length);
+  const annotationCount = useSlice((s) => s.browserAnnotations.length);
   const pendingApprovalCount = useSlice(
     (s) => Object.values(s.approvalsById).filter((a) => a.status === "pending").length
   );
-  const reviewCount = diffCount + pendingApprovalCount;
+  const reviewCount = diffCount + pendingApprovalCount + annotationCount;
   const visibleDestinations = pinnedDestinations.filter((dest) => dest !== "settings");
 
   return (

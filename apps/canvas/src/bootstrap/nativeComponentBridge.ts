@@ -17,6 +17,7 @@ import {
 } from "./bridgeParsers";
 import { getElectronBridge } from "./electronNativeModules";
 import { buildHostProjection } from "./hostProjection";
+import { hasProjectionRelevantChange } from "./projectionDirtyCheck";
 import { syncTauriNativeI18n } from "./tauriNativeModules";
 
 interface WebKitBridgeHandler {
@@ -191,6 +192,7 @@ export function attachNativeComponentBridge(
   }
 
   const hostMeta = readCachedHostI18nMeta();
+  let lastState: StaveState | null = null;
   let lastProjJson = "";
   let lastI18nKey = "";
 
@@ -223,6 +225,8 @@ export function attachNativeComponentBridge(
     const state = graph.getState();
     pushI18nIfChanged(state);
     if (registry.registeredIds.size === 0) return;
+    if (!hasProjectionRelevantChange(lastState, state)) return;
+    lastState = state;
     const projection = buildHostProjection(state);
     const serialized = JSON.stringify(projection);
     if (serialized === lastProjJson) return;

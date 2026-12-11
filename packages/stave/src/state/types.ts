@@ -60,6 +60,25 @@ export interface BrowserSlotTab {
   readonly blockedReason?: string;
 }
 
+export interface BrowserAnnotationItem {
+  readonly id: string;
+  readonly tabId: string;
+  readonly url: string;
+  readonly selector: string;
+  readonly tagName: string;
+  readonly textExcerpt: string;
+  readonly rect: BrowserBoundsRect;
+  readonly comment: string;
+  readonly thumbnailDataUrl?: string;
+  readonly createdAt: string;
+}
+
+export interface ChromeProfileInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly email?: string;
+}
+
 declare const ServerApprovalBrand: unique symbol;
 export type ServerApprovedStamp = string & { readonly [ServerApprovalBrand]: true };
 
@@ -168,6 +187,11 @@ export interface StaveState {
   readonly activeBrowserTabId: string | null;
   readonly browserAgentActive: boolean;
   readonly browserAvailable: boolean;
+  readonly browserAnnotationMode: boolean;
+  readonly browserAnnotations: readonly BrowserAnnotationItem[];
+  readonly chromeProfiles: readonly ChromeProfileInfo[];
+  readonly browserCookieDialogOpen: boolean;
+  readonly browserCookieBusy: boolean;
 }
 
 export type StaveStoreApi = StoreApi<StaveState>;

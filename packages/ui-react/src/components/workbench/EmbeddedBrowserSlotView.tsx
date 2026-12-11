@@ -5,6 +5,8 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { BrowserAnnotationTray } from "./BrowserAnnotationTray";
+import { BrowserCookieDialog } from "./BrowserCookieDialog";
 import { BrowserAddressBar, BrowserTabStrip, resolveNextPartitionMode } from "./BrowserSlotToolbar";
 
 function BrowserEmptyState() {
@@ -57,6 +59,7 @@ function BrowserViewportSlot() {
 
   const attachSlot = (el: HTMLDivElement | null) => {
     if (!el) return;
+    let lastBoundsKey = "";
     const reportBounds = () => {
       const rect = el.getBoundingClientRect();
       const rootEl = el.ownerDocument.getElementById("root");
@@ -67,15 +70,16 @@ function BrowserViewportSlot() {
         originX = rootRect.x;
         originY = rootRect.y;
       }
-      void dispatch({
-        kind: "browser.setBounds",
-        bounds: {
-          x: Math.round(rect.x - originX),
-          y: Math.round(rect.y - originY),
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
-        },
-      });
+      const nextBounds = {
+        x: Math.round(rect.x - originX),
+        y: Math.round(rect.y - originY),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      };
+      const key = `${nextBounds.x}:${nextBounds.y}:${nextBounds.width}:${nextBounds.height}`;
+      if (key === lastBoundsKey) return;
+      lastBoundsKey = key;
+      void dispatch({ kind: "browser.setBounds", bounds: nextBounds });
     };
     reportBounds();
     let observer: ResizeObserver | null = null;
@@ -158,6 +162,8 @@ export function EmbeddedBrowserSlotView() {
   const browserTabs = useSlice((s) => s.browserTabs);
   const activeBrowserTabId = useSlice((s) => s.activeBrowserTabId);
   const browserAgentActive = useSlice((s) => s.browserAgentActive);
+  const browserAnnotationMode = useSlice((s) => s.browserAnnotationMode);
+  const browserAnnotations = useSlice((s) => s.browserAnnotations);
   const [preferredMode, setPreferredMode] = useState<BrowserPartitionMode>("user");
 
   if (!browserAvailable) {
@@ -185,6 +191,8 @@ export function EmbeddedBrowserSlotView() {
         activeTab={activeTab}
         preferredMode={preferredMode}
         onToggleMode={() => setPreferredMode((prev) => resolveNextPartitionMode(prev))}
+        annotationMode={browserAnnotationMode}
+        annotationCount={browserAnnotations.length}
       />
 
       <BrowserSlotNotices
@@ -194,6 +202,8 @@ export function EmbeddedBrowserSlotView() {
 
       {!activeTab && <BrowserEmptyState />}
       {activeTab && <BrowserViewportSlot />}
+      <BrowserAnnotationTray />
+      <BrowserCookieDialog />
     </div>
   );
 }

@@ -44,7 +44,7 @@ struct SolirMacChromeSidebarView: View {
     }
 
     private var reviewBadgeCount: Int {
-        pendingApprovals.count + store.projection.diffs.count
+        pendingApprovals.count + store.projection.diffs.count + store.projection.browserAnnotations.count
     }
 
     private var navDestinations: [String] {
@@ -427,6 +427,7 @@ struct SolirMacChromeSidebarView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
+                    reviewAnnotationsSection
                     reviewApprovalsSection
                     reviewDiffsSection
                 }
@@ -434,6 +435,126 @@ struct SolirMacChromeSidebarView: View {
                 .padding(.bottom, 10)
             }
         }
+    }
+
+    private var batchSendForeground: Color {
+        if colorScheme == .dark {
+            return Color(red: 25 / 255, green: 24 / 255, blue: 22 / 255)
+        }
+        return Color(red: 248 / 255, green: 247 / 255, blue: 242 / 255)
+    }
+
+    private var reviewAnnotationsSection: some View {
+        let items = store.projection.browserAnnotations
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(store.strings.text(.reviewAnnotationsSection).uppercased())
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                if !items.isEmpty {
+                    Text("\(items.count)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Button {
+                        store.dispatchIntent(["kind": "browser.clearAnnotations"])
+                    } label: {
+                        Text(store.strings.text(.reviewClearAnnotations))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 8)
+
+            if items.isEmpty {
+                Text(store.strings.text(.reviewNoAnnotations))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+            } else {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text("\(index + 1)")
+                                .font(.system(size: 10, weight: .bold).monospacedDigit())
+                                .foregroundStyle(batchSendForeground)
+                                .frame(minWidth: 16, minHeight: 16)
+                                .padding(.horizontal, 4)
+                                .background(brandAccent, in: Capsule())
+                            Text(item.selector)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Button {
+                                store.dispatchIntent([
+                                    "kind": "browser.removeAnnotation",
+                                    "id": item.id,
+                                ])
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .frame(width: 18, height: 18)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Text(annotationNoteText(item))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        Color.primary.opacity(0.05),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    )
+                }
+
+                Button {
+                    store.dispatchIntent(["kind": "browser.submitAnnotationsBatch"])
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 11))
+                        Text(
+                            store.strings.text(
+                                .reviewSendAnnotationsBatch,
+                                ["count": String(items.count)]
+                            )
+                        )
+                        .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(batchSendForeground)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .background(
+                        brandAccent,
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private func annotationNoteText(_ item: SolirChromeBrowserAnnotation) -> String {
+        let trimmed = item.comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        if !item.textExcerpt.isEmpty {
+            return item.textExcerpt
+        }
+        return store.strings.text(.reviewAnnotationNoComment)
     }
 
     private var reviewApprovalsSection: some View {

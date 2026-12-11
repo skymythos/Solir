@@ -15,6 +15,7 @@ import type { PinnedDestinationId } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { ReviewAnnotationsQueue } from "./ReviewAnnotationsQueue";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { ScrollArea } from "./ui/primitives";
@@ -212,6 +213,7 @@ export function ReviewRailDrawer({ inMobileSheet = false }: { inMobileSheet?: bo
           </div>
           <ScrollArea className="flex-1 px-2.5 py-3">
             <div className="space-y-4">
+              <ReviewAnnotationsQueue />
               <ReviewApprovalsQueue />
               <ReviewDiffFilesList />
             </div>

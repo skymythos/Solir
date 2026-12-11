@@ -47,9 +47,11 @@ export {
 } from "./sessionHydration";
 export type {
   AuthoritativeApprovalRecord,
+  BrowserAnnotationItem,
   BrowserBoundsRect,
   BrowserPartitionMode,
   BrowserSlotTab,
+  ChromeProfileInfo,
   PrimaryTab,
   ServerApprovedStamp,
   SettingsSection,
@@ -174,6 +176,11 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     activeBrowserTabId: null,
     browserAgentActive: false,
     browserAvailable: false,
+    browserAnnotationMode: false,
+    browserAnnotations: [],
+    chromeProfiles: [],
+    browserCookieDialogOpen: false,
+    browserCookieBusy: false,
   };
 }
 

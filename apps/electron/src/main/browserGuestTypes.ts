@@ -1,16 +1,31 @@
 import type {
+  BrowserAnnotationPin,
+  BrowserAnnotationRect,
   BrowserBounds,
+  BrowserBridgeRequest,
+  BrowserBridgeResponse,
   BrowserNavigationActor,
   BrowserTabMode,
+  BrowserTabSummary,
   BrowserViewEvent,
 } from "../shared/bridgeContract";
 import { evaluateNavigationPolicy } from "./browserPolicy";
+
+export interface BrowserAnnotationPickEvent {
+  readonly url: string;
+  readonly selector: string;
+  readonly tagName: string;
+  readonly textExcerpt: string;
+  readonly rect: BrowserAnnotationRect;
+  readonly thumbnailDataUrl?: string;
+}
 
 export interface BrowserGuestEvents {
   readonly onWillNavigate: (url: string, preventDefault: () => void) => void;
   readonly onDidNavigate: (url: string, canGoBack: boolean, canGoForward: boolean) => void;
   readonly onLoadingChanged: (isLoading: boolean) => void;
   readonly onTitleUpdated: (title: string) => void;
+  readonly onAnnotationPicked?: (pick: BrowserAnnotationPickEvent) => void;
 }
 
 export interface BrowserGuestHandle {
@@ -22,6 +37,8 @@ export interface BrowserGuestHandle {
   setBounds(bounds: BrowserBounds): void;
   attach(): void;
   detach(): void;
+  setAnnotationMode?(enabled: boolean): Promise<void>;
+  syncAnnotationPins?(pins: readonly BrowserAnnotationPin[]): Promise<void>;
   destroy(clearStorage: boolean): Promise<void>;
 }
 
@@ -90,5 +107,90 @@ export function createBrowserGuestCallbacks(
       record.title = title;
       emitEvent({ type: "title", tabId: record.tabId, title });
     },
+    onAnnotationPicked(pick) {
+      emitEvent({
+        type: "annotationPicked",
+        tabId: record.tabId,
+        url: pick.url,
+        selector: pick.selector,
+        tagName: pick.tagName,
+        textExcerpt: pick.textExcerpt,
+        rect: pick.rect,
+        thumbnailDataUrl: pick.thumbnailDataUrl,
+      });
+    },
   };
+}
+
+export function countLiveBrowserGuests(tabs: Iterable<BrowserTabRecord>): number {
+  let count = 0;
+  for (const tab of tabs) {
+    if (tab.guest !== null) count += 1;
+  }
+  return count;
+}
+
+export function findLruEvictionCandidate(
+  tabs: Iterable<BrowserTabRecord>,
+  incomingTabId: string,
+  activeTabId: string | null
+): BrowserTabRecord | null {
+  let victim: BrowserTabRecord | null = null;
+  for (const tab of tabs) {
+    if (tab.guest === null || tab.tabId === incomingTabId || tab.tabId === activeTabId) continue;
+    if (victim === null || tab.lastUsedSeq < victim.lastUsedSeq) victim = tab;
+  }
+  return victim;
+}
+
+export function buildBrowserTabListResponse(
+  tabs: Iterable<BrowserTabRecord>,
+  activeTabId: string | null
+): BrowserBridgeResponse {
+  const summaries: BrowserTabSummary[] = Array.from(tabs, (tab) => ({
+    tabId: tab.tabId,
+    mode: tab.mode,
+    url: tab.lastUrl,
+    title: tab.title,
+    suspended: tab.guest === null,
+    agentActive: tab.agentActive,
+    partition: tab.partition,
+  }));
+  return { ok: true, tabs: summaries, activeTabId };
+}
+
+export type BrowserSimpleGuestOp = Extract<
+  BrowserBridgeRequest,
+  { readonly op: "goBack" | "goForward" | "reload" | "setAnnotationMode" | "syncAnnotationPins" }
+>;
+
+async function dispatchAnnotationOp(
+  guest: BrowserGuestHandle | null | undefined,
+  req: Extract<BrowserSimpleGuestOp, { readonly op: "setAnnotationMode" | "syncAnnotationPins" }>
+): Promise<BrowserBridgeResponse> {
+  if (!guest) return { ok: true };
+  if (req.op === "setAnnotationMode" && guest.setAnnotationMode) {
+    await guest.setAnnotationMode(req.enabled);
+  }
+  if (req.op === "syncAnnotationPins" && guest.syncAnnotationPins) {
+    await guest.syncAnnotationPins(req.pins);
+  }
+  return { ok: true };
+}
+
+export async function dispatchSimpleGuestOp(
+  tabs: ReadonlyMap<string, BrowserTabRecord>,
+  req: BrowserSimpleGuestOp
+): Promise<BrowserBridgeResponse> {
+  const record = tabs.get(req.tabId);
+  if (req.op === "setAnnotationMode" || req.op === "syncAnnotationPins") {
+    return dispatchAnnotationOp(record?.guest, req);
+  }
+  if (!record || record.guest === null) {
+    return { ok: false, error: `No active browser guest for tab: ${req.tabId}` };
+  }
+  if (req.op === "goBack") record.guest.goBack();
+  if (req.op === "goForward") record.guest.goForward();
+  if (req.op === "reload") record.guest.reload();
+  return { ok: true };
 }

@@ -19,42 +19,42 @@
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, monospace;
 
   /* Light Mode — Warm Beige Paper (#F7F3EC) + Deep Ink Black (#161513) Accent */
-  --background: #f7f3ec;
-  --sidebar: #efe9df;
-  --foreground: #161513;
-  --card: #fbf8f3;
-  --card-foreground: #161513;
-  --popover: #fbf8f3;
-  --popover-foreground: #161513;
-  --primary: #161513;
-  --primary-foreground: #faf7f2;
-  --secondary: #efe9df;
-  --secondary-foreground: #161513;
-  --muted: #efe9df;
-  --muted-foreground: #5c564e;
-  --accent: rgba(22, 21, 19, 0.08);
-  --accent-foreground: #161513;
-  --destructive: #c43225;
-  --destructive-foreground: #faf7f2;
-  --border: #e4ddd1;
-  --border-strong: #d3c9b9;
-  --input: #d3c9b9;
-  --ring: rgba(22, 21, 19, 0.3);
-  --glass-bg: rgba(250, 246, 239, 0.78);
-  --glass-rim: rgba(255, 255, 255, 0.92);
-  --glass-shadow: rgba(22, 21, 19, 0.1);
-  --ink-subtle: #857d73;
-  --ok: #266b49;
-  --warn: #b45309;
-  --diff-add-bg: rgba(38, 107, 73, 0.11);
-  --diff-del-bg: rgba(196, 50, 37, 0.1);
-  --diff-hunk-bg: rgba(22, 21, 19, 0.055);
+  --background: #f8f7f2;
+  --sidebar: #f1f0ea;
+  --foreground: #191816;
+  --card: #ffffff;
+  --card-foreground: #191816;
+  --popover: #ffffff;
+  --popover-foreground: #191816;
+  --primary: #191816;
+  --primary-foreground: #f8f7f2;
+  --secondary: #f1f0ea;
+  --secondary-foreground: #191816;
+  --muted: #f1f0ea;
+  --muted-foreground: #6c6962;
+  --accent: rgba(25, 24, 22, 0.065);
+  --accent-foreground: #191816;
+  --destructive: #b83b32;
+  --destructive-foreground: #ffffff;
+  --border: #e6e4dc;
+  --border-strong: #cfcbc1;
+  --input: #d8d4ca;
+  --ring: rgba(25, 24, 22, 0.28);
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-rim: rgba(255, 255, 255, 0.9);
+  --glass-shadow: rgba(25, 24, 22, 0.08);
+  --ink-subtle: #98958c;
+  --ok: #2a6f4e;
+  --warn: #b87a35;
+  --diff-add-bg: rgba(42, 111, 78, 0.1);
+  --diff-del-bg: rgba(184, 59, 50, 0.09);
+  --diff-hunk-bg: rgba(25, 24, 22, 0.05);
   --radius: 0.75rem;
-  --brand-badge-bg: linear-gradient(180deg, #fcfbf8 0%, #eae4da 100%);
-  --brand-badge-border: rgba(22, 21, 19, 0.12);
-  --brand-badge-fg: #161513;
+  --brand-badge-bg: linear-gradient(180deg, #ffffff 0%, #f1f0ea 100%);
+  --brand-badge-border: rgba(25, 24, 22, 0.1);
+  --brand-badge-fg: #191816;
   --brand-badge-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px -4px rgba(22, 21, 19, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 12px -4px rgba(25, 24, 22, 0.12);
 
   accent-color: var(--primary);
   scrollbar-color: var(--border-strong) transparent;
@@ -238,8 +238,9 @@
 .solir-security-surface {
   background-color: var(--card);
   color: var(--foreground);
-  border: 1.5px solid var(--destructive);
-  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--border-strong);
+  border-left: 3.5px solid var(--destructive);
+  box-shadow: 0 20px 48px -16px rgba(25, 24, 22, 0.28);
 }
 
 /* No colored radial smears — keep canvas razor clean */
@@ -376,6 +377,15 @@ html[data-solir-native-chrome="macos"],
 html[data-solir-native-chrome="macos"] body {
   background-color: var(--background);
   overflow: hidden;
+}
+
+html[data-solir-native-chrome="macos"] .solir-main-safe-canvas {
+  transition: none;
+}
+
+html[data-solir-native-chrome="macos"] .solir-glass-surface {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 html[data-solir-native-chrome="macos"] #root {

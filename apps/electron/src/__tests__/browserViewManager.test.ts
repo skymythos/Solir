@@ -1,5 +1,11 @@
+import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
-import type { BrowserBounds, BrowserViewEvent } from "../shared/bridgeContract";
+import type {
+  BrowserAnnotationPin,
+  BrowserBounds,
+  BrowserViewEvent,
+} from "../shared/bridgeContract";
+import { parseAnnotationConsoleMessage } from "../main/browserAnnotationOverlay";
 import {
   evaluateNavigationPolicy,
   MAX_LIVE_BROWSER_VIEWS,
@@ -12,6 +18,13 @@ import {
   type BrowserGuestFactory,
   type BrowserGuestHandle,
 } from "../main/browserViewManager";
+import type { BrowserCookieService } from "../main/chromeCookieImporter";
+import {
+  decryptChromeMacCookie,
+  deriveChromeMacKey,
+  matchesDomainFilter,
+  parsePortableCookies,
+} from "../main/chromeCookieParser";
 
 interface FakeGuestRecord {
   readonly partition: string;
@@ -21,6 +34,8 @@ interface FakeGuestRecord {
   bounds: BrowserBounds | null;
   destroyed: boolean;
   clearedStorage: boolean;
+  annotationMode: boolean;
+  syncedPins: readonly BrowserAnnotationPin[];
 }
 
 function createFakeFactory(): {
@@ -38,6 +53,8 @@ function createFakeFactory(): {
         bounds: null,
         destroyed: false,
         clearedStorage: false,
+        annotationMode: false,
+        syncedPins: [],
       };
       created.push(rec);
       return {
@@ -56,6 +73,12 @@ function createFakeFactory(): {
         },
         detach() {
           rec.attached = false;
+        },
+        async setAnnotationMode(enabled: boolean) {
+          rec.annotationMode = enabled;
+        },
+        async syncAnnotationPins(pins: readonly BrowserAnnotationPin[]) {
+          rec.syncedPins = pins;
         },
         async destroy(clearStorage: boolean) {
           rec.attached = false;
@@ -271,5 +294,128 @@ describe("BrowserViewManager lazy budget, partitions, modal hide, and agent guar
 
     manager.setDetailBounds({ x: 266, y: 52, width: 200, height: 800 });
     expect(created[0]?.attached).toBe(false);
+  });
+
+  it("handles Chrome cookie import ops, portable cookie parsing, and AES-128-CBC v10 host-hash decryption", async () => {
+    const key = deriveChromeMacKey("mock-chrome-secret");
+    const iv = Buffer.alloc(16, 0x20);
+    const hostKey = ".github.com";
+    const hostHash = crypto.createHash("sha256").update(hostKey).digest();
+    const cipher = crypto.createCipheriv("aes-128-cbc", key, iv);
+    const encrypted = Buffer.concat([
+      Buffer.from("v10", "ascii"),
+      cipher.update(Buffer.concat([hostHash, Buffer.from("sess_token_42", "utf8")])),
+      cipher.final(),
+    ]);
+    expect(decryptChromeMacCookie(encrypted.toString("hex"), hostKey, key)).toBe("sess_token_42");
+    expect(matchesDomainFilter(".api.github.com", "github.com")).toBe(true);
+    expect(matchesDomainFilter(".example.org", "github.com")).toBe(false);
+
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    const jsonParsed = parsePortableCookies(
+      JSON.stringify([
+        {
+          domain: ".x.com",
+          name: "auth_token",
+          value: "abc",
+          secure: true,
+          expirationDate: futureExp,
+        },
+      ])
+    );
+    expect(jsonParsed).toHaveLength(1);
+    expect(jsonParsed[0]?.url).toBe("https://x.com/");
+
+    const netscapeParsed = parsePortableCookies(
+      `#HttpOnly_.github.com\tTRUE\t/\tTRUE\t${futureExp}\tuser_session\txyz\n`
+    );
+    expect(netscapeParsed).toHaveLength(1);
+    expect(netscapeParsed[0]?.httpOnly).toBe(true);
+
+    const clearedCalls: number[] = [];
+    const cookieService: BrowserCookieService = {
+      async listChromeProfiles() {
+        return [{ id: "Default", name: "Work", email: "dev@solir.ai" }];
+      },
+      async importChromeCookies() {
+        return { importedCount: 12, skippedCount: 2, domainsCount: 3 };
+      },
+      async importJsonCookies() {
+        return { importedCount: 4, skippedCount: 0, domainsCount: 1 };
+      },
+      async clearCookies() {
+        clearedCalls.push(1);
+      },
+    };
+    const { factory } = createFakeFactory();
+    const manager = new BrowserViewManager(
+      factory,
+      () => {},
+      MAX_LIVE_BROWSER_VIEWS,
+      cookieService
+    );
+
+    const listRes = await manager.handleRequest({ op: "listChromeProfiles" });
+    expect(listRes.ok).toBe(true);
+    expect(listRes.profiles).toHaveLength(1);
+
+    const importRes = await manager.handleRequest({
+      op: "importChromeCookies",
+      profileId: "Default",
+      domainFilter: "github.com",
+    });
+    expect(importRes.cookieImport).toEqual({ importedCount: 12, skippedCount: 2, domainsCount: 3 });
+
+    await manager.handleRequest({ op: "clearCookies" });
+    expect(clearedCalls).toHaveLength(1);
+  });
+
+  it("authenticates annotation console picks by nonce and syncs pins to active guest", async () => {
+    const nonce = "__SOLIR_ANN_testnonce__";
+    expect(parseAnnotationConsoleMessage('forged{"selector":"#x"}', nonce)).toBeNull();
+    const valid = parseAnnotationConsoleMessage(
+      `${nonce}${JSON.stringify({
+        url: "https://example.com",
+        selector: "#hero > h1",
+        tagName: "H1",
+        textExcerpt: "Welcome",
+        rect: { x: 10, y: 20, width: 200, height: 40 },
+      })}`,
+      nonce
+    );
+    expect(valid?.selector).toBe("#hero > h1");
+    expect(valid?.tagName).toBe("h1");
+
+    const { factory, created } = createFakeFactory();
+    const events: BrowserViewEvent[] = [];
+    const manager = new BrowserViewManager(factory, (ev) => events.push(ev));
+
+    await manager.handleRequest({
+      op: "openTab",
+      tabId: "ann-tab",
+      url: "https://example.com",
+      mode: "user",
+    });
+    await manager.handleRequest({ op: "setAnnotationMode", tabId: "ann-tab", enabled: true });
+    expect(created[0]?.annotationMode).toBe(true);
+
+    await manager.handleRequest({
+      op: "syncAnnotationPins",
+      tabId: "ann-tab",
+      pins: [{ id: "ann-1", index: 1, selector: "#hero > h1", comment: "Tighten margin" }],
+    });
+    expect(created[0]?.syncedPins).toHaveLength(1);
+
+    created[0]?.events.onAnnotationPicked?.({
+      url: "https://example.com",
+      selector: "#hero > h1",
+      tagName: "h1",
+      textExcerpt: "Welcome",
+      rect: { x: 10, y: 20, width: 200, height: 40 },
+      thumbnailDataUrl: "data:image/png;base64,AAA",
+    });
+    expect(
+      events.some((ev) => ev.type === "annotationPicked" && ev.selector === "#hero > h1")
+    ).toBe(true);
   });
 });

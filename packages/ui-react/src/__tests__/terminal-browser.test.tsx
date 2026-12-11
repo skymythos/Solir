@@ -20,6 +20,7 @@ import {
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { createObjectGraph, type BrowserSlotBridge } from "@solir/stave";
+import { ReviewRailDrawer } from "../components/ReviewRailDrawer";
 import { EmbeddedBrowserSlotView } from "../components/workbench/EmbeddedBrowserSlotView";
 import { TerminalTabView } from "../components/workbench/TerminalTabView";
 import { WorkbenchPanel } from "../components/workbench/WorkbenchPanel";
@@ -127,6 +128,18 @@ function makeTestGraph(options: {
             partition,
           });
           return { ok: true, tabs: [...tabs], activeTabId: tabId };
+        }
+        if (req.op === "listChromeProfiles") {
+          return {
+            ok: true,
+            profiles: [{ id: "Default", name: "Work Chrome", email: "ops@solir.ai" }],
+          };
+        }
+        if (req.op === "importChromeCookies" || req.op === "importJsonCookies") {
+          return {
+            ok: true,
+            cookieImport: { importedCount: 5, skippedCount: 0, domainsCount: 2 },
+          };
         }
         return { ok: true };
       },
@@ -292,6 +305,73 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     env.emitBrowserEvent({ type: "agentState", tabId: "btab-1", active: true });
     await waitFor(() => {
       expect(view.getByTestId("solir-browser-agent-banner")).toBeTruthy();
+    });
+
+    cleanup();
+    env.graph.dispose();
+  });
+
+  it("supports browser AI annotation tray, sidebar batch review queue, and Chrome cookie import dialog", async () => {
+    const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
+    const view = render(
+      <StaveProvider graph={env.graph}>
+        <EmbeddedBrowserSlotView />
+        <ReviewRailDrawer />
+      </StaveProvider>
+    );
+
+    fireEvent.click(view.getByText("Open Dev Profile Tab"));
+    await waitFor(() => {
+      expect(view.getByTestId("solir-browser-viewport-slot")).toBeTruthy();
+    });
+
+    fireEvent.click(view.getByLabelText("Toggle AI page annotation mode (⌘⇧.)"));
+    await waitFor(() => {
+      expect(view.getByTestId("solir-browser-annotation-tray")).toBeTruthy();
+    });
+
+    env.emitBrowserEvent({
+      type: "annotationPicked",
+      tabId: "btab-1",
+      url: "https://example.com",
+      selector: "#signup-btn",
+      tagName: "button",
+      textExcerpt: "Sign Up",
+      rect: { x: 24, y: 80, width: 120, height: 36 },
+    });
+
+    await waitFor(() => {
+      expect(view.getByTestId("solir-browser-annotation-1")).toBeTruthy();
+      expect(view.getByTestId("solir-review-annotations-queue").textContent).toContain(
+        "#signup-btn"
+      );
+    });
+
+    const noteInput = view.getByPlaceholderText(
+      "Add instruction for AI (e.g. adjust spacing, update copy)..."
+    );
+    fireEvent.change(noteInput, { target: { value: "Align with header baseline" } });
+
+    const reviewSendBtn = view
+      .getByTestId("solir-review-annotations-queue")
+      .querySelector("button[type='button']:last-of-type") as HTMLButtonElement;
+    fireEvent.click(reviewSendBtn);
+
+    await waitFor(() => {
+      expect(env.graph.getState().browserAnnotations).toHaveLength(0);
+    });
+
+    fireEvent.click(view.getByLabelText("Import Chrome or JSON cookies"));
+    await waitFor(() => {
+      expect(view.getByTestId("solir-browser-cookie-dialog")).toBeTruthy();
+      expect(view.getByText("Work Chrome")).toBeTruthy();
+    });
+
+    fireEvent.click(view.getByText("Import from Chrome"));
+    await waitFor(() => {
+      expect(
+        env.browserRequests.some((r) => r.op === "importChromeCookies" && r.profileId === "Default")
+      ).toBe(true);
     });
 
     cleanup();

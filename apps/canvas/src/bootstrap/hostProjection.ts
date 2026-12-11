@@ -133,7 +133,8 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
     workbenchTab: state.workbenchTab,
     sideChatOpen: state.sideChatOpen,
     activeApprovalModalId: state.activeApprovalModalId,
-    hasWebModalOpen: state.spotlightOpen || state.newProjectDialogOpen,
+    hasWebModalOpen:
+      state.spotlightOpen || state.newProjectDialogOpen || state.browserCookieDialogOpen,
     isStreaming: state.isStreaming,
     ...buildAdeProjection(state),
     sessions: state.sessions
@@ -176,6 +177,15 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
     diffs: state.diffs.map((d) => ({ path: d.path, added: d.added, deleted: d.deleted })),
     files: state.files.map((f) => ({ path: f.path, name: f.name, kind: f.kind })),
     ...buildCatalogProjection(state),
+    browserAnnotationMode: state.browserAnnotationMode,
+    browserAnnotations: state.browserAnnotations.map((item) => ({
+      id: item.id,
+      url: item.url,
+      selector: item.selector,
+      tagName: item.tagName,
+      textExcerpt: item.textExcerpt,
+      comment: item.comment,
+    })),
     p2p: {
       transport: state.p2p.transport,
       pqcHandshake: state.p2p.pqcHandshake,

@@ -185,39 +185,18 @@ struct SolirMacChromeQuickMenuView: View {
         }
     }
 
-    private var cardBg: Color {
-        if isDarkNow {
-            return Color(red: 28 / 255, green: 28 / 255, blue: 31 / 255).opacity(0.98)
-        }
-        return Color.white.opacity(0.98)
-    }
-
-    private var borderStroke: Color {
-        if isDarkNow {
-            return Color.white.opacity(0.11)
-        }
-        return Color.black.opacity(0.08)
-    }
-
     private var dividerColor: Color {
         if isDarkNow {
             return Color.white.opacity(0.09)
         }
-        return Color.black.opacity(0.07)
+        return Color.primary.opacity(0.07)
     }
 
     private var activeBg: Color {
         if isDarkNow {
             return Color.white.opacity(0.085)
         }
-        return Color.black.opacity(0.055)
-    }
-
-    private var shadowOpacity: Double {
-        if isDarkNow {
-            return 0.42
-        }
-        return 0.14
+        return Color.primary.opacity(0.06)
     }
 
     private var chevronIcon: String {
@@ -320,9 +299,7 @@ struct SolirMacChromeQuickMenuView: View {
                 .padding(.vertical, 6)
         }
         .frame(width: 268)
-        .background(cardBg, in: shape)
-        .overlay(shape.stroke(borderStroke, lineWidth: 1))
-        .shadow(color: .black.opacity(shadowOpacity), radius: 24, y: 10)
+        .glassEffect(.regular, in: shape)
         .padding(12)
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height

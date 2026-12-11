@@ -211,6 +211,15 @@ struct SolirChromeSessionMcpUsage: Codable, Identifiable, Equatable, Sendable {
     let count: Int
 }
 
+struct SolirChromeBrowserAnnotation: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let url: String
+    let selector: String
+    let tagName: String
+    let textExcerpt: String
+    let comment: String
+}
+
 struct SolirChromeProjection: Codable, Equatable, Sendable {
     var activeTab: String = "chat"
     var activeSessionId: String = ""
@@ -251,6 +260,8 @@ struct SolirChromeProjection: Codable, Equatable, Sendable {
     var mcpServers: [SolirChromeMCPServer] = []
     var sessionThreads: [SolirChromeSessionThread] = []
     var sessionMcpUsage: [SolirChromeSessionMcpUsage] = []
+    var browserAnnotationMode: Bool = false
+    var browserAnnotations: [SolirChromeBrowserAnnotation] = []
 
     enum CodingKeys: String, CodingKey {
         case activeTab
@@ -292,6 +303,8 @@ struct SolirChromeProjection: Codable, Equatable, Sendable {
         case mcpServers
         case sessionThreads
         case sessionMcpUsage
+        case browserAnnotationMode
+        case browserAnnotations
     }
 
     init() {}
@@ -346,6 +359,10 @@ struct SolirChromeProjection: Codable, Equatable, Sendable {
             try container.decodeIfPresent([SolirChromeSessionThread].self, forKey: .sessionThreads) ?? []
         sessionMcpUsage =
             try container.decodeIfPresent([SolirChromeSessionMcpUsage].self, forKey: .sessionMcpUsage) ?? []
+        browserAnnotationMode =
+            try container.decodeIfPresent(Bool.self, forKey: .browserAnnotationMode) ?? false
+        browserAnnotations =
+            try container.decodeIfPresent([SolirChromeBrowserAnnotation].self, forKey: .browserAnnotations) ?? []
     }
 }
 
@@ -378,6 +395,9 @@ final class SolirMacChromeStore {
             return false
         }
         let previous = projection
+        if decoded == previous {
+            return true
+        }
         projection = decoded
         let normalizedLocale = SolirBundledI18n.normalizeLocale(decoded.locale)
         if strings.locale != normalizedLocale {

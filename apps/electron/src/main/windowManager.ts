@@ -26,7 +26,7 @@ function isAllowedMainUrl(rawUrl: string): boolean {
 
 function resolveNativeChromeBg(): string {
   if (nativeTheme.shouldUseDarkColors) return "#131314";
-  return "#f7f3ec";
+  return "#f8f7f2";
 }
 
 function buildWindowOptions(

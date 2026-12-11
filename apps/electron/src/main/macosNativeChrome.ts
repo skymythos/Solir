@@ -2,6 +2,14 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { DetailBounds } from "../shared/bridgeContract";
+import {
+  isRecord,
+  parseLayoutDetailBounds,
+  parseNativeChromeEvent,
+  type ParsedChromeEvent,
+} from "./macosNativeChromeParsers";
+
+export { parseNativeChromeEvent, type ParsedChromeEvent };
 
 export interface MacOSChromeAddon {
   mount(nativeWindowHandle: Buffer, onIntent: (rawJson: string) => void): number;
@@ -20,10 +28,6 @@ export interface ChromeHostWindow {
   once(event: "closed", listener: () => void): void;
 }
 
-export type ParsedChromeEvent =
-  | { readonly type: "detailBounds"; readonly bounds: DetailBounds }
-  | { readonly type: "intent"; readonly intent: Record<string, unknown> };
-
 export interface LoadMacOSChromeAddonOptions {
   readonly platform?: NodeJS.Platform;
   readonly baseDir?: string;
@@ -38,87 +42,20 @@ export interface MacOSNativeChromeDeps<W extends ChromeHostWindow = ChromeHostWi
   readonly onDetailBounds: (win: W, bounds: DetailBounds) => void;
 }
 
-function isRecord(raw: unknown): raw is Record<string, unknown> {
-  return raw !== null && typeof raw === "object" && !Array.isArray(raw);
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-function withSafeInsets(base: DetailBounds, top: unknown, bottom: unknown): DetailBounds {
-  let result = base;
-  if (isFiniteNumber(top)) result = { ...result, topInset: Math.max(0, Math.round(top)) };
-  if (isFiniteNumber(bottom)) result = { ...result, bottomInset: Math.max(0, Math.round(bottom)) };
-  return result;
-}
-
-function parseDetailBoundsRecord(raw: Record<string, unknown>): DetailBounds | null {
-  if (
-    !isFiniteNumber(raw.x) ||
-    !isFiniteNumber(raw.y) ||
-    !isFiniteNumber(raw.width) ||
-    !isFiniteNumber(raw.height)
-  ) {
-    return null;
-  }
-  const base: DetailBounds = {
-    x: Math.round(raw.x),
-    y: Math.round(raw.y),
-    width: Math.max(0, Math.round(raw.width)),
-    height: Math.max(0, Math.round(raw.height)),
-  };
-  return withSafeInsets(base, raw.topInset, raw.bottomInset);
-}
-
-export function parseNativeChromeEvent(rawJson: string): ParsedChromeEvent | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed) || typeof parsed.kind !== "string" || parsed.kind.length === 0) {
-    return null;
-  }
-  if (parsed.kind === "detail.boundsChanged") {
-    const bounds = parseDetailBoundsRecord(parsed);
-    if (bounds === null) return null;
-    return { type: "detailBounds", bounds };
-  }
-  return { type: "intent", intent: parsed };
-}
-
-function parseLayoutDetailBounds(layoutJson: string): DetailBounds | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(layoutJson);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed) || !isRecord(parsed.detailClipTopLeft)) return null;
-  const base = parseDetailBoundsRecord(parsed.detailClipTopLeft);
-  if (base === null) return null;
-  if (!isRecord(parsed.detailSafeAreaInsets)) return base;
-  return withSafeInsets(base, parsed.detailSafeAreaInsets.top, parsed.detailSafeAreaInsets.bottom);
-}
+const REQUIRED_ADDON_METHODS = [
+  "mount",
+  "updateProjection",
+  "unmount",
+  "toggleSidebar",
+  "toggleInspector",
+  "setAppearance",
+  "inspectLayout",
+  "getWindowNumber",
+] as const;
 
 function isValidMacOSChromeAddon(raw: unknown): raw is MacOSChromeAddon {
   if (!isRecord(raw)) return false;
-  const required = [
-    "mount",
-    "updateProjection",
-    "unmount",
-    "toggleSidebar",
-    "toggleInspector",
-    "setAppearance",
-    "inspectLayout",
-    "getWindowNumber",
-  ];
-  for (const key of required) {
-    if (typeof raw[key] !== "function") return false;
-  }
-  return true;
+  return REQUIRED_ADDON_METHODS.every((key) => typeof raw[key] === "function");
 }
 
 export function resolveChromeAddonCandidates(
@@ -180,6 +117,7 @@ export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHost
   private readonly onIntent: (win: W, intent: Record<string, unknown>) => void;
   private readonly onDetailBounds: (win: W, bounds: DetailBounds) => void;
   private readonly pendingProjections = new Map<W, string>();
+  private readonly lastPushedProjections = new Map<W, string>();
   private readonly mountedKeys = new Map<W, number>();
   private readonly detailBoundsByWindow = new Map<W, DetailBounds>();
 
@@ -216,6 +154,7 @@ export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHost
     const pendingJson = this.pendingProjections.get(win);
     if (pendingJson !== undefined) {
       this.pendingProjections.delete(win);
+      this.lastPushedProjections.set(win, pendingJson);
       this.addon.updateProjection(handleKey, pendingJson);
     }
     const initialBounds = parseLayoutDetailBounds(this.addon.inspectLayout(handleKey));
@@ -237,28 +176,31 @@ export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHost
       this.pendingProjections.set(win, json);
       return false;
     }
+    if (this.lastPushedProjections.get(win) === json) return true;
+    this.lastPushedProjections.set(win, json);
     return this.addon.updateProjection(key, json);
   }
 
-  setAppearance(win: W | null, mode: "system" | "light" | "dark"): boolean {
+  private callWithKey(
+    win: W | null,
+    action: (addon: MacOSChromeAddon, key: number) => boolean
+  ): boolean {
     if (this.addon === null || win === null || win.isDestroyed()) return false;
     const key = this.mountedKeys.get(win);
     if (key === undefined) return false;
-    return this.addon.setAppearance(key, mode);
+    return action(this.addon, key);
+  }
+
+  setAppearance(win: W | null, mode: "system" | "light" | "dark"): boolean {
+    return this.callWithKey(win, (addon, key) => addon.setAppearance(key, mode));
   }
 
   toggleSidebar(win: W | null): boolean {
-    if (this.addon === null || win === null || win.isDestroyed()) return false;
-    const key = this.mountedKeys.get(win);
-    if (key === undefined) return false;
-    return this.addon.toggleSidebar(key);
+    return this.callWithKey(win, (addon, key) => addon.toggleSidebar(key));
   }
 
   toggleInspector(win: W | null): boolean {
-    if (this.addon === null || win === null || win.isDestroyed()) return false;
-    const key = this.mountedKeys.get(win);
-    if (key === undefined) return false;
-    return this.addon.toggleInspector(key);
+    return this.callWithKey(win, (addon, key) => addon.toggleInspector(key));
   }
 
   unmountWindow(win: W | null): void {
@@ -267,6 +209,7 @@ export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHost
     this.mountedKeys.delete(win);
     this.detailBoundsByWindow.delete(win);
     this.pendingProjections.delete(win);
+    this.lastPushedProjections.delete(win);
     if (this.addon !== null && key !== undefined) {
       this.addon.unmount(key);
     }

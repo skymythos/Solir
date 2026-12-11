@@ -184,13 +184,18 @@ public enum SolirTextKey: Int, CaseIterable, Sendable {
     case quickmenuPlugins = 179
     case quickmenuThreads = 180
     case quickmenuPendingApprovals = 181
+    case reviewAnnotationsSection = 182
+    case reviewNoAnnotations = 183
+    case reviewSendAnnotationsBatch = 184
+    case reviewClearAnnotations = 185
+    case reviewAnnotationNoComment = 186
 }
 
 public enum SolirBundledI18n {
     public static let bundledSeq: Int = 1
-    public static let schemaHash: String = "8048e8de7125b7ae"
-    public static let revision: String = "39cbe6f6cf4522d7"
-    public static let keyCount: Int = 182
+    public static let schemaHash: String = "b1736f594d55b478"
+    public static let revision: String = "3df1ae85c9fd2ef8"
+    public static let keyCount: Int = 187
 
     public static let enUS: [String] = [
         "Solir",
@@ -375,6 +380,11 @@ public enum SolirBundledI18n {
         "Plugins & Skills",
         "Threads",
         "Pending Approvals",
+        "Batch Annotations",
+        "No browser annotations",
+        "Send to AI ({{count}})",
+        "Clear",
+        "No note added yet",
     ]
 
     public static let zhCN: [String] = [
@@ -560,6 +570,11 @@ public enum SolirBundledI18n {
         "技能与插件",
         "子代理线程",
         "待审批",
+        "批量标注",
+        "暂无浏览器标注",
+        "批量发送给 AI ({{count}})",
+        "清空",
+        "暂未填写备注",
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {

@@ -1,6 +1,12 @@
 import type { ParsedIntentRegistry } from "../intents";
 import type { BrowserSlotTab, StaveState } from "../state/store";
 import {
+  applyAnnotationPickedEvent,
+  buildBrowserExtraHandlers,
+  type BrowserExtraHandlers,
+  type SendBatchChatPromptFn,
+} from "./browserAnnotationHandlers";
+import {
   parseBrowserBridgeEvent,
   parseBrowserBridgeResponse,
   resolveWindowElectronBrowserBridge,
@@ -12,7 +18,7 @@ import type { ControllerContext } from "./types";
 
 export type { BrowserSlotBridge };
 
-type BrowserHandlers = Pick<
+type BrowserCoreHandlers = Pick<
   ParsedIntentRegistry,
   | "browser.openTab"
   | "browser.activateTab"
@@ -26,6 +32,8 @@ type BrowserHandlers = Pick<
   | "browser.setAgentActive"
 >;
 
+type BrowserHandlers = BrowserCoreHandlers & BrowserExtraHandlers;
+
 const NOOP = () => {};
 
 function hasOverlayModalOpen(state: StaveState): boolean {
@@ -33,6 +41,7 @@ function hasOverlayModalOpen(state: StaveState): boolean {
     state.spotlightOpen ||
     state.newProjectDialogOpen ||
     state.settingsDialogOpen ||
+    state.browserCookieDialogOpen ||
     state.activeApprovalModalId !== null ||
     state.mobileDrawerOpen
   );
@@ -58,7 +67,15 @@ function updateTabById(
   });
 }
 
-function applyBrowserEvent(ctx: ControllerContext, ev: ParsedBrowserEvent): void {
+function applyBrowserEvent(
+  ctx: ControllerContext,
+  getBridge: () => BrowserSlotBridge | null,
+  ev: ParsedBrowserEvent
+): void {
+  if (ev.type === "annotationPicked") {
+    applyAnnotationPickedEvent(ctx, getBridge, ev);
+    return;
+  }
   const patchTab = (patch: (tab: BrowserSlotTab) => BrowserSlotTab) => {
     ctx.store.setState((s) => ({ browserTabs: updateTabById(s.browserTabs, ev.tabId, patch) }));
   };
@@ -121,7 +138,7 @@ function syncBrowserResponse(ctx: ControllerContext, raw: unknown): void {
 function buildBrowserHandlers(
   ctx: ControllerContext,
   invokeBridge: (request: Record<string, unknown>) => Promise<void>
-): BrowserHandlers {
+): BrowserCoreHandlers {
   let tabSeq = 0;
   const nextTabId = (): string => {
     tabSeq += 1;
@@ -129,6 +146,11 @@ function buildBrowserHandlers(
   };
   const resolveTab = (explicit?: string): string | null =>
     explicit ?? ctx.store.getState().activeBrowserTabId;
+  const runSimpleTabOp = (op: "goBack" | "goForward" | "reload", explicit?: string) => {
+    const tabId = resolveTab(explicit);
+    if (!tabId) return;
+    return invokeBridge({ op, tabId });
+  };
 
   return {
     "browser.openTab": (intent) =>
@@ -162,21 +184,9 @@ function buildBrowserHandlers(
         allowedHosts: intent.allowedHosts,
       });
     },
-    "browser.goBack": (intent) => {
-      const tabId = resolveTab(intent.tabId);
-      if (!tabId) return;
-      return invokeBridge({ op: "goBack", tabId });
-    },
-    "browser.goForward": (intent) => {
-      const tabId = resolveTab(intent.tabId);
-      if (!tabId) return;
-      return invokeBridge({ op: "goForward", tabId });
-    },
-    "browser.reload": (intent) => {
-      const tabId = resolveTab(intent.tabId);
-      if (!tabId) return;
-      return invokeBridge({ op: "reload", tabId });
-    },
+    "browser.goBack": (intent) => runSimpleTabOp("goBack", intent.tabId),
+    "browser.goForward": (intent) => runSimpleTabOp("goForward", intent.tabId),
+    "browser.reload": (intent) => runSimpleTabOp("reload", intent.tabId),
     "browser.setBounds": (intent) => invokeBridge({ op: "setBounds", bounds: intent.bounds }),
     "browser.setModalVisible": (intent) =>
       invokeBridge({ op: "setModalVisible", visible: intent.visible }),
@@ -222,7 +232,8 @@ function attachBrowserOverlayWatcher(
 
 export function createBrowserSlotController(
   ctx: ControllerContext,
-  explicitBridge?: BrowserSlotBridge | null
+  explicitBridge?: BrowserSlotBridge | null,
+  sendChatPrompt?: SendBatchChatPromptFn
 ): { readonly handlers: BrowserHandlers; readonly dispose: () => void } {
   const getBridge = (): BrowserSlotBridge | null => {
     if (explicitBridge !== undefined) return explicitBridge;
@@ -236,7 +247,7 @@ export function createBrowserSlotController(
   if (initialBridge && typeof initialBridge.onEvent === "function") {
     unsubEvents = initialBridge.onEvent((raw) => {
       const parsed = parseBrowserBridgeEvent(raw);
-      if (parsed) applyBrowserEvent(ctx, parsed);
+      if (parsed) applyBrowserEvent(ctx, getBridge, parsed);
     });
   }
 
@@ -250,7 +261,10 @@ export function createBrowserSlotController(
   };
 
   return {
-    handlers: buildBrowserHandlers(ctx, invokeBridge),
+    handlers: {
+      ...buildBrowserHandlers(ctx, invokeBridge),
+      ...buildBrowserExtraHandlers(ctx, getBridge, sendChatPrompt),
+    },
     dispose: () => {
       unsubEvents();
       unsubStore();

@@ -3,7 +3,9 @@ import path from "node:path";
 import { app, BrowserWindow, ipcMain } from "electron";
 import { SOLIR_IPC_CHANNELS, type HostMenuAction } from "../shared/bridgeContract";
 import { parseBrowserRequest } from "./browserIpcParser";
+import { MAX_LIVE_BROWSER_VIEWS } from "./browserPolicy";
 import { BrowserViewManager } from "./browserViewManager";
+import { createElectronBrowserCookieService } from "./chromeCookieImporter";
 import { ComputerUseHostManager } from "./computerUseHost";
 import {
   createElectronApprovalAuthAdapter,
@@ -209,7 +211,9 @@ async function bootstrapElectronApp(): Promise<void> {
       if (mainWindow !== null && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(SOLIR_IPC_CHANNELS.BROWSER_EVENT, event);
       }
-    }
+    },
+    MAX_LIVE_BROWSER_VIEWS,
+    createElectronBrowserCookieService()
   );
   const macosChrome = createMacOSChrome(browserManager, getMainWindow);
   const nativeModules = new NativeModulesHost({

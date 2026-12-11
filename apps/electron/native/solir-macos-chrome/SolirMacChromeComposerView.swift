@@ -50,7 +50,8 @@ struct SolirMacChromeComposerTextView: NSViewRepresentable {
         guard let textView = scrollView.documentView as? SolirChromeSubmitTextView else {
             return
         }
-        if textView.string != text {
+        let textChanged = textView.string != text
+        if textChanged {
             textView.string = text
             textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
             textView.needsDisplay = true
@@ -59,12 +60,14 @@ struct SolirMacChromeComposerTextView: NSViewRepresentable {
             textView.placeholderString = placeholder
             textView.needsDisplay = true
         }
-        context.coordinator.recalculateHeight(for: textView)
+        context.coordinator.recalculateHeightIfNeeded(for: textView, width: scrollView.bounds.width, force: textChanged)
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: SolirMacChromeComposerTextView
+        private var lastMeasuredWidth: CGFloat = 0
+        private var lastMeasuredLength: Int = -1
 
         init(parent: SolirMacChromeComposerTextView) {
             self.parent = parent
@@ -76,7 +79,7 @@ struct SolirMacChromeComposerTextView: NSViewRepresentable {
             }
             parent.text = textView.string
             textView.needsDisplay = true
-            recalculateHeight(for: textView)
+            recalculateHeightIfNeeded(for: textView, width: textView.bounds.width, force: true)
         }
 
         func submit() {
@@ -87,7 +90,14 @@ struct SolirMacChromeComposerTextView: NSViewRepresentable {
             parent.onSpecialKey?(keyCode) ?? false
         }
 
-        func recalculateHeight(for textView: NSTextView) {
+        func recalculateHeightIfNeeded(for textView: NSTextView, width: CGFloat, force: Bool) {
+            let textLen = (textView.string as NSString).length
+            let widthChanged = abs(width - lastMeasuredWidth) > 2
+            guard force || widthChanged || textLen != lastMeasuredLength else {
+                return
+            }
+            lastMeasuredWidth = width
+            lastMeasuredLength = textLen
             guard let layoutManager = textView.layoutManager,
                   let container = textView.textContainer else {
                 return
@@ -248,46 +258,32 @@ struct SolirMacChromeComposerView: View {
             && !store.projection.isStreaming
     }
 
-    private var composerTint: Color {
-        if colorScheme == .dark {
-            return Color(red: 26 / 255, green: 26 / 255, blue: 28 / 255).opacity(0.68)
-        }
-        return Color(red: 251 / 255, green: 248 / 255, blue: 243 / 255).opacity(0.80)
-    }
-
     private var innerCardBg: Color {
         if colorScheme == .dark {
-            return Color.black.opacity(0.28)
+            return Color.white.opacity(0.05)
         }
-        return Color.white.opacity(0.56)
+        return Color.primary.opacity(0.03)
     }
 
     private var innerCardBorder: Color {
         if colorScheme == .dark {
-            return Color.white.opacity(0.10)
+            return Color.white.opacity(0.08)
         }
-        return Color.black.opacity(0.08)
+        return Color.primary.opacity(0.06)
     }
 
     private var sendActiveBg: Color {
         if colorScheme == .dark {
             return Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255)
         }
-        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255)
+        return Color(red: 25 / 255, green: 24 / 255, blue: 22 / 255)
     }
 
     private var sendActiveFg: Color {
         if colorScheme == .dark {
             return Color(red: 13 / 255, green: 13 / 255, blue: 14 / 255)
         }
-        return Color(red: 250 / 255, green: 247 / 255, blue: 242 / 255)
-    }
-
-    private var outerShadowOpacity: Double {
-        if colorScheme == .dark {
-            return 0.32
-        }
-        return 0.10
+        return Color(red: 248 / 255, green: 247 / 255, blue: 242 / 255)
     }
 
     private var activeProject: SolirChromeProject? {
@@ -382,9 +378,7 @@ struct SolirMacChromeComposerView: View {
             }
             .padding(5)
             .frame(maxWidth: 700)
-            .clipShape(outerShape)
-            .glassEffect(.regular.interactive().tint(composerTint), in: outerShape)
-            .shadow(color: .black.opacity(outerShadowOpacity), radius: 18, y: 6)
+            .glassEffect(.regular.interactive(), in: outerShape)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { nextCardHeight in

@@ -1,4 +1,9 @@
-import type { BrowserPartitionMode, BrowserSlotTab } from "../state/store";
+import type {
+  BrowserBoundsRect,
+  BrowserPartitionMode,
+  BrowserSlotTab,
+  ChromeProfileInfo,
+} from "../state/store";
 
 export interface BrowserSlotBridge {
   invoke(request: Record<string, unknown>): Promise<unknown>;
@@ -13,11 +18,19 @@ interface ElectronWindowWithBrowser {
   };
 }
 
+export interface ParsedCookieImportResult {
+  readonly importedCount: number;
+  readonly skippedCount: number;
+  readonly domainsCount: number;
+}
+
 export interface ParsedBrowserResponse {
   readonly ok: boolean;
   readonly error?: string;
   readonly tabs?: readonly BrowserSlotTab[];
   readonly activeTabId?: string | null;
+  readonly profiles?: readonly ChromeProfileInfo[];
+  readonly cookieImport?: ParsedCookieImportResult;
 }
 
 export type ParsedBrowserEvent =
@@ -38,6 +51,16 @@ export type ParsedBrowserEvent =
       readonly tabId: string;
       readonly url: string;
       readonly reason: string;
+    }
+  | {
+      readonly type: "annotationPicked";
+      readonly tabId: string;
+      readonly url: string;
+      readonly selector: string;
+      readonly tagName: string;
+      readonly textExcerpt: string;
+      readonly rect: BrowserBoundsRect;
+      readonly thumbnailDataUrl?: string;
     };
 
 const EMPTY_TAB_BASE: Omit<BrowserSlotTab, "tabId" | "mode"> = {
@@ -118,6 +141,37 @@ function parseTabList(
   return out;
 }
 
+function readFiniteNum(obj: Record<string, unknown>, key: string, fallback = 0): number {
+  const val = obj[key];
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  return fallback;
+}
+
+function parseChromeProfiles(raw: unknown): ChromeProfileInfo[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: ChromeProfileInfo[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const id = readString(item, "id").trim();
+    if (!id) continue;
+    const name = readString(item, "name").trim() || id;
+    const rawEmail = readString(item, "email").trim();
+    let email: string | undefined;
+    if (rawEmail) email = rawEmail;
+    out.push({ id, name, email });
+  }
+  return out;
+}
+
+function parseCookieImport(raw: unknown): ParsedCookieImportResult | undefined {
+  if (!isRecord(raw)) return undefined;
+  return {
+    importedCount: Math.max(0, Math.round(readFiniteNum(raw, "importedCount"))),
+    skippedCount: Math.max(0, Math.round(readFiniteNum(raw, "skippedCount"))),
+    domainsCount: Math.max(0, Math.round(readFiniteNum(raw, "domainsCount"))),
+  };
+}
+
 export function parseBrowserBridgeResponse(
   raw: unknown,
   existingTabs: readonly BrowserSlotTab[]
@@ -127,50 +181,76 @@ export function parseBrowserBridgeResponse(
   let error: string | undefined;
   if (typeof raw.error === "string") error = raw.error;
   let tabs: BrowserSlotTab[] | undefined;
-  if (Array.isArray(raw.tabs)) {
-    tabs = parseTabList(raw.tabs, existingTabs);
-  }
+  if (Array.isArray(raw.tabs)) tabs = parseTabList(raw.tabs, existingTabs);
   let activeTabId: string | null | undefined;
-  if (raw.activeTabId === null || typeof raw.activeTabId === "string") {
+  if (raw.activeTabId === null || typeof raw.activeTabId === "string")
     activeTabId = raw.activeTabId;
-  }
-  return { ok, error, tabs, activeTabId };
+  return {
+    ok,
+    error,
+    tabs,
+    activeTabId,
+    profiles: parseChromeProfiles(raw.profiles),
+    cookieImport: parseCookieImport(raw.cookieImport),
+  };
 }
+
+function parseAnnotationPickedEvent(
+  tabId: string,
+  raw: Record<string, unknown>
+): ParsedBrowserEvent | null {
+  const selector = readString(raw, "selector").trim();
+  const url = readString(raw, "url").trim();
+  if (!selector || !url || !isRecord(raw.rect)) return null;
+  const thumb = readString(raw, "thumbnailDataUrl").trim();
+  let thumbnailDataUrl: string | undefined;
+  if (thumb) thumbnailDataUrl = thumb;
+  return {
+    type: "annotationPicked",
+    tabId,
+    url,
+    selector,
+    tagName: readString(raw, "tagName", "div").trim().toLowerCase(),
+    textExcerpt: readString(raw, "textExcerpt").trim(),
+    rect: {
+      x: Math.round(readFiniteNum(raw.rect, "x")),
+      y: Math.round(readFiniteNum(raw.rect, "y")),
+      width: Math.max(1, Math.round(readFiniteNum(raw.rect, "width", 1))),
+      height: Math.max(1, Math.round(readFiniteNum(raw.rect, "height", 1))),
+    },
+    thumbnailDataUrl,
+  };
+}
+
+const BROWSER_EVENT_PARSERS: Readonly<
+  Record<string, (tabId: string, raw: Record<string, unknown>) => ParsedBrowserEvent | null>
+> = {
+  navigation: (tabId, raw) => ({
+    type: "navigation",
+    tabId,
+    url: readString(raw, "url"),
+    canGoBack: readBoolean(raw, "canGoBack"),
+    canGoForward: readBoolean(raw, "canGoForward"),
+    isLoading: readBoolean(raw, "isLoading"),
+  }),
+  title: (tabId, raw) => ({ type: "title", tabId, title: readString(raw, "title") }),
+  suspended: (tabId, raw) => ({ type: "suspended", tabId, lastUrl: readString(raw, "lastUrl") }),
+  restored: (tabId, raw) => ({ type: "restored", tabId, url: readString(raw, "url") }),
+  agentState: (tabId, raw) => ({ type: "agentState", tabId, active: readBoolean(raw, "active") }),
+  annotationPicked: parseAnnotationPickedEvent,
+  blocked: (tabId, raw) => ({
+    type: "blocked",
+    tabId,
+    url: readString(raw, "url"),
+    reason: readString(raw, "reason", "Navigation blocked"),
+  }),
+};
 
 export function parseBrowserBridgeEvent(raw: unknown): ParsedBrowserEvent | null {
   if (!isRecord(raw) || typeof raw.type !== "string" || typeof raw.tabId !== "string") {
     return null;
   }
-  const tabId = raw.tabId;
-  if (raw.type === "navigation") {
-    return {
-      type: "navigation",
-      tabId,
-      url: readString(raw, "url"),
-      canGoBack: readBoolean(raw, "canGoBack"),
-      canGoForward: readBoolean(raw, "canGoForward"),
-      isLoading: readBoolean(raw, "isLoading"),
-    };
-  }
-  if (raw.type === "title") {
-    return { type: "title", tabId, title: readString(raw, "title") };
-  }
-  if (raw.type === "suspended") {
-    return { type: "suspended", tabId, lastUrl: readString(raw, "lastUrl") };
-  }
-  if (raw.type === "restored") {
-    return { type: "restored", tabId, url: readString(raw, "url") };
-  }
-  if (raw.type === "agentState") {
-    return { type: "agentState", tabId, active: readBoolean(raw, "active") };
-  }
-  if (raw.type === "blocked") {
-    return {
-      type: "blocked",
-      tabId,
-      url: readString(raw, "url"),
-      reason: readString(raw, "reason", "Navigation blocked"),
-    };
-  }
-  return null;
+  const parser = BROWSER_EVENT_PARSERS[raw.type];
+  if (!parser) return null;
+  return parser(raw.tabId, raw);
 }

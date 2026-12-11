@@ -1,6 +1,6 @@
 {
   "bundledSeq": 1,
-  "schemaHash": "8048e8de7125b7ae",
+  "schemaHash": "b1736f594d55b478",
   "keys": [
     "nav.chat",
     "nav.automation",
@@ -183,6 +183,11 @@
     "quickMenu.approvals",
     "quickMenu.plugins",
     "quickMenu.threads",
-    "quickMenu.pendingApprovals"
+    "quickMenu.pendingApprovals",
+    "review.annotationsSection",
+    "review.noAnnotations",
+    "review.sendAnnotationsBatch",
+    "review.clearAnnotations",
+    "review.annotationNoComment"
   ]
 }
