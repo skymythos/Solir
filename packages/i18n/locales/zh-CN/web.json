@@ -508,5 +508,13 @@
   "files.readError": "无法读取文件",
   "files.emptyFile": "文件内容为空",
   "files.copyAria": "复制文件内容",
-  "files.linesCount": "{{count}} 行"
+  "files.linesCount": "{{count}} 行",
+  "projectTabs.mainSession": "主会话",
+  "projectTabs.tasksOverview": "任务总览",
+  "projectTabs.newThread": "新建线程",
+  "projectTabs.emptyThreads": "暂无子线程。可在主会话中调度派发，或点击 + 创建独立 Git Worktree 线程。",
+  "projectTabs.openThread": "打开",
+  "projectTabs.closeTabAria": "关闭线程标签",
+  "projectTabs.statusRunning": "运行中",
+  "projectTabs.statusDone": "已完成"
 }

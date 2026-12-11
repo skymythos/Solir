@@ -310,6 +310,20 @@ struct SolirNativeComposerDock: View {
         return registry.projection.projects.first(where: { $0.id == activeId })
     }
 
+    private var activeSession: SolirSessionProjection? {
+        guard !registry.projection.activeSessionId.isEmpty else {
+            return nil
+        }
+        return registry.projection.sessions.first(where: { $0.id == registry.projection.activeSessionId })
+    }
+
+    private func activeBranchDisplay(for project: SolirProjectProjection) -> String {
+        if let sessBranch = activeSession?.branch, !sessBranch.isEmpty {
+            return sessBranch
+        }
+        return project.branch
+    }
+
     private func projectDirs(for project: SolirProjectProjection) -> [String] {
         if let dirs = project.dirs, !dirs.isEmpty {
             return dirs
@@ -1075,7 +1089,7 @@ struct SolirNativeComposerDock: View {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.triangle.branch")
                             .font(.system(size: 10.5, weight: .medium))
-                        Text(proj.branch)
+                        Text(activeBranchDisplay(for: proj))
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .lineLimit(1)
                         if dirs.count > 1 {

@@ -158,7 +158,7 @@ export function SolirWorkspace() {
           {toastMessage && (
             <output
               aria-live="polite"
-              style={{ top: "calc(var(--solir-safe-top, 60px) + 10px)" }}
+              style={{ bottom: "calc(var(--solir-safe-bottom, 96px) + 12px)" }}
               className="pointer-events-none absolute left-1/2 z-40 -translate-x-1/2"
             >
               <div className="solir-glass-surface rounded-full px-3.5 py-1.5 text-xs font-medium text-foreground">

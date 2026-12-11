@@ -26,7 +26,7 @@ func TestINV12ZeroIntrusionThirdPartyAgentHomes(t *testing.T) {
 		t.Cleanup(func() { _ = os.Chmod(p, 0o755) })
 	}
 
-	for _, cli := range []string{"claude", "codex", "gemini", "grok"} {
+	for _, cli := range []string{"claude", "codex", "agy", "gemini", "grok"} {
 		prep, err := PrepareEphemeralRun(AgentRunSpec{
 			RunID:     "run-" + cli + "-001",
 			SolirHome: solirHome,
@@ -41,6 +41,9 @@ func TestINV12ZeroIntrusionThirdPartyAgentHomes(t *testing.T) {
 		}
 		if !strings.HasPrefix(prep.RunDir, solirHome) {
 			t.Fatalf("run dir %q escaped solirHome %q", prep.RunDir, solirHome)
+		}
+		if cli == "agy" && prep.EnvOverlay["SOLIR_MCP_CONFIG"] != prep.MCPPath {
+			t.Fatalf("expected SOLIR_MCP_CONFIG for agy, got %+v", prep.EnvOverlay)
 		}
 	}
 

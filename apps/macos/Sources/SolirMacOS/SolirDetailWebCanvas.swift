@@ -379,10 +379,12 @@ struct SolirDetailWebCanvas: NSViewRepresentable {
           var apply = function() {
             var root = document.documentElement;
             if (!root) return;
-            root.style.setProperty('--solir-safe-top', '0px');
-            root.style.setProperty('--solir-safe-left', '0px');
-            root.style.setProperty('--solir-safe-right', '0px');
-            root.style.setProperty('--solir-safe-bottom', '0px');
+            if (!root.style.getPropertyValue('--solir-safe-top')) {
+              root.style.setProperty('--solir-safe-top', '60px');
+              root.style.setProperty('--solir-safe-left', '266px');
+              root.style.setProperty('--solir-safe-right', '0px');
+              root.style.setProperty('--solir-safe-bottom', '132px');
+            }
           };
           apply();
           document.addEventListener('DOMContentLoaded', apply);

@@ -243,7 +243,7 @@ const BLOCK_RENDERERS: {
   paragraph: (blk, key) => (
     <p
       key={key}
-      className="my-1.5 whitespace-pre-wrap text-[14.5px] leading-[1.72] text-foreground"
+      className="my-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[14.5px] leading-[1.72] text-foreground"
     >
       <InlineText text={blk.text} />
     </p>
@@ -258,7 +258,7 @@ function renderMarkdownBlock(blk: MarkdownBlock, key: number): ReactNode {
 export function MarkdownContent({ content }: { content: string }) {
   const blocks = parseMarkdownBlocks(content);
   return (
-    <div className="w-full min-w-0 max-w-full space-y-1">
+    <div className="w-full min-w-0 max-w-full space-y-1 break-words [overflow-wrap:anywhere]">
       {blocks.map((blk, idx) => renderMarkdownBlock(blk, idx))}
     </div>
   );

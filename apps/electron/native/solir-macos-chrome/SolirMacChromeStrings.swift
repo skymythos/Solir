@@ -65,6 +65,9 @@ struct SolirChromeSession: Codable, Identifiable, Equatable, Sendable {
     let projectId: String?
     let updatedAt: String?
     let pendingApproval: Bool
+    let parentSessionId: String?
+    let worktreeMode: String?
+    let running: Bool?
 }
 
 struct SolirChromeProject: Codable, Identifiable, Equatable, Sendable {
@@ -73,6 +76,7 @@ struct SolirChromeProject: Codable, Identifiable, Equatable, Sendable {
     let dir: String
     let dirs: [String]?
     let branch: String
+    let mainSessionId: String?
     let isGitRepo: Bool?
 }
 

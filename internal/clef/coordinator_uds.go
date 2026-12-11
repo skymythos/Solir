@@ -29,6 +29,8 @@ type coordRunConfig struct {
 	SocketPath   string
 	BinaryPath   string
 	Token        string
+	ProjectID    string
+	SessionID    string
 	SystemPrompt string
 }
 
@@ -250,6 +252,8 @@ func (g *Gateway) prepareCoordinatorForRun(sessionID string) (coordRunConfig, ma
 		SocketPath:   sockPath,
 		BinaryPath:   binPath,
 		Token:        tok,
+		ProjectID:    sess.GetProjectId(),
+		SessionID:    sess.GetId(),
 		SystemPrompt: coordinatorSystemPrompt,
 	}
 	// Pass args as []string so isolation.appendCodexMCPFlags type-asserts cleanly.
@@ -265,4 +269,27 @@ func (g *Gateway) prepareCoordinatorForRun(sessionID string) (coordRunConfig, ma
 		},
 	}
 	return cfg, mcpEntry, nil
+}
+
+func buildCoordinatorPromptForCLI(toolID string, cfg coordRunConfig) string {
+	cli := strings.ToLower(strings.TrimSpace(toolID))
+	if cli == "claude" || cli == "codex" || cfg.BinaryPath == "" || cfg.SocketPath == "" {
+		return cfg.SystemPrompt
+	}
+	return fmt.Sprintf(
+		"%s\n\nSolir Thread Coordinator Bridge (SOLIR_COORDINATOR_TOKEN is already set in env):\n"+
+			"If MCP coordinator tools are not directly attached to your runtime, invoke them via your shell tool:\n"+
+			"%q coordinator-call --socket %q --project-id %q --session-id %q --tool <tool_name> --input '<json>'\n"+
+			"Available <tool_name> values:\n"+
+			"- project_dispatch_thread: {\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"use_worktree\":true,\"wait\":true}\n"+
+			"- project_list_threads: {}\n"+
+			"- project_inspect_thread: {\"thread_id\":\"...\"}\n"+
+			"- project_stop_thread: {\"thread_id\":\"...\"}\n"+
+			"- project_merge_thread: {\"thread_id\":\"...\",\"commit_message\":\"...\",\"cleanup_worktree\":false}",
+		cfg.SystemPrompt,
+		cfg.BinaryPath,
+		cfg.SocketPath,
+		cfg.ProjectID,
+		cfg.SessionID,
+	)
 }

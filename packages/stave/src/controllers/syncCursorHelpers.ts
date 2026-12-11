@@ -124,6 +124,15 @@ function isStaleSessionDelta(state: StaveState, delta: SyncDelta): boolean {
   return seq <= (state.lastSeqBySession[sid] ?? 0);
 }
 
+function isStaleTopicDelta(state: StaveState, topic: number, epoch: number, seq: number): boolean {
+  if (topic <= 0 || seq <= 0) return false;
+  const prev = state.topicCursors[topic];
+  if (!prev) return false;
+  if (epoch < prev.epoch) return true;
+  if (epoch > prev.epoch) return false;
+  return seq <= prev.seq;
+}
+
 export function nextTopicCursorsPatch(
   state: StaveState,
   topic: number,
@@ -145,6 +154,18 @@ export function applySingleDeltaToStore(store: StaveStoreApi, delta: SyncDelta):
   const epoch = Number(delta.epoch);
   const seq = Number(delta.seq);
   store.setState((state) => {
+    if (delta.topic > 0) {
+      if (isStaleTopicDelta(state, delta.topic, epoch, seq)) return state;
+      const reducer = DELTA_REDUCERS[delta.op];
+      if (!reducer) return state;
+      const patch = reducer(state, delta);
+      return {
+        ...state,
+        ...patch,
+        daemonEpoch: Math.max(state.daemonEpoch, epoch),
+        topicCursors: nextTopicCursorsPatch(state, delta.topic, epoch, seq),
+      };
+    }
     if (isStaleSessionDelta(state, delta)) return state;
     const reducer = DELTA_REDUCERS[delta.op];
     if (!reducer) return state;

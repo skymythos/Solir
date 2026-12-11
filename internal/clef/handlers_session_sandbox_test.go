@@ -2,6 +2,9 @@ package clef
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -122,5 +125,117 @@ func TestOpSessionUploadAttachmentStoresInsideSandboxSessionDir(t *testing.T) {
 	wantPrefix := filepath.Join(customRoot, "sessions", "sess-attach-1", "artifacts") + string(filepath.Separator)
 	if len(resolved) != 1 || !strings.HasPrefix(resolved[0], wantPrefix) {
 		t.Fatalf("expected materialized attachment under %q, got %v", wantPrefix, resolved)
+	}
+}
+
+type captureExecDriver struct {
+	sandbox.Driver
+	spec sandbox.ExecSpec
+}
+
+func (d *captureExecDriver) Prepare(_ context.Context, spec sandbox.ExecSpec) (*sandbox.PreparedCmd, error) {
+	d.spec = spec
+	return nil, errors.New("captured prepare spec")
+}
+
+func TestRunSandboxedToolPlacesEphemeralConfigInsideSandboxLayoutRoot(t *testing.T) {
+	tempDir := t.TempDir()
+	solirHome := filepath.Join(tempDir, "solir-home")
+	customRoot := filepath.Join(tempDir, "sandbox-root")
+	userHome := filepath.Join(tempDir, "user-home")
+	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
+	if err != nil {
+		t.Fatalf("OpenPolicyStore: %v", err)
+	}
+	if _, err := policy.MoveRoot(customRoot); err != nil {
+		t.Fatalf("MoveRoot: %v", err)
+	}
+	driver := &captureExecDriver{Driver: sandbox.NewDefaultDriver()}
+	binPath := filepath.Join(tempDir, "claude")
+	if err := os.WriteFile(binPath, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	t.Setenv("SOLIR_CLAUDE_BIN", binPath)
+	authMgr, err := auth.Open(solirHome)
+	if err != nil {
+		t.Fatalf("auth.Open: %v", err)
+	}
+	sessions, err := sessionlog.Open(solirHome)
+	if err != nil {
+		t.Fatalf("sessionlog.Open: %v", err)
+	}
+	gw, err := NewGateway(GatewayConfig{
+		SolirHome: solirHome,
+		UserHome:  userHome,
+		Auth:      authMgr,
+		Bus:       bus.NewEventBus(16),
+		Sessions:  sessions,
+		Policy:    policy,
+		Driver:    driver,
+	})
+	if err != nil {
+		t.Fatalf("NewGateway: %v", err)
+	}
+	defer func() { _ = gw.Close() }()
+
+	gw.stateMu.Lock()
+	gw.projectsMeta["proj-1"] = &clefpb.Project{Id: "proj-1", Name: "LoopForge", Dir: tempDir, CoordinatorTool: "claude"}
+	gw.sessionsMeta["sess-main-1"] = &clefpb.Session{
+		Id: "sess-main-1", ProjectId: "proj-1", WorktreeMode: "direct", ToolId: "claude",
+	}
+	gw.stateMu.Unlock()
+
+	if _, err := gw.runSandboxedTool(context.Background(), "sess-main-1", "run-ephemeral-1", "claude", "hello", &clefpb.SendPromptRequest{}); err == nil || !strings.Contains(err.Error(), "captured prepare spec") {
+		t.Fatalf("expected captured prepare error, got %v", err)
+	}
+	ephemeralDir := driver.spec.Env["SOLIR_EPHEMERAL_RUN_DIR"]
+	wantDir := filepath.Join(customRoot, "runs", "run-ephemeral-1", "ephemeral")
+	if ephemeralDir != wantDir {
+		t.Fatalf("expected ephemeral dir inside sandbox root %q, got %q", wantDir, ephemeralDir)
+	}
+	if _, err := os.Stat(filepath.Join(wantDir, "settings.json")); err != nil {
+		t.Fatalf("expected settings.json in %q: %v", wantDir, err)
+	}
+}
+
+func TestLoadPersistedStateBackfillsLegacyProjectMainSession(t *testing.T) {
+	solirHome := t.TempDir()
+	metaDir := filepath.Join(solirHome, "meta")
+	if err := os.MkdirAll(metaDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	raw, err := json.Marshal(persistedGatewayState{
+		Projects: []persistedProjectRecord{
+			{ID: "proj-legacy", Name: "LoopForge", Dir: "/tmp/loopforge", Branch: "main", CoordinatorTool: "agy"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(metaDir, "gateway_state.json"), raw, 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	authMgr, err := auth.Open(solirHome)
+	if err != nil {
+		t.Fatalf("auth.Open: %v", err)
+	}
+	gw, err := NewGateway(GatewayConfig{
+		SolirHome: solirHome,
+		UserHome:  solirHome,
+		Auth:      authMgr,
+		Bus:       bus.NewEventBus(16),
+	})
+	if err != nil {
+		t.Fatalf("NewGateway: %v", err)
+	}
+	defer func() { _ = gw.Close() }()
+
+	proj := gw.projectSnapshot("proj-legacy")
+	if proj == nil || proj.GetMainSessionId() == "" {
+		t.Fatalf("expected backfilled MainSessionId, got %+v", proj)
+	}
+	sess := gw.sessionSnapshot(proj.GetMainSessionId())
+	if !isProjectMainChatSession(sess) {
+		t.Fatalf("expected backfilled session to satisfy isProjectMainChatSession, got %+v", sess)
 	}
 }

@@ -28,10 +28,17 @@ function resolveEmptyHeading(
   return `${t("empty.readyInPrefix")} ${projectName}`;
 }
 
-function WorkspaceContextPill({ activeProject }: { activeProject?: WorkspaceProject }) {
+function WorkspaceContextPill({
+  activeProject,
+  activeBranch,
+}: {
+  activeProject?: WorkspaceProject;
+  activeBranch?: string;
+}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const extraDirsCount = activeProject?.dirs?.length ?? 1;
+  const branchLabel = activeBranch || activeProject?.branch || "";
 
   return (
     <button
@@ -44,7 +51,7 @@ function WorkspaceContextPill({ activeProject }: { activeProject?: WorkspaceProj
           <FolderGit2 className="size-3.5 text-foreground/75" />
           <span className="font-medium text-foreground">{activeProject.name}</span>
           <span className="text-border-strong">/</span>
-          <span className="font-mono text-[11px]">{activeProject.branch}</span>
+          <span className="font-mono text-[11px]">{branchLabel}</span>
           {extraDirsCount > 1 ? (
             <span className="font-mono text-[11px]">
               · {extraDirsCount} {t("empty.dirsUnit")}
@@ -213,7 +220,7 @@ export function ChatEmptyStage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-8 sm:px-8">
       <div className="mx-auto my-auto flex w-full max-w-[540px] flex-col items-center text-center">
-        <WorkspaceContextPill activeProject={activeProject} />
+        <WorkspaceContextPill activeProject={activeProject} activeBranch={activeSession?.branch} />
         <EmptyStageHero
           heading={heading}
           engineLabel={activeCli?.name ?? selectedCli}

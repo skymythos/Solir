@@ -549,7 +549,14 @@ func (g *Gateway) opSessionLoadBlocks(_ context.Context, _ *peerConn, req *clefp
 	if err != nil {
 		return nil, err
 	}
-	return paginateSessionEvents(sid, events, in.GetBeforeSeq(), limit), nil
+	return paginateSessionEvents(sid, events, in.GetBeforeSeq(), limit, g.sessionToolFallback(sid)), nil
+}
+
+func (g *Gateway) sessionToolFallback(sid string) string {
+	if sess := g.sessionSnapshot(sid); sess != nil {
+		return sess.GetToolId()
+	}
+	return ""
 }
 
 type sequencedBlock struct {
@@ -557,7 +564,7 @@ type sequencedBlock struct {
 	block *clefpb.StreamBlock
 }
 
-func paginateSessionEvents(sid string, events []sessionlog.EventEnvelope, beforeSeq int64, limit int) *clefpb.LoadSessionBlocksResponse {
+func paginateSessionEvents(sid string, events []sessionlog.EventEnvelope, beforeSeq int64, limit int, fallbackToolID string) *clefpb.LoadSessionBlocksResponse {
 	var latestSeq int64
 	filtered := make([]sequencedBlock, 0, len(events))
 	for _, ev := range events {
@@ -567,7 +574,7 @@ func paginateSessionEvents(sid string, events []sessionlog.EventEnvelope, before
 		if beforeSeq > 0 && ev.Seq >= beforeSeq {
 			continue
 		}
-		blk, ok := envelopeToStreamBlock(ev)
+		blk, ok := envelopeToStreamBlock(ev, fallbackToolID)
 		if !ok {
 			continue
 		}
@@ -596,7 +603,32 @@ func paginateSessionEvents(sid string, events []sessionlog.EventEnvelope, before
 	}
 }
 
-func envelopeToStreamBlock(ev sessionlog.EventEnvelope) (*clefpb.StreamBlock, bool) {
+func resolveEnvelopeRole(roleStr, evType string) clefpb.StreamBlockRole {
+	if roleStr == "user" || evType == "chat.prompt" {
+		return clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER
+	}
+	if roleStr == "system" {
+		return clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM
+	}
+	return clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT
+}
+
+func unwrapPersistedAssistantContent(role clefpb.StreamBlockRole, kind sessionlog.StreamBlockKind, toolID, content string) string {
+	if role != clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT || kind != sessionlog.BlockText {
+		return content
+	}
+	trimmed := strings.TrimSpace(content)
+	if !strings.HasPrefix(trimmed, "{") {
+		return content
+	}
+	cli := fallbackStr(toolID, "agy")
+	if parsed, ok := parseClaudeStyleJSON(cli, "", trimmed); ok && parsed.Text != "" {
+		return parsed.Text
+	}
+	return content
+}
+
+func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (*clefpb.StreamBlock, bool) {
 	var payload map[string]any
 	if len(ev.Payload) > 0 {
 		if err := json.Unmarshal(ev.Payload, &payload); err != nil {
@@ -606,13 +638,12 @@ func envelopeToStreamBlock(ev sessionlog.EventEnvelope) (*clefpb.StreamBlock, bo
 	content, _ := payload["content"].(string)
 	roleStr, _ := payload["role"].(string)
 	title, _ := payload["title"].(string)
-	role := clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT
-	switch {
-	case roleStr == "user" || ev.Type == "chat.prompt":
-		role = clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER
-	case roleStr == "system":
-		role = clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM
+	toolID, _ := payload["cli"].(string)
+	if toolID == "" {
+		toolID = fallbackToolID
 	}
+	role := resolveEnvelopeRole(roleStr, ev.Type)
+	content = unwrapPersistedAssistantContent(role, ev.BlockKind, toolID, content)
 	id := ev.BlockID
 	if id == "" {
 		id = fmt.Sprintf("blk-seq-%d", ev.Seq)
@@ -626,6 +657,7 @@ func envelopeToStreamBlock(ev sessionlog.EventEnvelope) (*clefpb.StreamBlock, bo
 		SessionId: ev.SessionID,
 		Role:      role,
 		Kind:      sessionBlockKindToPB(ev.BlockKind),
+		ToolId:    toolID,
 		Title:     title,
 		Content:   content,
 		Streaming: false,
@@ -721,7 +753,7 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	if g.cfg.Sessions != nil {
 		if _, _, appendErr := g.cfg.Sessions.Append(sessionlog.AppendInput{
 			SessionID: sessionID, CLI: toolID, Type: "item.completed", BlockID: blockID,
-			BlockKind: sessionlog.BlockText, Payload: map[string]string{"content": scrubbed},
+			BlockKind: sessionlog.BlockText, Payload: map[string]string{"content": scrubbed, "cli": toolID},
 		}); appendErr != nil {
 			slog.Debug("append item.completed failed", "sessionId", sessionID, "err", appendErr)
 		}
@@ -740,7 +772,7 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 }
 
 func (g *Gateway) mergeCoordinatorForRun(
-	sessionID, systemPrompt string,
+	sessionID, toolID, systemPrompt string,
 	mcpServers map[string]any,
 ) (coordRunConfig, string, map[string]any) {
 	coordCfg, coordMCP, coordErr := g.prepareCoordinatorForRun(sessionID)
@@ -754,10 +786,12 @@ func (g *Gateway) mergeCoordinatorForRun(
 		maps.Copy(mcpServers, coordMCP)
 	}
 	if coordCfg.SystemPrompt != "" {
+		promptBlock := buildCoordinatorPromptForCLI(toolID, coordCfg)
+		coordCfg.SystemPrompt = promptBlock
 		if systemPrompt != "" {
-			systemPrompt = coordCfg.SystemPrompt + "\n\n" + systemPrompt
+			systemPrompt = promptBlock + "\n\n" + systemPrompt
 		} else {
-			systemPrompt = coordCfg.SystemPrompt
+			systemPrompt = promptBlock
 		}
 	}
 	return coordCfg, systemPrompt, mcpServers
@@ -774,10 +808,10 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	}
 	ep, baseMCPs := g.prepareComputerUseForRun()
 	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
-	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, systemPrompt, mcpServers)
+	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, toolID, systemPrompt, mcpServers)
 	prep, err := isolation.PrepareEphemeralRun(isolation.AgentRunSpec{
 		RunID:        runID,
-		SolirHome:    g.cfg.SolirHome,
+		SolirHome:    layout.Root,
 		CLI:          toolID,
 		MCPServers:   mcpServers,
 		SystemPrompt: systemPrompt,

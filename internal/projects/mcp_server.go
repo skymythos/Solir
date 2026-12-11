@@ -63,6 +63,50 @@ func RunCoordinatorMCPServer(ctx context.Context, bridgeURL, bridgeToken string,
 	}, stdin, stdout)
 }
 
+func normalizedToolJSONInput(raw []byte) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return json.RawMessage("{}"), nil
+	}
+	if !json.Valid(trimmed) {
+		return nil, errors.New("tool input must be valid JSON")
+	}
+	return json.RawMessage(trimmed), nil
+}
+
+func InvokeCoordinatorTool(ctx context.Context, cfg CoordinatorMCPConfig, toolName string, rawInput []byte, stdout io.Writer) error {
+	name := strings.TrimSpace(toolName)
+	if name == "" {
+		return errors.New("tool name is required")
+	}
+	creds, err := resolveCoordinatorMCPConfig(cfg)
+	if err != nil {
+		return err
+	}
+	args, err := normalizedToolJSONInput(rawInput)
+	if err != nil {
+		return err
+	}
+	httpClient := newCoordinatorHTTPClient(creds)
+	callID := fmt.Sprintf("cli-%d", time.Now().UnixNano())
+	toolRes, err := callBridgeTool(ctx, httpClient, creds, callID, name, args)
+	if err != nil {
+		return err
+	}
+	lines := make([]string, 0, len(toolRes.Content))
+	for _, block := range toolRes.Content {
+		if block.Text != "" {
+			lines = append(lines, block.Text)
+		}
+	}
+	if len(lines) == 0 {
+		_, err = fmt.Fprintln(stdout, "{}")
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, strings.Join(lines, "\n"))
+	return err
+}
+
 // RunCoordinatorMCPServerWithConfig runs the stdio MCP JSON-RPC 2.0 server over UDS (preferred) or HTTP bridge URL,
 // dispatching tools/call requests concurrently with bounded worker parallelism.
 func RunCoordinatorMCPServerWithConfig(ctx context.Context, cfg CoordinatorMCPConfig, stdin io.Reader, stdout io.Writer) error {
