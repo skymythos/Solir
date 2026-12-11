@@ -16,11 +16,8 @@ export const SOLIR_IPC_CHANNELS = {
   BROWSER_EVENT: "solir:browser:event",
   HOST_EVENT: "solir:host:event",
   CONTEXT_MENU: "solir:host:context-menu",
-  CHROME_HAS_NATIVE: "solir:chrome:has-native",
-  CHROME_UPDATE_PROJECTION: "solir:chrome:update-projection",
-  CHROME_INTENT: "solir:chrome:intent",
-  CHROME_DETAIL_BOUNDS: "solir:chrome:detail-bounds",
-  CHROME_GET_DETAIL_BOUNDS: "solir:chrome:get-detail-bounds",
+  GLASS_HAS_NATIVE: "solir:glass:has-native",
+  GLASS_SET_REGIONS: "solir:glass:set-regions",
 } as const;
 
 export type ElectronHostPlatform = "macos" | "windows" | "linux";
@@ -37,6 +34,15 @@ export interface DetailBounds {
   readonly height: number;
   readonly topInset?: number;
   readonly bottomInset?: number;
+}
+
+export interface GlassRegionRect {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly cornerRadius: number;
 }
 
 export type HostMenuAction =
@@ -74,7 +80,7 @@ export interface NativeContextMenuItem {
 export interface SolirElectronBridge {
   readonly host: "electron";
   readonly platform: ElectronHostPlatform;
-  readonly hasNativeChrome: boolean;
+  readonly hasNativeGlass: boolean;
   readonly link: {
     send(frame: ArrayBuffer): Promise<void>;
     onFrame(cb: (frame: ArrayBuffer) => void): () => void;
@@ -96,9 +102,7 @@ export interface SolirElectronBridge {
     onEvent(cb: (event: HostSurfaceEvent) => void): () => void;
     showContextMenu(items: readonly NativeContextMenuItem[]): Promise<string | null>;
   };
-  readonly component: {
-    updateProjection(json: string): Promise<void>;
-    onIntent(cb: (intent: Record<string, unknown>) => void): () => void;
-    onDetailBounds(cb: (bounds: DetailBounds) => void): () => void;
+  readonly glass: {
+    setRegions(regions: readonly GlassRegionRect[]): void;
   };
 }

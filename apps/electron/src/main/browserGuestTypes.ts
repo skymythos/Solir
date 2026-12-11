@@ -37,6 +37,7 @@ export interface BrowserGuestHandle {
   setBounds(bounds: BrowserBounds): void;
   attach(): void;
   detach(): void;
+  captureSnapshot?(): Promise<string | null>;
   setAnnotationMode?(enabled: boolean): Promise<void>;
   syncAnnotationPins?(pins: readonly BrowserAnnotationPin[]): Promise<void>;
   destroy(clearStorage: boolean): Promise<void>;
@@ -141,6 +142,36 @@ export function findLruEvictionCandidate(
     if (victim === null || tab.lastUsedSeq < victim.lastUsedSeq) victim = tab;
   }
   return victim;
+}
+
+export interface CreateTabRecordInput {
+  readonly tabId: string;
+  readonly mode: BrowserTabMode;
+  readonly partition: string;
+  readonly normalizedUrl: string;
+  readonly seq: number;
+  readonly allowedHosts: readonly string[];
+}
+
+export function createTabRecord(input: CreateTabRecordInput): BrowserTabRecord {
+  return {
+    tabId: input.tabId,
+    mode: input.mode,
+    partition: input.partition,
+    lastUrl: input.normalizedUrl,
+    title: input.normalizedUrl,
+    lastUsedSeq: input.seq,
+    agentActive: false,
+    allowedHosts: input.allowedHosts,
+    guest: null,
+  };
+}
+
+export async function captureTabSnapshotIfLive(
+  record: BrowserTabRecord | undefined
+): Promise<string | null> {
+  if (!record || record.guest === null || !record.guest.captureSnapshot) return null;
+  return record.guest.captureSnapshot().catch(() => null);
 }
 
 export function buildBrowserTabListResponse(

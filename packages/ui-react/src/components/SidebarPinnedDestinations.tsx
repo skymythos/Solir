@@ -23,9 +23,9 @@ const DESTINATION_META: Readonly<
 
 function destButtonClass(isActive: boolean): string {
   if (isActive) {
-    return "bg-accent text-foreground font-medium";
+    return "bg-foreground/[0.07] text-foreground font-medium";
   }
-  return "text-muted-foreground hover:bg-secondary/80 hover:text-foreground";
+  return "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground";
 }
 
 function ariaCurrentFor(isActive: boolean): "page" | undefined {

@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createObjectGraph } from "@solir/stave";
 import { attachElectronHostSurface } from "./electronHostSurface";
 import {
   createElectronNativeModules,
   isElectronNativeHost,
   type ElectronBridgeSurface,
-  type ElectronDetailBounds,
+  type ElectronGlassRegion,
 } from "./electronNativeModules";
 import { attachNativeComponentBridge, createHostComponentRegistry } from "./nativeComponentBridge";
 import { createWebViewDomHelpers } from "./webviewDomHelpers";
@@ -25,12 +25,9 @@ function resetElectronWindow() {
   delete document.documentElement.dataset.solirPlatform;
   delete document.documentElement.dataset.solirImmersive;
   delete document.documentElement.dataset.solirNativeChrome;
+  delete document.documentElement.dataset.solirNativeGlass;
   delete document.documentElement.dataset.solirSystemTheme;
   document.documentElement.style.removeProperty("--solir-accent-color");
-  document.documentElement.style.removeProperty("--solir-detail-x");
-  document.documentElement.style.removeProperty("--solir-detail-y");
-  document.documentElement.style.removeProperty("--solir-detail-w");
-  document.documentElement.style.removeProperty("--solir-detail-h");
 }
 
 afterEach(() => {
@@ -138,6 +135,7 @@ describe("Electron Canvas Bootstrap & Host Surface", () => {
     expect(document.documentElement.dataset.solirHost).toBe("electron");
     expect(document.documentElement.dataset.solirPlatform).toBe("macos");
     expect(document.documentElement.dataset.solirImmersive).toBe("macos");
+    expect(document.documentElement.dataset.solirNativeGlass).toBeUndefined();
 
     const emitHostEvent = (ev: Record<string, unknown>) => {
       for (const cb of hostEventListeners) cb(ev);
@@ -159,16 +157,13 @@ describe("Electron Canvas Bootstrap & Host Surface", () => {
     graph.dispose();
   });
 
-  it("activates native chrome registration, 16ms coalesced projections, intents, and detailBounds CSS vars", async () => {
-    vi.useFakeTimers();
-    const pushedProjections: string[] = [];
-    const intentListeners = new Set<(intent: Record<string, unknown>) => void>();
-    const boundsListeners = new Set<(bounds: ElectronDetailBounds) => void>();
+  it("enables single-DOM behind-DOM macOS native glass without hijacking React component slots", () => {
+    const pushedRegions: Array<readonly ElectronGlassRegion[]> = [];
 
     const bridge: ElectronBridgeSurface = {
       host: "electron",
       platform: "macos",
-      hasNativeChrome: true,
+      hasNativeGlass: true,
       link: {
         async send() {},
         onFrame() {
@@ -208,22 +203,9 @@ describe("Electron Canvas Bootstrap & Host Surface", () => {
           return null;
         },
       },
-      component: {
-        async updateProjection(json) {
-          pushedProjections.push(json);
-        },
-        onIntent(cb) {
-          intentListeners.add(cb);
-          return () => {
-            intentListeners.delete(cb);
-          };
-        },
-        onDetailBounds(cb) {
-          boundsListeners.add(cb);
-          cb({ x: 266, y: 52, width: 1114, height: 828 });
-          return () => {
-            boundsListeners.delete(cb);
-          };
+      glass: {
+        setRegions(regions) {
+          pushedRegions.push(regions);
         },
       },
     };
@@ -233,14 +215,10 @@ describe("Electron Canvas Bootstrap & Host Surface", () => {
     win.solirElectronBridge = bridge;
 
     const registry = createHostComponentRegistry();
-    expect(win.solirRegisteredComponents).toEqual([
-      "solir.sidebar",
-      "solir.toolbar",
-      "solir.composer",
-    ]);
-    expect(registry.has("solir.sidebar")).toBe(true);
-    expect(registry.has("solir.toolbar")).toBe(true);
-    expect(registry.has("solir.composer")).toBe(true);
+    expect(registry.registeredIds.size).toBe(0);
+    expect(registry.has("solir.sidebar")).toBe(false);
+    expect(registry.has("solir.toolbar")).toBe(false);
+    expect(registry.has("solir.composer")).toBe(false);
 
     const native = createElectronNativeModules(createWebViewDomHelpers());
     expect(native).not.toBeNull();
@@ -258,44 +236,24 @@ describe("Electron Canvas Bootstrap & Host Surface", () => {
         prefersReducedMotion: false,
         viewportClass: "wide",
       },
+      ptyBridge: bridge.pty,
+      browserBridge: bridge.browser,
     });
 
-    const detachBridge = attachNativeComponentBridge(graph, registry);
     const detachSurface = attachElectronHostSurface(graph);
+    const detachBridge = attachNativeComponentBridge(graph, registry);
 
-    expect(document.documentElement.dataset.solirNativeChrome).toBe("macos");
-    expect(document.documentElement.style.getPropertyValue("--solir-detail-x")).toBe("266px");
-    expect(document.documentElement.style.getPropertyValue("--solir-detail-y")).toBe("52px");
-    expect(document.documentElement.style.getPropertyValue("--solir-detail-w")).toBe("1114px");
-    expect(document.documentElement.style.getPropertyValue("--solir-detail-h")).toBe("828px");
-    expect(pushedProjections).toHaveLength(1);
+    expect(document.documentElement.dataset.solirNativeGlass).toBe("macos");
+    expect(document.documentElement.dataset.solirNativeChrome).toBeUndefined();
+    expect(document.documentElement.dataset.solirImmersive).toBe("macos");
 
-    for (const cb of intentListeners) {
-      cb({ kind: "nav.setTab", tab: "automation" });
-      cb({ kind: "ade.setMode", mode: "chat" });
-    }
-    expect(graph.getState().activeTab).toBe("automation");
-    expect(graph.getState().adeMode).toBe("chat");
-    expect(pushedProjections).toHaveLength(1);
+    bridge.glass?.setRegions([
+      { id: "sidebar", x: 10, y: 10, width: 244, height: 860, cornerRadius: 20 },
+    ]);
+    expect(pushedRegions).toHaveLength(1);
 
-    vi.advanceTimersByTime(16);
-    expect(pushedProjections).toHaveLength(2);
-    const latest = JSON.parse(pushedProjections[1] ?? "{}") as {
-      activeTab?: string;
-      adeMode?: string;
-    };
-    expect(latest.activeTab).toBe("automation");
-    expect(latest.adeMode).toBe("chat");
-
-    for (const cb of boundsListeners) {
-      cb({ x: 0, y: 52, width: 1380, height: 828 });
-    }
-    expect(document.documentElement.style.getPropertyValue("--solir-detail-x")).toBe("0px");
-    expect(document.documentElement.style.getPropertyValue("--solir-detail-w")).toBe("1380px");
-
-    detachSurface();
     detachBridge();
+    detachSurface();
     graph.dispose();
-    vi.useRealTimers();
   });
 });

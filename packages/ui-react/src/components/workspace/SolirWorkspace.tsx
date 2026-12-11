@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { PrimaryTab } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { attachAdeShortcuts } from "../../lib/adeShortcuts";
+import { attachNativeGlassRegion } from "../../lib/macosGlassRegions";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { ApprovalSecurityDialog } from "../dialogs/ApprovalSecurityDialog";
@@ -98,7 +99,7 @@ function RightWorkbenchRegion() {
 
 function sidebarWidthClass(reviewRailOpen: boolean): string {
   if (reviewRailOpen) return "w-[312px]";
-  return "w-[264px]";
+  return "w-[244px]";
 }
 
 export function SolirWorkspace() {
@@ -127,13 +128,15 @@ export function SolirWorkspace() {
   let desktopSidebarNode: ReactNode = null;
   if (sidebarOpenDesktop) {
     desktopSidebarNode = (
-      <aside
-        className={`solir-rail-surface hidden h-full shrink-0 border-r border-border transition-[width] duration-200 lg:block ${sidebarWidthClass(reviewRailOpen)}`}
-      >
-        <div className="h-full overflow-hidden">
+      <div className="hidden h-full shrink-0 py-2.5 pr-2 pl-2.5 lg:block">
+        <aside
+          ref={(el) => attachNativeGlassRegion(el, "sidebar", 20)}
+          data-testid="solir-floating-sidebar"
+          className={`solir-floating-glass-sidebar h-full overflow-hidden rounded-[20px] transition-[width] duration-200 ${sidebarWidthClass(reviewRailOpen)}`}
+        >
           <SidebarContent />
-        </div>
-      </aside>
+        </aside>
+      </div>
     );
   }
 
@@ -142,7 +145,7 @@ export function SolirWorkspace() {
       <div
         ref={attachRootShortcuts}
         data-layout-mode={layoutMode}
-        className="solir-canvas-solid solir-ambient-backdrop flex h-dvh w-full overflow-hidden text-foreground"
+        className="solir-workspace-shell solir-ambient-backdrop flex h-dvh w-full overflow-hidden text-foreground"
       >
         <NativeComponentSlot id="solir.sidebar" mode="region" fallback={desktopSidebarNode} />
 
@@ -166,7 +169,7 @@ export function SolirWorkspace() {
         )}
 
         {!isFullWorkbenchActive && (
-          <main className="solir-main-safe-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          <main className="solir-main-safe-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
             <NativeComponentSlot id="solir.toolbar" mode="region" fallback={<TopGlassBar />} />
             {PRIMARY_VIEW_RENDERERS[activeTab]()}
             {toastMessage && (

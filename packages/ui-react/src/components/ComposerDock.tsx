@@ -2,7 +2,6 @@ import { useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } fro
 import type { MCPServerInfo, SkillInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { LiquidGlassSurface } from "../primitives/LiquidGlassSurface";
 import { Textarea } from "./ui/primitives";
 import { ComposerContextStrip } from "./ComposerContextStrip";
 import { AttachmentPills } from "./ComposerControls";
@@ -149,9 +148,9 @@ export function ComposerDock() {
   const c = useComposerController();
 
   return (
-    <div className="pointer-events-none sticky bottom-0 z-20 px-6 pt-2 pb-3 sm:pb-4">
-      <div className="pointer-events-auto mx-auto w-full max-w-[700px]">
-        {c.slashQuery !== null ? (
+    <div className="pointer-events-none sticky bottom-0 z-20 px-4 pt-2 pb-3 sm:px-6 sm:pb-4">
+      <div className="pointer-events-auto mx-auto w-full max-w-[680px]">
+        {c.slashQuery !== null && (
           <ComposerSlashMenu
             query={c.slashQuery}
             items={c.slashItems}
@@ -159,39 +158,39 @@ export function ComposerDock() {
             onSelect={c.selectSlashEntry}
             onDismiss={c.dismissSlash}
           />
-        ) : null}
-        <LiquidGlassSurface cornerRadius={22} blur={5} tint={0.78} contentClassName="p-1.5">
-          <ComposerContextStrip />
-          <div className="rounded-[17px] border border-border/75 bg-card/55 p-2 sm:p-2.5">
-            <form
-              onSubmit={(e: FormEvent<HTMLFormElement>) => {
-                e.preventDefault();
-                c.submitPrompt();
-              }}
-              className="space-y-2"
-            >
-              <MountedCapabilityPills />
-              <AttachmentPills />
-              <label htmlFor="solir-composer-input" className="sr-only">
-                {t("composer.placeholder")}
-              </label>
-              <Textarea
-                id="solir-composer-input"
-                rows={2}
-                value={c.draft}
-                onChange={(e) => c.onDraftChange(e.target.value)}
-                onKeyDown={c.onKeyDown}
-                onPaste={c.onPaste}
-                placeholder={t("composer.placeholder")}
-                className="max-h-36 min-h-[44px] px-1.5 py-0.5 text-[14px]"
-              />
-              <ComposerToolbar
-                canSend={c.draft.trim().length > 0 && !c.isStreaming}
-                isStreaming={c.isStreaming}
-              />
-            </form>
+        )}
+        <div className="solir-composer-glass rounded-[22px] transition-shadow">
+          <div className="border-b border-foreground/[0.06] px-2 pt-1 pb-0.5">
+            <ComposerContextStrip />
           </div>
-        </LiquidGlassSurface>
+          <form
+            onSubmit={(e: FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              c.submitPrompt();
+            }}
+            className="space-y-1.5 px-3 pt-2 pb-2.5"
+          >
+            <MountedCapabilityPills />
+            <AttachmentPills />
+            <label htmlFor="solir-composer-input" className="sr-only">
+              {t("composer.placeholder")}
+            </label>
+            <Textarea
+              id="solir-composer-input"
+              rows={2}
+              value={c.draft}
+              onChange={(e) => c.onDraftChange(e.target.value)}
+              onKeyDown={c.onKeyDown}
+              onPaste={c.onPaste}
+              placeholder={t("composer.placeholder")}
+              className="max-h-36 min-h-[42px] border-0 bg-transparent px-0.5 py-0.5 text-[14px] shadow-none focus-visible:ring-0"
+            />
+            <ComposerToolbar
+              canSend={c.draft.trim().length > 0 && !c.isStreaming}
+              isStreaming={c.isStreaming}
+            />
+          </form>
+        </div>
       </div>
     </div>
   );

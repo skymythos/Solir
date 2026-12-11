@@ -46,6 +46,7 @@ export type ParsedBrowserEvent =
   | { readonly type: "suspended"; readonly tabId: string; readonly lastUrl: string }
   | { readonly type: "restored"; readonly tabId: string; readonly url: string }
   | { readonly type: "agentState"; readonly tabId: string; readonly active: boolean }
+  | { readonly type: "snapshot"; readonly tabId: string; readonly dataUrl: string | null }
   | {
       readonly type: "blocked";
       readonly tabId: string;
@@ -237,6 +238,13 @@ const BROWSER_EVENT_PARSERS: Readonly<
   suspended: (tabId, raw) => ({ type: "suspended", tabId, lastUrl: readString(raw, "lastUrl") }),
   restored: (tabId, raw) => ({ type: "restored", tabId, url: readString(raw, "url") }),
   agentState: (tabId, raw) => ({ type: "agentState", tabId, active: readBoolean(raw, "active") }),
+  snapshot: (tabId, raw) => {
+    let dataUrl: string | null = null;
+    if (typeof raw.dataUrl === "string" && raw.dataUrl.startsWith("data:image/")) {
+      dataUrl = raw.dataUrl;
+    }
+    return { type: "snapshot", tabId, dataUrl };
+  },
   annotationPicked: parseAnnotationPickedEvent,
   blocked: (tabId, raw) => ({
     type: "blocked",

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "[solir-macos-chrome] Skipping macOS native chrome build on $(uname -s)"
+  echo "[solir-macos-chrome] Skipping macOS native glass backing build on $(uname -s)"
   exit 0
 fi
 
@@ -21,38 +21,18 @@ if [[ ! -f "$NODE_INC/node_api.h" ]]; then
   exit 1
 fi
 
-I18N_GEN="$ROOT_DIR/apps/macos/Sources/SolirMacOS/Generated/SolirI18n.gen.swift"
-BRAND_ICONS="$ROOT_DIR/apps/macos/Sources/SolirMacOS/SolirBrandIcons.swift"
-WINDOW_CHROME="$ROOT_DIR/apps/macos/Sources/SolirMacOS/SolirWindowChrome.swift"
-for required_src in "$I18N_GEN" "$BRAND_ICONS" "$WINDOW_CHROME"; do
-  if [[ ! -f "$required_src" ]]; then
-    echo "[solir-macos-chrome] ERROR: Missing required Swift source at $required_src" >&2
-    exit 1
-  fi
-done
-
 mkdir -p "$OUT_DIR"
 
 swiftc \
   -O \
   -parse-as-library \
   -whole-module-optimization \
-  -module-name SolirMacChrome \
+  -module-name SolirMacGlass \
   -target arm64-apple-macosx26.0 \
   -sdk "$SDK_PATH" \
   -c \
-  "$I18N_GEN" \
-  "$BRAND_ICONS" \
-  "$WINDOW_CHROME" \
-  "$NATIVE_DIR/SolirMacChromeStrings.swift" \
-  "$NATIVE_DIR/SolirMacChromeEffortSlider.swift" \
-  "$NATIVE_DIR/SolirMacChromeSlashPickerView.swift" \
-  "$NATIVE_DIR/SolirMacChromeTopBarView.swift" \
-  "$NATIVE_DIR/SolirMacChromeComposerView.swift" \
-  "$NATIVE_DIR/SolirMacChromeSidebarView.swift" \
-  "$NATIVE_DIR/SolirMacChromeInspectorView.swift" \
-  "$NATIVE_DIR/SolirMacChromeBridge.swift" \
-  -o "$BUILD_TMP/SolirMacChrome.o"
+  "$NATIVE_DIR/SolirMacGlassBacking.swift" \
+  -o "$BUILD_TMP/SolirMacGlass.o"
 
 clang \
   -O2 \
@@ -71,11 +51,11 @@ swiftc \
   -target arm64-apple-macosx26.0 \
   -sdk "$SDK_PATH" \
   -emit-library \
-  "$BUILD_TMP/SolirMacChrome.o" \
+  "$BUILD_TMP/SolirMacGlass.o" \
   "$BUILD_TMP/napi_bridge.o" \
   -o "$OUT_DIR/solir_macos_chrome.node" \
   -framework AppKit \
-  -framework SwiftUI \
+  -framework QuartzCore \
   -framework Foundation \
   -Xlinker -undefined -Xlinker dynamic_lookup
 

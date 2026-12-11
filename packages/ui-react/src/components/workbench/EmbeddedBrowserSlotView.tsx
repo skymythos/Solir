@@ -53,7 +53,7 @@ function BrowserEmptyState() {
   );
 }
 
-function BrowserViewportSlot() {
+function BrowserViewportSlot({ snapshotDataUrl }: { snapshotDataUrl?: string | null }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
 
@@ -62,17 +62,9 @@ function BrowserViewportSlot() {
     let lastBoundsKey = "";
     const reportBounds = () => {
       const rect = el.getBoundingClientRect();
-      const rootEl = el.ownerDocument.getElementById("root");
-      let originX = 0;
-      let originY = 0;
-      if (rootEl) {
-        const rootRect = rootEl.getBoundingClientRect();
-        originX = rootRect.x;
-        originY = rootRect.y;
-      }
       const nextBounds = {
-        x: Math.round(rect.x - originX),
-        y: Math.round(rect.y - originY),
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
         width: Math.round(rect.width),
         height: Math.round(rect.height),
       };
@@ -83,18 +75,14 @@ function BrowserViewportSlot() {
     };
     reportBounds();
     let observer: ResizeObserver | null = null;
-    const rootEl = el.ownerDocument.getElementById("root");
     if (typeof ResizeObserver === "function") {
       observer = new ResizeObserver(reportBounds);
       observer.observe(el);
-      if (rootEl) observer.observe(rootEl);
     }
     window.addEventListener("resize", reportBounds, { passive: true });
-    window.addEventListener("solir:detail-bounds", reportBounds, { passive: true });
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", reportBounds);
-      window.removeEventListener("solir:detail-bounds", reportBounds);
       void dispatch({
         kind: "browser.setBounds",
         bounds: { x: 0, y: 0, width: 0, height: 0 },
@@ -106,9 +94,16 @@ function BrowserViewportSlot() {
     <div
       ref={attachSlot}
       data-testid="solir-browser-viewport-slot"
-      className="flex min-h-[220px] flex-1 items-center justify-center bg-card text-[11px] text-muted-foreground"
+      className="relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-card text-[11px] text-muted-foreground"
     >
-      <span>{t("browser.viewportHint")}</span>
+      {snapshotDataUrl && (
+        <img
+          src={snapshotDataUrl}
+          alt=""
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
+        />
+      )}
+      {!snapshotDataUrl && <span>{t("browser.viewportHint")}</span>}
     </div>
   );
 }
@@ -203,7 +198,7 @@ export function EmbeddedBrowserSlotView() {
       />
 
       {!activeTab && <BrowserEmptyState />}
-      {activeTab && <BrowserViewportSlot />}
+      {activeTab && <BrowserViewportSlot snapshotDataUrl={activeTab.snapshotDataUrl} />}
       <BrowserAnnotationTray />
       <BrowserCookieDialog />
     </div>

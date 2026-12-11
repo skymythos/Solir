@@ -1,5 +1,5 @@
 import { useRef, type ChangeEvent } from "react";
-import { Lock, Paperclip, Sparkles, X } from "lucide-react";
+import { Lock, Paperclip, Plus, Sparkles, X } from "lucide-react";
 import { isSessionCliLocked } from "@solir/stave";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
@@ -75,9 +75,9 @@ export function AttachmentUploadButton() {
         aria-label={t("composer.attachTooltip")}
         title={t("composer.attachTooltip")}
         onClick={() => inputRef.current?.click()}
-        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-card/80 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
       >
-        <Paperclip className="size-3.5" />
+        <Plus className="size-4" />
       </button>
     </>
   );
@@ -130,11 +130,11 @@ function CliSelect() {
       <span
         data-cli-locked="true"
         aria-label={t("composer.selectRuntimeAria")}
-        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-border bg-card/65 px-2.5 text-xs font-medium text-foreground"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-medium text-foreground/85"
       >
         <CliBrandIcon cliId={selectedCli} className="size-3.5 shrink-0" />
-        <span>{activeLabel}</span>
-        <Lock className="size-3 text-muted-foreground" aria-hidden="true" />
+        <span className="max-w-[82px] truncate">{activeLabel}</span>
+        <Lock className="size-2.5 text-muted-foreground/70" aria-hidden="true" />
       </span>
     );
   }
@@ -144,7 +144,10 @@ function CliSelect() {
       value={selectedCli}
       onValueChange={(value) => void dispatch({ kind: "nav.setCli", cli: value })}
     >
-      <SelectTrigger aria-label={t("composer.selectRuntimeAria")} className="h-7 gap-1.5">
+      <SelectTrigger
+        aria-label={t("composer.selectRuntimeAria")}
+        className="h-7 shrink-0 gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-foreground/85 shadow-none hover:bg-foreground/[0.06] [&>span]:truncate"
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -178,9 +181,9 @@ function ModelSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) {
     >
       <SelectTrigger
         aria-label={t("composer.selectModelAria")}
-        className="h-7 max-w-[180px] gap-1.5"
+        className="h-7 min-w-0 max-w-[144px] gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground [&>span]:truncate"
       >
-        <Sparkles className="size-3 shrink-0 text-primary" />
+        <Sparkles className="size-3 shrink-0 opacity-70" />
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -215,7 +218,10 @@ function EffortSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) 
         void dispatch({ kind: "nav.setEffort", effort: unwrapDefaultValue(val) })
       }
     >
-      <SelectTrigger aria-label={t("composer.selectEffortAria")} className="h-7 gap-1">
+      <SelectTrigger
+        aria-label={t("composer.selectEffortAria")}
+        className="h-7 shrink-0 gap-0.5 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground"
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

@@ -18,7 +18,11 @@ import {
   parseNativeInvokeEnvelope,
   parsePtySendEnvelope,
 } from "./ipcParsers";
-import { loadMacOSChromeAddon, MacOSNativeChromeController } from "./macosNativeChrome";
+import {
+  loadMacOSGlassAddon,
+  MacOSGlassBackingController,
+  parseGlassRegions,
+} from "./macosNativeChrome";
 import { installApplicationMenu, popupContextMenu } from "./nativeMenu";
 import { NativeModulesHost } from "./nativeModulesHost";
 import { SecretCustodyVault } from "./secretCustody";
@@ -36,7 +40,7 @@ interface ShellRuntime {
   readonly computerUse: ComputerUseHostManager;
   readonly nativeModules: NativeModulesHost;
   readonly browserManager: BrowserViewManager;
-  readonly macosChrome: MacOSNativeChromeController<BrowserWindow>;
+  readonly macosGlass: MacOSGlassBackingController<BrowserWindow>;
   readonly getMainWindow: () => BrowserWindow | null;
   readonly openWindow: () => void;
   readonly disposeThemeListeners: () => void;
@@ -80,26 +84,17 @@ function registerIpcHandlers(runtime: ShellRuntime): void {
   ipcMain.handle(SOLIR_IPC_CHANNELS.CONTEXT_MENU, async (_event, rawItems) =>
     popupContextMenu(runtime.getMainWindow(), parseContextMenuItems(rawItems))
   );
-  ipcMain.on(SOLIR_IPC_CHANNELS.CHROME_HAS_NATIVE, (event) => {
-    event.returnValue = runtime.macosChrome.isAvailable;
+  ipcMain.on(SOLIR_IPC_CHANNELS.GLASS_HAS_NATIVE, (event) => {
+    event.returnValue = runtime.macosGlass.isAvailable;
   });
-  ipcMain.handle(SOLIR_IPC_CHANNELS.CHROME_UPDATE_PROJECTION, (event, rawJson: unknown) => {
-    if (typeof rawJson !== "string") return;
-    runtime.macosChrome.updateProjection(
-      resolveWindowForEvent(event.sender, runtime.getMainWindow),
-      rawJson
-    );
+  ipcMain.on(SOLIR_IPC_CHANNELS.GLASS_SET_REGIONS, (event, rawRegions: unknown) => {
+    const win = resolveWindowForEvent(event.sender, runtime.getMainWindow);
+    runtime.macosGlass.setGlassRegions(win, parseGlassRegions(rawRegions));
   });
-  ipcMain.handle(SOLIR_IPC_CHANNELS.CHROME_GET_DETAIL_BOUNDS, (event) =>
-    runtime.macosChrome.getDetailBounds(resolveWindowForEvent(event.sender, runtime.getMainWindow))
-  );
 }
 
 function dispatchMenuAction(runtime: ShellRuntime, action: HostMenuAction): void {
-  const win = runtime.getMainWindow();
-  if (action === "toggle-sidebar" && runtime.macosChrome.toggleSidebar(win)) return;
-  if (action === "toggle-inspector" && runtime.macosChrome.toggleInspector(win)) return;
-  sendHostSurfaceEvent(win, { type: "menuAction", action });
+  sendHostSurfaceEvent(runtime.getMainWindow(), { type: "menuAction", action });
 }
 
 function attachAppLifecycle(runtime: ShellRuntime): void {
@@ -114,7 +109,7 @@ function attachAppLifecycle(runtime: ShellRuntime): void {
     event.preventDefault();
     void (async () => {
       runtime.disposeThemeListeners();
-      runtime.macosChrome.disposeAll();
+      runtime.macosGlass.disposeAll();
       await runtime.browserManager.disposeAll();
       runtime.computerUse.stop();
       runtime.udsBridge.close();
@@ -139,22 +134,6 @@ function createUdsBridge(getMainWindow: () => BrowserWindow | null): UdsBinaryBr
       if (batch.ptyChunks.length > 0) {
         win.webContents.send(SOLIR_IPC_CHANNELS.PTY_BATCH, batch.ptyChunks);
       }
-    },
-  });
-}
-
-function createMacOSChrome(
-  browserManager: BrowserViewManager,
-  getMainWindow: () => BrowserWindow | null
-): MacOSNativeChromeController<BrowserWindow> {
-  return new MacOSNativeChromeController<BrowserWindow>({
-    addon: loadMacOSChromeAddon({ baseDir: __dirname, resourcesPath: process.resourcesPath }),
-    onIntent(win, intent) {
-      if (!win.isDestroyed()) win.webContents.send(SOLIR_IPC_CHANNELS.CHROME_INTENT, intent);
-    },
-    onDetailBounds(win, bounds) {
-      if (win === getMainWindow()) browserManager.setDetailBounds(bounds);
-      if (!win.isDestroyed()) win.webContents.send(SOLIR_IPC_CHANNELS.CHROME_DETAIL_BOUNDS, bounds);
     },
   });
 }
@@ -215,7 +194,9 @@ async function bootstrapElectronApp(): Promise<void> {
     MAX_LIVE_BROWSER_VIEWS,
     createElectronBrowserCookieService()
   );
-  const macosChrome = createMacOSChrome(browserManager, getMainWindow);
+  const macosGlass = new MacOSGlassBackingController<BrowserWindow>(
+    loadMacOSGlassAddon({ baseDir: __dirname, resourcesPath: process.resourcesPath })
+  );
   const nativeModules = new NativeModulesHost({
     userDataDir,
     secrets: secretVault.createRendererSurface(),
@@ -224,33 +205,24 @@ async function bootstrapElectronApp(): Promise<void> {
     computerUse,
     getMainWindow,
     onColorSchemeChanged: (pref) => {
-      macosChrome.setAppearance(getMainWindow(), pref);
+      macosGlass.setAppearance(getMainWindow(), pref);
     },
   });
 
   const openWindow = (): void => {
-    const pushDetailBounds = (win: BrowserWindow): void => {
-      const bounds = macosChrome.getDetailBounds(win);
-      if (win === mainWindow) browserManager.setDetailBounds(bounds);
-      if (bounds !== null && !win.isDestroyed()) {
-        win.webContents.send(SOLIR_IPC_CHANNELS.CHROME_DETAIL_BOUNDS, bounds);
-      }
-    };
     const created = createMainWindow({
       preloadPath: path.join(__dirname, "..", "preload", "index.cjs"),
-      useNativeChrome: macosChrome.isAvailable,
+      useNativeGlass: macosGlass.isAvailable,
       onBeforeShow(win) {
-        if (macosChrome.mountWindow(win)) pushDetailBounds(win);
+        macosGlass.mountWindow(win);
       },
-      onDidFinishLoad: pushDetailBounds,
     });
     mainWindow = created.window;
     disposeTheme = created.disposeThemeListeners;
     mainWindow.on("closed", () => {
       disposeTheme?.();
       disposeTheme = null;
-      macosChrome.unmountWindow(mainWindow);
-      browserManager.setDetailBounds(null);
+      macosGlass.unmountWindow(mainWindow);
       mainWindow = null;
     });
   };
@@ -261,7 +233,7 @@ async function bootstrapElectronApp(): Promise<void> {
     computerUse,
     nativeModules,
     browserManager,
-    macosChrome,
+    macosGlass,
     getMainWindow,
     openWindow,
     disposeThemeListeners: () => {

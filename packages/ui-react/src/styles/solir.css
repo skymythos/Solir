@@ -265,12 +265,12 @@
 }
 
 [data-solir-immersive="macos"] .solir-macos-topbar-safe {
-  padding-left: 80px;
+  padding-left: 88px;
 }
 
 @media (min-width: 1024px) {
   [data-solir-immersive="macos"] .solir-macos-topbar-safe[data-sidebar-open="true"] {
-    padding-left: 16px;
+    padding-left: 14px;
   }
 }
 
@@ -298,119 +298,63 @@
   background: var(--ink-subtle);
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  ),
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  body,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  #root {
+html[data-solir-host="electron"][data-solir-platform="macos"],
+html[data-solir-host="electron"][data-solir-platform="macos"] body,
+html[data-solir-host="electron"][data-solir-platform="macos"] #root {
+  background-color: transparent;
+  overflow: hidden;
+}
+
+.solir-workspace-shell {
+  background-color: var(--background);
+}
+
+html[data-solir-native-glass="macos"] .solir-workspace-shell {
   background-color: transparent;
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-rail-surface {
-  background-color: color-mix(in srgb, var(--sidebar) 70%, transparent);
-  backdrop-filter: blur(18px) saturate(1.25);
-  -webkit-backdrop-filter: blur(18px) saturate(1.25);
-  border-color: color-mix(in srgb, var(--border-strong) 65%, transparent);
+.solir-floating-glass-sidebar {
+  background-color: color-mix(in srgb, var(--sidebar) 84%, transparent);
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
+  box-shadow: 0 8px 28px -12px rgba(25, 24, 22, 0.14);
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-sidebar-drag-strip {
-  -webkit-app-region: drag;
-  padding-left: 78px;
-}
-
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe {
-  -webkit-app-region: drag;
-  border-bottom-color: color-mix(in srgb, var(--border-strong) 55%, transparent);
-}
-
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-sidebar-drag-strip
-  button,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-sidebar-drag-strip
-  a,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe
-  button,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe
-  a,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe
-  input,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe
-  [role="tab"] {
-  -webkit-app-region: no-drag;
-}
-
-html[data-solir-native-chrome="macos"],
-html[data-solir-native-chrome="macos"] body {
-  background-color: var(--background);
-  overflow: hidden;
-}
-
-html[data-solir-native-chrome="macos"] .solir-main-safe-canvas {
-  transition: none;
-}
-
-html[data-solir-native-chrome="macos"] .solir-glass-surface {
+html[data-solir-native-glass="macos"] .solir-floating-glass-sidebar {
+  background-color: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: none;
 }
 
-html[data-solir-native-chrome="macos"] #root {
-  position: fixed;
-  left: var(--solir-detail-x, 0px);
-  top: var(--solir-detail-y, 0px);
-  width: var(--solir-detail-w, 100vw);
-  height: var(--solir-detail-h, 100vh);
-  background-color: var(--background);
-  overflow: hidden;
+.solir-composer-glass {
+  background-color: color-mix(in srgb, var(--card) 84%, transparent);
+  backdrop-filter: blur(28px) saturate(1.4);
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+  box-shadow:
+    0 8px 28px -12px rgba(25, 24, 22, 0.14),
+    0 1px 2px rgba(25, 24, 22, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
-html[data-solir-native-chrome="macos"] #root > div {
-  height: 100%;
+[data-theme="dark"] .solir-composer-glass {
+  background-color: rgba(36, 36, 36, 0.82);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow:
+    0 12px 34px -12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
-html[data-solir-native-chrome="macos"] [data-slot="dialog-overlay"] {
-  left: var(--solir-detail-x, 0px);
-  top: var(--solir-detail-y, 0px);
-  width: var(--solir-detail-w, 100vw);
-  height: var(--solir-detail-h, 100vh);
-  right: auto;
-  bottom: auto;
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip {
+  -webkit-app-region: drag;
 }
 
-html[data-solir-native-chrome="macos"] [data-slot="dialog-content"]:not(.left-0):not(.right-0) {
-  left: calc(var(--solir-detail-x, 0px) + var(--solir-detail-w, 100vw) / 2);
-  top: calc(var(--solir-detail-y, 0px) + var(--solir-detail-h, 100vh) / 2);
-  max-width: min(32rem, calc(var(--solir-detail-w, 100vw) - 2rem));
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip button,
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip a,
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip input,
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip [role="tab"] {
+  -webkit-app-region: no-drag;
 }

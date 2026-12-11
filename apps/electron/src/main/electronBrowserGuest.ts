@@ -62,6 +62,20 @@ async function captureAnnotationThumbnail(
   }
 }
 
+async function captureFullPageSnapshot(
+  wc: Electron.WebContents,
+  attached: boolean
+): Promise<string | null> {
+  if (wc.isDestroyed() || !attached) return null;
+  try {
+    const img = await wc.capturePage();
+    if (img.isEmpty()) return null;
+    return img.toDataURL();
+  } catch {
+    return null;
+  }
+}
+
 async function safeExecuteJs(wc: Electron.WebContents, script: string): Promise<void> {
   if (wc.isDestroyed()) return;
   try {
@@ -101,100 +115,111 @@ function attachGuestNavigationListeners(
   wc.on("page-title-updated", (_event, title) => events.onTitleUpdated(title));
 }
 
+function createElectronBrowserGuest(
+  getMainWindow: () => BrowserWindow | null,
+  partition: string,
+  events: BrowserGuestEvents
+): BrowserGuestHandle {
+  const guestSession = hardenGuestSession(partition);
+  const view = new WebContentsView({
+    webPreferences: {
+      session: guestSession,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+    },
+  });
+  const wc = view.webContents;
+  const annotationNonce = `__SOLIR_ANN_${crypto.randomBytes(16).toString("hex")}__`;
+  let attached = false;
+  let annotationEnabled = false;
+  let annotationPins: readonly BrowserAnnotationPin[] = [];
+
+  attachGuestNavigationListeners(wc, events);
+
+  wc.on("console-message", (details) => {
+    const picked = parseAnnotationConsoleMessage(details.message, annotationNonce);
+    if (picked === null || !events.onAnnotationPicked) return;
+    void captureAnnotationThumbnail(wc, view, picked.rect).then((thumbnailDataUrl) => {
+      events.onAnnotationPicked?.({
+        url: picked.url,
+        selector: picked.selector,
+        tagName: picked.tagName,
+        textExcerpt: picked.textExcerpt,
+        rect: picked.rect,
+        thumbnailDataUrl,
+      });
+    });
+  });
+
+  wc.on("did-finish-load", () => {
+    if (annotationEnabled) {
+      void safeExecuteJs(wc, buildAnnotationOverlayScript(annotationNonce, true));
+    }
+    if (annotationPins.length > 0) {
+      void safeExecuteJs(wc, buildSyncPinsScript(annotationPins));
+    }
+  });
+
+  return {
+    partition,
+    loadURL(url: string) {
+      void wc.loadURL(url);
+    },
+    goBack() {
+      if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+    },
+    goForward() {
+      if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+    },
+    reload() {
+      wc.reload();
+    },
+    setBounds(bounds: BrowserBounds) {
+      view.setBounds(bounds);
+    },
+    attach() {
+      if (attached) return;
+      const win = getMainWindow();
+      if (win === null || win.isDestroyed()) return;
+      win.contentView.addChildView(view);
+      attached = true;
+    },
+    detach() {
+      if (!attached) return;
+      const win = getMainWindow();
+      if (win !== null && !win.isDestroyed()) {
+        win.contentView.removeChildView(view);
+      }
+      attached = false;
+    },
+    captureSnapshot() {
+      return captureFullPageSnapshot(wc, attached);
+    },
+    async setAnnotationMode(enabled: boolean) {
+      annotationEnabled = enabled;
+      await safeExecuteJs(wc, buildAnnotationOverlayScript(annotationNonce, enabled));
+    },
+    async syncAnnotationPins(pins: readonly BrowserAnnotationPin[]) {
+      annotationPins = pins;
+      await safeExecuteJs(wc, buildSyncPinsScript(pins));
+    },
+    async destroy(clearStorage: boolean) {
+      this.detach();
+      if (!wc.isDestroyed()) wc.close();
+      if (clearStorage) await guestSession.clearStorageData();
+    },
+  };
+}
+
 export function createElectronBrowserGuestFactory(
   getMainWindow: () => BrowserWindow | null
 ): BrowserGuestFactory {
   return {
     createGuest(partition: string, events: BrowserGuestEvents): BrowserGuestHandle {
-      const guestSession = hardenGuestSession(partition);
-      const view = new WebContentsView({
-        webPreferences: {
-          session: guestSession,
-          sandbox: true,
-          contextIsolation: true,
-          nodeIntegration: false,
-          webSecurity: true,
-          allowRunningInsecureContent: false,
-        },
-      });
-      const wc = view.webContents;
-      const annotationNonce = `__SOLIR_ANN_${crypto.randomBytes(16).toString("hex")}__`;
-      let attached = false;
-      let annotationEnabled = false;
-      let annotationPins: readonly BrowserAnnotationPin[] = [];
-
-      attachGuestNavigationListeners(wc, events);
-
-      wc.on("console-message", (details) => {
-        const picked = parseAnnotationConsoleMessage(details.message, annotationNonce);
-        if (picked === null || !events.onAnnotationPicked) return;
-        void captureAnnotationThumbnail(wc, view, picked.rect).then((thumbnailDataUrl) => {
-          events.onAnnotationPicked?.({
-            url: picked.url,
-            selector: picked.selector,
-            tagName: picked.tagName,
-            textExcerpt: picked.textExcerpt,
-            rect: picked.rect,
-            thumbnailDataUrl,
-          });
-        });
-      });
-
-      wc.on("did-finish-load", () => {
-        if (annotationEnabled) {
-          void safeExecuteJs(wc, buildAnnotationOverlayScript(annotationNonce, true));
-        }
-        if (annotationPins.length > 0) {
-          void safeExecuteJs(wc, buildSyncPinsScript(annotationPins));
-        }
-      });
-
-      return {
-        partition,
-        loadURL(url: string) {
-          void wc.loadURL(url);
-        },
-        goBack() {
-          if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-        },
-        goForward() {
-          if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
-        },
-        reload() {
-          wc.reload();
-        },
-        setBounds(bounds: BrowserBounds) {
-          view.setBounds(bounds);
-        },
-        attach() {
-          if (attached) return;
-          const win = getMainWindow();
-          if (win === null || win.isDestroyed()) return;
-          win.contentView.addChildView(view);
-          attached = true;
-        },
-        detach() {
-          if (!attached) return;
-          const win = getMainWindow();
-          if (win !== null && !win.isDestroyed()) {
-            win.contentView.removeChildView(view);
-          }
-          attached = false;
-        },
-        async setAnnotationMode(enabled: boolean) {
-          annotationEnabled = enabled;
-          await safeExecuteJs(wc, buildAnnotationOverlayScript(annotationNonce, enabled));
-        },
-        async syncAnnotationPins(pins: readonly BrowserAnnotationPin[]) {
-          annotationPins = pins;
-          await safeExecuteJs(wc, buildSyncPinsScript(pins));
-        },
-        async destroy(clearStorage: boolean) {
-          this.detach();
-          if (!wc.isDestroyed()) wc.close();
-          if (clearStorage) await guestSession.clearStorageData();
-        },
-      };
+      return createElectronBrowserGuest(getMainWindow, partition, events);
     },
   };
 }

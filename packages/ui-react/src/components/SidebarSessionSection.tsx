@@ -14,9 +14,9 @@ import {
 
 function sessionRowClass(isActive: boolean): string {
   if (isActive) {
-    return "bg-accent font-medium text-foreground";
+    return "bg-foreground/[0.07] font-medium text-foreground";
   }
-  return "text-muted-foreground hover:bg-secondary/75 hover:text-foreground";
+  return "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground";
 }
 
 function filterQuickSessions(

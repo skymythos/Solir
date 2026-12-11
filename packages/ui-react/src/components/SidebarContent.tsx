@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PanelLeftClose, Pin, Plus, Search, Settings, ShieldAlert, Sparkles } from "lucide-react";
+import { PanelLeftClose, Pin, Search, Settings, ShieldAlert, SquarePen, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
@@ -7,14 +8,13 @@ import { ReviewRailDrawer } from "./ReviewRailDrawer";
 import { SidebarPinnedDestinations } from "./SidebarPinnedDestinations";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { SidebarSessionSection } from "./SidebarSessionSection";
-import { Button } from "./ui/button";
-import { Input, ScrollArea, Separator } from "./ui/primitives";
+import { Input, ScrollArea } from "./ui/primitives";
 
 function pinnedRowClass(isActive: boolean): string {
   if (isActive) {
-    return "bg-accent font-medium text-foreground";
+    return "bg-foreground/[0.07] font-medium text-foreground";
   }
-  return "text-muted-foreground hover:bg-secondary/75 hover:text-foreground";
+  return "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground";
 }
 
 function searchInputId(inMobileSheet: boolean): string {
@@ -22,9 +22,9 @@ function searchInputId(inMobileSheet: boolean): string {
   return "solir-search-desktop";
 }
 
-function settingsButtonVariant(isActive: boolean): "secondary" | "ghost" {
-  if (isActive) return "secondary";
-  return "ghost";
+function settingsRowClass(isActive: boolean): string {
+  if (isActive) return "bg-foreground/[0.07] font-medium text-foreground";
+  return "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground";
 }
 
 function SidebarPinnedTabsSection() {
@@ -38,9 +38,9 @@ function SidebarPinnedTabsSection() {
 
   return (
     <section aria-label={t("ade.pinnedSection")}>
-      <div className="mb-1 flex items-center gap-1.5 px-2">
+      <div className="mb-1 flex items-center gap-1.5 px-2.5">
         <Pin className="size-3 text-muted-foreground" />
-        <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+        <span className="text-[11px] font-medium text-muted-foreground">
           {t("ade.pinnedSection")}
         </span>
       </div>
@@ -51,7 +51,7 @@ function SidebarPinnedTabsSection() {
             type="button"
             onClick={() => void dispatch({ kind: "workspaceTab.select", tabId: tab.id })}
             className={cn(
-              "flex h-7 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 text-left text-xs transition-colors",
+              "flex h-7 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 text-left text-[12.5px] transition-colors",
               pinnedRowClass(tab.id === activeWorkspaceTabId)
             )}
           >
@@ -75,20 +75,23 @@ function SidebarFooter() {
   );
 
   return (
-    <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-      <Button
-        variant={settingsButtonVariant(activeTab === "settings")}
-        size="sm"
+    <div className="flex items-center justify-between gap-2 border-t border-foreground/[0.07] px-2.5 py-2">
+      <button
+        type="button"
         onClick={() => void dispatch({ kind: "ade.selectDestination", destination: "settings" })}
+        className={cn(
+          "inline-flex h-7 cursor-pointer items-center gap-2 rounded-lg px-2 text-[12.5px] transition-colors",
+          settingsRowClass(activeTab === "settings")
+        )}
       >
         <Settings className="size-3.5" />
         <span>{t("sidebar.settings")}</span>
-      </Button>
+      </button>
       {pendingApprovalCount > 0 && (
         <button
           type="button"
           onClick={() => void dispatch({ kind: "ade.selectDestination", destination: "review" })}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--warn)]/16 px-2.5 py-1 text-[11px] font-medium text-[var(--warn)] hover:bg-[var(--warn)]/25"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive hover:bg-destructive/20"
         >
           <ShieldAlert className="size-3" />
           <span>
@@ -100,49 +103,67 @@ function SidebarFooter() {
   );
 }
 
-function SidebarBrandHeader({ inMobileSheet }: { inMobileSheet: boolean }) {
+function SidebarTopHeader({
+  inMobileSheet,
+  searchOpen,
+  onToggleSearch,
+}: {
+  inMobileSheet: boolean;
+  searchOpen: boolean;
+  onToggleSearch: () => void;
+}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
+
   return (
     <>
       {!inMobileSheet && (
         <div
           data-tauri-drag-region
-          className="solir-macos-sidebar-drag-strip hidden h-12 shrink-0 select-none items-center justify-end px-3"
+          className="solir-macos-sidebar-drag-strip solir-macos-drag-strip hidden h-9 shrink-0 select-none items-center pl-[72px] pr-2 pt-0.5"
         >
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <button
+            type="button"
             aria-label={t("nav.collapseSidebar")}
+            title={t("nav.collapseSidebar")}
             onClick={() => void dispatch({ kind: "ui.toggleSidebar" })}
+            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
           >
             <PanelLeftClose className="size-3.5" />
-          </Button>
+          </button>
         </div>
       )}
+
       <div
         data-tauri-drag-region
-        className="flex select-none items-center justify-between px-3 pt-2 pb-1.5"
+        className="solir-macos-drag-strip flex h-9 shrink-0 select-none items-center justify-between px-3.5"
       >
-        <div className="flex items-center gap-2">
-          <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-            <Sparkles className="size-3.5" />
-          </div>
-          <span className="font-sans text-[15px] font-semibold tracking-tight text-foreground">
-            Solir
-          </span>
-        </div>
-        {!inMobileSheet && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("nav.collapseSidebar")}
-            className="[html[data-solir-immersive='macos']_&]:hidden"
-            onClick={() => void dispatch({ kind: "ui.toggleSidebar" })}
+        <span className="font-sans text-[15.5px] font-semibold tracking-tight text-foreground">
+          Solir
+        </span>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            aria-label={t("sidebar.searchPlaceholder")}
+            title={t("sidebar.searchPlaceholder")}
+            aria-pressed={searchOpen}
+            onClick={onToggleSearch}
+            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
           >
-            <PanelLeftClose className="size-3.5" />
-          </Button>
-        )}
+            <Search className="size-3.5" />
+          </button>
+          {!inMobileSheet && (
+            <button
+              type="button"
+              aria-label={t("nav.collapseSidebar")}
+              title={t("nav.collapseSidebar")}
+              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground [html[data-solir-immersive='macos']_&]:hidden"
+              onClick={() => void dispatch({ kind: "ui.toggleSidebar" })}
+            >
+              <PanelLeftClose className="size-3.5" />
+            </button>
+          )}
+        </div>
       </div>
     </>
   );
@@ -154,6 +175,7 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
   const { t: tNat } = useTranslation(["web", "native"]);
   const searchQuery = useSlice((s) => s.searchQuery);
   const reviewRailOpen = useSlice((s) => s.reviewRailOpen);
+  const [searchOpen, setSearchOpen] = useState(false);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   if (reviewRailOpen) {
@@ -161,47 +183,76 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
   }
 
   const inputId = searchInputId(inMobileSheet);
+  const showSearchInput = searchOpen || searchQuery.length > 0;
+
+  const toggleSearch = () => {
+    if (showSearchInput) {
+      setSearchOpen(false);
+      if (searchQuery.length > 0) {
+        void dispatch({ kind: "nav.setSearch", query: "" });
+      }
+      return;
+    }
+    setSearchOpen(true);
+  };
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <SidebarBrandHeader inMobileSheet={inMobileSheet} />
+      <SidebarTopHeader
+        inMobileSheet={inMobileSheet}
+        searchOpen={showSearchInput}
+        onToggleSearch={toggleSearch}
+      />
 
-      <div className="space-y-2 px-3 pb-2.5">
-        <Button
-          variant="outline"
-          className="w-full justify-start gap-2 bg-card/85"
-          onClick={() => void dispatch({ kind: "session.create", title: t("sidebar.newChat") })}
-        >
-          <Plus className="size-3.5 text-primary" />
-          <span>{t("sidebar.newChat")}</span>
-        </Button>
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <label htmlFor={inputId} className="sr-only">
-            {t("sidebar.searchPlaceholder")}
-          </label>
-          <Input
-            id={inputId}
-            aria-label={tNat("native:sidebar.searchAria")}
-            value={searchQuery}
-            onChange={(e) => void dispatch({ kind: "nav.setSearch", query: e.target.value })}
-            placeholder={t("sidebar.searchPlaceholder")}
-            className="pl-8 text-xs"
-          />
+      {showSearchInput && (
+        <div className="px-2.5 pb-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-foreground" />
+            <label htmlFor={inputId} className="sr-only">
+              {t("sidebar.searchPlaceholder")}
+            </label>
+            <Input
+              id={inputId}
+              aria-label={tNat("native:sidebar.searchAria")}
+              value={searchQuery}
+              onChange={(e) => void dispatch({ kind: "nav.setSearch", query: e.target.value })}
+              placeholder={t("sidebar.searchPlaceholder")}
+              className="h-7 rounded-lg border-transparent bg-foreground/[0.06] pr-7 pl-7 text-xs shadow-none focus-visible:border-foreground/15 focus-visible:ring-0"
+            />
+            {searchQuery.length > 0 && (
+              <button
+                type="button"
+                aria-label={t("sidebar.searchPlaceholder")}
+                onClick={() => void dispatch({ kind: "nav.setSearch", query: "" })}
+                className="absolute top-1/2 right-1.5 inline-flex size-4 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
-      <ScrollArea className="flex-1 px-2 py-1.5">
+      <ScrollArea className="flex-1 px-2 pt-0.5 pb-2">
         <div data-testid="solir-code-mode-tree" className="space-y-3.5">
-          <SidebarPinnedDestinations />
-          <Separator />
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => void dispatch({ kind: "session.create", title: t("sidebar.newChat") })}
+              className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-[12.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.045] hover:text-foreground"
+            >
+              <SquarePen className="size-3.5 shrink-0" />
+              <span className="truncate">{t("sidebar.newChat")}</span>
+            </button>
+            <SidebarPinnedDestinations />
+          </div>
+
           <SidebarPinnedTabsSection />
           <SidebarProjectsSection query={normalizedQuery} />
           <SidebarSessionSection query={normalizedQuery} includeProjectSessions={false} />
         </div>
       </ScrollArea>
 
-      <Separator />
       <SidebarFooter />
     </div>
   );

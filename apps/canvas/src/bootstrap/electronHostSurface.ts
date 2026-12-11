@@ -1,5 +1,5 @@
 import type { StaveObjectGraph } from "@solir/stave";
-import { getElectronBridge, type ElectronDetailBounds } from "./electronNativeModules";
+import { getElectronBridge } from "./electronNativeModules";
 
 type ParsedHostEvent =
   | {
@@ -112,40 +112,19 @@ function applyThemeEvent(
   }
 }
 
-function applyDetailBoundsToDocument(bounds: ElectronDetailBounds): void {
-  if (typeof document === "undefined") return;
-  const style = document.documentElement.style;
-  style.setProperty("--solir-detail-x", `${Math.round(bounds.x)}px`);
-  style.setProperty("--solir-detail-y", `${Math.round(bounds.y)}px`);
-  style.setProperty("--solir-detail-w", `${Math.max(0, Math.round(bounds.width))}px`);
-  style.setProperty("--solir-detail-h", `${Math.max(0, Math.round(bounds.height))}px`);
-  if (typeof bounds.topInset === "number" && Number.isFinite(bounds.topInset)) {
-    style.setProperty("--solir-safe-top", `${Math.max(0, Math.round(bounds.topInset))}px`);
-  }
-  if (typeof bounds.bottomInset === "number" && Number.isFinite(bounds.bottomInset)) {
-    style.setProperty("--solir-safe-bottom", `${Math.max(0, Math.round(bounds.bottomInset))}px`);
-  }
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("solir:detail-bounds"));
-  }
-}
-
-function applyNativeChromeDocumentAttributes(hasNativeChrome: boolean, platform: string): void {
+function applyElectronDocumentAttributes(hasNativeGlass: boolean, platform: string): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.solirHost = "electron";
   root.dataset.solirPlatform = platform;
-  if (hasNativeChrome) {
-    root.dataset.solirNativeChrome = "macos";
-    delete root.dataset.solirImmersive;
-    root.style.setProperty("--solir-safe-top", "0px");
-    root.style.setProperty("--solir-safe-left", "0px");
-    root.style.setProperty("--solir-safe-right", "0px");
-    root.style.setProperty("--solir-safe-bottom", "0px");
-    return;
-  }
+  delete root.dataset.solirNativeChrome;
   if (platform === "macos") {
     root.dataset.solirImmersive = "macos";
+  }
+  if (hasNativeGlass && platform === "macos") {
+    root.dataset.solirNativeGlass = "macos";
+  } else {
+    delete root.dataset.solirNativeGlass;
   }
 }
 
@@ -171,13 +150,7 @@ export function attachElectronHostSurface(graph: StaveObjectGraph): () => void {
   const bridge = getElectronBridge();
   if (!bridge) return noop;
 
-  const hasNativeChrome = bridge.hasNativeChrome === true;
-  applyNativeChromeDocumentAttributes(hasNativeChrome, bridge.platform);
-
-  let detachBounds: () => void = noop;
-  if (hasNativeChrome && typeof bridge.component?.onDetailBounds === "function") {
-    detachBounds = bridge.component.onDetailBounds(applyDetailBoundsToDocument);
-  }
+  applyElectronDocumentAttributes(bridge.hasNativeGlass === true, bridge.platform);
 
   let detachHostEvents: () => void = noop;
   if (typeof bridge.hostEvents?.onEvent === "function") {
@@ -187,7 +160,6 @@ export function attachElectronHostSurface(graph: StaveObjectGraph): () => void {
   }
 
   return () => {
-    detachBounds();
     detachHostEvents();
   };
 }

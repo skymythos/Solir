@@ -8,8 +8,10 @@ import type {
 } from "../shared/bridgeContract";
 import {
   buildBrowserTabListResponse,
+  captureTabSnapshotIfLive,
   countLiveBrowserGuests,
   createBrowserGuestCallbacks,
+  createTabRecord,
   dispatchSimpleGuestOp,
   findLruEvictionCandidate,
   type BrowserGuestEvents,
@@ -141,17 +143,14 @@ export class BrowserViewManager {
       existing.lastUsedSeq = this.nextSeq();
       return existing;
     }
-    const created: BrowserTabRecord = {
+    const created = createTabRecord({
       tabId: req.tabId,
       mode: req.mode,
       partition: resolvePartitionForTab(req.mode, req.tabId),
-      lastUrl: normalizedUrl,
-      title: normalizedUrl,
-      lastUsedSeq: this.nextSeq(),
-      agentActive: false,
+      normalizedUrl,
+      seq: this.nextSeq(),
       allowedHosts: req.allowedHosts ?? [],
-      guest: null,
-    };
+    });
     this.tabs.set(req.tabId, created);
     return created;
   }
@@ -205,8 +204,16 @@ export class BrowserViewManager {
     return { ok: true };
   }
 
-  private setModalVisible(visible: boolean): BrowserBridgeResponse {
+  private async setModalVisible(visible: boolean): Promise<BrowserBridgeResponse> {
     this.modalVisible = visible;
+    if (visible && this.activeTabId !== null) {
+      const tabId = this.activeTabId;
+      const dataUrl = await captureTabSnapshotIfLive(this.tabs.get(tabId));
+      if (!this.modalVisible) return { ok: true };
+      if (dataUrl) this.emitEvent({ type: "snapshot", tabId, dataUrl });
+    } else if (!visible && this.activeTabId !== null) {
+      this.emitEvent({ type: "snapshot", tabId: this.activeTabId, dataUrl: null });
+    }
     this.syncActiveVisibility();
     return { ok: true };
   }

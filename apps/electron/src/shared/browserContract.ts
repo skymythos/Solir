@@ -115,6 +115,7 @@ export type BrowserViewEvent =
   | { readonly type: "suspended"; readonly tabId: string; readonly lastUrl: string }
   | { readonly type: "restored"; readonly tabId: string; readonly url: string }
   | { readonly type: "agentState"; readonly tabId: string; readonly active: boolean }
+  | { readonly type: "snapshot"; readonly tabId: string; readonly dataUrl: string | null }
   | {
       readonly type: "blocked";
       readonly tabId: string;

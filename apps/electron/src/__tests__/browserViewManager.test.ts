@@ -74,6 +74,9 @@ function createFakeFactory(): {
         detach() {
           rec.attached = false;
         },
+        async captureSnapshot() {
+          return "data:image/png;base64,MOCKSNAP";
+        },
         async setAnnotationMode(enabled: boolean) {
           rec.annotationMode = enabled;
         },
@@ -417,5 +420,36 @@ describe("BrowserViewManager lazy budget, partitions, modal hide, and agent guar
     expect(
       events.some((ev) => ev.type === "annotationPicked" && ev.selector === "#hero > h1")
     ).toBe(true);
+  });
+
+  it("captures and clears page snapshot around modal detach/re-attach", async () => {
+    const { factory, created } = createFakeFactory();
+    const events: BrowserViewEvent[] = [];
+    const manager = new BrowserViewManager(factory, (ev) => events.push(ev));
+
+    await manager.handleRequest({
+      op: "openTab",
+      tabId: "snap-tab",
+      url: "https://example.com",
+      mode: "user",
+      bounds: { x: 400, y: 80, width: 600, height: 700 },
+    });
+    expect(created[0]?.attached).toBe(true);
+
+    await manager.handleRequest({ op: "setModalVisible", visible: true });
+    expect(created[0]?.attached).toBe(false);
+    expect(events).toContainEqual({
+      type: "snapshot",
+      tabId: "snap-tab",
+      dataUrl: "data:image/png;base64,MOCKSNAP",
+    });
+
+    await manager.handleRequest({ op: "setModalVisible", visible: false });
+    expect(created[0]?.attached).toBe(true);
+    expect(events).toContainEqual({
+      type: "snapshot",
+      tabId: "snap-tab",
+      dataUrl: null,
+    });
   });
 });

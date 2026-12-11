@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { FolderGit2, Menu, PanelLeft } from "lucide-react";
-import { useI18n } from "../i18n";
+import { Menu, PanelLeft } from "lucide-react";
 import { LiquidGlassSurface } from "../primitives/LiquidGlassSurface";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { P2PStatusPopover } from "./TopBarMenus";
@@ -8,100 +7,69 @@ import { TopBarWorkbenchMenu } from "./TopBarWorkbenchMenu";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
-function TopBarContextBreadcrumb() {
-  const { t } = useI18n();
-  const activeTab = useSlice((s) => s.activeTab);
-  const activeProjectId = useSlice((s) => s.activeProjectId);
-  const activeSessionId = useSlice((s) => s.activeSessionId);
-  const projects = useSlice((s) => s.projects);
-  const sessions = useSlice((s) => s.sessions);
-
-  if (activeTab !== "chat") return null;
-
-  const activeProject = projects.find((project) => project.id === activeProjectId);
-  if (activeProject) {
-    return (
-      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <FolderGit2 className="size-3.5 shrink-0" />
-        <span className="truncate font-medium text-foreground">{activeProject.name}</span>
-        {activeProject.branch && (
-          <>
-            <span className="text-border-strong">/</span>
-            <span className="truncate font-mono text-[11px]">{activeProject.branch}</span>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  const activeSession = sessions.find((session) => session.id === activeSessionId);
-  if (!activeSession || !activeSession.title || activeSession.title === t("sidebar.newChat")) {
-    return null;
-  }
-
-  return (
-    <span className="truncate text-xs font-medium text-muted-foreground">
-      {activeSession.title}
-    </span>
-  );
-}
-
 export function TopGlassBar() {
   const dispatch = useDispatch();
   const { t: tNat } = useTranslation(["web", "native"]);
   const activeTab = useSlice((s) => s.activeTab);
   const sidebarOpenDesktop = useSlice((s) => s.sidebarOpenDesktop);
+  const workbenchOpen = useSlice((s) => s.workbenchOpen);
+  const sideChatOpen = useSlice((s) => s.sideChatOpen);
+  const layoutMode = useSlice((s) => s.workspaceLayoutMode);
+
+  const isSplitPaneOpen =
+    activeTab === "chat" && ((layoutMode === "split" && workbenchOpen) || sideChatOpen);
+  const showTrailingCapsule = !isSplitPaneOpen;
 
   return (
     <header
       data-tauri-drag-region
       data-sidebar-open={String(sidebarOpenDesktop)}
-      className="solir-macos-topbar-safe sticky top-0 z-30 flex h-12 select-none items-center justify-between gap-2 bg-background/80 px-3 backdrop-blur-md sm:px-4"
+      className="solir-macos-topbar-safe solir-macos-drag-strip sticky top-0 z-30 flex h-11 shrink-0 select-none items-center justify-between gap-2 px-3 sm:px-3.5"
     >
-      <div className="flex min-w-0 shrink items-center gap-1.5 sm:gap-2">
+      <div className="flex min-w-0 shrink items-center gap-1.5">
         <Button
           variant="outline"
-          size="icon"
+          size="icon-sm"
           aria-label={tNat("native:toolbar.openDrawer")}
           className="solir-glass-surface shrink-0 rounded-full lg:hidden"
           onClick={() => void dispatch({ kind: "ui.setMobileDrawer", open: true })}
         >
-          <Menu className="size-4" />
+          <Menu className="size-3.5" />
         </Button>
 
         {!sidebarOpenDesktop && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
-                variant="outline"
-                size="icon"
+                variant="ghost"
+                size="icon-sm"
                 aria-label={tNat("native:toolbar.expandSidebar")}
-                className="solir-glass-surface hidden shrink-0 rounded-full lg:inline-flex"
+                className="hidden shrink-0 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground lg:inline-flex"
                 onClick={() => void dispatch({ kind: "ui.toggleSidebar" })}
               >
-                <PanelLeft className="size-4" />
+                <PanelLeft className="size-3.5" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>{tNat("native:toolbar.expandSidebar")}</TooltipContent>
           </Tooltip>
         )}
-
-        <TopBarContextBreadcrumb />
       </div>
 
       <div data-tauri-drag-region className="h-full min-w-2 flex-1" />
 
-      <div className="flex shrink-0 items-center gap-1">
-        <LiquidGlassSurface
-          cornerRadius={999}
-          blur={3}
-          tint={0.76}
-          contentClassName="flex flex-nowrap items-center gap-0.5 p-1 sm:gap-1"
-        >
-          <P2PStatusPopover />
-          {activeTab === "chat" && <TopBarWorkbenchMenu />}
-        </LiquidGlassSurface>
-      </div>
+      {showTrailingCapsule && (
+        <div className="flex shrink-0 items-center gap-1">
+          <LiquidGlassSurface
+            cornerRadius={999}
+            blur={3}
+            tint={0.76}
+            contentClassName="flex flex-nowrap items-center gap-0.5 p-0.5"
+          >
+            <P2PStatusPopover />
+            {activeTab === "chat" && <TopBarWorkbenchMenu />}
+          </LiquidGlassSurface>
+        </div>
+      )}
     </header>
   );
 }

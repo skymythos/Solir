@@ -58,6 +58,7 @@ export interface BrowserSlotTab {
   readonly suspended: boolean;
   readonly agentActive: boolean;
   readonly blockedReason?: string;
+  readonly snapshotDataUrl?: string | null;
 }
 
 export interface BrowserAnnotationItem {

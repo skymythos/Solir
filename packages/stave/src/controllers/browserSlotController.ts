@@ -102,6 +102,10 @@ function applyBrowserEvent(
     patchTab((tab) => ({ ...tab, url: ev.url || tab.url, suspended: false }));
     return;
   }
+  if (ev.type === "snapshot") {
+    patchTab((tab) => ({ ...tab, snapshotDataUrl: ev.dataUrl }));
+    return;
+  }
   if (ev.type === "agentState") {
     ctx.store.setState((s) => {
       const nextTabs = updateTabById(s.browserTabs, ev.tabId, (tab) => ({
