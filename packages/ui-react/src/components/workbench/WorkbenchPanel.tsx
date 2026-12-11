@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Maximize2, X } from "lucide-react";
+import { Maximize2, PanelRightClose } from "lucide-react";
 import type { WorkspaceTabDescriptor } from "@solir/protocol";
 import { WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
 import { useI18n } from "../../i18n";
@@ -26,6 +26,11 @@ function resolveActiveWorkbenchTab(
     order: 0,
     isPreview: false,
   };
+}
+
+function resolveBodyPaddingClass(kind: string): string {
+  if (kind === "browser" || kind === WORKSPACE_NEW_TAB_KIND) return "p-0";
+  return "p-2.5";
 }
 
 export function WorkbenchPanel({ onClose }: { onClose: () => void }) {
@@ -82,9 +87,9 @@ export function WorkbenchPanel({ onClose }: { onClose: () => void }) {
         aria-label={tNat("native:workbench.closeAria")}
         title={tNat("native:workbench.closeAria")}
         onClick={onClose}
-        className="[html[data-solir-native-chrome='macos']_&]:hidden"
+        className="text-muted-foreground hover:text-foreground"
       >
-        <X className="size-3.5" />
+        <PanelRightClose className="size-3.5" />
       </Button>
     </div>
   );
@@ -92,10 +97,12 @@ export function WorkbenchPanel({ onClose }: { onClose: () => void }) {
   return (
     <section
       aria-label={tNat("native:workbench.title")}
-      className="flex h-full w-full min-w-0 flex-col overflow-hidden"
+      className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background"
     >
       <WorkspaceTabStrip trailingActions={trailingActions} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
+      <div
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${resolveBodyPaddingClass(activeTab.kind)}`}
+      >
         <WorkbenchTabBody
           tab={activeTab}
           supportsDesktopSlots={supportsDesktopSlots}

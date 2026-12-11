@@ -14,11 +14,11 @@ function BrowserEmptyState() {
   const { t } = useI18n();
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-card/60 p-5 text-center">
-      <Globe className="size-6 text-primary" />
+    <div className="flex flex-1 flex-col items-center justify-center gap-3.5 bg-background p-6 text-center">
+      <Globe className="size-7 text-foreground/25" />
       <div className="space-y-1">
-        <div className="text-xs font-semibold text-foreground">{t("browser.emptyTitle")}</div>
-        <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
+        <div className="text-[13.5px] font-medium text-foreground">{t("browser.emptyTitle")}</div>
+        <p className="max-w-xs text-[12px] leading-relaxed text-muted-foreground">
           {t("browser.emptyDesc")}
         </p>
       </div>
@@ -106,7 +106,7 @@ function BrowserViewportSlot() {
     <div
       ref={attachSlot}
       data-testid="solir-browser-viewport-slot"
-      className="flex min-h-[220px] flex-1 items-center justify-center rounded-xl border border-border bg-background/40 text-[11px] text-muted-foreground"
+      className="flex min-h-[220px] flex-1 items-center justify-center bg-background text-[11px] text-muted-foreground"
     >
       <span>{t("browser.viewportHint")}</span>
     </div>
@@ -178,13 +178,15 @@ export function EmbeddedBrowserSlotView() {
   const showAgentBanner = browserAgentActive || Boolean(activeTab?.agentActive);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
       {browserTabs.length > 1 && (
-        <BrowserTabStrip
-          tabs={browserTabs}
-          activeTabId={activeTab?.tabId ?? null}
-          preferredMode={preferredMode}
-        />
+        <div className="border-b border-border/75 px-2.5 py-1.5">
+          <BrowserTabStrip
+            tabs={browserTabs}
+            activeTabId={activeTab?.tabId ?? null}
+            preferredMode={preferredMode}
+          />
+        </div>
       )}
 
       <BrowserAddressBar

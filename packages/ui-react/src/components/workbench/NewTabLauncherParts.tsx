@@ -34,7 +34,7 @@ function LaunchCard({ testId, label, badge, icon: Icon, onClick }: LaunchCardPro
       type="button"
       data-testid={testId}
       onClick={onClick}
-      className="group flex h-[88px] cursor-pointer flex-col justify-between rounded-2xl border border-border/65 bg-secondary/65 p-3.5 text-left transition-colors hover:border-border-strong hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group flex h-[92px] cursor-pointer flex-col justify-between rounded-2xl bg-secondary/90 p-4 text-left transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex w-full items-center justify-between">
         <Icon className="size-4 text-foreground/80 transition-colors group-hover:text-foreground" />

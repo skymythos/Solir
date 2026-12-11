@@ -72,7 +72,7 @@ function RightWorkbenchRegion() {
 
   if (viewportClass === "wide") {
     return (
-      <aside className="solir-rail-surface hidden mt-2.5 mr-2.5 mb-2.5 h-[calc(100%-20px)] w-[50%] min-w-[420px] max-w-[640px] shrink-0 overflow-hidden rounded-[20px] border border-border/80 bg-card/85 shadow-sm lg:block">
+      <aside className="hidden h-full w-[50%] min-w-[420px] max-w-[680px] shrink-0 overflow-hidden border-l border-border bg-background lg:block">
         <div className="h-full overflow-hidden">{body}</div>
       </aside>
     );
@@ -160,7 +160,7 @@ export function SolirWorkspace() {
         </Dialog>
 
         {isFullWorkbenchActive && (
-          <div className="mt-2.5 mr-2.5 mb-2.5 flex h-[calc(100%-20px)] min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border border-border/80 bg-card/85 shadow-sm">
+          <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background">
             <FullModeWorkbench homeChatSlot={<ChatMainCanvas />} />
           </div>
         )}

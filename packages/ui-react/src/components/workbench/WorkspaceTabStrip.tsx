@@ -46,9 +46,9 @@ const TAB_KIND_FALLBACK_KEY: Readonly<Record<string, MessageKey>> = {
 
 function tabPillClass(isActive: boolean): string {
   if (isActive) {
-    return "border-border/80 bg-secondary/90 text-foreground";
+    return "border-transparent bg-secondary text-foreground";
   }
-  return "border-transparent bg-transparent text-muted-foreground hover:bg-secondary/55 hover:text-foreground";
+  return "border-transparent bg-transparent text-muted-foreground hover:bg-secondary/60 hover:text-foreground";
 }
 
 function tabTitleClass(isPreview: boolean): string {
@@ -106,7 +106,7 @@ function WorkspaceTabPill({
         }
       }}
       className={cn(
-        "group inline-flex h-8 max-w-[180px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs transition-colors",
+        "group inline-flex h-7 max-w-[180px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[12px] transition-colors",
         tabPillClass(isActive)
       )}
     >
@@ -176,7 +176,7 @@ export function WorkspaceTabStrip({ trailingActions }: { trailingActions?: React
     <div
       role="tablist"
       data-testid="solir-workspace-tab-strip"
-      className="solir-thin-scroll flex h-[44px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border/65 px-2.5 [html[data-solir-native-chrome='macos']_&]:pr-[90px]"
+      className="solir-thin-scroll flex h-[44px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border/75 bg-background px-2.5"
     >
       {workspaceTabs.map((tab) => (
         <WorkspaceTabPill

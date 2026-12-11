@@ -45,15 +45,16 @@ final class SolirGlassResizeHandleView: NSView {
 }
 
 final class SolirFloatingChromeRootView: NSView {
-    private let floatingInset: CGFloat = 10
-    private let sidebarTrailingGutter: CGFloat = 8
-    private let floatingCornerRadius: CGFloat = 20
-    private let topBarHeight: CGFloat = 58
-    private let minSidebarWidth: CGFloat = 236
+    private let floatingInset: CGFloat = 0
+    private let sidebarTrailingGutter: CGFloat = 0
+    private let floatingCornerRadius: CGFloat = 0
+    private let topBarHeight: CGFloat = 44
+    private let minSidebarWidth: CGFloat = 220
     private let maxSidebarWidth: CGFloat = 320
-    private let resizeHandleThickness: CGFloat = 8
+    private let resizeHandleThickness: CGFloat = 6
 
     let glassSidebarView = NSGlassEffectView(frame: .zero)
+    let sidebarSeparator = NSView(frame: .zero)
     let sidebarResizeHandle = SolirGlassResizeHandleView(frame: .zero)
     let titlebarDragContainer = NSView(frame: .zero)
     let leadingTopBarContainer = NSView(frame: .zero)
@@ -66,7 +67,7 @@ final class SolirFloatingChromeRootView: NSView {
     var onCompactChanged: ((Bool) -> Void)?
 
     private(set) var sidebarCollapsed = false
-    private(set) var sidebarWidth: CGFloat = 248
+    private(set) var sidebarWidth: CGFloat = 240
     private(set) var frameFightCorrections: Int = 0
     private(set) var composerVisible = true
     private(set) var quickMenuVisible = false
@@ -105,6 +106,9 @@ final class SolirFloatingChromeRootView: NSView {
         glassSidebarView.cornerRadius = floatingCornerRadius
         glassSidebarView.wantsLayer = true
         addSubview(glassSidebarView)
+
+        sidebarSeparator.wantsLayer = true
+        addSubview(sidebarSeparator)
 
         sidebarResizeHandle.onDragDelta = { [weak self] delta in
             self?.adjustSidebarWidth(by: delta)
@@ -238,12 +242,16 @@ final class SolirFloatingChromeRootView: NSView {
     func applyAppearanceStyle() {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let canvasColor: CGColor
+        let separatorColor: CGColor
         if isDark {
-            canvasColor = NSColor(srgbRed: 19 / 255, green: 19 / 255, blue: 20 / 255, alpha: 1.0).cgColor
+            canvasColor = NSColor(srgbRed: 24 / 255, green: 24 / 255, blue: 24 / 255, alpha: 1.0).cgColor
+            separatorColor = NSColor.white.withAlphaComponent(0.09).cgColor
         } else {
-            canvasColor = NSColor(srgbRed: 248 / 255, green: 247 / 255, blue: 242 / 255, alpha: 1.0).cgColor
+            canvasColor = NSColor(srgbRed: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 1.0).cgColor
+            separatorColor = NSColor.black.withAlphaComponent(0.07).cgColor
         }
         layer?.backgroundColor = canvasColor
+        sidebarSeparator.layer?.backgroundColor = separatorColor
     }
 
     func computedDetailInsets() -> NSEdgeInsets {
@@ -322,23 +330,31 @@ final class SolirFloatingChromeRootView: NSView {
             glassSidebarView.isHidden = !showSidebar
         }
 
+        sidebarSeparator.isHidden = !showSidebar
+        sidebarSeparator.frame = NSRect(
+            x: sidebarWidth - 1,
+            y: 0,
+            width: 1,
+            height: bounds.height
+        )
+
         sidebarResizeHandle.isHidden = !showSidebar
         sidebarResizeHandle.frame = NSRect(
             x: floatingInset + sidebarWidth - resizeHandleThickness / 2,
-            y: floatingInset + floatingCornerRadius,
+            y: 0,
             width: resizeHandleThickness,
-            height: max(0, bounds.height - (floatingInset + floatingCornerRadius) * 2)
+            height: bounds.height
         )
 
         let detailWidth = max(0, bounds.width - leftInset)
         let effectiveWbWidth = resolvedEffectiveWorkbenchWidth(detailWidth: detailWidth)
         let chatColumnWidth = max(320, detailWidth - effectiveWbWidth)
 
-        let trailingWidth: CGFloat = 80
-        let trailingHeight: CGFloat = 36
-        let trailingY = max(0, bounds.height - 14 - trailingHeight)
+        let trailingWidth: CGFloat = 76
+        let trailingHeight: CGFloat = 32
+        let trailingY = max(0, bounds.height - 8 - trailingHeight)
         let topBarFrame = NSRect(
-            x: max(leftInset, bounds.width - trailingWidth - 16),
+            x: max(leftInset, bounds.width - trailingWidth - 12),
             y: trailingY,
             width: trailingWidth,
             height: trailingHeight
@@ -381,7 +397,7 @@ final class SolirFloatingChromeRootView: NSView {
         }
         titlebarDragContainer.isHidden = fullWorkbenchVisible || webModalActive || dragWidth < 20
 
-        let composerFrameWidth = min(724, max(300, chatColumnWidth - 24))
+        let composerFrameWidth = min(680, max(300, chatColumnWidth - 32))
         let composerX = leftInset + max(0, (chatColumnWidth - composerFrameWidth) / 2)
         let composerFrame = NSRect(
             x: composerX,
@@ -481,8 +497,7 @@ final class SolirFloatingChromeRootView: NSView {
             return 0
         }
         let half = floor(detailWidth * 0.50)
-        let clamped = min(640, max(420, half))
-        return clamped + 10
+        return min(680, max(420, half))
     }
 
     private func adjustSidebarWidth(by delta: CGFloat) {
@@ -800,7 +815,7 @@ final class SolirMacChromeSession: NSObject {
             composerVisible: composerVisible,
             workbenchVisible: workbenchVisible,
             fullWorkbenchVisible: fullWorkbenchVisible,
-            trailingPillVisible: current.activeTab == "chat",
+            trailingPillVisible: current.activeTab == "chat" && !workbenchVisible && !fullWorkbenchVisible,
             webModalActive: modalActive
         )
     }

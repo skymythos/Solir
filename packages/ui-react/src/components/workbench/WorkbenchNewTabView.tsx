@@ -84,7 +84,7 @@ export function WorkbenchNewTabView({ tab }: { tab: WorkspaceTabDescriptor }) {
     >
       <div className="w-full max-w-[440px]">
         <form onSubmit={handleSubmit}>
-          <div className="flex h-11 items-center gap-2.5 rounded-full border border-border/90 bg-background/90 px-4 shadow-xs transition-colors focus-within:border-border-strong">
+          <div className="flex h-11 items-center gap-2.5 rounded-full border border-border bg-card px-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition-colors focus-within:border-border-strong">
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <input
               type="text"

@@ -258,32 +258,46 @@ struct SolirMacChromeComposerView: View {
             && !store.projection.isStreaming
     }
 
-    private var innerCardBg: Color {
+    private var cardSurfaceBg: Color {
         if colorScheme == .dark {
-            return Color.white.opacity(0.05)
+            return Color(red: 33 / 255, green: 33 / 255, blue: 33 / 255)
         }
-        return Color.primary.opacity(0.03)
+        return Color.white
     }
 
-    private var innerCardBorder: Color {
+    private var cardBorderColor: Color {
         if colorScheme == .dark {
-            return Color.white.opacity(0.08)
+            return Color.white.opacity(0.12)
         }
-        return Color.primary.opacity(0.06)
+        return Color.black.opacity(0.11)
+    }
+
+    private var contextBarBg: Color {
+        if colorScheme == .dark {
+            return Color(red: 39 / 255, green: 39 / 255, blue: 39 / 255)
+        }
+        return Color(red: 244 / 255, green: 244 / 255, blue: 244 / 255)
+    }
+
+    private var cardShadowColor: Color {
+        if colorScheme == .dark {
+            return Color.black.opacity(0.32)
+        }
+        return Color.black.opacity(0.05)
     }
 
     private var sendActiveBg: Color {
         if colorScheme == .dark {
-            return Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255)
+            return Color.white
         }
-        return Color(red: 25 / 255, green: 24 / 255, blue: 22 / 255)
+        return Color(red: 13 / 255, green: 13 / 255, blue: 13 / 255)
     }
 
     private var sendActiveFg: Color {
         if colorScheme == .dark {
-            return Color(red: 13 / 255, green: 13 / 255, blue: 14 / 255)
+            return Color(red: 13 / 255, green: 13 / 255, blue: 13 / 255)
         }
-        return Color(red: 248 / 255, green: 247 / 255, blue: 242 / 255)
+        return Color.white
     }
 
     private var activeProject: SolirChromeProject? {
@@ -323,8 +337,14 @@ struct SolirMacChromeComposerView: View {
     }
 
     var body: some View {
-        let outerShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        let innerShape = RoundedRectangle(cornerRadius: 17, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let contextShape = UnevenRoundedRectangle(
+            topLeadingRadius: 14,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: 14,
+            style: .continuous
+        )
 
         VStack(alignment: .leading, spacing: 8) {
             if let slashQuery = activeSlashQuery {
@@ -342,10 +362,15 @@ struct SolirMacChromeComposerView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            VStack(spacing: 4) {
+            VStack(spacing: -8) {
                 topContextSwitcherBar
+                    .padding(.horizontal, 12)
+                    .padding(.top, 5)
+                    .padding(.bottom, 13)
+                    .background(contextBarBg, in: contextShape)
+                    .padding(.horizontal, 10)
 
-                VStack(spacing: 8) {
+                VStack(spacing: 4) {
                     if hasMountedCapabilities {
                         mountedCapabilitiesStrip
                     }
@@ -372,22 +397,22 @@ struct SolirMacChromeComposerView: View {
                     bottomControlsRow
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(innerCardBg, in: innerShape)
-                .overlay(innerShape.stroke(innerCardBorder, lineWidth: 1))
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+                .background(cardSurfaceBg, in: cardShape)
+                .overlay(cardShape.stroke(cardBorderColor, lineWidth: 1))
+                .shadow(color: cardShadowColor, radius: 10, x: 0, y: 2)
             }
-            .padding(5)
-            .frame(maxWidth: 700)
-            .glassEffect(.regular.interactive(), in: outerShape)
+            .frame(maxWidth: 660)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { nextCardHeight in
                 dockCardHeight = nextCardHeight
             }
         }
-        .frame(maxWidth: 700)
-        .padding(.horizontal, 12)
-        .padding(.top, 12)
+        .frame(maxWidth: 660)
+        .padding(.horizontal, 4)
+        .padding(.top, 8)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .animation(.easeOut(duration: 0.15), value: isSlashPickerVisible)
@@ -449,58 +474,47 @@ struct SolirMacChromeComposerView: View {
                         ProgressView()
                             .controlSize(.small)
                     } else {
-                        Image(systemName: "paperclip")
-                            .font(.system(size: 12, weight: .medium))
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .regular))
                     }
                 }
                 .foregroundStyle(attachmentForeground)
                 .frame(width: 28, height: 28)
-                .background(Color.primary.opacity(0.05), in: Circle())
-                .overlay(Circle().stroke(Color.primary.opacity(0.10), lineWidth: 1))
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .disabled(isUploadingAttachment)
             .help(store.strings.text(.composerAttachTooltip))
 
+            Spacer(minLength: 8)
+
             Button {
                 showEngineModelPopover.toggle()
             } label: {
                 HStack(spacing: 5) {
-                    Image(nsImage: BrandIconRenderer.cliIcon(
-                        for: store.projection.selectedCli,
-                        size: 14,
-                        isDark: isDarkNow
-                    ))
-                    .interpolation(.high)
-                    .frame(width: 14, height: 14)
                     Text(activeEngineShortLabel)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.secondary)
                     if !activeCLIModels.isEmpty || !activeDefaultModel.isEmpty {
-                        Text("·")
-                            .foregroundStyle(.tertiary)
                         Text(activeModelDisplayLabel)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .frame(maxWidth: 165)
+                            .frame(maxWidth: 150)
                     }
                     if !activeEffortLevels.isEmpty {
-                        Text("·")
-                            .foregroundStyle(.tertiary)
                         Text(activeEffortDisplayLabel)
-                            .font(.system(size: 11.5, weight: effortWeight))
+                            .font(.system(size: 12, weight: effortWeight))
                             .foregroundStyle(effortForeground)
                     }
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 6)
                 .frame(height: 28)
-                .background(Color.primary.opacity(0.06), in: Capsule())
-                .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
             .fixedSize(horizontal: true, vertical: false)
@@ -514,24 +528,14 @@ struct SolirMacChromeComposerView: View {
             }
             .help(store.strings.text(.composerEnginePopoverTooltip))
 
-            Spacer(minLength: 8)
-
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 11))
-                Text("Solir")
-                    .font(.system(size: 11.5, weight: .medium))
-            }
-            .foregroundStyle(.secondary)
-
             if store.projection.isStreaming {
                 Button {
                     store.dispatchIntent(["kind": "chat.stop"])
                 } label: {
                     Image(systemName: "stop.fill")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.white)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 28, height: 28)
                         .background(Color.red.opacity(0.9), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -539,9 +543,9 @@ struct SolirMacChromeComposerView: View {
             } else {
                 Button(action: submitPrompt) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(sendButtonForeground)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 28, height: 28)
                         .background(sendButtonBackground, in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -552,50 +556,40 @@ struct SolirMacChromeComposerView: View {
     }
 
     private var topContextSwitcherBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 12) {
             Button {
                 showTelemetry.toggle()
             } label: {
                 HStack(spacing: 5) {
-                    Circle()
-                        .fill(runtimeDotColor)
-                        .frame(width: 6, height: 6)
+                    Image(systemName: "desktopcomputer")
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(.secondary)
                     Text(store.strings.text(.composerLocalHost))
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 7)
-                .frame(height: 24)
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .frame(height: 22)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .popover(isPresented: $showTelemetry, arrowEdge: .top) {
                 runtimeTelemetryPopover
             }
 
-            Text("·")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.tertiary)
-
             Button {
                 showProjectSwitcher.toggle()
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "folder")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(projectIconColor)
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(.secondary)
                     Text(activeProject?.name ?? store.strings.text(.composerNoProject))
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 7)
-                .frame(height: 24)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .frame(height: 22)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .popover(isPresented: $showProjectSwitcher, arrowEdge: .top) {
@@ -605,32 +599,24 @@ struct SolirMacChromeComposerView: View {
 
             if let proj = activeProject {
                 let dirs = projectDirs(for: proj)
-                Text("·")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.tertiary)
-
                 Button {
                     showBranchPopover.toggle()
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: 10.5, weight: .regular))
                         Text(proj.branch)
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .regular, design: .monospaced))
                             .lineLimit(1)
                         if dirs.count > 1 {
                             Text("· \(dirs.count) \(store.strings.text(.sidebarDirsUnit))")
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(.tertiary)
                         }
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(.tertiary)
                     }
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .frame(height: 24)
-                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(height: 22)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: $showBranchPopover, arrowEdge: .top) {
@@ -640,8 +626,6 @@ struct SolirMacChromeComposerView: View {
 
             Spacer(minLength: 8)
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 2)
     }
 
     private var workspaceSwitcherPopover: some View {

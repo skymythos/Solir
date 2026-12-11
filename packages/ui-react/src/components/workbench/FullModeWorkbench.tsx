@@ -1,13 +1,18 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Minimize2, X } from "lucide-react";
-import { WORKSPACE_CHAT_HOME_TAB_ID } from "@solir/stave";
+import { Minimize2, PanelRightClose } from "lucide-react";
+import { WORKSPACE_CHAT_HOME_TAB_ID, WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { FullModeCompactComposer } from "./FullModeCompactComposer";
 import { WorkbenchTabBody } from "./WorkbenchTabBody";
 import { WorkspaceTabStrip } from "./WorkspaceTabStrip";
+
+function resolveFullBodyPaddingClass(kind: string): string {
+  if (kind === "browser" || kind === WORKSPACE_NEW_TAB_KIND) return "p-0";
+  return "p-2.5";
+}
 
 export function FullModeWorkbench({ homeChatSlot }: { homeChatSlot: ReactNode }) {
   const dispatch = useDispatch();
@@ -46,9 +51,9 @@ export function FullModeWorkbench({ homeChatSlot }: { homeChatSlot: ReactNode })
         aria-label={tNat("native:workbench.closeAria")}
         title={tNat("native:workbench.closeAria")}
         onClick={() => void dispatch({ kind: "workspace.setLayoutMode", mode: "chat" })}
-        className="[html[data-solir-native-chrome='macos']_&]:hidden"
+        className="text-muted-foreground hover:text-foreground"
       >
-        <X className="size-3.5" />
+        <PanelRightClose className="size-3.5" />
       </Button>
     </div>
   );
@@ -56,11 +61,13 @@ export function FullModeWorkbench({ homeChatSlot }: { homeChatSlot: ReactNode })
   return (
     <div
       data-testid="solir-full-workbench"
-      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
     >
       <WorkspaceTabStrip trailingActions={trailingActions} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
+        <div
+          className={`flex min-h-0 flex-1 flex-col overflow-hidden ${resolveFullBodyPaddingClass(activeTab.kind)}`}
+        >
           <WorkbenchTabBody
             tab={activeTab}
             supportsDesktopSlots={supportsDesktopSlots}

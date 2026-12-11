@@ -1,10 +1,20 @@
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Cookie, Crosshair, Globe, Plus, RotateCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Cookie,
+  Crosshair,
+  Globe,
+  Plus,
+  RotateCw,
+  Shield,
+  X,
+} from "lucide-react";
 import type { BrowserPartitionMode, BrowserSlotTab } from "@solir/stave";
 import { useI18n, type TranslateFn } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch } from "../../primitives/StaveContext";
-import { Badge, type BadgeProps } from "../ui/badge";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
 function resolveModeLabel(mode: BrowserPartitionMode, t: TranslateFn): string {
@@ -12,14 +22,9 @@ function resolveModeLabel(mode: BrowserPartitionMode, t: TranslateFn): string {
   return t("browser.modeUser");
 }
 
-function resolveModeVariant(mode: BrowserPartitionMode): BadgeProps["variant"] {
-  if (mode === "sandbox_preview") return "warn";
-  return "ok";
-}
-
 function resolveTabPillClass(isActive: boolean): string {
-  if (isActive) return "border-border bg-card text-foreground shadow-xs";
-  return "border-transparent bg-secondary/60 text-muted-foreground hover:text-foreground";
+  if (isActive) return "bg-secondary text-foreground";
+  return "bg-transparent text-muted-foreground hover:bg-secondary/60 hover:text-foreground";
 }
 
 export function resolveNextPartitionMode(current: BrowserPartitionMode): BrowserPartitionMode {
@@ -91,28 +96,29 @@ export function BrowserTabStrip({
 }
 
 function resolveAnnotateBtnClass(active: boolean): string {
-  if (active) return "border-foreground bg-foreground text-background";
-  return "border-border bg-card text-foreground hover:bg-secondary";
+  if (active) return "bg-foreground text-background";
+  return "text-muted-foreground hover:bg-secondary hover:text-foreground";
 }
 
-function BrowserAddressActions({
-  activeTabId,
-  activeMode,
-  onToggleMode,
-  annotationMode,
-  annotationCount,
-}: {
+function resolveModeBtnClass(mode: BrowserPartitionMode): string {
+  if (mode === "sandbox_preview") return "text-[var(--warn)] hover:bg-secondary";
+  return "text-muted-foreground hover:bg-secondary hover:text-foreground";
+}
+
+function BrowserAddressActions(props: {
   activeTabId?: string;
   activeMode: BrowserPartitionMode;
   onToggleMode: () => void;
   annotationMode: boolean;
   annotationCount: number;
 }) {
+  const { activeTabId, activeMode, onToggleMode, annotationMode, annotationCount } = props;
   const dispatch = useDispatch();
   const { t } = useI18n();
+  const isPreview = activeMode === "sandbox_preview";
 
   return (
-    <>
+    <div className="flex shrink-0 items-center gap-0.5">
       <button
         type="button"
         disabled={!activeTabId}
@@ -127,40 +133,36 @@ function BrowserAddressActions({
           })
         }
         className={cn(
-          "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+          "inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
           resolveAnnotateBtnClass(annotationMode)
         )}
       >
-        <Crosshair className="size-3" />
-        <span>{t("browser.annotateToggle")}</span>
-        {annotationCount > 0 && (
-          <span className="rounded-full bg-current/15 px-1 font-mono text-[10px]">
-            {annotationCount}
-          </span>
-        )}
+        <Crosshair className="size-3.5" />
+        {annotationCount > 0 && <span className="font-mono text-[10px]">{annotationCount}</span>}
       </button>
-      <Button
+      <button
         type="button"
-        size="sm"
-        variant="outline"
         aria-label={t("browser.cookiesButtonAria")}
         title={t("browser.cookiesButtonAria")}
         onClick={() => void dispatch({ kind: "browser.setCookieDialogOpen", open: true })}
-        className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+        className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
       >
-        <Cookie className="size-3" />
-        <span>{t("browser.cookiesButton")}</span>
-      </Button>
+        <Cookie className="size-3.5" />
+      </button>
       <button
         type="button"
         aria-label={t("browser.modeSwitchAria")}
-        title={resolveModeLabel(resolveNextPartitionMode(activeMode), t)}
+        title={resolveModeLabel(activeMode, t)}
         onClick={onToggleMode}
-        className="shrink-0 cursor-pointer"
+        className={cn(
+          "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors",
+          resolveModeBtnClass(activeMode)
+        )}
       >
-        <Badge variant={resolveModeVariant(activeMode)}>{resolveModeLabel(activeMode, t)}</Badge>
+        {isPreview && <Shield className="size-3.5" />}
+        {!isPreview && <Globe className="size-3.5" />}
       </button>
-    </>
+    </div>
   );
 }
 
@@ -168,40 +170,39 @@ function BrowserNavButtons({ activeTab }: { activeTab: BrowserSlotTab | null }) 
   const dispatch = useDispatch();
   const { t } = useI18n();
   const tabId = activeTab?.tabId;
+  const navBtn =
+    "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35";
 
   return (
-    <>
-      <Button
+    <div className="flex shrink-0 items-center gap-0.5">
+      <button
         type="button"
-        size="icon-sm"
-        variant="ghost"
         disabled={!activeTab?.canGoBack}
         aria-label={t("browser.backAria")}
         onClick={() => void dispatch({ kind: "browser.goBack", tabId })}
+        className={navBtn}
       >
         <ArrowLeft className="size-3.5" />
-      </Button>
-      <Button
+      </button>
+      <button
         type="button"
-        size="icon-sm"
-        variant="ghost"
         disabled={!activeTab?.canGoForward}
         aria-label={t("browser.forwardAria")}
         onClick={() => void dispatch({ kind: "browser.goForward", tabId })}
+        className={navBtn}
       >
         <ArrowRight className="size-3.5" />
-      </Button>
-      <Button
+      </button>
+      <button
         type="button"
-        size="icon-sm"
-        variant="ghost"
         disabled={!activeTab}
         aria-label={t("browser.reloadAria")}
         onClick={() => void dispatch({ kind: "browser.reload", tabId })}
+        className={navBtn}
       >
         <RotateCw className="size-3.5" />
-      </Button>
-    </>
+      </button>
+    </div>
   );
 }
 
@@ -241,7 +242,7 @@ export function BrowserAddressBar({
   };
 
   return (
-    <div className="space-y-1.5">
+    <div className="border-b border-border/75 bg-background px-2.5 py-1.5">
       <form onSubmit={handleSubmit} className="flex items-center gap-1">
         <BrowserNavButtons activeTab={activeTab} />
         <input
@@ -255,7 +256,7 @@ export function BrowserAddressBar({
           }}
           onBlur={() => setEditing(false)}
           onChange={(e) => setDraftUrl(e.target.value)}
-          className="h-7 min-w-0 flex-1 rounded-lg border border-input bg-background px-2.5 font-mono text-[11px] text-foreground outline-none focus:border-ring"
+          className="mx-1 h-7 min-w-0 flex-1 rounded-full bg-secondary px-3 text-[12px] text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
         />
         <BrowserAddressActions
           activeTabId={activeTab?.tabId}

@@ -3,6 +3,7 @@ import SwiftUI
 struct SolirMacChromeSidebarView: View {
     @Bindable var store: SolirMacChromeStore
     @State private var worktreePopoverProjectId: String? = nil
+    @State private var showSearchField = false
     @Environment(\.colorScheme) private var colorScheme
 
     private let defaultNavDestinations = ["home", "review", "automation", "agents", "market"]
@@ -13,16 +14,16 @@ struct SolirMacChromeSidebarView: View {
 
     private var activeRowBg: Color {
         if colorScheme == .dark {
-            return Color.white.opacity(0.10)
+            return Color.white.opacity(0.08)
         }
-        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255).opacity(0.09)
+        return Color.black.opacity(0.055)
     }
 
     private var brandAccent: Color {
         if colorScheme == .dark {
-            return Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255)
+            return Color.white
         }
-        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255)
+        return Color(red: 13 / 255, green: 13 / 255, blue: 13 / 255)
     }
 
     private var pendingApprovals: [SolirChromeApproval] {
@@ -111,52 +112,54 @@ struct SolirMacChromeSidebarView: View {
 
     private var concentricTopHeaderBar: some View {
         HStack(spacing: 4) {
-            Spacer().frame(width: 72)
-            Spacer()
-
-            Button {
-                store.dispatchIntent([
-                    "kind": "session.create",
-                    "title": store.strings.text(.sidebarNewChat),
-                ])
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-            }
-            .buttonStyle(.plain)
-            .help(store.strings.text(.sidebarNewChat))
+            Spacer().frame(width: 74)
 
             Button {
                 store.onSidebarToggleRequested?()
             } label: {
                 Image(systemName: "sidebar.leading")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13.5, weight: .regular))
                     .foregroundStyle(.secondary)
                     .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(store.strings.text(.toolbarCollapseSidebar))
+
+            Spacer()
         }
-        .frame(height: 36)
-        .padding(.horizontal, 10)
-        .padding(.bottom, 4)
+        .padding(.top, 8)
+        .frame(height: 42)
+        .padding(.horizontal, 6)
         .background(SolirTitlebarDragZoomRegion())
     }
 
     private var standardSidebarBody: some View {
         VStack(spacing: 0) {
-            topControlsBlock
+            brandHeaderRow
+
+            if showSearchField || !store.searchText.isEmpty {
+                inlineSearchBar
+            }
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
-                    destinationsBlock
-
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.06))
-                        .frame(height: 1)
-                        .padding(.horizontal, 8)
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        SolirChromeDestinationRow(
+                            title: store.strings.text(.sidebarNewChat),
+                            icon: "square.and.pencil",
+                            badgeCount: 0,
+                            isActive: false,
+                            activeRowBg: activeRowBg,
+                            brandAccent: brandAccent
+                        ) {
+                            store.dispatchIntent([
+                                "kind": "session.create",
+                                "title": store.strings.text(.sidebarNewChat),
+                            ])
+                        }
+                        destinationsBlock
+                    }
 
                     if !pinnedWorkspaceTabs.isEmpty {
                         pinnedTabsBlock
@@ -165,73 +168,67 @@ struct SolirMacChromeSidebarView: View {
                     quickChatsBlock
                 }
                 .padding(.horizontal, 8)
+                .padding(.top, 2)
                 .padding(.bottom, 10)
             }
         }
     }
 
-    private var topControlsBlock: some View {
-        VStack(spacing: 8) {
-            Button {
-                store.dispatchIntent([
-                    "kind": "session.create",
-                    "title": store.strings.text(.sidebarNewChat),
-                ])
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(brandAccent)
-                    Text(store.strings.text(.sidebarNewChat))
-                        .font(.system(size: 12.5, weight: .medium))
-                    Spacer()
-                }
+    private var brandHeaderRow: some View {
+        HStack(spacing: 6) {
+            Text(store.strings.text(.navChat))
+                .font(.system(size: 15.5, weight: .semibold))
                 .foregroundStyle(.primary)
-                .padding(.horizontal, 11)
-                .frame(height: 32)
-                .background(
-                    Color.primary.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.primary.opacity(0.09), lineWidth: 1)
-                )
+
+            Spacer()
+
+            Button {
+                showSearchField.toggle()
+                if !showSearchField {
+                    store.searchText = ""
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(store.strings.text(.sidebarSearchPlaceholder))
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 32)
+        .padding(.bottom, 4)
+    }
 
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.tertiary)
-                TextField(store.strings.text(.sidebarSearchPlaceholder), text: $store.searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
-                if !store.searchText.isEmpty {
-                    Button {
-                        store.searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.plain)
+    private var inlineSearchBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+            TextField(store.strings.text(.sidebarSearchPlaceholder), text: $store.searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+            if !store.searchText.isEmpty {
+                Button {
+                    store.searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 11)
-            .frame(height: 30)
-            .background(
-                Color.primary.opacity(0.05),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
         }
         .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .frame(height: 28)
+        .background(
+            Color.primary.opacity(0.05),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
     }
 
     private var destinationsBlock: some View {
@@ -253,11 +250,11 @@ struct SolirMacChromeSidebarView: View {
     }
 
     private var pinnedTabsBlock: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(store.strings.text(.adePinnedSection).uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.tertiary)
-                .padding(.horizontal, 8)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(store.strings.text(.adePinnedSection))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 9)
                 .padding(.bottom, 2)
 
             ForEach(pinnedWorkspaceTabs) { tab in
@@ -273,17 +270,17 @@ struct SolirMacChromeSidebarView: View {
     }
 
     private var projectsBlock: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(store.strings.text(.sidebarWorkspaces).uppercased())
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                Text(store.strings.text(.sidebarWorkspaces))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button {
                     store.dispatchIntent(["kind": "ui.setNewProjectDialog", "open": true])
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
@@ -291,7 +288,7 @@ struct SolirMacChromeSidebarView: View {
                 .buttonStyle(.plain)
                 .help(store.strings.text(.sidebarAddProjectAria))
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .padding(.bottom, 2)
 
             if visibleProjects.isEmpty {
@@ -363,11 +360,11 @@ struct SolirMacChromeSidebarView: View {
     }
 
     private var quickChatsBlock: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(store.strings.text(.sidebarQuickChats).uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.tertiary)
-                .padding(.horizontal, 8)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(store.strings.text(.sidebarQuickChats))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 9)
                 .padding(.bottom, 2)
 
             if quickChatSessions.isEmpty {
@@ -1122,12 +1119,8 @@ private struct SolirChromeSessionRow: View {
                 if needsApproval {
                     Circle()
                         .fill(Color.orange)
-                        .frame(width: 7, height: 7)
+                        .frame(width: 6, height: 6)
                 }
-                Text(sess.cli)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-                    .opacity(hoverOpacity(visible: !isHovered))
             }
             .padding(.leading, leadingPad)
             .padding(.trailing, 9)
