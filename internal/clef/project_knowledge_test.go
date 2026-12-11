@@ -1,0 +1,201 @@
+package clef
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+)
+
+func TestProjectKnowledgeRPCsAndChildThreadRoleIsolation(t *testing.T) {
+	tmp := t.TempDir()
+	solirHome := filepath.Join(tmp, "solir")
+	userHome := filepath.Join(tmp, "user")
+	repoDir := filepath.Join(userHome, "repo")
+	initGatewayGitRepo(t, repoDir)
+
+	gw := openTestProjectGateway(t, solirHome, userHome)
+	t.Cleanup(func() {
+		if closeErr := gw.Close(); closeErr != nil {
+			t.Logf("gw close: %v", closeErr)
+		}
+	})
+
+	serverPipe, clientPipe := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		_ = gw.ServeStream(ctx, serverPipe, PeerContext{Transport: "unix-socket"})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = clientPipe.Close()
+		_ = serverPipe.Close()
+		<-serveDone
+	})
+
+	var proj clefpb.Project
+	callGatewayTestRPC(t, clientPipe, "create-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
+		Name: "KnowledgeProj", Dir: repoDir, CoordinatorTool: "agy",
+	}, &proj)
+	mainID := proj.GetMainSessionId()
+
+	var child clefpb.Session
+	callGatewayTestRPC(t, clientPipe, "create-child", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
+		Title: "AuditThread", ProjectId: proj.GetId(), ParentSessionId: mainID, ToolId: "agy", UseWorktree: true,
+	}, &child)
+
+	coordCfg, _, err := gw.prepareCoordinatorForRun(child.GetId())
+	if err != nil {
+		t.Fatalf("prepareCoordinatorForRun child failed: %v", err)
+	}
+	if coordCfg.IsMainChat || coordCfg.SocketPath == "" {
+		t.Fatalf("expected non-main coordinator config with UDS socket, got %+v", coordCfg)
+	}
+
+	agyPrompt := buildCoordinatorPromptForCLI("agy", coordCfg)
+	if strings.Contains(agyPrompt, "project_dispatch_thread") || !strings.Contains(agyPrompt, "project_artifact_write") {
+		t.Fatalf("unexpected child agy coordinator prompt: %q", agyPrompt)
+	}
+
+	client := newUnixCoordClient(coordCfg.SocketPath)
+	t.Cleanup(client.CloseIdleConnections)
+
+	toolsReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://unix/tools", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolsReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
+	toolsReq.Header.Set("X-Solir-Session-Id", child.GetId())
+	toolsRes, err := client.Do(toolsReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var toolList []map[string]any
+	if decErr := json.NewDecoder(toolsRes.Body).Decode(&toolList); decErr != nil {
+		t.Fatal(decErr)
+	}
+	if closeErr := toolsRes.Body.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if len(toolList) != 5 {
+		t.Fatalf("expected exactly 5 knowledge tools for child thread, got %d", len(toolList))
+	}
+
+	forbidBody, _ := json.Marshal(coordinatorToolCallReq{
+		ID:    "forbid-1",
+		Name:  "project_dispatch_thread",
+		Input: json.RawMessage(`{"prompt":"nested"}`),
+	})
+	forbidReq, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://unix/tool", strings.NewReader(string(forbidBody)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	forbidReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
+	forbidReq.Header.Set("Content-Type", "application/json")
+	forbidReq.Header.Set("X-Solir-Project-Id", proj.GetId())
+	forbidReq.Header.Set("X-Solir-Session-Id", child.GetId())
+	forbidRes, err := client.Do(forbidReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forbidRaw, _ := io.ReadAll(forbidRes.Body)
+	if closeErr := forbidRes.Body.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if forbidRes.StatusCode == http.StatusOK {
+		t.Fatalf("expected child project_dispatch_thread to fail closed, body=%s", string(forbidRaw))
+	}
+
+	memOut := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), child.GetId(), "project_memory_write", map[string]any{
+		"content": "Service entrypoint lives in cmd/solird/main.go",
+		"mode":    "append",
+	})
+	if memOut["revision"] == "" {
+		t.Fatalf("expected revision from project_memory_write, got %+v", memOut)
+	}
+
+	busCh, unsub := gw.cfg.Bus.Subscribe()
+	defer unsub()
+
+	artOut := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), child.GetId(), "project_artifact_write", map[string]any{
+		"path":    "reports/architecture.md",
+		"title":   "Architecture Overview",
+		"content": "# Overview\nClean single control plane.",
+	})
+	if artOut["path"] != "reports/architecture.md" || artOut["producerThreadId"] != child.GetId() {
+		t.Fatalf("unexpected artifact output: %+v", artOut)
+	}
+
+	sawArtifactBlock := false
+	for !sawArtifactBlock {
+		select {
+		case ev := <-busCh:
+			if ev.DeltaOp == int32(clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED) && ev.SessionID == child.GetId() {
+				var blk clefpb.StreamBlock
+				if pErr := proto.Unmarshal(ev.RawProto, &blk); pErr == nil && blk.GetKind() == clefpb.StreamBlockKind_STREAM_BLOCK_KIND_ARTIFACT {
+					sawArtifactBlock = blk.GetTitle() == "Architecture Overview" && blk.GetMeta().GetFilePath() == "reports/architecture.md"
+				}
+			}
+		default:
+			t.Fatalf("expected STREAM_BLOCK_KIND_ARTIFACT sync event for child session")
+		}
+	}
+
+	var memResp clefpb.ProjectMemoryResponse
+	callGatewayTestRPC(t, clientPipe, "mem-get", clefpb.ClefOp_CLEF_OP_PROJECT_MEMORY_GET, &clefpb.ProjectMemoryRequest{
+		ProjectId: proj.GetId(),
+	}, &memResp)
+	if !strings.Contains(memResp.GetContent(), "cmd/solird/main.go") || !strings.Contains(memResp.GetContent(), "AuditThread") {
+		t.Fatalf("unexpected persisted memory content: %q", memResp.GetContent())
+	}
+
+	var memUpdated clefpb.ProjectMemoryResponse
+	callGatewayTestRPC(t, clientPipe, "mem-set", clefpb.ClefOp_CLEF_OP_PROJECT_MEMORY_SET, &clefpb.SetProjectMemoryRequest{
+		ProjectId: proj.GetId(), Content: memResp.GetContent() + "\nUpdated note", ExpectedRevision: memResp.GetRevision(),
+	}, &memUpdated)
+	if !strings.Contains(memUpdated.GetContent(), "Updated note") {
+		t.Fatalf("expected updated memory content, got %q", memUpdated.GetContent())
+	}
+
+	var listResp clefpb.ListProjectArtifactsResponse
+	callGatewayTestRPC(t, clientPipe, "art-list", clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST, &clefpb.ListProjectArtifactsRequest{
+		ProjectId: proj.GetId(),
+	}, &listResp)
+	if len(listResp.GetArtifacts()) != 1 || listResp.GetArtifacts()[0].GetPath() != "reports/architecture.md" {
+		t.Fatalf("unexpected artifact list: %+v", listResp.GetArtifacts())
+	}
+
+	var readResp clefpb.ReadProjectArtifactResponse
+	callGatewayTestRPC(t, clientPipe, "art-read", clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ, &clefpb.ReadProjectArtifactRequest{
+		ProjectId: proj.GetId(), Path: "reports/architecture.md",
+	}, &readResp)
+	if !strings.Contains(readResp.GetContent(), "Clean single control plane.") || readResp.GetTruncated() {
+		t.Fatalf("unexpected artifact read response: %+v", &readResp)
+	}
+
+	nextMainCfg, _, err := gw.prepareCoordinatorForRun(mainID)
+	if err != nil {
+		t.Fatalf("prepareCoordinatorForRun main failed: %v", err)
+	}
+	if !strings.Contains(nextMainCfg.SystemPrompt, "[Project Memory]") || !strings.Contains(nextMainCfg.SystemPrompt, "reports/architecture.md") {
+		t.Fatalf("expected project knowledge prompt injection on subsequent run, got %q", nextMainCfg.SystemPrompt)
+	}
+
+	var afterDelete clefpb.ListProjectArtifactsResponse
+	callGatewayTestRPC(t, clientPipe, "art-del", clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE, &clefpb.DeleteProjectArtifactRequest{
+		ProjectId: proj.GetId(), Path: "reports/architecture.md",
+	}, &afterDelete)
+	if len(afterDelete.GetArtifacts()) != 0 {
+		t.Fatalf("expected 0 artifacts after delete, got %+v", afterDelete.GetArtifacts())
+	}
+}

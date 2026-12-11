@@ -5,12 +5,14 @@ import {
   ClefOp,
   FRAME_KIND,
   ListFilesResponseSchema,
+  ListProjectArtifactsResponseSchema,
   ListThreadsResponseSchema,
   LoadSessionBlocksRequestSchema,
   LoadSessionBlocksResponseSchema,
   PbStreamBlockKind,
   PbStreamBlockRole,
   ProjectDiffResponseSchema,
+  ProjectMemoryResponseSchema,
   ReplayCompletePayloadSchema,
   RpcRequestSchema,
   RpcResponseSchema,
@@ -82,6 +84,71 @@ function createStreamingTestEnv() {
     }
   };
 
+  const handleRpcReq = (reqId: string, op: number, payload: Uint8Array) => {
+    const simpleReplies: Readonly<Record<number, () => Uint8Array>> = {
+      [ClefOp.SESSION_BOOTSTRAP]: () =>
+        toBinary(
+          BootstrapResponseSchema,
+          create(BootstrapResponseSchema, {
+            daemonEpoch: 1n,
+            projects: [
+              {
+                id: "proj-1",
+                name: "Alpha",
+                dir: "/tmp/alpha",
+                branch: "main",
+                isGitRepo: true,
+                mainSessionId: "sess-main-1",
+              },
+            ],
+            sessions: [
+              { id: "sess-main-1", title: "Alpha", projectId: "proj-1", toolId: "claude" },
+              {
+                id: "sess-thread-1",
+                title: "Thread A",
+                projectId: "proj-1",
+                parentSessionId: "sess-main-1",
+                worktreeMode: "worktree",
+                toolId: "claude",
+              },
+            ],
+          })
+        ),
+      [ClefOp.PROJECT_DIFF]: () => {
+        diffCallCount += 1;
+        return toBinary(
+          ProjectDiffResponseSchema,
+          create(ProjectDiffResponseSchema, { projectId: "proj-1", files: [] })
+        );
+      },
+      [ClefOp.PROJECT_LIST_FILES]: () =>
+        toBinary(ListFilesResponseSchema, create(ListFilesResponseSchema, {})),
+      [ClefOp.PROJECT_LIST_THREADS]: () =>
+        toBinary(ListThreadsResponseSchema, create(ListThreadsResponseSchema, {})),
+      [ClefOp.PROJECT_MEMORY_GET]: () =>
+        toBinary(ProjectMemoryResponseSchema, create(ProjectMemoryResponseSchema, {})),
+      [ClefOp.PROJECT_ARTIFACTS_LIST]: () =>
+        toBinary(
+          ListProjectArtifactsResponseSchema,
+          create(ListProjectArtifactsResponseSchema, {})
+        ),
+      [ClefOp.SESSION_LOAD_BLOCKS]: () => {
+        const loadReq = fromBinary(LoadSessionBlocksRequestSchema, payload);
+        return toBinary(
+          LoadSessionBlocksResponseSchema,
+          create(LoadSessionBlocksResponseSchema, {
+            sessionId: loadReq.sessionId,
+            blocks: [],
+            latestSeq: 0n,
+            hasMore: false,
+          })
+        );
+      },
+    };
+    const build = simpleReplies[op];
+    if (build) replyOk(reqId, build());
+  };
+
   const link: LinkModule = {
     async send(frame: ArrayBuffer) {
       const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
@@ -92,71 +159,7 @@ function createStreamingTestEnv() {
         }
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
-        if (req.op === ClefOp.SESSION_BOOTSTRAP) {
-          replyOk(
-            req.reqId,
-            toBinary(
-              BootstrapResponseSchema,
-              create(BootstrapResponseSchema, {
-                daemonEpoch: 1n,
-                projects: [
-                  {
-                    id: "proj-1",
-                    name: "Alpha",
-                    dir: "/tmp/alpha",
-                    branch: "main",
-                    isGitRepo: true,
-                    mainSessionId: "sess-main-1",
-                  },
-                ],
-                sessions: [
-                  { id: "sess-main-1", title: "Alpha", projectId: "proj-1", toolId: "claude" },
-                  {
-                    id: "sess-thread-1",
-                    title: "Thread A",
-                    projectId: "proj-1",
-                    parentSessionId: "sess-main-1",
-                    worktreeMode: "worktree",
-                    toolId: "claude",
-                  },
-                ],
-              })
-            )
-          );
-        } else if (req.op === ClefOp.PROJECT_DIFF) {
-          diffCallCount += 1;
-          replyOk(
-            req.reqId,
-            toBinary(
-              ProjectDiffResponseSchema,
-              create(ProjectDiffResponseSchema, { projectId: "proj-1", files: [] })
-            )
-          );
-        } else if (req.op === ClefOp.PROJECT_LIST_FILES) {
-          replyOk(
-            req.reqId,
-            toBinary(ListFilesResponseSchema, create(ListFilesResponseSchema, {}))
-          );
-        } else if (req.op === ClefOp.PROJECT_LIST_THREADS) {
-          replyOk(
-            req.reqId,
-            toBinary(ListThreadsResponseSchema, create(ListThreadsResponseSchema, {}))
-          );
-        } else if (req.op === ClefOp.SESSION_LOAD_BLOCKS) {
-          const loadReq = fromBinary(LoadSessionBlocksRequestSchema, req.payload);
-          replyOk(
-            req.reqId,
-            toBinary(
-              LoadSessionBlocksResponseSchema,
-              create(LoadSessionBlocksResponseSchema, {
-                sessionId: loadReq.sessionId,
-                blocks: [],
-                latestSeq: 0n,
-                hasMore: false,
-              })
-            )
-          );
-        }
+        handleRpcReq(req.reqId, req.op, req.payload);
       }
     },
     onFrame(cb) {

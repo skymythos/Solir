@@ -10,17 +10,22 @@ import {
   FRAME_KIND,
   fromBinary,
   ListFilesResponseSchema,
+  ListProjectArtifactsResponseSchema,
   ListThreadsResponseSchema,
   LoadSessionBlocksResponseSchema,
   PbStreamBlockKind,
   PbStreamBlockRole,
   ProjectDiffResponseSchema,
+  ProjectMemoryResponseSchema,
   ReadFileRequestSchema,
   ReadFileResponseSchema,
+  ReadProjectArtifactRequestSchema,
+  ReadProjectArtifactResponseSchema,
   ReplayCompletePayloadSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   SendPromptResponseSchema,
+  SetProjectMemoryRequestSchema,
   StreamBlockSchema,
   SyncDeltaOp,
   SyncDeltaSchema,
@@ -39,6 +44,21 @@ import { RichDiffView, SolirWorkspace, StaveProvider, matchAdeShortcut } from ".
 function makeAdeUiTestGraph() {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentPrompts: string[] = [];
+  let persistedMemory = "# Shared Conventions\nAlways run make check-gate.";
+  let memoryRevision = "rev-1";
+  let mockArtifacts = [
+    {
+      path: "reports/audit.md",
+      title: "Security Audit Report",
+      mediaType: "text/markdown",
+      size: 128n,
+      revision: "art-rev-1",
+      producerThreadId: "th-1",
+      producerTitle: "AuditThread",
+      updatedAt: "2026-12-11T10:00:00Z",
+      text: true,
+    },
+  ];
 
   const emit = (bytes: Uint8Array) => {
     const ab = toArrayBuffer(bytes);
@@ -231,6 +251,78 @@ function makeAdeUiTestGraph() {
                 deleted: 3,
               },
             ],
+          })
+        )
+      );
+    },
+    [ClefOp.PROJECT_MEMORY_GET]: (reqId) => {
+      replyOk(
+        reqId,
+        toBinary(
+          ProjectMemoryResponseSchema,
+          create(ProjectMemoryResponseSchema, {
+            projectId: "proj-core",
+            content: persistedMemory,
+            revision: memoryRevision,
+            updatedAt: "2026-12-11T10:00:00Z",
+          })
+        )
+      );
+    },
+    [ClefOp.PROJECT_MEMORY_SET]: (reqId, payload) => {
+      const body = fromBinary(SetProjectMemoryRequestSchema, payload);
+      persistedMemory = body.content;
+      memoryRevision = "rev-2";
+      replyOk(
+        reqId,
+        toBinary(
+          ProjectMemoryResponseSchema,
+          create(ProjectMemoryResponseSchema, {
+            projectId: body.projectId,
+            content: persistedMemory,
+            revision: memoryRevision,
+            updatedAt: "2026-12-11T10:05:00Z",
+          })
+        )
+      );
+    },
+    [ClefOp.PROJECT_ARTIFACTS_LIST]: (reqId) => {
+      replyOk(
+        reqId,
+        toBinary(
+          ListProjectArtifactsResponseSchema,
+          create(ListProjectArtifactsResponseSchema, {
+            projectId: "proj-core",
+            artifacts: mockArtifacts,
+          })
+        )
+      );
+    },
+    [ClefOp.PROJECT_ARTIFACT_READ]: (reqId, payload) => {
+      const body = fromBinary(ReadProjectArtifactRequestSchema, payload);
+      const art = mockArtifacts.find((artItem) => artItem.path === body.path) ?? mockArtifacts[0];
+      replyOk(
+        reqId,
+        toBinary(
+          ReadProjectArtifactResponseSchema,
+          create(ReadProjectArtifactResponseSchema, {
+            projectId: body.projectId,
+            artifact: art,
+            content: "# Audit Report\nZero issues found.",
+            truncated: false,
+          })
+        )
+      );
+    },
+    [ClefOp.PROJECT_ARTIFACT_DELETE]: (reqId) => {
+      mockArtifacts = [];
+      replyOk(
+        reqId,
+        toBinary(
+          ListProjectArtifactsResponseSchema,
+          create(ListProjectArtifactsResponseSchema, {
+            projectId: "proj-core",
+            artifacts: mockArtifacts,
           })
         )
       );
@@ -629,6 +721,53 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
     await waitFor(() => {
       expect(view.queryByTestId("solir-chat-thinking-indicator")).toBeNull();
       expect(view.container.querySelector('[data-block-id="blk-a-think-1"]')).toBeTruthy();
+    });
+
+    cleanup();
+    graph.dispose();
+  });
+
+  it("switches between Threads, Memory, and Artifacts in Tasks Overview and persists updates", async () => {
+    const { graph } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-core" });
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+
+    const overviewBtn = await view.findByRole("button", { name: /Tasks Overview/i });
+    fireEvent.click(overviewBtn);
+
+    const memoryTab = await view.findByRole("tab", { name: /^Memory$/i });
+    fireEvent.click(memoryTab);
+
+    const editor = (await view.findByTestId("solir-project-memory-editor")) as HTMLTextAreaElement;
+    await waitFor(() => {
+      expect(editor.value).toContain("Shared Conventions");
+    });
+
+    fireEvent.change(editor, {
+      target: { value: "# Updated Conventions\nAlways test with race." },
+    });
+    const saveBtn = await view.findByRole("button", { name: /Save Memory/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-2");
+    });
+
+    const artifactsTab = await view.findByRole("tab", { name: /Artifacts/i });
+    fireEvent.click(artifactsTab);
+
+    const previewBtn = await view.findByRole("button", { name: /Preview/i });
+    fireEvent.click(previewBtn);
+
+    const previewCard = await view.findByTestId("solir-artifact-preview-card");
+    await waitFor(() => {
+      expect(previewCard.textContent).toContain("Zero issues found.");
     });
 
     cleanup();

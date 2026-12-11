@@ -1,13 +1,17 @@
 import { useSyncExternalStore } from "react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 
+export type ProjectOverviewSection = "threads" | "memory" | "artifacts";
+
 interface ProjectViewSnapshot {
   readonly tasksOverviewOpen: boolean;
+  readonly overviewSection: ProjectOverviewSection;
   readonly closedThreadTabs: readonly string[];
 }
 
 let currentSnapshot: ProjectViewSnapshot = {
   tasksOverviewOpen: false,
+  overviewSection: "threads",
   closedThreadTabs: [],
 };
 
@@ -43,8 +47,18 @@ export function setProjectTasksOverviewOpen(open: boolean): void {
   emit();
 }
 
+export function setProjectOverviewSection(section: ProjectOverviewSection): void {
+  currentSnapshot = {
+    ...currentSnapshot,
+    tasksOverviewOpen: true,
+    overviewSection: section,
+  };
+  emit();
+}
+
 export function openThreadInProjectTabs(threadId: string): void {
   currentSnapshot = {
+    ...currentSnapshot,
     tasksOverviewOpen: false,
     closedThreadTabs: currentSnapshot.closedThreadTabs.filter((id) => id !== threadId),
   };
@@ -54,6 +68,7 @@ export function openThreadInProjectTabs(threadId: string): void {
 export function dismissThreadInProjectTabs(threadId: string): void {
   if (currentSnapshot.closedThreadTabs.includes(threadId)) return;
   currentSnapshot = {
+    ...currentSnapshot,
     tasksOverviewOpen: false,
     closedThreadTabs: [...currentSnapshot.closedThreadTabs, threadId],
   };

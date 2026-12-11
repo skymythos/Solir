@@ -1,0 +1,130 @@
+package projects
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestProjectMemoryRevisionAndConcurrentAppend(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "solir-home"), filepath.Join(tmp, "user-home"), nil)
+	defer func() { _ = mgr.Close() }()
+
+	emptySnap, err := mgr.ReadProjectMemory("proj-mem")
+	if err != nil {
+		t.Fatalf("ReadProjectMemory empty failed: %v", err)
+	}
+	if emptySnap.Content != "" || emptySnap.Revision != "" {
+		t.Fatalf("expected empty snapshot, got %+v", emptySnap)
+	}
+
+	first, err := mgr.WriteProjectMemory("proj-mem", "# Architecture\n", "")
+	if err != nil {
+		t.Fatalf("WriteProjectMemory failed: %v", err)
+	}
+	if first.Revision == "" || !strings.Contains(first.Content, "Architecture") {
+		t.Fatalf("unexpected first snapshot: %+v", first)
+	}
+
+	second, err := mgr.WriteProjectMemory("proj-mem", "# Architecture\nv2\n", first.Revision)
+	if err != nil {
+		t.Fatalf("WriteProjectMemory with valid revision failed: %v", err)
+	}
+	if _, err := mgr.WriteProjectMemory("proj-mem", "stale", first.Revision); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("expected ErrRevisionConflict, got %v (second rev=%s)", err, second.Revision)
+	}
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 8)
+	for i := range 8 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			_, appendErr := mgr.AppendProjectMemory("proj-mem", fmt.Sprintf("finding-%d", idx), fmt.Sprintf("Thread-%d", idx))
+			if appendErr != nil {
+				errCh <- appendErr
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+	for appendErr := range errCh {
+		t.Fatalf("concurrent AppendProjectMemory failed: %v", appendErr)
+	}
+
+	finalSnap, err := mgr.ReadProjectMemory("proj-mem")
+	if err != nil {
+		t.Fatalf("ReadProjectMemory final failed: %v", err)
+	}
+	for i := range 8 {
+		want := fmt.Sprintf("finding-%d", i)
+		if !strings.Contains(finalSnap.Content, want) {
+			t.Fatalf("expected %q in final memory, got:\n%s", want, finalSnap.Content)
+		}
+	}
+}
+
+func TestProjectArtifactsLifecycleAndTraversalGuard(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "solir-home"), filepath.Join(tmp, "user-home"), nil)
+	defer func() { _ = mgr.Close() }()
+
+	if _, err := mgr.WriteProjectArtifact("proj-art", "../escape.md", "Bad", "th-1", "Thread 1", []byte("nope")); err == nil {
+		t.Fatal("expected traversal path error")
+	}
+
+	rec1, err := mgr.WriteProjectArtifact("proj-art", "reports/audit.md", "Audit Report", "th-1", "Audit Thread", []byte("# Summary\nAll green\n"))
+	if err != nil {
+		t.Fatalf("WriteProjectArtifact failed: %v", err)
+	}
+	if rec1.ProducerThreadID != "th-1" || rec1.ProducerTitle != "Audit Thread" || rec1.Title != "Audit Report" {
+		t.Fatalf("unexpected artifact metadata: %+v", rec1)
+	}
+
+	rec2, err := mgr.WriteProjectArtifact("proj-art", "data/big.txt", "Large Log", "th-2", "Log Thread", []byte("0123456789abcdef"))
+	if err != nil {
+		t.Fatalf("WriteProjectArtifact large failed: %v", err)
+	}
+	if rec2.Size != 16 {
+		t.Fatalf("expected size 16, got %d", rec2.Size)
+	}
+
+	list, err := mgr.ListProjectArtifacts("proj-art")
+	if err != nil {
+		t.Fatalf("ListProjectArtifacts failed: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("expected 2 artifacts, got %d", len(list))
+	}
+
+	data, readMeta, truncated, err := mgr.ReadProjectArtifact("proj-art", "data/big.txt", 8)
+	if err != nil {
+		t.Fatalf("ReadProjectArtifact failed: %v", err)
+	}
+	if string(data) != "01234567" || !truncated || readMeta.Title != "Large Log" {
+		t.Fatalf("unexpected read result: data=%q truncated=%v meta=%+v", string(data), truncated, readMeta)
+	}
+
+	if _, err := mgr.AppendProjectMemory("proj-art", "Shared architectural decision", "Coordinator"); err != nil {
+		t.Fatalf("AppendProjectMemory failed: %v", err)
+	}
+	promptSection := mgr.BuildProjectKnowledgePromptSection("proj-art")
+	if !strings.Contains(promptSection, "[Project Memory]") || !strings.Contains(promptSection, "[Project Artifacts]") {
+		t.Fatalf("expected both sections in prompt, got:\n%s", promptSection)
+	}
+
+	if err := mgr.DeleteProjectArtifact("proj-art", "reports/audit.md"); err != nil {
+		t.Fatalf("DeleteProjectArtifact failed: %v", err)
+	}
+	afterDelete, err := mgr.ListProjectArtifacts("proj-art")
+	if err != nil {
+		t.Fatalf("ListProjectArtifacts after delete failed: %v", err)
+	}
+	if len(afterDelete) != 1 || afterDelete[0].Path != "data/big.txt" {
+		t.Fatalf("expected only data/big.txt after delete, got %+v", afterDelete)
+	}
+}

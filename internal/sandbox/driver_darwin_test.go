@@ -287,3 +287,59 @@ func FuzzRenderSeatbeltProfile(f *testing.F) {
 		}
 	})
 }
+
+func TestDarwinSeatbeltAllowsPTYAndSystemGit(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
+		t.Skip("sandbox-exec unavailable")
+	}
+
+	root := filepath.Join(t.TempDir(), "sandbox-root")
+	userHome := t.TempDir()
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	layout, err := NewLayout(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drv := NewDefaultDriver()
+
+	ptySpec := ExecSpec{
+		SessionID: "sess-pty-1",
+		ProfileID: "default",
+		WorkDir:   workspace,
+		Binary:    "/usr/bin/script",
+		Args:      []string{"-q", "/dev/null", "/bin/echo", "PTY_OK"},
+		Layout:    layout,
+		UserHome:  userHome,
+	}
+	p1, err := drv.Prepare(context.Background(), ptySpec)
+	if err != nil {
+		t.Fatalf("Prepare pty: %v", err)
+	}
+	defer p1.Cleanup()
+	out1, err := p1.Cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out1), "PTY_OK") {
+		t.Fatalf("expected PTY command to succeed under Seatbelt, err=%v out=%q", err, string(out1))
+	}
+
+	gitSpec := ExecSpec{
+		SessionID: "sess-git-1",
+		ProfileID: "default",
+		WorkDir:   workspace,
+		Binary:    "/usr/bin/git",
+		Args:      []string{"--version"},
+		Layout:    layout,
+		UserHome:  userHome,
+	}
+	p2, err := drv.Prepare(context.Background(), gitSpec)
+	if err != nil {
+		t.Fatalf("Prepare git: %v", err)
+	}
+	defer p2.Cleanup()
+	out2, err := p2.Cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out2), "git version") {
+		t.Fatalf("expected git --version to succeed under Seatbelt, err=%v out=%q", err, string(out2))
+	}
+}

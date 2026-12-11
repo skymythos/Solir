@@ -33,6 +33,7 @@ type projectRuntime struct {
 	name               string
 	dir                string
 	startMu            sync.Mutex
+	knowledgeMu        sync.Mutex
 	mu                 sync.Mutex
 	threads            []*ExecThread
 	mainMessages       []MainMessage
