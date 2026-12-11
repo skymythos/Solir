@@ -199,12 +199,13 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 		t.Fatalf("expected 401 for missing bearer token, got %d", unauthRes.StatusCode)
 	}
 
-	// 2. Authorized GET /tools lists all 5 coordinator tools.
+	// 2. Authorized GET /tools lists all 10 coordinator + knowledge tools for main chat.
 	toolsReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://unix/tools", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	toolsReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
+	toolsReq.Header.Set("X-Solir-Session-Id", mainID)
 	toolsRes, err := client.Do(toolsReq)
 	if err != nil {
 		t.Fatal(err)
@@ -216,11 +217,11 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	if closeErr := toolsRes.Body.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	if len(toolList) != 5 {
-		t.Fatalf("expected 5 coordinator tools, got %d", len(toolList))
+	if len(toolList) != 10 {
+		t.Fatalf("expected 10 coordinator + knowledge tools, got %d", len(toolList))
 	}
 
-	// 3. Synchronous dispatch (wait=true) + recursion guard on child thread.
+	// 3. Synchronous dispatch (wait=true) + child thread scoped to knowledge tools only.
 	syncOut := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
 		"title":  "Sync Task",
 		"prompt": "do sync work",
@@ -230,8 +231,12 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	if syncThreadID == "" || syncOut["status"] != "done" || !strings.Contains(syncOut["output_tail"].(string), "completed") {
 		t.Fatalf("unexpected sync dispatch result: %+v", syncOut)
 	}
-	if childCfg, childMCP, childErr := gw.prepareCoordinatorForRun(syncThreadID); childErr != nil || childCfg.SocketPath != "" || len(childMCP) != 0 {
-		t.Fatalf("recursion guard failed for child thread: cfg=%+v mcp=%+v err=%v", childCfg, childMCP, childErr)
+	childCfg, childMCP, childErr := gw.prepareCoordinatorForRun(syncThreadID)
+	if childErr != nil || childCfg.SocketPath == "" || len(childMCP) == 0 || childCfg.IsMainChat {
+		t.Fatalf("expected knowledge-only bridge for child thread: cfg=%+v mcp=%+v err=%v", childCfg, childMCP, childErr)
+	}
+	if strings.Contains(childCfg.SystemPrompt, "project_dispatch_thread") {
+		t.Fatalf("child thread system prompt must not expose project_dispatch_thread")
 	}
 
 	// Inspect, list, stop, & merge sync thread via coordinator tools.

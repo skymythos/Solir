@@ -638,6 +638,11 @@ func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (
 	content, _ := payload["content"].(string)
 	roleStr, _ := payload["role"].(string)
 	title, _ := payload["title"].(string)
+	filePath, _ := payload["filePath"].(string)
+	attachmentURI := ev.AttachmentURI
+	if attachmentURI == "" {
+		attachmentURI, _ = payload["attachmentUri"].(string)
+	}
 	toolID, _ := payload["cli"].(string)
 	if toolID == "" {
 		toolID = fallbackToolID
@@ -649,8 +654,8 @@ func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (
 		id = fmt.Sprintf("blk-seq-%d", ev.Seq)
 	}
 	var meta *clefpb.StreamBlockMeta
-	if ev.AttachmentURI != "" {
-		meta = &clefpb.StreamBlockMeta{AttachmentUri: ev.AttachmentURI}
+	if attachmentURI != "" || filePath != "" {
+		meta = &clefpb.StreamBlockMeta{AttachmentUri: attachmentURI, FilePath: filePath}
 	}
 	return &clefpb.StreamBlock{
 		Id:        id,

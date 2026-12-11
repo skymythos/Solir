@@ -147,4 +147,29 @@ export const EXTERNAL_ADE_PARSERS: Readonly<Record<AdeIntentKind, (o: Obj) => Ap
     projectId: optStr(o, "projectId", "project.readFile"),
     path: reqStr(o, "path", "project.readFile"),
   }),
+  "project.loadMemory": (o) => ({
+    kind: "project.loadMemory",
+    projectId: reqStr(o, "projectId", "project.loadMemory"),
+  }),
+  "project.saveMemory": (o) => ({
+    kind: "project.saveMemory",
+    projectId: reqStr(o, "projectId", "project.saveMemory"),
+    content: reqStr(o, "content", "project.saveMemory"),
+    expectedRevision: optStr(o, "expectedRevision", "project.saveMemory"),
+  }),
+  "project.loadArtifacts": (o) => ({
+    kind: "project.loadArtifacts",
+    projectId: reqStr(o, "projectId", "project.loadArtifacts"),
+  }),
+  "project.readArtifact": (o) => ({
+    kind: "project.readArtifact",
+    projectId: reqStr(o, "projectId", "project.readArtifact"),
+    path: reqStr(o, "path", "project.readArtifact"),
+  }),
+  "project.deleteArtifact": (o) => ({
+    kind: "project.deleteArtifact",
+    projectId: reqStr(o, "projectId", "project.deleteArtifact"),
+    path: reqStr(o, "path", "project.deleteArtifact"),
+  }),
+  "project.clearSelectedArtifact": () => ({ kind: "project.clearSelectedArtifact" }),
 };

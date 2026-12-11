@@ -12,13 +12,14 @@ import {
   Paperclip,
 } from "lucide-react";
 import { useI18n } from "../i18n";
-import { useBlock, useDispatch } from "../primitives/StaveContext";
+import { useBlock, useDispatch, useSlice } from "../primitives/StaveContext";
 import {
   ApprovalBlockCard,
   AssistantMessageBlock,
   ToolCallStepBlock,
   type TranslateFn,
 } from "./StreamBlockCards";
+import { setProjectOverviewSection } from "./workspace/projectViewMode";
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "heic"]);
 
@@ -75,6 +76,43 @@ type BlockRenderArgs = {
   onOpenApproval: (approvalId: string) => void;
   onOpenSideChat: () => void;
 };
+
+function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
+  const dispatch = useDispatch();
+  const activeProjectId = useSlice((s) => s.activeProjectId);
+  const filePath = block.meta?.filePath;
+  const label = filePath ?? block.meta?.attachmentUri ?? "solir://artifact";
+
+  if (!activeProjectId || !filePath) {
+    return (
+      <div className="flex items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs">
+        <span className="inline-flex items-center gap-2 font-medium text-foreground">
+          <PackageCheck className="size-4 text-[var(--ok)]" />
+          {block.title ?? t("stream.artifact")}
+        </span>
+        <span className="font-mono text-[11px] text-muted-foreground">{label}</span>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setProjectOverviewSection("artifacts");
+        void dispatch({ kind: "project.loadArtifacts", projectId: activeProjectId });
+        void dispatch({ kind: "project.readArtifact", projectId: activeProjectId, path: filePath });
+      }}
+      className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-xs transition-colors hover:border-border-strong hover:bg-card/90"
+    >
+      <span className="inline-flex items-center gap-2 font-medium text-foreground">
+        <PackageCheck className="size-4 text-[var(--ok)]" />
+        {block.title ?? t("stream.artifact")}
+      </span>
+      <span className="font-mono text-[11px] text-muted-foreground">{label}</span>
+    </button>
+  );
+}
 
 const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactNode> = {
   text: ({ block, t, onOpenSideChat }) => {
@@ -140,17 +178,7 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
     />
   ),
 
-  artifact: ({ block, t }) => (
-    <div className="flex items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs">
-      <span className="inline-flex items-center gap-2 font-medium text-foreground">
-        <PackageCheck className="size-4 text-[var(--ok)]" />
-        {block.title ?? t("stream.artifact")}
-      </span>
-      <span className="font-mono text-[11px] text-muted-foreground">
-        {block.meta?.attachmentUri ?? "solir://artifact"}
-      </span>
-    </div>
-  ),
+  artifact: ({ block, t }) => <ArtifactBlockCard block={block} t={t} />,
 
   notice: ({ block, t }) => {
     if (block.meta?.isError) {

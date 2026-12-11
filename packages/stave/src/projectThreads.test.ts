@@ -6,12 +6,14 @@ import {
   CreateSessionRequestSchema,
   FRAME_KIND,
   ListFilesResponseSchema,
+  ListProjectArtifactsResponseSchema,
   ListThreadsResponseSchema,
   LoadSessionBlocksRequestSchema,
   LoadSessionBlocksResponseSchema,
   MergeSessionRequestSchema,
   MergeSessionResponseSchema,
   ProjectDiffResponseSchema,
+  ProjectMemoryResponseSchema,
   ProjectSchema,
   ReplayCompletePayloadSchema,
   RpcRequestSchema,
@@ -140,6 +142,20 @@ function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
     }
     if (op === ClefOp.PROJECT_LIST_THREADS) {
       replyOk(reqId, toBinary(ListThreadsResponseSchema, create(ListThreadsResponseSchema, {})));
+      return;
+    }
+    if (op === ClefOp.PROJECT_MEMORY_GET) {
+      replyOk(
+        reqId,
+        toBinary(ProjectMemoryResponseSchema, create(ProjectMemoryResponseSchema, {}))
+      );
+      return;
+    }
+    if (op === ClefOp.PROJECT_ARTIFACTS_LIST) {
+      replyOk(
+        reqId,
+        toBinary(ListProjectArtifactsResponseSchema, create(ListProjectArtifactsResponseSchema, {}))
+      );
     }
   };
 

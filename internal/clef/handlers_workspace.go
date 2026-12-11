@@ -28,6 +28,11 @@ func (g *Gateway) registerWorkspaceHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_LIST_FILES] = g.opProjectListFiles
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_READ_FILE] = g.opProjectReadFile
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_WRITE_FILE] = g.opProjectWriteFile
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_MEMORY_GET] = g.opProjectMemoryGet
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_MEMORY_SET] = g.opProjectMemorySet
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST] = g.opProjectArtifactsList
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ] = g.opProjectArtifactRead
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE] = g.opProjectArtifactDelete
 	g.handlers[clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_UPSERT] = g.opWorkspaceTabUpsert
 	g.handlers[clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_CLOSE] = g.opWorkspaceTabClose
 	g.handlers[clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT] = g.opWorkspaceTabSelect

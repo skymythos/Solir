@@ -138,3 +138,22 @@ export interface MaasStateSnapshot {
   readonly providers: readonly MaasProviderSummary[];
   readonly cliRouting: Readonly<Record<string, MaasCliRouting>>;
 }
+
+export interface ProjectMemoryState {
+  readonly projectId: string;
+  readonly content: string;
+  readonly revision: string;
+  readonly updatedAt: string;
+}
+
+export interface ProjectArtifactSummary {
+  readonly path: string;
+  readonly title: string;
+  readonly mediaType: string;
+  readonly size: number;
+  readonly revision: string;
+  readonly producerThreadId: string;
+  readonly producerTitle: string;
+  readonly updatedAt: string;
+  readonly text: boolean;
+}

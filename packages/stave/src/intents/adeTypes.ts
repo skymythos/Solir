@@ -89,4 +89,29 @@ export type WorktreeAppIntent =
       readonly path: string;
     } & JsonObject);
 
-export type AdeAppIntent = WorkspaceTabAppIntent | AdeNavigationAppIntent | WorktreeAppIntent;
+export type ProjectKnowledgeAppIntent =
+  | ({ readonly kind: "project.loadMemory"; readonly projectId: string } & JsonObject)
+  | ({
+      readonly kind: "project.saveMemory";
+      readonly projectId: string;
+      readonly content: string;
+      readonly expectedRevision?: string;
+    } & JsonObject)
+  | ({ readonly kind: "project.loadArtifacts"; readonly projectId: string } & JsonObject)
+  | ({
+      readonly kind: "project.readArtifact";
+      readonly projectId: string;
+      readonly path: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "project.deleteArtifact";
+      readonly projectId: string;
+      readonly path: string;
+    } & JsonObject)
+  | ({ readonly kind: "project.clearSelectedArtifact" } & JsonObject);
+
+export type AdeAppIntent =
+  | WorkspaceTabAppIntent
+  | AdeNavigationAppIntent
+  | WorktreeAppIntent
+  | ProjectKnowledgeAppIntent;

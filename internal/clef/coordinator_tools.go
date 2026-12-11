@@ -35,7 +35,7 @@ type dispatchThreadInput struct {
 }
 
 func coordinatorToolsList() []piruntime.ToolDef {
-	return []piruntime.ToolDef{
+	base := []piruntime.ToolDef{
 		{
 			Name:        "project_dispatch_thread",
 			Label:       "Dispatch Thread Session",
@@ -97,6 +97,7 @@ func coordinatorToolsList() []piruntime.ToolDef {
 			},
 		},
 	}
+	return append(base, projectKnowledgeToolsList()...)
 }
 
 func (g *Gateway) setSessionRunStatus(sessionID, status string) {
@@ -161,6 +162,24 @@ func (g *Gateway) requireProjectThread(projectID, threadID string) (*clefpb.Sess
 	return sess, nil
 }
 
+func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolName string) error {
+	trimmedSID := strings.TrimSpace(sessionID)
+	if trimmedSID == "" {
+		return nil
+	}
+	sess := g.sessionSnapshot(trimmedSID)
+	if sess == nil || sess.GetProjectId() != projectID {
+		return fmt.Errorf("session %q does not belong to project %q", trimmedSID, projectID)
+	}
+	switch toolName {
+	case "project_dispatch_thread", "project_list_threads", "project_inspect_thread", "project_stop_thread", "project_merge_thread":
+		if !isProjectMainChatSession(sess) {
+			return fmt.Errorf("tool %q is restricted to project main coordinator sessions", toolName)
+		}
+	}
+	return nil
+}
+
 func (g *Gateway) executeCoordinatorTool(
 	ctx context.Context,
 	projectID, parentSessionID, name string,
@@ -169,6 +188,45 @@ func (g *Gateway) executeCoordinatorTool(
 	if projectID == "" || g.ProjectDir(projectID) == "" {
 		return piruntime.ToolResult{}, fmt.Errorf("unknown or unconfigured project %q", projectID)
 	}
+	if err := g.authorizeCoordinatorSessionScope(projectID, parentSessionID, name); err != nil {
+		return piruntime.ToolResult{}, err
+	}
+	if res, handled, err := g.executeKnowledgeCoordinatorTool(projectID, parentSessionID, name, rawInput); handled {
+		return res, err
+	}
+	return g.executeThreadCoordinatorTool(ctx, projectID, parentSessionID, name, rawInput)
+}
+
+func (g *Gateway) executeKnowledgeCoordinatorTool(
+	projectID, parentSessionID, name string,
+	rawInput json.RawMessage,
+) (piruntime.ToolResult, bool, error) {
+	switch name {
+	case "project_memory_read":
+		res, err := g.coordReadProjectMemory(projectID)
+		return res, true, err
+	case "project_memory_write":
+		res, err := g.coordWriteProjectMemory(projectID, parentSessionID, rawInput)
+		return res, true, err
+	case "project_artifact_list":
+		res, err := g.coordListProjectArtifacts(projectID)
+		return res, true, err
+	case "project_artifact_read":
+		res, err := g.coordReadProjectArtifact(projectID, rawInput)
+		return res, true, err
+	case "project_artifact_write":
+		res, err := g.coordWriteProjectArtifact(projectID, parentSessionID, rawInput)
+		return res, true, err
+	default:
+		return piruntime.ToolResult{}, false, nil
+	}
+}
+
+func (g *Gateway) executeThreadCoordinatorTool(
+	ctx context.Context,
+	projectID, parentSessionID, name string,
+	rawInput json.RawMessage,
+) (piruntime.ToolResult, error) {
 	switch name {
 	case "project_dispatch_thread":
 		return g.coordDispatchThread(ctx, projectID, parentSessionID, rawInput)

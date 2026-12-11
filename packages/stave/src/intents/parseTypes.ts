@@ -206,6 +206,30 @@ export type ParsedIntentOverrides = {
     readonly projectId?: NonEmptyTrimmedString;
     readonly path: NonEmptyTrimmedString;
   };
+  readonly "project.loadMemory": {
+    readonly kind: "project.loadMemory";
+    readonly projectId: NonEmptyTrimmedString;
+  };
+  readonly "project.saveMemory": {
+    readonly kind: "project.saveMemory";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly content: string;
+    readonly expectedRevision?: NonEmptyTrimmedString;
+  };
+  readonly "project.loadArtifacts": {
+    readonly kind: "project.loadArtifacts";
+    readonly projectId: NonEmptyTrimmedString;
+  };
+  readonly "project.readArtifact": {
+    readonly kind: "project.readArtifact";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly path: NonEmptyTrimmedString;
+  };
+  readonly "project.deleteArtifact": {
+    readonly kind: "project.deleteArtifact";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly path: NonEmptyTrimmedString;
+  };
 };
 
 export type ParsedIntentByKind<K extends AppIntent["kind"]> = K extends keyof ParsedIntentOverrides

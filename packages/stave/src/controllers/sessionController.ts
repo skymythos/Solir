@@ -21,12 +21,15 @@ import {
   removeProjectDraftDir,
   setProjectDraft,
 } from "./projectDraftHelpers";
+import { createProject, refreshProjectWorkspace, selectProject } from "./projectHelpers";
 import {
-  createProject,
+  clearSelectedArtifact,
+  deleteProjectArtifact,
+  loadProjectArtifacts,
+  readProjectArtifact,
   readProjectFile,
-  refreshProjectWorkspace,
-  selectProject,
-} from "./projectHelpers";
+} from "./projectArtifactsHelpers";
+import { loadProjectMemory, saveProjectMemory } from "./projectMemoryHelpers";
 import {
   deleteSession,
   forkSession,
@@ -59,6 +62,12 @@ type SessionHandlers = Pick<
   | "project.create"
   | "project.setArchived"
   | "project.delete"
+  | "project.loadMemory"
+  | "project.saveMemory"
+  | "project.loadArtifacts"
+  | "project.readArtifact"
+  | "project.deleteArtifact"
+  | "project.clearSelectedArtifact"
 >;
 
 function resolveBootstrapCliPatch(
@@ -207,5 +216,11 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "project.create": (intent) => createProject(ctx, intent),
     "project.setArchived": (intent) => setProjectArchived(ctx, intent),
     "project.delete": (intent) => deleteProject(ctx, intent),
+    "project.loadMemory": (intent) => loadProjectMemory(ctx, intent),
+    "project.saveMemory": (intent) => saveProjectMemory(ctx, intent),
+    "project.loadArtifacts": (intent) => loadProjectArtifacts(ctx, intent),
+    "project.readArtifact": (intent) => readProjectArtifact(ctx, intent),
+    "project.deleteArtifact": (intent) => deleteProjectArtifact(ctx, intent),
+    "project.clearSelectedArtifact": () => clearSelectedArtifact(ctx),
   };
 }

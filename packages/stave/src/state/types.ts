@@ -8,6 +8,8 @@ import type {
   MCPServerInfo,
   P2PStatus,
   PermissionModeName,
+  ProjectArtifactSummary,
+  ProjectMemoryState,
   PtySessionSummary,
   SandboxState,
   SessionContextUsage,
@@ -71,6 +73,12 @@ export interface AuthoritativeApprovalRecord extends ApprovalItem {
 export interface TopicCursorState {
   readonly epoch: number;
   readonly seq: number;
+}
+
+export interface ProjectMemoryEntry extends ProjectMemoryState {
+  readonly loading?: boolean;
+  readonly saving?: boolean;
+  readonly error?: string | null;
 }
 
 export interface StaveState {
@@ -160,6 +168,14 @@ export interface StaveState {
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
   readonly usageBySession: Readonly<Record<string, SessionContextUsage>>;
   readonly threadsBySession: Readonly<Record<string, readonly SessionThreadSummary[]>>;
+  readonly projectMemoryByProjectId: Readonly<Record<string, ProjectMemoryEntry>>;
+  readonly projectArtifactsByProjectId: Readonly<Record<string, readonly ProjectArtifactSummary[]>>;
+  readonly selectedArtifactPath: string | null;
+  readonly selectedArtifactContent: string | null;
+  readonly selectedArtifactMediaType: string | null;
+  readonly selectedArtifactTruncated: boolean;
+  readonly selectedArtifactLoading: boolean;
+  readonly selectedArtifactError: string | null;
   readonly sideChatBlocks: readonly StreamBlock[];
   readonly ptySessionsById: Readonly<Record<string, PtySessionSummary>>;
   readonly activePtySessionId: string | null;

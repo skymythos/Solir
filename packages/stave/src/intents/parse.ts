@@ -12,6 +12,13 @@ import {
   parseWorktreeSelect,
 } from "./parseAde";
 import {
+  parseProjectDeleteArtifact,
+  parseProjectLoadArtifacts,
+  parseProjectLoadMemory,
+  parseProjectReadArtifact,
+  parseProjectSaveMemory,
+} from "./parseKnowledge";
+import {
   parseNonBlank,
   parseNonEmptyTrimmed,
   parseOptionalNonEmptyTrimmed,
@@ -225,6 +232,11 @@ const INTENT_PARSERS: Readonly<
   "worktree.select": parseWorktreeSelect,
   "project.refreshDiff": parseProjectRefreshDiff,
   "project.readFile": parseProjectReadFile,
+  "project.loadMemory": parseProjectLoadMemory,
+  "project.saveMemory": parseProjectSaveMemory,
+  "project.loadArtifacts": parseProjectLoadArtifacts,
+  "project.readArtifact": parseProjectReadArtifact,
+  "project.deleteArtifact": parseProjectDeleteArtifact,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {
