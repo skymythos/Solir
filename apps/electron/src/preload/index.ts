@@ -4,6 +4,7 @@ import {
   type BrowserBridgeRequest,
   type BrowserBridgeResponse,
   type BrowserViewEvent,
+  type DetailBounds,
   type ElectronHostPlatform,
   type HostSurfaceEvent,
   type NativeContextMenuItem,
@@ -21,6 +22,17 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return copy.buffer;
+}
+
+function isDetailBounds(raw: unknown): raw is DetailBounds {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const rec = raw as Record<string, unknown>;
+  return (
+    typeof rec.x === "number" &&
+    typeof rec.y === "number" &&
+    typeof rec.width === "number" &&
+    typeof rec.height === "number"
+  );
 }
 
 function createLinkApi(): SolirElectronBridge["link"] {
@@ -148,11 +160,63 @@ function createHostEventsApi(): SolirElectronBridge["hostEvents"] {
   };
 }
 
+function createComponentApi(hasNativeChrome: boolean): SolirElectronBridge["component"] {
+  const intentListeners = new Set<(intent: Record<string, unknown>) => void>();
+  const boundsListeners = new Set<(bounds: DetailBounds) => void>();
+  let latestBounds: DetailBounds | null = null;
+
+  ipcRenderer.on(SOLIR_IPC_CHANNELS.CHROME_INTENT, (_event, rawIntent: Record<string, unknown>) => {
+    for (const cb of intentListeners) {
+      cb(rawIntent);
+    }
+  });
+
+  ipcRenderer.on(SOLIR_IPC_CHANNELS.CHROME_DETAIL_BOUNDS, (_event, rawBounds: unknown) => {
+    if (!isDetailBounds(rawBounds)) return;
+    latestBounds = rawBounds;
+    for (const cb of boundsListeners) {
+      cb(rawBounds);
+    }
+  });
+
+  return {
+    async updateProjection(json: string): Promise<void> {
+      if (!hasNativeChrome) return;
+      await ipcRenderer.invoke(SOLIR_IPC_CHANNELS.CHROME_UPDATE_PROJECTION, json);
+    },
+    onIntent(cb) {
+      intentListeners.add(cb);
+      return () => {
+        intentListeners.delete(cb);
+      };
+    },
+    onDetailBounds(cb) {
+      boundsListeners.add(cb);
+      if (latestBounds !== null) {
+        cb(latestBounds);
+      } else if (hasNativeChrome) {
+        void ipcRenderer
+          .invoke(SOLIR_IPC_CHANNELS.CHROME_GET_DETAIL_BOUNDS)
+          .then((fetched: unknown) => {
+            if (!isDetailBounds(fetched)) return;
+            latestBounds = fetched;
+            if (boundsListeners.has(cb)) cb(fetched);
+          });
+      }
+      return () => {
+        boundsListeners.delete(cb);
+      };
+    },
+  };
+}
+
 const platform = resolvePlatform();
+const hasNativeChrome = ipcRenderer.sendSync(SOLIR_IPC_CHANNELS.CHROME_HAS_NATIVE) === true;
 
 const bridge: SolirElectronBridge = {
   host: "electron",
   platform,
+  hasNativeChrome,
   link: createLinkApi(),
   native: {
     invoke(method: string, args?: Record<string, unknown>): Promise<unknown> {
@@ -165,8 +229,12 @@ const bridge: SolirElectronBridge = {
   pty: createPtyApi(),
   browser: createBrowserApi(),
   hostEvents: createHostEventsApi(),
+  component: createComponentApi(hasNativeChrome),
 };
 
 contextBridge.exposeInMainWorld("solirHost", "electron");
 contextBridge.exposeInMainWorld("solirPlatform", platform);
+if (hasNativeChrome) {
+  contextBridge.exposeInMainWorld("solirRegisteredComponents", ["solir.sidebar", "solir.toolbar"]);
+}
 contextBridge.exposeInMainWorld("solirElectronBridge", bridge);

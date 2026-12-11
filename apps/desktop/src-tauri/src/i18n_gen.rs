@@ -2,9 +2,9 @@
 #![allow(dead_code)]
 
 pub const NATIVE_I18N_BUNDLED_SEQ: u64 = 1;
-pub const NATIVE_I18N_SCHEMA_HASH: &str = "b9cc8ad94a7ad60e";
-pub const NATIVE_I18N_REVISION: &str = "8bdbea43c8c2fe00";
-pub const NATIVE_I18N_KEY_COUNT: usize = 116;
+pub const NATIVE_I18N_SCHEMA_HASH: &str = "0023a2bc8802262b";
+pub const NATIVE_I18N_REVISION: &str = "eec2583960a495b7";
+pub const NATIVE_I18N_KEY_COUNT: usize = 117;
 
 #[repr(usize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,9 +125,10 @@ pub enum SolirTextKey {
     InspectorProjectLabel = 113,
     InspectorStatusLabel = 114,
     InspectorCliLabel = 115,
+    InspectorOpenBrowser = 116,
 }
 
-pub const EN_US_TABLE: [&str; 116] = [
+pub const EN_US_TABLE: [&str; 117] = [
     "Solir",
     "Automation",
     "Agents",
@@ -244,9 +245,10 @@ pub const EN_US_TABLE: [&str; 116] = [
     "Project",
     "Status",
     "Agent",
+    "Open Browser",
 ];
 
-pub const ZH_CN_TABLE: [&str; 116] = [
+pub const ZH_CN_TABLE: [&str; 117] = [
     "Solir",
     "自动化",
     "员工",
@@ -363,6 +365,7 @@ pub const ZH_CN_TABLE: [&str; 116] = [
     "项目",
     "状态",
     "引擎",
+    "打开浏览器",
 ];
 
 pub fn normalize_locale(raw: &str) -> &'static str {
@@ -373,7 +376,7 @@ pub fn normalize_locale(raw: &str) -> &'static str {
     }
 }
 
-pub fn bundled_table(locale: &str) -> &'static [&'static str; 116] {
+pub fn bundled_table(locale: &str) -> &'static [&'static str; 117] {
     if normalize_locale(locale) == "zh-CN" {
         &ZH_CN_TABLE
     } else {

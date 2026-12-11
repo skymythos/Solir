@@ -1,4 +1,9 @@
-import type { BrowserNavigationActor, BrowserTabMode } from "../shared/bridgeContract";
+import type {
+  BrowserBounds,
+  BrowserNavigationActor,
+  BrowserTabMode,
+  DetailBounds,
+} from "../shared/bridgeContract";
 
 export const MAX_LIVE_BROWSER_VIEWS = 10;
 export const USER_BROWSER_PARTITION = "persist:solir-browser";
@@ -147,4 +152,30 @@ export function evaluateNavigationPolicy(
     return { allowed: false, normalizedUrl: "", reason: `Unsupported protocol ${protocol}` };
   }
   return { allowed: true, normalizedUrl: parsed.toString(), reason: "" };
+}
+
+export function resolveClampedBrowserBounds(
+  rect: BrowserBounds,
+  detail: DetailBounds | null
+): BrowserBounds {
+  if (detail === null) return rect;
+  if (rect.width <= 0 || rect.height <= 0 || detail.width <= 0 || detail.height <= 0) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const minX = detail.x;
+  const minY = detail.y;
+  const maxX = detail.x + detail.width;
+  const maxY = detail.y + detail.height;
+  const translatedX = detail.x + rect.x;
+  const translatedY = detail.y + rect.y;
+  const x = Math.max(minX, Math.min(maxX, translatedX));
+  const y = Math.max(minY, Math.min(maxY, translatedY));
+  const right = Math.max(x, Math.min(maxX, translatedX + rect.width));
+  const bottom = Math.max(y, Math.min(maxY, translatedY + rect.height));
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.max(0, Math.round(right - x)),
+    height: Math.max(0, Math.round(bottom - y)),
+  };
 }

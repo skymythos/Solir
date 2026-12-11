@@ -1,5 +1,5 @@
 import type { StaveObjectGraph } from "@solir/stave";
-import { getElectronBridge } from "./electronNativeModules";
+import { getElectronBridge, type ElectronDetailBounds } from "./electronNativeModules";
 
 type ParsedHostEvent =
   | {
@@ -51,6 +51,12 @@ function dispatchMenuAction(graph: StaveObjectGraph, action: string): void {
       if (!state.activePtySessionId) {
         void graph.dispatcher.dispatch({ kind: "pty.spawn", profile: "sandboxed" });
       }
+    },
+    "toggle-sidebar": () => {
+      void graph.dispatcher.dispatch({ kind: "ui.toggleSidebar" });
+    },
+    "toggle-inspector": () => {
+      void graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
     },
     "toggle-terminal": () => {
       if (state.workbenchOpen && state.workbenchTab === "terminal") {
@@ -106,35 +112,73 @@ function applyThemeEvent(
   }
 }
 
+function applyDetailBoundsToDocument(bounds: ElectronDetailBounds): void {
+  if (typeof document === "undefined") return;
+  const style = document.documentElement.style;
+  style.setProperty("--solir-detail-x", `${Math.round(bounds.x)}px`);
+  style.setProperty("--solir-detail-y", `${Math.round(bounds.y)}px`);
+  style.setProperty("--solir-detail-w", `${Math.max(0, Math.round(bounds.width))}px`);
+  style.setProperty("--solir-detail-h", `${Math.max(0, Math.round(bounds.height))}px`);
+}
+
+function applyNativeChromeDocumentAttributes(hasNativeChrome: boolean, platform: string): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.solirHost = "electron";
+  root.dataset.solirPlatform = platform;
+  if (hasNativeChrome) {
+    root.dataset.solirNativeChrome = "macos";
+    delete root.dataset.solirImmersive;
+    root.style.setProperty("--solir-safe-top", "0px");
+    root.style.setProperty("--solir-safe-left", "0px");
+    root.style.setProperty("--solir-safe-right", "0px");
+    root.style.setProperty("--solir-safe-bottom", "0px");
+    return;
+  }
+  if (platform === "macos") {
+    root.dataset.solirImmersive = "macos";
+  }
+}
+
+function handleHostSurfaceEvent(graph: StaveObjectGraph, rawEvent: unknown): void {
+  const parsed = parseHostEvent(rawEvent);
+  if (!parsed) return;
+  if (parsed.type === "theme") {
+    applyThemeEvent(graph, parsed);
+    return;
+  }
+  if (parsed.type === "accentColor") {
+    if (typeof document !== "undefined" && /^#[0-9a-fA-F]{6}$/.test(parsed.accentColorHex)) {
+      document.documentElement.style.setProperty("--solir-accent-color", parsed.accentColorHex);
+    }
+    return;
+  }
+  dispatchMenuAction(graph, parsed.action);
+}
+
+function noop(): void {}
+
 export function attachElectronHostSurface(graph: StaveObjectGraph): () => void {
   const bridge = getElectronBridge();
-  if (!bridge) return () => {};
+  if (!bridge) return noop;
 
-  if (typeof document !== "undefined") {
-    document.documentElement.dataset.solirHost = "electron";
-    document.documentElement.dataset.solirPlatform = bridge.platform;
-    if (bridge.platform === "macos") {
-      document.documentElement.dataset.solirImmersive = "macos";
-    }
+  const hasNativeChrome = bridge.hasNativeChrome === true;
+  applyNativeChromeDocumentAttributes(hasNativeChrome, bridge.platform);
+
+  let detachBounds: () => void = noop;
+  if (hasNativeChrome && typeof bridge.component?.onDetailBounds === "function") {
+    detachBounds = bridge.component.onDetailBounds(applyDetailBoundsToDocument);
   }
 
-  if (typeof bridge.hostEvents?.onEvent !== "function") {
-    return () => {};
+  let detachHostEvents: () => void = noop;
+  if (typeof bridge.hostEvents?.onEvent === "function") {
+    detachHostEvents = bridge.hostEvents.onEvent((rawEvent) => {
+      handleHostSurfaceEvent(graph, rawEvent);
+    });
   }
 
-  return bridge.hostEvents.onEvent((rawEvent) => {
-    const parsed = parseHostEvent(rawEvent);
-    if (!parsed) return;
-    if (parsed.type === "theme") {
-      applyThemeEvent(graph, parsed);
-      return;
-    }
-    if (parsed.type === "accentColor") {
-      if (typeof document !== "undefined" && /^#[0-9a-fA-F]{6}$/.test(parsed.accentColorHex)) {
-        document.documentElement.style.setProperty("--solir-accent-color", parsed.accentColorHex);
-      }
-      return;
-    }
-    dispatchMenuAction(graph, parsed.action);
-  });
+  return () => {
+    detachBounds();
+    detachHostEvents();
+  };
 }

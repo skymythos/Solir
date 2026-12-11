@@ -7,6 +7,7 @@ import {
 } from "../main/browserPolicy";
 import {
   BrowserViewManager,
+  resolveClampedBrowserBounds,
   type BrowserGuestEvents,
   type BrowserGuestFactory,
   type BrowserGuestHandle,
@@ -211,5 +212,64 @@ describe("BrowserViewManager lazy budget, partitions, modal hide, and agent guar
     });
     expect(prevented).toBe(true);
     expect(events.some((ev) => ev.type === "blocked")).toBe(true);
+  });
+
+  it("translates and strictly clamps WebContentsView bounds inside native detailBounds", async () => {
+    const detail = { x: 266, y: 52, width: 828, height: 800 };
+    expect(resolveClampedBrowserBounds({ x: 400, y: 20, width: 420, height: 760 }, detail)).toEqual(
+      {
+        x: 666,
+        y: 72,
+        width: 420,
+        height: 760,
+      }
+    );
+    expect(
+      resolveClampedBrowserBounds({ x: -100, y: -30, width: 1200, height: 950 }, detail)
+    ).toEqual({
+      x: 266,
+      y: 52,
+      width: 828,
+      height: 800,
+    });
+    expect(resolveClampedBrowserBounds({ x: 900, y: 20, width: 200, height: 300 }, detail)).toEqual(
+      {
+        x: 1094,
+        y: 72,
+        width: 0,
+        height: 300,
+      }
+    );
+
+    const { factory, created } = createFakeFactory();
+    const manager = new BrowserViewManager(factory, () => {});
+    manager.setDetailBounds(detail);
+
+    await manager.handleRequest({
+      op: "openTab",
+      tabId: "detail-clamped",
+      url: "https://example.com",
+      mode: "user",
+      bounds: { x: 300, y: 10, width: 600, height: 900 },
+    });
+
+    expect(created[0]?.attached).toBe(true);
+    expect(created[0]?.bounds).toEqual({
+      x: 566,
+      y: 62,
+      width: 528,
+      height: 790,
+    });
+
+    manager.setDetailBounds({ x: 0, y: 52, width: 1100, height: 800 });
+    expect(created[0]?.bounds).toEqual({
+      x: 300,
+      y: 62,
+      width: 600,
+      height: 790,
+    });
+
+    manager.setDetailBounds({ x: 266, y: 52, width: 200, height: 800 });
+    expect(created[0]?.attached).toBe(false);
   });
 });

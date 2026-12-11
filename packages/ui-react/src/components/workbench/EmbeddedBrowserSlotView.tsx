@@ -59,11 +59,19 @@ function BrowserViewportSlot() {
     if (!el) return;
     const reportBounds = () => {
       const rect = el.getBoundingClientRect();
+      const rootEl = el.ownerDocument.getElementById("root");
+      let originX = 0;
+      let originY = 0;
+      if (rootEl) {
+        const rootRect = rootEl.getBoundingClientRect();
+        originX = rootRect.x;
+        originY = rootRect.y;
+      }
       void dispatch({
         kind: "browser.setBounds",
         bounds: {
-          x: Math.round(rect.x),
-          y: Math.round(rect.y),
+          x: Math.round(rect.x - originX),
+          y: Math.round(rect.y - originY),
           width: Math.round(rect.width),
           height: Math.round(rect.height),
         },

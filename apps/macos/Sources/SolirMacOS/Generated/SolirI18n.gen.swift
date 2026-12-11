@@ -118,13 +118,14 @@ public enum SolirTextKey: Int, CaseIterable, Sendable {
     case inspectorProjectLabel = 113
     case inspectorStatusLabel = 114
     case inspectorCliLabel = 115
+    case inspectorOpenBrowser = 116
 }
 
 public enum SolirBundledI18n {
     public static let bundledSeq: Int = 1
-    public static let schemaHash: String = "b9cc8ad94a7ad60e"
-    public static let revision: String = "8bdbea43c8c2fe00"
-    public static let keyCount: Int = 116
+    public static let schemaHash: String = "0023a2bc8802262b"
+    public static let revision: String = "eec2583960a495b7"
+    public static let keyCount: Int = 117
 
     public static let enUS: [String] = [
         "Solir",
@@ -243,6 +244,7 @@ public enum SolirBundledI18n {
         "Project",
         "Status",
         "Agent",
+        "Open Browser",
     ]
 
     public static let zhCN: [String] = [
@@ -362,6 +364,7 @@ public enum SolirBundledI18n {
         "项目",
         "状态",
         "引擎",
+        "打开浏览器",
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {

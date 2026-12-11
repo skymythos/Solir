@@ -1,6 +1,6 @@
 {
   "bundledSeq": 1,
-  "schemaHash": "b9cc8ad94a7ad60e",
+  "schemaHash": "0023a2bc8802262b",
   "keys": [
     "nav.chat",
     "nav.automation",
@@ -117,6 +117,7 @@
     "inspector.modelLabel",
     "inspector.projectLabel",
     "inspector.statusLabel",
-    "inspector.cliLabel"
+    "inspector.cliLabel",
+    "inspector.openBrowser"
   ]
 }

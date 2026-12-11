@@ -5,6 +5,7 @@ import type {
   BrowserNavigationActor,
   BrowserTabSummary,
   BrowserViewEvent,
+  DetailBounds,
 } from "../shared/bridgeContract";
 import {
   createBrowserGuestCallbacks,
@@ -16,10 +17,12 @@ import {
 import {
   evaluateNavigationPolicy,
   MAX_LIVE_BROWSER_VIEWS,
+  resolveClampedBrowserBounds,
   resolvePartitionForTab,
 } from "./browserPolicy";
 
 export type { BrowserGuestEvents, BrowserGuestFactory, BrowserGuestHandle };
+export { resolveClampedBrowserBounds };
 
 const DEFAULT_BOUNDS: BrowserBounds = { x: 0, y: 0, width: 0, height: 0 };
 
@@ -30,6 +33,7 @@ export class BrowserViewManager {
   private readonly tabs = new Map<string, BrowserTabRecord>();
   private activeTabId: string | null = null;
   private bounds: BrowserBounds = DEFAULT_BOUNDS;
+  private detailBounds: DetailBounds | null = null;
   private modalVisible = false;
   private accessSeq = 0;
 
@@ -51,6 +55,11 @@ export class BrowserViewManager {
     return count;
   }
 
+  setDetailBounds(bounds: DetailBounds | null): void {
+    this.detailBounds = bounds;
+    this.syncActiveVisibility();
+  }
+
   async handleRequest(req: BrowserBridgeRequest): Promise<BrowserBridgeResponse> {
     if (req.op === "openTab") return this.openTab(req);
     if (req.op === "activateTab") return this.activateTab(req.tabId, req.bounds);
@@ -60,9 +69,8 @@ export class BrowserViewManager {
     }
     if (req.op === "setBounds") return this.setBounds(req.bounds);
     if (req.op === "setModalVisible") return this.setModalVisible(req.visible);
-    if (req.op === "setAgentActive") {
+    if (req.op === "setAgentActive")
       return this.setAgentActive(req.tabId, req.active, req.allowedHosts);
-    }
     if (req.op === "listTabs") return this.buildTabListResponse();
     return this.handleHistoryOp(req.op, req.tabId);
   }
@@ -245,27 +253,25 @@ export class BrowserViewManager {
     if (this.activeTabId === null) return;
     const active = this.tabs.get(this.activeTabId);
     if (!active || active.guest === null) return;
-    if (this.modalVisible || this.bounds.width <= 0 || this.bounds.height <= 0) {
+    const effective = resolveClampedBrowserBounds(this.bounds, this.detailBounds);
+    if (this.modalVisible || effective.width <= 0 || effective.height <= 0) {
       active.guest.detach();
       return;
     }
     active.guest.attach();
-    active.guest.setBounds(this.bounds);
+    active.guest.setBounds(effective);
   }
 
   private buildTabListResponse(): BrowserBridgeResponse {
-    const tabs: BrowserTabSummary[] = [];
-    for (const tab of this.tabs.values()) {
-      tabs.push({
-        tabId: tab.tabId,
-        mode: tab.mode,
-        url: tab.lastUrl,
-        title: tab.title,
-        suspended: tab.guest === null,
-        agentActive: tab.agentActive,
-        partition: tab.partition,
-      });
-    }
+    const tabs: BrowserTabSummary[] = Array.from(this.tabs.values(), (tab) => ({
+      tabId: tab.tabId,
+      mode: tab.mode,
+      url: tab.lastUrl,
+      title: tab.title,
+      suspended: tab.guest === null,
+      agentActive: tab.agentActive,
+      partition: tab.partition,
+    }));
     return { ok: true, tabs, activeTabId: this.activeTabId };
   }
 

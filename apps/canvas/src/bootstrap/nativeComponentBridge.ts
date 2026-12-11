@@ -1,8 +1,5 @@
-// White-listed Web Bootstrap Layer: Stave Bidirectional NativeComponentBridge
-// Syncs compact @solir/stave projections and orthogonal `i18n.sync` packets to native
-// registered components (macOS SwiftUI / iOS / Android / Tauri) and exposes
-// `window.solirDispatchIntent(intent)` so native controls drive the single TS core.
 import type {
+  HostShellProjection,
   NativeComponentId,
   NativeComponentRegistry,
   NativeI18nSyncPacket,
@@ -18,12 +15,15 @@ import {
   parseRegisteredComponentIds,
   type ParsedHostI18nMeta,
 } from "./bridgeParsers";
+import { getElectronBridge } from "./electronNativeModules";
 import { buildHostProjection } from "./hostProjection";
 import { syncTauriNativeI18n } from "./tauriNativeModules";
 
 interface WebKitBridgeHandler {
   postMessage: (msg: unknown) => void;
 }
+
+const ELECTRON_PROJECTION_COALESCE_MS = 16;
 
 function postToNativeComponentBridge(message: Record<string, unknown>): void {
   if (typeof window === "undefined") return;
@@ -48,8 +48,19 @@ function postToNativeComponentBridge(message: Record<string, unknown>): void {
   }
 }
 
+function ensureElectronNativeChromeComponents(): void {
+  if (typeof window === "undefined") return;
+  const bridge = getElectronBridge();
+  if (!bridge || bridge.hasNativeChrome !== true) return;
+  const win = window as unknown as Record<string, unknown>;
+  if (!Array.isArray(win.solirRegisteredComponents) || win.solirRegisteredComponents.length === 0) {
+    win.solirRegisteredComponents = ["solir.sidebar", "solir.toolbar"];
+  }
+}
+
 function readRegisteredComponentIds(): Set<NativeComponentId> {
   if (typeof window === "undefined") return new Set<NativeComponentId>();
+  ensureElectronNativeChromeComponents();
   return parseRegisteredComponentIds(
     (window as unknown as Record<string, unknown>).solirRegisteredComponents
   );
@@ -58,6 +69,65 @@ function readRegisteredComponentIds(): Set<NativeComponentId> {
 function readCachedHostI18nMeta(): ParsedHostI18nMeta | null {
   if (typeof window === "undefined") return null;
   return parseCachedHostI18nMeta((window as unknown as Record<string, unknown>).solirCachedI18n);
+}
+
+function hasElectronNativeComponentBridge(): boolean {
+  const bridge = getElectronBridge();
+  return (
+    bridge !== null &&
+    bridge.hasNativeChrome === true &&
+    typeof bridge.component?.updateProjection === "function"
+  );
+}
+
+function noop(): void {}
+
+function flushElectronProjection(json: string): void {
+  const bridge = getElectronBridge();
+  if (!bridge?.component) return;
+  void bridge.component.updateProjection(json).catch(() => null);
+}
+
+function createCoalescedElectronPusher(): {
+  readonly push: (json: string) => void;
+  readonly cancel: () => void;
+} {
+  let pendingJson: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let sentInitial = false;
+
+  return {
+    push(json: string) {
+      if (!sentInitial) {
+        sentInitial = true;
+        flushElectronProjection(json);
+        return;
+      }
+      pendingJson = json;
+      if (timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const next = pendingJson;
+        pendingJson = null;
+        if (next !== null) flushElectronProjection(next);
+      }, ELECTRON_PROJECTION_COALESCE_MS);
+    },
+    cancel() {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      pendingJson = null;
+    },
+  };
+}
+
+function dispatchExternalIntentSafely(graph: StaveObjectGraph, raw: unknown): void {
+  try {
+    void graph.dispatcher.dispatch(parseExternalAppIntent(raw));
+  } catch {
+    return;
+  }
 }
 
 export function createHostComponentRegistry(): NativeComponentRegistry {
@@ -80,7 +150,15 @@ export function createHostComponentRegistry(): NativeComponentRegistry {
     unmountInline: (slotId) => {
       postToNativeComponentBridge({ op: "slot.unmount", slotId });
     },
-    syncHostProjection: (projection) => {
+    syncHostProjection: (projection: HostShellProjection) => {
+      const bridge = getElectronBridge();
+      if (
+        bridge?.hasNativeChrome === true &&
+        typeof bridge.component?.updateProjection === "function"
+      ) {
+        void bridge.component.updateProjection(JSON.stringify(projection)).catch(() => null);
+        return;
+      }
       postToNativeComponentBridge({ op: "projection.sync", projection });
     },
     syncNativeI18n: (packet: NativeI18nSyncPacket) => {
@@ -101,6 +179,16 @@ export function attachNativeComponentBridge(
   const win = window as unknown as Record<string, unknown>;
   win.solirDispatchIntent = (raw: unknown) =>
     graph.dispatcher.dispatch(parseExternalAppIntent(raw));
+
+  const electronBridge = getElectronBridge();
+  const useElectronChrome = hasElectronNativeComponentBridge();
+  const electronPusher = createCoalescedElectronPusher();
+  let detachElectronIntent: () => void = noop;
+  if (useElectronChrome && typeof electronBridge?.component?.onIntent === "function") {
+    detachElectronIntent = electronBridge.component.onIntent((rawIntent) => {
+      dispatchExternalIntentSafely(graph, rawIntent);
+    });
+  }
 
   const hostMeta = readCachedHostI18nMeta();
   let lastProjJson = "";
@@ -139,6 +227,10 @@ export function attachNativeComponentBridge(
     const serialized = JSON.stringify(projection);
     if (serialized === lastProjJson) return;
     lastProjJson = serialized;
+    if (useElectronChrome) {
+      electronPusher.push(serialized);
+      return;
+    }
     registry.syncHostProjection(projection);
   };
 
@@ -146,6 +238,8 @@ export function attachNativeComponentBridge(
   const unsubscribe = graph.subscribe(pushIfChanged);
   return () => {
     unsubscribe();
+    electronPusher.cancel();
+    detachElectronIntent();
     delete win.solirDispatchIntent;
   };
 }

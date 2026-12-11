@@ -55,6 +55,7 @@ const CJK_SCAN_SPECS = [
   { dir: "packages/ui-react/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
   { dir: "apps/canvas/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
   { dir: "apps/electron/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
+  { dir: "apps/electron/native", exts: [".swift", ".c", ".h"], skipTests: false },
   { dir: "apps/macos/Sources", exts: [".swift"], skipTests: false, ratchet: STAGE2_SWIFT_CJK_RATCHET },
   { dir: "apps/ios/Sources", exts: [".swift"], skipTests: false },
   { dir: "apps/android/app/src/main/java", exts: [".kt"], skipTests: false },
@@ -192,7 +193,12 @@ function isNativeKeyConsumed(key, corpora) {
 function runGate2(enCatalogs, errors) {
   checkGoImParity(enCatalogs.im, errors);
   const corpora = {
-    swift: readAllText(path.join(root, "apps/macos/Sources/SolirMacOS"), ".swift") + "\n" + readAllText(path.join(root, "apps/ios/Sources/SolirIOS"), ".swift"),
+    swift:
+      readAllText(path.join(root, "apps/macos/Sources/SolirMacOS"), ".swift") +
+      "\n" +
+      readAllText(path.join(root, "apps/ios/Sources/SolirIOS"), ".swift") +
+      "\n" +
+      readAllText(path.join(root, "apps/electron/native"), ".swift"),
     kotlin: readAllText(path.join(root, "apps/android/app/src/main/java/ai/solir/app"), ".kt"),
     rust: readAllText(path.join(root, "apps/desktop/src-tauri/src"), ".rs"),
     react: readAllText(path.join(root, "packages/ui-react/src/components"), ".tsx"),
@@ -233,6 +239,10 @@ function checkNativeFileRegex(item, errors) {
 
 function runGate3(errors) {
   for (const absPath of collectFiles(path.join(root, "apps/macos/Sources"), [".swift"], false, [])) {
+    const rel = path.relative(root, absPath).split(path.sep).join("/");
+    checkSwiftI18nFile(rel, fs.readFileSync(absPath, "utf8"), errors);
+  }
+  for (const absPath of collectFiles(path.join(root, "apps/electron/native"), [".swift"], false, [])) {
     const rel = path.relative(root, absPath).split(path.sep).join("/");
     checkSwiftI18nFile(rel, fs.readFileSync(absPath, "utf8"), errors);
   }

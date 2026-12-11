@@ -13,9 +13,17 @@ import {
 } from "./bridgeParsers";
 import type { WebViewDomHelpers } from "./webviewDomHelpers";
 
+export interface ElectronDetailBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface ElectronBridgeSurface {
   readonly host: "electron";
   readonly platform: "macos" | "windows" | "linux";
+  readonly hasNativeChrome?: boolean;
   readonly link: {
     send(frame: ArrayBuffer): Promise<void>;
     onFrame(cb: (frame: ArrayBuffer) => void): () => void;
@@ -47,6 +55,11 @@ export interface ElectronBridgeSurface {
         readonly type?: "normal" | "separator";
       }[]
     ): Promise<string | null>;
+  };
+  readonly component?: {
+    updateProjection(json: string): Promise<void>;
+    onIntent(cb: (intent: Record<string, unknown>) => void): () => void;
+    onDetailBounds(cb: (bounds: ElectronDetailBounds) => void): () => void;
   };
 }
 

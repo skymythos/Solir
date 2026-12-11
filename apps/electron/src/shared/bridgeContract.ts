@@ -8,6 +8,11 @@ export const SOLIR_IPC_CHANNELS = {
   BROWSER_EVENT: "solir:browser:event",
   HOST_EVENT: "solir:host:event",
   CONTEXT_MENU: "solir:host:context-menu",
+  CHROME_HAS_NATIVE: "solir:chrome:has-native",
+  CHROME_UPDATE_PROJECTION: "solir:chrome:update-projection",
+  CHROME_INTENT: "solir:chrome:intent",
+  CHROME_DETAIL_BOUNDS: "solir:chrome:detail-bounds",
+  CHROME_GET_DETAIL_BOUNDS: "solir:chrome:get-detail-bounds",
 } as const;
 
 export type ElectronHostPlatform = "macos" | "windows" | "linux";
@@ -18,6 +23,13 @@ export interface PtyChunkPayload {
 }
 
 export interface BrowserBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface DetailBounds {
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -140,6 +152,8 @@ export type HostMenuAction =
   | "command-palette"
   | "new-thread"
   | "new-terminal"
+  | "toggle-sidebar"
+  | "toggle-inspector"
   | "toggle-terminal"
   | "toggle-browser"
   | "cycle-layout"
@@ -175,6 +189,7 @@ export interface NativeContextMenuItem {
 export interface SolirElectronBridge {
   readonly host: "electron";
   readonly platform: ElectronHostPlatform;
+  readonly hasNativeChrome: boolean;
   readonly link: {
     send(frame: ArrayBuffer): Promise<void>;
     onFrame(cb: (frame: ArrayBuffer) => void): () => void;
@@ -195,5 +210,10 @@ export interface SolirElectronBridge {
   readonly hostEvents: {
     onEvent(cb: (event: HostSurfaceEvent) => void): () => void;
     showContextMenu(items: readonly NativeContextMenuItem[]): Promise<string | null>;
+  };
+  readonly component: {
+    updateProjection(json: string): Promise<void>;
+    onIntent(cb: (intent: Record<string, unknown>) => void): () => void;
+    onDetailBounds(cb: (bounds: DetailBounds) => void): () => void;
   };
 }

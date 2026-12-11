@@ -10,6 +10,9 @@ import { SOLIR_APP_HOST, SOLIR_ENTRY_URL, SOLIR_SCHEME } from "./solirProtocolRe
 
 export interface MainWindowConfig {
   readonly preloadPath: string;
+  readonly useNativeChrome?: boolean;
+  readonly onBeforeShow?: (win: BrowserWindow) => void;
+  readonly onDidFinishLoad?: (win: BrowserWindow) => void;
 }
 
 function isAllowedMainUrl(rawUrl: string): boolean {
@@ -21,7 +24,36 @@ function isAllowedMainUrl(rawUrl: string): boolean {
   }
 }
 
-function buildWindowOptions(preloadPath: string): BrowserWindowConstructorOptions {
+function resolveNativeChromeBg(): string {
+  if (nativeTheme.shouldUseDarkColors) return "#131314";
+  return "#f7f3ec";
+}
+
+function buildWindowOptions(
+  preloadPath: string,
+  useNativeChrome: boolean
+): BrowserWindowConstructorOptions {
+  const webPreferences: Electron.WebPreferences = {
+    preload: preloadPath,
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+  };
+  if (process.platform === "darwin" && useNativeChrome) {
+    return {
+      width: 1380,
+      height: 880,
+      minWidth: 960,
+      minHeight: 640,
+      show: false,
+      titleBarStyle: "default",
+      backgroundColor: resolveNativeChromeBg(),
+      acceptFirstMouse: true,
+      webPreferences,
+    };
+  }
   const base: BrowserWindowConstructorOptions = {
     width: 1280,
     height: 820,
@@ -33,14 +65,7 @@ function buildWindowOptions(preloadPath: string): BrowserWindowConstructorOption
     acceptFirstMouse: true,
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 16, y: 16 },
-    webPreferences: {
-      preload: preloadPath,
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      webSecurity: true,
-      allowRunningInsecureContent: false,
-    },
+    webPreferences,
   };
   if (process.platform === "darwin") {
     return {
@@ -83,7 +108,9 @@ export function createMainWindow(config: MainWindowConfig): {
   readonly window: BrowserWindow;
   readonly disposeThemeListeners: () => void;
 } {
-  const win = new BrowserWindow(buildWindowOptions(path.resolve(config.preloadPath)));
+  const win = new BrowserWindow(
+    buildWindowOptions(path.resolve(config.preloadPath), config.useNativeChrome === true)
+  );
 
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event, nextUrl) => {
@@ -91,8 +118,12 @@ export function createMainWindow(config: MainWindowConfig): {
       event.preventDefault();
     }
   });
+  win.webContents.on("did-finish-load", () => {
+    config.onDidFinishLoad?.(win);
+  });
 
   win.once("ready-to-show", () => {
+    config.onBeforeShow?.(win);
     win.show();
     emitCurrentThemeAndAccent(win);
   });

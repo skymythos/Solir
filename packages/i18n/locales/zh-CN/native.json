@@ -114,5 +114,6 @@
   "inspector.modelLabel": "模型",
   "inspector.projectLabel": "项目",
   "inspector.statusLabel": "状态",
-  "inspector.cliLabel": "引擎"
+  "inspector.cliLabel": "引擎",
+  "inspector.openBrowser": "打开浏览器"
 }

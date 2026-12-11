@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { clipboard, dialog, nativeTheme, Notification, shell, type BrowserWindow } from "electron";
+import type { ThemePreference } from "@solir/native-spec";
 import type { ComputerUseHostManager } from "./computerUseHost";
 import type { ParsedNativeCommand } from "./ipcParsers";
 import type { RendererSecretSurface } from "./secretCustody";
@@ -15,6 +16,7 @@ export interface NativeModulesHostDeps {
   readonly udsBridge: UdsBinaryBridge;
   readonly computerUse: ComputerUseHostManager;
   readonly getMainWindow: () => BrowserWindow | null;
+  readonly onColorSchemeChanged?: (pref: ThemePreference) => void;
 }
 
 function hashHandle(handle: string): string {
@@ -136,6 +138,7 @@ export class NativeModulesHost {
   private dispatchHostUI(command: ParsedNativeCommand): unknown {
     if (command.method === "hostUI.setColorScheme") {
       nativeTheme.themeSource = command.pref;
+      this.deps.onColorSchemeChanged?.(command.pref);
       return { ok: true };
     }
     if (command.method === "hostUI.copyToClipboard") {

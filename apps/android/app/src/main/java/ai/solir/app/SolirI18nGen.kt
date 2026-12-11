@@ -118,13 +118,14 @@ enum class SolirTextKey(val index: Int) {
     INSPECTOR_PROJECT_LABEL(113),
     INSPECTOR_STATUS_LABEL(114),
     INSPECTOR_CLI_LABEL(115),
+    INSPECTOR_OPEN_BROWSER(116),
 }
 
 object SolirBundledI18n {
     const val BUNDLED_SEQ: Int = 1
-    const val SCHEMA_HASH: String = "b9cc8ad94a7ad60e"
-    const val REVISION: String = "8bdbea43c8c2fe00"
-    const val KEY_COUNT: Int = 116
+    const val SCHEMA_HASH: String = "0023a2bc8802262b"
+    const val REVISION: String = "eec2583960a495b7"
+    const val KEY_COUNT: Int = 117
 
     val enUS: List<String> = listOf(
         "Solir",
@@ -243,6 +244,7 @@ object SolirBundledI18n {
         "Project",
         "Status",
         "Agent",
+        "Open Browser",
     )
 
     val zhCN: List<String> = listOf(
@@ -362,6 +364,7 @@ object SolirBundledI18n {
         "项目",
         "状态",
         "引擎",
+        "打开浏览器",
     )
 
     fun normalizeLocale(raw: String): String =

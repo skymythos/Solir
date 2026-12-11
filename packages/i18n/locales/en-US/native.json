@@ -114,5 +114,6 @@
   "inspector.modelLabel": "Model",
   "inspector.projectLabel": "Project",
   "inspector.statusLabel": "Status",
-  "inspector.cliLabel": "Agent"
+  "inspector.cliLabel": "Agent",
+  "inspector.openBrowser": "Open Browser"
 }

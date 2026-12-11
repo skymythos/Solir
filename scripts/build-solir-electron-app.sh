@@ -92,6 +92,14 @@ cp -R "$ROOT_DIR/apps/canvas/dist" "$APP_DIR/Contents/Resources/app/canvas-dist"
 cp "$ROOT_DIR/bin/solird" "$APP_DIR/Contents/Resources/bin/solird"
 chmod +x "$APP_DIR/Contents/Resources/bin/solird"
 
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  CHROME_NODE="$APP_DIR/Contents/Resources/app/dist/native/solir_macos_chrome.node"
+  if [[ ! -f "$CHROME_NODE" ]]; then
+    echo "[solir-electron] ERROR: Missing bundled macOS chrome addon at $CHROME_NODE" >&2
+    exit 1
+  fi
+fi
+
 if [[ -f "$ROOT_DIR/apps/macos/Resources/AppIcon.icns" ]]; then
   cp "$ROOT_DIR/apps/macos/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/electron.icns"
 fi

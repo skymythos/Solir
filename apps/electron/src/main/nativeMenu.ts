@@ -11,6 +11,16 @@ function buildViewSubmenu(
       click: () => onAction("command-palette"),
     },
     {
+      label: "Toggle Sidebar",
+      accelerator: "CommandOrControl+B",
+      click: () => onAction("toggle-sidebar"),
+    },
+    {
+      label: "Toggle Inspector",
+      accelerator: "CommandOrControl+Alt+I",
+      click: () => onAction("toggle-inspector"),
+    },
+    {
       label: "Cycle Layout",
       accelerator: "CommandOrControl+Shift+B",
       click: () => onAction("cycle-layout"),
