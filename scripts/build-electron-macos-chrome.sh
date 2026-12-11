@@ -22,10 +22,14 @@ if [[ ! -f "$NODE_INC/node_api.h" ]]; then
 fi
 
 I18N_GEN="$ROOT_DIR/apps/macos/Sources/SolirMacOS/Generated/SolirI18n.gen.swift"
-if [[ ! -f "$I18N_GEN" ]]; then
-  echo "[solir-macos-chrome] ERROR: Missing generated i18n table at $I18N_GEN" >&2
-  exit 1
-fi
+BRAND_ICONS="$ROOT_DIR/apps/macos/Sources/SolirMacOS/SolirBrandIcons.swift"
+WINDOW_CHROME="$ROOT_DIR/apps/macos/Sources/SolirMacOS/SolirWindowChrome.swift"
+for required_src in "$I18N_GEN" "$BRAND_ICONS" "$WINDOW_CHROME"; do
+  if [[ ! -f "$required_src" ]]; then
+    echo "[solir-macos-chrome] ERROR: Missing required Swift source at $required_src" >&2
+    exit 1
+  fi
+done
 
 mkdir -p "$OUT_DIR"
 
@@ -38,7 +42,13 @@ swiftc \
   -sdk "$SDK_PATH" \
   -c \
   "$I18N_GEN" \
+  "$BRAND_ICONS" \
+  "$WINDOW_CHROME" \
   "$NATIVE_DIR/SolirMacChromeStrings.swift" \
+  "$NATIVE_DIR/SolirMacChromeEffortSlider.swift" \
+  "$NATIVE_DIR/SolirMacChromeSlashPickerView.swift" \
+  "$NATIVE_DIR/SolirMacChromeTopBarView.swift" \
+  "$NATIVE_DIR/SolirMacChromeComposerView.swift" \
   "$NATIVE_DIR/SolirMacChromeSidebarView.swift" \
   "$NATIVE_DIR/SolirMacChromeInspectorView.swift" \
   "$NATIVE_DIR/SolirMacChromeBridge.swift" \

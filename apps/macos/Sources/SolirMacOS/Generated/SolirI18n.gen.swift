@@ -135,13 +135,62 @@ public enum SolirTextKey: Int, CaseIterable, Sendable {
     case composerOutputTokens = 130
     case composerRemainingTokens = 131
     case composerEstimatedHint = 132
+    case composerPlaceholder = 133
+    case composerAttachTooltip = 134
+    case composerAttachDialogTitle = 135
+    case composerEnginePopoverTooltip = 136
+    case composerStopTooltip = 137
+    case composerSendTooltip = 138
+    case composerLocalHost = 139
+    case composerNoProject = 140
+    case composerSwitchProjectTooltip = 141
+    case composerSwitchProjectTitle = 142
+    case composerFilterProjects = 143
+    case composerQuickChatOption = 144
+    case composerAddProjectOption = 145
+    case composerBranchTitle = 146
+    case composerBoundDirsTitle = 147
+    case composerRevealInFinder = 148
+    case composerTelemetryTitle = 149
+    case composerRuntimeModeLabel = 150
+    case composerRuntimeLive = 151
+    case composerRuntimeOffline = 152
+    case composerEphemeralConfigLabel = 153
+    case composerZeroIntrusionNote = 154
+    case composerSessionLocked = 155
+    case composerExecutionEngine = 156
+    case composerModelSection = 157
+    case composerEffortDefault = 158
+    case composerEffortAuto = 159
+    case composerEffortMinimal = 160
+    case composerEffortLow = 161
+    case composerEffortMedium = 162
+    case composerEffortHigh = 163
+    case composerEffortMax = 164
+    case composerEffortXhigh = 165
+    case composerEffortResetTooltip = 166
+    case composerSlashTitle = 167
+    case composerSlashEmpty = 168
+    case composerSlashSkillsSection = 169
+    case composerSlashMcpsSection = 170
+    case quickmenuOverview = 171
+    case quickmenuReview = 172
+    case quickmenuFiles = 173
+    case quickmenuTerminal = 174
+    case quickmenuMcp = 175
+    case quickmenuBrowser = 176
+    case quickmenuSideChat = 177
+    case quickmenuApprovals = 178
+    case quickmenuPlugins = 179
+    case quickmenuThreads = 180
+    case quickmenuPendingApprovals = 181
 }
 
 public enum SolirBundledI18n {
     public static let bundledSeq: Int = 1
-    public static let schemaHash: String = "feaa9d239e76a719"
-    public static let revision: String = "51df04663e842dab"
-    public static let keyCount: Int = 133
+    public static let schemaHash: String = "8048e8de7125b7ae"
+    public static let revision: String = "39cbe6f6cf4522d7"
+    public static let keyCount: Int = 182
 
     public static let enUS: [String] = [
         "Solir",
@@ -277,6 +326,55 @@ public enum SolirBundledI18n {
         "Output Tokens",
         "Remaining",
         "Updates with exact CLI token telemetry after the next turn completes.",
+        "Ask Solir to run an engineering task, review diffs, or type / to mount Skill or MCP...",
+        "Attach file to inputs/",
+        "Select files to attach (inputs/)",
+        "Select CLI engine, model, and reasoning effort",
+        "Stop generating",
+        "Send prompt (Return)",
+        "Local",
+        "No Project",
+        "Quickly switch active project",
+        "Switch Project",
+        "Filter projects…",
+        "Quick Chat (No Project)",
+        "Add Project…",
+        "Branch",
+        "Bound Directories",
+        "Reveal in Finder",
+        "Local Daemon",
+        "Runtime Mode",
+        "Live (solird)",
+        "Offline",
+        "Ephemeral Config",
+        "Zero-intrusion guarantee: never mutates ~/.claude, ~/.codex, or ~/.gemini.",
+        "Session Locked",
+        "Execution Engine (CLI)",
+        "Model",
+        "Default",
+        "Auto",
+        "Minimal",
+        "Low",
+        "Medium",
+        "High",
+        "Max",
+        "XHigh",
+        "Reset to Default effort",
+        "Mount Skill or MCP",
+        "No matching skills or MCP servers",
+        "Skills",
+        "MCP Servers",
+        "Overview",
+        "Review",
+        "Files",
+        "Terminal",
+        "MCP",
+        "Browser",
+        "Side Chat",
+        "Approvals",
+        "Plugins & Skills",
+        "Threads",
+        "Pending Approvals",
     ]
 
     public static let zhCN: [String] = [
@@ -413,6 +511,55 @@ public enum SolirBundledI18n {
         "输出 Token",
         "剩余空间",
         "完成下一轮对话后将自动刷新为该 CLI 返回的真实 Token 统计。",
+        "向 Solir 下达工程任务，或输入 / 选择 Skill 与 MCP…",
+        "上传附件到 inputs/",
+        "选择要上传到 inputs/ 的附件",
+        "切换 CLI 引擎、模型与思考深度",
+        "停止生成",
+        "发送指令 (Return)",
+        "本机",
+        "无项目",
+        "快速切换当前项目",
+        "切换项目",
+        "筛选项目…",
+        "快速对话（无项目）",
+        "添加项目…",
+        "分支",
+        "已绑定目录",
+        "在访达中打开",
+        "本地守护进程",
+        "运行模式",
+        "在线 (solird)",
+        "离线",
+        "临时配置目录",
+        "零侵入保障：绝不改写 ~/.claude、~/.codex 或 ~/.gemini。",
+        "会话已锁定",
+        "执行引擎 (CLI)",
+        "模型",
+        "默认",
+        "自动",
+        "极简",
+        "低",
+        "中",
+        "高",
+        "极致",
+        "超高",
+        "重置为默认思考深度",
+        "挂载 Skill 或 MCP",
+        "没有匹配的 Skill 或 MCP 服务",
+        "技能",
+        "MCP 服务",
+        "会话总览",
+        "变更审查",
+        "文件",
+        "终端",
+        "MCP",
+        "浏览器",
+        "侧栏对话",
+        "审批队列",
+        "技能与插件",
+        "子代理线程",
+        "待审批",
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {

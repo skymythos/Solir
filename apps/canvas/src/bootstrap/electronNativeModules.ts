@@ -18,6 +18,7 @@ export interface ElectronDetailBounds {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  readonly bottomInset?: number;
 }
 
 export interface ElectronBridgeSurface {

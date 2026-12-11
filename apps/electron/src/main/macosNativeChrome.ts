@@ -55,12 +55,16 @@ function parseDetailBoundsRecord(raw: Record<string, unknown>): DetailBounds | n
   ) {
     return null;
   }
-  return {
+  const base: DetailBounds = {
     x: Math.round(raw.x),
     y: Math.round(raw.y),
     width: Math.max(0, Math.round(raw.width)),
     height: Math.max(0, Math.round(raw.height)),
   };
+  if (isFiniteNumber(raw.bottomInset)) {
+    return { ...base, bottomInset: Math.max(0, Math.round(raw.bottomInset)) };
+  }
+  return base;
 }
 
 export function parseNativeChromeEvent(rawJson: string): ParsedChromeEvent | null {
@@ -91,7 +95,12 @@ function parseLayoutDetailBounds(layoutJson: string): DetailBounds | null {
   if (!isRecord(parsed) || !isRecord(parsed.detailClipTopLeft)) {
     return null;
   }
-  return parseDetailBoundsRecord(parsed.detailClipTopLeft);
+  const base = parseDetailBoundsRecord(parsed.detailClipTopLeft);
+  if (base === null) return null;
+  if (isRecord(parsed.detailSafeAreaInsets) && isFiniteNumber(parsed.detailSafeAreaInsets.bottom)) {
+    return { ...base, bottomInset: Math.max(0, Math.round(parsed.detailSafeAreaInsets.bottom)) };
+  }
+  return base;
 }
 
 function isValidMacOSChromeAddon(raw: unknown): raw is MacOSChromeAddon {

@@ -54,7 +54,7 @@ function ensureElectronNativeChromeComponents(): void {
   if (!bridge || bridge.hasNativeChrome !== true) return;
   const win = window as unknown as Record<string, unknown>;
   if (!Array.isArray(win.solirRegisteredComponents) || win.solirRegisteredComponents.length === 0) {
-    win.solirRegisteredComponents = ["solir.sidebar", "solir.toolbar"];
+    win.solirRegisteredComponents = ["solir.sidebar", "solir.toolbar", "solir.composer"];
   }
 }
 

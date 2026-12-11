@@ -46,29 +46,35 @@ final class SolirGlassResizeHandleView: NSView {
 
 final class SolirFloatingChromeRootView: NSView {
     private let floatingInset: CGFloat = 10
-    private let detailGutter: CGFloat = 10
-    private let floatingCornerRadius: CGFloat = 18
-    private let minTopBarInset: CGFloat = 58
+    private let sidebarTrailingGutter: CGFloat = 8
+    private let floatingCornerRadius: CGFloat = 20
+    private let topBarHeight: CGFloat = 58
     private let minSidebarWidth: CGFloat = 236
     private let maxSidebarWidth: CGFloat = 320
-    private let minInspectorWidth: CGFloat = 264
-    private let maxInspectorWidth: CGFloat = 360
     private let resizeHandleThickness: CGFloat = 8
 
     let glassSidebarView = NSGlassEffectView(frame: .zero)
-    let glassInspectorView = NSGlassEffectView(frame: .zero)
     let sidebarResizeHandle = SolirGlassResizeHandleView(frame: .zero)
-    let inspectorResizeHandle = SolirGlassResizeHandleView(frame: .zero)
+    let topBarContainer = NSView(frame: .zero)
+    let quickMenuContainer = NSView(frame: .zero)
+    let composerContainer = NSView(frame: .zero)
 
     weak var hostedElectronView: NSView?
     var onDetailBoundsChange: ((CGRect, NSEdgeInsets) -> Void)?
+    var onCompactChanged: ((Bool) -> Void)?
 
     private(set) var sidebarCollapsed = false
-    private(set) var inspectorCollapsed = true
-    private(set) var sidebarWidth: CGFloat = 262
-    private(set) var inspectorWidth: CGFloat = 296
+    private(set) var sidebarWidth: CGFloat = 248
     private(set) var frameFightCorrections: Int = 0
+    private(set) var composerVisible = true
+    private(set) var quickMenuVisible = false
+    private(set) var webModalActive = false
+    private(set) var rightWorkbenchWidth: CGFloat = 0
 
+    private var composerTotalHeight: CGFloat = 152
+    private var composerCardHeight: CGFloat = 126
+    private var quickMenuHeight: CGFloat = 320
+    private var lastCompact = false
     private var lastReportedWindowRect: CGRect = .zero
     private var lastReportedInsets = NSEdgeInsets(top: -1, left: -1, bottom: -1, right: -1)
     private var isAdjustingHostedFrame = false
@@ -77,6 +83,10 @@ final class SolirFloatingChromeRootView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         clipsToBounds = true
+
+        topBarContainer.wantsLayer = true
+        topBarContainer.layer?.backgroundColor = NSColor.clear.cgColor
+        addSubview(topBarContainer)
 
         glassSidebarView.style = .regular
         glassSidebarView.cornerRadius = floatingCornerRadius
@@ -88,18 +98,14 @@ final class SolirFloatingChromeRootView: NSView {
         }
         addSubview(sidebarResizeHandle)
 
-        glassInspectorView.style = .regular
-        glassInspectorView.cornerRadius = floatingCornerRadius
-        glassInspectorView.wantsLayer = true
-        glassInspectorView.isHidden = true
-        glassInspectorView.alphaValue = 0
-        addSubview(glassInspectorView)
+        composerContainer.wantsLayer = true
+        composerContainer.layer?.backgroundColor = NSColor.clear.cgColor
+        addSubview(composerContainer)
 
-        inspectorResizeHandle.isHidden = true
-        inspectorResizeHandle.onDragDelta = { [weak self] delta in
-            self?.adjustInspectorWidth(by: -delta)
-        }
-        addSubview(inspectorResizeHandle)
+        quickMenuContainer.wantsLayer = true
+        quickMenuContainer.layer?.backgroundColor = NSColor.clear.cgColor
+        quickMenuContainer.isHidden = true
+        addSubview(quickMenuContainer)
     }
 
     @available(*, unavailable)
@@ -121,7 +127,7 @@ final class SolirFloatingChromeRootView: NSView {
         electronView.removeFromSuperview()
         electronView.translatesAutoresizingMaskIntoConstraints = true
         electronView.autoresizingMask = []
-        addSubview(electronView, positioned: .below, relativeTo: glassSidebarView)
+        addSubview(electronView, positioned: .below, relativeTo: topBarContainer)
         hostedElectronView = electronView
         applyAppearanceStyle()
         syncLayout(animated: false)
@@ -133,10 +139,16 @@ final class SolirFloatingChromeRootView: NSView {
         glassSidebarView.contentView = content
     }
 
-    func setInspectorContentView(_ content: NSView) {
-        content.wantsLayer = true
-        content.layer?.backgroundColor = NSColor.clear.cgColor
-        glassInspectorView.contentView = content
+    func setTopBarContentView(_ content: NSView) {
+        embedClearView(content, into: topBarContainer)
+    }
+
+    func setQuickMenuContentView(_ content: NSView) {
+        embedClearView(content, into: quickMenuContainer)
+    }
+
+    func setComposerContentView(_ content: NSView) {
+        embedClearView(content, into: composerContainer)
     }
 
     func setSidebarCollapsed(_ collapsed: Bool, animated: Bool) {
@@ -147,12 +159,48 @@ final class SolirFloatingChromeRootView: NSView {
         syncLayout(animated: animated)
     }
 
-    func setInspectorCollapsed(_ collapsed: Bool, animated: Bool) {
-        guard inspectorCollapsed != collapsed else {
+    func setQuickMenuVisible(_ visible: Bool) {
+        guard quickMenuVisible != visible else {
             return
         }
-        inspectorCollapsed = collapsed
-        syncLayout(animated: animated)
+        quickMenuVisible = visible
+        syncLayout(animated: false)
+    }
+
+    func updateComposerGeometry(totalHeight: CGFloat, cardHeight: CGFloat) {
+        let clampedTotal = max(110, min(totalHeight, bounds.height - topBarHeight - 24))
+        let clampedCard = max(90, min(cardHeight, 260))
+        guard abs(clampedTotal - composerTotalHeight) > 1 || abs(clampedCard - composerCardHeight) > 1 else {
+            return
+        }
+        composerTotalHeight = clampedTotal
+        composerCardHeight = clampedCard
+        syncLayout(animated: false)
+    }
+
+    func updateQuickMenuHeight(_ height: CGFloat) {
+        let clamped = max(180, min(height, bounds.height - topBarHeight - 24))
+        guard abs(clamped - quickMenuHeight) > 1 else {
+            return
+        }
+        quickMenuHeight = clamped
+        syncLayout(animated: false)
+    }
+
+    func syncProjectionLayout(
+        composerVisible: Bool,
+        workbenchVisible: Bool,
+        webModalActive: Bool
+    ) {
+        let nextWorkbenchWidth = resolvedWorkbenchWidth(workbenchVisible: workbenchVisible)
+        let zChanged = self.webModalActive != webModalActive
+        self.composerVisible = composerVisible
+        self.rightWorkbenchWidth = nextWorkbenchWidth
+        self.webModalActive = webModalActive
+        if zChanged {
+            updateElectronZOrder()
+        }
+        syncLayout(animated: false)
     }
 
     func applyAppearanceStyle() {
@@ -164,58 +212,57 @@ final class SolirFloatingChromeRootView: NSView {
             canvasColor = NSColor(srgbRed: 247 / 255, green: 243 / 255, blue: 236 / 255, alpha: 1.0).cgColor
         }
         layer?.backgroundColor = canvasColor
-
         glassSidebarView.shadow = makeFloatingShadow(isDark: isDark)
-        glassInspectorView.shadow = makeFloatingShadow(isDark: isDark)
     }
 
     func computedDetailInsets() -> NSEdgeInsets {
-        let topInset = max(minTopBarInset, safeAreaInsets.top)
+        let isCompact = bounds.width < 768
+        let showSidebar = !sidebarCollapsed && !isCompact
         let leftInset: CGFloat
-        if sidebarCollapsed {
+        if showSidebar {
+            leftInset = floatingInset + sidebarWidth + sidebarTrailingGutter
+        } else {
             leftInset = 0
-        } else {
-            leftInset = floatingInset + sidebarWidth + detailGutter
         }
-        let rightInset: CGFloat
-        if inspectorCollapsed {
-            rightInset = 0
+        let bottomInset: CGFloat
+        if composerVisible && !webModalActive {
+            bottomInset = composerCardHeight + 22
         } else {
-            rightInset = floatingInset + inspectorWidth + detailGutter
+            bottomInset = 0
         }
-        return NSEdgeInsets(top: topInset, left: leftInset, bottom: 0, right: rightInset)
+        return NSEdgeInsets(top: topBarHeight, left: leftInset, bottom: bottomInset, right: 0)
     }
 
     func targetDetailRect() -> NSRect {
         let insets = computedDetailInsets()
-        let width = max(0, bounds.width - insets.left - insets.right)
-        let height = max(0, bounds.height - insets.top - insets.bottom)
-        return NSRect(x: insets.left, y: insets.bottom, width: width, height: height)
+        let width = max(0, bounds.width - insets.left)
+        let height = max(0, bounds.height - insets.top)
+        return NSRect(x: insets.left, y: 0, width: width, height: height)
     }
 
     func syncLayout(animated: Bool) {
-        let topBarInset = max(minTopBarInset, safeAreaInsets.top)
-        let sidebarTarget = targetSidebarFrame()
-        let inspectorTarget = targetInspectorFrame(topBarInset: topBarInset)
+        let isCompact = bounds.width < 768
+        if isCompact != lastCompact {
+            lastCompact = isCompact
+            onCompactChanged?(isCompact)
+        }
+        let showSidebar = !sidebarCollapsed && !isCompact
+        let leftInset: CGFloat
+        if showSidebar {
+            leftInset = floatingInset + sidebarWidth + sidebarTrailingGutter
+        } else {
+            leftInset = 0
+        }
 
+        let sidebarTarget = targetSidebarFrame(visible: showSidebar)
         let sidebarAlpha: CGFloat
-        if sidebarCollapsed {
-            sidebarAlpha = 0
-        } else {
+        if showSidebar {
             sidebarAlpha = 1
-        }
-        let inspectorAlpha: CGFloat
-        if inspectorCollapsed {
-            inspectorAlpha = 0
         } else {
-            inspectorAlpha = 1
+            sidebarAlpha = 0
         }
-
-        if !sidebarCollapsed {
+        if showSidebar {
             glassSidebarView.isHidden = false
-        }
-        if !inspectorCollapsed {
-            glassInspectorView.isHidden = false
         }
 
         if animated {
@@ -225,19 +272,14 @@ final class SolirFloatingChromeRootView: NSView {
                     context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                     glassSidebarView.animator().frame = sidebarTarget
                     glassSidebarView.animator().alphaValue = sidebarAlpha
-                    glassInspectorView.animator().frame = inspectorTarget
-                    glassInspectorView.animator().alphaValue = inspectorAlpha
                 },
                 completionHandler: { [weak self] in
                     MainActor.assumeIsolated {
                         guard let self else {
                             return
                         }
-                        if self.sidebarCollapsed {
+                        if self.sidebarCollapsed || self.bounds.width < 768 {
                             self.glassSidebarView.isHidden = true
-                        }
-                        if self.inspectorCollapsed {
-                            self.glassInspectorView.isHidden = true
                         }
                     }
                 }
@@ -247,16 +289,10 @@ final class SolirFloatingChromeRootView: NSView {
                 glassSidebarView.frame = sidebarTarget
             }
             glassSidebarView.alphaValue = sidebarAlpha
-            glassSidebarView.isHidden = sidebarCollapsed
-
-            if !rectsRoughlyEqual(glassInspectorView.frame, inspectorTarget) {
-                glassInspectorView.frame = inspectorTarget
-            }
-            glassInspectorView.alphaValue = inspectorAlpha
-            glassInspectorView.isHidden = inspectorCollapsed
+            glassSidebarView.isHidden = !showSidebar
         }
 
-        sidebarResizeHandle.isHidden = sidebarCollapsed
+        sidebarResizeHandle.isHidden = !showSidebar
         sidebarResizeHandle.frame = NSRect(
             x: floatingInset + sidebarWidth - resizeHandleThickness / 2,
             y: floatingInset + floatingCornerRadius,
@@ -264,13 +300,43 @@ final class SolirFloatingChromeRootView: NSView {
             height: max(0, bounds.height - (floatingInset + floatingCornerRadius) * 2)
         )
 
-        inspectorResizeHandle.isHidden = inspectorCollapsed
-        inspectorResizeHandle.frame = NSRect(
-            x: bounds.width - inspectorWidth - floatingInset - resizeHandleThickness / 2,
-            y: floatingInset + floatingCornerRadius,
-            width: resizeHandleThickness,
-            height: max(0, bounds.height - topBarInset - floatingInset - floatingCornerRadius * 2)
+        let topBarFrame = NSRect(
+            x: leftInset,
+            y: max(0, bounds.height - topBarHeight),
+            width: max(0, bounds.width - leftInset),
+            height: topBarHeight
         )
+        if !rectsRoughlyEqual(topBarContainer.frame, topBarFrame) {
+            topBarContainer.frame = topBarFrame
+        }
+        topBarContainer.isHidden = webModalActive
+
+        let effectiveWbWidth = resolvedEffectiveWorkbenchWidth()
+        let chatColumnWidth = max(320, bounds.width - leftInset - effectiveWbWidth)
+        let composerFrameWidth = min(724, max(300, chatColumnWidth - 24))
+        let composerX = leftInset + max(0, (chatColumnWidth - composerFrameWidth) / 2)
+        let composerFrame = NSRect(
+            x: composerX,
+            y: 0,
+            width: composerFrameWidth,
+            height: min(composerTotalHeight, max(110, bounds.height - topBarHeight - 8))
+        )
+        if !rectsRoughlyEqual(composerContainer.frame, composerFrame) {
+            composerContainer.frame = composerFrame
+        }
+        composerContainer.isHidden = !composerVisible || webModalActive
+
+        let quickMenuWidth: CGFloat = 292
+        let quickMenuFrame = NSRect(
+            x: max(10, bounds.width - quickMenuWidth - 4),
+            y: max(10, bounds.height - topBarHeight - quickMenuHeight + 8),
+            width: quickMenuWidth,
+            height: quickMenuHeight
+        )
+        if !rectsRoughlyEqual(quickMenuContainer.frame, quickMenuFrame) {
+            quickMenuContainer.frame = quickMenuFrame
+        }
+        quickMenuContainer.isHidden = !quickMenuVisible || webModalActive
 
         syncHostedElectronFrame()
     }
@@ -305,25 +371,67 @@ final class SolirFloatingChromeRootView: NSView {
         }
     }
 
-    private func targetSidebarFrame() -> NSRect {
-        let height = max(0, bounds.height - floatingInset * 2)
-        if sidebarCollapsed {
-            return NSRect(x: -(sidebarWidth + floatingInset), y: floatingInset, width: sidebarWidth, height: height)
+    private func updateElectronZOrder() {
+        guard let electronView = hostedElectronView else {
+            return
         }
-        return NSRect(x: floatingInset, y: floatingInset, width: sidebarWidth, height: height)
+        electronView.removeFromSuperview()
+        if webModalActive {
+            addSubview(electronView, positioned: .above, relativeTo: quickMenuContainer)
+        } else {
+            addSubview(electronView, positioned: .below, relativeTo: topBarContainer)
+        }
+        electronView.frame = bounds
     }
 
-    private func targetInspectorFrame(topBarInset: CGFloat) -> NSRect {
-        let height = max(0, bounds.height - topBarInset - floatingInset)
-        if inspectorCollapsed {
-            return NSRect(x: bounds.width + floatingInset, y: floatingInset, width: inspectorWidth, height: height)
+    private func embedClearView(_ content: NSView, into container: NSView) {
+        for sub in container.subviews {
+            sub.removeFromSuperview()
         }
-        return NSRect(
-            x: bounds.width - inspectorWidth - floatingInset,
-            y: floatingInset,
-            width: inspectorWidth,
-            height: height
-        )
+        content.wantsLayer = true
+        content.layer?.backgroundColor = NSColor.clear.cgColor
+        content.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            content.topAnchor.constraint(equalTo: container.topAnchor),
+            content.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+    }
+
+    private func targetSidebarFrame(visible: Bool) -> NSRect {
+        let height = max(0, bounds.height - floatingInset * 2)
+        if visible {
+            return NSRect(x: floatingInset, y: floatingInset, width: sidebarWidth, height: height)
+        }
+        return NSRect(x: -(sidebarWidth + floatingInset), y: floatingInset, width: sidebarWidth, height: height)
+    }
+
+    private func resolvedWorkbenchWidth(workbenchVisible: Bool) -> CGFloat {
+        if !workbenchVisible {
+            return 0
+        }
+        if bounds.width >= 1280 {
+            return 420
+        }
+        if bounds.width >= 1024 {
+            return 380
+        }
+        return 0
+    }
+
+    private func resolvedEffectiveWorkbenchWidth() -> CGFloat {
+        if rightWorkbenchWidth <= 0 {
+            return 0
+        }
+        if bounds.width >= 1280 {
+            return 420
+        }
+        if bounds.width >= 1024 {
+            return 380
+        }
+        return 0
     }
 
     private func adjustSidebarWidth(by delta: CGFloat) {
@@ -336,27 +444,17 @@ final class SolirFloatingChromeRootView: NSView {
         syncLayout(animated: false)
     }
 
-    private func adjustInspectorWidth(by delta: CGFloat) {
-        let maxAllowed = min(maxInspectorWidth, max(minInspectorWidth, bounds.width * 0.42))
-        let clamped = min(max(inspectorWidth + delta, minInspectorWidth), maxAllowed)
-        guard abs(clamped - inspectorWidth) >= 0.5 else {
-            return
-        }
-        inspectorWidth = clamped
-        syncLayout(animated: false)
-    }
-
     private func makeFloatingShadow(isDark: Bool) -> NSShadow {
         let shadow = NSShadow()
         if isDark {
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.42)
-            shadow.shadowBlurRadius = 24
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.32)
+            shadow.shadowBlurRadius = 20
             shadow.shadowOffset = NSSize(width: 0, height: -6)
             return shadow
         }
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.14)
-        shadow.shadowBlurRadius = 20
-        shadow.shadowOffset = NSSize(width: 0, height: -4)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.11)
+        shadow.shadowBlurRadius = 18
+        shadow.shadowOffset = NSSize(width: 0, height: -5)
         return shadow
     }
 
@@ -384,15 +482,7 @@ final class SolirFloatingChromeViewController: NSViewController {
 }
 
 @MainActor
-final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
-    private let sidebarToggleItemID = NSToolbarItem.Identifier("solir.chrome.sidebarToggle")
-    private let moduleSwitcherItemID = NSToolbarItem.Identifier("solir.chrome.moduleSwitcher")
-    private let newChatItemID = NSToolbarItem.Identifier("solir.chrome.newChat")
-    private let cycleLayoutItemID = NSToolbarItem.Identifier("solir.chrome.cycleLayout")
-    private let inspectorToggleItemID = NSToolbarItem.Identifier("solir.chrome.inspectorToggle")
-    private let moduleOrder = ["chat", "automation", "employees", "market"]
-    private let moduleKeys: [SolirTextKey] = [.navChat, .navAutomation, .navEmployees, .navMarket]
-
+final class SolirMacChromeSession: NSObject {
     let windowKey: Int64
     let windowIdentifier: ObjectIdentifier
     let store = SolirMacChromeStore()
@@ -402,13 +492,9 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
     private var originalStyleMask: NSWindow.StyleMask = []
     private var chromeVC: SolirFloatingChromeViewController?
     private var sidebarVC: NSHostingController<SolirMacChromeSidebarView>?
-    private var inspectorVC: NSHostingController<SolirMacChromeInspectorView>?
-    private var sidebarToolbarItem: NSToolbarItem?
-    private var moduleControl: NSSegmentedControl?
-    private var newChatToolbarItem: NSToolbarItem?
-    private var cycleLayoutToolbarItem: NSToolbarItem?
-    private var inspectorToolbarItem: NSToolbarItem?
-    private var toolbarInstance: NSToolbar?
+    private var topBarVC: NSHostingController<SolirMacChromeTopBarView>?
+    private var quickMenuVC: NSHostingController<SolirMacChromeQuickMenuView>?
+    private var composerVC: NSHostingController<SolirMacChromeComposerView>?
     private var observers: [NSObjectProtocol] = []
     private var mounted = false
 
@@ -441,6 +527,12 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         store.onProjectionUpdated = { [weak self] previous, current in
             self?.syncFromProjection(previous: previous, current: current)
         }
+        store.onSidebarToggleRequested = { [weak self] in
+            _ = self?.toggleSidebar()
+        }
+        store.onQuickMenuVisibilityChanged = { [weak self] visible in
+            self?.chromeVC?.rootView.setQuickMenuVisible(visible)
+        }
     }
 
     func mount() {
@@ -449,41 +541,58 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         }
 
         let savedFrame = window.frame
-        let sVC = NSHostingController(rootView: SolirMacChromeSidebarView(store: store))
-        let iVC = NSHostingController(rootView: SolirMacChromeInspectorView(store: store))
         let hostVC = SolirFloatingChromeViewController()
+        let sVC = NSHostingController(rootView: SolirMacChromeSidebarView(store: store))
+        let tVC = NSHostingController(rootView: SolirMacChromeTopBarView(store: store))
+        let qVC = NSHostingController(
+            rootView: SolirMacChromeQuickMenuView(
+                store: store,
+                onMeasuredHeightChanged: { [weak hostVC] nextHeight in
+                    hostVC?.rootView.updateQuickMenuHeight(nextHeight)
+                }
+            )
+        )
+        let cVC = NSHostingController(
+            rootView: SolirMacChromeComposerView(
+                store: store,
+                onDockGeometryChanged: { [weak hostVC] totalHeight, cardHeight in
+                    hostVC?.rootView.updateComposerGeometry(totalHeight: totalHeight, cardHeight: cardHeight)
+                }
+            )
+        )
+
         hostVC.addChild(sVC)
-        hostVC.addChild(iVC)
+        hostVC.addChild(tVC)
+        hostVC.addChild(qVC)
+        hostVC.addChild(cVC)
         hostVC.rootView.setSidebarContentView(sVC.view)
-        hostVC.rootView.setInspectorContentView(iVC.view)
+        hostVC.rootView.setTopBarContentView(tVC.view)
+        hostVC.rootView.setQuickMenuContentView(qVC.view)
+        hostVC.rootView.setComposerContentView(cVC.view)
         hostVC.view.frame = NSRect(origin: .zero, size: savedFrame.size)
 
         hostVC.rootView.onDetailBoundsChange = { [weak self] rect, insets in
             self?.emitDetailBounds(rect: rect, insets: insets)
         }
+        hostVC.rootView.onCompactChanged = { [weak self] isCompact in
+            self?.store.isCompactWindow = isCompact
+        }
 
         window.styleMask.insert(.fullSizeContentView)
         window.title = "Solir"
         window.titleVisibility = .hidden
-        window.toolbarStyle = .unified
+        window.toolbar = nil
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
 
         window.contentViewController = hostVC
         hostVC.rootView.attachElectronView(electronView)
 
-        let toolbar = NSToolbar(identifier: NSToolbar.Identifier("SolirElectronUnifiedToolbar"))
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        toolbar.autosavesConfiguration = false
-        toolbar.centeredItemIdentifiers = [moduleSwitcherItemID]
-        window.toolbar = toolbar
-        toolbarInstance = toolbar
-
         chromeVC = hostVC
         sidebarVC = sVC
-        inspectorVC = iVC
+        topBarVC = tVC
+        quickMenuVC = qVC
+        composerVC = cVC
         mounted = true
 
         window.setFrame(savedFrame, display: true)
@@ -491,7 +600,6 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         hostVC.rootView.syncLayout(animated: false)
 
         installObservers(window: window, electronView: electronView)
-        syncToolbarItems()
     }
 
     func updateProjection(json: String) -> Int32 {
@@ -511,16 +619,14 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         guard let root = chromeVC?.rootView else {
             return -1
         }
-        root.setSidebarCollapsed(!root.sidebarCollapsed, animated: true)
-        syncSidebarToggleItem()
+        let nextCollapsed = !root.sidebarCollapsed
+        store.sidebarCollapsed = nextCollapsed
+        root.setSidebarCollapsed(nextCollapsed, animated: true)
         return 0
     }
 
     func toggleInspector() -> Int32 {
-        guard let root = chromeVC?.rootView else {
-            return -1
-        }
-        root.setInspectorCollapsed(!root.inspectorCollapsed, animated: true)
+        store.toggleWorkbenchSurface()
         return 0
     }
 
@@ -533,7 +639,6 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         if mounted, let window = targetWindow, let electronView = originalElectronContentView {
             let savedFrame = window.frame
             electronView.removeFromSuperview()
-            window.toolbar = nil
             window.contentViewController = nil
             window.contentView = electronView
             electronView.frame = window.contentLayoutRect
@@ -544,13 +649,9 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         mounted = false
         chromeVC = nil
         sidebarVC = nil
-        inspectorVC = nil
-        sidebarToolbarItem = nil
-        moduleControl = nil
-        newChatToolbarItem = nil
-        cycleLayoutToolbarItem = nil
-        inspectorToolbarItem = nil
-        toolbarInstance = nil
+        topBarVC = nil
+        quickMenuVC = nil
+        composerVC = nil
         originalElectronContentView = nil
         targetWindow = nil
 
@@ -583,6 +684,8 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         }
 
         let sidebarFrame = root.glassSidebarView.convert(root.glassSidebarView.bounds, to: nil)
+        let topBarFrame = root.topBarContainer.convert(root.topBarContainer.bounds, to: nil)
+        let composerFrame = root.composerContainer.convert(root.composerContainer.bounds, to: nil)
         let detailFrame = root.convert(root.targetDetailRect(), to: nil)
         let detailClipTopLeft: [String: Double] = [
             "x": Double(detailFrame.origin.x),
@@ -591,7 +694,6 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
             "height": Double(detailFrame.size.height),
         ]
         let electronFrameInWindow = electronView.convert(electronView.bounds, to: nil)
-        let inspectorFrame = root.glassInspectorView.convert(root.glassInspectorView.bounds, to: nil)
         let insets = root.computedDetailInsets()
 
         let payload: [String: Any] = [
@@ -599,11 +701,13 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
             "windowNumber": window.windowNumber,
             "windowFrame": rectDict(window.frame),
             "floatingLiquidGlass": true,
+            "nativeComposerMounted": !root.composerContainer.isHidden,
             "sidebarCornerRadius": Double(root.glassSidebarView.cornerRadius),
-            "inspectorCornerRadius": Double(root.glassInspectorView.cornerRadius),
             "sidebarCollapsed": root.sidebarCollapsed,
-            "inspectorCollapsed": root.inspectorCollapsed,
+            "quickMenuVisible": root.quickMenuVisible,
             "sidebarFrameInWindow": rectDict(sidebarFrame),
+            "topBarFrameInWindow": rectDict(topBarFrame),
+            "composerFrameInWindow": rectDict(composerFrame),
             "detailFrameInWindow": rectDict(detailFrame),
             "detailClipTopLeft": detailClipTopLeft,
             "detailSafeAreaInsets": [
@@ -613,10 +717,7 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
                 "right": Double(insets.right),
             ],
             "electronFrameInWindow": rectDict(electronFrameInWindow),
-            "inspectorFrameInWindow": rectDict(inspectorFrame),
             "frameFightCorrections": root.frameFightCorrections,
-            "toolbarStyle": window.toolbarStyle.rawValue,
-            "toolbarVisible": window.toolbar?.isVisible ?? false,
         ]
 
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
@@ -626,207 +727,6 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         return json
     }
 
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [
-            sidebarToggleItemID,
-            .flexibleSpace,
-            moduleSwitcherItemID,
-            newChatItemID,
-            cycleLayoutItemID,
-            inspectorToggleItemID,
-        ]
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [
-            sidebarToggleItemID,
-            .flexibleSpace,
-            moduleSwitcherItemID,
-            .flexibleSpace,
-            newChatItemID,
-            cycleLayoutItemID,
-            inspectorToggleItemID,
-        ]
-    }
-
-    func toolbar(
-        _ toolbar: NSToolbar,
-        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
-        willBeInsertedIntoToolbar flag: Bool
-    ) -> NSToolbarItem? {
-        if itemIdentifier == sidebarToggleItemID {
-            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            item.isNavigational = true
-            item.isBordered = true
-            item.target = self
-            item.action = #selector(handleSidebarToggleToolbar(_:))
-            sidebarToolbarItem = item
-            syncSidebarToggleItem()
-            return item
-        }
-
-        if itemIdentifier == moduleSwitcherItemID {
-            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            let labels = moduleKeys.map { store.strings.text($0) }
-            let seg = NSSegmentedControl(
-                labels: labels,
-                trackingMode: .selectOne,
-                target: self,
-                action: #selector(handleModuleSegmentChanged(_:))
-            )
-            seg.segmentStyle = .automatic
-            seg.selectedSegment = selectedModuleIndex()
-            moduleControl = seg
-            item.view = seg
-            item.label = store.strings.text(.navChat)
-            return item
-        }
-
-        if itemIdentifier == newChatItemID {
-            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            let title = store.strings.text(.sidebarNewChat)
-            item.label = title
-            item.toolTip = title
-            item.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: title)
-            item.isBordered = true
-            item.target = self
-            item.action = #selector(handleNewChatToolbar(_:))
-            newChatToolbarItem = item
-            return item
-        }
-
-        if itemIdentifier == cycleLayoutItemID {
-            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            item.isBordered = true
-            item.target = self
-            item.action = #selector(handleCycleLayoutToolbar(_:))
-            cycleLayoutToolbarItem = item
-            syncCycleLayoutItem()
-            return item
-        }
-
-        if itemIdentifier == inspectorToggleItemID {
-            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            let title = store.strings.text(.toolbarInspectorToggle)
-            item.label = title
-            item.toolTip = title
-            item.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: title)
-            item.isBordered = true
-            item.target = self
-            item.action = #selector(handleInspectorToggleToolbar(_:))
-            inspectorToolbarItem = item
-            return item
-        }
-
-        return nil
-    }
-
-    @objc private func handleSidebarToggleToolbar(_ sender: Any?) {
-        _ = toggleSidebar()
-    }
-
-    @objc private func handleModuleSegmentChanged(_ sender: NSSegmentedControl) {
-        let idx = sender.selectedSegment
-        guard idx >= 0 && idx < moduleOrder.count else {
-            return
-        }
-        let nextTab = moduleOrder[idx]
-        store.projection.activeTab = nextTab
-        store.dispatchIntent(["kind": "nav.setTab", "tab": nextTab])
-    }
-
-    @objc private func handleNewChatToolbar(_ sender: Any?) {
-        store.dispatchIntent([
-            "kind": "session.create",
-            "title": store.strings.text(.sidebarNewChat),
-        ])
-    }
-
-    @objc private func handleCycleLayoutToolbar(_ sender: Any?) {
-        store.dispatchIntent(["kind": "workspace.cycleLayoutMode"])
-    }
-
-    @objc private func handleInspectorToggleToolbar(_ sender: Any?) {
-        _ = toggleInspector()
-    }
-
-    private func selectedModuleIndex() -> Int {
-        if let idx = moduleOrder.firstIndex(of: store.projection.activeTab) {
-            return idx
-        }
-        return 0
-    }
-
-    private func layoutIconName() -> String {
-        switch store.projection.workspaceLayoutMode {
-        case "split":
-            return "rectangle.split.2x1"
-        case "full":
-            return "rectangle.3.group"
-        default:
-            return "rectangle"
-        }
-    }
-
-    private func layoutLabel() -> String {
-        switch store.projection.workspaceLayoutMode {
-        case "split":
-            return store.strings.text(.toolbarLayoutSplit)
-        case "full":
-            return store.strings.text(.toolbarLayoutFull)
-        default:
-            return store.strings.text(.toolbarLayoutChat)
-        }
-    }
-
-    private func syncSidebarToggleItem() {
-        guard let item = sidebarToolbarItem else {
-            return
-        }
-        let collapsed = chromeVC?.rootView.sidebarCollapsed ?? false
-        let titleKey: SolirTextKey
-        if collapsed {
-            titleKey = .toolbarExpandSidebar
-        } else {
-            titleKey = .toolbarCollapseSidebar
-        }
-        let title = store.strings.text(titleKey)
-        item.label = store.strings.text(.toolbarToggleSidebar)
-        item.toolTip = title
-        item.image = NSImage(systemSymbolName: "sidebar.leading", accessibilityDescription: title)
-    }
-
-    private func syncCycleLayoutItem() {
-        guard let item = cycleLayoutToolbarItem else {
-            return
-        }
-        let modeText = layoutLabel()
-        item.label = modeText
-        item.toolTip = "\(modeText) · \(store.strings.text(.toolbarCycleLayout))"
-        item.image = NSImage(systemSymbolName: layoutIconName(), accessibilityDescription: modeText)
-    }
-
-    private func syncToolbarItems() {
-        syncSidebarToggleItem()
-        if let seg = moduleControl {
-            for (idx, key) in moduleKeys.enumerated() {
-                seg.setLabel(store.strings.text(key), forSegment: idx)
-            }
-            seg.selectedSegment = selectedModuleIndex()
-        }
-        if let newItem = newChatToolbarItem {
-            let title = store.strings.text(.sidebarNewChat)
-            newItem.label = title
-            newItem.toolTip = title
-        }
-        syncCycleLayoutItem()
-        if let inspItem = inspectorToolbarItem {
-            let title = store.strings.text(.toolbarInspectorToggle)
-            inspItem.label = title
-            inspItem.toolTip = title
-        }
-    }
-
     private func syncFromProjection(previous: SolirChromeProjection, current: SolirChromeProjection) {
         if previous.themePreference != current.themePreference {
             applyAppearance(scheme: current.themePreference)
@@ -834,11 +734,19 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         if previous.sidebarOpenDesktop != current.sidebarOpenDesktop, let root = chromeVC?.rootView {
             let shouldCollapse = !current.sidebarOpenDesktop
             if root.sidebarCollapsed != shouldCollapse {
+                store.sidebarCollapsed = shouldCollapse
                 root.setSidebarCollapsed(shouldCollapse, animated: true)
             }
         }
-        syncToolbarItems()
-        chromeVC?.rootView.syncLayout(animated: false)
+        let showSplitWorkbench = current.workspaceLayoutMode == "split" && current.workbenchOpen
+        let workbenchVisible = current.activeTab == "chat" && (showSplitWorkbench || current.sideChatOpen)
+        let composerVisible = current.activeTab == "chat" && current.workspaceLayoutMode != "full"
+        let modalActive = current.hasWebModalOpen || current.activeApprovalModalId != nil
+        chromeVC?.rootView.syncProjectionLayout(
+            composerVisible: composerVisible,
+            workbenchVisible: workbenchVisible,
+            webModalActive: modalActive
+        )
     }
 
     private func applyAppearance(scheme: SolirChromeColorScheme) {
@@ -864,16 +772,29 @@ final class SolirMacChromeSession: NSObject, NSToolbarDelegate {
         }
         observers.append(frameTok)
 
-        let resizeTok = nc.addObserver(
-            forName: NSWindow.didResizeNotification,
-            object: window,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.chromeVC?.rootView.syncLayout(animated: false)
+        let windowEvents: [Notification.Name] = [
+            NSWindow.didResizeNotification,
+            NSWindow.didEndLiveResizeNotification,
+            NSWindow.didMoveNotification,
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didExitFullScreenNotification,
+        ]
+        for eventName in windowEvents {
+            let tok = nc.addObserver(
+                forName: eventName,
+                object: window,
+                queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window else {
+                        return
+                    }
+                    SolirWindowMaximizeController.shared.syncState(for: window)
+                    self.chromeVC?.rootView.syncLayout(animated: false)
+                }
             }
+            observers.append(tok)
         }
-        observers.append(resizeTok)
 
         let closeTok = nc.addObserver(
             forName: NSWindow.willCloseNotification,

@@ -34,6 +34,7 @@ export interface DetailBounds {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  readonly bottomInset?: number;
 }
 
 export type BrowserTabMode = "user" | "preview";

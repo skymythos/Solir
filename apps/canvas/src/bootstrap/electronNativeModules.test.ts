@@ -233,9 +233,14 @@ describe("Electron Canvas Bootstrap & Host Surface", () => {
     win.solirElectronBridge = bridge;
 
     const registry = createHostComponentRegistry();
-    expect(win.solirRegisteredComponents).toEqual(["solir.sidebar", "solir.toolbar"]);
+    expect(win.solirRegisteredComponents).toEqual([
+      "solir.sidebar",
+      "solir.toolbar",
+      "solir.composer",
+    ]);
     expect(registry.has("solir.sidebar")).toBe(true);
     expect(registry.has("solir.toolbar")).toBe(true);
+    expect(registry.has("solir.composer")).toBe(true);
 
     const native = createElectronNativeModules(createWebViewDomHelpers());
     expect(native).not.toBeNull();

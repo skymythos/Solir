@@ -113,6 +113,8 @@ struct SolirMacChromeSidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            concentricTopHeaderBar
+
             if store.projection.reviewRailOpen {
                 reviewQueueBody
             } else {
@@ -121,6 +123,43 @@ struct SolirMacChromeSidebarView: View {
             sidebarFooter
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    private var concentricTopHeaderBar: some View {
+        HStack(spacing: 4) {
+            Spacer().frame(width: 72)
+            Spacer()
+
+            Button {
+                store.dispatchIntent([
+                    "kind": "session.create",
+                    "title": store.strings.text(.sidebarNewChat),
+                ])
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help(store.strings.text(.sidebarNewChat))
+
+            Button {
+                store.onSidebarToggleRequested?()
+            } label: {
+                Image(systemName: "sidebar.leading")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help(store.strings.text(.toolbarCollapseSidebar))
+        }
+        .frame(height: 36)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
+        .background(SolirTitlebarDragZoomRegion())
     }
 
     private var standardSidebarBody: some View {

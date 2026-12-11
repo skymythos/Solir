@@ -235,6 +235,10 @@ const bridge: SolirElectronBridge = {
 contextBridge.exposeInMainWorld("solirHost", "electron");
 contextBridge.exposeInMainWorld("solirPlatform", platform);
 if (hasNativeChrome) {
-  contextBridge.exposeInMainWorld("solirRegisteredComponents", ["solir.sidebar", "solir.toolbar"]);
+  contextBridge.exposeInMainWorld("solirRegisteredComponents", [
+    "solir.sidebar",
+    "solir.toolbar",
+    "solir.composer",
+  ]);
 }
 contextBridge.exposeInMainWorld("solirElectronBridge", bridge);

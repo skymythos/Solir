@@ -56,6 +56,29 @@ struct SolirMacChromeStrings: Equatable, Sendable {
         }
         return text(resolvedKey, ["count": String(count)])
     }
+
+    func effortLabel(_ level: String) -> String {
+        switch level.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "minimal":
+            return text(.composerEffortMinimal)
+        case "low":
+            return text(.composerEffortLow)
+        case "medium":
+            return text(.composerEffortMedium)
+        case "high":
+            return text(.composerEffortHigh)
+        case "xhigh":
+            return text(.composerEffortXhigh)
+        case "max":
+            return text(.composerEffortMax)
+        case "auto":
+            return text(.composerEffortAuto)
+        case "":
+            return text(.composerEffortDefault)
+        default:
+            return level
+        }
+    }
 }
 
 struct SolirChromeSession: Codable, Identifiable, Equatable, Sendable {
@@ -116,18 +139,98 @@ struct SolirChromeDiff: Codable, Identifiable, Equatable, Sendable {
     let deleted: Int
 }
 
+struct SolirChromeCLI: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let found: Bool
+    let defaultModel: String
+    let models: [String]
+    let defaultEffort: String
+    let effortLevels: [String]
+    let modelEffortLevels: [String: [String]]
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case found
+        case defaultModel
+        case models
+        case defaultEffort
+        case effortLevels
+        case modelEffortLevels
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? id
+        found = try container.decodeIfPresent(Bool.self, forKey: .found) ?? false
+        defaultModel = try container.decodeIfPresent(String.self, forKey: .defaultModel) ?? ""
+        models = try container.decodeIfPresent([String].self, forKey: .models) ?? []
+        defaultEffort = try container.decodeIfPresent(String.self, forKey: .defaultEffort) ?? ""
+        effortLevels = try container.decodeIfPresent([String].self, forKey: .effortLevels) ?? []
+        modelEffortLevels =
+            try container.decodeIfPresent([String: [String]].self, forKey: .modelEffortLevels) ?? [:]
+    }
+}
+
+struct SolirChromeSkill: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let desc: String
+    let source: String
+    let enabled: Bool
+}
+
+struct SolirChromeMCPServer: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let sourceType: String
+    let command: String?
+    let url: String?
+    let enabled: Bool
+    let source: String?
+}
+
+struct SolirChromeSessionThread: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let cli: String
+    let employeeName: String?
+    let branch: String?
+    let status: String
+    let diffSummary: String?
+    let diffFileCount: Int?
+    let added: Int?
+    let deleted: Int?
+}
+
+struct SolirChromeSessionMcpUsage: Codable, Identifiable, Equatable, Sendable {
+    var id: String { name }
+    let name: String
+    let count: Int
+}
+
 struct SolirChromeProjection: Codable, Equatable, Sendable {
     var activeTab: String = "chat"
     var activeSessionId: String = ""
     var activeProjectId: String? = nil
     var selectedCli: String = "claude"
+    var cliLocked: Bool = false
     var selectedModel: String = ""
+    var selectedEffort: String = ""
+    var composerAttachments: [String] = []
+    var composerMountedSkills: [String] = []
+    var composerMountedMcps: [String] = []
     var themePreference: SolirChromeColorScheme = .system
     var locale: String = SolirBundledI18n.normalizeLocale(Locale.preferredLanguages.first ?? "en-US")
+    var runtimeMode: String = "live"
     var sidebarOpenDesktop: Bool = true
     var workbenchOpen: Bool = false
     var workbenchTab: String = "diff"
     var sideChatOpen: Bool = false
+    var activeApprovalModalId: String? = nil
+    var hasWebModalOpen: Bool = false
     var isStreaming: Bool = false
     var adeMode: String = "code"
     var activeDestination: String = "home"
@@ -143,19 +246,32 @@ struct SolirChromeProjection: Codable, Equatable, Sendable {
     var projects: [SolirChromeProject] = []
     var approvals: [SolirChromeApproval] = []
     var diffs: [SolirChromeDiff] = []
+    var clis: [SolirChromeCLI] = []
+    var skills: [SolirChromeSkill] = []
+    var mcpServers: [SolirChromeMCPServer] = []
+    var sessionThreads: [SolirChromeSessionThread] = []
+    var sessionMcpUsage: [SolirChromeSessionMcpUsage] = []
 
     enum CodingKeys: String, CodingKey {
         case activeTab
         case activeSessionId
         case activeProjectId
         case selectedCli
+        case cliLocked
         case selectedModel
+        case selectedEffort
+        case composerAttachments
+        case composerMountedSkills
+        case composerMountedMcps
         case themePreference
         case locale
+        case runtimeMode
         case sidebarOpenDesktop
         case workbenchOpen
         case workbenchTab
         case sideChatOpen
+        case activeApprovalModalId
+        case hasWebModalOpen
         case isStreaming
         case adeMode
         case activeDestination
@@ -171,6 +287,11 @@ struct SolirChromeProjection: Codable, Equatable, Sendable {
         case projects
         case approvals
         case diffs
+        case clis
+        case skills
+        case mcpServers
+        case sessionThreads
+        case sessionMcpUsage
     }
 
     init() {}
@@ -182,15 +303,26 @@ struct SolirChromeProjection: Codable, Equatable, Sendable {
         activeSessionId = try container.decodeIfPresent(String.self, forKey: .activeSessionId) ?? ""
         activeProjectId = try container.decodeIfPresent(String.self, forKey: .activeProjectId)
         selectedCli = try container.decodeIfPresent(String.self, forKey: .selectedCli) ?? "claude"
+        cliLocked = try container.decodeIfPresent(Bool.self, forKey: .cliLocked) ?? false
         selectedModel = try container.decodeIfPresent(String.self, forKey: .selectedModel) ?? ""
+        selectedEffort = try container.decodeIfPresent(String.self, forKey: .selectedEffort) ?? ""
+        composerAttachments =
+            try container.decodeIfPresent([String].self, forKey: .composerAttachments) ?? []
+        composerMountedSkills =
+            try container.decodeIfPresent([String].self, forKey: .composerMountedSkills) ?? []
+        composerMountedMcps =
+            try container.decodeIfPresent([String].self, forKey: .composerMountedMcps) ?? []
         let rawTheme = try container.decodeIfPresent(String.self, forKey: .themePreference)
         themePreference = SolirChromeColorScheme.parse(rawTheme)
         let rawLocale = try container.decodeIfPresent(String.self, forKey: .locale) ?? fallbackLocale
         locale = SolirBundledI18n.normalizeLocale(rawLocale)
+        runtimeMode = try container.decodeIfPresent(String.self, forKey: .runtimeMode) ?? "live"
         sidebarOpenDesktop = try container.decodeIfPresent(Bool.self, forKey: .sidebarOpenDesktop) ?? true
         workbenchOpen = try container.decodeIfPresent(Bool.self, forKey: .workbenchOpen) ?? false
         workbenchTab = try container.decodeIfPresent(String.self, forKey: .workbenchTab) ?? "diff"
         sideChatOpen = try container.decodeIfPresent(Bool.self, forKey: .sideChatOpen) ?? false
+        activeApprovalModalId = try container.decodeIfPresent(String.self, forKey: .activeApprovalModalId)
+        hasWebModalOpen = try container.decodeIfPresent(Bool.self, forKey: .hasWebModalOpen) ?? false
         isStreaming = try container.decodeIfPresent(Bool.self, forKey: .isStreaming) ?? false
         adeMode = try container.decodeIfPresent(String.self, forKey: .adeMode) ?? "code"
         activeDestination = try container.decodeIfPresent(String.self, forKey: .activeDestination) ?? "home"
@@ -207,6 +339,13 @@ struct SolirChromeProjection: Codable, Equatable, Sendable {
         projects = try container.decodeIfPresent([SolirChromeProject].self, forKey: .projects) ?? []
         approvals = try container.decodeIfPresent([SolirChromeApproval].self, forKey: .approvals) ?? []
         diffs = try container.decodeIfPresent([SolirChromeDiff].self, forKey: .diffs) ?? []
+        clis = try container.decodeIfPresent([SolirChromeCLI].self, forKey: .clis) ?? []
+        skills = try container.decodeIfPresent([SolirChromeSkill].self, forKey: .skills) ?? []
+        mcpServers = try container.decodeIfPresent([SolirChromeMCPServer].self, forKey: .mcpServers) ?? []
+        sessionThreads =
+            try container.decodeIfPresent([SolirChromeSessionThread].self, forKey: .sessionThreads) ?? []
+        sessionMcpUsage =
+            try container.decodeIfPresent([SolirChromeSessionMcpUsage].self, forKey: .sessionMcpUsage) ?? []
     }
 }
 
@@ -216,9 +355,14 @@ final class SolirMacChromeStore {
     var projection = SolirChromeProjection()
     var strings = SolirMacChromeStrings(locale: Locale.preferredLanguages.first ?? "en-US")
     var searchText: String = ""
+    var sidebarCollapsed: Bool = false
+    var showQuickMenu: Bool = false
+    var isCompactWindow: Bool = false
 
     @ObservationIgnored var onIntent: ((String) -> Void)?
     @ObservationIgnored var onProjectionUpdated: ((SolirChromeProjection, SolirChromeProjection) -> Void)?
+    @ObservationIgnored var onSidebarToggleRequested: (() -> Void)?
+    @ObservationIgnored var onQuickMenuVisibilityChanged: ((Bool) -> Void)?
 
     func dispatchIntent(_ payload: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
@@ -239,8 +383,19 @@ final class SolirMacChromeStore {
         if strings.locale != normalizedLocale {
             strings = SolirMacChromeStrings(locale: normalizedLocale)
         }
+        if decoded.activeTab != "chat" && showQuickMenu {
+            setQuickMenuVisible(false)
+        }
         onProjectionUpdated?(previous, decoded)
         return true
+    }
+
+    func setQuickMenuVisible(_ visible: Bool) {
+        guard showQuickMenu != visible else {
+            return
+        }
+        showQuickMenu = visible
+        onQuickMenuVisibilityChanged?(visible)
     }
 
     func openDiffInCanvas(_ path: String) {
@@ -268,5 +423,28 @@ final class SolirMacChromeStore {
         }
         dispatchIntent(upsert)
         dispatchIntent(["kind": "ui.setWorkbenchTab", "tab": "diff"])
+    }
+
+    func openWorkbenchSurface(tab: String) {
+        setQuickMenuVisible(false)
+        if projection.activeTab != "chat" {
+            dispatchIntent(["kind": "nav.setTab", "tab": "chat"])
+        }
+        if projection.workspaceLayoutMode == "chat" {
+            dispatchIntent(["kind": "workspace.setLayoutMode", "mode": "split"])
+        }
+        dispatchIntent(["kind": "ui.setWorkbenchTab", "tab": tab])
+    }
+
+    func toggleWorkbenchSurface() {
+        setQuickMenuVisible(false)
+        if projection.sideChatOpen {
+            dispatchIntent(["kind": "ui.toggleSideChat"])
+            return
+        }
+        if !projection.workbenchOpen && projection.workspaceLayoutMode == "chat" {
+            dispatchIntent(["kind": "workspace.setLayoutMode", "mode": "split"])
+        }
+        dispatchIntent(["kind": "ui.toggleWorkbench"])
     }
 }
