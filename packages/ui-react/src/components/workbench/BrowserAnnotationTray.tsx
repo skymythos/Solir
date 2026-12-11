@@ -79,7 +79,7 @@ export function BrowserAnnotationTray() {
   return (
     <div
       data-testid="solir-browser-annotation-tray"
-      className="flex shrink-0 flex-col gap-2 border-t border-border bg-background px-3 py-2.5"
+      className="flex shrink-0 flex-col gap-2 border-t border-border bg-card px-3 py-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">

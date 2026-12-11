@@ -14,7 +14,7 @@ function BrowserEmptyState() {
   const { t } = useI18n();
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3.5 bg-background p-6 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center gap-3.5 bg-card p-6 text-center">
       <Globe className="size-7 text-foreground/25" />
       <div className="space-y-1">
         <div className="text-[13.5px] font-medium text-foreground">{t("browser.emptyTitle")}</div>
@@ -106,7 +106,7 @@ function BrowserViewportSlot() {
     <div
       ref={attachSlot}
       data-testid="solir-browser-viewport-slot"
-      className="flex min-h-[220px] flex-1 items-center justify-center bg-background text-[11px] text-muted-foreground"
+      className="flex min-h-[220px] flex-1 items-center justify-center bg-card text-[11px] text-muted-foreground"
     >
       <span>{t("browser.viewportHint")}</span>
     </div>
@@ -178,7 +178,7 @@ export function EmbeddedBrowserSlotView() {
   const showAgentBanner = browserAgentActive || Boolean(activeTab?.agentActive);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-card">
       {browserTabs.length > 1 && (
         <div className="border-b border-border/75 px-2.5 py-1.5">
           <BrowserTabStrip

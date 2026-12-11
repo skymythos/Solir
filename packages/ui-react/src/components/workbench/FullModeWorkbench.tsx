@@ -61,7 +61,7 @@ export function FullModeWorkbench({ homeChatSlot }: { homeChatSlot: ReactNode })
   return (
     <div
       data-testid="solir-full-workbench"
-      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card"
     >
       <WorkspaceTabStrip trailingActions={trailingActions} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

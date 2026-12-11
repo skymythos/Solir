@@ -176,7 +176,7 @@ export function WorkspaceTabStrip({ trailingActions }: { trailingActions?: React
     <div
       role="tablist"
       data-testid="solir-workspace-tab-strip"
-      className="solir-thin-scroll flex h-[44px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border/75 bg-background px-2.5"
+      className="solir-thin-scroll flex h-[44px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border/75 bg-card px-2.5"
     >
       {workspaceTabs.map((tab) => (
         <WorkspaceTabPill

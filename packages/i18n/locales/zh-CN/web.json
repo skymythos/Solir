@@ -450,6 +450,7 @@
   "browser.annotateToggleAria": "开关 AI 页面标注模式 (⌘⇧.)",
   "browser.cookiesButton": "Cookie",
   "browser.cookiesButtonAria": "导入 Chrome 或 JSON Cookie",
+  "browser.moreActionsAria": "浏览器更多操作",
   "browser.cookieDialogTitle": "导入浏览器 Cookie",
   "browser.cookieDialogDesc": "将登录态 Cookie 导入 Solir 持久化浏览器配置，绝不写入沙箱预览或暴露给模型。",
   "browser.cookieTabChrome": "Chrome 配置",

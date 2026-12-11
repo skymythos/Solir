@@ -450,6 +450,7 @@
   "browser.annotateToggleAria": "Toggle AI page annotation mode (⌘⇧.)",
   "browser.cookiesButton": "Cookies",
   "browser.cookiesButtonAria": "Import Chrome or JSON cookies",
+  "browser.moreActionsAria": "Browser actions",
   "browser.cookieDialogTitle": "Import Browser Cookies",
   "browser.cookieDialogDesc": "Import login cookies into Solir's persistent browser profile. Never shared with sandbox preview tabs or LLMs.",
   "browser.cookieTabChrome": "Chrome Profile",

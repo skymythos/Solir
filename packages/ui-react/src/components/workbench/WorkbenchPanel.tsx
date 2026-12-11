@@ -97,7 +97,7 @@ export function WorkbenchPanel({ onClose }: { onClose: () => void }) {
   return (
     <section
       aria-label={tNat("native:workbench.title")}
-      className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background"
+      className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-card"
     >
       <WorkspaceTabStrip trailingActions={trailingActions} />
       <div

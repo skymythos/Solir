@@ -361,7 +361,8 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
       expect(env.graph.getState().browserAnnotations).toHaveLength(0);
     });
 
-    fireEvent.click(view.getByLabelText("Import Chrome or JSON cookies"));
+    fireEvent.click(view.getByLabelText("Browser actions"));
+    fireEvent.click(view.getByText("Import Chrome or JSON cookies"));
     await waitFor(() => {
       expect(view.getByTestId("solir-browser-cookie-dialog")).toBeTruthy();
       expect(view.getByText("Work Chrome")).toBeTruthy();

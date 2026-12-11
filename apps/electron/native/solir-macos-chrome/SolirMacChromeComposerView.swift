@@ -258,46 +258,18 @@ struct SolirMacChromeComposerView: View {
             && !store.projection.isStreaming
     }
 
-    private var cardSurfaceBg: Color {
-        if colorScheme == .dark {
-            return Color(red: 33 / 255, green: 33 / 255, blue: 33 / 255)
-        }
-        return Color.white
-    }
-
-    private var cardBorderColor: Color {
-        if colorScheme == .dark {
-            return Color.white.opacity(0.12)
-        }
-        return Color.black.opacity(0.11)
-    }
-
-    private var contextBarBg: Color {
-        if colorScheme == .dark {
-            return Color(red: 39 / 255, green: 39 / 255, blue: 39 / 255)
-        }
-        return Color(red: 244 / 255, green: 244 / 255, blue: 244 / 255)
-    }
-
-    private var cardShadowColor: Color {
-        if colorScheme == .dark {
-            return Color.black.opacity(0.32)
-        }
-        return Color.black.opacity(0.05)
-    }
-
     private var sendActiveBg: Color {
         if colorScheme == .dark {
             return Color.white
         }
-        return Color(red: 13 / 255, green: 13 / 255, blue: 13 / 255)
+        return Color(red: 25 / 255, green: 24 / 255, blue: 22 / 255)
     }
 
     private var sendActiveFg: Color {
         if colorScheme == .dark {
-            return Color(red: 13 / 255, green: 13 / 255, blue: 13 / 255)
+            return Color(red: 24 / 255, green: 24 / 255, blue: 24 / 255)
         }
-        return Color.white
+        return Color(red: 248 / 255, green: 247 / 255, blue: 242 / 255)
     }
 
     private var activeProject: SolirChromeProject? {
@@ -337,14 +309,7 @@ struct SolirMacChromeComposerView: View {
     }
 
     var body: some View {
-        let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        let contextShape = UnevenRoundedRectangle(
-            topLeadingRadius: 14,
-            bottomLeadingRadius: 0,
-            bottomTrailingRadius: 0,
-            topTrailingRadius: 14,
-            style: .continuous
-        )
+        let glassShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 
         VStack(alignment: .leading, spacing: 8) {
             if let slashQuery = activeSlashQuery {
@@ -362,48 +327,50 @@ struct SolirMacChromeComposerView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            VStack(spacing: -8) {
+            VStack(spacing: 4) {
                 topContextSwitcherBar
-                    .padding(.horizontal, 12)
-                    .padding(.top, 5)
-                    .padding(.bottom, 13)
-                    .background(contextBarBg, in: contextShape)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 9)
+                    .padding(.bottom, 2)
 
-                VStack(spacing: 4) {
-                    if hasMountedCapabilities {
-                        mountedCapabilitiesStrip
-                    }
+                Rectangle()
+                    .fill(Color.primary.opacity(0.06))
+                    .frame(height: 0.5)
+                    .padding(.horizontal, 14)
 
-                    if let uploadErrorMessage {
-                        uploadErrorBanner(message: uploadErrorMessage)
-                    }
-
-                    SolirMacChromeComposerTextView(
-                        text: $draft,
-                        measuredHeight: $editorHeight,
-                        placeholder: store.strings.text(.composerPlaceholder),
-                        onSubmit: submitPrompt,
-                        onSpecialKey: handleSlashSpecialKey
-                    )
-                    .frame(height: editorHeight)
-                    .onChange(of: draft) { _, newDraft in
-                        slashSelectedIndex = 0
-                        if newDraft.isEmpty {
-                            slashDismissedForDraft = nil
-                        }
-                    }
-
-                    bottomControlsRow
+                if hasMountedCapabilities {
+                    mountedCapabilitiesStrip
+                        .padding(.horizontal, 12)
+                        .padding(.top, 2)
                 }
+
+                if let uploadErrorMessage {
+                    uploadErrorBanner(message: uploadErrorMessage)
+                        .padding(.horizontal, 14)
+                }
+
+                SolirMacChromeComposerTextView(
+                    text: $draft,
+                    measuredHeight: $editorHeight,
+                    placeholder: store.strings.text(.composerPlaceholder),
+                    onSubmit: submitPrompt,
+                    onSpecialKey: handleSlashSpecialKey
+                )
+                .frame(height: editorHeight)
                 .padding(.horizontal, 12)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
-                .background(cardSurfaceBg, in: cardShape)
-                .overlay(cardShape.stroke(cardBorderColor, lineWidth: 1))
-                .shadow(color: cardShadowColor, radius: 10, x: 0, y: 2)
+                .onChange(of: draft) { _, newDraft in
+                    slashSelectedIndex = 0
+                    if newDraft.isEmpty {
+                        slashDismissedForDraft = nil
+                    }
+                }
+
+                bottomControlsRow
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 9)
             }
             .frame(maxWidth: 660)
+            .glassEffect(.regular.interactive(), in: glassShape)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { nextCardHeight in

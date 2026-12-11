@@ -1,26 +1,12 @@
 import { useState, type FormEvent } from "react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Cookie,
-  Crosshair,
-  Globe,
-  Plus,
-  RotateCw,
-  Shield,
-  X,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Crosshair, Globe, Plus, RotateCw, X } from "lucide-react";
 import type { BrowserPartitionMode, BrowserSlotTab } from "@solir/stave";
-import { useI18n, type TranslateFn } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-
-function resolveModeLabel(mode: BrowserPartitionMode, t: TranslateFn): string {
-  if (mode === "sandbox_preview") return t("browser.modePreview");
-  return t("browser.modeUser");
-}
+import { BrowserOverflowMenu } from "./BrowserOverflowMenu";
 
 function resolveTabPillClass(isActive: boolean): string {
   if (isActive) return "bg-secondary text-foreground";
@@ -52,7 +38,7 @@ export function BrowserTabStrip({
           <div
             key={tab.tabId}
             className={cn(
-              "inline-flex max-w-[180px] items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors",
+              "inline-flex max-w-[180px] items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
               resolveTabPillClass(isActive)
             )}
           >
@@ -100,11 +86,6 @@ function resolveAnnotateBtnClass(active: boolean): string {
   return "text-muted-foreground hover:bg-secondary hover:text-foreground";
 }
 
-function resolveModeBtnClass(mode: BrowserPartitionMode): string {
-  if (mode === "sandbox_preview") return "text-[var(--warn)] hover:bg-secondary";
-  return "text-muted-foreground hover:bg-secondary hover:text-foreground";
-}
-
 function BrowserAddressActions(props: {
   activeTabId?: string;
   activeMode: BrowserPartitionMode;
@@ -115,7 +96,6 @@ function BrowserAddressActions(props: {
   const { activeTabId, activeMode, onToggleMode, annotationMode, annotationCount } = props;
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const isPreview = activeMode === "sandbox_preview";
 
   return (
     <div className="flex shrink-0 items-center gap-0.5">
@@ -140,28 +120,7 @@ function BrowserAddressActions(props: {
         <Crosshair className="size-3.5" />
         {annotationCount > 0 && <span className="font-mono text-[10px]">{annotationCount}</span>}
       </button>
-      <button
-        type="button"
-        aria-label={t("browser.cookiesButtonAria")}
-        title={t("browser.cookiesButtonAria")}
-        onClick={() => void dispatch({ kind: "browser.setCookieDialogOpen", open: true })}
-        className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-      >
-        <Cookie className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        aria-label={t("browser.modeSwitchAria")}
-        title={resolveModeLabel(activeMode, t)}
-        onClick={onToggleMode}
-        className={cn(
-          "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors",
-          resolveModeBtnClass(activeMode)
-        )}
-      >
-        {isPreview && <Shield className="size-3.5" />}
-        {!isPreview && <Globe className="size-3.5" />}
-      </button>
+      <BrowserOverflowMenu activeMode={activeMode} onToggleMode={onToggleMode} />
     </div>
   );
 }
@@ -242,7 +201,7 @@ export function BrowserAddressBar({
   };
 
   return (
-    <div className="border-b border-border/75 bg-background px-2.5 py-1.5">
+    <div className="border-b border-border/75 bg-card px-2.5 py-1.5">
       <form onSubmit={handleSubmit} className="flex items-center gap-1">
         <BrowserNavButtons activeTab={activeTab} />
         <input

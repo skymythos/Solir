@@ -247,8 +247,8 @@ final class SolirFloatingChromeRootView: NSView {
             canvasColor = NSColor(srgbRed: 24 / 255, green: 24 / 255, blue: 24 / 255, alpha: 1.0).cgColor
             separatorColor = NSColor.white.withAlphaComponent(0.09).cgColor
         } else {
-            canvasColor = NSColor(srgbRed: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 1.0).cgColor
-            separatorColor = NSColor.black.withAlphaComponent(0.07).cgColor
+            canvasColor = NSColor(srgbRed: 248 / 255, green: 247 / 255, blue: 242 / 255, alpha: 1.0).cgColor
+            separatorColor = NSColor(srgbRed: 230 / 255, green: 228 / 255, blue: 220 / 255, alpha: 1.0).cgColor
         }
         layer?.backgroundColor = canvasColor
         sidebarSeparator.layer?.backgroundColor = separatorColor
