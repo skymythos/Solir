@@ -197,6 +197,7 @@ struct SolirMacChromeInspectorView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
     }
 
     private func inspectorApprovalRow(_ approval: SolirChromeApproval) -> some View {
