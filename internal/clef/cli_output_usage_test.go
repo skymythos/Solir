@@ -1,6 +1,53 @@
 package clef
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+)
+
+func TestEnvelopeToStreamBlockUnwrapsPersistedAgyJSONAndPreservesToolID(t *testing.T) {
+	rawAgy := `{"conversation_id":"conv-1","status":"SUCCESS","response":"## Summary\nLine one.\nLine two."}`
+	payload, err := json.Marshal(map[string]string{"content": rawAgy})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	blk, ok := envelopeToStreamBlock(sessionlog.EventEnvelope{
+		SessionID: "sess-main-1",
+		Seq:       2,
+		Type:      "item.completed",
+		BlockID:   "blk-a-1",
+		BlockKind: sessionlog.BlockText,
+		Payload:   payload,
+		CreatedAt: time.Now().UTC(),
+	}, "agy")
+	if !ok || blk == nil {
+		t.Fatalf("expected stream block")
+	}
+	if blk.GetToolId() != "agy" {
+		t.Fatalf("expected fallback ToolId agy, got %q", blk.GetToolId())
+	}
+	if blk.GetContent() != "## Summary\nLine one.\nLine two." {
+		t.Fatalf("expected unwrapped markdown, got %q", blk.GetContent())
+	}
+
+	userPayload, _ := json.Marshal(map[string]string{"role": "user", "content": `{"not_unwrapped":true}`})
+	userBlk, ok := envelopeToStreamBlock(sessionlog.EventEnvelope{
+		SessionID: "sess-main-1",
+		Seq:       1,
+		Type:      "chat.prompt",
+		BlockID:   "blk-u-1",
+		BlockKind: sessionlog.BlockText,
+		Payload:   userPayload,
+		CreatedAt: time.Now().UTC(),
+	}, "agy")
+	if !ok || userBlk.GetRole() != clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER || userBlk.GetContent() != `{"not_unwrapped":true}` {
+		t.Fatalf("unexpected user block: %+v", userBlk)
+	}
+}
 
 func TestParseCLIOutputAndUsage(t *testing.T) {
 	claudeRaw := `{
@@ -37,6 +84,18 @@ func TestParseCLIOutputAndUsage(t *testing.T) {
 	}
 	if gm.Usage.TotalTokens != 21900 || gm.Usage.ContextWindow != 1048576 {
 		t.Fatalf("unexpected gemini usage: %+v", gm.Usage)
+	}
+
+	agyRaw := `{
+		"response": "## Project Analysis\nAll checks clean.",
+		"usage": {"input_tokens": 18554, "output_tokens": 4735, "cache_read_tokens": 23897, "total_tokens": 23289}
+	}`
+	ag := parseCLIOutputAndUsage("agy", "gemini-4-neon", agyRaw)
+	if ag.Text != "## Project Analysis\nAll checks clean." || ag.Usage == nil {
+		t.Fatalf("unexpected agy parse: %+v", ag)
+	}
+	if ag.Usage.TotalTokens != 23289 || ag.Usage.CachedTokens != 23897 || ag.Usage.InputTokens != 18554 || ag.Usage.OutputTokens != 4735 {
+		t.Fatalf("unexpected agy usage: %+v", ag.Usage)
 	}
 
 	plain := parseCLIOutputAndUsage("opencode", "claude-sonnet-4-6", "Plain response text")

@@ -1,8 +1,9 @@
-import { Archive, GitBranch, MessageSquare, ShieldAlert, Trash2 } from "lucide-react";
-import type { SessionSummary } from "@solir/protocol";
+import { Archive, GitBranch, MessageSquare, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { openThreadInProjectTabs } from "./workspace/projectViewMode";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -10,6 +11,80 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "./ui/context-menu";
+
+function resolveBadgeTestId(prefix: string, sessionId: string | undefined): string | undefined {
+  if (!sessionId) return undefined;
+  return `${prefix}-${sessionId}`;
+}
+
+export function ProjectHeaderTrailingBadges({
+  sessionId,
+  pendingApproval,
+  threadCount,
+  approvalLabel,
+}: {
+  sessionId?: string;
+  pendingApproval: boolean;
+  threadCount: number;
+  approvalLabel: string;
+}) {
+  return (
+    <>
+      {pendingApproval && (
+        <span
+          aria-label={approvalLabel}
+          data-testid={resolveBadgeTestId("solir-session-approval", sessionId)}
+          className="inline-flex items-center rounded-full bg-[var(--warn)]/18 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--warn)]"
+        >
+          <ShieldAlert className="size-2.5" />
+        </span>
+      )}
+      {threadCount > 0 && (
+        <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+          {threadCount}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function ProjectContextMenuItems({
+  proj,
+  onSelectProject,
+  onCreateThread,
+}: {
+  proj: WorkspaceProject;
+  onSelectProject: () => void;
+  onCreateThread: () => void;
+}) {
+  const dispatch = useDispatch();
+  const { t } = useI18n();
+  return (
+    <ContextMenuContent>
+      <ContextMenuItem onSelect={onSelectProject}>{t("sidebar.openProject")}</ContextMenuItem>
+      <ContextMenuItem onSelect={onCreateThread}>
+        <Plus className="size-3.5" />
+        {t("sidebar.newThread")}
+      </ContextMenuItem>
+      <ContextMenuItem
+        onSelect={() =>
+          void dispatch({ kind: "project.setArchived", projectId: proj.id, archived: true })
+        }
+      >
+        <Archive className="size-3.5" />
+        {t("sidebar.archiveProject")}
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        className="text-destructive focus:text-destructive"
+        onSelect={() => void dispatch({ kind: "project.delete", projectId: proj.id })}
+      >
+        <Trash2 className="size-3.5" />
+        {t("sidebar.deleteProject")}
+      </ContextMenuItem>
+    </ContextMenuContent>
+  );
+}
 
 function rowToneClass(isActive: boolean): string {
   if (isActive) {
@@ -32,60 +107,6 @@ function ThreadIcon({ isWorktree }: { isWorktree: boolean }) {
   return <MessageSquare className="size-3 shrink-0 text-muted-foreground" />;
 }
 
-export function SidebarProjectMainChatRow({
-  sess,
-  isActive,
-  unreadCount = 0,
-  hasPendingApproval = false,
-}: {
-  sess: SessionSummary;
-  isActive: boolean;
-  unreadCount?: number;
-  hasPendingApproval?: boolean;
-}) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const isRunning = useSlice((s) => Boolean(s.streamingBySession[sess.id]));
-
-  return (
-    <button
-      type="button"
-      onClick={() => void dispatch({ kind: "session.select", sessionId: sess.id })}
-      className={cn(
-        "flex h-7 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-left text-[12px] transition-colors",
-        rowToneClass(isActive)
-      )}
-    >
-      <span className="flex min-w-0 items-center gap-1.5">
-        {unreadCount > 0 && (
-          <span
-            aria-label={t("ade.unreadBadge")}
-            data-testid={`solir-session-unread-${sess.id}`}
-            className="size-1.5 shrink-0 rounded-full bg-primary"
-          />
-        )}
-        <MessageSquare className="size-3 shrink-0 text-primary/70" />
-        <span className="truncate">{t("sidebar.mainChat")}</span>
-        {isRunning && (
-          <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
-        )}
-      </span>
-      <span className="flex shrink-0 items-center gap-1">
-        {hasPendingApproval && (
-          <span
-            aria-label={t("ade.approvalNeededBadge")}
-            data-testid={`solir-session-approval-${sess.id}`}
-            className="inline-flex items-center gap-0.5 rounded-full bg-[var(--warn)]/18 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--warn)]"
-          >
-            <ShieldAlert className="size-2.5" />
-          </span>
-        )}
-        <span className="font-mono text-[10px] text-muted-foreground">{sess.cli}</span>
-      </span>
-    </button>
-  );
-}
-
 function SidebarThreadContextMenu({
   sess,
   isWorktree,
@@ -98,7 +119,10 @@ function SidebarThreadContextMenu({
   return (
     <ContextMenuContent>
       <ContextMenuItem
-        onSelect={() => void dispatch({ kind: "session.select", sessionId: sess.id })}
+        onSelect={() => {
+          openThreadInProjectTabs(sess.id);
+          void dispatch({ kind: "session.select", sessionId: sess.id });
+        }}
       >
         {t("sidebar.openChat")}
       </ContextMenuItem>
@@ -159,7 +183,10 @@ export function SidebarProjectThreadRow({
         >
           <button
             type="button"
-            onClick={() => void dispatch({ kind: "session.select", sessionId: sess.id })}
+            onClick={() => {
+              openThreadInProjectTabs(sess.id);
+              void dispatch({ kind: "session.select", sessionId: sess.id });
+            }}
             className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 px-2 text-left text-[12px]"
           >
             <span className="flex min-w-0 items-center gap-1.5">

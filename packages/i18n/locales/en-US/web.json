@@ -508,5 +508,13 @@
   "files.readError": "Unable to read file",
   "files.emptyFile": "File is empty",
   "files.copyAria": "Copy file contents",
-  "files.linesCount": "{{count}} lines"
+  "files.linesCount": "{{count}} lines",
+  "projectTabs.mainSession": "Main Session",
+  "projectTabs.tasksOverview": "Tasks Overview",
+  "projectTabs.newThread": "New Thread",
+  "projectTabs.emptyThreads": "No threads yet. Dispatch from Main Session or create an isolated Git worktree thread.",
+  "projectTabs.openThread": "Open",
+  "projectTabs.closeTabAria": "Close thread tab",
+  "projectTabs.statusRunning": "Running",
+  "projectTabs.statusDone": "Done"
 }

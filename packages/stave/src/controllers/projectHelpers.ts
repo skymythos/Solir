@@ -18,6 +18,7 @@ import { mapProject } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
 import type { StaveState } from "../state/store";
 import { resolveCliSelection } from "./cliSelection";
+import { loadSessionBlocksIfNeeded } from "./sessionBlockLoader";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 function mapFileKind(isDir: boolean): "directory" | "file" {
@@ -137,7 +138,10 @@ export async function selectProject(
     ...cliPatch,
   });
 
-  await refreshProjectWorkspace(ctx, projectId, nextSessionId);
+  await Promise.all([
+    loadSessionBlocksIfNeeded(ctx, nextSessionId),
+    refreshProjectWorkspace(ctx, projectId, nextSessionId),
+  ]);
 }
 
 function resolveCreateProjectDirs(

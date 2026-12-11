@@ -294,7 +294,9 @@ final class SolirNativeComponentRegistry {
     init() {
         register("solir.sidebar")
         register("solir.toolbar")
+        register("solir.inspector")
         register("solir.security-modal")
+        register("solir.composer")
     }
 
     func register(_ componentId: String) {
@@ -319,7 +321,7 @@ final class SolirNativeComponentRegistry {
         return json
     }
 
-    private var lastSafeInsets: (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) = (0, 0, 0, 0)
+    private var lastSafeInsets: (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) = (60, 266, 132, 0)
 
     /// Pushes live floating-chrome safe-area insets into the 100% full-bleed WKWebView canvas
     /// so the React chat stream & composer respond smoothly as sidebar/workbench open or resize.

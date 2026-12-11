@@ -11,11 +11,20 @@ import {
   fromBinary,
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
+  LoadSessionBlocksResponseSchema,
+  PbStreamBlockKind,
+  PbStreamBlockRole,
   ProjectDiffResponseSchema,
   ReadFileRequestSchema,
   ReadFileResponseSchema,
+  ReplayCompletePayloadSchema,
   RpcRequestSchema,
   RpcResponseSchema,
+  SendPromptResponseSchema,
+  StreamBlockSchema,
+  SyncDeltaOp,
+  SyncDeltaSchema,
+  SyncTopic,
   toArrayBuffer,
   toBinary,
   WorktreeCreateRequestSchema,
@@ -98,8 +107,24 @@ function makeAdeUiTestGraph() {
         )
       );
     },
-    [ClefOp.SESSION_SEND]: (_reqId, payload) => {
+    [ClefOp.SESSION_SEND]: (reqId, payload) => {
       sentPrompts.push(new TextDecoder().decode(payload));
+      replyOk(
+        reqId,
+        toBinary(
+          SendPromptResponseSchema,
+          create(SendPromptResponseSchema, { runId: "run-ui-1", userEventSeq: 1n })
+        )
+      );
+    },
+    [ClefOp.SESSION_LOAD_BLOCKS]: (reqId) => {
+      replyOk(
+        reqId,
+        toBinary(
+          LoadSessionBlocksResponseSchema,
+          create(LoadSessionBlocksResponseSchema, { blocks: [], latestSeq: 0n, hasMore: false })
+        )
+      );
     },
     [ClefOp.WORKTREE_LIST]: (reqId, payload) => {
       const body = fromBinary(WorktreeListRequestSchema, payload);
@@ -287,7 +312,7 @@ function makeAdeUiTestGraph() {
   };
 
   const graph = createObjectGraph({ native, capabilities });
-  return { graph, sentPrompts };
+  return { graph, sentPrompts, emit };
 }
 
 describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
@@ -535,6 +560,78 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
       )
     ).toEqual({ kind: "workspaceTab.cycleFocus", direction: "prev" });
 
+    graph.dispose();
+  });
+
+  it("renders instant thinking indicator after chat.send and clears pending row once streaming assistant block arrives", async () => {
+    const { graph, emit } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const replayPayload = toBinary(
+      ReplayCompletePayloadSchema,
+      create(ReplayCompletePayloadSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 1n,
+        lastSeq: 0n,
+        replayedCount: 0,
+      })
+    );
+    emit(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 1n,
+        seq: 0n,
+        op: SyncDeltaOp.REPLAY_COMPLETE,
+        payload: replayPayload,
+      })
+    );
+    await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-core" });
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+
+    await graph.dispatcher.dispatch({
+      kind: "chat.send",
+      sessionId: "sess-1",
+      prompt: "Analyze LoopForge",
+      cli: "claude",
+      idempotencyKey: "k-think-1",
+    });
+
+    await waitFor(() => {
+      expect(view.getByTestId("solir-chat-thinking-indicator")).toBeTruthy();
+    });
+
+    const startedPayload = toBinary(
+      StreamBlockSchema,
+      create(StreamBlockSchema, {
+        id: "blk-a-think-1",
+        sessionId: "sess-1",
+        role: PbStreamBlockRole.ASSISTANT,
+        kind: PbStreamBlockKind.TEXT,
+        toolId: "claude",
+        streaming: true,
+      })
+    );
+    emit(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 1n,
+        seq: 1n,
+        op: SyncDeltaOp.ITEM_STARTED,
+        sessionId: "sess-1",
+        payload: startedPayload,
+      })
+    );
+
+    await waitFor(() => {
+      expect(view.queryByTestId("solir-chat-thinking-indicator")).toBeNull();
+      expect(view.container.querySelector('[data-block-id="blk-a-think-1"]')).toBeTruthy();
+    });
+
+    cleanup();
     graph.dispose();
   });
 });

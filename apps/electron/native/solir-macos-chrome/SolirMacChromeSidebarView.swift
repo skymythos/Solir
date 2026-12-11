@@ -323,25 +323,34 @@ struct SolirMacChromeSidebarView: View {
             }
         )
 
+        let projSessions = sessionsForProject(proj.id)
+        let mainSess = resolveMainSession(for: proj, in: projSessions)
+        let threadSessions = projSessions.filter { $0.id != mainSess?.id }
+        let isProjectSelected = store.projection.activeProjectId == proj.id
+        let isMainFocused = store.projection.activeSessionId.isEmpty || store.projection.activeSessionId == mainSess?.id
+        let isMainActive = isProjectSelected && isMainFocused
+
         return VStack(alignment: .leading, spacing: 2) {
             SolirChromeProjectRow(
                 store: store,
                 proj: proj,
+                mainSessionId: mainSess?.id,
+                threadCount: threadSessions.count,
                 worktrees: projWorktrees,
-                isActive: store.projection.activeProjectId == proj.id,
+                isActive: isMainActive,
                 activeRowBg: activeRowBg,
                 brandAccent: brandAccent,
                 isWorktreePopoverOpen: isPopoverOpen
             )
 
-            ForEach(sessionsForProject(proj.id)) { sess in
+            ForEach(threadSessions) { sess in
                 SolirChromeSessionRow(
                     store: store,
                     sess: sess,
                     indented: true,
                     isActive: store.projection.activeSessionId == sess.id,
                     isUnread: unreadSessionIds.contains(sess.id),
-                    isStreaming: store.projection.isStreaming && store.projection.activeSessionId == sess.id,
+                    isStreaming: (sess.running == true) || (store.projection.isStreaming && store.projection.activeSessionId == sess.id),
                     needsApproval: sess.pendingApproval || pendingSessionIds.contains(sess.id),
                     activeRowBg: activeRowBg
                 )
@@ -603,6 +612,14 @@ struct SolirMacChromeSidebarView: View {
         }
     }
 
+    private func resolveMainSession(for proj: SolirChromeProject, in sessions: [SolirChromeSession]) -> SolirChromeSession? {
+        if let mainId = proj.mainSessionId, !mainId.isEmpty,
+           let matched = sessions.first(where: { $0.id == mainId }) {
+            return matched
+        }
+        return sessions.first(where: { ($0.parentSessionId ?? "").isEmpty && $0.worktreeMode != "worktree" })
+    }
+
     private func sessionsForProject(_ projectId: String) -> [SolirChromeSession] {
         let query = normalizedQuery
         let matched = store.projection.sessions.filter { sess in
@@ -796,6 +813,8 @@ private struct SolirChromePinnedTabRow: View {
 private struct SolirChromeProjectRow: View {
     let store: SolirMacChromeStore
     let proj: SolirChromeProject
+    let mainSessionId: String?
+    let threadCount: Int
     let worktrees: [SolirChromeWorktree]
     let isActive: Bool
     let activeRowBg: Color
@@ -883,8 +902,10 @@ private struct SolirChromeProjectRow: View {
             Button {
                 store.dispatchIntent([
                     "kind": "session.create",
-                    "title": store.strings.text(.sidebarNewChat),
+                    "title": "Thread #\(threadCount + 1)",
                     "projectId": proj.id,
+                    "parentSessionId": mainSessionId ?? "",
+                    "useWorktree": proj.isGitRepo != false,
                 ])
             } label: {
                 Image(systemName: "plus")
@@ -916,8 +937,10 @@ private struct SolirChromeProjectRow: View {
             Button {
                 store.dispatchIntent([
                     "kind": "session.create",
-                    "title": store.strings.text(.sidebarNewChat),
+                    "title": "Thread #\(threadCount + 1)",
                     "projectId": proj.id,
+                    "parentSessionId": mainSessionId ?? "",
+                    "useWorktree": proj.isGitRepo != false,
                 ])
             } label: {
                 Label(store.strings.text(.adeNewProjectSession), systemImage: "plus.bubble")

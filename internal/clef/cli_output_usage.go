@@ -39,6 +39,7 @@ func parseCLIOutputAndUsage(toolID, model, rawOut string) parsedCLIOutput {
 type claudeJSONResult struct {
 	Type       string           `json:"type"`
 	Result     string           `json:"result"`
+	Response   string           `json:"response"`
 	Usage      *claudeJSONUsage `json:"usage"`
 	ModelUsage map[string]struct {
 		InputTokens              int64 `json:"inputTokens"`
@@ -53,12 +54,28 @@ type claudeJSONUsage struct {
 	InputTokens              int64 `json:"input_tokens"`
 	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadTokens          int64 `json:"cache_read_tokens"`
 	OutputTokens             int64 `json:"output_tokens"`
+	TotalTokens              int64 `json:"total_tokens"`
+}
+
+func hasClaudeJSONPayload(item claudeJSONResult) bool {
+	return item.Result != "" || item.Response != "" || item.Usage != nil
+}
+
+func resolveClaudeText(res claudeJSONResult, fallbackText string) string {
+	if text := strings.TrimSpace(res.Result); text != "" {
+		return text
+	}
+	if text := strings.TrimSpace(res.Response); text != "" {
+		return text
+	}
+	return fallbackText
 }
 
 func parseClaudeStyleJSON(cli, model, trimmed string) (parsedCLIOutput, bool) {
 	var single claudeJSONResult
-	if err := json.Unmarshal([]byte(trimmed), &single); err == nil && (single.Result != "" || single.Usage != nil) {
+	if err := json.Unmarshal([]byte(trimmed), &single); err == nil && hasClaudeJSONPayload(single) {
 		return buildClaudeParsedResult(cli, model, single, trimmed), true
 	}
 	var last claudeJSONResult
@@ -72,7 +89,7 @@ func parseClaudeStyleJSON(cli, model, trimmed string) (parsedCLIOutput, bool) {
 		if err := json.Unmarshal([]byte(clean), &item); err != nil {
 			continue
 		}
-		if item.Type == "result" || item.Usage != nil || item.Result != "" {
+		if item.Type == "result" || hasClaudeJSONPayload(item) {
 			last = item
 			found = true
 		}
@@ -83,18 +100,16 @@ func parseClaudeStyleJSON(cli, model, trimmed string) (parsedCLIOutput, bool) {
 	return buildClaudeParsedResult(cli, model, last, trimmed), true
 }
 
-func buildClaudeParsedResult(cli, model string, res claudeJSONResult, fallbackText string) parsedCLIOutput {
-	text := strings.TrimSpace(res.Result)
-	if text == "" {
-		text = fallbackText
+func resolveTotalTokens(explicitTotal, inTok, cachedTok, outTok int64) int64 {
+	if explicitTotal > 0 {
+		return explicitTotal
 	}
-	var inTok, cachedTok, outTok, ctxWin int64
+	return inTok + cachedTok + outTok
+}
+
+func mergeClaudeModelUsage(res claudeJSONResult, cli, model string, inTok, cachedTok, outTok, explicitTotal int64) *clefpb.ContextUsage {
+	var ctxWin int64
 	resolvedModel := strings.TrimSpace(model)
-	if res.Usage != nil {
-		inTok = res.Usage.InputTokens
-		cachedTok = res.Usage.CacheReadInputTokens + res.Usage.CacheCreationInputTokens
-		outTok = res.Usage.OutputTokens
-	}
 	for mName, mu := range res.ModelUsage {
 		if resolvedModel == "" {
 			resolvedModel = mName
@@ -108,25 +123,37 @@ func buildClaudeParsedResult(cli, model string, res claudeJSONResult, fallbackTe
 			outTok = mu.OutputTokens
 		}
 	}
-	total := inTok + cachedTok + outTok
+	total := resolveTotalTokens(explicitTotal, inTok, cachedTok, outTok)
 	if total <= 0 {
-		return parsedCLIOutput{Text: text}
+		return nil
 	}
 	if ctxWin <= 0 {
 		ctxWin = tools.ContextWindowForModel(cli, resolvedModel)
 	}
+	return &clefpb.ContextUsage{
+		InputTokens:   inTok,
+		CachedTokens:  cachedTok,
+		OutputTokens:  outTok,
+		TotalTokens:   total,
+		ContextWindow: ctxWin,
+		Model:         resolvedModel,
+		Cli:           cli,
+		Source:        "reported",
+	}
+}
+
+func buildClaudeParsedResult(cli, model string, res claudeJSONResult, fallbackText string) parsedCLIOutput {
+	text := resolveClaudeText(res, fallbackText)
+	var inTok, cachedTok, outTok, explicitTotal int64
+	if res.Usage != nil {
+		inTok = res.Usage.InputTokens
+		cachedTok = res.Usage.CacheReadInputTokens + res.Usage.CacheCreationInputTokens + res.Usage.CacheReadTokens
+		outTok = res.Usage.OutputTokens
+		explicitTotal = res.Usage.TotalTokens
+	}
 	return parsedCLIOutput{
-		Text: text,
-		Usage: &clefpb.ContextUsage{
-			InputTokens:   inTok,
-			CachedTokens:  cachedTok,
-			OutputTokens:  outTok,
-			TotalTokens:   total,
-			ContextWindow: ctxWin,
-			Model:         resolvedModel,
-			Cli:           cli,
-			Source:        "reported",
-		},
+		Text:  text,
+		Usage: mergeClaudeModelUsage(res, cli, model, inTok, cachedTok, outTok, explicitTotal),
 	}
 }
 

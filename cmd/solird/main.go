@@ -65,6 +65,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "coordinator-call" {
+		if err := runCoordinatorCall(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "solird coordinator-call: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	socketPath := flag.String("socket", "", "Unix domain socket path (0600, defaults to <SOLIR_HOME>/run/solird.sock)")
 	handshakeStdin := flag.Bool("handshake-stdin", false, "Read bootstrap secret on stdin and exit when parent closes stdin")
@@ -308,4 +315,38 @@ func runCoordinatorMCP(args []string, stdin io.Reader, stdout io.Writer) error {
 		ProjectID:  *projectID,
 		SessionID:  *sessionID,
 	}, stdin, stdout)
+}
+
+func readToolJSONInput(raw string, stdin io.Reader) ([]byte, error) {
+	if raw == "-" {
+		return io.ReadAll(io.LimitReader(stdin, 1<<20))
+	}
+	return []byte(raw), nil
+}
+
+func runCoordinatorCall(args []string, stdin io.Reader, stdout io.Writer) error {
+	fs := flag.NewFlagSet("coordinator-call", flag.ContinueOnError)
+	socketPath := fs.String("socket", "", "Unix domain socket path for coordinator bridge")
+	projectID := fs.String("project-id", "", "Solir project ID")
+	sessionID := fs.String("session-id", "", "Parent main session ID")
+	bridgeToken := fs.String("bridge-token", "", "Bearer token (defaults to SOLIR_COORDINATOR_TOKEN env)")
+	bridgeURL := fs.String("bridge-url", "", "Optional fallback HTTP bridge URL")
+	toolName := fs.String("tool", "", "Coordinator tool name")
+	inputRaw := fs.String("input", "{}", "JSON arguments or '-' for stdin")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	inputBytes, err := readToolJSONInput(*inputRaw, stdin)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return projects.InvokeCoordinatorTool(ctx, projects.CoordinatorMCPConfig{
+		SocketPath: *socketPath,
+		BridgeURL:  *bridgeURL,
+		Token:      *bridgeToken,
+		ProjectID:  *projectID,
+		SessionID:  *sessionID,
+	}, *toolName, inputBytes, stdout)
 }

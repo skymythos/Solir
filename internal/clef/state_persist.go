@@ -2,6 +2,7 @@ package clef
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -133,6 +134,7 @@ func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 	}
 	g.restoreProjectsLocked(st.Projects)
 	g.restoreSessionsLocked(st.Sessions)
+	g.ensureProjectMainSessionsLocked()
 	g.restoreWorkspaceTabsLocked(st.WorkspaceTabs, st.ActiveWorkspaceTabID, st.WorkspaceLayoutMode)
 	for _, prov := range st.MaasProviders {
 		if prov != nil && prov.ID != "" {
@@ -183,6 +185,54 @@ func (g *Gateway) restoreSessionsLocked(items []persistedSessionRecord) {
 			Archived:         s.Archived,
 		}
 	}
+}
+
+func (g *Gateway) ensureProjectMainSessionsLocked() {
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	for _, proj := range g.projectsMeta {
+		if proj == nil || proj.GetArchived() {
+			continue
+		}
+		if g.hasValidMainSessionLocked(proj.GetMainSessionId()) {
+			continue
+		}
+		if existingID := g.findDirectProjectSessionLocked(proj.GetId()); existingID != "" {
+			proj.MainSessionId = existingID
+			continue
+		}
+		mainID := fmt.Sprintf("sess-main-%s", proj.GetId())
+		g.sessionsMeta[mainID] = &clefpb.Session{
+			Id:               mainID,
+			Title:            fallbackStr(proj.GetName(), "Project"),
+			ProjectId:        proj.GetId(),
+			WorktreeMode:     "direct",
+			SandboxProfileId: "default",
+			ToolId:           fallbackStr(proj.GetCoordinatorTool(), "claude"),
+			PermissionMode:   g.permissionMode,
+			UpdatedAt:        nowStr,
+		}
+		proj.MainSessionId = mainID
+	}
+}
+
+func (g *Gateway) hasValidMainSessionLocked(sessionID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	sess := g.sessionsMeta[sessionID]
+	return sess != nil && !sess.GetArchived()
+}
+
+func (g *Gateway) findDirectProjectSessionLocked(projectID string) string {
+	for id, sess := range g.sessionsMeta {
+		if sess == nil || sess.GetArchived() {
+			continue
+		}
+		if sess.GetProjectId() == projectID && sess.GetParentSessionId() == "" && sess.GetWorktreeMode() != "worktree" {
+			return id
+		}
+	}
+	return ""
 }
 
 func (g *Gateway) restoreWorkspaceTabsLocked(items []persistedWorkspaceTabRecord, activeID, layoutMode string) {

@@ -3,21 +3,43 @@ import SwiftUI
 struct SolirNativeSidebarView: View {
     @Bindable var registry: SolirNativeComponentRegistry
     @Binding var searchText: String
-    @State private var worktreePopoverProjectId: String? = nil
+    let onCollapse: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
-    private var currentAdeMode: String {
-        if registry.projection.adeMode == "code" {
-            return "code"
+    private var sidebarTint: Color {
+        if colorScheme == .dark {
+            return Color(red: 22 / 255, green: 22 / 255, blue: 24 / 255).opacity(0.55)
         }
-        return "chat"
+        return Color(red: 252 / 255, green: 249 / 255, blue: 243 / 255).opacity(0.72)
     }
 
-    private var isReviewRailOpen: Bool {
-        registry.projection.reviewRailOpen == true
+    private var activeRowBg: Color {
+        if colorScheme == .dark {
+            return Color.white.opacity(0.09)
+        }
+        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255).opacity(0.09)
+    }
+
+    private var brandAccent: Color {
+        if colorScheme == .dark {
+            return Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255)
+        }
+        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255)
+    }
+
+    private var shadowOpacity: Double {
+        if colorScheme == .dark {
+            return 0.18
+        }
+        return 0.10
     }
 
     private var normalizedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var isReviewRailOpen: Bool {
+        registry.projection.reviewRailOpen == true
     }
 
     private var pendingApprovals: [SolirApprovalProjection] {
@@ -36,32 +58,6 @@ struct SolirNativeSidebarView: View {
 
     private var unreadSessionIds: Set<String> {
         Set(registry.projection.unreadSessionIds ?? [])
-    }
-
-    private var reviewBadgeCount: Int {
-        pendingApprovals.count + registry.projection.diffs.count
-    }
-
-    private var pinnedDestinations: [String] {
-        let configured = registry.projection.pinnedDestinations ?? []
-        if !configured.isEmpty {
-            return configured
-        }
-        return ["home", "review", "agents", "skills", "mcp", "settings"]
-    }
-
-    private var activeDestination: String {
-        if let dest = registry.projection.activeDestination, !dest.isEmpty {
-            return dest
-        }
-        return "home"
-    }
-
-    private var pinnedWorkspaceTabs: [SolirWorkspaceTabProjection] {
-        let allTabs = registry.projection.workspaceTabs ?? []
-        return allTabs.filter { tab in
-            tab.pinned == true && tab.isPreview != true
-        }
     }
 
     private var quickChatSessions: [SolirSessionProjection] {
@@ -98,398 +94,609 @@ struct SolirNativeSidebarView: View {
         }
     }
 
-    private var adeModeBinding: Binding<String> {
-        Binding(
-            get: { currentAdeMode },
-            set: { nextMode in
-                registry.dispatchIntent(["kind": "ade.setMode", "mode": nextMode])
-            }
-        )
-    }
-
     var body: some View {
-        Group {
+        let paneShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
+        VStack(spacing: 0) {
+            sidebarTopStrip
+            sidebarHeaderActions
             if isReviewRailOpen {
-                reviewQueueList
+                reviewQueueScroll
             } else {
-                standardSidebarList
+                standardSidebarScroll
             }
+            sidebarFooter
         }
-        .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 230, ideal: 268, max: 320)
+        .clipShape(paneShape)
+        .glassEffect(.regular.tint(sidebarTint), in: paneShape)
+        .shadow(color: .black.opacity(shadowOpacity), radius: 18, y: 6)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .frame(width: 266)
     }
 
-    private var standardSidebarList: some View {
-        List {
-            Section {
-                Picker("", selection: adeModeBinding) {
-                    Text(registry.i18n.t(.adeModeChat)).tag("chat")
-                    Text(registry.i18n.t(.adeModeCode)).tag("code")
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .listRowSeparator(.hidden)
-            }
+    private var sidebarTopStrip: some View {
+        HStack(spacing: 4) {
+            Spacer().frame(width: 72)
+            Spacer()
 
-            Section(registry.i18n.t(.adeDestinationsSection)) {
-                ForEach(pinnedDestinations, id: \.self) { dest in
-                    destinationRow(dest)
+            Button {
+                registry.dispatchIntent([
+                    "kind": "session.create",
+                    "title": registry.i18n.t(.sidebarNewChat),
+                ])
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help(registry.i18n.t(.sidebarNewChat))
+
+            Button(action: onCollapse) {
+                Image(systemName: "sidebar.leading")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help(registry.i18n.t(.toolbarCollapseSidebar))
+        }
+        .frame(height: 36)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
+        .background(SolirTitlebarDragZoomRegion())
+    }
+
+    private var sidebarHeaderActions: some View {
+        VStack(spacing: 7) {
+            Button {
+                registry.dispatchIntent([
+                    "kind": "session.create",
+                    "title": registry.i18n.t(.sidebarNewChat),
+                ])
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(brandAccent)
+                    Text(registry.i18n.t(.sidebarNewChat))
+                        .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background(
+                    Color.primary.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.primary.opacity(0.09), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.tertiary)
+                TextField(registry.i18n.t(.sidebarSearchPlaceholder), text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 30)
+            .background(
+                Color.primary.opacity(0.05),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+    }
+
+    private var standardSidebarScroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                quickChatsSection
+                projectsSection
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
+    private var quickChatsSection: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(registry.i18n.t(.sidebarQuickChats).uppercased())
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 2)
+
+            if quickChatSessions.isEmpty {
+                Text(registry.i18n.t(.sidebarNoChatsYet))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+            } else {
+                ForEach(quickChatSessions) { sess in
+                    SolirFloatingSessionRow(
+                        registry: registry,
+                        sess: sess,
+                        isActive: sess.id == registry.projection.activeSessionId,
+                        isUnread: unreadSessionIds.contains(sess.id),
+                        needsApproval: sess.pendingApproval || pendingSessionIds.contains(sess.id),
+                        indented: false,
+                        activeRowBg: activeRowBg,
+                        brandAccent: brandAccent
+                    )
                 }
             }
+        }
+    }
 
-            if currentAdeMode == "chat" {
-                Section {
-                    quickChatsBody
-                } header: {
-                    Text(registry.i18n.t(.sidebarQuickChats))
-                } footer: {
-                    Text(registry.i18n.t(.adeChatModeHint))
-                        .font(.caption2)
+    private var projectsSection: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(registry.i18n.t(.sidebarWorkspaces).uppercased())
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                Button {
+                    registry.dispatchIntent(["kind": "ui.setNewProjectDialog", "open": true])
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help(registry.i18n.t(.sidebarAddProjectAria))
             }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 2)
 
-            if currentAdeMode == "code" {
-                if !pinnedWorkspaceTabs.isEmpty {
-                    Section(registry.i18n.t(.adePinnedSection)) {
-                        ForEach(pinnedWorkspaceTabs) { tab in
-                            pinnedTabRow(tab)
-                        }
-                    }
-                }
-
-                Section {
-                    projectsTreeBody
-                } header: {
-                    HStack {
-                        Text(registry.i18n.t(.sidebarWorkspaces))
+            if visibleProjects.isEmpty {
+                Button {
+                    registry.dispatchIntent(["kind": "ui.setNewProjectDialog", "open": true])
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        Text(registry.i18n.t(.sidebarNoProjectsYet))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
                         Spacer()
-                        Button {
-                            registry.dispatchIntent(["kind": "ui.setNewProjectDialog", "open": true])
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .buttonStyle(.borderless)
-                        .help(registry.i18n.t(.sidebarAddProjectAria))
                     }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-
-                Section(registry.i18n.t(.sidebarQuickChats)) {
-                    quickChatsBody
+                .buttonStyle(.plain)
+            } else {
+                ForEach(visibleProjects) { proj in
+                    SolirFloatingProjectRow(
+                        registry: registry,
+                        proj: proj,
+                        projectSessions: sessionsForProject(proj),
+                        unreadSessionIds: unreadSessionIds,
+                        pendingSessionIds: pendingSessionIds,
+                        activeRowBg: activeRowBg,
+                        brandAccent: brandAccent
+                    )
                 }
             }
         }
     }
 
-    private var reviewQueueList: some View {
-        List {
-            Section {
+    private var reviewQueueScroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Button {
                         registry.dispatchIntent(["kind": "ade.setReviewRailOpen", "open": false])
                     } label: {
                         Label(registry.i18n.t(.reviewBackToSidebar), systemImage: "chevron.left")
+                            .font(.system(size: 12, weight: .medium))
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     Spacer()
                     Text(registry.i18n.t(.reviewTitle))
-                        .font(.headline)
+                        .font(.system(size: 12.5, weight: .semibold))
                 }
-                .listRowSeparator(.hidden)
-            }
+                .padding(.horizontal, 8)
 
-            Section {
-                if pendingApprovals.isEmpty {
-                    Text(registry.i18n.t(.reviewNoApprovals))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(pendingApprovals) { approval in
-                        reviewApprovalRow(approval)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(registry.i18n.t(.reviewPendingApprovals).uppercased())
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                        if !pendingApprovals.isEmpty {
+                            Text("\(pendingApprovals.count)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+
+                    if pendingApprovals.isEmpty {
+                        Text(registry.i18n.t(.reviewNoApprovals))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                    } else {
+                        ForEach(pendingApprovals) { approval in
+                            reviewApprovalRow(approval)
+                        }
                     }
                 }
-            } header: {
-                HStack {
-                    Text(registry.i18n.t(.reviewPendingApprovals))
-                    Spacer()
-                    if !pendingApprovals.isEmpty {
-                        Text("\(pendingApprovals.count)")
-                            .font(.caption2.monospacedDigit())
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(registry.i18n.t(.reviewChangedFiles).uppercased())
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                        if !registry.projection.diffs.isEmpty {
+                            Text("\(registry.projection.diffs.count)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+
+                    if registry.projection.diffs.isEmpty {
+                        Text(registry.i18n.t(.reviewNoDiffs))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                    } else {
+                        ForEach(registry.projection.diffs) { diff in
+                            reviewDiffRow(diff)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
+    private var sidebarFooter: some View {
+        let isSettingsActive = registry.projection.activeTab == "settings"
+        return HStack(spacing: 8) {
+            Button {
+                registry.dispatchIntent(["kind": "nav.setTab", "tab": "settings"])
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 12))
+                    Text(registry.i18n.t(.sidebarSettings))
+                        .font(.system(size: 12.5, weight: footerWeight(isSettingsActive)))
+                }
+                .foregroundStyle(footerColor(isSettingsActive))
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .background(
+                    footerRowBg(isSettingsActive),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
+
+            if !pendingApprovals.isEmpty {
+                Button {
+                    registry.dispatchIntent(["kind": "ui.setWorkbenchTab", "tab": "tasks"])
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 6, height: 6)
+                        Text(
+                            registry.i18n.tCount(
+                                one: .sidebarPendingCountOne,
+                                other: .sidebarPendingCountOther,
+                                count: pendingApprovals.count
+                            )
+                        )
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.red)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+        }
+    }
+
+    private func reviewApprovalRow(_ approval: SolirApprovalProjection) -> some View {
+        Button {
+            registry.dispatchIntent(["kind": "approval.openModal", "approvalId": approval.id])
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.orange)
+                    Text(approval.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let risk = approval.riskLevel, !risk.isEmpty {
+                        Text(risk.uppercased())
+                            .font(.system(size: 9.5, design: .monospaced))
                             .foregroundStyle(.orange)
                     }
                 }
-            }
-
-            Section {
-                if registry.projection.diffs.isEmpty {
-                    Text(registry.i18n.t(.reviewNoDiffs))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(registry.projection.diffs) { diff in
-                        reviewDiffRow(diff)
-                    }
-                }
-            } header: {
-                HStack {
-                    Text(registry.i18n.t(.reviewChangedFiles))
-                    Spacer()
-                    if !registry.projection.diffs.isEmpty {
-                        Text("\(registry.projection.diffs.count)")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var quickChatsBody: some View {
-        if quickChatSessions.isEmpty {
-            Text(registry.i18n.t(.sidebarNoChatsYet))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        } else {
-            ForEach(quickChatSessions) { sess in
-                sessionRow(sess, indented: false)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var projectsTreeBody: some View {
-        if visibleProjects.isEmpty {
-            Button {
-                registry.dispatchIntent(["kind": "ui.setNewProjectDialog", "open": true])
-            } label: {
-                Label(registry.i18n.t(.sidebarNoProjectsYet), systemImage: "folder.badge.plus")
+                Text(approval.action)
+                    .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
-        } else {
-            ForEach(visibleProjects) { proj in
-                let projSessions = sessionsForProject(proj)
-                let mainSess = resolveMainSession(for: proj, in: projSessions)
-                projectHeaderRow(proj, mainSessionId: mainSess?.id, threadCount: max(0, projSessions.count - (mainSess == nil ? 0 : 1)))
-                ForEach(projSessions) { sess in
-                    sessionRow(sess, indented: true, isMainChat: sess.id == mainSess?.id)
-                }
-            }
-        }
-    }
-
-    private func destinationRow(_ dest: String) -> some View {
-        let isActive = activeDestination == dest
-        let badgeValue = badgeCountForDestination(dest)
-        return Button {
-            registry.dispatchIntent(["kind": "ade.selectDestination", "destination": dest])
-        } label: {
-            Label(destinationTitle(dest), systemImage: destinationIcon(dest))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .badge(badgeValue)
-        .listRowBackground(selectionRowBackground(isActive: isActive))
     }
 
-    private func pinnedTabRow(_ tab: SolirWorkspaceTabProjection) -> some View {
-        let isActive = registry.projection.activeWorkspaceTabId == tab.id
-        return Button {
-            registry.dispatchIntent(["kind": "workspaceTab.select", "tabId": tab.id])
+    private func reviewDiffRow(_ diff: SolirDiffProjection) -> some View {
+        Button {
+            openDiffInCanvas(diff.path)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "pin.fill")
-                    .font(.caption2)
+                Image(systemName: "doc.text")
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                Text(tab.title)
+                Text(diff.path)
+                    .font(.system(size: 11, design: .monospaced))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Text(tab.kind)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
+                Text("+\(diff.added)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.green)
+                Text("-\(diff.deleted)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.red)
             }
-            .contentShape(Rectangle())
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .listRowBackground(selectionRowBackground(isActive: isActive))
     }
 
-    private func projectHeaderRow(_ proj: SolirProjectProjection, mainSessionId: String?, threadCount: Int) -> some View {
-        let isActive = registry.projection.activeProjectId == proj.id
-        let projWorktrees = registry.projection.worktrees?[proj.id] ?? []
-        let dirCount = proj.dirs?.count ?? 1
-        let isPopoverOpen = Binding(
-            get: { worktreePopoverProjectId == proj.id },
-            set: { open in
-                if open {
-                    worktreePopoverProjectId = proj.id
-                    registry.dispatchIntent(["kind": "worktree.list", "projectId": proj.id])
-                    return
-                }
-                if worktreePopoverProjectId == proj.id {
-                    worktreePopoverProjectId = nil
-                }
-            }
-        )
-
-        return HStack(spacing: 6) {
-            Button {
-                registry.dispatchIntent(["kind": "project.select", "projectId": proj.id])
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "folder")
-                        .foregroundStyle(projectIconStyle(isActive: isActive))
-                    Text(proj.name)
-                        .fontWeight(rowFontWeight(isActive: isActive))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if dirCount > 1 {
-                Text("\(dirCount) \(registry.i18n.t(.sidebarDirsUnit))")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
-            }
-
-            if proj.isGitRepo != false && !proj.branch.isEmpty {
-                Button {
-                    worktreePopoverProjectId = proj.id
-                    registry.dispatchIntent(["kind": "worktree.list", "projectId": proj.id])
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.caption2)
-                        Text(worktreeChipLabel(branch: proj.branch, count: projWorktrees.count))
-                            .font(.caption2.monospaced())
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(registry.i18n.t(.worktreeTitle))
-                .popover(isPresented: isPopoverOpen, arrowEdge: .trailing) {
-                    SolirWorktreePopoverContent(
-                        registry: registry,
-                        project: proj,
-                        worktrees: projWorktrees
-                    )
-                }
-            }
-
-            Button {
-                registry.dispatchIntent([
-                    "kind": "session.create",
-                    "title": "Thread #\(threadCount + 1)",
-                    "projectId": proj.id,
-                    "parentSessionId": mainSessionId ?? "",
-                    "useWorktree": proj.isGitRepo != false,
-                ])
-            } label: {
-                Image(systemName: "plus")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.borderless)
-            .help(registry.i18n.t(.sidebarNewThread))
+    private func openDiffInCanvas(_ path: String) {
+        if registry.projection.activeTab != "chat" {
+            registry.dispatchIntent(["kind": "nav.setTab", "tab": "chat"])
         }
-        .help(projectDirsTooltip(proj))
-        .listRowBackground(selectionRowBackground(isActive: isActive))
-        .contextMenu {
-            Button(registry.i18n.t(.sidebarOpenProject)) {
-                registry.dispatchIntent(["kind": "project.select", "projectId": proj.id])
-            }
-            Button {
-                registry.dispatchIntent([
-                    "kind": "session.create",
-                    "title": "Thread #\(threadCount + 1)",
-                    "projectId": proj.id,
-                    "parentSessionId": mainSessionId ?? "",
-                    "useWorktree": proj.isGitRepo != false,
-                ])
-            } label: {
-                Label(registry.i18n.t(.sidebarNewThread), systemImage: "plus.bubble")
-            }
-            if proj.isGitRepo != false {
-                Button {
-                    worktreePopoverProjectId = proj.id
-                    registry.dispatchIntent(["kind": "worktree.list", "projectId": proj.id])
-                } label: {
-                    Label(registry.i18n.t(.worktreeTitle), systemImage: "arrow.triangle.branch")
-                }
-            }
-            Button {
-                registry.dispatchIntent([
-                    "kind": "project.setArchived",
-                    "projectId": proj.id,
-                    "archived": true,
-                ])
-            } label: {
-                Label(registry.i18n.t(.sidebarArchiveProject), systemImage: "archivebox")
-            }
-            Divider()
-            Button(role: .destructive) {
-                registry.dispatchIntent(["kind": "project.delete", "projectId": proj.id])
-            } label: {
-                Label(registry.i18n.t(.sidebarDeleteProject), systemImage: "trash")
-            }
+        var tabPayload: [String: Any] = [
+            "id": "diff:\(path)",
+            "kind": "diff",
+            "title": path,
+            "targetId": path,
+            "order": 0,
+            "isPreview": true,
+        ]
+        if let activeProj = registry.projection.activeProjectId {
+            tabPayload["projectId"] = activeProj
+        }
+        var upsert: [String: Any] = [
+            "kind": "workspaceTab.upsert",
+            "tab": tabPayload,
+            "activate": true,
+        ]
+        if registry.projection.workspaceLayoutMode == "chat" || registry.projection.workspaceLayoutMode == nil {
+            upsert["layoutMode"] = "split"
+        }
+        registry.dispatchIntent(upsert)
+        registry.dispatchIntent(["kind": "ui.setWorkbenchTab", "tab": "diff"])
+    }
+
+    private func sessionsForProject(_ proj: SolirProjectProjection) -> [SolirSessionProjection] {
+        let query = normalizedQuery
+        let matched = registry.projection.sessions.filter { sess in
+            guard sess.projectId == proj.id else { return false }
+            if query.isEmpty { return true }
+            return sess.title.lowercased().contains(query) || sess.cli.lowercased().contains(query)
+        }
+        return sortSessionsByRecency(matched)
+    }
+
+    private func sortSessionsByRecency(_ sessions: [SolirSessionProjection]) -> [SolirSessionProjection] {
+        sessions.sorted { lhs, rhs in
+            (lhs.updatedAt ?? "") > (rhs.updatedAt ?? "")
         }
     }
 
-    private func sessionRow(_ sess: SolirSessionProjection, indented: Bool, isMainChat: Bool = false) -> some View {
-        let isActive = sess.id == registry.projection.activeSessionId
-        let isUnread = unreadSessionIds.contains(sess.id)
-        let isStreaming = (sess.running == true) || (registry.projection.isStreaming && isActive)
-        let needsApproval = sess.pendingApproval || pendingSessionIds.contains(sess.id)
-        let isWorktree = sess.worktreeMode == "worktree"
-        let leadingIndent = sessionIndent(indented: indented)
+    private func footerWeight(_ isActive: Bool) -> Font.Weight {
+        if isActive {
+            return .semibold
+        }
+        return .medium
+    }
 
-        return Button {
+    private func footerColor(_ isActive: Bool) -> Color {
+        if isActive {
+            return .primary
+        }
+        return .secondary
+    }
+
+    private func footerRowBg(_ isActive: Bool) -> Color {
+        if isActive {
+            return activeRowBg
+        }
+        return .clear
+    }
+}
+
+private struct SolirFloatingSessionRow: View {
+    let registry: SolirNativeComponentRegistry
+    let sess: SolirSessionProjection
+    let isActive: Bool
+    let isUnread: Bool
+    let needsApproval: Bool
+    let indented: Bool
+    let activeRowBg: Color
+    let brandAccent: Color
+    @State private var isHovered = false
+
+    private var isWorktree: Bool {
+        sess.worktreeMode == "worktree"
+    }
+
+    private var isStreaming: Bool {
+        (sess.running == true) || (registry.projection.isStreaming && isActive)
+    }
+
+    private var rowBg: Color {
+        if isActive {
+            return activeRowBg
+        }
+        if isHovered {
+            return Color.primary.opacity(0.05)
+        }
+        return Color.clear
+    }
+
+    private var rowFontSize: CGFloat {
+        if indented {
+            return 12
+        }
+        return 12.5
+    }
+
+    private var rowHeight: CGFloat {
+        if indented {
+            return 28
+        }
+        return 30
+    }
+
+    private var rowWeight: Font.Weight {
+        if isActive {
+            return .semibold
+        }
+        return .regular
+    }
+
+    private var rowForeground: Color {
+        if isActive {
+            return .primary
+        }
+        return .secondary
+    }
+
+    private var chevronHoverOpacity: Double {
+        if isHovered {
+            return 0
+        }
+        return 1
+    }
+
+    private var hoverActionOpacity: Double {
+        if isHovered {
+            return 1
+        }
+        return 0
+    }
+
+    private var iconTint: Color {
+        if isActive {
+            return brandAccent
+        }
+        return .secondary
+    }
+
+    var body: some View {
+        Button {
             registry.dispatchIntent(["kind": "session.select", "sessionId": sess.id])
         } label: {
             HStack(spacing: 6) {
                 if isUnread {
                     Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 6, height: 6)
+                        .fill(brandAccent)
+                        .frame(width: 5.5, height: 5.5)
                 }
                 if isStreaming {
                     ProgressView()
                         .controlSize(.mini)
                 }
-                if isMainChat {
-                    Image(systemName: "bubble.left.and.bubble.right")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else if isWorktree {
+                if indented && isWorktree {
                     Image(systemName: "arrow.triangle.branch")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(iconTint)
                 }
-                Text(isMainChat ? registry.i18n.t(.sidebarMainChat) : sess.title)
-                    .fontWeight(rowFontWeight(isActive: isActive))
+                Text(sess.title)
                     .lineLimit(1)
+                    .font(.system(size: rowFontSize, weight: rowWeight))
+                    .foregroundStyle(rowForeground)
                 Spacer(minLength: 4)
                 if needsApproval {
                     Circle()
                         .fill(Color.orange)
-                        .frame(width: 7, height: 7)
+                        .frame(width: 6, height: 6)
                 }
                 Text(sess.cli)
-                    .font(.caption2.monospaced())
+                    .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.tertiary)
+                    .opacity(chevronHoverOpacity)
             }
-            .padding(.leading, leadingIndent)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 9)
+            .frame(height: rowHeight)
+            .background(rowBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
-        .listRowBackground(selectionRowBackground(isActive: isActive))
+        .overlay(alignment: .trailing) {
+            Button {
+                registry.dispatchIntent([
+                    "kind": "session.setArchived",
+                    "sessionId": sess.id,
+                    "archived": true,
+                ])
+            } label: {
+                Image(systemName: "archivebox")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(registry.i18n.t(.sidebarArchiveChat))
+            .padding(.trailing, 5)
+            .opacity(hoverActionOpacity)
+            .allowsHitTesting(isHovered)
+        }
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
         .contextMenu {
             Button {
                 registry.dispatchIntent(["kind": "session.select", "sessionId": sess.id])
@@ -524,198 +731,315 @@ struct SolirNativeSidebarView: View {
             }
         }
     }
+}
 
-    private func reviewApprovalRow(_ approval: SolirApprovalProjection) -> some View {
-        Button {
-            registry.dispatchIntent(["kind": "approval.openModal", "approvalId": approval.id])
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.shield.fill")
-                        .foregroundStyle(.orange)
-                    Text(approval.title)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let risk = approval.riskLevel, !risk.isEmpty {
-                        Text(risk.uppercased())
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(.orange)
-                    }
-                }
-                Text(approval.action)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+private struct SolirFloatingProjectRow: View {
+    let registry: SolirNativeComponentRegistry
+    let proj: SolirProjectProjection
+    let projectSessions: [SolirSessionProjection]
+    let unreadSessionIds: Set<String>
+    let pendingSessionIds: Set<String>
+    let activeRowBg: Color
+    let brandAccent: Color
 
-    private func reviewDiffRow(_ diff: SolirDiffProjection) -> some View {
-        Button {
-            openDiffInCanvas(diff.path)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "doc.text")
-                    .foregroundStyle(.secondary)
-                Text(diff.path)
-                    .font(.caption.monospaced())
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text("+\(diff.added)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.green)
-                Text("-\(diff.deleted)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.red)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+    @State private var isHovered = false
+    @State private var isExpanded = true
+    @State private var worktreePopoverOpen = false
 
-    private func openDiffInCanvas(_ path: String) {
-        if registry.projection.activeTab != "chat" {
-            registry.dispatchIntent(["kind": "nav.setTab", "tab": "chat"])
-        }
-        var tabPayload: [String: Any] = [
-            "id": "diff:\(path)",
-            "kind": "diff",
-            "title": path,
-            "targetId": path,
-            "order": 0,
-            "isPreview": true,
-        ]
-        if let activeProj = registry.projection.activeProjectId {
-            tabPayload["projectId"] = activeProj
-        }
-        var upsert: [String: Any] = [
-            "kind": "workspaceTab.upsert",
-            "tab": tabPayload,
-            "activate": true,
-        ]
-        if registry.projection.workspaceLayoutMode == "chat" || registry.projection.workspaceLayoutMode == nil {
-            upsert["layoutMode"] = "split"
-        }
-        registry.dispatchIntent(upsert)
-        registry.dispatchIntent(["kind": "ui.setWorkbenchTab", "tab": "diff"])
-    }
-
-    private func resolveMainSession(for proj: SolirProjectProjection, in sessions: [SolirSessionProjection]) -> SolirSessionProjection? {
+    private var mainSession: SolirSessionProjection? {
         if let mainId = proj.mainSessionId, !mainId.isEmpty,
-           let matched = sessions.first(where: { $0.id == mainId }) {
+           let matched = projectSessions.first(where: { $0.id == mainId }) {
             return matched
         }
-        return sessions.first(where: { ($0.parentSessionId ?? "").isEmpty && $0.worktreeMode != "worktree" })
+        return projectSessions.first(where: { ($0.parentSessionId ?? "").isEmpty && $0.worktreeMode != "worktree" })
     }
 
-    private func sessionsForProject(_ proj: SolirProjectProjection) -> [SolirSessionProjection] {
-        let query = normalizedQuery
-        let matched = registry.projection.sessions.filter { sess in
-            guard sess.projectId == proj.id else { return false }
-            if query.isEmpty { return true }
-            return sess.title.lowercased().contains(query) || sess.cli.lowercased().contains(query)
-        }
-        let sorted = sortSessionsByRecency(matched)
-        guard let main = resolveMainSession(for: proj, in: sorted) else {
-            return sorted
-        }
-        return [main] + sorted.filter { $0.id != main.id }
+    private var childThreads: [SolirSessionProjection] {
+        let mainId = mainSession?.id
+        return projectSessions.filter { $0.id != mainId }
     }
 
-    private func sortSessionsByRecency(_ sessions: [SolirSessionProjection]) -> [SolirSessionProjection] {
-        sessions.sorted { lhs, rhs in
-            (lhs.updatedAt ?? "") > (rhs.updatedAt ?? "")
-        }
+    private var isProjectSelected: Bool {
+        registry.projection.activeProjectId == proj.id
     }
 
-    private func destinationTitle(_ dest: String) -> String {
-        switch dest {
-        case "home":
-            return registry.i18n.t(.adeDestHome)
-        case "review":
-            return registry.i18n.t(.adeDestReview)
-        case "agents":
-            return registry.i18n.t(.adeDestAgents)
-        case "skills":
-            return registry.i18n.t(.adeDestSkills)
-        case "mcp":
-            return registry.i18n.t(.adeDestMcp)
-        case "settings":
-            return registry.i18n.t(.sidebarSettings)
-        default:
-            return dest
-        }
+    private var isMainFocused: Bool {
+        registry.projection.activeSessionId.isEmpty || registry.projection.activeSessionId == mainSession?.id
     }
 
-    private func destinationIcon(_ dest: String) -> String {
-        switch dest {
-        case "home":
-            return "house"
-        case "review":
-            return "checkmark.shield"
-        case "agents":
-            return "person.2"
-        case "skills":
-            return "sparkles"
-        case "mcp":
-            return "cpu"
-        case "settings":
-            return "gearshape"
-        default:
-            return "circle"
-        }
+    private var isMainActive: Bool {
+        isProjectSelected && isMainFocused
     }
 
-    private func badgeCountForDestination(_ dest: String) -> Int {
-        if dest == "review" {
-            return reviewBadgeCount
-        }
-        return 0
+    private var mainStreaming: Bool {
+        (mainSession?.running == true) || (registry.projection.isStreaming && isMainActive)
     }
 
-    private func selectionRowBackground(isActive: Bool) -> Color {
-        if isActive {
-            return Color.accentColor.opacity(0.16)
+    private var mainUnread: Bool {
+        mainSession.map { unreadSessionIds.contains($0.id) } ?? false
+    }
+
+    private var mainNeedsApproval: Bool {
+        mainSession.map { $0.pendingApproval || pendingSessionIds.contains($0.id) } ?? false
+    }
+
+    private var rowBg: Color {
+        if isMainActive {
+            return activeRowBg
+        }
+        if isHovered {
+            return Color.primary.opacity(0.05)
         }
         return Color.clear
     }
 
-    private func projectIconStyle(isActive: Bool) -> Color {
-        if isActive {
-            return Color.accentColor
+    private var chevronIcon: String {
+        if isExpanded {
+            return "chevron.down"
         }
-        return Color.secondary
+        return "chevron.right"
     }
 
-    private func rowFontWeight(isActive: Bool) -> Font.Weight {
-        if isActive {
+    private var folderTint: Color {
+        if isMainActive {
+            return brandAccent
+        }
+        return .secondary
+    }
+
+    private var titleWeight: Font.Weight {
+        if isMainActive {
             return .semibold
         }
         return .regular
     }
 
-    private func sessionIndent(indented: Bool) -> CGFloat {
-        if indented {
-            return 14
+    private var titleTint: Color {
+        if isMainActive {
+            return .primary
+        }
+        return .secondary
+    }
+
+    private var metaOpacity: Double {
+        if isHovered {
+            return 0
+        }
+        return 1
+    }
+
+    private var hoverOpacity: Double {
+        if isHovered {
+            return 1
         }
         return 0
     }
 
-    private func worktreeChipLabel(branch: String, count: Int) -> String {
-        if count > 1 {
-            return "\(branch) · \(count)"
-        }
-        return branch
+    private var dirCount: Int {
+        proj.dirs?.count ?? 1
     }
 
-    private func projectDirsTooltip(_ proj: SolirProjectProjection) -> String {
+    private var dirTooltip: String {
         if let dirs = proj.dirs, !dirs.isEmpty {
-            return dirs.joined(separator: "\n")
+            return "\(dirs.joined(separator: "\n")) · \(registry.i18n.t(.sidebarMainChat))"
         }
-        return proj.dir
+        return "\(proj.dir) · \(registry.i18n.t(.sidebarMainChat))"
+    }
+
+    private var projWorktrees: [SolirWorktreeProjection] {
+        registry.projection.worktrees?[proj.id] ?? []
+    }
+
+    private var branchDisplay: String {
+        if projWorktrees.count > 1 {
+            return "\(proj.branch) · \(projWorktrees.count)"
+        }
+        return proj.branch
+    }
+
+    private func createThread() {
+        isExpanded = true
+        registry.dispatchIntent([
+            "kind": "session.create",
+            "title": "Thread #\(childThreads.count + 1)",
+            "projectId": proj.id,
+            "parentSessionId": mainSession?.id ?? "",
+            "useWorktree": proj.isGitRepo != false,
+        ])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 2) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.14)) {
+                        isExpanded.toggle()
+                    }
+                } label: {
+                    Image(systemName: chevronIcon)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 16, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    registry.dispatchIntent(["kind": "project.select", "projectId": proj.id])
+                } label: {
+                    HStack(spacing: 6) {
+                        if mainUnread {
+                            Circle()
+                                .fill(brandAccent)
+                                .frame(width: 5.5, height: 5.5)
+                        }
+                        if mainStreaming {
+                            ProgressView()
+                                .controlSize(.mini)
+                        }
+                        Image(systemName: "folder")
+                            .font(.system(size: 12))
+                            .foregroundStyle(folderTint)
+                        Text(proj.name)
+                            .lineLimit(1)
+                            .font(.system(size: 12.5, weight: titleWeight))
+                            .foregroundStyle(titleTint)
+                        Spacer(minLength: 4)
+                        if mainNeedsApproval {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 6, height: 6)
+                        }
+                        HStack(spacing: 5) {
+                            if dirCount > 1 {
+                                Text("\(dirCount) \(registry.i18n.t(.sidebarDirsUnit))")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                            if !proj.branch.isEmpty {
+                                Text(branchDisplay)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .opacity(metaOpacity)
+                    }
+                    .padding(.trailing, 9)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.leading, 4)
+            .background(rowBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(alignment: .trailing) {
+                HStack(spacing: 2) {
+                    Button(action: createThread) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(registry.i18n.t(.sidebarNewThread))
+
+                    Button {
+                        registry.dispatchIntent([
+                            "kind": "project.setArchived",
+                            "projectId": proj.id,
+                            "archived": true,
+                        ])
+                    } label: {
+                        Image(systemName: "archivebox")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(registry.i18n.t(.sidebarArchiveProject))
+                }
+                .padding(.trailing, 5)
+                .opacity(hoverOpacity)
+                .allowsHitTesting(isHovered)
+            }
+            .popover(isPresented: $worktreePopoverOpen, arrowEdge: .trailing) {
+                SolirWorktreePopoverContent(
+                    registry: registry,
+                    project: proj,
+                    worktrees: projWorktrees
+                )
+            }
+            .help(dirTooltip)
+            .onHover { hovering in
+                withAnimation(.easeInOut(duration: 0.12)) {
+                    isHovered = hovering
+                }
+            }
+            .contextMenu {
+                Button("\(registry.i18n.t(.sidebarOpenProject)) · \(registry.i18n.t(.sidebarMainChat))") {
+                    registry.dispatchIntent(["kind": "project.select", "projectId": proj.id])
+                }
+                Button(action: createThread) {
+                    Label(registry.i18n.t(.sidebarNewThread), systemImage: "plus")
+                }
+                if proj.isGitRepo != false {
+                    Button {
+                        worktreePopoverOpen = true
+                        registry.dispatchIntent(["kind": "worktree.list", "projectId": proj.id])
+                    } label: {
+                        Label(registry.i18n.t(.worktreeTitle), systemImage: "arrow.triangle.branch")
+                    }
+                }
+                Button {
+                    registry.dispatchIntent([
+                        "kind": "project.setArchived",
+                        "projectId": proj.id,
+                        "archived": true,
+                    ])
+                } label: {
+                    Label(registry.i18n.t(.sidebarArchiveProject), systemImage: "archivebox")
+                }
+                Divider()
+                Button(role: .destructive) {
+                    registry.dispatchIntent(["kind": "project.delete", "projectId": proj.id])
+                } label: {
+                    Label(registry.i18n.t(.sidebarDeleteProject), systemImage: "trash")
+                }
+            }
+
+            if isExpanded && !childThreads.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(childThreads) { th in
+                        SolirFloatingSessionRow(
+                            registry: registry,
+                            sess: th,
+                            isActive: th.id == registry.projection.activeSessionId,
+                            isUnread: unreadSessionIds.contains(th.id),
+                            needsApproval: th.pendingApproval || pendingSessionIds.contains(th.id),
+                            indented: true,
+                            activeRowBg: activeRowBg,
+                            brandAccent: brandAccent
+                        )
+                    }
+                }
+                .padding(.leading, 14)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.09))
+                        .frame(width: 1)
+                        .padding(.leading, 10)
+                        .padding(.vertical, 2)
+                }
+            }
+        }
+        .onChange(of: isProjectSelected) { _, selected in
+            if selected {
+                isExpanded = true
+            }
+        }
     }
 }
 

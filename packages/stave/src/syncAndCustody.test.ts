@@ -8,6 +8,7 @@ import {
   encodeProtoFrame,
   FRAME_KIND,
   fromBinary,
+  ItemDeltaSchema,
   LoadSessionBlocksRequestSchema,
   LoadSessionBlocksResponseSchema,
   MaasStateSchema,
@@ -27,6 +28,7 @@ import {
   SyncTopic,
   toArrayBuffer,
   toBinary,
+  TurnEventSchema,
   WorkspaceTabsStateSchema,
   type SyncHello,
 } from "@solir/protocol";
@@ -571,6 +573,138 @@ describe("Per-Topic Causal Sync, Replay Barrier, Lazy Hydration & MaaS Secret Cu
     expect(harness.secretOps).toEqual(["set:maas:maas-p1", "delete:maas:maas-p1"]);
     expect(harness.secretStore.has("maas:maas-p1")).toBe(false);
     expect(graph.getState().configuredSecrets["maas:maas-p1"]).toBe(false);
+    graph.dispose();
+  });
+
+  it("delivers SESSIONS turn/block deltas even after DIFF_UPDATED and SESSION_LOAD_BLOCKS set high session seqs", async () => {
+    const harness = makeSyncHarness({
+      daemonEpoch: 1n,
+      bootstrapSessions: [{ id: "s-main", title: "LoopForge" }],
+    });
+    const graph = createObjectGraph({
+      native: harness.native,
+      capabilities: harness.capabilities,
+    });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    harness.emitFrame(encodeReplayComplete(SyncTopic.SESSIONS, 1n, 0n));
+    harness.emitFrame(encodeReplayComplete(SyncTopic.DIFFS, 1n, 0n));
+
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "s-main" });
+    expect(graph.getState().blocksById["blk-s-main-1"]?.content).toBe("History for s-main");
+
+    const diffPayload = toBinary(
+      ProjectDiffResponseSchema,
+      create(ProjectDiffResponseSchema, { projectId: "proj-1", files: [] })
+    );
+    harness.emitFrame(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.DIFFS,
+        epoch: 1n,
+        seq: 1n,
+        op: SyncDeltaOp.DIFF_UPDATED,
+        sessionId: "s-main",
+        payload: diffPayload,
+      })
+    );
+
+    const turnStartedPayload = toBinary(
+      TurnEventSchema,
+      create(TurnEventSchema, { sessionId: "s-main", runId: "run-1" })
+    );
+    harness.emitFrame(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 1n,
+        seq: 1n,
+        op: SyncDeltaOp.TURN_STARTED,
+        sessionId: "s-main",
+        payload: turnStartedPayload,
+      })
+    );
+    expect(graph.getState().isStreaming).toBe(true);
+
+    const itemStartedPayload = toBinary(
+      StreamBlockSchema,
+      create(StreamBlockSchema, {
+        id: "blk-a-run-1",
+        sessionId: "s-main",
+        role: PbStreamBlockRole.ASSISTANT,
+        kind: PbStreamBlockKind.TEXT,
+        toolId: "agy",
+        streaming: true,
+      })
+    );
+    harness.emitFrame(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 1n,
+        seq: 2n,
+        op: SyncDeltaOp.ITEM_STARTED,
+        sessionId: "s-main",
+        payload: itemStartedPayload,
+      })
+    );
+    expect(graph.getState().blocksById["blk-a-run-1"]?.streaming).toBe(true);
+    expect(graph.getState().blockIdsBySession["s-main"]).toContain("blk-a-run-1");
+
+    const itemDeltaPayload = toBinary(
+      ItemDeltaSchema,
+      create(ItemDeltaSchema, { sessionId: "s-main", blockId: "blk-a-run-1", delta: "Done." })
+    );
+    harness.emitFrame(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 1n,
+        seq: 3n,
+        op: SyncDeltaOp.ITEM_DELTA,
+        sessionId: "s-main",
+        payload: itemDeltaPayload,
+      })
+    );
+    expect(graph.getState().blocksById["blk-a-run-1"]?.content).toBe("Done.");
+
+    const itemCompletedPayload = toBinary(
+      StreamBlockSchema,
+      create(StreamBlockSchema, {
+        id: "blk-a-run-1",
+        sessionId: "s-main",
+        role: PbStreamBlockRole.ASSISTANT,
+        kind: PbStreamBlockKind.TEXT,
+        toolId: "agy",
+        content: "Done.",
+        streaming: false,
+      })
+    );
+    harness.emitFrame(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 1n,
+        seq: 4n,
+        op: SyncDeltaOp.ITEM_COMPLETED,
+        sessionId: "s-main",
+        payload: itemCompletedPayload,
+      })
+    );
+
+    const turnCompletedPayload = toBinary(
+      TurnEventSchema,
+      create(TurnEventSchema, { sessionId: "s-main", runId: "run-1" })
+    );
+    harness.emitFrame(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 1n,
+        seq: 5n,
+        op: SyncDeltaOp.TURN_COMPLETED,
+        sessionId: "s-main",
+        payload: turnCompletedPayload,
+      })
+    );
+
+    expect(graph.getState().isStreaming).toBe(false);
+    expect(graph.getState().blocksById["blk-a-run-1"]?.streaming).toBe(false);
+    expect(graph.getState().blocksById["blk-a-run-1"]?.content).toBe("Done.");
+    expect(graph.getState().topicCursors[SyncTopic.SESSIONS]).toEqual({ epoch: 1, seq: 5 });
     graph.dispose();
   });
 });

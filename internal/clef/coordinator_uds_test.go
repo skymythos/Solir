@@ -1,6 +1,7 @@
 package clef
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
 
 func newUnixCoordClient(sockPath string) *http.Client {
@@ -350,7 +352,50 @@ doneReading:
 		t.Fatalf("expected at least 2 STREAM_BLOCK_KIND_NOTICE events on Main Chat, got %d", noticeCount)
 	}
 
-	// 5. Gateway.Close() must remove the UDS socket file cleanly without leaking keep-alive conns.
+	// 5. InvokeCoordinatorTool end-to-end (coordinator-call bridge) & CLI prompt helper.
+	var callBuf bytes.Buffer
+	callErr := projects.InvokeCoordinatorTool(
+		context.Background(),
+		projects.CoordinatorMCPConfig{
+			SocketPath: coordCfg.SocketPath,
+			Token:      coordCfg.Token,
+			ProjectID:  proj.GetId(),
+			SessionID:  mainID,
+		},
+		"project_dispatch_thread",
+		[]byte(`{"title":"CLI Bridge","prompt":"do bridge work","wait":true}`),
+		&callBuf,
+	)
+	if callErr != nil || !strings.Contains(callBuf.String(), `"status": "done"`) {
+		t.Fatalf("InvokeCoordinatorTool(project_dispatch_thread) failed: err=%v out=%q", callErr, callBuf.String())
+	}
+	var listBuf bytes.Buffer
+	if listErr := projects.InvokeCoordinatorTool(
+		context.Background(),
+		projects.CoordinatorMCPConfig{
+			SocketPath: coordCfg.SocketPath,
+			Token:      coordCfg.Token,
+			ProjectID:  proj.GetId(),
+			SessionID:  mainID,
+		},
+		"project_list_threads",
+		nil,
+		&listBuf,
+	); listErr != nil || !strings.Contains(listBuf.String(), "CLI Bridge") {
+		t.Fatalf("InvokeCoordinatorTool(project_list_threads) failed: err=%v out=%q", listErr, listBuf.String())
+	}
+	if claudePrompt := buildCoordinatorPromptForCLI("claude", coordCfg); claudePrompt != coordinatorSystemPrompt {
+		t.Fatalf("expected claude prompt unchanged, got %q", claudePrompt)
+	}
+	agyPrompt := buildCoordinatorPromptForCLI("agy", coordCfg)
+	if !strings.Contains(agyPrompt, "coordinator-call") ||
+		!strings.Contains(agyPrompt, coordCfg.SocketPath) ||
+		!strings.Contains(agyPrompt, proj.GetId()) ||
+		!strings.Contains(agyPrompt, mainID) {
+		t.Fatalf("unexpected agy coordinator prompt: %q", agyPrompt)
+	}
+
+	// 6. Gateway.Close() must remove the UDS socket file cleanly without leaking keep-alive conns.
 	client.CloseIdleConnections()
 	if closeErr := gw.Close(); closeErr != nil {
 		t.Fatalf("gw.Close: %v", closeErr)
