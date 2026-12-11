@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Bot, Cpu, FileDiff, Home, Settings, Sparkles } from "lucide-react";
+import { Bot, Cpu, FileDiff, Home, Package, Settings, Sparkles, Workflow } from "lucide-react";
 import type { PinnedDestinationId } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
@@ -13,7 +13,9 @@ const DESTINATION_META: Readonly<
 > = {
   home: { icon: Home, labelKey: "ade.destHome" },
   review: { icon: FileDiff, labelKey: "ade.destReview" },
+  automation: { icon: Workflow, labelKey: "nav.automation" },
   agents: { icon: Bot, labelKey: "ade.destAgents" },
+  market: { icon: Package, labelKey: "nav.marketplace" },
   skills: { icon: Sparkles, labelKey: "ade.destSkills" },
   mcp: { icon: Cpu, labelKey: "ade.destMcp" },
   settings: { icon: Settings, labelKey: "ade.destSettings" },
@@ -41,14 +43,15 @@ export function SidebarPinnedDestinations() {
     (s) => Object.values(s.approvalsById).filter((a) => a.status === "pending").length
   );
   const reviewCount = diffCount + pendingApprovalCount;
+  const visibleDestinations = pinnedDestinations.filter((dest) => dest !== "settings");
 
   return (
     <nav
       aria-label={t("ade.pinnedSection")}
       data-testid="solir-pinned-destinations"
-      className="grid grid-cols-3 gap-1"
+      className="space-y-0.5"
     >
-      {pinnedDestinations.map((dest) => {
+      {visibleDestinations.map((dest) => {
         const meta = DESTINATION_META[dest];
         const Icon = meta.icon;
         const isActive = activeDestination === dest;
@@ -61,14 +64,14 @@ export function SidebarPinnedDestinations() {
             aria-current={ariaCurrentFor(isActive)}
             onClick={() => void dispatch({ kind: "ade.selectDestination", destination: dest })}
             className={cn(
-              "relative inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] transition-colors",
+              "flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-xs transition-colors",
               destButtonClass(isActive)
             )}
           >
-            <Icon className="size-3 shrink-0" />
-            <span className="truncate">{t(meta.labelKey)}</span>
+            <Icon className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
             {showReviewBadge && (
-              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[var(--warn)]/20 px-1 font-mono text-[9.5px] font-semibold text-[var(--warn)]">
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[var(--warn)]/20 px-1.5 font-mono text-[9.5px] font-semibold text-[var(--warn)]">
                 {reviewCount}
               </span>
             )}

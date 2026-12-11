@@ -3,181 +3,85 @@ import SwiftUI
 
 struct SolirMacChromeTopBarView: View {
     @Bindable var store: SolirMacChromeStore
-    @Environment(\.colorScheme) private var colorScheme
-
-    private let modules: [(id: String, titleKey: SolirTextKey, icon: String)] = [
-        ("chat", .navChat, "bubble.left.and.bubble.right"),
-        ("automation", .navAutomation, "bolt.horizontal"),
-        ("employees", .navEmployees, "person.2"),
-        ("market", .navMarket, "shippingbox"),
-    ]
-
-    private var isDarkNow: Bool {
-        switch store.projection.themePreference {
-        case .dark:
-            return true
-        case .light:
-            return false
-        case .system:
-            return colorScheme == .dark
-        }
-    }
-
-    private var brandAccent: Color {
-        if isDarkNow {
-            return Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255)
-        }
-        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255)
-    }
-
-    private var activePillBg: Color {
-        if isDarkNow {
-            return Color.white.opacity(0.11)
-        }
-        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255).opacity(0.09)
-    }
 
     private var pendingApprovalCount: Int {
         store.projection.approvals.filter { $0.status == "pending" }.count
     }
 
-    private var showSidebarExpandButton: Bool {
-        store.sidebarCollapsed || store.isCompactWindow
-    }
-
-    private var leftClusterLeadingPadding: CGFloat {
-        if showSidebarExpandButton {
-            return 72
+    private var workbenchControlActive: Bool {
+        if store.projection.sideChatOpen {
+            return true
         }
-        return 0
-    }
-
-    private var outerLeadingPadding: CGFloat {
-        if store.sidebarCollapsed {
-            return 14
+        if store.projection.workspaceLayoutMode == "full" {
+            return true
         }
-        return 6
+        return store.projection.workspaceLayoutMode == "split" && store.projection.workbenchOpen
     }
 
     var body: some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    if showSidebarExpandButton {
-                        Button {
-                            store.onSidebarToggleRequested?()
-                        } label: {
-                            Image(systemName: "sidebar.leading")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 36, height: 36)
-                                .glassEffect(.regular.interactive(), in: .circle)
-                        }
-                        .buttonStyle(.plain)
-                        .help(store.strings.text(.toolbarToggleSidebar))
+        GlassEffectContainer(spacing: 8) {
+            if store.projection.activeTab == "chat" {
+                HStack(spacing: 2) {
+                    SolirChromeHeaderPillButton(
+                        icon: "square.grid.2x2",
+                        isActive: store.showQuickMenu,
+                        showBadgeDot: pendingApprovalCount > 0
+                    ) {
+                        store.setQuickMenuVisible(!store.showQuickMenu)
                     }
+                    .help(store.strings.text(.toolbarSessionOverview))
 
-                    HStack(spacing: 2) {
-                        ForEach(modules, id: \.id) { mod in
-                            modulePillButton(mod: mod)
-                        }
+                    SolirChromeHeaderPillButton(
+                        icon: "sidebar.right",
+                        isActive: workbenchControlActive
+                    ) {
+                        store.toggleWorkbenchSurface()
                     }
-                    .frame(height: 36)
-                    .padding(.horizontal, 4)
-                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help(store.strings.text(.toolbarWorkbenchTooltip))
                 }
-                .padding(.leading, leftClusterLeadingPadding)
-
-                Spacer(minLength: 8)
-
-                if store.projection.activeTab == "chat" {
-                    HStack(spacing: 2) {
-                        SolirChromeHeaderPillButton(
-                            icon: "square.grid.2x2",
-                            isActive: store.showQuickMenu,
-                            showBadgeDot: pendingApprovalCount > 0
-                        ) {
-                            store.setQuickMenuVisible(!store.showQuickMenu)
-                        }
-                        .help(store.strings.text(.toolbarSessionOverview))
-
-                        SolirChromeHeaderPillButton(
-                            icon: "sidebar.right",
-                            isActive: store.projection.workbenchOpen || store.projection.sideChatOpen
-                        ) {
-                            store.toggleWorkbenchSurface()
-                        }
-                        .help(store.strings.text(.toolbarWorkbenchTooltip))
-                    }
-                    .frame(height: 36)
-                    .padding(.horizontal, 4)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                }
+                .frame(height: 32)
+                .padding(.horizontal, 4)
+                .glassEffect(.regular.interactive(), in: .capsule)
             }
         }
-        .padding(.leading, outerLeadingPadding)
-        .padding(.trailing, 14)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .ignoresSafeArea(.container, edges: .top)
-        .background(SolirTitlebarDragZoomRegion())
     }
+}
 
-    private func modulePillButton(mod: (id: String, titleKey: SolirTextKey, icon: String)) -> some View {
-        let isActive = store.projection.activeTab == mod.id
-        let showLabel = !store.isCompactWindow || isActive
-        return Button {
-            store.projection.activeTab = mod.id
-            store.dispatchIntent(["kind": "nav.setTab", "tab": mod.id])
-        } label: {
-            HStack(spacing: 5) {
-                if mod.id == "chat" {
-                    Image(nsImage: BrandIconRenderer.solirTemplateMark(size: 13))
-                        .renderingMode(.template)
-                        .frame(width: 13, height: 13)
-                } else {
-                    Image(systemName: mod.icon)
-                        .font(.system(size: 11.5, weight: .medium))
+struct SolirMacChromeLeadingBarView: View {
+    @Bindable var store: SolirMacChromeStore
+
+    var body: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 2) {
+                SolirChromeHeaderPillButton(icon: "sidebar.leading") {
+                    store.onSidebarToggleRequested?()
                 }
-                if showLabel {
-                    Text(store.strings.text(mod.titleKey))
-                        .font(.system(size: 12, weight: pillWeight(isActive)))
+                .help(store.strings.text(.toolbarToggleSidebar))
+
+                SolirChromeHeaderPillButton(icon: "square.and.pencil") {
+                    store.dispatchIntent([
+                        "kind": "session.create",
+                        "title": store.strings.text(.sidebarNewChat),
+                    ])
                 }
-                if mod.id == "chat" && pendingApprovalCount > 0 {
-                    Circle()
-                        .fill(brandAccent)
-                        .frame(width: 5.5, height: 5.5)
-                }
+                .help(store.strings.text(.sidebarNewChat))
             }
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .foregroundStyle(pillForeground(isActive))
-            .background(pillBackground(isActive), in: Capsule())
-            .contentShape(Capsule())
+            .frame(height: 32)
+            .padding(.horizontal, 4)
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .ignoresSafeArea(.container, edges: .top)
     }
+}
 
-    private func pillWeight(_ active: Bool) -> Font.Weight {
-        if active {
-            return .semibold
-        }
-        return .medium
-    }
-
-    private func pillForeground(_ active: Bool) -> Color {
-        if active {
-            return brandAccent
-        }
-        return Color.secondary
-    }
-
-    private func pillBackground(_ active: Bool) -> Color {
-        if active {
-            return activePillBg
-        }
-        return Color.clear
+struct SolirMacChromeDragStripView: View {
+    var body: some View {
+        SolirTitlebarDragZoomRegion()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(.container, edges: .top)
     }
 }
 
@@ -387,7 +291,7 @@ struct SolirMacChromeQuickMenuView: View {
                     id: "mcp",
                     icon: "puzzlepiece.extension",
                     title: store.strings.text(.quickmenuMcp),
-                    isActive: store.projection.activeDestination == "mcp",
+                    isActive: store.projection.activeDestination == "market",
                     inlineContent: {
                         if !store.projection.sessionMcpUsage.isEmpty {
                             quietBadge("\(store.projection.sessionMcpUsage.count)")
@@ -400,7 +304,7 @@ struct SolirMacChromeQuickMenuView: View {
                     },
                     action: {
                         store.setQuickMenuVisible(false)
-                        store.dispatchIntent(["kind": "ade.selectDestination", "destination": "mcp"])
+                        store.dispatchIntent(["kind": "ade.selectDestination", "destination": "market"])
                     }
                 )
             }

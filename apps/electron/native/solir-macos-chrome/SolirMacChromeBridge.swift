@@ -55,6 +55,8 @@ final class SolirFloatingChromeRootView: NSView {
 
     let glassSidebarView = NSGlassEffectView(frame: .zero)
     let sidebarResizeHandle = SolirGlassResizeHandleView(frame: .zero)
+    let titlebarDragContainer = NSView(frame: .zero)
+    let leadingTopBarContainer = NSView(frame: .zero)
     let topBarContainer = NSView(frame: .zero)
     let quickMenuContainer = NSView(frame: .zero)
     let composerContainer = NSView(frame: .zero)
@@ -69,7 +71,9 @@ final class SolirFloatingChromeRootView: NSView {
     private(set) var composerVisible = true
     private(set) var quickMenuVisible = false
     private(set) var webModalActive = false
-    private(set) var rightWorkbenchWidth: CGFloat = 0
+    private(set) var rightWorkbenchVisible = false
+    private(set) var fullWorkbenchVisible = false
+    private(set) var trailingPillVisible = true
 
     private var composerTotalHeight: CGFloat = 152
     private var composerCardHeight: CGFloat = 126
@@ -83,6 +87,15 @@ final class SolirFloatingChromeRootView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         clipsToBounds = true
+
+        titlebarDragContainer.wantsLayer = true
+        titlebarDragContainer.layer?.backgroundColor = NSColor.clear.cgColor
+        addSubview(titlebarDragContainer)
+
+        leadingTopBarContainer.wantsLayer = true
+        leadingTopBarContainer.layer?.backgroundColor = NSColor.clear.cgColor
+        leadingTopBarContainer.isHidden = true
+        addSubview(leadingTopBarContainer)
 
         topBarContainer.wantsLayer = true
         topBarContainer.layer?.backgroundColor = NSColor.clear.cgColor
@@ -127,7 +140,7 @@ final class SolirFloatingChromeRootView: NSView {
         electronView.removeFromSuperview()
         electronView.translatesAutoresizingMaskIntoConstraints = true
         electronView.autoresizingMask = []
-        addSubview(electronView, positioned: .below, relativeTo: topBarContainer)
+        addSubview(electronView, positioned: .below, relativeTo: titlebarDragContainer)
         hostedElectronView = electronView
         applyAppearanceStyle()
         syncLayout(animated: false)
@@ -137,6 +150,14 @@ final class SolirFloatingChromeRootView: NSView {
         content.wantsLayer = true
         content.layer?.backgroundColor = NSColor.clear.cgColor
         glassSidebarView.contentView = content
+    }
+
+    func setTitlebarDragContentView(_ content: NSView) {
+        embedClearView(content, into: titlebarDragContainer)
+    }
+
+    func setLeadingTopBarContentView(_ content: NSView) {
+        embedClearView(content, into: leadingTopBarContainer)
     }
 
     func setTopBarContentView(_ content: NSView) {
@@ -190,12 +211,15 @@ final class SolirFloatingChromeRootView: NSView {
     func syncProjectionLayout(
         composerVisible: Bool,
         workbenchVisible: Bool,
+        fullWorkbenchVisible: Bool,
+        trailingPillVisible: Bool,
         webModalActive: Bool
     ) {
-        let nextWorkbenchWidth = resolvedWorkbenchWidth(workbenchVisible: workbenchVisible)
         let zChanged = self.webModalActive != webModalActive
         self.composerVisible = composerVisible
-        self.rightWorkbenchWidth = nextWorkbenchWidth
+        self.rightWorkbenchVisible = workbenchVisible
+        self.fullWorkbenchVisible = fullWorkbenchVisible
+        self.trailingPillVisible = trailingPillVisible
         self.webModalActive = webModalActive
         if zChanged {
             updateElectronZOrder()
@@ -236,8 +260,7 @@ final class SolirFloatingChromeRootView: NSView {
     func targetDetailRect() -> NSRect {
         let insets = computedDetailInsets()
         let width = max(0, bounds.width - insets.left)
-        let height = max(0, bounds.height - insets.top)
-        return NSRect(x: insets.left, y: 0, width: width, height: height)
+        return NSRect(x: insets.left, y: 0, width: width, height: bounds.height)
     }
 
     func syncLayout(animated: Bool) {
@@ -300,19 +323,57 @@ final class SolirFloatingChromeRootView: NSView {
             height: max(0, bounds.height - (floatingInset + floatingCornerRadius) * 2)
         )
 
+        let detailWidth = max(0, bounds.width - leftInset)
+        let effectiveWbWidth = resolvedEffectiveWorkbenchWidth(detailWidth: detailWidth)
+        let chatColumnWidth = max(320, detailWidth - effectiveWbWidth)
+
+        let trailingWidth: CGFloat = 80
+        let trailingHeight: CGFloat = 36
+        let trailingY = max(0, bounds.height - 14 - trailingHeight)
         let topBarFrame = NSRect(
-            x: leftInset,
-            y: max(0, bounds.height - topBarHeight),
-            width: max(0, bounds.width - leftInset),
-            height: topBarHeight
+            x: max(leftInset, bounds.width - trailingWidth - 16),
+            y: trailingY,
+            width: trailingWidth,
+            height: trailingHeight
         )
         if !rectsRoughlyEqual(topBarContainer.frame, topBarFrame) {
             topBarContainer.frame = topBarFrame
         }
-        topBarContainer.isHidden = webModalActive
+        topBarContainer.isHidden = !trailingPillVisible || webModalActive
 
-        let effectiveWbWidth = resolvedEffectiveWorkbenchWidth()
-        let chatColumnWidth = max(320, bounds.width - leftInset - effectiveWbWidth)
+        let showLeadingCapsule = !showSidebar && !webModalActive
+        let leadingFrame = NSRect(x: 84, y: trailingY, width: 76, height: trailingHeight)
+        if !rectsRoughlyEqual(leadingTopBarContainer.frame, leadingFrame) {
+            leadingTopBarContainer.frame = leadingFrame
+        }
+        leadingTopBarContainer.isHidden = !showLeadingCapsule
+
+        let dragStartX: CGFloat
+        if showLeadingCapsule {
+            dragStartX = leadingFrame.maxX + 8
+        } else {
+            dragStartX = leftInset
+        }
+        let dragEndX: CGFloat
+        if rightWorkbenchVisible {
+            dragEndX = bounds.width - effectiveWbWidth
+        } else if trailingPillVisible {
+            dragEndX = topBarFrame.minX - 8
+        } else {
+            dragEndX = bounds.width
+        }
+        let dragWidth = max(0, dragEndX - dragStartX)
+        let dragFrame = NSRect(
+            x: dragStartX,
+            y: max(0, bounds.height - topBarHeight),
+            width: dragWidth,
+            height: topBarHeight
+        )
+        if !rectsRoughlyEqual(titlebarDragContainer.frame, dragFrame) {
+            titlebarDragContainer.frame = dragFrame
+        }
+        titlebarDragContainer.isHidden = fullWorkbenchVisible || webModalActive || dragWidth < 20
+
         let composerFrameWidth = min(724, max(300, chatColumnWidth - 24))
         let composerX = leftInset + max(0, (chatColumnWidth - composerFrameWidth) / 2)
         let composerFrame = NSRect(
@@ -329,7 +390,7 @@ final class SolirFloatingChromeRootView: NSView {
         let quickMenuWidth: CGFloat = 292
         let quickMenuFrame = NSRect(
             x: max(10, bounds.width - quickMenuWidth - 4),
-            y: max(10, bounds.height - topBarHeight - quickMenuHeight + 8),
+            y: max(10, trailingY - quickMenuHeight + 6),
             width: quickMenuWidth,
             height: quickMenuHeight
         )
@@ -379,7 +440,7 @@ final class SolirFloatingChromeRootView: NSView {
         if webModalActive {
             addSubview(electronView, positioned: .above, relativeTo: quickMenuContainer)
         } else {
-            addSubview(electronView, positioned: .below, relativeTo: topBarContainer)
+            addSubview(electronView, positioned: .below, relativeTo: titlebarDragContainer)
         }
         electronView.frame = bounds
     }
@@ -408,30 +469,13 @@ final class SolirFloatingChromeRootView: NSView {
         return NSRect(x: -(sidebarWidth + floatingInset), y: floatingInset, width: sidebarWidth, height: height)
     }
 
-    private func resolvedWorkbenchWidth(workbenchVisible: Bool) -> CGFloat {
-        if !workbenchVisible {
+    private func resolvedEffectiveWorkbenchWidth(detailWidth: CGFloat) -> CGFloat {
+        if !rightWorkbenchVisible || bounds.width < 1024 {
             return 0
         }
-        if bounds.width >= 1280 {
-            return 420
-        }
-        if bounds.width >= 1024 {
-            return 380
-        }
-        return 0
-    }
-
-    private func resolvedEffectiveWorkbenchWidth() -> CGFloat {
-        if rightWorkbenchWidth <= 0 {
-            return 0
-        }
-        if bounds.width >= 1280 {
-            return 420
-        }
-        if bounds.width >= 1024 {
-            return 380
-        }
-        return 0
+        let half = floor(detailWidth * 0.50)
+        let clamped = min(640, max(420, half))
+        return clamped + 10
     }
 
     private func adjustSidebarWidth(by delta: CGFloat) {
@@ -492,6 +536,8 @@ final class SolirMacChromeSession: NSObject {
     private var originalStyleMask: NSWindow.StyleMask = []
     private var chromeVC: SolirFloatingChromeViewController?
     private var sidebarVC: NSHostingController<SolirMacChromeSidebarView>?
+    private var titlebarDragVC: NSHostingController<SolirMacChromeDragStripView>?
+    private var leadingTopBarVC: NSHostingController<SolirMacChromeLeadingBarView>?
     private var topBarVC: NSHostingController<SolirMacChromeTopBarView>?
     private var quickMenuVC: NSHostingController<SolirMacChromeQuickMenuView>?
     private var composerVC: NSHostingController<SolirMacChromeComposerView>?
@@ -543,6 +589,8 @@ final class SolirMacChromeSession: NSObject {
         let savedFrame = window.frame
         let hostVC = SolirFloatingChromeViewController()
         let sVC = NSHostingController(rootView: SolirMacChromeSidebarView(store: store))
+        let dVC = NSHostingController(rootView: SolirMacChromeDragStripView())
+        let lVC = NSHostingController(rootView: SolirMacChromeLeadingBarView(store: store))
         let tVC = NSHostingController(rootView: SolirMacChromeTopBarView(store: store))
         let qVC = NSHostingController(
             rootView: SolirMacChromeQuickMenuView(
@@ -562,10 +610,14 @@ final class SolirMacChromeSession: NSObject {
         )
 
         hostVC.addChild(sVC)
+        hostVC.addChild(dVC)
+        hostVC.addChild(lVC)
         hostVC.addChild(tVC)
         hostVC.addChild(qVC)
         hostVC.addChild(cVC)
         hostVC.rootView.setSidebarContentView(sVC.view)
+        hostVC.rootView.setTitlebarDragContentView(dVC.view)
+        hostVC.rootView.setLeadingTopBarContentView(lVC.view)
         hostVC.rootView.setTopBarContentView(tVC.view)
         hostVC.rootView.setQuickMenuContentView(qVC.view)
         hostVC.rootView.setComposerContentView(cVC.view)
@@ -590,6 +642,8 @@ final class SolirMacChromeSession: NSObject {
 
         chromeVC = hostVC
         sidebarVC = sVC
+        titlebarDragVC = dVC
+        leadingTopBarVC = lVC
         topBarVC = tVC
         quickMenuVC = qVC
         composerVC = cVC
@@ -649,6 +703,8 @@ final class SolirMacChromeSession: NSObject {
         mounted = false
         chromeVC = nil
         sidebarVC = nil
+        titlebarDragVC = nil
+        leadingTopBarVC = nil
         topBarVC = nil
         quickMenuVC = nil
         composerVC = nil
@@ -740,11 +796,18 @@ final class SolirMacChromeSession: NSObject {
         }
         let showSplitWorkbench = current.workspaceLayoutMode == "split" && current.workbenchOpen
         let workbenchVisible = current.activeTab == "chat" && (showSplitWorkbench || current.sideChatOpen)
-        let composerVisible = current.activeTab == "chat" && current.workspaceLayoutMode != "full"
+        let hasActiveFullToolTab = current.workspaceLayoutMode == "full"
+            && current.workspaceTabs.contains { tab in
+                tab.id == current.activeWorkspaceTabId
+            }
+        let fullWorkbenchVisible = current.activeTab == "chat" && hasActiveFullToolTab
+        let composerVisible = current.activeTab == "chat" && !hasActiveFullToolTab
         let modalActive = current.hasWebModalOpen || current.activeApprovalModalId != nil
         chromeVC?.rootView.syncProjectionLayout(
             composerVisible: composerVisible,
             workbenchVisible: workbenchVisible,
+            fullWorkbenchVisible: fullWorkbenchVisible,
+            trailingPillVisible: current.activeTab == "chat",
             webModalActive: modalActive
         )
     }

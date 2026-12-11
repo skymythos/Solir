@@ -105,6 +105,13 @@ export function resolveActiveSessionId(
   return activeSessions[0]?.id ?? sessions[0]?.id ?? currentId;
 }
 
+function resolveBootstrapLayoutMode(rawMode: unknown, tabCount: number): WorkspaceLayoutMode {
+  const parsed = parseWorkspaceLayoutMode(rawMode);
+  if (!parsed) return "chat";
+  if (parsed === "full" && tabCount === 0) return "chat";
+  return parsed;
+}
+
 export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapState {
   const daemonEpoch = Number(boot.daemonEpoch);
   const approvalsById: Record<string, AuthoritativeApprovalRecord> = {};
@@ -116,11 +123,15 @@ export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapSta
   if (boot.sandbox) {
     sandbox = mapSandboxSettings(boot.sandbox);
   }
-  const workspaceLayoutMode = parseWorkspaceLayoutMode(boot.workspaceLayoutMode) ?? "split";
+  const workspaceTabs = boot.workspaceTabs.map(mapWorkspaceTab);
+  const workspaceLayoutMode = resolveBootstrapLayoutMode(
+    boot.workspaceLayoutMode,
+    workspaceTabs.length
+  );
   return {
     daemonEpoch,
     topicCursors: parseTopicCursors(boot.topicSeqs, daemonEpoch),
-    workspaceTabs: boot.workspaceTabs.map(mapWorkspaceTab),
+    workspaceTabs,
     activeWorkspaceTabId: boot.activeWorkspaceTabId,
     workspaceLayoutMode,
     workbenchOpen: workspaceLayoutMode !== "chat",

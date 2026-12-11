@@ -430,7 +430,7 @@ final class SolirMacChromeStore {
         if projection.activeTab != "chat" {
             dispatchIntent(["kind": "nav.setTab", "tab": "chat"])
         }
-        if projection.workspaceLayoutMode == "chat" {
+        if projection.workspaceLayoutMode != "split" {
             dispatchIntent(["kind": "workspace.setLayoutMode", "mode": "split"])
         }
         dispatchIntent(["kind": "ui.setWorkbenchTab", "tab": tab])
@@ -442,8 +442,9 @@ final class SolirMacChromeStore {
             dispatchIntent(["kind": "ui.toggleSideChat"])
             return
         }
-        if !projection.workbenchOpen && projection.workspaceLayoutMode == "chat" {
+        if projection.workspaceLayoutMode == "full" {
             dispatchIntent(["kind": "workspace.setLayoutMode", "mode": "split"])
+            return
         }
         dispatchIntent(["kind": "ui.toggleWorkbench"])
     }

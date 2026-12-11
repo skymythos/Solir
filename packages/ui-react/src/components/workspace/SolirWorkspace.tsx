@@ -72,7 +72,7 @@ function RightWorkbenchRegion() {
 
   if (viewportClass === "wide") {
     return (
-      <aside className="solir-rail-surface hidden h-full w-[380px] shrink-0 border-l border-border lg:block xl:w-[420px]">
+      <aside className="solir-rail-surface hidden mt-2.5 mr-2.5 mb-2.5 h-[calc(100%-20px)] w-[50%] min-w-[420px] max-w-[640px] shrink-0 overflow-hidden rounded-[20px] border border-border/80 bg-card/85 shadow-sm lg:block">
         <div className="h-full overflow-hidden">{body}</div>
       </aside>
     );
@@ -111,6 +111,13 @@ export function SolirWorkspace() {
   const mobileDrawerOpen = useSlice((s) => s.mobileDrawerOpen);
   const toastMessage = useSlice((s) => s.toastMessage);
   const layoutMode = useSlice((s) => s.workspaceLayoutMode);
+
+  const workspaceTabs = useSlice((s) => s.workspaceTabs);
+  const activeWorkspaceTabId = useSlice((s) => s.activeWorkspaceTabId);
+  const isFullWorkbenchActive =
+    activeTab === "chat" &&
+    layoutMode === "full" &&
+    workspaceTabs.some((tab) => tab.id === activeWorkspaceTabId);
 
   const attachRootShortcuts = (el: HTMLDivElement | null) => {
     if (!el) return;
@@ -152,21 +159,29 @@ export function SolirWorkspace() {
           </DialogContent>
         </Dialog>
 
-        <main className="solir-main-safe-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden">
-          <NativeComponentSlot id="solir.toolbar" mode="region" fallback={<TopGlassBar />} />
-          {PRIMARY_VIEW_RENDERERS[activeTab]()}
-          {toastMessage && (
-            <output
-              aria-live="polite"
-              style={{ top: "calc(var(--solir-safe-top, 60px) + 10px)" }}
-              className="pointer-events-none absolute left-1/2 z-40 -translate-x-1/2"
-            >
-              <div className="solir-glass-surface rounded-full px-3.5 py-1.5 text-xs font-medium text-foreground">
-                {toastMessage}
-              </div>
-            </output>
-          )}
-        </main>
+        {isFullWorkbenchActive && (
+          <div className="mt-2.5 mr-2.5 mb-2.5 flex h-[calc(100%-20px)] min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border border-border/80 bg-card/85 shadow-sm">
+            <FullModeWorkbench homeChatSlot={<ChatMainCanvas />} />
+          </div>
+        )}
+
+        {!isFullWorkbenchActive && (
+          <main className="solir-main-safe-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden">
+            <NativeComponentSlot id="solir.toolbar" mode="region" fallback={<TopGlassBar />} />
+            {PRIMARY_VIEW_RENDERERS[activeTab]()}
+            {toastMessage && (
+              <output
+                aria-live="polite"
+                style={{ top: "calc(var(--solir-safe-top, 60px) + 10px)" }}
+                className="pointer-events-none absolute left-1/2 z-40 -translate-x-1/2"
+              >
+                <div className="solir-glass-surface rounded-full px-3.5 py-1.5 text-xs font-medium text-foreground">
+                  {toastMessage}
+                </div>
+              </output>
+            )}
+          </main>
+        )}
 
         <NativeComponentSlot
           id="solir.inspector"

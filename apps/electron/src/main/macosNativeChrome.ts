@@ -46,6 +46,13 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function withSafeInsets(base: DetailBounds, top: unknown, bottom: unknown): DetailBounds {
+  let result = base;
+  if (isFiniteNumber(top)) result = { ...result, topInset: Math.max(0, Math.round(top)) };
+  if (isFiniteNumber(bottom)) result = { ...result, bottomInset: Math.max(0, Math.round(bottom)) };
+  return result;
+}
+
 function parseDetailBoundsRecord(raw: Record<string, unknown>): DetailBounds | null {
   if (
     !isFiniteNumber(raw.x) ||
@@ -61,10 +68,7 @@ function parseDetailBoundsRecord(raw: Record<string, unknown>): DetailBounds | n
     width: Math.max(0, Math.round(raw.width)),
     height: Math.max(0, Math.round(raw.height)),
   };
-  if (isFiniteNumber(raw.bottomInset)) {
-    return { ...base, bottomInset: Math.max(0, Math.round(raw.bottomInset)) };
-  }
-  return base;
+  return withSafeInsets(base, raw.topInset, raw.bottomInset);
 }
 
 export function parseNativeChromeEvent(rawJson: string): ParsedChromeEvent | null {
@@ -92,15 +96,11 @@ function parseLayoutDetailBounds(layoutJson: string): DetailBounds | null {
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || !isRecord(parsed.detailClipTopLeft)) {
-    return null;
-  }
+  if (!isRecord(parsed) || !isRecord(parsed.detailClipTopLeft)) return null;
   const base = parseDetailBoundsRecord(parsed.detailClipTopLeft);
   if (base === null) return null;
-  if (isRecord(parsed.detailSafeAreaInsets) && isFiniteNumber(parsed.detailSafeAreaInsets.bottom)) {
-    return { ...base, bottomInset: Math.max(0, Math.round(parsed.detailSafeAreaInsets.bottom)) };
-  }
-  return base;
+  if (!isRecord(parsed.detailSafeAreaInsets)) return base;
+  return withSafeInsets(base, parsed.detailSafeAreaInsets.top, parsed.detailSafeAreaInsets.bottom);
 }
 
 function isValidMacOSChromeAddon(raw: unknown): raw is MacOSChromeAddon {

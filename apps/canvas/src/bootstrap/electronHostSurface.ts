@@ -119,6 +119,9 @@ function applyDetailBoundsToDocument(bounds: ElectronDetailBounds): void {
   style.setProperty("--solir-detail-y", `${Math.round(bounds.y)}px`);
   style.setProperty("--solir-detail-w", `${Math.max(0, Math.round(bounds.width))}px`);
   style.setProperty("--solir-detail-h", `${Math.max(0, Math.round(bounds.height))}px`);
+  if (typeof bounds.topInset === "number" && Number.isFinite(bounds.topInset)) {
+    style.setProperty("--solir-safe-top", `${Math.max(0, Math.round(bounds.topInset))}px`);
+  }
   if (typeof bounds.bottomInset === "number" && Number.isFinite(bounds.bottomInset)) {
     style.setProperty("--solir-safe-bottom", `${Math.max(0, Math.round(bounds.bottomInset))}px`);
   }

@@ -166,21 +166,16 @@ export function BrowserAddressBar({
           onChange={(e) => setDraftUrl(e.target.value)}
           className="h-7 min-w-0 flex-1 rounded-lg border border-input bg-background px-2.5 font-mono text-[11px] text-foreground outline-none focus:border-ring"
         />
-        <Button type="submit" size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]">
-          {t("browser.goButton")}
-        </Button>
-      </form>
-      <div className="flex items-center justify-between gap-2">
-        <Badge variant={resolveModeVariant(activeMode)}>{resolveModeLabel(activeMode, t)}</Badge>
         <button
           type="button"
           aria-label={t("browser.modeSwitchAria")}
+          title={resolveModeLabel(resolveNextPartitionMode(activeMode), t)}
           onClick={onToggleMode}
-          className="cursor-pointer rounded-md border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          className="shrink-0 cursor-pointer"
         >
-          {resolveModeLabel(resolveNextPartitionMode(preferredMode), t)}
+          <Badge variant={resolveModeVariant(activeMode)}>{resolveModeLabel(activeMode, t)}</Badge>
         </button>
-      </div>
+      </form>
     </div>
   );
 }

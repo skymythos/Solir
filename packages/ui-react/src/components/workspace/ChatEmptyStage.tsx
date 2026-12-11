@@ -28,6 +28,11 @@ function resolveEmptyHeading(
   return `${t("empty.readyInPrefix")} ${projectName}`;
 }
 
+function runtimeDotColor(runtimeMode: string): string {
+  if (runtimeMode === "live") return "var(--ok)";
+  return "var(--warn)";
+}
+
 function WorkspaceContextPill({ activeProject }: { activeProject?: WorkspaceProject }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
@@ -39,19 +44,20 @@ function WorkspaceContextPill({ activeProject }: { activeProject?: WorkspaceProj
       onClick={() => void dispatch({ kind: "ui.setNewProjectDialog", open: true })}
       className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border bg-card/75 px-3 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {activeProject ? (
+      {activeProject && (
         <>
           <FolderGit2 className="size-3.5 text-foreground/75" />
           <span className="font-medium text-foreground">{activeProject.name}</span>
           <span className="text-border-strong">/</span>
           <span className="font-mono text-[11px]">{activeProject.branch}</span>
-          {extraDirsCount > 1 ? (
+          {extraDirsCount > 1 && (
             <span className="font-mono text-[11px]">
               · {extraDirsCount} {t("empty.dirsUnit")}
             </span>
-          ) : null}
+          )}
         </>
-      ) : (
+      )}
+      {!activeProject && (
         <>
           <FolderPlus className="size-3.5 text-foreground/75" />
           <span className="font-medium text-foreground">{t("empty.bindWorkspace")}</span>
@@ -108,37 +114,6 @@ function StarterGrid({
   );
 }
 
-function ShortcutHintStrip() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  return (
-    <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
-      <button
-        type="button"
-        onClick={() => void dispatch({ kind: "ui.setSpotlight", open: true })}
-        className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <kbd className="rounded border border-border/80 bg-card/70 px-1.5 py-0.5 font-mono text-[10px]">
-          ⌘K
-        </kbd>
-        <span>{t("empty.cmdPalette")}</span>
-      </button>
-      <span className="inline-flex items-center gap-1.5">
-        <kbd className="rounded border border-border/80 bg-card/70 px-1.5 py-0.5 font-mono text-[10px]">
-          {t("empty.enterKey")}
-        </kbd>
-        <span>{t("empty.sendKey")}</span>
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <kbd className="rounded border border-border/80 bg-card/70 px-1.5 py-0.5 font-mono text-[10px]">
-          {t("empty.shiftEnterKey")}
-        </kbd>
-        <span>{t("empty.newlineKey")}</span>
-      </span>
-    </div>
-  );
-}
-
 function EmptyStageHero({
   heading,
   engineLabel,
@@ -162,17 +137,17 @@ function EmptyStageHero({
         <span
           className="size-1.5 rounded-full"
           style={{
-            backgroundColor: runtimeMode === "live" ? "var(--ok)" : "var(--warn)",
+            backgroundColor: runtimeDotColor(runtimeMode),
           }}
           aria-hidden="true"
         />
         <span>{engineLabel}</span>
-        {modelLabel ? (
+        {Boolean(modelLabel) && (
           <>
             <span className="text-border-strong">·</span>
             <span className="font-mono text-[11px]">{modelLabel}</span>
           </>
-        ) : null}
+        )}
         <span className="text-border-strong">·</span>
         <span>{localFirstText}</span>
       </div>
@@ -222,7 +197,6 @@ export function ChatEmptyStage() {
           localFirstText={t("empty.localFirst")}
         />
         <StarterGrid projectName={activeProject?.name} onSelectStarter={dispatchStarter} />
-        <ShortcutHintStrip />
       </div>
     </div>
   );

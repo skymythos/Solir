@@ -4,7 +4,6 @@ import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { ReviewRailDrawer } from "./ReviewRailDrawer";
-import { SidebarModeSwitcher } from "./SidebarModeSwitcher";
 import { SidebarPinnedDestinations } from "./SidebarPinnedDestinations";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { SidebarSessionSection } from "./SidebarSessionSection";
@@ -154,7 +153,6 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
   const { t } = useI18n();
   const { t: tNat } = useTranslation(["web", "native"]);
   const searchQuery = useSlice((s) => s.searchQuery);
-  const adeMode = useSlice((s) => s.adeMode);
   const reviewRailOpen = useSlice((s) => s.reviewRailOpen);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -169,8 +167,6 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
       <SidebarBrandHeader inMobileSheet={inMobileSheet} />
 
       <div className="space-y-2 px-3 pb-2.5">
-        <SidebarModeSwitcher />
-        <SidebarPinnedDestinations />
         <Button
           variant="outline"
           className="w-full justify-start gap-2 bg-card/85"
@@ -195,23 +191,13 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
         </div>
       </div>
 
-      <Separator />
-
-      <ScrollArea className="flex-1 px-2 py-2.5">
-        <div className="space-y-4">
-          {adeMode === "chat" && (
-            <div data-testid="solir-chat-mode-list" className="space-y-3">
-              <p className="px-2 text-[11px] text-muted-foreground">{t("ade.chatModeSubtitle")}</p>
-              <SidebarSessionSection query={normalizedQuery} includeProjectSessions={false} />
-            </div>
-          )}
-          {adeMode === "code" && (
-            <div data-testid="solir-code-mode-tree" className="space-y-4">
-              <SidebarPinnedTabsSection />
-              <SidebarProjectsSection query={normalizedQuery} />
-              <SidebarSessionSection query={normalizedQuery} includeProjectSessions={false} />
-            </div>
-          )}
+      <ScrollArea className="flex-1 px-2 py-1.5">
+        <div data-testid="solir-code-mode-tree" className="space-y-3.5">
+          <SidebarPinnedDestinations />
+          <Separator />
+          <SidebarPinnedTabsSection />
+          <SidebarProjectsSection query={normalizedQuery} />
+          <SidebarSessionSection query={normalizedQuery} includeProjectSessions={false} />
         </div>
       </ScrollArea>
 

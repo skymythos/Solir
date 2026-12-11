@@ -172,12 +172,14 @@ export function EmbeddedBrowserSlotView() {
   const showAgentBanner = browserAgentActive || Boolean(activeTab?.agentActive);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
-      <BrowserTabStrip
-        tabs={browserTabs}
-        activeTabId={activeTab?.tabId ?? null}
-        preferredMode={preferredMode}
-      />
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
+      {browserTabs.length > 1 && (
+        <BrowserTabStrip
+          tabs={browserTabs}
+          activeTabId={activeTab?.tabId ?? null}
+          preferredMode={preferredMode}
+        />
+      )}
 
       <BrowserAddressBar
         activeTab={activeTab}

@@ -5,14 +5,7 @@ struct SolirMacChromeSidebarView: View {
     @State private var worktreePopoverProjectId: String? = nil
     @Environment(\.colorScheme) private var colorScheme
 
-    private let defaultNavDestinations = ["home", "review", "agents", "skills", "mcp"]
-
-    private var currentAdeMode: String {
-        if store.projection.adeMode == "chat" {
-            return "chat"
-        }
-        return "code"
-    }
+    private let defaultNavDestinations = ["home", "review", "automation", "agents", "market"]
 
     private var normalizedQuery: String {
         store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -101,16 +94,6 @@ struct SolirMacChromeSidebarView: View {
         }
     }
 
-    private var adeModeBinding: Binding<String> {
-        Binding(
-            get: { currentAdeMode },
-            set: { nextMode in
-                store.projection.adeMode = nextMode
-                store.dispatchIntent(["kind": "ade.setMode", "mode": nextMode])
-            }
-        )
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             concentricTopHeaderBar
@@ -167,20 +150,19 @@ struct SolirMacChromeSidebarView: View {
             topControlsBlock
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     destinationsBlock
 
-                    if currentAdeMode == "code" {
-                        if !pinnedWorkspaceTabs.isEmpty {
-                            pinnedTabsBlock
-                        }
-                        projectsBlock
-                        quickChatsBlock
-                    }
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.06))
+                        .frame(height: 1)
+                        .padding(.horizontal, 8)
 
-                    if currentAdeMode == "chat" {
-                        quickChatsBlock
+                    if !pinnedWorkspaceTabs.isEmpty {
+                        pinnedTabsBlock
                     }
+                    projectsBlock
+                    quickChatsBlock
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 10)
@@ -190,14 +172,6 @@ struct SolirMacChromeSidebarView: View {
 
     private var topControlsBlock: some View {
         VStack(spacing: 8) {
-            Picker("", selection: adeModeBinding) {
-                Text(store.strings.text(.adeModeChat)).tag("chat")
-                Text(store.strings.text(.adeModeCode)).tag("code")
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(maxWidth: .infinity)
-
             Button {
                 store.dispatchIntent([
                     "kind": "session.create",
@@ -395,14 +369,6 @@ struct SolirMacChromeSidebarView: View {
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, 8)
                 .padding(.bottom, 2)
-
-            if currentAdeMode == "chat" {
-                Text(store.strings.text(.adeChatModeHint))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 2)
-            }
 
             if quickChatSessions.isEmpty {
                 Text(store.strings.text(.sidebarNoChatsYet))
@@ -668,8 +634,12 @@ struct SolirMacChromeSidebarView: View {
             return store.strings.text(.adeDestHome)
         case "review":
             return store.strings.text(.adeDestReview)
+        case "automation":
+            return store.strings.text(.navAutomation)
         case "agents":
             return store.strings.text(.adeDestAgents)
+        case "market":
+            return store.strings.text(.navMarket)
         case "skills":
             return store.strings.text(.adeDestSkills)
         case "mcp":
@@ -685,8 +655,12 @@ struct SolirMacChromeSidebarView: View {
             return "house"
         case "review":
             return "checkmark.shield"
+        case "automation":
+            return "bolt.horizontal"
         case "agents":
             return "person.2"
+        case "market":
+            return "shippingbox"
         case "skills":
             return "sparkles"
         case "mcp":

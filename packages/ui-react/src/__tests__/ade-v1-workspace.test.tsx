@@ -290,8 +290,8 @@ function makeAdeUiTestGraph() {
   return { graph, sentPrompts };
 }
 
-describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
-  it("switches Chat/Code modes, morphs sidebar into Review rail-drawer, and renders D4-A project tree", async () => {
+describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich Diff, Shortcuts)", () => {
+  it("renders unified sidebar tree without mode toggle, single-rail Codex destinations, and morphs into Review rail-drawer", async () => {
     const { graph } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     const view = render(
@@ -300,19 +300,22 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
       </StaveProvider>
     );
 
+    expect(view.queryByTestId("solir-mode-chat")).toBeNull();
+    expect(view.queryByTestId("solir-mode-code")).toBeNull();
     expect(view.getByTestId("solir-code-mode-tree")).toBeTruthy();
     expect(view.getByTestId("solir-project-tree-proj-core")).toBeTruthy();
     expect(view.getByTestId("solir-session-approval-sess-1")).toBeTruthy();
     expect(view.getByTestId("solir-worktree-chip-proj-core")).toBeTruthy();
+    expect(view.getByTestId("solir-dest-automation")).toBeTruthy();
+    expect(view.getByTestId("solir-dest-market")).toBeTruthy();
+    expect(view.container.textContent).toContain("Quick brainstorm");
 
-    fireEvent.click(view.getByTestId("solir-mode-chat"));
+    fireEvent.click(view.getByTestId("solir-dest-automation"));
     await waitFor(() => {
-      const chatList = view.getByTestId("solir-chat-mode-list");
-      expect(chatList.textContent).toContain("Quick brainstorm");
-      expect(chatList.textContent).not.toContain("Fix worktree isolation");
+      expect(graph.getState().activeTab).toBe("automation");
+      expect(graph.getState().activeDestination).toBe("automation");
     });
 
-    fireEvent.click(view.getByTestId("solir-mode-code"));
     fireEvent.click(view.getByTestId("solir-dest-review"));
     await waitFor(() => {
       expect(view.getByTestId("solir-review-rail-drawer")).toBeTruthy();
@@ -325,7 +328,7 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
     graph.dispose();
   });
 
-  it("cycles chat | split | full layout, promotes preview tabs, and renders FullModeCompactComposer", async () => {
+  it("expands split workbench to full mode, restores split, promotes preview tabs, and renders FullModeCompactComposer", async () => {
     const { graph, sentPrompts } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     await graph.dispatcher.dispatch({
@@ -340,7 +343,7 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
         openerTabId: "workspace-chat",
       },
       activate: true,
-      layoutMode: "full",
+      layoutMode: "split",
     });
 
     const view = render(
@@ -349,8 +352,13 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
       </StaveProvider>
     );
 
-    expect(view.getByTestId("solir-full-workbench")).toBeTruthy();
-    expect(view.getByTestId("solir-workspace-tab-workspace-chat")).toBeTruthy();
+    fireEvent.click(view.getByTestId("solir-workbench-expand-btn"));
+    await waitFor(() => {
+      expect(view.getByTestId("solir-full-workbench")).toBeTruthy();
+      expect(graph.getState().workspaceLayoutMode).toBe("full");
+    });
+
+    expect(view.queryByTestId("solir-workspace-tab-workspace-chat")).toBeNull();
     const previewTab = view.getByTestId("solir-workspace-tab-diff:src/index.ts");
     expect(previewTab.getAttribute("data-preview")).toBe("true");
 
@@ -373,6 +381,20 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
       expect(view.getByTestId("solir-full-compact-composer").getAttribute("data-collapsed")).toBe(
         "true"
       );
+    });
+
+    fireEvent.click(view.getByTestId("solir-workbench-restore-split-btn"));
+    await waitFor(() => {
+      expect(graph.getState().workspaceLayoutMode).toBe("split");
+      expect(view.queryByTestId("solir-full-workbench")).toBeNull();
+    });
+
+    fireEvent.click(view.getByTestId("solir-workspace-add-tab-btn"));
+    await waitFor(() => {
+      expect(view.getByTestId("solir-workbench-newtab")).toBeTruthy();
+      expect(view.getByTestId("solir-newtab-open-terminal")).toBeTruthy();
+      expect(view.getByTestId("solir-newtab-open-files")).toBeTruthy();
+      expect(view.getByTestId("solir-newtab-open-browser")).toBeTruthy();
     });
 
     cleanup();
@@ -438,19 +460,26 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
     });
 
     const topNavButtons = view.container.querySelectorAll("header button");
-    const automationBtn = Array.from(topNavButtons).find((btn) =>
+    const duplicateAutomationBtn = Array.from(topNavButtons).find((btn) =>
       btn.textContent?.includes("Automation")
     );
-    expect(automationBtn?.className).toContain("whitespace-nowrap");
-    expect(automationBtn?.className).toContain("shrink-0");
+    expect(duplicateAutomationBtn).toBeUndefined();
 
-    fireEvent.click(view.getByLabelText("Threads"));
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "tab-threads", kind: "threads", title: "Threads", order: 1 },
+      activate: true,
+    });
     await waitFor(() => {
       expect(graph.getState().workbenchTab).toBe("threads");
       expect(view.container.textContent).toContain("Audit sandbox paths");
     });
 
-    fireEvent.click(view.getByLabelText("Side Chat"));
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "tab-sidechat", kind: "sidechat", title: "Side Chat", order: 2 },
+      activate: true,
+    });
     await waitFor(() => {
       expect(graph.getState().workbenchTab).toBe("sidechat");
       expect(graph.getState().sideChatOpen).toBe(true);

@@ -1,14 +1,14 @@
 import type { ComponentType } from "react";
 import {
   Bot,
-  Code2,
   Cpu,
   FileDiff,
   Home,
-  MessageSquare,
+  Package,
   Settings,
   ShieldAlert,
   Sparkles,
+  Workflow,
   X,
 } from "lucide-react";
 import type { PinnedDestinationId } from "@solir/stave";
@@ -17,7 +17,7 @@ import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { ScrollArea, Separator } from "./ui/primitives";
+import { ScrollArea } from "./ui/primitives";
 
 const RAIL_ICONS: Readonly<
   Record<
@@ -27,7 +27,9 @@ const RAIL_ICONS: Readonly<
 > = {
   home: { icon: Home, labelKey: "ade.destHome" },
   review: { icon: FileDiff, labelKey: "ade.destReview" },
+  automation: { icon: Workflow, labelKey: "nav.automation" },
   agents: { icon: Bot, labelKey: "ade.destAgents" },
+  market: { icon: Package, labelKey: "nav.marketplace" },
   skills: { icon: Sparkles, labelKey: "ade.destSkills" },
   mcp: { icon: Cpu, labelKey: "ade.destMcp" },
   settings: { icon: Settings, labelKey: "ade.destSettings" },
@@ -43,7 +45,6 @@ function railBtnClass(isActive: boolean): string {
 function ReviewIconRail() {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const adeMode = useSlice((s) => s.adeMode);
   const pinnedDestinations = useSlice((s) => s.pinnedDestinations);
   const activeDestination = useSlice((s) => s.activeDestination);
 
@@ -52,31 +53,6 @@ function ReviewIconRail() {
       data-testid="solir-review-icon-rail"
       className="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r border-border/80 bg-secondary/40 py-2.5"
     >
-      <button
-        type="button"
-        aria-label={t("ade.modeChat")}
-        title={t("ade.modeChat")}
-        onClick={() => void dispatch({ kind: "ade.setMode", mode: "chat" })}
-        className={cn(
-          "inline-flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors",
-          railBtnClass(adeMode === "chat")
-        )}
-      >
-        <MessageSquare className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        aria-label={t("ade.modeCode")}
-        title={t("ade.modeCode")}
-        onClick={() => void dispatch({ kind: "ade.setMode", mode: "code" })}
-        className={cn(
-          "inline-flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors",
-          railBtnClass(adeMode === "code")
-        )}
-      >
-        <Code2 className="size-3.5" />
-      </button>
-      <Separator className="my-1 w-6" />
       {pinnedDestinations.map((dest) => {
         const meta = RAIL_ICONS[dest];
         const Icon = meta.icon;

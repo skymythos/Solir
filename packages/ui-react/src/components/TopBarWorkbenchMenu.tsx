@@ -1,23 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Columns2, LayoutGrid, Maximize2, MessageSquare, PanelRight } from "lucide-react";
-import type { WorkspaceLayoutMode } from "@solir/protocol";
-import { useI18n, type MessageKey } from "../i18n";
+import { LayoutGrid, PanelRight } from "lucide-react";
+import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { SessionOverviewCard } from "./SessionOverviewCard";
-
-const LAYOUT_LABEL_KEY: Readonly<Record<WorkspaceLayoutMode, MessageKey>> = {
-  chat: "layout.modeChat",
-  split: "layout.modeSplit",
-  full: "layout.modeFull",
-};
-
-function renderLayoutIcon(mode: WorkspaceLayoutMode) {
-  if (mode === "chat") return <MessageSquare className="size-3" />;
-  if (mode === "full") return <Maximize2 className="size-3" />;
-  return <Columns2 className="size-3" />;
-}
 
 function menuToggleClass(active: boolean): string {
   if (active) return "bg-card text-foreground shadow-xs";
@@ -36,9 +23,16 @@ export function TopBarWorkbenchMenu() {
   );
   const [open, setOpen] = useState(false);
 
+  const isWorkbenchActive =
+    sideChatOpen || layoutMode === "full" || (layoutMode === "split" && workbenchOpen);
+
   const toggleSplitPane = () => {
     if (sideChatOpen && !workbenchOpen) {
       void dispatch({ kind: "ui.toggleSideChat" });
+      return;
+    }
+    if (layoutMode === "full") {
+      void dispatch({ kind: "workspace.setLayoutMode", mode: "split" });
       return;
     }
     void dispatch({ kind: "ui.toggleWorkbench" });
@@ -46,18 +40,6 @@ export function TopBarWorkbenchMenu() {
 
   return (
     <div className="relative flex items-center gap-0.5">
-      <button
-        type="button"
-        data-testid="solir-layout-cycle-btn"
-        aria-label={t("layout.cycleAria")}
-        title={t("layout.cycleAria")}
-        onClick={() => void dispatch({ kind: "workspace.cycleLayoutMode" })}
-        className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground"
-      >
-        {renderLayoutIcon(layoutMode)}
-        <span className="hidden sm:inline">{t(LAYOUT_LABEL_KEY[layoutMode])}</span>
-      </button>
-
       <button
         type="button"
         aria-label={t("sessionOverview.title")}
@@ -83,7 +65,7 @@ export function TopBarWorkbenchMenu() {
         onClick={toggleSplitPane}
         className={cn(
           "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-xs font-medium transition-colors",
-          menuToggleClass(workbenchOpen || sideChatOpen)
+          menuToggleClass(isWorkbenchActive)
         )}
       >
         <PanelRight className="size-3.5" />

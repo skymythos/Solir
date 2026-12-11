@@ -2,6 +2,7 @@ import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "@solir/protoco
 import type { WorkbenchTab } from "./types";
 
 export const WORKSPACE_CHAT_HOME_TAB_ID = "workspace-chat";
+export const WORKSPACE_NEW_TAB_KIND = "newtab";
 export const MAX_CLOSED_TAB_UNDO_STACK = 20;
 
 export interface WorkspaceTabCloseResult {
@@ -192,6 +193,56 @@ const WORKSPACE_KIND_TO_WORKBENCH_TAB: Readonly<Record<string, WorkbenchTab>> = 
   threads: "threads",
   sidechat: "sidechat",
 };
+
+export function ensureWorkspaceTabForWorkbench(
+  tabs: readonly WorkspaceTabDescriptor[],
+  tabKind: WorkbenchTab,
+  activeProjectId: string | null
+): {
+  readonly tabs: readonly WorkspaceTabDescriptor[];
+  readonly activeTabId: string;
+} {
+  const existing = tabs.find((item) => item.kind === tabKind);
+  if (existing) {
+    return { tabs, activeTabId: existing.id };
+  }
+  const created: WorkspaceTabDescriptor = {
+    id: `tab-${tabKind}`,
+    kind: tabKind,
+    title: tabKind,
+    projectId: activeProjectId ?? undefined,
+    order: tabs.length,
+    isPreview: false,
+  };
+  return {
+    tabs: [...tabs, created],
+    activeTabId: created.id,
+  };
+}
+
+export function ensureInitialNewTab(
+  tabs: readonly WorkspaceTabDescriptor[],
+  activeTabId: string,
+  activeProjectId: string | null
+): {
+  readonly tabs: readonly WorkspaceTabDescriptor[];
+  readonly activeTabId: string;
+} {
+  if (tabs.length > 0) {
+    const valid = tabs.some((item) => item.id === activeTabId);
+    if (valid) return { tabs, activeTabId };
+    return { tabs, activeTabId: tabs[0]?.id ?? "" };
+  }
+  const created: WorkspaceTabDescriptor = {
+    id: "tab-new-1",
+    kind: WORKSPACE_NEW_TAB_KIND,
+    title: "New Tab",
+    projectId: activeProjectId ?? undefined,
+    order: 0,
+    isPreview: false,
+  };
+  return { tabs: [created], activeTabId: created.id };
+}
 
 export function resolveWorkbenchSyncForTab(
   tabs: readonly WorkspaceTabDescriptor[],
