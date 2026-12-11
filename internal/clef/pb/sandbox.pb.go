@@ -428,20 +428,21 @@ func (x *ComputerUsePolicy) GetPermissionMode() string {
 }
 
 type SandboxSettings struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	RootPath        string                 `protobuf:"bytes,1,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
-	IsCustomRoot    bool                   `protobuf:"varint,2,opt,name=is_custom_root,json=isCustomRoot,proto3" json:"is_custom_root,omitempty"`
-	Driver          SandboxDriverKind      `protobuf:"varint,3,opt,name=driver,proto3,enum=solir.clef.v1.SandboxDriverKind" json:"driver,omitempty"`
-	ActiveProfileId string                 `protobuf:"bytes,4,opt,name=active_profile_id,json=activeProfileId,proto3" json:"active_profile_id,omitempty"`
-	Profiles        []*SandboxProfile      `protobuf:"bytes,5,rep,name=profiles,proto3" json:"profiles,omitempty"`
-	PathGrants      []*PathGrant           `protobuf:"bytes,6,rep,name=path_grants,json=pathGrants,proto3" json:"path_grants,omitempty"`
-	DomainRules     []*DomainRule          `protobuf:"bytes,7,rep,name=domain_rules,json=domainRules,proto3" json:"domain_rules,omitempty"`
-	DefaultDomains  []string               `protobuf:"bytes,8,rep,name=default_domains,json=defaultDomains,proto3" json:"default_domains,omitempty"`
-	ProtectedPaths  []string               `protobuf:"bytes,9,rep,name=protected_paths,json=protectedPaths,proto3" json:"protected_paths,omitempty"`
-	Discovery       *DiscoveryAccess       `protobuf:"bytes,10,opt,name=discovery,proto3" json:"discovery,omitempty"`
-	ComputerUse     *ComputerUsePolicy     `protobuf:"bytes,11,opt,name=computer_use,json=computerUse,proto3" json:"computer_use,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	RootPath         string                 `protobuf:"bytes,1,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
+	IsCustomRoot     bool                   `protobuf:"varint,2,opt,name=is_custom_root,json=isCustomRoot,proto3" json:"is_custom_root,omitempty"`
+	Driver           SandboxDriverKind      `protobuf:"varint,3,opt,name=driver,proto3,enum=solir.clef.v1.SandboxDriverKind" json:"driver,omitempty"`
+	ActiveProfileId  string                 `protobuf:"bytes,4,opt,name=active_profile_id,json=activeProfileId,proto3" json:"active_profile_id,omitempty"`
+	Profiles         []*SandboxProfile      `protobuf:"bytes,5,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	PathGrants       []*PathGrant           `protobuf:"bytes,6,rep,name=path_grants,json=pathGrants,proto3" json:"path_grants,omitempty"`
+	DomainRules      []*DomainRule          `protobuf:"bytes,7,rep,name=domain_rules,json=domainRules,proto3" json:"domain_rules,omitempty"`
+	DefaultDomains   []string               `protobuf:"bytes,8,rep,name=default_domains,json=defaultDomains,proto3" json:"default_domains,omitempty"`
+	ProtectedPaths   []string               `protobuf:"bytes,9,rep,name=protected_paths,json=protectedPaths,proto3" json:"protected_paths,omitempty"`
+	Discovery        *DiscoveryAccess       `protobuf:"bytes,10,opt,name=discovery,proto3" json:"discovery,omitempty"`
+	ComputerUse      *ComputerUsePolicy     `protobuf:"bytes,11,opt,name=computer_use,json=computerUse,proto3" json:"computer_use,omitempty"`
+	SandboxAutoAllow bool                   `protobuf:"varint,12,opt,name=sandbox_auto_allow,json=sandboxAutoAllow,proto3" json:"sandbox_auto_allow,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SandboxSettings) Reset() {
@@ -549,6 +550,13 @@ func (x *SandboxSettings) GetComputerUse() *ComputerUsePolicy {
 		return x.ComputerUse
 	}
 	return nil
+}
+
+func (x *SandboxSettings) GetSandboxAutoAllow() bool {
+	if x != nil {
+		return x.SandboxAutoAllow
+	}
+	return false
 }
 
 type SandboxGetRequest struct {
@@ -1107,7 +1115,7 @@ const file_solir_clef_v1_sandbox_proto_rawDesc = "" +
 	"\x11ComputerUsePolicy\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12&\n" +
 	"\x0fupdated_at_unix\x18\x02 \x01(\x03R\rupdatedAtUnix\x12'\n" +
-	"\x0fpermission_mode\x18\x03 \x01(\tR\x0epermissionMode\"\xc3\x04\n" +
+	"\x0fpermission_mode\x18\x03 \x01(\tR\x0epermissionMode\"\xf1\x04\n" +
 	"\x0fSandboxSettings\x12\x1b\n" +
 	"\troot_path\x18\x01 \x01(\tR\brootPath\x12$\n" +
 	"\x0eis_custom_root\x18\x02 \x01(\bR\fisCustomRoot\x128\n" +
@@ -1121,7 +1129,8 @@ const file_solir_clef_v1_sandbox_proto_rawDesc = "" +
 	"\x0fprotected_paths\x18\t \x03(\tR\x0eprotectedPaths\x12<\n" +
 	"\tdiscovery\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.DiscoveryAccessR\tdiscovery\x12C\n" +
-	"\fcomputer_use\x18\v \x01(\v2 .solir.clef.v1.ComputerUsePolicyR\vcomputerUse\"\x13\n" +
+	"\fcomputer_use\x18\v \x01(\v2 .solir.clef.v1.ComputerUsePolicyR\vcomputerUse\x12,\n" +
+	"\x12sandbox_auto_allow\x18\f \x01(\bR\x10sandboxAutoAllow\"\x13\n" +
 	"\x11SandboxGetRequest\"8\n" +
 	"\x12MoveSandboxRequest\x12\"\n" +
 	"\rnew_root_path\x18\x01 \x01(\tR\vnewRootPath\"m\n" +

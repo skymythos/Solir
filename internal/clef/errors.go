@@ -11,6 +11,7 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/supervisor"
 )
 
@@ -139,6 +140,30 @@ var sentinelRules = []sentinelRule{
 		spec: errorSpec{
 			code:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
 			reason:  "SESSION_CLOSED",
+			i18nKey: "err.unavailable",
+		},
+	},
+	{
+		target: sandbox.ErrPTYNotFound,
+		spec: errorSpec{
+			code:    clefpb.StatusCode_STATUS_CODE_NOT_FOUND,
+			reason:  "PTY_NOT_FOUND",
+			i18nKey: "err.not_found",
+		},
+	},
+	{
+		target: sandbox.ErrPTYAlreadyExists,
+		spec: errorSpec{
+			code:    clefpb.StatusCode_STATUS_CODE_ALREADY_EXISTS,
+			reason:  "PTY_ALREADY_EXISTS",
+			i18nKey: "err.conflict",
+		},
+	},
+	{
+		target: sandbox.ErrPTYManagerClosed,
+		spec: errorSpec{
+			code:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
+			reason:  "PTY_UNAVAILABLE",
 			i18nKey: "err.unavailable",
 		},
 	},

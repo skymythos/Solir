@@ -17,7 +17,7 @@ func TestBridgeAuthAndToolExecution(t *testing.T) {
 	tools := []ToolDef{
 		{
 			Name:        "project_list_threads",
-			Label:       "列出线程",
+			Label:       "List threads",
 			Description: "List threads",
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 		},
@@ -30,7 +30,6 @@ func TestBridgeAuthAndToolExecution(t *testing.T) {
 	}
 	defer func() { _ = br.Close() }()
 
-	// Reject unauthenticated call.
 	resp, err := http.Get(br.URL + "/tools")
 	if err != nil {
 		t.Fatalf("GET /tools failed: %v", err)
@@ -40,7 +39,6 @@ func TestBridgeAuthAndToolExecution(t *testing.T) {
 		t.Fatalf("expected 401 without bearer token, got %d", resp.StatusCode)
 	}
 
-	// Authorized GET /tools.
 	req, _ := http.NewRequest(http.MethodGet, br.URL+"/tools", nil)
 	req.Header.Set("Authorization", "Bearer "+br.Token)
 	resp, err = http.DefaultClient.Do(req)
@@ -53,7 +51,6 @@ func TestBridgeAuthAndToolExecution(t *testing.T) {
 		t.Fatalf("unexpected /tools response (%d): %s", resp.StatusCode, string(body))
 	}
 
-	// Authorized POST /tool.
 	req, _ = http.NewRequest(http.MethodPost, br.URL+"/tool", strings.NewReader(`{"id":"c1","name":"project_list_threads","input":{"a":1}}`))
 	req.Header.Set("Authorization", "Bearer "+br.Token)
 	req.Header.Set("Content-Type", "application/json")
@@ -109,33 +106,47 @@ function callTool(name, input) {
 
 emit({ type: "extension_ui_request", id: "ready-1", method: "notify", message: "skybot_pi_bridge_ready" });
 
-let activeTimer = null;
+let isStreaming = false;
+let toolDone = false;
+let steered = false;
+
+function maybeFinishTurn() {
+  if (!isStreaming || !toolDone || !steered) {
+    return;
+  }
+  isStreaming = false;
+  emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Done." } });
+  emit({ type: "agent_end" });
+  emit({ type: "agent_settled" });
+}
+
 const rl = createInterface({ input: stdin, crlfDelay: Infinity });
 rl.on("line", async (line) => {
   if (!line.trim()) return;
   const cmd = JSON.parse(line);
   if (cmd.type === "get_state") {
-    emit({ id: cmd.id, type: "response", command: "get_state", success: true, data: { sessionId: "sess-1", isStreaming: !!activeTimer } });
+    emit({ id: cmd.id, type: "response", command: "get_state", success: true, data: { sessionId: "sess-1", isStreaming } });
   } else if (cmd.type === "get_available_models") {
     emit({ id: cmd.id, type: "response", command: "get_available_models", success: true, data: { models: [{ provider: "anthropic", id: "claude-sonnet-4-5" }] } });
   } else if (cmd.type === "prompt") {
+    isStreaming = true;
+    toolDone = false;
+    steered = false;
     emit({ id: cmd.id, type: "response", command: "prompt", success: true, data: { disposition: "started" } });
     emit({ type: "agent_start" });
-    emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "正在协调..." } });
+    emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Coordinating..." } });
     emit({ type: "tool_execution_start", toolCallId: "tc-1", toolName: "project_dispatch_thread", args: { title: "fix bug" } });
     const toolRes = await callTool("project_dispatch_thread", { title: "fix bug" });
     emit({ type: "tool_execution_end", toolCallId: "tc-1", toolName: "project_dispatch_thread", result: toolRes, isError: false });
-    activeTimer = setTimeout(() => {
-      activeTimer = null;
-      emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "完成。" } });
-      emit({ type: "agent_end" });
-      emit({ type: "agent_settled" });
-    }, 120);
+    toolDone = true;
+    maybeFinishTurn();
   } else if (cmd.type === "steer") {
     emit({ id: cmd.id, type: "response", command: "steer", success: true });
     emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "[steered:" + cmd.message + "]" } });
+    steered = true;
+    maybeFinishTurn();
   } else if (cmd.type === "abort") {
-    if (activeTimer) { clearTimeout(activeTimer); activeTimer = null; }
+    isStreaming = false;
     emit({ id: cmd.id, type: "response", command: "abort", success: true });
     emit({ type: "agent_end" });
     emit({ type: "agent_settled" });
@@ -146,7 +157,7 @@ rl.on("line", async (line) => {
 		t.Fatal(err)
 	}
 
-	br, err := StartBridge([]ToolDef{{Name: "project_dispatch_thread", Label: "派发", Description: "dispatch", Parameters: map[string]any{"type": "object"}}},
+	br, err := StartBridge([]ToolDef{{Name: "project_dispatch_thread", Label: "Dispatch", Description: "dispatch", Parameters: map[string]any{"type": "object"}}},
 		func(_ context.Context, _ string, name string, _ json.RawMessage) (ToolResult, error) {
 			return TextToolResult("dispatched "+name, nil), nil
 		})
@@ -208,7 +219,6 @@ rl.on("line", async (line) => {
 		promptDone <- client.Prompt(context.Background(), "hello")
 	}()
 
-	// Wait deterministically for agent_start before sending steer.
 	select {
 	case <-startedCh:
 	case <-time.After(2 * time.Second):
@@ -225,7 +235,7 @@ rl.on("line", async (line) => {
 	gotText := deltas.String()
 	gotToolEnd := sawToolEnd
 	mu.Unlock()
-	if !gotToolEnd || !strings.Contains(gotText, "正在协调...") || !strings.Contains(gotText, "[steered:extra constraint]") {
+	if !gotToolEnd || !strings.Contains(gotText, "Coordinating...") || !strings.Contains(gotText, "[steered:extra constraint]") || !strings.Contains(gotText, "Done.") {
 		t.Fatalf("unexpected events: text=%q sawToolEnd=%v", gotText, gotToolEnd)
 	}
 
@@ -244,8 +254,8 @@ func TestRealPiHandshakeSmoke(t *testing.T) {
 	br, err := StartBridge([]ToolDef{
 		{
 			Name:        "project_list_threads",
-			Label:       "列出线程",
-			Description: "List threads in the active SkyBot project.",
+			Label:       "List threads",
+			Description: "List threads in the active Solir project.",
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 	}, func(_ context.Context, _ string, name string, _ json.RawMessage) (ToolResult, error) {

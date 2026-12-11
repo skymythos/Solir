@@ -8,6 +8,7 @@ import type {
   MCPServerInfo,
   P2PStatus,
   PermissionModeName,
+  PtySessionSummary,
   SandboxState,
   SessionContextUsage,
   SessionSummary,
@@ -16,14 +17,48 @@ import type {
   StreamBlock,
   ToolEntrySummary,
   WorkspaceFileNode,
+  WorkspaceLayoutMode,
   WorkspaceProject,
+  WorkspaceTabDescriptor,
+  WorktreeSummary,
 } from "@solir/protocol";
 import type { Capabilities, ComputerUseHostStatus, ThemePreference } from "@solir/native-spec";
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
+import type { AdeModeId, PinnedDestinationId } from "./adeModes";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
-export type WorkbenchTab = "files" | "diff" | "tasks" | "p2p";
+export type WorkbenchTab =
+  | "files"
+  | "diff"
+  | "tasks"
+  | "p2p"
+  | "terminal"
+  | "browser"
+  | "threads"
+  | "sidechat";
 export type SettingsSection = "maas" | "appearance" | "isolation" | "archive" | "p2p";
+export type BrowserPartitionMode = "user" | "sandbox_preview";
+
+export type BrowserBoundsRect = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+export interface BrowserSlotTab {
+  readonly tabId: string;
+  readonly mode: BrowserPartitionMode;
+  readonly url: string;
+  readonly title: string;
+  readonly partition: string;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly isLoading: boolean;
+  readonly suspended: boolean;
+  readonly agentActive: boolean;
+  readonly blockedReason?: string;
+}
 
 declare const ServerApprovalBrand: unique symbol;
 export type ServerApprovedStamp = string & { readonly [ServerApprovalBrand]: true };
@@ -31,6 +66,11 @@ export type ServerApprovedStamp = string & { readonly [ServerApprovalBrand]: tru
 export interface AuthoritativeApprovalRecord extends ApprovalItem {
   readonly serverSignature?: ServerApprovedStamp;
   readonly submitting?: boolean;
+}
+
+export interface TopicCursorState {
+  readonly epoch: number;
+  readonly seq: number;
 }
 
 export interface StaveState {
@@ -81,22 +121,53 @@ export interface StaveState {
   readonly employees: readonly EmployeeSummary[];
   readonly diffs: readonly DiffFileSummary[];
   readonly files: readonly WorkspaceFileNode[];
+  readonly selectedFilePath: string | null;
+  readonly selectedFileContent: string | null;
+  readonly selectedFileLoading: boolean;
+  readonly selectedFileError: string | null;
   readonly clis: readonly CLIRuntimeInfo[];
   readonly maas: MaasStateSnapshot;
   readonly maasBusyAction: string | null;
   readonly skills: readonly SkillInfo[];
   readonly mcpServers: readonly MCPServerInfo[];
   readonly p2p: P2PStatus;
+  readonly daemonEpoch: number;
+  readonly topicCursors: Readonly<Record<number, TopicCursorState>>;
+  readonly replayPendingByTopic: Readonly<Record<number, true>>;
+  readonly workspaceTabs: readonly WorkspaceTabDescriptor[];
+  readonly activeWorkspaceTabId: string;
+  readonly workspaceLayoutMode: WorkspaceLayoutMode;
+  readonly fullComposerCollapsed: boolean;
+  readonly closedTabUndoStack: readonly WorkspaceTabDescriptor[];
+  readonly adeMode: AdeModeId;
+  readonly pinnedDestinations: readonly PinnedDestinationId[];
+  readonly activeDestination: PinnedDestinationId;
+  readonly reviewRailOpen: boolean;
+  readonly worktreesByProjectId: Readonly<Record<string, readonly WorktreeSummary[]>>;
+  readonly activeWorktreePathByProjectId: Readonly<Record<string, string>>;
+  readonly worktreeBusy: boolean;
 
   readonly blockIdsBySession: Readonly<Record<string, readonly string[]>>;
   readonly blocksById: Readonly<Record<string, StreamBlock>>;
+  readonly lastEpochBySession: Readonly<Record<string, number>>;
   readonly lastSeqBySession: Readonly<Record<string, number>>;
+  readonly loadedSessionIds: Readonly<Record<string, true>>;
+  readonly loadingSessionIds: Readonly<Record<string, true>>;
+  readonly sessionBlockLruOrder: readonly string[];
+  readonly unreadBySession: Readonly<Record<string, number>>;
   readonly processedIdempotencyKeys: Readonly<Record<string, true>>;
   readonly cliLockedBySession: Readonly<Record<string, true>>;
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
   readonly usageBySession: Readonly<Record<string, SessionContextUsage>>;
   readonly threadsBySession: Readonly<Record<string, readonly SessionThreadSummary[]>>;
   readonly sideChatBlocks: readonly StreamBlock[];
+  readonly ptySessionsById: Readonly<Record<string, PtySessionSummary>>;
+  readonly activePtySessionId: string | null;
+  readonly ptyAvailable: boolean;
+  readonly browserTabs: readonly BrowserSlotTab[];
+  readonly activeBrowserTabId: string | null;
+  readonly browserAgentActive: boolean;
+  readonly browserAvailable: boolean;
 }
 
 export type StaveStoreApi = StoreApi<StaveState>;

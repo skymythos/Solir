@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
 // ListResult bundles discovered tools along with opt-in discovery flags.
@@ -65,24 +67,38 @@ func (m *Manager) resolveEntry(
 		InstallMethods: annotateMethods(sp.Methods, hostDirs, allowHost, miseFound),
 	}
 
-	if customPath != "" && isExecutableFile(customPath) {
+	if src, bin := m.resolveToolBinaryPath(sp, sandboxBinDir, customPath, hostDirs, allowHost); bin != "" {
 		entry.Installed = true
-		entry.Source = SourceCustomPath
-		entry.BinaryPath = customPath
-	} else if sbBin := filepath.Join(sandboxBinDir, sp.BinName); isExecutableFile(sbBin) {
-		entry.Installed = true
-		entry.Source = SourceSandbox
-		entry.BinaryPath = sbBin
-	} else if allowHost {
-		if hostBin := findBinaryInDirs(sp.BinName, hostDirs); hostBin != "" {
-			entry.Installed = true
-			entry.Source = SourceHost
-			entry.BinaryPath = hostBin
-		}
+		entry.Source = src
+		entry.BinaryPath = bin
 	}
 
 	entry.Authenticated = m.checkAuthenticated(sp, profileHome, allowAuth)
 	return entry
+}
+
+func (m *Manager) resolveToolBinaryPath(
+	sp ToolSpec,
+	sandboxBinDir, customPath string,
+	hostDirs []string,
+	allowHost bool,
+) (ToolSource, string) {
+	if customPath != "" && isExecutableFile(customPath) {
+		return SourceCustomPath, customPath
+	}
+	if envBin := ExplicitEnvToolPath(sp.ID, m.userHome); envBin != "" {
+		return SourceCustomPath, envBin
+	}
+	if sbBin := filepath.Join(sandboxBinDir, sp.BinName); isExecutableFile(sbBin) {
+		return SourceSandbox, sbBin
+	}
+	if !allowHost {
+		return SourceNone, ""
+	}
+	if hostBin := findBinaryInDirs(sp.BinName, hostDirs); hostBin != "" {
+		return SourceHost, hostBin
+	}
+	return SourceNone, ""
 }
 
 func (m *Manager) checkAuthenticated(sp ToolSpec, profileHome string, allowHostAuth bool) bool {
@@ -161,6 +177,25 @@ func findBinaryInDirs(bin string, dirs []string) string {
 		}
 	}
 	return ""
+}
+
+func ExplicitEnvToolPath(toolID, userHome string) string {
+	id := strings.ToUpper(strings.TrimSpace(toolID))
+	if id == "" {
+		return ""
+	}
+	raw := strings.TrimSpace(os.Getenv("SOLIR_" + id + "_BIN"))
+	if raw == "" {
+		return ""
+	}
+	clean := filepath.Clean(raw)
+	if err := sandbox.ValidateGrantPath(clean, userHome); err != nil {
+		return ""
+	}
+	if !isExecutableFile(clean) {
+		return ""
+	}
+	return clean
 }
 
 func isExecutableFile(path string) bool {

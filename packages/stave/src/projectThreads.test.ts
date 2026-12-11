@@ -7,13 +7,19 @@ import {
   FRAME_KIND,
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
+  LoadSessionBlocksRequestSchema,
+  LoadSessionBlocksResponseSchema,
   MergeSessionRequestSchema,
   MergeSessionResponseSchema,
   ProjectDiffResponseSchema,
   ProjectSchema,
+  ReplayCompletePayloadSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   SessionSchema,
+  SyncDeltaOp,
+  SyncDeltaSchema,
+  SyncHelloSchema,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
@@ -155,8 +161,50 @@ function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
       replyOk(reqId, buildSessionPayload(payload));
       return;
     }
+    if (op === ClefOp.SESSION_LOAD_BLOCKS) {
+      const r = fromBinary(LoadSessionBlocksRequestSchema, payload);
+      replyOk(
+        reqId,
+        toBinary(
+          LoadSessionBlocksResponseSchema,
+          create(LoadSessionBlocksResponseSchema, {
+            sessionId: r.sessionId,
+            blocks: [],
+            latestSeq: 0n,
+            hasMore: false,
+          })
+        )
+      );
+      return;
+    }
     if (op === ClefOp.SESSION_MERGE) {
       replyOk(reqId, buildMergePayload(payload, Boolean(opts.conflictMerge), mergeRequests));
+    }
+  };
+
+  const replyReplayComplete = (helloPayload: Uint8Array) => {
+    const hello = decodeProtoFrame(SyncHelloSchema, {
+      kind: FRAME_KIND.SYNC_HELLO,
+      payload: helloPayload,
+    });
+    for (const c of hello.cursors) {
+      emit(
+        encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+          topic: c.topic,
+          epoch: c.epoch,
+          seq: c.lastSeq,
+          op: SyncDeltaOp.REPLAY_COMPLETE,
+          payload: toBinary(
+            ReplayCompletePayloadSchema,
+            create(ReplayCompletePayloadSchema, {
+              topic: c.topic,
+              epoch: c.epoch,
+              lastSeq: c.lastSeq,
+              replayedCount: 0,
+            })
+          ),
+        })
+      );
     }
   };
 
@@ -164,6 +212,10 @@ function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
     async send(frame: ArrayBuffer) {
       const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
       for (const f of frames) {
+        if (f.kind === FRAME_KIND.SYNC_HELLO) {
+          replyReplayComplete(f.payload);
+          continue;
+        }
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         handleProjectOp(req.reqId, req.op);

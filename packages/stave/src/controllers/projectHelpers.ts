@@ -8,6 +8,8 @@ import {
   ProjectDiffRequestSchema,
   ProjectDiffResponseSchema,
   ProjectSchema,
+  ReadFileRequestSchema,
+  ReadFileResponseSchema,
   type SessionSummary,
   type WorkspaceProject,
 } from "@solir/protocol";
@@ -17,54 +19,6 @@ import type { ParsedIntentByKind } from "../intents";
 import type { StaveState } from "../state/store";
 import { resolveCliSelection } from "./cliSelection";
 import { runWithErrorToast, type ControllerContext } from "./types";
-
-function appendDraftDirList(existing: readonly string[], dir: string): readonly string[] {
-  const clean = dir.trim();
-  if (!clean || existing.includes(clean)) return existing;
-  return [...existing, clean];
-}
-
-export function setProjectDraft(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"project.setDraft">
-): void {
-  ctx.store.setState((s) => ({
-    newProjectName: intent.name ?? s.newProjectName,
-    newProjectDir: intent.dir ?? s.newProjectDir,
-  }));
-}
-
-export function addProjectDraftDir(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"project.addDraftDir">
-): void {
-  ctx.store.setState((s) => {
-    const nextDirs = appendDraftDirList(s.newProjectDirs, intent.dir);
-    return {
-      newProjectDirs: nextDirs,
-      newProjectDir: nextDirs[0] ?? s.newProjectDir,
-    };
-  });
-}
-
-export function removeProjectDraftDir(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"project.removeDraftDir">
-): void {
-  ctx.store.setState((s) => {
-    const nextDirs = s.newProjectDirs.filter((d) => d !== intent.dir);
-    return {
-      newProjectDirs: nextDirs,
-      newProjectDir: nextDirs[0] ?? "",
-    };
-  });
-}
-
-export async function pickProjectDirectory(ctx: ControllerContext): Promise<void> {
-  const picked = await ctx.native.desktop.file?.pickDirectory();
-  if (!picked) return;
-  addProjectDraftDir(ctx, { kind: "project.addDraftDir", dir: picked });
-}
 
 function mapFileKind(isDir: boolean): "directory" | "file" {
   if (isDir) return "directory";
@@ -155,6 +109,10 @@ export async function selectProject(
       activeProjectId: null,
       activeSessionId: nextSessionId,
       isStreaming: Boolean(prev.streamingBySession[nextSessionId]),
+      selectedFilePath: null,
+      selectedFileContent: null,
+      selectedFileLoading: false,
+      selectedFileError: null,
       diffs: [],
       files: [],
     });
@@ -170,6 +128,10 @@ export async function selectProject(
     activeProjectId: projectId,
     activeSessionId: nextSessionId,
     isStreaming: Boolean(prev.streamingBySession[nextSessionId]),
+    selectedFilePath: null,
+    selectedFileContent: null,
+    selectedFileLoading: false,
+    selectedFileError: null,
     activeTab: "chat",
     mobileDrawerOpen: false,
     ...cliPatch,
@@ -239,6 +201,7 @@ export async function createProject(
       sessions: nextSessions,
       activeProjectId: created.id,
       activeSessionId: nextActiveSessionId,
+      isStreaming: Boolean(prev.streamingBySession[nextActiveSessionId]),
       activeTab: "chat",
       ...cliPatch,
       newProjectDialogOpen: false,
@@ -251,4 +214,56 @@ export async function createProject(
       await refreshProjectWorkspace(ctx, created.id, created.mainSessionId);
     }
   });
+}
+
+function formatReadFileError(err: unknown): string {
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return "Failed to read file";
+}
+
+export async function readProjectFile(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"project.readFile">
+): Promise<void> {
+  const state = ctx.store.getState();
+  const projectId = intent.projectId ?? state.activeProjectId ?? state.projects[0]?.id ?? "";
+  if (!projectId) {
+    ctx.store.setState({
+      selectedFilePath: intent.path,
+      selectedFileContent: null,
+      selectedFileLoading: false,
+      selectedFileError: "No active project selected",
+    });
+    return;
+  }
+
+  ctx.store.setState({
+    selectedFilePath: intent.path,
+    selectedFileContent: null,
+    selectedFileLoading: true,
+    selectedFileError: null,
+  });
+
+  try {
+    const res = await ctx.clef.call({
+      op: ClefOp.PROJECT_READ_FILE,
+      reqSchema: ReadFileRequestSchema,
+      reqInit: { projectId, relPath: intent.path },
+      resSchema: ReadFileResponseSchema,
+    });
+    if (ctx.store.getState().selectedFilePath !== intent.path) return;
+    ctx.store.setState({
+      selectedFilePath: res.relPath || intent.path,
+      selectedFileContent: res.content,
+      selectedFileLoading: false,
+      selectedFileError: null,
+    });
+  } catch (err) {
+    if (ctx.store.getState().selectedFilePath !== intent.path) return;
+    ctx.store.setState({
+      selectedFileContent: null,
+      selectedFileLoading: false,
+      selectedFileError: formatReadFileError(err),
+    });
+  }
 }

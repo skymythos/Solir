@@ -6,6 +6,8 @@ import {
 } from "@solir/native-spec";
 import { createObjectGraph, type StaveObjectGraph } from "@solir/stave";
 import { createHostNativeModules, isTauriDesktopHost } from "./tauriNativeModules";
+import { getElectronBridge, isElectronNativeHost } from "./electronNativeModules";
+import { attachElectronHostSurface } from "./electronHostSurface";
 import { isMacOSNativeHost } from "./macosNativeModules";
 import { attachNativeComponentBridge, createHostComponentRegistry } from "./nativeComponentBridge";
 
@@ -24,7 +26,7 @@ function readViewportWidth(): number {
 
 function detectCanvasCapabilities(): Capabilities {
   const width = readViewportWidth();
-  const isDesktopHost = isTauriDesktopHost() || isMacOSNativeHost();
+  const isDesktopHost = isElectronNativeHost() || isTauriDesktopHost() || isMacOSNativeHost();
 
   return {
     supportsNativeLiquidGlass: isDesktopHost,
@@ -45,11 +47,15 @@ export function bootstrapCanvasGraph(): {
 } {
   const capabilities = detectCanvasCapabilities();
   const registry = createHostComponentRegistry();
+  const electronBridge = getElectronBridge();
   const graph = createObjectGraph({
     native: createHostNativeModules(),
     capabilities,
+    ptyBridge: electronBridge?.pty,
+    browserBridge: electronBridge?.browser,
   });
   const detachBridge = attachNativeComponentBridge(graph, registry);
+  const detachElectronSurface = attachElectronHostSurface(graph);
 
   if (capabilities.viewportClass !== "wide") {
     void graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
@@ -80,6 +86,7 @@ export function bootstrapCanvasGraph(): {
     graph,
     registry,
     cleanup: () => {
+      detachElectronSurface();
       detachBridge();
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKeyDown);

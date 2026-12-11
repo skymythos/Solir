@@ -8,19 +8,28 @@ final class SolirMacOSSchemeHandler: NSObject, WKURLSchemeHandler {
     private let staticRoot: URL?
 
     override init() {
+        self.staticRoot = Self.resolveStaticRoot()
+        super.init()
+    }
+
+    private static func resolveStaticRoot() -> URL? {
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("canvas-dist"),
            FileManager.default.fileExists(atPath: bundled.path) {
-            self.staticRoot = bundled
-        } else {
-            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            let candidates = [
-                cwd.appendingPathComponent("apps/canvas/dist"),
-                cwd.appendingPathComponent("../../apps/canvas/dist").standardizedFileURL,
-                URL(fileURLWithPath: "/Users/mariexaos/projects/skybot/apps/canvas/dist"),
-            ]
-            self.staticRoot = candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+            return bundled
         }
-        super.init()
+        if let envDist = ProcessInfo.processInfo.environment["SOLIR_CANVAS_DIST"],
+           !envDist.isEmpty,
+           FileManager.default.fileExists(atPath: envDist) {
+            return URL(fileURLWithPath: envDist)
+        }
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let bundleParent = Bundle.main.bundleURL.deletingLastPathComponent()
+        let candidates = [
+            cwd.appendingPathComponent("apps/canvas/dist"),
+            cwd.appendingPathComponent("../../apps/canvas/dist").standardizedFileURL,
+            bundleParent.appendingPathComponent("apps/canvas/dist"),
+        ]
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
@@ -370,12 +379,10 @@ struct SolirDetailWebCanvas: NSViewRepresentable {
           var apply = function() {
             var root = document.documentElement;
             if (!root) return;
-            if (!root.style.getPropertyValue('--solir-safe-top')) {
-              root.style.setProperty('--solir-safe-top', '60px');
-              root.style.setProperty('--solir-safe-left', '266px');
-              root.style.setProperty('--solir-safe-right', '0px');
-              root.style.setProperty('--solir-safe-bottom', '132px');
-            }
+            root.style.setProperty('--solir-safe-top', '0px');
+            root.style.setProperty('--solir-safe-left', '0px');
+            root.style.setProperty('--solir-safe-right', '0px');
+            root.style.setProperty('--solir-safe-bottom', '0px');
           };
           apply();
           document.addEventListener('DOMContentLoaded', apply);
@@ -599,11 +606,43 @@ struct SolirDetailWebCanvas: NSViewRepresentable {
                   let str = String(data: json, encoding: .utf8) else {
                 return
             }
-            Task { @MainActor [weak self] in
-                _ = try? await self?.webView?.evaluateJavaScript(
-                    "window.solirBridgeReceive && window.solirBridgeReceive(\(str));"
-                )
+            let script = "window.solirBridgeReceive && window.solirBridgeReceive(\(str));"
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(script, completionHandler: nil)
             }
         }
+    }
+}
+
+enum SolirHostClipboardBridge {
+    static func readPastedFiles() -> [URL] {
+        let pb = NSPasteboard.general
+        guard let rawUrls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] else {
+            return []
+        }
+        return rawUrls.filter { url in
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && !isDir.boolValue
+        }
+    }
+
+    static func readPastedImage() -> (String, Data)? {
+        let pb = NSPasteboard.general
+        let plainText = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let allowsImageData = plainText.isEmpty || (!plainText.contains(" ") && !plainText.contains("\n"))
+        guard allowsImageData else { return nil }
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        if let png = pb.data(forType: .png), !png.isEmpty {
+            return ("pasted-image-\(stamp).png", png)
+        }
+        if let jpeg = pb.data(forType: NSPasteboard.PasteboardType("public.jpeg")), !jpeg.isEmpty {
+            return ("pasted-image-\(stamp).jpg", jpeg)
+        }
+        if let tiff = pb.data(forType: .tiff) ?? NSImage(pasteboard: pb)?.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            return ("pasted-image-\(stamp).png", png)
+        }
+        return nil
     }
 }

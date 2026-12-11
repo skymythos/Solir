@@ -9,6 +9,8 @@ import {
   decodeBinaryChunk,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
+  encodeBinaryChunk,
+  encodeBinaryFrame,
   encodeProtoFrame,
   FRAME_KIND,
   fromBinary,
@@ -39,6 +41,7 @@ interface PendingCall {
 export interface ClefClientCallbacks {
   readonly onSyncDelta: (delta: SyncDelta) => void;
   readonly onSyncSnapshot: (snapshot: SyncSnapshot) => void;
+  readonly onPtyChunk?: (chunk: { readonly id: string; readonly bytes: Uint8Array }) => void;
 }
 
 export interface ClefCallSpec<Req extends DescMessage, Res extends DescMessage> {
@@ -106,6 +109,11 @@ export class ClefClient {
     await this.native.link.send(toArrayBuffer(frame));
   }
 
+  async sendPtyStdin(sessionId: string, bytes: Uint8Array): Promise<void> {
+    const frame = encodeBinaryFrame(FRAME_KIND.PTY_CHUNK, encodeBinaryChunk(sessionId, bytes));
+    await this.native.link.send(toArrayBuffer(frame));
+  }
+
   async readBlob(sessionId: string, sha256: string): Promise<Uint8Array> {
     const cacheKey = `solir://blob/${sha256}`;
     const cached = await this.native.cache.get(cacheKey);
@@ -156,6 +164,7 @@ export class ClefClient {
       [FRAME_KIND.SYNC_SNAPSHOT]: (f) =>
         this.callbacks.onSyncSnapshot(decodeProtoFrame(SyncSnapshotSchema, f)),
       [FRAME_KIND.BLOB_CHUNK]: (f) => this.handleBlobChunk(f),
+      [FRAME_KIND.PTY_CHUNK]: (f) => this.handlePtyChunk(f),
     };
     handlers[frame.kind]?.(frame);
   }
@@ -234,5 +243,9 @@ export class ClefClient {
     if (!waiter) return;
     this.blobWaiters.delete(chunk.id);
     waiter(chunk.bytes);
+  }
+
+  private handlePtyChunk(frame: DecodedBinaryFrame): void {
+    this.callbacks.onPtyChunk?.(decodeBinaryChunk(frame.payload));
   }
 }

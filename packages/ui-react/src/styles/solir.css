@@ -14,7 +14,7 @@
 
   /* Pure Sans-Serif (Inter / SF Pro / PingFang SC) + Mono tabular-nums */
   --font-sans:
-    "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC",
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "PingFang SC",
     "Hiragino Sans GB", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, monospace;
 
@@ -46,6 +46,9 @@
   --ink-subtle: #857d73;
   --ok: #266b49;
   --warn: #b45309;
+  --diff-add-bg: rgba(38, 107, 73, 0.11);
+  --diff-del-bg: rgba(196, 50, 37, 0.1);
+  --diff-hunk-bg: rgba(22, 21, 19, 0.055);
   --radius: 0.75rem;
   --brand-badge-bg: linear-gradient(180deg, #fcfbf8 0%, #eae4da 100%);
   --brand-badge-border: rgba(22, 21, 19, 0.12);
@@ -88,6 +91,9 @@
     --ink-subtle: #6e6e73;
     --ok: #34d399;
     --warn: #f59e0b;
+    --diff-add-bg: rgba(52, 211, 153, 0.12);
+    --diff-del-bg: rgba(239, 68, 68, 0.14);
+    --diff-hunk-bg: rgba(255, 255, 255, 0.06);
     --brand-badge-bg: linear-gradient(180deg, #242428 0%, #121214 100%);
     --brand-badge-border: rgba(255, 255, 255, 0.15);
     --brand-badge-fg: #f4f4f6;
@@ -125,6 +131,9 @@
   --ink-subtle: #6e6e73;
   --ok: #34d399;
   --warn: #f59e0b;
+  --diff-add-bg: rgba(52, 211, 153, 0.12);
+  --diff-del-bg: rgba(239, 68, 68, 0.14);
+  --diff-hunk-bg: rgba(255, 255, 255, 0.06);
   --brand-badge-bg: linear-gradient(180deg, #242428 0%, #121214 100%);
   --brand-badge-border: rgba(255, 255, 255, 0.15);
   --brand-badge-fg: #f4f4f6;
@@ -288,4 +297,112 @@
 
 .solir-thin-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--ink-subtle);
+}
+
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  ),
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  body,
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  #root {
+  background-color: transparent;
+}
+
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-rail-surface {
+  background-color: color-mix(in srgb, var(--sidebar) 70%, transparent);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  border-color: color-mix(in srgb, var(--border-strong) 65%, transparent);
+}
+
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-macos-sidebar-drag-strip {
+  -webkit-app-region: drag;
+  padding-left: 78px;
+}
+
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-macos-topbar-safe {
+  -webkit-app-region: drag;
+  border-bottom-color: color-mix(in srgb, var(--border-strong) 55%, transparent);
+}
+
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-macos-sidebar-drag-strip
+  button,
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-macos-sidebar-drag-strip
+  a,
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-macos-topbar-safe
+  button,
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-macos-topbar-safe
+  a,
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-macos-topbar-safe
+  input,
+html[data-solir-host="electron"][data-solir-platform="macos"]:not(
+    [data-solir-native-chrome="macos"]
+  )
+  .solir-macos-topbar-safe
+  [role="tab"] {
+  -webkit-app-region: no-drag;
+}
+
+html[data-solir-native-chrome="macos"],
+html[data-solir-native-chrome="macos"] body {
+  background-color: var(--background);
+  overflow: hidden;
+}
+
+html[data-solir-native-chrome="macos"] #root {
+  position: fixed;
+  left: var(--solir-detail-x, 0px);
+  top: var(--solir-detail-y, 0px);
+  width: var(--solir-detail-w, 100vw);
+  height: var(--solir-detail-h, 100vh);
+  background-color: var(--background);
+  overflow: hidden;
+}
+
+html[data-solir-native-chrome="macos"] #root > div {
+  height: 100%;
+}
+
+html[data-solir-native-chrome="macos"] [data-slot="dialog-overlay"] {
+  left: var(--solir-detail-x, 0px);
+  top: var(--solir-detail-y, 0px);
+  width: var(--solir-detail-w, 100vw);
+  height: var(--solir-detail-h, 100vh);
+  right: auto;
+  bottom: auto;
+}
+
+html[data-solir-native-chrome="macos"] [data-slot="dialog-content"]:not(.left-0):not(.right-0) {
+  left: calc(var(--solir-detail-x, 0px) + var(--solir-detail-w, 100vw) / 2);
+  top: calc(var(--solir-detail-y, 0px) + var(--solir-detail-h, 100vh) / 2);
+  max-width: min(32rem, calc(var(--solir-detail-w, 100vw) - 2rem));
 }

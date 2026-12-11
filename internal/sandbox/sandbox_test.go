@@ -184,6 +184,45 @@ func TestImportHostAuthCopiesWithoutMutatingHost(t *testing.T) {
 	}
 }
 
+func TestValidatePublicURLAndEnvUnset(t *testing.T) {
+	blocked := []string{
+		"http://127.0.0.1:8080/v1",
+		"http://localhost:8080/v1",
+		"http://[::1]:8080/v1",
+		"http://10.0.0.1/v1",
+		"http://172.16.0.1/v1",
+		"http://192.168.1.1/v1",
+		"http://169.254.169.254/latest/meta-data",
+		"http://100.64.0.1/v1",
+		"http://metadata.google.internal/v1",
+		"https://user:pass@api.example.com/v1",
+	}
+	for _, raw := range blocked {
+		if err := ValidatePublicURL(raw); err == nil {
+			t.Fatalf("expected SSRF URL %q to be rejected", raw)
+		}
+	}
+	if err := ValidatePublicURL("https://api.example.com/v1"); err != nil {
+		t.Fatalf("expected public URL to pass, got %v", err)
+	}
+
+	t.Setenv("SOLIR_TEST_SHOULD_UNSET", "leaked-value")
+	layout, err := NewLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := buildSandboxEnv(ExecSpec{
+		Layout:   layout,
+		EnvUnset: []string{"SOLIR_TEST_SHOULD_UNSET"},
+		Env:      map[string]string{"SOLIR_TEST_KEPT": "ok"},
+	}, layout.ProfileHome("default"), layout.Root, layout.Root)
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "SOLIR_TEST_SHOULD_UNSET=") {
+			t.Fatalf("expected SOLIR_TEST_SHOULD_UNSET to be stripped, found %q", entry)
+		}
+	}
+}
+
 func FuzzValidateGrantPath(f *testing.F) {
 	f.Add("/tmp/workspace", "/Users/alice")
 	f.Add("/Users/alice/.ssh", "/Users/alice")

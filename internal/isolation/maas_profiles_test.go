@@ -12,9 +12,8 @@ import (
 func TestPrepareCLIMaaSBinding_ZeroIntrusionAndSecrets(t *testing.T) {
 	tmpRoot := t.TempDir()
 	fakeUserHome := filepath.Join(tmpRoot, "user-home")
-	solirHome := filepath.Join(tmpRoot, "solir-home")
+	sandboxRoot := filepath.Join(tmpRoot, "sandbox-root")
 
-	// Lock down user-global CLI homes as read-only (0555) to verify INV-12.
 	for _, dir := range []string{".codex", ".claude", ".pi", ".dsh"} {
 		full := filepath.Join(fakeUserHome, dir)
 		if err := os.MkdirAll(full, 0o755); err != nil {
@@ -35,7 +34,7 @@ func TestPrepareCLIMaaSBinding_ZeroIntrusionAndSecrets(t *testing.T) {
 
 	for _, cli := range []string{"codex", "claude", "pi", "dsh"} {
 		b, err := PrepareCLIMaaSBinding(MaaSBindingSpec{
-			SolirHome:     solirHome,
+			SandboxRoot:   sandboxRoot,
 			CLI:           cli,
 			Mode:          "maas",
 			ProviderID:    "prov-apigo",
@@ -49,8 +48,8 @@ func TestPrepareCLIMaaSBinding_ZeroIntrusionAndSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PrepareCLIMaaSBinding(%s) failed: %v", cli, err)
 		}
-		if !strings.HasPrefix(b.HomeDir, solirHome) {
-			t.Fatalf("cli %s home %s escaped solirHome %s", cli, b.HomeDir, solirHome)
+		if !strings.HasPrefix(b.HomeDir, filepath.Join(sandboxRoot, "maas-homes")) {
+			t.Fatalf("cli %s home %s escaped sandboxRoot %s", cli, b.HomeDir, sandboxRoot)
 		}
 		raw, rErr := os.ReadFile(b.ConfigPath)
 		if rErr != nil {
@@ -60,14 +59,20 @@ func TestPrepareCLIMaaSBinding_ZeroIntrusionAndSecrets(t *testing.T) {
 		if strings.Contains(text, secretKey) {
 			t.Fatalf("secret leaked into disk config for %s (%s)", cli, b.ConfigPath)
 		}
+		if strings.Contains(strings.ToLower(text), "skybot") {
+			t.Fatalf("legacy skybot branding found in %s config:\n%s", cli, text)
+		}
 
 		switch cli {
 		case "codex":
-			if !strings.Contains(text, `wire_api = "responses"`) || !strings.Contains(text, `base_url = "https://maas.apigo.ai/v1"`) {
+			if !strings.Contains(text, `wire_api = "responses"`) || !strings.Contains(text, `base_url = "https://maas.apigo.ai/v1"`) || !strings.Contains(text, `model_provider = "solir_maas"`) {
 				t.Fatalf("unexpected codex config.toml:\n%s", text)
 			}
-			if b.EnvOverlay["CODEX_HOME"] != b.HomeDir || b.EnvOverlay["SKYBOT_MAAS_API_KEY"] != secretKey {
+			if b.EnvOverlay["CODEX_HOME"] != b.HomeDir || b.EnvOverlay["SOLIR_MAAS_API_KEY"] != secretKey {
 				t.Fatalf("unexpected codex env overlay: %+v", b.EnvOverlay)
+			}
+			if !slices.Contains(b.EnvUnset, "OPENAI_API_KEY") || !slices.Contains(b.EnvUnset, "OPENAI_BASE_URL") {
+				t.Fatalf("unexpected codex EnvUnset: %v", b.EnvUnset)
 			}
 		case "claude":
 			if !slices.Equal(b.CLIArgs, []string{"--settings", b.ConfigPath}) {
@@ -91,8 +96,8 @@ func TestPrepareCLIMaaSBinding_ZeroIntrusionAndSecrets(t *testing.T) {
 			if uErr := json.Unmarshal(raw, &parsed); uErr != nil {
 				t.Fatalf("unmarshal pi models.json: %v", uErr)
 			}
-			prov, ok := parsed.Providers["skybot-maas"]
-			if !ok || prov.APIKey != "$SKYBOT_MAAS_API_KEY" || len(prov.Models) != 3 {
+			prov, ok := parsed.Providers["solir-maas"]
+			if !ok || prov.APIKey != "$SOLIR_MAAS_API_KEY" || len(prov.Models) != 3 {
 				t.Fatalf("unexpected pi models.json: %s", text)
 			}
 			if prov.Models[1].API != "anthropic-messages" || prov.Models[1].BaseURL != "https://maas.apigo.ai" {
@@ -102,18 +107,20 @@ func TestPrepareCLIMaaSBinding_ZeroIntrusionAndSecrets(t *testing.T) {
 			if !slices.Equal(b.CLIArgs, []string{"--patch", b.ConfigPath}) {
 				t.Fatalf("unexpected dsh args: %v", b.CLIArgs)
 			}
-			if !strings.Contains(text, `baseURL: "https://maas.apigo.ai"`) || !strings.Contains(text, `apiKeyEnv: "SKYBOT_MAAS_API_KEY"`) {
+			if !strings.Contains(text, `baseURL: "https://maas.apigo.ai"`) || !strings.Contains(text, `apiKeyEnv: "SOLIR_MAAS_API_KEY"`) {
 				t.Fatalf("unexpected dsh patch yaml:\n%s", text)
+			}
+			if !slices.Contains(b.EnvUnset, "DEEPSEEK_API_KEY") {
+				t.Fatalf("unexpected dsh EnvUnset: %v", b.EnvUnset)
 			}
 		}
 	}
 
-	// Native mode writes nothing and returns unset cleanup vars.
 	nat, err := PrepareCLIMaaSBinding(MaaSBindingSpec{CLI: "codex", Mode: "native"})
 	if err != nil {
 		t.Fatalf("native binding failed: %v", err)
 	}
-	if !slices.Contains(nat.EnvUnset, "CODEX_HOME") || !slices.Contains(nat.EnvUnset, "OPENAI_BASE_URL") {
+	if !slices.Contains(nat.EnvUnset, "CODEX_HOME") || !slices.Contains(nat.EnvUnset, "OPENAI_BASE_URL") || !slices.Contains(nat.EnvUnset, "SOLIR_MAAS_API_KEY") {
 		t.Fatalf("native codex EnvUnset missing expected keys: %v", nat.EnvUnset)
 	}
 }

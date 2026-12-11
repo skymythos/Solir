@@ -24,13 +24,13 @@ func (g *Gateway) registerMaasHandlers() {
 
 func maskAPIKeyPreview(key string) string {
 	trimmed := strings.TrimSpace(key)
-	if len(trimmed) <= 8 {
-		if trimmed == "" {
-			return ""
-		}
-		return "••••"
+	if trimmed == "" {
+		return ""
 	}
-	return trimmed[:4] + "••••" + trimmed[len(trimmed)-4:]
+	if len(trimmed) <= 8 {
+		return "****"
+	}
+	return trimmed[:4] + "****" + trimmed[len(trimmed)-4:]
 }
 
 func toEffortListMap(src map[string][]string) map[string]*clefpb.EffortList {
@@ -61,7 +61,8 @@ func (g *Gateway) maasStatePB() *clefpb.MaasState {
 	sort.Strings(provIDs)
 	pbProvs := make([]*clefpb.MaasProvider, 0, len(provIDs))
 	for _, id := range provIDs {
-		pbProvs = append(pbProvs, convertMaasProviderPB(g.maasProviders[id], g.maasAPIKeys[id] != ""))
+		key := g.resolveMaasAPIKey(id)
+		pbProvs = append(pbProvs, convertMaasProviderPB(g.maasProviders[id], key))
 	}
 	routing := make(map[string]*clefpb.MaasCliRouting, len(g.maasRouting))
 	for cli, cfg := range g.maasRouting {
@@ -77,7 +78,7 @@ func (g *Gateway) maasStatePB() *clefpb.MaasState {
 	return &clefpb.MaasState{Providers: pbProvs, CliRouting: routing}
 }
 
-func convertMaasProviderPB(p *maas.MaasProvider, hasKey bool) *clefpb.MaasProvider {
+func convertMaasProviderPB(p *maas.MaasProvider, runtimeKey string) *clefpb.MaasProvider {
 	models := make([]*clefpb.MaasModel, 0, len(p.Models))
 	for _, m := range p.Models {
 		models = append(models, &clefpb.MaasModel{
@@ -90,8 +91,8 @@ func convertMaasProviderPB(p *maas.MaasProvider, hasKey bool) *clefpb.MaasProvid
 		syncedAt = p.LastSyncedAt.UTC().Format(time.RFC3339)
 	}
 	return &clefpb.MaasProvider{
-		Id: p.ID, Name: p.Name, BaseUrl: p.BaseURL, ApiKeyPreview: p.MaskedAPIKey,
-		HasApiKey: hasKey, ConnectorType: p.ConnectorType, GatewayKind: p.GatewayKind,
+		Id: p.ID, Name: p.Name, BaseUrl: p.BaseURL, ApiKeyPreview: maskAPIKeyPreview(runtimeKey),
+		HasApiKey: runtimeKey != "", ConnectorType: p.ConnectorType, GatewayKind: p.GatewayKind,
 		Enabled: p.Enabled, Models: models, CliAssignments: toEffortListMap(p.CLIAssignments),
 		ModelProtocols: p.ModelProtocols, LastSyncedAt: syncedAt, LastError: p.LastSyncError,
 	}
@@ -136,22 +137,24 @@ func (g *Gateway) upsertProviderRecord(in *clefpb.UpsertMaasProviderRequest, id,
 	existing.GatewayKind = fallbackStr(in.GetGatewayKind(), "auto")
 	existing.Enabled = in.GetEnabled() || existing.CreatedAt.Equal(now)
 	existing.UpdatedAt = now
-	if k := strings.TrimSpace(in.GetApiKey()); k != "" {
-		g.maasAPIKeys[id] = k
-		existing.MaskedAPIKey = maskAPIKeyPreview(k)
-	}
+	existing.MaskedAPIKey = ""
 	g.maasProviders[id] = existing
 }
 
 func (g *Gateway) syncProviderModels(ctx context.Context, id string, reset bool) {
 	g.stateMu.RLock()
 	prov := g.maasProviders[id]
-	key := g.maasAPIKeys[id]
 	g.stateMu.RUnlock()
 	if prov == nil {
 		return
 	}
-	detected, models, err := maas.FetchModels(ctx, nil, prov.BaseURL, key, prov.GatewayKind)
+	client := g.proxy.HTTPClient(15 * time.Second)
+	if client == nil {
+		g.recordMaasSyncError(prov, "network proxy unavailable")
+		return
+	}
+	key := g.resolveMaasAPIKey(id)
+	detected, models, err := maas.FetchModels(ctx, client, prov.BaseURL, key, prov.GatewayKind)
 	now := time.Now().UTC()
 	g.stateMu.Lock()
 	defer g.stateMu.Unlock()
@@ -167,6 +170,12 @@ func (g *Gateway) syncProviderModels(ctx context.Context, id string, reset bool)
 		maas.BuildAutoAssignments(detected, models, prov.CLIAssignments, !reset),
 		models,
 	)
+}
+
+func (g *Gateway) recordMaasSyncError(prov *maas.MaasProvider, msg string) {
+	g.stateMu.Lock()
+	prov.LastSyncError = msg
+	g.stateMu.Unlock()
 }
 
 func (g *Gateway) opMaasSyncProvider(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -218,13 +227,13 @@ func (g *Gateway) opMaasDeleteProvider(_ context.Context, _ *peerConn, req *clef
 	pid := strings.TrimSpace(in.GetProviderId())
 	g.stateMu.Lock()
 	delete(g.maasProviders, pid)
-	delete(g.maasAPIKeys, pid)
 	for cli, cfg := range g.maasRouting {
 		if cfg.ProviderID == pid {
 			g.maasRouting[cli] = maas.CLIRoutingConfig{Mode: "native"}
 		}
 	}
 	g.stateMu.Unlock()
+	g.secrets.Apply(nil, []string{MaasSecretKey(pid)})
 	g.savePersistedState()
 	g.refreshScrubberSecrets()
 	return g.maasStatePB(), nil

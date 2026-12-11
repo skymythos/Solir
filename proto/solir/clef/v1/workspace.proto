@@ -163,7 +163,7 @@ message UpsertMaasProviderRequest {
   string id = 1;
   string name = 2;
   string base_url = 3;
-  string api_key = 4;
+  reserved 4;
   string connector_type = 5;
   string gateway_kind = 6;
   bool enabled = 7;
@@ -331,6 +331,148 @@ message P2PStatus {
   string node_id = 8;
 }
 
+message WorkspaceTab {
+  string id = 1;
+  string kind = 2;
+  string title = 3;
+  string target_id = 4;
+  string project_id = 5;
+  string session_id = 6;
+  bool pinned = 7;
+  int32 order = 8;
+  bool is_preview = 9;
+  string opener_tab_id = 10;
+}
+
+message WorkspaceTabsState {
+  repeated WorkspaceTab tabs = 1;
+  string active_tab_id = 2;
+  string layout_mode = 3;
+}
+
+message UpsertWorkspaceTabRequest {
+  WorkspaceTab tab = 1;
+  bool activate = 2;
+  string layout_mode = 3;
+}
+
+message CloseWorkspaceTabRequest {
+  string tab_id = 1;
+}
+
+message SelectWorkspaceTabRequest {
+  string tab_id = 1;
+  string layout_mode = 2;
+}
+
+message ReorderWorkspaceTabsRequest {
+  repeated string tab_ids = 1;
+}
+
+enum PtyProfile {
+  PTY_PROFILE_UNSPECIFIED = 0;
+  PTY_PROFILE_SANDBOXED = 1;
+  PTY_PROFILE_HOST_SHELL = 2;
+}
+
+message PtySessionInfo {
+  string session_id = 1;
+  string project_id = 2;
+  string cwd = 3;
+  PtyProfile profile = 4;
+  uint32 cols = 5;
+  uint32 rows = 6;
+  bool running = 7;
+  bool sandbox_auto_allow = 8;
+  int64 created_at_ms = 9;
+}
+
+message PtyListRequest {
+  string project_id = 1;
+}
+
+message PtyListResponse {
+  repeated PtySessionInfo sessions = 1;
+}
+
+message PtySpawnRequest {
+  string session_id = 1;
+  string project_id = 2;
+  string cwd = 3;
+  PtyProfile profile = 4;
+  uint32 cols = 5;
+  uint32 rows = 6;
+  string shell = 7;
+  repeated string args = 8;
+}
+
+message PtySpawnResponse {
+  PtySessionInfo session = 1;
+}
+
+message PtyResizeRequest {
+  string session_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+}
+
+message PtyResizeResponse {
+  PtySessionInfo session = 1;
+}
+
+message PtyKillRequest {
+  string session_id = 1;
+}
+
+message PtyKillResponse {
+  string session_id = 1;
+  bool killed = 2;
+}
+
+message WorktreeInfo {
+  string id = 1;
+  string project_id = 2;
+  string path = 3;
+  string branch = 4;
+  string head_sha = 5;
+  bool is_main = 6;
+  bool dirty = 7;
+}
+
+message WorktreeListRequest {
+  string project_id = 1;
+}
+
+message WorktreeListResponse {
+  string project_id = 1;
+  repeated WorktreeInfo worktrees = 2;
+}
+
+message WorktreeCreateRequest {
+  string project_id = 1;
+  string name = 2;
+  string branch = 3;
+  string base_ref = 4;
+}
+
+message WorktreeCreateResponse {
+  WorktreeInfo worktree = 1;
+}
+
+message WorktreeDeleteRequest {
+  string project_id = 1;
+  string worktree_id = 2;
+  string path = 3;
+  bool force = 4;
+}
+
+message WorktreeDeleteResponse {
+  string project_id = 1;
+  string worktree_id = 2;
+  string path = 3;
+  bool deleted = 4;
+}
+
 message BootstrapRequest {}
 
 message BootstrapResponse {
@@ -350,4 +492,8 @@ message BootstrapResponse {
   repeated SkillInfo skills = 14;
   repeated McpServerInfo mcp_servers = 15;
   MaasState maas = 16;
+  repeated WorkspaceTab workspace_tabs = 17;
+  string active_workspace_tab_id = 18;
+  map<int32, int64> topic_seqs = 19;
+  string workspace_layout_mode = 20;
 }

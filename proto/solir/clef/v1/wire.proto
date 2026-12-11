@@ -78,6 +78,15 @@ enum SyncDeltaOp {
   SYNC_DELTA_OP_TOOL_LOG = 11;
   SYNC_DELTA_OP_TOOL_UPDATED = 12;
   SYNC_DELTA_OP_LOCALE_UPDATED = 13;
+  SYNC_DELTA_OP_REPLAY_COMPLETE = 14;
+  SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED = 15;
+}
+
+message ReplayCompletePayload {
+  SyncTopic topic = 1;
+  int64 epoch = 2;
+  int64 last_seq = 3;
+  int32 replayed_count = 4;
 }
 
 message SyncDelta {

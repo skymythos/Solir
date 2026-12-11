@@ -10,6 +10,8 @@ import {
   reqStrArray,
   type RawIntentObject as Obj,
 } from "./externalFields";
+import { EXTERNAL_ADE_PARSERS, type AdeIntentKind } from "./externalAde";
+import { EXTERNAL_PTY_BROWSER_PARSERS, type PtyBrowserIntentKind } from "./externalPtyBrowser";
 import type { MaasAppIntent } from "./maasTypes";
 import { parseSettingsSection } from "./parse";
 import type { AppIntent } from "./types";
@@ -72,7 +74,9 @@ export type ExtraIntentKind =
   | "project.removeDraftDir"
   | "project.pickDirectory"
   | "project.select"
-  | MaasAppIntent["kind"];
+  | MaasAppIntent["kind"]
+  | PtyBrowserIntentKind
+  | AdeIntentKind;
 
 export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) => AppIntent>> = {
   "session.create": (o) => ({
@@ -143,7 +147,6 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     id: optStr(o, "id", "maas.upsertProvider"),
     name: reqStr(o, "name", "maas.upsertProvider"),
     baseUrl: reqStr(o, "baseUrl", "maas.upsertProvider"),
-    apiKey: optStr(o, "apiKey", "maas.upsertProvider"),
     connectorType: optOneOf(o, "connectorType", CONNECTORS),
     gatewayKind: optOneOf(o, "gatewayKind", GATEWAY_KINDS),
     enabled: optBool(o, "enabled", "maas.upsertProvider"),
@@ -176,6 +179,8 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     providerId: optStr(o, "providerId", "maas.setCliRouting"),
     defaultModel: optStr(o, "defaultModel", "maas.setCliRouting"),
   }),
+  ...EXTERNAL_PTY_BROWSER_PARSERS,
+  ...EXTERNAL_ADE_PARSERS,
 };
 
 export function parseChatSendExtra(o: Obj): AppIntent {

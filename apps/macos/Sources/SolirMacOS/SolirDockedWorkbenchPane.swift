@@ -994,7 +994,7 @@ struct SolirDockedWorkbenchPane: View {
                         Button {
                             registry.dispatchIntent(["kind": "workspace.refreshDiff"])
                         } label: {
-                            Label(registry.t("Refresh", "刷新"), systemImage: "arrow.clockwise")
+                            Label(registry.i18n.t(.workbenchRefreshDiff), systemImage: "arrow.clockwise")
                                 .font(.system(size: 10.5, weight: .medium))
                         }
                         .buttonStyle(.bordered)
@@ -1003,7 +1003,7 @@ struct SolirDockedWorkbenchPane: View {
                         Spacer(minLength: 4)
 
                         if isWorktree, let sess = activeSession {
-                            Button(registry.t("Merge", "合并")) {
+                            Button(registry.i18n.t(.workbenchMergeToMain)) {
                                 registry.dispatchIntent([
                                     "kind": "session.merge",
                                     "sessionId": sess.id,
@@ -1013,7 +1013,7 @@ struct SolirDockedWorkbenchPane: View {
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
 
-                            Button(registry.t("Merge & Close", "合并并关闭")) {
+                            Button(registry.i18n.t(.workbenchMergeAndArchive)) {
                                 registry.dispatchIntent([
                                     "kind": "session.merge",
                                     "sessionId": sess.id,
@@ -1473,14 +1473,14 @@ struct SolirDockedWorkbenchPane: View {
                         )
 
                         HStack(spacing: 8) {
-                            Button(registry.t("Open Thread Chat", "打开线程对话")) {
+                            Button(registry.i18n.t(.sidebarOpenThreadChat)) {
                                 registry.dispatchIntent(["kind": "session.select", "sessionId": th.id])
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
 
                             if !th.branch.isEmpty && th.branch != "direct" {
-                                Button(registry.t("Merge to Main", "合并到主分支")) {
+                                Button(registry.i18n.t(.sidebarMergeThread)) {
                                     registry.dispatchIntent([
                                         "kind": "session.merge",
                                         "sessionId": th.id,

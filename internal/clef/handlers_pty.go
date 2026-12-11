@@ -1,0 +1,202 @@
+package clef
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/SkyMythos-ai/skybot/internal/bus"
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+)
+
+func (g *Gateway) registerPTYHandlers() {
+	g.handlers[clefpb.ClefOp_CLEF_OP_PTY_LIST] = g.opPtyList
+	g.handlers[clefpb.ClefOp_CLEF_OP_PTY_SPAWN] = g.opPtySpawn
+	g.handlers[clefpb.ClefOp_CLEF_OP_PTY_RESIZE] = g.opPtyResize
+	g.handlers[clefpb.ClefOp_CLEF_OP_PTY_KILL] = g.opPtyKill
+}
+
+func (g *Gateway) PTYAgentView() *sandbox.AgentPTYView {
+	if g.pty == nil {
+		return nil
+	}
+	return g.pty.AgentView()
+}
+
+func (g *Gateway) opPtyList(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.PtyListRequest
+	if len(req.GetPayload()) > 0 {
+		if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+			return nil, err
+		}
+	}
+	if g.pty == nil {
+		return &clefpb.PtyListResponse{}, nil
+	}
+	sessions := g.listPTYSessionsForPeer(conn, in.GetProjectId())
+	out := make([]*clefpb.PtySessionInfo, 0, len(sessions))
+	for _, info := range sessions {
+		out = append(out, ptySessionInfoToPB(info))
+	}
+	return &clefpb.PtyListResponse{Sessions: out}, nil
+}
+
+func (g *Gateway) listPTYSessionsForPeer(conn *peerConn, projectID string) []sandbox.PtySessionInfo {
+	if conn != nil && isLocalIPCTransport(conn.peer.Transport) {
+		return g.pty.ListAllLocal(projectID)
+	}
+	return g.pty.ListForPairedPeer(projectID)
+}
+
+func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "spawning interactive pty sessions requires local native host"); err != nil {
+		return nil, err
+	}
+	var in clefpb.PtySpawnRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.pty == nil {
+		return nil, fmt.Errorf("pty manager unavailable")
+	}
+	cwd := strings.TrimSpace(in.GetCwd())
+	if cwd == "" && strings.TrimSpace(in.GetProjectId()) != "" {
+		cwd = g.ProjectDir(strings.TrimSpace(in.GetProjectId()))
+	}
+	info, err := g.pty.Spawn(ctx, sandbox.PtySpawnInput{
+		SessionID: in.GetSessionId(),
+		ProjectID: in.GetProjectId(),
+		Cwd:       cwd,
+		Profile:   ptyProfileFromPB(in.GetProfile()),
+		Cols:      sandbox.ClampPTYDimension(in.GetCols(), 80),
+		Rows:      sandbox.ClampPTYDimension(in.GetRows(), 24),
+		Shell:     in.GetShell(),
+		Args:      in.GetArgs(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.PtySpawnResponse{Session: ptySessionInfoToPB(info)}, nil
+}
+
+func (g *Gateway) opPtyResize(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "resizing interactive pty sessions requires local native host"); err != nil {
+		return nil, err
+	}
+	var in clefpb.PtyResizeRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.pty == nil {
+		return nil, fmt.Errorf("pty manager unavailable")
+	}
+	info, err := g.pty.Resize(
+		in.GetSessionId(),
+		sandbox.ClampPTYDimension(in.GetCols(), 80),
+		sandbox.ClampPTYDimension(in.GetRows(), 24),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.PtyResizeResponse{Session: ptySessionInfoToPB(info)}, nil
+}
+
+func (g *Gateway) opPtyKill(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "killing interactive pty sessions requires local native host"); err != nil {
+		return nil, err
+	}
+	var in clefpb.PtyKillRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.pty == nil {
+		return nil, fmt.Errorf("pty manager unavailable")
+	}
+	killed, err := g.pty.Kill(in.GetSessionId())
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.PtyKillResponse{
+		SessionId: in.GetSessionId(),
+		Killed:    killed,
+	}, nil
+}
+
+func (g *Gateway) handleInboundPTYChunk(conn *peerConn, payload []byte) {
+	if conn == nil || !isLocalIPCTransport(conn.peer.Transport) {
+		slog.Debug("rejected non-local inbound pty chunk", "transport", peerTransportOf(conn))
+		return
+	}
+	if g.pty == nil {
+		return
+	}
+	sessionID, data, err := bus.DecodeBinaryChunk(payload)
+	if err != nil {
+		slog.Debug("invalid inbound pty chunk", "err", err)
+		return
+	}
+	if err := g.pty.Write(sessionID, data); err != nil {
+		slog.Debug("pty stdin write failed", "sessionId", sessionID, "err", err)
+	}
+}
+
+func (g *Gateway) handlePTYOutput(sessionID string, profile sandbox.PtyProfile, chunk []byte) {
+	if len(chunk) == 0 {
+		return
+	}
+	framePayload, err := bus.EncodeBinaryChunk(sessionID, chunk)
+	if err != nil {
+		slog.Debug("encode pty chunk failed", "sessionId", sessionID, "err", err)
+		return
+	}
+	for _, p := range g.snapshotPeers() {
+		if !peerCanReceivePTYOutput(p.peer, profile) {
+			continue
+		}
+		g.trySendFrame(p, bus.FrameKindPTYChunk, framePayload)
+	}
+}
+
+func peerCanReceivePTYOutput(peer PeerContext, profile sandbox.PtyProfile) bool {
+	if isLocalIPCTransport(peer.Transport) {
+		return true
+	}
+	if profile == sandbox.PtyProfileHostShell {
+		return false
+	}
+	return peer.Transport == "iroh-p2p" && peer.DevicePubKeyHex != ""
+}
+
+func (g *Gateway) snapshotPeers() []*peerConn {
+	g.peersMu.RLock()
+	defer g.peersMu.RUnlock()
+	out := make([]*peerConn, 0, len(g.peers))
+	for p := range g.peers {
+		out = append(out, p)
+	}
+	return out
+}
+
+func requireLocalIPCPeer(conn *peerConn, detail string) error {
+	if conn != nil && isLocalIPCTransport(conn.peer.Transport) {
+		return nil
+	}
+	return &RemoteRPCError{
+		Code:    clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED,
+		Reason:  "ERR_NATIVE_HOST_REQUIRED",
+		Domain:  DomainClef,
+		I18NKey: "err.native_host_required",
+		Detail:  detail,
+	}
+}
+
+func peerTransportOf(conn *peerConn) string {
+	if conn == nil {
+		return ""
+	}
+	return conn.peer.Transport
+}

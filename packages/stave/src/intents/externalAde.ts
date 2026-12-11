@@ -1,0 +1,150 @@
+import type { WorkspaceLayoutMode } from "@solir/protocol";
+import { parseAdeMode, parsePinnedDestination, type PinnedDestinationId } from "../state/store";
+import type { AdeAppIntent, WorkspaceTabInput } from "./adeTypes";
+import {
+  failExternalField as fail,
+  optBool,
+  optOneOf,
+  optStr,
+  reqBool,
+  reqOneOf,
+  reqStr,
+  reqStrArray,
+  type RawIntentObject as Obj,
+} from "./externalFields";
+import type { AppIntent } from "./types";
+
+const LAYOUT_MODES: readonly WorkspaceLayoutMode[] = ["chat", "split", "full"];
+const CYCLE_DIRECTIONS: readonly ("prev" | "next")[] = ["prev", "next"];
+
+function reqWorkspaceTab(obj: Obj, kind: string): WorkspaceTabInput {
+  const raw = obj.tab;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    fail(kind, "tab");
+  }
+  const t = raw as Obj;
+  const order = t.order;
+  if (order !== undefined && (typeof order !== "number" || !Number.isFinite(order))) {
+    fail(kind, "tab.order");
+  }
+  let resolvedOrder = 0;
+  if (typeof order === "number") {
+    resolvedOrder = order;
+  }
+  return {
+    id: reqStr(t, "id", kind),
+    kind: reqStr(t, "kind", kind),
+    title: reqStr(t, "title", kind),
+    targetId: optStr(t, "targetId", kind),
+    projectId: optStr(t, "projectId", kind),
+    sessionId: optStr(t, "sessionId", kind),
+    pinned: optBool(t, "pinned", kind),
+    order: resolvedOrder,
+    isPreview: optBool(t, "isPreview", kind),
+    openerTabId: optStr(t, "openerTabId", kind),
+  };
+}
+
+function reqDestinations(obj: Obj, kind: string): readonly PinnedDestinationId[] {
+  const raw = reqStrArray(obj, "destinations", kind);
+  const out: PinnedDestinationId[] = [];
+  for (const item of raw) {
+    const parsed = parsePinnedDestination(item);
+    if (!parsed) fail(kind, "destinations");
+    out.push(parsed);
+  }
+  return out;
+}
+
+export type AdeIntentKind = AdeAppIntent["kind"];
+
+export const EXTERNAL_ADE_PARSERS: Readonly<Record<AdeIntentKind, (o: Obj) => AppIntent>> = {
+  "workspaceTab.upsert": (o) => ({
+    kind: "workspaceTab.upsert",
+    tab: reqWorkspaceTab(o, "workspaceTab.upsert"),
+    activate: optBool(o, "activate", "workspaceTab.upsert"),
+    layoutMode: optOneOf(o, "layoutMode", LAYOUT_MODES),
+  }),
+  "workspaceTab.close": (o) => ({
+    kind: "workspaceTab.close",
+    tabId: reqStr(o, "tabId", "workspaceTab.close"),
+  }),
+  "workspaceTab.select": (o) => ({
+    kind: "workspaceTab.select",
+    tabId: reqStr(o, "tabId", "workspaceTab.select"),
+    layoutMode: optOneOf(o, "layoutMode", LAYOUT_MODES),
+  }),
+  "workspaceTab.reorder": (o) => ({
+    kind: "workspaceTab.reorder",
+    tabIds: reqStrArray(o, "tabIds", "workspaceTab.reorder"),
+  }),
+  "workspaceTab.promote": (o) => ({
+    kind: "workspaceTab.promote",
+    tabId: reqStr(o, "tabId", "workspaceTab.promote"),
+  }),
+  "workspaceTab.undoClose": () => ({ kind: "workspaceTab.undoClose" }),
+  "workspaceTab.cycleFocus": (o) => ({
+    kind: "workspaceTab.cycleFocus",
+    direction: reqOneOf(o, "direction", CYCLE_DIRECTIONS),
+  }),
+  "workspace.setLayoutMode": (o) => ({
+    kind: "workspace.setLayoutMode",
+    mode: reqOneOf(o, "mode", LAYOUT_MODES),
+  }),
+  "workspace.cycleLayoutMode": () => ({ kind: "workspace.cycleLayoutMode" }),
+  "workspace.setFullComposerCollapsed": (o) => ({
+    kind: "workspace.setFullComposerCollapsed",
+    collapsed: reqBool(o, "collapsed", "workspace.setFullComposerCollapsed"),
+  }),
+  "ade.setMode": (o) => {
+    const mode = parseAdeMode(o.mode);
+    if (!mode) fail("ade.setMode", "mode");
+    return { kind: "ade.setMode", mode };
+  },
+  "ade.selectDestination": (o) => {
+    const destination = parsePinnedDestination(o.destination);
+    if (!destination) fail("ade.selectDestination", "destination");
+    return { kind: "ade.selectDestination", destination };
+  },
+  "ade.setPinnedDestinations": (o) => ({
+    kind: "ade.setPinnedDestinations",
+    destinations: reqDestinations(o, "ade.setPinnedDestinations"),
+  }),
+  "ade.setReviewRailOpen": (o) => ({
+    kind: "ade.setReviewRailOpen",
+    open: reqBool(o, "open", "ade.setReviewRailOpen"),
+  }),
+  "worktree.list": (o) => ({
+    kind: "worktree.list",
+    projectId: reqStr(o, "projectId", "worktree.list"),
+  }),
+  "worktree.create": (o) => ({
+    kind: "worktree.create",
+    projectId: reqStr(o, "projectId", "worktree.create"),
+    name: reqStr(o, "name", "worktree.create"),
+    branch: optStr(o, "branch", "worktree.create"),
+    baseRef: optStr(o, "baseRef", "worktree.create"),
+  }),
+  "worktree.delete": (o) => ({
+    kind: "worktree.delete",
+    projectId: reqStr(o, "projectId", "worktree.delete"),
+    worktreeId: optStr(o, "worktreeId", "worktree.delete"),
+    path: optStr(o, "path", "worktree.delete"),
+    force: optBool(o, "force", "worktree.delete"),
+  }),
+  "worktree.select": (o) => ({
+    kind: "worktree.select",
+    projectId: reqStr(o, "projectId", "worktree.select"),
+    path: reqStr(o, "path", "worktree.select"),
+  }),
+  "project.refreshDiff": (o) => ({
+    kind: "project.refreshDiff",
+    projectId: reqStr(o, "projectId", "project.refreshDiff"),
+    sessionId: optStr(o, "sessionId", "project.refreshDiff"),
+  }),
+  "project.readFile": (o) => ({
+    kind: "project.readFile",
+    projectId: optStr(o, "projectId", "project.readFile"),
+    path: reqStr(o, "path", "project.readFile"),
+  }),
+};

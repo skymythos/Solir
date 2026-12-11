@@ -34,7 +34,7 @@ const (
 	ClefOp_CLEF_OP_SESSION_FORK              ClefOp = 6
 	ClefOp_CLEF_OP_SESSION_SET_ARCHIVED      ClefOp = 7
 	ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT ClefOp = 8
-	ClefOp_CLEF_OP_SESSION_MERGE             ClefOp = 9
+	ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS       ClefOp = 9
 	// Reverse kernel -> client approval & grant RPC
 	ClefOp_CLEF_OP_APPROVAL_REQUEST ClefOp = 10
 	// Sandbox & opt-in host discovery
@@ -62,6 +62,8 @@ const (
 	ClefOp_CLEF_OP_PROJECT_WRITE_FILE   ClefOp = 45
 	ClefOp_CLEF_OP_PROJECT_SET_ARCHIVED ClefOp = 46
 	ClefOp_CLEF_OP_PROJECT_LIST_THREADS ClefOp = 47
+	ClefOp_CLEF_OP_WORKSPACE_TAB_UPSERT ClefOp = 48
+	ClefOp_CLEF_OP_WORKSPACE_TAB_CLOSE  ClefOp = 49
 	// Agent profiles (replaces legacy Employee), automations, browser, blobs, settings
 	ClefOp_CLEF_OP_PROFILES_LIST                ClefOp = 50
 	ClefOp_CLEF_OP_PROFILES_UPSERT              ClefOp = 51
@@ -79,6 +81,16 @@ const (
 	ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED ClefOp = 63
 	ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER      ClefOp = 64
 	ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING      ClefOp = 65
+	ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT      ClefOp = 70
+	ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER     ClefOp = 71
+	ClefOp_CLEF_OP_PTY_LIST                  ClefOp = 72
+	ClefOp_CLEF_OP_PTY_SPAWN                 ClefOp = 73
+	ClefOp_CLEF_OP_PTY_RESIZE                ClefOp = 74
+	ClefOp_CLEF_OP_PTY_KILL                  ClefOp = 75
+	ClefOp_CLEF_OP_WORKTREE_LIST             ClefOp = 76
+	ClefOp_CLEF_OP_WORKTREE_CREATE           ClefOp = 77
+	ClefOp_CLEF_OP_WORKTREE_DELETE           ClefOp = 78
+	ClefOp_CLEF_OP_SESSION_MERGE             ClefOp = 79
 )
 
 // Enum value maps for ClefOp.
@@ -93,7 +105,7 @@ var (
 		6:  "CLEF_OP_SESSION_FORK",
 		7:  "CLEF_OP_SESSION_SET_ARCHIVED",
 		8:  "CLEF_OP_SESSION_UPLOAD_ATTACHMENT",
-		9:  "CLEF_OP_SESSION_MERGE",
+		9:  "CLEF_OP_SESSION_LOAD_BLOCKS",
 		10: "CLEF_OP_APPROVAL_REQUEST",
 		20: "CLEF_OP_SANDBOX_GET",
 		21: "CLEF_OP_SANDBOX_MOVE_ROOT",
@@ -117,6 +129,8 @@ var (
 		45: "CLEF_OP_PROJECT_WRITE_FILE",
 		46: "CLEF_OP_PROJECT_SET_ARCHIVED",
 		47: "CLEF_OP_PROJECT_LIST_THREADS",
+		48: "CLEF_OP_WORKSPACE_TAB_UPSERT",
+		49: "CLEF_OP_WORKSPACE_TAB_CLOSE",
 		50: "CLEF_OP_PROFILES_LIST",
 		51: "CLEF_OP_PROFILES_UPSERT",
 		52: "CLEF_OP_AUTOMATIONS_LIST",
@@ -132,6 +146,16 @@ var (
 		63: "CLEF_OP_MAAS_SET_PROVIDER_ENABLED",
 		64: "CLEF_OP_MAAS_DELETE_PROVIDER",
 		65: "CLEF_OP_MAAS_SET_CLI_ROUTING",
+		70: "CLEF_OP_WORKSPACE_TAB_SELECT",
+		71: "CLEF_OP_WORKSPACE_TAB_REORDER",
+		72: "CLEF_OP_PTY_LIST",
+		73: "CLEF_OP_PTY_SPAWN",
+		74: "CLEF_OP_PTY_RESIZE",
+		75: "CLEF_OP_PTY_KILL",
+		76: "CLEF_OP_WORKTREE_LIST",
+		77: "CLEF_OP_WORKTREE_CREATE",
+		78: "CLEF_OP_WORKTREE_DELETE",
+		79: "CLEF_OP_SESSION_MERGE",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -143,7 +167,7 @@ var (
 		"CLEF_OP_SESSION_FORK":                 6,
 		"CLEF_OP_SESSION_SET_ARCHIVED":         7,
 		"CLEF_OP_SESSION_UPLOAD_ATTACHMENT":    8,
-		"CLEF_OP_SESSION_MERGE":                9,
+		"CLEF_OP_SESSION_LOAD_BLOCKS":          9,
 		"CLEF_OP_APPROVAL_REQUEST":             10,
 		"CLEF_OP_SANDBOX_GET":                  20,
 		"CLEF_OP_SANDBOX_MOVE_ROOT":            21,
@@ -167,6 +191,8 @@ var (
 		"CLEF_OP_PROJECT_WRITE_FILE":           45,
 		"CLEF_OP_PROJECT_SET_ARCHIVED":         46,
 		"CLEF_OP_PROJECT_LIST_THREADS":         47,
+		"CLEF_OP_WORKSPACE_TAB_UPSERT":         48,
+		"CLEF_OP_WORKSPACE_TAB_CLOSE":          49,
 		"CLEF_OP_PROFILES_LIST":                50,
 		"CLEF_OP_PROFILES_UPSERT":              51,
 		"CLEF_OP_AUTOMATIONS_LIST":             52,
@@ -182,6 +208,16 @@ var (
 		"CLEF_OP_MAAS_SET_PROVIDER_ENABLED":    63,
 		"CLEF_OP_MAAS_DELETE_PROVIDER":         64,
 		"CLEF_OP_MAAS_SET_CLI_ROUTING":         65,
+		"CLEF_OP_WORKSPACE_TAB_SELECT":         70,
+		"CLEF_OP_WORKSPACE_TAB_REORDER":        71,
+		"CLEF_OP_PTY_LIST":                     72,
+		"CLEF_OP_PTY_SPAWN":                    73,
+		"CLEF_OP_PTY_RESIZE":                   74,
+		"CLEF_OP_PTY_KILL":                     75,
+		"CLEF_OP_WORKTREE_LIST":                76,
+		"CLEF_OP_WORKTREE_CREATE":              77,
+		"CLEF_OP_WORKTREE_DELETE":              78,
+		"CLEF_OP_SESSION_MERGE":                79,
 	}
 )
 
@@ -222,6 +258,7 @@ const (
 	SyncTopic_SYNC_TOPIC_TOOLS       SyncTopic = 4
 	SyncTopic_SYNC_TOPIC_APPROVALS   SyncTopic = 5
 	SyncTopic_SYNC_TOPIC_SETTINGS    SyncTopic = 6
+	SyncTopic_SYNC_TOPIC_DIFFS       SyncTopic = 7
 )
 
 // Enum value maps for SyncTopic.
@@ -234,6 +271,7 @@ var (
 		4: "SYNC_TOPIC_TOOLS",
 		5: "SYNC_TOPIC_APPROVALS",
 		6: "SYNC_TOPIC_SETTINGS",
+		7: "SYNC_TOPIC_DIFFS",
 	}
 	SyncTopic_value = map[string]int32{
 		"SYNC_TOPIC_UNSPECIFIED": 0,
@@ -243,6 +281,7 @@ var (
 		"SYNC_TOPIC_TOOLS":       4,
 		"SYNC_TOPIC_APPROVALS":   5,
 		"SYNC_TOPIC_SETTINGS":    6,
+		"SYNC_TOPIC_DIFFS":       7,
 	}
 )
 
@@ -277,7 +316,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xc7\v\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xa0\x0e\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -287,8 +326,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x14CLEF_OP_SESSION_STOP\x10\x05\x12\x18\n" +
 	"\x14CLEF_OP_SESSION_FORK\x10\x06\x12 \n" +
 	"\x1cCLEF_OP_SESSION_SET_ARCHIVED\x10\a\x12%\n" +
-	"!CLEF_OP_SESSION_UPLOAD_ATTACHMENT\x10\b\x12\x19\n" +
-	"\x15CLEF_OP_SESSION_MERGE\x10\t\x12\x1c\n" +
+	"!CLEF_OP_SESSION_UPLOAD_ATTACHMENT\x10\b\x12\x1f\n" +
+	"\x1bCLEF_OP_SESSION_LOAD_BLOCKS\x10\t\x12\x1c\n" +
 	"\x18CLEF_OP_APPROVAL_REQUEST\x10\n" +
 	"\x12\x17\n" +
 	"\x13CLEF_OP_SANDBOX_GET\x10\x14\x12\x1d\n" +
@@ -312,7 +351,9 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x19CLEF_OP_PROJECT_READ_FILE\x10,\x12\x1e\n" +
 	"\x1aCLEF_OP_PROJECT_WRITE_FILE\x10-\x12 \n" +
 	"\x1cCLEF_OP_PROJECT_SET_ARCHIVED\x10.\x12 \n" +
-	"\x1cCLEF_OP_PROJECT_LIST_THREADS\x10/\x12\x19\n" +
+	"\x1cCLEF_OP_PROJECT_LIST_THREADS\x10/\x12 \n" +
+	"\x1cCLEF_OP_WORKSPACE_TAB_UPSERT\x100\x12\x1f\n" +
+	"\x1bCLEF_OP_WORKSPACE_TAB_CLOSE\x101\x12\x19\n" +
 	"\x15CLEF_OP_PROFILES_LIST\x102\x12\x1b\n" +
 	"\x17CLEF_OP_PROFILES_UPSERT\x103\x12\x1c\n" +
 	"\x18CLEF_OP_AUTOMATIONS_LIST\x104\x12\x1b\n" +
@@ -327,7 +368,17 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1fCLEF_OP_MAAS_UPDATE_ASSIGNMENTS\x10>\x12%\n" +
 	"!CLEF_OP_MAAS_SET_PROVIDER_ENABLED\x10?\x12 \n" +
 	"\x1cCLEF_OP_MAAS_DELETE_PROVIDER\x10@\x12 \n" +
-	"\x1cCLEF_OP_MAAS_SET_CLI_ROUTING\x10A*\xbb\x01\n" +
+	"\x1cCLEF_OP_MAAS_SET_CLI_ROUTING\x10A\x12 \n" +
+	"\x1cCLEF_OP_WORKSPACE_TAB_SELECT\x10F\x12!\n" +
+	"\x1dCLEF_OP_WORKSPACE_TAB_REORDER\x10G\x12\x14\n" +
+	"\x10CLEF_OP_PTY_LIST\x10H\x12\x15\n" +
+	"\x11CLEF_OP_PTY_SPAWN\x10I\x12\x16\n" +
+	"\x12CLEF_OP_PTY_RESIZE\x10J\x12\x14\n" +
+	"\x10CLEF_OP_PTY_KILL\x10K\x12\x19\n" +
+	"\x15CLEF_OP_WORKTREE_LIST\x10L\x12\x1b\n" +
+	"\x17CLEF_OP_WORKTREE_CREATE\x10M\x12\x1b\n" +
+	"\x17CLEF_OP_WORKTREE_DELETE\x10N\x12\x19\n" +
+	"\x15CLEF_OP_SESSION_MERGE\x10O*\xd1\x01\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +
@@ -335,7 +386,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x12SYNC_TOPIC_SANDBOX\x10\x03\x12\x14\n" +
 	"\x10SYNC_TOPIC_TOOLS\x10\x04\x12\x18\n" +
 	"\x14SYNC_TOPIC_APPROVALS\x10\x05\x12\x17\n" +
-	"\x13SYNC_TOPIC_SETTINGS\x10\x06B8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x13SYNC_TOPIC_SETTINGS\x10\x06\x12\x14\n" +
+	"\x10SYNC_TOPIC_DIFFS\x10\aB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_ops_proto_rawDescOnce sync.Once

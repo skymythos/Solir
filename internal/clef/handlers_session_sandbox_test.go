@@ -108,8 +108,19 @@ func TestOpSessionUploadAttachmentStoresInsideSandboxSessionDir(t *testing.T) {
 		t.Fatalf("opSessionUploadAttachment: %v", err)
 	}
 	res := msg.(*clefpb.UploadAttachmentResponse)
-	wantPrefix := filepath.Join(customRoot, "sessions", "sess-attach-1", "artifacts", "uploads") + string(filepath.Separator)
-	if !strings.HasPrefix(res.GetPath(), wantPrefix) {
-		t.Fatalf("expected upload path under %q, got %q", wantPrefix, res.GetPath())
+	if !strings.HasPrefix(res.GetPath(), "solir://attachments/sess-attach-1/") {
+		t.Fatalf("expected canonical solir://attachments URI, got %q", res.GetPath())
+	}
+	layout, err := policy.Layout()
+	if err != nil {
+		t.Fatalf("policy.Layout: %v", err)
+	}
+	resolved, err := gw.resolveValidatedAttachments("sess-attach-1", []string{res.GetPath()}, layout)
+	if err != nil {
+		t.Fatalf("resolveValidatedAttachments: %v", err)
+	}
+	wantPrefix := filepath.Join(customRoot, "sessions", "sess-attach-1", "artifacts") + string(filepath.Separator)
+	if len(resolved) != 1 || !strings.HasPrefix(resolved[0], wantPrefix) {
+		t.Fatalf("expected materialized attachment under %q, got %v", wantPrefix, resolved)
 	}
 }

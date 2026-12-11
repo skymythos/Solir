@@ -3,7 +3,7 @@ import type { WorkspaceProject } from "@solir/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { SolirLogoMark } from "../SolirLogoMark";
-import { STARTER_ACTIONS } from "./starterActions";
+import { resolveStarterPrompt, STARTER_ACTIONS } from "./starterActions";
 
 function findActiveProject(projects: readonly WorkspaceProject[], activeProjectId: string | null) {
   if (!activeProjectId) return undefined;
@@ -76,7 +76,7 @@ function StarterGrid({
   projectName?: string;
   onSelectStarter: (prompt: string) => void;
 }) {
-  const { isZh, t } = useI18n();
+  const { t } = useI18n();
 
   return (
     <div className="mt-7 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -86,7 +86,7 @@ function StarterGrid({
           <button
             key={item.id}
             type="button"
-            onClick={() => onSelectStarter(item.buildPrompt(isZh, projectName))}
+            onClick={() => onSelectStarter(resolveStarterPrompt(item, t, projectName))}
             className="group flex cursor-pointer items-start gap-3 rounded-xl border border-border/85 bg-card/60 px-3.5 py-3 text-left transition-colors duration-150 hover:border-border-strong hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/75 bg-secondary/75 text-foreground/80">

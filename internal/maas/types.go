@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
 const (
@@ -16,7 +18,6 @@ const (
 	ProtoEmbeddings      = "openai_embeddings"
 )
 
-// TargetCLIs lists the 4 local/embedded agent runtimes that accept SkyBot MaaS routing.
 var TargetCLIs = []string{"codex", "claude", "pi", "dsh"}
 
 // MaasModel describes one model entry loaded from a MaaS gateway /v1/models endpoint.
@@ -67,21 +68,17 @@ type MaasSnapshot struct {
 	TargetCLIs []string                    `json:"targetClis"`
 }
 
-// NormalizeBaseURL normalizes user-provided MaaS URLs into rootURL (no trailing /v1) and v1URL (with /v1).
 func NormalizeBaseURL(raw string) (rootURL string, v1URL string, err error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", "", fmt.Errorf("baseUrl is required")
 	}
+	if err := sandbox.ValidatePublicURL(trimmed); err != nil {
+		return "", "", fmt.Errorf("invalid baseUrl: %w", err)
+	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
 		return "", "", fmt.Errorf("invalid baseUrl: %w", err)
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", "", fmt.Errorf("baseUrl must use http or https scheme")
-	}
-	if strings.TrimSpace(u.Host) == "" {
-		return "", "", fmt.Errorf("baseUrl host is required")
 	}
 	u.RawQuery = ""
 	u.Fragment = ""

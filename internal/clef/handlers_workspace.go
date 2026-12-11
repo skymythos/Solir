@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -27,6 +28,10 @@ func (g *Gateway) registerWorkspaceHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_LIST_FILES] = g.opProjectListFiles
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_READ_FILE] = g.opProjectReadFile
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_WRITE_FILE] = g.opProjectWriteFile
+	g.handlers[clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_UPSERT] = g.opWorkspaceTabUpsert
+	g.handlers[clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_CLOSE] = g.opWorkspaceTabClose
+	g.handlers[clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT] = g.opWorkspaceTabSelect
+	g.handlers[clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER] = g.opWorkspaceTabReorder
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROFILES_LIST] = g.opProfilesList
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROFILES_UPSERT] = g.opProfilesUpsert
 	g.handlers[clefpb.ClefOp_CLEF_OP_AUTOMATIONS_LIST] = g.opAutomationsList
@@ -38,7 +43,6 @@ func (g *Gateway) registerWorkspaceHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SETTINGS_SET_PERMISSION_MODE] = g.opSettingsSetPermissionMode
 }
 
-// ProjectDir resolves a project's local directory for projects.Manager callbacks.
 func (g *Gateway) ProjectDir(projectID string) string {
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
@@ -58,7 +62,7 @@ func (g *Gateway) listProjectsPB() []*clefpb.Project {
 	return out
 }
 
-func (g *Gateway) opProjectCreate(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opProjectCreate(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.CreateProjectRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
@@ -66,6 +70,12 @@ func (g *Gateway) opProjectCreate(ctx context.Context, _ *peerConn, req *clefpb.
 	dirs, err := g.cleanValidatedProjectDirs(in.GetDir(), in.GetDirs())
 	if err != nil {
 		return nil, err
+	}
+	isLocal := conn != nil && isLocalIPCTransport(conn.peer.Transport)
+	if !isLocal {
+		if err := g.verifyRemoteProjectDirsAllowed(dirs); err != nil {
+			return nil, err
+		}
 	}
 	cleanDir := dirs[0]
 	isGit, branch := projects.InspectRepo(ctx, cleanDir)
@@ -95,11 +105,28 @@ func (g *Gateway) opProjectCreate(ctx context.Context, _ *peerConn, req *clefpb.
 	g.projectsMeta[id] = pbProj
 	g.sessionsMeta[mainSess.GetId()] = mainSess
 	g.stateMu.Unlock()
-	g.grantProjectDirPaths(id, dirs)
+	if isLocal {
+		g.grantProjectDirPaths(conn, id, dirs)
+	}
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, mainSess.GetId(), mainSess)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED, "", pbProj)
 	return pbProj, nil
+}
+
+func (g *Gateway) verifyRemoteProjectDirsAllowed(dirs []string) error {
+	for _, d := range dirs {
+		if g.cfg.Policy == nil || !g.cfg.Policy.IsPathWithinAllowedScope(d) {
+			return &RemoteRPCError{
+				Code:    clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED,
+				Reason:  "ERR_NATIVE_HOST_REQUIRED",
+				Domain:  DomainClef,
+				I18NKey: "err.native_host_required",
+				Detail:  "creating a project outside granted sandbox paths requires local native host",
+			}
+		}
+	}
+	return nil
 }
 
 func (g *Gateway) cleanValidatedProjectDirs(primary string, extra []string) ([]string, error) {
@@ -127,8 +154,8 @@ func (g *Gateway) cleanValidatedProjectDirs(primary string, extra []string) ([]s
 	return out, nil
 }
 
-func (g *Gateway) grantProjectDirPaths(projectID string, dirs []string) {
-	if g.cfg.Policy == nil {
+func (g *Gateway) grantProjectDirPaths(conn *peerConn, projectID string, dirs []string) {
+	if g.cfg.Policy == nil || conn == nil || !isLocalIPCTransport(conn.peer.Transport) {
 		return
 	}
 	for _, d := range dirs {
@@ -200,6 +227,215 @@ func (g *Gateway) opProjectSetArchived(_ context.Context, _ *peerConn, req *clef
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED, "", proj)
 	return proj, nil
+}
+
+func (g *Gateway) workspaceTabsStatePB() *clefpb.WorkspaceTabsState {
+	g.stateMu.RLock()
+	defer g.stateMu.RUnlock()
+	tabs := make([]*clefpb.WorkspaceTab, 0, len(g.workspaceTabs))
+	for _, t := range g.workspaceTabs {
+		tabs = append(tabs, proto.Clone(t).(*clefpb.WorkspaceTab))
+	}
+	return &clefpb.WorkspaceTabsState{
+		Tabs:        tabs,
+		ActiveTabId: g.activeWorkspaceTabID,
+		LayoutMode:  normalizeWorkspaceLayoutMode(g.workspaceLayoutMode),
+	}
+}
+
+func parseWorkspaceLayoutMode(raw string) (string, error) {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if trimmed == "" {
+		return "", nil
+	}
+	switch trimmed {
+	case "chat", "split", "full":
+		return trimmed, nil
+	default:
+		return "", fmt.Errorf("invalid layout_mode %q", raw)
+	}
+}
+
+func normalizeWorkspaceLayoutMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "split":
+		return "split"
+	case "full":
+		return "full"
+	default:
+		return "chat"
+	}
+}
+
+func (g *Gateway) opWorkspaceTabUpsert(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.UpsertWorkspaceTabRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	layoutMode, err := parseWorkspaceLayoutMode(in.GetLayoutMode())
+	if err != nil {
+		return nil, err
+	}
+	tab := in.GetTab()
+	if tab == nil && layoutMode != "" {
+		g.stateMu.Lock()
+		g.workspaceLayoutMode = layoutMode
+		g.stateMu.Unlock()
+		return g.persistAndPublishWorkspaceTabs(), nil
+	}
+	if tab == nil || strings.TrimSpace(tab.GetId()) == "" {
+		return nil, fmt.Errorf("tab id is required")
+	}
+	cleanTab := proto.Clone(tab).(*clefpb.WorkspaceTab)
+	cleanTab.Id = strings.TrimSpace(cleanTab.GetId())
+	cleanTab.OpenerTabId = strings.TrimSpace(cleanTab.GetOpenerTabId())
+	g.stateMu.Lock()
+	g.upsertWorkspaceTabLocked(cleanTab, in.GetActivate())
+	if layoutMode != "" {
+		g.workspaceLayoutMode = layoutMode
+	}
+	g.stateMu.Unlock()
+	return g.persistAndPublishWorkspaceTabs(), nil
+}
+
+func (g *Gateway) persistAndPublishWorkspaceTabs() *clefpb.WorkspaceTabsState {
+	g.savePersistedState()
+	out := g.workspaceTabsStatePB()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED, "", out)
+	return out
+}
+
+func (g *Gateway) upsertWorkspaceTabLocked(tab *clefpb.WorkspaceTab, activate bool) {
+	replaced := false
+	for i, existing := range g.workspaceTabs {
+		if existing.GetId() == tab.GetId() {
+			tab.Order = clampInt32(i)
+			g.workspaceTabs[i] = tab
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		tab.Order = clampInt32(len(g.workspaceTabs))
+		g.workspaceTabs = append(g.workspaceTabs, tab)
+	}
+	if activate || g.activeWorkspaceTabID == "" {
+		g.activeWorkspaceTabID = tab.GetId()
+	}
+}
+
+func (g *Gateway) opWorkspaceTabClose(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.CloseWorkspaceTabRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	tid := strings.TrimSpace(in.GetTabId())
+	if tid == "" {
+		return nil, fmt.Errorf("tab_id is required")
+	}
+	g.stateMu.Lock()
+	kept := make([]*clefpb.WorkspaceTab, 0, len(g.workspaceTabs))
+	for _, t := range g.workspaceTabs {
+		if t.GetId() == tid {
+			continue
+		}
+		t.Order = clampInt32(len(kept))
+		kept = append(kept, t)
+	}
+	g.workspaceTabs = kept
+	if g.activeWorkspaceTabID == tid {
+		g.activeWorkspaceTabID = ""
+		if len(kept) > 0 {
+			g.activeWorkspaceTabID = kept[len(kept)-1].GetId()
+		}
+	}
+	g.stateMu.Unlock()
+	g.savePersistedState()
+	out := g.workspaceTabsStatePB()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED, "", out)
+	return out, nil
+}
+
+func (g *Gateway) opWorkspaceTabSelect(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.SelectWorkspaceTabRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	layoutMode, err := parseWorkspaceLayoutMode(in.GetLayoutMode())
+	if err != nil {
+		return nil, err
+	}
+	tid := strings.TrimSpace(in.GetTabId())
+	if tid == "" && layoutMode != "" {
+		g.stateMu.Lock()
+		g.workspaceLayoutMode = layoutMode
+		g.stateMu.Unlock()
+		return g.persistAndPublishWorkspaceTabs(), nil
+	}
+	if tid == "" {
+		return nil, fmt.Errorf("tab_id is required")
+	}
+	g.stateMu.Lock()
+	found := false
+	for _, t := range g.workspaceTabs {
+		if t.GetId() == tid {
+			g.activeWorkspaceTabID = tid
+			found = true
+			break
+		}
+	}
+	if found && layoutMode != "" {
+		g.workspaceLayoutMode = layoutMode
+	}
+	g.stateMu.Unlock()
+	if !found {
+		return nil, fmt.Errorf("workspace tab %q not found", tid)
+	}
+	return g.persistAndPublishWorkspaceTabs(), nil
+}
+
+func (g *Gateway) opWorkspaceTabReorder(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.ReorderWorkspaceTabsRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	g.stateMu.Lock()
+	g.reorderWorkspaceTabsLocked(in.GetTabIds())
+	g.stateMu.Unlock()
+	g.savePersistedState()
+	out := g.workspaceTabsStatePB()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED, "", out)
+	return out, nil
+}
+
+func (g *Gateway) reorderWorkspaceTabsLocked(orderIDs []string) {
+	byID := make(map[string]*clefpb.WorkspaceTab, len(g.workspaceTabs))
+	for _, t := range g.workspaceTabs {
+		byID[t.GetId()] = t
+	}
+	reordered := make([]*clefpb.WorkspaceTab, 0, len(g.workspaceTabs))
+	seen := make(map[string]struct{}, len(g.workspaceTabs))
+	for _, rawID := range orderIDs {
+		id := strings.TrimSpace(rawID)
+		tab, ok := byID[id]
+		if !ok {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		tab.Order = clampInt32(len(reordered))
+		reordered = append(reordered, tab)
+	}
+	for _, t := range g.workspaceTabs {
+		if _, ok := seen[t.GetId()]; ok {
+			continue
+		}
+		t.Order = clampInt32(len(reordered))
+		reordered = append(reordered, t)
+	}
+	g.workspaceTabs = reordered
 }
 
 func (g *Gateway) opProjectListThreads(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -306,27 +542,54 @@ func (g *Gateway) opProjectDiff(ctx context.Context, _ *peerConn, req *clefpb.Rp
 		return nil, err
 	}
 	pid := strings.TrimSpace(in.GetProjectId())
-	targetDir, baseCommit := g.resolveDiffTarget(pid, strings.TrimSpace(in.GetSessionId()))
-	if targetDir == "" {
-		return &clefpb.ProjectDiffResponse{ProjectId: pid}, nil
+	sid := strings.TrimSpace(in.GetSessionId())
+	rawFiles, err := g.collectProjectDiffFiles(ctx, pid, sid)
+	if err != nil {
+		return nil, err
 	}
-	_, rawFiles := projects.CollectWorktreeDiff(ctx, targetDir, baseCommit)
 	files := make([]*clefpb.DiffFile, 0, len(rawFiles))
 	for _, f := range rawFiles {
 		files = append(files, &clefpb.DiffFile{
 			Path: f.Path, Added: clampInt32(f.Added), Deleted: clampInt32(f.Deleted), Patch: g.scrubber.ScrubString(f.Patch),
 		})
 	}
-	return &clefpb.ProjectDiffResponse{ProjectId: pid, Files: files}, nil
+	resp := &clefpb.ProjectDiffResponse{ProjectId: pid, Files: files}
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_DIFFS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED, sid, resp)
+	return resp, nil
 }
 
-func (g *Gateway) resolveDiffTarget(projectID, sessionID string) (dir, baseCommit string) {
+func (g *Gateway) collectProjectDiffFiles(ctx context.Context, projectID, sessionID string) ([]projects.DiffFile, error) {
 	if sessionID != "" {
 		if sess := g.sessionSnapshot(sessionID); sess != nil && strings.TrimSpace(sess.GetWorktreePath()) != "" {
-			return sess.GetWorktreePath(), sess.GetBaseCommit()
+			_, files := projects.CollectWorktreeDiff(ctx, sess.GetWorktreePath(), sess.GetBaseCommit())
+			return files, nil
 		}
 	}
-	return g.ProjectDir(projectID), ""
+	if g.cfg.Projects != nil {
+		diff, err := g.cfg.Projects.ProjectDiff(ctx, projectID, sessionID)
+		if err != nil {
+			return nil, err
+		}
+		return diff.Files, nil
+	}
+	dir := g.resolveDiffWorkDir(projectID, sessionID)
+	if dir == "" {
+		return nil, nil
+	}
+	_, files := projects.CollectWorktreeDiff(ctx, dir, "")
+	return files, nil
+}
+
+func (g *Gateway) resolveDiffWorkDir(projectID, sessionID string) string {
+	if sessionID != "" {
+		if sess := g.sessionSnapshot(sessionID); sess != nil && strings.TrimSpace(sess.GetWorktreePath()) != "" {
+			return strings.TrimSpace(sess.GetWorktreePath())
+		}
+	}
+	if projectID == "" {
+		return ""
+	}
+	return g.ProjectDir(projectID)
 }
 
 func clampInt32(v int) int32 {
@@ -450,10 +713,18 @@ func (g *Gateway) opBrowserStatus(ctx context.Context, _ *peerConn, _ *clefpb.Rp
 	}, nil
 }
 
-func (g *Gateway) opBrowserAction(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opBrowserAction(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "browser actions require local native host"); err != nil {
+		return nil, err
+	}
 	var in clefpb.BrowserActionRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if strings.EqualFold(strings.TrimSpace(in.GetAction()), "navigate") {
+		if err := g.validateBrowserNavigateTarget(in.GetTarget()); err != nil {
+			return nil, err
+		}
 	}
 	if g.cfg.Browser == nil {
 		return nil, fmt.Errorf("browser manager unavailable")
@@ -465,6 +736,45 @@ func (g *Gateway) opBrowserAction(ctx context.Context, _ *peerConn, req *clefpb.
 		return nil, err
 	}
 	return &clefpb.BrowserActionResponse{Ok: res.Error == "", Detail: res.Title}, nil
+}
+
+func (g *Gateway) validateBrowserNavigateTarget(rawTarget string) error {
+	trimmed := strings.TrimSpace(rawTarget)
+	if trimmed == "" {
+		return browserTargetBlockedError("navigate target url is required")
+	}
+	err := sandbox.ValidatePublicURL(trimmed)
+	if err == nil {
+		return nil
+	}
+	if g.isExplicitlyAllowedLoopbackURL(trimmed) {
+		return nil
+	}
+	return browserTargetBlockedError(err.Error())
+}
+
+func (g *Gateway) isExplicitlyAllowedLoopbackURL(rawTarget string) bool {
+	if g.cfg.Policy == nil {
+		return false
+	}
+	parsed, err := url.Parse(rawTarget)
+	if err != nil || parsed.User != nil {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	return g.cfg.Policy.HasExplicitLoopbackGrant(parsed.Hostname(), "")
+}
+
+func browserTargetBlockedError(detail string) error {
+	return &RemoteRPCError{
+		Code:    clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED,
+		Reason:  "BROWSER_TARGET_BLOCKED",
+		Domain:  DomainClef,
+		I18NKey: "err.permission_denied",
+		Detail:  detail,
+	}
 }
 
 func (g *Gateway) opBlobFetch(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -505,6 +815,7 @@ func (g *Gateway) opSettingsSetLocale(_ context.Context, _ *peerConn, req *clefp
 	}
 	out := &clefpb.LocaleSettings{Locale: g.locale, PrefSeq: g.localePrefSeq}
 	g.stateMu.Unlock()
+	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SETTINGS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_LOCALE_UPDATED, "", out)
 	return out, nil
 }
@@ -518,6 +829,7 @@ func (g *Gateway) opSettingsSetPermissionMode(_ context.Context, _ *peerConn, re
 		g.stateMu.Lock()
 		g.permissionMode = in.GetMode()
 		g.stateMu.Unlock()
+		g.savePersistedState()
 	}
 	return &clefpb.SetPermissionModeRequest{Mode: g.currentPermissionMode()}, nil
 }

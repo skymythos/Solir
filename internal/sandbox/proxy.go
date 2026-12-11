@@ -8,6 +8,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -68,9 +71,140 @@ func (p *NetworkProxy) URL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d", p.port)
 }
 
-// Port returns the ephemeral loopback port bound by the proxy.
 func (p *NetworkProxy) Port() int {
 	return p.port
+}
+
+func (p *NetworkProxy) HTTPClient(timeout time.Duration) *http.Client {
+	if p == nil {
+		return nil
+	}
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	proxyURL, err := url.Parse(p.URL())
+	if err != nil {
+		return nil
+	}
+	transport := &http.Transport{
+		Proxy:             http.ProxyURL(proxyURL),
+		DisableKeepAlives: true,
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("stopped after 5 redirects")
+			}
+			return ValidatePublicURL(req.URL.String())
+		},
+	}
+}
+
+func ValidatePublicURL(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return errors.New("url is required")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid url: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return errors.New("url must use http or https scheme")
+	}
+	if u.User != nil {
+		return errors.New("url must not embed credentials")
+	}
+	host := strings.TrimSpace(u.Hostname())
+	if host == "" {
+		return errors.New("url host is required")
+	}
+	return ValidatePublicHost(host)
+}
+
+func ValidatePublicHost(rawHost string) error {
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
+	if host == "" {
+		return errors.New("host is required")
+	}
+	if isForbiddenSSRFHostName(host) {
+		return fmt.Errorf("blocked private or internal host: %s", host)
+	}
+	addr, err := netip.ParseAddr(host)
+	if err == nil {
+		return ValidatePublicIP(addr)
+	}
+	return nil
+}
+
+func ValidatePublicIP(addr netip.Addr) error {
+	unmapped := addr.Unmap()
+	if !unmapped.IsValid() ||
+		unmapped.IsLoopback() ||
+		unmapped.IsPrivate() ||
+		unmapped.IsLinkLocalUnicast() ||
+		unmapped.IsLinkLocalMulticast() ||
+		unmapped.IsInterfaceLocalMulticast() ||
+		unmapped.IsMulticast() ||
+		unmapped.IsUnspecified() ||
+		!unmapped.IsGlobalUnicast() {
+		return fmt.Errorf("blocked non-public IP address: %s", unmapped.String())
+	}
+	cgnat := netip.MustParsePrefix("100.64.0.0/10")
+	if cgnat.Contains(unmapped) {
+		return fmt.Errorf("blocked carrier-grade NAT IP address: %s", unmapped.String())
+	}
+	return nil
+}
+
+func isForbiddenSSRFHostName(host string) bool {
+	if host == "localhost" ||
+		host == "ip6-localhost" ||
+		host == "ip6-loopback" ||
+		host == "metadata" ||
+		host == "metadata.google.internal" {
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".internal"} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isExplicitLoopbackHost(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	return h == "localhost" || h == "127.0.0.1" || h == "::1"
+}
+
+func dialUpstreamSafe(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	if isExplicitLoopbackHost(host) {
+		return dialer.DialContext(ctx, network, addr)
+	}
+	if err := ValidatePublicHost(host); err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	for _, ip := range ips {
+		if err := ValidatePublicIP(ip); err != nil {
+			return nil, err
+		}
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("host %s resolved no IP addresses", host)
+	}
+	return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
 }
 
 // SetActiveProject scopes project-level domain grants.
@@ -158,7 +292,7 @@ func (p *NetworkProxy) authorizeHost(ctx context.Context, host string) bool {
 }
 
 func (p *NetworkProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
-	upstream, err := net.DialTimeout("tcp", r.Host, 10*time.Second)
+	upstream, err := dialUpstreamSafe(r.Context(), "tcp", r.Host)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -197,7 +331,12 @@ func (p *NetworkProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 func (p *NetworkProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
-	resp, err := http.DefaultTransport.RoundTrip(outReq)
+	transport := &http.Transport{
+		DialContext:       dialUpstreamSafe,
+		DisableKeepAlives: true,
+	}
+	defer transport.CloseIdleConnections()
+	resp, err := transport.RoundTrip(outReq)
 	if err != nil || resp == nil {
 		msg := "upstream returned empty response"
 		if err != nil {

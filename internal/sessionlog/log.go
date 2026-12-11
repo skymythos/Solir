@@ -381,7 +381,6 @@ func (s *Store) replayValidated(sessionID validatedSessionID, sinceSeq int64) ([
 	return out, nil
 }
 
-// ReadAttachment returns raw bytes of a content-addressed >64KB attachment.
 func (s *Store) ReadAttachment(sessionID, digest string) ([]byte, error) {
 	sessionID = sanitizeID(sessionID)
 	digest = sanitizeHex(digest)
@@ -390,6 +389,47 @@ func (s *Store) ReadAttachment(sessionID, digest string) ([]byte, error) {
 	}
 	path := filepath.Join(s.rootDir, sessionID, "attachments", digest)
 	return os.ReadFile(path)
+}
+
+func (s *Store) StoreAttachment(sessionID string, data []byte) (digest, uri string, err error) {
+	sid, err := parseSessionID(sessionID)
+	if err != nil {
+		return "", "", err
+	}
+	if len(data) == 0 {
+		return "", "", errors.New("attachment content is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	digest, err = s.writeAttachmentLocked(sid, data)
+	if err != nil {
+		return "", "", err
+	}
+	uri = fmt.Sprintf("solir://attachments/%s/%s", sid, digest)
+	return digest, uri, nil
+}
+
+func (s *Store) ResolveAttachmentURI(uri string) (sessionID, digest, diskPath string, err error) {
+	const prefix = "solir://attachments/"
+	rest, ok := strings.CutPrefix(strings.TrimSpace(uri), prefix)
+	if !ok {
+		return "", "", "", errors.New("invalid attachment URI scheme")
+	}
+	rawSID, rawDigest, ok := strings.Cut(rest, "/")
+	if !ok || strings.Contains(rawDigest, "/") {
+		return "", "", "", errors.New("invalid attachment URI format")
+	}
+	sid := sanitizeID(rawSID)
+	dig := sanitizeHex(rawDigest)
+	if sid == "" || dig == "" {
+		return "", "", "", errors.New("invalid attachment coordinates")
+	}
+	diskPath = filepath.Join(s.rootDir, sid, "attachments", dig)
+	info, statErr := os.Stat(diskPath)
+	if statErr != nil || info.IsDir() {
+		return "", "", "", fmt.Errorf("attachment not found: %s", uri)
+	}
+	return sid, dig, diskPath, nil
 }
 
 // Subscribe returns a channel receiving live appended EventEnvelopes and an unsubscribe func.

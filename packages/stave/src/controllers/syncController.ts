@@ -1,219 +1,205 @@
 import {
-  ApprovalRecordSchema,
   BootstrapResponseSchema,
   fromBinary,
-  ItemDeltaSchema,
-  ListToolsResponseSchema,
-  LocaleSettingsSchema,
-  ProjectSchema,
-  SandboxSettingsSchema,
-  SessionSchema,
-  StreamBlockSchema,
+  ReplayCompletePayloadSchema,
   SyncDeltaOp,
-  ToolLogDeltaSchema,
-  TurnEventSchema,
+  SyncTopic,
+  type SyncCursor,
   type SyncDelta,
   type SyncSnapshot,
 } from "@solir/protocol";
-import {
-  assertInv08StateSafety,
-  type AuthoritativeApprovalRecord,
-  type StaveState,
-  type StaveStoreApi,
-} from "../state/store";
+import type { ClefClient } from "../clef/client";
 import { parseBootstrapState, resolveActiveSessionId } from "../clef/bootstrapMapper";
-import { syncClisFromTools } from "./toolsSync";
+import type { StaveStoreApi } from "../state/store";
+export { updateSessionStreaming } from "./syncReducers";
 import {
-  mapApprovalRecord,
-  mapProject,
-  mapSandboxSettings,
-  mapSession,
-  mapStreamBlock,
-  mapToolEntry,
-} from "../clef/mappers";
+  ALL_SYNC_TOPICS,
+  applySingleDeltaToStore,
+  buildCursorForTopic,
+  classifyLiveDelta,
+  clearTopicPending,
+  dedupeSortedDeltas,
+  nextTopicCursorsPatch,
+} from "./syncCursorHelpers";
 
-type DeltaReducer = (state: StaveState, delta: SyncDelta) => Partial<StaveState>;
+export { ALL_SYNC_TOPICS };
 
-function appendUniqueBlockId(ids: readonly string[], id: string): readonly string[] {
-  if (ids.includes(id)) return ids;
-  return [...ids, id];
-}
+export class SyncCoordinator {
+  private readonly store: StaveStoreApi;
+  private readonly barrierByTopic = new Map<number, SyncDelta[]>();
+  private readonly resyncInFlight = new Set<number>();
+  private clef: ClefClient | null = null;
 
-export function updateSessionStreaming(
-  state: Pick<StaveState, "streamingBySession" | "activeSessionId">,
-  sessionId: string,
-  running: boolean
-): Pick<StaveState, "streamingBySession" | "isStreaming"> {
-  const nextStreaming = { ...state.streamingBySession };
-  if (sessionId) {
-    if (running) {
-      nextStreaming[sessionId] = true;
-    } else {
-      delete nextStreaming[sessionId];
+  constructor(store: StaveStoreApi) {
+    this.store = store;
+  }
+
+  attachClef(clef: ClefClient): void {
+    this.clef = clef;
+  }
+
+  async beginSyncHello(topics: readonly SyncTopic[] = ALL_SYNC_TOPICS): Promise<void> {
+    if (!this.clef || topics.length === 0) return;
+    const state = this.store.getState();
+    const cursors: SyncCursor[] = [];
+    const nextPending: Record<number, true> = { ...state.replayPendingByTopic };
+    for (const topic of topics) {
+      if (!this.barrierByTopic.has(topic)) {
+        this.barrierByTopic.set(topic, []);
+      }
+      this.resyncInFlight.add(topic);
+      nextPending[topic] = true;
+      cursors.push(buildCursorForTopic(state, topic));
     }
+    this.store.setState({ replayPendingByTopic: nextPending });
+    await this.clef.sendSyncHello(cursors, "stave");
   }
-  return {
-    streamingBySession: nextStreaming,
-    isStreaming: Boolean(nextStreaming[state.activeSessionId]),
-  };
-}
 
-function resolveTurnSessionId(state: StaveState, delta: SyncDelta, eventSessionId: string): string {
-  if (eventSessionId) return eventSessionId;
-  if (delta.sessionId) return delta.sessionId;
-  return state.activeSessionId;
-}
-
-function applyTurnStarted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const ev = fromBinary(TurnEventSchema, delta.payload);
-  const sid = resolveTurnSessionId(state, delta, ev.sessionId);
-  return updateSessionStreaming(state, sid, true);
-}
-
-function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const block = mapStreamBlock(fromBinary(StreamBlockSchema, delta.payload));
-  assertInv08StateSafety(block);
-  const existing = state.blockIdsBySession[block.sessionId] ?? [];
-  const nextIds = appendUniqueBlockId(existing, block.id);
-  return {
-    ...updateSessionStreaming(state, block.sessionId, true),
-    blocksById: { ...state.blocksById, [block.id]: block },
-    blockIdsBySession: { ...state.blockIdsBySession, [block.sessionId]: nextIds },
-  };
-}
-
-function applyItemDelta(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const item = fromBinary(ItemDeltaSchema, delta.payload);
-  const prev = state.blocksById[item.blockId];
-  if (!prev) return {};
-  const updated = { ...prev, content: prev.content + item.delta, streaming: true };
-  assertInv08StateSafety(updated);
-  return { blocksById: { ...state.blocksById, [item.blockId]: updated } };
-}
-
-function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const block = mapStreamBlock(fromBinary(StreamBlockSchema, delta.payload));
-  assertInv08StateSafety(block);
-  const existing = state.blockIdsBySession[block.sessionId] ?? [];
-  const nextIds = appendUniqueBlockId(existing, block.id);
-  return {
-    blocksById: { ...state.blocksById, [block.id]: { ...block, streaming: false } },
-    blockIdsBySession: { ...state.blockIdsBySession, [block.sessionId]: nextIds },
-  };
-}
-
-function applyApprovalUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const mapped = mapApprovalRecord(fromBinary(ApprovalRecordSchema, delta.payload));
-  const record: AuthoritativeApprovalRecord = { ...mapped, submitting: false };
-  return { approvalsById: { ...state.approvalsById, [record.id]: record } };
-}
-
-function applySessionUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const sess = mapSession(fromBinary(SessionSchema, delta.payload));
-  const filtered = state.sessions.filter((s) => s.id !== sess.id);
-  return { sessions: [sess, ...filtered] };
-}
-
-function applyProjectUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const proj = mapProject(fromBinary(ProjectSchema, delta.payload));
-  const filtered = state.projects.filter((p) => p.id !== proj.id);
-  return { projects: [proj, ...filtered] };
-}
-
-function applyToolLog(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const log = fromBinary(ToolLogDeltaSchema, delta.payload);
-  if (!log.line) return {};
-  const prev = state.toolInstallLogs[log.toolId] ?? [];
-  const next = [...prev.slice(-199), log.line];
-  return { toolInstallLogs: { ...state.toolInstallLogs, [log.toolId]: next } };
-}
-
-function resolveTurnToast(state: StaveState, sid: string, errMsg: string): string | null {
-  if (errMsg) return errMsg;
-  if (sid === state.activeSessionId) return null;
-  return state.toastMessage;
-}
-
-function applyTurnCompleted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const ev = fromBinary(TurnEventSchema, delta.payload);
-  const sid = resolveTurnSessionId(state, delta, ev.sessionId);
-  const streamingPatch = updateSessionStreaming(state, sid, false);
-  const toastMessage = resolveTurnToast(state, sid, ev.error);
-  if (!ev.usage || Number(ev.usage.totalTokens) <= 0) {
-    return { ...streamingPatch, toastMessage };
+  handleSyncDelta(delta: SyncDelta): void {
+    if (delta.op === SyncDeltaOp.REPLAY_COMPLETE) {
+      this.handleReplayComplete(delta);
+      return;
+    }
+    const topic = delta.topic;
+    if (topic === SyncTopic.UNSPECIFIED) {
+      applySingleDeltaToStore(this.store, delta);
+      return;
+    }
+    if (this.barrierByTopic.has(topic)) {
+      this.bufferDuringBarrier(topic, delta);
+      return;
+    }
+    this.processLiveDelta(topic, delta);
   }
-  const inputTokens = Number(ev.usage.inputTokens);
-  const cachedTokens = Number(ev.usage.cachedTokens);
-  const outputTokens = Number(ev.usage.outputTokens);
-  const usedTokens = Number(ev.usage.totalTokens);
-  const contextWindow = Number(ev.usage.contextWindow);
-  return {
-    ...streamingPatch,
-    toastMessage,
-    usageBySession: {
-      ...state.usageBySession,
-      [sid]: {
-        cli: ev.usage.cli || state.selectedCli,
-        model: ev.usage.model || state.selectedModel,
-        inputTokens,
-        cachedTokens,
-        outputTokens,
-        usedTokens,
-        contextWindow,
-        source: "reported",
-      },
-    },
-  };
-}
 
-const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
-  [SyncDeltaOp.TURN_STARTED]: applyTurnStarted,
-  [SyncDeltaOp.ITEM_STARTED]: applyItemStarted,
-  [SyncDeltaOp.ITEM_DELTA]: applyItemDelta,
-  [SyncDeltaOp.ITEM_COMPLETED]: applyItemCompleted,
-  [SyncDeltaOp.TURN_COMPLETED]: applyTurnCompleted,
-  [SyncDeltaOp.APPROVAL_UPDATED]: applyApprovalUpdated,
-  [SyncDeltaOp.SESSION_UPDATED]: applySessionUpdated,
-  [SyncDeltaOp.PROJECT_UPDATED]: applyProjectUpdated,
-  [SyncDeltaOp.SANDBOX_UPDATED]: (_s, d) => ({
-    sandbox: mapSandboxSettings(fromBinary(SandboxSettingsSchema, d.payload)),
-  }),
-  [SyncDeltaOp.TOOL_UPDATED]: (s, d) => {
-    const res = fromBinary(ListToolsResponseSchema, d.payload);
-    const tools = res.tools.map(mapToolEntry);
-    return {
-      tools,
-      miseDetected: res.miseDetected,
-      clis: syncClisFromTools(s.clis, tools),
-    };
-  },
-  [SyncDeltaOp.TOOL_LOG]: applyToolLog,
-  [SyncDeltaOp.LOCALE_UPDATED]: (s, d) => {
-    const pref = fromBinary(LocaleSettingsSchema, d.payload);
-    if (Number(pref.prefSeq) < s.localePrefSeq) return {};
-    return { localePrefSeq: Number(pref.prefSeq) };
-  },
-};
+  handleSyncSnapshot(snapshot: SyncSnapshot): void {
+    const snapEpoch = Number(snapshot.epoch);
+    const snapSeq = Number(snapshot.seq);
+    const topic = snapshot.topic;
+    applyBootstrapSnapshotToStore(this.store, snapshot);
+    const buffered = this.barrierByTopic.get(topic) ?? [];
+    this.barrierByTopic.delete(topic);
+    this.resyncInFlight.delete(topic);
+    this.store.setState((s) => ({
+      replayPendingByTopic: clearTopicPending(s.replayPendingByTopic, topic),
+      daemonEpoch: Math.max(s.daemonEpoch, snapEpoch),
+      topicCursors: nextTopicCursorsPatch(s, topic, snapEpoch, snapSeq),
+    }));
+    const postSnapshot = dedupeSortedDeltas(buffered).filter(
+      (d) => Number(d.epoch) === snapEpoch && Number(d.seq) > snapSeq
+    );
+    this.drainContiguousDeltas(topic, snapEpoch, snapSeq, postSnapshot);
+  }
+
+  private bufferDuringBarrier(topic: number, delta: SyncDelta): void {
+    const state = this.store.getState();
+    const curEpoch = state.topicCursors[topic]?.epoch ?? state.daemonEpoch;
+    if (curEpoch > 0 && Number(delta.epoch) < curEpoch) return;
+    const queue = this.barrierByTopic.get(topic);
+    if (!queue) return;
+    queue.push(delta);
+  }
+
+  private processLiveDelta(topic: SyncTopic, delta: SyncDelta): void {
+    const action = classifyLiveDelta(this.store.getState(), topic, delta);
+    if (action.kind === "drop") return;
+    if (action.kind === "resync") {
+      this.enterResyncWithDelta(topic, action.cursorEpoch, action.cursorSeq, delta);
+      return;
+    }
+    applySingleDeltaToStore(this.store, delta);
+  }
+
+  private enterResyncWithDelta(
+    topic: SyncTopic,
+    cursorEpoch: number,
+    cursorSeq: number,
+    delta: SyncDelta
+  ): void {
+    const queue = this.barrierByTopic.get(topic) ?? [];
+    queue.push(delta);
+    this.barrierByTopic.set(topic, queue);
+    this.sendTopicResync(topic, cursorEpoch, cursorSeq);
+  }
+
+  private sendTopicResync(topic: SyncTopic, cursorEpoch: number, cursorSeq: number): void {
+    this.store.setState((s) => ({
+      replayPendingByTopic: { ...s.replayPendingByTopic, [topic]: true },
+    }));
+    if (this.resyncInFlight.has(topic) || !this.clef) return;
+    this.resyncInFlight.add(topic);
+    void this.clef.sendSyncHello(
+      [
+        {
+          $typeName: "solir.clef.v1.SyncCursor",
+          topic,
+          epoch: BigInt(cursorEpoch),
+          lastSeq: BigInt(cursorSeq),
+        },
+      ],
+      "stave"
+    );
+  }
+
+  private handleReplayComplete(delta: SyncDelta): void {
+    const payload = fromBinary(ReplayCompletePayloadSchema, delta.payload);
+    const topic = payload.topic || delta.topic;
+    const replayEpoch = Number(payload.epoch || delta.epoch);
+    const replayLastSeq = Number(payload.lastSeq || delta.seq);
+    const buffered = this.barrierByTopic.get(topic) ?? [];
+    this.barrierByTopic.delete(topic);
+    this.resyncInFlight.delete(topic);
+
+    const prevCursor = this.store.getState().topicCursors[topic];
+    let baselineSeq = 0;
+    if (prevCursor && prevCursor.epoch === replayEpoch) {
+      baselineSeq = prevCursor.seq;
+    }
+    this.store.setState((s) => ({
+      replayPendingByTopic: clearTopicPending(s.replayPendingByTopic, topic),
+      daemonEpoch: Math.max(s.daemonEpoch, replayEpoch),
+    }));
+
+    const relevant = dedupeSortedDeltas(buffered).filter((d) => {
+      const e = Number(d.epoch);
+      if (e < replayEpoch) return false;
+      if (e === replayEpoch && Number(d.seq) <= baselineSeq) return false;
+      return true;
+    });
+    const appliedSeq = this.drainContiguousDeltas(topic, replayEpoch, baselineSeq, relevant);
+    const finalSeq = Math.max(appliedSeq, replayLastSeq);
+    this.store.setState((s) => ({
+      topicCursors: nextTopicCursorsPatch(s, topic, replayEpoch, finalSeq),
+    }));
+  }
+
+  private drainContiguousDeltas(
+    topic: SyncTopic,
+    expectedEpoch: number,
+    startSeq: number,
+    deltas: readonly SyncDelta[]
+  ): number {
+    let currentSeq = startSeq;
+    for (let i = 0; i < deltas.length; i += 1) {
+      const item = deltas[i]!;
+      const itemEpoch = Number(item.epoch);
+      const itemSeq = Number(item.seq);
+      if (itemEpoch > expectedEpoch || itemSeq > currentSeq + 1) {
+        this.barrierByTopic.set(topic, deltas.slice(i));
+        this.sendTopicResync(topic, expectedEpoch, currentSeq);
+        return currentSeq;
+      }
+      if (itemEpoch === expectedEpoch && itemSeq > currentSeq) {
+        applySingleDeltaToStore(this.store, item);
+        currentSeq = itemSeq;
+      }
+    }
+    return currentSeq;
+  }
+}
 
 export function applySyncDeltaToStore(store: StaveStoreApi, delta: SyncDelta): void {
-  const seq = Number(delta.seq);
-  const sid = delta.sessionId;
-  store.setState((state) => {
-    if (sid && seq > 0 && seq <= (state.lastSeqBySession[sid] ?? 0)) {
-      return state;
-    }
-    const reducer = DELTA_REDUCERS[delta.op];
-    if (!reducer) return state;
-    const patch = reducer(state, delta);
-    let nextSeqs = state.lastSeqBySession;
-    if (sid) {
-      nextSeqs = {
-        ...state.lastSeqBySession,
-        [sid]: Math.max(state.lastSeqBySession[sid] ?? 0, seq),
-      };
-    }
-    return { ...state, ...patch, lastSeqBySession: nextSeqs };
-  });
+  applySingleDeltaToStore(store, delta);
 }
 
 export function applyBootstrapSnapshotToStore(store: StaveStoreApi, snapshot: SyncSnapshot): void {

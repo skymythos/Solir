@@ -1,6 +1,15 @@
-// L0 Clef BootstrapResponse Parser — single source of truth shared by sessionController & syncController.
-import type { AgentProfile, BootstrapResponse, P2PStatus } from "@solir/protocol";
-import type { AuthoritativeApprovalRecord, StaveState } from "../state/store";
+import type {
+  AgentProfile,
+  BootstrapResponse,
+  P2PStatus,
+  WorkspaceLayoutMode,
+} from "@solir/protocol";
+import {
+  parseWorkspaceLayoutMode,
+  type AuthoritativeApprovalRecord,
+  type StaveState,
+  type TopicCursorState,
+} from "../state/store";
 import {
   mapApprovalRecord,
   mapPermissionMode,
@@ -9,7 +18,13 @@ import {
   mapSession,
   mapToolEntry,
 } from "./mappers";
-import { mapCliRuntime, mapMaasState, mapMcpServer, mapSkill } from "./catalogMappers";
+import {
+  mapCliRuntime,
+  mapMaasState,
+  mapMcpServer,
+  mapSkill,
+  mapWorkspaceTab,
+} from "./catalogMappers";
 
 const DEFAULT_P2P_STATUS: P2PStatus = {
   product: "Solir",
@@ -47,7 +62,26 @@ function mapBootstrapP2P(pb: BootstrapResponse["p2p"]): P2PStatus {
   };
 }
 
+function parseTopicCursors(
+  topicSeqs: Readonly<Record<string, bigint>>,
+  daemonEpoch: number
+): Readonly<Record<number, TopicCursorState>> {
+  const cursors: Record<number, TopicCursorState> = {};
+  for (const [rawTopic, rawSeq] of Object.entries(topicSeqs)) {
+    const topic = Number(rawTopic);
+    if (!Number.isInteger(topic) || topic <= 0) continue;
+    cursors[topic] = { epoch: daemonEpoch, seq: Number(rawSeq) };
+  }
+  return cursors;
+}
+
 export interface ParsedBootstrapState {
+  readonly daemonEpoch: number;
+  readonly topicCursors: Readonly<Record<number, TopicCursorState>>;
+  readonly workspaceTabs: StaveState["workspaceTabs"];
+  readonly activeWorkspaceTabId: string;
+  readonly workspaceLayoutMode: WorkspaceLayoutMode;
+  readonly workbenchOpen: boolean;
   readonly permissionMode: StaveState["permissionMode"];
   readonly sandbox: StaveState["sandbox"];
   readonly tools: StaveState["tools"];
@@ -72,6 +106,7 @@ export function resolveActiveSessionId(
 }
 
 export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapState {
+  const daemonEpoch = Number(boot.daemonEpoch);
   const approvalsById: Record<string, AuthoritativeApprovalRecord> = {};
   for (const ap of boot.approvals) {
     const record = mapApprovalRecord(ap);
@@ -81,7 +116,14 @@ export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapSta
   if (boot.sandbox) {
     sandbox = mapSandboxSettings(boot.sandbox);
   }
+  const workspaceLayoutMode = parseWorkspaceLayoutMode(boot.workspaceLayoutMode) ?? "split";
   return {
+    daemonEpoch,
+    topicCursors: parseTopicCursors(boot.topicSeqs, daemonEpoch),
+    workspaceTabs: boot.workspaceTabs.map(mapWorkspaceTab),
+    activeWorkspaceTabId: boot.activeWorkspaceTabId,
+    workspaceLayoutMode,
+    workbenchOpen: workspaceLayoutMode !== "chat",
     permissionMode: mapPermissionMode(boot.permissionMode),
     sandbox,
     tools: boot.tools.map(mapToolEntry),

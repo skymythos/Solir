@@ -4,10 +4,12 @@ import {
   BootstrapResponseSchema,
   ClefOp,
   FRAME_KIND,
+  ReplayCompletePayloadSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   SyncDeltaOp,
   SyncDeltaSchema,
+  SyncHelloSchema,
   SyncTopic,
   TurnEventSchema,
   create,
@@ -26,10 +28,40 @@ function makeUsageGraphEnv() {
     for (const cb of listeners) cb(ab);
   };
 
+  const replyReplayComplete = (helloFrame: Uint8Array) => {
+    const hello = decodeProtoFrame(SyncHelloSchema, {
+      kind: FRAME_KIND.SYNC_HELLO,
+      payload: helloFrame,
+    });
+    for (const c of hello.cursors) {
+      emit(
+        encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+          topic: c.topic,
+          epoch: c.epoch,
+          seq: c.lastSeq,
+          op: SyncDeltaOp.REPLAY_COMPLETE,
+          payload: toBinary(
+            ReplayCompletePayloadSchema,
+            create(ReplayCompletePayloadSchema, {
+              topic: c.topic,
+              epoch: c.epoch,
+              lastSeq: c.lastSeq,
+              replayedCount: 0,
+            })
+          ),
+        })
+      );
+    }
+  };
+
   const link: LinkModule = {
     async send(frame: ArrayBuffer) {
       const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
       for (const f of frames) {
+        if (f.kind === FRAME_KIND.SYNC_HELLO) {
+          replyReplayComplete(f.payload);
+          continue;
+        }
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         if (req.op === ClefOp.SESSION_BOOTSTRAP) {
@@ -155,7 +187,8 @@ function makeUsageGraphEnv() {
         encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
           topic: SyncTopic.SESSIONS,
           op: SyncDeltaOp.TURN_COMPLETED,
-          seq: 42n,
+          epoch: 1n,
+          seq: 1n,
           sessionId,
           payload,
         })

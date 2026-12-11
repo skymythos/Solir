@@ -17,6 +17,19 @@ export type RiskLevelName = "high" | "critical";
 export type GrantScopeName = "once" | "project" | "deny";
 export type PathAccessName = "read_only" | "read_write";
 export type ToolSourceName = "none" | "sandbox" | "host" | "custom_path";
+export type PtyProfileName = "sandboxed" | "host_shell";
+
+export interface PtySessionSummary {
+  readonly sessionId: string;
+  readonly projectId: string;
+  readonly cwd: string;
+  readonly profile: PtyProfileName;
+  readonly cols: number;
+  readonly rows: number;
+  readonly running: boolean;
+  readonly sandboxAutoAllow: boolean;
+  readonly createdAtMs: number;
+}
 
 export interface StreamBlock {
   readonly id: string;
@@ -90,6 +103,31 @@ export interface WorkspaceProject {
   readonly isGitRepo: boolean;
   readonly archived: boolean;
   readonly mainSessionId?: string;
+}
+
+export type WorkspaceLayoutMode = "chat" | "split" | "full";
+
+export interface WorkspaceTabDescriptor {
+  readonly id: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly targetId?: string;
+  readonly projectId?: string;
+  readonly sessionId?: string;
+  readonly pinned?: boolean;
+  readonly order: number;
+  readonly isPreview?: boolean;
+  readonly openerTabId?: string;
+}
+
+export interface WorktreeSummary {
+  readonly id: string;
+  readonly projectId: string;
+  readonly path: string;
+  readonly branch: string;
+  readonly headSha: string;
+  readonly isMain: boolean;
+  readonly dirty: boolean;
 }
 
 export interface AgentProfileSummary {
@@ -177,6 +215,7 @@ export interface SandboxState {
   readonly protectedPaths: readonly string[];
   readonly discovery: DiscoveryAccessState;
   readonly computerUse: ComputerUsePolicyState;
+  readonly sandboxAutoAllow?: boolean;
 }
 
 export interface ToolInstallOption {

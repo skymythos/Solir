@@ -1,8 +1,8 @@
-import { Archive, GitBranch, MessageSquare, Trash2 } from "lucide-react";
+import { Archive, GitBranch, MessageSquare, ShieldAlert, Trash2 } from "lucide-react";
 import type { SessionSummary } from "@solir/protocol";
 import { useI18n } from "../i18n";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { cn } from "../lib/utils";
+import { useDispatch, useSlice } from "../primitives/StaveContext";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -11,6 +11,13 @@ import {
   ContextMenuTrigger,
 } from "./ui/context-menu";
 
+function rowToneClass(isActive: boolean): string {
+  if (isActive) {
+    return "bg-accent font-medium text-foreground";
+  }
+  return "text-muted-foreground hover:bg-secondary/65 hover:text-foreground";
+}
+
 function shortThreadLabel(sess: SessionSummary): string {
   if (sess.branch) {
     return sess.branch.replace(/^solir\//, "");
@@ -18,12 +25,23 @@ function shortThreadLabel(sess: SessionSummary): string {
   return sess.cli;
 }
 
+function ThreadIcon({ isWorktree }: { isWorktree: boolean }) {
+  if (isWorktree) {
+    return <GitBranch className="size-3 shrink-0 text-primary/80" />;
+  }
+  return <MessageSquare className="size-3 shrink-0 text-muted-foreground" />;
+}
+
 export function SidebarProjectMainChatRow({
   sess,
   isActive,
+  unreadCount = 0,
+  hasPendingApproval = false,
 }: {
   sess: SessionSummary;
   isActive: boolean;
+  unreadCount?: number;
+  hasPendingApproval?: boolean;
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
@@ -35,19 +53,35 @@ export function SidebarProjectMainChatRow({
       onClick={() => void dispatch({ kind: "session.select", sessionId: sess.id })}
       className={cn(
         "flex h-7 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-left text-[12px] transition-colors",
-        isActive
-          ? "bg-accent font-medium text-foreground"
-          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+        rowToneClass(isActive)
       )}
     >
       <span className="flex min-w-0 items-center gap-1.5">
+        {unreadCount > 0 && (
+          <span
+            aria-label={t("ade.unreadBadge")}
+            data-testid={`solir-session-unread-${sess.id}`}
+            className="size-1.5 shrink-0 rounded-full bg-primary"
+          />
+        )}
         <MessageSquare className="size-3 shrink-0 text-primary/70" />
         <span className="truncate">{t("sidebar.mainChat")}</span>
-        {isRunning ? (
+        {isRunning && (
           <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
-        ) : null}
+        )}
       </span>
-      <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{sess.cli}</span>
+      <span className="flex shrink-0 items-center gap-1">
+        {hasPendingApproval && (
+          <span
+            aria-label={t("ade.approvalNeededBadge")}
+            data-testid={`solir-session-approval-${sess.id}`}
+            className="inline-flex items-center gap-0.5 rounded-full bg-[var(--warn)]/18 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--warn)]"
+          >
+            <ShieldAlert className="size-2.5" />
+          </span>
+        )}
+        <span className="font-mono text-[10px] text-muted-foreground">{sess.cli}</span>
+      </span>
     </button>
   );
 }
@@ -68,7 +102,7 @@ function SidebarThreadContextMenu({
       >
         {t("sidebar.openChat")}
       </ContextMenuItem>
-      {isWorktree ? (
+      {isWorktree && (
         <ContextMenuItem
           onSelect={() =>
             void dispatch({ kind: "session.merge", sessionId: sess.id, cleanupWorktree: false })
@@ -77,7 +111,7 @@ function SidebarThreadContextMenu({
           <GitBranch className="size-3.5" />
           {t("sidebar.mergeThread")}
         </ContextMenuItem>
-      ) : null}
+      )}
       <ContextMenuItem
         onSelect={() =>
           void dispatch({ kind: "session.setArchived", sessionId: sess.id, archived: true })
@@ -101,9 +135,13 @@ function SidebarThreadContextMenu({
 export function SidebarProjectThreadRow({
   sess,
   isActive,
+  unreadCount = 0,
+  hasPendingApproval = false,
 }: {
   sess: SessionSummary;
   isActive: boolean;
+  unreadCount?: number;
+  hasPendingApproval?: boolean;
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
@@ -116,9 +154,7 @@ export function SidebarProjectThreadRow({
         <div
           className={cn(
             "group relative flex h-7 w-full items-center rounded-md transition-colors",
-            isActive
-              ? "bg-accent font-medium text-foreground"
-              : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+            rowToneClass(isActive)
           )}
         >
           <button
@@ -127,18 +163,32 @@ export function SidebarProjectThreadRow({
             className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 px-2 text-left text-[12px]"
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              {isWorktree ? (
-                <GitBranch className="size-3 shrink-0 text-primary/80" />
-              ) : (
-                <MessageSquare className="size-3 shrink-0 text-muted-foreground" />
+              {unreadCount > 0 && (
+                <span
+                  aria-label={t("ade.unreadBadge")}
+                  data-testid={`solir-session-unread-${sess.id}`}
+                  className="size-1.5 shrink-0 rounded-full bg-primary"
+                />
               )}
+              <ThreadIcon isWorktree={isWorktree} />
               <span className="truncate text-foreground">{sess.title}</span>
-              {isRunning ? (
+              {isRunning && (
                 <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
-              ) : null}
+              )}
             </span>
-            <span className="max-w-20 shrink-0 truncate font-mono text-[10px] text-muted-foreground transition-opacity group-hover:opacity-0">
-              {shortThreadLabel(sess)}
+            <span className="flex shrink-0 items-center gap-1 transition-opacity group-hover:opacity-0">
+              {hasPendingApproval && (
+                <span
+                  aria-label={t("ade.approvalNeededBadge")}
+                  data-testid={`solir-session-approval-${sess.id}`}
+                  className="inline-flex items-center gap-0.5 rounded-full bg-[var(--warn)]/18 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--warn)]"
+                >
+                  <ShieldAlert className="size-2.5" />
+                </span>
+              )}
+              <span className="max-w-20 truncate font-mono text-[10px] text-muted-foreground">
+                {shortThreadLabel(sess)}
+              </span>
             </span>
           </button>
           <button

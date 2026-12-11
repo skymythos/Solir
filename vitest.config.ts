@@ -8,6 +8,10 @@ export default defineConfig({
         __dirname,
         "packages/ui-react/src/primitives/dev-liquid-glass/noop.tsx"
       ),
+      "@solir/dev-host-modules": path.resolve(
+        __dirname,
+        "apps/canvas/src/bootstrap/devNativeModulesNoop.ts"
+      ),
     },
   },
   test: {

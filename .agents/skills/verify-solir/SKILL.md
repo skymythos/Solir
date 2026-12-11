@@ -26,7 +26,9 @@ Choose the surface(s) affected by the change:
   go build -o bin/solird ./cmd/solird
   bash .agents/skills/verify-solir/scripts/prove-solird-live.sh
   ```
-* **Native macOS Desktop App (`dist/Solir.app`, Zero TCP Ports — Tier 1 Primary Surface)**:
+* **Lightweight Native-Craft Electron Desktop App (`apps/electron`, Zero TCP Ports — Primary Desktop Surface)**:
+  Launch the built Electron shell pointing at `bin/solird`, confirm `lsof -nP -iTCP -sTCP:LISTEN` reports 0 control-plane ports on Electron main and child `solird`, and verify `0600` UDS + `stdin` `secrets.sync` + `ExitWithParent`.
+* **Native macOS Desktop App (`dist/Solir.app`, Zero TCP Ports — Legacy Surface While Retained)**:
   ```bash
   ./scripts/build-solir-macos-app.sh
   open dist/Solir.app
@@ -46,7 +48,7 @@ bash .agents/skills/verify-solir/scripts/doctor.sh
 
 Doctor verifies:
 1. `solird --version` runs cleanly (builds `bin/solird` if missing).
-2. `node scripts/check-native-spec.mjs` passes (18/18 desktop real dispatch, 16/16 truthful mobile, macOS single-channel `solirBridge`, 18/18 `@solir/stave` consumption).
+2. `node scripts/check-native-spec.mjs` passes (21/21 desktop real dispatch, 16/16 truthful mobile, single-channel `solirBridge`, 21/21 `@solir/stave` consumption, live Swift symbol checks), `node scripts/check-swift-guard.mjs` passes, and `node scripts/check-i18n.mjs` passes all 4 gates (including Gate 4 Zero-CJK).
 3. `go run scripts/solir-go-guard.go` passes (0 `//nolint`, 0 `os/exec` escapes, 0 silent discards).
 4. Production native canvas bundle (`apps/canvas/dist/assets`) passes `check-prod-no-dev-glass.mjs` (0 KB WebGL2) and `check-prod-no-mock.mjs` (0 bytes `MockLink` / dev host).
 5. On macOS, `dist/Solir.app` (if built) links against SDK >= 26.0 via `otool -l`.
@@ -64,7 +66,9 @@ Consult [features/README.md](./features/README.md) and drive every feature touch
   2. Sends Line 1 `stdinHandshake` with initial secrets, then streams a live NDJSON `secrets.sync` update over `stdin`.
   3. Runs the live Go 2-tier trust matrix, stdin secrets pipeline, and Darwin Seatbelt tests (`TestAuthorizeOpEnforcesTwoTierNativeMatrix`, `TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets`, `TestSolirdUnixSocketHandshakeAndExitWithParent`, `TestDarwinSeatbeltEnforcesDualBoundaryIsolation`).
   4. Closes the parent `stdin` pipe and asserts `solird` terminates promptly (`ExitWithParent`) with zero orphan processes.
-* **macOS Native Shell (`Solir.app`)** — drive via `cua-driver` when UI/SwiftUI chrome or `solirBridge` behavior changes; confirm `dist/Solir.app/Contents/MacOS/Solir` runs as `Solir` and `lsof -nP -iTCP -sTCP:LISTEN` shows **0 listening sockets** for `Solir` and 0 HTTP/WS/control-plane sockets for its child `solird`.
+* **macOS / Electron Desktop Shell** — drive via `cua-driver` when desktop chrome, embedded browser, terminal, or `solirBridge` behavior changes; confirm `lsof -nP -iTCP -sTCP:LISTEN` shows **0 listening control-plane sockets** for the desktop shell and its child `solird`.
+* **Local Screenshot Certification (Required for UI Milestones / Stage 3)** — capture real local window screenshots into `.solir-verify-evidence/<run-id>/` (and worker brain folder for Swarm UI timelines) and visually inspect every screenshot via `read_file` to confirm layout, native vibrancy/chrome, theme parity, and zero leaked secrets.
+* **Live Local Codex ACP Connectivity Test (Required for Stage 3)** — verify end-to-end live connectivity from `solird` / desktop shell to the local Codex CLI/ACP backend under explicit opt-in & sandbox boundaries, recording clean redacted logs and screenshot proof.
 
 ## 4. Evidence
 

@@ -61,6 +61,7 @@ message SandboxSettings {
   repeated string protected_paths = 9;
   DiscoveryAccess discovery = 10;
   ComputerUsePolicy computer_use = 11;
+  bool sandbox_auto_allow = 12;
 }
 
 message SandboxGetRequest {}

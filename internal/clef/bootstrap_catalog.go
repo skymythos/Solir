@@ -1,13 +1,13 @@
 package clef
 
 import (
-	"context"
 	"maps"
 	"slices"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
@@ -23,7 +23,7 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 	out := make([]*clefpb.CliRuntimeInfo, 0, len(orderedIDs))
 	for _, id := range orderedIDs {
 		entry := byID[id]
-		cat := tools.CatalogForCLIWithBinary(context.Background(), id, entry.BinaryPath)
+		cat := tools.CatalogForCLI(id)
 		name := entry.Name
 		if name == "" {
 			name = id
@@ -85,11 +85,11 @@ func (g *Gateway) applyMaasToCLI(pb *clefpb.CliRuntimeInfo, cliID string) {
 	}
 }
 
-func buildBootstrapSkills(userHome string) []*clefpb.SkillInfo {
-	if userHome == "" {
+func buildBootstrapSkills(userHome string, grant sandbox.DiscoveryGrant) []*clefpb.SkillInfo {
+	if !grant.AllowsPathScan() || userHome == "" {
 		return nil
 	}
-	skills := localenv.ScanSkills(userHome)
+	skills := localenv.ScanSkills(userHome, grant)
 	out := make([]*clefpb.SkillInfo, 0, len(skills))
 	for _, sk := range skills {
 		out = append(out, &clefpb.SkillInfo{
@@ -110,11 +110,11 @@ func buildBootstrapSkills(userHome string) []*clefpb.SkillInfo {
 	return out
 }
 
-func buildBootstrapMCPs(userHome string) []*clefpb.McpServerInfo {
-	if userHome == "" {
+func buildBootstrapMCPs(userHome string, grant sandbox.DiscoveryGrant) []*clefpb.McpServerInfo {
+	if !grant.Valid() || userHome == "" {
 		return nil
 	}
-	mcps := localenv.ScanMCPServers(userHome)
+	mcps := localenv.ScanMCPServers(userHome, grant)
 	out := make([]*clefpb.McpServerInfo, 0, len(mcps))
 	for _, m := range mcps {
 		out = append(out, &clefpb.McpServerInfo{

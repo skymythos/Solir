@@ -73,3 +73,39 @@ func TestZeroSilentScanAndOptInDiscoveryAndOverride(t *testing.T) {
 		t.Fatalf("expected host claude + auth to be detected once DiscoveryAccess granted")
 	}
 }
+
+func TestExplicitEnvCodexBinHonoredWithoutDiscovery(t *testing.T) {
+	solirHome := t.TempDir()
+	userHome := t.TempDir()
+	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := OpenManager(solirHome, userHome, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexDir := filepath.Join(t.TempDir(), "codex-cli")
+	if err := os.MkdirAll(codexDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	codexBin := filepath.Join(codexDir, "codex")
+	if err := os.WriteFile(codexBin, []byte("#!/bin/sh\necho 0.1.0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SOLIR_CODEX_BIN", codexBin)
+
+	res := mgr.List()
+	if res.DiscoveryEnabled {
+		t.Fatal("expected discovery to remain disabled")
+	}
+	var matched bool
+	for _, entry := range res.Tools {
+		if entry.ID == "codex" && entry.Installed && entry.Source == SourceCustomPath && entry.BinaryPath == codexBin {
+			matched = true
+		}
+	}
+	if !matched {
+		t.Fatalf("expected SOLIR_CODEX_BIN to resolve codex without DiscoveryAccess, got %+v", res.Tools)
+	}
+}

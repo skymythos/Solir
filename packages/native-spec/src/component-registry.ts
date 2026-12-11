@@ -55,12 +55,45 @@ export interface HostShellProjection {
   readonly activeApprovalModalId: string | null;
   readonly hasWebModalOpen: boolean;
   readonly isStreaming: boolean;
+  readonly adeMode?: "chat" | "code";
+  readonly activeDestination?: string;
+  readonly pinnedDestinations?: readonly string[];
+  readonly reviewRailOpen?: boolean;
+  readonly workspaceLayoutMode?: "chat" | "split" | "full";
+  readonly workspaceTabs?: ReadonlyArray<{
+    readonly id: string;
+    readonly kind: string;
+    readonly title: string;
+    readonly targetId?: string;
+    readonly projectId?: string;
+    readonly sessionId?: string;
+    readonly pinned?: boolean;
+    readonly isPreview?: boolean;
+  }>;
+  readonly activeWorkspaceTabId?: string;
+  readonly worktrees?: Readonly<
+    Record<
+      string,
+      ReadonlyArray<{
+        readonly id: string;
+        readonly projectId: string;
+        readonly path: string;
+        readonly branch: string;
+        readonly headSha: string;
+        readonly isMain: boolean;
+        readonly dirty: boolean;
+      }>
+    >
+  >;
+  readonly activeWorktreePathByProjectId?: Readonly<Record<string, string>>;
+  readonly unreadSessionIds?: readonly string[];
   readonly sessions: ReadonlyArray<{
     readonly id: string;
     readonly title: string;
     readonly cli: string;
-    readonly pendingApproval: boolean;
     readonly projectId?: string;
+    readonly updatedAt?: string;
+    readonly pendingApproval: boolean;
     readonly parentSessionId?: string;
     readonly worktreePath?: string;
     readonly branch?: string;
@@ -79,10 +112,12 @@ export interface HostShellProjection {
   readonly approvals: ReadonlyArray<{
     readonly id: string;
     readonly taskId: string;
+    readonly sessionId?: string;
     readonly title: string;
     readonly action: string;
     readonly impactScope: string;
     readonly channel: string;
+    readonly riskLevel?: string;
     readonly status: string;
   }>;
   readonly diffs: ReadonlyArray<{

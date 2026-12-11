@@ -12,8 +12,10 @@ import {
 } from "@solir/protocol";
 import { mapSession } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
+import { evictPassiveSessionBlocks, type StaveState } from "../state/store";
 import { resolveCliSelection } from "./cliSelection";
 import { findProjectMainSessionId, refreshProjectWorkspace } from "./projectHelpers";
+import { loadSessionBlocksIfNeeded } from "./sessionBlockLoader";
 import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -54,26 +56,42 @@ function formatMergeConflictToast(detail: string, conflictFiles: readonly string
   return `Merge conflict: ${conflictFiles.slice(0, 3).join(", ")}`;
 }
 
-export function selectSession(
+function clearUnreadForSession(
+  unread: Readonly<Record<string, number>>,
+  sessionId: string
+): Readonly<Record<string, number>> {
+  if (!unread[sessionId]) return unread;
+  const next = { ...unread };
+  delete next[sessionId];
+  return next;
+}
+
+export async function selectSession(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.select">
-): void {
-  const prev = ctx.store.getState();
-  const targetSession = prev.sessions.find((s) => s.id === intent.sessionId);
-  const cliPatch = resolveCliSelection(prev.clis, targetSession?.cli);
-  const nextProjectId = targetSession?.projectId ?? null;
-  ctx.store.setState({
-    activeSessionId: intent.sessionId,
-    activeProjectId: nextProjectId,
-    isStreaming: Boolean(prev.streamingBySession[intent.sessionId]),
-    ...cliPatch,
-    activeTab: "chat",
-    mobileDrawerOpen: false,
-    diffs: keepOrClearProjectItems(nextProjectId, prev.diffs),
-    files: keepOrClearProjectItems(nextProjectId, prev.files),
+): Promise<void> {
+  let nextProjectId: string | null = null;
+  ctx.store.setState((prev) => {
+    const targetSession = prev.sessions.find((s) => s.id === intent.sessionId);
+    const cliPatch = resolveCliSelection(prev.clis, targetSession?.cli);
+    nextProjectId = targetSession?.projectId ?? null;
+    const intermediate: StaveState = {
+      ...prev,
+      activeSessionId: intent.sessionId,
+      activeProjectId: nextProjectId,
+      isStreaming: Boolean(prev.streamingBySession[intent.sessionId]),
+      ...cliPatch,
+      activeTab: "chat",
+      mobileDrawerOpen: false,
+      unreadBySession: clearUnreadForSession(prev.unreadBySession, intent.sessionId),
+      diffs: keepOrClearProjectItems(nextProjectId, prev.diffs),
+      files: keepOrClearProjectItems(nextProjectId, prev.files),
+    };
+    return { ...intermediate, ...evictPassiveSessionBlocks(intermediate, intent.sessionId) };
   });
+  await loadSessionBlocksIfNeeded(ctx, intent.sessionId);
   if (nextProjectId) {
-    void refreshProjectWorkspace(ctx, nextProjectId, intent.sessionId);
+    await refreshProjectWorkspace(ctx, nextProjectId, intent.sessionId);
   }
 }
 

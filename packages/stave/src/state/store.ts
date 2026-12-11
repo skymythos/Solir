@@ -1,20 +1,58 @@
-// @solir/stave Store — Per-ObjectGraph zustand/vanilla store (INV-02, INV-05, INV-07, INV-08, INV-09)
 import { createStore } from "zustand/vanilla";
 import type { Capabilities } from "@solir/native-spec";
+import { DEFAULT_PINNED_DESTINATIONS } from "./adeModes";
 import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
+
+export {
+  ADE_MODE_REGISTRY,
+  DEFAULT_PINNED_DESTINATIONS,
+  MAX_PINNED_DESTINATIONS,
+  normalizePinnedDestinations,
+  parseAdeMode,
+  parsePinnedDestination,
+  type AdeModeDescriptor,
+  type AdeModeId,
+  type PinnedDestinationId,
+} from "./adeModes";
+export {
+  closeWorkspaceTabWithOpenerFocus,
+  cycleWorkspaceLayoutMode,
+  cycleWorkspaceTabFocus,
+  MAX_CLOSED_TAB_UNDO_STACK,
+  parseWorkspaceLayoutMode,
+  popClosedTabUndo,
+  promotePreviewTab,
+  pushClosedTabUndo,
+  reorderWorkspaceTabsLocal,
+  resolveWorkbenchSyncForTab,
+  upsertWorkspaceTabLocal,
+  WORKSPACE_CHAT_HOME_TAB_ID,
+  type WorkspaceTabCloseResult,
+} from "./workspaceTabs";
 
 export {
   applyCausalEnvelope,
   assertInv08StateSafety,
   MAX_STATE_PAYLOAD_BYTES,
 } from "./causalEnvelope";
+export {
+  collectActiveSetSessionIds,
+  evictPassiveSessionBlocks,
+  MAX_HYDRATED_PASSIVE_SESSIONS,
+  touchLruOrder,
+  type SessionHydrationPatch,
+} from "./sessionHydration";
 export type {
   AuthoritativeApprovalRecord,
+  BrowserBoundsRect,
+  BrowserPartitionMode,
+  BrowserSlotTab,
   PrimaryTab,
   ServerApprovedStamp,
   SettingsSection,
   StaveState,
   StaveStoreApi,
+  TopicCursorState,
   WorkbenchTab,
 } from "./types";
 
@@ -24,6 +62,31 @@ export function mintServerApprovedStamp(signature: string): ServerApprovedStamp 
   }
   return signature as ServerApprovedStamp;
 }
+
+const INITIAL_ADE_STATE = {
+  workspaceTabs: [],
+  activeWorkspaceTabId: "",
+  workspaceLayoutMode: "split" as const,
+  fullComposerCollapsed: false,
+  closedTabUndoStack: [],
+  adeMode: "code" as const,
+  pinnedDestinations: DEFAULT_PINNED_DESTINATIONS,
+  activeDestination: "home" as const,
+  reviewRailOpen: false,
+  worktreesByProjectId: {},
+  activeWorktreePathByProjectId: {},
+  worktreeBusy: false,
+};
+
+const INITIAL_P2P_STATE = {
+  product: "Solir",
+  architecture: "Stave x Clef",
+  transport: "unix-socket / iroh-pqc",
+  mode: "local-first",
+  byoRelayUrl: "",
+  pqcHandshake: "X25519+ML-KEM-1024",
+  pqcUpdater: "TUF+Ed25519+ML-DSA-87",
+};
 
 export function createInitialState(capabilities: Capabilities): StaveState {
   return {
@@ -73,29 +136,41 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     employees: [],
     diffs: [],
     files: [],
+    selectedFilePath: null,
+    selectedFileContent: null,
+    selectedFileLoading: false,
+    selectedFileError: null,
     clis: [],
     maas: { providers: [], cliRouting: {} },
     maasBusyAction: null,
     skills: [],
     mcpServers: [],
-    p2p: {
-      product: "Solir",
-      architecture: "Stave x Clef",
-      transport: "unix-socket / iroh-pqc",
-      mode: "local-first",
-      byoRelayUrl: "",
-      pqcHandshake: "X25519+ML-KEM-1024",
-      pqcUpdater: "TUF+Ed25519+ML-DSA-87",
-    },
+    p2p: INITIAL_P2P_STATE,
+    daemonEpoch: 0,
+    topicCursors: {},
+    replayPendingByTopic: {},
+    ...INITIAL_ADE_STATE,
     blockIdsBySession: {},
     blocksById: {},
+    lastEpochBySession: {},
     lastSeqBySession: {},
+    loadedSessionIds: {},
+    loadingSessionIds: {},
+    sessionBlockLruOrder: [],
+    unreadBySession: {},
     processedIdempotencyKeys: {},
     cliLockedBySession: {},
     approvalsById: {},
     usageBySession: {},
     threadsBySession: {},
     sideChatBlocks: [],
+    ptySessionsById: {},
+    activePtySessionId: null,
+    ptyAvailable: capabilities.supportsLocalPty,
+    browserTabs: [],
+    activeBrowserTabId: null,
+    browserAgentActive: false,
+    browserAvailable: false,
   };
 }
 

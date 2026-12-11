@@ -84,15 +84,23 @@ function appendUniqueId(ids: readonly string[], id: string): readonly string[] {
 }
 
 export function applyCausalEnvelope(state: StaveState, env: EventEnvelope): StaveState {
+  const prevEpoch = state.lastEpochBySession[env.sessionId] ?? 0;
+  if (env.epoch < prevEpoch) return state;
   const currentLastSeq = state.lastSeqBySession[env.sessionId] ?? 0;
-  if (env.seq <= currentLastSeq) return state;
+  if (env.epoch === prevEpoch && env.seq <= currentLastSeq) return state;
   if (env.idempotencyKey && state.processedIdempotencyKeys[env.idempotencyKey]) return state;
 
+  const nextLastEpoch = { ...state.lastEpochBySession, [env.sessionId]: env.epoch };
   const nextLastSeq = { ...state.lastSeqBySession, [env.sessionId]: env.seq };
   const nextKeys = withIdempotencyKey(state.processedIdempotencyKeys, env.idempotencyKey);
 
   if (!env.blockId) {
-    return { ...state, lastSeqBySession: nextLastSeq, processedIdempotencyKeys: nextKeys };
+    return {
+      ...state,
+      lastEpochBySession: nextLastEpoch,
+      lastSeqBySession: nextLastSeq,
+      processedIdempotencyKeys: nextKeys,
+    };
   }
 
   const parsedPayload = parseBlockEnvelopePayload(env.payload);
@@ -109,6 +117,7 @@ export function applyCausalEnvelope(state: StaveState, env: EventEnvelope): Stav
 
   return {
     ...state,
+    lastEpochBySession: nextLastEpoch,
     lastSeqBySession: nextLastSeq,
     processedIdempotencyKeys: nextKeys,
     blocksById: { ...state.blocksById, [env.blockId]: updatedBlock },

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -75,26 +76,29 @@ type GatewayConfig struct {
 type Gateway struct {
 	cfg      GatewayConfig
 	proxy    *sandbox.NetworkProxy
+	pty      *sandbox.PTYManager
 	scrubber *SecretScrubber
 	secrets  *RuntimeSecretStore
 	idem     *IdempotencyStore
 	handlers map[clefpb.ClefOp]opHandler
 
-	stateMu        sync.RWMutex
-	permissionMode clefpb.PermissionMode
-	locale         string
-	localePrefSeq  int64
-	projectsMeta   map[string]*clefpb.Project
-	sessionsMeta   map[string]*clefpb.Session
-	profiles       map[string]*clefpb.AgentProfile
-	automations    map[string]*clefpb.Automation
-	approvals      map[string]*clefpb.ApprovalRecord
-	maasProviders  map[string]*maas.MaasProvider
-	maasAPIKeys    map[string]string
-	maasRouting    map[string]maas.CLIRoutingConfig
-	peersMu        sync.RWMutex
-	peers          map[*peerConn]struct{}
-	reqSeq         atomic.Int64
+	stateMu              sync.RWMutex
+	permissionMode       clefpb.PermissionMode
+	locale               string
+	localePrefSeq        int64
+	projectsMeta         map[string]*clefpb.Project
+	sessionsMeta         map[string]*clefpb.Session
+	workspaceTabs        []*clefpb.WorkspaceTab
+	activeWorkspaceTabID string
+	workspaceLayoutMode  string
+	profiles             map[string]*clefpb.AgentProfile
+	automations          map[string]*clefpb.Automation
+	approvals            map[string]*clefpb.ApprovalRecord
+	maasProviders        map[string]*maas.MaasProvider
+	maasRouting          map[string]maas.CLIRoutingConfig
+	peersMu              sync.RWMutex
+	peers                map[*peerConn]struct{}
+	reqSeq               atomic.Int64
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -137,11 +141,11 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		locale:               "en-US",
 		projectsMeta:         make(map[string]*clefpb.Project),
 		sessionsMeta:         make(map[string]*clefpb.Session),
+		workspaceLayoutMode:  "chat",
 		profiles:             defaultAgentProfiles(),
 		automations:          make(map[string]*clefpb.Automation),
 		approvals:            make(map[string]*clefpb.ApprovalRecord),
 		maasProviders:        make(map[string]*maas.MaasProvider),
-		maasAPIKeys:          make(map[string]string),
 		maasRouting:          defaultMaasRouting(),
 		peers:                make(map[*peerConn]struct{}),
 		baseCtx:              baseCtx,
@@ -157,6 +161,15 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		return nil, err
 	}
 	g.proxy = proxy
+	g.pty = sandbox.NewPTYManager(sandbox.PTYManagerConfig{
+		Driver:       cfg.Driver,
+		Policy:       cfg.Policy,
+		UserHome:     cfg.UserHome,
+		ProxyURL:     g.ProxyURL,
+		ScrubBytes:   g.scrubber.ScrubBytes,
+		SecretValues: g.scrubber.SnapshotSecrets,
+		OnOutput:     g.handlePTYOutput,
+	})
 	g.registerAllHandlers()
 	return g, nil
 }
@@ -167,6 +180,11 @@ func (g *Gateway) Close() error {
 		g.baseCancel()
 	}
 	g.closeCoordinatorBridge()
+	if g.pty != nil {
+		if err := g.pty.Close(); err != nil {
+			slog.Debug("pty close error", "err", err)
+		}
+	}
 	if g.cfg.ComputerUse != nil {
 		if err := g.cfg.ComputerUse.Close(); err != nil {
 			slog.Debug("computeruse close error", "err", err)
@@ -210,9 +228,16 @@ func (g *Gateway) ApplyHostSecrets(set map[string]string, del []string) {
 	g.refreshScrubberSecrets()
 }
 
-// RuntimeSecrets returns a defensive snapshot of RAM-only host secrets for sandbox child env injection.
 func (g *Gateway) RuntimeSecrets() map[string]string {
 	return g.secrets.Snapshot()
+}
+
+func (g *Gateway) resolveMaasAPIKey(providerID string) string {
+	val, ok := g.secrets.Get(MaasSecretKey(providerID))
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(val)
 }
 
 // ProxyURL returns the loopback URL of the embedded sandbox NetworkProxy.
@@ -294,6 +319,8 @@ func (g *Gateway) dispatchInboundFrame(
 			return
 		}
 		g.spawnBounded(ctx, wg, sem, func() { g.handleSyncHello(conn, &hello) })
+	case bus.FrameKindPTYChunk:
+		g.handleInboundPTYChunk(conn, payload)
 	}
 }
 
@@ -580,8 +607,11 @@ func (g *Gateway) handleSyncHello(conn *peerConn, hello *clefpb.SyncHello) {
 }
 
 func (g *Gateway) syncCursor(conn *peerConn, cursor *clefpb.SyncCursor) {
-	replayed, ok := g.cfg.Bus.ReplayTopicSince(int32(cursor.GetTopic()), cursor.GetEpoch(), cursor.GetLastSeq())
+	topic := cursor.GetTopic()
+	replayed, ok := g.cfg.Bus.ReplayTopicSince(int32(topic), cursor.GetEpoch(), cursor.GetLastSeq())
 	if ok {
+		lastSeq := cursor.GetLastSeq()
+		sent := 0
 		for _, ev := range replayed {
 			if len(ev.RawProto) == 0 {
 				continue
@@ -595,7 +625,12 @@ func (g *Gateway) syncCursor(conn *peerConn, cursor *clefpb.SyncCursor) {
 				Payload:         ev.RawProto,
 				TimestampUnixMs: ev.Timestamp.UnixMilli(),
 			})
+			if ev.Seq > lastSeq {
+				lastSeq = ev.Seq
+			}
+			sent++
 		}
+		g.sendReplayComplete(conn, topic, g.cfg.Bus.PublicationEpoch(), lastSeq, sent)
 		return
 	}
 	snap, err := g.buildBootstrap()
@@ -607,10 +642,30 @@ func (g *Gateway) syncCursor(conn *peerConn, cursor *clefpb.SyncCursor) {
 		return
 	}
 	g.trySendProto(conn, bus.FrameKindSyncSnapshot, &clefpb.SyncSnapshot{
-		Topic:   cursor.GetTopic(),
+		Topic:   topic,
 		Epoch:   g.cfg.Bus.PublicationEpoch(),
-		Seq:     g.cfg.Bus.LatestSeq(),
+		Seq:     g.cfg.Bus.LatestTopicSeq(int32(topic)),
 		Payload: raw,
+	})
+}
+
+func (g *Gateway) sendReplayComplete(conn *peerConn, topic clefpb.SyncTopic, epoch, lastSeq int64, count int) {
+	payload, err := proto.Marshal(&clefpb.ReplayCompletePayload{
+		Topic:         topic,
+		Epoch:         epoch,
+		LastSeq:       lastSeq,
+		ReplayedCount: clampInt32(count),
+	})
+	if err != nil {
+		return
+	}
+	g.trySendProto(conn, bus.FrameKindSyncDelta, &clefpb.SyncDelta{
+		Topic:           topic,
+		Epoch:           epoch,
+		Seq:             lastSeq,
+		Op:              clefpb.SyncDeltaOp_SYNC_DELTA_OP_REPLAY_COMPLETE,
+		Payload:         payload,
+		TimestampUnixMs: time.Now().UTC().UnixMilli(),
 	})
 }
 

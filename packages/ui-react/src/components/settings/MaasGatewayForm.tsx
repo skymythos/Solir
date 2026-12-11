@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import type { MaasConnectorType, MaasGatewayKind, MaasProviderSummary } from "@solir/protocol";
+import { maasSecretKey } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
@@ -16,6 +17,11 @@ function resolveInitialPreset(editing: MaasProviderSummary | null): ConnectorPre
   return CONNECTOR_PRESETS.find((p) => p.id === targetId) ?? CONNECTOR_PRESETS[0]!;
 }
 
+function resolveHeaderTitle(isEditing: boolean, t: ReturnType<typeof useI18n>["t"]): string {
+  if (isEditing) return t("maas.editTitle");
+  return t("maas.addTitle");
+}
+
 function GatewayFormHeader(props: {
   readonly isEditing: boolean;
   readonly onCancelEdit: () => void;
@@ -24,18 +30,23 @@ function GatewayFormHeader(props: {
   return (
     <div className="flex items-center justify-between">
       <span className="text-xs font-semibold text-foreground">
-        {props.isEditing ? t("maas.editTitle") : t("maas.addTitle")}
+        {resolveHeaderTitle(props.isEditing, t)}
       </span>
-      {props.isEditing ? (
+      {props.isEditing && (
         <Button type="button" variant="ghost" size="sm" onClick={props.onCancelEdit}>
           {t("maas.cancelEditBtn")}
         </Button>
-      ) : null}
+      )}
     </div>
   );
 }
 
-function resolveIdleLabel(isEditing: boolean, t: ReturnType<typeof useI18n>["t"]): string {
+function resolveSubmitLabel(
+  isEditing: boolean,
+  isSaving: boolean,
+  t: ReturnType<typeof useI18n>["t"]
+): string {
+  if (isSaving) return t("maas.loadingSave");
   if (isEditing) return t("maas.updateAndSync");
   return t("maas.saveAndSync");
 }
@@ -46,15 +57,22 @@ function GatewayFormSubmit(props: {
   readonly disabled: boolean;
 }) {
   const { t } = useI18n();
-  const idleLabel = resolveIdleLabel(props.isEditing, t);
+  const label = resolveSubmitLabel(props.isEditing, props.isSaving, t);
   return (
     <div className="flex justify-end">
       <Button type="submit" size="sm" disabled={props.disabled}>
-        {props.isSaving ? <Loader2 className="size-3.5 animate-spin" /> : null}
-        <span>{props.isSaving ? t("maas.loadingSave") : idleLabel}</span>
+        {props.isSaving && <Loader2 className="size-3.5 animate-spin" />}
+        <span>{label}</span>
       </Button>
     </div>
   );
+}
+
+function generateMaasProviderId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return `maas-${globalThis.crypto.randomUUID()}`;
+  }
+  return `maas-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function buildFormDefaults(editing: MaasProviderSummary | null) {
@@ -97,27 +115,43 @@ export function MaasGatewayForm(props: {
     setUrlHint(preset.urlPlaceholder);
   };
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const trimmedUrl = baseUrl.trim();
-    if (!trimmedUrl || isBusy) return;
-    const preset = CONNECTOR_PRESETS.find((p) => p.id === connectorType) ?? CONNECTOR_PRESETS[0]!;
-    void dispatch({
+  const submitProvider = async (
+    providerId: string,
+    trimmedUrl: string,
+    trimmedKey: string,
+    preset: ConnectorPresetSpec
+  ) => {
+    if (trimmedKey) {
+      await dispatch({
+        kind: "secrets.set",
+        key: maasSecretKey(providerId),
+        value: trimmedKey,
+      });
+    }
+    await dispatch({
       kind: "maas.upsertProvider",
-      id: editing?.id,
+      id: providerId,
       name: name.trim() || preset.defaultName,
       baseUrl: trimmedUrl,
-      apiKey: apiKey.trim() || undefined,
       connectorType,
       gatewayKind,
       autoSync: true,
     });
     if (editing) {
       onCancelEdit();
-    } else {
-      setApiKey("");
-      setName(preset.defaultName);
+      return;
     }
+    setApiKey("");
+    setName(preset.defaultName);
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedUrl = baseUrl.trim();
+    if (!trimmedUrl || isBusy) return;
+    const preset = CONNECTOR_PRESETS.find((p) => p.id === connectorType) ?? CONNECTOR_PRESETS[0]!;
+    const providerId = editing?.id ?? generateMaasProviderId();
+    void submitProvider(providerId, trimmedUrl, apiKey.trim(), preset);
   };
 
   return (
@@ -126,9 +160,7 @@ export function MaasGatewayForm(props: {
       className="space-y-3.5 rounded-xl border border-border bg-card p-4"
     >
       <GatewayFormHeader isEditing={isEditing} onCancelEdit={onCancelEdit} />
-      {isEditing ? null : (
-        <ConnectorPresetPicker activeId={connectorType} onPick={handlePickPreset} />
-      )}
+      {!isEditing && <ConnectorPresetPicker activeId={connectorType} onPick={handlePickPreset} />}
       <GatewayCredentialsFields
         showUrl={showUrl}
         showKind={showKind}

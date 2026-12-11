@@ -323,7 +323,7 @@ func FuzzScrubProtoRoundTrip(f *testing.F) {
 	f.Add("sk-ant-api03-very-long-secret-token-987654321", "output with secret inside")
 	f.Add("short6", "prefix short6 suffix")
 	f.Add("exact10len", "contains exact10len twice exact10len")
-	f.Add("中文密钥12345", "日志包含中文密钥12345结束")
+	f.Add("utf8-sec-\u00e9\u00f1-12345", "log contains utf8-sec-\u00e9\u00f1-12345 end")
 	f.Add("000002", "00000")
 
 	f.Fuzz(func(t *testing.T, secret, extra string) {

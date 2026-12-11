@@ -116,20 +116,22 @@ func (StatusCode) EnumDescriptor() ([]byte, []int) {
 type SyncDeltaOp int32
 
 const (
-	SyncDeltaOp_SYNC_DELTA_OP_UNSPECIFIED      SyncDeltaOp = 0
-	SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED     SyncDeltaOp = 1
-	SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED     SyncDeltaOp = 2
-	SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA       SyncDeltaOp = 3
-	SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED   SyncDeltaOp = 4
-	SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED   SyncDeltaOp = 5
-	SyncDeltaOp_SYNC_DELTA_OP_APPROVAL_UPDATED SyncDeltaOp = 6
-	SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED     SyncDeltaOp = 7
-	SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED  SyncDeltaOp = 8
-	SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED  SyncDeltaOp = 9
-	SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED  SyncDeltaOp = 10
-	SyncDeltaOp_SYNC_DELTA_OP_TOOL_LOG         SyncDeltaOp = 11
-	SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED     SyncDeltaOp = 12
-	SyncDeltaOp_SYNC_DELTA_OP_LOCALE_UPDATED   SyncDeltaOp = 13
+	SyncDeltaOp_SYNC_DELTA_OP_UNSPECIFIED            SyncDeltaOp = 0
+	SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED           SyncDeltaOp = 1
+	SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED           SyncDeltaOp = 2
+	SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA             SyncDeltaOp = 3
+	SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED         SyncDeltaOp = 4
+	SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED         SyncDeltaOp = 5
+	SyncDeltaOp_SYNC_DELTA_OP_APPROVAL_UPDATED       SyncDeltaOp = 6
+	SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED           SyncDeltaOp = 7
+	SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED        SyncDeltaOp = 8
+	SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED        SyncDeltaOp = 9
+	SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED        SyncDeltaOp = 10
+	SyncDeltaOp_SYNC_DELTA_OP_TOOL_LOG               SyncDeltaOp = 11
+	SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED           SyncDeltaOp = 12
+	SyncDeltaOp_SYNC_DELTA_OP_LOCALE_UPDATED         SyncDeltaOp = 13
+	SyncDeltaOp_SYNC_DELTA_OP_REPLAY_COMPLETE        SyncDeltaOp = 14
+	SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED SyncDeltaOp = 15
 )
 
 // Enum value maps for SyncDeltaOp.
@@ -149,22 +151,26 @@ var (
 		11: "SYNC_DELTA_OP_TOOL_LOG",
 		12: "SYNC_DELTA_OP_TOOL_UPDATED",
 		13: "SYNC_DELTA_OP_LOCALE_UPDATED",
+		14: "SYNC_DELTA_OP_REPLAY_COMPLETE",
+		15: "SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED",
 	}
 	SyncDeltaOp_value = map[string]int32{
-		"SYNC_DELTA_OP_UNSPECIFIED":      0,
-		"SYNC_DELTA_OP_TURN_STARTED":     1,
-		"SYNC_DELTA_OP_ITEM_STARTED":     2,
-		"SYNC_DELTA_OP_ITEM_DELTA":       3,
-		"SYNC_DELTA_OP_ITEM_COMPLETED":   4,
-		"SYNC_DELTA_OP_TURN_COMPLETED":   5,
-		"SYNC_DELTA_OP_APPROVAL_UPDATED": 6,
-		"SYNC_DELTA_OP_DIFF_UPDATED":     7,
-		"SYNC_DELTA_OP_SESSION_UPDATED":  8,
-		"SYNC_DELTA_OP_PROJECT_UPDATED":  9,
-		"SYNC_DELTA_OP_SANDBOX_UPDATED":  10,
-		"SYNC_DELTA_OP_TOOL_LOG":         11,
-		"SYNC_DELTA_OP_TOOL_UPDATED":     12,
-		"SYNC_DELTA_OP_LOCALE_UPDATED":   13,
+		"SYNC_DELTA_OP_UNSPECIFIED":            0,
+		"SYNC_DELTA_OP_TURN_STARTED":           1,
+		"SYNC_DELTA_OP_ITEM_STARTED":           2,
+		"SYNC_DELTA_OP_ITEM_DELTA":             3,
+		"SYNC_DELTA_OP_ITEM_COMPLETED":         4,
+		"SYNC_DELTA_OP_TURN_COMPLETED":         5,
+		"SYNC_DELTA_OP_APPROVAL_UPDATED":       6,
+		"SYNC_DELTA_OP_DIFF_UPDATED":           7,
+		"SYNC_DELTA_OP_SESSION_UPDATED":        8,
+		"SYNC_DELTA_OP_PROJECT_UPDATED":        9,
+		"SYNC_DELTA_OP_SANDBOX_UPDATED":        10,
+		"SYNC_DELTA_OP_TOOL_LOG":               11,
+		"SYNC_DELTA_OP_TOOL_UPDATED":           12,
+		"SYNC_DELTA_OP_LOCALE_UPDATED":         13,
+		"SYNC_DELTA_OP_REPLAY_COMPLETE":        14,
+		"SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED": 15,
 	}
 )
 
@@ -543,6 +549,74 @@ func (x *SyncHello) GetClientPlatform() string {
 	return ""
 }
 
+type ReplayCompletePayload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Topic         SyncTopic              `protobuf:"varint,1,opt,name=topic,proto3,enum=solir.clef.v1.SyncTopic" json:"topic,omitempty"`
+	Epoch         int64                  `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	LastSeq       int64                  `protobuf:"varint,3,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
+	ReplayedCount int32                  `protobuf:"varint,4,opt,name=replayed_count,json=replayedCount,proto3" json:"replayed_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReplayCompletePayload) Reset() {
+	*x = ReplayCompletePayload{}
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReplayCompletePayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReplayCompletePayload) ProtoMessage() {}
+
+func (x *ReplayCompletePayload) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReplayCompletePayload.ProtoReflect.Descriptor instead.
+func (*ReplayCompletePayload) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ReplayCompletePayload) GetTopic() SyncTopic {
+	if x != nil {
+		return x.Topic
+	}
+	return SyncTopic_SYNC_TOPIC_UNSPECIFIED
+}
+
+func (x *ReplayCompletePayload) GetEpoch() int64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *ReplayCompletePayload) GetLastSeq() int64 {
+	if x != nil {
+		return x.LastSeq
+	}
+	return 0
+}
+
+func (x *ReplayCompletePayload) GetReplayedCount() int32 {
+	if x != nil {
+		return x.ReplayedCount
+	}
+	return 0
+}
+
 type SyncDelta struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Topic           SyncTopic              `protobuf:"varint,1,opt,name=topic,proto3,enum=solir.clef.v1.SyncTopic" json:"topic,omitempty"`
@@ -558,7 +632,7 @@ type SyncDelta struct {
 
 func (x *SyncDelta) Reset() {
 	*x = SyncDelta{}
-	mi := &file_solir_clef_v1_wire_proto_msgTypes[5]
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -570,7 +644,7 @@ func (x *SyncDelta) String() string {
 func (*SyncDelta) ProtoMessage() {}
 
 func (x *SyncDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_wire_proto_msgTypes[5]
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -583,7 +657,7 @@ func (x *SyncDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncDelta.ProtoReflect.Descriptor instead.
 func (*SyncDelta) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{5}
+	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SyncDelta) GetTopic() SyncTopic {
@@ -647,7 +721,7 @@ type SyncSnapshot struct {
 
 func (x *SyncSnapshot) Reset() {
 	*x = SyncSnapshot{}
-	mi := &file_solir_clef_v1_wire_proto_msgTypes[6]
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -659,7 +733,7 @@ func (x *SyncSnapshot) String() string {
 func (*SyncSnapshot) ProtoMessage() {}
 
 func (x *SyncSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_wire_proto_msgTypes[6]
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -672,7 +746,7 @@ func (x *SyncSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncSnapshot.ProtoReflect.Descriptor instead.
 func (*SyncSnapshot) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{6}
+	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SyncSnapshot) GetTopic() SyncTopic {
@@ -713,7 +787,7 @@ type BlobFetchRequest struct {
 
 func (x *BlobFetchRequest) Reset() {
 	*x = BlobFetchRequest{}
-	mi := &file_solir_clef_v1_wire_proto_msgTypes[7]
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -725,7 +799,7 @@ func (x *BlobFetchRequest) String() string {
 func (*BlobFetchRequest) ProtoMessage() {}
 
 func (x *BlobFetchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_wire_proto_msgTypes[7]
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -738,7 +812,7 @@ func (x *BlobFetchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlobFetchRequest.ProtoReflect.Descriptor instead.
 func (*BlobFetchRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{7}
+	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *BlobFetchRequest) GetSessionId() string {
@@ -766,7 +840,7 @@ type BlobFetchResponse struct {
 
 func (x *BlobFetchResponse) Reset() {
 	*x = BlobFetchResponse{}
-	mi := &file_solir_clef_v1_wire_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -778,7 +852,7 @@ func (x *BlobFetchResponse) String() string {
 func (*BlobFetchResponse) ProtoMessage() {}
 
 func (x *BlobFetchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_wire_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_wire_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -791,7 +865,7 @@ func (x *BlobFetchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlobFetchResponse.ProtoReflect.Descriptor instead.
 func (*BlobFetchResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{8}
+	return file_solir_clef_v1_wire_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *BlobFetchResponse) GetSha256() string {
@@ -850,7 +924,12 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\tSyncHello\x123\n" +
 	"\acursors\x18\x01 \x03(\v2\x19.solir.clef.v1.SyncCursorR\acursors\x121\n" +
 	"\x15device_public_key_hex\x18\x02 \x01(\tR\x12devicePublicKeyHex\x12'\n" +
-	"\x0fclient_platform\x18\x03 \x01(\tR\x0eclientPlatform\"\xf4\x01\n" +
+	"\x0fclient_platform\x18\x03 \x01(\tR\x0eclientPlatform\"\x9f\x01\n" +
+	"\x15ReplayCompletePayload\x12.\n" +
+	"\x05topic\x18\x01 \x01(\x0e2\x18.solir.clef.v1.SyncTopicR\x05topic\x12\x14\n" +
+	"\x05epoch\x18\x02 \x01(\x03R\x05epoch\x12\x19\n" +
+	"\blast_seq\x18\x03 \x01(\x03R\alastSeq\x12%\n" +
+	"\x0ereplayed_count\x18\x04 \x01(\x05R\rreplayedCount\"\xf4\x01\n" +
 	"\tSyncDelta\x12.\n" +
 	"\x05topic\x18\x01 \x01(\x0e2\x18.solir.clef.v1.SyncTopicR\x05topic\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\x03R\x05epoch\x12\x10\n" +
@@ -893,7 +972,7 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x14STATUS_CODE_INTERNAL\x10\r\x12\x1b\n" +
 	"\x17STATUS_CODE_UNAVAILABLE\x10\x0e\x12\x19\n" +
 	"\x15STATUS_CODE_DATA_LOSS\x10\x0f\x12\x1f\n" +
-	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xd9\x03\n" +
+	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xa6\x04\n" +
 	"\vSyncDeltaOp\x12\x1d\n" +
 	"\x19SYNC_DELTA_OP_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_TURN_STARTED\x10\x01\x12\x1e\n" +
@@ -909,7 +988,9 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x12\x1a\n" +
 	"\x16SYNC_DELTA_OP_TOOL_LOG\x10\v\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_TOOL_UPDATED\x10\f\x12 \n" +
-	"\x1cSYNC_DELTA_OP_LOCALE_UPDATED\x10\rB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x1cSYNC_DELTA_OP_LOCALE_UPDATED\x10\r\x12!\n" +
+	"\x1dSYNC_DELTA_OP_REPLAY_COMPLETE\x10\x0e\x12(\n" +
+	"$SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED\x10\x0fB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_wire_proto_rawDescOnce sync.Once
@@ -924,38 +1005,40 @@ func file_solir_clef_v1_wire_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_wire_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_solir_clef_v1_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_solir_clef_v1_wire_proto_goTypes = []any{
-	(StatusCode)(0),           // 0: solir.clef.v1.StatusCode
-	(SyncDeltaOp)(0),          // 1: solir.clef.v1.SyncDeltaOp
-	(*RpcRequest)(nil),        // 2: solir.clef.v1.RpcRequest
-	(*RpcError)(nil),          // 3: solir.clef.v1.RpcError
-	(*RpcResponse)(nil),       // 4: solir.clef.v1.RpcResponse
-	(*SyncCursor)(nil),        // 5: solir.clef.v1.SyncCursor
-	(*SyncHello)(nil),         // 6: solir.clef.v1.SyncHello
-	(*SyncDelta)(nil),         // 7: solir.clef.v1.SyncDelta
-	(*SyncSnapshot)(nil),      // 8: solir.clef.v1.SyncSnapshot
-	(*BlobFetchRequest)(nil),  // 9: solir.clef.v1.BlobFetchRequest
-	(*BlobFetchResponse)(nil), // 10: solir.clef.v1.BlobFetchResponse
-	nil,                       // 11: solir.clef.v1.RpcError.MetadataEntry
-	(ClefOp)(0),               // 12: solir.clef.v1.ClefOp
-	(SyncTopic)(0),            // 13: solir.clef.v1.SyncTopic
+	(StatusCode)(0),               // 0: solir.clef.v1.StatusCode
+	(SyncDeltaOp)(0),              // 1: solir.clef.v1.SyncDeltaOp
+	(*RpcRequest)(nil),            // 2: solir.clef.v1.RpcRequest
+	(*RpcError)(nil),              // 3: solir.clef.v1.RpcError
+	(*RpcResponse)(nil),           // 4: solir.clef.v1.RpcResponse
+	(*SyncCursor)(nil),            // 5: solir.clef.v1.SyncCursor
+	(*SyncHello)(nil),             // 6: solir.clef.v1.SyncHello
+	(*ReplayCompletePayload)(nil), // 7: solir.clef.v1.ReplayCompletePayload
+	(*SyncDelta)(nil),             // 8: solir.clef.v1.SyncDelta
+	(*SyncSnapshot)(nil),          // 9: solir.clef.v1.SyncSnapshot
+	(*BlobFetchRequest)(nil),      // 10: solir.clef.v1.BlobFetchRequest
+	(*BlobFetchResponse)(nil),     // 11: solir.clef.v1.BlobFetchResponse
+	nil,                           // 12: solir.clef.v1.RpcError.MetadataEntry
+	(ClefOp)(0),                   // 13: solir.clef.v1.ClefOp
+	(SyncTopic)(0),                // 14: solir.clef.v1.SyncTopic
 }
 var file_solir_clef_v1_wire_proto_depIdxs = []int32{
-	12, // 0: solir.clef.v1.RpcRequest.op:type_name -> solir.clef.v1.ClefOp
+	13, // 0: solir.clef.v1.RpcRequest.op:type_name -> solir.clef.v1.ClefOp
 	0,  // 1: solir.clef.v1.RpcError.code:type_name -> solir.clef.v1.StatusCode
-	11, // 2: solir.clef.v1.RpcError.metadata:type_name -> solir.clef.v1.RpcError.MetadataEntry
+	12, // 2: solir.clef.v1.RpcError.metadata:type_name -> solir.clef.v1.RpcError.MetadataEntry
 	3,  // 3: solir.clef.v1.RpcResponse.error:type_name -> solir.clef.v1.RpcError
-	13, // 4: solir.clef.v1.SyncCursor.topic:type_name -> solir.clef.v1.SyncTopic
+	14, // 4: solir.clef.v1.SyncCursor.topic:type_name -> solir.clef.v1.SyncTopic
 	5,  // 5: solir.clef.v1.SyncHello.cursors:type_name -> solir.clef.v1.SyncCursor
-	13, // 6: solir.clef.v1.SyncDelta.topic:type_name -> solir.clef.v1.SyncTopic
-	1,  // 7: solir.clef.v1.SyncDelta.op:type_name -> solir.clef.v1.SyncDeltaOp
-	13, // 8: solir.clef.v1.SyncSnapshot.topic:type_name -> solir.clef.v1.SyncTopic
-	9,  // [9:9] is the sub-list for method output_type
-	9,  // [9:9] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	14, // 6: solir.clef.v1.ReplayCompletePayload.topic:type_name -> solir.clef.v1.SyncTopic
+	14, // 7: solir.clef.v1.SyncDelta.topic:type_name -> solir.clef.v1.SyncTopic
+	1,  // 8: solir.clef.v1.SyncDelta.op:type_name -> solir.clef.v1.SyncDeltaOp
+	14, // 9: solir.clef.v1.SyncSnapshot.topic:type_name -> solir.clef.v1.SyncTopic
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_wire_proto_init() }
@@ -970,7 +1053,7 @@ func file_solir_clef_v1_wire_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_wire_proto_rawDesc), len(file_solir_clef_v1_wire_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

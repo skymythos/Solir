@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
@@ -37,15 +38,39 @@ type persistedSessionRecord struct {
 	ParentSessionID  string `json:"parentSessionId,omitempty"`
 	ToolID           string `json:"toolId"`
 	PermissionMode   int32  `json:"permissionMode"`
-	UpdatedAt        string `json:"updatedAt"`
+	Epoch            int64  `json:"epoch,omitempty"`
+	LastSeq          int64  `json:"lastSeq,omitempty"`
+	EventCount       int32  `json:"eventCount,omitempty"`
+	PendingApproval  bool   `json:"pendingApproval,omitempty"`
+	UpdatedAt        string `json:"updatedAt,omitempty"`
 	Archived         bool   `json:"archived,omitempty"`
 }
 
+type persistedWorkspaceTabRecord struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Title       string `json:"title"`
+	TargetID    string `json:"targetId,omitempty"`
+	ProjectID   string `json:"projectId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
+	Pinned      bool   `json:"pinned,omitempty"`
+	Order       int32  `json:"order"`
+	IsPreview   bool   `json:"isPreview,omitempty"`
+	OpenerTabID string `json:"openerTabId,omitempty"`
+}
+
 type persistedGatewayState struct {
-	Projects      []persistedProjectRecord         `json:"projects,omitempty"`
-	Sessions      []persistedSessionRecord         `json:"sessions,omitempty"`
-	MaasProviders []*maas.MaasProvider             `json:"maasProviders,omitempty"`
-	MaasRouting   map[string]maas.CLIRoutingConfig `json:"maasRouting,omitempty"`
+	LastDaemonEpoch      int64                            `json:"lastDaemonEpoch,omitempty"`
+	PermissionMode       int32                            `json:"permissionMode,omitempty"`
+	Locale               string                           `json:"locale,omitempty"`
+	LocalePrefSeq        int64                            `json:"localePrefSeq,omitempty"`
+	Projects             []persistedProjectRecord         `json:"projects,omitempty"`
+	Sessions             []persistedSessionRecord         `json:"sessions,omitempty"`
+	WorkspaceTabs        []persistedWorkspaceTabRecord    `json:"workspaceTabs,omitempty"`
+	ActiveWorkspaceTabID string                           `json:"activeWorkspaceTabId,omitempty"`
+	WorkspaceLayoutMode  string                           `json:"workspaceLayoutMode,omitempty"`
+	MaasProviders        []*maas.MaasProvider             `json:"maasProviders,omitempty"`
+	MaasRouting          map[string]maas.CLIRoutingConfig `json:"maasRouting,omitempty"`
 }
 
 func defaultMaasRouting() map[string]maas.CLIRoutingConfig {
@@ -63,41 +88,63 @@ func (g *Gateway) stateMetaPath() string {
 	return filepath.Join(g.cfg.SolirHome, "meta", "gateway_state.json")
 }
 
-func (g *Gateway) maasKeysPath() string {
-	if g.cfg.SolirHome == "" {
-		return ""
-	}
-	return filepath.Join(g.cfg.SolirHome, "meta", "maas_keys.json")
-}
-
 func (g *Gateway) loadPersistedState() {
+	var prevEpoch int64
 	path := g.stateMetaPath()
-	if path == "" {
-		return
+	if st, ok := readPersistedGatewayState(path); ok {
+		prevEpoch = st.LastDaemonEpoch
+		g.applyLoadedGatewayState(st)
 	}
-	if raw, err := os.ReadFile(path); err == nil {
-		var st persistedGatewayState
-		if uErr := json.Unmarshal(raw, &st); uErr == nil {
-			g.applyLoadedGatewayState(st)
-		} else {
-			slog.Debug("gateway state unmarshal skipped", "err", uErr)
-		}
+	g.mergeSessionLogSummaries()
+	if g.cfg.Bus != nil {
+		g.cfg.Bus.EnsureEpochAfter(prevEpoch)
 	}
-	if keyRaw, err := os.ReadFile(g.maasKeysPath()); err == nil {
-		var keys map[string]string
-		if uErr := json.Unmarshal(keyRaw, &keys); uErr == nil {
-			g.stateMu.Lock()
-			g.maasAPIKeys = keys
-			g.stateMu.Unlock()
-		}
+	if path != "" {
+		g.savePersistedState()
 	}
 	g.refreshScrubberSecrets()
+}
+
+func readPersistedGatewayState(path string) (persistedGatewayState, bool) {
+	if path == "" {
+		return persistedGatewayState{}, false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return persistedGatewayState{}, false
+	}
+	var st persistedGatewayState
+	if uErr := json.Unmarshal(raw, &st); uErr != nil {
+		slog.Debug("gateway state unmarshal skipped", "err", uErr)
+		return persistedGatewayState{}, false
+	}
+	return st, true
 }
 
 func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 	g.stateMu.Lock()
 	defer g.stateMu.Unlock()
-	for _, p := range st.Projects {
+	if st.PermissionMode != 0 {
+		g.permissionMode = clefpb.PermissionMode(st.PermissionMode)
+	}
+	if st.Locale != "" {
+		g.locale = st.Locale
+		g.localePrefSeq = st.LocalePrefSeq
+	}
+	g.restoreProjectsLocked(st.Projects)
+	g.restoreSessionsLocked(st.Sessions)
+	g.restoreWorkspaceTabsLocked(st.WorkspaceTabs, st.ActiveWorkspaceTabID, st.WorkspaceLayoutMode)
+	for _, prov := range st.MaasProviders {
+		if prov != nil && prov.ID != "" {
+			prov.MaskedAPIKey = ""
+			g.maasProviders[prov.ID] = prov
+		}
+	}
+	maps.Copy(g.maasRouting, st.MaasRouting)
+}
+
+func (g *Gateway) restoreProjectsLocked(items []persistedProjectRecord) {
+	for _, p := range items {
 		if p.ID == "" {
 			continue
 		}
@@ -108,26 +155,99 @@ func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 			MainSessionId: p.MainSessionID,
 		}
 	}
-	for _, s := range st.Sessions {
+}
+
+func (g *Gateway) restoreSessionsLocked(items []persistedSessionRecord) {
+	for _, s := range items {
 		if s.ID == "" {
 			continue
 		}
 		g.sessionsMeta[s.ID] = &clefpb.Session{
-			Id: s.ID, Title: s.Title, ProjectId: s.ProjectID,
-			WorktreePath: s.WorktreePath, Branch: s.Branch,
-			BaseCommit: s.BaseCommit, WorktreeMode: s.WorktreeMode,
-			AgentProfileId: s.AgentProfileID, SandboxProfileId: s.SandboxProfileID,
-			ParentSessionId: s.ParentSessionID, ToolId: s.ToolID,
-			PermissionMode: clefpb.PermissionMode(s.PermissionMode),
-			UpdatedAt:      s.UpdatedAt, Archived: s.Archived,
+			Id:               s.ID,
+			Title:            s.Title,
+			ProjectId:        s.ProjectID,
+			WorktreePath:     s.WorktreePath,
+			Branch:           s.Branch,
+			BaseCommit:       s.BaseCommit,
+			WorktreeMode:     s.WorktreeMode,
+			AgentProfileId:   s.AgentProfileID,
+			SandboxProfileId: fallbackStr(s.SandboxProfileID, "default"),
+			ParentSessionId:  s.ParentSessionID,
+			ToolId:           fallbackStr(s.ToolID, "claude"),
+			PermissionMode:   clefpb.PermissionMode(s.PermissionMode),
+			Epoch:            s.Epoch,
+			LastSeq:          s.LastSeq,
+			EventCount:       s.EventCount,
+			PendingApproval:  s.PendingApproval,
+			UpdatedAt:        s.UpdatedAt,
+			Archived:         s.Archived,
 		}
 	}
-	for _, prov := range st.MaasProviders {
-		if prov != nil && prov.ID != "" {
-			g.maasProviders[prov.ID] = prov
+}
+
+func (g *Gateway) restoreWorkspaceTabsLocked(items []persistedWorkspaceTabRecord, activeID, layoutMode string) {
+	tabs := make([]*clefpb.WorkspaceTab, 0, len(items))
+	for _, t := range items {
+		if t.ID == "" {
+			continue
+		}
+		tabs = append(tabs, &clefpb.WorkspaceTab{
+			Id:          t.ID,
+			Kind:        t.Kind,
+			Title:       t.Title,
+			TargetId:    t.TargetID,
+			ProjectId:   t.ProjectID,
+			SessionId:   t.SessionID,
+			Pinned:      t.Pinned,
+			Order:       t.Order,
+			IsPreview:   t.IsPreview,
+			OpenerTabId: t.OpenerTabID,
+		})
+	}
+	sort.Slice(tabs, func(i, j int) bool {
+		if tabs[i].GetOrder() == tabs[j].GetOrder() {
+			return tabs[i].GetId() < tabs[j].GetId()
+		}
+		return tabs[i].GetOrder() < tabs[j].GetOrder()
+	})
+	g.workspaceTabs = tabs
+	g.activeWorkspaceTabID = activeID
+	g.workspaceLayoutMode = normalizeWorkspaceLayoutMode(layoutMode)
+}
+
+func (g *Gateway) mergeSessionLogSummaries() {
+	if g.cfg.Sessions == nil {
+		return
+	}
+	summaries := g.cfg.Sessions.ListSummaries()
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	for _, sum := range summaries {
+		if sum.ID == "" {
+			continue
+		}
+		if existing, ok := g.sessionsMeta[sum.ID]; ok {
+			existing.Epoch = sum.Epoch
+			existing.LastSeq = sum.LastSeq
+			existing.EventCount = clampInt32(sum.EventCount)
+			existing.PendingApproval = sum.PendingApproval
+			continue
+		}
+		g.sessionsMeta[sum.ID] = &clefpb.Session{
+			Id:               sum.ID,
+			Title:            fallbackStr(sum.Title, "New Session"),
+			ProjectId:        sum.ProjectID,
+			SandboxProfileId: "default",
+			ToolId:           fallbackStr(sum.CLI, "claude"),
+			PermissionMode:   g.permissionMode,
+			Epoch:            sum.Epoch,
+			LastSeq:          sum.LastSeq,
+			EventCount:       clampInt32(sum.EventCount),
+			PendingApproval:  sum.PendingApproval,
+			UpdatedAt:        sum.UpdatedAt.UTC().Format(time.RFC3339),
+			Archived:         sum.Archived,
 		}
 	}
-	maps.Copy(g.maasRouting, st.MaasRouting)
 }
 
 func (g *Gateway) savePersistedState() {
@@ -139,22 +259,53 @@ func (g *Gateway) savePersistedState() {
 		slog.Debug("create meta dir failed", "err", err)
 		return
 	}
-	snap, keysCopy := g.snapshotPersistPayload()
-	if raw, err := json.MarshalIndent(snap, "", "  "); err == nil {
-		if wErr := writeAtomicMetaFile(path, raw); wErr != nil {
-			slog.Debug("save gateway state failed", "err", wErr)
-		}
+	snap := g.snapshotPersistPayload()
+	raw, err := json.MarshalIndent(snap, "", "  ")
+	if err != nil {
+		slog.Debug("marshal gateway state failed", "err", err)
+		return
 	}
-	if keyRaw, err := json.Marshal(keysCopy); err == nil {
-		if wErr := writeAtomicMetaFile(g.maasKeysPath(), keyRaw); wErr != nil {
-			slog.Debug("save maas keys failed", "err", wErr)
-		}
+	if wErr := writeAtomicMetaFile(path, raw); wErr != nil {
+		slog.Debug("save gateway state failed", "err", wErr)
 	}
 }
 
-func (g *Gateway) snapshotPersistPayload() (persistedGatewayState, map[string]string) {
+func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
+	var epoch int64
+	if g.cfg.Bus != nil {
+		epoch = g.cfg.Bus.PublicationEpoch()
+	}
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
+
+	projs := g.snapshotProjectsLocked()
+	sessions := g.snapshotSessionsLocked()
+	tabs := g.snapshotWorkspaceTabsLocked()
+	provs := make([]*maas.MaasProvider, 0, len(g.maasProviders))
+	for _, pr := range g.maasProviders {
+		cp := *pr
+		cp.MaskedAPIKey = ""
+		provs = append(provs, &cp)
+	}
+	sort.Slice(provs, func(i, j int) bool { return provs[i].ID < provs[j].ID })
+	routing := make(map[string]maas.CLIRoutingConfig, len(g.maasRouting))
+	maps.Copy(routing, g.maasRouting)
+	return persistedGatewayState{
+		LastDaemonEpoch:      epoch,
+		PermissionMode:       int32(g.permissionMode),
+		Locale:               g.locale,
+		LocalePrefSeq:        g.localePrefSeq,
+		Projects:             projs,
+		Sessions:             sessions,
+		WorkspaceTabs:        tabs,
+		ActiveWorkspaceTabID: g.activeWorkspaceTabID,
+		WorkspaceLayoutMode:  normalizeWorkspaceLayoutMode(g.workspaceLayoutMode),
+		MaasProviders:        provs,
+		MaasRouting:          routing,
+	}
+}
+
+func (g *Gateway) snapshotProjectsLocked() []persistedProjectRecord {
 	projs := make([]persistedProjectRecord, 0, len(g.projectsMeta))
 	for _, p := range g.projectsMeta {
 		projs = append(projs, persistedProjectRecord{
@@ -165,28 +316,54 @@ func (g *Gateway) snapshotPersistPayload() (persistedGatewayState, map[string]st
 		})
 	}
 	sort.Slice(projs, func(i, j int) bool { return projs[i].ID < projs[j].ID })
+	return projs
+}
+
+func (g *Gateway) snapshotSessionsLocked() []persistedSessionRecord {
 	sessions := make([]persistedSessionRecord, 0, len(g.sessionsMeta))
 	for _, s := range g.sessionsMeta {
 		sessions = append(sessions, persistedSessionRecord{
-			ID: s.GetId(), Title: s.GetTitle(), ProjectID: s.GetProjectId(),
-			WorktreePath: s.GetWorktreePath(), Branch: s.GetBranch(),
-			BaseCommit: s.GetBaseCommit(), WorktreeMode: s.GetWorktreeMode(),
-			AgentProfileID: s.GetAgentProfileId(), SandboxProfileID: s.GetSandboxProfileId(),
-			ParentSessionID: s.GetParentSessionId(), ToolID: s.GetToolId(),
-			PermissionMode: int32(s.GetPermissionMode()), UpdatedAt: s.GetUpdatedAt(),
-			Archived: s.GetArchived(),
+			ID:               s.GetId(),
+			Title:            s.GetTitle(),
+			ProjectID:        s.GetProjectId(),
+			WorktreePath:     s.GetWorktreePath(),
+			Branch:           s.GetBranch(),
+			BaseCommit:       s.GetBaseCommit(),
+			WorktreeMode:     s.GetWorktreeMode(),
+			AgentProfileID:   s.GetAgentProfileId(),
+			SandboxProfileID: s.GetSandboxProfileId(),
+			ParentSessionID:  s.GetParentSessionId(),
+			ToolID:           s.GetToolId(),
+			PermissionMode:   int32(s.GetPermissionMode()),
+			Epoch:            s.GetEpoch(),
+			LastSeq:          s.GetLastSeq(),
+			EventCount:       s.GetEventCount(),
+			PendingApproval:  s.GetPendingApproval(),
+			UpdatedAt:        s.GetUpdatedAt(),
+			Archived:         s.GetArchived(),
 		})
 	}
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].ID < sessions[j].ID })
-	provs := make([]*maas.MaasProvider, 0, len(g.maasProviders))
-	for _, pr := range g.maasProviders {
-		provs = append(provs, pr)
+	return sessions
+}
+
+func (g *Gateway) snapshotWorkspaceTabsLocked() []persistedWorkspaceTabRecord {
+	tabs := make([]persistedWorkspaceTabRecord, 0, len(g.workspaceTabs))
+	for _, t := range g.workspaceTabs {
+		tabs = append(tabs, persistedWorkspaceTabRecord{
+			ID:          t.GetId(),
+			Kind:        t.GetKind(),
+			Title:       t.GetTitle(),
+			TargetID:    t.GetTargetId(),
+			ProjectID:   t.GetProjectId(),
+			SessionID:   t.GetSessionId(),
+			Pinned:      t.GetPinned(),
+			Order:       t.GetOrder(),
+			IsPreview:   t.GetIsPreview(),
+			OpenerTabID: t.GetOpenerTabId(),
+		})
 	}
-	routing := make(map[string]maas.CLIRoutingConfig, len(g.maasRouting))
-	maps.Copy(routing, g.maasRouting)
-	keys := make(map[string]string, len(g.maasAPIKeys))
-	maps.Copy(keys, g.maasAPIKeys)
-	return persistedGatewayState{Projects: projs, Sessions: sessions, MaasProviders: provs, MaasRouting: routing}, keys
+	return tabs
 }
 
 func writeAtomicMetaFile(path string, data []byte) error {
@@ -199,13 +376,6 @@ func writeAtomicMetaFile(path string, data []byte) error {
 
 func (g *Gateway) refreshScrubberSecrets() {
 	vals := g.secrets.Values()
-	g.stateMu.RLock()
-	for _, k := range g.maasAPIKeys {
-		if k != "" {
-			vals = append(vals, k)
-		}
-	}
-	g.stateMu.RUnlock()
 	if tok := g.coordinatorToken(); tok != "" {
 		vals = append(vals, tok)
 	}

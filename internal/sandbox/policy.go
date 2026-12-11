@@ -44,11 +44,27 @@ type DomainRule struct {
 	ProjectID string     `json:"projectId,omitempty"`
 }
 
-// DiscoveryAccess tracks explicit user opt-in before scanning host PATH or CLI auth files.
 type DiscoveryAccess struct {
 	AllowPathScan  bool  `json:"allowPathScan"`
 	AllowAuthCheck bool  `json:"allowAuthCheck"`
 	GrantedAtUnix  int64 `json:"grantedAtUnix"`
+}
+
+type DiscoveryGrant struct {
+	allowPathScan  bool
+	allowAuthCheck bool
+}
+
+func (g DiscoveryGrant) AllowsPathScan() bool {
+	return g.allowPathScan
+}
+
+func (g DiscoveryGrant) AllowsAuthCheck() bool {
+	return g.allowAuthCheck
+}
+
+func (g DiscoveryGrant) Valid() bool {
+	return g.allowPathScan || g.allowAuthCheck
 }
 
 // ComputerUsePolicy tracks explicit opt-in for embedded cua-driver desktop GUI control.
@@ -60,13 +76,14 @@ type ComputerUsePolicy struct {
 
 // PersistedPolicy stores durable sandbox preferences under `<SolirHome>/meta/sandbox.json`.
 type PersistedPolicy struct {
-	RootPath        string            `json:"rootPath"`
-	IsCustomRoot    bool              `json:"isCustomRoot"`
-	ActiveProfileID string            `json:"activeProfileId"`
-	PathGrants      []PathGrant       `json:"pathGrants"`
-	DomainRules     []DomainRule      `json:"domainRules"`
-	Discovery       DiscoveryAccess   `json:"discovery"`
-	ComputerUse     ComputerUsePolicy `json:"computerUse"`
+	RootPath         string            `json:"rootPath"`
+	IsCustomRoot     bool              `json:"isCustomRoot"`
+	ActiveProfileID  string            `json:"activeProfileId"`
+	PathGrants       []PathGrant       `json:"pathGrants"`
+	DomainRules      []DomainRule      `json:"domainRules"`
+	Discovery        DiscoveryAccess   `json:"discovery"`
+	ComputerUse      ComputerUsePolicy `json:"computerUse"`
+	SandboxAutoAllow bool              `json:"sandboxAutoAllow"`
 }
 
 // DefaultAllowedDomains lists baseline LLM API & package registry hosts allowed through NetworkProxy.
@@ -127,13 +144,14 @@ func OpenPolicyStore(solirHome, userHome string) (*PolicyStore, error) {
 		metaPath: filepath.Join(metaDir, "sandbox.json"),
 		userHome: userHome,
 		state: PersistedPolicy{
-			RootPath:        DefaultSandboxRoot(userHome),
-			ActiveProfileID: "default",
-			ComputerUse:     ComputerUsePolicy{PermissionMode: "standard"},
+			RootPath:         DefaultSandboxRoot(userHome),
+			ActiveProfileID:  "default",
+			ComputerUse:      ComputerUsePolicy{PermissionMode: "standard"},
+			SandboxAutoAllow: true,
 		},
 	}
 	if raw, err := os.ReadFile(s.metaPath); err == nil {
-		var loaded PersistedPolicy
+		loaded := PersistedPolicy{SandboxAutoAllow: true}
 		if json.Unmarshal(raw, &loaded) == nil && strings.TrimSpace(loaded.RootPath) != "" {
 			if strings.TrimSpace(loaded.ComputerUse.PermissionMode) == "" {
 				loaded.ComputerUse.PermissionMode = "standard"
@@ -147,11 +165,66 @@ func OpenPolicyStore(solirHome, userHome string) (*PolicyStore, error) {
 	return s, nil
 }
 
-// Snapshot returns a safe copy of the current sandbox policy.
 func (s *PolicyStore) Snapshot() PersistedPolicy {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cloneStateLocked()
+}
+
+func (s *PolicyStore) DiscoveryGrant() (DiscoveryGrant, bool) {
+	if s == nil {
+		return DiscoveryGrant{}, false
+	}
+	snap := s.Snapshot()
+	if !snap.Discovery.AllowPathScan && !snap.Discovery.AllowAuthCheck {
+		return DiscoveryGrant{}, false
+	}
+	return DiscoveryGrant{
+		allowPathScan:  snap.Discovery.AllowPathScan,
+		allowAuthCheck: snap.Discovery.AllowAuthCheck,
+	}, true
+}
+
+func (s *PolicyStore) IsPathWithinAllowedScope(targetPath string) bool {
+	if s == nil {
+		return false
+	}
+	trimmed := strings.TrimSpace(targetPath)
+	if trimmed == "" {
+		return false
+	}
+	clean := filepath.Clean(expandHome(trimmed, s.userHome))
+	if err := ValidateGrantPath(clean, s.userHome); err != nil {
+		return false
+	}
+	resolved := resolveWithExistingAncestor(clean)
+	snap := s.Snapshot()
+	if pathWithinRoot(resolved, resolveWithExistingAncestor(filepath.Clean(snap.RootPath))) {
+		return true
+	}
+	for _, g := range snap.PathGrants {
+		if g.Scope == ScopeDeny || strings.TrimSpace(g.Path) == "" {
+			continue
+		}
+		if pathWithinRoot(resolved, resolveWithExistingAncestor(filepath.Clean(g.Path))) {
+			return true
+		}
+	}
+	return false
+}
+
+func pathWithinRoot(target, root string) bool {
+	if root == "" {
+		return false
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func (s *PolicyStore) cloneStateLocked() PersistedPolicy {
@@ -219,6 +292,16 @@ func (s *PolicyStore) SetComputerUse(enabled bool) (PersistedPolicy, error) {
 		UpdatedAtUnix:  updatedAt,
 		PermissionMode: "standard",
 	}
+	if err := s.saveLocked(); err != nil {
+		return PersistedPolicy{}, err
+	}
+	return s.cloneStateLocked(), nil
+}
+
+func (s *PolicyStore) SetSandboxAutoAllow(enabled bool) (PersistedPolicy, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.SandboxAutoAllow = enabled
 	if err := s.saveLocked(); err != nil {
 		return PersistedPolicy{}, err
 	}
@@ -348,6 +431,27 @@ func (s *PolicyStore) IsDomainAllowed(host, projectID string) bool {
 	return false
 }
 
+func (s *PolicyStore) HasExplicitLoopbackGrant(rawHost, projectID string) bool {
+	if s == nil {
+		return false
+	}
+	clean := normalizeHost(rawHost)
+	if !isExplicitLoopbackHost(clean) {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, r := range s.state.DomainRules {
+		if r.Scope == ScopeDeny {
+			continue
+		}
+		if (r.ProjectID == "" || r.ProjectID == projectID) && normalizeHost(r.Host) == clean {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidateGrantPath rejects system roots, user home root, control characters,
 // and immutable ProtectedPaths across both lexical paths and symlink-resolved targets.
 func ValidateGrantPath(cleanPath, userHome string) error {
@@ -465,8 +569,15 @@ func expandHome(p, userHome string) string {
 
 func normalizeHost(raw string) string {
 	h := strings.ToLower(strings.TrimSpace(raw))
-	if idx := strings.LastIndex(h, ":"); idx > 0 && !strings.Contains(h, "]") {
-		h = h[:idx]
+	if strings.HasPrefix(h, "[") {
+		if end := strings.Index(h, "]"); end > 1 {
+			h = h[1:end]
+		}
+	}
+	if strings.Count(h, ":") == 1 {
+		if idx := strings.LastIndex(h, ":"); idx > 0 {
+			h = h[:idx]
+		}
 	}
 	return strings.TrimSuffix(h, ".")
 }

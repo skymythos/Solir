@@ -1,4 +1,3 @@
-// @solir/stave ObjectGraph — Thin DI Composition Root (INV-02: Zero Module-Level Mutable Singletons)
 import { SyncDeltaOp, type EventEnvelope, type StreamBlock, type SyncDelta } from "@solir/protocol";
 import { parseThemePreference, type Capabilities, type NativeModules } from "@solir/native-spec";
 import {
@@ -11,20 +10,25 @@ import {
 import { HandleLRUCache } from "../cache/lru";
 import { ClefClient } from "../clef/client";
 import { createApprovalHandlers } from "../controllers/approvalController";
+import {
+  createBrowserSlotController,
+  type BrowserSlotBridge,
+} from "../controllers/browserSlotController";
 import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
 import { createMaasHandlers } from "../controllers/maasController";
 import { refreshProjectWorkspace } from "../controllers/projectHelpers";
+import { PtyChunkHub, type PtyBinaryBridge } from "../controllers/ptyChunkHub";
+import { createPtyController } from "../controllers/ptyController";
 import { createSandboxHandlers } from "../controllers/sandboxController";
 import { createSecretsHandlers } from "../controllers/secretsController";
 import { createSessionHandlers } from "../controllers/sessionController";
+import { SyncCoordinator } from "../controllers/syncController";
 import type { ControllerContext } from "../controllers/types";
-import {
-  applyBootstrapSnapshotToStore,
-  applySyncDeltaToStore,
-} from "../controllers/syncController";
 import { createToolsHandlers } from "../controllers/toolsController";
 import { createUIHandlers } from "../controllers/uiController";
+import { createWorkspaceTabHandlers } from "../controllers/workspaceTabsController";
+import { createWorktreeHandlers } from "../controllers/worktreeController";
 import {
   createIntentDispatcher,
   type IntentDispatcher,
@@ -43,6 +47,8 @@ export interface ObjectGraphDeps {
   readonly native: NativeModules;
   readonly capabilities: Capabilities;
   readonly seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>;
+  readonly ptyBridge?: PtyBinaryBridge | null;
+  readonly browserBridge?: BrowserSlotBridge | null;
 }
 
 export interface StaveObjectGraph {
@@ -53,6 +59,10 @@ export interface StaveObjectGraph {
   readonly i18n: I18nInstance;
   readonly getState: () => StaveState;
   readonly subscribe: StaveStoreApi["subscribe"];
+  readonly subscribePtyChunks: (
+    sessionId: string,
+    listener: (bytes: Uint8Array) => void
+  ) => () => void;
   readonly applyEnvelope: (env: EventEnvelope) => void;
   readonly dispose: () => void;
 }
@@ -64,14 +74,18 @@ function seedInitialBlocks(
   if (!seedBlocks) return;
   const blocksById: Record<string, StreamBlock> = {};
   const blockIdsBySession: Record<string, string[]> = {};
+  const loadedSessionIds: Record<string, true> = {};
+  const sessionBlockLruOrder: string[] = [];
   for (const [sessionId, list] of Object.entries(seedBlocks)) {
+    loadedSessionIds[sessionId] = true;
+    sessionBlockLruOrder.push(sessionId);
     blockIdsBySession[sessionId] = list.map((b) => {
       assertInv08StateSafety(b);
       blocksById[b.id] = b;
       return b.id;
     });
   }
-  store.setState({ blocksById, blockIdsBySession });
+  store.setState({ blocksById, blockIdsBySession, loadedSessionIds, sessionBlockLruOrder });
 }
 
 export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
@@ -90,9 +104,11 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     toastHandle = scheduler.schedule(3200, () => store.setState({ toastMessage: null }));
   };
 
+  const ptyHub = new PtyChunkHub();
+  const sync = new SyncCoordinator(store);
   let syncContext: ControllerContext | null = null;
   const handleSyncDelta = (delta: SyncDelta) => {
-    applySyncDeltaToStore(store, delta);
+    sync.handleSyncDelta(delta);
     if (!syncContext || delta.op !== SyncDeltaOp.TURN_COMPLETED) return;
     const state = store.getState();
     if (!state.activeProjectId) return;
@@ -102,11 +118,12 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
       void refreshProjectWorkspace(syncContext, state.activeProjectId, state.activeSessionId);
     }
   };
-
   const clef = new ClefClient(deps.native, {
     onSyncDelta: handleSyncDelta,
-    onSyncSnapshot: (snap) => applyBootstrapSnapshotToStore(store, snap),
+    onSyncSnapshot: (snap) => sync.handleSyncSnapshot(snap),
+    onPtyChunk: (chunk) => ptyHub.push(chunk.id, chunk.bytes),
   });
+  sync.attachClef(clef);
 
   seedInitialBlocks(store, deps.seedBlocks);
   const themePreference = parseThemePreference(deps.native.storage.getString("color-scheme"));
@@ -115,8 +132,10 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const i18n = createSolirI18n(resolvedLocale);
   store.setState({ themePreference, localePreference, resolvedLocale });
 
-  const ctx: ControllerContext = { store, clef, native: deps.native, i18n, showToast };
+  const ctx: ControllerContext = { store, clef, sync, native: deps.native, i18n, showToast };
   syncContext = ctx;
+  const ptyController = createPtyController(ctx, ptyHub, deps.ptyBridge);
+  const browserController = createBrowserSlotController(ctx, deps.browserBridge);
   const registry: ParsedIntentRegistry = {
     ...createSessionHandlers(ctx),
     ...createChatHandlers(ctx),
@@ -127,6 +146,10 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     ...createSandboxHandlers(ctx),
     ...createSecretsHandlers(ctx),
     ...createToolsHandlers(ctx),
+    ...createWorkspaceTabHandlers(ctx),
+    ...createWorktreeHandlers(ctx),
+    ...ptyController.handlers,
+    ...browserController.handlers,
   };
 
   return {
@@ -137,8 +160,12 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     i18n,
     getState: () => store.getState(),
     subscribe: store.subscribe,
+    subscribePtyChunks: (sessionId, listener) => ptyHub.subscribe(sessionId, listener),
     applyEnvelope: (env) => store.setState((s) => applyCausalEnvelope(s, env)),
     dispose: () => {
+      ptyController.dispose();
+      browserController.dispose();
+      ptyHub.dispose();
       clef.dispose();
       clearToastTimer();
       scheduler.disposeAll();

@@ -2,11 +2,15 @@ package clef
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,10 +19,18 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
+	"github.com/SkyMythos-ai/skybot/internal/localenv"
+	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
+)
+
+const (
+	maxAttachmentUploadBytes = 10 * 1024 * 1024
+	defaultLoadBlocksLimit   = 50
+	maxLoadBlocksLimit       = 200
 )
 
 func (g *Gateway) registerAllHandlers() {
@@ -30,11 +42,14 @@ func (g *Gateway) registerAllHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_FORK] = g.opSessionFork
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED] = g.opSessionSetArchived
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT] = g.opSessionUploadAttachment
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS] = g.opSessionLoadBlocks
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_MERGE] = g.opSessionMerge
 
 	g.registerSandboxAndToolHandlers()
 	g.registerWorkspaceHandlers()
+	g.registerWorktreeHandlers()
 	g.registerMaasHandlers()
+	g.registerPTYHandlers()
 }
 
 func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
@@ -42,43 +57,10 @@ func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcReque
 }
 
 func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
-	g.stateMu.RLock()
-	mode := g.permissionMode
-	locale := g.locale
-	prefSeq := g.localePrefSeq
-	sessions := make([]*clefpb.Session, 0, len(g.sessionsMeta))
-	for _, s := range g.sessionsMeta {
-		sessions = append(sessions, s)
-	}
-	profiles := make([]*clefpb.AgentProfile, 0, len(g.profiles))
-	for _, p := range g.profiles {
-		profiles = append(profiles, p)
-	}
-	approvals := make([]*clefpb.ApprovalRecord, 0, len(g.approvals))
-	for _, a := range g.approvals {
-		approvals = append(approvals, a)
-	}
-	g.stateMu.RUnlock()
-
-	var sbPB *clefpb.SandboxSettings
-	if g.cfg.Policy != nil {
-		sbPB = sandboxPolicyToPB(g.cfg.Policy.Snapshot(), g.cfg.UserHome)
-	}
-	var toolEntries []*clefpb.ToolEntry
-	var rawTools []tools.ToolEntry
-	if g.cfg.Tools != nil {
-		rawTools = g.cfg.Tools.List().Tools
-		toolEntries = toolListToPB(g.cfg.Tools.List()).GetTools()
-	}
-	projectsPB := g.listProjectsPB()
-	daemonPub := ""
-	if g.cfg.Trust != nil {
-		daemonPub = g.cfg.Trust.DaemonPublicKeyHex()
-	}
-	var epoch int64
-	if g.cfg.Bus != nil {
-		epoch = g.cfg.Bus.PublicationEpoch()
-	}
+	mode, locale, prefSeq, sessions, profiles, approvals, tabs, activeTabID, layoutMode := g.snapshotBootstrapMeta()
+	sbPB, skillsPB, mcpsPB := g.buildBootstrapSandboxAndDiscovery()
+	rawTools, toolEntries := g.snapshotBootstrapTools()
+	daemonPub, epoch, topicSeqs := g.snapshotBootstrapRuntime()
 
 	return &clefpb.BootstrapResponse{
 		DaemonEpoch:        epoch,
@@ -90,15 +72,19 @@ func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
 			Product: "Solir", Architecture: "Stave x Clef", Transport: "unix-socket / iroh-pqc",
 			Mode: "local-first", PqcHandshake: "X25519+ML-KEM-1024", PqcUpdater: "TUF+Ed25519+ML-DSA-87",
 		},
-		Projects:   projectsPB,
-		Sessions:   sessions,
-		Profiles:   profiles,
-		Tools:      toolEntries,
-		Approvals:  approvals,
-		Clis:       g.buildBootstrapCLIs(rawTools),
-		Skills:     buildBootstrapSkills(g.cfg.UserHome),
-		McpServers: buildBootstrapMCPs(g.cfg.UserHome),
-		Maas:       g.maasStatePB(),
+		Projects:             g.listProjectsPB(),
+		Sessions:             sessions,
+		Profiles:             profiles,
+		Tools:                toolEntries,
+		Approvals:            approvals,
+		Clis:                 g.buildBootstrapCLIs(rawTools),
+		Skills:               skillsPB,
+		McpServers:           mcpsPB,
+		Maas:                 g.maasStatePB(),
+		WorkspaceTabs:        tabs,
+		ActiveWorkspaceTabId: activeTabID,
+		TopicSeqs:            topicSeqs,
+		WorkspaceLayoutMode:  layoutMode,
 	}, nil
 }
 
@@ -148,6 +134,81 @@ func (g *Gateway) cleanupSessionWorktree(ctx context.Context, sess *clefpb.Sessi
 	if err := projects.RemoveWorktreeAndBranch(ctx, repoDir, wtBase, sess.GetWorktreePath(), sess.GetBranch()); err != nil {
 		slog.Debug("remove session worktree failed", "sessionId", sess.GetId(), "err", err)
 	}
+}
+
+func (g *Gateway) snapshotBootstrapMeta() (
+	mode clefpb.PermissionMode,
+	locale string,
+	prefSeq int64,
+	sessions []*clefpb.Session,
+	profiles []*clefpb.AgentProfile,
+	approvals []*clefpb.ApprovalRecord,
+	tabs []*clefpb.WorkspaceTab,
+	activeTabID string,
+	layoutMode string,
+) {
+	g.stateMu.RLock()
+	defer g.stateMu.RUnlock()
+	mode = g.permissionMode
+	locale = g.locale
+	prefSeq = g.localePrefSeq
+	sessions = make([]*clefpb.Session, 0, len(g.sessionsMeta))
+	for _, s := range g.sessionsMeta {
+		sessions = append(sessions, s)
+	}
+	profiles = make([]*clefpb.AgentProfile, 0, len(g.profiles))
+	for _, p := range g.profiles {
+		profiles = append(profiles, p)
+	}
+	approvals = make([]*clefpb.ApprovalRecord, 0, len(g.approvals))
+	for _, a := range g.approvals {
+		approvals = append(approvals, a)
+	}
+	tabs = make([]*clefpb.WorkspaceTab, 0, len(g.workspaceTabs))
+	for _, t := range g.workspaceTabs {
+		tabs = append(tabs, proto.Clone(t).(*clefpb.WorkspaceTab))
+	}
+	activeTabID = g.activeWorkspaceTabID
+	layoutMode = normalizeWorkspaceLayoutMode(g.workspaceLayoutMode)
+	return
+}
+
+func (g *Gateway) buildBootstrapSandboxAndDiscovery() (
+	*clefpb.SandboxSettings,
+	[]*clefpb.SkillInfo,
+	[]*clefpb.McpServerInfo,
+) {
+	if g.cfg.Policy == nil {
+		return nil, nil, nil
+	}
+	sbPB := sandboxPolicyToPB(g.cfg.Policy.Snapshot(), g.cfg.UserHome)
+	grant, ok := g.cfg.Policy.DiscoveryGrant()
+	if !ok {
+		return sbPB, nil, nil
+	}
+	return sbPB, buildBootstrapSkills(g.cfg.UserHome, grant), buildBootstrapMCPs(g.cfg.UserHome, grant)
+}
+
+func (g *Gateway) snapshotBootstrapTools() ([]tools.ToolEntry, []*clefpb.ToolEntry) {
+	if g.cfg.Tools == nil {
+		return nil, nil
+	}
+	listed := g.cfg.Tools.List()
+	return listed.Tools, toolListToPB(listed).GetTools()
+}
+
+func (g *Gateway) snapshotBootstrapRuntime() (string, int64, map[int32]int64) {
+	daemonPub := ""
+	if g.cfg.Trust != nil {
+		daemonPub = g.cfg.Trust.DaemonPublicKeyHex()
+	}
+	var epoch int64
+	var topicSeqs map[int32]int64
+	if g.cfg.Bus != nil {
+		epoch = g.cfg.Bus.PublicationEpoch()
+		topicSeqs = g.cfg.Bus.TopicSeqSnapshot()
+	}
+	return daemonPub, epoch, topicSeqs
 }
 
 func (g *Gateway) opSessionCreate(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -265,6 +326,7 @@ func (g *Gateway) opSessionSetArchived(_ context.Context, _ *peerConn, req *clef
 	if !ok {
 		return nil, fmt.Errorf("session %q not found", sid)
 	}
+	g.savePersistedState()
 	if g.cfg.Sessions != nil {
 		if archErr := persistSessionArchivedIfExists(g.cfg.Sessions, sid, in.GetArchived()); archErr != nil {
 			slog.Debug("persist session archived skipped", "sessionId", sid, "err", archErr)
@@ -425,7 +487,6 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 		}
 	}
 
-	// Queue real execution asynchronously onto the session's dedicated SessionLoop goroutine.
 	reqSnap := proto.Clone(&in).(*clefpb.SendPromptRequest)
 	runParentCtx := context.WithoutCancel(ctx)
 	go func() {
@@ -444,20 +505,152 @@ func (g *Gateway) opSessionUploadAttachment(_ context.Context, _ *peerConn, req 
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	base := filepath.Base(strings.TrimSpace(in.GetFilename()))
-	if base == "" || base == "." || base == ".." {
-		base = "attachment.bin"
+	if len(in.GetContent()) == 0 {
+		return nil, errors.New("attachment content is required")
 	}
-	sid := filepath.Base(fallbackStr(in.GetSessionId(), "default"))
-	uploadDir := g.resolveAttachmentUploadDir(sid)
-	if err := os.MkdirAll(uploadDir, 0o700); err != nil {
+	if len(in.GetContent()) > maxAttachmentUploadBytes {
+		return nil, fmt.Errorf("attachment exceeds max size of %d bytes", maxAttachmentUploadBytes)
+	}
+	if g.cfg.Sessions == nil {
+		return nil, errors.New("sessionlog unavailable")
+	}
+	sid := fallbackStr(in.GetSessionId(), "default")
+	digest, uri, err := g.cfg.Sessions.StoreAttachment(sid, in.GetContent())
+	if err != nil {
 		return nil, err
 	}
-	target := filepath.Join(uploadDir, fmt.Sprintf("%d-%s", time.Now().UTC().UnixNano(), base))
-	if err := os.WriteFile(target, in.GetContent(), 0o600); err != nil {
+	return &clefpb.UploadAttachmentResponse{
+		Path:      uri,
+		Sha256:    digest,
+		SizeBytes: uint64(len(in.GetContent())),
+	}, nil
+}
+
+func (g *Gateway) opSessionLoadBlocks(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.LoadSessionBlocksRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	return &clefpb.UploadAttachmentResponse{Path: target}, nil
+	sid := strings.TrimSpace(in.GetSessionId())
+	if sid == "" {
+		return nil, errors.New("session_id is required")
+	}
+	limit := int(in.GetLimit())
+	if limit <= 0 {
+		limit = defaultLoadBlocksLimit
+	}
+	if limit > maxLoadBlocksLimit {
+		limit = maxLoadBlocksLimit
+	}
+	if g.cfg.Sessions == nil {
+		return &clefpb.LoadSessionBlocksResponse{SessionId: sid}, nil
+	}
+	events, err := g.cfg.Sessions.Replay(sid, 0)
+	if err != nil {
+		return nil, err
+	}
+	return paginateSessionEvents(sid, events, in.GetBeforeSeq(), limit), nil
+}
+
+type sequencedBlock struct {
+	seq   int64
+	block *clefpb.StreamBlock
+}
+
+func paginateSessionEvents(sid string, events []sessionlog.EventEnvelope, beforeSeq int64, limit int) *clefpb.LoadSessionBlocksResponse {
+	var latestSeq int64
+	filtered := make([]sequencedBlock, 0, len(events))
+	for _, ev := range events {
+		if ev.Seq > latestSeq {
+			latestSeq = ev.Seq
+		}
+		if beforeSeq > 0 && ev.Seq >= beforeSeq {
+			continue
+		}
+		blk, ok := envelopeToStreamBlock(ev)
+		if !ok {
+			continue
+		}
+		filtered = append(filtered, sequencedBlock{seq: ev.Seq, block: blk})
+	}
+	hasMore := len(filtered) > limit
+	start := 0
+	if hasMore {
+		start = len(filtered) - limit
+	}
+	page := filtered[start:]
+	blocks := make([]*clefpb.StreamBlock, 0, len(page))
+	for _, item := range page {
+		blocks = append(blocks, item.block)
+	}
+	var nextBefore int64
+	if hasMore && len(page) > 0 {
+		nextBefore = page[0].seq
+	}
+	return &clefpb.LoadSessionBlocksResponse{
+		SessionId:     sid,
+		Blocks:        blocks,
+		NextBeforeSeq: nextBefore,
+		HasMore:       hasMore,
+		LatestSeq:     latestSeq,
+	}
+}
+
+func envelopeToStreamBlock(ev sessionlog.EventEnvelope) (*clefpb.StreamBlock, bool) {
+	var payload map[string]any
+	if len(ev.Payload) > 0 {
+		if err := json.Unmarshal(ev.Payload, &payload); err != nil {
+			payload = nil
+		}
+	}
+	content, _ := payload["content"].(string)
+	roleStr, _ := payload["role"].(string)
+	title, _ := payload["title"].(string)
+	role := clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT
+	switch {
+	case roleStr == "user" || ev.Type == "chat.prompt":
+		role = clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER
+	case roleStr == "system":
+		role = clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM
+	}
+	id := ev.BlockID
+	if id == "" {
+		id = fmt.Sprintf("blk-seq-%d", ev.Seq)
+	}
+	var meta *clefpb.StreamBlockMeta
+	if ev.AttachmentURI != "" {
+		meta = &clefpb.StreamBlockMeta{AttachmentUri: ev.AttachmentURI}
+	}
+	return &clefpb.StreamBlock{
+		Id:        id,
+		SessionId: ev.SessionID,
+		Role:      role,
+		Kind:      sessionBlockKindToPB(ev.BlockKind),
+		Title:     title,
+		Content:   content,
+		Streaming: false,
+		Meta:      meta,
+		CreatedAt: ev.CreatedAt.UTC().Format(time.RFC3339),
+	}, true
+}
+
+func sessionBlockKindToPB(k sessionlog.StreamBlockKind) clefpb.StreamBlockKind {
+	switch k {
+	case sessionlog.BlockThinking:
+		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_THINKING
+	case sessionlog.BlockToolCall:
+		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL
+	case sessionlog.BlockDiff:
+		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_DIFF
+	case sessionlog.BlockApproval:
+		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_APPROVAL
+	case sessionlog.BlockArtifact:
+		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_ARTIFACT
+	case sessionlog.BlockNotice:
+		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE
+	default:
+		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT
+	}
 }
 
 func (g *Gateway) resolveAttachmentUploadDir(sid string) string {
@@ -546,8 +739,10 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	return execErr
 }
 
-func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
-	ep, mcpServers := g.prepareComputerUseForRun()
+func (g *Gateway) mergeCoordinatorForRun(
+	sessionID, systemPrompt string,
+	mcpServers map[string]any,
+) (coordRunConfig, string, map[string]any) {
 	coordCfg, coordMCP, coordErr := g.prepareCoordinatorForRun(sessionID)
 	if coordErr != nil {
 		slog.Debug("prepare coordinator mcp skipped", "sessionId", sessionID, "err", coordErr)
@@ -558,12 +753,34 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		}
 		maps.Copy(mcpServers, coordMCP)
 	}
+	if coordCfg.SystemPrompt != "" {
+		if systemPrompt != "" {
+			systemPrompt = coordCfg.SystemPrompt + "\n\n" + systemPrompt
+		} else {
+			systemPrompt = coordCfg.SystemPrompt
+		}
+	}
+	return coordCfg, systemPrompt, mcpServers
+}
+
+func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	layout, err := g.cfg.Policy.Layout()
+	if err != nil {
+		return parsedCLIOutput{}, err
+	}
+	attachments, err := g.resolveValidatedAttachments(sessionID, sendReq.GetAttachments(), layout)
+	if err != nil {
+		return parsedCLIOutput{}, err
+	}
+	ep, baseMCPs := g.prepareComputerUseForRun()
+	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
+	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, systemPrompt, mcpServers)
 	prep, err := isolation.PrepareEphemeralRun(isolation.AgentRunSpec{
 		RunID:        runID,
 		SolirHome:    g.cfg.SolirHome,
 		CLI:          toolID,
 		MCPServers:   mcpServers,
-		SystemPrompt: coordCfg.SystemPrompt,
+		SystemPrompt: systemPrompt,
 	})
 	if err != nil {
 		return parsedCLIOutput{}, err
@@ -574,24 +791,27 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 			Text: fmt.Sprintf("Tool %q is not installed yet. Open Settings -> Agent Isolation to scan or install via standard presets.", toolID),
 		}, nil
 	}
-	layout, err := g.cfg.Policy.Layout()
-	if err != nil {
-		return parsedCLIOutput{}, err
-	}
 	snap := g.cfg.Policy.Snapshot()
-	fullPrompt := appendAttachmentsToPrompt(prompt, sendReq.GetAttachments())
+	fullPrompt := appendAttachmentsToPrompt(prompt, attachments)
 	if coordCfg.SystemPrompt != "" && !strings.EqualFold(toolID, "claude") {
 		fullPrompt = coordCfg.SystemPrompt + "\n\n" + fullPrompt
 	}
-	args := append(append([]string(nil), prep.CLIArgs...), buildToolPromptArgs(toolID, fullPrompt, sendReq.GetModel(), sendReq.GetEffort(), sendReq.GetAttachments())...)
-	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, coordCfg.Token, g.RuntimeSecrets())
-	g.applyMaasRunBinding(toolID, sendReq.GetModel(), envOverlay, &args)
+	args := append(append([]string(nil), prep.CLIArgs...), buildToolPromptArgs(toolID, fullPrompt, sendReq.GetModel(), sendReq.GetEffort(), attachments)...)
+	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, g.RuntimeSecrets(), mountedEnv)
+	if coordCfg.Token != "" {
+		envOverlay["SOLIR_COORDINATOR_TOKEN"] = coordCfg.Token
+	}
+	envUnset := g.applyMaasRunBinding(layout.Root, toolID, sendReq.GetModel(), envOverlay, &args)
 
 	workDir := g.resolveRunWorkDir(sessionID, sendReq.GetProjectId())
 	if authMsg, ok := g.ensureToolSandboxReady(ctx, sessionID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
 		return parsedCLIOutput{Text: authMsg}, fmt.Errorf("%s sandbox authentication required", toolID)
 	}
-	grants := appendAttachmentReadGrants(snap.PathGrants, sendReq.GetAttachments(), layout.Root, g.cfg.UserHome)
+	execGrants := g.grantsWithExplicitBinaryDir(
+		appendAttachmentReadGrants(snap.PathGrants, attachments, layout.Root, g.cfg.UserHome),
+		binPath,
+		layout.Root,
+	)
 	prepared, err := g.cfg.Driver.Prepare(ctx, sandbox.ExecSpec{
 		SessionID:         sessionID,
 		ProfileID:         snap.ActiveProfileID,
@@ -599,9 +819,10 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		Binary:            binPath,
 		Args:              args,
 		Env:               envOverlay,
+		EnvUnset:          envUnset,
 		Layout:            layout,
 		UserHome:          g.cfg.UserHome,
-		Grants:            grants,
+		Grants:            execGrants,
 		ProxyURL:          g.ProxyURL(),
 		ComputerUseSocket: ep.SocketPath,
 		ComputerUseBinary: ep.BinaryPath,
@@ -714,7 +935,7 @@ func (g *Gateway) checkAgySandboxAuth(
 		return "", true
 	}
 	if strings.Contains(strings.ToLower(string(out)), "not signed in") {
-		msg := fmt.Sprintf("Antigravity CLI (agy) 尚未在 Solir 隔离沙箱内登录。\n请在终端执行一次授权登录，完成后重试：\nHOME=%q agy login", profileHome)
+		msg := fmt.Sprintf("Antigravity CLI (agy) is not signed in inside the Solir sandbox.\nRun the command below in a terminal, then retry:\nHOME=%q agy login", profileHome)
 		return msg, false
 	}
 	return "", true
@@ -756,6 +977,168 @@ func (g *Gateway) resolveRunWorkDir(sessionID, reqProjectID string) string {
 	return ""
 }
 
+func (g *Gateway) resolveValidatedAttachments(sessionID string, raw []string, layout *sandbox.SandboxLayout) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	_, _, artifactsDir, err := layout.EnsureSessionDirs(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" {
+			continue
+		}
+		resolved, rErr := g.resolveSingleAttachment(trimmed, artifactsDir)
+		if rErr != nil {
+			return nil, rErr
+		}
+		out = append(out, resolved)
+	}
+	return out, nil
+}
+
+func (g *Gateway) resolveSingleAttachment(ref, artifactsDir string) (string, error) {
+	if strings.HasPrefix(ref, "solir://attachments/") {
+		if g.cfg.Sessions == nil {
+			return "", errors.New("sessionlog unavailable for attachment resolution")
+		}
+		_, digest, srcPath, err := g.cfg.Sessions.ResolveAttachmentURI(ref)
+		if err != nil {
+			return "", err
+		}
+		dstPath := filepath.Join(artifactsDir, digest)
+		if err := copyAttachmentFile(srcPath, dstPath); err != nil {
+			return "", err
+		}
+		return dstPath, nil
+	}
+	if g.cfg.Policy == nil || !g.cfg.Policy.IsPathWithinAllowedScope(ref) {
+		return "", fmt.Errorf("attachment path %q is outside allowed sandbox scope", ref)
+	}
+	return filepath.Clean(ref), nil
+}
+
+func copyAttachmentFile(src, dst string) error {
+	if _, err := os.Stat(dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+func (g *Gateway) resolveMountedRunContext(
+	rawSkills, rawMCPs []string,
+	baseMCPs map[string]any,
+) (string, map[string]any, map[string]string) {
+	skills := dedupeNonEmptyStrings(rawSkills)
+	mcps := dedupeNonEmptyStrings(rawMCPs)
+	envAdd := make(map[string]string, 2)
+	var mcpMap map[string]any
+	if len(baseMCPs) > 0 {
+		mcpMap = make(map[string]any, len(baseMCPs)+len(mcps))
+		maps.Copy(mcpMap, baseMCPs)
+	}
+
+	grant, hasGrant := g.cfg.Policy.DiscoveryGrant()
+	var promptParts []string
+	if len(skills) > 0 {
+		envAdd["SOLIR_MOUNTED_SKILLS"] = strings.Join(skills, ",")
+		promptParts = append(promptParts, g.buildMountedSkillsPrompt(skills, grant, hasGrant))
+	}
+	if len(mcps) > 0 {
+		envAdd["SOLIR_MOUNTED_MCPS"] = strings.Join(mcps, ",")
+		mcpMap = g.mergeMountedMCPConfigs(mcps, mcpMap, grant, hasGrant)
+	}
+	return strings.Join(promptParts, "\n"), mcpMap, envAdd
+}
+
+func (g *Gateway) buildMountedSkillsPrompt(skills []string, grant sandbox.DiscoveryGrant, hasGrant bool) string {
+	var sb strings.Builder
+	sb.WriteString("Active mounted skills: " + strings.Join(skills, ", "))
+	if !hasGrant || !grant.AllowsPathScan() || g.cfg.UserHome == "" {
+		return sb.String()
+	}
+	discovered := localenv.ScanSkills(g.cfg.UserHome, grant)
+	byName := make(map[string]localenv.LocalSkill, len(discovered))
+	for _, sk := range discovered {
+		byName[strings.ToLower(sk.Name)] = sk
+	}
+	for _, name := range skills {
+		sk, ok := byName[strings.ToLower(name)]
+		if !ok {
+			continue
+		}
+		sb.WriteString("\n- " + sk.Name + ": " + sk.Desc)
+	}
+	return sb.String()
+}
+
+func (g *Gateway) mergeMountedMCPConfigs(
+	mcps []string,
+	dst map[string]any,
+	grant sandbox.DiscoveryGrant,
+	hasGrant bool,
+) map[string]any {
+	if !hasGrant || g.cfg.UserHome == "" {
+		return dst
+	}
+	discovered := localenv.ScanMCPServers(g.cfg.UserHome, grant)
+	byName := make(map[string]localenv.DiscoveredMCPServer, len(discovered))
+	for _, m := range discovered {
+		byName[strings.ToLower(m.Name)] = m
+	}
+	for _, name := range mcps {
+		m, ok := byName[strings.ToLower(name)]
+		if !ok {
+			continue
+		}
+		if dst == nil {
+			dst = make(map[string]any, len(mcps))
+		}
+		if _, exists := dst[m.Name]; exists {
+			continue
+		}
+		entry := map[string]any{}
+		if m.Command != "" {
+			entry["command"] = m.Command
+			entry["args"] = m.Args
+		}
+		if m.URL != "" {
+			entry["url"] = m.URL
+		}
+		dst[m.Name] = entry
+	}
+	return dst
+}
+
+func dedupeNonEmptyStrings(items []string) []string {
+	var out []string
+	for _, item := range items {
+		t := strings.TrimSpace(item)
+		if t == "" || slices.Contains(out, t) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 func (g *Gateway) prepareComputerUseForRun() (computeruse.Endpoint, map[string]any) {
 	ep, ok := g.activeComputerUseEndpoint()
 	if !ok || g.cfg.ComputerUse == nil {
@@ -768,8 +1151,13 @@ func (g *Gateway) prepareComputerUseForRun() (computeruse.Endpoint, map[string]a
 	return ep, map[string]any{"cua-driver": cuaCfg}
 }
 
-func buildToolEnvOverlay(prepEnv map[string]string, ep computeruse.Endpoint, coordToken string, secrets map[string]string) map[string]string {
-	envOverlay := make(map[string]string, len(prepEnv)+len(secrets)+6)
+func buildToolEnvOverlay(
+	prepEnv map[string]string,
+	ep computeruse.Endpoint,
+	secrets map[string]string,
+	mountedEnv map[string]string,
+) map[string]string {
+	envOverlay := make(map[string]string, len(prepEnv)+len(secrets)+len(mountedEnv)+4)
 	maps.Copy(envOverlay, prepEnv)
 	if ep.Active {
 		envOverlay["CUA_DRIVER_EMBEDDED"] = "1"
@@ -777,10 +1165,13 @@ func buildToolEnvOverlay(prepEnv map[string]string, ep computeruse.Endpoint, coo
 			envOverlay["CUA_DRIVER_HOST_BUNDLE_ID"] = ep.HostBundleID
 		}
 	}
-	if coordToken != "" {
-		envOverlay["SOLIR_COORDINATOR_TOKEN"] = coordToken
+	for k, v := range secrets {
+		if strings.HasPrefix(k, MaasSecretKeyPrefix) {
+			continue
+		}
+		envOverlay[k] = v
 	}
-	maps.Copy(envOverlay, secrets)
+	maps.Copy(envOverlay, mountedEnv)
 	return envOverlay
 }
 
@@ -791,29 +1182,35 @@ func appendAttachmentsToPrompt(prompt string, attachments []string) string {
 	return prompt + "\n\nAttached files:\n- " + strings.Join(attachments, "\n- ")
 }
 
-func (g *Gateway) applyMaasRunBinding(toolID, selectedModel string, env map[string]string, args *[]string) {
-	spec, ok := g.buildMaasBindingSpec(strings.ToLower(toolID), selectedModel)
-	if !ok {
-		return
-	}
+func (g *Gateway) applyMaasRunBinding(
+	sandboxRoot, toolID, selectedModel string,
+	env map[string]string,
+	args *[]string,
+) []string {
+	spec := g.buildMaasBindingSpec(sandboxRoot, strings.ToLower(toolID), selectedModel)
 	binding, err := isolation.PrepareCLIMaaSBinding(spec)
 	if err != nil || binding == nil {
-		return
+		return nil
+	}
+	for _, k := range binding.EnvUnset {
+		delete(env, k)
 	}
 	maps.Copy(env, binding.EnvOverlay)
 	*args = append(append([]string(nil), binding.CLIArgs...), *args...)
+	return binding.EnvUnset
 }
 
-func (g *Gateway) buildMaasBindingSpec(cliID, selectedModel string) (isolation.MaaSBindingSpec, bool) {
+func (g *Gateway) buildMaasBindingSpec(sandboxRoot, cliID, selectedModel string) isolation.MaaSBindingSpec {
 	g.stateMu.RLock()
-	defer g.stateMu.RUnlock()
 	cfg, ok := g.maasRouting[cliID]
-	if !ok || cfg.Mode != "maas" {
-		return isolation.MaaSBindingSpec{}, false
+	var prov *maas.MaasProvider
+	if ok && cfg.Mode == "maas" {
+		prov = g.maasProviders[cfg.ProviderID]
 	}
-	prov := g.maasProviders[cfg.ProviderID]
+	g.stateMu.RUnlock()
+
 	if prov == nil || !prov.Enabled {
-		return isolation.MaaSBindingSpec{}, false
+		return isolation.MaaSBindingSpec{CLI: cliID, Mode: "native"}
 	}
 	modelID := fallbackStr(selectedModel, cfg.DefaultModel)
 	models := make([]isolation.MaaSModelSpec, 0, len(prov.Models))
@@ -824,16 +1221,35 @@ func (g *Gateway) buildMaasBindingSpec(cliID, selectedModel string) (isolation.M
 		})
 	}
 	return isolation.MaaSBindingSpec{
-		SolirHome: g.cfg.SolirHome, CLI: cliID, Mode: "maas",
+		SandboxRoot: sandboxRoot, CLI: cliID, Mode: "maas",
 		ProviderID: prov.ID, ProviderName: prov.Name,
-		RootURL: prov.RootURL, V1URL: prov.V1URL, APIKey: g.maasAPIKeys[prov.ID],
+		RootURL: prov.RootURL, V1URL: prov.V1URL, APIKey: g.resolveMaasAPIKey(prov.ID),
 		SelectedModel: modelID, Models: models,
-	}, true
+	}
+}
+
+func (g *Gateway) grantsWithExplicitBinaryDir(base []sandbox.PathGrant, binPath, sandboxRoot string) []sandbox.PathGrant {
+	out := append([]sandbox.PathGrant(nil), base...)
+	binDir := filepath.Clean(filepath.Dir(strings.TrimSpace(binPath)))
+	if binDir == "" || binDir == "." || binDir == "/" {
+		return out
+	}
+	if strings.HasPrefix(binDir, filepath.Clean(sandboxRoot)) {
+		return out
+	}
+	if err := sandbox.ValidateGrantPath(binDir, g.cfg.UserHome); err != nil {
+		return out
+	}
+	return append(out, sandbox.PathGrant{
+		Path:   binDir,
+		Access: sandbox.AccessReadOnly,
+		Scope:  sandbox.ScopeOnce,
+	})
 }
 
 func (g *Gateway) resolveToolBinary(toolID string) string {
 	if g.cfg.Tools == nil {
-		return ""
+		return tools.ExplicitEnvToolPath(toolID, g.cfg.UserHome)
 	}
 	for _, entry := range g.cfg.Tools.List().Tools {
 		if entry.ID == toolID && entry.Installed {

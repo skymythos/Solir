@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
 // DiscoveredMCPServer represents an MCP server discovered read-only from local CLI configs.
@@ -26,18 +28,17 @@ type rawJSONMCPServer struct {
 	URL     string   `json:"url"`
 }
 
-// ScanMCPServers discovers local MCP configurations strictly read-only across
-// ~/.claude.json, ~/.claude/settings.json, ~/.gemini/settings.json, and ~/.codex/config.toml.
-func ScanMCPServers(homeDir string) []DiscoveredMCPServer {
-	if strings.TrimSpace(homeDir) == "" {
-		return []DiscoveredMCPServer{}
+func ScanMCPServers(homeDir string, grant sandbox.DiscoveryGrant) []DiscoveredMCPServer {
+	cleanHome := strings.TrimSpace(homeDir)
+	if !grant.Valid() || cleanHome == "" {
+		return nil
 	}
 	byName := map[string]*DiscoveredMCPServer{}
 
-	scanJSONMCPFile(filepath.Join(homeDir, ".claude.json"), "claude", byName)
-	scanJSONMCPFile(filepath.Join(homeDir, ".claude", "settings.json"), "claude", byName)
-	scanJSONMCPFile(filepath.Join(homeDir, ".gemini", "settings.json"), "gemini", byName)
-	scanCodexMCPFile(filepath.Join(homeDir, ".codex", "config.toml"), byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, ".claude.json"), "claude", byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, ".claude", "settings.json"), "claude", byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, ".gemini", "settings.json"), "gemini", byName)
+	scanCodexMCPFile(filepath.Join(cleanHome, ".codex", "config.toml"), byName)
 
 	out := make([]DiscoveredMCPServer, 0, len(byName))
 	for _, item := range byName {

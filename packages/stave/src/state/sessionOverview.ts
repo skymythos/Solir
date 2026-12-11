@@ -13,6 +13,19 @@ export interface DerivedSessionOverview {
   readonly toolCallCount: number;
 }
 
+export type SessionOverviewInput = Pick<
+  StaveState,
+  | "activeSessionId"
+  | "activeProjectId"
+  | "sessions"
+  | "streamingBySession"
+  | "blockIdsBySession"
+  | "blocksById"
+  | "composerMountedMcps"
+  | "mcpServers"
+  | "threadsBySession"
+>;
+
 interface McpAccumulator {
   callCount: number;
   tools: Set<string>;
@@ -117,7 +130,7 @@ function toThreadSummaryFromSession(
   };
 }
 
-function resolveOverviewThreads(state: StaveState): readonly SessionThreadSummary[] {
+function resolveOverviewThreads(state: SessionOverviewInput): readonly SessionThreadSummary[] {
   const sessionId = state.activeSessionId;
   let cached: readonly SessionThreadSummary[] = [];
   if (sessionId) {
@@ -143,7 +156,7 @@ function resolveOverviewThreads(state: StaveState): readonly SessionThreadSummar
   return Array.from(byId.values());
 }
 
-export function deriveSessionOverview(state: StaveState): DerivedSessionOverview {
+export function deriveSessionOverview(state: SessionOverviewInput): DerivedSessionOverview {
   const sessionId = state.activeSessionId;
   let blockIds: readonly string[] = [];
   if (sessionId) {

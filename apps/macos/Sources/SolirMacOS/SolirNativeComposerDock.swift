@@ -137,40 +137,16 @@ final class SolirSubmitTextView: NSTextView {
     }
 
     private func handleClipboardAttachmentPaste() -> Bool {
-        let pb = NSPasteboard.general
-        if let rawUrls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
-            let validFiles = rawUrls.filter { url in
-                var isDir: ObjCBool = false
-                return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && !isDir.boolValue
-            }
-            if !validFiles.isEmpty {
-                onPasteFiles?(validFiles)
-                return true
-            }
+        let validFiles = SolirHostClipboardBridge.readPastedFiles()
+        if !validFiles.isEmpty {
+            onPasteFiles?(validFiles)
+            return true
         }
-        let plainText = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let allowsImageData = plainText.isEmpty || (!plainText.contains(" ") && !plainText.contains("\n"))
-        guard allowsImageData, let (filename, imageData) = extractClipboardImage(from: pb) else {
+        guard let (filename, imageData) = SolirHostClipboardBridge.readPastedImage() else {
             return false
         }
         onPasteImageData?(filename, imageData)
         return true
-    }
-
-    private func extractClipboardImage(from pb: NSPasteboard) -> (String, Data)? {
-        let stamp = Int(Date().timeIntervalSince1970 * 1000)
-        if let png = pb.data(forType: .png), !png.isEmpty {
-            return ("pasted-image-\(stamp).png", png)
-        }
-        if let jpeg = pb.data(forType: NSPasteboard.PasteboardType("public.jpeg")), !jpeg.isEmpty {
-            return ("pasted-image-\(stamp).jpg", jpeg)
-        }
-        if let tiff = pb.data(forType: .tiff) ?? NSImage(pasteboard: pb)?.tiffRepresentation,
-           let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]) {
-            return ("pasted-image-\(stamp).png", png)
-        }
-        return nil
     }
 
     override func keyDown(with event: NSEvent) {
@@ -860,9 +836,13 @@ struct SolirNativeComposerDock: View {
             contextUsagePopover
         }
         .help(
-            registry.t(
-                "Context window: \(formatCompactTokens(info.used)) / \(formatCompactTokens(info.window)) (\(info.percent)%)",
-                "上下文窗口: \(formatCompactTokens(info.used)) / \(formatCompactTokens(info.window)) (\(info.percent)%)"
+            registry.i18n.t(
+                .composerContextWindowSummary,
+                [
+                    "used": formatCompactTokens(info.used),
+                    "window": formatCompactTokens(info.window),
+                    "percent": "\(info.percent)",
+                ]
             )
         )
     }
@@ -883,13 +863,13 @@ struct SolirNativeComposerDock: View {
                 .interpolation(.high)
                 .frame(width: 14, height: 14)
 
-                Text(registry.t("Context Window", "上下文窗口用量"))
+                Text(registry.i18n.t(.composerContextWindow))
                     .font(.system(size: 12.5, weight: .semibold))
                 Spacer()
                 Text(
                     isReported
-                        ? registry.t("CLI Reported", "CLI 实报")
-                        : registry.t("Estimated", "本地估算")
+                        ? registry.i18n.t(.composerCliReported)
+                        : registry.i18n.t(.composerEstimated)
                 )
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(isReported ? Color.green : Color.secondary)
@@ -929,7 +909,7 @@ struct SolirNativeComposerDock: View {
 
             VStack(spacing: 4) {
                 HStack {
-                    Text(registry.t("Input Tokens", "输入 Token"))
+                    Text(registry.i18n.t(.composerInputTokens))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(formatCompactTokens(info.input))
@@ -937,7 +917,7 @@ struct SolirNativeComposerDock: View {
                 }
                 if info.cached > 0 {
                     HStack {
-                        Text(registry.t("Cached Tokens", "缓存命中"))
+                        Text(registry.i18n.t(.composerCachedTokens))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text(formatCompactTokens(info.cached))
@@ -946,7 +926,7 @@ struct SolirNativeComposerDock: View {
                 }
                 if info.output > 0 {
                     HStack {
-                        Text(registry.t("Output Tokens", "输出 Token"))
+                        Text(registry.i18n.t(.composerOutputTokens))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text(formatCompactTokens(info.output))
@@ -954,7 +934,7 @@ struct SolirNativeComposerDock: View {
                     }
                 }
                 HStack {
-                    Text(registry.t("Remaining", "剩余空间"))
+                    Text(registry.i18n.t(.composerRemainingTokens))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(formatCompactTokens(remaining))
@@ -964,12 +944,7 @@ struct SolirNativeComposerDock: View {
             .font(.system(size: 11.5))
 
             if !isReported {
-                Text(
-                    registry.t(
-                        "Updates with exact CLI token telemetry after the next turn completes.",
-                        "完成下一轮对话后将自动刷新为该 CLI 返回的真实 Token 统计。"
-                    )
-                )
+                Text(registry.i18n.t(.composerEstimatedHint))
                 .font(.system(size: 10.5))
                 .foregroundStyle(.tertiary)
             }

@@ -18,8 +18,8 @@ files green against behavior that no longer exists.
 ## 1. When to Activate
 
 Activate this skill BEFORE finishing any change touching:
-* **Clef Control Plane & Trust**: `internal/clef/{gateway,trust_policy,middleware}.go`, `internal/auth/signing.go`, `packages/stave/src/clef/{client,syncController}.ts`, `proto/solir/clef/v1/{wire,approvals,ops}.proto`
-* **Sandbox Boundary**: `internal/sandbox/{policy,driver_darwin,driver_linux,proxy}.go`
+* **Clef Control Plane, Trust & PTY**: `internal/clef/{gateway,trust_policy,middleware,handlers_maas,handlers_pty,handlers_workspace}.go`, `internal/auth/signing.go`, `internal/pty/`, `packages/stave/src/controllers/sync*.ts`, `proto/solir/clef/v1/{wire,approvals,ops,workspace}.proto`
+* **Sandbox & Computer-Use Boundary**: `internal/sandbox/{policy,driver_darwin,driver_linux,proxy}.go`, `internal/computeruse/`
 * **Cross-Surface i18n OTA & Orthogonal Clocks**: `packages/i18n/`, `apps/desktop/src-tauri/src/i18n_store.rs`, `apps/macos/Sources/SolirMacOS/SolirI18nStore.swift`, `scripts/generate-i18n.mjs`
 
 ## 2. Anti-Drift Audit (Before Running Checkers)
@@ -38,16 +38,18 @@ Execute the unified Make target:
 make check-formal
 ```
 
-What this runs:
+What this runs (fail-closed: exits non-zero if `tla2tools.jar` or `lean` is missing):
 1. **TLC on `formal/clef/ClefSync.tla`** (`ClefSync.cfg`):
-   * Invariants: `TypeOK`, `CausalMonotonicity`, `NoUnsignedApproval`, `ProtectedPathsBlocked`
+   * Invariants: `TypeOK`, `CausalMonotonicity`, `NoUnsignedApproval`, `ProtectedPathsBlocked`, `NoSecretOverClefRPC`, `NoPlaintextSecretOnDisk`, `TrustTierEnforcement`, `EpochFencedCausalSync`
    * Liveness property: `EventualSync`
 2. **TLC on `formal/i18n/SolirI18nOta.tla`** (`SolirI18nOta.cfg`):
    * Invariants: `TypeOK`, `Inv_NoIndexShiftOrOOB`, `Inv_NoStaleKvResurrection`, `Inv_EpochAndSourceCoherence`, `Inv_SecuritySurfaceAlwaysDefined`, `Inv_LamportPrefBounds`
    * Liveness property: `Liveness_CrossSurfaceConvergence`
 3. **Lean 4 kernel check on `formal/i18n/SolirI18nProofs.lean`**:
-   * Machine-checked proofs of all 8 theorems (`append_only_preserves_key_indices`, `bundledTable_len`, `lookup_never_empty`, `hydrateColdStart_valid`, `native_upgrade_evicts_stale_kv`, `applySync_preserves_valid`, `older_pref_never_regresses_locale`, `stale_epoch_cannot_override_epoch_or_install_overlay`).
+   * Machine-checked proofs of all 8 theorems (0 `sorry`, standard axioms only).
+4. **Lean 4 kernel check on `formal/clef/ClefInvariants.lean`**:
+   * Machine-checked proofs of all 11+ Clef security, discovery, computer-use, PTY, and epoch-fenced causal sync theorems (0 `sorry`, `#print axioms` verified free of custom axioms).
 
 ## 4. Reporting Evidence
 
-Record the exact distinct-state counts and zero-error lines from TLC + Lean exit code in your summary or `.solir-verify-evidence/<run-id>/formal.log`. Never report "formal passed" if `lean` was skipped without explicitly noting it.
+Record exact distinct-state counts and zero-error lines from both TLC specs plus Lean 4 exit code `0` for both `.lean` files in your summary or `.solir-verify-evidence/<run-id>/formal.log`. Whenever adding PTY ops (`CLEF_OP_PTY_*`), Host-Shell isolation, `CLEF_OP_WORKTREE_*`, or `CLEF_OP_WORKSPACE_TAB_*`, update `ClefSync.tla`, `ClefInvariants.lean`, and `code-to-spec-map.md` in the same stage.

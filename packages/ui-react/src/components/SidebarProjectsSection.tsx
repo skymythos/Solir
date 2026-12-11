@@ -3,8 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Archive, ChevronDown, ChevronRight, FolderGit2, Plus, Trash2 } from "lucide-react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../i18n";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { cn } from "../lib/utils";
+import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { SidebarProjectMainChatRow, SidebarProjectThreadRow } from "./SidebarProjectTreeItems";
+import { SidebarWorktreePopover } from "./SidebarWorktreePopover";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -12,11 +14,18 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "./ui/context-menu";
-import { SidebarProjectMainChatRow, SidebarProjectThreadRow } from "./SidebarProjectTreeItems";
+
+function rowToneClass(isActive: boolean): string {
+  if (isActive) {
+    return "bg-accent font-medium text-foreground";
+  }
+  return "text-muted-foreground hover:bg-secondary/65 hover:text-foreground";
+}
 
 function partitionProjectSessions(
   proj: WorkspaceProject,
-  sessions: readonly SessionSummary[]
+  sessions: readonly SessionSummary[],
+  query: string
 ): { mainSession: SessionSummary | undefined; threads: readonly SessionSummary[] } {
   const projSessions = sessions.filter((s) => !s.archived && s.projectId === proj.id);
   let mainSession: SessionSummary | undefined;
@@ -26,44 +35,24 @@ function partitionProjectSessions(
   if (!mainSession) {
     mainSession = projSessions.find((s) => !s.parentSessionId && s.worktreeMode !== "worktree");
   }
-  const threads = projSessions.filter((s) => s.id !== mainSession?.id);
+  const threads = projSessions
+    .filter(
+      (s) =>
+        s.id !== mainSession?.id &&
+        (!query || s.title.toLowerCase().includes(query) || s.cli.toLowerCase().includes(query))
+    )
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return { mainSession, threads };
 }
 
-function ProjectHeaderHoverActions({
-  projectId,
-  onCreateThread,
-}: {
-  projectId: string;
-  onCreateThread: () => void;
-}) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  return (
-    <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
-      <button
-        type="button"
-        aria-label={t("sidebar.newThread")}
-        title={t("sidebar.newThread")}
-        onClick={onCreateThread}
-        className="inline-flex size-5.5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-background/80 hover:text-foreground"
-      >
-        <Plus className="size-3" />
-      </button>
-      <button
-        type="button"
-        aria-label={t("sidebar.archiveProject")}
-        title={t("sidebar.archiveProject")}
-        onClick={() => void dispatch({ kind: "project.setArchived", projectId, archived: true })}
-        className="inline-flex size-5.5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-background/80 hover:text-foreground"
-      >
-        <Archive className="size-3" />
-      </button>
-    </div>
-  );
+function ExpandChevron({ expanded }: { expanded: boolean }) {
+  if (expanded) {
+    return <ChevronDown className="size-3" />;
+  }
+  return <ChevronRight className="size-3" />;
 }
 
-function SidebarProjectHeaderRow({
+function ProjectHeaderRow({
   proj,
   isActive,
   expanded,
@@ -80,46 +69,42 @@ function SidebarProjectHeaderRow({
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const dirCount = proj.dirs?.length ?? 1;
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div
           className={cn(
-            "group relative flex h-8 w-full items-center rounded-lg transition-colors",
-            isActive
-              ? "bg-accent/70 font-medium text-foreground"
-              : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+            "group relative flex h-8 w-full items-center gap-1 rounded-lg px-1 transition-colors",
+            rowToneClass(isActive)
           )}
         >
           <button
             type="button"
             aria-label={proj.name}
             onClick={onToggleExpand}
-            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center pl-1 text-muted-foreground hover:text-foreground"
+            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
           >
-            {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+            <ExpandChevron expanded={expanded} />
           </button>
           <button
             type="button"
             onClick={onSelectProject}
-            className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 pr-2.5 pl-1 text-left text-[12.5px]"
+            className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-[12.5px]"
           >
-            <span className="flex min-w-0 items-center gap-1.5">
-              <FolderGit2 className="size-3.5 shrink-0 text-primary/80" />
-              <span className="truncate text-foreground">{proj.name}</span>
-            </span>
-            <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] transition-opacity group-hover:opacity-0">
-              {dirCount > 1 ? (
-                <span>
-                  {dirCount} {t("empty.dirsUnit")}
-                </span>
-              ) : null}
-              <span>{proj.branch}</span>
-            </span>
+            <FolderGit2 className="size-3.5 shrink-0 text-primary/80" />
+            <span className="truncate text-foreground">{proj.name}</span>
           </button>
-          <ProjectHeaderHoverActions projectId={proj.id} onCreateThread={onCreateThread} />
+          {proj.isGitRepo && <SidebarWorktreePopover proj={proj} />}
+          <button
+            type="button"
+            aria-label={t("sidebar.newThread")}
+            title={t("sidebar.newThread")}
+            onClick={onCreateThread}
+            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-background/80 hover:text-foreground"
+          >
+            <Plus className="size-3" />
+          </button>
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent>
@@ -149,21 +134,30 @@ function SidebarProjectHeaderRow({
   );
 }
 
-function SidebarProjectRow({
+function SidebarProjectBranch({
   proj,
   isActive,
   sessions,
-  activeSessionId,
+  query,
 }: {
   proj: WorkspaceProject;
   isActive: boolean;
   sessions: readonly SessionSummary[];
-  activeSessionId: string;
+  query: string;
 }) {
   const dispatch = useDispatch();
-  const { mainSession, threads } = partitionProjectSessions(proj, sessions);
+  const activeSessionId = useSlice((s) => s.activeSessionId);
+  const unreadBySession = useSlice((s) => s.unreadBySession);
+  const approvalsById = useSlice((s) => s.approvalsById);
+  const { mainSession, threads } = partitionProjectSessions(proj, sessions, query);
   const [expanded, setExpanded] = useState(
     () => isActive || threads.length > 0 || Boolean(mainSession)
+  );
+
+  const pendingSessionIds = new Set(
+    Object.values(approvalsById)
+      .filter((a) => a.status === "pending")
+      .map((a) => a.sessionId)
   );
 
   const createThread = () => {
@@ -183,8 +177,8 @@ function SidebarProjectRow({
   };
 
   return (
-    <div>
-      <SidebarProjectHeaderRow
+    <div className="space-y-0.5" data-testid={`solir-project-tree-${proj.id}`}>
+      <ProjectHeaderRow
         proj={proj}
         isActive={isActive}
         expanded={expanded}
@@ -192,19 +186,29 @@ function SidebarProjectRow({
         onSelectProject={selectProject}
         onCreateThread={createThread}
       />
-      {expanded && (mainSession || threads.length > 0) ? (
-        <div className="mt-0.5 ml-3 space-y-0.5 border-l border-border/60 pl-2">
-          {mainSession ? (
+      {expanded && (mainSession || threads.length > 0) && (
+        <div className="ml-3.5 space-y-0.5 border-l border-border/70 pl-2">
+          {mainSession && (
             <SidebarProjectMainChatRow
               sess={mainSession}
               isActive={mainSession.id === activeSessionId}
+              unreadCount={unreadBySession[mainSession.id] ?? 0}
+              hasPendingApproval={
+                mainSession.pendingApproval || pendingSessionIds.has(mainSession.id)
+              }
             />
-          ) : null}
+          )}
           {threads.map((th) => (
-            <SidebarProjectThreadRow key={th.id} sess={th} isActive={th.id === activeSessionId} />
+            <SidebarProjectThreadRow
+              key={th.id}
+              sess={th}
+              isActive={th.id === activeSessionId}
+              unreadCount={unreadBySession[th.id] ?? 0}
+              hasPendingApproval={th.pendingApproval || pendingSessionIds.has(th.id)}
+            />
           ))}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -216,15 +220,19 @@ export function SidebarProjectsSection({ query }: { query: string }) {
   const projects = useSlice((s) => s.projects);
   const sessions = useSlice((s) => s.sessions);
   const activeProjectId = useSlice((s) => s.activeProjectId);
-  const activeSessionId = useSlice((s) => s.activeSessionId);
-  const filtered = projects.filter(
-    (p) =>
-      !p.archived &&
-      (!query || p.name.toLowerCase().includes(query) || p.dir.toLowerCase().includes(query))
-  );
+
+  const visibleProjects = projects.filter((p) => {
+    if (p.archived) return false;
+    if (!query) return true;
+    const matchProj = p.name.toLowerCase().includes(query) || p.dir.toLowerCase().includes(query);
+    if (matchProj) return true;
+    return sessions.some(
+      (s) => !s.archived && s.projectId === p.id && s.title.toLowerCase().includes(query)
+    );
+  });
 
   return (
-    <section aria-label={t("sidebar.workspaces")}>
+    <section aria-label={t("ade.projectsTree")}>
       <div className="mb-1 flex items-center justify-between px-2">
         <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
           {t("sidebar.workspaces")}
@@ -238,14 +246,14 @@ export function SidebarProjectsSection({ query }: { query: string }) {
           <Plus className="size-3" />
         </button>
       </div>
-      <div className="space-y-1">
-        {filtered.map((proj) => (
-          <SidebarProjectRow
+      <div className="space-y-2">
+        {visibleProjects.map((proj) => (
+          <SidebarProjectBranch
             key={proj.id}
             proj={proj}
             isActive={proj.id === activeProjectId}
             sessions={sessions}
-            activeSessionId={activeSessionId}
+            query={query}
           />
         ))}
       </div>

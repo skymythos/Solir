@@ -1,10 +1,28 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LayoutGrid, PanelRight } from "lucide-react";
-import { useI18n } from "../i18n";
+import { Columns2, LayoutGrid, Maximize2, MessageSquare, PanelRight } from "lucide-react";
+import type { WorkspaceLayoutMode } from "@solir/protocol";
+import { useI18n, type MessageKey } from "../i18n";
+import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { SessionOverviewCard } from "./SessionOverviewCard";
-import { cn } from "../lib/utils";
+
+const LAYOUT_LABEL_KEY: Readonly<Record<WorkspaceLayoutMode, MessageKey>> = {
+  chat: "layout.modeChat",
+  split: "layout.modeSplit",
+  full: "layout.modeFull",
+};
+
+function renderLayoutIcon(mode: WorkspaceLayoutMode) {
+  if (mode === "chat") return <MessageSquare className="size-3" />;
+  if (mode === "full") return <Maximize2 className="size-3" />;
+  return <Columns2 className="size-3" />;
+}
+
+function menuToggleClass(active: boolean): string {
+  if (active) return "bg-card text-foreground shadow-xs";
+  return "text-muted-foreground hover:bg-secondary/80 hover:text-foreground";
+}
 
 export function TopBarWorkbenchMenu() {
   const dispatch = useDispatch();
@@ -12,13 +30,14 @@ export function TopBarWorkbenchMenu() {
   const { t: tNat } = useTranslation(["web", "native"]);
   const workbenchOpen = useSlice((s) => s.workbenchOpen);
   const sideChatOpen = useSlice((s) => s.sideChatOpen);
+  const layoutMode = useSlice((s) => s.workspaceLayoutMode);
   const hasPendingApproval = useSlice((s) =>
     Object.values(s.approvalsById).some((a) => a.status === "pending")
   );
   const [open, setOpen] = useState(false);
 
   const toggleSplitPane = () => {
-    if (sideChatOpen) {
+    if (sideChatOpen && !workbenchOpen) {
       void dispatch({ kind: "ui.toggleSideChat" });
       return;
     }
@@ -29,6 +48,18 @@ export function TopBarWorkbenchMenu() {
     <div className="relative flex items-center gap-0.5">
       <button
         type="button"
+        data-testid="solir-layout-cycle-btn"
+        aria-label={t("layout.cycleAria")}
+        title={t("layout.cycleAria")}
+        onClick={() => void dispatch({ kind: "workspace.cycleLayoutMode" })}
+        className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground"
+      >
+        {renderLayoutIcon(layoutMode)}
+        <span className="hidden sm:inline">{t(LAYOUT_LABEL_KEY[layoutMode])}</span>
+      </button>
+
+      <button
+        type="button"
         aria-label={t("sessionOverview.title")}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -36,15 +67,13 @@ export function TopBarWorkbenchMenu() {
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
           "relative inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-xs font-medium transition-colors",
-          open
-            ? "bg-card text-foreground shadow-xs"
-            : "text-muted-foreground hover:bg-secondary/80 hover:text-foreground"
+          menuToggleClass(open)
         )}
       >
         <LayoutGrid className="size-3.5" />
-        {hasPendingApproval ? (
-          <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-[var(--warn)]" />
-        ) : null}
+        {hasPendingApproval && (
+          <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[var(--warn)]" />
+        )}
       </button>
 
       <button
@@ -54,19 +83,17 @@ export function TopBarWorkbenchMenu() {
         onClick={toggleSplitPane}
         className={cn(
           "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-xs font-medium transition-colors",
-          workbenchOpen || sideChatOpen
-            ? "bg-card text-foreground shadow-xs"
-            : "text-muted-foreground hover:bg-secondary/80 hover:text-foreground"
+          menuToggleClass(workbenchOpen || sideChatOpen)
         )}
       >
         <PanelRight className="size-3.5" />
       </button>
 
-      {open ? (
-        <div className="absolute right-0 top-full z-50 mt-2">
+      {open && (
+        <div className="absolute top-full right-0 z-50 mt-2">
           <SessionOverviewCard />
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

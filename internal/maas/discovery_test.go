@@ -8,6 +8,22 @@ import (
 	"testing"
 )
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func mockHandlerClient(handler http.Handler) *http.Client {
+	return &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			return rec.Result(), nil
+		}),
+	}
+}
+
 func TestNormalizeBaseURL(t *testing.T) {
 	cases := []struct {
 		in       string
@@ -19,7 +35,15 @@ func TestNormalizeBaseURL(t *testing.T) {
 		{"https://maas.example.com/", "https://maas.example.com", "https://maas.example.com/v1", false},
 		{"https://maas.example.com/v1", "https://maas.example.com", "https://maas.example.com/v1", false},
 		{"https://maas.example.com/v1/", "https://maas.example.com", "https://maas.example.com/v1", false},
-		{"http://127.0.0.1:8080/gw/v1/", "http://127.0.0.1:8080/gw", "http://127.0.0.1:8080/gw/v1", false},
+		{"http://127.0.0.1:8080/gw/v1/", "", "", true},
+		{"http://localhost:8080/v1", "", "", true},
+		{"http://[::1]:8080/v1", "", "", true},
+		{"http://169.254.169.254/latest/meta-data", "", "", true},
+		{"http://metadata.google.internal/v1", "", "", true},
+		{"http://10.0.0.5/v1", "", "", true},
+		{"http://192.168.1.10/v1", "", "", true},
+		{"http://172.16.0.1/v1", "", "", true},
+		{"https://user:pass@maas.example.com/v1", "", "", true},
 		{"", "", "", true},
 		{"ftp://example.com", "", "", true},
 	}
@@ -35,9 +59,15 @@ func TestNormalizeBaseURL(t *testing.T) {
 	}
 }
 
+func TestFetchModelsRequiresProxiedClient(t *testing.T) {
+	if _, _, err := FetchModels(context.Background(), nil, "https://maas.example.com", "sk-test", "auto"); err == nil {
+		t.Fatal("expected FetchModels to reject nil http client")
+	}
+}
+
 func TestFetchModelsAndAutoClassification_APIGO(t *testing.T) {
 	var seenAuth string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := mockHandlerClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}
@@ -76,9 +106,8 @@ func TestFetchModelsAndAutoClassification_APIGO(t *testing.T) {
 			]
 		}`))
 	}))
-	defer srv.Close()
 
-	kind, models, err := FetchModels(context.Background(), srv.Client(), srv.URL+"/v1", "sk-test-123", "auto")
+	kind, models, err := FetchModels(context.Background(), client, "https://maas.example.com/v1", "sk-test-123", "auto")
 	if err != nil {
 		t.Fatalf("FetchModels error: %v", err)
 	}
@@ -120,7 +149,7 @@ func TestFetchModelsAndAutoClassification_APIGO(t *testing.T) {
 }
 
 func TestFetchModelsAndManualPreservation_Generic(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := mockHandlerClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"object": "list",
@@ -130,9 +159,8 @@ func TestFetchModelsAndManualPreservation_Generic(t *testing.T) {
 			]
 		}`))
 	}))
-	defer srv.Close()
 
-	kind, models, err := FetchModels(context.Background(), srv.Client(), srv.URL, "sk-gen", "auto")
+	kind, models, err := FetchModels(context.Background(), client, "https://maas.example.com", "sk-gen", "auto")
 	if err != nil {
 		t.Fatalf("FetchModels error: %v", err)
 	}
@@ -161,7 +189,7 @@ func TestFetchModelsAndManualPreservation_Generic(t *testing.T) {
 }
 
 func TestFetchModels_SkyMythosProtocolsAndXAPIKeyRetry(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := mockHandlerClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != "sk-sky-999" {
 			http.Error(w, "missing x-api-key", http.StatusUnauthorized)
 			return
@@ -185,9 +213,8 @@ func TestFetchModels_SkyMythosProtocolsAndXAPIKeyRetry(t *testing.T) {
 			]
 		}`))
 	}))
-	defer srv.Close()
 
-	kind, models, err := FetchModels(context.Background(), srv.Client(), srv.URL, "sk-sky-999", "auto")
+	kind, models, err := FetchModels(context.Background(), client, "https://maas.example.com", "sk-sky-999", "auto")
 	if err != nil {
 		t.Fatalf("FetchModels error: %v", err)
 	}

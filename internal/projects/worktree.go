@@ -47,7 +47,7 @@ func ResolveGitHead(ctx context.Context, dir string) string {
 func PrepareSessionWorktree(ctx context.Context, repoDir, worktreeBase, sessionID, title string) (workDir, mode, branch, baseCommit string, err error) {
 	info, statErr := os.Stat(repoDir)
 	if statErr != nil || !info.IsDir() {
-		return "", "", "", "", fmt.Errorf("项目目录不存在或不可访问: %s", repoDir)
+		return "", "", "", "", fmt.Errorf("project directory missing or inaccessible: %s", repoDir)
 	}
 	if !isGitRepo(ctx, repoDir) || !hasGitHEAD(ctx, repoDir) {
 		return repoDir, "direct", currentGitBranch(ctx, repoDir), "", nil
@@ -73,7 +73,7 @@ func PrepareSessionWorktree(ctx context.Context, repoDir, worktreeBase, sessionI
 
 	out, wErr := runGit(ctx, repoDir, "worktree", "add", "-b", branch, wtPath, "HEAD")
 	if wErr != nil {
-		return "", "", "", "", fmt.Errorf("git worktree 创建失败 (%w): %s", wErr, strings.TrimSpace(out))
+		return "", "", "", "", fmt.Errorf("git worktree add failed (%w): %s", wErr, strings.TrimSpace(out))
 	}
 	return wtPath, "worktree", branch, baseCommit, nil
 }
@@ -127,7 +127,7 @@ func CollectDiff(ctx context.Context, workDir string) (summary string, files []D
 func CollectWorktreeDiff(ctx context.Context, workDir, baseCommit string) (summary string, files []DiffFile) {
 	files = []DiffFile{}
 	if workDir == "" || !isGitRepo(ctx, workDir) {
-		return "非 Git 仓库，无 Diff 统计", files
+		return "not a Git repository", files
 	}
 
 	ref := strings.TrimSpace(baseCommit)
@@ -135,14 +135,7 @@ func CollectWorktreeDiff(ctx context.Context, workDir, baseCommit string) (summa
 		ref = "HEAD"
 	}
 	statusOut, _ := runGit(ctx, workDir, "status", "--porcelain")
-	var numstatOut, patchOut string
-	if ref != "" {
-		numstatOut, _ = runGit(ctx, workDir, "diff", "--numstat", ref)
-		patchOut, _ = runGit(ctx, workDir, "diff", "--no-ext-diff", ref)
-	} else {
-		numstatOut, _ = runGit(ctx, workDir, "diff", "--numstat")
-		patchOut, _ = runGit(ctx, workDir, "diff", "--no-ext-diff")
-	}
+	numstatOut, patchOut := collectGitDiffOutput(ctx, workDir, ref)
 
 	statByFile := parseGitNumstat(numstatOut)
 	patchByFile := splitUnifiedDiff(patchOut)
@@ -150,6 +143,17 @@ func CollectWorktreeDiff(ctx context.Context, workDir, baseCommit string) (summa
 	files, seen := parseGitStatusFiles(workDir, statusOut, statByFile, patchByFile)
 	files = appendUnseenStatFiles(files, seen, statByFile, patchByFile)
 	return summarizeDiffFiles(files), files
+}
+
+func collectGitDiffOutput(ctx context.Context, workDir, ref string) (string, string) {
+	if ref != "" {
+		numstatOut, _ := runGit(ctx, workDir, "diff", ref, "--numstat")
+		patchOut, _ := runGit(ctx, workDir, "diff", ref, "--no-ext-diff")
+		return numstatOut, patchOut
+	}
+	numstatOut, _ := runGit(ctx, workDir, "diff", "--numstat")
+	patchOut, _ := runGit(ctx, workDir, "diff", "--no-ext-diff")
+	return numstatOut, patchOut
 }
 
 func parseGitNumstat(numstatOut string) map[string][2]int {
@@ -181,10 +185,17 @@ func parseGitStatusFiles(workDir, statusOut string, statByFile map[string][2]int
 		counts := statByFile[path]
 		patch := patchByFile[path]
 		if patch == "" && code == "??" {
-			patch = readUntrackedPreview(filepath.Join(workDir, path))
-			if counts[0] == 0 && patch != "" {
-				counts[0] = strings.Count(patch, "\n") + 1
+			patch, addedLines := readUntrackedPreview(path, filepath.Join(workDir, path))
+			if counts[0] == 0 && addedLines > 0 {
+				counts[0] = addedLines
 			}
+			files = append(files, DiffFile{
+				Path:    path,
+				Added:   counts[0],
+				Deleted: counts[1],
+				Patch:   truncateString(patch, maxDiffBytes),
+			})
+			continue
 		}
 		files = append(files, DiffFile{
 			Path:    path,
@@ -411,6 +422,10 @@ func currentGitBranch(ctx context.Context, dir string) string {
 	return "main"
 }
 
+func RunGit(ctx context.Context, dir string, args ...string) (string, error) {
+	return runGit(ctx, dir, args...)
+}
+
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 	full := append([]string{"-C", dir}, args...)
 	out, err := exec.CommandContext(ctx, "git", full...).CombinedOutput()
@@ -439,28 +454,32 @@ func splitUnifiedDiff(raw string) map[string]string {
 	return out
 }
 
-func readUntrackedPreview(fullPath string) string {
+func readUntrackedPreview(relPath, fullPath string) (string, int) {
 	info, err := os.Lstat(fullPath)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || info.IsDir() || info.Size() > 128*1024 {
-		return ""
+		return "", 0
 	}
 	raw, err := os.ReadFile(fullPath)
 	if err != nil {
-		return ""
+		return "", 0
 	}
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	trimmed := strings.TrimRight(string(raw), "\n")
+	if trimmed == "" {
+		return "", 0
+	}
+	lines := strings.Split(trimmed, "\n")
+	shown := min(len(lines), 120)
 	var b strings.Builder
-	b.WriteString("+++ new file\n")
-	for i, l := range lines {
-		if i >= 120 {
-			b.WriteString("+... (truncated)\n")
-			break
-		}
+	fmt.Fprintf(&b, "diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n", relPath, relPath, relPath, shown)
+	for i := range shown {
 		b.WriteByte('+')
-		b.WriteString(l)
+		b.WriteString(lines[i])
 		b.WriteByte('\n')
 	}
-	return b.String()
+	if len(lines) > shown {
+		b.WriteString("+... (truncated)\n")
+	}
+	return b.String(), len(lines)
 }
 
 func slugify(s string) string {

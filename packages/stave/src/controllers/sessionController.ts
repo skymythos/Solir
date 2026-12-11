@@ -4,7 +4,6 @@ import {
   ClefOp,
   CreateSessionRequestSchema,
   SessionSchema,
-  SyncTopic,
 } from "@solir/protocol";
 import {
   parseBootstrapState,
@@ -13,17 +12,20 @@ import {
 } from "../clef/bootstrapMapper";
 import { mapSession } from "../clef/mappers";
 import type { ParsedIntentRegistry } from "../intents";
-import type { StaveState } from "../state/store";
+import { evictPassiveSessionBlocks, touchLruOrder, type StaveState } from "../state/store";
 import { deleteProject, setProjectArchived, setSessionArchived } from "./archiveHelpers";
 import { resolveCliSelection, type CliSelectionPatch } from "./cliSelection";
 import {
   addProjectDraftDir,
-  createProject,
   pickProjectDirectory,
-  refreshProjectWorkspace,
   removeProjectDraftDir,
-  selectProject,
   setProjectDraft,
+} from "./projectDraftHelpers";
+import {
+  createProject,
+  readProjectFile,
+  refreshProjectWorkspace,
+  selectProject,
 } from "./projectHelpers";
 import {
   deleteSession,
@@ -34,6 +36,7 @@ import {
   selectSession,
   stopSession,
 } from "./sessionThreadHelpers";
+import { ALL_SYNC_TOPICS } from "./syncController";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type SessionHandlers = Pick<
@@ -52,6 +55,7 @@ type SessionHandlers = Pick<
   | "project.removeDraftDir"
   | "project.pickDirectory"
   | "project.select"
+  | "project.readFile"
   | "project.create"
   | "project.setArchived"
   | "project.delete"
@@ -104,17 +108,7 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
       }
       ctx.store.setState({ computerUseHost: hostStatus });
     }
-    await ctx.clef.sendSyncHello(
-      [
-        {
-          $typeName: "solir.clef.v1.SyncCursor",
-          topic: SyncTopic.SESSIONS,
-          epoch: boot.daemonEpoch,
-          lastSeq: 0n,
-        },
-      ],
-      "stave"
-    );
+    await ctx.sync.beginSyncHello(ALL_SYNC_TOPICS);
     if (nextProjectId) {
       await refreshProjectWorkspace(ctx, nextProjectId, nextSessionId);
     }
@@ -167,18 +161,24 @@ async function runCreateSession(
     const createdPatch = resolveCliSelection(prev.clis, created.cli);
     const nextLocks = nextSessionLocks(prev.cliLockedBySession, created.id, Boolean(intent.cli));
     const nextProjectId = created.projectId ?? null;
-    ctx.store.setState({
-      sessions: [created, ...prev.sessions.filter((s) => s.id !== created.id)],
-      activeSessionId: created.id,
-      activeProjectId: nextProjectId,
-      isStreaming: Boolean(prev.streamingBySession[created.id]),
-      ...createdPatch,
-      cliLockedBySession: nextLocks,
-      activeTab: "chat",
-      mobileDrawerOpen: false,
-      blockIdsBySession: { ...prev.blockIdsBySession, [created.id]: [] },
-      diffs: keepOrClearProjectItems(nextProjectId, prev.diffs),
-      files: keepOrClearProjectItems(nextProjectId, prev.files),
+    ctx.store.setState((s) => {
+      const intermediate: StaveState = {
+        ...s,
+        sessions: [created, ...s.sessions.filter((it) => it.id !== created.id)],
+        activeSessionId: created.id,
+        activeProjectId: nextProjectId,
+        isStreaming: Boolean(s.streamingBySession[created.id]),
+        ...createdPatch,
+        cliLockedBySession: nextLocks,
+        activeTab: "chat",
+        mobileDrawerOpen: false,
+        blockIdsBySession: { ...s.blockIdsBySession, [created.id]: [] },
+        loadedSessionIds: { ...s.loadedSessionIds, [created.id]: true },
+        sessionBlockLruOrder: touchLruOrder(s.sessionBlockLruOrder, created.id),
+        diffs: keepOrClearProjectItems(nextProjectId, s.diffs),
+        files: keepOrClearProjectItems(nextProjectId, s.files),
+      };
+      return { ...intermediate, ...evictPassiveSessionBlocks(intermediate, created.id) };
     });
     ctx.showToast(`Created session "${created.title}"`);
     if (nextProjectId) {
@@ -203,6 +203,7 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "project.removeDraftDir": (intent) => removeProjectDraftDir(ctx, intent),
     "project.pickDirectory": () => pickProjectDirectory(ctx),
     "project.select": (intent) => selectProject(ctx, intent),
+    "project.readFile": (intent) => readProjectFile(ctx, intent),
     "project.create": (intent) => createProject(ctx, intent),
     "project.setArchived": (intent) => setProjectArchived(ctx, intent),
     "project.delete": (intent) => deleteProject(ctx, intent),

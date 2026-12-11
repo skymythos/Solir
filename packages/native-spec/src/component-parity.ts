@@ -21,7 +21,7 @@ export const COMPONENT_PARITY_REGISTRY: readonly ComponentParityEntry[] = [
     webFile: "packages/ui-react/src/components/workspace/SolirWorkspace.tsx",
     swiftFile: "apps/macos/Sources/SolirMacOS/SolirMacOSApp.swift",
     webPopupOrSurface: "Responsive 3-column + Radix Dialog mobile drawers",
-    swiftNativeSurface: "SolirMacOSShellView full-bleed ZStack + dynamic safe-area insets",
+    swiftNativeSurface: "SolirMacOSShellView NavigationSplitView + unified macOS 27 toolbar",
   },
   {
     id: "liquid-glass-surface",
@@ -37,15 +37,16 @@ export const COMPONENT_PARITY_REGISTRY: readonly ComponentParityEntry[] = [
     webFile: "packages/ui-react/src/components/TopGlassBar.tsx",
     swiftFile: "apps/macos/Sources/SolirMacOS/SolirMacOSApp.swift",
     webPopupOrSurface: "Radix Popover + Radix DropdownMenu + Radix Tooltip",
-    swiftNativeSurface: "SolirTopFloatingHeaderBar GlassEffectContainer + floating capsules",
+    swiftNativeSurface:
+      "SolirMacOSShellView native .toolbar ToolbarItemGroup + unified Liquid Glass",
   },
   {
     id: "floating-sidebar",
     layer: 1,
     webFile: "packages/ui-react/src/components/SidebarContent.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirMacOSApp.swift",
+    swiftFile: "apps/macos/Sources/SolirMacOS/SolirNativeSidebarView.swift",
     webPopupOrSurface: "Radix ContextMenu + Radix ScrollArea",
-    swiftNativeSurface: "SolirFloatingSidebarPane concentric floating Liquid Glass pane",
+    swiftNativeSurface: "SolirNativeSidebarView native List(.sidebar) + .searchable + Review Queue",
   },
   {
     id: "stream-canvas",
@@ -67,9 +68,10 @@ export const COMPONENT_PARITY_REGISTRY: readonly ComponentParityEntry[] = [
     id: "workbench-panel",
     layer: 1,
     webFile: "packages/ui-react/src/components/workbench/WorkbenchPanel.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirMacOSApp.swift",
+    swiftFile: "apps/macos/Sources/SolirMacOS/SolirNativeInspectorView.swift",
     webPopupOrSurface: "Radix Tabs (Diff/Files/Approvals/P2P) + mobile Radix Dialog sheet",
-    swiftNativeSurface: "SolirFloatingWorkbenchPane floating Liquid Glass inspector pane",
+    swiftNativeSurface:
+      "SolirNativeInspectorView native .inspector(isPresented:) + canvas split/full workbench",
   },
   {
     id: "side-chat-drawer",

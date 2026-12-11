@@ -135,7 +135,7 @@ func writeKeychainItemHex(ctx context.Context, profileHome, dstKC, service, acco
 }
 
 func parseSecurityPasswordHex(out string) (string, bool) {
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		trimmed := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		val, ok := strings.CutPrefix(trimmed, "password:")
 		if !ok {
@@ -161,7 +161,7 @@ func parseSecurityPasswordHex(out string) (string, bool) {
 }
 
 func parseKeychainAccount(out string) string {
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		trimmed := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		rest, ok := strings.CutPrefix(trimmed, `"acct"<blob>=`)
 		if !ok {

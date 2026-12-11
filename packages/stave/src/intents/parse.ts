@@ -1,10 +1,20 @@
-// L0 Boundary Intent Parser — parses, trims, defaults, and brands untrusted AppIntent inputs ONCE
-// at the dispatcher boundary so L2/L3 controllers never repeat .trim(), empty checks, or fallbacks.
+import {
+  parseProjectReadFile,
+  parseProjectRefreshDiff,
+  parseWorkspaceTabClose,
+  parseWorkspaceTabPromote,
+  parseWorkspaceTabReorder,
+  parseWorkspaceTabSelect,
+  parseWorkspaceTabUpsert,
+  parseWorktreeCreate,
+  parseWorktreeDelete,
+  parseWorktreeList,
+  parseWorktreeSelect,
+} from "./parseAde";
 import {
   parseNonBlank,
   parseNonEmptyTrimmed,
   parseOptionalNonEmptyTrimmed,
-  type NonBlankString,
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
 import {
@@ -12,8 +22,19 @@ import {
   parseSessionFork,
   parseSessionMerge,
   parseSessionSetArchived,
-  type ParsedSessionOverrides,
 } from "./parseSession";
+import {
+  parseBrowserActivateTab,
+  parseBrowserCloseTab,
+  parseBrowserNavigate,
+  parseBrowserOpenTab,
+  parseBrowserSetBounds,
+  parsePtyKill,
+  parsePtyResize,
+  parsePtySpawn,
+  parsePtyWriteStdin,
+} from "./parsePtyBrowser";
+import type { ParsedAppIntent, ParsedIntentResult } from "./parseTypes";
 import type { AppIntent, IntentByKind } from "./types";
 
 export {
@@ -26,78 +47,15 @@ export {
   type NonBlankString,
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
+export type {
+  ParsedAppIntent,
+  ParsedIntentByKind,
+  ParsedIntentOverrides,
+  ParsedIntentRegistry,
+  ParsedIntentResult,
+} from "./parseTypes";
 
 const DEFAULT_SANDBOX_PROFILE = "default" as NonEmptyTrimmedString;
-
-type ParsedIntentOverrides = ParsedSessionOverrides & {
-  readonly "chat.send": {
-    readonly kind: "chat.send";
-    readonly sessionId: NonEmptyTrimmedString;
-    readonly prompt: NonEmptyTrimmedString;
-    readonly cli: NonEmptyTrimmedString;
-    readonly model?: NonEmptyTrimmedString;
-    readonly effort?: NonEmptyTrimmedString;
-    readonly attachments?: readonly string[];
-    readonly mountedSkills?: readonly string[];
-    readonly mountedMcps?: readonly string[];
-    readonly idempotencyKey: NonEmptyTrimmedString;
-  };
-  readonly "sidechat.send": {
-    readonly kind: "sidechat.send";
-    readonly prompt: NonEmptyTrimmedString;
-    readonly idempotencyKey: NonEmptyTrimmedString;
-  };
-  readonly "project.create": {
-    readonly kind: "project.create";
-    readonly name: NonEmptyTrimmedString;
-    readonly dir: NonEmptyTrimmedString;
-    readonly dirs?: readonly string[];
-    readonly coordinatorCli: NonEmptyTrimmedString;
-  };
-  readonly "project.setArchived": {
-    readonly kind: "project.setArchived";
-    readonly projectId: NonEmptyTrimmedString;
-    readonly archived: boolean;
-  };
-  readonly "project.delete": {
-    readonly kind: "project.delete";
-    readonly projectId: NonEmptyTrimmedString;
-  };
-  readonly "sandbox.importAuth": {
-    readonly kind: "sandbox.importAuth";
-    readonly toolId: NonEmptyTrimmedString;
-    readonly profileId: NonEmptyTrimmedString;
-  };
-  readonly "tools.scan": {
-    readonly kind: "tools.scan";
-    readonly includeAuthCheck: boolean;
-  };
-  readonly "secrets.set": {
-    readonly kind: "secrets.set";
-    readonly key: NonEmptyTrimmedString;
-    readonly value: NonBlankString;
-  };
-  readonly "secrets.delete": {
-    readonly kind: "secrets.delete";
-    readonly key: NonEmptyTrimmedString;
-  };
-};
-
-export type ParsedIntentByKind<K extends AppIntent["kind"]> = K extends keyof ParsedIntentOverrides
-  ? ParsedIntentOverrides[K]
-  : IntentByKind<K>;
-
-export type ParsedAppIntent = {
-  [K in AppIntent["kind"]]: ParsedIntentByKind<K>;
-}[AppIntent["kind"]];
-
-export type ParsedIntentRegistry = {
-  readonly [K in AppIntent["kind"]]: (intent: ParsedIntentByKind<K>) => Promise<void> | void;
-};
-
-export type ParsedIntentResult =
-  | { readonly ok: true; readonly intent: ParsedAppIntent }
-  | { readonly ok: false; readonly toast?: string };
 
 function parseChatSend(intent: IntentByKind<"chat.send">): ParsedIntentResult {
   const sessionId = parseNonEmptyTrimmed(intent.sessionId);
@@ -200,6 +158,33 @@ function parseSecretsDelete(intent: IntentByKind<"secrets.delete">): ParsedInten
   return { ok: true, intent: { kind: "secrets.delete", key } };
 }
 
+const DEFAULT_MAAS_NAME = "Custom MaaS" as NonEmptyTrimmedString;
+
+function parseMaasUpsertProvider(intent: IntentByKind<"maas.upsertProvider">): ParsedIntentResult {
+  const baseUrl = parseNonEmptyTrimmed(intent.baseUrl);
+  if (!baseUrl) return { ok: false };
+  const name = parseOptionalNonEmptyTrimmed(intent.name) ?? DEFAULT_MAAS_NAME;
+  return {
+    ok: true,
+    intent: {
+      kind: "maas.upsertProvider",
+      id: parseOptionalNonEmptyTrimmed(intent.id),
+      name,
+      baseUrl,
+      connectorType: intent.connectorType ?? "generic",
+      gatewayKind: intent.gatewayKind ?? "auto",
+      enabled: intent.enabled ?? true,
+      autoSync: intent.autoSync ?? true,
+    },
+  };
+}
+
+function parseMaasDeleteProvider(intent: IntentByKind<"maas.deleteProvider">): ParsedIntentResult {
+  const providerId = parseNonEmptyTrimmed(intent.providerId);
+  if (!providerId) return { ok: false };
+  return { ok: true, intent: { kind: "maas.deleteProvider", providerId } };
+}
+
 const INTENT_PARSERS: Readonly<
   Partial<{
     [K in AppIntent["kind"]]: (intent: IntentByKind<K>) => ParsedIntentResult;
@@ -218,6 +203,28 @@ const INTENT_PARSERS: Readonly<
   "tools.scan": parseToolsScan,
   "secrets.set": parseSecretsSet,
   "secrets.delete": parseSecretsDelete,
+  "maas.upsertProvider": parseMaasUpsertProvider,
+  "maas.deleteProvider": parseMaasDeleteProvider,
+  "pty.spawn": parsePtySpawn,
+  "pty.resize": parsePtyResize,
+  "pty.kill": parsePtyKill,
+  "pty.writeStdin": parsePtyWriteStdin,
+  "browser.openTab": parseBrowserOpenTab,
+  "browser.activateTab": parseBrowserActivateTab,
+  "browser.closeTab": parseBrowserCloseTab,
+  "browser.navigate": parseBrowserNavigate,
+  "browser.setBounds": parseBrowserSetBounds,
+  "workspaceTab.upsert": parseWorkspaceTabUpsert,
+  "workspaceTab.close": parseWorkspaceTabClose,
+  "workspaceTab.select": parseWorkspaceTabSelect,
+  "workspaceTab.promote": parseWorkspaceTabPromote,
+  "workspaceTab.reorder": parseWorkspaceTabReorder,
+  "worktree.list": parseWorktreeList,
+  "worktree.create": parseWorktreeCreate,
+  "worktree.delete": parseWorktreeDelete,
+  "worktree.select": parseWorktreeSelect,
+  "project.refreshDiff": parseProjectRefreshDiff,
+  "project.readFile": parseProjectReadFile,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {
