@@ -79,14 +79,18 @@ function BrowserViewportSlot() {
     };
     reportBounds();
     let observer: ResizeObserver | null = null;
+    const rootEl = el.ownerDocument.getElementById("root");
     if (typeof ResizeObserver === "function") {
       observer = new ResizeObserver(reportBounds);
       observer.observe(el);
+      if (rootEl) observer.observe(rootEl);
     }
     window.addEventListener("resize", reportBounds, { passive: true });
+    window.addEventListener("solir:detail-bounds", reportBounds, { passive: true });
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", reportBounds);
+      window.removeEventListener("solir:detail-bounds", reportBounds);
       void dispatch({
         kind: "browser.setBounds",
         bounds: { x: 0, y: 0, width: 0, height: 0 },

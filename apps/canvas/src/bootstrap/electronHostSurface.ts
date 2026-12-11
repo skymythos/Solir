@@ -119,6 +119,9 @@ function applyDetailBoundsToDocument(bounds: ElectronDetailBounds): void {
   style.setProperty("--solir-detail-y", `${Math.round(bounds.y)}px`);
   style.setProperty("--solir-detail-w", `${Math.max(0, Math.round(bounds.width))}px`);
   style.setProperty("--solir-detail-h", `${Math.max(0, Math.round(bounds.height))}px`);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("solir:detail-bounds"));
+  }
 }
 
 function applyNativeChromeDocumentAttributes(hasNativeChrome: boolean, platform: string): void {
