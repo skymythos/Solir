@@ -45,6 +45,18 @@ inductive ClefOp where
   | connectorRemoteRefresh
   | remoteProjectCreate
   | remoteThreadCreate
+  | sessionSteer
+  | sessionQueueUpsert
+  | sessionQueueList
+  | sessionSetPinned
+  | orchestrationDagGet
+  | orchestrationDagDispatch
+  | orchestrationGateResolve
+  | trustLedgerList
+  | trustLedgerSet
+  | auditReceiptsList
+  | guardianSetPolicy
+  | guardianOverride
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -90,6 +102,18 @@ def opTrustTier : ClefOp → OpTrustTier
   | .connectorRemoteRefresh   => .trustPairedDevice
   | .remoteProjectCreate      => .trustPairedDevice
   | .remoteThreadCreate       => .trustPairedDevice
+  | .sessionSteer             => .trustPairedDevice
+  | .sessionQueueUpsert       => .trustPairedDevice
+  | .sessionQueueList         => .trustPairedDevice
+  | .sessionSetPinned         => .trustPairedDevice
+  | .orchestrationDagGet      => .trustPairedDevice
+  | .orchestrationDagDispatch => .trustLocalHostOnly
+  | .orchestrationGateResolve => .trustLocalHostOnly
+  | .trustLedgerList          => .trustPairedDevice
+  | .trustLedgerSet           => .trustLocalHostOnly
+  | .auditReceiptsList        => .trustPairedDevice
+  | .guardianSetPolicy        => .trustLocalHostOnly
+  | .guardianOverride         => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -897,5 +921,213 @@ theorem paired_device_cannot_mutate_connector_custody
     authorizeOp .pairedP2P op = false ∧ authorizeOp .unpaired op = false := by
   cases op <;> simp [isConnectorCustodyMutationOp] at hConn <;>
     simp [authorizeOp, opTrustTier]
+
+def isGovernanceOrDagMutationOp : ClefOp → Bool
+  | .orchestrationDagDispatch => true
+  | .orchestrationGateResolve => true
+  | .trustLedgerSet           => true
+  | .guardianSetPolicy        => true
+  | .guardianOverride         => true
+  | _                         => false
+
+theorem paired_device_cannot_mutate_governance_or_dag
+    (op : ClefOp)
+    (hMut : isGovernanceOrDagMutationOp op = true) :
+    authorizeOp .pairedP2P op = false := by
+  cases op <;> simp [isGovernanceOrDagMutationOp] at hMut <;>
+    simp [authorizeOp, opTrustTier]
+
+inductive GuardianActionKind where
+  | workspaceRead
+  | workspaceWrite
+  | protectedPath
+  | networkEgress
+  | destructiveShell
+  | ptyWriteStdin
+  | hookExec
+  | pluginUpdate
+  deriving DecidableEq, Repr
+
+inductive GuardianDecision where
+  | allowLowRisk
+  | escalateHuman
+  | deny
+  deriving DecidableEq, Repr
+
+structure GuardianPolicy where
+  enabled : Bool
+  allowLowRiskReads : Bool
+  allowLowRiskWrites : Bool
+  deriving DecidableEq, Repr
+
+def isKernelRedline : GuardianActionKind → Bool
+  | .workspaceRead    => false
+  | .workspaceWrite   => false
+  | .protectedPath    => true
+  | .networkEgress    => true
+  | .destructiveShell => true
+  | .ptyWriteStdin    => true
+  | .hookExec         => true
+  | .pluginUpdate     => true
+
+def evaluateGuardian
+    (peer : PeerTransport)
+    (pol : GuardianPolicy)
+    (kind : GuardianActionKind) : GuardianDecision :=
+  if isKernelRedline kind || peer != .localIPC then
+    .escalateHuman
+  else if !pol.enabled then
+    .escalateHuman
+  else
+    match kind with
+    | .workspaceRead  => if pol.allowLowRiskReads then .allowLowRisk else .escalateHuman
+    | .workspaceWrite => if pol.allowLowRiskWrites then .allowLowRisk else .escalateHuman
+    | _               => .escalateHuman
+
+theorem guardian_cannot_bypass_kernel_redline
+    (peer : PeerTransport)
+    (pol : GuardianPolicy)
+    (kind : GuardianActionKind)
+    (hRedline : isKernelRedline kind = true) :
+    evaluateGuardian peer pol kind = .escalateHuman ∧
+    evaluateGuardian peer pol kind ≠ .allowLowRisk := by
+  unfold evaluateGuardian
+  simp [hRedline]
+
+inductive HookTrustStatus where
+  | untrusted
+  | trusted
+  | modified
+  | revoked
+  deriving DecidableEq, Repr
+
+structure HookLedgerRecord where
+  trustedSha : Option String
+  revoked : Bool
+  deriving DecidableEq, Repr
+
+def evaluateHookTrust (rec : HookLedgerRecord) (currentSha : String) : HookTrustStatus :=
+  if rec.revoked then
+    .revoked
+  else
+    match rec.trustedSha with
+    | none     => .untrusted
+    | some sha => if sha == currentSha then .trusted else .modified
+
+def executeLifecycleHook (rec : HookLedgerRecord) (currentSha : String) : Bool :=
+  evaluateHookTrust rec currentSha == .trusted
+
+theorem untrusted_hook_hash_never_executes
+    (rec : HookLedgerRecord)
+    (currentSha : String)
+    (hNotTrusted : evaluateHookTrust rec currentSha ≠ .trusted) :
+    executeLifecycleHook rec currentSha = false := by
+  unfold executeLifecycleHook
+  exact beq_false_of_ne hNotTrusted
+
+theorem modified_hook_hash_never_executes
+    (savedSha currentSha : String)
+    (hDiff : savedSha ≠ currentSha) :
+    executeLifecycleHook { trustedSha := some savedSha, revoked := false } currentSha = false := by
+  unfold executeLifecycleHook evaluateHookTrust
+  have hBeq : (savedSha == currentSha) = false := beq_false_of_ne hDiff
+  simp [hBeq]
+
+inductive RelayEnvValue where
+  | relayURL
+  | leaseToken
+  | rawUpstreamSecret
+  deriving DecidableEq, Repr
+
+structure RelayEnvVar where
+  name : String
+  valueKind : RelayEnvValue
+  hNotRawSecret : valueKind ≠ .rawUpstreamSecret
+
+def relayEnvContainsRawSecret : List RelayEnvVar → Bool
+  | []      => false
+  | v :: vs => decide (v.valueKind = .rawUpstreamSecret) || relayEnvContainsRawSecret vs
+
+theorem agent_env_never_receives_raw_relay_secret
+    (env : List RelayEnvVar) :
+    relayEnvContainsRawSecret env = false := by
+  induction env with
+  | nil => rfl
+  | cons v vs ih =>
+      unfold relayEnvContainsRawSecret
+      have hDec : decide (v.valueKind = .rawUpstreamSecret) = false :=
+        decide_eq_false v.hNotRawSecret
+      simp [hDec, ih]
+
+def updateGrowsCapabilities (prevCaps nextCaps : List String) : Bool :=
+  nextCaps.any (fun c => !prevCaps.contains c)
+
+def canAutoApplyPluginUpdate (prevCaps nextCaps : List String) : Bool :=
+  !updateGrowsCapabilities prevCaps nextCaps
+
+theorem plugin_update_access_growth_blocks_auto_apply
+    (prevCaps nextCaps : List String)
+    (c : String)
+    (hMem : c ∈ nextCaps)
+    (hNew : prevCaps.contains c = false) :
+    updateGrowsCapabilities prevCaps nextCaps = true ∧
+    canAutoApplyPluginUpdate prevCaps nextCaps = false := by
+  have hAny : updateGrowsCapabilities prevCaps nextCaps = true := by
+    unfold updateGrowsCapabilities
+    rw [List.any_eq_true]
+    exact ⟨c, hMem, by rw [hNew]; rfl⟩
+  exact ⟨hAny, by simp [canAutoApplyPluginUpdate, hAny]⟩
+
+def agentWritePtyGated
+    (sess : PtySession)
+    (policyAllowed : Bool)
+    (payload : String) : Option String :=
+  if agentCanWritePty sess && policyAllowed then some payload else none
+
+theorem agent_pty_write_requires_policy_gate
+    (sess : PtySession)
+    (policyAllowed : Bool)
+    (payload : String)
+    (out : String)
+    (hWrite : agentWritePtyGated sess policyAllowed payload = some out) :
+    sess.profile = .sandboxed ∧ policyAllowed = true := by
+  unfold agentWritePtyGated at hWrite
+  by_cases hCond : (agentCanWritePty sess && policyAllowed) = true
+  · simp only [Bool.and_eq_true] at hCond
+    rcases hCond with ⟨hCan, hPol⟩
+    cases sess with
+    | mk sid prof cwd auto =>
+        cases prof with
+        | sandboxed => exact ⟨rfl, hPol⟩
+        | hostShell => simp [agentCanWritePty] at hCan
+  · simp [hCond] at hWrite
+
+structure DagTaskDispatchInput where
+  depsCompleted : Bool
+  gateApproved : Bool
+  worktreeDrifted : Bool
+  allowStaleBase : Bool
+  deriving DecidableEq, Repr
+
+def canDispatchDagTask (peer : PeerTransport) (t : DagTaskDispatchInput) : Bool :=
+  authorizeOp peer .orchestrationDagDispatch &&
+  t.depsCompleted &&
+  t.gateApproved &&
+  (!t.worktreeDrifted || t.allowStaleBase)
+
+theorem dag_dispatch_blocked_by_unmet_deps_or_gate
+    (peer : PeerTransport)
+    (t : DagTaskDispatchInput)
+    (hOk : canDispatchDagTask peer t = true) :
+    peer = .localIPC ∧
+    t.depsCompleted = true ∧
+    t.gateApproved = true ∧
+    (t.worktreeDrifted = false ∨ t.allowStaleBase = true) := by
+  unfold canDispatchDagTask at hOk
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hOk
+  rcases hOk with ⟨⟨⟨hAuth, hDeps⟩, hGate⟩, hBase⟩
+  have hLocal : peer = .localIPC := by
+    cases peer <;> simp [authorizeOp, opTrustTier] at hAuth ⊢
+  exact ⟨hLocal, hDeps, hGate, hBase⟩
 
 end SolirClef

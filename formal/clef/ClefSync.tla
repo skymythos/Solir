@@ -16,6 +16,9 @@ PeerTiers == {"local_ipc", "paired_p2p"}
 PtyLanes == {"sandboxed", "host_shell"}
 AllPaths == WorkspacePaths \cup ProtectedPaths
 AllWorktreeTargets == WorktreeRootPaths \cup WorkspacePaths \cup ProtectedPaths
+HookHashes == {"h1"}
+PluginCaps == {"workspace_read", "network_egress"}
+GuardianActionClasses == {"low_risk_workspace", "kernel_redline"}
 
 VARIABLES
   epoch,
@@ -56,6 +59,22 @@ VARIABLES
   browserLastTargetAllowed,
   activeWorktrees,
   worktreeMutationPeers,
+  agentPtyWritePolicyApproved,
+  agentPtyWriteExecuted,
+  guardianEnabled,
+  guardianAllowedRedline,
+  hookTrustedHashes,
+  hookExecutedHashes,
+  hookMutationPeers,
+  agentEnvSecrets,
+  relayLeasesIssued,
+  pluginTrustedCaps,
+  pluginAutoAppliedGrowth,
+  governanceMutationPeers,
+  dagDepCompleted,
+  dagGateResolved,
+  dagTaskDispatched,
+  dagMutationPeers,
   a2uiActionPeers,
   a2uiActionSubmitted
 
@@ -82,7 +101,8 @@ approvalVars == <<
 
 ptyVars == <<
   sandboxedPtyActive, hostShellActive, ptyMutationPeers,
-  ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes
+  ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes,
+  agentPtyWritePolicyApproved, agentPtyWriteExecuted
 >>
 
 browserVars == <<
@@ -91,6 +111,16 @@ browserVars == <<
 
 worktreeVars == <<
   activeWorktrees, worktreeMutationPeers
+>>
+
+governanceVars == <<
+  guardianEnabled, guardianAllowedRedline, hookTrustedHashes, hookExecutedHashes,
+  hookMutationPeers, agentEnvSecrets, relayLeasesIssued, pluginTrustedCaps,
+  pluginAutoAppliedGrowth, governanceMutationPeers
+>>
+
+dagVars == <<
+  dagDepCompleted, dagGateResolved, dagTaskDispatched, dagMutationPeers
 >>
 
 a2uiVars == <<
@@ -106,8 +136,13 @@ vars == <<
   runState, nonceIssued, nonceConsumed, deviceSigned, daemonStamped,
   sandboxedPtyActive, hostShellActive, ptyMutationPeers,
   ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes,
+  agentPtyWritePolicyApproved, agentPtyWriteExecuted,
   browserActionExecuted, browserLastAuthorized, browserLastTargetAllowed,
   activeWorktrees, worktreeMutationPeers,
+  guardianEnabled, guardianAllowedRedline, hookTrustedHashes, hookExecutedHashes,
+  hookMutationPeers, agentEnvSecrets, relayLeasesIssued, pluginTrustedCaps,
+  pluginAutoAppliedGrowth, governanceMutationPeers,
+  dagDepCompleted, dagGateResolved, dagTaskDispatched, dagMutationPeers,
   a2uiActionPeers, a2uiActionSubmitted
 >>
 
@@ -125,13 +160,23 @@ approvalDomainActive ==
 
 ptyDomainActive ==
   sandboxedPtyActive \/ hostShellActive \/ ptyMutationPeers /= {} \/
-  ptyStdinLanes /= {} \/ agentPtyLanes /= {} \/ pairedListedPtyLanes /= {}
+  ptyStdinLanes /= {} \/ agentPtyLanes /= {} \/ pairedListedPtyLanes /= {} \/
+  agentPtyWriteExecuted
 
 browserDomainActive ==
   browserActionExecuted
 
 worktreeDomainActive ==
   activeWorktrees /= {} \/ worktreeMutationPeers /= {}
+
+governanceDomainActive ==
+  guardianEnabled \/ relayLeasesIssued \/ governanceMutationPeers /= {}
+
+hookDomainActive ==
+  hookTrustedHashes /= {} \/ hookExecutedHashes /= {} \/ hookMutationPeers /= {}
+
+dagDomainActive ==
+  dagDepCompleted \/ dagGateResolved \/ dagTaskDispatched \/ dagMutationPeers /= {}
 
 a2uiDomainActive ==
   a2uiActionSubmitted \/ a2uiActionPeers /= {}
@@ -144,6 +189,9 @@ ActiveControlDomains ==
   (IF ptyDomainActive THEN 1 ELSE 0) +
   (IF browserDomainActive THEN 1 ELSE 0) +
   (IF worktreeDomainActive THEN 1 ELSE 0) +
+  (IF governanceDomainActive THEN 1 ELSE 0) +
+  (IF hookDomainActive THEN 1 ELSE 0) +
+  (IF dagDomainActive THEN 1 ELSE 0) +
   (IF a2uiDomainActive THEN 1 ELSE 0)
 
 CanActivateDomain(alreadyActive) ==
@@ -194,6 +242,22 @@ TypeOK ==
   /\ browserLastTargetAllowed \in BOOLEAN
   /\ activeWorktrees \subseteq AllWorktreeTargets
   /\ worktreeMutationPeers \subseteq PeerTiers
+  /\ agentPtyWritePolicyApproved \in BOOLEAN
+  /\ agentPtyWriteExecuted \in BOOLEAN
+  /\ guardianEnabled \in BOOLEAN
+  /\ guardianAllowedRedline \in BOOLEAN
+  /\ hookTrustedHashes \subseteq HookHashes
+  /\ hookExecutedHashes \subseteq HookHashes
+  /\ hookMutationPeers \subseteq PeerTiers
+  /\ agentEnvSecrets \subseteq SecretKeys
+  /\ relayLeasesIssued \in BOOLEAN
+  /\ pluginTrustedCaps \subseteq PluginCaps
+  /\ pluginAutoAppliedGrowth \in BOOLEAN
+  /\ governanceMutationPeers \subseteq PeerTiers
+  /\ dagDepCompleted \in BOOLEAN
+  /\ dagGateResolved \in BOOLEAN
+  /\ dagTaskDispatched \in BOOLEAN
+  /\ dagMutationPeers \subseteq PeerTiers
   /\ a2uiActionPeers \subseteq PeerTiers
   /\ a2uiActionSubmitted \in BOOLEAN
 
@@ -236,6 +300,22 @@ Init ==
   /\ browserLastTargetAllowed = FALSE
   /\ activeWorktrees = {}
   /\ worktreeMutationPeers = {}
+  /\ agentPtyWritePolicyApproved = FALSE
+  /\ agentPtyWriteExecuted = FALSE
+  /\ guardianEnabled = FALSE
+  /\ guardianAllowedRedline = FALSE
+  /\ hookTrustedHashes = {}
+  /\ hookExecutedHashes = {}
+  /\ hookMutationPeers = {}
+  /\ agentEnvSecrets = {}
+  /\ relayLeasesIssued = FALSE
+  /\ pluginTrustedCaps = {"workspace_read"}
+  /\ pluginAutoAppliedGrowth = FALSE
+  /\ governanceMutationPeers = {}
+  /\ dagDepCompleted = FALSE
+  /\ dagGateResolved = FALSE
+  /\ dagTaskDispatched = FALSE
+  /\ dagMutationPeers = {}
   /\ a2uiActionPeers = {}
   /\ a2uiActionSubmitted = FALSE
 
@@ -248,7 +328,7 @@ ServerPublish(t) ==
           /\ persistedSessions' = TRUE
      ELSE UNCHANGED <<sessionsCreated, persistedSessions>>
   /\ UNCHANGED <<epoch, clientEpoch, clientSeq, replayPending>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 DaemonRestart ==
   /\ epoch < MaxEpoch
@@ -262,11 +342,13 @@ DaemonRestart ==
   /\ browserActionExecuted' = FALSE
   /\ browserLastAuthorized' = FALSE
   /\ browserLastTargetAllowed' = FALSE
+  /\ relayLeasesIssued' = FALSE
   /\ UNCHANGED <<clientEpoch, clientSeq, replayPending, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, approvalVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxVars, approvalVars, worktreeVars, dagVars, a2uiVars>>
   /\ UNCHANGED <<maasConfigured, maasPeers, keychainSecrets, diskSecrets, clefRpcSecrets>>
   /\ UNCHANGED <<computerUseEnabled, computerUsePeers>>
-  /\ UNCHANGED <<ptyMutationPeers, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
+  /\ UNCHANGED <<ptyMutationPeers, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes, agentPtyWritePolicyApproved, agentPtyWriteExecuted>>
+  /\ UNCHANGED <<guardianEnabled, guardianAllowedRedline, hookTrustedHashes, hookExecutedHashes, hookMutationPeers, agentEnvSecrets, pluginTrustedCaps, pluginAutoAppliedGrowth, governanceMutationPeers>>
 
 ClientApplyNextDelta(t) ==
   /\ t \in Topics
@@ -275,7 +357,7 @@ ClientApplyNextDelta(t) ==
   /\ clientSeq[t] < serverSeq[t]
   /\ clientSeq' = [clientSeq EXCEPT ![t] = @ + 1]
   /\ UNCHANGED <<epoch, serverSeq, clientEpoch, replayPending, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 ClientDetectForwardGap(t) ==
   /\ t \in Topics
@@ -284,7 +366,7 @@ ClientDetectForwardGap(t) ==
   /\ clientSeq[t] + 1 < serverSeq[t]
   /\ replayPending' = [replayPending EXCEPT ![t] = TRUE]
   /\ UNCHANGED <<epoch, serverSeq, clientEpoch, clientSeq, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 ClientSyncHelloReplay(t) ==
   /\ t \in Topics
@@ -296,7 +378,7 @@ ClientSyncHelloReplay(t) ==
      ELSE /\ UNCHANGED clientSeq
           /\ replayPending' = [replayPending EXCEPT ![t] = FALSE]
   /\ UNCHANGED <<epoch, serverSeq, clientEpoch, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 ClientSyncHelloSnapshot(t) ==
   /\ t \in Topics
@@ -305,7 +387,7 @@ ClientSyncHelloSnapshot(t) ==
   /\ clientSeq' = [clientSeq EXCEPT ![t] = serverSeq[t]]
   /\ replayPending' = [replayPending EXCEPT ![t] = FALSE]
   /\ UNCHANGED <<epoch, serverSeq, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 GrantDiscovery(peer) ==
   /\ CanActivateDomain(sandboxDomainActive)
@@ -315,14 +397,14 @@ GrantDiscovery(peer) ==
   /\ discoveryGranted' = TRUE
   /\ discoveryPeers' = discoveryPeers \cup {peer}
   /\ UNCHANGED <<hostScanned, pathGrants, pathGrantPeers>>
-  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 RunHostScan ==
   /\ discoveryGranted = TRUE
   /\ hostScanned = FALSE
   /\ hostScanned' = TRUE
   /\ UNCHANGED <<discoveryGranted, discoveryPeers, pathGrants, pathGrantPeers>>
-  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 GrantExternalPath(peer, p) ==
   /\ CanActivateDomain(sandboxDomainActive)
@@ -334,7 +416,7 @@ GrantExternalPath(peer, p) ==
   /\ pathGrants' = pathGrants \cup {p}
   /\ pathGrantPeers' = pathGrantPeers \cup {peer}
   /\ UNCHANGED <<discoveryGranted, discoveryPeers, hostScanned>>
-  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 KeychainSetSecret(k) ==
   /\ CanActivateDomain(secretDomainActive)
@@ -342,13 +424,13 @@ KeychainSetSecret(k) ==
   /\ k \notin keychainSecrets
   /\ keychainSecrets' = keychainSecrets \cup {k}
   /\ UNCHANGED <<maasConfigured, maasPeers, ramSecrets, diskSecrets, clefRpcSecrets>>
-  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 StdinSecretsSync ==
   /\ keychainSecrets /= ramSecrets
   /\ ramSecrets' = keychainSecrets
   /\ UNCHANGED <<maasConfigured, maasPeers, keychainSecrets, diskSecrets, clefRpcSecrets>>
-  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 MutateMaaS(peer) ==
   /\ CanActivateDomain(secretDomainActive)
@@ -358,7 +440,7 @@ MutateMaaS(peer) ==
   /\ maasConfigured' = TRUE
   /\ maasPeers' = maasPeers \cup {peer}
   /\ UNCHANGED <<keychainSecrets, ramSecrets, diskSecrets, clefRpcSecrets>>
-  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 SetComputerUse(peer, enable) ==
   /\ CanActivateDomain(computerUseDomainActive)
@@ -370,14 +452,14 @@ SetComputerUse(peer, enable) ==
   /\ computerUsePeers' = computerUsePeers \cup {peer}
   /\ computerUseSessionActive' = IF enable THEN computerUseSessionActive ELSE FALSE
   /\ UNCHANGED <<computerUseHostActive>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 SyncComputerUseEndpoint ==
   /\ CanActivateDomain(computerUseDomainActive)
   /\ computerUseHostActive = FALSE
   /\ computerUseHostActive' = TRUE
   /\ UNCHANGED <<computerUseEnabled, computerUsePeers, computerUseSessionActive>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 ActivateComputerUseSession ==
   /\ computerUseEnabled = TRUE
@@ -385,7 +467,7 @@ ActivateComputerUseSession ==
   /\ computerUseSessionActive = FALSE
   /\ computerUseSessionActive' = TRUE
   /\ UNCHANGED <<computerUseEnabled, computerUsePeers, computerUseHostActive>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 RequestApproval ==
   /\ CanActivateDomain(approvalDomainActive)
@@ -396,14 +478,14 @@ RequestApproval ==
   /\ deviceSigned' = FALSE
   /\ daemonStamped' = FALSE
   /\ UNCHANGED <<nonceConsumed>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 DeviceSignApproval ==
   /\ runState = "waiting_approval"
   /\ deviceSigned = FALSE
   /\ deviceSigned' = TRUE
   /\ UNCHANGED <<runState, nonceIssued, nonceConsumed, daemonStamped>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 VerifyAndResume ==
   /\ runState = "waiting_approval"
@@ -413,14 +495,14 @@ VerifyAndResume ==
   /\ daemonStamped' = TRUE
   /\ runState' = "resumed"
   /\ UNCHANGED <<nonceIssued, deviceSigned>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 RejectInvalidApproval ==
   /\ runState = "waiting_approval"
   /\ deviceSigned = FALSE
   /\ runState' = "rejected"
   /\ UNCHANGED <<nonceIssued, nonceConsumed, deviceSigned, daemonStamped>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 SpawnSandboxedPTY(tier) ==
   /\ CanActivateDomain(ptyDomainActive)
@@ -429,8 +511,8 @@ SpawnSandboxedPTY(tier) ==
   /\ sandboxedPtyActive = FALSE
   /\ sandboxedPtyActive' = TRUE
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
-  /\ UNCHANGED <<hostShellActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<hostShellActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes, agentPtyWritePolicyApproved, agentPtyWriteExecuted>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 SpawnHostShell(tier) ==
   /\ CanActivateDomain(ptyDomainActive)
@@ -439,8 +521,8 @@ SpawnHostShell(tier) ==
   /\ hostShellActive = FALSE
   /\ hostShellActive' = TRUE
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
-  /\ UNCHANGED <<sandboxedPtyActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxedPtyActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes, agentPtyWritePolicyApproved, agentPtyWriteExecuted>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 WritePTYStdin(tier, lane) ==
   /\ tier \in PeerTiers
@@ -450,8 +532,8 @@ WritePTYStdin(tier, lane) ==
   /\ lane \notin ptyStdinLanes
   /\ ptyStdinLanes' = ptyStdinLanes \cup {lane}
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
-  /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, agentPtyLanes, pairedListedPtyLanes, agentPtyWritePolicyApproved, agentPtyWriteExecuted>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 ResizePTY(tier, lane) ==
   /\ tier \in PeerTiers
@@ -459,8 +541,8 @@ ResizePTY(tier, lane) ==
   /\ AuthorizeLocalOnly(tier)
   /\ IF lane = "sandboxed" THEN sandboxedPtyActive = TRUE ELSE hostShellActive = TRUE
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
-  /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes, agentPtyWritePolicyApproved, agentPtyWriteExecuted>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 KillPTY(tier, lane) ==
   /\ tier \in PeerTiers
@@ -474,24 +556,28 @@ KillPTY(tier, lane) ==
           /\ hostShellActive' = FALSE
           /\ UNCHANGED sandboxedPtyActive
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
-  /\ UNCHANGED <<ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes, agentPtyWritePolicyApproved, agentPtyWriteExecuted>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
-AgentReadOrWritePTY(lane) ==
+AgentReadOrWritePTY(lane, policyAllowed) ==
   /\ lane \in PtyLanes
+  /\ policyAllowed \in BOOLEAN
   /\ lane = "sandboxed"
   /\ sandboxedPtyActive = TRUE
-  /\ lane \notin agentPtyLanes
+  /\ policyAllowed = TRUE
+  /\ ~agentPtyWriteExecuted
   /\ agentPtyLanes' = agentPtyLanes \cup {lane}
+  /\ agentPtyWritePolicyApproved' = policyAllowed
+  /\ agentPtyWriteExecuted' = TRUE
   /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, ptyMutationPeers, ptyStdinLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 PairedListPTYs ==
   /\ (sandboxedPtyActive \/ hostShellActive)
   /\ LET visible == IF sandboxedPtyActive THEN {"sandboxed"} ELSE {}
      IN /\ pairedListedPtyLanes' = pairedListedPtyLanes \cup visible
-        /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, ptyMutationPeers, ptyStdinLanes, agentPtyLanes>>
-        /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
+        /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, ptyMutationPeers, ptyStdinLanes, agentPtyLanes, agentPtyWritePolicyApproved, agentPtyWriteExecuted>>
+        /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 AgentBrowserAction(authorized, targetAllowed) ==
   /\ CanActivateDomain(browserDomainActive)
@@ -503,7 +589,7 @@ AgentBrowserAction(authorized, targetAllowed) ==
   /\ browserActionExecuted' = TRUE
   /\ browserLastAuthorized' = authorized
   /\ browserLastTargetAllowed' = targetAllowed
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, worktreeVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
 WorktreeCreate(tier, targetPath) ==
   /\ CanActivateDomain(worktreeDomainActive)
@@ -515,7 +601,7 @@ WorktreeCreate(tier, targetPath) ==
   /\ targetPath \notin activeWorktrees
   /\ activeWorktrees' = activeWorktrees \cup {targetPath}
   /\ worktreeMutationPeers' = worktreeMutationPeers \cup {tier}
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, governanceVars, dagVars, a2uiVars>>
 
 WorktreeDelete(tier) ==
   /\ tier \in PeerTiers
@@ -524,7 +610,91 @@ WorktreeDelete(tier) ==
   /\ \E p \in activeWorktrees :
        activeWorktrees' = activeWorktrees \ {p}
   /\ worktreeMutationPeers' = worktreeMutationPeers \cup {tier}
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, a2uiVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, governanceVars, dagVars, a2uiVars>>
+
+SetGuardianPolicy(tier) ==
+  /\ CanActivateDomain(governanceDomainActive)
+  /\ tier \in PeerTiers
+  /\ AuthorizeLocalOnly(tier)
+  /\ guardianEnabled = FALSE
+  /\ guardianEnabled' = TRUE
+  /\ governanceMutationPeers' = governanceMutationPeers \cup {tier}
+  /\ UNCHANGED <<guardianAllowedRedline, hookTrustedHashes, hookExecutedHashes, hookMutationPeers, agentEnvSecrets, relayLeasesIssued, pluginTrustedCaps, pluginAutoAppliedGrowth>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, dagVars, a2uiVars>>
+
+GuardianTriage(actionClass) ==
+  /\ actionClass \in GuardianActionClasses
+  /\ guardianEnabled = TRUE
+  /\ guardianAllowedRedline' = IF actionClass = "kernel_redline" THEN FALSE ELSE guardianAllowedRedline
+  /\ UNCHANGED <<guardianEnabled, hookTrustedHashes, hookExecutedHashes, hookMutationPeers, agentEnvSecrets, relayLeasesIssued, pluginTrustedCaps, pluginAutoAppliedGrowth, governanceMutationPeers>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, dagVars, a2uiVars>>
+
+TrustHookHash(tier, h) ==
+  /\ CanActivateDomain(hookDomainActive)
+  /\ tier \in PeerTiers
+  /\ AuthorizeLocalOnly(tier)
+  /\ h \in HookHashes
+  /\ h \notin hookTrustedHashes
+  /\ hookTrustedHashes' = hookTrustedHashes \cup {h}
+  /\ hookMutationPeers' = hookMutationPeers \cup {tier}
+  /\ UNCHANGED <<guardianEnabled, guardianAllowedRedline, hookExecutedHashes, agentEnvSecrets, relayLeasesIssued, pluginTrustedCaps, pluginAutoAppliedGrowth, governanceMutationPeers>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, dagVars, a2uiVars>>
+
+ExecuteHook(h) ==
+  /\ h \in HookHashes
+  /\ h \in hookTrustedHashes
+  /\ h \notin hookExecutedHashes
+  /\ hookExecutedHashes' = hookExecutedHashes \cup {h}
+  /\ UNCHANGED <<guardianEnabled, guardianAllowedRedline, hookTrustedHashes, hookMutationPeers, agentEnvSecrets, relayLeasesIssued, pluginTrustedCaps, pluginAutoAppliedGrowth, governanceMutationPeers>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, dagVars, a2uiVars>>
+
+IssueRelayLease(k) ==
+  /\ CanActivateDomain(governanceDomainActive)
+  /\ k \in SecretKeys
+  /\ ~relayLeasesIssued
+  /\ relayLeasesIssued' = TRUE
+  /\ UNCHANGED <<guardianEnabled, guardianAllowedRedline, hookTrustedHashes, hookExecutedHashes, hookMutationPeers, agentEnvSecrets, pluginTrustedCaps, pluginAutoAppliedGrowth, governanceMutationPeers>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, dagVars, a2uiVars>>
+
+PluginAutoApplyUpdate(nextCaps) ==
+  /\ CanActivateDomain(governanceDomainActive)
+  /\ nextCaps \subseteq PluginCaps
+  /\ nextCaps \subseteq pluginTrustedCaps
+  /\ pluginAutoAppliedGrowth' = FALSE
+  /\ UNCHANGED <<guardianEnabled, guardianAllowedRedline, hookTrustedHashes, hookExecutedHashes, hookMutationPeers, agentEnvSecrets, relayLeasesIssued, pluginTrustedCaps, governanceMutationPeers>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, dagVars, a2uiVars>>
+
+CompleteDagDependency(tier) ==
+  /\ CanActivateDomain(dagDomainActive)
+  /\ tier \in PeerTiers
+  /\ AuthorizeLocalOnly(tier)
+  /\ dagDepCompleted = FALSE
+  /\ dagDepCompleted' = TRUE
+  /\ dagMutationPeers' = dagMutationPeers \cup {tier}
+  /\ UNCHANGED <<dagGateResolved, dagTaskDispatched>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, a2uiVars>>
+
+ResolveDagGate(tier) ==
+  /\ CanActivateDomain(dagDomainActive)
+  /\ tier \in PeerTiers
+  /\ AuthorizeLocalOnly(tier)
+  /\ dagGateResolved = FALSE
+  /\ dagGateResolved' = TRUE
+  /\ dagMutationPeers' = dagMutationPeers \cup {tier}
+  /\ UNCHANGED <<dagDepCompleted, dagTaskDispatched>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, a2uiVars>>
+
+DispatchDagTask(tier) ==
+  /\ CanActivateDomain(dagDomainActive)
+  /\ tier \in PeerTiers
+  /\ AuthorizeLocalOnly(tier)
+  /\ dagDepCompleted = TRUE
+  /\ dagGateResolved = TRUE
+  /\ dagTaskDispatched = FALSE
+  /\ dagTaskDispatched' = TRUE
+  /\ dagMutationPeers' = dagMutationPeers \cup {tier}
+  /\ UNCHANGED <<dagDepCompleted, dagGateResolved>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, a2uiVars>>
 
 SubmitA2uiAction(peer) ==
   /\ CanActivateDomain(a2uiDomainActive)
@@ -532,7 +702,7 @@ SubmitA2uiAction(peer) ==
   /\ a2uiActionSubmitted = FALSE
   /\ a2uiActionSubmitted' = TRUE
   /\ a2uiActionPeers' = a2uiActionPeers \cup {peer}
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars>>
 
 Quiescent ==
   /\ \A t \in Topics :
@@ -564,11 +734,20 @@ Next ==
   \/ \E tier \in PeerTiers, lane \in PtyLanes : WritePTYStdin(tier, lane)
   \/ \E tier \in PeerTiers, lane \in PtyLanes : ResizePTY(tier, lane)
   \/ \E tier \in PeerTiers, lane \in PtyLanes : KillPTY(tier, lane)
-  \/ \E lane \in PtyLanes : AgentReadOrWritePTY(lane)
+  \/ \E lane \in PtyLanes, policyOk \in BOOLEAN : AgentReadOrWritePTY(lane, policyOk)
   \/ PairedListPTYs
   \/ \E auth \in BOOLEAN, targetOk \in BOOLEAN : AgentBrowserAction(auth, targetOk)
   \/ \E tier \in PeerTiers, p \in AllWorktreeTargets : WorktreeCreate(tier, p)
   \/ \E tier \in PeerTiers : WorktreeDelete(tier)
+  \/ \E tier \in PeerTiers : SetGuardianPolicy(tier)
+  \/ \E ac \in GuardianActionClasses : GuardianTriage(ac)
+  \/ \E tier \in PeerTiers, h \in HookHashes : TrustHookHash(tier, h)
+  \/ \E h \in HookHashes : ExecuteHook(h)
+  \/ \E k \in SecretKeys : IssueRelayLease(k)
+  \/ \E caps \in SUBSET PluginCaps : PluginAutoApplyUpdate(caps)
+  \/ \E tier \in PeerTiers : CompleteDagDependency(tier)
+  \/ \E tier \in PeerTiers : ResolveDagGate(tier)
+  \/ \E tier \in PeerTiers : DispatchDagTask(tier)
   \/ \E peer \in PeerTiers : SubmitA2uiAction(peer)
   \/ Quiescent
 
@@ -631,6 +810,27 @@ WorktreeMutationLocalOnly ==
 WorktreeInsideSandboxRoot ==
   /\ activeWorktrees \subseteq WorktreeRootPaths
   /\ (activeWorktrees \cap ProtectedPaths) = {}
+
+GuardianSubordinateToKernel ==
+  /\ guardianAllowedRedline = FALSE
+  /\ "paired_p2p" \notin governanceMutationPeers
+
+UntrustedHookNeverExecutes ==
+  /\ hookExecutedHashes \subseteq hookTrustedHashes
+  /\ "paired_p2p" \notin hookMutationPeers
+
+ZeroSecretRelayIsolation ==
+  agentEnvSecrets = {}
+
+PluginAccessGrowthBlocked ==
+  pluginAutoAppliedGrowth = FALSE
+
+PTYWriteStdinGuarded ==
+  agentPtyWriteExecuted => (agentPtyWritePolicyApproved /\ "host_shell" \notin agentPtyLanes)
+
+DAGDependenciesAndGatesEnforced ==
+  /\ (dagTaskDispatched => (dagDepCompleted /\ dagGateResolved))
+  /\ "paired_p2p" \notin dagMutationPeers
 
 EventualSync ==
   \A t \in Topics :

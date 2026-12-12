@@ -66,7 +66,7 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 	b.WriteString("(deny file-write*)\n")
 	b.WriteString("(deny network*)\n")
 	b.WriteString("(allow process* signal sysctl-read mach-lookup file-read-metadata)\n")
-	b.WriteString("(allow file-read* file-map-executable (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/Library/Frameworks\") (subpath \"/Library/Developer/CommandLineTools\") (subpath \"/Applications/Xcode.app/Contents/Developer\") (subpath \"/opt/homebrew\") (subpath \"/private/var/db\"))\n")
+	b.WriteString("(allow file-read* file-map-executable (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/Library/Frameworks\") (subpath \"/Library/Developer/CommandLineTools\") (subpath \"/Applications/Xcode.app/Contents/Developer\") (subpath \"/Applications/Xcode.app/Contents/Frameworks\") (subpath \"/Applications/Xcode.app/Contents/SharedFrameworks\") (subpath \"/opt/homebrew\") (subpath \"/private/var/db\"))\n")
 	b.WriteString("(allow file-read* (literal \"/private/etc/hosts\") (literal \"/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/etc/resolv.conf\") (subpath \"/private/etc/ssl\") (subpath \"/Library/Keychains\"))\n")
 	b.WriteString("(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\"))\n")
 	b.WriteString("(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\") (literal \"/dev/tty\") (regex #\"^/dev/ttys[0-9]+$\"))\n")

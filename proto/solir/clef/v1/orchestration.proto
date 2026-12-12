@@ -1,0 +1,266 @@
+syntax = "proto3";
+
+package solir.clef.v1;
+
+import "solir/clef/v1/approvals.proto";
+
+option go_package = "github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpb";
+
+message QueuedMessage {
+  string id = 1;
+  string session_id = 2;
+  string prompt = 3;
+  string model = 4;
+  string effort = 5;
+  repeated string attachments = 6;
+  int32 position = 7;
+  string created_at = 8;
+}
+
+message SessionSteerRequest {
+  string session_id = 1;
+  string prompt = 2;
+  string idempotency_key = 3;
+}
+
+message SessionSteerResponse {
+  bool delivered = 1;
+  bool queued_instead = 2;
+  string queue_item_id = 3;
+}
+
+enum QueueMutationKind {
+  QUEUE_MUTATION_KIND_UNSPECIFIED = 0;
+  QUEUE_MUTATION_KIND_ENQUEUE = 1;
+  QUEUE_MUTATION_KIND_UPDATE = 2;
+  QUEUE_MUTATION_KIND_REORDER = 3;
+  QUEUE_MUTATION_KIND_REMOVE = 4;
+  QUEUE_MUTATION_KIND_CLEAR = 5;
+}
+
+message SessionQueueUpsertRequest {
+  string session_id = 1;
+  QueueMutationKind mutation = 2;
+  string item_id = 3;
+  string prompt = 4;
+  string model = 5;
+  string effort = 6;
+  repeated string attachments = 7;
+  repeated string ordered_ids = 8;
+}
+
+message SessionQueueListRequest {
+  string session_id = 1;
+}
+
+message SessionQueueListResponse {
+  string session_id = 1;
+  repeated QueuedMessage items = 2;
+}
+
+message SetSessionPinnedRequest {
+  string session_id = 1;
+  bool pinned = 2;
+}
+
+enum SubagentStatus {
+  SUBAGENT_STATUS_UNSPECIFIED = 0;
+  SUBAGENT_STATUS_PENDING = 1;
+  SUBAGENT_STATUS_RUNNING = 2;
+  SUBAGENT_STATUS_WAITING_APPROVAL = 3;
+  SUBAGENT_STATUS_COMPLETED = 4;
+  SUBAGENT_STATUS_FAILED = 5;
+  SUBAGENT_STATUS_INTERRUPTED = 6;
+}
+
+message SubagentActivity {
+  string id = 1;
+  string parent_session_id = 2;
+  string child_session_id = 3;
+  string role = 4;
+  string tool_id = 5;
+  string model = 6;
+  SubagentStatus status = 7;
+  string summary = 8;
+  string updated_at = 9;
+}
+
+enum PlanStepStatus {
+  PLAN_STEP_STATUS_UNSPECIFIED = 0;
+  PLAN_STEP_STATUS_PENDING = 1;
+  PLAN_STEP_STATUS_IN_PROGRESS = 2;
+  PLAN_STEP_STATUS_COMPLETED = 3;
+  PLAN_STEP_STATUS_BLOCKED = 4;
+}
+
+message PlanStep {
+  string id = 1;
+  string title = 2;
+  PlanStepStatus status = 3;
+}
+
+message PlanGoalState {
+  string session_id = 1;
+  string objective = 2;
+  repeated PlanStep steps = 3;
+  string updated_at = 4;
+}
+
+enum DagTaskStatus {
+  DAG_TASK_STATUS_UNSPECIFIED = 0;
+  DAG_TASK_STATUS_BLOCKED = 1;
+  DAG_TASK_STATUS_READY = 2;
+  DAG_TASK_STATUS_RUNNING = 3;
+  DAG_TASK_STATUS_WAITING_GATE = 4;
+  DAG_TASK_STATUS_COMPLETED = 5;
+  DAG_TASK_STATUS_FAILED = 6;
+}
+
+message DurableExitProof {
+  int32 exit_code = 1;
+  string output_sha256 = 2;
+  int64 finished_at_unix_ms = 3;
+  bool proven = 4;
+}
+
+message DagTask {
+  string id = 1;
+  string project_id = 2;
+  string title = 3;
+  string session_id = 4;
+  string tool_id = 5;
+  repeated string depends_on = 6;
+  string gate_id = 7;
+  DagTaskStatus status = 8;
+  bool worktree_drifted = 9;
+  string base_commit = 10;
+  DurableExitProof exit_proof = 11;
+  string updated_at = 12;
+}
+
+message DecisionGate {
+  string id = 1;
+  string project_id = 2;
+  string title = 3;
+  string prompt = 4;
+  bool resolved = 5;
+  bool approved = 6;
+  string resolved_by = 7;
+  string resolved_at = 8;
+}
+
+message DagSnapshot {
+  string project_id = 1;
+  repeated DagTask tasks = 2;
+  repeated DecisionGate gates = 3;
+  int64 revision = 4;
+}
+
+message DagGetRequest {
+  string project_id = 1;
+}
+
+message DagDispatchRequest {
+  string project_id = 1;
+  string task_id = 2;
+  string title = 3;
+  string prompt = 4;
+  string tool_id = 5;
+  repeated string depends_on = 6;
+  string gate_id = 7;
+  bool allow_stale_base = 8;
+}
+
+message DagDispatchResponse {
+  DagTask task = 1;
+  bool refused = 2;
+  string refusal_reason = 3;
+}
+
+message DagGateResolveRequest {
+  string project_id = 1;
+  string gate_id = 2;
+  bool approved = 3;
+  string comment = 4;
+}
+
+enum TrustEntryKind {
+  TRUST_ENTRY_KIND_UNSPECIFIED = 0;
+  TRUST_ENTRY_KIND_WORKSPACE_SETUP = 1;
+  TRUST_ENTRY_KIND_LIFECYCLE_HOOK = 2;
+  TRUST_ENTRY_KIND_PLUGIN_MANIFEST = 3;
+}
+
+enum TrustEntryStatus {
+  TRUST_ENTRY_STATUS_UNSPECIFIED = 0;
+  TRUST_ENTRY_STATUS_UNTRUSTED = 1;
+  TRUST_ENTRY_STATUS_TRUSTED = 2;
+  TRUST_ENTRY_STATUS_MODIFIED = 3;
+  TRUST_ENTRY_STATUS_REVOKED = 4;
+}
+
+message TrustLedgerEntry {
+  string id = 1;
+  TrustEntryKind kind = 2;
+  string subject_path = 3;
+  string content_sha256 = 4;
+  string trusted_sha256 = 5;
+  TrustEntryStatus status = 6;
+  repeated string capabilities = 7;
+  string updated_at = 8;
+}
+
+message TrustLedgerListResponse {
+  repeated TrustLedgerEntry entries = 1;
+}
+
+message TrustLedgerSetRequest {
+  string id = 1;
+  TrustEntryKind kind = 2;
+  string subject_path = 3;
+  string content_sha256 = 4;
+  bool trusted = 5;
+  repeated string capabilities = 6;
+}
+
+enum GuardianDecisionKind {
+  GUARDIAN_DECISION_KIND_UNSPECIFIED = 0;
+  GUARDIAN_DECISION_KIND_LOW_RISK_ALLOW = 1;
+  GUARDIAN_DECISION_KIND_ESCALATE_HUMAN = 2;
+  GUARDIAN_DECISION_KIND_DENY = 3;
+}
+
+message GuardianPolicy {
+  bool enabled = 1;
+  bool allow_low_risk_workspace_reads = 2;
+  bool allow_low_risk_workspace_writes = 3;
+}
+
+message AuditReceipt {
+  string receipt_id = 1;
+  string session_id = 2;
+  string project_id = 3;
+  string action_kind = 4;
+  string target_resource = 5;
+  RiskLevel risk_level = 6;
+  GuardianDecisionKind decision = 7;
+  string reviewer = 8;
+  string rationale = 9;
+  string server_stamp_hex = 10;
+  string created_at = 11;
+}
+
+message AuditReceiptsListRequest {
+  int32 limit = 1;
+  string session_id = 2;
+}
+
+message AuditReceiptsListResponse {
+  repeated AuditReceipt receipts = 1;
+  GuardianPolicy guardian_policy = 2;
+}
+
+message GuardianOverrideRequest {
+  string receipt_id = 1;
+  string comment = 2;
+}

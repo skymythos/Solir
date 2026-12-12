@@ -83,6 +83,7 @@ message Session {
   string cluster_id = 22;
   string remote_workspace_id = 23;
   string remote_project_role = 24;
+  bool pinned = 25;
 }
 
 message CreateSessionRequest {
@@ -167,6 +168,8 @@ message StopSessionRequest {
 message ForkSessionRequest {
   string session_id = 1;
   bool new_worktree = 2;
+  int64 up_to_seq = 3;
+  string worktree_mode = 4;
 }
 
 message ItemDelta {
