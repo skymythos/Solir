@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { openThreadInProjectTabs } from "./workspace/projectViewMode";
+import { formatThreadRuntimeBadge } from "./workspace/threadOverviewModel";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -183,6 +184,7 @@ export function SidebarProjectThreadRow({
         >
           <button
             type="button"
+            title={formatThreadRuntimeBadge(sess.cli, sess.model, sess.effort)}
             onClick={() => {
               openThreadInProjectTabs(sess.id);
               void dispatch({ kind: "session.select", sessionId: sess.id });

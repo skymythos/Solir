@@ -362,6 +362,8 @@ type SessionThread struct {
 	Error         string                 `protobuf:"bytes,16,opt,name=error,proto3" json:"error,omitempty"`
 	ExitCode      int32                  `protobuf:"varint,17,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
 	UpdatedAt     string                 `protobuf:"bytes,18,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Model         string                 `protobuf:"bytes,19,opt,name=model,proto3" json:"model,omitempty"`
+	Effort        string                 `protobuf:"bytes,20,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -518,6 +520,20 @@ func (x *SessionThread) GetExitCode() int32 {
 func (x *SessionThread) GetUpdatedAt() string {
 	if x != nil {
 		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *SessionThread) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *SessionThread) GetEffort() string {
+	if x != nil {
+		return x.Effort
 	}
 	return ""
 }
@@ -5560,7 +5576,7 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x19SetProjectArchivedRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1a\n" +
-	"\barchived\x18\x02 \x01(\bR\barchived\"\x86\x04\n" +
+	"\barchived\x18\x02 \x01(\bR\barchived\"\xb4\x04\n" +
 	"\rSessionThread\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -5581,7 +5597,9 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x05error\x18\x10 \x01(\tR\x05error\x12\x1b\n" +
 	"\texit_code\x18\x11 \x01(\x05R\bexitCode\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\x12 \x01(\tR\tupdatedAt\"3\n" +
+	"updated_at\x18\x12 \x01(\tR\tupdatedAt\x12\x14\n" +
+	"\x05model\x18\x13 \x01(\tR\x05model\x12\x16\n" +
+	"\x06effort\x18\x14 \x01(\tR\x06effort\"3\n" +
 	"\x12ListThreadsRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"l\n" +

@@ -73,7 +73,12 @@ export async function selectSession(
   let nextProjectId: string | null = null;
   ctx.store.setState((prev) => {
     const targetSession = prev.sessions.find((s) => s.id === intent.sessionId);
-    const cliPatch = resolveCliSelection(prev.clis, targetSession?.cli);
+    const cliPatch = resolveCliSelection(
+      prev.clis,
+      targetSession?.cli,
+      targetSession?.model,
+      targetSession?.effort
+    );
     nextProjectId = targetSession?.projectId ?? null;
     const intermediate: StaveState = {
       ...prev,

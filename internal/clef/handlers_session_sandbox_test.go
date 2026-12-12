@@ -41,6 +41,27 @@ func TestBuildToolPromptArgsAgyAddsDeduplicatedDirs(t *testing.T) {
 	if !slices.Equal(args, want) {
 		t.Fatalf("buildToolPromptArgs mismatch:\ngot:  %v\nwant: %v", args, want)
 	}
+
+	codexArgs := buildToolPromptArgs("codex", "fix race", "o4-mini", "low", nil)
+	wantCodex := []string{
+		"exec", "--skip-git-repo-check", "--json",
+		"--model", "o4-mini",
+		"-c", `model_reasoning_effort="low"`,
+		"fix race",
+	}
+	if !slices.Equal(codexArgs, wantCodex) {
+		t.Fatalf("codex buildToolPromptArgs mismatch:\ngot:  %v\nwant: %v", codexArgs, wantCodex)
+	}
+
+	qwenArgs := buildToolPromptArgs("qwen", "audit diff", "qwen3-coder-plus", "medium", nil)
+	wantQwen := []string{
+		"--output-format", "json",
+		"--model", "qwen3-coder-plus",
+		"-p", "audit diff",
+	}
+	if !slices.Equal(qwenArgs, wantQwen) {
+		t.Fatalf("qwen buildToolPromptArgs mismatch:\ngot:  %v\nwant: %v", qwenArgs, wantQwen)
+	}
 }
 
 func TestAppendAttachmentReadGrantsFiltersProtectedAndSandboxPaths(t *testing.T) {

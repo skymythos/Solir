@@ -15,9 +15,33 @@ function resolveAutoCliId(clis: readonly CLIRuntimeInfo[]): string {
   return clis[0]?.id ?? "claude";
 }
 
+function resolveSelectedModelAndEffort(
+  cliEntry: CLIRuntimeInfo | undefined,
+  preferredModel: string | undefined,
+  preferredEffort: string | undefined
+): Pick<CliSelectionPatch, "selectedModel" | "selectedEffort"> {
+  const trimmedModel = (preferredModel ?? "").trim();
+  const trimmedEffort = (preferredEffort ?? "").trim().toLowerCase();
+  if (trimmedModel) {
+    let selectedEffort = "";
+    if (trimmedEffort) {
+      selectedEffort = resolveEffortForModel(cliEntry, trimmedModel, trimmedEffort);
+    }
+    return { selectedModel: trimmedModel, selectedEffort };
+  }
+  const selectedModel = cliEntry?.defaultModel ?? "";
+  let selectedEffort = cliEntry?.defaultEffort ?? "";
+  if (trimmedEffort) {
+    selectedEffort = resolveEffortForModel(cliEntry, selectedModel, trimmedEffort);
+  }
+  return { selectedModel, selectedEffort };
+}
+
 export function resolveCliSelection(
   clis: readonly CLIRuntimeInfo[],
-  targetCli: string | undefined
+  targetCli: string | undefined,
+  preferredModel?: string,
+  preferredEffort?: string
 ): CliSelectionPatch | null {
   const normalized = (targetCli ?? "").trim().toLowerCase();
   if (!normalized) return null;
@@ -28,8 +52,7 @@ export function resolveCliSelection(
   const cliEntry = clis.find((c) => c.id === nextCli);
   return {
     selectedCli: nextCli,
-    selectedModel: cliEntry?.defaultModel ?? "",
-    selectedEffort: cliEntry?.defaultEffort ?? "",
+    ...resolveSelectedModelAndEffort(cliEntry, preferredModel, preferredEffort),
   };
 }
 
@@ -66,19 +89,31 @@ type SessionCliLockSlice = Pick<
   | "cliLockedBySession"
 >;
 
-function isProjectCliLocked(
-  activeProjectId: string | null,
-  projects: SessionCliLockSlice["projects"]
+function matchesProjectMainSession(
+  project: SessionCliLockSlice["projects"][number],
+  sessions: SessionCliLockSlice["sessions"],
+  activeSessionId: string
 ): boolean {
-  if (!activeProjectId) return false;
-  const project = projects.find((p) => p.id === activeProjectId);
-  const coord = (project?.coordinatorCli ?? "").trim().toLowerCase();
-  if (!coord) return false;
-  return coord !== "auto";
+  if (!activeSessionId) return true;
+  if (project.mainSessionId) {
+    return activeSessionId === project.mainSessionId;
+  }
+  const session = sessions.find((s) => s.id === activeSessionId);
+  if (!session) return true;
+  return !session.parentSessionId && session.worktreeMode !== "worktree";
+}
+
+function isProjectMainSessionCliLocked(state: SessionCliLockSlice): boolean {
+  if (!state.activeProjectId) return false;
+  const project = state.projects.find((p) => p.id === state.activeProjectId);
+  if (!project) return false;
+  const coord = project.coordinatorCli.trim().toLowerCase();
+  if (!coord || coord === "auto") return false;
+  return matchesProjectMainSession(project, state.sessions, state.activeSessionId);
 }
 
 export function isSessionCliLocked(state: SessionCliLockSlice): boolean {
-  if (isProjectCliLocked(state.activeProjectId, state.projects)) return true;
+  if (isProjectMainSessionCliLocked(state)) return true;
   const sid = state.activeSessionId;
   if (!sid) return false;
   if (state.cliLockedBySession[sid]) return true;

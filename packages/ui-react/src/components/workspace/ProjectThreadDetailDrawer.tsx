@@ -1,14 +1,19 @@
 import { useState } from "react";
-import { ArrowUpRight, ChevronDown, ChevronUp, Square, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Square, Trash2 } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
-import { DrawerOverviewTab, DrawerPreviewTab, DrawerWorktreeTab } from "./ProjectThreadDrawerTabs";
+import {
+  DrawerNavControls,
+  DrawerOverviewTab,
+  DrawerPreviewTab,
+  DrawerWorktreeTab,
+} from "./ProjectThreadDrawerTabs";
 import { ThreadStatusBadge } from "./ThreadStatusBadge";
-import type { EnrichedThreadItem } from "./threadOverviewModel";
+import { formatThreadRuntimeBadge, type EnrichedThreadItem } from "./threadOverviewModel";
 
 type DrawerTabId = "overview" | "worktree" | "preview";
 
@@ -25,57 +30,6 @@ function resolveGoalSnippet(blocks: readonly StreamBlock[], fallbackTitle: strin
   const firstUser = blocks.find((b) => b.role === "user" && b.content.trim().length > 0);
   if (firstUser) return firstUser.content;
   return fallbackTitle;
-}
-
-function DrawerNavControls({
-  index,
-  total,
-  onPrev,
-  onNext,
-  onClose,
-}: {
-  readonly index: number;
-  readonly total: number;
-  readonly onPrev: () => void;
-  readonly onNext: () => void;
-  readonly onClose: () => void;
-}) {
-  const { t } = useI18n();
-  const positionLabel = `${index + 1} / ${total}`;
-  return (
-    <div className="flex items-center gap-1">
-      <span className="mr-1 font-mono text-[11px] text-muted-foreground">{positionLabel}</span>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={t("projectOverview.drawerPrevAria")}
-        disabled={total <= 1}
-        onClick={onPrev}
-        className="h-6 w-6 p-0"
-      >
-        <ChevronUp className="size-3.5" />
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={t("projectOverview.drawerNextAria")}
-        disabled={total <= 1}
-        onClick={onNext}
-        className="h-6 w-6 p-0"
-      >
-        <ChevronDown className="size-3.5" />
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={t("projectOverview.drawerCloseAria")}
-        onClick={onClose}
-        className="h-6 w-6 p-0"
-      >
-        <X className="size-3.5" />
-      </Button>
-    </div>
-  );
 }
 
 function DrawerHeader({
@@ -105,7 +59,9 @@ function DrawerHeader({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <ThreadStatusBadge status={item.status} />
-          <span className="font-mono text-[11px] text-muted-foreground">{item.session.cli}</span>
+          <span className="font-mono text-[11px] text-muted-foreground">
+            {formatThreadRuntimeBadge(item.session.cli, item.session.model, item.session.effort)}
+          </span>
         </div>
         <DrawerNavControls
           index={index}

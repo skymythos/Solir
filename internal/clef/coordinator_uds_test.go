@@ -629,3 +629,203 @@ func TestCoordinatorMergeStatusAndApprovalGates(t *testing.T) {
 		t.Fatalf("expected gated.txt merged into main repo, got %q err=%v", string(got), err)
 	}
 }
+
+func writeMockCLIBin(t *testing.T, dir, name string) string {
+	t.Helper()
+	bin := filepath.Join(dir, name)
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatalf("write mock cli %s: %v", name, err)
+	}
+	return bin
+}
+
+func TestCoordinatorAdaptiveCLIDelegationAndModelRouting(t *testing.T) {
+	tmp := t.TempDir()
+	solirHome := filepath.Join(tmp, "solir")
+	userHome := filepath.Join(tmp, "user")
+	repoDir := filepath.Join(userHome, "repo")
+	initGatewayGitRepo(t, repoDir)
+
+	gw := openTestProjectGateway(t, solirHome, userHome)
+	t.Cleanup(func() {
+		if err := gw.Close(); err != nil {
+			t.Logf("gw close: %v", err)
+		}
+	})
+
+	serverPipe, clientPipe := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		_ = gw.ServeStream(ctx, serverPipe, PeerContext{Transport: "unix-socket"})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = clientPipe.Close()
+		_ = serverPipe.Close()
+		<-serveDone
+	})
+
+	var proj clefpb.Project
+	callGatewayTestRPC(t, clientPipe, "adaptive-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
+		Name: "AdaptiveProj", Dir: repoDir, CoordinatorTool: "agy",
+	}, &proj)
+	mainID := proj.GetMainSessionId()
+	gw.setSessionRunPreference(mainID, "agy", "gemini-4-neon", "high")
+	gw.syncSessionRuntimeSelection(mainID, "agy", "gemini-4-neon", "high")
+
+	mockBinDir := filepath.Join(tmp, "bins")
+	if err := os.MkdirAll(mockBinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, cliID := range []string{"agy", "codex", "claude", "qwen"} {
+		if err := gw.cfg.Tools.SetCustomPath(cliID, writeMockCLIBin(t, mockBinDir, cliID)); err != nil {
+			t.Fatalf("SetCustomPath(%s): %v", cliID, err)
+		}
+	}
+
+	coordCfg, _, err := gw.prepareCoordinatorForRun(mainID)
+	if err != nil {
+		t.Fatalf("prepareCoordinatorForRun: %v", err)
+	}
+	if !strings.Contains(coordCfg.SystemPrompt, "Available Thread Worker Runtimes") ||
+		!strings.Contains(coordCfg.SystemPrompt, "- codex") ||
+		!strings.Contains(coordCfg.SystemPrompt, "- qwen") ||
+		!strings.Contains(coordCfg.SystemPrompt, "- claude") {
+		t.Fatalf("expected installed worker runtimes in main coordinator prompt, got: %s", coordCfg.SystemPrompt)
+	}
+
+	client := newUnixCoordClient(coordCfg.SocketPath)
+	t.Cleanup(client.CloseIdleConnections)
+
+	if _, err := callCoordToolDirect(client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"title":  "Missing CLI",
+		"prompt": "should fail closed",
+		"cli":    "grok",
+	}); err == nil {
+		t.Fatalf("expected uninstalled cli grok to be rejected when toolExecHook is nil")
+	}
+
+	var mu sync.Mutex
+	dispatchedReqs := make(map[string]*clefpb.SendPromptRequest)
+	gw.toolExecHook = func(_ context.Context, sessionID, _ string, toolID string, _ string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		mu.Lock()
+		dispatchedReqs[sessionID] = proto.Clone(sendReq).(*clefpb.SendPromptRequest)
+		mu.Unlock()
+		return parsedCLIOutput{Text: "done via " + toolID}, nil
+	}
+
+	codexRes := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"title":  "Codex Mini Task",
+		"prompt": "fix unit test",
+		"cli":    "codex",
+		"model":  "o4-mini",
+		"effort": "low",
+		"wait":   true,
+	})
+	codexID := codexRes["thread_id"].(string)
+	if codexRes["cli"] != "codex" || codexRes["model"] != "o4-mini" || codexRes["effort"] != "low" {
+		t.Fatalf("unexpected codex dispatch summary: %+v", codexRes)
+	}
+
+	qwenRes := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"title":  "Qwen Task",
+		"prompt": "audit helper",
+		"cli":    "qwen",
+		"model":  "qwen3-coder-plus",
+		"effort": "xhigh",
+		"wait":   true,
+	})
+	qwenID := qwenRes["thread_id"].(string)
+	if qwenRes["cli"] != "qwen" || qwenRes["model"] != "qwen3-coder-plus" || qwenRes["effort"] != nil {
+		t.Fatalf("expected qwen without xhigh effort leak, got %+v", qwenRes)
+	}
+
+	claudeRes := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"title":  "Claude Default Task",
+		"prompt": "review architecture",
+		"cli":    "claude",
+		"wait":   true,
+	})
+	claudeID := claudeRes["thread_id"].(string)
+	if claudeRes["cli"] != "claude" || claudeRes["model"] != nil || claudeRes["effort"] != nil {
+		t.Fatalf("expected claude without parent agy model/effort leak, got %+v", claudeRes)
+	}
+
+	inferredRes := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"title":  "Model Inferred Task",
+		"prompt": "refactor package",
+		"model":  "gpt-5.3-codex",
+		"wait":   true,
+	})
+	inferredID := inferredRes["thread_id"].(string)
+	if inferredRes["cli"] != "codex" || inferredRes["model"] != "gpt-5.3-codex" {
+		t.Fatalf("expected inferred cli codex for gpt-5.3-codex, got %+v", inferredRes)
+	}
+
+	inheritedRes := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"title":  "Inherited Task",
+		"prompt": "continue main thread context",
+		"wait":   true,
+	})
+	inheritedID := inheritedRes["thread_id"].(string)
+	if inheritedRes["cli"] != "agy" || inheritedRes["model"] != "gemini-4-neon" || inheritedRes["effort"] != "high" {
+		t.Fatalf("expected inherited agy/gemini-4-neon/high, got %+v", inheritedRes)
+	}
+
+	mu.Lock()
+	if got := dispatchedReqs[codexID]; got == nil || got.GetToolId() != "codex" || got.GetModel() != "o4-mini" || got.GetEffort() != "low" {
+		t.Fatalf("unexpected codex SendPromptRequest: %+v", got)
+	}
+	if got := dispatchedReqs[claudeID]; got == nil || got.GetToolId() != "claude" || got.GetModel() != "" || got.GetEffort() != "" {
+		t.Fatalf("unexpected claude SendPromptRequest: %+v", got)
+	}
+	if got := dispatchedReqs[inferredID]; got == nil || got.GetToolId() != "codex" || got.GetModel() != "gpt-5.3-codex" {
+		t.Fatalf("unexpected inferred SendPromptRequest: %+v", got)
+	}
+	if got := dispatchedReqs[inheritedID]; got == nil || got.GetToolId() != "agy" || got.GetModel() != "gemini-4-neon" || got.GetEffort() != "high" {
+		t.Fatalf("unexpected inherited SendPromptRequest: %+v", got)
+	}
+	mu.Unlock()
+
+	inspected := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_inspect_thread", map[string]any{
+		"thread_id": codexID,
+	})
+	if inspected["cli"] != "codex" || inspected["model"] != "o4-mini" || inspected["effort"] != "low" {
+		t.Fatalf("unexpected project_inspect_thread payload: %+v", inspected)
+	}
+
+	childCfg, _, childErr := gw.prepareCoordinatorForRun(qwenID)
+	if childErr != nil || strings.Contains(childCfg.SystemPrompt, "Available Thread Worker Runtimes") {
+		t.Fatalf("child thread must not receive coordinator runtime catalog, err=%v", childErr)
+	}
+
+	var threadsResp clefpb.ListThreadsResponse
+	callGatewayTestRPC(t, clientPipe, "list-adaptive-threads", clefpb.ClefOp_CLEF_OP_PROJECT_LIST_THREADS, &clefpb.ListThreadsRequest{
+		ProjectId: proj.GetId(),
+	}, &threadsResp)
+	foundCodexThread := false
+	for _, th := range threadsResp.GetThreads() {
+		if th.GetId() == codexID {
+			foundCodexThread = true
+			if th.GetCli() != "codex" || th.GetModel() != "o4-mini" || th.GetEffort() != "low" {
+				t.Fatalf("unexpected SessionThread fields: %+v", th)
+			}
+		}
+	}
+	if !foundCodexThread {
+		t.Fatalf("expected codex thread %s in ListThreadsResponse", codexID)
+	}
+
+	gwReloaded := openTestProjectGateway(t, solirHome, userHome)
+	t.Cleanup(func() {
+		if err := gwReloaded.Close(); err != nil {
+			t.Logf("gwReloaded close: %v", err)
+		}
+	})
+	reloadedCodex := gwReloaded.sessionSnapshot(codexID)
+	if reloadedCodex == nil || reloadedCodex.GetToolId() != "codex" || reloadedCodex.GetModel() != "o4-mini" || reloadedCodex.GetEffort() != "low" {
+		t.Fatalf("expected persisted codex model/effort after reload, got %+v", reloadedCodex)
+	}
+}

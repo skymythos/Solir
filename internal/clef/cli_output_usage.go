@@ -32,6 +32,13 @@ func parseCLIOutputAndUsage(toolID, model, rawOut string) parsedCLIOutput {
 		if parsed, ok := parseGeminiJSON(cli, model, trimmed); ok {
 			return parsed
 		}
+	case "qwen":
+		if parsed, ok := parseGeminiJSON(cli, model, trimmed); ok {
+			return parsed
+		}
+		if parsed, ok := parseClaudeStyleJSON(cli, model, trimmed); ok {
+			return parsed
+		}
 	}
 	return parsedCLIOutput{Text: trimmed}
 }

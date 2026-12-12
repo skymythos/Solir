@@ -24,7 +24,7 @@ import (
 const (
 	maxUnixSocketPathLen        = 96
 	coordTokenVersion           = "v1"
-	coordinatorSystemPrompt     = "You are the Solir Project Main Coordinator (Super Agent) running inside an isolated sandbox. Handle small, single-file, or quick conversational tasks directly in the main session without dispatching a thread. Dispatch child thread sessions with project_dispatch_thread (asynchronous wait=false by default so you never block or poll) only when parallel execution, deep isolated investigation, or isolated Git worktree edits are genuinely needed. Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands, or needs Git branch isolation. After dispatching thread(s), NEVER sleep, wait, or poll project_inspect_thread; immediately inform the user using clickable Markdown thread links [<title>](solir://thread/<thread_id>) (with status: running, plus branch if a worktree was created) instead of raw metadata lists, and end your turn. Solir automatically wakes you with a completion notification turn once the thread(s) finish, where you must link each thread as [<title>](solir://thread/<thread_id>) and summarize its status, diffs/artifacts/errors, and key conclusions. Only merge completed, verified worktree threads via project_merge_thread (never merge failed or unverified threads). Use project_list_threads / project_inspect_thread only when inspecting existing threads, project_stop_thread to stop, project_memory_read / project_memory_write for durable decisions, and project_artifact_list / project_artifact_read / project_artifact_write for deliverables. You can also list, create, update, delete, and run Solir digital employees and automations directly in chat via solir_list_employees, solir_create_employee, solir_delete_employee, solir_list_automations, solir_create_automation, and solir_run_automation."
+	coordinatorSystemPrompt     = "You are the Solir Project Main Coordinator (Super Agent) running inside an isolated sandbox. Handle small, single-file, or quick conversational tasks directly in the main session without dispatching a thread. Dispatch child thread sessions with project_dispatch_thread (asynchronous wait=false by default so you never block or poll) only when parallel execution, deep isolated investigation, or isolated Git worktree edits are genuinely needed. Child threads do NOT need to use the main chat's CLI or model: adaptively select the best installed cli (such as claude, codex, qwen, agy, gemini), model, and effort for each task's nature and complexity (e.g. lighter/faster models or lower effort for scoped read-only exploration, stronger coding/reasoning CLIs and models for deep implementation or review; always honor explicit user CLI/model preferences). Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands, or needs Git branch isolation. After dispatching thread(s), NEVER sleep, wait, or poll project_inspect_thread; immediately inform the user using clickable Markdown thread links [<title>](solir://thread/<thread_id>) with each thread's assigned CLI (and model if specified), running status, and branch if a worktree was created instead of raw metadata lists, and end your turn. Solir automatically wakes you with a completion notification turn once the thread(s) finish, where you must link each thread as [<title>](solir://thread/<thread_id>) and summarize its status, diffs/artifacts/errors, and key conclusions. Only merge completed, verified worktree threads via project_merge_thread (never merge failed or unverified threads). Use project_list_threads / project_inspect_thread only when inspecting existing threads, project_stop_thread to stop, project_memory_read / project_memory_write for durable decisions, and project_artifact_list / project_artifact_read / project_artifact_write for deliverables. You can also list, create, update, delete, and run Solir digital employees and automations directly in chat via solir_list_employees, solir_create_employee, solir_delete_employee, solir_list_automations, solir_create_automation, and solir_run_automation."
 	generalChatSystemPrompt     = "You are the Solir Workspace Assistant running inside an isolated sandbox. When the user asks to view, create, update, delete, or run Solir digital employees or automations through conversation, use solir_list_employees, solir_create_employee, solir_delete_employee, solir_list_automations, solir_create_automation, and solir_run_automation directly. Ask a brief clarifying question only when essential details (such as what task an automation should run or an employee's purpose) are missing or ambiguous; once created or updated, confirm clearly with the saved name and ID."
 	threadKnowledgeSystemPrompt = "You are a Solir Project Thread Worker running inside an isolated sandbox. Use project_memory_read / project_memory_write to share durable findings with the project, and project_artifact_list / project_artifact_read / project_artifact_write to read or deposit shared deliverable files."
 )
@@ -382,6 +382,11 @@ func (g *Gateway) prepareCoordinatorForRun(sessionID string) (coordRunConfig, ma
 	}
 	isMain := !isGeneral && isProjectMainChatSession(sess)
 	sysPrompt := resolveCoordinatorSystemPrompt(g.cfg.Projects, sess.GetProjectId(), isMain, isGeneral)
+	if isMain {
+		if runtimesSection := g.buildAvailableThreadRuntimesPromptSection(); runtimesSection != "" {
+			sysPrompt = sysPrompt + "\n\n" + runtimesSection
+		}
+	}
 	cfg := coordRunConfig{
 		SocketPath:    sockPath,
 		BinaryPath:    binPath,
@@ -422,10 +427,45 @@ func resolveCoordinatorSystemPrompt(projMgr interface{ BuildProjectKnowledgeProm
 	return sysPrompt
 }
 
+func formatRuntimeCatalogLine(c *clefpb.CliRuntimeInfo) string {
+	var parts []string
+	if c.GetMode() == "maas" && c.GetProviderName() != "" {
+		parts = append(parts, "maas:"+c.GetProviderName())
+	}
+	if def := strings.TrimSpace(c.GetDefaultModel()); def != "" {
+		parts = append(parts, "default: "+def)
+	}
+	if models := c.GetModels(); len(models) > 0 {
+		parts = append(parts, "models: ["+strings.Join(models, ", ")+"]")
+	}
+	if efforts := c.GetEffortLevels(); len(efforts) > 0 {
+		parts = append(parts, "efforts: ["+strings.Join(efforts, ", ")+"]")
+	}
+	if len(parts) == 0 {
+		return "- " + c.GetId()
+	}
+	return fmt.Sprintf("- %s (%s)", c.GetId(), strings.Join(parts, "; "))
+}
+
+func (g *Gateway) buildAvailableThreadRuntimesPromptSection() string {
+	clis := g.runtimeCLIs()
+	var lines []string
+	for _, c := range clis {
+		if !c.GetFound() || !c.GetEnabled() {
+			continue
+		}
+		lines = append(lines, formatRuntimeCatalogLine(c))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Available Thread Worker Runtimes (for project_dispatch_thread cli / model / effort):\n" + strings.Join(lines, "\n")
+}
+
 func coordinatorToolsPromptList(isMainChat, isGeneralChat bool) string {
 	var b strings.Builder
 	if isMainChat {
-		b.WriteString("- project_dispatch_thread: {\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"use_worktree\":false,\"wait\":false,\"wake_policy\":\"all_done\"}\n")
+		b.WriteString("- project_dispatch_thread: {\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"model\":\"...\",\"effort\":\"...\",\"use_worktree\":false,\"wait\":false,\"wake_policy\":\"all_done\"}\n")
 		b.WriteString("- project_list_threads: {}\n")
 		b.WriteString("- project_inspect_thread: {\"thread_id\":\"...\"}\n")
 		b.WriteString("- project_stop_thread: {\"thread_id\":\"...\"}\n")
@@ -469,8 +509,8 @@ func buildCoordinatorPromptForCLI(toolID string, cfg coordRunConfig) string {
 	} else if cfg.IsMainChat {
 		dispatchRule = fmt.Sprintf(
 			"Solir Project Coordinator tools ARE enabled in this session via your shell command bridge (SOLIR_COORDINATOR_TOKEN is already set in env); NEVER claim coordinator tools are missing.\n"+
-				"When the user asks to open, create, or dispatch a project thread or parallel task, ALWAYS run this shell command with --tool project_dispatch_thread instead of falling back to internal subagents (invoke_subagent), keep wait=false (never sleep or poll; Solir wakes you automatically when the thread finishes), and set use_worktree=true only when modifying code:\n"+
-				"%q coordinator-call --socket %q --project-id %q --session-id %q --tool project_dispatch_thread --input '{\"title\":\"...\",\"prompt\":\"...\",\"use_worktree\":false,\"wait\":false}'",
+				"When the user asks to open, create, or dispatch a project thread or parallel task, ALWAYS run this shell command with --tool project_dispatch_thread instead of falling back to internal subagents (invoke_subagent), customize optional \"cli\", \"model\", and \"effort\" for the task (no need to match the main chat's CLI/model), keep wait=false (never sleep or poll; Solir wakes you automatically when the thread finishes), and set use_worktree=true only when modifying code:\n"+
+				"%q coordinator-call --socket %q --project-id %q --session-id %q --tool project_dispatch_thread --input '{\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"model\":\"...\",\"use_worktree\":false,\"wait\":false}'",
 			cfg.BinaryPath,
 			cfg.SocketPath,
 			cfg.ProjectID,

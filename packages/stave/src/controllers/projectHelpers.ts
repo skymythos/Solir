@@ -96,37 +96,47 @@ export async function refreshProjectWorkspace(
   void refreshProjectKnowledge(ctx, projectId);
 }
 
+function clearSelectedProjectState(prev: StaveState): Partial<StaveState> {
+  const currentSess = prev.sessions.find((s) => s.id === prev.activeSessionId);
+  let nextSessionId = prev.activeSessionId;
+  if (currentSess?.projectId) {
+    nextSessionId = prev.sessions.find((s) => !s.archived && !s.projectId)?.id ?? "";
+  }
+  return {
+    activeProjectId: null,
+    activeSessionId: nextSessionId,
+    isStreaming: Boolean(prev.streamingBySession[nextSessionId]),
+    selectedFilePath: null,
+    selectedFileContent: null,
+    selectedFileLoading: false,
+    selectedFileError: null,
+    ...resetArtifactSelectionPatch(),
+    diffs: [],
+    files: [],
+  };
+}
+
 export async function selectProject(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"project.select">
 ): Promise<void> {
   const prev = ctx.store.getState();
   if (!intent.projectId) {
-    const currentSess = prev.sessions.find((s) => s.id === prev.activeSessionId);
-    let nextSessionId = prev.activeSessionId;
-    if (currentSess?.projectId) {
-      nextSessionId = prev.sessions.find((s) => !s.archived && !s.projectId)?.id ?? "";
-    }
-    ctx.store.setState({
-      activeProjectId: null,
-      activeSessionId: nextSessionId,
-      isStreaming: Boolean(prev.streamingBySession[nextSessionId]),
-      selectedFilePath: null,
-      selectedFileContent: null,
-      selectedFileLoading: false,
-      selectedFileError: null,
-      ...resetArtifactSelectionPatch(),
-      diffs: [],
-      files: [],
-    });
+    ctx.store.setState(clearSelectedProjectState(prev));
     return;
   }
 
   const projectId = intent.projectId;
   const targetProject = prev.projects.find((p) => p.id === projectId);
-  const cliPatch = resolveCliSelection(prev.clis, targetProject?.coordinatorCli);
   const mainSessionId = findProjectMainSessionId(prev.projects, prev.sessions, projectId);
   const nextSessionId = mainSessionId || prev.activeSessionId;
+  const mainSess = prev.sessions.find((s) => s.id === nextSessionId);
+  const cliPatch = resolveCliSelection(
+    prev.clis,
+    mainSess?.cli ?? targetProject?.coordinatorCli,
+    mainSess?.model,
+    mainSess?.effort
+  );
   ctx.store.setState({
     activeProjectId: projectId,
     activeSessionId: nextSessionId,

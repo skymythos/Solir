@@ -240,3 +240,11 @@ export function formatCompactTime(iso: string): string {
   const min = padTwo(d.getMinutes());
   return `${month}/${day} ${hour}:${min}`;
 }
+
+export function formatThreadRuntimeBadge(cli: string, model?: string, effort?: string): string {
+  const parts: string[] = [];
+  if (cli) parts.push(cli);
+  if (model) parts.push(model);
+  if (effort) parts.push(effort);
+  return parts.join(" · ");
+}
