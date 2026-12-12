@@ -1,19 +1,14 @@
 import { Loader2 } from "lucide-react";
 import type { CLIRoutingConfig, CLIRuntimeInfo, MaasProviderSummary } from "@solir/protocol";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslateFn } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { Badge } from "../ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 
-const CLI_DESCRIPTIONS: ReadonlyArray<{
-  readonly id: string;
-  readonly label: string;
-  readonly protocolHint: string;
-}> = [
-  { id: "codex", label: "OpenAI Codex CLI", protocolHint: "responses" },
-  { id: "claude", label: "Claude Code CLI", protocolHint: "messages" },
-  { id: "pi", label: "Pi Agent Runtime", protocolHint: "all protocols" },
-  { id: "dsh", label: "DeepSeek Harness (dsh)", protocolHint: "DeepSeek" },
+const ASSISTANT_SPECS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
+  { id: "codex", label: "Codex" },
+  { id: "claude", label: "Claude Code" },
+  { id: "pi", label: "Pi" },
+  { id: "dsh", label: "DeepSeek" },
 ];
 
 const FIRST_ASSIGNED = "__first__";
@@ -29,6 +24,30 @@ function resolveActiveProvider(
 function normalizeAssignedModelChoice(next: string): string {
   if (next === FIRST_ASSIGNED) return "";
   return next;
+}
+
+function resolveInstallSubtitle(
+  installed: boolean,
+  activeProv: MaasProviderSummary | undefined,
+  assignedCount: number,
+  t: TranslateFn
+): string {
+  let base = t("maas.notInstalled");
+  if (installed) base = t("maas.installed");
+  if (!activeProv) return base;
+  return `${base} · ${assignedCount} ${t("maas.assignedCount")}`;
+}
+
+function resolveRouteSelection(next: string): { mode: "maas" | "native"; providerId?: string } {
+  if (next.startsWith("maas:")) {
+    return { mode: "maas", providerId: next.slice(5) };
+  }
+  return { mode: "native", providerId: undefined };
+}
+
+function resolveModeValue(activeProv: MaasProviderSummary | undefined): string {
+  if (activeProv) return `maas:${activeProv.id}`;
+  return "native";
 }
 
 function DefaultModelSelect(props: {
@@ -56,7 +75,7 @@ function DefaultModelSelect(props: {
         });
       }}
     >
-      <SelectTrigger aria-label={`${cliLabel} default model`} className="h-8 text-xs">
+      <SelectTrigger aria-label={`${cliLabel} default model`} className="h-8 w-40 text-xs">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -73,69 +92,8 @@ function DefaultModelSelect(props: {
   );
 }
 
-function resolveInstallLabel(installed: boolean, t: ReturnType<typeof useI18n>["t"]): string {
-  if (installed) return t("maas.installed");
-  return t("maas.notInstalled");
-}
-
-function resolveModeLabel(
-  activeProv: MaasProviderSummary | undefined,
-  t: ReturnType<typeof useI18n>["t"]
-): string {
-  if (activeProv) return `${t("maas.modeMaasPrefix")} · ${activeProv.name}`;
-  return t("maas.modeNative");
-}
-
-function resolveRouteSelection(next: string): { mode: "maas" | "native"; providerId?: string } {
-  if (next.startsWith("maas:")) {
-    return { mode: "maas", providerId: next.slice(5) };
-  }
-  return { mode: "native", providerId: undefined };
-}
-
-function resolveModeValue(activeProv: MaasProviderSummary | undefined): string {
-  if (activeProv) return `maas:${activeProv.id}`;
-  return "native";
-}
-
-function CliRoutingCardHeader(props: {
-  readonly meta: (typeof CLI_DESCRIPTIONS)[number];
-  readonly installed: boolean;
-  readonly activeProv: MaasProviderSummary | undefined;
-  readonly assignedCount: number;
-  readonly switching: boolean;
-}) {
-  const { t } = useI18n();
-  const { meta, installed, activeProv, assignedCount, switching } = props;
-  const installText = resolveInstallLabel(installed, t);
-  const modeLabel = resolveModeLabel(activeProv, t);
-
-  return (
-    <div className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate text-xs font-semibold text-foreground">{meta.label}</span>
-          <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-            {meta.protocolHint}
-          </Badge>
-          {switching ? <Loader2 className="size-3 animate-spin text-primary" /> : null}
-        </div>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span>{installText}</span>
-          {activeProv ? (
-            <span>
-              · {assignedCount} {t("maas.assignedCount")}
-            </span>
-          ) : null}
-        </div>
-      </div>
-      <Badge variant={activeProv ? "default" : "secondary"}>{modeLabel}</Badge>
-    </div>
-  );
-}
-
-function CliRoutingCard(props: {
-  readonly meta: (typeof CLI_DESCRIPTIONS)[number];
+function AssistantRoutingRow(props: {
+  readonly meta: (typeof ASSISTANT_SPECS)[number];
   readonly cliInfo: CLIRuntimeInfo | undefined;
   readonly cfg: CLIRoutingConfig | undefined;
   readonly providers: readonly MaasProviderSummary[];
@@ -148,18 +106,24 @@ function CliRoutingCard(props: {
   const assignedModels = activeProv?.cliAssignments[meta.id] ?? [];
   const modeVal = resolveModeValue(activeProv);
   const switching = busyAction === `routing:${meta.id}`;
+  const subtitle = resolveInstallSubtitle(
+    Boolean(cliInfo?.found),
+    activeProv,
+    assignedModels.length,
+    t
+  );
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-border bg-card p-3.5">
-      <CliRoutingCardHeader
-        meta={meta}
-        installed={Boolean(cliInfo?.found)}
-        activeProv={activeProv}
-        assignedCount={assignedModels.length}
-        switching={switching}
-      />
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="truncate text-[13px] font-medium text-foreground">{meta.label}</span>
+          {switching && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
+        </div>
+        <div className="mt-0.5 text-xs text-muted-foreground">{subtitle}</div>
+      </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Select
           value={modeVal}
           disabled={busyAction !== null}
@@ -173,7 +137,7 @@ function CliRoutingCard(props: {
             });
           }}
         >
-          <SelectTrigger aria-label={`${meta.label} routing mode`} className="h-8 text-xs">
+          <SelectTrigger aria-label={`${meta.label} routing mode`} className="h-8 w-40 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -182,13 +146,13 @@ function CliRoutingCard(props: {
               .filter((p) => p.enabled)
               .map((p) => (
                 <SelectItem key={p.id} value={`maas:${p.id}`}>
-                  {t("maas.modeMaasPrefix")} · {p.name}
+                  {p.name}
                 </SelectItem>
               ))}
           </SelectContent>
         </Select>
 
-        {activeProv ? (
+        {activeProv && (
           <DefaultModelSelect
             cliId={meta.id}
             cliLabel={meta.label}
@@ -196,7 +160,7 @@ function CliRoutingCard(props: {
             assignedModels={assignedModels}
             defaultModel={cfg?.defaultModel ?? ""}
           />
-        ) : null}
+        )}
       </div>
     </div>
   );
@@ -209,10 +173,10 @@ export function MaasCliRoutingCards() {
 
   return (
     <section className="space-y-2.5">
-      <div className="text-xs font-semibold text-foreground">{t("maas.routingTitle")}</div>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {CLI_DESCRIPTIONS.map((meta) => (
-          <CliRoutingCard
+      <h3 className="text-[13px] font-semibold text-foreground">{t("maas.routingTitle")}</h3>
+      <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
+        {ASSISTANT_SPECS.map((meta) => (
+          <AssistantRoutingRow
             key={meta.id}
             meta={meta}
             cliInfo={clis.find((c) => c.id === meta.id)}

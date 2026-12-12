@@ -157,7 +157,7 @@ export function MaasGatewayForm(props: {
   return (
     <form
       onSubmit={handleSubmit}
-      className="space-y-3.5 rounded-xl border border-border bg-card p-4"
+      className="space-y-3.5 rounded-2xl border border-border/75 bg-card/85 p-4"
     >
       <GatewayFormHeader isEditing={isEditing} onCancelEdit={onCancelEdit} />
       {!isEditing && <ConnectorPresetPicker activeId={connectorType} onPick={handlePickPreset} />}

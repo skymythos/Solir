@@ -149,7 +149,7 @@ describe("P0 UI Capability Gating, MaaS Secret Custody & Honest Sandbox Posture"
 
     const keyInput = view.getByPlaceholderText("sk-...");
     fireEvent.change(keyInput, { target: { value: "sk-ui-keychain-only-999" } });
-    const submitBtn = view.getByRole("button", { name: /Save & Load Models/i });
+    const submitBtn = view.getByRole("button", { name: /Save & Connect/i });
     fireEvent.click(submitBtn);
 
     await waitFor(() => {

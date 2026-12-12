@@ -16,7 +16,7 @@ const THEME_BUTTONS: ReadonlyArray<{ readonly id: ThemePreference; readonly key:
 ];
 
 const LOCALE_BUTTONS: ReadonlyArray<{ readonly id: LocalePreference; readonly key: MessageKey }> = [
-  { id: "system", key: "theme.followSystem" },
+  { id: "system", key: "theme.system" },
   { id: "en-US", key: "settings.langEn" },
   { id: "zh-CN", key: "settings.langZh" },
 ];
@@ -166,6 +166,11 @@ export function IsolationSettingsSection() {
   );
 }
 
+function formatConnectionMode(byoRelayUrl: string, t: TranslateFn): string {
+  if (byoRelayUrl.trim()) return t("p2p.enabled");
+  return t("p2p.none");
+}
+
 export function P2PSettingsSection() {
   const { t } = useI18n();
   const p2p = useSlice((s) => s.p2p);
@@ -179,11 +184,11 @@ export function P2PSettingsSection() {
         <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85 text-[13px]">
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <span className="text-muted-foreground">{t("p2p.transport")}</span>
-            <span className="text-foreground">{p2p.transport}</span>
+            <span className="text-foreground">{formatConnectionMode(p2p.byoRelayUrl, t)}</span>
           </div>
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <span className="text-muted-foreground">{t("p2p.handshake")}</span>
-            <span className="text-foreground">{p2p.pqcHandshake}</span>
+            <span className="text-foreground">{t("p2p.encrypted")}</span>
           </div>
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <span className="text-muted-foreground">{t("settings.selfHostedRelay")}</span>

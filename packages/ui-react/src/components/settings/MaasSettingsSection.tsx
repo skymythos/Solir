@@ -15,8 +15,10 @@ export function MaasSettingsSection() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h2 className="font-sans text-base font-semibold text-foreground">{t("maas.title")}</h2>
-        <p className="text-xs text-muted-foreground">{t("maas.subtitle")}</p>
+        <h2 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+          {t("maas.title")}
+        </h2>
+        <p className="text-[13px] text-muted-foreground">{t("maas.subtitle")}</p>
       </div>
 
       <MaasCliRoutingCards />
@@ -25,7 +27,7 @@ export function MaasSettingsSection() {
         selectedId={activeProvider?.id ?? ""}
         onSelectId={setSelectedId}
       />
-      {activeProvider ? <MaasModelMatrix provider={activeProvider} /> : null}
+      {activeProvider && <MaasModelMatrix provider={activeProvider} />}
     </div>
   );
 }
