@@ -346,3 +346,48 @@ func TestRunSandboxedToolEnforcesReadOnlyRouterForMainChat(t *testing.T) {
 		t.Fatalf("expected child thread to keep AccessReadWrite grant for %q, got %+v", repoDir, driver.spec.Grants)
 	}
 }
+
+func TestBuildRecentSessionHistoryContextExcludesCurrentRunAndPreservesOrder(t *testing.T) {
+	solirHome := t.TempDir()
+	sessions, err := sessionlog.Open(solirHome)
+	if err != nil {
+		t.Fatalf("sessionlog.Open: %v", err)
+	}
+	authMgr, err := auth.Open(solirHome)
+	if err != nil {
+		t.Fatalf("auth.Open: %v", err)
+	}
+	gw, err := NewGateway(GatewayConfig{
+		SolirHome: solirHome,
+		UserHome:  solirHome,
+		Auth:      authMgr,
+		Bus:       bus.NewEventBus(16),
+		Sessions:  sessions,
+	})
+	if err != nil {
+		t.Fatalf("NewGateway: %v", err)
+	}
+	defer func() { _ = gw.Close() }()
+
+	sid := "sess-history-1"
+	for _, item := range []sessionlog.AppendInput{
+		{SessionID: sid, CLI: "claude", Type: "chat.prompt", BlockID: "blk-u-r1", BlockKind: sessionlog.BlockText, Payload: map[string]string{"role": "user", "content": "first question"}},
+		{SessionID: sid, CLI: "claude", Type: "item.completed", BlockID: "blk-a-r1", BlockKind: sessionlog.BlockText, Payload: map[string]string{"content": "first answer"}},
+		{SessionID: sid, CLI: "claude", Type: "chat.prompt", BlockID: "blk-u-r2", BlockKind: sessionlog.BlockText, Payload: map[string]string{"role": "user", "content": "second follow-up"}},
+	} {
+		if _, _, appendErr := sessions.Append(item); appendErr != nil {
+			t.Fatalf("sessions.Append(%s): %v", item.BlockID, appendErr)
+		}
+	}
+
+	got := gw.buildRecentSessionHistoryContext(sid, "r2")
+	if !strings.Contains(got, "User:\nfirst question") || !strings.Contains(got, "Assistant:\nfirst answer") {
+		t.Fatalf("expected prior turns in history context, got %q", got)
+	}
+	if strings.Contains(got, "second follow-up") {
+		t.Fatalf("expected current run prompt blk-u-r2 to be excluded, got %q", got)
+	}
+	if strings.Index(got, "first question") > strings.Index(got, "first answer") {
+		t.Fatalf("expected chronological turn order, got %q", got)
+	}
+}

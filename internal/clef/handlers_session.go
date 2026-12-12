@@ -28,9 +28,12 @@ import (
 )
 
 const (
-	maxAttachmentUploadBytes = 10 * 1024 * 1024
-	defaultLoadBlocksLimit   = 50
-	maxLoadBlocksLimit       = 200
+	maxAttachmentUploadBytes    = 10 * 1024 * 1024
+	defaultLoadBlocksLimit      = 50
+	maxLoadBlocksLimit          = 200
+	maxSessionHistoryMessages   = 8
+	maxSessionHistoryEntryChars = 1500
+	maxSessionHistoryTotalChars = 8000
 )
 
 func (g *Gateway) registerAllHandlers() {
@@ -1003,7 +1006,11 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		}, nil
 	}
 	snap := g.cfg.Policy.Snapshot()
-	fullPrompt := prependNonClaudePromptContext(toolID, appendAttachmentsToPrompt(prompt, attachments), coordCfg.SystemPrompt, skillPrompt)
+	userPrompt := appendAttachmentsToPrompt(prompt, attachments)
+	if history := g.buildRecentSessionHistoryContext(sessionID, runID); history != "" {
+		userPrompt = history + "\n\n[Current User Request]\n" + userPrompt
+	}
+	fullPrompt := prependNonClaudePromptContext(toolID, userPrompt, coordCfg.SystemPrompt, skillPrompt)
 	args := append(append([]string(nil), prep.CLIArgs...), buildToolPromptArgs(toolID, fullPrompt, sendReq.GetModel(), sendReq.GetEffort(), attachments)...)
 	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, g.RuntimeSecrets(), mountedEnv)
 	if coordCfg.Token != "" {
@@ -1334,6 +1341,83 @@ func prependNonClaudePromptContext(toolID, prompt, coordPrompt, skillPrompt stri
 	}
 	parts = append(parts, prompt)
 	return strings.Join(parts, "\n\n")
+}
+
+func truncateHistoryEntry(raw string, maxRunes int) string {
+	trimmed := strings.TrimSpace(raw)
+	runes := []rune(trimmed)
+	if len(runes) <= maxRunes {
+		return trimmed
+	}
+	return string(runes[:maxRunes]) + "..."
+}
+
+func formatSessionHistoryEntry(ev sessionlog.EventEnvelope, currentBlockID, fallbackTool string) (string, bool) {
+	if ev.BlockID == currentBlockID || ev.BlockKind != sessionlog.BlockText {
+		return "", false
+	}
+	blk, ok := envelopeToStreamBlock(ev, fallbackTool)
+	if !ok {
+		return "", false
+	}
+	roleLabel := ""
+	switch blk.GetRole() {
+	case clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER:
+		roleLabel = "User"
+	case clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT:
+		roleLabel = "Assistant"
+	default:
+		return "", false
+	}
+	content := truncateHistoryEntry(blk.GetContent(), maxSessionHistoryEntryChars)
+	if content == "" {
+		return "", false
+	}
+	return fmt.Sprintf("%s:\n%s", roleLabel, content), true
+}
+
+func trimHistoryEntriesToBudget(entries []string) []string {
+	if len(entries) > maxSessionHistoryMessages {
+		entries = entries[len(entries)-maxSessionHistoryMessages:]
+	}
+	total := 0
+	start := len(entries)
+	for i := len(entries) - 1; i >= 0; i-- {
+		nextTotal := total + len(entries[i])
+		if total > 0 && nextTotal > maxSessionHistoryTotalChars {
+			break
+		}
+		total = nextTotal
+		start = i
+	}
+	return entries[start:]
+}
+
+func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID string) string {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" || g.cfg.Sessions == nil {
+		return ""
+	}
+	events, err := g.cfg.Sessions.Replay(sid, 0)
+	if err != nil || len(events) == 0 {
+		return ""
+	}
+	currentBlockID := "blk-u-" + currentRunID
+	fallbackTool := g.sessionToolFallback(sid)
+	entries := make([]string, 0, len(events))
+	for _, ev := range events {
+		if formatted, ok := formatSessionHistoryEntry(ev, currentBlockID, fallbackTool); ok {
+			entries = append(entries, formatted)
+		}
+	}
+	if len(entries) == 0 {
+		return ""
+	}
+	kept := trimHistoryEntriesToBudget(entries)
+	if len(kept) == 0 {
+		return ""
+	}
+	return "[Recent Conversation History in This Session]\n" + strings.Join(kept, "\n\n")
 }
 
 func (g *Gateway) mergeMountedMCPConfigs(

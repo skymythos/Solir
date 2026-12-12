@@ -837,3 +837,135 @@ func TestCoordinatorAdaptiveCLIDelegationAndModelRouting(t *testing.T) {
 		t.Fatalf("expected persisted codex model/effort after reload, got %+v", reloadedCodex)
 	}
 }
+
+func setupThreadReuseGatewayTest(t *testing.T) (*Gateway, net.Conn, *clefpb.Project, string, *http.Client, coordRunConfig) {
+	t.Helper()
+	tmp := t.TempDir()
+	solirHome := filepath.Join(tmp, "solir")
+	userHome := filepath.Join(tmp, "user")
+	repoDir := filepath.Join(userHome, "repo")
+	initGatewayGitRepo(t, repoDir)
+
+	gw := openTestProjectGateway(t, solirHome, userHome)
+	t.Cleanup(func() {
+		if err := gw.Close(); err != nil {
+			t.Logf("gw close: %v", err)
+		}
+	})
+	gw.toolExecHook = func(_ context.Context, _ string, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		return parsedCLIOutput{Text: "done: " + prompt}, nil
+	}
+
+	serverPipe, clientPipe := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		_ = gw.ServeStream(ctx, serverPipe, PeerContext{Transport: "unix-socket"})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = clientPipe.Close()
+		_ = serverPipe.Close()
+		<-serveDone
+	})
+
+	var proj clefpb.Project
+	callGatewayTestRPC(t, clientPipe, "reuse-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
+		Name: "ReuseProj", Dir: repoDir, CoordinatorTool: "claude",
+	}, &proj)
+	mainID := proj.GetMainSessionId()
+	coordCfg, _, err := gw.prepareCoordinatorForRun(mainID)
+	if err != nil {
+		t.Fatalf("prepareCoordinatorForRun: %v", err)
+	}
+	client := newUnixCoordClient(coordCfg.SocketPath)
+	t.Cleanup(client.CloseIdleConnections)
+	return gw, clientPipe, &proj, mainID, client, coordCfg
+}
+
+func TestCoordinatorDispatchReusesExistingThreadAndInjectsThreadRoster(t *testing.T) {
+	gw, _, proj, mainID, client, coordCfg := setupThreadReuseGatewayTest(t)
+
+	initial := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"title":        "Architecture Audit",
+		"prompt":       "analyze overall architecture",
+		"use_worktree": false,
+		"wait":         true,
+	})
+	initialID, _ := initial["thread_id"].(string)
+	if initialID == "" || initial["status"] != "done" {
+		t.Fatalf("unexpected initial dispatch output: %+v", initial)
+	}
+
+	nextCfg, _, err := gw.prepareCoordinatorForRun(mainID)
+	if err != nil {
+		t.Fatalf("prepareCoordinatorForRun after thread: %v", err)
+	}
+	if !strings.Contains(nextCfg.SystemPrompt, "Existing Project Threads") ||
+		!strings.Contains(nextCfg.SystemPrompt, initialID) ||
+		!strings.Contains(nextCfg.SystemPrompt, "Architecture Audit") {
+		t.Fatalf("expected Existing Project Threads roster in main prompt, got: %s", nextCfg.SystemPrompt)
+	}
+
+	followup := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"thread_id":    initialID,
+		"prompt":       "continue inspecting data layer",
+		"use_worktree": false,
+		"wait":         true,
+	})
+	if followup["thread_id"] != initialID || followup["status"] != "done" {
+		t.Fatalf("expected follow-up to reuse %s, got %+v", initialID, followup)
+	}
+	if threads := gw.collectSessionThreads(context.Background(), proj.GetId()); len(threads) != 1 {
+		t.Fatalf("expected exactly 1 child thread after reuse, got %d", len(threads))
+	}
+	events, err := gw.cfg.Sessions.Replay(initialID, 0)
+	if err != nil {
+		t.Fatalf("Replay(%s): %v", initialID, err)
+	}
+	var joined strings.Builder
+	for _, ev := range events {
+		joined.Write(ev.Payload)
+	}
+	if !strings.Contains(joined.String(), "analyze overall architecture") || !strings.Contains(joined.String(), "continue inspecting data layer") {
+		t.Fatalf("expected both prompts recorded in reused thread %s, got %s", initialID, joined.String())
+	}
+
+	if _, err := callCoordToolDirect(client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"thread_id":    initialID,
+		"prompt":       "edit code in readonly thread",
+		"use_worktree": true,
+		"wait":         true,
+	}); err == nil {
+		t.Fatalf("expected worktree escalation into read-only thread to fail closed")
+	}
+	if _, err := callCoordToolDirect(client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"thread_id": mainID,
+		"prompt":    "dispatch into main",
+		"wait":      true,
+	}); err == nil {
+		t.Fatalf("expected dispatching into main coordinator session to fail closed")
+	}
+
+	wt := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"title":        "Fix Auth",
+		"prompt":       "implement auth fix",
+		"use_worktree": true,
+		"wait":         true,
+	})
+	wtID, _ := wt["thread_id"].(string)
+	wtBranch, _ := wt["branch"].(string)
+	if wtID == "" || wtBranch == "" {
+		t.Fatalf("expected worktree thread and branch, got %+v", wt)
+	}
+	wtFollowup := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
+		"thread_id":    wtID,
+		"prompt":       "add unit tests on same branch",
+		"use_worktree": true,
+		"wait":         true,
+	})
+	if wtFollowup["thread_id"] != wtID || wtFollowup["branch"] != wtBranch || wtFollowup["status"] != "done" {
+		t.Fatalf("expected worktree follow-up to reuse %s on branch %s, got %+v", wtID, wtBranch, wtFollowup)
+	}
+}
