@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { Capabilities } from "@solir/native-spec";
 import { DEFAULT_PINNED_DESTINATIONS } from "./adeModes";
+import { INITIAL_EXTENSIBILITY_STATE } from "./extensibilityState";
 import { INITIAL_ORCHESTRATION_STATE } from "./orchestrationState";
 import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
 
@@ -57,6 +58,7 @@ export {
   touchLruOrder,
   type SessionHydrationPatch,
 } from "./sessionHydration";
+export { INITIAL_EXTENSIBILITY_STATE, type StaveExtensibilityState } from "./extensibilityState";
 export {
   buildWorktreeRecoveryNotice,
   clearUnreadEntry,
@@ -245,6 +247,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     connectorRemoteHasMore: false,
     connectorRemoteError: null,
     ...INITIAL_ORCHESTRATION_STATE,
+    ...INITIAL_EXTENSIBILITY_STATE,
   };
 }
 

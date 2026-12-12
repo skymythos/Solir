@@ -76,6 +76,18 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_GET:        TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_TRUST_LEDGER_LIST:            TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_AUDIT_RECEIPTS_LIST:          TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_HOOKS_LIST:                   TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_AUTOMATIONS_RUN_HISTORY:      TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_PLUGINS_LIST:                 TrustPairedDevice,
+
+	clefpb.ClefOp_CLEF_OP_HOOKS_RELOAD:                 TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_HOOKS_TEST:                   TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_PLUGINS_INSTALL:              TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_PLUGINS_UPDATE:               TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_PLUGINS_TOGGLE:               TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_PLUGINS_REMOVE:               TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW:        TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY:          TrustLocalHostOnly,
 
 	clefpb.ClefOp_CLEF_OP_CONNECTOR_PAIR_EXCHANGE:    TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONNECTOR_UNPAIR:           TrustLocalHostOnly,

@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/automations"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
@@ -154,15 +155,28 @@ func (g *Gateway) upsertAutomationInternal(in *clefpb.Automation) (*clefpb.Autom
 	if existing := g.automations[id]; existing != nil && lastRunAt == "" {
 		lastRunAt = existing.GetLastRunAt()
 	}
+	maxConc := in.GetMaxConcurrency()
+	if maxConc <= 0 {
+		maxConc = 1
+	}
+	wakeSettle := in.GetWakeSettleSec()
+	if wakeSettle < 0 {
+		wakeSettle = 0
+	}
 	next := &clefpb.Automation{
-		Id:        id,
-		Name:      name,
-		ProjectId: projectID,
-		ToolId:    fallbackStr(in.GetToolId(), "claude"),
-		Prompt:    prompt,
-		Schedule:  fallbackStr(in.GetSchedule(), "manual"),
-		Enabled:   in.GetEnabled(),
-		LastRunAt: lastRunAt,
+		Id:             id,
+		Name:           name,
+		ProjectId:      projectID,
+		ToolId:         fallbackStr(in.GetToolId(), "claude"),
+		Prompt:         prompt,
+		Schedule:       fallbackStr(in.GetSchedule(), "manual"),
+		Enabled:        in.GetEnabled(),
+		LastRunAt:      lastRunAt,
+		TriggerKind:    fallbackStr(in.GetTriggerKind(), "manual"),
+		PrecheckCmd:    strings.TrimSpace(in.GetPrecheckCmd()),
+		MaxConcurrency: maxConc,
+		WakeSettleSec:  wakeSettle,
+		TriggerFilter:  strings.TrimSpace(in.GetTriggerFilter()),
 	}
 	g.automations[id] = next
 	g.stateMu.Unlock()
@@ -208,6 +222,26 @@ func (g *Gateway) runAutomationInternal(ctx context.Context, automationID string
 		return nil, fmt.Errorf("automation %q not found", id)
 	}
 
+	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
+	if g.autoScheduler != nil {
+		workDir := g.resolveProjectDir(auto.GetProjectId())
+		allowed, runRec := g.autoScheduler.EvaluateRunGate(ctx, automations.PrecheckRequest{
+			RunID:          runID,
+			AutomationID:   id,
+			TriggerKind:    fallbackStr(auto.GetTriggerKind(), "manual"),
+			WorkDir:        workDir,
+			PrecheckCmd:    auto.GetPrecheckCmd(),
+			MaxConcurrency: int(auto.GetMaxConcurrency()),
+			WakeSettleSec:  int(auto.GetWakeSettleSec()),
+			ForceManual:    true,
+		})
+		if !allowed {
+			g.publishAutomationRunSync(runRec)
+			return &clefpb.TurnEvent{RunId: runID}, nil
+		}
+		g.publishAutomationRunSync(runRec)
+	}
+
 	toolID := fallbackStr(auto.GetToolId(), "claude")
 	sess, err := g.createSessionInternal(ctx, &clefpb.CreateSessionRequest{
 		Title:     "[Auto] " + auto.GetName(),
@@ -215,6 +249,9 @@ func (g *Gateway) runAutomationInternal(ctx context.Context, automationID string
 		ToolId:    toolID,
 	})
 	if err != nil {
+		if g.autoScheduler != nil {
+			g.autoScheduler.ReleaseSlot(id)
+		}
 		return nil, err
 	}
 
@@ -229,7 +266,6 @@ func (g *Gateway) runAutomationInternal(ctx context.Context, automationID string
 	g.savePersistedState()
 	g.publishAutomationsSync()
 
-	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 	g.recordDispatchedUserPrompt(sess.GetId(), runID, toolID, auto.GetPrompt())
 	sendReq := &clefpb.SendPromptRequest{
 		SessionId: sess.GetId(),
@@ -239,6 +275,9 @@ func (g *Gateway) runAutomationInternal(ctx context.Context, automationID string
 	}
 	g.setSessionRunStatus(sess.GetId(), "running")
 	g.asyncWG.Go(func() {
+		if g.autoScheduler != nil {
+			defer g.autoScheduler.ReleaseSlot(id)
+		}
 		runCtx := g.baseCtx
 		if submitErr := g.cfg.Loop.Submit(runCtx, sess.GetId(), func(turnCtx context.Context) error {
 			return g.executeAgentTurn(turnCtx, nil, sess.GetId(), runID, toolID, auto.GetPrompt(), sendReq)

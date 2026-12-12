@@ -1,0 +1,104 @@
+import type { ConfigImportSourceName } from "@solir/protocol";
+import type { ExtensibilityAppIntent } from "./extensibilityTypes";
+import {
+  failExternalField as fail,
+  optStr,
+  reqBool,
+  reqStr,
+  reqStrArray,
+  type RawIntentObject as Obj,
+} from "./externalFields";
+
+const CONFIG_IMPORT_SOURCES: ReadonlySet<string> = new Set<ConfigImportSourceName>([
+  "claude",
+  "codex",
+]);
+
+export type ExtensibilityIntentKind = ExtensibilityAppIntent["kind"];
+
+function optNum(o: Obj, field: string, kind: string): number | undefined {
+  const v = o[field];
+  if (v === undefined) return undefined;
+  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
+  return v;
+}
+
+function optImportSources(
+  o: Obj,
+  field: string,
+  kind: string
+): readonly ConfigImportSourceName[] | undefined {
+  const v = o[field];
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v)) fail(kind, field);
+  const out: ConfigImportSourceName[] = [];
+  for (const item of v) {
+    if (typeof item !== "string" || !CONFIG_IMPORT_SOURCES.has(item)) fail(kind, field);
+    out.push(item as ConfigImportSourceName);
+  }
+  return out;
+}
+
+function parseSignedPluginFields(o: Obj, kind: string) {
+  return {
+    pluginId: reqStr(o, "pluginId", kind),
+    consentFingerprint: reqStr(o, "consentFingerprint", kind),
+    manifestJson: optStr(o, "manifestJson", kind),
+    ed25519SigHex: optStr(o, "ed25519SigHex", kind),
+    mlDsa87SigHex: optStr(o, "mlDsa87SigHex", kind),
+    ed25519PubHex: optStr(o, "ed25519PubHex", kind),
+    mlDsa87PubHex: optStr(o, "mlDsa87PubHex", kind),
+  };
+}
+
+export const EXTERNAL_EXTENSIBILITY_PARSERS: Readonly<
+  Record<ExtensibilityIntentKind, (o: Obj) => ExtensibilityAppIntent>
+> = {
+  "hooks.refresh": (o) => ({
+    kind: "hooks.refresh",
+    projectId: optStr(o, "projectId", "hooks.refresh"),
+  }),
+  "hooks.reload": (o) => ({
+    kind: "hooks.reload",
+    projectId: optStr(o, "projectId", "hooks.reload"),
+  }),
+  "hooks.test": (o) => ({
+    kind: "hooks.test",
+    hookId: reqStr(o, "hookId", "hooks.test"),
+    projectId: optStr(o, "projectId", "hooks.test"),
+    sampleInputJson: optStr(o, "sampleInputJson", "hooks.test"),
+  }),
+  "automation.refreshHistory": (o) => ({
+    kind: "automation.refreshHistory",
+    automationId: optStr(o, "automationId", "automation.refreshHistory"),
+    limit: optNum(o, "limit", "automation.refreshHistory"),
+  }),
+  "plugins.refresh": () => ({ kind: "plugins.refresh" }),
+  "plugins.install": (o) => ({
+    kind: "plugins.install",
+    ...parseSignedPluginFields(o, "plugins.install"),
+  }),
+  "plugins.update": (o) => ({
+    kind: "plugins.update",
+    ...parseSignedPluginFields(o, "plugins.update"),
+    reconsentApproved: reqBool(o, "reconsentApproved", "plugins.update"),
+  }),
+  "plugins.toggle": (o) => ({
+    kind: "plugins.toggle",
+    pluginId: reqStr(o, "pluginId", "plugins.toggle"),
+    enabled: reqBool(o, "enabled", "plugins.toggle"),
+  }),
+  "plugins.remove": (o) => ({
+    kind: "plugins.remove",
+    pluginId: reqStr(o, "pluginId", "plugins.remove"),
+  }),
+  "configImport.preview": (o) => ({
+    kind: "configImport.preview",
+    sources: optImportSources(o, "sources", "configImport.preview"),
+  }),
+  "configImport.apply": (o) => ({
+    kind: "configImport.apply",
+    candidateIds: reqStrArray(o, "candidateIds", "configImport.apply"),
+    targetProjectId: optStr(o, "targetProjectId", "configImport.apply"),
+  }),
+};

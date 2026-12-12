@@ -130,6 +130,14 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		clefpb.ClefOp_CLEF_OP_TRUST_LEDGER_SET,
 		clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY,
 		clefpb.ClefOp_CLEF_OP_GUARDIAN_OVERRIDE,
+		clefpb.ClefOp_CLEF_OP_HOOKS_RELOAD,
+		clefpb.ClefOp_CLEF_OP_HOOKS_TEST,
+		clefpb.ClefOp_CLEF_OP_PLUGINS_INSTALL,
+		clefpb.ClefOp_CLEF_OP_PLUGINS_UPDATE,
+		clefpb.ClefOp_CLEF_OP_PLUGINS_TOGGLE,
+		clefpb.ClefOp_CLEF_OP_PLUGINS_REMOVE,
+		clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW,
+		clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY,
 	} {
 		if code, _, _, ok := AuthorizeOp(mobilePeer, localOnlyOp); ok || code != clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED {
 			t.Fatalf("expected paired mobile to be denied on %s, got ok=%v code=%v", localOnlyOp.String(), ok, code)

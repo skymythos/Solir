@@ -1,43 +1,53 @@
+import { useState } from "react";
 import type { AutomationSummary, WorkspaceProject } from "@solir/protocol";
-import { Clock, Pencil, Play, Plus, Sparkles, Trash2, Workflow } from "lucide-react";
+import { History, Pencil, Play, Plus, Sparkles, Trash2, Workflow } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { CliBrandIcon, resolveCliDisplayName } from "../CliBrandIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ScrollArea, Switch } from "../ui/primitives";
+import {
+  AutomationCardMeta,
+  AutomationRunHistoryDrawer,
+  normalizeTriggerKind,
+} from "./AutomationRunHistoryDrawer";
 
-function resolveProjectLabel(
-  projectId: string | undefined,
-  projects: readonly WorkspaceProject[],
-  workspaceLabel: string
-): string {
-  if (!projectId) return workspaceLabel;
-  return projects.find((p) => p.id === projectId)?.name ?? projectId;
+function resolveEnabledBadge(enabled: boolean): {
+  readonly variant: "ok" | "outline";
+  readonly key: "automation.enabledLabel" | "automation.disabledLabel";
+} {
+  if (enabled) return { variant: "ok", key: "automation.enabledLabel" };
+  return { variant: "outline", key: "automation.disabledLabel" };
 }
 
-function resolveEnabledVariant(enabled: boolean): "ok" | "outline" {
-  if (enabled) return "ok";
-  return "outline";
+function resolveHistoryVariant(open: boolean): "secondary" | "ghost" {
+  if (open) return "secondary";
+  return "ghost";
 }
 
-function resolveEnabledLabelKey(
-  enabled: boolean
-): "automation.enabledLabel" | "automation.disabledLabel" {
-  if (enabled) return "automation.enabledLabel";
-  return "automation.disabledLabel";
-}
-
-function AutomationCardActions({ item }: { readonly item: AutomationSummary }) {
+function AutomationCardFooter(props: {
+  readonly item: AutomationSummary;
+  readonly historyOpen: boolean;
+  readonly onToggleHistory: (automationId: string) => void;
+}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-
+  const { item, historyOpen, onToggleHistory } = props;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
       <span className="font-mono text-[10.5px] text-muted-foreground">
         {t("automation.lastRunPrefix")} {item.lastRunAt ?? t("automation.neverRun")}
       </span>
       <div className="flex items-center gap-1">
+        <Button
+          size="sm"
+          variant={resolveHistoryVariant(historyOpen)}
+          aria-pressed={historyOpen}
+          onClick={() => onToggleHistory(item.id)}
+        >
+          <History className="size-3.5" />
+          <span>{t("automation.historyToggle")}</span>
+        </Button>
         <Button
           size="sm"
           variant="default"
@@ -51,11 +61,7 @@ function AutomationCardActions({ item }: { readonly item: AutomationSummary }) {
           variant="ghost"
           aria-label={t("automation.editAction")}
           onClick={() =>
-            void dispatch({
-              kind: "ui.setAutomationEditor",
-              open: true,
-              automationId: item.id,
-            })
+            void dispatch({ kind: "ui.setAutomationEditor", open: true, automationId: item.id })
           }
         >
           <Pencil className="size-3.5" />
@@ -73,22 +79,18 @@ function AutomationCardActions({ item }: { readonly item: AutomationSummary }) {
   );
 }
 
-function AutomationCard({
-  item,
-  projects,
-}: {
+function AutomationCard(props: {
   readonly item: AutomationSummary;
   readonly projects: readonly WorkspaceProject[];
+  readonly historyOpen: boolean;
+  readonly onToggleHistory: (automationId: string) => void;
 }) {
+  const { item, projects, historyOpen, onToggleHistory } = props;
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const projectLabel = resolveProjectLabel(
-    item.projectId,
-    projects,
-    t("automation.workspaceScope")
-  );
+  const enabledBadge = resolveEnabledBadge(item.enabled);
 
-  const toggleEnabled = (nextEnabled: boolean) => {
+  const toggleEnabled = (enabled: boolean) =>
     void dispatch({
       kind: "automation.upsert",
       id: item.id,
@@ -97,9 +99,13 @@ function AutomationCard({
       toolId: item.toolId,
       prompt: item.prompt,
       schedule: item.schedule,
-      enabled: nextEnabled,
+      enabled,
+      triggerKind: normalizeTriggerKind(item.triggerKind),
+      precheckCmd: item.precheckCmd,
+      maxConcurrency: item.maxConcurrency,
+      wakeSettleSec: item.wakeSettleSec,
+      triggerFilter: item.triggerFilter,
     });
-  };
 
   return (
     <div
@@ -115,48 +121,34 @@ function AutomationCard({
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Badge variant={resolveEnabledVariant(item.enabled)}>
-              {t(resolveEnabledLabelKey(item.enabled))}
-            </Badge>
+            <Badge variant={enabledBadge.variant}>{t(enabledBadge.key)}</Badge>
             <Switch aria-label={item.name} checked={item.enabled} onCheckedChange={toggleEnabled} />
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-secondary/50 px-2 py-0.5 font-mono text-foreground">
-            <Clock className="size-3 text-muted-foreground" />
-            <span>{item.schedule}</span>
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-secondary/50 px-2 py-0.5 text-foreground">
-            <CliBrandIcon cliId={item.toolId} className="size-3 shrink-0" />
-            <span>{resolveCliDisplayName(item.toolId)}</span>
-          </span>
-          <Badge variant="outline">{projectLabel}</Badge>
-        </div>
-
+        <AutomationCardMeta item={item} projects={projects} />
         <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{item.prompt}</p>
       </div>
-
-      <AutomationCardActions item={item} />
+      <AutomationCardFooter
+        item={item}
+        historyOpen={historyOpen}
+        onToggleHistory={onToggleHistory}
+      />
     </div>
   );
 }
 
-function AutomationCreateButtons({
-  onCreate,
-  onCreateViaChat,
-}: {
+function AutomationCreateButtons(props: {
   readonly onCreate: () => void;
   readonly onCreateViaChat: () => void;
 }) {
   const { t } = useI18n();
   return (
     <>
-      <Button size="sm" variant="outline" onClick={onCreateViaChat}>
+      <Button size="sm" variant="outline" onClick={props.onCreateViaChat}>
         <Sparkles className="size-3.5 text-primary" />
         <span>{t("automation.createViaChat")}</span>
       </Button>
-      <Button size="sm" onClick={onCreate}>
+      <Button size="sm" onClick={props.onCreate}>
         <Plus className="size-3.5" />
         <span>{t("automation.createButton")}</span>
       </Button>
@@ -164,64 +156,47 @@ function AutomationCreateButtons({
   );
 }
 
-function AutomationBody({
-  automations,
-  projects,
-  onCreate,
-  onCreateViaChat,
-}: {
-  readonly automations: readonly AutomationSummary[];
-  readonly projects: readonly WorkspaceProject[];
-  readonly onCreate: () => void;
-  readonly onCreateViaChat: () => void;
-}) {
-  const { t } = useI18n();
-  if (automations.length === 0) {
-    return (
-      <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
-        <Workflow className="mx-auto mb-2 size-6 text-muted-foreground" />
-        <div className="text-sm font-medium text-foreground">{t("automation.emptyTitle")}</div>
-        <p className="mt-1 text-xs text-muted-foreground">{t("automation.emptyDesc")}</p>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <AutomationCreateButtons onCreate={onCreate} onCreateViaChat={onCreateViaChat} />
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {automations.map((item) => (
-        <AutomationCard key={item.id} item={item} projects={projects} />
-      ))}
-    </div>
-  );
-}
-
 export function AutomationSubView() {
   const dispatch = useDispatch();
   const automations = useSlice((s) => s.automations);
   const projects = useSlice((s) => s.projects);
+  const automationRunHistory = useSlice((s) => s.automationRunHistory);
+  const wakeSettleUntilMs = useSlice((s) => s.automationWakeSettleUntilMs);
   const { t } = useI18n();
+  const [historyAutomationId, setHistoryAutomationId] = useState<string | null>(null);
   const hasAutomations = automations.length > 0;
+  const historyAutomation = automations.find((a) => a.id === historyAutomationId);
 
-  const openCreate = () => {
-    void dispatch({ kind: "ui.setAutomationEditor", open: true });
-  };
-
-  const createViaChat = () => {
+  const openCreate = () => void dispatch({ kind: "ui.setAutomationEditor", open: true });
+  const createViaChat = () =>
     void dispatch({
       kind: "composer.seedDraft",
       text: t("automation.createViaChatSeed"),
       switchToChat: true,
     });
+
+  const toggleHistory = (automationId: string) => {
+    if (historyAutomationId === automationId) {
+      setHistoryAutomationId(null);
+      return;
+    }
+    setHistoryAutomationId(automationId);
+    void dispatch({ kind: "automation.refreshHistory", automationId, limit: 20 });
   };
 
   return (
     <ScrollArea className="min-h-0 flex-1">
       <div className="mx-auto max-w-4xl space-y-4 px-4 py-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="font-sans text-xl font-semibold">{t("automation.title")}</h1>
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-sans text-xl font-semibold">{t("automation.title")}</h1>
+              {wakeSettleUntilMs > 0 && (
+                <Badge variant="warn" data-testid="solir-automation-wake-settling">
+                  {t("automation.wakeSettlingBadge")}
+                </Badge>
+              )}
+            </div>
             <p className="text-xs text-muted-foreground">{t("automation.subtitle")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -237,12 +212,36 @@ export function AutomationSubView() {
             </Button>
           </div>
         </div>
-        <AutomationBody
-          automations={automations}
-          projects={projects}
-          onCreate={openCreate}
-          onCreateViaChat={createViaChat}
-        />
+        {!hasAutomations && (
+          <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
+            <Workflow className="mx-auto mb-2 size-6 text-muted-foreground" />
+            <div className="text-sm font-medium text-foreground">{t("automation.emptyTitle")}</div>
+            <p className="mt-1 text-xs text-muted-foreground">{t("automation.emptyDesc")}</p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <AutomationCreateButtons onCreate={openCreate} onCreateViaChat={createViaChat} />
+            </div>
+          </div>
+        )}
+        {hasAutomations && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {automations.map((item) => (
+              <AutomationCard
+                key={item.id}
+                item={item}
+                projects={projects}
+                historyOpen={historyAutomationId === item.id}
+                onToggleHistory={toggleHistory}
+              />
+            ))}
+          </div>
+        )}
+        {historyAutomation && (
+          <AutomationRunHistoryDrawer
+            automation={historyAutomation}
+            summary={automationRunHistory[historyAutomation.id]}
+            onClose={() => setHistoryAutomationId(null)}
+          />
+        )}
       </div>
     </ScrollArea>
   );

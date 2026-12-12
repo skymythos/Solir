@@ -2703,17 +2703,22 @@ func (x *DeleteProfileResponse) GetDeleted() bool {
 }
 
 type Automation struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	ProjectId     string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	ToolId        string                 `protobuf:"bytes,4,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
-	Prompt        string                 `protobuf:"bytes,5,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	Schedule      string                 `protobuf:"bytes,6,opt,name=schedule,proto3" json:"schedule,omitempty"`
-	Enabled       bool                   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	LastRunAt     string                 `protobuf:"bytes,8,opt,name=last_run_at,json=lastRunAt,proto3" json:"last_run_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name           string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ProjectId      string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	ToolId         string                 `protobuf:"bytes,4,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
+	Prompt         string                 `protobuf:"bytes,5,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Schedule       string                 `protobuf:"bytes,6,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	Enabled        bool                   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	LastRunAt      string                 `protobuf:"bytes,8,opt,name=last_run_at,json=lastRunAt,proto3" json:"last_run_at,omitempty"`
+	TriggerKind    string                 `protobuf:"bytes,9,opt,name=trigger_kind,json=triggerKind,proto3" json:"trigger_kind,omitempty"`
+	PrecheckCmd    string                 `protobuf:"bytes,10,opt,name=precheck_cmd,json=precheckCmd,proto3" json:"precheck_cmd,omitempty"`
+	MaxConcurrency int32                  `protobuf:"varint,11,opt,name=max_concurrency,json=maxConcurrency,proto3" json:"max_concurrency,omitempty"`
+	WakeSettleSec  int32                  `protobuf:"varint,12,opt,name=wake_settle_sec,json=wakeSettleSec,proto3" json:"wake_settle_sec,omitempty"`
+	TriggerFilter  string                 `protobuf:"bytes,13,opt,name=trigger_filter,json=triggerFilter,proto3" json:"trigger_filter,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Automation) Reset() {
@@ -2798,6 +2803,41 @@ func (x *Automation) GetEnabled() bool {
 func (x *Automation) GetLastRunAt() string {
 	if x != nil {
 		return x.LastRunAt
+	}
+	return ""
+}
+
+func (x *Automation) GetTriggerKind() string {
+	if x != nil {
+		return x.TriggerKind
+	}
+	return ""
+}
+
+func (x *Automation) GetPrecheckCmd() string {
+	if x != nil {
+		return x.PrecheckCmd
+	}
+	return ""
+}
+
+func (x *Automation) GetMaxConcurrency() int32 {
+	if x != nil {
+		return x.MaxConcurrency
+	}
+	return 0
+}
+
+func (x *Automation) GetWakeSettleSec() int32 {
+	if x != nil {
+		return x.WakeSettleSec
+	}
+	return 0
+}
+
+func (x *Automation) GetTriggerFilter() string {
+	if x != nil {
+		return x.TriggerFilter
 	}
 	return ""
 }
@@ -5849,7 +5889,7 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x15DeleteProfileResponse\x12\x1d\n" +
 	"\n" +
 	"profile_id\x18\x01 \x01(\tR\tprofileId\x12\x18\n" +
-	"\adeleted\x18\x02 \x01(\bR\adeleted\"\xd6\x01\n" +
+	"\adeleted\x18\x02 \x01(\bR\adeleted\"\x94\x03\n" +
 	"\n" +
 	"Automation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -5860,7 +5900,13 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x06prompt\x18\x05 \x01(\tR\x06prompt\x12\x1a\n" +
 	"\bschedule\x18\x06 \x01(\tR\bschedule\x12\x18\n" +
 	"\aenabled\x18\a \x01(\bR\aenabled\x12\x1e\n" +
-	"\vlast_run_at\x18\b \x01(\tR\tlastRunAt\"\x18\n" +
+	"\vlast_run_at\x18\b \x01(\tR\tlastRunAt\x12!\n" +
+	"\ftrigger_kind\x18\t \x01(\tR\vtriggerKind\x12!\n" +
+	"\fprecheck_cmd\x18\n" +
+	" \x01(\tR\vprecheckCmd\x12'\n" +
+	"\x0fmax_concurrency\x18\v \x01(\x05R\x0emaxConcurrency\x12&\n" +
+	"\x0fwake_settle_sec\x18\f \x01(\x05R\rwakeSettleSec\x12%\n" +
+	"\x0etrigger_filter\x18\r \x01(\tR\rtriggerFilter\"\x18\n" +
 	"\x16ListAutomationsRequest\"V\n" +
 	"\x17ListAutomationsResponse\x12;\n" +
 	"\vautomations\x18\x01 \x03(\v2\x19.solir.clef.v1.AutomationR\vautomations\";\n" +

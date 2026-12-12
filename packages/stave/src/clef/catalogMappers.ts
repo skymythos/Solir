@@ -253,5 +253,10 @@ export function mapAutomation(pb: Automation): AutomationSummary {
     schedule: pb.schedule || "manual",
     enabled: pb.enabled,
     lastRunAt: pb.lastRunAt || undefined,
+    triggerKind: pb.triggerKind || undefined,
+    precheckCmd: pb.precheckCmd || undefined,
+    maxConcurrency: pb.maxConcurrency || undefined,
+    wakeSettleSec: pb.wakeSettleSec || undefined,
+    triggerFilter: pb.triggerFilter || undefined,
   };
 }

@@ -1,6 +1,8 @@
+import type { AutomationTriggerKindName } from "@solir/protocol";
 import {
   failExternalField as fail,
   optBool,
+  optOneOf,
   optStr,
   reqBool,
   reqOneOf,
@@ -10,6 +12,14 @@ import {
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
 
 const QUOTE_ROLES: readonly ("user" | "assistant")[] = ["user", "assistant"];
+const AUTOMATION_TRIGGER_KINDS: readonly AutomationTriggerKindName[] = [
+  "manual",
+  "cron",
+  "one_shot",
+  "git",
+  "file",
+  "im",
+];
 
 export type WorkspaceCatalogIntentKind = WorkspaceCatalogAppIntent["kind"];
 
@@ -17,6 +27,13 @@ function optNullableStr(obj: Obj, field: string, kind: string): string | null | 
   const v = obj[field];
   if (v === undefined || v === null) return v;
   if (typeof v !== "string") fail(kind, field);
+  return v;
+}
+
+function optNum(obj: Obj, field: string, kind: string): number | undefined {
+  const v = obj[field];
+  if (v === undefined) return undefined;
+  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
   return v;
 }
 
@@ -45,6 +62,11 @@ export const EXTERNAL_WORKSPACE_CATALOG_PARSERS: Readonly<
     prompt: reqStr(o, "prompt", "automation.upsert"),
     schedule: optStr(o, "schedule", "automation.upsert"),
     enabled: optBool(o, "enabled", "automation.upsert"),
+    triggerKind: optOneOf(o, "triggerKind", AUTOMATION_TRIGGER_KINDS),
+    precheckCmd: optStr(o, "precheckCmd", "automation.upsert"),
+    maxConcurrency: optNum(o, "maxConcurrency", "automation.upsert"),
+    wakeSettleSec: optNum(o, "wakeSettleSec", "automation.upsert"),
+    triggerFilter: optStr(o, "triggerFilter", "automation.upsert"),
   }),
   "automation.delete": (o) => ({
     kind: "automation.delete",

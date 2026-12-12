@@ -1,3 +1,4 @@
+import type { AutomationTriggerKindName } from "@solir/protocol";
 import {
   parseNonEmptyTrimmed,
   parseOptionalNonEmptyTrimmed,
@@ -8,6 +9,36 @@ import type { IntentByKind } from "./types";
 
 const DEFAULT_CLI = "claude" as NonEmptyTrimmedString;
 const DEFAULT_SCHEDULE = "manual" as NonEmptyTrimmedString;
+const AUTOMATION_TRIGGER_KINDS: ReadonlySet<string> = new Set<AutomationTriggerKindName>([
+  "manual",
+  "cron",
+  "one_shot",
+  "git",
+  "file",
+  "im",
+]);
+
+function parseOptionalTriggerKind(
+  raw: AutomationTriggerKindName | undefined
+): AutomationTriggerKindName | undefined | "invalid" {
+  if (raw === undefined) return undefined;
+  if (!AUTOMATION_TRIGGER_KINDS.has(raw)) return "invalid";
+  return raw;
+}
+
+function parseOptionalNonNegativeInt(raw: number | undefined): number | undefined | "invalid" {
+  if (raw === undefined) return undefined;
+  if (!Number.isInteger(raw) || raw < 0) return "invalid";
+  return raw;
+}
+
+function hasInvalidAutomationOptions(
+  triggerKind: AutomationTriggerKindName | undefined | "invalid",
+  maxConcurrency: number | undefined | "invalid",
+  wakeSettleSec: number | undefined | "invalid"
+): boolean {
+  return triggerKind === "invalid" || maxConcurrency === "invalid" || wakeSettleSec === "invalid";
+}
 
 export function parseProfileUpsert(intent: IntentByKind<"profile.upsert">): ParsedIntentResult {
   const name = parseNonEmptyTrimmed(intent.name);
@@ -40,6 +71,12 @@ export function parseAutomationUpsert(
   if (!name || !prompt) {
     return { ok: false, toast: "Automation name and prompt are required" };
   }
+  const triggerKind = parseOptionalTriggerKind(intent.triggerKind);
+  const maxConcurrency = parseOptionalNonNegativeInt(intent.maxConcurrency);
+  const wakeSettleSec = parseOptionalNonNegativeInt(intent.wakeSettleSec);
+  if (hasInvalidAutomationOptions(triggerKind, maxConcurrency, wakeSettleSec)) {
+    return { ok: false };
+  }
   return {
     ok: true,
     intent: {
@@ -51,6 +88,11 @@ export function parseAutomationUpsert(
       prompt,
       schedule: parseOptionalNonEmptyTrimmed(intent.schedule) ?? DEFAULT_SCHEDULE,
       enabled: intent.enabled ?? true,
+      triggerKind: triggerKind as AutomationTriggerKindName | undefined,
+      precheckCmd: parseOptionalNonEmptyTrimmed(intent.precheckCmd),
+      maxConcurrency: maxConcurrency as number | undefined,
+      wakeSettleSec: wakeSettleSec as number | undefined,
+      triggerFilter: parseOptionalNonEmptyTrimmed(intent.triggerFilter),
     },
   };
 }

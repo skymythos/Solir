@@ -8,6 +8,7 @@ import {
   Palette,
   Radio,
   ShieldCheck,
+  Webhook,
 } from "lucide-react";
 import type { SettingsSection } from "@solir/stave";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -18,6 +19,7 @@ import { ScrollArea } from "../ui/primitives";
 import { ArchiveSettingsSection } from "./ArchiveSettingsSection";
 import { AuditTelemetrySettingsSection } from "./AuditTelemetrySettingsSection";
 import { ConnectorSettingsSection } from "./ConnectorSettingsSection";
+import { HooksSettingsSection } from "./HooksSettingsSection";
 import { MaasSettingsSection } from "./MaasSettingsSection";
 import {
   AppearanceSettingsSection,
@@ -35,6 +37,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "archive", key: "settings.tabArchive", icon: Archive },
   { id: "isolation", key: "settings.tabIsolation", icon: ShieldCheck },
   { id: "audit", key: "settings.tabAudit", icon: FileCheck2 },
+  { id: "hooks", key: "settings.tabHooks", icon: Webhook },
   { id: "connector", key: "settings.tabConnector", icon: Cloud },
   { id: "p2p", key: "settings.tabP2P", icon: Radio },
 ];
@@ -45,6 +48,7 @@ const SECTION_RENDERERS: Record<SettingsSection, () => ReactNode> = {
   archive: () => <ArchiveSettingsSection />,
   isolation: () => <IsolationSettingsSection />,
   audit: () => <AuditTelemetrySettingsSection />,
+  hooks: () => <HooksSettingsSection />,
   connector: () => <ConnectorSettingsSection />,
   p2p: () => <P2PSettingsSection />,
 };
@@ -60,15 +64,21 @@ export function SettingsPage() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const section = useSlice((s) => s.settingsSection);
+  const activeProjectId = useSlice((s) => s.activeProjectId);
   const archivedCount = useSlice(
     (s) => s.projects.filter((p) => p.archived).length + s.sessions.filter((x) => x.archived).length
   );
 
   const selectSection = (nextSection: SettingsSection) => {
     void dispatch({ kind: "nav.setSettingsSection", section: nextSection });
-    if (nextSection !== "audit") return;
-    void dispatch({ kind: "governance.refreshAudit" });
-    void dispatch({ kind: "governance.refreshTrustLedger" });
+    if (nextSection === "audit") {
+      void dispatch({ kind: "governance.refreshAudit" });
+      void dispatch({ kind: "governance.refreshTrustLedger" });
+      return;
+    }
+    if (nextSection === "hooks") {
+      void dispatch({ kind: "hooks.refresh", projectId: activeProjectId ?? undefined });
+    }
   };
 
   return (

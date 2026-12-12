@@ -37,6 +37,7 @@ export {
 export * from "./generated/solir/clef/v1/sandbox_pb";
 export * from "./generated/solir/clef/v1/tools_pb";
 export * from "./generated/solir/clef/v1/orchestration_pb";
+export * from "./generated/solir/clef/v1/extensibility_pb";
 export {
   CreateSessionRequestSchema,
   DeleteSessionRequestSchema,

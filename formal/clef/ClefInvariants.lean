@@ -57,6 +57,17 @@ inductive ClefOp where
   | auditReceiptsList
   | guardianSetPolicy
   | guardianOverride
+  | hooksList
+  | hooksReload
+  | hooksTest
+  | automationsRunHistory
+  | pluginsList
+  | pluginsInstall
+  | pluginsUpdate
+  | pluginsToggle
+  | pluginsRemove
+  | configImportPreview
+  | configImportApply
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -114,6 +125,17 @@ def opTrustTier : ClefOp → OpTrustTier
   | .auditReceiptsList        => .trustPairedDevice
   | .guardianSetPolicy        => .trustLocalHostOnly
   | .guardianOverride         => .trustLocalHostOnly
+  | .hooksList                => .trustPairedDevice
+  | .hooksReload              => .trustLocalHostOnly
+  | .hooksTest                => .trustLocalHostOnly
+  | .automationsRunHistory    => .trustPairedDevice
+  | .pluginsList              => .trustPairedDevice
+  | .pluginsInstall           => .trustLocalHostOnly
+  | .pluginsUpdate            => .trustLocalHostOnly
+  | .pluginsToggle            => .trustLocalHostOnly
+  | .pluginsRemove            => .trustLocalHostOnly
+  | .configImportPreview      => .trustLocalHostOnly
+  | .configImportApply        => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -1129,5 +1151,22 @@ theorem dag_dispatch_blocked_by_unmet_deps_or_gate
   have hLocal : peer = .localIPC := by
     cases peer <;> simp [authorizeOp, opTrustTier] at hAuth ⊢
   exact ⟨hLocal, hDeps, hGate, hBase⟩
+
+def isExtensibilityMutationOp : ClefOp → Bool
+  | .hooksReload         => true
+  | .hooksTest           => true
+  | .pluginsInstall      => true
+  | .pluginsUpdate       => true
+  | .pluginsToggle       => true
+  | .pluginsRemove       => true
+  | .configImportPreview => true
+  | .configImportApply   => true
+  | _                    => false
+
+theorem paired_device_cannot_mutate_extensibility
+    (op : ClefOp)
+    (hExt : isExtensibilityMutationOp op = true) :
+    authorizeOp .pairedP2P op = false := by
+  cases op <;> simp [isExtensibilityMutationOp, authorizeOp, opTrustTier] at hExt ⊢
 
 end SolirClef

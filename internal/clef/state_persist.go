@@ -83,14 +83,19 @@ type persistedAgentProfileRecord struct {
 }
 
 type persistedAutomationRecord struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	ProjectID string `json:"projectId,omitempty"`
-	ToolID    string `json:"toolId,omitempty"`
-	Prompt    string `json:"prompt"`
-	Schedule  string `json:"schedule,omitempty"`
-	Enabled   bool   `json:"enabled"`
-	LastRunAt string `json:"lastRunAt,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	ProjectID      string `json:"projectId,omitempty"`
+	ToolID         string `json:"toolId,omitempty"`
+	Prompt         string `json:"prompt"`
+	Schedule       string `json:"schedule,omitempty"`
+	Enabled        bool   `json:"enabled"`
+	LastRunAt      string `json:"lastRunAt,omitempty"`
+	TriggerKind    string `json:"triggerKind,omitempty"`
+	PrecheckCmd    string `json:"precheckCmd,omitempty"`
+	MaxConcurrency int32  `json:"maxConcurrency,omitempty"`
+	WakeSettleSec  int32  `json:"wakeSettleSec,omitempty"`
+	TriggerFilter  string `json:"triggerFilter,omitempty"`
 }
 
 type persistedGatewayState struct {
@@ -355,14 +360,19 @@ func (g *Gateway) restoreAutomationsLocked(items []persistedAutomationRecord) {
 			continue
 		}
 		g.automations[a.ID] = &clefpb.Automation{
-			Id:        a.ID,
-			Name:      a.Name,
-			ProjectId: a.ProjectID,
-			ToolId:    fallbackStr(a.ToolID, "claude"),
-			Prompt:    a.Prompt,
-			Schedule:  fallbackStr(a.Schedule, "manual"),
-			Enabled:   a.Enabled,
-			LastRunAt: a.LastRunAt,
+			Id:             a.ID,
+			Name:           a.Name,
+			ProjectId:      a.ProjectID,
+			ToolId:         fallbackStr(a.ToolID, "claude"),
+			Prompt:         a.Prompt,
+			Schedule:       fallbackStr(a.Schedule, "manual"),
+			Enabled:        a.Enabled,
+			LastRunAt:      a.LastRunAt,
+			TriggerKind:    fallbackStr(a.TriggerKind, "manual"),
+			PrecheckCmd:    a.PrecheckCmd,
+			MaxConcurrency: a.MaxConcurrency,
+			WakeSettleSec:  a.WakeSettleSec,
+			TriggerFilter:  a.TriggerFilter,
 		}
 	}
 }
@@ -579,14 +589,19 @@ func (g *Gateway) snapshotAutomationsLocked() []persistedAutomationRecord {
 			continue
 		}
 		out = append(out, persistedAutomationRecord{
-			ID:        a.GetId(),
-			Name:      a.GetName(),
-			ProjectID: a.GetProjectId(),
-			ToolID:    a.GetToolId(),
-			Prompt:    a.GetPrompt(),
-			Schedule:  a.GetSchedule(),
-			Enabled:   a.GetEnabled(),
-			LastRunAt: a.GetLastRunAt(),
+			ID:             a.GetId(),
+			Name:           a.GetName(),
+			ProjectID:      a.GetProjectId(),
+			ToolID:         a.GetToolId(),
+			Prompt:         a.GetPrompt(),
+			Schedule:       a.GetSchedule(),
+			Enabled:        a.GetEnabled(),
+			LastRunAt:      a.GetLastRunAt(),
+			TriggerKind:    a.GetTriggerKind(),
+			PrecheckCmd:    a.GetPrecheckCmd(),
+			MaxConcurrency: a.GetMaxConcurrency(),
+			WakeSettleSec:  a.GetWakeSettleSec(),
+			TriggerFilter:  a.GetTriggerFilter(),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

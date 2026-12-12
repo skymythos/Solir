@@ -36,6 +36,7 @@ import type {
 export type { ComposerQuote };
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
+import type { StaveExtensibilityState } from "./extensibilityState";
 import type { StaveOrchestrationState } from "./orchestrationState";
 import type { SessionBookmarksMap } from "./sessionBookmarks";
 
@@ -55,6 +56,7 @@ export type SettingsSection =
   | "isolation"
   | "archive"
   | "audit"
+  | "hooks"
   | "p2p"
   | "connector";
 export type BrowserPartitionMode = "user" | "sandbox_preview";
@@ -120,7 +122,7 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
   readonly error?: string | null;
 }
 
-export interface StaveState extends StaveOrchestrationState {
+export interface StaveState extends StaveOrchestrationState, StaveExtensibilityState {
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;

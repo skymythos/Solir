@@ -1,3 +1,4 @@
+import type { AutomationTriggerKindName } from "@solir/protocol";
 import type { JsonObject } from "../types/json";
 import type { NonEmptyTrimmedString } from "./parsePrimitives";
 
@@ -21,6 +22,11 @@ export type WorkspaceCatalogAppIntent =
       readonly prompt: string;
       readonly schedule?: string;
       readonly enabled?: boolean;
+      readonly triggerKind?: AutomationTriggerKindName;
+      readonly precheckCmd?: string;
+      readonly maxConcurrency?: number;
+      readonly wakeSettleSec?: number;
+      readonly triggerFilter?: string;
     } & JsonObject)
   | ({ readonly kind: "automation.delete"; readonly automationId: string } & JsonObject)
   | ({ readonly kind: "automation.run"; readonly automationId: string } & JsonObject)
@@ -71,6 +77,11 @@ export type WorkspaceCatalogParsedOverrides = {
     readonly prompt: NonEmptyTrimmedString;
     readonly schedule: NonEmptyTrimmedString;
     readonly enabled: boolean;
+    readonly triggerKind?: AutomationTriggerKindName;
+    readonly precheckCmd?: NonEmptyTrimmedString;
+    readonly maxConcurrency?: number;
+    readonly wakeSettleSec?: number;
+    readonly triggerFilter?: NonEmptyTrimmedString;
   };
   readonly "automation.delete": {
     readonly kind: "automation.delete";

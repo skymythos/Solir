@@ -1,0 +1,202 @@
+syntax = "proto3";
+
+package solir.clef.v1;
+
+option go_package = "github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpb";
+
+enum HookEventKind {
+  HOOK_EVENT_KIND_UNSPECIFIED = 0;
+  HOOK_EVENT_KIND_PRE_MODEL_REQUEST = 1;
+  HOOK_EVENT_KIND_POST_MODEL_REQUEST = 2;
+  HOOK_EVENT_KIND_PRE_TOOL_USE = 3;
+  HOOK_EVENT_KIND_PERMISSION_REQUEST = 4;
+  HOOK_EVENT_KIND_POST_TOOL_USE = 5;
+  HOOK_EVENT_KIND_PRE_COMPACT = 6;
+  HOOK_EVENT_KIND_POST_COMPACT = 7;
+  HOOK_EVENT_KIND_SESSION_START = 8;
+  HOOK_EVENT_KIND_SESSION_END = 9;
+  HOOK_EVENT_KIND_USER_PROMPT_SUBMIT = 10;
+  HOOK_EVENT_KIND_SUBAGENT_START = 11;
+  HOOK_EVENT_KIND_SUBAGENT_STOP = 12;
+  HOOK_EVENT_KIND_STOP = 13;
+  HOOK_EVENT_KIND_INTERRUPT = 14;
+}
+
+enum HookTrustStatus {
+  HOOK_TRUST_STATUS_UNSPECIFIED = 0;
+  HOOK_TRUST_STATUS_MANAGED = 1;
+  HOOK_TRUST_STATUS_UNTRUSTED = 2;
+  HOOK_TRUST_STATUS_TRUSTED = 3;
+  HOOK_TRUST_STATUS_MODIFIED = 4;
+}
+
+message HookEntry {
+  string id = 1;
+  string name = 2;
+  HookEventKind event = 3;
+  string command = 4;
+  repeated string args = 5;
+  string matcher = 6;
+  string source_path = 7;
+  string content_sha256 = 8;
+  HookTrustStatus trust_status = 9;
+  bool enabled = 10;
+  int32 timeout_ms = 11;
+  string project_id = 12;
+}
+
+message HooksListRequest {
+  string project_id = 1;
+}
+
+message HooksListResponse {
+  repeated HookEntry hooks = 1;
+  string config_path = 2;
+}
+
+message HooksReloadRequest {
+  string project_id = 1;
+}
+
+message HooksTestRequest {
+  string hook_id = 1;
+  string project_id = 2;
+  string sample_input_json = 3;
+}
+
+message HooksTestResponse {
+  string hook_id = 1;
+  bool executed = 2;
+  bool blocked_untrusted = 3;
+  int32 exit_code = 4;
+  string stdout = 5;
+  string stderr = 6;
+  int64 duration_ms = 7;
+}
+
+message AutomationRunRecord {
+  string run_id = 1;
+  string automation_id = 2;
+  string session_id = 3;
+  string trigger_kind = 4;
+  string status = 5;
+  int32 precheck_exit_code = 6;
+  string precheck_output = 7;
+  string started_at = 8;
+  string finished_at = 9;
+}
+
+message AutomationRunHistoryRequest {
+  string automation_id = 1;
+  int32 limit = 2;
+}
+
+message AutomationRunHistoryResponse {
+  repeated AutomationRunRecord runs = 1;
+  int64 wake_settle_until_unix_ms = 2;
+  int32 active_runs = 3;
+}
+
+message PluginPanelDescriptor {
+  string id = 1;
+  string title = 2;
+  string slot = 3;
+  string summary = 4;
+  string a2ui_surface_json = 5;
+  repeated string actions = 6;
+}
+
+message PluginEntry {
+  string id = 1;
+  string name = 2;
+  string version = 3;
+  string description = 4;
+  string author = 5;
+  bool installed = 6;
+  bool enabled = 7;
+  bool signature_verified = 8;
+  string signature_scheme = 9;
+  string permission_fingerprint = 10;
+  repeated string capabilities = 11;
+  string pending_update_version = 12;
+  repeated string pending_capabilities = 13;
+  bool update_grows_access = 14;
+  string worker_entrypoint = 15;
+  repeated PluginPanelDescriptor panels = 16;
+  string installed_at = 17;
+  string source_manifest_sha256 = 18;
+}
+
+message PluginsListRequest {}
+
+message PluginsListResponse {
+  repeated PluginEntry plugins = 1;
+}
+
+message PluginInstallRequest {
+  string plugin_id = 1;
+  string manifest_json = 2;
+  string ed25519_sig_hex = 3;
+  string ml_dsa_87_sig_hex = 4;
+  string ed25519_pub_hex = 5;
+  string ml_dsa_87_pub_hex = 6;
+  string consent_fingerprint = 7;
+}
+
+message PluginUpdateRequest {
+  string plugin_id = 1;
+  string manifest_json = 2;
+  string ed25519_sig_hex = 3;
+  string ml_dsa_87_sig_hex = 4;
+  string ed25519_pub_hex = 5;
+  string ml_dsa_87_pub_hex = 6;
+  string consent_fingerprint = 7;
+  bool reconsent_approved = 8;
+}
+
+message PluginToggleRequest {
+  string plugin_id = 1;
+  bool enabled = 2;
+}
+
+message PluginRemoveRequest {
+  string plugin_id = 1;
+}
+
+message PluginRemoveResponse {
+  string plugin_id = 1;
+  bool removed = 2;
+}
+
+message ConfigImportCandidate {
+  string id = 1;
+  string source = 2;
+  string category = 3;
+  string name = 4;
+  string source_path = 5;
+  string preview = 6;
+  string content_sha256 = 7;
+  bool already_imported = 8;
+  bool requires_trust_approval = 9;
+}
+
+message ConfigImportPreviewRequest {
+  repeated string sources = 1;
+}
+
+message ConfigImportPreviewResponse {
+  repeated ConfigImportCandidate candidates = 1;
+  bool discovery_granted = 2;
+}
+
+message ConfigImportApplyRequest {
+  repeated string candidate_ids = 1;
+  string target_project_id = 2;
+}
+
+message ConfigImportApplyResponse {
+  int32 imported_count = 1;
+  int32 skipped_count = 2;
+  repeated string imported_ids = 3;
+  repeated string warnings = 4;
+}
