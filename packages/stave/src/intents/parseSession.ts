@@ -27,6 +27,10 @@ export type ParsedSessionOverrides = {
     readonly sessionId: NonEmptyTrimmedString;
     readonly archived: boolean;
   };
+  readonly "session.purgeArchived": {
+    readonly kind: "session.purgeArchived";
+    readonly sessionIds?: readonly NonEmptyTrimmedString[];
+  };
   readonly "session.merge": {
     readonly kind: "session.merge";
     readonly sessionId: NonEmptyTrimmedString;
@@ -97,6 +101,33 @@ export function parseSessionMerge(
       sessionId,
       commitMessage: parseOptionalNonEmptyTrimmed(intent.commitMessage),
       cleanupWorktree: Boolean(intent.cleanupWorktree),
+    },
+  };
+}
+
+export function parseSessionPurgeArchived(
+  intent: IntentByKind<"session.purgeArchived">
+): SessionParseResult<ParsedSessionOverrides["session.purgeArchived"]> {
+  if (intent.sessionIds === undefined) {
+    return {
+      ok: true,
+      intent: { kind: "session.purgeArchived", sessionIds: undefined },
+    };
+  }
+  const seen = new Set<string>();
+  const normalized: NonEmptyTrimmedString[] = [];
+  for (const raw of intent.sessionIds) {
+    const trimmed = parseNonEmptyTrimmed(raw);
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    normalized.push(trimmed);
+  }
+  if (normalized.length === 0) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "session.purgeArchived",
+      sessionIds: normalized,
     },
   };
 }

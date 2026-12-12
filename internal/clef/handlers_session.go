@@ -37,6 +37,7 @@ func (g *Gateway) registerAllHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP] = g.opBootstrap
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_CREATE] = g.opSessionCreate
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_DELETE] = g.opSessionDelete
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED] = g.opSessionPurgeArchived
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEND] = g.opSessionSend
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_FORK] = g.opSessionFork
@@ -323,6 +324,89 @@ func (g *Gateway) removeSessionStorage(sid string) {
 			slog.Debug("delete sessionlog skipped", "sessionId", sid, "err", rmErr)
 		}
 	}
+}
+
+func parsePurgeTargetIDs(raw []string) (map[string]bool, bool) {
+	if len(raw) == 0 {
+		return nil, true
+	}
+	targets := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		sid := strings.TrimSpace(item)
+		if sid != "" {
+			targets[sid] = true
+		}
+	}
+	return targets, len(targets) > 0
+}
+
+func (g *Gateway) collectArchivedForPurge(targets map[string]bool) ([]*clefpb.Session, []string) {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	var removed []*clefpb.Session
+	var deletedIDs []string
+	for sid, sess := range g.sessionsMeta {
+		if !sess.GetArchived() {
+			continue
+		}
+		if targets != nil && !targets[sid] {
+			continue
+		}
+		removed = append(removed, sess)
+		deletedIDs = append(deletedIDs, sid)
+		delete(g.sessionsMeta, sid)
+	}
+	return removed, deletedIDs
+}
+
+func (g *Gateway) removeSessionsPolicyDirs(sids []string) {
+	if g.cfg.Policy == nil {
+		return
+	}
+	layout, err := g.cfg.Policy.Layout()
+	if err != nil {
+		return
+	}
+	for _, sid := range sids {
+		if rmErr := layout.RemoveSession(sid); rmErr != nil {
+			slog.Debug("remove session dirs failed", "sessionId", sid, "err", rmErr)
+		}
+	}
+}
+
+func (g *Gateway) removeSessionsStorage(sids []string) {
+	g.removeSessionsPolicyDirs(sids)
+	if g.cfg.Sessions == nil {
+		return
+	}
+	if rmErr := g.cfg.Sessions.DeleteSessions(sids); rmErr != nil {
+		slog.Debug("delete sessionlog batch skipped", "count", len(sids), "err", rmErr)
+	}
+}
+
+func (g *Gateway) opSessionPurgeArchived(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.PurgeArchivedSessionsRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	targets, ok := parsePurgeTargetIDs(in.GetSessionIds())
+	if !ok {
+		return &clefpb.PurgeArchivedSessionsResponse{}, nil
+	}
+	removed, deletedIDs := g.collectArchivedForPurge(targets)
+	if len(deletedIDs) == 0 {
+		return &clefpb.PurgeArchivedSessionsResponse{}, nil
+	}
+	slices.Sort(deletedIDs)
+	for _, sess := range removed {
+		if g.cfg.Loop != nil {
+			g.cfg.Loop.StopSession(sess.GetId())
+		}
+		g.cleanupSessionWorktree(ctx, sess, g.ProjectDir(sess.GetProjectId()))
+	}
+	g.removeSessionsStorage(deletedIDs)
+	g.savePersistedState()
+	return &clefpb.PurgeArchivedSessionsResponse{DeletedSessionIds: deletedIDs}, nil
 }
 
 func (g *Gateway) opSessionSetArchived(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

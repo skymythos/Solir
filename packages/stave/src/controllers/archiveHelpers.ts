@@ -2,12 +2,16 @@ import {
   ClefOp,
   DeleteProjectRequestSchema,
   ProjectSchema,
+  PurgeArchivedSessionsRequestSchema,
+  PurgeArchivedSessionsResponseSchema,
   SessionSchema,
   SetProjectArchivedRequestSchema,
   SetSessionArchivedRequestSchema,
 } from "@solir/protocol";
 import { mapProject, mapSession } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
+import { refreshProjectWorkspace } from "./projectHelpers";
+import { prunePurgedSessionState } from "./sessionPurgeState";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 function pickNextUnarchivedSessionId(
@@ -117,5 +121,54 @@ export async function deleteProject(
       diffs: keepProjectItems(nextProjectId, prev.diffs),
       files: keepProjectItems(nextProjectId, prev.files),
     });
+  });
+}
+
+function normalizePurgeSessionIds(ids: readonly string[] | undefined): string[] {
+  if (!ids) return [];
+  return [...ids];
+}
+
+function formatPurgeToast(count: number): string {
+  if (count === 1) return "Cleared 1 archived session";
+  return `Cleared ${count} archived sessions`;
+}
+
+export async function purgeArchivedSessions(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.purgeArchived">
+): Promise<void> {
+  await runWithErrorToast(ctx, "Failed to purge archived sessions", async () => {
+    const res = await ctx.clef.call({
+      op: ClefOp.SESSION_PURGE_ARCHIVED,
+      reqSchema: PurgeArchivedSessionsRequestSchema,
+      reqInit: { sessionIds: normalizePurgeSessionIds(intent.sessionIds) },
+      resSchema: PurgeArchivedSessionsResponseSchema,
+    });
+    const deletedSet = new Set(res.deletedSessionIds);
+    if (deletedSet.size === 0) return;
+
+    const prev = ctx.store.getState();
+    const remaining = prev.sessions.filter((s) => !deletedSet.has(s.id));
+    const activeChanged = deletedSet.has(prev.activeSessionId);
+    let nextActive = prev.activeSessionId;
+    let nextProjectId = prev.activeProjectId;
+    if (activeChanged) {
+      nextActive = pickNextUnarchivedSessionId(remaining);
+      const nextSess = remaining.find((s) => s.id === nextActive);
+      nextProjectId = nextSess?.projectId ?? null;
+    }
+
+    ctx.store.setState(
+      prunePurgedSessionState(prev, deletedSet, {
+        activeSessionId: nextActive,
+        activeProjectId: nextProjectId,
+        activeChanged,
+      })
+    );
+    ctx.showToast(formatPurgeToast(deletedSet.size));
+    if (activeChanged && nextProjectId) {
+      await refreshProjectWorkspace(ctx, nextProjectId, nextActive);
+    }
   });
 }

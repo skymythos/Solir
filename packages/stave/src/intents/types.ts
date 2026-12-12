@@ -29,6 +29,10 @@ export type AppIntent =
     } & JsonObject)
   | ({ readonly kind: "session.delete"; readonly sessionId: string } & JsonObject)
   | ({
+      readonly kind: "session.purgeArchived";
+      readonly sessionIds?: readonly string[];
+    } & JsonObject)
+  | ({
       readonly kind: "session.setArchived";
       readonly sessionId: string;
       readonly archived: boolean;

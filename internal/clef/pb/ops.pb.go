@@ -100,6 +100,7 @@ const (
 	ClefOp_CLEF_OP_PROFILES_DELETE           ClefOp = 86
 	ClefOp_CLEF_OP_AUTOMATIONS_UPSERT        ClefOp = 87
 	ClefOp_CLEF_OP_AUTOMATIONS_DELETE        ClefOp = 88
+	ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED    ClefOp = 89
 )
 
 // Enum value maps for ClefOp.
@@ -174,6 +175,7 @@ var (
 		86: "CLEF_OP_PROFILES_DELETE",
 		87: "CLEF_OP_AUTOMATIONS_UPSERT",
 		88: "CLEF_OP_AUTOMATIONS_DELETE",
+		89: "CLEF_OP_SESSION_PURGE_ARCHIVED",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -245,6 +247,7 @@ var (
 		"CLEF_OP_PROFILES_DELETE":              86,
 		"CLEF_OP_AUTOMATIONS_UPSERT":           87,
 		"CLEF_OP_AUTOMATIONS_DELETE":           88,
+		"CLEF_OP_SESSION_PURGE_ARCHIVED":       89,
 	}
 )
 
@@ -343,7 +346,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xca\x10\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xee\x10\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -414,7 +417,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1bCLEF_OP_SESSION_A2UI_ACTION\x10U\x12\x1b\n" +
 	"\x17CLEF_OP_PROFILES_DELETE\x10V\x12\x1e\n" +
 	"\x1aCLEF_OP_AUTOMATIONS_UPSERT\x10W\x12\x1e\n" +
-	"\x1aCLEF_OP_AUTOMATIONS_DELETE\x10X*\xd1\x01\n" +
+	"\x1aCLEF_OP_AUTOMATIONS_DELETE\x10X\x12\"\n" +
+	"\x1eCLEF_OP_SESSION_PURGE_ARCHIVED\x10Y*\xd1\x01\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

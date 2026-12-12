@@ -97,6 +97,14 @@ message SetSessionArchivedRequest {
   bool archived = 2;
 }
 
+message PurgeArchivedSessionsRequest {
+  repeated string session_ids = 1;
+}
+
+message PurgeArchivedSessionsResponse {
+  repeated string deleted_session_ids = 1;
+}
+
 message UploadAttachmentRequest {
   string session_id = 1;
   string filename = 2;

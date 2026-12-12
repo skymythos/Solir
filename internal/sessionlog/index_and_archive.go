@@ -471,3 +471,58 @@ func (s *Store) DeleteSession(sessionID string) error {
 	_ = s.RebuildDerivedIndex()
 	return nil
 }
+
+func sanitizeUniqueSessionIDs(sessionIDs []string) []string {
+	cleanIDs := make([]string, 0, len(sessionIDs))
+	seen := make(map[string]struct{}, len(sessionIDs))
+	for _, raw := range sessionIDs {
+		sid := sanitizeID(raw)
+		if sid == "" {
+			continue
+		}
+		if _, exists := seen[sid]; exists {
+			continue
+		}
+		seen[sid] = struct{}{}
+		cleanIDs = append(cleanIDs, sid)
+	}
+	return cleanIDs
+}
+
+func (s *Store) DeleteSessions(sessionIDs []string) error {
+	cleanIDs := sanitizeUniqueSessionIDs(sessionIDs)
+	if len(cleanIDs) == 0 {
+		return nil
+	}
+
+	type dirPair struct {
+		sessionDir string
+		archDir    string
+	}
+	dirs := make([]dirPair, 0, len(cleanIDs))
+
+	s.mu.Lock()
+	for _, sid := range cleanIDs {
+		delete(s.summaries, sid)
+		delete(s.idemIndex, sid)
+		dirs = append(dirs, dirPair{
+			sessionDir: filepath.Join(s.rootDir, sid),
+			archDir:    filepath.Join(s.archiveDir, sid),
+		})
+	}
+	s.mu.Unlock()
+
+	var errs []error
+	for _, d := range dirs {
+		if err := os.RemoveAll(d.sessionDir); err != nil {
+			errs = append(errs, err)
+		}
+		if err := os.RemoveAll(d.archDir); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := s.RebuildDerivedIndex(); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}

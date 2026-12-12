@@ -7,36 +7,13 @@ import type {
 import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
 import type { A2uiParsedOverrides } from "./a2uiTypes";
 import type { NonBlankString, NonEmptyTrimmedString } from "./parsePrimitives";
+import type { ParsedSessionOverrides } from "./parseSession";
 import type { AppIntent, IntentByKind } from "./types";
 import type { WorkspaceCatalogParsedOverrides } from "./workspaceCatalogTypes";
 
 export type ParsedIntentOverrides = A2uiParsedOverrides &
+  ParsedSessionOverrides &
   WorkspaceCatalogParsedOverrides & {
-    readonly "session.create": {
-      readonly kind: "session.create";
-      readonly title: NonEmptyTrimmedString;
-      readonly cli?: NonEmptyTrimmedString;
-      readonly projectId?: NonEmptyTrimmedString;
-      readonly agentProfileId?: NonEmptyTrimmedString;
-      readonly parentSessionId?: NonEmptyTrimmedString;
-      readonly useWorktree: boolean;
-    };
-    readonly "session.fork": {
-      readonly kind: "session.fork";
-      readonly sessionId: NonEmptyTrimmedString;
-      readonly newWorktree: boolean;
-    };
-    readonly "session.setArchived": {
-      readonly kind: "session.setArchived";
-      readonly sessionId: NonEmptyTrimmedString;
-      readonly archived: boolean;
-    };
-    readonly "session.merge": {
-      readonly kind: "session.merge";
-      readonly sessionId: NonEmptyTrimmedString;
-      readonly commitMessage?: NonEmptyTrimmedString;
-      readonly cleanupWorktree: boolean;
-    };
     readonly "chat.send": {
       readonly kind: "chat.send";
       readonly sessionId: NonEmptyTrimmedString;
