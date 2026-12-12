@@ -1,13 +1,19 @@
 import { contextBridge, ipcRenderer } from "electron";
 import {
   SOLIR_IPC_CHANNELS,
+  type AppshotCaptureMode,
+  type AppshotCapturePayload,
   type BrowserBridgeRequest,
   type BrowserBridgeResponse,
   type BrowserViewEvent,
+  type DesktopDelightBridge,
+  type DictationDictEntry,
   type ElectronHostPlatform,
   type GlassRegionRect,
   type HostSurfaceEvent,
   type NativeContextMenuItem,
+  type OfflineDictationResult,
+  type OfflineDictationStatus,
   type PtyChunkPayload,
   type SolirElectronBridge,
 } from "../shared/bridgeContract";
@@ -158,6 +164,42 @@ function createGlassApi(hasNativeGlass: boolean): SolirElectronBridge["glass"] {
   };
 }
 
+function createDesktopDelightApi(): DesktopDelightBridge {
+  return {
+    detachTab(tabId: string, kind: string, title: string): Promise<boolean> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.DETACH_TAB, { tabId, kind, title });
+    },
+    restoreTab(tabId: string): Promise<boolean> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.RESTORE_TAB, { tabId });
+    },
+    toggleMiniOverlay(): Promise<boolean> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.OVERLAY_TOGGLE);
+    },
+    submitOverlayPrompt(prompt: string): Promise<void> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.OVERLAY_SUBMIT_PROMPT, { prompt });
+    },
+    updateTrayStatus(activeRuns: number, pendingApprovals: number): void {
+      ipcRenderer.send(SOLIR_IPC_CHANNELS.TRAY_UPDATE_STATUS, { activeRuns, pendingApprovals });
+    },
+    captureAppshot(mode: AppshotCaptureMode, targetTitle?: string): Promise<AppshotCapturePayload> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.APPSHOT_CAPTURE, { mode, targetTitle });
+    },
+    getDictationStatus(): Promise<OfflineDictationStatus> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.DICTATION_GET_STATUS);
+    },
+    setDictationDictionary(
+      entries: readonly DictationDictEntry[]
+    ): Promise<readonly DictationDictEntry[]> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.DICTATION_SET_DICTIONARY, entries);
+    },
+    transcribeLocalAudio(textOrWavPath: string): Promise<OfflineDictationResult> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.DICTATION_TRANSCRIBE_LOCAL, {
+        input: textOrWavPath,
+      });
+    },
+  };
+}
+
 const platform = resolvePlatform();
 const hasNativeGlass = ipcRenderer.sendSync(SOLIR_IPC_CHANNELS.GLASS_HAS_NATIVE) === true;
 
@@ -184,6 +226,7 @@ const bridge: SolirElectronBridge = {
       activePtys,
     });
   },
+  desktopDelight: createDesktopDelightApi(),
 };
 
 contextBridge.exposeInMainWorld("solirHost", "electron");

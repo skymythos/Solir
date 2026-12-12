@@ -7,6 +7,7 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ComputerUseSettingsCard } from "./ComputerUseSettingsCard";
 import { HostCliDiscoveryCard } from "./HostCliDiscoveryCard";
+import { RemoteSshSettingsCard } from "./RemoteSshSettingsCard";
 
 const THEME_BUTTONS: ReadonlyArray<{ readonly id: ThemePreference; readonly key: MessageKey }> = [
   { id: "system", key: "theme.system" },
@@ -174,6 +175,7 @@ export function P2PSettingsSection() {
           <span className="font-mono">{p2p.byoRelayUrl || t("settings.directLan")}</span>
         </div>
       </div>
+      <RemoteSshSettingsCard />
     </div>
   );
 }

@@ -143,6 +143,8 @@ const (
 	SyncDeltaOp_SYNC_DELTA_OP_HOOKS_UPDATED           SyncDeltaOp = 24
 	SyncDeltaOp_SYNC_DELTA_OP_PLUGINS_UPDATED         SyncDeltaOp = 25
 	SyncDeltaOp_SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED SyncDeltaOp = 26
+	SyncDeltaOp_SYNC_DELTA_OP_REMOTE_SSH_UPDATED      SyncDeltaOp = 27
+	SyncDeltaOp_SYNC_DELTA_OP_ATTENTION_DISMISSED     SyncDeltaOp = 28
 )
 
 // Enum value maps for SyncDeltaOp.
@@ -175,6 +177,8 @@ var (
 		24: "SYNC_DELTA_OP_HOOKS_UPDATED",
 		25: "SYNC_DELTA_OP_PLUGINS_UPDATED",
 		26: "SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED",
+		27: "SYNC_DELTA_OP_REMOTE_SSH_UPDATED",
+		28: "SYNC_DELTA_OP_ATTENTION_DISMISSED",
 	}
 	SyncDeltaOp_value = map[string]int32{
 		"SYNC_DELTA_OP_UNSPECIFIED":             0,
@@ -204,6 +208,8 @@ var (
 		"SYNC_DELTA_OP_HOOKS_UPDATED":           24,
 		"SYNC_DELTA_OP_PLUGINS_UPDATED":         25,
 		"SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED": 26,
+		"SYNC_DELTA_OP_REMOTE_SSH_UPDATED":      27,
+		"SYNC_DELTA_OP_ATTENTION_DISMISSED":     28,
 	}
 )
 
@@ -1005,7 +1011,7 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x14STATUS_CODE_INTERNAL\x10\r\x12\x1b\n" +
 	"\x17STATUS_CODE_UNAVAILABLE\x10\x0e\x12\x19\n" +
 	"\x15STATUS_CODE_DATA_LOSS\x10\x0f\x12\x1f\n" +
-	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xab\a\n" +
+	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xf8\a\n" +
 	"\vSyncDeltaOp\x12\x1d\n" +
 	"\x19SYNC_DELTA_OP_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_TURN_STARTED\x10\x01\x12\x1e\n" +
@@ -1034,7 +1040,9 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x1cSYNC_DELTA_OP_AUDIT_RECORDED\x10\x17\x12\x1f\n" +
 	"\x1bSYNC_DELTA_OP_HOOKS_UPDATED\x10\x18\x12!\n" +
 	"\x1dSYNC_DELTA_OP_PLUGINS_UPDATED\x10\x19\x12)\n" +
-	"%SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED\x10\x1aB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"%SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED\x10\x1a\x12$\n" +
+	" SYNC_DELTA_OP_REMOTE_SSH_UPDATED\x10\x1b\x12%\n" +
+	"!SYNC_DELTA_OP_ATTENTION_DISMISSED\x10\x1cB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_wire_proto_rawDescOnce sync.Once

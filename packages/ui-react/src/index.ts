@@ -16,6 +16,7 @@ export { SolirWorkspace } from "./components/workspace/SolirWorkspace";
 export { StreamBlockRow } from "./components/StreamBlockRow";
 export { TopGlassBar } from "./components/TopGlassBar";
 export { ComposerDock } from "./components/ComposerDock";
+export { MiniOverlayApp } from "./components/MiniOverlayApp";
 export { SidebarContent } from "./components/SidebarContent";
 export { SidebarModeSwitcher } from "./components/SidebarModeSwitcher";
 export { SidebarPinnedDestinations } from "./components/SidebarPinnedDestinations";

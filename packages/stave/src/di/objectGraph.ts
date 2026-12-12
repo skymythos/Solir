@@ -14,12 +14,14 @@ import {
 import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
 import { createConnectorHandlers } from "../controllers/connectorController";
+import { createDelightHandlers } from "../controllers/delightController";
 import { createExtensibilityHandlers } from "../controllers/extensibilityController";
 import { createMaasHandlers } from "../controllers/maasController";
 import { createOrchestrationHandlers } from "../controllers/orchestrationController";
 import { refreshProjectWorkspace } from "../controllers/projectHelpers";
 import { PtyChunkHub, type PtyBinaryBridge } from "../controllers/ptyChunkHub";
 import { createPtyController } from "../controllers/ptyController";
+import { createRemoteSshHandlers } from "../controllers/remoteSshController";
 import { createSandboxHandlers } from "../controllers/sandboxController";
 import { createSecretsHandlers } from "../controllers/secretsController";
 import { createSessionHandlers } from "../controllers/sessionController";
@@ -97,6 +99,8 @@ function buildObjectGraphRegistry(
     ...createConnectorHandlers(ctx),
     ...createOrchestrationHandlers(ctx, extra.chatHandlers),
     ...createExtensibilityHandlers(ctx),
+    ...createRemoteSshHandlers(ctx),
+    ...createDelightHandlers(ctx, extra.chatHandlers),
     ...extra.ptyHandlers,
     ...extra.browserHandlers,
   } as ParsedIntentRegistry;

@@ -2,6 +2,8 @@ import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch } from "../primitives/StaveContext";
 import { AttachmentUploadButton, ComposerEngineControls } from "./ComposerControls";
+import { ComposerAppshotPopover } from "./ComposerAppshotPopover";
+import { ComposerDictationPopover } from "./ComposerDictationPopover";
 import { ContextUsageBadge } from "./ContextUsageBadge";
 import { cn } from "../lib/utils";
 
@@ -75,6 +77,8 @@ export function ComposerToolbar({
     <div className="flex items-center justify-between gap-1.5 pt-0.5">
       <div className="flex min-w-0 items-center gap-0.5">
         <AttachmentUploadButton />
+        <ComposerAppshotPopover />
+        <ComposerDictationPopover />
         <ComposerEngineControls />
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

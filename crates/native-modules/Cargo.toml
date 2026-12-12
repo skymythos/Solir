@@ -9,7 +9,9 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 
 [dependencies]
 aes-gcm = "0.10"
+brotli = "9"
 fips203 = { version = "0.5", default-features = false, features = ["default-rng", "ml-kem-1024"] }
+flate2 = "1"
 hkdf = "0.12"
 iroh = { version = "1.6", default-features = false, features = ["tls-ring"] }
 rand_core = { version = "0.6", features = ["getrandom"] }

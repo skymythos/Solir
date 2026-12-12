@@ -1,22 +1,26 @@
 import { AlertCircle, Copy, FileCode2, Folder, Loader2 } from "lucide-react";
-import type { WorkspaceFileNode } from "@solir/protocol";
+import type { UnifiedAnnotationSourceName, WorkspaceFileNode } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
+import { InlineFileAnnotationBar, UnifiedAnnotationTray } from "./UnifiedAnnotationTray";
+
+function detectFileAnnotationSource(path: string): UnifiedAnnotationSourceName {
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".pdf")) return "pdf";
+  if (lower.endsWith(".md") || lower.endsWith(".mdx")) return "markdown";
+  return "diff";
+}
 
 function formatFileSize(file: WorkspaceFileNode): string {
-  if (file.kind === "file") {
-    return `${(file.size / 1024).toFixed(1)} KB`;
-  }
+  if (file.kind === "file") return `${(file.size / 1024).toFixed(1)} KB`;
   return "dir";
 }
 
 function fileRowClass(isSelected: boolean): string {
-  if (isSelected) {
-    return "border-border-strong bg-accent text-foreground font-medium";
-  }
+  if (isSelected) return "border-border-strong bg-accent text-foreground font-medium";
   return "border-transparent text-foreground hover:border-border hover:bg-secondary/60";
 }
 
@@ -25,15 +29,13 @@ function fileListContainerClass(hasSelection: boolean): string {
   return "min-h-0 flex-1";
 }
 
-function FileListEntry({
-  file,
-  isSelected,
-  onSelect,
-}: {
-  file: WorkspaceFileNode;
-  isSelected: boolean;
-  onSelect: (path: string) => void;
-}) {
+interface FileListEntryProps {
+  readonly file: WorkspaceFileNode;
+  readonly isSelected: boolean;
+  readonly onSelect: (path: string) => void;
+}
+
+function FileListEntry({ file, isSelected, onSelect }: FileListEntryProps) {
   if (file.kind === "directory") {
     return (
       <div className="flex items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-xs">
@@ -70,17 +72,14 @@ function FileListEntry({
   );
 }
 
-function CodeViewerBody({
-  filePath,
-  content,
-  loading,
-  error,
-}: {
-  filePath: string | null;
-  content: string | null;
-  loading: boolean;
-  error: string | null;
-}) {
+interface CodeViewerBodyProps {
+  readonly filePath: string | null;
+  readonly content: string | null;
+  readonly loading: boolean;
+  readonly error: string | null;
+}
+
+function CodeViewerBody({ filePath, content, loading, error }: CodeViewerBodyProps) {
   const { t } = useI18n();
 
   if (!filePath) {
@@ -90,7 +89,6 @@ function CodeViewerBody({
       </div>
     );
   }
-
   if (loading) {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 p-4 text-xs text-muted-foreground">
@@ -99,7 +97,6 @@ function CodeViewerBody({
       </div>
     );
   }
-
   if (error) {
     return (
       <div
@@ -116,7 +113,6 @@ function CodeViewerBody({
       </div>
     );
   }
-
   if (content === null || content.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-muted-foreground">
@@ -156,11 +152,7 @@ export function WorkbenchFileViewer() {
   const selectedFileError = useSlice((s) => s.selectedFileError);
 
   const handleSelectFile = (path: string) => {
-    void dispatch({
-      kind: "project.readFile",
-      projectId: activeProjectId ?? undefined,
-      path,
-    });
+    void dispatch({ kind: "project.readFile", projectId: activeProjectId ?? undefined, path });
   };
 
   let lineCount = 0;
@@ -233,7 +225,16 @@ export function WorkbenchFileViewer() {
           loading={selectedFileLoading}
           error={selectedFileError}
         />
+        {selectedFilePath && (
+          <InlineFileAnnotationBar
+            source={detectFileAnnotationSource(selectedFilePath)}
+            targetPath={selectedFilePath}
+            content={selectedFileContent}
+          />
+        )}
       </div>
+
+      <UnifiedAnnotationTray />
     </div>
   );
 }

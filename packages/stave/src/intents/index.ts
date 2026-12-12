@@ -31,6 +31,7 @@ export * from "./connectorTypes";
 export * from "./extensibilityTypes";
 export * from "./maasTypes";
 export * from "./orchestrationTypes";
+export * from "./remoteTypes";
 export * from "./workspaceCatalogTypes";
 export * from "./parse";
 export * from "./external";

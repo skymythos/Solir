@@ -43,6 +43,7 @@ import {
 import { syncClisFromTools } from "./toolsSync";
 import { EXTENSIBILITY_DELTA_REDUCERS } from "./syncExtensibilityReducers";
 import { ORCHESTRATION_DELTA_REDUCERS } from "./syncOrchestrationReducers";
+import { REMOTE_DELTA_REDUCERS } from "./syncRemoteReducers";
 import { applyTurnCompleted, applyTurnStarted, updateSessionStreaming } from "./syncTurnReducers";
 
 export { updateSessionStreaming };
@@ -227,4 +228,5 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
   }),
   ...ORCHESTRATION_DELTA_REDUCERS,
   ...EXTENSIBILITY_DELTA_REDUCERS,
+  ...REMOTE_DELTA_REDUCERS,
 };

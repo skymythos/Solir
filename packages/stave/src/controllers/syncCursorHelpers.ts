@@ -22,6 +22,7 @@ export const ALL_SYNC_TOPICS: readonly SyncTopic[] = [
   SyncTopic.CONNECTOR,
   SyncTopic.ORCHESTRATION,
   SyncTopic.EXTENSIBILITY,
+  SyncTopic.REMOTE,
 ];
 
 export type LiveDeltaAction =

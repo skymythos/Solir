@@ -38,6 +38,7 @@ import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
 import type { StaveExtensibilityState } from "./extensibilityState";
 import type { StaveOrchestrationState } from "./orchestrationState";
+import type { StaveRemoteAndDelightState } from "./remoteAndDelightState";
 import type { SessionBookmarksMap } from "./sessionBookmarks";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
@@ -122,7 +123,8 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
   readonly error?: string | null;
 }
 
-export interface StaveState extends StaveOrchestrationState, StaveExtensibilityState {
+export interface StaveState
+  extends StaveOrchestrationState, StaveExtensibilityState, StaveRemoteAndDelightState {
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;

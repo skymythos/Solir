@@ -3,6 +3,7 @@ import type { Capabilities } from "@solir/native-spec";
 import { DEFAULT_PINNED_DESTINATIONS } from "./adeModes";
 import { INITIAL_EXTENSIBILITY_STATE } from "./extensibilityState";
 import { INITIAL_ORCHESTRATION_STATE } from "./orchestrationState";
+import { INITIAL_REMOTE_AND_DELIGHT_STATE } from "./remoteAndDelightState";
 import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
 
 export {
@@ -59,6 +60,7 @@ export {
   type SessionHydrationPatch,
 } from "./sessionHydration";
 export { INITIAL_EXTENSIBILITY_STATE, type StaveExtensibilityState } from "./extensibilityState";
+export * from "./remoteAndDelightState";
 export {
   buildWorktreeRecoveryNotice,
   clearUnreadEntry,
@@ -248,6 +250,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     connectorRemoteError: null,
     ...INITIAL_ORCHESTRATION_STATE,
     ...INITIAL_EXTENSIBILITY_STATE,
+    ...INITIAL_REMOTE_AND_DELIGHT_STATE,
   };
 }
 

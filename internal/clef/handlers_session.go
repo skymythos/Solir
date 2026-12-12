@@ -58,6 +58,7 @@ func (g *Gateway) registerAllHandlers() {
 	g.registerConnectorHandlers()
 	g.registerOrchestrationHandlers()
 	g.registerExtensibilityHandlers()
+	g.registerRemoteHandlers()
 }
 
 func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {

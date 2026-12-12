@@ -3331,7 +3331,9 @@ name = "native-modules"
 version = "0.2.0"
 dependencies = [
  "aes-gcm",
+ "brotli",
  "fips203",
+ "flate2",
  "hkdf 0.12.4",
  "iroh",
  "rand_core 0.6.4",

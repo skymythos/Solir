@@ -214,4 +214,5 @@ export * from "./sandboxToolTypes";
 export * from "./catalogTypes";
 export * from "./orchestrationTypes";
 export * from "./extensibilityTypes";
+export * from "./remoteTypes";
 export * from "./clefReexports";

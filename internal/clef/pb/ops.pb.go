@@ -132,6 +132,12 @@ const (
 	ClefOp_CLEF_OP_PLUGINS_REMOVE             ClefOp = 120
 	ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW      ClefOp = 121
 	ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY        ClefOp = 122
+	ClefOp_CLEF_OP_REMOTE_SSH_LIST            ClefOp = 123
+	ClefOp_CLEF_OP_REMOTE_SSH_UPSERT          ClefOp = 124
+	ClefOp_CLEF_OP_REMOTE_SSH_DELETE          ClefOp = 125
+	ClefOp_CLEF_OP_REMOTE_SSH_CONNECT         ClefOp = 126
+	ClefOp_CLEF_OP_REMOTE_SSH_DISCONNECT      ClefOp = 127
+	ClefOp_CLEF_OP_ATTENTION_ACK              ClefOp = 128
 )
 
 // Enum value maps for ClefOp.
@@ -238,6 +244,12 @@ var (
 		120: "CLEF_OP_PLUGINS_REMOVE",
 		121: "CLEF_OP_CONFIG_IMPORT_PREVIEW",
 		122: "CLEF_OP_CONFIG_IMPORT_APPLY",
+		123: "CLEF_OP_REMOTE_SSH_LIST",
+		124: "CLEF_OP_REMOTE_SSH_UPSERT",
+		125: "CLEF_OP_REMOTE_SSH_DELETE",
+		126: "CLEF_OP_REMOTE_SSH_CONNECT",
+		127: "CLEF_OP_REMOTE_SSH_DISCONNECT",
+		128: "CLEF_OP_ATTENTION_ACK",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -341,6 +353,12 @@ var (
 		"CLEF_OP_PLUGINS_REMOVE":               120,
 		"CLEF_OP_CONFIG_IMPORT_PREVIEW":        121,
 		"CLEF_OP_CONFIG_IMPORT_APPLY":          122,
+		"CLEF_OP_REMOTE_SSH_LIST":              123,
+		"CLEF_OP_REMOTE_SSH_UPSERT":            124,
+		"CLEF_OP_REMOTE_SSH_DELETE":            125,
+		"CLEF_OP_REMOTE_SSH_CONNECT":           126,
+		"CLEF_OP_REMOTE_SSH_DISCONNECT":        127,
+		"CLEF_OP_ATTENTION_ACK":                128,
 	}
 )
 
@@ -385,6 +403,7 @@ const (
 	SyncTopic_SYNC_TOPIC_CONNECTOR     SyncTopic = 8
 	SyncTopic_SYNC_TOPIC_ORCHESTRATION SyncTopic = 9
 	SyncTopic_SYNC_TOPIC_EXTENSIBILITY SyncTopic = 10
+	SyncTopic_SYNC_TOPIC_REMOTE        SyncTopic = 11
 )
 
 // Enum value maps for SyncTopic.
@@ -401,6 +420,7 @@ var (
 		8:  "SYNC_TOPIC_CONNECTOR",
 		9:  "SYNC_TOPIC_ORCHESTRATION",
 		10: "SYNC_TOPIC_EXTENSIBILITY",
+		11: "SYNC_TOPIC_REMOTE",
 	}
 	SyncTopic_value = map[string]int32{
 		"SYNC_TOPIC_UNSPECIFIED":   0,
@@ -414,6 +434,7 @@ var (
 		"SYNC_TOPIC_CONNECTOR":     8,
 		"SYNC_TOPIC_ORCHESTRATION": 9,
 		"SYNC_TOPIC_EXTENSIBILITY": 10,
+		"SYNC_TOPIC_REMOTE":        11,
 	}
 )
 
@@ -448,7 +469,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xd8\x18\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x92\x1a\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -551,7 +572,13 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x16CLEF_OP_PLUGINS_TOGGLE\x10w\x12\x1a\n" +
 	"\x16CLEF_OP_PLUGINS_REMOVE\x10x\x12!\n" +
 	"\x1dCLEF_OP_CONFIG_IMPORT_PREVIEW\x10y\x12\x1f\n" +
-	"\x1bCLEF_OP_CONFIG_IMPORT_APPLY\x10z*\xa7\x02\n" +
+	"\x1bCLEF_OP_CONFIG_IMPORT_APPLY\x10z\x12\x1b\n" +
+	"\x17CLEF_OP_REMOTE_SSH_LIST\x10{\x12\x1d\n" +
+	"\x19CLEF_OP_REMOTE_SSH_UPSERT\x10|\x12\x1d\n" +
+	"\x19CLEF_OP_REMOTE_SSH_DELETE\x10}\x12\x1e\n" +
+	"\x1aCLEF_OP_REMOTE_SSH_CONNECT\x10~\x12!\n" +
+	"\x1dCLEF_OP_REMOTE_SSH_DISCONNECT\x10\x7f\x12\x1a\n" +
+	"\x15CLEF_OP_ATTENTION_ACK\x10\x80\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +
@@ -564,7 +591,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x14SYNC_TOPIC_CONNECTOR\x10\b\x12\x1c\n" +
 	"\x18SYNC_TOPIC_ORCHESTRATION\x10\t\x12\x1c\n" +
 	"\x18SYNC_TOPIC_EXTENSIBILITY\x10\n" +
-	"B8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x12\x15\n" +
+	"\x11SYNC_TOPIC_REMOTE\x10\vB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_ops_proto_rawDescOnce sync.Once
