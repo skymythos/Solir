@@ -1,6 +1,6 @@
 {
   "bundledSeq": 1,
-  "schemaHash": "b1736f594d55b478",
+  "schemaHash": "240e452617e6bd94",
   "keys": [
     "nav.chat",
     "nav.automation",
@@ -188,6 +188,8 @@
     "review.noAnnotations",
     "review.sendAnnotationsBatch",
     "review.clearAnnotations",
-    "review.annotationNoComment"
+    "review.annotationNoComment",
+    "composer.quoting",
+    "composer.clearQuote"
   ]
 }

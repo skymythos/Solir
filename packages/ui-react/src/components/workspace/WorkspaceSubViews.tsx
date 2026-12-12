@@ -7,6 +7,7 @@ import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { StreamBlockRow } from "../StreamBlockRow";
 import { ComposerDock } from "../ComposerDock";
+import { SelectionQuotePopover } from "../SelectionQuotePopover";
 import { ChatEmptyStage } from "./ChatEmptyStage";
 import { ConversationTimelineRail } from "./ConversationTimelineRail";
 import { ProjectSessionTabBar } from "./ProjectSessionTabBar";
@@ -75,6 +76,7 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
           {isStreaming && !hasStreamingBlock && <PendingAssistantStatus />}
         </div>
       </AutoScrollViewport>
+      <SelectionQuotePopover containerRef={viewportRef} />
       <ConversationTimelineRail
         key={activeSessionId}
         blockIds={blockIds}

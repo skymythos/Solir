@@ -8,6 +8,7 @@ const PROJECTION_KEYS: ReadonlyArray<keyof StaveState> = [
   "cliLockedBySession",
   "selectedModel",
   "selectedEffort",
+  "composerQuote",
   "composerAttachments",
   "composerMountedSkills",
   "composerMountedMcps",

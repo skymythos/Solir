@@ -24,6 +24,14 @@ export interface NativeComponentSlotRect {
   readonly height: number;
 }
 
+export interface ComposerQuote {
+  readonly blockId: string;
+  readonly role: "user" | "assistant";
+  readonly sourceLabel: string;
+  readonly text: string;
+  readonly nonce: number;
+}
+
 export interface HostShellProjection {
   readonly activeTab: string;
   readonly activeSessionId: string;
@@ -44,6 +52,7 @@ export interface HostShellProjection {
   };
   readonly composerDraftSeed?: string;
   readonly composerDraftNonce?: number;
+  readonly composerQuote?: ComposerQuote | null;
   readonly composerAttachments?: readonly string[];
   readonly composerMountedSkills?: readonly string[];
   readonly composerMountedMcps?: readonly string[];

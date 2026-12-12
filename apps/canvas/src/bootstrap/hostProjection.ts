@@ -124,6 +124,7 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
     contextUsage: deriveSessionContextUsage(state),
     composerDraftSeed: state.composerDraftSeed,
     composerDraftNonce: state.composerDraftNonce,
+    composerQuote: state.composerQuote,
     composerAttachments: [...state.composerAttachments],
     composerMountedSkills: [...state.composerMountedSkills],
     composerMountedMcps: [...state.composerMountedMcps],

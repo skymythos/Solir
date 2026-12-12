@@ -173,6 +173,14 @@ struct SolirCLIProjection: Codable, Identifiable, Equatable, Sendable {
     let modelEffortLevels: [String: [String]]
 }
 
+struct SolirComposerQuoteProjection: Codable, Equatable, Sendable {
+    let blockId: String
+    let role: String
+    let sourceLabel: String
+    let text: String
+    let nonce: Int
+}
+
 struct SolirHostProjection: Codable, Equatable, Sendable {
     var activeTab: String = "chat"
     var activeSessionId: String = ""
@@ -184,6 +192,7 @@ struct SolirHostProjection: Codable, Equatable, Sendable {
     var contextUsage: SolirContextUsageProjection? = nil
     var composerDraftSeed: String? = nil
     var composerDraftNonce: Int? = nil
+    var composerQuote: SolirComposerQuoteProjection? = nil
     var composerAttachments: [String] = []
     var composerMountedSkills: [String] = []
     var composerMountedMcps: [String] = []

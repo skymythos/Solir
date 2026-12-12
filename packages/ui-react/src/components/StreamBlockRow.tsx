@@ -1,17 +1,9 @@
 // INV-07 Atomic Block Subscriber + INV-06 Exhaustive Record<StreamBlockKind, Renderer>
 import type { ReactNode } from "react";
 import type { StreamBlock, StreamBlockKind } from "@solir/protocol";
-import {
-  Brain,
-  ChevronDown,
-  ChevronRight,
-  FileDiff,
-  Image,
-  Info,
-  PackageCheck,
-  Paperclip,
-} from "lucide-react";
+import { Brain, ChevronDown, ChevronRight, FileDiff, Info, PackageCheck } from "lucide-react";
 import { useI18n } from "../i18n";
+import { buildQuoteExcerpt } from "../lib/quoteFormatting";
 import { useBlock, useDispatch, useSlice } from "../primitives/StaveContext";
 import { A2uiSurfaceBlock } from "./a2ui/A2uiSurfaceBlock";
 import {
@@ -21,54 +13,17 @@ import {
   type TranslateFn,
 } from "./StreamBlockCards";
 import { InlineTextWithThreads } from "./ThreadShortcutButton";
+import { UserMessageBubble } from "./UserMessageBubble";
 import { setProjectOverviewSection } from "./workspace/projectViewMode";
 
-const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "heic"]);
-
-function extractAttachmentName(path: string): string {
-  const parts = path.split(/[/\\]/);
-  return parts[parts.length - 1] ?? path;
+function resolveBlockSourceLabel(block: StreamBlock, t: TranslateFn): string {
+  if (block.role === "user") return t("composer.quoteYou");
+  return block.meta?.model ?? block.cli ?? "Solir";
 }
 
-function isImageAttachment(name: string): boolean {
-  const dot = name.lastIndexOf(".");
-  if (dot < 0) return false;
-  return IMAGE_EXTS.has(name.slice(dot + 1).toLowerCase());
-}
-
-function AttachmentBadgeIcon({ name }: { readonly name: string }) {
-  if (isImageAttachment(name)) {
-    return <Image className="size-3 shrink-0 text-primary" aria-hidden="true" />;
-  }
-  return <Paperclip className="size-3 shrink-0 text-primary" aria-hidden="true" />;
-}
-
-function UserMessageBubble({ block }: { readonly block: StreamBlock }) {
-  const attachments = block.meta?.attachments ?? [];
-  return (
-    <div className="flex justify-end">
-      <div className="max-w-[85%] space-y-1.5 rounded-2xl border border-border bg-secondary px-4 py-2.5 text-[14px] leading-relaxed text-foreground sm:max-w-[74%]">
-        {attachments.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {attachments.map((item) => {
-              const name = extractAttachmentName(item);
-              return (
-                <span
-                  key={item}
-                  title={item}
-                  className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-card/75 px-2 py-0.5 font-mono text-[11px] text-foreground"
-                >
-                  <AttachmentBadgeIcon name={name} />
-                  <span className="max-w-[180px] truncate">{name}</span>
-                </span>
-              );
-            })}
-          </div>
-        ) : null}
-        <p className="m-0 whitespace-pre-wrap">{block.content}</p>
-      </div>
-    </div>
-  );
+function resolveQuoteRole(role: StreamBlock["role"]): "user" | "assistant" {
+  if (role === "user") return "user";
+  return "assistant";
 }
 
 type BlockRenderArgs = {
@@ -76,6 +31,7 @@ type BlockRenderArgs = {
   t: TranslateFn;
   onToggleCollapse: () => void;
   onOpenApproval: (approvalId: string) => void;
+  onQuote: () => void;
   onOpenSideChat: () => void;
 };
 
@@ -117,11 +73,18 @@ function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly
 }
 
 const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactNode> = {
-  text: ({ block, t, onOpenSideChat }) => {
+  text: ({ block, t, onQuote, onOpenSideChat }) => {
     if (block.role === "user") {
-      return <UserMessageBubble block={block} />;
+      return <UserMessageBubble block={block} t={t} onQuote={onQuote} />;
     }
-    return <AssistantMessageBlock block={block} t={t} onOpenSideChat={onOpenSideChat} />;
+    return (
+      <AssistantMessageBlock
+        block={block}
+        t={t}
+        onQuote={onQuote}
+        onOpenSideChat={onOpenSideChat}
+      />
+    );
   },
 
   thinking: ({ block, t, onToggleCollapse }) => (
@@ -213,17 +176,33 @@ export function StreamBlockRow({ blockId }: { blockId: string }) {
   if (!block) return null;
 
   const render = BLOCK_RENDERERS[block.kind];
+  const sourceLabel = resolveBlockSourceLabel(block, t);
+  const handleQuote = () => {
+    const quoteRole = resolveQuoteRole(block.role);
+    const quoteText = buildQuoteExcerpt(block.content);
+    if (!quoteText) return;
+    void dispatch({
+      kind: "composer.setQuote",
+      blockId: block.id,
+      role: quoteRole,
+      sourceLabel,
+      text: quoteText,
+    });
+  };
   return (
     <div
       className="w-full min-w-0 max-w-full"
       data-block-id={block.id}
       data-block-kind={block.kind}
+      data-block-role={block.role}
+      data-block-source={sourceLabel}
     >
       {render({
         block,
         t,
         onToggleCollapse: () => void dispatch({ kind: "block.toggleCollapse", blockId: block.id }),
         onOpenApproval: (approvalId) => void dispatch({ kind: "approval.openModal", approvalId }),
+        onQuote: handleQuote,
         onOpenSideChat: () => void dispatch({ kind: "ui.toggleSideChat" }),
       })}
     </div>

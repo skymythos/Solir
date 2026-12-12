@@ -175,6 +175,8 @@
   "composer.slashEmpty": "没有匹配的 Skill 或 MCP 服务",
   "composer.slashSkillsSection": "技能",
   "composer.slashMcpsSection": "MCP 服务",
+  "composer.quoting": "引用",
+  "composer.clearQuote": "取消引用",
   "quickMenu.overview": "会话总览",
   "quickMenu.review": "变更审查",
   "quickMenu.files": "文件",

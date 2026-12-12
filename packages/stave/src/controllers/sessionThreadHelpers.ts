@@ -80,10 +80,15 @@ export async function selectSession(
       targetSession?.effort
     );
     nextProjectId = targetSession?.projectId ?? null;
+    let nextQuote = prev.composerQuote;
+    if (prev.activeSessionId !== intent.sessionId) {
+      nextQuote = null;
+    }
     const intermediate: StaveState = {
       ...prev,
       activeSessionId: intent.sessionId,
       activeProjectId: nextProjectId,
+      composerQuote: nextQuote,
       isStreaming: Boolean(prev.streamingBySession[intent.sessionId]),
       ...cliPatch,
       activeTab: "chat",

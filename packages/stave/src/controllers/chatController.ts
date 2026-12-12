@@ -11,6 +11,7 @@ import {
   persistSessionBookmarks,
   toggleSessionBookmark,
 } from "../state/store";
+import type { ComposerQuote } from "../state/types";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
@@ -20,14 +21,24 @@ type ChatHandlers = Pick<
   "chat.send" | "chat.stop" | "sidechat.send" | "block.toggleCollapse" | "block.toggleBookmark"
 >;
 
+function formatPromptWithQuote(prompt: string, quote: ComposerQuote | null): string {
+  if (!quote) return prompt;
+  const quotedLines = quote.text
+    .split(/\r?\n/)
+    .map((line) => `> ${line}`)
+    .join("\n");
+  return `${quotedLines}\n\n${prompt}`;
+}
+
 function buildSendReqInit(
   prev: ReturnType<ControllerContext["store"]["getState"]>,
-  intent: ParsedIntentByKind<"chat.send">
+  intent: ParsedIntentByKind<"chat.send">,
+  effectivePrompt: string
 ) {
   const targetSession = prev.sessions.find((s) => s.id === intent.sessionId);
   return {
     sessionId: intent.sessionId,
-    prompt: intent.prompt,
+    prompt: effectivePrompt,
     toolId: intent.cli,
     model: intent.model ?? prev.selectedModel,
     effort: intent.effort ?? prev.selectedEffort,
@@ -52,23 +63,25 @@ async function handleChatSend(
   if (prev.processedIdempotencyKeys[intent.idempotencyKey]) return;
 
   const sentAttachments = intent.attachments ?? prev.composerAttachments;
+  const effectivePrompt = formatPromptWithQuote(intent.prompt, prev.composerQuote);
   const userBlock: StreamBlock = {
     id: `blk-user-${intent.idempotencyKey}`,
     sessionId: intent.sessionId,
     role: "user",
     kind: "text",
-    content: intent.prompt,
+    content: effectivePrompt,
     cli: intent.cli,
     meta: buildUserBlockMeta(sentAttachments),
     createdAt: new Date().toISOString(),
   };
   assertInv08StateSafety(userBlock);
 
-  const reqInit = buildSendReqInit(prev, intent);
+  const reqInit = buildSendReqInit(prev, intent, effectivePrompt);
   const currentIds = prev.blockIdsBySession[intent.sessionId] ?? [];
   ctx.store.setState({
     ...updateSessionStreaming(prev, intent.sessionId, true),
     composerAttachments: [],
+    composerQuote: null,
     cliLockedBySession: { ...prev.cliLockedBySession, [intent.sessionId]: true },
     processedIdempotencyKeys: { ...prev.processedIdempotencyKeys, [intent.idempotencyKey]: true },
     blocksById: { ...prev.blocksById, [userBlock.id]: userBlock },

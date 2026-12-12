@@ -175,6 +175,8 @@
   "composer.slashEmpty": "No matching skills or MCP servers",
   "composer.slashSkillsSection": "Skills",
   "composer.slashMcpsSection": "MCP Servers",
+  "composer.quoting": "Quoting",
+  "composer.clearQuote": "Remove quote",
   "quickMenu.overview": "Overview",
   "quickMenu.review": "Review",
   "quickMenu.files": "Files",

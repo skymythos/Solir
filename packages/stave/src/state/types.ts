@@ -25,7 +25,13 @@ import type {
   WorkspaceTabDescriptor,
   WorktreeSummary,
 } from "@solir/protocol";
-import type { Capabilities, ComputerUseHostStatus, ThemePreference } from "@solir/native-spec";
+import type {
+  Capabilities,
+  ComposerQuote,
+  ComputerUseHostStatus,
+  ThemePreference,
+} from "@solir/native-spec";
+export type { ComposerQuote };
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
 import type { SessionBookmarksMap } from "./sessionBookmarks";
@@ -136,6 +142,8 @@ export interface StaveState {
   readonly editingAutomationId: string | null;
   readonly composerDraftSeed: string;
   readonly composerDraftNonce: number;
+  readonly composerQuote: ComposerQuote | null;
+  readonly composerQuoteNonce: number;
   readonly settingsDialogOpen: boolean;
   readonly settingsSection: SettingsSection;
   readonly activeApprovalModalId: string | null;

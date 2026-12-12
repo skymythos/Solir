@@ -84,6 +84,30 @@ export function parseComposerSeedDraft(
   };
 }
 
+const MAX_QUOTE_TEXT_CHARS = 2000;
+
+export function parseComposerSetQuote(
+  intent: IntentByKind<"composer.setQuote">
+): ParsedIntentResult {
+  const blockId = parseNonEmptyTrimmed(intent.blockId);
+  const rawText = parseNonEmptyTrimmed(intent.text);
+  if (!blockId || !rawText) return { ok: false };
+  let clamped: NonEmptyTrimmedString = rawText;
+  if (rawText.length > MAX_QUOTE_TEXT_CHARS) {
+    clamped = `${rawText.slice(0, MAX_QUOTE_TEXT_CHARS).trimEnd()}…` as NonEmptyTrimmedString;
+  }
+  return {
+    ok: true,
+    intent: {
+      kind: "composer.setQuote",
+      blockId,
+      role: intent.role,
+      sourceLabel: parseOptionalNonEmptyTrimmed(intent.sourceLabel),
+      text: clamped,
+    },
+  };
+}
+
 export const WORKSPACE_CATALOG_INTENT_PARSERS = {
   "profile.upsert": parseProfileUpsert,
   "profile.delete": parseProfileDelete,
@@ -91,4 +115,5 @@ export const WORKSPACE_CATALOG_INTENT_PARSERS = {
   "automation.delete": parseAutomationDelete,
   "automation.run": parseAutomationRun,
   "composer.seedDraft": parseComposerSeedDraft,
+  "composer.setQuote": parseComposerSetQuote,
 } as const;
