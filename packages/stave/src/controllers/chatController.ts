@@ -6,14 +6,18 @@ import {
   TurnEventSchema,
   type StreamBlock,
 } from "@solir/protocol";
-import { assertInv08StateSafety } from "../state/store";
+import {
+  assertInv08StateSafety,
+  persistSessionBookmarks,
+  toggleSessionBookmark,
+} from "../state/store";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
 
 type ChatHandlers = Pick<
   ParsedIntentRegistry,
-  "chat.send" | "chat.stop" | "sidechat.send" | "block.toggleCollapse"
+  "chat.send" | "chat.stop" | "sidechat.send" | "block.toggleCollapse" | "block.toggleBookmark"
 >;
 
 function buildSendReqInit(
@@ -154,6 +158,12 @@ export function createChatHandlers(ctx: ControllerContext): ChatHandlers {
           [intent.blockId]: { ...target, collapsed: !target.collapsed },
         },
       });
+    },
+    "block.toggleBookmark": (intent) => {
+      const prev = ctx.store.getState().bookmarkedBlockIdsBySession;
+      const next = toggleSessionBookmark(prev, intent.sessionId, intent.blockId);
+      persistSessionBookmarks(ctx.native.storage, next);
+      ctx.store.setState({ bookmarkedBlockIdsBySession: next });
     },
   };
 }

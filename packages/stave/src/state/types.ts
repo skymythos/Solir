@@ -28,6 +28,7 @@ import type {
 import type { Capabilities, ComputerUseHostStatus, ThemePreference } from "@solir/native-spec";
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
+import type { SessionBookmarksMap } from "./sessionBookmarks";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
 export type WorkbenchTab =
@@ -185,6 +186,7 @@ export interface StaveState {
 
   readonly blockIdsBySession: Readonly<Record<string, readonly string[]>>;
   readonly blocksById: Readonly<Record<string, StreamBlock>>;
+  readonly bookmarkedBlockIdsBySession: SessionBookmarksMap;
   readonly lastEpochBySession: Readonly<Record<string, number>>;
   readonly lastSeqBySession: Readonly<Record<string, number>>;
   readonly loadedSessionIds: Readonly<Record<string, true>>;

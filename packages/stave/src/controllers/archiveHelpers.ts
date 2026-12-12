@@ -10,6 +10,7 @@ import {
 } from "@solir/protocol";
 import { mapProject, mapSession } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
+import { persistSessionBookmarks } from "../state/store";
 import { refreshProjectWorkspace } from "./projectHelpers";
 import { prunePurgedSessionState } from "./sessionPurgeState";
 import { runWithErrorToast, type ControllerContext } from "./types";
@@ -166,6 +167,10 @@ export async function purgeArchivedSessions(
         activeChanged,
       })
     );
+    const nextBookmarks = ctx.store.getState().bookmarkedBlockIdsBySession;
+    if (nextBookmarks !== prev.bookmarkedBlockIdsBySession) {
+      persistSessionBookmarks(ctx.native.storage, nextBookmarks);
+    }
     ctx.showToast(formatPurgeToast(deletedSet.size));
     if (activeChanged && nextProjectId) {
       await refreshProjectWorkspace(ctx, nextProjectId, nextActive);

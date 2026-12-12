@@ -39,6 +39,17 @@ export {
   MAX_STATE_PAYLOAD_BYTES,
 } from "./causalEnvelope";
 export {
+  MAX_BOOKMARKED_SESSIONS,
+  MAX_BOOKMARKS_PER_SESSION,
+  parseSessionBookmarks,
+  persistSessionBookmarks,
+  pruneSessionBookmarks,
+  serializeSessionBookmarks,
+  TIMELINE_BOOKMARKS_STORAGE_KEY,
+  toggleSessionBookmark,
+  type SessionBookmarksMap,
+} from "./sessionBookmarks";
+export {
   collectActiveSetSessionIds,
   evictPassiveSessionBlocks,
   MAX_HYDRATED_PASSIVE_SESSIONS,
@@ -105,6 +116,27 @@ const INITIAL_P2P_STATE = {
   pqcUpdater: "TUF+Ed25519+ML-DSA-87",
 };
 
+const INITIAL_ARTIFACT_BROWSER_STATE = {
+  selectedArtifactPath: null,
+  selectedArtifactContent: null,
+  selectedArtifactMediaType: null,
+  selectedArtifactTruncated: false,
+  selectedArtifactLoading: false,
+  selectedArtifactError: null,
+  sideChatBlocks: [],
+  ptySessionsById: {},
+  activePtySessionId: null,
+  browserTabs: [],
+  activeBrowserTabId: null,
+  browserAgentActive: false,
+  browserAvailable: false,
+  browserAnnotationMode: false,
+  browserAnnotations: [],
+  chromeProfiles: [],
+  browserCookieDialogOpen: false,
+  browserCookieBusy: false,
+};
+
 export function createInitialState(capabilities: Capabilities): StaveState {
   return {
     connected: false,
@@ -169,6 +201,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     ...INITIAL_CATALOG_STATE,
     blockIdsBySession: {},
     blocksById: {},
+    bookmarkedBlockIdsBySession: {},
     lastEpochBySession: {},
     lastSeqBySession: {},
     loadedSessionIds: {},
@@ -182,25 +215,8 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     threadsBySession: {},
     projectMemoryByProjectId: {},
     projectArtifactsByProjectId: {},
-    selectedArtifactPath: null,
-    selectedArtifactContent: null,
-    selectedArtifactMediaType: null,
-    selectedArtifactTruncated: false,
-    selectedArtifactLoading: false,
-    selectedArtifactError: null,
-    sideChatBlocks: [],
-    ptySessionsById: {},
-    activePtySessionId: null,
+    ...INITIAL_ARTIFACT_BROWSER_STATE,
     ptyAvailable: capabilities.supportsLocalPty,
-    browserTabs: [],
-    activeBrowserTabId: null,
-    browserAgentActive: false,
-    browserAvailable: false,
-    browserAnnotationMode: false,
-    browserAnnotations: [],
-    chromeProfiles: [],
-    browserCookieDialogOpen: false,
-    browserCookieBusy: false,
   };
 }
 

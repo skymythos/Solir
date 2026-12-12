@@ -150,7 +150,6 @@
   "automation.flowPrReviewName": "Automated PR diff review",
   "automation.flowPrReviewDesc": "Fetch assigned pull requests and generate a structured risk checklist",
   "market.title": "MCP & Skills Marketplace",
-  "market.subtitle": "External capabilities mount on demand in ephemeral run directories (INV-12) without touching global user configs.",
   "market.mcpDesc": "Exposes local Git worktrees, diffs, and approval states to any agent CLI",
   "market.pqcDesc": "Post-quantum dual-signature offline verification and rollback protection",
   "stream.reasoningTrace": "Reasoning Trace",
@@ -688,5 +687,12 @@
   "a2ui.submitted": "Submitted",
   "a2ui.obscuredBlocked": "Sensitive input fields are blocked in A2UI (use Settings for secrets)",
   "a2ui.emptySurface": "Empty A2UI surface",
-  "a2ui.modalClose": "Close"
+  "a2ui.modalClose": "Close",
+  "timeline.navAria": "Conversation timeline",
+  "timeline.turnAria": "Jump to turn {{index}}: {{title}}",
+  "timeline.addBookmark": "Bookmark this turn",
+  "timeline.removeBookmark": "Remove bookmark",
+  "timeline.filterBookmarks": "Show bookmarked turns only",
+  "timeline.showAllTurns": "Show all turns",
+  "timeline.untitledTurn": "Turn {{index}}"
 }

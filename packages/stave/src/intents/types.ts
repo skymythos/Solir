@@ -68,6 +68,11 @@ export type AppIntent =
       readonly idempotencyKey: string;
     } & JsonObject)
   | ({ readonly kind: "block.toggleCollapse"; readonly blockId: string } & JsonObject)
+  | ({
+      readonly kind: "block.toggleBookmark";
+      readonly sessionId: string;
+      readonly blockId: string;
+    } & JsonObject)
   | ({ readonly kind: "nav.setTab"; readonly tab: PrimaryTab } & JsonObject)
   | ({ readonly kind: "nav.setSettingsSection"; readonly section: SettingsSection } & JsonObject)
   | ({ readonly kind: "nav.setSearch"; readonly query: string } & JsonObject)

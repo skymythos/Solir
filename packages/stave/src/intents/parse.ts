@@ -26,6 +26,7 @@ import {
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
 import {
+  parseBlockToggleBookmark,
   parseSessionCreate,
   parseSessionFork,
   parseSessionMerge,
@@ -205,6 +206,7 @@ const INTENT_PARSERS: Readonly<
   "session.merge": parseSessionMerge,
   "session.purgeArchived": parseSessionPurgeArchived,
   "session.setArchived": parseSessionSetArchived,
+  "block.toggleBookmark": parseBlockToggleBookmark,
   "chat.send": parseChatSend,
   "sidechat.send": parseSideChatSend,
   "project.create": parseProjectCreate,

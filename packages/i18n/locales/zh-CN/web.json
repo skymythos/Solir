@@ -150,7 +150,6 @@
   "automation.flowPrReviewName": "PR 变更自动审阅",
   "automation.flowPrReviewDesc": "拉取指派 PR 并生成结构化风险清单",
   "market.title": "MCP 与技能插件市场",
-  "market.subtitle": "所有外部能力均在临时运行目录中按需挂载 (INV-12)，不触碰用户全局配置。",
   "market.mcpDesc": "向任意 Agent CLI 暴露本地 Git Worktree、Diff 与审批状态",
   "market.pqcDesc": "后量子双签离线验签与防降级更新保护",
   "stream.reasoningTrace": "推理过程",
@@ -688,5 +687,12 @@
   "a2ui.submitted": "已提交",
   "a2ui.obscuredBlocked": "A2UI 禁止收集敏感凭据（请在设置中配置密钥）",
   "a2ui.emptySurface": "空的 A2UI 界面",
-  "a2ui.modalClose": "关闭"
+  "a2ui.modalClose": "关闭",
+  "timeline.navAria": "会话时间轴",
+  "timeline.turnAria": "跳转到第 {{index}} 轮：{{title}}",
+  "timeline.addBookmark": "收藏此轮对话",
+  "timeline.removeBookmark": "取消收藏",
+  "timeline.filterBookmarks": "仅看已收藏轮次",
+  "timeline.showAllTurns": "显示全部轮次",
+  "timeline.untitledTurn": "第 {{index}} 轮对话"
 }
