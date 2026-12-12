@@ -345,7 +345,7 @@ describe("Stage D detached workbench tabs, unified annotations, and SSH host man
       expect(view.getByText("Cross-check section 2.1 checksum")).toBeTruthy();
     });
 
-    fireEvent.click(view.getByText("Send Annotations to Agent"));
+    fireEvent.click(view.getByText("Send Notes to Assistant"));
 
     await waitFor(() => {
       expect(sentOps).toContain(ClefOp.SESSION_SEND);

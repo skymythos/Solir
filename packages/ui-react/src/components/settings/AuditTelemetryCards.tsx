@@ -1,7 +1,6 @@
-import { FileCheck2, Fingerprint } from "lucide-react";
+import type { ReactNode } from "react";
 import type {
   AuditReceiptItem,
-  AuditRiskLevelName,
   GuardianDecisionName,
   TrustEntryStatusName,
   TrustLedgerItem,
@@ -14,21 +13,12 @@ import { Button } from "../ui/button";
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
 const OVERRIDE_PREFIX = "human_override_for=";
-
-const TRUST_STATUS_VARIANT: Readonly<Record<TrustEntryStatusName, BadgeVariant>> = {
-  trusted: "ok",
-  untrusted: "secondary",
+const ACTIONABLE_TRUST_VARIANT: Readonly<Partial<Record<TrustEntryStatusName, BadgeVariant>>> = {
+  untrusted: "warn",
   modified: "warn",
   revoked: "destructive",
 };
-
-const RISK_BADGE_VARIANT: Readonly<Record<AuditRiskLevelName, BadgeVariant>> = {
-  high: "warn",
-  critical: "destructive",
-};
-
-const DECISION_BADGE_VARIANT: Readonly<Record<GuardianDecisionName, BadgeVariant>> = {
-  low_risk_allow: "ok",
+const ACTIONABLE_DECISION_VARIANT: Readonly<Partial<Record<GuardianDecisionName, BadgeVariant>>> = {
   escalate_human: "warn",
   deny: "destructive",
 };
@@ -61,10 +51,48 @@ function canOverrideReceipt(
   return !overriddenIds.has(receipt.receiptId);
 }
 
+function StatusTag({
+  label,
+  variant,
+}: {
+  readonly label: string;
+  readonly variant?: BadgeVariant;
+}) {
+  if (variant) return <Badge variant={variant}>{label}</Badge>;
+  return <span className="text-xs font-medium text-[var(--ok)]">{label}</span>;
+}
+
+function GroupedListSection(props: {
+  readonly testId: string;
+  readonly title: string;
+  readonly count: number;
+  readonly emptyText: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section data-testid={props.testId} className="space-y-2">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h3 className="text-[13px] font-medium text-foreground">{props.title}</h3>
+        {props.count > 0 && (
+          <span className="text-xs tabular-nums text-muted-foreground">{props.count}</span>
+        )}
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-border/75 bg-card/85">
+        {props.count === 0 && (
+          <p className="px-4 py-5 text-center text-xs text-muted-foreground">{props.emptyText}</p>
+        )}
+        {props.count > 0 && <div className="divide-y divide-border/50">{props.children}</div>}
+      </div>
+    </section>
+  );
+}
+
 function TrustLedgerRow({ entry }: { readonly entry: TrustLedgerItem }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const shortSha = entry.contentSha256.slice(0, 12);
+  const metaLine = [entry.kind, entry.subjectPath, entry.contentSha256.slice(0, 12)]
+    .filter(Boolean)
+    .join(" · ");
 
   const updateTrust = (trusted: boolean) => {
     void dispatch({
@@ -81,21 +109,15 @@ function TrustLedgerRow({ entry }: { readonly entry: TrustLedgerItem }) {
   return (
     <div
       data-testid={`solir-trust-entry-${entry.id}`}
-      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-secondary/25 px-3 py-2 text-xs"
+      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]"
     >
       <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="truncate font-mono font-medium text-foreground">{entry.id}</span>
-          <Badge variant="outline">{entry.kind}</Badge>
-          <Badge variant={TRUST_STATUS_VARIANT[entry.status]}>{entry.status}</Badge>
+          <StatusTag label={entry.status} variant={ACTIONABLE_TRUST_VARIANT[entry.status]} />
         </div>
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
-          <span title={entry.contentSha256}>{shortSha}</span>
-          {entry.subjectPath && (
-            <span className="truncate" title={entry.subjectPath}>
-              {entry.subjectPath}
-            </span>
-          )}
+        <div className="truncate font-mono text-xs text-muted-foreground" title={metaLine}>
+          {metaLine}
         </div>
       </div>
 
@@ -106,7 +128,7 @@ function TrustLedgerRow({ entry }: { readonly entry: TrustLedgerItem }) {
           size="sm"
           disabled={entry.status === "trusted"}
           onClick={() => updateTrust(true)}
-          className="h-7 px-2.5 text-[11px]"
+          className="h-7 px-2.5 text-xs"
         >
           {t("audit.trustApprove")}
         </Button>
@@ -116,7 +138,7 @@ function TrustLedgerRow({ entry }: { readonly entry: TrustLedgerItem }) {
           size="sm"
           disabled={entry.status === "revoked"}
           onClick={() => updateTrust(false)}
-          className="h-7 px-2.5 text-[11px] text-destructive hover:text-destructive"
+          className="h-7 px-2.5 text-xs text-destructive hover:text-destructive"
         >
           {t("audit.trustRevoke")}
         </Button>
@@ -130,32 +152,16 @@ export function TrustLedgerCard() {
   const entries = useSlice((s) => s.trustLedger);
 
   return (
-    <div
-      data-testid="solir-audit-trust-ledger"
-      className="space-y-3 rounded-xl border border-border bg-card p-4"
+    <GroupedListSection
+      testId="solir-audit-trust-ledger"
+      title={t("audit.trustLedgerTitle")}
+      count={entries.length}
+      emptyText={t("audit.trustLedgerEmpty")}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Fingerprint className="size-4 text-primary" />
-          <h3 className="text-xs font-semibold text-foreground">{t("audit.trustLedgerTitle")}</h3>
-        </div>
-        {entries.length > 0 && <Badge variant="outline">{entries.length}</Badge>}
-      </div>
-
-      {entries.length === 0 && (
-        <p className="rounded-lg border border-dashed border-border bg-secondary/20 px-3 py-2.5 text-xs text-muted-foreground">
-          {t("audit.trustLedgerEmpty")}
-        </p>
-      )}
-
-      {entries.length > 0 && (
-        <div className="space-y-2">
-          {entries.map((entry) => (
-            <TrustLedgerRow key={entry.id} entry={entry} />
-          ))}
-        </div>
-      )}
-    </div>
+      {entries.map((entry) => (
+        <TrustLedgerRow key={entry.id} entry={entry} />
+      ))}
+    </GroupedListSection>
   );
 }
 
@@ -169,33 +175,36 @@ function AuditReceiptRow({
   const dispatch = useDispatch();
   const { t } = useI18n();
   const isStamped = receipt.serverStampHex.trim().length > 0;
+  const metaLine = [receipt.targetResource, receipt.riskLevel].filter(Boolean).join(" · ");
 
   return (
     <div
       data-testid={`solir-audit-receipt-${receipt.receiptId}`}
-      className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border/80 bg-secondary/25 px-3 py-2 text-xs"
+      className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-[13px]"
     >
       <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono font-medium text-foreground">{receipt.actionKind}</span>
-          <Badge variant={RISK_BADGE_VARIANT[receipt.riskLevel]}>{receipt.riskLevel}</Badge>
-          <Badge variant={DECISION_BADGE_VARIANT[receipt.decision]}>{receipt.decision}</Badge>
+          <StatusTag
+            label={receipt.decision}
+            variant={ACTIONABLE_DECISION_VARIANT[receipt.decision]}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="truncate font-mono" title={metaLine}>
+            {metaLine}
+          </span>
           {isStamped && (
-            <Badge variant="ok" title={receipt.serverStampHex.slice(0, 16)}>
-              {t("audit.receiptStamped")}
-            </Badge>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true">·</span>
+              <span className="text-[var(--ok)]" title={receipt.serverStampHex.slice(0, 16)}>
+                {t("audit.receiptStamped")}
+              </span>
+            </span>
           )}
         </div>
-        {receipt.targetResource && (
-          <div
-            className="truncate font-mono text-[11px] text-muted-foreground"
-            title={receipt.targetResource}
-          >
-            {receipt.targetResource}
-          </div>
-        )}
         {receipt.rationale && (
-          <p className="m-0 break-words text-[11px] text-muted-foreground">{receipt.rationale}</p>
+          <p className="m-0 break-words text-xs text-muted-foreground/90">{receipt.rationale}</p>
         )}
       </div>
 
@@ -205,12 +214,9 @@ function AuditReceiptRow({
           variant="outline"
           size="sm"
           onClick={() =>
-            void dispatch({
-              kind: "governance.overrideReceipt",
-              receiptId: receipt.receiptId,
-            })
+            void dispatch({ kind: "governance.overrideReceipt", receiptId: receipt.receiptId })
           }
-          className="h-7 shrink-0 px-2.5 text-[11px]"
+          className="h-7 shrink-0 px-2.5 text-xs"
         >
           {t("audit.receiptOverride")}
         </Button>
@@ -225,35 +231,19 @@ export function AuditReceiptsCard() {
   const overriddenIds = collectOverriddenIds(receipts);
 
   return (
-    <div
-      data-testid="solir-audit-receipts"
-      className="space-y-3 rounded-xl border border-border bg-card p-4"
+    <GroupedListSection
+      testId="solir-audit-receipts"
+      title={t("audit.receiptsTitle")}
+      count={receipts.length}
+      emptyText={t("audit.receiptsEmpty")}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <FileCheck2 className="size-4 text-primary" />
-          <h3 className="text-xs font-semibold text-foreground">{t("audit.receiptsTitle")}</h3>
-        </div>
-        {receipts.length > 0 && <Badge variant="outline">{receipts.length}</Badge>}
-      </div>
-
-      {receipts.length === 0 && (
-        <p className="rounded-lg border border-dashed border-border bg-secondary/20 px-3 py-2.5 text-xs text-muted-foreground">
-          {t("audit.receiptsEmpty")}
-        </p>
-      )}
-
-      {receipts.length > 0 && (
-        <div className="space-y-2">
-          {receipts.map((receipt) => (
-            <AuditReceiptRow
-              key={receipt.receiptId}
-              receipt={receipt}
-              allowOverride={canOverrideReceipt(receipt, overriddenIds)}
-            />
-          ))}
-        </div>
-      )}
-    </div>
+      {receipts.map((receipt) => (
+        <AuditReceiptRow
+          key={receipt.receiptId}
+          receipt={receipt}
+          allowOverride={canOverrideReceipt(receipt, overriddenIds)}
+        />
+      ))}
+    </GroupedListSection>
   );
 }

@@ -371,7 +371,7 @@ describe("Stage C Lifecycle Hooks & Automations Studio UI", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByRole("button", { name: "Lifecycle Hooks" }));
+    fireEvent.click(view.getByRole("button", { name: "Project Rules" }));
 
     await waitFor(() => {
       expect(sentOps).toContain(ClefOp.HOOKS_LIST);
@@ -379,38 +379,38 @@ describe("Stage C Lifecycle Hooks & Automations Studio UI", () => {
     });
 
     const managedCard = view.getByTestId("solir-hook-card-hook-managed");
-    expect(within(managedCard).getByText("Managed")).toBeTruthy();
+    expect(within(managedCard).getByText("Built-in")).toBeTruthy();
     expect(within(managedCard).getByText("preModelRequest")).toBeTruthy();
     expect(within(managedCard).getByText("solir-guard --strict")).toBeTruthy();
-    expect(within(managedCard).queryByRole("button", { name: "Approve Hash" })).toBeNull();
+    expect(within(managedCard).queryByRole("button", { name: "Approve" })).toBeNull();
     expect(within(managedCard).queryByRole("button", { name: "Revoke" })).toBeNull();
 
     const untrustedCard = view.getByTestId("solir-hook-card-hook-untrusted");
-    expect(within(untrustedCard).getByText("Untrusted")).toBeTruthy();
+    expect(within(untrustedCard).getByText("Needs Approval")).toBeTruthy();
     expect(within(untrustedCard).getByText("deadbeef1234")).toBeTruthy();
 
     const modifiedCard = view.getByTestId("solir-hook-card-hook-modified");
-    expect(within(modifiedCard).getByText("Hash Modified")).toBeTruthy();
+    expect(within(modifiedCard).getByText("Changed")).toBeTruthy();
 
-    fireEvent.click(within(untrustedCard).getByRole("button", { name: "Dry-Run Test" }));
+    fireEvent.click(within(untrustedCard).getByRole("button", { name: "Test" }));
     await waitFor(() => {
       expect(
-        within(untrustedCard).getByText("Execution blocked by SHA-256 Trust Ledger.")
+        within(untrustedCard).getByText("Waiting for your approval before this script can run.")
       ).toBeTruthy();
     });
 
     const trustedCard = view.getByTestId("solir-hook-card-hook-trusted");
-    expect(within(trustedCard).getByText("Trusted")).toBeTruthy();
-    fireEvent.click(within(trustedCard).getByRole("button", { name: "Dry-Run Test" }));
+    expect(within(trustedCard).getByText("Approved")).toBeTruthy();
+    fireEvent.click(within(trustedCard).getByRole("button", { name: "Test" }));
     await waitFor(() => {
       expect(within(trustedCard).getByText("Exit 0")).toBeTruthy();
       expect(within(trustedCard).getByText("format ok")).toBeTruthy();
     });
 
-    fireEvent.click(within(untrustedCard).getByRole("button", { name: "Approve Hash" }));
+    fireEvent.click(within(untrustedCard).getByRole("button", { name: "Approve" }));
     await waitFor(() => {
       expect(sentOps).toContain(ClefOp.TRUST_LEDGER_SET);
-      expect(within(untrustedCard).getByText("Trusted")).toBeTruthy();
+      expect(within(untrustedCard).getByText("Approved")).toBeTruthy();
     });
     expect(trustRequests[0]).toMatchObject({
       id: "hook-untrusted",
@@ -423,11 +423,11 @@ describe("Stage C Lifecycle Hooks & Automations Studio UI", () => {
     fireEvent.click(within(trustedCard).getByRole("button", { name: "Revoke" }));
     await waitFor(() => {
       expect(trustRequests.length).toBe(2);
-      expect(within(trustedCard).getByText("Untrusted")).toBeTruthy();
+      expect(within(trustedCard).getByText("Needs Approval")).toBeTruthy();
     });
     expect(trustRequests[1]?.trusted).toBe(false);
 
-    fireEvent.click(view.getByRole("button", { name: "Reload solir.yaml" }));
+    fireEvent.click(view.getByRole("button", { name: "Reload" }));
     await waitFor(() => {
       expect(sentOps).toContain(ClefOp.HOOKS_RELOAD);
     });
@@ -441,9 +441,9 @@ describe("Stage C Lifecycle Hooks & Automations Studio UI", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByRole("button", { name: "Lifecycle Hooks" }));
+    fireEvent.click(view.getByRole("button", { name: "Project Rules" }));
     await waitFor(() => {
-      expect(view.getByText("No hooks discovered in solir.yaml or imported configs.")).toBeTruthy();
+      expect(view.getByText("No project rules found in solir.yaml yet.")).toBeTruthy();
     });
   });
 
@@ -460,23 +460,23 @@ describe("Stage C Lifecycle Hooks & Automations Studio UI", () => {
     const dialog = await view.findByRole("dialog");
 
     expect(within(dialog).getByRole("button", { name: "Manual" })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "Cron Schedule" })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "One-Shot" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Schedule" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "One-Time" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Git Event" })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "File Watch" })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "IM Message" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "File Change" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Message" })).toBeTruthy();
 
     fireEvent.change(within(dialog).getByLabelText("Name"), {
       target: { value: "Git Precheck Auditor" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Git Event" }));
-    fireEvent.change(within(dialog).getByLabelText("Shell Precheck (Zero-Token Gate)"), {
+    fireEvent.change(within(dialog).getByLabelText("Run Condition (Optional)"), {
       target: { value: "git status --porcelain | grep -q ." },
     });
-    fireEvent.change(within(dialog).getByLabelText("Max Concurrency"), {
+    fireEvent.change(within(dialog).getByLabelText("Max Parallel Runs"), {
       target: { value: "3" },
     });
-    fireEvent.change(within(dialog).getByLabelText("Wake Settle (sec)"), {
+    fireEvent.change(within(dialog).getByLabelText("Delay After Wake (sec)"), {
       target: { value: "45" },
     });
     fireEvent.change(within(dialog).getByLabelText("Prompt"), {
@@ -495,7 +495,7 @@ describe("Stage C Lifecycle Hooks & Automations Studio UI", () => {
     });
 
     expect(within(card).getByText("Git Event")).toBeTruthy();
-    expect(within(card).getByText("Precheck")).toBeTruthy();
+    expect(within(card).getByText("Conditional")).toBeTruthy();
 
     fireEvent.click(within(card).getByRole("button", { name: "History" }));
 
@@ -503,20 +503,20 @@ describe("Stage C Lifecycle Hooks & Automations Studio UI", () => {
     await waitFor(() => {
       expect(historyRequests).toEqual([{ automationId: "auto-git-1", limit: 20 }]);
       expect(view.getByTestId("solir-automation-wake-settling").textContent).toBe(
-        "Wake settle gate active"
+        "Waiting after wake"
       );
     });
 
     expect(within(drawer).getByText("Run History")).toBeTruthy();
     const skippedRow = within(drawer).getByTestId("solir-automation-run-run-skip-1");
-    expect(within(skippedRow).getByText("Skipped (Precheck)")).toBeTruthy();
-    expect(within(skippedRow).getByText("Precheck · 1")).toBeTruthy();
+    expect(within(skippedRow).getByText("Skipped (No Changes)")).toBeTruthy();
+    expect(within(skippedRow).getByText("Conditional · 1")).toBeTruthy();
     expect(within(skippedRow).getByText("clean working tree (0 tokens spent)")).toBeTruthy();
     expect(within(skippedRow).getByText("2026-12-12T17:20:00Z")).toBeTruthy();
 
-    expect(within(drawer).getByText("Dispatched")).toBeTruthy();
-    expect(within(drawer).getByText("Deferred (Wake)")).toBeTruthy();
-    expect(within(drawer).getByText("Deferred (Limit)")).toBeTruthy();
+    expect(within(drawer).getByText("Started")).toBeTruthy();
+    expect(within(drawer).getByText("Deferred After Wake")).toBeTruthy();
+    expect(within(drawer).getByText("Queued")).toBeTruthy();
     expect(within(drawer).getByText("Failed")).toBeTruthy();
   });
 });

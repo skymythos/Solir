@@ -1,4 +1,4 @@
-import { FlaskConical, RefreshCw, ShieldAlert, Webhook } from "lucide-react";
+import { FlaskConical, RefreshCw, ShieldAlert } from "lucide-react";
 import type { HookEntryItem, HookTestResultItem, HookTrustStatusName } from "@solir/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -7,13 +7,17 @@ import { Button } from "../ui/button";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
-const HOOK_TRUST_BADGE: Readonly<
-  Record<HookTrustStatusName, { readonly variant: BadgeVariant; readonly labelKey: MessageKey }>
-> = {
-  managed: { variant: "default", labelKey: "hooks.statusManaged" },
-  trusted: { variant: "ok", labelKey: "hooks.statusTrusted" },
-  untrusted: { variant: "warn", labelKey: "hooks.statusUntrusted" },
-  modified: { variant: "destructive", labelKey: "hooks.statusModified" },
+interface HookStatusMeta {
+  readonly labelKey: MessageKey;
+  readonly badgeVariant?: BadgeVariant;
+  readonly toneClass: string;
+}
+
+const HOOK_STATUS_META: Readonly<Record<HookTrustStatusName, HookStatusMeta>> = {
+  managed: { labelKey: "hooks.statusManaged", toneClass: "text-muted-foreground" },
+  trusted: { labelKey: "hooks.statusTrusted", toneClass: "font-medium text-[var(--ok)]" },
+  untrusted: { labelKey: "hooks.statusUntrusted", badgeVariant: "warn", toneClass: "" },
+  modified: { labelKey: "hooks.statusModified", badgeVariant: "destructive", toneClass: "" },
 };
 
 function formatHookCommand(command: string, args: readonly string[]): string {
@@ -27,15 +31,22 @@ function formatSnippet(raw: string): string {
   return `${trimmed.slice(0, 240)}…`;
 }
 
-function resolveExitVariant(exitCode: number): BadgeVariant {
-  if (exitCode === 0) return "ok";
-  return "destructive";
+function resolveExitTone(exitCode: number): string {
+  if (exitCode === 0) return "text-[var(--ok)]";
+  return "text-destructive";
 }
 
 function OutputPre(props: { readonly text: string; readonly tone: string }) {
   if (!props.text) return null;
   const cls = `overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] ${props.tone}`;
   return <pre className={cls}>{props.text}</pre>;
+}
+
+function HookStatusIndicator({ status }: { readonly status: HookTrustStatusName }) {
+  const { t } = useI18n();
+  const meta = HOOK_STATUS_META[status];
+  if (meta.badgeVariant) return <Badge variant={meta.badgeVariant}>{t(meta.labelKey)}</Badge>;
+  return <span className={`text-xs ${meta.toneClass}`}>{t(meta.labelKey)}</span>;
 }
 
 function HookTestResultBox({ result }: { readonly result: HookTestResultItem }) {
@@ -48,7 +59,7 @@ function HookTestResultBox({ result }: { readonly result: HookTestResultItem }) 
     return (
       <div
         data-testid={testId}
-        className="space-y-1 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        className="space-y-1 rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive"
       >
         <div className="flex items-center gap-1.5 font-medium">
           <ShieldAlert className="size-3.5 shrink-0" />
@@ -62,15 +73,15 @@ function HookTestResultBox({ result }: { readonly result: HookTestResultItem }) 
   return (
     <div
       data-testid={testId}
-      className="space-y-1.5 rounded-lg border border-border/80 bg-secondary/35 px-3 py-2 text-xs"
+      className="space-y-1 rounded-xl bg-foreground/[0.04] px-3 py-2 text-xs"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={resolveExitVariant(result.exitCode)}>
+        <span className={`font-mono text-[11px] font-medium ${resolveExitTone(result.exitCode)}`}>
           {`${t("hooks.testExitPrefix")} ${result.exitCode}`}
-        </Badge>
+        </span>
         {result.durationMs > 0 && (
-          <span className="font-mono text-[10.5px] text-muted-foreground">
-            {result.durationMs}ms
+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            {`${result.durationMs}ms`}
           </span>
         )}
       </div>
@@ -86,33 +97,29 @@ function HookTrustActionButton(props: {
 }) {
   const { t } = useI18n();
   if (props.trustStatus === "managed") return null;
-  if (props.trustStatus === "trusted") {
-    return (
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        onClick={() => props.onUpdateTrust(false)}
-        className="h-7 px-2.5 text-[11px] text-destructive hover:text-destructive"
-      >
-        {t("hooks.revokeAction")}
-      </Button>
-    );
+  const revoking = props.trustStatus === "trusted";
+  let variant: "ghost" | "outline" = "outline";
+  let className = "h-7 px-2.5 text-xs";
+  let labelKey: MessageKey = "hooks.trustAction";
+  if (revoking) {
+    variant = "ghost";
+    className = "h-7 px-2.5 text-xs text-destructive hover:text-destructive";
+    labelKey = "hooks.revokeAction";
   }
   return (
     <Button
       type="button"
       size="sm"
-      variant="outline"
-      onClick={() => props.onUpdateTrust(true)}
-      className="h-7 px-2.5 text-[11px]"
+      variant={variant}
+      onClick={() => props.onUpdateTrust(!revoking)}
+      className={className}
     >
-      {t("hooks.trustAction")}
+      {t(labelKey)}
     </Button>
   );
 }
 
-function HookCard(props: {
+function HookRow(props: {
   readonly hook: HookEntryItem;
   readonly projectId: string | undefined;
   readonly testResult: HookTestResultItem | undefined;
@@ -120,8 +127,8 @@ function HookCard(props: {
   const { hook, projectId, testResult } = props;
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const trustMeta = HOOK_TRUST_BADGE[hook.trustStatus];
   const shortSha = hook.contentSha256.slice(0, 12);
+  const metaParts = [hook.event, hook.matcher, hook.sourcePath, shortSha].filter(Boolean);
 
   const updateTrust = async (trusted: boolean) => {
     await dispatch({
@@ -137,29 +144,26 @@ function HookCard(props: {
   };
 
   return (
-    <div
-      data-testid={`solir-hook-card-${hook.id}`}
-      className="space-y-2.5 rounded-xl border border-border bg-card p-4"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="truncate font-sans text-sm font-semibold text-foreground">
-            {hook.name}
-          </span>
-          <Badge variant="secondary">{hook.event}</Badge>
-          {hook.matcher && <Badge variant="outline">{hook.matcher}</Badge>}
-        </div>
-        <Badge variant={trustMeta.variant}>{t(trustMeta.labelKey)}</Badge>
-      </div>
-      <code className="block overflow-x-auto rounded-lg border border-border/70 bg-secondary/35 px-2.5 py-1.5 font-mono text-[11px] text-foreground">
-        {formatHookCommand(hook.command, hook.args)}
-      </code>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
-          {hook.sourcePath && <span className="truncate">{hook.sourcePath}</span>}
-          {shortSha && (
-            <span className="rounded bg-secondary/70 px-1.5 py-0.5 text-[10.5px]">{shortSha}</span>
-          )}
+    <div data-testid={`solir-hook-card-${hook.id}`} className="space-y-2 px-4 py-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate font-sans text-[13px] font-medium text-foreground">
+              {hook.name}
+            </span>
+            <HookStatusIndicator status={hook.trustStatus} />
+          </div>
+          <code className="block overflow-x-auto font-mono text-xs text-foreground/85">
+            {formatHookCommand(hook.command, hook.args)}
+          </code>
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted-foreground">
+            {metaParts.map((part, idx) => (
+              <span key={part} className="inline-flex min-w-0 items-center gap-1.5">
+                {idx > 0 && <span aria-hidden="true">·</span>}
+                <span className="truncate">{part}</span>
+              </span>
+            ))}
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
@@ -167,7 +171,7 @@ function HookCard(props: {
             size="sm"
             variant="outline"
             onClick={() => void dispatch({ kind: "hooks.test", hookId: hook.id, projectId })}
-            className="h-7 px-2.5 text-[11px]"
+            className="h-7 gap-1 px-2.5 text-xs"
           >
             <FlaskConical className="size-3" />
             <span>{t("hooks.testAction")}</span>
@@ -193,23 +197,20 @@ export function HooksSettingsSection() {
   const projectId = activeProjectId ?? undefined;
 
   return (
-    <div data-testid="solir-hooks-settings-section" className="space-y-4">
+    <div data-testid="solir-hooks-settings-section" className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Webhook className="size-4 shrink-0 text-primary" />
-            <h2 className="font-sans text-base font-semibold text-foreground">
-              {t("hooks.title")}
-            </h2>
-          </div>
-          <p className="text-xs text-muted-foreground">{t("hooks.subtitle")}</p>
+          <h2 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+            {t("hooks.title")}
+          </h2>
+          <p className="text-[13px] text-muted-foreground">{t("hooks.subtitle")}</p>
           {hooksConfigPath && (
-            <span
+            <p
               data-testid="solir-hooks-config-path"
-              className="inline-block max-w-full truncate rounded-full border border-border bg-secondary/50 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+              className="m-0 truncate font-mono text-xs text-muted-foreground/80"
             >
               {hooksConfigPath}
-            </span>
+            </p>
           )}
         </div>
         <Button
@@ -222,24 +223,24 @@ export function HooksSettingsSection() {
           <span>{t("hooks.reload")}</span>
         </Button>
       </div>
-      {hooks.length === 0 && (
-        <div className="rounded-xl border border-dashed border-border bg-card/60 p-6 text-center">
-          <Webhook className="mx-auto mb-2 size-5 text-muted-foreground" />
-          <p className="text-xs text-muted-foreground">{t("hooks.empty")}</p>
-        </div>
-      )}
-      {hooks.length > 0 && (
-        <div className="space-y-2.5">
-          {hooks.map((hook) => (
-            <HookCard
-              key={hook.id}
-              hook={hook}
-              projectId={projectId}
-              testResult={hookTestResults[hook.id]}
-            />
-          ))}
-        </div>
-      )}
+
+      <div className="overflow-hidden rounded-2xl border border-border/75 bg-card/85">
+        {hooks.length === 0 && (
+          <p className="px-4 py-6 text-center text-xs text-muted-foreground">{t("hooks.empty")}</p>
+        )}
+        {hooks.length > 0 && (
+          <div className="divide-y divide-border/50">
+            {hooks.map((hook) => (
+              <HookRow
+                key={hook.id}
+                hook={hook}
+                projectId={projectId}
+                testResult={hookTestResults[hook.id]}
+              />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

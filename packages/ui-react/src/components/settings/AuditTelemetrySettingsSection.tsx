@@ -1,4 +1,3 @@
-import { Activity, Lock, ShieldCheck } from "lucide-react";
 import type { GuardianPolicyState, SessionContextUsage, SessionSummary } from "@solir/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -153,20 +152,13 @@ function GuardianPolicyCard() {
   };
 
   return (
-    <div
-      data-testid="solir-audit-guardian-policy"
-      className="space-y-3 rounded-xl border border-border bg-card p-4"
-    >
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="size-4 text-primary" />
-        <h3 className="text-xs font-semibold text-foreground">{t("audit.guardianTitle")}</h3>
-      </div>
-
-      <div className="space-y-2">
+    <section data-testid="solir-audit-guardian-policy" className="space-y-2">
+      <h3 className="px-1 text-[13px] font-medium text-foreground">{t("audit.guardianTitle")}</h3>
+      <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
         {GUARDIAN_TOGGLES.map((item) => (
           <div
             key={item.field}
-            className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-secondary/25 px-3 py-2 text-xs"
+            className="flex items-center justify-between gap-4 px-4 py-3 text-[13px]"
           >
             <span className="text-foreground">{t(item.labelKey)}</span>
             <Switch
@@ -177,12 +169,8 @@ function GuardianPolicyCard() {
           </div>
         ))}
       </div>
-
-      <div className="flex items-start gap-2 rounded-lg border border-border bg-secondary/45 p-2.5 text-xs text-muted-foreground">
-        <Lock className="mt-0.5 size-3.5 shrink-0 text-[var(--ok)]" />
-        <span>{t("audit.redlineGuarantee")}</span>
-      </div>
-    </div>
+      <p className="px-1 text-xs text-muted-foreground">{t("audit.redlineGuarantee")}</p>
+    </section>
   );
 }
 
@@ -193,58 +181,51 @@ function TelemetrySummaryCard() {
   const rows = aggregateProviderTelemetry(sessions, usageBySession);
 
   return (
-    <div
-      data-testid="solir-audit-telemetry"
-      className="space-y-3 rounded-xl border border-border bg-card p-4"
-    >
-      <div className="flex items-center gap-2">
-        <Activity className="size-4 text-primary" />
-        <h3 className="text-xs font-semibold text-foreground">{t("audit.telemetryTitle")}</h3>
-      </div>
-
-      {rows.length === 0 && (
-        <p className="rounded-lg border border-dashed border-border bg-secondary/20 px-3 py-2.5 text-xs text-muted-foreground">
-          {t("audit.telemetryEmpty")}
-        </p>
-      )}
-
-      {rows.length > 0 && (
-        <div className="space-y-2">
-          {rows.map((row) => (
-            <div
-              key={row.toolId}
-              data-testid={`solir-telemetry-provider-${row.toolId}`}
-              className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-4 rounded-lg border border-border/80 bg-secondary/25 px-3 py-2 text-xs"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <CliBrandIcon cliId={row.toolId} className="size-3.5 shrink-0" />
-                <span className="truncate font-mono font-medium text-foreground">{row.toolId}</span>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] text-muted-foreground">
-                  {t("audit.telemetrySessions")}
-                </div>
-                <div className="font-mono tabular-nums text-foreground">{row.sessionCount}</div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] text-muted-foreground">
-                  {t("audit.telemetryTokens")}
-                </div>
-                <div className="font-mono tabular-nums text-foreground">
-                  {formatCompactTokens(row.totalTokens)}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] text-muted-foreground">{t("audit.telemetryCost")}</div>
-                <div className="font-mono tabular-nums text-foreground">
-                  {formatUsdCost(row.estimatedCostUsd)}
-                </div>
-              </div>
+    <section data-testid="solir-audit-telemetry" className="space-y-2">
+      <h3 className="px-1 text-[13px] font-medium text-foreground">{t("audit.telemetryTitle")}</h3>
+      <div className="overflow-hidden rounded-2xl border border-border/75 bg-card/85">
+        {rows.length === 0 && (
+          <p className="px-4 py-5 text-center text-xs text-muted-foreground">
+            {t("audit.telemetryEmpty")}
+          </p>
+        )}
+        {rows.length > 0 && (
+          <div>
+            <div className="grid grid-cols-[minmax(0,1fr)_56px_72px_72px] items-center gap-3 border-b border-border/50 px-4 py-2 text-[11px] font-medium text-muted-foreground">
+              <span aria-hidden="true" />
+              <span className="text-right">{t("audit.telemetrySessions")}</span>
+              <span className="text-right">{t("audit.telemetryTokens")}</span>
+              <span className="text-right">{t("audit.telemetryCost")}</span>
             </div>
-          ))}
-        </div>
-      )}
-    </div>
+            <div className="divide-y divide-border/50">
+              {rows.map((row) => (
+                <div
+                  key={row.toolId}
+                  data-testid={`solir-telemetry-provider-${row.toolId}`}
+                  className="grid grid-cols-[minmax(0,1fr)_56px_72px_72px] items-center gap-3 px-4 py-3 text-[13px]"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <CliBrandIcon cliId={row.toolId} className="size-3.5 shrink-0" />
+                    <span className="truncate font-mono text-xs font-medium text-foreground">
+                      {row.toolId}
+                    </span>
+                  </div>
+                  <span className="text-right font-mono text-xs tabular-nums text-foreground">
+                    {row.sessionCount}
+                  </span>
+                  <span className="text-right font-mono text-xs tabular-nums text-foreground">
+                    {formatCompactTokens(row.totalTokens)}
+                  </span>
+                  <span className="text-right font-mono text-xs tabular-nums text-foreground">
+                    {formatUsdCost(row.estimatedCostUsd)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -252,10 +233,12 @@ export function AuditTelemetrySettingsSection() {
   const { t } = useI18n();
 
   return (
-    <div data-testid="solir-audit-settings-section" className="space-y-4">
-      <div className="space-y-0.5">
-        <h2 className="font-sans text-base font-semibold text-foreground">{t("audit.title")}</h2>
-        <p className="text-xs text-muted-foreground">{t("audit.subtitle")}</p>
+    <div data-testid="solir-audit-settings-section" className="space-y-6">
+      <div className="space-y-1">
+        <h2 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+          {t("audit.title")}
+        </h2>
+        <p className="text-[13px] text-muted-foreground">{t("audit.subtitle")}</p>
       </div>
       <GuardianPolicyCard />
       <TrustLedgerCard />

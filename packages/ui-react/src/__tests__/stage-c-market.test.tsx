@@ -320,20 +320,20 @@ describe("Stage C signed plugin marketplace and config importer", () => {
       </StaveProvider>
     );
 
-    expect(view.getByText("No signed plugins available.")).toBeTruthy();
+    expect(view.getByText("No extensions available yet.")).toBeTruthy();
 
     fireEvent.click(view.getByTestId("solir-market-tab-plugins"));
     await waitFor(() => {
       expect(view.getByText("Solir Metrics")).toBeTruthy();
     });
 
-    expect(view.getByText("Ed25519 + ML-DSA-87")).toBeTruthy();
+    expect(view.getByText("Verified")).toBeTruthy();
     expect(view.getByText("abcdef0123456789")).toBeTruthy();
     expect(view.queryByTestId("solir-plugin-panels-section")).toBeNull();
 
-    fireEvent.click(view.getByText("Consent & Install"));
+    fireEvent.click(view.getByText("Install"));
     await waitFor(() => {
-      expect(view.getByText("Update requests new permissions")).toBeTruthy();
+      expect(view.getByText("Update requests additional permissions")).toBeTruthy();
     });
 
     const installReq = sentRequests.find((r) => r.op === ClefOp.PLUGINS_INSTALL);
@@ -345,14 +345,14 @@ describe("Stage C signed plugin marketplace and config importer", () => {
     expect(view.getByText("v1.1.0")).toBeTruthy();
     expect(view.getByText("network_egress")).toBeTruthy();
     expect(view.getByTestId("solir-plugin-panels-section")).toBeTruthy();
-    expect(view.getByText("Declarative Panels")).toBeTruthy();
+    expect(view.getByText("Active Extension Views")).toBeTruthy();
     expect(view.getByText("Live Build Metrics")).toBeTruthy();
     expect(view.getByText("workbench_tab")).toBeTruthy();
     expect(view.getByText("export_csv")).toBeTruthy();
 
-    fireEvent.click(view.getByText("Re-consent & Update"));
+    fireEvent.click(view.getByText("Approve & Update"));
     await waitFor(() => {
-      expect(view.queryByText("Update requests new permissions")).toBeNull();
+      expect(view.queryByText("Update requests additional permissions")).toBeNull();
     });
 
     const updateReq = sentRequests.find((r) => r.op === ClefOp.PLUGINS_UPDATE);
@@ -369,7 +369,7 @@ describe("Stage C signed plugin marketplace and config importer", () => {
 
     fireEvent.click(view.getByText("Remove"));
     await waitFor(() => {
-      expect(view.getByText("No signed plugins available.")).toBeTruthy();
+      expect(view.getByText("No extensions available yet.")).toBeTruthy();
     });
     expect(sentRequests.some((r) => r.op === ClefOp.PLUGINS_REMOVE)).toBe(true);
 
@@ -404,12 +404,12 @@ describe("Stage C signed plugin marketplace and config importer", () => {
     );
 
     fireEvent.click(view.getByTestId("solir-market-tab-import"));
-    expect(view.getByText("1-Click Claude Code / Codex Config Importer")).toBeTruthy();
+    expect(view.getByText("Import from Claude Code or Codex")).toBeTruthy();
     expect(
-      view.getByText("Click Scan to inspect AGENTS.md, skills, MCP servers, hooks, and memories.")
+      view.getByText("Scan to preview your existing instructions, skills, tools, and scripts.")
     ).toBeTruthy();
 
-    fireEvent.click(view.getByText("Scan Local Configs"));
+    fireEvent.click(view.getByText("Scan Local Setup"));
     await waitFor(() => {
       expect(view.getByText("CLAUDE.md")).toBeTruthy();
       expect(view.getByText("pre-commit-guard")).toBeTruthy();
@@ -420,7 +420,7 @@ describe("Stage C signed plugin marketplace and config importer", () => {
     const decodedPreview = fromBinary(ConfigImportPreviewRequestSchema, previewReq!.payload);
     expect(decodedPreview.sources).toEqual(["claude", "codex"]);
 
-    expect(view.getByText("Needs Trust")).toBeTruthy();
+    expect(view.getByText("Requires Approval")).toBeTruthy();
     expect(view.getByText("agents_md")).toBeTruthy();
     expect(view.getByText("hook")).toBeTruthy();
 
@@ -452,12 +452,12 @@ describe("Stage C signed plugin marketplace and config importer", () => {
     );
 
     fireEvent.click(view.getByTestId("solir-market-tab-import"));
-    fireEvent.click(view.getByText("Scan Local Configs"));
+    fireEvent.click(view.getByText("Scan Local Setup"));
 
     await waitFor(() => {
       expect(
         view.getByText(
-          "Enable Host Discovery in Isolation Settings to scan ~/.claude and ~/.codex."
+          "Turn on Local Discovery in Safety & Isolation settings to scan your existing setup."
         )
       ).toBeTruthy();
     });

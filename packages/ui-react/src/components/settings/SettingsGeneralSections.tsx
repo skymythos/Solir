@@ -3,8 +3,8 @@ import type { SandboxState } from "@solir/protocol";
 import type { ThemePreference } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import { useI18n, type MessageKey, type TranslateFn } from "../../i18n";
+import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { Button } from "../ui/button";
 import { ComputerUseSettingsCard } from "./ComputerUseSettingsCard";
 import { HostCliDiscoveryCard } from "./HostCliDiscoveryCard";
 import { RemoteSshSettingsCard } from "./RemoteSshSettingsCard";
@@ -21,9 +21,11 @@ const LOCALE_BUTTONS: ReadonlyArray<{ readonly id: LocalePreference; readonly ke
   { id: "zh-CN", key: "settings.langZh" },
 ];
 
-function buttonVariantFor(active: boolean): "default" | "outline" {
-  if (active) return "default";
-  return "outline";
+function segmentClass(active: boolean): string {
+  if (active) {
+    return "bg-card text-foreground font-medium shadow-xs";
+  }
+  return "text-muted-foreground hover:text-foreground";
 }
 
 function formatSandboxDriver(sandbox: SandboxState | null, t: TranslateFn): string {
@@ -47,48 +49,65 @@ export function AppearanceSettingsSection() {
 
   return (
     <div className="space-y-4">
-      <h2 className="font-sans text-base font-semibold text-foreground">
+      <h2 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
         {t("settings.tabAppearance")}
       </h2>
-      <div className="space-y-4 rounded-xl border border-border bg-card p-4">
-        <div className="space-y-1.5">
-          <div className="text-xs font-medium text-foreground">{t("settings.languageLabel")}</div>
-          <div className="grid grid-cols-3 gap-2">
-            {LOCALE_BUTTONS.map((item) => (
-              <Button
-                key={item.id}
-                type="button"
-                variant={buttonVariantFor(localePreference === item.id)}
-                size="sm"
-                onClick={() => void dispatch({ kind: "ui.setLocale", preference: item.id })}
-              >
-                {t(item.key)}
-              </Button>
-            ))}
+      <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+          <div className="text-[13px] font-medium text-foreground">
+            {t("settings.languageLabel")}
           </div>
+          <fieldset
+            aria-label={t("settings.languageLabel")}
+            className="inline-grid grid-cols-3 rounded-xl border-0 bg-foreground/[0.055] p-0.5"
+          >
+            {LOCALE_BUTTONS.map((item) => {
+              const active = localePreference === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => void dispatch({ kind: "ui.setLocale", preference: item.id })}
+                  className={cn(
+                    "cursor-pointer rounded-[9px] px-3 py-1.5 text-[12.5px] transition-[background-color,color] duration-150",
+                    segmentClass(active)
+                  )}
+                >
+                  {t(item.key)}
+                </button>
+              );
+            })}
+          </fieldset>
         </div>
 
-        <div className="space-y-1.5">
-          <div className="text-xs font-medium text-foreground">{t("settings.themeLabel")}</div>
-          <div className="grid grid-cols-3 gap-2">
-            {THEME_BUTTONS.map((item) => (
-              <Button
-                key={item.id}
-                type="button"
-                variant={buttonVariantFor(themePreference === item.id)}
-                size="sm"
-                onClick={() => void dispatch({ kind: "ui.setTheme", preference: item.id })}
-              >
-                {t(item.key)}
-              </Button>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+          <div className="text-[13px] font-medium text-foreground">{t("settings.themeLabel")}</div>
+          <fieldset
+            aria-label={t("settings.themeLabel")}
+            className="inline-grid grid-cols-3 rounded-xl border-0 bg-foreground/[0.055] p-0.5"
+          >
+            {THEME_BUTTONS.map((item) => {
+              const active = themePreference === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => void dispatch({ kind: "ui.setTheme", preference: item.id })}
+                  className={cn(
+                    "cursor-pointer rounded-[9px] px-3 py-1.5 text-[12.5px] transition-[background-color,color] duration-150",
+                    segmentClass(active)
+                  )}
+                >
+                  {t(item.key)}
+                </button>
+              );
+            })}
+          </fieldset>
         </div>
-
-        <p className="rounded-lg border border-border bg-secondary/50 p-2.5 text-xs text-muted-foreground">
-          {t("settings.glassInfo")}
-        </p>
       </div>
+      <p className="px-1 text-xs text-muted-foreground">{t("settings.glassInfo")}</p>
     </div>
   );
 }
@@ -102,52 +121,45 @@ export function IsolationSettingsSection() {
   const discoveryLabel = formatDiscoveryPosture(sandbox, t);
 
   return (
-    <div className="space-y-4">
-      <h2 className="font-sans text-base font-semibold text-foreground">
-        {t("settings.tabIsolation")}
-      </h2>
-      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-xs font-semibold text-foreground">
-              {t("settings.isolationTitle")}
-            </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">{t("settings.isolationDesc")}</p>
-          </div>
-          <span className="shrink-0 rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-[var(--ok)]">
-            {t("settings.isolationEnforcedBadge")}
+    <div className="space-y-5">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+            {t("settings.isolationTitle")}
+          </h2>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ok)]">
+            <ShieldCheck className="size-3.5" />
+            <span>{t("settings.isolationEnforcedBadge")}</span>
           </span>
         </div>
-
-        <div className="space-y-1.5 rounded-lg border border-border/70 bg-secondary/35 p-2.5 text-xs">
-          <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">{t("settings.isolationDriverLabel")}</span>
-            <span className="font-mono text-foreground">{driverLabel}</span>
-          </div>
-          <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">{t("settings.isolationRootLabel")}</span>
-            <span className="truncate font-mono text-foreground" title={rootPath}>
-              {rootPath}
-            </span>
-          </div>
-          <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">{t("settings.isolationProtectedLabel")}</span>
-            <span className="font-mono tabular-nums text-foreground">{protectedCount}</span>
-          </div>
-          <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">{t("settings.isolationDiscoveryLabel")}</span>
-            <span className="font-mono text-foreground">{discoveryLabel}</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-[var(--ok)]">
-          <ShieldCheck className="size-4" />
-          <span>{t("settings.isolationVerified")}</span>
-        </div>
-        <p className="rounded-lg border border-border bg-secondary/50 p-2.5 text-xs text-muted-foreground">
-          {t("maas.isolationHomesNote")}
-        </p>
+        <p className="text-[13px] text-muted-foreground">{t("settings.isolationDesc")}</p>
       </div>
+
+      <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85 text-[13px]">
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <span className="text-muted-foreground">{t("settings.isolationDriverLabel")}</span>
+          <span className="text-foreground">{driverLabel}</span>
+        </div>
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <span className="text-muted-foreground">{t("settings.isolationRootLabel")}</span>
+          <span className="truncate font-mono text-xs text-foreground/85" title={rootPath}>
+            {rootPath}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <span className="text-muted-foreground">{t("settings.isolationProtectedLabel")}</span>
+          <span className="tabular-nums text-foreground">{protectedCount}</span>
+        </div>
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <span className="text-muted-foreground">{t("settings.isolationDiscoveryLabel")}</span>
+          <span className="text-foreground">{discoveryLabel}</span>
+        </div>
+      </div>
+
+      <p className="px-1 text-xs text-muted-foreground">
+        {`${t("settings.isolationVerified")} · ${t("maas.isolationHomesNote")}`}
+      </p>
+
       <HostCliDiscoveryCard />
       <ComputerUseSettingsCard />
     </div>
@@ -159,20 +171,24 @@ export function P2PSettingsSection() {
   const p2p = useSlice((s) => s.p2p);
 
   return (
-    <div className="space-y-4">
-      <h2 className="font-sans text-base font-semibold text-foreground">{t("settings.tabP2P")}</h2>
-      <div className="space-y-2 rounded-xl border border-border bg-card p-4 text-xs">
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">{t("p2p.transport")}</span>
-          <span className="font-mono">{p2p.transport}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">{t("p2p.handshake")}</span>
-          <span className="font-mono">{p2p.pqcHandshake}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">{t("settings.selfHostedRelay")}</span>
-          <span className="font-mono">{p2p.byoRelayUrl || t("settings.directLan")}</span>
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <h2 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+          {t("settings.tabP2P")}
+        </h2>
+        <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85 text-[13px]">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <span className="text-muted-foreground">{t("p2p.transport")}</span>
+            <span className="text-foreground">{p2p.transport}</span>
+          </div>
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <span className="text-muted-foreground">{t("p2p.handshake")}</span>
+            <span className="text-foreground">{p2p.pqcHandshake}</span>
+          </div>
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <span className="text-muted-foreground">{t("settings.selfHostedRelay")}</span>
+            <span className="text-foreground">{p2p.byoRelayUrl || t("settings.directLan")}</span>
+          </div>
         </div>
       </div>
       <RemoteSshSettingsCard />
