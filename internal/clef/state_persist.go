@@ -11,42 +11,51 @@ import (
 	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 )
 
 type persistedProjectRecord struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	Dir             string   `json:"dir"`
-	Dirs            []string `json:"dirs,omitempty"`
-	Branch          string   `json:"branch"`
-	CoordinatorTool string   `json:"coordinatorTool"`
-	IsGitRepo       bool     `json:"isGitRepo"`
-	Archived        bool     `json:"archived"`
-	MainSessionID   string   `json:"mainSessionId,omitempty"`
+	ID                string   `json:"id"`
+	Name              string   `json:"name"`
+	Dir               string   `json:"dir"`
+	Dirs              []string `json:"dirs,omitempty"`
+	Branch            string   `json:"branch"`
+	CoordinatorTool   string   `json:"coordinatorTool"`
+	IsGitRepo         bool     `json:"isGitRepo"`
+	Archived          bool     `json:"archived"`
+	MainSessionID     string   `json:"mainSessionId,omitempty"`
+	ExecutionEnv      int32    `json:"executionEnv,omitempty"`
+	ClusterID         string   `json:"clusterId,omitempty"`
+	RemoteWorkspaceID string   `json:"remoteWorkspaceId,omitempty"`
+	BoundDirectoryIDs []string `json:"boundDirectoryIds,omitempty"`
 }
 
 type persistedSessionRecord struct {
-	ID               string `json:"id"`
-	Title            string `json:"title"`
-	ProjectID        string `json:"projectId,omitempty"`
-	WorktreePath     string `json:"worktreePath,omitempty"`
-	Branch           string `json:"branch,omitempty"`
-	BaseCommit       string `json:"baseCommit,omitempty"`
-	WorktreeMode     string `json:"worktreeMode,omitempty"`
-	AgentProfileID   string `json:"agentProfileId,omitempty"`
-	SandboxProfileID string `json:"sandboxProfileId,omitempty"`
-	ParentSessionID  string `json:"parentSessionId,omitempty"`
-	ToolID           string `json:"toolId"`
-	Model            string `json:"model,omitempty"`
-	Effort           string `json:"effort,omitempty"`
-	PermissionMode   int32  `json:"permissionMode"`
-	Epoch            int64  `json:"epoch,omitempty"`
-	LastSeq          int64  `json:"lastSeq,omitempty"`
-	EventCount       int32  `json:"eventCount,omitempty"`
-	PendingApproval  bool   `json:"pendingApproval,omitempty"`
-	UpdatedAt        string `json:"updatedAt,omitempty"`
-	Archived         bool   `json:"archived,omitempty"`
+	ID                string `json:"id"`
+	Title             string `json:"title"`
+	ProjectID         string `json:"projectId,omitempty"`
+	WorktreePath      string `json:"worktreePath,omitempty"`
+	Branch            string `json:"branch,omitempty"`
+	BaseCommit        string `json:"baseCommit,omitempty"`
+	WorktreeMode      string `json:"worktreeMode,omitempty"`
+	AgentProfileID    string `json:"agentProfileId,omitempty"`
+	SandboxProfileID  string `json:"sandboxProfileId,omitempty"`
+	ParentSessionID   string `json:"parentSessionId,omitempty"`
+	ToolID            string `json:"toolId"`
+	Model             string `json:"model,omitempty"`
+	Effort            string `json:"effort,omitempty"`
+	PermissionMode    int32  `json:"permissionMode"`
+	Epoch             int64  `json:"epoch,omitempty"`
+	LastSeq           int64  `json:"lastSeq,omitempty"`
+	EventCount        int32  `json:"eventCount,omitempty"`
+	PendingApproval   bool   `json:"pendingApproval,omitempty"`
+	UpdatedAt         string `json:"updatedAt,omitempty"`
+	Archived          bool   `json:"archived,omitempty"`
+	ExecutionEnv      int32  `json:"executionEnv,omitempty"`
+	ClusterID         string `json:"clusterId,omitempty"`
+	RemoteWorkspaceID string `json:"remoteWorkspaceId,omitempty"`
+	RemoteProjectRole string `json:"remoteProjectRole,omitempty"`
 }
 
 type persistedWorkspaceTabRecord struct {
@@ -84,23 +93,26 @@ type persistedAutomationRecord struct {
 }
 
 type persistedGatewayState struct {
-	LastDaemonEpoch      int64                            `json:"lastDaemonEpoch,omitempty"`
-	PermissionMode       int32                            `json:"permissionMode,omitempty"`
-	Locale               string                           `json:"locale,omitempty"`
-	LocalePrefSeq        int64                            `json:"localePrefSeq,omitempty"`
-	Projects             []persistedProjectRecord         `json:"projects,omitempty"`
-	Sessions             []persistedSessionRecord         `json:"sessions,omitempty"`
-	Profiles             []persistedAgentProfileRecord    `json:"profiles,omitempty"`
-	ProfilesInitialized  bool                             `json:"profilesInitialized,omitempty"`
-	Automations          []persistedAutomationRecord      `json:"automations,omitempty"`
-	WorkspaceTabs        []persistedWorkspaceTabRecord    `json:"workspaceTabs,omitempty"`
-	ActiveWorkspaceTabID string                           `json:"activeWorkspaceTabId,omitempty"`
-	WorkspaceLayoutMode  string                           `json:"workspaceLayoutMode,omitempty"`
-	MaasProviders        []*maas.MaasProvider             `json:"maasProviders,omitempty"`
-	MaasRouting          map[string]maas.CLIRoutingConfig `json:"maasRouting,omitempty"`
-	CoordinationWaves    []persistedCoordinationWave      `json:"coordinationWaves,omitempty"`
-	PendingWakeups       []persistedPendingWakeup         `json:"pendingWakeups,omitempty"`
-	WaveDepthByParent    map[string]int                   `json:"waveDepthByParent,omitempty"`
+	LastDaemonEpoch          int64                            `json:"lastDaemonEpoch,omitempty"`
+	PermissionMode           int32                            `json:"permissionMode,omitempty"`
+	Locale                   string                           `json:"locale,omitempty"`
+	LocalePrefSeq            int64                            `json:"localePrefSeq,omitempty"`
+	Projects                 []persistedProjectRecord         `json:"projects,omitempty"`
+	Sessions                 []persistedSessionRecord         `json:"sessions,omitempty"`
+	Profiles                 []persistedAgentProfileRecord    `json:"profiles,omitempty"`
+	ProfilesInitialized      bool                             `json:"profilesInitialized,omitempty"`
+	Automations              []persistedAutomationRecord      `json:"automations,omitempty"`
+	WorkspaceTabs            []persistedWorkspaceTabRecord    `json:"workspaceTabs,omitempty"`
+	ActiveWorkspaceTabID     string                           `json:"activeWorkspaceTabId,omitempty"`
+	WorkspaceLayoutMode      string                           `json:"workspaceLayoutMode,omitempty"`
+	MaasProviders            []*maas.MaasProvider             `json:"maasProviders,omitempty"`
+	MaasRouting              map[string]maas.CLIRoutingConfig `json:"maasRouting,omitempty"`
+	CoordinationWaves        []persistedCoordinationWave      `json:"coordinationWaves,omitempty"`
+	PendingWakeups           []persistedPendingWakeup         `json:"pendingWakeups,omitempty"`
+	WaveDepthByParent        map[string]int                   `json:"waveDepthByParent,omitempty"`
+	ConnectorActiveClusterID string                           `json:"connectorActiveClusterId,omitempty"`
+	ConnectorProfiles        []connector.ClusterProfile       `json:"connectorProfiles,omitempty"`
+	RemoteConvBySession      map[string]string                `json:"remoteConvBySession,omitempty"`
 }
 
 func defaultMaasRouting() map[string]maas.CLIRoutingConfig {
@@ -176,6 +188,10 @@ func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 	}
 	maps.Copy(g.maasRouting, st.MaasRouting)
 	g.restoreAsyncCoordinationState(st.CoordinationWaves, st.PendingWakeups, st.WaveDepthByParent)
+	g.restoreRemoteConvAliases(st.RemoteConvBySession)
+	if g.connector != nil && (st.ConnectorActiveClusterID != "" || len(st.ConnectorProfiles) > 0) {
+		g.connector.LoadPersisted(st.ConnectorActiveClusterID, st.ConnectorProfiles)
+	}
 }
 
 func (g *Gateway) restoreProjectsLocked(items []persistedProjectRecord) {
@@ -187,7 +203,11 @@ func (g *Gateway) restoreProjectsLocked(items []persistedProjectRecord) {
 			Id: p.ID, Name: p.Name, Dir: p.Dir, Dirs: p.Dirs,
 			Branch: p.Branch, CoordinatorTool: p.CoordinatorTool,
 			IsGitRepo: p.IsGitRepo, Archived: p.Archived,
-			MainSessionId: p.MainSessionID,
+			MainSessionId:     p.MainSessionID,
+			ExecutionEnv:      clefpb.ExecutionEnvironment(p.ExecutionEnv),
+			ClusterId:         p.ClusterID,
+			RemoteWorkspaceId: p.RemoteWorkspaceID,
+			BoundDirectoryIds: p.BoundDirectoryIDs,
 		}
 	}
 }
@@ -198,26 +218,30 @@ func (g *Gateway) restoreSessionsLocked(items []persistedSessionRecord) {
 			continue
 		}
 		g.sessionsMeta[s.ID] = &clefpb.Session{
-			Id:               s.ID,
-			Title:            s.Title,
-			ProjectId:        s.ProjectID,
-			WorktreePath:     s.WorktreePath,
-			Branch:           s.Branch,
-			BaseCommit:       s.BaseCommit,
-			WorktreeMode:     s.WorktreeMode,
-			AgentProfileId:   s.AgentProfileID,
-			SandboxProfileId: fallbackStr(s.SandboxProfileID, "default"),
-			ParentSessionId:  s.ParentSessionID,
-			ToolId:           fallbackStr(s.ToolID, "claude"),
-			Model:            s.Model,
-			Effort:           s.Effort,
-			PermissionMode:   clefpb.PermissionMode(s.PermissionMode),
-			Epoch:            s.Epoch,
-			LastSeq:          s.LastSeq,
-			EventCount:       s.EventCount,
-			PendingApproval:  s.PendingApproval,
-			UpdatedAt:        s.UpdatedAt,
-			Archived:         s.Archived,
+			Id:                s.ID,
+			Title:             s.Title,
+			ProjectId:         s.ProjectID,
+			WorktreePath:      s.WorktreePath,
+			Branch:            s.Branch,
+			BaseCommit:        s.BaseCommit,
+			WorktreeMode:      s.WorktreeMode,
+			AgentProfileId:    s.AgentProfileID,
+			SandboxProfileId:  fallbackStr(s.SandboxProfileID, "default"),
+			ParentSessionId:   s.ParentSessionID,
+			ToolId:            fallbackStr(s.ToolID, "claude"),
+			Model:             s.Model,
+			Effort:            s.Effort,
+			PermissionMode:    clefpb.PermissionMode(s.PermissionMode),
+			Epoch:             s.Epoch,
+			LastSeq:           s.LastSeq,
+			EventCount:        s.EventCount,
+			PendingApproval:   s.PendingApproval,
+			UpdatedAt:         s.UpdatedAt,
+			Archived:          s.Archived,
+			ExecutionEnv:      clefpb.ExecutionEnvironment(s.ExecutionEnv),
+			ClusterId:         s.ClusterID,
+			RemoteWorkspaceId: s.RemoteWorkspaceID,
+			RemoteProjectRole: s.RemoteProjectRole,
 		}
 	}
 }
@@ -225,7 +249,7 @@ func (g *Gateway) restoreSessionsLocked(items []persistedSessionRecord) {
 func (g *Gateway) ensureProjectMainSessionsLocked() {
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	for _, proj := range g.projectsMeta {
-		if proj == nil || proj.GetArchived() {
+		if proj == nil || proj.GetArchived() || proj.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
 			continue
 		}
 		if g.hasValidMainSessionLocked(proj.GetMainSessionId()) {
@@ -421,24 +445,36 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 	sort.Slice(provs, func(i, j int) bool { return provs[i].ID < provs[j].ID })
 	routing := make(map[string]maas.CLIRoutingConfig, len(g.maasRouting))
 	maps.Copy(routing, g.maasRouting)
+	var connActive string
+	var connProfiles []connector.ClusterProfile
+	if g.connector != nil {
+		snap := g.connector.Snapshot()
+		connActive = snap.ActiveClusterID
+		connProfiles = snap.Profiles
+	}
+	remoteConvMap := g.snapshotRemoteConvAliases()
+
 	return persistedGatewayState{
-		LastDaemonEpoch:      epoch,
-		PermissionMode:       int32(g.permissionMode),
-		Locale:               g.locale,
-		LocalePrefSeq:        g.localePrefSeq,
-		Projects:             projs,
-		Sessions:             sessions,
-		Profiles:             profiles,
-		ProfilesInitialized:  profilesInitialized,
-		Automations:          automations,
-		WorkspaceTabs:        tabs,
-		ActiveWorkspaceTabID: g.activeWorkspaceTabID,
-		WorkspaceLayoutMode:  normalizeWorkspaceLayoutMode(g.workspaceLayoutMode),
-		MaasProviders:        provs,
-		MaasRouting:          routing,
-		CoordinationWaves:    waves,
-		PendingWakeups:       wakeups,
-		WaveDepthByParent:    waveDepths,
+		LastDaemonEpoch:          epoch,
+		PermissionMode:           int32(g.permissionMode),
+		Locale:                   g.locale,
+		LocalePrefSeq:            g.localePrefSeq,
+		Projects:                 projs,
+		Sessions:                 sessions,
+		Profiles:                 profiles,
+		ProfilesInitialized:      profilesInitialized,
+		Automations:              automations,
+		WorkspaceTabs:            tabs,
+		ActiveWorkspaceTabID:     g.activeWorkspaceTabID,
+		WorkspaceLayoutMode:      normalizeWorkspaceLayoutMode(g.workspaceLayoutMode),
+		MaasProviders:            provs,
+		MaasRouting:              routing,
+		CoordinationWaves:        waves,
+		PendingWakeups:           wakeups,
+		WaveDepthByParent:        waveDepths,
+		ConnectorActiveClusterID: connActive,
+		ConnectorProfiles:        connProfiles,
+		RemoteConvBySession:      remoteConvMap,
 	}
 }
 
@@ -449,7 +485,11 @@ func (g *Gateway) snapshotProjectsLocked() []persistedProjectRecord {
 			ID: p.GetId(), Name: p.GetName(), Dir: p.GetDir(), Dirs: p.GetDirs(),
 			Branch: p.GetBranch(), CoordinatorTool: p.GetCoordinatorTool(),
 			IsGitRepo: p.GetIsGitRepo(), Archived: p.GetArchived(),
-			MainSessionID: p.GetMainSessionId(),
+			MainSessionID:     p.GetMainSessionId(),
+			ExecutionEnv:      int32(p.GetExecutionEnv()),
+			ClusterID:         p.GetClusterId(),
+			RemoteWorkspaceID: p.GetRemoteWorkspaceId(),
+			BoundDirectoryIDs: p.GetBoundDirectoryIds(),
 		})
 	}
 	sort.Slice(projs, func(i, j int) bool { return projs[i].ID < projs[j].ID })
@@ -460,26 +500,30 @@ func (g *Gateway) snapshotSessionsLocked() []persistedSessionRecord {
 	sessions := make([]persistedSessionRecord, 0, len(g.sessionsMeta))
 	for _, s := range g.sessionsMeta {
 		sessions = append(sessions, persistedSessionRecord{
-			ID:               s.GetId(),
-			Title:            s.GetTitle(),
-			ProjectID:        s.GetProjectId(),
-			WorktreePath:     s.GetWorktreePath(),
-			Branch:           s.GetBranch(),
-			BaseCommit:       s.GetBaseCommit(),
-			WorktreeMode:     s.GetWorktreeMode(),
-			AgentProfileID:   s.GetAgentProfileId(),
-			SandboxProfileID: s.GetSandboxProfileId(),
-			ParentSessionID:  s.GetParentSessionId(),
-			ToolID:           s.GetToolId(),
-			Model:            s.GetModel(),
-			Effort:           s.GetEffort(),
-			PermissionMode:   int32(s.GetPermissionMode()),
-			Epoch:            s.GetEpoch(),
-			LastSeq:          s.GetLastSeq(),
-			EventCount:       s.GetEventCount(),
-			PendingApproval:  s.GetPendingApproval(),
-			UpdatedAt:        s.GetUpdatedAt(),
-			Archived:         s.GetArchived(),
+			ID:                s.GetId(),
+			Title:             s.GetTitle(),
+			ProjectID:         s.GetProjectId(),
+			WorktreePath:      s.GetWorktreePath(),
+			Branch:            s.GetBranch(),
+			BaseCommit:        s.GetBaseCommit(),
+			WorktreeMode:      s.GetWorktreeMode(),
+			AgentProfileID:    s.GetAgentProfileId(),
+			SandboxProfileID:  s.GetSandboxProfileId(),
+			ParentSessionID:   s.GetParentSessionId(),
+			ToolID:            s.GetToolId(),
+			Model:             s.GetModel(),
+			Effort:            s.GetEffort(),
+			PermissionMode:    int32(s.GetPermissionMode()),
+			Epoch:             s.GetEpoch(),
+			LastSeq:           s.GetLastSeq(),
+			EventCount:        s.GetEventCount(),
+			PendingApproval:   s.GetPendingApproval(),
+			UpdatedAt:         s.GetUpdatedAt(),
+			Archived:          s.GetArchived(),
+			ExecutionEnv:      int32(s.GetExecutionEnv()),
+			ClusterID:         s.GetClusterId(),
+			RemoteWorkspaceID: s.GetRemoteWorkspaceId(),
+			RemoteProjectRole: s.GetRemoteProjectRole(),
 		})
 	}
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].ID < sessions[j].ID })

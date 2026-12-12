@@ -14,7 +14,6 @@ import {
   type PathGrant,
   type PbStreamBlock,
   type PermissionModeName,
-  type Project,
   type RiskLevelName,
   type SandboxSettings,
   type SandboxState,
@@ -26,9 +25,11 @@ import {
   type ToolEntry,
   type ToolEntrySummary,
   type ToolInstallOption,
-  type WorkspaceProject,
 } from "@solir/protocol";
 import { mintServerApprovedStamp, type AuthoritativeApprovalRecord } from "../state/store";
+import { mapProject, mapSessionRemoteFields } from "./connectorMappers";
+
+export { mapProject };
 
 const BLOCK_KIND_MAP: Readonly<Record<number, StreamBlockKind>> = {
   [PbBlockKind.TEXT]: "text",
@@ -162,6 +163,7 @@ function mapSessionWorktreeFields(pb: Session) {
     branch: pb.branch || undefined,
     baseCommit: pb.baseCommit || undefined,
     worktreeMode: pb.worktreeMode || undefined,
+    ...mapSessionRemoteFields(pb),
   };
 }
 
@@ -183,27 +185,6 @@ export function mapSession(pb: Session): SessionSummary {
     pendingApproval: pb.pendingApproval,
     updatedAt: pb.updatedAt || new Date().toISOString(),
     archived: pb.archived,
-  };
-}
-
-function resolveProjectDirs(pb: Project): readonly string[] {
-  if (pb.dirs.length > 0) return [...pb.dirs];
-  if (pb.dir) return [pb.dir];
-  return [];
-}
-
-export function mapProject(pb: Project): WorkspaceProject {
-  const dirs = resolveProjectDirs(pb);
-  return {
-    id: pb.id,
-    name: pb.name,
-    dir: pb.dir || dirs[0] || "",
-    dirs,
-    branch: pb.branch,
-    coordinatorCli: pb.coordinatorTool || "claude",
-    isGitRepo: pb.isGitRepo,
-    archived: pb.archived,
-    mainSessionId: pb.mainSessionId || undefined,
   };
 }
 

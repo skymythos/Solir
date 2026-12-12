@@ -218,7 +218,7 @@ export function SidebarProjectsSection({ query }: { query: string }) {
   const activeProjectId = useSlice((s) => s.activeProjectId);
 
   const visibleProjects = projects.filter((p) => {
-    if (p.archived) return false;
+    if (p.archived || p.executionEnv === "remote") return false;
     if (!query) return true;
     const matchProj = p.name.toLowerCase().includes(query) || p.dir.toLowerCase().includes(query);
     if (matchProj) return true;

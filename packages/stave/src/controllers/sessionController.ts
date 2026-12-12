@@ -20,6 +20,7 @@ import {
   setSessionArchived,
 } from "./archiveHelpers";
 import { resolveCliSelection, type CliSelectionPatch } from "./cliSelection";
+import { resolveBootstrapEnvPatch, resolveCreateSessionEnvFields } from "./connectorSendHelper";
 import {
   addProjectDraftDir,
   pickProjectDirectory,
@@ -124,6 +125,7 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
       runtimeMode: "live",
       ...parsed,
       ...cliPatch,
+      ...resolveBootstrapEnvPatch(parsed, current, nextSessionId),
       activeSessionId: nextSessionId,
       activeProjectId: nextProjectId,
     });
@@ -171,6 +173,12 @@ async function runCreateSession(
     const prev = ctx.store.getState();
     const projectId = intent.projectId ?? "";
     const toolId = resolveSessionToolId(prev, intent.cli, projectId);
+    const envFields = resolveCreateSessionEnvFields(
+      prev,
+      intent.executionEnv,
+      intent.clusterId,
+      projectId
+    );
     const created = mapSession(
       await ctx.clef.call({
         op: ClefOp.SESSION_CREATE,
@@ -182,6 +190,7 @@ async function runCreateSession(
           agentProfileId: intent.agentProfileId ?? "",
           parentSessionId: intent.parentSessionId ?? "",
           useWorktree: intent.useWorktree,
+          ...envFields,
         },
         resSchema: SessionSchema,
       })

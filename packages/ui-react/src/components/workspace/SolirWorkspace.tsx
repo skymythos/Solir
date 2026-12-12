@@ -10,6 +10,7 @@ import { ApprovalSecurityDialog } from "../dialogs/ApprovalSecurityDialog";
 import { AutomationEditorDialog } from "../dialogs/AutomationEditorDialog";
 import { EmployeeEditorDialog } from "../dialogs/EmployeeEditorDialog";
 import { NewProjectDialog } from "../dialogs/NewProjectDialog";
+import { QuickPairConnectorDialog } from "../QuickPairConnectorDialog";
 import { SpotlightCommandDialog } from "../dialogs/SpotlightCommandDialog";
 import { SettingsPage } from "../settings/SettingsPage";
 import { SidebarContent } from "../SidebarContent";
@@ -200,6 +201,7 @@ export function SolirWorkspace() {
         />
         <SpotlightCommandDialog />
         <NewProjectDialog />
+        <QuickPairConnectorDialog />
         <EmployeeEditorDialog />
         <AutomationEditorDialog />
       </div>

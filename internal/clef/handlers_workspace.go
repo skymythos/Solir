@@ -455,6 +455,9 @@ func (g *Gateway) opProjectListThreads(ctx context.Context, _ *peerConn, req *cl
 	if pid == "" {
 		return &clefpb.ListThreadsResponse{ProjectId: pid}, nil
 	}
+	if proj, ok := g.isRemoteProject(pid); ok {
+		return &clefpb.ListThreadsResponse{ProjectId: pid, Threads: g.listRemoteProjectThreads(ctx, proj)}, nil
+	}
 	threads := g.collectSessionThreads(ctx, pid)
 	return &clefpb.ListThreadsResponse{ProjectId: pid, Threads: threads}, nil
 }

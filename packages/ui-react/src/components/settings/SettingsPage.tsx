@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Archive, ArrowLeft, Cpu, Palette, Radio, ShieldCheck } from "lucide-react";
+import { Archive, ArrowLeft, Cloud, Cpu, Palette, Radio, ShieldCheck } from "lucide-react";
 import type { SettingsSection } from "@solir/stave";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -7,6 +7,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import { ArchiveSettingsSection } from "./ArchiveSettingsSection";
+import { ConnectorSettingsSection } from "./ConnectorSettingsSection";
 import { MaasSettingsSection } from "./MaasSettingsSection";
 import {
   AppearanceSettingsSection,
@@ -23,6 +24,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "appearance", key: "settings.tabAppearance", icon: Palette },
   { id: "archive", key: "settings.tabArchive", icon: Archive },
   { id: "isolation", key: "settings.tabIsolation", icon: ShieldCheck },
+  { id: "connector", key: "settings.tabConnector", icon: Cloud },
   { id: "p2p", key: "settings.tabP2P", icon: Radio },
 ];
 
@@ -31,6 +33,7 @@ const SECTION_RENDERERS: Record<SettingsSection, () => ReactNode> = {
   appearance: () => <AppearanceSettingsSection />,
   archive: () => <ArchiveSettingsSection />,
   isolation: () => <IsolationSettingsSection />,
+  connector: () => <ConnectorSettingsSection />,
   p2p: () => <P2PSettingsSection />,
 };
 

@@ -67,11 +67,19 @@ export type {
   ProjectMemoryEntry,
   ServerApprovedStamp,
   SettingsSection,
+  SidebarEnvFilter,
   StaveState,
   StaveStoreApi,
   TopicCursorState,
   WorkbenchTab,
 } from "./types";
+export {
+  activeConnectorCluster,
+  isSessionLocationPinned,
+  resolvedTargetClusterId,
+  resolvedTargetEnv,
+  resolvedTargetLocation,
+} from "./connectorSelectors";
 
 export function mintServerApprovedStamp(signature: string): ServerApprovedStamp {
   if (!signature || signature.trim().length < 6) {
@@ -219,6 +227,16 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     projectArtifactsByProjectId: {},
     ...INITIAL_ARTIFACT_BROWSER_STATE,
     ptyAvailable: capabilities.supportsLocalPty,
+    connector: { activeClusterId: "", profiles: [] },
+    composerTargetEnv: "local",
+    composerTargetClusterId: "",
+    sidebarEnvFilter: "all",
+    quickPairModalOpen: false,
+    connectorPairingBusy: false,
+    connectorRemoteLoading: false,
+    connectorRemotePage: 1,
+    connectorRemoteHasMore: false,
+    connectorRemoteError: null,
   };
 }
 

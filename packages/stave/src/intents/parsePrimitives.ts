@@ -43,7 +43,8 @@ export function parseSettingsSection(raw: unknown): SettingsSection | null {
     raw === "appearance" ||
     raw === "isolation" ||
     raw === "archive" ||
-    raw === "p2p"
+    raw === "p2p" ||
+    raw === "connector"
   ) {
     return raw;
   }

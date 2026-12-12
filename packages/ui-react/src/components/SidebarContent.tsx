@@ -5,8 +5,10 @@ import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { ReviewRailDrawer } from "./ReviewRailDrawer";
+import { SidebarEnvFilterBar } from "./SidebarEnvFilterBar";
 import { SidebarPinnedDestinations } from "./SidebarPinnedDestinations";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
+import { SidebarRemoteSection } from "./SidebarRemoteSection";
 import { SidebarSessionSection } from "./SidebarSessionSection";
 import { Input, ScrollArea } from "./ui/primitives";
 
@@ -176,6 +178,7 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
   const { t: tNat } = useTranslation(["web", "native"]);
   const searchQuery = useSlice((s) => s.searchQuery);
   const reviewRailOpen = useSlice((s) => s.reviewRailOpen);
+  const envFilter = useSlice((s) => s.sidebarEnvFilter);
   const [searchOpen, setSearchOpen] = useState(false);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -249,9 +252,15 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
             <SidebarPinnedDestinations />
           </div>
 
+          <SidebarEnvFilterBar />
           <SidebarPinnedTabsSection />
-          <SidebarProjectsSection query={normalizedQuery} />
-          <SidebarSessionSection query={normalizedQuery} includeProjectSessions={false} />
+          {envFilter !== "remote" && (
+            <>
+              <SidebarProjectsSection query={normalizedQuery} />
+              <SidebarSessionSection query={normalizedQuery} includeProjectSessions={false} />
+            </>
+          )}
+          {envFilter !== "local" && <SidebarRemoteSection query={normalizedQuery} />}
         </div>
       </ScrollArea>
 

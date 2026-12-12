@@ -151,6 +151,9 @@ async function startSidecarAndBridge(
       initialSecrets: secretVault.exportAllForSidecar(),
       resourcesPath: process.resourcesPath,
       repoRoot: path.resolve(__dirname, "..", "..", "..", ".."),
+      onPersistSecrets: (setMap, deleteKeys) => {
+        secretVault.persistFromDaemon(setMap, deleteKeys);
+      },
     });
     await udsBridge.connect(banner.socket, sidecar.bootSecret);
   } catch (err) {

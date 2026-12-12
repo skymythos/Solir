@@ -45,6 +45,7 @@ import {
   parsePtyWriteStdin,
 } from "./parsePtyBrowser";
 import { WORKSPACE_CATALOG_INTENT_PARSERS } from "./parseWorkspaceCatalog";
+import { CONNECTOR_INTENT_PARSERS } from "./parseConnector";
 import type { ParsedAppIntent, ParsedIntentResult } from "./parseTypes";
 import type { AppIntent, IntentByKind } from "./types";
 
@@ -246,6 +247,7 @@ const INTENT_PARSERS: Readonly<
   "a2ui.setDataValue": parseA2uiSetDataValue,
   "a2ui.submitAction": parseA2uiSubmitAction,
   ...WORKSPACE_CATALOG_INTENT_PARSERS,
+  ...CONNECTOR_INTENT_PARSERS,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {

@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
@@ -127,7 +128,15 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 	}
 	defer func() { _ = os.Remove(socketPath) }()
 
+	var stdoutMu sync.Mutex
+	if useHandshake {
+		rt.Gateway().SetPersistHostSecrets(func(setMap map[string]string, deleteKeys []string) {
+			emitPersistSecrets(&stdoutMu, stdout, setMap, deleteKeys)
+		})
+	}
+	stdoutMu.Lock()
 	emitReadyBanner(stdout, socketPath, rt)
+	stdoutMu.Unlock()
 	return awaitShutdown(ctx, cancel, errCh)
 }
 
@@ -278,6 +287,24 @@ func emitReadyBanner(stdout io.Writer, socketPath string, rt *daemon.Runtime) {
 	}
 	raw, _ := json.Marshal(banner)
 	_, _ = fmt.Fprintln(stdout, string(raw))
+}
+
+func emitPersistSecrets(mu *sync.Mutex, stdout io.Writer, setMap map[string]string, deleteKeys []string) {
+	if stdout == nil || (len(setMap) == 0 && len(deleteKeys) == 0) {
+		return
+	}
+	msg := parentControlMessage{
+		Op:     "secrets.persist",
+		Set:    setMap,
+		Delete: deleteKeys,
+	}
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
+	mu.Lock()
+	_, _ = fmt.Fprintln(stdout, string(raw))
+	mu.Unlock()
 }
 
 func awaitShutdown(ctx context.Context, cancel context.CancelFunc, errCh <-chan error) error {

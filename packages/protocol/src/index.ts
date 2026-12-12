@@ -1,6 +1,8 @@
 // @solir/protocol — Clef Protobuf Wire Protocol & Domain Contracts
 // Single Source of Truth generated from `proto/solir/clef/v1/*.proto` via `buf`.
 
+import type { ExecutionEnvironmentName } from "./connectorTypes";
+
 export type StreamBlockKind =
   | "text"
   | "thinking"
@@ -19,6 +21,13 @@ export type GrantScopeName = "once" | "project" | "deny";
 export type PathAccessName = "read_only" | "read_write";
 export type ToolSourceName = "none" | "sandbox" | "host" | "custom_path";
 export type PtyProfileName = "sandboxed" | "host_shell";
+export type {
+  ConnectorClusterProfileSummary,
+  ConnectorConnectionStateName,
+  ConnectorDirectorySummary,
+  ConnectorSnapshotSummary,
+  ExecutionEnvironmentName,
+} from "./connectorTypes";
 
 export interface PtySessionSummary {
   readonly sessionId: string;
@@ -97,6 +106,10 @@ export interface SessionSummary {
   readonly archived?: boolean;
   readonly baseCommit?: string;
   readonly worktreeMode?: string;
+  readonly executionEnv?: ExecutionEnvironmentName;
+  readonly clusterId?: string;
+  readonly remoteWorkspaceId?: string;
+  readonly remoteProjectRole?: string;
 }
 
 export interface WorkspaceProject {
@@ -109,6 +122,10 @@ export interface WorkspaceProject {
   readonly isGitRepo: boolean;
   readonly archived: boolean;
   readonly mainSessionId?: string;
+  readonly executionEnv?: ExecutionEnvironmentName;
+  readonly clusterId?: string;
+  readonly remoteWorkspaceId?: string;
+  readonly boundDirectoryIds?: readonly string[];
 }
 
 export type WorkspaceLayoutMode = "chat" | "split" | "full";

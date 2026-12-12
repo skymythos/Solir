@@ -1,5 +1,6 @@
 import {
   ApprovalRecordSchema,
+  ConnectorSnapshotSchema,
   fromBinary,
   ItemDeltaSchema,
   ListAutomationsResponseSchema,
@@ -30,6 +31,7 @@ import {
   mapDiffFile,
   mapWorkspaceTab,
 } from "../clef/catalogMappers";
+import { mapConnectorSnapshot } from "../clef/connectorMappers";
 import {
   mapApprovalRecord,
   mapProject,
@@ -217,5 +219,8 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
     automations: fromBinary(ListAutomationsResponseSchema, d.payload).automations.map(
       mapAutomation
     ),
+  }),
+  [SyncDeltaOp.CONNECTOR_UPDATED]: (_s, d) => ({
+    connector: mapConnectorSnapshot(fromBinary(ConnectorSnapshotSchema, d.payload)),
   }),
 };

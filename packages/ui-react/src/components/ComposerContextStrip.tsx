@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Check, ChevronDown, FolderGit2, GitBranch, Monitor, Plus, Search } from "lucide-react";
+import { Check, ChevronDown, FolderGit2, GitBranch, Plus, Search } from "lucide-react";
 import type { WorkspaceProject } from "@solir/protocol";
+import { resolvedTargetEnv } from "@solir/stave";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { cn } from "../lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Input, Separator } from "./ui/primitives";
+import { WorkLocationPopover } from "./WorkLocationPopover";
 
 function abbreviatePath(path: string): string {
   return path.replace(/^\/(?:Users|home)\/[^/]+/, "~");
@@ -65,12 +67,16 @@ function WorkspaceQuickSwitcher({ activeProject }: { activeProject?: WorkspacePr
   const dispatch = useDispatch();
   const { t } = useI18n();
   const projects = useSlice((s) => s.projects);
+  const targetEnv = useSlice(resolvedTargetEnv);
   const activeProjectId = useSlice((s) => s.activeProjectId);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
 
   const query = filter.trim().toLowerCase();
-  const filteredProjects = projects.filter(
+  const envProjects = projects.filter(
+    (p) => !p.archived && (p.executionEnv ?? "local") === targetEnv
+  );
+  const filteredProjects = envProjects.filter(
     (p) => !query || p.name.toLowerCase().includes(query) || p.dir.toLowerCase().includes(query)
   );
 
@@ -206,31 +212,21 @@ function findActiveProject(projects: readonly WorkspaceProject[], activeProjectI
 }
 
 export function ComposerContextStrip() {
-  const { t } = useI18n();
   const projects = useSlice((s) => s.projects);
   const activeProjectId = useSlice((s) => s.activeProjectId);
-  const runtimeMode = useSlice((s) => s.runtimeMode);
   const activeProject = findActiveProject(projects, activeProjectId);
 
   return (
     <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-1.5 text-[11.5px] text-muted-foreground">
-      <span className="inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[11.5px] text-muted-foreground">
-        <Monitor className="size-3 shrink-0" />
-        <span
-          className="size-1.5 rounded-full"
-          style={{ backgroundColor: runtimeMode === "live" ? "var(--ok)" : "var(--warn)" }}
-          aria-hidden="true"
-        />
-        <span>{t("composer.thisComputer")}</span>
-      </span>
+      <WorkLocationPopover />
       <span className="text-border-strong">/</span>
       <WorkspaceQuickSwitcher activeProject={activeProject} />
-      {activeProject ? (
+      {activeProject && (
         <>
           <span className="text-border-strong">/</span>
           <BranchContextPopover project={activeProject} />
         </>
-      ) : null}
+      )}
     </div>
   );
 }

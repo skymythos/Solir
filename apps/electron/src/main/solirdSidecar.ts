@@ -4,13 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
+import {
+  dispatchPersistSecretsLine,
+  parseReadyBannerLine,
+  type SolirdReadyBanner,
+} from "./solirdControlProtocol";
 
-export interface SolirdReadyBanner {
-  readonly ready: boolean;
-  readonly socket: string;
-  readonly epoch: number;
-  readonly daemonPubKey: string;
-}
+export type { SolirdReadyBanner };
 
 export interface ComputerUseSyncPayload {
   readonly active: boolean;
@@ -27,6 +27,7 @@ export interface SolirdSidecarOptions {
   readonly repoRoot?: string;
   readonly socketDir?: string;
   readonly readyTimeoutMs?: number;
+  readonly onPersistSecrets?: (setMap: Record<string, string>, deleteKeys: string[]) => void;
 }
 
 type SidecarProcess = ChildProcessByStdio<Writable, Readable, null>;
@@ -64,58 +65,42 @@ export function resolveSolirdBinaryPath(resourcesPath?: string, repoRoot?: strin
   return null;
 }
 
-function isRecord(raw: unknown): raw is Record<string, unknown> {
-  return raw !== null && typeof raw === "object" && !Array.isArray(raw);
-}
-
-export function parseReadyBannerLine(line: string): SolirdReadyBanner | null {
-  const trimmed = line.trim();
-  if (!trimmed) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed)) return null;
-  if (parsed.ready !== true || typeof parsed.socket !== "string" || !parsed.socket) {
-    return null;
-  }
-  let epoch = 0;
-  if (typeof parsed.epoch === "number" && Number.isFinite(parsed.epoch)) {
-    epoch = parsed.epoch;
-  }
-  let daemonPubKey = "";
-  if (typeof parsed.daemonPubKey === "string") {
-    daemonPubKey = parsed.daemonPubKey;
-  }
-  return {
-    ready: true,
-    socket: parsed.socket,
-    epoch,
-    daemonPubKey,
-  };
-}
-
-function readFirstReadyBanner(proc: SidecarProcess, timeoutMs: number): Promise<SolirdReadyBanner> {
+function readFirstReadyBanner(
+  proc: SidecarProcess,
+  timeoutMs: number,
+  onPersistSecrets?: (setMap: Record<string, string>, deleteKeys: string[]) => void
+): Promise<SolirdReadyBanner> {
   return new Promise<SolirdReadyBanner>((resolve, reject) => {
     let buffer = "";
     let settled = false;
 
-    const finish = (err: Error | null, banner?: SolirdReadyBanner): void => {
-      if (settled) return;
-      settled = true;
+    const cleanupStartup = (): void => {
       clearTimeout(timer);
-      proc.stdout.off("data", onData);
       proc.off("exit", onExit);
       proc.off("error", onError);
-      if (err) {
-        reject(err);
+    };
+
+    const failStartup = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      cleanupStartup();
+      proc.stdout.off("data", onData);
+      reject(err);
+    };
+
+    const processLine = (line: string): void => {
+      if (settled) {
+        dispatchPersistSecretsLine(line, onPersistSecrets);
         return;
       }
-      if (banner) {
-        resolve(banner);
+      const banner = parseReadyBannerLine(line);
+      if (banner === null) {
+        dispatchPersistSecretsLine(line, onPersistSecrets);
+        return;
       }
+      settled = true;
+      cleanupStartup();
+      resolve(banner);
     };
 
     const onData = (chunk: Buffer): void => {
@@ -123,24 +108,20 @@ function readFirstReadyBanner(proc: SidecarProcess, timeoutMs: number): Promise<
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
       for (const line of lines) {
-        const banner = parseReadyBannerLine(line);
-        if (banner !== null) {
-          finish(null, banner);
-          return;
-        }
+        processLine(line);
       }
     };
 
     const onExit = (code: number | null): void => {
-      finish(new Error(`solird exited before ready banner (code=${String(code)})`));
+      failStartup(new Error(`solird exited before ready banner (code=${String(code)})`));
     };
 
     const onError = (err: Error): void => {
-      finish(err);
+      failStartup(err);
     };
 
     const timer = setTimeout(() => {
-      finish(new Error(`solird ready banner timed out after ${timeoutMs}ms`));
+      failStartup(new Error(`solird ready banner timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
     proc.stdout.on("data", onData);
@@ -186,7 +167,11 @@ export class SolirdSidecar {
       hostName: options.hostName,
       secrets: options.initialSecrets,
     };
-    const readyPromise = readFirstReadyBanner(proc, options.readyTimeoutMs ?? 5000);
+    const readyPromise = readFirstReadyBanner(
+      proc,
+      options.readyTimeoutMs ?? 5000,
+      options.onPersistSecrets
+    );
     proc.stdin.write(`${JSON.stringify(handshake)}\n`);
     this.banner = await readyPromise;
     return this.banner;

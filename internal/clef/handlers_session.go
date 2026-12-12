@@ -55,6 +55,7 @@ func (g *Gateway) registerAllHandlers() {
 	g.registerWorktreeHandlers()
 	g.registerMaasHandlers()
 	g.registerPTYHandlers()
+	g.registerConnectorHandlers()
 }
 
 func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
@@ -93,6 +94,7 @@ func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
 		ActiveWorkspaceTabId: activeTabID,
 		TopicSeqs:            topicSeqs,
 		WorkspaceLayoutMode:  layoutMode,
+		Connector:            g.connectorSnapshotPB(),
 	}, nil
 }
 
@@ -245,10 +247,13 @@ func (g *Gateway) resolveProfileDefaultTool(profileID, requestedToolID string) s
 }
 
 func (g *Gateway) createSessionInternal(ctx context.Context, in *clefpb.CreateSessionRequest) (*clefpb.Session, error) {
+	projectID := strings.TrimSpace(in.GetProjectId())
+	if g.isRemoteCreateRequest(in, projectID) {
+		return g.createRemoteSessionMeta(in)
+	}
 	id := fmt.Sprintf("sess-%d", time.Now().UTC().UnixNano())
 	title := fallbackStr(in.GetTitle(), "New Session")
 	toolID := g.resolveProfileDefaultTool(in.GetAgentProfileId(), in.GetToolId())
-	projectID := strings.TrimSpace(in.GetProjectId())
 	parentID := strings.TrimSpace(in.GetParentSessionId())
 	if projectID != "" && parentID == "" && in.GetUseWorktree() {
 		parentID = g.projectMainSessionID(projectID)
@@ -309,7 +314,11 @@ func (g *Gateway) opSessionDelete(ctx context.Context, _ *peerConn, req *clefpb.
 	delete(g.sessionsMeta, sid)
 	g.stateMu.Unlock()
 	if removed != nil {
-		g.cleanupSessionWorktree(ctx, removed, g.ProjectDir(removed.GetProjectId()))
+		if removed.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
+			g.deleteRemoteSession(ctx, removed)
+		} else {
+			g.cleanupSessionWorktree(ctx, removed, g.ProjectDir(removed.GetProjectId()))
+		}
 	}
 	g.removeSessionStorage(sid)
 	g.savePersistedState()
@@ -452,10 +461,14 @@ func persistSessionArchivedIfExists(store *sessionlog.Store, sid string, archive
 	return err
 }
 
-func (g *Gateway) opSessionStop(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.StopSessionRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if sess, ok := g.isRemoteSession(in.GetSessionId()); ok {
+		g.stopRemoteSession(ctx, sess)
+		return &clefpb.TurnEvent{SessionId: in.GetSessionId()}, nil
 	}
 	g.cfg.Loop.StopSession(in.GetSessionId())
 	return &clefpb.TurnEvent{SessionId: in.GetSessionId()}, nil
@@ -583,6 +596,9 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	if prompt == "" {
 		return nil, fmt.Errorf("prompt is required")
 	}
+	if sess, ok := g.isRemoteSession(sid); ok {
+		return g.sendRemoteSessionPrompt(ctx, sess, &in)
+	}
 	toolID := fallbackStr(in.GetToolId(), "claude")
 	g.ensureSessionMetaExists(sid, in.GetProjectId(), toolID, prompt)
 	g.setSessionRunPreference(sid, toolID, in.GetModel(), in.GetEffort())
@@ -645,7 +661,7 @@ func (g *Gateway) opSessionUploadAttachment(_ context.Context, _ *peerConn, req 
 	}, nil
 }
 
-func (g *Gateway) opSessionLoadBlocks(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opSessionLoadBlocks(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.LoadSessionBlocksRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
@@ -653,6 +669,9 @@ func (g *Gateway) opSessionLoadBlocks(_ context.Context, _ *peerConn, req *clefp
 	sid := strings.TrimSpace(in.GetSessionId())
 	if sid == "" {
 		return nil, errors.New("session_id is required")
+	}
+	if sess, ok := g.isRemoteSession(sid); ok {
+		return g.loadRemoteSessionBlocks(ctx, sess, &in)
 	}
 	limit := int(in.GetLimit())
 	if limit <= 0 {
@@ -1382,8 +1401,8 @@ func trimHistoryEntriesToBudget(entries []string) []string {
 	}
 	total := 0
 	start := len(entries)
-	for i := len(entries) - 1; i >= 0; i-- {
-		nextTotal := total + len(entries[i])
+	for i, entrie := range slices.Backward(entries) {
+		nextTotal := total + len(entrie)
 		if total > 0 && nextTotal > maxSessionHistoryTotalChars {
 			break
 		}

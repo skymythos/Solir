@@ -3,12 +3,14 @@ import type { JsonObject } from "../types/json";
 import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
 import type { AdeAppIntent } from "./adeTypes";
 import type { A2uiAppIntent } from "./a2uiTypes";
+import type { ConnectorAppIntent } from "./connectorTypes";
 import type { MaasAppIntent } from "./maasTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import type {
+  ExecutionEnvironmentName,
   GrantScopeName,
   PathAccessName,
   PermissionModeName,
@@ -26,6 +28,8 @@ export type AppIntent =
       readonly agentProfileId?: string;
       readonly parentSessionId?: string;
       readonly useWorktree?: boolean;
+      readonly executionEnv?: ExecutionEnvironmentName;
+      readonly clusterId?: string;
     } & JsonObject)
   | ({ readonly kind: "session.delete"; readonly sessionId: string } & JsonObject)
   | ({
@@ -227,7 +231,8 @@ export type AppIntent =
   | BrowserAppIntent
   | AdeAppIntent
   | A2uiAppIntent
-  | WorkspaceCatalogAppIntent;
+  | WorkspaceCatalogAppIntent
+  | ConnectorAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

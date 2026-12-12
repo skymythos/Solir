@@ -75,32 +75,40 @@ const (
 	ClefOp_CLEF_OP_SETTINGS_SET_LOCALE          ClefOp = 57
 	ClefOp_CLEF_OP_SETTINGS_SET_PERMISSION_MODE ClefOp = 58
 	// MaaS gateway connectors, model matrix & per-CLI routing
-	ClefOp_CLEF_OP_MAAS_UPSERT_PROVIDER      ClefOp = 60
-	ClefOp_CLEF_OP_MAAS_SYNC_PROVIDER        ClefOp = 61
-	ClefOp_CLEF_OP_MAAS_UPDATE_ASSIGNMENTS   ClefOp = 62
-	ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED ClefOp = 63
-	ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER      ClefOp = 64
-	ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING      ClefOp = 65
-	ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT      ClefOp = 70
-	ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER     ClefOp = 71
-	ClefOp_CLEF_OP_PTY_LIST                  ClefOp = 72
-	ClefOp_CLEF_OP_PTY_SPAWN                 ClefOp = 73
-	ClefOp_CLEF_OP_PTY_RESIZE                ClefOp = 74
-	ClefOp_CLEF_OP_PTY_KILL                  ClefOp = 75
-	ClefOp_CLEF_OP_WORKTREE_LIST             ClefOp = 76
-	ClefOp_CLEF_OP_WORKTREE_CREATE           ClefOp = 77
-	ClefOp_CLEF_OP_WORKTREE_DELETE           ClefOp = 78
-	ClefOp_CLEF_OP_SESSION_MERGE             ClefOp = 79
-	ClefOp_CLEF_OP_PROJECT_MEMORY_GET        ClefOp = 80
-	ClefOp_CLEF_OP_PROJECT_MEMORY_SET        ClefOp = 81
-	ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST    ClefOp = 82
-	ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ     ClefOp = 83
-	ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE   ClefOp = 84
-	ClefOp_CLEF_OP_SESSION_A2UI_ACTION       ClefOp = 85
-	ClefOp_CLEF_OP_PROFILES_DELETE           ClefOp = 86
-	ClefOp_CLEF_OP_AUTOMATIONS_UPSERT        ClefOp = 87
-	ClefOp_CLEF_OP_AUTOMATIONS_DELETE        ClefOp = 88
-	ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED    ClefOp = 89
+	ClefOp_CLEF_OP_MAAS_UPSERT_PROVIDER       ClefOp = 60
+	ClefOp_CLEF_OP_MAAS_SYNC_PROVIDER         ClefOp = 61
+	ClefOp_CLEF_OP_MAAS_UPDATE_ASSIGNMENTS    ClefOp = 62
+	ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED  ClefOp = 63
+	ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER       ClefOp = 64
+	ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING       ClefOp = 65
+	ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT       ClefOp = 70
+	ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER      ClefOp = 71
+	ClefOp_CLEF_OP_PTY_LIST                   ClefOp = 72
+	ClefOp_CLEF_OP_PTY_SPAWN                  ClefOp = 73
+	ClefOp_CLEF_OP_PTY_RESIZE                 ClefOp = 74
+	ClefOp_CLEF_OP_PTY_KILL                   ClefOp = 75
+	ClefOp_CLEF_OP_WORKTREE_LIST              ClefOp = 76
+	ClefOp_CLEF_OP_WORKTREE_CREATE            ClefOp = 77
+	ClefOp_CLEF_OP_WORKTREE_DELETE            ClefOp = 78
+	ClefOp_CLEF_OP_SESSION_MERGE              ClefOp = 79
+	ClefOp_CLEF_OP_PROJECT_MEMORY_GET         ClefOp = 80
+	ClefOp_CLEF_OP_PROJECT_MEMORY_SET         ClefOp = 81
+	ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST     ClefOp = 82
+	ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ      ClefOp = 83
+	ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE    ClefOp = 84
+	ClefOp_CLEF_OP_SESSION_A2UI_ACTION        ClefOp = 85
+	ClefOp_CLEF_OP_PROFILES_DELETE            ClefOp = 86
+	ClefOp_CLEF_OP_AUTOMATIONS_UPSERT         ClefOp = 87
+	ClefOp_CLEF_OP_AUTOMATIONS_DELETE         ClefOp = 88
+	ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED     ClefOp = 89
+	ClefOp_CLEF_OP_CONNECTOR_STATUS_GET       ClefOp = 90
+	ClefOp_CLEF_OP_CONNECTOR_PAIR_EXCHANGE    ClefOp = 91
+	ClefOp_CLEF_OP_CONNECTOR_CLUSTER_SWITCH   ClefOp = 92
+	ClefOp_CLEF_OP_CONNECTOR_UNPAIR           ClefOp = 93
+	ClefOp_CLEF_OP_CONNECTOR_DIRECTORIES_SAVE ClefOp = 94
+	ClefOp_CLEF_OP_CONNECTOR_REMOTE_REFRESH   ClefOp = 95
+	ClefOp_CLEF_OP_REMOTE_PROJECT_CREATE      ClefOp = 96
+	ClefOp_CLEF_OP_REMOTE_THREAD_CREATE       ClefOp = 97
 )
 
 // Enum value maps for ClefOp.
@@ -176,6 +184,14 @@ var (
 		87: "CLEF_OP_AUTOMATIONS_UPSERT",
 		88: "CLEF_OP_AUTOMATIONS_DELETE",
 		89: "CLEF_OP_SESSION_PURGE_ARCHIVED",
+		90: "CLEF_OP_CONNECTOR_STATUS_GET",
+		91: "CLEF_OP_CONNECTOR_PAIR_EXCHANGE",
+		92: "CLEF_OP_CONNECTOR_CLUSTER_SWITCH",
+		93: "CLEF_OP_CONNECTOR_UNPAIR",
+		94: "CLEF_OP_CONNECTOR_DIRECTORIES_SAVE",
+		95: "CLEF_OP_CONNECTOR_REMOTE_REFRESH",
+		96: "CLEF_OP_REMOTE_PROJECT_CREATE",
+		97: "CLEF_OP_REMOTE_THREAD_CREATE",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -248,6 +264,14 @@ var (
 		"CLEF_OP_AUTOMATIONS_UPSERT":           87,
 		"CLEF_OP_AUTOMATIONS_DELETE":           88,
 		"CLEF_OP_SESSION_PURGE_ARCHIVED":       89,
+		"CLEF_OP_CONNECTOR_STATUS_GET":         90,
+		"CLEF_OP_CONNECTOR_PAIR_EXCHANGE":      91,
+		"CLEF_OP_CONNECTOR_CLUSTER_SWITCH":     92,
+		"CLEF_OP_CONNECTOR_UNPAIR":             93,
+		"CLEF_OP_CONNECTOR_DIRECTORIES_SAVE":   94,
+		"CLEF_OP_CONNECTOR_REMOTE_REFRESH":     95,
+		"CLEF_OP_REMOTE_PROJECT_CREATE":        96,
+		"CLEF_OP_REMOTE_THREAD_CREATE":         97,
 	}
 )
 
@@ -289,6 +313,7 @@ const (
 	SyncTopic_SYNC_TOPIC_APPROVALS   SyncTopic = 5
 	SyncTopic_SYNC_TOPIC_SETTINGS    SyncTopic = 6
 	SyncTopic_SYNC_TOPIC_DIFFS       SyncTopic = 7
+	SyncTopic_SYNC_TOPIC_CONNECTOR   SyncTopic = 8
 )
 
 // Enum value maps for SyncTopic.
@@ -302,6 +327,7 @@ var (
 		5: "SYNC_TOPIC_APPROVALS",
 		6: "SYNC_TOPIC_SETTINGS",
 		7: "SYNC_TOPIC_DIFFS",
+		8: "SYNC_TOPIC_CONNECTOR",
 	}
 	SyncTopic_value = map[string]int32{
 		"SYNC_TOPIC_UNSPECIFIED": 0,
@@ -312,6 +338,7 @@ var (
 		"SYNC_TOPIC_APPROVALS":   5,
 		"SYNC_TOPIC_SETTINGS":    6,
 		"SYNC_TOPIC_DIFFS":       7,
+		"SYNC_TOPIC_CONNECTOR":   8,
 	}
 )
 
@@ -346,7 +373,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xee\x10\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x8c\x13\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -418,7 +445,15 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x17CLEF_OP_PROFILES_DELETE\x10V\x12\x1e\n" +
 	"\x1aCLEF_OP_AUTOMATIONS_UPSERT\x10W\x12\x1e\n" +
 	"\x1aCLEF_OP_AUTOMATIONS_DELETE\x10X\x12\"\n" +
-	"\x1eCLEF_OP_SESSION_PURGE_ARCHIVED\x10Y*\xd1\x01\n" +
+	"\x1eCLEF_OP_SESSION_PURGE_ARCHIVED\x10Y\x12 \n" +
+	"\x1cCLEF_OP_CONNECTOR_STATUS_GET\x10Z\x12#\n" +
+	"\x1fCLEF_OP_CONNECTOR_PAIR_EXCHANGE\x10[\x12$\n" +
+	" CLEF_OP_CONNECTOR_CLUSTER_SWITCH\x10\\\x12\x1c\n" +
+	"\x18CLEF_OP_CONNECTOR_UNPAIR\x10]\x12&\n" +
+	"\"CLEF_OP_CONNECTOR_DIRECTORIES_SAVE\x10^\x12$\n" +
+	" CLEF_OP_CONNECTOR_REMOTE_REFRESH\x10_\x12!\n" +
+	"\x1dCLEF_OP_REMOTE_PROJECT_CREATE\x10`\x12 \n" +
+	"\x1cCLEF_OP_REMOTE_THREAD_CREATE\x10a*\xeb\x01\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +
@@ -427,7 +462,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x10SYNC_TOPIC_TOOLS\x10\x04\x12\x18\n" +
 	"\x14SYNC_TOPIC_APPROVALS\x10\x05\x12\x17\n" +
 	"\x13SYNC_TOPIC_SETTINGS\x10\x06\x12\x14\n" +
-	"\x10SYNC_TOPIC_DIFFS\x10\aB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x10SYNC_TOPIC_DIFFS\x10\a\x12\x18\n" +
+	"\x14SYNC_TOPIC_CONNECTOR\x10\bB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_ops_proto_rawDescOnce sync.Once
