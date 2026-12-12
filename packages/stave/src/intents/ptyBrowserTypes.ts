@@ -59,4 +59,39 @@ export type BrowserAppIntent =
       readonly tabId?: string;
       readonly active: boolean;
       readonly allowedHosts?: readonly string[];
-    } & JsonObject);
+    } & JsonObject)
+  | ({
+      readonly kind: "browser.setAnnotationMode";
+      readonly tabId?: string;
+      readonly enabled: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "browser.updateAnnotationComment";
+      readonly id: string;
+      readonly comment: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "browser.removeAnnotation";
+      readonly id: string;
+    } & JsonObject)
+  | ({ readonly kind: "browser.clearAnnotations" } & JsonObject)
+  | ({
+      readonly kind: "browser.submitAnnotationsBatch";
+      readonly extraPrompt?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "browser.setCookieDialogOpen";
+      readonly open: boolean;
+    } & JsonObject)
+  | ({ readonly kind: "browser.listChromeProfiles" } & JsonObject)
+  | ({
+      readonly kind: "browser.importChromeCookies";
+      readonly profileId: string;
+      readonly domainFilter?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "browser.importJsonCookies";
+      readonly rawPayload: string;
+      readonly domainFilter?: string;
+    } & JsonObject)
+  | ({ readonly kind: "browser.clearCookies" } & JsonObject);

@@ -18,43 +18,41 @@
     "Hiragino Sans GB", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, monospace;
 
-  /* Light Mode — Warm Beige Paper (#F7F3EC) + Deep Ink Black (#161513) Accent */
-  --background: #f7f3ec;
-  --sidebar: #efe9df;
-  --foreground: #161513;
-  --card: #fbf8f3;
-  --card-foreground: #161513;
-  --popover: #fbf8f3;
-  --popover-foreground: #161513;
-  --primary: #161513;
-  --primary-foreground: #faf7f2;
-  --secondary: #efe9df;
-  --secondary-foreground: #161513;
-  --muted: #efe9df;
-  --muted-foreground: #5c564e;
-  --accent: rgba(22, 21, 19, 0.08);
-  --accent-foreground: #161513;
-  --destructive: #c43225;
-  --destructive-foreground: #faf7f2;
-  --border: #e4ddd1;
-  --border-strong: #d3c9b9;
-  --input: #d3c9b9;
-  --ring: rgba(22, 21, 19, 0.3);
-  --glass-bg: rgba(250, 246, 239, 0.78);
-  --glass-rim: rgba(255, 255, 255, 0.92);
-  --glass-shadow: rgba(22, 21, 19, 0.1);
-  --ink-subtle: #857d73;
-  --ok: #266b49;
-  --warn: #b45309;
-  --diff-add-bg: rgba(38, 107, 73, 0.11);
-  --diff-del-bg: rgba(196, 50, 37, 0.1);
-  --diff-hunk-bg: rgba(22, 21, 19, 0.055);
+  --background: #f8f7f2;
+  --sidebar: #f4f3ee;
+  --foreground: #191816;
+  --card: #ffffff;
+  --card-foreground: #191816;
+  --popover: #ffffff;
+  --popover-foreground: #191816;
+  --primary: #191816;
+  --primary-foreground: #f8f7f2;
+  --secondary: #f1f0ea;
+  --secondary-foreground: #191816;
+  --muted: #f1f0ea;
+  --muted-foreground: #6c6962;
+  --accent: rgba(25, 24, 22, 0.06);
+  --accent-foreground: #191816;
+  --destructive: #b83b32;
+  --destructive-foreground: #ffffff;
+  --border: #e6e4dc;
+  --border-strong: #cfcbc1;
+  --input: #d8d4ca;
+  --ring: rgba(25, 24, 22, 0.24);
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-rim: rgba(255, 255, 255, 0.94);
+  --glass-shadow: rgba(25, 24, 22, 0.07);
+  --ink-subtle: #98958c;
+  --ok: #2a6f4e;
+  --warn: #b87a35;
+  --diff-add-bg: rgba(42, 111, 78, 0.1);
+  --diff-del-bg: rgba(184, 59, 50, 0.09);
+  --diff-hunk-bg: rgba(25, 24, 22, 0.045);
   --radius: 0.75rem;
-  --brand-badge-bg: linear-gradient(180deg, #fcfbf8 0%, #eae4da 100%);
-  --brand-badge-border: rgba(22, 21, 19, 0.12);
-  --brand-badge-fg: #161513;
-  --brand-badge-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px -4px rgba(22, 21, 19, 0.14);
+  --brand-badge-bg: #ffffff;
+  --brand-badge-border: rgba(25, 24, 22, 0.09);
+  --brand-badge-fg: #191816;
+  --brand-badge-shadow: none;
 
   accent-color: var(--primary);
   scrollbar-color: var(--border-strong) transparent;
@@ -65,31 +63,31 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --background: #131314;
-    --sidebar: #0e0e0f;
-    --foreground: #f2f2f3;
-    --card: #1b1b1d;
-    --card-foreground: #f2f2f3;
-    --popover: #1e1e20;
-    --popover-foreground: #f2f2f3;
-    --primary: #f4f4f5;
-    --primary-foreground: #0d0d0e;
-    --secondary: #1c1c1e;
-    --secondary-foreground: #f2f2f3;
-    --muted: #1a1a1c;
-    --muted-foreground: #9a9aa0;
-    --accent: rgba(255, 255, 255, 0.09);
-    --accent-foreground: #f4f4f5;
-    --destructive: #ef4444;
+    --sidebar: #141414;
+    --foreground: #ededed;
+    --card: #212121;
+    --card-foreground: #ededed;
+    --popover: #212121;
+    --popover-foreground: #ededed;
+    --primary: #ffffff;
+    --primary-foreground: #0d0d0d;
+    --secondary: #262626;
+    --secondary-foreground: #ededed;
+    --muted: #242424;
+    --muted-foreground: #9b9b9b;
+    --accent: rgba(255, 255, 255, 0.08);
+    --accent-foreground: #ffffff;
+    --destructive: #fa423e;
     --destructive-foreground: #ffffff;
-    --border: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.14);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
     --input: rgba(255, 255, 255, 0.14);
-    --ring: rgba(255, 255, 255, 0.26);
-    --glass-bg: rgba(26, 26, 28, 0.84);
-    --glass-rim: rgba(255, 255, 255, 0.09);
-    --glass-shadow: rgba(0, 0, 0, 0.52);
+    --ring: rgba(255, 255, 255, 0.24);
+    --glass-bg: rgba(30, 30, 30, 0.86);
+    --glass-rim: rgba(255, 255, 255, 0.08);
+    --glass-shadow: rgba(0, 0, 0, 0.45);
     --ink-subtle: #6e6e73;
-    --ok: #34d399;
+    --ok: #40c977;
     --warn: #f59e0b;
     --diff-add-bg: rgba(52, 211, 153, 0.12);
     --diff-del-bg: rgba(239, 68, 68, 0.14);
@@ -105,31 +103,31 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --background: #131314;
-  --sidebar: #0e0e0f;
-  --foreground: #f2f2f3;
-  --card: #1b1b1d;
-  --card-foreground: #f2f2f3;
-  --popover: #1e1e20;
-  --popover-foreground: #f2f2f3;
-  --primary: #f4f4f5;
-  --primary-foreground: #0d0d0e;
-  --secondary: #1c1c1e;
-  --secondary-foreground: #f2f2f3;
-  --muted: #1a1a1c;
-  --muted-foreground: #9a9aa0;
-  --accent: rgba(255, 255, 255, 0.09);
-  --accent-foreground: #f4f4f5;
-  --destructive: #ef4444;
+  --sidebar: #141414;
+  --foreground: #ededed;
+  --card: #212121;
+  --card-foreground: #ededed;
+  --popover: #212121;
+  --popover-foreground: #ededed;
+  --primary: #ffffff;
+  --primary-foreground: #0d0d0d;
+  --secondary: #262626;
+  --secondary-foreground: #ededed;
+  --muted: #242424;
+  --muted-foreground: #9b9b9b;
+  --accent: rgba(255, 255, 255, 0.08);
+  --accent-foreground: #ffffff;
+  --destructive: #fa423e;
   --destructive-foreground: #ffffff;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
   --input: rgba(255, 255, 255, 0.14);
-  --ring: rgba(255, 255, 255, 0.26);
-  --glass-bg: rgba(26, 26, 28, 0.84);
-  --glass-rim: rgba(255, 255, 255, 0.09);
-  --glass-shadow: rgba(0, 0, 0, 0.52);
+  --ring: rgba(255, 255, 255, 0.24);
+  --glass-bg: rgba(30, 30, 30, 0.86);
+  --glass-rim: rgba(255, 255, 255, 0.08);
+  --glass-shadow: rgba(0, 0, 0, 0.45);
   --ink-subtle: #6e6e73;
-  --ok: #34d399;
+  --ok: #40c977;
   --warn: #f59e0b;
   --diff-add-bg: rgba(52, 211, 153, 0.12);
   --diff-del-bg: rgba(239, 68, 68, 0.14);
@@ -238,8 +236,9 @@
 .solir-security-surface {
   background-color: var(--card);
   color: var(--foreground);
-  border: 1.5px solid var(--destructive);
-  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--border-strong);
+  border-left: 3.5px solid var(--destructive);
+  box-shadow: 0 20px 48px -16px rgba(25, 24, 22, 0.28);
 }
 
 /* No colored radial smears — keep canvas razor clean */
@@ -266,12 +265,12 @@
 }
 
 [data-solir-immersive="macos"] .solir-macos-topbar-safe {
-  padding-left: 80px;
+  padding-left: 92px;
 }
 
 @media (min-width: 1024px) {
   [data-solir-immersive="macos"] .solir-macos-topbar-safe[data-sidebar-open="true"] {
-    padding-left: 16px;
+    padding-left: 14px;
   }
 }
 
@@ -299,110 +298,63 @@
   background: var(--ink-subtle);
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  ),
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  body,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  #root {
+html[data-solir-host="electron"][data-solir-platform="macos"],
+html[data-solir-host="electron"][data-solir-platform="macos"] body,
+html[data-solir-host="electron"][data-solir-platform="macos"] #root {
+  background-color: transparent;
+  overflow: hidden;
+}
+
+.solir-workspace-shell {
+  background-color: var(--background);
+}
+
+html[data-solir-native-glass="macos"] .solir-workspace-shell {
   background-color: transparent;
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-rail-surface {
-  background-color: color-mix(in srgb, var(--sidebar) 70%, transparent);
-  backdrop-filter: blur(18px) saturate(1.25);
-  -webkit-backdrop-filter: blur(18px) saturate(1.25);
-  border-color: color-mix(in srgb, var(--border-strong) 65%, transparent);
+.solir-floating-glass-sidebar {
+  background-color: color-mix(in srgb, var(--sidebar) 84%, transparent);
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
+  box-shadow: 0 8px 28px -12px rgba(25, 24, 22, 0.14);
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-sidebar-drag-strip {
+html[data-solir-native-glass="macos"] .solir-floating-glass-sidebar {
+  background-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: none;
+}
+
+.solir-composer-glass {
+  background-color: color-mix(in srgb, var(--card) 84%, transparent);
+  backdrop-filter: blur(28px) saturate(1.4);
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+  box-shadow:
+    0 8px 28px -12px rgba(25, 24, 22, 0.14),
+    0 1px 2px rgba(25, 24, 22, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+[data-theme="dark"] .solir-composer-glass {
+  background-color: rgba(36, 36, 36, 0.82);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow:
+    0 12px 34px -12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip {
   -webkit-app-region: drag;
-  padding-left: 78px;
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe {
-  -webkit-app-region: drag;
-  border-bottom-color: color-mix(in srgb, var(--border-strong) 55%, transparent);
-}
-
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-sidebar-drag-strip
-  button,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-sidebar-drag-strip
-  a,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe
-  button,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe
-  a,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe
-  input,
-html[data-solir-host="electron"][data-solir-platform="macos"]:not(
-    [data-solir-native-chrome="macos"]
-  )
-  .solir-macos-topbar-safe
-  [role="tab"] {
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip button,
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip a,
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip input,
+html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip [role="tab"] {
   -webkit-app-region: no-drag;
-}
-
-html[data-solir-native-chrome="macos"],
-html[data-solir-native-chrome="macos"] body {
-  background-color: var(--background);
-  overflow: hidden;
-}
-
-html[data-solir-native-chrome="macos"] #root {
-  position: fixed;
-  left: var(--solir-detail-x, 0px);
-  top: var(--solir-detail-y, 0px);
-  width: var(--solir-detail-w, 100vw);
-  height: var(--solir-detail-h, 100vh);
-  background-color: var(--background);
-  overflow: hidden;
-}
-
-html[data-solir-native-chrome="macos"] #root > div {
-  height: 100%;
-}
-
-html[data-solir-native-chrome="macos"] [data-slot="dialog-overlay"] {
-  left: var(--solir-detail-x, 0px);
-  top: var(--solir-detail-y, 0px);
-  width: var(--solir-detail-w, 100vw);
-  height: var(--solir-detail-h, 100vh);
-  right: auto;
-  bottom: auto;
-}
-
-html[data-solir-native-chrome="macos"] [data-slot="dialog-content"]:not(.left-0):not(.right-0) {
-  left: calc(var(--solir-detail-x, 0px) + var(--solir-detail-w, 100vw) / 2);
-  top: calc(var(--solir-detail-y, 0px) + var(--solir-detail-h, 100vh) / 2);
-  max-width: min(32rem, calc(var(--solir-detail-w, 100vw) - 2rem));
 }

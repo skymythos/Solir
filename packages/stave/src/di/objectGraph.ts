@@ -35,6 +35,7 @@ import { createWorkspaceCatalogHandlers } from "../controllers/workspaceCatalogC
 import { createWorktreeHandlers } from "../controllers/worktreeController";
 import {
   createIntentDispatcher,
+  parseNonEmptyTrimmed,
   type IntentDispatcher,
   type ParsedIntentRegistry,
 } from "../intents";
@@ -100,12 +101,15 @@ function seedInitialBlocks(
 function buildObjectGraphRegistry(
   ctx: ControllerContext,
   clearToastTimer: () => void,
-  ptyHandlers: Partial<ParsedIntentRegistry>,
-  browserHandlers: Partial<ParsedIntentRegistry>
+  extra: {
+    readonly chatHandlers: ReturnType<typeof createChatHandlers>;
+    readonly ptyHandlers: Partial<ParsedIntentRegistry>;
+    readonly browserHandlers: Partial<ParsedIntentRegistry>;
+  }
 ): ParsedIntentRegistry {
   return {
     ...createSessionHandlers(ctx),
-    ...createChatHandlers(ctx),
+    ...extra.chatHandlers,
     ...createComposerHandlers(ctx),
     ...createMaasHandlers(ctx),
     ...createUIHandlers(ctx, clearToastTimer),
@@ -117,8 +121,8 @@ function buildObjectGraphRegistry(
     ...createWorkspaceCatalogHandlers(ctx),
     ...createWorktreeHandlers(ctx),
     ...createA2uiHandlers(ctx),
-    ...ptyHandlers,
-    ...browserHandlers,
+    ...extra.ptyHandlers,
+    ...extra.browserHandlers,
   } as ParsedIntentRegistry;
 }
 
@@ -135,6 +139,30 @@ function refreshWorkspaceOnTurnDone(
   if (sameProject || delta.sessionId === state.activeSessionId) {
     void refreshProjectWorkspace(syncContext, state.activeProjectId, state.activeSessionId);
   }
+}
+
+function createAnnotationBatchSender(
+  store: StaveStoreApi,
+  chatHandlers: ReturnType<typeof createChatHandlers>
+): (prompt: string) => Promise<void> {
+  let seq = 0;
+  return async (prompt: string) => {
+    const state = store.getState();
+    const sessionId = parseNonEmptyTrimmed(state.activeSessionId);
+    const trimmedPrompt = parseNonEmptyTrimmed(prompt);
+    const cli = parseNonEmptyTrimmed(state.selectedCli);
+    if (!sessionId || !trimmedPrompt || !cli) return;
+    seq += 1;
+    const idempotencyKey = parseNonEmptyTrimmed(`browser-ann-${Date.now()}-${seq}`);
+    if (!idempotencyKey) return;
+    await chatHandlers["chat.send"]({
+      kind: "chat.send",
+      sessionId,
+      prompt: trimmedPrompt,
+      cli,
+      idempotencyKey,
+    });
+  };
 }
 
 export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
@@ -190,14 +218,18 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     showToast,
   };
   syncContext = ctx;
+  const chatHandlers = createChatHandlers(ctx);
   const ptyController = createPtyController(ctx, ptyHub, deps.ptyBridge);
-  const browserController = createBrowserSlotController(ctx, deps.browserBridge);
-  const registry = buildObjectGraphRegistry(
+  const browserController = createBrowserSlotController(
     ctx,
-    clearToastTimer,
-    ptyController.handlers,
-    browserController.handlers
+    deps.browserBridge,
+    createAnnotationBatchSender(store, chatHandlers)
   );
+  const registry = buildObjectGraphRegistry(ctx, clearToastTimer, {
+    chatHandlers,
+    ptyHandlers: ptyController.handlers,
+    browserHandlers: browserController.handlers,
+  });
 
   return {
     dispatcher: createIntentDispatcher(registry, showToast),

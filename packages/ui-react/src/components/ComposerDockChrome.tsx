@@ -5,6 +5,13 @@ import { AttachmentUploadButton, ComposerEngineControls } from "./ComposerContro
 import { ContextUsageBadge } from "./ContextUsageBadge";
 import { cn } from "../lib/utils";
 
+function sendButtonClass(canSend: boolean): string {
+  if (canSend) {
+    return "bg-primary text-primary-foreground shadow-xs hover:brightness-95 active:scale-95";
+  }
+  return "cursor-not-allowed bg-foreground/[0.08] text-muted-foreground";
+}
+
 function ComposerActionButton({
   isStreaming,
   canSend,
@@ -20,9 +27,9 @@ function ComposerActionButton({
         type="button"
         onClick={() => void dispatch({ kind: "chat.stop" })}
         aria-label={t("composer.stop")}
-        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-destructive text-white shadow-sm transition-all hover:brightness-95 active:scale-95"
+        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-destructive text-white shadow-xs transition-all hover:brightness-95 active:scale-95"
       >
-        <Square className="size-3.5 fill-current" />
+        <Square className="size-3 fill-current" />
       </button>
     );
   }
@@ -32,13 +39,11 @@ function ComposerActionButton({
       disabled={!canSend}
       aria-label={t("composer.send")}
       className={cn(
-        "inline-flex size-8 items-center justify-center rounded-full transition-all cursor-pointer",
-        canSend
-          ? "bg-primary text-primary-foreground shadow-sm hover:brightness-95 active:scale-95"
-          : "cursor-not-allowed bg-secondary text-muted-foreground"
+        "inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-all",
+        sendButtonClass(canSend)
       )}
     >
-      <ArrowUp className="size-4" />
+      <ArrowUp className="size-3.5" />
     </button>
   );
 }
@@ -51,12 +56,12 @@ export function ComposerToolbar({
   isStreaming: boolean;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex items-center justify-between gap-1.5 pt-0.5">
+      <div className="flex min-w-0 items-center gap-0.5">
         <AttachmentUploadButton />
         <ComposerEngineControls />
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5">
         <ContextUsageBadge />
         <ComposerActionButton isStreaming={isStreaming} canSend={canSend} />
       </div>

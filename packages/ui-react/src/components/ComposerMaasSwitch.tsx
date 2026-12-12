@@ -46,11 +46,12 @@ export function ComposerMaasSwitch({
     return (
       <button
         type="button"
+        title={t("maas.modeMaasPrefix")}
+        aria-label={t("maas.modeMaasPrefix")}
         onClick={() => void dispatch({ kind: "nav.setSettingsSection", section: "maas" })}
-        className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card/80 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+        className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
       >
-        <KeyRound className="size-3 text-primary" />
-        <span>{t("maas.modeMaasPrefix")}</span>
+        <KeyRound className="size-3 opacity-75" />
       </button>
     );
   }
@@ -73,9 +74,9 @@ export function ComposerMaasSwitch({
     >
       <SelectTrigger
         aria-label={t("composer.switchMaasAria")}
-        className="h-7 max-w-[155px] gap-1.5"
+        className="h-7 max-w-[116px] gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground"
       >
-        <KeyRound className="size-3 shrink-0 text-primary" />
+        <KeyRound className="size-3 shrink-0 opacity-75" />
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

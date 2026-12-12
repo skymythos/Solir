@@ -54,6 +54,7 @@ function makeAdeTestHarness(options?: {
     readonly dir: string;
   }[];
   readonly bootstrapLayoutMode?: string;
+  readonly bootstrapEmptyTabs?: boolean;
 }) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const rpcs: RecordedRpc[] = [];
@@ -134,6 +135,23 @@ function makeAdeTestHarness(options?: {
         isGitRepo: true,
         archived: false,
       }));
+      let bootstrapTabs = [
+        {
+          id: "tab-diff-1",
+          kind: "diff",
+          title: "src/app.ts",
+          targetId: "src/app.ts",
+          pinned: false,
+          order: 0,
+          isPreview: true,
+          openerTabId: "workspace-chat",
+        },
+      ];
+      let activeTabId = "tab-diff-1";
+      if (options?.bootstrapEmptyTabs) {
+        bootstrapTabs = [];
+        activeTabId = "";
+      }
       replyOk(
         reqId,
         toBinary(
@@ -141,20 +159,9 @@ function makeAdeTestHarness(options?: {
           create(BootstrapResponseSchema, {
             daemonEpoch: BigInt(4),
             workspaceLayoutMode: options?.bootstrapLayoutMode ?? "full",
-            activeWorkspaceTabId: "tab-diff-1",
+            activeWorkspaceTabId: activeTabId,
             projects,
-            workspaceTabs: [
-              {
-                id: "tab-diff-1",
-                kind: "diff",
-                title: "src/app.ts",
-                targetId: "src/app.ts",
-                pinned: false,
-                order: 0,
-                isPreview: true,
-                openerTabId: "workspace-chat",
-              },
-            ],
+            workspaceTabs: bootstrapTabs,
           })
         )
       );
@@ -594,6 +601,48 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
     await graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "review" });
     expect(rpcs.filter((r) => r.op === ClefOp.PROJECT_DIFF)).toHaveLength(2);
     expect(graph.getState().diffs.map((d) => d.path)).toEqual(["src/main.ts", "pkg/helper.ts"]);
+
+    graph.dispose();
+  });
+
+  it("self-heals empty full bootstrap to chat, exits full on workbench toggle or last tab close, and routes single-rail destinations", async () => {
+    const { graph } = makeAdeTestHarness({
+      bootstrapLayoutMode: "full",
+      bootstrapEmptyTabs: true,
+    });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    expect(graph.getState().workspaceLayoutMode).toBe("chat");
+    expect(graph.getState().workbenchOpen).toBe(false);
+
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "tab-browser", kind: "browser", title: "Browser", order: 0 },
+      activate: true,
+      layoutMode: "full",
+    });
+    expect(graph.getState().workspaceLayoutMode).toBe("full");
+
+    await graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
+    expect(graph.getState().workspaceLayoutMode).toBe("split");
+    expect(graph.getState().workbenchOpen).toBe(true);
+
+    await graph.dispatcher.dispatch({ kind: "workspace.setLayoutMode", mode: "full" });
+    expect(graph.getState().workspaceLayoutMode).toBe("full");
+
+    await graph.dispatcher.dispatch({ kind: "workspaceTab.close", tabId: "tab-browser" });
+    expect(graph.getState().workspaceLayoutMode).toBe("chat");
+    expect(graph.getState().workbenchOpen).toBe(false);
+
+    await graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "automation" });
+    expect(graph.getState().activeTab).toBe("automation");
+    expect(graph.getState().activeDestination).toBe("automation");
+
+    await graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "market" });
+    expect(graph.getState().activeTab).toBe("market");
+    expect(graph.getState().activeDestination).toBe("market");
+
+    await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "chat" });
+    expect(graph.getState().activeDestination).toBe("home");
 
     graph.dispose();
   });

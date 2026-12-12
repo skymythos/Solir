@@ -10,6 +10,7 @@ import type { ParsedIntentRegistry } from "../intents";
 import {
   normalizePinnedDestinations,
   type PinnedDestinationId,
+  type PrimaryTab,
   type StaveState,
 } from "../state/store";
 import type { ControllerContext } from "./types";
@@ -18,6 +19,18 @@ export type AdeNavigationHandlers = Pick<
   ParsedIntentRegistry,
   "ade.setMode" | "ade.selectDestination" | "ade.setPinnedDestinations" | "ade.setReviewRailOpen"
 >;
+
+const DESTINATION_BY_PRIMARY_TAB: Readonly<Record<PrimaryTab, PinnedDestinationId>> = {
+  chat: "home",
+  automation: "automation",
+  employees: "agents",
+  market: "market",
+  settings: "settings",
+};
+
+export function destinationForPrimaryTab(tab: PrimaryTab): PinnedDestinationId {
+  return DESTINATION_BY_PRIMARY_TAB[tab];
+}
 
 const DESTINATION_STATE_PATCH: Readonly<Record<PinnedDestinationId, Partial<StaveState>>> = {
   home: {
@@ -33,6 +46,13 @@ const DESTINATION_STATE_PATCH: Readonly<Record<PinnedDestinationId, Partial<Stav
     reviewRailOpen: true,
     settingsDialogOpen: false,
   },
+  automation: {
+    activeTab: "automation",
+    activeDestination: "automation",
+    reviewRailOpen: false,
+    settingsDialogOpen: false,
+    mobileDrawerOpen: false,
+  },
   agents: {
     activeTab: "employees",
     activeDestination: "agents",
@@ -40,16 +60,23 @@ const DESTINATION_STATE_PATCH: Readonly<Record<PinnedDestinationId, Partial<Stav
     settingsDialogOpen: false,
     mobileDrawerOpen: false,
   },
+  market: {
+    activeTab: "market",
+    activeDestination: "market",
+    reviewRailOpen: false,
+    settingsDialogOpen: false,
+    mobileDrawerOpen: false,
+  },
   skills: {
     activeTab: "market",
-    activeDestination: "skills",
+    activeDestination: "market",
     reviewRailOpen: false,
     settingsDialogOpen: false,
     mobileDrawerOpen: false,
   },
   mcp: {
     activeTab: "market",
-    activeDestination: "mcp",
+    activeDestination: "market",
     reviewRailOpen: false,
     settingsDialogOpen: false,
     mobileDrawerOpen: false,

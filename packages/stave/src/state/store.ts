@@ -18,6 +18,8 @@ export {
   closeWorkspaceTabWithOpenerFocus,
   cycleWorkspaceLayoutMode,
   cycleWorkspaceTabFocus,
+  ensureInitialNewTab,
+  ensureWorkspaceTabForWorkbench,
   MAX_CLOSED_TAB_UNDO_STACK,
   parseWorkspaceLayoutMode,
   popClosedTabUndo,
@@ -27,6 +29,7 @@ export {
   resolveWorkbenchSyncForTab,
   upsertWorkspaceTabLocal,
   WORKSPACE_CHAT_HOME_TAB_ID,
+  WORKSPACE_NEW_TAB_KIND,
   type WorkspaceTabCloseResult,
 } from "./workspaceTabs";
 
@@ -44,9 +47,11 @@ export {
 } from "./sessionHydration";
 export type {
   AuthoritativeApprovalRecord,
+  BrowserAnnotationItem,
   BrowserBoundsRect,
   BrowserPartitionMode,
   BrowserSlotTab,
+  ChromeProfileInfo,
   PrimaryTab,
   ProjectMemoryEntry,
   ServerApprovedStamp,
@@ -67,7 +72,7 @@ export function mintServerApprovedStamp(signature: string): ServerApprovedStamp 
 const INITIAL_ADE_STATE = {
   workspaceTabs: [],
   activeWorkspaceTabId: "",
-  workspaceLayoutMode: "split" as const,
+  workspaceLayoutMode: "chat" as const,
   fullComposerCollapsed: false,
   closedTabUndoStack: [],
   adeMode: "code" as const,
@@ -120,7 +125,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     searchQuery: "",
     sidebarOpenDesktop: true,
     mobileDrawerOpen: false,
-    workbenchOpen: true,
+    workbenchOpen: false,
     workbenchTab: "diff",
     sideChatOpen: false,
     spotlightOpen: false,
@@ -191,6 +196,11 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     activeBrowserTabId: null,
     browserAgentActive: false,
     browserAvailable: false,
+    browserAnnotationMode: false,
+    browserAnnotations: [],
+    chromeProfiles: [],
+    browserCookieDialogOpen: false,
+    browserCookieBusy: false,
   };
 }
 

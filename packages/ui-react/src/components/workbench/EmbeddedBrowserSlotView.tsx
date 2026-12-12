@@ -5,6 +5,8 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { BrowserAnnotationTray } from "./BrowserAnnotationTray";
+import { BrowserCookieDialog } from "./BrowserCookieDialog";
 import { BrowserAddressBar, BrowserTabStrip, resolveNextPartitionMode } from "./BrowserSlotToolbar";
 
 function BrowserEmptyState() {
@@ -12,11 +14,11 @@ function BrowserEmptyState() {
   const { t } = useI18n();
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-card/60 p-5 text-center">
-      <Globe className="size-6 text-primary" />
+    <div className="flex flex-1 flex-col items-center justify-center gap-3.5 bg-card p-6 text-center">
+      <Globe className="size-7 text-foreground/25" />
       <div className="space-y-1">
-        <div className="text-xs font-semibold text-foreground">{t("browser.emptyTitle")}</div>
-        <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
+        <div className="text-[13.5px] font-medium text-foreground">{t("browser.emptyTitle")}</div>
+        <p className="max-w-xs text-[12px] leading-relaxed text-muted-foreground">
           {t("browser.emptyDesc")}
         </p>
       </div>
@@ -51,46 +53,36 @@ function BrowserEmptyState() {
   );
 }
 
-function BrowserViewportSlot() {
+function BrowserViewportSlot({ snapshotDataUrl }: { snapshotDataUrl?: string | null }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
 
   const attachSlot = (el: HTMLDivElement | null) => {
     if (!el) return;
+    let lastBoundsKey = "";
     const reportBounds = () => {
       const rect = el.getBoundingClientRect();
-      const rootEl = el.ownerDocument.getElementById("root");
-      let originX = 0;
-      let originY = 0;
-      if (rootEl) {
-        const rootRect = rootEl.getBoundingClientRect();
-        originX = rootRect.x;
-        originY = rootRect.y;
-      }
-      void dispatch({
-        kind: "browser.setBounds",
-        bounds: {
-          x: Math.round(rect.x - originX),
-          y: Math.round(rect.y - originY),
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
-        },
-      });
+      const nextBounds = {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      };
+      const key = `${nextBounds.x}:${nextBounds.y}:${nextBounds.width}:${nextBounds.height}`;
+      if (key === lastBoundsKey) return;
+      lastBoundsKey = key;
+      void dispatch({ kind: "browser.setBounds", bounds: nextBounds });
     };
     reportBounds();
     let observer: ResizeObserver | null = null;
-    const rootEl = el.ownerDocument.getElementById("root");
     if (typeof ResizeObserver === "function") {
       observer = new ResizeObserver(reportBounds);
       observer.observe(el);
-      if (rootEl) observer.observe(rootEl);
     }
     window.addEventListener("resize", reportBounds, { passive: true });
-    window.addEventListener("solir:detail-bounds", reportBounds, { passive: true });
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", reportBounds);
-      window.removeEventListener("solir:detail-bounds", reportBounds);
       void dispatch({
         kind: "browser.setBounds",
         bounds: { x: 0, y: 0, width: 0, height: 0 },
@@ -102,9 +94,16 @@ function BrowserViewportSlot() {
     <div
       ref={attachSlot}
       data-testid="solir-browser-viewport-slot"
-      className="flex min-h-[220px] flex-1 items-center justify-center rounded-xl border border-border bg-background/40 text-[11px] text-muted-foreground"
+      className="relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-card text-[11px] text-muted-foreground"
     >
-      <span>{t("browser.viewportHint")}</span>
+      {snapshotDataUrl && (
+        <img
+          src={snapshotDataUrl}
+          alt=""
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
+        />
+      )}
+      {!snapshotDataUrl && <span>{t("browser.viewportHint")}</span>}
     </div>
   );
 }
@@ -158,6 +157,8 @@ export function EmbeddedBrowserSlotView() {
   const browserTabs = useSlice((s) => s.browserTabs);
   const activeBrowserTabId = useSlice((s) => s.activeBrowserTabId);
   const browserAgentActive = useSlice((s) => s.browserAgentActive);
+  const browserAnnotationMode = useSlice((s) => s.browserAnnotationMode);
+  const browserAnnotations = useSlice((s) => s.browserAnnotations);
   const [preferredMode, setPreferredMode] = useState<BrowserPartitionMode>("user");
 
   if (!browserAvailable) {
@@ -172,17 +173,23 @@ export function EmbeddedBrowserSlotView() {
   const showAgentBanner = browserAgentActive || Boolean(activeTab?.agentActive);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
-      <BrowserTabStrip
-        tabs={browserTabs}
-        activeTabId={activeTab?.tabId ?? null}
-        preferredMode={preferredMode}
-      />
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-card">
+      {browserTabs.length > 1 && (
+        <div className="border-b border-border/75 px-2.5 py-1.5">
+          <BrowserTabStrip
+            tabs={browserTabs}
+            activeTabId={activeTab?.tabId ?? null}
+            preferredMode={preferredMode}
+          />
+        </div>
+      )}
 
       <BrowserAddressBar
         activeTab={activeTab}
         preferredMode={preferredMode}
         onToggleMode={() => setPreferredMode((prev) => resolveNextPartitionMode(prev))}
+        annotationMode={browserAnnotationMode}
+        annotationCount={browserAnnotations.length}
       />
 
       <BrowserSlotNotices
@@ -191,7 +198,9 @@ export function EmbeddedBrowserSlotView() {
       />
 
       {!activeTab && <BrowserEmptyState />}
-      {activeTab && <BrowserViewportSlot />}
+      {activeTab && <BrowserViewportSlot snapshotDataUrl={activeTab.snapshotDataUrl} />}
+      <BrowserAnnotationTray />
+      <BrowserCookieDialog />
     </div>
   );
 }

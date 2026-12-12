@@ -11,21 +11,40 @@ export const ADE_MODE_REGISTRY: readonly AdeModeDescriptor[] = Object.freeze([
   { id: "code", shortcutDigit: "2", i18nKey: "ade.modeCode" },
 ]);
 
-export type PinnedDestinationId = "home" | "review" | "agents" | "skills" | "mcp" | "settings";
+export type PinnedDestinationId =
+  | "home"
+  | "review"
+  | "automation"
+  | "agents"
+  | "market"
+  | "skills"
+  | "mcp"
+  | "settings";
 
 export const MAX_PINNED_DESTINATIONS = 8;
 
 export const DEFAULT_PINNED_DESTINATIONS: readonly PinnedDestinationId[] = Object.freeze([
   "home",
   "review",
+  "automation",
   "agents",
+  "market",
+  "settings",
+]);
+
+const ALL_PINNED_DESTINATIONS: readonly PinnedDestinationId[] = Object.freeze([
+  "home",
+  "review",
+  "automation",
+  "agents",
+  "market",
   "skills",
   "mcp",
   "settings",
 ]);
 
 const VALID_ADE_MODES = new Set<string>(ADE_MODE_REGISTRY.map((entry) => entry.id));
-const VALID_DESTINATIONS = new Set<string>(DEFAULT_PINNED_DESTINATIONS);
+const VALID_DESTINATIONS = new Set<string>(ALL_PINNED_DESTINATIONS);
 
 export function parseAdeMode(raw: unknown): AdeModeId | null {
   if (typeof raw === "string" && VALID_ADE_MODES.has(raw)) {

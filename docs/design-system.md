@@ -6,19 +6,20 @@ Solir pairs **editorial warmth in Light Mode** with **precision neutral graphite
 
 ## 1. Dual Theme Palette
 
-### Light Mode — Warm Beige Paper & Deep Ink Black
-Warm, calm, high-legibility paper tones anchored by deep editorial ink black (zero orange tint):
+### Light Mode — Daylight White Paper, Cool Mineral Frost & Deep Charcoal Ink
+Crisp, bright daylight notebook paper paired with cool mineral neutrals and pure system-native macOS 27 Liquid Glass (brick red `#B83B32` is reserved strictly for Layer 2 security gates):
 
 | Token | Value | Role |
 | --- | --- | --- |
-| `--background` | `#F7F3EC` | Layer 0 primary reading and chat canvas |
-| `--sidebar` / `--secondary` | `#EFE9DF` | Oat-beige side rails, inputs, and secondary pills |
-| `--card` / `--popover` | `#FBF8F3` | Elevated cards, code containers, popovers |
-| `--foreground` | `#161513` | Primary editorial ink |
-| `--muted-foreground` | `#5C564E` | Secondary metadata and captions |
-| `--primary` | `#161513` | Brand emphasis & primary buttons (`#FAF7F2` text) |
-| `--accent` | `rgba(22, 21, 19, 0.08)` | Active nav pills and selected sidebar rows |
-| `--border` / `--border-strong` | `#E4DDD1` / `#D3C9B9` | 1px crisp warm hairlines |
+| `--background` | `#F8F7F2` | Layer 0 primary reading and chat daylight paper canvas |
+| `--sidebar` / `--secondary` | `#F1F0EA` | Cool mineral frost rails, inputs, and secondary surfaces |
+| `--card` / `--popover` | `#FFFFFF` | Pure crisp white cards, workbench sheets, and popovers |
+| `--foreground` | `#191816` | Primary 0.38mm charcoal ink |
+| `--muted-foreground` | `#6C6962` | Secondary metadata and captions |
+| `--primary` | `#191816` | Brand emphasis & primary buttons (`#F8F7F2` text) |
+| `--accent` | `rgba(25, 24, 22, 0.065)` | Active nav pills and selected sidebar rows |
+| `--border` / `--border-strong` | `#E6E4DC` / `#CFCBC1` | 1px crisp mineral hairlines |
+| `--destructive` | `#B83B32` | Reserved exclusively for Layer 2 `INV-09` security borders & destructive gates |
 
 ### Dark Mode — Achromatic Carbon Graphite
 Pure neutral dark surfaces inspired by flagship engineering tools (zero blue cast, zero muddy brown, zero ambient glow smears):

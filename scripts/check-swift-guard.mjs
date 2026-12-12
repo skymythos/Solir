@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 const MACOS_SOURCES_REL = "apps/macos/Sources";
+const ELECTRON_NATIVE_REL = "apps/electron/native";
 const BRIDGE_CANVAS_FILE = "apps/macos/Sources/SolirMacOS/SolirDetailWebCanvas.swift";
 const SIDECAR_MANAGER_FILE = "apps/macos/Sources/SolirMacOS/SolirdSidecarManager.swift";
 const COMPUTER_USE_MANAGER_FILE = "apps/macos/Sources/SolirMacOS/SolirComputerUseManager.swift";
@@ -19,6 +20,12 @@ const SWIFT_GUARD_RULES = [
   { id: "no-extra-script-handler", pattern: /userContentController\.add\s*\(/g, allowFiles: new Set([BRIDGE_CANVAS_FILE]), message: "WKScriptMessageHandler registration is restricted to single-channel solirBridge" },
   { id: "no-solir-l10n", pattern: /\bSolirL10n\b/g, allowFiles: new Set(), message: "Legacy SolirL10n bypasses verified SolirI18n.gen.swift / SolirTextKey OTA pipeline" },
   { id: "no-registry-t", pattern: /\bregistry\.t\s*\(/g, allowFiles: new Set(), message: "Hardcoded bilingual registry.t(...) bypasses SolirTextKey / packages/i18n" },
+  { id: "no-hardcoded-user-path", pattern: /\/Users\//g, allowFiles: new Set(), forbidRatchet: true, message: "Hardcoded /Users/ developer filesystem path is strictly forbidden in shipping Swift sources" },
+];
+
+const ELECTRON_NATIVE_GUARD_RULES = [
+  { id: "no-electron-content-vc-hijack", pattern: /\.contentViewController\s*=/g, allowFiles: new Set(), forbidRatchet: true, message: "Never hijack Electron NSWindow.contentViewController; keep behind-DOM NSGlassEffectView under BridgedContentView" },
+  { id: "no-electron-zorder-reparent", pattern: /\bupdateElectronZOrder\b|electronView\.removeFromSuperview\s*\(/g, allowFiles: new Set(), forbidRatchet: true, message: "Never reparent or flip Electron contentView z-order at runtime; surface stacking must remain monotonic" },
   { id: "no-hardcoded-user-path", pattern: /\/Users\//g, allowFiles: new Set(), forbidRatchet: true, message: "Hardcoded /Users/ developer filesystem path is strictly forbidden in shipping Swift sources" },
 ];
 
@@ -68,8 +75,8 @@ function getRatchetLimit(relSlash, rule, ratchetMap) {
   return 0;
 }
 
-function checkSwiftFileRules(relSlash, lines, ratchetMap, violations) {
-  for (const rule of SWIFT_GUARD_RULES) {
+function checkSwiftFileRules(relSlash, lines, ratchetMap, violations, rules = SWIFT_GUARD_RULES) {
+  for (const rule of rules) {
     if (rule.allowFiles.has(relSlash)) continue;
     const hitLines = findRuleMatchLines(lines, rule);
     const maxAllowed = getRatchetLimit(relSlash, rule, ratchetMap);
@@ -85,14 +92,20 @@ function checkSwiftFileRules(relSlash, lines, ratchetMap, violations) {
 }
 
 function scanSwiftTree(rootDir, ratchetMap) {
-  const files = collectSwiftFiles(path.join(rootDir, MACOS_SOURCES_REL), []);
+  const macosFiles = collectSwiftFiles(path.join(rootDir, MACOS_SOURCES_REL), []);
+  const electronFiles = collectSwiftFiles(path.join(rootDir, ELECTRON_NATIVE_REL), []);
   const violations = [];
-  for (const absPath of files) {
+  for (const absPath of macosFiles) {
     const relSlash = path.relative(rootDir, absPath).split(path.sep).join("/");
     const lines = fs.readFileSync(absPath, "utf8").split("\n");
-    checkSwiftFileRules(relSlash, lines, ratchetMap, violations);
+    checkSwiftFileRules(relSlash, lines, ratchetMap, violations, SWIFT_GUARD_RULES);
   }
-  return { filesChecked: files.length, violations };
+  for (const absPath of electronFiles) {
+    const relSlash = path.relative(rootDir, absPath).split(path.sep).join("/");
+    const lines = fs.readFileSync(absPath, "utf8").split("\n");
+    checkSwiftFileRules(relSlash, lines, null, violations, ELECTRON_NATIVE_GUARD_RULES);
+  }
+  return { filesChecked: macosFiles.length + electronFiles.length, violations };
 }
 
 function writeFixtures(rootDir, filesMap) {
@@ -117,6 +130,8 @@ function buildSelfTestFixtures() {
       "import AppKit\nimport WebKit\nfunc badAll() {\n  _ = Darwin.forkpty(nil, nil, nil, nil)\n  _ = Process()\n  _ = NSOpenPanel()\n  NSWorkspace.shared.open(URL(fileURLWithPath: \"/tmp\"))\n  NSPasteboard.general.clearContents()\n  let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())\n  w.configuration.userContentController.add(self, name: \"extra\")\n  _ = SolirL10n.systemDefaultLocale\n  _ = registry.t(\"a\", \"b\")\n  _ = \"/Users/dev/project\"\n}\n",
     "apps/macos/Sources/SolirMacOS/SolirSlashPickerView.swift":
       "func overflowRatchet() {\n  _ = registry.t(\"1\", \"1\")\n  _ = registry.t(\"2\", \"2\")\n  _ = registry.t(\"3\", \"3\")\n  _ = registry.t(\"4\", \"4\")\n  _ = registry.t(\"5\", \"5\")\n  _ = registry.t(\"6\", \"6\")\n}\n",
+    "apps/electron/native/solir-macos-chrome/BadElectronBridge.swift":
+      "import AppKit\nfunc hijack(_ window: NSWindow, _ electronView: NSView) {\n  window.contentViewController = NSViewController()\n  electronView.removeFromSuperview()\n}\n",
   };
 }
 
@@ -152,6 +167,8 @@ function runSelfTest() {
       "no-solir-l10n": 1,
       "no-registry-t": 2,
       "no-hardcoded-user-path": 1,
+      "no-electron-content-vc-hijack": 1,
+      "no-electron-zorder-reparent": 1,
     });
 
     const userPathDir = path.join(tmpDir, "user-path-check");
