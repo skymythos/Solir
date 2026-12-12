@@ -85,5 +85,8 @@ export function prunePurgedSessionState(
     lastSeqBySession: omitRecordKeys(prev.lastSeqBySession, deletedSet),
     usageBySession: omitRecordKeys(prev.usageBySession, deletedSet),
     threadsBySession: omitRecordKeys(prev.threadsBySession, deletedSet),
+    queuedBySession: omitRecordKeys(prev.queuedBySession, deletedSet),
+    subagentsBySession: omitRecordKeys(prev.subagentsBySession, deletedSet),
+    planGoalBySession: omitRecordKeys(prev.planGoalBySession, deletedSet),
   };
 }

@@ -18,6 +18,7 @@ export const SOLIR_IPC_CHANNELS = {
   CONTEXT_MENU: "solir:host:context-menu",
   GLASS_HAS_NATIVE: "solir:glass:has-native",
   GLASS_SET_REGIONS: "solir:glass:set-regions",
+  QUIT_GUARD_SET_ACTIVE_WORK: "solir:quit-guard:set-active-work",
 } as const;
 
 export type ElectronHostPlatform = "macos" | "windows" | "linux";
@@ -105,4 +106,5 @@ export interface SolirElectronBridge {
   readonly glass: {
     setRegions(regions: readonly GlassRegionRect[]): void;
   };
+  readonly reportActiveWork?: (activeRuns: number, activePtys: number) => void;
 }

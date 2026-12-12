@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 
-export type ProjectOverviewSection = "threads" | "memory" | "artifacts";
+export type ProjectOverviewSection = "threads" | "memory" | "artifacts" | "dag";
 export type ProjectOverviewViewMode = "kanban" | "grouped";
 
 interface ProjectViewSnapshot {

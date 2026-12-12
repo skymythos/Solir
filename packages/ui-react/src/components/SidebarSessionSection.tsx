@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Archive, Trash2 } from "lucide-react";
+import { Archive, Pin, PinOff, Trash2 } from "lucide-react";
 import type { SessionSummary } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
@@ -33,6 +33,16 @@ function filterQuickSessions(
   return filtered.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+function PinActionIcon({ pinned }: { readonly pinned: boolean }) {
+  if (pinned) return <PinOff className="size-3.5" />;
+  return <Pin className="size-3.5" />;
+}
+
+function pinActionLabelKey(pinned: boolean): "sidebar.unpinThread" | "sidebar.pinThread" {
+  if (pinned) return "sidebar.unpinThread";
+  return "sidebar.pinThread";
+}
+
 function SidebarQuickSessionItem({
   sess,
   isActive,
@@ -44,6 +54,13 @@ function SidebarQuickSessionItem({
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
+  const isPinned = Boolean(sess.pinned);
+
+  const selectSession = () => {
+    void dispatch({ kind: "session.select", sessionId: sess.id });
+    void dispatch({ kind: "attention.ackSession", sessionId: sess.id });
+  };
+
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -55,7 +72,7 @@ function SidebarQuickSessionItem({
         >
           <button
             type="button"
-            onClick={() => void dispatch({ kind: "session.select", sessionId: sess.id })}
+            onClick={selectSession}
             className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 pr-7 pl-2.5 text-left text-[13px]"
           >
             {hasUnread && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
@@ -75,10 +92,18 @@ function SidebarQuickSessionItem({
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent>
+        <ContextMenuItem onSelect={selectSession}>{t("sidebar.openChat")}</ContextMenuItem>
         <ContextMenuItem
-          onSelect={() => void dispatch({ kind: "session.select", sessionId: sess.id })}
+          onSelect={() =>
+            void dispatch({
+              kind: "session.setPinned",
+              sessionId: sess.id,
+              pinned: !isPinned,
+            })
+          }
         >
-          {t("sidebar.openChat")}
+          <PinActionIcon pinned={isPinned} />
+          {t(pinActionLabelKey(isPinned))}
         </ContextMenuItem>
         <ContextMenuItem
           onSelect={() =>

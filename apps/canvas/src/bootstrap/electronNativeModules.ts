@@ -61,6 +61,7 @@ export interface ElectronBridgeSurface {
   readonly glass?: {
     setRegions(regions: readonly ElectronGlassRegion[]): void;
   };
+  readonly reportActiveWork?: (activeRuns: number, activePtys: number) => void;
 }
 
 interface ElectronBridgeWindow {

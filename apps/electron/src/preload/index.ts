@@ -178,6 +178,12 @@ const bridge: SolirElectronBridge = {
   browser: createBrowserApi(),
   hostEvents: createHostEventsApi(),
   glass: createGlassApi(hasNativeGlass),
+  reportActiveWork(activeRuns: number, activePtys: number): void {
+    ipcRenderer.send(SOLIR_IPC_CHANNELS.QUIT_GUARD_SET_ACTIVE_WORK, {
+      activeRuns,
+      activePtys,
+    });
+  },
 };
 
 contextBridge.exposeInMainWorld("solirHost", "electron");

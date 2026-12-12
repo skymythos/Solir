@@ -17,7 +17,7 @@ import { resolveSessionIdForSend } from "./connectorSendHelper";
 import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
 
-type ChatHandlers = Pick<
+export type ChatHandlers = Pick<
   ParsedIntentRegistry,
   "chat.send" | "chat.stop" | "sidechat.send" | "block.toggleCollapse" | "block.toggleBookmark"
 >;

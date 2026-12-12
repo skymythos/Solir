@@ -285,4 +285,5 @@ export interface P2PStatus {
 }
 
 export * from "./catalogTypes";
+export * from "./orchestrationTypes";
 export * from "./clefReexports";

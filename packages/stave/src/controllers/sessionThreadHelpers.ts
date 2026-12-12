@@ -9,10 +9,16 @@ import {
   TurnEventSchema,
   type SessionSummary,
   type WorkspaceProject,
+  type WorktreeRecoveryNotice,
 } from "@solir/protocol";
 import { mapSession } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
-import { evictPassiveSessionBlocks, type StaveState } from "../state/store";
+import {
+  buildWorktreeRecoveryNotice,
+  clearUnreadEntry,
+  evictPassiveSessionBlocks,
+  type StaveState,
+} from "../state/store";
 import { resolveCliSelection } from "./cliSelection";
 import { resolveSelectEnvPatch } from "./connectorSendHelper";
 import { findProjectMainSessionId, refreshProjectWorkspace } from "./projectHelpers";
@@ -57,16 +63,6 @@ function formatMergeConflictToast(detail: string, conflictFiles: readonly string
   return `Merge conflict: ${conflictFiles.slice(0, 3).join(", ")}`;
 }
 
-function clearUnreadForSession(
-  unread: Readonly<Record<string, number>>,
-  sessionId: string
-): Readonly<Record<string, number>> {
-  if (!unread[sessionId]) return unread;
-  const next = { ...unread };
-  delete next[sessionId];
-  return next;
-}
-
 export async function selectSession(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.select">
@@ -95,7 +91,7 @@ export async function selectSession(
       ...cliPatch,
       activeTab: "chat",
       mobileDrawerOpen: false,
-      unreadBySession: clearUnreadForSession(prev.unreadBySession, intent.sessionId),
+      unreadBySession: clearUnreadEntry(prev.unreadBySession, intent.sessionId),
       diffs: keepOrClearProjectItems(nextProjectId, prev.diffs),
       files: keepOrClearProjectItems(nextProjectId, prev.files),
     };
@@ -132,11 +128,13 @@ export async function deleteSession(
       nextActive = fallback?.id ?? "";
       nextProjectId = fallback?.projectId ?? null;
     }
+    const recoveryNotice = buildWorktreeRecoveryNotice(deleted);
     ctx.store.setState({
       sessions: remaining,
       activeSessionId: nextActive,
       activeProjectId: nextProjectId,
       isStreaming: Boolean(prev.streamingBySession[nextActive]),
+      worktreeRecoveryNotice: recoveryNotice ?? prev.worktreeRecoveryNotice,
     });
     ctx.showToast("Session removed");
     if (nextProjectId) {
@@ -189,7 +187,8 @@ export async function forkSession(
 function applyMergedCleanupState(
   ctx: ControllerContext,
   sessionId: string,
-  projectId: string
+  projectId: string,
+  recoveryNotice: WorktreeRecoveryNotice | null
 ): string {
   const latest = ctx.store.getState();
   const remaining = latest.sessions.filter((s) => s.id !== sessionId);
@@ -198,8 +197,27 @@ function applyMergedCleanupState(
   ctx.store.setState({
     sessions: resolveArchivedSessions(latest.sessions, sessionId),
     activeSessionId: nextActive,
+    worktreeRecoveryNotice: recoveryNotice ?? latest.worktreeRecoveryNotice,
   });
   return nextActive;
+}
+
+function applyPostMergeCleanup(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.merge">,
+  target: SessionSummary | undefined,
+  projectId: string
+): string {
+  const latest = ctx.store.getState();
+  if (!intent.cleanupWorktree) return latest.activeSessionId;
+  const recoveryNotice = buildWorktreeRecoveryNotice(target);
+  if (projectId) {
+    return applyMergedCleanupState(ctx, intent.sessionId, projectId, recoveryNotice);
+  }
+  if (recoveryNotice) {
+    ctx.store.setState({ worktreeRecoveryNotice: recoveryNotice });
+  }
+  return latest.activeSessionId;
 }
 
 export async function mergeSession(
@@ -225,10 +243,7 @@ export async function mergeSession(
     const latest = ctx.store.getState();
     const target = latest.sessions.find((s) => s.id === intent.sessionId);
     const projectId = target?.projectId ?? latest.activeProjectId ?? "";
-    let nextActive = latest.activeSessionId;
-    if (intent.cleanupWorktree && projectId) {
-      nextActive = applyMergedCleanupState(ctx, intent.sessionId, projectId);
-    }
+    const nextActive = applyPostMergeCleanup(ctx, intent, target, projectId);
     if (projectId) {
       await refreshProjectWorkspace(ctx, projectId, nextActive);
     }

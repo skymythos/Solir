@@ -15,6 +15,7 @@ import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
 import { createConnectorHandlers } from "../controllers/connectorController";
 import { createMaasHandlers } from "../controllers/maasController";
+import { createOrchestrationHandlers } from "../controllers/orchestrationController";
 import { refreshProjectWorkspace } from "../controllers/projectHelpers";
 import { PtyChunkHub, type PtyBinaryBridge } from "../controllers/ptyChunkHub";
 import { createPtyController } from "../controllers/ptyController";
@@ -93,6 +94,7 @@ function buildObjectGraphRegistry(
     ...createWorktreeHandlers(ctx),
     ...createA2uiHandlers(ctx),
     ...createConnectorHandlers(ctx),
+    ...createOrchestrationHandlers(ctx, extra.chatHandlers),
     ...extra.ptyHandlers,
     ...extra.browserHandlers,
   } as ParsedIntentRegistry;

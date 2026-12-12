@@ -159,7 +159,26 @@ export function attachElectronHostSurface(graph: StaveObjectGraph): () => void {
     });
   }
 
+  let detachActiveWork: () => void = noop;
+  if (typeof bridge.reportActiveWork === "function") {
+    const reportFn = bridge.reportActiveWork;
+    let lastRuns = -1;
+    let lastPtys = -1;
+    const syncCounts = () => {
+      const st = graph.getState();
+      const runs = Object.values(st.streamingBySession).filter(Boolean).length;
+      const ptys = Object.values(st.ptySessionsById).filter((p) => p.running).length;
+      if (runs === lastRuns && ptys === lastPtys) return;
+      lastRuns = runs;
+      lastPtys = ptys;
+      reportFn(runs, ptys);
+    };
+    syncCounts();
+    detachActiveWork = graph.subscribe(syncCounts);
+  }
+
   return () => {
     detachHostEvents();
+    detachActiveWork();
   };
 }

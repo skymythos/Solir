@@ -1,4 +1,4 @@
-import { BookOpen, Columns3, Layers, ListFilter, Package, Search } from "lucide-react";
+import { BookOpen, Columns3, GitFork, Layers, ListFilter, Package, Search } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Input } from "../ui/primitives";
@@ -84,6 +84,19 @@ export function OverviewSectionTabList({
         <span>
           {t("projectKnowledge.tabArtifacts")} ({artifactCount})
         </span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeSection === "dag"}
+        onClick={() => onSelect("dag")}
+        className={cn(
+          "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
+          overviewSectionTabClass(activeSection === "dag")
+        )}
+      >
+        <GitFork className="size-3.5" />
+        <span>{t("orch.tabDag")}</span>
       </button>
     </div>
   );

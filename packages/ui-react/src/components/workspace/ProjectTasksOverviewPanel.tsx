@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { GitBranch, Plus } from "lucide-react";
+import { FolderOpen, GitBranch, Plus } from "lucide-react";
 import type { SessionSummary, SessionThreadSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import { ProjectArtifactsPanel } from "./ProjectArtifactsPanel";
+import { ProjectDagBoardPanel } from "./ProjectDagBoardPanel";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
 import { OverviewSectionTabList, ThreadFilterBar, ViewModeSwitch } from "./ProjectOverviewHeader";
 import { ProjectThreadsSection } from "./ProjectThreadsSection";
@@ -56,6 +57,7 @@ function OverviewTopBar({
   artifactCount,
   onSelectSection,
   onChangeViewMode,
+  onOpenExternal,
   onNewThread,
   onNewWorktreeThread,
 }: {
@@ -68,6 +70,7 @@ function OverviewTopBar({
   readonly artifactCount: number;
   readonly onSelectSection: (section: ProjectOverviewSection) => void;
   readonly onChangeViewMode: (mode: ProjectOverviewViewMode) => void;
+  readonly onOpenExternal: () => void;
   readonly onNewThread: () => void;
   readonly onNewWorktreeThread: () => void;
 }) {
@@ -93,6 +96,15 @@ function OverviewTopBar({
         {overviewSection === "threads" && (
           <ViewModeSwitch viewMode={overviewViewMode} onChange={onChangeViewMode} />
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onOpenExternal}
+          className="h-7 gap-1 px-2.5 text-xs"
+        >
+          <FolderOpen className="size-3.5" />
+          <span>{t("orch.openExternal")}</span>
+        </Button>
         {isGitRepo && (
           <Button
             size="sm"
@@ -157,6 +169,14 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
     if (section === "artifacts") {
       void dispatch({ kind: "project.loadArtifacts", projectId: project.id });
     }
+    if (section === "dag") {
+      void dispatch({ kind: "orchestration.dagRefresh", projectId: project.id });
+    }
+  };
+
+  const openExternal = () => {
+    if (!project.dir) return;
+    void dispatch({ kind: "workspace.openInHost", path: project.dir });
   };
 
   return (
@@ -171,6 +191,7 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
         artifactCount={artifacts.length}
         onSelectSection={selectSection}
         onChangeViewMode={setProjectOverviewViewMode}
+        onOpenExternal={openExternal}
         onNewThread={() => createThread(false)}
         onNewWorktreeThread={() => createThread(true)}
       />
@@ -200,6 +221,7 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
           <div className="mx-auto w-full max-w-4xl px-6 py-5 pb-24">
             {overviewSection === "memory" && <ProjectMemoryPanel project={project} />}
             {overviewSection === "artifacts" && <ProjectArtifactsPanel project={project} />}
+            {overviewSection === "dag" && <ProjectDagBoardPanel project={project} />}
           </div>
         </ScrollArea>
       )}
