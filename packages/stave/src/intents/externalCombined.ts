@@ -1,4 +1,8 @@
 import { EXTERNAL_CONNECTOR_PARSERS, type ConnectorIntentKind } from "./externalConnector";
+import {
+  EXTERNAL_EXTENSIBILITY_PARSERS,
+  type ExtensibilityIntentKind,
+} from "./externalExtensibility";
 import { EXTERNAL_EXTRA_PARSERS, type ExtraIntentKind } from "./externalExtras";
 import {
   EXTERNAL_ORCHESTRATION_PARSERS,
@@ -9,7 +13,8 @@ import type { AppIntent } from "./types";
 export type CombinedExtraIntentKind =
   | ExtraIntentKind
   | ConnectorIntentKind
-  | OrchestrationIntentKind;
+  | OrchestrationIntentKind
+  | ExtensibilityIntentKind;
 
 export const COMBINED_EXTRA_PARSERS: Readonly<
   Record<CombinedExtraIntentKind, (o: Record<string, unknown>) => AppIntent>
@@ -17,4 +22,5 @@ export const COMBINED_EXTRA_PARSERS: Readonly<
   ...EXTERNAL_EXTRA_PARSERS,
   ...EXTERNAL_CONNECTOR_PARSERS,
   ...EXTERNAL_ORCHESTRATION_PARSERS,
+  ...EXTERNAL_EXTENSIBILITY_PARSERS,
 };

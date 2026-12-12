@@ -116,30 +116,33 @@ func (StatusCode) EnumDescriptor() ([]byte, []int) {
 type SyncDeltaOp int32
 
 const (
-	SyncDeltaOp_SYNC_DELTA_OP_UNSPECIFIED            SyncDeltaOp = 0
-	SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED           SyncDeltaOp = 1
-	SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED           SyncDeltaOp = 2
-	SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA             SyncDeltaOp = 3
-	SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED         SyncDeltaOp = 4
-	SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED         SyncDeltaOp = 5
-	SyncDeltaOp_SYNC_DELTA_OP_APPROVAL_UPDATED       SyncDeltaOp = 6
-	SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED           SyncDeltaOp = 7
-	SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED        SyncDeltaOp = 8
-	SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED        SyncDeltaOp = 9
-	SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED        SyncDeltaOp = 10
-	SyncDeltaOp_SYNC_DELTA_OP_TOOL_LOG               SyncDeltaOp = 11
-	SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED           SyncDeltaOp = 12
-	SyncDeltaOp_SYNC_DELTA_OP_LOCALE_UPDATED         SyncDeltaOp = 13
-	SyncDeltaOp_SYNC_DELTA_OP_REPLAY_COMPLETE        SyncDeltaOp = 14
-	SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED SyncDeltaOp = 15
-	SyncDeltaOp_SYNC_DELTA_OP_PROFILES_UPDATED       SyncDeltaOp = 16
-	SyncDeltaOp_SYNC_DELTA_OP_AUTOMATIONS_UPDATED    SyncDeltaOp = 17
-	SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED      SyncDeltaOp = 18
-	SyncDeltaOp_SYNC_DELTA_OP_QUEUE_UPDATED          SyncDeltaOp = 19
-	SyncDeltaOp_SYNC_DELTA_OP_SUBAGENT_UPDATED       SyncDeltaOp = 20
-	SyncDeltaOp_SYNC_DELTA_OP_PLAN_UPDATED           SyncDeltaOp = 21
-	SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED            SyncDeltaOp = 22
-	SyncDeltaOp_SYNC_DELTA_OP_AUDIT_RECORDED         SyncDeltaOp = 23
+	SyncDeltaOp_SYNC_DELTA_OP_UNSPECIFIED             SyncDeltaOp = 0
+	SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED            SyncDeltaOp = 1
+	SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED            SyncDeltaOp = 2
+	SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA              SyncDeltaOp = 3
+	SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED          SyncDeltaOp = 4
+	SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED          SyncDeltaOp = 5
+	SyncDeltaOp_SYNC_DELTA_OP_APPROVAL_UPDATED        SyncDeltaOp = 6
+	SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED            SyncDeltaOp = 7
+	SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED         SyncDeltaOp = 8
+	SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED         SyncDeltaOp = 9
+	SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED         SyncDeltaOp = 10
+	SyncDeltaOp_SYNC_DELTA_OP_TOOL_LOG                SyncDeltaOp = 11
+	SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED            SyncDeltaOp = 12
+	SyncDeltaOp_SYNC_DELTA_OP_LOCALE_UPDATED          SyncDeltaOp = 13
+	SyncDeltaOp_SYNC_DELTA_OP_REPLAY_COMPLETE         SyncDeltaOp = 14
+	SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED  SyncDeltaOp = 15
+	SyncDeltaOp_SYNC_DELTA_OP_PROFILES_UPDATED        SyncDeltaOp = 16
+	SyncDeltaOp_SYNC_DELTA_OP_AUTOMATIONS_UPDATED     SyncDeltaOp = 17
+	SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED       SyncDeltaOp = 18
+	SyncDeltaOp_SYNC_DELTA_OP_QUEUE_UPDATED           SyncDeltaOp = 19
+	SyncDeltaOp_SYNC_DELTA_OP_SUBAGENT_UPDATED        SyncDeltaOp = 20
+	SyncDeltaOp_SYNC_DELTA_OP_PLAN_UPDATED            SyncDeltaOp = 21
+	SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED             SyncDeltaOp = 22
+	SyncDeltaOp_SYNC_DELTA_OP_AUDIT_RECORDED          SyncDeltaOp = 23
+	SyncDeltaOp_SYNC_DELTA_OP_HOOKS_UPDATED           SyncDeltaOp = 24
+	SyncDeltaOp_SYNC_DELTA_OP_PLUGINS_UPDATED         SyncDeltaOp = 25
+	SyncDeltaOp_SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED SyncDeltaOp = 26
 )
 
 // Enum value maps for SyncDeltaOp.
@@ -169,32 +172,38 @@ var (
 		21: "SYNC_DELTA_OP_PLAN_UPDATED",
 		22: "SYNC_DELTA_OP_DAG_UPDATED",
 		23: "SYNC_DELTA_OP_AUDIT_RECORDED",
+		24: "SYNC_DELTA_OP_HOOKS_UPDATED",
+		25: "SYNC_DELTA_OP_PLUGINS_UPDATED",
+		26: "SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED",
 	}
 	SyncDeltaOp_value = map[string]int32{
-		"SYNC_DELTA_OP_UNSPECIFIED":            0,
-		"SYNC_DELTA_OP_TURN_STARTED":           1,
-		"SYNC_DELTA_OP_ITEM_STARTED":           2,
-		"SYNC_DELTA_OP_ITEM_DELTA":             3,
-		"SYNC_DELTA_OP_ITEM_COMPLETED":         4,
-		"SYNC_DELTA_OP_TURN_COMPLETED":         5,
-		"SYNC_DELTA_OP_APPROVAL_UPDATED":       6,
-		"SYNC_DELTA_OP_DIFF_UPDATED":           7,
-		"SYNC_DELTA_OP_SESSION_UPDATED":        8,
-		"SYNC_DELTA_OP_PROJECT_UPDATED":        9,
-		"SYNC_DELTA_OP_SANDBOX_UPDATED":        10,
-		"SYNC_DELTA_OP_TOOL_LOG":               11,
-		"SYNC_DELTA_OP_TOOL_UPDATED":           12,
-		"SYNC_DELTA_OP_LOCALE_UPDATED":         13,
-		"SYNC_DELTA_OP_REPLAY_COMPLETE":        14,
-		"SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED": 15,
-		"SYNC_DELTA_OP_PROFILES_UPDATED":       16,
-		"SYNC_DELTA_OP_AUTOMATIONS_UPDATED":    17,
-		"SYNC_DELTA_OP_CONNECTOR_UPDATED":      18,
-		"SYNC_DELTA_OP_QUEUE_UPDATED":          19,
-		"SYNC_DELTA_OP_SUBAGENT_UPDATED":       20,
-		"SYNC_DELTA_OP_PLAN_UPDATED":           21,
-		"SYNC_DELTA_OP_DAG_UPDATED":            22,
-		"SYNC_DELTA_OP_AUDIT_RECORDED":         23,
+		"SYNC_DELTA_OP_UNSPECIFIED":             0,
+		"SYNC_DELTA_OP_TURN_STARTED":            1,
+		"SYNC_DELTA_OP_ITEM_STARTED":            2,
+		"SYNC_DELTA_OP_ITEM_DELTA":              3,
+		"SYNC_DELTA_OP_ITEM_COMPLETED":          4,
+		"SYNC_DELTA_OP_TURN_COMPLETED":          5,
+		"SYNC_DELTA_OP_APPROVAL_UPDATED":        6,
+		"SYNC_DELTA_OP_DIFF_UPDATED":            7,
+		"SYNC_DELTA_OP_SESSION_UPDATED":         8,
+		"SYNC_DELTA_OP_PROJECT_UPDATED":         9,
+		"SYNC_DELTA_OP_SANDBOX_UPDATED":         10,
+		"SYNC_DELTA_OP_TOOL_LOG":                11,
+		"SYNC_DELTA_OP_TOOL_UPDATED":            12,
+		"SYNC_DELTA_OP_LOCALE_UPDATED":          13,
+		"SYNC_DELTA_OP_REPLAY_COMPLETE":         14,
+		"SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED":  15,
+		"SYNC_DELTA_OP_PROFILES_UPDATED":        16,
+		"SYNC_DELTA_OP_AUTOMATIONS_UPDATED":     17,
+		"SYNC_DELTA_OP_CONNECTOR_UPDATED":       18,
+		"SYNC_DELTA_OP_QUEUE_UPDATED":           19,
+		"SYNC_DELTA_OP_SUBAGENT_UPDATED":        20,
+		"SYNC_DELTA_OP_PLAN_UPDATED":            21,
+		"SYNC_DELTA_OP_DAG_UPDATED":             22,
+		"SYNC_DELTA_OP_AUDIT_RECORDED":          23,
+		"SYNC_DELTA_OP_HOOKS_UPDATED":           24,
+		"SYNC_DELTA_OP_PLUGINS_UPDATED":         25,
+		"SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED": 26,
 	}
 )
 
@@ -996,7 +1005,7 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x14STATUS_CODE_INTERNAL\x10\r\x12\x1b\n" +
 	"\x17STATUS_CODE_UNAVAILABLE\x10\x0e\x12\x19\n" +
 	"\x15STATUS_CODE_DATA_LOSS\x10\x0f\x12\x1f\n" +
-	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xbc\x06\n" +
+	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xab\a\n" +
 	"\vSyncDeltaOp\x12\x1d\n" +
 	"\x19SYNC_DELTA_OP_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_TURN_STARTED\x10\x01\x12\x1e\n" +
@@ -1022,7 +1031,10 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x1eSYNC_DELTA_OP_SUBAGENT_UPDATED\x10\x14\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_PLAN_UPDATED\x10\x15\x12\x1d\n" +
 	"\x19SYNC_DELTA_OP_DAG_UPDATED\x10\x16\x12 \n" +
-	"\x1cSYNC_DELTA_OP_AUDIT_RECORDED\x10\x17B8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x1cSYNC_DELTA_OP_AUDIT_RECORDED\x10\x17\x12\x1f\n" +
+	"\x1bSYNC_DELTA_OP_HOOKS_UPDATED\x10\x18\x12!\n" +
+	"\x1dSYNC_DELTA_OP_PLUGINS_UPDATED\x10\x19\x12)\n" +
+	"%SYNC_DELTA_OP_AUTOMATION_RUN_RECORDED\x10\x1aB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_wire_proto_rawDescOnce sync.Once

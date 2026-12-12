@@ -111,6 +111,11 @@ async function handleAutomationUpsert(
           prompt: intent.prompt,
           schedule: intent.schedule,
           enabled: intent.enabled,
+          triggerKind: intent.triggerKind ?? "",
+          precheckCmd: intent.precheckCmd ?? "",
+          maxConcurrency: intent.maxConcurrency ?? 0,
+          wakeSettleSec: intent.wakeSettleSec ?? 0,
+          triggerFilter: intent.triggerFilter ?? "",
         },
         resSchema: AutomationSchema,
       })

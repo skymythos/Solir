@@ -121,6 +121,17 @@ const (
 	ClefOp_CLEF_OP_AUDIT_RECEIPTS_LIST        ClefOp = 109
 	ClefOp_CLEF_OP_GUARDIAN_SET_POLICY        ClefOp = 110
 	ClefOp_CLEF_OP_GUARDIAN_OVERRIDE          ClefOp = 111
+	ClefOp_CLEF_OP_HOOKS_LIST                 ClefOp = 112
+	ClefOp_CLEF_OP_HOOKS_RELOAD               ClefOp = 113
+	ClefOp_CLEF_OP_HOOKS_TEST                 ClefOp = 114
+	ClefOp_CLEF_OP_AUTOMATIONS_RUN_HISTORY    ClefOp = 115
+	ClefOp_CLEF_OP_PLUGINS_LIST               ClefOp = 116
+	ClefOp_CLEF_OP_PLUGINS_INSTALL            ClefOp = 117
+	ClefOp_CLEF_OP_PLUGINS_UPDATE             ClefOp = 118
+	ClefOp_CLEF_OP_PLUGINS_TOGGLE             ClefOp = 119
+	ClefOp_CLEF_OP_PLUGINS_REMOVE             ClefOp = 120
+	ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW      ClefOp = 121
+	ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY        ClefOp = 122
 )
 
 // Enum value maps for ClefOp.
@@ -216,6 +227,17 @@ var (
 		109: "CLEF_OP_AUDIT_RECEIPTS_LIST",
 		110: "CLEF_OP_GUARDIAN_SET_POLICY",
 		111: "CLEF_OP_GUARDIAN_OVERRIDE",
+		112: "CLEF_OP_HOOKS_LIST",
+		113: "CLEF_OP_HOOKS_RELOAD",
+		114: "CLEF_OP_HOOKS_TEST",
+		115: "CLEF_OP_AUTOMATIONS_RUN_HISTORY",
+		116: "CLEF_OP_PLUGINS_LIST",
+		117: "CLEF_OP_PLUGINS_INSTALL",
+		118: "CLEF_OP_PLUGINS_UPDATE",
+		119: "CLEF_OP_PLUGINS_TOGGLE",
+		120: "CLEF_OP_PLUGINS_REMOVE",
+		121: "CLEF_OP_CONFIG_IMPORT_PREVIEW",
+		122: "CLEF_OP_CONFIG_IMPORT_APPLY",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -308,6 +330,17 @@ var (
 		"CLEF_OP_AUDIT_RECEIPTS_LIST":          109,
 		"CLEF_OP_GUARDIAN_SET_POLICY":          110,
 		"CLEF_OP_GUARDIAN_OVERRIDE":            111,
+		"CLEF_OP_HOOKS_LIST":                   112,
+		"CLEF_OP_HOOKS_RELOAD":                 113,
+		"CLEF_OP_HOOKS_TEST":                   114,
+		"CLEF_OP_AUTOMATIONS_RUN_HISTORY":      115,
+		"CLEF_OP_PLUGINS_LIST":                 116,
+		"CLEF_OP_PLUGINS_INSTALL":              117,
+		"CLEF_OP_PLUGINS_UPDATE":               118,
+		"CLEF_OP_PLUGINS_TOGGLE":               119,
+		"CLEF_OP_PLUGINS_REMOVE":               120,
+		"CLEF_OP_CONFIG_IMPORT_PREVIEW":        121,
+		"CLEF_OP_CONFIG_IMPORT_APPLY":          122,
 	}
 )
 
@@ -351,21 +384,23 @@ const (
 	SyncTopic_SYNC_TOPIC_DIFFS         SyncTopic = 7
 	SyncTopic_SYNC_TOPIC_CONNECTOR     SyncTopic = 8
 	SyncTopic_SYNC_TOPIC_ORCHESTRATION SyncTopic = 9
+	SyncTopic_SYNC_TOPIC_EXTENSIBILITY SyncTopic = 10
 )
 
 // Enum value maps for SyncTopic.
 var (
 	SyncTopic_name = map[int32]string{
-		0: "SYNC_TOPIC_UNSPECIFIED",
-		1: "SYNC_TOPIC_SESSIONS",
-		2: "SYNC_TOPIC_WORKSPACE",
-		3: "SYNC_TOPIC_SANDBOX",
-		4: "SYNC_TOPIC_TOOLS",
-		5: "SYNC_TOPIC_APPROVALS",
-		6: "SYNC_TOPIC_SETTINGS",
-		7: "SYNC_TOPIC_DIFFS",
-		8: "SYNC_TOPIC_CONNECTOR",
-		9: "SYNC_TOPIC_ORCHESTRATION",
+		0:  "SYNC_TOPIC_UNSPECIFIED",
+		1:  "SYNC_TOPIC_SESSIONS",
+		2:  "SYNC_TOPIC_WORKSPACE",
+		3:  "SYNC_TOPIC_SANDBOX",
+		4:  "SYNC_TOPIC_TOOLS",
+		5:  "SYNC_TOPIC_APPROVALS",
+		6:  "SYNC_TOPIC_SETTINGS",
+		7:  "SYNC_TOPIC_DIFFS",
+		8:  "SYNC_TOPIC_CONNECTOR",
+		9:  "SYNC_TOPIC_ORCHESTRATION",
+		10: "SYNC_TOPIC_EXTENSIBILITY",
 	}
 	SyncTopic_value = map[string]int32{
 		"SYNC_TOPIC_UNSPECIFIED":   0,
@@ -378,6 +413,7 @@ var (
 		"SYNC_TOPIC_DIFFS":         7,
 		"SYNC_TOPIC_CONNECTOR":     8,
 		"SYNC_TOPIC_ORCHESTRATION": 9,
+		"SYNC_TOPIC_EXTENSIBILITY": 10,
 	}
 )
 
@@ -412,7 +448,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x9a\x16\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xd8\x18\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -504,7 +540,18 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x18CLEF_OP_TRUST_LEDGER_SET\x10l\x12\x1f\n" +
 	"\x1bCLEF_OP_AUDIT_RECEIPTS_LIST\x10m\x12\x1f\n" +
 	"\x1bCLEF_OP_GUARDIAN_SET_POLICY\x10n\x12\x1d\n" +
-	"\x19CLEF_OP_GUARDIAN_OVERRIDE\x10o*\x89\x02\n" +
+	"\x19CLEF_OP_GUARDIAN_OVERRIDE\x10o\x12\x16\n" +
+	"\x12CLEF_OP_HOOKS_LIST\x10p\x12\x18\n" +
+	"\x14CLEF_OP_HOOKS_RELOAD\x10q\x12\x16\n" +
+	"\x12CLEF_OP_HOOKS_TEST\x10r\x12#\n" +
+	"\x1fCLEF_OP_AUTOMATIONS_RUN_HISTORY\x10s\x12\x18\n" +
+	"\x14CLEF_OP_PLUGINS_LIST\x10t\x12\x1b\n" +
+	"\x17CLEF_OP_PLUGINS_INSTALL\x10u\x12\x1a\n" +
+	"\x16CLEF_OP_PLUGINS_UPDATE\x10v\x12\x1a\n" +
+	"\x16CLEF_OP_PLUGINS_TOGGLE\x10w\x12\x1a\n" +
+	"\x16CLEF_OP_PLUGINS_REMOVE\x10x\x12!\n" +
+	"\x1dCLEF_OP_CONFIG_IMPORT_PREVIEW\x10y\x12\x1f\n" +
+	"\x1bCLEF_OP_CONFIG_IMPORT_APPLY\x10z*\xa7\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +
@@ -515,7 +562,9 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x13SYNC_TOPIC_SETTINGS\x10\x06\x12\x14\n" +
 	"\x10SYNC_TOPIC_DIFFS\x10\a\x12\x18\n" +
 	"\x14SYNC_TOPIC_CONNECTOR\x10\b\x12\x1c\n" +
-	"\x18SYNC_TOPIC_ORCHESTRATION\x10\tB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x18SYNC_TOPIC_ORCHESTRATION\x10\t\x12\x1c\n" +
+	"\x18SYNC_TOPIC_EXTENSIBILITY\x10\n" +
+	"B8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_ops_proto_rawDescOnce sync.Once

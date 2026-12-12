@@ -46,6 +46,7 @@ import {
 } from "./parsePtyBrowser";
 import { WORKSPACE_CATALOG_INTENT_PARSERS } from "./parseWorkspaceCatalog";
 import { CONNECTOR_INTENT_PARSERS } from "./parseConnector";
+import { EXTENSIBILITY_INTENT_PARSERS } from "./parseExtensibility";
 import { ORCHESTRATION_INTENT_PARSERS } from "./parseOrchestration";
 import type { ParsedAppIntent, ParsedIntentResult } from "./parseTypes";
 import type { AppIntent, IntentByKind } from "./types";
@@ -250,6 +251,7 @@ const INTENT_PARSERS: Readonly<
   ...WORKSPACE_CATALOG_INTENT_PARSERS,
   ...CONNECTOR_INTENT_PARSERS,
   ...ORCHESTRATION_INTENT_PARSERS,
+  ...EXTENSIBILITY_INTENT_PARSERS,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {

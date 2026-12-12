@@ -18,12 +18,15 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
+	"github.com/SkyMythos-ai/skybot/internal/automations"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
+	"github.com/SkyMythos-ai/skybot/internal/hooks"
 	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
+	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -90,9 +93,12 @@ type Gateway struct {
 	pty         *sandbox.PTYManager
 	trustLedger *auth.TrustLedger
 	guardian    *auth.Guardian
-	orch        *OrchestrationStore
-	adapters    *adapters.Router
-	scrubber    *SecretScrubber
+	orch          *OrchestrationStore
+	adapters      *adapters.Router
+	hooksEngine   *hooks.Engine
+	autoScheduler *automations.Scheduler
+	pluginsReg    *plugins.Registry
+	scrubber      *SecretScrubber
 	secrets     *RuntimeSecretStore
 	idem        *IdempotencyStore
 	handlers    map[clefpb.ClefOp]opHandler
@@ -221,6 +227,10 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 	})
 	g.loadPersistedState()
 	if err := g.initStageASubsystems(); err != nil {
+		return nil, err
+	}
+	if err := g.initStageCSubsystems(); err != nil {
+		g.closeStageASubsystems()
 		return nil, err
 	}
 	proxy, err := sandbox.StartNetworkProxy(cfg.Policy, g.handleDomainElevation)

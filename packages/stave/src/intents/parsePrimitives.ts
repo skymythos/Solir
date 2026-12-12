@@ -43,6 +43,7 @@ const SETTINGS_SECTIONS: ReadonlySet<string> = new Set<SettingsSection>([
   "isolation",
   "archive",
   "audit",
+  "hooks",
   "p2p",
   "connector",
 ]);

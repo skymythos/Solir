@@ -4,6 +4,7 @@ import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
 import type { AdeAppIntent } from "./adeTypes";
 import type { A2uiAppIntent } from "./a2uiTypes";
 import type { ConnectorAppIntent } from "./connectorTypes";
+import type { ExtensibilityAppIntent } from "./extensibilityTypes";
 import type { MaasAppIntent } from "./maasTypes";
 import type { OrchestrationAppIntent } from "./orchestrationTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
@@ -234,7 +235,8 @@ export type AppIntent =
   | A2uiAppIntent
   | WorkspaceCatalogAppIntent
   | ConnectorAppIntent
-  | OrchestrationAppIntent;
+  | OrchestrationAppIntent
+  | ExtensibilityAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

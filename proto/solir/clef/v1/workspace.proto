@@ -294,6 +294,11 @@ message Automation {
   string schedule = 6;
   bool enabled = 7;
   string last_run_at = 8;
+  string trigger_kind = 9;
+  string precheck_cmd = 10;
+  int32 max_concurrency = 11;
+  int32 wake_settle_sec = 12;
+  string trigger_filter = 13;
 }
 
 message ListAutomationsRequest {}

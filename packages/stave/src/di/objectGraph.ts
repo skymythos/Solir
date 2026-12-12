@@ -14,6 +14,7 @@ import {
 import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
 import { createConnectorHandlers } from "../controllers/connectorController";
+import { createExtensibilityHandlers } from "../controllers/extensibilityController";
 import { createMaasHandlers } from "../controllers/maasController";
 import { createOrchestrationHandlers } from "../controllers/orchestrationController";
 import { refreshProjectWorkspace } from "../controllers/projectHelpers";
@@ -95,6 +96,7 @@ function buildObjectGraphRegistry(
     ...createA2uiHandlers(ctx),
     ...createConnectorHandlers(ctx),
     ...createOrchestrationHandlers(ctx, extra.chatHandlers),
+    ...createExtensibilityHandlers(ctx),
     ...extra.ptyHandlers,
     ...extra.browserHandlers,
   } as ParsedIntentRegistry;

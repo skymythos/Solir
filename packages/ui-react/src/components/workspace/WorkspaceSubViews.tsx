@@ -1,5 +1,4 @@
 import { useRef } from "react";
-import { Package } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
@@ -13,11 +12,10 @@ import { OrchestrationStatusStrip } from "./OrchestrationStatusStrip";
 import { ProjectSessionTabBar } from "./ProjectSessionTabBar";
 import { ProjectTasksOverviewPanel } from "./ProjectTasksOverviewPanel";
 import { useProjectViewSnapshot } from "./projectViewMode";
-import { Badge } from "../ui/badge";
-import { ScrollArea } from "../ui/primitives";
 
 export { AutomationSubView } from "./AutomationSubView";
 export { EmployeesSubView } from "./EmployeesSubView";
+export { MarketSubView } from "./MarketSubView";
 
 const EMPTY_BLOCK_IDS: readonly string[] = Object.freeze([]);
 
@@ -106,67 +104,5 @@ export function ChatMainCanvas() {
         </>
       )}
     </div>
-  );
-}
-
-export function MarketSubView() {
-  const { t } = useI18n();
-  const skills = useSlice((s) => s.skills);
-  const mcps = useSlice((s) => s.mcpServers);
-  const hasAny = skills.length > 0 || mcps.length > 0;
-
-  return (
-    <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto max-w-4xl space-y-5 px-4 py-4 sm:px-6">
-        <h1 className="font-sans text-xl font-semibold">{t("market.title")}</h1>
-        {!hasAny && (
-          <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
-            <Package className="mx-auto mb-2 size-6 text-muted-foreground" />
-            <div className="text-sm font-medium text-foreground">{t("market.emptyTitle")}</div>
-            <p className="mt-1 text-xs text-muted-foreground">{t("market.emptyDesc")}</p>
-          </div>
-        )}
-        {hasAny && (
-          <div className="space-y-4">
-            {skills.length > 0 && (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {skills.map((s) => (
-                  <div key={s.id} className="rounded-xl border border-border bg-card p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-sans text-xs font-semibold text-foreground">
-                        {s.name}
-                      </span>
-                      <Badge variant="outline">{s.source}</Badge>
-                    </div>
-                    {s.desc && (
-                      <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">
-                        {s.desc}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-            {mcps.length > 0 && (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {mcps.map((m) => (
-                  <div key={m.id} className="rounded-xl border border-border bg-card p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-sans text-xs font-semibold text-foreground">
-                        {m.name}
-                      </span>
-                      <Badge variant="outline">{m.source ?? m.sourceType}</Badge>
-                    </div>
-                    <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                      {m.url ?? m.command ?? m.sourceType}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </ScrollArea>
   );
 }
