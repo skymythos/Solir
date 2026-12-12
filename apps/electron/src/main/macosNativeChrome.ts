@@ -1,30 +1,27 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { DetailBounds } from "../shared/bridgeContract";
+import type { GlassRegionRect } from "../shared/bridgeContract";
+import { isRecord, parseGlassRegions } from "./macosNativeChromeParsers";
 
-export interface MacOSChromeAddon {
-  mount(nativeWindowHandle: Buffer, onIntent: (rawJson: string) => void): number;
-  updateProjection(windowKey: number, json: string): boolean;
-  unmount(windowKey: number): boolean;
-  toggleSidebar(windowKey: number): boolean;
-  toggleInspector(windowKey: number): boolean;
+export { parseGlassRegions };
+
+export interface MacOSGlassAddon {
+  mount(nativeWindowHandle: Buffer): number;
+  setGlassRegions(windowKey: number, regionsJson: string): boolean;
   setAppearance(windowKey: number, mode: string): boolean;
+  unmount(windowKey: number): boolean;
   inspectLayout(windowKey: number): string;
   getWindowNumber(windowKey: number): number;
 }
 
-export interface ChromeHostWindow {
+export interface GlassHostWindow {
   getNativeWindowHandle(): Buffer;
   isDestroyed(): boolean;
   once(event: "closed", listener: () => void): void;
 }
 
-export type ParsedChromeEvent =
-  | { readonly type: "detailBounds"; readonly bounds: DetailBounds }
-  | { readonly type: "intent"; readonly intent: Record<string, unknown> };
-
-export interface LoadMacOSChromeAddonOptions {
+export interface LoadMacOSGlassAddonOptions {
   readonly platform?: NodeJS.Platform;
   readonly baseDir?: string;
   readonly resourcesPath?: string;
@@ -32,84 +29,18 @@ export interface LoadMacOSChromeAddonOptions {
   readonly requireAddon?: (candidate: string) => unknown;
 }
 
-export interface MacOSNativeChromeDeps<W extends ChromeHostWindow = ChromeHostWindow> {
-  readonly addon: MacOSChromeAddon | null;
-  readonly onIntent: (win: W, intent: Record<string, unknown>) => void;
-  readonly onDetailBounds: (win: W, bounds: DetailBounds) => void;
-}
+const REQUIRED_ADDON_METHODS = [
+  "mount",
+  "setGlassRegions",
+  "setAppearance",
+  "unmount",
+  "inspectLayout",
+  "getWindowNumber",
+] as const;
 
-function isRecord(raw: unknown): raw is Record<string, unknown> {
-  return raw !== null && typeof raw === "object" && !Array.isArray(raw);
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-function parseDetailBoundsRecord(raw: Record<string, unknown>): DetailBounds | null {
-  if (
-    !isFiniteNumber(raw.x) ||
-    !isFiniteNumber(raw.y) ||
-    !isFiniteNumber(raw.width) ||
-    !isFiniteNumber(raw.height)
-  ) {
-    return null;
-  }
-  return {
-    x: Math.round(raw.x),
-    y: Math.round(raw.y),
-    width: Math.max(0, Math.round(raw.width)),
-    height: Math.max(0, Math.round(raw.height)),
-  };
-}
-
-export function parseNativeChromeEvent(rawJson: string): ParsedChromeEvent | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed) || typeof parsed.kind !== "string" || parsed.kind.length === 0) {
-    return null;
-  }
-  if (parsed.kind === "detail.boundsChanged") {
-    const bounds = parseDetailBoundsRecord(parsed);
-    if (bounds === null) return null;
-    return { type: "detailBounds", bounds };
-  }
-  return { type: "intent", intent: parsed };
-}
-
-function parseLayoutDetailBounds(layoutJson: string): DetailBounds | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(layoutJson);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed) || !isRecord(parsed.detailClipTopLeft)) {
-    return null;
-  }
-  return parseDetailBoundsRecord(parsed.detailClipTopLeft);
-}
-
-function isValidMacOSChromeAddon(raw: unknown): raw is MacOSChromeAddon {
+function isValidMacOSGlassAddon(raw: unknown): raw is MacOSGlassAddon {
   if (!isRecord(raw)) return false;
-  const required = [
-    "mount",
-    "updateProjection",
-    "unmount",
-    "toggleSidebar",
-    "toggleInspector",
-    "setAppearance",
-    "inspectLayout",
-    "getWindowNumber",
-  ];
-  for (const key of required) {
-    if (typeof raw[key] !== "function") return false;
-  }
-  return true;
+  return REQUIRED_ADDON_METHODS.every((key) => typeof raw[key] === "function");
 }
 
 export function resolveChromeAddonCandidates(
@@ -134,22 +65,22 @@ function defaultRequireAddon(candidate: string): unknown {
   return localRequire(candidate);
 }
 
-function tryLoadChromeCandidate(
+function tryLoadGlassCandidate(
   candidate: string,
   loadFn: (target: string) => unknown
-): MacOSChromeAddon | null {
+): MacOSGlassAddon | null {
   try {
     const loaded = loadFn(candidate);
-    if (isValidMacOSChromeAddon(loaded)) return loaded;
+    if (isValidMacOSGlassAddon(loaded)) return loaded;
   } catch (err) {
-    process.stderr.write(`solir-electron: macos chrome addon load skipped: ${String(err)}\n`);
+    process.stderr.write(`solir-electron: macos glass addon load skipped: ${String(err)}\n`);
   }
   return null;
 }
 
-export function loadMacOSChromeAddon(
-  options: LoadMacOSChromeAddonOptions = {}
-): MacOSChromeAddon | null {
+export function loadMacOSGlassAddon(
+  options: LoadMacOSGlassAddonOptions = {}
+): MacOSGlassAddon | null {
   const platform = options.platform ?? process.platform;
   if (platform !== "darwin") return null;
 
@@ -160,24 +91,20 @@ export function loadMacOSChromeAddon(
 
   for (const candidate of candidates) {
     if (!checkExists(candidate)) continue;
-    const loaded = tryLoadChromeCandidate(candidate, loadFn);
+    const loaded = tryLoadGlassCandidate(candidate, loadFn);
     if (loaded !== null) return loaded;
   }
   return null;
 }
 
-export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHostWindow> {
-  private readonly addon: MacOSChromeAddon | null;
-  private readonly onIntent: (win: W, intent: Record<string, unknown>) => void;
-  private readonly onDetailBounds: (win: W, bounds: DetailBounds) => void;
-  private readonly pendingProjections = new Map<W, string>();
+export class MacOSGlassBackingController<W extends GlassHostWindow = GlassHostWindow> {
+  private readonly addon: MacOSGlassAddon | null;
+  private readonly pendingRegions = new Map<W, string>();
+  private readonly lastPushedRegions = new Map<W, string>();
   private readonly mountedKeys = new Map<W, number>();
-  private readonly detailBoundsByWindow = new Map<W, DetailBounds>();
 
-  constructor(deps: MacOSNativeChromeDeps<W>) {
-    this.addon = deps.addon;
-    this.onIntent = deps.onIntent;
-    this.onDetailBounds = deps.onDetailBounds;
+  constructor(addon: MacOSGlassAddon | null) {
+    this.addon = addon;
   }
 
   get isAvailable(): boolean {
@@ -189,30 +116,19 @@ export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHost
     return this.mountedKeys.has(win);
   }
 
-  getDetailBounds(win: W | null): DetailBounds | null {
-    if (win === null) return null;
-    return this.detailBoundsByWindow.get(win) ?? null;
-  }
-
   mountWindow(win: W): boolean {
     if (this.addon === null || win.isDestroyed()) return false;
     if (this.mountedKeys.has(win)) return true;
 
-    const handleKey = this.addon.mount(win.getNativeWindowHandle(), (rawJson) => {
-      this.handleAddonMessage(win, rawJson);
-    });
+    const handleKey = this.addon.mount(win.getNativeWindowHandle());
     if (handleKey <= 0) return false;
 
     this.mountedKeys.set(win, handleKey);
-    const pendingJson = this.pendingProjections.get(win);
+    const pendingJson = this.pendingRegions.get(win);
     if (pendingJson !== undefined) {
-      this.pendingProjections.delete(win);
-      this.addon.updateProjection(handleKey, pendingJson);
-    }
-    const initialBounds = parseLayoutDetailBounds(this.addon.inspectLayout(handleKey));
-    if (initialBounds !== null) {
-      this.detailBoundsByWindow.set(win, initialBounds);
-      this.onDetailBounds(win, initialBounds);
+      this.pendingRegions.delete(win);
+      this.lastPushedRegions.set(win, pendingJson);
+      this.addon.setGlassRegions(handleKey, pendingJson);
     }
 
     win.once("closed", () => {
@@ -221,14 +137,17 @@ export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHost
     return true;
   }
 
-  updateProjection(win: W | null, json: string): boolean {
+  setGlassRegions(win: W | null, regions: readonly GlassRegionRect[]): boolean {
     if (this.addon === null || win === null || win.isDestroyed()) return false;
+    const json = JSON.stringify(regions);
     const key = this.mountedKeys.get(win);
     if (key === undefined) {
-      this.pendingProjections.set(win, json);
+      this.pendingRegions.set(win, json);
       return false;
     }
-    return this.addon.updateProjection(key, json);
+    if (this.lastPushedRegions.get(win) === json) return true;
+    this.lastPushedRegions.set(win, json);
+    return this.addon.setGlassRegions(key, json);
   }
 
   setAppearance(win: W | null, mode: "system" | "light" | "dark"): boolean {
@@ -238,26 +157,19 @@ export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHost
     return this.addon.setAppearance(key, mode);
   }
 
-  toggleSidebar(win: W | null): boolean {
-    if (this.addon === null || win === null || win.isDestroyed()) return false;
+  inspectLayout(win: W | null): string {
+    if (this.addon === null || win === null || win.isDestroyed()) return "{}";
     const key = this.mountedKeys.get(win);
-    if (key === undefined) return false;
-    return this.addon.toggleSidebar(key);
-  }
-
-  toggleInspector(win: W | null): boolean {
-    if (this.addon === null || win === null || win.isDestroyed()) return false;
-    const key = this.mountedKeys.get(win);
-    if (key === undefined) return false;
-    return this.addon.toggleInspector(key);
+    if (key === undefined) return "{}";
+    return this.addon.inspectLayout(key);
   }
 
   unmountWindow(win: W | null): void {
     if (win === null) return;
     const key = this.mountedKeys.get(win);
     this.mountedKeys.delete(win);
-    this.detailBoundsByWindow.delete(win);
-    this.pendingProjections.delete(win);
+    this.pendingRegions.delete(win);
+    this.lastPushedRegions.delete(win);
     if (this.addon !== null && key !== undefined) {
       this.addon.unmount(key);
     }
@@ -268,17 +180,5 @@ export class MacOSNativeChromeController<W extends ChromeHostWindow = ChromeHost
     for (const win of windows) {
       this.unmountWindow(win);
     }
-  }
-
-  private handleAddonMessage(win: W, rawJson: string): void {
-    if (win.isDestroyed()) return;
-    const event = parseNativeChromeEvent(rawJson);
-    if (event === null) return;
-    if (event.type === "detailBounds") {
-      this.detailBoundsByWindow.set(win, event.bounds);
-      this.onDetailBounds(win, event.bounds);
-      return;
-    }
-    this.onIntent(win, event.intent);
   }
 }

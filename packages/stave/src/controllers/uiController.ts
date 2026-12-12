@@ -1,8 +1,10 @@
 import { LOCALE_STORAGE_KEY, resolveLocale } from "@solir/i18n";
 import { ClefOp, LocaleSettingsSchema } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import { ensureInitialNewTab, ensureWorkspaceTabForWorkbench } from "../state/store";
 import {
   createAdeNavigationHandlers,
+  destinationForPrimaryTab,
   resolveNextLayoutForToggle,
   type AdeNavigationHandlers,
 } from "./adeNavigationHelpers";
@@ -106,17 +108,100 @@ async function handleCopyText(
   ctx.showToast("Copied to clipboard");
 }
 
+function handleToggleWorkbench(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"ui.toggleWorkbench">
+): void {
+  ctx.store.setState((s) => {
+    if (!intent.tab && s.workspaceLayoutMode === "full") {
+      return {
+        workbenchOpen: true,
+        workspaceLayoutMode: "split",
+        sideChatOpen: false,
+      };
+    }
+    const nextOpen = Boolean(intent.tab) || !s.workbenchOpen;
+    const nextMode = resolveNextLayoutForToggle(nextOpen, s.workspaceLayoutMode);
+    if (!nextOpen) {
+      return {
+        workbenchOpen: false,
+        workbenchTab: intent.tab ?? s.workbenchTab,
+        workspaceLayoutMode: nextMode,
+        sideChatOpen: false,
+      };
+    }
+    let ensured = ensureInitialNewTab(s.workspaceTabs, s.activeWorkspaceTabId, s.activeProjectId);
+    if (intent.tab) {
+      ensured = ensureWorkspaceTabForWorkbench(s.workspaceTabs, intent.tab, s.activeProjectId);
+    }
+    return {
+      workbenchOpen: true,
+      workbenchTab: intent.tab ?? s.workbenchTab,
+      workspaceLayoutMode: nextMode,
+      workspaceTabs: ensured.tabs,
+      activeWorkspaceTabId: ensured.activeTabId,
+      sideChatOpen: false,
+    };
+  });
+}
+
+function handleSetWorkbenchTab(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"ui.setWorkbenchTab">
+): void {
+  ctx.store.setState((s) => {
+    const ensured = ensureWorkspaceTabForWorkbench(s.workspaceTabs, intent.tab, s.activeProjectId);
+    return {
+      workbenchTab: intent.tab,
+      workbenchOpen: true,
+      workspaceLayoutMode: resolveNextLayoutForToggle(true, s.workspaceLayoutMode),
+      workspaceTabs: ensured.tabs,
+      activeWorkspaceTabId: ensured.activeTabId,
+      sideChatOpen: false,
+    };
+  });
+}
+
+function handleSetSettingsDialog(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"ui.setSettingsDialog">
+): void {
+  ctx.store.setState((s) => {
+    if (intent.open) {
+      return {
+        settingsDialogOpen: true,
+        activeTab: "settings",
+        activeDestination: "settings",
+        reviewRailOpen: false,
+      };
+    }
+    let nextTab = s.activeTab;
+    if (s.activeTab === "settings") {
+      nextTab = "chat";
+    }
+    return {
+      settingsDialogOpen: false,
+      activeTab: nextTab,
+      activeDestination: destinationForPrimaryTab(nextTab),
+    };
+  });
+}
+
 export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => void): UIHandlers {
   return {
     "nav.setTab": (intent) =>
       ctx.store.setState({
         activeTab: intent.tab,
+        activeDestination: destinationForPrimaryTab(intent.tab),
+        reviewRailOpen: false,
         settingsDialogOpen: intent.tab === "settings",
         mobileDrawerOpen: false,
       }),
     "nav.setSettingsSection": (intent) =>
       ctx.store.setState({
         activeTab: "settings",
+        activeDestination: "settings",
+        reviewRailOpen: false,
         settingsDialogOpen: true,
         settingsSection: intent.section,
       }),
@@ -127,23 +212,8 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
     "ui.toggleSidebar": () =>
       ctx.store.setState((s) => ({ sidebarOpenDesktop: !s.sidebarOpenDesktop })),
     "ui.setMobileDrawer": (intent) => ctx.store.setState({ mobileDrawerOpen: intent.open }),
-    "ui.toggleWorkbench": (intent) =>
-      ctx.store.setState((s) => {
-        const nextOpen = Boolean(intent.tab) || !s.workbenchOpen;
-        return {
-          workbenchOpen: nextOpen,
-          workbenchTab: intent.tab ?? s.workbenchTab,
-          workspaceLayoutMode: resolveNextLayoutForToggle(nextOpen, s.workspaceLayoutMode),
-          sideChatOpen: false,
-        };
-      }),
-    "ui.setWorkbenchTab": (intent) =>
-      ctx.store.setState((s) => ({
-        workbenchTab: intent.tab,
-        workbenchOpen: true,
-        workspaceLayoutMode: resolveNextLayoutForToggle(true, s.workspaceLayoutMode),
-        sideChatOpen: false,
-      })),
+    "ui.toggleWorkbench": (intent) => handleToggleWorkbench(ctx, intent),
+    "ui.setWorkbenchTab": (intent) => handleSetWorkbenchTab(ctx, intent),
     "ui.toggleSideChat": () =>
       ctx.store.setState((s) => {
         const nextSideChatOpen = !s.sideChatOpen;
@@ -159,17 +229,7 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
       }),
     "ui.setSpotlight": (intent) => ctx.store.setState({ spotlightOpen: intent.open }),
     "ui.setNewProjectDialog": (intent) => ctx.store.setState({ newProjectDialogOpen: intent.open }),
-    "ui.setSettingsDialog": (intent) =>
-      ctx.store.setState((s) => {
-        if (intent.open) {
-          return { settingsDialogOpen: true, activeTab: "settings" };
-        }
-        let nextTab = s.activeTab;
-        if (s.activeTab === "settings") {
-          nextTab = "chat";
-        }
-        return { settingsDialogOpen: false, activeTab: nextTab };
-      }),
+    "ui.setSettingsDialog": (intent) => handleSetSettingsDialog(ctx, intent),
     "ui.setTheme": (intent) => handleSetTheme(ctx, intent),
     "ui.setLocale": (intent) => applySetLocale(ctx, intent),
     "ui.setViewportClass": (intent) =>

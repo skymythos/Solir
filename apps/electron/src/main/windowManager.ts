@@ -8,9 +8,11 @@ import {
 import { SOLIR_IPC_CHANNELS, type HostSurfaceEvent } from "../shared/bridgeContract";
 import { SOLIR_APP_HOST, SOLIR_ENTRY_URL, SOLIR_SCHEME } from "./solirProtocolResolver";
 
+const MACOS_TRAFFIC_LIGHT_POSITION = { x: 24, y: 21 } as const;
+
 export interface MainWindowConfig {
   readonly preloadPath: string;
-  readonly useNativeChrome?: boolean;
+  readonly useNativeGlass?: boolean;
   readonly onBeforeShow?: (win: BrowserWindow) => void;
   readonly onDidFinishLoad?: (win: BrowserWindow) => void;
 }
@@ -24,14 +26,9 @@ function isAllowedMainUrl(rawUrl: string): boolean {
   }
 }
 
-function resolveNativeChromeBg(): string {
-  if (nativeTheme.shouldUseDarkColors) return "#131314";
-  return "#f7f3ec";
-}
-
 function buildWindowOptions(
   preloadPath: string,
-  useNativeChrome: boolean
+  useNativeGlass: boolean
 ): BrowserWindowConstructorOptions {
   const webPreferences: Electron.WebPreferences = {
     preload: preloadPath,
@@ -41,15 +38,17 @@ function buildWindowOptions(
     webSecurity: true,
     allowRunningInsecureContent: false,
   };
-  if (process.platform === "darwin" && useNativeChrome) {
+  if (process.platform === "darwin" && useNativeGlass) {
     return {
       width: 1380,
       height: 880,
       minWidth: 960,
       minHeight: 640,
       show: false,
-      titleBarStyle: "default",
-      backgroundColor: resolveNativeChromeBg(),
+      transparent: true,
+      backgroundColor: "#00000000",
+      titleBarStyle: "hiddenInset",
+      trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION,
       acceptFirstMouse: true,
       webPreferences,
     };
@@ -64,7 +63,7 @@ function buildWindowOptions(
     backgroundColor: "#00000000",
     acceptFirstMouse: true,
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 16, y: 16 },
+    trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION,
     webPreferences,
   };
   if (process.platform === "darwin") {
@@ -109,7 +108,7 @@ export function createMainWindow(config: MainWindowConfig): {
   readonly disposeThemeListeners: () => void;
 } {
   const win = new BrowserWindow(
-    buildWindowOptions(path.resolve(config.preloadPath), config.useNativeChrome === true)
+    buildWindowOptions(path.resolve(config.preloadPath), config.useNativeGlass === true)
   );
 
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

@@ -4,6 +4,7 @@ import {
   closeWorkspaceTabWithOpenerFocus,
   cycleWorkspaceLayoutMode,
   cycleWorkspaceTabFocus,
+  ensureInitialNewTab,
   popClosedTabUndo,
   promotePreviewTab,
   pushClosedTabUndo,
@@ -37,23 +38,36 @@ type WorkspaceTabHandlers = Pick<
 
 function applyLayoutMode(ctx: ControllerContext, mode: WorkspaceLayoutMode): void {
   const state = ctx.store.getState();
+  let nextTabs = state.workspaceTabs;
   let nextActiveTabId = state.activeWorkspaceTabId;
-  if (mode === "full" && !nextActiveTabId) {
-    nextActiveTabId = state.workspaceTabs[0]?.id ?? WORKSPACE_CHAT_HOME_TAB_ID;
+  if (mode !== "chat") {
+    const ensured = ensureInitialNewTab(
+      state.workspaceTabs,
+      state.activeWorkspaceTabId,
+      state.activeProjectId
+    );
+    nextTabs = ensured.tabs;
+    nextActiveTabId = ensured.activeTabId;
   }
-  const syncPatch = resolveWorkbenchSyncForTab(
-    state.workspaceTabs,
-    nextActiveTabId,
-    mode,
-    state.workbenchTab
-  );
+  const syncPatch = resolveWorkbenchSyncForTab(nextTabs, nextActiveTabId, mode, state.workbenchTab);
   ctx.store.setState({
+    workspaceTabs: nextTabs,
     workspaceLayoutMode: mode,
     workbenchOpen: mode !== "chat",
     activeWorkspaceTabId: nextActiveTabId,
     ...syncPatch,
   });
   persistLayoutModeOnly(ctx, mode);
+}
+
+function resolveUpsertLayoutMode(
+  prevMode: WorkspaceLayoutMode,
+  activate: boolean,
+  explicitMode?: WorkspaceLayoutMode
+): WorkspaceLayoutMode {
+  if (explicitMode) return explicitMode;
+  if (activate && prevMode === "chat") return "split";
+  return prevMode;
 }
 
 function handleUpsertTab(
@@ -66,7 +80,7 @@ function handleUpsertTab(
   const nextTabs = upsertWorkspaceTabLocal(prev.workspaceTabs, tab);
   let nextActive = prev.activeWorkspaceTabId;
   if (activate || !nextActive) nextActive = tab.id;
-  const nextMode = layoutMode ?? prev.workspaceLayoutMode;
+  const nextMode = resolveUpsertLayoutMode(prev.workspaceLayoutMode, activate, layoutMode);
   const syncPatch = resolveWorkbenchSyncForTab(nextTabs, nextActive, nextMode, prev.workbenchTab);
   ctx.store.setState({
     workspaceTabs: nextTabs,
@@ -75,7 +89,11 @@ function handleUpsertTab(
     workbenchOpen: nextMode !== "chat",
     ...syncPatch,
   });
-  persistTabUpsert(ctx, tab, activate, layoutMode);
+  let persistedLayoutMode = layoutMode;
+  if (!persistedLayoutMode && nextMode !== prev.workspaceLayoutMode) {
+    persistedLayoutMode = nextMode;
+  }
+  persistTabUpsert(ctx, tab, activate, persistedLayoutMode);
 }
 
 function handleCloseTab(ctx: ControllerContext, tabId: string): void {
@@ -87,22 +105,32 @@ function handleCloseTab(ctx: ControllerContext, tabId: string): void {
     tabId
   );
   let nextActive = result.activeTabId ?? "";
-  if (!nextActive && prev.workspaceLayoutMode === "full") {
-    nextActive = WORKSPACE_CHAT_HOME_TAB_ID;
+  let nextMode = prev.workspaceLayoutMode;
+  if (
+    !nextActive &&
+    (prev.workspaceLayoutMode === "full" || prev.workspaceLayoutMode === "split")
+  ) {
+    nextMode = "chat";
+    nextActive = "";
   }
   const syncPatch = resolveWorkbenchSyncForTab(
     result.tabs,
     nextActive,
-    prev.workspaceLayoutMode,
+    nextMode,
     prev.workbenchTab
   );
   ctx.store.setState({
     workspaceTabs: result.tabs,
     activeWorkspaceTabId: nextActive,
+    workspaceLayoutMode: nextMode,
+    workbenchOpen: nextMode !== "chat",
     closedTabUndoStack: pushClosedTabUndo(prev.closedTabUndoStack, result.closedTab),
     ...syncPatch,
   });
   persistTabCloseWithFocus(ctx, tabId, result.activeTabId);
+  if (nextMode !== prev.workspaceLayoutMode) {
+    persistLayoutModeOnly(ctx, nextMode);
+  }
 }
 
 function handlePromoteTab(ctx: ControllerContext, tabId: string): void {

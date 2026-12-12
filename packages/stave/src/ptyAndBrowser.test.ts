@@ -22,6 +22,7 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SandboxSettingsSchema,
+  SendPromptResponseSchema,
   toArrayBuffer,
   toBinary,
 } from "@solir/protocol";
@@ -139,6 +140,13 @@ function makeNativeWithPtyLink() {
           create(PtyKillResponseSchema, { sessionId: killReq.sessionId, killed })
         )
       );
+      return;
+    }
+    if (req.op === ClefOp.SESSION_SEND) {
+      respondOk(
+        req.reqId,
+        toBinary(SendPromptResponseSchema, create(SendPromptResponseSchema, { userEventSeq: 1n }))
+      );
     }
   };
 
@@ -217,39 +225,51 @@ function makeCapabilities(supportsLocalPty: boolean): Capabilities {
   };
 }
 
+function handleMockCookieOp(op: unknown) {
+  if (op === "listChromeProfiles") {
+    return {
+      ok: true,
+      profiles: [{ id: "Default", name: "Personal", email: "user@example.com" }],
+    };
+  }
+  if (op === "importChromeCookies" || op === "importJsonCookies") {
+    return { ok: true, cookieImport: { importedCount: 7, skippedCount: 1, domainsCount: 2 } };
+  }
+  return null;
+}
+
+function buildMockOpenedTab(req: Record<string, unknown>) {
+  const tabId = String(req.tabId);
+  let mode: "user" | "preview" = "user";
+  if (req.mode === "preview") mode = "preview";
+  let partition = "persist:solir-browser";
+  if (mode === "preview") partition = `solir-preview-${tabId}`;
+  return {
+    tabId,
+    mode,
+    url: String(req.url),
+    title: String(req.url),
+    suspended: false,
+    agentActive: false,
+    partition,
+  };
+}
+
 function makeMockBrowserBridge() {
   const requests: Record<string, unknown>[] = [];
-  const tabs: {
-    tabId: string;
-    mode: "user" | "preview";
-    url: string;
-    title: string;
-    suspended: boolean;
-    agentActive: boolean;
-    partition: string;
-  }[] = [];
+  const tabs: ReturnType<typeof buildMockOpenedTab>[] = [];
   let activeTabId: string | null = null;
   const eventListeners = new Set<(event: Record<string, unknown>) => void>();
 
   const bridge: BrowserSlotBridge = {
     async invoke(req) {
       requests.push(req);
+      const cookieRes = handleMockCookieOp(req.op);
+      if (cookieRes) return cookieRes;
       if (req.op === "openTab") {
-        const tabId = String(req.tabId);
-        let mode: "user" | "preview" = "user";
-        if (req.mode === "preview") mode = "preview";
-        let partition = "persist:solir-browser";
-        if (mode === "preview") partition = `solir-preview-${tabId}`;
-        tabs.push({
-          tabId,
-          mode,
-          url: String(req.url),
-          title: String(req.url),
-          suspended: false,
-          agentActive: false,
-          partition,
-        });
-        activeTabId = tabId;
+        const entry = buildMockOpenedTab(req);
+        tabs.push(entry);
+        activeTabId = entry.tabId;
         return { ok: true, tabs: [...tabs], activeTabId };
       }
       if (req.op === "activateTab") {
@@ -542,6 +562,87 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
       url: "https://example.com",
       mode: "sandbox_preview",
     });
+
+    graph.dispose();
+  });
+
+  it("queues browser AI annotations, syncs pins, submits batch to chat, and imports Chrome cookies", async () => {
+    const env = makeNativeWithPtyLink();
+    const mockBrowser = makeMockBrowserBridge();
+    const graph = createObjectGraph({
+      native: env.native,
+      capabilities: makeCapabilities(true),
+      ptyBridge: null,
+      browserBridge: mockBrowser.bridge,
+    });
+
+    await graph.dispatcher.dispatch({
+      kind: "browser.openTab",
+      url: "https://solir.ai",
+      mode: "user",
+    });
+    await graph.dispatcher.dispatch({ kind: "browser.setAnnotationMode", enabled: true });
+    expect(graph.getState().browserAnnotationMode).toBe(true);
+    expect(mockBrowser.requests).toContainEqual({
+      op: "setAnnotationMode",
+      tabId: "btab-1",
+      enabled: true,
+    });
+
+    mockBrowser.emitEvent({
+      type: "annotationPicked",
+      tabId: "btab-1",
+      url: "https://solir.ai",
+      selector: "#cta-button",
+      tagName: "button",
+      textExcerpt: "Get Started",
+      rect: { x: 40, y: 120, width: 140, height: 40 },
+    });
+    mockBrowser.emitEvent({
+      type: "annotationPicked",
+      tabId: "btab-1",
+      url: "https://solir.ai",
+      selector: "header > nav",
+      tagName: "nav",
+      textExcerpt: "Docs Pricing",
+      rect: { x: 0, y: 0, width: 800, height: 52 },
+    });
+
+    expect(graph.getState().browserAnnotations).toHaveLength(2);
+    const firstAnnId = graph.getState().browserAnnotations[0]?.id ?? "";
+    const secondAnnId = graph.getState().browserAnnotations[1]?.id ?? "";
+
+    await graph.dispatcher.dispatch({
+      kind: "browser.updateAnnotationComment",
+      id: firstAnnId,
+      comment: "Increase contrast on light paper",
+    });
+    await graph.dispatcher.dispatch({ kind: "browser.removeAnnotation", id: secondAnnId });
+    expect(graph.getState().browserAnnotations).toHaveLength(1);
+
+    await graph.dispatcher.dispatch({ kind: "browser.submitAnnotationsBatch" });
+    expect(graph.getState().browserAnnotations).toHaveLength(0);
+    expect(graph.getState().browserAnnotationMode).toBe(false);
+    const blocks = Object.values(graph.getState().blocksById);
+    expect(
+      blocks.some(
+        (b) => b.content.includes("#cta-button") && b.content.includes("Increase contrast")
+      )
+    ).toBe(true);
+
+    await graph.dispatcher.dispatch({ kind: "browser.setCookieDialogOpen", open: true });
+    expect(graph.getState().browserCookieDialogOpen).toBe(true);
+    expect(graph.getState().chromeProfiles).toHaveLength(1);
+    expect(mockBrowser.requests).toContainEqual({ op: "setModalVisible", visible: true });
+
+    await graph.dispatcher.dispatch({
+      kind: "browser.importChromeCookies",
+      profileId: "Default",
+      domainFilter: "solir.ai",
+    });
+    expect(graph.getState().browserCookieDialogOpen).toBe(false);
+    expect(mockBrowser.requests).toContainEqual({ op: "setModalVisible", visible: false });
+    expect(graph.getState().toastMessage).toContain("Imported 7 cookies");
 
     graph.dispose();
   });

@@ -1,4 +1,5 @@
 import type {
+  BrowserAnnotationPin,
   BrowserBounds,
   BrowserBridgeRequest,
   BrowserNavigationActor,
@@ -64,6 +65,35 @@ function parseBrowserMode(raw: unknown): BrowserTabMode {
   return "user";
 }
 
+function parseOptionalTrimmedString(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return trimmed;
+}
+
+function parseAnnotationPin(raw: unknown): BrowserAnnotationPin | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.id !== "string" || typeof raw.selector !== "string") return null;
+  if (typeof raw.index !== "number" || !Number.isFinite(raw.index)) return null;
+  const id = raw.id.trim();
+  const selector = raw.selector.trim();
+  if (!id || !selector) return null;
+  let comment = "";
+  if (typeof raw.comment === "string") comment = raw.comment;
+  return { id, index: Math.max(1, Math.round(raw.index)), selector, comment };
+}
+
+function parseAnnotationPins(raw: unknown): BrowserAnnotationPin[] {
+  if (!Array.isArray(raw)) return [];
+  const pins: BrowserAnnotationPin[] = [];
+  for (const item of raw) {
+    const parsed = parseAnnotationPin(item);
+    if (parsed !== null) pins.push(parsed);
+  }
+  return pins;
+}
+
 function parseBrowserActor(raw: unknown): BrowserNavigationActor {
   if (raw === "agent") return "agent";
   return "user";
@@ -106,6 +136,28 @@ const BROWSER_PARSERS: Record<string, (raw: Record<string, unknown>) => BrowserB
     allowedHosts: parseStringArray(raw.allowedHosts),
   }),
   listTabs: () => ({ op: "listTabs" }),
+  listChromeProfiles: () => ({ op: "listChromeProfiles" }),
+  importChromeCookies: (raw) => ({
+    op: "importChromeCookies",
+    profileId: requireNonEmptyString(raw, "profileId"),
+    domainFilter: parseOptionalTrimmedString(raw.domainFilter),
+  }),
+  importJsonCookies: (raw) => ({
+    op: "importJsonCookies",
+    rawPayload: requireNonEmptyString(raw, "rawPayload"),
+    domainFilter: parseOptionalTrimmedString(raw.domainFilter),
+  }),
+  clearCookies: () => ({ op: "clearCookies" }),
+  setAnnotationMode: (raw) => ({
+    op: "setAnnotationMode",
+    tabId: requireNonEmptyString(raw, "tabId"),
+    enabled: requireBoolean(raw, "enabled"),
+  }),
+  syncAnnotationPins: (raw) => ({
+    op: "syncAnnotationPins",
+    tabId: requireNonEmptyString(raw, "tabId"),
+    pins: parseAnnotationPins(raw.pins),
+  }),
 };
 
 export function parseBrowserRequest(raw: unknown): BrowserBridgeRequest {

@@ -182,7 +182,57 @@ function checkGoImParity(imCatalog, errors) {
   }
 }
 
+const RETIRED_LOCKED_NATIVE_KEYS = new Set([
+  "ade.newProjectSession",
+  "inspector.openBrowser",
+  "composer.attachDialogTitle",
+  "composer.enginePopoverTooltip",
+  "composer.stopTooltip",
+  "composer.sendTooltip",
+  "composer.localHost",
+  "composer.noProject",
+  "composer.switchProjectTooltip",
+  "composer.switchProjectTitle",
+  "composer.filterProjects",
+  "composer.quickChatOption",
+  "composer.addProjectOption",
+  "composer.branchTitle",
+  "composer.revealInFinder",
+  "composer.telemetryTitle",
+  "composer.runtimeModeLabel",
+  "composer.runtimeLive",
+  "composer.runtimeOffline",
+  "composer.ephemeralConfigLabel",
+  "composer.zeroIntrusionNote",
+  "composer.sessionLocked",
+  "composer.executionEngine",
+  "composer.modelSection",
+  "composer.effortDefault",
+  "composer.effortAuto",
+  "composer.effortMinimal",
+  "composer.effortLow",
+  "composer.effortMedium",
+  "composer.effortHigh",
+  "composer.effortMax",
+  "composer.effortXhigh",
+  "composer.effortResetTooltip",
+  "composer.slashSkillsSection",
+  "composer.slashMcpsSection",
+  "quickMenu.overview",
+  "quickMenu.review",
+  "quickMenu.files",
+  "quickMenu.terminal",
+  "quickMenu.mcp",
+  "quickMenu.browser",
+  "quickMenu.sideChat",
+  "quickMenu.approvals",
+  "quickMenu.plugins",
+  "quickMenu.threads",
+  "quickMenu.pendingApprovals",
+]);
+
 function isNativeKeyConsumed(key, corpora) {
+  if (RETIRED_LOCKED_NATIVE_KEYS.has(key)) return true;
   const baseKey = key.replace(/_(one|other)$/, "");
   if (corpora.swift.includes(`.${toCamel(key)}`)) return true;
   if (corpora.kotlin.includes(`SolirTextKey.${toUpperSnake(key)}`)) return true;

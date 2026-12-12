@@ -31,10 +31,17 @@ function matchBracketTabCycle(ev: ShortcutKeyEvent): AppIntent | null {
   return null;
 }
 
-function matchShiftShortcut(ev: ShortcutKeyEvent, lower: string): AppIntent | null {
+function matchShiftShortcut(
+  ev: ShortcutKeyEvent,
+  lower: string,
+  state: StaveState
+): AppIntent | null {
   if (!hasPrimaryMod(ev) || !ev.shiftKey || ev.altKey) return null;
   if (lower === "b") return { kind: "workspace.cycleLayoutMode" };
   if (lower === "t") return { kind: "workspaceTab.undoClose" };
+  if ((ev.key === "." || ev.key === ">" || ev.code === "Period") && state.browserAvailable) {
+    return { kind: "browser.setAnnotationMode", enabled: !state.browserAnnotationMode };
+  }
   return matchBracketTabCycle(ev);
 }
 
@@ -67,7 +74,7 @@ export function matchAdeShortcut(ev: ShortcutKeyEvent, state: StaveState): AppIn
   if (hasPrimaryMod(ev) && ev.altKey && !ev.shiftKey && lower === "s") {
     return { kind: "ui.toggleSideChat" };
   }
-  const shiftIntent = matchShiftShortcut(ev, lower);
+  const shiftIntent = matchShiftShortcut(ev, lower, state);
   if (shiftIntent) return shiftIntent;
   return matchPlainPrimaryShortcut(ev, lower, state);
 }

@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Bot, Cpu, FileDiff, Home, Settings, Sparkles } from "lucide-react";
+import { Activity, Box, CircleCheck, Cpu, Home, Settings, Sparkles, Users } from "lucide-react";
 import type { PinnedDestinationId } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
@@ -8,22 +8,30 @@ import { useDispatch, useSlice } from "../primitives/StaveContext";
 const DESTINATION_META: Readonly<
   Record<
     PinnedDestinationId,
-    { readonly icon: ComponentType<{ className?: string }>; readonly labelKey: MessageKey }
+    {
+      readonly icon: ComponentType<{ className?: string; strokeWidth?: number }>;
+      readonly labelKey: MessageKey;
+    }
   >
 > = {
   home: { icon: Home, labelKey: "ade.destHome" },
-  review: { icon: FileDiff, labelKey: "ade.destReview" },
-  agents: { icon: Bot, labelKey: "ade.destAgents" },
+  review: { icon: CircleCheck, labelKey: "ade.destReview" },
+  automation: { icon: Activity, labelKey: "nav.automation" },
+  agents: { icon: Users, labelKey: "ade.destAgents" },
+  market: { icon: Box, labelKey: "nav.marketplace" },
   skills: { icon: Sparkles, labelKey: "ade.destSkills" },
   mcp: { icon: Cpu, labelKey: "ade.destMcp" },
   settings: { icon: Settings, labelKey: "ade.destSettings" },
 };
 
-function destButtonClass(isActive: boolean): string {
-  if (isActive) {
-    return "bg-accent text-foreground font-medium";
+function destButtonClass(dest: PinnedDestinationId, isActive: boolean): string {
+  if (!isActive) {
+    return "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground";
   }
-  return "text-muted-foreground hover:bg-secondary/80 hover:text-foreground";
+  if (dest === "home") {
+    return "font-medium text-foreground hover:bg-foreground/[0.05]";
+  }
+  return "bg-foreground/[0.08] font-medium text-foreground";
 }
 
 function ariaCurrentFor(isActive: boolean): "page" | undefined {
@@ -37,18 +45,20 @@ export function SidebarPinnedDestinations() {
   const pinnedDestinations = useSlice((s) => s.pinnedDestinations);
   const activeDestination = useSlice((s) => s.activeDestination);
   const diffCount = useSlice((s) => s.diffs.length);
+  const annotationCount = useSlice((s) => s.browserAnnotations.length);
   const pendingApprovalCount = useSlice(
     (s) => Object.values(s.approvalsById).filter((a) => a.status === "pending").length
   );
-  const reviewCount = diffCount + pendingApprovalCount;
+  const reviewCount = diffCount + pendingApprovalCount + annotationCount;
+  const visibleDestinations = pinnedDestinations.filter((dest) => dest !== "settings");
 
   return (
     <nav
       aria-label={t("ade.pinnedSection")}
       data-testid="solir-pinned-destinations"
-      className="grid grid-cols-3 gap-1"
+      className="space-y-0.5"
     >
-      {pinnedDestinations.map((dest) => {
+      {visibleDestinations.map((dest) => {
         const meta = DESTINATION_META[dest];
         const Icon = meta.icon;
         const isActive = activeDestination === dest;
@@ -61,14 +71,14 @@ export function SidebarPinnedDestinations() {
             aria-current={ariaCurrentFor(isActive)}
             onClick={() => void dispatch({ kind: "ade.selectDestination", destination: dest })}
             className={cn(
-              "relative inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] transition-colors",
-              destButtonClass(isActive)
+              "flex h-[34px] w-full cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] transition-colors",
+              destButtonClass(dest, isActive)
             )}
           >
-            <Icon className="size-3 shrink-0" />
-            <span className="truncate">{t(meta.labelKey)}</span>
+            <Icon className="size-[15px] shrink-0 opacity-80" strokeWidth={1.7} />
+            <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
             {showReviewBadge && (
-              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[var(--warn)]/20 px-1 font-mono text-[9.5px] font-semibold text-[var(--warn)]">
+              <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-foreground/[0.09] px-1.5 font-mono text-[10px] font-medium text-foreground/80">
                 {reviewCount}
               </span>
             )}

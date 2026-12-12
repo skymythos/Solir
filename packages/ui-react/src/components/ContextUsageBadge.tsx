@@ -117,7 +117,7 @@ export function ContextUsageBadge() {
           data-context-usage={usage.cli}
           aria-label={t("composer.contextAria")}
           title={usedLabel}
-          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card/75 px-2 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
         >
           <svg viewBox="0 0 16 16" className="size-3.5 -rotate-90" aria-hidden="true">
             <circle
