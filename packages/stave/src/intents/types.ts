@@ -2,6 +2,7 @@
 import type { JsonObject } from "../types/json";
 import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
 import type { AdeAppIntent } from "./adeTypes";
+import type { A2uiAppIntent } from "./a2uiTypes";
 import type { MaasAppIntent } from "./maasTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
@@ -216,6 +217,7 @@ export type AppIntent =
   | PtyAppIntent
   | BrowserAppIntent
   | AdeAppIntent
+  | A2uiAppIntent
   | WorkspaceCatalogAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;

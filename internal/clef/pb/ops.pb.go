@@ -96,6 +96,7 @@ const (
 	ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST    ClefOp = 82
 	ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ     ClefOp = 83
 	ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE   ClefOp = 84
+	ClefOp_CLEF_OP_SESSION_A2UI_ACTION       ClefOp = 85
 	ClefOp_CLEF_OP_PROFILES_DELETE           ClefOp = 86
 	ClefOp_CLEF_OP_AUTOMATIONS_UPSERT        ClefOp = 87
 	ClefOp_CLEF_OP_AUTOMATIONS_DELETE        ClefOp = 88
@@ -169,6 +170,7 @@ var (
 		82: "CLEF_OP_PROJECT_ARTIFACTS_LIST",
 		83: "CLEF_OP_PROJECT_ARTIFACT_READ",
 		84: "CLEF_OP_PROJECT_ARTIFACT_DELETE",
+		85: "CLEF_OP_SESSION_A2UI_ACTION",
 		86: "CLEF_OP_PROFILES_DELETE",
 		87: "CLEF_OP_AUTOMATIONS_UPSERT",
 		88: "CLEF_OP_AUTOMATIONS_DELETE",
@@ -239,6 +241,7 @@ var (
 		"CLEF_OP_PROJECT_ARTIFACTS_LIST":       82,
 		"CLEF_OP_PROJECT_ARTIFACT_READ":        83,
 		"CLEF_OP_PROJECT_ARTIFACT_DELETE":      84,
+		"CLEF_OP_SESSION_A2UI_ACTION":          85,
 		"CLEF_OP_PROFILES_DELETE":              86,
 		"CLEF_OP_AUTOMATIONS_UPSERT":           87,
 		"CLEF_OP_AUTOMATIONS_DELETE":           88,
@@ -340,7 +343,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xa9\x10\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xca\x10\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -407,7 +410,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1aCLEF_OP_PROJECT_MEMORY_SET\x10Q\x12\"\n" +
 	"\x1eCLEF_OP_PROJECT_ARTIFACTS_LIST\x10R\x12!\n" +
 	"\x1dCLEF_OP_PROJECT_ARTIFACT_READ\x10S\x12#\n" +
-	"\x1fCLEF_OP_PROJECT_ARTIFACT_DELETE\x10T\x12\x1b\n" +
+	"\x1fCLEF_OP_PROJECT_ARTIFACT_DELETE\x10T\x12\x1f\n" +
+	"\x1bCLEF_OP_SESSION_A2UI_ACTION\x10U\x12\x1b\n" +
 	"\x17CLEF_OP_PROFILES_DELETE\x10V\x12\x1e\n" +
 	"\x1aCLEF_OP_AUTOMATIONS_UPSERT\x10W\x12\x1e\n" +
 	"\x1aCLEF_OP_AUTOMATIONS_DELETE\x10X*\xd1\x01\n" +

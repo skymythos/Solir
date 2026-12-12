@@ -10,7 +10,10 @@ import {
   reqStrArray,
   type RawIntentObject as Obj,
 } from "./externalFields";
+import { isPlainRecord } from "../a2ui/engine";
+import type { JsonObject, JsonValue } from "../types/json";
 import { EXTERNAL_ADE_PARSERS, type AdeIntentKind } from "./externalAde";
+import type { A2uiAppIntent } from "./a2uiTypes";
 import { EXTERNAL_PTY_BROWSER_PARSERS, type PtyBrowserIntentKind } from "./externalPtyBrowser";
 import {
   EXTERNAL_WORKSPACE_CATALOG_PARSERS,
@@ -81,6 +84,7 @@ export type ExtraIntentKind =
   | MaasAppIntent["kind"]
   | PtyBrowserIntentKind
   | AdeIntentKind
+  | A2uiAppIntent["kind"]
   | WorkspaceCatalogIntentKind;
 
 export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) => AppIntent>> = {
@@ -188,6 +192,33 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
   ...EXTERNAL_PTY_BROWSER_PARSERS,
   ...EXTERNAL_ADE_PARSERS,
   ...EXTERNAL_WORKSPACE_CATALOG_PARSERS,
+  "a2ui.setDataValue": (o) => {
+    let val: JsonValue = null;
+    if (o.value !== undefined) val = o.value as JsonValue;
+    return {
+      kind: "a2ui.setDataValue",
+      blockId: reqStr(o, "blockId", "a2ui.setDataValue"),
+      path: reqStr(o, "path", "a2ui.setDataValue"),
+      value: val,
+    };
+  },
+  "a2ui.submitAction": (o) => {
+    let context: JsonObject = {};
+    if (o.context !== undefined) {
+      if (!isPlainRecord(o.context)) fail("a2ui.submitAction", "context");
+      context = o.context;
+    }
+    return {
+      kind: "a2ui.submitAction",
+      sessionId: reqStr(o, "sessionId", "a2ui.submitAction"),
+      blockId: reqStr(o, "blockId", "a2ui.submitAction"),
+      surfaceId: reqStr(o, "surfaceId", "a2ui.submitAction"),
+      sourceComponentId: reqStr(o, "sourceComponentId", "a2ui.submitAction"),
+      actionName: reqStr(o, "actionName", "a2ui.submitAction"),
+      context,
+      idempotencyKey: optStr(o, "idempotencyKey", "a2ui.submitAction"),
+    };
+  },
 };
 
 export function parseChatSendExtra(o: Obj): AppIntent {

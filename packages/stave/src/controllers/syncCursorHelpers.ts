@@ -1,4 +1,13 @@
-import { SyncDeltaOp, SyncTopic, type SyncCursor, type SyncDelta } from "@solir/protocol";
+import {
+  fromBinary,
+  ItemDeltaSchema,
+  StreamBlockSchema,
+  SyncDeltaOp,
+  SyncTopic,
+  type StreamBlock,
+  type SyncCursor,
+  type SyncDelta,
+} from "@solir/protocol";
 import type { StaveState, StaveStoreApi, TopicCursorState } from "../state/store";
 import { DELTA_REDUCERS } from "./syncReducers";
 
@@ -149,16 +158,32 @@ export function nextTopicCursorsPatch(
   return { ...state.topicCursors, [topic]: { epoch, seq: nextSeq } };
 }
 
-export function applySingleDeltaToStore(store: StaveStoreApi, delta: SyncDelta): void {
+function extractTouchedBlockId(delta: SyncDelta): string | null {
+  if (delta.op === SyncDeltaOp.ITEM_DELTA) {
+    return fromBinary(ItemDeltaSchema, delta.payload).blockId;
+  }
+  if (delta.op === SyncDeltaOp.ITEM_STARTED || delta.op === SyncDeltaOp.ITEM_COMPLETED) {
+    return fromBinary(StreamBlockSchema, delta.payload).id;
+  }
+  return null;
+}
+
+export function applySingleDeltaToStore(
+  store: StaveStoreApi,
+  delta: SyncDelta,
+  onA2uiBlock?: (block: StreamBlock) => void
+): void {
   if (delta.op === SyncDeltaOp.REPLAY_COMPLETE) return;
   const epoch = Number(delta.epoch);
   const seq = Number(delta.seq);
+  let applied = false;
   store.setState((state) => {
     if (delta.topic > 0) {
       if (isStaleTopicDelta(state, delta.topic, epoch, seq)) return state;
       const reducer = DELTA_REDUCERS[delta.op];
       if (!reducer) return state;
       const patch = reducer(state, delta);
+      applied = true;
       return {
         ...state,
         ...patch,
@@ -170,6 +195,7 @@ export function applySingleDeltaToStore(store: StaveStoreApi, delta: SyncDelta):
     const reducer = DELTA_REDUCERS[delta.op];
     if (!reducer) return state;
     const patch = reducer(state, delta);
+    applied = true;
     const sessionSeqs = nextSessionSeqState(state, delta.sessionId, epoch, seq);
     return {
       ...state,
@@ -179,6 +205,13 @@ export function applySingleDeltaToStore(store: StaveStoreApi, delta: SyncDelta):
       topicCursors: nextTopicCursorsPatch(state, delta.topic, epoch, seq),
     };
   });
+  if (!applied || !onA2uiBlock) return;
+  const touchedId = extractTouchedBlockId(delta);
+  if (!touchedId) return;
+  const blk = store.getState().blocksById[touchedId];
+  if (blk && blk.kind === "a2ui") {
+    onA2uiBlock(blk);
+  }
 }
 
 export function clearTopicPending(

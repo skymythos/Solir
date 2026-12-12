@@ -38,6 +38,7 @@ const BLOCK_KIND_MAP: Readonly<Record<number, StreamBlockKind>> = {
   [PbBlockKind.APPROVAL]: "approval",
   [PbBlockKind.ARTIFACT]: "artifact",
   [PbBlockKind.NOTICE]: "notice",
+  [PbBlockKind.A2UI]: "a2ui",
 };
 
 const BLOCK_ROLE_MAP: Readonly<Record<number, StreamBlockRole>> = {
@@ -112,32 +113,30 @@ export function mapApprovalStatus(status: number): "pending" | "approved" | "rej
   return "pending";
 }
 
-function mapBlockDiffMeta(meta: NonNullable<PbStreamBlock["meta"]>) {
-  return {
-    command: meta.command || undefined,
-    durationMs: Number(meta.durationMs) || undefined,
-    filePath: meta.filePath || undefined,
-    added: meta.added || undefined,
-    deleted: meta.deleted || undefined,
-  };
-}
-
-function mapBlockMeta(meta: NonNullable<PbStreamBlock["meta"]>): NonNullable<StreamBlock["meta"]> {
-  return {
-    ...mapBlockDiffMeta(meta),
-    approvalId: meta.approvalId || undefined,
-    impactScope: meta.impactScope || undefined,
-    channel: meta.channel || undefined,
-    status: mapApprovalStatus(meta.status),
-    attachmentUri: meta.attachmentUri || undefined,
-    isError: meta.isError || undefined,
-    model: meta.model || undefined,
-  };
+function optMetaStr(v: string): string | undefined {
+  if (v) return v;
+  return undefined;
 }
 
 function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] | undefined {
   if (!meta) return undefined;
-  return mapBlockMeta(meta);
+  return {
+    command: optMetaStr(meta.command),
+    durationMs: Number(meta.durationMs) || undefined,
+    filePath: optMetaStr(meta.filePath),
+    added: meta.added || undefined,
+    deleted: meta.deleted || undefined,
+    approvalId: optMetaStr(meta.approvalId),
+    impactScope: optMetaStr(meta.impactScope),
+    channel: optMetaStr(meta.channel),
+    status: mapApprovalStatus(meta.status),
+    attachmentUri: optMetaStr(meta.attachmentUri),
+    isError: meta.isError || undefined,
+    model: optMetaStr(meta.model),
+    surfaceId: optMetaStr(meta.surfaceId),
+    catalogId: optMetaStr(meta.catalogId),
+    protocolVersion: optMetaStr(meta.protocolVersion),
+  };
 }
 
 export function mapStreamBlock(pb: PbStreamBlock): StreamBlock {

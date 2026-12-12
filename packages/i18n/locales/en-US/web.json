@@ -629,5 +629,14 @@
   "projectOverview.filesChanged": "{{count}} files",
   "projectOverview.modeDirect": "Direct",
   "projectOverview.modeWorktree": "Git Worktree",
-  "projectOverview.drawerDirectModeNote": "Runs directly in the project directory without creating a Git worktree or branch."
+  "projectOverview.drawerDirectModeNote": "Runs directly in the project directory without creating a Git worktree or branch.",
+  "a2ui.badge": "A2UI",
+  "a2ui.loading": "Loading interactive surface...",
+  "a2ui.invalidPayload": "Invalid A2UI surface payload",
+  "a2ui.unsupportedComponent": "Unsupported component",
+  "a2ui.submitting": "Submitting...",
+  "a2ui.submitted": "Submitted",
+  "a2ui.obscuredBlocked": "Sensitive input fields are blocked in A2UI (use Settings for secrets)",
+  "a2ui.emptySurface": "Empty A2UI surface",
+  "a2ui.modalClose": "Close"
 }

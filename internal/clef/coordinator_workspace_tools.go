@@ -98,7 +98,7 @@ func workspaceManagementToolsList() []piruntime.ToolDef {
 }
 
 func generalChatToolsList() []piruntime.ToolDef {
-	return workspaceManagementToolsList()
+	return append(workspaceManagementToolsList(), a2uiCoordinatorToolDef())
 }
 
 func isWorkspaceManagementTool(name string) bool {

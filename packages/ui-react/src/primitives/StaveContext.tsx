@@ -1,10 +1,21 @@
 // White-listed Stave React binding primitive (INV-02, INV-06, INV-07)
 // Uses React 19 useSyncExternalStore for atomic block-level subscriptions with zero useEffect.
-import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { I18nextProvider } from "react-i18next";
 import type { NativeComponentRegistry } from "@solir/native-spec";
 import type { StreamBlock } from "@solir/protocol";
-import type { IntentDispatcher, StaveObjectGraph, StaveState } from "@solir/stave";
+import type {
+  A2uiSurfaceViewState,
+  IntentDispatcher,
+  StaveObjectGraph,
+  StaveState,
+} from "@solir/stave";
 import { NativeRegistryProvider } from "./NativeComponentRegistry";
 
 const StaveContext = createContext<StaveObjectGraph | null>(null);
@@ -79,5 +90,18 @@ export function useBlock(blockId: string): StreamBlock | undefined {
     graph.subscribe,
     () => graph.getState().blocksById[blockId],
     () => graph.getState().blocksById[blockId]
+  );
+}
+
+export function useA2uiSurface(blockId: string): A2uiSurfaceViewState | undefined {
+  const graph = useStaveGraph();
+  const subscribe = useCallback(
+    (listener: () => void) => graph.subscribeA2uiSurface(blockId, listener),
+    [graph, blockId]
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => graph.getA2uiSurfaceSnapshot(blockId),
+    () => graph.getA2uiSurfaceSnapshot(blockId)
   );
 }

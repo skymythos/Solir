@@ -1,3 +1,4 @@
+import { parseA2uiSetDataValue, parseA2uiSubmitAction } from "./parseA2ui";
 import {
   parseProjectReadFile,
   parseProjectRefreshDiff,
@@ -238,6 +239,8 @@ const INTENT_PARSERS: Readonly<
   "project.loadArtifacts": parseProjectLoadArtifacts,
   "project.readArtifact": parseProjectReadArtifact,
   "project.deleteArtifact": parseProjectDeleteArtifact,
+  "a2ui.setDataValue": parseA2uiSetDataValue,
+  "a2ui.submitAction": parseA2uiSubmitAction,
   ...WORKSPACE_CATALOG_INTENT_PARSERS,
 };
 

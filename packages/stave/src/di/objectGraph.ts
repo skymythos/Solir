@@ -8,7 +8,10 @@ import {
   type I18nInstance,
 } from "@solir/i18n";
 import { HandleLRUCache } from "../cache/lru";
+import type { A2uiBlobReader, A2uiSurfaceViewState } from "../a2ui/types";
 import { ClefClient } from "../clef/client";
+import { createA2uiHandlers } from "../controllers/a2uiController";
+import { A2uiSurfaceHub } from "../controllers/a2uiSurfaceHub";
 import { createApprovalHandlers } from "../controllers/approvalController";
 import {
   createBrowserSlotController,
@@ -64,13 +67,17 @@ export interface StaveObjectGraph {
     sessionId: string,
     listener: (bytes: Uint8Array) => void
   ) => () => void;
+  readonly subscribeA2uiSurface: (blockId: string, listener: () => void) => () => void;
+  readonly getA2uiSurfaceSnapshot: (blockId: string) => A2uiSurfaceViewState | undefined;
   readonly applyEnvelope: (env: EventEnvelope) => void;
   readonly dispose: () => void;
 }
 
 function seedInitialBlocks(
   store: StaveStoreApi,
-  seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>
+  a2uiHub: A2uiSurfaceHub,
+  seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>,
+  readBlob?: A2uiBlobReader
 ): void {
   if (!seedBlocks) return;
   const blocksById: Record<string, StreamBlock> = {};
@@ -83,6 +90,7 @@ function seedInitialBlocks(
     blockIdsBySession[sessionId] = list.map((b) => {
       assertInv08StateSafety(b);
       blocksById[b.id] = b;
+      a2uiHub.ingestBlock(b, readBlob);
       return b.id;
     });
   }
@@ -108,6 +116,7 @@ function buildObjectGraphRegistry(
     ...createWorkspaceTabHandlers(ctx),
     ...createWorkspaceCatalogHandlers(ctx),
     ...createWorktreeHandlers(ctx),
+    ...createA2uiHandlers(ctx),
     ...ptyHandlers,
     ...browserHandlers,
   } as ParsedIntentRegistry;
@@ -145,7 +154,13 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   };
 
   const ptyHub = new PtyChunkHub();
-  const sync = new SyncCoordinator(store);
+  const a2uiHub = new A2uiSurfaceHub();
+  let clefRef: ClefClient | null = null;
+  const readA2uiBlob = (sessionId: string, sha256: string) => {
+    if (!clefRef) return Promise.reject(new Error("ClefClient unavailable"));
+    return clefRef.readBlob(sessionId, sha256);
+  };
+  const sync = new SyncCoordinator(store, (block) => a2uiHub.ingestBlock(block, readA2uiBlob));
   let syncContext: ControllerContext | null = null;
   const clef = new ClefClient(deps.native, {
     onSyncDelta: (delta) => {
@@ -155,9 +170,10 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     onSyncSnapshot: (snap) => sync.handleSyncSnapshot(snap),
     onPtyChunk: (chunk) => ptyHub.push(chunk.id, chunk.bytes),
   });
+  clefRef = clef;
   sync.attachClef(clef);
 
-  seedInitialBlocks(store, deps.seedBlocks);
+  seedInitialBlocks(store, a2uiHub, deps.seedBlocks, readA2uiBlob);
   const themePreference = parseThemePreference(deps.native.storage.getString("color-scheme"));
   const localePreference = parseLocalePreference(deps.native.storage.getString(LOCALE_STORAGE_KEY));
   const resolvedLocale = resolveLocale(localePreference);
@@ -168,6 +184,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     store,
     clef,
     sync,
+    a2uiHub,
     native: deps.native,
     i18n,
     showToast,
@@ -191,11 +208,21 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     getState: () => store.getState(),
     subscribe: store.subscribe,
     subscribePtyChunks: (sessionId, listener) => ptyHub.subscribe(sessionId, listener),
-    applyEnvelope: (env) => store.setState((s) => applyCausalEnvelope(s, env)),
+    subscribeA2uiSurface: (blockId, listener) => a2uiHub.subscribe(blockId, listener),
+    getA2uiSurfaceSnapshot: (blockId) => a2uiHub.getSnapshot(blockId),
+    applyEnvelope: (env) => {
+      store.setState((s) => applyCausalEnvelope(s, env));
+      if (!env.blockId) return;
+      const updated = store.getState().blocksById[env.blockId];
+      if (updated && updated.kind === "a2ui") {
+        a2uiHub.ingestBlock(updated, readA2uiBlob);
+      }
+    },
     dispose: () => {
       ptyController.dispose();
       browserController.dispose();
       ptyHub.dispose();
+      a2uiHub.dispose();
       clef.dispose();
       clearToastTimer();
       scheduler.disposeAll();

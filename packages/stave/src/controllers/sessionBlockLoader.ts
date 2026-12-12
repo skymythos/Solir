@@ -73,6 +73,11 @@ export async function loadSessionBlocksIfNeeded(
         assertInv08StateSafety(blk);
       }
       ctx.store.setState((s) => applyHydratedBlocks(s, sessionId, mapped, Number(res.latestSeq)));
+      for (const blk of mapped) {
+        if (blk.kind === "a2ui") {
+          ctx.a2uiHub.ingestBlock(blk, (sid, sha) => ctx.clef.readBlob(sid, sha));
+        }
+      }
     });
   } finally {
     ctx.store.setState((s) => ({

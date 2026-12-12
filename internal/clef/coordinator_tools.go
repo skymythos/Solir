@@ -107,7 +107,8 @@ func coordinatorToolsList() []piruntime.ToolDef {
 		},
 	}
 	base = append(base, projectKnowledgeToolsList()...)
-	return append(base, workspaceManagementToolsList()...)
+	base = append(base, workspaceManagementToolsList()...)
+	return append(base, a2uiCoordinatorToolDef())
 }
 
 func (g *Gateway) setSessionRunStatus(sessionID, status string) {
@@ -213,6 +214,9 @@ func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolNam
 	if isWorkspaceManagementTool(toolName) {
 		return authorizeWorkspaceScopedTool(sess, projectID, toolName)
 	}
+	if toolName == "ui_render_surface" {
+		return authorizeRenderSurfaceScope(sess, projectID)
+	}
 	if sess.GetProjectId() == "" || sess.GetProjectId() != projectID {
 		return fmt.Errorf("session %q does not belong to project %q", trimmedSID, projectID)
 	}
@@ -244,6 +248,19 @@ func authorizeWorkspaceScopedTool(sess *clefpb.Session, projectID, toolName stri
 	return fmt.Errorf("tool %q is not available in child thread sessions", toolName)
 }
 
+func authorizeRenderSurfaceScope(sess *clefpb.Session, projectID string) error {
+	if isGeneralChatSession(sess) {
+		if projectID != workspaceScopeProjectID {
+			return fmt.Errorf("general session %q must use workspace scope", sess.GetId())
+		}
+		return nil
+	}
+	if sess.GetProjectId() == "" || sess.GetProjectId() != projectID {
+		return fmt.Errorf("session %q does not belong to project %q", sess.GetId(), projectID)
+	}
+	return nil
+}
+
 func (g *Gateway) executeCoordinatorTool(
 	ctx context.Context,
 	projectID, parentSessionID, name string,
@@ -254,6 +271,9 @@ func (g *Gateway) executeCoordinatorTool(
 	}
 	if res, handled, err := g.executeWorkspaceManagementTool(ctx, projectID, name, rawInput); handled {
 		return res, err
+	}
+	if name == "ui_render_surface" {
+		return g.coordRenderA2uiSurface(parentSessionID, rawInput)
 	}
 	if projectID == "" || g.ProjectDir(projectID) == "" {
 		return piruntime.ToolResult{}, fmt.Errorf("unknown or unconfigured project %q", projectID)
@@ -283,6 +303,9 @@ func (g *Gateway) executeKnowledgeCoordinatorTool(
 		return res, true, err
 	case "project_artifact_write":
 		res, err := g.coordWriteProjectArtifact(projectID, parentSessionID, rawInput)
+		return res, true, err
+	case "ui_render_surface":
+		res, err := g.coordRenderA2uiSurface(parentSessionID, rawInput)
 		return res, true, err
 	default:
 		return piruntime.ToolResult{}, false, nil

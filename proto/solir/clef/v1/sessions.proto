@@ -15,6 +15,7 @@ enum StreamBlockKind {
   STREAM_BLOCK_KIND_APPROVAL = 5;
   STREAM_BLOCK_KIND_ARTIFACT = 6;
   STREAM_BLOCK_KIND_NOTICE = 7;
+  STREAM_BLOCK_KIND_A2UI = 8;
 }
 
 enum StreamBlockRole {
@@ -37,6 +38,9 @@ message StreamBlockMeta {
   string attachment_uri = 10;
   bool is_error = 11;
   string model = 12;
+  string surface_id = 13;
+  string catalog_id = 14;
+  string protocol_version = 15;
 }
 
 message StreamBlock {
@@ -182,4 +186,19 @@ message MergeSessionResponse {
   string target_branch = 3;
   string detail = 4;
   repeated string conflict_files = 5;
+}
+
+message SessionA2uiActionRequest {
+  string session_id = 1;
+  string block_id = 2;
+  string surface_id = 3;
+  string source_component_id = 4;
+  string action_name = 5;
+  string context_json = 6;
+  string idempotency_key = 7;
+}
+
+message SessionA2uiActionResponse {
+  string run_id = 1;
+  int64 user_event_seq = 2;
 }

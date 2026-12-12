@@ -5,11 +5,13 @@ import type {
   WorkspaceTabDescriptor,
 } from "@solir/protocol";
 import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
+import type { A2uiParsedOverrides } from "./a2uiTypes";
 import type { NonBlankString, NonEmptyTrimmedString } from "./parsePrimitives";
 import type { AppIntent, IntentByKind } from "./types";
 import type { WorkspaceCatalogParsedOverrides } from "./workspaceCatalogTypes";
 
-export type ParsedIntentOverrides = WorkspaceCatalogParsedOverrides & {
+export type ParsedIntentOverrides = A2uiParsedOverrides &
+  WorkspaceCatalogParsedOverrides & {
     readonly "session.create": {
       readonly kind: "session.create";
       readonly title: NonEmptyTrimmedString;

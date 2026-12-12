@@ -55,7 +55,9 @@ VARIABLES
   browserLastAuthorized,
   browserLastTargetAllowed,
   activeWorktrees,
-  worktreeMutationPeers
+  worktreeMutationPeers,
+  a2uiActionPeers,
+  a2uiActionSubmitted
 
 syncVars == <<
   epoch, serverSeq, clientEpoch, clientSeq, replayPending,
@@ -91,6 +93,10 @@ worktreeVars == <<
   activeWorktrees, worktreeMutationPeers
 >>
 
+a2uiVars == <<
+  a2uiActionPeers, a2uiActionSubmitted
+>>
+
 vars == <<
   epoch, serverSeq, clientEpoch, clientSeq, replayPending,
   sessionsCreated, persistedSessions,
@@ -101,7 +107,8 @@ vars == <<
   sandboxedPtyActive, hostShellActive, ptyMutationPeers,
   ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes,
   browserActionExecuted, browserLastAuthorized, browserLastTargetAllowed,
-  activeWorktrees, worktreeMutationPeers
+  activeWorktrees, worktreeMutationPeers,
+  a2uiActionPeers, a2uiActionSubmitted
 >>
 
 sandboxDomainActive ==
@@ -126,6 +133,9 @@ browserDomainActive ==
 worktreeDomainActive ==
   activeWorktrees /= {} \/ worktreeMutationPeers /= {}
 
+a2uiDomainActive ==
+  a2uiActionSubmitted \/ a2uiActionPeers /= {}
+
 ActiveControlDomains ==
   (IF sandboxDomainActive THEN 1 ELSE 0) +
   (IF secretDomainActive THEN 1 ELSE 0) +
@@ -133,7 +143,8 @@ ActiveControlDomains ==
   (IF approvalDomainActive THEN 1 ELSE 0) +
   (IF ptyDomainActive THEN 1 ELSE 0) +
   (IF browserDomainActive THEN 1 ELSE 0) +
-  (IF worktreeDomainActive THEN 1 ELSE 0)
+  (IF worktreeDomainActive THEN 1 ELSE 0) +
+  (IF a2uiDomainActive THEN 1 ELSE 0)
 
 CanActivateDomain(alreadyActive) ==
   alreadyActive \/ ActiveControlDomains < MaxActiveDomains
@@ -183,6 +194,8 @@ TypeOK ==
   /\ browserLastTargetAllowed \in BOOLEAN
   /\ activeWorktrees \subseteq AllWorktreeTargets
   /\ worktreeMutationPeers \subseteq PeerTiers
+  /\ a2uiActionPeers \subseteq PeerTiers
+  /\ a2uiActionSubmitted \in BOOLEAN
 
 Init ==
   /\ epoch = 1
@@ -223,6 +236,8 @@ Init ==
   /\ browserLastTargetAllowed = FALSE
   /\ activeWorktrees = {}
   /\ worktreeMutationPeers = {}
+  /\ a2uiActionPeers = {}
+  /\ a2uiActionSubmitted = FALSE
 
 ServerPublish(t) ==
   /\ t \in Topics
@@ -233,7 +248,7 @@ ServerPublish(t) ==
           /\ persistedSessions' = TRUE
      ELSE UNCHANGED <<sessionsCreated, persistedSessions>>
   /\ UNCHANGED <<epoch, clientEpoch, clientSeq, replayPending>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 DaemonRestart ==
   /\ epoch < MaxEpoch
@@ -248,7 +263,7 @@ DaemonRestart ==
   /\ browserLastAuthorized' = FALSE
   /\ browserLastTargetAllowed' = FALSE
   /\ UNCHANGED <<clientEpoch, clientSeq, replayPending, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, approvalVars, worktreeVars>>
+  /\ UNCHANGED <<sandboxVars, approvalVars, worktreeVars, a2uiVars>>
   /\ UNCHANGED <<maasConfigured, maasPeers, keychainSecrets, diskSecrets, clefRpcSecrets>>
   /\ UNCHANGED <<computerUseEnabled, computerUsePeers>>
   /\ UNCHANGED <<ptyMutationPeers, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
@@ -260,7 +275,7 @@ ClientApplyNextDelta(t) ==
   /\ clientSeq[t] < serverSeq[t]
   /\ clientSeq' = [clientSeq EXCEPT ![t] = @ + 1]
   /\ UNCHANGED <<epoch, serverSeq, clientEpoch, replayPending, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 ClientDetectForwardGap(t) ==
   /\ t \in Topics
@@ -269,7 +284,7 @@ ClientDetectForwardGap(t) ==
   /\ clientSeq[t] + 1 < serverSeq[t]
   /\ replayPending' = [replayPending EXCEPT ![t] = TRUE]
   /\ UNCHANGED <<epoch, serverSeq, clientEpoch, clientSeq, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 ClientSyncHelloReplay(t) ==
   /\ t \in Topics
@@ -281,7 +296,7 @@ ClientSyncHelloReplay(t) ==
      ELSE /\ UNCHANGED clientSeq
           /\ replayPending' = [replayPending EXCEPT ![t] = FALSE]
   /\ UNCHANGED <<epoch, serverSeq, clientEpoch, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 ClientSyncHelloSnapshot(t) ==
   /\ t \in Topics
@@ -290,7 +305,7 @@ ClientSyncHelloSnapshot(t) ==
   /\ clientSeq' = [clientSeq EXCEPT ![t] = serverSeq[t]]
   /\ replayPending' = [replayPending EXCEPT ![t] = FALSE]
   /\ UNCHANGED <<epoch, serverSeq, sessionsCreated, persistedSessions>>
-  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 GrantDiscovery(peer) ==
   /\ CanActivateDomain(sandboxDomainActive)
@@ -300,14 +315,14 @@ GrantDiscovery(peer) ==
   /\ discoveryGranted' = TRUE
   /\ discoveryPeers' = discoveryPeers \cup {peer}
   /\ UNCHANGED <<hostScanned, pathGrants, pathGrantPeers>>
-  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 RunHostScan ==
   /\ discoveryGranted = TRUE
   /\ hostScanned = FALSE
   /\ hostScanned' = TRUE
   /\ UNCHANGED <<discoveryGranted, discoveryPeers, pathGrants, pathGrantPeers>>
-  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 GrantExternalPath(peer, p) ==
   /\ CanActivateDomain(sandboxDomainActive)
@@ -319,7 +334,7 @@ GrantExternalPath(peer, p) ==
   /\ pathGrants' = pathGrants \cup {p}
   /\ pathGrantPeers' = pathGrantPeers \cup {peer}
   /\ UNCHANGED <<discoveryGranted, discoveryPeers, hostScanned>>
-  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 KeychainSetSecret(k) ==
   /\ CanActivateDomain(secretDomainActive)
@@ -327,13 +342,13 @@ KeychainSetSecret(k) ==
   /\ k \notin keychainSecrets
   /\ keychainSecrets' = keychainSecrets \cup {k}
   /\ UNCHANGED <<maasConfigured, maasPeers, ramSecrets, diskSecrets, clefRpcSecrets>>
-  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 StdinSecretsSync ==
   /\ keychainSecrets /= ramSecrets
   /\ ramSecrets' = keychainSecrets
   /\ UNCHANGED <<maasConfigured, maasPeers, keychainSecrets, diskSecrets, clefRpcSecrets>>
-  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 MutateMaaS(peer) ==
   /\ CanActivateDomain(secretDomainActive)
@@ -343,7 +358,7 @@ MutateMaaS(peer) ==
   /\ maasConfigured' = TRUE
   /\ maasPeers' = maasPeers \cup {peer}
   /\ UNCHANGED <<keychainSecrets, ramSecrets, diskSecrets, clefRpcSecrets>>
-  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 SetComputerUse(peer, enable) ==
   /\ CanActivateDomain(computerUseDomainActive)
@@ -355,14 +370,14 @@ SetComputerUse(peer, enable) ==
   /\ computerUsePeers' = computerUsePeers \cup {peer}
   /\ computerUseSessionActive' = IF enable THEN computerUseSessionActive ELSE FALSE
   /\ UNCHANGED <<computerUseHostActive>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 SyncComputerUseEndpoint ==
   /\ CanActivateDomain(computerUseDomainActive)
   /\ computerUseHostActive = FALSE
   /\ computerUseHostActive' = TRUE
   /\ UNCHANGED <<computerUseEnabled, computerUsePeers, computerUseSessionActive>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 ActivateComputerUseSession ==
   /\ computerUseEnabled = TRUE
@@ -370,7 +385,7 @@ ActivateComputerUseSession ==
   /\ computerUseSessionActive = FALSE
   /\ computerUseSessionActive' = TRUE
   /\ UNCHANGED <<computerUseEnabled, computerUsePeers, computerUseHostActive>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 RequestApproval ==
   /\ CanActivateDomain(approvalDomainActive)
@@ -381,14 +396,14 @@ RequestApproval ==
   /\ deviceSigned' = FALSE
   /\ daemonStamped' = FALSE
   /\ UNCHANGED <<nonceConsumed>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 DeviceSignApproval ==
   /\ runState = "waiting_approval"
   /\ deviceSigned = FALSE
   /\ deviceSigned' = TRUE
   /\ UNCHANGED <<runState, nonceIssued, nonceConsumed, daemonStamped>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 VerifyAndResume ==
   /\ runState = "waiting_approval"
@@ -398,14 +413,14 @@ VerifyAndResume ==
   /\ daemonStamped' = TRUE
   /\ runState' = "resumed"
   /\ UNCHANGED <<nonceIssued, deviceSigned>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 RejectInvalidApproval ==
   /\ runState = "waiting_approval"
   /\ deviceSigned = FALSE
   /\ runState' = "rejected"
   /\ UNCHANGED <<nonceIssued, nonceConsumed, deviceSigned, daemonStamped>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, ptyVars, browserVars, worktreeVars, a2uiVars>>
 
 SpawnSandboxedPTY(tier) ==
   /\ CanActivateDomain(ptyDomainActive)
@@ -415,7 +430,7 @@ SpawnSandboxedPTY(tier) ==
   /\ sandboxedPtyActive' = TRUE
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
   /\ UNCHANGED <<hostShellActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
 
 SpawnHostShell(tier) ==
   /\ CanActivateDomain(ptyDomainActive)
@@ -425,7 +440,7 @@ SpawnHostShell(tier) ==
   /\ hostShellActive' = TRUE
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
   /\ UNCHANGED <<sandboxedPtyActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
 
 WritePTYStdin(tier, lane) ==
   /\ tier \in PeerTiers
@@ -436,7 +451,7 @@ WritePTYStdin(tier, lane) ==
   /\ ptyStdinLanes' = ptyStdinLanes \cup {lane}
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
   /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
 
 ResizePTY(tier, lane) ==
   /\ tier \in PeerTiers
@@ -445,7 +460,7 @@ ResizePTY(tier, lane) ==
   /\ IF lane = "sandboxed" THEN sandboxedPtyActive = TRUE ELSE hostShellActive = TRUE
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
   /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
 
 KillPTY(tier, lane) ==
   /\ tier \in PeerTiers
@@ -460,7 +475,7 @@ KillPTY(tier, lane) ==
           /\ UNCHANGED sandboxedPtyActive
   /\ ptyMutationPeers' = ptyMutationPeers \cup {tier}
   /\ UNCHANGED <<ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
 
 AgentReadOrWritePTY(lane) ==
   /\ lane \in PtyLanes
@@ -469,14 +484,14 @@ AgentReadOrWritePTY(lane) ==
   /\ lane \notin agentPtyLanes
   /\ agentPtyLanes' = agentPtyLanes \cup {lane}
   /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, ptyMutationPeers, ptyStdinLanes, pairedListedPtyLanes>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
 
 PairedListPTYs ==
   /\ (sandboxedPtyActive \/ hostShellActive)
   /\ LET visible == IF sandboxedPtyActive THEN {"sandboxed"} ELSE {}
      IN /\ pairedListedPtyLanes' = pairedListedPtyLanes \cup visible
         /\ UNCHANGED <<sandboxedPtyActive, hostShellActive, ptyMutationPeers, ptyStdinLanes, agentPtyLanes>>
-        /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars>>
+        /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, browserVars, worktreeVars, a2uiVars>>
 
 AgentBrowserAction(authorized, targetAllowed) ==
   /\ CanActivateDomain(browserDomainActive)
@@ -488,7 +503,7 @@ AgentBrowserAction(authorized, targetAllowed) ==
   /\ browserActionExecuted' = TRUE
   /\ browserLastAuthorized' = authorized
   /\ browserLastTargetAllowed' = targetAllowed
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, worktreeVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, worktreeVars, a2uiVars>>
 
 WorktreeCreate(tier, targetPath) ==
   /\ CanActivateDomain(worktreeDomainActive)
@@ -500,7 +515,7 @@ WorktreeCreate(tier, targetPath) ==
   /\ targetPath \notin activeWorktrees
   /\ activeWorktrees' = activeWorktrees \cup {targetPath}
   /\ worktreeMutationPeers' = worktreeMutationPeers \cup {tier}
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, a2uiVars>>
 
 WorktreeDelete(tier) ==
   /\ tier \in PeerTiers
@@ -509,7 +524,15 @@ WorktreeDelete(tier) ==
   /\ \E p \in activeWorktrees :
        activeWorktrees' = activeWorktrees \ {p}
   /\ worktreeMutationPeers' = worktreeMutationPeers \cup {tier}
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, a2uiVars>>
+
+SubmitA2uiAction(peer) ==
+  /\ CanActivateDomain(a2uiDomainActive)
+  /\ peer \in PeerTiers
+  /\ a2uiActionSubmitted = FALSE
+  /\ a2uiActionSubmitted' = TRUE
+  /\ a2uiActionPeers' = a2uiActionPeers \cup {peer}
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars>>
 
 Quiescent ==
   /\ \A t \in Topics :
@@ -546,6 +569,7 @@ Next ==
   \/ \E auth \in BOOLEAN, targetOk \in BOOLEAN : AgentBrowserAction(auth, targetOk)
   \/ \E tier \in PeerTiers, p \in AllWorktreeTargets : WorktreeCreate(tier, p)
   \/ \E tier \in PeerTiers : WorktreeDelete(tier)
+  \/ \E peer \in PeerTiers : SubmitA2uiAction(peer)
   \/ Quiescent
 
 Fairness ==
