@@ -3,8 +3,10 @@ import type {
   BrowserBridgeResponse,
   BrowserViewEvent,
 } from "./browserContract";
+import { DESKTOP_DELIGHT_IPC_CHANNELS, type DesktopDelightBridge } from "./desktopDelightContract";
 
 export * from "./browserContract";
+export * from "./desktopDelightContract";
 
 export const SOLIR_IPC_CHANNELS = {
   NATIVE_INVOKE: "solir:native:invoke",
@@ -19,6 +21,7 @@ export const SOLIR_IPC_CHANNELS = {
   GLASS_HAS_NATIVE: "solir:glass:has-native",
   GLASS_SET_REGIONS: "solir:glass:set-regions",
   QUIT_GUARD_SET_ACTIVE_WORK: "solir:quit-guard:set-active-work",
+  ...DESKTOP_DELIGHT_IPC_CHANNELS,
 } as const;
 
 export type ElectronHostPlatform = "macos" | "windows" | "linux";
@@ -57,6 +60,7 @@ export type HostMenuAction =
   | "cycle-layout"
   | "reopen-closed-tab"
   | "open-review"
+  | "open-approvals"
   | "mode-chat"
   | "mode-code"
   | "open-settings"
@@ -69,7 +73,9 @@ export type HostSurfaceEvent =
       readonly themeSource: "system" | "light" | "dark";
     }
   | { readonly type: "accentColor"; readonly accentColorHex: string }
-  | { readonly type: "menuAction"; readonly action: HostMenuAction };
+  | { readonly type: "menuAction"; readonly action: HostMenuAction }
+  | { readonly type: "detachedTabClosed"; readonly tabId: string }
+  | { readonly type: "overlayPromptSubmit"; readonly prompt: string };
 
 export interface NativeContextMenuItem {
   readonly id: string;
@@ -107,4 +113,5 @@ export interface SolirElectronBridge {
     setRegions(regions: readonly GlassRegionRect[]): void;
   };
   readonly reportActiveWork?: (activeRuns: number, activePtys: number) => void;
+  readonly desktopDelight?: DesktopDelightBridge;
 }

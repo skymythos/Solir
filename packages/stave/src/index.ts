@@ -18,6 +18,11 @@ export * from "./state/store";
 export * from "./state/sessionOverview";
 export { deriveSessionContextUsage, resolveContextWindowLimit } from "./state/contextUsage";
 export { isSessionCliLocked, resolveModelEffortLevels } from "./controllers/cliSelection";
+export {
+  applyDictationDictionary,
+  formatAppshotDraftSeed,
+  formatUnifiedAnnotationsPrompt,
+} from "./controllers/delightController";
 export type { PtyBinaryBridge, PtyChunkEvent } from "./controllers/ptyChunkHub";
 export type { BrowserSlotBridge } from "./controllers/browserSlotController";
 export * from "./intents";

@@ -27,6 +27,7 @@ Keep this table synchronized whenever state machines move or split.
 | `PTYWriteStdinGuarded` / `agent_pty_write_requires_policy_gate` | `internal/sandbox/pty_stdin_guard.go`, `internal/sandbox/pty_manager.go` | Allowing an agent to write raw bytes into a sandboxed PTY without passing `WriteStdinPolicyFunc`, or exposing `PTY_PROFILE_HOST_SHELL` to agent writes. |
 | `DAGDependenciesAndGatesEnforced` / `dag_dispatch_blocked_by_unmet_deps_or_gate` | `internal/clef/orchestration_dag.go`, `internal/clef/handlers_orchestration.go`, `internal/clef/trust_policy.go` | Dispatching a DAG task whose upstream dependencies are incomplete, whose DecisionGate is unresolved/rejected, or whose worktree base commit has drifted without explicit override. |
 | `paired_device_cannot_mutate_extensibility` | `internal/clef/trust_policy.go`, `internal/clef/handlers_extensibility.go`, `internal/hooks/`, `internal/plugins/`, `internal/localenv/importer.go` | Allowing a remote `iroh-p2p` (`TrustPairedDevice`) peer to invoke hook reload/test, plugin install/update/toggle/remove, or Claude/Codex config import preview/apply. |
+| `paired_device_cannot_mutate_remote_ssh` | `internal/clef/trust_policy.go`, `internal/clef/handlers_remote.go`, `internal/remote/ssh_manager.go` | Allowing a remote `iroh-p2p` (`TrustPairedDevice`) peer to create, modify, delete, connect, or disconnect Direct SSH Remote `solird` host tunnels. |
 
 ## 2. Cross-Surface i18n OTA & Orthogonal Clocks (`formal/i18n/SolirI18nOta.tla`, `formal/i18n/SolirI18nProofs.lean`)
 

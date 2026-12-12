@@ -1,4 +1,6 @@
 import {
+  AttentionAckRequestSchema,
+  AttentionAckResponseSchema,
   ClefOp,
   SessionSteerRequestSchema,
   SessionSteerResponseSchema,
@@ -118,6 +120,40 @@ async function deliverNotesViaChat(
   ctx.showToast(`Delivered ${formatNoteCountLabel(noteCount)}`);
 }
 
+function handleAttentionAck(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"attention.ackSession">
+): void {
+  ctx.store.setState((s) => {
+    const nextUnread = clearUnreadEntry(s.unreadBySession, intent.sessionId);
+    if (nextUnread === s.unreadBySession) return s;
+    return { unreadBySession: nextUnread };
+  });
+  void ctx.clef
+    .call({
+      op: ClefOp.ATTENTION_ACK,
+      reqSchema: AttentionAckRequestSchema,
+      reqInit: { sessionId: intent.sessionId, sourceDeviceId: "" },
+      resSchema: AttentionAckResponseSchema,
+    })
+    .then((res) => {
+      const dismissedAt = Number(res.dismissedAtUnixMs);
+      const targetSessionId = res.sessionId || intent.sessionId;
+      if (!targetSessionId || dismissedAt <= 0) return;
+      ctx.store.setState((s) => {
+        const prevAt = s.dismissedAttentionAtMs[targetSessionId] ?? 0;
+        if (dismissedAt <= prevAt) return s;
+        return {
+          dismissedAttentionAtMs: {
+            ...s.dismissedAttentionAtMs,
+            [targetSessionId]: dismissedAt,
+          },
+        };
+      });
+    })
+    .catch(() => null);
+}
+
 export function createOrchestrationReviewHandlers(
   ctx: ControllerContext,
   chatHandlers: ChatHandlers
@@ -185,12 +221,6 @@ export function createOrchestrationReviewHandlers(
     "worktree.dismissRecoveryNotice": () => {
       ctx.store.setState({ worktreeRecoveryNotice: null });
     },
-    "attention.ackSession": (intent) => {
-      ctx.store.setState((s) => {
-        const nextUnread = clearUnreadEntry(s.unreadBySession, intent.sessionId);
-        if (nextUnread === s.unreadBySession) return s;
-        return { unreadBySession: nextUnread };
-      });
-    },
+    "attention.ackSession": (intent) => handleAttentionAck(ctx, intent),
   };
 }

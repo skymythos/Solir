@@ -24,10 +24,19 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use x25519_dalek::{PublicKey as X25519Public, StaticSecret as X25519Secret};
 
+pub mod wire_codec;
+
+pub use wire_codec::{
+    compress_clef_frame, decompress_clef_frame, WireCompressionCodec, MAX_DECOMPRESSED_BYTES,
+    MAX_EXPANSION_RATIO,
+};
+
 uniffi::setup_scaffolding!();
 
 const KV_TABLE: TableDefinition<&str, &str> = TableDefinition::new("solir_kv");
 const HANDLE_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("solir_handles");
+const ATTENTION_TABLE: TableDefinition<&str, u64> =
+    TableDefinition::new("solir_attention_dismissals");
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -38,6 +47,8 @@ pub enum NativeModuleError {
     Crypto { message: String },
     #[error("invalid relay url: {message}")]
     InvalidRelayUrl { message: String },
+    #[error("wire limit exceeded: {message}")]
+    WireLimitExceeded { message: String },
     #[error("lock poisoned")]
     LockPoisoned,
 }
@@ -313,6 +324,11 @@ impl RedbL2Store {
                 .map_err(|e| NativeModuleError::Storage {
                     message: e.to_string(),
                 })?;
+            let _ = txn
+                .open_table(ATTENTION_TABLE)
+                .map_err(|e| NativeModuleError::Storage {
+                    message: e.to_string(),
+                })?;
         }
         txn.commit().map_err(|e| NativeModuleError::Storage {
             message: e.to_string(),
@@ -437,6 +453,82 @@ impl RedbL2Store {
         })?;
         Ok(existed)
     }
+
+    pub fn ack_session_attention(
+        &self,
+        session_id: &str,
+        dismissed_at_unix_ms: u64,
+    ) -> Result<bool, NativeModuleError> {
+        let trimmed = session_id.trim();
+        if trimmed.is_empty() {
+            return Err(NativeModuleError::Storage {
+                message: "session_id must not be empty".into(),
+            });
+        }
+        let txn = self.db.begin_write().map_err(|e| NativeModuleError::Storage {
+            message: e.to_string(),
+        })?;
+        let advanced = {
+            let mut table = txn
+                .open_table(ATTENTION_TABLE)
+                .map_err(|e| NativeModuleError::Storage {
+                    message: e.to_string(),
+                })?;
+            let previous = table
+                .get(trimmed)
+                .map_err(|e| NativeModuleError::Storage {
+                    message: e.to_string(),
+                })?
+                .map(|guard| guard.value());
+            match previous {
+                Some(current) if dismissed_at_unix_ms <= current => false,
+                _ => {
+                    table
+                        .insert(trimmed, dismissed_at_unix_ms)
+                        .map_err(|e| NativeModuleError::Storage {
+                            message: e.to_string(),
+                        })?;
+                    true
+                }
+            }
+        };
+        if !advanced {
+            return Ok(false);
+        }
+        txn.commit().map_err(|e| NativeModuleError::Storage {
+            message: e.to_string(),
+        })?;
+        Ok(true)
+    }
+
+    pub fn is_session_attention_dismissed(
+        &self,
+        session_id: &str,
+        notification_unix_ms: u64,
+    ) -> Result<bool, NativeModuleError> {
+        let trimmed = session_id.trim();
+        if trimmed.is_empty() {
+            return Ok(false);
+        }
+        let txn = self.db.begin_read().map_err(|e| NativeModuleError::Storage {
+            message: e.to_string(),
+        })?;
+        let table = txn
+            .open_table(ATTENTION_TABLE)
+            .map_err(|e| NativeModuleError::Storage {
+                message: e.to_string(),
+            })?;
+        let dismissed_at = table
+            .get(trimmed)
+            .map_err(|e| NativeModuleError::Storage {
+                message: e.to_string(),
+            })?
+            .map(|guard| guard.value());
+        match dismissed_at {
+            Some(ts) => Ok(ts >= notification_unix_ms),
+            None => Ok(false),
+        }
+    }
 }
 
 /// Content-addressed in-memory handle cache (fast L1 fallback / test store).
@@ -526,6 +618,28 @@ impl SolirNativeCore {
             .lock()
             .map_err(|_| NativeModuleError::LockPoisoned)?
             .remove_string(&key)
+    }
+
+    pub fn ack_session_attention(
+        &self,
+        session_id: String,
+        dismissed_at_unix_ms: u64,
+    ) -> Result<bool, NativeModuleError> {
+        self.store
+            .lock()
+            .map_err(|_| NativeModuleError::LockPoisoned)?
+            .ack_session_attention(&session_id, dismissed_at_unix_ms)
+    }
+
+    pub fn is_session_attention_dismissed(
+        &self,
+        session_id: String,
+        notification_unix_ms: u64,
+    ) -> Result<bool, NativeModuleError> {
+        self.store
+            .lock()
+            .map_err(|_| NativeModuleError::LockPoisoned)?
+            .is_session_attention_dismissed(&session_id, notification_unix_ms)
     }
 
     pub fn pairing_ticket(&self) -> SolirPairingTicket {
@@ -673,5 +787,70 @@ mod tests {
         assert_eq!(store.get("solir://attachments/s1/abc"), Some(&[1, 2, 3, 4][..]));
         assert!(store.evict("solir://attachments/s1/abc"));
         assert_eq!(store.get("solir://attachments/s1/abc"), None);
+    }
+
+    #[test]
+    fn redb_monotonic_attention_dismissals_persist_across_reopen() {
+        let db_path = std::env::temp_dir().join(format!(
+            "solir-attention-dismissal-{}.redb",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&db_path);
+
+        {
+            let core = SolirNativeCore::open(
+                db_path.to_string_lossy().into_owned(),
+                "solir-mobile-companion".into(),
+                None,
+            )
+            .expect("open redb core");
+            assert!(!core
+                .is_session_attention_dismissed("sess-alpha".into(), 1000)
+                .unwrap());
+            assert!(core
+                .ack_session_attention("sess-alpha".into(), 2000)
+                .unwrap());
+            assert!(!core
+                .ack_session_attention("sess-alpha".into(), 1500)
+                .unwrap());
+            assert!(!core
+                .ack_session_attention("sess-alpha".into(), 2000)
+                .unwrap());
+            assert!(core
+                .is_session_attention_dismissed("sess-alpha".into(), 1999)
+                .unwrap());
+            assert!(core
+                .is_session_attention_dismissed("sess-alpha".into(), 2000)
+                .unwrap());
+            assert!(!core
+                .is_session_attention_dismissed("sess-alpha".into(), 2001)
+                .unwrap());
+        }
+
+        {
+            let reopened = SolirNativeCore::open(
+                db_path.to_string_lossy().into_owned(),
+                "solir-mobile-companion".into(),
+                None,
+            )
+            .expect("reopen redb core");
+            assert!(reopened
+                .is_session_attention_dismissed("sess-alpha".into(), 2000)
+                .unwrap());
+            assert!(!reopened
+                .is_session_attention_dismissed("sess-alpha".into(), 2001)
+                .unwrap());
+            assert!(!reopened
+                .ack_session_attention("sess-alpha".into(), 1800)
+                .unwrap());
+            assert!(reopened
+                .ack_session_attention("sess-alpha".into(), 3000)
+                .unwrap());
+            assert!(reopened
+                .is_session_attention_dismissed("sess-alpha".into(), 2500)
+                .unwrap());
+        }
+
+        let _ = std::fs::remove_file(&db_path);
     }
 }

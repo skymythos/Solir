@@ -28,6 +28,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/remote"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
@@ -98,6 +99,7 @@ type Gateway struct {
 	hooksEngine   *hooks.Engine
 	autoScheduler *automations.Scheduler
 	pluginsReg    *plugins.Registry
+	sshManager    *remote.Manager
 	scrubber      *SecretScrubber
 	secrets     *RuntimeSecretStore
 	idem        *IdempotencyStore
@@ -233,6 +235,10 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		g.closeStageASubsystems()
 		return nil, err
 	}
+	if err := g.initStageDSubsystems(); err != nil {
+		g.closeStageASubsystems()
+		return nil, err
+	}
 	proxy, err := sandbox.StartNetworkProxy(cfg.Policy, g.handleDomainElevation)
 	if err != nil {
 		g.closeStageASubsystems()
@@ -276,6 +282,11 @@ func (g *Gateway) Close() error {
 	}
 	if g.cfg.Loop != nil {
 		g.cfg.Loop.Close()
+	}
+	if g.sshManager != nil {
+		if err := g.sshManager.Close(); err != nil {
+			slog.Debug("ssh manager close error", "err", err)
+		}
 	}
 	g.closeStageASubsystems()
 	g.asyncWG.Wait()

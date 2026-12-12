@@ -8,6 +8,7 @@ import type { ExtensibilityAppIntent } from "./extensibilityTypes";
 import type { MaasAppIntent } from "./maasTypes";
 import type { OrchestrationAppIntent } from "./orchestrationTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
+import type { RemoteAppIntent } from "./remoteTypes";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
@@ -236,7 +237,8 @@ export type AppIntent =
   | WorkspaceCatalogAppIntent
   | ConnectorAppIntent
   | OrchestrationAppIntent
-  | ExtensibilityAppIntent;
+  | ExtensibilityAppIntent
+  | RemoteAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

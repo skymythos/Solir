@@ -68,6 +68,12 @@ inductive ClefOp where
   | pluginsRemove
   | configImportPreview
   | configImportApply
+  | remoteSshList
+  | remoteSshUpsert
+  | remoteSshDelete
+  | remoteSshConnect
+  | remoteSshDisconnect
+  | attentionAck
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -136,6 +142,12 @@ def opTrustTier : ClefOp → OpTrustTier
   | .pluginsRemove            => .trustLocalHostOnly
   | .configImportPreview      => .trustLocalHostOnly
   | .configImportApply        => .trustLocalHostOnly
+  | .remoteSshList            => .trustPairedDevice
+  | .remoteSshUpsert          => .trustLocalHostOnly
+  | .remoteSshDelete          => .trustLocalHostOnly
+  | .remoteSshConnect         => .trustLocalHostOnly
+  | .remoteSshDisconnect      => .trustLocalHostOnly
+  | .attentionAck             => .trustPairedDevice
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -1168,5 +1180,18 @@ theorem paired_device_cannot_mutate_extensibility
     (hExt : isExtensibilityMutationOp op = true) :
     authorizeOp .pairedP2P op = false := by
   cases op <;> simp [isExtensibilityMutationOp, authorizeOp, opTrustTier] at hExt ⊢
+
+def isRemoteSshMutationOp : ClefOp → Bool
+  | .remoteSshUpsert     => true
+  | .remoteSshDelete     => true
+  | .remoteSshConnect    => true
+  | .remoteSshDisconnect => true
+  | _                    => false
+
+theorem paired_device_cannot_mutate_remote_ssh
+    (op : ClefOp)
+    (hSsh : isRemoteSshMutationOp op = true) :
+    authorizeOp .pairedP2P op = false := by
+  cases op <;> simp [isRemoteSshMutationOp, authorizeOp, opTrustTier] at hSsh ⊢
 
 end SolirClef

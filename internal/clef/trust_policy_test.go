@@ -138,6 +138,10 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		clefpb.ClefOp_CLEF_OP_PLUGINS_REMOVE,
 		clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW,
 		clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY,
+		clefpb.ClefOp_CLEF_OP_REMOTE_SSH_UPSERT,
+		clefpb.ClefOp_CLEF_OP_REMOTE_SSH_DELETE,
+		clefpb.ClefOp_CLEF_OP_REMOTE_SSH_CONNECT,
+		clefpb.ClefOp_CLEF_OP_REMOTE_SSH_DISCONNECT,
 	} {
 		if code, _, _, ok := AuthorizeOp(mobilePeer, localOnlyOp); ok || code != clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED {
 			t.Fatalf("expected paired mobile to be denied on %s, got ok=%v code=%v", localOnlyOp.String(), ok, code)
