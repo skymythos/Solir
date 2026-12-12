@@ -142,6 +142,28 @@ function AutomationCard({
   );
 }
 
+function AutomationCreateButtons({
+  onCreate,
+  onCreateViaChat,
+}: {
+  readonly onCreate: () => void;
+  readonly onCreateViaChat: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={onCreateViaChat}>
+        <Sparkles className="size-3.5 text-primary" />
+        <span>{t("automation.createViaChat")}</span>
+      </Button>
+      <Button size="sm" onClick={onCreate}>
+        <Plus className="size-3.5" />
+        <span>{t("automation.createButton")}</span>
+      </Button>
+    </>
+  );
+}
+
 function AutomationBody({
   automations,
   projects,
@@ -161,14 +183,7 @@ function AutomationBody({
         <div className="text-sm font-medium text-foreground">{t("automation.emptyTitle")}</div>
         <p className="mt-1 text-xs text-muted-foreground">{t("automation.emptyDesc")}</p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <Button size="sm" variant="outline" onClick={onCreateViaChat}>
-            <Sparkles className="size-3.5 text-primary" />
-            <span>{t("automation.createViaChat")}</span>
-          </Button>
-          <Button size="sm" onClick={onCreate}>
-            <Plus className="size-3.5" />
-            <span>{t("automation.createButton")}</span>
-          </Button>
+          <AutomationCreateButtons onCreate={onCreate} onCreateViaChat={onCreateViaChat} />
         </div>
       </div>
     );
@@ -187,6 +202,7 @@ export function AutomationSubView() {
   const automations = useSlice((s) => s.automations);
   const projects = useSlice((s) => s.projects);
   const { t } = useI18n();
+  const hasAutomations = automations.length > 0;
 
   const openCreate = () => {
     void dispatch({ kind: "ui.setAutomationEditor", open: true });
@@ -209,14 +225,9 @@ export function AutomationSubView() {
             <p className="text-xs text-muted-foreground">{t("automation.subtitle")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={createViaChat}>
-              <Sparkles className="size-3.5 text-primary" />
-              <span>{t("automation.createViaChat")}</span>
-            </Button>
-            <Button size="sm" onClick={openCreate}>
-              <Plus className="size-3.5" />
-              <span>{t("automation.createButton")}</span>
-            </Button>
+            {hasAutomations && (
+              <AutomationCreateButtons onCreate={openCreate} onCreateViaChat={createViaChat} />
+            )}
             <Button
               size="sm"
               variant="ghost"
