@@ -1,15 +1,38 @@
 import { useState } from "react";
 import { Pencil, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import type { MaasProviderSummary } from "@solir/protocol";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslateFn } from "../../i18n";
+import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/primitives";
 import { ConnectorBadgeIcon } from "./MaasConnectorPresets";
 import { MaasGatewayForm } from "./MaasGatewayForm";
 
-function ProviderCardActions(props: {
+function resolveSyncLabel(syncing: boolean, t: TranslateFn): string {
+  if (syncing) return t("maas.loadingSync");
+  return t("maas.syncBtn");
+}
+
+function resolveSpinClass(spinning: boolean): string {
+  if (spinning) return "mr-1 size-3 animate-spin";
+  return "mr-1 size-3";
+}
+
+function resolveProviderRowClass(selected: boolean): string {
+  if (selected) {
+    return "flex flex-wrap items-center justify-between gap-2 bg-foreground/[0.045] px-4 py-3";
+  }
+  return "flex flex-wrap items-center justify-between gap-2 px-4 py-3";
+}
+
+function formatEndpointLine(provider: MaasProviderSummary): string {
+  const root = provider.rootUrl ?? provider.baseUrl;
+  if (provider.maskedApiKey) return `${root} · ${provider.maskedApiKey}`;
+  return root;
+}
+
+function ProviderRowActions(props: {
   readonly providerId: string;
   readonly enabled: boolean;
   readonly onEdit: () => void;
@@ -25,57 +48,52 @@ function ProviderCardActions(props: {
 
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-      <label className="mr-1 flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
-        <Switch
-          aria-label={t("maas.enableLabel")}
-          checked={enabled}
-          disabled={isBusy}
-          onCheckedChange={(checked) =>
-            void dispatch({
-              kind: "maas.setProviderEnabled",
-              providerId,
-              enabled: checked,
-            })
-          }
-        />
-        <span className={enabled ? "font-medium text-foreground" : undefined}>
-          {enabled ? t("maas.enabledBadge") : t("maas.disabledBadge")}
-        </span>
-      </label>
+      <Switch
+        aria-label={t("maas.enableLabel")}
+        checked={enabled}
+        disabled={isBusy}
+        onCheckedChange={(checked) =>
+          void dispatch({
+            kind: "maas.setProviderEnabled",
+            providerId,
+            enabled: checked,
+          })
+        }
+      />
       <Button
         type="button"
-        variant="outline"
+        variant="ghost"
         size="sm"
-        className="h-7 px-2 text-[11px]"
+        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
         disabled={isBusy}
         onClick={() => void dispatch({ kind: "maas.syncProvider", providerId })}
       >
-        <RefreshCw className={isSyncing ? "mr-1 size-3 animate-spin" : "mr-1 size-3"} />
-        {isSyncing ? t("maas.loadingSync") : t("maas.syncBtn")}
+        <RefreshCw className={resolveSpinClass(isSyncing)} />
+        {resolveSyncLabel(isSyncing, t)}
       </Button>
       <Button
         type="button"
-        variant="outline"
+        variant="ghost"
         size="sm"
-        className="h-7 px-2 text-[11px]"
+        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
         disabled={isBusy}
         onClick={() =>
           void dispatch({ kind: "maas.syncProvider", providerId, resetAssignments: true })
         }
       >
-        <RotateCcw className={isResetting ? "mr-1 size-3 animate-spin" : "mr-1 size-3"} />
+        <RotateCcw className={resolveSpinClass(isResetting)} />
         {t("maas.resetAutoBtn")}
       </Button>
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        className="h-7 px-2 text-[11px]"
+        className="h-7 px-2 text-muted-foreground hover:text-foreground"
         aria-label={t("maas.editBtn")}
         disabled={isBusy}
         onClick={onEdit}
       >
-        <Pencil className="size-3" />
+        <Pencil className="size-3.5" />
       </Button>
       <Button
         type="button"
@@ -92,7 +110,7 @@ function ProviderCardActions(props: {
   );
 }
 
-function ProviderCard(props: {
+function ProviderRow(props: {
   readonly provider: MaasProviderSummary;
   readonly selected: boolean;
   readonly onSelect: () => void;
@@ -102,39 +120,30 @@ function ProviderCard(props: {
   const { provider, selected, onSelect, onEdit } = props;
 
   return (
-    <div
-      className={
-        selected
-          ? "flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/50 bg-primary/5 px-3.5 py-2.5"
-          : "flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5"
-      }
-    >
+    <div className={cn(resolveProviderRowClass(selected))}>
       <button type="button" onClick={onSelect} className="min-w-0 flex-1 cursor-pointer text-left">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <ConnectorBadgeIcon
             type={provider.connectorType}
             rootUrl={provider.rootUrl}
             detectedKind={provider.detectedKind}
           />
-          <span className="truncate text-xs font-semibold text-foreground">{provider.name}</span>
-          <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-            {(provider.detectedKind ?? provider.gatewayKind).toUpperCase()}
-          </Badge>
-          <span className="text-[11px] text-muted-foreground">
-            {provider.models.length} {t("maas.modelsCount")}
+          <span className="truncate text-[13px] font-medium text-foreground">{provider.name}</span>
+          <span className="text-xs text-muted-foreground">
+            {`${provider.models.length} ${t("maas.modelsCount")}`}
           </span>
         </div>
         <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-          {provider.rootUrl} {provider.maskedApiKey ? `· ${provider.maskedApiKey}` : ""}
+          {formatEndpointLine(provider)}
         </div>
-        {provider.lastSyncError ? (
+        {provider.lastSyncError && (
           <div className="mt-0.5 truncate text-[11px] text-destructive">
             {provider.lastSyncError}
           </div>
-        ) : null}
+        )}
       </button>
 
-      <ProviderCardActions providerId={provider.id} enabled={provider.enabled} onEdit={onEdit} />
+      <ProviderRowActions providerId={provider.id} enabled={provider.enabled} onEdit={onEdit} />
     </div>
   );
 }
@@ -156,14 +165,13 @@ export function MaasGatewayPanel(props: {
         onCancelEdit={() => setEditing(null)}
       />
 
-      {providers.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border bg-card/60 p-4 text-center text-xs text-muted-foreground">
-          {t("maas.emptyProviders")}
-        </p>
-      ) : (
-        <div className="space-y-2">
+      {providers.length === 0 && (
+        <p className="px-1 text-xs text-muted-foreground">{t("maas.emptyProviders")}</p>
+      )}
+      {providers.length > 0 && (
+        <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
           {providers.map((p) => (
-            <ProviderCard
+            <ProviderRow
               key={p.id}
               provider={p}
               selected={selectedId === p.id}

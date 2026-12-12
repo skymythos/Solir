@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Cloud, Plus, RefreshCw, Unlink } from "lucide-react";
+import { Check, Plus, RefreshCw, Unlink } from "lucide-react";
 import type { ConnectorClusterProfileSummary, ConnectorConnectionStateName } from "@solir/protocol";
 import { activeConnectorCluster } from "@solir/stave";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -41,45 +41,46 @@ function PairClusterCard() {
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-      <div className="flex items-start gap-2.5">
-        <Cloud className="mt-0.5 size-4 shrink-0 text-primary" />
-        <div className="space-y-0.5">
-          <h2 className="text-sm font-semibold text-foreground">{t("settings.tabConnector")}</h2>
-          <p className="text-xs text-muted-foreground">{t("connector.unpairedHint")}</p>
-        </div>
+    <div className="space-y-4">
+      <div className="space-y-1">
+        <h2 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+          {t("settings.tabConnector")}
+        </h2>
+        <p className="text-[13px] text-muted-foreground">{t("connector.unpairedHint")}</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <Input
-          value={endpointUrl}
-          onChange={(e) => setEndpointUrl(e.target.value)}
-          placeholder={t("connector.endpointPlaceholder")}
-          aria-label={t("connector.endpointLabel")}
-        />
-        <Input
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          placeholder={t("connector.clusterNamePlaceholder")}
-          aria-label={t("connector.clusterNameLabel")}
-        />
-        <Input
-          value={pairingCode}
-          onChange={(e) => setPairingCode(e.target.value)}
-          placeholder={t("connector.pairingCodePlaceholder")}
-          aria-label={t("connector.pairingCodeLabel")}
-        />
-      </div>
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy || !endpointUrl.trim() || !pairingCode.trim()}
-          onClick={handlePair}
-        >
-          <Plus className="mr-1.5 size-3.5" />
-          {pairButtonText}
-        </Button>
+      <div className="space-y-3 rounded-2xl border border-border/75 bg-card/85 p-4">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <Input
+            value={endpointUrl}
+            onChange={(e) => setEndpointUrl(e.target.value)}
+            placeholder={t("connector.endpointPlaceholder")}
+            aria-label={t("connector.endpointLabel")}
+          />
+          <Input
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder={t("connector.clusterNamePlaceholder")}
+            aria-label={t("connector.clusterNameLabel")}
+          />
+          <Input
+            value={pairingCode}
+            onChange={(e) => setPairingCode(e.target.value)}
+            placeholder={t("connector.pairingCodePlaceholder")}
+            aria-label={t("connector.pairingCodeLabel")}
+          />
+        </div>
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || !endpointUrl.trim() || !pairingCode.trim()}
+            onClick={handlePair}
+          >
+            <Plus className="mr-1.5 size-3.5" />
+            {pairButtonText}
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -96,18 +97,20 @@ function ClusterProfilesListCard({
   const { t } = useI18n();
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-border bg-card p-4">
+    <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
       {profiles.map((prof) => {
         const isActive = prof.clusterId === activeClusterId;
         return (
           <div
             key={prof.clusterId}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 px-3 py-2.5"
+            className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="truncate text-xs font-semibold text-foreground">{prof.label}</span>
-                <span className="rounded-full bg-secondary px-2 py-0.5 text-[10.5px] text-foreground">
+                <span className="truncate text-[13px] font-medium text-foreground">
+                  {prof.label}
+                </span>
+                <span className="text-xs text-muted-foreground">
                   {t(SETTINGS_STATE_KEY[prof.state])}
                 </span>
               </div>
@@ -119,7 +122,7 @@ function ClusterProfilesListCard({
               {!isActive && (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                   onClick={() =>
                     void dispatch({
@@ -134,7 +137,7 @@ function ClusterProfilesListCard({
               )}
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 onClick={() =>
                   void dispatch({
@@ -148,7 +151,7 @@ function ClusterProfilesListCard({
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 onClick={() =>
                   void dispatch({ kind: "connector.unpair", clusterId: prof.clusterId })

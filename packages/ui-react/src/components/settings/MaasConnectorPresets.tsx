@@ -73,6 +73,13 @@ export function ConnectorBadgeIcon(props: {
   return <Globe className="size-3.5 shrink-0 text-muted-foreground" />;
 }
 
+function presetButtonClass(active: boolean): string {
+  if (active) {
+    return "border-foreground/25 bg-foreground/[0.08] text-foreground";
+  }
+  return "border-border/60 bg-background/45 text-muted-foreground hover:border-border hover:text-foreground";
+}
+
 export function ConnectorPresetPicker(props: {
   readonly activeId: MaasConnectorType;
   readonly onPick: (preset: ConnectorPresetSpec) => void;
@@ -88,12 +95,11 @@ export function ConnectorPresetPicker(props: {
             <button
               key={preset.id}
               type="button"
+              aria-pressed={active}
               onClick={() => props.onPick(preset)}
               className={cn(
-                "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
-                active
-                  ? "border-primary/60 bg-primary/10 text-foreground"
-                  : "border-border bg-secondary/35 text-muted-foreground hover:border-border-strong hover:text-foreground"
+                "flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 text-left transition-[background-color,border-color,color] duration-150",
+                presetButtonClass(active)
               )}
             >
               <span className="mt-0.5">
@@ -103,7 +109,7 @@ export function ConnectorPresetPicker(props: {
                 <span className="block truncate text-xs font-medium text-foreground">
                   {t(preset.labelKey)}
                 </span>
-                <span className="block truncate text-[10.5px] text-muted-foreground">
+                <span className="block truncate text-[11px] text-muted-foreground">
                   {t(preset.descKey)}
                 </span>
               </span>
