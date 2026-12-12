@@ -38,7 +38,15 @@ export type WorkspaceCatalogAppIntent =
       readonly kind: "composer.seedDraft";
       readonly text: string;
       readonly switchToChat?: boolean;
-    } & JsonObject);
+    } & JsonObject)
+  | ({
+      readonly kind: "composer.setQuote";
+      readonly blockId: string;
+      readonly role: "user" | "assistant";
+      readonly sourceLabel?: string;
+      readonly text: string;
+    } & JsonObject)
+  | ({ readonly kind: "composer.clearQuote" } & JsonObject);
 
 export type WorkspaceCatalogParsedOverrides = {
   readonly "profile.upsert": {
@@ -76,5 +84,12 @@ export type WorkspaceCatalogParsedOverrides = {
     readonly kind: "composer.seedDraft";
     readonly text: NonEmptyTrimmedString;
     readonly switchToChat: boolean;
+  };
+  readonly "composer.setQuote": {
+    readonly kind: "composer.setQuote";
+    readonly blockId: NonEmptyTrimmedString;
+    readonly role: "user" | "assistant";
+    readonly sourceLabel?: NonEmptyTrimmedString;
+    readonly text: NonEmptyTrimmedString;
   };
 };

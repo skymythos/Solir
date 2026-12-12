@@ -8,6 +8,7 @@ struct SolirNativeComposerTextView: NSViewRepresentable {
     @Binding var text: String
     @Binding var measuredHeight: CGFloat
     var placeholder: String
+    var focusNonce: Int = 0
     var onSubmit: () -> Void
     var onSpecialKey: ((UInt16) -> Bool)? = nil
     var onPasteFiles: (([URL]) -> Void)? = nil
@@ -66,12 +67,19 @@ struct SolirNativeComposerTextView: NSViewRepresentable {
             textView.placeholderString = placeholder
             textView.needsDisplay = true
         }
+        if focusNonce > 0, context.coordinator.lastFocusNonce != focusNonce {
+            context.coordinator.lastFocusNonce = focusNonce
+            Task { @MainActor in
+                textView.window?.makeFirstResponder(textView)
+            }
+        }
         context.coordinator.recalculateHeight(for: textView)
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: SolirNativeComposerTextView
+        var lastFocusNonce: Int = 0
 
         init(parent: SolirNativeComposerTextView) {
             self.parent = parent
@@ -388,7 +396,15 @@ struct SolirNativeComposerDock: View {
     }
 
     private func handleSlashSpecialKey(_ keyCode: UInt16) -> Bool {
-        guard isSlashPickerVisible else { return false }
+        if !isSlashPickerVisible {
+            if keyCode == 53,
+               draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               registry.projection.composerQuote != nil {
+                registry.dispatchIntent(["kind": "composer.clearQuote"])
+                return true
+            }
+            return false
+        }
         let count = slashItems.count
         switch keyCode {
         case 53: // Escape
@@ -565,6 +581,10 @@ struct SolirNativeComposerDock: View {
                 topContextSwitcherBar
 
                 VStack(spacing: 8) {
+                    if let quote = registry.projection.composerQuote {
+                        composerQuoteBar(quote)
+                    }
+
                     if hasMountedCapabilities {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
@@ -623,6 +643,7 @@ struct SolirNativeComposerDock: View {
                         "Ask Solir to run an engineering task, review diffs, or type / to mount Skill or MCP...",
                         "向 Solir 下达工程任务，或输入 / 选择 Skill 与 MCP…"
                     ),
+                    focusNonce: registry.projection.composerQuote?.nonce ?? 0,
                     onSubmit: submitPrompt,
                     onSpecialKey: handleSlashSpecialKey,
                     onPasteFiles: handleDroppedOrPastedURLs,
@@ -1526,5 +1547,53 @@ struct SolirNativeComposerDock: View {
             .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    private func composerQuoteBar(_ quote: SolirComposerQuoteProjection) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(Color.accentColor)
+                .frame(width: 2.5)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: "quote.bubble")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                    Text("\(registry.i18n.t(.composerQuoting)) · \(quote.sourceLabel)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text(quote.text)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.primary.opacity(0.88))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                registry.dispatchIntent(["kind": "composer.clearQuote"])
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+            }
+            .buttonStyle(.plain)
+            .help(registry.i18n.t(.composerClearQuote))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            Color.primary.opacity(isDarkNow ? 0.08 : 0.045),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(innerCardBorder, lineWidth: 0.75)
+        )
     }
 }

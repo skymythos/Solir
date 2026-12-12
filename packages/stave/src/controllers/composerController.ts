@@ -13,7 +13,14 @@ type ComposerHandlers = Pick<
   | "composer.uploadAttachment"
   | "composer.toggleSkill"
   | "composer.toggleMcp"
+  | "composer.setQuote"
+  | "composer.clearQuote"
 >;
+
+function resolveDefaultQuoteSource(role: "user" | "assistant"): string {
+  if (role === "user") return "You";
+  return "Solir";
+}
 
 function toggleItem(list: readonly string[], item: string): readonly string[] {
   const clean = item.trim();
@@ -78,6 +85,25 @@ export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers
       ctx.store.setState((s) => ({
         composerMountedMcps: toggleItem(s.composerMountedMcps, intent.name),
       }));
+    },
+    "composer.setQuote": (intent) => {
+      const sourceLabel = intent.sourceLabel ?? resolveDefaultQuoteSource(intent.role);
+      ctx.store.setState((s) => {
+        const nextNonce = s.composerQuoteNonce + 1;
+        return {
+          composerQuoteNonce: nextNonce,
+          composerQuote: {
+            blockId: intent.blockId,
+            role: intent.role,
+            sourceLabel,
+            text: intent.text,
+            nonce: nextNonce,
+          },
+        };
+      });
+    },
+    "composer.clearQuote": () => {
+      ctx.store.setState({ composerQuote: null });
     },
   };
 }

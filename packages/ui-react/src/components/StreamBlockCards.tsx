@@ -7,6 +7,7 @@ import {
   Copy,
   Loader2,
   MessageSquarePlus,
+  Quote,
   ShieldAlert,
   Terminal,
   XCircle,
@@ -92,10 +93,12 @@ function AssistantBody({
 export function AssistantMessageBlock({
   block,
   t,
+  onQuote,
   onOpenSideChat,
 }: {
   block: StreamBlock;
   t: TranslateFn;
+  onQuote: () => void;
   onOpenSideChat: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -130,6 +133,14 @@ export function AssistantMessageBlock({
           >
             {copied ? <Check className="size-3 text-[var(--ok)]" /> : <Copy className="size-3" />}
             <span>{copied ? t("stream.copied") : t("stream.copy")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onQuote}
+            className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
+          >
+            <Quote className="size-3" />
+            <span>{t("stream.quote")}</span>
           </button>
           <button
             type="button"

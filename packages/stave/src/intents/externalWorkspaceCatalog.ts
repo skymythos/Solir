@@ -3,10 +3,13 @@ import {
   optBool,
   optStr,
   reqBool,
+  reqOneOf,
   reqStr,
   type RawIntentObject as Obj,
 } from "./externalFields";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
+
+const QUOTE_ROLES: readonly ("user" | "assistant")[] = ["user", "assistant"];
 
 export type WorkspaceCatalogIntentKind = WorkspaceCatalogAppIntent["kind"];
 
@@ -66,4 +69,12 @@ export const EXTERNAL_WORKSPACE_CATALOG_PARSERS: Readonly<
     text: reqStr(o, "text", "composer.seedDraft"),
     switchToChat: optBool(o, "switchToChat", "composer.seedDraft"),
   }),
+  "composer.setQuote": (o) => ({
+    kind: "composer.setQuote",
+    blockId: reqStr(o, "blockId", "composer.setQuote"),
+    role: reqOneOf(o, "role", QUOTE_ROLES),
+    sourceLabel: optStr(o, "sourceLabel", "composer.setQuote"),
+    text: reqStr(o, "text", "composer.setQuote"),
+  }),
+  "composer.clearQuote": () => ({ kind: "composer.clearQuote" }),
 };

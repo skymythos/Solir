@@ -102,6 +102,8 @@ const INITIAL_CATALOG_STATE = {
   editingAutomationId: null,
   composerDraftSeed: "",
   composerDraftNonce: 0,
+  composerQuote: null,
+  composerQuoteNonce: 0,
   employees: [],
   automations: [],
 };

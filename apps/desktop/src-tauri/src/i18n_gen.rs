@@ -2,9 +2,9 @@
 #![allow(dead_code)]
 
 pub const NATIVE_I18N_BUNDLED_SEQ: u64 = 1;
-pub const NATIVE_I18N_SCHEMA_HASH: &str = "b1736f594d55b478";
-pub const NATIVE_I18N_REVISION: &str = "3df1ae85c9fd2ef8";
-pub const NATIVE_I18N_KEY_COUNT: usize = 187;
+pub const NATIVE_I18N_SCHEMA_HASH: &str = "240e452617e6bd94";
+pub const NATIVE_I18N_REVISION: &str = "11e978823062d1a9";
+pub const NATIVE_I18N_KEY_COUNT: usize = 189;
 
 #[repr(usize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,9 +196,11 @@ pub enum SolirTextKey {
     ReviewSendAnnotationsBatch = 184,
     ReviewClearAnnotations = 185,
     ReviewAnnotationNoComment = 186,
+    ComposerQuoting = 187,
+    ComposerClearQuote = 188,
 }
 
-pub const EN_US_TABLE: [&str; 187] = [
+pub const EN_US_TABLE: [&str; 189] = [
     "Solir",
     "Automation",
     "Agents",
@@ -386,9 +388,11 @@ pub const EN_US_TABLE: [&str; 187] = [
     "Send to AI ({{count}})",
     "Clear",
     "No note added yet",
+    "Quoting",
+    "Remove quote",
 ];
 
-pub const ZH_CN_TABLE: [&str; 187] = [
+pub const ZH_CN_TABLE: [&str; 189] = [
     "Solir",
     "自动化",
     "员工",
@@ -576,6 +580,8 @@ pub const ZH_CN_TABLE: [&str; 187] = [
     "批量发送给 AI ({{count}})",
     "清空",
     "暂未填写备注",
+    "引用",
+    "取消引用",
 ];
 
 pub fn normalize_locale(raw: &str) -> &'static str {
@@ -586,7 +592,7 @@ pub fn normalize_locale(raw: &str) -> &'static str {
     }
 }
 
-pub fn bundled_table(locale: &str) -> &'static [&'static str; 187] {
+pub fn bundled_table(locale: &str) -> &'static [&'static str; 189] {
     if normalize_locale(locale) == "zh-CN" {
         &ZH_CN_TABLE
     } else {

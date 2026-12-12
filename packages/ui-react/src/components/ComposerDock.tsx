@@ -6,6 +6,7 @@ import { Textarea } from "./ui/primitives";
 import { ComposerContextStrip } from "./ComposerContextStrip";
 import { AttachmentPills } from "./ComposerControls";
 import { ComposerToolbar } from "./ComposerDockChrome";
+import { ComposerQuoteBar } from "./ComposerQuoteBar";
 import { extractClipboardFiles, readFileAsBase64, resolvePastedFilename } from "./composerPaste";
 import {
   ComposerSlashMenu,
@@ -63,6 +64,7 @@ function useComposerController(initialDraft: string) {
   const skills = useSlice((s) => s.skills);
   const mcps = useSlice((s) => s.mcpServers);
   const isStreaming = useSlice((s) => s.isStreaming);
+  const composerQuote = useSlice((s) => s.composerQuote);
   const [draft, setDraft] = useState(initialDraft);
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -135,6 +137,11 @@ function useComposerController(initialDraft: string) {
       ) {
         return event.preventDefault();
       }
+      if (event.key === "Escape" && draft.trim().length === 0 && composerQuote) {
+        event.preventDefault();
+        void dispatch({ kind: "composer.clearQuote" });
+        return;
+      }
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         submitPrompt();
@@ -170,6 +177,7 @@ function ComposerDockForm({ initialDraft }: { readonly initialDraft: string }) {
             }}
             className="space-y-1.5 px-3 pt-2 pb-2.5"
           >
+            <ComposerQuoteBar />
             <MountedCapabilityPills />
             <AttachmentPills />
             <label htmlFor="solir-composer-input" className="sr-only">

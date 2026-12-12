@@ -189,13 +189,15 @@ public enum SolirTextKey: Int, CaseIterable, Sendable {
     case reviewSendAnnotationsBatch = 184
     case reviewClearAnnotations = 185
     case reviewAnnotationNoComment = 186
+    case composerQuoting = 187
+    case composerClearQuote = 188
 }
 
 public enum SolirBundledI18n {
     public static let bundledSeq: Int = 1
-    public static let schemaHash: String = "b1736f594d55b478"
-    public static let revision: String = "3df1ae85c9fd2ef8"
-    public static let keyCount: Int = 187
+    public static let schemaHash: String = "240e452617e6bd94"
+    public static let revision: String = "11e978823062d1a9"
+    public static let keyCount: Int = 189
 
     public static let enUS: [String] = [
         "Solir",
@@ -385,6 +387,8 @@ public enum SolirBundledI18n {
         "Send to AI ({{count}})",
         "Clear",
         "No note added yet",
+        "Quoting",
+        "Remove quote",
     ]
 
     public static let zhCN: [String] = [
@@ -575,6 +579,8 @@ public enum SolirBundledI18n {
         "批量发送给 AI ({{count}})",
         "清空",
         "暂未填写备注",
+        "引用",
+        "取消引用",
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {
