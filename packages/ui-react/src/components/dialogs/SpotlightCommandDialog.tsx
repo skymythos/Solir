@@ -1,7 +1,7 @@
 // Spotlight Command Palette (⌘K) — backed by @radix-ui/react-dialog + IME-safe Enter
 import { useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Command, FolderGit2, Sparkles } from "lucide-react";
+import { Bot, Command, FolderGit2, Sparkles, Workflow } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import {
@@ -41,6 +41,28 @@ function SpotlightQuickActions() {
       >
         <FolderGit2 className="size-3.5 text-primary" />
         <span>{t("spotlight.openDiff")}</span>
+      </Button>
+      <Button
+        variant="outline"
+        className="justify-start"
+        onClick={() => {
+          void dispatch({ kind: "ui.setSpotlight", open: false });
+          void dispatch({ kind: "ui.setEmployeeEditor", open: true });
+        }}
+      >
+        <Bot className="size-3.5 text-primary" />
+        <span>{t("spotlight.newEmployee")}</span>
+      </Button>
+      <Button
+        variant="outline"
+        className="justify-start"
+        onClick={() => {
+          void dispatch({ kind: "ui.setSpotlight", open: false });
+          void dispatch({ kind: "ui.setAutomationEditor", open: true });
+        }}
+      >
+        <Workflow className="size-3.5 text-primary" />
+        <span>{t("spotlight.newAutomation")}</span>
       </Button>
     </div>
   );

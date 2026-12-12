@@ -864,7 +864,7 @@ private struct SolirFloatingProjectRow: View {
             "title": "Thread #\(childThreads.count + 1)",
             "projectId": proj.id,
             "parentSessionId": mainSession?.id ?? "",
-            "useWorktree": proj.isGitRepo != false,
+            "useWorktree": false,
         ])
     }
 

@@ -72,6 +72,12 @@ type GatewayConfig struct {
 	Runs        *supervisor.RunCoordinator
 }
 
+type sessionRunPreference struct {
+	ToolID string
+	Model  string
+	Effort string
+}
+
 // Gateway is the single unified Clef Protobuf control plane for all 5 platforms.
 type Gateway struct {
 	cfg      GatewayConfig
@@ -92,6 +98,7 @@ type Gateway struct {
 	activeWorkspaceTabID string
 	workspaceLayoutMode  string
 	profiles             map[string]*clefpb.AgentProfile
+	profilesInitialized  bool
 	automations          map[string]*clefpb.Automation
 	approvals            map[string]*clefpb.ApprovalRecord
 	maasProviders        map[string]*maas.MaasProvider
@@ -108,16 +115,23 @@ type Gateway struct {
 	coordSrv            *http.Server
 	coordSocketPath     string
 	coordToken          string
+	coordSessionTokens  map[string]struct{}
 	coordBinaryOverride string
 
-	runStateMu        sync.RWMutex
-	sessionRunStatus  map[string]string
-	sessionLastOutput map[string]string
+	runStateMu           sync.RWMutex
+	sessionRunStatus     map[string]string
+	sessionLastOutput    map[string]string
+	sessionArtifacts     map[string][]string
+	sessionMemoryUpdated map[string]bool
+	sessionRunPrefs      map[string]sessionRunPreference
 
-	asyncMu              sync.Mutex
-	pendingAsyncByParent map[string]int
-	completedAsyncBuf    map[string][]threadCompletionSummary
-	asyncWG              sync.WaitGroup
+	asyncMu           sync.Mutex
+	activeWaves       map[string]*persistedCoordinationWave
+	pendingWakeups    map[string][]persistedPendingWakeup
+	waveDepthByParent map[string]int
+	maxCoordWaves     int
+	maxThreadsPerWave int
+	asyncWG           sync.WaitGroup
 
 	toolExecHook func(ctx context.Context, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error)
 }
@@ -152,8 +166,15 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		baseCancel:           baseCancel,
 		sessionRunStatus:     make(map[string]string),
 		sessionLastOutput:    make(map[string]string),
-		pendingAsyncByParent: make(map[string]int),
-		completedAsyncBuf:    make(map[string][]threadCompletionSummary),
+		sessionArtifacts:     make(map[string][]string),
+		sessionMemoryUpdated: make(map[string]bool),
+		sessionRunPrefs:      make(map[string]sessionRunPreference),
+		coordSessionTokens:   make(map[string]struct{}),
+		activeWaves:          make(map[string]*persistedCoordinationWave),
+		pendingWakeups:       make(map[string][]persistedPendingWakeup),
+		waveDepthByParent:    make(map[string]int),
+		maxCoordWaves:        defaultMaxAutonomousWaves,
+		maxThreadsPerWave:    defaultMaxThreadsPerWave,
 	}
 	g.loadPersistedState()
 	proxy, err := sandbox.StartNetworkProxy(cfg.Policy, g.handleDomainElevation)
@@ -670,10 +691,66 @@ func (g *Gateway) sendReplayComplete(conn *peerConn, topic clefpb.SyncTopic, epo
 }
 
 func (g *Gateway) recordApproval(rec *clefpb.ApprovalRecord) {
+	if rec == nil {
+		return
+	}
 	g.stateMu.Lock()
 	g.approvals[rec.GetApprovalId()] = rec
 	g.stateMu.Unlock()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_APPROVALS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_APPROVAL_UPDATED, rec.GetSessionId(), rec)
+	g.syncApprovalToSessionAndParent(rec)
+}
+
+func (g *Gateway) hasPendingApprovalForSessionLocked(sessionID string) bool {
+	for _, ap := range g.approvals {
+		if ap != nil && ap.GetSessionId() == sessionID && ap.GetStatus() == clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Gateway) syncApprovalRunStatus(sessionID string, status clefpb.ApprovalStatus, hasPending bool) {
+	if status == clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING {
+		g.setSessionRunStatus(sessionID, "waiting_approval")
+		return
+	}
+	if status == clefpb.ApprovalStatus_APPROVAL_STATUS_APPROVED && !hasPending && g.sessionStatus(sessionID) == "waiting_approval" {
+		g.setSessionRunStatus(sessionID, "running")
+	}
+}
+
+func (g *Gateway) syncApprovalToSessionAndParent(rec *clefpb.ApprovalRecord) {
+	sid := strings.TrimSpace(rec.GetSessionId())
+	if sid == "" {
+		return
+	}
+	g.stateMu.Lock()
+	hasPending := g.hasPendingApprovalForSessionLocked(sid)
+	var updated *clefpb.Session
+	var parentID, childTitle string
+	if orig := g.sessionsMeta[sid]; orig != nil {
+		parentID = strings.TrimSpace(orig.GetParentSessionId())
+		childTitle = fallbackStr(orig.GetTitle(), sid)
+		if orig.GetPendingApproval() != hasPending {
+			updated = proto.Clone(orig).(*clefpb.Session)
+			updated.PendingApproval = hasPending
+			updated.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+			g.sessionsMeta[sid] = updated
+		}
+	}
+	g.stateMu.Unlock()
+
+	g.syncApprovalRunStatus(sid, rec.GetStatus(), hasPending)
+	if updated != nil {
+		g.savePersistedState()
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, updated)
+	}
+	if rec.GetStatus() == clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING && parentID != "" {
+		scope := fallbackStr(rec.GetImpactScope(), rec.GetAction())
+		notice := fmt.Sprintf("Thread %q (%s) requires approval: %s", childTitle, sid, scope)
+		g.publishSystemNotice(parentID, "ap-"+rec.GetApprovalId(), notice, false)
+	}
 }
 
 func (g *Gateway) addPeer(c *peerConn) {

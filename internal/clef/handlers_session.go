@@ -57,7 +57,9 @@ func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcReque
 }
 
 func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
-	mode, locale, prefSeq, sessions, profiles, approvals, tabs, activeTabID, layoutMode := g.snapshotBootstrapMeta()
+	mode, locale, prefSeq, sessions, _, approvals, tabs, activeTabID, layoutMode := g.snapshotBootstrapMeta()
+	profiles := g.listProfilesSortedPB()
+	automations := g.listAutomationsSortedPB()
 	sbPB, skillsPB, mcpsPB := g.buildBootstrapSandboxAndDiscovery()
 	rawTools, toolEntries := g.snapshotBootstrapTools()
 	daemonPub, epoch, topicSeqs := g.snapshotBootstrapRuntime()
@@ -75,6 +77,7 @@ func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
 		Projects:             g.listProjectsPB(),
 		Sessions:             sessions,
 		Profiles:             profiles,
+		Automations:          automations,
 		Tools:                toolEntries,
 		Approvals:            approvals,
 		Clis:                 g.buildBootstrapCLIs(rawTools),
@@ -219,10 +222,27 @@ func (g *Gateway) opSessionCreate(ctx context.Context, _ *peerConn, req *clefpb.
 	return g.createSessionInternal(ctx, &in)
 }
 
+func (g *Gateway) resolveProfileDefaultTool(profileID, requestedToolID string) string {
+	if strings.TrimSpace(requestedToolID) != "" {
+		return strings.TrimSpace(requestedToolID)
+	}
+	pid := strings.TrimSpace(profileID)
+	if pid == "" {
+		return "claude"
+	}
+	g.stateMu.RLock()
+	prof := g.profiles[pid]
+	g.stateMu.RUnlock()
+	if prof != nil && strings.TrimSpace(prof.GetDefaultToolId()) != "" {
+		return strings.TrimSpace(prof.GetDefaultToolId())
+	}
+	return "claude"
+}
+
 func (g *Gateway) createSessionInternal(ctx context.Context, in *clefpb.CreateSessionRequest) (*clefpb.Session, error) {
 	id := fmt.Sprintf("sess-%d", time.Now().UTC().UnixNano())
 	title := fallbackStr(in.GetTitle(), "New Session")
-	toolID := fallbackStr(in.GetToolId(), "claude")
+	toolID := g.resolveProfileDefaultTool(in.GetAgentProfileId(), in.GetToolId())
 	projectID := strings.TrimSpace(in.GetProjectId())
 	parentID := strings.TrimSpace(in.GetParentSessionId())
 	if projectID != "" && parentID == "" && in.GetUseWorktree() {
@@ -413,6 +433,9 @@ func (g *Gateway) mergeSessionInternal(ctx context.Context, in *clefpb.MergeSess
 	if sess.GetProjectId() == "" || sess.GetWorktreeMode() != "worktree" || sess.GetWorktreePath() == "" {
 		return nil, fmt.Errorf("session %q is not an isolated worktree thread", sid)
 	}
+	if status := g.sessionStatus(sid); status == "running" || status == "waiting_approval" {
+		return nil, fmt.Errorf("cannot merge active thread %q while status is %q", sid, status)
+	}
 	repoDir := g.ProjectDir(sess.GetProjectId())
 	commitMsg := fallbackStr(in.GetCommitMessage(), fmt.Sprintf("solir: merge %s", sess.GetTitle()))
 	res, err := projects.MergeWorktreeIntoProject(ctx, repoDir, sess.GetWorktreePath(), sess.GetBranch(), sess.GetBaseCommit(), commitMsg)
@@ -469,6 +492,8 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 		return nil, fmt.Errorf("prompt is required")
 	}
 	toolID := fallbackStr(in.GetToolId(), "claude")
+	g.ensureSessionMetaExists(sid, in.GetProjectId(), toolID, prompt)
+	g.setSessionRunPreference(sid, toolID, in.GetModel(), in.GetEffort())
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 
 	var userSeq int64
@@ -488,10 +513,11 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	}
 
 	reqSnap := proto.Clone(&in).(*clefpb.SendPromptRequest)
+	effectivePrompt := g.resetWaveBudgetAndCoalesceWakeups(sid, prompt)
 	runParentCtx := context.WithoutCancel(ctx)
 	go func() {
 		if submitErr := g.cfg.Loop.Submit(runParentCtx, sid, func(runCtx context.Context) error {
-			return g.executeAgentTurn(runCtx, conn, sid, runID, toolID, prompt, reqSnap)
+			return g.executeAgentTurn(runCtx, conn, sid, runID, toolID, effectivePrompt, reqSnap)
 		}); submitErr != nil {
 			slog.Debug("session loop submit ended", "sessionId", sid, "runId", runID, "err", submitErr)
 		}
@@ -628,6 +654,25 @@ func unwrapPersistedAssistantContent(role clefpb.StreamBlockRole, kind sessionlo
 	return content
 }
 
+func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any) *clefpb.StreamBlockMeta {
+	filePath, _ := payload["filePath"].(string)
+	attachmentURI := ev.AttachmentURI
+	if attachmentURI == "" {
+		attachmentURI, _ = payload["attachmentUri"].(string)
+	}
+	isErrStr, _ := payload["isError"].(string)
+	isErrBool, _ := payload["isError"].(bool)
+	isError := isErrBool || strings.EqualFold(isErrStr, "true")
+	if attachmentURI == "" && filePath == "" && !isError {
+		return nil
+	}
+	return &clefpb.StreamBlockMeta{
+		AttachmentUri: attachmentURI,
+		FilePath:      filePath,
+		IsError:       isError,
+	}
+}
+
 func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (*clefpb.StreamBlock, bool) {
 	var payload map[string]any
 	if len(ev.Payload) > 0 {
@@ -638,11 +683,6 @@ func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (
 	content, _ := payload["content"].(string)
 	roleStr, _ := payload["role"].(string)
 	title, _ := payload["title"].(string)
-	filePath, _ := payload["filePath"].(string)
-	attachmentURI := ev.AttachmentURI
-	if attachmentURI == "" {
-		attachmentURI, _ = payload["attachmentUri"].(string)
-	}
 	toolID, _ := payload["cli"].(string)
 	if toolID == "" {
 		toolID = fallbackToolID
@@ -653,10 +693,6 @@ func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (
 	if id == "" {
 		id = fmt.Sprintf("blk-seq-%d", ev.Seq)
 	}
-	var meta *clefpb.StreamBlockMeta
-	if attachmentURI != "" || filePath != "" {
-		meta = &clefpb.StreamBlockMeta{AttachmentUri: attachmentURI, FilePath: filePath}
-	}
 	return &clefpb.StreamBlock{
 		Id:        id,
 		SessionId: ev.SessionID,
@@ -666,7 +702,7 @@ func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (
 		Title:     title,
 		Content:   content,
 		Streaming: false,
-		Meta:      meta,
+		Meta:      buildEnvelopeBlockMeta(ev, payload),
 		CreatedAt: ev.CreatedAt.UTC().Format(time.RFC3339),
 	}, true
 }
@@ -701,6 +737,46 @@ func (g *Gateway) resolveAttachmentUploadDir(sid string) string {
 	return filepath.Join(g.cfg.SolirHome, "uploads", sid)
 }
 
+func (g *Gateway) authorizeAgentTurn(
+	ctx context.Context,
+	conn *peerConn,
+	sessionID, runID, prompt string,
+	sendReq *clefpb.SendPromptRequest,
+	skipApproval bool,
+) error {
+	if skipApproval || !g.needsTurnApproval(prompt) {
+		return nil
+	}
+	apProjectID := sendReq.GetProjectId()
+	if apProjectID == "" {
+		if sessSnap := g.sessionSnapshot(sessionID); sessSnap != nil {
+			apProjectID = sessSnap.GetProjectId()
+		}
+	}
+	reply, _, err := g.RequestApproval(ctx, conn, &clefpb.ApprovalRequest{
+		ApprovalId:              "ap-" + runID,
+		RunId:                   runID,
+		SessionId:               sessionID,
+		ProjectId:               apProjectID,
+		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
+		RiskLevel:               riskLevelForPrompt(prompt),
+		TargetResource:          prompt,
+		ImpactScope:             "Execute high-impact agent action in workspace",
+		AllowRememberForProject: false,
+	})
+	if err == nil && reply.GetGrantScope() != clefpb.GrantScope_GRANT_SCOPE_DENY {
+		return nil
+	}
+	g.setSessionRunStatus(sessionID, "failed")
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
+		SessionId: sessionID, RunId: runID, Error: "approval rejected",
+	})
+	if err != nil {
+		return fmt.Errorf("approval rejected: %w", err)
+	}
+	return errors.New("approval rejected")
+}
+
 func (g *Gateway) executeAgentTurn(ctx context.Context, conn *peerConn, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest) error {
 	return g.executeAgentTurnInternal(ctx, conn, sessionID, runID, toolID, prompt, sendReq, false)
 }
@@ -711,24 +787,8 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 		SessionId: sessionID, RunId: runID,
 	})
 
-	if !skipApproval && g.needsTurnApproval(prompt) {
-		reply, _, err := g.RequestApproval(ctx, conn, &clefpb.ApprovalRequest{
-			ApprovalId:              "ap-" + runID,
-			RunId:                   runID,
-			SessionId:               sessionID,
-			Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
-			RiskLevel:               riskLevelForPrompt(prompt),
-			TargetResource:          prompt,
-			ImpactScope:             "Execute high-impact agent action in workspace",
-			AllowRememberForProject: false,
-		})
-		if err != nil || reply.GetGrantScope() == clefpb.GrantScope_GRANT_SCOPE_DENY {
-			g.setSessionRunStatus(sessionID, "failed")
-			g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
-				SessionId: sessionID, RunId: runID, Error: "approval rejected",
-			})
-			return nil
-		}
+	if err := g.authorizeAgentTurn(ctx, conn, sessionID, runID, prompt, sendReq, skipApproval); err != nil {
+		return err
 	}
 
 	blockID := "blk-a-" + runID
@@ -768,6 +828,8 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	if execErr != nil {
 		errMsg = execErr.Error()
 		finalStatus = "failed"
+	} else {
+		g.incrementSessionProfileCompletedCount(sessionID)
 	}
 	g.setSessionRunStatus(sessionID, finalStatus)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
@@ -813,6 +875,9 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	}
 	ep, baseMCPs := g.prepareComputerUseForRun()
 	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
+	if profilePrompt := g.resolveSessionAgentProfilePrompt(sessionID); profilePrompt != "" {
+		systemPrompt = combinePromptSections(profilePrompt, systemPrompt)
+	}
 	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, toolID, systemPrompt, mcpServers)
 	prep, err := isolation.PrepareEphemeralRun(isolation.AgentRunSpec{
 		RunID:        runID,

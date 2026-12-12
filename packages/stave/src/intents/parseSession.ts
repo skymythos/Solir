@@ -13,6 +13,7 @@ export type ParsedSessionOverrides = {
     readonly title: NonEmptyTrimmedString;
     readonly cli?: NonEmptyTrimmedString;
     readonly projectId?: NonEmptyTrimmedString;
+    readonly agentProfileId?: NonEmptyTrimmedString;
     readonly parentSessionId?: NonEmptyTrimmedString;
     readonly useWorktree: boolean;
   };
@@ -47,6 +48,7 @@ export function parseSessionCreate(
       title,
       cli: parseOptionalNonEmptyTrimmed(intent.cli),
       projectId: parseOptionalNonEmptyTrimmed(intent.projectId),
+      agentProfileId: parseOptionalNonEmptyTrimmed(intent.agentProfileId),
       parentSessionId: parseOptionalNonEmptyTrimmed(intent.parentSessionId),
       useWorktree: Boolean(intent.useWorktree),
     },

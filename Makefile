@@ -84,14 +84,15 @@ check-gate: check-go check-stave test-rust test-swift
 
 # Tier 3: Deep Audit (Nightly / Pre-Release) — NilAway, TLA+, Lean 4, Fuzzing, Deadcode, E2E
 check-formal:
-	@echo "==> [Formal] TLA+ (ClefSync & SolirI18nOta) + Lean 4 (SolirI18nProofs & ClefInvariants)"
+	@echo "==> [Formal] TLA+ (ClefSync, CoordinationWave & SolirI18nOta) + Lean 4 (SolirI18nProofs & ClefInvariants)"
 	@if [ -z "$(TLA2TOOLS_JAR)" ] || [ ! -f "$(TLA2TOOLS_JAR)" ]; then echo "ERROR: TLA2TOOLS_JAR not found (checked mise, ~/.local/share/tla, homebrew)"; exit 1; fi
 	@if [ -z "$(LEAN_BIN)" ] || [ ! -x "$(LEAN_BIN)" ]; then echo "ERROR: LEAN_BIN not found (checked PATH, ~/.elan/bin/lean, mise, homebrew)"; exit 1; fi
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/clef/ClefSync.cfg formal/clef/ClefSync.tla
+	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/clef/CoordinationWave.cfg formal/clef/CoordinationWave.tla
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/i18n/SolirI18nOta.cfg formal/i18n/SolirI18nOta.tla
 	"$(LEAN_BIN)" formal/i18n/SolirI18nProofs.lean
 	"$(LEAN_BIN)" formal/clef/ClefInvariants.lean
-	@echo "CHECK-FORMAL OK: TLC (ClefSync, SolirI18nOta) + Lean 4 (SolirI18nProofs, ClefInvariants) passed."
+	@echo "CHECK-FORMAL OK: TLC (ClefSync, CoordinationWave, SolirI18nOta) + Lean 4 (SolirI18nProofs, ClefInvariants) passed."
 
 check-fuzz:
 	@echo "==> [Fuzz] Running time-boxed Go fuzzers ($(FUZZ_TIME) each)"

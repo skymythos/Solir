@@ -1,7 +1,11 @@
 import type {
+  AgentProfile,
+  Automation,
+  AutomationSummary,
   CLIRuntimeInfo,
   DiffFileSchema,
   DiffFileSummary,
+  EmployeeSummary,
   MaasCliRouting,
   MaasConnectorType,
   MaasProviderSummary,
@@ -217,5 +221,30 @@ export function mapWorktreeInfo(pb: PbWorktreeInfo): WorktreeSummary {
     headSha: pb.headSha,
     isMain: pb.isMain,
     dirty: pb.dirty,
+  };
+}
+
+export function mapAgentProfile(pb: AgentProfile): EmployeeSummary {
+  return {
+    id: pb.id,
+    name: pb.name,
+    role: pb.role,
+    description: pb.description,
+    defaultModelId: pb.defaultToolId || "claude",
+    systemPrompt: pb.systemPrompt || undefined,
+    completedCount: pb.completedCount,
+  };
+}
+
+export function mapAutomation(pb: Automation): AutomationSummary {
+  return {
+    id: pb.id,
+    name: pb.name,
+    projectId: pb.projectId || undefined,
+    toolId: pb.toolId || "claude",
+    prompt: pb.prompt,
+    schedule: pb.schedule || "manual",
+    enabled: pb.enabled,
+    lastRunAt: pb.lastRunAt || undefined,
   };
 }

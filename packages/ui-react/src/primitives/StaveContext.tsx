@@ -27,6 +27,10 @@ export function StaveProvider({
   );
 }
 
+export function useOptionalStaveGraph(): StaveObjectGraph | null {
+  return useContext(StaveContext);
+}
+
 export function useStaveGraph(): StaveObjectGraph {
   const graph = useContext(StaveContext);
   if (!graph) {
@@ -37,6 +41,22 @@ export function useStaveGraph(): StaveObjectGraph {
 
 export function useDispatch(): IntentDispatcher["dispatch"] {
   return useStaveGraph().dispatcher.dispatch;
+}
+
+function noopUnsubscribe(): void {}
+
+function noopSubscribe(_listener: () => void): () => void {
+  return noopUnsubscribe;
+}
+
+export function useOptionalSlice<T>(selector: (state: StaveState) => T, fallback: T): T {
+  const graph = useContext(StaveContext);
+  const subscribe = graph?.subscribe ?? noopSubscribe;
+  const read = (): T => {
+    if (!graph) return fallback;
+    return selector(graph.getState());
+  };
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function useSlice<T>(selector: (state: StaveState) => T): T {

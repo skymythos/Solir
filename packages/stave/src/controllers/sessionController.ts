@@ -161,6 +161,7 @@ async function runCreateSession(
           title: intent.title,
           projectId,
           toolId,
+          agentProfileId: intent.agentProfileId ?? "",
           parentSessionId: intent.parentSessionId ?? "",
           useWorktree: intent.useWorktree,
         },

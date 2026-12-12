@@ -1,9 +1,4 @@
-import type {
-  AgentProfile,
-  BootstrapResponse,
-  P2PStatus,
-  WorkspaceLayoutMode,
-} from "@solir/protocol";
+import type { BootstrapResponse, P2PStatus, WorkspaceLayoutMode } from "@solir/protocol";
 import {
   parseWorkspaceLayoutMode,
   type AuthoritativeApprovalRecord,
@@ -19,6 +14,8 @@ import {
   mapToolEntry,
 } from "./mappers";
 import {
+  mapAgentProfile,
+  mapAutomation,
   mapCliRuntime,
   mapMaasState,
   mapMcpServer,
@@ -35,18 +32,6 @@ const DEFAULT_P2P_STATUS: P2PStatus = {
   pqcHandshake: "X25519+ML-KEM-1024",
   pqcUpdater: "TUF+Ed25519+ML-DSA-87",
 };
-
-function mapBootstrapProfiles(list: readonly AgentProfile[]) {
-  return list.map((p) => ({
-    id: p.id,
-    name: p.name,
-    role: p.role,
-    description: p.description,
-    defaultModelId: p.defaultToolId,
-    systemPrompt: p.systemPrompt || undefined,
-    completedCount: p.completedCount,
-  }));
-}
 
 function mapBootstrapP2P(pb: BootstrapResponse["p2p"]): P2PStatus {
   if (!pb) return { ...DEFAULT_P2P_STATUS };
@@ -88,6 +73,7 @@ export interface ParsedBootstrapState {
   readonly projects: StaveState["projects"];
   readonly sessions: StaveState["sessions"];
   readonly employees: StaveState["employees"];
+  readonly automations: StaveState["automations"];
   readonly clis: StaveState["clis"];
   readonly skills: StaveState["skills"];
   readonly mcpServers: StaveState["mcpServers"];
@@ -129,7 +115,8 @@ export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapSta
     tools: boot.tools.map(mapToolEntry),
     projects: boot.projects.map(mapProject),
     sessions: boot.sessions.map(mapSession),
-    employees: mapBootstrapProfiles(boot.profiles),
+    employees: boot.profiles.map(mapAgentProfile),
+    automations: boot.automations.map(mapAutomation),
     clis: boot.clis.map(mapCliRuntime),
     skills: boot.skills.map(mapSkill),
     mcpServers: boot.mcpServers.map(mapMcpServer),

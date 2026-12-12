@@ -267,6 +267,7 @@ func (g *Gateway) coordWriteProjectMemory(projectID, sessionID string, rawInput 
 	if err != nil {
 		return piruntime.ToolResult{}, err
 	}
+	g.recordSessionMemoryUpdate(sessionID)
 	g.broadcastProjectKnowledgeUpdated(projectID)
 	return jsonCoordinatorResult(map[string]any{
 		"mode":       mode,
@@ -402,6 +403,7 @@ func (g *Gateway) coordWriteProjectArtifact(projectID, sessionID string, rawInpu
 	if err != nil {
 		return piruntime.ToolResult{}, err
 	}
+	g.recordSessionArtifact(sessionID, rec.Path)
 	g.publishArtifactStreamBlock(sessionID, cli, rec)
 	g.broadcastProjectKnowledgeUpdated(projectID)
 	return jsonCoordinatorResult(rec)

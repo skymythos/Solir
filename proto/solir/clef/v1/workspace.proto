@@ -269,6 +269,15 @@ message ListProfilesResponse {
   repeated AgentProfile profiles = 1;
 }
 
+message DeleteProfileRequest {
+  string profile_id = 1;
+}
+
+message DeleteProfileResponse {
+  string profile_id = 1;
+  bool deleted = 2;
+}
+
 message Automation {
   string id = 1;
   string name = 2;
@@ -288,6 +297,15 @@ message ListAutomationsResponse {
 
 message RunAutomationRequest {
   string automation_id = 1;
+}
+
+message DeleteAutomationRequest {
+  string automation_id = 1;
+}
+
+message DeleteAutomationResponse {
+  string automation_id = 1;
+  bool deleted = 2;
 }
 
 message BrowserStatus {
@@ -496,6 +514,7 @@ message BootstrapResponse {
   string active_workspace_tab_id = 18;
   map<int32, int64> topic_seqs = 19;
   string workspace_layout_mode = 20;
+  repeated Automation automations = 21;
 }
 
 message ProjectMemoryRequest {

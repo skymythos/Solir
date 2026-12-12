@@ -142,6 +142,17 @@ export interface AgentProfileSummary {
 
 export type EmployeeSummary = AgentProfileSummary;
 
+export interface AutomationSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly projectId?: string;
+  readonly toolId: string;
+  readonly prompt: string;
+  readonly schedule: string;
+  readonly enabled: boolean;
+  readonly lastRunAt?: string;
+}
+
 export interface DiffFileSummary {
   readonly path: string;
   readonly added: number;

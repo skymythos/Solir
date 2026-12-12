@@ -296,21 +296,34 @@ func awaitShutdown(ctx context.Context, cancel context.CancelFunc, errCh <-chan 
 	}
 }
 
+func resolveCoordinatorSocketFlag(explicit string) (string, error) {
+	sock := strings.TrimSpace(explicit)
+	if sock == "" {
+		sock = strings.TrimSpace(os.Getenv("SOLIR_COORDINATOR_SOCKET"))
+	}
+	if sock == "" {
+		return "", errors.New("coordinator --socket or SOLIR_COORDINATOR_SOCKET is required")
+	}
+	return sock, nil
+}
+
 func runCoordinatorMCP(args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := flag.NewFlagSet("coordinator-mcp", flag.ContinueOnError)
 	socketPath := fs.String("socket", "", "Unix domain socket path for coordinator bridge")
 	projectID := fs.String("project-id", "", "Solir project ID")
 	sessionID := fs.String("session-id", "", "Parent main session ID")
 	bridgeToken := fs.String("bridge-token", "", "Bearer token (defaults to SOLIR_COORDINATOR_TOKEN env)")
-	bridgeURL := fs.String("bridge-url", "", "Optional fallback HTTP bridge URL")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	sock, err := resolveCoordinatorSocketFlag(*socketPath)
+	if err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	return projects.RunCoordinatorMCPServerWithConfig(ctx, projects.CoordinatorMCPConfig{
-		SocketPath: *socketPath,
-		BridgeURL:  *bridgeURL,
+		SocketPath: sock,
 		Token:      *bridgeToken,
 		ProjectID:  *projectID,
 		SessionID:  *sessionID,
@@ -330,10 +343,13 @@ func runCoordinatorCall(args []string, stdin io.Reader, stdout io.Writer) error 
 	projectID := fs.String("project-id", "", "Solir project ID")
 	sessionID := fs.String("session-id", "", "Parent main session ID")
 	bridgeToken := fs.String("bridge-token", "", "Bearer token (defaults to SOLIR_COORDINATOR_TOKEN env)")
-	bridgeURL := fs.String("bridge-url", "", "Optional fallback HTTP bridge URL")
 	toolName := fs.String("tool", "", "Coordinator tool name")
 	inputRaw := fs.String("input", "{}", "JSON arguments or '-' for stdin")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	sock, err := resolveCoordinatorSocketFlag(*socketPath)
+	if err != nil {
 		return err
 	}
 	inputBytes, err := readToolJSONInput(*inputRaw, stdin)
@@ -343,8 +359,7 @@ func runCoordinatorCall(args []string, stdin io.Reader, stdout io.Writer) error 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	return projects.InvokeCoordinatorTool(ctx, projects.CoordinatorMCPConfig{
-		SocketPath: *socketPath,
-		BridgeURL:  *bridgeURL,
+		SocketPath: sock,
 		Token:      *bridgeToken,
 		ProjectID:  *projectID,
 		SessionID:  *sessionID,

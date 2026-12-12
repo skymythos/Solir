@@ -6,6 +6,8 @@ import { attachAdeShortcuts } from "../../lib/adeShortcuts";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { ApprovalSecurityDialog } from "../dialogs/ApprovalSecurityDialog";
+import { AutomationEditorDialog } from "../dialogs/AutomationEditorDialog";
+import { EmployeeEditorDialog } from "../dialogs/EmployeeEditorDialog";
 import { NewProjectDialog } from "../dialogs/NewProjectDialog";
 import { SpotlightCommandDialog } from "../dialogs/SpotlightCommandDialog";
 import { SettingsPage } from "../settings/SettingsPage";
@@ -180,6 +182,8 @@ export function SolirWorkspace() {
         />
         <SpotlightCommandDialog />
         <NewProjectDialog />
+        <EmployeeEditorDialog />
+        <AutomationEditorDialog />
       </div>
     </TooltipProvider>
   );

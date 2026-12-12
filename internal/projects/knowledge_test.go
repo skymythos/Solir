@@ -128,3 +128,27 @@ func TestProjectArtifactsLifecycleAndTraversalGuard(t *testing.T) {
 		t.Fatalf("expected only data/big.txt after delete, got %+v", afterDelete)
 	}
 }
+
+func TestBuildProjectKnowledgePromptSectionRetainsNewestTail(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "solir-home"), filepath.Join(tmp, "user-home"), nil)
+	defer func() { _ = mgr.Close() }()
+
+	if _, err := mgr.AppendProjectMemory("proj-tail", "OLD_LEGACY_DECISION_001\n"+strings.Repeat("legacy-line\n", 420), "Thread-Old"); err != nil {
+		t.Fatalf("AppendProjectMemory old failed: %v", err)
+	}
+	if _, err := mgr.AppendProjectMemory("proj-tail", "NEW_CRITICAL_DECISION_999", "Thread-New"); err != nil {
+		t.Fatalf("AppendProjectMemory new failed: %v", err)
+	}
+
+	section := mgr.BuildProjectKnowledgePromptSection("proj-tail")
+	if !strings.Contains(section, "NEW_CRITICAL_DECISION_999") {
+		t.Fatalf("expected newest decision preserved in bounded prompt, got:\n%s", section)
+	}
+	if !strings.Contains(section, "older entries omitted") {
+		t.Fatalf("expected truncation header in bounded prompt, got:\n%s", section)
+	}
+	if strings.Contains(section, "OLD_LEGACY_DECISION_001") {
+		t.Fatalf("expected oldest entry omitted when exceeding limit, got:\n%s", section)
+	}
+}

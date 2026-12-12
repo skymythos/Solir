@@ -144,6 +144,7 @@ function SidebarProjectBranch({
     isProjectActive: isActive,
     activeSessionId,
     mainSession,
+    threads,
     streamingBySession,
     unreadBySession,
     approvalsById,
@@ -156,7 +157,7 @@ function SidebarProjectBranch({
       kind: "session.create",
       projectId: proj.id,
       parentSessionId: mainSession?.id,
-      useWorktree: proj.isGitRepo,
+      useWorktree: false,
       title: `Thread #${threads.length + 1}`,
     });
   };

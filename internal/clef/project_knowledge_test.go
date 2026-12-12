@@ -199,3 +199,140 @@ func TestProjectKnowledgeRPCsAndChildThreadRoleIsolation(t *testing.T) {
 		t.Fatalf("expected 0 artifacts after delete, got %+v", afterDelete.GetArtifacts())
 	}
 }
+
+func assertCoordToolsCount(t *testing.T, client *http.Client, token, projectHdr, sessionHdr string, wantStatus, wantCount int) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://unix/tools", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if projectHdr != "" {
+		req.Header.Set("X-Solir-Project-Id", projectHdr)
+	}
+	if sessionHdr != "" {
+		req.Header.Set("X-Solir-Session-Id", sessionHdr)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != wantStatus {
+		raw, _ := io.ReadAll(res.Body)
+		t.Fatalf("GET /tools status=%d want=%d body=%s", res.StatusCode, wantStatus, string(raw))
+	}
+	if wantStatus != http.StatusOK {
+		return
+	}
+	var list []map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != wantCount {
+		t.Fatalf("GET /tools count=%d want=%d", len(list), wantCount)
+	}
+}
+
+func assertCoordToolRejected(t *testing.T, client *http.Client, token, projectHdr, sessionHdr, toolName, inputJSON string, wantStatus int) {
+	t.Helper()
+	body, _ := json.Marshal(coordinatorToolCallReq{
+		ID:    "sec-" + toolName,
+		Name:  toolName,
+		Input: json.RawMessage(inputJSON),
+	})
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://unix/tool", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	if projectHdr != "" {
+		req.Header.Set("X-Solir-Project-Id", projectHdr)
+	}
+	if sessionHdr != "" {
+		req.Header.Set("X-Solir-Session-Id", sessionHdr)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(res.Body)
+	if closeErr := res.Body.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if res.StatusCode != wantStatus {
+		t.Fatalf("POST /tool %s status=%d want=%d body=%s", toolName, res.StatusCode, wantStatus, string(raw))
+	}
+}
+
+func TestCoordinatorTokenSessionBindingAndFailClosedScope(t *testing.T) {
+	tmp := t.TempDir()
+	solirHome := filepath.Join(tmp, "solir")
+	userHome := filepath.Join(tmp, "user")
+	repoDir := filepath.Join(userHome, "repo")
+	initGatewayGitRepo(t, repoDir)
+
+	gw := openTestProjectGateway(t, solirHome, userHome)
+	t.Cleanup(func() {
+		if closeErr := gw.Close(); closeErr != nil {
+			t.Logf("gw close: %v", closeErr)
+		}
+	})
+
+	serverPipe, clientPipe := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		_ = gw.ServeStream(ctx, serverPipe, PeerContext{Transport: "unix-socket"})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = clientPipe.Close()
+		_ = serverPipe.Close()
+		<-serveDone
+	})
+
+	var proj clefpb.Project
+	callGatewayTestRPC(t, clientPipe, "sec-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
+		Name: "SecProj", Dir: repoDir, CoordinatorTool: "agy",
+	}, &proj)
+	mainID := proj.GetMainSessionId()
+
+	var child clefpb.Session
+	callGatewayTestRPC(t, clientPipe, "sec-child", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
+		Title: "SecChild", ProjectId: proj.GetId(), ParentSessionId: mainID, ToolId: "agy", UseWorktree: true,
+	}, &child)
+
+	mainCfg, _, err := gw.prepareCoordinatorForRun(mainID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	childCfg, _, err := gw.prepareCoordinatorForRun(child.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if childCfg.Token == mainCfg.Token || childCfg.Token == gw.coordinatorToken() {
+		t.Fatal("expected distinct session-bound capability tokens")
+	}
+
+	client := newUnixCoordClient(childCfg.SocketPath)
+	t.Cleanup(client.CloseIdleConnections)
+
+	assertCoordToolsCount(t, client, gw.coordinatorToken(), proj.GetId(), mainID, http.StatusUnauthorized, 0)
+	assertCoordToolsCount(t, client, childCfg.Token, "", "", http.StatusOK, 5)
+	assertCoordToolsCount(t, client, childCfg.Token, proj.GetId(), mainID, http.StatusForbidden, 0)
+	assertCoordToolsCount(t, client, childCfg.Token, "proj-other", child.GetId(), http.StatusForbidden, 0)
+
+	assertCoordToolRejected(t, client, childCfg.Token, "", "", "project_dispatch_thread", `{"prompt":"escalate"}`, http.StatusBadRequest)
+	assertCoordToolRejected(t, client, childCfg.Token, "", "", "project_merge_thread", `{"thread_id":"`+child.GetId()+`"}`, http.StatusBadRequest)
+	assertCoordToolRejected(t, client, childCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", `{"prompt":"spoof"}`, http.StatusForbidden)
+	assertCoordToolRejected(t, client, childCfg.Token, "proj-other", child.GetId(), "project_memory_read", `{}`, http.StatusForbidden)
+
+	if err := gw.authorizeCoordinatorSessionScope(proj.GetId(), "", "project_dispatch_thread"); err == nil {
+		t.Fatal("expected empty session_id to fail closed")
+	}
+}

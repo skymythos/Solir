@@ -41,6 +41,7 @@ import {
   parsePtySpawn,
   parsePtyWriteStdin,
 } from "./parsePtyBrowser";
+import { WORKSPACE_CATALOG_INTENT_PARSERS } from "./parseWorkspaceCatalog";
 import type { ParsedAppIntent, ParsedIntentResult } from "./parseTypes";
 import type { AppIntent, IntentByKind } from "./types";
 
@@ -237,6 +238,7 @@ const INTENT_PARSERS: Readonly<
   "project.loadArtifacts": parseProjectLoadArtifacts,
   "project.readArtifact": parseProjectReadArtifact,
   "project.deleteArtifact": parseProjectDeleteArtifact,
+  ...WORKSPACE_CATALOG_INTENT_PARSERS,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {

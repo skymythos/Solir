@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy } from "lucide-react";
+import { tokenizeMarkdownInline, type MarkdownInlineToken } from "../lib/markdownInline";
 import {
   parseMarkdownBlocks,
   type MarkdownBlock,
@@ -8,66 +9,48 @@ import {
   type TableAlign,
 } from "../lib/markdownParser";
 import { cn } from "../lib/utils";
+import { MarkdownInlineLink } from "./MarkdownInlineLink";
+import { InlineCodeOrThread, InlineTextWithThreads } from "./ThreadShortcutButton";
 
-const INLINE_TOKEN_RE =
-  /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
+const MAX_INLINE_DEPTH = 3;
 
-const LINK_RE = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)$/;
-
-function isWrappedBy(segment: string, marker: string): boolean {
-  return (
-    segment.length > marker.length * 2 && segment.startsWith(marker) && segment.endsWith(marker)
-  );
-}
-
-function renderInlineSegment(segment: string, key: number): ReactNode {
-  if (isWrappedBy(segment, "`")) {
-    return (
-      <code
-        key={key}
-        className="rounded bg-secondary/85 px-1.5 py-0.5 font-mono text-[12.5px] text-foreground"
-      >
-        {segment.slice(1, -1)}
-      </code>
-    );
+function renderToken(token: MarkdownInlineToken, key: number, depth: number): ReactNode {
+  if (token.type === "text") return <InlineTextWithThreads key={key} text={token.text} />;
+  if (token.type === "code") {
+    return <InlineCodeOrThread key={key} code={token.code} />;
   }
-  if (isWrappedBy(segment, "**") || isWrappedBy(segment, "__")) {
+  if (token.type === "strong") {
     return (
       <strong key={key} className="font-semibold text-foreground">
-        {segment.slice(2, -2)}
+        <InlineText text={token.content} depth={depth + 1} />
       </strong>
     );
   }
-  if (isWrappedBy(segment, "~~")) {
+  if (token.type === "del") {
     return (
       <del key={key} className="text-muted-foreground line-through">
-        {segment.slice(2, -2)}
+        <InlineText text={token.content} depth={depth + 1} />
       </del>
     );
   }
-  if (isWrappedBy(segment, "*")) {
-    return <em key={key}>{segment.slice(1, -1)}</em>;
-  }
-  const linkMatch = LINK_RE.exec(segment);
-  if (linkMatch) {
+  if (token.type === "em") {
     return (
-      <a
-        key={key}
-        href={linkMatch[2]}
-        target="_blank"
-        rel="noreferrer"
-        className="underline decoration-border-strong underline-offset-2 hover:text-primary"
-      >
-        {linkMatch[1]}
-      </a>
+      <em key={key}>
+        <InlineText text={token.content} depth={depth + 1} />
+      </em>
     );
   }
-  return segment;
+  return (
+    <MarkdownInlineLink key={key} target={token.target}>
+      <InlineText text={token.label} depth={depth + 1} />
+    </MarkdownInlineLink>
+  );
 }
 
-function InlineText({ text }: { text: string }) {
-  const parts = text.split(INLINE_TOKEN_RE);
-  return <>{parts.map((part, idx) => renderInlineSegment(part, idx))}</>;
+function InlineText({ text, depth = 0 }: { text: string; depth?: number }) {
+  if (depth >= MAX_INLINE_DEPTH) return text;
+  const tokens = tokenizeMarkdownInline(text);
+  return <>{tokens.map((token, idx) => renderToken(token, idx, depth))}</>;
 }
 
 function CodeFenceCard({ lang, code }: { lang: string; code: string }) {
@@ -154,28 +137,48 @@ const HEADING_CLASSES: Record<number, string> = {
   6: "text-[12.5px] text-muted-foreground",
 };
 
+const INDENT_CLASSES: Record<number, string> = {
+  0: "ml-0",
+  1: "ml-4",
+  2: "ml-8",
+};
+
 function getListClass(ordered: boolean, hasTasks: boolean): string {
   if (hasTasks) return "my-1.5 list-none space-y-1 pl-1 text-[14.5px] leading-[1.7]";
   if (ordered) return "my-1.5 list-decimal space-y-1 pl-5 text-[14.5px] leading-[1.7]";
   return "my-1.5 list-disc space-y-1 pl-5 text-[14.5px] leading-[1.7]";
 }
 
-function ListItemContent({ item }: { item: MarkdownListItem }) {
+function TaskCheckmark({ checked }: { checked: boolean | undefined }) {
+  if (checked === undefined) return null;
+  let toneCls = "border-border-strong bg-transparent";
+  let mark = "";
+  if (checked) {
+    toneCls = "border-primary bg-primary text-primary-foreground";
+    mark = "✓";
+  }
   return (
-    <li className={item.checked === undefined ? undefined : "flex items-start gap-2"}>
-      {item.checked !== undefined ? (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "mt-1.5 inline-flex size-3.5 shrink-0 items-center justify-center rounded border text-[10px]",
-            item.checked
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-border-strong bg-transparent"
-          )}
-        >
-          {item.checked ? "✓" : ""}
-        </span>
-      ) : null}
+    <span
+      aria-hidden="true"
+      className={cn(
+        "mt-1.5 inline-flex size-3.5 shrink-0 items-center justify-center rounded border text-[10px]",
+        toneCls
+      )}
+    >
+      {mark}
+    </span>
+  );
+}
+
+function ListItemContent({ item }: { item: MarkdownListItem }) {
+  const indentCls = INDENT_CLASSES[item.indent ?? 0] ?? "ml-0";
+  let layoutCls = indentCls;
+  if (item.checked !== undefined) {
+    layoutCls = cn("flex items-start gap-2", indentCls);
+  }
+  return (
+    <li className={layoutCls}>
+      <TaskCheckmark checked={item.checked} />
       <span>
         <InlineText text={item.text} />
       </span>
