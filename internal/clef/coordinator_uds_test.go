@@ -477,6 +477,13 @@ doneReading:
 	if claudePrompt := buildCoordinatorPromptForCLI("claude", coordCfg); claudePrompt != coordinatorSystemPrompt {
 		t.Fatalf("expected claude prompt unchanged, got %q", claudePrompt)
 	}
+	if !strings.Contains(coordinatorSystemPrompt, "Fast Path") ||
+		!strings.Contains(coordinatorSystemPrompt, "Slow Path") ||
+		!strings.Contains(coordinatorSystemPrompt, "strictly read-only repository sandbox") ||
+		strings.Contains(coordinatorSystemPrompt, "only when parallel execution") ||
+		strings.Contains(coordinatorSystemPrompt, "Handle small, single-file") {
+		t.Fatalf("expected coordinatorSystemPrompt to enforce Fast/Slow Path autonomous routing, got %q", coordinatorSystemPrompt)
+	}
 	agyPrompt := buildCoordinatorPromptForCLI("agy", coordCfg)
 	if !strings.Contains(agyPrompt, "coordinator-call") ||
 		!strings.Contains(agyPrompt, coordCfg.SocketPath) ||
@@ -485,7 +492,8 @@ doneReading:
 		!strings.Contains(agyPrompt, "--tool project_dispatch_thread") ||
 		!strings.Contains(agyPrompt, `"use_worktree":false`) ||
 		!strings.Contains(agyPrompt, `"wait":false`) ||
-		!strings.Contains(agyPrompt, "invoke_subagent") {
+		!strings.Contains(agyPrompt, "invoke_subagent") ||
+		strings.Contains(agyPrompt, "When the user asks to open") {
 		t.Fatalf("unexpected agy coordinator prompt: %q", agyPrompt)
 	}
 

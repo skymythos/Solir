@@ -54,13 +54,19 @@ func buildBwrapArgs(spec ExecSpec, profileHome, tmpDir string) []string {
 		"--ro-bind", "/lib", "/lib",
 		"--dev", "/dev",
 		"--proc", "/proc",
+	}
+	if spec.WorkDir != "" {
+		workDirFlag := "--bind"
+		if spec.ReadOnlyWorkDir {
+			workDirFlag = "--ro-bind"
+		}
+		args = append(args, workDirFlag, spec.WorkDir, spec.WorkDir)
+	}
+	args = append(args,
 		"--bind", spec.Layout.Root, spec.Layout.Root,
 		"--bind", profileHome, profileHome,
 		"--bind", tmpDir, tmpDir,
-	}
-	if spec.WorkDir != "" {
-		args = append(args, "--bind", spec.WorkDir, spec.WorkDir)
-	}
+	)
 	if spec.CoordinatorSocket != "" && spec.CoordinatorBinary != "" {
 		args = append(args,
 			"--ro-bind", spec.CoordinatorBinary, spec.CoordinatorBinary,

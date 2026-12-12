@@ -81,7 +81,11 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 	writeSubpathRule(&b, "file-read* file-write*", tmpDir)
 
 	if spec.WorkDir != "" {
-		writeSubpathRule(&b, "file-read* file-write*", spec.WorkDir)
+		workDirOps := "file-read* file-write*"
+		if spec.ReadOnlyWorkDir {
+			workDirOps = "file-read*"
+		}
+		writeSubpathRule(&b, workDirOps, spec.WorkDir)
 	}
 	for _, g := range spec.Grants {
 		if g.Scope == ScopeDeny || g.Path == "" {

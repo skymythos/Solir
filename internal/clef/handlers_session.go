@@ -1020,10 +1020,14 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		binPath,
 		layout.Root,
 	)
+	if coordCfg.IsMainChat {
+		execGrants = clampGrantsReadOnly(execGrants)
+	}
 	prepared, err := g.cfg.Driver.Prepare(ctx, sandbox.ExecSpec{
 		SessionID:         sessionID,
 		ProfileID:         snap.ActiveProfileID,
 		WorkDir:           workDir,
+		ReadOnlyWorkDir:   coordCfg.IsMainChat,
 		Binary:            binPath,
 		Args:              args,
 		Env:               envOverlay,
@@ -1488,6 +1492,20 @@ func (g *Gateway) grantsWithExplicitBinaryDir(base []sandbox.PathGrant, binPath,
 		Access: sandbox.AccessReadOnly,
 		Scope:  sandbox.ScopeOnce,
 	})
+}
+
+func clampGrantsReadOnly(base []sandbox.PathGrant) []sandbox.PathGrant {
+	if len(base) == 0 {
+		return nil
+	}
+	out := make([]sandbox.PathGrant, len(base))
+	for i, g := range base {
+		if g.Access == sandbox.AccessReadWrite {
+			g.Access = sandbox.AccessReadOnly
+		}
+		out[i] = g
+	}
+	return out
 }
 
 func (g *Gateway) resolveToolBinary(toolID string) string {
