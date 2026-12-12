@@ -33,7 +33,7 @@ function ComposerActionButton({
             type="submit"
             aria-label={t("composer.steer")}
             title={t("composer.steer")}
-            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-border bg-secondary/90 text-foreground shadow-xs transition-all hover:bg-accent active:scale-95"
+            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-border bg-secondary/90 text-foreground shadow-xs transition-[background-color,transform] duration-150 hover:bg-accent active:scale-95"
           >
             <CornerDownLeft className="size-3.5" />
           </button>
@@ -42,7 +42,7 @@ function ComposerActionButton({
           type="button"
           onClick={() => void dispatch({ kind: "chat.stop" })}
           aria-label={t("composer.stop")}
-          className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-destructive text-white shadow-xs transition-all hover:brightness-95 active:scale-95"
+          className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-destructive text-white shadow-xs transition-[filter,transform] duration-150 hover:brightness-95 active:scale-95"
         >
           <Square className="size-3 fill-current" />
         </button>
@@ -55,7 +55,7 @@ function ComposerActionButton({
       disabled={!canSend}
       aria-label={t("composer.send")}
       className={cn(
-        "inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-all",
+        "inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-[background-color,filter,transform] duration-150",
         sendButtonClass(canSend)
       )}
     >

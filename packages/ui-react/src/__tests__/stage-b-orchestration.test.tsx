@@ -347,10 +347,10 @@ describe("Stage B orchestration UI surfaces", () => {
     );
 
     expect(view.getByText("Harden auth tests")).toBeTruthy();
-    expect(view.getByText("Worktree Drift")).toBeTruthy();
-    expect(view.getByText(/Exit Proven/)).toBeTruthy();
+    expect(view.getByText("Branch Updated")).toBeTruthy();
+    expect(view.getByText(/Verified/)).toBeTruthy();
 
-    fireEvent.click(view.getByText("Approve Gate"));
+    fireEvent.click(view.getByText("Approve"));
     await waitFor(() => {
       expect(sentOps).toContain(ClefOp.ORCHESTRATION_GATE_RESOLVE);
     });
@@ -385,7 +385,7 @@ describe("Stage B orchestration UI surfaces", () => {
       </StaveProvider>
     );
     await waitFor(() => {
-      expect(settingsView.getByText("Ed25519 Stamped")).toBeTruthy();
+      expect(settingsView.getByText("Verified")).toBeTruthy();
       expect(settingsView.getByText("hook-pre-tool")).toBeTruthy();
     });
     expect(sentOps).toContain(ClefOp.AUDIT_RECEIPTS_LIST);

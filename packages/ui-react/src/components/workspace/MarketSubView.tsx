@@ -3,7 +3,6 @@ import { FolderSync, Package, RefreshCw, ShieldCheck } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { cn } from "../../lib/utils";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import { ConfigImportPanel } from "./ConfigImportPanel";
@@ -24,7 +23,7 @@ const MARKET_TABS: ReadonlyArray<{
 
 function tabClass(active: boolean): string {
   if (active) {
-    return "bg-card text-foreground shadow-xs";
+    return "bg-card font-medium text-foreground shadow-xs";
   }
   return "text-muted-foreground hover:text-foreground";
 }
@@ -36,8 +35,7 @@ function PluginsTabContent() {
 
   if (plugins.length === 0) {
     return (
-      <div className="space-y-3 rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
-        <ShieldCheck className="mx-auto size-6 text-muted-foreground" />
+      <div className="space-y-3 rounded-2xl border border-border/75 bg-card/85 px-6 py-8 text-center">
         <p className="text-xs text-muted-foreground">{t("market.pluginsEmpty")}</p>
         <Button
           type="button"
@@ -46,15 +44,15 @@ function PluginsTabContent() {
           onClick={() => void dispatch({ kind: "plugins.refresh" })}
         >
           <RefreshCw className="size-3" />
-          <span>{t("workbench.refreshDiff")}</span>
+          <span>{t("hooks.reload")}</span>
         </Button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
         {plugins.map((plugin) => (
           <MarketPluginCard key={plugin.id} plugin={plugin} />
         ))}
@@ -72,40 +70,43 @@ function SkillsMcpTabContent() {
 
   if (!hasAny) {
     return (
-      <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
-        <Package className="mx-auto mb-2 size-6 text-muted-foreground" />
-        <div className="text-sm font-medium text-foreground">{t("market.emptyTitle")}</div>
+      <div className="rounded-2xl border border-border/75 bg-card/85 px-6 py-8 text-center">
+        <div className="text-[13px] font-medium text-foreground">{t("market.emptyTitle")}</div>
         <p className="mt-1 text-xs text-muted-foreground">{t("market.emptyDesc")}</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {skills.length > 0 && (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
           {skills.map((s) => (
-            <div key={s.id} className="rounded-xl border border-border bg-card p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-sans text-xs font-semibold text-foreground">{s.name}</span>
-                <Badge variant="outline">{s.source}</Badge>
+            <div key={s.id} className="space-y-0.5 px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="truncate font-sans text-[13px] font-medium text-foreground">
+                  {s.name}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">{s.source}</span>
               </div>
-              {s.desc && (
-                <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">{s.desc}</p>
-              )}
+              {s.desc && <p className="m-0 line-clamp-2 text-xs text-muted-foreground">{s.desc}</p>}
             </div>
           ))}
         </div>
       )}
       {mcps.length > 0 && (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
           {mcps.map((m) => (
-            <div key={m.id} className="rounded-xl border border-border bg-card p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-sans text-xs font-semibold text-foreground">{m.name}</span>
-                <Badge variant="outline">{m.source ?? m.sourceType}</Badge>
+            <div key={m.id} className="space-y-0.5 px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="truncate font-sans text-[13px] font-medium text-foreground">
+                  {m.name}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {m.source ?? m.sourceType}
+                </span>
               </div>
-              <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+              <p className="m-0 truncate font-mono text-xs text-muted-foreground">
                 {m.url ?? m.command ?? m.sourceType}
               </p>
             </div>
@@ -138,10 +139,12 @@ export function MarketSubView() {
     <ScrollArea className="min-h-0 flex-1">
       <div
         data-testid="solir-market-subview"
-        className="mx-auto max-w-4xl space-y-5 px-4 py-4 sm:px-6"
+        className="mx-auto max-w-4xl space-y-6 px-6 py-5 sm:px-8"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-sans text-xl font-semibold text-foreground">{t("market.title")}</h1>
+          <h1 className="font-sans text-[20px] font-semibold tracking-[-0.02em] text-foreground">
+            {t("market.title")}
+          </h1>
           {activeTab === "plugins" && (
             <Button
               type="button"
@@ -150,7 +153,7 @@ export function MarketSubView() {
               onClick={() => void dispatch({ kind: "plugins.refresh" })}
             >
               <RefreshCw className="size-3" />
-              <span>{t("workbench.refreshDiff")}</span>
+              <span>{t("hooks.reload")}</span>
             </Button>
           )}
         </div>
@@ -158,7 +161,7 @@ export function MarketSubView() {
         <div
           role="tablist"
           aria-label={t("market.title")}
-          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-secondary/75 p-1"
+          className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-foreground/[0.055] p-0.5"
         >
           {MARKET_TABS.map((item) => {
             const Icon = item.icon;
@@ -172,11 +175,11 @@ export function MarketSubView() {
                 data-testid={`solir-market-tab-${item.id}`}
                 onClick={() => selectTab(item.id)}
                 className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all",
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12.5px] transition-[background-color,color] duration-150",
                   tabClass(active)
                 )}
               >
-                <Icon className="size-3.5 shrink-0" />
+                <Icon className="size-3.5 shrink-0 opacity-80" />
                 <span>{t(item.labelKey)}</span>
               </button>
             );

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Camera, Paperclip, Scan, X } from "lucide-react";
+import { Camera, Paperclip, X } from "lucide-react";
 import type { AppshotCaptureItem, AppshotModeName } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
@@ -67,14 +67,14 @@ function triggerButtonClass(hasCapture: boolean): string {
   if (hasCapture) {
     return "bg-primary/10 text-primary hover:bg-primary/15";
   }
-  return "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground";
+  return "text-muted-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground";
 }
 
 function modeButtonClass(active: boolean): string {
   if (active) {
-    return "border-primary/40 bg-primary/15 font-medium text-primary";
+    return "bg-card font-medium text-foreground shadow-xs";
   }
-  return "border-border bg-secondary/45 text-muted-foreground hover:bg-secondary hover:text-foreground";
+  return "text-muted-foreground hover:text-foreground";
 }
 
 async function runDesktopAppshotCapture(
@@ -101,14 +101,12 @@ function AppshotPreview({ capture }: { readonly capture: AppshotCaptureItem | nu
 
   if (!capture) {
     return (
-      <p className="m-0 rounded-lg border border-dashed border-border px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-        {t("appshot.emptyHint")}
-      </p>
+      <p className="m-0 text-xs leading-relaxed text-muted-foreground">{t("appshot.emptyHint")}</p>
     );
   }
 
   return (
-    <div className="space-y-2" data-testid="solir-appshot-preview">
+    <div className="space-y-2.5" data-testid="solir-appshot-preview">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-xs font-medium text-foreground">
           {capture.windowTitle}
@@ -117,7 +115,7 @@ function AppshotPreview({ capture }: { readonly capture: AppshotCaptureItem | nu
           type="button"
           aria-label={t("common.close")}
           onClick={() => void dispatch({ kind: "appshot.clear" })}
-          className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
+          className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
         >
           <X className="size-3" />
         </button>
@@ -126,11 +124,11 @@ function AppshotPreview({ capture }: { readonly capture: AppshotCaptureItem | nu
         <img
           src={capture.screenshotDataUrl}
           alt={capture.windowTitle}
-          className="max-h-28 w-full rounded-md border border-border object-cover"
+          className="max-h-28 w-full rounded-lg object-cover"
         />
       )}
       {Boolean(capture.axTreeText) && (
-        <pre className="m-0 max-h-24 overflow-auto rounded-md border border-border bg-secondary/50 p-2 font-mono text-[10.5px] leading-snug text-foreground/85">
+        <pre className="m-0 max-h-24 overflow-auto rounded-lg bg-foreground/[0.04] p-2 font-mono text-[10.5px] leading-snug text-foreground/85">
           {capture.axTreeText}
         </pre>
       )}
@@ -184,19 +182,16 @@ export function ComposerAppshotPopover() {
           title={t("appshot.buttonLabel")}
           data-testid="solir-appshot-trigger"
           className={cn(
-            "inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors",
+            "inline-flex size-7 cursor-pointer items-center justify-center rounded-lg transition-colors",
             triggerButtonClass(Boolean(latestAppshot))
           )}
         >
           <Camera className="size-3.5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 space-y-2.5 p-3">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <Scan className="size-3.5 text-primary" />
-          <span>{t("appshot.title")}</span>
-        </div>
-        <div className="grid grid-cols-1 gap-1">
+      <PopoverContent align="start" className="w-80 space-y-3 rounded-2xl p-3.5">
+        <div className="text-[13px] font-semibold text-foreground">{t("appshot.title")}</div>
+        <div className="grid grid-cols-3 rounded-lg bg-foreground/[0.06] p-0.5">
           {APPSHOT_MODES.map((item) => (
             <button
               key={item.mode}
@@ -205,7 +200,7 @@ export function ComposerAppshotPopover() {
               data-appshot-mode={item.mode}
               onClick={() => void dispatch({ kind: "appshot.setMode", mode: item.mode })}
               className={cn(
-                "w-full cursor-pointer rounded-md border px-2.5 py-1.5 text-left text-[11.5px] transition-colors",
+                "cursor-pointer truncate rounded-[6px] px-2 py-1 text-center text-[11px] transition-[background-color,color] duration-150",
                 modeButtonClass(appshotMode === item.mode)
               )}
             >

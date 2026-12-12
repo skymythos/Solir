@@ -12,12 +12,16 @@ import {
   normalizeTriggerKind,
 } from "./AutomationRunHistoryDrawer";
 
-function resolveEnabledBadge(enabled: boolean): {
-  readonly variant: "ok" | "outline";
-  readonly key: "automation.enabledLabel" | "automation.disabledLabel";
-} {
-  if (enabled) return { variant: "ok", key: "automation.enabledLabel" };
-  return { variant: "outline", key: "automation.disabledLabel" };
+function resolveEnabledTone(enabled: boolean): string {
+  if (enabled) return "text-[var(--ok)]";
+  return "text-muted-foreground";
+}
+
+function resolveEnabledKey(
+  enabled: boolean
+): "automation.enabledLabel" | "automation.disabledLabel" {
+  if (enabled) return "automation.enabledLabel";
+  return "automation.disabledLabel";
 }
 
 function resolveHistoryVariant(open: boolean): "secondary" | "ghost" {
@@ -35,7 +39,7 @@ function AutomationCardFooter(props: {
   const { item, historyOpen, onToggleHistory } = props;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-      <span className="font-mono text-[10.5px] text-muted-foreground">
+      <span className="text-xs tabular-nums text-muted-foreground">
         {t("automation.lastRunPrefix")} {item.lastRunAt ?? t("automation.neverRun")}
       </span>
       <div className="flex items-center gap-1">
@@ -88,7 +92,8 @@ function AutomationCard(props: {
   const { item, projects, historyOpen, onToggleHistory } = props;
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const enabledBadge = resolveEnabledBadge(item.enabled);
+  const enabledTone = resolveEnabledTone(item.enabled);
+  const enabledKey = resolveEnabledKey(item.enabled);
 
   const toggleEnabled = (enabled: boolean) =>
     void dispatch({
@@ -110,23 +115,22 @@ function AutomationCard(props: {
   return (
     <div
       data-testid={`solir-automation-card-${item.id}`}
-      className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4"
+      className="flex flex-col justify-between gap-4 rounded-2xl border border-border/75 bg-card/85 p-4 transition-colors duration-150 hover:border-border-strong"
     >
       <div className="space-y-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Workflow className="size-4 shrink-0 text-primary" />
-            <span className="truncate font-sans text-sm font-semibold text-foreground">
-              {item.name}
-            </span>
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate font-sans text-[14px] font-semibold tracking-[-0.01em] text-foreground">
+            {item.name}
+          </span>
           <div className="flex shrink-0 items-center gap-2">
-            <Badge variant={enabledBadge.variant}>{t(enabledBadge.key)}</Badge>
+            <span className={`text-xs font-medium ${enabledTone}`}>{t(enabledKey)}</span>
             <Switch aria-label={item.name} checked={item.enabled} onCheckedChange={toggleEnabled} />
           </div>
         </div>
         <AutomationCardMeta item={item} projects={projects} />
-        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{item.prompt}</p>
+        <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
+          {item.prompt}
+        </p>
       </div>
       <AutomationCardFooter
         item={item}
@@ -186,18 +190,20 @@ export function AutomationSubView() {
 
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto max-w-4xl space-y-4 px-4 py-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-0.5">
+      <div className="mx-auto max-w-4xl space-y-5 px-6 py-5 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-sans text-xl font-semibold">{t("automation.title")}</h1>
+              <h1 className="font-sans text-[20px] font-semibold tracking-[-0.02em] text-foreground">
+                {t("automation.title")}
+              </h1>
               {wakeSettleUntilMs > 0 && (
                 <Badge variant="warn" data-testid="solir-automation-wake-settling">
                   {t("automation.wakeSettlingBadge")}
                 </Badge>
               )}
             </div>
-            <p className="text-xs text-muted-foreground">{t("automation.subtitle")}</p>
+            <p className="text-[13px] text-muted-foreground">{t("automation.subtitle")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {hasAutomations && (

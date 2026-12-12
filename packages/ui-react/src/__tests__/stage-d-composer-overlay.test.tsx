@@ -159,29 +159,29 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByLabelText("Appshot"));
+    fireEvent.click(view.getByLabelText("Capture Window"));
     expect(
       view.getByText(
-        "Capture a window screenshot and macOS Accessibility Tree locally (zero cloud)."
+        "Capture an app window screenshot or on-screen text locally without leaving your workflow."
       )
     ).toBeTruthy();
 
-    fireEvent.click(view.getByText("Screenshot Only"));
+    fireEvent.click(view.getByText("Screenshot"));
     expect(graph.getState().appshotMode).toBe("screenshot");
 
-    fireEvent.click(view.getByText("AX Plaintext Only"));
+    fireEvent.click(view.getByText("Text Only"));
     expect(graph.getState().appshotMode).toBe("ax_tree");
 
-    fireEvent.click(view.getByText("Screenshot + AX Tree"));
+    fireEvent.click(view.getByText("Image & Text"));
     expect(graph.getState().appshotMode).toBe("both");
 
-    fireEvent.click(view.getByText("Capture Window"));
+    fireEvent.click(view.getByText("Capture"));
     await waitFor(() => {
       expect(graph.getState().latestAppshot).not.toBeNull();
     });
     expect(view.getByText("AXWindow: Solir")).toBeTruthy();
 
-    fireEvent.click(view.getByText("Attach to Prompt"));
+    fireEvent.click(view.getByText("Add to Message"));
     await waitFor(() => {
       expect(graph.getState().composerDraftSeed).toContain("[Appshot: Solir");
       expect(graph.getState().composerDraftSeed).toContain("AXWindow: Solir");
@@ -211,8 +211,8 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByLabelText("Appshot"));
-    fireEvent.click(view.getByText("Capture Window"));
+    fireEvent.click(view.getByLabelText("Capture Window"));
+    fireEvent.click(view.getByText("Capture"));
 
     await waitFor(() => {
       expect(captureAppshot).toHaveBeenCalledWith("both");
@@ -232,13 +232,13 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByLabelText("Local Dictation"));
-    expect(view.getByText("On-Device Only (INV-13)")).toBeTruthy();
+    fireEvent.click(view.getByLabelText("Voice Input"));
+    expect(view.getByText("Private & Offline")).toBeTruthy();
     expect(graph.getState().dictationActive).toBe(true);
 
     const spokenInput = view.getByPlaceholderText("Spoken phrase");
-    const replacementInput = view.getByPlaceholderText("Exact term");
-    const addButton = view.getByText("Add Term");
+    const replacementInput = view.getByPlaceholderText("Preferred term");
+    const addButton = view.getByText("Add");
 
     fireEvent.change(spokenInput, { target: { value: "so leer" } });
     fireEvent.change(replacementInput, { target: { value: "Solir" } });
@@ -262,10 +262,10 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
     });
 
     const transcriptInput = view.getByPlaceholderText(
-      "Speak or paste local dictation transcript..."
+      "Speak or paste dictated text to auto-correct domain terms..."
     );
     fireEvent.change(transcriptInput, { target: { value: "open so leer proto buf" } });
-    fireEvent.click(view.getByText("Apply to Prompt"));
+    fireEvent.click(view.getByText("Insert Text"));
 
     await waitFor(() => {
       expect(graph.getState().composerDraftSeed).toBe("open Solir Protobuf");
@@ -340,7 +340,7 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
     expect(within(approvalsBadge).getByText("Approvals")).toBeTruthy();
     expect(within(approvalsBadge).getByText("1")).toBeTruthy();
 
-    const input = view.getByPlaceholderText("Quick dispatch to Solir (Enter to send)...");
+    const input = view.getByPlaceholderText("Ask Solir anything…");
     fireEvent.change(input, { target: { value: "Review Stage D overlay wiring" } });
     fireEvent.keyDown(input, { key: "Enter" });
 

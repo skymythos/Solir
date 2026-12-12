@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FolderSync, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download } from "lucide-react";
 import type {
   ConfigImportApplySummary,
   ConfigImportCandidateItem,
@@ -51,7 +51,7 @@ function ConfigImportCandidateRow({
   return (
     <label
       data-testid={`solir-import-candidate-${candidate.id}`}
-      className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-3 transition-colors hover:border-border-strong"
+      className="flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-foreground/[0.02]"
     >
       <input
         type="checkbox"
@@ -60,32 +60,37 @@ function ConfigImportCandidateRow({
         aria-label={candidate.name}
         className="mt-0.5 size-4 shrink-0 rounded border-border accent-primary"
       />
-      <div className="min-w-0 flex-1 space-y-1.5">
+      <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-sans text-xs font-semibold text-foreground">{candidate.name}</span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline">{candidate.source}</Badge>
-            <Badge variant="secondary">{candidate.category}</Badge>
+          <span className="font-sans text-[13px] font-medium text-foreground">
+            {candidate.name}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
             {candidate.alreadyImported && (
-              <Badge variant="ok">{t("market.importAlreadyDone")}</Badge>
+              <span className="text-xs font-medium text-[var(--ok)]">
+                {t("market.importAlreadyDone")}
+              </span>
             )}
             {candidate.requiresTrustApproval && (
               <Badge variant="warn" data-testid={`solir-import-trust-${candidate.id}`}>
-                <ShieldAlert className="size-3" />
-                <span>{t("market.importNeedsTrust")}</span>
+                {t("market.importNeedsTrust")}
               </Badge>
             )}
           </div>
         </div>
 
-        {candidate.sourcePath && (
-          <div className="truncate font-mono text-[11px] text-muted-foreground">
-            {candidate.sourcePath}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <span>{candidate.source}</span>
+          <span aria-hidden="true">·</span>
+          <span>{candidate.category}</span>
+          {candidate.sourcePath && <span aria-hidden="true">·</span>}
+          {candidate.sourcePath && (
+            <span className="truncate font-mono">{candidate.sourcePath}</span>
+          )}
+        </div>
 
         {candidate.preview && (
-          <p className="line-clamp-2 rounded-md border border-border/60 bg-secondary/35 px-2 py-1 font-mono text-[11px] text-muted-foreground">
+          <p className="m-0 line-clamp-2 font-mono text-[11px] text-muted-foreground/80">
             {candidate.preview}
           </p>
         )}
@@ -100,7 +105,7 @@ function ConfigImportApplyResult({ summary }: { readonly summary: ConfigImportAp
   return (
     <div
       data-testid="solir-import-apply-summary"
-      className="space-y-2 rounded-xl border border-border bg-secondary/35 p-3 text-xs"
+      className="space-y-1.5 rounded-2xl border border-border/75 bg-card/85 px-4 py-3 text-xs"
     >
       <div className="flex items-center gap-2 font-medium text-foreground">
         <CheckCircle2 className="size-4 shrink-0 text-[var(--ok)]" />
@@ -109,8 +114,8 @@ function ConfigImportApplyResult({ summary }: { readonly summary: ConfigImportAp
       {summary.warnings.length > 0 && (
         <div className="space-y-1">
           {summary.warnings.map((warning) => (
-            <div key={warning} className="flex items-start gap-1.5 text-[11px] text-[var(--warn)]">
-              <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+            <div key={warning} className="flex items-start gap-1.5 text-xs text-[var(--warn)]">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               <span>{warning}</span>
             </div>
           ))}
@@ -153,16 +158,13 @@ export function ConfigImportPanel() {
   };
 
   return (
-    <div data-testid="solir-config-import-panel" className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-card p-4">
+    <div data-testid="solir-config-import-panel" className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center gap-2">
-            <FolderSync className="size-4 shrink-0 text-primary" />
-            <h2 className="font-sans text-sm font-semibold text-foreground">
-              {t("market.importTitle")}
-            </h2>
-          </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <h2 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+            {t("market.importTitle")}
+          </h2>
+          <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">
             {t("market.importSubtitle")}
           </p>
         </div>
@@ -174,7 +176,7 @@ export function ConfigImportPanel() {
       {discoveryBlocked && (
         <div
           data-testid="solir-import-discovery-needed"
-          className="flex items-start gap-2 rounded-xl border border-[var(--warn)]/40 bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] p-3 text-xs text-foreground"
+          className="flex items-start gap-2 rounded-2xl bg-[color-mix(in_srgb,var(--warn)_9%,transparent)] px-4 py-3 text-xs text-foreground"
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--warn)]" />
           <span>{t("market.importDiscoveryNeeded")}</span>
@@ -182,22 +184,24 @@ export function ConfigImportPanel() {
       )}
 
       {showEmptyHint && (
-        <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center text-xs text-muted-foreground">
+        <div className="rounded-2xl border border-border/75 bg-card/85 px-6 py-8 text-center text-xs text-muted-foreground">
           {t("market.importEmpty")}
         </div>
       )}
 
       {candidates.length > 0 && (
-        <div className="space-y-2.5">
-          {candidates.map((cand) => (
-            <ConfigImportCandidateRow
-              key={cand.id}
-              candidate={cand}
-              checked={selectedIds.includes(cand.id)}
-              onToggle={handleToggle}
-            />
-          ))}
-          <div className="flex justify-end pt-1">
+        <div className="space-y-3">
+          <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
+            {candidates.map((cand) => (
+              <ConfigImportCandidateRow
+                key={cand.id}
+                candidate={cand}
+                checked={selectedIds.includes(cand.id)}
+                onToggle={handleToggle}
+              />
+            ))}
+          </div>
+          <div className="flex justify-end">
             <Button type="button" size="sm" disabled={chosenIds.length === 0} onClick={handleApply}>
               <Download className="size-3.5" />
               <span>{t("market.importApply")}</span>

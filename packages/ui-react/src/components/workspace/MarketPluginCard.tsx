@@ -34,7 +34,7 @@ function PluginUpdateBanner({ plugin }: { readonly plugin: PluginEntryItem }) {
   return (
     <div
       data-testid={`solir-plugin-access-growth-${plugin.id}`}
-      className="space-y-2 rounded-lg border border-[var(--warn)]/40 bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] p-2.5"
+      className="space-y-2 rounded-xl bg-[color-mix(in_srgb,var(--warn)_9%,transparent)] px-3 py-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -45,11 +45,12 @@ function PluginUpdateBanner({ plugin }: { readonly plugin: PluginEntryItem }) {
       </div>
 
       {pendingCapabilities.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {pendingCapabilities.map((cap) => (
-            <Badge key={cap} variant="warn">
-              {cap}
-            </Badge>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-foreground/85">
+          {pendingCapabilities.map((cap, idx) => (
+            <span key={cap} className="inline-flex items-center gap-2">
+              {idx > 0 && <span aria-hidden="true">·</span>}
+              <span>{cap}</span>
+            </span>
           ))}
         </div>
       )}
@@ -102,13 +103,14 @@ function PluginCardActions({ plugin }: { readonly plugin: PluginEntryItem }) {
       <Button
         type="button"
         size="sm"
-        variant="outline"
+        variant="ghost"
         onClick={() =>
           void dispatch({
             kind: "plugins.remove",
             pluginId: plugin.id,
           })
         }
+        className="text-muted-foreground hover:text-destructive"
       >
         <Trash2 className="size-3" />
         <span>{t("market.pluginRemove")}</span>
@@ -124,52 +126,62 @@ export function MarketPluginCard({ plugin }: { readonly plugin: PluginEntryItem 
   return (
     <div
       data-testid={`solir-plugin-card-${plugin.id}`}
-      className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-3.5"
+      className="flex flex-col justify-between gap-3.5 rounded-2xl border border-border/75 bg-card/85 p-4"
     >
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-sans text-xs font-semibold text-foreground">{plugin.name}</span>
-              <Badge variant="outline">{`v${plugin.version}`}</Badge>
-            </div>
-            {plugin.author && (
-              <div className="font-mono text-[11px] text-muted-foreground">{plugin.author}</div>
+        <div className="space-y-0.5">
+          <div className="truncate font-sans text-[13.5px] font-semibold text-foreground">
+            {plugin.name}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span>{`v${plugin.version}`}</span>
+            {plugin.author && <span aria-hidden="true">·</span>}
+            {plugin.author && <span>{plugin.author}</span>}
+            {plugin.signatureVerified && <span aria-hidden="true">·</span>}
+            {plugin.signatureVerified && (
+              <span
+                data-testid={`solir-plugin-verified-${plugin.id}`}
+                className="inline-flex items-center gap-1 text-[var(--ok)]"
+              >
+                <ShieldCheck className="size-3" />
+                <span>{t("market.pluginVerified")}</span>
+              </span>
             )}
           </div>
-          {plugin.signatureVerified && (
-            <Badge variant="ok" data-testid={`solir-plugin-verified-${plugin.id}`}>
-              <ShieldCheck className="size-3" />
-              <span>{t("market.pluginVerified")}</span>
-            </Badge>
-          )}
         </div>
 
         {plugin.description && (
-          <p className="text-xs leading-relaxed text-muted-foreground">{plugin.description}</p>
+          <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">
+            {plugin.description}
+          </p>
         )}
 
         {plugin.capabilities.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {plugin.capabilities.map((cap) => (
-              <Badge key={cap} variant="secondary">
-                {cap}
-              </Badge>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-muted-foreground/85">
+            {plugin.capabilities.map((cap, idx) => (
+              <span key={cap} className="inline-flex items-center gap-2">
+                {idx > 0 && <span aria-hidden="true">·</span>}
+                <span>{cap}</span>
+              </span>
             ))}
           </div>
         )}
 
         {shortFingerprint && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/35 px-2.5 py-1.5 text-[11px]">
-            <span className="text-muted-foreground">{t("market.pluginFingerprint")}</span>
-            <code className="font-mono text-foreground">{shortFingerprint}</code>
-          </div>
+          <details className="text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer select-none text-[11px] text-muted-foreground/80 transition-colors hover:text-foreground">
+              {t("market.pluginFingerprint")}
+            </summary>
+            <code className="mt-1 block font-mono text-[11px] text-foreground/80">
+              {shortFingerprint}
+            </code>
+          </details>
         )}
 
         <PluginUpdateBanner plugin={plugin} />
       </div>
 
-      <div className="flex items-center justify-end border-t border-border/70 pt-2.5">
+      <div className="flex items-center justify-end border-t border-border/50 pt-3">
         <PluginCardActions plugin={plugin} />
       </div>
     </div>

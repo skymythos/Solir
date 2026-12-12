@@ -49,17 +49,17 @@ export function ChatEmptyStage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-8">
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-10">
       <div className="flex max-w-[540px] flex-col items-center text-center">
-        <SolirLogoMark className="size-9 text-foreground/25" />
+        <SolirLogoMark className="size-8 text-foreground/22" />
         <button
           type="button"
           onClick={() => void dispatch({ kind: "ui.setNewProjectDialog", open: true })}
-          className="mt-3.5 cursor-pointer font-sans text-[24px] font-medium tracking-[-0.025em] text-foreground transition-opacity hover:opacity-80 focus-visible:outline-none"
+          className="mt-4 cursor-pointer font-sans text-[26px] font-medium tracking-[-0.03em] text-foreground transition-opacity duration-150 hover:opacity-75 focus-visible:outline-none"
         >
           {heading}
         </button>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
           {STARTER_ACTIONS.map((item) => {
             const Icon = item.icon;
             return (
@@ -67,9 +67,9 @@ export function ChatEmptyStage() {
                 key={item.id}
                 type="button"
                 onClick={() => dispatchStarter(resolveStarterPrompt(item, t, activeProject?.name))}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-card/90 px-3.5 text-[12.5px] font-medium text-foreground/85 transition-colors hover:border-border-strong hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-full border border-transparent bg-foreground/[0.045] px-3.5 text-[13px] font-normal text-foreground/80 transition-[background-color,border-color,color] duration-150 hover:border-border/70 hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Icon className="size-3.5 text-muted-foreground" />
+                <Icon className="size-3.5 text-muted-foreground/80" />
                 <span>{t(item.titleKey)}</span>
               </button>
             );

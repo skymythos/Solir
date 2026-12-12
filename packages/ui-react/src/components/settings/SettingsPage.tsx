@@ -55,9 +55,9 @@ const SECTION_RENDERERS: Record<SettingsSection, () => ReactNode> = {
 
 function navItemClass(active: boolean): string {
   if (active) {
-    return "border border-border bg-card text-foreground shadow-xs";
+    return "bg-foreground/[0.08] font-medium text-foreground";
   }
-  return "border border-transparent text-muted-foreground hover:bg-secondary/75 hover:text-foreground";
+  return "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground";
 }
 
 export function SettingsPage() {
@@ -83,17 +83,17 @@ export function SettingsPage() {
 
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto max-w-5xl space-y-5 px-5 py-4 sm:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
-          <div className="space-y-0.5">
-            <h1 className="font-sans text-lg font-semibold text-foreground">
+      <div className="mx-auto max-w-5xl space-y-6 px-6 py-5 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
+          <div className="space-y-1">
+            <h1 className="font-sans text-[20px] font-semibold tracking-[-0.02em] text-foreground">
               {t("settings.title")}
             </h1>
-            <p className="text-xs text-muted-foreground">{t("settings.subtitle")}</p>
+            <p className="text-[13px] text-muted-foreground">{t("settings.subtitle")}</p>
           </div>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={() => void dispatch({ kind: "nav.setTab", tab: "chat" })}
           >
@@ -102,10 +102,10 @@ export function SettingsPage() {
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-[200px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-[196px_minmax(0,1fr)]">
           <nav
             aria-label={t("settings.title")}
-            className="flex flex-row gap-1 overflow-x-auto md:sticky md:top-4 md:flex-col md:self-start"
+            className="flex flex-row gap-0.5 overflow-x-auto md:sticky md:top-5 md:flex-col md:self-start"
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -116,14 +116,14 @@ export function SettingsPage() {
                   type="button"
                   onClick={() => selectSection(item.id)}
                   className={cn(
-                    "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors",
+                    "inline-flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-[13px] transition-[background-color,color] duration-150",
                     navItemClass(active)
                   )}
                 >
-                  <Icon className="size-3.5 shrink-0 text-primary" />
+                  <Icon className="size-4 shrink-0 opacity-75" strokeWidth={1.7} />
                   <span className="flex-1">{t(item.key)}</span>
                   {item.id === "archive" && archivedCount > 0 && (
-                    <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    <span className="rounded-full bg-foreground/[0.08] px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground">
                       {archivedCount}
                     </span>
                   )}
@@ -132,7 +132,7 @@ export function SettingsPage() {
             })}
           </nav>
 
-          <div className="min-w-0 max-w-4xl pb-12">{SECTION_RENDERERS[section]()}</div>
+          <div className="min-w-0 max-w-3xl pb-14">{SECTION_RENDERERS[section]()}</div>
         </div>
       </div>
     </ScrollArea>
