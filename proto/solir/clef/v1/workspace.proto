@@ -3,6 +3,7 @@ syntax = "proto3";
 package solir.clef.v1;
 
 import "solir/clef/v1/approvals.proto";
+import "solir/clef/v1/connector.proto";
 import "solir/clef/v1/sandbox.proto";
 import "solir/clef/v1/sessions.proto";
 import "solir/clef/v1/tools.proto";
@@ -19,6 +20,10 @@ message Project {
   bool archived = 7;
   repeated string dirs = 8;
   string main_session_id = 9;
+  ExecutionEnvironment execution_env = 10;
+  string cluster_id = 11;
+  string remote_workspace_id = 12;
+  repeated string bound_directory_ids = 13;
 }
 
 message CreateProjectRequest {
@@ -517,6 +522,7 @@ message BootstrapResponse {
   map<int32, int64> topic_seqs = 19;
   string workspace_layout_mode = 20;
   repeated Automation automations = 21;
+  ConnectorSnapshot connector = 22;
 }
 
 message ProjectMemoryRequest {

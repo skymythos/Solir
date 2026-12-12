@@ -3,6 +3,7 @@ syntax = "proto3";
 package solir.clef.v1;
 
 import "solir/clef/v1/approvals.proto";
+import "solir/clef/v1/connector.proto";
 
 option go_package = "github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpb";
 
@@ -78,6 +79,10 @@ message Session {
   string worktree_mode = 18;
   string model = 19;
   string effort = 20;
+  ExecutionEnvironment execution_env = 21;
+  string cluster_id = 22;
+  string remote_workspace_id = 23;
+  string remote_project_role = 24;
 }
 
 message CreateSessionRequest {
@@ -90,6 +95,8 @@ message CreateSessionRequest {
   bool use_worktree = 7;
   string model = 8;
   string effort = 9;
+  ExecutionEnvironment execution_env = 10;
+  string cluster_id = 11;
 }
 
 message DeleteSessionRequest {

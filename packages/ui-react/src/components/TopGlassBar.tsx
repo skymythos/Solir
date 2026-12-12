@@ -3,6 +3,7 @@ import { Menu, PanelLeft } from "lucide-react";
 import { LiquidGlassSurface } from "../primitives/LiquidGlassSurface";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { P2PStatusPopover } from "./TopBarMenus";
+import { ConnectorStatusPopover } from "./ConnectorStatusPopover";
 import { TopBarWorkbenchMenu } from "./TopBarWorkbenchMenu";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -65,6 +66,7 @@ export function TopGlassBar() {
             tint={0.76}
             contentClassName="flex flex-nowrap items-center gap-0.5 p-0.5"
           >
+            <ConnectorStatusPopover />
             <P2PStatusPopover />
             {activeTab === "chat" && <TopBarWorkbenchMenu />}
           </LiquidGlassSurface>

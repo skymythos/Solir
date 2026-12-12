@@ -10,10 +10,12 @@ import type { NonBlankString, NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedSessionOverrides } from "./parseSession";
 import type { AppIntent, IntentByKind } from "./types";
 import type { WorkspaceCatalogParsedOverrides } from "./workspaceCatalogTypes";
+import type { ConnectorParsedOverrides } from "./connectorTypes";
 
 export type ParsedIntentOverrides = A2uiParsedOverrides &
   ParsedSessionOverrides &
-  WorkspaceCatalogParsedOverrides & {
+  WorkspaceCatalogParsedOverrides &
+  ConnectorParsedOverrides & {
     readonly "chat.send": {
       readonly kind: "chat.send";
       readonly sessionId: NonEmptyTrimmedString;

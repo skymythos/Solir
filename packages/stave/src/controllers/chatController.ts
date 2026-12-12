@@ -13,6 +13,7 @@ import {
 } from "../state/store";
 import type { ComposerQuote } from "../state/types";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import { resolveSessionIdForSend } from "./connectorSendHelper";
 import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
 
@@ -59,35 +60,51 @@ async function handleChatSend(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"chat.send">
 ): Promise<void> {
-  const prev = ctx.store.getState();
-  if (prev.processedIdempotencyKeys[intent.idempotencyKey]) return;
+  const initialState = ctx.store.getState();
+  if (initialState.processedIdempotencyKeys[intent.idempotencyKey]) return;
 
-  const sentAttachments = intent.attachments ?? prev.composerAttachments;
-  const effectivePrompt = formatPromptWithQuote(intent.prompt, prev.composerQuote);
+  let resolvedSessionId: string = intent.sessionId;
+  try {
+    resolvedSessionId = await resolveSessionIdForSend(ctx, intent.sessionId);
+  } catch (err) {
+    showErrorToast(ctx, err, "Failed to switch session environment");
+    return;
+  }
+
+  const resolvedIntent: ParsedIntentByKind<"chat.send"> = {
+    ...intent,
+    sessionId: resolvedSessionId as unknown as ParsedIntentByKind<"chat.send">["sessionId"],
+  };
+  const prev = ctx.store.getState();
+  const sentAttachments = resolvedIntent.attachments ?? prev.composerAttachments;
+  const effectivePrompt = formatPromptWithQuote(resolvedIntent.prompt, prev.composerQuote);
   const userBlock: StreamBlock = {
-    id: `blk-user-${intent.idempotencyKey}`,
-    sessionId: intent.sessionId,
+    id: `blk-user-${resolvedIntent.idempotencyKey}`,
+    sessionId: resolvedSessionId,
     role: "user",
     kind: "text",
     content: effectivePrompt,
-    cli: intent.cli,
+    cli: resolvedIntent.cli,
     meta: buildUserBlockMeta(sentAttachments),
     createdAt: new Date().toISOString(),
   };
   assertInv08StateSafety(userBlock);
 
-  const reqInit = buildSendReqInit(prev, intent, effectivePrompt);
-  const currentIds = prev.blockIdsBySession[intent.sessionId] ?? [];
+  const reqInit = buildSendReqInit(prev, resolvedIntent, effectivePrompt);
+  const currentIds = prev.blockIdsBySession[resolvedSessionId] ?? [];
   ctx.store.setState({
-    ...updateSessionStreaming(prev, intent.sessionId, true),
+    ...updateSessionStreaming(prev, resolvedSessionId, true),
     composerAttachments: [],
     composerQuote: null,
-    cliLockedBySession: { ...prev.cliLockedBySession, [intent.sessionId]: true },
-    processedIdempotencyKeys: { ...prev.processedIdempotencyKeys, [intent.idempotencyKey]: true },
+    cliLockedBySession: { ...prev.cliLockedBySession, [resolvedSessionId]: true },
+    processedIdempotencyKeys: {
+      ...prev.processedIdempotencyKeys,
+      [resolvedIntent.idempotencyKey]: true,
+    },
     blocksById: { ...prev.blocksById, [userBlock.id]: userBlock },
     blockIdsBySession: {
       ...prev.blockIdsBySession,
-      [intent.sessionId]: [...currentIds, userBlock.id],
+      [resolvedSessionId]: [...currentIds, userBlock.id],
     },
   });
 
@@ -97,21 +114,21 @@ async function handleChatSend(
       reqSchema: SendPromptRequestSchema,
       reqInit,
       resSchema: SendPromptResponseSchema,
-      idempotencyKey: intent.idempotencyKey,
+      idempotencyKey: resolvedIntent.idempotencyKey,
     });
     const latest = ctx.store.getState();
     ctx.store.setState({
       lastSeqBySession: {
         ...latest.lastSeqBySession,
-        [intent.sessionId]: Math.max(
-          latest.lastSeqBySession[intent.sessionId] ?? 0,
+        [resolvedSessionId]: Math.max(
+          latest.lastSeqBySession[resolvedSessionId] ?? 0,
           Number(res.userEventSeq)
         ),
       },
     });
   } catch (err) {
     const latest = ctx.store.getState();
-    ctx.store.setState(updateSessionStreaming(latest, intent.sessionId, false));
+    ctx.store.setState(updateSessionStreaming(latest, resolvedSessionId, false));
     showErrorToast(ctx, err, "Failed to dispatch prompt");
   }
 }

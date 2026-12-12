@@ -2,6 +2,26 @@ export * from "./binary-frame";
 export * from "./generated/solir/clef/v1/ops_pb";
 export * from "./generated/solir/clef/v1/wire_pb";
 export {
+  ConnectorConnectionState as PbConnectorConnectionState,
+  ConnectorClusterProfileSchema,
+  ConnectorDirectorySchema,
+  ConnectorPairExchangeRequestSchema,
+  ConnectorRefreshRemoteRequestSchema,
+  ConnectorRefreshRemoteResponseSchema,
+  ConnectorSaveDirectoriesRequestSchema,
+  ConnectorSnapshotSchema,
+  ConnectorStatusGetRequestSchema,
+  ConnectorSwitchClusterRequestSchema,
+  ConnectorUnpairRequestSchema,
+  ExecutionEnvironment as PbExecutionEnvironment,
+  RemoteProjectCreateRequestSchema,
+  RemoteThreadCreateRequestSchema,
+  type ConnectorClusterProfile,
+  type ConnectorDirectory,
+  type ConnectorRefreshRemoteResponse,
+  type ConnectorSnapshot,
+} from "./generated/solir/clef/v1/connector_pb";
+export {
   ApprovalKind,
   ApprovalRecordSchema,
   ApprovalReplySchema,

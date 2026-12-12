@@ -1,3 +1,4 @@
+import type { ExecutionEnvironmentName } from "@solir/protocol";
 import {
   parseNonEmptyTrimmed,
   parseOptionalNonEmptyTrimmed,
@@ -16,6 +17,8 @@ export type ParsedSessionOverrides = {
     readonly agentProfileId?: NonEmptyTrimmedString;
     readonly parentSessionId?: NonEmptyTrimmedString;
     readonly useWorktree: boolean;
+    readonly executionEnv?: ExecutionEnvironmentName;
+    readonly clusterId?: NonEmptyTrimmedString;
   };
   readonly "session.fork": {
     readonly kind: "session.fork";
@@ -60,6 +63,8 @@ export function parseSessionCreate(
       agentProfileId: parseOptionalNonEmptyTrimmed(intent.agentProfileId),
       parentSessionId: parseOptionalNonEmptyTrimmed(intent.parentSessionId),
       useWorktree: Boolean(intent.useWorktree),
+      executionEnv: intent.executionEnv,
+      clusterId: parseOptionalNonEmptyTrimmed(intent.clusterId),
     },
   };
 }

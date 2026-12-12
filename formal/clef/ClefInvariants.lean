@@ -37,6 +37,14 @@ inductive ClefOp where
   | worktreeList
   | worktreeCreate
   | worktreeDelete
+  | connectorStatusGet
+  | connectorPairExchange
+  | connectorClusterSwitch
+  | connectorUnpair
+  | connectorDirectoriesSave
+  | connectorRemoteRefresh
+  | remoteProjectCreate
+  | remoteThreadCreate
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -71,9 +79,17 @@ def opTrustTier : ClefOp → OpTrustTier
   | .ptyKill                => .trustLocalHostOnly
   | .ptyStdinWrite          => .trustLocalHostOnly
   | .browserAction          => .trustLocalHostOnly
-  | .worktreeList           => .trustPairedDevice
-  | .worktreeCreate         => .trustLocalHostOnly
-  | .worktreeDelete         => .trustLocalHostOnly
+  | .worktreeList             => .trustPairedDevice
+  | .worktreeCreate           => .trustLocalHostOnly
+  | .worktreeDelete           => .trustLocalHostOnly
+  | .connectorStatusGet       => .trustPairedDevice
+  | .connectorPairExchange    => .trustLocalHostOnly
+  | .connectorClusterSwitch   => .trustPairedDevice
+  | .connectorUnpair          => .trustLocalHostOnly
+  | .connectorDirectoriesSave => .trustLocalHostOnly
+  | .connectorRemoteRefresh   => .trustPairedDevice
+  | .remoteProjectCreate      => .trustPairedDevice
+  | .remoteThreadCreate       => .trustPairedDevice
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -868,5 +884,18 @@ theorem preview_tab_promotion_preserves_order
     · simp only [hMatch, Bool.false_eq_true, ↓reduceIte] at hOrig
       rw [hOrig] at hMatch
       simp [htId] at hMatch
+
+def isConnectorCustodyMutationOp : ClefOp → Bool
+  | .connectorPairExchange    => true
+  | .connectorUnpair          => true
+  | .connectorDirectoriesSave => true
+  | _                         => false
+
+theorem paired_device_cannot_mutate_connector_custody
+    (op : ClefOp)
+    (hConn : isConnectorCustodyMutationOp op = true) :
+    authorizeOp .pairedP2P op = false ∧ authorizeOp .unpaired op = false := by
+  cases op <;> simp [isConnectorCustodyMutationOp] at hConn <;>
+    simp [authorizeOp, opTrustTier]
 
 end SolirClef

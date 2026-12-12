@@ -21,6 +21,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
+	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
@@ -56,20 +57,22 @@ func (c *peerConn) sendProto(kind bus.FrameKind, msg proto.Message) error {
 
 // GatewayConfig bundles all domain dependencies injected into ClefGateway.
 type GatewayConfig struct {
-	SolirHome   string
-	UserHome    string
-	Auth        *auth.Manager
-	Trust       *auth.TrustAuthority
-	Bus         *bus.EventBus
-	Sessions    *sessionlog.Store
-	Policy      *sandbox.PolicyStore
-	Driver      sandbox.Driver
-	Tools       *tools.Manager
-	Projects    *projects.Manager
-	Browser     *localbrowser.Manager
-	ComputerUse *computeruse.Manager
-	Loop        *supervisor.SessionLoop
-	Runs        *supervisor.RunCoordinator
+	SolirHome           string
+	UserHome            string
+	Auth                *auth.Manager
+	Trust               *auth.TrustAuthority
+	Bus                 *bus.EventBus
+	Sessions            *sessionlog.Store
+	Policy              *sandbox.PolicyStore
+	Driver              sandbox.Driver
+	Tools               *tools.Manager
+	Projects            *projects.Manager
+	Browser             *localbrowser.Manager
+	ComputerUse         *computeruse.Manager
+	Loop                *supervisor.SessionLoop
+	Runs                *supervisor.RunCoordinator
+	PersistHostSecrets  func(set map[string]string, deleteKeys []string)
+	ConnectorHTTPClient *http.Client
 }
 
 type sessionRunPreference struct {
@@ -106,6 +109,15 @@ type Gateway struct {
 	peersMu              sync.RWMutex
 	peers                map[*peerConn]struct{}
 	reqSeq               atomic.Int64
+	persistMu            sync.RWMutex
+	persistHostSecrets   func(set map[string]string, deleteKeys []string)
+
+	connector           *connector.Manager
+	remoteMu            sync.Mutex
+	remoteConvBySession map[string]string
+	sessionByRemoteConv map[string]string
+	remoteSubs          map[string]string
+	remoteCursorByConv  map[string]uint64
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -175,7 +187,32 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		waveDepthByParent:    make(map[string]int),
 		maxCoordWaves:        defaultMaxAutonomousWaves,
 		maxThreadsPerWave:    defaultMaxThreadsPerWave,
+		persistHostSecrets:   cfg.PersistHostSecrets,
+		remoteConvBySession:  make(map[string]string),
+		sessionByRemoteConv:  make(map[string]string),
+		remoteSubs:           make(map[string]string),
+		remoteCursorByConv:   make(map[string]uint64),
 	}
+	g.connector = connector.NewManager(connector.Config{
+		UserHome:    cfg.UserHome,
+		SandboxRoot: sandbox.DefaultSandboxRoot(cfg.UserHome),
+		Driver:      cfg.Driver,
+		HTTPClient:  cfg.ConnectorHTTPClient,
+		GetSecret:   g.secrets.Get,
+		PersistSecrets: func(set map[string]string, del []string) {
+			g.PersistHostSecrets(set, del)
+		},
+		OnStateChanged: func() {
+			g.savePersistedState()
+			g.publishConnectorSync()
+		},
+		OnTunnelOnline: func(clusterID string) {
+			g.refreshRemoteCatalogOnOnline(clusterID)
+		},
+		OnRemoteEvent: func(clusterID string, ev connector.RemoteWorkspaceEvent) {
+			g.handleIncomingRemoteEvent(clusterID, ev)
+		},
+	})
 	g.loadPersistedState()
 	proxy, err := sandbox.StartNetworkProxy(cfg.Policy, g.handleDomainElevation)
 	if err != nil {
@@ -197,6 +234,11 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 
 // Close shuts down the coordinator bridge, ComputerUse proxy, SessionLoop, async waiters, and NetworkProxy cleanly.
 func (g *Gateway) Close() error {
+	if g.connector != nil {
+		if err := g.connector.Close(); err != nil {
+			slog.Debug("connector close error", "err", err)
+		}
+	}
 	if g.baseCancel != nil {
 		g.baseCancel()
 	}
@@ -247,6 +289,29 @@ func (g *Gateway) Scrubber() *SecretScrubber {
 func (g *Gateway) ApplyHostSecrets(set map[string]string, del []string) {
 	g.secrets.Apply(set, del)
 	g.refreshScrubberSecrets()
+	if g.connector != nil {
+		g.connector.SyncSecretUpdated()
+	}
+}
+
+func (g *Gateway) SetPersistHostSecrets(fn func(set map[string]string, deleteKeys []string)) {
+	g.persistMu.Lock()
+	g.persistHostSecrets = fn
+	g.persistMu.Unlock()
+}
+
+func (g *Gateway) PersistHostSecrets(set map[string]string, del []string) {
+	g.secrets.Apply(set, del)
+	g.refreshScrubberSecrets()
+	if g.connector != nil {
+		g.connector.SyncSecretUpdated()
+	}
+	g.persistMu.RLock()
+	fn := g.persistHostSecrets
+	g.persistMu.RUnlock()
+	if fn != nil {
+		fn(set, del)
+	}
 }
 
 func (g *Gateway) RuntimeSecrets() map[string]string {

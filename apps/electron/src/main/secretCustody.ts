@@ -92,6 +92,30 @@ export class SecretCustodyVault {
     this.notifyListeners({}, [key]);
   }
 
+  persistFromDaemon(setMap: Record<string, string>, deleteKeys: readonly string[]): void {
+    if (!this.cipher.isAvailable()) {
+      return;
+    }
+    let mutated = false;
+    for (const [rawKey, value] of Object.entries(setMap)) {
+      const key = rawKey.trim();
+      if (!key || typeof value !== "string" || value.length === 0) {
+        continue;
+      }
+      this.encryptedEntries.set(key, this.cipher.encryptString(value).toString("base64"));
+      mutated = true;
+    }
+    for (const rawKey of deleteKeys) {
+      const key = rawKey.trim();
+      if (key && this.encryptedEntries.delete(key)) {
+        mutated = true;
+      }
+    }
+    if (mutated) {
+      this.persistToDisk();
+    }
+  }
+
   exportAllForSidecar(): Record<string, string> {
     if (!this.cipher.isAvailable()) {
       return {};

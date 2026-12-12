@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NATIVE_SPEC_METHODS, type ApprovalPrompt } from "@solir/native-spec";
 import { parseNativeInvokeEnvelope } from "../main/ipcParsers";
 import { SecretCustodyVault, type SecretCipherAdapter } from "../main/secretCustody";
+import { parsePersistSecretsLine } from "../main/solirdControlProtocol";
 import { buildCanonicalApprovalMessage, ElectronTrustSigner } from "../main/trustSigner";
 
 function createMockCipher(): SecretCipherAdapter {
@@ -155,5 +156,40 @@ describe("SecretCustodyVault write-only isolation and ElectronTrustSigner", () =
       expect(parsed.method).toBe(method);
     }
     expect(() => parseNativeInvokeEnvelope({ method: "secureStorage.getSecret" })).toThrow();
+  });
+
+  it("persists daemon-emitted secrets without echoing back to sidecar sync listeners", () => {
+    const cipher = createMockCipher();
+    const vault = new SecretCustodyVault(vaultDir, cipher);
+    const syncEvents: { setMap: Record<string, string>; deleteKeys: readonly string[] }[] = [];
+    vault.onSync((setMap, deleteKeys) => syncEvents.push({ setMap, deleteKeys }));
+
+    const parsed = parsePersistSecretsLine(
+      JSON.stringify({
+        op: "secrets.persist",
+        set: { "solir.connector.cluster.c1.credential": "dev-tok-123" },
+        delete: [],
+      })
+    );
+    expect(parsed).toEqual({
+      setMap: { "solir.connector.cluster.c1.credential": "dev-tok-123" },
+      deleteKeys: [],
+    });
+    expect(parsePersistSecretsLine(JSON.stringify({ op: "other", set: { a: "b" } }))).toBeNull();
+
+    if (parsed !== null) {
+      vault.persistFromDaemon(parsed.setMap, parsed.deleteKeys);
+    }
+    expect(vault.hasKey("solir.connector.cluster.c1.credential")).toBe(true);
+    expect(syncEvents).toHaveLength(0);
+
+    const reloaded = new SecretCustodyVault(vaultDir, cipher);
+    expect(reloaded.exportAllForSidecar()).toEqual({
+      "solir.connector.cluster.c1.credential": "dev-tok-123",
+    });
+
+    vault.persistFromDaemon({}, ["solir.connector.cluster.c1.credential"]);
+    expect(vault.hasKey("solir.connector.cluster.c1.credential")).toBe(false);
+    expect(syncEvents).toHaveLength(0);
   });
 });

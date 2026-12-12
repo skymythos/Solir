@@ -5,6 +5,7 @@ import {
   type StaveState,
   type TopicCursorState,
 } from "../state/store";
+import { mapConnectorSnapshot } from "./connectorMappers";
 import {
   mapApprovalRecord,
   mapPermissionMode,
@@ -79,6 +80,7 @@ export interface ParsedBootstrapState {
   readonly mcpServers: StaveState["mcpServers"];
   readonly maas: StaveState["maas"];
   readonly p2p: StaveState["p2p"];
+  readonly connector: StaveState["connector"];
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
 }
 
@@ -133,6 +135,7 @@ export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapSta
     mcpServers: boot.mcpServers.map(mapMcpServer),
     maas: mapMaasState(boot.maas),
     p2p: mapBootstrapP2P(boot.p2p),
+    connector: mapConnectorSnapshot(boot.connector),
     approvalsById,
   };
 }

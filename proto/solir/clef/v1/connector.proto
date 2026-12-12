@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package solir.clef.v1;
+
+option go_package = "github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpb";
+
+enum ExecutionEnvironment {
+  EXECUTION_ENVIRONMENT_UNSPECIFIED = 0;
+  EXECUTION_ENVIRONMENT_LOCAL = 1;
+  EXECUTION_ENVIRONMENT_REMOTE = 2;
+}
+
+enum ConnectorConnectionState {
+  CONNECTOR_CONNECTION_STATE_UNSPECIFIED = 0;
+  CONNECTOR_CONNECTION_STATE_UNPAIRED = 1;
+  CONNECTOR_CONNECTION_STATE_CONNECTING = 2;
+  CONNECTOR_CONNECTION_STATE_ONLINE = 3;
+  CONNECTOR_CONNECTION_STATE_OFFLINE = 4;
+  CONNECTOR_CONNECTION_STATE_DISABLED_WORKSTATION = 5;
+  CONNECTOR_CONNECTION_STATE_AUTH_ERROR = 6;
+}
+
+message ConnectorDirectory {
+  string id = 1;
+  string path = 2;
+  string label = 3;
+  string branch = 4;
+  int64 authorized_at_unix_ms = 5;
+}
+
+message ConnectorClusterProfile {
+  string cluster_id = 1;
+  string label = 2;
+  string endpoint_url = 3;
+  bool paired = 4;
+  ConnectorConnectionState state = 5;
+  string device_id = 6;
+  string device_name = 7;
+  string workspace_id = 8;
+  string user_display_name = 9;
+  string user_email = 10;
+  uint64 revision = 11;
+  int64 last_seen_unix_ms = 12;
+  string status_reason = 13;
+  repeated ConnectorDirectory directories = 14;
+}
+
+message ConnectorSnapshot {
+  string active_cluster_id = 1;
+  repeated ConnectorClusterProfile profiles = 2;
+}
+
+message ConnectorStatusGetRequest {}
+
+message ConnectorPairExchangeRequest {
+  string endpoint_url = 1;
+  string label = 2;
+  string pairing_code = 3;
+  string device_name = 4;
+}
+
+message ConnectorSwitchClusterRequest {
+  string cluster_id = 1;
+}
+
+message ConnectorUnpairRequest {
+  string cluster_id = 1;
+}
+
+message ConnectorSaveDirectoriesRequest {
+  string cluster_id = 1;
+  uint64 expected_revision = 2;
+  repeated ConnectorDirectory directories = 3;
+}
+
+message ConnectorRefreshRemoteRequest {
+  string cluster_id = 1;
+  int32 page = 2;
+  int32 size = 3;
+}
+
+message ConnectorRefreshRemoteResponse {
+  ConnectorSnapshot connector = 1;
+  string workspace_id = 2;
+  int32 page = 3;
+  int32 size = 4;
+  bool has_more = 5;
+  int32 remote_session_count = 6;
+  int32 remote_project_count = 7;
+}
+
+message RemoteProjectCreateRequest {
+  string cluster_id = 1;
+  string name = 2;
+  string instructions = 3;
+  repeated string local_directory_ids = 4;
+}
+
+message RemoteThreadCreateRequest {
+  string cluster_id = 1;
+  string project_id = 2;
+  string parent_session_id = 3;
+  string title = 4;
+  string objective = 5;
+}

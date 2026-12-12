@@ -21,12 +21,8 @@ import {
   type RawIntentObject as Obj,
 } from "./externalFields";
 import { parsePrimaryTab, parseWorkbenchTab } from "./parse";
-import {
-  EXTERNAL_EXTRA_PARSERS,
-  parseChatSendExtra,
-  parseProjectCreateExtra,
-  type ExtraIntentKind,
-} from "./externalExtras";
+import { COMBINED_EXTRA_PARSERS, type CombinedExtraIntentKind } from "./externalCombined";
+import { parseChatSendExtra, parseProjectCreateExtra } from "./externalExtras";
 import type { AppIntent } from "./types";
 
 const THEMES: readonly ThemePreference[] = ["system", "light", "dark"];
@@ -44,7 +40,7 @@ const INSTALL_METHODS: readonly ToolInstallOption["kind"][] = [
 ];
 
 const CORE_EXTERNAL_PARSERS: Readonly<
-  Record<Exclude<AppIntent["kind"], ExtraIntentKind>, (o: Obj) => AppIntent>
+  Record<Exclude<AppIntent["kind"], CombinedExtraIntentKind>, (o: Obj) => AppIntent>
 > = {
   "session.bootstrap": () => ({ kind: "session.bootstrap" }),
   "session.select": (o) => ({
@@ -241,7 +237,7 @@ const CORE_EXTERNAL_PARSERS: Readonly<
 
 const EXTERNAL_PARSERS: Readonly<Record<AppIntent["kind"], (o: Obj) => AppIntent>> = {
   ...CORE_EXTERNAL_PARSERS,
-  ...EXTERNAL_EXTRA_PARSERS,
+  ...COMBINED_EXTRA_PARSERS,
 };
 
 export function parseExternalAppIntent(raw: unknown): AppIntent {

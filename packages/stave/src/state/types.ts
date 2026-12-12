@@ -3,8 +3,10 @@ import type {
   ApprovalItem,
   AutomationSummary,
   CLIRuntimeInfo,
+  ConnectorSnapshotSummary,
   DiffFileSummary,
   EmployeeSummary,
+  ExecutionEnvironmentName,
   MaasStateSnapshot,
   MCPServerInfo,
   P2PStatus,
@@ -46,8 +48,9 @@ export type WorkbenchTab =
   | "browser"
   | "threads"
   | "sidechat";
-export type SettingsSection = "maas" | "appearance" | "isolation" | "archive" | "p2p";
+export type SettingsSection = "maas" | "appearance" | "isolation" | "archive" | "p2p" | "connector";
 export type BrowserPartitionMode = "user" | "sandbox_preview";
+export type SidebarEnvFilter = "all" | "local" | "remote";
 
 export type BrowserBoundsRect = {
   readonly x: number;
@@ -227,6 +230,16 @@ export interface StaveState {
   readonly chromeProfiles: readonly ChromeProfileInfo[];
   readonly browserCookieDialogOpen: boolean;
   readonly browserCookieBusy: boolean;
+  readonly connector: ConnectorSnapshotSummary;
+  readonly composerTargetEnv: ExecutionEnvironmentName;
+  readonly composerTargetClusterId: string;
+  readonly sidebarEnvFilter: SidebarEnvFilter;
+  readonly quickPairModalOpen: boolean;
+  readonly connectorPairingBusy: boolean;
+  readonly connectorRemoteLoading: boolean;
+  readonly connectorRemotePage: number;
+  readonly connectorRemoteHasMore: boolean;
+  readonly connectorRemoteError: string | null;
 }
 
 export type StaveStoreApi = StoreApi<StaveState>;

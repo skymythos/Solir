@@ -25,7 +25,7 @@ function filterQuickSessions(
   includeProjectSessions: boolean
 ): readonly SessionSummary[] {
   const filtered = sessions.filter((s) => {
-    if (s.archived) return false;
+    if (s.archived || s.executionEnv === "remote") return false;
     if (!includeProjectSessions && s.projectId) return false;
     if (!query) return true;
     return s.title.toLowerCase().includes(query) || s.cli.toLowerCase().includes(query);

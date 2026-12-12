@@ -14,6 +14,7 @@ import { mapSession } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
 import { evictPassiveSessionBlocks, type StaveState } from "../state/store";
 import { resolveCliSelection } from "./cliSelection";
+import { resolveSelectEnvPatch } from "./connectorSendHelper";
 import { findProjectMainSessionId, refreshProjectWorkspace } from "./projectHelpers";
 import { loadSessionBlocksIfNeeded } from "./sessionBlockLoader";
 import { updateSessionStreaming } from "./syncController";
@@ -88,6 +89,7 @@ export async function selectSession(
       ...prev,
       activeSessionId: intent.sessionId,
       activeProjectId: nextProjectId,
+      ...resolveSelectEnvPatch(prev, targetSession),
       composerQuote: nextQuote,
       isStreaming: Boolean(prev.streamingBySession[intent.sessionId]),
       ...cliPatch,
