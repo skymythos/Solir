@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Archive, Plus, Trash2 } from "lucide-react";
+import { Archive, Trash2 } from "lucide-react";
 import type { SessionSummary } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
@@ -14,9 +14,9 @@ import {
 
 function sessionRowClass(isActive: boolean): string {
   if (isActive) {
-    return "bg-foreground/[0.07] font-medium text-foreground";
+    return "bg-foreground/[0.08] font-medium text-foreground";
   }
-  return "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground";
+  return "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground";
 }
 
 function filterQuickSessions(
@@ -49,22 +49,17 @@ function SidebarQuickSessionItem({
       <ContextMenuTrigger asChild>
         <div
           className={cn(
-            "group relative flex h-8 w-full items-center rounded-lg transition-colors",
+            "group relative flex h-8 w-full items-center rounded-[9px] transition-colors",
             sessionRowClass(isActive)
           )}
         >
           <button
             type="button"
             onClick={() => void dispatch({ kind: "session.select", sessionId: sess.id })}
-            className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 px-2.5 text-left text-[13px]"
+            className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 pr-7 pl-2.5 text-left text-[13px]"
           >
-            <span className="flex min-w-0 items-center gap-1.5">
-              {hasUnread && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
-              <span className="min-w-0 truncate">{sess.title}</span>
-            </span>
-            <span className="shrink-0 font-mono text-[10px] text-muted-foreground transition-opacity group-hover:opacity-0">
-              {sess.cli}
-            </span>
+            {hasUnread && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
+            <span className="min-w-0 truncate">{sess.title}</span>
           </button>
           <button
             type="button"
@@ -73,7 +68,7 @@ function SidebarQuickSessionItem({
             onClick={() =>
               void dispatch({ kind: "session.setArchived", sessionId: sess.id, archived: true })
             }
-            className="pointer-events-none absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-background/80 hover:text-foreground"
+            className="pointer-events-none absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-foreground/[0.08] hover:text-foreground"
           >
             <Archive className="size-3" />
           </button>
@@ -113,9 +108,9 @@ export function SidebarSessionSection({
   query: string;
   includeProjectSessions: boolean;
 }) {
-  const dispatch = useDispatch();
   const { t } = useI18n();
   const { t: tNat } = useTranslation(["web", "native"]);
+  const activeTab = useSlice((s) => s.activeTab);
   const sessions = useSlice((s) => s.sessions);
   const activeSessionId = useSlice((s) => s.activeSessionId);
   const unreadBySession = useSlice((s) => s.unreadBySession);
@@ -123,28 +118,25 @@ export function SidebarSessionSection({
 
   return (
     <section aria-label={t("sidebar.quickChats")}>
-      <div className="mb-1 flex items-center justify-between px-2">
-        <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+      <div className="mb-1 flex items-center justify-between px-2.5">
+        <span className="text-[11.5px] font-medium text-muted-foreground/80">
           {t("sidebar.quickChats")}
         </span>
-        <button
-          type="button"
-          aria-label={tNat("native:sidebar.newQuickChatAria")}
-          onClick={() => void dispatch({ kind: "session.create", title: t("sidebar.newChat") })}
-          className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
-        >
-          <Plus className="size-3" />
-        </button>
       </div>
       <div className="space-y-0.5">
         {filtered.map((sess) => (
           <SidebarQuickSessionItem
             key={sess.id}
             sess={sess}
-            isActive={sess.id === activeSessionId}
-            hasUnread={(unreadBySession[sess.id] ?? 0) > 0}
+            isActive={activeTab === "chat" && sess.id === activeSessionId}
+            hasUnread={Boolean(unreadBySession[sess.id])}
           />
         ))}
+        {filtered.length === 0 && (
+          <div className="px-2.5 py-1.5 text-[12px] text-muted-foreground/75">
+            {tNat("native:sidebar.noChatsYet")}
+          </div>
+        )}
       </div>
     </section>
   );

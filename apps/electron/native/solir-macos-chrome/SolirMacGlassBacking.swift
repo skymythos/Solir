@@ -61,7 +61,7 @@ final class SolirGlassBackdropHostView: NSView {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let canvasColor: CGColor
         if isDark {
-            canvasColor = NSColor(srgbRed: 24 / 255, green: 24 / 255, blue: 24 / 255, alpha: 1.0).cgColor
+            canvasColor = NSColor(srgbRed: 19 / 255, green: 19 / 255, blue: 20 / 255, alpha: 1.0).cgColor
         } else {
             canvasColor = NSColor(srgbRed: 248 / 255, green: 247 / 255, blue: 242 / 255, alpha: 1.0).cgColor
         }
@@ -154,15 +154,19 @@ final class SolirMacGlassSession {
     }
 
     func mount() -> Bool {
-        guard let window, let electronContentView, let themeSuperview = electronContentView.superview else {
+        guard let window, let electronContentView else {
             return false
         }
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
 
-        backdropHost.frame = electronContentView.frame
-        themeSuperview.addSubview(backdropHost, positioned: .below, relativeTo: electronContentView)
+        backdropHost.frame = electronContentView.bounds
+        if let firstSubview = electronContentView.subviews.first {
+            electronContentView.addSubview(backdropHost, positioned: .below, relativeTo: firstSubview)
+        } else {
+            electronContentView.addSubview(backdropHost)
+        }
 
         electronContentView.postsFrameChangedNotifications = true
         frameObserver = NotificationCenter.default.addObserver(
@@ -193,7 +197,7 @@ final class SolirMacGlassSession {
         guard let electronContentView else {
             return
         }
-        let target = electronContentView.frame
+        let target = electronContentView.bounds
         if abs(backdropHost.frame.origin.x - target.origin.x) > 0.5
             || abs(backdropHost.frame.origin.y - target.origin.y) > 0.5
             || abs(backdropHost.frame.size.width - target.size.width) > 0.5
@@ -234,6 +238,9 @@ final class SolirMacGlassSession {
 
     func inspectLayoutJSON() -> String {
         let isOpaque = window?.isOpaque ?? true
+        let closeBtn = window?.standardWindowButton(.closeButton)
+        let closeRect = closeBtn?.convert(closeBtn?.bounds ?? .zero, to: nil) ?? .zero
+        let winHeight = window?.frame.height ?? 0
         let regionPayload: [[String: Any]] = backdropHost.currentRegions.map { region in
             [
                 "id": region.id,
@@ -249,6 +256,8 @@ final class SolirMacGlassSession {
             "isOpaque": isOpaque,
             "appearance": appearanceMode,
             "glassViewCount": backdropHost.glassViewCount,
+            "closeButtonX": closeRect.origin.x,
+            "closeButtonTopY": winHeight - closeRect.maxY,
             "regions": regionPayload,
             "backdropBounds": [
                 "x": backdropHost.frame.origin.x,

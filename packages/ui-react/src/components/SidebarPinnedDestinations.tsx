@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Bot, Cpu, FileDiff, Home, Package, Settings, Sparkles, Workflow } from "lucide-react";
+import { Activity, Box, CircleCheck, Cpu, Home, Settings, Sparkles, Users } from "lucide-react";
 import type { PinnedDestinationId } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
@@ -8,24 +8,30 @@ import { useDispatch, useSlice } from "../primitives/StaveContext";
 const DESTINATION_META: Readonly<
   Record<
     PinnedDestinationId,
-    { readonly icon: ComponentType<{ className?: string }>; readonly labelKey: MessageKey }
+    {
+      readonly icon: ComponentType<{ className?: string; strokeWidth?: number }>;
+      readonly labelKey: MessageKey;
+    }
   >
 > = {
   home: { icon: Home, labelKey: "ade.destHome" },
-  review: { icon: FileDiff, labelKey: "ade.destReview" },
-  automation: { icon: Workflow, labelKey: "nav.automation" },
-  agents: { icon: Bot, labelKey: "ade.destAgents" },
-  market: { icon: Package, labelKey: "nav.marketplace" },
+  review: { icon: CircleCheck, labelKey: "ade.destReview" },
+  automation: { icon: Activity, labelKey: "nav.automation" },
+  agents: { icon: Users, labelKey: "ade.destAgents" },
+  market: { icon: Box, labelKey: "nav.marketplace" },
   skills: { icon: Sparkles, labelKey: "ade.destSkills" },
   mcp: { icon: Cpu, labelKey: "ade.destMcp" },
   settings: { icon: Settings, labelKey: "ade.destSettings" },
 };
 
-function destButtonClass(isActive: boolean): string {
-  if (isActive) {
-    return "bg-foreground/[0.07] text-foreground font-medium";
+function destButtonClass(dest: PinnedDestinationId, isActive: boolean): string {
+  if (!isActive) {
+    return "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground";
   }
-  return "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground";
+  if (dest === "home") {
+    return "font-medium text-foreground hover:bg-foreground/[0.05]";
+  }
+  return "bg-foreground/[0.08] font-medium text-foreground";
 }
 
 function ariaCurrentFor(isActive: boolean): "page" | undefined {
@@ -65,14 +71,14 @@ export function SidebarPinnedDestinations() {
             aria-current={ariaCurrentFor(isActive)}
             onClick={() => void dispatch({ kind: "ade.selectDestination", destination: dest })}
             className={cn(
-              "flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-xs transition-colors",
-              destButtonClass(isActive)
+              "flex h-[34px] w-full cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] transition-colors",
+              destButtonClass(dest, isActive)
             )}
           >
-            <Icon className="size-3.5 shrink-0" />
+            <Icon className="size-[15px] shrink-0 opacity-80" strokeWidth={1.7} />
             <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
             {showReviewBadge && (
-              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[var(--warn)]/20 px-1.5 font-mono text-[9.5px] font-semibold text-[var(--warn)]">
+              <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-foreground/[0.09] px-1.5 font-mono text-[10px] font-medium text-foreground/80">
                 {reviewCount}
               </span>
             )}

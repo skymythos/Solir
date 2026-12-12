@@ -1,11 +1,24 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Archive, ChevronDown, ChevronRight, FolderGit2, Plus, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  FolderGit2,
+  FolderPlus,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { SidebarProjectMainChatRow, SidebarProjectThreadRow } from "./SidebarProjectTreeItems";
+import {
+  partitionProjectSessions,
+  rowToneClass,
+  SidebarProjectMainChatRow,
+  SidebarProjectThreadRow,
+} from "./SidebarProjectTreeItems";
 import { SidebarWorktreePopover } from "./SidebarWorktreePopover";
 import {
   ContextMenu,
@@ -14,36 +27,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "./ui/context-menu";
-
-function rowToneClass(isActive: boolean): string {
-  if (isActive) {
-    return "bg-accent font-medium text-foreground";
-  }
-  return "text-muted-foreground hover:bg-secondary/65 hover:text-foreground";
-}
-
-function partitionProjectSessions(
-  proj: WorkspaceProject,
-  sessions: readonly SessionSummary[],
-  query: string
-): { mainSession: SessionSummary | undefined; threads: readonly SessionSummary[] } {
-  const projSessions = sessions.filter((s) => !s.archived && s.projectId === proj.id);
-  let mainSession: SessionSummary | undefined;
-  if (proj.mainSessionId) {
-    mainSession = projSessions.find((s) => s.id === proj.mainSessionId);
-  }
-  if (!mainSession) {
-    mainSession = projSessions.find((s) => !s.parentSessionId && s.worktreeMode !== "worktree");
-  }
-  const threads = projSessions
-    .filter(
-      (s) =>
-        s.id !== mainSession?.id &&
-        (!query || s.title.toLowerCase().includes(query) || s.cli.toLowerCase().includes(query))
-    )
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return { mainSession, threads };
-}
 
 function ExpandChevron({ expanded }: { expanded: boolean }) {
   if (expanded) {
@@ -233,30 +216,42 @@ export function SidebarProjectsSection({ query }: { query: string }) {
 
   return (
     <section aria-label={t("ade.projectsTree")}>
-      <div className="mb-1 flex items-center justify-between px-2">
-        <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+      <div className="mb-1 flex items-center justify-between pr-1 pl-2.5">
+        <span className="text-[11.5px] font-medium text-muted-foreground/80">
           {t("sidebar.workspaces")}
         </span>
         <button
           type="button"
           aria-label={tNat("native:sidebar.addProjectAria")}
           onClick={() => void dispatch({ kind: "ui.setNewProjectDialog", open: true })}
-          className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-foreground/55 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
         >
-          <Plus className="size-3" />
+          <Plus className="size-3.5" strokeWidth={1.75} />
         </button>
       </div>
-      <div className="space-y-2">
-        {visibleProjects.map((proj) => (
-          <SidebarProjectBranch
-            key={proj.id}
-            proj={proj}
-            isActive={proj.id === activeProjectId}
-            sessions={sessions}
-            query={query}
-          />
-        ))}
-      </div>
+      {visibleProjects.length === 0 && (
+        <button
+          type="button"
+          onClick={() => void dispatch({ kind: "ui.setNewProjectDialog", open: true })}
+          className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[12.5px] text-muted-foreground/75 transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+        >
+          <FolderPlus className="size-[14px] shrink-0 opacity-75" strokeWidth={1.7} />
+          <span className="truncate">{tNat("native:sidebar.noProjectsYet")}</span>
+        </button>
+      )}
+      {visibleProjects.length > 0 && (
+        <div className="space-y-1">
+          {visibleProjects.map((proj) => (
+            <SidebarProjectBranch
+              key={proj.id}
+              proj={proj}
+              isActive={proj.id === activeProjectId}
+              sessions={sessions}
+              query={query}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

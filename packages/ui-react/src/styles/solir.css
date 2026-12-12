@@ -62,7 +62,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --background: #181818;
+    --background: #131314;
     --sidebar: #141414;
     --foreground: #ededed;
     --card: #212121;
@@ -102,7 +102,7 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #181818;
+  --background: #131314;
   --sidebar: #141414;
   --foreground: #ededed;
   --card: #212121;

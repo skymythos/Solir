@@ -1,5 +1,5 @@
 import { Archive, GitBranch, MessageSquare, ShieldAlert, Trash2 } from "lucide-react";
-import type { SessionSummary } from "@solir/protocol";
+import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
@@ -11,11 +11,34 @@ import {
   ContextMenuTrigger,
 } from "./ui/context-menu";
 
-function rowToneClass(isActive: boolean): string {
+export function rowToneClass(isActive: boolean): string {
   if (isActive) {
-    return "bg-accent font-medium text-foreground";
+    return "bg-foreground/[0.08] font-medium text-foreground";
   }
-  return "text-muted-foreground hover:bg-secondary/65 hover:text-foreground";
+  return "text-foreground/78 hover:bg-foreground/[0.05] hover:text-foreground";
+}
+
+export function partitionProjectSessions(
+  proj: WorkspaceProject,
+  sessions: readonly SessionSummary[],
+  query: string
+): { mainSession: SessionSummary | undefined; threads: readonly SessionSummary[] } {
+  const projSessions = sessions.filter((s) => !s.archived && s.projectId === proj.id);
+  let mainSession: SessionSummary | undefined;
+  if (proj.mainSessionId) {
+    mainSession = projSessions.find((s) => s.id === proj.mainSessionId);
+  }
+  if (!mainSession) {
+    mainSession = projSessions.find((s) => !s.parentSessionId && s.worktreeMode !== "worktree");
+  }
+  const threads = projSessions
+    .filter(
+      (s) =>
+        s.id !== mainSession?.id &&
+        (!query || s.title.toLowerCase().includes(query) || s.cli.toLowerCase().includes(query))
+    )
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return { mainSession, threads };
 }
 
 function shortThreadLabel(sess: SessionSummary): string {

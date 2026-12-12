@@ -8,6 +8,8 @@ import {
 import { SOLIR_IPC_CHANNELS, type HostSurfaceEvent } from "../shared/bridgeContract";
 import { SOLIR_APP_HOST, SOLIR_ENTRY_URL, SOLIR_SCHEME } from "./solirProtocolResolver";
 
+const MACOS_TRAFFIC_LIGHT_POSITION = { x: 24, y: 21 } as const;
+
 export interface MainWindowConfig {
   readonly preloadPath: string;
   readonly useNativeGlass?: boolean;
@@ -46,7 +48,7 @@ function buildWindowOptions(
       transparent: true,
       backgroundColor: "#00000000",
       titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 24, y: 21 },
+      trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION,
       acceptFirstMouse: true,
       webPreferences,
     };
@@ -61,7 +63,7 @@ function buildWindowOptions(
     backgroundColor: "#00000000",
     acceptFirstMouse: true,
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 24, y: 21 },
+    trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION,
     webPreferences,
   };
   if (process.platform === "darwin") {

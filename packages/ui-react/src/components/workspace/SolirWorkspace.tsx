@@ -128,7 +128,7 @@ export function SolirWorkspace() {
   let desktopSidebarNode: ReactNode = null;
   if (sidebarOpenDesktop) {
     desktopSidebarNode = (
-      <div className="hidden h-full shrink-0 py-2.5 pr-2 pl-2.5 lg:block">
+      <div className="hidden h-full shrink-0 py-2.5 pr-1.5 pl-2.5 lg:block">
         <aside
           ref={(el) => attachNativeGlassRegion(el, "sidebar", 20)}
           data-testid="solir-floating-sidebar"
