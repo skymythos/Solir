@@ -110,6 +110,7 @@ export interface SessionSummary {
   readonly clusterId?: string;
   readonly remoteWorkspaceId?: string;
   readonly remoteProjectRole?: string;
+  readonly pinned?: boolean;
 }
 
 export interface WorkspaceProject {

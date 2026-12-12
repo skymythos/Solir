@@ -63,14 +63,15 @@ type PtySpawnInput struct {
 }
 
 type PTYManagerConfig struct {
-	Driver       Driver
-	Policy       *PolicyStore
-	UserHome     string
-	ProxyURL     func() string
-	ScrubBytes   func([]byte) []byte
-	SecretValues func() []string
-	OnOutput     func(sessionID string, profile PtyProfile, chunk []byte)
-	OnExit       func(sessionID string, profile PtyProfile)
+	Driver           Driver
+	Policy           *PolicyStore
+	UserHome         string
+	ProxyURL         func() string
+	ScrubBytes       func([]byte) []byte
+	SecretValues     func() []string
+	WriteStdinPolicy WriteStdinPolicyFunc
+	OnOutput         func(sessionID string, profile PtyProfile, chunk []byte)
+	OnExit           func(sessionID string, profile PtyProfile)
 }
 
 type ptyRegistry struct {
@@ -136,7 +137,8 @@ func (r *ptyRegistry) drainAll() []*ptySession {
 }
 
 type AgentPTYView struct {
-	sandboxed *ptyRegistry
+	sandboxed   *ptyRegistry
+	writePolicy WriteStdinPolicyFunc
 }
 
 func (v *AgentPTYView) List(projectID string) []PtySessionInfo {
@@ -155,6 +157,15 @@ func (v *AgentPTYView) Write(sessionID string, data []byte) error {
 	sess, ok := v.sandboxed.get(strings.TrimSpace(sessionID))
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrPTYNotFound, sessionID)
+	}
+	if v.writePolicy == nil {
+		return ErrPTYWriteDenied
+	}
+	if err := v.writePolicy(sess.snapshot(), data); err != nil {
+		if errors.Is(err, ErrPTYWriteDenied) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", ErrPTYWriteDenied, err)
 	}
 	return sess.write(data)
 }
@@ -237,31 +248,29 @@ func (s *ptySession) closePTMX() {
 func (s *ptySession) terminate() {
 	s.running.Store(false)
 	if s.cmd != nil && s.cmd.Process != nil {
-		killProcessGroup(s.cmd.Process.Pid)
-		if err := s.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			slog.Debug("kill pty process", "sessionId", s.id, "err", err)
-		}
+		retireProcessTree(s.cmd.Process.Pid, 150*time.Millisecond)
 	}
 	s.closePTMX()
 	<-s.waitDone
 }
 
 type PTYManager struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	driver    Driver
-	policy    *PolicyStore
-	userHome  string
-	proxyURL  func() string
-	scrub     func([]byte) []byte
-	secrets   func() []string
-	onOutput  func(sessionID string, profile PtyProfile, chunk []byte)
-	onExit    func(sessionID string, profile PtyProfile)
-	sandboxed *ptyRegistry
-	hostShell *ptyRegistry
-	closed    atomic.Bool
-	seq       atomic.Int64
-	wg        sync.WaitGroup
+	ctx         context.Context
+	cancel      context.CancelFunc
+	driver      Driver
+	policy      *PolicyStore
+	userHome    string
+	proxyURL    func() string
+	scrub       func([]byte) []byte
+	secrets     func() []string
+	writePolicy WriteStdinPolicyFunc
+	onOutput    func(sessionID string, profile PtyProfile, chunk []byte)
+	onExit      func(sessionID string, profile PtyProfile)
+	sandboxed   *ptyRegistry
+	hostShell   *ptyRegistry
+	closed      atomic.Bool
+	seq         atomic.Int64
+	wg          sync.WaitGroup
 }
 
 func NewPTYManager(cfg PTYManagerConfig) *PTYManager {
@@ -269,25 +278,33 @@ func NewPTYManager(cfg PTYManagerConfig) *PTYManager {
 	if drv == nil {
 		drv = NewDefaultDriver()
 	}
+	writePolicy := cfg.WriteStdinPolicy
+	if writePolicy == nil {
+		writePolicy = DefaultAgentWriteStdinPolicy
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &PTYManager{
-		ctx:       ctx,
-		cancel:    cancel,
-		driver:    drv,
-		policy:    cfg.Policy,
-		userHome:  cfg.UserHome,
-		proxyURL:  cfg.ProxyURL,
-		scrub:     cfg.ScrubBytes,
-		secrets:   cfg.SecretValues,
-		onOutput:  cfg.OnOutput,
-		onExit:    cfg.OnExit,
-		sandboxed: newPTYRegistry(),
-		hostShell: newPTYRegistry(),
+		ctx:         ctx,
+		cancel:      cancel,
+		driver:      drv,
+		policy:      cfg.Policy,
+		userHome:    cfg.UserHome,
+		proxyURL:    cfg.ProxyURL,
+		scrub:       cfg.ScrubBytes,
+		secrets:     cfg.SecretValues,
+		writePolicy: writePolicy,
+		onOutput:    cfg.OnOutput,
+		onExit:      cfg.OnExit,
+		sandboxed:   newPTYRegistry(),
+		hostShell:   newPTYRegistry(),
 	}
 }
 
 func (m *PTYManager) AgentView() *AgentPTYView {
-	return &AgentPTYView{sandboxed: m.sandboxed}
+	return &AgentPTYView{
+		sandboxed:   m.sandboxed,
+		writePolicy: m.writePolicy,
+	}
 }
 
 func (m *PTYManager) ListForAgent(projectID string) []PtySessionInfo {

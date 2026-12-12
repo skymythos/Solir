@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/clef"
@@ -99,6 +100,11 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 	if socketPath == "" {
 		socketPath = filepath.Join(home, "run", "solird.sock")
 	}
+	lock, err := daemon.AcquireInstanceLock(home, socketPath)
+	if err != nil {
+		return fmt.Errorf("acquire daemon instance lock: %w", err)
+	}
+	defer func() { _ = lock.Release() }()
 	st, err := store.Open(home)
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
@@ -112,6 +118,7 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go runInstanceLockHeartbeat(ctx, lock)
 
 	var hs stdinHandshake
 	if useHandshake {
@@ -276,6 +283,21 @@ func serveUnixConn(ctx context.Context, conn net.Conn, hs stdinHandshake, gw *cl
 		DevicePubKeyHex: hs.DevicePubKey,
 		Transport:       "unix-socket",
 	})
+}
+
+func runInstanceLockHeartbeat(ctx context.Context, lock *daemon.InstanceLock) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := lock.RefreshHeartbeat(); err != nil {
+				return
+			}
+		}
+	}
 }
 
 func emitReadyBanner(stdout io.Writer, socketPath string, rt *daemon.Runtime) {

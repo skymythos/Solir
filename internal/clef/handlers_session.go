@@ -56,6 +56,7 @@ func (g *Gateway) registerAllHandlers() {
 	g.registerMaasHandlers()
 	g.registerPTYHandlers()
 	g.registerConnectorHandlers()
+	g.registerOrchestrationHandlers()
 }
 
 func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
@@ -466,12 +467,18 @@ func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.Rp
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	if sess, ok := g.isRemoteSession(in.GetSessionId()); ok {
+	sid := in.GetSessionId()
+	if sess, ok := g.isRemoteSession(sid); ok {
 		g.stopRemoteSession(ctx, sess)
-		return &clefpb.TurnEvent{SessionId: in.GetSessionId()}, nil
+		return &clefpb.TurnEvent{SessionId: sid}, nil
 	}
-	g.cfg.Loop.StopSession(in.GetSessionId())
-	return &clefpb.TurnEvent{SessionId: in.GetSessionId()}, nil
+	g.cfg.Loop.StopSession(sid)
+	if g.adapters != nil {
+		if err := g.adapters.Interrupt(sid); err != nil {
+			slog.Debug("adapter interrupt skipped", "sessionId", sid, "err", err)
+		}
+	}
+	return &clefpb.TurnEvent{SessionId: sid}, nil
 }
 
 func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -485,16 +492,9 @@ func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.Rp
 	}
 	forkID := fmt.Sprintf("sess-%d", time.Now().UTC().UnixNano())
 	forkTitle := orig.GetTitle() + " (Fork)"
-	var wtPath, wtMode, branch, baseCommit string
-	if in.GetNewWorktree() && orig.GetProjectId() != "" {
-		repoDir := g.ProjectDir(orig.GetProjectId())
-		var wtErr error
-		wtPath, wtMode, branch, baseCommit, wtErr = projects.PrepareSessionWorktree(
-			ctx, repoDir, g.sessionWorktreeBase(orig.GetProjectId()), forkID, forkTitle,
-		)
-		if wtErr != nil {
-			return nil, wtErr
-		}
+	wtPath, wtMode, branch, baseCommit, wtErr := g.resolveForkWorktree(ctx, orig, &in, forkID, forkTitle)
+	if wtErr != nil {
+		return nil, wtErr
 	}
 	fork := &clefpb.Session{
 		Id:               forkID,
@@ -513,12 +513,31 @@ func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.Rp
 		PermissionMode:   orig.GetPermissionMode(),
 		UpdatedAt:        time.Now().UTC().Format(time.RFC3339),
 	}
+	g.copySessionEventsUpToSeq(orig, forkID, in.GetUpToSeq())
 	g.stateMu.Lock()
 	g.sessionsMeta[forkID] = fork
 	g.stateMu.Unlock()
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, forkID, fork)
 	return fork, nil
+}
+
+func (g *Gateway) resolveForkWorktree(
+	ctx context.Context,
+	orig *clefpb.Session,
+	in *clefpb.ForkSessionRequest,
+	forkID, forkTitle string,
+) (string, string, string, string, error) {
+	mode := strings.ToLower(strings.TrimSpace(in.GetWorktreeMode()))
+	if mode == "same_worktree" {
+		return orig.GetWorktreePath(), orig.GetWorktreeMode(), orig.GetBranch(), orig.GetBaseCommit(), nil
+	}
+	wantNew := in.GetNewWorktree() || mode == "new_worktree"
+	if !wantNew || orig.GetProjectId() == "" {
+		return "", "", "", "", nil
+	}
+	repoDir := g.ProjectDir(orig.GetProjectId())
+	return projects.PrepareSessionWorktree(ctx, repoDir, g.sessionWorktreeBase(orig.GetProjectId()), forkID, forkTitle)
 }
 
 func (g *Gateway) opSessionMerge(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -962,6 +981,9 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
 		SessionId: sessionID, RunId: runID, Error: errMsg, Usage: parsedOut.Usage,
 	})
+	if execErr == nil {
+		g.drainNextQueuedMessage(conn, sessionID)
+	}
 	return execErr
 }
 

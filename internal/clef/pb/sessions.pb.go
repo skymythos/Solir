@@ -446,6 +446,7 @@ type Session struct {
 	ClusterId         string                 `protobuf:"bytes,22,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
 	RemoteWorkspaceId string                 `protobuf:"bytes,23,opt,name=remote_workspace_id,json=remoteWorkspaceId,proto3" json:"remote_workspace_id,omitempty"`
 	RemoteProjectRole string                 `protobuf:"bytes,24,opt,name=remote_project_role,json=remoteProjectRole,proto3" json:"remote_project_role,omitempty"`
+	Pinned            bool                   `protobuf:"varint,25,opt,name=pinned,proto3" json:"pinned,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -646,6 +647,13 @@ func (x *Session) GetRemoteProjectRole() string {
 		return x.RemoteProjectRole
 	}
 	return ""
+}
+
+func (x *Session) GetPinned() bool {
+	if x != nil {
+		return x.Pinned
+	}
+	return false
 }
 
 type CreateSessionRequest struct {
@@ -1428,6 +1436,8 @@ type ForkSessionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	NewWorktree   bool                   `protobuf:"varint,2,opt,name=new_worktree,json=newWorktree,proto3" json:"new_worktree,omitempty"`
+	UpToSeq       int64                  `protobuf:"varint,3,opt,name=up_to_seq,json=upToSeq,proto3" json:"up_to_seq,omitempty"`
+	WorktreeMode  string                 `protobuf:"bytes,4,opt,name=worktree_mode,json=worktreeMode,proto3" json:"worktree_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1474,6 +1484,20 @@ func (x *ForkSessionRequest) GetNewWorktree() bool {
 		return x.NewWorktree
 	}
 	return false
+}
+
+func (x *ForkSessionRequest) GetUpToSeq() int64 {
+	if x != nil {
+		return x.UpToSeq
+	}
+	return 0
+}
+
+func (x *ForkSessionRequest) GetWorktreeMode() string {
+	if x != nil {
+		return x.WorktreeMode
+	}
+	return ""
 }
 
 type ItemDelta struct {
@@ -2024,7 +2048,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04meta\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.StreamBlockMetaR\x04meta\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\tR\tcreatedAt\"\xe5\x06\n" +
+	"created_at\x18\v \x01(\tR\tcreatedAt\"\xfd\x06\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -2055,7 +2079,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\n" +
 	"cluster_id\x18\x16 \x01(\tR\tclusterId\x12.\n" +
 	"\x13remote_workspace_id\x18\x17 \x01(\tR\x11remoteWorkspaceId\x12.\n" +
-	"\x13remote_project_role\x18\x18 \x01(\tR\x11remoteProjectRole\"\xa2\x03\n" +
+	"\x13remote_project_role\x18\x18 \x01(\tR\x11remoteProjectRole\x12\x16\n" +
+	"\x06pinned\x18\x19 \x01(\bR\x06pinned\"\xa2\x03\n" +
 	"\x14CreateSessionRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x1d\n" +
 	"\n" +
@@ -2126,11 +2151,13 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0euser_event_seq\x18\x02 \x01(\x03R\fuserEventSeq\"3\n" +
 	"\x12StopSessionRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"V\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x97\x01\n" +
 	"\x12ForkSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
-	"\fnew_worktree\x18\x02 \x01(\bR\vnewWorktree\"[\n" +
+	"\fnew_worktree\x18\x02 \x01(\bR\vnewWorktree\x12\x1a\n" +
+	"\tup_to_seq\x18\x03 \x01(\x03R\aupToSeq\x12#\n" +
+	"\rworktree_mode\x18\x04 \x01(\tR\fworktreeMode\"[\n" +
 	"\tItemDelta\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +

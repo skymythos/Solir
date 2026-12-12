@@ -123,6 +123,7 @@ describe("macOS Behind-DOM Liquid Glass Loader, Parser, and Controller", () => {
     ];
 
     expect(controller.setGlassRegions(winA, sidebarRect)).toBe(false);
+    expect(controller.setAppearance(winA, "light")).toBe(false);
     expect(controller.mountWindow(winA)).toBe(true);
     expect(controller.mountWindow(winB)).toBe(true);
     expect(controller.isMounted(winA)).toBe(true);
@@ -135,7 +136,10 @@ describe("macOS Behind-DOM Liquid Glass Loader, Parser, and Controller", () => {
     expect(fake.regionCalls).toHaveLength(2);
 
     expect(controller.setAppearance(winB, "dark")).toBe(true);
-    expect(fake.appearances).toEqual([{ key: 11, mode: "dark" }]);
+    expect(fake.appearances).toEqual([
+      { key: 10, mode: "light" },
+      { key: 11, mode: "dark" },
+    ]);
 
     winA.emitClosed();
     expect(controller.isMounted(winA)).toBe(false);

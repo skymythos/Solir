@@ -57,5 +57,6 @@ export function hydrateStoragePreferences(
     resolvedLocale,
     bookmarkedBlockIdsBySession,
   });
+  native.hostUI.setColorScheme(themePreference);
   return i18n;
 }

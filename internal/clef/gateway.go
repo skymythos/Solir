@@ -25,6 +25,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/supervisor"
@@ -83,13 +84,18 @@ type sessionRunPreference struct {
 
 // Gateway is the single unified Clef Protobuf control plane for all 5 platforms.
 type Gateway struct {
-	cfg      GatewayConfig
-	proxy    *sandbox.NetworkProxy
-	pty      *sandbox.PTYManager
-	scrubber *SecretScrubber
-	secrets  *RuntimeSecretStore
-	idem     *IdempotencyStore
-	handlers map[clefpb.ClefOp]opHandler
+	cfg         GatewayConfig
+	proxy       *sandbox.NetworkProxy
+	relay       *sandbox.ToolRelay
+	pty         *sandbox.PTYManager
+	trustLedger *auth.TrustLedger
+	guardian    *auth.Guardian
+	orch        *OrchestrationStore
+	adapters    *adapters.Router
+	scrubber    *SecretScrubber
+	secrets     *RuntimeSecretStore
+	idem        *IdempotencyStore
+	handlers    map[clefpb.ClefOp]opHandler
 
 	stateMu              sync.RWMutex
 	permissionMode       clefpb.PermissionMode
@@ -214,19 +220,24 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		},
 	})
 	g.loadPersistedState()
+	if err := g.initStageASubsystems(); err != nil {
+		return nil, err
+	}
 	proxy, err := sandbox.StartNetworkProxy(cfg.Policy, g.handleDomainElevation)
 	if err != nil {
+		g.closeStageASubsystems()
 		return nil, err
 	}
 	g.proxy = proxy
 	g.pty = sandbox.NewPTYManager(sandbox.PTYManagerConfig{
-		Driver:       cfg.Driver,
-		Policy:       cfg.Policy,
-		UserHome:     cfg.UserHome,
-		ProxyURL:     g.ProxyURL,
-		ScrubBytes:   g.scrubber.ScrubBytes,
-		SecretValues: g.scrubber.SnapshotSecrets,
-		OnOutput:     g.handlePTYOutput,
+		Driver:           cfg.Driver,
+		Policy:           cfg.Policy,
+		UserHome:         cfg.UserHome,
+		ProxyURL:         g.ProxyURL,
+		ScrubBytes:       g.scrubber.ScrubBytes,
+		SecretValues:     g.scrubber.SnapshotSecrets,
+		OnOutput:         g.handlePTYOutput,
+		WriteStdinPolicy: g.evaluateAgentPTYWriteStdin,
 	})
 	g.registerAllHandlers()
 	return g, nil
@@ -256,6 +267,7 @@ func (g *Gateway) Close() error {
 	if g.cfg.Loop != nil {
 		g.cfg.Loop.Close()
 	}
+	g.closeStageASubsystems()
 	g.asyncWG.Wait()
 	if g.proxy != nil {
 		return g.proxy.Close()

@@ -100,6 +100,7 @@ export function loadMacOSGlassAddon(
 export class MacOSGlassBackingController<W extends GlassHostWindow = GlassHostWindow> {
   private readonly addon: MacOSGlassAddon | null;
   private readonly pendingRegions = new Map<W, string>();
+  private readonly pendingAppearances = new Map<W, "system" | "light" | "dark">();
   private readonly lastPushedRegions = new Map<W, string>();
   private readonly mountedKeys = new Map<W, number>();
 
@@ -130,6 +131,11 @@ export class MacOSGlassBackingController<W extends GlassHostWindow = GlassHostWi
       this.lastPushedRegions.set(win, pendingJson);
       this.addon.setGlassRegions(handleKey, pendingJson);
     }
+    const pendingAppearance = this.pendingAppearances.get(win);
+    if (pendingAppearance !== undefined) {
+      this.pendingAppearances.delete(win);
+      this.addon.setAppearance(handleKey, pendingAppearance);
+    }
 
     win.once("closed", () => {
       this.unmountWindow(win);
@@ -153,7 +159,10 @@ export class MacOSGlassBackingController<W extends GlassHostWindow = GlassHostWi
   setAppearance(win: W | null, mode: "system" | "light" | "dark"): boolean {
     if (this.addon === null || win === null || win.isDestroyed()) return false;
     const key = this.mountedKeys.get(win);
-    if (key === undefined) return false;
+    if (key === undefined) {
+      this.pendingAppearances.set(win, mode);
+      return false;
+    }
     return this.addon.setAppearance(key, mode);
   }
 
@@ -169,6 +178,7 @@ export class MacOSGlassBackingController<W extends GlassHostWindow = GlassHostWi
     const key = this.mountedKeys.get(win);
     this.mountedKeys.delete(win);
     this.pendingRegions.delete(win);
+    this.pendingAppearances.delete(win);
     this.lastPushedRegions.delete(win);
     if (this.addon !== null && key !== undefined) {
       this.addon.unmount(key);

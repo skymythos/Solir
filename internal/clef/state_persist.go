@@ -52,6 +52,7 @@ type persistedSessionRecord struct {
 	PendingApproval   bool   `json:"pendingApproval,omitempty"`
 	UpdatedAt         string `json:"updatedAt,omitempty"`
 	Archived          bool   `json:"archived,omitempty"`
+	Pinned            bool   `json:"pinned,omitempty"`
 	ExecutionEnv      int32  `json:"executionEnv,omitempty"`
 	ClusterID         string `json:"clusterId,omitempty"`
 	RemoteWorkspaceID string `json:"remoteWorkspaceId,omitempty"`
@@ -238,6 +239,7 @@ func (g *Gateway) restoreSessionsLocked(items []persistedSessionRecord) {
 			PendingApproval:   s.PendingApproval,
 			UpdatedAt:         s.UpdatedAt,
 			Archived:          s.Archived,
+			Pinned:            s.Pinned,
 			ExecutionEnv:      clefpb.ExecutionEnvironment(s.ExecutionEnv),
 			ClusterId:         s.ClusterID,
 			RemoteWorkspaceId: s.RemoteWorkspaceID,
@@ -520,6 +522,7 @@ func (g *Gateway) snapshotSessionsLocked() []persistedSessionRecord {
 			PendingApproval:   s.GetPendingApproval(),
 			UpdatedAt:         s.GetUpdatedAt(),
 			Archived:          s.GetArchived(),
+			Pinned:            s.GetPinned(),
 			ExecutionEnv:      int32(s.GetExecutionEnv()),
 			ClusterID:         s.GetClusterId(),
 			RemoteWorkspaceID: s.GetRemoteWorkspaceId(),
