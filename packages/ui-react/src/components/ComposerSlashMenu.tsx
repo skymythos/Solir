@@ -1,10 +1,12 @@
-import { Check, Puzzle, Slash, Sparkles, X } from "lucide-react";
+import { Check, Puzzle, Slash, Sparkles, Terminal, X } from "lucide-react";
 import type { MCPServerInfo, SkillInfo } from "@solir/protocol";
-import { useI18n } from "../i18n";
+import { useI18n, type TranslateFn } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { cn } from "../lib/utils";
+import { filterBuiltinSlashCommands, type BuiltinSlashCommand } from "./ComposerSlashCommands";
 
 export type SlashItem =
+  | { readonly kind: "command"; readonly item: BuiltinSlashCommand }
   | { readonly kind: "skill"; readonly item: SkillInfo }
   | { readonly kind: "mcp"; readonly item: MCPServerInfo };
 
@@ -24,6 +26,10 @@ export function filterSlashItems(
   mcps: readonly MCPServerInfo[]
 ): SlashItem[] {
   const q = query.trim().toLowerCase();
+  const commandHits: SlashItem[] = filterBuiltinSlashCommands(query).map((item) => ({
+    kind: "command",
+    item,
+  }));
   const skillHits: SlashItem[] = skills
     .filter((s) => s.enabled)
     .filter((s) => !q || s.name.toLowerCase().includes(q) || s.desc.toLowerCase().includes(q))
@@ -38,7 +44,7 @@ export function filterSlashItems(
         (m.command ?? "").toLowerCase().includes(q)
     )
     .map((item) => ({ kind: "mcp", item }));
-  return [...skillHits, ...mcpHits];
+  return [...commandHits, ...skillHits, ...mcpHits];
 }
 
 export function MountedCapabilityPills() {
@@ -87,7 +93,10 @@ export function MountedCapabilityPills() {
   );
 }
 
-function describeSlashItem(entry: SlashItem): { sub: string; tag: string } {
+function describeSlashItem(entry: SlashItem, t: TranslateFn): { sub: string; tag: string } {
+  if (entry.kind === "command") {
+    return { sub: t(entry.item.descKey), tag: t("composer.slashCommandsSection") };
+  }
   if (entry.kind === "skill") {
     return { sub: entry.item.desc, tag: entry.item.source };
   }
@@ -128,6 +137,7 @@ export function handleSlashNavKey(args: {
 }
 
 function SlashKindIcon({ kind }: { kind: SlashItem["kind"] }) {
+  if (kind === "command") return <Terminal className="size-3.5 shrink-0 text-muted-foreground" />;
   if (kind === "skill") return <Sparkles className="size-3.5 shrink-0 text-primary" />;
   return <Puzzle className="size-3.5 shrink-0 text-primary" />;
 }
@@ -137,8 +147,14 @@ function isSlashEntryMounted(
   mountedSkills: readonly string[],
   mountedMcps: readonly string[]
 ): boolean {
+  if (entry.kind === "command") return false;
   if (entry.kind === "skill") return mountedSkills.includes(entry.item.name);
   return mountedMcps.includes(entry.item.name);
+}
+
+function slashRowClass(selected: boolean): string {
+  if (selected) return "bg-accent text-foreground";
+  return "hover:bg-secondary/80 text-foreground";
 }
 
 function SlashItemRow({
@@ -152,7 +168,8 @@ function SlashItemRow({
   mounted: boolean;
   onSelect: () => void;
 }) {
-  const { sub, tag } = describeSlashItem(entry);
+  const { t } = useI18n();
+  const { sub, tag } = describeSlashItem(entry, t);
 
   return (
     <button
@@ -160,20 +177,20 @@ function SlashItemRow({
       onClick={onSelect}
       className={cn(
         "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors",
-        selected ? "bg-accent text-foreground" : "hover:bg-secondary/80 text-foreground"
+        slashRowClass(selected)
       )}
     >
       <SlashKindIcon kind={entry.kind} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-xs font-medium">{entry.item.name}</div>
-        {sub ? <div className="truncate text-[11px] text-muted-foreground">{sub}</div> : null}
+        {Boolean(sub) && <div className="truncate text-[11px] text-muted-foreground">{sub}</div>}
       </div>
-      {tag ? (
+      {Boolean(tag) && (
         <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
           {tag}
         </span>
-      ) : null}
-      {mounted ? <Check className="size-3.5 shrink-0 text-[var(--ok)]" /> : null}
+      )}
+      {mounted && <Check className="size-3.5 shrink-0 text-[var(--ok)]" />}
     </button>
   );
 }
@@ -201,18 +218,15 @@ function SlashMenuList({
 
   return (
     <div className="max-h-60 space-y-0.5 overflow-y-auto p-1.5">
-      {items.map((entry, idx) => {
-        const mounted = isSlashEntryMounted(entry, mountedSkills, mountedMcps);
-        return (
-          <SlashItemRow
-            key={`${entry.kind}-${entry.item.id}`}
-            entry={entry}
-            selected={idx === selectedIndex}
-            mounted={mounted}
-            onSelect={() => onSelect(entry)}
-          />
-        );
-      })}
+      {items.map((entry, idx) => (
+        <SlashItemRow
+          key={`${entry.kind}-${entry.item.id}`}
+          entry={entry}
+          selected={idx === selectedIndex}
+          mounted={isSlashEntryMounted(entry, mountedSkills, mountedMcps)}
+          onSelect={() => onSelect(entry)}
+        />
+      ))}
     </div>
   );
 }
@@ -238,11 +252,11 @@ export function ComposerSlashMenu({
         <div className="flex items-center gap-2 font-semibold text-foreground">
           <Slash className="size-3.5 text-primary" />
           <span>{t("composer.slashTitle")}</span>
-          {query ? (
+          {Boolean(query) && (
             <span className="rounded-full bg-secondary px-2 py-0.5 font-mono text-[10.5px] font-normal text-muted-foreground">
               /{query}
             </span>
-          ) : null}
+          )}
         </div>
         <div className="flex items-center gap-2 text-[10.5px] text-muted-foreground">
           <span className="font-mono">{t("composer.slashHint")}</span>

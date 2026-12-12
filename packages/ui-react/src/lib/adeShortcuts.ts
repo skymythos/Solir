@@ -12,12 +12,38 @@ export interface ShortcutKeyEvent {
 
 export type ShortcutDispatch = (intent: AppIntent) => Promise<void> | void;
 
+const PINNED_DIGIT_INDEX: Readonly<Record<string, number>> = {
+  "1": 0,
+  "2": 1,
+  "3": 2,
+  "4": 3,
+  "5": 4,
+  "6": 5,
+  "7": 6,
+  "8": 7,
+  "9": 8,
+};
+
 function hasPrimaryMod(ev: ShortcutKeyEvent): boolean {
   return ev.metaKey || ev.ctrlKey;
 }
 
 function isPureCtrlDigit(ev: ShortcutKeyEvent, digit: "1" | "2"): boolean {
   return ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey && ev.key === digit;
+}
+
+function matchPinnedSessionShortcut(ev: ShortcutKeyEvent, state: StaveState): AppIntent | null {
+  if (!ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return null;
+  const idx = PINNED_DIGIT_INDEX[ev.key];
+  if (idx === undefined) return null;
+  const pinned = state.sessions.filter((s) => !s.archived && s.pinned);
+  const target = pinned[idx];
+  if (!target) return null;
+  return { kind: "session.select", sessionId: target.id };
+}
+
+function isToggleSideChat(ev: ShortcutKeyEvent, lower: string): boolean {
+  return hasPrimaryMod(ev) && ev.altKey && !ev.shiftKey && lower === "s";
 }
 
 function matchBracketTabCycle(ev: ShortcutKeyEvent): AppIntent | null {
@@ -70,8 +96,11 @@ export function matchAdeShortcut(ev: ShortcutKeyEvent, state: StaveState): AppIn
   if (isPureCtrlDigit(ev, "1")) return { kind: "ade.setMode", mode: "chat" };
   if (isPureCtrlDigit(ev, "2")) return { kind: "ade.setMode", mode: "code" };
 
+  const pinnedIntent = matchPinnedSessionShortcut(ev, state);
+  if (pinnedIntent) return pinnedIntent;
+
   const lower = ev.key.toLowerCase();
-  if (hasPrimaryMod(ev) && ev.altKey && !ev.shiftKey && lower === "s") {
+  if (isToggleSideChat(ev, lower)) {
     return { kind: "ui.toggleSideChat" };
   }
   const shiftIntent = matchShiftShortcut(ev, lower, state);

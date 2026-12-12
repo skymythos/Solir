@@ -7,6 +7,7 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
+import { DiffNoteTrigger, DiffReviewNoteTray, InlineDiffNoteComposer } from "./DiffReviewNoteTray";
 
 type DiffLineKind = "hunk" | "add" | "del" | "meta" | "ctx";
 
@@ -17,6 +18,10 @@ interface ParsedDiffLine {
   readonly newLine: number | null;
   readonly text: string;
 }
+
+const ANNOTATABLE_KINDS: ReadonlySet<DiffLineKind> = new Set(["add", "del", "ctx"]);
+const LINE_NUM_CLASS =
+  "w-9 shrink-0 select-none border-r border-border/50 px-1.5 text-right text-[10px] text-muted-foreground/80";
 
 const LINE_STYLE_MAP: Readonly<Record<DiffLineKind, string>> = {
   hunk: "bg-[var(--diff-hunk-bg)] text-primary font-semibold",
@@ -30,9 +35,7 @@ const HUNK_HEADER_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
 function classifyDiffLine(raw: string): DiffLineKind {
   if (raw.startsWith("@@")) return "hunk";
-  if (raw.startsWith("+++") || raw.startsWith("---") || raw.startsWith("diff --git")) {
-    return "meta";
-  }
+  if (raw.startsWith("+++") || raw.startsWith("---") || raw.startsWith("diff --git")) return "meta";
   if (raw.startsWith("+")) return "add";
   if (raw.startsWith("-")) return "del";
   return "ctx";
@@ -46,36 +49,32 @@ function parseHunkStart(line: string, fallbackOld: number, fallbackNew: number) 
 
 function parseUnifiedPatch(filePath: string, patch: string): readonly ParsedDiffLine[] {
   if (!patch.trim()) return [];
-  const rawLines = patch.split("\n");
   const out: ParsedDiffLine[] = [];
   let oldNum = 0;
   let newNum = 0;
-
-  for (let idx = 0; idx < rawLines.length; idx += 1) {
-    const line = rawLines[idx] ?? "";
+  for (const [idx, line] of patch.split("\n").entries()) {
+    const id = `${filePath}:${idx}`;
     const kind = classifyDiffLine(line);
     if (kind === "hunk") {
       const next = parseHunkStart(line, oldNum, newNum);
       oldNum = next.oldNum;
       newNum = next.newNum;
-      out.push({ id: `${filePath}:${idx}`, kind, oldLine: null, newLine: null, text: line });
+    }
+    if (kind === "hunk" || kind === "meta") {
+      out.push({ id, kind, oldLine: null, newLine: null, text: line });
       continue;
     }
     if (kind === "add") {
-      out.push({ id: `${filePath}:${idx}`, kind, oldLine: null, newLine: newNum, text: line });
+      out.push({ id, kind, oldLine: null, newLine: newNum, text: line });
       newNum += 1;
       continue;
     }
     if (kind === "del") {
-      out.push({ id: `${filePath}:${idx}`, kind, oldLine: oldNum, newLine: null, text: line });
+      out.push({ id, kind, oldLine: oldNum, newLine: null, text: line });
       oldNum += 1;
       continue;
     }
-    if (kind === "meta") {
-      out.push({ id: `${filePath}:${idx}`, kind, oldLine: null, newLine: null, text: line });
-      continue;
-    }
-    out.push({ id: `${filePath}:${idx}`, kind, oldLine: oldNum, newLine: newNum, text: line });
+    out.push({ id, kind, oldLine: oldNum, newLine: newNum, text: line });
     oldNum += 1;
     newNum += 1;
   }
@@ -83,9 +82,7 @@ function parseUnifiedPatch(filePath: string, patch: string): readonly ParsedDiff
 }
 
 function fileButtonClass(isSelected: boolean): string {
-  if (isSelected) {
-    return "bg-accent text-foreground font-medium border-border-strong";
-  }
+  if (isSelected) return "bg-accent text-foreground font-medium border-border-strong";
   return "border-border/70 bg-card/70 text-muted-foreground hover:bg-secondary/70 hover:text-foreground";
 }
 
@@ -94,8 +91,26 @@ function formatLineNumber(num: number | null): string {
   return String(num);
 }
 
-function DiffFilePatchCard({ file }: { file: DiffFileSummary }) {
+function resolveDiffLineNumber(line: ParsedDiffLine): number | null {
+  if (line.newLine !== null && line.newLine > 0) return line.newLine;
+  if (line.oldLine !== null && line.oldLine > 0) return line.oldLine;
+  return null;
+}
+
+function toggleComposingLine(current: string | null, lineId: string): string | null {
+  if (current === lineId) return null;
+  return lineId;
+}
+
+function DiffFilePatchCard({
+  file,
+  projectId,
+}: {
+  file: DiffFileSummary;
+  projectId: string | null;
+}) {
   const { t } = useI18n();
+  const [composingLineId, setComposingLineId] = useState<string | null>(null);
   const lines = parseUnifiedPatch(file.path, file.patch);
 
   return (
@@ -115,33 +130,50 @@ function DiffFilePatchCard({ file }: { file: DiffFileSummary }) {
       )}
       {lines.length > 0 && (
         <div className="solir-thin-scroll overflow-x-auto font-mono text-[11px] leading-5">
-          {lines.map((line) => (
-            <div
-              key={line.id}
-              data-diff-line={line.kind}
-              className={cn("flex min-w-max items-stretch", LINE_STYLE_MAP[line.kind])}
-            >
-              <span className="w-9 shrink-0 select-none border-r border-border/50 px-1.5 text-right text-[10px] text-muted-foreground/80">
-                {formatLineNumber(line.oldLine)}
-              </span>
-              <span className="w-9 shrink-0 select-none border-r border-border/50 px-1.5 text-right text-[10px] text-muted-foreground/80">
-                {formatLineNumber(line.newLine)}
-              </span>
-              <span className="whitespace-pre px-2.5">{line.text}</span>
-            </div>
-          ))}
+          {lines.map((line) => {
+            const canAnnotate = Boolean(projectId) && ANNOTATABLE_KINDS.has(line.kind);
+            const isComposing = composingLineId === line.id;
+            return (
+              <div key={line.id}>
+                <div
+                  data-diff-line={line.kind}
+                  className={cn("group flex min-w-max items-stretch", LINE_STYLE_MAP[line.kind])}
+                >
+                  <span className={LINE_NUM_CLASS}>{formatLineNumber(line.oldLine)}</span>
+                  <span className={LINE_NUM_CLASS}>{formatLineNumber(line.newLine)}</span>
+                  <span className="flex w-6 shrink-0 select-none items-center justify-center border-r border-border/40">
+                    {canAnnotate && (
+                      <DiffNoteTrigger
+                        active={isComposing}
+                        onClick={() =>
+                          setComposingLineId((prev) => toggleComposingLine(prev, line.id))
+                        }
+                      />
+                    )}
+                  </span>
+                  <span className="whitespace-pre px-2">{line.text}</span>
+                </div>
+                {isComposing && projectId && (
+                  <InlineDiffNoteComposer
+                    projectId={projectId}
+                    filePath={file.path}
+                    lineNumber={resolveDiffLineNumber(line)}
+                    lineText={line.text}
+                    onClose={() => setComposingLineId(null)}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-function selectVisibleDiffs(
-  diffs: readonly DiffFileSummary[],
-  effectivePath: string | null
-): readonly DiffFileSummary[] {
-  if (!effectivePath) return diffs;
-  const matched = diffs.filter((d) => d.path === effectivePath);
+function selectVisibleDiffs(diffs: readonly DiffFileSummary[], path: string | null) {
+  if (!path) return diffs;
+  const matched = diffs.filter((d) => d.path === path);
   if (matched.length > 0) return matched;
   return diffs;
 }
@@ -151,14 +183,9 @@ interface DiffFilterSelection {
   readonly path: string | null;
 }
 
-function resolveEffectiveDiffPath(
-  selection: DiffFilterSelection,
-  focusPath: string | undefined
-): string | null {
-  if (selection.seededFocusPath !== focusPath) {
-    return focusPath ?? null;
-  }
-  return selection.path;
+function resolveEffectiveDiffPath(sel: DiffFilterSelection, focusPath?: string): string | null {
+  if (sel.seededFocusPath !== focusPath) return focusPath ?? null;
+  return sel.path;
 }
 
 export function RichDiffView({ focusPath }: { focusPath?: string }) {
@@ -173,10 +200,8 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
 
   const effectivePath = resolveEffectiveDiffPath(selection, focusPath);
   const visibleFiles = selectVisibleDiffs(diffs, effectivePath);
-
-  const selectPath = (nextPath: string | null) => {
+  const selectPath = (nextPath: string | null) =>
     setSelection({ seededFocusPath: focusPath, path: nextPath });
-  };
 
   return (
     <div data-testid="solir-rich-diff-view" className="flex h-full min-h-0 flex-col gap-2">
@@ -210,6 +235,8 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
         </div>
       </div>
 
+      <DiffReviewNoteTray />
+
       {diffs.length > 1 && (
         <div className="solir-thin-scroll flex gap-1 overflow-x-auto pb-0.5">
           {diffs.map((file) => (
@@ -242,7 +269,7 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
         <ScrollArea className="min-h-0 flex-1 pr-1">
           <div className="space-y-2.5 pb-4">
             {visibleFiles.map((file) => (
-              <DiffFilePatchCard key={file.path} file={file} />
+              <DiffFilePatchCard key={file.path} file={file} projectId={activeProjectId} />
             ))}
           </div>
         </ScrollArea>

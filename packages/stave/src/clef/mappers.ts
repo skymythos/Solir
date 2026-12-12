@@ -185,6 +185,7 @@ export function mapSession(pb: Session): SessionSummary {
     pendingApproval: pb.pendingApproval,
     updatedAt: pb.updatedAt || new Date().toISOString(),
     archived: pb.archived,
+    pinned: Boolean(pb.pinned),
   };
 }
 

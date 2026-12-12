@@ -1,4 +1,4 @@
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch } from "../primitives/StaveContext";
 import { AttachmentUploadButton, ComposerEngineControls } from "./ComposerControls";
@@ -15,22 +15,36 @@ function sendButtonClass(canSend: boolean): string {
 function ComposerActionButton({
   isStreaming,
   canSend,
+  canSteer,
 }: {
   isStreaming: boolean;
   canSend: boolean;
+  canSteer?: boolean;
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   if (isStreaming) {
     return (
-      <button
-        type="button"
-        onClick={() => void dispatch({ kind: "chat.stop" })}
-        aria-label={t("composer.stop")}
-        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-destructive text-white shadow-xs transition-all hover:brightness-95 active:scale-95"
-      >
-        <Square className="size-3 fill-current" />
-      </button>
+      <div className="inline-flex items-center gap-1">
+        {Boolean(canSteer) && (
+          <button
+            type="submit"
+            aria-label={t("composer.steer")}
+            title={t("composer.steer")}
+            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-border bg-secondary/90 text-foreground shadow-xs transition-all hover:bg-accent active:scale-95"
+          >
+            <CornerDownLeft className="size-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => void dispatch({ kind: "chat.stop" })}
+          aria-label={t("composer.stop")}
+          className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-destructive text-white shadow-xs transition-all hover:brightness-95 active:scale-95"
+        >
+          <Square className="size-3 fill-current" />
+        </button>
+      </div>
     );
   }
   return (
@@ -50,9 +64,11 @@ function ComposerActionButton({
 
 export function ComposerToolbar({
   canSend,
+  canSteer,
   isStreaming,
 }: {
   canSend: boolean;
+  canSteer?: boolean;
   isStreaming: boolean;
 }) {
   return (
@@ -63,7 +79,7 @@ export function ComposerToolbar({
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         <ContextUsageBadge />
-        <ComposerActionButton isStreaming={isStreaming} canSend={canSend} />
+        <ComposerActionButton isStreaming={isStreaming} canSend={canSend} canSteer={canSteer} />
       </div>
     </div>
   );

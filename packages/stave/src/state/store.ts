@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { Capabilities } from "@solir/native-spec";
 import { DEFAULT_PINNED_DESTINATIONS } from "./adeModes";
+import { INITIAL_ORCHESTRATION_STATE } from "./orchestrationState";
 import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
 
 export {
@@ -56,6 +57,12 @@ export {
   touchLruOrder,
   type SessionHydrationPatch,
 } from "./sessionHydration";
+export {
+  buildWorktreeRecoveryNotice,
+  clearUnreadEntry,
+  INITIAL_ORCHESTRATION_STATE,
+  type StaveOrchestrationState,
+} from "./orchestrationState";
 export type {
   AuthoritativeApprovalRecord,
   BrowserAnnotationItem,
@@ -237,6 +244,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     connectorRemotePage: 1,
     connectorRemoteHasMore: false,
     connectorRemoteError: null,
+    ...INITIAL_ORCHESTRATION_STATE,
   };
 }
 

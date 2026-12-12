@@ -1,10 +1,10 @@
-// INV-07 Atomic Block Subscriber + INV-06 Exhaustive Record<StreamBlockKind, Renderer>
 import type { ReactNode } from "react";
-import type { StreamBlock, StreamBlockKind } from "@solir/protocol";
+import type { StreamBlock, StreamBlockKind, TurnForkWorktreeMode } from "@solir/protocol";
+import type { StaveState } from "@solir/stave";
 import { Brain, ChevronDown, ChevronRight, FileDiff, Info, PackageCheck } from "lucide-react";
 import { useI18n } from "../i18n";
 import { buildQuoteExcerpt } from "../lib/quoteFormatting";
-import { useBlock, useDispatch, useSlice } from "../primitives/StaveContext";
+import { useBlock, useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
 import { A2uiSurfaceBlock } from "./a2ui/A2uiSurfaceBlock";
 import {
   ApprovalBlockCard,
@@ -26,6 +26,16 @@ function resolveQuoteRole(role: StreamBlock["role"]): "user" | "assistant" {
   return "assistant";
 }
 
+function resolveForkUpToSeq(state: StaveState, block: StreamBlock): number {
+  const ids = state.blockIdsBySession[block.sessionId];
+  const lastSeq = state.lastSeqBySession[block.sessionId] ?? 0;
+  if (!ids || ids.length === 0) return lastSeq;
+  const idx = ids.indexOf(block.id);
+  if (idx < 0) return lastSeq;
+  if (idx === ids.length - 1 && lastSeq > 0) return lastSeq;
+  return idx + 1;
+}
+
 type BlockRenderArgs = {
   block: StreamBlock;
   t: TranslateFn;
@@ -33,6 +43,7 @@ type BlockRenderArgs = {
   onOpenApproval: (approvalId: string) => void;
   onQuote: () => void;
   onOpenSideChat: () => void;
+  onFork: (mode: TurnForkWorktreeMode) => void;
 };
 
 function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
@@ -73,7 +84,7 @@ function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly
 }
 
 const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactNode> = {
-  text: ({ block, t, onQuote, onOpenSideChat }) => {
+  text: ({ block, t, onQuote, onOpenSideChat, onFork }) => {
     if (block.role === "user") {
       return <UserMessageBubble block={block} t={t} onQuote={onQuote} />;
     }
@@ -83,6 +94,7 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
         t={t}
         onQuote={onQuote}
         onOpenSideChat={onOpenSideChat}
+        onFork={onFork}
       />
     );
   },
@@ -98,17 +110,14 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
           <Brain className="size-3.5 text-primary" />
           <span>{block.title ?? t("stream.reasoning")}</span>
         </span>
-        {block.collapsed ? (
-          <ChevronRight className="size-3.5" />
-        ) : (
-          <ChevronDown className="size-3.5" />
-        )}
+        {Boolean(block.collapsed) && <ChevronRight className="size-3.5" />}
+        {!block.collapsed && <ChevronDown className="size-3.5" />}
       </button>
-      {!block.collapsed ? (
+      {!block.collapsed && (
         <p className="mt-2 border-t border-border pt-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-muted-foreground">
           {block.content}
         </p>
-      ) : null}
+      )}
     </div>
   ),
 
@@ -172,6 +181,7 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
 export function StreamBlockRow({ blockId }: { blockId: string }) {
   const block = useBlock(blockId);
   const dispatch = useDispatch();
+  const graph = useStaveGraph();
   const { t } = useI18n();
   if (!block) return null;
 
@@ -189,6 +199,16 @@ export function StreamBlockRow({ blockId }: { blockId: string }) {
       text: quoteText,
     });
   };
+  const handleFork = (worktreeMode: TurnForkWorktreeMode) => {
+    const upToSeq = resolveForkUpToSeq(graph.getState(), block);
+    void dispatch({
+      kind: "session.forkAtTurn",
+      sessionId: block.sessionId,
+      upToSeq,
+      worktreeMode,
+    });
+  };
+
   return (
     <div
       className="w-full min-w-0 max-w-full"
@@ -204,6 +224,7 @@ export function StreamBlockRow({ blockId }: { blockId: string }) {
         onOpenApproval: (approvalId) => void dispatch({ kind: "approval.openModal", approvalId }),
         onQuote: handleQuote,
         onOpenSideChat: () => void dispatch({ kind: "ui.toggleSideChat" }),
+        onFork: handleFork,
       })}
     </div>
   );

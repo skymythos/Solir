@@ -36,6 +36,7 @@ import type {
 export type { ComposerQuote };
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
+import type { StaveOrchestrationState } from "./orchestrationState";
 import type { SessionBookmarksMap } from "./sessionBookmarks";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
@@ -48,7 +49,14 @@ export type WorkbenchTab =
   | "browser"
   | "threads"
   | "sidechat";
-export type SettingsSection = "maas" | "appearance" | "isolation" | "archive" | "p2p" | "connector";
+export type SettingsSection =
+  | "maas"
+  | "appearance"
+  | "isolation"
+  | "archive"
+  | "audit"
+  | "p2p"
+  | "connector";
 export type BrowserPartitionMode = "user" | "sandbox_preview";
 export type SidebarEnvFilter = "all" | "local" | "remote";
 
@@ -112,7 +120,7 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
   readonly error?: string | null;
 }
 
-export interface StaveState {
+export interface StaveState extends StaveOrchestrationState {
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;

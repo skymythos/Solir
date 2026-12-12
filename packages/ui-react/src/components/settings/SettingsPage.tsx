@@ -1,5 +1,14 @@
 import type { ReactNode } from "react";
-import { Archive, ArrowLeft, Cloud, Cpu, Palette, Radio, ShieldCheck } from "lucide-react";
+import {
+  Archive,
+  ArrowLeft,
+  Cloud,
+  Cpu,
+  FileCheck2,
+  Palette,
+  Radio,
+  ShieldCheck,
+} from "lucide-react";
 import type { SettingsSection } from "@solir/stave";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -7,6 +16,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import { ArchiveSettingsSection } from "./ArchiveSettingsSection";
+import { AuditTelemetrySettingsSection } from "./AuditTelemetrySettingsSection";
 import { ConnectorSettingsSection } from "./ConnectorSettingsSection";
 import { MaasSettingsSection } from "./MaasSettingsSection";
 import {
@@ -24,6 +34,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "appearance", key: "settings.tabAppearance", icon: Palette },
   { id: "archive", key: "settings.tabArchive", icon: Archive },
   { id: "isolation", key: "settings.tabIsolation", icon: ShieldCheck },
+  { id: "audit", key: "settings.tabAudit", icon: FileCheck2 },
   { id: "connector", key: "settings.tabConnector", icon: Cloud },
   { id: "p2p", key: "settings.tabP2P", icon: Radio },
 ];
@@ -33,9 +44,17 @@ const SECTION_RENDERERS: Record<SettingsSection, () => ReactNode> = {
   appearance: () => <AppearanceSettingsSection />,
   archive: () => <ArchiveSettingsSection />,
   isolation: () => <IsolationSettingsSection />,
+  audit: () => <AuditTelemetrySettingsSection />,
   connector: () => <ConnectorSettingsSection />,
   p2p: () => <P2PSettingsSection />,
 };
+
+function navItemClass(active: boolean): string {
+  if (active) {
+    return "border border-border bg-card text-foreground shadow-xs";
+  }
+  return "border border-transparent text-muted-foreground hover:bg-secondary/75 hover:text-foreground";
+}
 
 export function SettingsPage() {
   const dispatch = useDispatch();
@@ -44,6 +63,13 @@ export function SettingsPage() {
   const archivedCount = useSlice(
     (s) => s.projects.filter((p) => p.archived).length + s.sessions.filter((x) => x.archived).length
   );
+
+  const selectSection = (nextSection: SettingsSection) => {
+    void dispatch({ kind: "nav.setSettingsSection", section: nextSection });
+    if (nextSection !== "audit") return;
+    void dispatch({ kind: "governance.refreshAudit" });
+    void dispatch({ kind: "governance.refreshTrustLedger" });
+  };
 
   return (
     <ScrollArea className="min-h-0 flex-1">
@@ -78,23 +104,19 @@ export function SettingsPage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() =>
-                    void dispatch({ kind: "nav.setSettingsSection", section: item.id })
-                  }
+                  onClick={() => selectSection(item.id)}
                   className={cn(
                     "inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors",
-                    active
-                      ? "border border-border bg-card text-foreground shadow-xs"
-                      : "border border-transparent text-muted-foreground hover:bg-secondary/75 hover:text-foreground"
+                    navItemClass(active)
                   )}
                 >
                   <Icon className="size-3.5 shrink-0 text-primary" />
                   <span className="flex-1">{t(item.key)}</span>
-                  {item.id === "archive" && archivedCount > 0 ? (
+                  {item.id === "archive" && archivedCount > 0 && (
                     <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                       {archivedCount}
                     </span>
-                  ) : null}
+                  )}
                 </button>
               );
             })}

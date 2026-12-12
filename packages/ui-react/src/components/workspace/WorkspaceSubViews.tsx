@@ -1,4 +1,3 @@
-// Secondary Primary-Tab Views (ChatMainCanvas, Employees, Automation, Market)
 import { useRef } from "react";
 import { Package } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -10,6 +9,7 @@ import { ComposerDock } from "../ComposerDock";
 import { SelectionQuotePopover } from "../SelectionQuotePopover";
 import { ChatEmptyStage } from "./ChatEmptyStage";
 import { ConversationTimelineRail } from "./ConversationTimelineRail";
+import { OrchestrationStatusStrip } from "./OrchestrationStatusStrip";
 import { ProjectSessionTabBar } from "./ProjectSessionTabBar";
 import { ProjectTasksOverviewPanel } from "./ProjectTasksOverviewPanel";
 import { useProjectViewSnapshot } from "./projectViewMode";
@@ -97,13 +97,13 @@ export function ChatMainCanvas() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {activeProject && <ProjectSessionTabBar project={activeProject} />}
-      {showTasksOverview && activeProject ? (
-        <ProjectTasksOverviewPanel project={activeProject} />
-      ) : (
-        <ChatConversationBody blockIds={blockIds} />
-      )}
+      {showTasksOverview && activeProject && <ProjectTasksOverviewPanel project={activeProject} />}
       {!showTasksOverview && (
-        <NativeComponentSlot id="solir.composer" mode="region" fallback={<ComposerDock />} />
+        <>
+          <OrchestrationStatusStrip />
+          <ChatConversationBody blockIds={blockIds} />
+          <NativeComponentSlot id="solir.composer" mode="region" fallback={<ComposerDock />} />
+        </>
       )}
     </div>
   );
@@ -119,15 +119,16 @@ export function MarketSubView() {
     <ScrollArea className="min-h-0 flex-1">
       <div className="mx-auto max-w-4xl space-y-5 px-4 py-4 sm:px-6">
         <h1 className="font-sans text-xl font-semibold">{t("market.title")}</h1>
-        {!hasAny ? (
+        {!hasAny && (
           <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
             <Package className="mx-auto mb-2 size-6 text-muted-foreground" />
             <div className="text-sm font-medium text-foreground">{t("market.emptyTitle")}</div>
             <p className="mt-1 text-xs text-muted-foreground">{t("market.emptyDesc")}</p>
           </div>
-        ) : (
+        )}
+        {hasAny && (
           <div className="space-y-4">
-            {skills.length > 0 ? (
+            {skills.length > 0 && (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {skills.map((s) => (
                   <div key={s.id} className="rounded-xl border border-border bg-card p-3">
@@ -137,16 +138,16 @@ export function MarketSubView() {
                       </span>
                       <Badge variant="outline">{s.source}</Badge>
                     </div>
-                    {s.desc ? (
+                    {s.desc && (
                       <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">
                         {s.desc}
                       </p>
-                    ) : null}
+                    )}
                   </div>
                 ))}
               </div>
-            ) : null}
-            {mcps.length > 0 ? (
+            )}
+            {mcps.length > 0 && (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {mcps.map((m) => (
                   <div key={m.id} className="rounded-xl border border-border bg-card p-3">
@@ -162,7 +163,7 @@ export function MarketSubView() {
                   </div>
                 ))}
               </div>
-            ) : null}
+            )}
           </div>
         )}
       </div>

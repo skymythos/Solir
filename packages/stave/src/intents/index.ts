@@ -29,6 +29,7 @@ export * from "./types";
 export * from "./a2uiTypes";
 export * from "./connectorTypes";
 export * from "./maasTypes";
+export * from "./orchestrationTypes";
 export * from "./workspaceCatalogTypes";
 export * from "./parse";
 export * from "./external";

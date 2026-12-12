@@ -37,16 +37,19 @@ export function parsePrimaryTab(raw: unknown): PrimaryTab | null {
   return null;
 }
 
+const SETTINGS_SECTIONS: ReadonlySet<string> = new Set<SettingsSection>([
+  "maas",
+  "appearance",
+  "isolation",
+  "archive",
+  "audit",
+  "p2p",
+  "connector",
+]);
+
 export function parseSettingsSection(raw: unknown): SettingsSection | null {
-  if (
-    raw === "maas" ||
-    raw === "appearance" ||
-    raw === "isolation" ||
-    raw === "archive" ||
-    raw === "p2p" ||
-    raw === "connector"
-  ) {
-    return raw;
+  if (typeof raw === "string" && SETTINGS_SECTIONS.has(raw)) {
+    return raw as SettingsSection;
   }
   return null;
 }

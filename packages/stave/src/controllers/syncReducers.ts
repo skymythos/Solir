@@ -41,6 +41,7 @@ import {
   mapToolEntry,
 } from "../clef/mappers";
 import { syncClisFromTools } from "./toolsSync";
+import { ORCHESTRATION_DELTA_REDUCERS } from "./syncOrchestrationReducers";
 import { applyTurnCompleted, applyTurnStarted, updateSessionStreaming } from "./syncTurnReducers";
 
 export { updateSessionStreaming };
@@ -223,4 +224,5 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
   [SyncDeltaOp.CONNECTOR_UPDATED]: (_s, d) => ({
     connector: mapConnectorSnapshot(fromBinary(ConnectorSnapshotSchema, d.payload)),
   }),
+  ...ORCHESTRATION_DELTA_REDUCERS,
 };

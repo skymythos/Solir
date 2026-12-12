@@ -7,26 +7,20 @@ import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { ReviewRailDrawer } from "./ReviewRailDrawer";
 import { SidebarEnvFilterBar } from "./SidebarEnvFilterBar";
 import { SidebarPinnedDestinations } from "./SidebarPinnedDestinations";
+import { SidebarApprovalInbox, SidebarPinnedThreads } from "./SidebarPinnedThreads";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { SidebarRemoteSection } from "./SidebarRemoteSection";
 import { SidebarSessionSection } from "./SidebarSessionSection";
 import { Input, ScrollArea } from "./ui/primitives";
 
-function pinnedRowClass(isActive: boolean): string {
-  if (isActive) {
-    return "bg-foreground/[0.08] font-medium text-foreground";
-  }
+function sidebarRowClass(isActive: boolean): string {
+  if (isActive) return "bg-foreground/[0.08] font-medium text-foreground";
   return "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground";
 }
 
 function searchInputId(inMobileSheet: boolean): string {
   if (inMobileSheet) return "solir-search-mobile";
   return "solir-search-desktop";
-}
-
-function settingsRowClass(isActive: boolean): string {
-  if (isActive) return "bg-foreground/[0.08] font-medium text-foreground";
-  return "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground";
 }
 
 function SidebarPinnedTabsSection() {
@@ -54,7 +48,7 @@ function SidebarPinnedTabsSection() {
             onClick={() => void dispatch({ kind: "workspaceTab.select", tabId: tab.id })}
             className={cn(
               "flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] px-2.5 text-left text-[13px] transition-colors",
-              pinnedRowClass(tab.id === activeWorkspaceTabId)
+              sidebarRowClass(tab.id === activeWorkspaceTabId)
             )}
           >
             <span className="min-w-0 truncate">{tab.title}</span>
@@ -83,7 +77,7 @@ function SidebarFooter() {
           onClick={() => void dispatch({ kind: "ade.selectDestination", destination: "settings" })}
           className={cn(
             "flex h-[34px] flex-1 cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] transition-colors",
-            settingsRowClass(activeTab === "settings")
+            sidebarRowClass(activeTab === "settings")
           )}
         >
           <Settings className="size-[15px] shrink-0 opacity-80" strokeWidth={1.7} />
@@ -252,6 +246,8 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
             <SidebarPinnedDestinations />
           </div>
 
+          <SidebarApprovalInbox />
+          <SidebarPinnedThreads />
           <SidebarEnvFilterBar />
           <SidebarPinnedTabsSection />
           {envFilter !== "remote" && (

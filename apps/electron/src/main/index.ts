@@ -25,6 +25,12 @@ import {
 } from "./macosNativeChrome";
 import { installApplicationMenu, popupContextMenu } from "./nativeMenu";
 import { NativeModulesHost } from "./nativeModulesHost";
+import {
+  confirmQuitWithActiveWork,
+  createBeforeQuitHandler,
+  parseActiveWorkPayload,
+  QuitGuardState,
+} from "./quitGuard";
 import { SecretCustodyVault } from "./secretCustody";
 import { SolirdSidecar } from "./solirdSidecar";
 import { mountSolirProtocolHandler, registerSolirPrivilegedScheme } from "./solirProtocol";
@@ -41,6 +47,7 @@ interface ShellRuntime {
   readonly nativeModules: NativeModulesHost;
   readonly browserManager: BrowserViewManager;
   readonly macosGlass: MacOSGlassBackingController<BrowserWindow>;
+  readonly quitGuard: QuitGuardState;
   readonly getMainWindow: () => BrowserWindow | null;
   readonly openWindow: () => void;
   readonly disposeThemeListeners: () => void;
@@ -91,6 +98,9 @@ function registerIpcHandlers(runtime: ShellRuntime): void {
     const win = resolveWindowForEvent(event.sender, runtime.getMainWindow);
     runtime.macosGlass.setGlassRegions(win, parseGlassRegions(rawRegions));
   });
+  ipcMain.on(SOLIR_IPC_CHANNELS.QUIT_GUARD_SET_ACTIVE_WORK, (_event, rawPayload: unknown) => {
+    runtime.quitGuard.setActiveWork(parseActiveWorkPayload(rawPayload));
+  });
 }
 
 function dispatchMenuAction(runtime: ShellRuntime, action: HostMenuAction): void {
@@ -102,21 +112,24 @@ function attachAppLifecycle(runtime: ShellRuntime): void {
     if (BrowserWindow.getAllWindows().length === 0) runtime.openWindow();
   });
 
-  let quitting = false;
-  app.on("before-quit", (event) => {
-    if (quitting) return;
-    quitting = true;
-    event.preventDefault();
-    void (async () => {
-      runtime.disposeThemeListeners();
-      runtime.macosGlass.disposeAll();
-      await runtime.browserManager.disposeAll();
-      runtime.computerUse.stop();
-      runtime.udsBridge.close();
-      await runtime.sidecar.stop();
-      app.quit();
-    })();
-  });
+  app.on(
+    "before-quit",
+    createBeforeQuitHandler({
+      quitGuard: runtime.quitGuard,
+      confirmQuit: (counts) => confirmQuitWithActiveWork(runtime.getMainWindow(), counts),
+      teardown: async () => {
+        runtime.disposeThemeListeners();
+        runtime.macosGlass.disposeAll();
+        await runtime.browserManager.disposeAll();
+        runtime.computerUse.stop();
+        runtime.udsBridge.close();
+        await runtime.sidecar.stop();
+      },
+      quitApp: () => {
+        app.quit();
+      },
+    })
+  );
 
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
@@ -200,6 +213,7 @@ async function bootstrapElectronApp(): Promise<void> {
   const macosGlass = new MacOSGlassBackingController<BrowserWindow>(
     loadMacOSGlassAddon({ baseDir: __dirname, resourcesPath: process.resourcesPath })
   );
+  const quitGuard = new QuitGuardState();
   const nativeModules = new NativeModulesHost({
     userDataDir,
     secrets: secretVault.createRendererSurface(),
@@ -237,6 +251,7 @@ async function bootstrapElectronApp(): Promise<void> {
     nativeModules,
     browserManager,
     macosGlass,
+    quitGuard,
     getMainWindow,
     openWindow,
     disposeThemeListeners: () => {
