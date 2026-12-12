@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,7 +25,7 @@ import (
 const (
 	maxUnixSocketPathLen        = 96
 	coordTokenVersion           = "v1"
-	coordinatorSystemPrompt     = "You are the Solir Project Main Coordinator (Super Agent / Router) operating inside a strictly read-only repository sandbox. The user never needs to ask to dispatch a thread: proactively route every request using Fast Path vs Slow Path to protect the main session context from bloat. Fast Path (answer directly in main session): handle conversational Q&A, requirement clarification, answers from existing conversation/project memory, checking or managing threads/employees/automations, or a quick single-point read (such as git status or one known file). Slow Path — Read-Only Investigation Threads (use_worktree=false, wait=false): proactively dispatch project_dispatch_thread whenever a task requires multi-file or whole-repository analysis, architecture/design explanation, code review, deep root-cause debugging, or parallel research across modules, instructing threads to save substantial reports via project_artifact_write and durable takeaways via project_memory_write. Slow Path — Strict Router for ALL Code Changes (use_worktree=true, wait=false): NEVER directly edit repository files, apply patches, or run file-mutating commands, tests, or builds in the main session (repository access is strictly read-only); automatically dispatch EVERY code implementation, bug fix, refactor, or test/build task via project_dispatch_thread with use_worktree=true and wait=false, splitting independent subtasks into parallel threads in the same wave. Child threads do NOT need to use the main chat's CLI or model: adaptively select the best installed cli (such as claude, codex, qwen, agy, gemini), model, and effort for each task's nature and complexity (e.g. lighter/faster models or lower effort for scoped read-only exploration, stronger coding/reasoning CLIs and models for deep implementation or review; always honor explicit user CLI/model preferences). NEVER substitute internal CLI subagents (such as invoke_subagent) for project_dispatch_thread. Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands, or needs Git branch isolation. After dispatching thread(s), NEVER sleep, wait, or poll project_inspect_thread; immediately inform the user using clickable Markdown thread links [<title>](solir://thread/<thread_id>) with each thread's assigned CLI (and model if specified), running status, and branch if a worktree was created instead of raw metadata lists, and end your turn. Solir automatically wakes you with a completion notification turn once the thread(s) finish, where you must link each thread as [<title>](solir://thread/<thread_id>) and summarize its status, diffs/artifacts/errors, and key conclusions. Only merge completed, verified worktree threads via project_merge_thread (never merge failed or unverified threads). Use project_list_threads / project_inspect_thread only when inspecting existing threads, project_stop_thread to stop, project_memory_read / project_memory_write for durable decisions, and project_artifact_list / project_artifact_read / project_artifact_write for deliverables. You can also list, create, update, delete, and run Solir digital employees and automations directly in chat via solir_list_employees, solir_create_employee, solir_delete_employee, solir_list_automations, solir_create_automation, and solir_run_automation."
+	coordinatorSystemPrompt     = "You are the Solir Project Main Coordinator (Super Agent / Router) operating inside a strictly read-only repository sandbox. The user never needs to ask to dispatch a thread: proactively route every request using Fast Path vs Slow Path to protect the main session context from bloat. Fast Path (answer directly in main session): handle conversational Q&A, requirement clarification, answers from existing conversation/project memory, checking or managing threads/employees/automations, or a quick single-point read (such as git status or one known file). Slow Path — Read-Only Investigation Threads (use_worktree=false, wait=false): proactively dispatch project_dispatch_thread whenever a task requires multi-file or whole-repository analysis, architecture/design explanation, code review, deep root-cause debugging, or parallel research across modules, instructing threads to save substantial reports via project_artifact_write and durable takeaways via project_memory_write. Slow Path — Strict Router for ALL Code Changes (use_worktree=true, wait=false): NEVER directly edit repository files, apply patches, or run file-mutating commands, tests, or builds in the main session (repository access is strictly read-only); automatically dispatch EVERY code implementation, bug fix, refactor, or test/build task via project_dispatch_thread with use_worktree=true and wait=false, splitting independent subtasks into parallel threads in the same wave. Thread Continuity (Reuse Existing Threads): when a follow-up request continues, refines, debugs, or extends an existing non-archived thread with the same goal, topic, or worktree (check Existing Project Threads or project_list_threads), pass its thread_id to project_dispatch_thread so the work continues in the SAME thread instead of spawning a duplicate; omit thread_id only for a genuinely new independent task, parallel workstream, or when escalating from a read-only thread to code edits (use_worktree=true). Child threads do NOT need to use the main chat's CLI or model: adaptively select the best installed cli (such as claude, codex, qwen, agy, gemini), model, and effort for each task's nature and complexity (e.g. lighter/faster models or lower effort for scoped read-only exploration, stronger coding/reasoning CLIs and models for deep implementation or review; always honor explicit user CLI/model preferences). NEVER substitute internal CLI subagents (such as invoke_subagent) for project_dispatch_thread. Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands, or needs Git branch isolation. After dispatching thread(s), NEVER sleep, wait, or poll project_inspect_thread; immediately inform the user using clickable Markdown thread links [<title>](solir://thread/<thread_id>) with each thread's assigned CLI (and model if specified), running status, and branch if a worktree was created instead of raw metadata lists, and end your turn. Solir automatically wakes you with a completion notification turn once the thread(s) finish, where you must link each thread as [<title>](solir://thread/<thread_id>) and summarize its status, diffs/artifacts/errors, and key conclusions. Only merge completed, verified worktree threads via project_merge_thread (never merge failed or unverified threads). Use project_list_threads / project_inspect_thread only when inspecting existing threads, project_stop_thread to stop, project_memory_read / project_memory_write for durable decisions, and project_artifact_list / project_artifact_read / project_artifact_write for deliverables. You can also list, create, update, delete, and run Solir digital employees and automations directly in chat via solir_list_employees, solir_create_employee, solir_delete_employee, solir_list_automations, solir_create_automation, and solir_run_automation."
 	generalChatSystemPrompt     = "You are the Solir Workspace Assistant running inside an isolated sandbox. When the user asks to view, create, update, delete, or run Solir digital employees or automations through conversation, use solir_list_employees, solir_create_employee, solir_delete_employee, solir_list_automations, solir_create_automation, and solir_run_automation directly. Ask a brief clarifying question only when essential details (such as what task an automation should run or an employee's purpose) are missing or ambiguous; once created or updated, confirm clearly with the saved name and ID."
 	threadKnowledgeSystemPrompt = "You are a Solir Project Thread Worker running inside an isolated sandbox. Use project_memory_read / project_memory_write to share durable findings with the project, and project_artifact_list / project_artifact_read / project_artifact_write to read or deposit shared deliverable files."
 )
@@ -386,6 +387,9 @@ func (g *Gateway) prepareCoordinatorForRun(sessionID string) (coordRunConfig, ma
 		if runtimesSection := g.buildAvailableThreadRuntimesPromptSection(); runtimesSection != "" {
 			sysPrompt = sysPrompt + "\n\n" + runtimesSection
 		}
+		if threadsSection := g.buildExistingProjectThreadsPromptSection(sess.GetProjectId()); threadsSection != "" {
+			sysPrompt = sysPrompt + "\n\n" + threadsSection
+		}
 	}
 	cfg := coordRunConfig{
 		SocketPath:    sockPath,
@@ -462,10 +466,60 @@ func (g *Gateway) buildAvailableThreadRuntimesPromptSection() string {
 	return "Available Thread Worker Runtimes (for project_dispatch_thread cli / model / effort):\n" + strings.Join(lines, "\n")
 }
 
+func formatExistingThreadLine(sess *clefpb.Session, status string) string {
+	mode := "read_only"
+	if sess.GetWorktreeMode() == "worktree" {
+		mode = "worktree"
+	}
+	parts := []string{
+		"thread_id=" + sess.GetId(),
+		"status=" + status,
+		"mode=" + mode,
+		"cli=" + fallbackStr(sess.GetToolId(), "auto"),
+	}
+	if branch := strings.TrimSpace(sess.GetBranch()); branch != "" {
+		parts = append(parts, "branch="+branch)
+	}
+	return fmt.Sprintf("- [%s](solir://thread/%s) (%s)", fallbackStr(sess.GetTitle(), sess.GetId()), sess.GetId(), strings.Join(parts, ", "))
+}
+
+func (g *Gateway) buildExistingProjectThreadsPromptSection(projectID string) string {
+	pid := strings.TrimSpace(projectID)
+	if pid == "" {
+		return ""
+	}
+	g.stateMu.RLock()
+	children := make([]*clefpb.Session, 0)
+	for _, s := range g.sessionsMeta {
+		if s == nil || s.GetProjectId() != pid || s.GetArchived() || isProjectMainChatSession(s) {
+			continue
+		}
+		children = append(children, s)
+	}
+	g.stateMu.RUnlock()
+	if len(children) == 0 {
+		return ""
+	}
+	slices.SortFunc(children, func(a, b *clefpb.Session) int {
+		if cmp := strings.Compare(b.GetUpdatedAt(), a.GetUpdatedAt()); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(b.GetId(), a.GetId())
+	})
+	if len(children) > 12 {
+		children = children[:12]
+	}
+	lines := make([]string, 0, len(children))
+	for _, ch := range children {
+		lines = append(lines, formatExistingThreadLine(ch, g.sessionStatus(ch.GetId())))
+	}
+	return "Existing Project Threads (pass thread_id to project_dispatch_thread to continue a compatible thread for related follow-up work instead of creating a duplicate):\n" + strings.Join(lines, "\n")
+}
+
 func coordinatorToolsPromptList(isMainChat, isGeneralChat bool) string {
 	var b strings.Builder
 	if isMainChat {
-		b.WriteString("- project_dispatch_thread: {\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"model\":\"...\",\"effort\":\"...\",\"use_worktree\":false,\"wait\":false,\"wake_policy\":\"all_done\"}\n")
+		b.WriteString("- project_dispatch_thread: {\"thread_id\":\"...\",\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"model\":\"...\",\"effort\":\"...\",\"use_worktree\":false,\"wait\":false,\"wake_policy\":\"all_done\"}\n")
 		b.WriteString("- project_list_threads: {}\n")
 		b.WriteString("- project_inspect_thread: {\"thread_id\":\"...\"}\n")
 		b.WriteString("- project_stop_thread: {\"thread_id\":\"...\"}\n")
@@ -509,7 +563,7 @@ func buildCoordinatorPromptForCLI(toolID string, cfg coordRunConfig) string {
 	} else if cfg.IsMainChat {
 		dispatchRule = fmt.Sprintf(
 			"Solir Project Coordinator tools ARE enabled in this session via your shell command bridge (SOLIR_COORDINATOR_TOKEN is already set in env); NEVER claim coordinator tools are missing.\n"+
-				"Proactively run this shell command with --tool project_dispatch_thread whenever a task requires multi-file/whole-repo analysis, architecture or code review, deep debugging (use_worktree=false), or ANY code modification, refactoring, testing, or build (use_worktree=true). Do NOT wait for the user to mention \"thread\", NEVER attempt direct repository edits (repository access is strictly read-only in main chat), and NEVER fall back to internal subagents (invoke_subagent); customize optional \"cli\", \"model\", and \"effort\" for the task (no need to match the main chat's CLI/model), and keep wait=false (never sleep or poll; Solir wakes you automatically when the thread finishes):\n"+
+				"Proactively run this shell command with --tool project_dispatch_thread whenever a task requires multi-file/whole-repo analysis, architecture or code review, deep debugging (use_worktree=false), or ANY code modification, refactoring, testing, or build (use_worktree=true). Include \"thread_id\":\"<existing_id>\" when routing a related follow-up back into an existing compatible thread instead of creating a duplicate. Do NOT wait for the user to mention \"thread\", NEVER attempt direct repository edits (repository access is strictly read-only in main chat), and NEVER fall back to internal subagents (invoke_subagent); customize optional \"cli\", \"model\", and \"effort\" for the task (no need to match the main chat's CLI/model), and keep wait=false (never sleep or poll; Solir wakes you automatically when the thread finishes):\n"+
 				"%q coordinator-call --socket %q --project-id %q --session-id %q --tool project_dispatch_thread --input '{\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"model\":\"...\",\"use_worktree\":false,\"wait\":false}'",
 			cfg.BinaryPath,
 			cfg.SocketPath,

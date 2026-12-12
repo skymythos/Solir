@@ -36,6 +36,7 @@ type threadCompletionSummary struct {
 }
 
 type dispatchThreadInput struct {
+	ThreadID    string `json:"thread_id"`
 	Title       string `json:"title"`
 	Prompt      string `json:"prompt"`
 	CLI         string `json:"cli"`
@@ -48,6 +49,7 @@ type dispatchThreadInput struct {
 }
 
 type parsedDispatchThread struct {
+	threadID             string
 	title                string
 	prompt               string
 	cli                  string
@@ -64,11 +66,12 @@ func coordinatorToolsList() []piruntime.ToolDef {
 		{
 			Name:        "project_dispatch_thread",
 			Label:       "Dispatch Thread Session",
-			Description: "Create a child thread session under this project and launch a background task asynchronously (non-blocking by default). Proactively dispatch without waiting for the user to mention \"thread\" whenever a task needs multi-file/repo-wide analysis, architecture explanation, code review, or deep investigation (use_worktree=false), as well as ALL code edits, refactors, or file-mutating tests/builds (use_worktree=true, since Main Chat is a read-only router). Child threads do NOT need to use the main chat's CLI or model: adaptively choose cli, model, and effort based on task complexity and capabilities across installed CLIs (claude, codex, qwen, agy, gemini, etc.). Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands/tests, or needs isolated Git branch changes. When dispatched thread(s) complete, Solir automatically wakes the Main Coordinator with their status, diff summary, artifacts, and output summary. Do not sleep or poll.",
+			Description: "Create a child thread session (or continue an existing thread when thread_id is provided) under this project and launch a task asynchronously (non-blocking by default). Proactively dispatch without waiting for the user to mention \"thread\" whenever a task needs multi-file/repo-wide analysis, architecture explanation, code review, or deep investigation (use_worktree=false), as well as ALL code edits, refactors, or file-mutating tests/builds (use_worktree=true, since Main Chat is a read-only router). When a follow-up request shares the same topic, goal, or worktree as an existing compatible thread, pass its thread_id to continue in the same thread instead of spawning a duplicate. Child threads do NOT need to use the main chat's CLI or model: adaptively choose cli, model, and effort based on task complexity and capabilities across installed CLIs (claude, codex, qwen, agy, gemini, etc.). Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands/tests, or needs isolated Git branch changes. When dispatched thread(s) complete, Solir automatically wakes the Main Coordinator with their status, diff summary, artifacts, and output summary. Do not sleep or poll.",
 			Parameters: map[string]any{
 				"type":     "object",
 				"required": []string{"prompt"},
 				"properties": map[string]any{
+					"thread_id":    map[string]any{"type": "string", "description": "Optional existing child thread session ID to route a follow-up prompt back into the same thread/worktree instead of creating a new thread. Pass this whenever a request continues, refines, debugs, or builds on an existing thread with the same goal."},
 					"title":        map[string]any{"type": "string", "description": "Short descriptive title for the thread"},
 					"prompt":       map[string]any{"type": "string", "description": "Task prompt to execute inside the thread"},
 					"cli":          map[string]any{"type": "string", "description": "Optional target CLI id (claude, codex, qwen, agy, gemini, opencode, grok, pi, or auto/omit to infer from model or inherit main chat)"},
@@ -382,6 +385,7 @@ func parseDispatchThreadInput(rawInput json.RawMessage) (parsedDispatchThread, e
 		cli = ""
 	}
 	return parsedDispatchThread{
+		threadID:             strings.TrimSpace(in.ThreadID),
 		title:                title,
 		prompt:               prompt,
 		cli:                  cli,
@@ -569,6 +573,96 @@ func (g *Gateway) recordDispatchedUserPrompt(childID, runID, cli, prompt string)
 	})
 }
 
+func (g *Gateway) resolveContinueThreadBase(child *clefpb.Session, projectID, parentSessionID string) (string, string, string) {
+	pref := g.sessionRunPreference(child.GetId())
+	baseCLI := strings.ToLower(strings.TrimSpace(pref.ToolID))
+	if baseCLI == "" {
+		baseCLI = strings.ToLower(strings.TrimSpace(child.GetToolId()))
+	}
+	if baseCLI == "" {
+		parentCLI, _, _, _ := g.resolveParentDispatchContext(projectID, parentSessionID)
+		baseCLI = parentCLI
+	}
+	baseModel := fallbackStr(pref.Model, child.GetModel())
+	baseEffort := strings.ToLower(fallbackStr(pref.Effort, child.GetEffort()))
+	return baseCLI, baseModel, baseEffort
+}
+
+func (g *Gateway) resolveContinueThreadTarget(
+	child *clefpb.Session,
+	projectID, parentSessionID string,
+	parsed parsedDispatchThread,
+) (cli, model, effort string, err error) {
+	baseCLI, baseModel, baseEffort := g.resolveContinueThreadBase(child, projectID, parentSessionID)
+	clis := g.runtimeCLIs()
+
+	cli = parsed.cli
+	switch {
+	case cli != "":
+		if err := g.validateRequestedDispatchCLI(clis, cli); err != nil {
+			return "", "", "", err
+		}
+	case parsed.model != "":
+		cli = inferCLIForModel(clis, baseCLI, parsed.model)
+	default:
+		cli = baseCLI
+	}
+
+	targetInfo := findCLIRuntimeInfo(clis, cli)
+	sameCLI := strings.EqualFold(cli, baseCLI)
+	model, effort = resolveChildModelAndEffort(targetInfo, sameCLI, baseModel, baseEffort, parsed.model, parsed.effort)
+	return cli, model, effort, nil
+}
+
+func (g *Gateway) validateReuseThreadEligibility(projectID string, child *clefpb.Session, parsed parsedDispatchThread) error {
+	if isProjectMainChatSession(child) {
+		return errors.New("cannot dispatch follow-up into project main coordinator session")
+	}
+	if child.GetArchived() {
+		return fmt.Errorf("cannot dispatch follow-up into archived thread %q", child.GetId())
+	}
+	proj := g.projectSnapshot(projectID)
+	if parsed.useWorktreeRequested && proj != nil && proj.GetIsGitRepo() && child.GetWorktreeMode() != "worktree" {
+		return fmt.Errorf("cannot run code-mutating worktree task in read-only thread %q; omit thread_id with use_worktree=true to start an isolated worktree thread", child.GetId())
+	}
+	return nil
+}
+
+func (g *Gateway) resolveOrCreateDispatchThread(
+	ctx context.Context,
+	projectID, parentSessionID string,
+	parsed parsedDispatchThread,
+) (child *clefpb.Session, cli, model, effort string, reused bool, err error) {
+	if parsed.threadID != "" {
+		child, err = g.requireProjectThread(projectID, parsed.threadID)
+		if err != nil {
+			return nil, "", "", "", false, err
+		}
+		if err = g.validateReuseThreadEligibility(projectID, child, parsed); err != nil {
+			return nil, "", "", "", false, err
+		}
+		cli, model, effort, err = g.resolveContinueThreadTarget(child, projectID, parentSessionID, parsed)
+		if err != nil {
+			return nil, "", "", "", false, err
+		}
+		return child, cli, model, effort, true, nil
+	}
+
+	var proj *clefpb.Project
+	cli, model, effort, proj, err = g.resolveDispatchTarget(projectID, parentSessionID, parsed)
+	if err != nil {
+		return nil, "", "", "", false, err
+	}
+	useWorktree := parsed.useWorktreeRequested && proj != nil && proj.GetIsGitRepo()
+	child, err = g.createSessionInternal(ctx, &clefpb.CreateSessionRequest{
+		Title: parsed.title, ProjectId: projectID, ParentSessionId: parentSessionID, ToolId: cli, Model: model, Effort: effort, UseWorktree: useWorktree,
+	})
+	if err != nil {
+		return nil, "", "", "", false, err
+	}
+	return child, cli, model, effort, false, nil
+}
+
 func (g *Gateway) coordDispatchThread(
 	ctx context.Context,
 	projectID, parentSessionID string,
@@ -578,21 +672,17 @@ func (g *Gateway) coordDispatchThread(
 	if err != nil {
 		return piruntime.ToolResult{}, err
 	}
-	cli, childModel, childEffort, proj, err := g.resolveDispatchTarget(projectID, parentSessionID, parsed)
-	if err != nil {
-		return piruntime.ToolResult{}, err
-	}
-	useWorktree := parsed.useWorktreeRequested && proj != nil && proj.GetIsGitRepo()
 	if !parsed.wait {
 		if capErr := g.validateWaveDispatchCapacity(parentSessionID, parsed.waveID, parsed.wakePolicy); capErr != nil {
 			return piruntime.ToolResult{}, capErr
 		}
 	}
-	child, err := g.createSessionInternal(ctx, &clefpb.CreateSessionRequest{
-		Title: parsed.title, ProjectId: projectID, ParentSessionId: parentSessionID, ToolId: cli, Model: childModel, Effort: childEffort, UseWorktree: useWorktree,
-	})
+	child, cli, childModel, childEffort, reused, err := g.resolveOrCreateDispatchThread(ctx, projectID, parentSessionID, parsed)
 	if err != nil {
 		return piruntime.ToolResult{}, err
+	}
+	if reused {
+		g.syncSessionRuntimeSelection(child.GetId(), cli, childModel, childEffort)
 	}
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 	g.recordDispatchedUserPrompt(child.GetId(), runID, cli, parsed.prompt)
@@ -602,11 +692,15 @@ func (g *Gateway) coordDispatchThread(
 	}
 	if !parsed.wait {
 		waveID := g.launchAsyncThreadTurn(projectID, parentSessionID, child, runID, cli, parsed.prompt, sendReq, parsed.waveID, parsed.wakePolicy)
+		nextStep := "Thread is running asynchronously in the background. Immediately tell the user which thread was dispatched using a clickable link [<title>](solir://thread/<thread_id>) with its running status (and branch if a worktree was created), then end your turn without sleeping or polling; Solir will automatically wake you with a completion summary when it finishes."
+		if reused {
+			nextStep = "Follow-up prompt was routed back into the existing thread asynchronously in the background. Immediately tell the user which existing thread is continuing using a clickable link [<title>](solir://thread/<thread_id>) with its running status (and branch if a worktree is attached), then end your turn without sleeping or polling; Solir will automatically wake you with a completion summary when it finishes."
+		}
 		return jsonCoordinatorResult(map[string]any{
 			"thread_id": child.GetId(), "wave_id": waveID, "title": child.GetTitle(), "cli": cli, "model": childModel, "effort": childEffort,
 			"branch": child.GetBranch(), "worktree_path": child.GetWorktreePath(), "worktree_mode": child.GetWorktreeMode(),
-			"status": "running", "async": true, "auto_wakeup": true,
-			"next_step": "Thread is running asynchronously in the background. Immediately tell the user which thread was dispatched using a clickable link [<title>](solir://thread/<thread_id>) with its running status (and branch if a worktree was created), then end your turn without sleeping or polling; Solir will automatically wake you with a completion summary when it finishes.",
+			"reused": reused, "status": "running", "async": true, "auto_wakeup": true,
+			"next_step": nextStep,
 		})
 	}
 	g.setSessionRunStatus(child.GetId(), "running")
