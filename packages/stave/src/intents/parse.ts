@@ -29,6 +29,7 @@ import {
   parseSessionCreate,
   parseSessionFork,
   parseSessionMerge,
+  parseSessionPurgeArchived,
   parseSessionSetArchived,
 } from "./parseSession";
 import {
@@ -202,6 +203,7 @@ const INTENT_PARSERS: Readonly<
   "session.create": parseSessionCreate,
   "session.fork": parseSessionFork,
   "session.merge": parseSessionMerge,
+  "session.purgeArchived": parseSessionPurgeArchived,
   "session.setArchived": parseSessionSetArchived,
   "chat.send": parseChatSend,
   "sidechat.send": parseSideChatSend,

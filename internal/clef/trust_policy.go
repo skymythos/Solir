@@ -20,6 +20,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP:            TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_CREATE:               TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_DELETE:               TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED:       TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_SEND:                 TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_STOP:                 TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_FORK:                 TrustPairedDevice,

@@ -13,7 +13,12 @@ import {
 import { mapSession } from "../clef/mappers";
 import type { ParsedIntentRegistry } from "../intents";
 import { evictPassiveSessionBlocks, touchLruOrder, type StaveState } from "../state/store";
-import { deleteProject, setProjectArchived, setSessionArchived } from "./archiveHelpers";
+import {
+  deleteProject,
+  purgeArchivedSessions,
+  setProjectArchived,
+  setSessionArchived,
+} from "./archiveHelpers";
 import { resolveCliSelection, type CliSelectionPatch } from "./cliSelection";
 import {
   addProjectDraftDir,
@@ -48,6 +53,7 @@ type SessionHandlers = Pick<
   | "session.select"
   | "session.create"
   | "session.delete"
+  | "session.purgeArchived"
   | "session.setArchived"
   | "session.stop"
   | "session.fork"
@@ -203,6 +209,7 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "session.select": (intent) => selectSession(ctx, intent),
     "session.create": (intent) => runCreateSession(ctx, intent),
     "session.delete": (intent) => deleteSession(ctx, intent),
+    "session.purgeArchived": (intent) => purgeArchivedSessions(ctx, intent),
     "session.setArchived": (intent) => setSessionArchived(ctx, intent),
     "session.stop": (intent) => stopSession(ctx, intent),
     "session.fork": (intent) => forkSession(ctx, intent),

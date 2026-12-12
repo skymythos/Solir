@@ -55,3 +55,55 @@ func TestSetSessionArchivedAndDelete(t *testing.T) {
 		t.Fatalf("unexpected glob error: %v", statErr)
 	}
 }
+
+func TestDeleteSessionsBatch(t *testing.T) {
+	home := t.TempDir()
+	store, err := Open(home)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	for _, item := range []struct {
+		id    string
+		title string
+	}{
+		{id: "sess-keep", title: "Keep Session"},
+		{id: "sess-del-1", title: "Purge Alpha"},
+		{id: "sess-del-2", title: "Purge Beta"},
+	} {
+		_, _, err = store.Append(AppendInput{
+			SessionID:      item.id,
+			Title:          item.title,
+			CLI:            "codex",
+			Type:           "chat.prompt",
+			IdempotencyKey: "k-" + item.id,
+			Payload:        map[string]any{"role": "user", "content": "hi"},
+		})
+		if err != nil {
+			t.Fatalf("Append(%s): %v", item.id, err)
+		}
+	}
+
+	if err := store.DeleteSessions([]string{"  ", "sess-del-1", "sess-del-1", "sess-del-2"}); err != nil {
+		t.Fatalf("DeleteSessions: %v", err)
+	}
+
+	sums := store.ListSummaries()
+	if len(sums) != 1 || sums[0].ID != "sess-keep" {
+		t.Fatalf("expected only sess-keep remaining, got %+v", sums)
+	}
+	if hits, err := store.SearchSessions("Purge"); err != nil || len(hits) != 0 {
+		t.Fatalf("expected 0 bbolt hits for deleted sessions, got %+v err=%v", hits, err)
+	}
+	if hits, err := store.SearchSessions("Keep"); err != nil || len(hits) != 1 || hits[0].ID != "sess-keep" {
+		t.Fatalf("expected sess-keep in bbolt search, got %+v err=%v", hits, err)
+	}
+
+	reopened, err := Open(home)
+	if err != nil {
+		t.Fatalf("re-Open: %v", err)
+	}
+	reopenedSums := reopened.ListSummaries()
+	if len(reopenedSums) != 1 || reopenedSums[0].ID != "sess-keep" {
+		t.Fatalf("expected only sess-keep after reopen, got %+v", reopenedSums)
+	}
+}

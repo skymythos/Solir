@@ -66,6 +66,7 @@ function optStrRecord(
 export type ExtraIntentKind =
   | "session.create"
   | "session.merge"
+  | "session.purgeArchived"
   | "workspace.refreshDiff"
   | "chat.stop"
   | "nav.setSettingsSection"
@@ -102,6 +103,10 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     sessionId: reqStr(o, "sessionId", "session.merge"),
     commitMessage: optStr(o, "commitMessage", "session.merge"),
     cleanupWorktree: optBool(o, "cleanupWorktree", "session.merge"),
+  }),
+  "session.purgeArchived": (o) => ({
+    kind: "session.purgeArchived",
+    sessionIds: optStrArray(o, "sessionIds", "session.purgeArchived"),
   }),
   "workspace.refreshDiff": () => ({ kind: "workspace.refreshDiff" }),
   "chat.stop": () => ({ kind: "chat.stop" }),

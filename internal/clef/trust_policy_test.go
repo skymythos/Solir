@@ -71,6 +71,7 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		t.Fatalf("expected unix-socket to be allowed on SESSION_A2UI_ACTION, got ok=%v code=%v", ok, code)
 	}
 	for _, catalogOp := range []clefpb.ClefOp{
+		clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED,
 		clefpb.ClefOp_CLEF_OP_PROFILES_DELETE,
 		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_UPSERT,
 		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_DELETE,
