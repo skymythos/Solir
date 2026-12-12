@@ -69,6 +69,7 @@ export type ExtraIntentKind =
   | "session.purgeArchived"
   | "workspace.refreshDiff"
   | "chat.stop"
+  | "block.toggleBookmark"
   | "nav.setSettingsSection"
   | "nav.setModel"
   | "nav.setEffort"
@@ -110,6 +111,11 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
   }),
   "workspace.refreshDiff": () => ({ kind: "workspace.refreshDiff" }),
   "chat.stop": () => ({ kind: "chat.stop" }),
+  "block.toggleBookmark": (o) => ({
+    kind: "block.toggleBookmark",
+    sessionId: reqStr(o, "sessionId", "block.toggleBookmark"),
+    blockId: reqStr(o, "blockId", "block.toggleBookmark"),
+  }),
   "nav.setSettingsSection": (o) => {
     const section = parseSettingsSection(o.section);
     if (!section) fail("nav.setSettingsSection", "section");

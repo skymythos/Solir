@@ -1,4 +1,5 @@
 // Secondary Primary-Tab Views (ChatMainCanvas, Employees, Automation, Market)
+import { useRef } from "react";
 import { Package } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
@@ -7,6 +8,7 @@ import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { StreamBlockRow } from "../StreamBlockRow";
 import { ComposerDock } from "../ComposerDock";
 import { ChatEmptyStage } from "./ChatEmptyStage";
+import { ConversationTimelineRail } from "./ConversationTimelineRail";
 import { ProjectSessionTabBar } from "./ProjectSessionTabBar";
 import { ProjectTasksOverviewPanel } from "./ProjectTasksOverviewPanel";
 import { useProjectViewSnapshot } from "./projectViewMode";
@@ -54,22 +56,31 @@ function PendingAssistantStatus() {
 }
 
 function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string[] }) {
+  const activeSessionId = useSlice((s) => s.activeSessionId);
   const isStreaming = useSlice((s) => s.isStreaming);
   const hasStreamingBlock = useSlice((s) =>
     blockIds.some((id) => Boolean(s.blocksById[id]?.streaming))
   );
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   if (blockIds.length === 0 && !isStreaming) {
     return <ChatEmptyStage />;
   }
   return (
-    <AutoScrollViewport className="min-h-0 flex-1">
-      <div className="mx-auto w-full min-w-0 max-w-[748px] space-y-5 px-6 pt-3 pb-10">
-        {blockIds.map((blockId) => (
-          <StreamBlockRow key={blockId} blockId={blockId} />
-        ))}
-        {isStreaming && !hasStreamingBlock && <PendingAssistantStatus />}
-      </div>
-    </AutoScrollViewport>
+    <div className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
+      <AutoScrollViewport viewportRef={viewportRef} className="min-h-0 flex-1">
+        <div className="mx-auto w-full min-w-0 max-w-[748px] space-y-5 px-6 pt-3 pb-10">
+          {blockIds.map((blockId) => (
+            <StreamBlockRow key={blockId} blockId={blockId} />
+          ))}
+          {isStreaming && !hasStreamingBlock && <PendingAssistantStatus />}
+        </div>
+      </AutoScrollViewport>
+      <ConversationTimelineRail
+        key={activeSessionId}
+        blockIds={blockIds}
+        viewportRef={viewportRef}
+      />
+    </div>
   );
 }
 
@@ -105,10 +116,7 @@ export function MarketSubView() {
   return (
     <ScrollArea className="min-h-0 flex-1">
       <div className="mx-auto max-w-4xl space-y-5 px-4 py-4 sm:px-6">
-        <div>
-          <h1 className="font-sans text-xl font-semibold">{t("market.title")}</h1>
-          <p className="text-xs text-muted-foreground">{t("market.subtitle")}</p>
-        </div>
+        <h1 className="font-sans text-xl font-semibold">{t("market.title")}</h1>
         {!hasAny ? (
           <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
             <Package className="mx-auto mb-2 size-6 text-muted-foreground" />

@@ -1,14 +1,8 @@
 import { SyncDeltaOp, type EventEnvelope, type StreamBlock, type SyncDelta } from "@solir/protocol";
-import { parseThemePreference, type Capabilities, type NativeModules } from "@solir/native-spec";
-import {
-  createSolirI18n,
-  LOCALE_STORAGE_KEY,
-  parseLocalePreference,
-  resolveLocale,
-  type I18nInstance,
-} from "@solir/i18n";
+import type { Capabilities, NativeModules } from "@solir/native-spec";
+import type { I18nInstance } from "@solir/i18n";
 import { HandleLRUCache } from "../cache/lru";
-import type { A2uiBlobReader, A2uiSurfaceViewState } from "../a2ui/types";
+import type { A2uiSurfaceViewState } from "../a2ui/types";
 import { ClefClient } from "../clef/client";
 import { createA2uiHandlers } from "../controllers/a2uiController";
 import { A2uiSurfaceHub } from "../controllers/a2uiSurfaceHub";
@@ -42,11 +36,11 @@ import {
 import { StaveScheduler } from "../scheduler";
 import {
   applyCausalEnvelope,
-  assertInv08StateSafety,
   createStaveStore,
   type StaveState,
   type StaveStoreApi,
 } from "../state/store";
+import { hydrateStoragePreferences, seedInitialBlocks } from "./objectGraphInit";
 
 export interface ObjectGraphDeps {
   readonly native: NativeModules;
@@ -72,30 +66,6 @@ export interface StaveObjectGraph {
   readonly getA2uiSurfaceSnapshot: (blockId: string) => A2uiSurfaceViewState | undefined;
   readonly applyEnvelope: (env: EventEnvelope) => void;
   readonly dispose: () => void;
-}
-
-function seedInitialBlocks(
-  store: StaveStoreApi,
-  a2uiHub: A2uiSurfaceHub,
-  seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>,
-  readBlob?: A2uiBlobReader
-): void {
-  if (!seedBlocks) return;
-  const blocksById: Record<string, StreamBlock> = {};
-  const blockIdsBySession: Record<string, string[]> = {};
-  const loadedSessionIds: Record<string, true> = {};
-  const sessionBlockLruOrder: string[] = [];
-  for (const [sessionId, list] of Object.entries(seedBlocks)) {
-    loadedSessionIds[sessionId] = true;
-    sessionBlockLruOrder.push(sessionId);
-    blockIdsBySession[sessionId] = list.map((b) => {
-      assertInv08StateSafety(b);
-      blocksById[b.id] = b;
-      a2uiHub.ingestBlock(b, readBlob);
-      return b.id;
-    });
-  }
-  store.setState({ blocksById, blockIdsBySession, loadedSessionIds, sessionBlockLruOrder });
 }
 
 function buildObjectGraphRegistry(
@@ -202,11 +172,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   sync.attachClef(clef);
 
   seedInitialBlocks(store, a2uiHub, deps.seedBlocks, readA2uiBlob);
-  const themePreference = parseThemePreference(deps.native.storage.getString("color-scheme"));
-  const localePreference = parseLocalePreference(deps.native.storage.getString(LOCALE_STORAGE_KEY));
-  const resolvedLocale = resolveLocale(localePreference);
-  const i18n = createSolirI18n(resolvedLocale);
-  store.setState({ themePreference, localePreference, resolvedLocale });
+  const i18n = hydrateStoragePreferences(store, deps.native);
 
   const ctx: ControllerContext = {
     store,

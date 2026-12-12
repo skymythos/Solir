@@ -1,4 +1,4 @@
-import type { StaveState } from "../state/store";
+import { pruneSessionBookmarks, type StaveState } from "../state/store";
 
 function omitRecordKeys<T>(
   record: Readonly<Record<string, T>>,
@@ -71,6 +71,10 @@ export function prunePurgedSessionState(
     ),
     blocksById: omitRecordKeys(prev.blocksById, deadBlockIds),
     blockIdsBySession: omitRecordKeys(prev.blockIdsBySession, deletedSet),
+    bookmarkedBlockIdsBySession: pruneSessionBookmarks(
+      prev.bookmarkedBlockIdsBySession,
+      deletedSet
+    ),
     loadedSessionIds: omitRecordKeys(prev.loadedSessionIds, deletedSet),
     loadingSessionIds: omitRecordKeys(prev.loadingSessionIds, deletedSet),
     sessionBlockLruOrder: prev.sessionBlockLruOrder.filter((id) => !deletedSet.has(id)),

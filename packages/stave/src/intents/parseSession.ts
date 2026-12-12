@@ -37,6 +37,11 @@ export type ParsedSessionOverrides = {
     readonly commitMessage?: NonEmptyTrimmedString;
     readonly cleanupWorktree: boolean;
   };
+  readonly "block.toggleBookmark": {
+    readonly kind: "block.toggleBookmark";
+    readonly sessionId: NonEmptyTrimmedString;
+    readonly blockId: NonEmptyTrimmedString;
+  };
 };
 
 type SessionParseResult<T> = { readonly ok: true; readonly intent: T } | { readonly ok: false };
@@ -128,6 +133,22 @@ export function parseSessionPurgeArchived(
     intent: {
       kind: "session.purgeArchived",
       sessionIds: normalized,
+    },
+  };
+}
+
+export function parseBlockToggleBookmark(
+  intent: IntentByKind<"block.toggleBookmark">
+): SessionParseResult<ParsedSessionOverrides["block.toggleBookmark"]> {
+  const sessionId = parseNonEmptyTrimmed(intent.sessionId);
+  const blockId = parseNonEmptyTrimmed(intent.blockId);
+  if (!sessionId || !blockId) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "block.toggleBookmark",
+      sessionId,
+      blockId,
     },
   };
 }
