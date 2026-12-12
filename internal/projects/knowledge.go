@@ -323,6 +323,8 @@ func (m *Manager) DeleteProjectArtifact(projectID, relPath string) error {
 	return writeArtifactsIndex(idxPath, doc)
 }
 
+const maxTailNewlineLookaheadRunes = 256
+
 func formatBoundedMemoryPrompt(content string) string {
 	trimmed := strings.TrimSpace(content)
 	if trimmed == "" {
@@ -332,8 +334,15 @@ func formatBoundedMemoryPrompt(content string) string {
 	if len(runes) <= maxPromptMemoryChars {
 		return "[Project Memory]\n" + trimmed
 	}
-	head := string(runes[:maxPromptMemoryChars])
-	return "[Project Memory]\n" + head + "\n...(truncated; call project_memory_read for full memory)"
+	tail := runes[len(runes)-maxPromptMemoryChars:]
+	lookahead := min(len(tail), maxTailNewlineLookaheadRunes)
+	for i := range lookahead {
+		if tail[i] == '\n' && i+1 < len(tail) {
+			tail = tail[i+1:]
+			break
+		}
+	}
+	return "[Project Memory]\n...(older entries omitted; call project_memory_read for full memory)\n" + strings.TrimLeft(string(tail), "\r\n")
 }
 
 func formatArtifactPromptItem(art ArtifactRecord) string {

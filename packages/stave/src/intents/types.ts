@@ -4,6 +4,7 @@ import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
 import type { AdeAppIntent } from "./adeTypes";
 import type { MaasAppIntent } from "./maasTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
+import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import type {
@@ -21,6 +22,7 @@ export type AppIntent =
       readonly title?: string;
       readonly cli?: string;
       readonly projectId?: string;
+      readonly agentProfileId?: string;
       readonly parentSessionId?: string;
       readonly useWorktree?: boolean;
     } & JsonObject)
@@ -213,7 +215,8 @@ export type AppIntent =
   | MaasAppIntent
   | PtyAppIntent
   | BrowserAppIntent
-  | AdeAppIntent;
+  | AdeAppIntent
+  | WorkspaceCatalogAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

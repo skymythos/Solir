@@ -19,6 +19,7 @@ import {
   ToolCallStepBlock,
   type TranslateFn,
 } from "./StreamBlockCards";
+import { InlineTextWithThreads } from "./ThreadShortcutButton";
 import { setProjectOverviewSection } from "./workspace/projectViewMode";
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "heic"]);
@@ -186,7 +187,7 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
         <div className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-destructive/35 border-l-4 border-l-destructive bg-destructive/8 px-3.5 py-2.5 text-xs">
           <div className="font-semibold text-destructive">{t("stream.errorTitle")}</div>
           <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/90">
-            {block.content}
+            <InlineTextWithThreads text={block.content} />
           </p>
         </div>
       );
@@ -194,7 +195,9 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
     return (
       <div className="flex w-full min-w-0 max-w-full items-start gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
         <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-        <span className="min-w-0 [overflow-wrap:anywhere]">{block.content}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          <InlineTextWithThreads text={block.content} />
+        </span>
       </div>
     );
   },

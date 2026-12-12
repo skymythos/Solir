@@ -19,12 +19,17 @@ function mergeSessionBlockIds(
   existing: readonly string[],
   incoming: readonly StreamBlock[]
 ): readonly string[] {
-  const seen = new Set(existing);
-  const out = [...existing];
+  const seen = new Set<string>();
+  const out: string[] = [];
   for (const block of incoming) {
     if (seen.has(block.id)) continue;
     seen.add(block.id);
     out.push(block.id);
+  }
+  for (const id of existing) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
   }
   return out;
 }

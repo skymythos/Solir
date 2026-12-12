@@ -2,9 +2,10 @@ package clef
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,18 +23,21 @@ import (
 
 const (
 	maxUnixSocketPathLen        = 96
-	coordinatorSystemPrompt     = "You are the Solir Project Main Coordinator running inside an isolated sandbox. For parallelizable implementation tasks, dispatch isolated Git worktree thread sessions with project_dispatch_thread (use wait=false for parallel fan-out across independent tasks, or wait=true for sequential steps). Monitor with project_list_threads / project_inspect_thread, stop with project_stop_thread, and merge completed worktrees with project_merge_thread. Maintain shared project memory (project_memory_read / project_memory_write) and deposit deliverable artifacts (project_artifact_list / project_artifact_read / project_artifact_write)."
+	coordTokenVersion           = "v1"
+	coordinatorSystemPrompt     = "You are the Solir Project Main Coordinator (Super Agent) running inside an isolated sandbox. Handle small, single-file, or quick conversational tasks directly in the main session without dispatching a thread. Dispatch child thread sessions with project_dispatch_thread (asynchronous wait=false by default so you never block or poll) only when parallel execution, deep isolated investigation, or isolated Git worktree edits are genuinely needed. Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands, or needs Git branch isolation. After dispatching thread(s), NEVER sleep, wait, or poll project_inspect_thread; immediately inform the user using clickable Markdown thread links [<title>](solir://thread/<thread_id>) (with status: running, plus branch if a worktree was created) instead of raw metadata lists, and end your turn. Solir automatically wakes you with a completion notification turn once the thread(s) finish, where you must link each thread as [<title>](solir://thread/<thread_id>) and summarize its status, diffs/artifacts/errors, and key conclusions. Only merge completed, verified worktree threads via project_merge_thread (never merge failed or unverified threads). Use project_list_threads / project_inspect_thread only when inspecting existing threads, project_stop_thread to stop, project_memory_read / project_memory_write for durable decisions, and project_artifact_list / project_artifact_read / project_artifact_write for deliverables. You can also list, create, update, delete, and run Solir digital employees and automations directly in chat via solir_list_employees, solir_create_employee, solir_delete_employee, solir_list_automations, solir_create_automation, and solir_run_automation."
+	generalChatSystemPrompt     = "You are the Solir Workspace Assistant running inside an isolated sandbox. When the user asks to view, create, update, delete, or run Solir digital employees or automations through conversation, use solir_list_employees, solir_create_employee, solir_delete_employee, solir_list_automations, solir_create_automation, and solir_run_automation directly. Ask a brief clarifying question only when essential details (such as what task an automation should run or an employee's purpose) are missing or ambiguous; once created or updated, confirm clearly with the saved name and ID."
 	threadKnowledgeSystemPrompt = "You are a Solir Project Thread Worker running inside an isolated sandbox. Use project_memory_read / project_memory_write to share durable findings with the project, and project_artifact_list / project_artifact_read / project_artifact_write to read or deposit shared deliverable files."
 )
 
 type coordRunConfig struct {
-	SocketPath   string
-	BinaryPath   string
-	Token        string
-	ProjectID    string
-	SessionID    string
-	IsMainChat   bool
-	SystemPrompt string
+	SocketPath    string
+	BinaryPath    string
+	Token         string
+	ProjectID     string
+	SessionID     string
+	IsMainChat    bool
+	IsGeneralChat bool
+	SystemPrompt  string
 }
 
 type coordinatorToolCallReq struct {
@@ -42,10 +46,30 @@ type coordinatorToolCallReq struct {
 	Input json.RawMessage `json:"input"`
 }
 
+type coordinatorTokenClaims struct {
+	ProjectID string
+	SessionID string
+}
+
 func (g *Gateway) coordinatorToken() string {
 	g.coordMu.Lock()
 	defer g.coordMu.Unlock()
 	return g.coordToken
+}
+
+func (g *Gateway) coordinatorSecrets() []string {
+	g.coordMu.Lock()
+	defer g.coordMu.Unlock()
+	secrets := make([]string, 0, 1+len(g.coordSessionTokens))
+	if g.coordToken != "" {
+		secrets = append(secrets, g.coordToken)
+	}
+	for tok := range g.coordSessionTokens {
+		if tok != "" {
+			secrets = append(secrets, tok)
+		}
+	}
+	return secrets
 }
 
 func (g *Gateway) ensureCoordinatorBridge() (string, string, error) {
@@ -119,8 +143,8 @@ func (g *Gateway) startCoordinatorHTTPUnix(sockPath, tok string) (net.Listener, 
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /tools", g.handleCoordinatorToolsHTTP(tok))
-	mux.HandleFunc("POST /tool", g.handleCoordinatorToolCallHTTP(tok))
+	mux.HandleFunc("GET /tools", g.handleCoordinatorToolsHTTP())
+	mux.HandleFunc("POST /tool", g.handleCoordinatorToolCallHTTP())
 
 	srv := &http.Server{
 		Handler:           mux,
@@ -143,6 +167,7 @@ func (g *Gateway) closeCoordinatorBridge() {
 	g.coordLn = nil
 	g.coordSocketPath = ""
 	g.coordToken = ""
+	g.coordSessionTokens = make(map[string]struct{})
 	g.coordMu.Unlock()
 
 	if srv != nil {
@@ -167,31 +192,125 @@ func (g *Gateway) closeCoordinatorBridge() {
 	}
 }
 
-func authorizeCoordinatorReq(r *http.Request, expectedToken string) bool {
-	want := "Bearer " + expectedToken
-	got := strings.TrimSpace(r.Header.Get("Authorization"))
-	return len(got) == len(want) && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+func computeCoordinatorTokenMAC(masterSecret, projectID, sessionID string) []byte {
+	mac := hmac.New(sha256.New, []byte(masterSecret))
+	payload := make([]byte, 0, len(coordTokenVersion)+len(projectID)+len(sessionID)+2)
+	payload = append(payload, coordTokenVersion...)
+	payload = append(payload, 0)
+	payload = append(payload, projectID...)
+	payload = append(payload, 0)
+	payload = append(payload, sessionID...)
+	if _, err := mac.Write(payload); err != nil {
+		slog.Debug("compute coordinator token mac failed", "err", err)
+	}
+	return mac.Sum(nil)
 }
 
-func (g *Gateway) handleCoordinatorToolsHTTP(tok string) http.HandlerFunc {
+func formatCoordinatorSessionToken(masterSecret, projectID, sessionID string) string {
+	pidEnc := base64.RawURLEncoding.EncodeToString([]byte(projectID))
+	sidEnc := base64.RawURLEncoding.EncodeToString([]byte(sessionID))
+	macHex := hex.EncodeToString(computeCoordinatorTokenMAC(masterSecret, projectID, sessionID))
+	return coordTokenVersion + "." + pidEnc + "." + sidEnc + "." + macHex
+}
+
+func verifyCoordinatorSessionToken(masterSecret, bearerHeader string) (coordinatorTokenClaims, bool) {
+	if masterSecret == "" {
+		return coordinatorTokenClaims{}, false
+	}
+	trimmed := strings.TrimSpace(bearerHeader)
+	if !strings.HasPrefix(trimmed, "Bearer ") {
+		return coordinatorTokenClaims{}, false
+	}
+	rawTok := strings.TrimSpace(strings.TrimPrefix(trimmed, "Bearer "))
+	parts := strings.Split(rawTok, ".")
+	if len(parts) != 4 || parts[0] != coordTokenVersion {
+		return coordinatorTokenClaims{}, false
+	}
+	pidBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || len(pidBytes) == 0 {
+		return coordinatorTokenClaims{}, false
+	}
+	sidBytes, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil || len(sidBytes) == 0 {
+		return coordinatorTokenClaims{}, false
+	}
+	gotMAC, err := hex.DecodeString(parts[3])
+	if err != nil {
+		return coordinatorTokenClaims{}, false
+	}
+	wantMAC := computeCoordinatorTokenMAC(masterSecret, string(pidBytes), string(sidBytes))
+	if !hmac.Equal(gotMAC, wantMAC) {
+		return coordinatorTokenClaims{}, false
+	}
+	return coordinatorTokenClaims{
+		ProjectID: string(pidBytes),
+		SessionID: string(sidBytes),
+	}, true
+}
+
+func (g *Gateway) mintCoordinatorSessionToken(projectID, sessionID string) (string, string, error) {
+	sockPath, master, err := g.ensureCoordinatorBridge()
+	if err != nil {
+		return "", "", err
+	}
+	pid := strings.TrimSpace(projectID)
+	sid := strings.TrimSpace(sessionID)
+	if pid == "" || sid == "" {
+		return "", "", errors.New("project_id and session_id are required to mint coordinator token")
+	}
+	tok := formatCoordinatorSessionToken(master, pid, sid)
+	g.coordMu.Lock()
+	if g.coordSessionTokens == nil {
+		g.coordSessionTokens = make(map[string]struct{})
+	}
+	g.coordSessionTokens[tok] = struct{}{}
+	g.coordMu.Unlock()
+	g.refreshScrubberSecrets()
+	return sockPath, tok, nil
+}
+
+func (g *Gateway) authenticateCoordinatorRequest(r *http.Request) (coordinatorTokenClaims, int, string) {
+	master := g.coordinatorToken()
+	claims, ok := verifyCoordinatorSessionToken(master, r.Header.Get("Authorization"))
+	if !ok {
+		return coordinatorTokenClaims{}, http.StatusUnauthorized, "unauthorized"
+	}
+	hdrPID := strings.TrimSpace(r.Header.Get("X-Solir-Project-Id"))
+	if hdrPID != "" && hdrPID != claims.ProjectID {
+		return coordinatorTokenClaims{}, http.StatusForbidden, "project scope mismatch"
+	}
+	hdrSID := strings.TrimSpace(r.Header.Get("X-Solir-Session-Id"))
+	if hdrSID != "" && hdrSID != claims.SessionID {
+		return coordinatorTokenClaims{}, http.StatusForbidden, "session scope mismatch"
+	}
+	return claims, 0, ""
+}
+
+func (g *Gateway) handleCoordinatorToolsHTTP() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !authorizeCoordinatorReq(r, tok) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		claims, statusCode, errMsg := g.authenticateCoordinatorRequest(r)
+		if statusCode != 0 {
+			http.Error(w, errMsg, statusCode)
 			return
 		}
-		sessionID := strings.TrimSpace(r.Header.Get("X-Solir-Session-Id"))
-		if sessionID == "" || isProjectMainChatSession(g.sessionSnapshot(sessionID)) {
+		sess := g.sessionSnapshot(claims.SessionID)
+		if isProjectMainChatSession(sess) {
 			writeCoordinatorJSON(w, http.StatusOK, coordinatorToolsList())
+			return
+		}
+		if isGeneralChatSession(sess) {
+			writeCoordinatorJSON(w, http.StatusOK, generalChatToolsList())
 			return
 		}
 		writeCoordinatorJSON(w, http.StatusOK, projectKnowledgeToolsList())
 	}
 }
 
-func (g *Gateway) handleCoordinatorToolCallHTTP(tok string) http.HandlerFunc {
+func (g *Gateway) handleCoordinatorToolCallHTTP() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !authorizeCoordinatorReq(r, tok) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		claims, statusCode, errMsg := g.authenticateCoordinatorRequest(r)
+		if statusCode != 0 {
+			http.Error(w, errMsg, statusCode)
 			return
 		}
 		var call coordinatorToolCallReq
@@ -199,9 +318,7 @@ func (g *Gateway) handleCoordinatorToolCallHTTP(tok string) http.HandlerFunc {
 			http.Error(w, "invalid tool payload", http.StatusBadRequest)
 			return
 		}
-		projectID := strings.TrimSpace(r.Header.Get("X-Solir-Project-Id"))
-		sessionID := strings.TrimSpace(r.Header.Get("X-Solir-Session-Id"))
-		res, err := g.executeCoordinatorTool(r.Context(), projectID, sessionID, call.Name, call.Input)
+		res, err := g.executeCoordinatorTool(r.Context(), claims.ProjectID, claims.SessionID, call.Name, call.Input)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -244,35 +361,36 @@ func (g *Gateway) resolveCoordinatorBinary() (string, error) {
 
 func (g *Gateway) prepareCoordinatorForRun(sessionID string) (coordRunConfig, map[string]any, error) {
 	sess := g.sessionSnapshot(sessionID)
-	if sess == nil || strings.TrimSpace(sess.GetProjectId()) == "" {
+	if sess == nil {
 		return coordRunConfig{}, nil, nil
+	}
+	isGeneral := isGeneralChatSession(sess)
+	projectScopeID := strings.TrimSpace(sess.GetProjectId())
+	if projectScopeID == "" && !isGeneral {
+		return coordRunConfig{}, nil, nil
+	}
+	if projectScopeID == "" {
+		projectScopeID = workspaceScopeProjectID
 	}
 	binPath, err := g.resolveCoordinatorBinary()
 	if err != nil {
 		return coordRunConfig{}, nil, err
 	}
-	sockPath, tok, err := g.ensureCoordinatorBridge()
+	sockPath, tok, err := g.mintCoordinatorSessionToken(projectScopeID, sess.GetId())
 	if err != nil {
 		return coordRunConfig{}, nil, err
 	}
-	isMain := isProjectMainChatSession(sess)
-	sysPrompt := threadKnowledgeSystemPrompt
-	if isMain {
-		sysPrompt = coordinatorSystemPrompt
-	}
-	if g.cfg.Projects != nil {
-		if knowledge := g.cfg.Projects.BuildProjectKnowledgePromptSection(sess.GetProjectId()); knowledge != "" {
-			sysPrompt = sysPrompt + "\n\n" + knowledge
-		}
-	}
+	isMain := !isGeneral && isProjectMainChatSession(sess)
+	sysPrompt := resolveCoordinatorSystemPrompt(g.cfg.Projects, sess.GetProjectId(), isMain, isGeneral)
 	cfg := coordRunConfig{
-		SocketPath:   sockPath,
-		BinaryPath:   binPath,
-		Token:        tok,
-		ProjectID:    sess.GetProjectId(),
-		SessionID:    sess.GetId(),
-		IsMainChat:   isMain,
-		SystemPrompt: sysPrompt,
+		SocketPath:    sockPath,
+		BinaryPath:    binPath,
+		Token:         tok,
+		ProjectID:     projectScopeID,
+		SessionID:     sess.GetId(),
+		IsMainChat:    isMain,
+		IsGeneralChat: isGeneral,
+		SystemPrompt:  sysPrompt,
 	}
 	mcpEntry := map[string]any{
 		"solir-coordinator": map[string]any{
@@ -280,7 +398,7 @@ func (g *Gateway) prepareCoordinatorForRun(sessionID string) (coordRunConfig, ma
 			"args": []string{
 				"coordinator-mcp",
 				"--socket", sockPath,
-				"--project-id", sess.GetProjectId(),
+				"--project-id", projectScopeID,
 				"--session-id", sess.GetId(),
 			},
 		},
@@ -288,20 +406,46 @@ func (g *Gateway) prepareCoordinatorForRun(sessionID string) (coordRunConfig, ma
 	return cfg, mcpEntry, nil
 }
 
-func coordinatorToolsPromptList(isMainChat bool) string {
+func resolveCoordinatorSystemPrompt(projMgr interface{ BuildProjectKnowledgePromptSection(string) string }, projectID string, isMain, isGeneral bool) string {
+	if isGeneral {
+		return generalChatSystemPrompt
+	}
+	sysPrompt := threadKnowledgeSystemPrompt
+	if isMain {
+		sysPrompt = coordinatorSystemPrompt
+	}
+	if projMgr != nil && strings.TrimSpace(projectID) != "" {
+		if knowledge := projMgr.BuildProjectKnowledgePromptSection(projectID); knowledge != "" {
+			sysPrompt = sysPrompt + "\n\n" + knowledge
+		}
+	}
+	return sysPrompt
+}
+
+func coordinatorToolsPromptList(isMainChat, isGeneralChat bool) string {
 	var b strings.Builder
 	if isMainChat {
-		b.WriteString("- project_dispatch_thread: {\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"use_worktree\":true,\"wait\":true}\n")
+		b.WriteString("- project_dispatch_thread: {\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"use_worktree\":false,\"wait\":false,\"wake_policy\":\"all_done\"}\n")
 		b.WriteString("- project_list_threads: {}\n")
 		b.WriteString("- project_inspect_thread: {\"thread_id\":\"...\"}\n")
 		b.WriteString("- project_stop_thread: {\"thread_id\":\"...\"}\n")
 		b.WriteString("- project_merge_thread: {\"thread_id\":\"...\",\"commit_message\":\"...\",\"cleanup_worktree\":false}\n")
 	}
-	b.WriteString("- project_memory_read: {}\n")
-	b.WriteString("- project_memory_write: {\"content\":\"...\",\"mode\":\"append\"}\n")
-	b.WriteString("- project_artifact_list: {}\n")
-	b.WriteString("- project_artifact_read: {\"path\":\"...\"}\n")
-	b.WriteString("- project_artifact_write: {\"path\":\"...\",\"title\":\"...\",\"content\":\"...\"}")
+	if isMainChat || isGeneralChat {
+		b.WriteString("- solir_list_employees: {}\n")
+		b.WriteString("- solir_create_employee: {\"name\":\"...\",\"role\":\"...\",\"description\":\"...\",\"default_tool_id\":\"claude\",\"system_prompt\":\"...\"}\n")
+		b.WriteString("- solir_delete_employee: {\"profile_id\":\"...\"}\n")
+		b.WriteString("- solir_list_automations: {}\n")
+		b.WriteString("- solir_create_automation: {\"name\":\"...\",\"prompt\":\"...\",\"project_id\":\"...\",\"tool_id\":\"claude\",\"schedule\":\"manual\",\"enabled\":true}\n")
+		b.WriteString("- solir_run_automation: {\"automation_id\":\"...\"}\n")
+	}
+	if !isGeneralChat {
+		b.WriteString("- project_memory_read: {}\n")
+		b.WriteString("- project_memory_write: {\"content\":\"...\",\"mode\":\"append\"}\n")
+		b.WriteString("- project_artifact_list: {}\n")
+		b.WriteString("- project_artifact_read: {\"path\":\"...\"}\n")
+		b.WriteString("- project_artifact_write: {\"path\":\"...\",\"title\":\"...\",\"content\":\"...\"}")
+	}
 	return b.String()
 }
 
@@ -310,16 +454,38 @@ func buildCoordinatorPromptForCLI(toolID string, cfg coordRunConfig) string {
 	if cli == "claude" || cli == "codex" || cfg.BinaryPath == "" || cfg.SocketPath == "" {
 		return cfg.SystemPrompt
 	}
+	dispatchRule := "Solir project knowledge tools ARE enabled in this session via your shell command bridge (SOLIR_COORDINATOR_TOKEN is already set in env); do NOT claim coordinator tools are missing."
+	if cfg.IsGeneralChat {
+		dispatchRule = fmt.Sprintf(
+			"Solir Workspace Employee & Automation tools ARE enabled in this session via your shell command bridge (SOLIR_COORDINATOR_TOKEN is already set in env); NEVER claim coordinator tools are missing.\n"+
+				"When the user asks to create or list employees or automations, run this shell command with --tool solir_create_employee or solir_create_automation:\n"+
+				"%q coordinator-call --socket %q --project-id %q --session-id %q --tool solir_create_employee --input '{\"name\":\"...\",\"role\":\"...\"}'",
+			cfg.BinaryPath,
+			cfg.SocketPath,
+			cfg.ProjectID,
+			cfg.SessionID,
+		)
+	} else if cfg.IsMainChat {
+		dispatchRule = fmt.Sprintf(
+			"Solir Project Coordinator tools ARE enabled in this session via your shell command bridge (SOLIR_COORDINATOR_TOKEN is already set in env); NEVER claim coordinator tools are missing.\n"+
+				"When the user asks to open, create, or dispatch a project thread or parallel task, ALWAYS run this shell command with --tool project_dispatch_thread instead of falling back to internal subagents (invoke_subagent), keep wait=false (never sleep or poll; Solir wakes you automatically when the thread finishes), and set use_worktree=true only when modifying code:\n"+
+				"%q coordinator-call --socket %q --project-id %q --session-id %q --tool project_dispatch_thread --input '{\"title\":\"...\",\"prompt\":\"...\",\"use_worktree\":false,\"wait\":false}'",
+			cfg.BinaryPath,
+			cfg.SocketPath,
+			cfg.ProjectID,
+			cfg.SessionID,
+		)
+	}
 	return fmt.Sprintf(
-		"%s\n\nSolir Project Coordinator Bridge (SOLIR_COORDINATOR_TOKEN is already set in env):\n"+
-			"If MCP coordinator tools are not directly attached to your runtime, invoke them via your shell tool:\n"+
+		"%s\n\nSolir Project Coordinator Bridge:\n%s\nGeneral CLI bridge invocation:\n"+
 			"%q coordinator-call --socket %q --project-id %q --session-id %q --tool <tool_name> --input '<json>'\n"+
 			"Available <tool_name> values:\n%s",
 		cfg.SystemPrompt,
+		dispatchRule,
 		cfg.BinaryPath,
 		cfg.SocketPath,
 		cfg.ProjectID,
 		cfg.SessionID,
-		coordinatorToolsPromptList(cfg.IsMainChat),
+		coordinatorToolsPromptList(cfg.IsMainChat, cfg.IsGeneralChat),
 	)
 }

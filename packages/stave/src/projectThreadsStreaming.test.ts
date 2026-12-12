@@ -4,6 +4,7 @@ import {
   BootstrapResponseSchema,
   ClefOp,
   FRAME_KIND,
+  ItemDeltaSchema,
   ListFilesResponseSchema,
   ListProjectArtifactsResponseSchema,
   ListThreadsResponseSchema,
@@ -32,7 +33,15 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "./index";
 
-function createStreamingTestEnv() {
+type TestHistoryBlock = {
+  readonly id: string;
+  readonly role: PbStreamBlockRole;
+  readonly content: string;
+};
+
+function createStreamingTestEnv(
+  historyBySession: Readonly<Record<string, readonly TestHistoryBlock[]>> = {}
+) {
   const listeners = new Set<(frame: ArrayBuffer) => void>();
   const storage = new Map<string, string>();
   let diffCallCount = 0;
@@ -111,6 +120,14 @@ function createStreamingTestEnv() {
                 worktreeMode: "worktree",
                 toolId: "claude",
               },
+              {
+                id: "sess-thread-2",
+                title: "Thread B",
+                projectId: "proj-1",
+                parentSessionId: "sess-main-1",
+                worktreeMode: "worktree",
+                toolId: "claude",
+              },
             ],
           })
         ),
@@ -134,12 +151,23 @@ function createStreamingTestEnv() {
         ),
       [ClefOp.SESSION_LOAD_BLOCKS]: () => {
         const loadReq = fromBinary(LoadSessionBlocksRequestSchema, payload);
+        const rawBlocks = historyBySession[loadReq.sessionId] ?? [];
+        const blocks = rawBlocks.map((b) =>
+          create(StreamBlockSchema, {
+            id: b.id,
+            sessionId: loadReq.sessionId,
+            role: b.role,
+            kind: PbStreamBlockKind.TEXT,
+            content: b.content,
+            streaming: false,
+          })
+        );
         return toBinary(
           LoadSessionBlocksResponseSchema,
           create(LoadSessionBlocksResponseSchema, {
             sessionId: loadReq.sessionId,
-            blocks: [],
-            latestSeq: 0n,
+            blocks,
+            latestSeq: BigInt(blocks.length),
             hasMore: false,
           })
         );
@@ -287,6 +315,147 @@ describe("Per-Session Streaming & Auto-Refresh in Multi-Thread Mode", () => {
     expect(baselineDiffCalls).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 10));
     expect(env.getDiffCallCount()).toBeGreaterThan(beforeCompleteDiffs);
+    graph.dispose();
+  });
+
+  it("retains ITEM_COMPLETED for loaded background threads even if ITEM_STARTED arrived before hydration", async () => {
+    const env = createStreamingTestEnv({
+      "sess-thread-1": [
+        { id: "blk-u-1", role: PbStreamBlockRole.USER, content: "Analyze project" },
+      ],
+    });
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    expect(graph.getState().activeSessionId).toBe("sess-main-1");
+
+    env.pushDelta(
+      SyncDeltaOp.TURN_STARTED,
+      "sess-thread-1",
+      1n,
+      toBinary(
+        TurnEventSchema,
+        create(TurnEventSchema, { sessionId: "sess-thread-1", runId: "r-bg" })
+      )
+    );
+    env.pushDelta(
+      SyncDeltaOp.ITEM_STARTED,
+      "sess-thread-1",
+      2n,
+      toBinary(
+        StreamBlockSchema,
+        create(StreamBlockSchema, {
+          id: "blk-a-1",
+          sessionId: "sess-thread-1",
+          role: PbStreamBlockRole.ASSISTANT,
+          kind: PbStreamBlockKind.TEXT,
+          streaming: true,
+        })
+      )
+    );
+
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-thread-1" });
+    expect(graph.getState().loadedSessionIds["sess-thread-1"]).toBe(true);
+    expect(graph.getState().blockIdsBySession["sess-thread-1"]).toEqual(["blk-u-1"]);
+
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-main-1" });
+
+    env.pushDelta(
+      SyncDeltaOp.ITEM_DELTA,
+      "sess-thread-1",
+      3n,
+      toBinary(
+        ItemDeltaSchema,
+        create(ItemDeltaSchema, {
+          sessionId: "sess-thread-1",
+          blockId: "blk-a-1",
+          delta: "Full analysis report",
+        })
+      )
+    );
+    env.pushDelta(
+      SyncDeltaOp.ITEM_COMPLETED,
+      "sess-thread-1",
+      4n,
+      toBinary(
+        StreamBlockSchema,
+        create(StreamBlockSchema, {
+          id: "blk-a-1",
+          sessionId: "sess-thread-1",
+          role: PbStreamBlockRole.ASSISTANT,
+          kind: PbStreamBlockKind.TEXT,
+          content: "Full analysis report",
+          streaming: false,
+        })
+      )
+    );
+    env.pushDelta(
+      SyncDeltaOp.TURN_COMPLETED,
+      "sess-thread-1",
+      5n,
+      toBinary(
+        TurnEventSchema,
+        create(TurnEventSchema, { sessionId: "sess-thread-1", runId: "r-bg" })
+      )
+    );
+
+    expect(graph.getState().blocksById["blk-a-1"]?.content).toBe("Full analysis report");
+    expect(graph.getState().blockIdsBySession["sess-thread-1"]).toEqual(["blk-u-1", "blk-a-1"]);
+    expect(graph.getState().unreadBySession["sess-thread-1"]).toBe(1);
+
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-thread-1" });
+    expect(graph.getState().blockIdsBySession["sess-thread-1"]).toEqual(["blk-u-1", "blk-a-1"]);
+    expect(graph.getState().blocksById["blk-a-1"]?.content).toBe("Full analysis report");
+    expect(graph.getState().unreadBySession["sess-thread-1"]).toBeUndefined();
+    graph.dispose();
+  });
+
+  it("retains direct ITEM_COMPLETED notice on loaded main chat while viewing a thread and skips unloaded passive sessions", async () => {
+    const env = createStreamingTestEnv();
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-main-1" });
+    expect(graph.getState().loadedSessionIds["sess-main-1"]).toBe(true);
+
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-thread-1" });
+
+    env.pushDelta(
+      SyncDeltaOp.ITEM_COMPLETED,
+      "sess-main-1",
+      1n,
+      toBinary(
+        StreamBlockSchema,
+        create(StreamBlockSchema, {
+          id: "blk-notice-main",
+          sessionId: "sess-main-1",
+          role: PbStreamBlockRole.SYSTEM,
+          kind: PbStreamBlockKind.NOTICE,
+          content: "Thread A finished",
+          streaming: false,
+        })
+      )
+    );
+    expect(graph.getState().blockIdsBySession["sess-main-1"]).toContain("blk-notice-main");
+    expect(graph.getState().unreadBySession["sess-main-1"]).toBe(1);
+
+    env.pushDelta(
+      SyncDeltaOp.ITEM_COMPLETED,
+      "sess-thread-2",
+      2n,
+      toBinary(
+        StreamBlockSchema,
+        create(StreamBlockSchema, {
+          id: "blk-unloaded-2",
+          sessionId: "sess-thread-2",
+          role: PbStreamBlockRole.ASSISTANT,
+          kind: PbStreamBlockKind.TEXT,
+          content: "Should remain lazily loaded",
+          streaming: false,
+        })
+      )
+    );
+    expect(graph.getState().blocksById["blk-unloaded-2"]).toBeUndefined();
+    expect(graph.getState().loadedSessionIds["sess-thread-2"]).toBeUndefined();
     graph.dispose();
   });
 });

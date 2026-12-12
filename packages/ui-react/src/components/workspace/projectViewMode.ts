@@ -2,16 +2,19 @@ import { useSyncExternalStore } from "react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 
 export type ProjectOverviewSection = "threads" | "memory" | "artifacts";
+export type ProjectOverviewViewMode = "kanban" | "grouped";
 
 interface ProjectViewSnapshot {
   readonly tasksOverviewOpen: boolean;
   readonly overviewSection: ProjectOverviewSection;
+  readonly overviewViewMode: ProjectOverviewViewMode;
   readonly closedThreadTabs: readonly string[];
 }
 
 let currentSnapshot: ProjectViewSnapshot = {
   tasksOverviewOpen: false,
   overviewSection: "threads",
+  overviewViewMode: "kanban",
   closedThreadTabs: [],
 };
 
@@ -52,6 +55,15 @@ export function setProjectOverviewSection(section: ProjectOverviewSection): void
     ...currentSnapshot,
     tasksOverviewOpen: true,
     overviewSection: section,
+  };
+  emit();
+}
+
+export function setProjectOverviewViewMode(mode: ProjectOverviewViewMode): void {
+  if (currentSnapshot.overviewViewMode === mode) return;
+  currentSnapshot = {
+    ...currentSnapshot,
+    overviewViewMode: mode,
   };
   emit();
 }
@@ -108,25 +120,39 @@ export interface MainChatStatus {
   readonly mainPendingApproval: boolean;
 }
 
+function collectProjectPendingApproval(
+  mainSession: SessionSummary | undefined,
+  threads: readonly SessionSummary[],
+  approvalsById: Readonly<Record<string, { status: string; sessionId?: string }>>
+): boolean {
+  if (mainSession?.pendingApproval) return true;
+  if (threads.some((th) => th.pendingApproval)) return true;
+  const projectSessionIds = new Set<string>(threads.map((th) => th.id));
+  if (mainSession?.id) projectSessionIds.add(mainSession.id);
+  return Object.values(approvalsById).some(
+    (a) => a.status === "pending" && a.sessionId !== undefined && projectSessionIds.has(a.sessionId)
+  );
+}
+
 export function resolveMainChatStatus(input: {
   readonly isProjectActive: boolean;
   readonly activeSessionId: string;
   readonly mainSession: SessionSummary | undefined;
+  readonly threads?: readonly SessionSummary[];
   readonly streamingBySession: Readonly<Record<string, boolean>>;
   readonly unreadBySession: Readonly<Record<string, number>>;
   readonly approvalsById: Readonly<Record<string, { status: string; sessionId?: string }>>;
 }): MainChatStatus {
   const mainId = input.mainSession?.id ?? "";
   const isMainFocused = !input.activeSessionId || input.activeSessionId === mainId;
-  const hasPendingApproval = Object.values(input.approvalsById).some(
-    (a) => a.status === "pending" && a.sessionId === mainId
-  );
   return {
     isMainActive: input.isProjectActive && isMainFocused,
     mainRunning: Boolean(mainId && input.streamingBySession[mainId]),
     mainUnreadCount: input.unreadBySession[mainId] ?? 0,
-    mainPendingApproval: Boolean(
-      input.mainSession && (input.mainSession.pendingApproval || hasPendingApproval)
+    mainPendingApproval: collectProjectPendingApproval(
+      input.mainSession,
+      input.threads ?? [],
+      input.approvalsById
     ),
   };
 }

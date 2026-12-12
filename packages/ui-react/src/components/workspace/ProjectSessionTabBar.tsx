@@ -18,6 +18,13 @@ function projectTabToneClass(isActive: boolean): string {
   return "border-transparent bg-secondary/45 text-muted-foreground hover:bg-secondary hover:text-foreground";
 }
 
+function ThreadPillIcon({ worktreeMode }: { readonly worktreeMode?: string }) {
+  if (worktreeMode === "worktree") {
+    return <GitBranch className="size-3 shrink-0 text-primary/80" />;
+  }
+  return <MessageSquare className="size-3 shrink-0 text-primary/80" />;
+}
+
 function ProjectThreadTabPill({
   thread,
   isActive,
@@ -44,7 +51,7 @@ function ProjectThreadTabPill({
         onClick={onSelect}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
       >
-        <GitBranch className="size-3 shrink-0 text-primary/80" />
+        <ThreadPillIcon worktreeMode={thread.worktreeMode} />
         <span className="truncate">{thread.title}</span>
         {isRunning && (
           <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
@@ -146,7 +153,7 @@ export function ProjectSessionTabBar({ project }: { project: WorkspaceProject })
       kind: "session.create",
       projectId: project.id,
       parentSessionId: mainSession?.id,
-      useWorktree: project.isGitRepo,
+      useWorktree: false,
       title: `Thread #${threads.length + 1}`,
     });
   };

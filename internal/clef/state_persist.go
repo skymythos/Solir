@@ -60,6 +60,27 @@ type persistedWorkspaceTabRecord struct {
 	OpenerTabID string `json:"openerTabId,omitempty"`
 }
 
+type persistedAgentProfileRecord struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Role           string `json:"role,omitempty"`
+	Description    string `json:"description,omitempty"`
+	DefaultToolID  string `json:"defaultToolId,omitempty"`
+	SystemPrompt   string `json:"systemPrompt,omitempty"`
+	CompletedCount int32  `json:"completedCount,omitempty"`
+}
+
+type persistedAutomationRecord struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ProjectID string `json:"projectId,omitempty"`
+	ToolID    string `json:"toolId,omitempty"`
+	Prompt    string `json:"prompt"`
+	Schedule  string `json:"schedule,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	LastRunAt string `json:"lastRunAt,omitempty"`
+}
+
 type persistedGatewayState struct {
 	LastDaemonEpoch      int64                            `json:"lastDaemonEpoch,omitempty"`
 	PermissionMode       int32                            `json:"permissionMode,omitempty"`
@@ -67,11 +88,17 @@ type persistedGatewayState struct {
 	LocalePrefSeq        int64                            `json:"localePrefSeq,omitempty"`
 	Projects             []persistedProjectRecord         `json:"projects,omitempty"`
 	Sessions             []persistedSessionRecord         `json:"sessions,omitempty"`
+	Profiles             []persistedAgentProfileRecord    `json:"profiles,omitempty"`
+	ProfilesInitialized  bool                             `json:"profilesInitialized,omitempty"`
+	Automations          []persistedAutomationRecord      `json:"automations,omitempty"`
 	WorkspaceTabs        []persistedWorkspaceTabRecord    `json:"workspaceTabs,omitempty"`
 	ActiveWorkspaceTabID string                           `json:"activeWorkspaceTabId,omitempty"`
 	WorkspaceLayoutMode  string                           `json:"workspaceLayoutMode,omitempty"`
 	MaasProviders        []*maas.MaasProvider             `json:"maasProviders,omitempty"`
 	MaasRouting          map[string]maas.CLIRoutingConfig `json:"maasRouting,omitempty"`
+	CoordinationWaves    []persistedCoordinationWave      `json:"coordinationWaves,omitempty"`
+	PendingWakeups       []persistedPendingWakeup         `json:"pendingWakeups,omitempty"`
+	WaveDepthByParent    map[string]int                   `json:"waveDepthByParent,omitempty"`
 }
 
 func defaultMaasRouting() map[string]maas.CLIRoutingConfig {
@@ -97,6 +124,7 @@ func (g *Gateway) loadPersistedState() {
 		g.applyLoadedGatewayState(st)
 	}
 	g.mergeSessionLogSummaries()
+	g.reconcilePersistedWavesOnStartup()
 	if g.cfg.Bus != nil {
 		g.cfg.Bus.EnsureEpochAfter(prevEpoch)
 	}
@@ -134,6 +162,8 @@ func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 	}
 	g.restoreProjectsLocked(st.Projects)
 	g.restoreSessionsLocked(st.Sessions)
+	g.restoreProfilesLocked(st.Profiles, st.ProfilesInitialized)
+	g.restoreAutomationsLocked(st.Automations)
 	g.ensureProjectMainSessionsLocked()
 	g.restoreWorkspaceTabsLocked(st.WorkspaceTabs, st.ActiveWorkspaceTabID, st.WorkspaceLayoutMode)
 	for _, prov := range st.MaasProviders {
@@ -143,6 +173,7 @@ func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 		}
 	}
 	maps.Copy(g.maasRouting, st.MaasRouting)
+	g.restoreAsyncCoordinationState(st.CoordinationWaves, st.PendingWakeups, st.WaveDepthByParent)
 }
 
 func (g *Gateway) restoreProjectsLocked(items []persistedProjectRecord) {
@@ -265,6 +296,47 @@ func (g *Gateway) restoreWorkspaceTabsLocked(items []persistedWorkspaceTabRecord
 	g.workspaceLayoutMode = normalizeWorkspaceLayoutMode(layoutMode)
 }
 
+func (g *Gateway) restoreProfilesLocked(items []persistedAgentProfileRecord, initialized bool) {
+	if !initialized && len(items) == 0 {
+		return
+	}
+	g.profilesInitialized = true
+	restored := make(map[string]*clefpb.AgentProfile, len(items))
+	for _, p := range items {
+		if p.ID == "" {
+			continue
+		}
+		restored[p.ID] = &clefpb.AgentProfile{
+			Id:             p.ID,
+			Name:           p.Name,
+			Role:           p.Role,
+			Description:    p.Description,
+			DefaultToolId:  fallbackStr(p.DefaultToolID, "claude"),
+			SystemPrompt:   p.SystemPrompt,
+			CompletedCount: p.CompletedCount,
+		}
+	}
+	g.profiles = restored
+}
+
+func (g *Gateway) restoreAutomationsLocked(items []persistedAutomationRecord) {
+	for _, a := range items {
+		if a.ID == "" {
+			continue
+		}
+		g.automations[a.ID] = &clefpb.Automation{
+			Id:        a.ID,
+			Name:      a.Name,
+			ProjectId: a.ProjectID,
+			ToolId:    fallbackStr(a.ToolID, "claude"),
+			Prompt:    a.Prompt,
+			Schedule:  fallbackStr(a.Schedule, "manual"),
+			Enabled:   a.Enabled,
+			LastRunAt: a.LastRunAt,
+		}
+	}
+}
+
 func (g *Gateway) mergeSessionLogSummaries() {
 	if g.cfg.Sessions == nil {
 		return
@@ -325,11 +397,16 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 	if g.cfg.Bus != nil {
 		epoch = g.cfg.Bus.PublicationEpoch()
 	}
+	waves, wakeups, waveDepths := g.snapshotAsyncCoordinationState()
+
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
 
 	projs := g.snapshotProjectsLocked()
 	sessions := g.snapshotSessionsLocked()
+	profiles := g.snapshotProfilesLocked()
+	profilesInitialized := g.profilesInitialized
+	automations := g.snapshotAutomationsLocked()
 	tabs := g.snapshotWorkspaceTabsLocked()
 	provs := make([]*maas.MaasProvider, 0, len(g.maasProviders))
 	for _, pr := range g.maasProviders {
@@ -347,11 +424,17 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 		LocalePrefSeq:        g.localePrefSeq,
 		Projects:             projs,
 		Sessions:             sessions,
+		Profiles:             profiles,
+		ProfilesInitialized:  profilesInitialized,
+		Automations:          automations,
 		WorkspaceTabs:        tabs,
 		ActiveWorkspaceTabID: g.activeWorkspaceTabID,
 		WorkspaceLayoutMode:  normalizeWorkspaceLayoutMode(g.workspaceLayoutMode),
 		MaasProviders:        provs,
 		MaasRouting:          routing,
+		CoordinationWaves:    waves,
+		PendingWakeups:       wakeups,
+		WaveDepthByParent:    waveDepths,
 	}
 }
 
@@ -416,6 +499,47 @@ func (g *Gateway) snapshotWorkspaceTabsLocked() []persistedWorkspaceTabRecord {
 	return tabs
 }
 
+func (g *Gateway) snapshotProfilesLocked() []persistedAgentProfileRecord {
+	out := make([]persistedAgentProfileRecord, 0, len(g.profiles))
+	for _, p := range g.profiles {
+		if p == nil || p.GetId() == "" {
+			continue
+		}
+		out = append(out, persistedAgentProfileRecord{
+			ID:             p.GetId(),
+			Name:           p.GetName(),
+			Role:           p.GetRole(),
+			Description:    p.GetDescription(),
+			DefaultToolID:  p.GetDefaultToolId(),
+			SystemPrompt:   p.GetSystemPrompt(),
+			CompletedCount: p.GetCompletedCount(),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func (g *Gateway) snapshotAutomationsLocked() []persistedAutomationRecord {
+	out := make([]persistedAutomationRecord, 0, len(g.automations))
+	for _, a := range g.automations {
+		if a == nil || a.GetId() == "" {
+			continue
+		}
+		out = append(out, persistedAutomationRecord{
+			ID:        a.GetId(),
+			Name:      a.GetName(),
+			ProjectID: a.GetProjectId(),
+			ToolID:    a.GetToolId(),
+			Prompt:    a.GetPrompt(),
+			Schedule:  a.GetSchedule(),
+			Enabled:   a.GetEnabled(),
+			LastRunAt: a.GetLastRunAt(),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
 func writeAtomicMetaFile(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
@@ -426,8 +550,6 @@ func writeAtomicMetaFile(path string, data []byte) error {
 
 func (g *Gateway) refreshScrubberSecrets() {
 	vals := g.secrets.Values()
-	if tok := g.coordinatorToken(); tok != "" {
-		vals = append(vals, tok)
-	}
+	vals = append(vals, g.coordinatorSecrets()...)
 	g.scrubber.SetSecrets(vals)
 }

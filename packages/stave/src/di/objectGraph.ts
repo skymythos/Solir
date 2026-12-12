@@ -28,6 +28,7 @@ import type { ControllerContext } from "../controllers/types";
 import { createToolsHandlers } from "../controllers/toolsController";
 import { createUIHandlers } from "../controllers/uiController";
 import { createWorkspaceTabHandlers } from "../controllers/workspaceTabsController";
+import { createWorkspaceCatalogHandlers } from "../controllers/workspaceCatalogController";
 import { createWorktreeHandlers } from "../controllers/worktreeController";
 import {
   createIntentDispatcher,
@@ -88,6 +89,45 @@ function seedInitialBlocks(
   store.setState({ blocksById, blockIdsBySession, loadedSessionIds, sessionBlockLruOrder });
 }
 
+function buildObjectGraphRegistry(
+  ctx: ControllerContext,
+  clearToastTimer: () => void,
+  ptyHandlers: Partial<ParsedIntentRegistry>,
+  browserHandlers: Partial<ParsedIntentRegistry>
+): ParsedIntentRegistry {
+  return {
+    ...createSessionHandlers(ctx),
+    ...createChatHandlers(ctx),
+    ...createComposerHandlers(ctx),
+    ...createMaasHandlers(ctx),
+    ...createUIHandlers(ctx, clearToastTimer),
+    ...createApprovalHandlers(ctx),
+    ...createSandboxHandlers(ctx),
+    ...createSecretsHandlers(ctx),
+    ...createToolsHandlers(ctx),
+    ...createWorkspaceTabHandlers(ctx),
+    ...createWorkspaceCatalogHandlers(ctx),
+    ...createWorktreeHandlers(ctx),
+    ...ptyHandlers,
+    ...browserHandlers,
+  } as ParsedIntentRegistry;
+}
+
+function refreshWorkspaceOnTurnDone(
+  syncContext: ControllerContext | null,
+  store: StaveStoreApi,
+  delta: SyncDelta
+): void {
+  if (!syncContext || delta.op !== SyncDeltaOp.TURN_COMPLETED) return;
+  const state = store.getState();
+  if (!state.activeProjectId) return;
+  const completedSess = state.sessions.find((s) => s.id === delta.sessionId);
+  const sameProject = completedSess?.projectId === state.activeProjectId;
+  if (sameProject || delta.sessionId === state.activeSessionId) {
+    void refreshProjectWorkspace(syncContext, state.activeProjectId, state.activeSessionId);
+  }
+}
+
 export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const store = createStaveStore(deps.capabilities);
   const cache = new HandleLRUCache();
@@ -107,19 +147,11 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const ptyHub = new PtyChunkHub();
   const sync = new SyncCoordinator(store);
   let syncContext: ControllerContext | null = null;
-  const handleSyncDelta = (delta: SyncDelta) => {
-    sync.handleSyncDelta(delta);
-    if (!syncContext || delta.op !== SyncDeltaOp.TURN_COMPLETED) return;
-    const state = store.getState();
-    if (!state.activeProjectId) return;
-    const completedSess = state.sessions.find((s) => s.id === delta.sessionId);
-    const sameProject = completedSess?.projectId === state.activeProjectId;
-    if (sameProject || delta.sessionId === state.activeSessionId) {
-      void refreshProjectWorkspace(syncContext, state.activeProjectId, state.activeSessionId);
-    }
-  };
   const clef = new ClefClient(deps.native, {
-    onSyncDelta: handleSyncDelta,
+    onSyncDelta: (delta) => {
+      sync.handleSyncDelta(delta);
+      refreshWorkspaceOnTurnDone(syncContext, store, delta);
+    },
     onSyncSnapshot: (snap) => sync.handleSyncSnapshot(snap),
     onPtyChunk: (chunk) => ptyHub.push(chunk.id, chunk.bytes),
   });
@@ -132,25 +164,23 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const i18n = createSolirI18n(resolvedLocale);
   store.setState({ themePreference, localePreference, resolvedLocale });
 
-  const ctx: ControllerContext = { store, clef, sync, native: deps.native, i18n, showToast };
+  const ctx: ControllerContext = {
+    store,
+    clef,
+    sync,
+    native: deps.native,
+    i18n,
+    showToast,
+  };
   syncContext = ctx;
   const ptyController = createPtyController(ctx, ptyHub, deps.ptyBridge);
   const browserController = createBrowserSlotController(ctx, deps.browserBridge);
-  const registry: ParsedIntentRegistry = {
-    ...createSessionHandlers(ctx),
-    ...createChatHandlers(ctx),
-    ...createComposerHandlers(ctx),
-    ...createMaasHandlers(ctx),
-    ...createUIHandlers(ctx, clearToastTimer),
-    ...createApprovalHandlers(ctx),
-    ...createSandboxHandlers(ctx),
-    ...createSecretsHandlers(ctx),
-    ...createToolsHandlers(ctx),
-    ...createWorkspaceTabHandlers(ctx),
-    ...createWorktreeHandlers(ctx),
-    ...ptyController.handlers,
-    ...browserController.handlers,
-  };
+  const registry = buildObjectGraphRegistry(
+    ctx,
+    clearToastTimer,
+    ptyController.handlers,
+    browserController.handlers
+  );
 
   return {
     dispatcher: createIntentDispatcher(registry, showToast),

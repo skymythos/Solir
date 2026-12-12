@@ -52,7 +52,7 @@ function uploadPastedFiles(files: readonly File[], dispatch: ReturnType<typeof u
   });
 }
 
-function useComposerController() {
+function useComposerController(initialDraft: string) {
   const dispatch = useDispatch();
   const activeSessionId = useSlice((s) => s.activeSessionId);
   const selectedCli = useSlice((s) => s.selectedCli);
@@ -64,7 +64,7 @@ function useComposerController() {
   const skills = useSlice((s) => s.skills);
   const mcps = useSlice((s) => s.mcpServers);
   const isStreaming = useSlice((s) => s.isStreaming);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -144,14 +144,14 @@ function useComposerController() {
   };
 }
 
-export function ComposerDock() {
+function ComposerDockForm({ initialDraft }: { readonly initialDraft: string }) {
   const { t } = useI18n();
-  const c = useComposerController();
+  const c = useComposerController(initialDraft);
 
   return (
     <div className="pointer-events-none sticky bottom-0 z-20 px-6 pt-2 pb-3 sm:pb-4">
       <div className="pointer-events-auto mx-auto w-full max-w-[700px]">
-        {c.slashQuery !== null ? (
+        {c.slashQuery !== null && (
           <ComposerSlashMenu
             query={c.slashQuery}
             items={c.slashItems}
@@ -159,7 +159,7 @@ export function ComposerDock() {
             onSelect={c.selectSlashEntry}
             onDismiss={c.dismissSlash}
           />
-        ) : null}
+        )}
         <LiquidGlassSurface cornerRadius={22} blur={5} tint={0.78} contentClassName="p-1.5">
           <ComposerContextStrip />
           <div className="rounded-[17px] border border-border/75 bg-card/55 p-2 sm:p-2.5">
@@ -195,4 +195,11 @@ export function ComposerDock() {
       </div>
     </div>
   );
+}
+
+export function ComposerDock() {
+  const composerDraftSeed = useSlice((s) => s.composerDraftSeed);
+  const composerDraftNonce = useSlice((s) => s.composerDraftNonce);
+
+  return <ComposerDockForm key={composerDraftNonce} initialDraft={composerDraftSeed} />;
 }

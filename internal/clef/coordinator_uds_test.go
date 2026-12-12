@@ -3,6 +3,8 @@ package clef
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
@@ -16,6 +18,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/auth"
+	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
@@ -223,9 +227,10 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 
 	// 3. Synchronous dispatch (wait=true) + child thread scoped to knowledge tools only.
 	syncOut := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
-		"title":  "Sync Task",
-		"prompt": "do sync work",
-		"wait":   true,
+		"title":        "Sync Task",
+		"prompt":       "do sync work",
+		"use_worktree": true,
+		"wait":         true,
 	})
 	syncThreadID, _ := syncOut["thread_id"].(string)
 	if syncThreadID == "" || syncOut["status"] != "done" || !strings.Contains(syncOut["output_tail"].(string), "completed") {
@@ -285,12 +290,9 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 		t.Fatalf("expected cross-project inspect to be rejected")
 	}
 
-	stopped := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_stop_thread", map[string]any{
-		"thread_id": syncThreadID,
-	})
-	if stopped["status"] != "stopped" {
-		t.Fatalf("expected stopped status, got %+v", stopped)
-	}
+	gw.stateMu.Lock()
+	gw.permissionMode = clefpb.PermissionMode_PERMISSION_MODE_AUTO
+	gw.stateMu.Unlock()
 
 	merged := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_merge_thread", map[string]any{
 		"thread_id":        syncThreadID,
@@ -300,19 +302,32 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 		t.Fatalf("expected sync thread merge=true, got %+v", merged)
 	}
 
+	gw.stateMu.Lock()
+	gw.permissionMode = clefpb.PermissionMode_PERMISSION_MODE_STANDARD
+	gw.stateMu.Unlock()
+
+	stopped := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_stop_thread", map[string]any{
+		"thread_id": syncThreadID,
+	})
+	if stopped["status"] != "stopped" {
+		t.Fatalf("expected stopped status, got %+v", stopped)
+	}
+
 	// 4. Async parallel fan-out (wait=false x 2) -> barrier callback executes ONCE.
 	busCh, unsub := gw.cfg.Bus.Subscribe()
 	defer unsub()
 
 	a1 := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
-		"title":  "Async A",
-		"prompt": "async task A",
-		"wait":   false,
+		"title":        "Async A",
+		"prompt":       "async task A",
+		"use_worktree": true,
+		"wait":         false,
 	})
 	a2 := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_dispatch_thread", map[string]any{
-		"title":  "Async B",
-		"prompt": "async task B",
-		"wait":   false,
+		"title":        "Async B",
+		"prompt":       "async task B",
+		"use_worktree": true,
+		"wait":         false,
 	})
 	if a1["async"] != true || a2["async"] != true {
 		t.Fatalf("expected async=true for both threads: %+v %+v", a1, a2)
@@ -396,7 +411,11 @@ doneReading:
 	if !strings.Contains(agyPrompt, "coordinator-call") ||
 		!strings.Contains(agyPrompt, coordCfg.SocketPath) ||
 		!strings.Contains(agyPrompt, proj.GetId()) ||
-		!strings.Contains(agyPrompt, mainID) {
+		!strings.Contains(agyPrompt, mainID) ||
+		!strings.Contains(agyPrompt, "--tool project_dispatch_thread") ||
+		!strings.Contains(agyPrompt, `"use_worktree":false`) ||
+		!strings.Contains(agyPrompt, `"wait":false`) ||
+		!strings.Contains(agyPrompt, "invoke_subagent") {
 		t.Fatalf("unexpected agy coordinator prompt: %q", agyPrompt)
 	}
 
@@ -407,5 +426,136 @@ doneReading:
 	}
 	if _, statErr := os.Stat(coordCfg.SocketPath); !os.IsNotExist(statErr) {
 		t.Fatalf("expected coordinator socket %q to be removed on Close, statErr=%v", coordCfg.SocketPath, statErr)
+	}
+}
+
+func replyReverseApprovalWithScope(
+	t *testing.T,
+	clientPipe net.Conn,
+	devPriv ed25519.PrivateKey,
+	devPubHex string,
+	scope clefpb.GrantScope,
+	scopeLabel string,
+) {
+	t.Helper()
+	for {
+		kind, body, err := bus.DecodeFrame(clientPipe)
+		if err != nil {
+			t.Fatalf("decode frame waiting approval request: %v", err)
+		}
+		if kind != bus.FrameKindRPCReq {
+			continue
+		}
+		var kReq clefpb.RpcRequest
+		if err := proto.Unmarshal(body, &kReq); err != nil {
+			t.Fatal(err)
+		}
+		if kReq.GetOp() != clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST {
+			continue
+		}
+		var apReq clefpb.ApprovalRequest
+		if err := proto.Unmarshal(kReq.GetPayload(), &apReq); err != nil {
+			t.Fatal(err)
+		}
+		msg := auth.ApprovalSignMessage(apReq.GetChallengeHash(), apReq.GetNonce(), scopeLabel)
+		sigHex := hex.EncodeToString(ed25519.Sign(devPriv, msg))
+		replyBytes, err := proto.Marshal(&clefpb.ApprovalReply{
+			ApprovalId:   apReq.GetApprovalId(),
+			GrantScope:   scope,
+			PublicKeyHex: devPubHex,
+			SignatureHex: sigHex,
+			Actor:        "Test Merge Approval",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resBytes, err := proto.Marshal(&clefpb.RpcResponse{
+			ReqId:   kReq.GetReqId(),
+			Ok:      true,
+			Payload: replyBytes,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := bus.EncodeFrame(clientPipe, bus.FrameKindRPCRes, resBytes); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+}
+
+func TestCoordinatorMergeStatusAndApprovalGates(t *testing.T) {
+	env := newWaveTestEnv(t)
+
+	var th clefpb.Session
+	callGatewayTestRPC(t, env.clientPipe, "merge-child", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
+		Title:           "MergeGateThread",
+		ProjectId:       env.project.GetId(),
+		ParentSessionId: env.mainID,
+		ToolId:          "claude",
+		UseWorktree:     true,
+	}, &th)
+
+	targetFile := filepath.Join(th.GetWorktreePath(), "gated.txt")
+	if err := os.WriteFile(targetFile, []byte("gated change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, blockedStatus := range []string{"running", "waiting_approval", "failed", "stopped", "interrupted"} {
+		env.gw.setSessionRunStatus(th.GetId(), blockedStatus)
+		_, err := callCoordToolDirect(env.client, env.coordCfg.SocketPath, env.coordCfg.Token, env.project.GetId(), env.mainID, "project_merge_thread", map[string]any{
+			"thread_id": th.GetId(),
+		})
+		if err == nil {
+			t.Fatalf("expected project_merge_thread to reject status %q", blockedStatus)
+		}
+	}
+
+	for _, activeStatus := range []string{"running", "waiting_approval"} {
+		env.gw.setSessionRunStatus(th.GetId(), activeStatus)
+		if _, err := env.gw.mergeSessionInternal(context.Background(), &clefpb.MergeSessionRequest{SessionId: th.GetId()}); err == nil {
+			t.Fatalf("expected mergeSessionInternal to reject active status %q", activeStatus)
+		}
+	}
+
+	env.gw.setSessionRunStatus(th.GetId(), "done")
+	denyErrCh := make(chan error, 1)
+	go func() {
+		_, err := callCoordToolDirect(env.client, env.coordCfg.SocketPath, env.coordCfg.Token, env.project.GetId(), env.mainID, "project_merge_thread", map[string]any{
+			"thread_id": th.GetId(),
+		})
+		denyErrCh <- err
+	}()
+	replyReverseApprovalWithScope(t, env.clientPipe, env.devPriv, env.devPubHex, clefpb.GrantScope_GRANT_SCOPE_DENY, "deny")
+	if err := <-denyErrCh; err == nil {
+		t.Fatal("expected merge to fail closed when approval is denied")
+	}
+
+	repoDir := filepath.Join(env.userHome, "repo")
+	if _, statErr := os.Stat(filepath.Join(repoDir, "gated.txt")); !os.IsNotExist(statErr) {
+		t.Fatalf("expected gated.txt not merged after denial, statErr=%v", statErr)
+	}
+
+	approveResCh := make(chan map[string]any, 1)
+	approveErrCh := make(chan error, 1)
+	go func() {
+		res, err := callCoordToolDirect(env.client, env.coordCfg.SocketPath, env.coordCfg.Token, env.project.GetId(), env.mainID, "project_merge_thread", map[string]any{
+			"thread_id":        th.GetId(),
+			"cleanup_worktree": true,
+		})
+		approveResCh <- res
+		approveErrCh <- err
+	}()
+	replyReverseApprovalWithScope(t, env.clientPipe, env.devPriv, env.devPubHex, clefpb.GrantScope_GRANT_SCOPE_ONCE, "once")
+	if err := <-approveErrCh; err != nil {
+		t.Fatalf("expected merge after approval to succeed, got: %v", err)
+	}
+	res := <-approveResCh
+	if res["merged"] != true {
+		t.Fatalf("expected merged=true after approval, got %+v", res)
+	}
+	got, err := os.ReadFile(filepath.Join(repoDir, "gated.txt"))
+	if err != nil || strings.TrimSpace(string(got)) != "gated change" {
+		t.Fatalf("expected gated.txt merged into main repo, got %q err=%v", string(got), err)
 	}
 }

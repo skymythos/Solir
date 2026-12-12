@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import {
   BootstrapResponseSchema,
   ClefOp,
@@ -29,6 +29,7 @@ import {
   StreamBlockSchema,
   SyncDeltaOp,
   SyncDeltaSchema,
+  SyncSnapshotSchema,
   SyncTopic,
   toArrayBuffer,
   toBinary,
@@ -46,6 +47,16 @@ function makeAdeUiTestGraph() {
   const sentPrompts: string[] = [];
   let persistedMemory = "# Shared Conventions\nAlways run make check-gate.";
   let memoryRevision = "rev-1";
+  let mockThreads = [
+    {
+      id: "th-1",
+      title: "Audit sandbox paths",
+      status: "running",
+      branch: "solir/audit",
+      added: 12,
+      deleted: 3,
+    },
+  ];
   let mockArtifacts = [
     {
       path: "reports/audit.md",
@@ -241,16 +252,7 @@ function makeAdeUiTestGraph() {
         toBinary(
           ListThreadsResponseSchema,
           create(ListThreadsResponseSchema, {
-            threads: [
-              {
-                id: "th-1",
-                title: "Audit sandbox paths",
-                status: "running",
-                branch: "solir/audit",
-                added: 12,
-                deleted: 3,
-              },
-            ],
+            threads: mockThreads,
           })
         )
       );
@@ -404,7 +406,10 @@ function makeAdeUiTestGraph() {
   };
 
   const graph = createObjectGraph({ native, capabilities });
-  return { graph, sentPrompts, emit };
+  const setMockThreads = (next: typeof mockThreads) => {
+    mockThreads = next;
+  };
+  return { graph, sentPrompts, emit, setMockThreads };
 }
 
 describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
@@ -738,8 +743,8 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
       </StaveProvider>
     );
 
-    const overviewBtn = await view.findByRole("button", { name: /Tasks Overview/i });
-    fireEvent.click(overviewBtn);
+    const overviewButtons = await view.findAllByRole("button", { name: /Tasks Overview/i });
+    fireEvent.click(overviewButtons[0]!);
 
     const memoryTab = await view.findByRole("tab", { name: /^Memory$/i });
     fireEvent.click(memoryTab);
@@ -769,6 +774,320 @@ describe("ADE v1 Workspace UI (D1-B, D3-B, D4-A, Rich Diff, Shortcuts)", () => {
     await waitFor(() => {
       expect(previewCard.textContent).toContain("Zero issues found.");
     });
+
+    cleanup();
+    graph.dispose();
+  });
+
+  it("bubbles child thread approvals to sidebar project header and renders Failed/Needs Approval/Review controls", async () => {
+    const { graph, emit, setMockThreads } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    setMockThreads([
+      {
+        id: "sess-th-fail",
+        title: "Build migration",
+        status: "failed",
+        branch: "solir/fail",
+        added: 4,
+        deleted: 1,
+      },
+      {
+        id: "sess-th-ap",
+        title: "Fetch schema registry",
+        status: "running",
+        branch: "solir/ap",
+        added: 2,
+        deleted: 0,
+      },
+    ]);
+    const snapPayload = toBinary(
+      BootstrapResponseSchema,
+      create(BootstrapResponseSchema, {
+        projects: [
+          {
+            id: "proj-core",
+            name: "solir-core",
+            dir: "/repo/solir-core",
+            dirs: ["/repo/solir-core"],
+            branch: "main",
+            coordinatorTool: "claude",
+            isGitRepo: true,
+            archived: false,
+          },
+        ],
+        sessions: [
+          {
+            id: "sess-main",
+            title: "Main Chat",
+            projectId: "proj-core",
+            toolId: "claude",
+            pendingApproval: false,
+            updatedAt: "2026-12-11T10:00:00Z",
+          },
+          {
+            id: "sess-th-fail",
+            title: "Build migration",
+            projectId: "proj-core",
+            parentSessionId: "sess-main",
+            worktreeMode: "worktree",
+            branch: "solir/fail",
+            toolId: "claude",
+            pendingApproval: false,
+            updatedAt: "2026-12-11T10:01:00Z",
+          },
+          {
+            id: "sess-th-ap",
+            title: "Fetch schema registry",
+            projectId: "proj-core",
+            parentSessionId: "sess-main",
+            worktreeMode: "worktree",
+            branch: "solir/ap",
+            toolId: "claude",
+            pendingApproval: false,
+            updatedAt: "2026-12-11T10:02:00Z",
+          },
+        ],
+        approvals: [
+          {
+            approvalId: "ap-th-1",
+            runId: "run-th-ap",
+            sessionId: "sess-th-ap",
+            projectId: "proj-core",
+            title: "Allow schema registry lookup",
+            action: "CONNECT schema.example.com:443",
+            impactScope: "network",
+            channel: "proxy",
+            status: 1,
+            riskLevel: 1,
+            createdAt: "2026-12-11T10:02:05Z",
+          },
+        ],
+      })
+    );
+    emit(
+      encodeProtoFrame(FRAME_KIND.SYNC_SNAPSHOT, SyncSnapshotSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 2n,
+        seq: 0n,
+        payload: snapPayload,
+      })
+    );
+    await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-core" });
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+
+    expect(view.getByTestId("solir-session-approval-sess-main")).toBeTruthy();
+
+    const overviewButtons = await view.findAllByRole("button", { name: /Tasks Overview/i });
+    fireEvent.click(overviewButtons[0]!);
+
+    const threadsTab = await view.findByRole("tab", { name: /^Threads/i });
+    fireEvent.click(threadsTab);
+
+    await waitFor(() => {
+      expect(view.container.textContent).toContain("Failed");
+      expect(view.container.textContent).toContain("Needs Approval");
+    });
+
+    const reviewBtn = await view.findByRole("button", { name: /^Review$/i });
+    fireEvent.click(reviewBtn);
+    await waitFor(() => {
+      expect(graph.getState().activeApprovalModalId).toBe("ap-th-1");
+    });
+
+    cleanup();
+    graph.dispose();
+  });
+
+  it("renders Kanban columns by default, opens the detail drawer with prev/next navigation, and supports grouped list + filtering", async () => {
+    const { graph, emit, setMockThreads } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    setMockThreads([
+      {
+        id: "sess-th-fail",
+        title: "Fix flaky auth",
+        status: "failed",
+        branch: "solir/fix-auth",
+        added: 0,
+        deleted: 0,
+      },
+      {
+        id: "sess-th-run",
+        title: "Index search service",
+        status: "running",
+        branch: "solir/index",
+        added: 0,
+        deleted: 0,
+      },
+      {
+        id: "sess-th-review",
+        title: "Refactor router",
+        status: "done",
+        branch: "solir/router",
+        added: 18,
+        deleted: 4,
+      },
+      {
+        id: "sess-th-done",
+        title: "Audit repo structure",
+        status: "done",
+        branch: "",
+        added: 0,
+        deleted: 0,
+      },
+    ]);
+    const snapPayload = toBinary(
+      BootstrapResponseSchema,
+      create(BootstrapResponseSchema, {
+        projects: [
+          {
+            id: "proj-core",
+            name: "solir-core",
+            dir: "/repo/solir-core",
+            dirs: ["/repo/solir-core"],
+            branch: "main",
+            coordinatorTool: "claude",
+            isGitRepo: true,
+            archived: false,
+          },
+        ],
+        sessions: [
+          {
+            id: "sess-main",
+            title: "Main Chat",
+            projectId: "proj-core",
+            toolId: "claude",
+            pendingApproval: false,
+            updatedAt: "2026-12-11T10:00:00Z",
+          },
+          {
+            id: "sess-th-fail",
+            title: "Fix flaky auth",
+            projectId: "proj-core",
+            parentSessionId: "sess-main",
+            worktreeMode: "worktree",
+            branch: "solir/fix-auth",
+            toolId: "codex",
+            pendingApproval: false,
+            updatedAt: "2026-12-11T10:04:00Z",
+          },
+          {
+            id: "sess-th-run",
+            title: "Index search service",
+            projectId: "proj-core",
+            parentSessionId: "sess-main",
+            worktreeMode: "worktree",
+            branch: "solir/index",
+            toolId: "agy",
+            pendingApproval: false,
+            updatedAt: "2026-12-11T10:03:00Z",
+          },
+          {
+            id: "sess-th-review",
+            title: "Refactor router",
+            projectId: "proj-core",
+            parentSessionId: "sess-main",
+            worktreeMode: "worktree",
+            branch: "solir/router",
+            toolId: "claude",
+            pendingApproval: false,
+            updatedAt: "2026-12-11T10:02:00Z",
+          },
+          {
+            id: "sess-th-done",
+            title: "Audit repo structure",
+            projectId: "proj-core",
+            parentSessionId: "sess-main",
+            worktreeMode: "direct",
+            toolId: "agy",
+            pendingApproval: false,
+            updatedAt: "2026-12-11T10:01:00Z",
+          },
+        ],
+      })
+    );
+    emit(
+      encodeProtoFrame(FRAME_KIND.SYNC_SNAPSHOT, SyncSnapshotSchema, {
+        topic: SyncTopic.SESSIONS,
+        epoch: 2n,
+        seq: 0n,
+        payload: snapPayload,
+      })
+    );
+    await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-core" });
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+
+    const overviewButtons = await view.findAllByRole("button", { name: /Tasks Overview/i });
+    fireEvent.click(overviewButtons[0]!);
+
+    const threadsTab = await view.findByRole("tab", { name: /^Threads/i });
+    fireEvent.click(threadsTab);
+
+    const board = await view.findByTestId("solir-tasks-kanban-board");
+    expect(board).toBeTruthy();
+
+    await waitFor(() => {
+      expect(view.getByTestId("solir-kanban-col-attention").textContent).toContain(
+        "Fix flaky auth"
+      );
+      expect(view.getByTestId("solir-kanban-col-running").textContent).toContain(
+        "Index search service"
+      );
+      expect(view.getByTestId("solir-kanban-col-review").textContent).toContain("Refactor router");
+      expect(view.getByTestId("solir-kanban-col-done").textContent).toContain(
+        "Audit repo structure"
+      );
+      expect(view.getByTestId("solir-kanban-col-done").textContent).toContain("Direct");
+    });
+
+    const directCard = view.getByTestId("solir-kanban-card-sess-th-done");
+    fireEvent.click(directCard.querySelector("button")!);
+    const directDrawer = await view.findByTestId("solir-thread-detail-drawer");
+    fireEvent.click(within(directDrawer).getByRole("button", { name: "Worktree & Diff" }));
+    expect(directDrawer.textContent).toContain("Runs directly in the project directory");
+    fireEvent.click(within(directDrawer).getByRole("button", { name: "Overview" }));
+
+    const failCard = view.getByTestId("solir-kanban-card-sess-th-fail");
+    fireEvent.click(failCard.querySelector("button")!);
+
+    const drawer = await view.findByTestId("solir-thread-detail-drawer");
+    expect(drawer.textContent).toContain("Fix flaky auth");
+    expect(drawer.textContent).toContain("Open in Tab");
+
+    fireEvent.click(view.getByRole("button", { name: "Worktree & Diff" }));
+    expect(drawer.textContent).toContain("solir/fix-auth");
+
+    fireEvent.click(view.getByRole("button", { name: "Next thread" }));
+    expect(drawer.textContent).toContain("Index search service");
+
+    fireEvent.click(view.getByRole("button", { name: "Previous thread" }));
+    expect(drawer.textContent).toContain("Fix flaky auth");
+
+    fireEvent.click(view.getByRole("button", { name: "Close detail drawer" }));
+    expect(view.queryByTestId("solir-thread-detail-drawer")).toBeNull();
+
+    fireEvent.click(view.getByRole("button", { name: "Grouped List" }));
+    expect(await view.findByTestId("solir-tasks-grouped-list")).toBeTruthy();
+    expect(view.getByTestId("solir-grouped-row-sess-th-review")).toBeTruthy();
+
+    const searchInput = view.getByPlaceholderText("Search thread title, branch, or CLI...");
+    fireEvent.change(searchInput, { target: { value: "router" } });
+    expect(view.queryByTestId("solir-grouped-row-sess-th-fail")).toBeNull();
+    expect(view.getByTestId("solir-grouped-row-sess-th-review")).toBeTruthy();
+
+    fireEvent.change(searchInput, { target: { value: "" } });
+    fireEvent.click(view.getByTestId("solir-filter-chip-review"));
+    expect(view.queryByTestId("solir-grouped-row-sess-th-fail")).toBeNull();
+    expect(view.getByTestId("solir-grouped-row-sess-th-review")).toBeTruthy();
 
     cleanup();
     graph.dispose();

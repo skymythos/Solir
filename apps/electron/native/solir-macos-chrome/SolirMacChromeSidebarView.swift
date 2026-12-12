@@ -905,7 +905,7 @@ private struct SolirChromeProjectRow: View {
                     "title": "Thread #\(threadCount + 1)",
                     "projectId": proj.id,
                     "parentSessionId": mainSessionId ?? "",
-                    "useWorktree": proj.isGitRepo != false,
+                    "useWorktree": false,
                 ])
             } label: {
                 Image(systemName: "plus")
@@ -940,7 +940,7 @@ private struct SolirChromeProjectRow: View {
                     "title": "Thread #\(threadCount + 1)",
                     "projectId": proj.id,
                     "parentSessionId": mainSessionId ?? "",
-                    "useWorktree": proj.isGitRepo != false,
+                    "useWorktree": false,
                 ])
             } label: {
                 Label(store.strings.text(.adeNewProjectSession), systemImage: "plus.bubble")

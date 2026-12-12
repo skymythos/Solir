@@ -79,6 +79,17 @@ const INITIAL_ADE_STATE = {
   worktreeBusy: false,
 };
 
+const INITIAL_CATALOG_STATE = {
+  employeeEditorOpen: false,
+  editingEmployeeId: null,
+  automationEditorOpen: false,
+  editingAutomationId: null,
+  composerDraftSeed: "",
+  composerDraftNonce: 0,
+  employees: [],
+  automations: [],
+};
+
 const INITIAL_P2P_STATE = {
   product: "Solir",
   architecture: "Stave x Clef",
@@ -134,7 +145,6 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     capabilities,
     projects: [],
     sessions: [],
-    employees: [],
     diffs: [],
     files: [],
     selectedFilePath: null,
@@ -151,6 +161,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     topicCursors: {},
     replayPendingByTopic: {},
     ...INITIAL_ADE_STATE,
+    ...INITIAL_CATALOG_STATE,
     blockIdsBySession: {},
     blocksById: {},
     lastEpochBySession: {},

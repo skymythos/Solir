@@ -12,6 +12,10 @@ import {
 } from "./externalFields";
 import { EXTERNAL_ADE_PARSERS, type AdeIntentKind } from "./externalAde";
 import { EXTERNAL_PTY_BROWSER_PARSERS, type PtyBrowserIntentKind } from "./externalPtyBrowser";
+import {
+  EXTERNAL_WORKSPACE_CATALOG_PARSERS,
+  type WorkspaceCatalogIntentKind,
+} from "./externalWorkspaceCatalog";
 import type { MaasAppIntent } from "./maasTypes";
 import { parseSettingsSection } from "./parse";
 import type { AppIntent } from "./types";
@@ -76,7 +80,8 @@ export type ExtraIntentKind =
   | "project.select"
   | MaasAppIntent["kind"]
   | PtyBrowserIntentKind
-  | AdeIntentKind;
+  | AdeIntentKind
+  | WorkspaceCatalogIntentKind;
 
 export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) => AppIntent>> = {
   "session.create": (o) => ({
@@ -84,6 +89,7 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     title: optStr(o, "title", "session.create"),
     cli: optStr(o, "cli", "session.create"),
     projectId: optStr(o, "projectId", "session.create"),
+    agentProfileId: optStr(o, "agentProfileId", "session.create"),
     parentSessionId: optStr(o, "parentSessionId", "session.create"),
     useWorktree: optBool(o, "useWorktree", "session.create"),
   }),
@@ -181,6 +187,7 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
   }),
   ...EXTERNAL_PTY_BROWSER_PARSERS,
   ...EXTERNAL_ADE_PARSERS,
+  ...EXTERNAL_WORKSPACE_CATALOG_PARSERS,
 };
 
 export function parseChatSendExtra(o: Obj): AppIntent {

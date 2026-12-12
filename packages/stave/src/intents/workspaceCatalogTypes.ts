@@ -1,0 +1,80 @@
+import type { JsonObject } from "../types/json";
+import type { NonEmptyTrimmedString } from "./parsePrimitives";
+
+export type WorkspaceCatalogAppIntent =
+  | ({
+      readonly kind: "profile.upsert";
+      readonly id?: string;
+      readonly name: string;
+      readonly role?: string;
+      readonly description?: string;
+      readonly defaultModelId?: string;
+      readonly systemPrompt?: string;
+    } & JsonObject)
+  | ({ readonly kind: "profile.delete"; readonly profileId: string } & JsonObject)
+  | ({
+      readonly kind: "automation.upsert";
+      readonly id?: string;
+      readonly name: string;
+      readonly projectId?: string;
+      readonly toolId?: string;
+      readonly prompt: string;
+      readonly schedule?: string;
+      readonly enabled?: boolean;
+    } & JsonObject)
+  | ({ readonly kind: "automation.delete"; readonly automationId: string } & JsonObject)
+  | ({ readonly kind: "automation.run"; readonly automationId: string } & JsonObject)
+  | ({
+      readonly kind: "ui.setEmployeeEditor";
+      readonly open: boolean;
+      readonly employeeId?: string | null;
+    } & JsonObject)
+  | ({
+      readonly kind: "ui.setAutomationEditor";
+      readonly open: boolean;
+      readonly automationId?: string | null;
+    } & JsonObject)
+  | ({
+      readonly kind: "composer.seedDraft";
+      readonly text: string;
+      readonly switchToChat?: boolean;
+    } & JsonObject);
+
+export type WorkspaceCatalogParsedOverrides = {
+  readonly "profile.upsert": {
+    readonly kind: "profile.upsert";
+    readonly id?: NonEmptyTrimmedString;
+    readonly name: NonEmptyTrimmedString;
+    readonly role?: NonEmptyTrimmedString;
+    readonly description?: NonEmptyTrimmedString;
+    readonly defaultModelId: NonEmptyTrimmedString;
+    readonly systemPrompt?: NonEmptyTrimmedString;
+  };
+  readonly "profile.delete": {
+    readonly kind: "profile.delete";
+    readonly profileId: NonEmptyTrimmedString;
+  };
+  readonly "automation.upsert": {
+    readonly kind: "automation.upsert";
+    readonly id?: NonEmptyTrimmedString;
+    readonly name: NonEmptyTrimmedString;
+    readonly projectId?: NonEmptyTrimmedString;
+    readonly toolId: NonEmptyTrimmedString;
+    readonly prompt: NonEmptyTrimmedString;
+    readonly schedule: NonEmptyTrimmedString;
+    readonly enabled: boolean;
+  };
+  readonly "automation.delete": {
+    readonly kind: "automation.delete";
+    readonly automationId: NonEmptyTrimmedString;
+  };
+  readonly "automation.run": {
+    readonly kind: "automation.run";
+    readonly automationId: NonEmptyTrimmedString;
+  };
+  readonly "composer.seedDraft": {
+    readonly kind: "composer.seedDraft";
+    readonly text: NonEmptyTrimmedString;
+    readonly switchToChat: boolean;
+  };
+};

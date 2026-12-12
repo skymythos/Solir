@@ -1,7 +1,7 @@
 // Secondary Primary-Tab Views (ChatMainCanvas, Employees, Automation, Market)
-import { Bot, Package, Workflow } from "lucide-react";
+import { Package } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { useSlice } from "../../primitives/StaveContext";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { StreamBlockRow } from "../StreamBlockRow";
@@ -11,8 +11,10 @@ import { ProjectSessionTabBar } from "./ProjectSessionTabBar";
 import { ProjectTasksOverviewPanel } from "./ProjectTasksOverviewPanel";
 import { useProjectViewSnapshot } from "./projectViewMode";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
+
+export { AutomationSubView } from "./AutomationSubView";
+export { EmployeesSubView } from "./EmployeesSubView";
 
 const EMPTY_BLOCK_IDS: readonly string[] = Object.freeze([]);
 
@@ -87,73 +89,10 @@ export function ChatMainCanvas() {
       ) : (
         <ChatConversationBody blockIds={blockIds} />
       )}
-      <NativeComponentSlot id="solir.composer" mode="region" fallback={<ComposerDock />} />
+      {!showTasksOverview && (
+        <NativeComponentSlot id="solir.composer" mode="region" fallback={<ComposerDock />} />
+      )}
     </div>
-  );
-}
-
-export function EmployeesSubView() {
-  const employees = useSlice((s) => s.employees);
-  const { t } = useI18n();
-  return (
-    <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto max-w-4xl space-y-4 px-4 py-4 sm:px-6">
-        <div className="space-y-1">
-          <h1 className="font-sans text-xl font-semibold text-foreground">{t("agents.title")}</h1>
-          <p className="text-xs text-muted-foreground">{t("agents.subtitle")}</p>
-        </div>
-        {employees.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
-            <Bot className="mx-auto mb-2 size-6 text-muted-foreground" />
-            <div className="text-sm font-medium text-foreground">{t("agents.emptyTitle")}</div>
-            <p className="mt-1 text-xs text-muted-foreground">{t("agents.emptyDesc")}</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {employees.map((emp) => (
-              <div key={emp.id} className="space-y-2 rounded-2xl border border-border bg-card p-4">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-2 font-sans text-sm font-semibold">
-                    <Bot className="size-4 text-primary" />
-                    {emp.name}
-                  </span>
-                  <Badge variant="ok">
-                    {emp.completedCount} {t("agents.doneSuffix")}
-                  </Badge>
-                </div>
-                <div className="font-mono text-[11px] text-primary">{emp.role}</div>
-                <p className="text-xs leading-relaxed text-muted-foreground">{emp.description}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </ScrollArea>
-  );
-}
-
-export function AutomationSubView() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  return (
-    <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto max-w-4xl space-y-4 px-4 py-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="font-sans text-xl font-semibold">{t("automation.title")}</h1>
-            <p className="text-xs text-muted-foreground">{t("automation.subtitle")}</p>
-          </div>
-          <Button size="sm" onClick={() => void dispatch({ kind: "nav.setTab", tab: "chat" })}>
-            {t("automation.back")}
-          </Button>
-        </div>
-        <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center">
-          <Workflow className="mx-auto mb-2 size-6 text-muted-foreground" />
-          <div className="text-sm font-medium text-foreground">{t("automation.emptyTitle")}</div>
-          <p className="mt-1 text-xs text-muted-foreground">{t("automation.emptyDesc")}</p>
-        </div>
-      </div>
-    </ScrollArea>
   );
 }
 

@@ -1,6 +1,7 @@
 import type { StoreApi } from "zustand/vanilla";
 import type {
   ApprovalItem,
+  AutomationSummary,
   CLIRuntimeInfo,
   DiffFileSummary,
   EmployeeSummary,
@@ -108,6 +109,12 @@ export interface StaveState {
   readonly newProjectName: string;
   readonly newProjectDir: string;
   readonly newProjectDirs: readonly string[];
+  readonly employeeEditorOpen: boolean;
+  readonly editingEmployeeId: string | null;
+  readonly automationEditorOpen: boolean;
+  readonly editingAutomationId: string | null;
+  readonly composerDraftSeed: string;
+  readonly composerDraftNonce: number;
   readonly settingsDialogOpen: boolean;
   readonly settingsSection: SettingsSection;
   readonly activeApprovalModalId: string | null;
@@ -127,6 +134,7 @@ export interface StaveState {
   readonly projects: readonly WorkspaceProject[];
   readonly sessions: readonly SessionSummary[];
   readonly employees: readonly EmployeeSummary[];
+  readonly automations: readonly AutomationSummary[];
   readonly diffs: readonly DiffFileSummary[];
   readonly files: readonly WorkspaceFileNode[];
   readonly selectedFilePath: string | null;

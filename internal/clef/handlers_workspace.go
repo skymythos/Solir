@@ -39,7 +39,10 @@ func (g *Gateway) registerWorkspaceHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER] = g.opWorkspaceTabReorder
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROFILES_LIST] = g.opProfilesList
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROFILES_UPSERT] = g.opProfilesUpsert
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROFILES_DELETE] = g.opProfilesDelete
 	g.handlers[clefpb.ClefOp_CLEF_OP_AUTOMATIONS_LIST] = g.opAutomationsList
+	g.handlers[clefpb.ClefOp_CLEF_OP_AUTOMATIONS_UPSERT] = g.opAutomationsUpsert
+	g.handlers[clefpb.ClefOp_CLEF_OP_AUTOMATIONS_DELETE] = g.opAutomationsDelete
 	g.handlers[clefpb.ClefOp_CLEF_OP_AUTOMATIONS_RUN] = g.opAutomationsRun
 	g.handlers[clefpb.ClefOp_CLEF_OP_BROWSER_STATUS] = g.opBrowserStatus
 	g.handlers[clefpb.ClefOp_CLEF_OP_BROWSER_ACTION] = g.opBrowserAction
@@ -453,13 +456,6 @@ func (g *Gateway) opProjectListThreads(ctx context.Context, _ *peerConn, req *cl
 		return &clefpb.ListThreadsResponse{ProjectId: pid}, nil
 	}
 	threads := g.collectSessionThreads(ctx, pid)
-	seen := make(map[string]struct{}, len(threads))
-	for _, th := range threads {
-		seen[th.GetId()] = struct{}{}
-	}
-	if g.cfg.Projects != nil {
-		threads = appendLegacyProjectThreads(threads, seen, g.cfg.Projects.State(pid).Threads, g.scrubber)
-	}
 	return &clefpb.ListThreadsResponse{ProjectId: pid, Threads: threads}, nil
 }
 
@@ -518,29 +514,6 @@ func sumDiffCounts(files []projects.DiffFile) (added, deleted int) {
 	return added, deleted
 }
 
-func appendLegacyProjectThreads(
-	threads []*clefpb.SessionThread,
-	seen map[string]struct{},
-	legacy []projects.ExecThread,
-	scrubber *SecretScrubber,
-) []*clefpb.SessionThread {
-	for _, th := range legacy {
-		if _, dup := seen[th.ID]; dup {
-			continue
-		}
-		added, deleted := sumDiffCounts(th.DiffFiles)
-		threads = append(threads, &clefpb.SessionThread{
-			Id: th.ID, Title: th.Title, Cli: th.CLI, EmployeeName: th.EmployeeName,
-			WorktreePath: th.WorktreePath, WorktreeMode: th.WorktreeMode, Branch: th.Branch,
-			Status: th.Status, ReviewState: th.ReviewState, DiffSummary: th.DiffSummary,
-			DiffFileCount: clampInt32(len(th.DiffFiles)), Added: clampInt32(added), Deleted: clampInt32(deleted),
-			Prompt: th.Prompt, Output: scrubber.ScrubString(th.Output), Error: th.Error,
-			ExitCode: clampInt32(th.ExitCode), UpdatedAt: th.UpdatedAt.UTC().Format(time.RFC3339),
-		})
-	}
-	return threads
-}
-
 func (g *Gateway) opProjectDiff(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ProjectDiffRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
@@ -564,24 +537,17 @@ func (g *Gateway) opProjectDiff(ctx context.Context, _ *peerConn, req *clefpb.Rp
 }
 
 func (g *Gateway) collectProjectDiffFiles(ctx context.Context, projectID, sessionID string) ([]projects.DiffFile, error) {
-	if sessionID != "" {
-		if sess := g.sessionSnapshot(sessionID); sess != nil && strings.TrimSpace(sess.GetWorktreePath()) != "" {
-			_, files := projects.CollectWorktreeDiff(ctx, sess.GetWorktreePath(), sess.GetBaseCommit())
-			return files, nil
-		}
-	}
-	if g.cfg.Projects != nil {
-		diff, err := g.cfg.Projects.ProjectDiff(ctx, projectID, sessionID)
-		if err != nil {
-			return nil, err
-		}
-		return diff.Files, nil
-	}
 	dir := g.resolveDiffWorkDir(projectID, sessionID)
 	if dir == "" {
 		return nil, nil
 	}
-	_, files := projects.CollectWorktreeDiff(ctx, dir, "")
+	var baseCommit string
+	if sessionID != "" {
+		if sess := g.sessionSnapshot(sessionID); sess != nil && strings.TrimSpace(sess.GetWorktreePath()) != "" {
+			baseCommit = sess.GetBaseCommit()
+		}
+	}
+	_, files := projects.CollectWorktreeDiff(ctx, dir, baseCommit)
 	return files, nil
 }
 
@@ -656,48 +622,6 @@ func (g *Gateway) opProjectWriteFile(_ context.Context, _ *peerConn, req *clefpb
 		return nil, err
 	}
 	return &clefpb.WriteFileResponse{Revision: meta.Revision}, nil
-}
-
-func (g *Gateway) opProfilesList(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
-	g.stateMu.RLock()
-	defer g.stateMu.RUnlock()
-	out := make([]*clefpb.AgentProfile, 0, len(g.profiles))
-	for _, p := range g.profiles {
-		out = append(out, p)
-	}
-	return &clefpb.ListProfilesResponse{Profiles: out}, nil
-}
-
-func (g *Gateway) opProfilesUpsert(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	var in clefpb.AgentProfile
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	if in.GetId() == "" {
-		return nil, fmt.Errorf("agent profile id is required")
-	}
-	g.stateMu.Lock()
-	g.profiles[in.GetId()] = &in
-	g.stateMu.Unlock()
-	return &in, nil
-}
-
-func (g *Gateway) opAutomationsList(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
-	g.stateMu.RLock()
-	defer g.stateMu.RUnlock()
-	out := make([]*clefpb.Automation, 0, len(g.automations))
-	for _, a := range g.automations {
-		out = append(out, a)
-	}
-	return &clefpb.ListAutomationsResponse{Automations: out}, nil
-}
-
-func (g *Gateway) opAutomationsRun(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	var in clefpb.RunAutomationRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	return &clefpb.TurnEvent{SessionId: "auto-" + in.GetAutomationId()}, nil
 }
 
 func (g *Gateway) opBrowserStatus(ctx context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
