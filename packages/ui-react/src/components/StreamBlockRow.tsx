@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useBlock, useDispatch, useSlice } from "../primitives/StaveContext";
+import { A2uiSurfaceBlock } from "./a2ui/A2uiSurfaceBlock";
 import {
   ApprovalBlockCard,
   AssistantMessageBlock,
@@ -180,6 +181,8 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
   ),
 
   artifact: ({ block, t }) => <ArtifactBlockCard block={block} t={t} />,
+
+  a2ui: ({ block }) => <A2uiSurfaceBlock block={block} />,
 
   notice: ({ block, t }) => {
     if (block.meta?.isError) {

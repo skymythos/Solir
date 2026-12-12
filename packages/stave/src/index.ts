@@ -1,4 +1,15 @@
 export * from "./types/json";
+export * from "./a2ui/types";
+export {
+  getPointerValue,
+  isPlainRecord,
+  parseA2uiNDJSON,
+  reduceA2uiMessages,
+  resolveActionContext,
+  resolveDynamicValue,
+  setPointerValue,
+} from "./a2ui/engine";
+export { A2uiSurfaceHub } from "./controllers/a2uiSurfaceHub";
 export * from "./cache/lru";
 export * from "./scheduler";
 export * from "./clef/client";

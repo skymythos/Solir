@@ -444,8 +444,9 @@ func coordinatorToolsPromptList(isMainChat, isGeneralChat bool) string {
 		b.WriteString("- project_memory_write: {\"content\":\"...\",\"mode\":\"append\"}\n")
 		b.WriteString("- project_artifact_list: {}\n")
 		b.WriteString("- project_artifact_read: {\"path\":\"...\"}\n")
-		b.WriteString("- project_artifact_write: {\"path\":\"...\",\"title\":\"...\",\"content\":\"...\"}")
+		b.WriteString("- project_artifact_write: {\"path\":\"...\",\"title\":\"...\",\"content\":\"...\"}\n")
 	}
+	b.WriteString("- ui_render_surface: {\"ndjson\":\"...\"}")
 	return b.String()
 }
 

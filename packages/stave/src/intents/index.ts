@@ -26,6 +26,8 @@ export function createIntentDispatcher(
 }
 
 export * from "./types";
+export * from "./a2uiTypes";
 export * from "./maasTypes";
+export * from "./workspaceCatalogTypes";
 export * from "./parse";
 export * from "./external";

@@ -140,4 +140,74 @@ describe("INV-07 React.Profiler Atomic Block Subscription", () => {
     view.unmount();
     graph.dispose();
   });
+
+  it("updating an A2UI block local dataModel causes 0 re-renders on historical StreamBlockRow", async () => {
+    const graph = makeGraphWithBlocks([
+      {
+        id: "blk-history-1",
+        sessionId: "s1",
+        role: "assistant",
+        kind: "text",
+        content: "Immutable historical block.",
+        createdAt: "2026-12-09T00:00:00Z",
+      },
+      {
+        id: "blk-a2ui-active",
+        sessionId: "s1",
+        role: "assistant",
+        kind: "a2ui",
+        content: JSON.stringify({
+          version: "1.0",
+          createSurface: {
+            surfaceId: "surf-prof",
+            components: [
+              { id: "root", component: "TextField", label: "Note", value: { "@path": "/note" } },
+            ],
+            dataModel: { note: "v1" },
+          },
+        }),
+        createdAt: "2026-12-09T00:00:01Z",
+      },
+    ]);
+
+    let historyRenders = 0;
+    let a2uiRenders = 0;
+
+    render(
+      <StaveProvider graph={graph}>
+        <Profiler
+          id="history-a2ui"
+          onRender={() => {
+            historyRenders += 1;
+          }}
+        >
+          <StreamBlockRow blockId="blk-history-1" />
+        </Profiler>
+        <Profiler
+          id="a2ui-active"
+          onRender={() => {
+            a2uiRenders += 1;
+          }}
+        >
+          <StreamBlockRow blockId="blk-a2ui-active" />
+        </Profiler>
+      </StaveProvider>
+    );
+
+    expect(historyRenders).toBe(1);
+    expect(a2uiRenders).toBe(1);
+
+    await act(async () => {
+      await graph.dispatcher.dispatch({
+        kind: "a2ui.setDataValue",
+        blockId: "blk-a2ui-active",
+        path: "/note",
+        value: "v2",
+      });
+    });
+
+    expect(historyRenders).toBe(1);
+    expect(a2uiRenders).toBeGreaterThan(1);
+    graph.dispose();
+  });
 });

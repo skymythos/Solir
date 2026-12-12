@@ -44,6 +44,7 @@ func (g *Gateway) registerAllHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT] = g.opSessionUploadAttachment
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS] = g.opSessionLoadBlocks
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_MERGE] = g.opSessionMerge
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION] = g.opSessionA2uiAction
 
 	g.registerSandboxAndToolHandlers()
 	g.registerWorkspaceHandlers()
@@ -656,6 +657,9 @@ func unwrapPersistedAssistantContent(role clefpb.StreamBlockRole, kind sessionlo
 
 func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any) *clefpb.StreamBlockMeta {
 	filePath, _ := payload["filePath"].(string)
+	surfaceID, _ := payload["surfaceId"].(string)
+	catalogID, _ := payload["catalogId"].(string)
+	protocolVersion, _ := payload["protocolVersion"].(string)
 	attachmentURI := ev.AttachmentURI
 	if attachmentURI == "" {
 		attachmentURI, _ = payload["attachmentUri"].(string)
@@ -663,13 +667,16 @@ func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any)
 	isErrStr, _ := payload["isError"].(string)
 	isErrBool, _ := payload["isError"].(bool)
 	isError := isErrBool || strings.EqualFold(isErrStr, "true")
-	if attachmentURI == "" && filePath == "" && !isError {
+	if attachmentURI == "" && filePath == "" && surfaceID == "" && catalogID == "" && protocolVersion == "" && !isError {
 		return nil
 	}
 	return &clefpb.StreamBlockMeta{
-		AttachmentUri: attachmentURI,
-		FilePath:      filePath,
-		IsError:       isError,
+		AttachmentUri:   attachmentURI,
+		FilePath:        filePath,
+		IsError:         isError,
+		SurfaceId:       surfaceID,
+		CatalogId:       catalogID,
+		ProtocolVersion: protocolVersion,
 	}
 }
 
@@ -721,6 +728,8 @@ func sessionBlockKindToPB(k sessionlog.StreamBlockKind) clefpb.StreamBlockKind {
 		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_ARTIFACT
 	case sessionlog.BlockNotice:
 		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE
+	case sessionlog.BlockA2UI:
+		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_A2UI
 	default:
 		return clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT
 	}
@@ -806,22 +815,29 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 		parsedOut, execErr = g.runSandboxedTool(ctx, sessionID, runID, toolID, prompt, sendReq)
 	}
 	scrubbed := g.scrubber.ScrubString(parsedOut.Text)
+	extracted := extractA2uiFromCLIOutput(scrubbed)
+	prose := extracted.Prose
 	g.setSessionLastOutput(sessionID, scrubbed)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, sessionID, &clefpb.ItemDelta{
-		SessionId: sessionID, BlockId: blockID, Delta: scrubbed,
-	})
+	if prose != "" {
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, sessionID, &clefpb.ItemDelta{
+			SessionId: sessionID, BlockId: blockID, Delta: prose,
+		})
+	}
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sessionID, &clefpb.StreamBlock{
 		Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Content: scrubbed, Streaming: false,
+		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Content: prose, Streaming: false,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
-	if g.cfg.Sessions != nil {
+	if g.cfg.Sessions != nil && (strings.TrimSpace(prose) != "" || len(extracted.Surfaces) == 0) {
 		if _, _, appendErr := g.cfg.Sessions.Append(sessionlog.AppendInput{
 			SessionID: sessionID, CLI: toolID, Type: "item.completed", BlockID: blockID,
-			BlockKind: sessionlog.BlockText, Payload: map[string]string{"content": scrubbed, "cli": toolID},
+			BlockKind: sessionlog.BlockText, Payload: map[string]string{"content": prose, "cli": toolID},
 		}); appendErr != nil {
 			slog.Debug("append item.completed failed", "sessionId", sessionID, "err", appendErr)
 		}
+	}
+	if len(extracted.Surfaces) > 0 {
+		g.emitA2uiSurfaceBlocks(sessionID, runID, toolID, extracted.Surfaces)
 	}
 	errMsg := ""
 	finalStatus := "done"
@@ -878,6 +894,8 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	if profilePrompt := g.resolveSessionAgentProfilePrompt(sessionID); profilePrompt != "" {
 		systemPrompt = combinePromptSections(profilePrompt, systemPrompt)
 	}
+	skillPrompt := appendBuiltinA2UISkillPrompt(systemPrompt)
+	systemPrompt = skillPrompt
 	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, toolID, systemPrompt, mcpServers)
 	prep, err := isolation.PrepareEphemeralRun(isolation.AgentRunSpec{
 		RunID:        runID,
@@ -896,10 +914,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		}, nil
 	}
 	snap := g.cfg.Policy.Snapshot()
-	fullPrompt := appendAttachmentsToPrompt(prompt, attachments)
-	if coordCfg.SystemPrompt != "" && !strings.EqualFold(toolID, "claude") {
-		fullPrompt = coordCfg.SystemPrompt + "\n\n" + fullPrompt
-	}
+	fullPrompt := prependNonClaudePromptContext(toolID, appendAttachmentsToPrompt(prompt, attachments), coordCfg.SystemPrompt, skillPrompt)
 	args := append(append([]string(nil), prep.CLIArgs...), buildToolPromptArgs(toolID, fullPrompt, sendReq.GetModel(), sendReq.GetEffort(), attachments)...)
 	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, g.RuntimeSecrets(), mountedEnv)
 	if coordCfg.Token != "" {
@@ -1175,22 +1190,57 @@ func (g *Gateway) resolveMountedRunContext(
 func (g *Gateway) buildMountedSkillsPrompt(skills []string, grant sandbox.DiscoveryGrant, hasGrant bool) string {
 	var sb strings.Builder
 	sb.WriteString("Active mounted skills: " + strings.Join(skills, ", "))
-	if !hasGrant || !grant.AllowsPathScan() || g.cfg.UserHome == "" {
-		return sb.String()
-	}
-	discovered := localenv.ScanSkills(g.cfg.UserHome, grant)
-	byName := make(map[string]localenv.LocalSkill, len(discovered))
-	for _, sk := range discovered {
-		byName[strings.ToLower(sk.Name)] = sk
-	}
+	hasBuiltinA2UI := false
 	for _, name := range skills {
-		sk, ok := byName[strings.ToLower(name)]
-		if !ok {
-			continue
+		if strings.EqualFold(strings.TrimSpace(name), A2UIBuiltinSkillName) {
+			hasBuiltinA2UI = true
+			break
 		}
-		sb.WriteString("\n- " + sk.Name + ": " + sk.Desc)
+	}
+	if hasGrant && grant.AllowsPathScan() && g.cfg.UserHome != "" {
+		discovered := localenv.ScanSkills(g.cfg.UserHome, grant)
+		byName := make(map[string]localenv.LocalSkill, len(discovered))
+		for _, sk := range discovered {
+			byName[strings.ToLower(sk.Name)] = sk
+		}
+		for _, name := range skills {
+			sk, ok := byName[strings.ToLower(name)]
+			if !ok {
+				continue
+			}
+			sb.WriteString("\n- " + sk.Name + ": " + sk.Desc)
+		}
+	}
+	if hasBuiltinA2UI {
+		sb.WriteString("\n\n" + builtInA2UISkillPrompt())
 	}
 	return sb.String()
+}
+
+func appendBuiltinA2UISkillPrompt(existing string) string {
+	const marker = "Solir A2UI v1.0 Interactive Surface Output:"
+	if strings.Contains(existing, marker) {
+		return existing
+	}
+	if strings.TrimSpace(existing) == "" {
+		return builtInA2UISkillPrompt()
+	}
+	return existing + "\n\n" + builtInA2UISkillPrompt()
+}
+
+func prependNonClaudePromptContext(toolID, prompt, coordPrompt, skillPrompt string) string {
+	if strings.EqualFold(toolID, "claude") {
+		return prompt
+	}
+	parts := make([]string, 0, 3)
+	if strings.TrimSpace(coordPrompt) != "" {
+		parts = append(parts, coordPrompt)
+	}
+	if strings.TrimSpace(skillPrompt) != "" {
+		parts = append(parts, skillPrompt)
+	}
+	parts = append(parts, prompt)
+	return strings.Join(parts, "\n\n")
 }
 
 func (g *Gateway) mergeMountedMCPConfigs(

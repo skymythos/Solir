@@ -131,14 +131,63 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	}, &proj)
 	mainID := proj.GetMainSessionId()
 
-	// Create a quick chat to verify prepareCoordinatorForRun recursion/isolation guard.
 	var quickSess clefpb.Session
 	callGatewayTestRPC(t, clientPipe, "create-quick", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
 		Title: "Quick", ToolId: "claude",
 	}, &quickSess)
 
-	if cfg, mcp, err := gw.prepareCoordinatorForRun(quickSess.GetId()); err != nil || cfg.SocketPath != "" || len(mcp) != 0 {
-		t.Fatalf("expected no coordinator MCP for quick chat, got cfg=%+v mcp=%+v err=%v", cfg, mcp, err)
+	quickCfg, quickMCP, quickErr := gw.prepareCoordinatorForRun(quickSess.GetId())
+	if quickErr != nil || !quickCfg.IsGeneralChat || quickCfg.IsMainChat || quickCfg.ProjectID != workspaceScopeProjectID || len(quickMCP) == 0 {
+		t.Fatalf("expected general-chat workspace bridge for quick chat, got cfg=%+v mcp=%+v err=%v", quickCfg, quickMCP, quickErr)
+	}
+	quickClient := newUnixCoordClient(quickCfg.SocketPath)
+	t.Cleanup(quickClient.CloseIdleConnections)
+	quickToolsReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://unix/tools", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quickToolsReq.Header.Set("Authorization", "Bearer "+quickCfg.Token)
+	quickToolsReq.Header.Set("X-Solir-Session-Id", quickSess.GetId())
+	quickToolsRes, err := quickClient.Do(quickToolsReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var quickTools []map[string]any
+	if decErr := json.NewDecoder(quickToolsRes.Body).Decode(&quickTools); decErr != nil {
+		t.Fatal(decErr)
+	}
+	if closeErr := quickToolsRes.Body.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if len(quickTools) != 7 {
+		t.Fatalf("expected 7 general-chat tools, got %d", len(quickTools))
+	}
+	for _, td := range quickTools {
+		toolName, _ := td["name"].(string)
+		if strings.HasPrefix(toolName, "project_") {
+			t.Fatalf("general chat must not expose project tool %q", toolName)
+		}
+	}
+	for _, forbiddenTool := range []string{"project_dispatch_thread", "project_memory_read"} {
+		forbBody, _ := json.Marshal(coordinatorToolCallReq{ID: "forb-" + forbiddenTool, Name: forbiddenTool, Input: json.RawMessage(`{"prompt":"x"}`)})
+		forbReq, reqErr := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://unix/tool", bytes.NewReader(forbBody))
+		if reqErr != nil {
+			t.Fatal(reqErr)
+		}
+		forbReq.Header.Set("Authorization", "Bearer "+quickCfg.Token)
+		forbReq.Header.Set("Content-Type", "application/json")
+		forbReq.Header.Set("X-Solir-Project-Id", workspaceScopeProjectID)
+		forbReq.Header.Set("X-Solir-Session-Id", quickSess.GetId())
+		forbRes, doErr := quickClient.Do(forbReq)
+		if doErr != nil {
+			t.Fatal(doErr)
+		}
+		if closeErr := forbRes.Body.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if forbRes.StatusCode == http.StatusOK {
+			t.Fatalf("expected general chat to reject %s", forbiddenTool)
+		}
 	}
 
 	// Deterministic hook simulates sandboxed turns and edits inside child worktrees.
@@ -221,8 +270,8 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	if closeErr := toolsRes.Body.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	if len(toolList) != 10 {
-		t.Fatalf("expected 10 coordinator + knowledge tools, got %d", len(toolList))
+	if len(toolList) != 17 {
+		t.Fatalf("expected 17 coordinator + knowledge + workspace + a2ui tools, got %d", len(toolList))
 	}
 
 	// 3. Synchronous dispatch (wait=true) + child thread scoped to knowledge tools only.
@@ -242,6 +291,27 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	}
 	if strings.Contains(childCfg.SystemPrompt, "project_dispatch_thread") {
 		t.Fatalf("child thread system prompt must not expose project_dispatch_thread")
+	}
+	for _, wsTool := range []string{"solir_create_employee", "solir_create_automation"} {
+		childBody, _ := json.Marshal(coordinatorToolCallReq{ID: "child-" + wsTool, Name: wsTool, Input: json.RawMessage(`{"name":"X","prompt":"Y"}`)})
+		childReq, reqErr := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://unix/tool", bytes.NewReader(childBody))
+		if reqErr != nil {
+			t.Fatal(reqErr)
+		}
+		childReq.Header.Set("Authorization", "Bearer "+childCfg.Token)
+		childReq.Header.Set("Content-Type", "application/json")
+		childReq.Header.Set("X-Solir-Project-Id", proj.GetId())
+		childReq.Header.Set("X-Solir-Session-Id", syncThreadID)
+		childRes, doErr := client.Do(childReq)
+		if doErr != nil {
+			t.Fatal(doErr)
+		}
+		if closeErr := childRes.Body.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if childRes.StatusCode == http.StatusOK {
+			t.Fatalf("expected child thread to reject %s", wsTool)
+		}
 	}
 
 	// Inspect, list, stop, & merge sync thread via coordinator tools.

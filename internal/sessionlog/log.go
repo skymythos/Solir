@@ -36,6 +36,7 @@ const (
 	BlockApproval StreamBlockKind = "approval"
 	BlockArtifact StreamBlockKind = "artifact"
 	BlockNotice   StreamBlockKind = "notice"
+	BlockA2UI     StreamBlockKind = "a2ui"
 )
 
 // EventEnvelope is the causal unit stored in events.XXXX.jsonl and pushed over SSE/WS.

@@ -8,7 +8,8 @@ export type StreamBlockKind =
   | "diff"
   | "approval"
   | "artifact"
-  | "notice";
+  | "notice"
+  | "a2ui";
 
 export type StreamBlockRole = "user" | "assistant" | "system";
 export type ApprovalStatus = "pending" | "approved" | "rejected";
@@ -55,6 +56,9 @@ export interface StreamBlock {
     readonly attachments?: readonly string[];
     readonly isError?: boolean;
     readonly model?: string;
+    readonly surfaceId?: string;
+    readonly catalogId?: string;
+    readonly protocolVersion?: string;
   };
   readonly createdAt: string;
 }

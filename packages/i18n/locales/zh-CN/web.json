@@ -629,5 +629,14 @@
   "projectOverview.filesChanged": "{{count}} 个文件",
   "projectOverview.modeDirect": "轻量线程",
   "projectOverview.modeWorktree": "Git Worktree",
-  "projectOverview.drawerDirectModeNote": "直接在项目目录运行，未创建独立 Git Worktree 或分支。"
+  "projectOverview.drawerDirectModeNote": "直接在项目目录运行，未创建独立 Git Worktree 或分支。",
+  "a2ui.badge": "A2UI",
+  "a2ui.loading": "正在加载交互界面...",
+  "a2ui.invalidPayload": "无效的 A2UI 界面载荷",
+  "a2ui.unsupportedComponent": "暂不支持的组件",
+  "a2ui.submitting": "正在提交...",
+  "a2ui.submitted": "已提交",
+  "a2ui.obscuredBlocked": "A2UI 禁止收集敏感凭据（请在设置中配置密钥）",
+  "a2ui.emptySurface": "空的 A2UI 界面",
+  "a2ui.modalClose": "关闭"
 }

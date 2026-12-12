@@ -61,6 +61,30 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 	if code, _, _, ok := AuthorizeOp(mobilePeer, clefpb.ClefOp_CLEF_OP_PROJECT_WRITE_FILE); !ok || code != clefpb.StatusCode_STATUS_CODE_OK {
 		t.Fatalf("expected paired mobile to be allowed on TrustPairedDevice write, got ok=%v code=%v", ok, code)
 	}
+	if code, _, _, ok := AuthorizeOp(unpairedMobile, clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION); ok || code != clefpb.StatusCode_STATUS_CODE_UNAUTHENTICATED {
+		t.Fatalf("expected unpaired mobile to be denied on SESSION_A2UI_ACTION, got ok=%v code=%v", ok, code)
+	}
+	if code, _, _, ok := AuthorizeOp(mobilePeer, clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION); !ok || code != clefpb.StatusCode_STATUS_CODE_OK {
+		t.Fatalf("expected paired mobile to be allowed on SESSION_A2UI_ACTION, got ok=%v code=%v", ok, code)
+	}
+	if code, _, _, ok := AuthorizeOp(udsPeer, clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION); !ok || code != clefpb.StatusCode_STATUS_CODE_OK {
+		t.Fatalf("expected unix-socket to be allowed on SESSION_A2UI_ACTION, got ok=%v code=%v", ok, code)
+	}
+	for _, catalogOp := range []clefpb.ClefOp{
+		clefpb.ClefOp_CLEF_OP_PROFILES_DELETE,
+		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_UPSERT,
+		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_DELETE,
+	} {
+		if code, _, _, ok := AuthorizeOp(unpairedMobile, catalogOp); ok || code != clefpb.StatusCode_STATUS_CODE_UNAUTHENTICATED {
+			t.Fatalf("expected unpaired mobile to be denied on %s, got ok=%v code=%v", catalogOp.String(), ok, code)
+		}
+		if code, _, _, ok := AuthorizeOp(mobilePeer, catalogOp); !ok || code != clefpb.StatusCode_STATUS_CODE_OK {
+			t.Fatalf("expected paired mobile to be allowed on %s, got ok=%v code=%v", catalogOp.String(), ok, code)
+		}
+		if code, _, _, ok := AuthorizeOp(udsPeer, catalogOp); !ok || code != clefpb.StatusCode_STATUS_CODE_OK {
+			t.Fatalf("expected unix-socket to be allowed on %s, got ok=%v code=%v", catalogOp.String(), ok, code)
+		}
+	}
 
 	// Tier 2: LocalHostOnly blocks remote mobile and unknown transports, allows only UDS / Named Pipe
 	if code, reason, i18nKey, ok := AuthorizeOp(unknownPeer, clefpb.ClefOp_CLEF_OP_SANDBOX_GRANT_PATH); ok ||

@@ -4,6 +4,7 @@ import {
   ReplayCompletePayloadSchema,
   SyncDeltaOp,
   SyncTopic,
+  type StreamBlock,
   type SyncCursor,
   type SyncDelta,
   type SyncSnapshot,
@@ -28,10 +29,12 @@ export class SyncCoordinator {
   private readonly store: StaveStoreApi;
   private readonly barrierByTopic = new Map<number, SyncDelta[]>();
   private readonly resyncInFlight = new Set<number>();
+  private readonly onA2uiBlock?: (block: StreamBlock) => void;
   private clef: ClefClient | null = null;
 
-  constructor(store: StaveStoreApi) {
+  constructor(store: StaveStoreApi, onA2uiBlock?: (block: StreamBlock) => void) {
     this.store = store;
+    this.onA2uiBlock = onA2uiBlock;
   }
 
   attachClef(clef: ClefClient): void {
@@ -62,7 +65,7 @@ export class SyncCoordinator {
     }
     const topic = delta.topic;
     if (topic === SyncTopic.UNSPECIFIED) {
-      applySingleDeltaToStore(this.store, delta);
+      applySingleDeltaToStore(this.store, delta, this.onA2uiBlock);
       return;
     }
     if (this.barrierByTopic.has(topic)) {
@@ -107,7 +110,7 @@ export class SyncCoordinator {
       this.enterResyncWithDelta(topic, action.cursorEpoch, action.cursorSeq, delta);
       return;
     }
-    applySingleDeltaToStore(this.store, delta);
+    applySingleDeltaToStore(this.store, delta, this.onA2uiBlock);
   }
 
   private enterResyncWithDelta(
@@ -190,7 +193,7 @@ export class SyncCoordinator {
         return currentSeq;
       }
       if (itemEpoch === expectedEpoch && itemSeq > currentSeq) {
-        applySingleDeltaToStore(this.store, item);
+        applySingleDeltaToStore(this.store, item, this.onA2uiBlock);
         currentSeq = itemSeq;
       }
     }
