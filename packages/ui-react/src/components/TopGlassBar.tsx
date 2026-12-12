@@ -11,6 +11,7 @@ export function TopGlassBar() {
   const dispatch = useDispatch();
   const { t: tNat } = useTranslation(["web", "native"]);
   const activeTab = useSlice((s) => s.activeTab);
+  const runtimeMode = useSlice((s) => s.runtimeMode);
   const sidebarOpenDesktop = useSlice((s) => s.sidebarOpenDesktop);
   const workbenchOpen = useSlice((s) => s.workbenchOpen);
   const sideChatOpen = useSlice((s) => s.sideChatOpen);
@@ -18,7 +19,7 @@ export function TopGlassBar() {
 
   const isSplitPaneOpen =
     activeTab === "chat" && ((layoutMode === "split" && workbenchOpen) || sideChatOpen);
-  const showTrailingCapsule = !isSplitPaneOpen;
+  const showTrailingCapsule = !isSplitPaneOpen && (runtimeMode !== "live" || activeTab === "chat");
 
   return (
     <header
