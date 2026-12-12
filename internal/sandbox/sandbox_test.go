@@ -247,3 +247,36 @@ func FuzzValidateGrantPath(f *testing.F) {
 		}
 	})
 }
+
+func TestBuildSandboxEnvOverridesToolTempDirs(t *testing.T) {
+	t.Setenv("TMPDIR", "/tmp")
+	t.Setenv("TEMP", "/tmp")
+	t.Setenv("TMP", "/tmp")
+	t.Setenv("CLAUDE_CODE_TMPDIR", "/tmp")
+	t.Setenv("CLAUDE_TMPDIR", "/tmp")
+	t.Setenv("XDG_RUNTIME_DIR", "/tmp/host-runtime")
+
+	layout, err := NewLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgDir, tmpDir, _, err := layout.EnsureSessionDirs("sess-env-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := buildSandboxEnv(ExecSpec{
+		Layout: layout,
+	}, layout.ProfileHome("default"), cfgDir, tmpDir)
+
+	got := make(map[string]string, len(env))
+	for _, entry := range env {
+		if k, v, ok := strings.Cut(entry, "="); ok {
+			got[k] = v
+		}
+	}
+	for _, key := range []string{"TMPDIR", "TEMP", "TMP", "CLAUDE_CODE_TMPDIR", "CLAUDE_TMPDIR", "XDG_RUNTIME_DIR"} {
+		if got[key] != tmpDir {
+			t.Fatalf("expected %s=%q, got %q", key, tmpDir, got[key])
+		}
+	}
+}

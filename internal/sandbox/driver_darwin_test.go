@@ -396,3 +396,55 @@ func TestDarwinSeatbeltReadOnlyWorkDirBlocksRepoWrites(t *testing.T) {
 		t.Fatalf("expected WorkDir write to be denied by Seatbelt when ReadOnlyWorkDir=true, got out=%q", string(out2))
 	}
 }
+
+func TestDarwinSeatbeltIsolatesClaudeCodeTmpDir(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
+		t.Skip("sandbox-exec unavailable")
+	}
+
+	t.Setenv("CLAUDE_CODE_TMPDIR", "/tmp")
+	t.Setenv("CLAUDE_TMPDIR", "/tmp")
+	t.Setenv("XDG_RUNTIME_DIR", "/tmp")
+
+	root := filepath.Join(t.TempDir(), "sandbox-root")
+	userHome := t.TempDir()
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	layout, err := NewLayout(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drv := NewDefaultDriver()
+
+	spec := ExecSpec{
+		SessionID: "sess-claude-tmp-1",
+		ProfileID: "default",
+		WorkDir:   workspace,
+		Layout:    layout,
+		UserHome:  userHome,
+		Binary:    "/bin/sh",
+		Args:      []string{"-c", `test "$CLAUDE_CODE_TMPDIR" = "$TMPDIR" && test "$CLAUDE_TMPDIR" = "$TMPDIR" && test "$XDG_RUNTIME_DIR" = "$TMPDIR" && d="$CLAUDE_CODE_TMPDIR/claude-$(id -u)" && mkdir -p -m 700 "$d" && echo ok > "$d/probe.txt" && cat "$d/probe.txt"`},
+	}
+	p1, err := drv.Prepare(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Prepare 1: %v", err)
+	}
+	defer p1.Cleanup()
+	out1, err := p1.Cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out1), "ok") {
+		t.Fatalf("expected sandboxed CLAUDE_CODE_TMPDIR write to succeed, err=%v out=%q", err, string(out1))
+	}
+
+	denySpec := spec
+	denySpec.Args = []string{"-c", `mkdir -p "/tmp/solir-claude-seatbelt-denied-$$"`}
+	p2, err := drv.Prepare(context.Background(), denySpec)
+	if err != nil {
+		t.Fatalf("Prepare 2: %v", err)
+	}
+	defer p2.Cleanup()
+	if out2, err := p2.Cmd.CombinedOutput(); err == nil {
+		t.Fatalf("expected host /tmp write to remain denied by Seatbelt, got out=%q", string(out2))
+	}
+}

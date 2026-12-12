@@ -68,9 +68,12 @@ func buildSandboxEnv(spec ExecSpec, profileHome, configDir, tmpDir string) []str
 	base["XDG_CONFIG_HOME"] = filepath.Join(profileHome, ".config")
 	base["XDG_DATA_HOME"] = filepath.Join(profileHome, ".local", "share")
 	base["XDG_CACHE_HOME"] = filepath.Join(profileHome, ".cache")
+	base["XDG_RUNTIME_DIR"] = tmpDir
 	base["TMPDIR"] = tmpDir
 	base["TEMP"] = tmpDir
 	base["TMP"] = tmpDir
+	base["CLAUDE_CODE_TMPDIR"] = tmpDir
+	base["CLAUDE_TMPDIR"] = tmpDir
 	base["SOLIR_SANDBOX_ROOT"] = spec.Layout.Root
 	base["SOLIR_SESSION_CONFIG_DIR"] = configDir
 	base["AI_AGENT"] = "solir"
