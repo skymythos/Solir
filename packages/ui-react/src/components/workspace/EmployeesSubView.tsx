@@ -82,6 +82,28 @@ function EmployeeCard({ emp }: { readonly emp: EmployeeSummary }) {
   );
 }
 
+function EmployeeCreateButtons({
+  onCreate,
+  onCreateViaChat,
+}: {
+  readonly onCreate: () => void;
+  readonly onCreateViaChat: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={onCreateViaChat}>
+        <Sparkles className="size-3.5 text-primary" />
+        <span>{t("agents.createViaChat")}</span>
+      </Button>
+      <Button size="sm" onClick={onCreate}>
+        <Plus className="size-3.5" />
+        <span>{t("agents.createButton")}</span>
+      </Button>
+    </>
+  );
+}
+
 function EmployeesBody({
   employees,
   onCreate,
@@ -99,14 +121,7 @@ function EmployeesBody({
         <div className="text-sm font-medium text-foreground">{t("agents.emptyTitle")}</div>
         <p className="mt-1 text-xs text-muted-foreground">{t("agents.emptyDesc")}</p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <Button size="sm" variant="outline" onClick={onCreateViaChat}>
-            <Sparkles className="size-3.5 text-primary" />
-            <span>{t("agents.createViaChat")}</span>
-          </Button>
-          <Button size="sm" onClick={onCreate}>
-            <Plus className="size-3.5" />
-            <span>{t("agents.createButton")}</span>
-          </Button>
+          <EmployeeCreateButtons onCreate={onCreate} onCreateViaChat={onCreateViaChat} />
         </div>
       </div>
     );
@@ -124,6 +139,7 @@ export function EmployeesSubView() {
   const dispatch = useDispatch();
   const employees = useSlice((s) => s.employees);
   const { t } = useI18n();
+  const hasEmployees = employees.length > 0;
 
   const openCreate = () => {
     void dispatch({ kind: "ui.setEmployeeEditor", open: true });
@@ -145,16 +161,11 @@ export function EmployeesSubView() {
             <h1 className="font-sans text-xl font-semibold text-foreground">{t("agents.title")}</h1>
             <p className="text-xs text-muted-foreground">{t("agents.subtitle")}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={createViaChat}>
-              <Sparkles className="size-3.5 text-primary" />
-              <span>{t("agents.createViaChat")}</span>
-            </Button>
-            <Button size="sm" onClick={openCreate}>
-              <Plus className="size-3.5" />
-              <span>{t("agents.createButton")}</span>
-            </Button>
-          </div>
+          {hasEmployees && (
+            <div className="flex flex-wrap items-center gap-2">
+              <EmployeeCreateButtons onCreate={openCreate} onCreateViaChat={createViaChat} />
+            </div>
+          )}
         </div>
         <EmployeesBody
           employees={employees}

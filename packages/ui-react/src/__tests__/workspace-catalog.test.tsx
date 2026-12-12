@@ -324,6 +324,8 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
     );
 
     const createBtns = view.getAllByRole("button", { name: "New Agent" });
+    expect(createBtns).toHaveLength(1);
+    expect(view.getAllByRole("button", { name: "Create via Chat" })).toHaveLength(1);
     fireEvent.click(createBtns[0]!);
 
     const dialog = await view.findByRole("dialog");
@@ -343,6 +345,8 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
 
     const card = await view.findByTestId("solir-employee-card-prof-ui-1");
     expect(within(card).getByText("Release Guardian")).toBeTruthy();
+    expect(view.getAllByRole("button", { name: "New Agent" })).toHaveLength(1);
+    expect(view.getAllByRole("button", { name: "Create via Chat" })).toHaveLength(1);
 
     fireEvent.click(within(card).getByRole("button", { name: "Edit agent" }));
     const editDialog = await view.findByRole("dialog");
@@ -369,7 +373,9 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
       expect(view.queryByTestId("solir-employee-card-prof-ui-1")).toBeNull();
     });
 
-    fireEvent.click(view.getAllByRole("button", { name: "Create via Chat" })[0]!);
+    const chatCreateBtns = view.getAllByRole("button", { name: "Create via Chat" });
+    expect(chatCreateBtns).toHaveLength(1);
+    fireEvent.click(chatCreateBtns[0]!);
     await waitFor(() => {
       expect(graph.getState().activeTab).toBe("chat");
     });
@@ -390,7 +396,10 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getAllByRole("button", { name: "New Automation" })[0]!);
+    const createAutomationBtns = view.getAllByRole("button", { name: "New Automation" });
+    expect(createAutomationBtns).toHaveLength(1);
+    expect(view.getAllByRole("button", { name: "Create via Chat" })).toHaveLength(1);
+    fireEvent.click(createAutomationBtns[0]!);
     const dialog = await view.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Name"), {
       target: { value: "Nightly Audit" },
@@ -402,6 +411,8 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
 
     const card = await view.findByTestId("solir-automation-card-auto-ui-1");
     expect(within(card).getByText("Nightly Audit")).toBeTruthy();
+    expect(view.getAllByRole("button", { name: "New Automation" })).toHaveLength(1);
+    expect(view.getAllByRole("button", { name: "Create via Chat" })).toHaveLength(1);
 
     fireEvent.click(within(card).getByRole("switch", { name: "Nightly Audit" }));
     await waitFor(() => {
@@ -422,7 +433,9 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
       expect(view.queryByTestId("solir-automation-card-auto-ui-1")).toBeNull();
     });
 
-    fireEvent.click(view.getAllByRole("button", { name: "Create via Chat" })[0]!);
+    const chatAutomationBtns = view.getAllByRole("button", { name: "Create via Chat" });
+    expect(chatAutomationBtns).toHaveLength(1);
+    fireEvent.click(chatAutomationBtns[0]!);
     await waitFor(() => {
       expect(graph.getState().activeTab).toBe("chat");
     });
