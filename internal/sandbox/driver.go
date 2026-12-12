@@ -22,6 +22,7 @@ type ExecSpec struct {
 	SessionID         string
 	ProfileID         string
 	WorkDir           string
+	ReadOnlyWorkDir   bool
 	Binary            string
 	Args              []string
 	Env               map[string]string

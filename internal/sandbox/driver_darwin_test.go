@@ -343,3 +343,56 @@ func TestDarwinSeatbeltAllowsPTYAndSystemGit(t *testing.T) {
 		t.Fatalf("expected git --version to succeed under Seatbelt, err=%v out=%q", err, string(out2))
 	}
 }
+
+func TestDarwinSeatbeltReadOnlyWorkDirBlocksRepoWrites(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
+		t.Skip("sandbox-exec unavailable")
+	}
+
+	root := filepath.Join(t.TempDir(), "sandbox-root")
+	userHome := t.TempDir()
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	readmePath := filepath.Join(workspace, "README.md")
+	if err := os.WriteFile(readmePath, []byte("repo-readme"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	layout, err := NewLayout(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drv := NewDefaultDriver()
+
+	roSpec := ExecSpec{
+		SessionID:       "sess-ro-workdir-1",
+		ProfileID:       "default",
+		WorkDir:         workspace,
+		ReadOnlyWorkDir: true,
+		Layout:          layout,
+		UserHome:        userHome,
+		Binary:          "/bin/sh",
+		Args:            []string{"-c", `cat "$1" && echo cfg > "$HOME/cfg.txt" && echo tmp > "$TMPDIR/tmp.txt"`, "--", readmePath},
+	}
+	p1, err := drv.Prepare(context.Background(), roSpec)
+	if err != nil {
+		t.Fatalf("Prepare read+home+tmp: %v", err)
+	}
+	defer p1.Cleanup()
+	out1, err := p1.Cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out1), "repo-readme") {
+		t.Fatalf("expected WorkDir read and HOME/TMPDIR writes to succeed, err=%v out=%q", err, string(out1))
+	}
+
+	writeSpec := roSpec
+	writeSpec.Args = []string{"-c", `echo mutate > "$1/blocked.txt"`, "--", workspace}
+	p2, err := drv.Prepare(context.Background(), writeSpec)
+	if err != nil {
+		t.Fatalf("Prepare write block: %v", err)
+	}
+	defer p2.Cleanup()
+	if out2, err := p2.Cmd.CombinedOutput(); err == nil {
+		t.Fatalf("expected WorkDir write to be denied by Seatbelt when ReadOnlyWorkDir=true, got out=%q", string(out2))
+	}
+}

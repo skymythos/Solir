@@ -260,3 +260,89 @@ func TestLoadPersistedStateBackfillsLegacyProjectMainSession(t *testing.T) {
 		t.Fatalf("expected backfilled session to satisfy isProjectMainChatSession, got %+v", sess)
 	}
 }
+
+func TestRunSandboxedToolEnforcesReadOnlyRouterForMainChat(t *testing.T) {
+	tempDir := t.TempDir()
+	solirHome := filepath.Join(tempDir, "solir-home")
+	userHome := filepath.Join(tempDir, "user-home")
+	repoDir := filepath.Join(tempDir, "repo")
+	if err := os.MkdirAll(repoDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
+	if err != nil {
+		t.Fatalf("OpenPolicyStore: %v", err)
+	}
+	if _, err := policy.GrantPath(sandbox.PathGrant{
+		Path: repoDir, Access: sandbox.AccessReadWrite, Scope: sandbox.ScopeProject, ProjectID: "proj-ro",
+	}); err != nil {
+		t.Fatalf("GrantPath: %v", err)
+	}
+	driver := &captureExecDriver{Driver: sandbox.NewDefaultDriver()}
+	binPath := filepath.Join(tempDir, "claude")
+	if err := os.WriteFile(binPath, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	t.Setenv("SOLIR_CLAUDE_BIN", binPath)
+	authMgr, err := auth.Open(solirHome)
+	if err != nil {
+		t.Fatalf("auth.Open: %v", err)
+	}
+	sessions, err := sessionlog.Open(solirHome)
+	if err != nil {
+		t.Fatalf("sessionlog.Open: %v", err)
+	}
+	gw, err := NewGateway(GatewayConfig{
+		SolirHome: solirHome,
+		UserHome:  userHome,
+		Auth:      authMgr,
+		Bus:       bus.NewEventBus(16),
+		Sessions:  sessions,
+		Policy:    policy,
+		Driver:    driver,
+	})
+	if err != nil {
+		t.Fatalf("NewGateway: %v", err)
+	}
+	defer func() { _ = gw.Close() }()
+
+	gw.stateMu.Lock()
+	gw.projectsMeta["proj-ro"] = &clefpb.Project{
+		Id: "proj-ro", Name: "RouterProj", Dir: repoDir, CoordinatorTool: "claude", MainSessionId: "sess-main-ro",
+	}
+	gw.sessionsMeta["sess-main-ro"] = &clefpb.Session{
+		Id: "sess-main-ro", ProjectId: "proj-ro", WorktreeMode: "direct", ToolId: "claude",
+	}
+	gw.sessionsMeta["sess-child-rw"] = &clefpb.Session{
+		Id: "sess-child-rw", ProjectId: "proj-ro", ParentSessionId: "sess-main-ro", WorktreeMode: "direct", ToolId: "claude",
+	}
+	gw.stateMu.Unlock()
+
+	if _, err := gw.runSandboxedTool(context.Background(), "sess-main-ro", "run-main-ro", "claude", "review arch", &clefpb.SendPromptRequest{ProjectId: "proj-ro"}); err == nil || !strings.Contains(err.Error(), "captured prepare spec") {
+		t.Fatalf("expected captured prepare error for main chat, got %v", err)
+	}
+	if !driver.spec.ReadOnlyWorkDir {
+		t.Fatalf("expected ReadOnlyWorkDir=true for main chat")
+	}
+	for _, g := range driver.spec.Grants {
+		if g.Access != sandbox.AccessReadOnly {
+			t.Fatalf("expected all grants clamped to AccessReadOnly for main chat, got %+v", g)
+		}
+	}
+
+	if _, err := gw.runSandboxedTool(context.Background(), "sess-child-rw", "run-child-rw", "claude", "fix bug", &clefpb.SendPromptRequest{ProjectId: "proj-ro"}); err == nil || !strings.Contains(err.Error(), "captured prepare spec") {
+		t.Fatalf("expected captured prepare error for child thread, got %v", err)
+	}
+	if driver.spec.ReadOnlyWorkDir {
+		t.Fatalf("expected ReadOnlyWorkDir=false for child thread")
+	}
+	foundRW := false
+	for _, g := range driver.spec.Grants {
+		if g.Path == repoDir && g.Access == sandbox.AccessReadWrite {
+			foundRW = true
+		}
+	}
+	if !foundRW {
+		t.Fatalf("expected child thread to keep AccessReadWrite grant for %q, got %+v", repoDir, driver.spec.Grants)
+	}
+}
