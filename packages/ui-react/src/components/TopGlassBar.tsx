@@ -24,7 +24,7 @@ export function TopGlassBar() {
     <header
       data-tauri-drag-region
       data-sidebar-open={String(sidebarOpenDesktop)}
-      className="solir-macos-topbar-safe solir-macos-drag-strip sticky top-0 z-30 flex h-11 shrink-0 select-none items-center justify-between gap-2 px-3 sm:px-3.5"
+      className="solir-macos-topbar-safe solir-macos-drag-strip sticky top-0 z-30 flex h-14 shrink-0 select-none items-center justify-between gap-2 px-3 sm:px-3.5"
     >
       <div className="flex min-w-0 shrink items-center gap-1.5">
         <Button
@@ -40,15 +40,14 @@ export function TopGlassBar() {
         {!sidebarOpenDesktop && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
+              <button
+                type="button"
                 aria-label={tNat("native:toolbar.expandSidebar")}
-                className="hidden shrink-0 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground lg:inline-flex"
+                className="hidden size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground/60 transition-colors hover:bg-foreground/[0.06] hover:text-foreground lg:inline-flex"
                 onClick={() => void dispatch({ kind: "ui.toggleSidebar" })}
               >
-                <PanelLeft className="size-3.5" />
-              </Button>
+                <PanelLeft className="size-[15px]" strokeWidth={1.65} />
+              </button>
             </TooltipTrigger>
             <TooltipContent>{tNat("native:toolbar.expandSidebar")}</TooltipContent>
           </Tooltip>

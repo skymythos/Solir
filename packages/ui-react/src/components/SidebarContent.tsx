@@ -121,7 +121,7 @@ function SidebarTopHeader({
       {!inMobileSheet && (
         <div
           data-tauri-drag-region
-          className="solir-macos-sidebar-drag-strip solir-macos-drag-strip hidden h-9 shrink-0 select-none items-center pl-[78px] pr-2.5"
+          className="solir-macos-sidebar-drag-strip solir-macos-drag-strip hidden h-9 shrink-0 select-none items-center justify-end pr-3.5"
         >
           <button
             type="button"
