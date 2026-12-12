@@ -122,6 +122,8 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
     selectedModel: state.selectedModel,
     selectedEffort: state.selectedEffort,
     contextUsage: deriveSessionContextUsage(state),
+    composerDraftSeed: state.composerDraftSeed,
+    composerDraftNonce: state.composerDraftNonce,
     composerAttachments: [...state.composerAttachments],
     composerMountedSkills: [...state.composerMountedSkills],
     composerMountedMcps: [...state.composerMountedMcps],
@@ -133,7 +135,11 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
     workbenchTab: state.workbenchTab,
     sideChatOpen: state.sideChatOpen,
     activeApprovalModalId: state.activeApprovalModalId,
-    hasWebModalOpen: state.spotlightOpen || state.newProjectDialogOpen,
+    hasWebModalOpen:
+      state.spotlightOpen ||
+      state.newProjectDialogOpen ||
+      state.employeeEditorOpen ||
+      state.automationEditorOpen,
     isStreaming: state.isStreaming,
     ...buildAdeProjection(state),
     sessions: state.sessions

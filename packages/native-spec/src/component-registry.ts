@@ -42,6 +42,8 @@ export interface HostShellProjection {
     readonly contextWindow: number;
     readonly source: "reported" | "estimated";
   };
+  readonly composerDraftSeed?: string;
+  readonly composerDraftNonce?: number;
   readonly composerAttachments?: readonly string[];
   readonly composerMountedSkills?: readonly string[];
   readonly composerMountedMcps?: readonly string[];

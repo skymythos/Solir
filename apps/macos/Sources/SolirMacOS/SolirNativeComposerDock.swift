@@ -416,6 +416,12 @@ struct SolirNativeComposerDock: View {
         }
     }
 
+    private func applyPendingDraftSeed() {
+        guard let seed = registry.consumePendingDraftSeed() else { return }
+        draft = seed
+        slashDismissedForDraft = nil
+    }
+
     private func submitPrompt() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !registry.projection.isStreaming else { return }
@@ -628,6 +634,12 @@ struct SolirNativeComposerDock: View {
                     if newDraft.isEmpty {
                         slashDismissedForDraft = nil
                     }
+                }
+                .onAppear {
+                    applyPendingDraftSeed()
+                }
+                .onChange(of: registry.projection.composerDraftNonce) { _, _ in
+                    applyPendingDraftSeed()
                 }
 
                 HStack(spacing: 8) {

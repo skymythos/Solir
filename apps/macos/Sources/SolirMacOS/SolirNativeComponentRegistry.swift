@@ -182,6 +182,8 @@ struct SolirHostProjection: Codable, Equatable, Sendable {
     var selectedModel: String = ""
     var selectedEffort: String = ""
     var contextUsage: SolirContextUsageProjection? = nil
+    var composerDraftSeed: String? = nil
+    var composerDraftNonce: Int? = nil
     var composerAttachments: [String] = []
     var composerMountedSkills: [String] = []
     var composerMountedMcps: [String] = []
@@ -290,6 +292,7 @@ final class SolirNativeComponentRegistry {
     var i18n = SolirI18nStore()
     var inlineSlots: [String: InlineNativeSlotState] = [:]
     weak var webView: WKWebView?
+    private var lastConsumedDraftNonce: Int = 0
 
     init() {
         register("solir.sidebar")
@@ -351,6 +354,14 @@ final class SolirNativeComponentRegistry {
               let json = String(data: data, encoding: .utf8) else { return }
         let js = "if (window.solirDispatchIntent) { void window.solirDispatchIntent(\(json)); }"
         webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    func consumePendingDraftSeed() -> String? {
+        guard let nonce = projection.composerDraftNonce, nonce > lastConsumedDraftNonce else {
+            return nil
+        }
+        lastConsumedDraftNonce = nonce
+        return projection.composerDraftSeed
     }
 
     func applyNativeAppearance(for pref: SolirColorScheme) {
