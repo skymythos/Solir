@@ -3,7 +3,11 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ThreadDiffSummaryPill, ThreadStatusBadge } from "./ThreadStatusBadge";
-import { formatCompactTime, type EnrichedThreadItem } from "./threadOverviewModel";
+import {
+  formatCompactTime,
+  formatThreadRuntimeBadge,
+  type EnrichedThreadItem,
+} from "./threadOverviewModel";
 
 function groupedRowClass(selected: boolean): string {
   if (selected) {
@@ -131,7 +135,7 @@ export function GroupedThreadRow({
               {resolveGroupedSubLabel(item, t("projectOverview.modeDirect"))}
             </span>
             <span>·</span>
-            <span>{sess.cli}</span>
+            <span>{formatThreadRuntimeBadge(sess.cli, sess.model)}</span>
             {(item.hasChanges || item.isWorktree) && (
               <>
                 <span>·</span>

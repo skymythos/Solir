@@ -281,6 +281,8 @@ func (g *Gateway) createSessionInternal(ctx context.Context, in *clefpb.CreateSe
 		SandboxProfileId: fallbackStr(in.GetSandboxProfileId(), "default"),
 		ParentSessionId:  parentID,
 		ToolId:           toolID,
+		Model:            strings.TrimSpace(in.GetModel()),
+		Effort:           strings.TrimSpace(in.GetEffort()),
 		PermissionMode:   g.currentPermissionMode(),
 		UpdatedAt:        time.Now().UTC().Format(time.RFC3339),
 	}
@@ -490,6 +492,8 @@ func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.Rp
 		SandboxProfileId: orig.GetSandboxProfileId(),
 		ParentSessionId:  orig.GetId(),
 		ToolId:           orig.GetToolId(),
+		Model:            orig.GetModel(),
+		Effort:           orig.GetEffort(),
 		PermissionMode:   orig.GetPermissionMode(),
 		UpdatedAt:        time.Now().UTC().Format(time.RFC3339),
 	}
@@ -579,6 +583,7 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	toolID := fallbackStr(in.GetToolId(), "claude")
 	g.ensureSessionMetaExists(sid, in.GetProjectId(), toolID, prompt)
 	g.setSessionRunPreference(sid, toolID, in.GetModel(), in.GetEffort())
+	g.syncSessionRuntimeSelection(sid, toolID, in.GetModel(), in.GetEffort())
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 
 	var userSeq int64
@@ -1497,47 +1502,86 @@ func (g *Gateway) resolveToolBinary(toolID string) string {
 	return ""
 }
 
+func (g *Gateway) syncSessionRuntimeSelection(sid, toolID, model, effort string) {
+	trimmedSID := strings.TrimSpace(sid)
+	if trimmedSID == "" {
+		return
+	}
+	trimmedTool := strings.TrimSpace(toolID)
+	trimmedModel := strings.TrimSpace(model)
+	trimmedEffort := strings.TrimSpace(effort)
+
+	var updated *clefpb.Session
+	g.stateMu.Lock()
+	if sess := g.sessionsMeta[trimmedSID]; sess != nil {
+		nextTool := sess.GetToolId()
+		if trimmedTool != "" {
+			nextTool = trimmedTool
+		}
+		if nextTool != sess.GetToolId() || trimmedModel != sess.GetModel() || trimmedEffort != sess.GetEffort() {
+			updated = proto.Clone(sess).(*clefpb.Session)
+			updated.ToolId = nextTool
+			updated.Model = trimmedModel
+			updated.Effort = trimmedEffort
+			updated.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+			g.sessionsMeta[trimmedSID] = updated
+		}
+	}
+	g.stateMu.Unlock()
+	if updated == nil {
+		return
+	}
+	g.savePersistedState()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, trimmedSID, updated)
+}
+
+func buildCodexPromptArgs(prompt, model, effort string) []string {
+	args := []string{"exec", "--skip-git-repo-check", "--json"}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if effort != "" {
+		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", effort))
+	}
+	return append(args, prompt)
+}
+
+func appendModelAndPrompt(args []string, model, prompt string) []string {
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	return append(args, "-p", prompt)
+}
+
+func buildAgyPromptArgs(prompt, model, effort string, attachments []string) []string {
+	args := []string{"--output-format", "json"}
+	wireModel, wireEffort := tools.ResolveAgyModelVariant(model, effort)
+	if wireModel != "" {
+		args = append(args, "--model", wireModel)
+	}
+	if wireEffort != "" {
+		args = append(args, "--effort", wireEffort)
+	}
+	args = appendAgyAttachmentDirs(args, attachments)
+	return append(args, "-p", prompt)
+}
+
 func buildToolPromptArgs(toolID, prompt, model, effort string, attachments []string) []string {
-	cli := strings.ToLower(strings.TrimSpace(toolID))
-	var args []string
-	switch cli {
+	switch strings.ToLower(strings.TrimSpace(toolID)) {
 	case "codex":
-		args = []string{"exec", "--skip-git-repo-check", "--json"}
-		if model != "" {
-			args = append(args, "--model", model)
-		}
-		return append(args, prompt)
+		return buildCodexPromptArgs(prompt, model, effort)
 	case "claude":
-		args = []string{"--output-format", "json"}
-		if model != "" {
-			args = append(args, "--model", model)
-		}
+		args := []string{"--output-format", "json"}
 		if effort != "" {
 			args = append(args, "--effort", effort)
 		}
-		return append(args, "-p", prompt)
+		return appendModelAndPrompt(args, model, prompt)
 	case "agy":
-		args = []string{"--output-format", "json"}
-		wireModel, wireEffort := tools.ResolveAgyModelVariant(model, effort)
-		if wireModel != "" {
-			args = append(args, "--model", wireModel)
-		}
-		if wireEffort != "" {
-			args = append(args, "--effort", wireEffort)
-		}
-		args = appendAgyAttachmentDirs(args, attachments)
-		return append(args, "-p", prompt)
-	case "gemini":
-		args = []string{"--output-format", "json"}
-		if model != "" {
-			args = append(args, "--model", model)
-		}
-		return append(args, "-p", prompt)
+		return buildAgyPromptArgs(prompt, model, effort, attachments)
+	case "gemini", "qwen":
+		return appendModelAndPrompt([]string{"--output-format", "json"}, model, prompt)
 	default:
-		if model != "" {
-			args = append(args, "--model", model)
-		}
-		return append(args, "-p", prompt)
+		return appendModelAndPrompt(nil, model, prompt)
 	}
 }
 

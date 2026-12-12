@@ -76,21 +76,33 @@ type SessionHandlers = Pick<
   | "project.clearSelectedArtifact"
 >;
 
+function resolveFallbackCliId(
+  clis: ParsedBootstrapState["clis"],
+  currentCli: string
+): string | undefined {
+  if (clis.some((c) => c.id === currentCli)) return currentCli;
+  return clis[0]?.id;
+}
+
 function resolveBootstrapCliPatch(
   parsed: ParsedBootstrapState,
-  current: StaveState
+  current: StaveState,
+  nextSessionId: string
 ): Partial<CliSelectionPatch> {
+  const activeSess = parsed.sessions.find((s) => s.id === nextSessionId);
+  if (activeSess?.cli) {
+    return (
+      resolveCliSelection(parsed.clis, activeSess.cli, activeSess.model, activeSess.effort) ?? {}
+    );
+  }
   const activeProject = parsed.projects.find((p) => p.id === current.activeProjectId);
   if (activeProject?.coordinatorCli) {
     return resolveCliSelection(parsed.clis, activeProject.coordinatorCli) ?? {};
   }
   if (parsed.clis.length === 0) return {};
-  const hasCurrent = parsed.clis.some((c) => c.id === current.selectedCli);
-  let targetCli = parsed.clis[0]?.id;
-  if (hasCurrent) {
-    targetCli = current.selectedCli;
-  }
-  return resolveCliSelection(parsed.clis, targetCli) ?? {};
+  return (
+    resolveCliSelection(parsed.clis, resolveFallbackCliId(parsed.clis, current.selectedCli)) ?? {}
+  );
 }
 
 async function runBootstrap(ctx: ControllerContext): Promise<void> {
@@ -103,8 +115,8 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
     });
     const parsed = parseBootstrapState(boot);
     const current = ctx.store.getState();
-    const cliPatch = resolveBootstrapCliPatch(parsed, current);
     const nextSessionId = resolveActiveSessionId(parsed.sessions, current.activeSessionId);
+    const cliPatch = resolveBootstrapCliPatch(parsed, current, nextSessionId);
     const activeSess = parsed.sessions.find((s) => s.id === nextSessionId);
     const nextProjectId = activeSess?.projectId ?? current.activeProjectId;
     ctx.store.setState({

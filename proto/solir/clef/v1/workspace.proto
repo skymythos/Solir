@@ -56,6 +56,8 @@ message SessionThread {
   string error = 16;
   int32 exit_code = 17;
   string updated_at = 18;
+  string model = 19;
+  string effort = 20;
 }
 
 message ListThreadsRequest {

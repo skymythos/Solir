@@ -38,6 +38,8 @@ type persistedSessionRecord struct {
 	SandboxProfileID string `json:"sandboxProfileId,omitempty"`
 	ParentSessionID  string `json:"parentSessionId,omitempty"`
 	ToolID           string `json:"toolId"`
+	Model            string `json:"model,omitempty"`
+	Effort           string `json:"effort,omitempty"`
 	PermissionMode   int32  `json:"permissionMode"`
 	Epoch            int64  `json:"epoch,omitempty"`
 	LastSeq          int64  `json:"lastSeq,omitempty"`
@@ -207,6 +209,8 @@ func (g *Gateway) restoreSessionsLocked(items []persistedSessionRecord) {
 			SandboxProfileId: fallbackStr(s.SandboxProfileID, "default"),
 			ParentSessionId:  s.ParentSessionID,
 			ToolId:           fallbackStr(s.ToolID, "claude"),
+			Model:            s.Model,
+			Effort:           s.Effort,
 			PermissionMode:   clefpb.PermissionMode(s.PermissionMode),
 			Epoch:            s.Epoch,
 			LastSeq:          s.LastSeq,
@@ -467,6 +471,8 @@ func (g *Gateway) snapshotSessionsLocked() []persistedSessionRecord {
 			SandboxProfileID: s.GetSandboxProfileId(),
 			ParentSessionID:  s.GetParentSessionId(),
 			ToolID:           s.GetToolId(),
+			Model:            s.GetModel(),
+			Effort:           s.GetEffort(),
 			PermissionMode:   int32(s.GetPermissionMode()),
 			Epoch:            s.GetEpoch(),
 			LastSeq:          s.GetLastSeq(),

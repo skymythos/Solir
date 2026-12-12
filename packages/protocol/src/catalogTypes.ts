@@ -52,6 +52,8 @@ export interface SessionThreadSummary {
   readonly id: string;
   readonly title: string;
   readonly cli: string;
+  readonly model?: string;
+  readonly effort?: string;
   readonly employeeName?: string;
   readonly worktreePath?: string;
   readonly worktreeMode?: string;

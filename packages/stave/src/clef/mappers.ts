@@ -174,6 +174,8 @@ export function mapSession(pb: Session): SessionSummary {
     sandboxProfileId: pb.sandboxProfileId || undefined,
     parentSessionId: pb.parentSessionId || undefined,
     cli: pb.toolId || "claude",
+    model: pb.model || undefined,
+    effort: pb.effort || undefined,
     permissionMode: mapPermissionMode(pb.permissionMode),
     epoch: Number(pb.epoch),
     lastSeq: Number(pb.lastSeq),

@@ -76,6 +76,8 @@ message Session {
   bool archived = 16;
   string base_commit = 17;
   string worktree_mode = 18;
+  string model = 19;
+  string effort = 20;
 }
 
 message CreateSessionRequest {
@@ -86,6 +88,8 @@ message CreateSessionRequest {
   string sandbox_profile_id = 5;
   string parent_session_id = 6;
   bool use_worktree = 7;
+  string model = 8;
+  string effort = 9;
 }
 
 message DeleteSessionRequest {

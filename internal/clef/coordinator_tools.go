@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,6 +23,9 @@ type threadCompletionSummary struct {
 	ThreadID          string   `json:"thread_id"`
 	WaveID            string   `json:"wave_id,omitempty"`
 	Title             string   `json:"title"`
+	CLI               string   `json:"cli,omitempty"`
+	Model             string   `json:"model,omitempty"`
+	Effort            string   `json:"effort,omitempty"`
 	Branch            string   `json:"branch"`
 	Status            string   `json:"status"`
 	DiffSummary       string   `json:"diff_summary"`
@@ -35,10 +39,24 @@ type dispatchThreadInput struct {
 	Title       string `json:"title"`
 	Prompt      string `json:"prompt"`
 	CLI         string `json:"cli"`
+	Model       string `json:"model"`
+	Effort      string `json:"effort"`
 	UseWorktree *bool  `json:"use_worktree"`
 	Wait        *bool  `json:"wait"`
 	WakePolicy  string `json:"wake_policy"`
 	WaveID      string `json:"wave_id"`
+}
+
+type parsedDispatchThread struct {
+	title                string
+	prompt               string
+	cli                  string
+	model                string
+	effort               string
+	useWorktreeRequested bool
+	wait                 bool
+	wakePolicy           string
+	waveID               string
 }
 
 func coordinatorToolsList() []piruntime.ToolDef {
@@ -46,14 +64,16 @@ func coordinatorToolsList() []piruntime.ToolDef {
 		{
 			Name:        "project_dispatch_thread",
 			Label:       "Dispatch Thread Session",
-			Description: "Create a child thread session under this project and launch a background task asynchronously (non-blocking by default). Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands/tests, or needs isolated Git branch changes. When dispatched thread(s) complete, Solir automatically wakes the Main Coordinator with their status, diff summary, artifacts, and output summary. Do not sleep or poll.",
+			Description: "Create a child thread session under this project and launch a background task asynchronously (non-blocking by default). Child threads do NOT need to use the main chat's CLI or model: adaptively choose cli, model, and effort based on task complexity and capabilities across installed CLIs (claude, codex, qwen, agy, gemini, etc.). Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands/tests, or needs isolated Git branch changes. When dispatched thread(s) complete, Solir automatically wakes the Main Coordinator with their status, diff summary, artifacts, and output summary. Do not sleep or poll.",
 			Parameters: map[string]any{
 				"type":     "object",
 				"required": []string{"prompt"},
 				"properties": map[string]any{
 					"title":        map[string]any{"type": "string", "description": "Short descriptive title for the thread"},
 					"prompt":       map[string]any{"type": "string", "description": "Task prompt to execute inside the thread"},
-					"cli":          map[string]any{"type": "string", "description": "Optional CLI id (claude, codex, gemini, agy)"},
+					"cli":          map[string]any{"type": "string", "description": "Optional target CLI id (claude, codex, qwen, agy, gemini, opencode, grok, pi, or auto/omit to infer from model or inherit main chat)"},
+					"model":        map[string]any{"type": "string", "description": "Optional model id for the target CLI (omit or auto to use the target CLI default model, or inherit when using the same CLI as main chat)"},
+					"effort":       map[string]any{"type": "string", "description": "Optional reasoning effort level supported by the target CLI/model (e.g. low, medium, high, xhigh, max)"},
 					"use_worktree": map[string]any{"type": "boolean", "description": "Create an isolated Git worktree branch (default false). Keep false for read-only analysis/review/research; set true ONLY when the task edits code or mutates repository files."},
 					"wait":         map[string]any{"type": "boolean", "description": "Wait synchronously for thread completion before returning (default false; keep false so the coordinator responds immediately and is woken asynchronously on completion)"},
 					"wake_policy":  map[string]any{"type": "string", "enum": []string{"all_done", "failure_or_all_done", "each_done"}, "description": "Async wakeup policy when wait=false (default all_done; use each_done to wake per thread or failure_or_all_done for fast failure escalation)"},
@@ -333,43 +353,202 @@ func (g *Gateway) executeThreadCoordinatorTool(
 	}
 }
 
-func (g *Gateway) resolveDispatchCLI(projectID, parentSessionID, requestedCLI string) (string, *clefpb.Project) {
-	cli := strings.TrimSpace(requestedCLI)
-	if cli == "" {
-		cli = g.sessionRunPreference(parentSessionID).ToolID
+func normalizeOptionalDispatchField(raw string, lower bool) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.EqualFold(trimmed, "auto") || strings.EqualFold(trimmed, "default") {
+		return ""
 	}
-	if cli == "" {
-		if parent := g.sessionSnapshot(parentSessionID); parent != nil {
-			cli = parent.GetToolId()
-		}
+	if lower {
+		return strings.ToLower(trimmed)
 	}
-	proj := g.projectSnapshot(projectID)
-	if cli == "" && proj != nil {
-		cli = proj.GetCoordinatorTool()
-	}
-	return fallbackStr(cli, "claude"), proj
+	return trimmed
 }
 
-func (g *Gateway) resolveDispatchDefaults(projectID, parentSessionID string, in dispatchThreadInput) (title, prompt, cli string, useWorktree, wait bool, err error) {
-	prompt = strings.TrimSpace(in.Prompt)
-	if prompt == "" {
-		return "", "", "", false, false, fmt.Errorf("prompt is required")
+func parseDispatchThreadInput(rawInput json.RawMessage) (parsedDispatchThread, error) {
+	var in dispatchThreadInput
+	if err := json.Unmarshal(rawInput, &in); err != nil {
+		return parsedDispatchThread{}, fmt.Errorf("invalid dispatch input: %w", err)
 	}
-	title = strings.TrimSpace(in.Title)
+	prompt := strings.TrimSpace(in.Prompt)
+	if prompt == "" {
+		return parsedDispatchThread{}, errors.New("prompt is required")
+	}
+	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = "Thread Task"
 	}
-	cli, proj := g.resolveDispatchCLI(projectID, parentSessionID, in.CLI)
+	cli := strings.ToLower(strings.TrimSpace(in.CLI))
+	if cli == "auto" {
+		cli = ""
+	}
+	return parsedDispatchThread{
+		title:                title,
+		prompt:               prompt,
+		cli:                  cli,
+		model:                normalizeOptionalDispatchField(in.Model, false),
+		effort:               normalizeOptionalDispatchField(in.Effort, true),
+		useWorktreeRequested: in.UseWorktree != nil && *in.UseWorktree,
+		wait:                 in.Wait != nil && *in.Wait,
+		wakePolicy:           strings.TrimSpace(in.WakePolicy),
+		waveID:               strings.TrimSpace(in.WaveID),
+	}, nil
+}
 
-	useWorktree = false
-	if in.UseWorktree != nil && *in.UseWorktree && proj != nil && proj.GetIsGitRepo() {
-		useWorktree = true
+func (g *Gateway) runtimeCLIs() []*clefpb.CliRuntimeInfo {
+	rawTools, _ := g.snapshotBootstrapTools()
+	return g.buildBootstrapCLIs(rawTools)
+}
+
+func findCLIRuntimeInfo(clis []*clefpb.CliRuntimeInfo, cliID string) *clefpb.CliRuntimeInfo {
+	for _, c := range clis {
+		if strings.EqualFold(c.GetId(), cliID) {
+			return c
+		}
 	}
-	wait = false
-	if in.Wait != nil {
-		wait = *in.Wait
+	return nil
+}
+
+func cliSupportsModel(c *clefpb.CliRuntimeInfo, model string) bool {
+	if c == nil || model == "" {
+		return false
 	}
-	return title, prompt, cli, useWorktree, wait, nil
+	if strings.EqualFold(c.GetDefaultModel(), model) {
+		return true
+	}
+	for _, candidate := range c.GetModels() {
+		if strings.EqualFold(candidate, model) {
+			return true
+		}
+	}
+	return false
+}
+
+func inferCLIForModel(clis []*clefpb.CliRuntimeInfo, parentCLI, model string) string {
+	if parentInfo := findCLIRuntimeInfo(clis, parentCLI); cliSupportsModel(parentInfo, model) {
+		return parentCLI
+	}
+	for _, c := range clis {
+		if c.GetFound() && c.GetEnabled() && cliSupportsModel(c, model) {
+			return c.GetId()
+		}
+	}
+	for _, c := range clis {
+		if cliSupportsModel(c, model) {
+			return c.GetId()
+		}
+	}
+	return parentCLI
+}
+
+func sanitizeEffortForCLI(info *clefpb.CliRuntimeInfo, model, effort string) string {
+	if effort == "" || info == nil {
+		return effort
+	}
+	activeModel := fallbackStr(model, info.GetDefaultModel())
+	if lvlList, ok := info.GetModelEffortLevels()[activeModel]; ok {
+		if slices.Contains(lvlList.GetLevels(), effort) {
+			return effort
+		}
+		return ""
+	}
+	if len(info.GetEffortLevels()) > 0 && !slices.Contains(info.GetEffortLevels(), effort) {
+		return ""
+	}
+	return effort
+}
+
+func (g *Gateway) validateRequestedDispatchCLI(clis []*clefpb.CliRuntimeInfo, cli string) error {
+	if g.toolExecHook != nil {
+		return nil
+	}
+	var installedIDs []string
+	targetInstalled := false
+	for _, c := range clis {
+		if !c.GetFound() || !c.GetEnabled() {
+			continue
+		}
+		installedIDs = append(installedIDs, c.GetId())
+		if strings.EqualFold(c.GetId(), cli) {
+			targetInstalled = true
+		}
+	}
+	if len(installedIDs) == 0 || targetInstalled || g.resolveToolBinary(cli) != "" {
+		return nil
+	}
+	return fmt.Errorf("CLI %q is not installed; available CLIs: %s", cli, strings.Join(installedIDs, ", "))
+}
+
+func (g *Gateway) resolveParentDispatchContext(projectID, parentSessionID string) (parentCLI, parentModel, parentEffort string, proj *clefpb.Project) {
+	parentPref := g.sessionRunPreference(parentSessionID)
+	parentSess := g.sessionSnapshot(parentSessionID)
+	proj = g.projectSnapshot(projectID)
+
+	parentCLI = strings.ToLower(strings.TrimSpace(parentPref.ToolID))
+	if parentCLI == "" && parentSess != nil {
+		parentCLI = strings.ToLower(strings.TrimSpace(parentSess.GetToolId()))
+	}
+	if parentCLI == "" && proj != nil {
+		parentCLI = strings.ToLower(strings.TrimSpace(proj.GetCoordinatorTool()))
+	}
+	parentCLI = fallbackStr(parentCLI, "claude")
+
+	parentModel = strings.TrimSpace(parentPref.Model)
+	if parentModel == "" && parentSess != nil {
+		parentModel = strings.TrimSpace(parentSess.GetModel())
+	}
+	parentEffort = strings.ToLower(strings.TrimSpace(parentPref.Effort))
+	if parentEffort == "" && parentSess != nil {
+		parentEffort = strings.ToLower(strings.TrimSpace(parentSess.GetEffort()))
+	}
+	return parentCLI, parentModel, parentEffort, proj
+}
+
+func resolveChildModelAndEffort(
+	targetInfo *clefpb.CliRuntimeInfo,
+	sameCLI bool,
+	parentModel, parentEffort, requestedModel, requestedEffort string,
+) (string, string) {
+	if requestedModel != "" {
+		if requestedEffort != "" {
+			return requestedModel, sanitizeEffortForCLI(targetInfo, requestedModel, requestedEffort)
+		}
+		if sameCLI && strings.EqualFold(requestedModel, parentModel) {
+			return requestedModel, sanitizeEffortForCLI(targetInfo, requestedModel, parentEffort)
+		}
+		return requestedModel, ""
+	}
+	if !sameCLI {
+		return "", sanitizeEffortForCLI(targetInfo, "", requestedEffort)
+	}
+	if requestedEffort != "" {
+		return parentModel, sanitizeEffortForCLI(targetInfo, parentModel, requestedEffort)
+	}
+	return parentModel, parentEffort
+}
+
+func (g *Gateway) resolveDispatchTarget(
+	projectID, parentSessionID string,
+	parsed parsedDispatchThread,
+) (cli, model, effort string, proj *clefpb.Project, err error) {
+	parentCLI, parentModel, parentEffort, proj := g.resolveParentDispatchContext(projectID, parentSessionID)
+	clis := g.runtimeCLIs()
+
+	cli = parsed.cli
+	switch {
+	case cli != "":
+		if err := g.validateRequestedDispatchCLI(clis, cli); err != nil {
+			return "", "", "", nil, err
+		}
+	case parsed.model != "":
+		cli = inferCLIForModel(clis, parentCLI, parsed.model)
+	default:
+		cli = parentCLI
+	}
+
+	targetInfo := findCLIRuntimeInfo(clis, cli)
+	sameCLI := strings.EqualFold(cli, parentCLI)
+	model, effort = resolveChildModelAndEffort(targetInfo, sameCLI, parentModel, parentEffort, parsed.model, parsed.effort)
+	return cli, model, effort, proj, nil
 }
 
 func (g *Gateway) recordDispatchedUserPrompt(childID, runID, cli, prompt string) {
@@ -395,48 +574,44 @@ func (g *Gateway) coordDispatchThread(
 	projectID, parentSessionID string,
 	rawInput json.RawMessage,
 ) (piruntime.ToolResult, error) {
-	var in dispatchThreadInput
-	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, fmt.Errorf("invalid dispatch input: %w", err)
-	}
-	title, prompt, cli, useWorktree, wait, err := g.resolveDispatchDefaults(projectID, parentSessionID, in)
+	parsed, err := parseDispatchThreadInput(rawInput)
 	if err != nil {
 		return piruntime.ToolResult{}, err
 	}
-	if !wait {
-		if capErr := g.validateWaveDispatchCapacity(parentSessionID, in.WaveID, in.WakePolicy); capErr != nil {
+	cli, childModel, childEffort, proj, err := g.resolveDispatchTarget(projectID, parentSessionID, parsed)
+	if err != nil {
+		return piruntime.ToolResult{}, err
+	}
+	useWorktree := parsed.useWorktreeRequested && proj != nil && proj.GetIsGitRepo()
+	if !parsed.wait {
+		if capErr := g.validateWaveDispatchCapacity(parentSessionID, parsed.waveID, parsed.wakePolicy); capErr != nil {
 			return piruntime.ToolResult{}, capErr
 		}
 	}
 	child, err := g.createSessionInternal(ctx, &clefpb.CreateSessionRequest{
-		Title: title, ProjectId: projectID, ParentSessionId: parentSessionID, ToolId: cli, UseWorktree: useWorktree,
+		Title: parsed.title, ProjectId: projectID, ParentSessionId: parentSessionID, ToolId: cli, Model: childModel, Effort: childEffort, UseWorktree: useWorktree,
 	})
 	if err != nil {
 		return piruntime.ToolResult{}, err
 	}
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
-	g.recordDispatchedUserPrompt(child.GetId(), runID, cli, prompt)
-	parentPref := g.sessionRunPreference(parentSessionID)
-	var childModel, childEffort string
-	if parentPref.ToolID == "" || strings.EqualFold(cli, parentPref.ToolID) {
-		childModel = parentPref.Model
-		childEffort = parentPref.Effort
-	}
+	g.recordDispatchedUserPrompt(child.GetId(), runID, cli, parsed.prompt)
+	g.setSessionRunPreference(child.GetId(), cli, childModel, childEffort)
 	sendReq := &clefpb.SendPromptRequest{
-		SessionId: child.GetId(), ProjectId: projectID, ToolId: cli, Prompt: prompt, Model: childModel, Effort: childEffort,
+		SessionId: child.GetId(), ProjectId: projectID, ToolId: cli, Prompt: parsed.prompt, Model: childModel, Effort: childEffort,
 	}
-	if !wait {
-		waveID := g.launchAsyncThreadTurn(projectID, parentSessionID, child, runID, cli, prompt, sendReq, in.WaveID, in.WakePolicy)
+	if !parsed.wait {
+		waveID := g.launchAsyncThreadTurn(projectID, parentSessionID, child, runID, cli, parsed.prompt, sendReq, parsed.waveID, parsed.wakePolicy)
 		return jsonCoordinatorResult(map[string]any{
-			"thread_id": child.GetId(), "wave_id": waveID, "title": child.GetTitle(), "branch": child.GetBranch(),
-			"worktree_path": child.GetWorktreePath(), "worktree_mode": child.GetWorktreeMode(),
+			"thread_id": child.GetId(), "wave_id": waveID, "title": child.GetTitle(), "cli": cli, "model": childModel, "effort": childEffort,
+			"branch": child.GetBranch(), "worktree_path": child.GetWorktreePath(), "worktree_mode": child.GetWorktreeMode(),
 			"status": "running", "async": true, "auto_wakeup": true,
 			"next_step": "Thread is running asynchronously in the background. Immediately tell the user which thread was dispatched using a clickable link [<title>](solir://thread/<thread_id>) with its running status (and branch if a worktree was created), then end your turn without sleeping or polling; Solir will automatically wake you with a completion summary when it finishes.",
 		})
 	}
 	g.setSessionRunStatus(child.GetId(), "running")
 	execErr := g.cfg.Loop.Submit(ctx, child.GetId(), func(runCtx context.Context) error {
-		return g.executeAgentTurn(runCtx, nil, child.GetId(), runID, cli, prompt, sendReq)
+		return g.executeAgentTurn(runCtx, nil, child.GetId(), runID, cli, parsed.prompt, sendReq)
 	})
 	summary := g.collectThreadSummary(ctx, child.GetId(), execErr)
 	return jsonCoordinatorResult(summary)
@@ -444,9 +619,12 @@ func (g *Gateway) coordDispatchThread(
 
 func (g *Gateway) collectThreadSummary(ctx context.Context, threadID string, execErr error) threadCompletionSummary {
 	latest := g.sessionSnapshot(threadID)
-	var title, branch, diffSummary string
+	var title, cli, model, effort, branch, diffSummary string
 	if latest != nil {
 		title = latest.GetTitle()
+		cli = latest.GetToolId()
+		model = latest.GetModel()
+		effort = latest.GetEffort()
 		branch = latest.GetBranch()
 		if wt := strings.TrimSpace(latest.GetWorktreePath()); wt != "" {
 			diffSummary, _ = projects.CollectWorktreeDiff(ctx, wt, latest.GetBaseCommit())
@@ -463,6 +641,9 @@ func (g *Gateway) collectThreadSummary(ctx context.Context, threadID string, exe
 	return threadCompletionSummary{
 		ThreadID:          threadID,
 		Title:             title,
+		CLI:               cli,
+		Model:             model,
+		Effort:            effort,
 		Branch:            branch,
 		Status:            g.sessionStatus(threadID),
 		DiffSummary:       diffSummary,
@@ -537,6 +718,8 @@ func (g *Gateway) coordListThreads(ctx context.Context, projectID string) (pirun
 		ID           string `json:"id"`
 		Title        string `json:"title"`
 		CLI          string `json:"cli"`
+		Model        string `json:"model,omitempty"`
+		Effort       string `json:"effort,omitempty"`
 		Branch       string `json:"branch"`
 		WorktreePath string `json:"worktree_path"`
 		WorktreeMode string `json:"worktree_mode"`
@@ -549,7 +732,7 @@ func (g *Gateway) coordListThreads(ctx context.Context, projectID string) (pirun
 	views := make([]threadView, 0, len(threads))
 	for _, th := range threads {
 		views = append(views, threadView{
-			ID: th.GetId(), Title: th.GetTitle(), CLI: th.GetCli(), Branch: th.GetBranch(),
+			ID: th.GetId(), Title: th.GetTitle(), CLI: th.GetCli(), Model: th.GetModel(), Effort: th.GetEffort(), Branch: th.GetBranch(),
 			WorktreePath: th.GetWorktreePath(), WorktreeMode: th.GetWorktreeMode(), Status: th.GetStatus(),
 			DiffSummary: th.GetDiffSummary(), DiffFiles: th.GetDiffFileCount(), Added: th.GetAdded(), Deleted: th.GetDeleted(),
 		})
@@ -577,6 +760,8 @@ func (g *Gateway) coordInspectThread(ctx context.Context, projectID string, rawI
 		"thread_id":     sess.GetId(),
 		"title":         sess.GetTitle(),
 		"cli":           sess.GetToolId(),
+		"model":         sess.GetModel(),
+		"effort":        sess.GetEffort(),
 		"branch":        sess.GetBranch(),
 		"worktree_path": sess.GetWorktreePath(),
 		"worktree_mode": sess.GetWorktreeMode(),

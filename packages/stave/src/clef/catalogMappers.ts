@@ -110,24 +110,31 @@ export function mapMcpServer(pb: PbMcpServerInfo): MCPServerInfo {
   };
 }
 
+function optionalString(v: string): string | undefined {
+  if (v) return v;
+  return undefined;
+}
+
 export function mapSessionThread(pb: PbSessionThread): SessionThreadSummary {
   return {
     id: pb.id,
     title: pb.title,
     cli: pb.cli,
-    employeeName: pb.employeeName || undefined,
-    worktreePath: pb.worktreePath || undefined,
-    worktreeMode: pb.worktreeMode || undefined,
+    model: optionalString(pb.model),
+    effort: optionalString(pb.effort),
+    employeeName: optionalString(pb.employeeName),
+    worktreePath: optionalString(pb.worktreePath),
+    worktreeMode: optionalString(pb.worktreeMode),
     branch: pb.branch,
     status: pb.status,
-    reviewState: pb.reviewState || undefined,
-    diffSummary: pb.diffSummary || undefined,
+    reviewState: optionalString(pb.reviewState),
+    diffSummary: optionalString(pb.diffSummary),
     diffFileCount: pb.diffFileCount,
     added: pb.added,
     deleted: pb.deleted,
-    prompt: pb.prompt || undefined,
-    output: pb.output || undefined,
-    error: pb.error || undefined,
+    prompt: optionalString(pb.prompt),
+    output: optionalString(pb.output),
+    error: optionalString(pb.error),
     exitCode: pb.exitCode,
     updatedAt: pb.updatedAt,
   };

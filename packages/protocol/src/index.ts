@@ -86,6 +86,8 @@ export interface SessionSummary {
   readonly sandboxProfileId?: string;
   readonly parentSessionId?: string;
   readonly cli: string;
+  readonly model?: string;
+  readonly effort?: string;
   readonly permissionMode: PermissionModeName;
   readonly epoch: number;
   readonly lastSeq: number;

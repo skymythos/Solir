@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { cn } from "../lib/utils";
+import { formatThreadRuntimeBadge } from "./workspace/threadOverviewModel";
 
 const DOT_TONES: Record<string, string> = {
   running: "bg-[var(--ok)]",
@@ -151,6 +152,7 @@ export function ThreadsFooterSection({
             <button
               key={th.id}
               type="button"
+              title={formatThreadRuntimeBadge(th.cli, th.model, th.effort)}
               onClick={() => onOpenThread(th)}
               className="flex h-7.5 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 text-left text-xs text-foreground transition-colors hover:bg-secondary/75"
             >

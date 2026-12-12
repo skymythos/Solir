@@ -102,4 +102,23 @@ func TestParseCLIOutputAndUsage(t *testing.T) {
 	if plain.Text != "Plain response text" || plain.Usage != nil {
 		t.Fatalf("expected plain text fallback, got %+v", plain)
 	}
+
+	qwenGeminiRaw := `{
+		"response": "Qwen analyzed module.",
+		"stats": {"models": {"qwen3-coder-plus": {"tokens": {"prompt": 4000, "cached": 1000, "candidates": 300, "total": 4300}}}}
+	}`
+	qg := parseCLIOutputAndUsage("qwen", "qwen3-coder-plus", qwenGeminiRaw)
+	if qg.Text != "Qwen analyzed module." || qg.Usage == nil || qg.Usage.TotalTokens != 4300 || qg.Usage.ContextWindow != 262144 {
+		t.Fatalf("unexpected qwen gemini-style parse: %+v", qg)
+	}
+
+	qwenClaudeRaw := `{
+		"type": "result",
+		"result": "Qwen claude-style done.",
+		"usage": {"input_tokens": 1200, "output_tokens": 250, "total_tokens": 1450}
+	}`
+	qc := parseCLIOutputAndUsage("qwen", "qwen3-coder-flash", qwenClaudeRaw)
+	if qc.Text != "Qwen claude-style done." || qc.Usage == nil || qc.Usage.TotalTokens != 1450 || qc.Usage.ContextWindow != 262144 {
+		t.Fatalf("unexpected qwen claude-style parse: %+v", qc)
+	}
 }

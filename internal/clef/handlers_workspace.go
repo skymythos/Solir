@@ -494,6 +494,8 @@ func (g *Gateway) buildSessionThreadSummary(ctx context.Context, s *clefpb.Sessi
 		Id:            s.GetId(),
 		Title:         s.GetTitle(),
 		Cli:           s.GetToolId(),
+		Model:         s.GetModel(),
+		Effort:        s.GetEffort(),
 		WorktreePath:  s.GetWorktreePath(),
 		WorktreeMode:  mode,
 		Branch:        s.GetBranch(),

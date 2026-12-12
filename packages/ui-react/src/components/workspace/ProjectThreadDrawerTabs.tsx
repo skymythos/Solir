@@ -1,10 +1,65 @@
-import { ArrowUpRight, FolderGit2, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, FolderGit2, ShieldAlert, X } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ThreadDiffSummaryPill } from "./ThreadStatusBadge";
-import { formatCompactTime, type EnrichedThreadItem } from "./threadOverviewModel";
+import {
+  formatCompactTime,
+  formatThreadRuntimeBadge,
+  type EnrichedThreadItem,
+} from "./threadOverviewModel";
+
+export function DrawerNavControls({
+  index,
+  total,
+  onPrev,
+  onNext,
+  onClose,
+}: {
+  readonly index: number;
+  readonly total: number;
+  readonly onPrev: () => void;
+  readonly onNext: () => void;
+  readonly onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const positionLabel = `${index + 1} / ${total}`;
+  return (
+    <div className="flex items-center gap-1">
+      <span className="mr-1 font-mono text-[11px] text-muted-foreground">{positionLabel}</span>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={t("projectOverview.drawerPrevAria")}
+        disabled={total <= 1}
+        onClick={onPrev}
+        className="h-6 w-6 p-0"
+      >
+        <ChevronUp className="size-3.5" />
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={t("projectOverview.drawerNextAria")}
+        disabled={total <= 1}
+        onClick={onNext}
+        className="h-6 w-6 p-0"
+      >
+        <ChevronDown className="size-3.5" />
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={t("projectOverview.drawerCloseAria")}
+        onClick={onClose}
+        className="h-6 w-6 p-0"
+      >
+        <X className="size-3.5" />
+      </Button>
+    </div>
+  );
+}
 
 function MetadataRow({
   label,
@@ -87,7 +142,11 @@ export function DrawerOverviewTab({
               mono
             />
           )}
-          <MetadataRow label={t("projectOverview.drawerFieldCli")} value={sess.cli} mono />
+          <MetadataRow
+            label={t("projectOverview.drawerFieldCli")}
+            value={formatThreadRuntimeBadge(sess.cli, sess.model, sess.effort)}
+            mono
+          />
           <MetadataRow label={t("projectOverview.drawerFieldMode")} value={isolationLabel} />
           <MetadataRow
             label={t("projectOverview.drawerFieldUpdated")}

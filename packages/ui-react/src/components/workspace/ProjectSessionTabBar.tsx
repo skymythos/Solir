@@ -10,6 +10,7 @@ import {
   setProjectTasksOverviewOpen,
   useProjectViewSnapshot,
 } from "./projectViewMode";
+import { formatThreadRuntimeBadge } from "./threadOverviewModel";
 
 function projectTabToneClass(isActive: boolean): string {
   if (isActive) {
@@ -39,20 +40,25 @@ function ProjectThreadTabPill({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const runtimeLabel = formatThreadRuntimeBadge(thread.cli, thread.model, thread.effort);
   return (
     <div
       className={cn(
-        "inline-flex h-7 max-w-[200px] shrink-0 items-center gap-1 rounded-lg border px-2 text-xs transition-colors",
+        "inline-flex h-7 max-w-[240px] shrink-0 items-center gap-1 rounded-lg border px-2 text-xs transition-colors",
         projectTabToneClass(isActive)
       )}
     >
       <button
         type="button"
+        title={runtimeLabel}
         onClick={onSelect}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
       >
         <ThreadPillIcon worktreeMode={thread.worktreeMode} />
         <span className="truncate">{thread.title}</span>
+        {thread.cli && (
+          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{thread.cli}</span>
+        )}
         {isRunning && (
           <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
         )}

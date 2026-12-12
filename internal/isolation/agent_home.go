@@ -129,7 +129,7 @@ func applyCLIBindings(spec validatedRunSpec, out *PreparedRun) {
 			out.EnvOverlay["SOLIR_CODEX_MCP_CONFIG"] = out.MCPPath
 			appendCodexMCPFlags(spec.mcpServers, &out.CLIArgs)
 		}
-	case "agy", "gemini", "grok":
+	case "agy", "gemini", "grok", "qwen":
 		if out.MCPPath != "" {
 			out.EnvOverlay["SOLIR_MCP_CONFIG"] = out.MCPPath
 		}

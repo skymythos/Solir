@@ -440,6 +440,8 @@ type Session struct {
 	Archived         bool                   `protobuf:"varint,16,opt,name=archived,proto3" json:"archived,omitempty"`
 	BaseCommit       string                 `protobuf:"bytes,17,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
 	WorktreeMode     string                 `protobuf:"bytes,18,opt,name=worktree_mode,json=worktreeMode,proto3" json:"worktree_mode,omitempty"`
+	Model            string                 `protobuf:"bytes,19,opt,name=model,proto3" json:"model,omitempty"`
+	Effort           string                 `protobuf:"bytes,20,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -600,6 +602,20 @@ func (x *Session) GetWorktreeMode() string {
 	return ""
 }
 
+func (x *Session) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Session) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
 type CreateSessionRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Title            string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
@@ -609,6 +625,8 @@ type CreateSessionRequest struct {
 	SandboxProfileId string                 `protobuf:"bytes,5,opt,name=sandbox_profile_id,json=sandboxProfileId,proto3" json:"sandbox_profile_id,omitempty"`
 	ParentSessionId  string                 `protobuf:"bytes,6,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
 	UseWorktree      bool                   `protobuf:"varint,7,opt,name=use_worktree,json=useWorktree,proto3" json:"use_worktree,omitempty"`
+	Model            string                 `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
+	Effort           string                 `protobuf:"bytes,9,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -690,6 +708,20 @@ func (x *CreateSessionRequest) GetUseWorktree() bool {
 		return x.UseWorktree
 	}
 	return false
+}
+
+func (x *CreateSessionRequest) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *CreateSessionRequest) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
 }
 
 type DeleteSessionRequest struct {
@@ -1944,7 +1976,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04meta\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.StreamBlockMetaR\x04meta\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\tR\tcreatedAt\"\xee\x04\n" +
+	"created_at\x18\v \x01(\tR\tcreatedAt\"\x9c\x05\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -1968,7 +2000,9 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\barchived\x18\x10 \x01(\bR\barchived\x12\x1f\n" +
 	"\vbase_commit\x18\x11 \x01(\tR\n" +
 	"baseCommit\x12#\n" +
-	"\rworktree_mode\x18\x12 \x01(\tR\fworktreeMode\"\x8b\x02\n" +
+	"\rworktree_mode\x18\x12 \x01(\tR\fworktreeMode\x12\x14\n" +
+	"\x05model\x18\x13 \x01(\tR\x05model\x12\x16\n" +
+	"\x06effort\x18\x14 \x01(\tR\x06effort\"\xb9\x02\n" +
 	"\x14CreateSessionRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x1d\n" +
 	"\n" +
@@ -1977,7 +2011,9 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x10agent_profile_id\x18\x04 \x01(\tR\x0eagentProfileId\x12,\n" +
 	"\x12sandbox_profile_id\x18\x05 \x01(\tR\x10sandboxProfileId\x12*\n" +
 	"\x11parent_session_id\x18\x06 \x01(\tR\x0fparentSessionId\x12!\n" +
-	"\fuse_worktree\x18\a \x01(\bR\vuseWorktree\"5\n" +
+	"\fuse_worktree\x18\a \x01(\bR\vuseWorktree\x12\x14\n" +
+	"\x05model\x18\b \x01(\tR\x05model\x12\x16\n" +
+	"\x06effort\x18\t \x01(\tR\x06effort\"5\n" +
 	"\x14DeleteSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"V\n" +
