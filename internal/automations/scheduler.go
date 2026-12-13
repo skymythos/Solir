@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -599,8 +600,8 @@ func collectMatchingRuns(
 	limit int,
 ) []*clefpb.AutomationRunRecord {
 	out := make([]*clefpb.AutomationRunRecord, 0, len(runs))
-	for i := len(runs) - 1; i >= 0; i-- {
-		rec := runs[i]
+	for _, rec := range slices.Backward(runs) {
+
 		if automationID != "" && rec.GetAutomationId() != automationID {
 			continue
 		}

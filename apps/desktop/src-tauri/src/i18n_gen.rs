@@ -3,7 +3,7 @@
 
 pub const NATIVE_I18N_BUNDLED_SEQ: u64 = 1;
 pub const NATIVE_I18N_SCHEMA_HASH: &str = "240e452617e6bd94";
-pub const NATIVE_I18N_REVISION: &str = "11e978823062d1a9";
+pub const NATIVE_I18N_REVISION: &str = "192978ebd68e8254";
 pub const NATIVE_I18N_KEY_COUNT: usize = 189;
 
 #[repr(usize)]
@@ -202,9 +202,9 @@ pub enum SolirTextKey {
 
 pub const EN_US_TABLE: [&str; 189] = [
     "Solir",
-    "Automation",
+    "Automations",
     "Agents",
-    "Marketplace",
+    "Plugins",
     "Toggle Sidebar",
     "Open navigation drawer",
     "Expand sidebar",
@@ -396,7 +396,7 @@ pub const ZH_CN_TABLE: [&str; 189] = [
     "Solir",
     "自动化",
     "员工",
-    "市场",
+    "插件",
     "展开 / 收起侧栏",
     "打开导航抽屉",
     "展开侧栏",

@@ -90,6 +90,7 @@ export async function selectSession(
       isStreaming: Boolean(prev.streamingBySession[intent.sessionId]),
       ...cliPatch,
       activeTab: "chat",
+      activeDestination: "home",
       mobileDrawerOpen: false,
       unreadBySession: clearUnreadEntry(prev.unreadBySession, intent.sessionId),
       diffs: keepOrClearProjectItems(nextProjectId, prev.diffs),

@@ -4,6 +4,7 @@ struct SolirNativeSidebarView: View {
     @Bindable var registry: SolirNativeComponentRegistry
     @Binding var searchText: String
     let onCollapse: () -> Void
+    @State private var searchExpanded = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var sidebarTint: Color {
@@ -123,18 +124,20 @@ struct SolirNativeSidebarView: View {
             Spacer()
 
             Button {
-                registry.dispatchIntent([
-                    "kind": "session.create",
-                    "title": registry.i18n.t(.sidebarNewChat),
-                ])
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    if searchExpanded && !searchText.isEmpty {
+                        searchText = ""
+                    }
+                    searchExpanded.toggle()
+                }
             } label: {
-                Image(systemName: "square.and.pencil")
+                Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(searchToggleColor)
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .help(registry.i18n.t(.sidebarNewChat))
+            .help(registry.i18n.t(.sidebarSearchPlaceholder))
 
             Button(action: onCollapse) {
                 Image(systemName: "sidebar.leading")
@@ -151,64 +154,105 @@ struct SolirNativeSidebarView: View {
         .background(SolirTitlebarDragZoomRegion())
     }
 
+    private var searchToggleColor: Color {
+        if searchExpanded || !searchText.isEmpty {
+            return brandAccent
+        }
+        return Color.secondary
+    }
+
     private var sidebarHeaderActions: some View {
-        VStack(spacing: 7) {
-            Button {
+        VStack(spacing: 2) {
+            SolirSidebarDestinationRow(
+                icon: "plus",
+                title: registry.i18n.t(.sidebarNewChat),
+                isActive: false,
+                activeRowBg: activeRowBg,
+                brandAccent: brandAccent
+            ) {
                 registry.dispatchIntent([
                     "kind": "session.create",
                     "title": registry.i18n.t(.sidebarNewChat),
                 ])
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(brandAccent)
-                    Text(registry.i18n.t(.sidebarNewChat))
-                        .font(.system(size: 12.5, weight: .medium))
-                    Spacer()
+            }
+
+            SolirSidebarDestinationRow(
+                icon: "clock",
+                title: registry.i18n.t(.navAutomation),
+                isActive: registry.projection.activeTab == "automation",
+                activeRowBg: activeRowBg,
+                brandAccent: brandAccent
+            ) {
+                registry.dispatchIntent(["kind": "nav.setTab", "tab": "automation"])
+            }
+
+            SolirSidebarDestinationRow(
+                icon: "person.2",
+                title: registry.i18n.t(.navEmployees),
+                isActive: registry.projection.activeTab == "employees",
+                activeRowBg: activeRowBg,
+                brandAccent: brandAccent
+            ) {
+                registry.dispatchIntent(["kind": "nav.setTab", "tab": "employees"])
+            }
+
+            SolirSidebarDestinationRow(
+                icon: "puzzlepiece.extension",
+                title: registry.i18n.t(.navMarket),
+                isActive: registry.projection.activeTab == "market",
+                activeRowBg: activeRowBg,
+                brandAccent: brandAccent
+            ) {
+                registry.dispatchIntent(["kind": "nav.setTab", "tab": "market"])
+            }
+
+            if searchExpanded || !searchText.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.tertiary)
+                    TextField(registry.i18n.t(.sidebarSearchPlaceholder), text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 11)
-                .frame(height: 32)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
                 .background(
-                    Color.primary.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    Color.primary.opacity(0.05),
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.primary.opacity(0.09), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                 )
+                .padding(.top, 5)
             }
-            .buttonStyle(.plain)
 
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.tertiary)
-                TextField(registry.i18n.t(.sidebarSearchPlaceholder), text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 30)
-            .background(
-                Color.primary.opacity(0.05),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
+            Rectangle()
+                .fill(Color.primary.opacity(0.07))
+                .frame(height: 1)
+                .padding(.horizontal, 4)
+                .padding(.top, 7)
         }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
     }
 
     private var standardSidebarScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                quickChatsSection
                 projectsSection
+                quickChatsSection
             }
             .padding(.horizontal, 8)
         }
@@ -233,7 +277,7 @@ struct SolirNativeSidebarView: View {
                     SolirFloatingSessionRow(
                         registry: registry,
                         sess: sess,
-                        isActive: sess.id == registry.projection.activeSessionId,
+                        isActive: registry.projection.activeTab == "chat" && sess.id == registry.projection.activeSessionId,
                         isUnread: unreadSessionIds.contains(sess.id),
                         needsApproval: sess.pendingApproval || pendingSessionIds.contains(sess.id),
                         indented: false,
@@ -768,7 +812,7 @@ private struct SolirFloatingProjectRow: View {
     }
 
     private var isMainActive: Bool {
-        isProjectSelected && isMainFocused
+        registry.projection.activeTab == "chat" && isProjectSelected && isMainFocused
     }
 
     private var mainStreaming: Bool {
@@ -1016,7 +1060,7 @@ private struct SolirFloatingProjectRow: View {
                         SolirFloatingSessionRow(
                             registry: registry,
                             sess: th,
-                            isActive: th.id == registry.projection.activeSessionId,
+                            isActive: registry.projection.activeTab == "chat" && th.id == registry.projection.activeSessionId,
                             isUnread: unreadSessionIds.contains(th.id),
                             needsApproval: th.pendingApproval || pendingSessionIds.contains(th.id),
                             indented: true,
@@ -1181,5 +1225,72 @@ private struct SolirWorktreePopoverContent: View {
         registry.dispatchIntent(intent)
         newName = ""
         newBranch = ""
+    }
+}
+
+private struct SolirSidebarDestinationRow: View {
+    let icon: String
+    let title: String
+    let isActive: Bool
+    let activeRowBg: Color
+    let brandAccent: Color
+    let action: () -> Void
+    @State private var isHovered = false
+
+    private var rowBg: Color {
+        if isActive {
+            return activeRowBg
+        }
+        if isHovered {
+            return Color.primary.opacity(0.05)
+        }
+        return Color.clear
+    }
+
+    private var titleWeight: Font.Weight {
+        if isActive {
+            return .semibold
+        }
+        return .regular
+    }
+
+    private var foregroundColor: Color {
+        if isActive {
+            return .primary
+        }
+        return .secondary
+    }
+
+    private var iconTint: Color {
+        if isActive {
+            return brandAccent
+        }
+        return .secondary
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(iconTint)
+                    .frame(width: 16, height: 16)
+                Text(title)
+                    .font(.system(size: 13, weight: titleWeight))
+                    .foregroundStyle(foregroundColor)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 31)
+            .background(rowBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
     }
 }

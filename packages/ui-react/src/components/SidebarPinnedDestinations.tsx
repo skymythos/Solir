@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Activity, Box, CircleCheck, Cpu, Home, Settings, Sparkles, Users } from "lucide-react";
+import { Activity, CircleCheck, Cpu, Home, Puzzle, Settings, Sparkles, Users } from "lucide-react";
 import type { PinnedDestinationId } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
@@ -18,7 +18,7 @@ const DESTINATION_META: Readonly<
   review: { icon: CircleCheck, labelKey: "ade.destReview" },
   automation: { icon: Activity, labelKey: "nav.automation" },
   agents: { icon: Users, labelKey: "ade.destAgents" },
-  market: { icon: Box, labelKey: "nav.marketplace" },
+  market: { icon: Puzzle, labelKey: "nav.marketplace" },
   skills: { icon: Sparkles, labelKey: "ade.destSkills" },
   mcp: { icon: Cpu, labelKey: "ade.destMcp" },
   settings: { icon: Settings, labelKey: "ade.destSettings" },
@@ -50,7 +50,9 @@ export function SidebarPinnedDestinations() {
     (s) => Object.values(s.approvalsById).filter((a) => a.status === "pending").length
   );
   const reviewCount = diffCount + pendingApprovalCount + annotationCount;
-  const visibleDestinations = pinnedDestinations.filter((dest) => dest !== "settings");
+  const visibleDestinations = pinnedDestinations.filter(
+    (dest) => dest !== "settings" && dest !== "home"
+  );
 
   return (
     <nav

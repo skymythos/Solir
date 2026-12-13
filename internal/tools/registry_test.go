@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -143,11 +144,8 @@ func TestOptInDiscoveryFindsUserApplicationsChatGPTCodexBundle(t *testing.T) {
 	}
 	dirs := mgr.collectHostSearchDirs()
 	var hasBundleDir bool
-	for _, d := range dirs {
-		if d == bundleBinDir {
-			hasBundleDir = true
-			break
-		}
+	if slices.Contains(dirs, bundleBinDir) {
+		hasBundleDir = true
 	}
 	if !hasBundleDir {
 		t.Fatalf("expected %q in host search dirs, got %v", bundleBinDir, dirs)

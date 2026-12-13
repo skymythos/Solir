@@ -499,40 +499,6 @@ struct SolirTopFloatingHeaderBar: View {
     var onToggleQuickMenu: (() -> Void)? = nil
     var onWorkbenchClicked: (() -> Void)? = nil
 
-    @Environment(\.colorScheme) private var colorScheme
-
-    private let modules: [(id: String, titleKey: SolirTextKey, icon: String)] = [
-        ("chat", .navChat, "bubble.left.and.bubble.right"),
-        ("automation", .navAutomation, "bolt.horizontal"),
-        ("employees", .navEmployees, "person.2"),
-        ("market", .navMarket, "shippingbox"),
-    ]
-
-    private var isDarkNow: Bool {
-        switch registry.projection.themePreference {
-        case .dark:
-            return true
-        case .light:
-            return false
-        case .system:
-            return colorScheme == .dark
-        }
-    }
-
-    private var brandAccent: Color {
-        if isDarkNow {
-            return Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255)
-        }
-        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255)
-    }
-
-    private var activePillBg: Color {
-        if isDarkNow {
-            return Color.white.opacity(0.11)
-        }
-        return Color(red: 22 / 255, green: 21 / 255, blue: 19 / 255).opacity(0.09)
-    }
-
     private var leftClusterLeadingPadding: CGFloat {
         if sidebarCollapsed || isCompact {
             return 72
@@ -547,90 +513,25 @@ struct SolirTopFloatingHeaderBar: View {
         return 6
     }
 
-    private func moduleTitleFontWeight(isActive: Bool) -> Font.Weight {
-        if isActive {
-            return .semibold
-        }
-        return .medium
-    }
-
-    private func moduleForegroundColor(isActive: Bool) -> Color {
-        if isActive {
-            return brandAccent
-        }
-        return Color.secondary
-    }
-
-    private func moduleBackgroundColor(isActive: Bool) -> Color {
-        if isActive {
-            return activePillBg
-        }
-        return Color.clear
-    }
-
     var body: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    if sidebarCollapsed || isCompact {
-                        Button {
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                                sidebarCollapsed.toggle()
-                            }
-                        } label: {
-                            Image(systemName: "sidebar.leading")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 36, height: 36)
-                                .glassEffect(.regular.interactive(), in: .circle)
+                if sidebarCollapsed || isCompact {
+                    Button {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                            sidebarCollapsed.toggle()
                         }
-                        .buttonStyle(.plain)
-                        .help(registry.i18n.t(.toolbarToggleSidebar))
+                    } label: {
+                        Image(systemName: "sidebar.leading")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 36, height: 36)
+                            .glassEffect(.regular.interactive(), in: .circle)
                     }
-
-                    HStack(spacing: 2) {
-                        ForEach(modules, id: \.id) { mod in
-                            let isActive = registry.projection.activeTab == mod.id
-                            let showLabel = !isCompact || isActive
-                            Button {
-                                registry.dispatchIntent(["kind": "nav.setTab", "tab": mod.id])
-                            } label: {
-                                HStack(spacing: 5) {
-                                    if mod.id == "chat" {
-                                        Image(nsImage: BrandIconRenderer.solirTemplateMark(size: 13))
-                                            .renderingMode(.template)
-                                            .frame(width: 13, height: 13)
-                                    } else {
-                                        Image(systemName: mod.icon)
-                                            .font(.system(size: 11.5, weight: .medium))
-                                    }
-                                    if showLabel {
-                                        Text(registry.i18n.t(mod.titleKey))
-                                            .font(.system(size: 12, weight: moduleTitleFontWeight(isActive: isActive)))
-                                    }
-                                    if mod.id == "chat" && pendingApprovalCount > 0 {
-                                        Circle()
-                                            .fill(brandAccent)
-                                            .frame(width: 5.5, height: 5.5)
-                                    }
-                                }
-                                .padding(.horizontal, 10)
-                                .frame(height: 28)
-                                .foregroundStyle(moduleForegroundColor(isActive: isActive))
-                                .background(
-                                    moduleBackgroundColor(isActive: isActive),
-                                    in: Capsule()
-                                )
-                                .contentShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .frame(height: 36)
-                    .padding(.horizontal, 4)
-                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .buttonStyle(.plain)
+                    .help(registry.i18n.t(.toolbarToggleSidebar))
+                    .padding(.leading, leftClusterLeadingPadding)
                 }
-                .padding(.leading, leftClusterLeadingPadding)
 
                 Spacer(minLength: 8)
 
