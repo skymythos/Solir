@@ -138,6 +138,11 @@ const INITIAL_P2P_STATE = {
 };
 
 const INITIAL_ARTIFACT_BROWSER_STATE = {
+  selectedFilePath: null,
+  selectedFileContent: null,
+  selectedFileHighlightLine: null,
+  selectedFileLoading: false,
+  selectedFileError: null,
   selectedArtifactPath: null,
   selectedArtifactContent: null,
   selectedArtifactMediaType: null,
@@ -172,6 +177,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     composerMountedSkills: [],
     composerMountedMcps: [],
     themePreference: "system",
+    conversationDetailMode: "STEPS_COMMANDS",
     localePreference: "system",
     resolvedLocale: "en-US",
     localePrefSeq: 0,
@@ -205,10 +211,6 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     sessions: [],
     diffs: [],
     files: [],
-    selectedFilePath: null,
-    selectedFileContent: null,
-    selectedFileLoading: false,
-    selectedFileError: null,
     clis: [],
     maas: { providers: [], cliRouting: {} },
     maasBusyAction: null,
@@ -233,6 +235,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     cliLockedBySession: {},
     approvalsById: {},
     usageBySession: {},
+    turnDurationMsByTurnId: {},
     threadsBySession: {},
     projectMemoryByProjectId: {},
     projectArtifactsByProjectId: {},

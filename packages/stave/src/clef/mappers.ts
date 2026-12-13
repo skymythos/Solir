@@ -121,6 +121,10 @@ function optMetaStr(v: string): string | undefined {
 
 function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] | undefined {
   if (!meta) return undefined;
+  let exitCode: number | undefined;
+  if (meta.hasExitCode) {
+    exitCode = meta.exitCode;
+  }
   return {
     command: optMetaStr(meta.command),
     durationMs: Number(meta.durationMs) || undefined,
@@ -137,6 +141,13 @@ function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] 
     surfaceId: optMetaStr(meta.surfaceId),
     catalogId: optMetaStr(meta.catalogId),
     protocolVersion: optMetaStr(meta.protocolVersion),
+    turnId: optMetaStr(meta.turnId),
+    phase: optMetaStr(meta.phase),
+    toolKind: optMetaStr(meta.toolKind),
+    exitCode,
+    hasExitCode: meta.hasExitCode || undefined,
+    cwd: optMetaStr(meta.cwd),
+    toolStatus: optMetaStr(meta.toolStatus),
   };
 }
 

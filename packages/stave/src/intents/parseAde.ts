@@ -136,6 +136,13 @@ export function parseProjectRefreshDiff(
   };
 }
 
+function parsePositiveLine(raw: number | undefined): number | undefined {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
+  const floored = Math.floor(raw);
+  if (floored < 1) return undefined;
+  return floored;
+}
+
 export function parseProjectReadFile(intent: IntentByKind<"project.readFile">): ParsedIntentResult {
   const path = parseNonEmptyTrimmed(intent.path);
   if (!path) return { ok: false };
@@ -145,6 +152,7 @@ export function parseProjectReadFile(intent: IntentByKind<"project.readFile">): 
       kind: "project.readFile",
       projectId: parseOptionalNonEmptyTrimmed(intent.projectId),
       path,
+      line: parsePositiveLine(intent.line),
     },
   };
 }

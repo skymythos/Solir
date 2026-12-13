@@ -40,6 +40,7 @@ export * from "./generated/solir/clef/v1/orchestration_pb";
 export * from "./generated/solir/clef/v1/extensibility_pb";
 export * from "./generated/solir/clef/v1/remote_pb";
 export {
+  ContextUsageSchema,
   CreateSessionRequestSchema,
   DeleteSessionRequestSchema,
   ForkSessionRequestSchema,
@@ -64,6 +65,7 @@ export {
   StreamBlockRole as PbStreamBlockRole,
   StreamBlockSchema,
   TurnEventSchema,
+  type ContextUsage,
   type ItemDelta,
   type MergeSessionRequest,
   type MergeSessionResponse,

@@ -1,9 +1,12 @@
 import { useRef } from "react";
+import type { StreamBlock } from "@solir/protocol";
 import { useI18n } from "../../i18n";
+import { buildConversationDisplayNodes } from "../../lib/turnActivityModel";
 import { useSlice } from "../../primitives/StaveContext";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { StreamBlockRow } from "../StreamBlockRow";
+import { TurnActivityDisclosure } from "../TurnActivityDisclosure";
 import { ComposerDock } from "../ComposerDock";
 import { SelectionQuotePopover } from "../SelectionQuotePopover";
 import { ChatEmptyStage } from "./ChatEmptyStage";
@@ -54,23 +57,51 @@ function PendingAssistantStatus() {
   );
 }
 
+function collectSessionBlocks(
+  blockIds: readonly string[],
+  blocksById: Readonly<Record<string, StreamBlock>>
+): readonly StreamBlock[] {
+  const list: StreamBlock[] = [];
+  for (const id of blockIds) {
+    const blk = blocksById[id];
+    if (blk) list.push(blk);
+  }
+  return list;
+}
+
 function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string[] }) {
   const activeSessionId = useSlice((s) => s.activeSessionId);
   const isStreaming = useSlice((s) => s.isStreaming);
-  const hasStreamingBlock = useSlice((s) =>
-    blockIds.some((id) => Boolean(s.blocksById[id]?.streaming))
-  );
+  const blocksById = useSlice((s) => s.blocksById);
+  const detailMode = useSlice((s) => s.conversationDetailMode);
+  const turnDurationMsByTurnId = useSlice((s) => s.turnDurationMsByTurnId);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+
   if (blockIds.length === 0 && !isStreaming) {
     return <ChatEmptyStage />;
   }
+
+  const orderedBlocks = collectSessionBlocks(blockIds, blocksById);
+  const hasStreamingBlock = orderedBlocks.some((blk) => Boolean(blk.streaming));
+  const displayNodes = buildConversationDisplayNodes(
+    orderedBlocks,
+    detailMode,
+    isStreaming,
+    turnDurationMsByTurnId
+  );
+
   return (
     <div className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
       <AutoScrollViewport viewportRef={viewportRef} className="min-h-0 flex-1">
-        <div className="mx-auto w-full min-w-0 max-w-[748px] space-y-5 px-6 pt-3 pb-10">
-          {blockIds.map((blockId) => (
-            <StreamBlockRow key={blockId} blockId={blockId} />
-          ))}
+        <div className="mx-auto w-full min-w-0 max-w-[748px] space-y-4 px-6 pt-3 pb-10">
+          {displayNodes.map((node) => {
+            if (node.kind === "activity_group") {
+              return <TurnActivityDisclosure key={node.id} group={node} detailMode={detailMode} />;
+            }
+            return (
+              <StreamBlockRow key={node.blockId} blockId={node.blockId} detailMode={detailMode} />
+            );
+          })}
           {isStreaming && !hasStreamingBlock && <PendingAssistantStatus />}
         </div>
       </AutoScrollViewport>

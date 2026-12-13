@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -638,7 +639,11 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 			BlockID:        "blk-u-" + runID,
 			BlockKind:      sessionlog.BlockText,
 			IdempotencyKey: in.GetIdempotencyKey(),
-			Payload:        map[string]string{"role": "user", "content": g.scrubber.ScrubString(prompt)},
+			Payload: map[string]string{
+				"role":    "user",
+				"content": g.scrubber.ScrubString(prompt),
+				"turnId":  runID,
+			},
 		})
 		if err == nil {
 			userSeq = env.Seq
@@ -790,29 +795,103 @@ func unwrapPersistedAssistantContent(role clefpb.StreamBlockRole, kind sessionlo
 	return content
 }
 
+func payloadString(payload map[string]any, key string) string {
+	val, _ := payload[key].(string)
+	return val
+}
+
+func payloadInt64(payload map[string]any, key string) int64 {
+	raw, ok := payload[key]
+	if !ok {
+		return 0
+	}
+	switch v := raw.(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	default:
+		return 0
+	}
+}
+
+func payloadInt32(payload map[string]any, key string) int32 {
+	v := payloadInt64(payload, key)
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if v < math.MinInt32 {
+		return math.MinInt32
+	}
+	return int32(v)
+}
+
+func payloadBool(payload map[string]any, key string) bool {
+	if b, ok := payload[key].(bool); ok {
+		return b
+	}
+	if s, ok := payload[key].(string); ok {
+		return strings.EqualFold(s, "true")
+	}
+	return false
+}
+
+func hasNonEmptyMeta(meta *clefpb.StreamBlockMeta) bool {
+	if meta.GetDurationMs() > 0 || meta.GetAdded() > 0 || meta.GetDeleted() > 0 || meta.GetHasExitCode() || meta.GetIsError() {
+		return true
+	}
+	for _, s := range []string{
+		meta.GetAttachmentUri(),
+		meta.GetFilePath(),
+		meta.GetSurfaceId(),
+		meta.GetCatalogId(),
+		meta.GetProtocolVersion(),
+		meta.GetTurnId(),
+		meta.GetPhase(),
+		meta.GetCommand(),
+		meta.GetCwd(),
+		meta.GetToolKind(),
+		meta.GetToolStatus(),
+		meta.GetModel(),
+	} {
+		if s != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any) *clefpb.StreamBlockMeta {
-	filePath, _ := payload["filePath"].(string)
-	surfaceID, _ := payload["surfaceId"].(string)
-	catalogID, _ := payload["catalogId"].(string)
-	protocolVersion, _ := payload["protocolVersion"].(string)
 	attachmentURI := ev.AttachmentURI
 	if attachmentURI == "" {
-		attachmentURI, _ = payload["attachmentUri"].(string)
+		attachmentURI = payloadString(payload, "attachmentUri")
 	}
-	isErrStr, _ := payload["isError"].(string)
-	isErrBool, _ := payload["isError"].(bool)
-	isError := isErrBool || strings.EqualFold(isErrStr, "true")
-	if attachmentURI == "" && filePath == "" && surfaceID == "" && catalogID == "" && protocolVersion == "" && !isError {
+	meta := &clefpb.StreamBlockMeta{
+		AttachmentUri:   attachmentURI,
+		FilePath:        payloadString(payload, "filePath"),
+		Command:         payloadString(payload, "command"),
+		Cwd:             payloadString(payload, "cwd"),
+		TurnId:          payloadString(payload, "turnId"),
+		Phase:           payloadString(payload, "phase"),
+		ToolKind:        payloadString(payload, "toolKind"),
+		ToolStatus:      payloadString(payload, "toolStatus"),
+		Model:           payloadString(payload, "model"),
+		DurationMs:      payloadInt64(payload, "durationMs"),
+		Added:           payloadInt32(payload, "added"),
+		Deleted:         payloadInt32(payload, "deleted"),
+		ExitCode:        payloadInt32(payload, "exitCode"),
+		HasExitCode:     payloadBool(payload, "hasExitCode"),
+		IsError:         payloadBool(payload, "isError"),
+		SurfaceId:       payloadString(payload, "surfaceId"),
+		CatalogId:       payloadString(payload, "catalogId"),
+		ProtocolVersion: payloadString(payload, "protocolVersion"),
+	}
+	if !hasNonEmptyMeta(meta) {
 		return nil
 	}
-	return &clefpb.StreamBlockMeta{
-		AttachmentUri:   attachmentURI,
-		FilePath:        filePath,
-		IsError:         isError,
-		SurfaceId:       surfaceID,
-		CatalogId:       catalogID,
-		ProtocolVersion: protocolVersion,
-	}
+	return meta
 }
 
 func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (*clefpb.StreamBlock, bool) {
@@ -926,6 +1005,7 @@ func (g *Gateway) executeAgentTurn(ctx context.Context, conn *peerConn, sessionI
 }
 
 func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest, skipApproval bool) error {
+	turnStart := time.Now()
 	g.setSessionRunStatus(sessionID, "running")
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED, sessionID, &clefpb.TurnEvent{
 		SessionId: sessionID, RunId: runID,
@@ -936,37 +1016,21 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	}
 
 	blockID := "blk-a-" + runID
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, sessionID, &clefpb.StreamBlock{
-		Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Streaming: true,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	})
+	structured := g.shouldUseStructuredAdapter(toolID)
+	if !structured {
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, sessionID, &clefpb.StreamBlock{
+			Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
+			Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Streaming: true,
+			Meta:      &clefpb.StreamBlockMeta{TurnId: runID, Phase: defaultFinalAnswerPhase},
+			CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		})
+	}
 
 	parsedOut, streamedText, execErr := g.dispatchAgentTurnBackend(ctx, conn, sessionID, runID, blockID, toolID, prompt, sendReq)
 	scrubbed := g.scrubber.ScrubString(parsedOut.Text)
-	extracted := extractA2uiFromCLIOutput(scrubbed)
-	prose := extracted.Prose
 	g.setSessionLastOutput(sessionID, scrubbed)
-	if prose != "" && !streamedText {
-		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, sessionID, &clefpb.ItemDelta{
-			SessionId: sessionID, BlockId: blockID, Delta: prose,
-		})
-	}
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sessionID, &clefpb.StreamBlock{
-		Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Content: prose, Streaming: false,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	})
-	if g.cfg.Sessions != nil && (strings.TrimSpace(prose) != "" || len(extracted.Surfaces) == 0) {
-		if _, _, appendErr := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID: sessionID, CLI: toolID, Type: "item.completed", BlockID: blockID,
-			BlockKind: sessionlog.BlockText, Payload: map[string]string{"content": prose, "cli": toolID},
-		}); appendErr != nil {
-			slog.Debug("append item.completed failed", "sessionId", sessionID, "err", appendErr)
-		}
-	}
-	if len(extracted.Surfaces) > 0 {
-		g.emitA2uiSurfaceBlocks(sessionID, runID, toolID, extracted.Surfaces)
+	if !streamedText {
+		g.completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed)
 	}
 	errMsg := ""
 	finalStatus := "done"
@@ -978,12 +1042,50 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	}
 	g.setSessionRunStatus(sessionID, finalStatus)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
-		SessionId: sessionID, RunId: runID, Error: errMsg, Usage: parsedOut.Usage,
+		SessionId:  sessionID,
+		RunId:      runID,
+		Error:      errMsg,
+		Usage:      parsedOut.Usage,
+		DurationMs: max(time.Since(turnStart).Milliseconds(), 1),
+		Status:     finalStatus,
 	})
 	if execErr == nil {
 		g.drainNextQueuedMessage(conn, sessionID)
 	}
 	return execErr
+}
+
+func (g *Gateway) completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed string) {
+	extracted := extractA2uiFromCLIOutput(scrubbed)
+	prose := extracted.Prose
+	if prose != "" {
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, sessionID, &clefpb.ItemDelta{
+			SessionId: sessionID, BlockId: blockID, Delta: prose,
+		})
+	}
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sessionID, &clefpb.StreamBlock{
+		Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
+		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Content: prose, Streaming: false,
+		Meta:      &clefpb.StreamBlockMeta{TurnId: runID, Phase: defaultFinalAnswerPhase},
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	})
+	if g.cfg.Sessions != nil && (strings.TrimSpace(prose) != "" || len(extracted.Surfaces) == 0) {
+		if _, _, appendErr := g.cfg.Sessions.Append(sessionlog.AppendInput{
+			SessionID: sessionID, CLI: toolID, Type: "item.completed", BlockID: blockID,
+			BlockKind: sessionlog.BlockText,
+			Payload: map[string]string{
+				"content": prose,
+				"cli":     toolID,
+				"turnId":  runID,
+				"phase":   defaultFinalAnswerPhase,
+			},
+		}); appendErr != nil {
+			slog.Debug("append item.completed failed", "sessionId", sessionID, "err", appendErr)
+		}
+	}
+	if len(extracted.Surfaces) > 0 {
+		g.emitA2uiSurfaceBlocks(sessionID, runID, toolID, extracted.Surfaces)
+	}
 }
 
 func (g *Gateway) dispatchAgentTurnBackend(
@@ -996,8 +1098,8 @@ func (g *Gateway) dispatchAgentTurnBackend(
 		out, err := g.toolExecHook(ctx, sessionID, runID, toolID, prompt, sendReq)
 		return out, false, err
 	}
-	if g.shouldUseCodexStructuredAdapter(toolID) {
-		return g.runCodexStructuredTurn(ctx, conn, sessionID, runID, blockID, prompt, sendReq)
+	if g.shouldUseStructuredAdapter(toolID) {
+		return g.runStructuredTurn(ctx, conn, sessionID, runID, blockID, toolID, prompt, sendReq)
 	}
 	out, err := g.runSandboxedTool(ctx, sessionID, runID, toolID, prompt, sendReq)
 	return out, false, err

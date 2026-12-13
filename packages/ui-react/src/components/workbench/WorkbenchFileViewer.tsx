@@ -75,11 +75,17 @@ function FileListEntry({ file, isSelected, onSelect }: FileListEntryProps) {
 interface CodeViewerBodyProps {
   readonly filePath: string | null;
   readonly content: string | null;
+  readonly highlightLine: number | null;
   readonly loading: boolean;
   readonly error: string | null;
 }
 
-function CodeViewerBody({ filePath, content, loading, error }: CodeViewerBodyProps) {
+function lineRowHighlightClass(isHighlighted: boolean): string {
+  if (isHighlighted) return "bg-primary/15 ring-1 ring-inset ring-primary/35";
+  return "";
+}
+
+function CodeViewerBody({ filePath, content, highlightLine, loading, error }: CodeViewerBodyProps) {
   const { t } = useI18n();
 
   if (!filePath) {
@@ -128,14 +134,22 @@ function CodeViewerBody({ filePath, content, loading, error }: CodeViewerBodyPro
         data-testid="solir-code-viewer-content"
         className="solir-thin-scroll overflow-x-auto py-1 font-mono text-[11px] leading-5"
       >
-        {lines.map((line, idx) => (
-          <div key={`${filePath}:${idx}`} className="flex min-w-max items-stretch">
-            <span className="w-10 shrink-0 select-none border-r border-border/50 px-2 text-right text-[10px] text-muted-foreground/80">
-              {idx + 1}
-            </span>
-            <span className="whitespace-pre px-2.5 text-foreground/90">{line}</span>
-          </div>
-        ))}
+        {lines.map((line, idx) => {
+          const lineNumber = idx + 1;
+          const isHighlighted = highlightLine === lineNumber;
+          return (
+            <div
+              key={`${filePath}:${idx}`}
+              data-highlighted-line={isHighlighted || undefined}
+              className={cn("flex min-w-max items-stretch", lineRowHighlightClass(isHighlighted))}
+            >
+              <span className="w-10 shrink-0 select-none border-r border-border/50 px-2 text-right text-[10px] text-muted-foreground/80">
+                {lineNumber}
+              </span>
+              <span className="whitespace-pre px-2.5 text-foreground/90">{line}</span>
+            </div>
+          );
+        })}
       </div>
     </ScrollArea>
   );
@@ -148,6 +162,7 @@ export function WorkbenchFileViewer() {
   const activeProjectId = useSlice((s) => s.activeProjectId);
   const selectedFilePath = useSlice((s) => s.selectedFilePath);
   const selectedFileContent = useSlice((s) => s.selectedFileContent);
+  const selectedFileHighlightLine = useSlice((s) => s.selectedFileHighlightLine);
   const selectedFileLoading = useSlice((s) => s.selectedFileLoading);
   const selectedFileError = useSlice((s) => s.selectedFileError);
 
@@ -222,6 +237,7 @@ export function WorkbenchFileViewer() {
         <CodeViewerBody
           filePath={selectedFilePath}
           content={selectedFileContent}
+          highlightLine={selectedFileHighlightLine}
           loading={selectedFileLoading}
           error={selectedFileError}
         />

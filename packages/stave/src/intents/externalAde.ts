@@ -142,11 +142,18 @@ export const EXTERNAL_ADE_PARSERS: Readonly<Record<AdeIntentKind, (o: Obj) => Ap
     projectId: reqStr(o, "projectId", "project.refreshDiff"),
     sessionId: optStr(o, "sessionId", "project.refreshDiff"),
   }),
-  "project.readFile": (o) => ({
-    kind: "project.readFile",
-    projectId: optStr(o, "projectId", "project.readFile"),
-    path: reqStr(o, "path", "project.readFile"),
-  }),
+  "project.readFile": (o) => {
+    let line: number | undefined;
+    if (typeof o.line === "number" && Number.isFinite(o.line) && o.line >= 1) {
+      line = Math.floor(o.line);
+    }
+    return {
+      kind: "project.readFile",
+      projectId: optStr(o, "projectId", "project.readFile"),
+      path: reqStr(o, "path", "project.readFile"),
+      line,
+    };
+  },
   "project.loadMemory": (o) => ({
     kind: "project.loadMemory",
     projectId: reqStr(o, "projectId", "project.loadMemory"),

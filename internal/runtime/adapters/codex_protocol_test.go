@@ -130,7 +130,7 @@ func TestCodex0177ProtocolHelpersAndApprovalNormalization(t *testing.T) {
 	}, turn, &parsed, state); err != nil {
 		t.Fatal(err)
 	}
-	if len(gotEvents) != 2 || gotEvents[0].Kind != EventThinkingDelta || gotEvents[1].Kind != EventPlanUpdated {
+	if len(gotEvents) != 3 || gotEvents[0].Kind != EventThinkingDelta || gotEvents[1].Kind != EventPlanUpdated || gotEvents[2].Kind != EventUsageUpdated {
 		t.Fatalf("unexpected 0.177.1 events: %+v", gotEvents)
 	}
 	if state.contextWindow != 258400 || state.cacheWriteTokens != 20 || state.inputTokens != 500 {
@@ -139,7 +139,8 @@ func TestCodex0177ProtocolHelpersAndApprovalNormalization(t *testing.T) {
 }
 
 func TestCodexMessageDeltaPreservesTokenSpacesAndSeparatesItems(t *testing.T) {
-	var deltas []string
+	deltasByItem := make(map[string][]string)
+	phasesByItem := make(map[string]string)
 	parsed, err := parseTurnRequest(TurnRequest{
 		SessionID:  "s-space",
 		RunID:      "r-space",
@@ -148,7 +149,8 @@ func TestCodexMessageDeltaPreservesTokenSpacesAndSeparatesItems(t *testing.T) {
 		Prompt:     "hi",
 	}, func(ev CanonicalEvent) {
 		if ev.Kind == EventTextDelta {
-			deltas = append(deltas, ev.Text)
+			deltasByItem[ev.BlockID] = append(deltasByItem[ev.BlockID], ev.Text)
+			phasesByItem[ev.BlockID] = ev.Phase
 		}
 	})
 	if err != nil {
@@ -157,17 +159,17 @@ func TestCodexMessageDeltaPreservesTokenSpacesAndSeparatesItems(t *testing.T) {
 	state := &codexTurnState{}
 	turn := &codexActiveTurn{sessionID: "s-space", threadID: "t-space", approvals: make(map[string]codexPendingApproval)}
 
-	for _, payload := range []string{
-		`{"itemId":"msg-1","delta":"Checking"}`,
-		`{"itemId":"msg-1","delta":" the"}`,
-		`{"itemId":"msg-1","delta":" files."}`,
-		`{"itemId":"msg-2","delta":"Fixed"}`,
-		`{"itemId":"msg-2","delta":" bug."}`,
-	} {
-		if _, err := handleCodexEnvelope(jsonRPCEnvelope{
-			Method: "item/agentMessage/delta",
-			Params: json.RawMessage(payload),
-		}, turn, &parsed, state); err != nil {
+	envelopes := []jsonRPCEnvelope{
+		{Method: "item/started", Params: json.RawMessage(`{"item":{"id":"msg-1","type":"agentMessage","phase":"commentary"}}`)},
+		{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"itemId":"msg-1","delta":"Checking"}`)},
+		{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"itemId":"msg-1","delta":" the"}`)},
+		{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"itemId":"msg-1","delta":" files."}`)},
+		{Method: "item/started", Params: json.RawMessage(`{"item":{"id":"msg-2","type":"agentMessage","phase":"final_answer"}}`)},
+		{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"itemId":"msg-2","delta":"Fixed"}`)},
+		{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"itemId":"msg-2","delta":" bug."}`)},
+	}
+	for _, env := range envelopes {
+		if _, err := handleCodexEnvelope(env, turn, &parsed, state); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -176,7 +178,75 @@ func TestCodexMessageDeltaPreservesTokenSpacesAndSeparatesItems(t *testing.T) {
 	if got := state.text.String(); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if joined := strings.Join(deltas, ""); joined != want {
-		t.Fatalf("streamed deltas joined to %q, want %q", joined, want)
+	if strings.Join(deltasByItem["msg-1"], "") != "Checking the files." || phasesByItem["msg-1"] != "commentary" {
+		t.Fatalf("unexpected msg-1 stream: deltas=%v phase=%q", deltasByItem["msg-1"], phasesByItem["msg-1"])
+	}
+	if strings.Join(deltasByItem["msg-2"], "") != "Fixed bug." || phasesByItem["msg-2"] != "final_answer" {
+		t.Fatalf("unexpected msg-2 stream: deltas=%v phase=%q", deltasByItem["msg-2"], phasesByItem["msg-2"])
+	}
+}
+
+func TestCodexItemLifecycleCommandActionsFileChangesAndCompaction(t *testing.T) {
+	var events []CanonicalEvent
+	parsed, err := parseTurnRequest(TurnRequest{
+		SessionID:  "s-items",
+		RunID:      "r-items",
+		ToolID:     "codex",
+		BinaryPath: "/bin/codex",
+		Prompt:     "fix",
+	}, func(ev CanonicalEvent) {
+		events = append(events, ev)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := &codexTurnState{}
+	turn := &codexActiveTurn{sessionID: "s-items", threadID: "t-items", approvals: make(map[string]codexPendingApproval)}
+
+	envelopes := []jsonRPCEnvelope{
+		{
+			Method: "item/started",
+			Params: json.RawMessage(`{"item":{"id":"cmd-1","type":"commandExecution","command":"rg foo src/","cwd":"/repo","status":"inProgress","commandActions":[{"type":"search","query":"foo","path":"src/"}]}}`),
+		},
+		{
+			Method: "item/commandExecution/outputDelta",
+			Params: json.RawMessage(`{"itemId":"cmd-1","delta":"src/app.ts:42:foo\n"}`),
+		},
+		{
+			Method: "item/completed",
+			Params: json.RawMessage(`{"item":{"id":"cmd-1","type":"commandExecution","command":"rg foo src/","cwd":"/repo","status":"completed","exitCode":0,"durationMs":145,"aggregatedOutput":"src/app.ts:42:foo\n","commandActions":[{"type":"search","query":"foo","path":"src/"}]}}`),
+		},
+		{
+			Method: "item/completed",
+			Params: json.RawMessage(`{"item":{"id":"fc-1","type":"fileChange","status":"completed","changes":[{"path":"ledger.py","kind":{"type":"update"},"diff":"--- a/ledger.py\n+++ b/ledger.py\n@@ -1,2 +1,3 @@\n-old\n+new1\n+new2\n"}]}}`),
+		},
+		{
+			Method: "item/completed",
+			Params: json.RawMessage(`{"item":{"id":"cmp-1","type":"contextCompaction"}}`),
+		},
+	}
+	for _, env := range envelopes {
+		if _, err := handleCodexEnvelope(env, turn, &parsed, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(events) != 5 {
+		t.Fatalf("expected 5 events, got %d: %+v", len(events), events)
+	}
+	if events[0].Kind != EventToolCall || events[0].ToolKind != "search" || events[0].ToolStatus != "running" {
+		t.Fatalf("unexpected tool start event: %+v", events[0])
+	}
+	if events[1].Kind != EventToolDelta || events[1].BlockID != "cmd-1" {
+		t.Fatalf("unexpected tool delta event: %+v", events[1])
+	}
+	if events[2].Kind != EventToolCompleted || !events[2].HasExitCode || events[2].ExitCode != 0 || events[2].DurationMs != 145 {
+		t.Fatalf("unexpected tool completed event: %+v", events[2])
+	}
+	if events[3].Kind != EventDiff || events[3].FilePath != "ledger.py" || events[3].AddedLines != 2 || events[3].DeletedLines != 1 || events[3].ToolKind != "edit" {
+		t.Fatalf("unexpected fileChange diff event: %+v", events[3])
+	}
+	if events[4].Kind != EventCompaction {
+		t.Fatalf("unexpected compaction event: %+v", events[4])
 	}
 }

@@ -89,6 +89,8 @@ func (m *liveTaskMetrics) recordDelta(delta *clefpb.SyncDelta) bool {
 		m.textChunks++
 	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED:
 		m.recordBlock(delta.GetPayload())
+	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_PLAN_UPDATED:
+		m.planBlocks++
 	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED:
 		var tev clefpb.TurnEvent
 		if proto.Unmarshal(delta.GetPayload(), &tev) == nil {

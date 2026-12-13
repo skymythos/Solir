@@ -132,16 +132,23 @@ export function clearSelectedArtifact(ctx: ControllerContext): void {
   ctx.store.setState(resetArtifactSelectionPatch());
 }
 
+function resolveReadProjectId(state: StaveState, explicitId: string | undefined): string {
+  if (explicitId) return explicitId;
+  if (state.activeProjectId) return state.activeProjectId;
+  return state.projects[0]?.id ?? "";
+}
+
 export async function readProjectFile(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"project.readFile">
 ): Promise<void> {
-  const state = ctx.store.getState();
-  const projectId = intent.projectId ?? state.activeProjectId ?? state.projects[0]?.id ?? "";
+  const projectId = resolveReadProjectId(ctx.store.getState(), intent.projectId);
+  const highlightLine = intent.line ?? null;
   if (!projectId) {
     ctx.store.setState({
       selectedFilePath: intent.path,
       selectedFileContent: null,
+      selectedFileHighlightLine: highlightLine,
       selectedFileLoading: false,
       selectedFileError: "No active project selected",
     });
@@ -150,6 +157,7 @@ export async function readProjectFile(
   ctx.store.setState({
     selectedFilePath: intent.path,
     selectedFileContent: null,
+    selectedFileHighlightLine: highlightLine,
     selectedFileLoading: true,
     selectedFileError: null,
   });

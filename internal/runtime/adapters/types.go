@@ -25,10 +25,14 @@ const (
 	EventTextDelta       EventKind = "text_delta"
 	EventThinkingDelta   EventKind = "thinking_delta"
 	EventToolCall        EventKind = "tool_call"
+	EventToolDelta       EventKind = "tool_delta"
+	EventToolCompleted   EventKind = "tool_completed"
 	EventDiff            EventKind = "diff"
 	EventPlanUpdated     EventKind = "plan_updated"
 	EventSubagentUpdated EventKind = "subagent_updated"
 	EventApprovalNeeded  EventKind = "approval_needed"
+	EventCompaction      EventKind = "compaction"
+	EventUsageUpdated    EventKind = "usage_updated"
 	EventTurnCompleted   EventKind = "turn_completed"
 	EventError           EventKind = "error"
 )
@@ -68,6 +72,18 @@ type CanonicalEvent struct {
 	RunID            string
 	ToolID           string
 	BlockID          string
+	Phase            string
+	ToolKind         string
+	ToolStatus       string
+	Command          string
+	Cwd              string
+	FilePath         string
+	AddedLines       int32
+	DeletedLines     int32
+	ExitCode         int32
+	HasExitCode      bool
+	DurationMs       int64
+	IsError          bool
 	Text             string
 	Title            string
 	Model            string
@@ -75,6 +91,7 @@ type CanonicalEvent struct {
 	OutputTokens     int64
 	CacheReadTokens  int64
 	CacheWriteTokens int64
+	ContextWindow    int64
 	CostUSD          float64
 	PlanObjective    string
 	PlanSteps        []PlanStepEvent
@@ -92,6 +109,7 @@ type TurnRequest struct {
 	Prompt             string
 	Model              string
 	Effort             string
+	CollaborationMode  string
 	SystemPrompt       string
 	WorkerIsolationKey string
 	ExtraArgs          []string
@@ -153,6 +171,7 @@ type parsedTurnRequest struct {
 	prompt             string
 	model              string
 	effort             string
+	collaborationMode  string
 	systemPrompt       string
 	workerIsolationKey string
 	extraArgs          []string
@@ -200,6 +219,7 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		prompt:             req.Prompt,
 		model:              strings.TrimSpace(req.Model),
 		effort:             strings.TrimSpace(req.Effort),
+		collaborationMode:  strings.TrimSpace(req.CollaborationMode),
 		systemPrompt:       strings.TrimSpace(req.SystemPrompt),
 		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
 		extraArgs:          append([]string(nil), req.ExtraArgs...),
