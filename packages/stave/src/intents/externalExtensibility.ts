@@ -39,6 +39,17 @@ function optImportSources(
   return out;
 }
 
+function reqStrRecord(o: Obj, field: string, kind: string): Readonly<Record<string, string>> {
+  const v = o[field];
+  if (typeof v !== "object" || v === null || Array.isArray(v)) fail(kind, field);
+  const out: Record<string, string> = {};
+  for (const [k, item] of Object.entries(v)) {
+    if (typeof item !== "string") fail(kind, field);
+    out[k] = item;
+  }
+  return out;
+}
+
 function parseSignedPluginFields(o: Obj, kind: string) {
   return {
     pluginId: reqStr(o, "pluginId", kind),
@@ -91,6 +102,26 @@ export const EXTERNAL_EXTENSIBILITY_PARSERS: Readonly<
   "plugins.remove": (o) => ({
     kind: "plugins.remove",
     pluginId: reqStr(o, "pluginId", "plugins.remove"),
+  }),
+  "plugins.configure": (o) => ({
+    kind: "plugins.configure",
+    pluginId: reqStr(o, "pluginId", "plugins.configure"),
+    configValues: reqStrRecord(o, "configValues", "plugins.configure"),
+  }),
+  "plugins.testConnection": (o) => ({
+    kind: "plugins.testConnection",
+    pluginId: reqStr(o, "pluginId", "plugins.testConnection"),
+  }),
+  "plugins.reconnect": (o) => ({
+    kind: "plugins.reconnect",
+    pluginId: reqStr(o, "pluginId", "plugins.reconnect"),
+  }),
+  "plugins.action": (o) => ({
+    kind: "plugins.action",
+    pluginId: reqStr(o, "pluginId", "plugins.action"),
+    panelId: reqStr(o, "panelId", "plugins.action"),
+    action: reqStr(o, "action", "plugins.action"),
+    payloadJson: optStr(o, "payloadJson", "plugins.action"),
   }),
   "configImport.preview": (o) => ({
     kind: "configImport.preview",

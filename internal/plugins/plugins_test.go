@@ -110,13 +110,17 @@ func flipFirstHexByte(t *testing.T, rawHex string) string {
 
 func TestBuiltinCatalogAndInstallByCatalogID(t *testing.T) {
 	bundles := BuiltinCatalogBundles()
-	if len(bundles) != 3 {
-		t.Fatalf("expected 3 builtin catalog bundles, got %d", len(bundles))
+	if len(bundles) != 7 {
+		t.Fatalf("expected 7 builtin catalog bundles, got %d", len(bundles))
 	}
 	wantSlots := map[string]string{
 		"solir.git-worktree-lens":     PanelSlotWorkbenchTab,
 		"solir.security-posture-card": PanelSlotSettingsCard,
 		"solir.benchmark-runner":      PanelSlotSidebarTab,
+		"solir.github":                PanelSlotWorkbenchTab,
+		"solir.feishu":                PanelSlotSettingsCard,
+		"solir.lark":                  PanelSlotSettingsCard,
+		"solir.slack":                 PanelSlotSettingsCard,
 	}
 	for id, wantSlot := range wantSlots {
 		bundle, ok := LookupCatalogBundle(id)
@@ -163,8 +167,8 @@ func TestBuiltinCatalogAndInstallByCatalogID(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("expected 0600 plugins.json, stat err=%v mode=%v", err, info)
 	}
-	if len(reg.List()) != 3 {
-		t.Fatalf("expected merged List without duplicates to stay length 3, got %d", len(reg.List()))
+	if len(reg.List()) != len(bundles) {
+		t.Fatalf("expected merged List without duplicates to stay length %d, got %d", len(bundles), len(reg.List()))
 	}
 }
 
@@ -544,11 +548,12 @@ func TestRegistryConcurrentReadsAndCorruptedFileFailsLoudly(t *testing.T) {
 		t.Fatal("expected declarative plugin without WorkerEntrypoint to fail closed")
 	}
 
+	wantListLen := len(BuiltinCatalogBundles())
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if len(reg.List()) != 3 {
-				t.Errorf("expected 3 entries in List")
+			if len(reg.List()) != wantListLen {
+				t.Errorf("expected %d entries in List", wantListLen)
 			}
 		})
 	}

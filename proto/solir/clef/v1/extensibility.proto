@@ -97,6 +97,37 @@ message AutomationRunHistoryResponse {
   int32 active_runs = 3;
 }
 
+enum PluginConnectionState {
+  PLUGIN_CONNECTION_STATE_UNSPECIFIED = 0;
+  PLUGIN_CONNECTION_STATE_UNCONFIGURED = 1;
+  PLUGIN_CONNECTION_STATE_DISCONNECTED = 2;
+  PLUGIN_CONNECTION_STATE_CONNECTING = 3;
+  PLUGIN_CONNECTION_STATE_CONNECTED = 4;
+  PLUGIN_CONNECTION_STATE_AUTH_ERROR = 5;
+  PLUGIN_CONNECTION_STATE_ERROR = 6;
+}
+
+message PluginConfigFieldSpec {
+  string key = 1;
+  string label_key = 2;
+  string description_key = 3;
+  string kind = 4;
+  string keychain_ref = 5;
+  bool required = 6;
+  string default_value = 7;
+  string placeholder = 8;
+  repeated string options = 9;
+}
+
+message PluginRuntimeStatus {
+  PluginConnectionState state = 1;
+  string account_label = 2;
+  int64 last_connected_unix_ms = 3;
+  string last_error = 4;
+  repeated string registered_tools = 5;
+  map<string, bool> configured_refs = 6;
+}
+
 message PluginPanelDescriptor {
   string id = 1;
   string title = 2;
@@ -125,6 +156,9 @@ message PluginEntry {
   repeated PluginPanelDescriptor panels = 16;
   string installed_at = 17;
   string source_manifest_sha256 = 18;
+  repeated PluginConfigFieldSpec config_schema = 19;
+  map<string, string> config_values = 20;
+  PluginRuntimeStatus runtime_status = 21;
 }
 
 message PluginsListRequest {}
@@ -166,6 +200,41 @@ message PluginRemoveRequest {
 message PluginRemoveResponse {
   string plugin_id = 1;
   bool removed = 2;
+}
+
+message PluginConfigureRequest {
+  string plugin_id = 1;
+  map<string, string> config_values = 2;
+}
+
+message PluginTestConnectionRequest {
+  string plugin_id = 1;
+}
+
+message PluginTestConnectionResponse {
+  string plugin_id = 1;
+  bool ok = 2;
+  PluginConnectionState state = 3;
+  string account_label = 4;
+  string message = 5;
+}
+
+message PluginReconnectRequest {
+  string plugin_id = 1;
+}
+
+message PluginActionRequest {
+  string plugin_id = 1;
+  string panel_id = 2;
+  string action = 3;
+  string payload_json = 4;
+}
+
+message PluginActionResponse {
+  string plugin_id = 1;
+  bool ok = 2;
+  string message = 3;
+  string result_json = 4;
 }
 
 message ConfigImportCandidate {

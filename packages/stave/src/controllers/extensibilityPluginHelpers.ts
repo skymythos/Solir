@@ -13,7 +13,6 @@ import {
   PluginToggleRequestSchema,
   PluginUpdateRequestSchema,
   type ConfigImportPreviewSummary,
-  type PluginEntryItem,
 } from "@solir/protocol";
 import {
   mapConfigImportApply,
@@ -21,7 +20,9 @@ import {
   mapPluginEntry,
 } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { runWithErrorToast, type ControllerContext } from "./types";
+import { createExtensibilityPluginRuntimeHandlers } from "./extensibilityPluginRuntimeHelpers";
+import { runWithExtensibilityLoading, upsertPluginEntry } from "./extensibilityShared";
+import type { ControllerContext } from "./types";
 
 export type ExtensibilityPluginHandlers = Pick<
   ParsedIntentRegistry,
@@ -30,34 +31,13 @@ export type ExtensibilityPluginHandlers = Pick<
   | "plugins.update"
   | "plugins.toggle"
   | "plugins.remove"
+  | "plugins.configure"
+  | "plugins.testConnection"
+  | "plugins.reconnect"
+  | "plugins.action"
   | "configImport.preview"
   | "configImport.apply"
 >;
-
-export async function runWithExtensibilityLoading(
-  ctx: ControllerContext,
-  fallback: string,
-  task: () => Promise<void>
-): Promise<void> {
-  ctx.store.setState({ extensibilityLoading: true });
-  try {
-    await runWithErrorToast(ctx, fallback, task);
-  } finally {
-    ctx.store.setState({ extensibilityLoading: false });
-  }
-}
-
-function upsertPluginEntry(
-  list: readonly PluginEntryItem[],
-  entry: PluginEntryItem
-): readonly PluginEntryItem[] {
-  const idx = list.findIndex((item) => item.id === entry.id);
-  if (idx === -1) return [...list, entry];
-  return list.map((item, i) => {
-    if (i === idx) return entry;
-    return item;
-  });
-}
 
 function markPreviewImported(
   preview: ConfigImportPreviewSummary | null,
@@ -238,6 +218,7 @@ export function createExtensibilityPluginHandlers(
     "plugins.update": (intent) => handlePluginsUpdate(ctx, intent),
     "plugins.toggle": (intent) => handlePluginsToggle(ctx, intent),
     "plugins.remove": (intent) => handlePluginsRemove(ctx, intent),
+    ...createExtensibilityPluginRuntimeHandlers(ctx),
     "configImport.preview": (intent) => handleConfigImportPreview(ctx, intent),
     "configImport.apply": (intent) => handleConfigImportApply(ctx, intent),
   };

@@ -75,6 +75,7 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		clefpb.ClefOp_CLEF_OP_PROFILES_DELETE,
 		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_UPSERT,
 		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_DELETE,
+		clefpb.ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL,
 	} {
 		if code, _, _, ok := AuthorizeOp(unpairedMobile, catalogOp); ok || code != clefpb.StatusCode_STATUS_CODE_UNAUTHENTICATED {
 			t.Fatalf("expected unpaired mobile to be denied on %s, got ok=%v code=%v", catalogOp.String(), ok, code)
@@ -136,6 +137,10 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		clefpb.ClefOp_CLEF_OP_PLUGINS_UPDATE,
 		clefpb.ClefOp_CLEF_OP_PLUGINS_TOGGLE,
 		clefpb.ClefOp_CLEF_OP_PLUGINS_REMOVE,
+		clefpb.ClefOp_CLEF_OP_PLUGINS_CONFIGURE,
+		clefpb.ClefOp_CLEF_OP_PLUGINS_TEST_CONNECTION,
+		clefpb.ClefOp_CLEF_OP_PLUGINS_RECONNECT,
+		clefpb.ClefOp_CLEF_OP_PLUGINS_ACTION,
 		clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW,
 		clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY,
 		clefpb.ClefOp_CLEF_OP_REMOTE_SSH_UPSERT,

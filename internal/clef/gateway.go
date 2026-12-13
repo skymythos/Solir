@@ -19,6 +19,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/automations"
+	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
@@ -99,6 +100,8 @@ type Gateway struct {
 	hooksEngine   *hooks.Engine
 	autoScheduler *automations.Scheduler
 	pluginsReg    *plugins.Registry
+	pluginMgr     *plugins.RuntimeManager
+	bridgeIndex   *bridgeindex.Store
 	sshManager    *remote.Manager
 	scrubber      *SecretScrubber
 	secrets       *RuntimeSecretStore
@@ -288,6 +291,7 @@ func (g *Gateway) Close() error {
 			slog.Debug("ssh manager close error", "err", err)
 		}
 	}
+	g.closeStageCSubsystems()
 	g.closeStageASubsystems()
 	g.asyncWG.Wait()
 	if g.proxy != nil {
@@ -325,6 +329,9 @@ func (g *Gateway) ApplyHostSecrets(set map[string]string, del []string) {
 	if g.connector != nil {
 		g.connector.SyncSecretUpdated()
 	}
+	if g.pluginMgr != nil {
+		g.pluginMgr.OnSecretsUpdated()
+	}
 }
 
 func (g *Gateway) SetPersistHostSecrets(fn func(set map[string]string, deleteKeys []string)) {
@@ -338,6 +345,9 @@ func (g *Gateway) PersistHostSecrets(set map[string]string, del []string) {
 	g.refreshScrubberSecrets()
 	if g.connector != nil {
 		g.connector.SyncSecretUpdated()
+	}
+	if g.pluginMgr != nil {
+		g.pluginMgr.OnSecretsUpdated()
 	}
 	g.persistMu.RLock()
 	fn := g.persistHostSecrets
@@ -672,6 +682,7 @@ func (g *Gateway) handleDomainElevation(ctx context.Context, host, projectID str
 }
 
 func (g *Gateway) publishSync(topic clefpb.SyncTopic, op clefpb.SyncDeltaOp, sessionID string, msg proto.Message) {
+	g.maybeDeliverIMSessionBlock(topic, op, sessionID, msg)
 	if g.cfg.Bus == nil {
 		return
 	}

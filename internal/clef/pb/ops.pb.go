@@ -138,6 +138,11 @@ const (
 	ClefOp_CLEF_OP_REMOTE_SSH_CONNECT         ClefOp = 126
 	ClefOp_CLEF_OP_REMOTE_SSH_DISCONNECT      ClefOp = 127
 	ClefOp_CLEF_OP_ATTENTION_ACK              ClefOp = 128
+	ClefOp_CLEF_OP_PLUGINS_CONFIGURE          ClefOp = 130
+	ClefOp_CLEF_OP_PLUGINS_TEST_CONNECTION    ClefOp = 131
+	ClefOp_CLEF_OP_PLUGINS_RECONNECT          ClefOp = 132
+	ClefOp_CLEF_OP_PLUGINS_ACTION             ClefOp = 133
+	ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL     ClefOp = 134
 )
 
 // Enum value maps for ClefOp.
@@ -250,6 +255,11 @@ var (
 		126: "CLEF_OP_REMOTE_SSH_CONNECT",
 		127: "CLEF_OP_REMOTE_SSH_DISCONNECT",
 		128: "CLEF_OP_ATTENTION_ACK",
+		130: "CLEF_OP_PLUGINS_CONFIGURE",
+		131: "CLEF_OP_PLUGINS_TEST_CONNECTION",
+		132: "CLEF_OP_PLUGINS_RECONNECT",
+		133: "CLEF_OP_PLUGINS_ACTION",
+		134: "CLEF_OP_SESSION_TAKEOVER_LOCAL",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -359,6 +369,11 @@ var (
 		"CLEF_OP_REMOTE_SSH_CONNECT":           126,
 		"CLEF_OP_REMOTE_SSH_DISCONNECT":        127,
 		"CLEF_OP_ATTENTION_ACK":                128,
+		"CLEF_OP_PLUGINS_CONFIGURE":            130,
+		"CLEF_OP_PLUGINS_TEST_CONNECTION":      131,
+		"CLEF_OP_PLUGINS_RECONNECT":            132,
+		"CLEF_OP_PLUGINS_ACTION":               133,
+		"CLEF_OP_SESSION_TAKEOVER_LOCAL":       134,
 	}
 )
 
@@ -469,7 +484,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x92\x1a\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xba\x1b\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -578,7 +593,12 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x19CLEF_OP_REMOTE_SSH_DELETE\x10}\x12\x1e\n" +
 	"\x1aCLEF_OP_REMOTE_SSH_CONNECT\x10~\x12!\n" +
 	"\x1dCLEF_OP_REMOTE_SSH_DISCONNECT\x10\x7f\x12\x1a\n" +
-	"\x15CLEF_OP_ATTENTION_ACK\x10\x80\x01*\xbe\x02\n" +
+	"\x15CLEF_OP_ATTENTION_ACK\x10\x80\x01\x12\x1e\n" +
+	"\x19CLEF_OP_PLUGINS_CONFIGURE\x10\x82\x01\x12$\n" +
+	"\x1fCLEF_OP_PLUGINS_TEST_CONNECTION\x10\x83\x01\x12\x1e\n" +
+	"\x19CLEF_OP_PLUGINS_RECONNECT\x10\x84\x01\x12\x1b\n" +
+	"\x16CLEF_OP_PLUGINS_ACTION\x10\x85\x01\x12#\n" +
+	"\x1eCLEF_OP_SESSION_TAKEOVER_LOCAL\x10\x86\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

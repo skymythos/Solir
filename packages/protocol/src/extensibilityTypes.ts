@@ -68,6 +68,52 @@ export interface AutomationRunHistorySummary {
 
 export type PluginPanelSlotName = "sidebar_tab" | "workbench_tab" | "settings_card";
 
+export type PluginConnectionStateName =
+  | "unconfigured"
+  | "disconnected"
+  | "connecting"
+  | "connected"
+  | "auth_error"
+  | "error";
+
+export type PluginConfigFieldKind = "text" | "secret" | "select" | "toggle" | "string_list";
+
+export interface PluginConfigFieldItem {
+  readonly key: string;
+  readonly labelKey: string;
+  readonly descriptionKey?: string;
+  readonly kind: PluginConfigFieldKind;
+  readonly keychainRef?: string;
+  readonly required: boolean;
+  readonly defaultValue?: string;
+  readonly placeholder?: string;
+  readonly options: readonly string[];
+}
+
+export interface PluginRuntimeStatusItem {
+  readonly state: PluginConnectionStateName;
+  readonly accountLabel?: string;
+  readonly lastConnectedUnixMs: number;
+  readonly lastError?: string;
+  readonly registeredTools: readonly string[];
+  readonly configuredRefs: Readonly<Record<string, boolean>>;
+}
+
+export interface PluginTestConnectionResultItem {
+  readonly pluginId: string;
+  readonly ok: boolean;
+  readonly state: PluginConnectionStateName;
+  readonly accountLabel?: string;
+  readonly message?: string;
+}
+
+export interface PluginActionResultItem {
+  readonly pluginId: string;
+  readonly ok: boolean;
+  readonly message?: string;
+  readonly resultJson?: string;
+}
+
 export interface PluginPanelItem {
   readonly id: string;
   readonly title: string;
@@ -96,6 +142,9 @@ export interface PluginEntryItem {
   readonly panels: readonly PluginPanelItem[];
   readonly installedAt?: string;
   readonly sourceManifestSha256?: string;
+  readonly configSchema: readonly PluginConfigFieldItem[];
+  readonly configValues: Readonly<Record<string, string>>;
+  readonly runtimeStatus?: PluginRuntimeStatusItem;
 }
 
 export type ConfigImportSourceName = "claude" | "codex";

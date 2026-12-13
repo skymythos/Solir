@@ -625,6 +625,9 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	}
 	toolID := fallbackStr(in.GetToolId(), "claude")
 	g.ensureSessionMetaExists(sid, in.GetProjectId(), toolID, prompt)
+	if conn != nil {
+		g.deactivateReturnRouteOnLocalTakeover(sid)
+	}
 	g.setSessionRunPreference(sid, toolID, in.GetModel(), in.GetEffort())
 	g.syncSessionRuntimeSelection(sid, toolID, in.GetModel(), in.GetEffort())
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())

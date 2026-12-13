@@ -20,6 +20,7 @@ import (
 	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/piruntime"
 )
 
 const (
@@ -39,6 +40,7 @@ type coordRunConfig struct {
 	IsMainChat    bool
 	IsGeneralChat bool
 	SystemPrompt  string
+	PluginTools   []piruntime.ToolDef
 }
 
 type coordinatorToolCallReq struct {
@@ -295,15 +297,20 @@ func (g *Gateway) handleCoordinatorToolsHTTP() http.HandlerFunc {
 			return
 		}
 		sess := g.sessionSnapshot(claims.SessionID)
-		if isProjectMainChatSession(sess) {
-			writeCoordinatorJSON(w, http.StatusOK, coordinatorToolsList())
-			return
+		var baseTools []piruntime.ToolDef
+		switch {
+		case isProjectMainChatSession(sess):
+			baseTools = coordinatorToolsList()
+		case isGeneralChatSession(sess):
+			baseTools = generalChatToolsList()
+		default:
+			baseTools = projectKnowledgeToolsList()
 		}
-		if isGeneralChatSession(sess) {
-			writeCoordinatorJSON(w, http.StatusOK, generalChatToolsList())
-			return
+		pluginTools := g.activePluginToolDefs()
+		if len(pluginTools) > 0 {
+			baseTools = append(baseTools, pluginTools...)
 		}
-		writeCoordinatorJSON(w, http.StatusOK, projectKnowledgeToolsList())
+		writeCoordinatorJSON(w, http.StatusOK, baseTools)
 	}
 }
 
@@ -400,6 +407,7 @@ func (g *Gateway) prepareCoordinatorForRun(sessionID string) (coordRunConfig, ma
 		IsMainChat:    isMain,
 		IsGeneralChat: isGeneral,
 		SystemPrompt:  sysPrompt,
+		PluginTools:   g.activePluginToolDefs(),
 	}
 	mcpEntry := map[string]any{
 		"solir-coordinator": map[string]any{
@@ -516,7 +524,29 @@ func (g *Gateway) buildExistingProjectThreadsPromptSection(projectID string) str
 	return "Existing Project Threads (pass thread_id to project_dispatch_thread to continue a compatible thread for related follow-up work instead of creating a duplicate):\n" + strings.Join(lines, "\n")
 }
 
-func coordinatorToolsPromptList(isMainChat, isGeneralChat bool) string {
+func (g *Gateway) activePluginToolDefs() []piruntime.ToolDef {
+	if g.pluginMgr == nil {
+		return nil
+	}
+	specs := g.pluginMgr.ActiveTools()
+	if len(specs) == 0 {
+		return nil
+	}
+	out := make([]piruntime.ToolDef, 0, len(specs))
+	for _, spec := range specs {
+		out = append(out, spec.Def)
+	}
+	return out
+}
+
+func (g *Gateway) pluginToolsRevision() uint64 {
+	if g.pluginMgr == nil {
+		return 0
+	}
+	return g.pluginMgr.ToolsRevision()
+}
+
+func coordinatorToolsPromptList(isMainChat, isGeneralChat bool, pluginTools []piruntime.ToolDef) string {
 	var b strings.Builder
 	if isMainChat {
 		b.WriteString("- project_dispatch_thread: {\"thread_id\":\"...\",\"title\":\"...\",\"prompt\":\"...\",\"cli\":\"...\",\"model\":\"...\",\"effort\":\"...\",\"use_worktree\":false,\"wait\":false,\"wake_policy\":\"all_done\"}\n")
@@ -541,6 +571,13 @@ func coordinatorToolsPromptList(isMainChat, isGeneralChat bool) string {
 		b.WriteString("- project_artifact_write: {\"path\":\"...\",\"title\":\"...\",\"content\":\"...\"}\n")
 	}
 	b.WriteString("- ui_render_surface: {\"ndjson\":\"...\"}")
+	for _, pt := range pluginTools {
+		schemaRaw, err := json.Marshal(pt.Parameters)
+		if err != nil || len(schemaRaw) == 0 {
+			schemaRaw = []byte("{}")
+		}
+		fmt.Fprintf(&b, "\n- %s: %s (schema: %s)", pt.Name, pt.Description, string(schemaRaw))
+	}
 	return b.String()
 }
 
@@ -581,6 +618,6 @@ func buildCoordinatorPromptForCLI(toolID string, cfg coordRunConfig) string {
 		cfg.SocketPath,
 		cfg.ProjectID,
 		cfg.SessionID,
-		coordinatorToolsPromptList(cfg.IsMainChat, cfg.IsGeneralChat),
+		coordinatorToolsPromptList(cfg.IsMainChat, cfg.IsGeneralChat, cfg.PluginTools),
 	)
 }

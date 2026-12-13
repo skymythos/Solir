@@ -160,7 +160,65 @@ func normalizeManifest(raw PluginManifest) (PluginManifest, error) {
 		return PluginManifest{}, err
 	}
 	out.Panels = panels
+	schema, err := normalizeConfigSchema(raw.ConfigSchema)
+	if err != nil {
+		return PluginManifest{}, err
+	}
+	out.ConfigSchema = schema
 	return out, nil
+}
+
+func normalizeConfigSchema(fields []PluginConfigFieldSpec) ([]PluginConfigFieldSpec, error) {
+	if len(fields) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(fields))
+	out := make([]PluginConfigFieldSpec, 0, len(fields))
+	for _, f := range fields {
+		norm, err := normalizeConfigField(f)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := seen[norm.Key]; dup {
+			return nil, fmt.Errorf("duplicate plugin config field key %q", norm.Key)
+		}
+		seen[norm.Key] = struct{}{}
+		out = append(out, norm)
+	}
+	return out, nil
+}
+
+func normalizeConfigField(raw PluginConfigFieldSpec) (PluginConfigFieldSpec, error) {
+	out := PluginConfigFieldSpec{
+		Key:            strings.TrimSpace(raw.Key),
+		LabelKey:       strings.TrimSpace(raw.LabelKey),
+		DescriptionKey: strings.TrimSpace(raw.DescriptionKey),
+		Kind:           strings.ToLower(strings.TrimSpace(raw.Kind)),
+		KeychainRef:    strings.TrimSpace(raw.KeychainRef),
+		Required:       raw.Required,
+		DefaultValue:   strings.TrimSpace(raw.DefaultValue),
+		Placeholder:    strings.TrimSpace(raw.Placeholder),
+		Options:        slices.Clone(raw.Options),
+	}
+	if out.Key == "" || containsControlChars(out.Key) {
+		return PluginConfigFieldSpec{}, errors.New("plugin config field key is required")
+	}
+	if !isValidConfigFieldKind(out.Kind) {
+		return PluginConfigFieldSpec{}, fmt.Errorf("unsupported plugin config field kind %q", out.Kind)
+	}
+	if out.Kind == "secret" && out.KeychainRef == "" {
+		return PluginConfigFieldSpec{}, fmt.Errorf("secret config field %q requires keychainRef", out.Key)
+	}
+	return out, nil
+}
+
+func isValidConfigFieldKind(kind string) bool {
+	switch kind {
+	case "text", "secret", "select", "toggle", "string_list":
+		return true
+	default:
+		return false
+	}
 }
 
 func validateManifestIdentity(manifest PluginManifest) error {

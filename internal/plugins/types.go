@@ -11,6 +11,18 @@ const (
 	PanelSlotSettingsCard = "settings_card"
 )
 
+type PluginConfigFieldSpec struct {
+	Key            string   `json:"key"`
+	LabelKey       string   `json:"labelKey"`
+	DescriptionKey string   `json:"descriptionKey,omitempty"`
+	Kind           string   `json:"kind"`
+	KeychainRef    string   `json:"keychainRef,omitempty"`
+	Required       bool     `json:"required,omitempty"`
+	DefaultValue   string   `json:"defaultValue,omitempty"`
+	Placeholder    string   `json:"placeholder,omitempty"`
+	Options        []string `json:"options,omitempty"`
+}
+
 type PluginPanelSpec struct {
 	ID              string   `json:"id"`
 	Title           string   `json:"title"`
@@ -21,16 +33,17 @@ type PluginPanelSpec struct {
 }
 
 type PluginManifest struct {
-	ID               string            `json:"id"`
-	Name             string            `json:"name"`
-	Version          string            `json:"version"`
-	Description      string            `json:"description,omitempty"`
-	Author           string            `json:"author,omitempty"`
-	Capabilities     []string          `json:"capabilities,omitempty"`
-	WorkerEntrypoint string            `json:"workerEntrypoint,omitempty"`
-	Panels           []PluginPanelSpec `json:"panels,omitempty"`
-	PublisherID      string            `json:"publisherId,omitempty"`
-	IssuedAt         string            `json:"issuedAt,omitempty"`
+	ID               string                  `json:"id"`
+	Name             string                  `json:"name"`
+	Version          string                  `json:"version"`
+	Description      string                  `json:"description,omitempty"`
+	Author           string                  `json:"author,omitempty"`
+	Capabilities     []string                `json:"capabilities,omitempty"`
+	WorkerEntrypoint string                  `json:"workerEntrypoint,omitempty"`
+	Panels           []PluginPanelSpec       `json:"panels,omitempty"`
+	ConfigSchema     []PluginConfigFieldSpec `json:"configSchema,omitempty"`
+	PublisherID      string                  `json:"publisherId,omitempty"`
+	IssuedAt         string                  `json:"issuedAt,omitempty"`
 }
 
 type SignedBundle struct {

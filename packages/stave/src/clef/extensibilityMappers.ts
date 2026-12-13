@@ -26,6 +26,14 @@ import {
   type PluginPanelItem,
   type PluginPanelSlotName,
 } from "@solir/protocol";
+import {
+  mapPluginActionResult,
+  mapPluginConfigField,
+  mapPluginRuntimeStatus,
+  mapPluginTestConnectionResult,
+} from "./extensibilityPluginMappers";
+
+export { mapPluginActionResult, mapPluginTestConnectionResult };
 
 const HOOK_EVENT_MAP: Readonly<Record<number, HookEventName>> = {
   [PbHookEventKind.PRE_MODEL_REQUEST]: "preModelRequest",
@@ -171,6 +179,9 @@ export function mapPluginEntry(pb: PluginEntry): PluginEntryItem {
     panels: pb.panels.map(mapPluginPanel),
     installedAt: pb.installedAt || undefined,
     sourceManifestSha256: pb.sourceManifestSha256 || undefined,
+    configSchema: pb.configSchema.map(mapPluginConfigField),
+    configValues: { ...pb.configValues },
+    runtimeStatus: mapPluginRuntimeStatus(pb.runtimeStatus),
   };
 }
 

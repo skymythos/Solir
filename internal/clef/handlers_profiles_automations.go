@@ -159,10 +159,7 @@ func (g *Gateway) upsertAutomationInternal(in *clefpb.Automation) (*clefpb.Autom
 	if maxConc <= 0 {
 		maxConc = 1
 	}
-	wakeSettle := in.GetWakeSettleSec()
-	if wakeSettle < 0 {
-		wakeSettle = 0
-	}
+	wakeSettle := max(in.GetWakeSettleSec(), 0)
 	next := &clefpb.Automation{
 		Id:             id,
 		Name:           name,

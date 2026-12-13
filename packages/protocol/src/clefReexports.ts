@@ -55,6 +55,7 @@ export {
   SessionA2uiActionRequestSchema,
   SessionA2uiActionResponseSchema,
   SessionSchema,
+  SessionTakeoverLocalRequestSchema,
   SetSessionArchivedRequestSchema,
   StopSessionRequestSchema,
   UploadAttachmentRequestSchema,

@@ -26,17 +26,21 @@ import {
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
   LoadSessionBlocksResponseSchema,
+  PluginActionResponseSchema,
+  PluginConnectionState,
   PluginEntrySchema,
   PluginInstallRequestSchema,
   PluginRemoveRequestSchema,
   PluginRemoveResponseSchema,
   PluginsListResponseSchema,
+  PluginTestConnectionResponseSchema,
   PluginToggleRequestSchema,
   PluginUpdateRequestSchema,
   ProjectDiffResponseSchema,
   ReplayCompletePayloadSchema,
   RpcRequestSchema,
   RpcResponseSchema,
+  SessionSchema,
   SyncDeltaOp,
   SyncDeltaSchema,
   SyncHelloSchema,
@@ -1069,6 +1073,160 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
     expect(runs.map((r) => r.runId)).toEqual(["run-sync-2", "run-sync-1"]);
     expect(runs[0]?.status).toBe("deferred_wake_settle");
     expect(runs[1]?.status).toBe("dispatched");
+
+    graph.dispose();
+  });
+
+  it("handles plugin configure, testConnection, reconnect, action, and session.takeoverLocal", async () => {
+    const env = createExtensibilityTestHarness((req) => {
+      if (req.op === ClefOp.PLUGINS_CONFIGURE) {
+        return toBinary(
+          PluginEntrySchema,
+          create(PluginEntrySchema, {
+            id: "solir.fake",
+            name: "Fake Plugin",
+            version: "1.0.0",
+            installed: true,
+            enabled: true,
+            signatureVerified: true,
+            configSchema: [
+              {
+                key: "host",
+                labelKey: "fake.host",
+                kind: "text",
+                defaultValue: "api.fake.local",
+              },
+              {
+                key: "token",
+                labelKey: "fake.token",
+                kind: "secret",
+                keychainRef: "solir.plugin.fake.token",
+                required: true,
+              },
+            ],
+            configValues: { host: "custom.fake.local" },
+            runtimeStatus: {
+              state: PluginConnectionState.CONNECTED,
+              accountLabel: "bot-user",
+              registeredTools: ["fake_ping"],
+              configuredRefs: { "solir.plugin.fake.token": true },
+            },
+          })
+        );
+      }
+      if (req.op === ClefOp.PLUGINS_TEST_CONNECTION) {
+        return toBinary(
+          PluginTestConnectionResponseSchema,
+          create(PluginTestConnectionResponseSchema, {
+            pluginId: "solir.fake",
+            ok: true,
+            state: PluginConnectionState.CONNECTED,
+            accountLabel: "bot-user",
+            message: "Verified bot-user",
+          })
+        );
+      }
+      if (req.op === ClefOp.PLUGINS_RECONNECT) {
+        return toBinary(
+          PluginEntrySchema,
+          create(PluginEntrySchema, {
+            id: "solir.fake",
+            name: "Fake Plugin",
+            version: "1.0.0",
+            installed: true,
+            enabled: true,
+            signatureVerified: true,
+            runtimeStatus: {
+              state: PluginConnectionState.CONNECTED,
+              accountLabel: "bot-user",
+            },
+          })
+        );
+      }
+      if (req.op === ClefOp.PLUGINS_ACTION) {
+        return toBinary(
+          PluginActionResponseSchema,
+          create(PluginActionResponseSchema, {
+            pluginId: "solir.fake",
+            ok: true,
+            message: "Action completed",
+            resultJson: '{"ok":true}',
+          })
+        );
+      }
+      if (req.op === ClefOp.SESSION_TAKEOVER_LOCAL) {
+        return toBinary(
+          SessionSchema,
+          create(SessionSchema, {
+            id: "sess-1",
+            title: "Main",
+            projectId: "proj-1",
+            toolId: "claude",
+            source: "feishu",
+            returnRoutePluginId: "solir.feishu",
+            returnRouteActive: false,
+          })
+        );
+      }
+      return null;
+    });
+
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+
+    await graph.dispatcher.dispatch(
+      parseExternalAppIntent({
+        kind: "plugins.configure",
+        pluginId: "solir.fake",
+        configValues: { host: "custom.fake.local" },
+      })
+    );
+    const configured = graph.getState().plugins.find((p) => p.id === "solir.fake");
+    expect(configured?.configValues.host).toBe("custom.fake.local");
+    expect(configured?.runtimeStatus?.state).toBe("connected");
+    expect(configured?.runtimeStatus?.configuredRefs["solir.plugin.fake.token"]).toBe(true);
+
+    await graph.dispatcher.dispatch(
+      parseExternalAppIntent({
+        kind: "plugins.testConnection",
+        pluginId: "solir.fake",
+      })
+    );
+    expect(graph.getState().pluginTestResults["solir.fake"]).toMatchObject({
+      ok: true,
+      accountLabel: "bot-user",
+      state: "connected",
+    });
+
+    await graph.dispatcher.dispatch(
+      parseExternalAppIntent({
+        kind: "plugins.reconnect",
+        pluginId: "solir.fake",
+      })
+    );
+    await graph.dispatcher.dispatch(
+      parseExternalAppIntent({
+        kind: "plugins.action",
+        pluginId: "solir.fake",
+        panelId: "panel-1",
+        action: "refresh",
+      })
+    );
+    expect(graph.getState().pluginLastActionResult).toMatchObject({
+      pluginId: "solir.fake",
+      ok: true,
+      message: "Action completed",
+    });
+
+    await graph.dispatcher.dispatch(
+      parseExternalAppIntent({
+        kind: "session.takeoverLocal",
+        sessionId: "sess-1",
+      })
+    );
+    const takenOver = graph.getState().sessions.find((s) => s.id === "sess-1");
+    expect(takenOver?.source).toBe("feishu");
+    expect(takenOver?.returnRouteActive).toBe(false);
 
     graph.dispose();
   });

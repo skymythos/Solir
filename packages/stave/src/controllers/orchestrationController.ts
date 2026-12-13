@@ -7,6 +7,7 @@ import {
   SessionSchema,
   SessionSteerRequestSchema,
   SessionSteerResponseSchema,
+  SessionTakeoverLocalRequestSchema,
   SetSessionPinnedRequestSchema,
   type SessionSummary,
 } from "@solir/protocol";
@@ -26,6 +27,7 @@ export type OrchestrationHandlers = Pick<
   | "session.queueUpsert"
   | "session.queueList"
   | "session.setPinned"
+  | "session.takeoverLocal"
   | "session.forkAtTurn"
   | "orchestration.dagRefresh"
   | "orchestration.dagDispatch"
@@ -156,6 +158,26 @@ async function handleSessionSetPinned(
   });
 }
 
+async function handleSessionTakeoverLocal(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.takeoverLocal">
+): Promise<void> {
+  await runWithErrorToast(ctx, "Failed to take over session locally", async () => {
+    const updated = mapSession(
+      await ctx.clef.call({
+        op: ClefOp.SESSION_TAKEOVER_LOCAL,
+        reqSchema: SessionTakeoverLocalRequestSchema,
+        reqInit: { sessionId: intent.sessionId },
+        resSchema: SessionSchema,
+      })
+    );
+    ctx.store.setState((s) => ({
+      sessions: replaceOrPrependSession(s.sessions, updated),
+    }));
+    ctx.showToast("Session handed back to local client");
+  });
+}
+
 async function handleSessionForkAtTurn(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.forkAtTurn">
@@ -196,6 +218,7 @@ export function createOrchestrationHandlers(
     "session.queueUpsert": (intent) => handleSessionQueueUpsert(ctx, intent),
     "session.queueList": (intent) => handleSessionQueueList(ctx, intent),
     "session.setPinned": (intent) => handleSessionSetPinned(ctx, intent),
+    "session.takeoverLocal": (intent) => handleSessionTakeoverLocal(ctx, intent),
     "session.forkAtTurn": (intent) => handleSessionForkAtTurn(ctx, intent),
     ...createOrchestrationDagHandlers(ctx),
     ...createOrchestrationGovernanceHandlers(ctx),

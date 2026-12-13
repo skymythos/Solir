@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -137,6 +138,7 @@ func (g *Gateway) prepareCodexTurnRequest(
 		envOverlay["CODEX_HOME"],
 		extraArgs,
 		execGrants,
+		g.pluginToolsRevision(),
 	)
 
 	return adapters.TurnRequest{
@@ -245,6 +247,7 @@ func computeCodexWorkerIsolationKey(
 	codexHome string,
 	extraArgs []string,
 	grants []sandbox.PathGrant,
+	pluginToolsRev uint64,
 ) string {
 	h := sha256.New()
 	writeHashParts(h, "profile", profileID)
@@ -252,6 +255,7 @@ func computeCodexWorkerIsolationKey(
 	writeHashParts(h, "coordSock", coordCfg.SocketPath)
 	writeHashParts(h, "coordSess", coordCfg.SessionID)
 	writeHashParts(h, "readOnly", fmt.Sprintf("%t", coordCfg.IsMainChat))
+	writeHashParts(h, "pluginToolsRev", strconv.FormatUint(pluginToolsRev, 10))
 	for _, arg := range extraArgs {
 		writeHashParts(h, "arg", arg)
 	}
@@ -431,14 +435,12 @@ func (b *codexStreamBridge) emitDiff(ev adapters.CanonicalEvent) {
 }
 
 func (b *codexStreamBridge) spawnApprovalHandler(prompt adapters.ApprovalPrompt) {
-	b.approvalWG.Add(1)
-	go func() {
-		defer b.approvalWG.Done()
+	b.approvalWG.Go(func() {
 		decision := b.resolveCodexApproval(prompt)
 		if err := b.gw.adapters.RespondApproval(b.sessionID, prompt.RequestID, decision); err != nil {
 			slog.Debug("codex respond approval skipped", "sessionId", b.sessionID, "requestId", prompt.RequestID, "err", err)
 		}
-	}()
+	})
 }
 
 func (b *codexStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalPrompt, destructive bool) (string, bool) {
