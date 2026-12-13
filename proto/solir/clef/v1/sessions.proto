@@ -234,3 +234,38 @@ message SessionA2uiActionResponse {
   string run_id = 1;
   int64 user_event_seq = 2;
 }
+
+message UserInputOption {
+  string label = 1;
+  string description = 2;
+}
+
+message UserInputQuestion {
+  string id = 1;
+  string header = 2;
+  string question = 3;
+  bool allow_other = 4;
+  bool mask_input = 5;
+  repeated UserInputOption options = 6;
+}
+
+message UserInputRequest {
+  string request_id = 1;
+  string session_id = 2;
+  string run_id = 3;
+  repeated UserInputQuestion questions = 4;
+}
+
+message UserInputAnswer {
+  repeated string answers = 1;
+}
+
+message UserInputReply {
+  string request_id = 1;
+  bool dismissed = 2;
+  map<string, UserInputAnswer> answers = 3;
+}
+
+message CompactSessionRequest {
+  string session_id = 1;
+}

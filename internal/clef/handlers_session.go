@@ -44,6 +44,7 @@ func (g *Gateway) registerAllHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED] = g.opSessionPurgeArchived
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEND] = g.opSessionSend
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_COMPACT] = g.opSessionCompact
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_FORK] = g.opSessionFork
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED] = g.opSessionSetArchived
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT] = g.opSessionUploadAttachment
@@ -485,6 +486,46 @@ func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.Rp
 		}
 	}
 	return &clefpb.TurnEvent{SessionId: sid}, nil
+}
+
+func (g *Gateway) opSessionCompact(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.CompactSessionRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	sid := strings.TrimSpace(in.GetSessionId())
+	if sid == "" {
+		return nil, errors.New("session_id is required")
+	}
+	if g.adapters != nil {
+		if err := g.adapters.CompactThread(ctx, sid); err == nil {
+			return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
+		}
+	}
+	blk := &clefpb.StreamBlock{
+		Id:        fmt.Sprintf("blk-compact-%d", time.Now().UTC().UnixNano()),
+		SessionId: sid,
+		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM,
+		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE,
+		Title:     "Context compacted",
+		Content:   "Earlier conversation context was compacted to preserve context window.",
+		Streaming: false,
+		Meta:      &clefpb.StreamBlockMeta{ToolKind: compactionToolKind},
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sid, blk)
+	if g.cfg.Sessions != nil {
+		if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
+			SessionID: sid,
+			Type:      "item.completed",
+			BlockID:   blk.GetId(),
+			BlockKind: sessionlog.BlockNotice,
+			Payload:   buildStreamBlockLogPayload(blk, ""),
+		}); err != nil {
+			slog.Debug("append compact notice failed", "sessionId", sid, "err", err)
+		}
+	}
+	return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
 }
 
 func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

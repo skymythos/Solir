@@ -20,6 +20,28 @@ export type PermissionModeName = "strict" | "standard" | "auto";
 export type RiskLevelName = "high" | "critical";
 export type PtyProfileName = "sandboxed" | "host_shell";
 export type ConversationDetailMode = "STEPS_COMMANDS" | "STEPS_PROSE";
+export type CollaborationModeName = "default" | "plan";
+
+export interface UserInputOptionItem {
+  readonly label: string;
+  readonly description: string;
+}
+
+export interface UserInputQuestionItem {
+  readonly id: string;
+  readonly header: string;
+  readonly question: string;
+  readonly allowOther: boolean;
+  readonly maskInput: boolean;
+  readonly options: readonly UserInputOptionItem[];
+}
+
+export interface PendingUserInputPrompt {
+  readonly requestId: string;
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly questions: readonly UserInputQuestionItem[];
+}
 export type {
   ConnectorClusterProfileSummary,
   ConnectorConnectionStateName,

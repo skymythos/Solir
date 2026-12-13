@@ -1,8 +1,10 @@
 import type {
   AuditReceiptItem,
+  CollaborationModeName,
   DagSnapshotSummary,
   GuardianPolicyState,
   InlineDiffReviewNote,
+  PendingUserInputPrompt,
   PlanGoalSnapshot,
   QueuedMessageItem,
   SessionSummary,
@@ -15,6 +17,9 @@ export interface StaveOrchestrationState {
   readonly queuedBySession: Readonly<Record<string, readonly QueuedMessageItem[]>>;
   readonly subagentsBySession: Readonly<Record<string, readonly SubagentActivityItem[]>>;
   readonly planGoalBySession: Readonly<Record<string, PlanGoalSnapshot>>;
+  readonly pendingUserInputBySession: Readonly<Record<string, PendingUserInputPrompt>>;
+  readonly collaborationMode: CollaborationModeName;
+  readonly dismissedPlanBlockIds: Readonly<Record<string, true>>;
   readonly dagByProjectId: Readonly<Record<string, DagSnapshotSummary>>;
   readonly trustLedger: readonly TrustLedgerItem[];
   readonly guardianPolicy: GuardianPolicyState;
@@ -27,6 +32,9 @@ export const INITIAL_ORCHESTRATION_STATE: StaveOrchestrationState = {
   queuedBySession: {},
   subagentsBySession: {},
   planGoalBySession: {},
+  pendingUserInputBySession: {},
+  collaborationMode: "default",
+  dismissedPlanBlockIds: {},
   dagByProjectId: {},
   trustLedger: [],
   guardianPolicy: {

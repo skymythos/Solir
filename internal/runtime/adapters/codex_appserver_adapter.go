@@ -75,9 +75,10 @@ type codexActiveTurn struct {
 	worker    *codexWorker
 	queue     *boundedQueue[jsonRPCEnvelope]
 
-	mu        sync.Mutex
-	turnID    string
-	approvals map[string]codexPendingApproval
+	mu         sync.Mutex
+	turnID     string
+	approvals  map[string]codexPendingApproval
+	userInputs map[string]json.RawMessage
 }
 
 type codexTurnState struct {
@@ -127,11 +128,21 @@ type codexInputItem struct {
 	Path string `json:"path,omitempty"`
 }
 
+type codexCollaborationSettings struct {
+	Model string `json:"model,omitempty"`
+}
+
+type codexCollaborationMode struct {
+	Mode     string                      `json:"mode"`
+	Settings *codexCollaborationSettings `json:"settings,omitempty"`
+}
+
 type codexTurnStartParams struct {
-	ThreadID string           `json:"threadId"`
-	Input    []codexInputItem `json:"input"`
-	Model    string           `json:"model,omitempty"`
-	Effort   string           `json:"effort,omitempty"`
+	ThreadID          string                  `json:"threadId"`
+	Input             []codexInputItem        `json:"input"`
+	Model             string                  `json:"model,omitempty"`
+	Effort            string                  `json:"effort,omitempty"`
+	CollaborationMode *codexCollaborationMode `json:"collaborationMode,omitempty"`
 }
 
 type codexTurnStartResult struct {
@@ -290,11 +301,12 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	}
 
 	turn := &codexActiveTurn{
-		sessionID: parsed.sessionID,
-		threadID:  threadID,
-		worker:    worker,
-		queue:     newBoundedQueue[jsonRPCEnvelope](maxCodexQueuedEvents),
-		approvals: make(map[string]codexPendingApproval),
+		sessionID:  parsed.sessionID,
+		threadID:   threadID,
+		worker:     worker,
+		queue:      newBoundedQueue[jsonRPCEnvelope](maxCodexQueuedEvents),
+		approvals:  make(map[string]codexPendingApproval),
+		userInputs: make(map[string]json.RawMessage),
 	}
 	if err := a.registerActiveTurn(worker, turn); err != nil {
 		return TurnResult{}, err
@@ -311,10 +323,11 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 	parsed *parsedTurnRequest,
 ) (TurnResult, error) {
 	startParams := codexTurnStartParams{
-		ThreadID: turn.threadID,
-		Input:    buildCodexTurnInput(parsed.prompt, parsed.attachments),
-		Model:    parsed.model,
-		Effort:   parsed.effort,
+		ThreadID:          turn.threadID,
+		Input:             buildCodexTurnInput(parsed.prompt, parsed.attachments),
+		Model:             parsed.model,
+		Effort:            parsed.effort,
+		CollaborationMode: buildCodexCollaborationMode(parsed.collaborationMode, parsed.model),
 	}
 	rawResp, err := worker.call(ctx, "turn/start", startParams)
 	if err != nil {
@@ -421,6 +434,58 @@ func (a *CodexAppServerAdapter) RespondApproval(sessionID, requestID, decision s
 		ID:      pending.rpcID,
 		Result:  result,
 	})
+}
+
+func (a *CodexAppServerAdapter) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
+	turn := a.lookupActiveTurn(strings.TrimSpace(sessionID))
+	if turn == nil {
+		return ErrSessionNotActive
+	}
+	rpcID, ok := turn.popUserInput(strings.TrimSpace(requestID))
+	if !ok {
+		return fmt.Errorf("%w: user input request %s not pending", ErrInvalidRequest, requestID)
+	}
+	payload := buildCodexUserInputResponsePayload(answers)
+	return writeJSONLine(turn.worker.stdin, &turn.worker.writeMu, jsonRPCResponse{
+		JSONRPC: "2.0",
+		ID:      rpcID,
+		Result:  payload,
+	})
+}
+
+func (a *CodexAppServerAdapter) CompactThread(ctx context.Context, sessionID string) error {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return ErrSessionNotActive
+	}
+	worker, threadID := a.lookupThreadWorker(sid)
+	if worker == nil || threadID == "" {
+		return ErrSessionNotActive
+	}
+	compactCtx, cancel := context.WithTimeout(ctx, codexControlTimeout)
+	defer cancel()
+	_, err := worker.call(compactCtx, "thread/compact/start", map[string]string{"threadId": threadID})
+	return err
+}
+
+func (a *CodexAppServerAdapter) lookupThreadWorker(sessionID string) (*codexWorker, string) {
+	a.mu.Lock()
+	workers := make([]*codexWorker, 0, len(a.workers))
+	for _, w := range a.workers {
+		if !w.broken.Load() {
+			workers = append(workers, w)
+		}
+	}
+	a.mu.Unlock()
+	for _, w := range workers {
+		w.stateMu.Lock()
+		tid := w.threads[sessionID]
+		w.stateMu.Unlock()
+		if tid != "" {
+			return w, tid
+		}
+	}
+	return nil, ""
 }
 
 func (a *CodexAppServerAdapter) HasThread(sessionID string) bool {
@@ -880,12 +945,35 @@ func (t *codexActiveTurn) popApproval(requestID string) (codexPendingApproval, b
 	return item, ok
 }
 
+func (t *codexActiveTurn) recordUserInput(requestID string, rpcID json.RawMessage) {
+	if requestID == "" || len(rpcID) == 0 {
+		return
+	}
+	t.mu.Lock()
+	if t.userInputs == nil {
+		t.userInputs = make(map[string]json.RawMessage)
+	}
+	t.userInputs[requestID] = append(json.RawMessage(nil), rpcID...)
+	t.mu.Unlock()
+}
+
+func (t *codexActiveTurn) popUserInput(requestID string) (json.RawMessage, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	rpcID, ok := t.userInputs[requestID]
+	if ok {
+		delete(t.userInputs, requestID)
+	}
+	return rpcID, ok
+}
+
 func isCodexPriorityMethod(method string) bool {
 	switch method {
 	case "turn/completed",
 		"item/commandExecution/requestApproval",
 		"item/fileChange/requestApproval",
 		"item/permissions/requestApproval",
+		"item/tool/requestUserInput",
 		"execCommandApproval",
 		"applyPatchApproval":
 		return true
@@ -915,20 +1003,29 @@ func handleCodexEnvelope(
 		handleCodexDiffUpdated(env.Params, parsed)
 	case "thread/tokenUsage/updated":
 		handleCodexTokenUsage(env.Params, parsed, state)
+	case "item/started", "item/completed":
+		handleCodexItemEvent(env.Method, env.Params, parsed, state)
+	case "turn/completed":
+		return true, handleCodexTurnCompleted(env.Params, parsed, state)
+	default:
+		handleCodexControlEnvelope(env, turn, parsed)
+	}
+	return false, nil
+}
+
+func handleCodexControlEnvelope(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest) {
+	switch env.Method {
 	case "item/commandExecution/requestApproval",
 		"item/fileChange/requestApproval",
 		"item/permissions/requestApproval",
 		"execCommandApproval",
 		"applyPatchApproval":
 		handleCodexApprovalRequest(env, turn, parsed)
-	case "item/started", "item/completed":
-		handleCodexItemEvent(env.Method, env.Params, parsed, state)
+	case "item/tool/requestUserInput":
+		handleCodexUserInputRequest(env, turn, parsed)
 	case "error":
 		handleCodexErrorNotification(env.Params, parsed)
-	case "turn/completed":
-		return true, handleCodexTurnCompleted(env.Params, parsed, state)
 	}
-	return false, nil
 }
 
 func handleCodexMessageDelta(raw json.RawMessage, parsed *parsedTurnRequest, state *codexTurnState) {

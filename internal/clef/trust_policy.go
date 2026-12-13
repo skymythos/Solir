@@ -40,6 +40,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_BLOB_FETCH:                   TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SETTINGS_SET_LOCALE:          TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST:             TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_USER_INPUT_REQUEST:           TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SANDBOX_ALLOW_DOMAIN:         TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SANDBOX_REMOVE_DOMAIN:        TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_PROJECT_CREATE:               TrustPairedDevice,
@@ -81,6 +82,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_PLUGINS_LIST:                 TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_LIST:              TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_ATTENTION_ACK:                TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_SESSION_COMPACT:              TrustPairedDevice,
 
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_UPSERT:     TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_DELETE:     TrustLocalHostOnly,

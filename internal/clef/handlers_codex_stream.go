@@ -301,6 +301,55 @@ func (b *structuredStreamBridge) spawnApprovalHandler(prompt adapters.ApprovalPr
 	}()
 }
 
+func (b *structuredStreamBridge) spawnUserInputHandler(prompt adapters.UserInputPrompt) {
+	b.approvalWG.Add(1)
+	go func() {
+		defer b.approvalWG.Done()
+		answers := b.resolveCodexUserInput(prompt)
+		if err := b.gw.adapters.RespondUserInput(b.sessionID, prompt.RequestID, answers); err != nil {
+			slog.Debug("codex respond user input skipped", "sessionId", b.sessionID, "requestId", prompt.RequestID, "err", err)
+		}
+	}()
+}
+
+func (b *structuredStreamBridge) resolveCodexUserInput(prompt adapters.UserInputPrompt) map[string][]string {
+	pbQuestions := make([]*clefpb.UserInputQuestion, 0, len(prompt.Questions))
+	for _, q := range prompt.Questions {
+		opts := make([]*clefpb.UserInputOption, 0, len(q.Options))
+		for _, o := range q.Options {
+			opts = append(opts, &clefpb.UserInputOption{
+				Label:       o.Label,
+				Description: o.Description,
+			})
+		}
+		pbQuestions = append(pbQuestions, &clefpb.UserInputQuestion{
+			Id:         q.ID,
+			Header:     q.Header,
+			Question:   q.Question,
+			AllowOther: q.AllowOther,
+			MaskInput:  q.MaskInput,
+			Options:    opts,
+		})
+	}
+	reply, err := b.gw.RequestUserInput(b.ctx, b.conn, &clefpb.UserInputRequest{
+		RequestId: prompt.RequestID,
+		SessionId: b.sessionID,
+		RunId:     b.runID,
+		Questions: pbQuestions,
+	})
+	if err != nil || reply.GetDismissed() {
+		return map[string][]string{}
+	}
+	answers := make(map[string][]string, len(reply.GetAnswers()))
+	for qID, ans := range reply.GetAnswers() {
+		if ans == nil {
+			continue
+		}
+		answers[qID] = append([]string(nil), ans.GetAnswers()...)
+	}
+	return answers
+}
+
 func (b *structuredStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalPrompt, destructive bool) (string, bool) {
 	if b.gw.guardian == nil {
 		return "", false

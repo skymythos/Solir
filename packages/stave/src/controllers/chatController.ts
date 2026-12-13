@@ -43,6 +43,7 @@ function buildSendReqInit(
     toolId: intent.cli,
     model: intent.model ?? prev.selectedModel,
     effort: intent.effort ?? prev.selectedEffort,
+    collaborationMode: prev.collaborationMode,
     attachments: [...(intent.attachments ?? prev.composerAttachments)],
     mountedSkills: [...(intent.mountedSkills ?? prev.composerMountedSkills)],
     mountedMcps: [...(intent.mountedMcps ?? prev.composerMountedMcps)],

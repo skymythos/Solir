@@ -18,6 +18,7 @@ import { createDelightHandlers } from "../controllers/delightController";
 import { createExtensibilityHandlers } from "../controllers/extensibilityController";
 import { createMaasHandlers } from "../controllers/maasController";
 import { createOrchestrationHandlers } from "../controllers/orchestrationController";
+import { createPortalHandlers, UserInputPromptHub } from "../controllers/portalController";
 import { refreshProjectWorkspace } from "../controllers/projectHelpers";
 import { PtyChunkHub, type PtyBinaryBridge } from "../controllers/ptyChunkHub";
 import { createPtyController } from "../controllers/ptyController";
@@ -78,6 +79,7 @@ function buildObjectGraphRegistry(
   clearToastTimer: () => void,
   extra: {
     readonly chatHandlers: ReturnType<typeof createChatHandlers>;
+    readonly portalHandlers: ReturnType<typeof createPortalHandlers>;
     readonly ptyHandlers: Partial<ParsedIntentRegistry>;
     readonly browserHandlers: Partial<ParsedIntentRegistry>;
   }
@@ -85,6 +87,7 @@ function buildObjectGraphRegistry(
   return {
     ...createSessionHandlers(ctx),
     ...extra.chatHandlers,
+    ...extra.portalHandlers,
     ...createComposerHandlers(ctx),
     ...createMaasHandlers(ctx),
     ...createUIHandlers(ctx, clearToastTimer),
@@ -163,6 +166,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
 
   const ptyHub = new PtyChunkHub();
   const a2uiHub = new A2uiSurfaceHub();
+  const userInputHub = new UserInputPromptHub();
   let clefRef: ClefClient | null = null;
   const readA2uiBlob = (sessionId: string, sha256: string) => {
     if (!clefRef) return Promise.reject(new Error("ClefClient unavailable"));
@@ -177,6 +181,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     },
     onSyncSnapshot: (snap) => sync.handleSyncSnapshot(snap),
     onPtyChunk: (chunk) => ptyHub.push(chunk.id, chunk.bytes),
+    onUserInputRequest: (prompt, respond) => userInputHub.register(store, prompt, respond),
   });
   clefRef = clef;
   sync.attachClef(clef);
@@ -203,6 +208,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   );
   const registry = buildObjectGraphRegistry(ctx, clearToastTimer, {
     chatHandlers,
+    portalHandlers: createPortalHandlers(ctx, userInputHub),
     ptyHandlers: ptyController.handlers,
     browserHandlers: browserController.handlers,
   });
@@ -231,6 +237,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
       browserController.dispose();
       ptyHub.dispose();
       a2uiHub.dispose();
+      userInputHub.dispose();
       clef.dispose();
       clearToastTimer();
       scheduler.disposeAll();
