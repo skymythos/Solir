@@ -1,5 +1,5 @@
 import { ShieldCheck } from "lucide-react";
-import type { SandboxState } from "@solir/protocol";
+import type { ConversationDetailMode, SandboxState } from "@solir/protocol";
 import type { ThemePreference } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import { useI18n, type MessageKey, type TranslateFn } from "../../i18n";
@@ -19,6 +19,14 @@ const LOCALE_BUTTONS: ReadonlyArray<{ readonly id: LocalePreference; readonly ke
   { id: "system", key: "theme.system" },
   { id: "en-US", key: "settings.langEn" },
   { id: "zh-CN", key: "settings.langZh" },
+];
+
+const DETAIL_MODE_BUTTONS: ReadonlyArray<{
+  readonly id: ConversationDetailMode;
+  readonly key: MessageKey;
+}> = [
+  { id: "STEPS_COMMANDS", key: "settings.detailModeCommands" },
+  { id: "STEPS_PROSE", key: "settings.detailModeProse" },
 ];
 
 function segmentClass(active: boolean): string {
@@ -41,11 +49,50 @@ function formatDiscoveryPosture(sandbox: SandboxState | null, t: TranslateFn): s
   return t("settings.isolationDiscoveryOff");
 }
 
+function DetailModeSettingRow({
+  mode,
+  t,
+  onSelect,
+}: {
+  readonly mode: ConversationDetailMode;
+  readonly t: TranslateFn;
+  readonly onSelect: (next: ConversationDetailMode) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+      <div className="text-[13px] font-medium text-foreground">{t("settings.detailModeLabel")}</div>
+      <fieldset
+        aria-label={t("settings.detailModeLabel")}
+        className="inline-grid grid-cols-2 rounded-xl border-0 bg-foreground/[0.055] p-0.5"
+      >
+        {DETAIL_MODE_BUTTONS.map((item) => {
+          const active = mode === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onSelect(item.id)}
+              className={cn(
+                "cursor-pointer rounded-[9px] px-3 py-1.5 text-[12.5px] transition-[background-color,color] duration-150",
+                segmentClass(active)
+              )}
+            >
+              {t(item.key)}
+            </button>
+          );
+        })}
+      </fieldset>
+    </div>
+  );
+}
+
 export function AppearanceSettingsSection() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const themePreference = useSlice((s) => s.themePreference);
   const localePreference = useSlice((s) => s.localePreference);
+  const conversationDetailMode = useSlice((s) => s.conversationDetailMode);
 
   return (
     <div className="space-y-4">
@@ -106,6 +153,12 @@ export function AppearanceSettingsSection() {
             })}
           </fieldset>
         </div>
+
+        <DetailModeSettingRow
+          mode={conversationDetailMode}
+          t={t}
+          onSelect={(mode) => void dispatch({ kind: "ui.setConversationDetailMode", mode })}
+        />
       </div>
       <p className="px-1 text-xs text-muted-foreground">{t("settings.glassInfo")}</p>
     </div>

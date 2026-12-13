@@ -194,6 +194,7 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
       readonly kind: "project.readFile";
       readonly projectId?: NonEmptyTrimmedString;
       readonly path: NonEmptyTrimmedString;
+      readonly line?: number;
     };
     readonly "project.loadMemory": {
       readonly kind: "project.loadMemory";

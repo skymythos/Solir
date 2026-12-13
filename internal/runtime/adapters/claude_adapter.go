@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
@@ -119,6 +121,14 @@ type claudeTaskInput struct {
 	Model        string `json:"model"`
 }
 
+type claudePendingTool struct {
+	title     string
+	toolKind  string
+	command   string
+	filePath  string
+	startedAt time.Time
+}
+
 type claudeTurnState struct {
 	model            string
 	streamedText     strings.Builder
@@ -133,6 +143,7 @@ type claudeTurnState struct {
 	costUSD          float64
 	turnErr          error
 	subagents        map[string]SubagentEvent
+	pendingTools     map[string]claudePendingTool
 }
 
 func NewClaudeAdapter(driver sandbox.Driver) *ClaudeAdapter {
@@ -233,8 +244,9 @@ func (a *ClaudeAdapter) executeClaudeTurn(
 	}()
 
 	state := &claudeTurnState{
-		model:     parsed.model,
-		subagents: make(map[string]SubagentEvent),
+		model:        parsed.model,
+		subagents:    make(map[string]SubagentEvent),
+		pendingTools: make(map[string]claudePendingTool),
 	}
 	scanErr := consumeClaudeStream(stdout, parsed, state, sess)
 	sess.closeStdin()
@@ -357,7 +369,17 @@ func buildClaudeArgs(req *parsedTurnRequest, stdinStream bool) []string {
 	if req.effort != "" {
 		args = append(args, "--effort", req.effort)
 	}
-	if req.systemPrompt != "" {
+	hasSystemPromptArg := false
+	for _, arg := range req.extraArgs {
+		if arg == "--append-system-prompt" {
+			hasSystemPromptArg = true
+			break
+		}
+	}
+	if len(req.extraArgs) > 0 {
+		args = append(args, req.extraArgs...)
+	}
+	if req.systemPrompt != "" && !hasSystemPromptArg {
 		args = append(args, "--append-system-prompt", req.systemPrompt)
 	}
 	return args
@@ -521,13 +543,69 @@ func handleClaudeToolUse(block claudeContentBlock, parsed *parsedTurnRequest, st
 	case "Task", "Agent":
 		handleClaudeTaskTool(block, parsed, state)
 	default:
+		toolKind, command, filePath, title := classifyClaudeToolUse(block.Name, block.Input, parsed.scrub)
+		if block.ID != "" {
+			state.pendingTools[block.ID] = claudePendingTool{
+				title:     title,
+				toolKind:  toolKind,
+				command:   command,
+				filePath:  filePath,
+				startedAt: time.Now(),
+			}
+		}
 		ev := parsed.baseEvent(EventToolCall)
 		ev.BlockID = block.ID
-		ev.Title = block.Name
+		ev.Title = title
+		ev.ToolKind = toolKind
+		ev.ToolStatus = "running"
+		ev.Command = command
+		ev.FilePath = filePath
 		ev.Text = parsed.scrub(string(block.Input))
 		ev.Model = state.model
 		parsed.sink(ev)
 	}
+}
+
+func classifyClaudeToolUse(name string, rawInput json.RawMessage, scrub func(string) string) (string, string, string, string) {
+	var params map[string]any
+	if err := json.Unmarshal(rawInput, &params); err != nil {
+		params = nil
+	}
+	cmd := scrub(claudeParamString(params, "command", "query", "pattern", "url"))
+	filePath := scrub(claudeParamString(params, "file_path", "path"))
+	lower := strings.ToLower(strings.TrimSpace(name))
+	switch lower {
+	case "read", "notebookread":
+		return "read", cmd, filePath, firstNonEmpty(filepath.Base(filePath), name)
+	case "glob", "ls":
+		return "list", cmd, filePath, firstNonEmpty(filePath, cmd, name)
+	case "grep", "search":
+		return "search", cmd, filePath, firstNonEmpty(cmd, filePath, name)
+	case "bash":
+		return "command", cmd, filePath, firstNonEmpty(cmd, name)
+	case "edit", "write", "multiedit", "notebookedit":
+		return "file_change", cmd, filePath, firstNonEmpty(filepath.Base(filePath), name)
+	case "websearch", "webfetch":
+		return "web_search", cmd, filePath, firstNonEmpty(cmd, name)
+	}
+	if strings.HasPrefix(lower, "mcp__") {
+		return "mcp", cmd, filePath, name
+	}
+	return "tool", cmd, filePath, name
+}
+
+func claudeParamString(params map[string]any, keys ...string) string {
+	for _, key := range keys {
+		raw, ok := params[key]
+		if !ok {
+			continue
+		}
+		val, ok := raw.(string)
+		if ok && strings.TrimSpace(val) != "" {
+			return strings.TrimSpace(val)
+		}
+	}
+	return ""
 }
 
 func handleClaudeTodoWrite(block claudeContentBlock, parsed *parsedTurnRequest) {
@@ -588,25 +666,51 @@ func handleClaudeUserToolResults(msg *claudeMessage, parsed *parsedTurnRequest, 
 		if block.Type != "tool_result" {
 			continue
 		}
-		sub, ok := state.subagents[block.ToolUseID]
-		if !ok {
+		if sub, ok := state.subagents[block.ToolUseID]; ok {
+			emitClaudeSubagentResult(block, sub, parsed, state)
 			continue
 		}
-		sub.Status = "completed"
-		if block.IsError {
-			sub.Status = "failed"
+		if pending, ok := state.pendingTools[block.ToolUseID]; ok {
+			emitClaudeToolCompleted(block, pending, parsed, state)
 		}
-		if summary := extractClaudeToolResultSummary(block.Content); summary != "" {
-			sub.Summary = parsed.scrub(summary)
-		}
-		state.subagents[block.ToolUseID] = sub
-		copySub := sub
-		ev := parsed.baseEvent(EventSubagentUpdated)
-		ev.BlockID = sub.ID
-		ev.Title = sub.Role
-		ev.Subagent = &copySub
-		parsed.sink(ev)
 	}
+}
+
+func emitClaudeSubagentResult(block claudeContentBlock, sub SubagentEvent, parsed *parsedTurnRequest, state *claudeTurnState) {
+	sub.Status = "completed"
+	if block.IsError {
+		sub.Status = "failed"
+	}
+	if summary := extractClaudeToolResultSummary(block.Content); summary != "" {
+		sub.Summary = parsed.scrub(summary)
+	}
+	state.subagents[block.ToolUseID] = sub
+	copySub := sub
+	ev := parsed.baseEvent(EventSubagentUpdated)
+	ev.BlockID = sub.ID
+	ev.Title = sub.Role
+	ev.Subagent = &copySub
+	parsed.sink(ev)
+}
+
+func emitClaudeToolCompleted(block claudeContentBlock, pending claudePendingTool, parsed *parsedTurnRequest, state *claudeTurnState) {
+	delete(state.pendingTools, block.ToolUseID)
+	status := "completed"
+	if block.IsError {
+		status = "failed"
+	}
+	ev := parsed.baseEvent(EventToolCompleted)
+	ev.BlockID = block.ToolUseID
+	ev.Title = pending.title
+	ev.ToolKind = pending.toolKind
+	ev.ToolStatus = status
+	ev.Command = pending.command
+	ev.FilePath = pending.filePath
+	ev.IsError = block.IsError
+	ev.DurationMs = max(time.Since(pending.startedAt).Milliseconds(), 1)
+	ev.Text = parsed.scrub(extractClaudeToolResultSummary(block.Content))
+	ev.Model = state.model
+	parsed.sink(ev)
 }
 
 func extractClaudeToolResultSummary(raw json.RawMessage) string {

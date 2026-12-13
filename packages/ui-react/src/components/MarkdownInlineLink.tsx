@@ -37,6 +37,15 @@ function resolveProjectRelativePath(
   return null;
 }
 
+function parseLineNumber(lineRef: string | undefined): number | undefined {
+  if (!lineRef) return undefined;
+  const match = /^L?(\d+)/i.exec(lineRef.trim());
+  if (!match || !match[1]) return undefined;
+  const num = Number.parseInt(match[1], 10);
+  if (!Number.isFinite(num) || num < 1) return undefined;
+  return num;
+}
+
 function openFileTargetInWorkbench(
   graph: StaveObjectGraph | null,
   target: Extract<MarkdownLinkTarget, { kind: "file" | "relative" }>
@@ -55,6 +64,7 @@ function openFileTargetInWorkbench(
     kind: "project.readFile",
     projectId: activeProj.id,
     path: relPath,
+    line: parseLineNumber(target.lineRef),
   });
 }
 

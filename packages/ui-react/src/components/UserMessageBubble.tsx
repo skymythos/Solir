@@ -1,5 +1,6 @@
+import { useState } from "react";
 import type { StreamBlock } from "@solir/protocol";
-import { Image, Paperclip, Quote } from "lucide-react";
+import { Check, Copy, Image, Paperclip, Quote } from "lucide-react";
 import { splitLeadingQuote } from "../lib/quoteFormatting";
 import type { TranslateFn } from "./StreamBlockCards";
 
@@ -32,8 +33,12 @@ export function UserMessageBubble({
   readonly t: TranslateFn;
   readonly onQuote: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
   const attachments = block.meta?.attachments ?? [];
   const { quoteLines, body } = splitLeadingQuote(block.content);
+  let copyLabel = t("stream.copy");
+  if (copied) copyLabel = t("stream.copied");
+
   return (
     <div className="group flex flex-col items-end gap-1">
       <div className="max-w-[85%] space-y-2 rounded-2xl border border-border bg-secondary px-4 py-2.5 text-[14px] leading-relaxed text-foreground sm:max-w-[74%]">
@@ -66,14 +71,29 @@ export function UserMessageBubble({
         <p className="m-0 whitespace-pre-wrap">{body}</p>
       </div>
       {block.content.trim().length > 0 && (
-        <button
-          type="button"
-          onClick={onQuote}
-          className="inline-flex cursor-pointer items-center gap-1 pr-1 text-[11.5px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-foreground"
-        >
-          <Quote className="size-3" />
-          <span>{t("stream.quote")}</span>
-        </button>
+        <div className="flex items-center gap-3 pr-1 text-[11.5px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(block.content);
+              setCopied(true);
+            }}
+            onMouseLeave={() => setCopied(false)}
+            className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
+          >
+            {copied && <Check className="size-3 text-[var(--ok)]" />}
+            {!copied && <Copy className="size-3" />}
+            <span>{copyLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onQuote}
+            className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
+          >
+            <Quote className="size-3" />
+            <span>{t("stream.quote")}</span>
+          </button>
+        </div>
       )}
     </div>
   );

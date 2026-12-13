@@ -157,6 +157,13 @@ type StreamBlockMeta struct {
 	SurfaceId       string                 `protobuf:"bytes,13,opt,name=surface_id,json=surfaceId,proto3" json:"surface_id,omitempty"`
 	CatalogId       string                 `protobuf:"bytes,14,opt,name=catalog_id,json=catalogId,proto3" json:"catalog_id,omitempty"`
 	ProtocolVersion string                 `protobuf:"bytes,15,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
+	TurnId          string                 `protobuf:"bytes,16,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Phase           string                 `protobuf:"bytes,17,opt,name=phase,proto3" json:"phase,omitempty"`
+	ToolKind        string                 `protobuf:"bytes,18,opt,name=tool_kind,json=toolKind,proto3" json:"tool_kind,omitempty"`
+	ExitCode        int32                  `protobuf:"varint,19,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	HasExitCode     bool                   `protobuf:"varint,20,opt,name=has_exit_code,json=hasExitCode,proto3" json:"has_exit_code,omitempty"`
+	Cwd             string                 `protobuf:"bytes,21,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	ToolStatus      string                 `protobuf:"bytes,22,opt,name=tool_status,json=toolStatus,proto3" json:"tool_status,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -292,6 +299,55 @@ func (x *StreamBlockMeta) GetCatalogId() string {
 func (x *StreamBlockMeta) GetProtocolVersion() string {
 	if x != nil {
 		return x.ProtocolVersion
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetToolKind() string {
+	if x != nil {
+		return x.ToolKind
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *StreamBlockMeta) GetHasExitCode() bool {
+	if x != nil {
+		return x.HasExitCode
+	}
+	return false
+}
+
+func (x *StreamBlockMeta) GetCwd() string {
+	if x != nil {
+		return x.Cwd
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetToolStatus() string {
+	if x != nil {
+		return x.ToolStatus
 	}
 	return ""
 }
@@ -1221,19 +1277,20 @@ func (x *LoadSessionBlocksResponse) GetLatestSeq() int64 {
 }
 
 type SendPromptRequest struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	SessionId      string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Prompt         string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	ToolId         string                 `protobuf:"bytes,3,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
-	IdempotencyKey string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
-	Model          string                 `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
-	Effort         string                 `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`
-	Attachments    []string               `protobuf:"bytes,7,rep,name=attachments,proto3" json:"attachments,omitempty"`
-	MountedSkills  []string               `protobuf:"bytes,8,rep,name=mounted_skills,json=mountedSkills,proto3" json:"mounted_skills,omitempty"`
-	MountedMcps    []string               `protobuf:"bytes,9,rep,name=mounted_mcps,json=mountedMcps,proto3" json:"mounted_mcps,omitempty"`
-	ProjectId      string                 `protobuf:"bytes,10,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	SessionId         string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Prompt            string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	ToolId            string                 `protobuf:"bytes,3,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
+	IdempotencyKey    string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	Model             string                 `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	Effort            string                 `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`
+	Attachments       []string               `protobuf:"bytes,7,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	MountedSkills     []string               `protobuf:"bytes,8,rep,name=mounted_skills,json=mountedSkills,proto3" json:"mounted_skills,omitempty"`
+	MountedMcps       []string               `protobuf:"bytes,9,rep,name=mounted_mcps,json=mountedMcps,proto3" json:"mounted_mcps,omitempty"`
+	ProjectId         string                 `protobuf:"bytes,10,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	CollaborationMode string                 `protobuf:"bytes,11,opt,name=collaboration_mode,json=collaborationMode,proto3" json:"collaboration_mode,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SendPromptRequest) Reset() {
@@ -1332,6 +1389,13 @@ func (x *SendPromptRequest) GetMountedMcps() []string {
 func (x *SendPromptRequest) GetProjectId() string {
 	if x != nil {
 		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *SendPromptRequest) GetCollaborationMode() string {
+	if x != nil {
+		return x.CollaborationMode
 	}
 	return ""
 }
@@ -1666,6 +1730,8 @@ type TurnEvent struct {
 	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	Usage         *ContextUsage          `protobuf:"bytes,4,opt,name=usage,proto3" json:"usage,omitempty"`
+	DurationMs    int64                  `protobuf:"varint,5,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	Status        string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1726,6 +1792,20 @@ func (x *TurnEvent) GetUsage() *ContextUsage {
 		return x.Usage
 	}
 	return nil
+}
+
+func (x *TurnEvent) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *TurnEvent) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
 }
 
 type MergeSessionRequest struct {
@@ -2012,7 +2092,7 @@ var File_solir_clef_v1_sessions_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\n" +
-	"\x1csolir/clef/v1/sessions.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\"\xef\x03\n" +
+	"\x1csolir/clef/v1/sessions.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\"\xaf\x05\n" +
 	"\x0fStreamBlockMeta\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\tR\acommand\x12\x1f\n" +
 	"\vduration_ms\x18\x02 \x01(\x03R\n" +
@@ -2033,7 +2113,15 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"surface_id\x18\r \x01(\tR\tsurfaceId\x12\x1d\n" +
 	"\n" +
 	"catalog_id\x18\x0e \x01(\tR\tcatalogId\x12)\n" +
-	"\x10protocol_version\x18\x0f \x01(\tR\x0fprotocolVersion\"\xfc\x02\n" +
+	"\x10protocol_version\x18\x0f \x01(\tR\x0fprotocolVersion\x12\x17\n" +
+	"\aturn_id\x18\x10 \x01(\tR\x06turnId\x12\x14\n" +
+	"\x05phase\x18\x11 \x01(\tR\x05phase\x12\x1b\n" +
+	"\ttool_kind\x18\x12 \x01(\tR\btoolKind\x12\x1b\n" +
+	"\texit_code\x18\x13 \x01(\x05R\bexitCode\x12\"\n" +
+	"\rhas_exit_code\x18\x14 \x01(\bR\vhasExitCode\x12\x10\n" +
+	"\x03cwd\x18\x15 \x01(\tR\x03cwd\x12\x1f\n" +
+	"\vtool_status\x18\x16 \x01(\tR\n" +
+	"toolStatus\"\xfc\x02\n" +
 	"\vStreamBlock\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -2131,7 +2219,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0fnext_before_seq\x18\x03 \x01(\x03R\rnextBeforeSeq\x12\x19\n" +
 	"\bhas_more\x18\x04 \x01(\bR\ahasMore\x12\x1d\n" +
 	"\n" +
-	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\"\xc5\x02\n" +
+	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\"\xf4\x02\n" +
 	"\x11SendPromptRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
@@ -2145,7 +2233,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\fmounted_mcps\x18\t \x03(\tR\vmountedMcps\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\n" +
-	" \x01(\tR\tprojectId\"Q\n" +
+	" \x01(\tR\tprojectId\x12-\n" +
+	"\x12collaboration_mode\x18\v \x01(\tR\x11collaborationMode\"Q\n" +
 	"\x12SendPromptResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12$\n" +
 	"\x0euser_event_seq\x18\x02 \x01(\x03R\fuserEventSeq\"3\n" +
@@ -2171,13 +2260,16 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0econtext_window\x18\x05 \x01(\x03R\rcontextWindow\x12\x14\n" +
 	"\x05model\x18\x06 \x01(\tR\x05model\x12\x10\n" +
 	"\x03cli\x18\a \x01(\tR\x03cli\x12\x16\n" +
-	"\x06source\x18\b \x01(\tR\x06source\"\x8a\x01\n" +
+	"\x06source\x18\b \x01(\tR\x06source\"\xc3\x01\n" +
 	"\tTurnEvent\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x121\n" +
-	"\x05usage\x18\x04 \x01(\v2\x1b.solir.clef.v1.ContextUsageR\x05usage\"\x86\x01\n" +
+	"\x05usage\x18\x04 \x01(\v2\x1b.solir.clef.v1.ContextUsageR\x05usage\x12\x1f\n" +
+	"\vduration_ms\x18\x05 \x01(\x03R\n" +
+	"durationMs\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\"\x86\x01\n" +
 	"\x13MergeSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12%\n" +

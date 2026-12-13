@@ -1,0 +1,164 @@
+import { useState } from "react";
+import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
+import { ChevronDown, ChevronRight, FolderSearch, Loader2, Search } from "lucide-react";
+import { useI18n, type TranslateFn } from "../i18n";
+import {
+  formatShortDuration,
+  type ActivityRenderItem,
+  type ExplorationRollupItem,
+  type TurnActivityGroupNode,
+} from "../lib/turnActivityModel";
+import { StreamBlockRow } from "./StreamBlockRow";
+
+function formatCountLabel(count: number, singular: string, plural: string): string {
+  if (count === 1) return singular;
+  return plural;
+}
+
+function formatExplorationSummary(
+  readCount: number,
+  searchCount: number,
+  listCount: number,
+  t: TranslateFn
+): string {
+  const parts: string[] = [];
+  if (readCount > 0) {
+    parts.push(
+      formatCountLabel(
+        readCount,
+        t("stream.exploredFiles", { count: readCount }),
+        t("stream.exploredFilesPlural", { count: readCount })
+      )
+    );
+  }
+  if (searchCount > 0) {
+    parts.push(
+      formatCountLabel(
+        searchCount,
+        t("stream.exploredSearches", { count: searchCount }),
+        t("stream.exploredSearchesPlural", { count: searchCount })
+      )
+    );
+  }
+  if (listCount > 0) {
+    parts.push(
+      formatCountLabel(
+        listCount,
+        t("stream.exploredLists", { count: listCount }),
+        t("stream.exploredListsPlural", { count: listCount })
+      )
+    );
+  }
+  return parts.join(", ");
+}
+
+function buildGroupHeadline(group: TurnActivityGroupNode, t: TranslateFn): string {
+  const duration = formatShortDuration(group.durationMs);
+  const explore = formatExplorationSummary(group.readCount, group.searchCount, group.listCount, t);
+  let primary = t("stream.working");
+  if (!group.isActive && duration) {
+    primary = t("stream.workedFor", { duration });
+  }
+  if (!group.isActive && !duration) {
+    primary = formatCountLabel(
+      group.totalSteps,
+      t("stream.stepsCount", { count: group.totalSteps }),
+      t("stream.stepsCountPlural", { count: group.totalSteps })
+    );
+  }
+  if (explore) {
+    return `${primary} · ${t("stream.exploredSummary", { summary: explore })}`;
+  }
+  return primary;
+}
+
+function ExplorationTargetLabel({ block }: { readonly block: StreamBlock }) {
+  const target = block.meta?.filePath || block.meta?.command || block.title || "";
+  return <span className="truncate font-mono text-[11.5px] text-muted-foreground">{target}</span>;
+}
+
+function ExplorationRollupRow({ item }: { readonly item: ExplorationRollupItem }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const summary = formatExplorationSummary(item.readCount, item.searchCount, item.listCount, t);
+  const label = t("stream.exploredSummary", { summary: summary || String(item.blocks.length) });
+
+  return (
+    <div
+      data-testid={`solir-exploration-rollup-${item.id}`}
+      className="w-full min-w-0 max-w-full rounded-lg border border-border/60 bg-secondary/25 px-3 py-1.5"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <span className="inline-flex min-w-0 items-center gap-2">
+          {item.isStreaming && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />}
+          {!item.isStreaming && (
+            <FolderSearch className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          <span className="truncate font-medium">{label}</span>
+        </span>
+        {open && <ChevronDown className="size-3.5 shrink-0" />}
+        {!open && <ChevronRight className="size-3.5 shrink-0" />}
+      </button>
+      {open && (
+        <ul className="mt-1.5 space-y-1 border-t border-border/45 pt-1.5">
+          {item.blocks.map((blk) => (
+            <li key={blk.id} className="flex min-w-0 items-center gap-2 text-xs">
+              <Search className="size-3 shrink-0 text-muted-foreground/75" />
+              <ExplorationTargetLabel block={blk} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function renderActivityItem(item: ActivityRenderItem, detailMode: ConversationDetailMode) {
+  if (item.kind === "exploration_rollup") {
+    return <ExplorationRollupRow key={item.id} item={item} />;
+  }
+  return <StreamBlockRow key={item.block.id} blockId={item.block.id} detailMode={detailMode} />;
+}
+
+export function TurnActivityDisclosure({
+  group,
+  detailMode,
+}: {
+  readonly group: TurnActivityGroupNode;
+  readonly detailMode: ConversationDetailMode;
+}) {
+  const { t } = useI18n();
+  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
+  const expanded = userExpanded ?? !group.autoFolded;
+  const headline = buildGroupHeadline(group, t);
+
+  return (
+    <section
+      data-testid={`solir-turn-activity-${group.id}`}
+      data-auto-folded={String(group.autoFolded)}
+      className="w-full min-w-0 max-w-full space-y-2"
+    >
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setUserExpanded(!expanded)}
+        className="group/disclosure inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-1 py-0.5 text-left text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+      >
+        {group.isActive && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />}
+        <span className="truncate">{headline}</span>
+        {expanded && <ChevronDown className="size-3.5 shrink-0 opacity-70" />}
+        {!expanded && <ChevronRight className="size-3.5 shrink-0 opacity-70" />}
+      </button>
+      {expanded && (
+        <div className="space-y-2 border-l border-border/65 pl-3">
+          {group.items.map((item) => renderActivityItem(item, detailMode))}
+        </div>
+      )}
+    </section>
+  );
+}

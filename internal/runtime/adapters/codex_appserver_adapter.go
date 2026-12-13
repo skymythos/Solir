@@ -83,6 +83,9 @@ type codexActiveTurn struct {
 type codexTurnState struct {
 	model             string
 	lastMessageItemID string
+	itemPhases        map[string]string
+	itemStartedAt     map[string]time.Time
+	streamedItems     map[string]bool
 	text              strings.Builder
 	inputTokens       int64
 	outputTokens      int64
@@ -235,17 +238,6 @@ type codexErrorNotificationParams struct {
 	Error     *struct {
 		Message string `json:"message"`
 	} `json:"error"`
-}
-
-type codexItemParams struct {
-	Item *struct {
-		ID      string `json:"id"`
-		Type    string `json:"type"`
-		Command string `json:"command"`
-		Tool    string `json:"tool"`
-		Text    string `json:"text"`
-		Status  string `json:"status"`
-	} `json:"item"`
 }
 
 type codexTurnCompletedParams struct {
@@ -913,12 +905,16 @@ func handleCodexEnvelope(
 		handleCodexMessageDelta(env.Params, parsed, state)
 	case "item/reasoning/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
 		handleCodexReasoningDelta(env.Params, parsed, state)
+	case "item/reasoning/summaryPartAdded":
+		handleCodexReasoningSummaryPartAdded(env.Params, parsed, state)
+	case "item/commandExecution/outputDelta", "item/fileChange/outputDelta":
+		handleCodexToolOutputDelta(env.Params, parsed)
 	case "item/plan/delta", "turn/plan/updated":
 		handleCodexPlanDelta(env.Params, parsed)
 	case "turn/diff/updated", "item/fileChange/patchUpdated":
 		handleCodexDiffUpdated(env.Params, parsed)
 	case "thread/tokenUsage/updated":
-		handleCodexTokenUsage(env.Params, state)
+		handleCodexTokenUsage(env.Params, parsed, state)
 	case "item/commandExecution/requestApproval",
 		"item/fileChange/requestApproval",
 		"item/permissions/requestApproval",
@@ -945,15 +941,10 @@ func handleCodexMessageDelta(raw json.RawMessage, parsed *parsedTurnRequest, sta
 		return
 	}
 	clean := parsed.scrub(chunk)
-	if p.ItemID != "" && state.lastMessageItemID != "" && p.ItemID != state.lastMessageItemID && state.text.Len() > 0 {
-		clean = "\n\n" + clean
-	}
-	if p.ItemID != "" {
-		state.lastMessageItemID = p.ItemID
-	}
-	state.text.WriteString(clean)
+	state.appendTurnText(p.ItemID, clean)
 	ev := parsed.baseEvent(EventTextDelta)
 	ev.BlockID = p.ItemID
+	ev.Phase = state.itemPhase(p.ItemID, "")
 	ev.Text = clean
 	ev.Model = state.model
 	parsed.sink(ev)
@@ -1010,14 +1001,20 @@ func handleCodexDiffUpdated(raw json.RawMessage, parsed *parsedTurnRequest) {
 	if diffText == "" {
 		return
 	}
+	cleanDiff := parsed.scrub(diffText)
+	added, deleted := countUnifiedDiffLines(cleanDiff)
+	filePath := extractFirstDiffFilePath(cleanDiff)
 	ev := parsed.baseEvent(EventDiff)
 	ev.BlockID = p.ItemID
 	ev.Title = firstNonEmpty(p.Title, "turn_diff")
-	ev.Text = parsed.scrub(diffText)
+	ev.FilePath = filePath
+	ev.AddedLines = added
+	ev.DeletedLines = deleted
+	ev.Text = cleanDiff
 	parsed.sink(ev)
 }
 
-func handleCodexTokenUsage(raw json.RawMessage, state *codexTurnState) {
+func handleCodexTokenUsage(raw json.RawMessage, parsed *parsedTurnRequest, state *codexTurnState) {
 	var p codexTokenUsageParams
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return
@@ -1027,14 +1024,17 @@ func handleCodexTokenUsage(raw json.RawMessage, state *codexTurnState) {
 	}
 	if p.TokenUsage != nil && p.TokenUsage.Last != nil && hasCodexUsageCounts(p.TokenUsage.Last) {
 		applyCodexBreakdown(p.TokenUsage.Last, state)
+		emitCodexUsageUpdated(parsed, state)
 		return
 	}
 	if p.TokenUsage != nil && p.TokenUsage.Total != nil {
 		applyCodexBreakdown(p.TokenUsage.Total, state)
+		emitCodexUsageUpdated(parsed, state)
 		return
 	}
 	if p.Usage != nil {
 		applyCodexBreakdown(p.Usage, state)
+		emitCodexUsageUpdated(parsed, state)
 		return
 	}
 	applyCodexBreakdown(&codexTokenBreakdown{
@@ -1045,6 +1045,22 @@ func handleCodexTokenUsage(raw json.RawMessage, state *codexTurnState) {
 		CacheWriteInputTokens: p.CacheWriteInputTokens,
 		CostUSD:               p.CostUSD,
 	}, state)
+	emitCodexUsageUpdated(parsed, state)
+}
+
+func emitCodexUsageUpdated(parsed *parsedTurnRequest, state *codexTurnState) {
+	if state.inputTokens+state.outputTokens <= 0 {
+		return
+	}
+	ev := parsed.baseEvent(EventUsageUpdated)
+	ev.Model = state.model
+	ev.InputTokens = state.inputTokens
+	ev.OutputTokens = state.outputTokens
+	ev.CacheReadTokens = state.cacheReadTokens
+	ev.CacheWriteTokens = state.cacheWriteTokens
+	ev.ContextWindow = state.contextWindow
+	ev.CostUSD = state.costUSD
+	parsed.sink(ev)
 }
 
 func hasCodexUsageCounts(b *codexTokenBreakdown) bool {
@@ -1122,31 +1138,6 @@ func handleCodexErrorNotification(raw json.RawMessage, parsed *parsedTurnRequest
 	ev := parsed.baseEvent(EventError)
 	ev.ErrMsg = parsed.scrub(msg)
 	parsed.sink(ev)
-}
-
-func handleCodexItemEvent(method string, raw json.RawMessage, parsed *parsedTurnRequest, state *codexTurnState) {
-	var p codexItemParams
-	if err := json.Unmarshal(raw, &p); err != nil || p.Item == nil {
-		return
-	}
-	if method == "item/completed" && p.Item.Type == "agentMessage" && state.text.Len() == 0 && p.Item.Text != "" {
-		clean := parsed.scrub(p.Item.Text)
-		state.text.WriteString(clean)
-		ev := parsed.baseEvent(EventTextDelta)
-		ev.BlockID = p.Item.ID
-		ev.Text = clean
-		ev.Model = state.model
-		parsed.sink(ev)
-		return
-	}
-	switch p.Item.Type {
-	case "commandExecution", "mcpToolCall", "fileChange":
-		ev := parsed.baseEvent(EventToolCall)
-		ev.BlockID = p.Item.ID
-		ev.Title = firstNonEmpty(p.Item.Tool, p.Item.Type)
-		ev.Text = parsed.scrub(firstNonEmpty(p.Item.Command, p.Item.Status))
-		parsed.sink(ev)
-	}
 }
 
 func resolveCodexApprovalPolicy(raw string) string {

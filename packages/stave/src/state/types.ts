@@ -4,6 +4,7 @@ import type {
   AutomationSummary,
   CLIRuntimeInfo,
   ConnectorSnapshotSummary,
+  ConversationDetailMode,
   DiffFileSummary,
   EmployeeSummary,
   ExecutionEnvironmentName,
@@ -137,6 +138,7 @@ export interface StaveState
   readonly composerMountedSkills: readonly string[];
   readonly composerMountedMcps: readonly string[];
   readonly themePreference: ThemePreference;
+  readonly conversationDetailMode: ConversationDetailMode;
   readonly localePreference: LocalePreference;
   readonly resolvedLocale: SupportedLocale;
   readonly localePrefSeq: number;
@@ -183,6 +185,7 @@ export interface StaveState
   readonly files: readonly WorkspaceFileNode[];
   readonly selectedFilePath: string | null;
   readonly selectedFileContent: string | null;
+  readonly selectedFileHighlightLine: number | null;
   readonly selectedFileLoading: boolean;
   readonly selectedFileError: string | null;
   readonly clis: readonly CLIRuntimeInfo[];
@@ -220,6 +223,7 @@ export interface StaveState
   readonly cliLockedBySession: Readonly<Record<string, true>>;
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
   readonly usageBySession: Readonly<Record<string, SessionContextUsage>>;
+  readonly turnDurationMsByTurnId: Readonly<Record<string, number>>;
   readonly threadsBySession: Readonly<Record<string, readonly SessionThreadSummary[]>>;
   readonly projectMemoryByProjectId: Readonly<Record<string, ProjectMemoryEntry>>;
   readonly projectArtifactsByProjectId: Readonly<Record<string, readonly ProjectArtifactSummary[]>>;

@@ -1,4 +1,4 @@
-import type { StreamBlock } from "@solir/protocol";
+import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
 import {
   LOCALE_STORAGE_KEY,
   createSolirI18n,
@@ -40,11 +40,19 @@ export function seedInitialBlocks(
   store.setState({ blocksById, blockIdsBySession, loadedSessionIds, sessionBlockLruOrder });
 }
 
+function parseConversationDetailMode(raw: string | null | undefined): ConversationDetailMode {
+  if (raw === "STEPS_PROSE") return "STEPS_PROSE";
+  return "STEPS_COMMANDS";
+}
+
 export function hydrateStoragePreferences(
   store: StaveStoreApi,
   native: NativeModules
 ): I18nInstance {
   const themePreference = parseThemePreference(native.storage.getString("color-scheme"));
+  const conversationDetailMode = parseConversationDetailMode(
+    native.storage.getString("conversation-detail-mode")
+  );
   const localePreference = parseLocalePreference(native.storage.getString(LOCALE_STORAGE_KEY));
   const resolvedLocale = resolveLocale(localePreference);
   const bookmarkedBlockIdsBySession = parseSessionBookmarks(
@@ -53,6 +61,7 @@ export function hydrateStoragePreferences(
   const i18n = createSolirI18n(resolvedLocale);
   store.setState({
     themePreference,
+    conversationDetailMode,
     localePreference,
     resolvedLocale,
     bookmarkedBlockIdsBySession,

@@ -19,6 +19,7 @@ export type ApprovalStatus = "pending" | "approved" | "rejected";
 export type PermissionModeName = "strict" | "standard" | "auto";
 export type RiskLevelName = "high" | "critical";
 export type PtyProfileName = "sandboxed" | "host_shell";
+export type ConversationDetailMode = "STEPS_COMMANDS" | "STEPS_PROSE";
 export type {
   ConnectorClusterProfileSummary,
   ConnectorConnectionStateName,
@@ -66,6 +67,13 @@ export interface StreamBlock {
     readonly surfaceId?: string;
     readonly catalogId?: string;
     readonly protocolVersion?: string;
+    readonly turnId?: string;
+    readonly phase?: string;
+    readonly toolKind?: string;
+    readonly exitCode?: number;
+    readonly hasExitCode?: boolean;
+    readonly cwd?: string;
+    readonly toolStatus?: string;
   };
   readonly createdAt: string;
 }

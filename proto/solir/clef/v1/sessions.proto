@@ -42,6 +42,13 @@ message StreamBlockMeta {
   string surface_id = 13;
   string catalog_id = 14;
   string protocol_version = 15;
+  string turn_id = 16;
+  string phase = 17;
+  string tool_kind = 18;
+  int32 exit_code = 19;
+  bool has_exit_code = 20;
+  string cwd = 21;
+  string tool_status = 22;
 }
 
 message StreamBlock {
@@ -154,6 +161,7 @@ message SendPromptRequest {
   repeated string mounted_skills = 8;
   repeated string mounted_mcps = 9;
   string project_id = 10;
+  string collaboration_mode = 11;
 }
 
 message SendPromptResponse {
@@ -194,6 +202,8 @@ message TurnEvent {
   string run_id = 2;
   string error = 3;
   ContextUsage usage = 4;
+  int64 duration_ms = 5;
+  string status = 6;
 }
 
 message MergeSessionRequest {
