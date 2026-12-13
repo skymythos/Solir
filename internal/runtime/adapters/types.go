@@ -429,6 +429,15 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+func firstNonEmptyRaw(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 type queuedEntry[T any] struct {
 	val      T
 	terminal bool

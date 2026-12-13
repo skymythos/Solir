@@ -81,14 +81,15 @@ type codexActiveTurn struct {
 }
 
 type codexTurnState struct {
-	model            string
-	text             strings.Builder
-	inputTokens      int64
-	outputTokens     int64
-	cacheReadTokens  int64
-	cacheWriteTokens int64
-	contextWindow    int64
-	costUSD          float64
+	model             string
+	lastMessageItemID string
+	text              strings.Builder
+	inputTokens       int64
+	outputTokens      int64
+	cacheReadTokens   int64
+	cacheWriteTokens  int64
+	contextWindow     int64
+	costUSD           float64
 }
 
 type codexInitializeParams struct {
@@ -939,11 +940,17 @@ func handleCodexMessageDelta(raw json.RawMessage, parsed *parsedTurnRequest, sta
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return
 	}
-	chunk := firstNonEmpty(p.Delta, p.Text)
+	chunk := firstNonEmptyRaw(p.Delta, p.Text)
 	if chunk == "" {
 		return
 	}
 	clean := parsed.scrub(chunk)
+	if p.ItemID != "" && state.lastMessageItemID != "" && p.ItemID != state.lastMessageItemID && state.text.Len() > 0 {
+		clean = "\n\n" + clean
+	}
+	if p.ItemID != "" {
+		state.lastMessageItemID = p.ItemID
+	}
 	state.text.WriteString(clean)
 	ev := parsed.baseEvent(EventTextDelta)
 	ev.BlockID = p.ItemID
@@ -957,7 +964,7 @@ func handleCodexReasoningDelta(raw json.RawMessage, parsed *parsedTurnRequest, s
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return
 	}
-	chunk := firstNonEmpty(p.Delta, p.Summary, p.Text)
+	chunk := firstNonEmptyRaw(p.Delta, p.Summary, p.Text)
 	if chunk == "" {
 		return
 	}
@@ -999,7 +1006,7 @@ func handleCodexDiffUpdated(raw json.RawMessage, parsed *parsedTurnRequest) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return
 	}
-	diffText := firstNonEmpty(p.Diff, p.Patch)
+	diffText := firstNonEmptyRaw(p.Diff, p.Patch)
 	if diffText == "" {
 		return
 	}

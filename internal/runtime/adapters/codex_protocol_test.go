@@ -137,3 +137,46 @@ func TestCodex0177ProtocolHelpersAndApprovalNormalization(t *testing.T) {
 		t.Fatalf("unexpected 0.177.1 token state: %+v", state)
 	}
 }
+
+func TestCodexMessageDeltaPreservesTokenSpacesAndSeparatesItems(t *testing.T) {
+	var deltas []string
+	parsed, err := parseTurnRequest(TurnRequest{
+		SessionID:  "s-space",
+		RunID:      "r-space",
+		ToolID:     "codex",
+		BinaryPath: "/bin/codex",
+		Prompt:     "hi",
+	}, func(ev CanonicalEvent) {
+		if ev.Kind == EventTextDelta {
+			deltas = append(deltas, ev.Text)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := &codexTurnState{}
+	turn := &codexActiveTurn{sessionID: "s-space", threadID: "t-space", approvals: make(map[string]codexPendingApproval)}
+
+	for _, payload := range []string{
+		`{"itemId":"msg-1","delta":"Checking"}`,
+		`{"itemId":"msg-1","delta":" the"}`,
+		`{"itemId":"msg-1","delta":" files."}`,
+		`{"itemId":"msg-2","delta":"Fixed"}`,
+		`{"itemId":"msg-2","delta":" bug."}`,
+	} {
+		if _, err := handleCodexEnvelope(jsonRPCEnvelope{
+			Method: "item/agentMessage/delta",
+			Params: json.RawMessage(payload),
+		}, turn, &parsed, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want := "Checking the files.\n\nFixed bug."
+	if got := state.text.String(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if joined := strings.Join(deltas, ""); joined != want {
+		t.Fatalf("streamed deltas joined to %q, want %q", joined, want)
+	}
+}
