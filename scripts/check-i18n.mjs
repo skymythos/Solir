@@ -183,6 +183,7 @@ function checkGoImParity(imCatalog, errors) {
 }
 
 const RETIRED_LOCKED_NATIVE_KEYS = new Set([
+  "nav.chat",
   "ade.chatModeHint",
   "ade.newProjectSession",
   "toolbar.layoutChat",

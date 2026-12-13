@@ -208,6 +208,7 @@ async function runCreateSession(
         ...createdPatch,
         cliLockedBySession: nextLocks,
         activeTab: "chat",
+        activeDestination: "home",
         mobileDrawerOpen: false,
         blockIdsBySession: { ...s.blockIdsBySession, [created.id]: [] },
         loadedSessionIds: { ...s.loadedSessionIds, [created.id]: true },

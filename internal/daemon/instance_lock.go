@@ -61,7 +61,7 @@ func AcquireInstanceLock(solirHome, socketPath string) (*InstanceLock, error) {
 	}
 	payload = append(payload, '\n')
 
-	for attempt := 0; attempt < maxInstanceLockAcquireTry; attempt++ {
+	for range maxInstanceLockAcquireTry {
 		if err := rejectSymlinkOrNonRegular(lockPath); err != nil {
 			return nil, err
 		}

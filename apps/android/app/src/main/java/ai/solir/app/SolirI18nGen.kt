@@ -196,14 +196,14 @@ enum class SolirTextKey(val index: Int) {
 object SolirBundledI18n {
     const val BUNDLED_SEQ: Int = 1
     const val SCHEMA_HASH: String = "240e452617e6bd94"
-    const val REVISION: String = "11e978823062d1a9"
+    const val REVISION: String = "192978ebd68e8254"
     const val KEY_COUNT: Int = 189
 
     val enUS: List<String> = listOf(
         "Solir",
-        "Automation",
+        "Automations",
         "Agents",
-        "Marketplace",
+        "Plugins",
         "Toggle Sidebar",
         "Open navigation drawer",
         "Expand sidebar",
@@ -395,7 +395,7 @@ object SolirBundledI18n {
         "Solir",
         "自动化",
         "员工",
-        "市场",
+        "插件",
         "展开 / 收起侧栏",
         "打开导航抽屉",
         "展开侧栏",

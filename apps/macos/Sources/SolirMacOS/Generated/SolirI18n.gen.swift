@@ -196,14 +196,14 @@ public enum SolirTextKey: Int, CaseIterable, Sendable {
 public enum SolirBundledI18n {
     public static let bundledSeq: Int = 1
     public static let schemaHash: String = "240e452617e6bd94"
-    public static let revision: String = "11e978823062d1a9"
+    public static let revision: String = "192978ebd68e8254"
     public static let keyCount: Int = 189
 
     public static let enUS: [String] = [
         "Solir",
-        "Automation",
+        "Automations",
         "Agents",
-        "Marketplace",
+        "Plugins",
         "Toggle Sidebar",
         "Open navigation drawer",
         "Expand sidebar",
@@ -395,7 +395,7 @@ public enum SolirBundledI18n {
         "Solir",
         "自动化",
         "员工",
-        "市场",
+        "插件",
         "展开 / 收起侧栏",
         "打开导航抽屉",
         "展开侧栏",

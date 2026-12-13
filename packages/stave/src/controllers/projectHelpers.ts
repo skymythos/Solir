@@ -147,6 +147,7 @@ export async function selectProject(
     selectedFileError: null,
     ...resetArtifactSelectionPatch(),
     activeTab: "chat",
+    activeDestination: "home",
     mobileDrawerOpen: false,
     ...cliPatch,
   });
@@ -220,6 +221,7 @@ export async function createProject(
       activeSessionId: nextActiveSessionId,
       isStreaming: Boolean(prev.streamingBySession[nextActiveSessionId]),
       activeTab: "chat",
+      activeDestination: "home",
       ...cliPatch,
       newProjectDialogOpen: false,
       newProjectName: "",

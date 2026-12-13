@@ -1,8 +1,8 @@
 {
   "nav.chat": "Solir",
-  "nav.automation": "Automation",
+  "nav.automation": "Automations",
   "nav.employees": "Agents",
-  "nav.market": "Marketplace",
+  "nav.market": "Plugins",
   "toolbar.toggleSidebar": "Toggle Sidebar",
   "toolbar.openDrawer": "Open navigation drawer",
   "toolbar.expandSidebar": "Expand sidebar",

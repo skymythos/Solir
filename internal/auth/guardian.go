@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -277,8 +278,8 @@ func (g *Guardian) ListReceipts(limit int, sessionID string) []AuditReceipt {
 	defer g.mu.RUnlock()
 
 	out := make([]AuditReceipt, 0, min(limit, len(g.receipts)))
-	for i := len(g.receipts) - 1; i >= 0; i-- {
-		r := g.receipts[i]
+	for _, r := range slices.Backward(g.receipts) {
+
 		if filterSession != "" && r.SessionID != filterSession {
 			continue
 		}
@@ -462,12 +463,7 @@ func isSudoInvocation(collapsed string) bool {
 	fields := strings.FieldsFunc(collapsed, func(r rune) bool {
 		return strings.ContainsRune(" \t;&|()\n", r)
 	})
-	for _, f := range fields {
-		if f == "sudo" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(fields, "sudo")
 }
 
 func isDownloadPipeToShell(collapsed string) bool {

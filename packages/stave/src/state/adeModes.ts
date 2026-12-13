@@ -24,11 +24,10 @@ export type PinnedDestinationId =
 export const MAX_PINNED_DESTINATIONS = 8;
 
 export const DEFAULT_PINNED_DESTINATIONS: readonly PinnedDestinationId[] = Object.freeze([
-  "home",
-  "review",
   "automation",
   "agents",
   "market",
+  "review",
   "settings",
 ]);
 
