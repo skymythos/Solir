@@ -163,22 +163,30 @@ func withReplacedEnv(base []string, key, val string) []string {
 }
 
 func writeBinaryReadRule(b *strings.Builder, binaryPath, userHome string) {
-	if binaryPath == "" || userHome == "" {
+	if binaryPath == "" {
 		return
 	}
 	cleanBin := filepath.Clean(binaryPath)
-	resolvedBin := resolveWithExistingAncestor(cleanBin)
-	cleanHome := filepath.Clean(userHome)
-	resolvedHome := resolveWithExistingAncestor(cleanHome)
-	insideHome := strings.HasPrefix(cleanBin, cleanHome+string(filepath.Separator)) ||
-		strings.HasPrefix(resolvedBin, resolvedHome+string(filepath.Separator))
-	if !insideHome {
-		return
-	}
-	if ValidateGrantPath(cleanBin, userHome) != nil {
+	if userHome != "" && ValidateGrantPath(cleanBin, userHome) != nil {
 		return
 	}
 	writeLiteralRule(b, "file-read* file-map-executable", cleanBin)
+	if bundleRoot := resolveCompanionBundleRoot(cleanBin); bundleRoot != "" {
+		if userHome == "" || ValidateGrantPath(bundleRoot, userHome) == nil {
+			writeSubpathRule(b, "file-read* file-map-executable", bundleRoot)
+		}
+	}
+}
+
+func resolveCompanionBundleRoot(cleanBin string) string {
+	dir := filepath.Dir(cleanBin)
+	if strings.HasSuffix(dir, "/Contents/Resources/codex-cli/bin") {
+		return filepath.Dir(dir)
+	}
+	if strings.HasSuffix(dir, "/Contents/Resources/codex-cli") {
+		return dir
+	}
+	return ""
 }
 
 func writeSubpathRule(b *strings.Builder, ops, rawPath string) {

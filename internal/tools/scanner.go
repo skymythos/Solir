@@ -135,8 +135,20 @@ func (m *Manager) collectHostSearchDirs() []string {
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
 		add(d)
 	}
-	for _, std := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"} {
+	for _, std := range []string{
+		"/opt/homebrew/bin",
+		"/usr/local/bin",
+		"/usr/bin",
+		"/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
+		"/Applications/Codex.app/Contents/Resources",
+		"/Applications/Codex.app/Contents/Resources/codex-cli/bin",
+	} {
 		add(std)
+	}
+	if m.userHome != "" {
+		add(filepath.Join(m.userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin"))
+		add(filepath.Join(m.userHome, "Applications", "Codex.app", "Contents", "Resources"))
+		add(filepath.Join(m.userHome, "Applications", "Codex.app", "Contents", "Resources", "codex-cli", "bin"))
 	}
 	return out
 }

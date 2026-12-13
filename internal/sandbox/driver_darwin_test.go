@@ -143,6 +143,33 @@ func TestDarwinSeatbeltEnforcesDualBoundaryIsolation(t *testing.T) {
 	}
 }
 
+func TestDarwinSeatbeltAllowsCodexAppBundleExecutionAndDeniesHostCodexHome(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "sandbox-root")
+	userHome := t.TempDir()
+	layout, err := NewLayout(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexBin := "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
+	profile := renderSeatbeltProfile(ExecSpec{
+		SessionID: "sess-codex-sb",
+		ProfileID: "default",
+		Binary:    codexBin,
+		Layout:    layout,
+		UserHome:  userHome,
+	}, layout.ProfileHome("default"), t.TempDir())
+
+	if !strings.Contains(profile, `(allow file-read* file-map-executable (literal "`+codexBin+`"))`) {
+		t.Fatalf("expected binary executable allow rule for ChatGPT.app codex, got:\n%s", profile)
+	}
+	if !strings.Contains(profile, `(allow file-read* file-map-executable (subpath "/Applications/ChatGPT.app/Contents/Resources/codex-cli"))`) {
+		t.Fatalf("expected companion codex-cli bundle rule, got:\n%s", profile)
+	}
+	if !strings.Contains(profile, `(deny file-read* file-write* (subpath "`+filepath.Join(userHome, ".codex")+`"))`) {
+		t.Fatalf("expected host ~/.codex deny rule, got:\n%s", profile)
+	}
+}
+
 func TestDarwinSeatbeltAllowsLocalhostLookupAndHostsRead(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
 		t.Skip("sandbox-exec unavailable")

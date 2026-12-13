@@ -109,3 +109,47 @@ func TestExplicitEnvCodexBinHonoredWithoutDiscovery(t *testing.T) {
 		t.Fatalf("expected SOLIR_CODEX_BIN to resolve codex without DiscoveryAccess, got %+v", res.Tools)
 	}
 }
+
+func TestOptInDiscoveryFindsUserApplicationsChatGPTCodexBundle(t *testing.T) {
+	solirHome := t.TempDir()
+	userHome := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := OpenManager(solirHome, userHome, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundleBinDir := filepath.Join(userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin")
+	if err := os.MkdirAll(bundleBinDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bundleCodex := filepath.Join(bundleBinDir, "codex")
+	if err := os.WriteFile(bundleCodex, []byte("#!/bin/sh\necho codex-cli 0.177.1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	resBefore := mgr.List()
+	for _, entry := range resBefore.Tools {
+		if entry.ID == "codex" && entry.Installed {
+			t.Fatalf("unexpected codex detection before opt-in consent: %+v", entry)
+		}
+	}
+
+	if _, err := policy.SetDiscovery(true, false); err != nil {
+		t.Fatal(err)
+	}
+	dirs := mgr.collectHostSearchDirs()
+	var hasBundleDir bool
+	for _, d := range dirs {
+		if d == bundleBinDir {
+			hasBundleDir = true
+			break
+		}
+	}
+	if !hasBundleDir {
+		t.Fatalf("expected %q in host search dirs, got %v", bundleBinDir, dirs)
+	}
+}

@@ -84,19 +84,25 @@ type CanonicalEvent struct {
 }
 
 type TurnRequest struct {
-	SessionID    string
-	RunID        string
-	ToolID       string
-	BinaryPath   string
-	WorkDir      string
-	Prompt       string
-	Model        string
-	Effort       string
-	SystemPrompt string
-	Env          map[string]string
-	EnvUnset     []string
-	ExecSpecBase sandbox.ExecSpec
-	ScrubFunc    func(string) string
+	SessionID          string
+	RunID              string
+	ToolID             string
+	BinaryPath         string
+	WorkDir            string
+	Prompt             string
+	Model              string
+	Effort             string
+	SystemPrompt       string
+	WorkerIsolationKey string
+	ExtraArgs          []string
+	Attachments        []string
+	ApprovalPolicy     string
+	SandboxMode        string
+	ReadOnly           bool
+	Env                map[string]string
+	EnvUnset           []string
+	ExecSpecBase       sandbox.ExecSpec
+	ScrubFunc          func(string) string
 }
 
 type TurnResult struct {
@@ -106,6 +112,7 @@ type TurnResult struct {
 	OutputTokens     int64
 	CacheReadTokens  int64
 	CacheWriteTokens int64
+	ContextWindow    int64
 	CostUSD          float64
 	Tier             AdapterTier
 }
@@ -138,20 +145,26 @@ const (
 )
 
 type parsedTurnRequest struct {
-	sessionID    string
-	runID        string
-	toolID       string
-	binaryPath   string
-	workDir      string
-	prompt       string
-	model        string
-	effort       string
-	systemPrompt string
-	env          map[string]string
-	envUnset     []string
-	execSpecBase sandbox.ExecSpec
-	scrub        func(string) string
-	sink         EventSink
+	sessionID          string
+	runID              string
+	toolID             string
+	binaryPath         string
+	workDir            string
+	prompt             string
+	model              string
+	effort             string
+	systemPrompt       string
+	workerIsolationKey string
+	extraArgs          []string
+	attachments        []string
+	approvalPolicy     string
+	sandboxMode        string
+	readOnly           bool
+	env                map[string]string
+	envUnset           []string
+	execSpecBase       sandbox.ExecSpec
+	scrub              func(string) string
+	sink               EventSink
 }
 
 func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error) {
@@ -179,20 +192,26 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		safeSink = noopSink
 	}
 	return parsedTurnRequest{
-		sessionID:    sessionID,
-		runID:        strings.TrimSpace(req.RunID),
-		toolID:       toolID,
-		binaryPath:   binaryPath,
-		workDir:      strings.TrimSpace(req.WorkDir),
-		prompt:       req.Prompt,
-		model:        strings.TrimSpace(req.Model),
-		effort:       strings.TrimSpace(req.Effort),
-		systemPrompt: strings.TrimSpace(req.SystemPrompt),
-		env:          cloneEnvMap(req.Env),
-		envUnset:     append([]string(nil), req.EnvUnset...),
-		execSpecBase: req.ExecSpecBase,
-		scrub:        scrubFn,
-		sink:         safeSink,
+		sessionID:          sessionID,
+		runID:              strings.TrimSpace(req.RunID),
+		toolID:             toolID,
+		binaryPath:         binaryPath,
+		workDir:            strings.TrimSpace(req.WorkDir),
+		prompt:             req.Prompt,
+		model:              strings.TrimSpace(req.Model),
+		effort:             strings.TrimSpace(req.Effort),
+		systemPrompt:       strings.TrimSpace(req.SystemPrompt),
+		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
+		extraArgs:          append([]string(nil), req.ExtraArgs...),
+		attachments:        append([]string(nil), req.Attachments...),
+		approvalPolicy:     strings.TrimSpace(req.ApprovalPolicy),
+		sandboxMode:        strings.TrimSpace(req.SandboxMode),
+		readOnly:           req.ReadOnly,
+		env:                cloneEnvMap(req.Env),
+		envUnset:           append([]string(nil), req.EnvUnset...),
+		execSpecBase:       req.ExecSpecBase,
+		scrub:              scrubFn,
+		sink:               safeSink,
 	}, nil
 }
 

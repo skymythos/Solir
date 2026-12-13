@@ -312,6 +312,9 @@ func (g *Gateway) opSessionDelete(ctx context.Context, _ *peerConn, req *clefpb.
 	}
 	sid := strings.TrimSpace(in.GetSessionId())
 	g.cfg.Loop.StopSession(sid)
+	if g.adapters != nil {
+		g.adapters.DropSession(sid)
+	}
 	g.stateMu.Lock()
 	removed := g.sessionsMeta[sid]
 	delete(g.sessionsMeta, sid)
@@ -939,18 +942,12 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 
-	var parsedOut parsedCLIOutput
-	var execErr error
-	if g.toolExecHook != nil {
-		parsedOut, execErr = g.toolExecHook(ctx, sessionID, runID, toolID, prompt, sendReq)
-	} else {
-		parsedOut, execErr = g.runSandboxedTool(ctx, sessionID, runID, toolID, prompt, sendReq)
-	}
+	parsedOut, streamedText, execErr := g.dispatchAgentTurnBackend(ctx, conn, sessionID, runID, blockID, toolID, prompt, sendReq)
 	scrubbed := g.scrubber.ScrubString(parsedOut.Text)
 	extracted := extractA2uiFromCLIOutput(scrubbed)
 	prose := extracted.Prose
 	g.setSessionLastOutput(sessionID, scrubbed)
-	if prose != "" {
+	if prose != "" && !streamedText {
 		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, sessionID, &clefpb.ItemDelta{
 			SessionId: sessionID, BlockId: blockID, Delta: prose,
 		})
@@ -987,6 +984,23 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 		g.drainNextQueuedMessage(conn, sessionID)
 	}
 	return execErr
+}
+
+func (g *Gateway) dispatchAgentTurnBackend(
+	ctx context.Context,
+	conn *peerConn,
+	sessionID, runID, blockID, toolID, prompt string,
+	sendReq *clefpb.SendPromptRequest,
+) (parsedCLIOutput, bool, error) {
+	if g.toolExecHook != nil {
+		out, err := g.toolExecHook(ctx, sessionID, runID, toolID, prompt, sendReq)
+		return out, false, err
+	}
+	if g.shouldUseCodexStructuredAdapter(toolID) {
+		return g.runCodexStructuredTurn(ctx, conn, sessionID, runID, blockID, prompt, sendReq)
+	}
+	out, err := g.runSandboxedTool(ctx, sessionID, runID, toolID, prompt, sendReq)
+	return out, false, err
 }
 
 func (g *Gateway) mergeCoordinatorForRun(

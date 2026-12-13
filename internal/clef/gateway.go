@@ -88,12 +88,12 @@ type sessionRunPreference struct {
 
 // Gateway is the single unified Clef Protobuf control plane for all 5 platforms.
 type Gateway struct {
-	cfg         GatewayConfig
-	proxy       *sandbox.NetworkProxy
-	relay       *sandbox.ToolRelay
-	pty         *sandbox.PTYManager
-	trustLedger *auth.TrustLedger
-	guardian    *auth.Guardian
+	cfg           GatewayConfig
+	proxy         *sandbox.NetworkProxy
+	relay         *sandbox.ToolRelay
+	pty           *sandbox.PTYManager
+	trustLedger   *auth.TrustLedger
+	guardian      *auth.Guardian
 	orch          *OrchestrationStore
 	adapters      *adapters.Router
 	hooksEngine   *hooks.Engine
@@ -101,9 +101,9 @@ type Gateway struct {
 	pluginsReg    *plugins.Registry
 	sshManager    *remote.Manager
 	scrubber      *SecretScrubber
-	secrets     *RuntimeSecretStore
-	idem        *IdempotencyStore
-	handlers    map[clefpb.ClefOp]opHandler
+	secrets       *RuntimeSecretStore
+	idem          *IdempotencyStore
+	handlers      map[clefpb.ClefOp]opHandler
 
 	stateMu              sync.RWMutex
 	permissionMode       clefpb.PermissionMode

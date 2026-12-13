@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,8 +33,9 @@ type CodexAppServerAdapter struct {
 }
 
 type codexWorkerKey struct {
-	binaryPath string
-	workDir    string
+	binaryPath   string
+	workDir      string
+	isolationKey string
 }
 
 type codexWorker struct {
@@ -61,6 +63,12 @@ type codexWorker struct {
 	onExit     func(*codexWorker)
 }
 
+type codexPendingApproval struct {
+	rpcID       json.RawMessage
+	method      string
+	permissions json.RawMessage
+}
+
 type codexActiveTurn struct {
 	sessionID string
 	threadID  string
@@ -69,7 +77,7 @@ type codexActiveTurn struct {
 
 	mu        sync.Mutex
 	turnID    string
-	approvals map[string]json.RawMessage
+	approvals map[string]codexPendingApproval
 }
 
 type codexTurnState struct {
@@ -79,6 +87,7 @@ type codexTurnState struct {
 	outputTokens     int64
 	cacheReadTokens  int64
 	cacheWriteTokens int64
+	contextWindow    int64
 	costUSD          float64
 }
 
@@ -95,6 +104,10 @@ type codexThreadStartParams struct {
 	Cwd                   string `json:"cwd,omitempty"`
 	Model                 string `json:"model,omitempty"`
 	DeveloperInstructions string `json:"developerInstructions,omitempty"`
+	ApprovalPolicy        string `json:"approvalPolicy,omitempty"`
+	ApprovalsReviewer     string `json:"approvalsReviewer,omitempty"`
+	Sandbox               string `json:"sandbox,omitempty"`
+	Ephemeral             bool   `json:"ephemeral,omitempty"`
 }
 
 type codexThreadStartResult struct {
@@ -106,7 +119,8 @@ type codexThreadStartResult struct {
 
 type codexInputItem struct {
 	Type string `json:"type"`
-	Text string `json:"text"`
+	Text string `json:"text,omitempty"`
+	Path string `json:"path,omitempty"`
 }
 
 type codexTurnStartParams struct {
@@ -151,11 +165,12 @@ type codexDeltaParams struct {
 }
 
 type codexPlanParams struct {
-	ItemID    string          `json:"itemId"`
-	Delta     string          `json:"delta"`
-	Objective string          `json:"objective"`
-	Steps     []codexPlanStep `json:"steps"`
-	Plan      []codexPlanStep `json:"plan"`
+	ItemID      string          `json:"itemId"`
+	Delta       string          `json:"delta"`
+	Objective   string          `json:"objective"`
+	Explanation string          `json:"explanation"`
+	Steps       []codexPlanStep `json:"steps"`
+	Plan        []codexPlanStep `json:"plan"`
 }
 
 type codexPlanStep struct {
@@ -168,43 +183,57 @@ type codexPlanStep struct {
 type codexDiffParams struct {
 	ItemID string `json:"itemId"`
 	Diff   string `json:"diff"`
+	Patch  string `json:"patch"`
 	Title  string `json:"title"`
 }
 
 type codexTokenUsageParams struct {
-	InputTokens       int64                `json:"inputTokens"`
-	OutputTokens      int64                `json:"outputTokens"`
-	CachedInputTokens int64                `json:"cachedInputTokens"`
-	CacheWriteTokens  int64                `json:"cacheWriteTokens"`
-	CostUSD           float64              `json:"costUsd"`
-	TokenUsage        *codexTokenUsageBox  `json:"tokenUsage"`
-	Usage             *codexTokenBreakdown `json:"usage"`
+	InputTokens           int64                `json:"inputTokens"`
+	OutputTokens          int64                `json:"outputTokens"`
+	CachedInputTokens     int64                `json:"cachedInputTokens"`
+	CacheWriteTokens      int64                `json:"cacheWriteTokens"`
+	CacheWriteInputTokens int64                `json:"cacheWriteInputTokens"`
+	CostUSD               float64              `json:"costUsd"`
+	TokenUsage            *codexTokenUsageBox  `json:"tokenUsage"`
+	Usage                 *codexTokenBreakdown `json:"usage"`
 }
 
 type codexTokenUsageBox struct {
-	Total *codexTokenBreakdown `json:"total"`
-	Last  *codexTokenBreakdown `json:"last"`
+	Total              *codexTokenBreakdown `json:"total"`
+	Last               *codexTokenBreakdown `json:"last"`
+	ModelContextWindow int64                `json:"modelContextWindow"`
 }
 
 type codexTokenBreakdown struct {
-	InputTokens       int64   `json:"inputTokens"`
-	OutputTokens      int64   `json:"outputTokens"`
-	CachedInputTokens int64   `json:"cachedInputTokens"`
-	CacheWriteTokens  int64   `json:"cacheWriteTokens"`
-	CostUSD           float64 `json:"costUsd"`
+	InputTokens           int64   `json:"inputTokens"`
+	OutputTokens          int64   `json:"outputTokens"`
+	CachedInputTokens     int64   `json:"cachedInputTokens"`
+	CacheWriteTokens      int64   `json:"cacheWriteTokens"`
+	CacheWriteInputTokens int64   `json:"cacheWriteInputTokens"`
+	CostUSD               float64 `json:"costUsd"`
 }
 
 type codexApprovalParams struct {
-	RequestID   string   `json:"requestId"`
-	ItemID      string   `json:"itemId"`
-	CallID      string   `json:"callId"`
-	Kind        string   `json:"kind"`
-	Command     string   `json:"command"`
-	ParsedCmd   []string `json:"parsedCmd"`
-	Target      string   `json:"target"`
-	Cwd         string   `json:"cwd"`
-	Reason      string   `json:"reason"`
-	ImpactScope string   `json:"impactScope"`
+	RequestID   string          `json:"requestId"`
+	ApprovalID  string          `json:"approvalId"`
+	ItemID      string          `json:"itemId"`
+	CallID      string          `json:"callId"`
+	Kind        string          `json:"kind"`
+	Command     string          `json:"command"`
+	ParsedCmd   []string        `json:"parsedCmd"`
+	Target      string          `json:"target"`
+	GrantRoot   string          `json:"grantRoot"`
+	Cwd         string          `json:"cwd"`
+	Reason      string          `json:"reason"`
+	ImpactScope string          `json:"impactScope"`
+	Permissions json.RawMessage `json:"permissions"`
+}
+
+type codexErrorNotificationParams struct {
+	WillRetry bool `json:"willRetry"`
+	Error     *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 }
 
 type codexItemParams struct {
@@ -213,6 +242,7 @@ type codexItemParams struct {
 		Type    string `json:"type"`
 		Command string `json:"command"`
 		Tool    string `json:"tool"`
+		Text    string `json:"text"`
 		Status  string `json:"status"`
 	} `json:"item"`
 }
@@ -271,7 +301,7 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 		threadID:  threadID,
 		worker:    worker,
 		queue:     newBoundedQueue[jsonRPCEnvelope](maxCodexQueuedEvents),
-		approvals: make(map[string]json.RawMessage),
+		approvals: make(map[string]codexPendingApproval),
 	}
 	if err := a.registerActiveTurn(worker, turn); err != nil {
 		return TurnResult{}, err
@@ -289,7 +319,7 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 ) (TurnResult, error) {
 	startParams := codexTurnStartParams{
 		ThreadID: turn.threadID,
-		Input:    []codexInputItem{{Type: "text", Text: parsed.prompt}},
+		Input:    buildCodexTurnInput(parsed.prompt, parsed.attachments),
 		Model:    parsed.model,
 		Effort:   parsed.effort,
 	}
@@ -388,15 +418,58 @@ func (a *CodexAppServerAdapter) RespondApproval(sessionID, requestID, decision s
 	if turn == nil {
 		return ErrSessionNotActive
 	}
-	rpcID, ok := turn.popApprovalRPCID(strings.TrimSpace(requestID))
+	pending, ok := turn.popApproval(strings.TrimSpace(requestID))
 	if !ok {
 		return fmt.Errorf("%w: approval request %s not pending", ErrInvalidRequest, requestID)
 	}
+	result := buildCodexApprovalResponsePayload(pending, decision)
 	return writeJSONLine(turn.worker.stdin, &turn.worker.writeMu, jsonRPCResponse{
 		JSONRPC: "2.0",
-		ID:      rpcID,
-		Result:  map[string]string{"decision": decision},
+		ID:      pending.rpcID,
+		Result:  result,
 	})
+}
+
+func (a *CodexAppServerAdapter) HasThread(sessionID string) bool {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return false
+	}
+	a.mu.Lock()
+	workers := make([]*codexWorker, 0, len(a.workers))
+	for _, w := range a.workers {
+		if !w.broken.Load() {
+			workers = append(workers, w)
+		}
+	}
+	a.mu.Unlock()
+	for _, w := range workers {
+		w.stateMu.Lock()
+		tid := w.threads[sid]
+		w.stateMu.Unlock()
+		if tid != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *CodexAppServerAdapter) DropSession(sessionID string) {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return
+	}
+	a.mu.Lock()
+	workers := make([]*codexWorker, 0, len(a.workers))
+	for _, w := range a.workers {
+		workers = append(workers, w)
+	}
+	a.mu.Unlock()
+	for _, w := range workers {
+		w.stateMu.Lock()
+		delete(w.threads, sid)
+		w.stateMu.Unlock()
+	}
 }
 
 func (a *CodexAppServerAdapter) Close() error {
@@ -417,7 +490,11 @@ func (a *CodexAppServerAdapter) Close() error {
 }
 
 func (a *CodexAppServerAdapter) acquireWorker(ctx context.Context, parsed *parsedTurnRequest) (*codexWorker, error) {
-	key := codexWorkerKey{binaryPath: parsed.binaryPath, workDir: parsed.workDir}
+	key := codexWorkerKey{
+		binaryPath:   parsed.binaryPath,
+		workDir:      parsed.workDir,
+		isolationKey: parsed.workerIsolationKey,
+	}
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
@@ -463,7 +540,8 @@ func (a *CodexAppServerAdapter) spawnCodexWorker(
 	parsed *parsedTurnRequest,
 ) (*codexWorker, error) {
 	workerCtx, workerCancel := context.WithCancel(context.Background())
-	spec := parsed.execSpec([]string{"app-server", "--listen", "stdio://"})
+	args := append([]string{"app-server", "--listen", "stdio://"}, parsed.extraArgs...)
+	spec := parsed.execSpec(args)
 	prepared, err := a.driver.Prepare(workerCtx, spec)
 	if err != nil {
 		workerCancel()
@@ -581,6 +659,9 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 		Cwd:                   parsed.workDir,
 		Model:                 parsed.model,
 		DeveloperInstructions: parsed.systemPrompt,
+		ApprovalPolicy:        resolveCodexApprovalPolicy(parsed.approvalPolicy),
+		ApprovalsReviewer:     "user",
+		Sandbox:               resolveCodexSandboxMode(parsed.sandboxMode, parsed.readOnly),
 	})
 	if err != nil {
 		return "", fmt.Errorf("codex thread/start: %w", err)
@@ -783,28 +864,37 @@ func (t *codexActiveTurn) getTurnID() string {
 	return t.turnID
 }
 
-func (t *codexActiveTurn) recordApprovalRPCID(requestID string, rpcID json.RawMessage) {
-	if requestID == "" || len(rpcID) == 0 {
+func (t *codexActiveTurn) recordApproval(requestID string, pending codexPendingApproval) {
+	if requestID == "" || len(pending.rpcID) == 0 {
 		return
 	}
 	t.mu.Lock()
-	t.approvals[requestID] = append(json.RawMessage(nil), rpcID...)
+	t.approvals[requestID] = codexPendingApproval{
+		rpcID:       append(json.RawMessage(nil), pending.rpcID...),
+		method:      pending.method,
+		permissions: append(json.RawMessage(nil), pending.permissions...),
+	}
 	t.mu.Unlock()
 }
 
-func (t *codexActiveTurn) popApprovalRPCID(requestID string) (json.RawMessage, bool) {
+func (t *codexActiveTurn) popApproval(requestID string) (codexPendingApproval, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	id, ok := t.approvals[requestID]
+	item, ok := t.approvals[requestID]
 	if ok {
 		delete(t.approvals, requestID)
 	}
-	return id, ok
+	return item, ok
 }
 
 func isCodexPriorityMethod(method string) bool {
 	switch method {
-	case "turn/completed", "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+	case "turn/completed",
+		"item/commandExecution/requestApproval",
+		"item/fileChange/requestApproval",
+		"item/permissions/requestApproval",
+		"execCommandApproval",
+		"applyPatchApproval":
 		return true
 	default:
 		return false
@@ -820,18 +910,24 @@ func handleCodexEnvelope(
 	switch env.Method {
 	case "item/agentMessage/delta":
 		handleCodexMessageDelta(env.Params, parsed, state)
-	case "item/reasoning/delta":
+	case "item/reasoning/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
 		handleCodexReasoningDelta(env.Params, parsed, state)
-	case "item/plan/delta":
+	case "item/plan/delta", "turn/plan/updated":
 		handleCodexPlanDelta(env.Params, parsed)
-	case "turn/diff/updated":
+	case "turn/diff/updated", "item/fileChange/patchUpdated":
 		handleCodexDiffUpdated(env.Params, parsed)
 	case "thread/tokenUsage/updated":
 		handleCodexTokenUsage(env.Params, state)
-	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+	case "item/commandExecution/requestApproval",
+		"item/fileChange/requestApproval",
+		"item/permissions/requestApproval",
+		"execCommandApproval",
+		"applyPatchApproval":
 		handleCodexApprovalRequest(env, turn, parsed)
 	case "item/started", "item/completed":
-		handleCodexItemEvent(env.Params, parsed)
+		handleCodexItemEvent(env.Method, env.Params, parsed, state)
+	case "error":
+		handleCodexErrorNotification(env.Params, parsed)
 	case "turn/completed":
 		return true, handleCodexTurnCompleted(env.Params, parsed, state)
 	}
@@ -889,24 +985,28 @@ func handleCodexPlanDelta(raw json.RawMessage, parsed *parsedTurnRequest) {
 			Status: firstNonEmpty(st.Status, "pending"),
 		})
 	}
-	cleanDelta := parsed.scrub(p.Delta)
+	cleanDelta := parsed.scrub(firstNonEmpty(p.Delta, p.Explanation))
 	ev := parsed.baseEvent(EventPlanUpdated)
 	ev.BlockID = p.ItemID
 	ev.Text = cleanDelta
-	ev.PlanObjective = parsed.scrub(firstNonEmpty(p.Objective, cleanDelta))
+	ev.PlanObjective = parsed.scrub(firstNonEmpty(p.Objective, p.Explanation, cleanDelta))
 	ev.PlanSteps = steps
 	parsed.sink(ev)
 }
 
 func handleCodexDiffUpdated(raw json.RawMessage, parsed *parsedTurnRequest) {
 	var p codexDiffParams
-	if err := json.Unmarshal(raw, &p); err != nil || p.Diff == "" {
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return
+	}
+	diffText := firstNonEmpty(p.Diff, p.Patch)
+	if diffText == "" {
 		return
 	}
 	ev := parsed.baseEvent(EventDiff)
 	ev.BlockID = p.ItemID
 	ev.Title = firstNonEmpty(p.Title, "turn_diff")
-	ev.Text = parsed.scrub(p.Diff)
+	ev.Text = parsed.scrub(diffText)
 	parsed.sink(ev)
 }
 
@@ -915,12 +1015,15 @@ func handleCodexTokenUsage(raw json.RawMessage, state *codexTurnState) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return
 	}
-	if p.TokenUsage != nil && p.TokenUsage.Total != nil {
-		applyCodexBreakdown(p.TokenUsage.Total, state)
+	if p.TokenUsage != nil && p.TokenUsage.ModelContextWindow > 0 {
+		state.contextWindow = p.TokenUsage.ModelContextWindow
+	}
+	if p.TokenUsage != nil && p.TokenUsage.Last != nil && hasCodexUsageCounts(p.TokenUsage.Last) {
+		applyCodexBreakdown(p.TokenUsage.Last, state)
 		return
 	}
-	if p.TokenUsage != nil && p.TokenUsage.Last != nil {
-		applyCodexBreakdown(p.TokenUsage.Last, state)
+	if p.TokenUsage != nil && p.TokenUsage.Total != nil {
+		applyCodexBreakdown(p.TokenUsage.Total, state)
 		return
 	}
 	if p.Usage != nil {
@@ -928,12 +1031,17 @@ func handleCodexTokenUsage(raw json.RawMessage, state *codexTurnState) {
 		return
 	}
 	applyCodexBreakdown(&codexTokenBreakdown{
-		InputTokens:       p.InputTokens,
-		OutputTokens:      p.OutputTokens,
-		CachedInputTokens: p.CachedInputTokens,
-		CacheWriteTokens:  p.CacheWriteTokens,
-		CostUSD:           p.CostUSD,
+		InputTokens:           p.InputTokens,
+		OutputTokens:          p.OutputTokens,
+		CachedInputTokens:     p.CachedInputTokens,
+		CacheWriteTokens:      p.CacheWriteTokens,
+		CacheWriteInputTokens: p.CacheWriteInputTokens,
+		CostUSD:               p.CostUSD,
 	}, state)
+}
+
+func hasCodexUsageCounts(b *codexTokenBreakdown) bool {
+	return b.InputTokens > 0 || b.OutputTokens > 0 || b.CachedInputTokens > 0
 }
 
 func applyCodexBreakdown(b *codexTokenBreakdown, state *codexTurnState) {
@@ -945,6 +1053,9 @@ func applyCodexBreakdown(b *codexTokenBreakdown, state *codexTurnState) {
 	}
 	if b.CachedInputTokens > 0 {
 		state.cacheReadTokens = b.CachedInputTokens
+	}
+	if b.CacheWriteInputTokens > 0 {
+		state.cacheWriteTokens = b.CacheWriteInputTokens
 	}
 	if b.CacheWriteTokens > 0 {
 		state.cacheWriteTokens = b.CacheWriteTokens
@@ -959,12 +1070,16 @@ func handleCodexApprovalRequest(env jsonRPCEnvelope, turn *codexActiveTurn, pars
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		return
 	}
-	reqID := firstNonEmpty(p.RequestID, p.ItemID, p.CallID, normalizeRPCID(env.ID))
-	turn.recordApprovalRPCID(reqID, env.ID)
+	reqID := firstNonEmpty(p.RequestID, p.ApprovalID, p.ItemID, p.CallID, normalizeRPCID(env.ID))
+	turn.recordApproval(reqID, codexPendingApproval{
+		rpcID:       env.ID,
+		method:      env.Method,
+		permissions: p.Permissions,
+	})
 
 	kind := firstNonEmpty(p.Kind, defaultCodexApprovalKind(env.Method))
-	target := firstNonEmpty(p.Command, strings.Join(p.ParsedCmd, " "), p.Target)
-	scope := firstNonEmpty(p.ImpactScope, p.Cwd, p.Reason)
+	target := firstNonEmpty(p.Command, strings.Join(p.ParsedCmd, " "), p.Target, p.GrantRoot, p.Cwd, kind)
+	scope := firstNonEmpty(p.ImpactScope, p.Reason, p.Cwd)
 
 	ev := parsed.baseEvent(EventApprovalNeeded)
 	ev.BlockID = reqID
@@ -978,15 +1093,43 @@ func handleCodexApprovalRequest(env jsonRPCEnvelope, turn *codexActiveTurn, pars
 }
 
 func defaultCodexApprovalKind(method string) string {
-	if method == "item/fileChange/requestApproval" {
+	switch method {
+	case "item/fileChange/requestApproval", "applyPatchApproval":
 		return "file_change"
+	case "item/permissions/requestApproval":
+		return "permissions"
+	default:
+		return "command_execution"
 	}
-	return "command_execution"
 }
 
-func handleCodexItemEvent(raw json.RawMessage, parsed *parsedTurnRequest) {
+func handleCodexErrorNotification(raw json.RawMessage, parsed *parsedTurnRequest) {
+	var p codexErrorNotificationParams
+	if err := json.Unmarshal(raw, &p); err != nil || p.WillRetry || p.Error == nil {
+		return
+	}
+	msg := strings.TrimSpace(p.Error.Message)
+	if msg == "" {
+		return
+	}
+	ev := parsed.baseEvent(EventError)
+	ev.ErrMsg = parsed.scrub(msg)
+	parsed.sink(ev)
+}
+
+func handleCodexItemEvent(method string, raw json.RawMessage, parsed *parsedTurnRequest, state *codexTurnState) {
 	var p codexItemParams
 	if err := json.Unmarshal(raw, &p); err != nil || p.Item == nil {
+		return
+	}
+	if method == "item/completed" && p.Item.Type == "agentMessage" && state.text.Len() == 0 && p.Item.Text != "" {
+		clean := parsed.scrub(p.Item.Text)
+		state.text.WriteString(clean)
+		ev := parsed.baseEvent(EventTextDelta)
+		ev.BlockID = p.Item.ID
+		ev.Text = clean
+		ev.Model = state.model
+		parsed.sink(ev)
 		return
 	}
 	switch p.Item.Type {
@@ -997,6 +1140,86 @@ func handleCodexItemEvent(raw json.RawMessage, parsed *parsedTurnRequest) {
 		ev.Text = parsed.scrub(firstNonEmpty(p.Item.Command, p.Item.Status))
 		parsed.sink(ev)
 	}
+}
+
+func resolveCodexApprovalPolicy(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "untrusted", "on-request", "never":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "on-request"
+	}
+}
+
+func resolveCodexSandboxMode(raw string, readOnly bool) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "read-only", "workspace-write", "danger-full-access":
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+	if readOnly {
+		return "read-only"
+	}
+	return "danger-full-access"
+}
+
+func buildCodexTurnInput(prompt string, attachments []string) []codexInputItem {
+	items := make([]codexInputItem, 0, 1+len(attachments))
+	items = append(items, codexInputItem{Type: "text", Text: prompt})
+	for _, raw := range attachments {
+		p := strings.TrimSpace(raw)
+		if isCodexImageAttachment(p) {
+			items = append(items, codexInputItem{Type: "localImage", Path: p})
+		}
+	}
+	return items
+}
+
+func isCodexImageAttachment(path string) bool {
+	if path == "" {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeCodexApprovalDecision(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "accept", "once", "allow", "approved":
+		return "accept"
+	case "acceptforsession", "project", "session":
+		return "acceptForSession"
+	case "cancel", "abort":
+		return "cancel"
+	default:
+		return "decline"
+	}
+}
+
+func buildCodexApprovalResponsePayload(pending codexPendingApproval, decision string) any {
+	normalized := normalizeCodexApprovalDecision(decision)
+	if pending.method == "item/permissions/requestApproval" {
+		return buildCodexPermissionsPayload(pending.permissions, normalized)
+	}
+	return map[string]string{"decision": normalized}
+}
+
+func buildCodexPermissionsPayload(requested json.RawMessage, normalized string) map[string]any {
+	if normalized != "accept" && normalized != "acceptForSession" {
+		return map[string]any{"permissions": map[string]any{}, "scope": "turn"}
+	}
+	scope := "turn"
+	if normalized == "acceptForSession" {
+		scope = "session"
+	}
+	perms := any(map[string]any{})
+	if len(requested) > 0 {
+		perms = requested
+	}
+	return map[string]any{"permissions": perms, "scope": scope}
 }
 
 func handleCodexTurnCompleted(
@@ -1059,6 +1282,7 @@ func (s *codexTurnState) buildResult() TurnResult {
 		OutputTokens:     s.outputTokens,
 		CacheReadTokens:  s.cacheReadTokens,
 		CacheWriteTokens: s.cacheWriteTokens,
+		ContextWindow:    s.contextWindow,
 		CostUSD:          s.costUSD,
 		Tier:             TierStructured,
 	}
