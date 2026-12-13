@@ -1,4 +1,5 @@
 import type {
+  CollaborationModeName,
   QueueMutationKindName,
   TrustEntryKindName,
   TurnForkWorktreeMode,
@@ -101,7 +102,20 @@ export type OrchestrationAppIntent =
       readonly summaryPrompt?: string;
     } & JsonObject)
   | ({ readonly kind: "worktree.dismissRecoveryNotice" } & JsonObject)
-  | ({ readonly kind: "attention.ackSession"; readonly sessionId: string } & JsonObject);
+  | ({ readonly kind: "attention.ackSession"; readonly sessionId: string } & JsonObject)
+  | ({
+      readonly kind: "portal.respondUserInput";
+      readonly sessionId: string;
+      readonly requestId: string;
+      readonly dismissed: boolean;
+      readonly answers: Readonly<Record<string, readonly string[]>>;
+    } & JsonObject)
+  | ({ readonly kind: "portal.dismissPlanCta"; readonly blockId: string } & JsonObject)
+  | ({
+      readonly kind: "composer.setCollaborationMode";
+      readonly mode: CollaborationModeName;
+    } & JsonObject)
+  | ({ readonly kind: "session.compact"; readonly sessionId: string } & JsonObject);
 
 export type OrchestrationParsedOverrides = {
   readonly "session.steer": {

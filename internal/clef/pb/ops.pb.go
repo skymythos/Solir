@@ -35,8 +35,9 @@ const (
 	ClefOp_CLEF_OP_SESSION_SET_ARCHIVED      ClefOp = 7
 	ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT ClefOp = 8
 	ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS       ClefOp = 9
-	// Reverse kernel -> client approval & grant RPC
-	ClefOp_CLEF_OP_APPROVAL_REQUEST ClefOp = 10
+	// Reverse kernel -> client approval & interactive prompt RPCs
+	ClefOp_CLEF_OP_APPROVAL_REQUEST   ClefOp = 10
+	ClefOp_CLEF_OP_USER_INPUT_REQUEST ClefOp = 11
 	// Sandbox & opt-in host discovery
 	ClefOp_CLEF_OP_SANDBOX_GET              ClefOp = 20
 	ClefOp_CLEF_OP_SANDBOX_MOVE_ROOT        ClefOp = 21
@@ -138,6 +139,7 @@ const (
 	ClefOp_CLEF_OP_REMOTE_SSH_CONNECT         ClefOp = 126
 	ClefOp_CLEF_OP_REMOTE_SSH_DISCONNECT      ClefOp = 127
 	ClefOp_CLEF_OP_ATTENTION_ACK              ClefOp = 128
+	ClefOp_CLEF_OP_SESSION_COMPACT            ClefOp = 129
 )
 
 // Enum value maps for ClefOp.
@@ -154,6 +156,7 @@ var (
 		8:   "CLEF_OP_SESSION_UPLOAD_ATTACHMENT",
 		9:   "CLEF_OP_SESSION_LOAD_BLOCKS",
 		10:  "CLEF_OP_APPROVAL_REQUEST",
+		11:  "CLEF_OP_USER_INPUT_REQUEST",
 		20:  "CLEF_OP_SANDBOX_GET",
 		21:  "CLEF_OP_SANDBOX_MOVE_ROOT",
 		22:  "CLEF_OP_SANDBOX_SET_DISCOVERY",
@@ -250,6 +253,7 @@ var (
 		126: "CLEF_OP_REMOTE_SSH_CONNECT",
 		127: "CLEF_OP_REMOTE_SSH_DISCONNECT",
 		128: "CLEF_OP_ATTENTION_ACK",
+		129: "CLEF_OP_SESSION_COMPACT",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -263,6 +267,7 @@ var (
 		"CLEF_OP_SESSION_UPLOAD_ATTACHMENT":    8,
 		"CLEF_OP_SESSION_LOAD_BLOCKS":          9,
 		"CLEF_OP_APPROVAL_REQUEST":             10,
+		"CLEF_OP_USER_INPUT_REQUEST":           11,
 		"CLEF_OP_SANDBOX_GET":                  20,
 		"CLEF_OP_SANDBOX_MOVE_ROOT":            21,
 		"CLEF_OP_SANDBOX_SET_DISCOVERY":        22,
@@ -359,6 +364,7 @@ var (
 		"CLEF_OP_REMOTE_SSH_CONNECT":           126,
 		"CLEF_OP_REMOTE_SSH_DISCONNECT":        127,
 		"CLEF_OP_ATTENTION_ACK":                128,
+		"CLEF_OP_SESSION_COMPACT":              129,
 	}
 )
 
@@ -469,7 +475,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x92\x1a\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xd0\x1a\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -482,7 +488,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"!CLEF_OP_SESSION_UPLOAD_ATTACHMENT\x10\b\x12\x1f\n" +
 	"\x1bCLEF_OP_SESSION_LOAD_BLOCKS\x10\t\x12\x1c\n" +
 	"\x18CLEF_OP_APPROVAL_REQUEST\x10\n" +
-	"\x12\x17\n" +
+	"\x12\x1e\n" +
+	"\x1aCLEF_OP_USER_INPUT_REQUEST\x10\v\x12\x17\n" +
 	"\x13CLEF_OP_SANDBOX_GET\x10\x14\x12\x1d\n" +
 	"\x19CLEF_OP_SANDBOX_MOVE_ROOT\x10\x15\x12!\n" +
 	"\x1dCLEF_OP_SANDBOX_SET_DISCOVERY\x10\x16\x12\x1e\n" +
@@ -578,7 +585,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x19CLEF_OP_REMOTE_SSH_DELETE\x10}\x12\x1e\n" +
 	"\x1aCLEF_OP_REMOTE_SSH_CONNECT\x10~\x12!\n" +
 	"\x1dCLEF_OP_REMOTE_SSH_DISCONNECT\x10\x7f\x12\x1a\n" +
-	"\x15CLEF_OP_ATTENTION_ACK\x10\x80\x01*\xbe\x02\n" +
+	"\x15CLEF_OP_ATTENTION_ACK\x10\x80\x01\x12\x1c\n" +
+	"\x17CLEF_OP_SESSION_COMPACT\x10\x81\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

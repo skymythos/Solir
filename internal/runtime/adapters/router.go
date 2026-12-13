@@ -122,6 +122,10 @@ type approvalResponder interface {
 	RespondApproval(sessionID, requestID, decision string) error
 }
 
+type userInputResponder interface {
+	RespondUserInput(sessionID, requestID string, answers map[string][]string) error
+}
+
 func (r *Router) RespondApproval(sessionID, requestID, decision string) error {
 	adapter := r.lookupActive(strings.TrimSpace(sessionID))
 	if responder, ok := adapter.(approvalResponder); ok {
@@ -129,6 +133,24 @@ func (r *Router) RespondApproval(sessionID, requestID, decision string) error {
 	}
 	if r.codex != nil {
 		return r.codex.RespondApproval(sessionID, requestID, decision)
+	}
+	return ErrSessionNotActive
+}
+
+func (r *Router) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
+	adapter := r.lookupActive(strings.TrimSpace(sessionID))
+	if responder, ok := adapter.(userInputResponder); ok {
+		return responder.RespondUserInput(sessionID, requestID, answers)
+	}
+	if r.codex != nil {
+		return r.codex.RespondUserInput(sessionID, requestID, answers)
+	}
+	return ErrSessionNotActive
+}
+
+func (r *Router) CompactThread(ctx context.Context, sessionID string) error {
+	if r.codex != nil {
+		return r.codex.CompactThread(ctx, sessionID)
 	}
 	return ErrSessionNotActive
 }

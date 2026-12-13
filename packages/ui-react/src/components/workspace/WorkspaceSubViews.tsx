@@ -8,6 +8,7 @@ import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { StreamBlockRow } from "../StreamBlockRow";
 import { TurnActivityDisclosure } from "../TurnActivityDisclosure";
 import { ComposerDock } from "../ComposerDock";
+import { ComposerPortalDock } from "../portal/ComposerPortalDock";
 import { SelectionQuotePopover } from "../SelectionQuotePopover";
 import { ChatEmptyStage } from "./ChatEmptyStage";
 import { ConversationTimelineRail } from "./ConversationTimelineRail";
@@ -131,6 +132,7 @@ export function ChatMainCanvas() {
         <>
           <OrchestrationStatusStrip />
           <ChatConversationBody blockIds={blockIds} />
+          <ComposerPortalDock />
           <NativeComponentSlot id="solir.composer" mode="region" fallback={<ComposerDock />} />
         </>
       )}

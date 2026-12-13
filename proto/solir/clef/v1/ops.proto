@@ -18,8 +18,9 @@ enum ClefOp {
   CLEF_OP_SESSION_UPLOAD_ATTACHMENT = 8;
   CLEF_OP_SESSION_LOAD_BLOCKS = 9;
 
-  // Reverse kernel -> client approval & grant RPC
+  // Reverse kernel -> client approval & interactive prompt RPCs
   CLEF_OP_APPROVAL_REQUEST = 10;
+  CLEF_OP_USER_INPUT_REQUEST = 11;
 
   // Sandbox & opt-in host discovery
   CLEF_OP_SANDBOX_GET = 20;
@@ -134,6 +135,7 @@ enum ClefOp {
   CLEF_OP_REMOTE_SSH_CONNECT = 126;
   CLEF_OP_REMOTE_SSH_DISCONNECT = 127;
   CLEF_OP_ATTENTION_ACK = 128;
+  CLEF_OP_SESSION_COMPACT = 129;
 }
 
 enum SyncTopic {

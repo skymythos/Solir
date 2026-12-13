@@ -250,3 +250,62 @@ func TestCodexItemLifecycleCommandActionsFileChangesAndCompaction(t *testing.T) 
 		t.Fatalf("unexpected compaction event: %+v", events[4])
 	}
 }
+
+func TestCodexUserInputRequestAndProposedPlan(t *testing.T) {
+	var events []CanonicalEvent
+	parsed, err := parseTurnRequest(TurnRequest{
+		SessionID:         "s-ui",
+		RunID:             "r-ui",
+		ToolID:            "codex",
+		BinaryPath:        "/bin/codex",
+		Model:             "gpt-5.3-codex",
+		CollaborationMode: "plan",
+		Prompt:            "design feature",
+	}, func(ev CanonicalEvent) {
+		events = append(events, ev)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collab := buildCodexCollaborationMode(parsed.collaborationMode, parsed.model)
+	if collab == nil || collab.Mode != "plan" || collab.Settings == nil || collab.Settings.Model != "gpt-5.3-codex" {
+		t.Fatalf("unexpected collaborationMode: %+v", collab)
+	}
+	state := &codexTurnState{model: "gpt-5.3-codex"}
+	turn := &codexActiveTurn{
+		sessionID:  "s-ui",
+		threadID:   "t-ui",
+		approvals:  make(map[string]codexPendingApproval),
+		userInputs: make(map[string]json.RawMessage),
+	}
+
+	if _, err := handleCodexEnvelope(jsonRPCEnvelope{
+		ID:     json.RawMessage(`42`),
+		Method: "item/tool/requestUserInput",
+		Params: json.RawMessage(`{"requestId":"ui-1","questions":[{"id":"q1","header":"Auth","question":"Which auth mode?","isOther":true,"isSecret":false,"options":[{"label":"OAuth","description":"Recommended"}]}]}`),
+	}, turn, &parsed, state); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handleCodexEnvelope(jsonRPCEnvelope{
+		Method: "item/completed",
+		Params: json.RawMessage(`{"item":{"id":"plan-1","type":"plan","text":"1. Add schema\n2. Wire UI"}}`),
+	}, turn, &parsed, state); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(events) != 2 || events[0].Kind != EventUserInputNeeded || events[1].Kind != EventPlanProposed {
+		t.Fatalf("unexpected wave2 events: %+v", events)
+	}
+	if events[0].UserInput == nil || len(events[0].UserInput.Questions) != 1 || !events[0].UserInput.Questions[0].AllowOther {
+		t.Fatalf("unexpected parsed user input: %+v", events[0].UserInput)
+	}
+	rpcID, ok := turn.popUserInput("ui-1")
+	if !ok || string(rpcID) != "42" {
+		t.Fatalf("expected recorded user input rpc id 42, got ok=%v id=%s", ok, string(rpcID))
+	}
+	payload := buildCodexUserInputResponsePayload(map[string][]string{"q1": {"OAuth"}})
+	raw, err := json.Marshal(payload)
+	if err != nil || !strings.Contains(string(raw), `"OAuth"`) {
+		t.Fatalf("unexpected user input payload: %s (%v)", string(raw), err)
+	}
+}

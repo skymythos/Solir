@@ -40,6 +40,7 @@ export * from "./generated/solir/clef/v1/orchestration_pb";
 export * from "./generated/solir/clef/v1/extensibility_pb";
 export * from "./generated/solir/clef/v1/remote_pb";
 export {
+  CompactSessionRequestSchema,
   ContextUsageSchema,
   CreateSessionRequestSchema,
   DeleteSessionRequestSchema,
@@ -65,8 +66,16 @@ export {
   StreamBlockRole as PbStreamBlockRole,
   StreamBlockSchema,
   TurnEventSchema,
+  UserInputAnswerSchema,
+  UserInputOptionSchema,
+  UserInputQuestionSchema,
+  UserInputReplySchema,
+  UserInputRequestSchema,
+  type CompactSessionRequest,
   type ContextUsage,
   type ItemDelta,
+  type UserInputReply,
+  type UserInputRequest,
   type MergeSessionRequest,
   type MergeSessionResponse,
   type LoadSessionBlocksRequest,

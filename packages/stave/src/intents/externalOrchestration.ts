@@ -1,4 +1,5 @@
 import type {
+  CollaborationModeName,
   QueueMutationKindName,
   TrustEntryKindName,
   TurnForkWorktreeMode,
@@ -35,6 +36,19 @@ const TRUST_ENTRY_KINDS: readonly TrustEntryKindName[] = [
   "lifecycle_hook",
   "plugin_manifest",
 ];
+
+const COLLABORATION_MODES: readonly CollaborationModeName[] = ["default", "plan"];
+
+function parseAnswersRecord(raw: unknown): Readonly<Record<string, readonly string[]>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, readonly string[]> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(v)) {
+      out[k] = v.filter((item): item is string => typeof item === "string");
+    }
+  }
+  return out;
+}
 
 export type OrchestrationIntentKind = OrchestrationAppIntent["kind"];
 
@@ -175,5 +189,24 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
   "attention.ackSession": (o) => ({
     kind: "attention.ackSession",
     sessionId: reqStr(o, "sessionId", "attention.ackSession"),
+  }),
+  "portal.respondUserInput": (o) => ({
+    kind: "portal.respondUserInput",
+    sessionId: reqStr(o, "sessionId", "portal.respondUserInput"),
+    requestId: reqStr(o, "requestId", "portal.respondUserInput"),
+    dismissed: reqBool(o, "dismissed", "portal.respondUserInput"),
+    answers: parseAnswersRecord(o.answers),
+  }),
+  "portal.dismissPlanCta": (o) => ({
+    kind: "portal.dismissPlanCta",
+    blockId: reqStr(o, "blockId", "portal.dismissPlanCta"),
+  }),
+  "composer.setCollaborationMode": (o) => ({
+    kind: "composer.setCollaborationMode",
+    mode: reqOneOf(o, "mode", COLLABORATION_MODES),
+  }),
+  "session.compact": (o) => ({
+    kind: "session.compact",
+    sessionId: reqStr(o, "sessionId", "session.compact"),
   }),
 };

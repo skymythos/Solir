@@ -128,6 +128,8 @@ func (b *structuredStreamBridge) handleControlEvent(ev adapters.CanonicalEvent) 
 	switch ev.Kind {
 	case adapters.EventPlanUpdated:
 		b.emitPlan(ev)
+	case adapters.EventPlanProposed:
+		b.emitProposedPlan(ev)
 	case adapters.EventSubagentUpdated:
 		b.emitSubagent(ev)
 	case adapters.EventCompaction:
@@ -139,6 +141,10 @@ func (b *structuredStreamBridge) handleControlEvent(ev adapters.CanonicalEvent) 
 	case adapters.EventApprovalNeeded:
 		if ev.Approval != nil {
 			b.spawnApprovalHandler(*ev.Approval)
+		}
+	case adapters.EventUserInputNeeded:
+		if ev.UserInput != nil {
+			b.spawnUserInputHandler(*ev.UserInput)
 		}
 	}
 }
@@ -492,6 +498,36 @@ func (b *structuredStreamBridge) emitPlan(ev adapters.CanonicalEvent) {
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_PLAN_UPDATED, b.sessionID, plan)
+}
+
+func (b *structuredStreamBridge) emitProposedPlan(ev adapters.CanonicalEvent) {
+	text := strings.TrimSpace(ev.Text)
+	if text == "" {
+		return
+	}
+	b.finalizeActiveThinking()
+	b.finalizeActiveText(false)
+	b.mu.Lock()
+	seq := b.nextSeqLocked()
+	b.mu.Unlock()
+	blk := &clefpb.StreamBlock{
+		Id:        fmt.Sprintf("blk-plan-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq)),
+		SessionId: b.sessionID,
+		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
+		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT,
+		ToolId:    b.toolID,
+		Title:     fallbackStr(ev.Title, "Proposed Plan"),
+		Content:   clampInlineStreamText(text),
+		Streaming: false,
+		Meta: &clefpb.StreamBlockMeta{
+			TurnId: b.runID,
+			Phase:  "proposed_plan",
+			Model:  fallbackStr(ev.Model, b.fallbackModel),
+		},
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
+	b.persistStreamBlock(blk, sessionlog.BlockText)
 }
 
 func (b *structuredStreamBridge) emitSubagent(ev adapters.CanonicalEvent) {

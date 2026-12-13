@@ -609,6 +609,28 @@ func (g *Gateway) RequestApproval(
 	return &reply, stamp, nil
 }
 
+func (g *Gateway) RequestUserInput(
+	ctx context.Context,
+	conn *peerConn,
+	req *clefpb.UserInputRequest,
+) (*clefpb.UserInputReply, error) {
+	if conn == nil {
+		conn = g.anyActivePeer()
+	}
+	if conn == nil {
+		return nil, errors.New("no active client connected to answer user input request")
+	}
+	replyBytes, err := g.callClient(ctx, conn, clefpb.ClefOp_CLEF_OP_USER_INPUT_REQUEST, req)
+	if err != nil {
+		return nil, err
+	}
+	var reply clefpb.UserInputReply
+	if err := proto.Unmarshal(replyBytes, &reply); err != nil {
+		return nil, fmt.Errorf("invalid user input reply: %w", err)
+	}
+	return &reply, nil
+}
+
 func (g *Gateway) callClient(ctx context.Context, conn *peerConn, op clefpb.ClefOp, reqMsg proto.Message) ([]byte, error) {
 	payload, err := proto.Marshal(reqMsg)
 	if err != nil {

@@ -2088,6 +2088,358 @@ func (x *SessionA2UiActionResponse) GetUserEventSeq() int64 {
 	return 0
 }
 
+type UserInputOption struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Label         string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputOption) Reset() {
+	*x = UserInputOption{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputOption) ProtoMessage() {}
+
+func (x *UserInputOption) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputOption.ProtoReflect.Descriptor instead.
+func (*UserInputOption) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *UserInputOption) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *UserInputOption) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+type UserInputQuestion struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Header        string                 `protobuf:"bytes,2,opt,name=header,proto3" json:"header,omitempty"`
+	Question      string                 `protobuf:"bytes,3,opt,name=question,proto3" json:"question,omitempty"`
+	AllowOther    bool                   `protobuf:"varint,4,opt,name=allow_other,json=allowOther,proto3" json:"allow_other,omitempty"`
+	MaskInput     bool                   `protobuf:"varint,5,opt,name=mask_input,json=maskInput,proto3" json:"mask_input,omitempty"`
+	Options       []*UserInputOption     `protobuf:"bytes,6,rep,name=options,proto3" json:"options,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputQuestion) Reset() {
+	*x = UserInputQuestion{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputQuestion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputQuestion) ProtoMessage() {}
+
+func (x *UserInputQuestion) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputQuestion.ProtoReflect.Descriptor instead.
+func (*UserInputQuestion) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *UserInputQuestion) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UserInputQuestion) GetHeader() string {
+	if x != nil {
+		return x.Header
+	}
+	return ""
+}
+
+func (x *UserInputQuestion) GetQuestion() string {
+	if x != nil {
+		return x.Question
+	}
+	return ""
+}
+
+func (x *UserInputQuestion) GetAllowOther() bool {
+	if x != nil {
+		return x.AllowOther
+	}
+	return false
+}
+
+func (x *UserInputQuestion) GetMaskInput() bool {
+	if x != nil {
+		return x.MaskInput
+	}
+	return false
+}
+
+func (x *UserInputQuestion) GetOptions() []*UserInputOption {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+type UserInputRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RunId         string                 `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Questions     []*UserInputQuestion   `protobuf:"bytes,4,rep,name=questions,proto3" json:"questions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputRequest) Reset() {
+	*x = UserInputRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputRequest) ProtoMessage() {}
+
+func (x *UserInputRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputRequest.ProtoReflect.Descriptor instead.
+func (*UserInputRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *UserInputRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *UserInputRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *UserInputRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *UserInputRequest) GetQuestions() []*UserInputQuestion {
+	if x != nil {
+		return x.Questions
+	}
+	return nil
+}
+
+type UserInputAnswer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Answers       []string               `protobuf:"bytes,1,rep,name=answers,proto3" json:"answers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputAnswer) Reset() {
+	*x = UserInputAnswer{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputAnswer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputAnswer) ProtoMessage() {}
+
+func (x *UserInputAnswer) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputAnswer.ProtoReflect.Descriptor instead.
+func (*UserInputAnswer) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *UserInputAnswer) GetAnswers() []string {
+	if x != nil {
+		return x.Answers
+	}
+	return nil
+}
+
+type UserInputReply struct {
+	state         protoimpl.MessageState      `protogen:"open.v1"`
+	RequestId     string                      `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Dismissed     bool                        `protobuf:"varint,2,opt,name=dismissed,proto3" json:"dismissed,omitempty"`
+	Answers       map[string]*UserInputAnswer `protobuf:"bytes,3,rep,name=answers,proto3" json:"answers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputReply) Reset() {
+	*x = UserInputReply{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputReply) ProtoMessage() {}
+
+func (x *UserInputReply) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputReply.ProtoReflect.Descriptor instead.
+func (*UserInputReply) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UserInputReply) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *UserInputReply) GetDismissed() bool {
+	if x != nil {
+		return x.Dismissed
+	}
+	return false
+}
+
+func (x *UserInputReply) GetAnswers() map[string]*UserInputAnswer {
+	if x != nil {
+		return x.Answers
+	}
+	return nil
+}
+
+type CompactSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompactSessionRequest) Reset() {
+	*x = CompactSessionRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompactSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompactSessionRequest) ProtoMessage() {}
+
+func (x *CompactSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompactSessionRequest.ProtoReflect.Descriptor instead.
+func (*CompactSessionRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *CompactSessionRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
 var File_solir_clef_v1_sessions_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sessions_proto_rawDesc = "" +
@@ -2295,7 +2647,39 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\a \x01(\tR\x0eidempotencyKey\"X\n" +
 	"\x19SessionA2uiActionResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12$\n" +
-	"\x0euser_event_seq\x18\x02 \x01(\x03R\fuserEventSeq*\xa7\x02\n" +
+	"\x0euser_event_seq\x18\x02 \x01(\x03R\fuserEventSeq\"I\n" +
+	"\x0fUserInputOption\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xd1\x01\n" +
+	"\x11UserInputQuestion\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06header\x18\x02 \x01(\tR\x06header\x12\x1a\n" +
+	"\bquestion\x18\x03 \x01(\tR\bquestion\x12\x1f\n" +
+	"\vallow_other\x18\x04 \x01(\bR\n" +
+	"allowOther\x12\x1d\n" +
+	"\n" +
+	"mask_input\x18\x05 \x01(\bR\tmaskInput\x128\n" +
+	"\aoptions\x18\x06 \x03(\v2\x1e.solir.clef.v1.UserInputOptionR\aoptions\"\xa7\x01\n" +
+	"\x10UserInputRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x15\n" +
+	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12>\n" +
+	"\tquestions\x18\x04 \x03(\v2 .solir.clef.v1.UserInputQuestionR\tquestions\"+\n" +
+	"\x0fUserInputAnswer\x12\x18\n" +
+	"\aanswers\x18\x01 \x03(\tR\aanswers\"\xef\x01\n" +
+	"\x0eUserInputReply\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1c\n" +
+	"\tdismissed\x18\x02 \x01(\bR\tdismissed\x12D\n" +
+	"\aanswers\x18\x03 \x03(\v2*.solir.clef.v1.UserInputReply.AnswersEntryR\aanswers\x1aZ\n" +
+	"\fAnswersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
+	"\x05value\x18\x02 \x01(\v2\x1e.solir.clef.v1.UserInputAnswerR\x05value:\x028\x01\"6\n" +
+	"\x15CompactSessionRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId*\xa7\x02\n" +
 	"\x0fStreamBlockKind\x12!\n" +
 	"\x1dSTREAM_BLOCK_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STREAM_BLOCK_KIND_TEXT\x10\x01\x12\x1e\n" +
@@ -2325,7 +2709,7 @@ func file_solir_clef_v1_sessions_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_sessions_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(StreamBlockKind)(0),                  // 0: solir.clef.v1.StreamBlockKind
 	(StreamBlockRole)(0),                  // 1: solir.clef.v1.StreamBlockRole
@@ -2352,25 +2736,36 @@ var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(*MergeSessionResponse)(nil),          // 22: solir.clef.v1.MergeSessionResponse
 	(*SessionA2UiActionRequest)(nil),      // 23: solir.clef.v1.SessionA2uiActionRequest
 	(*SessionA2UiActionResponse)(nil),     // 24: solir.clef.v1.SessionA2uiActionResponse
-	(ApprovalStatus)(0),                   // 25: solir.clef.v1.ApprovalStatus
-	(PermissionMode)(0),                   // 26: solir.clef.v1.PermissionMode
-	(ExecutionEnvironment)(0),             // 27: solir.clef.v1.ExecutionEnvironment
+	(*UserInputOption)(nil),               // 25: solir.clef.v1.UserInputOption
+	(*UserInputQuestion)(nil),             // 26: solir.clef.v1.UserInputQuestion
+	(*UserInputRequest)(nil),              // 27: solir.clef.v1.UserInputRequest
+	(*UserInputAnswer)(nil),               // 28: solir.clef.v1.UserInputAnswer
+	(*UserInputReply)(nil),                // 29: solir.clef.v1.UserInputReply
+	(*CompactSessionRequest)(nil),         // 30: solir.clef.v1.CompactSessionRequest
+	nil,                                   // 31: solir.clef.v1.UserInputReply.AnswersEntry
+	(ApprovalStatus)(0),                   // 32: solir.clef.v1.ApprovalStatus
+	(PermissionMode)(0),                   // 33: solir.clef.v1.PermissionMode
+	(ExecutionEnvironment)(0),             // 34: solir.clef.v1.ExecutionEnvironment
 }
 var file_solir_clef_v1_sessions_proto_depIdxs = []int32{
-	25, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
+	32, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
 	1,  // 1: solir.clef.v1.StreamBlock.role:type_name -> solir.clef.v1.StreamBlockRole
 	0,  // 2: solir.clef.v1.StreamBlock.kind:type_name -> solir.clef.v1.StreamBlockKind
 	2,  // 3: solir.clef.v1.StreamBlock.meta:type_name -> solir.clef.v1.StreamBlockMeta
-	26, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	27, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	27, // 6: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	33, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	34, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	34, // 6: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
 	3,  // 7: solir.clef.v1.LoadSessionBlocksResponse.blocks:type_name -> solir.clef.v1.StreamBlock
 	19, // 8: solir.clef.v1.TurnEvent.usage:type_name -> solir.clef.v1.ContextUsage
-	9,  // [9:9] is the sub-list for method output_type
-	9,  // [9:9] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	25, // 9: solir.clef.v1.UserInputQuestion.options:type_name -> solir.clef.v1.UserInputOption
+	26, // 10: solir.clef.v1.UserInputRequest.questions:type_name -> solir.clef.v1.UserInputQuestion
+	31, // 11: solir.clef.v1.UserInputReply.answers:type_name -> solir.clef.v1.UserInputReply.AnswersEntry
+	28, // 12: solir.clef.v1.UserInputReply.AnswersEntry.value:type_name -> solir.clef.v1.UserInputAnswer
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_sessions_proto_init() }
@@ -2386,7 +2781,7 @@ func file_solir_clef_v1_sessions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_sessions_proto_rawDesc), len(file_solir_clef_v1_sessions_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   23,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

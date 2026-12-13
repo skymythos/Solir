@@ -31,6 +31,8 @@ const (
 	EventPlanUpdated     EventKind = "plan_updated"
 	EventSubagentUpdated EventKind = "subagent_updated"
 	EventApprovalNeeded  EventKind = "approval_needed"
+	EventUserInputNeeded EventKind = "user_input_needed"
+	EventPlanProposed    EventKind = "plan_proposed"
 	EventCompaction      EventKind = "compaction"
 	EventUsageUpdated    EventKind = "usage_updated"
 	EventTurnCompleted   EventKind = "turn_completed"
@@ -66,6 +68,25 @@ type ApprovalPrompt struct {
 	ImpactScope string
 }
 
+type UserInputOption struct {
+	Label       string
+	Description string
+}
+
+type UserInputQuestion struct {
+	ID         string
+	Header     string
+	Question   string
+	AllowOther bool
+	MaskInput  bool
+	Options    []UserInputOption
+}
+
+type UserInputPrompt struct {
+	RequestID string
+	Questions []UserInputQuestion
+}
+
 type CanonicalEvent struct {
 	Kind             EventKind
 	SessionID        string
@@ -97,6 +118,7 @@ type CanonicalEvent struct {
 	PlanSteps        []PlanStepEvent
 	Subagent         *SubagentEvent
 	Approval         *ApprovalPrompt
+	UserInput        *UserInputPrompt
 	ErrMsg           string
 }
 
