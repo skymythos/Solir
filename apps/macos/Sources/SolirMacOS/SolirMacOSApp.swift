@@ -155,6 +155,16 @@ struct SolirMacOSApp: App {
     }
 }
 
+private struct CanvasSafeInsets: Equatable {
+    let top: CGFloat
+    let leading: CGFloat
+    let bottom: CGFloat
+    let trailing: CGFloat
+    let topbarLeading: CGFloat
+    let topbarTrailing: CGFloat
+    let projectTabbarHeight: CGFloat
+}
+
 struct SolirMacOSShellView: View {
     let sidecar: SolirdSidecarManager
     @Bindable var registry: SolirNativeComponentRegistry
@@ -256,6 +266,30 @@ struct SolirMacOSShellView: View {
         return 0
     }
 
+    private func resolvedTopSafeInset(hasIntegratedTabs: Bool, sidebarVisible: Bool) -> CGFloat {
+        if hasIntegratedTabs {
+            return 0
+        }
+        if sidebarVisible {
+            return 12
+        }
+        return 52
+    }
+
+    private func resolvedTopbarLeadingInset(sidebarVisible: Bool) -> CGFloat {
+        if sidebarVisible {
+            return 0
+        }
+        return 132
+    }
+
+    private func resolvedTopbarTrailingInset(isChatTab: Bool) -> CGFloat {
+        if isChatTab {
+            return 104
+        }
+        return 0
+    }
+
     private func canvasZIndex(modalActive: Bool) -> Double {
         if modalActive {
             return 20
@@ -270,6 +304,12 @@ struct SolirMacOSShellView: View {
             let sidebarVisible = !sidebarCollapsed && !isCompact
             let workbenchVisible = showRightWorkbench && isWide && !isFullLayoutMode
             let composerVisible = registry.projection.activeTab == "chat" && !isFullLayoutMode
+            let isChatTab = registry.projection.activeTab == "chat"
+            let activePid = (registry.projection.activeProjectId ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasActiveProject = !activePid.isEmpty
+                && registry.projection.projects.contains { $0.id == activePid }
+            let hasIntegratedProjectTabs = isChatTab && hasActiveProject
             let leadingSafeInset = resolvedLeadingInset(sidebarVisible: sidebarVisible)
             let minWorkbenchWidth: CGFloat = 340
             let maxWorkbenchWidth = max(420, min(geo.size.width * 0.56, geo.size.width - leadingSafeInset - 440))
@@ -277,6 +317,21 @@ struct SolirMacOSShellView: View {
             let workbenchWidth = min(max(customWorkbenchWidth ?? defaultWorkbenchWidth, minWorkbenchWidth), maxWorkbenchWidth)
             let trailingSafeInset = resolvedTrailingInset(workbenchVisible: workbenchVisible, workbenchWidth: workbenchWidth)
             let bottomSafeInset = resolvedBottomInset(composerVisible: composerVisible)
+            let topSafeInset = resolvedTopSafeInset(
+                hasIntegratedTabs: hasIntegratedProjectTabs,
+                sidebarVisible: sidebarVisible
+            )
+            let topbarLeadingInset = resolvedTopbarLeadingInset(sidebarVisible: sidebarVisible)
+            let topbarTrailingInset = resolvedTopbarTrailingInset(isChatTab: isChatTab)
+            let safeInsets = CanvasSafeInsets(
+                top: topSafeInset,
+                leading: leadingSafeInset,
+                bottom: bottomSafeInset,
+                trailing: trailingSafeInset,
+                topbarLeading: topbarLeadingInset,
+                topbarTrailing: topbarTrailingInset,
+                projectTabbarHeight: 56
+            )
             let modalActive = registry.projection.hasWebModalOpen
 
             ZStack(alignment: .topLeading) {
@@ -293,6 +348,7 @@ struct SolirMacOSShellView: View {
                     registry: registry,
                     sidebarCollapsed: $sidebarCollapsed,
                     isCompact: isCompact,
+                    hasIntegratedProjectTabs: hasIntegratedProjectTabs,
                     pendingApprovalCount: pendingApprovals.count,
                     isQuickMenuOpen: showWorkbenchQuickMenu,
                     onToggleQuickMenu: {
@@ -446,37 +502,27 @@ struct SolirMacOSShellView: View {
             .onAppear {
                 NSApp.applicationIconImage = BrandIconRenderer.appIconImage(isDark: isDarkNow)
                 registry.updateCanvasSafeAreaInsets(
-                    top: 60,
-                    leading: leadingSafeInset,
-                    bottom: bottomSafeInset,
-                    trailing: trailingSafeInset
+                    top: safeInsets.top,
+                    leading: safeInsets.leading,
+                    bottom: safeInsets.bottom,
+                    trailing: safeInsets.trailing,
+                    topbarLeading: safeInsets.topbarLeading,
+                    topbarTrailing: safeInsets.topbarTrailing,
+                    projectTabbarHeight: safeInsets.projectTabbarHeight
                 )
             }
             .onChange(of: isDarkNow) { _, dark in
                 NSApp.applicationIconImage = BrandIconRenderer.appIconImage(isDark: dark)
             }
-            .onChange(of: leadingSafeInset) { _, nextLeading in
+            .onChange(of: safeInsets) { _, next in
                 registry.updateCanvasSafeAreaInsets(
-                    top: 60,
-                    leading: nextLeading,
-                    bottom: bottomSafeInset,
-                    trailing: trailingSafeInset
-                )
-            }
-            .onChange(of: trailingSafeInset) { _, nextTrailing in
-                registry.updateCanvasSafeAreaInsets(
-                    top: 60,
-                    leading: leadingSafeInset,
-                    bottom: bottomSafeInset,
-                    trailing: nextTrailing
-                )
-            }
-            .onChange(of: bottomSafeInset) { _, nextBottom in
-                registry.updateCanvasSafeAreaInsets(
-                    top: 60,
-                    leading: leadingSafeInset,
-                    bottom: nextBottom,
-                    trailing: trailingSafeInset
+                    top: next.top,
+                    leading: next.leading,
+                    bottom: next.bottom,
+                    trailing: next.trailing,
+                    topbarLeading: next.topbarLeading,
+                    topbarTrailing: next.topbarTrailing,
+                    projectTabbarHeight: next.projectTabbarHeight
                 )
             }
         }
@@ -494,6 +540,7 @@ struct SolirTopFloatingHeaderBar: View {
     let registry: SolirNativeComponentRegistry
     @Binding var sidebarCollapsed: Bool
     let isCompact: Bool
+    let hasIntegratedProjectTabs: Bool
     let pendingApprovalCount: Int
     var isQuickMenuOpen: Bool = false
     var onToggleQuickMenu: (() -> Void)? = nil
@@ -514,57 +561,86 @@ struct SolirTopFloatingHeaderBar: View {
     }
 
     var body: some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 12) {
-                if sidebarCollapsed || isCompact {
-                    Button {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                            sidebarCollapsed.toggle()
-                        }
-                    } label: {
-                        Image(systemName: "sidebar.leading")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 36, height: 36)
-                            .glassEffect(.regular.interactive(), in: .circle)
+        Group {
+            if hasIntegratedProjectTabs {
+                ZStack(alignment: .topLeading) {
+                    if sidebarCollapsed || isCompact {
+                        sidebarToggleButton
+                            .padding(.leading, leftClusterLeadingPadding + outerLeadingPadding)
+                            .padding(.top, 10)
                     }
-                    .buttonStyle(.plain)
-                    .help(registry.i18n.t(.toolbarToggleSidebar))
-                    .padding(.leading, leftClusterLeadingPadding)
-                }
-
-                Spacer(minLength: 8)
-
-                if registry.projection.activeTab == "chat" {
-                    HStack(spacing: 2) {
-                        SolirHeaderPillButton(
-                            icon: "square.grid.2x2",
-                            isActive: isQuickMenuOpen,
-                            showBadgeDot: pendingApprovalCount > 0
-                        ) {
-                            onToggleQuickMenu?()
+                    if registry.projection.activeTab == "chat" {
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            trailingActionCapsule
                         }
-                        .help(registry.i18n.t(.toolbarSessionOverview))
-
-                        SolirHeaderPillButton(
-                            icon: "sidebar.right",
-                            isActive: registry.projection.workbenchOpen || registry.projection.sideChatOpen
-                        ) {
-                            onWorkbenchClicked?()
-                        }
-                        .help(registry.i18n.t(.toolbarWorkbenchTooltip))
+                        .padding(.trailing, 14)
+                        .padding(.top, 10)
                     }
-                    .frame(height: 36)
-                    .padding(.horizontal, 4)
-                    .glassEffect(.regular.interactive(), in: .capsule)
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            } else {
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 12) {
+                        if sidebarCollapsed || isCompact {
+                            sidebarToggleButton
+                                .padding(.leading, leftClusterLeadingPadding)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        if registry.projection.activeTab == "chat" {
+                            trailingActionCapsule
+                        }
+                    }
+                }
+                .padding(.leading, outerLeadingPadding)
+                .padding(.trailing, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+                .background(SolirTitlebarDragZoomRegion())
             }
         }
-        .padding(.leading, outerLeadingPadding)
-        .padding(.trailing, 14)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
-        .background(SolirTitlebarDragZoomRegion())
+    }
+
+    private var sidebarToggleButton: some View {
+        Button {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                sidebarCollapsed.toggle()
+            }
+        } label: {
+            Image(systemName: "sidebar.leading")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 36, height: 36)
+                .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .help(registry.i18n.t(.toolbarToggleSidebar))
+    }
+
+    private var trailingActionCapsule: some View {
+        HStack(spacing: 2) {
+            SolirHeaderPillButton(
+                icon: "square.grid.2x2",
+                isActive: isQuickMenuOpen,
+                showBadgeDot: pendingApprovalCount > 0
+            ) {
+                onToggleQuickMenu?()
+            }
+            .help(registry.i18n.t(.toolbarSessionOverview))
+
+            SolirHeaderPillButton(
+                icon: "sidebar.right",
+                isActive: registry.projection.workbenchOpen || registry.projection.sideChatOpen
+            ) {
+                onWorkbenchClicked?()
+            }
+            .help(registry.i18n.t(.toolbarWorkbenchTooltip))
+        }
+        .frame(height: 36)
+        .padding(.horizontal, 4)
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 }
 

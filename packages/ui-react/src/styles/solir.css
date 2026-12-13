@@ -259,6 +259,16 @@
     padding-top 180ms ease-out;
 }
 
+.solir-project-tab-bar {
+  height: var(--solir-project-tabbar-height, 36px);
+  padding-left: calc(16px + var(--solir-topbar-left-inset, 0px));
+  padding-right: calc(16px + var(--solir-topbar-right-inset, 0px));
+  transition:
+    height 180ms ease-out,
+    padding-left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-right 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* Apple HIG Immersive Titlebar safe zones for native macOS Close / Minimize / Zoom traffic lights */
 [data-solir-immersive="macos"] .solir-macos-sidebar-drag-strip {
   display: flex;

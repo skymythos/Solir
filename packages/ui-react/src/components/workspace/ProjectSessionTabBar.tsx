@@ -167,7 +167,7 @@ export function ProjectSessionTabBar({ project }: { project: WorkspaceProject })
   return (
     <div
       data-testid="solir-project-tab-bar"
-      className="solir-thin-scroll flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/65 bg-card/35 px-4"
+      className="solir-project-tab-bar solir-thin-scroll flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border/65 bg-card/35"
     >
       <ProjectFixedTabs
         isMainSelected={isMainSelected}

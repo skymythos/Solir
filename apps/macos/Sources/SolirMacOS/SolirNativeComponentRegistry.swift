@@ -333,17 +333,33 @@ final class SolirNativeComponentRegistry {
         return json
     }
 
-    private var lastSafeInsets: (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) = (60, 266, 132, 0)
+    private var lastSafeInsets: (
+        top: CGFloat,
+        left: CGFloat,
+        bottom: CGFloat,
+        right: CGFloat,
+        topbarLeading: CGFloat,
+        topbarTrailing: CGFloat,
+        projectTabbarHeight: CGFloat
+    ) = (0, 266, 132, 0, 0, 104, 56)
 
     /// Pushes live floating-chrome safe-area insets into the 100% full-bleed WKWebView canvas
     /// so the React chat stream & composer respond smoothly as sidebar/workbench open or resize.
-    func updateCanvasSafeAreaInsets(top: CGFloat, leading: CGFloat, bottom: CGFloat = 0, trailing: CGFloat) {
-        lastSafeInsets = (top, leading, bottom, trailing)
+    func updateCanvasSafeAreaInsets(
+        top: CGFloat,
+        leading: CGFloat,
+        bottom: CGFloat = 0,
+        trailing: CGFloat,
+        topbarLeading: CGFloat = 0,
+        topbarTrailing: CGFloat = 0,
+        projectTabbarHeight: CGFloat = 56
+    ) {
+        lastSafeInsets = (top, leading, bottom, trailing, topbarLeading, topbarTrailing, projectTabbarHeight)
         applySafeAreaInsetsToWebView()
     }
 
     func applySafeAreaInsetsToWebView() {
-        let (t, l, b, r) = lastSafeInsets
+        let (t, l, b, r, tl, tr, th) = lastSafeInsets
         let js = """
         (function(){
           var root = document.documentElement;
@@ -352,6 +368,9 @@ final class SolirNativeComponentRegistry {
           root.style.setProperty('--solir-safe-left', '\(Int(round(l)))px');
           root.style.setProperty('--solir-safe-right', '\(Int(round(r)))px');
           root.style.setProperty('--solir-safe-bottom', '\(Int(round(b)))px');
+          root.style.setProperty('--solir-topbar-left-inset', '\(Int(round(tl)))px');
+          root.style.setProperty('--solir-topbar-right-inset', '\(Int(round(tr)))px');
+          root.style.setProperty('--solir-project-tabbar-height', '\(Int(round(th)))px');
         })();
         """
         webView?.evaluateJavaScript(js, completionHandler: nil)
