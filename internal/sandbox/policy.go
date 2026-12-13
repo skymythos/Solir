@@ -90,6 +90,7 @@ type PersistedPolicy struct {
 var DefaultAllowedDomains = []string{
 	"api.anthropic.com",
 	"api.openai.com",
+	"auth.openai.com",
 	"chatgpt.com",
 	"generativelanguage.googleapis.com",
 	"oauth2.googleapis.com",

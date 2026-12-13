@@ -118,6 +118,34 @@ func (r *Router) Interrupt(sessionID string) error {
 	return adapter.Interrupt(sessionID)
 }
 
+type approvalResponder interface {
+	RespondApproval(sessionID, requestID, decision string) error
+}
+
+func (r *Router) RespondApproval(sessionID, requestID, decision string) error {
+	adapter := r.lookupActive(strings.TrimSpace(sessionID))
+	if responder, ok := adapter.(approvalResponder); ok {
+		return responder.RespondApproval(sessionID, requestID, decision)
+	}
+	if r.codex != nil {
+		return r.codex.RespondApproval(sessionID, requestID, decision)
+	}
+	return ErrSessionNotActive
+}
+
+func (r *Router) HasThread(sessionID string) bool {
+	if r.codex != nil {
+		return r.codex.HasThread(sessionID)
+	}
+	return false
+}
+
+func (r *Router) DropSession(sessionID string) {
+	if r.codex != nil {
+		r.codex.DropSession(sessionID)
+	}
+}
+
 func (r *Router) Close() error {
 	r.mu.Lock()
 	r.closed = true

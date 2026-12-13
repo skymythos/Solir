@@ -122,9 +122,6 @@ func applyCLIBindings(spec validatedRunSpec, out *PreparedRun) {
 			out.CLIArgs = append(out.CLIArgs, "--append-system-prompt", spec.systemPrompt)
 		}
 	case "codex":
-		if out.SettingsPath != "" {
-			out.CLIArgs = append(out.CLIArgs, "-c", "solir_settings="+out.SettingsPath)
-		}
 		if out.MCPPath != "" {
 			out.EnvOverlay["SOLIR_CODEX_MCP_CONFIG"] = out.MCPPath
 			appendCodexMCPFlags(spec.mcpServers, &out.CLIArgs)
@@ -158,6 +155,24 @@ func appendCodexMCPFlags(servers map[string]any, cliArgs *[]string) {
 			argsLit, _ := json.Marshal(args)
 			*cliArgs = append(*cliArgs, "-c", fmt.Sprintf("mcp_servers.%s.args=%s", safeName, string(argsLit)))
 		}
+		if envVars := codexMCPEnvVars(name, cfg); len(envVars) > 0 {
+			envLit, _ := json.Marshal(envVars)
+			*cliArgs = append(*cliArgs, "-c", fmt.Sprintf("mcp_servers.%s.env_vars=%s", safeName, string(envLit)))
+		}
+	}
+}
+
+func codexMCPEnvVars(serverName string, cfg map[string]any) []string {
+	if explicit, ok := cfg["envVars"].([]string); ok && len(explicit) > 0 {
+		return explicit
+	}
+	switch strings.ToLower(strings.TrimSpace(serverName)) {
+	case "solir-coordinator", "solir_coordinator":
+		return []string{"SOLIR_COORDINATOR_TOKEN"}
+	case "cua-driver", "cua_driver":
+		return []string{"CUA_DRIVER_EMBEDDED", "CUA_DRIVER_HOST_BUNDLE_ID"}
+	default:
+		return nil
 	}
 }
 

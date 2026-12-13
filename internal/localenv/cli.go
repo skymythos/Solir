@@ -25,6 +25,12 @@ func ResolveCLIPath(homeDir, id string) string {
 		filepath.Join(homeDir, ".local", "bin"),
 		filepath.Join(homeDir, ".claude", "local"),
 		filepath.Join(homeDir, ".npm-global", "bin"),
+		filepath.Join(homeDir, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin"),
+		filepath.Join(homeDir, "Applications", "Codex.app", "Contents", "Resources"),
+		filepath.Join(homeDir, "Applications", "Codex.app", "Contents", "Resources", "codex-cli", "bin"),
+		"/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
+		"/Applications/Codex.app/Contents/Resources",
+		"/Applications/Codex.app/Contents/Resources/codex-cli/bin",
 	)
 	for _, dir := range searchDirs {
 		if dir == "" {

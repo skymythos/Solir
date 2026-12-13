@@ -128,7 +128,7 @@ func authFilesForTool(toolID string) []string {
 	case "claude":
 		return []string{".claude/.credentials.json", ".claude.json"}
 	case "codex":
-		return []string{".codex/auth.json", ".codex/config.toml"}
+		return []string{".codex/auth.json"}
 	case "agy":
 		return []string{".gemini/antigravity-cli/settings.json"}
 	case "gemini":
