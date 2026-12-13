@@ -1,5 +1,7 @@
 import type {
   CollaborationModeName,
+  ConversationDetailMode,
+  FollowUpQueueMode,
   QueueMutationKindName,
   TrustEntryKindName,
   TurnForkWorktreeMode,
@@ -115,7 +117,15 @@ export type OrchestrationAppIntent =
       readonly kind: "composer.setCollaborationMode";
       readonly mode: CollaborationModeName;
     } & JsonObject)
-  | ({ readonly kind: "session.compact"; readonly sessionId: string } & JsonObject);
+  | ({ readonly kind: "session.compact"; readonly sessionId: string } & JsonObject)
+  | ({
+      readonly kind: "ui.setConversationDetailMode";
+      readonly mode: ConversationDetailMode;
+    } & JsonObject)
+  | ({
+      readonly kind: "ui.setFollowUpQueueMode";
+      readonly mode: FollowUpQueueMode;
+    } & JsonObject);
 
 export type OrchestrationParsedOverrides = {
   readonly "session.steer": {

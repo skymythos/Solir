@@ -8,6 +8,7 @@ import type {
   DiffFileSummary,
   EmployeeSummary,
   ExecutionEnvironmentName,
+  FollowUpQueueMode,
   MaasStateSnapshot,
   MCPServerInfo,
   P2PStatus,
@@ -139,6 +140,7 @@ export interface StaveState
   readonly composerMountedMcps: readonly string[];
   readonly themePreference: ThemePreference;
   readonly conversationDetailMode: ConversationDetailMode;
+  readonly followUpQueueMode: FollowUpQueueMode;
   readonly localePreference: LocalePreference;
   readonly resolvedLocale: SupportedLocale;
   readonly localePrefSeq: number;

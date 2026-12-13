@@ -53,6 +53,7 @@ type UIHandlers = Pick<
   | "ui.setSettingsDialog"
   | "ui.setTheme"
   | "ui.setConversationDetailMode"
+  | "ui.setFollowUpQueueMode"
   | "ui.setLocale"
   | "ui.setViewportClass"
   | "ui.clearToast"
@@ -95,14 +96,6 @@ function handleSetTheme(ctx: ControllerContext, intent: ParsedIntentByKind<"ui.s
     ctx.native.storage.setString("color-scheme", intent.preference);
   }
   ctx.store.setState({ themePreference: intent.preference });
-}
-
-function handleSetConversationDetailMode(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"ui.setConversationDetailMode">
-): void {
-  ctx.native.storage.setString("conversation-detail-mode", intent.mode);
-  ctx.store.setState({ conversationDetailMode: intent.mode });
 }
 
 async function handleCopyText(
@@ -240,7 +233,14 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
     "ui.setNewProjectDialog": (intent) => ctx.store.setState({ newProjectDialogOpen: intent.open }),
     "ui.setSettingsDialog": (intent) => handleSetSettingsDialog(ctx, intent),
     "ui.setTheme": (intent) => handleSetTheme(ctx, intent),
-    "ui.setConversationDetailMode": (intent) => handleSetConversationDetailMode(ctx, intent),
+    "ui.setConversationDetailMode": (intent) => {
+      ctx.native.storage.setString("conversation-detail-mode", intent.mode);
+      ctx.store.setState({ conversationDetailMode: intent.mode });
+    },
+    "ui.setFollowUpQueueMode": (intent) => {
+      ctx.native.storage.setString("follow-up-queue-mode", intent.mode);
+      ctx.store.setState({ followUpQueueMode: intent.mode });
+    },
     "ui.setLocale": (intent) => applySetLocale(ctx, intent),
     "ui.setViewportClass": (intent) =>
       ctx.store.setState((s) => {

@@ -178,6 +178,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     composerMountedMcps: [],
     themePreference: "system",
     conversationDetailMode: "STEPS_COMMANDS",
+    followUpQueueMode: "steer",
     localePreference: "system",
     resolvedLocale: "en-US",
     localePrefSeq: 0,

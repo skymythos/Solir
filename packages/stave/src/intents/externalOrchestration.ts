@@ -1,5 +1,7 @@
 import type {
   CollaborationModeName,
+  ConversationDetailMode,
+  FollowUpQueueMode,
   QueueMutationKindName,
   TrustEntryKindName,
   TurnForkWorktreeMode,
@@ -38,6 +40,8 @@ const TRUST_ENTRY_KINDS: readonly TrustEntryKindName[] = [
 ];
 
 const COLLABORATION_MODES: readonly CollaborationModeName[] = ["default", "plan"];
+const DETAIL_MODES: readonly ConversationDetailMode[] = ["STEPS_COMMANDS", "STEPS_PROSE"];
+const FOLLOW_UP_MODES: readonly FollowUpQueueMode[] = ["steer", "queue"];
 
 function parseAnswersRecord(raw: unknown): Readonly<Record<string, readonly string[]>> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -208,5 +212,13 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
   "session.compact": (o) => ({
     kind: "session.compact",
     sessionId: reqStr(o, "sessionId", "session.compact"),
+  }),
+  "ui.setConversationDetailMode": (o) => ({
+    kind: "ui.setConversationDetailMode",
+    mode: reqOneOf(o, "mode", DETAIL_MODES),
+  }),
+  "ui.setFollowUpQueueMode": (o) => ({
+    kind: "ui.setFollowUpQueueMode",
+    mode: reqOneOf(o, "mode", FOLLOW_UP_MODES),
   }),
 };

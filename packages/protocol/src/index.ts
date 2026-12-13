@@ -21,6 +21,7 @@ export type RiskLevelName = "high" | "critical";
 export type PtyProfileName = "sandboxed" | "host_shell";
 export type ConversationDetailMode = "STEPS_COMMANDS" | "STEPS_PROSE";
 export type CollaborationModeName = "default" | "plan";
+export type FollowUpQueueMode = "steer" | "queue";
 
 export interface UserInputOptionItem {
   readonly label: string;

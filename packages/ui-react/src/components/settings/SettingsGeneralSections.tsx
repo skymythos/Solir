@@ -1,5 +1,5 @@
 import { ShieldCheck } from "lucide-react";
-import type { ConversationDetailMode, SandboxState } from "@solir/protocol";
+import type { ConversationDetailMode, FollowUpQueueMode, SandboxState } from "@solir/protocol";
 import type { ThemePreference } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import { useI18n, type MessageKey, type TranslateFn } from "../../i18n";
@@ -29,6 +29,14 @@ const DETAIL_MODE_BUTTONS: ReadonlyArray<{
   { id: "STEPS_PROSE", key: "settings.detailModeProse" },
 ];
 
+const FOLLOW_UP_MODE_BUTTONS: ReadonlyArray<{
+  readonly id: FollowUpQueueMode;
+  readonly key: MessageKey;
+}> = [
+  { id: "steer", key: "settings.followUpModeSteer" },
+  { id: "queue", key: "settings.followUpModeQueue" },
+];
+
 function segmentClass(active: boolean): string {
   if (active) {
     return "bg-card text-foreground font-medium shadow-xs";
@@ -36,37 +44,35 @@ function segmentClass(active: boolean): string {
   return "text-muted-foreground hover:text-foreground";
 }
 
-function formatSandboxDriver(sandbox: SandboxState | null, t: TranslateFn): string {
-  if (sandbox?.driver === "microvm_reserved") {
-    return t("settings.isolationDriverMicroVm");
-  }
-  return t("settings.isolationDriverNative");
+function gridColsClass(count: number): string {
+  if (count === 3) return "grid-cols-3";
+  return "grid-cols-2";
 }
 
-function formatDiscoveryPosture(sandbox: SandboxState | null, t: TranslateFn): string {
-  const optedIn = Boolean(sandbox?.discovery.allowPathScan || sandbox?.discovery.allowAuthCheck);
-  if (optedIn) return t("settings.isolationDiscoveryOn");
-  return t("settings.isolationDiscoveryOff");
-}
-
-function DetailModeSettingRow({
-  mode,
-  t,
+function SegmentedSettingRow<T extends string>({
+  label,
+  value,
+  options,
   onSelect,
 }: {
-  readonly mode: ConversationDetailMode;
-  readonly t: TranslateFn;
-  readonly onSelect: (next: ConversationDetailMode) => void;
+  readonly label: string;
+  readonly value: T;
+  readonly options: ReadonlyArray<{ readonly id: T; readonly key: MessageKey }>;
+  readonly onSelect: (next: T) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-      <div className="text-[13px] font-medium text-foreground">{t("settings.detailModeLabel")}</div>
+      <div className="text-[13px] font-medium text-foreground">{label}</div>
       <fieldset
-        aria-label={t("settings.detailModeLabel")}
-        className="inline-grid grid-cols-2 rounded-xl border-0 bg-foreground/[0.055] p-0.5"
+        aria-label={label}
+        className={cn(
+          "inline-grid rounded-xl border-0 bg-foreground/[0.055] p-0.5",
+          gridColsClass(options.length)
+        )}
       >
-        {DETAIL_MODE_BUTTONS.map((item) => {
-          const active = mode === item.id;
+        {options.map((item) => {
+          const active = value === item.id;
           return (
             <button
               key={item.id}
@@ -87,12 +93,26 @@ function DetailModeSettingRow({
   );
 }
 
+function formatSandboxDriver(sandbox: SandboxState | null, t: TranslateFn): string {
+  if (sandbox?.driver === "microvm_reserved") {
+    return t("settings.isolationDriverMicroVm");
+  }
+  return t("settings.isolationDriverNative");
+}
+
+function formatDiscoveryPosture(sandbox: SandboxState | null, t: TranslateFn): string {
+  const optedIn = Boolean(sandbox?.discovery.allowPathScan || sandbox?.discovery.allowAuthCheck);
+  if (optedIn) return t("settings.isolationDiscoveryOn");
+  return t("settings.isolationDiscoveryOff");
+}
+
 export function AppearanceSettingsSection() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const themePreference = useSlice((s) => s.themePreference);
   const localePreference = useSlice((s) => s.localePreference);
   const conversationDetailMode = useSlice((s) => s.conversationDetailMode);
+  const followUpQueueMode = useSlice((s) => s.followUpQueueMode);
 
   return (
     <div className="space-y-4">
@@ -100,64 +120,29 @@ export function AppearanceSettingsSection() {
         {t("settings.tabAppearance")}
       </h2>
       <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-          <div className="text-[13px] font-medium text-foreground">
-            {t("settings.languageLabel")}
-          </div>
-          <fieldset
-            aria-label={t("settings.languageLabel")}
-            className="inline-grid grid-cols-3 rounded-xl border-0 bg-foreground/[0.055] p-0.5"
-          >
-            {LOCALE_BUTTONS.map((item) => {
-              const active = localePreference === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => void dispatch({ kind: "ui.setLocale", preference: item.id })}
-                  className={cn(
-                    "cursor-pointer rounded-[9px] px-3 py-1.5 text-[12.5px] transition-[background-color,color] duration-150",
-                    segmentClass(active)
-                  )}
-                >
-                  {t(item.key)}
-                </button>
-              );
-            })}
-          </fieldset>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-          <div className="text-[13px] font-medium text-foreground">{t("settings.themeLabel")}</div>
-          <fieldset
-            aria-label={t("settings.themeLabel")}
-            className="inline-grid grid-cols-3 rounded-xl border-0 bg-foreground/[0.055] p-0.5"
-          >
-            {THEME_BUTTONS.map((item) => {
-              const active = themePreference === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => void dispatch({ kind: "ui.setTheme", preference: item.id })}
-                  className={cn(
-                    "cursor-pointer rounded-[9px] px-3 py-1.5 text-[12.5px] transition-[background-color,color] duration-150",
-                    segmentClass(active)
-                  )}
-                >
-                  {t(item.key)}
-                </button>
-              );
-            })}
-          </fieldset>
-        </div>
-
-        <DetailModeSettingRow
-          mode={conversationDetailMode}
-          t={t}
+        <SegmentedSettingRow
+          label={t("settings.languageLabel")}
+          value={localePreference}
+          options={LOCALE_BUTTONS}
+          onSelect={(preference) => void dispatch({ kind: "ui.setLocale", preference })}
+        />
+        <SegmentedSettingRow
+          label={t("settings.themeLabel")}
+          value={themePreference}
+          options={THEME_BUTTONS}
+          onSelect={(preference) => void dispatch({ kind: "ui.setTheme", preference })}
+        />
+        <SegmentedSettingRow
+          label={t("settings.detailModeLabel")}
+          value={conversationDetailMode}
+          options={DETAIL_MODE_BUTTONS}
           onSelect={(mode) => void dispatch({ kind: "ui.setConversationDetailMode", mode })}
+        />
+        <SegmentedSettingRow
+          label={t("settings.followUpModeLabel")}
+          value={followUpQueueMode}
+          options={FOLLOW_UP_MODE_BUTTONS}
+          onSelect={(mode) => void dispatch({ kind: "ui.setFollowUpQueueMode", mode })}
         />
       </div>
       <p className="px-1 text-xs text-muted-foreground">{t("settings.glassInfo")}</p>
