@@ -105,6 +105,10 @@ function sidebarWidthClass(reviewRailOpen: boolean): string {
   return "w-[244px]";
 }
 
+const TOAST_TOP_STYLE = {
+  top: "calc(max(var(--solir-safe-top, 0px), var(--solir-project-tabbar-height, 44px)) + 10px)",
+} as const;
+
 export function SolirWorkspace() {
   const dispatch = useDispatch();
   const graph = useStaveGraph();
@@ -178,7 +182,7 @@ export function SolirWorkspace() {
             {toastMessage && (
               <output
                 aria-live="polite"
-                style={{ top: "calc(var(--solir-safe-top, 60px) + 10px)" }}
+                style={TOAST_TOP_STYLE}
                 className="pointer-events-none absolute left-1/2 z-40 -translate-x-1/2"
               >
                 <div className="solir-glass-surface rounded-full px-3.5 py-1.5 text-xs font-medium text-foreground">
