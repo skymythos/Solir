@@ -1,10 +1,26 @@
-import { AlertTriangle, Download, ShieldCheck, Trash2 } from "lucide-react";
-import type { PluginEntryItem } from "@solir/protocol";
-import { useI18n } from "../../i18n";
+import { useState } from "react";
+import { AlertTriangle, Download, Settings2, ShieldCheck, Trash2 } from "lucide-react";
+import type { PluginConnectionStateName, PluginEntryItem } from "@solir/protocol";
+import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/primitives";
+import { MarketPluginConfigDialog } from "./MarketPluginConfigDialog";
+
+const PLUGIN_STATE_META: Readonly<
+  Record<
+    PluginConnectionStateName,
+    { readonly key: MessageKey; readonly variant: "ok" | "warn" | "destructive" | "outline" }
+  >
+> = {
+  connected: { key: "market.pluginStateConnected", variant: "ok" },
+  connecting: { key: "market.pluginStateConnecting", variant: "warn" },
+  unconfigured: { key: "market.pluginStateUnconfigured", variant: "outline" },
+  disconnected: { key: "market.pluginStateDisconnected", variant: "outline" },
+  auth_error: { key: "market.pluginStateAuthError", variant: "destructive" },
+  error: { key: "market.pluginStateError", variant: "destructive" },
+};
 
 function resolvePendingCapabilities(plugin: PluginEntryItem): readonly string[] {
   const existing = new Set(plugin.capabilities);
@@ -64,7 +80,13 @@ function PluginUpdateBanner({ plugin }: { readonly plugin: PluginEntryItem }) {
   );
 }
 
-function PluginCardActions({ plugin }: { readonly plugin: PluginEntryItem }) {
+function PluginCardActions({
+  plugin,
+  onOpenConfig,
+}: {
+  readonly plugin: PluginEntryItem;
+  readonly onOpenConfig: () => void;
+}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
 
@@ -89,6 +111,12 @@ function PluginCardActions({ plugin }: { readonly plugin: PluginEntryItem }) {
 
   return (
     <div className="flex items-center gap-2">
+      {plugin.configSchema.length > 0 && (
+        <Button type="button" size="sm" variant="outline" onClick={onOpenConfig}>
+          <Settings2 className="size-3" />
+          <span>{t("market.pluginConfigure")}</span>
+        </Button>
+      )}
       <Switch
         aria-label={plugin.name}
         checked={plugin.enabled}
@@ -119,8 +147,28 @@ function PluginCardActions({ plugin }: { readonly plugin: PluginEntryItem }) {
   );
 }
 
+function PluginRuntimeBadges({ plugin }: { readonly plugin: PluginEntryItem }) {
+  const { t } = useI18n();
+  if (!plugin.installed || !plugin.runtimeStatus) return null;
+  const meta = PLUGIN_STATE_META[plugin.runtimeStatus.state];
+  const toolCount = plugin.runtimeStatus.registeredTools.length;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Badge variant={meta.variant}>{t(meta.key)}</Badge>
+      {plugin.runtimeStatus.accountLabel && (
+        <Badge variant="secondary">{plugin.runtimeStatus.accountLabel}</Badge>
+      )}
+      {toolCount > 0 && (
+        <Badge variant="outline">{t("market.pluginToolsCount", { count: toolCount })}</Badge>
+      )}
+    </div>
+  );
+}
+
 export function MarketPluginCard({ plugin }: { readonly plugin: PluginEntryItem }) {
   const { t } = useI18n();
+  const [configOpen, setConfigOpen] = useState(false);
   const shortFingerprint = plugin.permissionFingerprint.slice(0, 16);
 
   return (
@@ -156,6 +204,8 @@ export function MarketPluginCard({ plugin }: { readonly plugin: PluginEntryItem 
           </p>
         )}
 
+        <PluginRuntimeBadges plugin={plugin} />
+
         {plugin.capabilities.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-muted-foreground/85">
             {plugin.capabilities.map((cap, idx) => (
@@ -182,8 +232,16 @@ export function MarketPluginCard({ plugin }: { readonly plugin: PluginEntryItem 
       </div>
 
       <div className="flex items-center justify-end border-t border-border/50 pt-3">
-        <PluginCardActions plugin={plugin} />
+        <PluginCardActions plugin={plugin} onOpenConfig={() => setConfigOpen(true)} />
       </div>
+
+      {configOpen && (
+        <MarketPluginConfigDialog
+          key={plugin.id}
+          plugin={plugin}
+          onClose={() => setConfigOpen(false)}
+        />
+      )}
     </div>
   );
 }

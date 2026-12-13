@@ -16,10 +16,8 @@ import {
   mapHookTestResult,
 } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import {
-  createExtensibilityPluginHandlers,
-  runWithExtensibilityLoading,
-} from "./extensibilityPluginHelpers";
+import { createExtensibilityPluginHandlers } from "./extensibilityPluginHelpers";
+import { runWithExtensibilityLoading } from "./extensibilityShared";
 import type { ControllerContext } from "./types";
 
 export type ExtensibilityHandlers = Pick<
@@ -33,6 +31,10 @@ export type ExtensibilityHandlers = Pick<
   | "plugins.update"
   | "plugins.toggle"
   | "plugins.remove"
+  | "plugins.configure"
+  | "plugins.testConnection"
+  | "plugins.reconnect"
+  | "plugins.action"
   | "configImport.preview"
   | "configImport.apply"
 >;

@@ -109,6 +109,11 @@ export interface SessionSummary {
   readonly remoteWorkspaceId?: string;
   readonly remoteProjectRole?: string;
   readonly pinned?: boolean;
+  readonly source?: string;
+  readonly returnRoutePluginId?: string;
+  readonly returnRouteActive?: boolean;
+  readonly boundPrUrls?: readonly string[];
+  readonly inboxHandledAt?: string;
 }
 
 export interface WorkspaceProject {

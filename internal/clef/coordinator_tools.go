@@ -13,6 +13,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -240,6 +241,9 @@ func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolNam
 	if toolName == "ui_render_surface" {
 		return authorizeRenderSurfaceScope(sess, projectID)
 	}
+	if g.isActivePluginTool(toolName) {
+		return authorizeRenderSurfaceScope(sess, projectID)
+	}
 	if sess.GetProjectId() == "" || sess.GetProjectId() != projectID {
 		return fmt.Errorf("session %q does not belong to project %q", trimmedSID, projectID)
 	}
@@ -297,6 +301,9 @@ func (g *Gateway) executeCoordinatorTool(
 	}
 	if name == "ui_render_surface" {
 		return g.coordRenderA2uiSurface(parentSessionID, rawInput)
+	}
+	if res, handled, err := g.executePluginCoordinatorTool(ctx, projectID, parentSessionID, name, rawInput); handled {
+		return res, err
 	}
 	if projectID == "" || g.ProjectDir(projectID) == "" {
 		return piruntime.ToolResult{}, fmt.Errorf("unknown or unconfigured project %q", projectID)
@@ -962,4 +969,77 @@ func jsonCoordinatorResult(payload any) (piruntime.ToolResult, error) {
 		return piruntime.ToolResult{}, err
 	}
 	return piruntime.TextToolResult(string(raw), nil), nil
+}
+
+func (g *Gateway) isActivePluginTool(name string) bool {
+	if g.pluginMgr == nil {
+		return false
+	}
+	_, ok := g.pluginMgr.LookupTool(name)
+	return ok
+}
+
+func (g *Gateway) executePluginCoordinatorTool(
+	ctx context.Context,
+	projectID, sessionID, name string,
+	rawInput json.RawMessage,
+) (piruntime.ToolResult, bool, error) {
+	if g.pluginMgr == nil {
+		return piruntime.ToolResult{}, false, nil
+	}
+	spec, ok := g.pluginMgr.LookupTool(name)
+	if !ok {
+		return piruntime.ToolResult{}, false, nil
+	}
+	if spec.RiskTier == plugins.ToolRiskHigh {
+		if err := g.authorizeHighRiskPluginTool(ctx, projectID, sessionID, spec, rawInput); err != nil {
+			return piruntime.ToolResult{}, true, err
+		}
+	}
+	res, _, err := g.pluginMgr.InvokeTool(ctx, plugins.PluginToolCall{
+		ProjectID: projectID,
+		SessionID: sessionID,
+		ToolName:  name,
+		Input:     rawInput,
+	})
+	if err != nil {
+		return piruntime.ToolResult{}, true, err
+	}
+	for i := range res.Content {
+		if res.Content[i].Text != "" && g.scrubber != nil {
+			res.Content[i].Text = g.scrubber.ScrubString(res.Content[i].Text)
+		}
+	}
+	return res, true, nil
+}
+
+func (g *Gateway) authorizeHighRiskPluginTool(
+	ctx context.Context,
+	projectID, sessionID string,
+	spec plugins.PluginToolSpec,
+	rawInput json.RawMessage,
+) error {
+	if g.currentPermissionMode() == clefpb.PermissionMode_PERMISSION_MODE_AUTO {
+		return nil
+	}
+	target := spec.PluginID + ":" + spec.Def.Name
+	scope := g.scrubber.ScrubString(fmt.Sprintf("Execute high-risk plugin tool %s (%s)", spec.Def.Name, string(rawInput)))
+	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
+		ApprovalId:              fmt.Sprintf("ap-plugin-%d", time.Now().UTC().UnixNano()),
+		RunId:                   "coord-plugin-" + spec.Def.Name,
+		SessionId:               sessionID,
+		ProjectId:               projectID,
+		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
+		RiskLevel:               clefpb.RiskLevel_RISK_LEVEL_HIGH,
+		TargetResource:          target,
+		ImpactScope:             scope,
+		AllowRememberForProject: false,
+	})
+	if err != nil {
+		return fmt.Errorf("plugin tool approval rejected: %w", err)
+	}
+	if reply.GetGrantScope() == clefpb.GrantScope_GRANT_SCOPE_DENY {
+		return errors.New("plugin tool approval rejected")
+	}
+	return nil
 }

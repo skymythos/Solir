@@ -4,7 +4,9 @@ import type {
   ConfigImportPreviewSummary,
   HookEntryItem,
   HookTestResultItem,
+  PluginActionResultItem,
   PluginEntryItem,
+  PluginTestConnectionResultItem,
 } from "@solir/protocol";
 
 export interface StaveExtensibilityState {
@@ -15,6 +17,8 @@ export interface StaveExtensibilityState {
   readonly automationWakeSettleUntilMs: number;
   readonly automationActiveRuns: number;
   readonly plugins: readonly PluginEntryItem[];
+  readonly pluginTestResults: Readonly<Record<string, PluginTestConnectionResultItem>>;
+  readonly pluginLastActionResult: PluginActionResultItem | null;
   readonly configImportPreview: ConfigImportPreviewSummary | null;
   readonly configImportLastApply: ConfigImportApplySummary | null;
   readonly extensibilityLoading: boolean;
@@ -28,6 +32,8 @@ export const INITIAL_EXTENSIBILITY_STATE: StaveExtensibilityState = {
   automationWakeSettleUntilMs: 0,
   automationActiveRuns: 0,
   plugins: [],
+  pluginTestResults: {},
+  pluginLastActionResult: null,
   configImportPreview: null,
   configImportLastApply: null,
   extensibilityLoading: false,

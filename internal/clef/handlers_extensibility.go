@@ -3,11 +3,15 @@ package clef
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/SkyMythos-ai/skybot/internal/automations"
+	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
@@ -41,6 +45,11 @@ func (g *Gateway) initStageCSubsystems() error {
 	}
 	g.autoScheduler = sched
 
+	bridgeIdx, err := bridgeindex.Open(g.cfg.SolirHome, bridgeindex.WithLazyOpen())
+	if err != nil {
+		return err
+	}
+
 	reg, err := plugins.OpenRegistry(plugins.RegistryConfig{
 		SolirHome:     g.cfg.SolirHome,
 		TrustLedger:   g.trustLedger,
@@ -49,10 +58,34 @@ func (g *Gateway) initStageCSubsystems() error {
 		UserHome:      g.cfg.UserHome,
 	})
 	if err != nil {
+		if cErr := bridgeIdx.Close(); cErr != nil {
+			return fmt.Errorf("%w (close bridge index: %w)", err, cErr)
+		}
 		return err
 	}
+	g.bridgeIndex = bridgeIdx
 	g.pluginsReg = reg
+	g.pluginMgr = plugins.NewRuntimeManager(plugins.RuntimeManagerConfig{
+		Registry:       reg,
+		GetSecret:      g.secrets.Get,
+		OnStateChanged: g.publishPluginsSync,
+	})
+	g.registerBuiltinPluginRuntimes()
+	g.pluginMgr.SyncAll()
 	return nil
+}
+
+func (g *Gateway) closeStageCSubsystems() {
+	if g.pluginMgr != nil {
+		if err := g.pluginMgr.Close(); err != nil {
+			slog.Debug("plugin runtime manager close error", "err", err)
+		}
+	}
+	if g.bridgeIndex != nil {
+		if err := g.bridgeIndex.Close(); err != nil {
+			slog.Debug("bridge index close error", "err", err)
+		}
+	}
 }
 
 func (g *Gateway) resolveSandboxRootPath() string {
@@ -78,6 +111,11 @@ func (g *Gateway) registerExtensibilityHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_PLUGINS_UPDATE] = g.opPluginsUpdate
 	g.handlers[clefpb.ClefOp_CLEF_OP_PLUGINS_TOGGLE] = g.opPluginsToggle
 	g.handlers[clefpb.ClefOp_CLEF_OP_PLUGINS_REMOVE] = g.opPluginsRemove
+	g.handlers[clefpb.ClefOp_CLEF_OP_PLUGINS_CONFIGURE] = g.opPluginsConfigure
+	g.handlers[clefpb.ClefOp_CLEF_OP_PLUGINS_TEST_CONNECTION] = g.opPluginsTestConnection
+	g.handlers[clefpb.ClefOp_CLEF_OP_PLUGINS_RECONNECT] = g.opPluginsReconnect
+	g.handlers[clefpb.ClefOp_CLEF_OP_PLUGINS_ACTION] = g.opPluginsAction
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL] = g.opSessionTakeoverLocal
 	g.handlers[clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW] = g.opConfigImportPreview
 	g.handlers[clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY] = g.opConfigImportApply
 }
@@ -92,6 +130,14 @@ func (g *Gateway) AutomationScheduler() *automations.Scheduler {
 
 func (g *Gateway) PluginRegistry() *plugins.Registry {
 	return g.pluginsReg
+}
+
+func (g *Gateway) PluginRuntimeManager() *plugins.RuntimeManager {
+	return g.pluginMgr
+}
+
+func (g *Gateway) BridgeIndex() *bridgeindex.Store {
+	return g.bridgeIndex
 }
 
 func (g *Gateway) resolveProjectDir(projectID string) string {
@@ -120,6 +166,25 @@ func (g *Gateway) publishHooksSync(resp *clefpb.HooksListResponse) {
 	)
 }
 
+func (g *Gateway) enrichedPluginEntry(entry *clefpb.PluginEntry) *clefpb.PluginEntry {
+	if g.pluginMgr == nil || entry == nil {
+		return entry
+	}
+	g.pluginMgr.EnrichEntries([]*clefpb.PluginEntry{entry})
+	return entry
+}
+
+func (g *Gateway) enrichedPluginList() []*clefpb.PluginEntry {
+	if g.pluginsReg == nil {
+		return nil
+	}
+	entries := g.pluginsReg.List()
+	if g.pluginMgr != nil {
+		return g.pluginMgr.EnrichEntries(entries)
+	}
+	return entries
+}
+
 func (g *Gateway) publishPluginsSync() {
 	if g.pluginsReg == nil {
 		return
@@ -128,7 +193,7 @@ func (g *Gateway) publishPluginsSync() {
 		clefpb.SyncTopic_SYNC_TOPIC_EXTENSIBILITY,
 		clefpb.SyncDeltaOp_SYNC_DELTA_OP_PLUGINS_UPDATED,
 		"",
-		&clefpb.PluginsListResponse{Plugins: g.pluginsReg.List()},
+		&clefpb.PluginsListResponse{Plugins: g.enrichedPluginList()},
 	)
 }
 
@@ -211,7 +276,7 @@ func (g *Gateway) opPluginsList(_ context.Context, _ *peerConn, _ *clefpb.RpcReq
 	if g.pluginsReg == nil {
 		return &clefpb.PluginsListResponse{}, nil
 	}
-	return &clefpb.PluginsListResponse{Plugins: g.pluginsReg.List()}, nil
+	return &clefpb.PluginsListResponse{Plugins: g.enrichedPluginList()}, nil
 }
 
 func (g *Gateway) opPluginsInstall(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -226,6 +291,10 @@ func (g *Gateway) opPluginsInstall(_ context.Context, _ *peerConn, req *clefpb.R
 	if err != nil {
 		return nil, err
 	}
+	if g.pluginMgr != nil {
+		g.pluginMgr.OnPluginLifecycleChanged(entry.GetId())
+	}
+	entry = g.enrichedPluginEntry(entry)
 	g.publishPluginsSync()
 	return entry, nil
 }
@@ -243,6 +312,10 @@ func (g *Gateway) opPluginsUpdate(_ context.Context, _ *peerConn, req *clefpb.Rp
 		g.publishPluginsSync()
 		return nil, err
 	}
+	if g.pluginMgr != nil {
+		g.pluginMgr.OnPluginLifecycleChanged(entry.GetId())
+	}
+	entry = g.enrichedPluginEntry(entry)
 	g.publishPluginsSync()
 	return entry, nil
 }
@@ -259,6 +332,10 @@ func (g *Gateway) opPluginsToggle(_ context.Context, _ *peerConn, req *clefpb.Rp
 	if err != nil {
 		return nil, err
 	}
+	if g.pluginMgr != nil {
+		g.pluginMgr.OnPluginLifecycleChanged(entry.GetId())
+	}
+	entry = g.enrichedPluginEntry(entry)
 	g.publishPluginsSync()
 	return entry, nil
 }
@@ -276,12 +353,101 @@ func (g *Gateway) opPluginsRemove(_ context.Context, _ *peerConn, req *clefpb.Rp
 		return nil, err
 	}
 	if removed {
+		if g.pluginMgr != nil {
+			g.pluginMgr.OnPluginLifecycleChanged(in.GetPluginId())
+		}
 		g.publishPluginsSync()
 	}
 	return &clefpb.PluginRemoveResponse{
 		PluginId: strings.TrimSpace(in.GetPluginId()),
 		Removed:  removed,
 	}, nil
+}
+
+func (g *Gateway) opPluginsConfigure(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.PluginConfigureRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.pluginsReg == nil {
+		return nil, errors.New("plugin registry is not initialized")
+	}
+	entry, err := g.pluginsReg.Configure(in.GetPluginId(), in.GetConfigValues())
+	if err != nil {
+		return nil, err
+	}
+	if g.pluginMgr != nil {
+		g.pluginMgr.OnPluginLifecycleChanged(entry.GetId())
+	}
+	entry = g.enrichedPluginEntry(entry)
+	g.publishPluginsSync()
+	return entry, nil
+}
+
+func (g *Gateway) opPluginsTestConnection(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.PluginTestConnectionRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.pluginMgr == nil {
+		return nil, errors.New("plugin runtime manager is not initialized")
+	}
+	return g.pluginMgr.TestConnection(ctx, in.GetPluginId())
+}
+
+func (g *Gateway) opPluginsReconnect(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.PluginReconnectRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.pluginMgr == nil {
+		return nil, errors.New("plugin runtime manager is not initialized")
+	}
+	entry, err := g.pluginMgr.Reconnect(ctx, in.GetPluginId())
+	if err != nil {
+		g.publishPluginsSync()
+		return nil, err
+	}
+	g.publishPluginsSync()
+	return entry, nil
+}
+
+func (g *Gateway) opPluginsAction(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.PluginActionRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.pluginMgr == nil {
+		return nil, errors.New("plugin runtime manager is not initialized")
+	}
+	return g.pluginMgr.HandleAction(ctx, &in)
+}
+
+func (g *Gateway) opSessionTakeoverLocal(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.SessionTakeoverLocalRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	sid := strings.TrimSpace(in.GetSessionId())
+	if sid == "" {
+		return nil, errors.New("session_id is required")
+	}
+	g.stateMu.Lock()
+	orig, ok := g.sessionsMeta[sid]
+	var sess *clefpb.Session
+	if ok {
+		sess = proto.Clone(orig).(*clefpb.Session)
+		sess.ReturnRouteActive = false
+		sess.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		g.sessionsMeta[sid] = sess
+	}
+	g.stateMu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("session %q not found", sid)
+	}
+	g.savePersistedState()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, sess)
+	return sess, nil
 }
 
 func (g *Gateway) currentDiscoveryGrant() sandbox.DiscoveryGrant {

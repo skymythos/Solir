@@ -54,6 +54,26 @@ export type ExtensibilityAppIntent =
       readonly pluginId: string;
     } & JsonObject)
   | ({
+      readonly kind: "plugins.configure";
+      readonly pluginId: string;
+      readonly configValues: Readonly<Record<string, string>>;
+    } & JsonObject)
+  | ({
+      readonly kind: "plugins.testConnection";
+      readonly pluginId: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "plugins.reconnect";
+      readonly pluginId: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "plugins.action";
+      readonly pluginId: string;
+      readonly panelId: string;
+      readonly action: string;
+      readonly payloadJson?: string;
+    } & JsonObject)
+  | ({
       readonly kind: "configImport.preview";
       readonly sources?: readonly ConfigImportSourceName[];
     } & JsonObject)
@@ -112,6 +132,26 @@ export type ExtensibilityParsedOverrides = {
   readonly "plugins.remove": {
     readonly kind: "plugins.remove";
     readonly pluginId: NonEmptyTrimmedString;
+  };
+  readonly "plugins.configure": {
+    readonly kind: "plugins.configure";
+    readonly pluginId: NonEmptyTrimmedString;
+    readonly configValues: Readonly<Record<string, string>>;
+  };
+  readonly "plugins.testConnection": {
+    readonly kind: "plugins.testConnection";
+    readonly pluginId: NonEmptyTrimmedString;
+  };
+  readonly "plugins.reconnect": {
+    readonly kind: "plugins.reconnect";
+    readonly pluginId: NonEmptyTrimmedString;
+  };
+  readonly "plugins.action": {
+    readonly kind: "plugins.action";
+    readonly pluginId: NonEmptyTrimmedString;
+    readonly panelId: NonEmptyTrimmedString;
+    readonly action: NonEmptyTrimmedString;
+    readonly payloadJson?: NonEmptyTrimmedString;
   };
   readonly "configImport.preview": {
     readonly kind: "configImport.preview";

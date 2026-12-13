@@ -421,34 +421,39 @@ func (x *StreamBlock) GetCreatedAt() string {
 }
 
 type Session struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title             string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	ProjectId         string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	WorktreePath      string                 `protobuf:"bytes,4,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
-	Branch            string                 `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
-	AgentProfileId    string                 `protobuf:"bytes,6,opt,name=agent_profile_id,json=agentProfileId,proto3" json:"agent_profile_id,omitempty"`
-	SandboxProfileId  string                 `protobuf:"bytes,7,opt,name=sandbox_profile_id,json=sandboxProfileId,proto3" json:"sandbox_profile_id,omitempty"`
-	ParentSessionId   string                 `protobuf:"bytes,8,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
-	ToolId            string                 `protobuf:"bytes,9,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
-	PermissionMode    PermissionMode         `protobuf:"varint,10,opt,name=permission_mode,json=permissionMode,proto3,enum=solir.clef.v1.PermissionMode" json:"permission_mode,omitempty"`
-	Epoch             int64                  `protobuf:"varint,11,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	LastSeq           int64                  `protobuf:"varint,12,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
-	EventCount        int32                  `protobuf:"varint,13,opt,name=event_count,json=eventCount,proto3" json:"event_count,omitempty"`
-	PendingApproval   bool                   `protobuf:"varint,14,opt,name=pending_approval,json=pendingApproval,proto3" json:"pending_approval,omitempty"`
-	UpdatedAt         string                 `protobuf:"bytes,15,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	Archived          bool                   `protobuf:"varint,16,opt,name=archived,proto3" json:"archived,omitempty"`
-	BaseCommit        string                 `protobuf:"bytes,17,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
-	WorktreeMode      string                 `protobuf:"bytes,18,opt,name=worktree_mode,json=worktreeMode,proto3" json:"worktree_mode,omitempty"`
-	Model             string                 `protobuf:"bytes,19,opt,name=model,proto3" json:"model,omitempty"`
-	Effort            string                 `protobuf:"bytes,20,opt,name=effort,proto3" json:"effort,omitempty"`
-	ExecutionEnv      ExecutionEnvironment   `protobuf:"varint,21,opt,name=execution_env,json=executionEnv,proto3,enum=solir.clef.v1.ExecutionEnvironment" json:"execution_env,omitempty"`
-	ClusterId         string                 `protobuf:"bytes,22,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
-	RemoteWorkspaceId string                 `protobuf:"bytes,23,opt,name=remote_workspace_id,json=remoteWorkspaceId,proto3" json:"remote_workspace_id,omitempty"`
-	RemoteProjectRole string                 `protobuf:"bytes,24,opt,name=remote_project_role,json=remoteProjectRole,proto3" json:"remote_project_role,omitempty"`
-	Pinned            bool                   `protobuf:"varint,25,opt,name=pinned,proto3" json:"pinned,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Id                  string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title               string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	ProjectId           string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	WorktreePath        string                 `protobuf:"bytes,4,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
+	Branch              string                 `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	AgentProfileId      string                 `protobuf:"bytes,6,opt,name=agent_profile_id,json=agentProfileId,proto3" json:"agent_profile_id,omitempty"`
+	SandboxProfileId    string                 `protobuf:"bytes,7,opt,name=sandbox_profile_id,json=sandboxProfileId,proto3" json:"sandbox_profile_id,omitempty"`
+	ParentSessionId     string                 `protobuf:"bytes,8,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
+	ToolId              string                 `protobuf:"bytes,9,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
+	PermissionMode      PermissionMode         `protobuf:"varint,10,opt,name=permission_mode,json=permissionMode,proto3,enum=solir.clef.v1.PermissionMode" json:"permission_mode,omitempty"`
+	Epoch               int64                  `protobuf:"varint,11,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	LastSeq             int64                  `protobuf:"varint,12,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
+	EventCount          int32                  `protobuf:"varint,13,opt,name=event_count,json=eventCount,proto3" json:"event_count,omitempty"`
+	PendingApproval     bool                   `protobuf:"varint,14,opt,name=pending_approval,json=pendingApproval,proto3" json:"pending_approval,omitempty"`
+	UpdatedAt           string                 `protobuf:"bytes,15,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Archived            bool                   `protobuf:"varint,16,opt,name=archived,proto3" json:"archived,omitempty"`
+	BaseCommit          string                 `protobuf:"bytes,17,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	WorktreeMode        string                 `protobuf:"bytes,18,opt,name=worktree_mode,json=worktreeMode,proto3" json:"worktree_mode,omitempty"`
+	Model               string                 `protobuf:"bytes,19,opt,name=model,proto3" json:"model,omitempty"`
+	Effort              string                 `protobuf:"bytes,20,opt,name=effort,proto3" json:"effort,omitempty"`
+	ExecutionEnv        ExecutionEnvironment   `protobuf:"varint,21,opt,name=execution_env,json=executionEnv,proto3,enum=solir.clef.v1.ExecutionEnvironment" json:"execution_env,omitempty"`
+	ClusterId           string                 `protobuf:"bytes,22,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	RemoteWorkspaceId   string                 `protobuf:"bytes,23,opt,name=remote_workspace_id,json=remoteWorkspaceId,proto3" json:"remote_workspace_id,omitempty"`
+	RemoteProjectRole   string                 `protobuf:"bytes,24,opt,name=remote_project_role,json=remoteProjectRole,proto3" json:"remote_project_role,omitempty"`
+	Pinned              bool                   `protobuf:"varint,25,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	Source              string                 `protobuf:"bytes,26,opt,name=source,proto3" json:"source,omitempty"`
+	ReturnRoutePluginId string                 `protobuf:"bytes,27,opt,name=return_route_plugin_id,json=returnRoutePluginId,proto3" json:"return_route_plugin_id,omitempty"`
+	ReturnRouteActive   bool                   `protobuf:"varint,28,opt,name=return_route_active,json=returnRouteActive,proto3" json:"return_route_active,omitempty"`
+	BoundPrUrls         []string               `protobuf:"bytes,29,rep,name=bound_pr_urls,json=boundPrUrls,proto3" json:"bound_pr_urls,omitempty"`
+	InboxHandledAt      string                 `protobuf:"bytes,30,opt,name=inbox_handled_at,json=inboxHandledAt,proto3" json:"inbox_handled_at,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -654,6 +659,41 @@ func (x *Session) GetPinned() bool {
 		return x.Pinned
 	}
 	return false
+}
+
+func (x *Session) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *Session) GetReturnRoutePluginId() string {
+	if x != nil {
+		return x.ReturnRoutePluginId
+	}
+	return ""
+}
+
+func (x *Session) GetReturnRouteActive() bool {
+	if x != nil {
+		return x.ReturnRouteActive
+	}
+	return false
+}
+
+func (x *Session) GetBoundPrUrls() []string {
+	if x != nil {
+		return x.BoundPrUrls
+	}
+	return nil
+}
+
+func (x *Session) GetInboxHandledAt() string {
+	if x != nil {
+		return x.InboxHandledAt
+	}
+	return ""
 }
 
 type CreateSessionRequest struct {
@@ -2008,6 +2048,50 @@ func (x *SessionA2UiActionResponse) GetUserEventSeq() int64 {
 	return 0
 }
 
+type SessionTakeoverLocalRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionTakeoverLocalRequest) Reset() {
+	*x = SessionTakeoverLocalRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionTakeoverLocalRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionTakeoverLocalRequest) ProtoMessage() {}
+
+func (x *SessionTakeoverLocalRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionTakeoverLocalRequest.ProtoReflect.Descriptor instead.
+func (*SessionTakeoverLocalRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SessionTakeoverLocalRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
 var File_solir_clef_v1_sessions_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sessions_proto_rawDesc = "" +
@@ -2048,7 +2132,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04meta\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.StreamBlockMetaR\x04meta\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\tR\tcreatedAt\"\xfd\x06\n" +
+	"created_at\x18\v \x01(\tR\tcreatedAt\"\xc8\b\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -2080,7 +2164,12 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"cluster_id\x18\x16 \x01(\tR\tclusterId\x12.\n" +
 	"\x13remote_workspace_id\x18\x17 \x01(\tR\x11remoteWorkspaceId\x12.\n" +
 	"\x13remote_project_role\x18\x18 \x01(\tR\x11remoteProjectRole\x12\x16\n" +
-	"\x06pinned\x18\x19 \x01(\bR\x06pinned\"\xa2\x03\n" +
+	"\x06pinned\x18\x19 \x01(\bR\x06pinned\x12\x16\n" +
+	"\x06source\x18\x1a \x01(\tR\x06source\x123\n" +
+	"\x16return_route_plugin_id\x18\x1b \x01(\tR\x13returnRoutePluginId\x12.\n" +
+	"\x13return_route_active\x18\x1c \x01(\bR\x11returnRouteActive\x12\"\n" +
+	"\rbound_pr_urls\x18\x1d \x03(\tR\vboundPrUrls\x12(\n" +
+	"\x10inbox_handled_at\x18\x1e \x01(\tR\x0einboxHandledAt\"\xa2\x03\n" +
 	"\x14CreateSessionRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x1d\n" +
 	"\n" +
@@ -2203,7 +2292,10 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\a \x01(\tR\x0eidempotencyKey\"X\n" +
 	"\x19SessionA2uiActionResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12$\n" +
-	"\x0euser_event_seq\x18\x02 \x01(\x03R\fuserEventSeq*\xa7\x02\n" +
+	"\x0euser_event_seq\x18\x02 \x01(\x03R\fuserEventSeq\"<\n" +
+	"\x1bSessionTakeoverLocalRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId*\xa7\x02\n" +
 	"\x0fStreamBlockKind\x12!\n" +
 	"\x1dSTREAM_BLOCK_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STREAM_BLOCK_KIND_TEXT\x10\x01\x12\x1e\n" +
@@ -2233,7 +2325,7 @@ func file_solir_clef_v1_sessions_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_sessions_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(StreamBlockKind)(0),                  // 0: solir.clef.v1.StreamBlockKind
 	(StreamBlockRole)(0),                  // 1: solir.clef.v1.StreamBlockRole
@@ -2260,18 +2352,19 @@ var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(*MergeSessionResponse)(nil),          // 22: solir.clef.v1.MergeSessionResponse
 	(*SessionA2UiActionRequest)(nil),      // 23: solir.clef.v1.SessionA2uiActionRequest
 	(*SessionA2UiActionResponse)(nil),     // 24: solir.clef.v1.SessionA2uiActionResponse
-	(ApprovalStatus)(0),                   // 25: solir.clef.v1.ApprovalStatus
-	(PermissionMode)(0),                   // 26: solir.clef.v1.PermissionMode
-	(ExecutionEnvironment)(0),             // 27: solir.clef.v1.ExecutionEnvironment
+	(*SessionTakeoverLocalRequest)(nil),   // 25: solir.clef.v1.SessionTakeoverLocalRequest
+	(ApprovalStatus)(0),                   // 26: solir.clef.v1.ApprovalStatus
+	(PermissionMode)(0),                   // 27: solir.clef.v1.PermissionMode
+	(ExecutionEnvironment)(0),             // 28: solir.clef.v1.ExecutionEnvironment
 }
 var file_solir_clef_v1_sessions_proto_depIdxs = []int32{
-	25, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
+	26, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
 	1,  // 1: solir.clef.v1.StreamBlock.role:type_name -> solir.clef.v1.StreamBlockRole
 	0,  // 2: solir.clef.v1.StreamBlock.kind:type_name -> solir.clef.v1.StreamBlockKind
 	2,  // 3: solir.clef.v1.StreamBlock.meta:type_name -> solir.clef.v1.StreamBlockMeta
-	26, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	27, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	27, // 6: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	27, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	28, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	28, // 6: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
 	3,  // 7: solir.clef.v1.LoadSessionBlocksResponse.blocks:type_name -> solir.clef.v1.StreamBlock
 	19, // 8: solir.clef.v1.TurnEvent.usage:type_name -> solir.clef.v1.ContextUsage
 	9,  // [9:9] is the sub-list for method output_type
@@ -2294,7 +2387,7 @@ func file_solir_clef_v1_sessions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_sessions_proto_rawDesc), len(file_solir_clef_v1_sessions_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -66,6 +66,11 @@ inductive ClefOp where
   | pluginsUpdate
   | pluginsToggle
   | pluginsRemove
+  | pluginsConfigure
+  | pluginsTestConnection
+  | pluginsReconnect
+  | pluginsAction
+  | sessionTakeoverLocal
   | configImportPreview
   | configImportApply
   | remoteSshList
@@ -140,6 +145,11 @@ def opTrustTier : ClefOp → OpTrustTier
   | .pluginsUpdate            => .trustLocalHostOnly
   | .pluginsToggle            => .trustLocalHostOnly
   | .pluginsRemove            => .trustLocalHostOnly
+  | .pluginsConfigure         => .trustLocalHostOnly
+  | .pluginsTestConnection    => .trustLocalHostOnly
+  | .pluginsReconnect         => .trustLocalHostOnly
+  | .pluginsAction            => .trustLocalHostOnly
+  | .sessionTakeoverLocal     => .trustPairedDevice
   | .configImportPreview      => .trustLocalHostOnly
   | .configImportApply        => .trustLocalHostOnly
   | .remoteSshList            => .trustPairedDevice
@@ -1167,11 +1177,15 @@ theorem dag_dispatch_blocked_by_unmet_deps_or_gate
 def isExtensibilityMutationOp : ClefOp → Bool
   | .hooksReload         => true
   | .hooksTest           => true
-  | .pluginsInstall      => true
-  | .pluginsUpdate       => true
-  | .pluginsToggle       => true
-  | .pluginsRemove       => true
-  | .configImportPreview => true
+  | .pluginsInstall        => true
+  | .pluginsUpdate         => true
+  | .pluginsToggle         => true
+  | .pluginsRemove         => true
+  | .pluginsConfigure      => true
+  | .pluginsTestConnection => true
+  | .pluginsReconnect      => true
+  | .pluginsAction         => true
+  | .configImportPreview   => true
   | .configImportApply   => true
   | _                    => false
 

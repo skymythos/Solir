@@ -11,6 +11,7 @@ import { ConversationTimelineRail } from "./ConversationTimelineRail";
 import { OrchestrationStatusStrip } from "./OrchestrationStatusStrip";
 import { ProjectSessionTabBar } from "./ProjectSessionTabBar";
 import { ProjectTasksOverviewPanel } from "./ProjectTasksOverviewPanel";
+import { SessionIntegrationBar } from "./SessionIntegrationBar";
 import { useProjectViewSnapshot } from "./projectViewMode";
 
 export { AutomationSubView } from "./AutomationSubView";
@@ -98,6 +99,7 @@ export function ChatMainCanvas() {
       {showTasksOverview && activeProject && <ProjectTasksOverviewPanel project={activeProject} />}
       {!showTasksOverview && (
         <>
+          <SessionIntegrationBar />
           <OrchestrationStatusStrip />
           <ChatConversationBody blockIds={blockIds} />
           <NativeComponentSlot id="solir.composer" mode="region" fallback={<ComposerDock />} />

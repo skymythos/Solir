@@ -93,6 +93,20 @@ function parseSessionSetPinned(intent: IntentByKind<"session.setPinned">): Parse
   };
 }
 
+function parseSessionTakeoverLocal(
+  intent: IntentByKind<"session.takeoverLocal">
+): ParsedIntentResult {
+  const sessionId = parseNonEmptyTrimmed(intent.sessionId);
+  if (!sessionId) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "session.takeoverLocal",
+      sessionId,
+    },
+  };
+}
+
 function parseForkSeq(raw: number | undefined): number | null {
   if (raw === undefined) return 0;
   if (!Number.isInteger(raw) || raw < 0) return null;
@@ -174,6 +188,7 @@ export const ORCHESTRATION_INTENT_PARSERS = {
   "session.queueUpsert": parseSessionQueueUpsert,
   "session.queueList": parseSessionQueueList,
   "session.setPinned": parseSessionSetPinned,
+  "session.takeoverLocal": parseSessionTakeoverLocal,
   "session.forkAtTurn": parseSessionForkAtTurn,
   "orchestration.dagRefresh": parseDagRefresh,
   "orchestration.dagDispatch": parseDagDispatch,

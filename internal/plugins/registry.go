@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,16 +25,17 @@ type persistedPluginsFile struct {
 }
 
 type installedRecord struct {
-	Manifest              PluginManifest `json:"manifest"`
-	Enabled               bool           `json:"enabled"`
-	SignatureVerified     bool           `json:"signatureVerified"`
-	SignatureScheme       string         `json:"signatureScheme"`
-	PermissionFingerprint string         `json:"permissionFingerprint"`
-	SourceManifestSHA256  string         `json:"sourceManifestSha256"`
-	InstalledAt           string         `json:"installedAt"`
-	PendingUpdateVersion  string         `json:"pendingUpdateVersion,omitempty"`
-	PendingCapabilities   []string       `json:"pendingCapabilities,omitempty"`
-	UpdateGrowsAccess     bool           `json:"updateGrowsAccess,omitempty"`
+	Manifest              PluginManifest    `json:"manifest"`
+	Enabled               bool              `json:"enabled"`
+	SignatureVerified     bool              `json:"signatureVerified"`
+	SignatureScheme       string            `json:"signatureScheme"`
+	PermissionFingerprint string            `json:"permissionFingerprint"`
+	SourceManifestSHA256  string            `json:"sourceManifestSha256"`
+	InstalledAt           string            `json:"installedAt"`
+	PendingUpdateVersion  string            `json:"pendingUpdateVersion,omitempty"`
+	PendingCapabilities   []string          `json:"pendingCapabilities,omitempty"`
+	UpdateGrowsAccess     bool              `json:"updateGrowsAccess,omitempty"`
+	ConfigValues          map[string]string `json:"configValues,omitempty"`
 }
 
 type Registry struct {
@@ -168,6 +170,7 @@ func (r *Registry) Install(req *clefpb.PluginInstallRequest) (*clefpb.PluginEntr
 		PermissionFingerprint: fp,
 		SourceManifestSHA256:  manifestSHA,
 		InstalledAt:           time.Now().UTC().Format(time.RFC3339),
+		ConfigValues:          defaultConfigValues(manifest.ConfigSchema),
 	}
 	r.installed[manifest.ID] = rec
 	if err := r.saveLocked(); err != nil {
@@ -215,6 +218,72 @@ func (r *Registry) Update(req *clefpb.PluginUpdateRequest) (*clefpb.PluginEntry,
 		return nil, err
 	}
 	return r.applyUpdateLocked(existing, nextManifest, nextSHA, fp)
+}
+
+func (r *Registry) Configure(pluginID string, values map[string]string) (*clefpb.PluginEntry, error) {
+	if r == nil {
+		return nil, errors.New("plugin registry is not initialized")
+	}
+	cleanID := strings.TrimSpace(pluginID)
+	if cleanID == "" {
+		return nil, errors.New("plugin id is required")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.installed[cleanID]
+	if !ok {
+		return nil, fmt.Errorf("plugin %q is not installed", cleanID)
+	}
+	nextConfig, err := mergeAndValidatePluginConfig(existing.Manifest.ConfigSchema, existing.ConfigValues, values)
+	if err != nil {
+		return nil, err
+	}
+	updated := cloneRecord(existing)
+	updated.ConfigValues = nextConfig
+	r.installed[cleanID] = updated
+	if err := r.saveLocked(); err != nil {
+		r.installed[cleanID] = existing
+		return nil, err
+	}
+	return recordToPB(updated), nil
+}
+
+func (r *Registry) ConfigSnapshot(pluginID string) (map[string]string, bool, bool) {
+	if r == nil {
+		return nil, false, false
+	}
+	cleanID := strings.TrimSpace(pluginID)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rec, ok := r.installed[cleanID]
+	if !ok {
+		return nil, false, false
+	}
+	out := defaultConfigValues(rec.Manifest.ConfigSchema)
+	if len(rec.ConfigValues) > 0 {
+		if out == nil {
+			out = make(map[string]string, len(rec.ConfigValues))
+		}
+		maps.Copy(out, rec.ConfigValues)
+	}
+	return out, true, rec.Enabled
+}
+
+func (r *Registry) HasInstalledSecretSchema() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, rec := range r.installed {
+		for _, field := range rec.Manifest.ConfigSchema {
+			if field.Kind == "secret" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (r *Registry) Toggle(pluginID string, enabled bool) (*clefpb.PluginEntry, error) {
@@ -394,6 +463,7 @@ func (r *Registry) applyUpdateLocked(
 		PermissionFingerprint: fp,
 		SourceManifestSHA256:  nextSHA,
 		InstalledAt:           existing.InstalledAt,
+		ConfigValues:          retainAllowedConfigValues(nextManifest.ConfigSchema, existing.ConfigValues),
 	}
 	r.installed[nextManifest.ID] = updated
 	if err := r.saveLocked(); err != nil {
@@ -660,6 +730,8 @@ func recordToPB(rec installedRecord) *clefpb.PluginEntry {
 		Panels:                panelsToPB(rec.Manifest.Panels),
 		InstalledAt:           rec.InstalledAt,
 		SourceManifestSha256:  rec.SourceManifestSHA256,
+		ConfigSchema:          configSchemaToPB(rec.Manifest.ConfigSchema),
+		ConfigValues:          mergedConfigValues(rec.Manifest.ConfigSchema, rec.ConfigValues),
 	}
 }
 
@@ -679,7 +751,117 @@ func catalogEntryToPB(manifest PluginManifest, manifestSHA string) *clefpb.Plugi
 		WorkerEntrypoint:      manifest.WorkerEntrypoint,
 		Panels:                panelsToPB(manifest.Panels),
 		SourceManifestSha256:  manifestSHA,
+		ConfigSchema:          configSchemaToPB(manifest.ConfigSchema),
+		ConfigValues:          defaultConfigValues(manifest.ConfigSchema),
 	}
+}
+
+func configSchemaToPB(schema []PluginConfigFieldSpec) []*clefpb.PluginConfigFieldSpec {
+	if len(schema) == 0 {
+		return nil
+	}
+	out := make([]*clefpb.PluginConfigFieldSpec, 0, len(schema))
+	for _, f := range schema {
+		out = append(out, &clefpb.PluginConfigFieldSpec{
+			Key:            f.Key,
+			LabelKey:       f.LabelKey,
+			DescriptionKey: f.DescriptionKey,
+			Kind:           f.Kind,
+			KeychainRef:    f.KeychainRef,
+			Required:       f.Required,
+			DefaultValue:   f.DefaultValue,
+			Placeholder:    f.Placeholder,
+			Options:        slices.Clone(f.Options),
+		})
+	}
+	return out
+}
+
+func defaultConfigValues(schema []PluginConfigFieldSpec) map[string]string {
+	if len(schema) == 0 {
+		return nil
+	}
+	out := make(map[string]string)
+	for _, f := range schema {
+		if f.Kind == "secret" || f.DefaultValue == "" {
+			continue
+		}
+		out[f.Key] = f.DefaultValue
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func mergedConfigValues(schema []PluginConfigFieldSpec, stored map[string]string) map[string]string {
+	out := defaultConfigValues(schema)
+	if len(stored) == 0 {
+		return out
+	}
+	if out == nil {
+		out = make(map[string]string, len(stored))
+	}
+	maps.Copy(out, stored)
+	return out
+}
+
+func retainAllowedConfigValues(schema []PluginConfigFieldSpec, prev map[string]string) map[string]string {
+	out := defaultConfigValues(schema)
+	if len(prev) == 0 || len(schema) == 0 {
+		return out
+	}
+	byKey := indexConfigSchema(schema)
+	if out == nil {
+		out = make(map[string]string)
+	}
+	for k, v := range prev {
+		field, ok := byKey[k]
+		if !ok || field.Kind == "secret" {
+			continue
+		}
+		out[k] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func mergeAndValidatePluginConfig(schema []PluginConfigFieldSpec, prev, incoming map[string]string) (map[string]string, error) {
+	byKey := indexConfigSchema(schema)
+	next := retainAllowedConfigValues(schema, prev)
+	if next == nil {
+		next = make(map[string]string)
+	}
+	for rawKey, rawVal := range incoming {
+		key := strings.TrimSpace(rawKey)
+		field, ok := byKey[key]
+		if !ok {
+			return nil, fmt.Errorf("unknown plugin config field %q", rawKey)
+		}
+		if field.Kind == "secret" {
+			return nil, fmt.Errorf("secret config field %q must be stored in OS Keychain", key)
+		}
+		val := strings.TrimSpace(rawVal)
+		if val == "" {
+			delete(next, key)
+			continue
+		}
+		next[key] = val
+	}
+	if len(next) == 0 {
+		return nil, nil
+	}
+	return next, nil
+}
+
+func indexConfigSchema(schema []PluginConfigFieldSpec) map[string]PluginConfigFieldSpec {
+	out := make(map[string]PluginConfigFieldSpec, len(schema))
+	for _, f := range schema {
+		out[f.Key] = f
+	}
+	return out
 }
 
 func panelsToPB(panels []PluginPanelSpec) []*clefpb.PluginPanelDescriptor {
@@ -703,11 +885,20 @@ func panelsToPB(panels []PluginPanelSpec) []*clefpb.PluginPanelDescriptor {
 func cloneRecord(rec installedRecord) installedRecord {
 	rec.Manifest = cloneManifest(rec.Manifest)
 	rec.PendingCapabilities = slices.Clone(rec.PendingCapabilities)
+	rec.ConfigValues = maps.Clone(rec.ConfigValues)
 	return rec
 }
 
 func cloneManifest(m PluginManifest) PluginManifest {
 	m.Capabilities = slices.Clone(m.Capabilities)
+	if len(m.ConfigSchema) > 0 {
+		schema := make([]PluginConfigFieldSpec, len(m.ConfigSchema))
+		for i, f := range m.ConfigSchema {
+			f.Options = slices.Clone(f.Options)
+			schema[i] = f
+		}
+		m.ConfigSchema = schema
+	}
 	if len(m.Panels) == 0 {
 		m.Panels = nil
 		return m

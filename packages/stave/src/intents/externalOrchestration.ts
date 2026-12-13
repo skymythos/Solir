@@ -86,6 +86,10 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
     sessionId: reqStr(o, "sessionId", "session.setPinned"),
     pinned: reqBool(o, "pinned", "session.setPinned"),
   }),
+  "session.takeoverLocal": (o) => ({
+    kind: "session.takeoverLocal",
+    sessionId: reqStr(o, "sessionId", "session.takeoverLocal"),
+  }),
   "session.forkAtTurn": (o) => ({
     kind: "session.forkAtTurn",
     sessionId: reqStr(o, "sessionId", "session.forkAtTurn"),

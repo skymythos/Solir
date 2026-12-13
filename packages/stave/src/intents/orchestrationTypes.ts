@@ -30,6 +30,10 @@ export type OrchestrationAppIntent =
       readonly pinned: boolean;
     } & JsonObject)
   | ({
+      readonly kind: "session.takeoverLocal";
+      readonly sessionId: string;
+    } & JsonObject)
+  | ({
       readonly kind: "session.forkAtTurn";
       readonly sessionId: string;
       readonly upToSeq?: number;
@@ -128,6 +132,10 @@ export type OrchestrationParsedOverrides = {
     readonly kind: "session.setPinned";
     readonly sessionId: NonEmptyTrimmedString;
     readonly pinned: boolean;
+  };
+  readonly "session.takeoverLocal": {
+    readonly kind: "session.takeoverLocal";
+    readonly sessionId: NonEmptyTrimmedString;
   };
   readonly "session.forkAtTurn": {
     readonly kind: "session.forkAtTurn";

@@ -32,6 +32,11 @@ export function mapSessionRemoteFields(pb: Session) {
     clusterId: pb.clusterId || undefined,
     remoteWorkspaceId: pb.remoteWorkspaceId || undefined,
     remoteProjectRole: pb.remoteProjectRole || undefined,
+    source: pb.source || undefined,
+    returnRoutePluginId: pb.returnRoutePluginId || undefined,
+    returnRouteActive: Boolean(pb.returnRouteActive),
+    boundPrUrls: [...pb.boundPrUrls],
+    inboxHandledAt: pb.inboxHandledAt || undefined,
   };
 }
 
