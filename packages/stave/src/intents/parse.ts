@@ -71,10 +71,14 @@ export type {
 } from "./parseTypes";
 
 const DEFAULT_SANDBOX_PROFILE = "default" as NonEmptyTrimmedString;
+const ATTACHMENT_ONLY_PROMPT = "Analyze the attached files." as NonEmptyTrimmedString;
 
 function parseChatSend(intent: IntentByKind<"chat.send">): ParsedIntentResult {
   const sessionId = parseNonEmptyTrimmed(intent.sessionId);
-  const prompt = parseNonEmptyTrimmed(intent.prompt);
+  let prompt = parseNonEmptyTrimmed(intent.prompt);
+  if (!prompt && intent.attachments && intent.attachments.length > 0) {
+    prompt = ATTACHMENT_ONLY_PROMPT;
+  }
   const cli = parseNonEmptyTrimmed(intent.cli);
   const idempotencyKey = parseNonEmptyTrimmed(intent.idempotencyKey);
   if (!sessionId || !prompt || !cli || !idempotencyKey) return { ok: false };

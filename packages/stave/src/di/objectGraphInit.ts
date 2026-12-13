@@ -1,4 +1,4 @@
-import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
+import type { ConversationDetailMode, FollowUpQueueMode, StreamBlock } from "@solir/protocol";
 import {
   LOCALE_STORAGE_KEY,
   createSolirI18n,
@@ -45,6 +45,11 @@ function parseConversationDetailMode(raw: string | null | undefined): Conversati
   return "STEPS_COMMANDS";
 }
 
+function parseFollowUpQueueMode(raw: string | null | undefined): FollowUpQueueMode {
+  if (raw === "queue") return "queue";
+  return "steer";
+}
+
 export function hydrateStoragePreferences(
   store: StaveStoreApi,
   native: NativeModules
@@ -52,6 +57,9 @@ export function hydrateStoragePreferences(
   const themePreference = parseThemePreference(native.storage.getString("color-scheme"));
   const conversationDetailMode = parseConversationDetailMode(
     native.storage.getString("conversation-detail-mode")
+  );
+  const followUpQueueMode = parseFollowUpQueueMode(
+    native.storage.getString("follow-up-queue-mode")
   );
   const localePreference = parseLocalePreference(native.storage.getString(LOCALE_STORAGE_KEY));
   const resolvedLocale = resolveLocale(localePreference);
@@ -62,6 +70,7 @@ export function hydrateStoragePreferences(
   store.setState({
     themePreference,
     conversationDetailMode,
+    followUpQueueMode,
     localePreference,
     resolvedLocale,
     bookmarkedBlockIdsBySession,

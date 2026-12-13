@@ -13,7 +13,6 @@ import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import type {
-  ConversationDetailMode,
   ExecutionEnvironmentName,
   GrantScopeName,
   PathAccessName,
@@ -105,10 +104,6 @@ export type AppIntent =
   | ({ readonly kind: "ui.setNewProjectDialog"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "ui.setSettingsDialog"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "ui.setTheme"; readonly preference: ThemePreference } & JsonObject)
-  | ({
-      readonly kind: "ui.setConversationDetailMode";
-      readonly mode: ConversationDetailMode;
-    } & JsonObject)
   | ({ readonly kind: "ui.setLocale"; readonly preference: LocalePreference } & JsonObject)
   | ({ readonly kind: "ui.setViewportClass"; readonly viewportClass: ViewportClass } & JsonObject)
   | ({ readonly kind: "ui.clearToast" } & JsonObject)

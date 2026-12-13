@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { StreamBlock } from "@solir/protocol";
-import { Check, Copy, Image, Paperclip, Quote } from "lucide-react";
+import { Check, Copy, Image, Paperclip, Pencil, Quote } from "lucide-react";
 import { splitLeadingQuote } from "../lib/quoteFormatting";
 import type { TranslateFn } from "./StreamBlockCards";
 
@@ -28,10 +28,12 @@ export function UserMessageBubble({
   block,
   t,
   onQuote,
+  onEdit,
 }: {
   readonly block: StreamBlock;
   readonly t: TranslateFn;
   readonly onQuote: () => void;
+  readonly onEdit?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const attachments = block.meta?.attachments ?? [];
@@ -93,6 +95,17 @@ export function UserMessageBubble({
             <Quote className="size-3" />
             <span>{t("stream.quote")}</span>
           </button>
+          {onEdit && (
+            <button
+              type="button"
+              data-testid="solir-user-edit-btn"
+              onClick={onEdit}
+              className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
+            >
+              <Pencil className="size-3" />
+              <span>{t("stream.editMessage")}</span>
+            </button>
+          )}
         </div>
       )}
     </div>

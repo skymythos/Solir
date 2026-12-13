@@ -45,6 +45,7 @@ type BlockRenderArgs = {
   t: TranslateFn;
   onOpenApproval: (approvalId: string) => void;
   onQuote: () => void;
+  onEdit: () => void;
   onOpenSideChat: () => void;
   onFork: (mode: TurnForkWorktreeMode) => void;
 };
@@ -120,9 +121,9 @@ function NoticeBlockCard({ block, t }: { readonly block: StreamBlock; readonly t
 }
 
 const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactNode> = {
-  text: ({ block, t, onQuote, onOpenSideChat, onFork }) => {
+  text: ({ block, t, onQuote, onEdit, onOpenSideChat, onFork }) => {
     if (block.role === "user") {
-      return <UserMessageBubble block={block} t={t} onQuote={onQuote} />;
+      return <UserMessageBubble block={block} t={t} onQuote={onQuote} onEdit={onEdit} />;
     }
     return (
       <AssistantMessageBlock
@@ -199,6 +200,11 @@ export function StreamBlockRow({
     }
     void dispatch({ kind: "ui.toggleSideChat" });
   };
+  const handleEdit = () => {
+    const trimmed = block.content.trim();
+    if (!trimmed) return;
+    void dispatch({ kind: "composer.seedDraft", text: trimmed });
+  };
   const handleFork = (worktreeMode: TurnForkWorktreeMode) => {
     const upToSeq = resolveForkUpToSeq(graph.getState(), block);
     void dispatch({
@@ -223,6 +229,7 @@ export function StreamBlockRow({
         t,
         onOpenApproval: (approvalId) => void dispatch({ kind: "approval.openModal", approvalId }),
         onQuote: handleQuote,
+        onEdit: handleEdit,
         onOpenSideChat: handleOpenSideChat,
         onFork: handleFork,
       })}

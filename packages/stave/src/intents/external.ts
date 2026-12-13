@@ -1,8 +1,5 @@
-// L0 External Bridge Intent Parser — validates untrusted `unknown` JSON payloads from
-// native hosts (`window.solirDispatchIntent`) into strongly typed `AppIntent` values.
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type {
-  ConversationDetailMode,
   GrantScopeName,
   PathAccessName,
   PermissionModeName,
@@ -27,7 +24,6 @@ import { parseChatSendExtra, parseProjectCreateExtra } from "./externalExtras";
 import type { AppIntent } from "./types";
 
 const THEMES: readonly ThemePreference[] = ["system", "light", "dark"];
-const DETAIL_MODES: readonly ConversationDetailMode[] = ["STEPS_COMMANDS", "STEPS_PROSE"];
 const VIEWPORTS: readonly ViewportClass[] = ["compact", "medium", "wide"];
 const DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "rejected"];
 const PATH_ACCESSES: readonly PathAccessName[] = ["read_only", "read_write"];
@@ -114,10 +110,6 @@ const CORE_EXTERNAL_PARSERS: Readonly<
     open: reqBool(o, "open", "ui.setSettingsDialog"),
   }),
   "ui.setTheme": (o) => ({ kind: "ui.setTheme", preference: reqOneOf(o, "preference", THEMES) }),
-  "ui.setConversationDetailMode": (o) => ({
-    kind: "ui.setConversationDetailMode",
-    mode: reqOneOf(o, "mode", DETAIL_MODES),
-  }),
   "ui.setLocale": (o) => ({ kind: "ui.setLocale", preference: reqLocalePref(o) }),
   "ui.setViewportClass": (o) => ({
     kind: "ui.setViewportClass",
