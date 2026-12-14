@@ -26,6 +26,27 @@ function isAllowedMainUrl(rawUrl: string): boolean {
   }
 }
 
+interface WindowBoundsOverride {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function parseWindowBoundsEnv(raw: string | undefined): WindowBoundsOverride | null {
+  if (!raw) return null;
+  const parts = raw.split(",").map((part) => Number(part.trim()));
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [x = 0, y = 0, width = 0, height = 0] = parts;
+  if (width < 960 || height < 640) return null;
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.round(width),
+    height: Math.round(height),
+  };
+}
+
 function buildWindowOptions(
   preloadPath: string,
   useNativeGlass: boolean
@@ -38,10 +59,11 @@ function buildWindowOptions(
     webSecurity: true,
     allowRunningInsecureContent: false,
   };
+  const override = parseWindowBoundsEnv(process.env.SOLIR_WINDOW_BOUNDS);
+  const geometry = override ?? { width: 1380, height: 880 };
   if (process.platform === "darwin" && useNativeGlass) {
     return {
-      width: 1380,
-      height: 880,
+      ...geometry,
       minWidth: 960,
       minHeight: 640,
       show: false,
@@ -54,8 +76,7 @@ function buildWindowOptions(
     };
   }
   const base: BrowserWindowConstructorOptions = {
-    width: 1280,
-    height: 820,
+    ...(override ?? { width: 1280, height: 820 }),
     minWidth: 960,
     minHeight: 640,
     show: false,
@@ -103,6 +124,14 @@ export function emitCurrentThemeAndAccent(win: BrowserWindow | null): void {
   });
 }
 
+function showMainWindow(win: BrowserWindow): void {
+  if (process.env.SOLIR_SHOW_INACTIVE === "1") {
+    win.showInactive();
+    return;
+  }
+  win.show();
+}
+
 export function createMainWindow(config: MainWindowConfig): {
   readonly window: BrowserWindow;
   readonly disposeThemeListeners: () => void;
@@ -123,7 +152,7 @@ export function createMainWindow(config: MainWindowConfig): {
 
   win.once("ready-to-show", () => {
     config.onBeforeShow?.(win);
-    win.show();
+    showMainWindow(win);
     emitCurrentThemeAndAccent(win);
   });
 

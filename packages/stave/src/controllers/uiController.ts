@@ -1,11 +1,11 @@
 import { LOCALE_STORAGE_KEY, resolveLocale } from "@solir/i18n";
 import { ClefOp, LocaleSettingsSchema } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { ensureInitialNewTab, ensureWorkspaceTabForWorkbench } from "../state/store";
 import {
   createAdeNavigationHandlers,
   destinationForPrimaryTab,
-  resolveNextLayoutForToggle,
+  handleSetWorkbenchTab,
+  handleToggleWorkbench,
   type AdeNavigationHandlers,
 } from "./adeNavigationHelpers";
 import { isSessionCliLocked, resolveCliSelection, resolveEffortForModel } from "./cliSelection";
@@ -108,60 +108,6 @@ async function handleCopyText(
     return;
   }
   ctx.showToast("Copied to clipboard");
-}
-
-function handleToggleWorkbench(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"ui.toggleWorkbench">
-): void {
-  ctx.store.setState((s) => {
-    if (!intent.tab && s.workspaceLayoutMode === "full") {
-      return {
-        workbenchOpen: true,
-        workspaceLayoutMode: "split",
-        sideChatOpen: false,
-      };
-    }
-    const nextOpen = Boolean(intent.tab) || !s.workbenchOpen;
-    const nextMode = resolveNextLayoutForToggle(nextOpen, s.workspaceLayoutMode);
-    if (!nextOpen) {
-      return {
-        workbenchOpen: false,
-        workbenchTab: intent.tab ?? s.workbenchTab,
-        workspaceLayoutMode: nextMode,
-        sideChatOpen: false,
-      };
-    }
-    let ensured = ensureInitialNewTab(s.workspaceTabs, s.activeWorkspaceTabId, s.activeProjectId);
-    if (intent.tab) {
-      ensured = ensureWorkspaceTabForWorkbench(s.workspaceTabs, intent.tab, s.activeProjectId);
-    }
-    return {
-      workbenchOpen: true,
-      workbenchTab: intent.tab ?? s.workbenchTab,
-      workspaceLayoutMode: nextMode,
-      workspaceTabs: ensured.tabs,
-      activeWorkspaceTabId: ensured.activeTabId,
-      sideChatOpen: false,
-    };
-  });
-}
-
-function handleSetWorkbenchTab(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"ui.setWorkbenchTab">
-): void {
-  ctx.store.setState((s) => {
-    const ensured = ensureWorkspaceTabForWorkbench(s.workspaceTabs, intent.tab, s.activeProjectId);
-    return {
-      workbenchTab: intent.tab,
-      workbenchOpen: true,
-      workspaceLayoutMode: resolveNextLayoutForToggle(true, s.workspaceLayoutMode),
-      workspaceTabs: ensured.tabs,
-      activeWorkspaceTabId: ensured.activeTabId,
-      sideChatOpen: false,
-    };
-  });
 }
 
 function handleSetSettingsDialog(

@@ -125,7 +125,12 @@ func (l *SessionLoop) runSessionWorker(ctx context.Context, w *sessionWorker) {
 				t.done <- t.ctx.Err()
 				continue
 			}
-			t.done <- t.fn(t.ctx)
+			taskCtx, cancelTask := context.WithCancel(t.ctx)
+			stopLink := context.AfterFunc(ctx, cancelTask)
+			err := t.fn(taskCtx)
+			stopLink()
+			cancelTask()
+			t.done <- err
 		}
 	}
 }

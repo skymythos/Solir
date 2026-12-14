@@ -1,7 +1,8 @@
-import { Loader2 } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import type { CLIRoutingConfig, CLIRuntimeInfo, MaasProviderSummary } from "@solir/protocol";
 import { useI18n, type TranslateFn } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { Button } from "../ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 
 const ASSISTANT_SPECS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
@@ -26,14 +27,22 @@ function normalizeAssignedModelChoice(next: string): string {
   return next;
 }
 
-function resolveInstallSubtitle(
-  installed: boolean,
-  activeProv: MaasProviderSummary | undefined,
-  assignedCount: number,
-  t: TranslateFn
-): string {
+interface InstallSubtitleInput {
+  readonly installed: boolean;
+  readonly discoveryEnabled: boolean;
+  readonly activeProv: MaasProviderSummary | undefined;
+  readonly assignedCount: number;
+  readonly t: TranslateFn;
+}
+
+function resolveInstallSubtitle(input: InstallSubtitleInput): string {
+  const { installed, discoveryEnabled, activeProv, assignedCount, t } = input;
   let base = t("maas.notInstalled");
-  if (installed) base = t("maas.installed");
+  if (installed) {
+    base = t("maas.installed");
+  } else if (!discoveryEnabled) {
+    base = t("maas.discoveryOff");
+  }
   if (!activeProv) return base;
   return `${base} · ${assignedCount} ${t("maas.assignedCount")}`;
 }
@@ -95,23 +104,25 @@ function DefaultModelSelect(props: {
 function AssistantRoutingRow(props: {
   readonly meta: (typeof ASSISTANT_SPECS)[number];
   readonly cliInfo: CLIRuntimeInfo | undefined;
+  readonly discoveryEnabled: boolean;
   readonly cfg: CLIRoutingConfig | undefined;
   readonly providers: readonly MaasProviderSummary[];
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const busyAction = useSlice((s) => s.maasBusyAction);
-  const { meta, cliInfo, cfg, providers } = props;
+  const { meta, cliInfo, discoveryEnabled, cfg, providers } = props;
   const activeProv = resolveActiveProvider(cfg, providers);
   const assignedModels = activeProv?.cliAssignments[meta.id] ?? [];
   const modeVal = resolveModeValue(activeProv);
   const switching = busyAction === `routing:${meta.id}`;
-  const subtitle = resolveInstallSubtitle(
-    Boolean(cliInfo?.found),
+  const subtitle = resolveInstallSubtitle({
+    installed: Boolean(cliInfo?.found),
+    discoveryEnabled,
     activeProv,
-    assignedModels.length,
-    t
-  );
+    assignedCount: assignedModels.length,
+    t,
+  });
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -167,19 +178,42 @@ function AssistantRoutingRow(props: {
 }
 
 export function MaasCliRoutingCards() {
+  const dispatch = useDispatch();
   const { t } = useI18n();
   const maas = useSlice((s) => s.maas);
   const clis = useSlice((s) => s.clis);
+  const allowPathScan = useSlice((s) => s.sandbox?.discovery.allowPathScan ?? false);
 
   return (
     <section className="space-y-2.5">
-      <h3 className="text-[13px] font-semibold text-foreground">{t("maas.routingTitle")}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold text-foreground">{t("maas.routingTitle")}</h3>
+        {!allowPathScan && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 rounded-full px-3 text-xs"
+            onClick={() =>
+              void dispatch({
+                kind: "sandbox.setDiscovery",
+                allowPathScan: true,
+                allowAuthCheck: true,
+              })
+            }
+          >
+            <Search className="size-3" />
+            {t("maas.enableDiscoveryAction")}
+          </Button>
+        )}
+      </div>
       <div className="divide-y divide-border/55 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
         {ASSISTANT_SPECS.map((meta) => (
           <AssistantRoutingRow
             key={meta.id}
             meta={meta}
             cliInfo={clis.find((c) => c.id === meta.id)}
+            discoveryEnabled={allowPathScan}
             cfg={maas.cliRouting[meta.id]}
             providers={maas.providers}
           />

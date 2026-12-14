@@ -114,7 +114,7 @@ function ModelSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) {
     >
       <SelectTrigger
         aria-label={t("composer.selectModelAria")}
-        className="h-7 min-w-0 max-w-[144px] gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground [&>span]:truncate"
+        className="h-7 min-w-[64px] max-w-[144px] shrink-0 gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground [&>span]:truncate"
       >
         <Sparkles className="size-3 shrink-0 opacity-70" />
         <SelectValue />
