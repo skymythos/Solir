@@ -1,8 +1,10 @@
 package clef
 
 import (
+	"context"
 	"maps"
 	"slices"
+	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
@@ -23,7 +25,7 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 	out := make([]*clefpb.CliRuntimeInfo, 0, len(orderedIDs))
 	for _, id := range orderedIDs {
 		entry := byID[id]
-		cat := tools.CatalogForCLI(id)
+		cat := resolveBootstrapCLICatalog(id, entry)
 		name := entry.Name
 		if name == "" {
 			name = id
@@ -50,6 +52,15 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 		out = append(out, pb)
 	}
 	return out
+}
+
+func resolveBootstrapCLICatalog(id string, entry tools.ToolEntry) tools.RuntimeModelCatalog {
+	if id == "agy" && entry.Installed && entry.BinaryPath != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return tools.CatalogForCLIWithBinary(ctx, id, entry.BinaryPath)
+	}
+	return tools.CatalogForCLI(id)
 }
 
 func (g *Gateway) applyMaasToCLI(pb *clefpb.CliRuntimeInfo, cliID string) {
