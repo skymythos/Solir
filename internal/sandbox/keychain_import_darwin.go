@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,7 +125,15 @@ func readKeychainItemHex(ctx context.Context, userHome, hostKC, service, account
 }
 
 func writeKeychainItemHex(ctx context.Context, profileHome, dstKC, service, account, secretHex string) error {
-	script := fmt.Sprintf("add-generic-password -U -A -s %q -a %q -X %q %q\n", service, account, secretHex, dstKC)
+	deleteCmd := exec.CommandContext(ctx, "/usr/bin/security", "delete-generic-password", "-s", service, "-a", account, dstKC)
+	deleteCmd.Env = withReplacedEnv(os.Environ(), "HOME", profileHome)
+	if delOut, delErr := deleteCmd.CombinedOutput(); delErr != nil {
+		if !strings.Contains(strings.ToLower(string(delOut)), "could not be found") {
+			slog.Debug("delete existing sandbox keychain item skipped", "service", service, "err", delErr)
+		}
+	}
+
+	script := fmt.Sprintf("add-generic-password -A -s %q -a %q -X %q %q\n", service, account, secretHex, dstKC)
 	cmd := exec.CommandContext(ctx, "/usr/bin/security", "-i")
 	cmd.Env = withReplacedEnv(os.Environ(), "HOME", profileHome)
 	cmd.Stdin = strings.NewReader(script)
