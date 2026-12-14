@@ -404,7 +404,7 @@ describe("Stage C signed plugin marketplace and config importer", () => {
     );
 
     fireEvent.click(view.getByTestId("solir-market-tab-import"));
-    expect(view.getByText("Import from Claude Code or Codex")).toBeTruthy();
+    expect(view.getByText("Import from Installed Assistants & IDEs")).toBeTruthy();
     expect(
       view.getByText("Scan to preview your existing instructions, skills, tools, and scripts.")
     ).toBeTruthy();

@@ -108,8 +108,8 @@ func TestFiveTierPriorityAndManualSwitchForAntigravity(t *testing.T) {
 		t.Fatal(err)
 	}
 	customWin := findToolEntry(t, mgr.List(), "agy")
-	if customWin.Source != SourceCustomPath || customWin.BinaryPath != geminiAgy || customWin.Version != "1.5.5" {
-		t.Fatalf("expected manual switch to Gemini Desktop via CustomPath, got %+v", customWin)
+	if customWin.Source != SourceCustomPath || customWin.BinaryPath != geminiAgy || customWin.Version != "1.5.5" || customWin.RuntimeOrigin != "Gemini Desktop" {
+		t.Fatalf("expected manual switch to Gemini Desktop via CustomPath preserving origin, got %+v", customWin)
 	}
 	if len(customWin.Candidates) < 3 {
 		t.Fatalf("expected full candidate list retained during override, got %+v", customWin.Candidates)
