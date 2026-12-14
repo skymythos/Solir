@@ -83,6 +83,13 @@ message SubagentActivity {
   SubagentStatus status = 7;
   string summary = 8;
   string updated_at = 9;
+  string prompt = 10;
+  string output = 11;
+  int64 started_at_unix_ms = 12;
+  int64 duration_ms = 13;
+  int64 input_tokens = 14;
+  int64 output_tokens = 15;
+  repeated string tool_calls = 16;
 }
 
 enum PlanStepStatus {

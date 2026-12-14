@@ -152,30 +152,61 @@ type persistedQueuedMessage struct {
 	CreatedAt   string   `json:"createdAt,omitempty"`
 }
 
+type persistedCheckpoint struct {
+	CheckpointID string `json:"checkpointId"`
+	SessionID    string `json:"sessionId"`
+	UserEventSeq int64  `json:"userEventSeq"`
+	TreeSHA      string `json:"treeSha,omitempty"`
+	WorkDir      string `json:"workDir,omitempty"`
+	Prompt       string `json:"prompt,omitempty"`
+	CreatedAt    string `json:"createdAt,omitempty"`
+}
+
+type persistedSubagentActivity struct {
+	ID              string   `json:"id"`
+	ParentSessionID string   `json:"parentSessionId"`
+	ChildSessionID  string   `json:"childSessionId,omitempty"`
+	Role            string   `json:"role,omitempty"`
+	ToolID          string   `json:"toolId,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	Status          int32    `json:"status,omitempty"`
+	Summary         string   `json:"summary,omitempty"`
+	UpdatedAt       string   `json:"updatedAt,omitempty"`
+	Prompt          string   `json:"prompt,omitempty"`
+	Output          string   `json:"output,omitempty"`
+	StartedAtUnixMs int64    `json:"startedAtUnixMs,omitempty"`
+	DurationMs      int64    `json:"durationMs,omitempty"`
+	InputTokens     int64    `json:"inputTokens,omitempty"`
+	OutputTokens    int64    `json:"outputTokens,omitempty"`
+	ToolCalls       []string `json:"toolCalls,omitempty"`
+}
+
 type persistedGatewayState struct {
-	LastDaemonEpoch          int64                               `json:"lastDaemonEpoch,omitempty"`
-	PermissionMode           int32                               `json:"permissionMode,omitempty"`
-	Locale                   string                              `json:"locale,omitempty"`
-	LocalePrefSeq            int64                               `json:"localePrefSeq,omitempty"`
-	Projects                 []persistedProjectRecord            `json:"projects,omitempty"`
-	Sessions                 []persistedSessionRecord            `json:"sessions,omitempty"`
-	Profiles                 []persistedAgentProfileRecord       `json:"profiles,omitempty"`
-	ProfilesInitialized      bool                                `json:"profilesInitialized,omitempty"`
-	Automations              []persistedAutomationRecord         `json:"automations,omitempty"`
-	WorkspaceTabs            []persistedWorkspaceTabRecord       `json:"workspaceTabs,omitempty"`
-	ActiveWorkspaceTabID     string                              `json:"activeWorkspaceTabId,omitempty"`
-	WorkspaceLayoutMode      string                              `json:"workspaceLayoutMode,omitempty"`
-	MaasProviders            []*maas.MaasProvider                `json:"maasProviders,omitempty"`
-	MaasRouting              map[string]maas.CLIRoutingConfig    `json:"maasRouting,omitempty"`
-	CoordinationWaves        []persistedCoordinationWave         `json:"coordinationWaves,omitempty"`
-	PendingWakeups           []persistedPendingWakeup            `json:"pendingWakeups,omitempty"`
-	WaveDepthByParent        map[string]int                      `json:"waveDepthByParent,omitempty"`
-	ProjectDAGs              []persistedProjectDAG               `json:"projectDags,omitempty"`
-	SessionQueues            map[string][]persistedQueuedMessage `json:"sessionQueues,omitempty"`
-	ConnectorActiveClusterID string                              `json:"connectorActiveClusterId,omitempty"`
-	ConnectorProfiles        []connector.ClusterProfile          `json:"connectorProfiles,omitempty"`
-	RemoteConvBySession      map[string]string                   `json:"remoteConvBySession,omitempty"`
-	ImChannels               []im.ChannelConfig                  `json:"imChannels,omitempty"`
+	LastDaemonEpoch          int64                                  `json:"lastDaemonEpoch,omitempty"`
+	PermissionMode           int32                                  `json:"permissionMode,omitempty"`
+	Locale                   string                                 `json:"locale,omitempty"`
+	LocalePrefSeq            int64                                  `json:"localePrefSeq,omitempty"`
+	Projects                 []persistedProjectRecord               `json:"projects,omitempty"`
+	Sessions                 []persistedSessionRecord               `json:"sessions,omitempty"`
+	Profiles                 []persistedAgentProfileRecord          `json:"profiles,omitempty"`
+	ProfilesInitialized      bool                                   `json:"profilesInitialized,omitempty"`
+	Automations              []persistedAutomationRecord            `json:"automations,omitempty"`
+	WorkspaceTabs            []persistedWorkspaceTabRecord          `json:"workspaceTabs,omitempty"`
+	ActiveWorkspaceTabID     string                                 `json:"activeWorkspaceTabId,omitempty"`
+	WorkspaceLayoutMode      string                                 `json:"workspaceLayoutMode,omitempty"`
+	MaasProviders            []*maas.MaasProvider                   `json:"maasProviders,omitempty"`
+	MaasRouting              map[string]maas.CLIRoutingConfig       `json:"maasRouting,omitempty"`
+	CoordinationWaves        []persistedCoordinationWave            `json:"coordinationWaves,omitempty"`
+	PendingWakeups           []persistedPendingWakeup               `json:"pendingWakeups,omitempty"`
+	WaveDepthByParent        map[string]int                         `json:"waveDepthByParent,omitempty"`
+	ProjectDAGs              []persistedProjectDAG                  `json:"projectDags,omitempty"`
+	SessionQueues            map[string][]persistedQueuedMessage    `json:"sessionQueues,omitempty"`
+	SessionCheckpoints       map[string][]persistedCheckpoint       `json:"sessionCheckpoints,omitempty"`
+	Subagents                map[string][]persistedSubagentActivity `json:"subagents,omitempty"`
+	ConnectorActiveClusterID string                                 `json:"connectorActiveClusterId,omitempty"`
+	ConnectorProfiles        []connector.ClusterProfile             `json:"connectorProfiles,omitempty"`
+	RemoteConvBySession      map[string]string                      `json:"remoteConvBySession,omitempty"`
+	ImChannels               []im.ChannelConfig                     `json:"imChannels,omitempty"`
 }
 
 func defaultMaasRouting() map[string]maas.CLIRoutingConfig {
@@ -251,7 +282,8 @@ func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 	}
 	maps.Copy(g.maasRouting, st.MaasRouting)
 	g.restoreAsyncCoordinationState(st.CoordinationWaves, st.PendingWakeups, st.WaveDepthByParent)
-	g.restoreOrchestrationState(st.ProjectDAGs, st.SessionQueues)
+	g.restoreSessionCheckpointsLocked(st.SessionCheckpoints)
+	g.restoreOrchestrationState(st.ProjectDAGs, st.SessionQueues, st.Subagents)
 	g.restoreRemoteConvAliases(st.RemoteConvBySession)
 	if g.connector != nil && (st.ConnectorActiveClusterID != "" || len(st.ConnectorProfiles) > 0) {
 		g.connector.LoadPersisted(st.ConnectorActiveClusterID, st.ConnectorProfiles)
@@ -499,7 +531,7 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 		epoch = g.cfg.Bus.PublicationEpoch()
 	}
 	waves, wakeups, waveDepths := g.snapshotAsyncCoordinationState()
-	projectDAGs, sessionQueues := g.snapshotOrchestrationState()
+	projectDAGs, sessionQueues, subagents := g.snapshotOrchestrationState()
 	var imChannels []im.ChannelConfig
 	if g.imManager != nil {
 		imChannels = g.imManager.ExportConfigs()
@@ -514,6 +546,7 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 
 	projs := g.snapshotProjectsLocked()
 	sessions := g.snapshotSessionsLocked()
+	checkpoints := g.snapshotSessionCheckpointsLocked()
 	profiles := g.snapshotProfilesLocked()
 	profilesInitialized := g.profilesInitialized
 	automations := g.snapshotAutomationsLocked()
@@ -556,6 +589,8 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 		WaveDepthByParent:        waveDepths,
 		ProjectDAGs:              projectDAGs,
 		SessionQueues:            sessionQueues,
+		SessionCheckpoints:       checkpoints,
+		Subagents:                subagents,
 		ConnectorActiveClusterID: connActive,
 		ConnectorProfiles:        connProfiles,
 		RemoteConvBySession:      remoteConvMap,
@@ -698,14 +733,65 @@ func (g *Gateway) refreshScrubberSecrets() {
 	g.scrubber.SetSecrets(vals)
 }
 
-func (g *Gateway) snapshotOrchestrationState() ([]persistedProjectDAG, map[string][]persistedQueuedMessage) {
-	if g.orch == nil {
-		return nil, nil
+func (g *Gateway) restoreSessionCheckpointsLocked(src map[string][]persistedCheckpoint) {
+	for sid, list := range src {
+		if sid == "" || len(list) == 0 {
+			continue
+		}
+		copied := make([]persistedCheckpoint, 0, len(list))
+		for _, cp := range list {
+			if cp.CheckpointID == "" {
+				continue
+			}
+			if cp.SessionID == "" {
+				cp.SessionID = sid
+			}
+			copied = append(copied, cp)
+		}
+		if len(copied) > 0 {
+			g.sessionCheckpoints[sid] = copied
+		}
 	}
-	return encodePersistedDAGs(g.orch.ExportDAGSnapshots()), encodePersistedQueues(g.orch.ExportSessionQueues())
 }
 
-func (g *Gateway) restoreOrchestrationState(dags []persistedProjectDAG, queues map[string][]persistedQueuedMessage) {
+func (g *Gateway) snapshotSessionCheckpointsLocked() map[string][]persistedCheckpoint {
+	if len(g.sessionCheckpoints) == 0 {
+		return nil
+	}
+	out := make(map[string][]persistedCheckpoint, len(g.sessionCheckpoints))
+	for sid, list := range g.sessionCheckpoints {
+		if sid == "" || len(list) == 0 {
+			continue
+		}
+		copied := append([]persistedCheckpoint(nil), list...)
+		sort.Slice(copied, func(i, j int) bool {
+			if copied[i].UserEventSeq != copied[j].UserEventSeq {
+				return copied[i].UserEventSeq < copied[j].UserEventSeq
+			}
+			return copied[i].CheckpointID < copied[j].CheckpointID
+		})
+		out[sid] = copied
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (g *Gateway) snapshotOrchestrationState() ([]persistedProjectDAG, map[string][]persistedQueuedMessage, map[string][]persistedSubagentActivity) {
+	if g.orch == nil {
+		return nil, nil, nil
+	}
+	return encodePersistedDAGs(g.orch.ExportDAGSnapshots()),
+		encodePersistedQueues(g.orch.ExportSessionQueues()),
+		encodePersistedSubagents(g.orch.ExportSubagents())
+}
+
+func (g *Gateway) restoreOrchestrationState(
+	dags []persistedProjectDAG,
+	queues map[string][]persistedQueuedMessage,
+	subagents map[string][]persistedSubagentActivity,
+) {
 	if g.orch == nil {
 		return
 	}
@@ -714,6 +800,9 @@ func (g *Gateway) restoreOrchestrationState(dags []persistedProjectDAG, queues m
 	}
 	if len(queues) > 0 {
 		g.orch.ImportSessionQueues(decodePersistedQueues(queues))
+	}
+	if len(subagents) > 0 {
+		g.orch.ImportSubagents(decodePersistedSubagents(subagents))
 	}
 }
 
@@ -909,4 +998,91 @@ func decodePersistedQueues(queues map[string][]persistedQueuedMessage) map[strin
 		}
 	}
 	return out
+}
+
+func encodePersistedSubagents(src map[string][]*clefpb.SubagentActivity) map[string][]persistedSubagentActivity {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string][]persistedSubagentActivity, len(src))
+	for pid, list := range src {
+		recs := encodeSubagentSlice(list)
+		if len(recs) > 0 {
+			out[pid] = recs
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func encodeSubagentSlice(list []*clefpb.SubagentActivity) []persistedSubagentActivity {
+	recs := make([]persistedSubagentActivity, 0, len(list))
+	for _, item := range list {
+		if item == nil || item.GetId() == "" {
+			continue
+		}
+		recs = append(recs, persistedSubagentActivity{
+			ID:              item.GetId(),
+			ParentSessionID: item.GetParentSessionId(),
+			ChildSessionID:  item.GetChildSessionId(),
+			Role:            item.GetRole(),
+			ToolID:          item.GetToolId(),
+			Model:           item.GetModel(),
+			Status:          int32(item.GetStatus()),
+			Summary:         item.GetSummary(),
+			UpdatedAt:       item.GetUpdatedAt(),
+			Prompt:          item.GetPrompt(),
+			Output:          item.GetOutput(),
+			StartedAtUnixMs: item.GetStartedAtUnixMs(),
+			DurationMs:      item.GetDurationMs(),
+			InputTokens:     item.GetInputTokens(),
+			OutputTokens:    item.GetOutputTokens(),
+			ToolCalls:       append([]string(nil), item.GetToolCalls()...),
+		})
+	}
+	return recs
+}
+
+func decodePersistedSubagents(src map[string][]persistedSubagentActivity) map[string][]*clefpb.SubagentActivity {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string][]*clefpb.SubagentActivity, len(src))
+	for pid, list := range src {
+		items := decodeSubagentSlice(list)
+		if len(items) > 0 {
+			out[pid] = items
+		}
+	}
+	return out
+}
+
+func decodeSubagentSlice(list []persistedSubagentActivity) []*clefpb.SubagentActivity {
+	items := make([]*clefpb.SubagentActivity, 0, len(list))
+	for _, item := range list {
+		if item.ID == "" {
+			continue
+		}
+		items = append(items, &clefpb.SubagentActivity{
+			Id:              item.ID,
+			ParentSessionId: item.ParentSessionID,
+			ChildSessionId:  item.ChildSessionID,
+			Role:            item.Role,
+			ToolId:          item.ToolID,
+			Model:           item.Model,
+			Status:          clefpb.SubagentStatus(item.Status),
+			Summary:         item.Summary,
+			UpdatedAt:       item.UpdatedAt,
+			Prompt:          item.Prompt,
+			Output:          item.Output,
+			StartedAtUnixMs: item.StartedAtUnixMs,
+			DurationMs:      item.DurationMs,
+			InputTokens:     item.InputTokens,
+			OutputTokens:    item.OutputTokens,
+			ToolCalls:       append([]string(nil), item.ToolCalls...),
+		})
+	}
+	return items
 }

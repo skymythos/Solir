@@ -74,6 +74,15 @@ export type ExtensibilityAppIntent =
       readonly candidateIds: readonly string[];
       readonly targetProjectId?: string;
     } & JsonObject)
+  | ({
+      readonly kind: "sessionImport.preview";
+      readonly sources?: readonly string[];
+    } & JsonObject)
+  | ({
+      readonly kind: "sessionImport.apply";
+      readonly candidateIds: readonly string[];
+      readonly targetProjectId?: string;
+    } & JsonObject)
   | ({ readonly kind: "im.channelsList" } & JsonObject)
   | ({
       readonly kind: "im.channelUpsert";
@@ -176,6 +185,15 @@ export type ExtensibilityParsedOverrides = {
   };
   readonly "configImport.apply": {
     readonly kind: "configImport.apply";
+    readonly candidateIds: readonly NonEmptyTrimmedString[];
+    readonly targetProjectId?: NonEmptyTrimmedString;
+  };
+  readonly "sessionImport.preview": {
+    readonly kind: "sessionImport.preview";
+    readonly sources?: readonly NonEmptyTrimmedString[];
+  };
+  readonly "sessionImport.apply": {
+    readonly kind: "sessionImport.apply";
     readonly candidateIds: readonly NonEmptyTrimmedString[];
     readonly targetProjectId?: NonEmptyTrimmedString;
   };

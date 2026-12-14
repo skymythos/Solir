@@ -11,9 +11,11 @@ import {
   type PbSessionSearchHit,
   type PbStreamBlock,
   type PermissionModeName,
+  type RevertSessionResponse,
   type RiskLevelName,
   type Session,
   type SessionContextUsage,
+  type SessionRevertResult,
   type SessionSearchHitSummary,
   type SessionSummary,
   type StreamBlock,
@@ -133,6 +135,9 @@ function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] 
     hasExitCode: meta.hasExitCode || undefined,
     cwd: optMetaStr(meta.cwd),
     toolStatus: optMetaStr(meta.toolStatus),
+    checkpointId: optMetaStr(meta.checkpointId),
+    eventSeq: Number(meta.eventSeq) || undefined,
+    hasGitCheckpoint: meta.hasGitCheckpoint || undefined,
   };
 }
 
@@ -239,5 +244,17 @@ export function mapSessionSearchHit(pb: PbSessionSearchHit): SessionSearchHitSum
     cli: pb.cli,
     snippet: pb.snippet,
     updatedAtUnix: Number(pb.updatedAtUnix),
+  };
+}
+
+export function mapRevertSessionResponse(pb: RevertSessionResponse): SessionRevertResult {
+  return {
+    sessionId: pb.sessionId,
+    revertedSeq: Number(pb.revertedSeq),
+    restoredTreeSha: pb.restoredTreeSha,
+    filesRestored: pb.filesRestored,
+    restoredPrompt: pb.restoredPrompt,
+    gitReverted: pb.gitReverted,
+    chatReverted: pb.chatReverted,
   };
 }

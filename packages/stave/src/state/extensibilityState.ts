@@ -2,11 +2,13 @@ import type {
   AutomationRunHistorySummary,
   ConfigImportApplySummary,
   ConfigImportPreviewSummary,
+  ExternalSessionCandidateSummary,
   HookEntryItem,
   HookTestResultItem,
   ImChannelSummary,
   PluginActionResultSummary,
   PluginEntryItem,
+  SessionImportApplyResult,
   UpdaterStatusSummary,
 } from "@solir/protocol";
 
@@ -22,6 +24,12 @@ export interface StaveExtensibilityState {
   readonly pluginActionBusyKey: string | null;
   readonly configImportPreview: ConfigImportPreviewSummary | null;
   readonly configImportLastApply: ConfigImportApplySummary | null;
+  readonly sessionReverting: boolean;
+  readonly externalSessionCandidates: readonly ExternalSessionCandidateSummary[];
+  readonly externalSessionDiscoveryGranted: boolean;
+  readonly externalSessionScanned: boolean;
+  readonly externalSessionImportBusy: boolean;
+  readonly lastSessionImportResult: SessionImportApplyResult | null;
   readonly extensibilityLoading: boolean;
   readonly imChannels: readonly ImChannelSummary[];
   readonly imChannelsLoading: boolean;
@@ -49,6 +57,12 @@ export const INITIAL_EXTENSIBILITY_STATE: StaveExtensibilityState = {
   pluginActionBusyKey: null,
   configImportPreview: null,
   configImportLastApply: null,
+  sessionReverting: false,
+  externalSessionCandidates: [],
+  externalSessionDiscoveryGranted: false,
+  externalSessionScanned: false,
+  externalSessionImportBusy: false,
+  lastSessionImportResult: null,
   extensibilityLoading: false,
   imChannels: [],
   imChannelsLoading: false,

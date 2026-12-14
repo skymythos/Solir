@@ -33,6 +33,7 @@ export * from "./extensibilityTypes";
 export * from "./maasTypes";
 export * from "./orchestrationTypes";
 export * from "./remoteTypes";
+export * from "./sessionRevertTypes";
 export * from "./workspaceCatalogTypes";
 export * from "./workspaceOpsTypes";
 export * from "./parse";

@@ -115,6 +115,7 @@ type Gateway struct {
 	localePrefSeq        int64
 	projectsMeta         map[string]*clefpb.Project
 	sessionsMeta         map[string]*clefpb.Session
+	sessionCheckpoints   map[string][]persistedCheckpoint
 	workspaceTabs        []*clefpb.WorkspaceTab
 	activeWorkspaceTabID string
 	workspaceLayoutMode  string
@@ -194,6 +195,7 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		locale:               "en-US",
 		projectsMeta:         make(map[string]*clefpb.Project),
 		sessionsMeta:         make(map[string]*clefpb.Session),
+		sessionCheckpoints:   make(map[string][]persistedCheckpoint),
 		workspaceLayoutMode:  "chat",
 		profiles:             defaultAgentProfiles(),
 		automations:          make(map[string]*clefpb.Automation),
@@ -868,6 +870,9 @@ func (g *Gateway) syncCursor(conn *peerConn, cursor *clefpb.SyncCursor) {
 		Seq:     g.cfg.Bus.LatestTopicSeq(int32(topic)),
 		Payload: raw,
 	})
+	if topic == clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION {
+		g.replayPersistedSubagentsToConn(conn)
+	}
 }
 
 func (g *Gateway) sendReplayComplete(conn *peerConn, topic clefpb.SyncTopic, epoch, lastSeq int64, count int) {

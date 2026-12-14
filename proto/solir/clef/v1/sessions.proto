@@ -49,6 +49,9 @@ message StreamBlockMeta {
   bool has_exit_code = 20;
   string cwd = 21;
   string tool_status = 22;
+  string checkpoint_id = 23;
+  int64 event_seq = 24;
+  bool has_git_checkpoint = 25;
 }
 
 message StreamBlock {
@@ -287,4 +290,30 @@ message SessionSearchHit {
 
 message SessionSearchResponse {
   repeated SessionSearchHit hits = 1;
+}
+
+message RevertSessionRequest {
+  string session_id = 1;
+  string checkpoint_id = 2;
+  int64 up_to_seq = 3;
+  bool revert_git = 4;
+  bool revert_chat = 5;
+}
+
+message RevertSessionResponse {
+  string session_id = 1;
+  int64 reverted_seq = 2;
+  string restored_tree_sha = 3;
+  int32 files_restored = 4;
+  string restored_prompt = 5;
+  bool git_reverted = 6;
+  bool chat_reverted = 7;
+}
+
+message SessionRevertedPayload {
+  string session_id = 1;
+  int64 reverted_seq = 2;
+  string checkpoint_id = 3;
+  bool git_reverted = 4;
+  bool chat_reverted = 5;
 }

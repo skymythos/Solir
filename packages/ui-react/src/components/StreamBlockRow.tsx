@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type {
   ConversationDetailMode,
   StreamBlock,
@@ -11,6 +11,7 @@ import { useI18n } from "../i18n";
 import { buildQuoteExcerpt } from "../lib/quoteFormatting";
 import { useBlock, useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
 import { A2uiSurfaceBlock } from "./a2ui/A2uiSurfaceBlock";
+import { RevertCheckpointDialog } from "./dialogs/RevertCheckpointDialog";
 import { FileChangeDiffCard } from "./FileChangeDiffCard";
 import { ApprovalBlockCard, AssistantMessageBlock, type TranslateFn } from "./StreamBlockCards";
 import { TerminalToolCard } from "./TerminalToolCard";
@@ -48,6 +49,7 @@ type BlockRenderArgs = {
   onEdit: () => void;
   onOpenSideChat: () => void;
   onFork: (mode: TurnForkWorktreeMode) => void;
+  onRevert?: () => void;
 };
 
 function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
@@ -121,9 +123,17 @@ function NoticeBlockCard({ block, t }: { readonly block: StreamBlock; readonly t
 }
 
 const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactNode> = {
-  text: ({ block, t, onQuote, onEdit, onOpenSideChat, onFork }) => {
+  text: ({ block, t, onQuote, onEdit, onOpenSideChat, onFork, onRevert }) => {
     if (block.role === "user") {
-      return <UserMessageBubble block={block} t={t} onQuote={onQuote} onEdit={onEdit} />;
+      return (
+        <UserMessageBubble
+          block={block}
+          t={t}
+          onQuote={onQuote}
+          onEdit={onEdit}
+          onRevert={onRevert}
+        />
+      );
     }
     return (
       <AssistantMessageBlock
@@ -132,6 +142,7 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
         onQuote={onQuote}
         onOpenSideChat={onOpenSideChat}
         onFork={onFork}
+        onRevert={onRevert}
       />
     );
   },
@@ -170,11 +181,19 @@ export function StreamBlockRow({
   const dispatch = useDispatch();
   const graph = useStaveGraph();
   const { t } = useI18n();
+  const [revertOpen, setRevertOpen] = useState(false);
   if (!block) return null;
 
   const detailMode = explicitDetailMode ?? storeDetailMode;
   const render = BLOCK_RENDERERS[block.kind];
   const sourceLabel = resolveBlockSourceLabel(block, t);
+  const hasRevertTarget = Boolean(
+    block.meta?.checkpointId || (block.meta?.eventSeq && block.meta.eventSeq > 0)
+  );
+  let onRevert: (() => void) | undefined;
+  if (hasRevertTarget) {
+    onRevert = () => setRevertOpen(true);
+  }
   const handleQuote = () => {
     const quoteRole = resolveQuoteRole(block.role);
     const quoteText = buildQuoteExcerpt(block.content);
@@ -232,7 +251,11 @@ export function StreamBlockRow({
         onEdit: handleEdit,
         onOpenSideChat: handleOpenSideChat,
         onFork: handleFork,
+        onRevert,
       })}
+      {hasRevertTarget && revertOpen && (
+        <RevertCheckpointDialog open={revertOpen} block={block} onOpenChange={setRevertOpen} />
+      )}
     </div>
   );
 }

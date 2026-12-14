@@ -221,6 +221,37 @@ function parseConfigImportApply(intent: IntentByKind<"configImport.apply">): Par
   };
 }
 
+function parseSessionImportPreview(
+  intent: IntentByKind<"sessionImport.preview">
+): ParsedIntentResult {
+  let sources: readonly NonEmptyTrimmedString[] | undefined;
+  if (intent.sources !== undefined) {
+    sources = normalizeUniqueIds(intent.sources);
+  }
+  return {
+    ok: true,
+    intent: {
+      kind: "sessionImport.preview",
+      sources,
+    },
+  };
+}
+
+function parseSessionImportApply(intent: IntentByKind<"sessionImport.apply">): ParsedIntentResult {
+  const candidateIds = normalizeUniqueIds(intent.candidateIds);
+  if (candidateIds.length === 0) {
+    return { ok: false, toast: "Select at least one session to import" };
+  }
+  return {
+    ok: true,
+    intent: {
+      kind: "sessionImport.apply",
+      candidateIds,
+      targetProjectId: parseOptionalNonEmptyTrimmed(intent.targetProjectId),
+    },
+  };
+}
+
 export const EXTENSIBILITY_INTENT_PARSERS = {
   "hooks.refresh": parseHooksRefresh,
   "hooks.reload": parseHooksReload,
@@ -233,5 +264,7 @@ export const EXTENSIBILITY_INTENT_PARSERS = {
   "plugins.runAction": parsePluginsRunAction,
   "configImport.preview": parseConfigImportPreview,
   "configImport.apply": parseConfigImportApply,
+  "sessionImport.preview": parseSessionImportPreview,
+  "sessionImport.apply": parseSessionImportApply,
   ...IM_UPDATER_INTENT_PARSERS,
 } as const;

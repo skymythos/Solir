@@ -224,14 +224,187 @@ func (s *OrchestrationStore) UpsertSubagent(act *clefpb.SubagentActivity) *clefp
 	if act == nil || strings.TrimSpace(act.GetId()) == "" {
 		return nil
 	}
-	cloned := proto.Clone(act).(*clefpb.SubagentActivity)
-	if cloned.GetUpdatedAt() == "" {
-		cloned.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	s.mu.Lock()
+	prev := s.subagents[strings.TrimSpace(act.GetId())]
+	merged := mergeSubagentActivity(prev, act)
+	s.subagents[merged.GetId()] = merged
+	s.mu.Unlock()
+	return proto.Clone(merged).(*clefpb.SubagentActivity)
+}
+
+func mergeSubagentActivity(prev, next *clefpb.SubagentActivity) *clefpb.SubagentActivity {
+	merged := proto.Clone(next).(*clefpb.SubagentActivity)
+	merged.Id = strings.TrimSpace(merged.GetId())
+	now := time.Now().UTC()
+	if prev != nil {
+		preserveSubagentStrings(merged, prev)
+		preserveSubagentMetrics(merged, prev, now.UnixMilli())
+	}
+	if merged.GetStartedAtUnixMs() <= 0 {
+		merged.StartedAtUnixMs = now.UnixMilli()
+	}
+	if merged.GetDurationMs() <= 0 && isTerminalSubagentStatus(merged.GetStatus()) {
+		merged.DurationMs = max(now.UnixMilli()-merged.GetStartedAtUnixMs(), 1)
+	}
+	if merged.GetUpdatedAt() == "" {
+		merged.UpdatedAt = now.Format(time.RFC3339)
+	}
+	return merged
+}
+
+func preserveSubagentStrings(dst, prev *clefpb.SubagentActivity) {
+	if strings.TrimSpace(dst.GetParentSessionId()) == "" {
+		dst.ParentSessionId = prev.GetParentSessionId()
+	}
+	if strings.TrimSpace(dst.GetChildSessionId()) == "" {
+		dst.ChildSessionId = prev.GetChildSessionId()
+	}
+	if strings.TrimSpace(dst.GetRole()) == "" {
+		dst.Role = prev.GetRole()
+	}
+	if strings.TrimSpace(dst.GetToolId()) == "" {
+		dst.ToolId = prev.GetToolId()
+	}
+	if strings.TrimSpace(dst.GetModel()) == "" {
+		dst.Model = prev.GetModel()
+	}
+	if strings.TrimSpace(dst.GetSummary()) == "" {
+		dst.Summary = prev.GetSummary()
+	}
+	if strings.TrimSpace(dst.GetPrompt()) == "" {
+		dst.Prompt = prev.GetPrompt()
+	}
+	if strings.TrimSpace(dst.GetOutput()) == "" {
+		dst.Output = prev.GetOutput()
+	}
+}
+
+func preserveSubagentMetrics(dst, prev *clefpb.SubagentActivity, nowMs int64) {
+	if dst.GetStatus() == clefpb.SubagentStatus_SUBAGENT_STATUS_UNSPECIFIED {
+		dst.Status = prev.GetStatus()
+	}
+	if dst.GetStartedAtUnixMs() <= 0 && prev.GetStartedAtUnixMs() > 0 {
+		dst.StartedAtUnixMs = prev.GetStartedAtUnixMs()
+	}
+	if dst.GetDurationMs() <= 0 {
+		if prev.GetDurationMs() > 0 {
+			dst.DurationMs = prev.GetDurationMs()
+		} else if isTerminalSubagentStatus(dst.GetStatus()) && dst.GetStartedAtUnixMs() > 0 {
+			dst.DurationMs = max(nowMs-dst.GetStartedAtUnixMs(), 1)
+		}
+	}
+	if dst.GetInputTokens() <= 0 {
+		dst.InputTokens = prev.GetInputTokens()
+	}
+	if dst.GetOutputTokens() <= 0 {
+		dst.OutputTokens = prev.GetOutputTokens()
+	}
+	dst.ToolCalls = mergeUniqueStrings(prev.GetToolCalls(), dst.GetToolCalls())
+}
+
+func isTerminalSubagentStatus(st clefpb.SubagentStatus) bool {
+	return st == clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED ||
+		st == clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED ||
+		st == clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
+}
+
+func mergeUniqueStrings(prev, next []string) []string {
+	if len(prev) == 0 && len(next) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(prev)+len(next))
+	out := make([]string, 0, len(prev)+len(next))
+	for _, list := range [][]string{prev, next} {
+		for _, item := range list {
+			trimmed := strings.TrimSpace(item)
+			if trimmed == "" {
+				continue
+			}
+			if _, ok := seen[trimmed]; ok {
+				continue
+			}
+			seen[trimmed] = struct{}{}
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func (s *OrchestrationStore) DeleteSubagentsForSession(sessionID string) {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return
 	}
 	s.mu.Lock()
-	s.subagents[cloned.GetId()] = cloned
-	s.mu.Unlock()
-	return proto.Clone(cloned).(*clefpb.SubagentActivity)
+	defer s.mu.Unlock()
+	for id, act := range s.subagents {
+		if act.GetParentSessionId() == sid || act.GetChildSessionId() == sid {
+			delete(s.subagents, id)
+		}
+	}
+}
+
+func (s *OrchestrationStore) ListAllSubagents() []*clefpb.SubagentActivity {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*clefpb.SubagentActivity, 0, len(s.subagents))
+	for _, act := range s.subagents {
+		out = append(out, proto.Clone(act).(*clefpb.SubagentActivity))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].GetParentSessionId() != out[j].GetParentSessionId() {
+			return out[i].GetParentSessionId() < out[j].GetParentSessionId()
+		}
+		if out[i].GetStartedAtUnixMs() != out[j].GetStartedAtUnixMs() {
+			return out[i].GetStartedAtUnixMs() < out[j].GetStartedAtUnixMs()
+		}
+		return out[i].GetId() < out[j].GetId()
+	})
+	return out
+}
+
+func (s *OrchestrationStore) ExportSubagents() map[string][]*clefpb.SubagentActivity {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.subagents) == 0 {
+		return nil
+	}
+	out := make(map[string][]*clefpb.SubagentActivity)
+	for _, act := range s.subagents {
+		if act == nil || strings.TrimSpace(act.GetId()) == "" {
+			continue
+		}
+		pid := strings.TrimSpace(act.GetParentSessionId())
+		out[pid] = append(out[pid], proto.Clone(act).(*clefpb.SubagentActivity))
+	}
+	for _, list := range out {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].GetStartedAtUnixMs() != list[j].GetStartedAtUnixMs() {
+				return list[i].GetStartedAtUnixMs() < list[j].GetStartedAtUnixMs()
+			}
+			return list[i].GetId() < list[j].GetId()
+		})
+	}
+	return out
+}
+
+func (s *OrchestrationStore) ImportSubagents(byParent map[string][]*clefpb.SubagentActivity) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for parentID, list := range byParent {
+		cleanParent := strings.TrimSpace(parentID)
+		for _, act := range list {
+			if act == nil || strings.TrimSpace(act.GetId()) == "" {
+				continue
+			}
+			cloned := proto.Clone(act).(*clefpb.SubagentActivity)
+			cloned.Id = strings.TrimSpace(cloned.GetId())
+			if strings.TrimSpace(cloned.GetParentSessionId()) == "" {
+				cloned.ParentSessionId = cleanParent
+			}
+			s.subagents[cloned.GetId()] = cloned
+		}
+	}
 }
 
 func (s *OrchestrationStore) ListSubagents(parentSessionID string) []*clefpb.SubagentActivity {

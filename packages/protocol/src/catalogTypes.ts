@@ -169,3 +169,42 @@ export interface ProjectArtifactSummary {
   readonly updatedAt: string;
   readonly text: boolean;
 }
+
+export interface StreamBlockMeta {
+  readonly command?: string;
+  readonly durationMs?: number;
+  readonly filePath?: string;
+  readonly added?: number;
+  readonly deleted?: number;
+  readonly approvalId?: string;
+  readonly impactScope?: string;
+  readonly channel?: string;
+  readonly status?: "pending" | "approved" | "rejected";
+  readonly attachmentUri?: string;
+  readonly attachments?: readonly string[];
+  readonly isError?: boolean;
+  readonly model?: string;
+  readonly surfaceId?: string;
+  readonly catalogId?: string;
+  readonly protocolVersion?: string;
+  readonly turnId?: string;
+  readonly phase?: string;
+  readonly toolKind?: string;
+  readonly exitCode?: number;
+  readonly hasExitCode?: boolean;
+  readonly cwd?: string;
+  readonly toolStatus?: string;
+  readonly checkpointId?: string;
+  readonly eventSeq?: number;
+  readonly hasGitCheckpoint?: boolean;
+}
+
+export interface SessionRevertResult {
+  readonly sessionId: string;
+  readonly revertedSeq: number;
+  readonly restoredTreeSha: string;
+  readonly filesRestored: number;
+  readonly restoredPrompt: string;
+  readonly gitReverted: boolean;
+  readonly chatReverted: boolean;
+}

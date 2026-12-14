@@ -2749,6 +2749,330 @@ func (x *UpdaterStageResponse) GetDetail() string {
 	return ""
 }
 
+type ExternalSessionCandidate struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Source          string                 `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	Title           string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	SourcePath      string                 `protobuf:"bytes,4,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
+	ProjectCwd      string                 `protobuf:"bytes,5,opt,name=project_cwd,json=projectCwd,proto3" json:"project_cwd,omitempty"`
+	MessageCount    int32                  `protobuf:"varint,6,opt,name=message_count,json=messageCount,proto3" json:"message_count,omitempty"`
+	Preview         string                 `protobuf:"bytes,7,opt,name=preview,proto3" json:"preview,omitempty"`
+	UpdatedAtUnix   int64                  `protobuf:"varint,8,opt,name=updated_at_unix,json=updatedAtUnix,proto3" json:"updated_at_unix,omitempty"`
+	AlreadyImported bool                   `protobuf:"varint,9,opt,name=already_imported,json=alreadyImported,proto3" json:"already_imported,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ExternalSessionCandidate) Reset() {
+	*x = ExternalSessionCandidate{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExternalSessionCandidate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExternalSessionCandidate) ProtoMessage() {}
+
+func (x *ExternalSessionCandidate) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExternalSessionCandidate.ProtoReflect.Descriptor instead.
+func (*ExternalSessionCandidate) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ExternalSessionCandidate) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ExternalSessionCandidate) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *ExternalSessionCandidate) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ExternalSessionCandidate) GetSourcePath() string {
+	if x != nil {
+		return x.SourcePath
+	}
+	return ""
+}
+
+func (x *ExternalSessionCandidate) GetProjectCwd() string {
+	if x != nil {
+		return x.ProjectCwd
+	}
+	return ""
+}
+
+func (x *ExternalSessionCandidate) GetMessageCount() int32 {
+	if x != nil {
+		return x.MessageCount
+	}
+	return 0
+}
+
+func (x *ExternalSessionCandidate) GetPreview() string {
+	if x != nil {
+		return x.Preview
+	}
+	return ""
+}
+
+func (x *ExternalSessionCandidate) GetUpdatedAtUnix() int64 {
+	if x != nil {
+		return x.UpdatedAtUnix
+	}
+	return 0
+}
+
+func (x *ExternalSessionCandidate) GetAlreadyImported() bool {
+	if x != nil {
+		return x.AlreadyImported
+	}
+	return false
+}
+
+type SessionImportPreviewRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sources       []string               `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionImportPreviewRequest) Reset() {
+	*x = SessionImportPreviewRequest{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionImportPreviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionImportPreviewRequest) ProtoMessage() {}
+
+func (x *SessionImportPreviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionImportPreviewRequest.ProtoReflect.Descriptor instead.
+func (*SessionImportPreviewRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *SessionImportPreviewRequest) GetSources() []string {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+type SessionImportPreviewResponse struct {
+	state            protoimpl.MessageState      `protogen:"open.v1"`
+	Candidates       []*ExternalSessionCandidate `protobuf:"bytes,1,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	DiscoveryGranted bool                        `protobuf:"varint,2,opt,name=discovery_granted,json=discoveryGranted,proto3" json:"discovery_granted,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SessionImportPreviewResponse) Reset() {
+	*x = SessionImportPreviewResponse{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionImportPreviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionImportPreviewResponse) ProtoMessage() {}
+
+func (x *SessionImportPreviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionImportPreviewResponse.ProtoReflect.Descriptor instead.
+func (*SessionImportPreviewResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *SessionImportPreviewResponse) GetCandidates() []*ExternalSessionCandidate {
+	if x != nil {
+		return x.Candidates
+	}
+	return nil
+}
+
+func (x *SessionImportPreviewResponse) GetDiscoveryGranted() bool {
+	if x != nil {
+		return x.DiscoveryGranted
+	}
+	return false
+}
+
+type SessionImportApplyRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CandidateIds    []string               `protobuf:"bytes,1,rep,name=candidate_ids,json=candidateIds,proto3" json:"candidate_ids,omitempty"`
+	TargetProjectId string                 `protobuf:"bytes,2,opt,name=target_project_id,json=targetProjectId,proto3" json:"target_project_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SessionImportApplyRequest) Reset() {
+	*x = SessionImportApplyRequest{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionImportApplyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionImportApplyRequest) ProtoMessage() {}
+
+func (x *SessionImportApplyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionImportApplyRequest.ProtoReflect.Descriptor instead.
+func (*SessionImportApplyRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *SessionImportApplyRequest) GetCandidateIds() []string {
+	if x != nil {
+		return x.CandidateIds
+	}
+	return nil
+}
+
+func (x *SessionImportApplyRequest) GetTargetProjectId() string {
+	if x != nil {
+		return x.TargetProjectId
+	}
+	return ""
+}
+
+type SessionImportApplyResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ImportedCount     int32                  `protobuf:"varint,1,opt,name=imported_count,json=importedCount,proto3" json:"imported_count,omitempty"`
+	SkippedCount      int32                  `protobuf:"varint,2,opt,name=skipped_count,json=skippedCount,proto3" json:"skipped_count,omitempty"`
+	CreatedSessionIds []string               `protobuf:"bytes,3,rep,name=created_session_ids,json=createdSessionIds,proto3" json:"created_session_ids,omitempty"`
+	Warnings          []string               `protobuf:"bytes,4,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SessionImportApplyResponse) Reset() {
+	*x = SessionImportApplyResponse{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionImportApplyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionImportApplyResponse) ProtoMessage() {}
+
+func (x *SessionImportApplyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionImportApplyResponse.ProtoReflect.Descriptor instead.
+func (*SessionImportApplyResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *SessionImportApplyResponse) GetImportedCount() int32 {
+	if x != nil {
+		return x.ImportedCount
+	}
+	return 0
+}
+
+func (x *SessionImportApplyResponse) GetSkippedCount() int32 {
+	if x != nil {
+		return x.SkippedCount
+	}
+	return 0
+}
+
+func (x *SessionImportApplyResponse) GetCreatedSessionIds() []string {
+	if x != nil {
+		return x.CreatedSessionIds
+	}
+	return nil
+}
+
+func (x *SessionImportApplyResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
 var File_solir_clef_v1_extensibility_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_extensibility_proto_rawDesc = "" +
@@ -2979,7 +3303,34 @@ const file_solir_clef_v1_extensibility_proto_rawDesc = "" +
 	"\x06staged\x18\x01 \x01(\bR\x06staged\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1b\n" +
 	"\tstage_dir\x18\x03 \x01(\tR\bstageDir\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detail*\x9b\x04\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail\"\xac\x02\n" +
+	"\x18ExternalSessionCandidate\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06source\x18\x02 \x01(\tR\x06source\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x1f\n" +
+	"\vsource_path\x18\x04 \x01(\tR\n" +
+	"sourcePath\x12\x1f\n" +
+	"\vproject_cwd\x18\x05 \x01(\tR\n" +
+	"projectCwd\x12#\n" +
+	"\rmessage_count\x18\x06 \x01(\x05R\fmessageCount\x12\x18\n" +
+	"\apreview\x18\a \x01(\tR\apreview\x12&\n" +
+	"\x0fupdated_at_unix\x18\b \x01(\x03R\rupdatedAtUnix\x12)\n" +
+	"\x10already_imported\x18\t \x01(\bR\x0falreadyImported\"7\n" +
+	"\x1bSessionImportPreviewRequest\x12\x18\n" +
+	"\asources\x18\x01 \x03(\tR\asources\"\x94\x01\n" +
+	"\x1cSessionImportPreviewResponse\x12G\n" +
+	"\n" +
+	"candidates\x18\x01 \x03(\v2'.solir.clef.v1.ExternalSessionCandidateR\n" +
+	"candidates\x12+\n" +
+	"\x11discovery_granted\x18\x02 \x01(\bR\x10discoveryGranted\"l\n" +
+	"\x19SessionImportApplyRequest\x12#\n" +
+	"\rcandidate_ids\x18\x01 \x03(\tR\fcandidateIds\x12*\n" +
+	"\x11target_project_id\x18\x02 \x01(\tR\x0ftargetProjectId\"\xb4\x01\n" +
+	"\x1aSessionImportApplyResponse\x12%\n" +
+	"\x0eimported_count\x18\x01 \x01(\x05R\rimportedCount\x12#\n" +
+	"\rskipped_count\x18\x02 \x01(\x05R\fskippedCount\x12.\n" +
+	"\x13created_session_ids\x18\x03 \x03(\tR\x11createdSessionIds\x12\x1a\n" +
+	"\bwarnings\x18\x04 \x03(\tR\bwarnings*\x9b\x04\n" +
 	"\rHookEventKind\x12\x1f\n" +
 	"\x1bHOOK_EVENT_KIND_UNSPECIFIED\x10\x00\x12%\n" +
 	"!HOOK_EVENT_KIND_PRE_MODEL_REQUEST\x10\x01\x12&\n" +
@@ -3017,7 +3368,7 @@ func file_solir_clef_v1_extensibility_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_extensibility_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_extensibility_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_solir_clef_v1_extensibility_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_solir_clef_v1_extensibility_proto_goTypes = []any{
 	(HookEventKind)(0),                   // 0: solir.clef.v1.HookEventKind
 	(HookTrustStatus)(0),                 // 1: solir.clef.v1.HookTrustStatus
@@ -3056,6 +3407,11 @@ var file_solir_clef_v1_extensibility_proto_goTypes = []any{
 	(*UpdaterStatusResponse)(nil),        // 34: solir.clef.v1.UpdaterStatusResponse
 	(*UpdaterStageRequest)(nil),          // 35: solir.clef.v1.UpdaterStageRequest
 	(*UpdaterStageResponse)(nil),         // 36: solir.clef.v1.UpdaterStageResponse
+	(*ExternalSessionCandidate)(nil),     // 37: solir.clef.v1.ExternalSessionCandidate
+	(*SessionImportPreviewRequest)(nil),  // 38: solir.clef.v1.SessionImportPreviewRequest
+	(*SessionImportPreviewResponse)(nil), // 39: solir.clef.v1.SessionImportPreviewResponse
+	(*SessionImportApplyRequest)(nil),    // 40: solir.clef.v1.SessionImportApplyRequest
+	(*SessionImportApplyResponse)(nil),   // 41: solir.clef.v1.SessionImportApplyResponse
 }
 var file_solir_clef_v1_extensibility_proto_depIdxs = []int32{
 	0,  // 0: solir.clef.v1.HookEntry.event:type_name -> solir.clef.v1.HookEventKind
@@ -3066,11 +3422,12 @@ var file_solir_clef_v1_extensibility_proto_depIdxs = []int32{
 	12, // 5: solir.clef.v1.PluginsListResponse.plugins:type_name -> solir.clef.v1.PluginEntry
 	22, // 6: solir.clef.v1.ConfigImportPreviewResponse.candidates:type_name -> solir.clef.v1.ConfigImportCandidate
 	27, // 7: solir.clef.v1.ImChannelsListResponse.channels:type_name -> solir.clef.v1.ImChannelEntry
-	8,  // [8:8] is the sub-list for method output_type
-	8,  // [8:8] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	37, // 8: solir.clef.v1.SessionImportPreviewResponse.candidates:type_name -> solir.clef.v1.ExternalSessionCandidate
+	9,  // [9:9] is the sub-list for method output_type
+	9,  // [9:9] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_extensibility_proto_init() }
@@ -3084,7 +3441,7 @@ func file_solir_clef_v1_extensibility_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_extensibility_proto_rawDesc), len(file_solir_clef_v1_extensibility_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   35,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

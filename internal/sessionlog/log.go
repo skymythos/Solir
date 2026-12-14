@@ -374,7 +374,10 @@ func (s *Store) Replay(sessionID string, sinceSeq int64) ([]EventEnvelope, error
 func (s *Store) replayValidated(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.readSessionEventsLocked(sessionID, sinceSeq)
+}
 
+func (s *Store) readSessionEventsLocked(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
 	out := make([]EventEnvelope, 0)
 	archivedEvents, err := s.readArchivedShardsLocked(sessionID, sinceSeq)
 	if err != nil {

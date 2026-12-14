@@ -39,6 +39,19 @@ const (
 )
 
 func (g *Gateway) registerAllHandlers() {
+	g.registerSessionHandlers()
+	g.registerSandboxAndToolHandlers()
+	g.registerWorkspaceHandlers()
+	g.registerWorktreeHandlers()
+	g.registerMaasHandlers()
+	g.registerPTYHandlers()
+	g.registerConnectorHandlers()
+	g.registerOrchestrationHandlers()
+	g.registerExtensibilityHandlers()
+	g.registerRemoteHandlers()
+}
+
+func (g *Gateway) registerSessionHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP] = g.opBootstrap
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_CREATE] = g.opSessionCreate
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_DELETE] = g.opSessionDelete
@@ -53,20 +66,16 @@ func (g *Gateway) registerAllHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS] = g.opSessionLoadBlocks
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_MERGE] = g.opSessionMerge
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION] = g.opSessionA2uiAction
-
-	g.registerSandboxAndToolHandlers()
-	g.registerWorkspaceHandlers()
-	g.registerWorktreeHandlers()
-	g.registerMaasHandlers()
-	g.registerPTYHandlers()
-	g.registerConnectorHandlers()
-	g.registerOrchestrationHandlers()
-	g.registerExtensibilityHandlers()
-	g.registerRemoteHandlers()
+	g.registerRevertHandlers()
 }
 
-func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
-	return g.buildBootstrap()
+func (g *Gateway) opBootstrap(_ context.Context, conn *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
+	resp, err := g.buildBootstrap()
+	if err != nil {
+		return nil, err
+	}
+	g.replayPersistedSubagentsToConn(conn)
+	return resp, nil
 }
 
 func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
@@ -329,6 +338,7 @@ func (g *Gateway) opSessionDelete(ctx context.Context, _ *peerConn, req *clefpb.
 	removed := g.sessionsMeta[sid]
 	delete(g.sessionsMeta, sid)
 	g.stateMu.Unlock()
+	g.deleteSessionCheckpointsAndSubagents(sid)
 	var removedProjectID, removedToolID string
 	if removed != nil {
 		removedProjectID = removed.GetProjectId()
@@ -440,6 +450,7 @@ func (g *Gateway) opSessionPurgeArchived(ctx context.Context, _ *peerConn, req *
 			g.cfg.Loop.StopSession(sess.GetId())
 		}
 		g.revokeSessionRelayGrants(sess.GetId())
+		g.deleteSessionCheckpointsAndSubagents(sess.GetId())
 		g.cleanupSessionWorktree(ctx, sess, g.ProjectDir(sess.GetProjectId()))
 	}
 	g.removeSessionsStorage(deletedIDs)
@@ -766,6 +777,7 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	}
 	toolID := fallbackStr(in.GetToolId(), "claude")
 	g.ensureSessionMetaExists(sid, in.GetProjectId(), toolID, prompt)
+	g.maybeAutoNameSession(sid, prompt)
 	hookProjectID := resolveCodexTurnProjectID(g, sid, in.GetProjectId())
 	if blocked, reason := g.dispatchHook(ctx, hookProjectID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_USER_PROMPT_SUBMIT, toolID, map[string]any{
 		"prompt": prompt,
@@ -777,32 +789,7 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	g.setSessionRunPreference(sid, toolID, in.GetModel(), in.GetEffort())
 	g.syncSessionRuntimeSelection(sid, toolID, in.GetModel(), in.GetEffort())
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
-
-	var userSeq int64
-	if g.cfg.Sessions != nil {
-		title := ""
-		if sess := g.sessionSnapshot(sid); sess != nil {
-			title = sess.GetTitle()
-		}
-		env, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID:      sid,
-			Title:          title,
-			ProjectID:      hookProjectID,
-			CLI:            toolID,
-			Type:           "chat.prompt",
-			BlockID:        "blk-u-" + runID,
-			BlockKind:      sessionlog.BlockText,
-			IdempotencyKey: in.GetIdempotencyKey(),
-			Payload: map[string]string{
-				"role":    "user",
-				"content": g.scrubber.ScrubString(prompt),
-				"turnId":  runID,
-			},
-		})
-		if err == nil {
-			userSeq = env.Seq
-		}
-	}
+	userSeq := g.recordSessionSendPromptAndCheckpoint(ctx, sid, hookProjectID, runID, toolID, prompt, in.GetIdempotencyKey())
 
 	reqSnap := proto.Clone(&in).(*clefpb.SendPromptRequest)
 	effectivePrompt := g.resetWaveBudgetAndCoalesceWakeups(sid, prompt)
@@ -816,6 +803,75 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	}()
 
 	return &clefpb.SendPromptResponse{RunId: runID, UserEventSeq: userSeq}, nil
+}
+
+func (g *Gateway) recordSessionSendPromptAndCheckpoint(
+	ctx context.Context,
+	sid, projectID, runID, toolID, prompt, idempotencyKey string,
+) int64 {
+	treeSHA, workDir, hasGit := g.captureInitialTurnCheckpoint(ctx, sid, projectID, runID)
+	scrubbedPrompt := g.scrubber.ScrubString(prompt)
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	var userSeq int64
+	var duplicate bool
+
+	if g.cfg.Sessions != nil {
+		title := ""
+		if sess := g.sessionSnapshot(sid); sess != nil {
+			title = sess.GetTitle()
+		}
+		env, dup, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
+			SessionID:      sid,
+			Title:          title,
+			ProjectID:      projectID,
+			CLI:            toolID,
+			Type:           "chat.prompt",
+			BlockID:        "blk-u-" + runID,
+			BlockKind:      sessionlog.BlockText,
+			IdempotencyKey: idempotencyKey,
+			Payload: map[string]any{
+				"role":             "user",
+				"content":          scrubbedPrompt,
+				"turnId":           runID,
+				"checkpointId":     runID,
+				"hasGitCheckpoint": hasGit,
+			},
+		})
+		if err == nil {
+			userSeq = env.Seq
+			duplicate = dup
+		}
+	}
+	if duplicate {
+		return userSeq
+	}
+
+	g.recordSessionCheckpoint(persistedCheckpoint{
+		CheckpointID: runID,
+		SessionID:    sid,
+		UserEventSeq: userSeq,
+		TreeSHA:      treeSHA,
+		WorkDir:      workDir,
+		Prompt:       scrubbedPrompt,
+		CreatedAt:    nowStr,
+	})
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sid, &clefpb.StreamBlock{
+		Id:        "blk-u-" + runID,
+		SessionId: sid,
+		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER,
+		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT,
+		ToolId:    toolID,
+		Content:   scrubbedPrompt,
+		Streaming: false,
+		Meta: &clefpb.StreamBlockMeta{
+			TurnId:           runID,
+			CheckpointId:     runID,
+			EventSeq:         userSeq,
+			HasGitCheckpoint: hasGit,
+		},
+		CreatedAt: nowStr,
+	})
+	return userSeq
 }
 
 func (g *Gateway) opSessionUploadAttachment(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -993,8 +1049,18 @@ func payloadBool(payload map[string]any, key string) bool {
 }
 
 func hasNonEmptyMeta(meta *clefpb.StreamBlockMeta) bool {
-	if meta.GetDurationMs() > 0 || meta.GetAdded() > 0 || meta.GetDeleted() > 0 || meta.GetHasExitCode() || meta.GetIsError() {
-		return true
+	for _, flag := range []bool{
+		meta.GetDurationMs() > 0,
+		meta.GetAdded() > 0,
+		meta.GetDeleted() > 0,
+		meta.GetHasExitCode(),
+		meta.GetIsError(),
+		meta.GetEventSeq() > 0,
+		meta.GetHasGitCheckpoint(),
+	} {
+		if flag {
+			return true
+		}
 	}
 	for _, s := range []string{
 		meta.GetAttachmentUri(),
@@ -1009,6 +1075,7 @@ func hasNonEmptyMeta(meta *clefpb.StreamBlockMeta) bool {
 		meta.GetToolKind(),
 		meta.GetToolStatus(),
 		meta.GetModel(),
+		meta.GetCheckpointId(),
 	} {
 		if s != "" {
 			return true
@@ -1022,25 +1089,32 @@ func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any)
 	if attachmentURI == "" {
 		attachmentURI = payloadString(payload, "attachmentUri")
 	}
+	eventSeq := payloadInt64(payload, "eventSeq")
+	if eventSeq <= 0 {
+		eventSeq = ev.Seq
+	}
 	meta := &clefpb.StreamBlockMeta{
-		AttachmentUri:   attachmentURI,
-		FilePath:        payloadString(payload, "filePath"),
-		Command:         payloadString(payload, "command"),
-		Cwd:             payloadString(payload, "cwd"),
-		TurnId:          payloadString(payload, "turnId"),
-		Phase:           payloadString(payload, "phase"),
-		ToolKind:        payloadString(payload, "toolKind"),
-		ToolStatus:      payloadString(payload, "toolStatus"),
-		Model:           payloadString(payload, "model"),
-		DurationMs:      payloadInt64(payload, "durationMs"),
-		Added:           payloadInt32(payload, "added"),
-		Deleted:         payloadInt32(payload, "deleted"),
-		ExitCode:        payloadInt32(payload, "exitCode"),
-		HasExitCode:     payloadBool(payload, "hasExitCode"),
-		IsError:         payloadBool(payload, "isError"),
-		SurfaceId:       payloadString(payload, "surfaceId"),
-		CatalogId:       payloadString(payload, "catalogId"),
-		ProtocolVersion: payloadString(payload, "protocolVersion"),
+		AttachmentUri:    attachmentURI,
+		FilePath:         payloadString(payload, "filePath"),
+		Command:          payloadString(payload, "command"),
+		Cwd:              payloadString(payload, "cwd"),
+		TurnId:           payloadString(payload, "turnId"),
+		Phase:            payloadString(payload, "phase"),
+		ToolKind:         payloadString(payload, "toolKind"),
+		ToolStatus:       payloadString(payload, "toolStatus"),
+		Model:            payloadString(payload, "model"),
+		DurationMs:       payloadInt64(payload, "durationMs"),
+		Added:            payloadInt32(payload, "added"),
+		Deleted:          payloadInt32(payload, "deleted"),
+		ExitCode:         payloadInt32(payload, "exitCode"),
+		HasExitCode:      payloadBool(payload, "hasExitCode"),
+		IsError:          payloadBool(payload, "isError"),
+		SurfaceId:        payloadString(payload, "surfaceId"),
+		CatalogId:        payloadString(payload, "catalogId"),
+		ProtocolVersion:  payloadString(payload, "protocolVersion"),
+		CheckpointId:     payloadString(payload, "checkpointId"),
+		EventSeq:         eventSeq,
+		HasGitCheckpoint: payloadBool(payload, "hasGitCheckpoint"),
 	}
 	if !hasNonEmptyMeta(meta) {
 		return nil
@@ -1186,6 +1260,7 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 		g.emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID)
 	}
 
+	g.refreshTurnGitCheckpoint(ctx, sessionID, projectID, runID, prompt)
 	parsedOut, streamedText, execErr := g.dispatchAgentTurnBackend(ctx, conn, sessionID, runID, blockID, toolID, prompt, sendReq)
 	scrubbed := g.scrubber.ScrubString(parsedOut.Text)
 	g.setSessionLastOutput(sessionID, scrubbed)

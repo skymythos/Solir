@@ -264,10 +264,13 @@ func handleCodexCollabAgentItem(method string, item *codexItemPayload, parsed *p
 			status = "failed"
 		}
 	}
-	summary := strings.TrimSpace(item.Prompt)
+	promptText := parsed.scrub(strings.TrimSpace(item.Prompt))
+	var outputText string
+	summary := promptText
 	for _, st := range item.AgentsStates {
 		if msg := strings.TrimSpace(st.Message); msg != "" {
-			summary = msg
+			outputText = parsed.scrub(msg)
+			summary = outputText
 			break
 		}
 	}
@@ -277,7 +280,9 @@ func handleCodexCollabAgentItem(method string, item *codexItemPayload, parsed *p
 		ToolID:  "codex",
 		Model:   state.model,
 		Status:  status,
-		Summary: parsed.scrub(summary),
+		Summary: summary,
+		Prompt:  promptText,
+		Output:  outputText,
 	}
 	ev := parsed.baseEvent(EventSubagentUpdated)
 	ev.BlockID = sub.ID

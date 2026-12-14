@@ -62,6 +62,7 @@ export {
 export {
   collectActiveSetSessionIds,
   evictPassiveSessionBlocks,
+  evictSessionBlocksPatch,
   MAX_HYDRATED_PASSIVE_SESSIONS,
   touchLruOrder,
   type SessionHydrationPatch,

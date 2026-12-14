@@ -117,6 +117,17 @@ export function mapQueuedMessage(pb: QueuedMessage): QueuedMessageItem {
   };
 }
 
+function optPositiveNum(v: bigint): number | undefined {
+  const n = Number(v);
+  if (n > 0) return n;
+  return undefined;
+}
+
+function optStringList(items: readonly string[]): readonly string[] | undefined {
+  if (items.length === 0) return undefined;
+  return [...items];
+}
+
 export function mapSubagentActivity(pb: SubagentActivity): SubagentActivityItem {
   return {
     id: pb.id,
@@ -128,6 +139,13 @@ export function mapSubagentActivity(pb: SubagentActivity): SubagentActivityItem 
     status: SUBAGENT_STATUS_MAP[pb.status] ?? "pending",
     summary: pb.summary,
     updatedAt: pb.updatedAt || new Date().toISOString(),
+    prompt: pb.prompt || undefined,
+    output: pb.output || undefined,
+    startedAtUnixMs: optPositiveNum(pb.startedAtUnixMs),
+    durationMs: optPositiveNum(pb.durationMs),
+    inputTokens: optPositiveNum(pb.inputTokens),
+    outputTokens: optPositiveNum(pb.outputTokens),
+    toolCalls: optStringList(pb.toolCalls),
   };
 }
 

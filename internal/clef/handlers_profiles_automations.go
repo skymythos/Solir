@@ -578,13 +578,7 @@ func (g *Gateway) ensureSessionMetaExists(sessionID, projectID, toolID, prompt s
 		g.stateMu.Unlock()
 		return
 	}
-	title := strings.TrimSpace(prompt)
-	if idx := strings.IndexByte(title, '\n'); idx >= 0 {
-		title = strings.TrimSpace(title[:idx])
-	}
-	if len([]rune(title)) > 48 {
-		title = string([]rune(title)[:48])
-	}
+	title := summarizePromptTitle(g.scrubber.ScrubString(prompt))
 	sess := &clefpb.Session{
 		Id:               sid,
 		Title:            fallbackStr(title, "New Session"),

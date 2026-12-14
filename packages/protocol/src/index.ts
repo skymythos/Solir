@@ -1,6 +1,7 @@
 // @solir/protocol — Clef Protobuf Wire Protocol & Domain Contracts
 // Single Source of Truth generated from `proto/solir/clef/v1/*.proto` via `buf`.
 
+import type { StreamBlockMeta } from "./catalogTypes";
 import type { ExecutionEnvironmentName } from "./connectorTypes";
 import type { GrantScopeName } from "./sandboxToolTypes";
 
@@ -73,31 +74,7 @@ export interface StreamBlock {
   readonly cli?: string;
   readonly streaming?: boolean;
   readonly collapsed?: boolean;
-  readonly meta?: {
-    readonly command?: string;
-    readonly durationMs?: number;
-    readonly filePath?: string;
-    readonly added?: number;
-    readonly deleted?: number;
-    readonly approvalId?: string;
-    readonly impactScope?: string;
-    readonly channel?: string;
-    readonly status?: ApprovalStatus;
-    readonly attachmentUri?: string;
-    readonly attachments?: readonly string[];
-    readonly isError?: boolean;
-    readonly model?: string;
-    readonly surfaceId?: string;
-    readonly catalogId?: string;
-    readonly protocolVersion?: string;
-    readonly turnId?: string;
-    readonly phase?: string;
-    readonly toolKind?: string;
-    readonly exitCode?: number;
-    readonly hasExitCode?: boolean;
-    readonly cwd?: string;
-    readonly toolStatus?: string;
-  };
+  readonly meta?: StreamBlockMeta;
   readonly createdAt: string;
 }
 
