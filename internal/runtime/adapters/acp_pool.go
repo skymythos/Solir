@@ -267,6 +267,24 @@ func (p *ACPPool) SupportsTool(toolID string) bool {
 	return ok
 }
 
+func (p *ACPPool) Capabilities(_ string) AdapterCapabilities {
+	return AdapterCapabilities{
+		Streaming:           true,
+		Thinking:            true,
+		ToolStreaming:       true,
+		InlineDiffs:         true,
+		InteractiveApproval: true,
+		UserInput:           true,
+		PlanMode:            true,
+		NativeThreadResume:  true,
+		MidTurnSteer:        false,
+		Interrupt:           true,
+		NativeCompact:       false,
+		NativeMCP:           true,
+		MultimodalInput:     true,
+	}
+}
+
 func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	if p.driver == nil {
 		return TurnResult{}, ErrMissingDriver
@@ -384,6 +402,73 @@ func (p *ACPPool) Interrupt(sessionID string) error {
 	return sess.worker.notify("session/cancel", acpSessionCancelParams{
 		SessionID: sess.acpSessionID,
 	})
+}
+
+func (p *ACPPool) RespondApproval(sessionID, requestID, decision string) error {
+	outcome := "rejected"
+	if decision == "accept" || decision == "acceptForSession" {
+		outcome = "approved"
+	}
+	return p.RespondPermission(sessionID, requestID, outcome)
+}
+
+func (p *ACPPool) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
+	if len(answers) == 0 {
+		return p.RespondElicitation(sessionID, requestID, "decline", nil)
+	}
+	content := make(map[string]any, len(answers))
+	for k, vals := range answers {
+		if len(vals) == 1 {
+			content[k] = vals[0]
+			continue
+		}
+		content[k] = vals
+	}
+	return p.RespondElicitation(sessionID, requestID, "accept", content)
+}
+
+func (p *ACPPool) CompactThread(_ context.Context, _ string) error {
+	return ErrCompactNotSupported
+}
+
+func (p *ACPPool) HasThread(sessionID string) bool {
+	cleanID := strings.TrimSpace(sessionID)
+	if cleanID == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, w := range p.workers {
+		w.routeMu.RLock()
+		_, ok := w.solirToACP[cleanID]
+		w.routeMu.RUnlock()
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *ACPPool) DropSession(sessionID string) {
+	cleanID := strings.TrimSpace(sessionID)
+	if cleanID == "" {
+		return
+	}
+	p.mu.Lock()
+	workers := make([]*acpWorker, 0, len(p.workers))
+	for _, w := range p.workers {
+		workers = append(workers, w)
+	}
+	p.mu.Unlock()
+	for _, w := range workers {
+		w.routeMu.Lock()
+		acpID, ok := w.solirToACP[cleanID]
+		if ok {
+			delete(w.solirToACP, cleanID)
+			delete(w.routes, acpID)
+		}
+		w.routeMu.Unlock()
+	}
 }
 
 func (p *ACPPool) RespondPermission(sessionID, requestID, outcome string) error {

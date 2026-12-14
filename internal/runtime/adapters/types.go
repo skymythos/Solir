@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
@@ -122,6 +123,22 @@ type CanonicalEvent struct {
 	ErrMsg           string
 }
 
+type AdapterCapabilities struct {
+	Streaming           bool
+	Thinking            bool
+	ToolStreaming       bool
+	InlineDiffs         bool
+	InteractiveApproval bool
+	UserInput           bool
+	PlanMode            bool
+	NativeThreadResume  bool
+	MidTurnSteer        bool
+	Interrupt           bool
+	NativeCompact       bool
+	NativeMCP           bool
+	MultimodalInput     bool
+}
+
 type TurnRequest struct {
 	SessionID          string
 	RunID              string
@@ -132,10 +149,12 @@ type TurnRequest struct {
 	Model              string
 	Effort             string
 	CollaborationMode  string
+	PermissionMode     string
 	SystemPrompt       string
 	WorkerIsolationKey string
 	ExtraArgs          []string
 	Attachments        []string
+	MCPServers         []isolation.MCPServerSpec
 	ApprovalPolicy     string
 	SandboxMode        string
 	ReadOnly           bool
@@ -162,20 +181,29 @@ type EventSink func(CanonicalEvent)
 type StructuredAdapter interface {
 	Name() string
 	SupportsTool(toolID string) bool
+	Capabilities(toolID string) AdapterCapabilities
 	RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error)
 	Steer(sessionID, prompt string) error
 	Interrupt(sessionID string) error
+	RespondApproval(sessionID, requestID, decision string) error
+	RespondUserInput(sessionID, requestID string, answers map[string][]string) error
+	CompactThread(ctx context.Context, sessionID string) error
+	HasThread(sessionID string) bool
+	DropSession(sessionID string)
 	Close() error
 }
 
 var (
-	ErrMissingDriver     = errors.New("adapters: sandbox driver is required")
-	ErrInvalidRequest    = errors.New("adapters: invalid turn request")
-	ErrSteerNotSupported = errors.New("adapters: steer not supported for active session")
-	ErrSessionNotActive  = errors.New("adapters: session not active")
-	ErrFallbackPTY       = errors.New("adapters: tool requires PTY fallback")
-	ErrAdapterClosed     = errors.New("adapters: adapter closed")
-	ErrRPCOverload       = errors.New("adapters: pending RPC queue limit reached")
+	ErrMissingDriver         = errors.New("adapters: sandbox driver is required")
+	ErrInvalidRequest        = errors.New("adapters: invalid turn request")
+	ErrSteerNotSupported     = errors.New("adapters: steer not supported for active session")
+	ErrApprovalNotSupported  = errors.New("adapters: approval not supported for active session")
+	ErrUserInputNotSupported = errors.New("adapters: user input not supported for active session")
+	ErrCompactNotSupported   = errors.New("adapters: thread compaction not supported for session")
+	ErrSessionNotActive      = errors.New("adapters: session not active")
+	ErrFallbackPTY           = errors.New("adapters: tool requires PTY fallback")
+	ErrAdapterClosed         = errors.New("adapters: adapter closed")
+	ErrRPCOverload           = errors.New("adapters: pending RPC queue limit reached")
 )
 
 const (
@@ -194,10 +222,12 @@ type parsedTurnRequest struct {
 	model              string
 	effort             string
 	collaborationMode  string
+	permissionMode     string
 	systemPrompt       string
 	workerIsolationKey string
 	extraArgs          []string
 	attachments        []string
+	mcpServers         []isolation.MCPServerSpec
 	approvalPolicy     string
 	sandboxMode        string
 	readOnly           bool
@@ -242,10 +272,12 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		model:              strings.TrimSpace(req.Model),
 		effort:             strings.TrimSpace(req.Effort),
 		collaborationMode:  strings.TrimSpace(req.CollaborationMode),
+		permissionMode:     strings.TrimSpace(req.PermissionMode),
 		systemPrompt:       strings.TrimSpace(req.SystemPrompt),
 		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
 		extraArgs:          append([]string(nil), req.ExtraArgs...),
 		attachments:        append([]string(nil), req.Attachments...),
+		mcpServers:         cloneMCPServers(req.MCPServers),
 		approvalPolicy:     strings.TrimSpace(req.ApprovalPolicy),
 		sandboxMode:        strings.TrimSpace(req.SandboxMode),
 		readOnly:           req.ReadOnly,
@@ -274,6 +306,23 @@ func cloneEnvMap(src map[string]string) map[string]string {
 	dst := make(map[string]string, len(src))
 	maps.Copy(dst, src)
 	return dst
+}
+
+func cloneMCPServers(src []isolation.MCPServerSpec) []isolation.MCPServerSpec {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]isolation.MCPServerSpec, len(src))
+	for i, srv := range src {
+		out[i] = isolation.MCPServerSpec{
+			Name:    srv.Name,
+			Command: srv.Command,
+			Args:    append([]string(nil), srv.Args...),
+			Env:     cloneEnvMap(srv.Env),
+			EnvVars: append([]string(nil), srv.EnvVars...),
+		}
+	}
+	return out
 }
 
 func (r *parsedTurnRequest) execSpec(args []string) sandbox.ExecSpec {
