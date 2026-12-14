@@ -1,6 +1,5 @@
 import {
   GrantScope as PbGrantScope,
-  InstallMethodKind as PbInstallMethodKind,
   PathAccessMode as PbPathAccessMode,
   PbApprovalStatus,
   PbStreamBlockKind as PbBlockKind,
@@ -8,7 +7,6 @@ import {
   PermissionMode as PbPermissionMode,
   RiskLevel as PbRiskLevel,
   SandboxDriverKind as PbDriverKind,
-  ToolSource as PbToolSource,
   type ApprovalRecord,
   type GrantScopeName,
   type PathGrant,
@@ -22,14 +20,12 @@ import {
   type StreamBlock,
   type StreamBlockKind,
   type StreamBlockRole,
-  type ToolEntry,
-  type ToolEntrySummary,
-  type ToolInstallOption,
 } from "@solir/protocol";
 import { mintServerApprovedStamp, type AuthoritativeApprovalRecord } from "../state/store";
 import { mapProject, mapSessionRemoteFields } from "./connectorMappers";
+import { mapToolEntry } from "./toolMappers";
 
-export { mapProject };
+export { mapProject, mapToolEntry };
 
 const BLOCK_KIND_MAP: Readonly<Record<number, StreamBlockKind>> = {
   [PbBlockKind.TEXT]: "text",
@@ -52,21 +48,6 @@ const PERMISSION_MODE_MAP: Readonly<Record<number, PermissionModeName>> = {
   [PbPermissionMode.STRICT]: "strict",
   [PbPermissionMode.STANDARD]: "standard",
   [PbPermissionMode.AUTO]: "auto",
-};
-
-const TOOL_SOURCE_MAP: Readonly<Record<number, ToolEntrySummary["source"]>> = {
-  [PbToolSource.NONE]: "none",
-  [PbToolSource.SANDBOX]: "sandbox",
-  [PbToolSource.HOST]: "host",
-  [PbToolSource.CUSTOM_PATH]: "custom_path",
-};
-
-const INSTALL_KIND_MAP: Readonly<Record<number, ToolInstallOption["kind"]>> = {
-  [PbInstallMethodKind.OFFICIAL_BINARY]: "official_binary",
-  [PbInstallMethodKind.MISE]: "mise",
-  [PbInstallMethodKind.HOMEBREW]: "homebrew",
-  [PbInstallMethodKind.NPM]: "npm",
-  [PbInstallMethodKind.CARGO]: "cargo",
 };
 
 const RISK_LEVEL_MAP: Readonly<Record<number, RiskLevelName>> = {
@@ -254,25 +235,5 @@ export function mapSandboxSettings(pb: SandboxSettings): SandboxState {
       permissionMode: "standard",
     },
     sandboxAutoAllow: pb.sandboxAutoAllow,
-  };
-}
-
-export function mapToolEntry(pb: ToolEntry): ToolEntrySummary {
-  return {
-    id: pb.id,
-    name: pb.name,
-    installed: pb.installed,
-    source: TOOL_SOURCE_MAP[pb.source] ?? "none",
-    binaryPath: pb.binaryPath,
-    customPath: pb.customPath,
-    version: pb.version,
-    authenticated: pb.authenticated,
-    loginHint: pb.loginHint,
-    installMethods: pb.installMethods.map((m) => ({
-      kind: INSTALL_KIND_MAP[m.kind] ?? "official_binary",
-      label: m.label,
-      command: m.command,
-      available: m.available,
-    })),
   };
 }

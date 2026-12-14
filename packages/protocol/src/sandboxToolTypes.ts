@@ -1,6 +1,21 @@
 export type GrantScopeName = "once" | "project" | "deny";
 export type PathAccessName = "read_only" | "read_write";
-export type ToolSourceName = "none" | "sandbox" | "host" | "custom_path";
+export type ToolSourceName =
+  | "none"
+  | "sandbox"
+  | "host"
+  | "custom_path"
+  | "desktop_app"
+  | "desktop_bridge";
+
+export interface ToolRuntimeCandidateSummary {
+  readonly source: ToolSourceName;
+  readonly originLabel: string;
+  readonly binaryPath: string;
+  readonly version: string;
+  readonly capabilityTier: string;
+  readonly runnable: boolean;
+}
 
 export interface SandboxProfileSummary {
   readonly id: string;
@@ -66,6 +81,9 @@ export interface ToolEntrySummary {
   readonly authenticated: boolean;
   readonly loginHint: string;
   readonly installMethods: readonly ToolInstallOption[];
+  readonly runtimeOrigin?: string;
+  readonly capabilityTier?: string;
+  readonly candidates?: readonly ToolRuntimeCandidateSummary[];
 }
 
 export interface P2PStatus {

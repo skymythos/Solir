@@ -1,18 +1,27 @@
 import { Loader2, Search } from "lucide-react";
-import type { CLIRoutingConfig, CLIRuntimeInfo, MaasProviderSummary } from "@solir/protocol";
-import { useI18n, type TranslateFn } from "../../i18n";
+import type {
+  CLIRoutingConfig,
+  CLIRuntimeInfo,
+  MaasProviderSummary,
+  ToolEntrySummary,
+} from "@solir/protocol";
+import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import {
+  MaasRoutingSelectControls,
+  NativeOnlyAssistantControls,
+  resolveInstallBaseText,
+  type AssistantSpec,
+} from "./MaasCliRoutingParts";
 
-const ASSISTANT_SPECS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
+const ASSISTANT_SPECS: readonly AssistantSpec[] = [
   { id: "codex", label: "Codex" },
   { id: "claude", label: "Claude Code" },
+  { id: "agy", label: "Antigravity", nativeOnly: true },
   { id: "pi", label: "Pi" },
   { id: "dsh", label: "DeepSeek" },
 ];
-
-const FIRST_ASSIGNED = "__first__";
 
 function resolveActiveProvider(
   cfg: CLIRoutingConfig | undefined,
@@ -22,107 +31,30 @@ function resolveActiveProvider(
   return providers.find((p) => p.id === cfg.providerId && p.enabled);
 }
 
-function normalizeAssignedModelChoice(next: string): string {
-  if (next === FIRST_ASSIGNED) return "";
-  return next;
-}
-
-interface InstallSubtitleInput {
-  readonly installed: boolean;
-  readonly discoveryEnabled: boolean;
-  readonly activeProv: MaasProviderSummary | undefined;
-  readonly assignedCount: number;
-  readonly t: TranslateFn;
-}
-
-function resolveInstallSubtitle(input: InstallSubtitleInput): string {
-  const { installed, discoveryEnabled, activeProv, assignedCount, t } = input;
-  let base = t("maas.notInstalled");
-  if (installed) {
-    base = t("maas.installed");
-  } else if (!discoveryEnabled) {
-    base = t("maas.discoveryOff");
-  }
-  if (!activeProv) return base;
-  return `${base} · ${assignedCount} ${t("maas.assignedCount")}`;
-}
-
-function resolveRouteSelection(next: string): { mode: "maas" | "native"; providerId?: string } {
-  if (next.startsWith("maas:")) {
-    return { mode: "maas", providerId: next.slice(5) };
-  }
-  return { mode: "native", providerId: undefined };
-}
-
-function resolveModeValue(activeProv: MaasProviderSummary | undefined): string {
-  if (activeProv) return `maas:${activeProv.id}`;
-  return "native";
-}
-
-function DefaultModelSelect(props: {
-  readonly cliId: string;
-  readonly cliLabel: string;
-  readonly providerId: string;
-  readonly assignedModels: readonly string[];
-  readonly defaultModel: string;
-}) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const { cliId, cliLabel, providerId, assignedModels, defaultModel } = props;
-  if (assignedModels.length === 0) return null;
-
-  return (
-    <Select
-      value={defaultModel || FIRST_ASSIGNED}
-      onValueChange={(next) => {
-        void dispatch({
-          kind: "maas.setCliRouting",
-          cli: cliId,
-          mode: "maas",
-          providerId,
-          defaultModel: normalizeAssignedModelChoice(next),
-        });
-      }}
-    >
-      <SelectTrigger aria-label={`${cliLabel} default model`} className="h-8 w-40 text-xs">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={FIRST_ASSIGNED}>
-          {t("maas.defaultModelLabel")}: {assignedModels[0]}
-        </SelectItem>
-        {assignedModels.map((m) => (
-          <SelectItem key={m} value={m}>
-            {m}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
 function AssistantRoutingRow(props: {
-  readonly meta: (typeof ASSISTANT_SPECS)[number];
+  readonly meta: AssistantSpec;
   readonly cliInfo: CLIRuntimeInfo | undefined;
+  readonly toolInfo: ToolEntrySummary | undefined;
   readonly discoveryEnabled: boolean;
   readonly cfg: CLIRoutingConfig | undefined;
   readonly providers: readonly MaasProviderSummary[];
 }) {
-  const dispatch = useDispatch();
   const { t } = useI18n();
   const busyAction = useSlice((s) => s.maasBusyAction);
-  const { meta, cliInfo, discoveryEnabled, cfg, providers } = props;
+  const { meta, cliInfo, toolInfo, discoveryEnabled, cfg, providers } = props;
   const activeProv = resolveActiveProvider(cfg, providers);
   const assignedModels = activeProv?.cliAssignments[meta.id] ?? [];
-  const modeVal = resolveModeValue(activeProv);
   const switching = busyAction === `routing:${meta.id}`;
-  const subtitle = resolveInstallSubtitle({
-    installed: Boolean(cliInfo?.found),
+  const baseText = resolveInstallBaseText(
+    Boolean(cliInfo?.found || toolInfo?.installed),
     discoveryEnabled,
-    activeProv,
-    assignedCount: assignedModels.length,
-    t,
-  });
+    toolInfo,
+    t
+  );
+  let subtitle = baseText;
+  if (activeProv) {
+    subtitle = `${baseText} · ${assignedModels.length} ${t("maas.assignedCount")}`;
+  }
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -134,45 +66,17 @@ function AssistantRoutingRow(props: {
         <div className="mt-0.5 text-xs text-muted-foreground">{subtitle}</div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
-          value={modeVal}
-          disabled={busyAction !== null}
-          onValueChange={(next) => {
-            const parsed = resolveRouteSelection(next);
-            void dispatch({
-              kind: "maas.setCliRouting",
-              cli: meta.id,
-              mode: parsed.mode,
-              providerId: parsed.providerId,
-            });
-          }}
-        >
-          <SelectTrigger aria-label={`${meta.label} routing mode`} className="h-8 w-40 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="native">{t("maas.modeNative")}</SelectItem>
-            {providers
-              .filter((p) => p.enabled)
-              .map((p) => (
-                <SelectItem key={p.id} value={`maas:${p.id}`}>
-                  {p.name}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
-
-        {activeProv && (
-          <DefaultModelSelect
-            cliId={meta.id}
-            cliLabel={meta.label}
-            providerId={activeProv.id}
-            assignedModels={assignedModels}
-            defaultModel={cfg?.defaultModel ?? ""}
-          />
-        )}
-      </div>
+      {meta.nativeOnly && <NativeOnlyAssistantControls meta={meta} toolInfo={toolInfo} />}
+      {!meta.nativeOnly && (
+        <MaasRoutingSelectControls
+          meta={meta}
+          activeProv={activeProv}
+          assignedModels={assignedModels}
+          cfg={cfg}
+          providers={providers}
+          busy={busyAction !== null}
+        />
+      )}
     </div>
   );
 }
@@ -182,6 +86,7 @@ export function MaasCliRoutingCards() {
   const { t } = useI18n();
   const maas = useSlice((s) => s.maas);
   const clis = useSlice((s) => s.clis);
+  const tools = useSlice((s) => s.tools);
   const allowPathScan = useSlice((s) => s.sandbox?.discovery.allowPathScan ?? false);
 
   return (
@@ -213,6 +118,7 @@ export function MaasCliRoutingCards() {
             key={meta.id}
             meta={meta}
             cliInfo={clis.find((c) => c.id === meta.id)}
+            toolInfo={tools.find((tool) => tool.id === meta.id)}
             discoveryEnabled={allowPathScan}
             cfg={maas.cliRouting[meta.id]}
             providers={maas.providers}

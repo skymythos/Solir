@@ -140,7 +140,10 @@ export function ConfigImportPanel() {
   const showEmptyHint = !preview || (preview.discoveryGranted && candidates.length === 0);
 
   const handleScan = () => {
-    void dispatch({ kind: "configImport.preview", sources: ["claude", "codex"] });
+    void dispatch({
+      kind: "configImport.preview",
+      sources: ["claude", "codex", "antigravity", "desktop"],
+    });
   };
 
   const handleApply = () => {
