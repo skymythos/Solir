@@ -13,6 +13,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -23,8 +24,7 @@ func (g *Gateway) shouldUseStructuredAdapter(toolID string) bool {
 	if g.toolExecHook != nil || g.adapters == nil {
 		return false
 	}
-	id := strings.ToLower(strings.TrimSpace(toolID))
-	return id == "codex" || id == "claude"
+	return g.adapters.TierForTool(toolID) == adapters.TierStructured
 }
 
 func (g *Gateway) runStructuredTurn(
@@ -33,7 +33,7 @@ func (g *Gateway) runStructuredTurn(
 	sessionID, runID, mainBlockID, toolID, prompt string,
 	sendReq *clefpb.SendPromptRequest,
 ) (parsedCLIOutput, bool, error) {
-	turnReq, earlyOut, earlyErr := g.prepareStructuredTurnRequest(sessionID, runID, toolID, prompt, sendReq)
+	turnReq, earlyOut, earlyErr := g.prepareStructuredTurnRequest(ctx, sessionID, runID, toolID, prompt, sendReq)
 	if earlyErr != nil || earlyOut != nil {
 		if earlyOut != nil {
 			return *earlyOut, false, earlyErr
@@ -55,6 +55,7 @@ func (g *Gateway) runStructuredTurn(
 
 	res, runErr := g.adapters.RunTurn(ctx, turnReq, bridge.handleEvent)
 	bridge.finish()
+	g.maybeInvalidateAgyAuthOnError(toolID, res.Text, runErr)
 	usage := buildStructuredContextUsage(toolID, res, sendReq.GetModel())
 	text := res.Text
 	emittedErr := bridge.didEmitError()
@@ -64,7 +65,21 @@ func (g *Gateway) runStructuredTurn(
 	return parsedCLIOutput{Text: text, Usage: usage}, bridge.didStreamText() || emittedErr, runErr
 }
 
+func (g *Gateway) maybeInvalidateAgyAuthOnError(toolID, resText string, runErr error) {
+	if runErr == nil || !strings.EqualFold(toolID, "agy") {
+		return
+	}
+	errText := runErr.Error() + " " + resText
+	if !strings.Contains(errText, "Authentication required") && !strings.Contains(errText, "not logged into Antigravity") {
+		return
+	}
+	if layout, err := g.cfg.Policy.Layout(); err == nil && layout != nil {
+		invalidateAgyAuthMarker(layout.ProfileHome(g.cfg.Policy.Snapshot().ActiveProfileID))
+	}
+}
+
 func (g *Gateway) prepareStructuredTurnRequest(
+	ctx context.Context,
 	sessionID, runID, toolID, prompt string,
 	sendReq *clefpb.SendPromptRequest,
 ) (adapters.TurnRequest, *parsedCLIOutput, error) {
@@ -78,26 +93,10 @@ func (g *Gateway) prepareStructuredTurnRequest(
 	}
 	binPath := g.resolveToolBinary(toolID)
 	if binPath == "" {
-		return adapters.TurnRequest{}, &parsedCLIOutput{
-			Text: fmt.Sprintf("Tool %q is not installed yet. Open Settings -> Safety & Isolation to enable host discovery or set a custom path.", toolID),
-		}, nil
+		return adapters.TurnRequest{}, &parsedCLIOutput{Text: g.missingToolMessage(toolID)}, nil
 	}
 
-	ep, baseMCPs := g.prepareComputerUseForRun()
-	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
-	if profilePrompt := g.resolveSessionAgentProfilePrompt(sessionID); profilePrompt != "" {
-		systemPrompt = combinePromptSections(profilePrompt, systemPrompt)
-	}
-	systemPrompt = appendBuiltinA2UISkillPrompt(systemPrompt)
-	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, toolID, systemPrompt, mcpServers)
-
-	prep, err := isolation.PrepareEphemeralRun(isolation.AgentRunSpec{
-		RunID:        runID,
-		SolirHome:    layout.Root,
-		CLI:          toolID,
-		MCPServers:   mcpServers,
-		SystemPrompt: systemPrompt,
-	})
+	ep, coordCfg, prep, mountedEnv, systemPrompt, err := g.prepareStructuredEphemeralRun(sessionID, runID, toolID, layout.Root, sendReq)
 	if err != nil {
 		return adapters.TurnRequest{}, nil, err
 	}
@@ -110,21 +109,15 @@ func (g *Gateway) prepareStructuredTurnRequest(
 	}
 	envUnset := g.applyMaasRunBinding(layout.Root, toolID, sendReq.GetModel(), envOverlay, &extraArgs)
 
-	if authMsg, ok := checkStructuredToolAuthReady(toolID, layout.ProfileHome(snap.ActiveProfileID), envOverlay); !ok {
+	workDir := g.resolveRunWorkDir(sessionID, sendReq.GetProjectId())
+	if authMsg, ok := g.checkStructuredToolAuthReady(ctx, sessionID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
 		return adapters.TurnRequest{}, &parsedCLIOutput{Text: authMsg}, fmt.Errorf("%s sandbox authentication required", toolID)
 	}
 
-	workDir := g.resolveRunWorkDir(sessionID, sendReq.GetProjectId())
 	execGrants := g.buildCodexExecGrants(snap.PathGrants, attachments, binPath, layout.Root, coordCfg.IsMainChat)
-	userPrompt := g.buildStructuredUserPrompt(sessionID, runID, toolID, prompt, attachments)
-	isolationKey := computeCodexWorkerIsolationKey(
-		snap.ActiveProfileID,
-		coordCfg,
-		envOverlay["CODEX_HOME"],
-		extraArgs,
-		execGrants,
-	)
-
+	userPrompt := g.buildStructuredUserPrompt(sessionID, runID, prompt, attachments)
+	isolationKey := computeCodexWorkerIsolationKey(snap.ActiveProfileID, coordCfg, envOverlay["CODEX_HOME"], extraArgs, execGrants)
+	permMode := g.currentPermissionMode()
 	return adapters.TurnRequest{
 		SessionID:          sessionID,
 		RunID:              runID,
@@ -135,11 +128,13 @@ func (g *Gateway) prepareStructuredTurnRequest(
 		Model:              sendReq.GetModel(),
 		Effort:             sendReq.GetEffort(),
 		CollaborationMode:  sendReq.GetCollaborationMode(),
+		PermissionMode:     structuredPermissionModeName(permMode),
 		SystemPrompt:       systemPrompt,
 		WorkerIsolationKey: isolationKey,
 		ExtraArgs:          extraArgs,
 		Attachments:        attachments,
-		ApprovalPolicy:     codexApprovalPolicyForMode(g.currentPermissionMode()),
+		MCPServers:         prep.TypedMCPServers,
+		ApprovalPolicy:     codexApprovalPolicyForMode(permMode),
 		ReadOnly:           coordCfg.IsMainChat,
 		Env:                envOverlay,
 		EnvUnset:           envUnset,
@@ -159,6 +154,28 @@ func (g *Gateway) prepareStructuredTurnRequest(
 	}, nil, nil
 }
 
+func (g *Gateway) prepareStructuredEphemeralRun(
+	sessionID, runID, toolID, layoutRoot string,
+	sendReq *clefpb.SendPromptRequest,
+) (computeruse.Endpoint, coordRunConfig, *isolation.PreparedRun, map[string]string, string, error) {
+	ep, baseMCPs := g.prepareComputerUseForRun()
+	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
+	if profilePrompt := g.resolveSessionAgentProfilePrompt(sessionID); profilePrompt != "" {
+		systemPrompt = combinePromptSections(profilePrompt, systemPrompt)
+	}
+	systemPrompt = appendBuiltinA2UISkillPrompt(systemPrompt)
+	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, toolID, systemPrompt, mcpServers)
+
+	prep, err := isolation.PrepareEphemeralRun(isolation.AgentRunSpec{
+		RunID:        runID,
+		SolirHome:    layoutRoot,
+		CLI:          toolID,
+		MCPServers:   mcpServers,
+		SystemPrompt: systemPrompt,
+	})
+	return ep, coordCfg, prep, mountedEnv, systemPrompt, err
+}
+
 func (g *Gateway) buildCodexExecGrants(
 	base []sandbox.PathGrant,
 	attachments []string,
@@ -176,9 +193,20 @@ func (g *Gateway) buildCodexExecGrants(
 	return grants
 }
 
-func (g *Gateway) buildStructuredUserPrompt(sessionID, runID, toolID, prompt string, attachments []string) string {
+func (g *Gateway) missingToolMessage(toolID string) string {
+	if strings.EqualFold(toolID, "agy") && g.cfg.Tools != nil {
+		for _, entry := range g.cfg.Tools.List().Tools {
+			if entry.ID == "agy" && entry.Source == tools.SourceDesktopBridge {
+				return "Antigravity Desktop was detected, but Tier-1 ACP requires the sandboxed agy binary. Open Settings -> Safety & Isolation and click Install Sandboxed agy."
+			}
+		}
+	}
+	return fmt.Sprintf("Tool %q is not installed yet. Open Settings -> Safety & Isolation to enable host discovery or set a custom path.", toolID)
+}
+
+func (g *Gateway) buildStructuredUserPrompt(sessionID, runID, prompt string, attachments []string) string {
 	userPrompt := appendAttachmentsToPrompt(prompt, attachments)
-	if (strings.EqualFold(toolID, "codex") || strings.EqualFold(toolID, "claude")) && g.adapters.HasThread(sessionID) {
+	if g.adapters.HasThread(sessionID) {
 		return userPrompt
 	}
 	history := g.buildRecentSessionHistoryContext(sessionID, runID)
@@ -188,11 +216,32 @@ func (g *Gateway) buildStructuredUserPrompt(sessionID, runID, toolID, prompt str
 	return history + "\n\n[Current User Request]\n" + userPrompt
 }
 
-func checkStructuredToolAuthReady(toolID, profileHome string, envOverlay map[string]string) (string, bool) {
-	if !strings.EqualFold(toolID, "codex") {
+func (g *Gateway) checkStructuredToolAuthReady(
+	ctx context.Context,
+	sessionID, toolID, binPath, workDir string,
+	envOverlay map[string]string,
+	layout *sandbox.SandboxLayout,
+	snap sandbox.PersistedPolicy,
+) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(toolID)) {
+	case "codex":
+		return checkCodexSandboxAuthReady(layout.ProfileHome(snap.ActiveProfileID), envOverlay)
+	case "agy":
+		return g.checkAgySandboxAuth(ctx, sessionID, binPath, workDir, envOverlay, layout, snap)
+	default:
 		return "", true
 	}
-	return checkCodexSandboxAuthReady(profileHome, envOverlay)
+}
+
+func structuredPermissionModeName(mode clefpb.PermissionMode) string {
+	switch mode {
+	case clefpb.PermissionMode_PERMISSION_MODE_STRICT:
+		return "strict"
+	case clefpb.PermissionMode_PERMISSION_MODE_AUTO:
+		return "auto"
+	default:
+		return "standard"
+	}
 }
 
 func checkCodexSandboxAuthReady(profileHome string, envOverlay map[string]string) (string, bool) {

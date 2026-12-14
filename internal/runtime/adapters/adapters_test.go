@@ -472,11 +472,18 @@ func assertACPSessionIsolated(t *testing.T, ownTag, foreignTag string, events []
 	t.Helper()
 	ownHits := 0
 	approvals := 0
+	userInputs := 0
 	for _, ev := range events {
 		combined := ev.Text + " " + ev.Title
 		if ev.Approval != nil {
 			approvals++
 			combined += " " + ev.Approval.Target + " " + ev.Approval.Kind
+		}
+		if ev.UserInput != nil {
+			userInputs++
+			for _, q := range ev.UserInput.Questions {
+				combined += " " + q.Question + " " + q.Header
+			}
 		}
 		if strings.Contains(combined, foreignTag) {
 			t.Fatalf("session %s received cross-talk from %s in event %+v", ownTag, foreignTag, ev)
@@ -488,8 +495,8 @@ func assertACPSessionIsolated(t *testing.T, ownTag, foreignTag string, events []
 	if ownHits == 0 {
 		t.Fatalf("session %s received no own events", ownTag)
 	}
-	if approvals < 2 {
-		t.Fatalf("expected permission + elicitation approvals for %s, got %d", ownTag, approvals)
+	if approvals < 1 || userInputs < 1 {
+		t.Fatalf("expected permission approval and elicitation user input for %s, got approvals=%d userInputs=%d", ownTag, approvals, userInputs)
 	}
 }
 
@@ -834,6 +841,8 @@ func runMockHelperProcess(mode string) {
 		mockACPCancel()
 	case "acp_retire_once":
 		mockACPRetireOnce()
+	case "agy_acp_full":
+		runMockAgyACPFullServer()
 	case "oneshot_echo":
 		_, _ = io.WriteString(os.Stdout, "oneshot ok sk-secret-1234\n")
 	default:
