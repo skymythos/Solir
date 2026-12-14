@@ -4,10 +4,17 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT_DIR/apps/electron/package.json" | head -n 1)"
+APP_VERSION="${APP_VERSION:-1.0.0}"
+BUILD_NUMBER="${SOLIR_BUILD_NUMBER:-$APP_VERSION}"
+SIGN_IDENTITY="${SOLIR_CODESIGN_IDENTITY:--}"
+MAIN_ENTITLEMENTS="$ROOT_DIR/apps/electron/entitlements.mac.plist"
+SPEECH_ENTITLEMENTS="$ROOT_DIR/apps/electron/entitlements.speech.plist"
+
 echo "[solir-electron] Building @solir/canvas production bundle..."
 pnpm --filter @solir/canvas build:embed
 
-echo "[solir-electron] Building @solir/electron main and preload bundles..."
+echo "[solir-electron] Building @solir/electron main, preload, and native helpers..."
 pnpm --filter @solir/electron build
 
 echo "[solir-electron] Building stripped arm64 solird daemon..."
@@ -70,6 +77,69 @@ ensure_electron_binary() {
   printf 'Electron.app/Contents/MacOS/Electron' > "$pkg_dir/path.txt"
 }
 
+set_plist_string() {
+  local plist="$1"
+  local key="$2"
+  local val="$3"
+  /usr/libexec/PlistBuddy -c "Set :$key $val" "$plist" 2>/dev/null || \
+    /usr/libexec/PlistBuddy -c "Add :$key string $val" "$plist"
+}
+
+sign_item() {
+  local target="$1"
+  local entitlements="${2:-}"
+  if [[ ! -e "$target" ]]; then
+    return 0
+  fi
+  local args=(--force --sign "$SIGN_IDENTITY")
+  if [[ "$SIGN_IDENTITY" != "-" ]]; then
+    args+=(--options runtime)
+    if [[ "$SIGN_IDENTITY" == Developer\ ID\ Application* ]] || [[ "${SOLIR_CODESIGN_TIMESTAMP:-0}" == "1" ]]; then
+      args+=(--timestamp)
+    fi
+    if [[ -n "$entitlements" ]] && [[ -f "$entitlements" ]]; then
+      args+=(--entitlements "$entitlements")
+    fi
+  fi
+  codesign "${args[@]}" "$target"
+}
+
+sign_app_bundle() {
+  local app="$1"
+  echo "[solir-electron] Signing bundle inside-out with identity: $SIGN_IDENTITY"
+  sign_item "$app/Contents/Resources/bin/solird"
+  sign_item "$app/Contents/Resources/bin/solir-speech" "$SPEECH_ENTITLEMENTS"
+  sign_item "$app/Contents/Resources/app/dist/native/solir_macos_chrome.node"
+
+  local fw="$app/Contents/Frameworks"
+  local lib
+  for lib in "$fw/Electron Framework.framework/Versions/A/Libraries/"*.dylib; do
+    if [[ -f "$lib" ]]; then
+      sign_item "$lib"
+    fi
+  done
+  sign_item "$fw/Electron Framework.framework/Versions/A/Helpers/chrome_crashpad_handler"
+  sign_item "$fw/Squirrel.framework/Versions/A/Resources/ShipIt"
+  sign_item "$fw/Mantle.framework"
+  sign_item "$fw/ReactiveObjC.framework"
+  sign_item "$fw/Squirrel.framework"
+  sign_item "$fw/Electron Framework.framework"
+
+  local helper
+  for helper in \
+    "$fw/Electron Helper (GPU).app" \
+    "$fw/Electron Helper (Plugin).app" \
+    "$fw/Electron Helper (Renderer).app" \
+    "$fw/Electron Helper.app"; do
+    if [[ -d "$helper" ]]; then
+      sign_item "$helper" "$MAIN_ENTITLEMENTS"
+    fi
+  done
+
+  sign_item "$app" "$MAIN_ENTITLEMENTS"
+  codesign --verify --deep --strict --verbose=2 "$app"
+}
+
 ensure_electron_binary
 
 ELECTRON_DIST="$ROOT_DIR/apps/electron/node_modules/electron/dist/Electron.app"
@@ -98,6 +168,14 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     echo "[solir-electron] ERROR: Missing bundled macOS chrome addon at $CHROME_NODE" >&2
     exit 1
   fi
+  SPEECH_SRC="$ROOT_DIR/apps/electron/dist/native/solir-speech"
+  if [[ ! -x "$SPEECH_SRC" ]]; then
+    echo "[solir-electron] ERROR: Missing bundled macOS speech helper at $SPEECH_SRC" >&2
+    exit 1
+  fi
+  cp "$SPEECH_SRC" "$APP_DIR/Contents/Resources/bin/solir-speech"
+  chmod +x "$APP_DIR/Contents/Resources/bin/solir-speech"
+  rm -f "$APP_DIR/Contents/Resources/app/dist/native/solir-speech"
 fi
 
 if [[ -f "$ROOT_DIR/apps/macos/Resources/AppIcon.icns" ]]; then
@@ -106,10 +184,14 @@ fi
 
 PLIST="$APP_DIR/Contents/Info.plist"
 if command -v /usr/libexec/PlistBuddy >/dev/null 2>&1 && [[ -f "$PLIST" ]]; then
-  /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Solir" "$PLIST" 2>/dev/null || \
-    /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Solir" "$PLIST"
-  /usr/libexec/PlistBuddy -c "Set :CFBundleName Solir" "$PLIST" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ai.solir.electron" "$PLIST" 2>/dev/null || true
+  set_plist_string "$PLIST" "CFBundleDisplayName" "Solir"
+  set_plist_string "$PLIST" "CFBundleName" "Solir"
+  set_plist_string "$PLIST" "CFBundleIdentifier" "ai.solir.electron"
+  set_plist_string "$PLIST" "CFBundleShortVersionString" "$APP_VERSION"
+  set_plist_string "$PLIST" "CFBundleVersion" "$BUILD_NUMBER"
+  set_plist_string "$PLIST" "LSMinimumSystemVersion" "14.0"
+  set_plist_string "$PLIST" "NSMicrophoneUsageDescription" "Solir uses your microphone for private, on-device voice dictation with zero cloud uploads."
+  set_plist_string "$PLIST" "NSSpeechRecognitionUsageDescription" "Solir uses Apple on-device speech recognition to transcribe voice dictation locally."
 fi
 
 prune_lproj_dir() {
@@ -135,7 +217,9 @@ prune_lproj_dir "$APP_DIR/Contents/Resources"
 prune_lproj_dir "$APP_DIR/Contents/Frameworks/Electron Framework.framework/Versions/A/Resources"
 prune_lproj_dir "$APP_DIR/Contents/Frameworks/Electron Framework.framework/Resources"
 
-codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  sign_app_bundle "$APP_DIR"
+fi
 
 APP_SIZE="$(du -sh "$APP_DIR" | awk '{print $1}')"
-echo "[solir-electron] Built $APP_DIR ($APP_SIZE)"
+echo "[solir-electron] Built $APP_DIR ($APP_SIZE, version $APP_VERSION)"
