@@ -1,4 +1,5 @@
 import {
+  CheckToolUpdatesRequestSchema,
   ClefOp,
   InstallMethodKind as PbInstallKind,
   InstallToolRequestSchema,
@@ -18,7 +19,12 @@ import { runWithErrorToast, type ControllerContext } from "./types";
 
 type ToolsHandlers = Pick<
   ParsedIntentRegistry,
-  "tools.scan" | "tools.setPath" | "tools.install" | "tools.upgrade" | "settings.setPermissionMode"
+  | "tools.scan"
+  | "tools.checkUpdates"
+  | "tools.setPath"
+  | "tools.install"
+  | "tools.upgrade"
+  | "settings.setPermissionMode"
 >;
 
 const INSTALL_METHOD_PB: Readonly<Record<ToolInstallOption["kind"], PbInstallKind>> = {
@@ -57,6 +63,30 @@ export function createToolsHandlers(ctx: ControllerContext): ToolsHandlers {
           clis: syncClisFromTools(s.clis, tools),
         }));
       }),
+    "tools.checkUpdates": async (intent) => {
+      ctx.store.setState({ toolsCheckingUpdates: true });
+      try {
+        await runWithErrorToast(ctx, "Failed to check tool updates", async () => {
+          const res = await ctx.clef.call({
+            op: ClefOp.TOOLS_CHECK_UPDATES,
+            reqSchema: CheckToolUpdatesRequestSchema,
+            reqInit: {
+              toolIds: [...intent.toolIds],
+              forceRefresh: intent.forceRefresh,
+            },
+            resSchema: ListToolsResponseSchema,
+          });
+          const tools = res.tools.map(mapToolEntry);
+          ctx.store.setState((s) => ({
+            tools,
+            miseDetected: res.miseDetected,
+            clis: syncClisFromTools(s.clis, tools),
+          }));
+        });
+      } finally {
+        ctx.store.setState({ toolsCheckingUpdates: false });
+      }
+    },
     "tools.setPath": (intent) =>
       runWithErrorToast(ctx, "Failed to set tool path", async () => {
         const res = await ctx.clef.call({

@@ -77,13 +77,55 @@ func (l *SandboxLayout) EnsureSessionDirs(sessionID string) (configDir, tmpDir, 
 	return configDir, tmpDir, artifactsDir, nil
 }
 
-// RemoveSession removes all isolated session runtime artifacts cleanly.
 func (l *SandboxLayout) RemoveSession(sessionID string) error {
 	id := sanitizeSegment(sessionID, "")
 	if id == "" {
 		return nil
 	}
 	return os.RemoveAll(filepath.Join(l.Root, "sessions", id))
+}
+
+func (l *SandboxLayout) RemoveProfile(profileID string) error {
+	if l == nil || strings.TrimSpace(l.Root) == "" {
+		return errors.New("sandbox layout is invalid")
+	}
+	id, err := validateProfileID(profileID)
+	if err != nil {
+		return err
+	}
+	if id == "default" {
+		return errors.New("cannot remove default profile")
+	}
+	return os.RemoveAll(filepath.Join(l.Root, "profiles", id))
+}
+
+func SupportedAuthTools() []string {
+	return []string{"claude", "codex", "agy", "gemini", "qwen"}
+}
+
+func HasAuthSpecForTool(toolID string) bool {
+	return len(authFilesForTool(toolID)) > 0 || hasKeychainAuthForTool(toolID)
+}
+
+func (l *SandboxLayout) HasProfileAuth(profileID, toolID string) bool {
+	if l == nil || strings.TrimSpace(l.Root) == "" || strings.TrimSpace(toolID) == "" {
+		return false
+	}
+	id, err := validateProfileID(profileID)
+	if err != nil {
+		return false
+	}
+	profileHome := filepath.Join(l.Root, "profiles", id, "home")
+	for _, rel := range authFilesForTool(toolID) {
+		cand := filepath.Join(profileHome, rel)
+		if info, statErr := os.Stat(cand); statErr == nil && !info.IsDir() && info.Size() > 0 {
+			return true
+		}
+	}
+	if hasKeychainAuthForTool(toolID) {
+		return hasIsolatedKeychainAuth(profileHome, toolID)
+	}
+	return false
 }
 
 // ImportHostAuth copies known auth files for toolID from userHome into the isolated profile home once.

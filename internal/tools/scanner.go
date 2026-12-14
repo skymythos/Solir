@@ -39,9 +39,13 @@ func (m *Manager) List() ListResult {
 	maps.Copy(overrides, m.overrides)
 	m.mu.RUnlock()
 
+	cachedUpdates := m.snapshotUpdateCache()
+
 	entries := make([]ToolEntry, 0, len(m.specs))
 	for _, sp := range m.specs {
-		entries = append(entries, m.resolveEntry(sp, sandboxBinDir, profileHome, overrides[sp.ID], hostDirs, allowHost, allowAuth, miseFound))
+		entry := m.resolveEntry(sp, sandboxBinDir, profileHome, overrides[sp.ID], hostDirs, allowHost, allowAuth, miseFound)
+		applyUpdateMetadata(&entry, sp, cachedUpdates[sp.ID])
+		entries = append(entries, entry)
 	}
 	return ListResult{
 		Tools:            entries,

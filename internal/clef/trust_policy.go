@@ -84,6 +84,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_ATTENTION_ACK:                TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_COMPACT:              TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_SEARCH:               TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_SANDBOX_PROFILE_LIST:         TrustPairedDevice,
 
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_UPSERT:     TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_DELETE:     TrustLocalHostOnly,
@@ -103,6 +104,11 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_IM_CHANNEL_DELETE:     TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_UPDATER_CHECK:         TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_UPDATER_STAGE:         TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_SANDBOX_PROFILE_UPSERT:       TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_SANDBOX_PROFILE_DELETE:       TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE:   TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER: TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_TOOLS_CHECK_UPDATES:          TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW: TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY:   TrustLocalHostOnly,
 

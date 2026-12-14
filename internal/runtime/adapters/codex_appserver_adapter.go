@@ -94,6 +94,8 @@ type codexTurnState struct {
 	cacheWriteTokens  int64
 	contextWindow     int64
 	costUSD           float64
+	lastErrMsg        string
+	lastRateLimit     *RateLimitError
 }
 
 type codexInitializeParams struct {
@@ -244,24 +246,23 @@ type codexApprovalParams struct {
 	Permissions json.RawMessage `json:"permissions"`
 }
 
+type codexErrorDetail struct {
+	Message        string          `json:"message"`
+	CodexErrorInfo json.RawMessage `json:"codexErrorInfo,omitempty"`
+}
+
 type codexErrorNotificationParams struct {
-	WillRetry bool `json:"willRetry"`
-	Error     *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	WillRetry bool              `json:"willRetry"`
+	Error     *codexErrorDetail `json:"error"`
 }
 
 type codexTurnCompletedParams struct {
-	Status string `json:"status"`
-	Text   string `json:"text"`
-	Error  *struct {
-		Message string `json:"message"`
-	} `json:"error"`
-	Turn *struct {
-		Status string `json:"status"`
-		Error  *struct {
-			Message string `json:"message"`
-		} `json:"error"`
+	Status string            `json:"status"`
+	Text   string            `json:"text"`
+	Error  *codexErrorDetail `json:"error"`
+	Turn   *struct {
+		Status string            `json:"status"`
+		Error  *codexErrorDetail `json:"error"`
 	} `json:"turn"`
 }
 
@@ -350,9 +351,13 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 	}
 	rawResp, err := worker.call(ctx, "turn/start", startParams)
 	if err != nil {
+		clean := parsed.scrub(err.Error())
 		ev := parsed.baseEvent(EventError)
-		ev.ErrMsg = parsed.scrub(err.Error())
+		ev.ErrMsg = clean
 		parsed.sink(ev)
+		if rl := ClassifyRateLimitText(parsed.toolID, clean); rl != nil {
+			return TurnResult{Tier: TierStructured}, rl
+		}
 		return TurnResult{Tier: TierStructured}, fmt.Errorf("codex turn/start: %w", err)
 	}
 	turn.setTurnID(parseCodexTurnID(rawResp))
@@ -378,9 +383,13 @@ func consumeCodexTurnQueue(
 			if ctx.Err() != nil {
 				sendBestEffortCodexInterrupt(worker, turn)
 			}
+			clean := parsed.scrub(err.Error())
 			ev := parsed.baseEvent(EventError)
-			ev.ErrMsg = parsed.scrub(err.Error())
+			ev.ErrMsg = clean
 			parsed.sink(ev)
+			if rl := ClassifyRateLimitText(parsed.toolID, clean); rl != nil {
+				return state.buildResult(), rl
+			}
 			return state.buildResult(), err
 		}
 		if !ok {
@@ -1027,12 +1036,12 @@ func handleCodexEnvelope(
 	case "turn/completed":
 		return true, handleCodexTurnCompleted(env.Params, parsed, state)
 	default:
-		handleCodexControlEnvelope(env, turn, parsed)
+		handleCodexControlEnvelope(env, turn, parsed, state)
 	}
 	return false, nil
 }
 
-func handleCodexControlEnvelope(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest) {
+func handleCodexControlEnvelope(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest, state *codexTurnState) {
 	switch env.Method {
 	case "item/commandExecution/requestApproval",
 		"item/fileChange/requestApproval",
@@ -1043,7 +1052,7 @@ func handleCodexControlEnvelope(env jsonRPCEnvelope, turn *codexActiveTurn, pars
 	case "item/tool/requestUserInput":
 		handleCodexUserInputRequest(env, turn, parsed)
 	case "error":
-		handleCodexErrorNotification(env.Params, parsed)
+		handleCodexErrorNotification(env.Params, parsed, state)
 	}
 }
 
@@ -1242,17 +1251,27 @@ func defaultCodexApprovalKind(method string) string {
 	}
 }
 
-func handleCodexErrorNotification(raw json.RawMessage, parsed *parsedTurnRequest) {
+func handleCodexErrorNotification(raw json.RawMessage, parsed *parsedTurnRequest, state *codexTurnState) {
 	var p codexErrorNotificationParams
-	if err := json.Unmarshal(raw, &p); err != nil || p.WillRetry || p.Error == nil {
+	if err := json.Unmarshal(raw, &p); err != nil || p.Error == nil {
 		return
 	}
 	msg := strings.TrimSpace(p.Error.Message)
-	if msg == "" {
+	extra := strings.TrimSpace(string(p.Error.CodexErrorInfo))
+	if msg == "" && extra == "" {
 		return
 	}
+	clean := parsed.scrub(firstNonEmpty(msg, extra))
+	if rl := ClassifyRateLimitText(parsed.toolID, clean+" "+parsed.scrub(extra)); rl != nil {
+		rl.RawMessage = clean
+		state.lastRateLimit = rl
+	}
+	if p.WillRetry {
+		return
+	}
+	state.lastErrMsg = clean
 	ev := parsed.baseEvent(EventError)
-	ev.ErrMsg = parsed.scrub(msg)
+	ev.ErrMsg = clean
 	parsed.sink(ev)
 }
 
@@ -1356,7 +1375,7 @@ func handleCodexTurnCompleted(
 	if state.text.Len() == 0 && p.Text != "" {
 		state.text.WriteString(parsed.scrub(p.Text))
 	}
-	status, errMsg := extractCodexCompletionStatus(p)
+	status, errMsg, errInfo := extractCodexCompletionStatus(p)
 	res := state.buildResult()
 	ev := parsed.baseEvent(EventTurnCompleted)
 	ev.Text = res.Text
@@ -1368,32 +1387,47 @@ func handleCodexTurnCompleted(
 	ev.CostUSD = res.CostUSD
 	parsed.sink(ev)
 
-	if status == "failed" || errMsg != "" {
-		cleanErr := parsed.scrub(firstNonEmpty(errMsg, "codex turn failed"))
+	if status == "failed" || errMsg != "" || errInfo != "" {
+		cleanErr := parsed.scrub(firstNonEmpty(errMsg, state.lastErrMsg, errInfo, "codex turn failed"))
 		errEv := parsed.baseEvent(EventError)
 		errEv.ErrMsg = cleanErr
 		parsed.sink(errEv)
+		if rl := ClassifyRateLimitText(parsed.toolID, cleanErr+" "+parsed.scrub(errInfo)); rl != nil {
+			rl.RawMessage = cleanErr
+			return rl
+		}
+		if state.lastRateLimit != nil {
+			return state.lastRateLimit
+		}
 		return errors.New(cleanErr)
 	}
 	return nil
 }
 
-func extractCodexCompletionStatus(p codexTurnCompletedParams) (string, string) {
+func extractCodexCompletionStatus(p codexTurnCompletedParams) (string, string, string) {
 	status := strings.ToLower(strings.TrimSpace(p.Status))
 	errMsg := ""
+	errInfo := ""
 	if p.Error != nil {
 		errMsg = p.Error.Message
+		errInfo = strings.TrimSpace(string(p.Error.CodexErrorInfo))
 	}
 	if p.Turn == nil {
-		return status, errMsg
+		return status, errMsg, errInfo
 	}
 	if status == "" {
 		status = strings.ToLower(strings.TrimSpace(p.Turn.Status))
 	}
-	if errMsg == "" && p.Turn.Error != nil {
+	if p.Turn.Error == nil {
+		return status, errMsg, errInfo
+	}
+	if errMsg == "" {
 		errMsg = p.Turn.Error.Message
 	}
-	return status, errMsg
+	if errInfo == "" {
+		errInfo = strings.TrimSpace(string(p.Turn.Error.CodexErrorInfo))
+	}
+	return status, errMsg, errInfo
 }
 
 func (s *codexTurnState) buildResult() TurnResult {

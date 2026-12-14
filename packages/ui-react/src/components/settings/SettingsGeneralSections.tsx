@@ -8,6 +8,7 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { ComputerUseSettingsCard } from "./ComputerUseSettingsCard";
 import { HostCliDiscoveryCard } from "./HostCliDiscoveryCard";
 import { RemoteSshSettingsCard } from "./RemoteSshSettingsCard";
+import { SandboxProfilesCard } from "./SandboxProfilesCard";
 
 const THEME_BUTTONS: ReadonlyArray<{ readonly id: ThemePreference; readonly key: MessageKey }> = [
   { id: "system", key: "theme.system" },
@@ -199,6 +200,7 @@ export function IsolationSettingsSection() {
       </p>
 
       <HostCliDiscoveryCard />
+      <SandboxProfilesCard />
       <ComputerUseSettingsCard />
     </div>
   );

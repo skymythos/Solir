@@ -24,6 +24,7 @@ import { PtyChunkHub, type PtyBinaryBridge } from "../controllers/ptyChunkHub";
 import { createPtyController } from "../controllers/ptyController";
 import { createRemoteSshHandlers } from "../controllers/remoteSshController";
 import { createSandboxHandlers } from "../controllers/sandboxController";
+import { createSandboxProfileHandlers } from "../controllers/sandboxProfileHandlers";
 import { createSecretsHandlers } from "../controllers/secretsController";
 import { createSessionHandlers } from "../controllers/sessionController";
 import { SyncCoordinator } from "../controllers/syncController";
@@ -93,6 +94,7 @@ function buildObjectGraphRegistry(
     ...createUIHandlers(ctx, clearToastTimer),
     ...createApprovalHandlers(ctx),
     ...createSandboxHandlers(ctx),
+    ...createSandboxProfileHandlers(ctx),
     ...createSecretsHandlers(ctx),
     ...createToolsHandlers(ctx),
     ...createWorkspaceTabHandlers(ctx),

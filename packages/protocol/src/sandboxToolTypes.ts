@@ -21,6 +21,11 @@ export interface SandboxProfileSummary {
   readonly id: string;
   readonly name: string;
   readonly homePath: string;
+  readonly priority?: number;
+  readonly emailHint?: string;
+  readonly cooldownUntilUnix?: number;
+  readonly cooldownReason?: string;
+  readonly authenticatedTools?: Readonly<Record<string, boolean>>;
 }
 
 export interface PathGrantSummary {
@@ -61,6 +66,24 @@ export interface SandboxState {
   readonly discovery: DiscoveryAccessState;
   readonly computerUse: ComputerUsePolicyState;
   readonly sandboxAutoAllow?: boolean;
+  readonly autoSwitchByTool?: Readonly<Record<string, boolean>>;
+  readonly failoverOrderByTool?: Readonly<Record<string, readonly string[]>>;
+  readonly defaultCooldownSeconds?: number;
+}
+
+export type SandboxSettingsSummary = SandboxState;
+
+export interface RateLimitHitSummary {
+  readonly sessionId: string;
+  readonly toolId: string;
+  readonly exhaustedProfileId: string;
+  readonly exhaustedProfileName: string;
+  readonly resetAtUnix: number;
+  readonly nextCandidateProfileId: string;
+  readonly nextCandidateProfileName: string;
+  readonly autoSwitchEnabled: boolean;
+  readonly autoSwitched: boolean;
+  readonly message: string;
 }
 
 export interface ToolInstallOption {
@@ -84,6 +107,11 @@ export interface ToolEntrySummary {
   readonly runtimeOrigin?: string;
   readonly capabilityTier?: string;
   readonly candidates?: readonly ToolRuntimeCandidateSummary[];
+  readonly latestVersion?: string;
+  readonly updateAvailable?: boolean;
+  readonly releaseNotesUrl?: string;
+  readonly checkedAtUnix?: number;
+  readonly upgradeMethod?: string;
 }
 
 export interface P2PStatus {

@@ -16,6 +16,7 @@ import type {
   ProjectArtifactSummary,
   ProjectMemoryState,
   PtySessionSummary,
+  RateLimitHitSummary,
   SandboxState,
   SessionContextUsage,
   SessionSummary,
@@ -174,8 +175,10 @@ export interface StaveState
   readonly computerUseHost: ComputerUseHostStatus | null;
   readonly computerUseBusy: boolean;
   readonly tools: readonly ToolEntrySummary[];
+  readonly toolsCheckingUpdates: boolean;
   readonly miseDetected: boolean;
   readonly toolInstallLogs: Readonly<Record<string, readonly string[]>>;
+  readonly rateLimitHitBySession: Readonly<Record<string, RateLimitHitSummary>>;
   readonly configuredSecrets: Readonly<Record<string, boolean>>;
   readonly capabilities: Capabilities;
 

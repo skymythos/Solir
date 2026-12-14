@@ -1,3 +1,4 @@
+import { ACCOUNT_UPDATER_INTENT_PARSERS } from "./parseAccountUpdater";
 import { parseA2uiSetDataValue, parseA2uiSubmitAction } from "./parseA2ui";
 import {
   parseProjectReadFile,
@@ -258,6 +259,7 @@ const INTENT_PARSERS: Readonly<
   ...ORCHESTRATION_INTENT_PARSERS,
   ...EXTENSIBILITY_INTENT_PARSERS,
   ...REMOTE_INTENT_PARSERS,
+  ...ACCOUNT_UPDATER_INTENT_PARSERS,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {

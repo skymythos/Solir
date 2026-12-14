@@ -1,7 +1,13 @@
 import { createStore } from "zustand/vanilla";
 import type { Capabilities } from "@solir/native-spec";
-import { DEFAULT_PINNED_DESTINATIONS } from "./adeModes";
 import { INITIAL_EXTENSIBILITY_STATE } from "./extensibilityState";
+import {
+  INITIAL_ADE_STATE,
+  INITIAL_ARTIFACT_BROWSER_STATE,
+  INITIAL_CATALOG_STATE,
+  INITIAL_P2P_STATE,
+  INITIAL_TOOLS_AND_RATE_LIMIT_STATE,
+} from "./initialDefaults";
 import { INITIAL_ORCHESTRATION_STATE } from "./orchestrationState";
 import { INITIAL_REMOTE_AND_DELIGHT_STATE } from "./remoteAndDelightState";
 import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
@@ -104,70 +110,6 @@ export function mintServerApprovedStamp(signature: string): ServerApprovedStamp 
   return signature as ServerApprovedStamp;
 }
 
-const INITIAL_ADE_STATE = {
-  workspaceTabs: [],
-  activeWorkspaceTabId: "",
-  workspaceLayoutMode: "chat" as const,
-  fullComposerCollapsed: false,
-  closedTabUndoStack: [],
-  adeMode: "code" as const,
-  pinnedDestinations: DEFAULT_PINNED_DESTINATIONS,
-  activeDestination: "home" as const,
-  reviewRailOpen: false,
-  worktreesByProjectId: {},
-  activeWorktreePathByProjectId: {},
-  worktreeBusy: false,
-};
-
-const INITIAL_CATALOG_STATE = {
-  employeeEditorOpen: false,
-  editingEmployeeId: null,
-  automationEditorOpen: false,
-  editingAutomationId: null,
-  composerDraftSeed: "",
-  composerDraftNonce: 0,
-  composerQuote: null,
-  composerQuoteNonce: 0,
-  employees: [],
-  automations: [],
-};
-
-const INITIAL_P2P_STATE = {
-  product: "Solir",
-  architecture: "Stave x Clef",
-  transport: "unix-socket / iroh-pqc",
-  mode: "local-first",
-  byoRelayUrl: "",
-  pqcHandshake: "X25519+ML-KEM-1024",
-  pqcUpdater: "TUF+Ed25519+ML-DSA-87",
-};
-
-const INITIAL_ARTIFACT_BROWSER_STATE = {
-  selectedFilePath: null,
-  selectedFileContent: null,
-  selectedFileHighlightLine: null,
-  selectedFileLoading: false,
-  selectedFileError: null,
-  selectedArtifactPath: null,
-  selectedArtifactContent: null,
-  selectedArtifactMediaType: null,
-  selectedArtifactTruncated: false,
-  selectedArtifactLoading: false,
-  selectedArtifactError: null,
-  sideChatBlocks: [],
-  ptySessionsById: {},
-  activePtySessionId: null,
-  browserTabs: [],
-  activeBrowserTabId: null,
-  browserAgentActive: false,
-  browserAvailable: false,
-  browserAnnotationMode: false,
-  browserAnnotations: [],
-  chromeProfiles: [],
-  browserCookieDialogOpen: false,
-  browserCookieBusy: false,
-};
-
 export function createInitialState(capabilities: Capabilities): StaveState {
   return {
     connected: false,
@@ -208,9 +150,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     sandbox: null,
     computerUseHost: null,
     computerUseBusy: false,
-    tools: [],
-    miseDetected: false,
-    toolInstallLogs: {},
+    ...INITIAL_TOOLS_AND_RATE_LIMIT_STATE,
     configuredSecrets: {},
     capabilities,
     projects: [],

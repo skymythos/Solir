@@ -1,16 +1,18 @@
 package clef
 
 import (
+	"maps"
+	"math"
+
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
 func sandboxPolicyToPB(snap sandbox.PersistedPolicy, userHome string) *clefpb.SandboxSettings {
-	layout, _ := sandbox.NewLayout(snap.RootPath)
-	homePath := ""
-	if layout != nil {
-		homePath = layout.ProfileHome(snap.ActiveProfileID)
+	layout, err := sandbox.NewLayout(snap.RootPath)
+	if err != nil {
+		layout = nil
 	}
 	grants := make([]*clefpb.PathGrant, 0, len(snap.PathGrants))
 	for _, g := range snap.PathGrants {
@@ -37,14 +39,12 @@ func sandboxPolicyToPB(snap sandbox.PersistedPolicy, userHome string) *clefpb.Sa
 		RootPath:        snap.RootPath,
 		IsCustomRoot:    snap.IsCustomRoot,
 		Driver:          clefpb.SandboxDriverKind_SANDBOX_DRIVER_KIND_OS_NATIVE,
-		ActiveProfileId: snap.ActiveProfileID,
-		Profiles: []*clefpb.SandboxProfile{
-			{Id: snap.ActiveProfileID, Name: "Default", HomePath: homePath},
-		},
-		PathGrants:     grants,
-		DomainRules:    domains,
-		DefaultDomains: append([]string(nil), sandbox.DefaultAllowedDomains...),
-		ProtectedPaths: sandbox.ProtectedPathsForHome(userHome),
+		ActiveProfileId: fallbackStr(snap.ActiveProfileID, "default"),
+		Profiles:        sandboxProfilesToPB(snap, layout),
+		PathGrants:      grants,
+		DomainRules:     domains,
+		DefaultDomains:  append([]string(nil), sandbox.DefaultAllowedDomains...),
+		ProtectedPaths:  sandbox.ProtectedPathsForHome(userHome),
 		Discovery: &clefpb.DiscoveryAccess{
 			AllowPathScan:  snap.Discovery.AllowPathScan,
 			AllowAuthCheck: snap.Discovery.AllowAuthCheck,
@@ -55,8 +55,95 @@ func sandboxPolicyToPB(snap sandbox.PersistedPolicy, userHome string) *clefpb.Sa
 			UpdatedAtUnix:  snap.ComputerUse.UpdatedAtUnix,
 			PermissionMode: permMode,
 		},
-		SandboxAutoAllow: snap.SandboxAutoAllow,
+		SandboxAutoAllow:       snap.SandboxAutoAllow,
+		AutoSwitchByTool:       cloneBoolMap(snap.AutoSwitchByTool),
+		FailoverOrderByTool:    failoverOrdersToPB(snap.FailoverOrderByTool),
+		DefaultCooldownSeconds: clampIntToInt32(snap.DefaultCooldownSeconds),
 	}
+}
+
+func sandboxProfileListToPB(snap sandbox.PersistedPolicy) *clefpb.SandboxProfileListResponse {
+	layout, err := sandbox.NewLayout(snap.RootPath)
+	if err != nil {
+		layout = nil
+	}
+	return &clefpb.SandboxProfileListResponse{
+		ActiveProfileId:        fallbackStr(snap.ActiveProfileID, "default"),
+		Profiles:               sandboxProfilesToPB(snap, layout),
+		AutoSwitchByTool:       cloneBoolMap(snap.AutoSwitchByTool),
+		FailoverOrderByTool:    failoverOrdersToPB(snap.FailoverOrderByTool),
+		DefaultCooldownSeconds: clampIntToInt32(snap.DefaultCooldownSeconds),
+	}
+}
+
+func sandboxProfilesToPB(snap sandbox.PersistedPolicy, layout *sandbox.SandboxLayout) []*clefpb.SandboxProfile {
+	raw := snap.Profiles
+	if len(raw) == 0 {
+		raw = []sandbox.ProfileMeta{{
+			ID:       fallbackStr(snap.ActiveProfileID, "default"),
+			Name:     "Default",
+			Priority: 0,
+		}}
+	}
+	authTools := sandbox.SupportedAuthTools()
+	out := make([]*clefpb.SandboxProfile, 0, len(raw))
+	for _, p := range raw {
+		out = append(out, buildSandboxProfilePB(p, layout, authTools))
+	}
+	return out
+}
+
+func buildSandboxProfilePB(p sandbox.ProfileMeta, layout *sandbox.SandboxLayout, authTools []string) *clefpb.SandboxProfile {
+	homePath := ""
+	authMap := make(map[string]bool, len(authTools))
+	if layout != nil {
+		homePath = layout.ProfileHome(p.ID)
+		for _, toolID := range authTools {
+			authMap[toolID] = layout.HasProfileAuth(p.ID, toolID)
+		}
+	}
+	return &clefpb.SandboxProfile{
+		Id:                 p.ID,
+		Name:               p.Name,
+		HomePath:           homePath,
+		Priority:           clampIntToInt32(p.Priority),
+		EmailHint:          p.EmailHint,
+		CooldownUntilUnix:  p.CooldownUntilUnix,
+		CooldownReason:     p.CooldownReason,
+		AuthenticatedTools: authMap,
+	}
+}
+
+func failoverOrdersToPB(src map[string][]string) map[string]*clefpb.ProfileFailoverOrder {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]*clefpb.ProfileFailoverOrder, len(src))
+	for toolID, ids := range src {
+		out[toolID] = &clefpb.ProfileFailoverOrder{
+			ProfileIds: append([]string(nil), ids...),
+		}
+	}
+	return out
+}
+
+func cloneBoolMap(src map[string]bool) map[string]bool {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(src))
+	maps.Copy(out, src)
+	return out
+}
+
+func clampIntToInt32(v int) int32 {
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if v < math.MinInt32 {
+		return math.MinInt32
+	}
+	return int32(v)
 }
 
 func toolListToPB(res tools.ListResult) *clefpb.ListToolsResponse {

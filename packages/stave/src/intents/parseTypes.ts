@@ -5,6 +5,7 @@ import type {
   WorkspaceTabDescriptor,
 } from "@solir/protocol";
 import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
+import type { AccountUpdaterParsedOverrides } from "./accountUpdaterTypes";
 import type { A2uiParsedOverrides } from "./a2uiTypes";
 import type { NonBlankString, NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedSessionOverrides } from "./parseSession";
@@ -21,7 +22,8 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
   ConnectorParsedOverrides &
   OrchestrationParsedOverrides &
   ExtensibilityParsedOverrides &
-  RemoteParsedOverrides & {
+  RemoteParsedOverrides &
+  AccountUpdaterParsedOverrides & {
     readonly "chat.send": {
       readonly kind: "chat.send";
       readonly sessionId: NonEmptyTrimmedString;

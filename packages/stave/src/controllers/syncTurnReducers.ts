@@ -1,11 +1,12 @@
 import {
   ContextUsageSchema,
   fromBinary,
+  RateLimitHitNoticeSchema,
   TurnEventSchema,
   type ContextUsage,
   type SyncDelta,
 } from "@solir/protocol";
-import { mapContextUsage } from "../clef/mappers";
+import { mapContextUsage, mapRateLimitHitNotice } from "../clef/mappers";
 import type { StaveState } from "../state/store";
 
 export function updateSessionStreaming(
@@ -67,6 +68,29 @@ export function applyUsageUpdated(state: StaveState, delta: SyncDelta): Partial<
   return buildUsagePatch(state, sid, usage);
 }
 
+function clearRateLimitOnTurnSuccess(
+  state: StaveState,
+  sid: string,
+  errMsg: string
+): Pick<StaveState, "rateLimitHitBySession"> | Record<string, never> {
+  if (errMsg || !state.rateLimitHitBySession[sid]) return {};
+  const next = { ...state.rateLimitHitBySession };
+  delete next[sid];
+  return { rateLimitHitBySession: next };
+}
+
+export function applyRateLimitHit(state: StaveState, delta: SyncDelta): Partial<StaveState> {
+  const notice = mapRateLimitHitNotice(fromBinary(RateLimitHitNoticeSchema, delta.payload));
+  const sid = resolveTurnSessionId(state, delta, notice.sessionId);
+  if (!sid) return {};
+  return {
+    rateLimitHitBySession: {
+      ...state.rateLimitHitBySession,
+      [sid]: { ...notice, sessionId: sid },
+    },
+  };
+}
+
 export function applyTurnCompleted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const ev = fromBinary(TurnEventSchema, delta.payload);
   const sid = resolveTurnSessionId(state, delta, ev.sessionId);
@@ -81,6 +105,7 @@ export function applyTurnCompleted(state: StaveState, delta: SyncDelta): Partial
     ...streamingPatch,
     toastMessage,
     turnDurationMsByTurnId,
+    ...clearRateLimitOnTurnSuccess(state, sid, ev.error),
     ...buildUsagePatch(state, sid, ev.usage),
   };
 }

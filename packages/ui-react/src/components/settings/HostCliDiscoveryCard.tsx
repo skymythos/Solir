@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { RefreshCw, Terminal, UserPlus } from "lucide-react";
 import type { ToolEntrySummary } from "@solir/protocol";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslateFn } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { CliBrandIcon } from "../CliBrandIcon";
 import { Button } from "../ui/button";
@@ -12,6 +12,7 @@ import {
   SandboxOtherAccountBox,
   ToolImportAction,
   ToolInstallAction,
+  ToolUpdateControls,
   collectSwitchableCandidates,
   pickPreferredInstallMethod,
   resolveActiveOriginBadge,
@@ -69,6 +70,7 @@ function ToolStatusRowActions({
         </span>
       )}
       <ToolStatusBadge tool={tool} />
+      <ToolUpdateControls tool={tool} />
       {showInstall && installMethod && (
         <ToolInstallAction
           tool={tool}
@@ -155,12 +157,23 @@ function ToolStatusRow({
   );
 }
 
+function resolveCheckUpdatesIconClass(checking: boolean): string {
+  if (checking) return "mr-1.5 size-3.5 animate-spin";
+  return "mr-1.5 size-3.5";
+}
+
+function resolveCheckUpdatesLabel(checking: boolean, t: TranslateFn): string {
+  if (checking) return t("settings.hostCliCheckingUpdates");
+  return t("settings.hostCliCheckUpdatesButton");
+}
+
 export function HostCliDiscoveryCard() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const sandbox = useSlice((s) => s.sandbox);
   const allowPathScan = sandbox?.discovery.allowPathScan ?? false;
   const tools = useSlice((s) => s.tools);
+  const checkingUpdates = useSlice((s) => s.toolsCheckingUpdates);
   const { profileId, profileHome } = resolveActiveProfileHome(sandbox);
 
   return (
@@ -196,7 +209,18 @@ export function HostCliDiscoveryCard() {
 
       {allowPathScan && (
         <div className="space-y-2">
-          <div className="flex items-center justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={checkingUpdates}
+              data-testid="solir-tools-check-updates-btn"
+              onClick={() => void dispatch({ kind: "tools.checkUpdates", forceRefresh: true })}
+            >
+              <RefreshCw className={resolveCheckUpdatesIconClass(checkingUpdates)} />
+              {resolveCheckUpdatesLabel(checkingUpdates, t)}
+            </Button>
             <Button
               type="button"
               variant="outline"

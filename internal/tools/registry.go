@@ -3,10 +3,12 @@ package tools
 import (
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
@@ -22,7 +24,6 @@ const (
 	SourceDesktopBridge ToolSource = "desktop_bridge"
 )
 
-// InstallMethodKind matches `solir.clef.v1.InstallMethodKind`.
 type InstallMethodKind string
 
 const (
@@ -33,7 +34,18 @@ const (
 	MethodCargo          InstallMethodKind = "cargo"
 )
 
-// InstallMethod defines one standard installation backend for a CLI tool.
+const (
+	UpdateSourceKindNPM           = "npm"
+	UpdateSourceKindGitHubRelease = "github_release"
+	UpdateSourceKindURL           = "url"
+)
+
+type UpdateSource struct {
+	Kind            string `json:"kind"`
+	PackageOrRepo   string `json:"packageOrRepo"`
+	ReleaseNotesURL string `json:"releaseNotesUrl"`
+}
+
 type InstallMethod struct {
 	Kind      InstallMethodKind `json:"kind"`
 	Label     string            `json:"label"`
@@ -50,6 +62,7 @@ type ToolSpec struct {
 	LoginHint      string          `json:"loginHint"`
 	AuthFiles      []string        `json:"authFiles"`
 	Methods        []InstallMethod `json:"methods"`
+	UpdateSource   UpdateSource    `json:"updateSource"`
 }
 
 type RuntimeCandidate struct {
@@ -62,23 +75,71 @@ type RuntimeCandidate struct {
 }
 
 type ToolEntry struct {
-	ID             string             `json:"id"`
-	Name           string             `json:"name"`
-	Installed      bool               `json:"installed"`
-	Source         ToolSource         `json:"source"`
-	BinaryPath     string             `json:"binaryPath"`
-	CustomPath     string             `json:"customPath"`
-	Version        string             `json:"version"`
-	Authenticated  bool               `json:"authenticated"`
-	LoginHint      string             `json:"loginHint"`
-	InstallMethods []InstallMethod    `json:"installMethods"`
-	RuntimeOrigin  string             `json:"runtimeOrigin"`
-	CapabilityTier string             `json:"capabilityTier"`
-	Candidates     []RuntimeCandidate `json:"candidates"`
+	ID              string             `json:"id"`
+	Name            string             `json:"name"`
+	Installed       bool               `json:"installed"`
+	Source          ToolSource         `json:"source"`
+	BinaryPath      string             `json:"binaryPath"`
+	CustomPath      string             `json:"customPath"`
+	Version         string             `json:"version"`
+	Authenticated   bool               `json:"authenticated"`
+	LoginHint       string             `json:"loginHint"`
+	InstallMethods  []InstallMethod    `json:"installMethods"`
+	RuntimeOrigin   string             `json:"runtimeOrigin"`
+	CapabilityTier  string             `json:"capabilityTier"`
+	Candidates      []RuntimeCandidate `json:"candidates"`
+	LatestVersion   string             `json:"latestVersion"`
+	UpdateAvailable bool               `json:"updateAvailable"`
+	ReleaseNotesURL string             `json:"releaseNotesUrl"`
+	CheckedAtUnix   int64              `json:"checkedAtUnix"`
+	UpgradeMethod   string             `json:"upgradeMethod"`
+}
+
+var defaultToolUpdateSources = map[string]UpdateSource{
+	"claude": {
+		Kind:            UpdateSourceKindNPM,
+		PackageOrRepo:   "@anthropic-ai/claude-code",
+		ReleaseNotesURL: "https://github.com/anthropics/claude-code/releases",
+	},
+	"codex": {
+		Kind:            UpdateSourceKindNPM,
+		PackageOrRepo:   "@openai/codex",
+		ReleaseNotesURL: "https://github.com/openai/codex/releases",
+	},
+	"agy": {
+		Kind:            UpdateSourceKindURL,
+		PackageOrRepo:   "https://antigravity.google/cli",
+		ReleaseNotesURL: "https://antigravity.google/cli",
+	},
+	"gemini": {
+		Kind:            UpdateSourceKindNPM,
+		PackageOrRepo:   "@google/gemini-cli",
+		ReleaseNotesURL: "https://github.com/google-gemini/gemini-cli/releases",
+	},
+	"opencode": {
+		Kind:            UpdateSourceKindNPM,
+		PackageOrRepo:   "opencode-ai",
+		ReleaseNotesURL: "https://github.com/sst/opencode/releases",
+	},
+	"pi": {
+		Kind:            UpdateSourceKindNPM,
+		PackageOrRepo:   "@mariozechner/pi-coding-agent",
+		ReleaseNotesURL: "https://www.npmjs.com/package/@mariozechner/pi-coding-agent",
+	},
+	"qwen": {
+		Kind:            UpdateSourceKindNPM,
+		PackageOrRepo:   "@qwen-code/qwen-code",
+		ReleaseNotesURL: "https://github.com/QwenLM/qwen-code/releases",
+	},
+	"grok": {
+		Kind:            UpdateSourceKindNPM,
+		PackageOrRepo:   "@xai-org/grok-cli",
+		ReleaseNotesURL: "https://www.npmjs.com/package/@xai-org/grok-cli",
+	},
 }
 
 func DefaultRegistrySpecs() []ToolSpec {
-	return []ToolSpec{
+	specs := []ToolSpec{
 		{
 			ID: "claude", Name: "Claude Code", BinName: "claude", CapabilityTier: "tier1_native",
 			VersionArgs: []string{"--version"}, LoginHint: "claude auth login",
@@ -155,16 +216,27 @@ func DefaultRegistrySpecs() []ToolSpec {
 			},
 		},
 	}
+	for i := range specs {
+		specs[i].UpdateSource = defaultToolUpdateSources[specs[i].ID]
+	}
+	return specs
 }
 
 type Manager struct {
-	mu            sync.RWMutex
-	overridePath  string
-	userHome      string
-	systemAppsDir string
-	policy        *sandbox.PolicyStore
-	specs         []ToolSpec
-	overrides     map[string]string
+	mu               sync.RWMutex
+	overridePath     string
+	userHome         string
+	systemAppsDir    string
+	policy           *sandbox.PolicyStore
+	specs            []ToolSpec
+	overrides        map[string]string
+	updateMu         sync.RWMutex
+	updateCache      map[string]cachedToolUpdate
+	HTTPClient       *http.Client
+	RegistryBaseURL  string
+	GitHubAPIBaseURL string
+	UpdateCacheTTL   time.Duration
+	nowFunc          func() time.Time
 }
 
 func OpenManager(solirHome, userHome string, policy *sandbox.PolicyStore) (*Manager, error) {
@@ -179,6 +251,7 @@ func OpenManager(solirHome, userHome string, policy *sandbox.PolicyStore) (*Mana
 		policy:        policy,
 		specs:         DefaultRegistrySpecs(),
 		overrides:     make(map[string]string),
+		updateCache:   make(map[string]cachedToolUpdate),
 	}
 	if raw, err := os.ReadFile(m.overridePath); err == nil {
 		if unmarshalErr := json.Unmarshal(raw, &m.overrides); unmarshalErr != nil {
@@ -188,7 +261,6 @@ func OpenManager(solirHome, userHome string, policy *sandbox.PolicyStore) (*Mana
 	return m, nil
 }
 
-// SetCustomPath saves or clears a manual binary path override for toolID.
 func (m *Manager) SetCustomPath(toolID, customPath string) error {
 	id := strings.ToLower(strings.TrimSpace(toolID))
 	clean := strings.TrimSpace(customPath)
@@ -210,7 +282,6 @@ func (m *Manager) SetCustomPath(toolID, customPath string) error {
 	return os.Rename(tmp, m.overridePath)
 }
 
-// LookupSpec returns the declarative ToolSpec for toolID.
 func (m *Manager) LookupSpec(toolID string) (ToolSpec, bool) {
 	id := strings.ToLower(strings.TrimSpace(toolID))
 	for _, sp := range m.specs {

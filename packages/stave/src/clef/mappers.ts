@@ -1,22 +1,17 @@
 import {
   GrantScope as PbGrantScope,
-  PathAccessMode as PbPathAccessMode,
   PbApprovalStatus,
   PbStreamBlockKind as PbBlockKind,
   PbStreamBlockRole as PbBlockRole,
   PermissionMode as PbPermissionMode,
   RiskLevel as PbRiskLevel,
-  SandboxDriverKind as PbDriverKind,
   type ApprovalRecord,
   type ContextUsage,
   type GrantScopeName,
-  type PathGrant,
   type PbSessionSearchHit,
   type PbStreamBlock,
   type PermissionModeName,
   type RiskLevelName,
-  type SandboxSettings,
-  type SandboxState,
   type Session,
   type SessionContextUsage,
   type SessionSearchHitSummary,
@@ -27,9 +22,24 @@ import {
 } from "@solir/protocol";
 import { mintServerApprovedStamp, type AuthoritativeApprovalRecord } from "../state/store";
 import { mapProject, mapSessionRemoteFields } from "./connectorMappers";
+import {
+  mapFailoverOrderByTool,
+  mapRateLimitHitNotice,
+  mapSandboxProfile,
+  mapSandboxProfileListPatch,
+  mapSandboxSettings,
+} from "./sandboxMappers";
 import { mapToolEntry } from "./toolMappers";
 
-export { mapProject, mapToolEntry };
+export {
+  mapFailoverOrderByTool,
+  mapProject,
+  mapRateLimitHitNotice,
+  mapSandboxProfile,
+  mapSandboxProfileListPatch,
+  mapSandboxSettings,
+  mapToolEntry,
+};
 
 const BLOCK_KIND_MAP: Readonly<Record<number, StreamBlockKind>> = {
   [PbBlockKind.TEXT]: "text",
@@ -72,16 +82,6 @@ export function mapRiskLevel(level: number): RiskLevelName {
 export function toPbGrantScope(scope: GrantScopeName): PbGrantScope {
   return GRANT_SCOPE_TO_PB[scope];
 }
-
-const DRIVER_KIND_MAP: Readonly<Record<number, SandboxState["driver"]>> = {
-  [PbDriverKind.MICROVM_RESERVED]: "microvm_reserved",
-  [PbDriverKind.OS_NATIVE]: "os_native",
-};
-
-const PATH_ACCESS_MAP: Readonly<Record<number, "read_only" | "read_write">> = {
-  [PbPathAccessMode.READ_WRITE]: "read_write",
-  [PbPathAccessMode.READ_ONLY]: "read_only",
-};
 
 export function mapPermissionMode(mode: number): PermissionModeName {
   return PERMISSION_MODE_MAP[mode] ?? "standard";
@@ -205,40 +205,6 @@ export function mapApprovalRecord(pb: ApprovalRecord): AuthoritativeApprovalReco
     grantScope: mapGrantScope(pb.grantScope),
     createdAt: pb.createdAt || new Date().toISOString(),
     serverSignature: mintOptionalStamp(pb.serverStampHex),
-  };
-}
-
-export function mapSandboxSettings(pb: SandboxSettings): SandboxState {
-  return {
-    rootPath: pb.rootPath,
-    isCustomRoot: pb.isCustomRoot,
-    driver: DRIVER_KIND_MAP[pb.driver] ?? "os_native",
-    activeProfileId: pb.activeProfileId || "default",
-    profiles: pb.profiles.map((p) => ({ id: p.id, name: p.name, homePath: p.homePath })),
-    pathGrants: pb.pathGrants.map((g: PathGrant) => ({
-      path: g.path,
-      access: PATH_ACCESS_MAP[g.access] ?? "read_only",
-      scope: mapGrantScope(g.scope),
-      projectId: g.projectId || undefined,
-    })),
-    domainRules: pb.domainRules.map((d) => ({
-      host: d.host,
-      scope: mapGrantScope(d.scope),
-      projectId: d.projectId || undefined,
-    })),
-    defaultDomains: [...pb.defaultDomains],
-    protectedPaths: [...pb.protectedPaths],
-    discovery: {
-      allowPathScan: Boolean(pb.discovery?.allowPathScan),
-      allowAuthCheck: Boolean(pb.discovery?.allowAuthCheck),
-      grantedAtUnix: Number(pb.discovery?.grantedAtUnix ?? 0n),
-    },
-    computerUse: {
-      enabled: Boolean(pb.computerUse?.enabled),
-      updatedAtUnix: Number(pb.computerUse?.updatedAtUnix ?? 0n),
-      permissionMode: "standard",
-    },
-    sandboxAutoAllow: pb.sandboxAutoAllow,
   };
 }
 

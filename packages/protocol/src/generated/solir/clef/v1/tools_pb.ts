@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file solir/clef/v1/tools.proto.
  */
 export const file_solir_clef_v1_tools: GenFile = /*@__PURE__*/
-  fileDesc("Chlzb2xpci9jbGVmL3YxL3Rvb2xzLnByb3RvEg1zb2xpci5jbGVmLnYxInIKDUluc3RhbGxNZXRob2QSLgoEa2luZBgBIAEoDjIgLnNvbGlyLmNsZWYudjEuSW5zdGFsbE1ldGhvZEtpbmQSDQoFbGFiZWwYAiABKAkSDwoHY29tbWFuZBgDIAEoCRIRCglhdmFpbGFibGUYBCABKAgiqAEKFFRvb2xSdW50aW1lQ2FuZGlkYXRlEikKBnNvdXJjZRgBIAEoDjIZLnNvbGlyLmNsZWYudjEuVG9vbFNvdXJjZRIUCgxvcmlnaW5fbGFiZWwYAiABKAkSEwoLYmluYXJ5X3BhdGgYAyABKAkSDwoHdmVyc2lvbhgEIAEoCRIXCg9jYXBhYmlsaXR5X3RpZXIYBSABKAkSEAoIcnVubmFibGUYBiABKAgi6gIKCVRvb2xFbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWluc3RhbGxlZBgDIAEoCBIpCgZzb3VyY2UYBCABKA4yGS5zb2xpci5jbGVmLnYxLlRvb2xTb3VyY2USEwoLYmluYXJ5X3BhdGgYBSABKAkSEwoLY3VzdG9tX3BhdGgYBiABKAkSDwoHdmVyc2lvbhgHIAEoCRIVCg1hdXRoZW50aWNhdGVkGAggASgIEhIKCmxvZ2luX2hpbnQYCSABKAkSNQoPaW5zdGFsbF9tZXRob2RzGAogAygLMhwuc29saXIuY2xlZi52MS5JbnN0YWxsTWV0aG9kEhYKDnJ1bnRpbWVfb3JpZ2luGAsgASgJEhcKD2NhcGFiaWxpdHlfdGllchgMIAEoCRI3CgpjYW5kaWRhdGVzGA0gAygLMiMuc29saXIuY2xlZi52MS5Ub29sUnVudGltZUNhbmRpZGF0ZSISChBMaXN0VG9vbHNSZXF1ZXN0Im4KEUxpc3RUb29sc1Jlc3BvbnNlEicKBXRvb2xzGAEgAygLMhguc29saXIuY2xlZi52MS5Ub29sRW50cnkSGQoRZGlzY292ZXJ5X2VuYWJsZWQYAiABKAgSFQoNbWlzZV9kZXRlY3RlZBgDIAEoCCIuChBTY2FuVG9vbHNSZXF1ZXN0EhoKEmluY2x1ZGVfYXV0aF9jaGVjaxgBIAEoCCI6ChJTZXRUb29sUGF0aFJlcXVlc3QSDwoHdG9vbF9pZBgBIAEoCRITCgtjdXN0b21fcGF0aBgCIAEoCSJXChJJbnN0YWxsVG9vbFJlcXVlc3QSDwoHdG9vbF9pZBgBIAEoCRIwCgZtZXRob2QYAiABKA4yIC5zb2xpci5jbGVmLnYxLkluc3RhbGxNZXRob2RLaW5kIiUKElVwZ3JhZGVUb29sUmVxdWVzdBIPCgd0b29sX2lkGAEgASgJIkwKDFRvb2xMb2dEZWx0YRIPCgd0b29sX2lkGAEgASgJEgwKBGxpbmUYAiABKAkSDAoEZG9uZRgDIAEoCBIPCgdzdWNjZXNzGAQgASgIKsgBCgpUb29sU291cmNlEhsKF1RPT0xfU09VUkNFX1VOU1BFQ0lGSUVEEAASFAoQVE9PTF9TT1VSQ0VfTk9ORRABEhcKE1RPT0xfU09VUkNFX1NBTkRCT1gQAhIUChBUT09MX1NPVVJDRV9IT1NUEAMSGwoXVE9PTF9TT1VSQ0VfQ1VTVE9NX1BBVEgQBBIbChdUT09MX1NPVVJDRV9ERVNLVE9QX0FQUBAFEh4KGlRPT0xfU09VUkNFX0RFU0tUT1BfQlJJREdFEAYq3QEKEUluc3RhbGxNZXRob2RLaW5kEiMKH0lOU1RBTExfTUVUSE9EX0tJTkRfVU5TUEVDSUZJRUQQABInCiNJTlNUQUxMX01FVEhPRF9LSU5EX09GRklDSUFMX0JJTkFSWRABEhwKGElOU1RBTExfTUVUSE9EX0tJTkRfTUlTRRACEiAKHElOU1RBTExfTUVUSE9EX0tJTkRfSE9NRUJSRVcQAxIbChdJTlNUQUxMX01FVEhPRF9LSU5EX05QTRAEEh0KGUlOU1RBTExfTUVUSE9EX0tJTkRfQ0FSR08QBUI4WjZnaXRodWIuY29tL1NreU15dGhvcy1haS9za3lib3QvaW50ZXJuYWwvY2xlZi9wYjtjbGVmcGJiBnByb3RvMw");
+  fileDesc("Chlzb2xpci9jbGVmL3YxL3Rvb2xzLnByb3RvEg1zb2xpci5jbGVmLnYxInIKDUluc3RhbGxNZXRob2QSLgoEa2luZBgBIAEoDjIgLnNvbGlyLmNsZWYudjEuSW5zdGFsbE1ldGhvZEtpbmQSDQoFbGFiZWwYAiABKAkSDwoHY29tbWFuZBgDIAEoCRIRCglhdmFpbGFibGUYBCABKAgiqAEKFFRvb2xSdW50aW1lQ2FuZGlkYXRlEikKBnNvdXJjZRgBIAEoDjIZLnNvbGlyLmNsZWYudjEuVG9vbFNvdXJjZRIUCgxvcmlnaW5fbGFiZWwYAiABKAkSEwoLYmluYXJ5X3BhdGgYAyABKAkSDwoHdmVyc2lvbhgEIAEoCRIXCg9jYXBhYmlsaXR5X3RpZXIYBSABKAkSEAoIcnVubmFibGUYBiABKAgi6AMKCVRvb2xFbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWluc3RhbGxlZBgDIAEoCBIpCgZzb3VyY2UYBCABKA4yGS5zb2xpci5jbGVmLnYxLlRvb2xTb3VyY2USEwoLYmluYXJ5X3BhdGgYBSABKAkSEwoLY3VzdG9tX3BhdGgYBiABKAkSDwoHdmVyc2lvbhgHIAEoCRIVCg1hdXRoZW50aWNhdGVkGAggASgIEhIKCmxvZ2luX2hpbnQYCSABKAkSNQoPaW5zdGFsbF9tZXRob2RzGAogAygLMhwuc29saXIuY2xlZi52MS5JbnN0YWxsTWV0aG9kEhYKDnJ1bnRpbWVfb3JpZ2luGAsgASgJEhcKD2NhcGFiaWxpdHlfdGllchgMIAEoCRI3CgpjYW5kaWRhdGVzGA0gAygLMiMuc29saXIuY2xlZi52MS5Ub29sUnVudGltZUNhbmRpZGF0ZRIWCg5sYXRlc3RfdmVyc2lvbhgOIAEoCRIYChB1cGRhdGVfYXZhaWxhYmxlGA8gASgIEhkKEXJlbGVhc2Vfbm90ZXNfdXJsGBAgASgJEhcKD2NoZWNrZWRfYXRfdW5peBgRIAEoAxIWCg51cGdyYWRlX21ldGhvZBgSIAEoCSISChBMaXN0VG9vbHNSZXF1ZXN0Im4KEUxpc3RUb29sc1Jlc3BvbnNlEicKBXRvb2xzGAEgAygLMhguc29saXIuY2xlZi52MS5Ub29sRW50cnkSGQoRZGlzY292ZXJ5X2VuYWJsZWQYAiABKAgSFQoNbWlzZV9kZXRlY3RlZBgDIAEoCCIuChBTY2FuVG9vbHNSZXF1ZXN0EhoKEmluY2x1ZGVfYXV0aF9jaGVjaxgBIAEoCCI6ChJTZXRUb29sUGF0aFJlcXVlc3QSDwoHdG9vbF9pZBgBIAEoCRITCgtjdXN0b21fcGF0aBgCIAEoCSJXChJJbnN0YWxsVG9vbFJlcXVlc3QSDwoHdG9vbF9pZBgBIAEoCRIwCgZtZXRob2QYAiABKA4yIC5zb2xpci5jbGVmLnYxLkluc3RhbGxNZXRob2RLaW5kIiUKElVwZ3JhZGVUb29sUmVxdWVzdBIPCgd0b29sX2lkGAEgASgJIkIKF0NoZWNrVG9vbFVwZGF0ZXNSZXF1ZXN0EhAKCHRvb2xfaWRzGAEgAygJEhUKDWZvcmNlX3JlZnJlc2gYAiABKAgiTAoMVG9vbExvZ0RlbHRhEg8KB3Rvb2xfaWQYASABKAkSDAoEbGluZRgCIAEoCRIMCgRkb25lGAMgASgIEg8KB3N1Y2Nlc3MYBCABKAgqyAEKClRvb2xTb3VyY2USGwoXVE9PTF9TT1VSQ0VfVU5TUEVDSUZJRUQQABIUChBUT09MX1NPVVJDRV9OT05FEAESFwoTVE9PTF9TT1VSQ0VfU0FOREJPWBACEhQKEFRPT0xfU09VUkNFX0hPU1QQAxIbChdUT09MX1NPVVJDRV9DVVNUT01fUEFUSBAEEhsKF1RPT0xfU09VUkNFX0RFU0tUT1BfQVBQEAUSHgoaVE9PTF9TT1VSQ0VfREVTS1RPUF9CUklER0UQBirdAQoRSW5zdGFsbE1ldGhvZEtpbmQSIwofSU5TVEFMTF9NRVRIT0RfS0lORF9VTlNQRUNJRklFRBAAEicKI0lOU1RBTExfTUVUSE9EX0tJTkRfT0ZGSUNJQUxfQklOQVJZEAESHAoYSU5TVEFMTF9NRVRIT0RfS0lORF9NSVNFEAISIAocSU5TVEFMTF9NRVRIT0RfS0lORF9IT01FQlJFVxADEhsKF0lOU1RBTExfTUVUSE9EX0tJTkRfTlBNEAQSHQoZSU5TVEFMTF9NRVRIT0RfS0lORF9DQVJHTxAFQjhaNmdpdGh1Yi5jb20vU2t5TXl0aG9zLWFpL3NreWJvdC9pbnRlcm5hbC9jbGVmL3BiO2NsZWZwYmIGcHJvdG8z");
 
 /**
  * @generated from message solir.clef.v1.InstallMethod
@@ -154,6 +154,31 @@ export type ToolEntry = Message<"solir.clef.v1.ToolEntry"> & {
    * @generated from field: repeated solir.clef.v1.ToolRuntimeCandidate candidates = 13;
    */
   candidates: ToolRuntimeCandidate[];
+
+  /**
+   * @generated from field: string latest_version = 14;
+   */
+  latestVersion: string;
+
+  /**
+   * @generated from field: bool update_available = 15;
+   */
+  updateAvailable: boolean;
+
+  /**
+   * @generated from field: string release_notes_url = 16;
+   */
+  releaseNotesUrl: string;
+
+  /**
+   * @generated from field: int64 checked_at_unix = 17;
+   */
+  checkedAtUnix: bigint;
+
+  /**
+   * @generated from field: string upgrade_method = 18;
+   */
+  upgradeMethod: string;
 };
 
 /**
@@ -282,6 +307,28 @@ export const UpgradeToolRequestSchema: GenMessage<UpgradeToolRequest> = /*@__PUR
   messageDesc(file_solir_clef_v1_tools, 8);
 
 /**
+ * @generated from message solir.clef.v1.CheckToolUpdatesRequest
+ */
+export type CheckToolUpdatesRequest = Message<"solir.clef.v1.CheckToolUpdatesRequest"> & {
+  /**
+   * @generated from field: repeated string tool_ids = 1;
+   */
+  toolIds: string[];
+
+  /**
+   * @generated from field: bool force_refresh = 2;
+   */
+  forceRefresh: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.CheckToolUpdatesRequest.
+ * Use `create(CheckToolUpdatesRequestSchema)` to create a new message.
+ */
+export const CheckToolUpdatesRequestSchema: GenMessage<CheckToolUpdatesRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_tools, 9);
+
+/**
  * @generated from message solir.clef.v1.ToolLogDelta
  */
 export type ToolLogDelta = Message<"solir.clef.v1.ToolLogDelta"> & {
@@ -311,7 +358,7 @@ export type ToolLogDelta = Message<"solir.clef.v1.ToolLogDelta"> & {
  * Use `create(ToolLogDeltaSchema)` to create a new message.
  */
 export const ToolLogDeltaSchema: GenMessage<ToolLogDelta> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 9);
+  messageDesc(file_solir_clef_v1_tools, 10);
 
 /**
  * @generated from enum solir.clef.v1.ToolSource

@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
@@ -19,6 +21,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
+
+const maxRateLimitFailoverRetries = 3
 
 func (g *Gateway) shouldUseStructuredAdapter(toolID string) bool {
 	if g.toolExecHook != nil || g.adapters == nil {
@@ -33,12 +37,42 @@ func (g *Gateway) runStructuredTurn(
 	sessionID, runID, mainBlockID, toolID, prompt string,
 	sendReq *clefpb.SendPromptRequest,
 ) (parsedCLIOutput, bool, error) {
+	projectID := resolveCodexTurnProjectID(g, sessionID, sendReq.GetProjectId())
+	for attempt := 0; attempt <= maxRateLimitFailoverRetries; attempt++ {
+		attemptBlockID := structuredAttemptBlockID(mainBlockID, attempt)
+		out, streamed, profileID, runErr := g.executeStructuredAttempt(
+			ctx, conn, sessionID, projectID, runID, attemptBlockID, toolID, prompt, sendReq,
+		)
+		rl, isRL := adapters.IsRateLimitError(runErr)
+		if !isRL {
+			return out, streamed, runErr
+		}
+		if !g.handleRateLimitFailover(sessionID, toolID, profileID, rl, attempt < maxRateLimitFailoverRetries) {
+			return out, streamed, runErr
+		}
+	}
+	return parsedCLIOutput{}, false, errors.New("rate limit failover retries exhausted")
+}
+
+func structuredAttemptBlockID(mainBlockID string, attempt int) string {
+	if attempt <= 0 {
+		return mainBlockID
+	}
+	return fmt.Sprintf("%s-retry-%d", mainBlockID, attempt)
+}
+
+func (g *Gateway) executeStructuredAttempt(
+	ctx context.Context,
+	conn *peerConn,
+	sessionID, projectID, runID, mainBlockID, toolID, prompt string,
+	sendReq *clefpb.SendPromptRequest,
+) (parsedCLIOutput, bool, string, error) {
 	turnReq, earlyOut, earlyErr := g.prepareStructuredTurnRequest(ctx, sessionID, runID, toolID, prompt, sendReq)
 	if earlyErr != nil || earlyOut != nil {
 		if earlyOut != nil {
-			return *earlyOut, false, earlyErr
+			return *earlyOut, false, turnReq.ExecSpecBase.ProfileID, earlyErr
 		}
-		return parsedCLIOutput{}, false, earlyErr
+		return parsedCLIOutput{}, false, turnReq.ExecSpecBase.ProfileID, earlyErr
 	}
 
 	bridge := newStructuredStreamBridge(
@@ -46,7 +80,7 @@ func (g *Gateway) runStructuredTurn(
 		ctx,
 		conn,
 		sessionID,
-		resolveCodexTurnProjectID(g, sessionID, sendReq.GetProjectId()),
+		projectID,
 		runID,
 		toolID,
 		sendReq.GetModel(),
@@ -55,17 +89,106 @@ func (g *Gateway) runStructuredTurn(
 
 	res, runErr := g.adapters.RunTurn(ctx, turnReq, bridge.handleEvent)
 	bridge.finish()
-	g.maybeInvalidateAgyAuthOnError(toolID, res.Text, runErr)
+	profileID := fallbackStr(turnReq.ExecSpecBase.ProfileID, "default")
+	g.maybeInvalidateAgyAuthOnError(toolID, profileID, res.Text, runErr)
 	usage := buildStructuredContextUsage(toolID, res, sendReq.GetModel())
 	text := res.Text
 	emittedErr := bridge.didEmitError()
 	if text == "" && runErr != nil && !emittedErr {
 		text = runErr.Error()
 	}
-	return parsedCLIOutput{Text: text, Usage: usage}, bridge.didStreamText() || emittedErr, runErr
+	return parsedCLIOutput{Text: text, Usage: usage}, bridge.didStreamText() || emittedErr, profileID, runErr
 }
 
-func (g *Gateway) maybeInvalidateAgyAuthOnError(toolID, resText string, runErr error) {
+func (g *Gateway) handleRateLimitFailover(
+	sessionID, toolID, profileID string,
+	rl *adapters.RateLimitError,
+	retriesRemaining bool,
+) bool {
+	if g.cfg.Policy == nil || rl == nil {
+		return false
+	}
+	normTool := strings.ToLower(strings.TrimSpace(toolID))
+	exhaustedID := fallbackStr(profileID, g.activeSandboxProfileID())
+	nowUnix := time.Now().UTC().Unix()
+	snap := g.cfg.Policy.Snapshot()
+	resetAtUnix := resolveRateLimitResetUnix(nowUnix, rl, snap.DefaultCooldownSeconds)
+	scrubbedMsg := g.scrubber.ScrubString(rl.RawMessage)
+
+	if err := g.cfg.Policy.MarkProfileCooldown(exhaustedID, resetAtUnix, scrubbedMsg); err != nil {
+		slog.Debug("mark profile cooldown skipped", "profileId", exhaustedID, "err", err)
+	}
+	exhaustedName := exhaustedID
+	if meta, ok := g.cfg.Policy.ProfileByID(exhaustedID); ok && meta.Name != "" {
+		exhaustedName = meta.Name
+	}
+
+	nextMeta, hasCandidate := g.selectHealthyFailoverProfile(normTool, exhaustedID, nowUnix)
+	updatedSnap := g.cfg.Policy.Snapshot()
+	autoSwitchEnabled := updatedSnap.AutoSwitchByTool[normTool]
+	autoSwitched := autoSwitchEnabled && hasCandidate && retriesRemaining
+
+	notice := &clefpb.RateLimitHitNotice{
+		SessionId:            sessionID,
+		ToolId:               normTool,
+		ExhaustedProfileId:   exhaustedID,
+		ExhaustedProfileName: exhaustedName,
+		ResetAtUnix:          resetAtUnix,
+		AutoSwitchEnabled:    autoSwitchEnabled,
+		AutoSwitched:         autoSwitched,
+		Message:              scrubbedMsg,
+	}
+	if hasCandidate {
+		notice.NextCandidateProfileId = nextMeta.ID
+		notice.NextCandidateProfileName = nextMeta.Name
+	}
+	g.publishSandboxSettingsUpdate()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_RATE_LIMIT_HIT, sessionID, notice)
+	if !autoSwitched {
+		return false
+	}
+
+	if g.adapters != nil {
+		g.adapters.DropSession(sessionID)
+	}
+	if updatedSess, ok := g.setSessionSandboxProfile(sessionID, nextMeta.ID); ok {
+		g.savePersistedState()
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sessionID, updatedSess)
+	}
+	return true
+}
+
+func (g *Gateway) selectHealthyFailoverProfile(toolID, excludeProfileID string, nowUnix int64) (sandbox.ProfileMeta, bool) {
+	layout, err := g.cfg.Policy.Layout()
+	requiresAuth := sandbox.HasAuthSpecForTool(toolID)
+	isAuth := func(candidateID string) bool {
+		if !requiresAuth {
+			return true
+		}
+		if err != nil || layout == nil {
+			return false
+		}
+		return layout.HasProfileAuth(candidateID, toolID)
+	}
+	return g.cfg.Policy.SelectNextHealthyProfile(toolID, excludeProfileID, nowUnix, isAuth)
+}
+
+func resolveRateLimitResetUnix(nowUnix int64, rl *adapters.RateLimitError, defaultCooldownSec int) int64 {
+	if rl != nil && rl.ResetAtUnix > nowUnix {
+		return rl.ResetAtUnix
+	}
+	if rl != nil && rl.RetryAfter > 0 {
+		secs := max(int64(rl.RetryAfter/time.Second), int64(1))
+		return nowUnix + secs
+	}
+	cooldown := defaultCooldownSec
+	if cooldown <= 0 {
+		cooldown = sandbox.DefaultProfileCooldownSeconds
+	}
+	return nowUnix + int64(cooldown)
+}
+
+func (g *Gateway) maybeInvalidateAgyAuthOnError(toolID, profileID, resText string, runErr error) {
 	if runErr == nil || !strings.EqualFold(toolID, "agy") {
 		return
 	}
@@ -74,7 +197,7 @@ func (g *Gateway) maybeInvalidateAgyAuthOnError(toolID, resText string, runErr e
 		return
 	}
 	if layout, err := g.cfg.Policy.Layout(); err == nil && layout != nil {
-		invalidateAgyAuthMarker(layout.ProfileHome(g.cfg.Policy.Snapshot().ActiveProfileID))
+		invalidateAgyAuthMarker(layout.ProfileHome(fallbackStr(profileID, g.activeSandboxProfileID())))
 	}
 }
 
@@ -102,6 +225,7 @@ func (g *Gateway) prepareStructuredTurnRequest(
 	}
 
 	snap := g.cfg.Policy.Snapshot()
+	profileID := g.resolveSessionSandboxProfileID(sessionID, snap)
 	extraArgs := append([]string(nil), prep.CLIArgs...)
 	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, g.RuntimeSecrets(), mountedEnv)
 	g.attachToolRelayEnv(sessionID, envOverlay)
@@ -111,13 +235,13 @@ func (g *Gateway) prepareStructuredTurnRequest(
 	envUnset := g.applyMaasRunBinding(layout.Root, toolID, sendReq.GetModel(), envOverlay, &extraArgs)
 
 	workDir := g.resolveRunWorkDir(sessionID, sendReq.GetProjectId())
-	if authMsg, ok := g.checkStructuredToolAuthReady(ctx, sessionID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
+	if authMsg, ok := g.checkStructuredToolAuthReady(ctx, sessionID, profileID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
 		return adapters.TurnRequest{}, &parsedCLIOutput{Text: authMsg}, fmt.Errorf("%s sandbox authentication required", toolID)
 	}
 
 	execGrants := g.buildCodexExecGrants(snap.PathGrants, attachments, binPath, layout.Root, coordCfg.IsMainChat)
 	userPrompt := g.buildStructuredUserPrompt(sessionID, runID, prompt, attachments)
-	isolationKey := computeCodexWorkerIsolationKey(snap.ActiveProfileID, coordCfg, envOverlay["CODEX_HOME"], extraArgs, execGrants)
+	isolationKey := computeCodexWorkerIsolationKey(profileID, coordCfg, envOverlay["CODEX_HOME"], extraArgs, execGrants)
 	permMode := g.currentPermissionMode()
 	return adapters.TurnRequest{
 		SessionID:          sessionID,
@@ -141,7 +265,7 @@ func (g *Gateway) prepareStructuredTurnRequest(
 		EnvUnset:           envUnset,
 		ScrubFunc:          g.scrubber.ScrubString,
 		ExecSpecBase: sandbox.ExecSpec{
-			ProfileID:         snap.ActiveProfileID,
+			ProfileID:         profileID,
 			ReadOnlyWorkDir:   coordCfg.IsMainChat,
 			Layout:            layout,
 			UserHome:          g.cfg.UserHome,
@@ -219,16 +343,16 @@ func (g *Gateway) buildStructuredUserPrompt(sessionID, runID, prompt string, att
 
 func (g *Gateway) checkStructuredToolAuthReady(
 	ctx context.Context,
-	sessionID, toolID, binPath, workDir string,
+	sessionID, profileID, toolID, binPath, workDir string,
 	envOverlay map[string]string,
 	layout *sandbox.SandboxLayout,
 	snap sandbox.PersistedPolicy,
 ) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(toolID)) {
 	case "codex":
-		return checkCodexSandboxAuthReady(layout.ProfileHome(snap.ActiveProfileID), envOverlay)
+		return checkCodexSandboxAuthReady(layout.ProfileHome(profileID), envOverlay)
 	case "agy":
-		return g.checkAgySandboxAuth(ctx, sessionID, binPath, workDir, envOverlay, layout, snap)
+		return g.checkAgySandboxAuth(ctx, sessionID, profileID, binPath, workDir, envOverlay, layout, snap)
 	default:
 		return "", true
 	}
