@@ -15,6 +15,7 @@ import { mapSessionThread } from "../clef/catalogMappers";
 import { mapProject } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
 import type { StaveState } from "../state/store";
+import { INITIAL_SELECTED_FILE_OPS_STATE } from "../state/workspaceOpsState";
 import { resolveCliSelection } from "./cliSelection";
 import { resetArtifactSelectionPatch } from "./projectArtifactsHelpers";
 import { refreshProjectKnowledge } from "./projectMemoryHelpers";
@@ -108,6 +109,7 @@ function clearSelectedProjectState(prev: StaveState): Partial<StaveState> {
     isStreaming: Boolean(prev.streamingBySession[nextSessionId]),
     selectedFilePath: null,
     selectedFileContent: null,
+    ...INITIAL_SELECTED_FILE_OPS_STATE,
     selectedFileLoading: false,
     selectedFileError: null,
     ...resetArtifactSelectionPatch(),
@@ -143,6 +145,7 @@ export async function selectProject(
     isStreaming: Boolean(prev.streamingBySession[nextSessionId]),
     selectedFilePath: null,
     selectedFileContent: null,
+    ...INITIAL_SELECTED_FILE_OPS_STATE,
     selectedFileLoading: false,
     selectedFileError: null,
     ...resetArtifactSelectionPatch(),

@@ -34,5 +34,6 @@ export * from "./maasTypes";
 export * from "./orchestrationTypes";
 export * from "./remoteTypes";
 export * from "./workspaceCatalogTypes";
+export * from "./workspaceOpsTypes";
 export * from "./parse";
 export * from "./external";

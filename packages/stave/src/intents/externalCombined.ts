@@ -13,6 +13,10 @@ import {
   type OrchestrationIntentKind,
 } from "./externalOrchestration";
 import { EXTERNAL_REMOTE_PARSERS, type RemoteIntentKind } from "./externalRemote";
+import {
+  EXTERNAL_WORKSPACE_OPS_PARSERS,
+  type WorkspaceOpsIntentKind,
+} from "./externalWorkspaceOps";
 import type { AppIntent } from "./types";
 
 export type CombinedExtraIntentKind =
@@ -21,7 +25,8 @@ export type CombinedExtraIntentKind =
   | OrchestrationIntentKind
   | ExtensibilityIntentKind
   | RemoteIntentKind
-  | AccountUpdaterIntentKind;
+  | AccountUpdaterIntentKind
+  | WorkspaceOpsIntentKind;
 
 export const COMBINED_EXTRA_PARSERS: Readonly<
   Record<CombinedExtraIntentKind, (o: Record<string, unknown>) => AppIntent>
@@ -32,4 +37,5 @@ export const COMBINED_EXTRA_PARSERS: Readonly<
   ...EXTERNAL_EXTENSIBILITY_PARSERS,
   ...EXTERNAL_REMOTE_PARSERS,
   ...EXTERNAL_ACCOUNT_UPDATER_PARSERS,
+  ...EXTERNAL_WORKSPACE_OPS_PARSERS,
 };

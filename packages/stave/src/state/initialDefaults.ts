@@ -1,4 +1,5 @@
 import { DEFAULT_PINNED_DESTINATIONS } from "./adeModes";
+import { INITIAL_SELECTED_FILE_OPS_STATE } from "./workspaceOpsState";
 
 export const INITIAL_ADE_STATE = {
   workspaceTabs: [],
@@ -44,6 +45,7 @@ export const INITIAL_ARTIFACT_BROWSER_STATE = {
   selectedFileHighlightLine: null,
   selectedFileLoading: false,
   selectedFileError: null,
+  ...INITIAL_SELECTED_FILE_OPS_STATE,
   selectedArtifactPath: null,
   selectedArtifactContent: null,
   selectedArtifactMediaType: null,

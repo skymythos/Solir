@@ -7,6 +7,7 @@ import { EmbeddedBrowserSlotView } from "./EmbeddedBrowserSlotView";
 import { SideChatPanel } from "./SideChatPanel";
 import { TerminalTabView } from "./TerminalTabView";
 import { WorkbenchNewTabView } from "./WorkbenchNewTabView";
+import { WorkbenchUtilityStrip } from "./WorkbenchUtilityStrip";
 import {
   WorkbenchApprovalsTab,
   WorkbenchDiffTab,
@@ -50,6 +51,7 @@ export function WorkbenchTabBody(props: TabBodyRenderArgs): ReactNode {
   const projectId = props.tab.projectId ?? activeProjectId;
   return (
     <>
+      <WorkbenchUtilityStrip tabKind={props.tab.kind} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {renderPrimaryTabBody(props)}
       </div>

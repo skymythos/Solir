@@ -15,6 +15,7 @@ import type { ConnectorParsedOverrides } from "./connectorTypes";
 import type { ExtensibilityParsedOverrides } from "./extensibilityTypes";
 import type { OrchestrationParsedOverrides } from "./orchestrationTypes";
 import type { RemoteParsedOverrides } from "./remoteTypes";
+import type { WorkspaceOpsParsedOverrides } from "./workspaceOpsTypes";
 
 export type ParsedIntentOverrides = A2uiParsedOverrides &
   ParsedSessionOverrides &
@@ -23,7 +24,8 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
   OrchestrationParsedOverrides &
   ExtensibilityParsedOverrides &
   RemoteParsedOverrides &
-  AccountUpdaterParsedOverrides & {
+  AccountUpdaterParsedOverrides &
+  WorkspaceOpsParsedOverrides & {
     readonly "chat.send": {
       readonly kind: "chat.send";
       readonly sessionId: NonEmptyTrimmedString;

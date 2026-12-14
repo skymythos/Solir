@@ -155,6 +155,22 @@ const (
 	ClefOp_CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE   ClefOp = 142
 	ClefOp_CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER ClefOp = 143
 	ClefOp_CLEF_OP_TOOLS_CHECK_UPDATES          ClefOp = 144
+	ClefOp_CLEF_OP_PROJECT_CREATE_DIR           ClefOp = 145
+	ClefOp_CLEF_OP_PROJECT_RENAME_PATH          ClefOp = 146
+	ClefOp_CLEF_OP_PROJECT_DELETE_PATH          ClefOp = 147
+	ClefOp_CLEF_OP_GIT_STATUS                   ClefOp = 148
+	ClefOp_CLEF_OP_GIT_STAGE_UNSTAGE            ClefOp = 149
+	ClefOp_CLEF_OP_GIT_DISCARD                  ClefOp = 150
+	ClefOp_CLEF_OP_GIT_COMMIT                   ClefOp = 151
+	ClefOp_CLEF_OP_GIT_BRANCHES                 ClefOp = 152
+	ClefOp_CLEF_OP_GIT_STASH                    ClefOp = 153
+	ClefOp_CLEF_OP_GIT_LOG_AND_SYNC             ClefOp = 154
+	ClefOp_CLEF_OP_PROJECT_CONFIG_GET           ClefOp = 155
+	ClefOp_CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT    ClefOp = 156
+	ClefOp_CLEF_OP_PORTS_LIST                   ClefOp = 157
+	ClefOp_CLEF_OP_PORTS_KILL                   ClefOp = 158
+	ClefOp_CLEF_OP_GITHUB_PR_STATUS             ClefOp = 159
+	ClefOp_CLEF_OP_GITHUB_PR_CREATE             ClefOp = 160
 )
 
 // Enum value maps for ClefOp.
@@ -284,6 +300,22 @@ var (
 		142: "CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE",
 		143: "CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER",
 		144: "CLEF_OP_TOOLS_CHECK_UPDATES",
+		145: "CLEF_OP_PROJECT_CREATE_DIR",
+		146: "CLEF_OP_PROJECT_RENAME_PATH",
+		147: "CLEF_OP_PROJECT_DELETE_PATH",
+		148: "CLEF_OP_GIT_STATUS",
+		149: "CLEF_OP_GIT_STAGE_UNSTAGE",
+		150: "CLEF_OP_GIT_DISCARD",
+		151: "CLEF_OP_GIT_COMMIT",
+		152: "CLEF_OP_GIT_BRANCHES",
+		153: "CLEF_OP_GIT_STASH",
+		154: "CLEF_OP_GIT_LOG_AND_SYNC",
+		155: "CLEF_OP_PROJECT_CONFIG_GET",
+		156: "CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT",
+		157: "CLEF_OP_PORTS_LIST",
+		158: "CLEF_OP_PORTS_KILL",
+		159: "CLEF_OP_GITHUB_PR_STATUS",
+		160: "CLEF_OP_GITHUB_PR_CREATE",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -410,6 +442,22 @@ var (
 		"CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE":   142,
 		"CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER": 143,
 		"CLEF_OP_TOOLS_CHECK_UPDATES":          144,
+		"CLEF_OP_PROJECT_CREATE_DIR":           145,
+		"CLEF_OP_PROJECT_RENAME_PATH":          146,
+		"CLEF_OP_PROJECT_DELETE_PATH":          147,
+		"CLEF_OP_GIT_STATUS":                   148,
+		"CLEF_OP_GIT_STAGE_UNSTAGE":            149,
+		"CLEF_OP_GIT_DISCARD":                  150,
+		"CLEF_OP_GIT_COMMIT":                   151,
+		"CLEF_OP_GIT_BRANCHES":                 152,
+		"CLEF_OP_GIT_STASH":                    153,
+		"CLEF_OP_GIT_LOG_AND_SYNC":             154,
+		"CLEF_OP_PROJECT_CONFIG_GET":           155,
+		"CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT":    156,
+		"CLEF_OP_PORTS_LIST":                   157,
+		"CLEF_OP_PORTS_KILL":                   158,
+		"CLEF_OP_GITHUB_PR_STATUS":             159,
+		"CLEF_OP_GITHUB_PR_CREATE":             160,
 	}
 )
 
@@ -520,7 +568,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xd0\x1e\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xac\"\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -646,7 +694,23 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1eCLEF_OP_SANDBOX_PROFILE_DELETE\x10\x8d\x01\x12'\n" +
 	"\"CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE\x10\x8e\x01\x12)\n" +
 	"$CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER\x10\x8f\x01\x12 \n" +
-	"\x1bCLEF_OP_TOOLS_CHECK_UPDATES\x10\x90\x01*\xbe\x02\n" +
+	"\x1bCLEF_OP_TOOLS_CHECK_UPDATES\x10\x90\x01\x12\x1f\n" +
+	"\x1aCLEF_OP_PROJECT_CREATE_DIR\x10\x91\x01\x12 \n" +
+	"\x1bCLEF_OP_PROJECT_RENAME_PATH\x10\x92\x01\x12 \n" +
+	"\x1bCLEF_OP_PROJECT_DELETE_PATH\x10\x93\x01\x12\x17\n" +
+	"\x12CLEF_OP_GIT_STATUS\x10\x94\x01\x12\x1e\n" +
+	"\x19CLEF_OP_GIT_STAGE_UNSTAGE\x10\x95\x01\x12\x18\n" +
+	"\x13CLEF_OP_GIT_DISCARD\x10\x96\x01\x12\x17\n" +
+	"\x12CLEF_OP_GIT_COMMIT\x10\x97\x01\x12\x19\n" +
+	"\x14CLEF_OP_GIT_BRANCHES\x10\x98\x01\x12\x16\n" +
+	"\x11CLEF_OP_GIT_STASH\x10\x99\x01\x12\x1d\n" +
+	"\x18CLEF_OP_GIT_LOG_AND_SYNC\x10\x9a\x01\x12\x1f\n" +
+	"\x1aCLEF_OP_PROJECT_CONFIG_GET\x10\x9b\x01\x12&\n" +
+	"!CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT\x10\x9c\x01\x12\x17\n" +
+	"\x12CLEF_OP_PORTS_LIST\x10\x9d\x01\x12\x17\n" +
+	"\x12CLEF_OP_PORTS_KILL\x10\x9e\x01\x12\x1d\n" +
+	"\x18CLEF_OP_GITHUB_PR_STATUS\x10\x9f\x01\x12\x1d\n" +
+	"\x18CLEF_OP_GITHUB_PR_CREATE\x10\xa0\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

@@ -247,6 +247,11 @@ message ReadFileResponse {
   string rel_path = 1;
   string content = 2;
   string revision = 3;
+  string media_type = 4;
+  bool is_binary = 5;
+  bytes raw_bytes = 6;
+  int64 total_size = 7;
+  bool truncated = 8;
 }
 
 message WriteFileRequest {
@@ -583,4 +588,253 @@ message ReadProjectArtifactResponse {
 message DeleteProjectArtifactRequest {
   string project_id = 1;
   string path = 2;
+}
+
+message ProjectCreateDirRequest {
+  string project_id = 1;
+  string rel_path = 2;
+}
+
+message ProjectRenamePathRequest {
+  string project_id = 1;
+  string old_path = 2;
+  string new_path = 3;
+}
+
+message ProjectDeletePathRequest {
+  string project_id = 1;
+  string rel_path = 2;
+}
+
+message ProjectPathMutationResponse {
+  bool ok = 1;
+  string rel_path = 2;
+}
+
+message GitFileStatus {
+  string path = 1;
+  string staged_code = 2;
+  string unstaged_code = 3;
+  bool untracked = 4;
+  bool conflicted = 5;
+  int32 additions = 6;
+  int32 deletions = 7;
+}
+
+message GitStatusRequest {
+  string project_id = 1;
+  string session_id = 2;
+}
+
+message GitStatusResponse {
+  bool is_git_repo = 1;
+  string branch = 2;
+  string upstream = 3;
+  int32 ahead = 4;
+  int32 behind = 5;
+  string head_sha = 6;
+  repeated GitFileStatus files = 7;
+  int32 stash_count = 8;
+}
+
+message GitStageUnstageRequest {
+  string project_id = 1;
+  string session_id = 2;
+  repeated string paths = 3;
+  bool stage = 4;
+  bool all = 5;
+  string patch = 6;
+}
+
+message GitDiscardRequest {
+  string project_id = 1;
+  string session_id = 2;
+  repeated string paths = 3;
+  bool include_untracked = 4;
+}
+
+message GitCommitRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string message = 3;
+  bool amend = 4;
+}
+
+message GitCommitResponse {
+  string commit_sha = 1;
+  string summary = 2;
+}
+
+message GitBranchInfo {
+  string name = 1;
+  bool current = 2;
+  string upstream = 3;
+  string head_sha = 4;
+  bool merged = 5;
+  int32 unmerged_commits = 6;
+}
+
+message GitBranchesRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string action = 3;
+  string branch_name = 4;
+  string start_point = 5;
+  bool force = 6;
+}
+
+message GitBranchesResponse {
+  string current_branch = 1;
+  repeated GitBranchInfo branches = 2;
+  bool refused_unmerged_work = 3;
+  string detail = 4;
+}
+
+message GitStashEntry {
+  string ref = 1;
+  string message = 2;
+  string created_at = 3;
+}
+
+message GitStashRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string action = 3;
+  string message = 4;
+  string ref = 5;
+}
+
+message GitStashResponse {
+  repeated GitStashEntry entries = 1;
+  string detail = 2;
+}
+
+message GitCommitEntry {
+  string sha = 1;
+  string short_sha = 2;
+  string subject = 3;
+  string author = 4;
+  string authored_at = 5;
+}
+
+message GitLogAndSyncRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string action = 3;
+  int32 limit = 4;
+}
+
+message GitLogAndSyncResponse {
+  repeated GitCommitEntry commits = 1;
+  string detail = 2;
+}
+
+message ProjectConfigScript {
+  string name = 1;
+  string command = 2;
+  string phase = 3;
+  string content_sha256 = 4;
+  bool trusted = 5;
+}
+
+message ProjectConfigGetRequest {
+  string project_id = 1;
+}
+
+message ProjectConfigResponse {
+  string project_id = 1;
+  string config_path = 2;
+  bool found = 3;
+  repeated ProjectConfigScript setup_scripts = 4;
+  repeated ProjectConfigScript archive_scripts = 5;
+  repeated ProjectConfigScript named_scripts = 6;
+  repeated int32 declared_ports = 7;
+  string default_cli = 8;
+  string default_model = 9;
+  string default_profile = 10;
+}
+
+message ProjectConfigRunScriptRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string phase = 3;
+  string script_name = 4;
+  bool approve_trust = 5;
+}
+
+message ProjectConfigRunScriptResponse {
+  string script_name = 1;
+  int32 exit_code = 2;
+  string stdout = 3;
+  string stderr = 4;
+  bool blocked_untrusted = 5;
+  int64 duration_ms = 6;
+}
+
+message ListeningPortEntry {
+  int32 port = 1;
+  string address = 2;
+  int32 pid = 3;
+  string command = 4;
+  string cwd = 5;
+  string project_id = 6;
+  string url = 7;
+  bool owned_by_solir = 8;
+}
+
+message PortsListRequest {
+  string project_id = 1;
+}
+
+message PortsListResponse {
+  repeated ListeningPortEntry ports = 1;
+}
+
+message PortsKillRequest {
+  int32 pid = 1;
+  int32 port = 2;
+  string project_id = 3;
+}
+
+message PortsKillResponse {
+  bool killed = 1;
+  int32 pid = 2;
+  string detail = 3;
+}
+
+message GitHubCheckRun {
+  string name = 1;
+  string status = 2;
+  string conclusion = 3;
+  string details_url = 4;
+}
+
+message GitHubPullRequestStatusRequest {
+  string project_id = 1;
+  string session_id = 2;
+}
+
+message GitHubPullRequestStatusResponse {
+  bool gh_available = 1;
+  bool has_pr = 2;
+  int32 number = 3;
+  string title = 4;
+  string state = 5;
+  string url = 6;
+  string head_branch = 7;
+  string base_branch = 8;
+  string mergeable = 9;
+  string review_decision = 10;
+  bool is_draft = 11;
+  repeated GitHubCheckRun checks = 12;
+  string detail = 13;
+}
+
+message GitHubPullRequestCreateRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string title = 3;
+  string body = 4;
+  string base_branch = 5;
+  bool draft = 6;
 }

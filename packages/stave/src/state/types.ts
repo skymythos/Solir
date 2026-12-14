@@ -42,6 +42,7 @@ import type { AdeModeId, PinnedDestinationId } from "./adeModes";
 import type { StaveExtensibilityState } from "./extensibilityState";
 import type { StaveOrchestrationState } from "./orchestrationState";
 import type { StaveRemoteAndDelightState } from "./remoteAndDelightState";
+import type { StaveWorkspaceOpsState } from "./workspaceOpsState";
 import type { SessionBookmarksMap } from "./sessionBookmarks";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
@@ -127,7 +128,11 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
 }
 
 export interface StaveState
-  extends StaveOrchestrationState, StaveExtensibilityState, StaveRemoteAndDelightState {
+  extends
+    StaveOrchestrationState,
+    StaveExtensibilityState,
+    StaveRemoteAndDelightState,
+    StaveWorkspaceOpsState {
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;
