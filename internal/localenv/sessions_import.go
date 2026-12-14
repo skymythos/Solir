@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	maxSessionImportFileBytes  = 16 << 20
+	maxSessionImportFileBytes  = 64 << 20
 	maxSessionImportCandidates = 100
 	maxSessionTitleRunes       = 64
 	sessionTimestampMillisMin  = int64(1_000_000_000_000)
