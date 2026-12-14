@@ -16,6 +16,7 @@ inductive ClefOp where
   | sessionCreate
   | sessionSend
   | sessionLoadBlocks
+  | sessionSearch
   | projectCreate
   | sandboxGrantPath
   | sandboxRevokePath
@@ -51,6 +52,7 @@ inductive ClefOp where
   | sessionSetPinned
   | orchestrationDagGet
   | orchestrationDagDispatch
+  | orchestrationGateCreate
   | orchestrationGateResolve
   | trustLedgerList
   | trustLedgerSet
@@ -90,6 +92,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .sessionCreate          => .trustPairedDevice
   | .sessionSend            => .trustPairedDevice
   | .sessionLoadBlocks      => .trustPairedDevice
+  | .sessionSearch          => .trustPairedDevice
   | .projectCreate          => .trustPairedDevice
   | .sandboxGrantPath       => .trustLocalHostOnly
   | .sandboxRevokePath      => .trustLocalHostOnly
@@ -125,6 +128,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .sessionSetPinned         => .trustPairedDevice
   | .orchestrationDagGet      => .trustPairedDevice
   | .orchestrationDagDispatch => .trustLocalHostOnly
+  | .orchestrationGateCreate  => .trustLocalHostOnly
   | .orchestrationGateResolve => .trustLocalHostOnly
   | .trustLedgerList          => .trustPairedDevice
   | .trustLedgerSet           => .trustLocalHostOnly
@@ -958,6 +962,7 @@ theorem paired_device_cannot_mutate_connector_custody
 
 def isGovernanceOrDagMutationOp : ClefOp → Bool
   | .orchestrationDagDispatch => true
+  | .orchestrationGateCreate  => true
   | .orchestrationGateResolve => true
   | .trustLedgerSet           => true
   | .guardianSetPolicy        => true

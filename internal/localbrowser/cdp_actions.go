@@ -33,7 +33,7 @@ func executeCDPActionWithOptions(ctx context.Context, wsEndpoint string, activat
 	defer cleanup()
 
 	if err := c.performAction(ctx, sid, targetID, activateOnNavigate, in); err != nil {
-		c.tryOverlay(ctx, sid, in.raw.Action+"失败", 0, 0, false, "failed")
+		c.tryOverlay(ctx, sid, in.raw.Action+" failed", 0, 0, false, "failed")
 		return ActionResult{}, err
 	}
 	snap, err := c.captureSnapshot(ctx, sid)
@@ -143,7 +143,7 @@ func (c *cdpConn) selectPageTarget(ctx context.Context, requestedTargetID string
 				return info.TargetID, nil
 			}
 		}
-		return "", fmt.Errorf("未找到 targetId=%s 的浏览器标签页，请先调用 tabs 查看可用标签页", requestedTargetID)
+		return "", fmt.Errorf("browser tab targetId=%s not found; call tabs to list available tabs", requestedTargetID)
 	}
 	if len(pages) > 0 {
 		return pages[0].TargetID, nil
@@ -160,7 +160,7 @@ func (c *cdpConn) selectPageTarget(ctx context.Context, requestedTargetID string
 func (c *cdpConn) performAction(ctx context.Context, sid, targetID string, activateOnNavigate bool, in validatedActionInput) error {
 	switch in.raw.Action {
 	case "observe", "screenshot":
-		return c.evalOverlay(ctx, sid, "观察页面中", 0, 0, false, "done")
+		return c.evalOverlay(ctx, sid, "Observing page", 0, 0, false, "done")
 	case "navigate":
 		return c.performNavigate(ctx, sid, targetID, activateOnNavigate, in.raw.URL)
 	case "click":
@@ -180,7 +180,7 @@ func (c *cdpConn) performNavigate(ctx context.Context, sid, targetID string, act
 	if activate {
 		_ = c.call(ctx, "Target.activateTarget", map[string]any{"targetId": targetID}, "", nil)
 	}
-	c.tryOverlay(ctx, sid, "打开页面中", 0, 0, false, "working")
+	c.tryOverlay(ctx, sid, "Navigating", 0, 0, false, "working")
 	if err := c.call(ctx, "Page.navigate", map[string]any{"url": targetURL}, sid, nil); err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func (c *cdpConn) performNavigate(ctx context.Context, sid, targetID string, act
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return c.evalOverlay(ctx, sid, "打开页面完成", 0, 0, false, "done")
+	return c.evalOverlay(ctx, sid, "Navigation complete", 0, 0, false, "done")
 }
 
 func (c *cdpConn) performClick(ctx context.Context, sid string, in validatedActionInput) error {
@@ -199,11 +199,11 @@ func (c *cdpConn) performClick(ctx context.Context, sid string, in validatedActi
 	if err != nil {
 		return err
 	}
-	c.tryOverlay(ctx, sid, "点击中", x, y, true, "working")
+	c.tryOverlay(ctx, sid, "Clicking", x, y, true, "working")
 	if err := c.dispatchMouseClick(ctx, sid, x, y); err != nil {
 		return err
 	}
-	return c.evalOverlay(ctx, sid, "点击完成", x, y, true, "done")
+	return c.evalOverlay(ctx, sid, "Click complete", x, y, true, "done")
 }
 
 func (c *cdpConn) performType(ctx context.Context, sid string, in validatedActionInput) error {
@@ -212,31 +212,31 @@ func (c *cdpConn) performType(ctx context.Context, sid string, in validatedActio
 		if err != nil {
 			return err
 		}
-		c.tryOverlay(ctx, sid, "输入中", x, y, true, "working")
+		c.tryOverlay(ctx, sid, "Typing", x, y, true, "working")
 		if err := c.dispatchMouseClick(ctx, sid, x, y); err != nil {
 			return err
 		}
 	} else {
-		c.tryOverlay(ctx, sid, "输入中", 0, 0, false, "working")
+		c.tryOverlay(ctx, sid, "Typing", 0, 0, false, "working")
 	}
 	if err := c.call(ctx, "Input.insertText", map[string]any{"text": in.raw.Text}, sid, nil); err != nil {
 		return err
 	}
-	return c.evalOverlay(ctx, sid, "输入完成", 0, 0, false, "done")
+	return c.evalOverlay(ctx, sid, "Typing complete", 0, 0, false, "done")
 }
 
 func (c *cdpConn) performKey(ctx context.Context, sid, key string) error {
-	c.tryOverlay(ctx, sid, "按键中", 0, 0, false, "working")
+	c.tryOverlay(ctx, sid, "Pressing key", 0, 0, false, "working")
 	for _, eventType := range []string{"keyDown", "keyUp"} {
 		if err := c.call(ctx, "Input.dispatchKeyEvent", map[string]any{"type": eventType, "key": key}, sid, nil); err != nil {
 			return err
 		}
 	}
-	return c.evalOverlay(ctx, sid, "按键完成", 0, 0, false, "done")
+	return c.evalOverlay(ctx, sid, "Key press complete", 0, 0, false, "done")
 }
 
 func (c *cdpConn) performScroll(ctx context.Context, sid string, dx, dy float64) error {
-	c.tryOverlay(ctx, sid, "滚动中", 0, 0, false, "working")
+	c.tryOverlay(ctx, sid, "Scrolling", 0, 0, false, "working")
 	if err := c.call(ctx, "Input.dispatchMouseEvent", map[string]any{
 		"type":   "mouseWheel",
 		"x":      200,
@@ -246,7 +246,7 @@ func (c *cdpConn) performScroll(ctx context.Context, sid string, dx, dy float64)
 	}, sid, nil); err != nil {
 		return err
 	}
-	return c.evalOverlay(ctx, sid, "滚动完成", 0, 0, false, "done")
+	return c.evalOverlay(ctx, sid, "Scroll complete", 0, 0, false, "done")
 }
 
 func (c *cdpConn) resolvePoint(ctx context.Context, sid string, in validatedActionInput) (float64, float64, error) {
@@ -265,16 +265,19 @@ func (c *cdpConn) resolvePoint(ctx context.Context, sid string, in validatedActi
 			} `json:"value"`
 		} `json:"result"`
 	}
-	js := BuildResolveTargetJS(in.raw.Ref, in.raw.Selector, in.raw.Role, in.raw.Name)
+	js, err := BuildResolveTargetJS(in.raw.Ref, in.raw.Selector, in.raw.Role, in.raw.Name)
+	if err != nil {
+		return 0, 0, err
+	}
 	if err := c.call(ctx, "Runtime.evaluate", map[string]any{"expression": js, "returnByValue": true}, sid, &evalRes); err != nil {
 		return 0, 0, err
 	}
 	v := evalRes.Result.Value
 	if v.Stale {
-		return 0, 0, fmt.Errorf("stale_element_ref: 页面快照 %s 已过期（当前最新为 %s），请重新调用 observe 获取最新快照后再操作", v.RequestedSnap, v.CurrentSnap)
+		return 0, 0, fmt.Errorf("stale_element_ref: snapshot %s is stale (current is %s); call observe to refresh before acting", v.RequestedSnap, v.CurrentSnap)
 	}
 	if !v.Found {
-		return 0, 0, errors.New("未在当前页面找到目标交互元素，请先 observe 获取最新 @sN:e1 快照")
+		return 0, 0, errors.New("target interactive element not found on current page; call observe to get latest @sN:e1 snapshot")
 	}
 	return v.X, v.Y, nil
 }
@@ -319,7 +322,11 @@ func (c *cdpConn) tryOverlay(ctx context.Context, sid, label string, x, y float6
 }
 
 func (c *cdpConn) evalOverlay(ctx context.Context, sid, label string, x, y float64, hasPoint bool, state string) error {
-	return c.call(ctx, "Runtime.evaluate", map[string]any{"expression": BuildOverlayJS(label, x, y, hasPoint, state), "returnByValue": true}, sid, nil)
+	js, err := BuildOverlayJS(label, x, y, hasPoint, state)
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, "Runtime.evaluate", map[string]any{"expression": js, "returnByValue": true}, sid, nil)
 }
 
 func (c *cdpConn) call(ctx context.Context, method string, params any, session string, out any) error {

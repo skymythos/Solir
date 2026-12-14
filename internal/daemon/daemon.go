@@ -16,14 +16,14 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
-// Runtime owns the assembled headless Clef control plane for solird (zero HTTP/Web edge).
 type Runtime struct {
-	eng     *supervisor.Engine
-	gateway *clef.Gateway
-	authMgr *auth.Manager
-	trust   *auth.TrustAuthority
-	bus     *bus.EventBus
-	projMgr *projects.Manager
+	eng       *supervisor.Engine
+	gateway   *clef.Gateway
+	authMgr   *auth.Manager
+	trust     *auth.TrustAuthority
+	bus       *bus.EventBus
+	projMgr   *projects.Manager
+	sessStore *sessionlog.Store
 }
 
 // Open wires all Solir control-plane subsystems into a single Clef Gateway.
@@ -77,17 +77,21 @@ func Open(eng *supervisor.Engine) (*Runtime, error) {
 		Runs:        runCoord,
 	})
 	if err != nil {
+		if closeErr := sessStore.Close(); closeErr != nil {
+			return nil, fmt.Errorf("create clef gateway: %w (close session store: %w)", err, closeErr)
+		}
 		return nil, fmt.Errorf("create clef gateway: %w", err)
 	}
 	projMgr.SetProjectDirProvider(gw.ProjectDir)
 
 	return &Runtime{
-		eng:     eng,
-		gateway: gw,
-		authMgr: authMgr,
-		trust:   trust,
-		bus:     eb,
-		projMgr: projMgr,
+		eng:       eng,
+		gateway:   gw,
+		authMgr:   authMgr,
+		trust:     trust,
+		bus:       eb,
+		projMgr:   projMgr,
+		sessStore: sessStore,
 	}, nil
 }
 
@@ -103,7 +107,6 @@ func (r *Runtime) Trust() *auth.TrustAuthority { return r.trust }
 // Bus returns the Clef causal event bus.
 func (r *Runtime) Bus() *bus.EventBus { return r.bus }
 
-// Close shuts down the Clef gateway and its child runtimes cleanly.
 func (r *Runtime) Close() error {
 	var firstErr error
 	if r.projMgr != nil {
@@ -113,6 +116,11 @@ func (r *Runtime) Close() error {
 	}
 	if r.gateway != nil {
 		if err := r.gateway.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if r.sessStore != nil {
+		if err := r.sessStore.Close(); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}

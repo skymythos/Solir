@@ -5,6 +5,7 @@ import {
   type ContextUsage,
   type SyncDelta,
 } from "@solir/protocol";
+import { mapContextUsage } from "../clef/mappers";
 import type { StaveState } from "../state/store";
 
 export function updateSessionStreaming(
@@ -43,22 +44,13 @@ function buildUsagePatch(
   sid: string,
   usage: ContextUsage | undefined
 ): Pick<StaveState, "usageBySession"> | Record<string, never> {
-  if (!usage || Number(usage.totalTokens) <= 0) {
+  if (!usage || (Number(usage.totalTokens) <= 0 && !(usage.costUsd > 0))) {
     return {};
   }
   return {
     usageBySession: {
       ...state.usageBySession,
-      [sid]: {
-        cli: usage.cli || state.selectedCli,
-        model: usage.model || state.selectedModel,
-        inputTokens: Number(usage.inputTokens),
-        cachedTokens: Number(usage.cachedTokens),
-        outputTokens: Number(usage.outputTokens),
-        usedTokens: Number(usage.totalTokens),
-        contextWindow: Number(usage.contextWindow),
-        source: "reported",
-      },
+      [sid]: mapContextUsage(usage, state.selectedCli, state.selectedModel),
     },
   };
 }

@@ -38,6 +38,11 @@ export type OrchestrationAppIntent =
       readonly upToSeq?: number;
       readonly worktreeMode?: TurnForkWorktreeMode;
     } & JsonObject)
+  | ({
+      readonly kind: "session.search";
+      readonly query: string;
+      readonly limit?: number;
+    } & JsonObject)
   | ({ readonly kind: "orchestration.dagRefresh"; readonly projectId: string } & JsonObject)
   | ({
       readonly kind: "orchestration.dagDispatch";
@@ -49,6 +54,14 @@ export type OrchestrationAppIntent =
       readonly dependsOn?: readonly string[];
       readonly gateId?: string;
       readonly allowStaleBase?: boolean;
+      readonly useWorktree?: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "orchestration.gateCreate";
+      readonly projectId: string;
+      readonly gateId?: string;
+      readonly title: string;
+      readonly prompt?: string;
     } & JsonObject)
   | ({
       readonly kind: "orchestration.gateResolve";
@@ -159,6 +172,11 @@ export type OrchestrationParsedOverrides = {
     readonly upToSeq: number;
     readonly worktreeMode: TurnForkWorktreeMode;
   };
+  readonly "session.search": {
+    readonly kind: "session.search";
+    readonly query: string;
+    readonly limit: number;
+  };
   readonly "orchestration.dagRefresh": {
     readonly kind: "orchestration.dagRefresh";
     readonly projectId: NonEmptyTrimmedString;
@@ -173,6 +191,14 @@ export type OrchestrationParsedOverrides = {
     readonly dependsOn?: readonly NonEmptyTrimmedString[];
     readonly gateId?: NonEmptyTrimmedString;
     readonly allowStaleBase: boolean;
+    readonly useWorktree: boolean;
+  };
+  readonly "orchestration.gateCreate": {
+    readonly kind: "orchestration.gateCreate";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly gateId?: NonEmptyTrimmedString;
+    readonly title: NonEmptyTrimmedString;
+    readonly prompt?: NonEmptyTrimmedString;
   };
   readonly "orchestration.gateResolve": {
     readonly kind: "orchestration.gateResolve";

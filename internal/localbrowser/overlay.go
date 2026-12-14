@@ -1,19 +1,24 @@
 package localbrowser
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
-// BuildOverlayJS generates the Shadow DOM blue cursor, ripple ring, and top-right status pill overlay script.
-func BuildOverlayJS(label string, x, y float64, hasPoint bool, state string) string {
-	payload, _ := json.Marshal(map[string]any{
+func BuildOverlayJS(label string, x, y float64, hasPoint bool, state string) (string, error) {
+	payload, err := json.Marshal(map[string]any{
 		"label":    label,
 		"x":        x,
 		"y":        y,
 		"hasPoint": hasPoint,
 		"state":    state,
 	})
+	if err != nil {
+		return "", fmt.Errorf("marshal overlay payload: %w", err)
+	}
 	return `(function(cfg){
   try {
-    const id = '__skymythos_browser_action_overlay__';
+    const id = '__solir_browser_action_overlay__';
     let host = document.getElementById(id);
     const isNew = !host;
     if (!host) {
@@ -23,14 +28,14 @@ func BuildOverlayJS(label string, x, y float64, hasPoint bool, state string) str
       host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none';
       const shadow = host.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
-      style.textContent = '.cursor,.ring,.status{position:fixed;pointer-events:none;box-sizing:border-box}.cursor{width:14px;height:14px;border-radius:50%;background:#2684ff;border:2px solid #fff;box-shadow:0 0 6px rgba(0,0,0,.4);transition:transform .16s ease}.ring{width:30px;height:30px;border:3px solid #2684ff;border-radius:50%;opacity:0}.ring.done{animation:smripple .55s ease-out}.status{top:12px;right:12px;border-radius:5px;background:#17304b;color:#fff;padding:6px 10px;font:12px sans-serif}.status.failed{background:#a32929}@keyframes smripple{from{transform:translate(-50%,-50%) scale(.4);opacity:1}to{transform:translate(-50%,-50%) scale(1.6);opacity:0}}';
+      style.textContent = '.cursor,.ring,.status{position:fixed;pointer-events:none;box-sizing:border-box}.cursor{width:14px;height:14px;border-radius:50%;background:#2684ff;border:2px solid #fff;box-shadow:0 0 6px rgba(0,0,0,.4);transition:transform .16s ease}.ring{width:30px;height:30px;border:3px solid #2684ff;border-radius:50%;opacity:0}.ring.done{animation:solirripple .55s ease-out}.status{top:12px;right:12px;border-radius:5px;background:#17304b;color:#fff;padding:6px 10px;font:12px sans-serif}.status.failed{background:#a32929}@keyframes solirripple{from{transform:translate(-50%,-50%) scale(.4);opacity:1}to{transform:translate(-50%,-50%) scale(1.6);opacity:0}}';
       shadow.append(style);
       for (const cls of ['cursor', 'ring', 'status']) {
         const el = document.createElement('div'); el.className = cls; shadow.append(el);
       }
       document.documentElement.append(host);
     }
-    clearTimeout(host._smTimer);
+    clearTimeout(host._solirTimer);
     const shadow = host.shadowRoot;
     const cursor = shadow.querySelector('.cursor');
     const ring = shadow.querySelector('.ring');
@@ -49,18 +54,17 @@ func BuildOverlayJS(label string, x, y float64, hasPoint bool, state string) str
     ring.className = 'ring' + (cfg.state === 'done' ? ' done' : '');
     status.className = 'status' + (cfg.state === 'failed' ? ' failed' : '');
     status.textContent = cfg.label;
-    host._smTimer = setTimeout(function(){ host.remove(); }, cfg.state === 'working' ? 12000 : 900);
+    host._solirTimer = setTimeout(function(){ host.remove(); }, cfg.state === 'working' ? 12000 : 900);
   } catch (_) {}
-})(` + string(payload) + `);`
+})(` + string(payload) + `);`, nil
 }
 
-// ObserveSnapshotJS collects visible interactive elements and stamps [sN:e1] ref attributes.
 const ObserveSnapshotJS = `(function(){
   const maxLines = 180;
   const maxChars = 22000;
-  window.__skymythos_snap_seq__ = (window.__skymythos_snap_seq__ || 0) + 1;
-  const snapId = 's' + window.__skymythos_snap_seq__;
-  window.__skymythos_current_snap__ = snapId;
+  window.__solir_snap_seq__ = (window.__solir_snap_seq__ || 0) + 1;
+  const snapId = 's' + window.__solir_snap_seq__;
+  window.__solir_current_snap__ = snapId;
   const isVisible = function(el) {
     if (!el || el.nodeType !== 1) return false;
     const style = window.getComputedStyle(el);
@@ -96,10 +100,10 @@ const ObserveSnapshotJS = `(function(){
     if (text) return text.slice(0, 80);
     return (el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '').trim().slice(0, 80);
   };
-  const prev = document.querySelectorAll('[data-skymythos-ref],[data-skymythos-snap]');
+  const prev = document.querySelectorAll('[data-solir-ref],[data-solir-snap]');
   for (let i = 0; i < prev.length; i++) {
-    prev[i].removeAttribute('data-skymythos-ref');
-    prev[i].removeAttribute('data-skymythos-snap');
+    prev[i].removeAttribute('data-solir-ref');
+    prev[i].removeAttribute('data-solir-snap');
   }
 
   const selector = 'a[href],button,input:not([type="hidden"]),textarea,select,[role="button"],[role="link"],[role="textbox"],[role="combobox"],[role="checkbox"],[role="tab"],[tabindex]:not([tabindex="-1"])';
@@ -111,8 +115,8 @@ const ObserveSnapshotJS = `(function(){
     if (el.disabled) continue;
     idx++;
     const ref = 'e' + idx;
-    el.setAttribute('data-skymythos-snap', snapId);
-    el.setAttribute('data-skymythos-ref', ref);
+    el.setAttribute('data-solir-snap', snapId);
+    el.setAttribute('data-solir-ref', ref);
     const role = roleOf(el);
     const name = labelOf(el).replace(/"/g, "'");
     let extra = '';
@@ -130,38 +134,52 @@ const ObserveSnapshotJS = `(function(){
   return { url: location.href, title: document.title || '', snapshotId: snapId, snapshot: out };
 })()`
 
-// BuildResolveTargetJS resolves an element by ref, CSS selector, or role+name and returns its viewport coordinates.
-func BuildResolveTargetJS(ref, selector, role, name string) string {
-	payload, _ := json.Marshal(map[string]string{
+func BuildResolveTargetJS(ref, selector, role, name string) (string, error) {
+	payload, err := json.Marshal(map[string]string{
 		"ref":      ref,
 		"selector": selector,
 		"role":     role,
 		"name":     name,
 	})
+	if err != nil {
+		return "", fmt.Errorf("marshal resolve target payload: %w", err)
+	}
 	return `(function(q){
+  const escapeAttr = function(v) {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      return CSS.escape(String(v));
+    }
+    return String(v).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+  };
   let el = null;
   if (q.ref) {
     const cleanRef = q.ref.replace(/^@/, '').trim();
-    const currentSnap = window.__skymythos_current_snap__ || '';
+    const currentSnap = window.__solir_current_snap__ || '';
     const colonIdx = cleanRef.indexOf(':');
     if (colonIdx !== -1) {
       const reqSnap = cleanRef.slice(0, colonIdx);
-      const reqElem = cleanRef.slice(colonIdx + 1).replace(/"/g, '');
+      const reqElem = cleanRef.slice(colonIdx + 1);
       if (currentSnap && reqSnap !== currentSnap) {
         return { found: false, stale: true, requestedSnap: reqSnap, currentSnap: currentSnap };
       }
-      el = document.querySelector('[data-skymythos-snap="' + reqSnap.replace(/"/g, '') + '"][data-skymythos-ref="' + reqElem + '"]');
+      el = document.querySelector('[data-solir-snap="' + escapeAttr(reqSnap) + '"][data-solir-ref="' + escapeAttr(reqElem) + '"]');
       if (!el && !currentSnap) {
-        el = document.querySelector('[data-skymythos-ref="' + reqElem + '"]');
+        el = document.querySelector('[data-solir-ref="' + escapeAttr(reqElem) + '"]');
       }
     } else {
-      const safeRef = cleanRef.replace(/"/g, '');
-      el = currentSnap
-        ? document.querySelector('[data-skymythos-snap="' + currentSnap + '"][data-skymythos-ref="' + safeRef + '"]')
-        : document.querySelector('[data-skymythos-ref="' + safeRef + '"]');
+      const safeRef = escapeAttr(cleanRef);
+      if (currentSnap) {
+        el = document.querySelector('[data-solir-snap="' + escapeAttr(currentSnap) + '"][data-solir-ref="' + safeRef + '"]');
+      } else {
+        el = document.querySelector('[data-solir-ref="' + safeRef + '"]');
+      }
     }
   } else if (q.selector) {
-    el = document.querySelector(q.selector);
+    try {
+      el = document.querySelector(q.selector);
+    } catch (_) {
+      el = null;
+    }
   } else if (q.name) {
     const all = Array.from(document.querySelectorAll('a,button,input,textarea,select,[role]'));
     el = all.find(function(item){
@@ -174,5 +192,5 @@ func BuildResolveTargetJS(ref, selector, role, name string) string {
   el.scrollIntoView({ block: 'center', inline: 'center' });
   const r = el.getBoundingClientRect();
   return { found: r.width > 0 && r.height > 0, x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})(` + string(payload) + `)`
+})(` + string(payload) + `)`, nil
 }

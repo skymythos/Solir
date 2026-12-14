@@ -72,6 +72,7 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 	}
 	for _, catalogOp := range []clefpb.ClefOp{
 		clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED,
+		clefpb.ClefOp_CLEF_OP_SESSION_SEARCH,
 		clefpb.ClefOp_CLEF_OP_PROFILES_DELETE,
 		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_UPSERT,
 		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_DELETE,
@@ -126,6 +127,7 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		clefpb.ClefOp_CLEF_OP_CONNECTOR_UNPAIR,
 		clefpb.ClefOp_CLEF_OP_CONNECTOR_DIRECTORIES_SAVE,
 		clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH,
+		clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE,
 		clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_RESOLVE,
 		clefpb.ClefOp_CLEF_OP_TRUST_LEDGER_SET,
 		clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY,

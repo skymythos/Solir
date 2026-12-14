@@ -83,6 +83,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_LIST:              TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_ATTENTION_ACK:                TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_COMPACT:              TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_SESSION_SEARCH:               TrustPairedDevice,
 
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_UPSERT:     TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_DELETE:     TrustLocalHostOnly,
@@ -102,6 +103,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_CONNECTOR_UNPAIR:           TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONNECTOR_DIRECTORIES_SAVE: TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH: TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE:  TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_RESOLVE: TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_TRUST_LEDGER_SET:           TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY:        TrustLocalHostOnly,

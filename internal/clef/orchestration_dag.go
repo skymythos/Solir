@@ -391,6 +391,8 @@ func (s *OrchestrationStore) DispatchTask(
 		WorktreeDrifted: worktreeDrifted,
 		BaseCommit:      baseCommit,
 		UpdatedAt:       nowStr,
+		Prompt:          strings.TrimSpace(req.GetPrompt()),
+		UseWorktree:     req.GetUseWorktree(),
 	}
 	dag.tasks[tid] = task
 	dag.revision++
@@ -473,6 +475,9 @@ func (s *OrchestrationStore) refreshBlockedTasksLocked(dag *projectDAGState) {
 }
 
 func taskDependenciesReadyLocked(dag *projectDAGState, task *clefpb.DagTask) bool {
+	if task.GetWorktreeDrifted() {
+		return false
+	}
 	for _, depID := range task.GetDependsOn() {
 		dep, ok := dag.tasks[strings.TrimSpace(depID)]
 		if !ok || dep.GetStatus() != clefpb.DagTaskStatus_DAG_TASK_STATUS_COMPLETED {
@@ -485,4 +490,154 @@ func taskDependenciesReadyLocked(dag *projectDAGState, task *clefpb.DagTask) boo
 	}
 	gate, ok := dag.gates[gateID]
 	return ok && gate.GetResolved() && gate.GetApproved()
+}
+
+func (s *OrchestrationStore) SetTaskSessionAndStatus(
+	projectID, taskID, sessionID string,
+	status clefpb.DagTaskStatus,
+) (*clefpb.DagTask, *clefpb.DagSnapshot, error) {
+	pid := strings.TrimSpace(projectID)
+	tid := strings.TrimSpace(taskID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dag, ok := s.dags[pid]
+	if !ok {
+		return nil, nil, fmt.Errorf("dag project %q not found", pid)
+	}
+	task, ok := dag.tasks[tid]
+	if !ok {
+		return nil, nil, fmt.Errorf("dag task %q not found", tid)
+	}
+	if cleanSID := strings.TrimSpace(sessionID); cleanSID != "" {
+		task.SessionId = cleanSID
+	}
+	if status != clefpb.DagTaskStatus_DAG_TASK_STATUS_UNSPECIFIED {
+		task.Status = status
+	}
+	task.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	dag.revision++
+	return proto.Clone(task).(*clefpb.DagTask), s.snapshotDAGLocked(pid), nil
+}
+
+func (s *OrchestrationStore) ClaimReadyTasks(projectID string) ([]*clefpb.DagTask, *clefpb.DagSnapshot) {
+	pid := strings.TrimSpace(projectID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dag, ok := s.dags[pid]
+	if !ok {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(dag.tasks))
+	for id := range dag.tasks {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	var claimed []*clefpb.DagTask
+	for _, id := range ids {
+		task := dag.tasks[id]
+		if task.GetStatus() != clefpb.DagTaskStatus_DAG_TASK_STATUS_READY || strings.TrimSpace(task.GetPrompt()) == "" {
+			continue
+		}
+		task.Status = clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING
+		task.UpdatedAt = nowStr
+		claimed = append(claimed, proto.Clone(task).(*clefpb.DagTask))
+	}
+	if len(claimed) == 0 {
+		return nil, nil
+	}
+	dag.revision++
+	return claimed, s.snapshotDAGLocked(pid)
+}
+
+func (s *OrchestrationStore) ExportDAGSnapshots() []*clefpb.DagSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	pids := make([]string, 0, len(s.dags))
+	for pid := range s.dags {
+		pids = append(pids, pid)
+	}
+	sort.Strings(pids)
+	out := make([]*clefpb.DagSnapshot, 0, len(pids))
+	for _, pid := range pids {
+		out = append(out, s.snapshotDAGLocked(pid))
+	}
+	return out
+}
+
+func (s *OrchestrationStore) ImportDAGSnapshots(snaps []*clefpb.DagSnapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	for _, snap := range snaps {
+		if snap == nil {
+			continue
+		}
+		pid := strings.TrimSpace(snap.GetProjectId())
+		if pid == "" {
+			continue
+		}
+		dag := &projectDAGState{
+			revision: snap.GetRevision(),
+			tasks:    make(map[string]*clefpb.DagTask, len(snap.GetTasks())),
+			gates:    make(map[string]*clefpb.DecisionGate, len(snap.GetGates())),
+		}
+		importDAGTasksLocked(dag, snap.GetTasks(), nowStr)
+		importDAGGatesLocked(dag, snap.GetGates())
+		s.dags[pid] = dag
+	}
+}
+
+func importDAGTasksLocked(dag *projectDAGState, tasks []*clefpb.DagTask, nowStr string) {
+	for _, t := range tasks {
+		if t == nil || strings.TrimSpace(t.GetId()) == "" {
+			continue
+		}
+		cloned := proto.Clone(t).(*clefpb.DagTask)
+		if cloned.GetStatus() == clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING {
+			cloned.Status = clefpb.DagTaskStatus_DAG_TASK_STATUS_FAILED
+			cloned.UpdatedAt = nowStr
+		}
+		dag.tasks[cloned.GetId()] = cloned
+	}
+}
+
+func importDAGGatesLocked(dag *projectDAGState, gates []*clefpb.DecisionGate) {
+	for _, gate := range gates {
+		if gate == nil || strings.TrimSpace(gate.GetId()) == "" {
+			continue
+		}
+		cloned := proto.Clone(gate).(*clefpb.DecisionGate)
+		dag.gates[cloned.GetId()] = cloned
+	}
+}
+
+func (s *OrchestrationStore) ExportSessionQueues() map[string][]*clefpb.QueuedMessage {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.queues) == 0 {
+		return nil
+	}
+	out := make(map[string][]*clefpb.QueuedMessage, len(s.queues))
+	for sid, items := range s.queues {
+		if len(items) == 0 {
+			continue
+		}
+		out[sid] = cloneQueuedList(items)
+	}
+	return out
+}
+
+func (s *OrchestrationStore) ImportSessionQueues(queues map[string][]*clefpb.QueuedMessage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for sid, items := range queues {
+		cleanSID := strings.TrimSpace(sid)
+		if cleanSID == "" || len(items) == 0 {
+			continue
+		}
+		cloned := cloneQueuedList(items)
+		reindexQueue(cloned)
+		s.queues[cleanSID] = cloned
+	}
 }

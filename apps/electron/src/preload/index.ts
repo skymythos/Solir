@@ -132,6 +132,12 @@ function createBrowserApi(): SolirElectronBridge["browser"] {
         listeners.delete(cb);
       };
     },
+    toggleDevTools(tabId: string): Promise<BrowserBridgeResponse> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.BROWSER_INVOKE, {
+        op: "toggleDevTools",
+        tabId,
+      });
+    },
   };
 }
 

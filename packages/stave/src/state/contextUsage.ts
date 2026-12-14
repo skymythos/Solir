@@ -117,9 +117,11 @@ function computeSessionContextUsage(state: StaveState): SessionContextUsage {
     model: activeModel,
     inputTokens: estimated,
     cachedTokens: 0,
+    cacheWriteTokens: 0,
     outputTokens: 0,
     usedTokens: estimated,
     contextWindow: resolvedWindow,
+    costUsd: 0,
     source: "estimated",
   };
 }

@@ -292,6 +292,34 @@ func (g *Gateway) executeCoordinatorTool(
 	if err := g.authorizeCoordinatorSessionScope(projectID, parentSessionID, name); err != nil {
 		return piruntime.ToolResult{}, err
 	}
+	hookProjectID := projectID
+	if hookProjectID == workspaceScopeProjectID {
+		hookProjectID = ""
+	}
+	if blocked, reason := g.dispatchHook(ctx, hookProjectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_TOOL_USE, name, map[string]any{
+		"toolName": name,
+		"input":    string(rawInput),
+	}); blocked {
+		return piruntime.ToolResult{}, hookBlockedError(reason)
+	}
+	res, err := g.dispatchCoordinatorToolBody(ctx, projectID, parentSessionID, name, rawInput)
+	errStr := ""
+	if err != nil {
+		errStr = err.Error()
+	}
+	g.dispatchHook(context.WithoutCancel(ctx), hookProjectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_TOOL_USE, name, map[string]any{
+		"toolName": name,
+		"isError":  err != nil,
+		"error":    errStr,
+	})
+	return res, err
+}
+
+func (g *Gateway) dispatchCoordinatorToolBody(
+	ctx context.Context,
+	projectID, parentSessionID, name string,
+	rawInput json.RawMessage,
+) (piruntime.ToolResult, error) {
 	if res, handled, err := g.executeWorkspaceManagementTool(ctx, projectID, name, rawInput); handled {
 		return res, err
 	}
@@ -704,10 +732,26 @@ func (g *Gateway) coordDispatchThread(
 		})
 	}
 	g.setSessionRunStatus(child.GetId(), "running")
+	g.dispatchHook(ctx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
+		"childSessionId": child.GetId(),
+		"title":          child.GetTitle(),
+		"cli":            cli,
+		"model":          childModel,
+		"reused":         reused,
+		"async":          false,
+	})
 	execErr := g.cfg.Loop.Submit(ctx, child.GetId(), func(runCtx context.Context) error {
 		return g.executeAgentTurn(runCtx, nil, child.GetId(), runID, cli, parsed.prompt, sendReq)
 	})
 	summary := g.collectThreadSummary(ctx, child.GetId(), execErr)
+	g.dispatchHook(context.WithoutCancel(ctx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
+		"childSessionId": child.GetId(),
+		"title":          summary.Title,
+		"cli":            cli,
+		"status":         summary.Status,
+		"error":          summary.Error,
+		"async":          false,
+	})
 	return jsonCoordinatorResult(summary)
 }
 
@@ -757,6 +801,14 @@ func (g *Gateway) launchAsyncThreadTurn(
 ) string {
 	g.setSessionRunStatus(child.GetId(), "running")
 	waveID := g.registerAsyncThreadInWave(projectID, parentSessionID, child.GetId(), requestedWaveID, requestedWakePolicy)
+	g.dispatchHook(g.baseCtx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
+		"childSessionId": child.GetId(),
+		"waveId":         waveID,
+		"title":          child.GetTitle(),
+		"cli":            cli,
+		"model":          child.GetModel(),
+		"async":          true,
+	})
 
 	g.asyncWG.Go(func() {
 		runCtx := g.baseCtx
@@ -765,6 +817,15 @@ func (g *Gateway) launchAsyncThreadTurn(
 		})
 		summary := g.collectThreadSummary(runCtx, child.GetId(), execErr)
 		summary.WaveID = waveID
+		g.dispatchHook(context.WithoutCancel(runCtx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
+			"childSessionId": child.GetId(),
+			"waveId":         waveID,
+			"title":          summary.Title,
+			"cli":            cli,
+			"status":         summary.Status,
+			"error":          summary.Error,
+			"async":          true,
+		})
 		if runCtx.Err() == nil && parentSessionID != "" {
 			g.publishThreadCompletionNotice(parentSessionID, runID, cli, summary)
 		}

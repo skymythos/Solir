@@ -46,6 +46,7 @@ export interface ElectronBridgeSurface {
   readonly browser: {
     invoke(request: Record<string, unknown>): Promise<unknown>;
     onEvent(cb: (event: Record<string, unknown>) => void): () => void;
+    toggleDevTools?(tabId: string): Promise<unknown> | void;
   };
   readonly hostEvents: {
     onEvent(cb: (event: Record<string, unknown>) => void): () => void;

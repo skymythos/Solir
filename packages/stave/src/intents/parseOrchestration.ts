@@ -121,6 +121,25 @@ function parseSessionForkAtTurn(intent: IntentByKind<"session.forkAtTurn">): Par
   };
 }
 
+function parseSearchLimit(raw: number | undefined): number | null {
+  if (raw === undefined) return 20;
+  if (!Number.isInteger(raw) || raw < 1 || raw > 100) return null;
+  return raw;
+}
+
+function parseSessionSearch(intent: IntentByKind<"session.search">): ParsedIntentResult {
+  const limit = parseSearchLimit(intent.limit);
+  if (limit === null) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "session.search",
+      query: intent.query.trim(),
+      limit,
+    },
+  };
+}
+
 function parseDagRefresh(intent: IntentByKind<"orchestration.dagRefresh">): ParsedIntentResult {
   const projectId = parseNonEmptyTrimmed(intent.projectId);
   if (!projectId) return { ok: false };
@@ -149,6 +168,25 @@ function parseDagDispatch(intent: IntentByKind<"orchestration.dagDispatch">): Pa
       dependsOn: normalizeUniqueTrimmedList(intent.dependsOn),
       gateId: parseOptionalNonEmptyTrimmed(intent.gateId),
       allowStaleBase: Boolean(intent.allowStaleBase),
+      useWorktree: intent.useWorktree ?? true,
+    },
+  };
+}
+
+function parseGateCreate(intent: IntentByKind<"orchestration.gateCreate">): ParsedIntentResult {
+  const projectId = parseNonEmptyTrimmed(intent.projectId);
+  const title = parseNonEmptyTrimmed(intent.title);
+  if (!projectId || !title) {
+    return { ok: false, toast: "Gate title is required" };
+  }
+  return {
+    ok: true,
+    intent: {
+      kind: "orchestration.gateCreate",
+      projectId,
+      gateId: parseOptionalNonEmptyTrimmed(intent.gateId),
+      title,
+      prompt: parseOptionalNonEmptyTrimmed(intent.prompt),
     },
   };
 }
@@ -175,8 +213,10 @@ export const ORCHESTRATION_INTENT_PARSERS = {
   "session.queueList": parseSessionQueueList,
   "session.setPinned": parseSessionSetPinned,
   "session.forkAtTurn": parseSessionForkAtTurn,
+  "session.search": parseSessionSearch,
   "orchestration.dagRefresh": parseDagRefresh,
   "orchestration.dagDispatch": parseDagDispatch,
+  "orchestration.gateCreate": parseGateCreate,
   "orchestration.gateResolve": parseGateResolve,
   ...ORCHESTRATION_GOVERNANCE_PARSERS,
 } as const;

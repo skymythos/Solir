@@ -104,6 +104,7 @@ export interface SolirElectronBridge {
   readonly browser: {
     invoke(request: BrowserBridgeRequest): Promise<BrowserBridgeResponse>;
     onEvent(cb: (event: BrowserViewEvent) => void): () => void;
+    toggleDevTools(tabId: string): Promise<BrowserBridgeResponse>;
   };
   readonly hostEvents: {
     onEvent(cb: (event: HostSurfaceEvent) => void): () => void;

@@ -195,6 +195,8 @@ message ContextUsage {
   string model = 6;
   string cli = 7;
   string source = 8;
+  int64 cache_write_tokens = 9;
+  double cost_usd = 10;
 }
 
 message TurnEvent {
@@ -268,4 +270,21 @@ message UserInputReply {
 
 message CompactSessionRequest {
   string session_id = 1;
+}
+
+message SessionSearchRequest {
+  string query = 1;
+  int32 limit = 2;
+}
+
+message SessionSearchHit {
+  string session_id = 1;
+  string title = 2;
+  string cli = 3;
+  string snippet = 4;
+  int64 updated_at_unix = 5;
+}
+
+message SessionSearchResponse {
+  repeated SessionSearchHit hits = 1;
 }

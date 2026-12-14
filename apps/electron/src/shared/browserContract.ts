@@ -41,6 +41,7 @@ export type BrowserBridgeRequest =
       readonly url: string;
       readonly mode: BrowserTabMode;
       readonly bounds?: BrowserBounds;
+      readonly actor?: BrowserNavigationActor;
       readonly allowedHosts?: readonly string[];
     }
   | { readonly op: "activateTab"; readonly tabId: string; readonly bounds?: BrowserBounds }
@@ -55,6 +56,13 @@ export type BrowserBridgeRequest =
   | { readonly op: "goBack"; readonly tabId: string }
   | { readonly op: "goForward"; readonly tabId: string }
   | { readonly op: "reload"; readonly tabId: string }
+  | { readonly op: "toggleDevTools"; readonly tabId: string }
+  | {
+      readonly op: "showAgentCursorOverlay";
+      readonly tabId: string;
+      readonly statusText: string;
+    }
+  | { readonly op: "hideAgentCursorOverlay"; readonly tabId: string }
   | { readonly op: "setBounds"; readonly bounds: BrowserBounds }
   | { readonly op: "setModalVisible"; readonly visible: boolean }
   | {

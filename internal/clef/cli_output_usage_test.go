@@ -53,6 +53,7 @@ func TestParseCLIOutputAndUsage(t *testing.T) {
 	claudeRaw := `{
 		"type": "result",
 		"result": "Done inspecting auth.",
+		"total_cost_usd": 0.0425,
 		"usage": {"input_tokens": 1200, "cache_read_input_tokens": 3000, "cache_creation_input_tokens": 500, "output_tokens": 450},
 		"modelUsage": {"claude-sonnet-4-6": {"contextWindow": 200000}}
 	}`
@@ -60,17 +61,19 @@ func TestParseCLIOutputAndUsage(t *testing.T) {
 	if cl.Text != "Done inspecting auth." || cl.Usage == nil {
 		t.Fatalf("unexpected claude parse: %+v", cl)
 	}
-	if cl.Usage.TotalTokens != 5150 || cl.Usage.ContextWindow != 200000 || cl.Usage.CachedTokens != 3500 {
+	if cl.Usage.TotalTokens != 5150 || cl.Usage.ContextWindow != 200000 || cl.Usage.CachedTokens != 3500 ||
+		cl.Usage.CacheWriteTokens != 500 || cl.Usage.CostUsd != 0.0425 {
 		t.Fatalf("unexpected claude usage: %+v", cl.Usage)
 	}
 
 	codexRaw := "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Patch ready.\"}}\n" +
-		"{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":14000,\"cached_input_tokens\":8000,\"output_tokens\":600}}\n"
+		"{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":14000,\"cached_input_tokens\":8000,\"cache_write_tokens\":1200,\"output_tokens\":600,\"cost_usd\":0.018}}\n"
 	cx := parseCLIOutputAndUsage("codex", "gpt-5.3-codex", codexRaw)
 	if cx.Text != "Patch ready." || cx.Usage == nil {
 		t.Fatalf("unexpected codex parse: %+v", cx)
 	}
-	if cx.Usage.TotalTokens != 14600 || cx.Usage.ContextWindow != 400000 || cx.Usage.CachedTokens != 8000 {
+	if cx.Usage.TotalTokens != 14600 || cx.Usage.ContextWindow != 400000 || cx.Usage.CachedTokens != 8000 ||
+		cx.Usage.CacheWriteTokens != 1200 || cx.Usage.CostUsd != 0.018 {
 		t.Fatalf("unexpected codex usage: %+v", cx.Usage)
 	}
 

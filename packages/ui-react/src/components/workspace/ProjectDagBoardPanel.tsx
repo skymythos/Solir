@@ -1,5 +1,4 @@
-import { useState, type FormEvent } from "react";
-import { Check, RefreshCw, Send, X } from "lucide-react";
+import { ArrowUpRight, Check, RefreshCw, X } from "lucide-react";
 import type {
   DagTaskItem,
   DagTaskStatusName,
@@ -11,7 +10,8 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Input } from "../ui/primitives";
+import { DagDispatchBar } from "./ProjectDagForms";
+import { DagGateCreateBar } from "./ProjectDagGateForm";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
@@ -46,61 +46,6 @@ function DagStatusIndicator({ status }: { readonly status: DagTaskStatusName }) 
       )}
       <span>{t(meta.labelKey)}</span>
     </Badge>
-  );
-}
-
-function DagDispatchBar({ projectId }: { readonly projectId: string }) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const [title, setTitle] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const canSubmit = Boolean(title.trim() && prompt.trim());
-
-  const handleSubmit = (ev: FormEvent) => {
-    ev.preventDefault();
-    const cleanTitle = title.trim();
-    const cleanPrompt = prompt.trim();
-    if (!cleanTitle || !cleanPrompt) return;
-    void dispatch({
-      kind: "orchestration.dagDispatch",
-      projectId,
-      title: cleanTitle,
-      prompt: cleanPrompt,
-    });
-    setTitle("");
-    setPrompt("");
-  };
-
-  return (
-    <div className="space-y-2">
-      <div className="px-1 text-[13px] font-medium text-foreground">
-        {t("orch.dagDispatchTitle")}
-      </div>
-      <form
-        onSubmit={handleSubmit}
-        data-testid="solir-dag-dispatch-form"
-        className="flex flex-col gap-2 rounded-2xl border border-border/75 bg-card/85 p-3 sm:flex-row"
-      >
-        <Input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder={t("orch.dagTaskTitlePlaceholder")}
-          aria-label={t("orch.dagTaskTitlePlaceholder")}
-          className="h-8 bg-background/85 text-xs sm:w-56 sm:shrink-0"
-        />
-        <Input
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder={t("orch.dagTaskPromptPlaceholder")}
-          aria-label={t("orch.dagTaskPromptPlaceholder")}
-          className="h-8 flex-1 bg-background/85 text-xs"
-        />
-        <Button type="submit" size="sm" disabled={!canSubmit} className="h-8 shrink-0 gap-1.5 px-3">
-          <Send className="size-3" />
-          <span>{t("orch.dagDispatchAction")}</span>
-        </Button>
-      </form>
-    </div>
   );
 }
 
@@ -151,6 +96,7 @@ function DecisionGateRow({ gate }: { readonly gate: DecisionGateItem }) {
 }
 
 function DagTaskRow({ task }: { readonly task: DagTaskItem }) {
+  const dispatch = useDispatch();
   const { t } = useI18n();
   const metaLine = [task.id, task.toolId, task.baseCommit.slice(0, 7)].filter(Boolean).join(" · ");
 
@@ -171,6 +117,21 @@ function DagTaskRow({ task }: { readonly task: DagTaskItem }) {
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <span className="font-mono">{metaLine}</span>
+        {task.sessionId && (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              data-testid={`solir-dag-session-jump-${task.id}`}
+              aria-label={t("orch.dagOpenSessionAria", { sessionId: task.sessionId })}
+              onClick={() => void dispatch({ kind: "session.select", sessionId: task.sessionId })}
+              className="inline-flex cursor-pointer items-center gap-0.5 font-mono text-primary hover:underline"
+            >
+              <span>{task.sessionId}</span>
+              <ArrowUpRight className="size-3" />
+            </button>
+          </span>
+        )}
         {task.exitProof?.proven && (
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden="true">·</span>
@@ -219,7 +180,9 @@ export function ProjectDagBoardPanel({ project }: { readonly project: WorkspaceP
         </Button>
       </div>
 
-      <DagDispatchBar projectId={project.id} />
+      <DagDispatchBar projectId={project.id} existingTasks={tasks} existingGates={gates} />
+
+      <DagGateCreateBar projectId={project.id} />
 
       {unresolvedGates.length > 0 && (
         <div

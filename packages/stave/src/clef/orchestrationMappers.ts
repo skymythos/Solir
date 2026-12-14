@@ -163,6 +163,7 @@ export function mapDagTask(pb: DagTask): DagTaskItem {
     id: pb.id,
     projectId: pb.projectId,
     title: pb.title,
+    prompt: pb.prompt,
     sessionId: pb.sessionId,
     toolId: pb.toolId,
     dependsOn: [...pb.dependsOn],
@@ -170,6 +171,7 @@ export function mapDagTask(pb: DagTask): DagTaskItem {
     status: DAG_TASK_STATUS_MAP[pb.status] ?? "blocked",
     worktreeDrifted: pb.worktreeDrifted,
     baseCommit: pb.baseCommit,
+    useWorktree: Boolean(pb.useWorktree),
     exitProof: mapOptionalExitProof(pb.exitProof),
     updatedAt: pb.updatedAt || new Date().toISOString(),
   };
