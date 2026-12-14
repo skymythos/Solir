@@ -44,6 +44,23 @@ func (s *stubCodexStreamAdapter) SupportsTool(toolID string) bool {
 	return strings.EqualFold(strings.TrimSpace(toolID), "codex")
 }
 
+func (s *stubCodexStreamAdapter) Capabilities(_ string) adapters.AdapterCapabilities {
+	return adapters.AdapterCapabilities{
+		Streaming:           true,
+		Thinking:            true,
+		ToolStreaming:       true,
+		InlineDiffs:         true,
+		InteractiveApproval: true,
+		UserInput:           true,
+		PlanMode:            true,
+		NativeThreadResume:  true,
+		MidTurnSteer:        true,
+		Interrupt:           true,
+		NativeCompact:       true,
+		NativeMCP:           true,
+	}
+}
+
 func (s *stubCodexStreamAdapter) RunTurn(ctx context.Context, req adapters.TurnRequest, sink adapters.EventSink) (adapters.TurnResult, error) {
 	s.mu.Lock()
 	s.lastReq = req
@@ -129,6 +146,18 @@ func (s *stubCodexStreamAdapter) RespondApproval(_ string, _ string, decision st
 	s.approvalDecision <- decision
 	return nil
 }
+
+func (s *stubCodexStreamAdapter) RespondUserInput(_ string, _ string, _ map[string][]string) error {
+	return nil
+}
+
+func (s *stubCodexStreamAdapter) CompactThread(_ context.Context, _ string) error {
+	return nil
+}
+
+func (s *stubCodexStreamAdapter) HasThread(_ string) bool { return false }
+
+func (s *stubCodexStreamAdapter) DropSession(_ string) {}
 
 func (s *stubCodexStreamAdapter) Close() error { return nil }
 

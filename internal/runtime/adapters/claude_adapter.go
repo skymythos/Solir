@@ -176,6 +176,24 @@ func (a *ClaudeAdapter) SupportsTool(toolID string) bool {
 	return normalizeToolID(toolID) == "claude"
 }
 
+func (a *ClaudeAdapter) Capabilities(_ string) AdapterCapabilities {
+	return AdapterCapabilities{
+		Streaming:           true,
+		Thinking:            true,
+		ToolStreaming:       true,
+		InlineDiffs:         true,
+		InteractiveApproval: true,
+		UserInput:           true,
+		PlanMode:            true,
+		NativeThreadResume:  true,
+		MidTurnSteer:        a.stdinStream,
+		Interrupt:           true,
+		NativeCompact:       false,
+		NativeMCP:           true,
+		MultimodalInput:     true,
+	}
+}
+
 func (a *ClaudeAdapter) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	if a.driver == nil {
 		return TurnResult{}, ErrMissingDriver
@@ -299,6 +317,10 @@ func (a *ClaudeAdapter) RespondUserInput(sessionID, requestID string, answers ma
 	}
 	updated := buildClaudeUpdatedQuestionInput(ctrl.rawInput, answers)
 	return sess.writeControlAllow(requestID, updated)
+}
+
+func (a *ClaudeAdapter) CompactThread(_ context.Context, _ string) error {
+	return ErrCompactNotSupported
 }
 
 func (a *ClaudeAdapter) HasThread(sessionID string) bool {

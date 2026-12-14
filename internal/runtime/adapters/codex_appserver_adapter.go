@@ -281,6 +281,24 @@ func (a *CodexAppServerAdapter) SupportsTool(toolID string) bool {
 	return normalizeToolID(toolID) == "codex"
 }
 
+func (a *CodexAppServerAdapter) Capabilities(_ string) AdapterCapabilities {
+	return AdapterCapabilities{
+		Streaming:           true,
+		Thinking:            true,
+		ToolStreaming:       true,
+		InlineDiffs:         true,
+		InteractiveApproval: true,
+		UserInput:           true,
+		PlanMode:            true,
+		NativeThreadResume:  true,
+		MidTurnSteer:        true,
+		Interrupt:           true,
+		NativeCompact:       true,
+		NativeMCP:           true,
+		MultimodalInput:     true,
+	}
+}
+
 func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	if a.driver == nil {
 		return TurnResult{}, ErrMissingDriver

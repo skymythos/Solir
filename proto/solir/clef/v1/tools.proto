@@ -10,6 +10,8 @@ enum ToolSource {
   TOOL_SOURCE_SANDBOX = 2;
   TOOL_SOURCE_HOST = 3;
   TOOL_SOURCE_CUSTOM_PATH = 4;
+  TOOL_SOURCE_DESKTOP_APP = 5;
+  TOOL_SOURCE_DESKTOP_BRIDGE = 6;
 }
 
 enum InstallMethodKind {
@@ -28,6 +30,15 @@ message InstallMethod {
   bool available = 4;
 }
 
+message ToolRuntimeCandidate {
+  ToolSource source = 1;
+  string origin_label = 2;
+  string binary_path = 3;
+  string version = 4;
+  string capability_tier = 5;
+  bool runnable = 6;
+}
+
 message ToolEntry {
   string id = 1;
   string name = 2;
@@ -39,6 +50,9 @@ message ToolEntry {
   bool authenticated = 8;
   string login_hint = 9;
   repeated InstallMethod install_methods = 10;
+  string runtime_origin = 11;
+  string capability_tier = 12;
+  repeated ToolRuntimeCandidate candidates = 13;
 }
 
 message ListToolsRequest {}

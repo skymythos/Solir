@@ -762,6 +762,46 @@ func TestRouterAutoNegotiationAndFallback(t *testing.T) {
 	if err != nil || acpRes.Tier != TierStructured || acpRes.Text != "single-reply" {
 		t.Fatalf("router gemini ACP turn failed: res=%+v err=%v", acpRes, err)
 	}
+
+	if !router.Capabilities("codex").NativeCompact || router.Capabilities("claude").NativeCompact {
+		t.Fatalf("unexpected compact capability flags: codex=%+v claude=%+v", router.Capabilities("codex"), router.Capabilities("claude"))
+	}
+	if router.Capabilities("grok").Streaming || !router.Capabilities("grok").Interrupt {
+		t.Fatalf("unexpected oneshot capability flags: %+v", router.Capabilities("grok"))
+	}
+}
+
+func TestCLIOneShotAdapterEmitsCanonicalEventsAndScrubs(t *testing.T) {
+	drv := &fakeSandboxDriver{mode: "oneshot_echo"}
+	router := NewRouter(drv)
+	defer func() {
+		if err := router.Close(); err != nil {
+			t.Errorf("close router: %v", err)
+		}
+	}()
+
+	var events []CanonicalEvent
+	res, err := router.RunTurn(context.Background(), TurnRequest{
+		SessionID:  "sess-grok-1",
+		RunID:      "run-grok-1",
+		ToolID:     "grok",
+		BinaryPath: "/bin/grok",
+		WorkDir:    t.TempDir(),
+		Prompt:     "ping",
+		Model:      "grok-code",
+		ScrubFunc:  testSecretScrubber,
+	}, func(ev CanonicalEvent) {
+		events = append(events, ev)
+	})
+	if err != nil {
+		t.Fatalf("oneshot RunTurn failed: %v", err)
+	}
+	if strings.Contains(res.Text, "sk-secret-1234") || !strings.Contains(res.Text, "[REDACTED]") {
+		t.Fatalf("expected scrubbed output, got %q", res.Text)
+	}
+	if len(events) < 3 || events[0].Kind != EventTurnStarted || events[len(events)-1].Kind != EventTurnCompleted {
+		t.Fatalf("unexpected oneshot events: %+v", events)
+	}
 }
 
 func TestHelperMockAdapterProcess(t *testing.T) {
@@ -794,6 +834,8 @@ func runMockHelperProcess(mode string) {
 		mockACPCancel()
 	case "acp_retire_once":
 		mockACPRetireOnce()
+	case "oneshot_echo":
+		_, _ = io.WriteString(os.Stdout, "oneshot ok sk-secret-1234\n")
 	default:
 		os.Exit(2)
 	}
