@@ -19,16 +19,19 @@ type ClaudeAdapter struct {
 	driver      sandbox.Driver
 	stdinStream bool
 
-	mu       sync.Mutex
-	closed   bool
-	sessions map[string]*activeClaudeSession
+	mu         sync.Mutex
+	closed     bool
+	sessions   map[string]*activeClaudeSession
+	sessionIDs map[string]string
 }
 
 type activeClaudeSession struct {
-	cancel    context.CancelFunc
-	stdinMu   sync.Mutex
-	stdin     io.WriteCloser
-	stdinOpen bool
+	cancel          context.CancelFunc
+	stdinMu         sync.Mutex
+	stdin           io.WriteCloser
+	stdinOpen       bool
+	ctrlMu          sync.Mutex
+	pendingControls map[string]claudePendingControl
 }
 
 type claudeUserLine struct {
@@ -44,6 +47,9 @@ type claudeUserMessage struct {
 type claudeNDJSONRecord struct {
 	Type         string                      `json:"type"`
 	Subtype      string                      `json:"subtype"`
+	SessionID    string                      `json:"session_id"`
+	RequestID    string                      `json:"request_id"`
+	Request      *claudeControlRequestBody   `json:"request"`
 	Model        string                      `json:"model"`
 	Result       string                      `json:"result"`
 	IsError      bool                        `json:"is_error"`
@@ -59,6 +65,7 @@ type claudeNDJSONRecord struct {
 type claudeStreamEvent struct {
 	Type  string       `json:"type"`
 	Delta *claudeDelta `json:"delta"`
+	Usage *claudeUsage `json:"usage"`
 }
 
 type claudeDelta struct {
@@ -69,6 +76,7 @@ type claudeDelta struct {
 
 type claudeMessage struct {
 	Model   string               `json:"model"`
+	Usage   *claudeUsage         `json:"usage"`
 	Content []claudeContentBlock `json:"content"`
 }
 
@@ -131,6 +139,7 @@ type claudePendingTool struct {
 
 type claudeTurnState struct {
 	model            string
+	claudeSessionID  string
 	streamedText     strings.Builder
 	assistantText    strings.Builder
 	resultText       string
@@ -155,6 +164,7 @@ func NewClaudeAdapterWithStdinStream(driver sandbox.Driver, stdinStream bool) *C
 		driver:      driver,
 		stdinStream: stdinStream,
 		sessions:    make(map[string]*activeClaudeSession),
+		sessionIDs:  make(map[string]string),
 	}
 }
 
@@ -181,7 +191,8 @@ func (a *ClaudeAdapter) RunTurn(ctx context.Context, req TurnRequest, sink Event
 	runCtx, runCancel := context.WithCancel(ctx)
 	defer runCancel()
 
-	args := buildClaudeArgs(&parsed, a.stdinStream)
+	resumeID := a.lookupClaudeSessionID(parsed.sessionID)
+	args := buildClaudeArgs(&parsed, a.stdinStream, resumeID)
 	prepared, err := a.driver.Prepare(runCtx, parsed.execSpec(args))
 	if err != nil {
 		return TurnResult{}, fmt.Errorf("prepare claude command: %w", err)
@@ -249,11 +260,70 @@ func (a *ClaudeAdapter) executeClaudeTurn(
 		pendingTools: make(map[string]claudePendingTool),
 	}
 	scanErr := consumeClaudeStream(stdout, parsed, state, sess)
+	if state.claudeSessionID != "" {
+		a.storeClaudeSessionID(parsed.sessionID, state.claudeSessionID)
+	}
 	sess.closeStdin()
 	<-stderrDone
 	waitErr := prepared.Cmd.Wait()
 
 	return finalizeClaudeTurn(parsed, state, stderrRing, scanErr, waitErr, runCtx.Err())
+}
+
+func (a *ClaudeAdapter) RespondApproval(sessionID, requestID, decision string) error {
+	sess := a.lookupSession(strings.TrimSpace(sessionID))
+	if sess == nil {
+		return ErrSessionNotActive
+	}
+	ctrl, ok := sess.takePendingControl(strings.TrimSpace(requestID))
+	if !ok {
+		return ErrSessionNotActive
+	}
+	if decision == "accept" || decision == "acceptForSession" {
+		return sess.writeControlAllow(requestID, ctrl.rawInput)
+	}
+	return sess.writeControlDeny(requestID, fmt.Sprintf("User declined %s", ctrl.toolName))
+}
+
+func (a *ClaudeAdapter) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
+	sess := a.lookupSession(strings.TrimSpace(sessionID))
+	if sess == nil {
+		return ErrSessionNotActive
+	}
+	ctrl, ok := sess.takePendingControl(strings.TrimSpace(requestID))
+	if !ok {
+		return ErrSessionNotActive
+	}
+	if len(answers) == 0 {
+		return sess.writeControlDeny(requestID, "User dismissed question")
+	}
+	updated := buildClaudeUpdatedQuestionInput(ctrl.rawInput, answers)
+	return sess.writeControlAllow(requestID, updated)
+}
+
+func (a *ClaudeAdapter) HasThread(sessionID string) bool {
+	return a.lookupClaudeSessionID(strings.TrimSpace(sessionID)) != ""
+}
+
+func (a *ClaudeAdapter) DropSession(sessionID string) {
+	a.mu.Lock()
+	delete(a.sessionIDs, strings.TrimSpace(sessionID))
+	a.mu.Unlock()
+}
+
+func (a *ClaudeAdapter) lookupClaudeSessionID(sessionID string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.sessionIDs[sessionID]
+}
+
+func (a *ClaudeAdapter) storeClaudeSessionID(sessionID, claudeID string) {
+	if sessionID == "" || claudeID == "" {
+		return
+	}
+	a.mu.Lock()
+	a.sessionIDs[sessionID] = claudeID
+	a.mu.Unlock()
 }
 
 func (a *ClaudeAdapter) Steer(sessionID, prompt string) error {
@@ -272,6 +342,9 @@ func (a *ClaudeAdapter) Interrupt(sessionID string) error {
 	sess := a.lookupSession(strings.TrimSpace(sessionID))
 	if sess == nil {
 		return ErrSessionNotActive
+	}
+	if err := sess.writeControlInterrupt(); err != nil {
+		sess.closeStdin()
 	}
 	sess.closeStdin()
 	sess.cancel()
@@ -360,9 +433,18 @@ func (s *activeClaudeSession) closeStdin() {
 	closeQuietly(s.stdin, "claude stdin")
 }
 
-func buildClaudeArgs(req *parsedTurnRequest, stdinStream bool) []string {
+func buildClaudeArgs(req *parsedTurnRequest, stdinStream bool, resumeID string) []string {
 	args := []string{"--output-format", "stream-json", "--verbose"}
 	args = appendClaudeInputArgs(args, req.prompt, stdinStream)
+	if stdinStream {
+		args = append(args, "--include-partial-messages", "--permission-prompt-tool", "stdio")
+	}
+	if permMode := claudePermissionModeArg(req); permMode != "" {
+		args = append(args, "--permission-mode", permMode)
+	}
+	if resumeID != "" {
+		args = append(args, "--resume", resumeID)
+	}
 	if req.model != "" {
 		args = append(args, "--model", req.model)
 	}
@@ -446,17 +528,20 @@ func dispatchClaudeLine(
 	if err := json.Unmarshal([]byte(line), &rec); err != nil {
 		return
 	}
+	if strings.TrimSpace(rec.SessionID) != "" {
+		state.claudeSessionID = strings.TrimSpace(rec.SessionID)
+	}
 	switch rec.Type {
 	case "system":
 		if rec.Model != "" {
 			state.model = rec.Model
 		}
+	case "control_request":
+		handleClaudeControlRequest(rec, parsed, sess)
 	case "content_block_delta":
 		handleClaudeDelta(rec.Delta, parsed, state)
 	case "stream_event":
-		if rec.Event != nil && rec.Event.Type == "content_block_delta" {
-			handleClaudeDelta(rec.Event.Delta, parsed, state)
-		}
+		handleClaudeStreamEvent(rec.Event, parsed, state)
 	case "assistant":
 		handleClaudeAssistant(rec.Message, parsed, state)
 	case "user":
@@ -466,6 +551,46 @@ func dispatchClaudeLine(
 	case "error":
 		handleClaudeErrorRecord(rec, parsed, state)
 	}
+}
+
+func handleClaudeStreamEvent(ev *claudeStreamEvent, parsed *parsedTurnRequest, state *claudeTurnState) {
+	if ev == nil {
+		return
+	}
+	if ev.Type == "content_block_delta" {
+		handleClaudeDelta(ev.Delta, parsed, state)
+	}
+	if ev.Usage != nil {
+		emitClaudeLiveUsage(ev.Usage, parsed, state)
+	}
+}
+
+func emitClaudeLiveUsage(usage *claudeUsage, parsed *parsedTurnRequest, state *claudeTurnState) {
+	if usage == nil {
+		return
+	}
+	if usage.InputTokens > 0 {
+		state.inputTokens = usage.InputTokens
+	}
+	if usage.OutputTokens > 0 {
+		state.outputTokens = usage.OutputTokens
+	}
+	if usage.CacheReadInputTokens > 0 {
+		state.cacheReadTokens = usage.CacheReadInputTokens
+	}
+	if usage.CacheCreationInputTokens > 0 {
+		state.cacheWriteTokens = usage.CacheCreationInputTokens
+	}
+	if state.inputTokens+state.outputTokens <= 0 {
+		return
+	}
+	ev := parsed.baseEvent(EventUsageUpdated)
+	ev.Model = state.model
+	ev.InputTokens = state.inputTokens
+	ev.OutputTokens = state.outputTokens
+	ev.CacheReadTokens = state.cacheReadTokens
+	ev.CacheWriteTokens = state.cacheWriteTokens
+	parsed.sink(ev)
 }
 
 func handleClaudeDelta(delta *claudeDelta, parsed *parsedTurnRequest, state *claudeTurnState) {
@@ -501,6 +626,9 @@ func handleClaudeAssistant(msg *claudeMessage, parsed *parsedTurnRequest, state 
 	}
 	if msg.Model != "" {
 		state.model = msg.Model
+	}
+	if msg.Usage != nil {
+		emitClaudeLiveUsage(msg.Usage, parsed, state)
 	}
 	for _, block := range msg.Content {
 		handleClaudeAssistantBlock(block, parsed, state)
@@ -563,6 +691,7 @@ func handleClaudeToolUse(block claudeContentBlock, parsed *parsedTurnRequest, st
 		ev.Text = parsed.scrub(string(block.Input))
 		ev.Model = state.model
 		parsed.sink(ev)
+		emitClaudeSynthesizedDiff(block, parsed, state)
 	}
 }
 
