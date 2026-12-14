@@ -49,6 +49,13 @@ export interface SubagentActivityItem {
   readonly status: SubagentStatusName;
   readonly summary: string;
   readonly updatedAt: string;
+  readonly prompt?: string;
+  readonly output?: string;
+  readonly startedAtUnixMs?: number;
+  readonly durationMs?: number;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly toolCalls?: readonly string[];
 }
 
 export interface PlanStepItem {

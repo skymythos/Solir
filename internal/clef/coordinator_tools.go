@@ -783,6 +783,8 @@ func (g *Gateway) coordDispatchThread(
 		})
 	}
 	g.setSessionRunStatus(child.GetId(), "running")
+	startedAtMs := time.Now().UTC().UnixMilli()
+	g.recordThreadSubagentStart(parentSessionID, child, cli, parsed.prompt, startedAtMs)
 	g.dispatchHook(ctx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
 		"childSessionId": child.GetId(),
 		"title":          child.GetTitle(),
@@ -795,6 +797,7 @@ func (g *Gateway) coordDispatchThread(
 		return g.executeAgentTurn(runCtx, nil, child.GetId(), runID, cli, parsed.prompt, sendReq)
 	})
 	summary := g.collectThreadSummary(ctx, child.GetId(), execErr)
+	g.recordThreadSubagentCompletion(parentSessionID, child, cli, parsed.prompt, summary, execErr, startedAtMs)
 	g.dispatchHook(context.WithoutCancel(ctx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
 		"childSessionId": child.GetId(),
 		"title":          summary.Title,
@@ -851,6 +854,8 @@ func (g *Gateway) launchAsyncThreadTurn(
 	requestedWaveID, requestedWakePolicy string,
 ) string {
 	g.setSessionRunStatus(child.GetId(), "running")
+	startedAtMs := time.Now().UTC().UnixMilli()
+	g.recordThreadSubagentStart(parentSessionID, child, cli, prompt, startedAtMs)
 	waveID := g.registerAsyncThreadInWave(projectID, parentSessionID, child.GetId(), requestedWaveID, requestedWakePolicy)
 	g.dispatchHook(g.baseCtx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
 		"childSessionId": child.GetId(),
@@ -868,6 +873,7 @@ func (g *Gateway) launchAsyncThreadTurn(
 		})
 		summary := g.collectThreadSummary(runCtx, child.GetId(), execErr)
 		summary.WaveID = waveID
+		g.recordThreadSubagentCompletion(parentSessionID, child, cli, prompt, summary, execErr, startedAtMs)
 		g.dispatchHook(context.WithoutCancel(runCtx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
 			"childSessionId": child.GetId(),
 			"waveId":         waveID,
@@ -993,9 +999,99 @@ func (g *Gateway) coordStopThread(projectID string, rawInput json.RawMessage) (p
 		g.cfg.Loop.StopSession(sess.GetId())
 	}
 	g.setSessionRunStatus(sess.GetId(), "stopped")
+	if parentID := strings.TrimSpace(sess.GetParentSessionId()); parentID != "" {
+		g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
+			Id:              sess.GetId(),
+			ParentSessionId: parentID,
+			ChildSessionId:  sess.GetId(),
+			Role:            fallbackStr(sess.GetTitle(), "thread"),
+			ToolId:          sess.GetToolId(),
+			Model:           sess.GetModel(),
+			Status:          clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED,
+			Summary:         "Stopped by coordinator",
+			Output:          g.scrubber.ScrubString(g.lastSessionOutput(sess.GetId())),
+			UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
+		})
+	}
 	return jsonCoordinatorResult(map[string]any{
 		"thread_id": sess.GetId(), "status": "stopped",
 	})
+}
+
+func (g *Gateway) recordThreadSubagentStart(
+	parentSessionID string,
+	child *clefpb.Session,
+	cli, prompt string,
+	startedAtMs int64,
+) {
+	if strings.TrimSpace(parentSessionID) == "" || child == nil {
+		return
+	}
+	scrubbedPrompt := g.scrubber.ScrubString(prompt)
+	g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
+		Id:              child.GetId(),
+		ParentSessionId: parentSessionID,
+		ChildSessionId:  child.GetId(),
+		Role:            fallbackStr(child.GetTitle(), "thread"),
+		ToolId:          fallbackStr(cli, child.GetToolId()),
+		Model:           child.GetModel(),
+		Status:          clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING,
+		Summary:         summarizePromptTitle(scrubbedPrompt),
+		Prompt:          scrubbedPrompt,
+		StartedAtUnixMs: startedAtMs,
+		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (g *Gateway) recordThreadSubagentCompletion(
+	parentSessionID string,
+	child *clefpb.Session,
+	cli, prompt string,
+	summary threadCompletionSummary,
+	execErr error,
+	startedAtMs int64,
+) {
+	if strings.TrimSpace(parentSessionID) == "" || child == nil {
+		return
+	}
+	status := mapThreadSubagentStatus(summary.Status, execErr)
+	durationMs := max(time.Now().UTC().UnixMilli()-startedAtMs, 1)
+	outputText := g.scrubber.ScrubString(fallbackStr(summary.OutputTail, summary.Error))
+	summaryText := g.scrubber.ScrubString(fallbackStr(summary.DiffSummary, fallbackStr(summary.Error, summarizePromptTitle(summary.OutputTail))))
+	g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
+		Id:              child.GetId(),
+		ParentSessionId: parentSessionID,
+		ChildSessionId:  child.GetId(),
+		Role:            fallbackStr(summary.Title, fallbackStr(child.GetTitle(), "thread")),
+		ToolId:          fallbackStr(cli, child.GetToolId()),
+		Model:           fallbackStr(summary.Model, child.GetModel()),
+		Status:          status,
+		Summary:         summaryText,
+		Prompt:          g.scrubber.ScrubString(prompt),
+		Output:          outputText,
+		StartedAtUnixMs: startedAtMs,
+		DurationMs:      durationMs,
+		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func mapThreadSubagentStatus(rawStatus string, execErr error) clefpb.SubagentStatus {
+	if errors.Is(execErr, context.Canceled) {
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
+	}
+	switch strings.ToLower(strings.TrimSpace(rawStatus)) {
+	case "stopped", "interrupted":
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
+	case "failed", "error":
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED
+	case "done", "completed":
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
+	default:
+		if execErr != nil {
+			return clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED
+		}
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
+	}
 }
 
 func (g *Gateway) authorizeCoordinatorMerge(

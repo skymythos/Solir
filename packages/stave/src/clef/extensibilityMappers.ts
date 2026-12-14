@@ -262,6 +262,8 @@ export function mapImChannel(pb: ImChannelEntry): ImChannelSummary {
   };
 }
 
+export * from "./sessionImportMappers";
+
 export function mapUpdaterStatus(pb: UpdaterStatusResponse): UpdaterStatusSummary {
   return {
     currentVersion: pb.currentVersion,

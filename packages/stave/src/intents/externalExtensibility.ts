@@ -29,6 +29,11 @@ function optNum(o: Obj, field: string, kind: string): number | undefined {
   return v;
 }
 
+function optStrArray(o: Obj, field: string, kind: string): readonly string[] | undefined {
+  if (o[field] === undefined) return undefined;
+  return reqStrArray(o, field, kind);
+}
+
 function optImportSources(
   o: Obj,
   field: string,
@@ -114,6 +119,15 @@ export const EXTERNAL_EXTENSIBILITY_PARSERS: Readonly<
     kind: "configImport.apply",
     candidateIds: reqStrArray(o, "candidateIds", "configImport.apply"),
     targetProjectId: optStr(o, "targetProjectId", "configImport.apply"),
+  }),
+  "sessionImport.preview": (o) => ({
+    kind: "sessionImport.preview",
+    sources: optStrArray(o, "sources", "sessionImport.preview"),
+  }),
+  "sessionImport.apply": (o) => ({
+    kind: "sessionImport.apply",
+    candidateIds: reqStrArray(o, "candidateIds", "sessionImport.apply"),
+    targetProjectId: optStr(o, "targetProjectId", "sessionImport.apply"),
   }),
   "im.channelsList": () => ({ kind: "im.channelsList" }),
   "im.channelUpsert": (o) => ({

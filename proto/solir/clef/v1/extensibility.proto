@@ -299,3 +299,36 @@ message UpdaterStageResponse {
   string stage_dir = 3;
   string detail = 4;
 }
+
+message ExternalSessionCandidate {
+  string id = 1;
+  string source = 2;
+  string title = 3;
+  string source_path = 4;
+  string project_cwd = 5;
+  int32 message_count = 6;
+  string preview = 7;
+  int64 updated_at_unix = 8;
+  bool already_imported = 9;
+}
+
+message SessionImportPreviewRequest {
+  repeated string sources = 1;
+}
+
+message SessionImportPreviewResponse {
+  repeated ExternalSessionCandidate candidates = 1;
+  bool discovery_granted = 2;
+}
+
+message SessionImportApplyRequest {
+  repeated string candidate_ids = 1;
+  string target_project_id = 2;
+}
+
+message SessionImportApplyResponse {
+  int32 imported_count = 1;
+  int32 skipped_count = 2;
+  repeated string created_session_ids = 3;
+  repeated string warnings = 4;
+}

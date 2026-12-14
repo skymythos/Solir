@@ -21,6 +21,10 @@ import {
   createExtensibilityPluginHandlers,
   runWithExtensibilityLoading,
 } from "./extensibilityPluginHelpers";
+import {
+  handleSessionImportApply,
+  handleSessionImportPreview,
+} from "./extensibilitySessionImportHelpers";
 import type { ControllerContext } from "./types";
 
 export type ExtensibilityHandlers = Pick<
@@ -37,6 +41,8 @@ export type ExtensibilityHandlers = Pick<
   | "plugins.runAction"
   | "configImport.preview"
   | "configImport.apply"
+  | "sessionImport.preview"
+  | "sessionImport.apply"
   | "im.channelsList"
   | "im.channelUpsert"
   | "im.channelToggle"
@@ -171,6 +177,8 @@ export function createExtensibilityHandlers(ctx: ControllerContext): Extensibili
     "hooks.reload": (intent) => handleHooksReload(ctx, intent),
     "hooks.test": (intent) => handleHooksTest(ctx, intent),
     "automation.refreshHistory": (intent) => handleAutomationRefreshHistory(ctx, intent),
+    "sessionImport.preview": (intent) => handleSessionImportPreview(ctx, intent),
+    "sessionImport.apply": (intent) => handleSessionImportApply(ctx, intent),
     ...createExtensibilityPluginHandlers(ctx),
     ...createExtensibilityImUpdaterHandlers(ctx),
   };

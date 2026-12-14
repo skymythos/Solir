@@ -10,6 +10,7 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { SessionHistoryImportSection } from "./SessionHistoryImportSection";
 
 function toggleCandidateId(ids: readonly string[], targetId: string): readonly string[] {
   if (ids.includes(targetId)) {
@@ -214,6 +215,8 @@ export function ConfigImportPanel() {
       )}
 
       {lastApply && <ConfigImportApplyResult summary={lastApply} />}
+
+      <SessionHistoryImportSection />
     </div>
   );
 }

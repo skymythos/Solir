@@ -894,6 +894,13 @@ type SubagentActivity struct {
 	Status          SubagentStatus         `protobuf:"varint,7,opt,name=status,proto3,enum=solir.clef.v1.SubagentStatus" json:"status,omitempty"`
 	Summary         string                 `protobuf:"bytes,8,opt,name=summary,proto3" json:"summary,omitempty"`
 	UpdatedAt       string                 `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Prompt          string                 `protobuf:"bytes,10,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Output          string                 `protobuf:"bytes,11,opt,name=output,proto3" json:"output,omitempty"`
+	StartedAtUnixMs int64                  `protobuf:"varint,12,opt,name=started_at_unix_ms,json=startedAtUnixMs,proto3" json:"started_at_unix_ms,omitempty"`
+	DurationMs      int64                  `protobuf:"varint,13,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	InputTokens     int64                  `protobuf:"varint,14,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens    int64                  `protobuf:"varint,15,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	ToolCalls       []string               `protobuf:"bytes,16,rep,name=tool_calls,json=toolCalls,proto3" json:"tool_calls,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -989,6 +996,55 @@ func (x *SubagentActivity) GetUpdatedAt() string {
 		return x.UpdatedAt
 	}
 	return ""
+}
+
+func (x *SubagentActivity) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *SubagentActivity) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+func (x *SubagentActivity) GetStartedAtUnixMs() int64 {
+	if x != nil {
+		return x.StartedAtUnixMs
+	}
+	return 0
+}
+
+func (x *SubagentActivity) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *SubagentActivity) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *SubagentActivity) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *SubagentActivity) GetToolCalls() []string {
+	if x != nil {
+		return x.ToolCalls
+	}
+	return nil
 }
 
 type PlanStep struct {
@@ -2465,7 +2521,7 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x17SetSessionPinnedRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06pinned\x18\x02 \x01(\bR\x06pinned\"\xab\x02\n" +
+	"\x06pinned\x18\x02 \x01(\bR\x06pinned\"\x90\x04\n" +
 	"\x10SubagentActivity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x11parent_session_id\x18\x02 \x01(\tR\x0fparentSessionId\x12(\n" +
@@ -2476,7 +2532,17 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x06status\x18\a \x01(\x0e2\x1d.solir.clef.v1.SubagentStatusR\x06status\x12\x18\n" +
 	"\asummary\x18\b \x01(\tR\asummary\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\t \x01(\tR\tupdatedAt\"g\n" +
+	"updated_at\x18\t \x01(\tR\tupdatedAt\x12\x16\n" +
+	"\x06prompt\x18\n" +
+	" \x01(\tR\x06prompt\x12\x16\n" +
+	"\x06output\x18\v \x01(\tR\x06output\x12+\n" +
+	"\x12started_at_unix_ms\x18\f \x01(\x03R\x0fstartedAtUnixMs\x12\x1f\n" +
+	"\vduration_ms\x18\r \x01(\x03R\n" +
+	"durationMs\x12!\n" +
+	"\finput_tokens\x18\x0e \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x0f \x01(\x03R\foutputTokens\x12\x1d\n" +
+	"\n" +
+	"tool_calls\x18\x10 \x03(\tR\ttoolCalls\"g\n" +
 	"\bPlanStep\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x125\n" +

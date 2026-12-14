@@ -10,6 +10,7 @@ import type { MaasAppIntent } from "./maasTypes";
 import type { OrchestrationAppIntent } from "./orchestrationTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { RemoteAppIntent } from "./remoteTypes";
+import type { SessionRevertAppIntent } from "./sessionRevertTypes";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
 import type { WorkspaceOpsAppIntent } from "./workspaceOpsTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
@@ -241,6 +242,7 @@ export type AppIntent =
   | OrchestrationAppIntent
   | ExtensibilityAppIntent
   | RemoteAppIntent
+  | SessionRevertAppIntent
   | AccountUpdaterAppIntent
   | WorkspaceOpsAppIntent;
 

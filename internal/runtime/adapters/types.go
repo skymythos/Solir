@@ -56,12 +56,20 @@ type PlanStepEvent struct {
 }
 
 type SubagentEvent struct {
-	ID      string
-	Role    string
-	ToolID  string
-	Model   string
-	Status  string
-	Summary string
+	ID              string
+	ChildSessionID  string
+	Role            string
+	ToolID          string
+	Model           string
+	Status          string
+	Summary         string
+	Prompt          string
+	Output          string
+	StartedAtUnixMs int64
+	DurationMs      int64
+	InputTokens     int64
+	OutputTokens    int64
+	ToolCalls       []string
 }
 
 type ApprovalPrompt struct {

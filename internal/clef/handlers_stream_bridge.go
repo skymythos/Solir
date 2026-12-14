@@ -75,6 +75,7 @@ type structuredStreamBridge struct {
 	tools            map[string]*activeToolStream
 	startedSubagents map[string]bool
 	stoppedSubagents map[string]bool
+	subagentStarts   map[string]int64
 	approvalWG       sync.WaitGroup
 }
 
@@ -97,6 +98,7 @@ func newStructuredStreamBridge(
 		tools:            make(map[string]*activeToolStream),
 		startedSubagents: make(map[string]bool),
 		stoppedSubagents: make(map[string]bool),
+		subagentStarts:   make(map[string]int64),
 	}
 }
 
@@ -571,18 +573,86 @@ func (b *structuredStreamBridge) emitSubagent(ev adapters.CanonicalEvent) {
 	}
 	sub := ev.Subagent
 	status := mapSubagentStatusPB(sub.Status)
+	nowMs := time.Now().UTC().UnixMilli()
+	startedAtMs := b.resolveSubagentStartMs(sub.ID, sub.StartedAtUnixMs, nowMs)
+	durationMs := resolveSubagentDurationMs(sub.DurationMs, ev.DurationMs, startedAtMs, nowMs, status)
+	promptText, outputText := resolveSubagentPromptAndOutput(sub, ev.Text, status)
+	inTok, outTok := resolveSubagentTokens(sub, ev)
+
 	activity := &clefpb.SubagentActivity{
 		Id:              sub.ID,
 		ParentSessionId: b.sessionID,
+		ChildSessionId:  strings.TrimSpace(sub.ChildSessionID),
 		Role:            sub.Role,
 		ToolId:          fallbackStr(sub.ToolID, b.toolID),
 		Model:           fallbackStr(sub.Model, b.fallbackModel),
 		Status:          status,
-		Summary:         sub.Summary,
+		Summary:         b.gw.scrubber.ScrubString(sub.Summary),
 		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
+		Prompt:          b.gw.scrubber.ScrubString(promptText),
+		Output:          b.gw.scrubber.ScrubString(outputText),
+		StartedAtUnixMs: startedAtMs,
+		DurationMs:      durationMs,
+		InputTokens:     inTok,
+		OutputTokens:    outTok,
+		ToolCalls:       append([]string(nil), sub.ToolCalls...),
 	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SUBAGENT_UPDATED, b.sessionID, activity)
+	b.gw.upsertAndPublishSubagent(activity)
 	b.dispatchSubagentLifecycleHook(sub, status)
+}
+
+func (b *structuredStreamBridge) resolveSubagentStartMs(subID string, incoming, nowMs int64) int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if incoming > 0 {
+		b.subagentStarts[subID] = incoming
+		return incoming
+	}
+	if prev, ok := b.subagentStarts[subID]; ok && prev > 0 {
+		return prev
+	}
+	b.subagentStarts[subID] = nowMs
+	return nowMs
+}
+
+func resolveSubagentDurationMs(subDur, evDur, startedAtMs, nowMs int64, status clefpb.SubagentStatus) int64 {
+	if subDur > 0 {
+		return subDur
+	}
+	if evDur > 0 {
+		return evDur
+	}
+	if isTerminalSubagentStatus(status) && startedAtMs > 0 {
+		return max(nowMs-startedAtMs, 1)
+	}
+	return 0
+}
+
+func resolveSubagentPromptAndOutput(sub *adapters.SubagentEvent, evText string, status clefpb.SubagentStatus) (string, string) {
+	promptText := strings.TrimSpace(sub.Prompt)
+	if promptText == "" && !isTerminalSubagentStatus(status) {
+		promptText = strings.TrimSpace(sub.Summary)
+	}
+	outputText := strings.TrimSpace(sub.Output)
+	if outputText == "" {
+		outputText = strings.TrimSpace(evText)
+	}
+	if outputText == "" && isTerminalSubagentStatus(status) {
+		outputText = strings.TrimSpace(sub.Summary)
+	}
+	return promptText, outputText
+}
+
+func resolveSubagentTokens(sub *adapters.SubagentEvent, ev adapters.CanonicalEvent) (int64, int64) {
+	inTok := sub.InputTokens
+	if inTok <= 0 {
+		inTok = ev.InputTokens
+	}
+	outTok := sub.OutputTokens
+	if outTok <= 0 {
+		outTok = ev.OutputTokens
+	}
+	return inTok, outTok
 }
 
 func (b *structuredStreamBridge) dispatchSubagentLifecycleHook(sub *adapters.SubagentEvent, status clefpb.SubagentStatus) {
@@ -864,6 +934,13 @@ func buildStreamBlockLogPayload(blk *clefpb.StreamBlock, cli string) map[string]
 	putNonEmpty(payload, "toolKind", meta.GetToolKind())
 	putNonEmpty(payload, "toolStatus", meta.GetToolStatus())
 	putNonEmpty(payload, "model", meta.GetModel())
+	putNonEmpty(payload, "checkpointId", meta.GetCheckpointId())
+	if meta.GetEventSeq() > 0 {
+		payload["eventSeq"] = meta.GetEventSeq()
+	}
+	if meta.GetHasGitCheckpoint() {
+		payload["hasGitCheckpoint"] = true
+	}
 	if meta.GetDurationMs() > 0 {
 		payload["durationMs"] = meta.GetDurationMs()
 	}

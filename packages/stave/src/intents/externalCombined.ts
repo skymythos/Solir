@@ -14,6 +14,10 @@ import {
 } from "./externalOrchestration";
 import { EXTERNAL_REMOTE_PARSERS, type RemoteIntentKind } from "./externalRemote";
 import {
+  EXTERNAL_SESSION_REVERT_PARSERS,
+  type SessionRevertIntentKind,
+} from "./externalSessionRevert";
+import {
   EXTERNAL_WORKSPACE_OPS_PARSERS,
   type WorkspaceOpsIntentKind,
 } from "./externalWorkspaceOps";
@@ -25,6 +29,7 @@ export type CombinedExtraIntentKind =
   | OrchestrationIntentKind
   | ExtensibilityIntentKind
   | RemoteIntentKind
+  | SessionRevertIntentKind
   | AccountUpdaterIntentKind
   | WorkspaceOpsIntentKind;
 
@@ -36,6 +41,7 @@ export const COMBINED_EXTRA_PARSERS: Readonly<
   ...EXTERNAL_ORCHESTRATION_PARSERS,
   ...EXTERNAL_EXTENSIBILITY_PARSERS,
   ...EXTERNAL_REMOTE_PARSERS,
+  ...EXTERNAL_SESSION_REVERT_PARSERS,
   ...EXTERNAL_ACCOUNT_UPDATER_PARSERS,
   ...EXTERNAL_WORKSPACE_OPS_PARSERS,
 };

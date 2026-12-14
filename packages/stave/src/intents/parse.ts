@@ -26,14 +26,7 @@ import {
   parseOptionalNonEmptyTrimmed,
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
-import {
-  parseBlockToggleBookmark,
-  parseSessionCreate,
-  parseSessionFork,
-  parseSessionMerge,
-  parseSessionPurgeArchived,
-  parseSessionSetArchived,
-} from "./parseSession";
+import { SESSION_INTENT_PARSERS } from "./parseSession";
 import {
   parseBrowserActivateTab,
   parseBrowserCloseTab,
@@ -211,12 +204,7 @@ const INTENT_PARSERS: Readonly<
     [K in AppIntent["kind"]]: (intent: IntentByKind<K>) => ParsedIntentResult;
   }>
 > = {
-  "session.create": parseSessionCreate,
-  "session.fork": parseSessionFork,
-  "session.merge": parseSessionMerge,
-  "session.purgeArchived": parseSessionPurgeArchived,
-  "session.setArchived": parseSessionSetArchived,
-  "block.toggleBookmark": parseBlockToggleBookmark,
+  ...SESSION_INTENT_PARSERS,
   "chat.send": parseChatSend,
   "sidechat.send": parseSideChatSend,
   "project.create": parseProjectCreate,

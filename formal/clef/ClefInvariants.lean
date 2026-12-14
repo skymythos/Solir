@@ -105,6 +105,9 @@ inductive ClefOp where
   | portsKill
   | githubPrStatus
   | githubPrCreate
+  | sessionRevert
+  | sessionImportPreview
+  | sessionImportApply
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -210,6 +213,9 @@ def opTrustTier : ClefOp → OpTrustTier
   | .portsKill                 => .trustLocalHostOnly
   | .githubPrStatus            => .trustPairedDevice
   | .githubPrCreate            => .trustLocalHostOnly
+  | .sessionRevert             => .trustLocalHostOnly
+  | .sessionImportPreview      => .trustLocalHostOnly
+  | .sessionImportApply        => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -1538,5 +1544,20 @@ theorem untrusted_setup_script_never_executes
   · cases peer <;> simp [evaluateSetupScriptRun, authorizeOp, opTrustTier, hTrustFalse]
   · cases peer <;> simp [evaluateSetupScriptRun, authorizeOp, opTrustTier, hTrustFalse]
   · simp [evaluateSetupScriptRun, authorizeOp, opTrustTier]
+
+def isSessionRevertOrImportOp : ClefOp → Bool
+  | .sessionRevert        => true
+  | .sessionImportPreview => true
+  | .sessionImportApply   => true
+  | _                     => false
+
+theorem paired_device_cannot_revert_or_import_sessions
+    (op : ClefOp)
+    (hOp : isSessionRevertOrImportOp op = true) :
+    authorizeOp .pairedP2P op = false ∧
+    authorizeOp .unpaired op = false ∧
+    authorizeOp .localIPC op = true := by
+  cases op <;> simp [isSessionRevertOrImportOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
 
 end SolirClef

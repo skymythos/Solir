@@ -44,15 +44,10 @@ function clearLoadingSession(
   return next;
 }
 
-export async function loadSessionBlocksIfNeeded(
+async function fetchAndHydrateSessionBlocks(
   ctx: ControllerContext,
   sessionId: string
 ): Promise<void> {
-  const prev = ctx.store.getState();
-  if (!prev.connected || prev.runtimeMode !== "live") return;
-  if (prev.loadedSessionIds[sessionId] || prev.loadingSessionIds[sessionId]) return;
-  if (!prev.sessions.some((s) => s.id === sessionId)) return;
-
   ctx.store.setState((s) => ({
     loadingSessionIds: { ...s.loadingSessionIds, [sessionId]: true },
   }));
@@ -84,6 +79,28 @@ export async function loadSessionBlocksIfNeeded(
       loadingSessionIds: clearLoadingSession(s.loadingSessionIds, sessionId),
     }));
   }
+}
+
+export async function loadSessionBlocksIfNeeded(
+  ctx: ControllerContext,
+  sessionId: string
+): Promise<void> {
+  const prev = ctx.store.getState();
+  if (!prev.connected || prev.runtimeMode !== "live") return;
+  if (prev.loadedSessionIds[sessionId] || prev.loadingSessionIds[sessionId]) return;
+  if (!prev.sessions.some((s) => s.id === sessionId)) return;
+  await fetchAndHydrateSessionBlocks(ctx, sessionId);
+}
+
+export async function loadSessionBlocks(
+  ctx: ControllerContext,
+  sessionId: string,
+  force: boolean
+): Promise<void> {
+  const prev = ctx.store.getState();
+  if (prev.loadingSessionIds[sessionId]) return;
+  if (!force && prev.loadedSessionIds[sessionId]) return;
+  await fetchAndHydrateSessionBlocks(ctx, sessionId);
 }
 
 function applyHydratedBlocks(

@@ -36,6 +36,7 @@ import {
   readProjectFile,
 } from "./projectArtifactsHelpers";
 import { loadProjectMemory, saveProjectMemory } from "./projectMemoryHelpers";
+import { handleSessionLoadBlocks, revertSession } from "./sessionRevertHelpers";
 import {
   deleteSession,
   forkSession,
@@ -59,6 +60,8 @@ type SessionHandlers = Pick<
   | "session.stop"
   | "session.fork"
   | "session.merge"
+  | "session.revert"
+  | "session.loadBlocks"
   | "workspace.refreshDiff"
   | "project.setDraft"
   | "project.addDraftDir"
@@ -235,6 +238,8 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "session.stop": (intent) => stopSession(ctx, intent),
     "session.fork": (intent) => forkSession(ctx, intent),
     "session.merge": (intent) => mergeSession(ctx, intent),
+    "session.revert": (intent) => revertSession(ctx, intent),
+    "session.loadBlocks": (intent) => handleSessionLoadBlocks(ctx, intent),
     "workspace.refreshDiff": () => refreshActiveWorkspaceDiff(ctx),
     "project.setDraft": (intent) => setProjectDraft(ctx, intent),
     "project.addDraftDir": (intent) => addProjectDraftDir(ctx, intent),

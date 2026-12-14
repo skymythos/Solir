@@ -793,12 +793,14 @@ func handleClaudeTaskTool(block claudeContentBlock, parsed *parsedTurnRequest, s
 		return
 	}
 	sub := SubagentEvent{
-		ID:      firstNonEmpty(block.ID, "task"),
-		Role:    firstNonEmpty(input.SubagentType, "subagent"),
-		ToolID:  parsed.toolID,
-		Model:   firstNonEmpty(input.Model, state.model),
-		Status:  "running",
-		Summary: parsed.scrub(firstNonEmpty(input.Description, input.Prompt)),
+		ID:              firstNonEmpty(block.ID, "task"),
+		Role:            firstNonEmpty(input.SubagentType, "subagent"),
+		ToolID:          parsed.toolID,
+		Model:           firstNonEmpty(input.Model, state.model),
+		Status:          "running",
+		Summary:         parsed.scrub(firstNonEmpty(input.Description, input.Prompt)),
+		Prompt:          parsed.scrub(input.Prompt),
+		StartedAtUnixMs: time.Now().UTC().UnixMilli(),
 	}
 	state.subagents[sub.ID] = sub
 	copySub := sub
@@ -833,7 +835,12 @@ func emitClaudeSubagentResult(block claudeContentBlock, sub SubagentEvent, parse
 		sub.Status = "failed"
 	}
 	if summary := extractClaudeToolResultSummary(block.Content); summary != "" {
-		sub.Summary = parsed.scrub(summary)
+		scrubbed := parsed.scrub(summary)
+		sub.Summary = scrubbed
+		sub.Output = scrubbed
+	}
+	if sub.StartedAtUnixMs > 0 {
+		sub.DurationMs = max(time.Now().UTC().UnixMilli()-sub.StartedAtUnixMs, 1)
 	}
 	state.subagents[block.ToolUseID] = sub
 	copySub := sub

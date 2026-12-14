@@ -2,12 +2,13 @@ import {
   ContextUsageSchema,
   fromBinary,
   RateLimitHitNoticeSchema,
+  SessionRevertedPayloadSchema,
   TurnEventSchema,
   type ContextUsage,
   type SyncDelta,
 } from "@solir/protocol";
 import { mapContextUsage, mapRateLimitHitNotice } from "../clef/mappers";
-import type { StaveState } from "../state/store";
+import { evictSessionBlocksPatch, type StaveState } from "../state/store";
 
 export function updateSessionStreaming(
   state: Pick<StaveState, "streamingBySession" | "activeSessionId">,
@@ -108,4 +109,11 @@ export function applyTurnCompleted(state: StaveState, delta: SyncDelta): Partial
     ...clearRateLimitOnTurnSuccess(state, sid, ev.error),
     ...buildUsagePatch(state, sid, ev.usage),
   };
+}
+
+export function applySessionReverted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
+  const payload = fromBinary(SessionRevertedPayloadSchema, delta.payload);
+  const sid = resolveTurnSessionId(state, delta, payload.sessionId);
+  if (!sid) return {};
+  return evictSessionBlocksPatch(state, sid, Math.max(0, Number(payload.revertedSeq)));
 }

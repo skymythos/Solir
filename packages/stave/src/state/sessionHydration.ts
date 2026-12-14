@@ -92,3 +92,32 @@ export function evictPassiveSessionBlocks(
     sessionBlockLruOrder: nextOrder.filter((id) => !evictTargets.has(id)),
   };
 }
+
+export function evictSessionBlocksPatch(
+  state: StaveState,
+  sessionId: string,
+  revertedSeq?: number
+): Partial<StaveState> {
+  const nextBlockIds = { ...state.blockIdsBySession };
+  const nextBlocks = { ...state.blocksById };
+  const nextLoaded = { ...state.loadedSessionIds };
+  removeSessionBlocks(sessionId, nextBlockIds, nextBlocks, nextLoaded);
+  for (const [id, block] of Object.entries(nextBlocks)) {
+    if (block.sessionId === sessionId) {
+      delete nextBlocks[id];
+    }
+  }
+  const nextLastSeq = { ...state.lastSeqBySession };
+  if (revertedSeq !== undefined && revertedSeq >= 0) {
+    nextLastSeq[sessionId] = revertedSeq;
+  } else {
+    delete nextLastSeq[sessionId];
+  }
+  return {
+    blockIdsBySession: nextBlockIds,
+    blocksById: nextBlocks,
+    loadedSessionIds: nextLoaded,
+    sessionBlockLruOrder: state.sessionBlockLruOrder.filter((id) => id !== sessionId),
+    lastSeqBySession: nextLastSeq,
+  };
+}

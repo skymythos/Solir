@@ -137,6 +137,30 @@ export interface ConfigImportApplySummary {
   readonly warnings: readonly string[];
 }
 
+export interface ExternalSessionCandidateSummary {
+  readonly id: string;
+  readonly source: string;
+  readonly title: string;
+  readonly sourcePath: string;
+  readonly projectCwd: string;
+  readonly messageCount: number;
+  readonly preview: string;
+  readonly updatedAtUnix: number;
+  readonly alreadyImported: boolean;
+}
+
+export interface SessionImportPreviewResult {
+  readonly candidates: readonly ExternalSessionCandidateSummary[];
+  readonly discoveryGranted: boolean;
+}
+
+export interface SessionImportApplyResult {
+  readonly importedCount: number;
+  readonly skippedCount: number;
+  readonly createdSessionIds: readonly string[];
+  readonly warnings: readonly string[];
+}
+
 export type ImProviderName = "feishu" | "slack" | "dingtalk";
 
 export type ImConnectionStateName = "connected" | "connecting" | "disabled" | "error";
