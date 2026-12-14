@@ -1,11 +1,11 @@
-import type { StreamBlock } from "@solir/protocol";
+import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 
 export type TurnBlockRole = "bubble" | "final" | "commentary" | "work" | "keep";
 
 export interface ExplorationRollupItem {
   readonly kind: "exploration_rollup";
   readonly id: string;
-  readonly blocks: readonly StreamBlock[];
+  readonly blocks: readonly BlockStructuralDescriptor[];
   readonly readCount: number;
   readonly searchCount: number;
   readonly listCount: number;
@@ -14,7 +14,7 @@ export interface ExplorationRollupItem {
 
 export interface ActivityBlockItem {
   readonly kind: "block";
-  readonly block: StreamBlock;
+  readonly block: BlockStructuralDescriptor;
 }
 
 export type ActivityRenderItem = ExplorationRollupItem | ActivityBlockItem;
@@ -36,26 +36,35 @@ export function isBlockFailed(block: StreamBlock): boolean {
   return hasNonZeroExit(meta);
 }
 
-export function isExplorationBlock(block: StreamBlock): boolean {
-  if (block.kind !== "tool_call" || isBlockFailed(block)) return false;
-  return EXPLORATION_KINDS.has(block.meta?.toolKind ?? "");
+export function isDescriptorFailed(block: BlockStructuralDescriptor): boolean {
+  if (block.isError || block.status === "rejected") return true;
+  if (block.toolStatus && FAILED_TOOL_STATUSES.has(block.toolStatus)) return true;
+  if (block.hasExitCode) {
+    return (block.exitCode ?? 0) !== 0;
+  }
+  return false;
 }
 
-function classifyNoticeRole(block: StreamBlock): TurnBlockRole {
-  if (block.meta?.isError || block.meta?.toolKind === "compaction") return "keep";
+export function isExplorationBlock(block: BlockStructuralDescriptor): boolean {
+  if (block.kind !== "tool_call" || isDescriptorFailed(block)) return false;
+  return EXPLORATION_KINDS.has(block.toolKind ?? "");
+}
+
+function classifyNoticeRole(block: BlockStructuralDescriptor): TurnBlockRole {
+  if (block.isError || block.toolKind === "compaction") return "keep";
   return "work";
 }
 
-function classifyTextRole(block: StreamBlock): TurnBlockRole {
-  if (block.meta?.phase === "commentary") return "commentary";
+function classifyTextRole(block: BlockStructuralDescriptor): TurnBlockRole {
+  if (block.phase === "commentary") return "commentary";
   return "final";
 }
 
-export function classifyBlockRole(block: StreamBlock): TurnBlockRole {
+export function classifyBlockRole(block: BlockStructuralDescriptor): TurnBlockRole {
   if (block.role === "user") return "bubble";
   if (KEEP_KINDS.has(block.kind)) return "keep";
   if (block.kind === "notice") return classifyNoticeRole(block);
-  if (isBlockFailed(block)) return "keep";
+  if (isDescriptorFailed(block)) return "keep";
   if (block.kind === "text") return classifyTextRole(block);
   return "work";
 }
@@ -71,13 +80,13 @@ export function formatShortDuration(durationMs: number): string {
   return `${mins}m ${secs}s`;
 }
 
-export function countExplorations(workBlocks: readonly StreamBlock[]) {
+export function countExplorations(workBlocks: readonly BlockStructuralDescriptor[]) {
   let readCount = 0;
   let searchCount = 0;
   let listCount = 0;
   for (const blk of workBlocks) {
     if (!isExplorationBlock(blk)) continue;
-    const kind = blk.meta?.toolKind;
+    const kind = blk.toolKind;
     if (kind === "read") readCount += 1;
     if (kind === "search") searchCount += 1;
     if (kind === "list") listCount += 1;
@@ -85,7 +94,7 @@ export function countExplorations(workBlocks: readonly StreamBlock[]) {
   return { readCount, searchCount, listCount };
 }
 
-function rollupExplorationRun(run: readonly StreamBlock[]): ExplorationRollupItem {
+function rollupExplorationRun(run: readonly BlockStructuralDescriptor[]): ExplorationRollupItem {
   const counts = countExplorations(run);
   return {
     kind: "exploration_rollup",
@@ -94,15 +103,15 @@ function rollupExplorationRun(run: readonly StreamBlock[]): ExplorationRollupIte
     readCount: counts.readCount,
     searchCount: counts.searchCount,
     listCount: counts.listCount,
-    isStreaming: run.some((blk) => Boolean(blk.streaming)),
+    isStreaming: run.some((blk) => blk.streaming),
   };
 }
 
 export function collapseExplorations(
-  workBlocks: readonly StreamBlock[]
+  workBlocks: readonly BlockStructuralDescriptor[]
 ): readonly ActivityRenderItem[] {
   const items: ActivityRenderItem[] = [];
-  let run: StreamBlock[] = [];
+  let run: BlockStructuralDescriptor[] = [];
 
   const flushRun = () => {
     if (run.length === 0) return;

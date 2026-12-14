@@ -25,6 +25,10 @@ import {
   type WorkspaceFileOpsHandlers,
 } from "./workspaceFileOpsHandlers";
 import { createWorkspaceGitHandlers, type WorkspaceGitHandlers } from "./workspaceGitHandlers";
+import {
+  createStorageCleanupHandlers,
+  type StorageCleanupHandlers,
+} from "./storageCleanupHandlers";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 
 type WorkspaceConfigPortPrHandlers = Pick<
@@ -39,6 +43,7 @@ type WorkspaceConfigPortPrHandlers = Pick<
 
 export type WorkspaceOpsHandlers = WorkspaceFileOpsHandlers &
   WorkspaceGitHandlers &
+  StorageCleanupHandlers &
   WorkspaceConfigPortPrHandlers;
 
 async function refreshProjectConfigQuiet(ctx: ControllerContext, projectId: string): Promise<void> {
@@ -244,6 +249,7 @@ export function createWorkspaceOpsHandlers(ctx: ControllerContext): WorkspaceOps
   return {
     ...createWorkspaceFileOpsHandlers(ctx),
     ...createWorkspaceGitHandlers(ctx),
+    ...createStorageCleanupHandlers(ctx),
     "projectConfig.get": (intent) => handleProjectConfigGet(ctx, intent),
     "projectConfig.runScript": (intent) => handleProjectConfigRunScript(ctx, intent),
     "ports.list": (intent) => handlePortsList(ctx, intent),

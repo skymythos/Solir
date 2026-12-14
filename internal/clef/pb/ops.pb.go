@@ -174,6 +174,9 @@ const (
 	ClefOp_CLEF_OP_SESSION_REVERT               ClefOp = 161
 	ClefOp_CLEF_OP_SESSION_IMPORT_PREVIEW       ClefOp = 162
 	ClefOp_CLEF_OP_SESSION_IMPORT_APPLY         ClefOp = 163
+	ClefOp_CLEF_OP_STORAGE_CLEANUP_SCAN         ClefOp = 164
+	ClefOp_CLEF_OP_STORAGE_CLEANUP_RUN          ClefOp = 165
+	ClefOp_CLEF_OP_TOOLS_DETECT_HOST_APPS       ClefOp = 166
 )
 
 // Enum value maps for ClefOp.
@@ -322,6 +325,9 @@ var (
 		161: "CLEF_OP_SESSION_REVERT",
 		162: "CLEF_OP_SESSION_IMPORT_PREVIEW",
 		163: "CLEF_OP_SESSION_IMPORT_APPLY",
+		164: "CLEF_OP_STORAGE_CLEANUP_SCAN",
+		165: "CLEF_OP_STORAGE_CLEANUP_RUN",
+		166: "CLEF_OP_TOOLS_DETECT_HOST_APPS",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -467,6 +473,9 @@ var (
 		"CLEF_OP_SESSION_REVERT":               161,
 		"CLEF_OP_SESSION_IMPORT_PREVIEW":       162,
 		"CLEF_OP_SESSION_IMPORT_APPLY":         163,
+		"CLEF_OP_STORAGE_CLEANUP_SCAN":         164,
+		"CLEF_OP_STORAGE_CLEANUP_RUN":          165,
+		"CLEF_OP_TOOLS_DETECT_HOST_APPS":       166,
 	}
 )
 
@@ -577,7 +586,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x91#\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xfb#\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -722,7 +731,10 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x18CLEF_OP_GITHUB_PR_CREATE\x10\xa0\x01\x12\x1b\n" +
 	"\x16CLEF_OP_SESSION_REVERT\x10\xa1\x01\x12#\n" +
 	"\x1eCLEF_OP_SESSION_IMPORT_PREVIEW\x10\xa2\x01\x12!\n" +
-	"\x1cCLEF_OP_SESSION_IMPORT_APPLY\x10\xa3\x01*\xbe\x02\n" +
+	"\x1cCLEF_OP_SESSION_IMPORT_APPLY\x10\xa3\x01\x12!\n" +
+	"\x1cCLEF_OP_STORAGE_CLEANUP_SCAN\x10\xa4\x01\x12 \n" +
+	"\x1bCLEF_OP_STORAGE_CLEANUP_RUN\x10\xa5\x01\x12#\n" +
+	"\x1eCLEF_OP_TOOLS_DETECT_HOST_APPS\x10\xa6\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

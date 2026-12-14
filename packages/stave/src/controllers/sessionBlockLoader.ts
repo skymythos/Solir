@@ -8,6 +8,7 @@ import { mapStreamBlock } from "../clef/mappers";
 import {
   assertInv08StateSafety,
   evictPassiveSessionBlocks,
+  rebuildSessionBlockDescriptors,
   touchLruOrder,
   type StaveState,
 } from "../state/store";
@@ -119,6 +120,12 @@ function applyHydratedBlocks(
     ...state,
     blocksById: nextBlocksById,
     blockIdsBySession: { ...state.blockIdsBySession, [sessionId]: nextIds },
+    blockDescriptorsBySession: rebuildSessionBlockDescriptors(
+      state.blockDescriptorsBySession,
+      sessionId,
+      nextIds,
+      nextBlocksById
+    ),
     loadedSessionIds: { ...state.loadedSessionIds, [sessionId]: true },
     sessionBlockLruOrder: touchLruOrder(state.sessionBlockLruOrder, sessionId),
   };

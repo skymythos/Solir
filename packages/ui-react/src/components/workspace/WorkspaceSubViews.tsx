@@ -1,10 +1,14 @@
 import { useRef } from "react";
-import type { StreamBlock } from "@solir/protocol";
+import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import { useI18n } from "../../i18n";
-import { buildConversationDisplayNodes } from "../../lib/turnActivityModel";
+import {
+  buildConversationDisplayNodes,
+  type ConversationDisplayNode,
+} from "../../lib/turnActivityModel";
 import { useSlice } from "../../primitives/StaveContext";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
+import { VirtualizedMessageList } from "../../primitives/VirtualizedMessageList";
 import { StreamBlockRow } from "../StreamBlockRow";
 import { TurnActivityDisclosure } from "../TurnActivityDisclosure";
 import { ComposerDock } from "../ComposerDock";
@@ -22,6 +26,7 @@ export { EmployeesSubView } from "./EmployeesSubView";
 export { MarketSubView } from "./MarketSubView";
 
 const EMPTY_BLOCK_IDS: readonly string[] = Object.freeze([]);
+const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
 
 function resolvePendingLabel(selectedModel: string, selectedCli: string): string {
   if (selectedModel) return selectedModel;
@@ -58,34 +63,47 @@ function PendingAssistantStatus() {
   );
 }
 
-function collectSessionBlocks(
-  blockIds: readonly string[],
-  blocksById: Readonly<Record<string, StreamBlock>>
-): readonly StreamBlock[] {
-  const list: StreamBlock[] = [];
-  for (const id of blockIds) {
-    const blk = blocksById[id];
-    if (blk) list.push(blk);
+function resolveDisplayNodeKey(node: ConversationDisplayNode): string {
+  if (node.kind === "activity_group") return node.id;
+  return node.blockId;
+}
+
+function resolveDisplayNodeBlockIds(node: ConversationDisplayNode): readonly string[] {
+  if (node.kind === "activity_group") return node.rawBlockIds;
+  return [node.blockId];
+}
+
+function renderDisplayNode(node: ConversationDisplayNode, detailMode: ConversationDetailMode) {
+  if (node.kind === "activity_group") {
+    return <TurnActivityDisclosure group={node} detailMode={detailMode} />;
   }
-  return list;
+  return <StreamBlockRow blockId={node.blockId} detailMode={detailMode} />;
+}
+
+function resolvePendingFooter(isStreaming: boolean, hasStreamingBlock: boolean) {
+  if (isStreaming && !hasStreamingBlock) {
+    return <PendingAssistantStatus />;
+  }
+  return null;
 }
 
 function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string[] }) {
   const activeSessionId = useSlice((s) => s.activeSessionId);
   const isStreaming = useSlice((s) => s.isStreaming);
-  const blocksById = useSlice((s) => s.blocksById);
+  const descriptors = useSlice(
+    (s) => s.blockDescriptorsBySession[activeSessionId] ?? EMPTY_DESCRIPTORS
+  );
   const detailMode = useSlice((s) => s.conversationDetailMode);
   const turnDurationMsByTurnId = useSlice((s) => s.turnDurationMsByTurnId);
   const viewportRef = useRef<HTMLDivElement | null>(null);
 
-  if (blockIds.length === 0 && !isStreaming) {
+  if (descriptors.length === 0 && !isStreaming) {
     return <ChatEmptyStage />;
   }
 
-  const orderedBlocks = collectSessionBlocks(blockIds, blocksById);
-  const hasStreamingBlock = orderedBlocks.some((blk) => Boolean(blk.streaming));
+  const hasStreamingBlock = descriptors.some((blk) => blk.streaming);
   const displayNodes = buildConversationDisplayNodes(
-    orderedBlocks,
+    descriptors,
     detailMode,
     isStreaming,
     turnDurationMsByTurnId
@@ -94,16 +112,15 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
   return (
     <div className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
       <AutoScrollViewport viewportRef={viewportRef} className="min-h-0 flex-1">
-        <div className="mx-auto w-full min-w-0 max-w-[748px] space-y-4 px-6 pt-3 pb-10">
-          {displayNodes.map((node) => {
-            if (node.kind === "activity_group") {
-              return <TurnActivityDisclosure key={node.id} group={node} detailMode={detailMode} />;
-            }
-            return (
-              <StreamBlockRow key={node.blockId} blockId={node.blockId} detailMode={detailMode} />
-            );
-          })}
-          {isStreaming && !hasStreamingBlock && <PendingAssistantStatus />}
+        <div className="mx-auto w-full min-w-0 max-w-[748px] px-6 pt-3 pb-10">
+          <VirtualizedMessageList
+            items={displayNodes}
+            viewportRef={viewportRef}
+            getItemKey={resolveDisplayNodeKey}
+            getItemBlockIds={resolveDisplayNodeBlockIds}
+            renderItem={(node) => renderDisplayNode(node, detailMode)}
+            footer={resolvePendingFooter(isStreaming, hasStreamingBlock)}
+          />
         </div>
       </AutoScrollViewport>
       <SelectionQuotePopover containerRef={viewportRef} />

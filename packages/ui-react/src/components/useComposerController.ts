@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { MCPServerInfo, SkillInfo } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
-import { useDispatch } from "../primitives/StaveContext";
+import { useDispatch, useStaveGraph } from "../primitives/StaveContext";
 import {
   extractTrailingMention,
   filterMentionItems,
@@ -139,6 +139,7 @@ function shouldClearQuoteOnEscape(key: string, draft: string, hasQuote: boolean)
 
 export function useComposerController() {
   const dispatch = useDispatch();
+  const graph = useStaveGraph();
   const st = useComposerSlices();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const transfer = useComposerTransfer(dispatch);
@@ -159,7 +160,7 @@ export function useComposerController() {
       key: event.key,
       selectionStart: event.currentTarget.selectionStart,
       draft: ds.draft,
-      history: collectSessionUserPrompts(st.blockIds, st.blocksById),
+      history: collectSessionUserPrompts(st.blockIds, graph.getState().blocksById),
       historyIndex: ds.historyIndex,
       savedDraft: ds.savedDraft,
     });

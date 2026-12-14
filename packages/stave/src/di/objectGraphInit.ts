@@ -1,4 +1,9 @@
-import type { ConversationDetailMode, FollowUpQueueMode, StreamBlock } from "@solir/protocol";
+import type {
+  BlockStructuralDescriptor,
+  ConversationDetailMode,
+  FollowUpQueueMode,
+  StreamBlock,
+} from "@solir/protocol";
 import {
   LOCALE_STORAGE_KEY,
   createSolirI18n,
@@ -11,6 +16,7 @@ import type { A2uiBlobReader } from "../a2ui/types";
 import type { A2uiSurfaceHub } from "../controllers/a2uiSurfaceHub";
 import {
   assertInv08StateSafety,
+  buildSessionBlockDescriptors,
   parseSessionBookmarks,
   TIMELINE_BOOKMARKS_STORAGE_KEY,
   type StaveStoreApi,
@@ -25,6 +31,7 @@ export function seedInitialBlocks(
   if (!seedBlocks) return;
   const blocksById: Record<string, StreamBlock> = {};
   const blockIdsBySession: Record<string, string[]> = {};
+  const blockDescriptorsBySession: Record<string, readonly BlockStructuralDescriptor[]> = {};
   const loadedSessionIds: Record<string, true> = {};
   const sessionBlockLruOrder: string[] = [];
   for (const [sessionId, list] of Object.entries(seedBlocks)) {
@@ -36,8 +43,15 @@ export function seedInitialBlocks(
       a2uiHub.ingestBlock(b, readBlob);
       return b.id;
     });
+    blockDescriptorsBySession[sessionId] = buildSessionBlockDescriptors(list);
   }
-  store.setState({ blocksById, blockIdsBySession, loadedSessionIds, sessionBlockLruOrder });
+  store.setState({
+    blocksById,
+    blockIdsBySession,
+    blockDescriptorsBySession,
+    loadedSessionIds,
+    sessionBlockLruOrder,
+  });
 }
 
 function parseConversationDetailMode(raw: string | null | undefined): ConversationDetailMode {

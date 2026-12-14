@@ -31,10 +31,11 @@ import {
   mapSandboxProfileListPatch,
   mapSandboxSettings,
 } from "./sandboxMappers";
-import { mapToolEntry } from "./toolMappers";
+import { mapHostAppEntry, mapToolEntry } from "./toolMappers";
 
 export {
   mapFailoverOrderByTool,
+  mapHostAppEntry,
   mapProject,
   mapRateLimitHitNotice,
   mapSandboxProfile,

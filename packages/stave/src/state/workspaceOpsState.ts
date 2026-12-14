@@ -4,9 +4,12 @@ import type {
   GitHubPrStatusSummary,
   GitStashSummary,
   GitStatusSummary,
+  HostAppEntrySummary,
   ListeningPortSummary,
   ProjectConfigSummary,
   ProjectScriptRunResult,
+  StorageCleanupRunResult,
+  StorageCleanupScanResult,
 } from "@solir/protocol";
 
 export interface StaveSelectedFileOpsState {
@@ -32,6 +35,11 @@ export interface StaveWorkspaceOpsState extends StaveSelectedFileOpsState {
   readonly portsLoading: boolean;
   readonly githubPrStatus: GitHubPrStatusSummary | null;
   readonly githubPrLoading: boolean;
+  readonly hostApps: readonly HostAppEntrySummary[];
+  readonly hostAppsDiscoveryGranted: boolean;
+  readonly storageCleanupScan: StorageCleanupScanResult | null;
+  readonly storageCleanupBusy: boolean;
+  readonly lastStorageCleanupResult: StorageCleanupRunResult | null;
 }
 
 export const INITIAL_SELECTED_FILE_OPS_STATE: StaveSelectedFileOpsState = {
@@ -58,4 +66,9 @@ export const INITIAL_WORKSPACE_OPS_STATE: StaveWorkspaceOpsState = {
   portsLoading: false,
   githubPrStatus: null,
   githubPrLoading: false,
+  hostApps: [],
+  hostAppsDiscoveryGranted: false,
+  storageCleanupScan: null,
+  storageCleanupBusy: false,
+  lastStorageCleanupResult: null,
 };

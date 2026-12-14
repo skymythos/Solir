@@ -213,6 +213,7 @@ async function runCreateSession(
         activeTab: "chat",
         mobileDrawerOpen: false,
         blockIdsBySession: { ...s.blockIdsBySession, [created.id]: [] },
+        blockDescriptorsBySession: { ...s.blockDescriptorsBySession, [created.id]: [] },
         loadedSessionIds: { ...s.loadedSessionIds, [created.id]: true },
         sessionBlockLruOrder: touchLruOrder(s.sessionBlockLruOrder, created.id),
         diffs: keepOrClearProjectItems(nextProjectId, s.diffs),

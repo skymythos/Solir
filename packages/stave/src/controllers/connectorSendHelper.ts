@@ -106,6 +106,7 @@ export async function resolveSessionIdForSend(
     activeSessionId: created.id,
     activeProjectId: created.projectId ?? null,
     blockIdsBySession: { ...s.blockIdsBySession, [created.id]: [] },
+    blockDescriptorsBySession: { ...s.blockDescriptorsBySession, [created.id]: [] },
     loadedSessionIds: { ...s.loadedSessionIds, [created.id]: true },
   }));
   return created.id;

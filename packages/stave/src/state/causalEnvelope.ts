@@ -1,4 +1,5 @@
 import type { EventEnvelope, StreamBlock } from "@solir/protocol";
+import { upsertSessionBlockDescriptor } from "./blockDescriptors";
 import type { StaveState } from "./types";
 
 export const MAX_STATE_PAYLOAD_BYTES = 64 * 1024;
@@ -83,12 +84,27 @@ function appendUniqueId(ids: readonly string[], id: string): readonly string[] {
   return [...ids, id];
 }
 
-export function applyCausalEnvelope(state: StaveState, env: EventEnvelope): StaveState {
+function isStaleOrDuplicateEnvelope(state: StaveState, env: EventEnvelope): boolean {
   const prevEpoch = state.lastEpochBySession[env.sessionId] ?? 0;
-  if (env.epoch < prevEpoch) return state;
+  if (env.epoch < prevEpoch) return true;
   const currentLastSeq = state.lastSeqBySession[env.sessionId] ?? 0;
-  if (env.epoch === prevEpoch && env.seq <= currentLastSeq) return state;
-  if (env.idempotencyKey && state.processedIdempotencyKeys[env.idempotencyKey]) return state;
+  if (env.epoch === prevEpoch && env.seq <= currentLastSeq) return true;
+  return Boolean(env.idempotencyKey && state.processedIdempotencyKeys[env.idempotencyKey]);
+}
+
+function withSessionBlockId(
+  blockIdsBySession: StaveState["blockIdsBySession"],
+  sessionId: string,
+  blockId: string
+): StaveState["blockIdsBySession"] {
+  const sessionBlocks = blockIdsBySession[sessionId] ?? [];
+  const nextSessionBlocks = appendUniqueId(sessionBlocks, blockId);
+  if (nextSessionBlocks === sessionBlocks) return blockIdsBySession;
+  return { ...blockIdsBySession, [sessionId]: nextSessionBlocks };
+}
+
+export function applyCausalEnvelope(state: StaveState, env: EventEnvelope): StaveState {
+  if (isStaleOrDuplicateEnvelope(state, env)) return state;
 
   const nextLastEpoch = { ...state.lastEpochBySession, [env.sessionId]: env.epoch };
   const nextLastSeq = { ...state.lastSeqBySession, [env.sessionId]: env.seq };
@@ -112,15 +128,17 @@ export function applyCausalEnvelope(state: StaveState, env: EventEnvelope): Stav
   );
   assertInv08StateSafety(updatedBlock);
 
-  const sessionBlocks = state.blockIdsBySession[env.sessionId] ?? [];
-  const nextSessionBlocks = appendUniqueId(sessionBlocks, env.blockId);
-
   return {
     ...state,
     lastEpochBySession: nextLastEpoch,
     lastSeqBySession: nextLastSeq,
     processedIdempotencyKeys: nextKeys,
     blocksById: { ...state.blocksById, [env.blockId]: updatedBlock },
-    blockIdsBySession: { ...state.blockIdsBySession, [env.sessionId]: nextSessionBlocks },
+    blockIdsBySession: withSessionBlockId(state.blockIdsBySession, env.sessionId, env.blockId),
+    blockDescriptorsBySession: upsertSessionBlockDescriptor(
+      state.blockDescriptorsBySession,
+      env.sessionId,
+      updatedBlock
+    ),
   };
 }

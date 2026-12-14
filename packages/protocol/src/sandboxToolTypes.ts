@@ -114,6 +114,14 @@ export interface ToolEntrySummary {
   readonly upgradeMethod?: string;
 }
 
+export interface HostAppEntrySummary {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly appPath: string;
+  readonly installed: boolean;
+}
+
 export interface P2PStatus {
   readonly product: string;
   readonly architecture: string;

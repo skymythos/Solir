@@ -22,6 +22,7 @@ import {
   evictPassiveSessionBlocks,
   parseWorkspaceLayoutMode,
   touchLruOrder,
+  upsertSessionBlockDescriptor,
   type AuthoritativeApprovalRecord,
   type StaveState,
 } from "../state/store";
@@ -94,6 +95,11 @@ function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveSta
     ...state,
     blocksById: { ...state.blocksById, [block.id]: block },
     blockIdsBySession: { ...state.blockIdsBySession, [block.sessionId]: nextIds },
+    blockDescriptorsBySession: upsertSessionBlockDescriptor(
+      state.blockDescriptorsBySession,
+      block.sessionId,
+      block
+    ),
     loadedSessionIds: { ...state.loadedSessionIds, [block.sessionId]: true },
     sessionBlockLruOrder: nextLruOrder,
   };
@@ -135,10 +141,16 @@ function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveS
     nextLruOrder = touchLruOrder(state.sessionBlockLruOrder, block.sessionId);
     touchedSessionId = block.sessionId;
   }
+  const completedBlock = { ...block, streaming: false };
   const intermediate: StaveState = {
     ...state,
-    blocksById: { ...state.blocksById, [block.id]: { ...block, streaming: false } },
+    blocksById: { ...state.blocksById, [block.id]: completedBlock },
     blockIdsBySession: { ...state.blockIdsBySession, [block.sessionId]: nextIds },
+    blockDescriptorsBySession: upsertSessionBlockDescriptor(
+      state.blockDescriptorsBySession,
+      block.sessionId,
+      completedBlock
+    ),
     sessionBlockLruOrder: nextLruOrder,
   };
   return {

@@ -12,6 +12,12 @@ const LOGIC_BOUNDARY_NODES = new Set([
   "BlockStatement", "FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression",
   "VariableDeclarator", "ReturnStatement", "ExpressionStatement", "AssignmentExpression", "Program",
 ]);
+const WRAPPER_EXPR_TYPES = new Set([
+  "TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression",
+  "TSTypeAssertion", "ParenthesizedExpression", "ChainExpression",
+]);
+const ALLOCATING_ARRAY_METHODS = new Set(["filter", "map"]);
+const ALLOCATING_OBJECT_METHODS = new Set(["keys", "values", "entries"]);
 
 function isHardcodedProse(raw) {
   const text = raw.replace(/\s+/g, " ").trim();
@@ -43,6 +49,106 @@ function matchesCalleeName(callee, target) {
   return callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier" && callee.property.name === target;
 }
 
+function isSliceHookCall(node) {
+  if (!node || node.type !== "CallExpression" || node.arguments.length === 0) return false;
+  return matchesCalleeName(node.callee, "useSlice") || matchesCalleeName(node.callee, "useOptionalSlice");
+}
+
+function isFnExpr(node) {
+  return Boolean(node && (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression"));
+}
+
+function unwrapExpr(node) {
+  let cur = node;
+  while (cur && WRAPPER_EXPR_TYPES.has(cur.type)) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+function walkSubtree(node, visitor) {
+  if (!node || typeof node !== "object") return;
+  if (isFnExpr(node) || node.type === "FunctionDeclaration") return;
+  visitor(node);
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent" || !value) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item && typeof item.type === "string") walkSubtree(item, visitor);
+      }
+      continue;
+    }
+    if (typeof value === "object" && typeof value.type === "string") {
+      walkSubtree(value, visitor);
+    }
+  }
+}
+
+function collectReturnedExpressions(fnNode) {
+  if (!isFnExpr(fnNode)) return [];
+  if (fnNode.body.type !== "BlockStatement") return [fnNode.body];
+  const out = [];
+  for (const stmt of fnNode.body.body) {
+    walkSubtree(stmt, (n) => {
+      if (n.type === "ReturnStatement" && n.argument) out.push(n.argument);
+    });
+  }
+  return out;
+}
+
+function isAllocatingSelectorExpr(rawNode) {
+  const node = unwrapExpr(rawNode);
+  if (!node) return false;
+  if (node.type === "ObjectExpression" || node.type === "ArrayExpression") return true;
+  if (node.type !== "CallExpression") return false;
+  const callee = unwrapExpr(node.callee);
+  if (!callee || callee.type !== "MemberExpression" || callee.computed) return false;
+  if (callee.property.type !== "Identifier") return false;
+  const method = callee.property.name;
+  if (ALLOCATING_ARRAY_METHODS.has(method)) return true;
+  const obj = unwrapExpr(callee.object);
+  return Boolean(obj && obj.type === "Identifier" && obj.name === "Object" && ALLOCATING_OBJECT_METHODS.has(method));
+}
+
+function isHotMapMember(rawNode, paramName) {
+  const node = unwrapExpr(rawNode);
+  if (!node) return false;
+  if (node.type === "LogicalExpression") return isHotMapMember(node.left, paramName);
+  if (node.type !== "MemberExpression" || node.computed) return false;
+  const obj = unwrapExpr(node.object);
+  return Boolean(
+    obj &&
+      obj.type === "Identifier" &&
+      obj.name === paramName &&
+      node.property.type === "Identifier" &&
+      node.property.name === "blocksById"
+  );
+}
+
+function findHotMapReturnNode(fnNode) {
+  if (!isFnExpr(fnNode) || !Array.isArray(fnNode.params) || fnNode.params.length === 0) return null;
+  const param = fnNode.params[0];
+  if (!param || param.type !== "Identifier") return null;
+  for (const expr of collectReturnedExpressions(fnNode)) {
+    if (isHotMapMember(expr, param.name)) return expr;
+  }
+  return null;
+}
+
+function collectInlineFallbackLiterals(fnNode) {
+  if (!isFnExpr(fnNode)) return [];
+  const out = [];
+  walkSubtree(fnNode.body, (n) => {
+    if (n.type !== "LogicalExpression") return;
+    if (n.operator !== "??" && n.operator !== "||") return;
+    const right = unwrapExpr(n.right);
+    if (right && (right.type === "ArrayExpression" || right.type === "ObjectExpression")) {
+      out.push(n.right);
+    }
+  });
+  return out;
+}
+
 function getSingleReturnedIdentifier(body) {
   if (body.type === "Identifier") return body.name;
   if (body.type !== "BlockStatement" || body.body.length !== 1) return null;
@@ -52,9 +158,7 @@ function getSingleReturnedIdentifier(body) {
 }
 
 function isIdentitySelectorFn(fnNode) {
-  if (!fnNode) return false;
-  const isFn = fnNode.type === "ArrowFunctionExpression" || fnNode.type === "FunctionExpression";
-  if (!isFn || !Array.isArray(fnNode.params) || fnNode.params.length !== 1) return false;
+  if (!isFnExpr(fnNode) || !Array.isArray(fnNode.params) || fnNode.params.length !== 1) return false;
   const param = fnNode.params[0];
   if (!param || param.type !== "Identifier") return false;
   return getSingleReturnedIdentifier(fnNode.body) === param.name;
@@ -175,6 +279,68 @@ export default {
           CallExpression(node) {
             if (!matchesCalleeName(node.callee, "useSlice") || node.arguments.length === 0) return;
             if (isIdentitySelectorFn(node.arguments[0])) context.report({ node: node.arguments[0], messageId: "fullStoreSlice" });
+          },
+        };
+      },
+    },
+    "no-allocating-slice-selector": {
+      meta: {
+        type: "problem",
+        docs: { description: "INV-07: Ban useSlice/useOptionalSlice selectors returning fresh objects, arrays, or filter/map/Object.keys/values/entries allocations." },
+        messages: {
+          allocatingSliceSelector: "INV-07: useSlice/useOptionalSlice selector allocates a fresh object/array per snapshot, causing React useSyncExternalStore render loops. Select stable slices and derive in component render.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isSliceHookCall(node)) return;
+            const selector = node.arguments[0];
+            for (const expr of collectReturnedExpressions(selector)) {
+              if (isAllocatingSelectorExpr(expr)) {
+                context.report({ node: expr, messageId: "allocatingSliceSelector" });
+              }
+            }
+          },
+        };
+      },
+    },
+    "no-hot-map-slice": {
+      meta: {
+        type: "problem",
+        docs: { description: "INV-07: Ban direct useSlice/useOptionalSlice subscriptions to the hot blocksById map." },
+        messages: {
+          hotMapSlice: "INV-07: Direct subscription to hot s.blocksById re-renders on every streaming token. Subscribe to blockDescriptorsBySession or useBlock(blockId) instead.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isSliceHookCall(node)) return;
+            const badNode = findHotMapReturnNode(node.arguments[0]);
+            if (badNode) context.report({ node: badNode, messageId: "hotMapSlice" });
+          },
+        };
+      },
+    },
+    "no-inline-fallback-literal-in-slice": {
+      meta: {
+        type: "problem",
+        docs: { description: "INV-07: Ban inline [] or {} fallbacks via ?? or || inside useSlice/useOptionalSlice selectors." },
+        messages: {
+          inlineFallbackLiteral: "INV-07: Inline [] or {} fallback inside useSlice/useOptionalSlice allocates a fresh reference per snapshot. Hoist a frozen module-level EMPTY_* constant instead.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isSliceHookCall(node)) return;
+            for (const litNode of collectInlineFallbackLiterals(node.arguments[0])) {
+              context.report({ node: litNode, messageId: "inlineFallbackLiteral" });
+            }
           },
         };
       },

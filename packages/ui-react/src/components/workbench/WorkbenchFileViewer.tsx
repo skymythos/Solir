@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { UnifiedAnnotationSourceName } from "@solir/protocol";
+import type { UnifiedAnnotationSourceName, WorkspaceProject } from "@solir/protocol";
 import {
   detectRichPreviewKind,
   isDefaultPreviewKind,
@@ -10,6 +10,20 @@ import { InlineFileAnnotationBar, UnifiedAnnotationTray } from "./UnifiedAnnotat
 import { WorkbenchFileBody, WorkbenchFileList } from "./WorkbenchFileBody";
 import { WorkbenchFileHeader, type FileViewerMode } from "./WorkbenchFileHeader";
 import { WorkbenchFileTreeBar } from "./WorkbenchFileTreeBar";
+
+function resolveHostFilePath(
+  projects: readonly WorkspaceProject[],
+  activeProjectId: string | null,
+  filePath: string
+): string {
+  if (!filePath) return "";
+  if (filePath.startsWith("/") || /^[A-Za-z]:[\\/]/.test(filePath)) return filePath;
+  const project = projects.find((item) => item.id === activeProjectId);
+  const rootDir = project?.dir.replace(/\/+$/, "") ?? "";
+  if (!rootDir) return filePath;
+  const rel = filePath.replace(/^\/+/, "");
+  return `${rootDir}/${rel}`;
+}
 
 interface EditorDraftState {
   readonly filePath: string | null;
@@ -67,6 +81,7 @@ function countContentLines(text: string): number {
 function useFileViewerModel() {
   const dispatch = useDispatch();
   const files = useSlice((s) => s.files);
+  const projects = useSlice((s) => s.projects);
   const activeProjectId = useSlice((s) => s.activeProjectId);
   const selectedFilePath = useSlice((s) => s.selectedFilePath);
   const selectedFileContent = useSlice((s) => s.selectedFileContent);
@@ -139,6 +154,7 @@ function useFileViewerModel() {
   return {
     dispatch,
     files,
+    projects,
     activeProjectId,
     selectedFilePath,
     selectedFileContent,
@@ -186,6 +202,7 @@ export function WorkbenchFileViewer() {
         {m.selectedFilePath && (
           <WorkbenchFileHeader
             filePath={m.selectedFilePath}
+            hostTargetPath={resolveHostFilePath(m.projects, m.activeProjectId, m.selectedFilePath)}
             lineCount={countContentLines(m.currentText)}
             isBinary={m.selectedFileIsBinary}
             isDirty={m.isDirty}

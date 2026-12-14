@@ -1,10 +1,11 @@
-import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
+import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import {
   classifyBlockRole,
   collapseExplorations,
   countExplorations,
   formatShortDuration,
   isBlockFailed,
+  isDescriptorFailed,
   isExplorationBlock,
   type ActivityBlockItem,
   type ActivityRenderItem,
@@ -16,6 +17,7 @@ export {
   classifyBlockRole,
   formatShortDuration,
   isBlockFailed,
+  isDescriptorFailed,
   isExplorationBlock,
   type ActivityBlockItem,
   type ActivityRenderItem,
@@ -46,16 +48,22 @@ export interface StandaloneBlockNode {
 
 export type ConversationDisplayNode = TurnActivityGroupNode | StandaloneBlockNode;
 
-function startsNewTurn(blk: StreamBlock, currentLen: number, currentTurnId: string): boolean {
+function startsNewTurn(
+  blk: BlockStructuralDescriptor,
+  currentLen: number,
+  currentTurnId: string
+): boolean {
   if (currentLen === 0) return false;
   if (blk.role === "user") return true;
-  const blkTurnId = blk.meta?.turnId ?? "";
+  const blkTurnId = blk.turnId ?? "";
   return Boolean(blkTurnId) && Boolean(currentTurnId) && blkTurnId !== currentTurnId;
 }
 
-function splitIntoTurns(blocks: readonly StreamBlock[]): readonly (readonly StreamBlock[])[] {
-  const turns: StreamBlock[][] = [];
-  let current: StreamBlock[] = [];
+function splitIntoTurns(
+  blocks: readonly BlockStructuralDescriptor[]
+): readonly (readonly BlockStructuralDescriptor[])[] {
+  const turns: BlockStructuralDescriptor[][] = [];
+  let current: BlockStructuralDescriptor[] = [];
   let currentTurnId = "";
 
   for (const blk of blocks) {
@@ -65,14 +73,15 @@ function splitIntoTurns(blocks: readonly StreamBlock[]): readonly (readonly Stre
       currentTurnId = "";
     }
     current.push(blk);
-    const blkTurnId = blk.meta?.turnId;
-    if (blkTurnId) currentTurnId = blkTurnId;
+    if (blk.turnId) currentTurnId = blk.turnId;
   }
   if (current.length > 0) turns.push(current);
   return turns;
 }
 
-function resolveTurnRoles(turnBlocks: readonly StreamBlock[]): readonly TurnBlockRole[] {
+function resolveTurnRoles(
+  turnBlocks: readonly BlockStructuralDescriptor[]
+): readonly TurnBlockRole[] {
   const roles = turnBlocks.map(classifyBlockRole);
   let lastWorkIdx = -1;
   for (let i = 0; i < roles.length; i += 1) {
@@ -81,14 +90,14 @@ function resolveTurnRoles(turnBlocks: readonly StreamBlock[]): readonly TurnBloc
   if (lastWorkIdx < 0) return roles;
   return roles.map((role, idx) => {
     const blk = turnBlocks[idx];
-    if (role === "final" && idx < lastWorkIdx && blk?.meta?.phase !== "final_answer") {
+    if (role === "final" && idx < lastWorkIdx && blk?.phase !== "final_answer") {
       return "commentary";
     }
     return role;
   });
 }
 
-function timestampSpanMs(workBlocks: readonly StreamBlock[]): number {
+function timestampSpanMs(workBlocks: readonly BlockStructuralDescriptor[]): number {
   const firstMs = Date.parse(workBlocks[0]?.createdAt ?? "");
   const lastMs = Date.parse(workBlocks[workBlocks.length - 1]?.createdAt ?? "");
   if (Number.isFinite(firstMs) && Number.isFinite(lastMs) && lastMs > firstMs) {
@@ -99,21 +108,21 @@ function timestampSpanMs(workBlocks: readonly StreamBlock[]): number {
 
 function computeGroupDurationMs(
   turnId: string,
-  workBlocks: readonly StreamBlock[],
+  workBlocks: readonly BlockStructuralDescriptor[],
   turnDurationMsByTurnId: Readonly<Record<string, number>>
 ): number {
   const recorded = turnDurationMsByTurnId[turnId];
   if (recorded && recorded > 0) return recorded;
   let summed = 0;
   for (const blk of workBlocks) {
-    summed += blk.meta?.durationMs ?? 0;
+    summed += blk.durationMs ?? 0;
   }
   if (summed > 0) return summed;
   return timestampSpanMs(workBlocks);
 }
 
 function shouldUnwrapSingleWorkItem(
-  workBlocks: readonly StreamBlock[],
+  workBlocks: readonly BlockStructuralDescriptor[],
   detailMode: ConversationDetailMode,
   hasFinalAfter: boolean,
   isActive: boolean
@@ -136,13 +145,16 @@ interface TurnGroupContext {
   readonly turnDurationMsByTurnId: Readonly<Record<string, number>>;
 }
 
-function isWorkGroupActive(pending: readonly StreamBlock[], ctx: TurnGroupContext): boolean {
-  if (pending.some((b) => Boolean(b.streaming))) return true;
+function isWorkGroupActive(
+  pending: readonly BlockStructuralDescriptor[],
+  ctx: TurnGroupContext
+): boolean {
+  if (pending.some((b) => b.streaming)) return true;
   return ctx.isLastTurn && ctx.isSessionStreaming && !ctx.hasFinalInTurn;
 }
 
 function flushPendingWorkGroup(
-  pending: readonly StreamBlock[],
+  pending: readonly BlockStructuralDescriptor[],
   hasFinalAfter: boolean,
   ctx: TurnGroupContext,
   out: ConversationDisplayNode[]
@@ -171,19 +183,19 @@ function flushPendingWorkGroup(
   });
 }
 
-function resolveTurnId(turnBlocks: readonly StreamBlock[], turnIdx: number): string {
-  const tagged = turnBlocks.find((b) => Boolean(b.meta?.turnId))?.meta?.turnId;
+function resolveTurnId(turnBlocks: readonly BlockStructuralDescriptor[], turnIdx: number): string {
+  const tagged = turnBlocks.find((b) => Boolean(b.turnId))?.turnId;
   if (tagged) return tagged;
   return `turn-${turnIdx}-${turnBlocks[0]?.id ?? "0"}`;
 }
 
 function appendTurnDisplayNodes(
-  turnBlocks: readonly StreamBlock[],
+  turnBlocks: readonly BlockStructuralDescriptor[],
   ctx: TurnGroupContext,
   out: ConversationDisplayNode[]
 ): void {
   const roles = resolveTurnRoles(turnBlocks);
-  let pendingWork: StreamBlock[] = [];
+  let pendingWork: BlockStructuralDescriptor[] = [];
 
   for (let i = 0; i < turnBlocks.length; i += 1) {
     const blk = turnBlocks[i];
@@ -202,7 +214,7 @@ function appendTurnDisplayNodes(
 }
 
 export function buildConversationDisplayNodes(
-  blocks: readonly StreamBlock[],
+  blocks: readonly BlockStructuralDescriptor[],
   detailMode: ConversationDetailMode,
   isSessionStreaming: boolean,
   turnDurationMsByTurnId: Readonly<Record<string, number>>

@@ -71,6 +71,7 @@ export function prunePurgedSessionState(
     ),
     blocksById: omitRecordKeys(prev.blocksById, deadBlockIds),
     blockIdsBySession: omitRecordKeys(prev.blockIdsBySession, deletedSet),
+    blockDescriptorsBySession: omitRecordKeys(prev.blockDescriptorsBySession, deletedSet),
     bookmarkedBlockIdsBySession: pruneSessionBookmarks(
       prev.bookmarkedBlockIdsBySession,
       deletedSet

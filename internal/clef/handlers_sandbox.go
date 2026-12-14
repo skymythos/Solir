@@ -30,6 +30,7 @@ func (g *Gateway) registerSandboxAndToolHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_INSTALL] = g.opToolsInstall
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_UPGRADE] = g.opToolsUpgrade
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_CHECK_UPDATES] = g.opToolsCheckUpdates
+	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_DETECT_HOST_APPS] = g.opToolsDetectHostApps
 
 	g.registerUpdaterHandlers()
 	g.registerSandboxProfileHandlers()
@@ -257,6 +258,31 @@ func (g *Gateway) opToolsCheckUpdates(ctx context.Context, conn *peerConn, req *
 	out := enrichedToolListToPB(listed)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
 	return out, nil
+}
+
+func (g *Gateway) opToolsDetectHostApps(_ context.Context, conn *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "detecting host applications requires local native host"); err != nil {
+		return nil, err
+	}
+	appDirs := tools.DefaultHostAppDirs(g.cfg.UserHome)
+	if g.cfg.Tools != nil {
+		appDirs = g.cfg.Tools.HostAppSearchDirs()
+	}
+	entries, granted := tools.DetectHostApps(g.currentDiscoveryGrant(), appDirs)
+	pbApps := make([]*clefpb.HostAppEntry, 0, len(entries))
+	for _, entry := range entries {
+		pbApps = append(pbApps, &clefpb.HostAppEntry{
+			Id:        entry.ID,
+			Name:      entry.Name,
+			Category:  entry.Category,
+			AppPath:   entry.AppPath,
+			Installed: entry.Installed,
+		})
+	}
+	return &clefpb.DetectHostAppsResponse{
+		Apps:             pbApps,
+		DiscoveryGranted: granted,
+	}, nil
 }
 
 func (g *Gateway) opToolsInstall(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

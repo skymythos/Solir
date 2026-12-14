@@ -17,6 +17,7 @@ import {
   EXTERNAL_SESSION_REVERT_PARSERS,
   type SessionRevertIntentKind,
 } from "./externalSessionRevert";
+import { EXTERNAL_STORAGE_HOST_PARSERS, type StorageHostIntentKind } from "./externalStorageHost";
 import {
   EXTERNAL_WORKSPACE_OPS_PARSERS,
   type WorkspaceOpsIntentKind,
@@ -31,6 +32,7 @@ export type CombinedExtraIntentKind =
   | RemoteIntentKind
   | SessionRevertIntentKind
   | AccountUpdaterIntentKind
+  | StorageHostIntentKind
   | WorkspaceOpsIntentKind;
 
 export const COMBINED_EXTRA_PARSERS: Readonly<
@@ -43,5 +45,6 @@ export const COMBINED_EXTRA_PARSERS: Readonly<
   ...EXTERNAL_REMOTE_PARSERS,
   ...EXTERNAL_SESSION_REVERT_PARSERS,
   ...EXTERNAL_ACCOUNT_UPDATER_PARSERS,
+  ...EXTERNAL_STORAGE_HOST_PARSERS,
   ...EXTERNAL_WORKSPACE_OPS_PARSERS,
 };

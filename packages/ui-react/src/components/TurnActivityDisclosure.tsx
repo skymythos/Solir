@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
+import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import { ChevronDown, ChevronRight, FolderSearch, Loader2, Search } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";
 import {
@@ -72,8 +72,8 @@ function buildGroupHeadline(group: TurnActivityGroupNode, t: TranslateFn): strin
   return primary;
 }
 
-function ExplorationTargetLabel({ block }: { readonly block: StreamBlock }) {
-  const target = block.meta?.filePath || block.meta?.command || block.title || "";
+function ExplorationTargetLabel({ block }: { readonly block: BlockStructuralDescriptor }) {
+  const target = block.filePath || block.command || block.title || "";
   return <span className="truncate font-mono text-[11.5px] text-muted-foreground">{target}</span>;
 }
 

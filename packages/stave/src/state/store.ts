@@ -44,6 +44,14 @@ export {
 } from "./workspaceTabs";
 
 export {
+  areBlockDescriptorsEqual,
+  buildSessionBlockDescriptors,
+  rebuildSessionBlockDescriptors,
+  toBlockStructuralDescriptor,
+  upsertSessionBlockDescriptor,
+} from "./blockDescriptors";
+export type { BlockStructuralDescriptor } from "@solir/protocol";
+export {
   applyCausalEnvelope,
   assertInv08StateSafety,
   MAX_STATE_PAYLOAD_BYTES,
@@ -172,6 +180,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     ...INITIAL_ADE_STATE,
     ...INITIAL_CATALOG_STATE,
     blockIdsBySession: {},
+    blockDescriptorsBySession: {},
     blocksById: {},
     bookmarkedBlockIdsBySession: {},
     lastEpochBySession: {},
