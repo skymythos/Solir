@@ -2,19 +2,40 @@ import path from "node:path";
 import {
   BrowserWindow,
   nativeTheme,
+  screen,
   systemPreferences,
   type BrowserWindowConstructorOptions,
 } from "electron";
 import { SOLIR_IPC_CHANNELS, type HostSurfaceEvent } from "../shared/bridgeContract";
 import { SOLIR_APP_HOST, SOLIR_ENTRY_URL, SOLIR_SCHEME } from "./solirProtocolResolver";
+import {
+  attachWindowBoundsPersistence,
+  MIN_MAIN_WINDOW_HEIGHT,
+  MIN_MAIN_WINDOW_WIDTH,
+  parseWindowBoundsEnv,
+  resolveInitialWindowBounds,
+  type DisplayWorkArea,
+  type WindowBoundsRect,
+} from "./windowBoundsStore";
+import { broadcastToWindows, collectLiveWindows } from "./windowBroadcast";
+import type { MacOSGlassBackingController } from "./macosNativeChrome";
 
 const MACOS_TRAFFIC_LIGHT_POSITION = { x: 24, y: 21 } as const;
 
 export interface MainWindowConfig {
   readonly preloadPath: string;
+  readonly userDataDir?: string;
   readonly useNativeGlass?: boolean;
   readonly onBeforeShow?: (win: BrowserWindow) => void;
   readonly onDidFinishLoad?: (win: BrowserWindow) => void;
+  readonly getBroadcastWindows?: () => readonly BrowserWindow[];
+}
+
+export interface MainWindowOptionsInput {
+  readonly preloadPath: string;
+  readonly useNativeGlass: boolean;
+  readonly initialBounds?: WindowBoundsRect | null;
+  readonly platform?: NodeJS.Platform;
 }
 
 function isAllowedMainUrl(rawUrl: string): boolean {
@@ -26,75 +47,69 @@ function isAllowedMainUrl(rawUrl: string): boolean {
   }
 }
 
-interface WindowBoundsOverride {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-function parseWindowBoundsEnv(raw: string | undefined): WindowBoundsOverride | null {
-  if (!raw) return null;
-  const parts = raw.split(",").map((part) => Number(part.trim()));
-  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return null;
-  const [x = 0, y = 0, width = 0, height = 0] = parts;
-  if (width < 960 || height < 640) return null;
-  return {
-    x: Math.round(x),
-    y: Math.round(y),
-    width: Math.round(width),
-    height: Math.round(height),
-  };
-}
-
-function buildWindowOptions(
-  preloadPath: string,
+function resolveDefaultMainWindowSize(
+  isDarwin: boolean,
   useNativeGlass: boolean
+): { readonly width: number; readonly height: number } {
+  if (isDarwin && useNativeGlass) {
+    return { width: 1380, height: 880 };
+  }
+  return { width: 1280, height: 820 };
+}
+
+export function buildMainWindowOptions(
+  input: MainWindowOptionsInput
 ): BrowserWindowConstructorOptions {
+  const platform = input.platform ?? process.platform;
+  const isDarwin = platform === "darwin";
   const webPreferences: Electron.WebPreferences = {
-    preload: preloadPath,
+    preload: input.preloadPath,
     contextIsolation: true,
     sandbox: true,
     nodeIntegration: false,
     webSecurity: true,
     allowRunningInsecureContent: false,
   };
-  const override = parseWindowBoundsEnv(process.env.SOLIR_WINDOW_BOUNDS);
-  const geometry = override ?? { width: 1380, height: 880 };
-  if (process.platform === "darwin" && useNativeGlass) {
-    return {
-      ...geometry,
-      minWidth: 960,
-      minHeight: 640,
-      show: false,
-      transparent: true,
-      backgroundColor: "#00000000",
-      titleBarStyle: "hiddenInset",
-      trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION,
-      acceptFirstMouse: true,
-      webPreferences,
-    };
-  }
-  const base: BrowserWindowConstructorOptions = {
-    ...(override ?? { width: 1280, height: 820 }),
-    minWidth: 960,
-    minHeight: 640,
+  const geometry =
+    input.initialBounds ?? resolveDefaultMainWindowSize(isDarwin, input.useNativeGlass);
+  const common: BrowserWindowConstructorOptions = {
+    ...geometry,
+    minWidth: MIN_MAIN_WINDOW_WIDTH,
+    minHeight: MIN_MAIN_WINDOW_HEIGHT,
     show: false,
-    transparent: true,
-    backgroundColor: "#00000000",
     acceptFirstMouse: true,
-    titleBarStyle: "hiddenInset",
-    trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION,
     webPreferences,
   };
-  if (process.platform === "darwin") {
+  if (!isDarwin) {
     return {
-      ...base,
-      vibrancy: "sidebar",
-      visualEffectState: "active",
+      ...common,
+      frame: true,
+      transparent: false,
     };
   }
-  return base;
+  const darwinOptions: BrowserWindowConstructorOptions = {
+    ...common,
+    transparent: true,
+    backgroundColor: "#00000000",
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION,
+  };
+  if (input.useNativeGlass) {
+    return darwinOptions;
+  }
+  return {
+    ...darwinOptions,
+    vibrancy: "sidebar",
+    visualEffectState: "active",
+  };
+}
+
+function readActiveDisplayWorkAreas(): DisplayWorkArea[] {
+  try {
+    return screen.getAllDisplays().map((display) => display.workArea);
+  } catch {
+    return [];
+  }
 }
 
 export function sendHostSurfaceEvent(win: BrowserWindow | null, event: HostSurfaceEvent): void {
@@ -132,13 +147,38 @@ function showMainWindow(win: BrowserWindow): void {
   win.show();
 }
 
+function resolveBroadcastTargets(
+  win: BrowserWindow,
+  getBroadcastWindows?: () => readonly BrowserWindow[]
+): readonly BrowserWindow[] {
+  if (!getBroadcastWindows) return [win];
+  const targets = getBroadcastWindows();
+  if (targets.length === 0) return [win];
+  return targets;
+}
+
 export function createMainWindow(config: MainWindowConfig): {
   readonly window: BrowserWindow;
   readonly disposeThemeListeners: () => void;
 } {
+  const envRaw = process.env.SOLIR_WINDOW_BOUNDS;
+  const initialBounds = resolveInitialWindowBounds({
+    envRaw,
+    userDataDir: config.userDataDir,
+    displays: readActiveDisplayWorkAreas(),
+  });
   const win = new BrowserWindow(
-    buildWindowOptions(path.resolve(config.preloadPath), config.useNativeGlass === true)
+    buildMainWindowOptions({
+      preloadPath: path.resolve(config.preloadPath),
+      useNativeGlass: config.useNativeGlass === true,
+      initialBounds,
+    })
   );
+
+  let disposeBounds: (() => void) | null = null;
+  if (config.userDataDir && parseWindowBoundsEnv(envRaw) === null) {
+    disposeBounds = attachWindowBoundsPersistence(win, config.userDataDir);
+  }
 
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event, nextUrl) => {
@@ -157,7 +197,8 @@ export function createMainWindow(config: MainWindowConfig): {
   });
 
   const onThemeUpdated = (): void => {
-    sendHostSurfaceEvent(win, {
+    const targets = resolveBroadcastTargets(win, config.getBroadcastWindows);
+    broadcastToWindows(targets, SOLIR_IPC_CHANNELS.HOST_EVENT, {
       type: "theme",
       shouldUseDarkColors: nativeTheme.shouldUseDarkColors,
       themeSource: nativeTheme.themeSource,
@@ -165,7 +206,8 @@ export function createMainWindow(config: MainWindowConfig): {
   };
 
   const onAccentChanged = (): void => {
-    sendHostSurfaceEvent(win, {
+    const targets = resolveBroadcastTargets(win, config.getBroadcastWindows);
+    broadcastToWindows(targets, SOLIR_IPC_CHANNELS.HOST_EVENT, {
       type: "accentColor",
       accentColorHex: readAccentColorHex(),
     });
@@ -179,6 +221,8 @@ export function createMainWindow(config: MainWindowConfig): {
   void win.loadURL(SOLIR_ENTRY_URL);
 
   const disposeThemeListeners = (): void => {
+    disposeBounds?.();
+    disposeBounds = null;
     nativeTheme.off("updated", onThemeUpdated);
     if (process.platform === "darwin" || process.platform === "win32") {
       systemPreferences.off("accent-color-changed", onAccentChanged);
@@ -186,4 +230,40 @@ export function createMainWindow(config: MainWindowConfig): {
   };
 
   return { window: win, disposeThemeListeners };
+}
+
+export interface MainWindowHostOptions {
+  readonly preloadPath: string;
+  readonly userDataDir: string;
+  readonly macosGlass: MacOSGlassBackingController<BrowserWindow>;
+  readonly getDetachedWindows: () => readonly BrowserWindow[];
+}
+
+export function createMainWindowHost(options: MainWindowHostOptions) {
+  let mainWindow: BrowserWindow | null = null;
+  let disposeTheme: (() => void) | null = null;
+  const getMainWindow = (): BrowserWindow | null => mainWindow;
+  const getBroadcastWindows = (): BrowserWindow[] =>
+    collectLiveWindows(getMainWindow, options.getDetachedWindows);
+  const disposeThemeListeners = (): void => {
+    disposeTheme?.();
+    disposeTheme = null;
+  };
+  const openWindow = (): void => {
+    const created = createMainWindow({
+      preloadPath: options.preloadPath,
+      userDataDir: options.userDataDir,
+      useNativeGlass: options.macosGlass.isAvailable,
+      onBeforeShow: (win) => options.macosGlass.mountWindow(win),
+      getBroadcastWindows,
+    });
+    mainWindow = created.window;
+    disposeTheme = created.disposeThemeListeners;
+    mainWindow.on("closed", () => {
+      disposeThemeListeners();
+      options.macosGlass.unmountWindow(mainWindow);
+      mainWindow = null;
+    });
+  };
+  return { getMainWindow, getBroadcastWindows, openWindow, disposeThemeListeners };
 }

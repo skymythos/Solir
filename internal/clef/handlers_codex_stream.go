@@ -329,14 +329,16 @@ func buildStructuredContextUsage(toolID string, res adapters.TurnResult, fallbac
 		window = tools.ContextWindowForModel(toolID, model)
 	}
 	return &clefpb.ContextUsage{
-		InputTokens:   res.InputTokens,
-		CachedTokens:  res.CacheReadTokens,
-		OutputTokens:  res.OutputTokens,
-		TotalTokens:   total,
-		ContextWindow: window,
-		Model:         model,
-		Cli:           toolID,
-		Source:        "reported",
+		InputTokens:      res.InputTokens,
+		CachedTokens:     res.CacheReadTokens,
+		CacheWriteTokens: res.CacheWriteTokens,
+		OutputTokens:     res.OutputTokens,
+		TotalTokens:      total,
+		ContextWindow:    window,
+		Model:            model,
+		Cli:              toolID,
+		Source:           "reported",
+		CostUsd:          res.CostUSD,
 	}
 }
 
@@ -432,6 +434,24 @@ func (b *structuredStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalP
 }
 
 func (b *structuredStreamBridge) resolveCodexApproval(prompt adapters.ApprovalPrompt) string {
+	matchTarget := fallbackStr(prompt.Target, prompt.Kind)
+	if blocked, _ := b.gw.dispatchHook(
+		b.ctx,
+		b.projectID,
+		b.sessionID,
+		clefpb.HookEventKind_HOOK_EVENT_KIND_PERMISSION_REQUEST,
+		matchTarget,
+		map[string]any{
+			"requestId":   prompt.RequestID,
+			"kind":        prompt.Kind,
+			"target":      prompt.Target,
+			"impactScope": prompt.ImpactScope,
+			"toolId":      b.toolID,
+		},
+	); blocked {
+		return "decline"
+	}
+
 	destructive := isCodexPromptDestructive(prompt)
 	if decision, handled := b.evaluateCodexGuardian(prompt, destructive); handled {
 		return decision
@@ -440,7 +460,7 @@ func (b *structuredStreamBridge) resolveCodexApproval(prompt adapters.ApprovalPr
 	b.gw.setSessionRunStatus(b.sessionID, "waiting_approval")
 	defer b.gw.setSessionRunStatus(b.sessionID, "running")
 
-	reply, _, err := b.gw.RequestApproval(b.ctx, b.conn, &clefpb.ApprovalRequest{
+	reply, _, err := b.gw.RequestApproval(withPermissionHookDispatched(b.ctx), b.conn, &clefpb.ApprovalRequest{
 		ApprovalId:              fmt.Sprintf("ap-%s-%s-%s", fallbackStr(b.toolID, "agent"), b.runID, sanitizeCodexBlockSuffix(prompt.RequestID, 0)),
 		RunId:                   b.runID,
 		SessionId:               b.sessionID,

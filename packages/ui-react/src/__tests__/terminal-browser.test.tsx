@@ -290,6 +290,7 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     });
     expect(env.browserRequests.some((r) => r.op === "openTab" && r.mode === "preview")).toBe(true);
     expect(env.browserRequests.some((r) => r.op === "setBounds")).toBe(true);
+    expect(view.queryByTestId("solir-browser-devtools-btn")).toBeNull();
 
     const urlInput = view.getByLabelText("Browser address bar");
     fireEvent.focus(urlInput);
@@ -323,6 +324,13 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     fireEvent.click(view.getByText("Open Dev Profile Tab"));
     await waitFor(() => {
       expect(view.getByTestId("solir-browser-viewport-slot")).toBeTruthy();
+    });
+
+    fireEvent.click(view.getByTestId("solir-browser-devtools-btn"));
+    await waitFor(() => {
+      expect(
+        env.browserRequests.some((r) => r.op === "toggleDevTools" && r.tabId === "btab-1")
+      ).toBe(true);
     });
 
     fireEvent.click(view.getByLabelText("Toggle AI page annotation mode (⌘⇧.)"));

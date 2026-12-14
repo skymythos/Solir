@@ -136,6 +136,8 @@ message DagTask {
   string base_commit = 10;
   DurableExitProof exit_proof = 11;
   string updated_at = 12;
+  string prompt = 13;
+  bool use_worktree = 14;
 }
 
 message DecisionGate {
@@ -169,6 +171,14 @@ message DagDispatchRequest {
   repeated string depends_on = 6;
   string gate_id = 7;
   bool allow_stale_base = 8;
+  bool use_worktree = 9;
+}
+
+message DagGateCreateRequest {
+  string project_id = 1;
+  string gate_id = 2;
+  string title = 3;
+  string prompt = 4;
 }
 
 message DagDispatchResponse {

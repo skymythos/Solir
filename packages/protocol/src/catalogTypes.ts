@@ -76,10 +76,20 @@ export interface SessionContextUsage {
   readonly model: string;
   readonly inputTokens: number;
   readonly cachedTokens: number;
+  readonly cacheWriteTokens?: number;
   readonly outputTokens: number;
   readonly usedTokens: number;
   readonly contextWindow: number;
+  readonly costUsd?: number;
   readonly source: "reported" | "estimated";
+}
+
+export interface SessionSearchHitSummary {
+  readonly sessionId: string;
+  readonly title: string;
+  readonly cli: string;
+  readonly snippet: string;
+  readonly updatedAtUnix: number;
 }
 
 export interface SessionMcpUsage {

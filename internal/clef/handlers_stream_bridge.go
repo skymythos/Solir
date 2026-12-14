@@ -64,16 +64,18 @@ type structuredStreamBridge struct {
 	fallbackModel string
 	mainBlockID   string
 
-	mu              sync.Mutex
-	seq             int
-	streamedText    bool
-	emittedError    bool
-	lastErrorMsg    string
-	emittedFileDiff bool
-	activeText      *activeTextStream
-	activeThink     *activeThinkingStream
-	tools           map[string]*activeToolStream
-	approvalWG      sync.WaitGroup
+	mu               sync.Mutex
+	seq              int
+	streamedText     bool
+	emittedError     bool
+	lastErrorMsg     string
+	emittedFileDiff  bool
+	activeText       *activeTextStream
+	activeThink      *activeThinkingStream
+	tools            map[string]*activeToolStream
+	startedSubagents map[string]bool
+	stoppedSubagents map[string]bool
+	approvalWG       sync.WaitGroup
 }
 
 func newStructuredStreamBridge(
@@ -83,16 +85,18 @@ func newStructuredStreamBridge(
 	sessionID, projectID, runID, toolID, fallbackModel, mainBlockID string,
 ) *structuredStreamBridge {
 	return &structuredStreamBridge{
-		gw:            gw,
-		ctx:           ctx,
-		conn:          conn,
-		sessionID:     sessionID,
-		projectID:     projectID,
-		runID:         runID,
-		toolID:        toolID,
-		fallbackModel: fallbackModel,
-		mainBlockID:   mainBlockID,
-		tools:         make(map[string]*activeToolStream),
+		gw:               gw,
+		ctx:              ctx,
+		conn:             conn,
+		sessionID:        sessionID,
+		projectID:        projectID,
+		runID:            runID,
+		toolID:           toolID,
+		fallbackModel:    fallbackModel,
+		mainBlockID:      mainBlockID,
+		tools:            make(map[string]*activeToolStream),
+		startedSubagents: make(map[string]bool),
+		stoppedSubagents: make(map[string]bool),
 	}
 }
 
@@ -337,6 +341,16 @@ func (b *structuredStreamBridge) emitToolStarted(ev adapters.CanonicalEvent) {
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, b.sessionID, blk)
+	matchTarget := fallbackStr(ev.ToolKind, fallbackStr(title, b.toolID))
+	b.gw.dispatchHook(b.ctx, b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_TOOL_USE, matchTarget, map[string]any{
+		"blockId":  blockID,
+		"title":    title,
+		"toolKind": ev.ToolKind,
+		"command":  ev.Command,
+		"filePath": ev.FilePath,
+		"cwd":      ev.Cwd,
+		"toolId":   b.toolID,
+	})
 }
 
 func (b *structuredStreamBridge) emitToolDelta(ev adapters.CanonicalEvent) {
@@ -427,6 +441,19 @@ func (b *structuredStreamBridge) emitToolCompleted(ev adapters.CanonicalEvent) {
 	}
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
 	b.persistStreamBlock(blk, sessionlog.BlockToolCall)
+	matchTarget := fallbackStr(ev.ToolKind, fallbackStr(blk.GetTitle(), b.toolID))
+	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_TOOL_USE, matchTarget, map[string]any{
+		"blockId":    blockID,
+		"title":      blk.GetTitle(),
+		"toolKind":   ev.ToolKind,
+		"command":    ev.Command,
+		"filePath":   ev.FilePath,
+		"toolStatus": meta.GetToolStatus(),
+		"exitCode":   ev.ExitCode,
+		"isError":    ev.IsError,
+		"durationMs": durationMs,
+		"toolId":     b.toolID,
+	})
 }
 
 func (b *structuredStreamBridge) emitDiff(ev adapters.CanonicalEvent) {
@@ -543,17 +570,49 @@ func (b *structuredStreamBridge) emitSubagent(ev adapters.CanonicalEvent) {
 		return
 	}
 	sub := ev.Subagent
+	status := mapSubagentStatusPB(sub.Status)
 	activity := &clefpb.SubagentActivity{
 		Id:              sub.ID,
 		ParentSessionId: b.sessionID,
 		Role:            sub.Role,
 		ToolId:          fallbackStr(sub.ToolID, b.toolID),
 		Model:           fallbackStr(sub.Model, b.fallbackModel),
-		Status:          mapSubagentStatusPB(sub.Status),
+		Status:          status,
 		Summary:         sub.Summary,
 		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
 	}
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SUBAGENT_UPDATED, b.sessionID, activity)
+	b.dispatchSubagentLifecycleHook(sub, status)
+}
+
+func (b *structuredStreamBridge) dispatchSubagentLifecycleHook(sub *adapters.SubagentEvent, status clefpb.SubagentStatus) {
+	var hookEvent clefpb.HookEventKind
+	b.mu.Lock()
+	switch status {
+	case clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING, clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING:
+		if !b.startedSubagents[sub.ID] {
+			b.startedSubagents[sub.ID] = true
+			hookEvent = clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START
+		}
+	case clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED, clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED, clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED:
+		if !b.stoppedSubagents[sub.ID] {
+			b.stoppedSubagents[sub.ID] = true
+			hookEvent = clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP
+		}
+	}
+	b.mu.Unlock()
+	if hookEvent == clefpb.HookEventKind_HOOK_EVENT_KIND_UNSPECIFIED {
+		return
+	}
+	matchTarget := fallbackStr(sub.Role, fallbackStr(sub.ToolID, b.toolID))
+	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, hookEvent, matchTarget, map[string]any{
+		"subagentId": sub.ID,
+		"role":       sub.Role,
+		"toolId":     fallbackStr(sub.ToolID, b.toolID),
+		"model":      fallbackStr(sub.Model, b.fallbackModel),
+		"status":     status.String(),
+		"summary":    sub.Summary,
+	})
 }
 
 func (b *structuredStreamBridge) emitCompaction(ev adapters.CanonicalEvent) {
@@ -577,6 +636,12 @@ func (b *structuredStreamBridge) emitCompaction(ev adapters.CanonicalEvent) {
 	}
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
 	b.persistStreamBlock(blk, sessionlog.BlockNotice)
+	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, b.toolID, map[string]any{
+		"blockId": blk.GetId(),
+		"title":   blk.GetTitle(),
+		"toolId":  b.toolID,
+		"source":  "stream",
+	})
 }
 
 func (b *structuredStreamBridge) emitUsage(ev adapters.CanonicalEvent) {
@@ -590,14 +655,16 @@ func (b *structuredStreamBridge) emitUsage(ev adapters.CanonicalEvent) {
 		window = tools.ContextWindowForModel(b.toolID, model)
 	}
 	usage := &clefpb.ContextUsage{
-		InputTokens:   ev.InputTokens,
-		CachedTokens:  ev.CacheReadTokens,
-		OutputTokens:  ev.OutputTokens,
-		TotalTokens:   total,
-		ContextWindow: window,
-		Model:         model,
-		Cli:           b.toolID,
-		Source:        "reported",
+		InputTokens:      ev.InputTokens,
+		CachedTokens:     ev.CacheReadTokens,
+		CacheWriteTokens: ev.CacheWriteTokens,
+		OutputTokens:     ev.OutputTokens,
+		TotalTokens:      total,
+		ContextWindow:    window,
+		Model:            model,
+		Cli:              b.toolID,
+		Source:           "reported",
+		CostUsd:          ev.CostUSD,
 	}
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_USAGE_UPDATED, b.sessionID, usage)
 }

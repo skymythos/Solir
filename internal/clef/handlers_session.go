@@ -45,6 +45,7 @@ func (g *Gateway) registerAllHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEND] = g.opSessionSend
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_COMPACT] = g.opSessionCompact
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEARCH] = g.opSessionSearch
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_FORK] = g.opSessionFork
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED] = g.opSessionSetArchived
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT] = g.opSessionUploadAttachment
@@ -304,6 +305,11 @@ func (g *Gateway) createSessionInternal(ctx context.Context, in *clefpb.CreateSe
 	g.stateMu.Unlock()
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, id, sess)
+	g.dispatchHook(ctx, projectID, id, clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_START, toolID, map[string]any{
+		"title":        title,
+		"toolId":       toolID,
+		"worktreeMode": worktreeMode,
+	})
 	return sess, nil
 }
 
@@ -321,15 +327,22 @@ func (g *Gateway) opSessionDelete(ctx context.Context, _ *peerConn, req *clefpb.
 	removed := g.sessionsMeta[sid]
 	delete(g.sessionsMeta, sid)
 	g.stateMu.Unlock()
+	var removedProjectID, removedToolID string
 	if removed != nil {
+		removedProjectID = removed.GetProjectId()
+		removedToolID = removed.GetToolId()
 		if removed.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
 			g.deleteRemoteSession(ctx, removed)
 		} else {
-			g.cleanupSessionWorktree(ctx, removed, g.ProjectDir(removed.GetProjectId()))
+			g.cleanupSessionWorktree(ctx, removed, g.ProjectDir(removedProjectID))
 		}
 	}
 	g.removeSessionStorage(sid)
 	g.savePersistedState()
+	g.dispatchHook(ctx, removedProjectID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_END, removedToolID, map[string]any{
+		"reason": "deleted",
+		"toolId": removedToolID,
+	})
 	return &clefpb.Session{Id: sid}, nil
 }
 
@@ -428,6 +441,12 @@ func (g *Gateway) opSessionPurgeArchived(ctx context.Context, _ *peerConn, req *
 	}
 	g.removeSessionsStorage(deletedIDs)
 	g.savePersistedState()
+	for _, sess := range removed {
+		g.dispatchHook(ctx, sess.GetProjectId(), sess.GetId(), clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_END, sess.GetToolId(), map[string]any{
+			"reason": "purged",
+			"toolId": sess.GetToolId(),
+		})
+	}
 	return &clefpb.PurgeArchivedSessionsResponse{DeletedSessionIds: deletedIDs}, nil
 }
 
@@ -475,8 +494,15 @@ func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.Rp
 		return nil, err
 	}
 	sid := in.GetSessionId()
+	sessSnap := g.sessionSnapshot(sid)
+	var projID, toolID string
+	if sessSnap != nil {
+		projID = sessSnap.GetProjectId()
+		toolID = sessSnap.GetToolId()
+	}
 	if sess, ok := g.isRemoteSession(sid); ok {
 		g.stopRemoteSession(ctx, sess)
+		g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, map[string]any{"source": "remote_stop"})
 		return &clefpb.TurnEvent{SessionId: sid}, nil
 	}
 	g.cfg.Loop.StopSession(sid)
@@ -485,6 +511,7 @@ func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.Rp
 			slog.Debug("adapter interrupt skipped", "sessionId", sid, "err", err)
 		}
 	}
+	g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, map[string]any{"source": "session_stop"})
 	return &clefpb.TurnEvent{SessionId: sid}, nil
 }
 
@@ -497,11 +524,30 @@ func (g *Gateway) opSessionCompact(ctx context.Context, _ *peerConn, req *clefpb
 	if sid == "" {
 		return nil, errors.New("session_id is required")
 	}
+	projID, toolID := g.resolveSessionProjectAndTool(sid)
+	if blocked, reason := g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_COMPACT, toolID, map[string]any{"toolId": toolID}); blocked {
+		return nil, hookBlockedError(reason)
+	}
 	if g.adapters != nil {
 		if err := g.adapters.CompactThread(ctx, sid); err == nil {
+			g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, toolID, map[string]any{"toolId": toolID, "source": "adapter"})
 			return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
 		}
 	}
+	g.emitGatewayCompactionNotice(sid)
+	g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, toolID, map[string]any{"toolId": toolID, "source": "gateway"})
+	return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
+}
+
+func (g *Gateway) resolveSessionProjectAndTool(sid string) (string, string) {
+	sess := g.sessionSnapshot(sid)
+	if sess == nil {
+		return "", ""
+	}
+	return sess.GetProjectId(), sess.GetToolId()
+}
+
+func (g *Gateway) emitGatewayCompactionNotice(sid string) {
 	blk := &clefpb.StreamBlock{
 		Id:        fmt.Sprintf("blk-compact-%d", time.Now().UTC().UnixNano()),
 		SessionId: sid,
@@ -514,18 +560,62 @@ func (g *Gateway) opSessionCompact(ctx context.Context, _ *peerConn, req *clefpb
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sid, blk)
-	if g.cfg.Sessions != nil {
-		if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID: sid,
-			Type:      "item.completed",
-			BlockID:   blk.GetId(),
-			BlockKind: sessionlog.BlockNotice,
-			Payload:   buildStreamBlockLogPayload(blk, ""),
-		}); err != nil {
-			slog.Debug("append compact notice failed", "sessionId", sid, "err", err)
+	if g.cfg.Sessions == nil {
+		return
+	}
+	if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
+		SessionID: sid,
+		Type:      "item.completed",
+		BlockID:   blk.GetId(),
+		BlockKind: sessionlog.BlockNotice,
+		Payload:   buildStreamBlockLogPayload(blk, ""),
+	}); err != nil {
+		slog.Debug("append compact notice failed", "sessionId", sid, "err", err)
+	}
+}
+
+func (g *Gateway) opSessionSearch(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.SessionSearchRequest
+	if len(req.GetPayload()) > 0 {
+		if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+			return nil, err
 		}
 	}
-	return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
+	if g.cfg.Sessions == nil {
+		return &clefpb.SessionSearchResponse{}, nil
+	}
+	limit := int(in.GetLimit())
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	hits, err := g.cfg.Sessions.SearchSessionsWithSnippets(in.GetQuery(), limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*clefpb.SessionSearchHit, 0, len(hits))
+	for _, hit := range hits {
+		title := hit.Summary.Title
+		cli := hit.Summary.CLI
+		if sess := g.sessionSnapshot(hit.Summary.ID); sess != nil {
+			if strings.TrimSpace(sess.GetTitle()) != "" {
+				title = sess.GetTitle()
+			}
+			if strings.TrimSpace(sess.GetToolId()) != "" {
+				cli = sess.GetToolId()
+			}
+		}
+		out = append(out, &clefpb.SessionSearchHit{
+			SessionId:     hit.Summary.ID,
+			Title:         g.scrubber.ScrubString(title),
+			Cli:           cli,
+			Snippet:       g.scrubber.ScrubString(hit.Snippet),
+			UpdatedAtUnix: hit.Summary.UpdatedAt.UTC().Unix(),
+		})
+	}
+	return &clefpb.SessionSearchResponse{Hits: out}, nil
 }
 
 func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -566,6 +656,12 @@ func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.Rp
 	g.stateMu.Unlock()
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, forkID, fork)
+	g.dispatchHook(ctx, orig.GetProjectId(), forkID, clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_START, orig.GetToolId(), map[string]any{
+		"title":           forkTitle,
+		"toolId":          orig.GetToolId(),
+		"parentSessionId": orig.GetId(),
+		"forked":          true,
+	})
 	return fork, nil
 }
 
@@ -667,14 +763,28 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	}
 	toolID := fallbackStr(in.GetToolId(), "claude")
 	g.ensureSessionMetaExists(sid, in.GetProjectId(), toolID, prompt)
+	hookProjectID := resolveCodexTurnProjectID(g, sid, in.GetProjectId())
+	if blocked, reason := g.dispatchHook(ctx, hookProjectID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_USER_PROMPT_SUBMIT, toolID, map[string]any{
+		"prompt": prompt,
+		"toolId": toolID,
+		"model":  in.GetModel(),
+	}); blocked {
+		return nil, hookBlockedError(reason)
+	}
 	g.setSessionRunPreference(sid, toolID, in.GetModel(), in.GetEffort())
 	g.syncSessionRuntimeSelection(sid, toolID, in.GetModel(), in.GetEffort())
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 
 	var userSeq int64
 	if g.cfg.Sessions != nil {
+		title := ""
+		if sess := g.sessionSnapshot(sid); sess != nil {
+			title = sess.GetTitle()
+		}
 		env, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
 			SessionID:      sid,
+			Title:          title,
+			ProjectID:      hookProjectID,
 			CLI:            toolID,
 			Type:           "chat.prompt",
 			BlockID:        "blk-u-" + runID,
@@ -1056,15 +1166,20 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 		return err
 	}
 
+	projectID := resolveCodexTurnProjectID(g, sessionID, sendReq.GetProjectId())
+	if blocked, reason := g.dispatchHook(ctx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_MODEL_REQUEST, toolID, map[string]any{
+		"runId":  runID,
+		"toolId": toolID,
+		"model":  sendReq.GetModel(),
+		"prompt": prompt,
+	}); blocked {
+		g.failBlockedAgentTurn(sessionID, runID, reason, turnStart)
+		return hookBlockedError(reason)
+	}
+
 	blockID := "blk-a-" + runID
-	structured := g.shouldUseStructuredAdapter(toolID)
-	if !structured {
-		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, sessionID, &clefpb.StreamBlock{
-			Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-			Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Streaming: true,
-			Meta:      &clefpb.StreamBlockMeta{TurnId: runID, Phase: defaultFinalAnswerPhase},
-			CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		})
+	if !g.shouldUseStructuredAdapter(toolID) {
+		g.emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID)
 	}
 
 	parsedOut, streamedText, execErr := g.dispatchAgentTurnBackend(ctx, conn, sessionID, runID, blockID, toolID, prompt, sendReq)
@@ -1073,27 +1188,72 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	if !streamedText {
 		g.completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed)
 	}
-	errMsg := ""
-	finalStatus := "done"
-	if execErr != nil {
-		errMsg = execErr.Error()
-		finalStatus = "failed"
-	} else {
-		g.incrementSessionProfileCompletedCount(sessionID)
-	}
+	errMsg, finalStatus := g.finalizeTurnOutcome(sessionID, execErr)
+	durationMs := max(time.Since(turnStart).Milliseconds(), 1)
 	g.setSessionRunStatus(sessionID, finalStatus)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
 		SessionId:  sessionID,
 		RunId:      runID,
 		Error:      errMsg,
 		Usage:      parsedOut.Usage,
-		DurationMs: max(time.Since(turnStart).Milliseconds(), 1),
+		DurationMs: durationMs,
 		Status:     finalStatus,
 	})
+	g.dispatchTurnCompletionHooks(ctx, projectID, sessionID, runID, toolID, sendReq.GetModel(), finalStatus, errMsg, durationMs, execErr)
 	if execErr == nil {
 		g.drainNextQueuedMessage(conn, sessionID)
 	}
 	return execErr
+}
+
+func (g *Gateway) failBlockedAgentTurn(sessionID, runID, reason string, turnStart time.Time) {
+	g.setSessionRunStatus(sessionID, "failed")
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
+		SessionId:  sessionID,
+		RunId:      runID,
+		Error:      reason,
+		DurationMs: max(time.Since(turnStart).Milliseconds(), 1),
+		Status:     "failed",
+	})
+}
+
+func (g *Gateway) emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID string) {
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, sessionID, &clefpb.StreamBlock{
+		Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
+		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Streaming: true,
+		Meta:      &clefpb.StreamBlockMeta{TurnId: runID, Phase: defaultFinalAnswerPhase},
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (g *Gateway) finalizeTurnOutcome(sessionID string, execErr error) (string, string) {
+	if execErr != nil {
+		return execErr.Error(), "failed"
+	}
+	g.incrementSessionProfileCompletedCount(sessionID)
+	return "", "done"
+}
+
+func (g *Gateway) dispatchTurnCompletionHooks(
+	ctx context.Context,
+	projectID, sessionID, runID, toolID, model, finalStatus, errMsg string,
+	durationMs int64,
+	execErr error,
+) {
+	postCtx := context.WithoutCancel(ctx)
+	payload := map[string]any{
+		"runId":      runID,
+		"toolId":     toolID,
+		"model":      model,
+		"status":     finalStatus,
+		"error":      errMsg,
+		"durationMs": durationMs,
+	}
+	g.dispatchHook(postCtx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_MODEL_REQUEST, toolID, payload)
+	if errors.Is(execErr, context.Canceled) {
+		g.dispatchHook(postCtx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, payload)
+	}
+	g.dispatchHook(postCtx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_STOP, toolID, payload)
 }
 
 func (g *Gateway) completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed string) {

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Crosshair, Globe, Plus, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Code2, Crosshair, Globe, Plus, RotateCw, X } from "lucide-react";
 import type { BrowserPartitionMode, BrowserSlotTab } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -120,6 +120,19 @@ function BrowserAddressActions(props: {
         <Crosshair className="size-3.5" />
         {annotationCount > 0 && <span className="font-mono text-[10px]">{annotationCount}</span>}
       </button>
+      {activeMode === "user" && (
+        <button
+          type="button"
+          disabled={!activeTabId}
+          data-testid="solir-browser-devtools-btn"
+          aria-label={t("browser.devToolsAria")}
+          title={t("browser.devToolsAria")}
+          onClick={() => void dispatch({ kind: "browser.toggleDevTools", tabId: activeTabId })}
+          className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Code2 className="size-3.5" />
+        </button>
+      )}
       <BrowserOverflowMenu activeMode={activeMode} onToggleMode={onToggleMode} />
     </div>
   );

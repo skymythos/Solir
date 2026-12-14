@@ -8,14 +8,18 @@ import {
   RiskLevel as PbRiskLevel,
   SandboxDriverKind as PbDriverKind,
   type ApprovalRecord,
+  type ContextUsage,
   type GrantScopeName,
   type PathGrant,
+  type PbSessionSearchHit,
   type PbStreamBlock,
   type PermissionModeName,
   type RiskLevelName,
   type SandboxSettings,
   type SandboxState,
   type Session,
+  type SessionContextUsage,
+  type SessionSearchHitSummary,
   type SessionSummary,
   type StreamBlock,
   type StreamBlockKind,
@@ -235,5 +239,39 @@ export function mapSandboxSettings(pb: SandboxSettings): SandboxState {
       permissionMode: "standard",
     },
     sandboxAutoAllow: pb.sandboxAutoAllow,
+  };
+}
+
+function normalizeCostUsd(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return raw;
+}
+
+export function mapContextUsage(
+  usage: ContextUsage,
+  fallbackCli: string,
+  fallbackModel: string
+): SessionContextUsage {
+  return {
+    cli: usage.cli || fallbackCli,
+    model: usage.model || fallbackModel,
+    inputTokens: Math.max(0, Number(usage.inputTokens)),
+    cachedTokens: Math.max(0, Number(usage.cachedTokens)),
+    cacheWriteTokens: Math.max(0, Number(usage.cacheWriteTokens)),
+    outputTokens: Math.max(0, Number(usage.outputTokens)),
+    usedTokens: Math.max(0, Number(usage.totalTokens)),
+    contextWindow: Math.max(0, Number(usage.contextWindow)),
+    costUsd: normalizeCostUsd(usage.costUsd),
+    source: "reported",
+  };
+}
+
+export function mapSessionSearchHit(pb: PbSessionSearchHit): SessionSearchHitSummary {
+  return {
+    sessionId: pb.sessionId,
+    title: pb.title,
+    cli: pb.cli,
+    snippet: pb.snippet,
+    updatedAtUnix: Number(pb.updatedAtUnix),
   };
 }

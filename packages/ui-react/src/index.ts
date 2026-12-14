@@ -23,6 +23,8 @@ export { SidebarPinnedDestinations } from "./components/SidebarPinnedDestination
 export { SidebarWorktreePopover } from "./components/SidebarWorktreePopover";
 export { ReviewRailDrawer } from "./components/ReviewRailDrawer";
 export { FullModeWorkbench, WorkbenchPanel } from "./components/workbench/WorkbenchPanel";
+export { WorkbenchTabBody } from "./components/workbench/WorkbenchTabBody";
+export { useI18n, type MessageKey, type TranslateFn } from "./i18n";
 export { FullModeCompactComposer } from "./components/workbench/FullModeCompactComposer";
 export { RichDiffView } from "./components/workbench/RichDiffView";
 export { WorkspaceTabStrip } from "./components/workbench/WorkspaceTabStrip";

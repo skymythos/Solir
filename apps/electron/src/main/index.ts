@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, powerMonitor } from "electron";
 import { SOLIR_IPC_CHANNELS } from "../shared/bridgeContract";
 import { parseBrowserRequest } from "./browserIpcParser";
 import { MAX_LIVE_BROWSER_VIEWS } from "./browserPolicy";
@@ -8,6 +8,7 @@ import { BrowserViewManager } from "./browserViewManager";
 import { createElectronBrowserCookieService } from "./chromeCookieImporter";
 import { ComputerUseHostManager } from "./computerUseHost";
 import { createDesktopDelightRuntime, type DesktopDelightRuntime } from "./desktopDelightIpc";
+import type { DetachedWindowManager } from "./detachedWindowManager";
 import {
   createElectronApprovalAuthAdapter,
   createElectronSafeStorageCipher,
@@ -37,7 +38,8 @@ import { SolirdSidecar } from "./solirdSidecar";
 import { mountSolirProtocolHandler, registerSolirPrivilegedScheme } from "./solirProtocol";
 import { ElectronTrustSigner } from "./trustSigner";
 import { UdsBinaryBridge } from "./udsBridge";
-import { createMainWindow, sendHostSurfaceEvent } from "./windowManager";
+import { broadcastToWindows } from "./windowBroadcast";
+import { createMainWindowHost, sendHostSurfaceEvent } from "./windowManager";
 
 registerSolirPrivilegedScheme();
 
@@ -50,6 +52,7 @@ interface ShellRuntime {
   readonly desktopDelight: DesktopDelightRuntime;
   readonly getMainWindow: () => BrowserWindow | null;
   readonly openWindow: () => void;
+  readonly onSystemResume: () => void;
   readonly teardown: () => Promise<void>;
 }
 
@@ -96,6 +99,7 @@ function registerIpcHandlers(runtime: ShellRuntime): void {
 }
 
 function attachAppLifecycle(runtime: ShellRuntime): void {
+  powerMonitor.on("resume", runtime.onSystemResume);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) runtime.openWindow();
   });
@@ -117,14 +121,16 @@ function sendIfAlive(win: BrowserWindow | null, channel: string, payload: unknow
   if (win !== null && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
-function createUdsBridge(getMainWindow: () => BrowserWindow | null): UdsBinaryBridge {
+function createUdsBridge(getBroadcastWindows: () => readonly BrowserWindow[]): UdsBinaryBridge {
   return new UdsBinaryBridge({
     onBatch(batch) {
-      const win = getMainWindow();
-      if (batch.linkFrames.length > 0)
-        sendIfAlive(win, SOLIR_IPC_CHANNELS.LINK_BATCH, batch.linkFrames);
-      if (batch.ptyChunks.length > 0)
-        sendIfAlive(win, SOLIR_IPC_CHANNELS.PTY_BATCH, batch.ptyChunks);
+      const targets = getBroadcastWindows();
+      if (batch.linkFrames.length > 0) {
+        broadcastToWindows(targets, SOLIR_IPC_CHANNELS.LINK_BATCH, batch.linkFrames);
+      }
+      if (batch.ptyChunks.length > 0) {
+        broadcastToWindows(targets, SOLIR_IPC_CHANNELS.PTY_BATCH, batch.ptyChunks);
+      }
     },
   });
 }
@@ -150,38 +156,9 @@ async function startSidecarAndBridge(
   }
 }
 
-function createMainWindowHost(
-  preloadPath: string,
-  macosGlass: MacOSGlassBackingController<BrowserWindow>
-) {
-  let mainWindow: BrowserWindow | null = null;
-  let disposeTheme: (() => void) | null = null;
-  const disposeThemeListeners = (): void => {
-    disposeTheme?.();
-    disposeTheme = null;
-  };
-  const openWindow = (): void => {
-    const created = createMainWindow({
-      preloadPath,
-      useNativeGlass: macosGlass.isAvailable,
-      onBeforeShow: (win) => macosGlass.mountWindow(win),
-    });
-    mainWindow = created.window;
-    disposeTheme = created.disposeThemeListeners;
-    mainWindow.on("closed", () => {
-      disposeThemeListeners();
-      macosGlass.unmountWindow(mainWindow);
-      mainWindow = null;
-    });
-  };
-  return { getMainWindow: () => mainWindow, openWindow, disposeThemeListeners };
-}
-
 async function bootstrapElectronApp(): Promise<void> {
   await app.whenReady();
-  if (process.env.SOLIR_ENABLE_A11Y === "1") {
-    app.setAccessibilitySupportEnabled(true);
-  }
+  if (process.env.SOLIR_ENABLE_A11Y === "1") app.setAccessibilitySupportEnabled(true);
   mountSolirProtocolHandler(resolveCanvasDistDir());
   const userDataDir = app.getPath("userData");
   const vaultDir = path.join(userDataDir, "vault");
@@ -191,8 +168,13 @@ async function bootstrapElectronApp(): Promise<void> {
   const macosGlass = new MacOSGlassBackingController<BrowserWindow>(
     loadMacOSGlassAddon({ baseDir: __dirname, resourcesPath: process.resourcesPath })
   );
-  const host = createMainWindowHost(preloadPath, macosGlass);
-  const { getMainWindow } = host;
+  let detachedManager: DetachedWindowManager<BrowserWindow> | null = null;
+  const getDetachedWindows = (): readonly BrowserWindow[] => {
+    if (detachedManager === null) return [];
+    return detachedManager.getAllWindows();
+  };
+  const host = createMainWindowHost({ preloadPath, userDataDir, macosGlass, getDetachedWindows });
+  const { getMainWindow, getBroadcastWindows } = host;
   const trustSigner = new ElectronTrustSigner(
     vaultDir,
     cipher,
@@ -204,7 +186,7 @@ async function bootstrapElectronApp(): Promise<void> {
     (payload) => sidecar.syncComputerUse(payload),
     process.resourcesPath
   );
-  const udsBridge = createUdsBridge(getMainWindow);
+  const udsBridge = createUdsBridge(getBroadcastWindows);
   const browserManager = new BrowserViewManager(
     createElectronBrowserGuestFactory(getMainWindow),
     (ev) => sendIfAlive(getMainWindow(), SOLIR_IPC_CHANNELS.BROWSER_EVENT, ev),
@@ -219,7 +201,9 @@ async function bootstrapElectronApp(): Promise<void> {
     udsBridge,
     computerUse,
     getMainWindow,
-    onColorSchemeChanged: (pref) => macosGlass.setAppearance(getMainWindow(), pref),
+    onColorSchemeChanged: (pref) => {
+      for (const win of getBroadcastWindows()) macosGlass.setAppearance(win, pref);
+    },
   });
   const desktopDelight = createDesktopDelightRuntime({
     preloadPath,
@@ -229,6 +213,8 @@ async function bootstrapElectronApp(): Promise<void> {
     openMainWindow: host.openWindow,
     quitApp: () => app.quit(),
   });
+  detachedManager = desktopDelight.detachedWindows;
+  const onSystemResume = (): void => sidecar.notifySystemWake();
   const runtime: ShellRuntime = {
     udsBridge,
     nativeModules,
@@ -238,7 +224,9 @@ async function bootstrapElectronApp(): Promise<void> {
     desktopDelight,
     getMainWindow,
     openWindow: host.openWindow,
+    onSystemResume,
     teardown: async () => {
+      powerMonitor.off("resume", onSystemResume);
       desktopDelight.disposeAll();
       host.disposeThemeListeners();
       macosGlass.disposeAll();

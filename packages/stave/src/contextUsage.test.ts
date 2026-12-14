@@ -174,9 +174,11 @@ function makeUsageGraphEnv() {
           usage: {
             inputTokens: 12_000n,
             cachedTokens: 4_000n,
+            cacheWriteTokens: 1_500n,
             outputTokens: 800n,
             totalTokens: 16_800n,
             contextWindow: 1_048_576n,
+            costUsd: 0.425,
             model,
             cli,
             source: "reported",
@@ -251,7 +253,9 @@ describe("Per-CLI context window usage derivation", () => {
     expect(usage.usedTokens).toBe(16_800);
     expect(usage.inputTokens).toBe(12_000);
     expect(usage.cachedTokens).toBe(4_000);
+    expect(usage.cacheWriteTokens).toBe(1_500);
     expect(usage.outputTokens).toBe(800);
+    expect(usage.costUsd).toBe(0.425);
     expect(usage.contextWindow).toBe(1_048_576);
     graph.dispose();
   });

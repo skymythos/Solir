@@ -125,6 +125,10 @@ export const EXTERNAL_PTY_BROWSER_PARSERS: Readonly<
     kind: "browser.reload",
     tabId: optStr(o, "tabId", "browser.reload"),
   }),
+  "browser.toggleDevTools": (o) => ({
+    kind: "browser.toggleDevTools",
+    tabId: optStr(o, "tabId", "browser.toggleDevTools"),
+  }),
   "browser.setBounds": (o) => ({
     kind: "browser.setBounds",
     bounds: reqBounds(o, "bounds", "browser.setBounds"),

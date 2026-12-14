@@ -2,6 +2,7 @@ import {
   ClefOp,
   DagDispatchRequestSchema,
   DagDispatchResponseSchema,
+  DagGateCreateRequestSchema,
   DagGateResolveRequestSchema,
   DagGetRequestSchema,
   DagSnapshotSchema,
@@ -16,7 +17,10 @@ import { runWithErrorToast, type ControllerContext } from "./types";
 
 export type OrchestrationDagHandlers = Pick<
   ParsedIntentRegistry,
-  "orchestration.dagRefresh" | "orchestration.dagDispatch" | "orchestration.gateResolve"
+  | "orchestration.dagRefresh"
+  | "orchestration.dagDispatch"
+  | "orchestration.gateCreate"
+  | "orchestration.gateResolve"
 >;
 
 function upsertDagTaskInSnapshot(
@@ -90,6 +94,7 @@ async function handleDagDispatch(
         dependsOn: [...(intent.dependsOn ?? [])],
         gateId: intent.gateId ?? "",
         allowStaleBase: intent.allowStaleBase,
+        useWorktree: intent.useWorktree,
       },
       resSchema: DagDispatchResponseSchema,
     });
@@ -111,6 +116,38 @@ async function handleDagDispatch(
       }));
     }
     ctx.showToast(`Dispatched task "${res.task?.title || intent.title}"`);
+  });
+}
+
+async function handleGateCreate(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"orchestration.gateCreate">
+): Promise<void> {
+  await runWithErrorToast(ctx, "Failed to create decision gate", async () => {
+    const gate = mapDecisionGate(
+      await ctx.clef.call({
+        op: ClefOp.ORCHESTRATION_GATE_CREATE,
+        reqSchema: DagGateCreateRequestSchema,
+        reqInit: {
+          projectId: intent.projectId,
+          gateId: intent.gateId ?? "",
+          title: intent.title,
+          prompt: intent.prompt ?? "",
+        },
+        resSchema: DecisionGateSchema,
+      })
+    );
+    ctx.store.setState((s) => ({
+      dagByProjectId: {
+        ...s.dagByProjectId,
+        [intent.projectId]: upsertDagGateInSnapshot(
+          s.dagByProjectId[intent.projectId],
+          intent.projectId,
+          gate
+        ),
+      },
+    }));
+    ctx.showToast(`Created decision gate "${gate.title}"`);
   });
 }
 
@@ -154,6 +191,7 @@ export function createOrchestrationDagHandlers(ctx: ControllerContext): Orchestr
   return {
     "orchestration.dagRefresh": (intent) => handleDagRefresh(ctx, intent),
     "orchestration.dagDispatch": (intent) => handleDagDispatch(ctx, intent),
+    "orchestration.gateCreate": (intent) => handleGateCreate(ctx, intent),
     "orchestration.gateResolve": (intent) => handleGateResolve(ctx, intent),
   };
 }

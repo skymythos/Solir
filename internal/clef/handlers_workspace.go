@@ -87,6 +87,10 @@ func (g *Gateway) opProjectCreate(ctx context.Context, conn *peerConn, req *clef
 	}
 	cleanDir := dirs[0]
 	isGit, branch := projects.InspectRepo(ctx, cleanDir)
+	var baseCommit string
+	if isGit {
+		baseCommit = projects.ResolveGitHead(ctx, cleanDir)
+	}
 	id := fmt.Sprintf("proj-%d", time.Now().UTC().UnixNano())
 	name := strings.TrimSpace(in.GetName())
 	if name == "" {
@@ -98,6 +102,8 @@ func (g *Gateway) opProjectCreate(ctx context.Context, conn *peerConn, req *clef
 		Id:               fmt.Sprintf("sess-%d", time.Now().UTC().UnixNano()+1),
 		Title:            name,
 		ProjectId:        id,
+		Branch:           fallbackStr(branch, "main"),
+		BaseCommit:       baseCommit,
 		WorktreeMode:     "direct",
 		SandboxProfileId: "default",
 		ToolId:           coordTool,

@@ -6,25 +6,44 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/klauspost/compress/zstd"
 	bolt "go.etcd.io/bbolt"
+	bolterrors "go.etcd.io/bbolt/errors"
+)
+
+const (
+	maxTitleTokens       = 64
+	maxBlockBodyTokens   = 256
+	maxSessionBodyTokens = 4096
+	maxExtractBodyBytes  = 16 * 1024
+	maxSnippetRunes      = 180
 )
 
 var (
-	bucketSummaries = []byte("summaries")
-	bucketCursors   = []byte("cursors")
-	bucketTerms     = []byte("terms")
+	bucketSummaries  = []byte("summaries")
+	bucketCursors    = []byte("cursors")
+	bucketTerms      = []byte("terms")
+	bucketTitleTerms = []byte("title_terms")
+	bucketBodyTerms  = []byte("body_terms")
 )
 
-// SessionSnapshot stores a periodic checkpoint in sessions/<id>/snapshot.json
-// so long sessions hydrate from checkpoint + tail delta without replaying from seq 0.
+var allDerivedBuckets = [][]byte{
+	bucketSummaries,
+	bucketCursors,
+	bucketTerms,
+	bucketTitleTerms,
+	bucketBodyTerms,
+}
+
 type SessionSnapshot struct {
 	SessionID string          `json:"sessionId"`
 	Epoch     int64           `json:"epoch"`
@@ -33,12 +52,30 @@ type SessionSnapshot struct {
 	CreatedAt time.Time       `json:"createdAt"`
 }
 
-// DerivedIndexPath returns the rebuildable pure-Go bbolt file path.
+type SearchHit struct {
+	Summary SessionSummary
+	Snippet string
+}
+
 func (s *Store) DerivedIndexPath() string {
 	return s.indexPath
 }
 
-// WriteSnapshot atomically writes sessions/<id>/snapshot.json at the current cursor.
+func (s *Store) ensureIndexDBLocked() (*bolt.DB, error) {
+	if s.indexDB != nil {
+		return s.indexDB, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(s.indexPath), 0o700); err != nil {
+		return nil, err
+	}
+	db, err := bolt.Open(s.indexPath, 0o600, &bolt.Options{Timeout: 2 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	s.indexDB = db
+	return db, nil
+}
+
 func (s *Store) WriteSnapshot(sessionID string, state json.RawMessage) (SessionSnapshot, error) {
 	sid, err := parseSessionID(sessionID)
 	if err != nil {
@@ -70,7 +107,6 @@ func (s *Store) WriteSnapshot(sessionID string, state json.RawMessage) (SessionS
 	return snap, nil
 }
 
-// LoadFast loads snapshot.json (if present) and replays ONLY events strictly after snapshot.LastSeq.
 func (s *Store) LoadFast(sessionID string) (*SessionSnapshot, []EventEnvelope, error) {
 	sid, err := parseSessionID(sessionID)
 	if err != nil {
@@ -94,17 +130,17 @@ func (s *Store) LoadFast(sessionID string) (*SessionSnapshot, []EventEnvelope, e
 	return snap, delta, nil
 }
 
-// RebuildDerivedIndex regenerates the entire pure-Go bbolt KV & inverted index from sessions/.
 func (s *Store) RebuildDerivedIndex() error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	db, err := bolt.Open(s.indexPath, 0o600, &bolt.Options{Timeout: 2 * time.Second})
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+
+	db, err := s.ensureIndexDBLocked()
 	if err != nil {
 		return err
 	}
-	defer func() { _ = db.Close() }()
-
 	return db.Update(func(tx *bolt.Tx) error {
 		if err := resetDerivedBuckets(tx); err != nil {
 			return err
@@ -113,17 +149,59 @@ func (s *Store) RebuildDerivedIndex() error {
 			if err := putSummaryTx(tx, sum); err != nil {
 				return err
 			}
+			bodyTokens := s.collectSessionBodyTokensLocked(sum.ID)
+			if err := indexBodyTokensTx(tx, sum.ID, bodyTokens); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 }
 
+func (s *Store) collectSessionBodyTokensLocked(sessionID string) []string {
+	sid := validatedSessionID(sessionID)
+	var allTokens []string
+	seen := make(map[string]struct{})
+	appendEvents := func(evs []EventEnvelope) {
+		for _, ev := range evs {
+			for _, tok := range extractEventBodyTokens(ev) {
+				if len(allTokens) >= maxSessionBodyTokens {
+					return
+				}
+				if _, exists := seen[tok]; exists {
+					continue
+				}
+				seen[tok] = struct{}{}
+				allTokens = append(allTokens, tok)
+			}
+		}
+	}
+	if archived, err := s.readArchivedShardsLocked(sid, 0); err == nil {
+		appendEvents(archived)
+	}
+	shards, err := listShardFiles(filepath.Join(s.rootDir, sessionID))
+	if err != nil {
+		return allTokens
+	}
+	for _, shard := range shards {
+		if len(allTokens) >= maxSessionBodyTokens {
+			break
+		}
+		if evs, readErr := readShardFile(shard); readErr == nil {
+			appendEvents(evs)
+		}
+	}
+	return allTokens
+}
+
 func (s *Store) syncSingleSummaryToBboltLocked(sum *SessionSummary) error {
-	db, err := bolt.Open(s.indexPath, 0o600, &bolt.Options{Timeout: 2 * time.Second})
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+
+	db, err := s.ensureIndexDBLocked()
 	if err != nil {
 		return err
 	}
-	defer func() { _ = db.Close() }()
 	return db.Update(func(tx *bolt.Tx) error {
 		if err := ensureDerivedBuckets(tx); err != nil {
 			return err
@@ -132,17 +210,39 @@ func (s *Store) syncSingleSummaryToBboltLocked(sum *SessionSummary) error {
 	})
 }
 
-// SearchSessions queries the pure-Go bbolt derived inverted index (instant sidebar filtering).
+func (s *Store) syncEventToBboltLocked(sum *SessionSummary, env EventEnvelope) error {
+	bodyTokens := extractEventBodyTokens(env)
+
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+
+	db, err := s.ensureIndexDBLocked()
+	if err != nil {
+		return err
+	}
+	return db.Update(func(tx *bolt.Tx) error {
+		if err := ensureDerivedBuckets(tx); err != nil {
+			return err
+		}
+		if err := putSummaryTx(tx, sum); err != nil {
+			return err
+		}
+		return indexBodyTokensTx(tx, sum.ID, bodyTokens)
+	})
+}
+
 func (s *Store) SearchSessions(query string) ([]SessionSummary, error) {
 	tokens := tokenize(query)
 	if len(tokens) == 0 {
 		return s.ListSummaries(), nil
 	}
-	db, err := bolt.Open(s.indexPath, 0o600, &bolt.Options{ReadOnly: true, Timeout: 2 * time.Second})
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+
+	db, err := s.ensureIndexDBLocked()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = db.Close() }()
 
 	var matched []SessionSummary
 	err = db.View(func(tx *bolt.Tx) error {
@@ -151,8 +251,7 @@ func (s *Store) SearchSessions(query string) ([]SessionSummary, error) {
 		if sumBucket == nil || termBucket == nil {
 			return nil
 		}
-		ids := intersectTokenIDs(termBucket, tokens)
-		for _, id := range ids {
+		for _, id := range intersectTokenIDs(termBucket, tokens) {
 			raw := sumBucket.Get([]byte(id))
 			if len(raw) == 0 {
 				continue
@@ -167,12 +266,81 @@ func (s *Store) SearchSessions(query string) ([]SessionSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(matched, func(i, j int) bool { return matched[i].UpdatedAt.After(matched[j].UpdatedAt) })
+	sort.Slice(matched, func(i, j int) bool {
+		if matched[i].UpdatedAt.Equal(matched[j].UpdatedAt) {
+			return matched[i].ID < matched[j].ID
+		}
+		return matched[i].UpdatedAt.After(matched[j].UpdatedAt)
+	})
 	return matched, nil
 }
 
-// ArchiveColdSessions compresses inactive JSONL shards older than `olderThan` (default 7 days)
-// into `<home>/archive/<sessionId>/events.NNNN.jsonl.zst` using pure-Go Zstd.
+func (s *Store) SearchSessionsWithSnippets(query string, limit int) ([]SearchHit, error) {
+	summaries, err := s.SearchSessions(query)
+	if err != nil {
+		return nil, err
+	}
+	if limit > 0 && len(summaries) > limit {
+		summaries = summaries[:limit]
+	}
+	tokens := tokenize(query)
+	hits := make([]SearchHit, 0, len(summaries))
+	for _, sum := range summaries {
+		snippet := s.findSessionSnippet(sum, tokens)
+		hits = append(hits, SearchHit{
+			Summary: sum,
+			Snippet: snippet,
+		})
+	}
+	return hits, nil
+}
+
+func (s *Store) findSessionSnippet(sum SessionSummary, tokens []string) string {
+	if len(tokens) == 0 {
+		return sum.Title
+	}
+	events, err := s.Replay(sum.ID, 0)
+	if err != nil {
+		return sum.Title
+	}
+	for _, ev := range slices.Backward(events) {
+		text := extractEnvelopeSearchText(ev)
+		if text == "" {
+			continue
+		}
+		if snippet, ok := extractMatchingSnippet(text, tokens); ok {
+			return snippet
+		}
+	}
+	return sum.Title
+}
+
+func extractMatchingSnippet(text string, tokens []string) (string, bool) {
+	lower := strings.ToLower(text)
+	matchIdx := -1
+	for _, tok := range tokens {
+		if idx := strings.Index(lower, tok); idx >= 0 && (matchIdx < 0 || idx < matchIdx) {
+			matchIdx = idx
+		}
+	}
+	if matchIdx < 0 {
+		return "", false
+	}
+	start := max(matchIdx-40, 0)
+	for start > 0 && !utf8.RuneStart(text[start]) {
+		start--
+	}
+	sliced := strings.TrimSpace(text[start:])
+	runes := []rune(sliced)
+	if len(runes) > maxSnippetRunes {
+		sliced = string(runes[:maxSnippetRunes]) + "..."
+	}
+	if start > 0 {
+		sliced = "..." + sliced
+	}
+	return strings.Join(strings.Fields(sliced), " "), true
+}
+
 func (s *Store) ArchiveColdSessions(olderThan time.Duration) ([]string, error) {
 	if olderThan <= 0 {
 		olderThan = 7 * 24 * time.Hour
@@ -205,7 +373,7 @@ func (s *Store) archiveSessionLocked(id string, sum *SessionSummary) (bool, erro
 		return false, nil
 	}
 	destDir := filepath.Join(s.archiveDir, id)
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
+	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return false, err
 	}
 	for _, shard := range shards {
@@ -221,7 +389,9 @@ func (s *Store) archiveSessionLocked(id string, sum *SessionSummary) (bool, erro
 	if err := writeAtomicJSON(filepath.Join(sessionDir, "summary.json"), sum); err != nil {
 		return false, err
 	}
-	_ = s.syncSingleSummaryToBboltLocked(sum)
+	if idxErr := s.syncSingleSummaryToBboltLocked(sum); idxErr != nil {
+		slog.Warn("sync archived summary to derived index failed", "sessionId", id, "err", idxErr)
+	}
 	return true, nil
 }
 
@@ -269,28 +439,55 @@ func compressFileZstd(srcPath, dstPath string) error {
 	defer func() { _ = src.Close() }()
 
 	tmpPath := dstPath + ".tmp"
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := writeCompressedZstdTemp(src, tmpPath); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		return err
+	}
+	committed = true
+	return nil
+}
+
+func writeCompressedZstdTemp(src io.Reader, tmpPath string) error {
 	dst, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
+	dstClosed := false
+	defer func() {
+		if !dstClosed {
+			_ = dst.Close()
+		}
+	}()
+
 	enc, err := zstd.NewWriter(dst)
 	if err != nil {
-		_ = dst.Close()
 		return err
 	}
+	encClosed := false
+	defer func() {
+		if !encClosed {
+			_ = enc.Close()
+		}
+	}()
+
 	if _, err := io.Copy(enc, src); err != nil {
-		_ = enc.Close()
-		_ = dst.Close()
 		return err
 	}
+	encClosed = true
 	if err := enc.Close(); err != nil {
-		_ = dst.Close()
 		return err
 	}
-	if err := dst.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpPath, dstPath)
+	dstClosed = true
+	return dst.Close()
 }
 
 func readZstdShardFile(path string) ([]EventEnvelope, error) {
@@ -322,8 +519,10 @@ func readZstdShardFile(path string) ([]EventEnvelope, error) {
 }
 
 func resetDerivedBuckets(tx *bolt.Tx) error {
-	for _, b := range [][]byte{bucketSummaries, bucketCursors, bucketTerms} {
-		_ = tx.DeleteBucket(b)
+	for _, b := range allDerivedBuckets {
+		if err := tx.DeleteBucket(b); err != nil && !errors.Is(err, bolterrors.ErrBucketNotFound) {
+			return err
+		}
 		if _, err := tx.CreateBucket(b); err != nil {
 			return err
 		}
@@ -332,7 +531,7 @@ func resetDerivedBuckets(tx *bolt.Tx) error {
 }
 
 func ensureDerivedBuckets(tx *bolt.Tx) error {
-	for _, b := range [][]byte{bucketSummaries, bucketCursors, bucketTerms} {
+	for _, b := range allDerivedBuckets {
 		if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 			return err
 		}
@@ -352,48 +551,179 @@ func putSummaryTx(tx *bolt.Tx, sum *SessionSummary) error {
 	if err := tx.Bucket(bucketCursors).Put([]byte(sum.ID), []byte(cursor)); err != nil {
 		return err
 	}
+	return syncTitleTermsTx(tx, sum)
+}
+
+func syncTitleTermsTx(tx *bolt.Tx, sum *SessionSummary) error {
 	termBucket := tx.Bucket(bucketTerms)
-	for _, tok := range tokenize(sum.Title + " " + sum.CLI + " " + sum.ID) {
+	titleBucket := tx.Bucket(bucketTitleTerms)
+	bodyBucket := tx.Bucket(bucketBodyTerms)
+
+	newTitleTokens := tokenizeLimited(sum.Title+" "+sum.CLI+" "+sum.ID, maxTitleTokens)
+	oldTitleTokens := readStringSlice(titleBucket, sum.ID)
+	bodySet := sliceToSet(readStringSlice(bodyBucket, sum.ID))
+	newSet := sliceToSet(newTitleTokens)
+
+	for _, oldTok := range oldTitleTokens {
+		if _, keepInTitle := newSet[oldTok]; keepInTitle {
+			continue
+		}
+		if _, keepInBody := bodySet[oldTok]; keepInBody {
+			continue
+		}
+		if err := removePosting(termBucket, oldTok, sum.ID); err != nil {
+			return err
+		}
+	}
+	for _, tok := range newTitleTokens {
 		if err := addPosting(termBucket, tok, sum.ID); err != nil {
 			return err
 		}
 	}
-	return nil
+	return writeStringSlice(titleBucket, sum.ID, newTitleTokens)
+}
+
+func indexBodyTokensTx(tx *bolt.Tx, sessionID string, incoming []string) error {
+	if len(incoming) == 0 {
+		return nil
+	}
+	termBucket := tx.Bucket(bucketTerms)
+	bodyBucket := tx.Bucket(bucketBodyTerms)
+	existing := readStringSlice(bodyBucket, sessionID)
+	if len(existing) >= maxSessionBodyTokens {
+		return nil
+	}
+	existingSet := sliceToSet(existing)
+	added := make([]string, 0, len(incoming))
+	for _, tok := range incoming {
+		if len(existing)+len(added) >= maxSessionBodyTokens {
+			break
+		}
+		if _, exists := existingSet[tok]; exists {
+			continue
+		}
+		existingSet[tok] = struct{}{}
+		added = append(added, tok)
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	for _, tok := range added {
+		if err := addPosting(termBucket, tok, sessionID); err != nil {
+			return err
+		}
+	}
+	return writeStringSlice(bodyBucket, sessionID, append(existing, added...))
+}
+
+func extractEventBodyTokens(ev EventEnvelope) []string {
+	text := extractEnvelopeSearchText(ev)
+	if text == "" {
+		return nil
+	}
+	return tokenizeLimited(text, maxBlockBodyTokens)
+}
+
+func extractEnvelopeSearchText(ev EventEnvelope) string {
+	if len(ev.Payload) == 0 {
+		return ""
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(ev.Payload, &payload); err != nil {
+		return ""
+	}
+	if offloaded, _ := payload["offloaded"].(bool); offloaded {
+		return ""
+	}
+	var parts []string
+	for _, key := range []string{"title", "content", "text", "command", "filePath"} {
+		val, ok := payload[key].(string)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(val)
+		if trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	joined := strings.Join(parts, " ")
+	if len(joined) > maxExtractBodyBytes {
+		return joined[:maxExtractBodyBytes]
+	}
+	return joined
+}
+
+func readStringSlice(b *bolt.Bucket, key string) []string {
+	if b == nil {
+		return nil
+	}
+	raw := b.Get([]byte(key))
+	if len(raw) == 0 {
+		return nil
+	}
+	var items []string
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil
+	}
+	return items
+}
+
+func writeStringSlice(b *bolt.Bucket, key string, items []string) error {
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	return b.Put([]byte(key), raw)
+}
+
+func sliceToSet(items []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(items))
+	for _, it := range items {
+		set[it] = struct{}{}
+	}
+	return set
 }
 
 func addPosting(b *bolt.Bucket, token, sessionID string) error {
-	var ids []string
-	if raw := b.Get([]byte(token)); len(raw) > 0 {
-		_ = json.Unmarshal(raw, &ids)
-	}
+	ids := readStringSlice(b, token)
 	if slices.Contains(ids, sessionID) {
 		return nil
 	}
 	ids = append(ids, sessionID)
-	raw, _ := json.Marshal(ids)
-	return b.Put([]byte(token), raw)
+	return writeStringSlice(b, token, ids)
+}
+
+func removePosting(b *bolt.Bucket, token, sessionID string) error {
+	ids := readStringSlice(b, token)
+	if len(ids) == 0 {
+		return nil
+	}
+	next := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != sessionID {
+			next = append(next, id)
+		}
+	}
+	if len(next) == 0 {
+		return b.Delete([]byte(token))
+	}
+	return writeStringSlice(b, token, next)
 }
 
 func intersectTokenIDs(termBucket *bolt.Bucket, tokens []string) []string {
 	var current map[string]struct{}
 	for _, tok := range tokens {
-		raw := termBucket.Get([]byte(tok))
-		if len(raw) == 0 {
+		ids := readStringSlice(termBucket, tok)
+		if len(ids) == 0 {
 			return nil
 		}
-		var ids []string
-		if json.Unmarshal(raw, &ids) != nil {
+		current = intersectIDSet(current, ids)
+		if len(current) == 0 {
 			return nil
 		}
-		next := make(map[string]struct{}, len(ids))
-		for _, id := range ids {
-			if current == nil {
-				next[id] = struct{}{}
-			} else if _, ok := current[id]; ok {
-				next[id] = struct{}{}
-			}
-		}
-		current = next
 	}
 	out := make([]string, 0, len(current))
 	for id := range current {
@@ -402,7 +732,25 @@ func intersectTokenIDs(termBucket *bolt.Bucket, tokens []string) []string {
 	return out
 }
 
+func intersectIDSet(current map[string]struct{}, ids []string) map[string]struct{} {
+	next := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if current == nil {
+			next[id] = struct{}{}
+			continue
+		}
+		if _, ok := current[id]; ok {
+			next[id] = struct{}{}
+		}
+	}
+	return next
+}
+
 func tokenize(text string) []string {
+	return tokenizeLimited(text, 0)
+}
+
+func tokenizeLimited(text string, maxTokens int) []string {
 	fields := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
 		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r < 0x4e00
 	})
@@ -412,15 +760,18 @@ func tokenize(text string) []string {
 		if len(f) == 0 {
 			continue
 		}
-		if _, ok := seen[f]; !ok {
-			seen[f] = struct{}{}
-			out = append(out, f)
+		if _, ok := seen[f]; ok {
+			continue
+		}
+		seen[f] = struct{}{}
+		out = append(out, f)
+		if maxTokens > 0 && len(out) >= maxTokens {
+			break
 		}
 	}
 	return out
 }
 
-// SetSessionArchived persists manual archive/restore state on a session summary and bbolt index.
 func (s *Store) SetSessionArchived(sessionID string, archived bool) (SessionSummary, error) {
 	sessionID = sanitizeID(sessionID)
 	if sessionID == "" {
@@ -438,17 +789,18 @@ func (s *Store) SetSessionArchived(sessionID string, archived bool) (SessionSumm
 	sum.UpdatedAt = time.Now().UTC()
 
 	sessionDir := filepath.Join(s.rootDir, sessionID)
-	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
 		return SessionSummary{}, err
 	}
 	if err := writeAtomicJSON(filepath.Join(sessionDir, "summary.json"), sum); err != nil {
 		return SessionSummary{}, err
 	}
-	_ = s.syncSingleSummaryToBboltLocked(sum)
+	if idxErr := s.syncSingleSummaryToBboltLocked(sum); idxErr != nil {
+		slog.Warn("sync archive toggle to derived index failed", "sessionId", sessionID, "err", idxErr)
+	}
 	return *sum, nil
 }
 
-// DeleteSession permanently deletes a session's shards, cold archive, and derived index entry.
 func (s *Store) DeleteSession(sessionID string) error {
 	sessionID = sanitizeID(sessionID)
 	if sessionID == "" {
@@ -468,8 +820,7 @@ func (s *Store) DeleteSession(sessionID string) error {
 	if err := os.RemoveAll(archDir); err != nil {
 		return err
 	}
-	_ = s.RebuildDerivedIndex()
-	return nil
+	return s.RebuildDerivedIndex()
 }
 
 func sanitizeUniqueSessionIDs(sessionIDs []string) []string {

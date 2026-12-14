@@ -7,6 +7,7 @@ import type {
   PendingUserInputPrompt,
   PlanGoalSnapshot,
   QueuedMessageItem,
+  SessionSearchHitSummary,
   SessionSummary,
   SubagentActivityItem,
   TrustLedgerItem,
@@ -26,6 +27,9 @@ export interface StaveOrchestrationState {
   readonly auditReceipts: readonly AuditReceiptItem[];
   readonly reviewNotesByProjectId: Readonly<Record<string, readonly InlineDiffReviewNote[]>>;
   readonly worktreeRecoveryNotice: WorktreeRecoveryNotice | null;
+  readonly sessionSearchQuery: string;
+  readonly sessionSearchHits: readonly SessionSearchHitSummary[];
+  readonly sessionSearchBusy: boolean;
 }
 
 export const INITIAL_ORCHESTRATION_STATE: StaveOrchestrationState = {
@@ -45,6 +49,9 @@ export const INITIAL_ORCHESTRATION_STATE: StaveOrchestrationState = {
   auditReceipts: [],
   reviewNotesByProjectId: {},
   worktreeRecoveryNotice: null,
+  sessionSearchQuery: "",
+  sessionSearchHits: [],
+  sessionSearchBusy: false,
 };
 
 export function clearUnreadEntry(

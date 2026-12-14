@@ -110,6 +110,11 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
     upToSeq: optNum(o, "upToSeq", "session.forkAtTurn"),
     worktreeMode: optOneOf(o, "worktreeMode", FORK_WORKTREE_MODES),
   }),
+  "session.search": (o) => ({
+    kind: "session.search",
+    query: reqStr(o, "query", "session.search"),
+    limit: optNum(o, "limit", "session.search"),
+  }),
   "orchestration.dagRefresh": (o) => ({
     kind: "orchestration.dagRefresh",
     projectId: reqStr(o, "projectId", "orchestration.dagRefresh"),
@@ -124,6 +129,14 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
     dependsOn: optStrArray(o, "dependsOn", "orchestration.dagDispatch"),
     gateId: optStr(o, "gateId", "orchestration.dagDispatch"),
     allowStaleBase: optBool(o, "allowStaleBase", "orchestration.dagDispatch"),
+    useWorktree: optBool(o, "useWorktree", "orchestration.dagDispatch"),
+  }),
+  "orchestration.gateCreate": (o) => ({
+    kind: "orchestration.gateCreate",
+    projectId: reqStr(o, "projectId", "orchestration.gateCreate"),
+    gateId: optStr(o, "gateId", "orchestration.gateCreate"),
+    title: reqStr(o, "title", "orchestration.gateCreate"),
+    prompt: optStr(o, "prompt", "orchestration.gateCreate"),
   }),
   "orchestration.gateResolve": (o) => ({
     kind: "orchestration.gateResolve",

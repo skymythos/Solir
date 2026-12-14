@@ -106,6 +106,7 @@ const BROWSER_PARSERS: Record<string, (raw: Record<string, unknown>) => BrowserB
     url: requireNonEmptyString(raw, "url"),
     mode: parseBrowserMode(raw.mode),
     bounds: parseOptionalBounds(raw.bounds),
+    actor: parseBrowserActor(raw.actor),
     allowedHosts: parseStringArray(raw.allowedHosts),
   }),
   activateTab: (raw) => ({
@@ -124,6 +125,16 @@ const BROWSER_PARSERS: Record<string, (raw: Record<string, unknown>) => BrowserB
   goBack: (raw) => ({ op: "goBack", tabId: requireNonEmptyString(raw, "tabId") }),
   goForward: (raw) => ({ op: "goForward", tabId: requireNonEmptyString(raw, "tabId") }),
   reload: (raw) => ({ op: "reload", tabId: requireNonEmptyString(raw, "tabId") }),
+  toggleDevTools: (raw) => ({ op: "toggleDevTools", tabId: requireNonEmptyString(raw, "tabId") }),
+  showAgentCursorOverlay: (raw) => ({
+    op: "showAgentCursorOverlay",
+    tabId: requireNonEmptyString(raw, "tabId"),
+    statusText: requireNonEmptyString(raw, "statusText"),
+  }),
+  hideAgentCursorOverlay: (raw) => ({
+    op: "hideAgentCursorOverlay",
+    tabId: requireNonEmptyString(raw, "tabId"),
+  }),
   setBounds: (raw) => ({ op: "setBounds", bounds: parseBounds(raw.bounds) }),
   setModalVisible: (raw) => ({
     op: "setModalVisible",

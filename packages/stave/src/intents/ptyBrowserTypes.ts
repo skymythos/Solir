@@ -52,6 +52,7 @@ export type BrowserAppIntent =
   | ({ readonly kind: "browser.goBack"; readonly tabId?: string } & JsonObject)
   | ({ readonly kind: "browser.goForward"; readonly tabId?: string } & JsonObject)
   | ({ readonly kind: "browser.reload"; readonly tabId?: string } & JsonObject)
+  | ({ readonly kind: "browser.toggleDevTools"; readonly tabId?: string } & JsonObject)
   | ({ readonly kind: "browser.setBounds"; readonly bounds: BrowserBoundsRect } & JsonObject)
   | ({ readonly kind: "browser.setModalVisible"; readonly visible: boolean } & JsonObject)
   | ({
