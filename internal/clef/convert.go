@@ -71,6 +71,17 @@ func toolListToPB(res tools.ListResult) *clefpb.ListToolsResponse {
 				Available: m.Available,
 			})
 		}
+		candidates := make([]*clefpb.ToolRuntimeCandidate, 0, len(entry.Candidates))
+		for _, c := range entry.Candidates {
+			candidates = append(candidates, &clefpb.ToolRuntimeCandidate{
+				Source:         toolSourceToPB(c.Source),
+				OriginLabel:    c.OriginLabel,
+				BinaryPath:     c.BinaryPath,
+				Version:        c.Version,
+				CapabilityTier: c.CapabilityTier,
+				Runnable:       c.Runnable,
+			})
+		}
 		out = append(out, &clefpb.ToolEntry{
 			Id:             entry.ID,
 			Name:           entry.Name,
@@ -82,6 +93,9 @@ func toolListToPB(res tools.ListResult) *clefpb.ListToolsResponse {
 			Authenticated:  entry.Authenticated,
 			LoginHint:      entry.LoginHint,
 			InstallMethods: methods,
+			RuntimeOrigin:  entry.RuntimeOrigin,
+			CapabilityTier: entry.CapabilityTier,
+			Candidates:     candidates,
 		})
 	}
 	return &clefpb.ListToolsResponse{
@@ -146,6 +160,10 @@ func toolSourceToPB(src tools.ToolSource) clefpb.ToolSource {
 		return clefpb.ToolSource_TOOL_SOURCE_HOST
 	case tools.SourceCustomPath:
 		return clefpb.ToolSource_TOOL_SOURCE_CUSTOM_PATH
+	case tools.SourceDesktopApp:
+		return clefpb.ToolSource_TOOL_SOURCE_DESKTOP_APP
+	case tools.SourceDesktopBridge:
+		return clefpb.ToolSource_TOOL_SOURCE_DESKTOP_BRIDGE
 	default:
 		return clefpb.ToolSource_TOOL_SOURCE_NONE
 	}

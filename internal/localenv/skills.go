@@ -37,12 +37,14 @@ func ScanSkills(homeDir string, grant sandbox.DiscoveryGrant) []LocalSkill {
 	}{
 		{rel: ".agents/skills", abs: filepath.Join(cleanHome, ".agents", "skills")},
 		{rel: ".claude/skills", abs: filepath.Join(cleanHome, ".claude", "skills")},
+		{rel: ".gemini/config/skills", abs: filepath.Join(cleanHome, ".gemini", "config", "skills")},
 	}
 
 	byName := map[string]*LocalSkill{}
 	for _, root := range roots {
 		scanSkillsRoot(root.rel, root.abs, byName)
 	}
+	scanAntigravityPluginSkills(cleanHome, byName)
 
 	out := make([]LocalSkill, 0, len(byName))
 	for _, item := range byName {
@@ -90,13 +92,36 @@ func scanSkillsRoot(rel, abs string, byName map[string]*LocalSkill) {
 	}
 }
 
+func scanAntigravityPluginSkills(homeDir string, byName map[string]*LocalSkill) {
+	pluginsDir := filepath.Join(homeDir, ".gemini", "config", "plugins")
+	entries, err := os.ReadDir(pluginsDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		rel := filepath.Join(".gemini/config/plugins", entry.Name(), "skills")
+		abs := filepath.Join(pluginsDir, entry.Name(), "skills")
+		scanSkillsRoot(rel, abs, byName)
+	}
+}
+
 func assignSkillSource(item *LocalSkill) {
 	hasClaude := slices.Contains(item.Dirs, ".claude/skills")
 	hasAgents := slices.Contains(item.Dirs, ".agents/skills")
+	hasAntigravity := hasAntigravitySkillDir(item.Dirs)
 	switch {
+	case hasAgents && hasClaude && hasAntigravity:
+		item.Source = "~/.agents/skills + ~/.claude/skills + ~/.gemini/config"
+		item.CLISync = []string{"claude", "codex", "agy", "qwen"}
 	case hasClaude && hasAgents:
 		item.Source = "~/.agents/skills + ~/.claude/skills"
 		item.CLISync = []string{"claude", "codex", "agy", "qwen"}
+	case hasAntigravity && !hasAgents && !hasClaude:
+		item.Source = "~/.gemini/config/skills/" + item.Name
+		item.CLISync = []string{"agy", "gemini"}
 	case hasClaude:
 		item.Source = "~/.claude/skills/" + item.Name
 		item.CLISync = []string{"claude"}
@@ -104,6 +129,15 @@ func assignSkillSource(item *LocalSkill) {
 		item.Source = "~/.agents/skills/" + item.Name
 		item.CLISync = []string{"claude", "codex", "agy", "qwen"}
 	}
+}
+
+func hasAntigravitySkillDir(dirs []string) bool {
+	for _, d := range dirs {
+		if strings.HasPrefix(d, ".gemini/config/") {
+			return true
+		}
+	}
+	return false
 }
 
 func parseSkillFrontmatter(fallbackName, raw string) (string, string) {

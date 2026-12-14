@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -69,12 +70,26 @@ func (m *Manager) Install(
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(layout.BinDir(), 0o700); err != nil {
+		return fmt.Errorf("create sandbox bin dir: %w", err)
+	}
+	snap := m.policy.Snapshot()
+	profileHome := layout.ProfileHome(snap.ActiveProfileID)
+	if err := os.MkdirAll(profileHome, 0o700); err != nil {
+		return fmt.Errorf("create sandbox profile home: %w", err)
+	}
+
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-lc", method.Command)
-	cmd.Env = append(cmd.Environ(),
+	env := append([]string(nil), cmd.Environ()...)
+	if method.Kind == MethodOfficialBinary && strings.EqualFold(strings.TrimSpace(toolID), "agy") {
+		env = replaceEnvVar(env, "HOME", profileHome)
+	}
+	env = append(env,
 		"AI_AGENT=solir",
 		"SOLIR_SANDBOX_BIN="+layout.BinDir(),
 		"NPM_CONFIG_PREFIX="+filepath.Dir(layout.BinDir()),
 	)
+	cmd.Env = env
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -92,4 +107,24 @@ func (m *Manager) Install(
 		}
 	}
 	return cmd.Wait()
+}
+
+func replaceEnvVar(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	replaced := false
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			if !replaced {
+				out = append(out, prefix+value)
+				replaced = true
+			}
+			continue
+		}
+		out = append(out, entry)
+	}
+	if !replaced {
+		out = append(out, prefix+value)
+	}
+	return out
 }
