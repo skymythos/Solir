@@ -77,6 +77,8 @@ const PLUGIN_PANEL_SLOT_MAP: Readonly<Record<string, PluginPanelSlotName>> = {
 const IMPORT_SOURCE_MAP: Readonly<Record<string, ConfigImportSourceName>> = {
   claude: "claude",
   codex: "codex",
+  antigravity: "antigravity",
+  desktop: "desktop",
 };
 
 const IMPORT_CATEGORY_MAP: Readonly<Record<string, ConfigImportCategoryName>> = {

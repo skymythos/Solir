@@ -418,7 +418,7 @@ describe("Stage C signed plugin marketplace and config importer", () => {
     const previewReq = sentRequests.find((r) => r.op === ClefOp.CONFIG_IMPORT_PREVIEW);
     expect(previewReq).toBeTruthy();
     const decodedPreview = fromBinary(ConfigImportPreviewRequestSchema, previewReq!.payload);
-    expect(decodedPreview.sources).toEqual(["claude", "codex"]);
+    expect(decodedPreview.sources).toEqual(["claude", "codex", "antigravity", "desktop"]);
 
     expect(view.getByText("Requires Approval")).toBeTruthy();
     expect(view.getByText("agents_md")).toBeTruthy();

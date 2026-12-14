@@ -12,6 +12,8 @@ import {
 const CONFIG_IMPORT_SOURCES: ReadonlySet<string> = new Set<ConfigImportSourceName>([
   "claude",
   "codex",
+  "antigravity",
+  "desktop",
 ]);
 
 export type ExtensibilityIntentKind = ExtensibilityAppIntent["kind"];

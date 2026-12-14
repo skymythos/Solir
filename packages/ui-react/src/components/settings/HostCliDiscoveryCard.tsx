@@ -1,115 +1,47 @@
 import { useState } from "react";
-import { Check, Copy, Download, RefreshCw, Terminal, UserPlus } from "lucide-react";
-import type { SandboxState, ToolEntrySummary } from "@solir/protocol";
+import { RefreshCw, Terminal, UserPlus } from "lucide-react";
+import type { ToolEntrySummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { CliBrandIcon } from "../CliBrandIcon";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/primitives";
+import {
+  IMPORTABLE_AUTH_TOOLS,
+  RuntimeSourceSwitcher,
+  SandboxOtherAccountBox,
+  ToolImportAction,
+  ToolInstallAction,
+  collectSwitchableCandidates,
+  pickPreferredInstallMethod,
+  resolveActiveOriginBadge,
+  resolveActiveProfileHome,
+} from "./HostCliDiscoveryParts";
 
-const IMPORTABLE_AUTH_TOOLS: ReadonlySet<string> = new Set([
-  "claude",
-  "codex",
-  "agy",
-  "gemini",
-  "qwen",
-]);
-
-function resolveActiveProfileHome(sandbox: SandboxState | null): {
-  profileId: string;
-  profileHome: string;
-} {
-  const profileId = sandbox?.activeProfileId || "default";
-  const matched = sandbox?.profiles.find((p) => p.id === profileId);
-  if (matched?.homePath) {
-    return { profileId, profileHome: matched.homePath };
-  }
-  if (sandbox?.rootPath) {
-    return {
-      profileId,
-      profileHome: `${sandbox.rootPath}/profiles/${profileId}/home`,
-    };
-  }
-  return { profileId, profileHome: "" };
-}
-
-function buildIsolatedLoginCommand(profileHome: string, loginHint: string): string {
-  if (!profileHome) {
-    return loginHint;
-  }
-  return `HOME="${profileHome}" ${loginHint}`;
-}
-
-function SandboxOtherAccountBox({
-  loginHint,
-  profileHome,
-}: {
-  readonly loginHint: string;
-  readonly profileHome: string;
-}) {
+function ToolStatusBadge({ tool }: { readonly tool: ToolEntrySummary }) {
   const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const cmd = buildIsolatedLoginCommand(profileHome, loginHint);
 
-  const handleCopy = async () => {
-    await navigator.clipboard?.writeText(cmd);
-    setCopied(true);
-  };
-
+  if (tool.installed) {
+    return (
+      <span className="rounded border border-[var(--ok)]/30 bg-[var(--ok)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ok)]">
+        {t("settings.hostCliDetected")}
+      </span>
+    );
+  }
+  if (tool.source === "desktop_bridge") {
+    return (
+      <span
+        data-testid={`solir-tool-bridge-badge-${tool.id}`}
+        className="rounded border border-[var(--warn)]/35 bg-[var(--warn)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--warn)]"
+      >
+        {t("settings.hostCliDesktopBridgeBadge")}
+      </span>
+    );
+  }
   return (
-    <div className="mt-2 space-y-1.5 rounded-md border border-border/70 bg-background/70 p-2">
-      <p className="text-[11px] text-muted-foreground">{t("settings.hostCliOtherAccountHint")}</p>
-      <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded border border-border/60 bg-secondary/50 px-2 py-1 font-mono text-[11px] text-foreground">
-          {cmd}
-        </code>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-7 shrink-0 px-2 text-[11px]"
-          onClick={() => void handleCopy()}
-        >
-          {copied ? <Check className="mr-1 size-3" /> : <Copy className="mr-1 size-3" />}
-          {copied ? t("settings.hostCliCopied") : t("settings.hostCliCopyCmd")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function ToolImportAction({
-  toolId,
-  profileId,
-}: {
-  readonly toolId: string;
-  readonly profileId: string;
-}) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const [importing, setImporting] = useState(false);
-
-  const handleImport = async () => {
-    setImporting(true);
-    try {
-      await dispatch({ kind: "sandbox.importAuth", toolId, profileId });
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      className="h-6 px-2 text-[11px]"
-      disabled={importing}
-      onClick={() => void handleImport()}
-    >
-      <Download className="mr-1 size-3" />
-      {importing ? t("settings.hostCliImporting") : t("settings.hostCliImportButton")}
-    </Button>
+    <span className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+      {t("settings.hostCliMissing")}
+    </span>
   );
 }
 
@@ -123,27 +55,29 @@ function ToolStatusRowActions({
   readonly onToggleOther: () => void;
 }) {
   const { t } = useI18n();
-  const canImport = tool.installed && IMPORTABLE_AUTH_TOOLS.has(tool.id);
+  const canImport =
+    (tool.installed || tool.source === "desktop_bridge") && IMPORTABLE_AUTH_TOOLS.has(tool.id);
   const canLoginOther = tool.installed && Boolean(tool.loginHint);
+  const installMethod = pickPreferredInstallMethod(tool);
+  const showInstall = !tool.installed && Boolean(installMethod);
 
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-      {tool.authenticated ? (
+      {tool.authenticated && (
         <span className="rounded border border-[var(--ok)]/30 bg-[var(--ok)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ok)]">
           {t("settings.hostCliAuthed")}
         </span>
-      ) : null}
-      <span
-        className={
-          tool.installed
-            ? "rounded border border-[var(--ok)]/30 bg-[var(--ok)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ok)]"
-            : "rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground"
-        }
-      >
-        {tool.installed ? t("settings.hostCliDetected") : t("settings.hostCliMissing")}
-      </span>
-      {canImport ? <ToolImportAction toolId={tool.id} profileId={profileId} /> : null}
-      {canLoginOther ? (
+      )}
+      <ToolStatusBadge tool={tool} />
+      {showInstall && installMethod && (
+        <ToolInstallAction
+          tool={tool}
+          method={installMethod}
+          emphasized={tool.source === "desktop_bridge"}
+        />
+      )}
+      {canImport && <ToolImportAction toolId={tool.id} profileId={profileId} />}
+      {canLoginOther && (
         <Button
           type="button"
           variant="ghost"
@@ -154,7 +88,7 @@ function ToolStatusRowActions({
           <UserPlus className="mr-1 size-3" />
           {t("settings.hostCliOtherAccountButton")}
         </Button>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -168,22 +102,36 @@ function ToolStatusRow({
   readonly profileId: string;
   readonly profileHome: string;
 }) {
+  const { t } = useI18n();
   const [showOtherAccount, setShowOtherAccount] = useState(false);
+  const originBadge = resolveActiveOriginBadge(tool);
+  const switchable = collectSwitchableCandidates(tool);
 
   return (
-    <div className="rounded-lg border border-border/70 bg-secondary/40 px-2.5 py-2 text-xs">
+    <div
+      data-testid={`solir-tool-row-${tool.id}`}
+      className="rounded-lg border border-border/70 bg-secondary/40 px-2.5 py-2 text-xs"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <CliBrandIcon cliId={tool.id} className="size-3.5 shrink-0" />
           <span className="font-medium text-foreground">{tool.name}</span>
-          {tool.binaryPath ? (
+          {originBadge && (
             <span
-              className="hidden truncate font-mono text-[11px] text-muted-foreground sm:inline"
+              data-testid={`solir-tool-origin-${tool.id}`}
+              className="rounded border border-border/70 bg-background/80 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+            >
+              {originBadge}
+            </span>
+          )}
+          {tool.binaryPath && (
+            <span
+              className="hidden max-w-[240px] truncate font-mono text-[11px] text-muted-foreground/80 md:inline"
               title={tool.binaryPath}
             >
               {tool.binaryPath}
             </span>
-          ) : null}
+          )}
         </div>
         <ToolStatusRowActions
           tool={tool}
@@ -191,9 +139,18 @@ function ToolStatusRow({
           onToggleOther={() => setShowOtherAccount((prev) => !prev)}
         />
       </div>
-      {showOtherAccount && tool.loginHint ? (
+
+      {tool.source === "desktop_bridge" && (
+        <p className="mt-1.5 mb-0 text-[11px] leading-relaxed text-muted-foreground">
+          {t("settings.hostCliDesktopBridgeHint")}
+        </p>
+      )}
+
+      <RuntimeSourceSwitcher tool={tool} candidates={switchable} />
+
+      {showOtherAccount && tool.loginHint && (
         <SandboxOtherAccountBox loginHint={tool.loginHint} profileHome={profileHome} />
-      ) : null}
+      )}
     </div>
   );
 }
@@ -231,11 +188,13 @@ export function HostCliDiscoveryCard() {
         />
       </div>
 
-      {!allowPathScan ? (
+      {!allowPathScan && (
         <p className="rounded-lg border border-border bg-secondary/50 p-2.5 text-xs text-muted-foreground">
           {t("settings.hostCliEnableHint")}
         </p>
-      ) : (
+      )}
+
+      {allowPathScan && (
         <div className="space-y-2">
           <div className="flex items-center justify-end">
             <Button
@@ -248,7 +207,7 @@ export function HostCliDiscoveryCard() {
               {t("settings.hostCliScanButton")}
             </Button>
           </div>
-          {tools.length > 0 ? (
+          {tools.length > 0 && (
             <div className="space-y-1.5">
               {tools.map((tool) => (
                 <ToolStatusRow
@@ -259,7 +218,7 @@ export function HostCliDiscoveryCard() {
                 />
               ))}
             </div>
-          ) : null}
+          )}
         </div>
       )}
     </div>

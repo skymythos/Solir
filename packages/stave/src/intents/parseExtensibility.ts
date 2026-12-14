@@ -12,6 +12,8 @@ const DEFAULT_AUTOMATION_HISTORY_LIMIT = 50;
 const CONFIG_IMPORT_SOURCES: ReadonlySet<string> = new Set<ConfigImportSourceName>([
   "claude",
   "codex",
+  "antigravity",
+  "desktop",
 ]);
 
 function normalizeUniqueIds(raw: readonly string[]): readonly NonEmptyTrimmedString[] {

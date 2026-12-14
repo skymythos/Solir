@@ -98,7 +98,7 @@ export interface PluginEntryItem {
   readonly sourceManifestSha256?: string;
 }
 
-export type ConfigImportSourceName = "claude" | "codex";
+export type ConfigImportSourceName = "claude" | "codex" | "antigravity" | "desktop";
 
 export type ConfigImportCategoryName = "agents_md" | "skill" | "mcp_server" | "hook" | "memory";
 
