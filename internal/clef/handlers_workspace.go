@@ -3,6 +3,7 @@ package clef
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/url"
@@ -28,6 +29,9 @@ func (g *Gateway) registerWorkspaceHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_LIST_FILES] = g.opProjectListFiles
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_READ_FILE] = g.opProjectReadFile
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_WRITE_FILE] = g.opProjectWriteFile
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_CREATE_DIR] = g.opProjectCreateDir
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_RENAME_PATH] = g.opProjectRenamePath
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_DELETE_PATH] = g.opProjectDeletePath
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_MEMORY_GET] = g.opProjectMemoryGet
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_MEMORY_SET] = g.opProjectMemorySet
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST] = g.opProjectArtifactsList
@@ -49,6 +53,7 @@ func (g *Gateway) registerWorkspaceHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_BLOB_FETCH] = g.opBlobFetch
 	g.handlers[clefpb.ClefOp_CLEF_OP_SETTINGS_SET_LOCALE] = g.opSettingsSetLocale
 	g.handlers[clefpb.ClefOp_CLEF_OP_SETTINGS_SET_PERMISSION_MODE] = g.opSettingsSetPermissionMode
+	g.registerGitPortsPRHandlers()
 }
 
 func (g *Gateway) ProjectDir(projectID string) string {
@@ -605,6 +610,11 @@ func (g *Gateway) opProjectListFiles(_ context.Context, _ *peerConn, req *clefpb
 	return &clefpb.ListFilesResponse{Files: nodes}, nil
 }
 
+const (
+	maxTextFileReadBytes   int64 = 1 << 20
+	maxBinaryFileReadBytes int64 = 8 << 20
+)
+
 func (g *Gateway) opProjectReadFile(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ReadFileRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
@@ -613,11 +623,113 @@ func (g *Gateway) opProjectReadFile(_ context.Context, _ *peerConn, req *clefpb.
 	if g.cfg.Projects == nil {
 		return nil, fmt.Errorf("projects manager unavailable")
 	}
-	data, meta, err := g.cfg.Projects.ReadWorkspaceFile(in.GetProjectId(), "project", "", in.GetRelPath(), 1<<20)
+	relPath := strings.TrimSpace(in.GetRelPath())
+	if relPath == "" {
+		return nil, fmt.Errorf("rel_path is required")
+	}
+	f, meta, err := g.cfg.Projects.OpenWorkspaceFileForRaw(in.GetProjectId(), "project", "", relPath)
 	if err != nil {
 		return nil, err
 	}
-	return &clefpb.ReadFileResponse{RelPath: meta.Path, Content: g.scrubber.ScrubString(string(data)), Revision: meta.Revision}, nil
+	defer func() { _ = f.Close() }()
+	if meta.Path != filepath.ToSlash(filepath.Clean(relPath)) {
+		return nil, fmt.Errorf("unsupported file type")
+	}
+	if meta.Text {
+		data, truncated, readErr := readBoundedFileBytes(f, meta.Size, maxTextFileReadBytes)
+		if readErr != nil {
+			return nil, readErr
+		}
+		return &clefpb.ReadFileResponse{
+			RelPath:   meta.Path,
+			Content:   g.scrubber.ScrubString(string(data)),
+			Revision:  meta.Revision,
+			MediaType: meta.MediaType,
+			IsBinary:  false,
+			TotalSize: meta.Size,
+			Truncated: truncated,
+		}, nil
+	}
+	data, truncated, readErr := readBoundedFileBytes(f, meta.Size, maxBinaryFileReadBytes)
+	if readErr != nil {
+		return nil, readErr
+	}
+	return &clefpb.ReadFileResponse{
+		RelPath:   meta.Path,
+		Revision:  meta.Revision,
+		MediaType: meta.MediaType,
+		IsBinary:  true,
+		RawBytes:  data,
+		TotalSize: meta.Size,
+		Truncated: truncated,
+	}, nil
+}
+
+func readBoundedFileBytes(r io.Reader, totalSize, limit int64) ([]byte, bool, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, false, err
+	}
+	truncated := totalSize > limit
+	if int64(len(data)) > limit {
+		data = data[:limit]
+		truncated = true
+	}
+	return data, truncated, nil
+}
+
+func (g *Gateway) opProjectCreateDir(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "creating workspace directories requires local native host"); err != nil {
+		return nil, err
+	}
+	var in clefpb.ProjectCreateDirRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.cfg.Projects == nil {
+		return nil, fmt.Errorf("projects manager unavailable")
+	}
+	entry, err := g.cfg.Projects.CreateWorkspaceDir(in.GetProjectId(), "project", "", in.GetRelPath())
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.ProjectPathMutationResponse{Ok: true, RelPath: entry.Path}, nil
+}
+
+func (g *Gateway) opProjectRenamePath(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "renaming workspace paths requires local native host"); err != nil {
+		return nil, err
+	}
+	var in clefpb.ProjectRenamePathRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.cfg.Projects == nil {
+		return nil, fmt.Errorf("projects manager unavailable")
+	}
+	entry, err := g.cfg.Projects.RenameWorkspacePath(in.GetProjectId(), "project", "", in.GetOldPath(), in.GetNewPath())
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.ProjectPathMutationResponse{Ok: true, RelPath: entry.Path}, nil
+}
+
+func (g *Gateway) opProjectDeletePath(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "deleting workspace paths requires local native host"); err != nil {
+		return nil, err
+	}
+	var in clefpb.ProjectDeletePathRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if g.cfg.Projects == nil {
+		return nil, fmt.Errorf("projects manager unavailable")
+	}
+	relPath := strings.TrimSpace(in.GetRelPath())
+	if err := g.cfg.Projects.DeleteWorkspacePath(in.GetProjectId(), "project", "", relPath); err != nil {
+		return nil, err
+	}
+	return &clefpb.ProjectPathMutationResponse{Ok: true, RelPath: relPath}, nil
 }
 
 func (g *Gateway) opProjectWriteFile(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

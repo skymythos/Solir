@@ -11,6 +11,7 @@ import type { OrchestrationAppIntent } from "./orchestrationTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { RemoteAppIntent } from "./remoteTypes";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
+import type { WorkspaceOpsAppIntent } from "./workspaceOpsTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import type {
@@ -240,7 +241,8 @@ export type AppIntent =
   | OrchestrationAppIntent
   | ExtensibilityAppIntent
   | RemoteAppIntent
-  | AccountUpdaterAppIntent;
+  | AccountUpdaterAppIntent
+  | WorkspaceOpsAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

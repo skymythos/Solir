@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const versionProbeTimeout = 500 * time.Millisecond
+const versionProbeTimeout = 2 * time.Second
 
 var (
 	semverExtractRE = regexp.MustCompile(`\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z._-]+)?)\b`)
@@ -67,9 +67,11 @@ func probeBinaryVersion(path string, args []string) string {
 		ver = extractSemverString(string(out))
 	}
 
-	versionCacheMu.Lock()
-	versionCache[key] = ver
-	versionCacheMu.Unlock()
+	if ver != "" || ctx.Err() == nil {
+		versionCacheMu.Lock()
+		versionCache[key] = ver
+		versionCacheMu.Unlock()
+	}
 	return ver
 }
 

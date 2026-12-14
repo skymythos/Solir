@@ -246,4 +246,6 @@ export * from "./catalogTypes";
 export * from "./orchestrationTypes";
 export * from "./extensibilityTypes";
 export * from "./remoteTypes";
+export * from "./workspaceOpsTypes";
 export * from "./clefReexports";
+export * from "./clefWorkspaceOpsReexports";

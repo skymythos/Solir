@@ -10,6 +10,7 @@ import {
 } from "./initialDefaults";
 import { INITIAL_ORCHESTRATION_STATE } from "./orchestrationState";
 import { INITIAL_REMOTE_AND_DELIGHT_STATE } from "./remoteAndDelightState";
+import { INITIAL_WORKSPACE_OPS_STATE } from "./workspaceOpsState";
 import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
 
 export {
@@ -72,6 +73,7 @@ export {
   type StaveExtensibilityState,
 } from "./extensibilityState";
 export * from "./remoteAndDelightState";
+export * from "./workspaceOpsState";
 export {
   buildWorktreeRecoveryNotice,
   clearUnreadEntry,
@@ -200,6 +202,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     ...INITIAL_ORCHESTRATION_STATE,
     ...INITIAL_EXTENSIBILITY_STATE,
     ...INITIAL_REMOTE_AND_DELIGHT_STATE,
+    ...INITIAL_WORKSPACE_OPS_STATE,
   };
 }
 

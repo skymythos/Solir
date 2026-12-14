@@ -89,6 +89,22 @@ inductive ClefOp where
   | sandboxProfileSetActive
   | sandboxProfileSetFailover
   | toolsCheckUpdates
+  | projectCreateDir
+  | projectRenamePath
+  | projectDeletePath
+  | gitStatus
+  | gitStageUnstage
+  | gitDiscard
+  | gitCommit
+  | gitBranches
+  | gitStash
+  | gitLogAndSync
+  | projectConfigGet
+  | projectConfigRunScript
+  | portsList
+  | portsKill
+  | githubPrStatus
+  | githubPrCreate
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -178,6 +194,22 @@ def opTrustTier : ClefOp → OpTrustTier
   | .sandboxProfileSetActive   => .trustLocalHostOnly
   | .sandboxProfileSetFailover => .trustLocalHostOnly
   | .toolsCheckUpdates         => .trustLocalHostOnly
+  | .projectCreateDir          => .trustLocalHostOnly
+  | .projectRenamePath         => .trustLocalHostOnly
+  | .projectDeletePath         => .trustLocalHostOnly
+  | .gitStatus                 => .trustPairedDevice
+  | .gitStageUnstage           => .trustLocalHostOnly
+  | .gitDiscard                => .trustLocalHostOnly
+  | .gitCommit                 => .trustLocalHostOnly
+  | .gitBranches               => .trustLocalHostOnly
+  | .gitStash                  => .trustLocalHostOnly
+  | .gitLogAndSync             => .trustLocalHostOnly
+  | .projectConfigGet          => .trustPairedDevice
+  | .projectConfigRunScript    => .trustLocalHostOnly
+  | .portsList                 => .trustPairedDevice
+  | .portsKill                 => .trustLocalHostOnly
+  | .githubPrStatus            => .trustPairedDevice
+  | .githubPrCreate            => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -1446,5 +1478,65 @@ theorem rate_limit_failover_preserves_profile_isolation
           · simp [handleRateLimitFailover, hAuto, hFind]
           · simpa [handleRateLimitFailover, hAuto, hFind] using hDistinct
           · simp [handleRateLimitFailover, hAuto, hFind]
+
+def isWorkspaceGitPortsPrMutationOp : ClefOp → Bool
+  | .projectCreateDir       => true
+  | .projectRenamePath      => true
+  | .projectDeletePath      => true
+  | .gitStageUnstage        => true
+  | .gitDiscard             => true
+  | .gitCommit              => true
+  | .gitBranches            => true
+  | .gitStash               => true
+  | .gitLogAndSync          => true
+  | .projectConfigRunScript => true
+  | .portsKill              => true
+  | .githubPrCreate         => true
+  | _                       => false
+
+theorem paired_device_cannot_mutate_workspace_git_ports_pr
+    (op : ClefOp)
+    (hOp : isWorkspaceGitPortsPrMutationOp op = true) :
+    authorizeOp .pairedP2P op = false ∧ authorizeOp .unpaired op = false := by
+  cases op <;> simp [isWorkspaceGitPortsPrMutationOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
+
+structure SetupScriptRunInput where
+  ledger : HookLedgerRecord
+  currentSha : String
+  approveTrust : Bool
+  deriving DecidableEq, Repr
+
+structure SetupScriptRunResult where
+  executed : Bool
+  blockedUntrusted : Bool
+  deriving DecidableEq, Repr
+
+def evaluateSetupScriptRun
+    (peer : PeerTransport)
+    (inp : SetupScriptRunInput) : SetupScriptRunResult :=
+  if !authorizeOp peer .projectConfigRunScript then
+    { executed := false, blockedUntrusted := true }
+  else if inp.approveTrust && peer == .localIPC then
+    { executed := true, blockedUntrusted := false }
+  else if evaluateHookTrust inp.ledger inp.currentSha == .trusted then
+    { executed := true, blockedUntrusted := false }
+  else
+    { executed := false, blockedUntrusted := true }
+
+theorem untrusted_setup_script_never_executes
+    (peer : PeerTransport)
+    (ledger : HookLedgerRecord)
+    (currentSha : String)
+    (hNotTrusted : evaluateHookTrust ledger currentSha ≠ .trusted) :
+    (evaluateSetupScriptRun peer { ledger := ledger, currentSha := currentSha, approveTrust := false }).executed = false ∧
+    (evaluateSetupScriptRun peer { ledger := ledger, currentSha := currentSha, approveTrust := false }).blockedUntrusted = true ∧
+    (evaluateSetupScriptRun .pairedP2P { ledger := ledger, currentSha := currentSha, approveTrust := true }).executed = false := by
+  have hTrustFalse : (evaluateHookTrust ledger currentSha == .trusted) = false :=
+    beq_false_of_ne hNotTrusted
+  refine ⟨?_, ?_, ?_⟩
+  · cases peer <;> simp [evaluateSetupScriptRun, authorizeOp, opTrustTier, hTrustFalse]
+  · cases peer <;> simp [evaluateSetupScriptRun, authorizeOp, opTrustTier, hTrustFalse]
+  · simp [evaluateSetupScriptRun, authorizeOp, opTrustTier]
 
 end SolirClef

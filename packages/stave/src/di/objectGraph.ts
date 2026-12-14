@@ -33,6 +33,7 @@ import { createToolsHandlers } from "../controllers/toolsController";
 import { createUIHandlers } from "../controllers/uiController";
 import { createWorkspaceTabHandlers } from "../controllers/workspaceTabsController";
 import { createWorkspaceCatalogHandlers } from "../controllers/workspaceCatalogController";
+import { createWorkspaceOpsHandlers } from "../controllers/workspaceOpsController";
 import { createWorktreeHandlers } from "../controllers/worktreeController";
 import {
   createIntentDispatcher,
@@ -99,6 +100,7 @@ function buildObjectGraphRegistry(
     ...createToolsHandlers(ctx),
     ...createWorkspaceTabHandlers(ctx),
     ...createWorkspaceCatalogHandlers(ctx),
+    ...createWorkspaceOpsHandlers(ctx),
     ...createWorktreeHandlers(ctx),
     ...createA2uiHandlers(ctx),
     ...createConnectorHandlers(ctx),
