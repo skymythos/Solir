@@ -19,6 +19,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 type stubCodexStreamAdapter struct {
@@ -446,5 +447,37 @@ func TestCodexStructuredTurnFailsClosedWithoutSandboxAuth(t *testing.T) {
 	}
 	if !strings.Contains(out.Text, "import host Codex auth") {
 		t.Fatalf("expected actionable auth guidance, got %q", out.Text)
+	}
+}
+
+func TestStructuredStreamBridgeDeduplicatesErrorNotices(t *testing.T) {
+	solirHome := t.TempDir()
+	gw := openStageATestGateway(t, solirHome, t.TempDir())
+	defer func() {
+		if err := gw.Close(); err != nil {
+			t.Errorf("close gateway: %v", err)
+		}
+	}()
+
+	bridge := newStructuredStreamBridge(gw, context.Background(), nil, "sess-err", "proj-1", "run-err", "codex", "auto", "blk-a-run-err")
+	bridge.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventError, ErrMsg: "model rejected"})
+	bridge.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventError, ErrMsg: "model rejected"})
+	bridge.finish()
+
+	if !bridge.didEmitError() {
+		t.Fatal("expected didEmitError=true")
+	}
+	events, err := gw.cfg.Sessions.Replay("sess-err", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errNotices := 0
+	for _, ev := range events {
+		if ev.BlockKind == sessionlog.BlockNotice && strings.Contains(string(ev.Payload), "model rejected") {
+			errNotices++
+		}
+	}
+	if errNotices != 1 {
+		t.Fatalf("expected exactly 1 deduplicated error notice, got %d", errNotices)
 	}
 }

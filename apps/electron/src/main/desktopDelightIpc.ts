@@ -9,7 +9,12 @@ import {
   createElectronDetachedWindowFactory,
   DetachedWindowManager,
 } from "./detachedWindowManager";
-import { OfflineDictationService, parseDictationDictionary } from "./offlineDictation";
+import {
+  applyEngineeringDictionary,
+  OfflineDictationService,
+  parseDictationDictionary,
+} from "./offlineDictation";
+import { LiveDictationController } from "./liveDictationSession";
 import {
   createElectronMiniOverlayWindow,
   MiniOverlayCoordinator,
@@ -97,6 +102,14 @@ function parseTranscribeInput(raw: unknown): string {
   throw new Error("Invalid local dictation input");
 }
 
+function parseOptionalLocale(raw: unknown): string | undefined {
+  if (typeof raw === "string" && raw.trim().length > 0) return raw.trim();
+  if (isRecord(raw) && typeof raw.locale === "string" && raw.locale.trim().length > 0) {
+    return raw.locale.trim();
+  }
+  return undefined;
+}
+
 function focusOrOpenMainWindow(
   getMainWindow: () => BrowserWindow | null,
   openMainWindow: () => void
@@ -112,6 +125,45 @@ function focusOrOpenMainWindow(
     win.focus();
   }
   return win;
+}
+
+function registerDesktopDelightIpcHandlers(args: {
+  readonly detachedWindows: DetachedWindowManager<BrowserWindow>;
+  readonly miniOverlay: MiniOverlayCoordinator<BrowserWindow>;
+  readonly tray: SolirTrayController;
+  readonly dictation: OfflineDictationService;
+  readonly liveDictation: LiveDictationController;
+}): void {
+  const { detachedWindows, miniOverlay, tray, dictation, liveDictation } = args;
+  ipcMain.handle(SOLIR_IPC_CHANNELS.DETACH_TAB, (_event, raw) =>
+    detachedWindows.detachTab(parseDetachTabPayload(raw))
+  );
+  ipcMain.handle(SOLIR_IPC_CHANNELS.RESTORE_TAB, (_event, raw) =>
+    detachedWindows.restoreTab(parseRestoreTabId(raw))
+  );
+  ipcMain.handle(SOLIR_IPC_CHANNELS.OVERLAY_TOGGLE, () => miniOverlay.toggle());
+  ipcMain.handle(SOLIR_IPC_CHANNELS.OVERLAY_SUBMIT_PROMPT, (_event, raw) => {
+    miniOverlay.submitPrompt(parseOverlayPrompt(raw));
+  });
+  ipcMain.on(SOLIR_IPC_CHANNELS.TRAY_UPDATE_STATUS, (_event, raw) => {
+    tray.updateStatus(parseTrayStatusPayload(raw));
+  });
+  ipcMain.handle(SOLIR_IPC_CHANNELS.APPSHOT_CAPTURE, (_event, raw) =>
+    captureAppshot(parseAppshotRequest(raw))
+  );
+  ipcMain.handle(SOLIR_IPC_CHANNELS.DICTATION_GET_STATUS, () => dictation.getStatus());
+  ipcMain.handle(SOLIR_IPC_CHANNELS.DICTATION_SET_DICTIONARY, (_event, raw) =>
+    dictation.setDictionary(parseDictationDictionary(raw))
+  );
+  ipcMain.handle(SOLIR_IPC_CHANNELS.DICTATION_TRANSCRIBE_LOCAL, (_event, raw) =>
+    dictation.transcribeLocal(parseTranscribeInput(raw))
+  );
+  ipcMain.handle(SOLIR_IPC_CHANNELS.DICTATION_START_LIVE, (_event, raw) =>
+    liveDictation.start(parseOptionalLocale(raw))
+  );
+  ipcMain.handle(SOLIR_IPC_CHANNELS.DICTATION_STOP_LIVE, () => {
+    liveDictation.stop();
+  });
 }
 
 export function createDesktopDelightRuntime(
@@ -154,6 +206,17 @@ export function createDesktopDelightRuntime(
   });
 
   const dictation = new OfflineDictationService({ solirHome: deps.solirHome, env: deps.env });
+  const liveDictation = new LiveDictationController({
+    getDictionary: () => dictation.getDictionary(),
+    applyDictionary: (raw, entries) => applyEngineeringDictionary(raw, entries).text,
+    emitEvent(ev) {
+      const win = deps.getMainWindow();
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(SOLIR_IPC_CHANNELS.DICTATION_LIVE_EVENT, ev);
+      }
+    },
+    env: deps.env,
+  });
   let unregisterShortcut: () => void = noop;
 
   return {
@@ -162,35 +225,20 @@ export function createDesktopDelightRuntime(
     tray,
     dictation,
     registerIpcHandlers() {
-      ipcMain.handle(SOLIR_IPC_CHANNELS.DETACH_TAB, (_event, raw) =>
-        detachedWindows.detachTab(parseDetachTabPayload(raw))
-      );
-      ipcMain.handle(SOLIR_IPC_CHANNELS.RESTORE_TAB, (_event, raw) =>
-        detachedWindows.restoreTab(parseRestoreTabId(raw))
-      );
-      ipcMain.handle(SOLIR_IPC_CHANNELS.OVERLAY_TOGGLE, () => miniOverlay.toggle());
-      ipcMain.handle(SOLIR_IPC_CHANNELS.OVERLAY_SUBMIT_PROMPT, (_event, raw) => {
-        miniOverlay.submitPrompt(parseOverlayPrompt(raw));
+      registerDesktopDelightIpcHandlers({
+        detachedWindows,
+        miniOverlay,
+        tray,
+        dictation,
+        liveDictation,
       });
-      ipcMain.on(SOLIR_IPC_CHANNELS.TRAY_UPDATE_STATUS, (_event, raw) => {
-        tray.updateStatus(parseTrayStatusPayload(raw));
-      });
-      ipcMain.handle(SOLIR_IPC_CHANNELS.APPSHOT_CAPTURE, (_event, raw) =>
-        captureAppshot(parseAppshotRequest(raw))
-      );
-      ipcMain.handle(SOLIR_IPC_CHANNELS.DICTATION_GET_STATUS, () => dictation.getStatus());
-      ipcMain.handle(SOLIR_IPC_CHANNELS.DICTATION_SET_DICTIONARY, (_event, raw) =>
-        dictation.setDictionary(parseDictationDictionary(raw))
-      );
-      ipcMain.handle(SOLIR_IPC_CHANNELS.DICTATION_TRANSCRIBE_LOCAL, (_event, raw) =>
-        dictation.transcribeLocal(parseTranscribeInput(raw))
-      );
     },
     mountGlobalControls() {
       unregisterShortcut = registerMiniOverlayShortcut(miniOverlay, deps.env);
       tray.mount();
     },
     disposeAll() {
+      liveDictation.stop();
       unregisterShortcut();
       unregisterShortcut = noop;
       tray.dispose();

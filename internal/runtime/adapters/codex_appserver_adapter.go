@@ -322,12 +322,13 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 	turn *codexActiveTurn,
 	parsed *parsedTurnRequest,
 ) (TurnResult, error) {
+	wireModel := resolveCodexWireModel(parsed.model)
 	startParams := codexTurnStartParams{
 		ThreadID:          turn.threadID,
 		Input:             buildCodexTurnInput(parsed.prompt, parsed.attachments),
-		Model:             parsed.model,
+		Model:             wireModel,
 		Effort:            parsed.effort,
-		CollaborationMode: buildCodexCollaborationMode(parsed.collaborationMode, parsed.model),
+		CollaborationMode: buildCodexCollaborationMode(parsed.collaborationMode, wireModel),
 	}
 	rawResp, err := worker.call(ctx, "turn/start", startParams)
 	if err != nil {
@@ -339,10 +340,10 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 	turn.setTurnID(parseCodexTurnID(rawResp))
 
 	startEv := parsed.baseEvent(EventTurnStarted)
-	startEv.Model = parsed.model
+	startEv.Model = wireModel
 	parsed.sink(startEv)
 
-	state := &codexTurnState{model: parsed.model}
+	state := &codexTurnState{model: wireModel}
 	return consumeCodexTurnQueue(ctx, worker, turn, parsed, state)
 }
 
@@ -715,7 +716,7 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 
 	raw, err := w.call(ctx, "thread/start", codexThreadStartParams{
 		Cwd:                   parsed.workDir,
-		Model:                 parsed.model,
+		Model:                 resolveCodexWireModel(parsed.model),
 		DeveloperInstructions: parsed.systemPrompt,
 		ApprovalPolicy:        resolveCodexApprovalPolicy(parsed.approvalPolicy),
 		ApprovalsReviewer:     "user",
@@ -1235,6 +1236,14 @@ func handleCodexErrorNotification(raw json.RawMessage, parsed *parsedTurnRequest
 	ev := parsed.baseEvent(EventError)
 	ev.ErrMsg = parsed.scrub(msg)
 	parsed.sink(ev)
+}
+
+func resolveCodexWireModel(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.EqualFold(trimmed, "auto") || strings.EqualFold(trimmed, "default") {
+		return ""
+	}
+	return trimmed
 }
 
 func resolveCodexApprovalPolicy(raw string) string {

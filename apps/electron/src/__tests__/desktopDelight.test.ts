@@ -21,6 +21,8 @@ import {
   OfflineDictationService,
   transcribeLocal,
 } from "../main/offlineDictation";
+import { LiveDictationController } from "../main/liveDictationSession";
+import type { LiveDictationEvent } from "../shared/bridgeContract";
 import {
   buildMiniOverlayUrl,
   MINI_OVERLAY_SHORTCUT,
@@ -386,5 +388,43 @@ describe("OfflineDictationService", () => {
       engine: "dictionary-only",
       binaryPath: null,
     });
+  });
+
+  it("streams live on-device dictation NDJSON events and applies engineering dictionary in real time", async () => {
+    const tempDir = createTempDir();
+    const helperPath = path.join(tempDir, "fake-solir-speech.sh");
+    fs.writeFileSync(
+      helperPath,
+      [
+        "#!/bin/sh",
+        'echo \'{"type":"ready"}\'',
+        'echo \'{"type":"partial","text":"open so leer proto buf"}\'',
+        'echo \'{"type":"final","text":"open so leer proto buf work tree"}\'',
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+
+    const events: LiveDictationEvent[] = [];
+    const done = new Promise<void>((resolve) => {
+      const controller = new LiveDictationController({
+        getDictionary: () => DEFAULT_ENGINEERING_DICTIONARY,
+        applyDictionary: (raw, entries) => applyEngineeringDictionary(raw, entries).text,
+        emitEvent(ev) {
+          events.push(ev);
+          if (ev.type === "stopped") resolve();
+        },
+        resolveBinary: () => helperPath,
+      });
+      const started = controller.start("en-US");
+      expect(started.ok).toBe(true);
+      expect(started.engine).toBe("apple-sf-speech");
+    });
+
+    await done;
+    expect(events.some((e) => e.type === "ready")).toBe(true);
+    expect(events.some((e) => e.type === "partial" && e.text === "open Solir Protobuf")).toBe(true);
+    expect(
+      events.some((e) => e.type === "final" && e.text === "open Solir Protobuf worktree")
+    ).toBe(true);
   });
 });

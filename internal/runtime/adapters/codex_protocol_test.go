@@ -309,3 +309,15 @@ func TestCodexUserInputRequestAndProposedPlan(t *testing.T) {
 		t.Fatalf("unexpected user input payload: %s (%v)", string(raw), err)
 	}
 }
+
+func TestResolveCodexWireModelOmitsAutoAndDefault(t *testing.T) {
+	if got := resolveCodexWireModel("auto"); got != "" {
+		t.Fatalf("expected empty wire model for auto, got %q", got)
+	}
+	if got := resolveCodexWireModel("Default"); got != "" {
+		t.Fatalf("expected empty wire model for Default, got %q", got)
+	}
+	if got := resolveCodexWireModel(" gpt-5.4 "); got != "gpt-5.4" {
+		t.Fatalf("expected trimmed explicit model, got %q", got)
+	}
+}

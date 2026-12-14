@@ -179,6 +179,9 @@ function createMainWindowHost(
 
 async function bootstrapElectronApp(): Promise<void> {
   await app.whenReady();
+  if (process.env.SOLIR_ENABLE_A11Y === "1") {
+    app.setAccessibilitySupportEnabled(true);
+  }
   mountSolirProtocolHandler(resolveCanvasDistDir());
   const userDataDir = app.getPath("userData");
   const vaultDir = path.join(userDataDir, "vault");

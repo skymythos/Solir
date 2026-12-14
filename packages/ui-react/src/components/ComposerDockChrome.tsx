@@ -100,15 +100,15 @@ export function ComposerToolbar({
   readonly followUpQueueMode?: FollowUpQueueMode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-1.5 pt-0.5">
-      <div className="flex min-w-0 items-center gap-0.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 pt-0.5">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
         <AttachmentUploadButton />
         <ComposerAppshotPopover />
         <ComposerDictationPopover />
         <ComposerEngineControls />
         <PermissionModeSelect />
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <ContextUsageBadge />
         <ComposerActionButton
           isStreaming={isStreaming}

@@ -67,6 +67,8 @@ type structuredStreamBridge struct {
 	mu              sync.Mutex
 	seq             int
 	streamedText    bool
+	emittedError    bool
+	lastErrorMsg    string
 	emittedFileDiff bool
 	activeText      *activeTextStream
 	activeThink     *activeThinkingStream
@@ -98,6 +100,12 @@ func (b *structuredStreamBridge) didStreamText() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.streamedText
+}
+
+func (b *structuredStreamBridge) didEmitError() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.emittedError
 }
 
 func (b *structuredStreamBridge) nextSeqLocked() int {
@@ -600,6 +608,12 @@ func (b *structuredStreamBridge) emitErrorNotice(ev adapters.CanonicalEvent) {
 		return
 	}
 	b.mu.Lock()
+	if b.lastErrorMsg == msg {
+		b.mu.Unlock()
+		return
+	}
+	b.lastErrorMsg = msg
+	b.emittedError = true
 	seq := b.nextSeqLocked()
 	b.mu.Unlock()
 	blk := &clefpb.StreamBlock{
