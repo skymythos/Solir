@@ -67,13 +67,14 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 	b.WriteString("(deny network*)\n")
 	b.WriteString("(allow process* signal sysctl-read mach-lookup file-read-metadata)\n")
 	b.WriteString("(allow file-read* file-map-executable (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/Library/Frameworks\") (subpath \"/Library/Developer/CommandLineTools\") (subpath \"/Applications/Xcode.app/Contents/Developer\") (subpath \"/Applications/Xcode.app/Contents/Frameworks\") (subpath \"/Applications/Xcode.app/Contents/SharedFrameworks\") (subpath \"/opt/homebrew\") (subpath \"/private/var/db\"))\n")
-	b.WriteString("(allow file-read* (literal \"/private/etc/hosts\") (literal \"/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/etc/resolv.conf\") (subpath \"/private/etc/ssl\") (subpath \"/Library/Keychains\"))\n")
+	b.WriteString("(allow file-read* (literal \"/private/etc/hosts\") (literal \"/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/etc/resolv.conf\") (subpath \"/private/etc/ssl\") (subpath \"/private/etc/ssh\") (subpath \"/Library/Keychains\"))\n")
 	b.WriteString("(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\"))\n")
 	b.WriteString("(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\") (literal \"/dev/tty\") (regex #\"^/dev/ttys[0-9]+$\"))\n")
 	b.WriteString("(allow pseudo-tty)\n")
 	if spec.UserHome != "" {
 		writeDenySubpathRule(&b, spec.UserHome)
 	}
+	writeUserToolchainReadRules(&b, spec.UserHome)
 	writeBinaryReadRule(&b, spec.Binary, spec.UserHome)
 
 	writeSubpathRule(&b, "file-read* file-write*", spec.Layout.Root)
@@ -160,6 +161,39 @@ func withReplacedEnv(base []string, key, val string) []string {
 		out = append(out, entry)
 	}
 	return append(out, prefix+val)
+}
+
+var darwinUserToolchainRelDirs = []string{
+	".local/bin",
+	".local/share/uv",
+	".local/share/mise",
+	".local/share/fnm",
+	".nvm",
+	".fnm",
+	".volta",
+	".bun",
+	".pyenv",
+	".rustup",
+	".cargo/bin",
+	".asdf",
+	".rbenv",
+	".sdkman",
+}
+
+func writeUserToolchainReadRules(b *strings.Builder, userHome string) {
+	if strings.TrimSpace(userHome) == "" {
+		return
+	}
+	for _, rel := range darwinUserToolchainRelDirs {
+		candidate := filepath.Join(userHome, rel)
+		if ValidateGrantPath(candidate, userHome) != nil {
+			continue
+		}
+		if _, err := os.Stat(candidate); err != nil {
+			continue
+		}
+		writeSubpathRule(b, "file-read* file-map-executable", candidate)
+	}
 }
 
 func writeBinaryReadRule(b *strings.Builder, binaryPath, userHome string) {
