@@ -77,6 +77,7 @@ func (g *Gateway) initStageCSubsystems() error {
 		return err
 	}
 	g.pluginsReg = reg
+	g.initIMManager()
 	return nil
 }
 
@@ -106,6 +107,7 @@ func (g *Gateway) registerExtensibilityHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_PLUGINS_RUN_ACTION] = g.opPluginsRunAction
 	g.handlers[clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW] = g.opConfigImportPreview
 	g.handlers[clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY] = g.opConfigImportApply
+	g.registerIMHandlers()
 }
 
 func (g *Gateway) HooksEngine() *hooks.Engine {

@@ -28,6 +28,8 @@ func (g *Gateway) registerSandboxAndToolHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_SET_PATH] = g.opToolsSetPath
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_INSTALL] = g.opToolsInstall
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_UPGRADE] = g.opToolsUpgrade
+
+	g.registerUpdaterHandlers()
 }
 
 func (g *Gateway) opSandboxGet(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {

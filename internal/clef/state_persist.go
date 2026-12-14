@@ -12,6 +12,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
+	"github.com/SkyMythos-ai/skybot/internal/im"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 )
 
@@ -174,6 +175,7 @@ type persistedGatewayState struct {
 	ConnectorActiveClusterID string                              `json:"connectorActiveClusterId,omitempty"`
 	ConnectorProfiles        []connector.ClusterProfile          `json:"connectorProfiles,omitempty"`
 	RemoteConvBySession      map[string]string                   `json:"remoteConvBySession,omitempty"`
+	ImChannels               []im.ChannelConfig                  `json:"imChannels,omitempty"`
 }
 
 func defaultMaasRouting() map[string]maas.CLIRoutingConfig {
@@ -253,6 +255,9 @@ func (g *Gateway) applyLoadedGatewayState(st persistedGatewayState) {
 	g.restoreRemoteConvAliases(st.RemoteConvBySession)
 	if g.connector != nil && (st.ConnectorActiveClusterID != "" || len(st.ConnectorProfiles) > 0) {
 		g.connector.LoadPersisted(st.ConnectorActiveClusterID, st.ConnectorProfiles)
+	}
+	if len(st.ImChannels) > 0 {
+		g.persistedIMChannels = append([]im.ChannelConfig(nil), st.ImChannels...)
 	}
 }
 
@@ -495,9 +500,17 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 	}
 	waves, wakeups, waveDepths := g.snapshotAsyncCoordinationState()
 	projectDAGs, sessionQueues := g.snapshotOrchestrationState()
+	var imChannels []im.ChannelConfig
+	if g.imManager != nil {
+		imChannels = g.imManager.ExportConfigs()
+	}
 
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
+
+	if g.imManager == nil && len(g.persistedIMChannels) > 0 {
+		imChannels = append([]im.ChannelConfig(nil), g.persistedIMChannels...)
+	}
 
 	projs := g.snapshotProjectsLocked()
 	sessions := g.snapshotSessionsLocked()
@@ -546,6 +559,7 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 		ConnectorActiveClusterID: connActive,
 		ConnectorProfiles:        connProfiles,
 		RemoteConvBySession:      remoteConvMap,
+		ImChannels:               imChannels,
 	}
 }
 

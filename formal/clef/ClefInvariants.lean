@@ -77,6 +77,12 @@ inductive ClefOp where
   | remoteSshConnect
   | remoteSshDisconnect
   | attentionAck
+  | imChannelsList
+  | imChannelUpsert
+  | imChannelToggle
+  | imChannelDelete
+  | updaterCheck
+  | updaterStage
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -154,6 +160,12 @@ def opTrustTier : ClefOp → OpTrustTier
   | .remoteSshConnect         => .trustLocalHostOnly
   | .remoteSshDisconnect      => .trustLocalHostOnly
   | .attentionAck             => .trustPairedDevice
+  | .imChannelsList           => .trustLocalHostOnly
+  | .imChannelUpsert          => .trustLocalHostOnly
+  | .imChannelToggle          => .trustLocalHostOnly
+  | .imChannelDelete          => .trustLocalHostOnly
+  | .updaterCheck             => .trustLocalHostOnly
+  | .updaterStage             => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -1237,5 +1249,78 @@ theorem paired_device_cannot_mutate_remote_ssh
     (hSsh : isRemoteSshMutationOp op = true) :
     authorizeOp .pairedP2P op = false := by
   cases op <;> simp [isRemoteSshMutationOp, authorizeOp, opTrustTier] at hSsh ⊢
+
+def isImOrUpdaterOp : ClefOp → Bool
+  | .imChannelsList  => true
+  | .imChannelUpsert => true
+  | .imChannelToggle => true
+  | .imChannelDelete => true
+  | .updaterCheck    => true
+  | .updaterStage    => true
+  | _                => false
+
+theorem paired_device_cannot_invoke_im_or_updater
+    (op : ClefOp)
+    (hOp : isImOrUpdaterOp op = true) :
+    authorizeOp .pairedP2P op = false ∧ authorizeOp .unpaired op = false := by
+  cases op <;> simp [isImOrUpdaterOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
+
+inductive ApprovalRiskLevel where
+  | low
+  | medium
+  | high
+  | critical
+  deriving DecidableEq, Repr
+
+inductive ImCallbackDecision where
+  | approve
+  | reject
+  deriving DecidableEq, Repr
+
+inductive ImApprovalOutcome where
+  | approved
+  | rejected
+  | escalatedToLocalHost
+  deriving DecidableEq, Repr
+
+structure ImChannelConfig where
+  enabled : Bool
+  allowNonRedlineApproval : Bool
+  signatureVerified : Bool
+  deriving DecidableEq, Repr
+
+def isRedlineRisk : ApprovalRiskLevel → Bool
+  | .low      => false
+  | .medium   => false
+  | .high     => true
+  | .critical => true
+
+def evaluateImApprovalCallback
+    (cfg : ImChannelConfig)
+    (risk : ApprovalRiskLevel)
+    (decision : ImCallbackDecision) : ImApprovalOutcome :=
+  if !cfg.enabled || !cfg.signatureVerified then
+    .escalatedToLocalHost
+  else
+    match decision with
+    | .reject => .rejected
+    | .approve =>
+        if isRedlineRisk risk || !cfg.allowNonRedlineApproval then
+          .escalatedToLocalHost
+        else
+          .approved
+
+theorem im_callback_never_bypasses_redline
+    (cfg : ImChannelConfig)
+    (risk : ApprovalRiskLevel)
+    (decision : ImCallbackDecision)
+    (hRedline : risk = .high ∨ risk = .critical) :
+    evaluateImApprovalCallback cfg risk decision ≠ .approved := by
+  rcases hRedline with rfl | rfl <;>
+    cases cfg with
+    | mk enabled allowNonRedline sigOk =>
+        cases enabled <;> cases allowNonRedline <;> cases sigOk <;> cases decision <;>
+          simp [evaluateImApprovalCallback, isRedlineRisk]
 
 end SolirClef

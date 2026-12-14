@@ -16,6 +16,7 @@ import {
   mapHookTestResult,
 } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import { createExtensibilityImUpdaterHandlers } from "./extensibilityImHelpers";
 import {
   createExtensibilityPluginHandlers,
   runWithExtensibilityLoading,
@@ -36,6 +37,12 @@ export type ExtensibilityHandlers = Pick<
   | "plugins.runAction"
   | "configImport.preview"
   | "configImport.apply"
+  | "im.channelsList"
+  | "im.channelUpsert"
+  | "im.channelToggle"
+  | "im.channelDelete"
+  | "updater.check"
+  | "updater.stage"
 >;
 
 function mergeRunHistory(
@@ -165,5 +172,6 @@ export function createExtensibilityHandlers(ctx: ControllerContext): Extensibili
     "hooks.test": (intent) => handleHooksTest(ctx, intent),
     "automation.refreshHistory": (intent) => handleAutomationRefreshHistory(ctx, intent),
     ...createExtensibilityPluginHandlers(ctx),
+    ...createExtensibilityImUpdaterHandlers(ctx),
   };
 }

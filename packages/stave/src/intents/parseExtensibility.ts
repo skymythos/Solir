@@ -1,4 +1,5 @@
 import type { ConfigImportSourceName } from "@solir/protocol";
+import { IM_UPDATER_INTENT_PARSERS } from "./parseImUpdater";
 import {
   parseNonEmptyTrimmed,
   parseOptionalNonEmptyTrimmed,
@@ -232,4 +233,5 @@ export const EXTENSIBILITY_INTENT_PARSERS = {
   "plugins.runAction": parsePluginsRunAction,
   "configImport.preview": parseConfigImportPreview,
   "configImport.apply": parseConfigImportApply,
+  ...IM_UPDATER_INTENT_PARSERS,
 } as const;

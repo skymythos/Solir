@@ -24,6 +24,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
+	"github.com/SkyMythos-ai/skybot/internal/im"
 	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
@@ -78,6 +79,8 @@ type GatewayConfig struct {
 	Runs                *supervisor.RunCoordinator
 	PersistHostSecrets  func(set map[string]string, deleteKeys []string)
 	ConnectorHTTPClient *http.Client
+	IMHTTPClient        *http.Client
+	IMWSDialConfig      *im.WSDialConfig
 }
 
 type sessionRunPreference struct {
@@ -100,6 +103,7 @@ type Gateway struct {
 	autoScheduler *automations.Scheduler
 	pluginsReg    *plugins.Registry
 	sshManager    *remote.Manager
+	imManager     *im.Manager
 	scrubber      *SecretScrubber
 	secrets       *RuntimeSecretStore
 	idem          *IdempotencyStore
@@ -120,6 +124,7 @@ type Gateway struct {
 	approvals            map[string]*clefpb.ApprovalRecord
 	maasProviders        map[string]*maas.MaasProvider
 	maasRouting          map[string]maas.CLIRoutingConfig
+	persistedIMChannels  []im.ChannelConfig
 	peersMu              sync.RWMutex
 	peers                map[*peerConn]struct{}
 	reqSeq               atomic.Int64
@@ -325,6 +330,11 @@ func (g *Gateway) closeManagedResources() {
 			slog.Debug("ssh manager close error", "err", err)
 		}
 	}
+	if g.imManager != nil {
+		if err := g.imManager.Close(); err != nil {
+			slog.Debug("im manager close error", "err", err)
+		}
+	}
 }
 
 // ApplyHostComputerUse updates the host-owned embedded cua-driver socket descriptor
@@ -356,6 +366,9 @@ func (g *Gateway) ApplyHostSecrets(set map[string]string, del []string) {
 	if g.connector != nil {
 		g.connector.SyncSecretUpdated()
 	}
+	if g.imManager != nil {
+		g.imManager.Reconcile()
+	}
 }
 
 func (g *Gateway) SetPersistHostSecrets(fn func(set map[string]string, deleteKeys []string)) {
@@ -369,6 +382,9 @@ func (g *Gateway) PersistHostSecrets(set map[string]string, del []string) {
 	g.refreshScrubberSecrets()
 	if g.connector != nil {
 		g.connector.SyncSecretUpdated()
+	}
+	if g.imManager != nil {
+		g.imManager.Reconcile()
 	}
 	g.persistMu.RLock()
 	fn := g.persistHostSecrets
@@ -610,6 +626,7 @@ func (g *Gateway) RequestApproval(
 	}
 
 	g.recordApproval(buildApprovalRecord(req, conn.peer.Transport, clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING, clefpb.GrantScope_GRANT_SCOPE_UNSPECIFIED, ""))
+	g.notifyIMApprovalAsync(req)
 
 	replyBytes, err := g.callClient(ctx, conn, clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST, req)
 	if err != nil {

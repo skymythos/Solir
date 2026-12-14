@@ -23,6 +23,12 @@ import {
   HooksTestRequestSchema,
   HooksTestResponseSchema,
   HookTrustStatus,
+  ImChannelDeleteRequestSchema,
+  ImChannelDeleteResponseSchema,
+  ImChannelEntrySchema,
+  ImChannelsListResponseSchema,
+  ImChannelToggleRequestSchema,
+  ImChannelUpsertRequestSchema,
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
   LoadSessionBlocksResponseSchema,
@@ -46,13 +52,38 @@ import {
   SyncTopic,
   toArrayBuffer,
   toBinary,
+  UpdaterCheckRequestSchema,
+  UpdaterStageRequestSchema,
+  UpdaterStageResponseSchema,
+  UpdaterStatusResponseSchema,
+  type ImChannelEntry,
   type RpcRequest,
   type SyncHello,
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
-import { createObjectGraph, parseExternalAppIntent, parseIntentAtBoundary } from "./index";
+import {
+  createObjectGraph,
+  imChannelSecretKey,
+  parseExternalAppIntent,
+  parseIntentAtBoundary,
+} from "./index";
 
 type RpcResponder = (req: RpcRequest) => Uint8Array | null;
+
+function resolveImConnState(enabled: boolean): string {
+  if (enabled) return "connected";
+  return "disabled";
+}
+
+function buildToggledImEntry(
+  prev: ImChannelEntry | undefined,
+  id: string,
+  enabled: boolean
+): ImChannelEntry {
+  const connectionState = resolveImConnState(enabled);
+  if (!prev) return create(ImChannelEntrySchema, { id, enabled, connectionState });
+  return create(ImChannelEntrySchema, { ...prev, id, enabled, connectionState });
+}
 
 function createExtensibilityTestHarness(customHandler?: RpcResponder) {
   const storageMap = new Map<string, string>();
@@ -186,6 +217,7 @@ function createExtensibilityTestHarness(customHandler?: RpcResponder) {
     },
   };
 
+  const deletedSecrets: string[] = [];
   const native: NativeModules = {
     cache: {
       async get(h) {
@@ -214,7 +246,9 @@ function createExtensibilityTestHarness(customHandler?: RpcResponder) {
         return false;
       },
       async setSecret() {},
-      async deleteSecret() {},
+      async deleteSecret(key: string) {
+        deletedSecrets.push(key);
+      },
     },
     trust: {
       async publicKey() {
@@ -248,6 +282,7 @@ function createExtensibilityTestHarness(customHandler?: RpcResponder) {
     capabilities,
     sentRequests,
     sentHellos,
+    deletedSecrets,
     emitSyncDelta,
     emitReplayComplete,
   };
@@ -1237,6 +1272,338 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
 
     await graph.dispatcher.dispatch({ kind: "plugins.remove", pluginId: "plug-metrics" });
     expect(graph.getState().pluginActionResults["plug-metrics:panel-1"]).toBeUndefined();
+
+    unsub();
+    graph.dispose();
+  });
+
+  it("validates L0 external and boundary IM channel and updater intents", async () => {
+    expect(parseExternalAppIntent({ kind: "im.channelsList" })).toEqual({
+      kind: "im.channelsList",
+    });
+    expect(
+      parseExternalAppIntent({
+        kind: "im.channelUpsert",
+        id: "im-feishu-1",
+        provider: "feishu",
+        displayName: "Engineering Ops",
+        appId: "cli_12345",
+        defaultChatId: "oc_999",
+        defaultProjectId: "proj-1",
+        locale: "en-US",
+        enabled: true,
+        allowNonRedlineApproval: true,
+        credentialKeyRef: "im:im-feishu-1:secret",
+      })
+    ).toEqual({
+      kind: "im.channelUpsert",
+      id: "im-feishu-1",
+      provider: "feishu",
+      displayName: "Engineering Ops",
+      appId: "cli_12345",
+      defaultChatId: "oc_999",
+      defaultProjectId: "proj-1",
+      locale: "en-US",
+      enabled: true,
+      allowNonRedlineApproval: true,
+      credentialKeyRef: "im:im-feishu-1:secret",
+    });
+    expect(
+      parseExternalAppIntent({ kind: "im.channelToggle", id: "im-1", enabled: false })
+    ).toEqual({
+      kind: "im.channelToggle",
+      id: "im-1",
+      enabled: false,
+    });
+    expect(parseExternalAppIntent({ kind: "im.channelDelete", id: "im-1" })).toEqual({
+      kind: "im.channelDelete",
+      id: "im-1",
+    });
+    expect(
+      parseExternalAppIntent({ kind: "updater.check", channel: "stable", manifestJson: "{}" })
+    ).toEqual({
+      kind: "updater.check",
+      channel: "stable",
+      manifestJson: "{}",
+    });
+    expect(
+      parseExternalAppIntent({
+        kind: "updater.stage",
+        manifestJson: '{"version":"1.2.0"}',
+        bundlePath: "/tmp/solir-1.2.0.tar.zst",
+        ed25519SigHex: "aa",
+        mlDsa87SigHex: "bb",
+      })
+    ).toEqual({
+      kind: "updater.stage",
+      manifestJson: '{"version":"1.2.0"}',
+      bundlePath: "/tmp/solir-1.2.0.tar.zst",
+      ed25519SigHex: "aa",
+      mlDsa87SigHex: "bb",
+      ed25519PubHex: undefined,
+      mlDsa87PubHex: undefined,
+    });
+
+    expect(() =>
+      parseExternalAppIntent({
+        kind: "im.channelUpsert",
+        provider: "telegram",
+        displayName: "Bad",
+        appId: "app-1",
+      })
+    ).toThrow(/invalid field "provider"/);
+    expect(() =>
+      parseExternalAppIntent({ kind: "im.channelToggle", id: "im-1", enabled: "yes" })
+    ).toThrow(/invalid field "enabled"/);
+    expect(() => parseExternalAppIntent({ kind: "updater.stage", manifestJson: "{}" })).toThrow(
+      /invalid field "bundlePath"/
+    );
+
+    const env = createExtensibilityTestHarness();
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+
+    await graph.dispatcher.dispatch({
+      kind: "im.channelUpsert",
+      provider: "slack",
+      displayName: "   ",
+      appId: "xapp-1",
+    });
+    expect(graph.getState().toastMessage).toBe("Display name and App ID are required");
+
+    await graph.dispatcher.dispatch({ kind: "im.channelToggle", id: "   ", enabled: true });
+    await graph.dispatcher.dispatch({ kind: "im.channelDelete", id: "" });
+    await graph.dispatcher.dispatch({
+      kind: "updater.stage",
+      manifestJson: "   ",
+      bundlePath: "/tmp/bundle.tar.zst",
+    });
+    expect(graph.getState().toastMessage).toBe("Update manifest and bundle path are required");
+    expect(env.sentRequests).toHaveLength(0);
+
+    graph.dispose();
+  });
+
+  it("handles IM channels list, upsert, toggle, delete with Keychain cleanup, and IM_UPDATED sync delta", async () => {
+    const channelMap = new Map<string, ImChannelEntry>();
+    const handlers: Readonly<Record<number, RpcResponder>> = {
+      [ClefOp.IM_CHANNELS_LIST]: () =>
+        toBinary(
+          ImChannelsListResponseSchema,
+          create(ImChannelsListResponseSchema, {
+            channels: Array.from(channelMap.values()),
+          })
+        ),
+      [ClefOp.IM_CHANNEL_UPSERT]: (req) => {
+        const input = fromBinary(ImChannelUpsertRequestSchema, req.payload);
+        const entry = create(ImChannelEntrySchema, {
+          id: input.id || "im-feishu-1",
+          provider: input.provider,
+          displayName: input.displayName,
+          appId: input.appId,
+          defaultChatId: input.defaultChatId,
+          defaultProjectId: input.defaultProjectId,
+          locale: input.locale,
+          enabled: input.enabled,
+          allowNonRedlineApproval: input.allowNonRedlineApproval,
+          hasCredentials: Boolean(input.credentialKeyRef),
+          connectionState: resolveImConnState(input.enabled),
+          lastError: "",
+          updatedAt: "2026-12-14T10:00:00Z",
+        });
+        channelMap.set(entry.id, entry);
+        return toBinary(ImChannelEntrySchema, entry);
+      },
+      [ClefOp.IM_CHANNEL_TOGGLE]: (req) => {
+        const input = fromBinary(ImChannelToggleRequestSchema, req.payload);
+        const updated = buildToggledImEntry(channelMap.get(input.id), input.id, input.enabled);
+        channelMap.set(updated.id, updated);
+        return toBinary(ImChannelEntrySchema, updated);
+      },
+      [ClefOp.IM_CHANNEL_DELETE]: (req) => {
+        const input = fromBinary(ImChannelDeleteRequestSchema, req.payload);
+        channelMap.delete(input.id);
+        return toBinary(
+          ImChannelDeleteResponseSchema,
+          create(ImChannelDeleteResponseSchema, { id: input.id, deleted: true })
+        );
+      },
+    };
+    const env = createExtensibilityTestHarness((req) => handlers[req.op]?.(req) ?? null);
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+
+    await graph.dispatcher.dispatch({
+      kind: "im.channelUpsert",
+      id: "im-feishu-1",
+      provider: "feishu",
+      displayName: "Release Bot",
+      appId: "cli_a1b2c3",
+      defaultChatId: "oc_release",
+      allowNonRedlineApproval: true,
+      credentialKeyRef: imChannelSecretKey("im-feishu-1"),
+    });
+
+    const upsertReq = env.sentRequests.find((r) => r.op === ClefOp.IM_CHANNEL_UPSERT);
+    expect(upsertReq).toBeDefined();
+    const decodedUpsert = fromBinary(ImChannelUpsertRequestSchema, upsertReq!.payload);
+    expect(decodedUpsert.credentialKeyRef).toBe("im:im-feishu-1:secret");
+    expect(graph.getState().imChannelsLoading).toBe(false);
+    expect(graph.getState().imChannels).toHaveLength(1);
+    expect(graph.getState().imChannels[0]).toMatchObject({
+      id: "im-feishu-1",
+      provider: "feishu",
+      displayName: "Release Bot",
+      appId: "cli_a1b2c3",
+      defaultChatId: "oc_release",
+      hasCredentials: true,
+      allowNonRedlineApproval: true,
+      connectionState: "connected",
+    });
+
+    await graph.dispatcher.dispatch({
+      kind: "im.channelToggle",
+      id: "im-feishu-1",
+      enabled: false,
+    });
+    expect(graph.getState().imChannels[0]?.enabled).toBe(false);
+    expect(graph.getState().imChannels[0]?.connectionState).toBe("disabled");
+    expect(graph.getState().toastMessage).toContain("Disabled IM channel");
+
+    await graph.dispatcher.dispatch({ kind: "im.channelsList" });
+    expect(graph.getState().imChannels).toHaveLength(1);
+
+    await graph.dispatcher.dispatch({ kind: "im.channelDelete", id: "im-feishu-1" });
+    expect(graph.getState().imChannels).toHaveLength(0);
+    expect(env.deletedSecrets).toContain("im:im-feishu-1:secret");
+
+    env.emitSyncDelta(
+      SyncDeltaOp.IM_UPDATED,
+      toBinary(
+        ImChannelsListResponseSchema,
+        create(ImChannelsListResponseSchema, {
+          channels: [
+            {
+              id: "im-slack-1",
+              provider: "slack",
+              displayName: "Slack Socket Ops",
+              appId: "A012345",
+              enabled: true,
+              hasCredentials: true,
+              connectionState: "connecting",
+            },
+          ],
+        })
+      ),
+      { topic: SyncTopic.EXTENSIBILITY, seq: 1n }
+    );
+    expect(graph.getState().imChannels).toHaveLength(1);
+    expect(graph.getState().imChannels[0]).toMatchObject({
+      id: "im-slack-1",
+      provider: "slack",
+      connectionState: "connecting",
+    });
+
+    graph.dispose();
+  });
+
+  it("handles updater.check, updater.stage, updaterBusy lifecycle, and UPDATER_STATE sync delta", async () => {
+    const busyTrace: boolean[] = [];
+    const handlers: Readonly<Record<number, RpcResponder>> = {
+      [ClefOp.UPDATER_CHECK]: (req) => {
+        const input = fromBinary(UpdaterCheckRequestSchema, req.payload);
+        return toBinary(
+          UpdaterStatusResponseSchema,
+          create(UpdaterStatusResponseSchema, {
+            currentVersion: "1.0.0",
+            latestVersion: "1.1.0",
+            updateAvailable: true,
+            verifiedDualPqc: true,
+            stagedVersion: "",
+            status: "update_available",
+            detail: `channel=${input.channel || "stable"} Ed25519+ML-DSA-87 verified`,
+            checkedAt: "2026-12-14T10:05:00Z",
+          })
+        );
+      },
+      [ClefOp.UPDATER_STAGE]: (req) => {
+        const input = fromBinary(UpdaterStageRequestSchema, req.payload);
+        return toBinary(
+          UpdaterStageResponseSchema,
+          create(UpdaterStageResponseSchema, {
+            staged: Boolean(input.ed25519SigHex && input.mlDsa87SigHex),
+            version: "1.1.0",
+            stageDir: "/Users/test/.solir/updater/staged/1.1.0",
+            detail: "Dual-signature verified and staged",
+          })
+        );
+      },
+    };
+    const env = createExtensibilityTestHarness((req) => handlers[req.op]?.(req) ?? null);
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    const unsub = graph.subscribe((state) => {
+      busyTrace.push(state.updaterBusy);
+    });
+
+    await graph.dispatcher.dispatch({ kind: "updater.check", channel: "stable" });
+    expect(busyTrace).toContain(true);
+    expect(graph.getState().updaterBusy).toBe(false);
+    expect(graph.getState().updaterStatus).toEqual({
+      currentVersion: "1.0.0",
+      latestVersion: "1.1.0",
+      updateAvailable: true,
+      verifiedDualPqc: true,
+      stagedVersion: undefined,
+      status: "update_available",
+      detail: "channel=stable Ed25519+ML-DSA-87 verified",
+      checkedAt: "2026-12-14T10:05:00Z",
+    });
+    expect(graph.getState().toastMessage).toBe("Signed update 1.1.0 available");
+
+    await graph.dispatcher.dispatch({
+      kind: "updater.stage",
+      manifestJson: '{"version":"1.1.0"}',
+      bundlePath: "/tmp/solir-1.1.0.tar.zst",
+      ed25519SigHex: "aa".repeat(64),
+      mlDsa87SigHex: "bb".repeat(64),
+    });
+    expect(graph.getState().updaterBusy).toBe(false);
+    expect(graph.getState().updaterStatus).toMatchObject({
+      currentVersion: "1.0.0",
+      latestVersion: "1.1.0",
+      verifiedDualPqc: true,
+      stagedVersion: "1.1.0",
+      stageDir: "/Users/test/.solir/updater/staged/1.1.0",
+      status: "staged",
+      detail: "Dual-signature verified and staged",
+    });
+    expect(graph.getState().toastMessage).toBe("Staged signed update 1.1.0");
+
+    env.emitSyncDelta(
+      SyncDeltaOp.UPDATER_STATE,
+      toBinary(
+        UpdaterStatusResponseSchema,
+        create(UpdaterStatusResponseSchema, {
+          currentVersion: "1.1.0",
+          latestVersion: "1.1.0",
+          updateAvailable: false,
+          verifiedDualPqc: true,
+          stagedVersion: "",
+          status: "up_to_date",
+          detail: "Running latest signed release",
+          checkedAt: "2026-12-14T10:15:00Z",
+        })
+      ),
+      { topic: SyncTopic.EXTENSIBILITY, seq: 1n }
+    );
+    expect(graph.getState().updaterStatus).toEqual({
+      currentVersion: "1.1.0",
+      latestVersion: "1.1.0",
+      updateAvailable: false,
+      verifiedDualPqc: true,
+      stagedVersion: undefined,
+      status: "up_to_date",
+      detail: "Running latest signed release",
+      checkedAt: "2026-12-14T10:15:00Z",
+    });
 
     unsub();
     graph.dispose();

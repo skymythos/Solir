@@ -1,6 +1,10 @@
-import type { ConfigImportSourceName } from "@solir/protocol";
+import type { ConfigImportSourceName, ImProviderName } from "@solir/protocol";
 import type { JsonObject } from "../types/json";
 import type { NonEmptyTrimmedString } from "./parsePrimitives";
+
+export function imChannelSecretKey(channelId: string): string {
+  return `im:${channelId}:secret`;
+}
 
 export type ExtensibilityAppIntent =
   | ({
@@ -69,6 +73,43 @@ export type ExtensibilityAppIntent =
       readonly kind: "configImport.apply";
       readonly candidateIds: readonly string[];
       readonly targetProjectId?: string;
+    } & JsonObject)
+  | ({ readonly kind: "im.channelsList" } & JsonObject)
+  | ({
+      readonly kind: "im.channelUpsert";
+      readonly id?: string;
+      readonly provider: ImProviderName;
+      readonly displayName: string;
+      readonly appId: string;
+      readonly defaultChatId?: string;
+      readonly defaultProjectId?: string;
+      readonly locale?: string;
+      readonly enabled?: boolean;
+      readonly allowNonRedlineApproval?: boolean;
+      readonly credentialKeyRef?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "im.channelToggle";
+      readonly id: string;
+      readonly enabled: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "im.channelDelete";
+      readonly id: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "updater.check";
+      readonly manifestJson?: string;
+      readonly channel?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "updater.stage";
+      readonly manifestJson: string;
+      readonly bundlePath: string;
+      readonly ed25519SigHex?: string;
+      readonly mlDsa87SigHex?: string;
+      readonly ed25519PubHex?: string;
+      readonly mlDsa87PubHex?: string;
     } & JsonObject);
 
 export type ExtensibilityParsedOverrides = {
@@ -137,5 +178,41 @@ export type ExtensibilityParsedOverrides = {
     readonly kind: "configImport.apply";
     readonly candidateIds: readonly NonEmptyTrimmedString[];
     readonly targetProjectId?: NonEmptyTrimmedString;
+  };
+  readonly "im.channelUpsert": {
+    readonly kind: "im.channelUpsert";
+    readonly id?: NonEmptyTrimmedString;
+    readonly provider: ImProviderName;
+    readonly displayName: NonEmptyTrimmedString;
+    readonly appId: NonEmptyTrimmedString;
+    readonly defaultChatId?: NonEmptyTrimmedString;
+    readonly defaultProjectId?: NonEmptyTrimmedString;
+    readonly locale?: NonEmptyTrimmedString;
+    readonly enabled: boolean;
+    readonly allowNonRedlineApproval: boolean;
+    readonly credentialKeyRef?: NonEmptyTrimmedString;
+  };
+  readonly "im.channelToggle": {
+    readonly kind: "im.channelToggle";
+    readonly id: NonEmptyTrimmedString;
+    readonly enabled: boolean;
+  };
+  readonly "im.channelDelete": {
+    readonly kind: "im.channelDelete";
+    readonly id: NonEmptyTrimmedString;
+  };
+  readonly "updater.check": {
+    readonly kind: "updater.check";
+    readonly manifestJson?: NonEmptyTrimmedString;
+    readonly channel?: NonEmptyTrimmedString;
+  };
+  readonly "updater.stage": {
+    readonly kind: "updater.stage";
+    readonly manifestJson: NonEmptyTrimmedString;
+    readonly bundlePath: NonEmptyTrimmedString;
+    readonly ed25519SigHex?: NonEmptyTrimmedString;
+    readonly mlDsa87SigHex?: NonEmptyTrimmedString;
+    readonly ed25519PubHex?: NonEmptyTrimmedString;
+    readonly mlDsa87PubHex?: NonEmptyTrimmedString;
   };
 };

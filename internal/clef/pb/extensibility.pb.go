@@ -1997,6 +1997,758 @@ func (x *ConfigImportApplyResponse) GetWarnings() []string {
 	return nil
 }
 
+type ImChannelEntry struct {
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Id                      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Provider                string                 `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
+	DisplayName             string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	AppId                   string                 `protobuf:"bytes,4,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	DefaultChatId           string                 `protobuf:"bytes,5,opt,name=default_chat_id,json=defaultChatId,proto3" json:"default_chat_id,omitempty"`
+	DefaultProjectId        string                 `protobuf:"bytes,6,opt,name=default_project_id,json=defaultProjectId,proto3" json:"default_project_id,omitempty"`
+	Locale                  string                 `protobuf:"bytes,7,opt,name=locale,proto3" json:"locale,omitempty"`
+	Enabled                 bool                   `protobuf:"varint,8,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	AllowNonRedlineApproval bool                   `protobuf:"varint,9,opt,name=allow_non_redline_approval,json=allowNonRedlineApproval,proto3" json:"allow_non_redline_approval,omitempty"`
+	HasCredentials          bool                   `protobuf:"varint,10,opt,name=has_credentials,json=hasCredentials,proto3" json:"has_credentials,omitempty"`
+	ConnectionState         string                 `protobuf:"bytes,11,opt,name=connection_state,json=connectionState,proto3" json:"connection_state,omitempty"`
+	LastError               string                 `protobuf:"bytes,12,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	UpdatedAt               string                 `protobuf:"bytes,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *ImChannelEntry) Reset() {
+	*x = ImChannelEntry{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImChannelEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImChannelEntry) ProtoMessage() {}
+
+func (x *ImChannelEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImChannelEntry.ProtoReflect.Descriptor instead.
+func (*ImChannelEntry) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ImChannelEntry) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetDefaultChatId() string {
+	if x != nil {
+		return x.DefaultChatId
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetDefaultProjectId() string {
+	if x != nil {
+		return x.DefaultProjectId
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetLocale() string {
+	if x != nil {
+		return x.Locale
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *ImChannelEntry) GetAllowNonRedlineApproval() bool {
+	if x != nil {
+		return x.AllowNonRedlineApproval
+	}
+	return false
+}
+
+func (x *ImChannelEntry) GetHasCredentials() bool {
+	if x != nil {
+		return x.HasCredentials
+	}
+	return false
+}
+
+func (x *ImChannelEntry) GetConnectionState() string {
+	if x != nil {
+		return x.ConnectionState
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetLastError() string {
+	if x != nil {
+		return x.LastError
+	}
+	return ""
+}
+
+func (x *ImChannelEntry) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+type ImChannelsListResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Channels      []*ImChannelEntry      `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImChannelsListResponse) Reset() {
+	*x = ImChannelsListResponse{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImChannelsListResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImChannelsListResponse) ProtoMessage() {}
+
+func (x *ImChannelsListResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImChannelsListResponse.ProtoReflect.Descriptor instead.
+func (*ImChannelsListResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ImChannelsListResponse) GetChannels() []*ImChannelEntry {
+	if x != nil {
+		return x.Channels
+	}
+	return nil
+}
+
+type ImChannelUpsertRequest struct {
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Id                      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Provider                string                 `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
+	DisplayName             string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	AppId                   string                 `protobuf:"bytes,4,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	DefaultChatId           string                 `protobuf:"bytes,5,opt,name=default_chat_id,json=defaultChatId,proto3" json:"default_chat_id,omitempty"`
+	DefaultProjectId        string                 `protobuf:"bytes,6,opt,name=default_project_id,json=defaultProjectId,proto3" json:"default_project_id,omitempty"`
+	Locale                  string                 `protobuf:"bytes,7,opt,name=locale,proto3" json:"locale,omitempty"`
+	Enabled                 bool                   `protobuf:"varint,8,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	AllowNonRedlineApproval bool                   `protobuf:"varint,9,opt,name=allow_non_redline_approval,json=allowNonRedlineApproval,proto3" json:"allow_non_redline_approval,omitempty"`
+	CredentialKeyRef        string                 `protobuf:"bytes,10,opt,name=credential_key_ref,json=credentialKeyRef,proto3" json:"credential_key_ref,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *ImChannelUpsertRequest) Reset() {
+	*x = ImChannelUpsertRequest{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImChannelUpsertRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImChannelUpsertRequest) ProtoMessage() {}
+
+func (x *ImChannelUpsertRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImChannelUpsertRequest.ProtoReflect.Descriptor instead.
+func (*ImChannelUpsertRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ImChannelUpsertRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ImChannelUpsertRequest) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *ImChannelUpsertRequest) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *ImChannelUpsertRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ImChannelUpsertRequest) GetDefaultChatId() string {
+	if x != nil {
+		return x.DefaultChatId
+	}
+	return ""
+}
+
+func (x *ImChannelUpsertRequest) GetDefaultProjectId() string {
+	if x != nil {
+		return x.DefaultProjectId
+	}
+	return ""
+}
+
+func (x *ImChannelUpsertRequest) GetLocale() string {
+	if x != nil {
+		return x.Locale
+	}
+	return ""
+}
+
+func (x *ImChannelUpsertRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *ImChannelUpsertRequest) GetAllowNonRedlineApproval() bool {
+	if x != nil {
+		return x.AllowNonRedlineApproval
+	}
+	return false
+}
+
+func (x *ImChannelUpsertRequest) GetCredentialKeyRef() string {
+	if x != nil {
+		return x.CredentialKeyRef
+	}
+	return ""
+}
+
+type ImChannelToggleRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Enabled       bool                   `protobuf:"varint,2,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImChannelToggleRequest) Reset() {
+	*x = ImChannelToggleRequest{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImChannelToggleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImChannelToggleRequest) ProtoMessage() {}
+
+func (x *ImChannelToggleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImChannelToggleRequest.ProtoReflect.Descriptor instead.
+func (*ImChannelToggleRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ImChannelToggleRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ImChannelToggleRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+type ImChannelDeleteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImChannelDeleteRequest) Reset() {
+	*x = ImChannelDeleteRequest{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImChannelDeleteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImChannelDeleteRequest) ProtoMessage() {}
+
+func (x *ImChannelDeleteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImChannelDeleteRequest.ProtoReflect.Descriptor instead.
+func (*ImChannelDeleteRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ImChannelDeleteRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type ImChannelDeleteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Deleted       bool                   `protobuf:"varint,2,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImChannelDeleteResponse) Reset() {
+	*x = ImChannelDeleteResponse{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImChannelDeleteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImChannelDeleteResponse) ProtoMessage() {}
+
+func (x *ImChannelDeleteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImChannelDeleteResponse.ProtoReflect.Descriptor instead.
+func (*ImChannelDeleteResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ImChannelDeleteResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ImChannelDeleteResponse) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+type UpdaterCheckRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ManifestJson  string                 `protobuf:"bytes,1,opt,name=manifest_json,json=manifestJson,proto3" json:"manifest_json,omitempty"`
+	Channel       string                 `protobuf:"bytes,2,opt,name=channel,proto3" json:"channel,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdaterCheckRequest) Reset() {
+	*x = UpdaterCheckRequest{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdaterCheckRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdaterCheckRequest) ProtoMessage() {}
+
+func (x *UpdaterCheckRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdaterCheckRequest.ProtoReflect.Descriptor instead.
+func (*UpdaterCheckRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *UpdaterCheckRequest) GetManifestJson() string {
+	if x != nil {
+		return x.ManifestJson
+	}
+	return ""
+}
+
+func (x *UpdaterCheckRequest) GetChannel() string {
+	if x != nil {
+		return x.Channel
+	}
+	return ""
+}
+
+type UpdaterStatusResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CurrentVersion  string                 `protobuf:"bytes,1,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
+	LatestVersion   string                 `protobuf:"bytes,2,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	UpdateAvailable bool                   `protobuf:"varint,3,opt,name=update_available,json=updateAvailable,proto3" json:"update_available,omitempty"`
+	VerifiedDualPqc bool                   `protobuf:"varint,4,opt,name=verified_dual_pqc,json=verifiedDualPqc,proto3" json:"verified_dual_pqc,omitempty"`
+	StagedVersion   string                 `protobuf:"bytes,5,opt,name=staged_version,json=stagedVersion,proto3" json:"staged_version,omitempty"`
+	Status          string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
+	Detail          string                 `protobuf:"bytes,7,opt,name=detail,proto3" json:"detail,omitempty"`
+	CheckedAt       string                 `protobuf:"bytes,8,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UpdaterStatusResponse) Reset() {
+	*x = UpdaterStatusResponse{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdaterStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdaterStatusResponse) ProtoMessage() {}
+
+func (x *UpdaterStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdaterStatusResponse.ProtoReflect.Descriptor instead.
+func (*UpdaterStatusResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *UpdaterStatusResponse) GetCurrentVersion() string {
+	if x != nil {
+		return x.CurrentVersion
+	}
+	return ""
+}
+
+func (x *UpdaterStatusResponse) GetLatestVersion() string {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return ""
+}
+
+func (x *UpdaterStatusResponse) GetUpdateAvailable() bool {
+	if x != nil {
+		return x.UpdateAvailable
+	}
+	return false
+}
+
+func (x *UpdaterStatusResponse) GetVerifiedDualPqc() bool {
+	if x != nil {
+		return x.VerifiedDualPqc
+	}
+	return false
+}
+
+func (x *UpdaterStatusResponse) GetStagedVersion() string {
+	if x != nil {
+		return x.StagedVersion
+	}
+	return ""
+}
+
+func (x *UpdaterStatusResponse) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *UpdaterStatusResponse) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *UpdaterStatusResponse) GetCheckedAt() string {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return ""
+}
+
+type UpdaterStageRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ManifestJson   string                 `protobuf:"bytes,1,opt,name=manifest_json,json=manifestJson,proto3" json:"manifest_json,omitempty"`
+	BundlePath     string                 `protobuf:"bytes,2,opt,name=bundle_path,json=bundlePath,proto3" json:"bundle_path,omitempty"`
+	Ed25519SigHex  string                 `protobuf:"bytes,3,opt,name=ed25519_sig_hex,json=ed25519SigHex,proto3" json:"ed25519_sig_hex,omitempty"`
+	MlDsa_87SigHex string                 `protobuf:"bytes,4,opt,name=ml_dsa_87_sig_hex,json=mlDsa87SigHex,proto3" json:"ml_dsa_87_sig_hex,omitempty"`
+	Ed25519PubHex  string                 `protobuf:"bytes,5,opt,name=ed25519_pub_hex,json=ed25519PubHex,proto3" json:"ed25519_pub_hex,omitempty"`
+	MlDsa_87PubHex string                 `protobuf:"bytes,6,opt,name=ml_dsa_87_pub_hex,json=mlDsa87PubHex,proto3" json:"ml_dsa_87_pub_hex,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *UpdaterStageRequest) Reset() {
+	*x = UpdaterStageRequest{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdaterStageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdaterStageRequest) ProtoMessage() {}
+
+func (x *UpdaterStageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdaterStageRequest.ProtoReflect.Descriptor instead.
+func (*UpdaterStageRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *UpdaterStageRequest) GetManifestJson() string {
+	if x != nil {
+		return x.ManifestJson
+	}
+	return ""
+}
+
+func (x *UpdaterStageRequest) GetBundlePath() string {
+	if x != nil {
+		return x.BundlePath
+	}
+	return ""
+}
+
+func (x *UpdaterStageRequest) GetEd25519SigHex() string {
+	if x != nil {
+		return x.Ed25519SigHex
+	}
+	return ""
+}
+
+func (x *UpdaterStageRequest) GetMlDsa_87SigHex() string {
+	if x != nil {
+		return x.MlDsa_87SigHex
+	}
+	return ""
+}
+
+func (x *UpdaterStageRequest) GetEd25519PubHex() string {
+	if x != nil {
+		return x.Ed25519PubHex
+	}
+	return ""
+}
+
+func (x *UpdaterStageRequest) GetMlDsa_87PubHex() string {
+	if x != nil {
+		return x.MlDsa_87PubHex
+	}
+	return ""
+}
+
+type UpdaterStageResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Staged        bool                   `protobuf:"varint,1,opt,name=staged,proto3" json:"staged,omitempty"`
+	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	StageDir      string                 `protobuf:"bytes,3,opt,name=stage_dir,json=stageDir,proto3" json:"stage_dir,omitempty"`
+	Detail        string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdaterStageResponse) Reset() {
+	*x = UpdaterStageResponse{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdaterStageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdaterStageResponse) ProtoMessage() {}
+
+func (x *UpdaterStageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdaterStageResponse.ProtoReflect.Descriptor instead.
+func (*UpdaterStageResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *UpdaterStageResponse) GetStaged() bool {
+	if x != nil {
+		return x.Staged
+	}
+	return false
+}
+
+func (x *UpdaterStageResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *UpdaterStageResponse) GetStageDir() string {
+	if x != nil {
+		return x.StageDir
+	}
+	return ""
+}
+
+func (x *UpdaterStageResponse) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
 var File_solir_clef_v1_extensibility_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_extensibility_proto_rawDesc = "" +
@@ -2162,7 +2914,72 @@ const file_solir_clef_v1_extensibility_proto_rawDesc = "" +
 	"\x0eimported_count\x18\x01 \x01(\x05R\rimportedCount\x12#\n" +
 	"\rskipped_count\x18\x02 \x01(\x05R\fskippedCount\x12!\n" +
 	"\fimported_ids\x18\x03 \x03(\tR\vimportedIds\x12\x1a\n" +
-	"\bwarnings\x18\x04 \x03(\tR\bwarnings*\x9b\x04\n" +
+	"\bwarnings\x18\x04 \x03(\tR\bwarnings\"\xcd\x03\n" +
+	"\x0eImChannelEntry\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bprovider\x18\x02 \x01(\tR\bprovider\x12!\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x15\n" +
+	"\x06app_id\x18\x04 \x01(\tR\x05appId\x12&\n" +
+	"\x0fdefault_chat_id\x18\x05 \x01(\tR\rdefaultChatId\x12,\n" +
+	"\x12default_project_id\x18\x06 \x01(\tR\x10defaultProjectId\x12\x16\n" +
+	"\x06locale\x18\a \x01(\tR\x06locale\x12\x18\n" +
+	"\aenabled\x18\b \x01(\bR\aenabled\x12;\n" +
+	"\x1aallow_non_redline_approval\x18\t \x01(\bR\x17allowNonRedlineApproval\x12'\n" +
+	"\x0fhas_credentials\x18\n" +
+	" \x01(\bR\x0ehasCredentials\x12)\n" +
+	"\x10connection_state\x18\v \x01(\tR\x0fconnectionState\x12\x1d\n" +
+	"\n" +
+	"last_error\x18\f \x01(\tR\tlastError\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\r \x01(\tR\tupdatedAt\"S\n" +
+	"\x16ImChannelsListResponse\x129\n" +
+	"\bchannels\x18\x01 \x03(\v2\x1d.solir.clef.v1.ImChannelEntryR\bchannels\"\xf1\x02\n" +
+	"\x16ImChannelUpsertRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bprovider\x18\x02 \x01(\tR\bprovider\x12!\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x15\n" +
+	"\x06app_id\x18\x04 \x01(\tR\x05appId\x12&\n" +
+	"\x0fdefault_chat_id\x18\x05 \x01(\tR\rdefaultChatId\x12,\n" +
+	"\x12default_project_id\x18\x06 \x01(\tR\x10defaultProjectId\x12\x16\n" +
+	"\x06locale\x18\a \x01(\tR\x06locale\x12\x18\n" +
+	"\aenabled\x18\b \x01(\bR\aenabled\x12;\n" +
+	"\x1aallow_non_redline_approval\x18\t \x01(\bR\x17allowNonRedlineApproval\x12,\n" +
+	"\x12credential_key_ref\x18\n" +
+	" \x01(\tR\x10credentialKeyRef\"B\n" +
+	"\x16ImChannelToggleRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\aenabled\x18\x02 \x01(\bR\aenabled\"(\n" +
+	"\x16ImChannelDeleteRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"C\n" +
+	"\x17ImChannelDeleteResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\adeleted\x18\x02 \x01(\bR\adeleted\"T\n" +
+	"\x13UpdaterCheckRequest\x12#\n" +
+	"\rmanifest_json\x18\x01 \x01(\tR\fmanifestJson\x12\x18\n" +
+	"\achannel\x18\x02 \x01(\tR\achannel\"\xb4\x02\n" +
+	"\x15UpdaterStatusResponse\x12'\n" +
+	"\x0fcurrent_version\x18\x01 \x01(\tR\x0ecurrentVersion\x12%\n" +
+	"\x0elatest_version\x18\x02 \x01(\tR\rlatestVersion\x12)\n" +
+	"\x10update_available\x18\x03 \x01(\bR\x0fupdateAvailable\x12*\n" +
+	"\x11verified_dual_pqc\x18\x04 \x01(\bR\x0fverifiedDualPqc\x12%\n" +
+	"\x0estaged_version\x18\x05 \x01(\tR\rstagedVersion\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\x12\x16\n" +
+	"\x06detail\x18\a \x01(\tR\x06detail\x12\x1d\n" +
+	"\n" +
+	"checked_at\x18\b \x01(\tR\tcheckedAt\"\xff\x01\n" +
+	"\x13UpdaterStageRequest\x12#\n" +
+	"\rmanifest_json\x18\x01 \x01(\tR\fmanifestJson\x12\x1f\n" +
+	"\vbundle_path\x18\x02 \x01(\tR\n" +
+	"bundlePath\x12&\n" +
+	"\x0fed25519_sig_hex\x18\x03 \x01(\tR\red25519SigHex\x12(\n" +
+	"\x11ml_dsa_87_sig_hex\x18\x04 \x01(\tR\rmlDsa87SigHex\x12&\n" +
+	"\x0fed25519_pub_hex\x18\x05 \x01(\tR\red25519PubHex\x12(\n" +
+	"\x11ml_dsa_87_pub_hex\x18\x06 \x01(\tR\rmlDsa87PubHex\"}\n" +
+	"\x14UpdaterStageResponse\x12\x16\n" +
+	"\x06staged\x18\x01 \x01(\bR\x06staged\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1b\n" +
+	"\tstage_dir\x18\x03 \x01(\tR\bstageDir\x12\x16\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail*\x9b\x04\n" +
 	"\rHookEventKind\x12\x1f\n" +
 	"\x1bHOOK_EVENT_KIND_UNSPECIFIED\x10\x00\x12%\n" +
 	"!HOOK_EVENT_KIND_PRE_MODEL_REQUEST\x10\x01\x12&\n" +
@@ -2200,7 +3017,7 @@ func file_solir_clef_v1_extensibility_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_extensibility_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_extensibility_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_solir_clef_v1_extensibility_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_solir_clef_v1_extensibility_proto_goTypes = []any{
 	(HookEventKind)(0),                   // 0: solir.clef.v1.HookEventKind
 	(HookTrustStatus)(0),                 // 1: solir.clef.v1.HookTrustStatus
@@ -2229,6 +3046,16 @@ var file_solir_clef_v1_extensibility_proto_goTypes = []any{
 	(*ConfigImportPreviewResponse)(nil),  // 24: solir.clef.v1.ConfigImportPreviewResponse
 	(*ConfigImportApplyRequest)(nil),     // 25: solir.clef.v1.ConfigImportApplyRequest
 	(*ConfigImportApplyResponse)(nil),    // 26: solir.clef.v1.ConfigImportApplyResponse
+	(*ImChannelEntry)(nil),               // 27: solir.clef.v1.ImChannelEntry
+	(*ImChannelsListResponse)(nil),       // 28: solir.clef.v1.ImChannelsListResponse
+	(*ImChannelUpsertRequest)(nil),       // 29: solir.clef.v1.ImChannelUpsertRequest
+	(*ImChannelToggleRequest)(nil),       // 30: solir.clef.v1.ImChannelToggleRequest
+	(*ImChannelDeleteRequest)(nil),       // 31: solir.clef.v1.ImChannelDeleteRequest
+	(*ImChannelDeleteResponse)(nil),      // 32: solir.clef.v1.ImChannelDeleteResponse
+	(*UpdaterCheckRequest)(nil),          // 33: solir.clef.v1.UpdaterCheckRequest
+	(*UpdaterStatusResponse)(nil),        // 34: solir.clef.v1.UpdaterStatusResponse
+	(*UpdaterStageRequest)(nil),          // 35: solir.clef.v1.UpdaterStageRequest
+	(*UpdaterStageResponse)(nil),         // 36: solir.clef.v1.UpdaterStageResponse
 }
 var file_solir_clef_v1_extensibility_proto_depIdxs = []int32{
 	0,  // 0: solir.clef.v1.HookEntry.event:type_name -> solir.clef.v1.HookEventKind
@@ -2238,11 +3065,12 @@ var file_solir_clef_v1_extensibility_proto_depIdxs = []int32{
 	11, // 4: solir.clef.v1.PluginEntry.panels:type_name -> solir.clef.v1.PluginPanelDescriptor
 	12, // 5: solir.clef.v1.PluginsListResponse.plugins:type_name -> solir.clef.v1.PluginEntry
 	22, // 6: solir.clef.v1.ConfigImportPreviewResponse.candidates:type_name -> solir.clef.v1.ConfigImportCandidate
-	7,  // [7:7] is the sub-list for method output_type
-	7,  // [7:7] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	27, // 7: solir.clef.v1.ImChannelsListResponse.channels:type_name -> solir.clef.v1.ImChannelEntry
+	8,  // [8:8] is the sub-list for method output_type
+	8,  // [8:8] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_extensibility_proto_init() }
@@ -2256,7 +3084,7 @@ func file_solir_clef_v1_extensibility_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_extensibility_proto_rawDesc), len(file_solir_clef_v1_extensibility_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   25,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

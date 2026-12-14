@@ -38,9 +38,14 @@ impl PtyHandoverChannel {
         self.phase = HandoverPhase::BufferingForHandover;
     }
 
-    pub fn push_pty_output(&mut self, chunk: Vec<u8>) {
+    pub fn push_pty_output(&mut self, mut chunk: Vec<u8>) {
         if self.phase == HandoverPhase::Streaming {
             return;
+        }
+        if chunk.len() > HANDOVER_BUFFER_LIMIT_BYTES {
+            let excess = chunk.len() - HANDOVER_BUFFER_LIMIT_BYTES;
+            chunk = chunk.split_off(excess);
+            self.dropped_bytes += excess;
         }
         let len = chunk.len();
         while self.buffered_bytes + len > HANDOVER_BUFFER_LIMIT_BYTES {
@@ -53,6 +58,18 @@ impl PtyHandoverChannel {
         }
         self.buffered_bytes += len;
         self.buffer.push_back(chunk);
+    }
+
+    pub fn snapshot_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.buffered_bytes);
+        for chunk in &self.buffer {
+            out.extend_from_slice(chunk);
+        }
+        out
+    }
+
+    pub fn buffered_bytes(&self) -> usize {
+        self.buffered_bytes
     }
 
     pub fn claim_controller(&mut self, next_epoch: u64) -> Result<(), &'static str> {

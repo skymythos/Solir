@@ -97,6 +97,12 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_PLUGINS_TOGGLE:        TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_PLUGINS_REMOVE:        TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_PLUGINS_RUN_ACTION:    TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_IM_CHANNELS_LIST:      TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_IM_CHANNEL_UPSERT:     TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_IM_CHANNEL_TOGGLE:     TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_IM_CHANNEL_DELETE:     TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_UPDATER_CHECK:         TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_UPDATER_STAGE:         TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW: TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY:   TrustLocalHostOnly,
 
