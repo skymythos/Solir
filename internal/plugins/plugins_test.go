@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
+
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -28,12 +30,12 @@ func (s *stubMLDSA87Verifier) VerifyMLDSA87(pubKey, message, sig []byte) bool {
 	return s.allow && len(pubKey) == MLDSA87PubKeyBytes && len(message) > 0 && len(sig) == MLDSA87SigBytes
 }
 
-func newTestKeyMaterial(seedLabel string) (ed25519.PrivateKey, []byte) {
+func newTestKeyMaterial(seedLabel string) (ed25519.PrivateKey, *mldsa87.PrivateKey) {
 	edSeed := sha256.Sum256([]byte("ed25519|" + seedLabel))
 	edPriv := ed25519.NewKeyFromSeed(edSeed[:])
 	mlSeed := sha256.Sum256([]byte("mldsa87|" + seedLabel))
-	mlPub := expandSHA512Blocks("test-mldsa87-pub|", mlSeed[:], MLDSA87PubKeyBytes)
-	return edPriv, mlPub
+	_, mlPriv := GenerateDeterministicMLDSA87Key(mlSeed)
+	return edPriv, mlPriv
 }
 
 func openTestRegistry(t *testing.T, mlVerifier MLDSA87Verifier) (*Registry, *auth.TrustLedger, string) {
@@ -65,11 +67,11 @@ func installSignedManifest(
 	t *testing.T,
 	reg *Registry,
 	edPriv ed25519.PrivateKey,
-	mlPub []byte,
+	mlPriv *mldsa87.PrivateKey,
 	manifest PluginManifest,
 ) (*clefpb.PluginEntry, SignedBundle) {
 	t.Helper()
-	bundle, err := SignLocalBundle(edPriv, mlPub, manifest)
+	bundle, err := SignLocalBundle(edPriv, mlPriv, manifest)
 	if err != nil {
 		t.Fatalf("SignLocalBundle(%s): %v", manifest.ID, err)
 	}
@@ -203,22 +205,27 @@ func TestCanonicalManifestDeterminismAndCustomMLDSAVerifier(t *testing.T) {
 
 	verifier := &stubMLDSA87Verifier{allow: true}
 	reg, _, _ := openTestRegistry(t, verifier)
-	edPriv, mlPub := newTestKeyMaterial("custom-verifier")
-	entry, _ := installSignedManifest(t, reg, edPriv, mlPub, manifestA)
+	edPriv, mlPriv := newTestKeyMaterial("custom-verifier")
+	entry, _ := installSignedManifest(t, reg, edPriv, mlPriv, manifestA)
 	if entry.GetId() != "acme.ordered" || verifier.calls != 1 {
 		t.Fatalf("expected custom MLDSA87Verifier call count 1, got entry=%+v calls=%d", entry, verifier.calls)
 	}
 }
 
 func TestDualSignatureAndConsentVerificationFailClosed(t *testing.T) {
-	edPriv, mlPub := newTestKeyMaterial("publisher-alpha")
+	edPriv, mlPriv := newTestKeyMaterial("publisher-alpha")
+	_, otherMLPriv := newTestKeyMaterial("publisher-beta")
+	otherMLPub, err := marshalMLDSA87PublicKey(otherMLPriv)
+	if err != nil {
+		t.Fatalf("marshalMLDSA87PublicKey: %v", err)
+	}
 	manifest := PluginManifest{
 		ID:           "acme.code-metrics",
 		Name:         "Code Metrics",
 		Version:      "1.0.0",
 		Capabilities: []string{"workspace_read", "git_status"},
 	}
-	bundle, err := SignLocalBundle(edPriv, mlPub, manifest)
+	bundle, err := SignLocalBundle(edPriv, mlPriv, manifest)
 	if err != nil {
 		t.Fatalf("SignLocalBundle: %v", err)
 	}
@@ -246,6 +253,13 @@ func TestDualSignatureAndConsentVerificationFailClosed(t *testing.T) {
 			name: "bad-mldsa-sig",
 			mutate: func(b SignedBundle) SignedBundle {
 				b.MLDSA87SigHex = flipFirstHexByte(t, b.MLDSA87SigHex)
+				return b
+			},
+		},
+		{
+			name: "wrong-mldsa-pubkey",
+			mutate: func(b SignedBundle) SignedBundle {
+				b.MLDSA87PubHex = hex.EncodeToString(otherMLPub)
 				return b
 			},
 		},
@@ -292,7 +306,7 @@ func TestDualSignatureAndConsentVerificationFailClosed(t *testing.T) {
 }
 
 func TestUpdateBlocksPrivilegeEscalationUntilReconsent(t *testing.T) {
-	edPriv, mlPub := newTestKeyMaterial("publisher-escalation")
+	edPriv, mlPriv := newTestKeyMaterial("publisher-escalation")
 	reg, ledger, solirHome := openTestRegistry(t, nil)
 
 	manifestV1 := PluginManifest{
@@ -301,7 +315,7 @@ func TestUpdateBlocksPrivilegeEscalationUntilReconsent(t *testing.T) {
 		Version:      "1.0.0",
 		Capabilities: []string{"workspace_read", "git_status"},
 	}
-	installSignedManifest(t, reg, edPriv, mlPub, manifestV1)
+	installSignedManifest(t, reg, edPriv, mlPriv, manifestV1)
 
 	manifestV2 := PluginManifest{
 		ID:           "acme.linter",
@@ -309,7 +323,7 @@ func TestUpdateBlocksPrivilegeEscalationUntilReconsent(t *testing.T) {
 		Version:      "2.0.0",
 		Capabilities: []string{"workspace_read", "git_status", "network_egress"},
 	}
-	bundleV2, err := SignLocalBundle(edPriv, mlPub, manifestV2)
+	bundleV2, err := SignLocalBundle(edPriv, mlPriv, manifestV2)
 	if err != nil {
 		t.Fatalf("SignLocalBundle v2: %v", err)
 	}
@@ -371,7 +385,7 @@ func TestUpdateBlocksPrivilegeEscalationUntilReconsent(t *testing.T) {
 }
 
 func TestUpdateSubsetCapabilitiesAppliesCleanly(t *testing.T) {
-	edPriv, mlPub := newTestKeyMaterial("publisher-subset")
+	edPriv, mlPriv := newTestKeyMaterial("publisher-subset")
 	reg, ledger, _ := openTestRegistry(t, nil)
 
 	manifestV1 := PluginManifest{
@@ -380,7 +394,7 @@ func TestUpdateSubsetCapabilitiesAppliesCleanly(t *testing.T) {
 		Version:      "1.0.0",
 		Capabilities: []string{"workspace_read", "git_status"},
 	}
-	installSignedManifest(t, reg, edPriv, mlPub, manifestV1)
+	installSignedManifest(t, reg, edPriv, mlPriv, manifestV1)
 	if _, err := reg.Toggle(manifestV1.ID, false); err != nil {
 		t.Fatalf("Toggle(false): %v", err)
 	}
@@ -391,7 +405,7 @@ func TestUpdateSubsetCapabilitiesAppliesCleanly(t *testing.T) {
 		Version:      "1.1.0",
 		Capabilities: []string{"workspace_read"},
 	}
-	bundleV2, err := SignLocalBundle(edPriv, mlPub, manifestV2)
+	bundleV2, err := SignLocalBundle(edPriv, mlPriv, manifestV2)
 	if err != nil {
 		t.Fatalf("SignLocalBundle v2: %v", err)
 	}
@@ -422,7 +436,7 @@ func TestUpdateSubsetCapabilitiesAppliesCleanly(t *testing.T) {
 }
 
 func TestToggleRemoveAndPersistenceAcrossReload(t *testing.T) {
-	edPriv, mlPub := newTestKeyMaterial("publisher-lifecycle")
+	edPriv, mlPriv := newTestKeyMaterial("publisher-lifecycle")
 	reg, ledger, solirHome := openTestRegistry(t, nil)
 
 	manifest := PluginManifest{
@@ -431,7 +445,7 @@ func TestToggleRemoveAndPersistenceAcrossReload(t *testing.T) {
 		Version:      "1.0.0",
 		Capabilities: []string{"workspace_read"},
 	}
-	installed, _ := installSignedManifest(t, reg, edPriv, mlPub, manifest)
+	installed, _ := installSignedManifest(t, reg, edPriv, mlPriv, manifest)
 
 	toggledOff, err := reg.Toggle(manifest.ID, false)
 	if err != nil || toggledOff.GetEnabled() {
@@ -470,7 +484,7 @@ func TestToggleRemoveAndPersistenceAcrossReload(t *testing.T) {
 }
 
 func TestRunWorkerSandboxedExecutionAndGuards(t *testing.T) {
-	edPriv, mlPub := newTestKeyMaterial("publisher-worker")
+	edPriv, mlPriv := newTestKeyMaterial("publisher-worker")
 	reg, ledger, _ := openTestRegistry(t, nil)
 
 	workDir := filepath.Join(t.TempDir(), "workspace")
@@ -490,7 +504,7 @@ func TestRunWorkerSandboxedExecutionAndGuards(t *testing.T) {
 		Capabilities:     []string{"workspace_read", "sandbox_exec"},
 		WorkerEntrypoint: workerScript,
 	}
-	installed, _ := installSignedManifest(t, reg, edPriv, mlPub, manifest)
+	installed, _ := installSignedManifest(t, reg, edPriv, mlPriv, manifest)
 
 	stdout, stderr, err := reg.RunWorker(context.Background(), manifest.ID, workDir, []string{"hello-solir"})
 	if err != nil {
@@ -528,27 +542,77 @@ func TestRunWorkerSandboxedExecutionAndGuards(t *testing.T) {
 	}
 }
 
+func TestBuiltinCatalogWorkersExecuteInSandboxAndDetectTampering(t *testing.T) {
+	reg, _, solirHome := openTestRegistry(t, nil)
+	workDir := filepath.Join(t.TempDir(), "workspace")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatalf("mkdir workspace: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "sample.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatalf("write sample file: %v", err)
+	}
+
+	cases := []struct {
+		pluginID string
+		action   string
+		wantText string
+	}{
+		{"solir.git-worktree-lens", "refresh_worktrees", `"plugin":"solir.git-worktree-lens"`},
+		{"solir.security-posture-card", "refresh_posture", `"signature_scheme":"ed25519+ml-dsa-87"`},
+		{"solir.benchmark-runner", "run_benchmark", `"status":"completed"`},
+	}
+
+	for _, tc := range cases {
+		entry := findPluginEntry(reg.List(), tc.pluginID)
+		if entry == nil {
+			t.Fatalf("missing catalog entry %q", tc.pluginID)
+		}
+		if _, err := reg.Install(&clefpb.PluginInstallRequest{
+			PluginId:           tc.pluginID,
+			ConsentFingerprint: entry.GetPermissionFingerprint(),
+		}); err != nil {
+			t.Fatalf("Install(%s): %v", tc.pluginID, err)
+		}
+		ctx := WithWorkerEnv(context.Background(), map[string]string{
+			"SOLIR_PLUGIN_ACTION": tc.action,
+		})
+		stdout, stderr, err := reg.RunWorker(ctx, tc.pluginID, workDir, []string{tc.action})
+		if err != nil {
+			t.Fatalf("RunWorker(%s): %v (stdout=%q stderr=%q)", tc.pluginID, err, stdout, stderr)
+		}
+		if !strings.Contains(stdout, tc.wantText) || !strings.Contains(stdout, "SOLIR_A2UI_JSON:") {
+			t.Fatalf("unexpected stdout for %s: %q", tc.pluginID, stdout)
+		}
+	}
+
+	workerPath := filepath.Join(solirHome, "plugins", "solir.git-worktree-lens", "worker.sh")
+	if err := os.WriteFile(workerPath, []byte("#!/bin/sh\necho tampered\n"), 0o700); err != nil {
+		t.Fatalf("tamper worker script: %v", err)
+	}
+	if _, _, err := reg.RunWorker(context.Background(), "solir.git-worktree-lens", workDir, []string{"refresh_worktrees"}); err == nil {
+		t.Fatal("expected tampered builtin worker script to fail SHA-256 verification")
+	}
+}
+
 func TestRegistryConcurrentReadsAndCorruptedFileFailsLoudly(t *testing.T) {
 	reg, _, solirHome := openTestRegistry(t, nil)
-	catalogLens := findPluginEntry(reg.List(), "solir.git-worktree-lens")
-	if catalogLens == nil {
-		t.Fatal("missing builtin lens plugin")
+	edPriv, mlPriv := newTestKeyMaterial("publisher-declarative")
+	declarativeManifest := PluginManifest{
+		ID:           "acme.declarative-only",
+		Name:         "Declarative Only",
+		Version:      "1.0.0",
+		Capabilities: []string{"workspace_read"},
 	}
-	if _, err := reg.Install(&clefpb.PluginInstallRequest{
-		PluginId:           catalogLens.GetId(),
-		ConsentFingerprint: catalogLens.GetPermissionFingerprint(),
-	}); err != nil {
-		t.Fatalf("Install: %v", err)
-	}
-	if _, _, err := reg.RunWorker(context.Background(), catalogLens.GetId(), t.TempDir(), nil); err == nil {
+	installSignedManifest(t, reg, edPriv, mlPriv, declarativeManifest)
+	if _, _, err := reg.RunWorker(context.Background(), declarativeManifest.ID, t.TempDir(), nil); err == nil {
 		t.Fatal("expected declarative plugin without WorkerEntrypoint to fail closed")
 	}
 
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if len(reg.List()) != 3 {
-				t.Errorf("expected 3 entries in List")
+			if len(reg.List()) != 4 {
+				t.Errorf("expected 4 entries in List")
 			}
 		})
 	}

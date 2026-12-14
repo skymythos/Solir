@@ -105,6 +105,28 @@ func TestClaudeControlProtocolApprovalsQuestionsPlanDiffAndResume(t *testing.T) 
 	}
 }
 
+func TestClaudeApprovalKindNormalization(t *testing.T) {
+	cases := map[string]string{
+		"Read":         "workspace_read",
+		"glob":         "workspace_read",
+		"Grep":         "workspace_read",
+		"LS":           "workspace_read",
+		"view_file":    "workspace_read",
+		"Edit":         "workspace_write",
+		"Write":        "workspace_write",
+		"NotebookEdit": "workspace_write",
+		"file_change":  "workspace_write",
+		"Bash":         "command_execution",
+		"run_command":  "command_execution",
+		"CustomMCP":    "tool_execution",
+	}
+	for toolName, want := range cases {
+		if got := claudeApprovalKind(toolName); got != want {
+			t.Fatalf("claudeApprovalKind(%q) = %q, want %q", toolName, got, want)
+		}
+	}
+}
+
 func assertClaudeParityTurn1(t *testing.T, args []string, res TurnResult, events []CanonicalEvent) {
 	t.Helper()
 	joined := strings.Join(args, " ")

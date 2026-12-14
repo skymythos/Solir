@@ -678,6 +678,9 @@ func writeAtomicMetaFile(path string, data []byte) error {
 func (g *Gateway) refreshScrubberSecrets() {
 	vals := g.secrets.Values()
 	vals = append(vals, g.coordinatorSecrets()...)
+	if g.relay != nil {
+		vals = append(vals, g.relay.ActiveLeaseSecrets()...)
+	}
 	g.scrubber.SetSecrets(vals)
 }
 

@@ -13,6 +13,10 @@ export {
 } from "./primitives/NativeComponentRegistry";
 export { LiquidGlassSurface, DevGlassTabLens } from "./primitives/LiquidGlassSurface";
 export { SolirWorkspace } from "./components/workspace/SolirWorkspace";
+export {
+  MarketPluginPanelRenderer,
+  PluginSlotPanels,
+} from "./components/workspace/MarketPluginPanelRenderer";
 export { StreamBlockRow } from "./components/StreamBlockRow";
 export { TopGlassBar } from "./components/TopGlassBar";
 export { ComposerDock } from "./components/ComposerDock";

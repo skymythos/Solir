@@ -142,6 +142,7 @@ const (
 	ClefOp_CLEF_OP_SESSION_COMPACT            ClefOp = 129
 	ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE  ClefOp = 130
 	ClefOp_CLEF_OP_SESSION_SEARCH             ClefOp = 131
+	ClefOp_CLEF_OP_PLUGINS_RUN_ACTION         ClefOp = 132
 )
 
 // Enum value maps for ClefOp.
@@ -258,6 +259,7 @@ var (
 		129: "CLEF_OP_SESSION_COMPACT",
 		130: "CLEF_OP_ORCHESTRATION_GATE_CREATE",
 		131: "CLEF_OP_SESSION_SEARCH",
+		132: "CLEF_OP_PLUGINS_RUN_ACTION",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -371,6 +373,7 @@ var (
 		"CLEF_OP_SESSION_COMPACT":              129,
 		"CLEF_OP_ORCHESTRATION_GATE_CREATE":    130,
 		"CLEF_OP_SESSION_SEARCH":               131,
+		"CLEF_OP_PLUGINS_RUN_ACTION":           132,
 	}
 )
 
@@ -481,7 +484,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x95\x1b\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xb6\x1b\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -594,7 +597,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x15CLEF_OP_ATTENTION_ACK\x10\x80\x01\x12\x1c\n" +
 	"\x17CLEF_OP_SESSION_COMPACT\x10\x81\x01\x12&\n" +
 	"!CLEF_OP_ORCHESTRATION_GATE_CREATE\x10\x82\x01\x12\x1b\n" +
-	"\x16CLEF_OP_SESSION_SEARCH\x10\x83\x01*\xbe\x02\n" +
+	"\x16CLEF_OP_SESSION_SEARCH\x10\x83\x01\x12\x1f\n" +
+	"\x1aCLEF_OP_PLUGINS_RUN_ACTION\x10\x84\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

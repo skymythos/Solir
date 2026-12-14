@@ -33,6 +33,7 @@ export type ExtensibilityHandlers = Pick<
   | "plugins.update"
   | "plugins.toggle"
   | "plugins.remove"
+  | "plugins.runAction"
   | "configImport.preview"
   | "configImport.apply"
 >;

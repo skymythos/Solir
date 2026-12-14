@@ -96,6 +96,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_PLUGINS_UPDATE:        TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_PLUGINS_TOGGLE:        TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_PLUGINS_REMOVE:        TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_PLUGINS_RUN_ACTION:    TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW: TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY:   TrustLocalHostOnly,
 

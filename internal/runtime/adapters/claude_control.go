@@ -104,10 +104,12 @@ func handleClaudeControlRequest(
 
 func claudeApprovalKind(toolName string) string {
 	switch strings.ToLower(strings.TrimSpace(toolName)) {
-	case "bash":
+	case "read", "notebookread", "glob", "grep", "ls", "view_file", "search":
+		return "workspace_read"
+	case "edit", "write", "multiedit", "notebookedit", "file_change":
+		return "workspace_write"
+	case "bash", "shell", "command", "command_execution", "run_command":
 		return "command_execution"
-	case "edit", "write", "multiedit", "notebookedit":
-		return "file_change"
 	default:
 		return "tool_execution"
 	}

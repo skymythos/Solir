@@ -209,8 +209,9 @@ func TestStageCPluginMarketplaceInstallAndAntiEscalationGate(t *testing.T) {
 	seed := make([]byte, ed25519.SeedSize)
 	seed[0] = 42
 	edPriv := ed25519.NewKeyFromSeed(seed)
-	mlPub := make([]byte, plugins.MLDSA87PubKeyBytes)
-	mlPub[0] = 7
+	var mlSeed [32]byte
+	mlSeed[0] = 7
+	_, mlPriv := plugins.GenerateDeterministicMLDSA87Key(mlSeed)
 
 	v1 := plugins.PluginManifest{
 		ID:           "demo.trusted-lens",
@@ -220,7 +221,7 @@ func TestStageCPluginMarketplaceInstallAndAntiEscalationGate(t *testing.T) {
 		Author:       "Solir QA",
 		Capabilities: []string{"workspace_read"},
 	}
-	b1, err := plugins.SignLocalBundle(edPriv, mlPub, v1)
+	b1, err := plugins.SignLocalBundle(edPriv, mlPriv, v1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +246,7 @@ func TestStageCPluginMarketplaceInstallAndAntiEscalationGate(t *testing.T) {
 	v2 := v1
 	v2.Version = "1.1.0"
 	v2.Capabilities = []string{"workspace_read", "network_egress"}
-	b2, err := plugins.SignLocalBundle(edPriv, mlPub, v2)
+	b2, err := plugins.SignLocalBundle(edPriv, mlPriv, v2)
 	if err != nil {
 		t.Fatal(err)
 	}

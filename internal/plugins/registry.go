@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,36 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
+
+type workerEnvContextKey struct{}
+
+func WithWorkerEnv(ctx context.Context, env map[string]string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if len(env) == 0 {
+		return ctx
+	}
+	cloned := make(map[string]string, len(env))
+	for k, v := range env {
+		cleanKey := strings.TrimSpace(k)
+		if !isAllowedPluginEnvKey(cleanKey) || containsControlChars(v) {
+			continue
+		}
+		cloned[cleanKey] = v
+	}
+	if len(cloned) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, workerEnvContextKey{}, cloned)
+}
+
+func isAllowedPluginEnvKey(key string) bool {
+	if !strings.HasPrefix(key, "SOLIR_PLUGIN_") {
+		return false
+	}
+	return key != "SOLIR_PLUGIN_ID" && key != "SOLIR_PLUGIN_VERSION"
+}
 
 type persistedPluginsFile struct {
 	Version int                        `json:"version"`
@@ -147,6 +178,10 @@ func (r *Registry) Install(req *clefpb.PluginInstallRequest) (*clefpb.PluginEntr
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	return r.commitInstallLocked(manifest, manifestSHA, fp)
+}
+
+func (r *Registry) commitInstallLocked(manifest PluginManifest, manifestSHA, fp string) (*clefpb.PluginEntry, error) {
 	if _, exists := r.installed[manifest.ID]; exists {
 		return nil, fmt.Errorf("plugin %q is already installed", manifest.ID)
 	}
@@ -160,6 +195,9 @@ func (r *Registry) Install(req *clefpb.PluginInstallRequest) (*clefpb.PluginEntr
 	); err != nil {
 		return nil, fmt.Errorf("record plugin trust: %w", err)
 	}
+	if err := r.materializeBuiltinWorkerLocked(manifest); err != nil {
+		return nil, err
+	}
 	rec := installedRecord{
 		Manifest:              cloneManifest(manifest),
 		Enabled:               true,
@@ -172,6 +210,9 @@ func (r *Registry) Install(req *clefpb.PluginInstallRequest) (*clefpb.PluginEntr
 	r.installed[manifest.ID] = rec
 	if err := r.saveLocked(); err != nil {
 		delete(r.installed, manifest.ID)
+		if rmErr := os.RemoveAll(r.pluginDir(manifest.ID)); rmErr != nil {
+			return nil, fmt.Errorf("%w (cleanup failed: %w)", err, rmErr)
+		}
 		return nil, err
 	}
 	return recordToPB(rec), nil
@@ -272,7 +313,29 @@ func (r *Registry) Remove(pluginID string) (bool, error) {
 		r.installed[cleanID] = existing
 		return false, err
 	}
+	if err := os.RemoveAll(r.pluginDir(cleanID)); err != nil {
+		return true, fmt.Errorf("remove plugin worker directory: %w", err)
+	}
 	return true, nil
+}
+
+func (r *Registry) ResolvePanelAction(pluginID, panelID, action string) (string, error) {
+	if r == nil {
+		return "", errors.New("plugin registry is not initialized")
+	}
+	cleanAction := strings.TrimSpace(action)
+	if cleanAction == "" || containsControlChars(cleanAction) {
+		return "", errors.New("plugin action is required")
+	}
+	cleanPanel := strings.TrimSpace(panelID)
+	if containsControlChars(cleanPanel) {
+		return "", errors.New("invalid plugin panel id")
+	}
+	rec, err := r.lookupRunnablePlugin(pluginID)
+	if err != nil {
+		return "", err
+	}
+	return matchDeclaredPanelAction(rec.Manifest, cleanPanel, cleanAction)
 }
 
 func (r *Registry) RunWorker(
@@ -308,8 +371,11 @@ func (r *Registry) RunWorker(
 	if err != nil {
 		return "", "", err
 	}
-	workerBin, err := resolveWorkerEntrypoint(rec.Manifest.WorkerEntrypoint, cleanWorkDir, layout, r.userHome)
+	workerBin, err := resolveWorkerEntrypoint(rec.Manifest.WorkerEntrypoint, r.pluginDir(rec.Manifest.ID), cleanWorkDir, layout, r.userHome)
 	if err != nil {
+		return "", "", err
+	}
+	if err := verifyWorkerSHA256(workerBin, rec.Manifest.WorkerSHA256); err != nil {
 		return "", "", err
 	}
 	return r.execSandboxedWorker(ctx, rec, layout, cleanWorkDir, workerBin, args)
@@ -386,6 +452,9 @@ func (r *Registry) applyUpdateLocked(
 	); err != nil {
 		return nil, fmt.Errorf("update plugin trust: %w", err)
 	}
+	if err := r.materializeBuiltinWorkerLocked(nextManifest); err != nil {
+		return nil, err
+	}
 	updated := installedRecord{
 		Manifest:              cloneManifest(nextManifest),
 		Enabled:               existing.Enabled,
@@ -441,6 +510,17 @@ func (r *Registry) execSandboxedWorker(
 	workerBin string,
 	args []string,
 ) (string, string, error) {
+	env := map[string]string{
+		"SOLIR_PLUGIN_ID":      rec.Manifest.ID,
+		"SOLIR_PLUGIN_VERSION": rec.Manifest.Version,
+	}
+	if extra, ok := ctx.Value(workerEnvContextKey{}).(map[string]string); ok {
+		for k, v := range extra {
+			if isAllowedPluginEnvKey(k) && !containsControlChars(v) {
+				env[k] = v
+			}
+		}
+	}
 	prepared, err := r.driver.Prepare(ctx, sandbox.ExecSpec{
 		SessionID:       pluginSessionID(rec.Manifest.ID),
 		ProfileID:       "default",
@@ -448,14 +528,11 @@ func (r *Registry) execSandboxedWorker(
 		ReadOnlyWorkDir: !capabilitiesAllowWrite(rec.Manifest.Capabilities),
 		Binary:          workerBin,
 		Args:            slices.Clone(args),
-		Env: map[string]string{
-			"SOLIR_PLUGIN_ID":      rec.Manifest.ID,
-			"SOLIR_PLUGIN_VERSION": rec.Manifest.Version,
-		},
-		Layout:      layout,
-		UserHome:    r.userHome,
-		Grants:      workerBinaryGrants(workerBin, workDir, layout.Root),
-		AllowDirect: false,
+		Env:             env,
+		Layout:          layout,
+		UserHome:        r.userHome,
+		Grants:          workerBinaryGrants(workerBin, workDir, layout.Root),
+		AllowDirect:     false,
 	})
 	if err != nil {
 		return "", "", fmt.Errorf("prepare plugin worker sandbox: %w", err)
@@ -468,6 +545,37 @@ func (r *Registry) execSandboxedWorker(
 	prepared.Cmd.Stderr = &stderrBuf
 	runErr := prepared.Cmd.Run()
 	return stdoutBuf.String(), stderrBuf.String(), runErr
+}
+
+func (r *Registry) pluginDir(pluginID string) string {
+	return filepath.Join(r.solirHome, "plugins", pluginDirSegment(pluginID))
+}
+
+func (r *Registry) materializeBuiltinWorkerLocked(manifest PluginManifest) error {
+	if manifest.PublisherID != builtinPublisherID {
+		return nil
+	}
+	script, ok := LookupCatalogWorkerScript(manifest.ID)
+	if !ok {
+		return nil
+	}
+	entry := strings.TrimSpace(manifest.WorkerEntrypoint)
+	if entry == "" || filepath.IsAbs(entry) {
+		return fmt.Errorf("builtin plugin %q requires relative worker entrypoint", manifest.ID)
+	}
+	scriptBytes := []byte(script)
+	scriptSHA := auth.ComputeContentSHA256(scriptBytes)
+	if manifest.WorkerSHA256 != "" && subtle.ConstantTimeCompare([]byte(scriptSHA), []byte(manifest.WorkerSHA256)) != 1 {
+		return fmt.Errorf("builtin plugin %q worker script sha256 mismatch", manifest.ID)
+	}
+	targetPath, err := sandbox.ValidateJailedPath(r.pluginDir(manifest.ID), entry)
+	if err != nil {
+		return fmt.Errorf("builtin plugin %q worker path rejected: %w", manifest.ID, err)
+	}
+	if err := writeFileAtomicWithMode(targetPath, scriptBytes, 0o700); err != nil {
+		return fmt.Errorf("materialize builtin plugin worker: %w", err)
+	}
+	return verifyWorkerSHA256(targetPath, scriptSHA)
 }
 
 func (r *Registry) load() error {
@@ -533,13 +641,16 @@ func validateWorkerWorkDir(workDir, userHome string) (string, error) {
 	return filepath.Clean(clean), nil
 }
 
-func resolveWorkerEntrypoint(entry, workDir string, layout *sandbox.SandboxLayout, userHome string) (string, error) {
+func resolveWorkerEntrypoint(entry, pluginDir, workDir string, layout *sandbox.SandboxLayout, userHome string) (string, error) {
 	clean := strings.TrimSpace(entry)
 	if clean == "" || containsControlChars(clean) {
 		return "", errors.New("invalid plugin worker entrypoint")
 	}
 	if filepath.IsAbs(clean) {
 		return validateExecutableFile(filepath.Clean(clean), userHome)
+	}
+	if resolved, ok := resolveMaterializedWorker(pluginDir, clean, userHome); ok {
+		return resolved, nil
 	}
 	if strings.ContainsAny(clean, `/\`) {
 		if workDir == "" {
@@ -552,6 +663,77 @@ func resolveWorkerEntrypoint(entry, workDir string, layout *sandbox.SandboxLayou
 		return validateExecutableFile(jailed, userHome)
 	}
 	return findExecutableOnPath(clean, layout, userHome)
+}
+
+func resolveMaterializedWorker(pluginDir, entry, userHome string) (string, bool) {
+	if strings.TrimSpace(pluginDir) == "" {
+		return "", false
+	}
+	jailed, err := sandbox.ValidateJailedPath(pluginDir, entry)
+	if err != nil {
+		return "", false
+	}
+	resolved, err := validateExecutableFile(jailed, userHome)
+	if err != nil {
+		return "", false
+	}
+	return resolved, true
+}
+
+func verifyWorkerSHA256(path, expectedSHA string) error {
+	cleanExpected := strings.ToLower(strings.TrimSpace(expectedSHA))
+	if cleanExpected == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read worker entrypoint for sha256 verification: %w", err)
+	}
+	actual := auth.ComputeContentSHA256(data)
+	if subtle.ConstantTimeCompare([]byte(actual), []byte(cleanExpected)) != 1 {
+		return fmt.Errorf("worker entrypoint sha256 mismatch: expected %s, got %s", cleanExpected, actual)
+	}
+	return nil
+}
+
+func matchDeclaredPanelAction(manifest PluginManifest, panelID, action string) (string, error) {
+	if len(manifest.Panels) == 0 {
+		return "", fmt.Errorf("plugin %q does not declare any panels", manifest.ID)
+	}
+	if panelID != "" {
+		for _, panel := range manifest.Panels {
+			if panel.ID != panelID {
+				continue
+			}
+			if !slices.Contains(panel.Actions, action) {
+				return "", fmt.Errorf("plugin %q panel %q does not declare action %q", manifest.ID, panelID, action)
+			}
+			return panel.ID, nil
+		}
+		return "", fmt.Errorf("plugin %q does not declare panel %q", manifest.ID, panelID)
+	}
+	for _, panel := range manifest.Panels {
+		if slices.Contains(panel.Actions, action) {
+			return panel.ID, nil
+		}
+	}
+	return "", fmt.Errorf("plugin %q does not declare action %q", manifest.ID, action)
+}
+
+func pluginDirSegment(pluginID string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(pluginID)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteByte('_')
+	}
+	seg := strings.Trim(b.String(), ".")
+	if seg == "" || strings.Contains(seg, "..") {
+		return "plugin"
+	}
+	return seg
 }
 
 func findExecutableOnPath(name string, layout *sandbox.SandboxLayout, userHome string) (string, error) {
@@ -722,6 +904,10 @@ func cloneManifest(m PluginManifest) PluginManifest {
 }
 
 func writeFileAtomic0600(path string, data []byte) error {
+	return writeFileAtomicWithMode(path, data, 0o600)
+}
+
+func writeFileAtomicWithMode(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -738,7 +924,7 @@ func writeFileAtomic0600(path string, data []byte) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
+	if err := tmpFile.Chmod(mode); err != nil {
 		return err
 	}
 	if _, err := tmpFile.Write(data); err != nil {

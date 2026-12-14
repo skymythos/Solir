@@ -104,6 +104,7 @@ func (g *Gateway) prepareStructuredTurnRequest(
 	snap := g.cfg.Policy.Snapshot()
 	extraArgs := append([]string(nil), prep.CLIArgs...)
 	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, g.RuntimeSecrets(), mountedEnv)
+	g.attachToolRelayEnv(sessionID, envOverlay)
 	if coordCfg.Token != "" {
 		envOverlay["SOLIR_COORDINATOR_TOKEN"] = coordCfg.Token
 	}
@@ -402,28 +403,62 @@ func (b *structuredStreamBridge) resolveCodexUserInput(prompt adapters.UserInput
 	return answers
 }
 
+func mapApprovalPromptToGuardianAction(prompt adapters.ApprovalPrompt) string {
+	kind := strings.ToLower(strings.TrimSpace(prompt.Kind))
+	switch kind {
+	case "read", "search", "workspace_read":
+		return "workspace_read"
+	case "file_change", "edit", "write", "workspace_write":
+		return "workspace_write"
+	case "":
+		return "command_execution"
+	default:
+		return kind
+	}
+}
+
+func peerTransportName(conn *peerConn) string {
+	if conn == nil {
+		return "unpaired"
+	}
+	if isLocalIPCTransport(conn.peer.Transport) {
+		return "unix-socket"
+	}
+	if conn.peer.Transport == "iroh-p2p" && strings.TrimSpace(conn.peer.DevicePubKeyHex) != "" {
+		return "paired-p2p"
+	}
+	return "unpaired"
+}
+
+func isApprovalTargetProtected(actionKind, target, userHome string) bool {
+	if actionKind != "workspace_read" && actionKind != "workspace_write" {
+		return false
+	}
+	trimmed := strings.TrimSpace(target)
+	if trimmed == "" || trimmed == "." {
+		return false
+	}
+	return sandbox.ValidateGrantPath(trimmed, userHome) != nil
+}
+
 func (b *structuredStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalPrompt, destructive bool) (string, bool) {
 	if b.gw.guardian == nil {
 		return "", false
 	}
-	receipt, err := b.gw.guardian.Evaluate(auth.GuardianActionInput{
+	actionKind := mapApprovalPromptToGuardianAction(prompt)
+	receipt, ok := b.gw.recordGuardianEvaluation(auth.GuardianActionInput{
 		SessionID:      b.sessionID,
 		ProjectID:      b.projectID,
-		ActionKind:     fallbackStr(b.toolID, "agent") + "_" + fallbackStr(prompt.Kind, "command_execution"),
+		ActionKind:     actionKind,
 		TargetResource: prompt.Target,
 		Command:        prompt.Target,
-		Transport:      "unix-socket",
+		Transport:      peerTransportName(b.conn),
+		ProtectedPath:  isApprovalTargetProtected(actionKind, prompt.Target, b.gw.cfg.UserHome),
 		Destructive:    destructive,
 	})
-	if err != nil {
+	if !ok {
 		return "", false
 	}
-	b.gw.publishSync(
-		clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION,
-		clefpb.SyncDeltaOp_SYNC_DELTA_OP_AUDIT_RECORDED,
-		b.sessionID,
-		auditReceiptToPB(receipt),
-	)
 	if receipt.Decision == auth.GuardianAllowLowRisk {
 		return "accept", true
 	}

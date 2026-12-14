@@ -16,6 +16,7 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
+import { PluginSlotPanels } from "../workspace/MarketPluginPanelRenderer";
 import { ArchiveSettingsSection } from "./ArchiveSettingsSection";
 import { AuditTelemetrySettingsSection } from "./AuditTelemetrySettingsSection";
 import { ConnectorSettingsSection } from "./ConnectorSettingsSection";
@@ -132,7 +133,10 @@ export function SettingsPage() {
             })}
           </nav>
 
-          <div className="min-w-0 max-w-3xl pb-14">{SECTION_RENDERERS[section]()}</div>
+          <div className="min-w-0 max-w-3xl space-y-6 pb-14">
+            {SECTION_RENDERERS[section]()}
+            <PluginSlotPanels slot="settings_card" projectId={activeProjectId} />
+          </div>
         </div>
       </div>
     </ScrollArea>

@@ -59,7 +59,12 @@ export {
   touchLruOrder,
   type SessionHydrationPatch,
 } from "./sessionHydration";
-export { INITIAL_EXTENSIBILITY_STATE, type StaveExtensibilityState } from "./extensibilityState";
+export {
+  INITIAL_EXTENSIBILITY_STATE,
+  pluginActionBusyKeyOf,
+  pluginPanelResultKey,
+  type StaveExtensibilityState,
+} from "./extensibilityState";
 export * from "./remoteAndDelightState";
 export {
   buildWorktreeRecoveryNotice,

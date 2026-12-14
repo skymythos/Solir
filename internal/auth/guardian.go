@@ -422,6 +422,8 @@ func isRedlineActionKind(actionKind string) (bool, string) {
 	switch actionKind {
 	case "network_egress":
 		return true, "network egress is a kernel redline"
+	case "network_elevation":
+		return true, "network elevation is a kernel redline"
 	case "pty_write_stdin":
 		return true, "pty stdin write is a kernel redline"
 	case "hook_exec":

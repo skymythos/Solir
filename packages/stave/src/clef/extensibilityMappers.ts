@@ -20,11 +20,13 @@ import {
   type HooksTestResponse,
   type HookTestResultItem,
   type HookTrustStatusName,
+  type PluginActionResultSummary,
   type PluginEntry,
   type PluginEntryItem,
   type PluginPanelDescriptor,
   type PluginPanelItem,
   type PluginPanelSlotName,
+  type PluginRunActionResponse,
 } from "@solir/protocol";
 
 const HOOK_EVENT_MAP: Readonly<Record<number, HookEventName>> = {
@@ -173,6 +175,19 @@ export function mapPluginEntry(pb: PluginEntry): PluginEntryItem {
     panels: pb.panels.map(mapPluginPanel),
     installedAt: pb.installedAt || undefined,
     sourceManifestSha256: pb.sourceManifestSha256 || undefined,
+  };
+}
+
+export function mapPluginActionResult(pb: PluginRunActionResponse): PluginActionResultSummary {
+  return {
+    pluginId: pb.pluginId,
+    panelId: pb.panelId,
+    action: pb.action,
+    exitCode: pb.exitCode,
+    stdout: pb.stdout,
+    stderr: pb.stderr,
+    a2uiSurfaceJson: pb.a2uiSurfaceJson || undefined,
+    durationMs: Number(pb.durationMs),
   };
 }
 

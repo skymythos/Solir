@@ -19,6 +19,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
+	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
@@ -320,6 +321,7 @@ func (g *Gateway) opSessionDelete(ctx context.Context, _ *peerConn, req *clefpb.
 	}
 	sid := strings.TrimSpace(in.GetSessionId())
 	g.cfg.Loop.StopSession(sid)
+	g.revokeSessionRelayGrants(sid)
 	if g.adapters != nil {
 		g.adapters.DropSession(sid)
 	}
@@ -437,6 +439,7 @@ func (g *Gateway) opSessionPurgeArchived(ctx context.Context, _ *peerConn, req *
 		if g.cfg.Loop != nil {
 			g.cfg.Loop.StopSession(sess.GetId())
 		}
+		g.revokeSessionRelayGrants(sess.GetId())
 		g.cleanupSessionWorktree(ctx, sess, g.ProjectDir(sess.GetProjectId()))
 	}
 	g.removeSessionsStorage(deletedIDs)
@@ -1156,6 +1159,7 @@ func (g *Gateway) executeAgentTurn(ctx context.Context, conn *peerConn, sessionI
 }
 
 func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest, skipApproval bool) error {
+	defer g.revokeSessionRelayGrants(sessionID)
 	turnStart := time.Now()
 	g.setSessionRunStatus(sessionID, "running")
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED, sessionID, &clefpb.TurnEvent{
@@ -1373,6 +1377,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	fullPrompt := prependNonClaudePromptContext(toolID, userPrompt, coordCfg.SystemPrompt, skillPrompt)
 	args := append(append([]string(nil), prep.CLIArgs...), buildToolPromptArgs(toolID, fullPrompt, sendReq.GetModel(), sendReq.GetEffort(), attachments)...)
 	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, g.RuntimeSecrets(), mountedEnv)
+	g.attachToolRelayEnv(sessionID, envOverlay)
 	if coordCfg.Token != "" {
 		envOverlay["SOLIR_COORDINATOR_TOKEN"] = coordCfg.Token
 	}
@@ -1842,6 +1847,13 @@ func (g *Gateway) prepareComputerUseForRun() (computeruse.Endpoint, map[string]a
 	return ep, map[string]any{"cua-driver": cuaCfg}
 }
 
+func isNonEnvSecretKey(k string) bool {
+	return strings.HasPrefix(k, MaasSecretKeyPrefix) ||
+		strings.HasPrefix(k, RelaySecretKeyPrefix) ||
+		strings.HasPrefix(k, RelayTargetURLKeyPrefix) ||
+		strings.HasPrefix(k, connector.SecretKeyPrefix)
+}
+
 func buildToolEnvOverlay(
 	prepEnv map[string]string,
 	ep computeruse.Endpoint,
@@ -1857,13 +1869,106 @@ func buildToolEnvOverlay(
 		}
 	}
 	for k, v := range secrets {
-		if strings.HasPrefix(k, MaasSecretKeyPrefix) {
+		if isNonEnvSecretKey(k) {
 			continue
 		}
 		envOverlay[k] = v
 	}
 	maps.Copy(envOverlay, mountedEnv)
 	return envOverlay
+}
+
+func (g *Gateway) revokeSessionRelayGrants(sid string) {
+	if g.relay == nil || strings.TrimSpace(sid) == "" {
+		return
+	}
+	revoked := g.relay.RevokeSession(sid)
+	if revoked > 0 {
+		slog.Info("revoked session tool relay grants", "sessionId", sid, "count", revoked)
+		g.refreshScrubberSecrets()
+	}
+}
+
+func parseRelayConfiguredSecret(key string, secrets map[string]string) (alias, targetURL, headerName string, ok bool) {
+	if !strings.HasPrefix(key, RelaySecretKeyPrefix) {
+		return "", "", "", false
+	}
+	raw := strings.TrimSpace(strings.TrimPrefix(key, RelaySecretKeyPrefix))
+	if raw == "" {
+		return "", "", "", false
+	}
+	parts := strings.Split(raw, "|")
+	alias = strings.TrimSpace(parts[0])
+	if alias == "" {
+		return "", "", "", false
+	}
+	if len(parts) >= 2 {
+		targetURL = strings.TrimSpace(parts[1])
+	}
+	if len(parts) >= 3 {
+		headerName = strings.TrimSpace(parts[2])
+	}
+	if targetURL == "" {
+		targetURL = strings.TrimSpace(secrets[RelayTargetURLKeyPrefix+alias])
+	}
+	if targetURL == "" {
+		return "", "", "", false
+	}
+	return alias, targetURL, headerName, true
+}
+
+func sanitizeRelayEnvAlias(alias string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(strings.TrimSpace(alias)) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteByte('_')
+	}
+	return strings.Trim(b.String(), "_")
+}
+
+func (g *Gateway) attachToolRelayEnv(sessionID string, envOverlay map[string]string) {
+	if g.relay == nil || envOverlay == nil || strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	secrets := g.RuntimeSecrets()
+	keys := make([]string, 0, len(secrets))
+	for k := range secrets {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	issued := false
+	for _, k := range keys {
+		alias, targetURL, headerName, ok := parseRelayConfiguredSecret(k, secrets)
+		if !ok {
+			continue
+		}
+		lease, err := g.relay.IssueGrant(sandbox.RelayGrantSpec{
+			SessionID:         sessionID,
+			TargetBaseURL:     targetURL,
+			SecretHeaderName:  headerName,
+			SecretValuePrefix: "Bearer ",
+			SecretKeyRef:      k,
+		})
+		if err != nil {
+			slog.Debug("tool relay grant skipped", "sessionId", sessionID, "secretRef", k, "err", err)
+			continue
+		}
+		if envAlias := sanitizeRelayEnvAlias(alias); envAlias != "" {
+			envOverlay["SOLIR_TOOL_RELAY_GRANT_"+envAlias] = lease.GrantID
+			envOverlay["SOLIR_TOOL_RELAY_LEASE_"+envAlias] = lease.LeaseSecret
+		}
+		issued = true
+	}
+	if issued {
+		g.refreshScrubberSecrets()
+	}
+	if issued || g.relay.HasSessionGrants(sessionID) {
+		envOverlay["SOLIR_TOOL_RELAY_URL"] = g.relay.Endpoint()
+	}
 }
 
 func appendAttachmentsToPrompt(prompt string, attachments []string) string {

@@ -284,7 +284,11 @@ func (r *RuntimeSecretStore) Apply(set map[string]string, del []string) {
 	}
 }
 
-const MaasSecretKeyPrefix = "maas:"
+const (
+	MaasSecretKeyPrefix     = "maas:"
+	RelaySecretKeyPrefix    = "relay:"
+	RelayTargetURLKeyPrefix = "relay_url:"
+)
 
 func MaasSecretKey(providerID string) string {
 	return MaasSecretKeyPrefix + strings.TrimSpace(providerID)

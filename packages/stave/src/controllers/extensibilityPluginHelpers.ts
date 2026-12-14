@@ -1,27 +1,29 @@
 import {
   ClefOp,
-  ConfigImportApplyRequestSchema,
-  ConfigImportApplyResponseSchema,
-  ConfigImportPreviewRequestSchema,
-  ConfigImportPreviewResponseSchema,
   PluginEntrySchema,
   PluginInstallRequestSchema,
   PluginRemoveRequestSchema,
   PluginRemoveResponseSchema,
+  PluginRunActionRequestSchema,
+  PluginRunActionResponseSchema,
   PluginsListRequestSchema,
   PluginsListResponseSchema,
   PluginToggleRequestSchema,
   PluginUpdateRequestSchema,
-  type ConfigImportPreviewSummary,
+  type PluginActionResultSummary,
   type PluginEntryItem,
 } from "@solir/protocol";
-import {
-  mapConfigImportApply,
-  mapConfigImportPreview,
-  mapPluginEntry,
-} from "../clef/extensibilityMappers";
+import { mapPluginActionResult, mapPluginEntry } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import { pluginActionBusyKeyOf, pluginPanelResultKey } from "../state/extensibilityState";
+import {
+  handleConfigImportApply,
+  handleConfigImportPreview,
+  runWithExtensibilityLoading,
+} from "./extensibilityImportHelpers";
 import { runWithErrorToast, type ControllerContext } from "./types";
+
+export { runWithExtensibilityLoading };
 
 export type ExtensibilityPluginHandlers = Pick<
   ParsedIntentRegistry,
@@ -30,22 +32,10 @@ export type ExtensibilityPluginHandlers = Pick<
   | "plugins.update"
   | "plugins.toggle"
   | "plugins.remove"
+  | "plugins.runAction"
   | "configImport.preview"
   | "configImport.apply"
 >;
-
-export async function runWithExtensibilityLoading(
-  ctx: ControllerContext,
-  fallback: string,
-  task: () => Promise<void>
-): Promise<void> {
-  ctx.store.setState({ extensibilityLoading: true });
-  try {
-    await runWithErrorToast(ctx, fallback, task);
-  } finally {
-    ctx.store.setState({ extensibilityLoading: false });
-  }
-}
 
 function upsertPluginEntry(
   list: readonly PluginEntryItem[],
@@ -59,19 +49,16 @@ function upsertPluginEntry(
   });
 }
 
-function markPreviewImported(
-  preview: ConfigImportPreviewSummary | null,
-  importedIds: readonly string[]
-): ConfigImportPreviewSummary | null {
-  if (!preview || importedIds.length === 0) return preview;
-  const importedSet = new Set(importedIds);
-  return {
-    ...preview,
-    candidates: preview.candidates.map((candidate) => {
-      if (importedSet.has(candidate.id)) return { ...candidate, alreadyImported: true };
-      return candidate;
-    }),
-  };
+function omitPluginActionResults(
+  prev: Readonly<Record<string, PluginActionResultSummary>>,
+  pluginId: string
+): Readonly<Record<string, PluginActionResultSummary>> {
+  const prefix = `${pluginId}:`;
+  const next: Record<string, PluginActionResultSummary> = {};
+  for (const [key, value] of Object.entries(prev)) {
+    if (!key.startsWith(prefix)) next[key] = value;
+  }
+  return next;
 }
 
 function buildPluginSignedReq(intent: {
@@ -185,48 +172,49 @@ async function handlePluginsRemove(
     const removedId = res.pluginId || intent.pluginId;
     ctx.store.setState((s) => ({
       plugins: s.plugins.filter((item) => item.id !== removedId),
+      pluginActionResults: omitPluginActionResults(s.pluginActionResults, removedId),
     }));
     ctx.showToast("Plugin removed");
   });
 }
 
-async function handleConfigImportPreview(
+async function handlePluginsRunAction(
   ctx: ControllerContext,
-  intent: ParsedIntentByKind<"configImport.preview">
+  intent: ParsedIntentByKind<"plugins.runAction">
 ): Promise<void> {
-  await runWithExtensibilityLoading(ctx, "Failed to preview config import", async () => {
-    const res = await ctx.clef.call({
-      op: ClefOp.CONFIG_IMPORT_PREVIEW,
-      reqSchema: ConfigImportPreviewRequestSchema,
-      reqInit: { sources: [...(intent.sources ?? [])] },
-      resSchema: ConfigImportPreviewResponseSchema,
+  const busyKey = pluginActionBusyKeyOf(intent.pluginId, intent.panelId, intent.action);
+  ctx.store.setState({ pluginActionBusyKey: busyKey });
+  try {
+    await runWithErrorToast(ctx, "Failed to run plugin action", async () => {
+      const mapped = mapPluginActionResult(
+        await ctx.clef.call({
+          op: ClefOp.PLUGINS_RUN_ACTION,
+          reqSchema: PluginRunActionRequestSchema,
+          reqInit: {
+            pluginId: intent.pluginId,
+            panelId: intent.panelId,
+            action: intent.action,
+            projectId: intent.projectId ?? "",
+            args: [],
+            payloadJson: intent.payloadJson ?? "",
+          },
+          resSchema: PluginRunActionResponseSchema,
+        })
+      );
+      const pluginId = mapped.pluginId || intent.pluginId;
+      const panelId = mapped.panelId || intent.panelId;
+      const action = mapped.action || intent.action;
+      const result: PluginActionResultSummary = { ...mapped, pluginId, panelId, action };
+      const resultKey = pluginPanelResultKey(pluginId, panelId);
+      ctx.store.setState((s) => ({
+        pluginActionResults: { ...s.pluginActionResults, [resultKey]: result },
+      }));
     });
-    ctx.store.setState({ configImportPreview: mapConfigImportPreview(res) });
-  });
-}
-
-async function handleConfigImportApply(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"configImport.apply">
-): Promise<void> {
-  await runWithExtensibilityLoading(ctx, "Failed to apply config import", async () => {
-    const summary = mapConfigImportApply(
-      await ctx.clef.call({
-        op: ClefOp.CONFIG_IMPORT_APPLY,
-        reqSchema: ConfigImportApplyRequestSchema,
-        reqInit: {
-          candidateIds: [...intent.candidateIds],
-          targetProjectId: intent.targetProjectId ?? "",
-        },
-        resSchema: ConfigImportApplyResponseSchema,
-      })
-    );
-    ctx.store.setState((s) => ({
-      configImportLastApply: summary,
-      configImportPreview: markPreviewImported(s.configImportPreview, summary.importedIds),
-    }));
-    ctx.showToast(`Imported ${summary.importedCount} configuration item(s)`);
-  });
+  } finally {
+    if (ctx.store.getState().pluginActionBusyKey === busyKey) {
+      ctx.store.setState({ pluginActionBusyKey: null });
+    }
+  }
 }
 
 export function createExtensibilityPluginHandlers(
@@ -238,6 +226,7 @@ export function createExtensibilityPluginHandlers(
     "plugins.update": (intent) => handlePluginsUpdate(ctx, intent),
     "plugins.toggle": (intent) => handlePluginsToggle(ctx, intent),
     "plugins.remove": (intent) => handlePluginsRemove(ctx, intent),
+    "plugins.runAction": (intent) => handlePluginsRunAction(ctx, intent),
     "configImport.preview": (intent) => handleConfigImportPreview(ctx, intent),
     "configImport.apply": (intent) => handleConfigImportApply(ctx, intent),
   };
