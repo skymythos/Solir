@@ -3,18 +3,23 @@ package localenv
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
 var knownCLICommands = map[string]string{
-	"claude": "claude",
-	"codex":  "codex",
-	"agy":    "agy",
-	"qwen":   "qwen",
+	"claude":   "claude",
+	"codex":    "codex",
+	"agy":      "agy",
+	"gemini":   "gemini",
+	"opencode": "opencode",
+	"pi":       "pi",
+	"qwen":     "qwen",
+	"grok":     "grok",
 }
 
-// ResolveCLIPath resolves the executable path for a known CLI ID without spawning subprocesses.
 func ResolveCLIPath(homeDir, id string) string {
-	cmdName, ok := knownCLICommands[id]
+	cmdName, ok := knownCLICommands[strings.ToLower(strings.TrimSpace(id))]
 	if !ok {
 		return ""
 	}
@@ -28,18 +33,62 @@ func ResolveCLIPath(homeDir, id string) string {
 		filepath.Join(homeDir, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin"),
 		filepath.Join(homeDir, "Applications", "Codex.app", "Contents", "Resources"),
 		filepath.Join(homeDir, "Applications", "Codex.app", "Contents", "Resources", "codex-cli", "bin"),
+		filepath.Join(homeDir, "Applications", "Claude.app", "Contents", "Resources"),
+		filepath.Join(homeDir, "Applications", "Gemini.app", "Contents", "Helpers"),
 		"/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
 		"/Applications/Codex.app/Contents/Resources",
 		"/Applications/Codex.app/Contents/Resources/codex-cli/bin",
+		"/Applications/Claude.app/Contents/Resources",
+		"/Applications/Gemini.app/Contents/Helpers",
 	)
 	for _, dir := range searchDirs {
 		if dir == "" {
 			continue
 		}
 		cand := filepath.Join(dir, cmdName)
-		if info, err := os.Stat(cand); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+		if isExecutable(cand) {
+			return cand
+		}
+	}
+	if cmdName == "claude" && homeDir != "" {
+		if found := findLatestVersionedCLI(filepath.Join(homeDir, ".local", "share", "claude", "versions"), ""); found != "" {
+			return found
+		}
+		if found := findLatestVersionedCLI(filepath.Join(homeDir, "Library", "Application Support", "Claude", "claude-code"), "claude"); found != "" {
+			return found
+		}
+	}
+	return ""
+}
+
+func findLatestVersionedCLI(rootDir, childName string) string {
+	entries, err := os.ReadDir(rootDir)
+	if err != nil {
+		return ""
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".") {
+			names = append(names, entry.Name())
+		}
+	}
+	slices.Sort(names)
+	for i := len(names) - 1; i >= 0; i-- {
+		cand := filepath.Join(rootDir, names[i])
+		if childName != "" {
+			cand = filepath.Join(cand, childName)
+		}
+		if isExecutable(cand) {
 			return cand
 		}
 	}
 	return ""
+}
+
+func isExecutable(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	return info.Mode()&0o111 != 0
 }

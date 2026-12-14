@@ -20,6 +20,8 @@ import (
 const (
 	configSourceClaude      = "claude"
 	configSourceCodex       = "codex"
+	configSourceAntigravity = "antigravity"
+	configSourceDesktop     = "desktop"
 	importCategoryAgentsMD  = "agents_md"
 	importCategoryMCPServer = "mcp_server"
 	importCategorySkill     = "skill"
@@ -241,6 +243,10 @@ func scanConfigImport(
 			scanned = append(scanned, scanClaudeImportCandidates(cleanUserHome)...)
 		case configSourceCodex:
 			scanned = append(scanned, scanCodexImportCandidates(cleanUserHome)...)
+		case configSourceAntigravity:
+			scanned = append(scanned, scanAntigravityImportCandidates(cleanUserHome)...)
+		case configSourceDesktop:
+			scanned = append(scanned, scanDesktopIDEImportCandidates(cleanUserHome)...)
 		}
 	}
 	slices.SortFunc(scanned, compareImportCandidates)
@@ -305,6 +311,8 @@ func scanClaudeMCPCandidates(userHome string) []scannedImportCandidate {
 	paths := []string{
 		filepath.Join(userHome, ".claude.json"),
 		filepath.Join(userHome, ".claude", "settings.json"),
+		filepath.Join(userHome, "Library", "Application Support", "Claude", "claude_desktop_config.json"),
+		filepath.Join(userHome, ".config", "Claude", "claude_desktop_config.json"),
 	}
 	byName := make(map[string]*DiscoveredMCPServer)
 	sourcePaths := make(map[string]string)
@@ -316,14 +324,116 @@ func scanClaudeMCPCandidates(userHome string) []scannedImportCandidate {
 	return buildMCPImportCandidates(configSourceClaude, byName, sourcePaths)
 }
 
+func scanAntigravityImportCandidates(userHome string) []scannedImportCandidate {
+	var out []scannedImportCandidate
+	for _, ruleFile := range []string{"GEMINI.md", "AGENTS.md"} {
+		rulePath := filepath.Join(userHome, ".gemini", "config", ruleFile)
+		if cand, ok := scanAgentsMDCandidate(configSourceAntigravity, rulePath, ruleFile); ok {
+			out = append(out, cand)
+		}
+	}
+	out = append(out, scanAntigravityMCPCandidates(userHome)...)
+	out = append(out, scanAntigravitySkillCandidates(userHome)...)
+	out = append(out, scanAntigravityHookCandidates(userHome)...)
+	return out
+}
+
+func scanAntigravityMCPCandidates(userHome string) []scannedImportCandidate {
+	paths := []string{
+		filepath.Join(userHome, ".gemini", "config", "mcp_config.json"),
+		filepath.Join(userHome, ".gemini", "antigravity-cli", "settings.json"),
+		filepath.Join(userHome, ".gemini", "settings.json"),
+	}
+	byName := make(map[string]*DiscoveredMCPServer)
+	sourcePaths := make(map[string]string)
+	for _, p := range paths {
+		local := make(map[string]*DiscoveredMCPServer)
+		scanJSONMCPFile(p, configSourceAntigravity, local)
+		mergeMCPFileResultsWithSource(configSourceAntigravity, byName, sourcePaths, local, p)
+	}
+	return buildMCPImportCandidates(configSourceAntigravity, byName, sourcePaths)
+}
+
+func scanAntigravitySkillCandidates(userHome string) []scannedImportCandidate {
+	out := scanSkillImportCandidates(configSourceAntigravity, filepath.Join(userHome, ".gemini", "config", "skills"))
+	seenIDs := make(map[string]bool, len(out))
+	for _, item := range out {
+		seenIDs[item.proto.Id] = true
+	}
+	pluginsDir := filepath.Join(userHome, ".gemini", "config", "plugins")
+	entries, err := os.ReadDir(pluginsDir)
+	if err != nil {
+		return out
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		pluginSkills := scanSkillImportCandidates(configSourceAntigravity, filepath.Join(pluginsDir, entry.Name(), "skills"))
+		for _, item := range pluginSkills {
+			if seenIDs[item.proto.Id] {
+				continue
+			}
+			seenIDs[item.proto.Id] = true
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func scanAntigravityHookCandidates(userHome string) []scannedImportCandidate {
+	var specs []parsedHookSpec
+	for _, path := range []string{
+		filepath.Join(userHome, ".gemini", "config", "hooks.json"),
+		filepath.Join(userHome, ".gemini", "antigravity-cli", "hooks.json"),
+	} {
+		if raw, ok := readBoundedFile(path); ok {
+			specs = append(specs, parseCodexHooksJSONFile(raw, path)...)
+		}
+	}
+	return buildHookImportCandidates(configSourceAntigravity, specs)
+}
+
+func scanDesktopIDEImportCandidates(userHome string) []scannedImportCandidate {
+	byName := make(map[string]*DiscoveredMCPServer)
+	sourcePaths := make(map[string]string)
+	jsonPaths := []struct {
+		path   string
+		source string
+	}{
+		{path: filepath.Join(userHome, ".cursor", "mcp.json"), source: "cursor"},
+		{path: filepath.Join(userHome, ".codeium", "windsurf", "mcp_config.json"), source: "windsurf"},
+	}
+	for _, entry := range jsonPaths {
+		local := make(map[string]*DiscoveredMCPServer)
+		scanJSONMCPFile(entry.path, entry.source, local)
+		mergeMCPFileResultsWithSource(entry.source, byName, sourcePaths, local, entry.path)
+	}
+	zedPath := filepath.Join(userHome, ".config", "zed", "settings.json")
+	zedLocal := make(map[string]*DiscoveredMCPServer)
+	scanZedMCPFile(zedPath, zedLocal)
+	mergeMCPFileResultsWithSource("zed", byName, sourcePaths, zedLocal, zedPath)
+	return buildMCPImportCandidates(configSourceDesktop, byName, sourcePaths)
+}
+
 func mergeMCPFileResults(
 	byName map[string]*DiscoveredMCPServer,
 	sourcePaths map[string]string,
 	local map[string]*DiscoveredMCPServer,
 	filePath string,
 ) {
+	mergeMCPFileResultsWithSource(configSourceClaude, byName, sourcePaths, local, filePath)
+}
+
+func mergeMCPFileResultsWithSource(
+	source string,
+	byName map[string]*DiscoveredMCPServer,
+	sourcePaths map[string]string,
+	local map[string]*DiscoveredMCPServer,
+	filePath string,
+) {
 	for name, srv := range local {
-		mergeDiscoveredMCP(byName, srv.Name, srv.Command, srv.URL, srv.Args, configSourceClaude)
+		mergeDiscoveredMCP(byName, srv.Name, srv.Command, srv.URL, srv.Args, source)
 		if _, exists := sourcePaths[name]; !exists {
 			sourcePaths[name] = filePath
 		}
@@ -1004,13 +1114,15 @@ func importedHooksPath(solirHome string) string {
 
 func normalizeImportSources(sources []string) []string {
 	if len(sources) == 0 {
-		return []string{configSourceClaude, configSourceCodex}
+		return []string{configSourceClaude, configSourceCodex, configSourceAntigravity, configSourceDesktop}
 	}
-	seen := make(map[string]bool, 2)
-	out := make([]string, 0, 2)
+	seen := make(map[string]bool, 4)
+	out := make([]string, 0, 4)
 	for _, raw := range sources {
 		src := strings.ToLower(strings.TrimSpace(raw))
-		if src != configSourceClaude && src != configSourceCodex {
+		switch src {
+		case configSourceClaude, configSourceCodex, configSourceAntigravity, configSourceDesktop:
+		default:
 			continue
 		}
 		if seen[src] {

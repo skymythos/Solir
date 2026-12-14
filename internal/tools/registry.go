@@ -11,14 +11,15 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
-// ToolSource describes where a detected CLI binary originates.
 type ToolSource string
 
 const (
-	SourceNone       ToolSource = "none"
-	SourceSandbox    ToolSource = "sandbox"
-	SourceHost       ToolSource = "host"
-	SourceCustomPath ToolSource = "custom_path"
+	SourceNone          ToolSource = "none"
+	SourceSandbox       ToolSource = "sandbox"
+	SourceHost          ToolSource = "host"
+	SourceCustomPath    ToolSource = "custom_path"
+	SourceDesktopApp    ToolSource = "desktop_app"
+	SourceDesktopBridge ToolSource = "desktop_bridge"
 )
 
 // InstallMethodKind matches `solir.clef.v1.InstallMethodKind`.
@@ -40,36 +41,46 @@ type InstallMethod struct {
 	Available bool              `json:"available"`
 }
 
-// ToolSpec defines a declarative preset modeled after `jdx/mise/registry`.
 type ToolSpec struct {
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	BinName     string          `json:"binName"`
-	VersionArgs []string        `json:"versionArgs"`
-	LoginHint   string          `json:"loginHint"`
-	AuthFiles   []string        `json:"authFiles"`
-	Methods     []InstallMethod `json:"methods"`
-}
-
-// ToolEntry is the runtime status view returned to Stave clients.
-type ToolEntry struct {
 	ID             string          `json:"id"`
 	Name           string          `json:"name"`
-	Installed      bool            `json:"installed"`
-	Source         ToolSource      `json:"source"`
-	BinaryPath     string          `json:"binaryPath"`
-	CustomPath     string          `json:"customPath"`
-	Version        string          `json:"version"`
-	Authenticated  bool            `json:"authenticated"`
+	BinName        string          `json:"binName"`
+	CapabilityTier string          `json:"capabilityTier"`
+	VersionArgs    []string        `json:"versionArgs"`
 	LoginHint      string          `json:"loginHint"`
-	InstallMethods []InstallMethod `json:"installMethods"`
+	AuthFiles      []string        `json:"authFiles"`
+	Methods        []InstallMethod `json:"methods"`
 }
 
-// DefaultRegistrySpecs returns the built-in declarative CLI registry.
+type RuntimeCandidate struct {
+	Source         ToolSource `json:"source"`
+	OriginLabel    string     `json:"originLabel"`
+	BinaryPath     string     `json:"binaryPath"`
+	Version        string     `json:"version"`
+	CapabilityTier string     `json:"capabilityTier"`
+	Runnable       bool       `json:"runnable"`
+}
+
+type ToolEntry struct {
+	ID             string             `json:"id"`
+	Name           string             `json:"name"`
+	Installed      bool               `json:"installed"`
+	Source         ToolSource         `json:"source"`
+	BinaryPath     string             `json:"binaryPath"`
+	CustomPath     string             `json:"customPath"`
+	Version        string             `json:"version"`
+	Authenticated  bool               `json:"authenticated"`
+	LoginHint      string             `json:"loginHint"`
+	InstallMethods []InstallMethod    `json:"installMethods"`
+	RuntimeOrigin  string             `json:"runtimeOrigin"`
+	CapabilityTier string             `json:"capabilityTier"`
+	Candidates     []RuntimeCandidate `json:"candidates"`
+}
+
 func DefaultRegistrySpecs() []ToolSpec {
 	return []ToolSpec{
 		{
-			ID: "claude", Name: "Claude Code", BinName: "claude",
+			ID: "claude", Name: "Claude Code", BinName: "claude", CapabilityTier: "tier1_native",
 			VersionArgs: []string{"--version"}, LoginHint: "claude auth login",
 			AuthFiles: []string{".claude/.credentials.json", ".claude.json"},
 			Methods: []InstallMethod{
@@ -79,7 +90,7 @@ func DefaultRegistrySpecs() []ToolSpec {
 			},
 		},
 		{
-			ID: "codex", Name: "OpenAI Codex", BinName: "codex",
+			ID: "codex", Name: "OpenAI Codex", BinName: "codex", CapabilityTier: "tier1_native",
 			VersionArgs: []string{"--version"}, LoginHint: "codex login",
 			AuthFiles: []string{".codex/auth.json"},
 			Methods: []InstallMethod{
@@ -89,15 +100,22 @@ func DefaultRegistrySpecs() []ToolSpec {
 			},
 		},
 		{
-			ID: "agy", Name: "Antigravity CLI", BinName: "agy",
+			ID: "agy", Name: "Antigravity", BinName: "agy", CapabilityTier: "tier1_acp",
 			VersionArgs: []string{"--version"}, LoginHint: "agy login",
-			AuthFiles: []string{".gemini/antigravity"},
+			AuthFiles: []string{
+				".gemini/antigravity-cli/.solir-auth-ok",
+				".gemini/antigravity-cli/settings.json",
+			},
 			Methods: []InstallMethod{
-				{Kind: MethodOfficialBinary, Label: "Official Antigravity CLI", Command: "agy --version"},
+				{
+					Kind:    MethodOfficialBinary,
+					Label:   "Solir Sandbox (Official Antigravity CLI)",
+					Command: `rm -f "$SOLIR_SANDBOX_BIN/agy" && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir "$SOLIR_SANDBOX_BIN"`,
+				},
 			},
 		},
 		{
-			ID: "qwen", Name: "Qwen Code", BinName: "qwen",
+			ID: "qwen", Name: "Qwen Code", BinName: "qwen", CapabilityTier: "tier2_oneshot",
 			VersionArgs: []string{"--version"}, LoginHint: "qwen auth login",
 			AuthFiles: []string{".qwen/oauth_creds.json"},
 			Methods: []InstallMethod{
@@ -105,14 +123,14 @@ func DefaultRegistrySpecs() []ToolSpec {
 			},
 		},
 		{
-			ID: "pi", Name: "Pi Coding Agent", BinName: "pi",
+			ID: "pi", Name: "Pi Coding Agent", BinName: "pi", CapabilityTier: "tier1_acp",
 			VersionArgs: []string{"--version"}, LoginHint: "pi auth",
 			Methods: []InstallMethod{
 				{Kind: MethodNPM, Label: "npm", Command: "npm install -g @mariozechner/pi-coding-agent"},
 			},
 		},
 		{
-			ID: "gemini", Name: "Gemini CLI", BinName: "gemini",
+			ID: "gemini", Name: "Gemini CLI", BinName: "gemini", CapabilityTier: "tier1_acp",
 			VersionArgs: []string{"--version"}, LoginHint: "gemini auth login",
 			AuthFiles: []string{".gemini/oauth_creds.json"},
 			Methods: []InstallMethod{
@@ -121,7 +139,7 @@ func DefaultRegistrySpecs() []ToolSpec {
 			},
 		},
 		{
-			ID: "opencode", Name: "OpenCode", BinName: "opencode",
+			ID: "opencode", Name: "OpenCode", BinName: "opencode", CapabilityTier: "tier1_acp",
 			VersionArgs: []string{"--version"}, LoginHint: "opencode auth login",
 			Methods: []InstallMethod{
 				{Kind: MethodMise, Label: "mise registry", Command: "mise use --global opencode@latest"},
@@ -130,7 +148,7 @@ func DefaultRegistrySpecs() []ToolSpec {
 			},
 		},
 		{
-			ID: "grok", Name: "Grok Build", BinName: "grok",
+			ID: "grok", Name: "Grok Build", BinName: "grok", CapabilityTier: "tier2_oneshot",
 			VersionArgs: []string{"--version"}, LoginHint: "grok login",
 			Methods: []InstallMethod{
 				{Kind: MethodCargo, Label: "Cargo", Command: "cargo install grok-build"},
@@ -139,29 +157,28 @@ func DefaultRegistrySpecs() []ToolSpec {
 	}
 }
 
-// Manager maintains declarative tool specs, manual binary path overrides, opt-in host discovery,
-// and standard sandbox/host installation flows.
 type Manager struct {
-	mu           sync.RWMutex
-	overridePath string
-	userHome     string
-	policy       *sandbox.PolicyStore
-	specs        []ToolSpec
-	overrides    map[string]string // toolID -> absolute binary path
+	mu            sync.RWMutex
+	overridePath  string
+	userHome      string
+	systemAppsDir string
+	policy        *sandbox.PolicyStore
+	specs         []ToolSpec
+	overrides     map[string]string
 }
 
-// OpenManager initializes a Tool Manager backed by `<solirHome>/meta/tool_overrides.json`.
 func OpenManager(solirHome, userHome string, policy *sandbox.PolicyStore) (*Manager, error) {
 	metaDir := filepath.Join(solirHome, "meta")
 	if err := os.MkdirAll(metaDir, 0o700); err != nil {
 		return nil, err
 	}
 	m := &Manager{
-		overridePath: filepath.Join(metaDir, "tool_overrides.json"),
-		userHome:     userHome,
-		policy:       policy,
-		specs:        DefaultRegistrySpecs(),
-		overrides:    make(map[string]string),
+		overridePath:  filepath.Join(metaDir, "tool_overrides.json"),
+		userHome:      userHome,
+		systemAppsDir: "/Applications",
+		policy:        policy,
+		specs:         DefaultRegistrySpecs(),
+		overrides:     make(map[string]string),
 	}
 	if raw, err := os.ReadFile(m.overridePath); err == nil {
 		if unmarshalErr := json.Unmarshal(raw, &m.overrides); unmarshalErr != nil {
