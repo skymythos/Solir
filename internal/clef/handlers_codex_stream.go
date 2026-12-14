@@ -57,10 +57,11 @@ func (g *Gateway) runStructuredTurn(
 	bridge.finish()
 	usage := buildStructuredContextUsage(toolID, res, sendReq.GetModel())
 	text := res.Text
-	if text == "" && runErr != nil {
+	emittedErr := bridge.didEmitError()
+	if text == "" && runErr != nil && !emittedErr {
 		text = runErr.Error()
 	}
-	return parsedCLIOutput{Text: text, Usage: usage}, bridge.didStreamText(), runErr
+	return parsedCLIOutput{Text: text, Usage: usage}, bridge.didStreamText() || emittedErr, runErr
 }
 
 func (g *Gateway) prepareStructuredTurnRequest(
@@ -177,7 +178,7 @@ func (g *Gateway) buildCodexExecGrants(
 
 func (g *Gateway) buildStructuredUserPrompt(sessionID, runID, toolID, prompt string, attachments []string) string {
 	userPrompt := appendAttachmentsToPrompt(prompt, attachments)
-	if strings.EqualFold(toolID, "codex") && g.adapters.HasThread(sessionID) {
+	if (strings.EqualFold(toolID, "codex") || strings.EqualFold(toolID, "claude")) && g.adapters.HasThread(sessionID) {
 		return userPrompt
 	}
 	history := g.buildRecentSessionHistoryContext(sessionID, runID)
@@ -357,7 +358,7 @@ func (b *structuredStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalP
 	receipt, err := b.gw.guardian.Evaluate(auth.GuardianActionInput{
 		SessionID:      b.sessionID,
 		ProjectID:      b.projectID,
-		ActionKind:     "codex_" + fallbackStr(prompt.Kind, "command_execution"),
+		ActionKind:     fallbackStr(b.toolID, "agent") + "_" + fallbackStr(prompt.Kind, "command_execution"),
 		TargetResource: prompt.Target,
 		Command:        prompt.Target,
 		Transport:      "unix-socket",
@@ -391,14 +392,14 @@ func (b *structuredStreamBridge) resolveCodexApproval(prompt adapters.ApprovalPr
 	defer b.gw.setSessionRunStatus(b.sessionID, "running")
 
 	reply, _, err := b.gw.RequestApproval(b.ctx, b.conn, &clefpb.ApprovalRequest{
-		ApprovalId:              fmt.Sprintf("ap-codex-%s-%s", b.runID, sanitizeCodexBlockSuffix(prompt.RequestID, 0)),
+		ApprovalId:              fmt.Sprintf("ap-%s-%s-%s", fallbackStr(b.toolID, "agent"), b.runID, sanitizeCodexBlockSuffix(prompt.RequestID, 0)),
 		RunId:                   b.runID,
 		SessionId:               b.sessionID,
 		ProjectId:               b.projectID,
 		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
 		RiskLevel:               codexApprovalRiskLevel(prompt, destructive),
 		TargetResource:          prompt.Target,
-		ImpactScope:             fallbackStr(prompt.ImpactScope, "Codex action requires approval"),
+		ImpactScope:             fallbackStr(prompt.ImpactScope, "Agent action requires approval"),
 		AllowRememberForProject: !destructive,
 	})
 	if err != nil {

@@ -1,0 +1,374 @@
+package adapters
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+type claudeControlRequestBody struct {
+	Subtype  string          `json:"subtype"`
+	ToolName string          `json:"tool_name"`
+	Input    json.RawMessage `json:"input"`
+}
+
+type claudeControlResponseEnvelope struct {
+	Type     string                    `json:"type"`
+	Response claudeControlResponseBody `json:"response"`
+}
+
+type claudeControlResponseBody struct {
+	Subtype   string `json:"subtype"`
+	RequestID string `json:"request_id"`
+	Response  any    `json:"response,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+type claudeControlOutRequest struct {
+	Type      string               `json:"type"`
+	RequestID string               `json:"request_id"`
+	Request   claudeControlOutBody `json:"request"`
+}
+
+type claudeControlOutBody struct {
+	Subtype string `json:"subtype"`
+}
+
+type claudePendingControl struct {
+	toolName string
+	rawInput json.RawMessage
+}
+
+type claudeAskUserQuestionInput struct {
+	Questions []struct {
+		Question string `json:"question"`
+		Header   string `json:"header"`
+		Options  []struct {
+			Label       string `json:"label"`
+			Description string `json:"description"`
+		} `json:"options"`
+	} `json:"questions"`
+}
+
+type claudeEditInput struct {
+	FilePath  string `json:"file_path"`
+	Path      string `json:"path"`
+	OldString string `json:"old_string"`
+	NewString string `json:"new_string"`
+	Content   string `json:"content"`
+	Edits     []struct {
+		OldString string `json:"old_string"`
+		NewString string `json:"new_string"`
+	} `json:"edits"`
+}
+
+type claudeExitPlanInput struct {
+	Plan string `json:"plan"`
+}
+
+func handleClaudeControlRequest(
+	rec claudeNDJSONRecord,
+	parsed *parsedTurnRequest,
+	sess *activeClaudeSession,
+) {
+	if rec.Request == nil || strings.TrimSpace(rec.RequestID) == "" {
+		return
+	}
+	if rec.Request.Subtype != "can_use_tool" {
+		return
+	}
+	toolName := strings.TrimSpace(rec.Request.ToolName)
+	if toolName == "AskUserQuestion" {
+		handleClaudeAskUserQuestion(rec.RequestID, rec.Request.Input, parsed, sess)
+		return
+	}
+	if toolName == "ExitPlanMode" {
+		handleClaudeExitPlanMode(rec.RequestID, rec.Request.Input, parsed, sess)
+		return
+	}
+	sess.storePendingControl(rec.RequestID, claudePendingControl{
+		toolName: toolName,
+		rawInput: append(json.RawMessage(nil), rec.Request.Input...),
+	})
+	_, command, filePath, title := classifyClaudeToolUse(toolName, rec.Request.Input, parsed.scrub)
+	target := firstNonEmpty(command, filePath, title, toolName)
+	ev := parsed.baseEvent(EventApprovalNeeded)
+	ev.Approval = &ApprovalPrompt{
+		RequestID:   rec.RequestID,
+		Kind:        claudeApprovalKind(toolName),
+		Target:      parsed.scrub(target),
+		ImpactScope: parsed.scrub(fmt.Sprintf("Claude requests %s execution", toolName)),
+	}
+	parsed.sink(ev)
+}
+
+func claudeApprovalKind(toolName string) string {
+	switch strings.ToLower(strings.TrimSpace(toolName)) {
+	case "bash":
+		return "command_execution"
+	case "edit", "write", "multiedit", "notebookedit":
+		return "file_change"
+	default:
+		return "tool_execution"
+	}
+}
+
+func handleClaudeAskUserQuestion(
+	requestID string,
+	rawInput json.RawMessage,
+	parsed *parsedTurnRequest,
+	sess *activeClaudeSession,
+) {
+	var in claudeAskUserQuestionInput
+	if err := json.Unmarshal(rawInput, &in); err != nil {
+		return
+	}
+	questions := make([]UserInputQuestion, 0, len(in.Questions))
+	for idx, q := range in.Questions {
+		opts := make([]UserInputOption, 0, len(q.Options))
+		for _, opt := range q.Options {
+			opts = append(opts, UserInputOption{
+				Label:       parsed.scrub(opt.Label),
+				Description: parsed.scrub(opt.Description),
+			})
+		}
+		questions = append(questions, UserInputQuestion{
+			ID:         fmt.Sprintf("q-%d", idx+1),
+			Header:     parsed.scrub(firstNonEmpty(q.Header, fmt.Sprintf("Question %d", idx+1))),
+			Question:   parsed.scrub(q.Question),
+			AllowOther: true,
+			Options:    opts,
+		})
+	}
+	if len(questions) == 0 {
+		return
+	}
+	sess.storePendingControl(requestID, claudePendingControl{
+		toolName: "AskUserQuestion",
+		rawInput: append(json.RawMessage(nil), rawInput...),
+	})
+	ev := parsed.baseEvent(EventUserInputNeeded)
+	ev.UserInput = &UserInputPrompt{
+		RequestID: requestID,
+		Questions: questions,
+	}
+	parsed.sink(ev)
+}
+
+func handleClaudeExitPlanMode(
+	requestID string,
+	rawInput json.RawMessage,
+	parsed *parsedTurnRequest,
+	sess *activeClaudeSession,
+) {
+	var in claudeExitPlanInput
+	if err := json.Unmarshal(rawInput, &in); err == nil {
+		if planText := parsed.scrub(strings.TrimSpace(in.Plan)); planText != "" {
+			ev := parsed.baseEvent(EventPlanProposed)
+			ev.BlockID = "claude-plan-" + requestID
+			ev.Title = "Proposed Plan"
+			ev.Text = planText
+			parsed.sink(ev)
+		}
+	}
+	if err := sess.writeControlAllow(requestID, rawInput); err != nil {
+		return
+	}
+}
+
+func buildClaudeUpdatedQuestionInput(rawInput json.RawMessage, answers map[string][]string) any {
+	var base map[string]any
+	if err := json.Unmarshal(rawInput, &base); err != nil || base == nil {
+		base = map[string]any{}
+	}
+	var in claudeAskUserQuestionInput
+	if err := json.Unmarshal(rawInput, &in); err != nil {
+		base["answers"] = answers
+		return base
+	}
+	mapped := make(map[string]string, len(in.Questions))
+	for idx, q := range in.Questions {
+		qID := fmt.Sprintf("q-%d", idx+1)
+		vals := answers[qID]
+		if len(vals) == 0 {
+			vals = answers[q.Question]
+		}
+		if len(vals) > 0 {
+			mapped[q.Question] = strings.Join(vals, ", ")
+		}
+	}
+	base["answers"] = mapped
+	return base
+}
+
+func emitClaudeSynthesizedDiff(
+	block claudeContentBlock,
+	parsed *parsedTurnRequest,
+	state *claudeTurnState,
+) {
+	lower := strings.ToLower(strings.TrimSpace(block.Name))
+	if lower != "edit" && lower != "write" && lower != "multiedit" {
+		return
+	}
+	var in claudeEditInput
+	if err := json.Unmarshal(block.Input, &in); err != nil {
+		return
+	}
+	filePath := parsed.scrub(firstNonEmpty(in.FilePath, in.Path))
+	if filePath == "" {
+		return
+	}
+	diffText, added, deleted := synthesizeClaudeDiffPatch(lower, &in, parsed.scrub)
+	if diffText == "" {
+		return
+	}
+	ev := parsed.baseEvent(EventDiff)
+	ev.BlockID = "diff-" + firstNonEmpty(block.ID, filePath)
+	ev.Title = filePath
+	ev.FilePath = filePath
+	ev.ToolKind = "file_change"
+	ev.ToolStatus = "completed"
+	ev.AddedLines = added
+	ev.DeletedLines = deleted
+	ev.Text = diffText
+	ev.Model = state.model
+	parsed.sink(ev)
+}
+
+func synthesizeClaudeDiffPatch(
+	toolLower string,
+	in *claudeEditInput,
+	scrub func(string) string,
+) (string, int32, int32) {
+	if toolLower == "write" {
+		return formatClaudeHunk("", in.Content, scrub)
+	}
+	if toolLower == "multiedit" && len(in.Edits) > 0 {
+		var b strings.Builder
+		var totalAdd, totalDel int32
+		for _, ed := range in.Edits {
+			chunk, a, d := formatClaudeHunk(ed.OldString, ed.NewString, scrub)
+			b.WriteString(chunk)
+			totalAdd += a
+			totalDel += d
+		}
+		return b.String(), totalAdd, totalDel
+	}
+	return formatClaudeHunk(in.OldString, in.NewString, scrub)
+}
+
+func formatClaudeHunk(oldStr, newStr string, scrub func(string) string) (string, int32, int32) {
+	cleanOld := scrub(oldStr)
+	cleanNew := scrub(newStr)
+	if cleanOld == "" && cleanNew == "" {
+		return "", 0, 0
+	}
+	var b strings.Builder
+	var added, deleted int32
+	if cleanOld != "" {
+		for _, line := range strings.Split(cleanOld, "\n") {
+			b.WriteString("-" + line + "\n")
+			deleted++
+		}
+	}
+	if cleanNew != "" {
+		for _, line := range strings.Split(cleanNew, "\n") {
+			b.WriteString("+" + line + "\n")
+			added++
+		}
+	}
+	return b.String(), added, deleted
+}
+
+func claudePermissionModeArg(req *parsedTurnRequest) string {
+	if strings.EqualFold(req.collaborationMode, "plan") || req.readOnly {
+		return "plan"
+	}
+	if req.approvalPolicy == "never" {
+		return "acceptEdits"
+	}
+	return "default"
+}
+
+func (s *activeClaudeSession) storePendingControl(requestID string, ctrl claudePendingControl) {
+	s.ctrlMu.Lock()
+	defer s.ctrlMu.Unlock()
+	if s.pendingControls == nil {
+		s.pendingControls = make(map[string]claudePendingControl)
+	}
+	s.pendingControls[requestID] = ctrl
+}
+
+func (s *activeClaudeSession) takePendingControl(requestID string) (claudePendingControl, bool) {
+	s.ctrlMu.Lock()
+	defer s.ctrlMu.Unlock()
+	ctrl, ok := s.pendingControls[requestID]
+	if ok {
+		delete(s.pendingControls, requestID)
+	}
+	return ctrl, ok
+}
+
+func (s *activeClaudeSession) writeControlAllow(requestID string, updatedInput any) error {
+	var parsedInput any = map[string]any{}
+	if raw, ok := updatedInput.(json.RawMessage); ok && len(raw) > 0 {
+		var obj any
+		if err := json.Unmarshal(raw, &obj); err == nil && obj != nil {
+			parsedInput = obj
+		}
+	} else if updatedInput != nil {
+		parsedInput = updatedInput
+	}
+	return s.writeControlJSON(claudeControlResponseEnvelope{
+		Type: "control_response",
+		Response: claudeControlResponseBody{
+			Subtype:   "success",
+			RequestID: requestID,
+			Response: map[string]any{
+				"behavior":     "allow",
+				"updatedInput": parsedInput,
+			},
+		},
+	})
+}
+
+func (s *activeClaudeSession) writeControlDeny(requestID, message string) error {
+	return s.writeControlJSON(claudeControlResponseEnvelope{
+		Type: "control_response",
+		Response: claudeControlResponseBody{
+			Subtype:   "success",
+			RequestID: requestID,
+			Response: map[string]any{
+				"behavior": "deny",
+				"message":  firstNonEmpty(message, "Action denied by Solir user"),
+			},
+		},
+	})
+}
+
+func (s *activeClaudeSession) writeControlInterrupt() error {
+	return s.writeControlJSON(claudeControlOutRequest{
+		Type:      "control_request",
+		RequestID: "solir-interrupt",
+		Request:   claudeControlOutBody{Subtype: "interrupt"},
+	})
+}
+
+func (s *activeClaudeSession) writeControlJSON(payload any) error {
+	s.stdinMu.Lock()
+	defer s.stdinMu.Unlock()
+	if !s.stdinOpen || s.stdin == nil {
+		return ErrSessionNotActive
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	if _, err := s.stdin.Write(raw); err != nil {
+		s.stdinOpen = false
+		closeQuietly(s.stdin, "claude stdin")
+		return err
+	}
+	return nil
+}

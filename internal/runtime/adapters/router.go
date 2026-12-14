@@ -131,6 +131,9 @@ func (r *Router) RespondApproval(sessionID, requestID, decision string) error {
 	if responder, ok := adapter.(approvalResponder); ok {
 		return responder.RespondApproval(sessionID, requestID, decision)
 	}
+	if r.claude != nil && r.claude.HasThread(sessionID) {
+		return r.claude.RespondApproval(sessionID, requestID, decision)
+	}
 	if r.codex != nil {
 		return r.codex.RespondApproval(sessionID, requestID, decision)
 	}
@@ -142,6 +145,9 @@ func (r *Router) RespondUserInput(sessionID, requestID string, answers map[strin
 	if responder, ok := adapter.(userInputResponder); ok {
 		return responder.RespondUserInput(sessionID, requestID, answers)
 	}
+	if r.claude != nil && r.claude.HasThread(sessionID) {
+		return r.claude.RespondUserInput(sessionID, requestID, answers)
+	}
 	if r.codex != nil {
 		return r.codex.RespondUserInput(sessionID, requestID, answers)
 	}
@@ -149,15 +155,18 @@ func (r *Router) RespondUserInput(sessionID, requestID string, answers map[strin
 }
 
 func (r *Router) CompactThread(ctx context.Context, sessionID string) error {
-	if r.codex != nil {
+	if r.codex != nil && r.codex.HasThread(sessionID) {
 		return r.codex.CompactThread(ctx, sessionID)
 	}
 	return ErrSessionNotActive
 }
 
 func (r *Router) HasThread(sessionID string) bool {
-	if r.codex != nil {
-		return r.codex.HasThread(sessionID)
+	if r.codex != nil && r.codex.HasThread(sessionID) {
+		return true
+	}
+	if r.claude != nil && r.claude.HasThread(sessionID) {
+		return true
 	}
 	return false
 }
@@ -165,6 +174,9 @@ func (r *Router) HasThread(sessionID string) bool {
 func (r *Router) DropSession(sessionID string) {
 	if r.codex != nil {
 		r.codex.DropSession(sessionID)
+	}
+	if r.claude != nil {
+		r.claude.DropSession(sessionID)
 	}
 }
 

@@ -780,6 +780,8 @@ func runMockHelperProcess(mode string) {
 		mockClaudeSteer()
 	case "claude_hang":
 		mockClaudeHang()
+	case "claude_parity_control":
+		mockClaudeParityControl()
 	case "codex_appserver":
 		mockCodexAppServer()
 	case "acp_isolation":

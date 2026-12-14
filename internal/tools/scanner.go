@@ -129,6 +129,9 @@ func (m *Manager) collectHostSearchDirs() []string {
 	if m.userHome != "" {
 		add(filepath.Join(m.userHome, ".local", "share", "mise", "shims"))
 		add(filepath.Join(m.userHome, ".local", "bin"))
+		add(filepath.Join(m.userHome, ".claude", "local"))
+		add(filepath.Join(m.userHome, ".bun", "bin"))
+		add(filepath.Join(m.userHome, ".volta", "bin"))
 		add(filepath.Join(m.userHome, ".cargo", "bin"))
 		add(filepath.Join(m.userHome, ".npm-global", "bin"))
 	}
@@ -142,6 +145,7 @@ func (m *Manager) collectHostSearchDirs() []string {
 		"/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
 		"/Applications/Codex.app/Contents/Resources",
 		"/Applications/Codex.app/Contents/Resources/codex-cli/bin",
+		"/Applications/Claude.app/Contents/Resources",
 	} {
 		add(std)
 	}
