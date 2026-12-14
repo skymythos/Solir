@@ -6,6 +6,7 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { ArchiveCleanupDialog, type ArchiveCleanupScope } from "./ArchiveCleanupDialog";
 import { ArchivedProjectRow, ArchivedSessionRow } from "./ArchiveItemRows";
 import { ArchiveChatsToolbar, ArchiveFilterBar, type ArchiveFilter } from "./ArchiveSectionParts";
+import { StorageCleanupCard } from "./StorageCleanupCard";
 
 function ArchivedProjectsCard({
   archivedProjects,
@@ -194,6 +195,8 @@ export function ArchiveSettingsSection() {
         onCancel={() => setConfirmScope(null)}
         onConfirm={handleConfirmCleanup}
       />
+
+      <StorageCleanupCard />
     </section>
   );
 }

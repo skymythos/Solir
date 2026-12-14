@@ -108,6 +108,9 @@ inductive ClefOp where
   | sessionRevert
   | sessionImportPreview
   | sessionImportApply
+  | storageCleanupScan
+  | storageCleanupRun
+  | toolsDetectHostApps
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -216,6 +219,9 @@ def opTrustTier : ClefOp → OpTrustTier
   | .sessionRevert             => .trustLocalHostOnly
   | .sessionImportPreview      => .trustLocalHostOnly
   | .sessionImportApply        => .trustLocalHostOnly
+  | .storageCleanupScan        => .trustLocalHostOnly
+  | .storageCleanupRun         => .trustLocalHostOnly
+  | .toolsDetectHostApps       => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -1558,6 +1564,21 @@ theorem paired_device_cannot_revert_or_import_sessions
     authorizeOp .unpaired op = false ∧
     authorizeOp .localIPC op = true := by
   cases op <;> simp [isSessionRevertOrImportOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
+
+def isStorageCleanupOrHostAppOp : ClefOp → Bool
+  | .storageCleanupScan  => true
+  | .storageCleanupRun   => true
+  | .toolsDetectHostApps => true
+  | _                    => false
+
+theorem paired_device_cannot_cleanup_or_detect_host_apps
+    (op : ClefOp)
+    (hOp : isStorageCleanupOrHostAppOp op = true) :
+    authorizeOp .pairedP2P op = false ∧
+    authorizeOp .unpaired op = false ∧
+    authorizeOp .localIPC op = true := by
+  cases op <;> simp [isStorageCleanupOrHostAppOp] at hOp <;>
     simp [authorizeOp, opTrustTier]
 
 end SolirClef

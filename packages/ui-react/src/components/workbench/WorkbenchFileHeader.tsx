@@ -4,11 +4,13 @@ import { cn } from "../../lib/utils";
 import type { RichPreviewKind } from "../../primitives/RichDocumentPreview";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { OpenInHostMenu } from "./OpenInHostMenu";
 
 export type FileViewerMode = "preview" | "source";
 
 export interface WorkbenchFileHeaderProps {
   readonly filePath: string;
+  readonly hostTargetPath?: string;
   readonly lineCount: number;
   readonly isBinary: boolean;
   readonly isDirty: boolean;
@@ -77,6 +79,35 @@ function PreviewSourceToggle({
   );
 }
 
+function FileSaveButton({
+  canSave,
+  isDirty,
+  saving,
+  onSave,
+}: {
+  readonly canSave: boolean;
+  readonly isDirty: boolean;
+  readonly saving: boolean;
+  readonly onSave: () => void;
+}) {
+  const { t } = useI18n();
+  if (!canSave) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      disabled={!isDirty || saving}
+      data-testid="solir-file-save-btn"
+      onClick={onSave}
+      className="h-6 gap-1 px-2 text-[11px]"
+    >
+      {saving && <Loader2 className="size-3 animate-spin" />}
+      {!saving && <Save className="size-3" />}
+      <span>{t("files.save")}</span>
+    </Button>
+  );
+}
+
 function FileSaveControls(props: WorkbenchFileHeaderProps) {
   const { t } = useI18n();
   return (
@@ -106,20 +137,12 @@ function FileSaveControls(props: WorkbenchFileHeaderProps) {
           <span>{t("files.revert")}</span>
         </Button>
       )}
-      {props.canSave && (
-        <Button
-          type="button"
-          size="sm"
-          disabled={!props.isDirty || props.saving}
-          data-testid="solir-file-save-btn"
-          onClick={props.onSave}
-          className="h-6 gap-1 px-2 text-[11px]"
-        >
-          {props.saving && <Loader2 className="size-3 animate-spin" />}
-          {!props.saving && <Save className="size-3" />}
-          <span>{t("files.save")}</span>
-        </Button>
-      )}
+      <FileSaveButton
+        canSave={props.canSave}
+        isDirty={props.isDirty}
+        saving={props.saving}
+        onSave={props.onSave}
+      />
       {props.canCopy && (
         <Button
           type="button"
@@ -133,6 +156,11 @@ function FileSaveControls(props: WorkbenchFileHeaderProps) {
           <Copy className="size-3" />
         </Button>
       )}
+      <OpenInHostMenu
+        targetPath={props.hostTargetPath ?? props.filePath}
+        compact
+        testId="solir-file-open-in-host-btn"
+      />
     </div>
   );
 }

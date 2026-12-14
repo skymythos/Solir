@@ -1,8 +1,8 @@
 import { ArrowUpRight, Clock, Cpu, RefreshCw, Terminal } from "lucide-react";
-import type { StreamBlock, SubagentActivityItem, SubagentStatusName } from "@solir/protocol";
+import type { SubagentActivityItem, SubagentStatusName } from "@solir/protocol";
 import type { MessageKey } from "../../i18n";
 import { useI18n } from "../../i18n";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { useBlock, useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
@@ -108,16 +108,27 @@ export function SubagentToolTraceSection({ toolCalls }: { readonly toolCalls: re
   );
 }
 
-function collectChildBlocks(
-  ids: readonly string[],
-  blocksById: Readonly<Record<string, StreamBlock>>
-): readonly StreamBlock[] {
-  const out: StreamBlock[] = [];
-  for (const id of ids) {
-    const blk = blocksById[id];
-    if (blk) out.push(blk);
-  }
-  return out;
+function ChildBlockPreviewCard({ blockId }: { readonly blockId: string }) {
+  const blk = useBlock(blockId);
+  if (!blk) return null;
+  return (
+    <div
+      data-testid={`solir-subagent-child-block-${blk.id}`}
+      className="space-y-1 rounded-xl border border-border/75 bg-background/70 px-3 py-2 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <Badge variant="outline" className="font-mono text-[10px]">
+          {blk.role}
+        </Badge>
+        <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+          {blk.title ?? blk.kind}
+        </span>
+      </div>
+      <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[12px] leading-relaxed text-foreground/90">
+        {truncatePreview(blk.content)}
+      </p>
+    </div>
+  );
 }
 
 export function ChildThreadPreviewSection({
@@ -130,9 +141,7 @@ export function ChildThreadPreviewSection({
   const dispatch = useDispatch();
   const { t } = useI18n();
   const blockIds = useSlice((s) => s.blockIdsBySession[childSessionId] ?? EMPTY_BLOCK_IDS);
-  const blocksById = useSlice((s) => s.blocksById);
   const loading = useSlice((s) => Boolean(s.loadingSessionIds[childSessionId]));
-  const blocks = collectChildBlocks(blockIds, blocksById);
 
   return (
     <section
@@ -181,32 +190,16 @@ export function ChildThreadPreviewSection({
         </div>
       )}
 
-      {!loading && blocks.length === 0 && (
+      {!loading && blockIds.length === 0 && (
         <div className="rounded-xl border border-dashed border-border/80 bg-secondary/20 px-3 py-4 text-center text-xs text-muted-foreground">
           {t("subagent.childBlocksEmpty")}
         </div>
       )}
 
-      {!loading && blocks.length > 0 && (
+      {!loading && blockIds.length > 0 && (
         <div className="space-y-2">
-          {blocks.map((blk) => (
-            <div
-              key={blk.id}
-              data-testid={`solir-subagent-child-block-${blk.id}`}
-              className="space-y-1 rounded-xl border border-border/75 bg-background/70 px-3 py-2 text-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <Badge variant="outline" className="font-mono text-[10px]">
-                  {blk.role}
-                </Badge>
-                <span className="truncate font-mono text-[10.5px] text-muted-foreground">
-                  {blk.title ?? blk.kind}
-                </span>
-              </div>
-              <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[12px] leading-relaxed text-foreground/90">
-                {truncatePreview(blk.content)}
-              </p>
-            </div>
+          {blockIds.map((id) => (
+            <ChildBlockPreviewCard key={id} blockId={id} />
           ))}
         </div>
       )}

@@ -1,6 +1,36 @@
 import type { ApprovalPrompt, ApprovalRiskLevel, ThemePreference } from "@solir/native-spec";
 import type { NativeContextMenuItem } from "../shared/bridgeContract";
 
+export const ALLOWED_HOST_APPS = [
+  "cursor",
+  "vscode",
+  "zed",
+  "windsurf",
+  "antigravity",
+  "xcode",
+  "ghostty",
+  "iterm2",
+  "warp",
+  "terminal",
+  "finder",
+] as const;
+
+export type HostAppId = (typeof ALLOWED_HOST_APPS)[number];
+
+const ALLOWED_HOST_APP_MAP: Readonly<Record<string, HostAppId>> = {
+  cursor: "cursor",
+  vscode: "vscode",
+  zed: "zed",
+  windsurf: "windsurf",
+  antigravity: "antigravity",
+  xcode: "xcode",
+  ghostty: "ghostty",
+  iterm2: "iterm2",
+  warp: "warp",
+  terminal: "terminal",
+  finder: "finder",
+};
+
 export type ParsedNativeCommand =
   | { readonly method: "cache.get"; readonly handle: string }
   | { readonly method: "cache.put"; readonly handle: string; readonly bytes: Uint8Array }
@@ -19,7 +49,7 @@ export type ParsedNativeCommand =
   | { readonly method: "trust.publicKey" }
   | { readonly method: "trust.authorize"; readonly prompt: ApprovalPrompt }
   | { readonly method: "file.pickDirectory" }
-  | { readonly method: "file.openInHost"; readonly path: string }
+  | { readonly method: "file.openInHost"; readonly path: string; readonly app?: HostAppId }
   | { readonly method: "computerUse.status" }
   | { readonly method: "computerUse.setEnabled"; readonly enabled: boolean }
   | { readonly method: "computerUse.requestPermissions" };
@@ -69,6 +99,20 @@ function parseThemePref(raw: unknown): ThemePreference {
 function parseRiskLevel(raw: unknown): ApprovalRiskLevel {
   if (raw === "critical") return "critical";
   return "high";
+}
+
+function parseOptionalHostApp(raw: unknown): HostAppId | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") {
+    throw new Error('Expected string argument "app"');
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized.length === 0) return undefined;
+  const matched = ALLOWED_HOST_APP_MAP[normalized];
+  if (matched === undefined) {
+    throw new Error(`Unsupported host application: ${raw}`);
+  }
+  return matched;
 }
 
 function parseStringArray(raw: unknown): string[] {
@@ -165,10 +209,14 @@ const NATIVE_COMMAND_PARSERS: Record<string, CommandParser> = {
     prompt: parseApprovalPrompt(args.prompt),
   }),
   "file.pickDirectory": () => ({ method: "file.pickDirectory" }),
-  "file.openInHost": (args) => ({
-    method: "file.openInHost",
-    path: requireNonEmptyString(args, "path"),
-  }),
+  "file.openInHost": (args) => {
+    const targetPath = requireNonEmptyString(args, "path");
+    const app = parseOptionalHostApp(args.app);
+    if (app === undefined) {
+      return { method: "file.openInHost", path: targetPath };
+    }
+    return { method: "file.openInHost", path: targetPath, app };
+  },
   "computerUse.status": () => ({ method: "computerUse.status" }),
   "computerUse.setEnabled": (args) => ({
     method: "computerUse.setEnabled",

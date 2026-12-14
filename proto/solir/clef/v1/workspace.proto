@@ -838,3 +838,32 @@ message GitHubPullRequestCreateRequest {
   string base_branch = 5;
   bool draft = 6;
 }
+
+message StorageCleanupCategory {
+  string id = 1;
+  string label = 2;
+  int64 bytes = 3;
+  int32 item_count = 4;
+  bool safe_default = 5;
+}
+
+message StorageCleanupScanRequest {}
+
+message StorageCleanupScanResponse {
+  int64 total_bytes = 1;
+  repeated StorageCleanupCategory categories = 2;
+}
+
+message StorageCleanupRunRequest {
+  repeated string category_ids = 1;
+  bool compact_cold_sessions = 2;
+  bool rebuild_search_index = 3;
+}
+
+message StorageCleanupRunResponse {
+  int64 bytes_freed = 1;
+  int32 items_removed = 2;
+  int32 sessions_archived = 3;
+  bool index_rebuilt = 4;
+  repeated string warnings = 5;
+}

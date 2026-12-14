@@ -39,6 +39,7 @@ import type {
 export type { ComposerQuote };
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
+import type { StaveBlockStoreState } from "./blockDescriptors";
 import type { StaveExtensibilityState } from "./extensibilityState";
 import type { StaveOrchestrationState } from "./orchestrationState";
 import type { StaveRemoteAndDelightState } from "./remoteAndDelightState";
@@ -129,6 +130,7 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
 
 export interface StaveState
   extends
+    StaveBlockStoreState,
     StaveOrchestrationState,
     StaveExtensibilityState,
     StaveRemoteAndDelightState,
@@ -220,8 +222,6 @@ export interface StaveState
   readonly activeWorktreePathByProjectId: Readonly<Record<string, string>>;
   readonly worktreeBusy: boolean;
 
-  readonly blockIdsBySession: Readonly<Record<string, readonly string[]>>;
-  readonly blocksById: Readonly<Record<string, StreamBlock>>;
   readonly bookmarkedBlockIdsBySession: SessionBookmarksMap;
   readonly lastEpochBySession: Readonly<Record<string, number>>;
   readonly lastSeqBySession: Readonly<Record<string, number>>;

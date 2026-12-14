@@ -1,6 +1,8 @@
 import {
   InstallMethodKind as PbInstallKind,
   ToolSource as PbToolSource,
+  type HostAppEntry,
+  type HostAppEntrySummary,
   type ToolEntry,
   type ToolEntrySummary,
   type ToolInstallOption,
@@ -60,5 +62,15 @@ export function mapToolEntry(pb: ToolEntry): ToolEntrySummary {
     releaseNotesUrl: pb.releaseNotesUrl || undefined,
     checkedAtUnix: Number(pb.checkedAtUnix ?? 0n),
     upgradeMethod: pb.upgradeMethod || undefined,
+  };
+}
+
+export function mapHostAppEntry(pb: HostAppEntry): HostAppEntrySummary {
+  return {
+    id: pb.id,
+    name: pb.name,
+    category: pb.category,
+    appPath: pb.appPath,
+    installed: pb.installed,
   };
 }

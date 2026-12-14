@@ -10,6 +10,7 @@ import {
   assertInv08StateSafety,
   persistSessionBookmarks,
   toggleSessionBookmark,
+  upsertSessionBlockDescriptor,
 } from "../state/store";
 import type { ComposerQuote } from "../state/types";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
@@ -107,6 +108,11 @@ async function handleChatSend(
       ...prev.blockIdsBySession,
       [resolvedSessionId]: [...currentIds, userBlock.id],
     },
+    blockDescriptorsBySession: upsertSessionBlockDescriptor(
+      prev.blockDescriptorsBySession,
+      resolvedSessionId,
+      userBlock
+    ),
   });
 
   try {

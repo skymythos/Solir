@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { PlanGoalSnapshot, StreamBlock } from "@solir/protocol";
+import type { BlockStructuralDescriptor, PlanGoalSnapshot } from "@solir/protocol";
 import type { AuthoritativeApprovalRecord, StaveState } from "@solir/stave";
 import {
   CheckCircle2,
@@ -19,6 +19,8 @@ import { PortalPlanCtaCard } from "./PortalPlanCtaCard";
 import { PortalRateLimitCard } from "./PortalRateLimitCard";
 import { PortalUserInputCard } from "./PortalUserInputCard";
 
+const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
+
 function selectPendingSessionApproval(s: StaveState): AuthoritativeApprovalRecord | undefined {
   for (const ap of Object.values(s.approvalsById)) {
     if (ap.status === "pending" && ap.sessionId === s.activeSessionId) return ap;
@@ -28,31 +30,29 @@ function selectPendingSessionApproval(s: StaveState): AuthoritativeApprovalRecor
 
 function selectProposedPlanBlockId(s: StaveState): string | null {
   if (s.isStreaming) return null;
-  const ids = s.blockIdsBySession[s.activeSessionId] ?? [];
-  for (let i = ids.length - 1; i >= 0; i -= 1) {
-    const id = ids[i];
-    if (!id) continue;
-    const blk = s.blocksById[id];
+  const descriptors = s.blockDescriptorsBySession[s.activeSessionId] ?? EMPTY_DESCRIPTORS;
+  for (let i = descriptors.length - 1; i >= 0; i -= 1) {
+    const blk = descriptors[i];
     if (!blk) continue;
-    if (blk.meta?.phase === "proposed_plan" && !s.dismissedPlanBlockIds[blk.id]) return blk.id;
+    if (blk.phase === "proposed_plan" && !s.dismissedPlanBlockIds[blk.id]) return blk.id;
     if (blk.role === "user") return null;
   }
   return null;
 }
 
-function summarizeSessionDiffStats(
-  blockIds: readonly string[],
-  blocksById: Readonly<Record<string, StreamBlock>>
-): { readonly files: number; readonly added: number; readonly deleted: number } {
+function summarizeSessionDiffStats(descriptors: readonly BlockStructuralDescriptor[]): {
+  readonly files: number;
+  readonly added: number;
+  readonly deleted: number;
+} {
   const seenFiles = new Set<string>();
   let added = 0;
   let deleted = 0;
-  for (const id of blockIds) {
-    const blk = blocksById[id];
-    if (!blk || blk.kind !== "diff") continue;
-    seenFiles.add(blk.meta?.filePath || blk.id);
-    added += blk.meta?.added ?? 0;
-    deleted += blk.meta?.deleted ?? 0;
+  for (const blk of descriptors) {
+    if (blk.kind !== "diff") continue;
+    seenFiles.add(blk.filePath || blk.id);
+    added += blk.added ?? 0;
+    deleted += blk.deleted ?? 0;
   }
   return { files: seenFiles.size, added, deleted };
 }
@@ -156,9 +156,10 @@ function LiveDiffPill({
 function LiveProgressPillsBar() {
   const plan = useSlice((s) => s.planGoalBySession[s.activeSessionId]);
   const collaborationMode = useSlice((s) => s.collaborationMode);
-  const blockIds = useSlice((s) => s.blockIdsBySession[s.activeSessionId]);
-  const blocksById = useSlice((s) => s.blocksById);
-  const diffStats = summarizeSessionDiffStats(blockIds ?? [], blocksById);
+  const descriptors = useSlice(
+    (s) => s.blockDescriptorsBySession[s.activeSessionId] ?? EMPTY_DESCRIPTORS
+  );
+  const diffStats = summarizeSessionDiffStats(descriptors);
   const hasPlan = Boolean(plan && plan.steps.length > 0);
   const hasDiff = diffStats.files > 0 && (diffStats.added > 0 || diffStats.deleted > 0);
   const isPlanMode = collaborationMode === "plan";

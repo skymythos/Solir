@@ -54,6 +54,7 @@ func (g *Gateway) registerWorkspaceHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SETTINGS_SET_LOCALE] = g.opSettingsSetLocale
 	g.handlers[clefpb.ClefOp_CLEF_OP_SETTINGS_SET_PERMISSION_MODE] = g.opSettingsSetPermissionMode
 	g.registerGitPortsPRHandlers()
+	g.registerCleanupHandlers()
 }
 
 func (g *Gateway) ProjectDir(projectID string) string {

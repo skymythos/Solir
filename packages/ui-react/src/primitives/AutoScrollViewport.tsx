@@ -1,10 +1,34 @@
-import { useCallback, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { ArrowDown } from "lucide-react";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 
 export const DETACH_STICK_BOTTOM_EVENT = "solir:detach-stick-bottom";
 export const REATTACH_STICK_BOTTOM_EVENT = "solir:reattach-stick-bottom";
+
+export type ScrollToBlockHandler = (blockId: string, reducedMotion: boolean) => boolean;
+
+const viewportBlockScrollHandlers = new WeakMap<HTMLDivElement, ScrollToBlockHandler>();
+
+export function registerViewportBlockScrollHandler(
+  viewport: HTMLDivElement | null,
+  handler: ScrollToBlockHandler
+): () => void {
+  if (!viewport) return () => {};
+  viewportBlockScrollHandlers.set(viewport, handler);
+  return () => {
+    if (viewportBlockScrollHandlers.get(viewport) === handler) {
+      viewportBlockScrollHandlers.delete(viewport);
+    }
+  };
+}
 
 function escapeAttrValue(value: string): string {
   if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
@@ -28,6 +52,11 @@ export function scrollViewportToBlock(
   reducedMotion: boolean
 ): boolean {
   if (!viewport) return false;
+  const override = viewportBlockScrollHandlers.get(viewport);
+  if (override && override(blockId, reducedMotion)) {
+    viewport.dispatchEvent(new Event(DETACH_STICK_BOTTOM_EVENT));
+    return true;
+  }
   const target = findBlockElement(viewport, blockId);
   if (!target) return false;
   viewport.dispatchEvent(new Event(DETACH_STICK_BOTTOM_EVENT));
@@ -106,10 +135,12 @@ function attachAutoScrollObserver(args: {
 export function AutoScrollViewport({
   className,
   viewportRef,
+  scrollToBlockOverride,
   children,
 }: {
   readonly className?: string;
   readonly viewportRef?: RefObject<HTMLDivElement | null>;
+  readonly scrollToBlockOverride?: ScrollToBlockHandler;
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -121,6 +152,11 @@ export function AutoScrollViewport({
       attachAutoScrollObserver({ node, viewportRef, localRef, setDetached }),
     [viewportRef]
   );
+
+  useLayoutEffect(() => {
+    if (!scrollToBlockOverride) return undefined;
+    return registerViewportBlockScrollHandler(localRef.current, scrollToBlockOverride);
+  }, [scrollToBlockOverride]);
 
   const handleJump = () => {
     localRef.current?.dispatchEvent(new Event(REATTACH_STICK_BOTTOM_EVENT));

@@ -97,3 +97,18 @@ message ToolLogDelta {
   bool done = 3;
   bool success = 4;
 }
+
+message HostAppEntry {
+  string id = 1;
+  string name = 2;
+  string category = 3;
+  string app_path = 4;
+  bool installed = 5;
+}
+
+message DetectHostAppsRequest {}
+
+message DetectHostAppsResponse {
+  repeated HostAppEntry apps = 1;
+  bool discovery_granted = 2;
+}

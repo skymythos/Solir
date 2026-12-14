@@ -219,6 +219,7 @@ const CORE_EXTERNAL_PARSERS: Readonly<
   "workspace.openInHost": (o) => ({
     kind: "workspace.openInHost",
     path: reqStr(o, "path", "workspace.openInHost"),
+    app: optStr(o, "app", "workspace.openInHost"),
   }),
   "ui.copyText": (o) => ({
     kind: "ui.copyText",

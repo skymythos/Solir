@@ -25,7 +25,6 @@ export function useComposerSlices() {
     composerDraftSeed: useSlice((s) => s.composerDraftSeed),
     composerDraftNonce: useSlice((s) => s.composerDraftNonce),
     blockIds: useSlice((s) => s.blockIdsBySession[s.activeSessionId] ?? EMPTY_BLOCK_IDS),
-    blocksById: useSlice((s) => s.blocksById),
   };
 }
 

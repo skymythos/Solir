@@ -11,6 +11,7 @@ import type { OrchestrationAppIntent } from "./orchestrationTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { RemoteAppIntent } from "./remoteTypes";
 import type { SessionRevertAppIntent } from "./sessionRevertTypes";
+import type { StorageHostAppIntent } from "./storageHostTypes";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
 import type { WorkspaceOpsAppIntent } from "./workspaceOpsTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
@@ -216,6 +217,7 @@ export type AppIntent =
   | ({
       readonly kind: "workspace.openInHost";
       readonly path: string;
+      readonly app?: string;
     } & JsonObject)
   | ({ readonly kind: "workspace.refreshDiff" } & JsonObject)
   | ({
@@ -244,6 +246,7 @@ export type AppIntent =
   | RemoteAppIntent
   | SessionRevertAppIntent
   | AccountUpdaterAppIntent
+  | StorageHostAppIntent
   | WorkspaceOpsAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;

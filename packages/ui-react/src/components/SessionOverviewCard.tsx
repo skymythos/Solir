@@ -40,8 +40,7 @@ export function SessionOverviewCard() {
   const activeProjectId = useSlice((s) => s.activeProjectId);
   const sessions = useSlice((s) => s.sessions);
   const streamingBySession = useSlice((s) => s.streamingBySession);
-  const blockIdsBySession = useSlice((s) => s.blockIdsBySession);
-  const blocksById = useSlice((s) => s.blocksById);
+  const blockDescriptorsBySession = useSlice((s) => s.blockDescriptorsBySession);
   const composerMountedMcps = useSlice((s) => s.composerMountedMcps);
   const mcpServers = useSlice((s) => s.mcpServers);
   const threadsBySession = useSlice((s) => s.threadsBySession);
@@ -58,8 +57,7 @@ export function SessionOverviewCard() {
     activeProjectId,
     sessions,
     streamingBySession,
-    blockIdsBySession,
-    blocksById,
+    blockDescriptorsBySession,
     composerMountedMcps,
     mcpServers,
     threadsBySession,

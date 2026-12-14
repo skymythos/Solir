@@ -98,6 +98,7 @@ async function handleOppositeEnvSession(ctx: ControllerContext): Promise<void> {
       composerTargetEnv: nextEnv,
       composerTargetClusterId: clusterId,
       blockIdsBySession: { ...s.blockIdsBySession, [created.id]: [] },
+      blockDescriptorsBySession: { ...s.blockDescriptorsBySession, [created.id]: [] },
       loadedSessionIds: { ...s.loadedSessionIds, [created.id]: true },
     }));
   });

@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { FolderOpen, GitBranch, Plus } from "lucide-react";
-import type { SessionSummary, SessionThreadSummary, WorkspaceProject } from "@solir/protocol";
+import { GitBranch, Plus } from "lucide-react";
+import type {
+  ProjectArtifactSummary,
+  SessionSummary,
+  SessionThreadSummary,
+  WorkspaceProject,
+} from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
+import { OpenInHostMenu } from "../workbench/OpenInHostMenu";
 import { ProjectArtifactsPanel } from "./ProjectArtifactsPanel";
 import { ProjectDagBoardPanel } from "./ProjectDagBoardPanel";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
@@ -24,6 +30,8 @@ import {
   filterEnrichedThreads,
   type ThreadFilterCategory,
 } from "./threadOverviewModel";
+
+const EMPTY_ARTIFACTS: readonly ProjectArtifactSummary[] = Object.freeze([]);
 
 function resolveTelemetryLookup(
   threadsBySession: Readonly<Record<string, readonly SessionThreadSummary[]>>,
@@ -57,7 +65,6 @@ function OverviewTopBar({
   artifactCount,
   onSelectSection,
   onChangeViewMode,
-  onOpenExternal,
   onNewThread,
   onNewWorktreeThread,
 }: {
@@ -70,7 +77,6 @@ function OverviewTopBar({
   readonly artifactCount: number;
   readonly onSelectSection: (section: ProjectOverviewSection) => void;
   readonly onChangeViewMode: (mode: ProjectOverviewViewMode) => void;
-  readonly onOpenExternal: () => void;
   readonly onNewThread: () => void;
   readonly onNewWorktreeThread: () => void;
 }) {
@@ -96,15 +102,7 @@ function OverviewTopBar({
         {overviewSection === "threads" && (
           <ViewModeSwitch viewMode={overviewViewMode} onChange={onChangeViewMode} />
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={onOpenExternal}
-          className="h-7 gap-1 px-2.5 text-xs"
-        >
-          <FolderOpen className="size-3.5" />
-          <span>{t("orch.openExternal")}</span>
-        </Button>
+        <OpenInHostMenu targetPath={projectDir} testId="solir-project-open-in-host-btn" />
         {isGitRepo && (
           <Button
             size="sm"
@@ -132,7 +130,7 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
   const streamingBySession = useSlice((s) => s.streamingBySession);
   const threadsBySession = useSlice((s) => s.threadsBySession);
   const approvalsById = useSlice((s) => s.approvalsById);
-  const artifacts = useSlice((s) => s.projectArtifactsByProjectId[project.id] ?? []);
+  const artifacts = useSlice((s) => s.projectArtifactsByProjectId[project.id] ?? EMPTY_ARTIFACTS);
   const { overviewSection, overviewViewMode } = useProjectViewSnapshot();
 
   const [activeFilter, setActiveFilter] = useState<ThreadFilterCategory>("all");
@@ -174,11 +172,6 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
     }
   };
 
-  const openExternal = () => {
-    if (!project.dir) return;
-    void dispatch({ kind: "workspace.openInHost", path: project.dir });
-  };
-
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background/35">
       <OverviewTopBar
@@ -191,7 +184,6 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
         artifactCount={artifacts.length}
         onSelectSection={selectSection}
         onChangeViewMode={setProjectOverviewViewMode}
-        onOpenExternal={openExternal}
         onNewThread={() => createThread(false)}
         onNewWorktreeThread={() => createThread(true)}
       />

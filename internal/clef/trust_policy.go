@@ -128,6 +128,9 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_SESSION_REVERT:               TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_PREVIEW:       TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_APPLY:         TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_STORAGE_CLEANUP_SCAN:         TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_STORAGE_CLEANUP_RUN:          TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_TOOLS_DETECT_HOST_APPS:       TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW: TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY:   TrustLocalHostOnly,
 

@@ -78,6 +78,28 @@ export interface StreamBlock {
   readonly createdAt: string;
 }
 
+export interface BlockStructuralDescriptor {
+  readonly id: string;
+  readonly role: StreamBlockRole;
+  readonly kind: StreamBlockKind;
+  readonly title?: string;
+  readonly phase?: string;
+  readonly turnId?: string;
+  readonly toolKind?: string;
+  readonly toolStatus?: string;
+  readonly streaming: boolean;
+  readonly filePath?: string;
+  readonly isError: boolean;
+  readonly command?: string;
+  readonly durationMs?: number;
+  readonly added?: number;
+  readonly deleted?: number;
+  readonly status?: ApprovalStatus;
+  readonly exitCode?: number;
+  readonly hasExitCode?: boolean;
+  readonly createdAt?: string;
+}
+
 export interface EventEnvelope {
   readonly sessionId: string;
   readonly epoch: number;

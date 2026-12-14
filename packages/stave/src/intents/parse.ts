@@ -43,6 +43,7 @@ import { CONNECTOR_INTENT_PARSERS } from "./parseConnector";
 import { EXTENSIBILITY_INTENT_PARSERS } from "./parseExtensibility";
 import { ORCHESTRATION_INTENT_PARSERS } from "./parseOrchestration";
 import { REMOTE_INTENT_PARSERS } from "./parseRemote";
+import { STORAGE_HOST_INTENT_PARSERS } from "./parseStorageHost";
 import { WORKSPACE_OPS_INTENT_PARSERS } from "./parseWorkspaceOps";
 import type { ParsedAppIntent, ParsedIntentResult } from "./parseTypes";
 import type { AppIntent, IntentByKind } from "./types";
@@ -249,6 +250,7 @@ const INTENT_PARSERS: Readonly<
   ...EXTENSIBILITY_INTENT_PARSERS,
   ...REMOTE_INTENT_PARSERS,
   ...ACCOUNT_UPDATER_INTENT_PARSERS,
+  ...STORAGE_HOST_INTENT_PARSERS,
   ...WORKSPACE_OPS_INTENT_PARSERS,
 };
 

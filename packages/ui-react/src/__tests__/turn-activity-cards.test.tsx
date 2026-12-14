@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
-import { createObjectGraph } from "@solir/stave";
+import { createObjectGraph, toBlockStructuralDescriptor } from "@solir/stave";
 import { buildConversationDisplayNodes } from "../lib/turnActivityModel";
 import { tokenizeMarkdownInline } from "../lib/markdownInline";
 import { tokenizeCodeLine } from "../lib/syntaxHighlight";
@@ -135,7 +135,12 @@ describe("turnActivityModel 5-role folding and exploration rollup", () => {
       }),
     ];
 
-    const nodes = buildConversationDisplayNodes(blocks, "STEPS_COMMANDS", false, { t1: 8400 });
+    const nodes = buildConversationDisplayNodes(
+      blocks.map(toBlockStructuralDescriptor),
+      "STEPS_COMMANDS",
+      false,
+      { t1: 8400 }
+    );
     expect(nodes).toHaveLength(3);
     expect(nodes[0]).toEqual({ kind: "block", blockId: "u1", role: "bubble" });
     expect(nodes[2]).toEqual({ kind: "block", blockId: "f1", role: "final" });
@@ -179,7 +184,12 @@ describe("turnActivityModel 5-role folding and exploration rollup", () => {
       }),
     ];
 
-    const nodes = buildConversationDisplayNodes(blocks, "STEPS_COMMANDS", false, {});
+    const nodes = buildConversationDisplayNodes(
+      blocks.map(toBlockStructuralDescriptor),
+      "STEPS_COMMANDS",
+      false,
+      {}
+    );
     const failedNode = nodes.find((n) => n.kind === "block" && n.blockId === "cmd-fail");
     expect(failedNode).toEqual({ kind: "block", blockId: "cmd-fail", role: "keep" });
   });
@@ -194,10 +204,11 @@ describe("turnActivityModel 5-role folding and exploration rollup", () => {
       }),
     ];
 
-    const detailed = buildConversationDisplayNodes(blocks, "STEPS_COMMANDS", true, {});
+    const descriptors = blocks.map(toBlockStructuralDescriptor);
+    const detailed = buildConversationDisplayNodes(descriptors, "STEPS_COMMANDS", true, {});
     expect(detailed).toEqual([{ kind: "block", blockId: "cmd-live", role: "work" }]);
 
-    const prose = buildConversationDisplayNodes(blocks, "STEPS_PROSE", true, {});
+    const prose = buildConversationDisplayNodes(descriptors, "STEPS_PROSE", true, {});
     expect(prose[0]?.kind).toBe("activity_group");
   });
 });
@@ -249,9 +260,14 @@ describe("Wave 1b output cards, markdown emphasis, and syntax highlighting", () 
       }),
     ];
     const graph = createGraphWithBlocks(blocks);
-    const nodes = buildConversationDisplayNodes(blocks.slice(0, 2), "STEPS_COMMANDS", false, {
-      t1: 3000,
-    });
+    const nodes = buildConversationDisplayNodes(
+      blocks.slice(0, 2).map(toBlockStructuralDescriptor),
+      "STEPS_COMMANDS",
+      false,
+      {
+        t1: 3000,
+      }
+    );
     const group = nodes[0];
     expect(group?.kind).toBe("activity_group");
     if (group?.kind !== "activity_group") return;

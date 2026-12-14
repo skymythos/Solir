@@ -8070,6 +8070,306 @@ func (x *GitHubPullRequestCreateRequest) GetDraft() bool {
 	return false
 }
 
+type StorageCleanupCategory struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Bytes         int64                  `protobuf:"varint,3,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	ItemCount     int32                  `protobuf:"varint,4,opt,name=item_count,json=itemCount,proto3" json:"item_count,omitempty"`
+	SafeDefault   bool                   `protobuf:"varint,5,opt,name=safe_default,json=safeDefault,proto3" json:"safe_default,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StorageCleanupCategory) Reset() {
+	*x = StorageCleanupCategory{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[116]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StorageCleanupCategory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StorageCleanupCategory) ProtoMessage() {}
+
+func (x *StorageCleanupCategory) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[116]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StorageCleanupCategory.ProtoReflect.Descriptor instead.
+func (*StorageCleanupCategory) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{116}
+}
+
+func (x *StorageCleanupCategory) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *StorageCleanupCategory) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *StorageCleanupCategory) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *StorageCleanupCategory) GetItemCount() int32 {
+	if x != nil {
+		return x.ItemCount
+	}
+	return 0
+}
+
+func (x *StorageCleanupCategory) GetSafeDefault() bool {
+	if x != nil {
+		return x.SafeDefault
+	}
+	return false
+}
+
+type StorageCleanupScanRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StorageCleanupScanRequest) Reset() {
+	*x = StorageCleanupScanRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[117]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StorageCleanupScanRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StorageCleanupScanRequest) ProtoMessage() {}
+
+func (x *StorageCleanupScanRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[117]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StorageCleanupScanRequest.ProtoReflect.Descriptor instead.
+func (*StorageCleanupScanRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{117}
+}
+
+type StorageCleanupScanResponse struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	TotalBytes    int64                     `protobuf:"varint,1,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	Categories    []*StorageCleanupCategory `protobuf:"bytes,2,rep,name=categories,proto3" json:"categories,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StorageCleanupScanResponse) Reset() {
+	*x = StorageCleanupScanResponse{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[118]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StorageCleanupScanResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StorageCleanupScanResponse) ProtoMessage() {}
+
+func (x *StorageCleanupScanResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[118]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StorageCleanupScanResponse.ProtoReflect.Descriptor instead.
+func (*StorageCleanupScanResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{118}
+}
+
+func (x *StorageCleanupScanResponse) GetTotalBytes() int64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
+func (x *StorageCleanupScanResponse) GetCategories() []*StorageCleanupCategory {
+	if x != nil {
+		return x.Categories
+	}
+	return nil
+}
+
+type StorageCleanupRunRequest struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	CategoryIds         []string               `protobuf:"bytes,1,rep,name=category_ids,json=categoryIds,proto3" json:"category_ids,omitempty"`
+	CompactColdSessions bool                   `protobuf:"varint,2,opt,name=compact_cold_sessions,json=compactColdSessions,proto3" json:"compact_cold_sessions,omitempty"`
+	RebuildSearchIndex  bool                   `protobuf:"varint,3,opt,name=rebuild_search_index,json=rebuildSearchIndex,proto3" json:"rebuild_search_index,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *StorageCleanupRunRequest) Reset() {
+	*x = StorageCleanupRunRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[119]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StorageCleanupRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StorageCleanupRunRequest) ProtoMessage() {}
+
+func (x *StorageCleanupRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[119]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StorageCleanupRunRequest.ProtoReflect.Descriptor instead.
+func (*StorageCleanupRunRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{119}
+}
+
+func (x *StorageCleanupRunRequest) GetCategoryIds() []string {
+	if x != nil {
+		return x.CategoryIds
+	}
+	return nil
+}
+
+func (x *StorageCleanupRunRequest) GetCompactColdSessions() bool {
+	if x != nil {
+		return x.CompactColdSessions
+	}
+	return false
+}
+
+func (x *StorageCleanupRunRequest) GetRebuildSearchIndex() bool {
+	if x != nil {
+		return x.RebuildSearchIndex
+	}
+	return false
+}
+
+type StorageCleanupRunResponse struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	BytesFreed       int64                  `protobuf:"varint,1,opt,name=bytes_freed,json=bytesFreed,proto3" json:"bytes_freed,omitempty"`
+	ItemsRemoved     int32                  `protobuf:"varint,2,opt,name=items_removed,json=itemsRemoved,proto3" json:"items_removed,omitempty"`
+	SessionsArchived int32                  `protobuf:"varint,3,opt,name=sessions_archived,json=sessionsArchived,proto3" json:"sessions_archived,omitempty"`
+	IndexRebuilt     bool                   `protobuf:"varint,4,opt,name=index_rebuilt,json=indexRebuilt,proto3" json:"index_rebuilt,omitempty"`
+	Warnings         []string               `protobuf:"bytes,5,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *StorageCleanupRunResponse) Reset() {
+	*x = StorageCleanupRunResponse{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[120]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StorageCleanupRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StorageCleanupRunResponse) ProtoMessage() {}
+
+func (x *StorageCleanupRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[120]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StorageCleanupRunResponse.ProtoReflect.Descriptor instead.
+func (*StorageCleanupRunResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{120}
+}
+
+func (x *StorageCleanupRunResponse) GetBytesFreed() int64 {
+	if x != nil {
+		return x.BytesFreed
+	}
+	return 0
+}
+
+func (x *StorageCleanupRunResponse) GetItemsRemoved() int32 {
+	if x != nil {
+		return x.ItemsRemoved
+	}
+	return 0
+}
+
+func (x *StorageCleanupRunResponse) GetSessionsArchived() int32 {
+	if x != nil {
+		return x.SessionsArchived
+	}
+	return 0
+}
+
+func (x *StorageCleanupRunResponse) GetIndexRebuilt() bool {
+	if x != nil {
+		return x.IndexRebuilt
+	}
+	return false
+}
+
+func (x *StorageCleanupRunResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
 var File_solir_clef_v1_workspace_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_workspace_proto_rawDesc = "" +
@@ -8819,7 +9119,32 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x04body\x18\x04 \x01(\tR\x04body\x12\x1f\n" +
 	"\vbase_branch\x18\x05 \x01(\tR\n" +
 	"baseBranch\x12\x14\n" +
-	"\x05draft\x18\x06 \x01(\bR\x05draft*`\n" +
+	"\x05draft\x18\x06 \x01(\bR\x05draft\"\x96\x01\n" +
+	"\x16StorageCleanupCategory\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
+	"\x05bytes\x18\x03 \x01(\x03R\x05bytes\x12\x1d\n" +
+	"\n" +
+	"item_count\x18\x04 \x01(\x05R\titemCount\x12!\n" +
+	"\fsafe_default\x18\x05 \x01(\bR\vsafeDefault\"\x1b\n" +
+	"\x19StorageCleanupScanRequest\"\x84\x01\n" +
+	"\x1aStorageCleanupScanResponse\x12\x1f\n" +
+	"\vtotal_bytes\x18\x01 \x01(\x03R\n" +
+	"totalBytes\x12E\n" +
+	"\n" +
+	"categories\x18\x02 \x03(\v2%.solir.clef.v1.StorageCleanupCategoryR\n" +
+	"categories\"\xa3\x01\n" +
+	"\x18StorageCleanupRunRequest\x12!\n" +
+	"\fcategory_ids\x18\x01 \x03(\tR\vcategoryIds\x122\n" +
+	"\x15compact_cold_sessions\x18\x02 \x01(\bR\x13compactColdSessions\x120\n" +
+	"\x14rebuild_search_index\x18\x03 \x01(\bR\x12rebuildSearchIndex\"\xcf\x01\n" +
+	"\x19StorageCleanupRunResponse\x12\x1f\n" +
+	"\vbytes_freed\x18\x01 \x01(\x03R\n" +
+	"bytesFreed\x12#\n" +
+	"\ritems_removed\x18\x02 \x01(\x05R\fitemsRemoved\x12+\n" +
+	"\x11sessions_archived\x18\x03 \x01(\x05R\x10sessionsArchived\x12#\n" +
+	"\rindex_rebuilt\x18\x04 \x01(\bR\findexRebuilt\x12\x1a\n" +
+	"\bwarnings\x18\x05 \x03(\tR\bwarnings*`\n" +
 	"\n" +
 	"PtyProfile\x12\x1b\n" +
 	"\x17PTY_PROFILE_UNSPECIFIED\x10\x00\x12\x19\n" +
@@ -8839,7 +9164,7 @@ func file_solir_clef_v1_workspace_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 124)
+var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 129)
 var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(PtyProfile)(0),                         // 0: solir.clef.v1.PtyProfile
 	(*Project)(nil),                         // 1: solir.clef.v1.Project
@@ -8958,40 +9283,45 @@ var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(*GitHubPullRequestStatusRequest)(nil),  // 114: solir.clef.v1.GitHubPullRequestStatusRequest
 	(*GitHubPullRequestStatusResponse)(nil), // 115: solir.clef.v1.GitHubPullRequestStatusResponse
 	(*GitHubPullRequestCreateRequest)(nil),  // 116: solir.clef.v1.GitHubPullRequestCreateRequest
-	nil,                                     // 117: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	nil,                                     // 118: solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
-	nil,                                     // 119: solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	nil,                                     // 120: solir.clef.v1.MaasProvider.ModelProtocolsEntry
-	nil,                                     // 121: solir.clef.v1.MaasState.CliRoutingEntry
-	nil,                                     // 122: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	nil,                                     // 123: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
-	nil,                                     // 124: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
-	(ExecutionEnvironment)(0),               // 125: solir.clef.v1.ExecutionEnvironment
-	(PermissionMode)(0),                     // 126: solir.clef.v1.PermissionMode
-	(*SandboxSettings)(nil),                 // 127: solir.clef.v1.SandboxSettings
-	(*Session)(nil),                         // 128: solir.clef.v1.Session
-	(*ToolEntry)(nil),                       // 129: solir.clef.v1.ToolEntry
-	(*ApprovalRecord)(nil),                  // 130: solir.clef.v1.ApprovalRecord
-	(*StreamBlock)(nil),                     // 131: solir.clef.v1.StreamBlock
-	(*ConnectorSnapshot)(nil),               // 132: solir.clef.v1.ConnectorSnapshot
+	(*StorageCleanupCategory)(nil),          // 117: solir.clef.v1.StorageCleanupCategory
+	(*StorageCleanupScanRequest)(nil),       // 118: solir.clef.v1.StorageCleanupScanRequest
+	(*StorageCleanupScanResponse)(nil),      // 119: solir.clef.v1.StorageCleanupScanResponse
+	(*StorageCleanupRunRequest)(nil),        // 120: solir.clef.v1.StorageCleanupRunRequest
+	(*StorageCleanupRunResponse)(nil),       // 121: solir.clef.v1.StorageCleanupRunResponse
+	nil,                                     // 122: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	nil,                                     // 123: solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
+	nil,                                     // 124: solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	nil,                                     // 125: solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	nil,                                     // 126: solir.clef.v1.MaasState.CliRoutingEntry
+	nil,                                     // 127: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	nil,                                     // 128: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	nil,                                     // 129: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	(ExecutionEnvironment)(0),               // 130: solir.clef.v1.ExecutionEnvironment
+	(PermissionMode)(0),                     // 131: solir.clef.v1.PermissionMode
+	(*SandboxSettings)(nil),                 // 132: solir.clef.v1.SandboxSettings
+	(*Session)(nil),                         // 133: solir.clef.v1.Session
+	(*ToolEntry)(nil),                       // 134: solir.clef.v1.ToolEntry
+	(*ApprovalRecord)(nil),                  // 135: solir.clef.v1.ApprovalRecord
+	(*StreamBlock)(nil),                     // 136: solir.clef.v1.StreamBlock
+	(*ConnectorSnapshot)(nil),               // 137: solir.clef.v1.ConnectorSnapshot
 }
 var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
-	125, // 0: solir.clef.v1.Project.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	130, // 0: solir.clef.v1.Project.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
 	5,   // 1: solir.clef.v1.ListThreadsResponse.threads:type_name -> solir.clef.v1.SessionThread
-	117, // 2: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	118, // 3: solir.clef.v1.CliRuntimeInfo.model_context_windows:type_name -> solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
+	122, // 2: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	123, // 3: solir.clef.v1.CliRuntimeInfo.model_context_windows:type_name -> solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
 	12,  // 4: solir.clef.v1.MaasProvider.models:type_name -> solir.clef.v1.MaasModel
-	119, // 5: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	120, // 6: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	124, // 5: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	125, // 6: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
 	13,  // 7: solir.clef.v1.MaasState.providers:type_name -> solir.clef.v1.MaasProvider
-	121, // 8: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
-	122, // 9: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	123, // 10: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	126, // 8: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
+	127, // 9: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	128, // 10: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
 	22,  // 11: solir.clef.v1.ProjectDiffResponse.files:type_name -> solir.clef.v1.DiffFile
 	25,  // 12: solir.clef.v1.ListFilesResponse.files:type_name -> solir.clef.v1.FileNode
 	32,  // 13: solir.clef.v1.ListProfilesResponse.profiles:type_name -> solir.clef.v1.AgentProfile
 	37,  // 14: solir.clef.v1.ListAutomationsResponse.automations:type_name -> solir.clef.v1.Automation
-	126, // 15: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
+	131, // 15: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
 	50,  // 16: solir.clef.v1.WorkspaceTabsState.tabs:type_name -> solir.clef.v1.WorkspaceTab
 	50,  // 17: solir.clef.v1.UpsertWorkspaceTabRequest.tab:type_name -> solir.clef.v1.WorkspaceTab
 	0,   // 18: solir.clef.v1.PtySessionInfo.profile:type_name -> solir.clef.v1.PtyProfile
@@ -9001,24 +9331,24 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	56,  // 22: solir.clef.v1.PtyResizeResponse.session:type_name -> solir.clef.v1.PtySessionInfo
 	65,  // 23: solir.clef.v1.WorktreeListResponse.worktrees:type_name -> solir.clef.v1.WorktreeInfo
 	65,  // 24: solir.clef.v1.WorktreeCreateResponse.worktree:type_name -> solir.clef.v1.WorktreeInfo
-	126, // 25: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	131, // 25: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
 	47,  // 26: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
-	127, // 27: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
+	132, // 27: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
 	49,  // 28: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
 	1,   // 29: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
-	128, // 30: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
+	133, // 30: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
 	32,  // 31: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
-	129, // 32: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
-	130, // 33: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
-	131, // 34: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
+	134, // 32: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
+	135, // 33: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
+	136, // 34: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
 	9,   // 35: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
 	10,  // 36: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
 	11,  // 37: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
 	15,  // 38: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
 	50,  // 39: solir.clef.v1.BootstrapResponse.workspace_tabs:type_name -> solir.clef.v1.WorkspaceTab
-	124, // 40: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	129, // 40: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
 	37,  // 41: solir.clef.v1.BootstrapResponse.automations:type_name -> solir.clef.v1.Automation
-	132, // 42: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
+	137, // 42: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
 	77,  // 43: solir.clef.v1.ListProjectArtifactsResponse.artifacts:type_name -> solir.clef.v1.ProjectArtifact
 	77,  // 44: solir.clef.v1.ReadProjectArtifactResponse.artifact:type_name -> solir.clef.v1.ProjectArtifact
 	87,  // 45: solir.clef.v1.GitStatusResponse.files:type_name -> solir.clef.v1.GitFileStatus
@@ -9030,15 +9360,16 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	103, // 51: solir.clef.v1.ProjectConfigResponse.named_scripts:type_name -> solir.clef.v1.ProjectConfigScript
 	108, // 52: solir.clef.v1.PortsListResponse.ports:type_name -> solir.clef.v1.ListeningPortEntry
 	113, // 53: solir.clef.v1.GitHubPullRequestStatusResponse.checks:type_name -> solir.clef.v1.GitHubCheckRun
-	8,   // 54: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
-	8,   // 55: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	14,  // 56: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
-	8,   // 57: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	58,  // [58:58] is the sub-list for method output_type
-	58,  // [58:58] is the sub-list for method input_type
-	58,  // [58:58] is the sub-list for extension type_name
-	58,  // [58:58] is the sub-list for extension extendee
-	0,   // [0:58] is the sub-list for field type_name
+	117, // 54: solir.clef.v1.StorageCleanupScanResponse.categories:type_name -> solir.clef.v1.StorageCleanupCategory
+	8,   // 55: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
+	8,   // 56: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	14,  // 57: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
+	8,   // 58: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	59,  // [59:59] is the sub-list for method output_type
+	59,  // [59:59] is the sub-list for method input_type
+	59,  // [59:59] is the sub-list for extension type_name
+	59,  // [59:59] is the sub-list for extension extendee
+	0,   // [0:59] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_workspace_proto_init() }
@@ -9057,7 +9388,7 @@ func file_solir_clef_v1_workspace_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_workspace_proto_rawDesc), len(file_solir_clef_v1_workspace_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   124,
+			NumMessages:   129,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

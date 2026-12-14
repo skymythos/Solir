@@ -110,3 +110,24 @@ export interface GitHubPrStatusSummary {
   readonly checks: readonly GitHubCheckRunSummary[];
   readonly detail: string;
 }
+
+export interface StorageCleanupCategorySummary {
+  readonly id: string;
+  readonly label: string;
+  readonly bytes: number;
+  readonly itemCount: number;
+  readonly safeDefault: boolean;
+}
+
+export interface StorageCleanupScanResult {
+  readonly totalBytes: number;
+  readonly categories: readonly StorageCleanupCategorySummary[];
+}
+
+export interface StorageCleanupRunResult {
+  readonly bytesFreed: number;
+  readonly itemsRemoved: number;
+  readonly sessionsArchived: number;
+  readonly indexRebuilt: boolean;
+  readonly warnings: readonly string[];
+}
