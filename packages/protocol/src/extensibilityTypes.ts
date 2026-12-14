@@ -77,6 +77,17 @@ export interface PluginPanelItem {
   readonly actions: readonly string[];
 }
 
+export interface PluginActionResultSummary {
+  readonly pluginId: string;
+  readonly panelId: string;
+  readonly action: string;
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly a2uiSurfaceJson?: string;
+  readonly durationMs: number;
+}
+
 export interface PluginEntryItem {
   readonly id: string;
   readonly name: string;

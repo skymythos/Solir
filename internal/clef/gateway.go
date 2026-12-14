@@ -267,14 +267,14 @@ func (g *Gateway) initRuntimeSubsystems() error {
 	}
 	g.proxy = proxy
 	g.pty = sandbox.NewPTYManager(sandbox.PTYManagerConfig{
-		Driver:           g.cfg.Driver,
-		Policy:           g.cfg.Policy,
-		UserHome:         g.cfg.UserHome,
-		ProxyURL:         g.ProxyURL,
-		ScrubBytes:       g.scrubber.ScrubBytes,
-		SecretValues:     g.scrubber.SnapshotSecrets,
-		OnOutput:         g.handlePTYOutput,
-		WriteStdinPolicy: g.evaluateAgentPTYWriteStdin,
+		Driver:                  g.cfg.Driver,
+		Policy:                  g.cfg.Policy,
+		UserHome:                g.cfg.UserHome,
+		ProxyURL:                g.ProxyURL,
+		ScrubBytes:              g.scrubber.ScrubBytes,
+		SecretValues:            g.scrubber.SnapshotSecrets,
+		OnOutput:                g.handlePTYOutput,
+		WriteStdinContextPolicy: g.evaluateAgentPTYWriteStdin,
 	})
 	return nil
 }
@@ -735,6 +735,12 @@ func (g *Gateway) deliverReverseRPCResponse(conn *peerConn, res *clefpb.RpcRespo
 }
 
 func (g *Gateway) handleDomainElevation(ctx context.Context, host, projectID string) (sandbox.GrantScope, error) {
+	g.recordGuardianEvaluation(auth.GuardianActionInput{
+		ProjectID:      projectID,
+		ActionKind:     "network_elevation",
+		TargetResource: host,
+		Transport:      peerTransportName(g.anyActivePeer()),
+	})
 	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
 		ApprovalId:              fmt.Sprintf("ap-dom-%d", time.Now().UnixNano()),
 		ProjectId:               projectID,

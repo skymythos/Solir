@@ -3,30 +3,30 @@ package plugins
 import (
 	"cmp"
 	"crypto/ed25519"
-	"crypto/sha512"
 	"crypto/subtle"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"slices"
-	"strconv"
 	"strings"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 )
 
 const (
 	SignatureSchemeHybrid = "ed25519+ml-dsa-87"
-	MLDSA87PubKeyBytes    = 2592
-	MLDSA87SigBytes       = 4627
+	MLDSA87PubKeyBytes    = mldsa87.PublicKeySize
+	MLDSA87SigBytes       = mldsa87.SignatureSize
+	MLDSA87SeedBytes      = mldsa87.SeedSize
 	SigningDomainPrefix   = "solir-plugin-pqc-v1|"
-
-	localMLDSAEnvelopeDomain = "solir-mldsa87-local-envelope-v1|"
-	localMLDSABlockDomain    = "solir-mldsa87-block-v1|"
 )
+
+func GenerateDeterministicMLDSA87Key(seed [32]byte) (*mldsa87.PublicKey, *mldsa87.PrivateKey) {
+	return mldsa87.NewKeyFromSeed(&seed)
+}
 
 func CanonicalManifestBytes(manifest PluginManifest) ([]byte, error) {
 	normalized, err := normalizeManifest(manifest)
@@ -36,16 +36,17 @@ func CanonicalManifestBytes(manifest PluginManifest) ([]byte, error) {
 	return json.Marshal(normalized)
 }
 
-func SignLocalBundle(edPriv ed25519.PrivateKey, mlPub []byte, manifest PluginManifest) (SignedBundle, error) {
+func SignLocalBundle(edPriv ed25519.PrivateKey, mlPriv *mldsa87.PrivateKey, manifest PluginManifest) (SignedBundle, error) {
 	if len(edPriv) != ed25519.PrivateKeySize {
 		return SignedBundle{}, errors.New("invalid ed25519 private key length")
-	}
-	if len(mlPub) != MLDSA87PubKeyBytes || isAllZeroBytes(mlPub) {
-		return SignedBundle{}, errors.New("invalid ml-dsa-87 public key")
 	}
 	edPub, ok := edPriv.Public().(ed25519.PublicKey)
 	if !ok || len(edPub) != ed25519.PublicKeySize {
 		return SignedBundle{}, errors.New("unable to derive ed25519 public key")
+	}
+	mlPubBytes, err := marshalMLDSA87PublicKey(mlPriv)
+	if err != nil {
+		return SignedBundle{}, err
 	}
 	canonicalBytes, err := CanonicalManifestBytes(manifest)
 	if err != nil {
@@ -53,13 +54,16 @@ func SignLocalBundle(edPriv ed25519.PrivateKey, mlPub []byte, manifest PluginMan
 	}
 	signingMsg := buildSigningMessage(canonicalBytes)
 	edSig := ed25519.Sign(edPriv, signingMsg)
-	mlSig := deriveLocalMLDSA87Envelope(mlPub, signingMsg, edSig)
+	mlSig := make([]byte, MLDSA87SigBytes)
+	if err := mldsa87.SignTo(mlPriv, signingMsg, nil, false, mlSig); err != nil {
+		return SignedBundle{}, fmt.Errorf("sign ml-dsa-87: %w", err)
+	}
 	return SignedBundle{
 		ManifestJSON:  string(canonicalBytes),
 		Ed25519SigHex: hex.EncodeToString(edSig),
 		MLDSA87SigHex: hex.EncodeToString(mlSig),
 		Ed25519PubHex: hex.EncodeToString(edPub),
-		MLDSA87PubHex: hex.EncodeToString(mlPub),
+		MLDSA87PubHex: hex.EncodeToString(mlPubBytes),
 	}, nil
 }
 
@@ -81,11 +85,10 @@ func VerifyDualSignature(bundle SignedBundle, mlVerifier MLDSA87Verifier) (Plugi
 		return PluginManifest{}, "", fmt.Errorf("encode canonical plugin manifest: %w", err)
 	}
 	signingMsg := buildSigningMessage(canonicalBytes)
-	edSig, err := verifyEd25519Bundle(bundle, signingMsg)
-	if err != nil {
+	if err := verifyEd25519Bundle(bundle, signingMsg); err != nil {
 		return PluginManifest{}, "", err
 	}
-	if err := verifyMLDSA87Bundle(bundle, signingMsg, edSig, mlVerifier); err != nil {
+	if err := verifyMLDSA87Bundle(bundle, signingMsg, mlVerifier); err != nil {
 		return PluginManifest{}, "", err
 	}
 	return manifest, auth.ComputeContentSHA256(canonicalBytes), nil
@@ -100,22 +103,37 @@ func VerifyConsentFingerprint(capabilities []string, consentFingerprint string) 
 	return expected, nil
 }
 
-func verifyEd25519Bundle(bundle SignedBundle, signingMsg []byte) ([]byte, error) {
+func marshalMLDSA87PublicKey(mlPriv *mldsa87.PrivateKey) ([]byte, error) {
+	if mlPriv == nil {
+		return nil, errors.New("ml-dsa-87 private key is required")
+	}
+	mlPub, ok := mlPriv.Public().(*mldsa87.PublicKey)
+	if !ok || mlPub == nil {
+		return nil, errors.New("unable to derive ml-dsa-87 public key")
+	}
+	mlPubBytes, err := mlPub.MarshalBinary()
+	if err != nil || len(mlPubBytes) != MLDSA87PubKeyBytes || isAllZeroBytes(mlPubBytes) {
+		return nil, errors.New("invalid ml-dsa-87 public key")
+	}
+	return mlPubBytes, nil
+}
+
+func verifyEd25519Bundle(bundle SignedBundle, signingMsg []byte) error {
 	edPub, err := decodeFixedHex(bundle.Ed25519PubHex, ed25519.PublicKeySize, "ed25519 public key")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	edSig, err := decodeFixedHex(bundle.Ed25519SigHex, ed25519.SignatureSize, "ed25519 signature")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !ed25519.Verify(ed25519.PublicKey(edPub), signingMsg, edSig) {
-		return nil, errors.New("ed25519 signature verification failed")
+		return errors.New("ed25519 signature verification failed")
 	}
-	return edSig, nil
+	return nil
 }
 
-func verifyMLDSA87Bundle(bundle SignedBundle, signingMsg, edSig []byte, mlVerifier MLDSA87Verifier) error {
+func verifyMLDSA87Bundle(bundle SignedBundle, signingMsg []byte, mlVerifier MLDSA87Verifier) error {
 	mlPub, err := decodeFixedHex(bundle.MLDSA87PubHex, MLDSA87PubKeyBytes, "ml-dsa-87 public key")
 	if err != nil {
 		return err
@@ -133,9 +151,12 @@ func verifyMLDSA87Bundle(bundle SignedBundle, signingMsg, edSig []byte, mlVerifi
 		}
 		return nil
 	}
-	expected := deriveLocalMLDSA87Envelope(mlPub, signingMsg, edSig)
-	if subtle.ConstantTimeCompare(mlSig, expected) != 1 {
-		return errors.New("ml-dsa-87 local envelope verification failed")
+	var pk mldsa87.PublicKey
+	if err := pk.UnmarshalBinary(mlPub); err != nil {
+		return fmt.Errorf("unmarshal ml-dsa-87 public key: %w", err)
+	}
+	if !mldsa87.Verify(&pk, signingMsg, nil, mlSig) {
+		return errors.New("ml-dsa-87 signature verification failed")
 	}
 	return nil
 }
@@ -149,6 +170,7 @@ func normalizeManifest(raw PluginManifest) (PluginManifest, error) {
 		Author:           strings.TrimSpace(raw.Author),
 		Capabilities:     normalizeStringSet(raw.Capabilities, true),
 		WorkerEntrypoint: strings.TrimSpace(raw.WorkerEntrypoint),
+		WorkerSHA256:     strings.ToLower(strings.TrimSpace(raw.WorkerSHA256)),
 		PublisherID:      strings.TrimSpace(raw.PublisherID),
 		IssuedAt:         strings.TrimSpace(raw.IssuedAt),
 	}
@@ -175,6 +197,11 @@ func validateManifestIdentity(manifest PluginManifest) error {
 	}
 	if containsControlChars(manifest.ID) || containsControlChars(manifest.Version) || containsControlChars(manifest.WorkerEntrypoint) {
 		return errors.New("plugin manifest contains forbidden control characters")
+	}
+	if manifest.WorkerSHA256 != "" {
+		if _, err := decodeFixedHex(manifest.WorkerSHA256, 32, "worker sha256"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -260,40 +287,6 @@ func buildSigningMessage(canonicalBytes []byte) []byte {
 	out = append(out, SigningDomainPrefix...)
 	out = append(out, canonicalBytes...)
 	return out
-}
-
-func deriveLocalMLDSA87Envelope(mlPub, signingMsg, edSig []byte) []byte {
-	rootHash := sha512.New()
-	rootHash.Write([]byte(localMLDSAEnvelopeDomain))
-	writeLengthPrefixed(rootHash, mlPub)
-	writeLengthPrefixed(rootHash, signingMsg)
-	writeLengthPrefixed(rootHash, edSig)
-	root := rootHash.Sum(nil)
-	return expandSHA512Blocks(localMLDSABlockDomain, root, MLDSA87SigBytes)
-}
-
-func expandSHA512Blocks(domain string, seed []byte, totalBytes int) []byte {
-	out := make([]byte, totalBytes)
-	var counter uint32
-	var counterBuf [4]byte
-	for offset := 0; offset < totalBytes; offset += sha512.Size {
-		binary.BigEndian.PutUint32(counterBuf[:], counter)
-		h := sha512.New()
-		h.Write([]byte(domain))
-		h.Write(seed)
-		h.Write(counterBuf[:])
-		block := h.Sum(nil)
-		copy(out[offset:], block)
-		counter++
-	}
-	return out
-}
-
-func writeLengthPrefixed(dst hash.Hash, part []byte) {
-	dst.Write([]byte(strconv.Itoa(len(part))))
-	dst.Write([]byte{':'})
-	dst.Write(part)
-	dst.Write([]byte{'|'})
 }
 
 func decodeFixedHex(raw string, wantBytes int, label string) ([]byte, error) {

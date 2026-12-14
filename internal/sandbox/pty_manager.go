@@ -63,15 +63,16 @@ type PtySpawnInput struct {
 }
 
 type PTYManagerConfig struct {
-	Driver           Driver
-	Policy           *PolicyStore
-	UserHome         string
-	ProxyURL         func() string
-	ScrubBytes       func([]byte) []byte
-	SecretValues     func() []string
-	WriteStdinPolicy WriteStdinPolicyFunc
-	OnOutput         func(sessionID string, profile PtyProfile, chunk []byte)
-	OnExit           func(sessionID string, profile PtyProfile)
+	Driver                  Driver
+	Policy                  *PolicyStore
+	UserHome                string
+	ProxyURL                func() string
+	ScrubBytes              func([]byte) []byte
+	SecretValues            func() []string
+	WriteStdinPolicy        WriteStdinPolicyFunc
+	WriteStdinContextPolicy WriteStdinContextPolicyFunc
+	OnOutput                func(sessionID string, profile PtyProfile, chunk []byte)
+	OnExit                  func(sessionID string, profile PtyProfile)
 }
 
 type ptyRegistry struct {
@@ -138,7 +139,7 @@ func (r *ptyRegistry) drainAll() []*ptySession {
 
 type AgentPTYView struct {
 	sandboxed   *ptyRegistry
-	writePolicy WriteStdinPolicyFunc
+	writePolicy WriteStdinContextPolicyFunc
 }
 
 func (v *AgentPTYView) List(projectID string) []PtySessionInfo {
@@ -151,8 +152,15 @@ func (v *AgentPTYView) List(projectID string) []PtySessionInfo {
 }
 
 func (v *AgentPTYView) Write(sessionID string, data []byte) error {
+	return v.WriteContext(context.Background(), sessionID, data)
+}
+
+func (v *AgentPTYView) WriteContext(ctx context.Context, sessionID string, data []byte) error {
 	if v == nil || v.sandboxed == nil {
 		return ErrPTYNotFound
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	sess, ok := v.sandboxed.get(strings.TrimSpace(sessionID))
 	if !ok {
@@ -161,7 +169,7 @@ func (v *AgentPTYView) Write(sessionID string, data []byte) error {
 	if v.writePolicy == nil {
 		return ErrPTYWriteDenied
 	}
-	if err := v.writePolicy(sess.snapshot(), data); err != nil {
+	if err := v.writePolicy(ctx, sess.snapshot(), data); err != nil {
 		if errors.Is(err, ErrPTYWriteDenied) {
 			return err
 		}
@@ -263,7 +271,7 @@ type PTYManager struct {
 	proxyURL    func() string
 	scrub       func([]byte) []byte
 	secrets     func() []string
-	writePolicy WriteStdinPolicyFunc
+	writePolicy WriteStdinContextPolicyFunc
 	onOutput    func(sessionID string, profile PtyProfile, chunk []byte)
 	onExit      func(sessionID string, profile PtyProfile)
 	sandboxed   *ptyRegistry
@@ -278,9 +286,15 @@ func NewPTYManager(cfg PTYManagerConfig) *PTYManager {
 	if drv == nil {
 		drv = NewDefaultDriver()
 	}
-	writePolicy := cfg.WriteStdinPolicy
+	writePolicy := cfg.WriteStdinContextPolicy
 	if writePolicy == nil {
-		writePolicy = DefaultAgentWriteStdinPolicy
+		basePolicy := cfg.WriteStdinPolicy
+		if basePolicy == nil {
+			basePolicy = DefaultAgentWriteStdinPolicy
+		}
+		writePolicy = func(_ context.Context, info PtySessionInfo, data []byte) error {
+			return basePolicy(info, data)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &PTYManager{

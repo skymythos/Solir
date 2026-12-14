@@ -524,6 +524,9 @@ func coordinatorToolsPromptList(isMainChat, isGeneralChat bool) string {
 		b.WriteString("- project_inspect_thread: {\"thread_id\":\"...\"}\n")
 		b.WriteString("- project_stop_thread: {\"thread_id\":\"...\"}\n")
 		b.WriteString("- project_merge_thread: {\"thread_id\":\"...\",\"commit_message\":\"...\",\"cleanup_worktree\":false}\n")
+		b.WriteString("- project_pty_list: {}\n")
+		b.WriteString("- project_pty_write_stdin: {\"pty_session_id\":\"...\",\"input\":\"...\"}\n")
+		b.WriteString("- tool_relay_request_grant: {\"target_url\":\"https://...\",\"secret_key_ref\":\"...\",\"header_name\":\"Authorization\",\"ttl_seconds\":600}\n")
 	}
 	if isMainChat || isGeneralChat {
 		b.WriteString("- solir_list_employees: {}\n")

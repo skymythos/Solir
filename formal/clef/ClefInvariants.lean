@@ -68,6 +68,7 @@ inductive ClefOp where
   | pluginsUpdate
   | pluginsToggle
   | pluginsRemove
+  | pluginsRunAction
   | configImportPreview
   | configImportApply
   | remoteSshList
@@ -144,6 +145,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .pluginsUpdate            => .trustLocalHostOnly
   | .pluginsToggle            => .trustLocalHostOnly
   | .pluginsRemove            => .trustLocalHostOnly
+  | .pluginsRunAction         => .trustLocalHostOnly
   | .configImportPreview      => .trustLocalHostOnly
   | .configImportApply        => .trustLocalHostOnly
   | .remoteSshList            => .trustPairedDevice
@@ -1176,6 +1178,7 @@ def isExtensibilityMutationOp : ClefOp → Bool
   | .pluginsUpdate       => true
   | .pluginsToggle       => true
   | .pluginsRemove       => true
+  | .pluginsRunAction    => true
   | .configImportPreview => true
   | .configImportApply   => true
   | _                    => false
@@ -1185,6 +1188,42 @@ theorem paired_device_cannot_mutate_extensibility
     (hExt : isExtensibilityMutationOp op = true) :
     authorizeOp .pairedP2P op = false := by
   cases op <;> simp [isExtensibilityMutationOp, authorizeOp, opTrustTier] at hExt ⊢
+
+theorem paired_device_cannot_run_plugin_action :
+    authorizeOp .pairedP2P .pluginsRunAction = false ∧
+    authorizeOp .unpaired .pluginsRunAction = false ∧
+    authorizeOp .localIPC .pluginsRunAction = true := by
+  simp [authorizeOp, opTrustTier]
+
+structure PluginDualSignatureInput where
+  ed25519Valid : Bool
+  mldsa87PubKeyNonZero : Bool
+  mldsa87SigValid : Bool
+  consentFingerprintValid : Bool
+  deriving DecidableEq, Repr
+
+def verifyPluginBundle (peer : PeerTransport) (sig : PluginDualSignatureInput) : Bool :=
+  authorizeOp peer .pluginsInstall &&
+  sig.ed25519Valid &&
+  sig.mldsa87PubKeyNonZero &&
+  sig.mldsa87SigValid &&
+  sig.consentFingerprintValid
+
+theorem plugin_mldsa87_verification_mandatory
+    (peer : PeerTransport)
+    (sig : PluginDualSignatureInput)
+    (hVerified : verifyPluginBundle peer sig = true) :
+    peer = .localIPC ∧
+    sig.ed25519Valid = true ∧
+    sig.mldsa87PubKeyNonZero = true ∧
+    sig.mldsa87SigValid = true ∧
+    sig.consentFingerprintValid = true := by
+  unfold verifyPluginBundle at hVerified
+  simp only [Bool.and_eq_true] at hVerified
+  rcases hVerified with ⟨⟨⟨⟨hAuth, hEd⟩, hPub⟩, hMl⟩, hConsent⟩
+  have hLocal : peer = .localIPC := by
+    cases peer <;> simp [authorizeOp, opTrustTier] at hAuth ⊢
+  exact ⟨hLocal, hEd, hPub, hMl, hConsent⟩
 
 def isRemoteSshMutationOp : ClefOp → Bool
   | .remoteSshUpsert     => true

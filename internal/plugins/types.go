@@ -28,6 +28,7 @@ type PluginManifest struct {
 	Author           string            `json:"author,omitempty"`
 	Capabilities     []string          `json:"capabilities,omitempty"`
 	WorkerEntrypoint string            `json:"workerEntrypoint,omitempty"`
+	WorkerSHA256     string            `json:"workerSha256,omitempty"`
 	Panels           []PluginPanelSpec `json:"panels,omitempty"`
 	PublisherID      string            `json:"publisherId,omitempty"`
 	IssuedAt         string            `json:"issuedAt,omitempty"`

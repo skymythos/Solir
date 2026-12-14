@@ -94,6 +94,14 @@ export const EXTERNAL_EXTENSIBILITY_PARSERS: Readonly<
     kind: "plugins.remove",
     pluginId: reqStr(o, "pluginId", "plugins.remove"),
   }),
+  "plugins.runAction": (o) => ({
+    kind: "plugins.runAction",
+    pluginId: reqStr(o, "pluginId", "plugins.runAction"),
+    panelId: reqStr(o, "panelId", "plugins.runAction"),
+    action: reqStr(o, "action", "plugins.runAction"),
+    projectId: optStr(o, "projectId", "plugins.runAction"),
+    payloadJson: optStr(o, "payloadJson", "plugins.runAction"),
+  }),
   "configImport.preview": (o) => ({
     kind: "configImport.preview",
     sources: optImportSources(o, "sources", "configImport.preview"),

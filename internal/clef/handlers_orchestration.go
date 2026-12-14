@@ -108,27 +108,57 @@ func (g *Gateway) Adapters() *adapters.Router {
 	return g.adapters
 }
 
-func (g *Gateway) evaluateAgentPTYWriteStdin(info sandbox.PtySessionInfo, data []byte) error {
-	policyErr := sandbox.DefaultAgentWriteStdinPolicy(info, data)
-	if g.guardian != nil {
-		if receipt, err := g.guardian.Evaluate(auth.GuardianActionInput{
-			SessionID:      info.SessionID,
-			ProjectID:      info.ProjectID,
-			ActionKind:     "pty_write_stdin",
-			TargetResource: info.Cwd,
-			Command:        string(data),
-			Transport:      "unix-socket",
-			Destructive:    policyErr != nil,
-		}); err == nil {
-			g.publishSync(
-				clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION,
-				clefpb.SyncDeltaOp_SYNC_DELTA_OP_AUDIT_RECORDED,
-				info.SessionID,
-				auditReceiptToPB(receipt),
-			)
-		}
+func (g *Gateway) recordGuardianEvaluation(in auth.GuardianActionInput) (auth.AuditReceipt, bool) {
+	if g.guardian == nil {
+		return auth.AuditReceipt{}, false
 	}
-	return policyErr
+	receipt, err := g.guardian.Evaluate(in)
+	if err != nil {
+		slog.Debug("guardian evaluate failed", "actionKind", in.ActionKind, "err", err)
+		return auth.AuditReceipt{}, false
+	}
+	g.publishSync(
+		clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION,
+		clefpb.SyncDeltaOp_SYNC_DELTA_OP_AUDIT_RECORDED,
+		receipt.SessionID,
+		auditReceiptToPB(receipt),
+	)
+	return receipt, true
+}
+
+func (g *Gateway) evaluateAgentPTYWriteStdin(ctx context.Context, info sandbox.PtySessionInfo, data []byte) error {
+	policyErr := sandbox.DefaultAgentWriteStdinPolicy(info, data)
+	if errors.Is(policyErr, sandbox.ErrPTYWriteNULBytes) || errors.Is(policyErr, sandbox.ErrPTYWriteNonSandboxed) {
+		return policyErr
+	}
+	scrubbedInput := g.scrubber.ScrubString(strings.TrimSpace(string(data)))
+	g.recordGuardianEvaluation(auth.GuardianActionInput{
+		SessionID:      info.SessionID,
+		ProjectID:      info.ProjectID,
+		ActionKind:     "pty_write_stdin",
+		TargetResource: "pty:" + info.SessionID,
+		Command:        scrubbedInput,
+		Transport:      peerTransportName(g.anyActivePeer()),
+		Destructive:    policyErr != nil,
+	})
+	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
+		ApprovalId:              fmt.Sprintf("ap-pty-%s-%d", info.SessionID, time.Now().UTC().UnixNano()),
+		SessionId:               info.SessionID,
+		ProjectId:               info.ProjectID,
+		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
+		RiskLevel:               clefpb.RiskLevel_RISK_LEVEL_CRITICAL,
+		TargetResource:          "pty:" + info.SessionID,
+		ImpactScope:             scrubbedInput,
+		AllowRememberForProject: false,
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %w", sandbox.ErrPTYWriteApprovalRequired, err)
+	}
+	scope := reply.GetGrantScope()
+	if scope == clefpb.GrantScope_GRANT_SCOPE_ONCE || scope == clefpb.GrantScope_GRANT_SCOPE_PROJECT {
+		return nil
+	}
+	return sandbox.ErrPTYWriteApprovalRequired
 }
 
 func (g *Gateway) opSessionSteer(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

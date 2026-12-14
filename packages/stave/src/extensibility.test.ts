@@ -30,6 +30,8 @@ import {
   PluginInstallRequestSchema,
   PluginRemoveRequestSchema,
   PluginRemoveResponseSchema,
+  PluginRunActionRequestSchema,
+  PluginRunActionResponseSchema,
   PluginsListResponseSchema,
   PluginToggleRequestSchema,
   PluginUpdateRequestSchema,
@@ -37,6 +39,7 @@ import {
   ReplayCompletePayloadSchema,
   RpcRequestSchema,
   RpcResponseSchema,
+  StatusCode,
   SyncDeltaOp,
   SyncDeltaSchema,
   SyncHelloSchema,
@@ -69,6 +72,20 @@ function createExtensibilityTestHarness(customHandler?: RpcResponder) {
         reqId,
         ok: true,
         payload,
+      })
+    );
+  };
+
+  const replyErr = (reqId: string, detail: string) => {
+    emitToClient(
+      encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+        reqId,
+        ok: false,
+        error: {
+          code: StatusCode.PERMISSION_DENIED,
+          reason: "PLUGIN_ACTION_DENIED",
+          detail,
+        },
       })
     );
   };
@@ -131,6 +148,22 @@ function createExtensibilityTestHarness(customHandler?: RpcResponder) {
       toBinary(ListThreadsResponseSchema, create(ListThreadsResponseSchema, { threads: [] })),
   };
 
+  const respondToRpc = (req: RpcRequest) => {
+    const customPayload = customHandler?.(req) ?? null;
+    if (customPayload !== null) {
+      if (customPayload.byteLength === 0 && req.op === ClefOp.PLUGINS_RUN_ACTION) {
+        replyErr(req.reqId, "worker sandbox denied action");
+        return;
+      }
+      replyOk(req.reqId, customPayload);
+      return;
+    }
+    const fallback = defaultRpcHandlers[req.op]?.(req) ?? null;
+    if (fallback !== null) {
+      replyOk(req.reqId, fallback);
+    }
+  };
+
   const link: LinkModule = {
     async send(frame: ArrayBuffer) {
       const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
@@ -142,15 +175,7 @@ function createExtensibilityTestHarness(customHandler?: RpcResponder) {
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         sentRequests.push(req);
-        const customPayload = customHandler?.(req) ?? null;
-        if (customPayload !== null) {
-          replyOk(req.reqId, customPayload);
-          continue;
-        }
-        const fallback = defaultRpcHandlers[req.op]?.(req) ?? null;
-        if (fallback !== null) {
-          replyOk(req.reqId, fallback);
-        }
+        respondToRpc(req);
       }
     },
     onFrame(cb) {
@@ -343,6 +368,23 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
       pluginId: "plug-a",
     });
     expect(
+      parseExternalAppIntent({
+        kind: "plugins.runAction",
+        pluginId: "plug-a",
+        panelId: "panel-1",
+        action: "refresh",
+        projectId: "proj-1",
+        payloadJson: '{"mode":"fast"}',
+      })
+    ).toEqual({
+      kind: "plugins.runAction",
+      pluginId: "plug-a",
+      panelId: "panel-1",
+      action: "refresh",
+      projectId: "proj-1",
+      payloadJson: '{"mode":"fast"}',
+    });
+    expect(
       parseExternalAppIntent({ kind: "configImport.preview", sources: ["claude", "codex"] })
     ).toEqual({
       kind: "configImport.preview",
@@ -385,6 +427,13 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
     expect(() =>
       parseExternalAppIntent({ kind: "configImport.apply", candidateIds: "cand-1" })
     ).toThrow(/invalid field "candidateIds"/);
+    expect(() =>
+      parseExternalAppIntent({
+        kind: "plugins.runAction",
+        pluginId: "plug-a",
+        panelId: "panel-1",
+      })
+    ).toThrow(/invalid field "action"/);
   });
 
   it("drops invalid extensibility intents at L0 boundary before issuing Clef RPCs", async () => {
@@ -395,6 +444,12 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
     await graph.dispatcher.dispatch({ kind: "automation.refreshHistory", limit: 0 });
     await graph.dispatcher.dispatch({ kind: "plugins.toggle", pluginId: "   ", enabled: true });
     await graph.dispatcher.dispatch({ kind: "plugins.remove", pluginId: "" });
+    await graph.dispatcher.dispatch({
+      kind: "plugins.runAction",
+      pluginId: "plug-a",
+      panelId: "panel-1",
+      action: "   ",
+    });
     await graph.dispatcher.dispatch({
       kind: "automation.upsert",
       name: "Bad Concurrency",
@@ -1070,6 +1125,120 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
     expect(runs[0]?.status).toBe("deferred_wake_settle");
     expect(runs[1]?.status).toBe("dispatched");
 
+    env.emitSyncDelta(
+      SyncDeltaOp.PLUGIN_ACTION_RESULT,
+      toBinary(
+        PluginRunActionResponseSchema,
+        create(PluginRunActionResponseSchema, {
+          pluginId: "plug-sync-1",
+          panelId: "panel-graph",
+          action: "refresh",
+          exitCode: 0,
+          stdout: "HEAD at abc123",
+          stderr: "",
+          a2uiSurfaceJson: '{"version":"1.0","createSurface":{"surfaceId":"s-sync"}}',
+          durationMs: 37n,
+        })
+      ),
+      { topic: SyncTopic.EXTENSIBILITY, seq: 5n }
+    );
+    expect(graph.getState().pluginActionResults["plug-sync-1:panel-graph"]).toEqual({
+      pluginId: "plug-sync-1",
+      panelId: "panel-graph",
+      action: "refresh",
+      exitCode: 0,
+      stdout: "HEAD at abc123",
+      stderr: "",
+      a2uiSurfaceJson: '{"version":"1.0","createSurface":{"surfaceId":"s-sync"}}',
+      durationMs: 37,
+    });
+
+    graph.dispose();
+  });
+
+  it("dispatches plugins.runAction via CLEF_OP_PLUGINS_RUN_ACTION, tracks busy state, stores results, and toasts on failure", async () => {
+    const busySnapshots: (string | null)[] = [];
+    let shouldFail = false;
+    const handlers: Readonly<Record<number, RpcResponder>> = {
+      [ClefOp.PLUGINS_RUN_ACTION]: (req) => {
+        if (shouldFail) return new Uint8Array();
+        const input = fromBinary(PluginRunActionRequestSchema, req.payload);
+        return toBinary(
+          PluginRunActionResponseSchema,
+          create(PluginRunActionResponseSchema, {
+            pluginId: input.pluginId,
+            panelId: input.panelId,
+            action: input.action,
+            exitCode: 0,
+            stdout: `ran ${input.action} for ${input.projectId}`,
+            stderr: "",
+            a2uiSurfaceJson: '{"version":"1.0","createSurface":{"surfaceId":"surf-live"}}',
+            durationMs: 84n,
+          })
+        );
+      },
+      [ClefOp.PLUGINS_REMOVE]: (req) => {
+        const input = fromBinary(PluginRemoveRequestSchema, req.payload);
+        return toBinary(
+          PluginRemoveResponseSchema,
+          create(PluginRemoveResponseSchema, {
+            pluginId: input.pluginId,
+            removed: true,
+          })
+        );
+      },
+    };
+    const env = createExtensibilityTestHarness((req) => handlers[req.op]?.(req) ?? null);
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    const unsub = graph.subscribe((state) => {
+      busySnapshots.push(state.pluginActionBusyKey);
+    });
+
+    await graph.dispatcher.dispatch({
+      kind: "plugins.runAction",
+      pluginId: "plug-metrics",
+      panelId: "panel-1",
+      action: "refresh",
+      projectId: "proj-1",
+      payloadJson: '{"limit":5}',
+    });
+
+    const runReq = env.sentRequests.find((r) => r.op === ClefOp.PLUGINS_RUN_ACTION);
+    expect(runReq).toBeDefined();
+    const decodedRun = fromBinary(PluginRunActionRequestSchema, runReq!.payload);
+    expect(decodedRun.pluginId).toBe("plug-metrics");
+    expect(decodedRun.panelId).toBe("panel-1");
+    expect(decodedRun.action).toBe("refresh");
+    expect(decodedRun.projectId).toBe("proj-1");
+    expect(decodedRun.payloadJson).toBe('{"limit":5}');
+
+    expect(busySnapshots).toContain("plug-metrics:panel-1:refresh");
+    expect(graph.getState().pluginActionBusyKey).toBeNull();
+    expect(graph.getState().pluginActionResults["plug-metrics:panel-1"]).toEqual({
+      pluginId: "plug-metrics",
+      panelId: "panel-1",
+      action: "refresh",
+      exitCode: 0,
+      stdout: "ran refresh for proj-1",
+      stderr: "",
+      a2uiSurfaceJson: '{"version":"1.0","createSurface":{"surfaceId":"surf-live"}}',
+      durationMs: 84,
+    });
+
+    shouldFail = true;
+    await graph.dispatcher.dispatch({
+      kind: "plugins.runAction",
+      pluginId: "plug-metrics",
+      panelId: "panel-1",
+      action: "export_csv",
+    });
+    expect(graph.getState().pluginActionBusyKey).toBeNull();
+    expect(graph.getState().toastMessage).toContain("worker sandbox denied action");
+
+    await graph.dispatcher.dispatch({ kind: "plugins.remove", pluginId: "plug-metrics" });
+    expect(graph.getState().pluginActionResults["plug-metrics:panel-1"]).toBeUndefined();
+
+    unsub();
     graph.dispose();
   });
 });

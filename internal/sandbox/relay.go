@@ -182,6 +182,10 @@ func (r *ToolRelay) URL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d", r.port)
 }
 
+func (r *ToolRelay) Endpoint() string {
+	return r.URL()
+}
+
 func (r *ToolRelay) IssueGrant(spec RelayGrantSpec) (RelayLease, error) {
 	baseURL, err := parseRelayBaseURL(spec.TargetBaseURL, spec.AllowLoopbackForTest)
 	if err != nil {
@@ -241,18 +245,48 @@ func (r *ToolRelay) RevokeGrant(grantID string) {
 	r.mu.Unlock()
 }
 
-func (r *ToolRelay) RevokeSession(sessionID string) {
+func (r *ToolRelay) RevokeSession(sessionID string) int {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {
-		return
+		return 0
 	}
+	revoked := 0
 	r.mu.Lock()
 	for id, g := range r.grants {
 		if g.sessionID == sid {
 			delete(r.grants, id)
+			revoked++
 		}
 	}
 	r.mu.Unlock()
+	return revoked
+}
+
+func (r *ToolRelay) HasSessionGrants(sessionID string) bool {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, g := range r.grants {
+		if g.sessionID == sid {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *ToolRelay) ActiveLeaseSecrets() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]string, 0, len(r.grants))
+	for _, g := range r.grants {
+		if g.leaseSecret != "" {
+			out = append(out, g.leaseSecret)
+		}
+	}
+	return out
 }
 
 func (r *ToolRelay) Close() error {

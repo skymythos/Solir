@@ -173,6 +173,24 @@ function parsePluginsRemove(intent: IntentByKind<"plugins.remove">): ParsedInten
   };
 }
 
+function parsePluginsRunAction(intent: IntentByKind<"plugins.runAction">): ParsedIntentResult {
+  const pluginId = parseNonEmptyTrimmed(intent.pluginId);
+  const panelId = parseNonEmptyTrimmed(intent.panelId);
+  const action = parseNonEmptyTrimmed(intent.action);
+  if (!pluginId || !panelId || !action) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "plugins.runAction",
+      pluginId,
+      panelId,
+      action,
+      projectId: parseOptionalNonEmptyTrimmed(intent.projectId),
+      payloadJson: parseOptionalNonEmptyTrimmed(intent.payloadJson),
+    },
+  };
+}
+
 function parseConfigImportPreview(
   intent: IntentByKind<"configImport.preview">
 ): ParsedIntentResult {
@@ -211,6 +229,7 @@ export const EXTENSIBILITY_INTENT_PARSERS = {
   "plugins.update": parsePluginsUpdate,
   "plugins.toggle": parsePluginsToggle,
   "plugins.remove": parsePluginsRemove,
+  "plugins.runAction": parsePluginsRunAction,
   "configImport.preview": parseConfigImportPreview,
   "configImport.apply": parseConfigImportApply,
 } as const;

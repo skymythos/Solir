@@ -54,6 +54,14 @@ export type ExtensibilityAppIntent =
       readonly pluginId: string;
     } & JsonObject)
   | ({
+      readonly kind: "plugins.runAction";
+      readonly pluginId: string;
+      readonly panelId: string;
+      readonly action: string;
+      readonly projectId?: string;
+      readonly payloadJson?: string;
+    } & JsonObject)
+  | ({
       readonly kind: "configImport.preview";
       readonly sources?: readonly ConfigImportSourceName[];
     } & JsonObject)
@@ -112,6 +120,14 @@ export type ExtensibilityParsedOverrides = {
   readonly "plugins.remove": {
     readonly kind: "plugins.remove";
     readonly pluginId: NonEmptyTrimmedString;
+  };
+  readonly "plugins.runAction": {
+    readonly kind: "plugins.runAction";
+    readonly pluginId: NonEmptyTrimmedString;
+    readonly panelId: NonEmptyTrimmedString;
+    readonly action: NonEmptyTrimmedString;
+    readonly projectId?: NonEmptyTrimmedString;
+    readonly payloadJson?: NonEmptyTrimmedString;
   };
   readonly "configImport.preview": {
     readonly kind: "configImport.preview";
