@@ -4,8 +4,10 @@ import type {
   ConfigImportPreviewSummary,
   HookEntryItem,
   HookTestResultItem,
+  ImChannelSummary,
   PluginActionResultSummary,
   PluginEntryItem,
+  UpdaterStatusSummary,
 } from "@solir/protocol";
 
 export interface StaveExtensibilityState {
@@ -21,6 +23,10 @@ export interface StaveExtensibilityState {
   readonly configImportPreview: ConfigImportPreviewSummary | null;
   readonly configImportLastApply: ConfigImportApplySummary | null;
   readonly extensibilityLoading: boolean;
+  readonly imChannels: readonly ImChannelSummary[];
+  readonly imChannelsLoading: boolean;
+  readonly updaterStatus: UpdaterStatusSummary | null;
+  readonly updaterBusy: boolean;
 }
 
 export function pluginPanelResultKey(pluginId: string, panelId: string): string {
@@ -44,4 +50,8 @@ export const INITIAL_EXTENSIBILITY_STATE: StaveExtensibilityState = {
   configImportPreview: null,
   configImportLastApply: null,
   extensibilityLoading: false,
+  imChannels: [],
+  imChannelsLoading: false,
+  updaterStatus: null,
+  updaterBusy: false,
 };

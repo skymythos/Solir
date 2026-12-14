@@ -4,4 +4,12 @@ version = "0.1.0"
 edition = "2021"
 description = "Solir stateless PTY Host with 4 MiB ring buffer for zero-loss daemon handover (Research Blueprint §6.4)"
 
+[lib]
+name = "terminal_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "solir-terminal-host"
+path = "src/main.rs"
+
 [dependencies]

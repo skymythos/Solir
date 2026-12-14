@@ -136,3 +136,48 @@ export interface ConfigImportApplySummary {
   readonly importedIds: readonly string[];
   readonly warnings: readonly string[];
 }
+
+export type ImProviderName = "feishu" | "slack" | "dingtalk";
+
+export type ImConnectionStateName = "connected" | "connecting" | "disabled" | "error";
+
+export interface ImChannelSummary {
+  readonly id: string;
+  readonly provider: ImProviderName;
+  readonly displayName: string;
+  readonly appId: string;
+  readonly defaultChatId?: string;
+  readonly defaultProjectId?: string;
+  readonly locale?: string;
+  readonly enabled: boolean;
+  readonly allowNonRedlineApproval: boolean;
+  readonly hasCredentials: boolean;
+  readonly connectionState: ImConnectionStateName;
+  readonly lastError?: string;
+  readonly updatedAt?: string;
+}
+
+export interface ImChannelUpsertInput {
+  readonly id?: string;
+  readonly provider: ImProviderName;
+  readonly displayName: string;
+  readonly appId: string;
+  readonly defaultChatId?: string;
+  readonly defaultProjectId?: string;
+  readonly locale?: string;
+  readonly enabled?: boolean;
+  readonly allowNonRedlineApproval?: boolean;
+  readonly credentialKeyRef?: string;
+}
+
+export interface UpdaterStatusSummary {
+  readonly currentVersion: string;
+  readonly latestVersion: string;
+  readonly updateAvailable: boolean;
+  readonly verifiedDualPqc: boolean;
+  readonly stagedVersion?: string;
+  readonly status: string;
+  readonly detail?: string;
+  readonly checkedAt?: string;
+  readonly stageDir?: string;
+}

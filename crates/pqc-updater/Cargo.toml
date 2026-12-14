@@ -7,12 +7,17 @@ description = "Solir INV-11 PQC Update Security: TUF anti-rollback/freeze/mix-an
 [lib]
 crate-type = ["rlib", "staticlib", "cdylib"]
 
+[[bin]]
+name = "solir-pqc-updater"
+path = "src/main.rs"
+
 [dependencies]
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 fips204 = { version = "0.5", default-features = false, features = ["default-rng", "ml-dsa-87"] }
 hex = "0.4"
 rand_core = { version = "0.6", features = ["getrandom"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
 uniffi = "0.33"

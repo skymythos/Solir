@@ -143,6 +143,12 @@ const (
 	ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE  ClefOp = 130
 	ClefOp_CLEF_OP_SESSION_SEARCH             ClefOp = 131
 	ClefOp_CLEF_OP_PLUGINS_RUN_ACTION         ClefOp = 132
+	ClefOp_CLEF_OP_IM_CHANNELS_LIST           ClefOp = 133
+	ClefOp_CLEF_OP_IM_CHANNEL_UPSERT          ClefOp = 134
+	ClefOp_CLEF_OP_IM_CHANNEL_TOGGLE          ClefOp = 135
+	ClefOp_CLEF_OP_IM_CHANNEL_DELETE          ClefOp = 136
+	ClefOp_CLEF_OP_UPDATER_CHECK              ClefOp = 137
+	ClefOp_CLEF_OP_UPDATER_STAGE              ClefOp = 138
 )
 
 // Enum value maps for ClefOp.
@@ -260,6 +266,12 @@ var (
 		130: "CLEF_OP_ORCHESTRATION_GATE_CREATE",
 		131: "CLEF_OP_SESSION_SEARCH",
 		132: "CLEF_OP_PLUGINS_RUN_ACTION",
+		133: "CLEF_OP_IM_CHANNELS_LIST",
+		134: "CLEF_OP_IM_CHANNEL_UPSERT",
+		135: "CLEF_OP_IM_CHANNEL_TOGGLE",
+		136: "CLEF_OP_IM_CHANNEL_DELETE",
+		137: "CLEF_OP_UPDATER_CHECK",
+		138: "CLEF_OP_UPDATER_STAGE",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -374,6 +386,12 @@ var (
 		"CLEF_OP_ORCHESTRATION_GATE_CREATE":    130,
 		"CLEF_OP_SESSION_SEARCH":               131,
 		"CLEF_OP_PLUGINS_RUN_ACTION":           132,
+		"CLEF_OP_IM_CHANNELS_LIST":             133,
+		"CLEF_OP_IM_CHANNEL_UPSERT":            134,
+		"CLEF_OP_IM_CHANNEL_TOGGLE":            135,
+		"CLEF_OP_IM_CHANNEL_DELETE":            136,
+		"CLEF_OP_UPDATER_CHECK":                137,
+		"CLEF_OP_UPDATER_STAGE":                138,
 	}
 )
 
@@ -484,7 +502,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xb6\x1b\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xed\x1c\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -598,7 +616,13 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x17CLEF_OP_SESSION_COMPACT\x10\x81\x01\x12&\n" +
 	"!CLEF_OP_ORCHESTRATION_GATE_CREATE\x10\x82\x01\x12\x1b\n" +
 	"\x16CLEF_OP_SESSION_SEARCH\x10\x83\x01\x12\x1f\n" +
-	"\x1aCLEF_OP_PLUGINS_RUN_ACTION\x10\x84\x01*\xbe\x02\n" +
+	"\x1aCLEF_OP_PLUGINS_RUN_ACTION\x10\x84\x01\x12\x1d\n" +
+	"\x18CLEF_OP_IM_CHANNELS_LIST\x10\x85\x01\x12\x1e\n" +
+	"\x19CLEF_OP_IM_CHANNEL_UPSERT\x10\x86\x01\x12\x1e\n" +
+	"\x19CLEF_OP_IM_CHANNEL_TOGGLE\x10\x87\x01\x12\x1e\n" +
+	"\x19CLEF_OP_IM_CHANNEL_DELETE\x10\x88\x01\x12\x1a\n" +
+	"\x15CLEF_OP_UPDATER_CHECK\x10\x89\x01\x12\x1a\n" +
+	"\x15CLEF_OP_UPDATER_STAGE\x10\x8a\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

@@ -20,6 +20,10 @@ import {
   type HooksTestResponse,
   type HookTestResultItem,
   type HookTrustStatusName,
+  type ImChannelEntry,
+  type ImChannelSummary,
+  type ImConnectionStateName,
+  type ImProviderName,
   type PluginActionResultSummary,
   type PluginEntry,
   type PluginEntryItem,
@@ -27,6 +31,8 @@ import {
   type PluginPanelItem,
   type PluginPanelSlotName,
   type PluginRunActionResponse,
+  type UpdaterStatusResponse,
+  type UpdaterStatusSummary,
 } from "@solir/protocol";
 
 const HOOK_EVENT_MAP: Readonly<Record<number, HookEventName>> = {
@@ -89,6 +95,19 @@ const IMPORT_CATEGORY_MAP: Readonly<Record<string, ConfigImportCategoryName>> = 
   mcp_server: "mcp_server",
   hook: "hook",
   memory: "memory",
+};
+
+const IM_PROVIDER_MAP: Readonly<Record<string, ImProviderName>> = {
+  feishu: "feishu",
+  slack: "slack",
+  dingtalk: "dingtalk",
+};
+
+const IM_CONNECTION_STATE_MAP: Readonly<Record<string, ImConnectionStateName>> = {
+  connected: "connected",
+  connecting: "connecting",
+  disabled: "disabled",
+  error: "error",
 };
 
 export function mapHookEntry(pb: HookEntry): HookEntryItem {
@@ -220,5 +239,38 @@ export function mapConfigImportApply(pb: ConfigImportApplyResponse): ConfigImpor
     skippedCount: pb.skippedCount,
     importedIds: [...pb.importedIds],
     warnings: [...pb.warnings],
+  };
+}
+
+export function mapImChannel(pb: ImChannelEntry): ImChannelSummary {
+  let fallbackState: ImConnectionStateName = "disabled";
+  if (pb.enabled) fallbackState = "connecting";
+  return {
+    id: pb.id,
+    provider: IM_PROVIDER_MAP[pb.provider] ?? "feishu",
+    displayName: pb.displayName,
+    appId: pb.appId,
+    defaultChatId: pb.defaultChatId || undefined,
+    defaultProjectId: pb.defaultProjectId || undefined,
+    locale: pb.locale || undefined,
+    enabled: pb.enabled,
+    allowNonRedlineApproval: pb.allowNonRedlineApproval,
+    hasCredentials: pb.hasCredentials,
+    connectionState: IM_CONNECTION_STATE_MAP[pb.connectionState] ?? fallbackState,
+    lastError: pb.lastError || undefined,
+    updatedAt: pb.updatedAt || undefined,
+  };
+}
+
+export function mapUpdaterStatus(pb: UpdaterStatusResponse): UpdaterStatusSummary {
+  return {
+    currentVersion: pb.currentVersion,
+    latestVersion: pb.latestVersion,
+    updateAvailable: pb.updateAvailable,
+    verifiedDualPqc: pb.verifiedDualPqc,
+    stagedVersion: pb.stagedVersion || undefined,
+    status: pb.status || "idle",
+    detail: pb.detail || undefined,
+    checkedAt: pb.checkedAt || undefined,
   };
 }

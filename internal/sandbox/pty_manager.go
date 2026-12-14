@@ -73,6 +73,8 @@ type PTYManagerConfig struct {
 	WriteStdinContextPolicy WriteStdinContextPolicyFunc
 	OnOutput                func(sessionID string, profile PtyProfile, chunk []byte)
 	OnExit                  func(sessionID string, profile PtyProfile)
+	TerminalHostSocket      string
+	TerminalHostBin         string
 }
 
 type ptyRegistry struct {
@@ -263,22 +265,23 @@ func (s *ptySession) terminate() {
 }
 
 type PTYManager struct {
-	ctx         context.Context
-	cancel      context.CancelFunc
-	driver      Driver
-	policy      *PolicyStore
-	userHome    string
-	proxyURL    func() string
-	scrub       func([]byte) []byte
-	secrets     func() []string
-	writePolicy WriteStdinContextPolicyFunc
-	onOutput    func(sessionID string, profile PtyProfile, chunk []byte)
-	onExit      func(sessionID string, profile PtyProfile)
-	sandboxed   *ptyRegistry
-	hostShell   *ptyRegistry
-	closed      atomic.Bool
-	seq         atomic.Int64
-	wg          sync.WaitGroup
+	ctx          context.Context
+	cancel       context.CancelFunc
+	driver       Driver
+	policy       *PolicyStore
+	userHome     string
+	proxyURL     func() string
+	scrub        func([]byte) []byte
+	secrets      func() []string
+	writePolicy  WriteStdinContextPolicyFunc
+	onOutput     func(sessionID string, profile PtyProfile, chunk []byte)
+	onExit       func(sessionID string, profile PtyProfile)
+	terminalHost *TerminalHostClient
+	sandboxed    *ptyRegistry
+	hostShell    *ptyRegistry
+	closed       atomic.Bool
+	seq          atomic.Int64
+	wg           sync.WaitGroup
 }
 
 func NewPTYManager(cfg PTYManagerConfig) *PTYManager {
@@ -298,19 +301,61 @@ func NewPTYManager(cfg PTYManagerConfig) *PTYManager {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &PTYManager{
-		ctx:         ctx,
-		cancel:      cancel,
-		driver:      drv,
-		policy:      cfg.Policy,
-		userHome:    cfg.UserHome,
-		proxyURL:    cfg.ProxyURL,
-		scrub:       cfg.ScrubBytes,
-		secrets:     cfg.SecretValues,
-		writePolicy: writePolicy,
-		onOutput:    cfg.OnOutput,
-		onExit:      cfg.OnExit,
-		sandboxed:   newPTYRegistry(),
-		hostShell:   newPTYRegistry(),
+		ctx:          ctx,
+		cancel:       cancel,
+		driver:       drv,
+		policy:       cfg.Policy,
+		userHome:     cfg.UserHome,
+		proxyURL:     cfg.ProxyURL,
+		scrub:        cfg.ScrubBytes,
+		secrets:      cfg.SecretValues,
+		writePolicy:  writePolicy,
+		onOutput:     cfg.OnOutput,
+		onExit:       cfg.OnExit,
+		terminalHost: initPTYTerminalHost(ctx, cfg),
+		sandboxed:    newPTYRegistry(),
+		hostShell:    newPTYRegistry(),
+	}
+}
+
+func initPTYTerminalHost(ctx context.Context, cfg PTYManagerConfig) *TerminalHostClient {
+	sock := strings.TrimSpace(cfg.TerminalHostSocket)
+	if sock == "" {
+		return nil
+	}
+	var client *TerminalHostClient
+	if strings.TrimSpace(cfg.TerminalHostBin) != "" {
+		client = NewTerminalHostClientWithBinary(sock, cfg.TerminalHostBin)
+	} else {
+		client = NewTerminalHostClient(sock)
+	}
+	if err := client.EnsureRunning(ctx); err != nil && !errors.Is(err, ErrTerminalHostUnavailable) {
+		slog.Debug("terminal host sidecar unavailable", "socket", sock, "err", err)
+	}
+	return client
+}
+
+func (m *PTYManager) ScrollbackForSession(ctx context.Context, sessionID string) ([]byte, error) {
+	if m == nil || m.terminalHost == nil {
+		return nil, nil
+	}
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return nil, errors.New("session_id is required")
+	}
+	data, err := m.terminalHost.ReadScrollback(ctx, sid)
+	if errors.Is(err, ErrTerminalHostUnavailable) {
+		return nil, nil
+	}
+	return data, err
+}
+
+func (m *PTYManager) mirrorPTYOutput(sessionID string, chunk []byte) {
+	if m.terminalHost == nil || len(chunk) == 0 || !m.terminalHost.IsActive() {
+		return
+	}
+	if err := m.terminalHost.PutChunk(m.ctx, sessionID, chunk); err != nil {
+		slog.Debug("mirror pty output to terminal host failed", "sessionId", sessionID, "err", err)
 	}
 }
 
@@ -438,6 +483,11 @@ func (m *PTYManager) Kill(sessionID string) (bool, error) {
 		return false, fmt.Errorf("%w: %s", ErrPTYNotFound, id)
 	}
 	sess.terminate()
+	if m.terminalHost != nil && m.terminalHost.IsActive() {
+		if err := m.terminalHost.DeleteSession(m.ctx, id); err != nil {
+			slog.Debug("delete terminal host scrollback failed", "sessionId", id, "err", err)
+		}
+	}
 	return true, nil
 }
 
@@ -745,8 +795,12 @@ func (m *PTYManager) emitScrubbed(sess *ptySession, carry, chunk []byte) []byte 
 	}
 	hold := m.trailingSecretPrefixLen(combined)
 	emitLen := len(combined) - hold
-	if emitLen > 0 && m.onOutput != nil {
-		m.onOutput(sess.id, sess.profile, combined[:emitLen])
+	if emitLen > 0 {
+		out := combined[:emitLen]
+		m.mirrorPTYOutput(sess.id, out)
+		if m.onOutput != nil {
+			m.onOutput(sess.id, sess.profile, out)
+		}
 	}
 	if hold == 0 {
 		return nil
@@ -764,8 +818,11 @@ func (m *PTYManager) flushPTYChunk(sess *ptySession, carry []byte) {
 	if m.scrub != nil {
 		out = m.scrub(out)
 	}
-	if len(out) > 0 && m.onOutput != nil {
-		m.onOutput(sess.id, sess.profile, out)
+	if len(out) > 0 {
+		m.mirrorPTYOutput(sess.id, out)
+		if m.onOutput != nil {
+			m.onOutput(sess.id, sess.profile, out)
+		}
 	}
 }
 
