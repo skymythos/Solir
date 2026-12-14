@@ -53,6 +53,11 @@ message ToolEntry {
   string runtime_origin = 11;
   string capability_tier = 12;
   repeated ToolRuntimeCandidate candidates = 13;
+  string latest_version = 14;
+  bool update_available = 15;
+  string release_notes_url = 16;
+  int64 checked_at_unix = 17;
+  string upgrade_method = 18;
 }
 
 message ListToolsRequest {}
@@ -79,6 +84,11 @@ message InstallToolRequest {
 
 message UpgradeToolRequest {
   string tool_id = 1;
+}
+
+message CheckToolUpdatesRequest {
+  repeated string tool_ids = 1;
+  bool force_refresh = 2;
 }
 
 message ToolLogDelta {

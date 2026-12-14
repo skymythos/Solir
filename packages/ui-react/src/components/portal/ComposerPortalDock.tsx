@@ -16,6 +16,7 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { PortalApprovalCard } from "./PortalApprovalCard";
 import { PortalPlanCtaCard } from "./PortalPlanCtaCard";
+import { PortalRateLimitCard } from "./PortalRateLimitCard";
 import { PortalUserInputCard } from "./PortalUserInputCard";
 
 function selectPendingSessionApproval(s: StaveState): AuthoritativeApprovalRecord | undefined {
@@ -175,10 +176,12 @@ function LiveProgressPillsBar() {
 export function ComposerPortalDock() {
   const pendingApproval = useSlice(selectPendingSessionApproval);
   const pendingUserInput = useSlice((s) => s.pendingUserInputBySession[s.activeSessionId]);
+  const rateLimitHit = useSlice((s) => s.rateLimitHitBySession[s.activeSessionId]);
   const proposedPlanBlockId = useSlice(selectProposedPlanBlockId);
 
   let content = <LiveProgressPillsBar />;
   if (proposedPlanBlockId) content = <PortalPlanCtaCard blockId={proposedPlanBlockId} />;
+  if (rateLimitHit) content = <PortalRateLimitCard hit={rateLimitHit} />;
   if (pendingUserInput) content = <PortalUserInputCard prompt={pendingUserInput} />;
   if (pendingApproval) content = <PortalApprovalCard approval={pendingApproval} />;
 

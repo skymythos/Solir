@@ -12,6 +12,7 @@ import { Button } from "../ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 
 export const AUTO_RUNTIME_CHOICE = "__auto__";
+export { ToolUpdateControls } from "./HostCliUpdateControls";
 
 export const IMPORTABLE_AUTH_TOOLS: ReadonlySet<string> = new Set([
   "claude",

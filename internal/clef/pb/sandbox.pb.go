@@ -120,12 +120,17 @@ func (PathAccessMode) EnumDescriptor() ([]byte, []int) {
 }
 
 type SandboxProfile struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	HomePath      string                 `protobuf:"bytes,3,opt,name=home_path,json=homePath,proto3" json:"home_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name               string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	HomePath           string                 `protobuf:"bytes,3,opt,name=home_path,json=homePath,proto3" json:"home_path,omitempty"`
+	Priority           int32                  `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
+	EmailHint          string                 `protobuf:"bytes,5,opt,name=email_hint,json=emailHint,proto3" json:"email_hint,omitempty"`
+	CooldownUntilUnix  int64                  `protobuf:"varint,6,opt,name=cooldown_until_unix,json=cooldownUntilUnix,proto3" json:"cooldown_until_unix,omitempty"`
+	CooldownReason     string                 `protobuf:"bytes,7,opt,name=cooldown_reason,json=cooldownReason,proto3" json:"cooldown_reason,omitempty"`
+	AuthenticatedTools map[string]bool        `protobuf:"bytes,8,rep,name=authenticated_tools,json=authenticatedTools,proto3" json:"authenticated_tools,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *SandboxProfile) Reset() {
@@ -179,6 +184,85 @@ func (x *SandboxProfile) GetHomePath() string {
 	return ""
 }
 
+func (x *SandboxProfile) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
+func (x *SandboxProfile) GetEmailHint() string {
+	if x != nil {
+		return x.EmailHint
+	}
+	return ""
+}
+
+func (x *SandboxProfile) GetCooldownUntilUnix() int64 {
+	if x != nil {
+		return x.CooldownUntilUnix
+	}
+	return 0
+}
+
+func (x *SandboxProfile) GetCooldownReason() string {
+	if x != nil {
+		return x.CooldownReason
+	}
+	return ""
+}
+
+func (x *SandboxProfile) GetAuthenticatedTools() map[string]bool {
+	if x != nil {
+		return x.AuthenticatedTools
+	}
+	return nil
+}
+
+type ProfileFailoverOrder struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProfileIds    []string               `protobuf:"bytes,1,rep,name=profile_ids,json=profileIds,proto3" json:"profile_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProfileFailoverOrder) Reset() {
+	*x = ProfileFailoverOrder{}
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProfileFailoverOrder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProfileFailoverOrder) ProtoMessage() {}
+
+func (x *ProfileFailoverOrder) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProfileFailoverOrder.ProtoReflect.Descriptor instead.
+func (*ProfileFailoverOrder) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ProfileFailoverOrder) GetProfileIds() []string {
+	if x != nil {
+		return x.ProfileIds
+	}
+	return nil
+}
+
 type PathGrant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -191,7 +275,7 @@ type PathGrant struct {
 
 func (x *PathGrant) Reset() {
 	*x = PathGrant{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[1]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -203,7 +287,7 @@ func (x *PathGrant) String() string {
 func (*PathGrant) ProtoMessage() {}
 
 func (x *PathGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[1]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -216,7 +300,7 @@ func (x *PathGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PathGrant.ProtoReflect.Descriptor instead.
 func (*PathGrant) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{1}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *PathGrant) GetPath() string {
@@ -258,7 +342,7 @@ type DomainRule struct {
 
 func (x *DomainRule) Reset() {
 	*x = DomainRule{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[2]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -270,7 +354,7 @@ func (x *DomainRule) String() string {
 func (*DomainRule) ProtoMessage() {}
 
 func (x *DomainRule) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[2]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -283,7 +367,7 @@ func (x *DomainRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainRule.ProtoReflect.Descriptor instead.
 func (*DomainRule) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{2}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *DomainRule) GetHost() string {
@@ -318,7 +402,7 @@ type DiscoveryAccess struct {
 
 func (x *DiscoveryAccess) Reset() {
 	*x = DiscoveryAccess{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[3]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -330,7 +414,7 @@ func (x *DiscoveryAccess) String() string {
 func (*DiscoveryAccess) ProtoMessage() {}
 
 func (x *DiscoveryAccess) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[3]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -343,7 +427,7 @@ func (x *DiscoveryAccess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryAccess.ProtoReflect.Descriptor instead.
 func (*DiscoveryAccess) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{3}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *DiscoveryAccess) GetAllowPathScan() bool {
@@ -378,7 +462,7 @@ type ComputerUsePolicy struct {
 
 func (x *ComputerUsePolicy) Reset() {
 	*x = ComputerUsePolicy{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[4]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -390,7 +474,7 @@ func (x *ComputerUsePolicy) String() string {
 func (*ComputerUsePolicy) ProtoMessage() {}
 
 func (x *ComputerUsePolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[4]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -403,7 +487,7 @@ func (x *ComputerUsePolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComputerUsePolicy.ProtoReflect.Descriptor instead.
 func (*ComputerUsePolicy) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{4}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ComputerUsePolicy) GetEnabled() bool {
@@ -428,26 +512,29 @@ func (x *ComputerUsePolicy) GetPermissionMode() string {
 }
 
 type SandboxSettings struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	RootPath         string                 `protobuf:"bytes,1,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
-	IsCustomRoot     bool                   `protobuf:"varint,2,opt,name=is_custom_root,json=isCustomRoot,proto3" json:"is_custom_root,omitempty"`
-	Driver           SandboxDriverKind      `protobuf:"varint,3,opt,name=driver,proto3,enum=solir.clef.v1.SandboxDriverKind" json:"driver,omitempty"`
-	ActiveProfileId  string                 `protobuf:"bytes,4,opt,name=active_profile_id,json=activeProfileId,proto3" json:"active_profile_id,omitempty"`
-	Profiles         []*SandboxProfile      `protobuf:"bytes,5,rep,name=profiles,proto3" json:"profiles,omitempty"`
-	PathGrants       []*PathGrant           `protobuf:"bytes,6,rep,name=path_grants,json=pathGrants,proto3" json:"path_grants,omitempty"`
-	DomainRules      []*DomainRule          `protobuf:"bytes,7,rep,name=domain_rules,json=domainRules,proto3" json:"domain_rules,omitempty"`
-	DefaultDomains   []string               `protobuf:"bytes,8,rep,name=default_domains,json=defaultDomains,proto3" json:"default_domains,omitempty"`
-	ProtectedPaths   []string               `protobuf:"bytes,9,rep,name=protected_paths,json=protectedPaths,proto3" json:"protected_paths,omitempty"`
-	Discovery        *DiscoveryAccess       `protobuf:"bytes,10,opt,name=discovery,proto3" json:"discovery,omitempty"`
-	ComputerUse      *ComputerUsePolicy     `protobuf:"bytes,11,opt,name=computer_use,json=computerUse,proto3" json:"computer_use,omitempty"`
-	SandboxAutoAllow bool                   `protobuf:"varint,12,opt,name=sandbox_auto_allow,json=sandboxAutoAllow,proto3" json:"sandbox_auto_allow,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state                  protoimpl.MessageState           `protogen:"open.v1"`
+	RootPath               string                           `protobuf:"bytes,1,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
+	IsCustomRoot           bool                             `protobuf:"varint,2,opt,name=is_custom_root,json=isCustomRoot,proto3" json:"is_custom_root,omitempty"`
+	Driver                 SandboxDriverKind                `protobuf:"varint,3,opt,name=driver,proto3,enum=solir.clef.v1.SandboxDriverKind" json:"driver,omitempty"`
+	ActiveProfileId        string                           `protobuf:"bytes,4,opt,name=active_profile_id,json=activeProfileId,proto3" json:"active_profile_id,omitempty"`
+	Profiles               []*SandboxProfile                `protobuf:"bytes,5,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	PathGrants             []*PathGrant                     `protobuf:"bytes,6,rep,name=path_grants,json=pathGrants,proto3" json:"path_grants,omitempty"`
+	DomainRules            []*DomainRule                    `protobuf:"bytes,7,rep,name=domain_rules,json=domainRules,proto3" json:"domain_rules,omitempty"`
+	DefaultDomains         []string                         `protobuf:"bytes,8,rep,name=default_domains,json=defaultDomains,proto3" json:"default_domains,omitempty"`
+	ProtectedPaths         []string                         `protobuf:"bytes,9,rep,name=protected_paths,json=protectedPaths,proto3" json:"protected_paths,omitempty"`
+	Discovery              *DiscoveryAccess                 `protobuf:"bytes,10,opt,name=discovery,proto3" json:"discovery,omitempty"`
+	ComputerUse            *ComputerUsePolicy               `protobuf:"bytes,11,opt,name=computer_use,json=computerUse,proto3" json:"computer_use,omitempty"`
+	SandboxAutoAllow       bool                             `protobuf:"varint,12,opt,name=sandbox_auto_allow,json=sandboxAutoAllow,proto3" json:"sandbox_auto_allow,omitempty"`
+	AutoSwitchByTool       map[string]bool                  `protobuf:"bytes,13,rep,name=auto_switch_by_tool,json=autoSwitchByTool,proto3" json:"auto_switch_by_tool,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	FailoverOrderByTool    map[string]*ProfileFailoverOrder `protobuf:"bytes,14,rep,name=failover_order_by_tool,json=failoverOrderByTool,proto3" json:"failover_order_by_tool,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	DefaultCooldownSeconds int32                            `protobuf:"varint,15,opt,name=default_cooldown_seconds,json=defaultCooldownSeconds,proto3" json:"default_cooldown_seconds,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *SandboxSettings) Reset() {
 	*x = SandboxSettings{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[5]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -459,7 +546,7 @@ func (x *SandboxSettings) String() string {
 func (*SandboxSettings) ProtoMessage() {}
 
 func (x *SandboxSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[5]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -472,7 +559,7 @@ func (x *SandboxSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SandboxSettings.ProtoReflect.Descriptor instead.
 func (*SandboxSettings) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{5}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SandboxSettings) GetRootPath() string {
@@ -559,6 +646,27 @@ func (x *SandboxSettings) GetSandboxAutoAllow() bool {
 	return false
 }
 
+func (x *SandboxSettings) GetAutoSwitchByTool() map[string]bool {
+	if x != nil {
+		return x.AutoSwitchByTool
+	}
+	return nil
+}
+
+func (x *SandboxSettings) GetFailoverOrderByTool() map[string]*ProfileFailoverOrder {
+	if x != nil {
+		return x.FailoverOrderByTool
+	}
+	return nil
+}
+
+func (x *SandboxSettings) GetDefaultCooldownSeconds() int32 {
+	if x != nil {
+		return x.DefaultCooldownSeconds
+	}
+	return 0
+}
+
 type SandboxGetRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -567,7 +675,7 @@ type SandboxGetRequest struct {
 
 func (x *SandboxGetRequest) Reset() {
 	*x = SandboxGetRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[6]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -579,7 +687,7 @@ func (x *SandboxGetRequest) String() string {
 func (*SandboxGetRequest) ProtoMessage() {}
 
 func (x *SandboxGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[6]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -592,7 +700,7 @@ func (x *SandboxGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SandboxGetRequest.ProtoReflect.Descriptor instead.
 func (*SandboxGetRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{6}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{7}
 }
 
 type MoveSandboxRequest struct {
@@ -604,7 +712,7 @@ type MoveSandboxRequest struct {
 
 func (x *MoveSandboxRequest) Reset() {
 	*x = MoveSandboxRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[7]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -616,7 +724,7 @@ func (x *MoveSandboxRequest) String() string {
 func (*MoveSandboxRequest) ProtoMessage() {}
 
 func (x *MoveSandboxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[7]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -629,7 +737,7 @@ func (x *MoveSandboxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveSandboxRequest.ProtoReflect.Descriptor instead.
 func (*MoveSandboxRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{7}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *MoveSandboxRequest) GetNewRootPath() string {
@@ -649,7 +757,7 @@ type SetDiscoveryAccessRequest struct {
 
 func (x *SetDiscoveryAccessRequest) Reset() {
 	*x = SetDiscoveryAccessRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -661,7 +769,7 @@ func (x *SetDiscoveryAccessRequest) String() string {
 func (*SetDiscoveryAccessRequest) ProtoMessage() {}
 
 func (x *SetDiscoveryAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -674,7 +782,7 @@ func (x *SetDiscoveryAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetDiscoveryAccessRequest.ProtoReflect.Descriptor instead.
 func (*SetDiscoveryAccessRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{8}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SetDiscoveryAccessRequest) GetAllowPathScan() bool {
@@ -700,7 +808,7 @@ type SetComputerUseRequest struct {
 
 func (x *SetComputerUseRequest) Reset() {
 	*x = SetComputerUseRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[9]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -712,7 +820,7 @@ func (x *SetComputerUseRequest) String() string {
 func (*SetComputerUseRequest) ProtoMessage() {}
 
 func (x *SetComputerUseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[9]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -725,7 +833,7 @@ func (x *SetComputerUseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetComputerUseRequest.ProtoReflect.Descriptor instead.
 func (*SetComputerUseRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{9}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SetComputerUseRequest) GetEnabled() bool {
@@ -747,7 +855,7 @@ type GrantPathRequest struct {
 
 func (x *GrantPathRequest) Reset() {
 	*x = GrantPathRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[10]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -759,7 +867,7 @@ func (x *GrantPathRequest) String() string {
 func (*GrantPathRequest) ProtoMessage() {}
 
 func (x *GrantPathRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[10]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -772,7 +880,7 @@ func (x *GrantPathRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantPathRequest.ProtoReflect.Descriptor instead.
 func (*GrantPathRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{10}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GrantPathRequest) GetPath() string {
@@ -813,7 +921,7 @@ type RevokePathRequest struct {
 
 func (x *RevokePathRequest) Reset() {
 	*x = RevokePathRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[11]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -825,7 +933,7 @@ func (x *RevokePathRequest) String() string {
 func (*RevokePathRequest) ProtoMessage() {}
 
 func (x *RevokePathRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[11]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -838,7 +946,7 @@ func (x *RevokePathRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokePathRequest.ProtoReflect.Descriptor instead.
 func (*RevokePathRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{11}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RevokePathRequest) GetPath() string {
@@ -866,7 +974,7 @@ type AllowDomainRequest struct {
 
 func (x *AllowDomainRequest) Reset() {
 	*x = AllowDomainRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[12]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -878,7 +986,7 @@ func (x *AllowDomainRequest) String() string {
 func (*AllowDomainRequest) ProtoMessage() {}
 
 func (x *AllowDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[12]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -891,7 +999,7 @@ func (x *AllowDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AllowDomainRequest.ProtoReflect.Descriptor instead.
 func (*AllowDomainRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{12}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AllowDomainRequest) GetHost() string {
@@ -925,7 +1033,7 @@ type RemoveDomainRequest struct {
 
 func (x *RemoveDomainRequest) Reset() {
 	*x = RemoveDomainRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[13]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -937,7 +1045,7 @@ func (x *RemoveDomainRequest) String() string {
 func (*RemoveDomainRequest) ProtoMessage() {}
 
 func (x *RemoveDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[13]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -950,7 +1058,7 @@ func (x *RemoveDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDomainRequest.ProtoReflect.Descriptor instead.
 func (*RemoveDomainRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{13}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RemoveDomainRequest) GetHost() string {
@@ -977,7 +1085,7 @@ type ImportAuthRequest struct {
 
 func (x *ImportAuthRequest) Reset() {
 	*x = ImportAuthRequest{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[14]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -989,7 +1097,7 @@ func (x *ImportAuthRequest) String() string {
 func (*ImportAuthRequest) ProtoMessage() {}
 
 func (x *ImportAuthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[14]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1002,7 +1110,7 @@ func (x *ImportAuthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportAuthRequest.ProtoReflect.Descriptor instead.
 func (*ImportAuthRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{14}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ImportAuthRequest) GetProfileId() string {
@@ -1031,7 +1139,7 @@ type ImportAuthResponse struct {
 
 func (x *ImportAuthResponse) Reset() {
 	*x = ImportAuthResponse{}
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[15]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1043,7 +1151,7 @@ func (x *ImportAuthResponse) String() string {
 func (*ImportAuthResponse) ProtoMessage() {}
 
 func (x *ImportAuthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[15]
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1056,7 +1164,7 @@ func (x *ImportAuthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportAuthResponse.ProtoReflect.Descriptor instead.
 func (*ImportAuthResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{15}
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ImportAuthResponse) GetImported() bool {
@@ -1087,15 +1195,511 @@ func (x *ImportAuthResponse) GetCopiedFiles() []string {
 	return nil
 }
 
+type SandboxProfileListResponse struct {
+	state                  protoimpl.MessageState           `protogen:"open.v1"`
+	ActiveProfileId        string                           `protobuf:"bytes,1,opt,name=active_profile_id,json=activeProfileId,proto3" json:"active_profile_id,omitempty"`
+	Profiles               []*SandboxProfile                `protobuf:"bytes,2,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	AutoSwitchByTool       map[string]bool                  `protobuf:"bytes,3,rep,name=auto_switch_by_tool,json=autoSwitchByTool,proto3" json:"auto_switch_by_tool,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	FailoverOrderByTool    map[string]*ProfileFailoverOrder `protobuf:"bytes,4,rep,name=failover_order_by_tool,json=failoverOrderByTool,proto3" json:"failover_order_by_tool,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	DefaultCooldownSeconds int32                            `protobuf:"varint,5,opt,name=default_cooldown_seconds,json=defaultCooldownSeconds,proto3" json:"default_cooldown_seconds,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *SandboxProfileListResponse) Reset() {
+	*x = SandboxProfileListResponse{}
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxProfileListResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxProfileListResponse) ProtoMessage() {}
+
+func (x *SandboxProfileListResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxProfileListResponse.ProtoReflect.Descriptor instead.
+func (*SandboxProfileListResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *SandboxProfileListResponse) GetActiveProfileId() string {
+	if x != nil {
+		return x.ActiveProfileId
+	}
+	return ""
+}
+
+func (x *SandboxProfileListResponse) GetProfiles() []*SandboxProfile {
+	if x != nil {
+		return x.Profiles
+	}
+	return nil
+}
+
+func (x *SandboxProfileListResponse) GetAutoSwitchByTool() map[string]bool {
+	if x != nil {
+		return x.AutoSwitchByTool
+	}
+	return nil
+}
+
+func (x *SandboxProfileListResponse) GetFailoverOrderByTool() map[string]*ProfileFailoverOrder {
+	if x != nil {
+		return x.FailoverOrderByTool
+	}
+	return nil
+}
+
+func (x *SandboxProfileListResponse) GetDefaultCooldownSeconds() int32 {
+	if x != nil {
+		return x.DefaultCooldownSeconds
+	}
+	return 0
+}
+
+type SandboxProfileUpsertRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Priority      int32                  `protobuf:"varint,3,opt,name=priority,proto3" json:"priority,omitempty"`
+	EmailHint     string                 `protobuf:"bytes,4,opt,name=email_hint,json=emailHint,proto3" json:"email_hint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SandboxProfileUpsertRequest) Reset() {
+	*x = SandboxProfileUpsertRequest{}
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxProfileUpsertRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxProfileUpsertRequest) ProtoMessage() {}
+
+func (x *SandboxProfileUpsertRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxProfileUpsertRequest.ProtoReflect.Descriptor instead.
+func (*SandboxProfileUpsertRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SandboxProfileUpsertRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SandboxProfileUpsertRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SandboxProfileUpsertRequest) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
+func (x *SandboxProfileUpsertRequest) GetEmailHint() string {
+	if x != nil {
+		return x.EmailHint
+	}
+	return ""
+}
+
+type SandboxProfileDeleteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SandboxProfileDeleteRequest) Reset() {
+	*x = SandboxProfileDeleteRequest{}
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxProfileDeleteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxProfileDeleteRequest) ProtoMessage() {}
+
+func (x *SandboxProfileDeleteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxProfileDeleteRequest.ProtoReflect.Descriptor instead.
+func (*SandboxProfileDeleteRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SandboxProfileDeleteRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type SandboxProfileDeleteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Deleted       bool                   `protobuf:"varint,2,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SandboxProfileDeleteResponse) Reset() {
+	*x = SandboxProfileDeleteResponse{}
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxProfileDeleteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxProfileDeleteResponse) ProtoMessage() {}
+
+func (x *SandboxProfileDeleteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxProfileDeleteResponse.ProtoReflect.Descriptor instead.
+func (*SandboxProfileDeleteResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *SandboxProfileDeleteResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SandboxProfileDeleteResponse) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+type SandboxProfileSetActiveRequest struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ProfileId         string                 `protobuf:"bytes,1,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	SessionId         string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ResumeAfterSwitch bool                   `protobuf:"varint,3,opt,name=resume_after_switch,json=resumeAfterSwitch,proto3" json:"resume_after_switch,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SandboxProfileSetActiveRequest) Reset() {
+	*x = SandboxProfileSetActiveRequest{}
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxProfileSetActiveRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxProfileSetActiveRequest) ProtoMessage() {}
+
+func (x *SandboxProfileSetActiveRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxProfileSetActiveRequest.ProtoReflect.Descriptor instead.
+func (*SandboxProfileSetActiveRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *SandboxProfileSetActiveRequest) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
+}
+
+func (x *SandboxProfileSetActiveRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SandboxProfileSetActiveRequest) GetResumeAfterSwitch() bool {
+	if x != nil {
+		return x.ResumeAfterSwitch
+	}
+	return false
+}
+
+type SandboxProfileSetFailoverRequest struct {
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	ToolId                 string                 `protobuf:"bytes,1,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
+	AutoSwitch             bool                   `protobuf:"varint,2,opt,name=auto_switch,json=autoSwitch,proto3" json:"auto_switch,omitempty"`
+	FailoverProfileIds     []string               `protobuf:"bytes,3,rep,name=failover_profile_ids,json=failoverProfileIds,proto3" json:"failover_profile_ids,omitempty"`
+	DefaultCooldownSeconds int32                  `protobuf:"varint,4,opt,name=default_cooldown_seconds,json=defaultCooldownSeconds,proto3" json:"default_cooldown_seconds,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *SandboxProfileSetFailoverRequest) Reset() {
+	*x = SandboxProfileSetFailoverRequest{}
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxProfileSetFailoverRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxProfileSetFailoverRequest) ProtoMessage() {}
+
+func (x *SandboxProfileSetFailoverRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxProfileSetFailoverRequest.ProtoReflect.Descriptor instead.
+func (*SandboxProfileSetFailoverRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *SandboxProfileSetFailoverRequest) GetToolId() string {
+	if x != nil {
+		return x.ToolId
+	}
+	return ""
+}
+
+func (x *SandboxProfileSetFailoverRequest) GetAutoSwitch() bool {
+	if x != nil {
+		return x.AutoSwitch
+	}
+	return false
+}
+
+func (x *SandboxProfileSetFailoverRequest) GetFailoverProfileIds() []string {
+	if x != nil {
+		return x.FailoverProfileIds
+	}
+	return nil
+}
+
+func (x *SandboxProfileSetFailoverRequest) GetDefaultCooldownSeconds() int32 {
+	if x != nil {
+		return x.DefaultCooldownSeconds
+	}
+	return 0
+}
+
+type RateLimitHitNotice struct {
+	state                    protoimpl.MessageState `protogen:"open.v1"`
+	SessionId                string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ToolId                   string                 `protobuf:"bytes,2,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
+	ExhaustedProfileId       string                 `protobuf:"bytes,3,opt,name=exhausted_profile_id,json=exhaustedProfileId,proto3" json:"exhausted_profile_id,omitempty"`
+	ExhaustedProfileName     string                 `protobuf:"bytes,4,opt,name=exhausted_profile_name,json=exhaustedProfileName,proto3" json:"exhausted_profile_name,omitempty"`
+	ResetAtUnix              int64                  `protobuf:"varint,5,opt,name=reset_at_unix,json=resetAtUnix,proto3" json:"reset_at_unix,omitempty"`
+	NextCandidateProfileId   string                 `protobuf:"bytes,6,opt,name=next_candidate_profile_id,json=nextCandidateProfileId,proto3" json:"next_candidate_profile_id,omitempty"`
+	NextCandidateProfileName string                 `protobuf:"bytes,7,opt,name=next_candidate_profile_name,json=nextCandidateProfileName,proto3" json:"next_candidate_profile_name,omitempty"`
+	AutoSwitchEnabled        bool                   `protobuf:"varint,8,opt,name=auto_switch_enabled,json=autoSwitchEnabled,proto3" json:"auto_switch_enabled,omitempty"`
+	AutoSwitched             bool                   `protobuf:"varint,9,opt,name=auto_switched,json=autoSwitched,proto3" json:"auto_switched,omitempty"`
+	Message                  string                 `protobuf:"bytes,10,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
+}
+
+func (x *RateLimitHitNotice) Reset() {
+	*x = RateLimitHitNotice{}
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RateLimitHitNotice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RateLimitHitNotice) ProtoMessage() {}
+
+func (x *RateLimitHitNotice) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sandbox_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RateLimitHitNotice.ProtoReflect.Descriptor instead.
+func (*RateLimitHitNotice) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sandbox_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *RateLimitHitNotice) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *RateLimitHitNotice) GetToolId() string {
+	if x != nil {
+		return x.ToolId
+	}
+	return ""
+}
+
+func (x *RateLimitHitNotice) GetExhaustedProfileId() string {
+	if x != nil {
+		return x.ExhaustedProfileId
+	}
+	return ""
+}
+
+func (x *RateLimitHitNotice) GetExhaustedProfileName() string {
+	if x != nil {
+		return x.ExhaustedProfileName
+	}
+	return ""
+}
+
+func (x *RateLimitHitNotice) GetResetAtUnix() int64 {
+	if x != nil {
+		return x.ResetAtUnix
+	}
+	return 0
+}
+
+func (x *RateLimitHitNotice) GetNextCandidateProfileId() string {
+	if x != nil {
+		return x.NextCandidateProfileId
+	}
+	return ""
+}
+
+func (x *RateLimitHitNotice) GetNextCandidateProfileName() string {
+	if x != nil {
+		return x.NextCandidateProfileName
+	}
+	return ""
+}
+
+func (x *RateLimitHitNotice) GetAutoSwitchEnabled() bool {
+	if x != nil {
+		return x.AutoSwitchEnabled
+	}
+	return false
+}
+
+func (x *RateLimitHitNotice) GetAutoSwitched() bool {
+	if x != nil {
+		return x.AutoSwitched
+	}
+	return false
+}
+
+func (x *RateLimitHitNotice) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 var File_solir_clef_v1_sandbox_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sandbox_proto_rawDesc = "" +
 	"\n" +
-	"\x1bsolir/clef/v1/sandbox.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\"Q\n" +
+	"\x1bsolir/clef/v1/sandbox.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\"\x94\x03\n" +
 	"\x0eSandboxProfile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
-	"\thome_path\x18\x03 \x01(\tR\bhomePath\"\xa6\x01\n" +
+	"\thome_path\x18\x03 \x01(\tR\bhomePath\x12\x1a\n" +
+	"\bpriority\x18\x04 \x01(\x05R\bpriority\x12\x1d\n" +
+	"\n" +
+	"email_hint\x18\x05 \x01(\tR\temailHint\x12.\n" +
+	"\x13cooldown_until_unix\x18\x06 \x01(\x03R\x11cooldownUntilUnix\x12'\n" +
+	"\x0fcooldown_reason\x18\a \x01(\tR\x0ecooldownReason\x12f\n" +
+	"\x13authenticated_tools\x18\b \x03(\v25.solir.clef.v1.SandboxProfile.AuthenticatedToolsEntryR\x12authenticatedTools\x1aE\n" +
+	"\x17AuthenticatedToolsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"7\n" +
+	"\x14ProfileFailoverOrder\x12\x1f\n" +
+	"\vprofile_ids\x18\x01 \x03(\tR\n" +
+	"profileIds\"\xa6\x01\n" +
 	"\tPathGrant\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x125\n" +
 	"\x06access\x18\x02 \x01(\x0e2\x1d.solir.clef.v1.PathAccessModeR\x06access\x12/\n" +
@@ -1115,7 +1719,7 @@ const file_solir_clef_v1_sandbox_proto_rawDesc = "" +
 	"\x11ComputerUsePolicy\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12&\n" +
 	"\x0fupdated_at_unix\x18\x02 \x01(\x03R\rupdatedAtUnix\x12'\n" +
-	"\x0fpermission_mode\x18\x03 \x01(\tR\x0epermissionMode\"\xf1\x04\n" +
+	"\x0fpermission_mode\x18\x03 \x01(\tR\x0epermissionMode\"\xb0\b\n" +
 	"\x0fSandboxSettings\x12\x1b\n" +
 	"\troot_path\x18\x01 \x01(\tR\brootPath\x12$\n" +
 	"\x0eis_custom_root\x18\x02 \x01(\bR\fisCustomRoot\x128\n" +
@@ -1130,7 +1734,16 @@ const file_solir_clef_v1_sandbox_proto_rawDesc = "" +
 	"\tdiscovery\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.DiscoveryAccessR\tdiscovery\x12C\n" +
 	"\fcomputer_use\x18\v \x01(\v2 .solir.clef.v1.ComputerUsePolicyR\vcomputerUse\x12,\n" +
-	"\x12sandbox_auto_allow\x18\f \x01(\bR\x10sandboxAutoAllow\"\x13\n" +
+	"\x12sandbox_auto_allow\x18\f \x01(\bR\x10sandboxAutoAllow\x12c\n" +
+	"\x13auto_switch_by_tool\x18\r \x03(\v24.solir.clef.v1.SandboxSettings.AutoSwitchByToolEntryR\x10autoSwitchByTool\x12l\n" +
+	"\x16failover_order_by_tool\x18\x0e \x03(\v27.solir.clef.v1.SandboxSettings.FailoverOrderByToolEntryR\x13failoverOrderByTool\x128\n" +
+	"\x18default_cooldown_seconds\x18\x0f \x01(\x05R\x16defaultCooldownSeconds\x1aC\n" +
+	"\x15AutoSwitchByToolEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\x1ak\n" +
+	"\x18FailoverOrderByToolEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
+	"\x05value\x18\x02 \x01(\v2#.solir.clef.v1.ProfileFailoverOrderR\x05value:\x028\x01\"\x13\n" +
 	"\x11SandboxGetRequest\"8\n" +
 	"\x12MoveSandboxRequest\x12\"\n" +
 	"\rnew_root_path\x18\x01 \x01(\tR\vnewRootPath\"m\n" +
@@ -1167,7 +1780,55 @@ const file_solir_clef_v1_sandbox_proto_rawDesc = "" +
 	"\n" +
 	"profile_id\x18\x02 \x01(\tR\tprofileId\x12\x17\n" +
 	"\atool_id\x18\x03 \x01(\tR\x06toolId\x12!\n" +
-	"\fcopied_files\x18\x04 \x03(\tR\vcopiedFiles*\x85\x01\n" +
+	"\fcopied_files\x18\x04 \x03(\tR\vcopiedFiles\"\xd8\x04\n" +
+	"\x1aSandboxProfileListResponse\x12*\n" +
+	"\x11active_profile_id\x18\x01 \x01(\tR\x0factiveProfileId\x129\n" +
+	"\bprofiles\x18\x02 \x03(\v2\x1d.solir.clef.v1.SandboxProfileR\bprofiles\x12n\n" +
+	"\x13auto_switch_by_tool\x18\x03 \x03(\v2?.solir.clef.v1.SandboxProfileListResponse.AutoSwitchByToolEntryR\x10autoSwitchByTool\x12w\n" +
+	"\x16failover_order_by_tool\x18\x04 \x03(\v2B.solir.clef.v1.SandboxProfileListResponse.FailoverOrderByToolEntryR\x13failoverOrderByTool\x128\n" +
+	"\x18default_cooldown_seconds\x18\x05 \x01(\x05R\x16defaultCooldownSeconds\x1aC\n" +
+	"\x15AutoSwitchByToolEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\x1ak\n" +
+	"\x18FailoverOrderByToolEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
+	"\x05value\x18\x02 \x01(\v2#.solir.clef.v1.ProfileFailoverOrderR\x05value:\x028\x01\"|\n" +
+	"\x1bSandboxProfileUpsertRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
+	"\bpriority\x18\x03 \x01(\x05R\bpriority\x12\x1d\n" +
+	"\n" +
+	"email_hint\x18\x04 \x01(\tR\temailHint\"-\n" +
+	"\x1bSandboxProfileDeleteRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"H\n" +
+	"\x1cSandboxProfileDeleteResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\adeleted\x18\x02 \x01(\bR\adeleted\"\x8e\x01\n" +
+	"\x1eSandboxProfileSetActiveRequest\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x01 \x01(\tR\tprofileId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12.\n" +
+	"\x13resume_after_switch\x18\x03 \x01(\bR\x11resumeAfterSwitch\"\xc8\x01\n" +
+	" SandboxProfileSetFailoverRequest\x12\x17\n" +
+	"\atool_id\x18\x01 \x01(\tR\x06toolId\x12\x1f\n" +
+	"\vauto_switch\x18\x02 \x01(\bR\n" +
+	"autoSwitch\x120\n" +
+	"\x14failover_profile_ids\x18\x03 \x03(\tR\x12failoverProfileIds\x128\n" +
+	"\x18default_cooldown_seconds\x18\x04 \x01(\x05R\x16defaultCooldownSeconds\"\xc1\x03\n" +
+	"\x12RateLimitHitNotice\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x17\n" +
+	"\atool_id\x18\x02 \x01(\tR\x06toolId\x120\n" +
+	"\x14exhausted_profile_id\x18\x03 \x01(\tR\x12exhaustedProfileId\x124\n" +
+	"\x16exhausted_profile_name\x18\x04 \x01(\tR\x14exhaustedProfileName\x12\"\n" +
+	"\rreset_at_unix\x18\x05 \x01(\x03R\vresetAtUnix\x129\n" +
+	"\x19next_candidate_profile_id\x18\x06 \x01(\tR\x16nextCandidateProfileId\x12=\n" +
+	"\x1bnext_candidate_profile_name\x18\a \x01(\tR\x18nextCandidateProfileName\x12.\n" +
+	"\x13auto_switch_enabled\x18\b \x01(\bR\x11autoSwitchEnabled\x12#\n" +
+	"\rauto_switched\x18\t \x01(\bR\fautoSwitched\x12\x18\n" +
+	"\amessage\x18\n" +
+	" \x01(\tR\amessage*\x85\x01\n" +
 	"\x11SandboxDriverKind\x12#\n" +
 	"\x1fSANDBOX_DRIVER_KIND_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dSANDBOX_DRIVER_KIND_OS_NATIVE\x10\x01\x12(\n" +
@@ -1190,46 +1851,67 @@ func file_solir_clef_v1_sandbox_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_sandbox_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_sandbox_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_solir_clef_v1_sandbox_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_solir_clef_v1_sandbox_proto_goTypes = []any{
-	(SandboxDriverKind)(0),            // 0: solir.clef.v1.SandboxDriverKind
-	(PathAccessMode)(0),               // 1: solir.clef.v1.PathAccessMode
-	(*SandboxProfile)(nil),            // 2: solir.clef.v1.SandboxProfile
-	(*PathGrant)(nil),                 // 3: solir.clef.v1.PathGrant
-	(*DomainRule)(nil),                // 4: solir.clef.v1.DomainRule
-	(*DiscoveryAccess)(nil),           // 5: solir.clef.v1.DiscoveryAccess
-	(*ComputerUsePolicy)(nil),         // 6: solir.clef.v1.ComputerUsePolicy
-	(*SandboxSettings)(nil),           // 7: solir.clef.v1.SandboxSettings
-	(*SandboxGetRequest)(nil),         // 8: solir.clef.v1.SandboxGetRequest
-	(*MoveSandboxRequest)(nil),        // 9: solir.clef.v1.MoveSandboxRequest
-	(*SetDiscoveryAccessRequest)(nil), // 10: solir.clef.v1.SetDiscoveryAccessRequest
-	(*SetComputerUseRequest)(nil),     // 11: solir.clef.v1.SetComputerUseRequest
-	(*GrantPathRequest)(nil),          // 12: solir.clef.v1.GrantPathRequest
-	(*RevokePathRequest)(nil),         // 13: solir.clef.v1.RevokePathRequest
-	(*AllowDomainRequest)(nil),        // 14: solir.clef.v1.AllowDomainRequest
-	(*RemoveDomainRequest)(nil),       // 15: solir.clef.v1.RemoveDomainRequest
-	(*ImportAuthRequest)(nil),         // 16: solir.clef.v1.ImportAuthRequest
-	(*ImportAuthResponse)(nil),        // 17: solir.clef.v1.ImportAuthResponse
-	(GrantScope)(0),                   // 18: solir.clef.v1.GrantScope
+	(SandboxDriverKind)(0),                   // 0: solir.clef.v1.SandboxDriverKind
+	(PathAccessMode)(0),                      // 1: solir.clef.v1.PathAccessMode
+	(*SandboxProfile)(nil),                   // 2: solir.clef.v1.SandboxProfile
+	(*ProfileFailoverOrder)(nil),             // 3: solir.clef.v1.ProfileFailoverOrder
+	(*PathGrant)(nil),                        // 4: solir.clef.v1.PathGrant
+	(*DomainRule)(nil),                       // 5: solir.clef.v1.DomainRule
+	(*DiscoveryAccess)(nil),                  // 6: solir.clef.v1.DiscoveryAccess
+	(*ComputerUsePolicy)(nil),                // 7: solir.clef.v1.ComputerUsePolicy
+	(*SandboxSettings)(nil),                  // 8: solir.clef.v1.SandboxSettings
+	(*SandboxGetRequest)(nil),                // 9: solir.clef.v1.SandboxGetRequest
+	(*MoveSandboxRequest)(nil),               // 10: solir.clef.v1.MoveSandboxRequest
+	(*SetDiscoveryAccessRequest)(nil),        // 11: solir.clef.v1.SetDiscoveryAccessRequest
+	(*SetComputerUseRequest)(nil),            // 12: solir.clef.v1.SetComputerUseRequest
+	(*GrantPathRequest)(nil),                 // 13: solir.clef.v1.GrantPathRequest
+	(*RevokePathRequest)(nil),                // 14: solir.clef.v1.RevokePathRequest
+	(*AllowDomainRequest)(nil),               // 15: solir.clef.v1.AllowDomainRequest
+	(*RemoveDomainRequest)(nil),              // 16: solir.clef.v1.RemoveDomainRequest
+	(*ImportAuthRequest)(nil),                // 17: solir.clef.v1.ImportAuthRequest
+	(*ImportAuthResponse)(nil),               // 18: solir.clef.v1.ImportAuthResponse
+	(*SandboxProfileListResponse)(nil),       // 19: solir.clef.v1.SandboxProfileListResponse
+	(*SandboxProfileUpsertRequest)(nil),      // 20: solir.clef.v1.SandboxProfileUpsertRequest
+	(*SandboxProfileDeleteRequest)(nil),      // 21: solir.clef.v1.SandboxProfileDeleteRequest
+	(*SandboxProfileDeleteResponse)(nil),     // 22: solir.clef.v1.SandboxProfileDeleteResponse
+	(*SandboxProfileSetActiveRequest)(nil),   // 23: solir.clef.v1.SandboxProfileSetActiveRequest
+	(*SandboxProfileSetFailoverRequest)(nil), // 24: solir.clef.v1.SandboxProfileSetFailoverRequest
+	(*RateLimitHitNotice)(nil),               // 25: solir.clef.v1.RateLimitHitNotice
+	nil,                                      // 26: solir.clef.v1.SandboxProfile.AuthenticatedToolsEntry
+	nil,                                      // 27: solir.clef.v1.SandboxSettings.AutoSwitchByToolEntry
+	nil,                                      // 28: solir.clef.v1.SandboxSettings.FailoverOrderByToolEntry
+	nil,                                      // 29: solir.clef.v1.SandboxProfileListResponse.AutoSwitchByToolEntry
+	nil,                                      // 30: solir.clef.v1.SandboxProfileListResponse.FailoverOrderByToolEntry
+	(GrantScope)(0),                          // 31: solir.clef.v1.GrantScope
 }
 var file_solir_clef_v1_sandbox_proto_depIdxs = []int32{
-	1,  // 0: solir.clef.v1.PathGrant.access:type_name -> solir.clef.v1.PathAccessMode
-	18, // 1: solir.clef.v1.PathGrant.scope:type_name -> solir.clef.v1.GrantScope
-	18, // 2: solir.clef.v1.DomainRule.scope:type_name -> solir.clef.v1.GrantScope
-	0,  // 3: solir.clef.v1.SandboxSettings.driver:type_name -> solir.clef.v1.SandboxDriverKind
-	2,  // 4: solir.clef.v1.SandboxSettings.profiles:type_name -> solir.clef.v1.SandboxProfile
-	3,  // 5: solir.clef.v1.SandboxSettings.path_grants:type_name -> solir.clef.v1.PathGrant
-	4,  // 6: solir.clef.v1.SandboxSettings.domain_rules:type_name -> solir.clef.v1.DomainRule
-	5,  // 7: solir.clef.v1.SandboxSettings.discovery:type_name -> solir.clef.v1.DiscoveryAccess
-	6,  // 8: solir.clef.v1.SandboxSettings.computer_use:type_name -> solir.clef.v1.ComputerUsePolicy
-	1,  // 9: solir.clef.v1.GrantPathRequest.access:type_name -> solir.clef.v1.PathAccessMode
-	18, // 10: solir.clef.v1.GrantPathRequest.scope:type_name -> solir.clef.v1.GrantScope
-	18, // 11: solir.clef.v1.AllowDomainRequest.scope:type_name -> solir.clef.v1.GrantScope
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	26, // 0: solir.clef.v1.SandboxProfile.authenticated_tools:type_name -> solir.clef.v1.SandboxProfile.AuthenticatedToolsEntry
+	1,  // 1: solir.clef.v1.PathGrant.access:type_name -> solir.clef.v1.PathAccessMode
+	31, // 2: solir.clef.v1.PathGrant.scope:type_name -> solir.clef.v1.GrantScope
+	31, // 3: solir.clef.v1.DomainRule.scope:type_name -> solir.clef.v1.GrantScope
+	0,  // 4: solir.clef.v1.SandboxSettings.driver:type_name -> solir.clef.v1.SandboxDriverKind
+	2,  // 5: solir.clef.v1.SandboxSettings.profiles:type_name -> solir.clef.v1.SandboxProfile
+	4,  // 6: solir.clef.v1.SandboxSettings.path_grants:type_name -> solir.clef.v1.PathGrant
+	5,  // 7: solir.clef.v1.SandboxSettings.domain_rules:type_name -> solir.clef.v1.DomainRule
+	6,  // 8: solir.clef.v1.SandboxSettings.discovery:type_name -> solir.clef.v1.DiscoveryAccess
+	7,  // 9: solir.clef.v1.SandboxSettings.computer_use:type_name -> solir.clef.v1.ComputerUsePolicy
+	27, // 10: solir.clef.v1.SandboxSettings.auto_switch_by_tool:type_name -> solir.clef.v1.SandboxSettings.AutoSwitchByToolEntry
+	28, // 11: solir.clef.v1.SandboxSettings.failover_order_by_tool:type_name -> solir.clef.v1.SandboxSettings.FailoverOrderByToolEntry
+	1,  // 12: solir.clef.v1.GrantPathRequest.access:type_name -> solir.clef.v1.PathAccessMode
+	31, // 13: solir.clef.v1.GrantPathRequest.scope:type_name -> solir.clef.v1.GrantScope
+	31, // 14: solir.clef.v1.AllowDomainRequest.scope:type_name -> solir.clef.v1.GrantScope
+	2,  // 15: solir.clef.v1.SandboxProfileListResponse.profiles:type_name -> solir.clef.v1.SandboxProfile
+	29, // 16: solir.clef.v1.SandboxProfileListResponse.auto_switch_by_tool:type_name -> solir.clef.v1.SandboxProfileListResponse.AutoSwitchByToolEntry
+	30, // 17: solir.clef.v1.SandboxProfileListResponse.failover_order_by_tool:type_name -> solir.clef.v1.SandboxProfileListResponse.FailoverOrderByToolEntry
+	3,  // 18: solir.clef.v1.SandboxSettings.FailoverOrderByToolEntry.value:type_name -> solir.clef.v1.ProfileFailoverOrder
+	3,  // 19: solir.clef.v1.SandboxProfileListResponse.FailoverOrderByToolEntry.value:type_name -> solir.clef.v1.ProfileFailoverOrder
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_sandbox_proto_init() }
@@ -1244,7 +1926,7 @@ func file_solir_clef_v1_sandbox_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_sandbox_proto_rawDesc), len(file_solir_clef_v1_sandbox_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   16,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -258,9 +258,13 @@ func consumeACPQueue(
 			if ctx.Err() != nil {
 				sendBestEffortACPCancel(worker, sess.acpSessionID)
 			}
+			clean := parsed.scrub(err.Error())
 			ev := parsed.baseEvent(EventError)
-			ev.ErrMsg = parsed.scrub(err.Error())
+			ev.ErrMsg = clean
 			parsed.sink(ev)
+			if rl := ClassifyRateLimitText(parsed.toolID, clean); rl != nil {
+				return state.buildResult(), rl
+			}
 			return state.buildResult(), err
 		}
 		if !ok {
@@ -1324,6 +1328,15 @@ func handleACPPromptDone(
 		ev := parsed.baseEvent(EventError)
 		ev.ErrMsg = clean
 		parsed.sink(ev)
+		extra := ""
+		var rpcErr *jsonRPCError
+		if errors.As(rep.err, &rpcErr) && len(rpcErr.Data) > 0 {
+			extra = parsed.scrub(string(rpcErr.Data))
+		}
+		if rl := ClassifyRateLimitText(parsed.toolID, clean+" "+extra); rl != nil {
+			rl.RawMessage = clean
+			return state.buildResult(), rl
+		}
 		return state.buildResult(), rep.err
 	}
 	applyACPPromptResult(rep.result, parsed, state)

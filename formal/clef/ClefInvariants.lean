@@ -83,6 +83,12 @@ inductive ClefOp where
   | imChannelDelete
   | updaterCheck
   | updaterStage
+  | sandboxProfileList
+  | sandboxProfileUpsert
+  | sandboxProfileDelete
+  | sandboxProfileSetActive
+  | sandboxProfileSetFailover
+  | toolsCheckUpdates
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -164,8 +170,14 @@ def opTrustTier : ClefOp → OpTrustTier
   | .imChannelUpsert          => .trustLocalHostOnly
   | .imChannelToggle          => .trustLocalHostOnly
   | .imChannelDelete          => .trustLocalHostOnly
-  | .updaterCheck             => .trustLocalHostOnly
-  | .updaterStage             => .trustLocalHostOnly
+  | .updaterCheck              => .trustLocalHostOnly
+  | .updaterStage              => .trustLocalHostOnly
+  | .sandboxProfileList        => .trustPairedDevice
+  | .sandboxProfileUpsert      => .trustLocalHostOnly
+  | .sandboxProfileDelete      => .trustLocalHostOnly
+  | .sandboxProfileSetActive   => .trustLocalHostOnly
+  | .sandboxProfileSetFailover => .trustLocalHostOnly
+  | .toolsCheckUpdates         => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -1322,5 +1334,117 @@ theorem im_callback_never_bypasses_redline
     | mk enabled allowNonRedline sigOk =>
         cases enabled <;> cases allowNonRedline <;> cases sigOk <;> cases decision <;>
           simp [evaluateImApprovalCallback, isRedlineRisk]
+
+def isSandboxProfileMutationOrUpdateCheckOp : ClefOp → Bool
+  | .sandboxProfileUpsert      => true
+  | .sandboxProfileDelete      => true
+  | .sandboxProfileSetActive   => true
+  | .sandboxProfileSetFailover => true
+  | .toolsCheckUpdates         => true
+  | _                          => false
+
+theorem paired_device_cannot_mutate_sandbox_profiles_or_check_updates
+    (op : ClefOp)
+    (hOp : isSandboxProfileMutationOrUpdateCheckOp op = true) :
+    authorizeOp .pairedP2P op = false ∧ authorizeOp .unpaired op = false := by
+  cases op <;> simp [isSandboxProfileMutationOrUpdateCheckOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
+
+structure SandboxProfileState where
+  id : String
+  cooldownUntilUnix : Nat
+  authenticated : Bool
+  deriving DecidableEq, Repr
+
+def isHealthyBackupProfile (excludeId : String) (nowUnix : Nat) (p : SandboxProfileState) : Bool :=
+  (p.id != excludeId) && decide (p.cooldownUntilUnix ≤ nowUnix) && p.authenticated
+
+def selectNextHealthyProfile
+    (profiles : List SandboxProfileState)
+    (excludeId : String)
+    (nowUnix : Nat) : Option SandboxProfileState :=
+  profiles.find? (isHealthyBackupProfile excludeId nowUnix)
+
+structure FailoverTurnState where
+  activeProfileId : String
+  adapterHandleLive : Bool
+  autoSwitchEnabled : Bool
+  deriving DecidableEq, Repr
+
+structure FailoverResult where
+  nextProfileId : String
+  switched : Bool
+  previousHandleDropped : Bool
+  deriving DecidableEq, Repr
+
+def handleRateLimitFailover
+    (st : FailoverTurnState)
+    (profiles : List SandboxProfileState)
+    (nowUnix : Nat) : FailoverResult :=
+  if !st.autoSwitchEnabled then
+    { nextProfileId := st.activeProfileId
+      switched := false
+      previousHandleDropped := false }
+  else
+    match selectNextHealthyProfile profiles st.activeProfileId nowUnix with
+    | some next =>
+        { nextProfileId := next.id
+          switched := true
+          previousHandleDropped := true }
+    | none =>
+        { nextProfileId := st.activeProfileId
+          switched := false
+          previousHandleDropped := false }
+
+theorem find_some_mem_and_pred
+    {α : Type}
+    (p : α → Bool)
+    (xs : List α)
+    (x : α)
+    (h : xs.find? p = some x) :
+    x ∈ xs ∧ p x = true := by
+  induction xs with
+  | nil => simp at h
+  | cons hd tl ih =>
+      unfold List.find? at h
+      cases hPred : p hd with
+      | true =>
+          simp [hPred] at h
+          subst h
+          exact ⟨List.mem_cons_self, hPred⟩
+      | false =>
+          simp [hPred] at h
+          rcases ih h with ⟨hMem, hPx⟩
+          exact ⟨List.mem_cons_of_mem hd hMem, hPx⟩
+
+theorem rate_limit_failover_preserves_profile_isolation
+    (st : FailoverTurnState)
+    (profiles : List SandboxProfileState)
+    (nowUnix : Nat)
+    (hSwitched : (handleRateLimitFailover st profiles nowUnix).switched = true) :
+    st.autoSwitchEnabled = true ∧
+    (handleRateLimitFailover st profiles nowUnix).previousHandleDropped = true ∧
+    (handleRateLimitFailover st profiles nowUnix).nextProfileId ≠ st.activeProfileId ∧
+    ∃ next ∈ profiles,
+      next.id = (handleRateLimitFailover st profiles nowUnix).nextProfileId ∧
+      next.cooldownUntilUnix ≤ nowUnix ∧
+      next.authenticated = true := by
+  cases hAuto : st.autoSwitchEnabled with
+  | false =>
+      simp [handleRateLimitFailover, hAuto] at hSwitched
+  | true =>
+      cases hFind : selectNextHealthyProfile profiles st.activeProfileId nowUnix with
+      | none =>
+          simp [handleRateLimitFailover, hAuto, hFind] at hSwitched
+      | some next =>
+          have hProp := find_some_mem_and_pred (isHealthyBackupProfile st.activeProfileId nowUnix) profiles next hFind
+          rcases hProp with ⟨hMem, hHealthy⟩
+          unfold isHealthyBackupProfile at hHealthy
+          simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq] at hHealthy
+          rcases hHealthy with ⟨⟨hDistinct, hCool⟩, hAuth⟩
+          refine ⟨rfl, ?_, ?_, next, hMem, ?_, hCool, hAuth⟩
+          · simp [handleRateLimitFailover, hAuto, hFind]
+          · simpa [handleRateLimitFailover, hAuto, hFind] using hDistinct
+          · simp [handleRateLimitFailover, hAuto, hFind]
 
 end SolirClef

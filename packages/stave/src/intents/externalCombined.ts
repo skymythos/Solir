@@ -1,3 +1,7 @@
+import {
+  EXTERNAL_ACCOUNT_UPDATER_PARSERS,
+  type AccountUpdaterIntentKind,
+} from "./externalAccountUpdater";
 import { EXTERNAL_CONNECTOR_PARSERS, type ConnectorIntentKind } from "./externalConnector";
 import {
   EXTERNAL_EXTENSIBILITY_PARSERS,
@@ -16,7 +20,8 @@ export type CombinedExtraIntentKind =
   | ConnectorIntentKind
   | OrchestrationIntentKind
   | ExtensibilityIntentKind
-  | RemoteIntentKind;
+  | RemoteIntentKind
+  | AccountUpdaterIntentKind;
 
 export const COMBINED_EXTRA_PARSERS: Readonly<
   Record<CombinedExtraIntentKind, (o: Record<string, unknown>) => AppIntent>
@@ -26,4 +31,5 @@ export const COMBINED_EXTRA_PARSERS: Readonly<
   ...EXTERNAL_ORCHESTRATION_PARSERS,
   ...EXTERNAL_EXTENSIBILITY_PARSERS,
   ...EXTERNAL_REMOTE_PARSERS,
+  ...EXTERNAL_ACCOUNT_UPDATER_PARSERS,
 };

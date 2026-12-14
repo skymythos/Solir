@@ -10,6 +10,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
 func (g *Gateway) registerSandboxAndToolHandlers() {
@@ -28,8 +29,10 @@ func (g *Gateway) registerSandboxAndToolHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_SET_PATH] = g.opToolsSetPath
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_INSTALL] = g.opToolsInstall
 	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_UPGRADE] = g.opToolsUpgrade
+	g.handlers[clefpb.ClefOp_CLEF_OP_TOOLS_CHECK_UPDATES] = g.opToolsCheckUpdates
 
 	g.registerUpdaterHandlers()
+	g.registerSandboxProfileHandlers()
 }
 
 func (g *Gateway) opSandboxGet(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
@@ -165,7 +168,7 @@ func (g *Gateway) opSandboxImportAuth(_ context.Context, _ *peerConn, req *clefp
 			invalidateAgyAuthMarker(layout.ProfileHome(profileID))
 		}
 		if g.cfg.Tools != nil {
-			out := toolListToPB(g.cfg.Tools.List())
+			out := enrichedToolListToPB(g.cfg.Tools.List())
 			g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
 		}
 	}
@@ -177,8 +180,30 @@ func (g *Gateway) opSandboxImportAuth(_ context.Context, _ *peerConn, req *clefp
 	}, nil
 }
 
+func enrichToolEntryPB(pb *clefpb.ToolEntry, entry tools.ToolEntry) *clefpb.ToolEntry {
+	if pb == nil {
+		return nil
+	}
+	pb.LatestVersion = entry.LatestVersion
+	pb.UpdateAvailable = entry.UpdateAvailable
+	pb.ReleaseNotesUrl = entry.ReleaseNotesURL
+	pb.CheckedAtUnix = entry.CheckedAtUnix
+	pb.UpgradeMethod = entry.UpgradeMethod
+	return pb
+}
+
+func enrichedToolListToPB(res tools.ListResult) *clefpb.ListToolsResponse {
+	pb := toolListToPB(res)
+	for i, entry := range res.Tools {
+		if i < len(pb.Tools) {
+			enrichToolEntryPB(pb.Tools[i], entry)
+		}
+	}
+	return pb
+}
+
 func (g *Gateway) opToolsList(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
-	return toolListToPB(g.cfg.Tools.List()), nil
+	return enrichedToolListToPB(g.cfg.Tools.List()), nil
 }
 
 func (g *Gateway) opToolsScan(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -192,7 +217,7 @@ func (g *Gateway) opToolsScan(_ context.Context, _ *peerConn, req *clefpb.RpcReq
 	if !snap.Discovery.AllowPathScan {
 		return nil, fmt.Errorf("host discovery permission has not been granted yet")
 	}
-	out := toolListToPB(g.cfg.Tools.List())
+	out := enrichedToolListToPB(g.cfg.Tools.List())
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
 	return out, nil
 }
@@ -205,7 +230,31 @@ func (g *Gateway) opToolsSetPath(_ context.Context, _ *peerConn, req *clefpb.Rpc
 	if err := g.cfg.Tools.SetCustomPath(in.GetToolId(), in.GetCustomPath()); err != nil {
 		return nil, err
 	}
-	out := toolListToPB(g.cfg.Tools.List())
+	out := enrichedToolListToPB(g.cfg.Tools.List())
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
+	return out, nil
+}
+
+func (g *Gateway) opToolsCheckUpdates(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "checking tool updates requires local native host"); err != nil {
+		return nil, err
+	}
+	if g.cfg.Tools == nil {
+		return nil, fmt.Errorf("tools manager not initialized")
+	}
+	var in clefpb.CheckToolUpdatesRequest
+	if len(req.GetPayload()) > 0 {
+		if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+			return nil, err
+		}
+	}
+	entries, err := g.cfg.Tools.CheckUpdates(ctx, in.GetToolIds(), in.GetForceRefresh())
+	if err != nil {
+		return nil, err
+	}
+	listed := g.cfg.Tools.List()
+	listed.Tools = entries
+	out := enrichedToolListToPB(listed)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
 	return out, nil
 }
@@ -244,21 +293,93 @@ func (g *Gateway) opToolsInstall(ctx context.Context, conn *peerConn, req *clefp
 	if installErr != nil {
 		return nil, installErr
 	}
-	out := toolListToPB(g.cfg.Tools.List())
+	out := enrichedToolListToPB(g.cfg.Tools.List())
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
 	return out, nil
 }
 
 func (g *Gateway) opToolsUpgrade(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "upgrading tools requires local native host"); err != nil {
+		return nil, err
+	}
+	if g.cfg.Tools == nil {
+		return nil, fmt.Errorf("tools manager not initialized")
+	}
 	var in clefpb.UpgradeToolRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	payload, err := proto.Marshal(&clefpb.InstallToolRequest{ToolId: in.GetToolId()})
+	plan, err := g.cfg.Tools.ResolveUpgradePlan(in.GetToolId())
 	if err != nil {
 		return nil, err
 	}
-	return g.opToolsInstall(ctx, conn, &clefpb.RpcRequest{
-		ReqId: req.GetReqId(), Op: clefpb.ClefOp_CLEF_OP_TOOLS_INSTALL, Payload: payload,
+	if plan.Method == tools.UpgradeMethodDesktopApp {
+		return nil, desktopAppUpgradeRPCError(plan)
+	}
+	if !plan.Runnable {
+		return nil, &RemoteRPCError{
+			Code:    clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION,
+			Reason:  "TOOL_UPGRADE_UNAVAILABLE",
+			I18NKey: "err.failed_precondition",
+			Detail:  fmt.Sprintf("tool %s is not installed or has no runnable upgrade channel", plan.Spec.ID),
+		}
+	}
+	if err := g.approveToolUpgrade(ctx, conn, plan); err != nil {
+		return nil, err
+	}
+
+	_, upgradeErr := g.cfg.Tools.Upgrade(ctx, plan.Spec.ID, func(line string) {
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_LOG, "", &clefpb.ToolLogDelta{
+			ToolId: plan.Spec.ID, Line: line,
+		})
 	})
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_LOG, "", &clefpb.ToolLogDelta{
+		ToolId: plan.Spec.ID, Done: true, Success: upgradeErr == nil,
+	})
+	if upgradeErr != nil {
+		return nil, upgradeErr
+	}
+	out := enrichedToolListToPB(g.cfg.Tools.List())
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
+	return out, nil
+}
+
+func (g *Gateway) approveToolUpgrade(ctx context.Context, conn *peerConn, plan tools.UpgradePlan) error {
+	reply, _, err := g.RequestApproval(ctx, conn, &clefpb.ApprovalRequest{
+		ApprovalId:     fmt.Sprintf("ap-tool-upgrade-%d", time.Now().UnixNano()),
+		Kind:           clefpb.ApprovalKind_APPROVAL_KIND_TOOL_INSTALL,
+		RiskLevel:      clefpb.RiskLevel_RISK_LEVEL_CRITICAL,
+		TargetResource: fmt.Sprintf("Upgrade %s (%s)", plan.Spec.Name, plan.Method),
+		ImpactScope:    plan.DisplayCmd,
+	})
+	if err != nil {
+		return fmt.Errorf("tool upgrade approval rejected: %w", err)
+	}
+	if reply.GetGrantScope() == clefpb.GrantScope_GRANT_SCOPE_DENY {
+		return fmt.Errorf("tool upgrade approval rejected")
+	}
+	return nil
+}
+
+func desktopAppUpgradeRPCError(plan tools.UpgradePlan) error {
+	detailErr := &tools.DesktopAppUpgradeError{
+		ToolID:          plan.Spec.ID,
+		ToolName:        plan.Spec.Name,
+		RuntimeOrigin:   plan.Entry.RuntimeOrigin,
+		ReleaseNotesURL: plan.Entry.ReleaseNotesURL,
+	}
+	meta := map[string]string{
+		"tool_id":        plan.Spec.ID,
+		"upgrade_method": tools.UpgradeMethodDesktopApp,
+	}
+	if plan.Entry.ReleaseNotesURL != "" {
+		meta["release_notes_url"] = plan.Entry.ReleaseNotesURL
+	}
+	return &RemoteRPCError{
+		Code:     clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION,
+		Reason:   "DESKTOP_APP_UPGRADE_MANUAL",
+		I18NKey:  "err.failed_precondition",
+		Detail:   detailErr.Error(),
+		Metadata: meta,
+	}
 }

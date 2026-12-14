@@ -76,79 +76,85 @@ const (
 	ClefOp_CLEF_OP_SETTINGS_SET_LOCALE          ClefOp = 57
 	ClefOp_CLEF_OP_SETTINGS_SET_PERMISSION_MODE ClefOp = 58
 	// MaaS gateway connectors, model matrix & per-CLI routing
-	ClefOp_CLEF_OP_MAAS_UPSERT_PROVIDER       ClefOp = 60
-	ClefOp_CLEF_OP_MAAS_SYNC_PROVIDER         ClefOp = 61
-	ClefOp_CLEF_OP_MAAS_UPDATE_ASSIGNMENTS    ClefOp = 62
-	ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED  ClefOp = 63
-	ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER       ClefOp = 64
-	ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING       ClefOp = 65
-	ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT       ClefOp = 70
-	ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER      ClefOp = 71
-	ClefOp_CLEF_OP_PTY_LIST                   ClefOp = 72
-	ClefOp_CLEF_OP_PTY_SPAWN                  ClefOp = 73
-	ClefOp_CLEF_OP_PTY_RESIZE                 ClefOp = 74
-	ClefOp_CLEF_OP_PTY_KILL                   ClefOp = 75
-	ClefOp_CLEF_OP_WORKTREE_LIST              ClefOp = 76
-	ClefOp_CLEF_OP_WORKTREE_CREATE            ClefOp = 77
-	ClefOp_CLEF_OP_WORKTREE_DELETE            ClefOp = 78
-	ClefOp_CLEF_OP_SESSION_MERGE              ClefOp = 79
-	ClefOp_CLEF_OP_PROJECT_MEMORY_GET         ClefOp = 80
-	ClefOp_CLEF_OP_PROJECT_MEMORY_SET         ClefOp = 81
-	ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST     ClefOp = 82
-	ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ      ClefOp = 83
-	ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE    ClefOp = 84
-	ClefOp_CLEF_OP_SESSION_A2UI_ACTION        ClefOp = 85
-	ClefOp_CLEF_OP_PROFILES_DELETE            ClefOp = 86
-	ClefOp_CLEF_OP_AUTOMATIONS_UPSERT         ClefOp = 87
-	ClefOp_CLEF_OP_AUTOMATIONS_DELETE         ClefOp = 88
-	ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED     ClefOp = 89
-	ClefOp_CLEF_OP_CONNECTOR_STATUS_GET       ClefOp = 90
-	ClefOp_CLEF_OP_CONNECTOR_PAIR_EXCHANGE    ClefOp = 91
-	ClefOp_CLEF_OP_CONNECTOR_CLUSTER_SWITCH   ClefOp = 92
-	ClefOp_CLEF_OP_CONNECTOR_UNPAIR           ClefOp = 93
-	ClefOp_CLEF_OP_CONNECTOR_DIRECTORIES_SAVE ClefOp = 94
-	ClefOp_CLEF_OP_CONNECTOR_REMOTE_REFRESH   ClefOp = 95
-	ClefOp_CLEF_OP_REMOTE_PROJECT_CREATE      ClefOp = 96
-	ClefOp_CLEF_OP_REMOTE_THREAD_CREATE       ClefOp = 97
-	ClefOp_CLEF_OP_SESSION_STEER              ClefOp = 100
-	ClefOp_CLEF_OP_SESSION_QUEUE_UPSERT       ClefOp = 101
-	ClefOp_CLEF_OP_SESSION_QUEUE_LIST         ClefOp = 102
-	ClefOp_CLEF_OP_SESSION_SET_PINNED         ClefOp = 103
-	ClefOp_CLEF_OP_ORCHESTRATION_DAG_GET      ClefOp = 104
-	ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH ClefOp = 105
-	ClefOp_CLEF_OP_ORCHESTRATION_GATE_RESOLVE ClefOp = 106
-	ClefOp_CLEF_OP_TRUST_LEDGER_LIST          ClefOp = 107
-	ClefOp_CLEF_OP_TRUST_LEDGER_SET           ClefOp = 108
-	ClefOp_CLEF_OP_AUDIT_RECEIPTS_LIST        ClefOp = 109
-	ClefOp_CLEF_OP_GUARDIAN_SET_POLICY        ClefOp = 110
-	ClefOp_CLEF_OP_GUARDIAN_OVERRIDE          ClefOp = 111
-	ClefOp_CLEF_OP_HOOKS_LIST                 ClefOp = 112
-	ClefOp_CLEF_OP_HOOKS_RELOAD               ClefOp = 113
-	ClefOp_CLEF_OP_HOOKS_TEST                 ClefOp = 114
-	ClefOp_CLEF_OP_AUTOMATIONS_RUN_HISTORY    ClefOp = 115
-	ClefOp_CLEF_OP_PLUGINS_LIST               ClefOp = 116
-	ClefOp_CLEF_OP_PLUGINS_INSTALL            ClefOp = 117
-	ClefOp_CLEF_OP_PLUGINS_UPDATE             ClefOp = 118
-	ClefOp_CLEF_OP_PLUGINS_TOGGLE             ClefOp = 119
-	ClefOp_CLEF_OP_PLUGINS_REMOVE             ClefOp = 120
-	ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW      ClefOp = 121
-	ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY        ClefOp = 122
-	ClefOp_CLEF_OP_REMOTE_SSH_LIST            ClefOp = 123
-	ClefOp_CLEF_OP_REMOTE_SSH_UPSERT          ClefOp = 124
-	ClefOp_CLEF_OP_REMOTE_SSH_DELETE          ClefOp = 125
-	ClefOp_CLEF_OP_REMOTE_SSH_CONNECT         ClefOp = 126
-	ClefOp_CLEF_OP_REMOTE_SSH_DISCONNECT      ClefOp = 127
-	ClefOp_CLEF_OP_ATTENTION_ACK              ClefOp = 128
-	ClefOp_CLEF_OP_SESSION_COMPACT            ClefOp = 129
-	ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE  ClefOp = 130
-	ClefOp_CLEF_OP_SESSION_SEARCH             ClefOp = 131
-	ClefOp_CLEF_OP_PLUGINS_RUN_ACTION         ClefOp = 132
-	ClefOp_CLEF_OP_IM_CHANNELS_LIST           ClefOp = 133
-	ClefOp_CLEF_OP_IM_CHANNEL_UPSERT          ClefOp = 134
-	ClefOp_CLEF_OP_IM_CHANNEL_TOGGLE          ClefOp = 135
-	ClefOp_CLEF_OP_IM_CHANNEL_DELETE          ClefOp = 136
-	ClefOp_CLEF_OP_UPDATER_CHECK              ClefOp = 137
-	ClefOp_CLEF_OP_UPDATER_STAGE              ClefOp = 138
+	ClefOp_CLEF_OP_MAAS_UPSERT_PROVIDER         ClefOp = 60
+	ClefOp_CLEF_OP_MAAS_SYNC_PROVIDER           ClefOp = 61
+	ClefOp_CLEF_OP_MAAS_UPDATE_ASSIGNMENTS      ClefOp = 62
+	ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED    ClefOp = 63
+	ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER         ClefOp = 64
+	ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING         ClefOp = 65
+	ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT         ClefOp = 70
+	ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER        ClefOp = 71
+	ClefOp_CLEF_OP_PTY_LIST                     ClefOp = 72
+	ClefOp_CLEF_OP_PTY_SPAWN                    ClefOp = 73
+	ClefOp_CLEF_OP_PTY_RESIZE                   ClefOp = 74
+	ClefOp_CLEF_OP_PTY_KILL                     ClefOp = 75
+	ClefOp_CLEF_OP_WORKTREE_LIST                ClefOp = 76
+	ClefOp_CLEF_OP_WORKTREE_CREATE              ClefOp = 77
+	ClefOp_CLEF_OP_WORKTREE_DELETE              ClefOp = 78
+	ClefOp_CLEF_OP_SESSION_MERGE                ClefOp = 79
+	ClefOp_CLEF_OP_PROJECT_MEMORY_GET           ClefOp = 80
+	ClefOp_CLEF_OP_PROJECT_MEMORY_SET           ClefOp = 81
+	ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST       ClefOp = 82
+	ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ        ClefOp = 83
+	ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE      ClefOp = 84
+	ClefOp_CLEF_OP_SESSION_A2UI_ACTION          ClefOp = 85
+	ClefOp_CLEF_OP_PROFILES_DELETE              ClefOp = 86
+	ClefOp_CLEF_OP_AUTOMATIONS_UPSERT           ClefOp = 87
+	ClefOp_CLEF_OP_AUTOMATIONS_DELETE           ClefOp = 88
+	ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED       ClefOp = 89
+	ClefOp_CLEF_OP_CONNECTOR_STATUS_GET         ClefOp = 90
+	ClefOp_CLEF_OP_CONNECTOR_PAIR_EXCHANGE      ClefOp = 91
+	ClefOp_CLEF_OP_CONNECTOR_CLUSTER_SWITCH     ClefOp = 92
+	ClefOp_CLEF_OP_CONNECTOR_UNPAIR             ClefOp = 93
+	ClefOp_CLEF_OP_CONNECTOR_DIRECTORIES_SAVE   ClefOp = 94
+	ClefOp_CLEF_OP_CONNECTOR_REMOTE_REFRESH     ClefOp = 95
+	ClefOp_CLEF_OP_REMOTE_PROJECT_CREATE        ClefOp = 96
+	ClefOp_CLEF_OP_REMOTE_THREAD_CREATE         ClefOp = 97
+	ClefOp_CLEF_OP_SESSION_STEER                ClefOp = 100
+	ClefOp_CLEF_OP_SESSION_QUEUE_UPSERT         ClefOp = 101
+	ClefOp_CLEF_OP_SESSION_QUEUE_LIST           ClefOp = 102
+	ClefOp_CLEF_OP_SESSION_SET_PINNED           ClefOp = 103
+	ClefOp_CLEF_OP_ORCHESTRATION_DAG_GET        ClefOp = 104
+	ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH   ClefOp = 105
+	ClefOp_CLEF_OP_ORCHESTRATION_GATE_RESOLVE   ClefOp = 106
+	ClefOp_CLEF_OP_TRUST_LEDGER_LIST            ClefOp = 107
+	ClefOp_CLEF_OP_TRUST_LEDGER_SET             ClefOp = 108
+	ClefOp_CLEF_OP_AUDIT_RECEIPTS_LIST          ClefOp = 109
+	ClefOp_CLEF_OP_GUARDIAN_SET_POLICY          ClefOp = 110
+	ClefOp_CLEF_OP_GUARDIAN_OVERRIDE            ClefOp = 111
+	ClefOp_CLEF_OP_HOOKS_LIST                   ClefOp = 112
+	ClefOp_CLEF_OP_HOOKS_RELOAD                 ClefOp = 113
+	ClefOp_CLEF_OP_HOOKS_TEST                   ClefOp = 114
+	ClefOp_CLEF_OP_AUTOMATIONS_RUN_HISTORY      ClefOp = 115
+	ClefOp_CLEF_OP_PLUGINS_LIST                 ClefOp = 116
+	ClefOp_CLEF_OP_PLUGINS_INSTALL              ClefOp = 117
+	ClefOp_CLEF_OP_PLUGINS_UPDATE               ClefOp = 118
+	ClefOp_CLEF_OP_PLUGINS_TOGGLE               ClefOp = 119
+	ClefOp_CLEF_OP_PLUGINS_REMOVE               ClefOp = 120
+	ClefOp_CLEF_OP_CONFIG_IMPORT_PREVIEW        ClefOp = 121
+	ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY          ClefOp = 122
+	ClefOp_CLEF_OP_REMOTE_SSH_LIST              ClefOp = 123
+	ClefOp_CLEF_OP_REMOTE_SSH_UPSERT            ClefOp = 124
+	ClefOp_CLEF_OP_REMOTE_SSH_DELETE            ClefOp = 125
+	ClefOp_CLEF_OP_REMOTE_SSH_CONNECT           ClefOp = 126
+	ClefOp_CLEF_OP_REMOTE_SSH_DISCONNECT        ClefOp = 127
+	ClefOp_CLEF_OP_ATTENTION_ACK                ClefOp = 128
+	ClefOp_CLEF_OP_SESSION_COMPACT              ClefOp = 129
+	ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE    ClefOp = 130
+	ClefOp_CLEF_OP_SESSION_SEARCH               ClefOp = 131
+	ClefOp_CLEF_OP_PLUGINS_RUN_ACTION           ClefOp = 132
+	ClefOp_CLEF_OP_IM_CHANNELS_LIST             ClefOp = 133
+	ClefOp_CLEF_OP_IM_CHANNEL_UPSERT            ClefOp = 134
+	ClefOp_CLEF_OP_IM_CHANNEL_TOGGLE            ClefOp = 135
+	ClefOp_CLEF_OP_IM_CHANNEL_DELETE            ClefOp = 136
+	ClefOp_CLEF_OP_UPDATER_CHECK                ClefOp = 137
+	ClefOp_CLEF_OP_UPDATER_STAGE                ClefOp = 138
+	ClefOp_CLEF_OP_SANDBOX_PROFILE_LIST         ClefOp = 139
+	ClefOp_CLEF_OP_SANDBOX_PROFILE_UPSERT       ClefOp = 140
+	ClefOp_CLEF_OP_SANDBOX_PROFILE_DELETE       ClefOp = 141
+	ClefOp_CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE   ClefOp = 142
+	ClefOp_CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER ClefOp = 143
+	ClefOp_CLEF_OP_TOOLS_CHECK_UPDATES          ClefOp = 144
 )
 
 // Enum value maps for ClefOp.
@@ -272,6 +278,12 @@ var (
 		136: "CLEF_OP_IM_CHANNEL_DELETE",
 		137: "CLEF_OP_UPDATER_CHECK",
 		138: "CLEF_OP_UPDATER_STAGE",
+		139: "CLEF_OP_SANDBOX_PROFILE_LIST",
+		140: "CLEF_OP_SANDBOX_PROFILE_UPSERT",
+		141: "CLEF_OP_SANDBOX_PROFILE_DELETE",
+		142: "CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE",
+		143: "CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER",
+		144: "CLEF_OP_TOOLS_CHECK_UPDATES",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                  0,
@@ -392,6 +404,12 @@ var (
 		"CLEF_OP_IM_CHANNEL_DELETE":            136,
 		"CLEF_OP_UPDATER_CHECK":                137,
 		"CLEF_OP_UPDATER_STAGE":                138,
+		"CLEF_OP_SANDBOX_PROFILE_LIST":         139,
+		"CLEF_OP_SANDBOX_PROFILE_UPSERT":       140,
+		"CLEF_OP_SANDBOX_PROFILE_DELETE":       141,
+		"CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE":   142,
+		"CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER": 143,
+		"CLEF_OP_TOOLS_CHECK_UPDATES":          144,
 	}
 )
 
@@ -502,7 +520,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xed\x1c\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xd0\x1e\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -622,7 +640,13 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x19CLEF_OP_IM_CHANNEL_TOGGLE\x10\x87\x01\x12\x1e\n" +
 	"\x19CLEF_OP_IM_CHANNEL_DELETE\x10\x88\x01\x12\x1a\n" +
 	"\x15CLEF_OP_UPDATER_CHECK\x10\x89\x01\x12\x1a\n" +
-	"\x15CLEF_OP_UPDATER_STAGE\x10\x8a\x01*\xbe\x02\n" +
+	"\x15CLEF_OP_UPDATER_STAGE\x10\x8a\x01\x12!\n" +
+	"\x1cCLEF_OP_SANDBOX_PROFILE_LIST\x10\x8b\x01\x12#\n" +
+	"\x1eCLEF_OP_SANDBOX_PROFILE_UPSERT\x10\x8c\x01\x12#\n" +
+	"\x1eCLEF_OP_SANDBOX_PROFILE_DELETE\x10\x8d\x01\x12'\n" +
+	"\"CLEF_OP_SANDBOX_PROFILE_SET_ACTIVE\x10\x8e\x01\x12)\n" +
+	"$CLEF_OP_SANDBOX_PROFILE_SET_FAILOVER\x10\x8f\x01\x12 \n" +
+	"\x1bCLEF_OP_TOOLS_CHECK_UPDATES\x10\x90\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

@@ -73,6 +73,12 @@ func probeBinaryVersion(path string, args []string) string {
 	return ver
 }
 
+func invalidateVersionProbeCache() {
+	versionCacheMu.Lock()
+	clear(versionCache)
+	versionCacheMu.Unlock()
+}
+
 func extractSemverString(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

@@ -293,7 +293,7 @@ func (g *Gateway) createSessionInternal(ctx context.Context, in *clefpb.CreateSe
 		BaseCommit:       baseCommit,
 		WorktreeMode:     worktreeMode,
 		AgentProfileId:   in.GetAgentProfileId(),
-		SandboxProfileId: fallbackStr(in.GetSandboxProfileId(), "default"),
+		SandboxProfileId: fallbackStr(in.GetSandboxProfileId(), g.activeSandboxProfileID()),
 		ParentSessionId:  parentID,
 		ToolId:           toolID,
 		Model:            strings.TrimSpace(in.GetModel()),
@@ -1370,6 +1370,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		}, nil
 	}
 	snap := g.cfg.Policy.Snapshot()
+	profileID := g.resolveSessionSandboxProfileID(sessionID, snap)
 	userPrompt := appendAttachmentsToPrompt(prompt, attachments)
 	if history := g.buildRecentSessionHistoryContext(sessionID, runID); history != "" {
 		userPrompt = history + "\n\n[Current User Request]\n" + userPrompt
@@ -1384,7 +1385,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	envUnset := g.applyMaasRunBinding(layout.Root, toolID, sendReq.GetModel(), envOverlay, &args)
 
 	workDir := g.resolveRunWorkDir(sessionID, sendReq.GetProjectId())
-	if authMsg, ok := g.ensureToolSandboxReady(ctx, sessionID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
+	if authMsg, ok := g.ensureToolSandboxReady(ctx, sessionID, profileID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
 		return parsedCLIOutput{Text: authMsg}, fmt.Errorf("%s sandbox authentication required", toolID)
 	}
 	execGrants := g.grantsWithExplicitBinaryDir(
@@ -1397,7 +1398,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	}
 	prepared, err := g.cfg.Driver.Prepare(ctx, sandbox.ExecSpec{
 		SessionID:         sessionID,
-		ProfileID:         snap.ActiveProfileID,
+		ProfileID:         profileID,
 		WorkDir:           workDir,
 		ReadOnlyWorkDir:   coordCfg.IsMainChat,
 		Binary:            binPath,
@@ -1419,14 +1420,14 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	defer prepared.Cleanup()
 	out, runErr := prepared.Cmd.CombinedOutput()
 	if runErr != nil {
-		return formatSandboxedToolError(toolID, layout.ProfileHome(snap.ActiveProfileID), out, runErr), runErr
+		return formatSandboxedToolError(toolID, layout.ProfileHome(profileID), out, runErr), runErr
 	}
 	return parseCLIOutputAndUsage(toolID, sendReq.GetModel(), string(out)), nil
 }
 
 func (g *Gateway) ensureToolSandboxReady(
 	ctx context.Context,
-	sessionID, toolID, binPath, workDir string,
+	sessionID, profileID, toolID, binPath, workDir string,
 	envOverlay map[string]string,
 	layout *sandbox.SandboxLayout,
 	snap sandbox.PersistedPolicy,
@@ -1434,7 +1435,7 @@ func (g *Gateway) ensureToolSandboxReady(
 	if !strings.EqualFold(toolID, "agy") {
 		return "", true
 	}
-	return g.checkAgySandboxAuth(ctx, sessionID, binPath, workDir, envOverlay, layout, snap)
+	return g.checkAgySandboxAuth(ctx, sessionID, profileID, binPath, workDir, envOverlay, layout, snap)
 }
 
 func formatSandboxedToolError(toolID, profileHome string, out []byte, runErr error) parsedCLIOutput {
@@ -1482,7 +1483,7 @@ func appendAttachmentReadGrants(base []sandbox.PathGrant, attachments []string, 
 
 func (g *Gateway) checkAgySandboxAuth(
 	ctx context.Context,
-	sessionID, binPath, workDir string,
+	sessionID, profileID, binPath, workDir string,
 	envOverlay map[string]string,
 	layout *sandbox.SandboxLayout,
 	snap sandbox.PersistedPolicy,
@@ -1490,7 +1491,8 @@ func (g *Gateway) checkAgySandboxAuth(
 	if strings.TrimSpace(envOverlay["GEMINI_API_KEY"]) != "" {
 		return "", true
 	}
-	profileHome := layout.ProfileHome(snap.ActiveProfileID)
+	activeProfile := fallbackStr(profileID, snap.ActiveProfileID)
+	profileHome := layout.ProfileHome(activeProfile)
 	markerPath := agyAuthMarkerPath(profileHome)
 	if _, err := os.Stat(markerPath); err == nil {
 		return "", true
@@ -1499,7 +1501,7 @@ func (g *Gateway) checkAgySandboxAuth(
 	defer cancel()
 	prepared, err := g.cfg.Driver.Prepare(checkCtx, sandbox.ExecSpec{
 		SessionID: sessionID,
-		ProfileID: snap.ActiveProfileID,
+		ProfileID: activeProfile,
 		WorkDir:   workDir,
 		Binary:    binPath,
 		Args:      []string{"login", "--status"},

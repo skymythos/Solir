@@ -55,5 +55,10 @@ export function mapToolEntry(pb: ToolEntry): ToolEntrySummary {
     runtimeOrigin: pb.runtimeOrigin || undefined,
     capabilityTier: pb.capabilityTier || undefined,
     candidates: pb.candidates.map(mapToolCandidate),
+    latestVersion: pb.latestVersion || undefined,
+    updateAvailable: Boolean(pb.updateAvailable),
+    releaseNotesUrl: pb.releaseNotesUrl || undefined,
+    checkedAtUnix: Number(pb.checkedAtUnix ?? 0n),
+    upgradeMethod: pb.upgradeMethod || undefined,
   };
 }

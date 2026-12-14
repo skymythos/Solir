@@ -1,6 +1,7 @@
 // @solir/stave Intents — Exhaustive Compile-Time AppIntent Union (INV-04, INV-05, INV-09)
 import type { JsonObject } from "../types/json";
 import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
+import type { AccountUpdaterAppIntent } from "./accountUpdaterTypes";
 import type { AdeAppIntent } from "./adeTypes";
 import type { A2uiAppIntent } from "./a2uiTypes";
 import type { ConnectorAppIntent } from "./connectorTypes";
@@ -238,7 +239,8 @@ export type AppIntent =
   | ConnectorAppIntent
   | OrchestrationAppIntent
   | ExtensibilityAppIntent
-  | RemoteAppIntent;
+  | RemoteAppIntent
+  | AccountUpdaterAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

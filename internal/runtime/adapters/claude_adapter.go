@@ -3,7 +3,6 @@ package adapters
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -108,6 +107,7 @@ type claudeModelUsage struct {
 }
 
 type claudeErrorBody struct {
+	Type    string `json:"type"`
 	Message string `json:"message"`
 }
 
@@ -899,7 +899,7 @@ func handleClaudeResult(
 	}
 	if rec.IsError {
 		msg := firstNonEmpty(state.resultText, "claude turn failed")
-		state.turnErr = errors.New(msg)
+		state.turnErr = classifyErrorWithContext(parsed.toolID, msg, "")
 		errEv := parsed.baseEvent(EventError)
 		errEv.ErrMsg = msg
 		parsed.sink(errEv)
@@ -949,11 +949,15 @@ func applyClaudeUsage(rec claudeNDJSONRecord, state *claudeTurnState) {
 
 func handleClaudeErrorRecord(rec claudeNDJSONRecord, parsed *parsedTurnRequest, state *claudeTurnState) {
 	rawMsg := rec.Result
-	if rec.Error != nil && rec.Error.Message != "" {
-		rawMsg = rec.Error.Message
+	errType := ""
+	if rec.Error != nil {
+		errType = strings.TrimSpace(rec.Error.Type)
+		if rec.Error.Message != "" {
+			rawMsg = rec.Error.Message
+		}
 	}
-	clean := parsed.scrub(firstNonEmpty(rawMsg, "claude stream error"))
-	state.turnErr = errors.New(clean)
+	clean := parsed.scrub(firstNonEmpty(rawMsg, errType, "claude stream error"))
+	state.turnErr = classifyErrorWithContext(parsed.toolID, clean, errType)
 	ev := parsed.baseEvent(EventError)
 	ev.ErrMsg = clean
 	parsed.sink(ev)
@@ -987,7 +991,7 @@ func finalizeClaudeTurn(
 ) (TurnResult, error) {
 	res := state.buildResult()
 	if state.turnErr != nil {
-		return res, state.turnErr
+		return res, enrichClaudeTurnError(parsed.toolID, state.turnErr, stderrRing)
 	}
 	if ctxErr != nil {
 		ev := parsed.baseEvent(EventError)
@@ -1003,9 +1007,13 @@ func finalizeClaudeTurn(
 	}
 	if waitErr != nil {
 		msg := buildProcessExitMessage("claude", waitErr, stderrRing)
+		cleanMsg := parsed.scrub(msg)
 		ev := parsed.baseEvent(EventError)
-		ev.ErrMsg = parsed.scrub(msg)
+		ev.ErrMsg = cleanMsg
 		parsed.sink(ev)
+		if rl := ClassifyRateLimitText(parsed.toolID, cleanMsg); rl != nil {
+			return res, rl
+		}
 		return res, fmt.Errorf("%s: %w", msg, waitErr)
 	}
 	if !state.completed {
@@ -1028,4 +1036,19 @@ func buildProcessExitMessage(name string, waitErr error, stderrRing *cappedRing)
 		return fmt.Sprintf("%s exited: %s", name, stderrText)
 	}
 	return fmt.Sprintf("%s exited: %s", name, waitErr.Error())
+}
+
+func enrichClaudeTurnError(toolID string, turnErr error, stderrRing *cappedRing) error {
+	if _, ok := IsRateLimitError(turnErr); ok {
+		return turnErr
+	}
+	stderrText := stderrRing.text()
+	if stderrText == "" {
+		return turnErr
+	}
+	if rl := ClassifyRateLimitText(toolID, turnErr.Error()+"\n"+stderrText); rl != nil {
+		rl.RawMessage = turnErr.Error()
+		return rl
+	}
+	return turnErr
 }

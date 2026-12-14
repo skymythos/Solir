@@ -40,6 +40,40 @@ func hasKeychainAuthForTool(toolID string) bool {
 	return len(keychainItemsForTool(toolID)) > 0
 }
 
+func hasIsolatedKeychainAuth(profileHome, toolID string) bool {
+	specs := keychainItemsForTool(toolID)
+	if len(specs) == 0 {
+		return false
+	}
+	dstKC := filepath.Join(profileHome, "Library", "Keychains", "login.keychain-db")
+	info, err := os.Stat(dstKC)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	if _, err := os.Stat("/usr/bin/security"); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for _, spec := range specs {
+		if hasIsolatedKeychainItem(ctx, profileHome, dstKC, spec.Service, spec.Account) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasIsolatedKeychainItem(ctx context.Context, profileHome, dstKC, service, account string) bool {
+	args := []string{"find-generic-password", "-s", service}
+	if account != "" {
+		args = append(args, "-a", account)
+	}
+	args = append(args, dstKC)
+	cmd := exec.CommandContext(ctx, "/usr/bin/security", args...)
+	cmd.Env = withReplacedEnv(os.Environ(), "HOME", profileHome)
+	return cmd.Run() == nil
+}
+
 func importHostKeychainAuth(userHome, profileHome, toolID string) ([]string, error) {
 	specs := keychainItemsForTool(toolID)
 	if len(specs) == 0 {
