@@ -874,7 +874,7 @@
   "market.pluginAccessGrowthTitle": "Update requests additional permissions",
   "market.pluginReconsentApply": "Approve & Update",
   "market.pluginPanelsTitle": "Active Extension Views",
-  "market.importTitle": "Import from Claude Code or Codex",
+  "market.importTitle": "Import from Installed Assistants & IDEs",
   "market.importSubtitle": "Bring over your existing instructions, skills, and tools in one click. Imported scripts stay paused until you approve them.",
   "market.importScan": "Scan Local Setup",
   "market.importApply": "Import Selected",

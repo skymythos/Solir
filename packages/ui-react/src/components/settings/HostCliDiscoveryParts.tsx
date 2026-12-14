@@ -240,7 +240,8 @@ export function RuntimeSourceSwitcher({
   if (tool.customPath && candidates.some((c) => c.binaryPath === tool.customPath)) {
     currentVal = tool.customPath;
   }
-  const autoWinner = resolveCandidateDisplay(firstCandidate);
+  const preferredAuto = candidates.find((c) => c.source !== "custom_path") ?? firstCandidate;
+  const autoWinner = resolveCandidateDisplay(preferredAuto);
 
   return (
     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
@@ -258,7 +259,7 @@ export function RuntimeSourceSwitcher({
         <SelectTrigger
           data-testid={`solir-tool-runtime-select-${tool.id}`}
           aria-label={`${tool.name} runtime source`}
-          className="h-7 w-64 text-[11px]"
+          className="h-7 w-72 text-[11px] [&>span]:truncate"
         >
           <SelectValue />
         </SelectTrigger>

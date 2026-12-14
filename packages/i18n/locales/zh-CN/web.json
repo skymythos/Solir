@@ -874,7 +874,7 @@
   "market.pluginAccessGrowthTitle": "新版本需要额外权限",
   "market.pluginReconsentApply": "确认并更新",
   "market.pluginPanelsTitle": "已启用的扩展视图",
-  "market.importTitle": "从 Claude Code 或 Codex 导入",
+  "market.importTitle": "从已安装的助手与桌面端导入",
   "market.importSubtitle": "一键迁移已有的项目指令、技能和工具，免去重复配置。导入的脚本默认待你确认后启用。",
   "market.importScan": "扫描已有配置",
   "market.importApply": "导入所选项",

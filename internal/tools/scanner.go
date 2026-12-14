@@ -279,15 +279,26 @@ func deduplicateCandidates(in []RuntimeCandidate) []RuntimeCandidate {
 	for _, cand := range in {
 		key := canonicalCandidateKey(cand)
 		if idx, exists := seen[key]; exists {
-			if compareRuntimeCandidates(cand, out[idx]) < 0 {
-				out[idx] = cand
-			}
+			out[idx] = mergeDuplicateCandidate(out[idx], cand)
 			continue
 		}
 		seen[key] = len(out)
 		out = append(out, cand)
 	}
 	return out
+}
+
+func mergeDuplicateCandidate(existing, incoming RuntimeCandidate) RuntimeCandidate {
+	winner := existing
+	loser := incoming
+	if compareRuntimeCandidates(incoming, existing) < 0 {
+		winner = incoming
+		loser = existing
+	}
+	if winner.Source == SourceCustomPath && loser.OriginLabel != "" && loser.OriginLabel != "Custom Path" {
+		winner.OriginLabel = loser.OriginLabel
+	}
+	return winner
 }
 
 func canonicalCandidateKey(cand RuntimeCandidate) string {
