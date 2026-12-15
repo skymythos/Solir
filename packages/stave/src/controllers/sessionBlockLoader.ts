@@ -13,6 +13,7 @@ import {
   type StaveState,
 } from "../state/store";
 import { runWithErrorToast, type ControllerContext } from "./types";
+import { collectReconciledOptimisticIds, mergeReconciledUserBlock } from "./userBlockReconcile";
 
 const DEFAULT_LAZY_BLOCK_LIMIT = 100;
 
@@ -110,12 +111,22 @@ function applyHydratedBlocks(
   blocks: readonly StreamBlock[],
   latestSeq: number
 ): Partial<StaveState> {
-  const nextBlocksById: Record<string, StreamBlock> = { ...state.blocksById };
-  for (const blk of blocks) {
-    nextBlocksById[blk.id] = blk;
-  }
   const existingIds = state.blockIdsBySession[sessionId] ?? [];
-  const nextIds = mergeSessionBlockIds(existingIds, blocks);
+  const reconciled = collectReconciledOptimisticIds(existingIds, state.blocksById, blocks);
+  const mergedByIncomingId = new Map<string, StreamBlock>();
+  const nextBlocksById: Record<string, StreamBlock> = { ...state.blocksById };
+  for (const [optId, incomingBlk] of reconciled) {
+    mergedByIncomingId.set(
+      incomingBlk.id,
+      mergeReconciledUserBlock(state.blocksById[optId], incomingBlk)
+    );
+    delete nextBlocksById[optId];
+  }
+  for (const blk of blocks) {
+    nextBlocksById[blk.id] = mergedByIncomingId.get(blk.id) ?? blk;
+  }
+  const survivingExisting = existingIds.filter((id) => !reconciled.has(id));
+  const nextIds = mergeSessionBlockIds(survivingExisting, blocks);
   const intermediate: StaveState = {
     ...state,
     blocksById: nextBlocksById,

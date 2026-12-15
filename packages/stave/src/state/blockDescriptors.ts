@@ -97,6 +97,25 @@ export function upsertSessionBlockDescriptor(
   return { ...map, [sessionId]: updated };
 }
 
+export function replaceSessionBlockDescriptor(
+  map: Readonly<Record<string, readonly BlockStructuralDescriptor[]>>,
+  sessionId: string,
+  oldId: string,
+  block: StreamBlock
+): Readonly<Record<string, readonly BlockStructuralDescriptor[]>> {
+  const existing = map[sessionId];
+  if (!existing) {
+    return upsertSessionBlockDescriptor(map, sessionId, block);
+  }
+  const idx = existing.findIndex((item) => item.id === oldId);
+  if (idx < 0) {
+    return upsertSessionBlockDescriptor(map, sessionId, block);
+  }
+  const updated = existing.slice();
+  updated[idx] = toBlockStructuralDescriptor(block);
+  return { ...map, [sessionId]: updated };
+}
+
 function sameDescriptorList(
   prev: readonly BlockStructuralDescriptor[] | undefined,
   next: readonly BlockStructuralDescriptor[]

@@ -868,6 +868,7 @@ func (g *Gateway) recordSessionSendPromptAndCheckpoint(
 			CheckpointId:     runID,
 			EventSeq:         userSeq,
 			HasGitCheckpoint: hasGit,
+			IdempotencyKey:   idempotencyKey,
 		},
 		CreatedAt: nowStr,
 	})
@@ -1076,6 +1077,7 @@ func hasNonEmptyMeta(meta *clefpb.StreamBlockMeta) bool {
 		meta.GetToolStatus(),
 		meta.GetModel(),
 		meta.GetCheckpointId(),
+		meta.GetIdempotencyKey(),
 	} {
 		if s != "" {
 			return true
@@ -1115,6 +1117,7 @@ func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any)
 		CheckpointId:     payloadString(payload, "checkpointId"),
 		EventSeq:         eventSeq,
 		HasGitCheckpoint: payloadBool(payload, "hasGitCheckpoint"),
+		IdempotencyKey:   ev.IdempotencyKey,
 	}
 	if !hasNonEmptyMeta(meta) {
 		return nil

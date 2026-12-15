@@ -52,6 +52,7 @@ message StreamBlockMeta {
   string checkpoint_id = 23;
   int64 event_seq = 24;
   bool has_git_checkpoint = 25;
+  string idempotency_key = 26;
 }
 
 message StreamBlock {

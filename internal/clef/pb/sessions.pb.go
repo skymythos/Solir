@@ -167,6 +167,7 @@ type StreamBlockMeta struct {
 	CheckpointId     string                 `protobuf:"bytes,23,opt,name=checkpoint_id,json=checkpointId,proto3" json:"checkpoint_id,omitempty"`
 	EventSeq         int64                  `protobuf:"varint,24,opt,name=event_seq,json=eventSeq,proto3" json:"event_seq,omitempty"`
 	HasGitCheckpoint bool                   `protobuf:"varint,25,opt,name=has_git_checkpoint,json=hasGitCheckpoint,proto3" json:"has_git_checkpoint,omitempty"`
+	IdempotencyKey   string                 `protobuf:"bytes,26,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -374,6 +375,13 @@ func (x *StreamBlockMeta) GetHasGitCheckpoint() bool {
 		return x.HasGitCheckpoint
 	}
 	return false
+}
+
+func (x *StreamBlockMeta) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
 }
 
 type StreamBlock struct {
@@ -2900,7 +2908,7 @@ var File_solir_clef_v1_sessions_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\n" +
-	"\x1csolir/clef/v1/sessions.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\"\x9f\x06\n" +
+	"\x1csolir/clef/v1/sessions.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\"\xc8\x06\n" +
 	"\x0fStreamBlockMeta\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\tR\acommand\x12\x1f\n" +
 	"\vduration_ms\x18\x02 \x01(\x03R\n" +
@@ -2932,7 +2940,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"toolStatus\x12#\n" +
 	"\rcheckpoint_id\x18\x17 \x01(\tR\fcheckpointId\x12\x1b\n" +
 	"\tevent_seq\x18\x18 \x01(\x03R\beventSeq\x12,\n" +
-	"\x12has_git_checkpoint\x18\x19 \x01(\bR\x10hasGitCheckpoint\"\xfc\x02\n" +
+	"\x12has_git_checkpoint\x18\x19 \x01(\bR\x10hasGitCheckpoint\x12'\n" +
+	"\x0fidempotency_key\x18\x1a \x01(\tR\x0eidempotencyKey\"\xfc\x02\n" +
 	"\vStreamBlock\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +

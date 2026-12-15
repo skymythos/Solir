@@ -197,6 +197,7 @@ export interface StreamBlockMeta {
   readonly checkpointId?: string;
   readonly eventSeq?: number;
   readonly hasGitCheckpoint?: boolean;
+  readonly idempotencyKey?: string;
 }
 
 export interface SessionRevertResult {
