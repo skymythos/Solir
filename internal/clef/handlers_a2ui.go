@@ -190,6 +190,11 @@ func (g *Gateway) recordA2uiActionEvent(
 		ToolId:    toolID,
 		Content:   summary,
 		Streaming: false,
+		Meta: &clefpb.StreamBlockMeta{
+			TurnId:         runID,
+			EventSeq:       env.Seq,
+			IdempotencyKey: idempotencyKey,
+		},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	return env.Seq, false, nil

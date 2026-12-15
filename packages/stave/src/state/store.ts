@@ -47,6 +47,7 @@ export {
   areBlockDescriptorsEqual,
   buildSessionBlockDescriptors,
   rebuildSessionBlockDescriptors,
+  replaceSessionBlockDescriptor,
   toBlockStructuralDescriptor,
   upsertSessionBlockDescriptor,
 } from "./blockDescriptors";

@@ -53,6 +53,7 @@ import {
   applyUsageUpdated,
   updateSessionStreaming,
 } from "./syncTurnReducers";
+import { commitCompletedBlock, findOptimisticUserBlockMatch } from "./userBlockReconcile";
 
 export { updateSessionStreaming };
 
@@ -132,25 +133,24 @@ function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveS
     return {};
   }
   const existing = state.blockIdsBySession[block.sessionId] ?? [];
-  const isNew = !existing.includes(block.id);
+  const optimisticId = findOptimisticUserBlockMatch(existing, state.blocksById, block);
+  const isNew = !optimisticId && !existing.includes(block.id);
   const unreadBySession = nextUnreadForBlock(state, block.sessionId, isNew);
-  const nextIds = appendUniqueBlockId(existing, block.id);
   let nextLruOrder = state.sessionBlockLruOrder;
   let touchedSessionId: string | undefined;
   if (block.sessionId === state.activeSessionId) {
     nextLruOrder = touchLruOrder(state.sessionBlockLruOrder, block.sessionId);
     touchedSessionId = block.sessionId;
   }
-  const completedBlock = { ...block, streaming: false };
+  const committed = commitCompletedBlock(
+    state,
+    existing,
+    { ...block, streaming: false },
+    optimisticId
+  );
   const intermediate: StaveState = {
     ...state,
-    blocksById: { ...state.blocksById, [block.id]: completedBlock },
-    blockIdsBySession: { ...state.blockIdsBySession, [block.sessionId]: nextIds },
-    blockDescriptorsBySession: upsertSessionBlockDescriptor(
-      state.blockDescriptorsBySession,
-      block.sessionId,
-      completedBlock
-    ),
+    ...committed,
     sessionBlockLruOrder: nextLruOrder,
   };
   return {

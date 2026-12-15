@@ -17,6 +17,7 @@ import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { resolveSessionIdForSend } from "./connectorSendHelper";
 import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
+import { optimisticUserBlockId } from "./userBlockReconcile";
 
 export type ChatHandlers = Pick<
   ParsedIntentRegistry,
@@ -53,9 +54,12 @@ function buildSendReqInit(
   };
 }
 
-function buildUserBlockMeta(attachments: readonly string[]): StreamBlock["meta"] {
-  if (attachments.length === 0) return undefined;
-  return { attachments: [...attachments] };
+function buildUserBlockMeta(
+  attachments: readonly string[],
+  idempotencyKey: string
+): StreamBlock["meta"] {
+  if (attachments.length === 0) return { idempotencyKey };
+  return { idempotencyKey, attachments: [...attachments] };
 }
 
 async function handleChatSend(
@@ -81,13 +85,13 @@ async function handleChatSend(
   const sentAttachments = resolvedIntent.attachments ?? prev.composerAttachments;
   const effectivePrompt = formatPromptWithQuote(resolvedIntent.prompt, prev.composerQuote);
   const userBlock: StreamBlock = {
-    id: `blk-user-${resolvedIntent.idempotencyKey}`,
+    id: optimisticUserBlockId(resolvedIntent.idempotencyKey),
     sessionId: resolvedSessionId,
     role: "user",
     kind: "text",
     content: effectivePrompt,
     cli: resolvedIntent.cli,
-    meta: buildUserBlockMeta(sentAttachments),
+    meta: buildUserBlockMeta(sentAttachments, resolvedIntent.idempotencyKey),
     createdAt: new Date().toISOString(),
   };
   assertInv08StateSafety(userBlock);

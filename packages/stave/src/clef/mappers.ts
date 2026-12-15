@@ -139,6 +139,7 @@ function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] 
     checkpointId: optMetaStr(meta.checkpointId),
     eventSeq: Number(meta.eventSeq) || undefined,
     hasGitCheckpoint: meta.hasGitCheckpoint || undefined,
+    idempotencyKey: optMetaStr(meta.idempotencyKey),
   };
 }
 

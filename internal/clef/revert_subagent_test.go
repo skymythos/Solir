@@ -211,10 +211,11 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 
 	turn2Prompt := "Refactor beta module"
 	send2Msg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
-		SessionId: sid,
-		ProjectId: proj.GetId(),
-		ToolId:    "claude",
-		Prompt:    turn2Prompt,
+		SessionId:      sid,
+		ProjectId:      proj.GetId(),
+		ToolId:         "claude",
+		Prompt:         turn2Prompt,
+		IdempotencyKey: "idem-turn-2",
 	})
 	if err != nil {
 		t.Fatalf("SESSION_SEND turn 2: %v", err)
@@ -240,8 +241,9 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 	userBlock2 := loadBefore.GetBlocks()[2]
 	if userBlock2.GetMeta().GetCheckpointId() != send2.GetRunId() ||
 		userBlock2.GetMeta().GetEventSeq() != send2.GetUserEventSeq() ||
-		!userBlock2.GetMeta().GetHasGitCheckpoint() {
-		t.Fatalf("expected checkpoint metadata on user prompt block, got %+v", userBlock2.GetMeta())
+		!userBlock2.GetMeta().GetHasGitCheckpoint() ||
+		userBlock2.GetMeta().GetIdempotencyKey() != "idem-turn-2" {
+		t.Fatalf("expected checkpoint and idempotency metadata on user prompt block, got %+v", userBlock2.GetMeta())
 	}
 
 	spy.reset()
