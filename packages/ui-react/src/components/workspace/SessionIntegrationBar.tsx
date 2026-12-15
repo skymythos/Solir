@@ -1,9 +1,10 @@
-import { ArrowDownLeft, GitPullRequest, Radio, RefreshCw } from "lucide-react";
+import { ArrowDownLeft, GitPullRequest, RefreshCw } from "lucide-react";
 import type { SessionSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { PluginBrandIcon } from "./PluginBrandIcon";
 
 function formatShortPRLabel(rawUrl: string): string {
   const match = rawUrl.match(/\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
@@ -47,8 +48,13 @@ export function SessionIntegrationBar() {
       <div className="flex flex-wrap items-center gap-2">
         {activeSession.returnRouteActive && (
           <div className="flex items-center gap-1.5">
-            <Badge variant="outline" className="gap-1 font-medium">
-              <Radio className="size-3 text-emerald-500" />
+            <Badge variant="outline" className="gap-1.5 font-medium">
+              <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+              <PluginBrandIcon
+                pluginId={activeSession.returnRoutePluginId}
+                variant="inline"
+                className="size-3.5"
+              />
               <span>{t("session.returnRouteActive")}</span>
               <span className="font-mono text-[11px]">{routePluginLabel}</span>
             </Badge>

@@ -28,6 +28,7 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
+import { MarketPluginCard } from "../components/workspace/MarketPluginCard";
 import { MarketSubView } from "../components/workspace/MarketSubView";
 
 afterEach(cleanup);
@@ -461,6 +462,69 @@ describe("Stage C signed plugin marketplace and config importer", () => {
         )
       ).toBeTruthy();
     });
+
+    graph.dispose();
+  });
+
+  it("renders distinct accessible brand logos for all built-in catalog plugins and generic fallback", () => {
+    const { graph } = makeStageCGraph();
+    const cases: ReadonlyArray<{
+      readonly id: string;
+      readonly name: string;
+      readonly brand: string;
+    }> = [
+      { id: "solir.github", name: "GitHub / GHE", brand: "github" },
+      { id: "solir.slack", name: "Slack", brand: "slack" },
+      { id: "solir.feishu", name: "Feishu (Lark CN)", brand: "feishu" },
+      { id: "solir.lark", name: "Lark (Global)", brand: "lark" },
+      { id: "solir.git-worktree-lens", name: "Git Worktree Lens", brand: "git-worktree-lens" },
+      { id: "solir.benchmark-runner", name: "Benchmark Runner", brand: "benchmark-runner" },
+      {
+        id: "solir.security-posture-card",
+        name: "Security Posture Card",
+        brand: "security-posture-card",
+      },
+      { id: "custom.acme", name: "Acme Extension", brand: "generic" },
+    ];
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <div>
+          {cases.map((entry) => (
+            <MarketPluginCard
+              key={entry.id}
+              plugin={{
+                id: entry.id,
+                name: entry.name,
+                version: "1.0.0",
+                description: "Built-in catalog item",
+                author: "Solir Core",
+                installed: false,
+                enabled: false,
+                signatureVerified: true,
+                signatureScheme: "Ed25519+ML-DSA-87",
+                permissionFingerprint: "abcdef0123456789fedcba9876543210",
+                capabilities: ["workspace_read"],
+                pendingCapabilities: [],
+                updateGrowsAccess: false,
+                panels: [],
+                configSchema: [],
+                configValues: {},
+              }}
+            />
+          ))}
+        </div>
+      </StaveProvider>
+    );
+
+    for (const entry of cases) {
+      const card = view.getByTestId(`solir-plugin-card-${entry.id}`);
+      const iconHost = card.querySelector(`[data-plugin-icon="${entry.brand}"]`);
+      expect(iconHost).toBeTruthy();
+      const svg = iconHost?.querySelector("svg");
+      expect(svg).toBeTruthy();
+      expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    }
 
     graph.dispose();
   });
