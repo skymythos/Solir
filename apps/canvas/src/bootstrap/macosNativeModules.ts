@@ -195,10 +195,16 @@ export function createMacOSNativeModules(dom: WebViewDomHelpers): NativeModules 
         return parseBooleanField(raw, "exists");
       },
       async setSecret(key: string, value: string) {
-        await invoke("secureStorage.setSecret", { key, value });
+        const raw = await invoke("secureStorage.setSecret", { key, value });
+        if (!parseBooleanField(raw, "ok")) {
+          throw new Error("Failed to save secret to macOS Keychain");
+        }
       },
       async deleteSecret(key: string) {
-        await invoke("secureStorage.deleteSecret", { key });
+        const raw = await invoke("secureStorage.deleteSecret", { key });
+        if (!parseBooleanField(raw, "ok")) {
+          throw new Error("Failed to delete secret from macOS Keychain");
+        }
       },
     },
     trust: {

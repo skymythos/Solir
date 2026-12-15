@@ -27,10 +27,11 @@ func maskAPIKeyPreview(key string) string {
 	if trimmed == "" {
 		return ""
 	}
-	if len(trimmed) <= 8 {
+	runes := []rune(trimmed)
+	if len(runes) <= 8 {
 		return "****"
 	}
-	return trimmed[:4] + "****" + trimmed[len(trimmed)-4:]
+	return string(runes[:4]) + "****" + string(runes[len(runes)-4:])
 }
 
 func toEffortListMap(src map[string][]string) map[string]*clefpb.EffortList {

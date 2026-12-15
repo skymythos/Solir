@@ -493,16 +493,20 @@ struct SolirDetailWebCanvas: NSViewRepresentable {
                 resolveNative(cbId: cbId, result: ["exists": sidecar.vault.hasKey(key)])
             case .secureStorageSetSecret(let key, let value):
                 let ok = sidecar.vault.setSecret(key, value: value)
-                if ok {
-                    sidecar.syncSecrets(set: [key: value], delete: [])
+                if !ok {
+                    rejectNative(cbId: cbId, message: "Failed to save secret to macOS Keychain")
+                    return
                 }
-                resolveNative(cbId: cbId, result: ["ok": ok])
+                sidecar.syncSecrets(set: [key: value], delete: [])
+                resolveNative(cbId: cbId, result: ["ok": true])
             case .secureStorageDeleteSecret(let key):
                 let ok = sidecar.vault.deleteSecret(key)
-                if ok {
-                    sidecar.syncSecrets(set: [:], delete: [key])
+                if !ok {
+                    rejectNative(cbId: cbId, message: "Failed to delete secret from macOS Keychain")
+                    return
                 }
-                resolveNative(cbId: cbId, result: ["ok": ok])
+                sidecar.syncSecrets(set: [:], delete: [key])
+                resolveNative(cbId: cbId, result: ["ok": true])
             case .hostUISetColorScheme(let pref):
                 Task { @MainActor in
                     self.registry.applyNativeAppearance(for: pref)
@@ -604,6 +608,10 @@ struct SolirDetailWebCanvas: NSViewRepresentable {
 
         private func resolveNative(cbId: String, result: [String: Any]) {
             emitToJS(["channel": "native", "id": cbId, "result": result])
+        }
+
+        private func rejectNative(cbId: String, message: String) {
+            emitToJS(["channel": "native", "id": cbId, "error": message])
         }
 
         private func emitToJS(_ packet: [String: Any]) {

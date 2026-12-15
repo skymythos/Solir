@@ -125,7 +125,7 @@ func (g *Gateway) prepareCodexTurnRequest(
 	}
 	envUnset := g.applyMaasRunBinding(layout.Root, "codex", sendReq.GetModel(), envOverlay, &extraArgs)
 
-	if authMsg, ok := checkCodexSandboxAuthReady(layout.ProfileHome(snap.ActiveProfileID), envOverlay); !ok {
+	if authMsg, ok := g.ensureCodexSandboxAuthReady(layout.ProfileHome(snap.ActiveProfileID), envOverlay); !ok {
 		return adapters.TurnRequest{}, &parsedCLIOutput{Text: authMsg}, fmt.Errorf("codex sandbox authentication required")
 	}
 
@@ -201,6 +201,13 @@ func (g *Gateway) buildCodexUserPrompt(sessionID, runID, prompt string, attachme
 		return userPrompt
 	}
 	return history + "\n\n[Current User Request]\n" + userPrompt
+}
+
+func (g *Gateway) ensureCodexSandboxAuthReady(profileHome string, envOverlay map[string]string) (string, bool) {
+	if msg, ok := g.checkMaasCredentialReady("codex"); !ok {
+		return msg, false
+	}
+	return checkCodexSandboxAuthReady(profileHome, envOverlay)
 }
 
 func checkCodexSandboxAuthReady(profileHome string, envOverlay map[string]string) (string, bool) {

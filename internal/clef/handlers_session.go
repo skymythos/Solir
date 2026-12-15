@@ -1114,9 +1114,45 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	defer prepared.Cleanup()
 	out, runErr := prepared.Cmd.CombinedOutput()
 	if runErr != nil {
-		return formatSandboxedToolError(toolID, layout.ProfileHome(snap.ActiveProfileID), out, runErr), runErr
+		return formatSandboxedToolError(toolID, sendReq.GetModel(), layout.ProfileHome(snap.ActiveProfileID), out, runErr), runErr
 	}
 	return parseCLIOutputAndUsage(toolID, sendReq.GetModel(), string(out)), nil
+}
+
+func (g *Gateway) checkMaasCredentialReady(toolID string) (string, bool) {
+	cli := strings.ToLower(strings.TrimSpace(toolID))
+	if cli == "" {
+		return "", true
+	}
+	g.stateMu.RLock()
+	cfg, ok := g.maasRouting[cli]
+	var provName, provID, baseURL string
+	var enabled bool
+	if ok && strings.EqualFold(strings.TrimSpace(cfg.Mode), "maas") {
+		if prov := g.maasProviders[cfg.ProviderID]; prov != nil {
+			enabled = prov.Enabled
+			provID = prov.ID
+			provName = prov.Name
+			baseURL = prov.BaseURL
+		}
+	}
+	g.stateMu.RUnlock()
+
+	if !enabled || provID == "" {
+		return "", true
+	}
+	if g.resolveMaasAPIKey(provID) != "" {
+		return "", true
+	}
+	label := fallbackStr(provName, provID)
+	msg := fmt.Sprintf(
+		"API key for Model Provider %q (%s) is missing from OS Keychain, so %s cannot run in MaaS mode. Open Settings -> Models, edit %q, and save its API key again.",
+		label,
+		baseURL,
+		cli,
+		label,
+	)
+	return msg, false
 }
 
 func (g *Gateway) ensureToolSandboxReady(
@@ -1126,21 +1162,56 @@ func (g *Gateway) ensureToolSandboxReady(
 	layout *sandbox.SandboxLayout,
 	snap sandbox.PersistedPolicy,
 ) (string, bool) {
+	if msg, ok := g.checkMaasCredentialReady(toolID); !ok {
+		return msg, false
+	}
 	if !strings.EqualFold(toolID, "agy") {
 		return "", true
 	}
 	return g.checkAgySandboxAuth(ctx, sessionID, binPath, workDir, envOverlay, layout, snap)
 }
 
-func formatSandboxedToolError(toolID, profileHome string, out []byte, runErr error) parsedCLIOutput {
+func formatSandboxedToolError(toolID, model, profileHome string, out []byte, runErr error) parsedCLIOutput {
 	if len(out) == 0 {
 		return parsedCLIOutput{Text: runErr.Error()}
 	}
 	outStr := strings.TrimSpace(string(out))
-	if strings.EqualFold(toolID, "agy") && (strings.Contains(outStr, "Authentication required") || strings.Contains(outStr, "not logged into Antigravity")) {
+	parsed := parseCLIOutputAndUsage(toolID, model, outStr)
+	text := strings.TrimSpace(parsed.Text)
+	if text == "" {
+		text = outStr
+	}
+	if strings.EqualFold(toolID, "agy") && isAgyAuthFailure(outStr, text) {
 		invalidateAgyAuthMarker(profileHome)
 	}
-	return parsedCLIOutput{Text: outStr}
+	if strings.EqualFold(toolID, "claude") && isClaudeAuthFailure(outStr, text) {
+		return parsedCLIOutput{
+			Text:  formatClaudeSandboxAuthHint(profileHome),
+			Usage: parsed.Usage,
+		}
+	}
+	return parsedCLIOutput{Text: text, Usage: parsed.Usage}
+}
+
+func isAgyAuthFailure(rawOut, parsedText string) bool {
+	return strings.Contains(rawOut, "Authentication required") ||
+		strings.Contains(rawOut, "not logged into Antigravity") ||
+		strings.Contains(parsedText, "Authentication required") ||
+		strings.Contains(parsedText, "not logged into Antigravity")
+}
+
+func isClaudeAuthFailure(rawOut, parsedText string) bool {
+	combined := strings.ToLower(rawOut + "\n" + parsedText)
+	return strings.Contains(combined, "no_credential") ||
+		strings.Contains(combined, "not logged in") ||
+		strings.Contains(combined, "please run /login")
+}
+
+func formatClaudeSandboxAuthHint(profileHome string) string {
+	return fmt.Sprintf(
+		"Claude Code is not signed in inside the Solir sandbox yet. Open Settings -> Safety & Isolation to import host Claude auth, configure a Model Provider in Settings -> Models, or run:\nHOME=%q claude auth login",
+		profileHome,
+	)
 }
 
 func appendAttachmentReadGrants(base []sandbox.PathGrant, attachments []string, layoutRoot, userHome string) []sandbox.PathGrant {
