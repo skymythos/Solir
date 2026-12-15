@@ -212,7 +212,6 @@
   "maas.defaultModelLabel": "默认",
   "maas.assignedCount": "个模型",
   "maas.installed": "已安装",
-  "maas.notInstalled": "未安装",
   "maas.configureAction": "管理模型服务…",
   "maas.noMatchModels": "当前筛选条件下没有匹配的模型。",
   "maas.isolationHomesNote": "各助手配置相互独立，密钥仅保存在系统钥匙串中，不写入明文文件。",

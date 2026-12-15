@@ -212,7 +212,6 @@
   "maas.defaultModelLabel": "Default",
   "maas.assignedCount": "assigned",
   "maas.installed": "Installed",
-  "maas.notInstalled": "Not installed",
   "maas.configureAction": "Manage Model Providers…",
   "maas.noMatchModels": "No models match current filter.",
   "maas.isolationHomesNote": "Custom provider settings stay isolated per engine, and API keys are stored securely in macOS Keychain.",
