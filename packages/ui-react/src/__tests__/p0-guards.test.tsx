@@ -17,6 +17,7 @@ import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec
 import { createObjectGraph } from "@solir/stave";
 import { NewProjectDialog } from "../components/dialogs/NewProjectDialog";
 import { MaasGatewayForm } from "../components/settings/MaasGatewayForm";
+import { MaasGatewayPanel } from "../components/settings/MaasGatewayPanel";
 import { IsolationSettingsSection } from "../components/settings/SettingsGeneralSections";
 import { SessionOverviewCard } from "../components/SessionOverviewCard";
 import { StaveProvider } from "../primitives/StaveContext";
@@ -24,6 +25,7 @@ import { StaveProvider } from "../primitives/StaveContext";
 function makeUiTestGraph(supportsFilePicker: boolean) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const events: string[] = [];
+  const copiedTexts: string[] = [];
   const secretValues = new Map<string, string>();
   const rpcBytes: Uint8Array[] = [];
 
@@ -66,7 +68,13 @@ function makeUiTestGraph(supportsFilePicker: boolean) {
       async evict() {},
     },
     storage: { getString: () => null, setString() {}, remove() {} },
-    hostUI: { setColorScheme() {}, async copyToClipboard() {}, notify() {} },
+    hostUI: {
+      setColorScheme() {},
+      async copyToClipboard(text: string) {
+        copiedTexts.push(text);
+      },
+      notify() {},
+    },
     link,
     secureStorage: {
       async hasKey(k) {
@@ -109,7 +117,7 @@ function makeUiTestGraph(supportsFilePicker: boolean) {
   };
 
   const graph = createObjectGraph({ native, capabilities });
-  return { graph, events, secretValues, rpcBytes };
+  return { graph, events, copiedTexts, secretValues, rpcBytes };
 }
 
 describe("P0 UI Capability Gating, MaaS Secret Custody & Honest Sandbox Posture", () => {
@@ -185,6 +193,57 @@ describe("P0 UI Capability Gating, MaaS Secret Custody & Honest Sandbox Posture"
     );
     expect(overviewView.container.textContent).toContain("Overview");
     overviewView.unmount();
+    cleanup();
+    env.graph.dispose();
+  });
+
+  it("MaasGatewayPanel renders full selectable sync error outside the row button and copies it via hostUI", async () => {
+    const env = makeUiTestGraph(true);
+    const fullError =
+      'upstream /v1/models HTTP 401: {"error":{"code":"missing_platform_authorization","message":"Authorization header or x-api-key is required for ApiGo upstream"}}';
+    const view = render(
+      <StaveProvider graph={env.graph}>
+        <MaasGatewayPanel
+          providers={[
+            {
+              id: "prov-apigo",
+              name: "ApiGo",
+              baseUrl: "https://api.apigo.ai",
+              rootUrl: "https://api.apigo.ai",
+              apiKeyPreview: "sk-1****abcd",
+              maskedApiKey: "sk-1****abcd",
+              hasApiKey: true,
+              connectorType: "apigo",
+              gatewayKind: "apigo",
+              enabled: true,
+              models: [],
+              cliAssignments: {},
+              modelProtocols: {},
+              lastSyncedAt: "",
+              lastError: fullError,
+              lastSyncError: fullError,
+            },
+          ]}
+          selectedId="prov-apigo"
+          onSelectId={() => {}}
+        />
+      </StaveProvider>
+    );
+
+    const errEl = view.getByTestId("maas-provider-sync-error");
+    expect(errEl.textContent).toBe(fullError);
+    expect(errEl.className).toContain("select-text");
+    expect(errEl.className).not.toContain("truncate");
+    expect(errEl.closest("button")).toBeNull();
+
+    const copyBtn = view.getByTestId("maas-provider-copy-error");
+    fireEvent.click(copyBtn);
+
+    await waitFor(() => {
+      expect(env.copiedTexts).toEqual([fullError]);
+    });
+
+    view.unmount();
     cleanup();
     env.graph.dispose();
   });

@@ -140,11 +140,46 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 		rt.Gateway().SetPersistHostSecrets(func(setMap map[string]string, deleteKeys []string) {
 			emitPersistSecrets(&stdoutMu, stdout, setMap, deleteKeys)
 		})
+		migrateLegacyMaasKeys(home, rt.Gateway())
 	}
 	stdoutMu.Lock()
 	emitReadyBanner(stdout, socketPath, rt)
 	stdoutMu.Unlock()
 	return awaitShutdown(ctx, cancel, errCh)
+}
+
+func migrateLegacyMaasKeys(solirHome string, gw *clef.Gateway) {
+	if gw == nil || strings.TrimSpace(solirHome) == "" {
+		return
+	}
+	legacyPath := filepath.Join(solirHome, "meta", "maas_keys.json")
+	raw, err := os.ReadFile(legacyPath)
+	if err != nil {
+		return
+	}
+	var legacy map[string]string
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		return
+	}
+	existing := gw.RuntimeSecrets()
+	setMap := make(map[string]string, len(legacy))
+	for rawID, rawKey := range legacy {
+		pid := strings.TrimSpace(rawID)
+		key := strings.TrimSpace(rawKey)
+		if pid == "" || key == "" {
+			continue
+		}
+		secretKey := clef.MaasSecretKey(pid)
+		if existing[secretKey] == "" {
+			setMap[secretKey] = key
+		}
+	}
+	if len(setMap) > 0 {
+		gw.PersistHostSecrets(setMap, nil)
+	}
+	if rmErr := os.Remove(legacyPath); rmErr != nil && !os.IsNotExist(rmErr) {
+		fmt.Fprintf(os.Stderr, "solird migrate legacy maas keys remove %s: %v\n", legacyPath, rmErr)
+	}
 }
 
 func applyStdinHandshake(stdin io.Reader, rt *daemon.Runtime, cancel context.CancelFunc) (stdinHandshake, error) {

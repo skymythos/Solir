@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/primitives";
+import { CopyableErrorBox } from "./CopyableErrorBox";
 import { ConnectorBadgeIcon } from "./MaasConnectorPresets";
 import { MaasGatewayForm } from "./MaasGatewayForm";
 
@@ -21,9 +22,9 @@ function resolveSpinClass(spinning: boolean): string {
 
 function resolveProviderRowClass(selected: boolean): string {
   if (selected) {
-    return "flex flex-wrap items-center justify-between gap-2 bg-foreground/[0.045] px-4 py-3";
+    return "flex flex-col gap-2 bg-foreground/[0.045] px-4 py-3";
   }
-  return "flex flex-wrap items-center justify-between gap-2 px-4 py-3";
+  return "flex flex-col gap-2 px-4 py-3";
 }
 
 function formatEndpointLine(provider: MaasProviderSummary): string {
@@ -121,29 +122,40 @@ function ProviderRow(props: {
 
   return (
     <div className={cn(resolveProviderRowClass(selected))}>
-      <button type="button" onClick={onSelect} className="min-w-0 flex-1 cursor-pointer text-left">
-        <div className="flex flex-wrap items-center gap-2">
-          <ConnectorBadgeIcon
-            type={provider.connectorType}
-            rootUrl={provider.rootUrl}
-            detectedKind={provider.detectedKind}
-          />
-          <span className="truncate text-[13px] font-medium text-foreground">{provider.name}</span>
-          <span className="text-xs text-muted-foreground">
-            {`${provider.models.length} ${t("maas.modelsCount")}`}
-          </span>
-        </div>
-        <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-          {formatEndpointLine(provider)}
-        </div>
-        {provider.lastSyncError && (
-          <div className="mt-0.5 truncate text-[11px] text-destructive">
-            {provider.lastSyncError}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={onSelect}
+          className="min-w-0 flex-1 cursor-pointer text-left"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <ConnectorBadgeIcon
+              type={provider.connectorType}
+              rootUrl={provider.rootUrl}
+              detectedKind={provider.detectedKind}
+            />
+            <span className="truncate text-[13px] font-medium text-foreground">
+              {provider.name}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {`${provider.models.length} ${t("maas.modelsCount")}`}
+            </span>
           </div>
-        )}
-      </button>
+          <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+            {formatEndpointLine(provider)}
+          </div>
+        </button>
 
-      <ProviderRowActions providerId={provider.id} enabled={provider.enabled} onEdit={onEdit} />
+        <ProviderRowActions providerId={provider.id} enabled={provider.enabled} onEdit={onEdit} />
+      </div>
+
+      {provider.lastSyncError && (
+        <CopyableErrorBox
+          error={provider.lastSyncError}
+          testId="maas-provider-sync-error"
+          copyTestId="maas-provider-copy-error"
+        />
+      )}
     </div>
   );
 }

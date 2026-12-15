@@ -15,6 +15,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -389,5 +390,62 @@ func TestBuildRecentSessionHistoryContextExcludesCurrentRunAndPreservesOrder(t *
 	}
 	if strings.Index(got, "first question") > strings.Index(got, "first answer") {
 		t.Fatalf("expected chronological turn order, got %q", got)
+	}
+}
+
+func TestFormatSandboxedToolErrorUnwrapsClaudeJSONAndAuthHint(t *testing.T) {
+	profileHome := "/tmp/solir-profile/home"
+	rawAuthErr := []byte(`{"type":"result","is_error":true,"api_error":"no_credential","result":"Not logged in · Please run /login"}`)
+	authOut := formatSandboxedToolError("claude", "claude-sonnet-5-5", profileHome, rawAuthErr, errors.New("exit status 1"))
+	if strings.Contains(authOut.Text, `"api_error"`) || !strings.Contains(authOut.Text, "Settings -> Safety & Isolation") || !strings.Contains(authOut.Text, profileHome) {
+		t.Fatalf("expected actionable claude sandbox auth hint without raw JSON, got %q", authOut.Text)
+	}
+
+	rawRateErr := []byte(`{"type":"result","is_error":true,"result":"Rate limit exceeded for model"}`)
+	rateOut := formatSandboxedToolError("claude", "claude-sonnet-5-5", profileHome, rawRateErr, errors.New("exit status 1"))
+	if rateOut.Text != "Rate limit exceeded for model" {
+		t.Fatalf("expected unwrapped claude error result, got %q", rateOut.Text)
+	}
+}
+
+func TestCheckMaasCredentialReadyFailsFastWhenKeyMissing(t *testing.T) {
+	solirHome := t.TempDir()
+	authMgr, err := auth.Open(solirHome)
+	if err != nil {
+		t.Fatalf("auth.Open: %v", err)
+	}
+	gw, err := NewGateway(GatewayConfig{
+		SolirHome: solirHome,
+		UserHome:  solirHome,
+		Auth:      authMgr,
+		Bus:       bus.NewEventBus(16),
+	})
+	if err != nil {
+		t.Fatalf("NewGateway: %v", err)
+	}
+	defer func() { _ = gw.Close() }()
+
+	gw.stateMu.Lock()
+	gw.maasProviders["prov-apigo"] = &maas.MaasProvider{
+		ID:      "prov-apigo",
+		Name:    "ApiGo",
+		BaseURL: "https://api.apigo.ai",
+		Enabled: true,
+	}
+	gw.maasRouting["claude"] = maas.CLIRoutingConfig{
+		Mode:       "maas",
+		ProviderID: "prov-apigo",
+	}
+	gw.stateMu.Unlock()
+
+	msg, ok := gw.checkMaasCredentialReady("claude")
+	if ok || !strings.Contains(msg, "ApiGo") || !strings.Contains(msg, "Settings -> Models") {
+		t.Fatalf("expected missing MaaS credential message, got ok=%v msg=%q", ok, msg)
+	}
+
+	gw.ApplyHostSecrets(map[string]string{MaasSecretKey("prov-apigo"): "sk-live-apigo"}, nil)
+	msg, ok = gw.checkMaasCredentialReady("claude")
+	if !ok || msg != "" {
+		t.Fatalf("expected MaaS credential check to pass after ApplyHostSecrets, got ok=%v msg=%q", ok, msg)
 	}
 }

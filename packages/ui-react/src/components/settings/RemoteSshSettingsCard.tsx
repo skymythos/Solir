@@ -6,6 +6,7 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input, Switch } from "../ui/primitives";
+import { CopyableErrorBox } from "./CopyableErrorBox";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
@@ -111,7 +112,13 @@ function SshHostRow({ host }: { readonly host: SshHostProfileItem }) {
           )}
         </div>
         {host.lastError && (
-          <div className="truncate text-xs text-destructive">{host.lastError}</div>
+          <CopyableErrorBox
+            error={host.lastError}
+            testId={`solir-ssh-error-${host.id}`}
+            copyTestId={`solir-ssh-copy-error-${host.id}`}
+            className="mt-1.5 py-1.5"
+            textClassName="text-xs"
+          />
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

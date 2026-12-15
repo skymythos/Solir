@@ -121,4 +121,26 @@ func TestParseCLIOutputAndUsage(t *testing.T) {
 	if qc.Text != "Qwen claude-style done." || qc.Usage == nil || qc.Usage.TotalTokens != 1450 || qc.Usage.ContextWindow != 262144 {
 		t.Fatalf("unexpected qwen claude-style parse: %+v", qc)
 	}
+
+	claudeNoCredRaw := `{
+		"type": "result",
+		"subtype": "success",
+		"is_error": true,
+		"api_error": "no_credential",
+		"result": "Not logged in · Please run /login",
+		"usage": {"input_tokens": 0, "output_tokens": 0}
+	}`
+	clErr := parseCLIOutputAndUsage("claude", "claude-sonnet-5-5", claudeNoCredRaw)
+	if clErr.Text != "Not logged in · Please run /login" {
+		t.Fatalf("expected unwrapped claude no_credential result, got %q", clErr.Text)
+	}
+
+	claudeNestedErrRaw := `{
+		"type": "error",
+		"error": {"message": "invalid api key provided"}
+	}`
+	clNested := parseCLIOutputAndUsage("claude", "claude-sonnet-5-5", claudeNestedErrRaw)
+	if clNested.Text != "invalid api key provided" {
+		t.Fatalf("expected unwrapped claude nested error message, got %q", clNested.Text)
+	}
 }

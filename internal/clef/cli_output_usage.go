@@ -43,10 +43,17 @@ func parseCLIOutputAndUsage(toolID, model, rawOut string) parsedCLIOutput {
 	return parsedCLIOutput{Text: trimmed}
 }
 
+type claudeJSONError struct {
+	Message string `json:"message"`
+}
+
 type claudeJSONResult struct {
 	Type       string           `json:"type"`
 	Result     string           `json:"result"`
 	Response   string           `json:"response"`
+	IsError    bool             `json:"is_error"`
+	APIError   string           `json:"api_error"`
+	Error      *claudeJSONError `json:"error"`
 	Usage      *claudeJSONUsage `json:"usage"`
 	ModelUsage map[string]struct {
 		InputTokens              int64 `json:"inputTokens"`
@@ -67,7 +74,10 @@ type claudeJSONUsage struct {
 }
 
 func hasClaudeJSONPayload(item claudeJSONResult) bool {
-	return item.Result != "" || item.Response != "" || item.Usage != nil
+	if item.Result != "" || item.Response != "" || item.Usage != nil {
+		return true
+	}
+	return item.Error != nil && strings.TrimSpace(item.Error.Message) != ""
 }
 
 func resolveClaudeText(res claudeJSONResult, fallbackText string) string {
@@ -76,6 +86,11 @@ func resolveClaudeText(res claudeJSONResult, fallbackText string) string {
 	}
 	if text := strings.TrimSpace(res.Response); text != "" {
 		return text
+	}
+	if res.Error != nil {
+		if text := strings.TrimSpace(res.Error.Message); text != "" {
+			return text
+		}
 	}
 	return fallbackText
 }

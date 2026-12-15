@@ -35,6 +35,7 @@ final class SolirdSidecarManager: @unchecked Sendable {
             try proc.run()
             self.process = proc
             self.stdinPipe = inPipe
+            startStdoutControlReader(pipe: outPipe)
             let initialSecrets = vault.exportAllForSidecar()
             let hsObj: [String: Any] = [
                 "bootSecret": bootSecret,
@@ -100,6 +101,47 @@ final class SolirdSidecarManager: @unchecked Sendable {
         }
         process = nil
         unlink(socketPath)
+    }
+
+    private func startStdoutControlReader(pipe: Pipe) {
+        let handle = pipe.fileHandleForReading
+        let vaultRef = vault
+        DispatchQueue.global(qos: .utility).async {
+            var buffer = Data()
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    break
+                }
+                buffer.append(chunk)
+                while let nl = buffer.firstIndex(of: 0x0A) {
+                    let lineData = buffer.subdata(in: buffer.startIndex..<nl)
+                    buffer.removeSubrange(buffer.startIndex...nl)
+                    Self.handleStdoutControlLine(lineData, vault: vaultRef)
+                }
+            }
+            if !buffer.isEmpty {
+                Self.handleStdoutControlLine(buffer, vault: vaultRef)
+            }
+        }
+    }
+
+    private static func handleStdoutControlLine(_ lineData: Data, vault: SolirKeychainVault) {
+        guard let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+              let op = obj["op"] as? String,
+              op == "secrets.persist" else {
+            return
+        }
+        if let setMap = obj["set"] as? [String: String] {
+            for (key, value) in setMap where !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !value.isEmpty {
+                _ = vault.setSecret(key, value: value)
+            }
+        }
+        if let delKeys = obj["delete"] as? [String] {
+            for key in delKeys where !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                _ = vault.deleteSecret(key)
+            }
+        }
     }
 
     private static func resolveSolirdBinary() -> String? {
