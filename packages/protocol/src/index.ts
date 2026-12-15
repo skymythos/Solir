@@ -1,6 +1,7 @@
 // @solir/protocol — Clef Protobuf Wire Protocol & Domain Contracts
 // Single Source of Truth generated from `proto/solir/clef/v1/*.proto` via `buf`.
 
+import type { StreamBlockMeta } from "./catalogTypes";
 import type { ExecutionEnvironmentName } from "./connectorTypes";
 import type { GrantScopeName } from "./sandboxToolTypes";
 
@@ -19,6 +20,30 @@ export type ApprovalStatus = "pending" | "approved" | "rejected";
 export type PermissionModeName = "strict" | "standard" | "auto";
 export type RiskLevelName = "high" | "critical";
 export type PtyProfileName = "sandboxed" | "host_shell";
+export type ConversationDetailMode = "STEPS_COMMANDS" | "STEPS_PROSE";
+export type CollaborationModeName = "default" | "plan";
+export type FollowUpQueueMode = "steer" | "queue";
+
+export interface UserInputOptionItem {
+  readonly label: string;
+  readonly description: string;
+}
+
+export interface UserInputQuestionItem {
+  readonly id: string;
+  readonly header: string;
+  readonly question: string;
+  readonly allowOther: boolean;
+  readonly maskInput: boolean;
+  readonly options: readonly UserInputOptionItem[];
+}
+
+export interface PendingUserInputPrompt {
+  readonly requestId: string;
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly questions: readonly UserInputQuestionItem[];
+}
 export type {
   ConnectorClusterProfileSummary,
   ConnectorConnectionStateName,
@@ -49,25 +74,30 @@ export interface StreamBlock {
   readonly cli?: string;
   readonly streaming?: boolean;
   readonly collapsed?: boolean;
-  readonly meta?: {
-    readonly command?: string;
-    readonly durationMs?: number;
-    readonly filePath?: string;
-    readonly added?: number;
-    readonly deleted?: number;
-    readonly approvalId?: string;
-    readonly impactScope?: string;
-    readonly channel?: string;
-    readonly status?: ApprovalStatus;
-    readonly attachmentUri?: string;
-    readonly attachments?: readonly string[];
-    readonly isError?: boolean;
-    readonly model?: string;
-    readonly surfaceId?: string;
-    readonly catalogId?: string;
-    readonly protocolVersion?: string;
-  };
+  readonly meta?: StreamBlockMeta;
   readonly createdAt: string;
+}
+
+export interface BlockStructuralDescriptor {
+  readonly id: string;
+  readonly role: StreamBlockRole;
+  readonly kind: StreamBlockKind;
+  readonly title?: string;
+  readonly phase?: string;
+  readonly turnId?: string;
+  readonly toolKind?: string;
+  readonly toolStatus?: string;
+  readonly streaming: boolean;
+  readonly filePath?: string;
+  readonly isError: boolean;
+  readonly command?: string;
+  readonly durationMs?: number;
+  readonly added?: number;
+  readonly deleted?: number;
+  readonly status?: ApprovalStatus;
+  readonly exitCode?: number;
+  readonly hasExitCode?: boolean;
+  readonly createdAt?: string;
 }
 
 export interface EventEnvelope {
@@ -220,4 +250,6 @@ export * from "./catalogTypes";
 export * from "./orchestrationTypes";
 export * from "./extensibilityTypes";
 export * from "./remoteTypes";
+export * from "./workspaceOpsTypes";
 export * from "./clefReexports";
+export * from "./clefWorkspaceOpsReexports";

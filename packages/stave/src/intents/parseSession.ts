@@ -4,6 +4,7 @@ import {
   parseOptionalNonEmptyTrimmed,
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
+import type { SessionRevertParsedOverrides } from "./sessionRevertTypes";
 import type { IntentByKind } from "./types";
 
 const DEFAULT_SESSION_TITLE = "New Solir Session" as NonEmptyTrimmedString;
@@ -157,3 +158,57 @@ export function parseBlockToggleBookmark(
     },
   };
 }
+
+export function parseSessionRevert(
+  intent: IntentByKind<"session.revert">
+): SessionParseResult<SessionRevertParsedOverrides["session.revert"]> {
+  const sessionId = parseNonEmptyTrimmed(intent.sessionId);
+  if (!sessionId) return { ok: false };
+  const checkpointId = parseOptionalNonEmptyTrimmed(intent.checkpointId);
+  let upToSeq: number | undefined;
+  if (intent.upToSeq !== undefined) {
+    if (!Number.isInteger(intent.upToSeq) || intent.upToSeq < 0) return { ok: false };
+    upToSeq = intent.upToSeq;
+  }
+  const revertGit = Boolean(intent.revertGit);
+  const revertChat = Boolean(intent.revertChat);
+  if (!revertGit && !revertChat) return { ok: false };
+  if (!checkpointId && upToSeq === undefined) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "session.revert",
+      sessionId,
+      checkpointId,
+      upToSeq,
+      revertGit,
+      revertChat,
+    },
+  };
+}
+
+export function parseSessionLoadBlocks(
+  intent: IntentByKind<"session.loadBlocks">
+): SessionParseResult<SessionRevertParsedOverrides["session.loadBlocks"]> {
+  const sessionId = parseNonEmptyTrimmed(intent.sessionId);
+  if (!sessionId) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "session.loadBlocks",
+      sessionId,
+      force: Boolean(intent.force),
+    },
+  };
+}
+
+export const SESSION_INTENT_PARSERS = {
+  "session.create": parseSessionCreate,
+  "session.fork": parseSessionFork,
+  "session.merge": parseSessionMerge,
+  "session.purgeArchived": parseSessionPurgeArchived,
+  "session.setArchived": parseSessionSetArchived,
+  "block.toggleBookmark": parseBlockToggleBookmark,
+  "session.revert": parseSessionRevert,
+  "session.loadBlocks": parseSessionLoadBlocks,
+} as const;

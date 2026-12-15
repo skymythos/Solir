@@ -37,7 +37,14 @@ func ScanMCPServers(homeDir string, grant sandbox.DiscoveryGrant) []DiscoveredMC
 
 	scanJSONMCPFile(filepath.Join(cleanHome, ".claude.json"), "claude", byName)
 	scanJSONMCPFile(filepath.Join(cleanHome, ".claude", "settings.json"), "claude", byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, "Library", "Application Support", "Claude", "claude_desktop_config.json"), "claude-desktop", byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, ".config", "Claude", "claude_desktop_config.json"), "claude-desktop", byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, ".gemini", "config", "mcp_config.json"), "antigravity", byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, ".gemini", "antigravity-cli", "settings.json"), "antigravity-cli", byName)
 	scanJSONMCPFile(filepath.Join(cleanHome, ".gemini", "settings.json"), "gemini", byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, ".cursor", "mcp.json"), "cursor", byName)
+	scanJSONMCPFile(filepath.Join(cleanHome, ".codeium", "windsurf", "mcp_config.json"), "windsurf", byName)
+	scanZedMCPFile(filepath.Join(cleanHome, ".config", "zed", "settings.json"), byName)
 	scanCodexMCPFile(filepath.Join(cleanHome, ".codex", "config.toml"), byName)
 
 	out := make([]DiscoveredMCPServer, 0, len(byName))
@@ -106,6 +113,33 @@ func scanJSONMCPFile(path, source string, byName map[string]*DiscoveredMCPServer
 	}
 	for name, cfg := range parsed.MCPServers {
 		mergeDiscoveredMCP(byName, name, cfg.Command, cfg.URL, cfg.Args, source)
+	}
+}
+
+type rawZedContextServer struct {
+	Command struct {
+		Path string   `json:"path"`
+		Args []string `json:"args"`
+	} `json:"command"`
+	URL string `json:"url"`
+}
+
+func scanZedMCPFile(path string, byName map[string]*DiscoveredMCPServer) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var parsed struct {
+		ContextServers map[string]rawZedContextServer `json:"context_servers"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil || len(parsed.ContextServers) == 0 {
+		return
+	}
+	for name, cfg := range parsed.ContextServers {
+		if strings.TrimSpace(cfg.Command.Path) == "" && strings.TrimSpace(cfg.URL) == "" {
+			continue
+		}
+		mergeDiscoveredMCP(byName, name, cfg.Command.Path, cfg.URL, cfg.Command.Args, "zed")
 	}
 }
 

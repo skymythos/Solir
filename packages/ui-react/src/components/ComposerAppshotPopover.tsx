@@ -5,6 +5,7 @@ import type { IntentDispatcher } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { extractBase64Payload, registerAttachmentPreview } from "./composerPaste";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Separator } from "./ui/primitives";
@@ -95,7 +96,13 @@ async function runDesktopAppshotCapture(
   });
 }
 
-function AppshotPreview({ capture }: { readonly capture: AppshotCaptureItem | null }) {
+function AppshotPreview({
+  capture,
+  appshotMode,
+}: {
+  readonly capture: AppshotCaptureItem | null;
+  readonly appshotMode: AppshotModeName;
+}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
 
@@ -104,6 +111,18 @@ function AppshotPreview({ capture }: { readonly capture: AppshotCaptureItem | nu
       <p className="m-0 text-xs leading-relaxed text-muted-foreground">{t("appshot.emptyHint")}</p>
     );
   }
+
+  const handleAttach = () => {
+    if (appshotMode !== "ax_tree" && capture.screenshotDataUrl) {
+      const contentBase64 = extractBase64Payload(capture.screenshotDataUrl);
+      if (contentBase64) {
+        const filename = `${capture.id}.png`;
+        registerAttachmentPreview(filename, capture.screenshotDataUrl);
+        void dispatch({ kind: "composer.uploadAttachment", filename, contentBase64 });
+      }
+    }
+    void dispatch({ kind: "appshot.attachToComposer" });
+  };
 
   return (
     <div className="space-y-2.5" data-testid="solir-appshot-preview">
@@ -132,12 +151,7 @@ function AppshotPreview({ capture }: { readonly capture: AppshotCaptureItem | nu
           {capture.axTreeText}
         </pre>
       )}
-      <Button
-        type="button"
-        size="sm"
-        className="h-7 w-full gap-1 text-xs"
-        onClick={() => void dispatch({ kind: "appshot.attachToComposer" })}
-      >
+      <Button type="button" size="sm" className="h-7 w-full gap-1 text-xs" onClick={handleAttach}>
         <Paperclip className="size-3" />
         <span>{t("appshot.attachAction")}</span>
       </Button>
@@ -220,7 +234,7 @@ export function ComposerAppshotPopover() {
           <span>{t("appshot.captureAction")}</span>
         </Button>
         <Separator />
-        <AppshotPreview capture={latestAppshot} />
+        <AppshotPreview capture={latestAppshot} appshotMode={appshotMode} />
       </PopoverContent>
     </Popover>
   );

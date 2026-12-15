@@ -76,10 +76,20 @@ export interface SessionContextUsage {
   readonly model: string;
   readonly inputTokens: number;
   readonly cachedTokens: number;
+  readonly cacheWriteTokens?: number;
   readonly outputTokens: number;
   readonly usedTokens: number;
   readonly contextWindow: number;
+  readonly costUsd?: number;
   readonly source: "reported" | "estimated";
+}
+
+export interface SessionSearchHitSummary {
+  readonly sessionId: string;
+  readonly title: string;
+  readonly cli: string;
+  readonly snippet: string;
+  readonly updatedAtUnix: number;
 }
 
 export interface SessionMcpUsage {
@@ -158,4 +168,44 @@ export interface ProjectArtifactSummary {
   readonly producerTitle: string;
   readonly updatedAt: string;
   readonly text: boolean;
+}
+
+export interface StreamBlockMeta {
+  readonly command?: string;
+  readonly durationMs?: number;
+  readonly filePath?: string;
+  readonly added?: number;
+  readonly deleted?: number;
+  readonly approvalId?: string;
+  readonly impactScope?: string;
+  readonly channel?: string;
+  readonly status?: "pending" | "approved" | "rejected";
+  readonly attachmentUri?: string;
+  readonly attachments?: readonly string[];
+  readonly isError?: boolean;
+  readonly model?: string;
+  readonly surfaceId?: string;
+  readonly catalogId?: string;
+  readonly protocolVersion?: string;
+  readonly turnId?: string;
+  readonly phase?: string;
+  readonly toolKind?: string;
+  readonly exitCode?: number;
+  readonly hasExitCode?: boolean;
+  readonly cwd?: string;
+  readonly toolStatus?: string;
+  readonly checkpointId?: string;
+  readonly eventSeq?: number;
+  readonly hasGitCheckpoint?: boolean;
+  readonly idempotencyKey?: string;
+}
+
+export interface SessionRevertResult {
+  readonly sessionId: string;
+  readonly revertedSeq: number;
+  readonly restoredTreeSha: string;
+  readonly filesRestored: number;
+  readonly restoredPrompt: string;
+  readonly gitReverted: boolean;
+  readonly chatReverted: boolean;
 }

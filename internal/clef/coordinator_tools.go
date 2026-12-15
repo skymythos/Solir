@@ -6,15 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/piruntime"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
@@ -130,9 +133,51 @@ func coordinatorToolsList() []piruntime.ToolDef {
 			},
 		},
 	}
+	base = append(base, projectSecurityToolsList()...)
 	base = append(base, projectKnowledgeToolsList()...)
 	base = append(base, workspaceManagementToolsList()...)
 	return append(base, a2uiCoordinatorToolDef())
+}
+
+func projectSecurityToolsList() []piruntime.ToolDef {
+	return []piruntime.ToolDef{
+		{
+			Name:        "project_pty_list",
+			Label:       "List Sandboxed Project PTYs",
+			Description: "List active sandboxed PTY sessions scoped to this project. Host shell terminals are never exposed.",
+			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			Name:        "project_pty_write_stdin",
+			Label:       "Write Stdin to Sandboxed PTY",
+			Description: "Write input bytes into a project-scoped sandboxed PTY session after passing policy checks and interactive critical approval.",
+			Parameters: map[string]any{
+				"type":     "object",
+				"required": []string{"pty_session_id", "input"},
+				"properties": map[string]any{
+					"pty_session_id": map[string]any{"type": "string", "description": "Target sandboxed PTY session ID belonging to this project"},
+					"input":          map[string]any{"type": "string", "description": "UTF-8 stdin text to write into the sandboxed PTY"},
+				},
+			},
+		},
+		{
+			Name:        "tool_relay_request_grant",
+			Label:       "Request Ephemeral ToolRelay Grant",
+			Description: "Issue a short-lived ToolRelay grant for an upstream HTTPS target so solird injects the referenced secret server-side without exposing raw credentials to the agent.",
+			Parameters: map[string]any{
+				"type":     "object",
+				"required": []string{"target_url", "secret_key_ref"},
+				"properties": map[string]any{
+					"target_url":          map[string]any{"type": "string", "description": "Upstream public http/https base URL"},
+					"secret_key_ref":      map[string]any{"type": "string", "description": "Secret key reference name stored in solird runtime secrets"},
+					"header_name":         map[string]any{"type": "string", "description": "HTTP header name to inject server-side (default Authorization)"},
+					"secret_value_prefix": map[string]any{"type": "string", "description": "Optional header value prefix such as 'Bearer '"},
+					"allowed_methods":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional allowlisted HTTP methods"},
+					"ttl_seconds":         map[string]any{"type": "integer", "description": "Optional grant lifetime in seconds (capped at 3600)"},
+				},
+			},
+		},
+	}
 }
 
 func (g *Gateway) setSessionRunStatus(sessionID, status string) {
@@ -238,7 +283,7 @@ func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolNam
 	if isWorkspaceManagementTool(toolName) {
 		return authorizeWorkspaceScopedTool(sess, projectID, toolName)
 	}
-	if toolName == "ui_render_surface" {
+	if toolName == "ui_render_surface" || toolName == "tool_relay_request_grant" {
 		return authorizeRenderSurfaceScope(sess, projectID)
 	}
 	if g.isActivePluginTool(toolName) {
@@ -296,6 +341,34 @@ func (g *Gateway) executeCoordinatorTool(
 	if err := g.authorizeCoordinatorSessionScope(projectID, parentSessionID, name); err != nil {
 		return piruntime.ToolResult{}, err
 	}
+	hookProjectID := projectID
+	if hookProjectID == workspaceScopeProjectID {
+		hookProjectID = ""
+	}
+	if blocked, reason := g.dispatchHook(ctx, hookProjectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_TOOL_USE, name, map[string]any{
+		"toolName": name,
+		"input":    string(rawInput),
+	}); blocked {
+		return piruntime.ToolResult{}, hookBlockedError(reason)
+	}
+	res, err := g.dispatchCoordinatorToolBody(ctx, projectID, parentSessionID, name, rawInput)
+	errStr := ""
+	if err != nil {
+		errStr = err.Error()
+	}
+	g.dispatchHook(context.WithoutCancel(ctx), hookProjectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_TOOL_USE, name, map[string]any{
+		"toolName": name,
+		"isError":  err != nil,
+		"error":    errStr,
+	})
+	return res, err
+}
+
+func (g *Gateway) dispatchCoordinatorToolBody(
+	ctx context.Context,
+	projectID, parentSessionID, name string,
+	rawInput json.RawMessage,
+) (piruntime.ToolResult, error) {
 	if res, handled, err := g.executeWorkspaceManagementTool(ctx, projectID, name, rawInput); handled {
 		return res, err
 	}
@@ -305,10 +378,16 @@ func (g *Gateway) executeCoordinatorTool(
 	if res, handled, err := g.executePluginCoordinatorTool(ctx, projectID, parentSessionID, name, rawInput); handled {
 		return res, err
 	}
+	if name == "tool_relay_request_grant" {
+		return g.coordToolRelayRequestGrant(ctx, projectID, parentSessionID, rawInput)
+	}
 	if projectID == "" || g.ProjectDir(projectID) == "" {
 		return piruntime.ToolResult{}, fmt.Errorf("unknown or unconfigured project %q", projectID)
 	}
 	if res, handled, err := g.executeKnowledgeCoordinatorTool(projectID, parentSessionID, name, rawInput); handled {
+		return res, err
+	}
+	if res, handled, err := g.executeProjectPTYCoordinatorTool(ctx, projectID, name, rawInput); handled {
 		return res, err
 	}
 	return g.executeThreadCoordinatorTool(ctx, projectID, parentSessionID, name, rawInput)
@@ -711,10 +790,29 @@ func (g *Gateway) coordDispatchThread(
 		})
 	}
 	g.setSessionRunStatus(child.GetId(), "running")
+	startedAtMs := time.Now().UTC().UnixMilli()
+	g.recordThreadSubagentStart(parentSessionID, child, cli, parsed.prompt, startedAtMs)
+	g.dispatchHook(ctx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
+		"childSessionId": child.GetId(),
+		"title":          child.GetTitle(),
+		"cli":            cli,
+		"model":          childModel,
+		"reused":         reused,
+		"async":          false,
+	})
 	execErr := g.cfg.Loop.Submit(ctx, child.GetId(), func(runCtx context.Context) error {
 		return g.executeAgentTurn(runCtx, nil, child.GetId(), runID, cli, parsed.prompt, sendReq)
 	})
 	summary := g.collectThreadSummary(ctx, child.GetId(), execErr)
+	g.recordThreadSubagentCompletion(parentSessionID, child, cli, parsed.prompt, summary, execErr, startedAtMs)
+	g.dispatchHook(context.WithoutCancel(ctx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
+		"childSessionId": child.GetId(),
+		"title":          summary.Title,
+		"cli":            cli,
+		"status":         summary.Status,
+		"error":          summary.Error,
+		"async":          false,
+	})
 	return jsonCoordinatorResult(summary)
 }
 
@@ -763,7 +861,17 @@ func (g *Gateway) launchAsyncThreadTurn(
 	requestedWaveID, requestedWakePolicy string,
 ) string {
 	g.setSessionRunStatus(child.GetId(), "running")
+	startedAtMs := time.Now().UTC().UnixMilli()
+	g.recordThreadSubagentStart(parentSessionID, child, cli, prompt, startedAtMs)
 	waveID := g.registerAsyncThreadInWave(projectID, parentSessionID, child.GetId(), requestedWaveID, requestedWakePolicy)
+	g.dispatchHook(g.baseCtx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
+		"childSessionId": child.GetId(),
+		"waveId":         waveID,
+		"title":          child.GetTitle(),
+		"cli":            cli,
+		"model":          child.GetModel(),
+		"async":          true,
+	})
 
 	g.asyncWG.Go(func() {
 		runCtx := g.baseCtx
@@ -772,6 +880,16 @@ func (g *Gateway) launchAsyncThreadTurn(
 		})
 		summary := g.collectThreadSummary(runCtx, child.GetId(), execErr)
 		summary.WaveID = waveID
+		g.recordThreadSubagentCompletion(parentSessionID, child, cli, prompt, summary, execErr, startedAtMs)
+		g.dispatchHook(context.WithoutCancel(runCtx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
+			"childSessionId": child.GetId(),
+			"waveId":         waveID,
+			"title":          summary.Title,
+			"cli":            cli,
+			"status":         summary.Status,
+			"error":          summary.Error,
+			"async":          true,
+		})
 		if runCtx.Err() == nil && parentSessionID != "" {
 			g.publishThreadCompletionNotice(parentSessionID, runID, cli, summary)
 		}
@@ -888,9 +1006,99 @@ func (g *Gateway) coordStopThread(projectID string, rawInput json.RawMessage) (p
 		g.cfg.Loop.StopSession(sess.GetId())
 	}
 	g.setSessionRunStatus(sess.GetId(), "stopped")
+	if parentID := strings.TrimSpace(sess.GetParentSessionId()); parentID != "" {
+		g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
+			Id:              sess.GetId(),
+			ParentSessionId: parentID,
+			ChildSessionId:  sess.GetId(),
+			Role:            fallbackStr(sess.GetTitle(), "thread"),
+			ToolId:          sess.GetToolId(),
+			Model:           sess.GetModel(),
+			Status:          clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED,
+			Summary:         "Stopped by coordinator",
+			Output:          g.scrubber.ScrubString(g.lastSessionOutput(sess.GetId())),
+			UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
+		})
+	}
 	return jsonCoordinatorResult(map[string]any{
 		"thread_id": sess.GetId(), "status": "stopped",
 	})
+}
+
+func (g *Gateway) recordThreadSubagentStart(
+	parentSessionID string,
+	child *clefpb.Session,
+	cli, prompt string,
+	startedAtMs int64,
+) {
+	if strings.TrimSpace(parentSessionID) == "" || child == nil {
+		return
+	}
+	scrubbedPrompt := g.scrubber.ScrubString(prompt)
+	g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
+		Id:              child.GetId(),
+		ParentSessionId: parentSessionID,
+		ChildSessionId:  child.GetId(),
+		Role:            fallbackStr(child.GetTitle(), "thread"),
+		ToolId:          fallbackStr(cli, child.GetToolId()),
+		Model:           child.GetModel(),
+		Status:          clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING,
+		Summary:         summarizePromptTitle(scrubbedPrompt),
+		Prompt:          scrubbedPrompt,
+		StartedAtUnixMs: startedAtMs,
+		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (g *Gateway) recordThreadSubagentCompletion(
+	parentSessionID string,
+	child *clefpb.Session,
+	cli, prompt string,
+	summary threadCompletionSummary,
+	execErr error,
+	startedAtMs int64,
+) {
+	if strings.TrimSpace(parentSessionID) == "" || child == nil {
+		return
+	}
+	status := mapThreadSubagentStatus(summary.Status, execErr)
+	durationMs := max(time.Now().UTC().UnixMilli()-startedAtMs, 1)
+	outputText := g.scrubber.ScrubString(fallbackStr(summary.OutputTail, summary.Error))
+	summaryText := g.scrubber.ScrubString(fallbackStr(summary.DiffSummary, fallbackStr(summary.Error, summarizePromptTitle(summary.OutputTail))))
+	g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
+		Id:              child.GetId(),
+		ParentSessionId: parentSessionID,
+		ChildSessionId:  child.GetId(),
+		Role:            fallbackStr(summary.Title, fallbackStr(child.GetTitle(), "thread")),
+		ToolId:          fallbackStr(cli, child.GetToolId()),
+		Model:           fallbackStr(summary.Model, child.GetModel()),
+		Status:          status,
+		Summary:         summaryText,
+		Prompt:          g.scrubber.ScrubString(prompt),
+		Output:          outputText,
+		StartedAtUnixMs: startedAtMs,
+		DurationMs:      durationMs,
+		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func mapThreadSubagentStatus(rawStatus string, execErr error) clefpb.SubagentStatus {
+	if errors.Is(execErr, context.Canceled) {
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
+	}
+	switch strings.ToLower(strings.TrimSpace(rawStatus)) {
+	case "stopped", "interrupted":
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
+	case "failed", "error":
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED
+	case "done", "completed":
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
+	default:
+		if execErr != nil {
+			return clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED
+		}
+		return clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
+	}
 }
 
 func (g *Gateway) authorizeCoordinatorMerge(
@@ -960,6 +1168,236 @@ func (g *Gateway) coordMergeThread(ctx context.Context, projectID, parentSession
 		"target_branch":  res.GetTargetBranch(),
 		"detail":         res.GetDetail(),
 		"conflict_files": res.GetConflictFiles(),
+	})
+}
+
+func (g *Gateway) executeProjectPTYCoordinatorTool(
+	ctx context.Context,
+	projectID, name string,
+	rawInput json.RawMessage,
+) (piruntime.ToolResult, bool, error) {
+	switch name {
+	case "project_pty_list":
+		res, err := g.coordProjectPTYList(projectID)
+		return res, true, err
+	case "project_pty_write_stdin":
+		res, err := g.coordProjectPTYWriteStdin(ctx, projectID, rawInput)
+		return res, true, err
+	default:
+		return piruntime.ToolResult{}, false, nil
+	}
+}
+
+func (g *Gateway) coordProjectPTYList(projectID string) (piruntime.ToolResult, error) {
+	type ptyView struct {
+		SessionID   string `json:"session_id"`
+		ProjectID   string `json:"project_id"`
+		Cwd         string `json:"cwd"`
+		Profile     string `json:"profile"`
+		Cols        uint16 `json:"cols"`
+		Rows        uint16 `json:"rows"`
+		Running     bool   `json:"running"`
+		CreatedAtMs int64  `json:"created_at_ms"`
+	}
+	view := g.PTYAgentView()
+	if view == nil {
+		return jsonCoordinatorResult(map[string]any{"sessions": []ptyView{}})
+	}
+	infos := view.List(projectID)
+	out := make([]ptyView, 0, len(infos))
+	for _, info := range infos {
+		out = append(out, ptyView{
+			SessionID:   info.SessionID,
+			ProjectID:   info.ProjectID,
+			Cwd:         info.Cwd,
+			Profile:     string(info.Profile),
+			Cols:        info.Cols,
+			Rows:        info.Rows,
+			Running:     info.Running,
+			CreatedAtMs: info.CreatedAtMs,
+		})
+	}
+	return jsonCoordinatorResult(map[string]any{"sessions": out})
+}
+
+func (g *Gateway) coordProjectPTYWriteStdin(
+	ctx context.Context,
+	projectID string,
+	rawInput json.RawMessage,
+) (piruntime.ToolResult, error) {
+	var in struct {
+		PTYSessionID string `json:"pty_session_id"`
+		Input        string `json:"input"`
+	}
+	if err := json.Unmarshal(rawInput, &in); err != nil {
+		return piruntime.ToolResult{}, fmt.Errorf("invalid pty write input: %w", err)
+	}
+	ptyID := strings.TrimSpace(in.PTYSessionID)
+	if ptyID == "" {
+		return piruntime.ToolResult{}, errors.New("pty_session_id is required")
+	}
+	view := g.PTYAgentView()
+	if view == nil {
+		return piruntime.ToolResult{}, errors.New("pty agent view unavailable")
+	}
+	if !hasProjectSandboxedPTY(view, projectID, ptyID) {
+		return piruntime.ToolResult{}, fmt.Errorf("sandboxed pty %q not found in project %q", ptyID, projectID)
+	}
+	if err := view.WriteContext(ctx, ptyID, []byte(in.Input)); err != nil {
+		return piruntime.ToolResult{}, err
+	}
+	return jsonCoordinatorResult(map[string]any{
+		"ok":             true,
+		"pty_session_id": ptyID,
+		"bytes_written":  len(in.Input),
+	})
+}
+
+func hasProjectSandboxedPTY(view *sandbox.AgentPTYView, projectID, ptySessionID string) bool {
+	for _, info := range view.List(projectID) {
+		if info.SessionID == ptySessionID && info.ProjectID == projectID {
+			return true
+		}
+	}
+	return false
+}
+
+type parsedToolRelayGrantInput struct {
+	targetURL         string
+	host              string
+	secretKeyRef      string
+	headerName        string
+	secretValuePrefix string
+	allowedMethods    []string
+	ttl               time.Duration
+}
+
+func parseToolRelayGrantInput(rawInput json.RawMessage) (parsedToolRelayGrantInput, error) {
+	var in struct {
+		TargetURL         string   `json:"target_url"`
+		SecretKeyRef      string   `json:"secret_key_ref"`
+		HeaderName        string   `json:"header_name"`
+		SecretValuePrefix string   `json:"secret_value_prefix"`
+		AllowedMethods    []string `json:"allowed_methods"`
+		TTLSeconds        int      `json:"ttl_seconds"`
+	}
+	if err := json.Unmarshal(rawInput, &in); err != nil {
+		return parsedToolRelayGrantInput{}, fmt.Errorf("invalid tool relay grant input: %w", err)
+	}
+	targetURL := strings.TrimSpace(in.TargetURL)
+	if err := sandbox.ValidatePublicURL(targetURL); err != nil {
+		return parsedToolRelayGrantInput{}, err
+	}
+	parsedURL, err := url.Parse(targetURL)
+	if err != nil {
+		return parsedToolRelayGrantInput{}, err
+	}
+	secretRef := strings.TrimSpace(in.SecretKeyRef)
+	if secretRef == "" {
+		return parsedToolRelayGrantInput{}, errors.New("secret_key_ref is required")
+	}
+	headerName := strings.TrimSpace(in.HeaderName)
+	if headerName == "" {
+		headerName = "Authorization"
+	}
+	ttl := time.Duration(in.TTLSeconds) * time.Second
+	if ttl > time.Hour {
+		ttl = time.Hour
+	}
+	return parsedToolRelayGrantInput{
+		targetURL:         targetURL,
+		host:              parsedURL.Hostname(),
+		secretKeyRef:      secretRef,
+		headerName:        headerName,
+		secretValuePrefix: in.SecretValuePrefix,
+		allowedMethods:    in.AllowedMethods,
+		ttl:               ttl,
+	}, nil
+}
+
+func (g *Gateway) authorizeToolRelayHost(ctx context.Context, projectID, sessionID, host, secretRef string) error {
+	policyProjectID := projectID
+	if policyProjectID == workspaceScopeProjectID {
+		policyProjectID = ""
+	}
+	if g.cfg.Policy != nil && g.cfg.Policy.IsDomainAllowed(host, policyProjectID) {
+		return nil
+	}
+	g.recordGuardianEvaluation(auth.GuardianActionInput{
+		SessionID:      sessionID,
+		ProjectID:      policyProjectID,
+		ActionKind:     "network_elevation",
+		TargetResource: host,
+		Transport:      peerTransportName(g.anyActivePeer()),
+	})
+	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
+		ApprovalId:              fmt.Sprintf("ap-relay-%d", time.Now().UTC().UnixNano()),
+		SessionId:               sessionID,
+		ProjectId:               policyProjectID,
+		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_DOMAIN_ACCESS,
+		RiskLevel:               clefpb.RiskLevel_RISK_LEVEL_CRITICAL,
+		TargetResource:          host,
+		ImpactScope:             fmt.Sprintf("ToolRelay secret-injected access to %s via %s", host, secretRef),
+		AllowRememberForProject: true,
+	})
+	if err != nil {
+		return fmt.Errorf("tool relay network elevation rejected: %w", err)
+	}
+	scope := reply.GetGrantScope()
+	if scope != clefpb.GrantScope_GRANT_SCOPE_ONCE && scope != clefpb.GrantScope_GRANT_SCOPE_PROJECT {
+		return errors.New("tool relay network elevation denied")
+	}
+	if scope == clefpb.GrantScope_GRANT_SCOPE_PROJECT && g.cfg.Policy != nil {
+		if _, allowErr := g.cfg.Policy.AllowDomain(sandbox.DomainRule{
+			Host:      host,
+			Scope:     sandbox.ScopeProject,
+			ProjectID: policyProjectID,
+		}); allowErr != nil {
+			slog.Debug("persist tool relay approved domain failed", "host", host, "err", allowErr)
+		}
+	}
+	return nil
+}
+
+func (g *Gateway) coordToolRelayRequestGrant(
+	ctx context.Context,
+	projectID, sessionID string,
+	rawInput json.RawMessage,
+) (piruntime.ToolResult, error) {
+	if g.relay == nil {
+		return piruntime.ToolResult{}, errors.New("tool relay unavailable")
+	}
+	parsed, err := parseToolRelayGrantInput(rawInput)
+	if err != nil {
+		return piruntime.ToolResult{}, err
+	}
+	val, exists := g.secrets.Get(parsed.secretKeyRef)
+	if !exists || val == "" {
+		return piruntime.ToolResult{}, fmt.Errorf("secret reference %q not found", parsed.secretKeyRef)
+	}
+	if err := g.authorizeToolRelayHost(ctx, projectID, sessionID, parsed.host, parsed.secretKeyRef); err != nil {
+		return piruntime.ToolResult{}, err
+	}
+	lease, err := g.relay.IssueGrant(sandbox.RelayGrantSpec{
+		SessionID:         sessionID,
+		TargetBaseURL:     parsed.targetURL,
+		AllowedMethods:    parsed.allowedMethods,
+		SecretHeaderName:  parsed.headerName,
+		SecretValuePrefix: parsed.secretValuePrefix,
+		SecretKeyRef:      parsed.secretKeyRef,
+		TTL:               parsed.ttl,
+	})
+	if err != nil {
+		return piruntime.ToolResult{}, err
+	}
+	g.refreshScrubberSecrets()
+	return jsonCoordinatorResult(map[string]any{
+		"relay_url":    lease.RelayURL,
+		"grant_id":     lease.GrantID,
+		"lease_header": lease.LeaseHeader,
+		"lease_token":  lease.LeaseSecret,
+		"header_name":  parsed.headerName,
+		"expires_at":   lease.ExpiresAt.UTC().Format(time.RFC3339),
 	})
 }
 

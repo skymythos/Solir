@@ -1,9 +1,11 @@
-import type { ConfigImportSourceName } from "@solir/protocol";
+import type { ConfigImportSourceName, ImProviderName } from "@solir/protocol";
 import type { ExtensibilityAppIntent } from "./extensibilityTypes";
 import {
   failExternalField as fail,
+  optBool,
   optStr,
   reqBool,
+  reqOneOf,
   reqStr,
   reqStrArray,
   type RawIntentObject as Obj,
@@ -12,7 +14,11 @@ import {
 const CONFIG_IMPORT_SOURCES: ReadonlySet<string> = new Set<ConfigImportSourceName>([
   "claude",
   "codex",
+  "antigravity",
+  "desktop",
 ]);
+
+const IM_PROVIDERS: readonly ImProviderName[] = ["feishu", "slack", "dingtalk"];
 
 export type ExtensibilityIntentKind = ExtensibilityAppIntent["kind"];
 
@@ -21,6 +27,11 @@ function optNum(o: Obj, field: string, kind: string): number | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
   return v;
+}
+
+function optStrArray(o: Obj, field: string, kind: string): readonly string[] | undefined {
+  if (o[field] === undefined) return undefined;
+  return reqStrArray(o, field, kind);
 }
 
 function optImportSources(
@@ -123,6 +134,14 @@ export const EXTERNAL_EXTENSIBILITY_PARSERS: Readonly<
     action: reqStr(o, "action", "plugins.action"),
     payloadJson: optStr(o, "payloadJson", "plugins.action"),
   }),
+  "plugins.runAction": (o) => ({
+    kind: "plugins.runAction",
+    pluginId: reqStr(o, "pluginId", "plugins.runAction"),
+    panelId: reqStr(o, "panelId", "plugins.runAction"),
+    action: reqStr(o, "action", "plugins.runAction"),
+    projectId: optStr(o, "projectId", "plugins.runAction"),
+    payloadJson: optStr(o, "payloadJson", "plugins.runAction"),
+  }),
   "configImport.preview": (o) => ({
     kind: "configImport.preview",
     sources: optImportSources(o, "sources", "configImport.preview"),
@@ -131,5 +150,51 @@ export const EXTERNAL_EXTENSIBILITY_PARSERS: Readonly<
     kind: "configImport.apply",
     candidateIds: reqStrArray(o, "candidateIds", "configImport.apply"),
     targetProjectId: optStr(o, "targetProjectId", "configImport.apply"),
+  }),
+  "sessionImport.preview": (o) => ({
+    kind: "sessionImport.preview",
+    sources: optStrArray(o, "sources", "sessionImport.preview"),
+  }),
+  "sessionImport.apply": (o) => ({
+    kind: "sessionImport.apply",
+    candidateIds: reqStrArray(o, "candidateIds", "sessionImport.apply"),
+    targetProjectId: optStr(o, "targetProjectId", "sessionImport.apply"),
+  }),
+  "im.channelsList": () => ({ kind: "im.channelsList" }),
+  "im.channelUpsert": (o) => ({
+    kind: "im.channelUpsert",
+    id: optStr(o, "id", "im.channelUpsert"),
+    provider: reqOneOf(o, "provider", IM_PROVIDERS),
+    displayName: reqStr(o, "displayName", "im.channelUpsert"),
+    appId: reqStr(o, "appId", "im.channelUpsert"),
+    defaultChatId: optStr(o, "defaultChatId", "im.channelUpsert"),
+    defaultProjectId: optStr(o, "defaultProjectId", "im.channelUpsert"),
+    locale: optStr(o, "locale", "im.channelUpsert"),
+    enabled: optBool(o, "enabled", "im.channelUpsert"),
+    allowNonRedlineApproval: optBool(o, "allowNonRedlineApproval", "im.channelUpsert"),
+    credentialKeyRef: optStr(o, "credentialKeyRef", "im.channelUpsert"),
+  }),
+  "im.channelToggle": (o) => ({
+    kind: "im.channelToggle",
+    id: reqStr(o, "id", "im.channelToggle"),
+    enabled: reqBool(o, "enabled", "im.channelToggle"),
+  }),
+  "im.channelDelete": (o) => ({
+    kind: "im.channelDelete",
+    id: reqStr(o, "id", "im.channelDelete"),
+  }),
+  "updater.check": (o) => ({
+    kind: "updater.check",
+    manifestJson: optStr(o, "manifestJson", "updater.check"),
+    channel: optStr(o, "channel", "updater.check"),
+  }),
+  "updater.stage": (o) => ({
+    kind: "updater.stage",
+    manifestJson: reqStr(o, "manifestJson", "updater.stage"),
+    bundlePath: reqStr(o, "bundlePath", "updater.stage"),
+    ed25519SigHex: optStr(o, "ed25519SigHex", "updater.stage"),
+    mlDsa87SigHex: optStr(o, "mlDsa87SigHex", "updater.stage"),
+    ed25519PubHex: optStr(o, "ed25519PubHex", "updater.stage"),
+    mlDsa87PubHex: optStr(o, "mlDsa87PubHex", "updater.stage"),
   }),
 };

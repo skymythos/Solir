@@ -72,6 +72,7 @@ func buildSandboxEnv(spec ExecSpec, profileHome, configDir, tmpDir string) []str
 	base["TMPDIR"] = tmpDir
 	base["TEMP"] = tmpDir
 	base["TMP"] = tmpDir
+	base["TMPPREFIX"] = filepath.Join(tmpDir, "zsh")
 	base["CLAUDE_CODE_TMPDIR"] = tmpDir
 	base["CLAUDE_TMPDIR"] = tmpDir
 	base["SOLIR_SANDBOX_ROOT"] = spec.Layout.Root

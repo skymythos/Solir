@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -9,7 +10,10 @@ import (
 )
 
 var (
-	ErrPTYWriteDenied = errors.New("agent pty stdin write denied by policy")
+	ErrPTYWriteDenied           = errors.New("agent pty stdin write denied by policy")
+	ErrPTYWriteNonSandboxed     = errors.New("non-sandboxed pty profile")
+	ErrPTYWriteNULBytes         = errors.New("nul byte in stdin payload")
+	ErrPTYWriteApprovalRequired = errors.New("interactive approval required for pty stdin write")
 
 	blockedPTYStdinPatterns = []struct {
 		name string
@@ -26,16 +30,17 @@ var (
 )
 
 type WriteStdinPolicyFunc func(session PtySessionInfo, data []byte) error
+type WriteStdinContextPolicyFunc func(ctx context.Context, session PtySessionInfo, data []byte) error
 
 func DefaultAgentWriteStdinPolicy(session PtySessionInfo, data []byte) error {
 	if session.Profile != PtyProfileSandboxed {
-		return fmt.Errorf("%w: non-sandboxed pty profile %q", ErrPTYWriteDenied, session.Profile)
+		return fmt.Errorf("%w: %w: %q", ErrPTYWriteDenied, ErrPTYWriteNonSandboxed, session.Profile)
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return fmt.Errorf("%w: %w", ErrPTYWriteDenied, ErrPTYWriteNULBytes)
 	}
 	if !session.SandboxAutoAllow {
 		return fmt.Errorf("%w: sandbox auto-allow disabled for session %s", ErrPTYWriteDenied, session.SessionID)
-	}
-	if bytes.IndexByte(data, 0) >= 0 {
-		return fmt.Errorf("%w: nul byte in stdin payload", ErrPTYWriteDenied)
 	}
 	normalized := normalizePTYStdinForCheck(string(data))
 	for _, pat := range blockedPTYStdinPatterns {

@@ -1,5 +1,6 @@
 import type { ParsedIntentRegistry } from "../intents";
 import type { BrowserAnnotationItem } from "../state/store";
+import { toggleBrowserTabDevTools } from "./browserDevToolsHelper";
 import {
   parseBrowserBridgeResponse,
   type BrowserSlotBridge,
@@ -9,6 +10,7 @@ import type { ControllerContext } from "./types";
 
 export type BrowserExtraHandlers = Pick<
   ParsedIntentRegistry,
+  | "browser.toggleDevTools"
   | "browser.setAnnotationMode"
   | "browser.updateAnnotationComment"
   | "browser.removeAnnotation"
@@ -217,6 +219,7 @@ export function buildBrowserExtraHandlers(
 
   return {
     ...buildAnnotationHandlers(ctx, getBridge, sendChatPrompt),
+    "browser.toggleDevTools": (intent) => toggleBrowserTabDevTools(ctx, getBridge, intent.tabId),
     "browser.setCookieDialogOpen": async (intent) => {
       ctx.store.setState({ browserCookieDialogOpen: intent.open });
       if (intent.open) await listProfiles();

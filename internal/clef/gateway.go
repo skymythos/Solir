@@ -25,6 +25,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
+	"github.com/SkyMythos-ai/skybot/internal/im"
 	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
@@ -79,6 +80,8 @@ type GatewayConfig struct {
 	Runs                *supervisor.RunCoordinator
 	PersistHostSecrets  func(set map[string]string, deleteKeys []string)
 	ConnectorHTTPClient *http.Client
+	IMHTTPClient        *http.Client
+	IMWSDialConfig      *im.WSDialConfig
 }
 
 type sessionRunPreference struct {
@@ -103,6 +106,7 @@ type Gateway struct {
 	pluginMgr     *plugins.RuntimeManager
 	bridgeIndex   *bridgeindex.Store
 	sshManager    *remote.Manager
+	imManager     *im.Manager
 	scrubber      *SecretScrubber
 	secrets       *RuntimeSecretStore
 	idem          *IdempotencyStore
@@ -114,6 +118,7 @@ type Gateway struct {
 	localePrefSeq        int64
 	projectsMeta         map[string]*clefpb.Project
 	sessionsMeta         map[string]*clefpb.Session
+	sessionCheckpoints   map[string][]persistedCheckpoint
 	workspaceTabs        []*clefpb.WorkspaceTab
 	activeWorkspaceTabID string
 	workspaceLayoutMode  string
@@ -123,6 +128,7 @@ type Gateway struct {
 	approvals            map[string]*clefpb.ApprovalRecord
 	maasProviders        map[string]*maas.MaasProvider
 	maasRouting          map[string]maas.CLIRoutingConfig
+	persistedIMChannels  []im.ChannelConfig
 	peersMu              sync.RWMutex
 	peers                map[*peerConn]struct{}
 	reqSeq               atomic.Int64
@@ -162,10 +168,17 @@ type Gateway struct {
 	maxThreadsPerWave int
 	asyncWG           sync.WaitGroup
 
+	schedMu              sync.Mutex
+	schedStarted         bool
+	schedTickInterval    time.Duration
+	schedArchiveInterval time.Duration
+	schedNow             func() time.Time
+	schedFiredMinute     map[string]time.Time
+	lastArchiveAt        time.Time
+
 	toolExecHook func(ctx context.Context, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error)
 }
 
-// NewGateway constructs a ClefGateway with embedded NetworkProxy and all domain handlers.
 func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 	if cfg.Driver == nil {
 		cfg.Driver = sandbox.NewDefaultDriver()
@@ -176,6 +189,7 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	g := &Gateway{
 		cfg:                  cfg,
+		orch:                 NewOrchestrationStore(),
 		scrubber:             NewSecretScrubber(),
 		secrets:              NewRuntimeSecretStore(),
 		idem:                 NewIdempotencyStore(512),
@@ -184,6 +198,7 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		locale:               "en-US",
 		projectsMeta:         make(map[string]*clefpb.Project),
 		sessionsMeta:         make(map[string]*clefpb.Session),
+		sessionCheckpoints:   make(map[string][]persistedCheckpoint),
 		workspaceLayoutMode:  "chat",
 		profiles:             defaultAgentProfiles(),
 		automations:          make(map[string]*clefpb.Automation),
@@ -209,12 +224,23 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		sessionByRemoteConv:  make(map[string]string),
 		remoteSubs:           make(map[string]string),
 		remoteCursorByConv:   make(map[string]uint64),
+		schedFiredMinute:     make(map[string]time.Time),
 	}
+	g.initConnectorManager()
+	g.loadPersistedState()
+	if err := g.initRuntimeSubsystems(); err != nil {
+		return nil, err
+	}
+	g.registerAllHandlers()
+	return g, nil
+}
+
+func (g *Gateway) initConnectorManager() {
 	g.connector = connector.NewManager(connector.Config{
-		UserHome:    cfg.UserHome,
-		SandboxRoot: sandbox.DefaultSandboxRoot(cfg.UserHome),
-		Driver:      cfg.Driver,
-		HTTPClient:  cfg.ConnectorHTTPClient,
+		UserHome:    g.cfg.UserHome,
+		SandboxRoot: sandbox.DefaultSandboxRoot(g.cfg.UserHome),
+		Driver:      g.cfg.Driver,
+		HTTPClient:  g.cfg.ConnectorHTTPClient,
 		GetSecret:   g.secrets.Get,
 		PersistSecrets: func(set map[string]string, del []string) {
 			g.PersistHostSecrets(set, del)
@@ -230,39 +256,39 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 			g.handleIncomingRemoteEvent(clusterID, ev)
 		},
 	})
-	g.loadPersistedState()
+}
+
+func (g *Gateway) initRuntimeSubsystems() error {
 	if err := g.initStageASubsystems(); err != nil {
-		return nil, err
+		return err
 	}
 	if err := g.initStageCSubsystems(); err != nil {
 		g.closeStageASubsystems()
-		return nil, err
+		return err
 	}
 	if err := g.initStageDSubsystems(); err != nil {
 		g.closeStageASubsystems()
-		return nil, err
+		return err
 	}
-	proxy, err := sandbox.StartNetworkProxy(cfg.Policy, g.handleDomainElevation)
+	proxy, err := sandbox.StartNetworkProxy(g.cfg.Policy, g.handleDomainElevation)
 	if err != nil {
 		g.closeStageASubsystems()
-		return nil, err
+		return err
 	}
 	g.proxy = proxy
 	g.pty = sandbox.NewPTYManager(sandbox.PTYManagerConfig{
-		Driver:           cfg.Driver,
-		Policy:           cfg.Policy,
-		UserHome:         cfg.UserHome,
-		ProxyURL:         g.ProxyURL,
-		ScrubBytes:       g.scrubber.ScrubBytes,
-		SecretValues:     g.scrubber.SnapshotSecrets,
-		OnOutput:         g.handlePTYOutput,
-		WriteStdinPolicy: g.evaluateAgentPTYWriteStdin,
+		Driver:                  g.cfg.Driver,
+		Policy:                  g.cfg.Policy,
+		UserHome:                g.cfg.UserHome,
+		ProxyURL:                g.ProxyURL,
+		ScrubBytes:              g.scrubber.ScrubBytes,
+		SecretValues:            g.scrubber.SnapshotSecrets,
+		OnOutput:                g.handlePTYOutput,
+		WriteStdinContextPolicy: g.evaluateAgentPTYWriteStdin,
 	})
-	g.registerAllHandlers()
-	return g, nil
+	return nil
 }
 
-// Close shuts down the coordinator bridge, ComputerUse proxy, SessionLoop, async waiters, and NetworkProxy cleanly.
 func (g *Gateway) Close() error {
 	if g.connector != nil {
 		if err := g.connector.Close(); err != nil {
@@ -273,6 +299,24 @@ func (g *Gateway) Close() error {
 		g.baseCancel()
 	}
 	g.closeCoordinatorBridge()
+	g.closeManagedResources()
+	g.closeStageASubsystems()
+	g.asyncWG.Wait()
+	var firstErr error
+	if g.proxy != nil {
+		if err := g.proxy.Close(); err != nil {
+			firstErr = err
+		}
+	}
+	if g.cfg.Sessions != nil {
+		if err := g.cfg.Sessions.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func (g *Gateway) closeManagedResources() {
 	if g.pty != nil {
 		if err := g.pty.Close(); err != nil {
 			slog.Debug("pty close error", "err", err)
@@ -292,12 +336,11 @@ func (g *Gateway) Close() error {
 		}
 	}
 	g.closeStageCSubsystems()
-	g.closeStageASubsystems()
-	g.asyncWG.Wait()
-	if g.proxy != nil {
-		return g.proxy.Close()
+	if g.imManager != nil {
+		if err := g.imManager.Close(); err != nil {
+			slog.Debug("im manager close error", "err", err)
+		}
 	}
-	return nil
 }
 
 // ApplyHostComputerUse updates the host-owned embedded cua-driver socket descriptor
@@ -332,6 +375,9 @@ func (g *Gateway) ApplyHostSecrets(set map[string]string, del []string) {
 	if g.pluginMgr != nil {
 		g.pluginMgr.OnSecretsUpdated()
 	}
+	if g.imManager != nil {
+		g.imManager.Reconcile()
+	}
 }
 
 func (g *Gateway) SetPersistHostSecrets(fn func(set map[string]string, deleteKeys []string)) {
@@ -348,6 +394,9 @@ func (g *Gateway) PersistHostSecrets(set map[string]string, del []string) {
 	}
 	if g.pluginMgr != nil {
 		g.pluginMgr.OnSecretsUpdated()
+	}
+	if g.imManager != nil {
+		g.imManager.Reconcile()
 	}
 	g.persistMu.RLock()
 	fn := g.persistHostSecrets
@@ -534,13 +583,40 @@ func (g *Gateway) handleClientRPC(ctx context.Context, conn *peerConn, req *clef
 	})
 }
 
-// RequestApproval issues a reverse kernel->client APPROVAL_REQUEST RPC, verifies the hardware Ed25519
-// signature + single-use nonce, and returns the verified ApprovalReply and daemon Ed25519 stamp (INV-09).
+func (g *Gateway) checkApprovalPermissionHook(ctx context.Context, req *clefpb.ApprovalRequest) error {
+	if hasPermissionHookDispatched(ctx) || req == nil {
+		return nil
+	}
+	matchTarget := fallbackStr(req.GetTargetResource(), req.GetKind().String())
+	blocked, reason := g.dispatchHook(
+		ctx,
+		req.GetProjectId(),
+		req.GetSessionId(),
+		clefpb.HookEventKind_HOOK_EVENT_KIND_PERMISSION_REQUEST,
+		matchTarget,
+		map[string]any{
+			"approvalId":     req.GetApprovalId(),
+			"runId":          req.GetRunId(),
+			"kind":           req.GetKind().String(),
+			"riskLevel":      req.GetRiskLevel().String(),
+			"targetResource": req.GetTargetResource(),
+			"impactScope":    req.GetImpactScope(),
+		},
+	)
+	if blocked {
+		return fmt.Errorf("approval rejected: %s", reason)
+	}
+	return nil
+}
+
 func (g *Gateway) RequestApproval(
 	ctx context.Context,
 	conn *peerConn,
 	req *clefpb.ApprovalRequest,
 ) (*clefpb.ApprovalReply, string, error) {
+	if err := g.checkApprovalPermissionHook(ctx, req); err != nil {
+		return nil, "", err
+	}
 	if conn == nil {
 		conn = g.anyActivePeer()
 	}
@@ -561,20 +637,8 @@ func (g *Gateway) RequestApproval(
 		req.ChallengeHash = hex.EncodeToString(sum[:])
 	}
 
-	g.recordApproval(&clefpb.ApprovalRecord{
-		ApprovalId:  req.GetApprovalId(),
-		RunId:       req.GetRunId(),
-		SessionId:   req.GetSessionId(),
-		ProjectId:   req.GetProjectId(),
-		Kind:        req.GetKind(),
-		RiskLevel:   req.GetRiskLevel(),
-		Title:       req.GetTargetResource(),
-		Action:      req.GetTargetResource(),
-		ImpactScope: req.GetImpactScope(),
-		Channel:     conn.peer.Transport,
-		Status:      clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING,
-		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
-	})
+	g.recordApproval(buildApprovalRecord(req, conn.peer.Transport, clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING, clefpb.GrantScope_GRANT_SCOPE_UNSPECIFIED, ""))
+	g.notifyIMApprovalAsync(req)
 
 	replyBytes, err := g.callClient(ctx, conn, clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST, req)
 	if err != nil {
@@ -584,23 +648,36 @@ func (g *Gateway) RequestApproval(
 	if err := proto.Unmarshal(replyBytes, &reply); err != nil {
 		return nil, "", fmt.Errorf("invalid approval reply: %w", err)
 	}
-	scopeStr := grantScopeName(reply.GetGrantScope())
 	stamp, err := g.cfg.Trust.VerifyAndStampApproval(
 		reply.GetPublicKeyHex(),
 		req.GetChallengeHash(),
 		req.GetNonce(),
-		scopeStr,
+		grantScopeName(reply.GetGrantScope()),
 		reply.GetSignatureHex(),
 	)
 	if err != nil {
 		return nil, "", fmt.Errorf("INV-09 approval verification rejected: %w", err)
 	}
+	status := approvalStatusForGrant(reply.GetGrantScope())
+	g.recordApproval(buildApprovalRecord(req, conn.peer.Transport, status, reply.GetGrantScope(), stamp))
+	return &reply, stamp, nil
+}
 
-	status := clefpb.ApprovalStatus_APPROVAL_STATUS_REJECTED
-	if reply.GetGrantScope() != clefpb.GrantScope_GRANT_SCOPE_DENY && reply.GetGrantScope() != clefpb.GrantScope_GRANT_SCOPE_UNSPECIFIED {
-		status = clefpb.ApprovalStatus_APPROVAL_STATUS_APPROVED
+func approvalStatusForGrant(scope clefpb.GrantScope) clefpb.ApprovalStatus {
+	if scope != clefpb.GrantScope_GRANT_SCOPE_DENY && scope != clefpb.GrantScope_GRANT_SCOPE_UNSPECIFIED {
+		return clefpb.ApprovalStatus_APPROVAL_STATUS_APPROVED
 	}
-	g.recordApproval(&clefpb.ApprovalRecord{
+	return clefpb.ApprovalStatus_APPROVAL_STATUS_REJECTED
+}
+
+func buildApprovalRecord(
+	req *clefpb.ApprovalRequest,
+	channel string,
+	status clefpb.ApprovalStatus,
+	grantScope clefpb.GrantScope,
+	stamp string,
+) *clefpb.ApprovalRecord {
+	return &clefpb.ApprovalRecord{
 		ApprovalId:     req.GetApprovalId(),
 		RunId:          req.GetRunId(),
 		SessionId:      req.GetSessionId(),
@@ -610,13 +687,34 @@ func (g *Gateway) RequestApproval(
 		Title:          req.GetTargetResource(),
 		Action:         req.GetTargetResource(),
 		ImpactScope:    req.GetImpactScope(),
-		Channel:        conn.peer.Transport,
+		Channel:        channel,
 		Status:         status,
-		GrantScope:     reply.GetGrantScope(),
+		GrantScope:     grantScope,
 		ServerStampHex: stamp,
 		CreatedAt:      time.Now().UTC().Format(time.RFC3339),
-	})
-	return &reply, stamp, nil
+	}
+}
+
+func (g *Gateway) RequestUserInput(
+	ctx context.Context,
+	conn *peerConn,
+	req *clefpb.UserInputRequest,
+) (*clefpb.UserInputReply, error) {
+	if conn == nil {
+		conn = g.anyActivePeer()
+	}
+	if conn == nil {
+		return nil, errors.New("no active client connected to answer user input request")
+	}
+	replyBytes, err := g.callClient(ctx, conn, clefpb.ClefOp_CLEF_OP_USER_INPUT_REQUEST, req)
+	if err != nil {
+		return nil, err
+	}
+	var reply clefpb.UserInputReply
+	if err := proto.Unmarshal(replyBytes, &reply); err != nil {
+		return nil, fmt.Errorf("invalid user input reply: %w", err)
+	}
+	return &reply, nil
 }
 
 func (g *Gateway) callClient(ctx context.Context, conn *peerConn, op clefpb.ClefOp, reqMsg proto.Message) ([]byte, error) {
@@ -666,6 +764,12 @@ func (g *Gateway) deliverReverseRPCResponse(conn *peerConn, res *clefpb.RpcRespo
 }
 
 func (g *Gateway) handleDomainElevation(ctx context.Context, host, projectID string) (sandbox.GrantScope, error) {
+	g.recordGuardianEvaluation(auth.GuardianActionInput{
+		ProjectID:      projectID,
+		ActionKind:     "network_elevation",
+		TargetResource: host,
+		Transport:      peerTransportName(g.anyActivePeer()),
+	})
 	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
 		ApprovalId:              fmt.Sprintf("ap-dom-%d", time.Now().UnixNano()),
 		ProjectId:               projectID,
@@ -777,6 +881,9 @@ func (g *Gateway) syncCursor(conn *peerConn, cursor *clefpb.SyncCursor) {
 		Seq:     g.cfg.Bus.LatestTopicSeq(int32(topic)),
 		Payload: raw,
 	})
+	if topic == clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION {
+		g.replayPersistedSubagentsToConn(conn)
+	}
 }
 
 func (g *Gateway) sendReplayComplete(conn *peerConn, topic clefpb.SyncTopic, epoch, lastSeq int64, count int) {

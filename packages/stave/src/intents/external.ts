@@ -1,5 +1,3 @@
-// L0 External Bridge Intent Parser — validates untrusted `unknown` JSON payloads from
-// native hosts (`window.solirDispatchIntent`) into strongly typed `AppIntent` values.
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type {
   GrantScopeName,
@@ -221,6 +219,7 @@ const CORE_EXTERNAL_PARSERS: Readonly<
   "workspace.openInHost": (o) => ({
     kind: "workspace.openInHost",
     path: reqStr(o, "path", "workspace.openInHost"),
+    app: optStr(o, "app", "workspace.openInHost"),
   }),
   "ui.copyText": (o) => ({
     kind: "ui.copyText",

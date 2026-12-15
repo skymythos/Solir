@@ -1,4 +1,7 @@
 import type {
+  CollaborationModeName,
+  ConversationDetailMode,
+  FollowUpQueueMode,
   QueueMutationKindName,
   TrustEntryKindName,
   TurnForkWorktreeMode,
@@ -35,6 +38,21 @@ const TRUST_ENTRY_KINDS: readonly TrustEntryKindName[] = [
   "lifecycle_hook",
   "plugin_manifest",
 ];
+
+const COLLABORATION_MODES: readonly CollaborationModeName[] = ["default", "plan"];
+const DETAIL_MODES: readonly ConversationDetailMode[] = ["STEPS_COMMANDS", "STEPS_PROSE"];
+const FOLLOW_UP_MODES: readonly FollowUpQueueMode[] = ["steer", "queue"];
+
+function parseAnswersRecord(raw: unknown): Readonly<Record<string, readonly string[]>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, readonly string[]> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(v)) {
+      out[k] = v.filter((item): item is string => typeof item === "string");
+    }
+  }
+  return out;
+}
 
 export type OrchestrationIntentKind = OrchestrationAppIntent["kind"];
 
@@ -96,6 +114,11 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
     upToSeq: optNum(o, "upToSeq", "session.forkAtTurn"),
     worktreeMode: optOneOf(o, "worktreeMode", FORK_WORKTREE_MODES),
   }),
+  "session.search": (o) => ({
+    kind: "session.search",
+    query: reqStr(o, "query", "session.search"),
+    limit: optNum(o, "limit", "session.search"),
+  }),
   "orchestration.dagRefresh": (o) => ({
     kind: "orchestration.dagRefresh",
     projectId: reqStr(o, "projectId", "orchestration.dagRefresh"),
@@ -110,6 +133,14 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
     dependsOn: optStrArray(o, "dependsOn", "orchestration.dagDispatch"),
     gateId: optStr(o, "gateId", "orchestration.dagDispatch"),
     allowStaleBase: optBool(o, "allowStaleBase", "orchestration.dagDispatch"),
+    useWorktree: optBool(o, "useWorktree", "orchestration.dagDispatch"),
+  }),
+  "orchestration.gateCreate": (o) => ({
+    kind: "orchestration.gateCreate",
+    projectId: reqStr(o, "projectId", "orchestration.gateCreate"),
+    gateId: optStr(o, "gateId", "orchestration.gateCreate"),
+    title: reqStr(o, "title", "orchestration.gateCreate"),
+    prompt: optStr(o, "prompt", "orchestration.gateCreate"),
   }),
   "orchestration.gateResolve": (o) => ({
     kind: "orchestration.gateResolve",
@@ -179,5 +210,32 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
   "attention.ackSession": (o) => ({
     kind: "attention.ackSession",
     sessionId: reqStr(o, "sessionId", "attention.ackSession"),
+  }),
+  "portal.respondUserInput": (o) => ({
+    kind: "portal.respondUserInput",
+    sessionId: reqStr(o, "sessionId", "portal.respondUserInput"),
+    requestId: reqStr(o, "requestId", "portal.respondUserInput"),
+    dismissed: reqBool(o, "dismissed", "portal.respondUserInput"),
+    answers: parseAnswersRecord(o.answers),
+  }),
+  "portal.dismissPlanCta": (o) => ({
+    kind: "portal.dismissPlanCta",
+    blockId: reqStr(o, "blockId", "portal.dismissPlanCta"),
+  }),
+  "composer.setCollaborationMode": (o) => ({
+    kind: "composer.setCollaborationMode",
+    mode: reqOneOf(o, "mode", COLLABORATION_MODES),
+  }),
+  "session.compact": (o) => ({
+    kind: "session.compact",
+    sessionId: reqStr(o, "sessionId", "session.compact"),
+  }),
+  "ui.setConversationDetailMode": (o) => ({
+    kind: "ui.setConversationDetailMode",
+    mode: reqOneOf(o, "mode", DETAIL_MODES),
+  }),
+  "ui.setFollowUpQueueMode": (o) => ({
+    kind: "ui.setFollowUpQueueMode",
+    mode: reqOneOf(o, "mode", FOLLOW_UP_MODES),
   }),
 };

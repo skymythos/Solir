@@ -2,7 +2,6 @@ import type {
   BrowserAnnotationPin,
   BrowserAnnotationRect,
   BrowserBounds,
-  BrowserBridgeRequest,
   BrowserBridgeResponse,
   BrowserNavigationActor,
   BrowserTabMode,
@@ -23,7 +22,11 @@ export interface BrowserAnnotationPickEvent {
 export interface BrowserGuestEvents {
   readonly onWillNavigate: (url: string, preventDefault: () => void) => void;
   readonly onDidNavigate: (url: string, canGoBack: boolean, canGoForward: boolean) => void;
-  readonly onLoadingChanged: (isLoading: boolean) => void;
+  readonly onLoadingChanged: (
+    isLoading: boolean,
+    canGoBack?: boolean,
+    canGoForward?: boolean
+  ) => void;
   readonly onTitleUpdated: (title: string) => void;
   readonly onAnnotationPicked?: (pick: BrowserAnnotationPickEvent) => void;
 }
@@ -34,12 +37,18 @@ export interface BrowserGuestHandle {
   goBack(): void;
   goForward(): void;
   reload(): void;
+  canGoBack?(): boolean;
+  canGoForward?(): boolean;
   setBounds(bounds: BrowserBounds): void;
   attach(): void;
   detach(): void;
   captureSnapshot?(): Promise<string | null>;
   setAnnotationMode?(enabled: boolean): Promise<void>;
   syncAnnotationPins?(pins: readonly BrowserAnnotationPin[]): Promise<void>;
+  toggleDevTools?(): void;
+  closeDevTools?(): void;
+  showAgentCursorOverlay?(statusText: string): Promise<void>;
+  hideAgentCursorOverlay?(): Promise<void>;
   destroy(clearStorage: boolean): Promise<void>;
 }
 
@@ -53,6 +62,8 @@ export interface BrowserTabRecord {
   readonly partition: string;
   lastUrl: string;
   title: string;
+  canGoBack: boolean;
+  canGoForward: boolean;
   lastUsedSeq: number;
   agentActive: boolean;
   allowedHosts: readonly string[];
@@ -62,6 +73,16 @@ export interface BrowserTabRecord {
 function resolveActorForRecord(record: BrowserTabRecord): BrowserNavigationActor {
   if (record.agentActive) return "agent";
   return "user";
+}
+
+function resolveHistoryFlag(
+  direct: boolean | undefined,
+  liveQuery: boolean | undefined,
+  cached: boolean
+): boolean {
+  if (typeof direct === "boolean") return direct;
+  if (typeof liveQuery === "boolean") return liveQuery;
+  return cached;
 }
 
 export function createBrowserGuestCallbacks(
@@ -85,6 +106,8 @@ export function createBrowserGuestCallbacks(
     },
     onDidNavigate(url, canGoBack, canGoForward) {
       record.lastUrl = url;
+      record.canGoBack = canGoBack;
+      record.canGoForward = canGoForward;
       emitEvent({
         type: "navigation",
         tabId: record.tabId,
@@ -94,13 +117,25 @@ export function createBrowserGuestCallbacks(
         isLoading: false,
       });
     },
-    onLoadingChanged(isLoading) {
+    onLoadingChanged(isLoading, canGoBack, canGoForward) {
+      const nextCanGoBack = resolveHistoryFlag(
+        canGoBack,
+        record.guest?.canGoBack?.(),
+        record.canGoBack
+      );
+      const nextCanGoForward = resolveHistoryFlag(
+        canGoForward,
+        record.guest?.canGoForward?.(),
+        record.canGoForward
+      );
+      record.canGoBack = nextCanGoBack;
+      record.canGoForward = nextCanGoForward;
       emitEvent({
         type: "navigation",
         tabId: record.tabId,
         url: record.lastUrl,
-        canGoBack: false,
-        canGoForward: false,
+        canGoBack: nextCanGoBack,
+        canGoForward: nextCanGoForward,
         isLoading,
       });
     },
@@ -150,6 +185,7 @@ export interface CreateTabRecordInput {
   readonly partition: string;
   readonly normalizedUrl: string;
   readonly seq: number;
+  readonly agentActive?: boolean;
   readonly allowedHosts: readonly string[];
 }
 
@@ -160,8 +196,10 @@ export function createTabRecord(input: CreateTabRecordInput): BrowserTabRecord {
     partition: input.partition,
     lastUrl: input.normalizedUrl,
     title: input.normalizedUrl,
+    canGoBack: false,
+    canGoForward: false,
     lastUsedSeq: input.seq,
-    agentActive: false,
+    agentActive: input.agentActive === true,
     allowedHosts: input.allowedHosts,
     guest: null,
   };
@@ -188,40 +226,4 @@ export function buildBrowserTabListResponse(
     partition: tab.partition,
   }));
   return { ok: true, tabs: summaries, activeTabId };
-}
-
-export type BrowserSimpleGuestOp = Extract<
-  BrowserBridgeRequest,
-  { readonly op: "goBack" | "goForward" | "reload" | "setAnnotationMode" | "syncAnnotationPins" }
->;
-
-async function dispatchAnnotationOp(
-  guest: BrowserGuestHandle | null | undefined,
-  req: Extract<BrowserSimpleGuestOp, { readonly op: "setAnnotationMode" | "syncAnnotationPins" }>
-): Promise<BrowserBridgeResponse> {
-  if (!guest) return { ok: true };
-  if (req.op === "setAnnotationMode" && guest.setAnnotationMode) {
-    await guest.setAnnotationMode(req.enabled);
-  }
-  if (req.op === "syncAnnotationPins" && guest.syncAnnotationPins) {
-    await guest.syncAnnotationPins(req.pins);
-  }
-  return { ok: true };
-}
-
-export async function dispatchSimpleGuestOp(
-  tabs: ReadonlyMap<string, BrowserTabRecord>,
-  req: BrowserSimpleGuestOp
-): Promise<BrowserBridgeResponse> {
-  const record = tabs.get(req.tabId);
-  if (req.op === "setAnnotationMode" || req.op === "syncAnnotationPins") {
-    return dispatchAnnotationOp(record?.guest, req);
-  }
-  if (!record || record.guest === null) {
-    return { ok: false, error: `No active browser guest for tab: ${req.tabId}` };
-  }
-  if (req.op === "goBack") record.guest.goBack();
-  if (req.op === "goForward") record.guest.goForward();
-  if (req.op === "reload") record.guest.reload();
-  return { ok: true };
 }

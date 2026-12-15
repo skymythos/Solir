@@ -1,17 +1,21 @@
-import type { ReactNode } from "react";
-import type { StreamBlock, StreamBlockKind, TurnForkWorktreeMode } from "@solir/protocol";
+import { useState, type ReactNode } from "react";
+import type {
+  ConversationDetailMode,
+  StreamBlock,
+  StreamBlockKind,
+  TurnForkWorktreeMode,
+} from "@solir/protocol";
 import type { StaveState } from "@solir/stave";
-import { Brain, ChevronDown, ChevronRight, FileDiff, Info, PackageCheck } from "lucide-react";
+import { Info, PackageCheck } from "lucide-react";
 import { useI18n } from "../i18n";
 import { buildQuoteExcerpt } from "../lib/quoteFormatting";
 import { useBlock, useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
 import { A2uiSurfaceBlock } from "./a2ui/A2uiSurfaceBlock";
-import {
-  ApprovalBlockCard,
-  AssistantMessageBlock,
-  ToolCallStepBlock,
-  type TranslateFn,
-} from "./StreamBlockCards";
+import { RevertCheckpointDialog } from "./dialogs/RevertCheckpointDialog";
+import { FileChangeDiffCard } from "./FileChangeDiffCard";
+import { ApprovalBlockCard, AssistantMessageBlock, type TranslateFn } from "./StreamBlockCards";
+import { TerminalToolCard } from "./TerminalToolCard";
+import { ThinkingCard } from "./ThinkingCard";
 import { InlineTextWithThreads } from "./ThreadShortcutButton";
 import { UserMessageBubble } from "./UserMessageBubble";
 import { setProjectOverviewSection } from "./workspace/projectViewMode";
@@ -38,12 +42,14 @@ function resolveForkUpToSeq(state: StaveState, block: StreamBlock): number {
 
 type BlockRenderArgs = {
   block: StreamBlock;
+  detailMode: ConversationDetailMode;
   t: TranslateFn;
-  onToggleCollapse: () => void;
   onOpenApproval: (approvalId: string) => void;
   onQuote: () => void;
+  onEdit: () => void;
   onOpenSideChat: () => void;
   onFork: (mode: TurnForkWorktreeMode) => void;
+  onRevert?: () => void;
 };
 
 function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
@@ -83,10 +89,51 @@ function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly
   );
 }
 
+function NoticeBlockCard({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
+  if (block.meta?.toolKind === "compaction") {
+    return (
+      <div
+        data-testid={`solir-compaction-divider-${block.id}`}
+        className="flex w-full items-center gap-3 py-1 text-[11.5px] text-muted-foreground"
+      >
+        <span className="h-px flex-1 bg-border/75" aria-hidden="true" />
+        <span className="shrink-0 font-medium">{block.title ?? t("stream.compactedTitle")}</span>
+        <span className="h-px flex-1 bg-border/75" aria-hidden="true" />
+      </div>
+    );
+  }
+  if (block.meta?.isError) {
+    return (
+      <div className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-destructive/35 border-l-4 border-l-destructive bg-destructive/8 px-3.5 py-2.5 text-xs">
+        <div className="font-semibold text-destructive">{t("stream.errorTitle")}</div>
+        <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/90">
+          <InlineTextWithThreads text={block.content} />
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="flex w-full min-w-0 max-w-full items-start gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
+      <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+      <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <InlineTextWithThreads text={block.content} />
+      </span>
+    </div>
+  );
+}
+
 const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactNode> = {
-  text: ({ block, t, onQuote, onOpenSideChat, onFork }) => {
+  text: ({ block, t, onQuote, onEdit, onOpenSideChat, onFork, onRevert }) => {
     if (block.role === "user") {
-      return <UserMessageBubble block={block} t={t} onQuote={onQuote} />;
+      return (
+        <UserMessageBubble
+          block={block}
+          t={t}
+          onQuote={onQuote}
+          onEdit={onEdit}
+          onRevert={onRevert}
+        />
+      );
     }
     return (
       <AssistantMessageBlock
@@ -95,53 +142,16 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
         onQuote={onQuote}
         onOpenSideChat={onOpenSideChat}
         onFork={onFork}
+        onRevert={onRevert}
       />
     );
   },
 
-  thinking: ({ block, t, onToggleCollapse }) => (
-    <div className="w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-secondary/45 px-3 py-2">
-      <button
-        type="button"
-        onClick={onToggleCollapse}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <Brain className="size-3.5 text-primary" />
-          <span>{block.title ?? t("stream.reasoning")}</span>
-        </span>
-        {Boolean(block.collapsed) && <ChevronRight className="size-3.5" />}
-        {!block.collapsed && <ChevronDown className="size-3.5" />}
-      </button>
-      {!block.collapsed && (
-        <p className="mt-2 border-t border-border pt-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-muted-foreground">
-          {block.content}
-        </p>
-      )}
-    </div>
-  ),
+  thinking: ({ block }) => <ThinkingCard block={block} />,
 
-  tool_call: ({ block, t, onToggleCollapse }) => (
-    <ToolCallStepBlock block={block} t={t} onToggleCollapse={onToggleCollapse} />
-  ),
+  tool_call: ({ block, detailMode }) => <TerminalToolCard block={block} detailMode={detailMode} />,
 
-  diff: ({ block }) => (
-    <div className="w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex items-center justify-between border-b border-border bg-secondary/60 px-3 py-1.5 text-xs">
-        <span className="inline-flex items-center gap-1.5 font-mono text-foreground">
-          <FileDiff className="size-3.5 text-primary" />
-          {block.meta?.filePath ?? block.title ?? "diff"}
-        </span>
-        <span className="font-mono text-[11px]">
-          <span className="text-[var(--ok)]">+{block.meta?.added ?? 0}</span>{" "}
-          <span className="text-destructive">-{block.meta?.deleted ?? 0}</span>
-        </span>
-      </div>
-      <pre className="solir-thin-scroll overflow-x-auto p-3 font-mono text-[11.5px] leading-relaxed text-foreground">
-        {block.content}
-      </pre>
-    </div>
-  ),
+  diff: ({ block, detailMode }) => <FileChangeDiffCard block={block} detailMode={detailMode} />,
 
   approval: ({ block, t, onOpenApproval }) => (
     <ApprovalBlockCard
@@ -156,37 +166,34 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
 
   a2ui: ({ block }) => <A2uiSurfaceBlock block={block} />,
 
-  notice: ({ block, t }) => {
-    if (block.meta?.isError) {
-      return (
-        <div className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-destructive/35 border-l-4 border-l-destructive bg-destructive/8 px-3.5 py-2.5 text-xs">
-          <div className="font-semibold text-destructive">{t("stream.errorTitle")}</div>
-          <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/90">
-            <InlineTextWithThreads text={block.content} />
-          </p>
-        </div>
-      );
-    }
-    return (
-      <div className="flex w-full min-w-0 max-w-full items-start gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
-        <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-        <span className="min-w-0 [overflow-wrap:anywhere]">
-          <InlineTextWithThreads text={block.content} />
-        </span>
-      </div>
-    );
-  },
+  notice: ({ block, t }) => <NoticeBlockCard block={block} t={t} />,
 };
 
-export function StreamBlockRow({ blockId }: { blockId: string }) {
+export function StreamBlockRow({
+  blockId,
+  detailMode: explicitDetailMode,
+}: {
+  readonly blockId: string;
+  readonly detailMode?: ConversationDetailMode;
+}) {
   const block = useBlock(blockId);
+  const storeDetailMode = useSlice((s) => s.conversationDetailMode);
   const dispatch = useDispatch();
   const graph = useStaveGraph();
   const { t } = useI18n();
+  const [revertOpen, setRevertOpen] = useState(false);
   if (!block) return null;
 
+  const detailMode = explicitDetailMode ?? storeDetailMode;
   const render = BLOCK_RENDERERS[block.kind];
   const sourceLabel = resolveBlockSourceLabel(block, t);
+  const hasRevertTarget = Boolean(
+    block.meta?.checkpointId || (block.meta?.eventSeq && block.meta.eventSeq > 0)
+  );
+  let onRevert: (() => void) | undefined;
+  if (hasRevertTarget) {
+    onRevert = () => setRevertOpen(true);
+  }
   const handleQuote = () => {
     const quoteRole = resolveQuoteRole(block.role);
     const quoteText = buildQuoteExcerpt(block.content);
@@ -198,6 +205,24 @@ export function StreamBlockRow({ blockId }: { blockId: string }) {
       sourceLabel,
       text: quoteText,
     });
+  };
+  const handleOpenSideChat = () => {
+    const quoteText = buildQuoteExcerpt(block.content);
+    if (quoteText) {
+      void dispatch({
+        kind: "composer.setQuote",
+        blockId: block.id,
+        role: resolveQuoteRole(block.role),
+        sourceLabel,
+        text: quoteText,
+      });
+    }
+    void dispatch({ kind: "ui.toggleSideChat" });
+  };
+  const handleEdit = () => {
+    const trimmed = block.content.trim();
+    if (!trimmed) return;
+    void dispatch({ kind: "composer.seedDraft", text: trimmed });
   };
   const handleFork = (worktreeMode: TurnForkWorktreeMode) => {
     const upToSeq = resolveForkUpToSeq(graph.getState(), block);
@@ -219,13 +244,18 @@ export function StreamBlockRow({ blockId }: { blockId: string }) {
     >
       {render({
         block,
+        detailMode,
         t,
-        onToggleCollapse: () => void dispatch({ kind: "block.toggleCollapse", blockId: block.id }),
         onOpenApproval: (approvalId) => void dispatch({ kind: "approval.openModal", approvalId }),
         onQuote: handleQuote,
-        onOpenSideChat: () => void dispatch({ kind: "ui.toggleSideChat" }),
+        onEdit: handleEdit,
+        onOpenSideChat: handleOpenSideChat,
         onFork: handleFork,
+        onRevert,
       })}
+      {hasRevertTarget && revertOpen && (
+        <RevertCheckpointDialog open={revertOpen} block={block} onOpenChange={setRevertOpen} />
+      )}
     </div>
   );
 }

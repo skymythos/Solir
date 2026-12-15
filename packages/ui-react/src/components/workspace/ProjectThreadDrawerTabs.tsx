@@ -1,7 +1,7 @@
 import { ArrowUpRight, ChevronDown, ChevronUp, FolderGit2, ShieldAlert, X } from "lucide-react";
-import type { StreamBlock } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { useBlock } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ThreadDiffSummaryPill } from "./ThreadStatusBadge";
 import {
@@ -220,17 +220,30 @@ export function DrawerWorktreeTab({
   );
 }
 
+function DrawerPreviewBlockRow({ blockId }: { readonly blockId: string }) {
+  const blk = useBlock(blockId);
+  if (!blk || blk.content.trim().length === 0) return null;
+  return (
+    <div className="space-y-1 rounded-xl border border-border/70 bg-secondary/35 p-2.5 text-xs">
+      <div className="font-mono text-[10px] uppercase text-muted-foreground">{blk.role}</div>
+      <p className="line-clamp-6 whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed text-foreground">
+        {blk.content}
+      </p>
+    </div>
+  );
+}
+
 export function DrawerPreviewTab({
-  blocks,
+  blockIds,
   onOpen,
 }: {
-  readonly blocks: readonly StreamBlock[];
+  readonly blockIds: readonly string[];
   readonly onOpen: () => void;
 }) {
   const { t } = useI18n();
-  const recent = blocks.filter((b) => b.content.trim().length > 0).slice(-4);
+  const recentIds = blockIds.slice(-4);
 
-  if (recent.length === 0) {
+  if (recentIds.length === 0) {
     return (
       <div className="space-y-3 rounded-xl border border-dashed border-border/75 bg-secondary/25 p-5 text-center">
         <p className="text-xs leading-relaxed text-muted-foreground">
@@ -246,16 +259,8 @@ export function DrawerPreviewTab({
 
   return (
     <div className="space-y-2.5">
-      {recent.map((blk) => (
-        <div
-          key={blk.id}
-          className="space-y-1 rounded-xl border border-border/70 bg-secondary/35 p-2.5 text-xs"
-        >
-          <div className="font-mono text-[10px] uppercase text-muted-foreground">{blk.role}</div>
-          <p className="line-clamp-6 whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed text-foreground">
-            {blk.content}
-          </p>
-        </div>
+      {recentIds.map((id) => (
+        <DrawerPreviewBlockRow key={id} blockId={id} />
       ))}
     </div>
   );

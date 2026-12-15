@@ -9,40 +9,23 @@ import {
   GitBranch,
   ListChecks,
   Loader2,
+  PanelRightOpen,
   X,
 } from "lucide-react";
 import type {
   PlanGoalSnapshot,
   PlanStepStatusName,
   SubagentActivityItem,
-  SubagentStatusName,
   WorktreeRecoveryNotice,
 } from "@solir/protocol";
-import type { MessageKey } from "../../i18n";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { SUBAGENT_STATUS_META, SubagentInspectorDrawer } from "./SubagentInspectorDrawer";
 
 const EMPTY_SUBAGENTS: readonly SubagentActivityItem[] = Object.freeze([]);
-
-const SUBAGENT_STATUS_META: Readonly<
-  Record<
-    SubagentStatusName,
-    {
-      readonly labelKey: MessageKey;
-      readonly variant: "secondary" | "outline" | "ok" | "warn" | "destructive";
-    }
-  >
-> = {
-  pending: { labelKey: "sidebar.pendingCount", variant: "secondary" },
-  running: { labelKey: "projectTabs.statusRunning", variant: "outline" },
-  waiting_approval: { labelKey: "projectTabs.statusWaitingApproval", variant: "warn" },
-  completed: { labelKey: "projectTabs.statusDone", variant: "ok" },
-  failed: { labelKey: "projectTabs.statusFailed", variant: "destructive" },
-  interrupted: { labelKey: "projectTabs.statusInterrupted", variant: "warn" },
-};
 
 function CollapseChevron({ open }: { readonly open: boolean }) {
   if (open) return <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />;
@@ -66,11 +49,6 @@ function planStepTitleClass(status: PlanStepStatusName): string {
   if (status === "completed") return "text-muted-foreground line-through";
   if (status === "in_progress") return "font-medium text-foreground";
   return "text-foreground/85";
-}
-
-function summaryClampClass(expanded: boolean): string {
-  if (expanded) return "whitespace-pre-wrap [overflow-wrap:anywhere]";
-  return "truncate";
 }
 
 function RecoveryNoticeBanner({ notice }: { readonly notice: WorktreeRecoveryNotice }) {
@@ -152,22 +130,26 @@ function PlanGoalCard({ plan }: { readonly plan: PlanGoalSnapshot }) {
   );
 }
 
-function SubagentRow({ item }: { readonly item: SubagentActivityItem }) {
+function SubagentRow({
+  item,
+  onInspect,
+}: {
+  readonly item: SubagentActivityItem;
+  readonly onInspect: (item: SubagentActivityItem) => void;
+}) {
   const { t } = useI18n();
-  const [expanded, setExpanded] = useState(false);
   const meta = SUBAGENT_STATUS_META[item.status];
 
   return (
     <button
       type="button"
       data-testid={`solir-subagent-row-${item.id}`}
-      aria-expanded={expanded}
-      onClick={() => setExpanded((prev) => !prev)}
+      onClick={() => onInspect(item)}
       className="flex w-full cursor-pointer flex-col gap-1 rounded-lg border border-border/60 bg-background/60 px-2.5 py-1.5 text-left transition-colors hover:bg-background/90"
     >
       <div className="flex w-full items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <CollapseChevron open={expanded} />
+          <Bot className="size-3 shrink-0 text-primary/75" />
           <span className="truncate text-xs font-medium text-foreground">{item.role}</span>
           {item.toolId && (
             <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">
@@ -180,17 +162,24 @@ function SubagentRow({ item }: { readonly item: SubagentActivityItem }) {
             </span>
           )}
         </div>
-        <Badge variant={meta.variant} className="shrink-0 text-[10px]">
-          {item.status === "running" && (
-            <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-          )}
-          <span>{t(meta.labelKey)}</span>
-        </Badge>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Badge variant={meta.variant} className="shrink-0 text-[10px]">
+            {item.status === "running" && (
+              <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+            )}
+            <span>{t(meta.labelKey)}</span>
+          </Badge>
+          <span
+            data-testid={`solir-subagent-inspect-${item.id}`}
+            className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-secondary/60 px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground"
+          >
+            <PanelRightOpen className="size-3" />
+            <span>{t("subagent.inspect")}</span>
+          </span>
+        </div>
       </div>
       {item.summary && (
-        <p className={cn("pl-5 text-[11.5px] text-muted-foreground", summaryClampClass(expanded))}>
-          {item.summary}
-        </p>
+        <p className="truncate pl-4 text-[11.5px] text-muted-foreground">{item.summary}</p>
       )}
     </button>
   );
@@ -201,8 +190,18 @@ function SubagentActivityDrawer({
 }: {
   readonly subagents: readonly SubagentActivityItem[];
 }) {
+  const dispatch = useDispatch();
   const { t } = useI18n();
   const [open, setOpen] = useState(true);
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const inspectedItem = subagents.find((item) => item.id === inspectedId) ?? null;
+
+  const handleInspect = (item: SubagentActivityItem) => {
+    setInspectedId(item.id);
+    if (item.childSessionId) {
+      void dispatch({ kind: "session.loadBlocks", sessionId: item.childSessionId });
+    }
+  };
 
   return (
     <div
@@ -228,10 +227,12 @@ function SubagentActivityDrawer({
       {open && (
         <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto border-t border-border/60 pt-2">
           {subagents.map((item) => (
-            <SubagentRow key={item.id} item={item} />
+            <SubagentRow key={item.id} item={item} onInspect={handleInspect} />
           ))}
         </div>
       )}
+
+      <SubagentInspectorDrawer item={inspectedItem} onClose={() => setInspectedId(null)} />
     </div>
   );
 }

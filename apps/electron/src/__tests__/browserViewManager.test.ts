@@ -7,7 +7,14 @@ import type {
 } from "../shared/bridgeContract";
 import { parseAnnotationConsoleMessage } from "../main/browserAnnotationOverlay";
 import {
+  AGENT_CURSOR_OVERLAY_ID,
+  buildHideAgentCursorOverlayScript,
+  buildShowAgentCursorOverlayScript,
+} from "../main/browserAgentOverlay";
+import { parseBrowserRequest } from "../main/browserIpcParser";
+import {
   evaluateNavigationPolicy,
+  isRestrictedAgentHost,
   MAX_LIVE_BROWSER_VIEWS,
   USER_BROWSER_PARTITION,
 } from "../main/browserPolicy";
@@ -36,6 +43,12 @@ interface FakeGuestRecord {
   clearedStorage: boolean;
   annotationMode: boolean;
   syncedPins: readonly BrowserAnnotationPin[];
+  canGoBackFlag: boolean;
+  canGoForwardFlag: boolean;
+  devToolsOpened: boolean;
+  devToolsToggleCount: number;
+  overlayStatuses: string[];
+  overlayHideCount: number;
 }
 
 function createFakeFactory(): {
@@ -55,6 +68,12 @@ function createFakeFactory(): {
         clearedStorage: false,
         annotationMode: false,
         syncedPins: [],
+        canGoBackFlag: false,
+        canGoForwardFlag: false,
+        devToolsOpened: false,
+        devToolsToggleCount: 0,
+        overlayStatuses: [],
+        overlayHideCount: 0,
       };
       created.push(rec);
       return {
@@ -65,6 +84,12 @@ function createFakeFactory(): {
         goBack() {},
         goForward() {},
         reload() {},
+        canGoBack() {
+          return rec.canGoBackFlag;
+        },
+        canGoForward() {
+          return rec.canGoForwardFlag;
+        },
         setBounds(bounds: BrowserBounds) {
           rec.bounds = bounds;
         },
@@ -82,6 +107,19 @@ function createFakeFactory(): {
         },
         async syncAnnotationPins(pins: readonly BrowserAnnotationPin[]) {
           rec.syncedPins = pins;
+        },
+        toggleDevTools() {
+          rec.devToolsToggleCount += 1;
+          rec.devToolsOpened = !rec.devToolsOpened;
+        },
+        closeDevTools() {
+          rec.devToolsOpened = false;
+        },
+        async showAgentCursorOverlay(statusText: string) {
+          rec.overlayStatuses.push(statusText);
+        },
+        async hideAgentCursorOverlay() {
+          rec.overlayHideCount += 1;
         },
         async destroy(clearStorage: boolean) {
           rec.attached = false;
@@ -451,5 +489,245 @@ describe("BrowserViewManager lazy budget, partitions, modal hide, and agent guar
       tabId: "snap-tab",
       dataUrl: null,
     });
+  });
+
+  it("blocks RFC1918, CGNAT, link-local, IPv6 ULA, internal hostnames, and IPv4-mapped IPv6 for agent SSRF protection", () => {
+    const restrictedHosts = [
+      "10.0.0.1",
+      "10.255.255.254",
+      "172.16.0.1",
+      "172.31.255.254",
+      "192.168.0.1",
+      "192.168.1.42",
+      "100.64.0.1",
+      "100.127.255.254",
+      "169.254.169.254",
+      "127.0.0.1",
+      "127.0.1.1",
+      "0.0.0.0",
+      "224.0.0.1",
+      "::1",
+      "::",
+      "0:0:0:0:0:0:0:1",
+      "fe80::1",
+      "fe80::1%en0",
+      "febf::1234",
+      "fc00::1",
+      "fd12:3456:789a::1",
+      "ff02::1",
+      "::ffff:127.0.0.1",
+      "::ffff:7f00:1",
+      "::ffff:10.0.0.1",
+      "::ffff:a00:1",
+      "::ffff:172.16.0.1",
+      "::ffff:ac10:1",
+      "::ffff:192.168.1.1",
+      "::ffff:c0a8:101",
+      "::ffff:100.64.0.1",
+      "::ffff:6440:1",
+      "::ffff:169.254.169.254",
+      "::ffff:a9fe:a9fe",
+      "0:0:0:0:0:ffff:10.0.0.1",
+      "localhost",
+      "localhost.",
+      "app.localhost",
+      "printer.local",
+      "db.internal",
+      "metadata",
+      "metadata.google.internal",
+      "metadata.google.internal.",
+      "ip6-localhost",
+      "ip6-loopback",
+    ];
+    for (const host of restrictedHosts) {
+      expect(isRestrictedAgentHost(host), `expected restricted host: ${host}`).toBe(true);
+    }
+
+    const restrictedUrls = [
+      "http://10.0.0.5:8080/",
+      "http://172.16.5.4/",
+      "http://192.168.1.1/",
+      "http://100.64.10.20/",
+      "http://[fe80::1]/",
+      "http://[fc00::1]/",
+      "http://[fd00::1]/",
+      "http://[::ffff:10.0.0.1]/",
+      "http://[::ffff:192.168.1.1]/",
+      "http://[::ffff:169.254.169.254]/",
+      "http://metadata.google.internal/computeMetadata/v1/",
+      "http://service.internal/",
+      "http://nas.local/",
+      "http://ip6-localhost:3000/",
+    ];
+    for (const url of restrictedUrls) {
+      expect(evaluateNavigationPolicy(url, "agent").allowed, `expected blocked URL: ${url}`).toBe(
+        false
+      );
+    }
+
+    const publicHosts = [
+      "example.com",
+      "8.8.8.8",
+      "1.1.1.1",
+      "100.63.255.255",
+      "100.128.0.1",
+      "172.15.0.1",
+      "172.32.0.1",
+      "192.167.1.1",
+      "192.169.1.1",
+      "2001:4860:4860::8888",
+      "::ffff:8.8.8.8",
+    ];
+    for (const host of publicHosts) {
+      expect(isRestrictedAgentHost(host), `expected public host: ${host}`).toBe(false);
+    }
+  });
+
+  it("enforces actor policy on openTab, merges allowedHosts on reopen, and preserves real navigation history on loading changes", async () => {
+    const { factory, created } = createFakeFactory();
+    const events: BrowserViewEvent[] = [];
+    const manager = new BrowserViewManager(factory, (ev) => events.push(ev));
+
+    const blockedOpen = await manager.handleRequest({
+      op: "openTab",
+      tabId: "agent-open",
+      url: "http://10.0.0.2/secret",
+      mode: "user",
+      actor: "agent",
+    });
+    expect(blockedOpen.ok).toBe(false);
+    expect(events.some((ev) => ev.type === "blocked" && ev.actor === "agent")).toBe(true);
+
+    const allowedOpen = await manager.handleRequest({
+      op: "openTab",
+      tabId: "merged-tab",
+      url: "http://127.0.0.1:3000",
+      mode: "user",
+      actor: "agent",
+      allowedHosts: ["127.0.0.1"],
+    });
+    expect(allowedOpen.ok).toBe(true);
+    expect(created[0]?.overlayStatuses).toContain("Agent navigating");
+
+    const reopenRes = await manager.handleRequest({
+      op: "openTab",
+      tabId: "merged-tab",
+      url: "http://localhost:5173",
+      mode: "user",
+      actor: "agent",
+      allowedHosts: ["localhost"],
+    });
+    expect(reopenRes.ok).toBe(true);
+
+    const navOldHost = await manager.handleRequest({
+      op: "navigate",
+      tabId: "merged-tab",
+      url: "http://127.0.0.1:3000/page2",
+      actor: "agent",
+    });
+    expect(navOldHost.ok).toBe(true);
+
+    const guest = created[0];
+    expect(guest).toBeDefined();
+    if (!guest) return;
+    guest.canGoBackFlag = true;
+    guest.canGoForwardFlag = false;
+    guest.events.onLoadingChanged(true);
+    expect(events[events.length - 1]).toEqual({
+      type: "navigation",
+      tabId: "merged-tab",
+      url: "http://127.0.0.1:3000/page2",
+      canGoBack: true,
+      canGoForward: false,
+      isLoading: true,
+    });
+
+    guest.events.onLoadingChanged(false, true, true);
+    expect(events[events.length - 1]).toEqual({
+      type: "navigation",
+      tabId: "merged-tab",
+      url: "http://127.0.0.1:3000/page2",
+      canGoBack: true,
+      canGoForward: true,
+      isLoading: false,
+    });
+  });
+
+  it("restricts toggleDevTools to non-agent user partition tabs", async () => {
+    const { factory, created } = createFakeFactory();
+    const manager = new BrowserViewManager(factory, () => {});
+
+    await manager.handleRequest({
+      op: "openTab",
+      tabId: "u1",
+      url: "https://example.com",
+      mode: "user",
+    });
+    await manager.handleRequest({
+      op: "openTab",
+      tabId: "p1",
+      url: "http://127.0.0.1:5173",
+      mode: "preview",
+    });
+    const userGuest = created[0];
+    const previewGuest = created[1];
+    if (!userGuest || !previewGuest) throw new Error("expected fake guests");
+
+    expect(manager.toggleDevTools("u1")).toEqual({ ok: true });
+    expect(userGuest.devToolsOpened).toBe(true);
+    expect(userGuest.devToolsToggleCount).toBe(1);
+
+    const viaIpc = await manager.handleRequest(
+      parseBrowserRequest({ op: "toggleDevTools", tabId: "u1" })
+    );
+    expect(viaIpc.ok).toBe(true);
+    expect(userGuest.devToolsOpened).toBe(false);
+
+    expect(manager.toggleDevTools("p1").ok).toBe(false);
+    expect(previewGuest.devToolsToggleCount).toBe(0);
+
+    expect(manager.toggleDevTools("u1")).toEqual({ ok: true });
+    expect(userGuest.devToolsOpened).toBe(true);
+
+    await manager.handleRequest({ op: "setAgentActive", tabId: "u1", active: true });
+    expect(userGuest.devToolsOpened).toBe(false);
+    expect(manager.toggleDevTools("u1").ok).toBe(false);
+
+    await manager.handleRequest({ op: "setAgentActive", tabId: "u1", active: false });
+    expect(manager.toggleDevTools("u1")).toEqual({ ok: true });
+  });
+
+  it("injects and removes Shadow DOM agent cursor overlay for embedded views", async () => {
+    const { factory, created } = createFakeFactory();
+    const manager = new BrowserViewManager(factory, () => {});
+
+    await manager.handleRequest({
+      op: "openTab",
+      tabId: "u1",
+      url: "https://example.com",
+      mode: "user",
+    });
+    const userGuest = created[0];
+    if (!userGuest) throw new Error("expected fake guest");
+
+    await manager.handleRequest({ op: "setAgentActive", tabId: "u1", active: true });
+    expect(userGuest.overlayStatuses).toContain("Agent active");
+
+    const showRes = await manager.showAgentCursorOverlay("u1", "Clicking Submit");
+    expect(showRes.ok).toBe(true);
+    expect(userGuest.overlayStatuses).toContain("Clicking Submit");
+
+    const hideRes = await manager.hideAgentCursorOverlay("u1");
+    expect(hideRes.ok).toBe(true);
+    expect(userGuest.overlayHideCount).toBe(1);
+
+    await manager.handleRequest({ op: "setAgentActive", tabId: "u1", active: false });
+    expect(userGuest.overlayHideCount).toBe(2);
+
+    const showScript = buildShowAgentCursorOverlayScript('Reading "Docs"');
+    expect(showScript).toContain(AGENT_CURSOR_OVERLAY_ID);
+    expect(showScript).toContain("attachShadow");
+    expect(showScript).toContain('Reading \\"Docs\\"');
+    expect(buildHideAgentCursorOverlayScript()).toContain(AGENT_CURSOR_OVERLAY_ID);
   });
 });

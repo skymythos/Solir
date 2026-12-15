@@ -566,17 +566,36 @@ func (m *Manager) prepareTunnel(ctx context.Context, profile *clefpb.SshHostProf
 	if err := removeSocketIfPresent(localSocket); err != nil {
 		return nil, fmt.Errorf("remove stale tunnel socket: %w", err)
 	}
+	staged, err := stageProtectedSSHCreds(runDir, valid.GetId(), m.userHome, knownHostsPath, valid.GetIdentityPath())
+	if err != nil {
+		return nil, err
+	}
 	resolved := cloneHostProfile(valid)
-	resolved.KnownHostsPath = knownHostsPath
+	resolved.KnownHostsPath = staged.knownHostsPath
+	resolved.IdentityPath = staged.identityPath
 	args, err := BuildSSHTunnelArgs(resolved, localSocket)
 	if err != nil {
+		staged.cleanup()
 		return nil, err
 	}
 	layout, err := m.resolveLayout()
 	if err != nil {
+		staged.cleanup()
 		return nil, err
 	}
-	return m.startTunnelCommand(ctx, resolved, layout, runDir, knownHostsPath, localSocket, args)
+	prep, err := m.startTunnelCommand(ctx, resolved, layout, runDir, staged.knownHostsPath, localSocket, args)
+	if err != nil {
+		staged.cleanup()
+		return nil, err
+	}
+	baseCleanup := prep.cleanup
+	prep.cleanup = func() {
+		if baseCleanup != nil {
+			baseCleanup()
+		}
+		staged.cleanup()
+	}
+	return prep, nil
 }
 
 func (m *Manager) startTunnelCommand(

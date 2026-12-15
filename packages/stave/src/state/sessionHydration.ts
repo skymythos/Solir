@@ -1,10 +1,13 @@
-import type { StreamBlock } from "@solir/protocol";
+import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 import type { StaveState } from "./types";
 
 export const MAX_HYDRATED_PASSIVE_SESSIONS = 5;
 
 export interface SessionHydrationPatch {
   readonly blockIdsBySession: Readonly<Record<string, readonly string[]>>;
+  readonly blockDescriptorsBySession: Readonly<
+    Record<string, readonly BlockStructuralDescriptor[]>
+  >;
   readonly blocksById: Readonly<Record<string, StreamBlock>>;
   readonly loadedSessionIds: Readonly<Record<string, true>>;
   readonly sessionBlockLruOrder: readonly string[];
@@ -43,17 +46,20 @@ export function touchLruOrder(order: readonly string[], sessionId: string): read
   return [...filtered, sessionId];
 }
 
-function removeSessionBlocks(
-  sessionId: string,
-  blockIdsBySession: Record<string, readonly string[]>,
-  blocksById: Record<string, StreamBlock>,
-  loadedSessionIds: Record<string, true>
-): void {
-  const evictedIds = blockIdsBySession[sessionId] ?? [];
-  delete blockIdsBySession[sessionId];
-  delete loadedSessionIds[sessionId];
+interface SessionBlockDraft {
+  readonly blockIdsBySession: Record<string, readonly string[]>;
+  readonly blockDescriptorsBySession: Record<string, readonly BlockStructuralDescriptor[]>;
+  readonly blocksById: Record<string, StreamBlock>;
+  readonly loadedSessionIds: Record<string, true>;
+}
+
+function removeSessionBlocks(sessionId: string, draft: SessionBlockDraft): void {
+  const evictedIds = draft.blockIdsBySession[sessionId] ?? [];
+  delete draft.blockIdsBySession[sessionId];
+  delete draft.blockDescriptorsBySession[sessionId];
+  delete draft.loadedSessionIds[sessionId];
   for (const blockId of evictedIds) {
-    delete blocksById[blockId];
+    delete draft.blocksById[blockId];
   }
 }
 
@@ -73,22 +79,60 @@ export function evictPassiveSessionBlocks(
   if (excess <= 0) {
     return {
       blockIdsBySession: state.blockIdsBySession,
+      blockDescriptorsBySession: state.blockDescriptorsBySession,
       blocksById: state.blocksById,
       loadedSessionIds: state.loadedSessionIds,
       sessionBlockLruOrder: nextOrder,
     };
   }
   const evictTargets = new Set(passiveIds.slice(0, excess));
-  const nextBlockIds = { ...state.blockIdsBySession };
-  const nextBlocks = { ...state.blocksById };
-  const nextLoaded = { ...state.loadedSessionIds };
+  const draft: SessionBlockDraft = {
+    blockIdsBySession: { ...state.blockIdsBySession },
+    blockDescriptorsBySession: { ...state.blockDescriptorsBySession },
+    blocksById: { ...state.blocksById },
+    loadedSessionIds: { ...state.loadedSessionIds },
+  };
   for (const sid of evictTargets) {
-    removeSessionBlocks(sid, nextBlockIds, nextBlocks, nextLoaded);
+    removeSessionBlocks(sid, draft);
   }
   return {
-    blockIdsBySession: nextBlockIds,
-    blocksById: nextBlocks,
-    loadedSessionIds: nextLoaded,
+    blockIdsBySession: draft.blockIdsBySession,
+    blockDescriptorsBySession: draft.blockDescriptorsBySession,
+    blocksById: draft.blocksById,
+    loadedSessionIds: draft.loadedSessionIds,
     sessionBlockLruOrder: nextOrder.filter((id) => !evictTargets.has(id)),
+  };
+}
+
+export function evictSessionBlocksPatch(
+  state: StaveState,
+  sessionId: string,
+  revertedSeq?: number
+): Partial<StaveState> {
+  const draft: SessionBlockDraft = {
+    blockIdsBySession: { ...state.blockIdsBySession },
+    blockDescriptorsBySession: { ...state.blockDescriptorsBySession },
+    blocksById: { ...state.blocksById },
+    loadedSessionIds: { ...state.loadedSessionIds },
+  };
+  removeSessionBlocks(sessionId, draft);
+  for (const [id, block] of Object.entries(draft.blocksById)) {
+    if (block.sessionId === sessionId) {
+      delete draft.blocksById[id];
+    }
+  }
+  const nextLastSeq = { ...state.lastSeqBySession };
+  if (revertedSeq !== undefined && revertedSeq >= 0) {
+    nextLastSeq[sessionId] = revertedSeq;
+  } else {
+    delete nextLastSeq[sessionId];
+  }
+  return {
+    blockIdsBySession: draft.blockIdsBySession,
+    blockDescriptorsBySession: draft.blockDescriptorsBySession,
+    blocksById: draft.blocksById,
+    loadedSessionIds: draft.loadedSessionIds,
+    sessionBlockLruOrder: state.sessionBlockLruOrder.filter((id) => id !== sessionId),
+    lastSeqBySession: nextLastSeq,
   };
 }

@@ -22,6 +22,7 @@ import {
   evictPassiveSessionBlocks,
   parseWorkspaceLayoutMode,
   touchLruOrder,
+  upsertSessionBlockDescriptor,
   type AuthoritativeApprovalRecord,
   type StaveState,
 } from "../state/store";
@@ -44,7 +45,15 @@ import { syncClisFromTools } from "./toolsSync";
 import { EXTENSIBILITY_DELTA_REDUCERS } from "./syncExtensibilityReducers";
 import { ORCHESTRATION_DELTA_REDUCERS } from "./syncOrchestrationReducers";
 import { REMOTE_DELTA_REDUCERS } from "./syncRemoteReducers";
-import { applyTurnCompleted, applyTurnStarted, updateSessionStreaming } from "./syncTurnReducers";
+import {
+  applyRateLimitHit,
+  applySessionReverted,
+  applyTurnCompleted,
+  applyTurnStarted,
+  applyUsageUpdated,
+  updateSessionStreaming,
+} from "./syncTurnReducers";
+import { commitCompletedBlock, findOptimisticUserBlockMatch } from "./userBlockReconcile";
 
 export { updateSessionStreaming };
 
@@ -87,6 +96,11 @@ function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveSta
     ...state,
     blocksById: { ...state.blocksById, [block.id]: block },
     blockIdsBySession: { ...state.blockIdsBySession, [block.sessionId]: nextIds },
+    blockDescriptorsBySession: upsertSessionBlockDescriptor(
+      state.blockDescriptorsBySession,
+      block.sessionId,
+      block
+    ),
     loadedSessionIds: { ...state.loadedSessionIds, [block.sessionId]: true },
     sessionBlockLruOrder: nextLruOrder,
   };
@@ -119,19 +133,24 @@ function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveS
     return {};
   }
   const existing = state.blockIdsBySession[block.sessionId] ?? [];
-  const isNew = !existing.includes(block.id);
+  const optimisticId = findOptimisticUserBlockMatch(existing, state.blocksById, block);
+  const isNew = !optimisticId && !existing.includes(block.id);
   const unreadBySession = nextUnreadForBlock(state, block.sessionId, isNew);
-  const nextIds = appendUniqueBlockId(existing, block.id);
   let nextLruOrder = state.sessionBlockLruOrder;
   let touchedSessionId: string | undefined;
   if (block.sessionId === state.activeSessionId) {
     nextLruOrder = touchLruOrder(state.sessionBlockLruOrder, block.sessionId);
     touchedSessionId = block.sessionId;
   }
+  const committed = commitCompletedBlock(
+    state,
+    existing,
+    { ...block, streaming: false },
+    optimisticId
+  );
   const intermediate: StaveState = {
     ...state,
-    blocksById: { ...state.blocksById, [block.id]: { ...block, streaming: false } },
-    blockIdsBySession: { ...state.blockIdsBySession, [block.sessionId]: nextIds },
+    ...committed,
     sessionBlockLruOrder: nextLruOrder,
   };
   return {
@@ -192,6 +211,9 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
   [SyncDeltaOp.ITEM_DELTA]: applyItemDelta,
   [SyncDeltaOp.ITEM_COMPLETED]: applyItemCompleted,
   [SyncDeltaOp.TURN_COMPLETED]: applyTurnCompleted,
+  [SyncDeltaOp.SESSION_REVERTED]: applySessionReverted,
+  [SyncDeltaOp.RATE_LIMIT_HIT]: applyRateLimitHit,
+  [SyncDeltaOp.USAGE_UPDATED]: applyUsageUpdated,
   [SyncDeltaOp.APPROVAL_UPDATED]: applyApprovalUpdated,
   [SyncDeltaOp.DIFF_UPDATED]: applyDiffUpdated,
   [SyncDeltaOp.SESSION_UPDATED]: applySessionUpdated,

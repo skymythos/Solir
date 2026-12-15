@@ -1,12 +1,18 @@
-import { Profiler } from "react";
-import { describe, expect, it } from "vitest";
-import { act, render } from "@testing-library/react";
-import type { StreamBlock } from "@solir/protocol";
+import { Profiler, useEffect, useRef } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
 import { createObjectGraph } from "@solir/stave";
-import { SolirWorkspace, StaveProvider, StreamBlockRow } from "../index";
+import { AutoScrollViewport, scrollViewportToBlock } from "../primitives/AutoScrollViewport";
+import { VirtualizedMessageList } from "../primitives/VirtualizedMessageList";
+import { SolirWorkspace, StaveProvider, StreamBlockRow, useSlice } from "../index";
 
-function makeGraphWithBlocks(blocks: readonly StreamBlock[]) {
+const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
+
+afterEach(cleanup);
+
+function makeGraphWithBlocks(blocks: readonly StreamBlock[], sessionId = "s1") {
   const native: NativeModules = {
     cache: {
       async get() {
@@ -56,8 +62,67 @@ function makeGraphWithBlocks(blocks: readonly StreamBlock[]) {
   return createObjectGraph({
     native,
     capabilities,
-    seedBlocks: { s1: blocks },
+    seedBlocks: { [sessionId]: blocks },
   });
+}
+
+function buildLongSessionBlocks(sessionId: string, count: number): StreamBlock[] {
+  const blocks: StreamBlock[] = [];
+  for (let i = 0; i < count; i += 1) {
+    let role: StreamBlock["role"] = "assistant";
+    if (i % 2 === 0) role = "user";
+    blocks.push({
+      id: `blk-${i}`,
+      sessionId,
+      role,
+      kind: "text",
+      content: `Message body ${i}`,
+      streaming: i === 1,
+      createdAt: "2026-12-14T11:00:00Z",
+    });
+  }
+  return blocks;
+}
+
+function VirtualizedProfilerHarness({
+  sessionId,
+  onListRender,
+  onBlockRender,
+  onViewportReady,
+}: {
+  readonly sessionId: string;
+  readonly onListRender: () => void;
+  readonly onBlockRender: (blockId: string) => void;
+  readonly onViewportReady: (el: HTMLDivElement | null) => void;
+}) {
+  onListRender();
+  const descriptors = useSlice((s) => s.blockDescriptorsBySession[sessionId] ?? EMPTY_DESCRIPTORS);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    onViewportReady(viewportRef.current);
+  }, [onViewportReady]);
+
+  return (
+    <AutoScrollViewport viewportRef={viewportRef} className="h-[600px]">
+      <VirtualizedMessageList
+        items={descriptors}
+        viewportRef={viewportRef}
+        getItemKey={(d) => d.id}
+        getItemBlockIds={(d) => [d.id]}
+        renderItem={(d) => (
+          <Profiler
+            id={d.id}
+            onRender={() => {
+              onBlockRender(d.id);
+            }}
+          >
+            <StreamBlockRow blockId={d.id} />
+          </Profiler>
+        )}
+      />
+    </AutoScrollViewport>
+  );
 }
 
 describe("INV-07 React.Profiler Atomic Block Subscription", () => {
@@ -127,6 +192,103 @@ describe("INV-07 React.Profiler Atomic Block Subscription", () => {
     expect(historyRenders).toBe(1);
     expect(activeRenders).toBeGreaterThan(1);
     graph.dispose();
+  });
+
+  it("virtualizes 500 messages in DOM with 0 historical re-renders on streaming deltas and jumps to off-screen blocks", () => {
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientHeight"
+    );
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get() {
+        return 600;
+      },
+    });
+
+    const sid = "sess-solir-welcome";
+    const graph = makeGraphWithBlocks(buildLongSessionBlocks(sid, 500), sid);
+    let listRenders = 0;
+    const blockRenders = new Map<string, number>();
+    let viewportEl: HTMLDivElement | null = null;
+
+    try {
+      const view = render(
+        <StaveProvider graph={graph}>
+          <VirtualizedProfilerHarness
+            sessionId={sid}
+            onListRender={() => {
+              listRenders += 1;
+            }}
+            onBlockRender={(id) => {
+              blockRenders.set(id, (blockRenders.get(id) ?? 0) + 1);
+            }}
+            onViewportReady={(el) => {
+              viewportEl = el;
+            }}
+          />
+        </StaveProvider>
+      );
+
+      const listContainer = view.getByTestId("solir-virtualized-message-list");
+      expect(listContainer.getAttribute("data-virtualized")).toBe("true");
+      const renderedRows = view.container.querySelectorAll("[data-block-id]");
+      expect(renderedRows.length).toBeGreaterThan(0);
+      expect(renderedRows.length).toBeLessThan(40);
+      expect(view.container.querySelector('[data-block-id="blk-450"]')).toBeNull();
+
+      const listRendersBefore = listRenders;
+      const history0Before = blockRenders.get("blk-0") ?? 0;
+      const history2Before = blockRenders.get("blk-2") ?? 0;
+      const active1Before = blockRenders.get("blk-1") ?? 0;
+      expect(history0Before).toBeGreaterThan(0);
+      expect(active1Before).toBeGreaterThan(0);
+
+      for (let i = 1; i <= 50; i += 1) {
+        act(() => {
+          graph.applyEnvelope({
+            sessionId: sid,
+            epoch: 1,
+            seq: i,
+            type: "block.delta",
+            blockId: "blk-1",
+            blockKind: "text",
+            payload: { delta: `tok-${i} ` },
+            createdAt: "2026-12-14T11:01:00Z",
+          });
+        });
+      }
+
+      expect(listRenders).toBe(listRendersBefore);
+      expect(blockRenders.get("blk-0")).toBe(history0Before);
+      expect(blockRenders.get("blk-2")).toBe(history2Before);
+      expect(blockRenders.get("blk-1")).toBeGreaterThan(active1Before);
+      expect(view.container.querySelector('[data-block-id="blk-1"]')?.textContent).toContain(
+        "tok-50"
+      );
+
+      if (viewportEl) {
+        Object.defineProperty(viewportEl, "scrollHeight", {
+          configurable: true,
+          value: 60_000,
+        });
+      }
+      let jumped = false;
+      act(() => {
+        jumped = scrollViewportToBlock(viewportEl, "blk-450", true);
+      });
+      expect(jumped).toBe(true);
+      expect(view.container.querySelector('[data-block-id="blk-450"]')).not.toBeNull();
+
+      view.unmount();
+    } finally {
+      if (originalClientHeight) {
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
+      } else {
+        delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+      }
+      graph.dispose();
+    }
   });
 
   it("mounts full SolirWorkspace cleanly without useSyncExternalStore snapshot loop", () => {

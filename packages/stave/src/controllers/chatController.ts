@@ -10,12 +10,14 @@ import {
   assertInv08StateSafety,
   persistSessionBookmarks,
   toggleSessionBookmark,
+  upsertSessionBlockDescriptor,
 } from "../state/store";
 import type { ComposerQuote } from "../state/types";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { resolveSessionIdForSend } from "./connectorSendHelper";
 import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
+import { optimisticUserBlockId } from "./userBlockReconcile";
 
 export type ChatHandlers = Pick<
   ParsedIntentRegistry,
@@ -43,6 +45,7 @@ function buildSendReqInit(
     toolId: intent.cli,
     model: intent.model ?? prev.selectedModel,
     effort: intent.effort ?? prev.selectedEffort,
+    collaborationMode: prev.collaborationMode,
     attachments: [...(intent.attachments ?? prev.composerAttachments)],
     mountedSkills: [...(intent.mountedSkills ?? prev.composerMountedSkills)],
     mountedMcps: [...(intent.mountedMcps ?? prev.composerMountedMcps)],
@@ -51,9 +54,12 @@ function buildSendReqInit(
   };
 }
 
-function buildUserBlockMeta(attachments: readonly string[]): StreamBlock["meta"] {
-  if (attachments.length === 0) return undefined;
-  return { attachments: [...attachments] };
+function buildUserBlockMeta(
+  attachments: readonly string[],
+  idempotencyKey: string
+): StreamBlock["meta"] {
+  if (attachments.length === 0) return { idempotencyKey };
+  return { idempotencyKey, attachments: [...attachments] };
 }
 
 async function handleChatSend(
@@ -79,13 +85,13 @@ async function handleChatSend(
   const sentAttachments = resolvedIntent.attachments ?? prev.composerAttachments;
   const effectivePrompt = formatPromptWithQuote(resolvedIntent.prompt, prev.composerQuote);
   const userBlock: StreamBlock = {
-    id: `blk-user-${resolvedIntent.idempotencyKey}`,
+    id: optimisticUserBlockId(resolvedIntent.idempotencyKey),
     sessionId: resolvedSessionId,
     role: "user",
     kind: "text",
     content: effectivePrompt,
     cli: resolvedIntent.cli,
-    meta: buildUserBlockMeta(sentAttachments),
+    meta: buildUserBlockMeta(sentAttachments, resolvedIntent.idempotencyKey),
     createdAt: new Date().toISOString(),
   };
   assertInv08StateSafety(userBlock);
@@ -106,6 +112,11 @@ async function handleChatSend(
       ...prev.blockIdsBySession,
       [resolvedSessionId]: [...currentIds, userBlock.id],
     },
+    blockDescriptorsBySession: upsertSessionBlockDescriptor(
+      prev.blockDescriptorsBySession,
+      resolvedSessionId,
+      userBlock
+    ),
   });
 
   try {

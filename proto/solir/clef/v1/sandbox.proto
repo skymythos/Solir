@@ -22,6 +22,15 @@ message SandboxProfile {
   string id = 1;
   string name = 2;
   string home_path = 3;
+  int32 priority = 4;
+  string email_hint = 5;
+  int64 cooldown_until_unix = 6;
+  string cooldown_reason = 7;
+  map<string, bool> authenticated_tools = 8;
+}
+
+message ProfileFailoverOrder {
+  repeated string profile_ids = 1;
 }
 
 message PathGrant {
@@ -62,6 +71,9 @@ message SandboxSettings {
   DiscoveryAccess discovery = 10;
   ComputerUsePolicy computer_use = 11;
   bool sandbox_auto_allow = 12;
+  map<string, bool> auto_switch_by_tool = 13;
+  map<string, ProfileFailoverOrder> failover_order_by_tool = 14;
+  int32 default_cooldown_seconds = 15;
 }
 
 message SandboxGetRequest {}
@@ -112,4 +124,54 @@ message ImportAuthResponse {
   string profile_id = 2;
   string tool_id = 3;
   repeated string copied_files = 4;
+}
+
+message SandboxProfileListResponse {
+  string active_profile_id = 1;
+  repeated SandboxProfile profiles = 2;
+  map<string, bool> auto_switch_by_tool = 3;
+  map<string, ProfileFailoverOrder> failover_order_by_tool = 4;
+  int32 default_cooldown_seconds = 5;
+}
+
+message SandboxProfileUpsertRequest {
+  string id = 1;
+  string name = 2;
+  int32 priority = 3;
+  string email_hint = 4;
+}
+
+message SandboxProfileDeleteRequest {
+  string id = 1;
+}
+
+message SandboxProfileDeleteResponse {
+  string id = 1;
+  bool deleted = 2;
+}
+
+message SandboxProfileSetActiveRequest {
+  string profile_id = 1;
+  string session_id = 2;
+  bool resume_after_switch = 3;
+}
+
+message SandboxProfileSetFailoverRequest {
+  string tool_id = 1;
+  bool auto_switch = 2;
+  repeated string failover_profile_ids = 3;
+  int32 default_cooldown_seconds = 4;
+}
+
+message RateLimitHitNotice {
+  string session_id = 1;
+  string tool_id = 2;
+  string exhausted_profile_id = 3;
+  string exhausted_profile_name = 4;
+  int64 reset_at_unix = 5;
+  string next_candidate_profile_id = 6;
+  string next_candidate_profile_name = 7;
+  bool auto_switch_enabled = 8;
+  bool auto_switched = 9;
+  string message = 10;
 }

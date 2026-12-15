@@ -522,4 +522,54 @@ mod tests {
         assert!(tmp_dir.join("previous_version.txt").exists());
         let _ = fs::remove_dir_all(&tmp_dir);
     }
+
+    #[test]
+    fn go_circl_fips204_ml_dsa_87_cross_language_vector_verifies() {
+        let raw = include_str!("../../../internal/plugins/testdata/fips204_mldsa87_cross_vector.txt");
+        let mut message = "";
+        let mut pubkey_hex = "";
+        let mut sig_hex = "";
+        for line in raw.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                match k {
+                    "message" => message = v,
+                    "pubkey_hex" => pubkey_hex = v,
+                    "sig_hex" => sig_hex = v,
+                    _ => {}
+                }
+            }
+        }
+        assert!(!message.is_empty());
+        assert!(!pubkey_hex.is_empty());
+        assert!(!sig_hex.is_empty());
+
+        let pk_vec = hex::decode(pubkey_hex).expect("decode go ml-dsa-87 pubkey hex");
+        let pk_arr: [u8; ml_dsa_87::PK_LEN] = pk_vec
+            .as_slice()
+            .try_into()
+            .expect("go ml-dsa-87 pubkey length must match FIPS 204 PK_LEN");
+        let pk = ml_dsa_87::PublicKey::try_from_bytes(pk_arr)
+            .expect("fips204 must accept go circl ml-dsa-87 public key");
+
+        let sig_vec = hex::decode(sig_hex).expect("decode go ml-dsa-87 signature hex");
+        let sig_arr: [u8; ml_dsa_87::SIG_LEN] = sig_vec
+            .as_slice()
+            .try_into()
+            .expect("go ml-dsa-87 signature length must match FIPS 204 SIG_LEN");
+
+        assert!(pk.verify(message.as_bytes(), &sig_arr, b""));
+
+        for flip_idx in [0, ml_dsa_87::SIG_LEN / 2, ml_dsa_87::SIG_LEN - 1] {
+            let mut tampered = sig_arr;
+            tampered[flip_idx] ^= 0x01;
+            assert!(!pk.verify(message.as_bytes(), &tampered, b""));
+        }
+
+        let mut tampered_msg = message.as_bytes().to_vec();
+        let last = tampered_msg.len() - 1;
+        tampered_msg[last] ^= 0x01;
+        assert!(!pk.verify(&tampered_msg, &sig_arr, b""));
+
+        assert!(!pk.verify(message.as_bytes(), &sig_arr, b"wrong-ctx"));
+    }
 }

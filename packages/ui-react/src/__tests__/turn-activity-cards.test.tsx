@@ -1,0 +1,291 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { StreamBlock } from "@solir/protocol";
+import type { Capabilities, NativeModules } from "@solir/native-spec";
+import { createObjectGraph, toBlockStructuralDescriptor } from "@solir/stave";
+import { buildConversationDisplayNodes } from "../lib/turnActivityModel";
+import { tokenizeMarkdownInline } from "../lib/markdownInline";
+import { tokenizeCodeLine } from "../lib/syntaxHighlight";
+import { StaveProvider } from "../primitives/StaveContext";
+import { FileChangeDiffCard } from "../components/FileChangeDiffCard";
+import { TerminalToolCard } from "../components/TerminalToolCard";
+import { ThinkingCard } from "../components/ThinkingCard";
+import { TurnActivityDisclosure } from "../components/TurnActivityDisclosure";
+
+function makeBlock(overrides: Partial<StreamBlock>): StreamBlock {
+  return {
+    id: overrides.id ?? "blk-1",
+    sessionId: "sess-1",
+    role: overrides.role ?? "assistant",
+    kind: overrides.kind ?? "text",
+    title: overrides.title,
+    content: overrides.content ?? "",
+    cli: "codex",
+    streaming: overrides.streaming ?? false,
+    collapsed: overrides.collapsed ?? false,
+    meta: overrides.meta,
+    createdAt: overrides.createdAt ?? "2026-12-13T12:00:00Z",
+  };
+}
+
+afterEach(cleanup);
+
+function createGraphWithBlocks(blocks: readonly StreamBlock[]) {
+  const native: NativeModules = {
+    cache: {
+      async get() {
+        return null;
+      },
+      async put() {},
+      async evict() {},
+    },
+    storage: { getString: () => null, setString() {}, remove() {} },
+    hostUI: { setColorScheme() {}, async copyToClipboard() {}, notify() {} },
+    link: {
+      async send() {},
+      onFrame() {
+        return () => {};
+      },
+    },
+    secureStorage: {
+      async hasKey() {
+        return false;
+      },
+      async setSecret() {},
+      async deleteSecret() {},
+    },
+    trust: {
+      async publicKey() {
+        return "aa".repeat(32);
+      },
+      async authorize() {
+        return {
+          grantScope: "once",
+          publicKeyHex: "aa".repeat(32),
+          signatureHex: "bb".repeat(64),
+          actor: "test",
+        };
+      },
+    },
+    desktop: {},
+  };
+  const capabilities: Capabilities = {
+    supportsNativeLiquidGlass: false,
+    supportsLocalPty: true,
+    supportsFilePicker: false,
+    supportsP2PDirect: false,
+    supportsSystemKeychain: false,
+    prefersReducedTransparency: false,
+    prefersReducedMotion: false,
+    viewportClass: "wide",
+  };
+  return createObjectGraph({
+    native,
+    capabilities,
+    seedBlocks: { "sess-1": blocks },
+  });
+}
+
+describe("turnActivityModel 5-role folding and exploration rollup", () => {
+  it("auto-folds thinking, commentary, explorations, and diffs once final_answer arrives", () => {
+    const blocks: StreamBlock[] = [
+      makeBlock({
+        id: "u1",
+        role: "user",
+        kind: "text",
+        content: "Fix ledger.py",
+        meta: { turnId: "t1" },
+      }),
+      makeBlock({
+        id: "th1",
+        kind: "thinking",
+        content: "**Checking files**",
+        meta: { turnId: "t1", durationMs: 1200 },
+      }),
+      makeBlock({
+        id: "c1",
+        kind: "text",
+        content: "Inspecting interval merge.",
+        meta: { turnId: "t1", phase: "commentary" },
+      }),
+      makeBlock({
+        id: "r1",
+        kind: "tool_call",
+        title: "ledger.py",
+        meta: { turnId: "t1", toolKind: "read", filePath: "ledger.py" },
+      }),
+      makeBlock({
+        id: "s1",
+        kind: "tool_call",
+        title: "rg merge",
+        meta: { turnId: "t1", toolKind: "search", command: "rg merge" },
+      }),
+      makeBlock({
+        id: "d1",
+        kind: "diff",
+        title: "Edited ledger.py",
+        content: "-a\n+b\n",
+        meta: { turnId: "t1", filePath: "ledger.py", added: 1, deleted: 1 },
+      }),
+      makeBlock({
+        id: "f1",
+        kind: "text",
+        content: "Fixed the bug.",
+        meta: { turnId: "t1", phase: "final_answer" },
+      }),
+    ];
+
+    const nodes = buildConversationDisplayNodes(
+      blocks.map(toBlockStructuralDescriptor),
+      "STEPS_COMMANDS",
+      false,
+      { t1: 8400 }
+    );
+    expect(nodes).toHaveLength(3);
+    expect(nodes[0]).toEqual({ kind: "block", blockId: "u1", role: "bubble" });
+    expect(nodes[2]).toEqual({ kind: "block", blockId: "f1", role: "final" });
+
+    const group = nodes[1];
+    expect(group?.kind).toBe("activity_group");
+    if (group?.kind !== "activity_group") return;
+    expect(group.autoFolded).toBe(true);
+    expect(group.durationMs).toBe(8400);
+    expect(group.readCount).toBe(1);
+    expect(group.searchCount).toBe(1);
+    expect(group.items.some((item) => item.kind === "exploration_rollup")).toBe(true);
+  });
+
+  it("breaks failed tool calls out as visible keep items instead of burying them", () => {
+    const blocks: StreamBlock[] = [
+      makeBlock({
+        id: "r1",
+        kind: "tool_call",
+        meta: { turnId: "t2", toolKind: "read", filePath: "a.go" },
+      }),
+      makeBlock({
+        id: "cmd-fail",
+        kind: "tool_call",
+        title: "go test ./...",
+        content: "FAIL",
+        meta: {
+          turnId: "t2",
+          toolKind: "command",
+          command: "go test ./...",
+          hasExitCode: true,
+          exitCode: 1,
+          toolStatus: "failed",
+        },
+      }),
+      makeBlock({
+        id: "f2",
+        kind: "text",
+        content: "Tests failed.",
+        meta: { turnId: "t2", phase: "final_answer" },
+      }),
+    ];
+
+    const nodes = buildConversationDisplayNodes(
+      blocks.map(toBlockStructuralDescriptor),
+      "STEPS_COMMANDS",
+      false,
+      {}
+    );
+    const failedNode = nodes.find((n) => n.kind === "block" && n.blockId === "cmd-fail");
+    expect(failedNode).toEqual({ kind: "block", blockId: "cmd-fail", role: "keep" });
+  });
+
+  it("unwraps a lone active command in STEPS_COMMANDS mode while keeping it grouped in STEPS_PROSE", () => {
+    const blocks: StreamBlock[] = [
+      makeBlock({
+        id: "cmd-live",
+        kind: "tool_call",
+        streaming: true,
+        meta: { turnId: "t3", toolKind: "command", command: "pytest -v" },
+      }),
+    ];
+
+    const descriptors = blocks.map(toBlockStructuralDescriptor);
+    const detailed = buildConversationDisplayNodes(descriptors, "STEPS_COMMANDS", true, {});
+    expect(detailed).toEqual([{ kind: "block", blockId: "cmd-live", role: "work" }]);
+
+    const prose = buildConversationDisplayNodes(descriptors, "STEPS_PROSE", true, {});
+    expect(prose[0]?.kind).toBe("activity_group");
+  });
+});
+
+describe("Wave 1b output cards, markdown emphasis, and syntax highlighting", () => {
+  it("parses word-boundary _italic_ without breaking snake_case identifiers", () => {
+    const tokens = tokenizeMarkdownInline("Check _important_ and my_snake_var here");
+    expect(tokens.some((tok) => tok.type === "em" && tok.content === "important")).toBe(true);
+    expect(tokens.some((tok) => tok.type === "text" && tok.text.includes("my_snake_var"))).toBe(
+      true
+    );
+  });
+
+  it("tokenizes keywords, strings, numbers, and comments in code fences", () => {
+    const tokens = tokenizeCodeLine(`const count = 42 // answer`, "ts");
+    expect(tokens.some((tok) => tok.tone === "keyword" && tok.text === "const")).toBe(true);
+    expect(tokens.some((tok) => tok.tone === "number" && tok.text === "42")).toBe(true);
+    expect(tokens.some((tok) => tok.tone === "comment" && tok.text.includes("answer"))).toBe(true);
+  });
+
+  it("renders folded TurnActivityDisclosure, ThinkingCard markdown, TerminalToolCard, and FileChangeDiffCard guard", () => {
+    const blocks: StreamBlock[] = [
+      makeBlock({
+        id: "th1",
+        kind: "thinking",
+        content: "**Plan**: update interval check",
+        meta: { turnId: "t1", durationMs: 2100 },
+      }),
+      makeBlock({
+        id: "cmd1",
+        kind: "tool_call",
+        title: "python3 -m unittest",
+        content: "Ran 4 tests\nOK",
+        meta: {
+          turnId: "t1",
+          toolKind: "command",
+          command: "python3 -m unittest",
+          hasExitCode: true,
+          exitCode: 0,
+          durationMs: 85,
+        },
+      }),
+      makeBlock({
+        id: "diff-big",
+        kind: "diff",
+        title: "Edited huge.ts",
+        content: Array.from({ length: 5005 }, () => "+line").join("\n"),
+        meta: { turnId: "t1", filePath: "huge.ts", toolKind: "edit", added: 5005, deleted: 0 },
+      }),
+    ];
+    const graph = createGraphWithBlocks(blocks);
+    const nodes = buildConversationDisplayNodes(
+      blocks.slice(0, 2).map(toBlockStructuralDescriptor),
+      "STEPS_COMMANDS",
+      false,
+      {
+        t1: 3000,
+      }
+    );
+    const group = nodes[0];
+    expect(group?.kind).toBe("activity_group");
+    if (group?.kind !== "activity_group") return;
+
+    render(
+      <StaveProvider graph={graph}>
+        <TurnActivityDisclosure group={group} detailMode="STEPS_COMMANDS" />
+        <ThinkingCard block={blocks[0]!} />
+        <TerminalToolCard block={blocks[1]!} detailMode="STEPS_PROSE" />
+        <FileChangeDiffCard block={blocks[2]!} detailMode="STEPS_COMMANDS" />
+      </StaveProvider>
+    );
+
+    const disclosureBtn = screen.getByRole("button", { name: /Worked for 3s/i });
+    expect(disclosureBtn.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(disclosureBtn);
+    expect(disclosureBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Ran command")).toBeTruthy();
+    expect(screen.getByText(/Diff too large to preview inline/i)).toBeTruthy();
+  });
+});

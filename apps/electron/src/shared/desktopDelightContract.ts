@@ -8,6 +8,9 @@ export const DESKTOP_DELIGHT_IPC_CHANNELS = {
   DICTATION_GET_STATUS: "solir:dictation:get-status",
   DICTATION_SET_DICTIONARY: "solir:dictation:set-dictionary",
   DICTATION_TRANSCRIBE_LOCAL: "solir:dictation:transcribe-local",
+  DICTATION_START_LIVE: "solir:dictation:start-live",
+  DICTATION_STOP_LIVE: "solir:dictation:stop-live",
+  DICTATION_LIVE_EVENT: "solir:dictation:live-event",
 } as const;
 
 export interface DetachTabRequest {
@@ -65,6 +68,19 @@ export interface OfflineDictationResult {
   readonly cloudUploadBlocked: true;
 }
 
+export interface LiveDictationEvent {
+  readonly type: "ready" | "partial" | "final" | "stopped" | "error";
+  readonly text?: string;
+  readonly rawText?: string;
+  readonly error?: string;
+}
+
+export interface LiveDictationStartResult {
+  readonly ok: boolean;
+  readonly engine: OfflineDictationEngineKind;
+  readonly error?: string;
+}
+
 export interface DesktopDelightBridge {
   detachTab(tabId: string, kind: string, title: string): Promise<boolean>;
   restoreTab(tabId: string): Promise<boolean>;
@@ -77,4 +93,7 @@ export interface DesktopDelightBridge {
     entries: readonly DictationDictEntry[]
   ): Promise<readonly DictationDictEntry[]>;
   transcribeLocalAudio(textOrWavPath: string): Promise<OfflineDictationResult>;
+  startLiveDictation?(locale?: string): Promise<LiveDictationStartResult>;
+  stopLiveDictation?(): Promise<void>;
+  onDictationEvent?(cb: (event: LiveDictationEvent) => void): () => void;
 }

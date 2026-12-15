@@ -6,6 +6,10 @@ import type {
   BrowserBounds,
 } from "../shared/bridgeContract";
 import {
+  buildHideAgentCursorOverlayScript,
+  buildShowAgentCursorOverlayScript,
+} from "./browserAgentOverlay";
+import {
   buildAnnotationOverlayScript,
   buildSyncPinsScript,
   parseAnnotationConsoleMessage,
@@ -15,6 +19,12 @@ import type {
   BrowserGuestFactory,
   BrowserGuestHandle,
 } from "./browserViewManager";
+
+interface GuestOverlayState {
+  annotationEnabled: boolean;
+  annotationPins: readonly BrowserAnnotationPin[];
+  agentOverlayStatus: string | null;
+}
 
 function hardenGuestSession(partition: string): Electron.Session {
   const guestSession = session.fromPartition(partition);
@@ -52,8 +62,7 @@ async function captureAnnotationThumbnail(
   try {
     const img = await wc.capturePage(captureRect);
     if (img.isEmpty()) return undefined;
-    const size = img.getSize();
-    if (size.width > 320) {
+    if (img.getSize().width > 320) {
       return img.resize({ width: 320, quality: "good" }).toDataURL();
     }
     return img.toDataURL();
@@ -85,34 +94,74 @@ async function safeExecuteJs(wc: Electron.WebContents, script: string): Promise<
   }
 }
 
+function readNavigationHistoryFlags(wc: Electron.WebContents): {
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+} {
+  if (wc.isDestroyed()) return { canGoBack: false, canGoForward: false };
+  return {
+    canGoBack: wc.navigationHistory.canGoBack(),
+    canGoForward: wc.navigationHistory.canGoForward(),
+  };
+}
+
 function attachGuestNavigationListeners(
   wc: Electron.WebContents,
   events: BrowserGuestEvents
 ): void {
   wc.setWindowOpenHandler(() => ({ action: "deny" }));
-  wc.on("will-navigate", (event, url) => {
-    events.onWillNavigate(url, () => event.preventDefault());
-  });
-  wc.on("will-redirect", (event, url) => {
-    events.onWillNavigate(url, () => event.preventDefault());
-  });
-  wc.on("did-navigate", (_event, url) => {
-    events.onDidNavigate(
-      url,
-      wc.navigationHistory.canGoBack(),
-      wc.navigationHistory.canGoForward()
-    );
-  });
-  wc.on("did-navigate-in-page", (_event, url) => {
-    events.onDidNavigate(
-      url,
-      wc.navigationHistory.canGoBack(),
-      wc.navigationHistory.canGoForward()
-    );
-  });
-  wc.on("did-start-loading", () => events.onLoadingChanged(true));
-  wc.on("did-stop-loading", () => events.onLoadingChanged(false));
+  wc.on("will-navigate", (event, url) => events.onWillNavigate(url, () => event.preventDefault()));
+  wc.on("will-redirect", (event, url) => events.onWillNavigate(url, () => event.preventDefault()));
+  const emitNav = (url: string): void => {
+    const nav = readNavigationHistoryFlags(wc);
+    events.onDidNavigate(url, nav.canGoBack, nav.canGoForward);
+  };
+  wc.on("did-navigate", (_event, url) => emitNav(url));
+  wc.on("did-navigate-in-page", (_event, url) => emitNav(url));
+  const emitLoad = (isLoading: boolean): void => {
+    const nav = readNavigationHistoryFlags(wc);
+    events.onLoadingChanged(isLoading, nav.canGoBack, nav.canGoForward);
+  };
+  wc.on("did-start-loading", () => emitLoad(true));
+  wc.on("did-stop-loading", () => emitLoad(false));
   wc.on("page-title-updated", (_event, title) => events.onTitleUpdated(title));
+}
+
+function attachGuestOverlayListeners(args: {
+  readonly wc: Electron.WebContents;
+  readonly view: WebContentsView;
+  readonly events: BrowserGuestEvents;
+  readonly annotationNonce: string;
+  readonly state: GuestOverlayState;
+}): void {
+  const { wc, view, events, annotationNonce, state } = args;
+  wc.on("console-message", (details) => {
+    const picked = parseAnnotationConsoleMessage(details.message, annotationNonce);
+    if (picked === null || !events.onAnnotationPicked) return;
+    void captureAnnotationThumbnail(wc, view, picked.rect).then((thumbnailDataUrl) => {
+      events.onAnnotationPicked?.({ ...picked, thumbnailDataUrl });
+    });
+  });
+  wc.on("did-finish-load", () => {
+    if (state.annotationEnabled) {
+      void safeExecuteJs(wc, buildAnnotationOverlayScript(annotationNonce, true));
+    }
+    if (state.annotationPins.length > 0) {
+      void safeExecuteJs(wc, buildSyncPinsScript(state.annotationPins));
+    }
+    if (state.agentOverlayStatus !== null) {
+      void safeExecuteJs(wc, buildShowAgentCursorOverlayScript(state.agentOverlayStatus));
+    }
+  });
+}
+
+function toggleWebContentsDevTools(wc: Electron.WebContents): void {
+  if (wc.isDestroyed()) return;
+  if (wc.isDevToolsOpened()) {
+    wc.closeDevTools();
+    return;
+  }
+  wc.openDevTools({ mode: "detach" });
 }
 
 function createElectronBrowserGuest(
@@ -133,53 +182,29 @@ function createElectronBrowserGuest(
   });
   const wc = view.webContents;
   const annotationNonce = `__SOLIR_ANN_${crypto.randomBytes(16).toString("hex")}__`;
+  const overlayState: GuestOverlayState = {
+    annotationEnabled: false,
+    annotationPins: [],
+    agentOverlayStatus: null,
+  };
   let attached = false;
-  let annotationEnabled = false;
-  let annotationPins: readonly BrowserAnnotationPin[] = [];
 
   attachGuestNavigationListeners(wc, events);
-
-  wc.on("console-message", (details) => {
-    const picked = parseAnnotationConsoleMessage(details.message, annotationNonce);
-    if (picked === null || !events.onAnnotationPicked) return;
-    void captureAnnotationThumbnail(wc, view, picked.rect).then((thumbnailDataUrl) => {
-      events.onAnnotationPicked?.({
-        url: picked.url,
-        selector: picked.selector,
-        tagName: picked.tagName,
-        textExcerpt: picked.textExcerpt,
-        rect: picked.rect,
-        thumbnailDataUrl,
-      });
-    });
-  });
-
-  wc.on("did-finish-load", () => {
-    if (annotationEnabled) {
-      void safeExecuteJs(wc, buildAnnotationOverlayScript(annotationNonce, true));
-    }
-    if (annotationPins.length > 0) {
-      void safeExecuteJs(wc, buildSyncPinsScript(annotationPins));
-    }
-  });
+  attachGuestOverlayListeners({ wc, view, events, annotationNonce, state: overlayState });
 
   return {
     partition,
-    loadURL(url: string) {
-      void wc.loadURL(url);
-    },
-    goBack() {
+    loadURL: (url) => void wc.loadURL(url),
+    goBack: () => {
       if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
     },
-    goForward() {
+    goForward: () => {
       if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
     },
-    reload() {
-      wc.reload();
-    },
-    setBounds(bounds: BrowserBounds) {
-      view.setBounds(bounds);
-    },
+    reload: () => wc.reload(),
+    canGoBack: () => readNavigationHistoryFlags(wc).canGoBack,
+    canGoForward: () => readNavigationHistoryFlags(wc).canGoForward,
+    setBounds: (bounds) => view.setBounds(bounds),
     attach() {
       if (attached) return;
       const win = getMainWindow();
@@ -190,23 +215,31 @@ function createElectronBrowserGuest(
     detach() {
       if (!attached) return;
       const win = getMainWindow();
-      if (win !== null && !win.isDestroyed()) {
-        win.contentView.removeChildView(view);
-      }
+      if (win !== null && !win.isDestroyed()) win.contentView.removeChildView(view);
       attached = false;
     },
-    captureSnapshot() {
-      return captureFullPageSnapshot(wc, attached);
-    },
-    async setAnnotationMode(enabled: boolean) {
-      annotationEnabled = enabled;
+    captureSnapshot: () => captureFullPageSnapshot(wc, attached),
+    async setAnnotationMode(enabled) {
+      overlayState.annotationEnabled = enabled;
       await safeExecuteJs(wc, buildAnnotationOverlayScript(annotationNonce, enabled));
     },
-    async syncAnnotationPins(pins: readonly BrowserAnnotationPin[]) {
-      annotationPins = pins;
+    async syncAnnotationPins(pins) {
+      overlayState.annotationPins = pins;
       await safeExecuteJs(wc, buildSyncPinsScript(pins));
     },
-    async destroy(clearStorage: boolean) {
+    toggleDevTools: () => toggleWebContentsDevTools(wc),
+    closeDevTools() {
+      if (!wc.isDestroyed() && wc.isDevToolsOpened()) wc.closeDevTools();
+    },
+    async showAgentCursorOverlay(statusText) {
+      overlayState.agentOverlayStatus = statusText;
+      await safeExecuteJs(wc, buildShowAgentCursorOverlayScript(statusText));
+    },
+    async hideAgentCursorOverlay() {
+      overlayState.agentOverlayStatus = null;
+      await safeExecuteJs(wc, buildHideAgentCursorOverlayScript());
+    },
+    async destroy(clearStorage) {
       this.detach();
       if (!wc.isDestroyed()) wc.close();
       if (clearStorage) await guestSession.clearStorageData();

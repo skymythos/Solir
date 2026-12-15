@@ -472,11 +472,18 @@ func assertACPSessionIsolated(t *testing.T, ownTag, foreignTag string, events []
 	t.Helper()
 	ownHits := 0
 	approvals := 0
+	userInputs := 0
 	for _, ev := range events {
 		combined := ev.Text + " " + ev.Title
 		if ev.Approval != nil {
 			approvals++
 			combined += " " + ev.Approval.Target + " " + ev.Approval.Kind
+		}
+		if ev.UserInput != nil {
+			userInputs++
+			for _, q := range ev.UserInput.Questions {
+				combined += " " + q.Question + " " + q.Header
+			}
 		}
 		if strings.Contains(combined, foreignTag) {
 			t.Fatalf("session %s received cross-talk from %s in event %+v", ownTag, foreignTag, ev)
@@ -488,8 +495,8 @@ func assertACPSessionIsolated(t *testing.T, ownTag, foreignTag string, events []
 	if ownHits == 0 {
 		t.Fatalf("session %s received no own events", ownTag)
 	}
-	if approvals < 2 {
-		t.Fatalf("expected permission + elicitation approvals for %s, got %d", ownTag, approvals)
+	if approvals < 1 || userInputs < 1 {
+		t.Fatalf("expected permission approval and elicitation user input for %s, got approvals=%d userInputs=%d", ownTag, approvals, userInputs)
 	}
 }
 
@@ -762,6 +769,46 @@ func TestRouterAutoNegotiationAndFallback(t *testing.T) {
 	if err != nil || acpRes.Tier != TierStructured || acpRes.Text != "single-reply" {
 		t.Fatalf("router gemini ACP turn failed: res=%+v err=%v", acpRes, err)
 	}
+
+	if !router.Capabilities("codex").NativeCompact || router.Capabilities("claude").NativeCompact {
+		t.Fatalf("unexpected compact capability flags: codex=%+v claude=%+v", router.Capabilities("codex"), router.Capabilities("claude"))
+	}
+	if router.Capabilities("grok").Streaming || !router.Capabilities("grok").Interrupt {
+		t.Fatalf("unexpected oneshot capability flags: %+v", router.Capabilities("grok"))
+	}
+}
+
+func TestCLIOneShotAdapterEmitsCanonicalEventsAndScrubs(t *testing.T) {
+	drv := &fakeSandboxDriver{mode: "oneshot_echo"}
+	router := NewRouter(drv)
+	defer func() {
+		if err := router.Close(); err != nil {
+			t.Errorf("close router: %v", err)
+		}
+	}()
+
+	var events []CanonicalEvent
+	res, err := router.RunTurn(context.Background(), TurnRequest{
+		SessionID:  "sess-grok-1",
+		RunID:      "run-grok-1",
+		ToolID:     "grok",
+		BinaryPath: "/bin/grok",
+		WorkDir:    t.TempDir(),
+		Prompt:     "ping",
+		Model:      "grok-code",
+		ScrubFunc:  testSecretScrubber,
+	}, func(ev CanonicalEvent) {
+		events = append(events, ev)
+	})
+	if err != nil {
+		t.Fatalf("oneshot RunTurn failed: %v", err)
+	}
+	if strings.Contains(res.Text, "sk-secret-1234") || !strings.Contains(res.Text, "[REDACTED]") {
+		t.Fatalf("expected scrubbed output, got %q", res.Text)
+	}
+	if len(events) < 3 || events[0].Kind != EventTurnStarted || events[len(events)-1].Kind != EventTurnCompleted {
+		t.Fatalf("unexpected oneshot events: %+v", events)
+	}
 }
 
 func TestHelperMockAdapterProcess(t *testing.T) {
@@ -780,6 +827,8 @@ func runMockHelperProcess(mode string) {
 		mockClaudeSteer()
 	case "claude_hang":
 		mockClaudeHang()
+	case "claude_parity_control":
+		mockClaudeParityControl()
 	case "codex_appserver":
 		mockCodexAppServer()
 	case "acp_isolation":
@@ -792,6 +841,10 @@ func runMockHelperProcess(mode string) {
 		mockACPCancel()
 	case "acp_retire_once":
 		mockACPRetireOnce()
+	case "agy_acp_full":
+		runMockAgyACPFullServer()
+	case "oneshot_echo":
+		_, _ = io.WriteString(os.Stdout, "oneshot ok sk-secret-1234\n")
 	default:
 		os.Exit(2)
 	}

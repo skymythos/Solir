@@ -8,6 +8,7 @@ import {
   create,
   DagDispatchRequestSchema,
   DagDispatchResponseSchema,
+  DagGateCreateRequestSchema,
   DagGateResolveRequestSchema,
   DagGetRequestSchema,
   DagSnapshotSchema,
@@ -44,6 +45,8 @@ import {
   SessionQueueListResponseSchema,
   SessionQueueUpsertRequestSchema,
   SessionSchema,
+  SessionSearchRequestSchema,
+  SessionSearchResponseSchema,
   SessionSteerRequestSchema,
   SessionSteerResponseSchema,
   SetSessionPinnedRequestSchema,
@@ -414,11 +417,27 @@ function makeDagTestResponder(shouldRefuse: () => boolean): RpcResponder {
             id: input.taskId || "task-2",
             projectId: input.projectId,
             title: input.title,
+            prompt: input.prompt,
             toolId: input.toolId,
             dependsOn: input.dependsOn,
             gateId: input.gateId,
+            useWorktree: input.useWorktree,
             status: DagTaskStatus.RUNNING,
           },
+        })
+      );
+    },
+    [ClefOp.ORCHESTRATION_GATE_CREATE]: (req) => {
+      const input = fromBinary(DagGateCreateRequestSchema, req.payload);
+      return toBinary(
+        DecisionGateSchema,
+        create(DecisionGateSchema, {
+          id: input.gateId || "gate-created-1",
+          projectId: input.projectId,
+          title: input.title,
+          prompt: input.prompt,
+          resolved: false,
+          approved: false,
         })
       );
     },
@@ -1209,6 +1228,109 @@ describe("Stage B Orchestration, Governance, Review & Attention", () => {
     await graph.dispatcher.dispatch({ kind: "session.delete", sessionId: "sess-wt" });
     expect(graph.getState().worktreeRecoveryNotice?.sessionId).toBe("sess-wt");
     expect(graph.getState().worktreeRecoveryNotice?.title).toBe("Worktree Thread");
+
+    graph.dispose();
+  });
+
+  it("handles decision gate creation, DAG useWorktree propagation, and session search plumbing", async () => {
+    const env = createOrchestrationTestHarness((req) => {
+      if (req.op === ClefOp.SESSION_SEARCH) {
+        const input = fromBinary(SessionSearchRequestSchema, req.payload);
+        return toBinary(
+          SessionSearchResponseSchema,
+          create(SessionSearchResponseSchema, {
+            hits: [
+              {
+                sessionId: "sess-wt",
+                title: "Worktree Thread",
+                cli: "claude",
+                snippet: `matched ${input.query}`,
+                updatedAtUnix: 1797094800n,
+              },
+            ],
+          })
+        );
+      }
+      return makeDagTestResponder(() => false)(req);
+    });
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+
+    expect(
+      parseExternalAppIntent({
+        kind: "orchestration.gateCreate",
+        projectId: "proj-1",
+        title: "Security Signoff",
+        prompt: "Review diff",
+      })
+    ).toEqual({
+      kind: "orchestration.gateCreate",
+      projectId: "proj-1",
+      gateId: undefined,
+      title: "Security Signoff",
+      prompt: "Review diff",
+    });
+
+    expect(parseExternalAppIntent({ kind: "session.search", query: "auth", limit: 10 })).toEqual({
+      kind: "session.search",
+      query: "auth",
+      limit: 10,
+    });
+
+    await graph.dispatcher.dispatch({
+      kind: "orchestration.gateCreate",
+      projectId: "proj-1",
+      title: "   ",
+    });
+    expect(graph.getState().toastMessage).toBe("Gate title is required");
+    expect(env.sentRequests).toHaveLength(0);
+
+    await graph.dispatcher.dispatch({
+      kind: "orchestration.gateCreate",
+      projectId: "proj-1",
+      title: "Security Signoff",
+      prompt: "Confirm sandbox policy",
+    });
+    const createdGate = graph.getState().dagByProjectId["proj-1"]?.gates[0];
+    expect(createdGate?.id).toBe("gate-created-1");
+    expect(createdGate?.title).toBe("Security Signoff");
+
+    await graph.dispatcher.dispatch({
+      kind: "orchestration.dagDispatch",
+      projectId: "proj-1",
+      title: "Direct task",
+      prompt: "Run checks",
+      gateId: "gate-created-1",
+      useWorktree: false,
+    });
+    const dispatchReq = env.sentRequests.find((r) => r.op === ClefOp.ORCHESTRATION_DAG_DISPATCH);
+    expect(dispatchReq).toBeDefined();
+    const decodedDispatch = fromBinary(DagDispatchRequestSchema, dispatchReq!.payload);
+    expect(decodedDispatch.useWorktree).toBe(false);
+    expect(graph.getState().dagByProjectId["proj-1"]?.tasks[0]?.prompt).toBe("Run checks");
+    expect(graph.getState().dagByProjectId["proj-1"]?.tasks[0]?.useWorktree).toBe(false);
+
+    await graph.dispatcher.dispatch({ kind: "session.search", query: "sandbox", limit: 5 });
+    expect(graph.getState().sessionSearchQuery).toBe("sandbox");
+    expect(graph.getState().sessionSearchBusy).toBe(false);
+    expect(graph.getState().sessionSearchHits).toEqual([
+      {
+        sessionId: "sess-wt",
+        title: "Worktree Thread",
+        cli: "claude",
+        snippet: "matched sandbox",
+        updatedAtUnix: 1797094800,
+      },
+    ]);
+
+    const searchCountBeforeClear = env.sentRequests.filter(
+      (r) => r.op === ClefOp.SESSION_SEARCH
+    ).length;
+    await graph.dispatcher.dispatch({ kind: "session.search", query: "   " });
+    expect(graph.getState().sessionSearchQuery).toBe("");
+    expect(graph.getState().sessionSearchHits).toEqual([]);
+    expect(env.sentRequests.filter((r) => r.op === ClefOp.SESSION_SEARCH)).toHaveLength(
+      searchCountBeforeClear
+    );
 
     graph.dispose();
   });

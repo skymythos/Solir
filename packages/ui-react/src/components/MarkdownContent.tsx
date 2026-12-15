@@ -1,6 +1,4 @@
-import { useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
-import { Check, Copy } from "lucide-react";
+import type { ReactNode } from "react";
 import { tokenizeMarkdownInline, type MarkdownInlineToken } from "../lib/markdownInline";
 import {
   parseMarkdownBlocks,
@@ -9,6 +7,7 @@ import {
   type TableAlign,
 } from "../lib/markdownParser";
 import { cn } from "../lib/utils";
+import { CodeFenceCard } from "./MarkdownCodeFence";
 import { MarkdownInlineLink } from "./MarkdownInlineLink";
 import { InlineCodeOrThread, InlineTextWithThreads } from "./ThreadShortcutButton";
 
@@ -51,36 +50,6 @@ function InlineText({ text, depth = 0 }: { text: string; depth?: number }) {
   if (depth >= MAX_INLINE_DEPTH) return text;
   const tokens = tokenizeMarkdownInline(text);
   return <>{tokens.map((token, idx) => renderToken(token, idx, depth))}</>;
-}
-
-function CodeFenceCard({ lang, code }: { lang: string; code: string }) {
-  const { t } = useTranslation("web");
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = () => {
-    void navigator.clipboard?.writeText(code);
-    setCopied(true);
-  };
-
-  return (
-    <div className="my-2 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-secondary/75">
-      <div className="flex items-center justify-between border-b border-border/80 bg-secondary/90 px-3 py-1.5 text-[11px] text-muted-foreground">
-        <span className="font-mono">{lang || "txt"}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          onMouseLeave={() => setCopied(false)}
-          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 hover:bg-card hover:text-foreground"
-        >
-          {copied ? <Check className="size-3 text-[var(--ok)]" /> : <Copy className="size-3" />}
-          <span>{copied ? t("stream.copied") : t("stream.copy")}</span>
-        </button>
-      </div>
-      <pre className="solir-thin-scroll w-full max-w-full overflow-x-auto p-3 font-mono text-[12px] leading-relaxed text-foreground">
-        <code>{code}</code>
-      </pre>
-    </div>
-  );
 }
 
 const ALIGN_CLASSES: Record<TableAlign, string> = {

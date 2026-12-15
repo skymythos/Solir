@@ -42,6 +42,17 @@ message StreamBlockMeta {
   string surface_id = 13;
   string catalog_id = 14;
   string protocol_version = 15;
+  string turn_id = 16;
+  string phase = 17;
+  string tool_kind = 18;
+  int32 exit_code = 19;
+  bool has_exit_code = 20;
+  string cwd = 21;
+  string tool_status = 22;
+  string checkpoint_id = 23;
+  int64 event_seq = 24;
+  bool has_git_checkpoint = 25;
+  string idempotency_key = 26;
 }
 
 message StreamBlock {
@@ -159,6 +170,7 @@ message SendPromptRequest {
   repeated string mounted_skills = 8;
   repeated string mounted_mcps = 9;
   string project_id = 10;
+  string collaboration_mode = 11;
 }
 
 message SendPromptResponse {
@@ -192,6 +204,8 @@ message ContextUsage {
   string model = 6;
   string cli = 7;
   string source = 8;
+  int64 cache_write_tokens = 9;
+  double cost_usd = 10;
 }
 
 message TurnEvent {
@@ -199,6 +213,8 @@ message TurnEvent {
   string run_id = 2;
   string error = 3;
   ContextUsage usage = 4;
+  int64 duration_ms = 5;
+  string status = 6;
 }
 
 message MergeSessionRequest {
@@ -232,4 +248,82 @@ message SessionA2uiActionResponse {
 
 message SessionTakeoverLocalRequest {
   string session_id = 1;
+}
+
+message UserInputOption {
+  string label = 1;
+  string description = 2;
+}
+
+message UserInputQuestion {
+  string id = 1;
+  string header = 2;
+  string question = 3;
+  bool allow_other = 4;
+  bool mask_input = 5;
+  repeated UserInputOption options = 6;
+}
+
+message UserInputRequest {
+  string request_id = 1;
+  string session_id = 2;
+  string run_id = 3;
+  repeated UserInputQuestion questions = 4;
+}
+
+message UserInputAnswer {
+  repeated string answers = 1;
+}
+
+message UserInputReply {
+  string request_id = 1;
+  bool dismissed = 2;
+  map<string, UserInputAnswer> answers = 3;
+}
+
+message CompactSessionRequest {
+  string session_id = 1;
+}
+
+message SessionSearchRequest {
+  string query = 1;
+  int32 limit = 2;
+}
+
+message SessionSearchHit {
+  string session_id = 1;
+  string title = 2;
+  string cli = 3;
+  string snippet = 4;
+  int64 updated_at_unix = 5;
+}
+
+message SessionSearchResponse {
+  repeated SessionSearchHit hits = 1;
+}
+
+message RevertSessionRequest {
+  string session_id = 1;
+  string checkpoint_id = 2;
+  int64 up_to_seq = 3;
+  bool revert_git = 4;
+  bool revert_chat = 5;
+}
+
+message RevertSessionResponse {
+  string session_id = 1;
+  int64 reverted_seq = 2;
+  string restored_tree_sha = 3;
+  int32 files_restored = 4;
+  string restored_prompt = 5;
+  bool git_reverted = 6;
+  bool chat_reverted = 7;
+}
+
+message SessionRevertedPayload {
+  string session_id = 1;
+  int64 reverted_seq = 2;
+  string checkpoint_id = 3;
+  bool git_reverted = 4;
+  bool chat_reverted = 5;
 }

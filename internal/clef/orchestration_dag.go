@@ -224,14 +224,187 @@ func (s *OrchestrationStore) UpsertSubagent(act *clefpb.SubagentActivity) *clefp
 	if act == nil || strings.TrimSpace(act.GetId()) == "" {
 		return nil
 	}
-	cloned := proto.Clone(act).(*clefpb.SubagentActivity)
-	if cloned.GetUpdatedAt() == "" {
-		cloned.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	s.mu.Lock()
+	prev := s.subagents[strings.TrimSpace(act.GetId())]
+	merged := mergeSubagentActivity(prev, act)
+	s.subagents[merged.GetId()] = merged
+	s.mu.Unlock()
+	return proto.Clone(merged).(*clefpb.SubagentActivity)
+}
+
+func mergeSubagentActivity(prev, next *clefpb.SubagentActivity) *clefpb.SubagentActivity {
+	merged := proto.Clone(next).(*clefpb.SubagentActivity)
+	merged.Id = strings.TrimSpace(merged.GetId())
+	now := time.Now().UTC()
+	if prev != nil {
+		preserveSubagentStrings(merged, prev)
+		preserveSubagentMetrics(merged, prev, now.UnixMilli())
+	}
+	if merged.GetStartedAtUnixMs() <= 0 {
+		merged.StartedAtUnixMs = now.UnixMilli()
+	}
+	if merged.GetDurationMs() <= 0 && isTerminalSubagentStatus(merged.GetStatus()) {
+		merged.DurationMs = max(now.UnixMilli()-merged.GetStartedAtUnixMs(), 1)
+	}
+	if merged.GetUpdatedAt() == "" {
+		merged.UpdatedAt = now.Format(time.RFC3339)
+	}
+	return merged
+}
+
+func preserveSubagentStrings(dst, prev *clefpb.SubagentActivity) {
+	if strings.TrimSpace(dst.GetParentSessionId()) == "" {
+		dst.ParentSessionId = prev.GetParentSessionId()
+	}
+	if strings.TrimSpace(dst.GetChildSessionId()) == "" {
+		dst.ChildSessionId = prev.GetChildSessionId()
+	}
+	if strings.TrimSpace(dst.GetRole()) == "" {
+		dst.Role = prev.GetRole()
+	}
+	if strings.TrimSpace(dst.GetToolId()) == "" {
+		dst.ToolId = prev.GetToolId()
+	}
+	if strings.TrimSpace(dst.GetModel()) == "" {
+		dst.Model = prev.GetModel()
+	}
+	if strings.TrimSpace(dst.GetSummary()) == "" {
+		dst.Summary = prev.GetSummary()
+	}
+	if strings.TrimSpace(dst.GetPrompt()) == "" {
+		dst.Prompt = prev.GetPrompt()
+	}
+	if strings.TrimSpace(dst.GetOutput()) == "" {
+		dst.Output = prev.GetOutput()
+	}
+}
+
+func preserveSubagentMetrics(dst, prev *clefpb.SubagentActivity, nowMs int64) {
+	if dst.GetStatus() == clefpb.SubagentStatus_SUBAGENT_STATUS_UNSPECIFIED {
+		dst.Status = prev.GetStatus()
+	}
+	if dst.GetStartedAtUnixMs() <= 0 && prev.GetStartedAtUnixMs() > 0 {
+		dst.StartedAtUnixMs = prev.GetStartedAtUnixMs()
+	}
+	if dst.GetDurationMs() <= 0 {
+		if prev.GetDurationMs() > 0 {
+			dst.DurationMs = prev.GetDurationMs()
+		} else if isTerminalSubagentStatus(dst.GetStatus()) && dst.GetStartedAtUnixMs() > 0 {
+			dst.DurationMs = max(nowMs-dst.GetStartedAtUnixMs(), 1)
+		}
+	}
+	if dst.GetInputTokens() <= 0 {
+		dst.InputTokens = prev.GetInputTokens()
+	}
+	if dst.GetOutputTokens() <= 0 {
+		dst.OutputTokens = prev.GetOutputTokens()
+	}
+	dst.ToolCalls = mergeUniqueStrings(prev.GetToolCalls(), dst.GetToolCalls())
+}
+
+func isTerminalSubagentStatus(st clefpb.SubagentStatus) bool {
+	return st == clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED ||
+		st == clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED ||
+		st == clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
+}
+
+func mergeUniqueStrings(prev, next []string) []string {
+	if len(prev) == 0 && len(next) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(prev)+len(next))
+	out := make([]string, 0, len(prev)+len(next))
+	for _, list := range [][]string{prev, next} {
+		for _, item := range list {
+			trimmed := strings.TrimSpace(item)
+			if trimmed == "" {
+				continue
+			}
+			if _, ok := seen[trimmed]; ok {
+				continue
+			}
+			seen[trimmed] = struct{}{}
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func (s *OrchestrationStore) DeleteSubagentsForSession(sessionID string) {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return
 	}
 	s.mu.Lock()
-	s.subagents[cloned.GetId()] = cloned
-	s.mu.Unlock()
-	return proto.Clone(cloned).(*clefpb.SubagentActivity)
+	defer s.mu.Unlock()
+	for id, act := range s.subagents {
+		if act.GetParentSessionId() == sid || act.GetChildSessionId() == sid {
+			delete(s.subagents, id)
+		}
+	}
+}
+
+func (s *OrchestrationStore) ListAllSubagents() []*clefpb.SubagentActivity {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*clefpb.SubagentActivity, 0, len(s.subagents))
+	for _, act := range s.subagents {
+		out = append(out, proto.Clone(act).(*clefpb.SubagentActivity))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].GetParentSessionId() != out[j].GetParentSessionId() {
+			return out[i].GetParentSessionId() < out[j].GetParentSessionId()
+		}
+		if out[i].GetStartedAtUnixMs() != out[j].GetStartedAtUnixMs() {
+			return out[i].GetStartedAtUnixMs() < out[j].GetStartedAtUnixMs()
+		}
+		return out[i].GetId() < out[j].GetId()
+	})
+	return out
+}
+
+func (s *OrchestrationStore) ExportSubagents() map[string][]*clefpb.SubagentActivity {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.subagents) == 0 {
+		return nil
+	}
+	out := make(map[string][]*clefpb.SubagentActivity)
+	for _, act := range s.subagents {
+		if act == nil || strings.TrimSpace(act.GetId()) == "" {
+			continue
+		}
+		pid := strings.TrimSpace(act.GetParentSessionId())
+		out[pid] = append(out[pid], proto.Clone(act).(*clefpb.SubagentActivity))
+	}
+	for _, list := range out {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].GetStartedAtUnixMs() != list[j].GetStartedAtUnixMs() {
+				return list[i].GetStartedAtUnixMs() < list[j].GetStartedAtUnixMs()
+			}
+			return list[i].GetId() < list[j].GetId()
+		})
+	}
+	return out
+}
+
+func (s *OrchestrationStore) ImportSubagents(byParent map[string][]*clefpb.SubagentActivity) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for parentID, list := range byParent {
+		cleanParent := strings.TrimSpace(parentID)
+		for _, act := range list {
+			if act == nil || strings.TrimSpace(act.GetId()) == "" {
+				continue
+			}
+			cloned := proto.Clone(act).(*clefpb.SubagentActivity)
+			cloned.Id = strings.TrimSpace(cloned.GetId())
+			if strings.TrimSpace(cloned.GetParentSessionId()) == "" {
+				cloned.ParentSessionId = cleanParent
+			}
+			s.subagents[cloned.GetId()] = cloned
+		}
+	}
 }
 
 func (s *OrchestrationStore) ListSubagents(parentSessionID string) []*clefpb.SubagentActivity {
@@ -391,6 +564,8 @@ func (s *OrchestrationStore) DispatchTask(
 		WorktreeDrifted: worktreeDrifted,
 		BaseCommit:      baseCommit,
 		UpdatedAt:       nowStr,
+		Prompt:          strings.TrimSpace(req.GetPrompt()),
+		UseWorktree:     req.GetUseWorktree(),
 	}
 	dag.tasks[tid] = task
 	dag.revision++
@@ -473,6 +648,9 @@ func (s *OrchestrationStore) refreshBlockedTasksLocked(dag *projectDAGState) {
 }
 
 func taskDependenciesReadyLocked(dag *projectDAGState, task *clefpb.DagTask) bool {
+	if task.GetWorktreeDrifted() {
+		return false
+	}
 	for _, depID := range task.GetDependsOn() {
 		dep, ok := dag.tasks[strings.TrimSpace(depID)]
 		if !ok || dep.GetStatus() != clefpb.DagTaskStatus_DAG_TASK_STATUS_COMPLETED {
@@ -485,4 +663,154 @@ func taskDependenciesReadyLocked(dag *projectDAGState, task *clefpb.DagTask) boo
 	}
 	gate, ok := dag.gates[gateID]
 	return ok && gate.GetResolved() && gate.GetApproved()
+}
+
+func (s *OrchestrationStore) SetTaskSessionAndStatus(
+	projectID, taskID, sessionID string,
+	status clefpb.DagTaskStatus,
+) (*clefpb.DagTask, *clefpb.DagSnapshot, error) {
+	pid := strings.TrimSpace(projectID)
+	tid := strings.TrimSpace(taskID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dag, ok := s.dags[pid]
+	if !ok {
+		return nil, nil, fmt.Errorf("dag project %q not found", pid)
+	}
+	task, ok := dag.tasks[tid]
+	if !ok {
+		return nil, nil, fmt.Errorf("dag task %q not found", tid)
+	}
+	if cleanSID := strings.TrimSpace(sessionID); cleanSID != "" {
+		task.SessionId = cleanSID
+	}
+	if status != clefpb.DagTaskStatus_DAG_TASK_STATUS_UNSPECIFIED {
+		task.Status = status
+	}
+	task.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	dag.revision++
+	return proto.Clone(task).(*clefpb.DagTask), s.snapshotDAGLocked(pid), nil
+}
+
+func (s *OrchestrationStore) ClaimReadyTasks(projectID string) ([]*clefpb.DagTask, *clefpb.DagSnapshot) {
+	pid := strings.TrimSpace(projectID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dag, ok := s.dags[pid]
+	if !ok {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(dag.tasks))
+	for id := range dag.tasks {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	var claimed []*clefpb.DagTask
+	for _, id := range ids {
+		task := dag.tasks[id]
+		if task.GetStatus() != clefpb.DagTaskStatus_DAG_TASK_STATUS_READY || strings.TrimSpace(task.GetPrompt()) == "" {
+			continue
+		}
+		task.Status = clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING
+		task.UpdatedAt = nowStr
+		claimed = append(claimed, proto.Clone(task).(*clefpb.DagTask))
+	}
+	if len(claimed) == 0 {
+		return nil, nil
+	}
+	dag.revision++
+	return claimed, s.snapshotDAGLocked(pid)
+}
+
+func (s *OrchestrationStore) ExportDAGSnapshots() []*clefpb.DagSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	pids := make([]string, 0, len(s.dags))
+	for pid := range s.dags {
+		pids = append(pids, pid)
+	}
+	sort.Strings(pids)
+	out := make([]*clefpb.DagSnapshot, 0, len(pids))
+	for _, pid := range pids {
+		out = append(out, s.snapshotDAGLocked(pid))
+	}
+	return out
+}
+
+func (s *OrchestrationStore) ImportDAGSnapshots(snaps []*clefpb.DagSnapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	for _, snap := range snaps {
+		if snap == nil {
+			continue
+		}
+		pid := strings.TrimSpace(snap.GetProjectId())
+		if pid == "" {
+			continue
+		}
+		dag := &projectDAGState{
+			revision: snap.GetRevision(),
+			tasks:    make(map[string]*clefpb.DagTask, len(snap.GetTasks())),
+			gates:    make(map[string]*clefpb.DecisionGate, len(snap.GetGates())),
+		}
+		importDAGTasksLocked(dag, snap.GetTasks(), nowStr)
+		importDAGGatesLocked(dag, snap.GetGates())
+		s.dags[pid] = dag
+	}
+}
+
+func importDAGTasksLocked(dag *projectDAGState, tasks []*clefpb.DagTask, nowStr string) {
+	for _, t := range tasks {
+		if t == nil || strings.TrimSpace(t.GetId()) == "" {
+			continue
+		}
+		cloned := proto.Clone(t).(*clefpb.DagTask)
+		if cloned.GetStatus() == clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING {
+			cloned.Status = clefpb.DagTaskStatus_DAG_TASK_STATUS_FAILED
+			cloned.UpdatedAt = nowStr
+		}
+		dag.tasks[cloned.GetId()] = cloned
+	}
+}
+
+func importDAGGatesLocked(dag *projectDAGState, gates []*clefpb.DecisionGate) {
+	for _, gate := range gates {
+		if gate == nil || strings.TrimSpace(gate.GetId()) == "" {
+			continue
+		}
+		cloned := proto.Clone(gate).(*clefpb.DecisionGate)
+		dag.gates[cloned.GetId()] = cloned
+	}
+}
+
+func (s *OrchestrationStore) ExportSessionQueues() map[string][]*clefpb.QueuedMessage {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.queues) == 0 {
+		return nil
+	}
+	out := make(map[string][]*clefpb.QueuedMessage, len(s.queues))
+	for sid, items := range s.queues {
+		if len(items) == 0 {
+			continue
+		}
+		out[sid] = cloneQueuedList(items)
+	}
+	return out
+}
+
+func (s *OrchestrationStore) ImportSessionQueues(queues map[string][]*clefpb.QueuedMessage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for sid, items := range queues {
+		cleanSID := strings.TrimSpace(sid)
+		if cleanSID == "" || len(items) == 0 {
+			continue
+		}
+		cloned := cloneQueuedList(items)
+		reindexQueue(cloned)
+		s.queues[cleanSID] = cloned
+	}
 }

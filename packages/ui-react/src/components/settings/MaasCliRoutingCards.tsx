@@ -1,19 +1,25 @@
-import { Loader2 } from "lucide-react";
-import type { CLIRoutingConfig, MaasProviderSummary } from "@solir/protocol";
-import { useI18n, type TranslateFn } from "../../i18n";
+import { Loader2, Search } from "lucide-react";
+import type { CLIRoutingConfig, MaasProviderSummary, ToolEntrySummary } from "@solir/protocol";
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { CliBrandIcon } from "../CliBrandIcon";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { Button } from "../ui/button";
+import {
+  DefaultModelSelect,
+  ModeRoutingSelect,
+  NativeOnlyAssistantControls,
+  resolveInstallBaseText,
+  type AssistantSpec,
+} from "./MaasCliRoutingParts";
 
-const ASSISTANT_SPECS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
+const ASSISTANT_SPECS: readonly AssistantSpec[] = [
   { id: "codex", label: "Codex" },
   { id: "claude", label: "Claude Code" },
+  { id: "agy", label: "Antigravity", nativeOnly: true },
   { id: "pi", label: "Pi" },
   { id: "dsh", label: "DeepSeek" },
 ];
-
-const FIRST_ASSIGNED = "__first__";
 
 function resolveActiveProvider(
   cfg: CLIRoutingConfig | undefined,
@@ -21,33 +27,6 @@ function resolveActiveProvider(
 ): MaasProviderSummary | undefined {
   if (cfg?.mode !== "maas" || !cfg.providerId) return undefined;
   return providers.find((p) => p.id === cfg.providerId && p.enabled);
-}
-
-function normalizeAssignedModelChoice(next: string): string {
-  if (next === FIRST_ASSIGNED) return "";
-  return next;
-}
-
-function resolveInstallSubtitle(
-  activeProv: MaasProviderSummary | undefined,
-  assignedCount: number,
-  t: TranslateFn
-): string {
-  const base = t("maas.installed");
-  if (!activeProv) return base;
-  return `${base} · ${assignedCount} ${t("maas.assignedCount")}`;
-}
-
-function resolveRouteSelection(next: string): { mode: "maas" | "native"; providerId?: string } {
-  if (next.startsWith("maas:")) {
-    return { mode: "maas", providerId: next.slice(5) };
-  }
-  return { mode: "native", providerId: undefined };
-}
-
-function resolveModeValue(activeProv: MaasProviderSummary | undefined): string {
-  if (activeProv) return `maas:${activeProv.id}`;
-  return "native";
 }
 
 function resolveCellBorderClass(index: number, total: number): string {
@@ -71,53 +50,6 @@ function resolveGridClass(total: number): string {
     return "grid grid-cols-1 overflow-clip rounded-2xl border border-border/75 bg-card/85";
   }
   return "grid grid-cols-1 divide-y divide-border/55 overflow-clip rounded-2xl border border-border/75 bg-card/85 @[540px]:grid-cols-2 @[540px]:divide-y-0";
-}
-
-function DefaultModelSelect(props: {
-  readonly cliId: string;
-  readonly cliLabel: string;
-  readonly providerId: string;
-  readonly assignedModels: readonly string[];
-  readonly defaultModel: string;
-  readonly disabled: boolean;
-}) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const { cliId, cliLabel, providerId, assignedModels, defaultModel, disabled } = props;
-  if (assignedModels.length === 0) return null;
-
-  return (
-    <Select
-      value={defaultModel || FIRST_ASSIGNED}
-      disabled={disabled}
-      onValueChange={(next) => {
-        void dispatch({
-          kind: "maas.setCliRouting",
-          cli: cliId,
-          mode: "maas",
-          providerId,
-          defaultModel: normalizeAssignedModelChoice(next),
-        });
-      }}
-    >
-      <SelectTrigger
-        aria-label={`${cliLabel} default model`}
-        className="h-7 w-full text-xs [&>span]:truncate"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={FIRST_ASSIGNED}>
-          {t("maas.defaultModelLabel")}: {assignedModels[0]}
-        </SelectItem>
-        {assignedModels.map((m) => (
-          <SelectItem key={m} value={m}>
-            {m}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
 }
 
 function AssistantIdentity(props: {
@@ -148,23 +80,43 @@ function AssistantIdentity(props: {
   );
 }
 
+function AssistantRoutingAction(props: {
+  readonly meta: AssistantSpec;
+  readonly toolInfo: ToolEntrySummary | undefined;
+  readonly activeProv: MaasProviderSummary | undefined;
+  readonly providers: readonly MaasProviderSummary[];
+  readonly busy: boolean;
+}) {
+  const { meta, toolInfo, activeProv, providers, busy } = props;
+  if (meta.nativeOnly) {
+    return <NativeOnlyAssistantControls meta={meta} toolInfo={toolInfo} />;
+  }
+  return (
+    <ModeRoutingSelect meta={meta} activeProv={activeProv} providers={providers} busy={busy} />
+  );
+}
+
 function AssistantRoutingCell(props: {
-  readonly meta: (typeof ASSISTANT_SPECS)[number];
+  readonly meta: AssistantSpec;
+  readonly toolInfo: ToolEntrySummary | undefined;
+  readonly discoveryEnabled: boolean;
   readonly cfg: CLIRoutingConfig | undefined;
   readonly providers: readonly MaasProviderSummary[];
   readonly index: number;
   readonly total: number;
 }) {
-  const dispatch = useDispatch();
   const { t } = useI18n();
   const busyAction = useSlice((s) => s.maasBusyAction);
-  const { meta, cfg, providers, index, total } = props;
+  const { meta, toolInfo, discoveryEnabled, cfg, providers, index, total } = props;
   const activeProv = resolveActiveProvider(cfg, providers);
   const assignedModels = activeProv?.cliAssignments[meta.id] ?? [];
-  const modeVal = resolveModeValue(activeProv);
   const switching = busyAction === `routing:${meta.id}`;
-  const showDefaultModel = Boolean(activeProv) && assignedModels.length > 0;
-  const subtitle = resolveInstallSubtitle(activeProv, assignedModels.length, t);
+  const showDefaultModel = !meta.nativeOnly && Boolean(activeProv) && assignedModels.length > 0;
+  const baseText = resolveInstallBaseText(true, discoveryEnabled, toolInfo, t);
+  let subtitle = baseText;
+  if (activeProv) {
+    subtitle = `${baseText} · ${assignedModels.length} ${t("maas.assignedCount")}`;
+  }
 
   return (
     <article
@@ -181,36 +133,13 @@ function AssistantRoutingCell(props: {
           subtitle={subtitle}
         />
 
-        <Select
-          value={modeVal}
-          disabled={busyAction !== null}
-          onValueChange={(next) => {
-            const parsed = resolveRouteSelection(next);
-            void dispatch({
-              kind: "maas.setCliRouting",
-              cli: meta.id,
-              mode: parsed.mode,
-              providerId: parsed.providerId,
-            });
-          }}
-        >
-          <SelectTrigger
-            aria-label={`${meta.label} routing mode`}
-            className="h-7 w-[124px] shrink-0 text-xs [&>span]:truncate"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="native">{t("maas.modeNative")}</SelectItem>
-            {providers
-              .filter((p) => p.enabled)
-              .map((p) => (
-                <SelectItem key={p.id} value={`maas:${p.id}`}>
-                  {p.name}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
+        <AssistantRoutingAction
+          meta={meta}
+          toolInfo={toolInfo}
+          activeProv={activeProv}
+          providers={providers}
+          busy={busyAction !== null}
+        />
       </div>
 
       {showDefaultModel && activeProv && (
@@ -228,27 +157,61 @@ function AssistantRoutingCell(props: {
 }
 
 export function MaasCliRoutingCards() {
+  const dispatch = useDispatch();
   const { t } = useI18n();
   const maas = useSlice((s) => s.maas);
   const clis = useSlice((s) => s.clis);
-  const visibleItems = ASSISTANT_SPECS.filter((meta) => clis.find((c) => c.id === meta.id)?.found);
-  if (visibleItems.length === 0) return null;
+  const tools = useSlice((s) => s.tools);
+  const allowPathScan = useSlice((s) => s.sandbox?.discovery.allowPathScan ?? false);
+
+  const visibleItems = ASSISTANT_SPECS.flatMap((meta) => {
+    const cliInfo = clis.find((c) => c.id === meta.id);
+    const toolInfo = tools.find((tool) => tool.id === meta.id);
+    if (!cliInfo?.found && !toolInfo?.installed) return [];
+    return [{ meta, toolInfo }];
+  });
+
+  if (visibleItems.length === 0 && allowPathScan) return null;
 
   return (
     <section className="@container space-y-2">
-      <h3 className="text-[13px] font-semibold text-foreground">{t("maas.routingTitle")}</h3>
-      <div className={resolveGridClass(visibleItems.length)}>
-        {visibleItems.map((meta, idx) => (
-          <AssistantRoutingCell
-            key={meta.id}
-            meta={meta}
-            cfg={maas.cliRouting[meta.id]}
-            providers={maas.providers}
-            index={idx}
-            total={visibleItems.length}
-          />
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold text-foreground">{t("maas.routingTitle")}</h3>
+        {!allowPathScan && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 rounded-full px-3 text-xs"
+            onClick={() =>
+              void dispatch({
+                kind: "sandbox.setDiscovery",
+                allowPathScan: true,
+                allowAuthCheck: true,
+              })
+            }
+          >
+            <Search className="size-3" />
+            {t("maas.enableDiscoveryAction")}
+          </Button>
+        )}
       </div>
+      {visibleItems.length > 0 && (
+        <div className={resolveGridClass(visibleItems.length)}>
+          {visibleItems.map((item, idx) => (
+            <AssistantRoutingCell
+              key={item.meta.id}
+              meta={item.meta}
+              toolInfo={item.toolInfo}
+              discoveryEnabled={allowPathScan}
+              cfg={maas.cliRouting[item.meta.id]}
+              providers={maas.providers}
+              index={idx}
+              total={visibleItems.length}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

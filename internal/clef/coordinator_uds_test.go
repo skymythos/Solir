@@ -270,8 +270,8 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	if closeErr := toolsRes.Body.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	if len(toolList) != 17 {
-		t.Fatalf("expected 17 coordinator + knowledge + workspace + a2ui tools, got %d", len(toolList))
+	if len(toolList) != 20 {
+		t.Fatalf("expected 20 coordinator + security + knowledge + workspace + a2ui tools, got %d", len(toolList))
 	}
 
 	// 3. Synchronous dispatch (wait=true) + child thread scoped to knowledge tools only.

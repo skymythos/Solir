@@ -4,9 +4,11 @@ import type {
   AutomationSummary,
   CLIRuntimeInfo,
   ConnectorSnapshotSummary,
+  ConversationDetailMode,
   DiffFileSummary,
   EmployeeSummary,
   ExecutionEnvironmentName,
+  FollowUpQueueMode,
   MaasStateSnapshot,
   MCPServerInfo,
   P2PStatus,
@@ -14,6 +16,7 @@ import type {
   ProjectArtifactSummary,
   ProjectMemoryState,
   PtySessionSummary,
+  RateLimitHitSummary,
   SandboxState,
   SessionContextUsage,
   SessionSummary,
@@ -36,9 +39,11 @@ import type {
 export type { ComposerQuote };
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
+import type { StaveBlockStoreState } from "./blockDescriptors";
 import type { StaveExtensibilityState } from "./extensibilityState";
 import type { StaveOrchestrationState } from "./orchestrationState";
 import type { StaveRemoteAndDelightState } from "./remoteAndDelightState";
+import type { StaveWorkspaceOpsState } from "./workspaceOpsState";
 import type { SessionBookmarksMap } from "./sessionBookmarks";
 
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
@@ -124,7 +129,12 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
 }
 
 export interface StaveState
-  extends StaveOrchestrationState, StaveExtensibilityState, StaveRemoteAndDelightState {
+  extends
+    StaveBlockStoreState,
+    StaveOrchestrationState,
+    StaveExtensibilityState,
+    StaveRemoteAndDelightState,
+    StaveWorkspaceOpsState {
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;
@@ -137,6 +147,8 @@ export interface StaveState
   readonly composerMountedSkills: readonly string[];
   readonly composerMountedMcps: readonly string[];
   readonly themePreference: ThemePreference;
+  readonly conversationDetailMode: ConversationDetailMode;
+  readonly followUpQueueMode: FollowUpQueueMode;
   readonly localePreference: LocalePreference;
   readonly resolvedLocale: SupportedLocale;
   readonly localePrefSeq: number;
@@ -170,8 +182,10 @@ export interface StaveState
   readonly computerUseHost: ComputerUseHostStatus | null;
   readonly computerUseBusy: boolean;
   readonly tools: readonly ToolEntrySummary[];
+  readonly toolsCheckingUpdates: boolean;
   readonly miseDetected: boolean;
   readonly toolInstallLogs: Readonly<Record<string, readonly string[]>>;
+  readonly rateLimitHitBySession: Readonly<Record<string, RateLimitHitSummary>>;
   readonly configuredSecrets: Readonly<Record<string, boolean>>;
   readonly capabilities: Capabilities;
 
@@ -183,6 +197,7 @@ export interface StaveState
   readonly files: readonly WorkspaceFileNode[];
   readonly selectedFilePath: string | null;
   readonly selectedFileContent: string | null;
+  readonly selectedFileHighlightLine: number | null;
   readonly selectedFileLoading: boolean;
   readonly selectedFileError: string | null;
   readonly clis: readonly CLIRuntimeInfo[];
@@ -207,8 +222,6 @@ export interface StaveState
   readonly activeWorktreePathByProjectId: Readonly<Record<string, string>>;
   readonly worktreeBusy: boolean;
 
-  readonly blockIdsBySession: Readonly<Record<string, readonly string[]>>;
-  readonly blocksById: Readonly<Record<string, StreamBlock>>;
   readonly bookmarkedBlockIdsBySession: SessionBookmarksMap;
   readonly lastEpochBySession: Readonly<Record<string, number>>;
   readonly lastSeqBySession: Readonly<Record<string, number>>;
@@ -220,6 +233,7 @@ export interface StaveState
   readonly cliLockedBySession: Readonly<Record<string, true>>;
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
   readonly usageBySession: Readonly<Record<string, SessionContextUsage>>;
+  readonly turnDurationMsByTurnId: Readonly<Record<string, number>>;
   readonly threadsBySession: Readonly<Record<string, readonly SessionThreadSummary[]>>;
   readonly projectMemoryByProjectId: Readonly<Record<string, ProjectMemoryEntry>>;
   readonly projectArtifactsByProjectId: Readonly<Record<string, readonly ProjectArtifactSummary[]>>;

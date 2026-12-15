@@ -1,87 +1,20 @@
-import { useRef, type ChangeEvent } from "react";
-import { Lock, Paperclip, Plus, Sparkles, X } from "lucide-react";
+import { Lock, Sparkles } from "lucide-react";
 import { isSessionCliLocked } from "@solir/stave";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "./CliBrandIcon";
-import { readFileAsBase64 } from "./composerPaste";
+import {
+  AttachmentPills,
+  AttachmentUploadButton,
+  PermissionModeSelect,
+} from "./ComposerAttachmentControls";
 import { ComposerMaasSwitch } from "./ComposerMaasSwitch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
+export { AttachmentPills, AttachmentUploadButton, PermissionModeSelect };
+
 const DEFAULT_VALUE = "__default__";
-
-export function AttachmentPills() {
-  const dispatch = useDispatch();
-  const attachments = useSlice((s) => s.composerAttachments);
-  if (attachments.length === 0) return null;
-
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 pb-1">
-      {attachments.map((item) => (
-        <span
-          key={item}
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/75 px-2.5 py-0.5 font-mono text-[11px] text-foreground"
-        >
-          <Paperclip className="size-3 text-primary" />
-          <span className="max-w-[200px] truncate">{item}</span>
-          <button
-            type="button"
-            aria-label={`Remove ${item}`}
-            onClick={() => void dispatch({ kind: "composer.removeAttachment", path: item })}
-            className="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
-          >
-            <X className="size-2.5" />
-          </button>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-export function AttachmentUploadButton() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const list = e.target.files;
-    if (!list) return;
-    for (const file of Array.from(list)) {
-      readFileAsBase64(file, (contentBase64) => {
-        if (!contentBase64) return;
-        void dispatch({
-          kind: "composer.uploadAttachment",
-          filename: file.name,
-          contentBase64,
-        });
-      });
-    }
-    e.target.value = "";
-  };
-
-  return (
-    <>
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        className="hidden"
-        aria-label={t("composer.attachTooltip")}
-        onChange={handleChange}
-      />
-      <button
-        type="button"
-        aria-label={t("composer.attachTooltip")}
-        title={t("composer.attachTooltip")}
-        onClick={() => inputRef.current?.click()}
-        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-      >
-        <Plus className="size-4" />
-      </button>
-    </>
-  );
-}
 
 function resolveActiveEfforts(
   activeCli: CLIRuntimeInfo | undefined,
@@ -181,7 +114,7 @@ function ModelSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) {
     >
       <SelectTrigger
         aria-label={t("composer.selectModelAria")}
-        className="h-7 min-w-0 max-w-[144px] gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground [&>span]:truncate"
+        className="h-7 min-w-[64px] max-w-[144px] shrink-0 gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground [&>span]:truncate"
       >
         <Sparkles className="size-3 shrink-0 opacity-70" />
         <SelectValue />

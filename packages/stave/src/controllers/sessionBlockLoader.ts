@@ -8,10 +8,12 @@ import { mapStreamBlock } from "../clef/mappers";
 import {
   assertInv08StateSafety,
   evictPassiveSessionBlocks,
+  rebuildSessionBlockDescriptors,
   touchLruOrder,
   type StaveState,
 } from "../state/store";
 import { runWithErrorToast, type ControllerContext } from "./types";
+import { collectReconciledOptimisticIds, mergeReconciledUserBlock } from "./userBlockReconcile";
 
 const DEFAULT_LAZY_BLOCK_LIMIT = 100;
 
@@ -44,15 +46,10 @@ function clearLoadingSession(
   return next;
 }
 
-export async function loadSessionBlocksIfNeeded(
+async function fetchAndHydrateSessionBlocks(
   ctx: ControllerContext,
   sessionId: string
 ): Promise<void> {
-  const prev = ctx.store.getState();
-  if (!prev.connected || prev.runtimeMode !== "live") return;
-  if (prev.loadedSessionIds[sessionId] || prev.loadingSessionIds[sessionId]) return;
-  if (!prev.sessions.some((s) => s.id === sessionId)) return;
-
   ctx.store.setState((s) => ({
     loadingSessionIds: { ...s.loadingSessionIds, [sessionId]: true },
   }));
@@ -86,22 +83,60 @@ export async function loadSessionBlocksIfNeeded(
   }
 }
 
+export async function loadSessionBlocksIfNeeded(
+  ctx: ControllerContext,
+  sessionId: string
+): Promise<void> {
+  const prev = ctx.store.getState();
+  if (!prev.connected || prev.runtimeMode !== "live") return;
+  if (prev.loadedSessionIds[sessionId] || prev.loadingSessionIds[sessionId]) return;
+  if (!prev.sessions.some((s) => s.id === sessionId)) return;
+  await fetchAndHydrateSessionBlocks(ctx, sessionId);
+}
+
+export async function loadSessionBlocks(
+  ctx: ControllerContext,
+  sessionId: string,
+  force: boolean
+): Promise<void> {
+  const prev = ctx.store.getState();
+  if (prev.loadingSessionIds[sessionId]) return;
+  if (!force && prev.loadedSessionIds[sessionId]) return;
+  await fetchAndHydrateSessionBlocks(ctx, sessionId);
+}
+
 function applyHydratedBlocks(
   state: StaveState,
   sessionId: string,
   blocks: readonly StreamBlock[],
   latestSeq: number
 ): Partial<StaveState> {
-  const nextBlocksById: Record<string, StreamBlock> = { ...state.blocksById };
-  for (const blk of blocks) {
-    nextBlocksById[blk.id] = blk;
-  }
   const existingIds = state.blockIdsBySession[sessionId] ?? [];
-  const nextIds = mergeSessionBlockIds(existingIds, blocks);
+  const reconciled = collectReconciledOptimisticIds(existingIds, state.blocksById, blocks);
+  const mergedByIncomingId = new Map<string, StreamBlock>();
+  const nextBlocksById: Record<string, StreamBlock> = { ...state.blocksById };
+  for (const [optId, incomingBlk] of reconciled) {
+    mergedByIncomingId.set(
+      incomingBlk.id,
+      mergeReconciledUserBlock(state.blocksById[optId], incomingBlk)
+    );
+    delete nextBlocksById[optId];
+  }
+  for (const blk of blocks) {
+    nextBlocksById[blk.id] = mergedByIncomingId.get(blk.id) ?? blk;
+  }
+  const survivingExisting = existingIds.filter((id) => !reconciled.has(id));
+  const nextIds = mergeSessionBlockIds(survivingExisting, blocks);
   const intermediate: StaveState = {
     ...state,
     blocksById: nextBlocksById,
     blockIdsBySession: { ...state.blockIdsBySession, [sessionId]: nextIds },
+    blockDescriptorsBySession: rebuildSessionBlockDescriptors(
+      state.blockDescriptorsBySession,
+      sessionId,
+      nextIds,
+      nextBlocksById
+    ),
     loadedSessionIds: { ...state.loadedSessionIds, [sessionId]: true },
     sessionBlockLruOrder: touchLruOrder(state.sessionBlockLruOrder, sessionId),
   };

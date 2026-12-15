@@ -99,6 +99,7 @@ function dispatchMenuAction(graph: StaveObjectGraph, action: string): void {
 }
 
 function handleDetachedTabClosed(graph: StaveObjectGraph, tabId: string): void {
+  void graph.dispatcher.dispatch({ kind: "window.markDetachedClosed", tabId });
   const state = graph.getState();
   let layoutMode = state.workspaceLayoutMode;
   if (layoutMode === "chat") layoutMode = "split";

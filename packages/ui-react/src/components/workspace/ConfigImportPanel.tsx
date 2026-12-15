@@ -10,6 +10,7 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { SessionHistoryImportSection } from "./SessionHistoryImportSection";
 
 function toggleCandidateId(ids: readonly string[], targetId: string): readonly string[] {
   if (ids.includes(targetId)) {
@@ -140,7 +141,10 @@ export function ConfigImportPanel() {
   const showEmptyHint = !preview || (preview.discoveryGranted && candidates.length === 0);
 
   const handleScan = () => {
-    void dispatch({ kind: "configImport.preview", sources: ["claude", "codex"] });
+    void dispatch({
+      kind: "configImport.preview",
+      sources: ["claude", "codex", "antigravity", "desktop"],
+    });
   };
 
   const handleApply = () => {
@@ -211,6 +215,8 @@ export function ConfigImportPanel() {
       )}
 
       {lastApply && <ConfigImportApplyResult summary={lastApply} />}
+
+      <SessionHistoryImportSection />
     </div>
   );
 }

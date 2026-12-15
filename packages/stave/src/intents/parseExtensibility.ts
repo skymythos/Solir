@@ -1,5 +1,6 @@
 import type { ConfigImportSourceName } from "@solir/protocol";
 import { EXTENSIBILITY_RUNTIME_INTENT_PARSERS } from "./parseExtensibilityRuntime";
+import { IM_UPDATER_INTENT_PARSERS } from "./parseImUpdater";
 import {
   parseNonEmptyTrimmed,
   parseOptionalNonEmptyTrimmed,
@@ -13,6 +14,8 @@ const DEFAULT_AUTOMATION_HISTORY_LIMIT = 50;
 const CONFIG_IMPORT_SOURCES: ReadonlySet<string> = new Set<ConfigImportSourceName>([
   "claude",
   "codex",
+  "antigravity",
+  "desktop",
 ]);
 
 function normalizeUniqueIds(raw: readonly string[]): readonly NonEmptyTrimmedString[] {
@@ -172,6 +175,24 @@ function parsePluginsRemove(intent: IntentByKind<"plugins.remove">): ParsedInten
   };
 }
 
+function parsePluginsRunAction(intent: IntentByKind<"plugins.runAction">): ParsedIntentResult {
+  const pluginId = parseNonEmptyTrimmed(intent.pluginId);
+  const panelId = parseNonEmptyTrimmed(intent.panelId);
+  const action = parseNonEmptyTrimmed(intent.action);
+  if (!pluginId || !panelId || !action) return { ok: false };
+  return {
+    ok: true,
+    intent: {
+      kind: "plugins.runAction",
+      pluginId,
+      panelId,
+      action,
+      projectId: parseOptionalNonEmptyTrimmed(intent.projectId),
+      payloadJson: parseOptionalNonEmptyTrimmed(intent.payloadJson),
+    },
+  };
+}
+
 function parseConfigImportPreview(
   intent: IntentByKind<"configImport.preview">
 ): ParsedIntentResult {
@@ -201,6 +222,37 @@ function parseConfigImportApply(intent: IntentByKind<"configImport.apply">): Par
   };
 }
 
+function parseSessionImportPreview(
+  intent: IntentByKind<"sessionImport.preview">
+): ParsedIntentResult {
+  let sources: readonly NonEmptyTrimmedString[] | undefined;
+  if (intent.sources !== undefined) {
+    sources = normalizeUniqueIds(intent.sources);
+  }
+  return {
+    ok: true,
+    intent: {
+      kind: "sessionImport.preview",
+      sources,
+    },
+  };
+}
+
+function parseSessionImportApply(intent: IntentByKind<"sessionImport.apply">): ParsedIntentResult {
+  const candidateIds = normalizeUniqueIds(intent.candidateIds);
+  if (candidateIds.length === 0) {
+    return { ok: false, toast: "Select at least one session to import" };
+  }
+  return {
+    ok: true,
+    intent: {
+      kind: "sessionImport.apply",
+      candidateIds,
+      targetProjectId: parseOptionalNonEmptyTrimmed(intent.targetProjectId),
+    },
+  };
+}
+
 export const EXTENSIBILITY_INTENT_PARSERS = {
   "hooks.refresh": parseHooksRefresh,
   "hooks.reload": parseHooksReload,
@@ -211,6 +263,10 @@ export const EXTENSIBILITY_INTENT_PARSERS = {
   "plugins.toggle": parsePluginsToggle,
   "plugins.remove": parsePluginsRemove,
   ...EXTENSIBILITY_RUNTIME_INTENT_PARSERS,
+  "plugins.runAction": parsePluginsRunAction,
   "configImport.preview": parseConfigImportPreview,
   "configImport.apply": parseConfigImportApply,
+  "sessionImport.preview": parseSessionImportPreview,
+  "sessionImport.apply": parseSessionImportApply,
+  ...IM_UPDATER_INTENT_PARSERS,
 } as const;

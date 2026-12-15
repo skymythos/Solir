@@ -1,3 +1,4 @@
+import { ACCOUNT_UPDATER_INTENT_PARSERS } from "./parseAccountUpdater";
 import { parseA2uiSetDataValue, parseA2uiSubmitAction } from "./parseA2ui";
 import {
   parseProjectReadFile,
@@ -25,14 +26,7 @@ import {
   parseOptionalNonEmptyTrimmed,
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
-import {
-  parseBlockToggleBookmark,
-  parseSessionCreate,
-  parseSessionFork,
-  parseSessionMerge,
-  parseSessionPurgeArchived,
-  parseSessionSetArchived,
-} from "./parseSession";
+import { SESSION_INTENT_PARSERS } from "./parseSession";
 import {
   parseBrowserActivateTab,
   parseBrowserCloseTab,
@@ -49,6 +43,8 @@ import { CONNECTOR_INTENT_PARSERS } from "./parseConnector";
 import { EXTENSIBILITY_INTENT_PARSERS } from "./parseExtensibility";
 import { ORCHESTRATION_INTENT_PARSERS } from "./parseOrchestration";
 import { REMOTE_INTENT_PARSERS } from "./parseRemote";
+import { STORAGE_HOST_INTENT_PARSERS } from "./parseStorageHost";
+import { WORKSPACE_OPS_INTENT_PARSERS } from "./parseWorkspaceOps";
 import type { ParsedAppIntent, ParsedIntentResult } from "./parseTypes";
 import type { AppIntent, IntentByKind } from "./types";
 
@@ -71,10 +67,14 @@ export type {
 } from "./parseTypes";
 
 const DEFAULT_SANDBOX_PROFILE = "default" as NonEmptyTrimmedString;
+const ATTACHMENT_ONLY_PROMPT = "Analyze the attached files." as NonEmptyTrimmedString;
 
 function parseChatSend(intent: IntentByKind<"chat.send">): ParsedIntentResult {
   const sessionId = parseNonEmptyTrimmed(intent.sessionId);
-  const prompt = parseNonEmptyTrimmed(intent.prompt);
+  let prompt = parseNonEmptyTrimmed(intent.prompt);
+  if (!prompt && intent.attachments && intent.attachments.length > 0) {
+    prompt = ATTACHMENT_ONLY_PROMPT;
+  }
   const cli = parseNonEmptyTrimmed(intent.cli);
   const idempotencyKey = parseNonEmptyTrimmed(intent.idempotencyKey);
   if (!sessionId || !prompt || !cli || !idempotencyKey) return { ok: false };
@@ -205,12 +205,7 @@ const INTENT_PARSERS: Readonly<
     [K in AppIntent["kind"]]: (intent: IntentByKind<K>) => ParsedIntentResult;
   }>
 > = {
-  "session.create": parseSessionCreate,
-  "session.fork": parseSessionFork,
-  "session.merge": parseSessionMerge,
-  "session.purgeArchived": parseSessionPurgeArchived,
-  "session.setArchived": parseSessionSetArchived,
-  "block.toggleBookmark": parseBlockToggleBookmark,
+  ...SESSION_INTENT_PARSERS,
   "chat.send": parseChatSend,
   "sidechat.send": parseSideChatSend,
   "project.create": parseProjectCreate,
@@ -254,6 +249,9 @@ const INTENT_PARSERS: Readonly<
   ...ORCHESTRATION_INTENT_PARSERS,
   ...EXTENSIBILITY_INTENT_PARSERS,
   ...REMOTE_INTENT_PARSERS,
+  ...ACCOUNT_UPDATER_INTENT_PARSERS,
+  ...STORAGE_HOST_INTENT_PARSERS,
+  ...WORKSPACE_OPS_INTENT_PARSERS,
 };
 
 export function parseIntentAtBoundary(intent: AppIntent): ParsedIntentResult {

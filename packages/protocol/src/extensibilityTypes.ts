@@ -123,6 +123,17 @@ export interface PluginPanelItem {
   readonly actions: readonly string[];
 }
 
+export interface PluginActionResultSummary {
+  readonly pluginId: string;
+  readonly panelId: string;
+  readonly action: string;
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly a2uiSurfaceJson?: string;
+  readonly durationMs: number;
+}
+
 export interface PluginEntryItem {
   readonly id: string;
   readonly name: string;
@@ -147,7 +158,7 @@ export interface PluginEntryItem {
   readonly runtimeStatus?: PluginRuntimeStatusItem;
 }
 
-export type ConfigImportSourceName = "claude" | "codex";
+export type ConfigImportSourceName = "claude" | "codex" | "antigravity" | "desktop";
 
 export type ConfigImportCategoryName = "agents_md" | "skill" | "mcp_server" | "hook" | "memory";
 
@@ -173,4 +184,73 @@ export interface ConfigImportApplySummary {
   readonly skippedCount: number;
   readonly importedIds: readonly string[];
   readonly warnings: readonly string[];
+}
+
+export interface ExternalSessionCandidateSummary {
+  readonly id: string;
+  readonly source: string;
+  readonly title: string;
+  readonly sourcePath: string;
+  readonly projectCwd: string;
+  readonly messageCount: number;
+  readonly preview: string;
+  readonly updatedAtUnix: number;
+  readonly alreadyImported: boolean;
+}
+
+export interface SessionImportPreviewResult {
+  readonly candidates: readonly ExternalSessionCandidateSummary[];
+  readonly discoveryGranted: boolean;
+}
+
+export interface SessionImportApplyResult {
+  readonly importedCount: number;
+  readonly skippedCount: number;
+  readonly createdSessionIds: readonly string[];
+  readonly warnings: readonly string[];
+}
+
+export type ImProviderName = "feishu" | "slack" | "dingtalk";
+
+export type ImConnectionStateName = "connected" | "connecting" | "disabled" | "error";
+
+export interface ImChannelSummary {
+  readonly id: string;
+  readonly provider: ImProviderName;
+  readonly displayName: string;
+  readonly appId: string;
+  readonly defaultChatId?: string;
+  readonly defaultProjectId?: string;
+  readonly locale?: string;
+  readonly enabled: boolean;
+  readonly allowNonRedlineApproval: boolean;
+  readonly hasCredentials: boolean;
+  readonly connectionState: ImConnectionStateName;
+  readonly lastError?: string;
+  readonly updatedAt?: string;
+}
+
+export interface ImChannelUpsertInput {
+  readonly id?: string;
+  readonly provider: ImProviderName;
+  readonly displayName: string;
+  readonly appId: string;
+  readonly defaultChatId?: string;
+  readonly defaultProjectId?: string;
+  readonly locale?: string;
+  readonly enabled?: boolean;
+  readonly allowNonRedlineApproval?: boolean;
+  readonly credentialKeyRef?: string;
+}
+
+export interface UpdaterStatusSummary {
+  readonly currentVersion: string;
+  readonly latestVersion: string;
+  readonly updateAvailable: boolean;
+  readonly verifiedDualPqc: boolean;
+  readonly stagedVersion?: string;
+  readonly status: string;
+  readonly detail?: string;
+  readonly checkedAt?: string;
+  readonly stageDir?: string;
 }

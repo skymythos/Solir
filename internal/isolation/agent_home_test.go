@@ -102,4 +102,10 @@ func TestPrepareEphemeralRunL0Validation(t *testing.T) {
 	if !strings.Contains(joinedArgs, `mcp_servers.cua_driver.command=`) || !strings.Contains(joinedArgs, `mcp_servers.cua_driver.args=`) {
 		t.Fatalf("expected codex inline mcp_servers flags for cua-driver, got %v", codexPrep.CLIArgs)
 	}
+	if len(codexPrep.TypedMCPServers) != 1 || codexPrep.TypedMCPServers[0].Name != "cua-driver" {
+		t.Fatalf("expected typed MCPServers populated at L0, got %+v", codexPrep.TypedMCPServers)
+	}
+	if len(codexPrep.TypedMCPServers[0].EnvVars) != 2 {
+		t.Fatalf("expected cua-driver envVars defaults, got %+v", codexPrep.TypedMCPServers[0].EnvVars)
+	}
 }

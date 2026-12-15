@@ -1,7 +1,12 @@
-import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
+import { ArrowUp, CornerDownLeft, ListOrdered, Square } from "lucide-react";
+import type { FollowUpQueueMode } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch } from "../primitives/StaveContext";
-import { AttachmentUploadButton, ComposerEngineControls } from "./ComposerControls";
+import {
+  AttachmentUploadButton,
+  ComposerEngineControls,
+  PermissionModeSelect,
+} from "./ComposerControls";
 import { ComposerAppshotPopover } from "./ComposerAppshotPopover";
 import { ComposerDictationPopover } from "./ComposerDictationPopover";
 import { ContextUsageBadge } from "./ContextUsageBadge";
@@ -18,25 +23,44 @@ function ComposerActionButton({
   isStreaming,
   canSend,
   canSteer,
+  followUpQueueMode,
 }: {
-  isStreaming: boolean;
-  canSend: boolean;
-  canSteer?: boolean;
+  readonly isStreaming: boolean;
+  readonly canSend: boolean;
+  readonly canSteer?: boolean;
+  readonly followUpQueueMode: FollowUpQueueMode;
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   if (isStreaming) {
+    const isQueueDefault = followUpQueueMode === "queue";
+    let followUpLabel = t("composer.steer");
+    let hintText = t("composer.steerHint");
+    if (isQueueDefault) {
+      followUpLabel = t("composer.queueAction");
+      hintText = t("composer.queueHint");
+    }
+
     return (
-      <div className="inline-flex items-center gap-1">
+      <div className="inline-flex items-center gap-1.5">
         {Boolean(canSteer) && (
-          <button
-            type="submit"
-            aria-label={t("composer.steer")}
-            title={t("composer.steer")}
-            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-border bg-secondary/90 text-foreground shadow-xs transition-[background-color,transform] duration-150 hover:bg-accent active:scale-95"
-          >
-            <CornerDownLeft className="size-3.5" />
-          </button>
+          <>
+            <span
+              data-testid="solir-composer-followup-hint"
+              className="hidden text-[10.5px] text-muted-foreground sm:inline"
+            >
+              {hintText}
+            </span>
+            <button
+              type="submit"
+              aria-label={followUpLabel}
+              title={followUpLabel}
+              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-border bg-secondary/90 text-foreground shadow-xs transition-[background-color,transform] duration-150 hover:bg-accent active:scale-95"
+            >
+              {isQueueDefault && <ListOrdered className="size-3.5" />}
+              {!isQueueDefault && <CornerDownLeft className="size-3.5" />}
+            </button>
+          </>
         )}
         <button
           type="button"
@@ -68,22 +92,30 @@ export function ComposerToolbar({
   canSend,
   canSteer,
   isStreaming,
+  followUpQueueMode = "steer",
 }: {
-  canSend: boolean;
-  canSteer?: boolean;
-  isStreaming: boolean;
+  readonly canSend: boolean;
+  readonly canSteer?: boolean;
+  readonly isStreaming: boolean;
+  readonly followUpQueueMode?: FollowUpQueueMode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-1.5 pt-0.5">
-      <div className="flex min-w-0 items-center gap-0.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 pt-0.5">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
         <AttachmentUploadButton />
         <ComposerAppshotPopover />
         <ComposerDictationPopover />
         <ComposerEngineControls />
+        <PermissionModeSelect />
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <ContextUsageBadge />
-        <ComposerActionButton isStreaming={isStreaming} canSend={canSend} canSteer={canSteer} />
+        <ComposerActionButton
+          isStreaming={isStreaming}
+          canSend={canSend}
+          canSteer={canSteer}
+          followUpQueueMode={followUpQueueMode}
+        />
       </div>
     </div>
   );

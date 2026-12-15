@@ -199,7 +199,7 @@ describe("MarkdownContent GFM & link rendering", () => {
     expect(html).toContain("Summary");
     expect(html).toContain("<del");
     expect(html).toContain("Deprecated step");
-    expect(html).toContain("fmt.Println");
+    expect(html.replace(/<[^>]+>/g, "")).toContain("fmt.Println");
   });
 
   it("renders file://, conversation://, solir://artifact/, and https:// links cleanly without raw scheme clutter", () => {

@@ -6,14 +6,17 @@ import {
   type WorkspaceLayoutMode,
 } from "@solir/protocol";
 import { mapDiffFile } from "../clef/catalogMappers";
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import {
+  ensureInitialNewTab,
+  ensureWorkspaceTabForWorkbench,
   normalizePinnedDestinations,
   type PinnedDestinationId,
   type PrimaryTab,
   type StaveState,
 } from "../state/store";
 import type { ControllerContext } from "./types";
+import { persistLayoutModeOnly } from "./workspaceTabsRpc";
 
 export type AdeNavigationHandlers = Pick<
   ParsedIntentRegistry,
@@ -97,6 +100,65 @@ export function resolveNextLayoutForToggle(
   if (!nextOpen) return "chat";
   if (currentMode === "full") return "full";
   return "split";
+}
+
+function syncWorkbenchLayoutIfChanged(ctx: ControllerContext, prevMode: WorkspaceLayoutMode): void {
+  const nextMode = ctx.store.getState().workspaceLayoutMode;
+  if (nextMode !== prevMode) persistLayoutModeOnly(ctx, nextMode);
+}
+
+export function handleToggleWorkbench(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"ui.toggleWorkbench">
+): void {
+  const prevMode = ctx.store.getState().workspaceLayoutMode;
+  ctx.store.setState((s) => {
+    if (!intent.tab && s.workspaceLayoutMode === "full") {
+      return { workbenchOpen: true, workspaceLayoutMode: "split", sideChatOpen: false };
+    }
+    const nextOpen = Boolean(intent.tab) || !s.workbenchOpen;
+    const nextMode = resolveNextLayoutForToggle(nextOpen, s.workspaceLayoutMode);
+    if (!nextOpen) {
+      return {
+        workbenchOpen: false,
+        workbenchTab: intent.tab ?? s.workbenchTab,
+        workspaceLayoutMode: nextMode,
+        sideChatOpen: false,
+      };
+    }
+    let ensured = ensureInitialNewTab(s.workspaceTabs, s.activeWorkspaceTabId, s.activeProjectId);
+    if (intent.tab) {
+      ensured = ensureWorkspaceTabForWorkbench(s.workspaceTabs, intent.tab, s.activeProjectId);
+    }
+    return {
+      workbenchOpen: true,
+      workbenchTab: intent.tab ?? s.workbenchTab,
+      workspaceLayoutMode: nextMode,
+      workspaceTabs: ensured.tabs,
+      activeWorkspaceTabId: ensured.activeTabId,
+      sideChatOpen: false,
+    };
+  });
+  syncWorkbenchLayoutIfChanged(ctx, prevMode);
+}
+
+export function handleSetWorkbenchTab(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"ui.setWorkbenchTab">
+): void {
+  const prevMode = ctx.store.getState().workspaceLayoutMode;
+  ctx.store.setState((s) => {
+    const ensured = ensureWorkspaceTabForWorkbench(s.workspaceTabs, intent.tab, s.activeProjectId);
+    return {
+      workbenchTab: intent.tab,
+      workbenchOpen: true,
+      workspaceLayoutMode: resolveNextLayoutForToggle(true, s.workspaceLayoutMode),
+      workspaceTabs: ensured.tabs,
+      activeWorkspaceTabId: ensured.activeTabId,
+      sideChatOpen: false,
+    };
+  });
+  syncWorkbenchLayoutIfChanged(ctx, prevMode);
 }
 
 function collectReviewProjectIds(state: StaveState): readonly string[] {

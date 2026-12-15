@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ArrowUpRight, Square, Trash2 } from "lucide-react";
-import type { StreamBlock } from "@solir/protocol";
+import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { useSlice } from "../../primitives/StaveContext";
+import { useBlock, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import {
@@ -17,7 +17,7 @@ import { formatThreadRuntimeBadge, type EnrichedThreadItem } from "./threadOverv
 
 type DrawerTabId = "overview" | "worktree" | "preview";
 
-const EMPTY_BLOCK_IDS: readonly string[] = Object.freeze([]);
+const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
 
 function drawerTabClass(active: boolean): string {
   if (active) {
@@ -26,9 +26,8 @@ function drawerTabClass(active: boolean): string {
   return "border-b-2 border-transparent text-muted-foreground hover:text-foreground";
 }
 
-function resolveGoalSnippet(blocks: readonly StreamBlock[], fallbackTitle: string): string {
-  const firstUser = blocks.find((b) => b.role === "user" && b.content.trim().length > 0);
-  if (firstUser) return firstUser.content;
+function resolveGoalSnippet(firstUser: StreamBlock | undefined, fallbackTitle: string): string {
+  if (firstUser && firstUser.content.trim().length > 0) return firstUser.content;
   return fallbackTitle;
 }
 
@@ -180,14 +179,13 @@ export function ProjectThreadDetailDrawer({
   readonly onDelete: (id: string) => void;
 }) {
   const [tab, setTab] = useState<DrawerTabId>("overview");
-  const blockIds = useSlice((s) => s.blockIdsBySession[item.session.id] ?? EMPTY_BLOCK_IDS);
-  const blocksById = useSlice((s) => s.blocksById);
-  const blocks: StreamBlock[] = [];
-  for (const id of blockIds) {
-    const blk = blocksById[id];
-    if (blk) blocks.push(blk);
-  }
-  const goalText = resolveGoalSnippet(blocks, item.session.title);
+  const descriptors = useSlice(
+    (s) => s.blockDescriptorsBySession[item.session.id] ?? EMPTY_DESCRIPTORS
+  );
+  const firstUserId = descriptors.find((d) => d.role === "user")?.id ?? "";
+  const firstUserBlock = useBlock(firstUserId);
+  const blockIds = descriptors.map((d) => d.id);
+  const goalText = resolveGoalSnippet(firstUserBlock, item.session.title);
 
   return (
     <aside
@@ -217,7 +215,7 @@ export function ProjectThreadDetailDrawer({
           )}
           {tab === "worktree" && <DrawerWorktreeTab item={item} onMerge={onMerge} />}
           {tab === "preview" && (
-            <DrawerPreviewTab blocks={blocks} onOpen={() => onOpen(item.session.id)} />
+            <DrawerPreviewTab blockIds={blockIds} onOpen={() => onOpen(item.session.id)} />
           )}
         </div>
       </ScrollArea>

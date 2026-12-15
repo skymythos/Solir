@@ -24,10 +24,12 @@ type BootstrapOpts = {
   readonly installedIds: readonly string[];
   readonly claudeMode: "native" | "maas";
   readonly assignedModels: readonly string[];
+  readonly allowPathScan?: boolean;
 };
 
 function makeBootstrapPayload(opts: BootstrapOpts) {
   const installedSet = new Set(opts.installedIds);
+  const allowPathScan = opts.allowPathScan ?? true;
   const cliRouting: Record<
     string,
     { cli: string; mode: string; providerId: string; providerName: string; defaultModel: string }
@@ -47,6 +49,18 @@ function makeBootstrapPayload(opts: BootstrapOpts) {
     create(BootstrapResponseSchema, {
       daemonEpoch: 1n,
       daemonPublicKeyHex: "aa",
+      sandbox: {
+        rootPath: "/tmp/sb",
+        activeProfileId: "default",
+        profiles: [
+          {
+            id: "default",
+            name: "Default",
+            homePath: "/tmp/sb/profiles/default/home",
+          },
+        ],
+        discovery: { allowPathScan, allowAuthCheck: allowPathScan },
+      },
       clis: [
         {
           id: "codex",
@@ -59,6 +73,12 @@ function makeBootstrapPayload(opts: BootstrapOpts) {
           name: "Claude Code",
           found: installedSet.has("claude"),
           enabled: installedSet.has("claude"),
+        },
+        {
+          id: "agy",
+          name: "Antigravity",
+          found: installedSet.has("agy"),
+          enabled: installedSet.has("agy"),
         },
         {
           id: "pi",
@@ -199,9 +219,9 @@ describe("MaasCliRoutingCards", () => {
     graph.dispose();
   });
 
-  it("renders all 4 assistants with brand icons inside a container-query 2-column grid when all are installed", async () => {
+  it("renders all installed assistants with brand icons inside a container-query 2-column grid", async () => {
     const graph = makeTestGraph({
-      installedIds: ["codex", "claude", "pi", "dsh"],
+      installedIds: ["codex", "claude", "agy", "pi", "dsh"],
       claudeMode: "native",
       assignedModels: [],
     });
@@ -217,13 +237,13 @@ describe("MaasCliRoutingCards", () => {
 
     const section = view.container.querySelector("section");
     expect(section?.className).toContain("@container");
-    const grid = section?.querySelector("div");
+    const grid = section?.querySelector("div.grid");
     expect(grid?.className).toContain("@[540px]:grid-cols-2");
 
     const cards = view.container.querySelectorAll("article");
-    expect(cards.length).toBe(4);
+    expect(cards.length).toBe(5);
 
-    for (const cliId of ["codex", "claude", "pi", "dsh"]) {
+    for (const cliId of ["codex", "claude", "agy", "pi", "dsh"]) {
       const icon = view.container.querySelector(`[data-cli-icon="${cliId}"]`);
       expect(icon).not.toBeNull();
       expect(icon?.querySelector("svg")).not.toBeNull();
@@ -233,26 +253,45 @@ describe("MaasCliRoutingCards", () => {
     graph.dispose();
   });
 
-  it("renders nothing when no assistants are installed", async () => {
-    const graph = makeTestGraph({
+  it("renders nothing when discovery is enabled and no assistants are installed, and shows scan CTA when discovery is off", async () => {
+    const onGraph = makeTestGraph({
       installedIds: [],
       claudeMode: "native",
       assignedModels: [],
+      allowPathScan: true,
     });
     await act(async () => {
-      await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+      await onGraph.dispatcher.dispatch({ kind: "session.bootstrap" });
     });
 
-    const view = render(
-      <StaveProvider graph={graph}>
+    const onView = render(
+      <StaveProvider graph={onGraph}>
         <MaasCliRoutingCards />
       </StaveProvider>
     );
+    expect(onView.container.querySelector("section")).toBeNull();
+    onView.unmount();
+    onGraph.dispose();
 
-    expect(view.container.querySelector("section")).toBeNull();
+    const offGraph = makeTestGraph({
+      installedIds: [],
+      claudeMode: "native",
+      assignedModels: [],
+      allowPathScan: false,
+    });
+    await act(async () => {
+      await offGraph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    });
 
-    view.unmount();
-    graph.dispose();
+    const offView = render(
+      <StaveProvider graph={offGraph}>
+        <MaasCliRoutingCards />
+      </StaveProvider>
+    );
+    expect(offView.container.querySelectorAll("article").length).toBe(0);
+    expect(offView.getByRole("button", { name: "Scan local CLIs" })).not.toBeNull();
+    offView.unmount();
+    offGraph.dispose();
   });
 
   it("uses a single-column layout without right border when only one assistant is installed", async () => {
@@ -272,7 +311,7 @@ describe("MaasCliRoutingCards", () => {
     );
 
     const section = view.container.querySelector("section");
-    const grid = section?.querySelector("div");
+    const grid = section?.querySelector("div.grid");
     expect(grid?.className).not.toContain("@[540px]:grid-cols-2");
 
     const cards = view.container.querySelectorAll("article");

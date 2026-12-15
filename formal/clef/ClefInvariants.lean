@@ -16,6 +16,7 @@ inductive ClefOp where
   | sessionCreate
   | sessionSend
   | sessionLoadBlocks
+  | sessionSearch
   | projectCreate
   | sandboxGrantPath
   | sandboxRevokePath
@@ -51,6 +52,7 @@ inductive ClefOp where
   | sessionSetPinned
   | orchestrationDagGet
   | orchestrationDagDispatch
+  | orchestrationGateCreate
   | orchestrationGateResolve
   | trustLedgerList
   | trustLedgerSet
@@ -71,6 +73,7 @@ inductive ClefOp where
   | pluginsReconnect
   | pluginsAction
   | sessionTakeoverLocal
+  | pluginsRunAction
   | configImportPreview
   | configImportApply
   | remoteSshList
@@ -79,6 +82,40 @@ inductive ClefOp where
   | remoteSshConnect
   | remoteSshDisconnect
   | attentionAck
+  | imChannelsList
+  | imChannelUpsert
+  | imChannelToggle
+  | imChannelDelete
+  | updaterCheck
+  | updaterStage
+  | sandboxProfileList
+  | sandboxProfileUpsert
+  | sandboxProfileDelete
+  | sandboxProfileSetActive
+  | sandboxProfileSetFailover
+  | toolsCheckUpdates
+  | projectCreateDir
+  | projectRenamePath
+  | projectDeletePath
+  | gitStatus
+  | gitStageUnstage
+  | gitDiscard
+  | gitCommit
+  | gitBranches
+  | gitStash
+  | gitLogAndSync
+  | projectConfigGet
+  | projectConfigRunScript
+  | portsList
+  | portsKill
+  | githubPrStatus
+  | githubPrCreate
+  | sessionRevert
+  | sessionImportPreview
+  | sessionImportApply
+  | storageCleanupScan
+  | storageCleanupRun
+  | toolsDetectHostApps
   deriving DecidableEq, Repr
 
 def isMaasMutationOp : ClefOp → Bool
@@ -95,6 +132,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .sessionCreate          => .trustPairedDevice
   | .sessionSend            => .trustPairedDevice
   | .sessionLoadBlocks      => .trustPairedDevice
+  | .sessionSearch          => .trustPairedDevice
   | .projectCreate          => .trustPairedDevice
   | .sandboxGrantPath       => .trustLocalHostOnly
   | .sandboxRevokePath      => .trustLocalHostOnly
@@ -130,6 +168,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .sessionSetPinned         => .trustPairedDevice
   | .orchestrationDagGet      => .trustPairedDevice
   | .orchestrationDagDispatch => .trustLocalHostOnly
+  | .orchestrationGateCreate  => .trustLocalHostOnly
   | .orchestrationGateResolve => .trustLocalHostOnly
   | .trustLedgerList          => .trustPairedDevice
   | .trustLedgerSet           => .trustLocalHostOnly
@@ -150,6 +189,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .pluginsReconnect         => .trustLocalHostOnly
   | .pluginsAction            => .trustLocalHostOnly
   | .sessionTakeoverLocal     => .trustPairedDevice
+  | .pluginsRunAction         => .trustLocalHostOnly
   | .configImportPreview      => .trustLocalHostOnly
   | .configImportApply        => .trustLocalHostOnly
   | .remoteSshList            => .trustPairedDevice
@@ -158,6 +198,40 @@ def opTrustTier : ClefOp → OpTrustTier
   | .remoteSshConnect         => .trustLocalHostOnly
   | .remoteSshDisconnect      => .trustLocalHostOnly
   | .attentionAck             => .trustPairedDevice
+  | .imChannelsList           => .trustLocalHostOnly
+  | .imChannelUpsert          => .trustLocalHostOnly
+  | .imChannelToggle          => .trustLocalHostOnly
+  | .imChannelDelete          => .trustLocalHostOnly
+  | .updaterCheck              => .trustLocalHostOnly
+  | .updaterStage              => .trustLocalHostOnly
+  | .sandboxProfileList        => .trustPairedDevice
+  | .sandboxProfileUpsert      => .trustLocalHostOnly
+  | .sandboxProfileDelete      => .trustLocalHostOnly
+  | .sandboxProfileSetActive   => .trustLocalHostOnly
+  | .sandboxProfileSetFailover => .trustLocalHostOnly
+  | .toolsCheckUpdates         => .trustLocalHostOnly
+  | .projectCreateDir          => .trustLocalHostOnly
+  | .projectRenamePath         => .trustLocalHostOnly
+  | .projectDeletePath         => .trustLocalHostOnly
+  | .gitStatus                 => .trustPairedDevice
+  | .gitStageUnstage           => .trustLocalHostOnly
+  | .gitDiscard                => .trustLocalHostOnly
+  | .gitCommit                 => .trustLocalHostOnly
+  | .gitBranches               => .trustLocalHostOnly
+  | .gitStash                  => .trustLocalHostOnly
+  | .gitLogAndSync             => .trustLocalHostOnly
+  | .projectConfigGet          => .trustPairedDevice
+  | .projectConfigRunScript    => .trustLocalHostOnly
+  | .portsList                 => .trustPairedDevice
+  | .portsKill                 => .trustLocalHostOnly
+  | .githubPrStatus            => .trustPairedDevice
+  | .githubPrCreate            => .trustLocalHostOnly
+  | .sessionRevert             => .trustLocalHostOnly
+  | .sessionImportPreview      => .trustLocalHostOnly
+  | .sessionImportApply        => .trustLocalHostOnly
+  | .storageCleanupScan        => .trustLocalHostOnly
+  | .storageCleanupRun         => .trustLocalHostOnly
+  | .toolsDetectHostApps       => .trustLocalHostOnly
 
 def authorizeOp (peer : PeerTransport) (op : ClefOp) : Bool :=
   match opTrustTier op with
@@ -968,6 +1042,7 @@ theorem paired_device_cannot_mutate_connector_custody
 
 def isGovernanceOrDagMutationOp : ClefOp → Bool
   | .orchestrationDagDispatch => true
+  | .orchestrationGateCreate  => true
   | .orchestrationGateResolve => true
   | .trustLedgerSet           => true
   | .guardianSetPolicy        => true
@@ -1185,6 +1260,7 @@ def isExtensibilityMutationOp : ClefOp → Bool
   | .pluginsTestConnection => true
   | .pluginsReconnect      => true
   | .pluginsAction         => true
+  | .pluginsRunAction      => true
   | .configImportPreview   => true
   | .configImportApply   => true
   | _                    => false
@@ -1194,6 +1270,42 @@ theorem paired_device_cannot_mutate_extensibility
     (hExt : isExtensibilityMutationOp op = true) :
     authorizeOp .pairedP2P op = false := by
   cases op <;> simp [isExtensibilityMutationOp, authorizeOp, opTrustTier] at hExt ⊢
+
+theorem paired_device_cannot_run_plugin_action :
+    authorizeOp .pairedP2P .pluginsRunAction = false ∧
+    authorizeOp .unpaired .pluginsRunAction = false ∧
+    authorizeOp .localIPC .pluginsRunAction = true := by
+  simp [authorizeOp, opTrustTier]
+
+structure PluginDualSignatureInput where
+  ed25519Valid : Bool
+  mldsa87PubKeyNonZero : Bool
+  mldsa87SigValid : Bool
+  consentFingerprintValid : Bool
+  deriving DecidableEq, Repr
+
+def verifyPluginBundle (peer : PeerTransport) (sig : PluginDualSignatureInput) : Bool :=
+  authorizeOp peer .pluginsInstall &&
+  sig.ed25519Valid &&
+  sig.mldsa87PubKeyNonZero &&
+  sig.mldsa87SigValid &&
+  sig.consentFingerprintValid
+
+theorem plugin_mldsa87_verification_mandatory
+    (peer : PeerTransport)
+    (sig : PluginDualSignatureInput)
+    (hVerified : verifyPluginBundle peer sig = true) :
+    peer = .localIPC ∧
+    sig.ed25519Valid = true ∧
+    sig.mldsa87PubKeyNonZero = true ∧
+    sig.mldsa87SigValid = true ∧
+    sig.consentFingerprintValid = true := by
+  unfold verifyPluginBundle at hVerified
+  simp only [Bool.and_eq_true] at hVerified
+  rcases hVerified with ⟨⟨⟨⟨hAuth, hEd⟩, hPub⟩, hMl⟩, hConsent⟩
+  have hLocal : peer = .localIPC := by
+    cases peer <;> simp [authorizeOp, opTrustTier] at hAuth ⊢
+  exact ⟨hLocal, hEd, hPub, hMl, hConsent⟩
 
 def isRemoteSshMutationOp : ClefOp → Bool
   | .remoteSshUpsert     => true
@@ -1207,5 +1319,280 @@ theorem paired_device_cannot_mutate_remote_ssh
     (hSsh : isRemoteSshMutationOp op = true) :
     authorizeOp .pairedP2P op = false := by
   cases op <;> simp [isRemoteSshMutationOp, authorizeOp, opTrustTier] at hSsh ⊢
+
+def isImOrUpdaterOp : ClefOp → Bool
+  | .imChannelsList  => true
+  | .imChannelUpsert => true
+  | .imChannelToggle => true
+  | .imChannelDelete => true
+  | .updaterCheck    => true
+  | .updaterStage    => true
+  | _                => false
+
+theorem paired_device_cannot_invoke_im_or_updater
+    (op : ClefOp)
+    (hOp : isImOrUpdaterOp op = true) :
+    authorizeOp .pairedP2P op = false ∧ authorizeOp .unpaired op = false := by
+  cases op <;> simp [isImOrUpdaterOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
+
+inductive ApprovalRiskLevel where
+  | low
+  | medium
+  | high
+  | critical
+  deriving DecidableEq, Repr
+
+inductive ImCallbackDecision where
+  | approve
+  | reject
+  deriving DecidableEq, Repr
+
+inductive ImApprovalOutcome where
+  | approved
+  | rejected
+  | escalatedToLocalHost
+  deriving DecidableEq, Repr
+
+structure ImChannelConfig where
+  enabled : Bool
+  allowNonRedlineApproval : Bool
+  signatureVerified : Bool
+  deriving DecidableEq, Repr
+
+def isRedlineRisk : ApprovalRiskLevel → Bool
+  | .low      => false
+  | .medium   => false
+  | .high     => true
+  | .critical => true
+
+def evaluateImApprovalCallback
+    (cfg : ImChannelConfig)
+    (risk : ApprovalRiskLevel)
+    (decision : ImCallbackDecision) : ImApprovalOutcome :=
+  if !cfg.enabled || !cfg.signatureVerified then
+    .escalatedToLocalHost
+  else
+    match decision with
+    | .reject => .rejected
+    | .approve =>
+        if isRedlineRisk risk || !cfg.allowNonRedlineApproval then
+          .escalatedToLocalHost
+        else
+          .approved
+
+theorem im_callback_never_bypasses_redline
+    (cfg : ImChannelConfig)
+    (risk : ApprovalRiskLevel)
+    (decision : ImCallbackDecision)
+    (hRedline : risk = .high ∨ risk = .critical) :
+    evaluateImApprovalCallback cfg risk decision ≠ .approved := by
+  rcases hRedline with rfl | rfl <;>
+    cases cfg with
+    | mk enabled allowNonRedline sigOk =>
+        cases enabled <;> cases allowNonRedline <;> cases sigOk <;> cases decision <;>
+          simp [evaluateImApprovalCallback, isRedlineRisk]
+
+def isSandboxProfileMutationOrUpdateCheckOp : ClefOp → Bool
+  | .sandboxProfileUpsert      => true
+  | .sandboxProfileDelete      => true
+  | .sandboxProfileSetActive   => true
+  | .sandboxProfileSetFailover => true
+  | .toolsCheckUpdates         => true
+  | _                          => false
+
+theorem paired_device_cannot_mutate_sandbox_profiles_or_check_updates
+    (op : ClefOp)
+    (hOp : isSandboxProfileMutationOrUpdateCheckOp op = true) :
+    authorizeOp .pairedP2P op = false ∧ authorizeOp .unpaired op = false := by
+  cases op <;> simp [isSandboxProfileMutationOrUpdateCheckOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
+
+structure SandboxProfileState where
+  id : String
+  cooldownUntilUnix : Nat
+  authenticated : Bool
+  deriving DecidableEq, Repr
+
+def isHealthyBackupProfile (excludeId : String) (nowUnix : Nat) (p : SandboxProfileState) : Bool :=
+  (p.id != excludeId) && decide (p.cooldownUntilUnix ≤ nowUnix) && p.authenticated
+
+def selectNextHealthyProfile
+    (profiles : List SandboxProfileState)
+    (excludeId : String)
+    (nowUnix : Nat) : Option SandboxProfileState :=
+  profiles.find? (isHealthyBackupProfile excludeId nowUnix)
+
+structure FailoverTurnState where
+  activeProfileId : String
+  adapterHandleLive : Bool
+  autoSwitchEnabled : Bool
+  deriving DecidableEq, Repr
+
+structure FailoverResult where
+  nextProfileId : String
+  switched : Bool
+  previousHandleDropped : Bool
+  deriving DecidableEq, Repr
+
+def handleRateLimitFailover
+    (st : FailoverTurnState)
+    (profiles : List SandboxProfileState)
+    (nowUnix : Nat) : FailoverResult :=
+  if !st.autoSwitchEnabled then
+    { nextProfileId := st.activeProfileId
+      switched := false
+      previousHandleDropped := false }
+  else
+    match selectNextHealthyProfile profiles st.activeProfileId nowUnix with
+    | some next =>
+        { nextProfileId := next.id
+          switched := true
+          previousHandleDropped := true }
+    | none =>
+        { nextProfileId := st.activeProfileId
+          switched := false
+          previousHandleDropped := false }
+
+theorem find_some_mem_and_pred
+    {α : Type}
+    (p : α → Bool)
+    (xs : List α)
+    (x : α)
+    (h : xs.find? p = some x) :
+    x ∈ xs ∧ p x = true := by
+  induction xs with
+  | nil => simp at h
+  | cons hd tl ih =>
+      unfold List.find? at h
+      cases hPred : p hd with
+      | true =>
+          simp [hPred] at h
+          subst h
+          exact ⟨List.mem_cons_self, hPred⟩
+      | false =>
+          simp [hPred] at h
+          rcases ih h with ⟨hMem, hPx⟩
+          exact ⟨List.mem_cons_of_mem hd hMem, hPx⟩
+
+theorem rate_limit_failover_preserves_profile_isolation
+    (st : FailoverTurnState)
+    (profiles : List SandboxProfileState)
+    (nowUnix : Nat)
+    (hSwitched : (handleRateLimitFailover st profiles nowUnix).switched = true) :
+    st.autoSwitchEnabled = true ∧
+    (handleRateLimitFailover st profiles nowUnix).previousHandleDropped = true ∧
+    (handleRateLimitFailover st profiles nowUnix).nextProfileId ≠ st.activeProfileId ∧
+    ∃ next ∈ profiles,
+      next.id = (handleRateLimitFailover st profiles nowUnix).nextProfileId ∧
+      next.cooldownUntilUnix ≤ nowUnix ∧
+      next.authenticated = true := by
+  cases hAuto : st.autoSwitchEnabled with
+  | false =>
+      simp [handleRateLimitFailover, hAuto] at hSwitched
+  | true =>
+      cases hFind : selectNextHealthyProfile profiles st.activeProfileId nowUnix with
+      | none =>
+          simp [handleRateLimitFailover, hAuto, hFind] at hSwitched
+      | some next =>
+          have hProp := find_some_mem_and_pred (isHealthyBackupProfile st.activeProfileId nowUnix) profiles next hFind
+          rcases hProp with ⟨hMem, hHealthy⟩
+          unfold isHealthyBackupProfile at hHealthy
+          simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq] at hHealthy
+          rcases hHealthy with ⟨⟨hDistinct, hCool⟩, hAuth⟩
+          refine ⟨rfl, ?_, ?_, next, hMem, ?_, hCool, hAuth⟩
+          · simp [handleRateLimitFailover, hAuto, hFind]
+          · simpa [handleRateLimitFailover, hAuto, hFind] using hDistinct
+          · simp [handleRateLimitFailover, hAuto, hFind]
+
+def isWorkspaceGitPortsPrMutationOp : ClefOp → Bool
+  | .projectCreateDir       => true
+  | .projectRenamePath      => true
+  | .projectDeletePath      => true
+  | .gitStageUnstage        => true
+  | .gitDiscard             => true
+  | .gitCommit              => true
+  | .gitBranches            => true
+  | .gitStash               => true
+  | .gitLogAndSync          => true
+  | .projectConfigRunScript => true
+  | .portsKill              => true
+  | .githubPrCreate         => true
+  | _                       => false
+
+theorem paired_device_cannot_mutate_workspace_git_ports_pr
+    (op : ClefOp)
+    (hOp : isWorkspaceGitPortsPrMutationOp op = true) :
+    authorizeOp .pairedP2P op = false ∧ authorizeOp .unpaired op = false := by
+  cases op <;> simp [isWorkspaceGitPortsPrMutationOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
+
+structure SetupScriptRunInput where
+  ledger : HookLedgerRecord
+  currentSha : String
+  approveTrust : Bool
+  deriving DecidableEq, Repr
+
+structure SetupScriptRunResult where
+  executed : Bool
+  blockedUntrusted : Bool
+  deriving DecidableEq, Repr
+
+def evaluateSetupScriptRun
+    (peer : PeerTransport)
+    (inp : SetupScriptRunInput) : SetupScriptRunResult :=
+  if !authorizeOp peer .projectConfigRunScript then
+    { executed := false, blockedUntrusted := true }
+  else if inp.approveTrust && peer == .localIPC then
+    { executed := true, blockedUntrusted := false }
+  else if evaluateHookTrust inp.ledger inp.currentSha == .trusted then
+    { executed := true, blockedUntrusted := false }
+  else
+    { executed := false, blockedUntrusted := true }
+
+theorem untrusted_setup_script_never_executes
+    (peer : PeerTransport)
+    (ledger : HookLedgerRecord)
+    (currentSha : String)
+    (hNotTrusted : evaluateHookTrust ledger currentSha ≠ .trusted) :
+    (evaluateSetupScriptRun peer { ledger := ledger, currentSha := currentSha, approveTrust := false }).executed = false ∧
+    (evaluateSetupScriptRun peer { ledger := ledger, currentSha := currentSha, approveTrust := false }).blockedUntrusted = true ∧
+    (evaluateSetupScriptRun .pairedP2P { ledger := ledger, currentSha := currentSha, approveTrust := true }).executed = false := by
+  have hTrustFalse : (evaluateHookTrust ledger currentSha == .trusted) = false :=
+    beq_false_of_ne hNotTrusted
+  refine ⟨?_, ?_, ?_⟩
+  · cases peer <;> simp [evaluateSetupScriptRun, authorizeOp, opTrustTier, hTrustFalse]
+  · cases peer <;> simp [evaluateSetupScriptRun, authorizeOp, opTrustTier, hTrustFalse]
+  · simp [evaluateSetupScriptRun, authorizeOp, opTrustTier]
+
+def isSessionRevertOrImportOp : ClefOp → Bool
+  | .sessionRevert        => true
+  | .sessionImportPreview => true
+  | .sessionImportApply   => true
+  | _                     => false
+
+theorem paired_device_cannot_revert_or_import_sessions
+    (op : ClefOp)
+    (hOp : isSessionRevertOrImportOp op = true) :
+    authorizeOp .pairedP2P op = false ∧
+    authorizeOp .unpaired op = false ∧
+    authorizeOp .localIPC op = true := by
+  cases op <;> simp [isSessionRevertOrImportOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
+
+def isStorageCleanupOrHostAppOp : ClefOp → Bool
+  | .storageCleanupScan  => true
+  | .storageCleanupRun   => true
+  | .toolsDetectHostApps => true
+  | _                    => false
+
+theorem paired_device_cannot_cleanup_or_detect_host_apps
+    (op : ClefOp)
+    (hOp : isStorageCleanupOrHostAppOp op = true) :
+    authorizeOp .pairedP2P op = false ∧
+    authorizeOp .unpaired op = false ∧
+    authorizeOp .localIPC op = true := by
+  cases op <;> simp [isStorageCleanupOrHostAppOp] at hOp <;>
+    simp [authorizeOp, opTrustTier]
 
 end SolirClef

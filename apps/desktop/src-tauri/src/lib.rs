@@ -223,23 +223,97 @@ fn cache_put_raw(request: Request<'_>, state: tauri::State<'_, AppDesktopState>)
     Ok(len)
 }
 
-fn open_path_in_host(target_path: &NonEmptyPath) -> Result<(), String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostAppId {
+    Cursor,
+    Vscode,
+    Zed,
+    Windsurf,
+    Antigravity,
+    Xcode,
+    Ghostty,
+    Iterm2,
+    Warp,
+    Terminal,
+    Finder,
+}
+
+impl HostAppId {
+    fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "cursor" => Ok(Self::Cursor),
+            "vscode" => Ok(Self::Vscode),
+            "zed" => Ok(Self::Zed),
+            "windsurf" => Ok(Self::Windsurf),
+            "antigravity" => Ok(Self::Antigravity),
+            "xcode" => Ok(Self::Xcode),
+            "ghostty" => Ok(Self::Ghostty),
+            "iterm2" => Ok(Self::Iterm2),
+            "warp" => Ok(Self::Warp),
+            "terminal" => Ok(Self::Terminal),
+            "finder" => Ok(Self::Finder),
+            _ => Err(format!("unsupported host application: {raw}")),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn macos_app_name(self) -> Option<&'static str> {
+        match self {
+            Self::Cursor => Some("Cursor"),
+            Self::Vscode => Some("Visual Studio Code"),
+            Self::Zed => Some("Zed"),
+            Self::Windsurf => Some("Windsurf"),
+            Self::Antigravity => Some("Antigravity"),
+            Self::Xcode => Some("Xcode"),
+            Self::Ghostty => Some("Ghostty"),
+            Self::Iterm2 => Some("iTerm"),
+            Self::Warp => Some("Warp"),
+            Self::Terminal => Some("Terminal"),
+            Self::Finder => None,
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn cli_bin(self) -> Option<&'static str> {
+        match self {
+            Self::Cursor => Some("cursor"),
+            Self::Vscode => Some("code"),
+            Self::Zed => Some("zed"),
+            Self::Windsurf => Some("windsurf"),
+            Self::Antigravity => Some("antigravity"),
+            Self::Ghostty => Some("ghostty"),
+            Self::Warp => Some("warp"),
+            Self::Xcode | Self::Iterm2 | Self::Terminal | Self::Finder => None,
+        }
+    }
+}
+
+fn open_path_in_host(target_path: &NonEmptyPath, app: Option<HostAppId>) -> Result<(), String> {
     let path_str = target_path.as_str();
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = Command::new("open");
+        if let Some(app_name) = app.and_then(HostAppId::macos_app_name) {
+            c.args(["-a", app_name]);
+        }
         c.arg(path_str);
         c
     };
     #[cfg(target_os = "windows")]
     let mut cmd = {
-        let mut c = Command::new("explorer");
+        let mut c = match app.and_then(HostAppId::cli_bin) {
+            Some(bin) => Command::new(bin),
+            None => Command::new("explorer"),
+        };
         c.arg(path_str);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut cmd = {
-        let mut c = Command::new("xdg-open");
+        let mut c = match app.and_then(HostAppId::cli_bin) {
+            Some(bin) => Command::new(bin),
+            None => Command::new("xdg-open"),
+        };
         c.arg(path_str);
         c
     };
@@ -331,6 +405,8 @@ struct PickDirectoryArgs {
 #[derive(Deserialize)]
 struct OpenInHostArgs {
     path: String,
+    #[serde(default)]
+    app: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -376,7 +452,10 @@ enum NativeCommand {
     StorageSetString { key: String, value: String },
     StorageRemove { key: String },
     FilePickDirectory { title: Option<String> },
-    FileOpenInHost { path: NonEmptyPath },
+    FileOpenInHost {
+        path: NonEmptyPath,
+        app: Option<HostAppId>,
+    },
     ComputerUseStatus,
     ComputerUseSetEnabled { enabled: bool },
     ComputerUseRequestPermissions,
@@ -449,7 +528,11 @@ fn parse_native_command(method: &str, args: serde_json::Value) -> Result<NativeC
         "file.openInHost" => {
             let parsed: OpenInHostArgs = parse_args(method, args)?;
             let path = NonEmptyPath::parse(&parsed.path)?;
-            Ok(NativeCommand::FileOpenInHost { path })
+            let app = match parsed.app {
+                Some(raw) if !raw.trim().is_empty() => Some(HostAppId::parse(&raw)?),
+                _ => None,
+            };
+            Ok(NativeCommand::FileOpenInHost { path, app })
         }
         "computerUse.status" => Ok(NativeCommand::ComputerUseStatus),
         "computerUse.setEnabled" => {
@@ -565,8 +648,8 @@ fn execute_native_command(
             let selected = pick_directory_dialog(title.as_deref());
             Ok(serde_json::json!({ "ok": true, "path": selected }))
         }
-        NativeCommand::FileOpenInHost { path } => {
-            open_path_in_host(&path)?;
+        NativeCommand::FileOpenInHost { path, app } => {
+            open_path_in_host(&path, app)?;
             Ok(serde_json::json!({ "ok": true }))
         }
         NativeCommand::ComputerUseStatus => {
@@ -1054,8 +1137,24 @@ mod tests {
             parse_native_command("file.openInHost", serde_json::json!({ "path": " /tmp/a " })),
             Ok(NativeCommand::FileOpenInHost {
                 path: NonEmptyPath::parse("/tmp/a").unwrap(),
+                app: None,
             })
         );
+        assert_eq!(
+            parse_native_command(
+                "file.openInHost",
+                serde_json::json!({ "path": "/tmp/a", "app": "Cursor" })
+            ),
+            Ok(NativeCommand::FileOpenInHost {
+                path: NonEmptyPath::parse("/tmp/a").unwrap(),
+                app: Some(HostAppId::Cursor),
+            })
+        );
+        assert!(parse_native_command(
+            "file.openInHost",
+            serde_json::json!({ "path": "/tmp/a", "app": "unknown-editor" })
+        )
+        .is_err());
 
         // Color scheme enum validated at L0
         assert!(

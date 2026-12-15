@@ -30,7 +30,7 @@ export interface StorageModule {
 
 export interface FileModule {
   pickDirectory(): Promise<string | null>;
-  openInHost(path: string): Promise<void>;
+  openInHost(path: string, app?: string): Promise<void>;
 }
 
 export interface ComputerUseHostStatus {

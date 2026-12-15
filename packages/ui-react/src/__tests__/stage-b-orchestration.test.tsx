@@ -5,12 +5,17 @@ import {
   AuditReceiptSchema,
   AuditReceiptsListResponseSchema,
   ClefOp,
+  ContextUsageSchema,
+  DagDispatchRequestSchema,
+  DagDispatchResponseSchema,
+  DagGateCreateRequestSchema,
   DagSnapshotSchema,
   DagTaskStatus,
   DecisionGateSchema,
   FRAME_KIND,
   GuardianDecisionKind,
   GuardianPolicySchema,
+  LoadSessionBlocksResponseSchema,
   RiskLevel,
   RpcRequestSchema,
   RpcResponseSchema,
@@ -25,23 +30,37 @@ import {
   decodeBinaryFramesChunked,
   decodeProtoFrame,
   encodeProtoFrame,
+  fromBinary,
   toArrayBuffer,
   toBinary,
+  type DagDispatchRequest,
+  type DagGateCreateRequest,
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
 import { ComposerDock } from "../components/ComposerDock";
 import { SidebarPinnedThreads } from "../components/SidebarPinnedThreads";
 import { SettingsPage } from "../components/settings/SettingsPage";
+import { AuditTelemetrySettingsSection } from "../components/settings/AuditTelemetrySettingsSection";
 import { RichDiffView } from "../components/workbench/RichDiffView";
 import { ProjectDagBoardPanel } from "../components/workspace/ProjectDagBoardPanel";
 import { matchAdeShortcut } from "../lib/adeShortcuts";
+
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
 
 afterEach(cleanup);
 
 function makeStageBGraph() {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentOps: number[] = [];
+  const dispatchedTasks: DagDispatchRequest[] = [];
+  const createdGates: DagGateCreateRequest[] = [];
 
   const emit = (ab: ArrayBuffer) => {
     for (const cb of listeners) cb(ab);
@@ -55,6 +74,109 @@ function makeStageBGraph() {
     );
   };
 
+  const rpcHandlers: Readonly<Record<number, (payload: Uint8Array) => Uint8Array>> = {
+    [ClefOp.AUDIT_RECEIPTS_LIST]: () =>
+      toBinary(
+        AuditReceiptsListResponseSchema,
+        create(AuditReceiptsListResponseSchema, {
+          guardianPolicy: create(GuardianPolicySchema, {
+            enabled: true,
+            allowLowRiskWorkspaceReads: true,
+            allowLowRiskWorkspaceWrites: false,
+          }),
+          receipts: [
+            create(AuditReceiptSchema, {
+              receiptId: "rcpt-1",
+              sessionId: "sess-1",
+              projectId: "proj-1",
+              actionKind: "network_egress",
+              targetResource: "api.example.com",
+              riskLevel: RiskLevel.CRITICAL,
+              decision: GuardianDecisionKind.ESCALATE_HUMAN,
+              reviewer: "kernel_redline",
+              rationale: "network egress is a kernel redline",
+              serverStampHex: "deadbeef12345678",
+              createdAt: "2026-12-13T00:00:00Z",
+            }),
+          ],
+        })
+      ),
+    [ClefOp.TRUST_LEDGER_LIST]: () =>
+      toBinary(
+        TrustLedgerListResponseSchema,
+        create(TrustLedgerListResponseSchema, {
+          entries: [
+            {
+              id: "hook-pre-tool",
+              kind: TrustEntryKind.LIFECYCLE_HOOK,
+              subjectPath: "solir.yaml",
+              contentSha256: "abcdef1234567890",
+              trustedSha256: "abcdef1234567890",
+              status: TrustEntryStatus.TRUSTED,
+              capabilities: ["workspace_read"],
+              updatedAt: "2026-12-13T00:00:00Z",
+            },
+          ],
+        })
+      ),
+    [ClefOp.ORCHESTRATION_GATE_CREATE]: (payload) => {
+      const input = fromBinary(DagGateCreateRequestSchema, payload);
+      createdGates.push(input);
+      return toBinary(
+        DecisionGateSchema,
+        create(DecisionGateSchema, {
+          id: input.gateId || "gate-new-1",
+          projectId: input.projectId,
+          title: input.title,
+          prompt: input.prompt,
+          resolved: false,
+          approved: false,
+        })
+      );
+    },
+    [ClefOp.ORCHESTRATION_DAG_DISPATCH]: (payload) => {
+      const input = fromBinary(DagDispatchRequestSchema, payload);
+      dispatchedTasks.push(input);
+      return toBinary(
+        DagDispatchResponseSchema,
+        create(DagDispatchResponseSchema, {
+          refused: false,
+          task: {
+            id: input.taskId || "task-new-1",
+            projectId: input.projectId,
+            title: input.title,
+            prompt: input.prompt,
+            sessionId: "sess-wt-new",
+            toolId: input.toolId,
+            dependsOn: input.dependsOn,
+            gateId: input.gateId,
+            useWorktree: input.useWorktree,
+            status: DagTaskStatus.READY,
+          },
+        })
+      );
+    },
+    [ClefOp.SESSION_LOAD_BLOCKS]: () =>
+      toBinary(
+        LoadSessionBlocksResponseSchema,
+        create(LoadSessionBlocksResponseSchema, { blocks: [], hasMore: false })
+      ),
+    [ClefOp.ORCHESTRATION_GATE_RESOLVE]: () =>
+      toBinary(
+        DecisionGateSchema,
+        create(DecisionGateSchema, {
+          id: "gate-1",
+          projectId: "proj-1",
+          title: "Approve Deploy",
+          prompt: "Confirm rollout",
+          resolved: true,
+          approved: true,
+          resolvedBy: "local_host",
+          resolvedAt: "2026-12-13T00:01:00Z",
+        })
+      ),
+  };
+
   const link: LinkModule = {
     async send(frame: ArrayBuffer) {
       const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
@@ -62,77 +184,9 @@ function makeStageBGraph() {
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         sentOps.push(req.op);
-        if (req.op === ClefOp.AUDIT_RECEIPTS_LIST) {
-          respond(
-            req.reqId,
-            toBinary(
-              AuditReceiptsListResponseSchema,
-              create(AuditReceiptsListResponseSchema, {
-                guardianPolicy: create(GuardianPolicySchema, {
-                  enabled: true,
-                  allowLowRiskWorkspaceReads: true,
-                  allowLowRiskWorkspaceWrites: false,
-                }),
-                receipts: [
-                  create(AuditReceiptSchema, {
-                    receiptId: "rcpt-1",
-                    sessionId: "sess-1",
-                    projectId: "proj-1",
-                    actionKind: "network_egress",
-                    targetResource: "api.example.com",
-                    riskLevel: RiskLevel.CRITICAL,
-                    decision: GuardianDecisionKind.ESCALATE_HUMAN,
-                    reviewer: "kernel_redline",
-                    rationale: "network egress is a kernel redline",
-                    serverStampHex: "deadbeef12345678",
-                    createdAt: "2026-12-13T00:00:00Z",
-                  }),
-                ],
-              })
-            )
-          );
-          continue;
-        }
-        if (req.op === ClefOp.TRUST_LEDGER_LIST) {
-          respond(
-            req.reqId,
-            toBinary(
-              TrustLedgerListResponseSchema,
-              create(TrustLedgerListResponseSchema, {
-                entries: [
-                  {
-                    id: "hook-pre-tool",
-                    kind: TrustEntryKind.LIFECYCLE_HOOK,
-                    subjectPath: "solir.yaml",
-                    contentSha256: "abcdef1234567890",
-                    trustedSha256: "abcdef1234567890",
-                    status: TrustEntryStatus.TRUSTED,
-                    capabilities: ["workspace_read"],
-                    updatedAt: "2026-12-13T00:00:00Z",
-                  },
-                ],
-              })
-            )
-          );
-          continue;
-        }
-        if (req.op === ClefOp.ORCHESTRATION_GATE_RESOLVE) {
-          respond(
-            req.reqId,
-            toBinary(
-              DecisionGateSchema,
-              create(DecisionGateSchema, {
-                id: "gate-1",
-                projectId: "proj-1",
-                title: "Approve Deploy",
-                prompt: "Confirm rollout",
-                resolved: true,
-                approved: true,
-                resolvedBy: "local_host",
-                resolvedAt: "2026-12-13T00:01:00Z",
-              })
-            )
-          );
+        const handler = rpcHandlers[req.op];
+        if (handler) {
+          respond(req.reqId, handler(req.payload));
           continue;
         }
         respond(req.reqId, new Uint8Array());
@@ -190,13 +244,15 @@ function makeStageBGraph() {
   };
 
   const graph = createObjectGraph({ native, capabilities });
+  let deltaSeq = 0n;
   const pushDelta = (op: SyncDeltaOp, sessionId: string, payload: Uint8Array) => {
+    deltaSeq += 1n;
     emit(
       toArrayBuffer(
         encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
           topic: SyncTopic.ORCHESTRATION,
           epoch: 1n,
-          seq: 1n,
+          seq: deltaSeq,
           op,
           sessionId,
           payload,
@@ -206,7 +262,7 @@ function makeStageBGraph() {
     );
   };
 
-  return { graph, sentOps, pushDelta };
+  return { graph, sentOps, dispatchedTasks, createdGates, pushDelta };
 }
 
 describe("Stage B orchestration UI surfaces", () => {
@@ -390,5 +446,153 @@ describe("Stage B orchestration UI surfaces", () => {
     });
     expect(sentOps).toContain(ClefOp.AUDIT_RECEIPTS_LIST);
     expect(sentOps).toContain(ClefOp.TRUST_LEDGER_LIST);
+  });
+
+  it("creates DAG decision gates, dispatches with dependencies/gate/useWorktree, and jumps to task session", async () => {
+    const { graph, sentOps, dispatchedTasks, createdGates, pushDelta } = makeStageBGraph();
+    pushDelta(
+      SyncDeltaOp.DAG_UPDATED,
+      "",
+      toBinary(
+        DagSnapshotSchema,
+        create(DagSnapshotSchema, {
+          projectId: "proj-1",
+          revision: 3n,
+          gates: [
+            {
+              id: "gate-1",
+              projectId: "proj-1",
+              title: "Release Gate",
+              prompt: "Check smoke tests",
+              resolved: false,
+              approved: false,
+            },
+          ],
+          tasks: [
+            {
+              id: "task-1",
+              projectId: "proj-1",
+              title: "Build core",
+              prompt: "Compile binaries",
+              sessionId: "sess-wt-1",
+              toolId: "codex",
+              useWorktree: true,
+              status: DagTaskStatus.COMPLETED,
+              baseCommit: "abc1234",
+            },
+          ],
+        })
+      )
+    );
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ProjectDagBoardPanel
+          project={{
+            id: "proj-1",
+            name: "Solir",
+            dir: "/tmp/solir",
+            branch: "main",
+            coordinatorCli: "claude",
+            isGitRepo: true,
+            archived: false,
+          }}
+        />
+      </StaveProvider>
+    );
+
+    fireEvent.change(view.getByTestId("solir-dag-gate-title-input"), {
+      target: { value: "Security Audit Gate" },
+    });
+    fireEvent.change(view.getByTestId("solir-dag-gate-prompt-input"), {
+      target: { value: "Verify zero CJK and formal proofs" },
+    });
+    fireEvent.click(view.getByTestId("solir-dag-gate-create-submit"));
+
+    await waitFor(() => {
+      expect(sentOps).toContain(ClefOp.ORCHESTRATION_GATE_CREATE);
+      expect(view.getByTestId("solir-dag-gate-gate-new-1")).toBeTruthy();
+    });
+    expect(createdGates[0]?.title).toBe("Security Audit Gate");
+    expect(createdGates[0]?.prompt).toBe("Verify zero CJK and formal proofs");
+
+    fireEvent.change(view.getByLabelText("Task title (e.g. Harden auth tests)"), {
+      target: { value: "Run E2E suite" },
+    });
+    fireEvent.change(view.getByLabelText("Describe what this task should accomplish..."), {
+      target: { value: "Execute smoke suite" },
+    });
+    fireEvent.click(view.getByTestId("solir-dag-dep-option-task-1"));
+    fireEvent.change(view.getByTestId("solir-dag-gate-select"), {
+      target: { value: "gate-new-1" },
+    });
+    const worktreeSwitch = view.getByTestId("solir-dag-worktree-toggle");
+    expect(worktreeSwitch.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(worktreeSwitch);
+    expect(worktreeSwitch.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(view.getByText("Start Task"));
+
+    await waitFor(() => {
+      expect(dispatchedTasks).toHaveLength(1);
+    });
+    expect(dispatchedTasks[0]?.dependsOn).toEqual(["task-1"]);
+    expect(dispatchedTasks[0]?.gateId).toBe("gate-new-1");
+    expect(dispatchedTasks[0]?.useWorktree).toBe(false);
+
+    fireEvent.click(view.getByTestId("solir-dag-session-jump-task-1"));
+    await waitFor(() => {
+      expect(graph.getState().activeSessionId).toBe("sess-wt-1");
+    });
+  });
+
+  it("uses exact usage.costUsd when reported and falls back to provider rates when costUsd is 0", () => {
+    const { graph, pushDelta } = makeStageBGraph();
+    pushDelta(
+      SyncDeltaOp.USAGE_UPDATED,
+      "sess-exact",
+      toBinary(
+        ContextUsageSchema,
+        create(ContextUsageSchema, {
+          cli: "claude",
+          model: "claude-sonnet-4-6",
+          inputTokens: 100_000n,
+          cachedTokens: 0n,
+          cacheWriteTokens: 25_000n,
+          outputTokens: 10_000n,
+          totalTokens: 135_000n,
+          contextWindow: 200_000n,
+          costUsd: 1.23,
+          source: "reported",
+        })
+      )
+    );
+    pushDelta(
+      SyncDeltaOp.USAGE_UPDATED,
+      "sess-heuristic",
+      toBinary(
+        ContextUsageSchema,
+        create(ContextUsageSchema, {
+          cli: "codex",
+          model: "gpt-5.3-codex",
+          inputTokens: 1_000_000n,
+          cachedTokens: 0n,
+          cacheWriteTokens: 0n,
+          outputTokens: 0n,
+          totalTokens: 1_000_000n,
+          contextWindow: 400_000n,
+          costUsd: 0,
+          source: "reported",
+        })
+      )
+    );
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <AuditTelemetrySettingsSection />
+      </StaveProvider>
+    );
+
+    expect(view.getByTestId("solir-telemetry-provider-claude").textContent).toContain("$1.23");
+    expect(view.getByTestId("solir-telemetry-provider-codex").textContent).toContain("$2.50");
   });
 });

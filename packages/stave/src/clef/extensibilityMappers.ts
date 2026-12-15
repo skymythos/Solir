@@ -6,25 +6,25 @@ import {
   type AutomationRunRecord,
   type AutomationRunRecordItem,
   type AutomationTriggerKindName,
-  type ConfigImportApplyResponse,
-  type ConfigImportApplySummary,
-  type ConfigImportCandidate,
-  type ConfigImportCandidateItem,
-  type ConfigImportCategoryName,
-  type ConfigImportPreviewResponse,
-  type ConfigImportPreviewSummary,
-  type ConfigImportSourceName,
   type HookEntry,
   type HookEntryItem,
   type HookEventName,
   type HooksTestResponse,
   type HookTestResultItem,
   type HookTrustStatusName,
+  type ImChannelEntry,
+  type ImChannelSummary,
+  type ImConnectionStateName,
+  type ImProviderName,
+  type PluginActionResultSummary,
   type PluginEntry,
   type PluginEntryItem,
   type PluginPanelDescriptor,
   type PluginPanelItem,
   type PluginPanelSlotName,
+  type PluginRunActionResponse,
+  type UpdaterStatusResponse,
+  type UpdaterStatusSummary,
 } from "@solir/protocol";
 import {
   mapPluginActionResult,
@@ -82,17 +82,17 @@ const PLUGIN_PANEL_SLOT_MAP: Readonly<Record<string, PluginPanelSlotName>> = {
   settings_card: "settings_card",
 };
 
-const IMPORT_SOURCE_MAP: Readonly<Record<string, ConfigImportSourceName>> = {
-  claude: "claude",
-  codex: "codex",
+const IM_PROVIDER_MAP: Readonly<Record<string, ImProviderName>> = {
+  feishu: "feishu",
+  slack: "slack",
+  dingtalk: "dingtalk",
 };
 
-const IMPORT_CATEGORY_MAP: Readonly<Record<string, ConfigImportCategoryName>> = {
-  agents_md: "agents_md",
-  skill: "skill",
-  mcp_server: "mcp_server",
-  hook: "hook",
-  memory: "memory",
+const IM_CONNECTION_STATE_MAP: Readonly<Record<string, ImConnectionStateName>> = {
+  connected: "connected",
+  connecting: "connecting",
+  disabled: "disabled",
+  error: "error",
 };
 
 export function mapHookEntry(pb: HookEntry): HookEntryItem {
@@ -185,34 +185,51 @@ export function mapPluginEntry(pb: PluginEntry): PluginEntryItem {
   };
 }
 
-function mapConfigImportCandidate(pb: ConfigImportCandidate): ConfigImportCandidateItem {
+export function mapPluginRunActionResult(pb: PluginRunActionResponse): PluginActionResultSummary {
+  return {
+    pluginId: pb.pluginId,
+    panelId: pb.panelId,
+    action: pb.action,
+    exitCode: pb.exitCode,
+    stdout: pb.stdout,
+    stderr: pb.stderr,
+    a2uiSurfaceJson: pb.a2uiSurfaceJson || undefined,
+    durationMs: Number(pb.durationMs),
+  };
+}
+
+export function mapImChannel(pb: ImChannelEntry): ImChannelSummary {
+  let fallbackState: ImConnectionStateName = "disabled";
+  if (pb.enabled) fallbackState = "connecting";
   return {
     id: pb.id,
-    source: IMPORT_SOURCE_MAP[pb.source] ?? "claude",
-    category: IMPORT_CATEGORY_MAP[pb.category] ?? "agents_md",
-    name: pb.name,
-    sourcePath: pb.sourcePath,
-    preview: pb.preview,
-    contentSha256: pb.contentSha256,
-    alreadyImported: pb.alreadyImported,
-    requiresTrustApproval: pb.requiresTrustApproval,
+    provider: IM_PROVIDER_MAP[pb.provider] ?? "feishu",
+    displayName: pb.displayName,
+    appId: pb.appId,
+    defaultChatId: pb.defaultChatId || undefined,
+    defaultProjectId: pb.defaultProjectId || undefined,
+    locale: pb.locale || undefined,
+    enabled: pb.enabled,
+    allowNonRedlineApproval: pb.allowNonRedlineApproval,
+    hasCredentials: pb.hasCredentials,
+    connectionState: IM_CONNECTION_STATE_MAP[pb.connectionState] ?? fallbackState,
+    lastError: pb.lastError || undefined,
+    updatedAt: pb.updatedAt || undefined,
   };
 }
 
-export function mapConfigImportPreview(
-  pb: ConfigImportPreviewResponse
-): ConfigImportPreviewSummary {
-  return {
-    candidates: pb.candidates.map(mapConfigImportCandidate),
-    discoveryGranted: pb.discoveryGranted,
-  };
-}
+export * from "./extensibilityConfigMappers";
+export * from "./sessionImportMappers";
 
-export function mapConfigImportApply(pb: ConfigImportApplyResponse): ConfigImportApplySummary {
+export function mapUpdaterStatus(pb: UpdaterStatusResponse): UpdaterStatusSummary {
   return {
-    importedCount: pb.importedCount,
-    skippedCount: pb.skippedCount,
-    importedIds: [...pb.importedIds],
-    warnings: [...pb.warnings],
+    currentVersion: pb.currentVersion,
+    latestVersion: pb.latestVersion,
+    updateAvailable: pb.updateAvailable,
+    verifiedDualPqc: pb.verifiedDualPqc,
+    stagedVersion: pb.stagedVersion || undefined,
+    status: pb.status || "idle",
+    detail: pb.detail || undefined,
+    checkedAt: pb.checkedAt || undefined,
   };
 }

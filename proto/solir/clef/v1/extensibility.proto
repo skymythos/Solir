@@ -237,6 +237,26 @@ message PluginActionResponse {
   string result_json = 4;
 }
 
+message PluginRunActionRequest {
+  string plugin_id = 1;
+  string panel_id = 2;
+  string action = 3;
+  string project_id = 4;
+  repeated string args = 5;
+  string payload_json = 6;
+}
+
+message PluginRunActionResponse {
+  string plugin_id = 1;
+  string panel_id = 2;
+  string action = 3;
+  int32 exit_code = 4;
+  string stdout = 5;
+  string stderr = 6;
+  string a2ui_surface_json = 7;
+  int64 duration_ms = 8;
+}
+
 message ConfigImportCandidate {
   string id = 1;
   string source = 2;
@@ -267,5 +287,117 @@ message ConfigImportApplyResponse {
   int32 imported_count = 1;
   int32 skipped_count = 2;
   repeated string imported_ids = 3;
+  repeated string warnings = 4;
+}
+
+message ImChannelEntry {
+  string id = 1;
+  string provider = 2;
+  string display_name = 3;
+  string app_id = 4;
+  string default_chat_id = 5;
+  string default_project_id = 6;
+  string locale = 7;
+  bool enabled = 8;
+  bool allow_non_redline_approval = 9;
+  bool has_credentials = 10;
+  string connection_state = 11;
+  string last_error = 12;
+  string updated_at = 13;
+}
+
+message ImChannelsListResponse {
+  repeated ImChannelEntry channels = 1;
+}
+
+message ImChannelUpsertRequest {
+  string id = 1;
+  string provider = 2;
+  string display_name = 3;
+  string app_id = 4;
+  string default_chat_id = 5;
+  string default_project_id = 6;
+  string locale = 7;
+  bool enabled = 8;
+  bool allow_non_redline_approval = 9;
+  string credential_key_ref = 10;
+}
+
+message ImChannelToggleRequest {
+  string id = 1;
+  bool enabled = 2;
+}
+
+message ImChannelDeleteRequest {
+  string id = 1;
+}
+
+message ImChannelDeleteResponse {
+  string id = 1;
+  bool deleted = 2;
+}
+
+message UpdaterCheckRequest {
+  string manifest_json = 1;
+  string channel = 2;
+}
+
+message UpdaterStatusResponse {
+  string current_version = 1;
+  string latest_version = 2;
+  bool update_available = 3;
+  bool verified_dual_pqc = 4;
+  string staged_version = 5;
+  string status = 6;
+  string detail = 7;
+  string checked_at = 8;
+}
+
+message UpdaterStageRequest {
+  string manifest_json = 1;
+  string bundle_path = 2;
+  string ed25519_sig_hex = 3;
+  string ml_dsa_87_sig_hex = 4;
+  string ed25519_pub_hex = 5;
+  string ml_dsa_87_pub_hex = 6;
+}
+
+message UpdaterStageResponse {
+  bool staged = 1;
+  string version = 2;
+  string stage_dir = 3;
+  string detail = 4;
+}
+
+message ExternalSessionCandidate {
+  string id = 1;
+  string source = 2;
+  string title = 3;
+  string source_path = 4;
+  string project_cwd = 5;
+  int32 message_count = 6;
+  string preview = 7;
+  int64 updated_at_unix = 8;
+  bool already_imported = 9;
+}
+
+message SessionImportPreviewRequest {
+  repeated string sources = 1;
+}
+
+message SessionImportPreviewResponse {
+  repeated ExternalSessionCandidate candidates = 1;
+  bool discovery_granted = 2;
+}
+
+message SessionImportApplyRequest {
+  repeated string candidate_ids = 1;
+  string target_project_id = 2;
+}
+
+message SessionImportApplyResponse {
+  int32 imported_count = 1;
+  int32 skipped_count = 2;
+  repeated string created_session_ids = 3;
   repeated string warnings = 4;
 }
