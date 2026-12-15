@@ -192,6 +192,13 @@ export class SolirdSidecar {
     });
   }
 
+  notifySystemWake(): void {
+    this.writeControlMessage({
+      op: "system.wake",
+      type: "system.wake",
+    });
+  }
+
   async stop(waitTimeoutMs: number = 2500): Promise<void> {
     const proc = this.proc;
     this.proc = null;

@@ -49,6 +49,13 @@ export interface SubagentActivityItem {
   readonly status: SubagentStatusName;
   readonly summary: string;
   readonly updatedAt: string;
+  readonly prompt?: string;
+  readonly output?: string;
+  readonly startedAtUnixMs?: number;
+  readonly durationMs?: number;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly toolCalls?: readonly string[];
 }
 
 export interface PlanStepItem {
@@ -75,6 +82,7 @@ export interface DagTaskItem {
   readonly id: string;
   readonly projectId: string;
   readonly title: string;
+  readonly prompt: string;
   readonly sessionId: string;
   readonly toolId: string;
   readonly dependsOn: readonly string[];
@@ -82,8 +90,28 @@ export interface DagTaskItem {
   readonly status: DagTaskStatusName;
   readonly worktreeDrifted: boolean;
   readonly baseCommit: string;
+  readonly useWorktree: boolean;
   readonly exitProof?: DurableExitProofSummary;
   readonly updatedAt: string;
+}
+
+export interface DagDispatchInput {
+  readonly projectId: string;
+  readonly taskId?: string;
+  readonly title: string;
+  readonly prompt: string;
+  readonly toolId?: string;
+  readonly dependsOn?: readonly string[];
+  readonly gateId?: string;
+  readonly allowStaleBase?: boolean;
+  readonly useWorktree?: boolean;
+}
+
+export interface DagGateCreateInput {
+  readonly projectId: string;
+  readonly gateId?: string;
+  readonly title: string;
+  readonly prompt?: string;
 }
 
 export interface DecisionGateItem {

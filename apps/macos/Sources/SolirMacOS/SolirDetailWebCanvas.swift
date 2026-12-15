@@ -163,6 +163,100 @@ struct SolirNonEmptyPath: Sendable {
     }
 }
 
+enum SolirHostAppParseResult: Sendable {
+    case valid(SolirHostApp?)
+    case invalid(String)
+}
+
+enum SolirHostApp: String, Sendable {
+    case cursor
+    case vscode
+    case zed
+    case windsurf
+    case antigravity
+    case xcode
+    case ghostty
+    case iterm2
+    case warp
+    case terminal
+    case finder
+
+    var bundleName: String? {
+        switch self {
+        case .cursor: return "Cursor.app"
+        case .vscode: return "Visual Studio Code.app"
+        case .zed: return "Zed.app"
+        case .windsurf: return "Windsurf.app"
+        case .antigravity: return "Antigravity.app"
+        case .xcode: return "Xcode.app"
+        case .ghostty: return "Ghostty.app"
+        case .iterm2: return "iTerm.app"
+        case .warp: return "Warp.app"
+        case .terminal: return "Terminal.app"
+        case .finder: return nil
+        }
+    }
+
+    var bundleIdentifier: String? {
+        switch self {
+        case .cursor: return "com.todesktop.230313mzl4w4u92"
+        case .vscode: return "com.microsoft.VSCode"
+        case .zed: return "dev.zed.Zed"
+        case .windsurf: return "com.exafunction.windsurf"
+        case .antigravity: return "com.google.antigravity"
+        case .xcode: return "com.apple.dt.Xcode"
+        case .ghostty: return "com.mitchellh.ghostty"
+        case .iterm2: return "com.googlecode.iterm2"
+        case .warp: return "dev.warp.Warp-Stable"
+        case .terminal: return "com.apple.Terminal"
+        case .finder: return nil
+        }
+    }
+
+    static func parseOptional(_ rawAny: Any?) -> SolirHostAppParseResult {
+        guard let rawAny, !(rawAny is NSNull) else {
+            return .valid(nil)
+        }
+        guard let raw = rawAny as? String else {
+            return .invalid("Invalid app argument for file.openInHost")
+        }
+        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized.isEmpty {
+            return .valid(nil)
+        }
+        guard let parsed = SolirHostApp(rawValue: normalized) else {
+            return .invalid("Unsupported host application: \(raw)")
+        }
+        return .valid(parsed)
+    }
+
+    func resolveApplicationURL() -> URL? {
+        if let bundleName {
+            let userApps = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Applications")
+                .path
+            let roots = [
+                "/Applications",
+                userApps,
+                "/System/Applications",
+                "/System/Applications/Utilities",
+            ]
+            for root in roots {
+                let candidate = URL(fileURLWithPath: root).appendingPathComponent(bundleName)
+                var isDir: ObjCBool = false
+                if FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir),
+                   isDir.boolValue {
+                    return candidate
+                }
+            }
+        }
+        if let bundleIdentifier {
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
+        }
+        return nil
+    }
+}
+
 enum SolirNativeCommand: Sendable {
     case cacheGet(handle: String)
     case cachePut(handle: String, data: Data)
@@ -171,7 +265,7 @@ enum SolirNativeCommand: Sendable {
     case storageSetString(key: String, value: String)
     case storageRemove(key: String)
     case filePickDirectory
-    case fileOpenInHost(path: SolirNonEmptyPath)
+    case fileOpenInHost(path: SolirNonEmptyPath, app: SolirHostApp?)
     case computerUseStatus
     case computerUseSetEnabled(enabled: Bool)
     case computerUseRequestPermissions
@@ -270,7 +364,12 @@ enum SolirBridgeEnvelope: Sendable {
                   let path = SolirNonEmptyPath(rawPath) else {
                 return .nativeError(cbId: cbId, message: "file.openInHost requires a non-empty path")
             }
-            return .native(cbId: cbId, command: .fileOpenInHost(path: path))
+            switch SolirHostApp.parseOptional(args["app"]) {
+            case .valid(let app):
+                return .native(cbId: cbId, command: .fileOpenInHost(path: path, app: app))
+            case .invalid(let message):
+                return .nativeError(cbId: cbId, message: message)
+            }
         case "computerUse.status":
             return .native(cbId: cbId, command: .computerUseStatus)
         case "computerUse.setEnabled":
@@ -478,9 +577,18 @@ struct SolirDetailWebCanvas: NSViewRepresentable {
                 resolveNative(cbId: cbId, result: ["ok": true])
             case .filePickDirectory:
                 handlePickDirectory(cbId: cbId)
-            case .fileOpenInHost(let path):
+            case .fileOpenInHost(let path, let app):
                 Task { @MainActor in
-                    NSWorkspace.shared.open(URL(fileURLWithPath: path.rawValue))
+                    let fileURL = URL(fileURLWithPath: path.rawValue)
+                    if let app, app != .finder, let appURL = app.resolveApplicationURL() {
+                        NSWorkspace.shared.open(
+                            [fileURL],
+                            withApplicationAt: appURL,
+                            configuration: NSWorkspace.OpenConfiguration()
+                        )
+                    } else {
+                        NSWorkspace.shared.open(fileURL)
+                    }
                 }
                 resolveNative(cbId: cbId, result: ["ok": true])
             case .computerUseStatus:

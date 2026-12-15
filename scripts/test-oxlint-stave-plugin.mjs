@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Negative-proof self-test for Solir TS/Stave Oxlint rules:
-// Verifies stave/no-logic-ternary, eslint/no-nested-ternary, no-unneeded-ternary,
-// no-else-return, and max-depth=2 catch 100% of synthetic violations with 0 false positives.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -22,7 +19,18 @@ try {
   const badFile = path.join(tmpDir, "bad.tsx");
   fs.writeFileSync(
     badFile,
-    `export function badLogicTernary(flag: boolean): string {
+    `declare function useSlice<T>(selector: (s: MockState) => T): T;
+declare function useOptionalSlice<T>(selector: (s: MockState) => T, fallback: T): T;
+
+interface MockState {
+  readonly blocksById: Record<string, { readonly id: string }>;
+  readonly itemsByKey: Record<string, readonly string[]>;
+  readonly mapByKey: Record<string, Record<string, string>>;
+  readonly items: readonly string[];
+  readonly count: number;
+}
+
+export function badLogicTernary(flag: boolean): string {
   const label = flag ? "yes" : "no";
   return label;
 }
@@ -57,13 +65,45 @@ export function BadJsx(props: { mode: "a" | "b" | "c"; ok: boolean; run: (k: str
     </button>
   );
 }
+
+export function badStoreSelectors(key: string) {
+  const obj = useSlice((s) => ({ count: s.count }));
+  const arr = useSlice((s) => [s.count]);
+  const filtered = useSlice((s) => s.items.filter((x) => x.length > 0));
+  const mapped = useOptionalSlice((s) => s.items.map((x) => x.trim()), []);
+  const keys = useSlice((s) => Object.keys(s.mapByKey));
+  const values = useSlice((s) => Object.values(s.mapByKey));
+  const entries = useOptionalSlice((s) => Object.entries(s.mapByKey), []);
+  const hot1 = useSlice((s) => s.blocksById);
+  const hot2 = useOptionalSlice((s) => s.blocksById, {});
+  const lit1 = useSlice((s) => s.itemsByKey[key] ?? []);
+  const lit2 = useSlice((s) => s.mapByKey[key] ?? {});
+  const lit3 = useSlice((s) => s.itemsByKey[key] || []);
+  const lit4 = useOptionalSlice((s) => s.mapByKey[key] || {}, {});
+  return { obj, arr, filtered, mapped, keys, values, entries, hot1, hot2, lit1, lit2, lit3, lit4 };
+}
 `
   );
 
   const goodFile = path.join(tmpDir, "good.tsx");
   fs.writeFileSync(
     goodFile,
-    `export type ConditionalType<T> = T extends string ? number : boolean;
+    `declare function useSlice<T>(selector: (s: MockState) => T): T;
+declare function useOptionalSlice<T>(selector: (s: MockState) => T, fallback: T): T;
+
+interface MockState {
+  readonly blocksById: Record<string, { readonly id: string }>;
+  readonly blockDescriptorsBySession: Record<string, readonly string[]>;
+  readonly itemsByKey: Record<string, readonly string[]>;
+  readonly mapByKey: Record<string, Record<string, string>>;
+  readonly items: readonly string[];
+  readonly count: number;
+}
+
+const EMPTY_LIST: readonly string[] = Object.freeze([]);
+const EMPTY_RECORD: Readonly<Record<string, string>> = Object.freeze({});
+
+export type ConditionalType<T> = T extends string ? number : boolean;
 
 export function goodGuard(flag: boolean): string {
   if (flag) return "yes";
@@ -86,6 +126,15 @@ export function GoodJsx(props: { active: boolean; title: string; onClick: () => 
       {props.active ? props.title : "idle"}
     </button>
   );
+}
+
+export function goodStoreSelectors(sessionId: string, blockId: string) {
+  const descriptors = useSlice((s) => s.blockDescriptorsBySession[sessionId] ?? EMPTY_LIST);
+  const record = useOptionalSlice((s) => s.mapByKey[sessionId] ?? EMPTY_RECORD, EMPTY_RECORD);
+  const singleBlock = useSlice((s) => s.blocksById[blockId]);
+  const pendingCount = useSlice((s) => Object.values(s.mapByKey).filter((v) => Boolean(v)).length);
+  const count = useSlice((s) => s.count ?? 0);
+  return { descriptors, record, singleBlock, pendingCount, count };
 }
 `
   );
@@ -113,6 +162,9 @@ export function GoodJsx(props: { active: boolean; title: string; onClick: () => 
     "eslint(no-else-return)": 1,
     "eslint(max-depth)": 1,
     "eslint(no-nested-ternary)": 1,
+    "stave(no-allocating-slice-selector)": 7,
+    "stave(no-hot-map-slice)": 2,
+    "stave(no-inline-fallback-literal-in-slice)": 4,
   };
 
   for (const [code, want] of Object.entries(expected)) {
@@ -131,7 +183,7 @@ export function GoodJsx(props: { active: boolean; title: string; onClick: () => 
   }
 
   console.log(
-    "OXLINT-STAVE-SELFTEST OK: All TS guard/ternary rules catch synthetic violations with 0 false positives."
+    "OXLINT-STAVE-SELFTEST OK: All TS guard/ternary/store rules catch synthetic violations with 0 false positives."
   );
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

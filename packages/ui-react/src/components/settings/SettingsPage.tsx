@@ -1,21 +1,12 @@
-import type { ReactNode } from "react";
-import {
-  Archive,
-  ArrowLeft,
-  Cloud,
-  Cpu,
-  FileCheck2,
-  Palette,
-  Radio,
-  ShieldCheck,
-  Webhook,
-} from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowLeft } from "lucide-react";
+import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import type { SettingsSection } from "@solir/stave";
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
+import { PluginSlotPanels } from "../workspace/MarketPluginPanelRenderer";
 import { ArchiveSettingsSection } from "./ArchiveSettingsSection";
 import { AuditTelemetrySettingsSection } from "./AuditTelemetrySettingsSection";
 import { ConnectorSettingsSection } from "./ConnectorSettingsSection";
@@ -26,21 +17,7 @@ import {
   IsolationSettingsSection,
   P2PSettingsSection,
 } from "./SettingsGeneralSections";
-
-const NAV_ITEMS: ReadonlyArray<{
-  readonly id: SettingsSection;
-  readonly key: MessageKey;
-  readonly icon: typeof Cpu;
-}> = [
-  { id: "maas", key: "settings.tabMaas", icon: Cpu },
-  { id: "appearance", key: "settings.tabAppearance", icon: Palette },
-  { id: "archive", key: "settings.tabArchive", icon: Archive },
-  { id: "isolation", key: "settings.tabIsolation", icon: ShieldCheck },
-  { id: "audit", key: "settings.tabAudit", icon: FileCheck2 },
-  { id: "hooks", key: "settings.tabHooks", icon: Webhook },
-  { id: "connector", key: "settings.tabConnector", icon: Cloud },
-  { id: "p2p", key: "settings.tabP2P", icon: Radio },
-];
+import { SettingsSidebarNav } from "./SettingsSidebarNav";
 
 const SECTION_RENDERERS: Record<SettingsSection, () => ReactNode> = {
   maas: () => <MaasSettingsSection />,
@@ -53,11 +30,18 @@ const SECTION_RENDERERS: Record<SettingsSection, () => ReactNode> = {
   p2p: () => <P2PSettingsSection />,
 };
 
-function navItemClass(active: boolean): string {
-  if (active) {
-    return "bg-foreground/[0.08] font-medium text-foreground";
+function countArchivedItems(
+  projects: readonly WorkspaceProject[],
+  sessions: readonly SessionSummary[]
+): number {
+  let count = 0;
+  for (const project of projects) {
+    if (project.archived) count += 1;
   }
-  return "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground";
+  for (const session of sessions) {
+    if (session.archived) count += 1;
+  }
+  return count;
 }
 
 export function SettingsPage() {
@@ -65,9 +49,10 @@ export function SettingsPage() {
   const { t } = useI18n();
   const section = useSlice((s) => s.settingsSection);
   const activeProjectId = useSlice((s) => s.activeProjectId);
-  const archivedCount = useSlice(
-    (s) => s.projects.filter((p) => p.archived).length + s.sessions.filter((x) => x.archived).length
-  );
+  const projects = useSlice((s) => s.projects);
+  const sessions = useSlice((s) => s.sessions);
+  const [searchQuery, setSearchQuery] = useState("");
+  const archivedCount = countArchivedItems(projects, sessions);
 
   const selectSection = (nextSection: SettingsSection) => {
     void dispatch({ kind: "nav.setSettingsSection", section: nextSection });
@@ -78,6 +63,10 @@ export function SettingsPage() {
     }
     if (nextSection === "hooks") {
       void dispatch({ kind: "hooks.refresh", projectId: activeProjectId ?? undefined });
+      return;
+    }
+    if (nextSection === "connector") {
+      void dispatch({ kind: "im.channelsList" });
     }
   };
 
@@ -102,37 +91,19 @@ export function SettingsPage() {
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-[196px_minmax(0,1fr)]">
-          <nav
-            aria-label={t("settings.title")}
-            className="flex flex-row gap-0.5 overflow-x-auto md:sticky md:top-5 md:flex-col md:self-start"
-          >
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={cn(
-                    "inline-flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-[13px] transition-[background-color,color] duration-150",
-                    navItemClass(active)
-                  )}
-                >
-                  <Icon className="size-4 shrink-0 opacity-75" strokeWidth={1.7} />
-                  <span className="flex-1">{t(item.key)}</span>
-                  {item.id === "archive" && archivedCount > 0 && (
-                    <span className="rounded-full bg-foreground/[0.08] px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground">
-                      {archivedCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-[216px_minmax(0,1fr)]">
+          <SettingsSidebarNav
+            section={section}
+            archivedCount={archivedCount}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onSelectSection={selectSection}
+          />
 
-          <div className="min-w-0 max-w-3xl pb-14">{SECTION_RENDERERS[section]()}</div>
+          <div className="min-w-0 max-w-3xl space-y-6 pb-14">
+            {SECTION_RENDERERS[section]()}
+            <PluginSlotPanels slot="settings_card" projectId={activeProjectId} />
+          </div>
         </div>
       </div>
     </ScrollArea>

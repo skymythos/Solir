@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -65,17 +67,60 @@ func TestReadDevToolsActivePort(t *testing.T) {
 	}
 }
 
+func TestOverlayRebrandAndSelectorSafety(t *testing.T) {
+	overlayJS, err := BuildOverlayJS("Clicking", 42, 84, true, "working")
+	if err != nil {
+		t.Fatalf("BuildOverlayJS failed: %v", err)
+	}
+	if !strings.Contains(overlayJS, "__solir_browser_action_overlay__") {
+		t.Fatalf("expected __solir_browser_action_overlay__ in overlay script")
+	}
+	if strings.Contains(strings.ToLower(overlayJS), "skymythos") {
+		t.Fatalf("found legacy brand identifier in overlay script")
+	}
+	if _, err := BuildOverlayJS("Clicking", math.NaN(), 84, true, "working"); err == nil {
+		t.Fatalf("expected json.Marshal error for NaN overlay coordinate")
+	}
+
+	if !strings.Contains(ObserveSnapshotJS, "__solir_snap_seq__") ||
+		!strings.Contains(ObserveSnapshotJS, "__solir_current_snap__") ||
+		!strings.Contains(ObserveSnapshotJS, "data-solir-ref") ||
+		!strings.Contains(ObserveSnapshotJS, "data-solir-snap") {
+		t.Fatalf("expected __solir_* and data-solir-* markers in ObserveSnapshotJS")
+	}
+	if strings.Contains(strings.ToLower(ObserveSnapshotJS), "skymythos") {
+		t.Fatalf("found legacy brand identifier in ObserveSnapshotJS")
+	}
+
+	resolveJS, err := BuildResolveTargetJS(`@s1:e1"][onclick]`, `div[bad=`, "button", "Go")
+	if err != nil {
+		t.Fatalf("BuildResolveTargetJS failed: %v", err)
+	}
+	if !strings.Contains(resolveJS, "__solir_current_snap__") ||
+		!strings.Contains(resolveJS, "data-solir-snap") ||
+		!strings.Contains(resolveJS, "data-solir-ref") ||
+		!strings.Contains(resolveJS, "CSS.escape") ||
+		!strings.Contains(resolveJS, "try {") ||
+		!strings.Contains(resolveJS, "el = null;") {
+		t.Fatalf("expected rebrand, CSS.escape, and guarded querySelector in BuildResolveTargetJS")
+	}
+	if strings.Contains(strings.ToLower(resolveJS), "skymythos") {
+		t.Fatalf("found legacy brand identifier in BuildResolveTargetJS")
+	}
+	if strings.Contains(resolveJS, `.replace(/"/g`) {
+		t.Fatalf("expected CSS.escape instead of quote stripping in BuildResolveTargetJS")
+	}
+}
+
 func TestManagerAuthorizationAndEmbeddedRoundTrip(t *testing.T) {
 	tmp := t.TempDir()
 	mgr := NewManager(filepath.Join(tmp, "skybot-home"), filepath.Join(tmp, "user-home"))
 	defer func() { _ = mgr.Close() }()
 
-	// Rejected when agentControl=false.
 	if _, err := mgr.ExecuteAuthorized(context.Background(), "proj-1", ActionInput{Action: "tabs"}); !errors.Is(err, ErrAgentControlDisabled) {
 		t.Fatalf("expected ErrAgentControlDisabled, got %v", err)
 	}
 
-	// Enable agentControl & connect an SSE subscriber.
 	st := mgr.SetAgentControl(true)
 	if !st.AgentControl || st.Mode != ModeEmbedded {
 		t.Fatalf("unexpected status: %+v", st)
@@ -120,8 +165,19 @@ func TestManagerAuthorizationAndEmbeddedRoundTrip(t *testing.T) {
 	}
 }
 
+func hasCJKRunes(s string) bool {
+	for _, r := range s {
+		if (r >= 0x4E00 && r <= 0x9FFF) || (r >= 0x3400 && r <= 0x4DBF) || (r >= 0xF900 && r <= 0xFAFF) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestStdlibWebSocketCDPActions(t *testing.T) {
-	// Minimal RFC 6455 mock CDP server supporting Target.getTargets, Target.attachToTarget, Page.navigate, Runtime.evaluate, Page.captureScreenshot.
+	var mu sync.Mutex
+	var evaluatedExprs []string
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Header.Get("Sec-WebSocket-Key")
 		hj, ok := w.(http.Hijacker)
@@ -168,8 +224,11 @@ func TestStdlibWebSocketCDPActions(t *testing.T) {
 					Expression string `json:"expression"`
 				}
 				_ = json.Unmarshal(req.Params, &p)
+				mu.Lock()
+				evaluatedExprs = append(evaluatedExprs, p.Expression)
+				mu.Unlock()
 				switch {
-				case strings.Contains(p.Expression, "__skymythos_snap_seq__"):
+				case strings.Contains(p.Expression, "__solir_snap_seq__"):
 					result = map[string]any{
 						"result": map[string]any{
 							"value": map[string]any{
@@ -232,6 +291,14 @@ func TestStdlibWebSocketCDPActions(t *testing.T) {
 	}
 	if clickRes.SnapshotID != "s2" || clickRes.MIMEType != "image/png" || clickRes.Screenshot == "" {
 		t.Fatalf("unexpected click result: %+v", clickRes)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, expr := range evaluatedExprs {
+		if hasCJKRunes(expr) {
+			t.Fatalf("expected zero CJK runes in CDP runtime expression: %q", expr)
+		}
 	}
 }
 

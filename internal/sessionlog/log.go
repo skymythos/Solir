@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	bolt "go.etcd.io/bbolt"
 )
 
 const (
@@ -82,9 +85,6 @@ type AppendInput struct {
 	Payload        any
 }
 
-// Store implements zero-SQLite sharded append-only JSONL persistence under <home>/sessions/
-// with a rebuildable pure-Go bbolt derived index under <home>/index/sessions.bbolt and
-// Zstd cold archive under <home>/archive/.
 type Store struct {
 	mu             sync.RWMutex
 	homeDir        string
@@ -94,19 +94,19 @@ type Store struct {
 	shardMaxEvents int
 	epoch          int64
 	summaries      map[string]*SessionSummary
-	idemIndex      map[string]map[string]EventEnvelope // sessionId -> idempotencyKey -> event
+	idemIndex      map[string]map[string]EventEnvelope
+	indexMu        sync.Mutex
+	indexDB        *bolt.DB
 	subsMu         sync.RWMutex
 	subs           map[chan EventEnvelope]struct{}
 }
 
-// Open initializes a zero-SQLite JSONL session store and rebuilds its lightweight
-// in-memory and derived bbolt index from summary.json + shard metadata.
 func Open(homeDir string) (*Store, error) {
 	sessionsDir := filepath.Join(homeDir, "sessions")
 	archiveDir := filepath.Join(homeDir, "archive")
 	indexDir := filepath.Join(homeDir, "index")
 	for _, dir := range []string{sessionsDir, archiveDir, indexDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create sessionlog dir %s: %w", dir, err)
 		}
 	}
@@ -124,8 +124,21 @@ func Open(homeDir string) (*Store, error) {
 	if err := s.rebuildIndex(); err != nil {
 		return nil, err
 	}
-	_ = s.RebuildDerivedIndex()
+	if err := s.RebuildDerivedIndex(); err != nil {
+		slog.Warn("rebuild derived session index failed", "path", s.indexPath, "err", err)
+	}
 	return s, nil
+}
+
+func (s *Store) Close() error {
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+	if s.indexDB == nil {
+		return nil
+	}
+	db := s.indexDB
+	s.indexDB = nil
+	return db.Close()
 }
 
 // ListSummaries returns all sessions sorted by UpdatedAt descending.
@@ -214,7 +227,7 @@ func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
 	}
 
 	sessionDir := filepath.Join(s.rootDir, sidStr)
-	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
 		return EventEnvelope{}, false, err
 	}
 
@@ -247,7 +260,9 @@ func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
 		return EventEnvelope{}, false, err
 	}
 	s.recordIdempotencyLocked(sidStr, env)
-	_ = s.syncSingleSummaryToBboltLocked(sum)
+	if idxErr := s.syncEventToBboltLocked(sum, env); idxErr != nil {
+		slog.Warn("sync session event to derived index failed", "sessionId", sidStr, "err", idxErr)
+	}
 	s.publish(env)
 	return env, false, nil
 }
@@ -294,12 +309,15 @@ func (s *Store) maybeOffloadPayloadLocked(sessionID validatedSessionID, raw []by
 		return nil, "", fmt.Errorf("offload large payload: %w", err)
 	}
 	uri := fmt.Sprintf("solir://attachments/%s/%s", sessionID, digest)
-	meta, _ := json.Marshal(map[string]any{
+	meta, err := json.Marshal(map[string]any{
 		"offloaded":     true,
 		"bytes":         len(raw),
 		"sha256":        digest,
 		"attachmentUri": uri,
 	})
+	if err != nil {
+		return nil, "", fmt.Errorf("marshal offloaded metadata: %w", err)
+	}
 	return meta, uri, nil
 }
 
@@ -356,7 +374,10 @@ func (s *Store) Replay(sessionID string, sinceSeq int64) ([]EventEnvelope, error
 func (s *Store) replayValidated(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.readSessionEventsLocked(sessionID, sinceSeq)
+}
 
+func (s *Store) readSessionEventsLocked(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
 	out := make([]EventEnvelope, 0)
 	archivedEvents, err := s.readArchivedShardsLocked(sessionID, sinceSeq)
 	if err != nil {
@@ -463,7 +484,7 @@ func (s *Store) writeAttachmentLocked(sessionID validatedSessionID, data []byte)
 	sum := sha256.Sum256(data)
 	digest := hex.EncodeToString(sum[:])
 	attachDir := filepath.Join(s.rootDir, string(sessionID), "attachments")
-	if err := os.MkdirAll(attachDir, 0o755); err != nil {
+	if err := os.MkdirAll(attachDir, 0o700); err != nil {
 		return "", err
 	}
 	target := filepath.Join(attachDir, digest)
@@ -471,12 +492,19 @@ func (s *Store) writeAttachmentLocked(sessionID validatedSessionID, data []byte)
 		return digest, nil
 	}
 	tmp := target + ".tmp"
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(tmp)
+		}
+	}()
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return "", err
 	}
 	if err := os.Rename(tmp, target); err != nil {
 		return "", err
 	}
+	committed = true
 	return digest, nil
 }
 
@@ -593,10 +621,20 @@ func writeAtomicJSON(path string, v any) error {
 		return err
 	}
 	tmp := path + ".tmp"
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(tmp)
+		}
+	}()
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 func marshalPayload(v any) (json.RawMessage, error) {

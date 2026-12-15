@@ -115,8 +115,12 @@ function createMacOSDesktopModule(
         const raw = await invoke("file.pickDirectory").catch(() => null);
         return parseOptionalStringField(raw, "path");
       },
-      async openInHost(path: string) {
-        await invoke("file.openInHost", { path }).catch(() => null);
+      async openInHost(path: string, app?: string) {
+        const args: Record<string, unknown> = { path };
+        if (app !== undefined) {
+          args.app = app;
+        }
+        await invoke("file.openInHost", args).catch(() => null);
       },
     },
     computerUse: {

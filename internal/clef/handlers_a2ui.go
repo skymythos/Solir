@@ -71,6 +71,16 @@ func (g *Gateway) opSessionA2uiAction(ctx context.Context, conn *peerConn, req *
 	toolID, model, effort, projectID := g.resolveA2uiTurnContext(in.SessionID)
 	scrubbedAction := g.scrubber.ScrubString(in.ActionName)
 	scrubbedContext := g.scrubber.ScrubString(in.ContextJSON)
+	actionPrompt := formatA2uiActionPrompt(in.SurfaceID, in.SourceComponentID, scrubbedAction, scrubbedContext)
+	if blocked, reason := g.dispatchHook(ctx, projectID, in.SessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_USER_PROMPT_SUBMIT, toolID, map[string]any{
+		"prompt":    actionPrompt,
+		"toolId":    toolID,
+		"source":    "a2ui",
+		"surfaceId": in.SurfaceID,
+		"action":    scrubbedAction,
+	}); blocked {
+		return nil, hookBlockedError(reason)
+	}
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 
 	userSeq, duplicate, err := g.recordA2uiActionEvent(in.SessionID, runID, toolID, scrubbedAction, scrubbedContext, in.IdempotencyKey)
@@ -81,7 +91,6 @@ func (g *Gateway) opSessionA2uiAction(ctx context.Context, conn *peerConn, req *
 		return &clefpb.SessionA2UiActionResponse{RunId: "", UserEventSeq: userSeq}, nil
 	}
 
-	actionPrompt := formatA2uiActionPrompt(in.SurfaceID, in.SourceComponentID, scrubbedAction, scrubbedContext)
 	sendReq := &clefpb.SendPromptRequest{
 		SessionId:      in.SessionID,
 		Prompt:         actionPrompt,
@@ -181,6 +190,11 @@ func (g *Gateway) recordA2uiActionEvent(
 		ToolId:    toolID,
 		Content:   summary,
 		Streaming: false,
+		Meta: &clefpb.StreamBlockMeta{
+			TurnId:         runID,
+			EventSeq:       env.Seq,
+			IdempotencyKey: idempotencyKey,
+		},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	return env.Seq, false, nil

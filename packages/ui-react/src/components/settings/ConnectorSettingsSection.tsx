@@ -7,6 +7,8 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { Input } from "../ui/primitives";
 import { ConnectorDirectoriesCard } from "./ConnectorDirectoriesCard";
+import { ImChannelsSettingsCard } from "./ImChannelsSettingsCard";
+import { PqcUpdaterSettingsCard } from "./PqcUpdaterSettingsCard";
 
 const SETTINGS_STATE_KEY: Readonly<Record<ConnectorConnectionStateName, MessageKey>> = {
   online: "connector.stateOnline",
@@ -173,7 +175,7 @@ export function ConnectorSettingsSection() {
   const activeCluster = useSlice(activeConnectorCluster);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <PairClusterCard />
       {profiles.length > 0 && (
         <ClusterProfilesListCard
@@ -182,6 +184,8 @@ export function ConnectorSettingsSection() {
         />
       )}
       {activeCluster && <ConnectorDirectoriesCard cluster={activeCluster} />}
+      <ImChannelsSettingsCard />
+      <PqcUpdaterSettingsCard />
     </div>
   );
 }

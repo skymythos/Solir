@@ -2,6 +2,9 @@ import path from "node:path";
 import { BrowserWindow, type BrowserWindowConstructorOptions } from "electron";
 import type { DetachTabRequest } from "../shared/bridgeContract";
 import { SOLIR_APP_HOST, SOLIR_ENTRY_URL, SOLIR_SCHEME } from "./solirProtocolResolver";
+import { emitCurrentThemeAndAccent } from "./windowManager";
+
+const MACOS_DETACHED_TRAFFIC_LIGHT_POSITION = { x: 16, y: 16 } as const;
 
 export interface DetachedHostWindow {
   isDestroyed(): boolean;
@@ -31,6 +34,7 @@ export interface ElectronDetachedWindowFactoryOptions {
   readonly preloadPath: string;
   readonly useNativeGlass?: boolean;
   readonly onBeforeShow?: (win: BrowserWindow) => void;
+  readonly onDidFinishLoad?: (win: BrowserWindow) => void;
 }
 
 export function buildDetachedTabUrl(tabId: string, kind: string): string {
@@ -49,10 +53,11 @@ function isAllowedSolirUrl(rawUrl: string): boolean {
   }
 }
 
-function buildDetachedWindowOptions(
+export function buildDetachedWindowOptions(
   preloadPath: string,
   title: string,
-  useNativeGlass: boolean
+  useNativeGlass: boolean,
+  platform: NodeJS.Platform = process.platform
 ): BrowserWindowConstructorOptions {
   const webPreferences: Electron.WebPreferences = {
     preload: path.resolve(preloadPath),
@@ -70,20 +75,31 @@ function buildDetachedWindowOptions(
     show: false,
     alwaysOnTop: true,
     title,
-    transparent: true,
-    backgroundColor: "#00000000",
-    titleBarStyle: "hiddenInset",
     acceptFirstMouse: true,
     webPreferences,
   };
-  if (process.platform === "darwin" && !useNativeGlass) {
+  if (platform !== "darwin") {
     return {
       ...base,
-      vibrancy: "sidebar",
-      visualEffectState: "active",
+      frame: true,
+      transparent: false,
     };
   }
-  return base;
+  const darwinOptions: BrowserWindowConstructorOptions = {
+    ...base,
+    transparent: true,
+    backgroundColor: "#00000000",
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: MACOS_DETACHED_TRAFFIC_LIGHT_POSITION,
+  };
+  if (useNativeGlass) {
+    return darwinOptions;
+  }
+  return {
+    ...darwinOptions,
+    vibrancy: "sidebar",
+    visualEffectState: "active",
+  };
 }
 
 export function createElectronDetachedWindowFactory(
@@ -101,6 +117,10 @@ export function createElectronDetachedWindowFactory(
       if (!isAllowedSolirUrl(nextUrl)) {
         event.preventDefault();
       }
+    });
+    win.webContents.on("did-finish-load", () => {
+      emitCurrentThemeAndAccent(win);
+      options.onDidFinishLoad?.(win);
     });
     win.once("ready-to-show", () => {
       options.onBeforeShow?.(win);
@@ -133,6 +153,16 @@ export class DetachedWindowManager<TWin extends DetachedHostWindow = DetachedHos
 
   get size(): number {
     return this.windows.size;
+  }
+
+  getAllWindows(): TWin[] {
+    const live: TWin[] = [];
+    for (const win of this.windows.values()) {
+      if (!win.isDestroyed()) {
+        live.push(win);
+      }
+    }
+    return live;
   }
 
   hasTab(tabId: string): boolean {

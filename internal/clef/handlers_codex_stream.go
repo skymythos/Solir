@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -11,76 +12,199 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
-	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
-type codexStreamBridge struct {
-	gw          *Gateway
-	ctx         context.Context
-	conn        *peerConn
-	sessionID   string
-	projectID   string
-	runID       string
-	mainBlockID string
+const maxRateLimitFailoverRetries = 3
 
-	mu            sync.Mutex
-	streamedText  bool
-	thinkingID    string
-	thinkingBuf   strings.Builder
-	emittedBlocks map[string]bool
-	approvalWG    sync.WaitGroup
+func (g *Gateway) shouldUseStructuredAdapter(toolID string) bool {
+	if g.toolExecHook != nil || g.adapters == nil {
+		return false
+	}
+	return g.adapters.TierForTool(toolID) == adapters.TierStructured
 }
 
-func (g *Gateway) shouldUseCodexStructuredAdapter(toolID string) bool {
-	return g.toolExecHook == nil && g.adapters != nil && strings.EqualFold(strings.TrimSpace(toolID), "codex")
-}
-
-func (g *Gateway) runCodexStructuredTurn(
+func (g *Gateway) runStructuredTurn(
 	ctx context.Context,
 	conn *peerConn,
-	sessionID, runID, mainBlockID, prompt string,
+	sessionID, runID, mainBlockID, toolID, prompt string,
 	sendReq *clefpb.SendPromptRequest,
 ) (parsedCLIOutput, bool, error) {
-	turnReq, earlyOut, earlyErr := g.prepareCodexTurnRequest(sessionID, runID, prompt, sendReq)
+	projectID := resolveCodexTurnProjectID(g, sessionID, sendReq.GetProjectId())
+	for attempt := 0; attempt <= maxRateLimitFailoverRetries; attempt++ {
+		attemptBlockID := structuredAttemptBlockID(mainBlockID, attempt)
+		out, streamed, profileID, runErr := g.executeStructuredAttempt(
+			ctx, conn, sessionID, projectID, runID, attemptBlockID, toolID, prompt, sendReq,
+		)
+		rl, isRL := adapters.IsRateLimitError(runErr)
+		if !isRL {
+			return out, streamed, runErr
+		}
+		if !g.handleRateLimitFailover(sessionID, toolID, profileID, rl, attempt < maxRateLimitFailoverRetries) {
+			return out, streamed, runErr
+		}
+	}
+	return parsedCLIOutput{}, false, errors.New("rate limit failover retries exhausted")
+}
+
+func structuredAttemptBlockID(mainBlockID string, attempt int) string {
+	if attempt <= 0 {
+		return mainBlockID
+	}
+	return fmt.Sprintf("%s-retry-%d", mainBlockID, attempt)
+}
+
+func (g *Gateway) executeStructuredAttempt(
+	ctx context.Context,
+	conn *peerConn,
+	sessionID, projectID, runID, mainBlockID, toolID, prompt string,
+	sendReq *clefpb.SendPromptRequest,
+) (parsedCLIOutput, bool, string, error) {
+	turnReq, earlyOut, earlyErr := g.prepareStructuredTurnRequest(ctx, sessionID, runID, toolID, prompt, sendReq)
 	if earlyErr != nil || earlyOut != nil {
 		if earlyOut != nil {
-			return *earlyOut, false, earlyErr
+			return *earlyOut, false, turnReq.ExecSpecBase.ProfileID, earlyErr
 		}
-		return parsedCLIOutput{}, false, earlyErr
+		return parsedCLIOutput{}, false, turnReq.ExecSpecBase.ProfileID, earlyErr
 	}
 
-	bridge := &codexStreamBridge{
-		gw:            g,
-		ctx:           ctx,
-		conn:          conn,
-		sessionID:     sessionID,
-		projectID:     resolveCodexTurnProjectID(g, sessionID, sendReq.GetProjectId()),
-		runID:         runID,
-		mainBlockID:   mainBlockID,
-		emittedBlocks: make(map[string]bool),
-	}
+	bridge := newStructuredStreamBridge(
+		g,
+		ctx,
+		conn,
+		sessionID,
+		projectID,
+		runID,
+		toolID,
+		sendReq.GetModel(),
+		mainBlockID,
+	)
 
 	res, runErr := g.adapters.RunTurn(ctx, turnReq, bridge.handleEvent)
 	bridge.finish()
-	usage := buildCodexContextUsage(res, sendReq.GetModel())
+	profileID := fallbackStr(turnReq.ExecSpecBase.ProfileID, "default")
+	g.maybeInvalidateAgyAuthOnError(toolID, profileID, res.Text, runErr)
+	usage := buildStructuredContextUsage(toolID, res, sendReq.GetModel())
 	text := res.Text
-	if text == "" && runErr != nil {
+	emittedErr := bridge.didEmitError()
+	if text == "" && runErr != nil && !emittedErr {
 		text = runErr.Error()
 	}
-	return parsedCLIOutput{Text: text, Usage: usage}, bridge.didStreamText(), runErr
+	return parsedCLIOutput{Text: text, Usage: usage}, bridge.didStreamText() || emittedErr, profileID, runErr
 }
 
-func (g *Gateway) prepareCodexTurnRequest(
-	sessionID, runID, prompt string,
+func (g *Gateway) handleRateLimitFailover(
+	sessionID, toolID, profileID string,
+	rl *adapters.RateLimitError,
+	retriesRemaining bool,
+) bool {
+	if g.cfg.Policy == nil || rl == nil {
+		return false
+	}
+	normTool := strings.ToLower(strings.TrimSpace(toolID))
+	exhaustedID := fallbackStr(profileID, g.activeSandboxProfileID())
+	nowUnix := time.Now().UTC().Unix()
+	snap := g.cfg.Policy.Snapshot()
+	resetAtUnix := resolveRateLimitResetUnix(nowUnix, rl, snap.DefaultCooldownSeconds)
+	scrubbedMsg := g.scrubber.ScrubString(rl.RawMessage)
+
+	if err := g.cfg.Policy.MarkProfileCooldown(exhaustedID, resetAtUnix, scrubbedMsg); err != nil {
+		slog.Debug("mark profile cooldown skipped", "profileId", exhaustedID, "err", err)
+	}
+	exhaustedName := exhaustedID
+	if meta, ok := g.cfg.Policy.ProfileByID(exhaustedID); ok && meta.Name != "" {
+		exhaustedName = meta.Name
+	}
+
+	nextMeta, hasCandidate := g.selectHealthyFailoverProfile(normTool, exhaustedID, nowUnix)
+	updatedSnap := g.cfg.Policy.Snapshot()
+	autoSwitchEnabled := updatedSnap.AutoSwitchByTool[normTool]
+	autoSwitched := autoSwitchEnabled && hasCandidate && retriesRemaining
+
+	notice := &clefpb.RateLimitHitNotice{
+		SessionId:            sessionID,
+		ToolId:               normTool,
+		ExhaustedProfileId:   exhaustedID,
+		ExhaustedProfileName: exhaustedName,
+		ResetAtUnix:          resetAtUnix,
+		AutoSwitchEnabled:    autoSwitchEnabled,
+		AutoSwitched:         autoSwitched,
+		Message:              scrubbedMsg,
+	}
+	if hasCandidate {
+		notice.NextCandidateProfileId = nextMeta.ID
+		notice.NextCandidateProfileName = nextMeta.Name
+	}
+	g.publishSandboxSettingsUpdate()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_RATE_LIMIT_HIT, sessionID, notice)
+	if !autoSwitched {
+		return false
+	}
+
+	if g.adapters != nil {
+		g.adapters.DropSession(sessionID)
+	}
+	if updatedSess, ok := g.setSessionSandboxProfile(sessionID, nextMeta.ID); ok {
+		g.savePersistedState()
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sessionID, updatedSess)
+	}
+	return true
+}
+
+func (g *Gateway) selectHealthyFailoverProfile(toolID, excludeProfileID string, nowUnix int64) (sandbox.ProfileMeta, bool) {
+	layout, err := g.cfg.Policy.Layout()
+	requiresAuth := sandbox.HasAuthSpecForTool(toolID)
+	isAuth := func(candidateID string) bool {
+		if !requiresAuth {
+			return true
+		}
+		if err != nil || layout == nil {
+			return false
+		}
+		return layout.HasProfileAuth(candidateID, toolID)
+	}
+	return g.cfg.Policy.SelectNextHealthyProfile(toolID, excludeProfileID, nowUnix, isAuth)
+}
+
+func resolveRateLimitResetUnix(nowUnix int64, rl *adapters.RateLimitError, defaultCooldownSec int) int64 {
+	if rl != nil && rl.ResetAtUnix > nowUnix {
+		return rl.ResetAtUnix
+	}
+	if rl != nil && rl.RetryAfter > 0 {
+		secs := max(int64(rl.RetryAfter/time.Second), int64(1))
+		return nowUnix + secs
+	}
+	cooldown := defaultCooldownSec
+	if cooldown <= 0 {
+		cooldown = sandbox.DefaultProfileCooldownSeconds
+	}
+	return nowUnix + int64(cooldown)
+}
+
+func (g *Gateway) maybeInvalidateAgyAuthOnError(toolID, profileID, resText string, runErr error) {
+	if runErr == nil || !strings.EqualFold(toolID, "agy") {
+		return
+	}
+	errText := runErr.Error() + " " + resText
+	if !strings.Contains(errText, "Authentication required") && !strings.Contains(errText, "not logged into Antigravity") {
+		return
+	}
+	if layout, err := g.cfg.Policy.Layout(); err == nil && layout != nil {
+		invalidateAgyAuthMarker(layout.ProfileHome(fallbackStr(profileID, g.activeSandboxProfileID())))
+	}
+}
+
+func (g *Gateway) prepareStructuredTurnRequest(
+	ctx context.Context,
+	sessionID, runID, toolID, prompt string,
 	sendReq *clefpb.SendPromptRequest,
 ) (adapters.TurnRequest, *parsedCLIOutput, error) {
 	layout, err := g.cfg.Policy.Layout()
@@ -91,76 +215,58 @@ func (g *Gateway) prepareCodexTurnRequest(
 	if err != nil {
 		return adapters.TurnRequest{}, nil, err
 	}
-	binPath := g.resolveToolBinary("codex")
+	binPath := g.resolveToolBinary(toolID)
 	if binPath == "" {
-		return adapters.TurnRequest{}, &parsedCLIOutput{
-			Text: `Tool "codex" is not installed yet. Open Settings -> Safety & Isolation to enable host discovery or set a custom path.`,
-		}, nil
+		return adapters.TurnRequest{}, &parsedCLIOutput{Text: g.missingToolMessage(toolID)}, nil
 	}
 
-	ep, baseMCPs := g.prepareComputerUseForRun()
-	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
-	if profilePrompt := g.resolveSessionAgentProfilePrompt(sessionID); profilePrompt != "" {
-		systemPrompt = combinePromptSections(profilePrompt, systemPrompt)
-	}
-	systemPrompt = appendBuiltinA2UISkillPrompt(systemPrompt)
-	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, "codex", systemPrompt, mcpServers)
-
-	prep, err := isolation.PrepareEphemeralRun(isolation.AgentRunSpec{
-		RunID:        runID,
-		SolirHome:    layout.Root,
-		CLI:          "codex",
-		MCPServers:   mcpServers,
-		SystemPrompt: systemPrompt,
-	})
+	ep, coordCfg, prep, mountedEnv, systemPrompt, err := g.prepareStructuredEphemeralRun(sessionID, runID, toolID, layout.Root, sendReq)
 	if err != nil {
 		return adapters.TurnRequest{}, nil, err
 	}
 
 	snap := g.cfg.Policy.Snapshot()
+	profileID := g.resolveSessionSandboxProfileID(sessionID, snap)
 	extraArgs := append([]string(nil), prep.CLIArgs...)
 	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, g.RuntimeSecrets(), mountedEnv)
+	g.attachToolRelayEnv(sessionID, envOverlay)
 	if coordCfg.Token != "" {
 		envOverlay["SOLIR_COORDINATOR_TOKEN"] = coordCfg.Token
 	}
-	envUnset := g.applyMaasRunBinding(layout.Root, "codex", sendReq.GetModel(), envOverlay, &extraArgs)
-
-	if authMsg, ok := g.ensureCodexSandboxAuthReady(layout.ProfileHome(snap.ActiveProfileID), envOverlay); !ok {
-		return adapters.TurnRequest{}, &parsedCLIOutput{Text: authMsg}, fmt.Errorf("codex sandbox authentication required")
-	}
+	envUnset := g.applyMaasRunBinding(layout.Root, toolID, sendReq.GetModel(), envOverlay, &extraArgs)
 
 	workDir := g.resolveRunWorkDir(sessionID, sendReq.GetProjectId())
-	execGrants := g.buildCodexExecGrants(snap.PathGrants, attachments, binPath, layout.Root, coordCfg.IsMainChat)
-	userPrompt := g.buildCodexUserPrompt(sessionID, runID, prompt, attachments)
-	isolationKey := computeCodexWorkerIsolationKey(
-		snap.ActiveProfileID,
-		coordCfg,
-		envOverlay["CODEX_HOME"],
-		extraArgs,
-		execGrants,
-		g.pluginToolsRevision(),
-	)
+	if authMsg, ok := g.checkStructuredToolAuthReady(ctx, sessionID, profileID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
+		return adapters.TurnRequest{}, &parsedCLIOutput{Text: authMsg}, fmt.Errorf("%s sandbox authentication required", toolID)
+	}
 
+	execGrants := g.buildCodexExecGrants(snap.PathGrants, attachments, binPath, layout.Root, coordCfg.IsMainChat)
+	userPrompt := g.buildStructuredUserPrompt(sessionID, runID, prompt, attachments)
+	isolationKey := computeCodexWorkerIsolationKey(profileID, coordCfg, envOverlay["CODEX_HOME"], extraArgs, execGrants, g.pluginToolsRevision())
+	permMode := g.currentPermissionMode()
 	return adapters.TurnRequest{
 		SessionID:          sessionID,
 		RunID:              runID,
-		ToolID:             "codex",
+		ToolID:             toolID,
 		BinaryPath:         binPath,
 		WorkDir:            workDir,
 		Prompt:             userPrompt,
 		Model:              sendReq.GetModel(),
 		Effort:             sendReq.GetEffort(),
+		CollaborationMode:  sendReq.GetCollaborationMode(),
+		PermissionMode:     structuredPermissionModeName(permMode),
 		SystemPrompt:       systemPrompt,
 		WorkerIsolationKey: isolationKey,
 		ExtraArgs:          extraArgs,
 		Attachments:        attachments,
-		ApprovalPolicy:     codexApprovalPolicyForMode(g.currentPermissionMode()),
+		MCPServers:         prep.TypedMCPServers,
+		ApprovalPolicy:     codexApprovalPolicyForMode(permMode),
 		ReadOnly:           coordCfg.IsMainChat,
 		Env:                envOverlay,
 		EnvUnset:           envUnset,
 		ScrubFunc:          g.scrubber.ScrubString,
 		ExecSpecBase: sandbox.ExecSpec{
-			ProfileID:         snap.ActiveProfileID,
+			ProfileID:         profileID,
 			ReadOnlyWorkDir:   coordCfg.IsMainChat,
 			Layout:            layout,
 			UserHome:          g.cfg.UserHome,
@@ -172,6 +278,28 @@ func (g *Gateway) prepareCodexTurnRequest(
 			CoordinatorBinary: coordCfg.BinaryPath,
 		},
 	}, nil, nil
+}
+
+func (g *Gateway) prepareStructuredEphemeralRun(
+	sessionID, runID, toolID, layoutRoot string,
+	sendReq *clefpb.SendPromptRequest,
+) (computeruse.Endpoint, coordRunConfig, *isolation.PreparedRun, map[string]string, string, error) {
+	ep, baseMCPs := g.prepareComputerUseForRun()
+	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
+	if profilePrompt := g.resolveSessionAgentProfilePrompt(sessionID); profilePrompt != "" {
+		systemPrompt = combinePromptSections(profilePrompt, systemPrompt)
+	}
+	systemPrompt = appendBuiltinA2UISkillPrompt(systemPrompt)
+	coordCfg, systemPrompt, mcpServers := g.mergeCoordinatorForRun(sessionID, toolID, systemPrompt, mcpServers)
+
+	prep, err := isolation.PrepareEphemeralRun(isolation.AgentRunSpec{
+		RunID:        runID,
+		SolirHome:    layoutRoot,
+		CLI:          toolID,
+		MCPServers:   mcpServers,
+		SystemPrompt: systemPrompt,
+	})
+	return ep, coordCfg, prep, mountedEnv, systemPrompt, err
 }
 
 func (g *Gateway) buildCodexExecGrants(
@@ -191,7 +319,18 @@ func (g *Gateway) buildCodexExecGrants(
 	return grants
 }
 
-func (g *Gateway) buildCodexUserPrompt(sessionID, runID, prompt string, attachments []string) string {
+func (g *Gateway) missingToolMessage(toolID string) string {
+	if strings.EqualFold(toolID, "agy") && g.cfg.Tools != nil {
+		for _, entry := range g.cfg.Tools.List().Tools {
+			if entry.ID == "agy" && entry.Source == tools.SourceDesktopBridge {
+				return "Antigravity Desktop was detected, but Tier-1 ACP requires the sandboxed agy binary. Open Settings -> Safety & Isolation and click Install Sandboxed agy."
+			}
+		}
+	}
+	return fmt.Sprintf("Tool %q is not installed yet. Open Settings -> Safety & Isolation to enable host discovery or set a custom path.", toolID)
+}
+
+func (g *Gateway) buildStructuredUserPrompt(sessionID, runID, prompt string, attachments []string) string {
 	userPrompt := appendAttachmentsToPrompt(prompt, attachments)
 	if g.adapters.HasThread(sessionID) {
 		return userPrompt
@@ -208,6 +347,34 @@ func (g *Gateway) ensureCodexSandboxAuthReady(profileHome string, envOverlay map
 		return msg, false
 	}
 	return checkCodexSandboxAuthReady(profileHome, envOverlay)
+}
+
+func (g *Gateway) checkStructuredToolAuthReady(
+	ctx context.Context,
+	sessionID, profileID, toolID, binPath, workDir string,
+	envOverlay map[string]string,
+	layout *sandbox.SandboxLayout,
+	snap sandbox.PersistedPolicy,
+) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(toolID)) {
+	case "codex":
+		return g.ensureCodexSandboxAuthReady(layout.ProfileHome(profileID), envOverlay)
+	case "agy":
+		return g.checkAgySandboxAuth(ctx, sessionID, profileID, binPath, workDir, envOverlay, layout, snap)
+	default:
+		return "", true
+	}
+}
+
+func structuredPermissionModeName(mode clefpb.PermissionMode) string {
+	switch mode {
+	case clefpb.PermissionMode_PERMISSION_MODE_STRICT:
+		return "strict"
+	case clefpb.PermissionMode_PERMISSION_MODE_AUTO:
+		return "auto"
+	default:
+		return "standard"
+	}
 }
 
 func checkCodexSandboxAuthReady(profileHome string, envOverlay map[string]string) (string, bool) {
@@ -283,7 +450,7 @@ func writeHashParts(h interface{ Write([]byte) (int, error) }, k, v string) {
 	}
 }
 
-func buildCodexContextUsage(res adapters.TurnResult, fallbackModel string) *clefpb.ContextUsage {
+func buildStructuredContextUsage(toolID string, res adapters.TurnResult, fallbackModel string) *clefpb.ContextUsage {
 	total := res.InputTokens + res.OutputTokens
 	if total <= 0 {
 		return nil
@@ -294,154 +461,23 @@ func buildCodexContextUsage(res adapters.TurnResult, fallbackModel string) *clef
 	}
 	window := res.ContextWindow
 	if window <= 0 {
-		window = tools.ContextWindowForModel("codex", model)
+		window = tools.ContextWindowForModel(toolID, model)
 	}
 	return &clefpb.ContextUsage{
-		InputTokens:   res.InputTokens,
-		CachedTokens:  res.CacheReadTokens,
-		OutputTokens:  res.OutputTokens,
-		TotalTokens:   total,
-		ContextWindow: window,
-		Model:         model,
-		Cli:           "codex",
-		Source:        "reported",
+		InputTokens:      res.InputTokens,
+		CachedTokens:     res.CacheReadTokens,
+		CacheWriteTokens: res.CacheWriteTokens,
+		OutputTokens:     res.OutputTokens,
+		TotalTokens:      total,
+		ContextWindow:    window,
+		Model:            model,
+		Cli:              toolID,
+		Source:           "reported",
+		CostUsd:          res.CostUSD,
 	}
 }
 
-func (b *codexStreamBridge) didStreamText() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.streamedText
-}
-
-func (b *codexStreamBridge) handleEvent(ev adapters.CanonicalEvent) {
-	switch ev.Kind {
-	case adapters.EventTextDelta:
-		b.emitTextDelta(ev.Text)
-	case adapters.EventThinkingDelta:
-		b.emitThinkingDelta(ev.Text)
-	case adapters.EventToolCall:
-		b.emitToolCall(ev)
-	case adapters.EventPlanUpdated:
-		b.emitPlan(ev)
-	case adapters.EventDiff:
-		b.emitDiff(ev)
-	case adapters.EventApprovalNeeded:
-		if ev.Approval != nil {
-			b.spawnApprovalHandler(*ev.Approval)
-		}
-	}
-}
-
-func (b *codexStreamBridge) emitTextDelta(delta string) {
-	if delta == "" {
-		return
-	}
-	b.mu.Lock()
-	b.streamedText = true
-	b.mu.Unlock()
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, b.sessionID, &clefpb.ItemDelta{
-		SessionId: b.sessionID,
-		BlockId:   b.mainBlockID,
-		Delta:     delta,
-	})
-}
-
-func (b *codexStreamBridge) emitThinkingDelta(delta string) {
-	if delta == "" {
-		return
-	}
-	b.mu.Lock()
-	started := b.thinkingID != ""
-	if !started {
-		b.thinkingID = "blk-think-" + b.runID
-	}
-	blockID := b.thinkingID
-	b.thinkingBuf.WriteString(delta)
-	b.mu.Unlock()
-
-	if !started {
-		b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, b.sessionID, &clefpb.StreamBlock{
-			Id:        blockID,
-			SessionId: b.sessionID,
-			Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-			Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_THINKING,
-			ToolId:    "codex",
-			Title:     "Reasoning",
-			Streaming: true,
-			CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		})
-	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, b.sessionID, &clefpb.ItemDelta{
-		SessionId: b.sessionID,
-		BlockId:   blockID,
-		Delta:     delta,
-	})
-}
-
-func (b *codexStreamBridge) emitToolCall(ev adapters.CanonicalEvent) {
-	key := "tool:" + fallbackStr(ev.BlockID, ev.Title+":"+ev.Text)
-	seq, ok := b.markBlockEmitted(key)
-	if !ok {
-		return
-	}
-	blockID := fmt.Sprintf("blk-tool-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
-	blk := &clefpb.StreamBlock{
-		Id:        blockID,
-		SessionId: b.sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL,
-		ToolId:    "codex",
-		Title:     fallbackStr(ev.Title, "tool"),
-		Content:   ev.Text,
-		Streaming: false,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistAuxiliaryBlock(blockID, sessionlog.BlockToolCall, blk.GetTitle(), blk.GetContent())
-}
-
-func (b *codexStreamBridge) emitPlan(ev adapters.CanonicalEvent) {
-	content := formatCodexPlanMarkdown(ev.PlanObjective, ev.PlanSteps)
-	if content == "" {
-		return
-	}
-	blockID := "blk-plan-" + b.runID
-	blk := &clefpb.StreamBlock{
-		Id:        blockID,
-		SessionId: b.sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE,
-		ToolId:    "codex",
-		Title:     "Plan",
-		Content:   content,
-		Streaming: false,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-}
-
-func (b *codexStreamBridge) emitDiff(ev adapters.CanonicalEvent) {
-	if strings.TrimSpace(ev.Text) == "" {
-		return
-	}
-	blockID := "blk-diff-" + b.runID
-	blk := &clefpb.StreamBlock{
-		Id:        blockID,
-		SessionId: b.sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_DIFF,
-		ToolId:    "codex",
-		Title:     fallbackStr(ev.Title, "Workspace Diff"),
-		Content:   ev.Text,
-		Streaming: false,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistAuxiliaryBlock(blockID, sessionlog.BlockDiff, blk.GetTitle(), blk.GetContent())
-}
-
-func (b *codexStreamBridge) spawnApprovalHandler(prompt adapters.ApprovalPrompt) {
+func (b *structuredStreamBridge) spawnApprovalHandler(prompt adapters.ApprovalPrompt) {
 	b.approvalWG.Go(func() {
 		decision := b.resolveCodexApproval(prompt)
 		if err := b.gw.adapters.RespondApproval(b.sessionID, prompt.RequestID, decision); err != nil {
@@ -450,28 +486,111 @@ func (b *codexStreamBridge) spawnApprovalHandler(prompt adapters.ApprovalPrompt)
 	})
 }
 
-func (b *codexStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalPrompt, destructive bool) (string, bool) {
+func (b *structuredStreamBridge) spawnUserInputHandler(prompt adapters.UserInputPrompt) {
+	b.approvalWG.Add(1)
+	go func() {
+		defer b.approvalWG.Done()
+		answers := b.resolveCodexUserInput(prompt)
+		if err := b.gw.adapters.RespondUserInput(b.sessionID, prompt.RequestID, answers); err != nil {
+			slog.Debug("codex respond user input skipped", "sessionId", b.sessionID, "requestId", prompt.RequestID, "err", err)
+		}
+	}()
+}
+
+func (b *structuredStreamBridge) resolveCodexUserInput(prompt adapters.UserInputPrompt) map[string][]string {
+	pbQuestions := make([]*clefpb.UserInputQuestion, 0, len(prompt.Questions))
+	for _, q := range prompt.Questions {
+		opts := make([]*clefpb.UserInputOption, 0, len(q.Options))
+		for _, o := range q.Options {
+			opts = append(opts, &clefpb.UserInputOption{
+				Label:       o.Label,
+				Description: o.Description,
+			})
+		}
+		pbQuestions = append(pbQuestions, &clefpb.UserInputQuestion{
+			Id:         q.ID,
+			Header:     q.Header,
+			Question:   q.Question,
+			AllowOther: q.AllowOther,
+			MaskInput:  q.MaskInput,
+			Options:    opts,
+		})
+	}
+	reply, err := b.gw.RequestUserInput(b.ctx, b.conn, &clefpb.UserInputRequest{
+		RequestId: prompt.RequestID,
+		SessionId: b.sessionID,
+		RunId:     b.runID,
+		Questions: pbQuestions,
+	})
+	if err != nil || reply.GetDismissed() {
+		return map[string][]string{}
+	}
+	answers := make(map[string][]string, len(reply.GetAnswers()))
+	for qID, ans := range reply.GetAnswers() {
+		if ans == nil {
+			continue
+		}
+		answers[qID] = append([]string(nil), ans.GetAnswers()...)
+	}
+	return answers
+}
+
+func mapApprovalPromptToGuardianAction(prompt adapters.ApprovalPrompt) string {
+	kind := strings.ToLower(strings.TrimSpace(prompt.Kind))
+	switch kind {
+	case "read", "search", "workspace_read":
+		return "workspace_read"
+	case "file_change", "edit", "write", "workspace_write":
+		return "workspace_write"
+	case "":
+		return "command_execution"
+	default:
+		return kind
+	}
+}
+
+func peerTransportName(conn *peerConn) string {
+	if conn == nil {
+		return "unpaired"
+	}
+	if isLocalIPCTransport(conn.peer.Transport) {
+		return "unix-socket"
+	}
+	if conn.peer.Transport == "iroh-p2p" && strings.TrimSpace(conn.peer.DevicePubKeyHex) != "" {
+		return "paired-p2p"
+	}
+	return "unpaired"
+}
+
+func isApprovalTargetProtected(actionKind, target, userHome string) bool {
+	if actionKind != "workspace_read" && actionKind != "workspace_write" {
+		return false
+	}
+	trimmed := strings.TrimSpace(target)
+	if trimmed == "" || trimmed == "." {
+		return false
+	}
+	return sandbox.ValidateGrantPath(trimmed, userHome) != nil
+}
+
+func (b *structuredStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalPrompt, destructive bool) (string, bool) {
 	if b.gw.guardian == nil {
 		return "", false
 	}
-	receipt, err := b.gw.guardian.Evaluate(auth.GuardianActionInput{
+	actionKind := mapApprovalPromptToGuardianAction(prompt)
+	receipt, ok := b.gw.recordGuardianEvaluation(auth.GuardianActionInput{
 		SessionID:      b.sessionID,
 		ProjectID:      b.projectID,
-		ActionKind:     "codex_" + fallbackStr(prompt.Kind, "command_execution"),
+		ActionKind:     actionKind,
 		TargetResource: prompt.Target,
 		Command:        prompt.Target,
-		Transport:      "unix-socket",
+		Transport:      peerTransportName(b.conn),
+		ProtectedPath:  isApprovalTargetProtected(actionKind, prompt.Target, b.gw.cfg.UserHome),
 		Destructive:    destructive,
 	})
-	if err != nil {
+	if !ok {
 		return "", false
 	}
-	b.gw.publishSync(
-		clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION,
-		clefpb.SyncDeltaOp_SYNC_DELTA_OP_AUDIT_RECORDED,
-		b.sessionID,
-		auditReceiptToPB(receipt),
-	)
 	if receipt.Decision == auth.GuardianAllowLowRisk {
 		return "accept", true
 	}
@@ -481,7 +600,25 @@ func (b *codexStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalPrompt
 	return "", false
 }
 
-func (b *codexStreamBridge) resolveCodexApproval(prompt adapters.ApprovalPrompt) string {
+func (b *structuredStreamBridge) resolveCodexApproval(prompt adapters.ApprovalPrompt) string {
+	matchTarget := fallbackStr(prompt.Target, prompt.Kind)
+	if blocked, _ := b.gw.dispatchHook(
+		b.ctx,
+		b.projectID,
+		b.sessionID,
+		clefpb.HookEventKind_HOOK_EVENT_KIND_PERMISSION_REQUEST,
+		matchTarget,
+		map[string]any{
+			"requestId":   prompt.RequestID,
+			"kind":        prompt.Kind,
+			"target":      prompt.Target,
+			"impactScope": prompt.ImpactScope,
+			"toolId":      b.toolID,
+		},
+	); blocked {
+		return "decline"
+	}
+
 	destructive := isCodexPromptDestructive(prompt)
 	if decision, handled := b.evaluateCodexGuardian(prompt, destructive); handled {
 		return decision
@@ -490,92 +627,21 @@ func (b *codexStreamBridge) resolveCodexApproval(prompt adapters.ApprovalPrompt)
 	b.gw.setSessionRunStatus(b.sessionID, "waiting_approval")
 	defer b.gw.setSessionRunStatus(b.sessionID, "running")
 
-	reply, _, err := b.gw.RequestApproval(b.ctx, b.conn, &clefpb.ApprovalRequest{
-		ApprovalId:              fmt.Sprintf("ap-codex-%s-%s", b.runID, sanitizeCodexBlockSuffix(prompt.RequestID, 0)),
+	reply, _, err := b.gw.RequestApproval(withPermissionHookDispatched(b.ctx), b.conn, &clefpb.ApprovalRequest{
+		ApprovalId:              fmt.Sprintf("ap-%s-%s-%s", fallbackStr(b.toolID, "agent"), b.runID, sanitizeCodexBlockSuffix(prompt.RequestID, 0)),
 		RunId:                   b.runID,
 		SessionId:               b.sessionID,
 		ProjectId:               b.projectID,
 		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
 		RiskLevel:               codexApprovalRiskLevel(prompt, destructive),
 		TargetResource:          prompt.Target,
-		ImpactScope:             fallbackStr(prompt.ImpactScope, "Codex action requires approval"),
+		ImpactScope:             fallbackStr(prompt.ImpactScope, "Agent action requires approval"),
 		AllowRememberForProject: !destructive,
 	})
 	if err != nil {
 		return "decline"
 	}
 	return mapGrantScopeToCodexDecision(reply.GetGrantScope())
-}
-
-func (b *codexStreamBridge) finish() {
-	b.approvalWG.Wait()
-	b.mu.Lock()
-	thinkID := b.thinkingID
-	thinkContent := b.thinkingBuf.String()
-	b.mu.Unlock()
-	if thinkID == "" {
-		return
-	}
-	blk := &clefpb.StreamBlock{
-		Id:        thinkID,
-		SessionId: b.sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_THINKING,
-		ToolId:    "codex",
-		Title:     "Reasoning",
-		Content:   thinkContent,
-		Streaming: false,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistAuxiliaryBlock(thinkID, sessionlog.BlockThinking, blk.GetTitle(), thinkContent)
-}
-
-func (b *codexStreamBridge) markBlockEmitted(key string) (int, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.emittedBlocks[key] {
-		return 0, false
-	}
-	b.emittedBlocks[key] = true
-	return len(b.emittedBlocks), true
-}
-
-func (b *codexStreamBridge) persistAuxiliaryBlock(blockID string, kind sessionlog.StreamBlockKind, title, content string) {
-	if b.gw.cfg.Sessions == nil || strings.TrimSpace(content) == "" {
-		return
-	}
-	if _, _, err := b.gw.cfg.Sessions.Append(sessionlog.AppendInput{
-		SessionID: b.sessionID,
-		CLI:       "codex",
-		Type:      "item.completed",
-		BlockID:   blockID,
-		BlockKind: kind,
-		Payload:   map[string]string{"title": title, "content": content, "cli": "codex"},
-	}); err != nil {
-		slog.Debug("append codex auxiliary block failed", "sessionId", b.sessionID, "blockId", blockID, "err", err)
-	}
-}
-
-func formatCodexPlanMarkdown(objective string, steps []adapters.PlanStepEvent) string {
-	var sb strings.Builder
-	if obj := strings.TrimSpace(objective); obj != "" {
-		sb.WriteString(obj)
-	}
-	for _, st := range steps {
-		if sb.Len() > 0 {
-			sb.WriteByte('\n')
-		}
-		marker := "[ ]"
-		switch strings.ToLower(strings.TrimSpace(st.Status)) {
-		case "completed", "done":
-			marker = "[x]"
-		case "inprogress", "in_progress":
-			marker = "[~]"
-		}
-		sb.WriteString("- " + marker + " " + strings.TrimSpace(st.Title))
-	}
-	return strings.TrimSpace(sb.String())
 }
 
 func sanitizeCodexBlockSuffix(raw string, seq int) string {

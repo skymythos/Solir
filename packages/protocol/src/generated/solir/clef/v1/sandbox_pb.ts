@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file solir/clef/v1/sandbox.proto.
  */
 export const file_solir_clef_v1_sandbox: GenFile = /*@__PURE__*/
-  fileDesc("Chtzb2xpci9jbGVmL3YxL3NhbmRib3gucHJvdG8SDXNvbGlyLmNsZWYudjEiPQoOU2FuZGJveFByb2ZpbGUSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglob21lX3BhdGgYAyABKAkihgEKCVBhdGhHcmFudBIMCgRwYXRoGAEgASgJEi0KBmFjY2VzcxgCIAEoDjIdLnNvbGlyLmNsZWYudjEuUGF0aEFjY2Vzc01vZGUSKAoFc2NvcGUYAyABKA4yGS5zb2xpci5jbGVmLnYxLkdyYW50U2NvcGUSEgoKcHJvamVjdF9pZBgEIAEoCSJYCgpEb21haW5SdWxlEgwKBGhvc3QYASABKAkSKAoFc2NvcGUYAiABKA4yGS5zb2xpci5jbGVmLnYxLkdyYW50U2NvcGUSEgoKcHJvamVjdF9pZBgDIAEoCSJdCg9EaXNjb3ZlcnlBY2Nlc3MSFwoPYWxsb3dfcGF0aF9zY2FuGAEgASgIEhgKEGFsbG93X2F1dGhfY2hlY2sYAiABKAgSFwoPZ3JhbnRlZF9hdF91bml4GAMgASgDIlYKEUNvbXB1dGVyVXNlUG9saWN5Eg8KB2VuYWJsZWQYASABKAgSFwoPdXBkYXRlZF9hdF91bml4GAIgASgDEhcKD3Blcm1pc3Npb25fbW9kZRgDIAEoCSLTAwoPU2FuZGJveFNldHRpbmdzEhEKCXJvb3RfcGF0aBgBIAEoCRIWCg5pc19jdXN0b21fcm9vdBgCIAEoCBIwCgZkcml2ZXIYAyABKA4yIC5zb2xpci5jbGVmLnYxLlNhbmRib3hEcml2ZXJLaW5kEhkKEWFjdGl2ZV9wcm9maWxlX2lkGAQgASgJEi8KCHByb2ZpbGVzGAUgAygLMh0uc29saXIuY2xlZi52MS5TYW5kYm94UHJvZmlsZRItCgtwYXRoX2dyYW50cxgGIAMoCzIYLnNvbGlyLmNsZWYudjEuUGF0aEdyYW50Ei8KDGRvbWFpbl9ydWxlcxgHIAMoCzIZLnNvbGlyLmNsZWYudjEuRG9tYWluUnVsZRIXCg9kZWZhdWx0X2RvbWFpbnMYCCADKAkSFwoPcHJvdGVjdGVkX3BhdGhzGAkgAygJEjEKCWRpc2NvdmVyeRgKIAEoCzIeLnNvbGlyLmNsZWYudjEuRGlzY292ZXJ5QWNjZXNzEjYKDGNvbXB1dGVyX3VzZRgLIAEoCzIgLnNvbGlyLmNsZWYudjEuQ29tcHV0ZXJVc2VQb2xpY3kSGgoSc2FuZGJveF9hdXRvX2FsbG93GAwgASgIIhMKEVNhbmRib3hHZXRSZXF1ZXN0IisKEk1vdmVTYW5kYm94UmVxdWVzdBIVCg1uZXdfcm9vdF9wYXRoGAEgASgJIk4KGVNldERpc2NvdmVyeUFjY2Vzc1JlcXVlc3QSFwoPYWxsb3dfcGF0aF9zY2FuGAEgASgIEhgKEGFsbG93X2F1dGhfY2hlY2sYAiABKAgiKAoVU2V0Q29tcHV0ZXJVc2VSZXF1ZXN0Eg8KB2VuYWJsZWQYASABKAgijQEKEEdyYW50UGF0aFJlcXVlc3QSDAoEcGF0aBgBIAEoCRItCgZhY2Nlc3MYAiABKA4yHS5zb2xpci5jbGVmLnYxLlBhdGhBY2Nlc3NNb2RlEigKBXNjb3BlGAMgASgOMhkuc29saXIuY2xlZi52MS5HcmFudFNjb3BlEhIKCnByb2plY3RfaWQYBCABKAkiNQoRUmV2b2tlUGF0aFJlcXVlc3QSDAoEcGF0aBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJImAKEkFsbG93RG9tYWluUmVxdWVzdBIMCgRob3N0GAEgASgJEigKBXNjb3BlGAIgASgOMhkuc29saXIuY2xlZi52MS5HcmFudFNjb3BlEhIKCnByb2plY3RfaWQYAyABKAkiNwoTUmVtb3ZlRG9tYWluUmVxdWVzdBIMCgRob3N0GAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkiOAoRSW1wb3J0QXV0aFJlcXVlc3QSEgoKcHJvZmlsZV9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJImEKEkltcG9ydEF1dGhSZXNwb25zZRIQCghpbXBvcnRlZBgBIAEoCBISCgpwcm9maWxlX2lkGAIgASgJEg8KB3Rvb2xfaWQYAyABKAkSFAoMY29waWVkX2ZpbGVzGAQgAygJKoUBChFTYW5kYm94RHJpdmVyS2luZBIjCh9TQU5EQk9YX0RSSVZFUl9LSU5EX1VOU1BFQ0lGSUVEEAASIQodU0FOREJPWF9EUklWRVJfS0lORF9PU19OQVRJVkUQARIoCiRTQU5EQk9YX0RSSVZFUl9LSU5EX01JQ1JPVk1fUkVTRVJWRUQQAipzCg5QYXRoQWNjZXNzTW9kZRIgChxQQVRIX0FDQ0VTU19NT0RFX1VOU1BFQ0lGSUVEEAASHgoaUEFUSF9BQ0NFU1NfTU9ERV9SRUFEX09OTFkQARIfChtQQVRIX0FDQ0VTU19NT0RFX1JFQURfV1JJVEUQAkI4WjZnaXRodWIuY29tL1NreU15dGhvcy1haS9za3lib3QvaW50ZXJuYWwvY2xlZi9wYjtjbGVmcGJiBnByb3RvMw", [file_solir_clef_v1_approvals]);
+  fileDesc("Chtzb2xpci9jbGVmL3YxL3NhbmRib3gucHJvdG8SDXNvbGlyLmNsZWYudjEiqAIKDlNhbmRib3hQcm9maWxlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJaG9tZV9wYXRoGAMgASgJEhAKCHByaW9yaXR5GAQgASgFEhIKCmVtYWlsX2hpbnQYBSABKAkSGwoTY29vbGRvd25fdW50aWxfdW5peBgGIAEoAxIXCg9jb29sZG93bl9yZWFzb24YByABKAkSUgoTYXV0aGVudGljYXRlZF90b29scxgIIAMoCzI1LnNvbGlyLmNsZWYudjEuU2FuZGJveFByb2ZpbGUuQXV0aGVudGljYXRlZFRvb2xzRW50cnkaOQoXQXV0aGVudGljYXRlZFRvb2xzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgIOgI4ASIrChRQcm9maWxlRmFpbG92ZXJPcmRlchITCgtwcm9maWxlX2lkcxgBIAMoCSKGAQoJUGF0aEdyYW50EgwKBHBhdGgYASABKAkSLQoGYWNjZXNzGAIgASgOMh0uc29saXIuY2xlZi52MS5QYXRoQWNjZXNzTW9kZRIoCgVzY29wZRgDIAEoDjIZLnNvbGlyLmNsZWYudjEuR3JhbnRTY29wZRISCgpwcm9qZWN0X2lkGAQgASgJIlgKCkRvbWFpblJ1bGUSDAoEaG9zdBgBIAEoCRIoCgVzY29wZRgCIAEoDjIZLnNvbGlyLmNsZWYudjEuR3JhbnRTY29wZRISCgpwcm9qZWN0X2lkGAMgASgJIl0KD0Rpc2NvdmVyeUFjY2VzcxIXCg9hbGxvd19wYXRoX3NjYW4YASABKAgSGAoQYWxsb3dfYXV0aF9jaGVjaxgCIAEoCBIXCg9ncmFudGVkX2F0X3VuaXgYAyABKAMiVgoRQ29tcHV0ZXJVc2VQb2xpY3kSDwoHZW5hYmxlZBgBIAEoCBIXCg91cGRhdGVkX2F0X3VuaXgYAiABKAMSFwoPcGVybWlzc2lvbl9tb2RlGAMgASgJIrsGCg9TYW5kYm94U2V0dGluZ3MSEQoJcm9vdF9wYXRoGAEgASgJEhYKDmlzX2N1c3RvbV9yb290GAIgASgIEjAKBmRyaXZlchgDIAEoDjIgLnNvbGlyLmNsZWYudjEuU2FuZGJveERyaXZlcktpbmQSGQoRYWN0aXZlX3Byb2ZpbGVfaWQYBCABKAkSLwoIcHJvZmlsZXMYBSADKAsyHS5zb2xpci5jbGVmLnYxLlNhbmRib3hQcm9maWxlEi0KC3BhdGhfZ3JhbnRzGAYgAygLMhguc29saXIuY2xlZi52MS5QYXRoR3JhbnQSLwoMZG9tYWluX3J1bGVzGAcgAygLMhkuc29saXIuY2xlZi52MS5Eb21haW5SdWxlEhcKD2RlZmF1bHRfZG9tYWlucxgIIAMoCRIXCg9wcm90ZWN0ZWRfcGF0aHMYCSADKAkSMQoJZGlzY292ZXJ5GAogASgLMh4uc29saXIuY2xlZi52MS5EaXNjb3ZlcnlBY2Nlc3MSNgoMY29tcHV0ZXJfdXNlGAsgASgLMiAuc29saXIuY2xlZi52MS5Db21wdXRlclVzZVBvbGljeRIaChJzYW5kYm94X2F1dG9fYWxsb3cYDCABKAgSUQoTYXV0b19zd2l0Y2hfYnlfdG9vbBgNIAMoCzI0LnNvbGlyLmNsZWYudjEuU2FuZGJveFNldHRpbmdzLkF1dG9Td2l0Y2hCeVRvb2xFbnRyeRJXChZmYWlsb3Zlcl9vcmRlcl9ieV90b29sGA4gAygLMjcuc29saXIuY2xlZi52MS5TYW5kYm94U2V0dGluZ3MuRmFpbG92ZXJPcmRlckJ5VG9vbEVudHJ5EiAKGGRlZmF1bHRfY29vbGRvd25fc2Vjb25kcxgPIAEoBRo3ChVBdXRvU3dpdGNoQnlUb29sRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgIOgI4ARpfChhGYWlsb3Zlck9yZGVyQnlUb29sRW50cnkSCwoDa2V5GAEgASgJEjIKBXZhbHVlGAIgASgLMiMuc29saXIuY2xlZi52MS5Qcm9maWxlRmFpbG92ZXJPcmRlcjoCOAEiEwoRU2FuZGJveEdldFJlcXVlc3QiKwoSTW92ZVNhbmRib3hSZXF1ZXN0EhUKDW5ld19yb290X3BhdGgYASABKAkiTgoZU2V0RGlzY292ZXJ5QWNjZXNzUmVxdWVzdBIXCg9hbGxvd19wYXRoX3NjYW4YASABKAgSGAoQYWxsb3dfYXV0aF9jaGVjaxgCIAEoCCIoChVTZXRDb21wdXRlclVzZVJlcXVlc3QSDwoHZW5hYmxlZBgBIAEoCCKNAQoQR3JhbnRQYXRoUmVxdWVzdBIMCgRwYXRoGAEgASgJEi0KBmFjY2VzcxgCIAEoDjIdLnNvbGlyLmNsZWYudjEuUGF0aEFjY2Vzc01vZGUSKAoFc2NvcGUYAyABKA4yGS5zb2xpci5jbGVmLnYxLkdyYW50U2NvcGUSEgoKcHJvamVjdF9pZBgEIAEoCSI1ChFSZXZva2VQYXRoUmVxdWVzdBIMCgRwYXRoGAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkiYAoSQWxsb3dEb21haW5SZXF1ZXN0EgwKBGhvc3QYASABKAkSKAoFc2NvcGUYAiABKA4yGS5zb2xpci5jbGVmLnYxLkdyYW50U2NvcGUSEgoKcHJvamVjdF9pZBgDIAEoCSI3ChNSZW1vdmVEb21haW5SZXF1ZXN0EgwKBGhvc3QYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCSI4ChFJbXBvcnRBdXRoUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJEg8KB3Rvb2xfaWQYAiABKAkiYQoSSW1wb3J0QXV0aFJlc3BvbnNlEhAKCGltcG9ydGVkGAEgASgIEhIKCnByb2ZpbGVfaWQYAiABKAkSDwoHdG9vbF9pZBgDIAEoCRIUCgxjb3BpZWRfZmlsZXMYBCADKAki5gMKGlNhbmRib3hQcm9maWxlTGlzdFJlc3BvbnNlEhkKEWFjdGl2ZV9wcm9maWxlX2lkGAEgASgJEi8KCHByb2ZpbGVzGAIgAygLMh0uc29saXIuY2xlZi52MS5TYW5kYm94UHJvZmlsZRJcChNhdXRvX3N3aXRjaF9ieV90b29sGAMgAygLMj8uc29saXIuY2xlZi52MS5TYW5kYm94UHJvZmlsZUxpc3RSZXNwb25zZS5BdXRvU3dpdGNoQnlUb29sRW50cnkSYgoWZmFpbG92ZXJfb3JkZXJfYnlfdG9vbBgEIAMoCzJCLnNvbGlyLmNsZWYudjEuU2FuZGJveFByb2ZpbGVMaXN0UmVzcG9uc2UuRmFpbG92ZXJPcmRlckJ5VG9vbEVudHJ5EiAKGGRlZmF1bHRfY29vbGRvd25fc2Vjb25kcxgFIAEoBRo3ChVBdXRvU3dpdGNoQnlUb29sRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgIOgI4ARpfChhGYWlsb3Zlck9yZGVyQnlUb29sRW50cnkSCwoDa2V5GAEgASgJEjIKBXZhbHVlGAIgASgLMiMuc29saXIuY2xlZi52MS5Qcm9maWxlRmFpbG92ZXJPcmRlcjoCOAEiXQobU2FuZGJveFByb2ZpbGVVcHNlcnRSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJpb3JpdHkYAyABKAUSEgoKZW1haWxfaGludBgEIAEoCSIpChtTYW5kYm94UHJvZmlsZURlbGV0ZVJlcXVlc3QSCgoCaWQYASABKAkiOwocU2FuZGJveFByb2ZpbGVEZWxldGVSZXNwb25zZRIKCgJpZBgBIAEoCRIPCgdkZWxldGVkGAIgASgIImUKHlNhbmRib3hQcm9maWxlU2V0QWN0aXZlUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSGwoTcmVzdW1lX2FmdGVyX3N3aXRjaBgDIAEoCCKIAQogU2FuZGJveFByb2ZpbGVTZXRGYWlsb3ZlclJlcXVlc3QSDwoHdG9vbF9pZBgBIAEoCRITCgthdXRvX3N3aXRjaBgCIAEoCBIcChRmYWlsb3Zlcl9wcm9maWxlX2lkcxgDIAMoCRIgChhkZWZhdWx0X2Nvb2xkb3duX3NlY29uZHMYBCABKAUimwIKElJhdGVMaW1pdEhpdE5vdGljZRISCgpzZXNzaW9uX2lkGAEgASgJEg8KB3Rvb2xfaWQYAiABKAkSHAoUZXhoYXVzdGVkX3Byb2ZpbGVfaWQYAyABKAkSHgoWZXhoYXVzdGVkX3Byb2ZpbGVfbmFtZRgEIAEoCRIVCg1yZXNldF9hdF91bml4GAUgASgDEiEKGW5leHRfY2FuZGlkYXRlX3Byb2ZpbGVfaWQYBiABKAkSIwobbmV4dF9jYW5kaWRhdGVfcHJvZmlsZV9uYW1lGAcgASgJEhsKE2F1dG9fc3dpdGNoX2VuYWJsZWQYCCABKAgSFQoNYXV0b19zd2l0Y2hlZBgJIAEoCBIPCgdtZXNzYWdlGAogASgJKoUBChFTYW5kYm94RHJpdmVyS2luZBIjCh9TQU5EQk9YX0RSSVZFUl9LSU5EX1VOU1BFQ0lGSUVEEAASIQodU0FOREJPWF9EUklWRVJfS0lORF9PU19OQVRJVkUQARIoCiRTQU5EQk9YX0RSSVZFUl9LSU5EX01JQ1JPVk1fUkVTRVJWRUQQAipzCg5QYXRoQWNjZXNzTW9kZRIgChxQQVRIX0FDQ0VTU19NT0RFX1VOU1BFQ0lGSUVEEAASHgoaUEFUSF9BQ0NFU1NfTU9ERV9SRUFEX09OTFkQARIfChtQQVRIX0FDQ0VTU19NT0RFX1JFQURfV1JJVEUQAkI4WjZnaXRodWIuY29tL1NreU15dGhvcy1haS9za3lib3QvaW50ZXJuYWwvY2xlZi9wYjtjbGVmcGJiBnByb3RvMw", [file_solir_clef_v1_approvals]);
 
 /**
  * @generated from message solir.clef.v1.SandboxProfile
@@ -32,6 +32,31 @@ export type SandboxProfile = Message<"solir.clef.v1.SandboxProfile"> & {
    * @generated from field: string home_path = 3;
    */
   homePath: string;
+
+  /**
+   * @generated from field: int32 priority = 4;
+   */
+  priority: number;
+
+  /**
+   * @generated from field: string email_hint = 5;
+   */
+  emailHint: string;
+
+  /**
+   * @generated from field: int64 cooldown_until_unix = 6;
+   */
+  cooldownUntilUnix: bigint;
+
+  /**
+   * @generated from field: string cooldown_reason = 7;
+   */
+  cooldownReason: string;
+
+  /**
+   * @generated from field: map<string, bool> authenticated_tools = 8;
+   */
+  authenticatedTools: { [key: string]: boolean };
 };
 
 /**
@@ -40,6 +65,23 @@ export type SandboxProfile = Message<"solir.clef.v1.SandboxProfile"> & {
  */
 export const SandboxProfileSchema: GenMessage<SandboxProfile> = /*@__PURE__*/
   messageDesc(file_solir_clef_v1_sandbox, 0);
+
+/**
+ * @generated from message solir.clef.v1.ProfileFailoverOrder
+ */
+export type ProfileFailoverOrder = Message<"solir.clef.v1.ProfileFailoverOrder"> & {
+  /**
+   * @generated from field: repeated string profile_ids = 1;
+   */
+  profileIds: string[];
+};
+
+/**
+ * Describes the message solir.clef.v1.ProfileFailoverOrder.
+ * Use `create(ProfileFailoverOrderSchema)` to create a new message.
+ */
+export const ProfileFailoverOrderSchema: GenMessage<ProfileFailoverOrder> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_sandbox, 1);
 
 /**
  * @generated from message solir.clef.v1.PathGrant
@@ -71,7 +113,7 @@ export type PathGrant = Message<"solir.clef.v1.PathGrant"> & {
  * Use `create(PathGrantSchema)` to create a new message.
  */
 export const PathGrantSchema: GenMessage<PathGrant> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 1);
+  messageDesc(file_solir_clef_v1_sandbox, 2);
 
 /**
  * @generated from message solir.clef.v1.DomainRule
@@ -98,7 +140,7 @@ export type DomainRule = Message<"solir.clef.v1.DomainRule"> & {
  * Use `create(DomainRuleSchema)` to create a new message.
  */
 export const DomainRuleSchema: GenMessage<DomainRule> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 2);
+  messageDesc(file_solir_clef_v1_sandbox, 3);
 
 /**
  * @generated from message solir.clef.v1.DiscoveryAccess
@@ -125,7 +167,7 @@ export type DiscoveryAccess = Message<"solir.clef.v1.DiscoveryAccess"> & {
  * Use `create(DiscoveryAccessSchema)` to create a new message.
  */
 export const DiscoveryAccessSchema: GenMessage<DiscoveryAccess> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 3);
+  messageDesc(file_solir_clef_v1_sandbox, 4);
 
 /**
  * @generated from message solir.clef.v1.ComputerUsePolicy
@@ -152,7 +194,7 @@ export type ComputerUsePolicy = Message<"solir.clef.v1.ComputerUsePolicy"> & {
  * Use `create(ComputerUsePolicySchema)` to create a new message.
  */
 export const ComputerUsePolicySchema: GenMessage<ComputerUsePolicy> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 4);
+  messageDesc(file_solir_clef_v1_sandbox, 5);
 
 /**
  * @generated from message solir.clef.v1.SandboxSettings
@@ -217,6 +259,21 @@ export type SandboxSettings = Message<"solir.clef.v1.SandboxSettings"> & {
    * @generated from field: bool sandbox_auto_allow = 12;
    */
   sandboxAutoAllow: boolean;
+
+  /**
+   * @generated from field: map<string, bool> auto_switch_by_tool = 13;
+   */
+  autoSwitchByTool: { [key: string]: boolean };
+
+  /**
+   * @generated from field: map<string, solir.clef.v1.ProfileFailoverOrder> failover_order_by_tool = 14;
+   */
+  failoverOrderByTool: { [key: string]: ProfileFailoverOrder };
+
+  /**
+   * @generated from field: int32 default_cooldown_seconds = 15;
+   */
+  defaultCooldownSeconds: number;
 };
 
 /**
@@ -224,7 +281,7 @@ export type SandboxSettings = Message<"solir.clef.v1.SandboxSettings"> & {
  * Use `create(SandboxSettingsSchema)` to create a new message.
  */
 export const SandboxSettingsSchema: GenMessage<SandboxSettings> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 5);
+  messageDesc(file_solir_clef_v1_sandbox, 6);
 
 /**
  * @generated from message solir.clef.v1.SandboxGetRequest
@@ -237,7 +294,7 @@ export type SandboxGetRequest = Message<"solir.clef.v1.SandboxGetRequest"> & {
  * Use `create(SandboxGetRequestSchema)` to create a new message.
  */
 export const SandboxGetRequestSchema: GenMessage<SandboxGetRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 6);
+  messageDesc(file_solir_clef_v1_sandbox, 7);
 
 /**
  * @generated from message solir.clef.v1.MoveSandboxRequest
@@ -254,7 +311,7 @@ export type MoveSandboxRequest = Message<"solir.clef.v1.MoveSandboxRequest"> & {
  * Use `create(MoveSandboxRequestSchema)` to create a new message.
  */
 export const MoveSandboxRequestSchema: GenMessage<MoveSandboxRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 7);
+  messageDesc(file_solir_clef_v1_sandbox, 8);
 
 /**
  * @generated from message solir.clef.v1.SetDiscoveryAccessRequest
@@ -276,7 +333,7 @@ export type SetDiscoveryAccessRequest = Message<"solir.clef.v1.SetDiscoveryAcces
  * Use `create(SetDiscoveryAccessRequestSchema)` to create a new message.
  */
 export const SetDiscoveryAccessRequestSchema: GenMessage<SetDiscoveryAccessRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 8);
+  messageDesc(file_solir_clef_v1_sandbox, 9);
 
 /**
  * @generated from message solir.clef.v1.SetComputerUseRequest
@@ -293,7 +350,7 @@ export type SetComputerUseRequest = Message<"solir.clef.v1.SetComputerUseRequest
  * Use `create(SetComputerUseRequestSchema)` to create a new message.
  */
 export const SetComputerUseRequestSchema: GenMessage<SetComputerUseRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 9);
+  messageDesc(file_solir_clef_v1_sandbox, 10);
 
 /**
  * @generated from message solir.clef.v1.GrantPathRequest
@@ -325,7 +382,7 @@ export type GrantPathRequest = Message<"solir.clef.v1.GrantPathRequest"> & {
  * Use `create(GrantPathRequestSchema)` to create a new message.
  */
 export const GrantPathRequestSchema: GenMessage<GrantPathRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 10);
+  messageDesc(file_solir_clef_v1_sandbox, 11);
 
 /**
  * @generated from message solir.clef.v1.RevokePathRequest
@@ -347,7 +404,7 @@ export type RevokePathRequest = Message<"solir.clef.v1.RevokePathRequest"> & {
  * Use `create(RevokePathRequestSchema)` to create a new message.
  */
 export const RevokePathRequestSchema: GenMessage<RevokePathRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 11);
+  messageDesc(file_solir_clef_v1_sandbox, 12);
 
 /**
  * @generated from message solir.clef.v1.AllowDomainRequest
@@ -374,7 +431,7 @@ export type AllowDomainRequest = Message<"solir.clef.v1.AllowDomainRequest"> & {
  * Use `create(AllowDomainRequestSchema)` to create a new message.
  */
 export const AllowDomainRequestSchema: GenMessage<AllowDomainRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 12);
+  messageDesc(file_solir_clef_v1_sandbox, 13);
 
 /**
  * @generated from message solir.clef.v1.RemoveDomainRequest
@@ -396,7 +453,7 @@ export type RemoveDomainRequest = Message<"solir.clef.v1.RemoveDomainRequest"> &
  * Use `create(RemoveDomainRequestSchema)` to create a new message.
  */
 export const RemoveDomainRequestSchema: GenMessage<RemoveDomainRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 13);
+  messageDesc(file_solir_clef_v1_sandbox, 14);
 
 /**
  * @generated from message solir.clef.v1.ImportAuthRequest
@@ -418,7 +475,7 @@ export type ImportAuthRequest = Message<"solir.clef.v1.ImportAuthRequest"> & {
  * Use `create(ImportAuthRequestSchema)` to create a new message.
  */
 export const ImportAuthRequestSchema: GenMessage<ImportAuthRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 14);
+  messageDesc(file_solir_clef_v1_sandbox, 15);
 
 /**
  * @generated from message solir.clef.v1.ImportAuthResponse
@@ -450,7 +507,236 @@ export type ImportAuthResponse = Message<"solir.clef.v1.ImportAuthResponse"> & {
  * Use `create(ImportAuthResponseSchema)` to create a new message.
  */
 export const ImportAuthResponseSchema: GenMessage<ImportAuthResponse> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_sandbox, 15);
+  messageDesc(file_solir_clef_v1_sandbox, 16);
+
+/**
+ * @generated from message solir.clef.v1.SandboxProfileListResponse
+ */
+export type SandboxProfileListResponse = Message<"solir.clef.v1.SandboxProfileListResponse"> & {
+  /**
+   * @generated from field: string active_profile_id = 1;
+   */
+  activeProfileId: string;
+
+  /**
+   * @generated from field: repeated solir.clef.v1.SandboxProfile profiles = 2;
+   */
+  profiles: SandboxProfile[];
+
+  /**
+   * @generated from field: map<string, bool> auto_switch_by_tool = 3;
+   */
+  autoSwitchByTool: { [key: string]: boolean };
+
+  /**
+   * @generated from field: map<string, solir.clef.v1.ProfileFailoverOrder> failover_order_by_tool = 4;
+   */
+  failoverOrderByTool: { [key: string]: ProfileFailoverOrder };
+
+  /**
+   * @generated from field: int32 default_cooldown_seconds = 5;
+   */
+  defaultCooldownSeconds: number;
+};
+
+/**
+ * Describes the message solir.clef.v1.SandboxProfileListResponse.
+ * Use `create(SandboxProfileListResponseSchema)` to create a new message.
+ */
+export const SandboxProfileListResponseSchema: GenMessage<SandboxProfileListResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_sandbox, 17);
+
+/**
+ * @generated from message solir.clef.v1.SandboxProfileUpsertRequest
+ */
+export type SandboxProfileUpsertRequest = Message<"solir.clef.v1.SandboxProfileUpsertRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int32 priority = 3;
+   */
+  priority: number;
+
+  /**
+   * @generated from field: string email_hint = 4;
+   */
+  emailHint: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.SandboxProfileUpsertRequest.
+ * Use `create(SandboxProfileUpsertRequestSchema)` to create a new message.
+ */
+export const SandboxProfileUpsertRequestSchema: GenMessage<SandboxProfileUpsertRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_sandbox, 18);
+
+/**
+ * @generated from message solir.clef.v1.SandboxProfileDeleteRequest
+ */
+export type SandboxProfileDeleteRequest = Message<"solir.clef.v1.SandboxProfileDeleteRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.SandboxProfileDeleteRequest.
+ * Use `create(SandboxProfileDeleteRequestSchema)` to create a new message.
+ */
+export const SandboxProfileDeleteRequestSchema: GenMessage<SandboxProfileDeleteRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_sandbox, 19);
+
+/**
+ * @generated from message solir.clef.v1.SandboxProfileDeleteResponse
+ */
+export type SandboxProfileDeleteResponse = Message<"solir.clef.v1.SandboxProfileDeleteResponse"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: bool deleted = 2;
+   */
+  deleted: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.SandboxProfileDeleteResponse.
+ * Use `create(SandboxProfileDeleteResponseSchema)` to create a new message.
+ */
+export const SandboxProfileDeleteResponseSchema: GenMessage<SandboxProfileDeleteResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_sandbox, 20);
+
+/**
+ * @generated from message solir.clef.v1.SandboxProfileSetActiveRequest
+ */
+export type SandboxProfileSetActiveRequest = Message<"solir.clef.v1.SandboxProfileSetActiveRequest"> & {
+  /**
+   * @generated from field: string profile_id = 1;
+   */
+  profileId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: bool resume_after_switch = 3;
+   */
+  resumeAfterSwitch: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.SandboxProfileSetActiveRequest.
+ * Use `create(SandboxProfileSetActiveRequestSchema)` to create a new message.
+ */
+export const SandboxProfileSetActiveRequestSchema: GenMessage<SandboxProfileSetActiveRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_sandbox, 21);
+
+/**
+ * @generated from message solir.clef.v1.SandboxProfileSetFailoverRequest
+ */
+export type SandboxProfileSetFailoverRequest = Message<"solir.clef.v1.SandboxProfileSetFailoverRequest"> & {
+  /**
+   * @generated from field: string tool_id = 1;
+   */
+  toolId: string;
+
+  /**
+   * @generated from field: bool auto_switch = 2;
+   */
+  autoSwitch: boolean;
+
+  /**
+   * @generated from field: repeated string failover_profile_ids = 3;
+   */
+  failoverProfileIds: string[];
+
+  /**
+   * @generated from field: int32 default_cooldown_seconds = 4;
+   */
+  defaultCooldownSeconds: number;
+};
+
+/**
+ * Describes the message solir.clef.v1.SandboxProfileSetFailoverRequest.
+ * Use `create(SandboxProfileSetFailoverRequestSchema)` to create a new message.
+ */
+export const SandboxProfileSetFailoverRequestSchema: GenMessage<SandboxProfileSetFailoverRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_sandbox, 22);
+
+/**
+ * @generated from message solir.clef.v1.RateLimitHitNotice
+ */
+export type RateLimitHitNotice = Message<"solir.clef.v1.RateLimitHitNotice"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string tool_id = 2;
+   */
+  toolId: string;
+
+  /**
+   * @generated from field: string exhausted_profile_id = 3;
+   */
+  exhaustedProfileId: string;
+
+  /**
+   * @generated from field: string exhausted_profile_name = 4;
+   */
+  exhaustedProfileName: string;
+
+  /**
+   * @generated from field: int64 reset_at_unix = 5;
+   */
+  resetAtUnix: bigint;
+
+  /**
+   * @generated from field: string next_candidate_profile_id = 6;
+   */
+  nextCandidateProfileId: string;
+
+  /**
+   * @generated from field: string next_candidate_profile_name = 7;
+   */
+  nextCandidateProfileName: string;
+
+  /**
+   * @generated from field: bool auto_switch_enabled = 8;
+   */
+  autoSwitchEnabled: boolean;
+
+  /**
+   * @generated from field: bool auto_switched = 9;
+   */
+  autoSwitched: boolean;
+
+  /**
+   * @generated from field: string message = 10;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.RateLimitHitNotice.
+ * Use `create(RateLimitHitNoticeSchema)` to create a new message.
+ */
+export const RateLimitHitNoticeSchema: GenMessage<RateLimitHitNotice> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_sandbox, 23);
 
 /**
  * @generated from enum solir.clef.v1.SandboxDriverKind

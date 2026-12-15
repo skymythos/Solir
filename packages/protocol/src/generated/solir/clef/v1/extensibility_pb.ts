@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file solir/clef/v1/extensibility.proto.
  */
 export const file_solir_clef_v1_extensibility: GenFile = /*@__PURE__*/
-  fileDesc("CiFzb2xpci9jbGVmL3YxL2V4dGVuc2liaWxpdHkucHJvdG8SDXNvbGlyLmNsZWYudjEingIKCUhvb2tFbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEisKBWV2ZW50GAMgASgOMhwuc29saXIuY2xlZi52MS5Ib29rRXZlbnRLaW5kEg8KB2NvbW1hbmQYBCABKAkSDAoEYXJncxgFIAMoCRIPCgdtYXRjaGVyGAYgASgJEhMKC3NvdXJjZV9wYXRoGAcgASgJEhYKDmNvbnRlbnRfc2hhMjU2GAggASgJEjQKDHRydXN0X3N0YXR1cxgJIAEoDjIeLnNvbGlyLmNsZWYudjEuSG9va1RydXN0U3RhdHVzEg8KB2VuYWJsZWQYCiABKAgSEgoKdGltZW91dF9tcxgLIAEoBRISCgpwcm9qZWN0X2lkGAwgASgJIiYKEEhvb2tzTGlzdFJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCSJRChFIb29rc0xpc3RSZXNwb25zZRInCgVob29rcxgBIAMoCzIYLnNvbGlyLmNsZWYudjEuSG9va0VudHJ5EhMKC2NvbmZpZ19wYXRoGAIgASgJIigKEkhvb2tzUmVsb2FkUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJIlIKEEhvb2tzVGVzdFJlcXVlc3QSDwoHaG9va19pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEhkKEXNhbXBsZV9pbnB1dF9qc29uGAMgASgJIpkBChFIb29rc1Rlc3RSZXNwb25zZRIPCgdob29rX2lkGAEgASgJEhAKCGV4ZWN1dGVkGAIgASgIEhkKEWJsb2NrZWRfdW50cnVzdGVkGAMgASgIEhEKCWV4aXRfY29kZRgEIAEoBRIOCgZzdGRvdXQYBSABKAkSDgoGc3RkZXJyGAYgASgJEhMKC2R1cmF0aW9uX21zGAcgASgDItQBChNBdXRvbWF0aW9uUnVuUmVjb3JkEg4KBnJ1bl9pZBgBIAEoCRIVCg1hdXRvbWF0aW9uX2lkGAIgASgJEhIKCnNlc3Npb25faWQYAyABKAkSFAoMdHJpZ2dlcl9raW5kGAQgASgJEg4KBnN0YXR1cxgFIAEoCRIaChJwcmVjaGVja19leGl0X2NvZGUYBiABKAUSFwoPcHJlY2hlY2tfb3V0cHV0GAcgASgJEhIKCnN0YXJ0ZWRfYXQYCCABKAkSEwoLZmluaXNoZWRfYXQYCSABKAkiQwobQXV0b21hdGlvblJ1bkhpc3RvcnlSZXF1ZXN0EhUKDWF1dG9tYXRpb25faWQYASABKAkSDQoFbGltaXQYAiABKAUiiAEKHEF1dG9tYXRpb25SdW5IaXN0b3J5UmVzcG9uc2USMAoEcnVucxgBIAMoCzIiLnNvbGlyLmNsZWYudjEuQXV0b21hdGlvblJ1blJlY29yZBIhChl3YWtlX3NldHRsZV91bnRpbF91bml4X21zGAIgASgDEhMKC2FjdGl2ZV9ydW5zGAMgASgFIsMBChVQbHVnaW5Db25maWdGaWVsZFNwZWMSCwoDa2V5GAEgASgJEhEKCWxhYmVsX2tleRgCIAEoCRIXCg9kZXNjcmlwdGlvbl9rZXkYAyABKAkSDAoEa2luZBgEIAEoCRIUCgxrZXljaGFpbl9yZWYYBSABKAkSEAoIcmVxdWlyZWQYBiABKAgSFQoNZGVmYXVsdF92YWx1ZRgHIAEoCRITCgtwbGFjZWhvbGRlchgIIAEoCRIPCgdvcHRpb25zGAkgAygJIrcCChNQbHVnaW5SdW50aW1lU3RhdHVzEjMKBXN0YXRlGAEgASgOMiQuc29saXIuY2xlZi52MS5QbHVnaW5Db25uZWN0aW9uU3RhdGUSFQoNYWNjb3VudF9sYWJlbBgCIAEoCRIeChZsYXN0X2Nvbm5lY3RlZF91bml4X21zGAMgASgDEhIKCmxhc3RfZXJyb3IYBCABKAkSGAoQcmVnaXN0ZXJlZF90b29scxgFIAMoCRJPCg9jb25maWd1cmVkX3JlZnMYBiADKAsyNi5zb2xpci5jbGVmLnYxLlBsdWdpblJ1bnRpbWVTdGF0dXMuQ29uZmlndXJlZFJlZnNFbnRyeRo1ChNDb25maWd1cmVkUmVmc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCDoCOAEifQoVUGx1Z2luUGFuZWxEZXNjcmlwdG9yEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBHNsb3QYAyABKAkSDwoHc3VtbWFyeRgEIAEoCRIZChFhMnVpX3N1cmZhY2VfanNvbhgFIAEoCRIPCgdhY3Rpb25zGAYgAygJIsIFCgtQbHVnaW5FbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSEwoLZGVzY3JpcHRpb24YBCABKAkSDgoGYXV0aG9yGAUgASgJEhEKCWluc3RhbGxlZBgGIAEoCBIPCgdlbmFibGVkGAcgASgIEhoKEnNpZ25hdHVyZV92ZXJpZmllZBgIIAEoCBIYChBzaWduYXR1cmVfc2NoZW1lGAkgASgJEh4KFnBlcm1pc3Npb25fZmluZ2VycHJpbnQYCiABKAkSFAoMY2FwYWJpbGl0aWVzGAsgAygJEh4KFnBlbmRpbmdfdXBkYXRlX3ZlcnNpb24YDCABKAkSHAoUcGVuZGluZ19jYXBhYmlsaXRpZXMYDSADKAkSGwoTdXBkYXRlX2dyb3dzX2FjY2VzcxgOIAEoCBIZChF3b3JrZXJfZW50cnlwb2ludBgPIAEoCRI0CgZwYW5lbHMYECADKAsyJC5zb2xpci5jbGVmLnYxLlBsdWdpblBhbmVsRGVzY3JpcHRvchIUCgxpbnN0YWxsZWRfYXQYESABKAkSHgoWc291cmNlX21hbmlmZXN0X3NoYTI1NhgSIAEoCRI7Cg1jb25maWdfc2NoZW1hGBMgAygLMiQuc29saXIuY2xlZi52MS5QbHVnaW5Db25maWdGaWVsZFNwZWMSQwoNY29uZmlnX3ZhbHVlcxgUIAMoCzIsLnNvbGlyLmNsZWYudjEuUGx1Z2luRW50cnkuQ29uZmlnVmFsdWVzRW50cnkSOgoOcnVudGltZV9zdGF0dXMYFSABKAsyIi5zb2xpci5jbGVmLnYxLlBsdWdpblJ1bnRpbWVTdGF0dXMaMwoRQ29uZmlnVmFsdWVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASIUChJQbHVnaW5zTGlzdFJlcXVlc3QiQgoTUGx1Z2luc0xpc3RSZXNwb25zZRIrCgdwbHVnaW5zGAEgAygLMhouc29saXIuY2xlZi52MS5QbHVnaW5FbnRyeSLFAQoUUGx1Z2luSW5zdGFsbFJlcXVlc3QSEQoJcGx1Z2luX2lkGAEgASgJEhUKDW1hbmlmZXN0X2pzb24YAiABKAkSFwoPZWQyNTUxOV9zaWdfaGV4GAMgASgJEhkKEW1sX2RzYV84N19zaWdfaGV4GAQgASgJEhcKD2VkMjU1MTlfcHViX2hleBgFIAEoCRIZChFtbF9kc2FfODdfcHViX2hleBgGIAEoCRIbChNjb25zZW50X2ZpbmdlcnByaW50GAcgASgJIuABChNQbHVnaW5VcGRhdGVSZXF1ZXN0EhEKCXBsdWdpbl9pZBgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJEhcKD2VkMjU1MTlfc2lnX2hleBgDIAEoCRIZChFtbF9kc2FfODdfc2lnX2hleBgEIAEoCRIXCg9lZDI1NTE5X3B1Yl9oZXgYBSABKAkSGQoRbWxfZHNhXzg3X3B1Yl9oZXgYBiABKAkSGwoTY29uc2VudF9maW5nZXJwcmludBgHIAEoCRIaChJyZWNvbnNlbnRfYXBwcm92ZWQYCCABKAgiOQoTUGx1Z2luVG9nZ2xlUmVxdWVzdBIRCglwbHVnaW5faWQYASABKAkSDwoHZW5hYmxlZBgCIAEoCCIoChNQbHVnaW5SZW1vdmVSZXF1ZXN0EhEKCXBsdWdpbl9pZBgBIAEoCSI6ChRQbHVnaW5SZW1vdmVSZXNwb25zZRIRCglwbHVnaW5faWQYASABKAkSDwoHcmVtb3ZlZBgCIAEoCCKwAQoWUGx1Z2luQ29uZmlndXJlUmVxdWVzdBIRCglwbHVnaW5faWQYASABKAkSTgoNY29uZmlnX3ZhbHVlcxgCIAMoCzI3LnNvbGlyLmNsZWYudjEuUGx1Z2luQ29uZmlndXJlUmVxdWVzdC5Db25maWdWYWx1ZXNFbnRyeRozChFDb25maWdWYWx1ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIjAKG1BsdWdpblRlc3RDb25uZWN0aW9uUmVxdWVzdBIRCglwbHVnaW5faWQYASABKAkimgEKHFBsdWdpblRlc3RDb25uZWN0aW9uUmVzcG9uc2USEQoJcGx1Z2luX2lkGAEgASgJEgoKAm9rGAIgASgIEjMKBXN0YXRlGAMgASgOMiQuc29saXIuY2xlZi52MS5QbHVnaW5Db25uZWN0aW9uU3RhdGUSFQoNYWNjb3VudF9sYWJlbBgEIAEoCRIPCgdtZXNzYWdlGAUgASgJIisKFlBsdWdpblJlY29ubmVjdFJlcXVlc3QSEQoJcGx1Z2luX2lkGAEgASgJImAKE1BsdWdpbkFjdGlvblJlcXVlc3QSEQoJcGx1Z2luX2lkGAEgASgJEhAKCHBhbmVsX2lkGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIUCgxwYXlsb2FkX2pzb24YBCABKAkiWwoUUGx1Z2luQWN0aW9uUmVzcG9uc2USEQoJcGx1Z2luX2lkGAEgASgJEgoKAm9rGAIgASgIEg8KB21lc3NhZ2UYAyABKAkSEwoLcmVzdWx0X2pzb24YBCABKAkizAEKFUNvbmZpZ0ltcG9ydENhbmRpZGF0ZRIKCgJpZBgBIAEoCRIOCgZzb3VyY2UYAiABKAkSEAoIY2F0ZWdvcnkYAyABKAkSDAoEbmFtZRgEIAEoCRITCgtzb3VyY2VfcGF0aBgFIAEoCRIPCgdwcmV2aWV3GAYgASgJEhYKDmNvbnRlbnRfc2hhMjU2GAcgASgJEhgKEGFscmVhZHlfaW1wb3J0ZWQYCCABKAgSHwoXcmVxdWlyZXNfdHJ1c3RfYXBwcm92YWwYCSABKAgiLQoaQ29uZmlnSW1wb3J0UHJldmlld1JlcXVlc3QSDwoHc291cmNlcxgBIAMoCSJyChtDb25maWdJbXBvcnRQcmV2aWV3UmVzcG9uc2USOAoKY2FuZGlkYXRlcxgBIAMoCzIkLnNvbGlyLmNsZWYudjEuQ29uZmlnSW1wb3J0Q2FuZGlkYXRlEhkKEWRpc2NvdmVyeV9ncmFudGVkGAIgASgIIkwKGENvbmZpZ0ltcG9ydEFwcGx5UmVxdWVzdBIVCg1jYW5kaWRhdGVfaWRzGAEgAygJEhkKEXRhcmdldF9wcm9qZWN0X2lkGAIgASgJInIKGUNvbmZpZ0ltcG9ydEFwcGx5UmVzcG9uc2USFgoOaW1wb3J0ZWRfY291bnQYASABKAUSFQoNc2tpcHBlZF9jb3VudBgCIAEoBRIUCgxpbXBvcnRlZF9pZHMYAyADKAkSEAoId2FybmluZ3MYBCADKAkqmwQKDUhvb2tFdmVudEtpbmQSHwobSE9PS19FVkVOVF9LSU5EX1VOU1BFQ0lGSUVEEAASJQohSE9PS19FVkVOVF9LSU5EX1BSRV9NT0RFTF9SRVFVRVNUEAESJgoiSE9PS19FVkVOVF9LSU5EX1BPU1RfTU9ERUxfUkVRVUVTVBACEiAKHEhPT0tfRVZFTlRfS0lORF9QUkVfVE9PTF9VU0UQAxImCiJIT09LX0VWRU5UX0tJTkRfUEVSTUlTU0lPTl9SRVFVRVNUEAQSIQodSE9PS19FVkVOVF9LSU5EX1BPU1RfVE9PTF9VU0UQBRIfChtIT09LX0VWRU5UX0tJTkRfUFJFX0NPTVBBQ1QQBhIgChxIT09LX0VWRU5UX0tJTkRfUE9TVF9DT01QQUNUEAcSIQodSE9PS19FVkVOVF9LSU5EX1NFU1NJT05fU1RBUlQQCBIfChtIT09LX0VWRU5UX0tJTkRfU0VTU0lPTl9FTkQQCRImCiJIT09LX0VWRU5UX0tJTkRfVVNFUl9QUk9NUFRfU1VCTUlUEAoSIgoeSE9PS19FVkVOVF9LSU5EX1NVQkFHRU5UX1NUQVJUEAsSIQodSE9PS19FVkVOVF9LSU5EX1NVQkFHRU5UX1NUT1AQDBIYChRIT09LX0VWRU5UX0tJTkRfU1RPUBANEh0KGUhPT0tfRVZFTlRfS0lORF9JTlRFUlJVUFQQDiqzAQoPSG9va1RydXN0U3RhdHVzEiEKHUhPT0tfVFJVU1RfU1RBVFVTX1VOU1BFQ0lGSUVEEAASHQoZSE9PS19UUlVTVF9TVEFUVVNfTUFOQUdFRBABEh8KG0hPT0tfVFJVU1RfU1RBVFVTX1VOVFJVU1RFRBACEh0KGUhPT0tfVFJVU1RfU1RBVFVTX1RSVVNURUQQAxIeChpIT09LX1RSVVNUX1NUQVRVU19NT0RJRklFRBAEKq4CChVQbHVnaW5Db25uZWN0aW9uU3RhdGUSJwojUExVR0lOX0NPTk5FQ1RJT05fU1RBVEVfVU5TUEVDSUZJRUQQABIoCiRQTFVHSU5fQ09OTkVDVElPTl9TVEFURV9VTkNPTkZJR1VSRUQQARIoCiRQTFVHSU5fQ09OTkVDVElPTl9TVEFURV9ESVNDT05ORUNURUQQAhImCiJQTFVHSU5fQ09OTkVDVElPTl9TVEFURV9DT05ORUNUSU5HEAMSJQohUExVR0lOX0NPTk5FQ1RJT05fU1RBVEVfQ09OTkVDVEVEEAQSJgoiUExVR0lOX0NPTk5FQ1RJT05fU1RBVEVfQVVUSF9FUlJPUhAFEiEKHVBMVUdJTl9DT05ORUNUSU9OX1NUQVRFX0VSUk9SEAZCOFo2Z2l0aHViLmNvbS9Ta3lNeXRob3MtYWkvc2t5Ym90L2ludGVybmFsL2NsZWYvcGI7Y2xlZnBiYgZwcm90bzM");
+  fileDesc("CiFzb2xpci9jbGVmL3YxL2V4dGVuc2liaWxpdHkucHJvdG8SDXNvbGlyLmNsZWYudjEingIKCUhvb2tFbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEisKBWV2ZW50GAMgASgOMhwuc29saXIuY2xlZi52MS5Ib29rRXZlbnRLaW5kEg8KB2NvbW1hbmQYBCABKAkSDAoEYXJncxgFIAMoCRIPCgdtYXRjaGVyGAYgASgJEhMKC3NvdXJjZV9wYXRoGAcgASgJEhYKDmNvbnRlbnRfc2hhMjU2GAggASgJEjQKDHRydXN0X3N0YXR1cxgJIAEoDjIeLnNvbGlyLmNsZWYudjEuSG9va1RydXN0U3RhdHVzEg8KB2VuYWJsZWQYCiABKAgSEgoKdGltZW91dF9tcxgLIAEoBRISCgpwcm9qZWN0X2lkGAwgASgJIiYKEEhvb2tzTGlzdFJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCSJRChFIb29rc0xpc3RSZXNwb25zZRInCgVob29rcxgBIAMoCzIYLnNvbGlyLmNsZWYudjEuSG9va0VudHJ5EhMKC2NvbmZpZ19wYXRoGAIgASgJIigKEkhvb2tzUmVsb2FkUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJIlIKEEhvb2tzVGVzdFJlcXVlc3QSDwoHaG9va19pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEhkKEXNhbXBsZV9pbnB1dF9qc29uGAMgASgJIpkBChFIb29rc1Rlc3RSZXNwb25zZRIPCgdob29rX2lkGAEgASgJEhAKCGV4ZWN1dGVkGAIgASgIEhkKEWJsb2NrZWRfdW50cnVzdGVkGAMgASgIEhEKCWV4aXRfY29kZRgEIAEoBRIOCgZzdGRvdXQYBSABKAkSDgoGc3RkZXJyGAYgASgJEhMKC2R1cmF0aW9uX21zGAcgASgDItQBChNBdXRvbWF0aW9uUnVuUmVjb3JkEg4KBnJ1bl9pZBgBIAEoCRIVCg1hdXRvbWF0aW9uX2lkGAIgASgJEhIKCnNlc3Npb25faWQYAyABKAkSFAoMdHJpZ2dlcl9raW5kGAQgASgJEg4KBnN0YXR1cxgFIAEoCRIaChJwcmVjaGVja19leGl0X2NvZGUYBiABKAUSFwoPcHJlY2hlY2tfb3V0cHV0GAcgASgJEhIKCnN0YXJ0ZWRfYXQYCCABKAkSEwoLZmluaXNoZWRfYXQYCSABKAkiQwobQXV0b21hdGlvblJ1bkhpc3RvcnlSZXF1ZXN0EhUKDWF1dG9tYXRpb25faWQYASABKAkSDQoFbGltaXQYAiABKAUiiAEKHEF1dG9tYXRpb25SdW5IaXN0b3J5UmVzcG9uc2USMAoEcnVucxgBIAMoCzIiLnNvbGlyLmNsZWYudjEuQXV0b21hdGlvblJ1blJlY29yZBIhChl3YWtlX3NldHRsZV91bnRpbF91bml4X21zGAIgASgDEhMKC2FjdGl2ZV9ydW5zGAMgASgFIsMBChVQbHVnaW5Db25maWdGaWVsZFNwZWMSCwoDa2V5GAEgASgJEhEKCWxhYmVsX2tleRgCIAEoCRIXCg9kZXNjcmlwdGlvbl9rZXkYAyABKAkSDAoEa2luZBgEIAEoCRIUCgxrZXljaGFpbl9yZWYYBSABKAkSEAoIcmVxdWlyZWQYBiABKAgSFQoNZGVmYXVsdF92YWx1ZRgHIAEoCRITCgtwbGFjZWhvbGRlchgIIAEoCRIPCgdvcHRpb25zGAkgAygJIrcCChNQbHVnaW5SdW50aW1lU3RhdHVzEjMKBXN0YXRlGAEgASgOMiQuc29saXIuY2xlZi52MS5QbHVnaW5Db25uZWN0aW9uU3RhdGUSFQoNYWNjb3VudF9sYWJlbBgCIAEoCRIeChZsYXN0X2Nvbm5lY3RlZF91bml4X21zGAMgASgDEhIKCmxhc3RfZXJyb3IYBCABKAkSGAoQcmVnaXN0ZXJlZF90b29scxgFIAMoCRJPCg9jb25maWd1cmVkX3JlZnMYBiADKAsyNi5zb2xpci5jbGVmLnYxLlBsdWdpblJ1bnRpbWVTdGF0dXMuQ29uZmlndXJlZFJlZnNFbnRyeRo1ChNDb25maWd1cmVkUmVmc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCDoCOAEifQoVUGx1Z2luUGFuZWxEZXNjcmlwdG9yEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBHNsb3QYAyABKAkSDwoHc3VtbWFyeRgEIAEoCRIZChFhMnVpX3N1cmZhY2VfanNvbhgFIAEoCRIPCgdhY3Rpb25zGAYgAygJIsIFCgtQbHVnaW5FbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSEwoLZGVzY3JpcHRpb24YBCABKAkSDgoGYXV0aG9yGAUgASgJEhEKCWluc3RhbGxlZBgGIAEoCBIPCgdlbmFibGVkGAcgASgIEhoKEnNpZ25hdHVyZV92ZXJpZmllZBgIIAEoCBIYChBzaWduYXR1cmVfc2NoZW1lGAkgASgJEh4KFnBlcm1pc3Npb25fZmluZ2VycHJpbnQYCiABKAkSFAoMY2FwYWJpbGl0aWVzGAsgAygJEh4KFnBlbmRpbmdfdXBkYXRlX3ZlcnNpb24YDCABKAkSHAoUcGVuZGluZ19jYXBhYmlsaXRpZXMYDSADKAkSGwoTdXBkYXRlX2dyb3dzX2FjY2VzcxgOIAEoCBIZChF3b3JrZXJfZW50cnlwb2ludBgPIAEoCRI0CgZwYW5lbHMYECADKAsyJC5zb2xpci5jbGVmLnYxLlBsdWdpblBhbmVsRGVzY3JpcHRvchIUCgxpbnN0YWxsZWRfYXQYESABKAkSHgoWc291cmNlX21hbmlmZXN0X3NoYTI1NhgSIAEoCRI7Cg1jb25maWdfc2NoZW1hGBMgAygLMiQuc29saXIuY2xlZi52MS5QbHVnaW5Db25maWdGaWVsZFNwZWMSQwoNY29uZmlnX3ZhbHVlcxgUIAMoCzIsLnNvbGlyLmNsZWYudjEuUGx1Z2luRW50cnkuQ29uZmlnVmFsdWVzRW50cnkSOgoOcnVudGltZV9zdGF0dXMYFSABKAsyIi5zb2xpci5jbGVmLnYxLlBsdWdpblJ1bnRpbWVTdGF0dXMaMwoRQ29uZmlnVmFsdWVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASIUChJQbHVnaW5zTGlzdFJlcXVlc3QiQgoTUGx1Z2luc0xpc3RSZXNwb25zZRIrCgdwbHVnaW5zGAEgAygLMhouc29saXIuY2xlZi52MS5QbHVnaW5FbnRyeSLFAQoUUGx1Z2luSW5zdGFsbFJlcXVlc3QSEQoJcGx1Z2luX2lkGAEgASgJEhUKDW1hbmlmZXN0X2pzb24YAiABKAkSFwoPZWQyNTUxOV9zaWdfaGV4GAMgASgJEhkKEW1sX2RzYV84N19zaWdfaGV4GAQgASgJEhcKD2VkMjU1MTlfcHViX2hleBgFIAEoCRIZChFtbF9kc2FfODdfcHViX2hleBgGIAEoCRIbChNjb25zZW50X2ZpbmdlcnByaW50GAcgASgJIuABChNQbHVnaW5VcGRhdGVSZXF1ZXN0EhEKCXBsdWdpbl9pZBgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJEhcKD2VkMjU1MTlfc2lnX2hleBgDIAEoCRIZChFtbF9kc2FfODdfc2lnX2hleBgEIAEoCRIXCg9lZDI1NTE5X3B1Yl9oZXgYBSABKAkSGQoRbWxfZHNhXzg3X3B1Yl9oZXgYBiABKAkSGwoTY29uc2VudF9maW5nZXJwcmludBgHIAEoCRIaChJyZWNvbnNlbnRfYXBwcm92ZWQYCCABKAgiOQoTUGx1Z2luVG9nZ2xlUmVxdWVzdBIRCglwbHVnaW5faWQYASABKAkSDwoHZW5hYmxlZBgCIAEoCCIoChNQbHVnaW5SZW1vdmVSZXF1ZXN0EhEKCXBsdWdpbl9pZBgBIAEoCSI6ChRQbHVnaW5SZW1vdmVSZXNwb25zZRIRCglwbHVnaW5faWQYASABKAkSDwoHcmVtb3ZlZBgCIAEoCCKwAQoWUGx1Z2luQ29uZmlndXJlUmVxdWVzdBIRCglwbHVnaW5faWQYASABKAkSTgoNY29uZmlnX3ZhbHVlcxgCIAMoCzI3LnNvbGlyLmNsZWYudjEuUGx1Z2luQ29uZmlndXJlUmVxdWVzdC5Db25maWdWYWx1ZXNFbnRyeRozChFDb25maWdWYWx1ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIjAKG1BsdWdpblRlc3RDb25uZWN0aW9uUmVxdWVzdBIRCglwbHVnaW5faWQYASABKAkimgEKHFBsdWdpblRlc3RDb25uZWN0aW9uUmVzcG9uc2USEQoJcGx1Z2luX2lkGAEgASgJEgoKAm9rGAIgASgIEjMKBXN0YXRlGAMgASgOMiQuc29saXIuY2xlZi52MS5QbHVnaW5Db25uZWN0aW9uU3RhdGUSFQoNYWNjb3VudF9sYWJlbBgEIAEoCRIPCgdtZXNzYWdlGAUgASgJIisKFlBsdWdpblJlY29ubmVjdFJlcXVlc3QSEQoJcGx1Z2luX2lkGAEgASgJImAKE1BsdWdpbkFjdGlvblJlcXVlc3QSEQoJcGx1Z2luX2lkGAEgASgJEhAKCHBhbmVsX2lkGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIUCgxwYXlsb2FkX2pzb24YBCABKAkiWwoUUGx1Z2luQWN0aW9uUmVzcG9uc2USEQoJcGx1Z2luX2lkGAEgASgJEgoKAm9rGAIgASgIEg8KB21lc3NhZ2UYAyABKAkSEwoLcmVzdWx0X2pzb24YBCABKAkihQEKFlBsdWdpblJ1bkFjdGlvblJlcXVlc3QSEQoJcGx1Z2luX2lkGAEgASgJEhAKCHBhbmVsX2lkGAIgASgJEg4KBmFjdGlvbhgDIAEoCRISCgpwcm9qZWN0X2lkGAQgASgJEgwKBGFyZ3MYBSADKAkSFAoMcGF5bG9hZF9qc29uGAYgASgJIrEBChdQbHVnaW5SdW5BY3Rpb25SZXNwb25zZRIRCglwbHVnaW5faWQYASABKAkSEAoIcGFuZWxfaWQYAiABKAkSDgoGYWN0aW9uGAMgASgJEhEKCWV4aXRfY29kZRgEIAEoBRIOCgZzdGRvdXQYBSABKAkSDgoGc3RkZXJyGAYgASgJEhkKEWEydWlfc3VyZmFjZV9qc29uGAcgASgJEhMKC2R1cmF0aW9uX21zGAggASgDIswBChVDb25maWdJbXBvcnRDYW5kaWRhdGUSCgoCaWQYASABKAkSDgoGc291cmNlGAIgASgJEhAKCGNhdGVnb3J5GAMgASgJEgwKBG5hbWUYBCABKAkSEwoLc291cmNlX3BhdGgYBSABKAkSDwoHcHJldmlldxgGIAEoCRIWCg5jb250ZW50X3NoYTI1NhgHIAEoCRIYChBhbHJlYWR5X2ltcG9ydGVkGAggASgIEh8KF3JlcXVpcmVzX3RydXN0X2FwcHJvdmFsGAkgASgIIi0KGkNvbmZpZ0ltcG9ydFByZXZpZXdSZXF1ZXN0Eg8KB3NvdXJjZXMYASADKAkicgobQ29uZmlnSW1wb3J0UHJldmlld1Jlc3BvbnNlEjgKCmNhbmRpZGF0ZXMYASADKAsyJC5zb2xpci5jbGVmLnYxLkNvbmZpZ0ltcG9ydENhbmRpZGF0ZRIZChFkaXNjb3ZlcnlfZ3JhbnRlZBgCIAEoCCJMChhDb25maWdJbXBvcnRBcHBseVJlcXVlc3QSFQoNY2FuZGlkYXRlX2lkcxgBIAMoCRIZChF0YXJnZXRfcHJvamVjdF9pZBgCIAEoCSJyChlDb25maWdJbXBvcnRBcHBseVJlc3BvbnNlEhYKDmltcG9ydGVkX2NvdW50GAEgASgFEhUKDXNraXBwZWRfY291bnQYAiABKAUSFAoMaW1wb3J0ZWRfaWRzGAMgAygJEhAKCHdhcm5pbmdzGAQgAygJIqkCCg5JbUNoYW5uZWxFbnRyeRIKCgJpZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIUCgxkaXNwbGF5X25hbWUYAyABKAkSDgoGYXBwX2lkGAQgASgJEhcKD2RlZmF1bHRfY2hhdF9pZBgFIAEoCRIaChJkZWZhdWx0X3Byb2plY3RfaWQYBiABKAkSDgoGbG9jYWxlGAcgASgJEg8KB2VuYWJsZWQYCCABKAgSIgoaYWxsb3dfbm9uX3JlZGxpbmVfYXBwcm92YWwYCSABKAgSFwoPaGFzX2NyZWRlbnRpYWxzGAogASgIEhgKEGNvbm5lY3Rpb25fc3RhdGUYCyABKAkSEgoKbGFzdF9lcnJvchgMIAEoCRISCgp1cGRhdGVkX2F0GA0gASgJIkkKFkltQ2hhbm5lbHNMaXN0UmVzcG9uc2USLwoIY2hhbm5lbHMYASADKAsyHS5zb2xpci5jbGVmLnYxLkltQ2hhbm5lbEVudHJ5IvIBChZJbUNoYW5uZWxVcHNlcnRSZXF1ZXN0EgoKAmlkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIOCgZhcHBfaWQYBCABKAkSFwoPZGVmYXVsdF9jaGF0X2lkGAUgASgJEhoKEmRlZmF1bHRfcHJvamVjdF9pZBgGIAEoCRIOCgZsb2NhbGUYByABKAkSDwoHZW5hYmxlZBgIIAEoCBIiChphbGxvd19ub25fcmVkbGluZV9hcHByb3ZhbBgJIAEoCBIaChJjcmVkZW50aWFsX2tleV9yZWYYCiABKAkiNQoWSW1DaGFubmVsVG9nZ2xlUmVxdWVzdBIKCgJpZBgBIAEoCRIPCgdlbmFibGVkGAIgASgIIiQKFkltQ2hhbm5lbERlbGV0ZVJlcXVlc3QSCgoCaWQYASABKAkiNgoXSW1DaGFubmVsRGVsZXRlUmVzcG9uc2USCgoCaWQYASABKAkSDwoHZGVsZXRlZBgCIAEoCCI9ChNVcGRhdGVyQ2hlY2tSZXF1ZXN0EhUKDW1hbmlmZXN0X2pzb24YASABKAkSDwoHY2hhbm5lbBgCIAEoCSLJAQoVVXBkYXRlclN0YXR1c1Jlc3BvbnNlEhcKD2N1cnJlbnRfdmVyc2lvbhgBIAEoCRIWCg5sYXRlc3RfdmVyc2lvbhgCIAEoCRIYChB1cGRhdGVfYXZhaWxhYmxlGAMgASgIEhkKEXZlcmlmaWVkX2R1YWxfcHFjGAQgASgIEhYKDnN0YWdlZF92ZXJzaW9uGAUgASgJEg4KBnN0YXR1cxgGIAEoCRIOCgZkZXRhaWwYByABKAkSEgoKY2hlY2tlZF9hdBgIIAEoCSKpAQoTVXBkYXRlclN0YWdlUmVxdWVzdBIVCg1tYW5pZmVzdF9qc29uGAEgASgJEhMKC2J1bmRsZV9wYXRoGAIgASgJEhcKD2VkMjU1MTlfc2lnX2hleBgDIAEoCRIZChFtbF9kc2FfODdfc2lnX2hleBgEIAEoCRIXCg9lZDI1NTE5X3B1Yl9oZXgYBSABKAkSGQoRbWxfZHNhXzg3X3B1Yl9oZXgYBiABKAkiWgoUVXBkYXRlclN0YWdlUmVzcG9uc2USDgoGc3RhZ2VkGAEgASgIEg8KB3ZlcnNpb24YAiABKAkSEQoJc3RhZ2VfZGlyGAMgASgJEg4KBmRldGFpbBgEIAEoCSLKAQoYRXh0ZXJuYWxTZXNzaW9uQ2FuZGlkYXRlEgoKAmlkGAEgASgJEg4KBnNvdXJjZRgCIAEoCRINCgV0aXRsZRgDIAEoCRITCgtzb3VyY2VfcGF0aBgEIAEoCRITCgtwcm9qZWN0X2N3ZBgFIAEoCRIVCg1tZXNzYWdlX2NvdW50GAYgASgFEg8KB3ByZXZpZXcYByABKAkSFwoPdXBkYXRlZF9hdF91bml4GAggASgDEhgKEGFscmVhZHlfaW1wb3J0ZWQYCSABKAgiLgobU2Vzc2lvbkltcG9ydFByZXZpZXdSZXF1ZXN0Eg8KB3NvdXJjZXMYASADKAkidgocU2Vzc2lvbkltcG9ydFByZXZpZXdSZXNwb25zZRI7CgpjYW5kaWRhdGVzGAEgAygLMicuc29saXIuY2xlZi52MS5FeHRlcm5hbFNlc3Npb25DYW5kaWRhdGUSGQoRZGlzY292ZXJ5X2dyYW50ZWQYAiABKAgiTQoZU2Vzc2lvbkltcG9ydEFwcGx5UmVxdWVzdBIVCg1jYW5kaWRhdGVfaWRzGAEgAygJEhkKEXRhcmdldF9wcm9qZWN0X2lkGAIgASgJInoKGlNlc3Npb25JbXBvcnRBcHBseVJlc3BvbnNlEhYKDmltcG9ydGVkX2NvdW50GAEgASgFEhUKDXNraXBwZWRfY291bnQYAiABKAUSGwoTY3JlYXRlZF9zZXNzaW9uX2lkcxgDIAMoCRIQCgh3YXJuaW5ncxgEIAMoCSqbBAoNSG9va0V2ZW50S2luZBIfChtIT09LX0VWRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIlCiFIT09LX0VWRU5UX0tJTkRfUFJFX01PREVMX1JFUVVFU1QQARImCiJIT09LX0VWRU5UX0tJTkRfUE9TVF9NT0RFTF9SRVFVRVNUEAISIAocSE9PS19FVkVOVF9LSU5EX1BSRV9UT09MX1VTRRADEiYKIkhPT0tfRVZFTlRfS0lORF9QRVJNSVNTSU9OX1JFUVVFU1QQBBIhCh1IT09LX0VWRU5UX0tJTkRfUE9TVF9UT09MX1VTRRAFEh8KG0hPT0tfRVZFTlRfS0lORF9QUkVfQ09NUEFDVBAGEiAKHEhPT0tfRVZFTlRfS0lORF9QT1NUX0NPTVBBQ1QQBxIhCh1IT09LX0VWRU5UX0tJTkRfU0VTU0lPTl9TVEFSVBAIEh8KG0hPT0tfRVZFTlRfS0lORF9TRVNTSU9OX0VORBAJEiYKIkhPT0tfRVZFTlRfS0lORF9VU0VSX1BST01QVF9TVUJNSVQQChIiCh5IT09LX0VWRU5UX0tJTkRfU1VCQUdFTlRfU1RBUlQQCxIhCh1IT09LX0VWRU5UX0tJTkRfU1VCQUdFTlRfU1RPUBAMEhgKFEhPT0tfRVZFTlRfS0lORF9TVE9QEA0SHQoZSE9PS19FVkVOVF9LSU5EX0lOVEVSUlVQVBAOKrMBCg9Ib29rVHJ1c3RTdGF0dXMSIQodSE9PS19UUlVTVF9TVEFUVVNfVU5TUEVDSUZJRUQQABIdChlIT09LX1RSVVNUX1NUQVRVU19NQU5BR0VEEAESHwobSE9PS19UUlVTVF9TVEFUVVNfVU5UUlVTVEVEEAISHQoZSE9PS19UUlVTVF9TVEFUVVNfVFJVU1RFRBADEh4KGkhPT0tfVFJVU1RfU1RBVFVTX01PRElGSUVEEAQqrgIKFVBsdWdpbkNvbm5lY3Rpb25TdGF0ZRInCiNQTFVHSU5fQ09OTkVDVElPTl9TVEFURV9VTlNQRUNJRklFRBAAEigKJFBMVUdJTl9DT05ORUNUSU9OX1NUQVRFX1VOQ09ORklHVVJFRBABEigKJFBMVUdJTl9DT05ORUNUSU9OX1NUQVRFX0RJU0NPTk5FQ1RFRBACEiYKIlBMVUdJTl9DT05ORUNUSU9OX1NUQVRFX0NPTk5FQ1RJTkcQAxIlCiFQTFVHSU5fQ09OTkVDVElPTl9TVEFURV9DT05ORUNURUQQBBImCiJQTFVHSU5fQ09OTkVDVElPTl9TVEFURV9BVVRIX0VSUk9SEAUSIQodUExVR0lOX0NPTk5FQ1RJT05fU1RBVEVfRVJST1IQBkI4WjZnaXRodWIuY29tL1NreU15dGhvcy1haS9za3lib3QvaW50ZXJuYWwvY2xlZi9wYjtjbGVmcGJiBnByb3RvMw");
 
 /**
  * @generated from message solir.clef.v1.HookEntry
@@ -926,6 +926,100 @@ export const PluginActionResponseSchema: GenMessage<PluginActionResponse> = /*@_
   messageDesc(file_solir_clef_v1_extensibility, 25);
 
 /**
+ * @generated from message solir.clef.v1.PluginRunActionRequest
+ */
+export type PluginRunActionRequest = Message<"solir.clef.v1.PluginRunActionRequest"> & {
+  /**
+   * @generated from field: string plugin_id = 1;
+   */
+  pluginId: string;
+
+  /**
+   * @generated from field: string panel_id = 2;
+   */
+  panelId: string;
+
+  /**
+   * @generated from field: string action = 3;
+   */
+  action: string;
+
+  /**
+   * @generated from field: string project_id = 4;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: repeated string args = 5;
+   */
+  args: string[];
+
+  /**
+   * @generated from field: string payload_json = 6;
+   */
+  payloadJson: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.PluginRunActionRequest.
+ * Use `create(PluginRunActionRequestSchema)` to create a new message.
+ */
+export const PluginRunActionRequestSchema: GenMessage<PluginRunActionRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 26);
+
+/**
+ * @generated from message solir.clef.v1.PluginRunActionResponse
+ */
+export type PluginRunActionResponse = Message<"solir.clef.v1.PluginRunActionResponse"> & {
+  /**
+   * @generated from field: string plugin_id = 1;
+   */
+  pluginId: string;
+
+  /**
+   * @generated from field: string panel_id = 2;
+   */
+  panelId: string;
+
+  /**
+   * @generated from field: string action = 3;
+   */
+  action: string;
+
+  /**
+   * @generated from field: int32 exit_code = 4;
+   */
+  exitCode: number;
+
+  /**
+   * @generated from field: string stdout = 5;
+   */
+  stdout: string;
+
+  /**
+   * @generated from field: string stderr = 6;
+   */
+  stderr: string;
+
+  /**
+   * @generated from field: string a2ui_surface_json = 7;
+   */
+  a2uiSurfaceJson: string;
+
+  /**
+   * @generated from field: int64 duration_ms = 8;
+   */
+  durationMs: bigint;
+};
+
+/**
+ * Describes the message solir.clef.v1.PluginRunActionResponse.
+ * Use `create(PluginRunActionResponseSchema)` to create a new message.
+ */
+export const PluginRunActionResponseSchema: GenMessage<PluginRunActionResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 27);
+
+/**
  * @generated from message solir.clef.v1.ConfigImportCandidate
  */
 export type ConfigImportCandidate = Message<"solir.clef.v1.ConfigImportCandidate"> & {
@@ -980,7 +1074,7 @@ export type ConfigImportCandidate = Message<"solir.clef.v1.ConfigImportCandidate
  * Use `create(ConfigImportCandidateSchema)` to create a new message.
  */
 export const ConfigImportCandidateSchema: GenMessage<ConfigImportCandidate> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_extensibility, 26);
+  messageDesc(file_solir_clef_v1_extensibility, 28);
 
 /**
  * @generated from message solir.clef.v1.ConfigImportPreviewRequest
@@ -997,7 +1091,7 @@ export type ConfigImportPreviewRequest = Message<"solir.clef.v1.ConfigImportPrev
  * Use `create(ConfigImportPreviewRequestSchema)` to create a new message.
  */
 export const ConfigImportPreviewRequestSchema: GenMessage<ConfigImportPreviewRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_extensibility, 27);
+  messageDesc(file_solir_clef_v1_extensibility, 29);
 
 /**
  * @generated from message solir.clef.v1.ConfigImportPreviewResponse
@@ -1019,7 +1113,7 @@ export type ConfigImportPreviewResponse = Message<"solir.clef.v1.ConfigImportPre
  * Use `create(ConfigImportPreviewResponseSchema)` to create a new message.
  */
 export const ConfigImportPreviewResponseSchema: GenMessage<ConfigImportPreviewResponse> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_extensibility, 28);
+  messageDesc(file_solir_clef_v1_extensibility, 30);
 
 /**
  * @generated from message solir.clef.v1.ConfigImportApplyRequest
@@ -1041,7 +1135,7 @@ export type ConfigImportApplyRequest = Message<"solir.clef.v1.ConfigImportApplyR
  * Use `create(ConfigImportApplyRequestSchema)` to create a new message.
  */
 export const ConfigImportApplyRequestSchema: GenMessage<ConfigImportApplyRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_extensibility, 29);
+  messageDesc(file_solir_clef_v1_extensibility, 31);
 
 /**
  * @generated from message solir.clef.v1.ConfigImportApplyResponse
@@ -1073,7 +1167,522 @@ export type ConfigImportApplyResponse = Message<"solir.clef.v1.ConfigImportApply
  * Use `create(ConfigImportApplyResponseSchema)` to create a new message.
  */
 export const ConfigImportApplyResponseSchema: GenMessage<ConfigImportApplyResponse> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_extensibility, 30);
+  messageDesc(file_solir_clef_v1_extensibility, 32);
+
+/**
+ * @generated from message solir.clef.v1.ImChannelEntry
+ */
+export type ImChannelEntry = Message<"solir.clef.v1.ImChannelEntry"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string display_name = 3;
+   */
+  displayName: string;
+
+  /**
+   * @generated from field: string app_id = 4;
+   */
+  appId: string;
+
+  /**
+   * @generated from field: string default_chat_id = 5;
+   */
+  defaultChatId: string;
+
+  /**
+   * @generated from field: string default_project_id = 6;
+   */
+  defaultProjectId: string;
+
+  /**
+   * @generated from field: string locale = 7;
+   */
+  locale: string;
+
+  /**
+   * @generated from field: bool enabled = 8;
+   */
+  enabled: boolean;
+
+  /**
+   * @generated from field: bool allow_non_redline_approval = 9;
+   */
+  allowNonRedlineApproval: boolean;
+
+  /**
+   * @generated from field: bool has_credentials = 10;
+   */
+  hasCredentials: boolean;
+
+  /**
+   * @generated from field: string connection_state = 11;
+   */
+  connectionState: string;
+
+  /**
+   * @generated from field: string last_error = 12;
+   */
+  lastError: string;
+
+  /**
+   * @generated from field: string updated_at = 13;
+   */
+  updatedAt: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.ImChannelEntry.
+ * Use `create(ImChannelEntrySchema)` to create a new message.
+ */
+export const ImChannelEntrySchema: GenMessage<ImChannelEntry> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 33);
+
+/**
+ * @generated from message solir.clef.v1.ImChannelsListResponse
+ */
+export type ImChannelsListResponse = Message<"solir.clef.v1.ImChannelsListResponse"> & {
+  /**
+   * @generated from field: repeated solir.clef.v1.ImChannelEntry channels = 1;
+   */
+  channels: ImChannelEntry[];
+};
+
+/**
+ * Describes the message solir.clef.v1.ImChannelsListResponse.
+ * Use `create(ImChannelsListResponseSchema)` to create a new message.
+ */
+export const ImChannelsListResponseSchema: GenMessage<ImChannelsListResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 34);
+
+/**
+ * @generated from message solir.clef.v1.ImChannelUpsertRequest
+ */
+export type ImChannelUpsertRequest = Message<"solir.clef.v1.ImChannelUpsertRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string display_name = 3;
+   */
+  displayName: string;
+
+  /**
+   * @generated from field: string app_id = 4;
+   */
+  appId: string;
+
+  /**
+   * @generated from field: string default_chat_id = 5;
+   */
+  defaultChatId: string;
+
+  /**
+   * @generated from field: string default_project_id = 6;
+   */
+  defaultProjectId: string;
+
+  /**
+   * @generated from field: string locale = 7;
+   */
+  locale: string;
+
+  /**
+   * @generated from field: bool enabled = 8;
+   */
+  enabled: boolean;
+
+  /**
+   * @generated from field: bool allow_non_redline_approval = 9;
+   */
+  allowNonRedlineApproval: boolean;
+
+  /**
+   * @generated from field: string credential_key_ref = 10;
+   */
+  credentialKeyRef: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.ImChannelUpsertRequest.
+ * Use `create(ImChannelUpsertRequestSchema)` to create a new message.
+ */
+export const ImChannelUpsertRequestSchema: GenMessage<ImChannelUpsertRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 35);
+
+/**
+ * @generated from message solir.clef.v1.ImChannelToggleRequest
+ */
+export type ImChannelToggleRequest = Message<"solir.clef.v1.ImChannelToggleRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: bool enabled = 2;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.ImChannelToggleRequest.
+ * Use `create(ImChannelToggleRequestSchema)` to create a new message.
+ */
+export const ImChannelToggleRequestSchema: GenMessage<ImChannelToggleRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 36);
+
+/**
+ * @generated from message solir.clef.v1.ImChannelDeleteRequest
+ */
+export type ImChannelDeleteRequest = Message<"solir.clef.v1.ImChannelDeleteRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.ImChannelDeleteRequest.
+ * Use `create(ImChannelDeleteRequestSchema)` to create a new message.
+ */
+export const ImChannelDeleteRequestSchema: GenMessage<ImChannelDeleteRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 37);
+
+/**
+ * @generated from message solir.clef.v1.ImChannelDeleteResponse
+ */
+export type ImChannelDeleteResponse = Message<"solir.clef.v1.ImChannelDeleteResponse"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: bool deleted = 2;
+   */
+  deleted: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.ImChannelDeleteResponse.
+ * Use `create(ImChannelDeleteResponseSchema)` to create a new message.
+ */
+export const ImChannelDeleteResponseSchema: GenMessage<ImChannelDeleteResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 38);
+
+/**
+ * @generated from message solir.clef.v1.UpdaterCheckRequest
+ */
+export type UpdaterCheckRequest = Message<"solir.clef.v1.UpdaterCheckRequest"> & {
+  /**
+   * @generated from field: string manifest_json = 1;
+   */
+  manifestJson: string;
+
+  /**
+   * @generated from field: string channel = 2;
+   */
+  channel: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.UpdaterCheckRequest.
+ * Use `create(UpdaterCheckRequestSchema)` to create a new message.
+ */
+export const UpdaterCheckRequestSchema: GenMessage<UpdaterCheckRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 39);
+
+/**
+ * @generated from message solir.clef.v1.UpdaterStatusResponse
+ */
+export type UpdaterStatusResponse = Message<"solir.clef.v1.UpdaterStatusResponse"> & {
+  /**
+   * @generated from field: string current_version = 1;
+   */
+  currentVersion: string;
+
+  /**
+   * @generated from field: string latest_version = 2;
+   */
+  latestVersion: string;
+
+  /**
+   * @generated from field: bool update_available = 3;
+   */
+  updateAvailable: boolean;
+
+  /**
+   * @generated from field: bool verified_dual_pqc = 4;
+   */
+  verifiedDualPqc: boolean;
+
+  /**
+   * @generated from field: string staged_version = 5;
+   */
+  stagedVersion: string;
+
+  /**
+   * @generated from field: string status = 6;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string detail = 7;
+   */
+  detail: string;
+
+  /**
+   * @generated from field: string checked_at = 8;
+   */
+  checkedAt: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.UpdaterStatusResponse.
+ * Use `create(UpdaterStatusResponseSchema)` to create a new message.
+ */
+export const UpdaterStatusResponseSchema: GenMessage<UpdaterStatusResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 40);
+
+/**
+ * @generated from message solir.clef.v1.UpdaterStageRequest
+ */
+export type UpdaterStageRequest = Message<"solir.clef.v1.UpdaterStageRequest"> & {
+  /**
+   * @generated from field: string manifest_json = 1;
+   */
+  manifestJson: string;
+
+  /**
+   * @generated from field: string bundle_path = 2;
+   */
+  bundlePath: string;
+
+  /**
+   * @generated from field: string ed25519_sig_hex = 3;
+   */
+  ed25519SigHex: string;
+
+  /**
+   * @generated from field: string ml_dsa_87_sig_hex = 4;
+   */
+  mlDsa87SigHex: string;
+
+  /**
+   * @generated from field: string ed25519_pub_hex = 5;
+   */
+  ed25519PubHex: string;
+
+  /**
+   * @generated from field: string ml_dsa_87_pub_hex = 6;
+   */
+  mlDsa87PubHex: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.UpdaterStageRequest.
+ * Use `create(UpdaterStageRequestSchema)` to create a new message.
+ */
+export const UpdaterStageRequestSchema: GenMessage<UpdaterStageRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 41);
+
+/**
+ * @generated from message solir.clef.v1.UpdaterStageResponse
+ */
+export type UpdaterStageResponse = Message<"solir.clef.v1.UpdaterStageResponse"> & {
+  /**
+   * @generated from field: bool staged = 1;
+   */
+  staged: boolean;
+
+  /**
+   * @generated from field: string version = 2;
+   */
+  version: string;
+
+  /**
+   * @generated from field: string stage_dir = 3;
+   */
+  stageDir: string;
+
+  /**
+   * @generated from field: string detail = 4;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.UpdaterStageResponse.
+ * Use `create(UpdaterStageResponseSchema)` to create a new message.
+ */
+export const UpdaterStageResponseSchema: GenMessage<UpdaterStageResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 42);
+
+/**
+ * @generated from message solir.clef.v1.ExternalSessionCandidate
+ */
+export type ExternalSessionCandidate = Message<"solir.clef.v1.ExternalSessionCandidate"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string source = 2;
+   */
+  source: string;
+
+  /**
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string source_path = 4;
+   */
+  sourcePath: string;
+
+  /**
+   * @generated from field: string project_cwd = 5;
+   */
+  projectCwd: string;
+
+  /**
+   * @generated from field: int32 message_count = 6;
+   */
+  messageCount: number;
+
+  /**
+   * @generated from field: string preview = 7;
+   */
+  preview: string;
+
+  /**
+   * @generated from field: int64 updated_at_unix = 8;
+   */
+  updatedAtUnix: bigint;
+
+  /**
+   * @generated from field: bool already_imported = 9;
+   */
+  alreadyImported: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.ExternalSessionCandidate.
+ * Use `create(ExternalSessionCandidateSchema)` to create a new message.
+ */
+export const ExternalSessionCandidateSchema: GenMessage<ExternalSessionCandidate> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 43);
+
+/**
+ * @generated from message solir.clef.v1.SessionImportPreviewRequest
+ */
+export type SessionImportPreviewRequest = Message<"solir.clef.v1.SessionImportPreviewRequest"> & {
+  /**
+   * @generated from field: repeated string sources = 1;
+   */
+  sources: string[];
+};
+
+/**
+ * Describes the message solir.clef.v1.SessionImportPreviewRequest.
+ * Use `create(SessionImportPreviewRequestSchema)` to create a new message.
+ */
+export const SessionImportPreviewRequestSchema: GenMessage<SessionImportPreviewRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 44);
+
+/**
+ * @generated from message solir.clef.v1.SessionImportPreviewResponse
+ */
+export type SessionImportPreviewResponse = Message<"solir.clef.v1.SessionImportPreviewResponse"> & {
+  /**
+   * @generated from field: repeated solir.clef.v1.ExternalSessionCandidate candidates = 1;
+   */
+  candidates: ExternalSessionCandidate[];
+
+  /**
+   * @generated from field: bool discovery_granted = 2;
+   */
+  discoveryGranted: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.SessionImportPreviewResponse.
+ * Use `create(SessionImportPreviewResponseSchema)` to create a new message.
+ */
+export const SessionImportPreviewResponseSchema: GenMessage<SessionImportPreviewResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 45);
+
+/**
+ * @generated from message solir.clef.v1.SessionImportApplyRequest
+ */
+export type SessionImportApplyRequest = Message<"solir.clef.v1.SessionImportApplyRequest"> & {
+  /**
+   * @generated from field: repeated string candidate_ids = 1;
+   */
+  candidateIds: string[];
+
+  /**
+   * @generated from field: string target_project_id = 2;
+   */
+  targetProjectId: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.SessionImportApplyRequest.
+ * Use `create(SessionImportApplyRequestSchema)` to create a new message.
+ */
+export const SessionImportApplyRequestSchema: GenMessage<SessionImportApplyRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 46);
+
+/**
+ * @generated from message solir.clef.v1.SessionImportApplyResponse
+ */
+export type SessionImportApplyResponse = Message<"solir.clef.v1.SessionImportApplyResponse"> & {
+  /**
+   * @generated from field: int32 imported_count = 1;
+   */
+  importedCount: number;
+
+  /**
+   * @generated from field: int32 skipped_count = 2;
+   */
+  skippedCount: number;
+
+  /**
+   * @generated from field: repeated string created_session_ids = 3;
+   */
+  createdSessionIds: string[];
+
+  /**
+   * @generated from field: repeated string warnings = 4;
+   */
+  warnings: string[];
+};
+
+/**
+ * Describes the message solir.clef.v1.SessionImportApplyResponse.
+ * Use `create(SessionImportApplyResponseSchema)` to create a new message.
+ */
+export const SessionImportApplyResponseSchema: GenMessage<SessionImportApplyResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_extensibility, 47);
 
 /**
  * @generated from enum solir.clef.v1.HookEventKind

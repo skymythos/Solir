@@ -9,6 +9,7 @@ import type {
   OfflineDictationStatus,
 } from "../shared/bridgeContract";
 import { atomicWriteFile0600 } from "./secretCustody";
+import { resolveSolirSpeechBinary, runAppleSpeechTranscribe } from "./liveDictationSession";
 
 const MAX_DICTIONARY_ENTRIES = 500;
 const WHISPER_TIMEOUT_MS = 15000;
@@ -35,6 +36,7 @@ export interface DictationEngineDeps {
 
 export interface TranscribeLocalDeps extends DictationEngineDeps {
   readonly runWhisper?: (binaryPath: string, wavPath: string) => Promise<string>;
+  readonly runAppleSpeech?: (binaryPath: string, wavPath: string) => Promise<string>;
 }
 
 export interface OfflineDictationServiceOptions extends TranscribeLocalDeps {
@@ -93,7 +95,11 @@ export function detectLocalDictationEngine(
     return { available: true, engine: "whisper-local", binaryPath: whisperPath };
   }
   if (platform === "darwin") {
-    return { available: true, engine: "apple-sf-speech", binaryPath: null };
+    return {
+      available: true,
+      engine: "apple-sf-speech",
+      binaryPath: resolveSolirSpeechBinary(env),
+    };
   }
   return { available: false, engine: "dictionary-only", binaryPath: null };
 }
@@ -186,7 +192,10 @@ export async function transcribeLocal(
   const detected = detectLocalDictationEngine(deps);
   let rawText = input.trim();
   if (rawText.length > 0 && detected.binaryPath !== null && isLocalWavFile(rawText)) {
-    const runner = deps.runWhisper ?? defaultRunWhisper;
+    let runner = deps.runWhisper ?? defaultRunWhisper;
+    if (detected.engine === "apple-sf-speech") {
+      runner = deps.runAppleSpeech ?? runAppleSpeechTranscribe;
+    }
     const decoded = await runner(detected.binaryPath, rawText);
     if (decoded.trim().length > 0) rawText = decoded.trim();
   }

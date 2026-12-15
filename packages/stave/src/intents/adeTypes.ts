@@ -87,6 +87,7 @@ export type WorktreeAppIntent =
       readonly kind: "project.readFile";
       readonly projectId?: string;
       readonly path: string;
+      readonly line?: number;
     } & JsonObject);
 
 export type ProjectKnowledgeAppIntent =

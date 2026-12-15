@@ -19,6 +19,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 type stubCodexStreamAdapter struct {
@@ -43,20 +44,59 @@ func (s *stubCodexStreamAdapter) SupportsTool(toolID string) bool {
 	return strings.EqualFold(strings.TrimSpace(toolID), "codex")
 }
 
+func (s *stubCodexStreamAdapter) Capabilities(_ string) adapters.AdapterCapabilities {
+	return adapters.AdapterCapabilities{
+		Streaming:           true,
+		Thinking:            true,
+		ToolStreaming:       true,
+		InlineDiffs:         true,
+		InteractiveApproval: true,
+		UserInput:           true,
+		PlanMode:            true,
+		NativeThreadResume:  true,
+		MidTurnSteer:        true,
+		Interrupt:           true,
+		NativeCompact:       true,
+		NativeMCP:           true,
+	}
+}
+
 func (s *stubCodexStreamAdapter) RunTurn(ctx context.Context, req adapters.TurnRequest, sink adapters.EventSink) (adapters.TurnResult, error) {
 	s.mu.Lock()
 	s.lastReq = req
 	s.mu.Unlock()
 
-	sink(adapters.CanonicalEvent{Kind: adapters.EventThinkingDelta, Text: "Checking repo structure"})
-	sink(adapters.CanonicalEvent{Kind: adapters.EventTextDelta, Text: "Hello "})
-	sink(adapters.CanonicalEvent{Kind: adapters.EventToolCall, BlockID: "call-1", Title: "commandExecution", Text: "git status"})
+	sink(adapters.CanonicalEvent{Kind: adapters.EventThinkingDelta, BlockID: "rs-1", Text: "Checking repo structure"})
+	sink(adapters.CanonicalEvent{Kind: adapters.EventTextDelta, BlockID: "msg-1", Phase: "commentary", Text: "Inspecting workspace. "})
+	sink(adapters.CanonicalEvent{Kind: adapters.EventToolCall, BlockID: "call-1", Title: "git status", ToolKind: "command", ToolStatus: "running", Command: "git status"})
+	sink(adapters.CanonicalEvent{Kind: adapters.EventToolDelta, BlockID: "call-1", Text: "On branch main\n"})
+	sink(adapters.CanonicalEvent{
+		Kind:        adapters.EventToolCompleted,
+		BlockID:     "call-1",
+		Title:       "git status",
+		ToolKind:    "command",
+		ToolStatus:  "completed",
+		Command:     "git status",
+		ExitCode:    0,
+		HasExitCode: true,
+		DurationMs:  42,
+		Text:        "On branch main\n",
+	})
 	sink(adapters.CanonicalEvent{
 		Kind:          adapters.EventPlanUpdated,
 		PlanObjective: "Verify orchestration",
 		PlanSteps:     []adapters.PlanStepEvent{{ID: "1", Title: "Inspect", Status: "completed"}},
 	})
-	sink(adapters.CanonicalEvent{Kind: adapters.EventDiff, Title: "workspace", Text: "+ok\n"})
+	sink(adapters.CanonicalEvent{
+		Kind:         adapters.EventDiff,
+		BlockID:      "diff-1",
+		Title:        "Edited app.go",
+		FilePath:     "app.go",
+		ToolKind:     "edit",
+		AddedLines:   2,
+		DeletedLines: 1,
+		Text:         "-old\n+new1\n+new2\n",
+	})
 	sink(adapters.CanonicalEvent{
 		Kind: adapters.EventApprovalNeeded,
 		Approval: &adapters.ApprovalPrompt{
@@ -83,7 +123,7 @@ func (s *stubCodexStreamAdapter) RunTurn(ctx context.Context, req adapters.TurnR
 	}
 
 	finalChunk := "world [" + decision + ":" + steerMsg + "]"
-	sink(adapters.CanonicalEvent{Kind: adapters.EventTextDelta, Text: finalChunk})
+	sink(adapters.CanonicalEvent{Kind: adapters.EventTextDelta, BlockID: "msg-2", Phase: "final_answer", Text: finalChunk})
 	return adapters.TurnResult{
 		Text:            "Hello " + finalChunk,
 		Model:           "gpt-5.3-codex",
@@ -107,15 +147,29 @@ func (s *stubCodexStreamAdapter) RespondApproval(_ string, _ string, decision st
 	return nil
 }
 
+func (s *stubCodexStreamAdapter) RespondUserInput(_ string, _ string, _ map[string][]string) error {
+	return nil
+}
+
+func (s *stubCodexStreamAdapter) CompactThread(_ context.Context, _ string) error {
+	return nil
+}
+
+func (s *stubCodexStreamAdapter) HasThread(_ string) bool { return false }
+
+func (s *stubCodexStreamAdapter) DropSession(_ string) {}
+
 func (s *stubCodexStreamAdapter) Close() error { return nil }
 
 type codexStreamCapture struct {
 	mu             sync.Mutex
 	sawDelta       bool
 	sawThinking    bool
-	sawToolCall    bool
+	sawToolStarted bool
+	sawToolDone    bool
 	sawDiff        bool
 	sawPlan        bool
+	startedOrder   []clefpb.StreamBlockKind
 	completedEvent *clefpb.TurnEvent
 }
 
@@ -125,8 +179,15 @@ func (c *codexStreamCapture) consumeDelta(delta *clefpb.SyncDelta) bool {
 	switch delta.GetOp() {
 	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA:
 		c.sawDelta = true
-	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED:
-		c.recordBlock(delta.GetPayload())
+	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED:
+		c.recordBlock(delta.GetPayload(), true)
+	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED:
+		c.recordBlock(delta.GetPayload(), false)
+	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_PLAN_UPDATED:
+		var plan clefpb.PlanGoalState
+		if proto.Unmarshal(delta.GetPayload(), &plan) == nil && len(plan.GetSteps()) > 0 {
+			c.sawPlan = true
+		}
 	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED:
 		var tev clefpb.TurnEvent
 		if proto.Unmarshal(delta.GetPayload(), &tev) == nil {
@@ -137,21 +198,27 @@ func (c *codexStreamCapture) consumeDelta(delta *clefpb.SyncDelta) bool {
 	return false
 }
 
-func (c *codexStreamCapture) recordBlock(raw []byte) {
+func (c *codexStreamCapture) recordBlock(raw []byte, started bool) {
 	var blk clefpb.StreamBlock
 	if proto.Unmarshal(raw, &blk) != nil {
 		return
+	}
+	if started {
+		c.startedOrder = append(c.startedOrder, blk.GetKind())
 	}
 	switch blk.GetKind() {
 	case clefpb.StreamBlockKind_STREAM_BLOCK_KIND_THINKING:
 		c.sawThinking = true
 	case clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL:
-		c.sawToolCall = true
+		if started && blk.GetStreaming() {
+			c.sawToolStarted = true
+		}
+		if !started && !blk.GetStreaming() && blk.GetMeta().GetHasExitCode() && blk.GetMeta().GetDurationMs() == 42 {
+			c.sawToolDone = true
+		}
 	case clefpb.StreamBlockKind_STREAM_BLOCK_KIND_DIFF:
-		c.sawDiff = true
-	case clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE:
-		if blk.GetTitle() == "Plan" {
-			c.sawPlan = true
+		if blk.GetMeta().GetAdded() == 2 && blk.GetMeta().GetDeleted() == 1 && blk.GetMeta().GetFilePath() == "app.go" {
+			c.sawDiff = true
 		}
 	}
 }
@@ -322,11 +389,18 @@ func TestCodexStructuredStreamSteerAndApprovalBridge(t *testing.T) {
 
 	capState.mu.Lock()
 	defer capState.mu.Unlock()
-	if !capState.sawDelta || !capState.sawThinking || !capState.sawToolCall || !capState.sawDiff || !capState.sawPlan {
-		t.Fatalf("missing streamed codex signals: delta=%v think=%v tool=%v diff=%v plan=%v",
-			capState.sawDelta, capState.sawThinking, capState.sawToolCall, capState.sawDiff, capState.sawPlan)
+	if !capState.sawDelta || !capState.sawThinking || !capState.sawToolStarted || !capState.sawToolDone || !capState.sawDiff || !capState.sawPlan {
+		t.Fatalf("missing streamed codex signals: delta=%v think=%v toolStart=%v toolDone=%v diff=%v plan=%v",
+			capState.sawDelta, capState.sawThinking, capState.sawToolStarted, capState.sawToolDone, capState.sawDiff, capState.sawPlan)
 	}
-	if capState.completedEvent == nil || capState.completedEvent.GetError() != "" {
+	if len(capState.startedOrder) < 4 ||
+		capState.startedOrder[0] != clefpb.StreamBlockKind_STREAM_BLOCK_KIND_THINKING ||
+		capState.startedOrder[1] != clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT ||
+		capState.startedOrder[2] != clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL ||
+		capState.startedOrder[3] != clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT {
+		t.Fatalf("expected chronological block start order [thinking, commentary text, tool, final text], got %v", capState.startedOrder)
+	}
+	if capState.completedEvent == nil || capState.completedEvent.GetError() != "" || capState.completedEvent.GetDurationMs() <= 0 {
 		t.Fatalf("unexpected turn completed event: %+v", capState.completedEvent)
 	}
 	if capState.completedEvent.GetUsage() == nil || capState.completedEvent.GetUsage().GetInputTokens() != 120 || capState.completedEvent.GetUsage().GetContextWindow() != 400_000 {
@@ -334,6 +408,42 @@ func TestCodexStructuredStreamSteerAndApprovalBridge(t *testing.T) {
 	}
 	if got := gw.sessionLastOutputText(sess.GetId()); got != "Hello world [accept:keep it concise]" {
 		t.Fatalf("unexpected final codex output: %q", got)
+	}
+
+	loadRes := callTestRPC(t, clientConn, "r-load", clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &clefpb.LoadSessionBlocksRequest{
+		SessionId: sess.GetId(),
+		Limit:     50,
+	})
+	if !loadRes.GetOk() {
+		t.Fatalf("load blocks failed: %v", loadRes.GetError())
+	}
+	var loaded clefpb.LoadSessionBlocksResponse
+	if err := proto.Unmarshal(loadRes.GetPayload(), &loaded); err != nil {
+		t.Fatal(err)
+	}
+	var sawPersistedTool, sawPersistedDiff, sawPersistedFinal bool
+	for _, blk := range loaded.GetBlocks() {
+		if blk.GetKind() == clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL &&
+			blk.GetMeta().GetCommand() == "git status" &&
+			blk.GetMeta().GetHasExitCode() &&
+			blk.GetMeta().GetDurationMs() == 42 {
+			sawPersistedTool = true
+		}
+		if blk.GetKind() == clefpb.StreamBlockKind_STREAM_BLOCK_KIND_DIFF &&
+			blk.GetMeta().GetFilePath() == "app.go" &&
+			blk.GetMeta().GetAdded() == 2 &&
+			blk.GetMeta().GetDeleted() == 1 {
+			sawPersistedDiff = true
+		}
+		if blk.GetKind() == clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT &&
+			blk.GetMeta().GetPhase() == "final_answer" &&
+			blk.GetMeta().GetTurnId() != "" {
+			sawPersistedFinal = true
+		}
+	}
+	if !sawPersistedTool || !sawPersistedDiff || !sawPersistedFinal {
+		t.Fatalf("missing persisted structured metadata after reload: tool=%v diff=%v final=%v",
+			sawPersistedTool, sawPersistedDiff, sawPersistedFinal)
 	}
 }
 
@@ -348,12 +458,13 @@ func TestCodexStructuredTurnFailsClosedWithoutSandboxAuth(t *testing.T) {
 	}()
 
 	setupCodexBinaryAndAuth(t, gw, false)
-	out, streamed, err := gw.runCodexStructuredTurn(
+	out, streamed, err := gw.runStructuredTurn(
 		context.Background(),
 		nil,
 		"sess-no-auth",
 		"run-no-auth",
 		"blk-a-run-no-auth",
+		"codex",
 		"hello",
 		&clefpb.SendPromptRequest{SessionId: "sess-no-auth", ToolId: "codex", Prompt: "hello"},
 	)
@@ -365,5 +476,37 @@ func TestCodexStructuredTurnFailsClosedWithoutSandboxAuth(t *testing.T) {
 	}
 	if !strings.Contains(out.Text, "import host Codex auth") {
 		t.Fatalf("expected actionable auth guidance, got %q", out.Text)
+	}
+}
+
+func TestStructuredStreamBridgeDeduplicatesErrorNotices(t *testing.T) {
+	solirHome := t.TempDir()
+	gw := openStageATestGateway(t, solirHome, t.TempDir())
+	defer func() {
+		if err := gw.Close(); err != nil {
+			t.Errorf("close gateway: %v", err)
+		}
+	}()
+
+	bridge := newStructuredStreamBridge(gw, context.Background(), nil, "sess-err", "proj-1", "run-err", "codex", "auto", "blk-a-run-err")
+	bridge.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventError, ErrMsg: "model rejected"})
+	bridge.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventError, ErrMsg: "model rejected"})
+	bridge.finish()
+
+	if !bridge.didEmitError() {
+		t.Fatal("expected didEmitError=true")
+	}
+	events, err := gw.cfg.Sessions.Replay("sess-err", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errNotices := 0
+	for _, ev := range events {
+		if ev.BlockKind == sessionlog.BlockNotice && strings.Contains(string(ev.Payload), "model rejected") {
+			errNotices++
+		}
+	}
+	if errNotices != 1 {
+		t.Fatalf("expected exactly 1 deduplicated error notice, got %d", errNotices)
 	}
 }

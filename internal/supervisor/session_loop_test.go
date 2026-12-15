@@ -124,3 +124,26 @@ func TestSessionLoopStopAndCloseUnblockPendingWaiters(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionLoopStopCancelsInFlightTaskContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		loop := NewSessionLoop()
+		defer loop.Close()
+
+		started := make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			done <- loop.Submit(context.Background(), "sess-cancel-inflight", func(ctx context.Context) error {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			})
+		}()
+		<-started
+
+		loop.StopSession("sess-cancel-inflight")
+		if err := <-done; !errors.Is(err, context.Canceled) && !errors.Is(err, ErrSessionClosed) {
+			t.Fatalf("expected context.Canceled or ErrSessionClosed, got %v", err)
+		}
+	})
+}

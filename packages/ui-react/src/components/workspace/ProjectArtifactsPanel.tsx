@@ -6,6 +6,8 @@ import { MarkdownContent } from "../MarkdownContent";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
+const EMPTY_ARTIFACTS: readonly ProjectArtifactSummary[] = Object.freeze([]);
+
 function formatArtifactBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -175,7 +177,7 @@ function ArtifactListRow({
 export function ProjectArtifactsPanel({ project }: { readonly project: WorkspaceProject }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const artifacts = useSlice((s) => s.projectArtifactsByProjectId[project.id] ?? []);
+  const artifacts = useSlice((s) => s.projectArtifactsByProjectId[project.id] ?? EMPTY_ARTIFACTS);
   const selectedPath = useSlice((s) => s.selectedArtifactPath);
   const selectedContent = useSlice((s) => s.selectedArtifactContent);
   const selectedMediaType = useSlice((s) => s.selectedArtifactMediaType);

@@ -83,6 +83,13 @@ message SubagentActivity {
   SubagentStatus status = 7;
   string summary = 8;
   string updated_at = 9;
+  string prompt = 10;
+  string output = 11;
+  int64 started_at_unix_ms = 12;
+  int64 duration_ms = 13;
+  int64 input_tokens = 14;
+  int64 output_tokens = 15;
+  repeated string tool_calls = 16;
 }
 
 enum PlanStepStatus {
@@ -136,6 +143,8 @@ message DagTask {
   string base_commit = 10;
   DurableExitProof exit_proof = 11;
   string updated_at = 12;
+  string prompt = 13;
+  bool use_worktree = 14;
 }
 
 message DecisionGate {
@@ -169,6 +178,14 @@ message DagDispatchRequest {
   repeated string depends_on = 6;
   string gate_id = 7;
   bool allow_stale_base = 8;
+  bool use_worktree = 9;
+}
+
+message DagGateCreateRequest {
+  string project_id = 1;
+  string gate_id = 2;
+  string title = 3;
+  string prompt = 4;
 }
 
 message DagDispatchResponse {

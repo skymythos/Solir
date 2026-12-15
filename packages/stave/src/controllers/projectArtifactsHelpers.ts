@@ -10,6 +10,7 @@ import {
 } from "@solir/protocol";
 import type { ParsedIntentByKind } from "../intents";
 import type { StaveState } from "../state/store";
+import { INITIAL_SELECTED_FILE_OPS_STATE } from "../state/workspaceOpsState";
 import { formatKnowledgeError, mapArtifact } from "./projectMemoryHelpers";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -132,16 +133,29 @@ export function clearSelectedArtifact(ctx: ControllerContext): void {
   ctx.store.setState(resetArtifactSelectionPatch());
 }
 
+function resolveReadProjectId(state: StaveState, explicitId: string | undefined): string {
+  if (explicitId) return explicitId;
+  if (state.activeProjectId) return state.activeProjectId;
+  return state.projects[0]?.id ?? "";
+}
+
+function extractRawBytes(bytes: Uint8Array): Uint8Array | null {
+  if (bytes.byteLength === 0) return null;
+  return new Uint8Array(bytes);
+}
+
 export async function readProjectFile(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"project.readFile">
 ): Promise<void> {
-  const state = ctx.store.getState();
-  const projectId = intent.projectId ?? state.activeProjectId ?? state.projects[0]?.id ?? "";
+  const projectId = resolveReadProjectId(ctx.store.getState(), intent.projectId);
+  const highlightLine = intent.line ?? null;
   if (!projectId) {
     ctx.store.setState({
       selectedFilePath: intent.path,
       selectedFileContent: null,
+      ...INITIAL_SELECTED_FILE_OPS_STATE,
+      selectedFileHighlightLine: highlightLine,
       selectedFileLoading: false,
       selectedFileError: "No active project selected",
     });
@@ -150,6 +164,8 @@ export async function readProjectFile(
   ctx.store.setState({
     selectedFilePath: intent.path,
     selectedFileContent: null,
+    ...INITIAL_SELECTED_FILE_OPS_STATE,
+    selectedFileHighlightLine: highlightLine,
     selectedFileLoading: true,
     selectedFileError: null,
   });
@@ -164,6 +180,12 @@ export async function readProjectFile(
     ctx.store.setState({
       selectedFilePath: res.relPath || intent.path,
       selectedFileContent: res.content,
+      selectedFileRevision: res.revision || null,
+      selectedFileMediaType: res.mediaType || null,
+      selectedFileIsBinary: res.isBinary,
+      selectedFileRawBytes: extractRawBytes(res.rawBytes),
+      selectedFileSaving: false,
+      selectedFileConflict: null,
       selectedFileLoading: false,
       selectedFileError: null,
     });
@@ -171,6 +193,7 @@ export async function readProjectFile(
     if (ctx.store.getState().selectedFilePath !== intent.path) return;
     ctx.store.setState({
       selectedFileContent: null,
+      ...INITIAL_SELECTED_FILE_OPS_STATE,
       selectedFileLoading: false,
       selectedFileError: formatKnowledgeError(err, "Failed to read file"),
     });

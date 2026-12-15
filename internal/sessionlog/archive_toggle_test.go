@@ -27,11 +27,15 @@ func TestSetSessionArchivedAndDelete(t *testing.T) {
 	if err != nil || !updated.Archived {
 		t.Fatalf("SetSessionArchived(true) = %+v, err=%v", updated, err)
 	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 
 	reopened, err := Open(home)
 	if err != nil {
 		t.Fatalf("re-Open: %v", err)
 	}
+	defer func() { _ = reopened.Close() }()
 	sums := reopened.ListSummaries()
 	if len(sums) != 1 || !sums[0].Archived {
 		t.Fatalf("expected persisted archived=true after reopen, got %+v", sums)
@@ -97,11 +101,15 @@ func TestDeleteSessionsBatch(t *testing.T) {
 	if hits, err := store.SearchSessions("Keep"); err != nil || len(hits) != 1 || hits[0].ID != "sess-keep" {
 		t.Fatalf("expected sess-keep in bbolt search, got %+v err=%v", hits, err)
 	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 
 	reopened, err := Open(home)
 	if err != nil {
 		t.Fatalf("re-Open: %v", err)
 	}
+	defer func() { _ = reopened.Close() }()
 	reopenedSums := reopened.ListSummaries()
 	if len(reopenedSums) != 1 || reopenedSums[0].ID != "sess-keep" {
 		t.Fatalf("expected only sess-keep after reopen, got %+v", reopenedSums)

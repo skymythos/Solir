@@ -11,10 +11,13 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
@@ -25,10 +28,16 @@ const (
 	EventTextDelta       EventKind = "text_delta"
 	EventThinkingDelta   EventKind = "thinking_delta"
 	EventToolCall        EventKind = "tool_call"
+	EventToolDelta       EventKind = "tool_delta"
+	EventToolCompleted   EventKind = "tool_completed"
 	EventDiff            EventKind = "diff"
 	EventPlanUpdated     EventKind = "plan_updated"
 	EventSubagentUpdated EventKind = "subagent_updated"
 	EventApprovalNeeded  EventKind = "approval_needed"
+	EventUserInputNeeded EventKind = "user_input_needed"
+	EventPlanProposed    EventKind = "plan_proposed"
+	EventCompaction      EventKind = "compaction"
+	EventUsageUpdated    EventKind = "usage_updated"
 	EventTurnCompleted   EventKind = "turn_completed"
 	EventError           EventKind = "error"
 )
@@ -47,12 +56,20 @@ type PlanStepEvent struct {
 }
 
 type SubagentEvent struct {
-	ID      string
-	Role    string
-	ToolID  string
-	Model   string
-	Status  string
-	Summary string
+	ID              string
+	ChildSessionID  string
+	Role            string
+	ToolID          string
+	Model           string
+	Status          string
+	Summary         string
+	Prompt          string
+	Output          string
+	StartedAtUnixMs int64
+	DurationMs      int64
+	InputTokens     int64
+	OutputTokens    int64
+	ToolCalls       []string
 }
 
 type ApprovalPrompt struct {
@@ -62,12 +79,43 @@ type ApprovalPrompt struct {
 	ImpactScope string
 }
 
+type UserInputOption struct {
+	Label       string
+	Description string
+}
+
+type UserInputQuestion struct {
+	ID         string
+	Header     string
+	Question   string
+	AllowOther bool
+	MaskInput  bool
+	Options    []UserInputOption
+}
+
+type UserInputPrompt struct {
+	RequestID string
+	Questions []UserInputQuestion
+}
+
 type CanonicalEvent struct {
 	Kind             EventKind
 	SessionID        string
 	RunID            string
 	ToolID           string
 	BlockID          string
+	Phase            string
+	ToolKind         string
+	ToolStatus       string
+	Command          string
+	Cwd              string
+	FilePath         string
+	AddedLines       int32
+	DeletedLines     int32
+	ExitCode         int32
+	HasExitCode      bool
+	DurationMs       int64
+	IsError          bool
 	Text             string
 	Title            string
 	Model            string
@@ -75,12 +123,30 @@ type CanonicalEvent struct {
 	OutputTokens     int64
 	CacheReadTokens  int64
 	CacheWriteTokens int64
+	ContextWindow    int64
 	CostUSD          float64
 	PlanObjective    string
 	PlanSteps        []PlanStepEvent
 	Subagent         *SubagentEvent
 	Approval         *ApprovalPrompt
+	UserInput        *UserInputPrompt
 	ErrMsg           string
+}
+
+type AdapterCapabilities struct {
+	Streaming           bool
+	Thinking            bool
+	ToolStreaming       bool
+	InlineDiffs         bool
+	InteractiveApproval bool
+	UserInput           bool
+	PlanMode            bool
+	NativeThreadResume  bool
+	MidTurnSteer        bool
+	Interrupt           bool
+	NativeCompact       bool
+	NativeMCP           bool
+	MultimodalInput     bool
 }
 
 type TurnRequest struct {
@@ -92,10 +158,13 @@ type TurnRequest struct {
 	Prompt             string
 	Model              string
 	Effort             string
+	CollaborationMode  string
+	PermissionMode     string
 	SystemPrompt       string
 	WorkerIsolationKey string
 	ExtraArgs          []string
 	Attachments        []string
+	MCPServers         []isolation.MCPServerSpec
 	ApprovalPolicy     string
 	SandboxMode        string
 	ReadOnly           bool
@@ -122,21 +191,163 @@ type EventSink func(CanonicalEvent)
 type StructuredAdapter interface {
 	Name() string
 	SupportsTool(toolID string) bool
+	Capabilities(toolID string) AdapterCapabilities
 	RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error)
 	Steer(sessionID, prompt string) error
 	Interrupt(sessionID string) error
+	RespondApproval(sessionID, requestID, decision string) error
+	RespondUserInput(sessionID, requestID string, answers map[string][]string) error
+	CompactThread(ctx context.Context, sessionID string) error
+	HasThread(sessionID string) bool
+	DropSession(sessionID string)
 	Close() error
 }
 
 var (
-	ErrMissingDriver     = errors.New("adapters: sandbox driver is required")
-	ErrInvalidRequest    = errors.New("adapters: invalid turn request")
-	ErrSteerNotSupported = errors.New("adapters: steer not supported for active session")
-	ErrSessionNotActive  = errors.New("adapters: session not active")
-	ErrFallbackPTY       = errors.New("adapters: tool requires PTY fallback")
-	ErrAdapterClosed     = errors.New("adapters: adapter closed")
-	ErrRPCOverload       = errors.New("adapters: pending RPC queue limit reached")
+	ErrMissingDriver         = errors.New("adapters: sandbox driver is required")
+	ErrInvalidRequest        = errors.New("adapters: invalid turn request")
+	ErrSteerNotSupported     = errors.New("adapters: steer not supported for active session")
+	ErrApprovalNotSupported  = errors.New("adapters: approval not supported for active session")
+	ErrUserInputNotSupported = errors.New("adapters: user input not supported for active session")
+	ErrCompactNotSupported   = errors.New("adapters: thread compaction not supported for session")
+	ErrSessionNotActive      = errors.New("adapters: session not active")
+	ErrFallbackPTY           = errors.New("adapters: tool requires PTY fallback")
+	ErrAdapterClosed         = errors.New("adapters: adapter closed")
+	ErrRPCOverload           = errors.New("adapters: pending RPC queue limit reached")
 )
+
+type RateLimitError struct {
+	Provider    string
+	RetryAfter  time.Duration
+	ResetAtUnix int64
+	RawMessage  string
+}
+
+func (e *RateLimitError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if msg := strings.TrimSpace(e.RawMessage); msg != "" {
+		return msg
+	}
+	if p := strings.TrimSpace(e.Provider); p != "" {
+		return p + " rate limit exceeded"
+	}
+	return "rate limit exceeded"
+}
+
+func IsRateLimitError(err error) (*RateLimitError, bool) {
+	if err == nil {
+		return nil, false
+	}
+	var rl *RateLimitError
+	if errors.As(err, &rl) && rl != nil {
+		return rl, true
+	}
+	return nil, false
+}
+
+var (
+	rateLimit429RE      = regexp.MustCompile(`\b429\b`)
+	retryAfterHeaderRE  = regexp.MustCompile(`(?i)retry[-_ ]?after\s*[:=]?\s*(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)?\b`)
+	retryAfterPhraseRE  = regexp.MustCompile(`(?i)(?:retry\s+in|try\s+again\s+in|wait|resets?\s+in)\s+(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b`)
+	resetAtUnixRE       = regexp.MustCompile(`(?i)resets?[_ ]?at\s*[:=]?\s*(\d{10})\b`)
+	rateLimitIndicators = []string{
+		"rate_limit",
+		"rate limit",
+		"rate-limit",
+		"ratelimitexceeded",
+		"usage limit",
+		"usage_limit",
+		"usagelimitexceeded",
+		"hit your limit",
+		"quota exceeded",
+		"resource_exhausted",
+		"overloaded_error",
+		"too many requests",
+	}
+)
+
+func ClassifyRateLimitText(provider, text string) *RateLimitError {
+	raw := strings.TrimSpace(text)
+	if raw == "" {
+		return nil
+	}
+	if !matchesRateLimitText(strings.ToLower(raw)) {
+		return nil
+	}
+	return &RateLimitError{
+		Provider:    normalizeToolID(provider),
+		RetryAfter:  parseRetryAfterDuration(raw),
+		ResetAtUnix: parseResetAtUnix(raw),
+		RawMessage:  raw,
+	}
+}
+
+func matchesRateLimitText(lower string) bool {
+	if rateLimit429RE.MatchString(lower) {
+		return true
+	}
+	for _, needle := range rateLimitIndicators {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseRetryAfterDuration(raw string) time.Duration {
+	if m := retryAfterHeaderRE.FindStringSubmatch(raw); len(m) >= 3 {
+		return buildRetryDuration(m[1], m[2])
+	}
+	if m := retryAfterPhraseRE.FindStringSubmatch(raw); len(m) >= 3 {
+		return buildRetryDuration(m[1], m[2])
+	}
+	return 0
+}
+
+func buildRetryDuration(numStr, unitStr string) time.Duration {
+	n, err := strconv.Atoi(numStr)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return time.Duration(n) * parseDurationUnit(unitStr)
+}
+
+func parseDurationUnit(raw string) time.Duration {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	if strings.HasPrefix(u, "h") {
+		return time.Hour
+	}
+	if strings.HasPrefix(u, "m") {
+		return time.Minute
+	}
+	return time.Second
+}
+
+func parseResetAtUnix(raw string) int64 {
+	m := resetAtUnixRE.FindStringSubmatch(raw)
+	if len(m) < 2 {
+		return 0
+	}
+	ts, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil || ts <= 0 {
+		return 0
+	}
+	return ts
+}
+
+func classifyErrorWithContext(provider, displayMsg, extra string) error {
+	probe := displayMsg
+	if trimmed := strings.TrimSpace(extra); trimmed != "" {
+		probe = trimmed + ": " + displayMsg
+	}
+	if rl := ClassifyRateLimitText(provider, probe); rl != nil {
+		rl.RawMessage = strings.TrimSpace(displayMsg)
+		return rl
+	}
+	return errors.New(displayMsg)
+}
 
 const (
 	maxScanLineBytes   = 10 << 20
@@ -153,10 +364,13 @@ type parsedTurnRequest struct {
 	prompt             string
 	model              string
 	effort             string
+	collaborationMode  string
+	permissionMode     string
 	systemPrompt       string
 	workerIsolationKey string
 	extraArgs          []string
 	attachments        []string
+	mcpServers         []isolation.MCPServerSpec
 	approvalPolicy     string
 	sandboxMode        string
 	readOnly           bool
@@ -200,10 +414,13 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		prompt:             req.Prompt,
 		model:              strings.TrimSpace(req.Model),
 		effort:             strings.TrimSpace(req.Effort),
+		collaborationMode:  strings.TrimSpace(req.CollaborationMode),
+		permissionMode:     strings.TrimSpace(req.PermissionMode),
 		systemPrompt:       strings.TrimSpace(req.SystemPrompt),
 		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
 		extraArgs:          append([]string(nil), req.ExtraArgs...),
 		attachments:        append([]string(nil), req.Attachments...),
+		mcpServers:         cloneMCPServers(req.MCPServers),
 		approvalPolicy:     strings.TrimSpace(req.ApprovalPolicy),
 		sandboxMode:        strings.TrimSpace(req.SandboxMode),
 		readOnly:           req.ReadOnly,
@@ -232,6 +449,23 @@ func cloneEnvMap(src map[string]string) map[string]string {
 	dst := make(map[string]string, len(src))
 	maps.Copy(dst, src)
 	return dst
+}
+
+func cloneMCPServers(src []isolation.MCPServerSpec) []isolation.MCPServerSpec {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]isolation.MCPServerSpec, len(src))
+	for i, srv := range src {
+		out[i] = isolation.MCPServerSpec{
+			Name:    srv.Name,
+			Command: srv.Command,
+			Args:    append([]string(nil), srv.Args...),
+			Env:     cloneEnvMap(srv.Env),
+			EnvVars: append([]string(nil), srv.EnvVars...),
+		}
+	}
+	return out
 }
 
 func (r *parsedTurnRequest) execSpec(args []string) sandbox.ExecSpec {
@@ -424,6 +658,15 @@ func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if trimmed := strings.TrimSpace(v); trimmed != "" {
 			return trimmed
+		}
+	}
+	return ""
+}
+
+func firstNonEmptyRaw(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
 		}
 	}
 	return ""

@@ -11,6 +11,7 @@ import { SidebarApprovalInbox, SidebarPinnedThreads } from "./SidebarPinnedThrea
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { SidebarRemoteSection } from "./SidebarRemoteSection";
 import { SidebarSessionSection } from "./SidebarSessionSection";
+import { PluginSlotPanels } from "./workspace/MarketPluginPanelRenderer";
 import { Input, ScrollArea } from "./ui/primitives";
 
 function sidebarRowClass(isActive: boolean): string {
@@ -171,6 +172,7 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
   const { t } = useI18n();
   const { t: tNat } = useTranslation(["web", "native"]);
   const searchQuery = useSlice((s) => s.searchQuery);
+  const activeProjectId = useSlice((s) => s.activeProjectId);
   const reviewRailOpen = useSlice((s) => s.reviewRailOpen);
   const envFilter = useSlice((s) => s.sidebarEnvFilter);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -257,6 +259,7 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
             </>
           )}
           {envFilter !== "local" && <SidebarRemoteSection query={normalizedQuery} />}
+          <PluginSlotPanels slot="sidebar_tab" projectId={activeProjectId} />
         </div>
       </ScrollArea>
 

@@ -99,7 +99,7 @@ function createPathHandlers(
         ctx.showToast("Desktop app required to open folders in host");
         return;
       }
-      await fileMod.openInHost(intent.path);
+      await fileMod.openInHost(intent.path, intent.app);
     },
   };
 }

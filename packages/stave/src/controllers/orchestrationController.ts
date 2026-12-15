@@ -5,13 +5,15 @@ import {
   SessionQueueListResponseSchema,
   SessionQueueUpsertRequestSchema,
   SessionSchema,
+  SessionSearchRequestSchema,
+  SessionSearchResponseSchema,
   SessionSteerRequestSchema,
   SessionSteerResponseSchema,
   SessionTakeoverLocalRequestSchema,
   SetSessionPinnedRequestSchema,
   type SessionSummary,
 } from "@solir/protocol";
-import { mapSession } from "../clef/mappers";
+import { mapSession, mapSessionSearchHit } from "../clef/mappers";
 import { mapQueuedMessage, toPbQueueMutationKind } from "../clef/orchestrationMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import type { ChatHandlers } from "./chatController";
@@ -29,8 +31,10 @@ export type OrchestrationHandlers = Pick<
   | "session.setPinned"
   | "session.takeoverLocal"
   | "session.forkAtTurn"
+  | "session.search"
   | "orchestration.dagRefresh"
   | "orchestration.dagDispatch"
+  | "orchestration.gateCreate"
   | "orchestration.gateResolve"
   | "governance.refreshTrustLedger"
   | "governance.setTrustEntry"
@@ -209,6 +213,33 @@ async function handleSessionForkAtTurn(
   });
 }
 
+async function handleSessionSearch(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.search">
+): Promise<void> {
+  if (!intent.query) {
+    ctx.store.setState({ sessionSearchQuery: "", sessionSearchHits: [], sessionSearchBusy: false });
+    return;
+  }
+  ctx.store.setState({ sessionSearchQuery: intent.query, sessionSearchBusy: true });
+  try {
+    await runWithErrorToast(ctx, "Failed to search sessions", async () => {
+      const res = await ctx.clef.call({
+        op: ClefOp.SESSION_SEARCH,
+        reqSchema: SessionSearchRequestSchema,
+        reqInit: { query: intent.query, limit: intent.limit },
+        resSchema: SessionSearchResponseSchema,
+      });
+      if (ctx.store.getState().sessionSearchQuery !== intent.query) return;
+      ctx.store.setState({ sessionSearchHits: res.hits.map(mapSessionSearchHit) });
+    });
+  } finally {
+    if (ctx.store.getState().sessionSearchQuery === intent.query) {
+      ctx.store.setState({ sessionSearchBusy: false });
+    }
+  }
+}
+
 export function createOrchestrationHandlers(
   ctx: ControllerContext,
   chatHandlers: ChatHandlers
@@ -220,6 +251,7 @@ export function createOrchestrationHandlers(
     "session.setPinned": (intent) => handleSessionSetPinned(ctx, intent),
     "session.takeoverLocal": (intent) => handleSessionTakeoverLocal(ctx, intent),
     "session.forkAtTurn": (intent) => handleSessionForkAtTurn(ctx, intent),
+    "session.search": (intent) => handleSessionSearch(ctx, intent),
     ...createOrchestrationDagHandlers(ctx),
     ...createOrchestrationGovernanceHandlers(ctx),
     ...createOrchestrationReviewHandlers(ctx, chatHandlers),

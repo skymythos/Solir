@@ -58,17 +58,21 @@ var builtinModelCatalog = map[string]RuntimeModelCatalog{
 		},
 	},
 	"codex": {
-		DefaultModel:  "gpt-5.3-codex",
-		Models:        []string{"gpt-5.3-codex", "gpt-5.2-codex", "o4-mini"},
+		DefaultModel:  "auto",
+		Models:        []string{"auto", "gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "o4-mini"},
 		DefaultEffort: "high",
 		EffortLevels:  []string{"low", "medium", "high", "xhigh"},
 		ModelEffortLevels: map[string][]string{
+			"auto":          {"low", "medium", "high", "xhigh"},
+			"gpt-5.4":       {"low", "medium", "high", "xhigh"},
 			"gpt-5.3-codex": {"low", "medium", "high", "xhigh"},
 			"gpt-5.2-codex": {"low", "medium", "high", "xhigh"},
 			"o4-mini":       {"low", "medium", "high"},
 		},
 		DefaultContextWindow: 400_000,
 		ModelContextWindows: map[string]int64{
+			"auto":          400_000,
+			"gpt-5.4":       400_000,
 			"gpt-5.3-codex": 400_000,
 			"gpt-5.2-codex": 400_000,
 			"o4-mini":       200_000,

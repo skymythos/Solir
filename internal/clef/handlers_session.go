@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
+	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
@@ -37,19 +39,7 @@ const (
 )
 
 func (g *Gateway) registerAllHandlers() {
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP] = g.opBootstrap
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_CREATE] = g.opSessionCreate
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_DELETE] = g.opSessionDelete
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED] = g.opSessionPurgeArchived
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEND] = g.opSessionSend
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_FORK] = g.opSessionFork
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED] = g.opSessionSetArchived
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT] = g.opSessionUploadAttachment
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS] = g.opSessionLoadBlocks
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_MERGE] = g.opSessionMerge
-	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION] = g.opSessionA2uiAction
-
+	g.registerSessionHandlers()
 	g.registerSandboxAndToolHandlers()
 	g.registerWorkspaceHandlers()
 	g.registerWorktreeHandlers()
@@ -61,8 +51,31 @@ func (g *Gateway) registerAllHandlers() {
 	g.registerRemoteHandlers()
 }
 
-func (g *Gateway) opBootstrap(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
-	return g.buildBootstrap()
+func (g *Gateway) registerSessionHandlers() {
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP] = g.opBootstrap
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_CREATE] = g.opSessionCreate
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_DELETE] = g.opSessionDelete
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED] = g.opSessionPurgeArchived
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEND] = g.opSessionSend
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_COMPACT] = g.opSessionCompact
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEARCH] = g.opSessionSearch
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_FORK] = g.opSessionFork
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED] = g.opSessionSetArchived
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT] = g.opSessionUploadAttachment
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS] = g.opSessionLoadBlocks
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_MERGE] = g.opSessionMerge
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION] = g.opSessionA2uiAction
+	g.registerRevertHandlers()
+}
+
+func (g *Gateway) opBootstrap(_ context.Context, conn *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
+	resp, err := g.buildBootstrap()
+	if err != nil {
+		return nil, err
+	}
+	g.replayPersistedSubagentsToConn(conn)
+	return resp, nil
 }
 
 func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
@@ -289,7 +302,7 @@ func (g *Gateway) createSessionInternal(ctx context.Context, in *clefpb.CreateSe
 		BaseCommit:       baseCommit,
 		WorktreeMode:     worktreeMode,
 		AgentProfileId:   in.GetAgentProfileId(),
-		SandboxProfileId: fallbackStr(in.GetSandboxProfileId(), "default"),
+		SandboxProfileId: fallbackStr(in.GetSandboxProfileId(), g.activeSandboxProfileID()),
 		ParentSessionId:  parentID,
 		ToolId:           toolID,
 		Model:            strings.TrimSpace(in.GetModel()),
@@ -302,6 +315,11 @@ func (g *Gateway) createSessionInternal(ctx context.Context, in *clefpb.CreateSe
 	g.stateMu.Unlock()
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, id, sess)
+	g.dispatchHook(ctx, projectID, id, clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_START, toolID, map[string]any{
+		"title":        title,
+		"toolId":       toolID,
+		"worktreeMode": worktreeMode,
+	})
 	return sess, nil
 }
 
@@ -312,6 +330,7 @@ func (g *Gateway) opSessionDelete(ctx context.Context, _ *peerConn, req *clefpb.
 	}
 	sid := strings.TrimSpace(in.GetSessionId())
 	g.cfg.Loop.StopSession(sid)
+	g.revokeSessionRelayGrants(sid)
 	if g.adapters != nil {
 		g.adapters.DropSession(sid)
 	}
@@ -319,15 +338,23 @@ func (g *Gateway) opSessionDelete(ctx context.Context, _ *peerConn, req *clefpb.
 	removed := g.sessionsMeta[sid]
 	delete(g.sessionsMeta, sid)
 	g.stateMu.Unlock()
+	g.deleteSessionCheckpointsAndSubagents(sid)
+	var removedProjectID, removedToolID string
 	if removed != nil {
+		removedProjectID = removed.GetProjectId()
+		removedToolID = removed.GetToolId()
 		if removed.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
 			g.deleteRemoteSession(ctx, removed)
 		} else {
-			g.cleanupSessionWorktree(ctx, removed, g.ProjectDir(removed.GetProjectId()))
+			g.cleanupSessionWorktree(ctx, removed, g.ProjectDir(removedProjectID))
 		}
 	}
 	g.removeSessionStorage(sid)
 	g.savePersistedState()
+	g.dispatchHook(ctx, removedProjectID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_END, removedToolID, map[string]any{
+		"reason": "deleted",
+		"toolId": removedToolID,
+	})
 	return &clefpb.Session{Id: sid}, nil
 }
 
@@ -422,10 +449,18 @@ func (g *Gateway) opSessionPurgeArchived(ctx context.Context, _ *peerConn, req *
 		if g.cfg.Loop != nil {
 			g.cfg.Loop.StopSession(sess.GetId())
 		}
+		g.revokeSessionRelayGrants(sess.GetId())
+		g.deleteSessionCheckpointsAndSubagents(sess.GetId())
 		g.cleanupSessionWorktree(ctx, sess, g.ProjectDir(sess.GetProjectId()))
 	}
 	g.removeSessionsStorage(deletedIDs)
 	g.savePersistedState()
+	for _, sess := range removed {
+		g.dispatchHook(ctx, sess.GetProjectId(), sess.GetId(), clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_END, sess.GetToolId(), map[string]any{
+			"reason": "purged",
+			"toolId": sess.GetToolId(),
+		})
+	}
 	return &clefpb.PurgeArchivedSessionsResponse{DeletedSessionIds: deletedIDs}, nil
 }
 
@@ -473,8 +508,15 @@ func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.Rp
 		return nil, err
 	}
 	sid := in.GetSessionId()
+	sessSnap := g.sessionSnapshot(sid)
+	var projID, toolID string
+	if sessSnap != nil {
+		projID = sessSnap.GetProjectId()
+		toolID = sessSnap.GetToolId()
+	}
 	if sess, ok := g.isRemoteSession(sid); ok {
 		g.stopRemoteSession(ctx, sess)
+		g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, map[string]any{"source": "remote_stop"})
 		return &clefpb.TurnEvent{SessionId: sid}, nil
 	}
 	g.cfg.Loop.StopSession(sid)
@@ -483,7 +525,111 @@ func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.Rp
 			slog.Debug("adapter interrupt skipped", "sessionId", sid, "err", err)
 		}
 	}
+	g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, map[string]any{"source": "session_stop"})
 	return &clefpb.TurnEvent{SessionId: sid}, nil
+}
+
+func (g *Gateway) opSessionCompact(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.CompactSessionRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	sid := strings.TrimSpace(in.GetSessionId())
+	if sid == "" {
+		return nil, errors.New("session_id is required")
+	}
+	projID, toolID := g.resolveSessionProjectAndTool(sid)
+	if blocked, reason := g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_COMPACT, toolID, map[string]any{"toolId": toolID}); blocked {
+		return nil, hookBlockedError(reason)
+	}
+	if g.adapters != nil {
+		if err := g.adapters.CompactThread(ctx, sid); err == nil {
+			g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, toolID, map[string]any{"toolId": toolID, "source": "adapter"})
+			return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
+		}
+	}
+	g.emitGatewayCompactionNotice(sid)
+	g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, toolID, map[string]any{"toolId": toolID, "source": "gateway"})
+	return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
+}
+
+func (g *Gateway) resolveSessionProjectAndTool(sid string) (string, string) {
+	sess := g.sessionSnapshot(sid)
+	if sess == nil {
+		return "", ""
+	}
+	return sess.GetProjectId(), sess.GetToolId()
+}
+
+func (g *Gateway) emitGatewayCompactionNotice(sid string) {
+	blk := &clefpb.StreamBlock{
+		Id:        fmt.Sprintf("blk-compact-%d", time.Now().UTC().UnixNano()),
+		SessionId: sid,
+		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM,
+		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE,
+		Title:     "Context compacted",
+		Content:   "Earlier conversation context was compacted to preserve context window.",
+		Streaming: false,
+		Meta:      &clefpb.StreamBlockMeta{ToolKind: compactionToolKind},
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sid, blk)
+	if g.cfg.Sessions == nil {
+		return
+	}
+	if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
+		SessionID: sid,
+		Type:      "item.completed",
+		BlockID:   blk.GetId(),
+		BlockKind: sessionlog.BlockNotice,
+		Payload:   buildStreamBlockLogPayload(blk, ""),
+	}); err != nil {
+		slog.Debug("append compact notice failed", "sessionId", sid, "err", err)
+	}
+}
+
+func (g *Gateway) opSessionSearch(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.SessionSearchRequest
+	if len(req.GetPayload()) > 0 {
+		if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+			return nil, err
+		}
+	}
+	if g.cfg.Sessions == nil {
+		return &clefpb.SessionSearchResponse{}, nil
+	}
+	limit := int(in.GetLimit())
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	hits, err := g.cfg.Sessions.SearchSessionsWithSnippets(in.GetQuery(), limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*clefpb.SessionSearchHit, 0, len(hits))
+	for _, hit := range hits {
+		title := hit.Summary.Title
+		cli := hit.Summary.CLI
+		if sess := g.sessionSnapshot(hit.Summary.ID); sess != nil {
+			if strings.TrimSpace(sess.GetTitle()) != "" {
+				title = sess.GetTitle()
+			}
+			if strings.TrimSpace(sess.GetToolId()) != "" {
+				cli = sess.GetToolId()
+			}
+		}
+		out = append(out, &clefpb.SessionSearchHit{
+			SessionId:     hit.Summary.ID,
+			Title:         g.scrubber.ScrubString(title),
+			Cli:           cli,
+			Snippet:       g.scrubber.ScrubString(hit.Snippet),
+			UpdatedAtUnix: hit.Summary.UpdatedAt.UTC().Unix(),
+		})
+	}
+	return &clefpb.SessionSearchResponse{Hits: out}, nil
 }
 
 func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -524,6 +670,12 @@ func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.Rp
 	g.stateMu.Unlock()
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, forkID, fork)
+	g.dispatchHook(ctx, orig.GetProjectId(), forkID, clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_START, orig.GetToolId(), map[string]any{
+		"title":           forkTitle,
+		"toolId":          orig.GetToolId(),
+		"parentSessionId": orig.GetId(),
+		"forked":          true,
+	})
 	return fork, nil
 }
 
@@ -628,25 +780,19 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	if conn != nil {
 		g.deactivateReturnRouteOnLocalTakeover(sid)
 	}
+	g.maybeAutoNameSession(sid, prompt)
+	hookProjectID := resolveCodexTurnProjectID(g, sid, in.GetProjectId())
+	if blocked, reason := g.dispatchHook(ctx, hookProjectID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_USER_PROMPT_SUBMIT, toolID, map[string]any{
+		"prompt": prompt,
+		"toolId": toolID,
+		"model":  in.GetModel(),
+	}); blocked {
+		return nil, hookBlockedError(reason)
+	}
 	g.setSessionRunPreference(sid, toolID, in.GetModel(), in.GetEffort())
 	g.syncSessionRuntimeSelection(sid, toolID, in.GetModel(), in.GetEffort())
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
-
-	var userSeq int64
-	if g.cfg.Sessions != nil {
-		env, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID:      sid,
-			CLI:            toolID,
-			Type:           "chat.prompt",
-			BlockID:        "blk-u-" + runID,
-			BlockKind:      sessionlog.BlockText,
-			IdempotencyKey: in.GetIdempotencyKey(),
-			Payload:        map[string]string{"role": "user", "content": g.scrubber.ScrubString(prompt)},
-		})
-		if err == nil {
-			userSeq = env.Seq
-		}
-	}
+	userSeq := g.recordSessionSendPromptAndCheckpoint(ctx, sid, hookProjectID, runID, toolID, prompt, in.GetIdempotencyKey())
 
 	reqSnap := proto.Clone(&in).(*clefpb.SendPromptRequest)
 	effectivePrompt := g.resetWaveBudgetAndCoalesceWakeups(sid, prompt)
@@ -660,6 +806,76 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	}()
 
 	return &clefpb.SendPromptResponse{RunId: runID, UserEventSeq: userSeq}, nil
+}
+
+func (g *Gateway) recordSessionSendPromptAndCheckpoint(
+	ctx context.Context,
+	sid, projectID, runID, toolID, prompt, idempotencyKey string,
+) int64 {
+	treeSHA, workDir, hasGit := g.captureInitialTurnCheckpoint(ctx, sid, projectID, runID)
+	scrubbedPrompt := g.scrubber.ScrubString(prompt)
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	var userSeq int64
+	var duplicate bool
+
+	if g.cfg.Sessions != nil {
+		title := ""
+		if sess := g.sessionSnapshot(sid); sess != nil {
+			title = sess.GetTitle()
+		}
+		env, dup, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
+			SessionID:      sid,
+			Title:          title,
+			ProjectID:      projectID,
+			CLI:            toolID,
+			Type:           "chat.prompt",
+			BlockID:        "blk-u-" + runID,
+			BlockKind:      sessionlog.BlockText,
+			IdempotencyKey: idempotencyKey,
+			Payload: map[string]any{
+				"role":             "user",
+				"content":          scrubbedPrompt,
+				"turnId":           runID,
+				"checkpointId":     runID,
+				"hasGitCheckpoint": hasGit,
+			},
+		})
+		if err == nil {
+			userSeq = env.Seq
+			duplicate = dup
+		}
+	}
+	if duplicate {
+		return userSeq
+	}
+
+	g.recordSessionCheckpoint(persistedCheckpoint{
+		CheckpointID: runID,
+		SessionID:    sid,
+		UserEventSeq: userSeq,
+		TreeSHA:      treeSHA,
+		WorkDir:      workDir,
+		Prompt:       scrubbedPrompt,
+		CreatedAt:    nowStr,
+	})
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sid, &clefpb.StreamBlock{
+		Id:        "blk-u-" + runID,
+		SessionId: sid,
+		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER,
+		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT,
+		ToolId:    toolID,
+		Content:   scrubbedPrompt,
+		Streaming: false,
+		Meta: &clefpb.StreamBlockMeta{
+			TurnId:           runID,
+			CheckpointId:     runID,
+			EventSeq:         userSeq,
+			HasGitCheckpoint: hasGit,
+			IdempotencyKey:   idempotencyKey,
+		},
+		CreatedAt: nowStr,
+	})
+	return userSeq
 }
 
 func (g *Gateway) opSessionUploadAttachment(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -793,29 +1009,123 @@ func unwrapPersistedAssistantContent(role clefpb.StreamBlockRole, kind sessionlo
 	return content
 }
 
+func payloadString(payload map[string]any, key string) string {
+	val, _ := payload[key].(string)
+	return val
+}
+
+func payloadInt64(payload map[string]any, key string) int64 {
+	raw, ok := payload[key]
+	if !ok {
+		return 0
+	}
+	switch v := raw.(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	default:
+		return 0
+	}
+}
+
+func payloadInt32(payload map[string]any, key string) int32 {
+	v := payloadInt64(payload, key)
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if v < math.MinInt32 {
+		return math.MinInt32
+	}
+	return int32(v)
+}
+
+func payloadBool(payload map[string]any, key string) bool {
+	if b, ok := payload[key].(bool); ok {
+		return b
+	}
+	if s, ok := payload[key].(string); ok {
+		return strings.EqualFold(s, "true")
+	}
+	return false
+}
+
+func hasNonEmptyMeta(meta *clefpb.StreamBlockMeta) bool {
+	for _, flag := range []bool{
+		meta.GetDurationMs() > 0,
+		meta.GetAdded() > 0,
+		meta.GetDeleted() > 0,
+		meta.GetHasExitCode(),
+		meta.GetIsError(),
+		meta.GetEventSeq() > 0,
+		meta.GetHasGitCheckpoint(),
+	} {
+		if flag {
+			return true
+		}
+	}
+	for _, s := range []string{
+		meta.GetAttachmentUri(),
+		meta.GetFilePath(),
+		meta.GetSurfaceId(),
+		meta.GetCatalogId(),
+		meta.GetProtocolVersion(),
+		meta.GetTurnId(),
+		meta.GetPhase(),
+		meta.GetCommand(),
+		meta.GetCwd(),
+		meta.GetToolKind(),
+		meta.GetToolStatus(),
+		meta.GetModel(),
+		meta.GetCheckpointId(),
+		meta.GetIdempotencyKey(),
+	} {
+		if s != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any) *clefpb.StreamBlockMeta {
-	filePath, _ := payload["filePath"].(string)
-	surfaceID, _ := payload["surfaceId"].(string)
-	catalogID, _ := payload["catalogId"].(string)
-	protocolVersion, _ := payload["protocolVersion"].(string)
 	attachmentURI := ev.AttachmentURI
 	if attachmentURI == "" {
-		attachmentURI, _ = payload["attachmentUri"].(string)
+		attachmentURI = payloadString(payload, "attachmentUri")
 	}
-	isErrStr, _ := payload["isError"].(string)
-	isErrBool, _ := payload["isError"].(bool)
-	isError := isErrBool || strings.EqualFold(isErrStr, "true")
-	if attachmentURI == "" && filePath == "" && surfaceID == "" && catalogID == "" && protocolVersion == "" && !isError {
+	eventSeq := payloadInt64(payload, "eventSeq")
+	if eventSeq <= 0 {
+		eventSeq = ev.Seq
+	}
+	meta := &clefpb.StreamBlockMeta{
+		AttachmentUri:    attachmentURI,
+		FilePath:         payloadString(payload, "filePath"),
+		Command:          payloadString(payload, "command"),
+		Cwd:              payloadString(payload, "cwd"),
+		TurnId:           payloadString(payload, "turnId"),
+		Phase:            payloadString(payload, "phase"),
+		ToolKind:         payloadString(payload, "toolKind"),
+		ToolStatus:       payloadString(payload, "toolStatus"),
+		Model:            payloadString(payload, "model"),
+		DurationMs:       payloadInt64(payload, "durationMs"),
+		Added:            payloadInt32(payload, "added"),
+		Deleted:          payloadInt32(payload, "deleted"),
+		ExitCode:         payloadInt32(payload, "exitCode"),
+		HasExitCode:      payloadBool(payload, "hasExitCode"),
+		IsError:          payloadBool(payload, "isError"),
+		SurfaceId:        payloadString(payload, "surfaceId"),
+		CatalogId:        payloadString(payload, "catalogId"),
+		ProtocolVersion:  payloadString(payload, "protocolVersion"),
+		CheckpointId:     payloadString(payload, "checkpointId"),
+		EventSeq:         eventSeq,
+		HasGitCheckpoint: payloadBool(payload, "hasGitCheckpoint"),
+		IdempotencyKey:   ev.IdempotencyKey,
+	}
+	if !hasNonEmptyMeta(meta) {
 		return nil
 	}
-	return &clefpb.StreamBlockMeta{
-		AttachmentUri:   attachmentURI,
-		FilePath:        filePath,
-		IsError:         isError,
-		SurfaceId:       surfaceID,
-		CatalogId:       catalogID,
-		ProtocolVersion: protocolVersion,
-	}
+	return meta
 }
 
 func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) (*clefpb.StreamBlock, bool) {
@@ -929,6 +1239,8 @@ func (g *Gateway) executeAgentTurn(ctx context.Context, conn *peerConn, sessionI
 }
 
 func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest, skipApproval bool) error {
+	defer g.revokeSessionRelayGrants(sessionID)
+	turnStart := time.Now()
 	g.setSessionRunStatus(sessionID, "running")
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED, sessionID, &clefpb.TurnEvent{
 		SessionId: sessionID, RunId: runID,
@@ -938,19 +1250,101 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 		return err
 	}
 
+	projectID := resolveCodexTurnProjectID(g, sessionID, sendReq.GetProjectId())
+	if blocked, reason := g.dispatchHook(ctx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_MODEL_REQUEST, toolID, map[string]any{
+		"runId":  runID,
+		"toolId": toolID,
+		"model":  sendReq.GetModel(),
+		"prompt": prompt,
+	}); blocked {
+		g.failBlockedAgentTurn(sessionID, runID, reason, turnStart)
+		return hookBlockedError(reason)
+	}
+
 	blockID := "blk-a-" + runID
+	if !g.shouldUseStructuredAdapter(toolID) {
+		g.emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID)
+	}
+
+	g.refreshTurnGitCheckpoint(ctx, sessionID, projectID, runID, prompt)
+	parsedOut, streamedText, execErr := g.dispatchAgentTurnBackend(ctx, conn, sessionID, runID, blockID, toolID, prompt, sendReq)
+	scrubbed := g.scrubber.ScrubString(parsedOut.Text)
+	g.setSessionLastOutput(sessionID, scrubbed)
+	if !streamedText {
+		g.completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed)
+	}
+	errMsg, finalStatus := g.finalizeTurnOutcome(sessionID, execErr)
+	durationMs := max(time.Since(turnStart).Milliseconds(), 1)
+	g.setSessionRunStatus(sessionID, finalStatus)
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
+		SessionId:  sessionID,
+		RunId:      runID,
+		Error:      errMsg,
+		Usage:      parsedOut.Usage,
+		DurationMs: durationMs,
+		Status:     finalStatus,
+	})
+	g.dispatchTurnCompletionHooks(ctx, projectID, sessionID, runID, toolID, sendReq.GetModel(), finalStatus, errMsg, durationMs, execErr)
+	if execErr == nil {
+		g.drainNextQueuedMessage(conn, sessionID)
+	}
+	return execErr
+}
+
+func (g *Gateway) failBlockedAgentTurn(sessionID, runID, reason string, turnStart time.Time) {
+	g.setSessionRunStatus(sessionID, "failed")
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
+		SessionId:  sessionID,
+		RunId:      runID,
+		Error:      reason,
+		DurationMs: max(time.Since(turnStart).Milliseconds(), 1),
+		Status:     "failed",
+	})
+}
+
+func (g *Gateway) emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID string) {
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, sessionID, &clefpb.StreamBlock{
 		Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
 		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Streaming: true,
+		Meta:      &clefpb.StreamBlockMeta{TurnId: runID, Phase: defaultFinalAnswerPhase},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
+}
 
-	parsedOut, streamedText, execErr := g.dispatchAgentTurnBackend(ctx, conn, sessionID, runID, blockID, toolID, prompt, sendReq)
-	scrubbed := g.scrubber.ScrubString(parsedOut.Text)
+func (g *Gateway) finalizeTurnOutcome(sessionID string, execErr error) (string, string) {
+	if execErr != nil {
+		return execErr.Error(), "failed"
+	}
+	g.incrementSessionProfileCompletedCount(sessionID)
+	return "", "done"
+}
+
+func (g *Gateway) dispatchTurnCompletionHooks(
+	ctx context.Context,
+	projectID, sessionID, runID, toolID, model, finalStatus, errMsg string,
+	durationMs int64,
+	execErr error,
+) {
+	postCtx := context.WithoutCancel(ctx)
+	payload := map[string]any{
+		"runId":      runID,
+		"toolId":     toolID,
+		"model":      model,
+		"status":     finalStatus,
+		"error":      errMsg,
+		"durationMs": durationMs,
+	}
+	g.dispatchHook(postCtx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_MODEL_REQUEST, toolID, payload)
+	if errors.Is(execErr, context.Canceled) {
+		g.dispatchHook(postCtx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, payload)
+	}
+	g.dispatchHook(postCtx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_STOP, toolID, payload)
+}
+
+func (g *Gateway) completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed string) {
 	extracted := extractA2uiFromCLIOutput(scrubbed)
 	prose := extracted.Prose
-	g.setSessionLastOutput(sessionID, scrubbed)
-	if prose != "" && !streamedText {
+	if prose != "" {
 		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, sessionID, &clefpb.ItemDelta{
 			SessionId: sessionID, BlockId: blockID, Delta: prose,
 		})
@@ -958,12 +1352,19 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sessionID, &clefpb.StreamBlock{
 		Id: blockID, SessionId: sessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
 		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: toolID, Content: prose, Streaming: false,
+		Meta:      &clefpb.StreamBlockMeta{TurnId: runID, Phase: defaultFinalAnswerPhase},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	if g.cfg.Sessions != nil && (strings.TrimSpace(prose) != "" || len(extracted.Surfaces) == 0) {
 		if _, _, appendErr := g.cfg.Sessions.Append(sessionlog.AppendInput{
 			SessionID: sessionID, CLI: toolID, Type: "item.completed", BlockID: blockID,
-			BlockKind: sessionlog.BlockText, Payload: map[string]string{"content": prose, "cli": toolID},
+			BlockKind: sessionlog.BlockText,
+			Payload: map[string]string{
+				"content": prose,
+				"cli":     toolID,
+				"turnId":  runID,
+				"phase":   defaultFinalAnswerPhase,
+			},
 		}); appendErr != nil {
 			slog.Debug("append item.completed failed", "sessionId", sessionID, "err", appendErr)
 		}
@@ -971,22 +1372,6 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 	if len(extracted.Surfaces) > 0 {
 		g.emitA2uiSurfaceBlocks(sessionID, runID, toolID, extracted.Surfaces)
 	}
-	errMsg := ""
-	finalStatus := "done"
-	if execErr != nil {
-		errMsg = execErr.Error()
-		finalStatus = "failed"
-	} else {
-		g.incrementSessionProfileCompletedCount(sessionID)
-	}
-	g.setSessionRunStatus(sessionID, finalStatus)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
-		SessionId: sessionID, RunId: runID, Error: errMsg, Usage: parsedOut.Usage,
-	})
-	if execErr == nil {
-		g.drainNextQueuedMessage(conn, sessionID)
-	}
-	return execErr
 }
 
 func (g *Gateway) dispatchAgentTurnBackend(
@@ -999,8 +1384,8 @@ func (g *Gateway) dispatchAgentTurnBackend(
 		out, err := g.toolExecHook(ctx, sessionID, runID, toolID, prompt, sendReq)
 		return out, false, err
 	}
-	if g.shouldUseCodexStructuredAdapter(toolID) {
-		return g.runCodexStructuredTurn(ctx, conn, sessionID, runID, blockID, prompt, sendReq)
+	if g.shouldUseStructuredAdapter(toolID) {
+		return g.runStructuredTurn(ctx, conn, sessionID, runID, blockID, toolID, prompt, sendReq)
 	}
 	out, err := g.runSandboxedTool(ctx, sessionID, runID, toolID, prompt, sendReq)
 	return out, false, err
@@ -1066,6 +1451,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		}, nil
 	}
 	snap := g.cfg.Policy.Snapshot()
+	profileID := g.resolveSessionSandboxProfileID(sessionID, snap)
 	userPrompt := appendAttachmentsToPrompt(prompt, attachments)
 	if history := g.buildRecentSessionHistoryContext(sessionID, runID); history != "" {
 		userPrompt = history + "\n\n[Current User Request]\n" + userPrompt
@@ -1073,13 +1459,14 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	fullPrompt := prependNonClaudePromptContext(toolID, userPrompt, coordCfg.SystemPrompt, skillPrompt)
 	args := append(append([]string(nil), prep.CLIArgs...), buildToolPromptArgs(toolID, fullPrompt, sendReq.GetModel(), sendReq.GetEffort(), attachments)...)
 	envOverlay := buildToolEnvOverlay(prep.EnvOverlay, ep, g.RuntimeSecrets(), mountedEnv)
+	g.attachToolRelayEnv(sessionID, envOverlay)
 	if coordCfg.Token != "" {
 		envOverlay["SOLIR_COORDINATOR_TOKEN"] = coordCfg.Token
 	}
 	envUnset := g.applyMaasRunBinding(layout.Root, toolID, sendReq.GetModel(), envOverlay, &args)
 
 	workDir := g.resolveRunWorkDir(sessionID, sendReq.GetProjectId())
-	if authMsg, ok := g.ensureToolSandboxReady(ctx, sessionID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
+	if authMsg, ok := g.ensureToolSandboxReady(ctx, sessionID, profileID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
 		return parsedCLIOutput{Text: authMsg}, fmt.Errorf("%s sandbox authentication required", toolID)
 	}
 	execGrants := g.grantsWithExplicitBinaryDir(
@@ -1092,7 +1479,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	}
 	prepared, err := g.cfg.Driver.Prepare(ctx, sandbox.ExecSpec{
 		SessionID:         sessionID,
-		ProfileID:         snap.ActiveProfileID,
+		ProfileID:         profileID,
 		WorkDir:           workDir,
 		ReadOnlyWorkDir:   coordCfg.IsMainChat,
 		Binary:            binPath,
@@ -1114,7 +1501,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	defer prepared.Cleanup()
 	out, runErr := prepared.Cmd.CombinedOutput()
 	if runErr != nil {
-		return formatSandboxedToolError(toolID, sendReq.GetModel(), layout.ProfileHome(snap.ActiveProfileID), out, runErr), runErr
+		return formatSandboxedToolError(toolID, sendReq.GetModel(), layout.ProfileHome(profileID), out, runErr), runErr
 	}
 	return parseCLIOutputAndUsage(toolID, sendReq.GetModel(), string(out)), nil
 }
@@ -1157,7 +1544,7 @@ func (g *Gateway) checkMaasCredentialReady(toolID string) (string, bool) {
 
 func (g *Gateway) ensureToolSandboxReady(
 	ctx context.Context,
-	sessionID, toolID, binPath, workDir string,
+	sessionID, profileID, toolID, binPath, workDir string,
 	envOverlay map[string]string,
 	layout *sandbox.SandboxLayout,
 	snap sandbox.PersistedPolicy,
@@ -1168,7 +1555,7 @@ func (g *Gateway) ensureToolSandboxReady(
 	if !strings.EqualFold(toolID, "agy") {
 		return "", true
 	}
-	return g.checkAgySandboxAuth(ctx, sessionID, binPath, workDir, envOverlay, layout, snap)
+	return g.checkAgySandboxAuth(ctx, sessionID, profileID, binPath, workDir, envOverlay, layout, snap)
 }
 
 func formatSandboxedToolError(toolID, model, profileHome string, out []byte, runErr error) parsedCLIOutput {
@@ -1248,7 +1635,7 @@ func appendAttachmentReadGrants(base []sandbox.PathGrant, attachments []string, 
 
 func (g *Gateway) checkAgySandboxAuth(
 	ctx context.Context,
-	sessionID, binPath, workDir string,
+	sessionID, profileID, binPath, workDir string,
 	envOverlay map[string]string,
 	layout *sandbox.SandboxLayout,
 	snap sandbox.PersistedPolicy,
@@ -1256,7 +1643,8 @@ func (g *Gateway) checkAgySandboxAuth(
 	if strings.TrimSpace(envOverlay["GEMINI_API_KEY"]) != "" {
 		return "", true
 	}
-	profileHome := layout.ProfileHome(snap.ActiveProfileID)
+	activeProfile := fallbackStr(profileID, snap.ActiveProfileID)
+	profileHome := layout.ProfileHome(activeProfile)
 	markerPath := agyAuthMarkerPath(profileHome)
 	if _, err := os.Stat(markerPath); err == nil {
 		return "", true
@@ -1265,7 +1653,7 @@ func (g *Gateway) checkAgySandboxAuth(
 	defer cancel()
 	prepared, err := g.cfg.Driver.Prepare(checkCtx, sandbox.ExecSpec{
 		SessionID: sessionID,
-		ProfileID: snap.ActiveProfileID,
+		ProfileID: activeProfile,
 		WorkDir:   workDir,
 		Binary:    binPath,
 		Args:      []string{"login", "--status"},
@@ -1613,6 +2001,13 @@ func (g *Gateway) prepareComputerUseForRun() (computeruse.Endpoint, map[string]a
 	return ep, map[string]any{"cua-driver": cuaCfg}
 }
 
+func isNonEnvSecretKey(k string) bool {
+	return strings.HasPrefix(k, MaasSecretKeyPrefix) ||
+		strings.HasPrefix(k, RelaySecretKeyPrefix) ||
+		strings.HasPrefix(k, RelayTargetURLKeyPrefix) ||
+		strings.HasPrefix(k, connector.SecretKeyPrefix)
+}
+
 func buildToolEnvOverlay(
 	prepEnv map[string]string,
 	ep computeruse.Endpoint,
@@ -1628,13 +2023,106 @@ func buildToolEnvOverlay(
 		}
 	}
 	for k, v := range secrets {
-		if strings.HasPrefix(k, MaasSecretKeyPrefix) {
+		if isNonEnvSecretKey(k) {
 			continue
 		}
 		envOverlay[k] = v
 	}
 	maps.Copy(envOverlay, mountedEnv)
 	return envOverlay
+}
+
+func (g *Gateway) revokeSessionRelayGrants(sid string) {
+	if g.relay == nil || strings.TrimSpace(sid) == "" {
+		return
+	}
+	revoked := g.relay.RevokeSession(sid)
+	if revoked > 0 {
+		slog.Info("revoked session tool relay grants", "sessionId", sid, "count", revoked)
+		g.refreshScrubberSecrets()
+	}
+}
+
+func parseRelayConfiguredSecret(key string, secrets map[string]string) (alias, targetURL, headerName string, ok bool) {
+	if !strings.HasPrefix(key, RelaySecretKeyPrefix) {
+		return "", "", "", false
+	}
+	raw := strings.TrimSpace(strings.TrimPrefix(key, RelaySecretKeyPrefix))
+	if raw == "" {
+		return "", "", "", false
+	}
+	parts := strings.Split(raw, "|")
+	alias = strings.TrimSpace(parts[0])
+	if alias == "" {
+		return "", "", "", false
+	}
+	if len(parts) >= 2 {
+		targetURL = strings.TrimSpace(parts[1])
+	}
+	if len(parts) >= 3 {
+		headerName = strings.TrimSpace(parts[2])
+	}
+	if targetURL == "" {
+		targetURL = strings.TrimSpace(secrets[RelayTargetURLKeyPrefix+alias])
+	}
+	if targetURL == "" {
+		return "", "", "", false
+	}
+	return alias, targetURL, headerName, true
+}
+
+func sanitizeRelayEnvAlias(alias string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(strings.TrimSpace(alias)) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteByte('_')
+	}
+	return strings.Trim(b.String(), "_")
+}
+
+func (g *Gateway) attachToolRelayEnv(sessionID string, envOverlay map[string]string) {
+	if g.relay == nil || envOverlay == nil || strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	secrets := g.RuntimeSecrets()
+	keys := make([]string, 0, len(secrets))
+	for k := range secrets {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	issued := false
+	for _, k := range keys {
+		alias, targetURL, headerName, ok := parseRelayConfiguredSecret(k, secrets)
+		if !ok {
+			continue
+		}
+		lease, err := g.relay.IssueGrant(sandbox.RelayGrantSpec{
+			SessionID:         sessionID,
+			TargetBaseURL:     targetURL,
+			SecretHeaderName:  headerName,
+			SecretValuePrefix: "Bearer ",
+			SecretKeyRef:      k,
+		})
+		if err != nil {
+			slog.Debug("tool relay grant skipped", "sessionId", sessionID, "secretRef", k, "err", err)
+			continue
+		}
+		if envAlias := sanitizeRelayEnvAlias(alias); envAlias != "" {
+			envOverlay["SOLIR_TOOL_RELAY_GRANT_"+envAlias] = lease.GrantID
+			envOverlay["SOLIR_TOOL_RELAY_LEASE_"+envAlias] = lease.LeaseSecret
+		}
+		issued = true
+	}
+	if issued {
+		g.refreshScrubberSecrets()
+	}
+	if issued || g.relay.HasSessionGrants(sessionID) {
+		envOverlay["SOLIR_TOOL_RELAY_URL"] = g.relay.Endpoint()
+	}
 }
 
 func appendAttachmentsToPrompt(prompt string, attachments []string) string {

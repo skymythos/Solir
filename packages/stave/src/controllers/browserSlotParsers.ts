@@ -8,6 +8,7 @@ import type {
 export interface BrowserSlotBridge {
   invoke(request: Record<string, unknown>): Promise<unknown>;
   onEvent(cb: (event: Record<string, unknown>) => void): () => void;
+  toggleDevTools?(tabId: string): Promise<unknown> | void;
 }
 
 interface ElectronWindowWithBrowser {

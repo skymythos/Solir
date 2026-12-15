@@ -16,8 +16,15 @@ import {
   mapHookTestResult,
 } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { createExtensibilityPluginHandlers } from "./extensibilityPluginHelpers";
-import { runWithExtensibilityLoading } from "./extensibilityShared";
+import { createExtensibilityImUpdaterHandlers } from "./extensibilityImHelpers";
+import {
+  createExtensibilityPluginHandlers,
+  runWithExtensibilityLoading,
+} from "./extensibilityPluginHelpers";
+import {
+  handleSessionImportApply,
+  handleSessionImportPreview,
+} from "./extensibilitySessionImportHelpers";
 import type { ControllerContext } from "./types";
 
 export type ExtensibilityHandlers = Pick<
@@ -35,8 +42,17 @@ export type ExtensibilityHandlers = Pick<
   | "plugins.testConnection"
   | "plugins.reconnect"
   | "plugins.action"
+  | "plugins.runAction"
   | "configImport.preview"
   | "configImport.apply"
+  | "sessionImport.preview"
+  | "sessionImport.apply"
+  | "im.channelsList"
+  | "im.channelUpsert"
+  | "im.channelToggle"
+  | "im.channelDelete"
+  | "updater.check"
+  | "updater.stage"
 >;
 
 function mergeRunHistory(
@@ -165,6 +181,9 @@ export function createExtensibilityHandlers(ctx: ControllerContext): Extensibili
     "hooks.reload": (intent) => handleHooksReload(ctx, intent),
     "hooks.test": (intent) => handleHooksTest(ctx, intent),
     "automation.refreshHistory": (intent) => handleAutomationRefreshHistory(ctx, intent),
+    "sessionImport.preview": (intent) => handleSessionImportPreview(ctx, intent),
+    "sessionImport.apply": (intent) => handleSessionImportApply(ctx, intent),
     ...createExtensibilityPluginHandlers(ctx),
+    ...createExtensibilityImUpdaterHandlers(ctx),
   };
 }

@@ -48,29 +48,34 @@ type claudeJSONError struct {
 }
 
 type claudeJSONResult struct {
-	Type       string           `json:"type"`
-	Result     string           `json:"result"`
-	Response   string           `json:"response"`
-	IsError    bool             `json:"is_error"`
-	APIError   string           `json:"api_error"`
-	Error      *claudeJSONError `json:"error"`
-	Usage      *claudeJSONUsage `json:"usage"`
-	ModelUsage map[string]struct {
-		InputTokens              int64 `json:"inputTokens"`
-		CacheReadInputTokens     int64 `json:"cacheReadInputTokens"`
-		CacheCreationInputTokens int64 `json:"cacheCreationInputTokens"`
-		OutputTokens             int64 `json:"outputTokens"`
-		ContextWindow            int64 `json:"contextWindow"`
+	Type         string           `json:"type"`
+	Result       string           `json:"result"`
+	Response     string           `json:"response"`
+	IsError      bool             `json:"is_error"`
+	APIError     string           `json:"api_error"`
+	Error        *claudeJSONError `json:"error"`
+	TotalCostUSD float64          `json:"total_cost_usd"`
+	CostUSD      float64          `json:"cost_usd"`
+	Usage        *claudeJSONUsage `json:"usage"`
+	ModelUsage   map[string]struct {
+		InputTokens              int64   `json:"inputTokens"`
+		CacheReadInputTokens     int64   `json:"cacheReadInputTokens"`
+		CacheCreationInputTokens int64   `json:"cacheCreationInputTokens"`
+		OutputTokens             int64   `json:"outputTokens"`
+		ContextWindow            int64   `json:"contextWindow"`
+		CostUSD                  float64 `json:"costUSD"`
 	} `json:"modelUsage"`
 }
 
 type claudeJSONUsage struct {
-	InputTokens              int64 `json:"input_tokens"`
-	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
-	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
-	CacheReadTokens          int64 `json:"cache_read_tokens"`
-	OutputTokens             int64 `json:"output_tokens"`
-	TotalTokens              int64 `json:"total_tokens"`
+	InputTokens              int64   `json:"input_tokens"`
+	CacheReadInputTokens     int64   `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int64   `json:"cache_creation_input_tokens"`
+	CacheReadTokens          int64   `json:"cache_read_tokens"`
+	CacheWriteTokens         int64   `json:"cache_write_tokens"`
+	OutputTokens             int64   `json:"output_tokens"`
+	TotalTokens              int64   `json:"total_tokens"`
+	CostUSD                  float64 `json:"cost_usd"`
 }
 
 func hasClaudeJSONPayload(item claudeJSONResult) bool {
@@ -129,7 +134,35 @@ func resolveTotalTokens(explicitTotal, inTok, cachedTok, outTok int64) int64 {
 	return inTok + cachedTok + outTok
 }
 
-func mergeClaudeModelUsage(res claudeJSONResult, cli, model string, inTok, cachedTok, outTok, explicitTotal int64) *clefpb.ContextUsage {
+type claudeUsageTotals struct {
+	inTok         int64
+	cachedTok     int64
+	cacheWriteTok int64
+	outTok        int64
+	explicitTotal int64
+	costUSD       float64
+}
+
+func resolveClaudeCostUSD(res claudeJSONResult) float64 {
+	if res.TotalCostUSD > 0 {
+		return res.TotalCostUSD
+	}
+	if res.CostUSD > 0 {
+		return res.CostUSD
+	}
+	if res.Usage != nil && res.Usage.CostUSD > 0 {
+		return res.Usage.CostUSD
+	}
+	var sum float64
+	for _, mu := range res.ModelUsage {
+		if mu.CostUSD > 0 {
+			sum += mu.CostUSD
+		}
+	}
+	return sum
+}
+
+func mergeClaudeModelUsage(res claudeJSONResult, cli, model string, totals claudeUsageTotals) *clefpb.ContextUsage {
 	var ctxWin int64
 	resolvedModel := strings.TrimSpace(model)
 	for mName, mu := range res.ModelUsage {
@@ -139,13 +172,17 @@ func mergeClaudeModelUsage(res claudeJSONResult, cli, model string, inTok, cache
 		if mu.ContextWindow > 0 && (ctxWin == 0 || mName == resolvedModel) {
 			ctxWin = mu.ContextWindow
 		}
-		if inTok == 0 && outTok == 0 {
-			inTok = mu.InputTokens
-			cachedTok = mu.CacheReadInputTokens + mu.CacheCreationInputTokens
-			outTok = mu.OutputTokens
+		if totals.inTok == 0 && totals.outTok == 0 {
+			totals.inTok = mu.InputTokens
+			totals.cachedTok = mu.CacheReadInputTokens + mu.CacheCreationInputTokens
+			totals.cacheWriteTok = mu.CacheCreationInputTokens
+			totals.outTok = mu.OutputTokens
+		}
+		if totals.cacheWriteTok == 0 && mu.CacheCreationInputTokens > 0 {
+			totals.cacheWriteTok = mu.CacheCreationInputTokens
 		}
 	}
-	total := resolveTotalTokens(explicitTotal, inTok, cachedTok, outTok)
+	total := resolveTotalTokens(totals.explicitTotal, totals.inTok, totals.cachedTok, totals.outTok)
 	if total <= 0 {
 		return nil
 	}
@@ -153,29 +190,32 @@ func mergeClaudeModelUsage(res claudeJSONResult, cli, model string, inTok, cache
 		ctxWin = tools.ContextWindowForModel(cli, resolvedModel)
 	}
 	return &clefpb.ContextUsage{
-		InputTokens:   inTok,
-		CachedTokens:  cachedTok,
-		OutputTokens:  outTok,
-		TotalTokens:   total,
-		ContextWindow: ctxWin,
-		Model:         resolvedModel,
-		Cli:           cli,
-		Source:        "reported",
+		InputTokens:      totals.inTok,
+		CachedTokens:     totals.cachedTok,
+		CacheWriteTokens: totals.cacheWriteTok,
+		OutputTokens:     totals.outTok,
+		TotalTokens:      total,
+		ContextWindow:    ctxWin,
+		Model:            resolvedModel,
+		Cli:              cli,
+		Source:           "reported",
+		CostUsd:          totals.costUSD,
 	}
 }
 
 func buildClaudeParsedResult(cli, model string, res claudeJSONResult, fallbackText string) parsedCLIOutput {
 	text := resolveClaudeText(res, fallbackText)
-	var inTok, cachedTok, outTok, explicitTotal int64
+	totals := claudeUsageTotals{costUSD: resolveClaudeCostUSD(res)}
 	if res.Usage != nil {
-		inTok = res.Usage.InputTokens
-		cachedTok = res.Usage.CacheReadInputTokens + res.Usage.CacheCreationInputTokens + res.Usage.CacheReadTokens
-		outTok = res.Usage.OutputTokens
-		explicitTotal = res.Usage.TotalTokens
+		totals.inTok = res.Usage.InputTokens
+		totals.cachedTok = res.Usage.CacheReadInputTokens + res.Usage.CacheCreationInputTokens + res.Usage.CacheReadTokens
+		totals.cacheWriteTok = res.Usage.CacheCreationInputTokens + res.Usage.CacheWriteTokens
+		totals.outTok = res.Usage.OutputTokens
+		totals.explicitTotal = res.Usage.TotalTokens
 	}
 	return parsedCLIOutput{
 		Text:  text,
-		Usage: mergeClaudeModelUsage(res, cli, model, inTok, cachedTok, outTok, explicitTotal),
+		Usage: mergeClaudeModelUsage(res, cli, model, totals),
 	}
 }
 
@@ -186,9 +226,11 @@ type codexEventLine struct {
 		Text string `json:"text"`
 	} `json:"item"`
 	Usage *struct {
-		InputTokens       int64 `json:"input_tokens"`
-		CachedInputTokens int64 `json:"cached_input_tokens"`
-		OutputTokens      int64 `json:"output_tokens"`
+		InputTokens       int64   `json:"input_tokens"`
+		CachedInputTokens int64   `json:"cached_input_tokens"`
+		CacheWriteTokens  int64   `json:"cache_write_tokens"`
+		OutputTokens      int64   `json:"output_tokens"`
+		CostUSD           float64 `json:"cost_usd"`
 	} `json:"usage"`
 }
 
@@ -201,14 +243,16 @@ func buildCodexTurnUsage(cli, model string, ev codexEventLine) *clefpb.ContextUs
 		return nil
 	}
 	return &clefpb.ContextUsage{
-		InputTokens:   ev.Usage.InputTokens,
-		CachedTokens:  ev.Usage.CachedInputTokens,
-		OutputTokens:  ev.Usage.OutputTokens,
-		TotalTokens:   total,
-		ContextWindow: tools.ContextWindowForModel(cli, model),
-		Model:         strings.TrimSpace(model),
-		Cli:           cli,
-		Source:        "reported",
+		InputTokens:      ev.Usage.InputTokens,
+		CachedTokens:     ev.Usage.CachedInputTokens,
+		CacheWriteTokens: ev.Usage.CacheWriteTokens,
+		OutputTokens:     ev.Usage.OutputTokens,
+		TotalTokens:      total,
+		ContextWindow:    tools.ContextWindowForModel(cli, model),
+		Model:            strings.TrimSpace(model),
+		Cli:              cli,
+		Source:           "reported",
+		CostUsd:          ev.Usage.CostUSD,
 	}
 }
 
@@ -242,17 +286,60 @@ func parseCodexNDJSON(cli, model, trimmed string) (parsedCLIOutput, bool) {
 }
 
 type geminiJSONResult struct {
-	Response string `json:"response"`
+	Response string  `json:"response"`
+	CostUSD  float64 `json:"cost_usd"`
 	Stats    *struct {
 		Models map[string]struct {
 			Tokens *struct {
-				Prompt     int64 `json:"prompt"`
-				Cached     int64 `json:"cached"`
-				Candidates int64 `json:"candidates"`
-				Total      int64 `json:"total"`
+				Prompt     int64   `json:"prompt"`
+				Cached     int64   `json:"cached"`
+				CacheWrite int64   `json:"cache_write"`
+				Candidates int64   `json:"candidates"`
+				Total      int64   `json:"total"`
+				CostUSD    float64 `json:"cost_usd"`
 			} `json:"tokens"`
 		} `json:"models"`
 	} `json:"stats"`
+}
+
+type geminiUsageTotals struct {
+	inTok         int64
+	cachedTok     int64
+	cacheWriteTok int64
+	outTok        int64
+	total         int64
+	costUSD       float64
+	resolvedModel string
+}
+
+func aggregateGeminiUsage(res geminiJSONResult, model string) geminiUsageTotals {
+	totals := geminiUsageTotals{
+		costUSD:       res.CostUSD,
+		resolvedModel: strings.TrimSpace(model),
+	}
+	if res.Stats == nil {
+		return totals
+	}
+	for mName, mStats := range res.Stats.Models {
+		if mStats.Tokens == nil {
+			continue
+		}
+		if totals.resolvedModel == "" {
+			totals.resolvedModel = mName
+		}
+		totals.inTok += mStats.Tokens.Prompt
+		totals.cachedTok += mStats.Tokens.Cached
+		totals.cacheWriteTok += mStats.Tokens.CacheWrite
+		totals.outTok += mStats.Tokens.Candidates
+		totals.total += mStats.Tokens.Total
+		if res.CostUSD == 0 && mStats.Tokens.CostUSD > 0 {
+			totals.costUSD += mStats.Tokens.CostUSD
+		}
+	}
+	if totals.total <= 0 {
+		totals.total = totals.inTok + totals.outTok
+	}
+	return totals
 }
 
 func parseGeminiJSON(cli, model, trimmed string) (parsedCLIOutput, bool) {
@@ -267,39 +354,23 @@ func parseGeminiJSON(cli, model, trimmed string) (parsedCLIOutput, bool) {
 	if text == "" {
 		text = trimmed
 	}
-	var inTok, cachedTok, outTok, total int64
-	resolvedModel := strings.TrimSpace(model)
-	if res.Stats != nil {
-		for mName, mStats := range res.Stats.Models {
-			if mStats.Tokens == nil {
-				continue
-			}
-			if resolvedModel == "" {
-				resolvedModel = mName
-			}
-			inTok += mStats.Tokens.Prompt
-			cachedTok += mStats.Tokens.Cached
-			outTok += mStats.Tokens.Candidates
-			total += mStats.Tokens.Total
-		}
-	}
-	if total <= 0 {
-		total = inTok + outTok
-	}
-	if total <= 0 {
+	totals := aggregateGeminiUsage(res, model)
+	if totals.total <= 0 {
 		return parsedCLIOutput{Text: text}, true
 	}
 	return parsedCLIOutput{
 		Text: text,
 		Usage: &clefpb.ContextUsage{
-			InputTokens:   inTok,
-			CachedTokens:  cachedTok,
-			OutputTokens:  outTok,
-			TotalTokens:   total,
-			ContextWindow: tools.ContextWindowForModel(cli, resolvedModel),
-			Model:         resolvedModel,
-			Cli:           cli,
-			Source:        "reported",
+			InputTokens:      totals.inTok,
+			CachedTokens:     totals.cachedTok,
+			CacheWriteTokens: totals.cacheWriteTok,
+			OutputTokens:     totals.outTok,
+			TotalTokens:      totals.total,
+			ContextWindow:    tools.ContextWindowForModel(cli, totals.resolvedModel),
+			Model:            totals.resolvedModel,
+			Cli:              cli,
+			Source:           "reported",
+			CostUsd:          totals.costUSD,
 		},
 	}, true
 }

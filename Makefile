@@ -6,7 +6,7 @@ FUZZ_TIME ?= 30s
 TLA2TOOLS_JAR ?= $(firstword $(wildcard $(HOME)/.local/share/mise/installs/http-tla2tools/*/tla2tools.jar $(HOME)/.local/share/tla/tla2tools.jar /opt/homebrew/share/tla2tools/tla2tools.jar /usr/local/share/tla2tools/tla2tools.jar))
 LEAN_BIN ?= $(firstword $(wildcard $(shell command -v lean 2>/dev/null) $(HOME)/.elan/bin/lean $(HOME)/.local/share/mise/shims/lean /opt/homebrew/bin/lean /usr/local/bin/lean))
 
-.PHONY: build build-solir test race vet run-tui run-solird build-macos run-macos run-macos-native run-tauri test-swift test-rust check-stave check-go-guard check-go fix check-fast check-gate check-deep check-formal check-fuzz test-all clean
+.PHONY: build build-solir build-rust-sidecars test race vet run-tui run-solird build-macos run-macos run-macos-native package-dmg run-tauri test-swift test-rust check-stave check-go-guard check-go fix check-fast check-gate check-deep check-formal check-fuzz test-all clean
 
 build:
 	@mkdir -p bin
@@ -15,6 +15,12 @@ build:
 	go build -o $(SLR_BINARY) ./cmd/slr
 
 build-solir: build
+
+build-rust-sidecars:
+	@mkdir -p bin
+	cargo build --release --bin solir-terminal-host --bin solir-pqc-updater
+	cp target/release/solir-terminal-host bin/solir-terminal-host
+	cp target/release/solir-pqc-updater bin/solir-pqc-updater
 
 test:
 	go test -v ./...
@@ -129,6 +135,10 @@ run-macos: build-macos
 	open dist/Solir.app
 
 run-macos-native: run-macos
+
+package-dmg:
+	@chmod +x scripts/build-solir-electron-app.sh scripts/package-solir-dmg.sh
+	./scripts/package-solir-dmg.sh
 
 run-tauri: build
 	SOLIRD_BIN=$(CURDIR)/bin/solird cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml

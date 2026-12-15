@@ -644,6 +644,22 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     expect(mockBrowser.requests).toContainEqual({ op: "setModalVisible", visible: false });
     expect(graph.getState().toastMessage).toContain("Imported 7 cookies");
 
+    await graph.dispatcher.dispatch({ kind: "browser.toggleDevTools" });
+    expect(mockBrowser.requests).toContainEqual({ op: "toggleDevTools", tabId: "btab-1" });
+
+    await graph.dispatcher.dispatch({
+      kind: "browser.openTab",
+      url: "https://preview.example.com",
+      mode: "sandbox_preview",
+    });
+    const devToolsCountBeforePreview = mockBrowser.requests.filter(
+      (r) => r.op === "toggleDevTools"
+    ).length;
+    await graph.dispatcher.dispatch({ kind: "browser.toggleDevTools" });
+    expect(mockBrowser.requests.filter((r) => r.op === "toggleDevTools")).toHaveLength(
+      devToolsCountBeforePreview
+    );
+
     graph.dispose();
   });
 });

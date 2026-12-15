@@ -226,9 +226,13 @@ export function createHostNativeModules(): NativeModules {
             .catch(() => null);
           return parseOptionalStringField(raw, "path");
         },
-        async openInHost(path: string) {
+        async openInHost(path: string, app?: string) {
+          const args: Record<string, unknown> = { path };
+          if (app !== undefined) {
+            args.app = app;
+          }
           await tauri
-            .invoke("stave_native_invoke", { method: "file.openInHost", args: { path } })
+            .invoke("stave_native_invoke", { method: "file.openInHost", args })
             .catch(() => null);
         },
       },

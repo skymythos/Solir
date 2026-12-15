@@ -1,6 +1,14 @@
-import type { ConfigImportSourceName } from "@solir/protocol";
+import type { ConfigImportSourceName, ImProviderName } from "@solir/protocol";
 import type { JsonObject } from "../types/json";
+import type {
+  ExtensibilityRuntimeAppIntent,
+  ExtensibilityRuntimeParsedOverrides,
+} from "./extensibilityRuntimeTypes";
 import type { NonEmptyTrimmedString } from "./parsePrimitives";
+
+export function imChannelSecretKey(channelId: string): string {
+  return `im:${channelId}:secret`;
+}
 
 export type ExtensibilityAppIntent =
   | ({
@@ -53,24 +61,13 @@ export type ExtensibilityAppIntent =
       readonly kind: "plugins.remove";
       readonly pluginId: string;
     } & JsonObject)
+  | ExtensibilityRuntimeAppIntent
   | ({
-      readonly kind: "plugins.configure";
-      readonly pluginId: string;
-      readonly configValues: Readonly<Record<string, string>>;
-    } & JsonObject)
-  | ({
-      readonly kind: "plugins.testConnection";
-      readonly pluginId: string;
-    } & JsonObject)
-  | ({
-      readonly kind: "plugins.reconnect";
-      readonly pluginId: string;
-    } & JsonObject)
-  | ({
-      readonly kind: "plugins.action";
+      readonly kind: "plugins.runAction";
       readonly pluginId: string;
       readonly panelId: string;
       readonly action: string;
+      readonly projectId?: string;
       readonly payloadJson?: string;
     } & JsonObject)
   | ({
@@ -81,9 +78,55 @@ export type ExtensibilityAppIntent =
       readonly kind: "configImport.apply";
       readonly candidateIds: readonly string[];
       readonly targetProjectId?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "sessionImport.preview";
+      readonly sources?: readonly string[];
+    } & JsonObject)
+  | ({
+      readonly kind: "sessionImport.apply";
+      readonly candidateIds: readonly string[];
+      readonly targetProjectId?: string;
+    } & JsonObject)
+  | ({ readonly kind: "im.channelsList" } & JsonObject)
+  | ({
+      readonly kind: "im.channelUpsert";
+      readonly id?: string;
+      readonly provider: ImProviderName;
+      readonly displayName: string;
+      readonly appId: string;
+      readonly defaultChatId?: string;
+      readonly defaultProjectId?: string;
+      readonly locale?: string;
+      readonly enabled?: boolean;
+      readonly allowNonRedlineApproval?: boolean;
+      readonly credentialKeyRef?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "im.channelToggle";
+      readonly id: string;
+      readonly enabled: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "im.channelDelete";
+      readonly id: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "updater.check";
+      readonly manifestJson?: string;
+      readonly channel?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "updater.stage";
+      readonly manifestJson: string;
+      readonly bundlePath: string;
+      readonly ed25519SigHex?: string;
+      readonly mlDsa87SigHex?: string;
+      readonly ed25519PubHex?: string;
+      readonly mlDsa87PubHex?: string;
     } & JsonObject);
 
-export type ExtensibilityParsedOverrides = {
+export type ExtensibilityParsedOverrides = ExtensibilityRuntimeParsedOverrides & {
   readonly "hooks.refresh": {
     readonly kind: "hooks.refresh";
     readonly projectId?: NonEmptyTrimmedString;
@@ -133,24 +176,12 @@ export type ExtensibilityParsedOverrides = {
     readonly kind: "plugins.remove";
     readonly pluginId: NonEmptyTrimmedString;
   };
-  readonly "plugins.configure": {
-    readonly kind: "plugins.configure";
-    readonly pluginId: NonEmptyTrimmedString;
-    readonly configValues: Readonly<Record<string, string>>;
-  };
-  readonly "plugins.testConnection": {
-    readonly kind: "plugins.testConnection";
-    readonly pluginId: NonEmptyTrimmedString;
-  };
-  readonly "plugins.reconnect": {
-    readonly kind: "plugins.reconnect";
-    readonly pluginId: NonEmptyTrimmedString;
-  };
-  readonly "plugins.action": {
-    readonly kind: "plugins.action";
+  readonly "plugins.runAction": {
+    readonly kind: "plugins.runAction";
     readonly pluginId: NonEmptyTrimmedString;
     readonly panelId: NonEmptyTrimmedString;
     readonly action: NonEmptyTrimmedString;
+    readonly projectId?: NonEmptyTrimmedString;
     readonly payloadJson?: NonEmptyTrimmedString;
   };
   readonly "configImport.preview": {
@@ -161,5 +192,50 @@ export type ExtensibilityParsedOverrides = {
     readonly kind: "configImport.apply";
     readonly candidateIds: readonly NonEmptyTrimmedString[];
     readonly targetProjectId?: NonEmptyTrimmedString;
+  };
+  readonly "sessionImport.preview": {
+    readonly kind: "sessionImport.preview";
+    readonly sources?: readonly NonEmptyTrimmedString[];
+  };
+  readonly "sessionImport.apply": {
+    readonly kind: "sessionImport.apply";
+    readonly candidateIds: readonly NonEmptyTrimmedString[];
+    readonly targetProjectId?: NonEmptyTrimmedString;
+  };
+  readonly "im.channelUpsert": {
+    readonly kind: "im.channelUpsert";
+    readonly id?: NonEmptyTrimmedString;
+    readonly provider: ImProviderName;
+    readonly displayName: NonEmptyTrimmedString;
+    readonly appId: NonEmptyTrimmedString;
+    readonly defaultChatId?: NonEmptyTrimmedString;
+    readonly defaultProjectId?: NonEmptyTrimmedString;
+    readonly locale?: NonEmptyTrimmedString;
+    readonly enabled: boolean;
+    readonly allowNonRedlineApproval: boolean;
+    readonly credentialKeyRef?: NonEmptyTrimmedString;
+  };
+  readonly "im.channelToggle": {
+    readonly kind: "im.channelToggle";
+    readonly id: NonEmptyTrimmedString;
+    readonly enabled: boolean;
+  };
+  readonly "im.channelDelete": {
+    readonly kind: "im.channelDelete";
+    readonly id: NonEmptyTrimmedString;
+  };
+  readonly "updater.check": {
+    readonly kind: "updater.check";
+    readonly manifestJson?: NonEmptyTrimmedString;
+    readonly channel?: NonEmptyTrimmedString;
+  };
+  readonly "updater.stage": {
+    readonly kind: "updater.stage";
+    readonly manifestJson: NonEmptyTrimmedString;
+    readonly bundlePath: NonEmptyTrimmedString;
+    readonly ed25519SigHex?: NonEmptyTrimmedString;
+    readonly mlDsa87SigHex?: NonEmptyTrimmedString;
+    readonly ed25519PubHex?: NonEmptyTrimmedString;
+    readonly mlDsa87PubHex?: NonEmptyTrimmedString;
   };
 };

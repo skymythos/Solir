@@ -1,0 +1,78 @@
+import type { IntentDispatcher } from "@solir/stave";
+import type { TranslateFn } from "../../i18n";
+import type { SpotlightAction } from "./SpotlightCommandSources";
+
+export interface ExecuteSpotlightContext {
+  readonly dispatch: IntentDispatcher["dispatch"];
+  readonly activeSessionId: string;
+  readonly selectedCli: string;
+  readonly t: TranslateFn;
+}
+
+type ActionExecutorMap = {
+  readonly [K in SpotlightAction["kind"]]: (
+    action: Extract<SpotlightAction, { readonly kind: K }>,
+    ctx: ExecuteSpotlightContext
+  ) => void;
+};
+
+const ACTION_EXECUTORS: ActionExecutorMap = {
+  "project.select": (action, ctx) =>
+    void ctx.dispatch({ kind: "project.select", projectId: action.projectId }),
+  "session.select": (action, ctx) =>
+    void ctx.dispatch({ kind: "session.select", sessionId: action.sessionId }),
+  "file.open": (action, ctx) => {
+    void ctx.dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
+    void ctx.dispatch({
+      kind: "project.readFile",
+      projectId: action.projectId,
+      path: action.path,
+    });
+  },
+  "workspaceTab.select": (action, ctx) =>
+    void ctx.dispatch({ kind: "workspaceTab.select", tabId: action.tabId }),
+  "settings.section": (action, ctx) =>
+    void ctx.dispatch({ kind: "nav.setSettingsSection", section: action.section }),
+  "sandbox.profile": (action, ctx) =>
+    void ctx.dispatch({ kind: "sandbox.profileSetActive", profileId: action.profileId }),
+  "automation.run": (action, ctx) =>
+    void ctx.dispatch({ kind: "automation.run", automationId: action.automationId }),
+  "host.open": (action, ctx) => {
+    if (action.app) {
+      void ctx.dispatch({ kind: "workspace.openInHost", path: action.path, app: action.app });
+      return;
+    }
+    void ctx.dispatch({ kind: "workspace.openInHost", path: action.path });
+  },
+  "action.newChat": (_action, ctx) =>
+    void ctx.dispatch({ kind: "session.create", title: ctx.t("spotlight.newQuickChatTitle") }),
+  "action.openDiff": (_action, ctx) =>
+    void ctx.dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" }),
+  "action.openCleanup": (_action, ctx) =>
+    void ctx.dispatch({ kind: "nav.setSettingsSection", section: "archive" }),
+  "action.newEmployee": (_action, ctx) =>
+    void ctx.dispatch({ kind: "ui.setEmployeeEditor", open: true }),
+  "action.newAutomation": (_action, ctx) =>
+    void ctx.dispatch({ kind: "ui.setAutomationEditor", open: true }),
+  "action.openSettings": (_action, ctx) =>
+    void ctx.dispatch({ kind: "nav.setTab", tab: "settings" }),
+  "chat.ask": (action, ctx) =>
+    void ctx.dispatch({
+      kind: "chat.send",
+      sessionId: ctx.activeSessionId,
+      prompt: action.prompt,
+      cli: ctx.selectedCli,
+      idempotencyKey: `spot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    }),
+};
+
+export function executeSpotlightAction(
+  action: SpotlightAction,
+  ctx: ExecuteSpotlightContext
+): void {
+  const executor = ACTION_EXECUTORS[action.kind] as (
+    a: SpotlightAction,
+    c: ExecuteSpotlightContext
+  ) => void;
+  executor(action, ctx);
+}

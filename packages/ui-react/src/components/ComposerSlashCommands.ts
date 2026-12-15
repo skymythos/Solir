@@ -38,36 +38,14 @@ export const BUILTIN_SLASH_COMMANDS: readonly BuiltinSlashCommand[] = [
   { id: "approve", name: "/approve", descKey: "composer.slashApproveDesc" },
 ];
 
-const PLAN_DRAFT_SEED = "Draft a step-by-step plan before making any edits: ";
 const INIT_DRAFT_SEED =
   "Inspect this repository and generate a clean solir.yaml workspace configuration.";
-const COMPACT_PROMPT =
-  "Summarize the conversation so far, key decisions, modified files, and remaining steps into a compact handoff summary.";
-
-function makeCommandIdempotencyKey(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-}
 
 function runCompactCommand(ctx: BuiltinSlashCommandContext): void {
-  const idempotencyKey = makeCommandIdempotencyKey("compact");
-  if (ctx.isStreaming) {
-    if (!ctx.activeSessionId) return;
-    void ctx.dispatch({
-      kind: "session.steer",
-      sessionId: ctx.activeSessionId,
-      prompt: COMPACT_PROMPT,
-      idempotencyKey,
-    });
-    return;
-  }
+  if (!ctx.activeSessionId) return;
   void ctx.dispatch({
-    kind: "chat.send",
+    kind: "session.compact",
     sessionId: ctx.activeSessionId,
-    prompt: COMPACT_PROMPT,
-    cli: ctx.selectedCli,
-    model: ctx.selectedModel,
-    effort: ctx.selectedEffort,
-    idempotencyKey,
   });
 }
 
@@ -75,7 +53,7 @@ const COMMAND_HANDLERS: Readonly<
   Record<BuiltinSlashCommandId, (ctx: BuiltinSlashCommandContext) => void>
 > = {
   plan: (ctx) => {
-    void ctx.dispatch({ kind: "composer.seedDraft", text: PLAN_DRAFT_SEED });
+    void ctx.dispatch({ kind: "composer.setCollaborationMode", mode: "plan" });
   },
   review: (ctx) => {
     void ctx.dispatch({ kind: "ade.selectDestination", destination: "review" });

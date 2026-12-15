@@ -115,6 +115,7 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 		return fmt.Errorf("open daemon runtime: %w", err)
 	}
 	defer func() { _ = rt.Close() }()
+	rt.Gateway().StartBackgroundSchedulers()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -243,6 +244,8 @@ func applyParentControlMessage(gw *clef.Gateway, msg parentControlMessage) {
 		if msg.ComputerUse != nil {
 			gw.ApplyHostComputerUse(toComputerUseEndpoint(msg.ComputerUse))
 		}
+	case "system.wake":
+		gw.NotifySystemWake()
 	}
 }
 

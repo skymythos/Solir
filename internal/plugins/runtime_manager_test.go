@@ -121,8 +121,8 @@ func signTestPluginBundle(t *testing.T, manifest PluginManifest) SignedBundle {
 	edSeed := sha256.Sum256([]byte("test-plugin-ed-seed"))
 	edPriv := ed25519.NewKeyFromSeed(edSeed[:])
 	mlSeed := sha256.Sum256([]byte("test-plugin-ml-seed"))
-	mlPub := expandSHA512Blocks("test-plugin-ml|", mlSeed[:], MLDSA87PubKeyBytes)
-	bundle, err := SignLocalBundle(edPriv, mlPub, manifest)
+	_, mlPriv := GenerateDeterministicMLDSA87Key(mlSeed)
+	bundle, err := SignLocalBundle(edPriv, mlPriv, manifest)
 	if err != nil {
 		t.Fatalf("SignLocalBundle failed: %v", err)
 	}

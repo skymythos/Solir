@@ -12,6 +12,8 @@ import {
   PluginInstallRequestSchema,
   PluginRemoveRequestSchema,
   PluginRemoveResponseSchema,
+  PluginRunActionRequestSchema,
+  PluginRunActionResponseSchema,
   PluginToggleRequestSchema,
   PluginUpdateRequestSchema,
   PluginsListResponseSchema,
@@ -26,15 +28,21 @@ import {
   toBinary,
   type RpcRequest,
 } from "@solir/protocol";
-import { createObjectGraph } from "@solir/stave";
+import { A2UI_BASIC_CATALOG_ID, createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
+import { SidebarContent } from "../components/SidebarContent";
+import { SettingsPage } from "../components/settings/SettingsPage";
+import { WorkbenchTabBody } from "../components/workbench/WorkbenchTabBody";
 import { MarketPluginCard } from "../components/workspace/MarketPluginCard";
+import { PluginSlotPanels } from "../components/workspace/MarketPluginPanelRenderer";
 import { MarketSubView } from "../components/workspace/MarketSubView";
 
 afterEach(cleanup);
 
 interface StageCMockOptions {
   readonly discoveryGranted?: boolean;
+  readonly pluginsListPayload?: Uint8Array;
+  readonly onPluginRunAction?: (req: RpcRequest) => Uint8Array;
 }
 
 type RpcHandler = (req: RpcRequest) => Uint8Array;
@@ -211,23 +219,85 @@ function makeConfigApplyPayload(req: RpcRequest): Uint8Array {
   );
 }
 
-function buildRpcHandlers(discoveryGranted: boolean): Readonly<Record<number, RpcHandler>> {
+const LIVE_A2UI_SURFACE_JSON = JSON.stringify({
+  version: "1.0",
+  createSurface: {
+    surfaceId: "surf-metrics-live",
+    catalogId: A2UI_BASIC_CATALOG_ID,
+    components: [
+      { id: "root", component: "Column", children: ["summaryText", "applyBtn"] },
+      { id: "summaryText", component: "Text", text: "Cache hit rate: 98.4%" },
+      {
+        id: "applyBtn",
+        component: "Button",
+        variant: "primary",
+        child: "applyLbl",
+        action: {
+          event: {
+            name: "flush_cache",
+            context: { target: { "@path": "/cache/tier" } },
+          },
+        },
+      },
+      { id: "applyLbl", component: "Text", text: "Flush Cache" },
+    ],
+    dataModel: { cache: { tier: "l1" } },
+  },
+});
+
+function makeDefaultPluginRunActionPayload(req: RpcRequest): Uint8Array {
+  const input = fromBinary(PluginRunActionRequestSchema, req.payload);
+  if (input.action === "export_csv") {
+    return toBinary(
+      PluginRunActionResponseSchema,
+      create(PluginRunActionResponseSchema, {
+        pluginId: input.pluginId,
+        panelId: input.panelId,
+        action: input.action,
+        exitCode: 1,
+        stdout: "metric,value\ncache_hit,0.984",
+        stderr: "permission denied writing csv",
+        a2uiSurfaceJson: "",
+        durationMs: 28n,
+      })
+    );
+  }
+  return toBinary(
+    PluginRunActionResponseSchema,
+    create(PluginRunActionResponseSchema, {
+      pluginId: input.pluginId,
+      panelId: input.panelId,
+      action: input.action,
+      exitCode: 0,
+      stdout: "metrics refreshed",
+      stderr: "",
+      a2uiSurfaceJson: LIVE_A2UI_SURFACE_JSON,
+      durationMs: 42n,
+    })
+  );
+}
+
+function buildRpcHandlers(options: StageCMockOptions): Readonly<Record<number, RpcHandler>> {
+  const discoveryGranted = options.discoveryGranted ?? true;
   return {
-    [ClefOp.PLUGINS_LIST]: () => makePluginsListPayload(),
+    [ClefOp.PLUGINS_LIST]: () => options.pluginsListPayload ?? makePluginsListPayload(),
     [ClefOp.PLUGINS_INSTALL]: (req) => makePluginInstallPayload(req),
     [ClefOp.PLUGINS_UPDATE]: (req) => makePluginUpdatePayload(req),
     [ClefOp.PLUGINS_TOGGLE]: (req) => makePluginTogglePayload(req),
     [ClefOp.PLUGINS_REMOVE]: (req) => makePluginRemovePayload(req),
+    [ClefOp.PLUGINS_RUN_ACTION]: (req) => {
+      if (options.onPluginRunAction) return options.onPluginRunAction(req);
+      return makeDefaultPluginRunActionPayload(req);
+    },
     [ClefOp.CONFIG_IMPORT_PREVIEW]: () => makeConfigPreviewPayload(discoveryGranted),
     [ClefOp.CONFIG_IMPORT_APPLY]: (req) => makeConfigApplyPayload(req),
   };
 }
 
 function makeStageCGraph(options: StageCMockOptions = {}) {
-  const discoveryGranted = options.discoveryGranted ?? true;
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentRequests: RpcRequest[] = [];
-  const handlers = buildRpcHandlers(discoveryGranted);
+  const handlers = buildRpcHandlers(options);
 
   const emit = (ab: ArrayBuffer) => {
     for (const cb of listeners) cb(ab);
@@ -405,7 +475,7 @@ describe("Stage C signed plugin marketplace and config importer", () => {
     );
 
     fireEvent.click(view.getByTestId("solir-market-tab-import"));
-    expect(view.getByText("Import from Claude Code or Codex")).toBeTruthy();
+    expect(view.getByText("Import from Installed Assistants & IDEs")).toBeTruthy();
     expect(
       view.getByText("Scan to preview your existing instructions, skills, tools, and scripts.")
     ).toBeTruthy();
@@ -419,7 +489,7 @@ describe("Stage C signed plugin marketplace and config importer", () => {
     const previewReq = sentRequests.find((r) => r.op === ClefOp.CONFIG_IMPORT_PREVIEW);
     expect(previewReq).toBeTruthy();
     const decodedPreview = fromBinary(ConfigImportPreviewRequestSchema, previewReq!.payload);
-    expect(decodedPreview.sources).toEqual(["claude", "codex"]);
+    expect(decodedPreview.sources).toEqual(["claude", "codex", "antigravity", "desktop"]);
 
     expect(view.getByText("Requires Approval")).toBeTruthy();
     expect(view.getByText("agents_md")).toBeTruthy();
@@ -525,6 +595,226 @@ describe("Stage C signed plugin marketplace and config importer", () => {
       expect(svg).toBeTruthy();
       expect(svg?.getAttribute("aria-hidden")).toBe("true");
     }
+
+    graph.dispose();
+  });
+
+  it("dispatches plugins.runAction from panel buttons, renders live A2UI surface via A2uiSurfaceBlock, and renders stdout output", async () => {
+    const { graph, sentRequests } = makeStageCGraph();
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <MarketSubView />
+      </StaveProvider>
+    );
+
+    fireEvent.click(view.getByTestId("solir-market-tab-plugins"));
+    await waitFor(() => {
+      expect(view.getByText("Install")).toBeTruthy();
+    });
+
+    fireEvent.click(view.getByText("Install"));
+    await waitFor(() => {
+      expect(
+        view.getByTestId("solir-plugin-action-plug-metrics-panel-metrics-refresh")
+      ).toBeTruthy();
+    });
+
+    fireEvent.click(view.getByTestId("solir-plugin-action-plug-metrics-panel-metrics-refresh"));
+    await waitFor(() => {
+      expect(view.getByText("Cache hit rate: 98.4%")).toBeTruthy();
+      expect(
+        view.getByTestId("solir-plugin-stdout-plug-metrics-panel-metrics").textContent
+      ).toContain("metrics refreshed");
+    });
+
+    const surfaceEl = view.container.querySelector('[data-a2ui-surface="surf-metrics-live"]');
+    expect(surfaceEl).not.toBeNull();
+
+    fireEvent.click(view.getByRole("button", { name: "Flush Cache" }));
+    await waitFor(() => {
+      const runReqs = sentRequests.filter((r) => r.op === ClefOp.PLUGINS_RUN_ACTION);
+      expect(runReqs).toHaveLength(2);
+    });
+
+    const runReqs = sentRequests
+      .filter((r) => r.op === ClefOp.PLUGINS_RUN_ACTION)
+      .map((r) => fromBinary(PluginRunActionRequestSchema, r.payload));
+    expect(runReqs[0]?.action).toBe("refresh");
+    expect(runReqs[1]?.action).toBe("flush_cache");
+    expect(runReqs[1]?.payloadJson).toBe('{"target":"l1"}');
+
+    fireEvent.click(view.getByTestId("solir-plugin-action-plug-metrics-panel-metrics-export_csv"));
+    await waitFor(() => {
+      expect(
+        view.getByTestId("solir-plugin-stdout-plug-metrics-panel-metrics").textContent
+      ).toContain("metric,value");
+      expect(
+        view.getByTestId("solir-plugin-stderr-plug-metrics-panel-metrics").textContent
+      ).toContain("permission denied writing csv");
+      expect(view.getByText("Failed (exit 1)")).toBeTruthy();
+    });
+
+    graph.dispose();
+  });
+
+  it("renders PluginSlotPanels only for matching enabled slot and mounts across SidebarContent, WorkbenchTabBody, and SettingsPage", async () => {
+    const multiSlotPayload = toBinary(
+      PluginsListResponseSchema,
+      create(PluginsListResponseSchema, {
+        plugins: [
+          {
+            id: "plug-bench",
+            name: "Benchmark Runner",
+            version: "1.0.0",
+            description: "Sidebar bench runner",
+            author: "Solir",
+            installed: true,
+            enabled: true,
+            signatureVerified: true,
+            signatureScheme: "Ed25519+ML-DSA-87",
+            permissionFingerprint: "fp-bench",
+            capabilities: ["workspace_read"],
+            panels: [
+              {
+                id: "bench-side",
+                title: "Benchmarks",
+                slot: "sidebar_tab",
+                summary: "Run workspace benchmarks",
+                a2uiSurfaceJson:
+                  '{"surface":"sidebar_panel","title":"Benchmark Runner","views":["recent_runs"]}',
+                actions: ["run_benchmark"],
+              },
+            ],
+          },
+          {
+            id: "plug-worktree",
+            name: "Git Worktree Lens",
+            version: "1.0.0",
+            description: "Workbench lens",
+            author: "Solir",
+            installed: true,
+            enabled: true,
+            signatureVerified: true,
+            signatureScheme: "Ed25519+ML-DSA-87",
+            permissionFingerprint: "fp-wt",
+            capabilities: ["git_status"],
+            panels: [
+              {
+                id: "wt-lens",
+                title: "Worktree Lens",
+                slot: "workbench_tab",
+                summary: "Live worktree topology",
+                a2uiSurfaceJson: "",
+                actions: ["refresh_worktrees"],
+              },
+            ],
+          },
+          {
+            id: "plug-posture",
+            name: "Security Posture Card",
+            version: "1.0.0",
+            description: "Settings posture card",
+            author: "Solir",
+            installed: true,
+            enabled: true,
+            signatureVerified: true,
+            signatureScheme: "Ed25519+ML-DSA-87",
+            permissionFingerprint: "fp-sec",
+            capabilities: ["audit_read"],
+            panels: [
+              {
+                id: "sec-card",
+                title: "Security Posture",
+                slot: "settings_card",
+                summary: "Trust ledger summary",
+                a2uiSurfaceJson: "",
+                actions: ["refresh_posture"],
+              },
+            ],
+          },
+          {
+            id: "plug-disabled",
+            name: "Disabled Sidebar Plugin",
+            version: "1.0.0",
+            description: "Should not render",
+            author: "Solir",
+            installed: true,
+            enabled: false,
+            signatureVerified: true,
+            signatureScheme: "Ed25519+ML-DSA-87",
+            permissionFingerprint: "fp-off",
+            capabilities: [],
+            panels: [
+              {
+                id: "hidden-panel",
+                title: "Hidden Sidebar Panel",
+                slot: "sidebar_tab",
+                summary: "Must not show when disabled",
+                a2uiSurfaceJson: "",
+                actions: ["noop"],
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    const { graph, sentRequests } = makeStageCGraph({ pluginsListPayload: multiSlotPayload });
+
+    const emptySlot = render(
+      <StaveProvider graph={graph}>
+        <PluginSlotPanels slot="sidebar_tab" projectId="proj-9" />
+      </StaveProvider>
+    );
+    expect(emptySlot.container.firstChild).toBeNull();
+    emptySlot.unmount();
+
+    await graph.dispatcher.dispatch({ kind: "plugins.refresh" });
+
+    const sidebarView = render(
+      <StaveProvider graph={graph}>
+        <SidebarContent />
+      </StaveProvider>
+    );
+    expect(sidebarView.getByTestId("solir-plugin-slot-sidebar_tab")).toBeTruthy();
+    expect(sidebarView.getByText("Benchmarks")).toBeTruthy();
+    expect(sidebarView.getByText("recent_runs")).toBeTruthy();
+    expect(sidebarView.queryByText("Worktree Lens")).toBeNull();
+    expect(sidebarView.queryByText("Security Posture")).toBeNull();
+    expect(sidebarView.queryByText("Hidden Sidebar Panel")).toBeNull();
+
+    fireEvent.click(
+      sidebarView.getByTestId("solir-plugin-action-plug-bench-bench-side-run_benchmark")
+    );
+    await waitFor(() => {
+      expect(sentRequests.some((r) => r.op === ClefOp.PLUGINS_RUN_ACTION)).toBe(true);
+    });
+    sidebarView.unmount();
+
+    const wbView = render(
+      <StaveProvider graph={graph}>
+        <WorkbenchTabBody
+          tab={{ id: "tab-p2p", kind: "p2p", title: "P2P", order: 0, projectId: "proj-wb" }}
+          supportsDesktopSlots={false}
+          onCloseSideChat={() => {}}
+        />
+      </StaveProvider>
+    );
+    expect(wbView.getByTestId("solir-plugin-slot-workbench_tab")).toBeTruthy();
+    expect(wbView.getByText("Worktree Lens")).toBeTruthy();
+    expect(wbView.queryByText("Benchmarks")).toBeNull();
+    wbView.unmount();
+
+    const settingsView = render(
+      <StaveProvider graph={graph}>
+        <SettingsPage />
+      </StaveProvider>
+    );
+    expect(settingsView.getByTestId("solir-plugin-slot-settings_card")).toBeTruthy();
+    expect(settingsView.getByText("Security Posture")).toBeTruthy();
+    expect(settingsView.queryByText("Benchmarks")).toBeNull();
+    settingsView.unmount();
 
     graph.dispose();
   });

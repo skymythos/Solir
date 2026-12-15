@@ -32,6 +32,13 @@ import {
 } from "@solir/protocol";
 import { CLEF_ERROR_DOMAIN, ClefRpcError } from "./errors";
 import { mapRiskLevel, toPbGrantScope } from "./mappers";
+import {
+  dispatchReverseUserInput,
+  type OnUserInputRequest,
+  type UserInputReplyPayload,
+} from "./reverseUserInput";
+
+export type { UserInputReplyPayload };
 
 interface PendingCall {
   resolve: (bytes: Uint8Array) => void;
@@ -42,6 +49,7 @@ export interface ClefClientCallbacks {
   readonly onSyncDelta: (delta: SyncDelta) => void;
   readonly onSyncSnapshot: (snapshot: SyncSnapshot) => void;
   readonly onPtyChunk?: (chunk: { readonly id: string; readonly bytes: Uint8Array }) => void;
+  readonly onUserInputRequest?: OnUserInputRequest;
 }
 
 export interface ClefCallSpec<Req extends DescMessage, Res extends DescMessage> {
@@ -200,6 +208,15 @@ export class ClefClient {
 
   private async handleReverseRpcRequest(frame: DecodedBinaryFrame): Promise<void> {
     const req = decodeProtoFrame(RpcRequestSchema, frame);
+    if (req.op === ClefOp.USER_INPUT_REQUEST) {
+      await dispatchReverseUserInput(
+        this.native,
+        req.reqId,
+        req.payload,
+        this.callbacks.onUserInputRequest
+      );
+      return;
+    }
     if (req.op !== ClefOp.APPROVAL_REQUEST) return;
     try {
       const ap = fromBinary(ApprovalRequestSchema, req.payload);

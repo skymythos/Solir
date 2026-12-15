@@ -24,11 +24,13 @@ const (
 type ToolSource int32
 
 const (
-	ToolSource_TOOL_SOURCE_UNSPECIFIED ToolSource = 0
-	ToolSource_TOOL_SOURCE_NONE        ToolSource = 1
-	ToolSource_TOOL_SOURCE_SANDBOX     ToolSource = 2
-	ToolSource_TOOL_SOURCE_HOST        ToolSource = 3
-	ToolSource_TOOL_SOURCE_CUSTOM_PATH ToolSource = 4
+	ToolSource_TOOL_SOURCE_UNSPECIFIED    ToolSource = 0
+	ToolSource_TOOL_SOURCE_NONE           ToolSource = 1
+	ToolSource_TOOL_SOURCE_SANDBOX        ToolSource = 2
+	ToolSource_TOOL_SOURCE_HOST           ToolSource = 3
+	ToolSource_TOOL_SOURCE_CUSTOM_PATH    ToolSource = 4
+	ToolSource_TOOL_SOURCE_DESKTOP_APP    ToolSource = 5
+	ToolSource_TOOL_SOURCE_DESKTOP_BRIDGE ToolSource = 6
 )
 
 // Enum value maps for ToolSource.
@@ -39,13 +41,17 @@ var (
 		2: "TOOL_SOURCE_SANDBOX",
 		3: "TOOL_SOURCE_HOST",
 		4: "TOOL_SOURCE_CUSTOM_PATH",
+		5: "TOOL_SOURCE_DESKTOP_APP",
+		6: "TOOL_SOURCE_DESKTOP_BRIDGE",
 	}
 	ToolSource_value = map[string]int32{
-		"TOOL_SOURCE_UNSPECIFIED": 0,
-		"TOOL_SOURCE_NONE":        1,
-		"TOOL_SOURCE_SANDBOX":     2,
-		"TOOL_SOURCE_HOST":        3,
-		"TOOL_SOURCE_CUSTOM_PATH": 4,
+		"TOOL_SOURCE_UNSPECIFIED":    0,
+		"TOOL_SOURCE_NONE":           1,
+		"TOOL_SOURCE_SANDBOX":        2,
+		"TOOL_SOURCE_HOST":           3,
+		"TOOL_SOURCE_CUSTOM_PATH":    4,
+		"TOOL_SOURCE_DESKTOP_APP":    5,
+		"TOOL_SOURCE_DESKTOP_BRIDGE": 6,
 	}
 )
 
@@ -202,25 +208,117 @@ func (x *InstallMethod) GetAvailable() bool {
 	return false
 }
 
-type ToolEntry struct {
+type ToolRuntimeCandidate struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
-	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name           string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Installed      bool                   `protobuf:"varint,3,opt,name=installed,proto3" json:"installed,omitempty"`
-	Source         ToolSource             `protobuf:"varint,4,opt,name=source,proto3,enum=solir.clef.v1.ToolSource" json:"source,omitempty"`
-	BinaryPath     string                 `protobuf:"bytes,5,opt,name=binary_path,json=binaryPath,proto3" json:"binary_path,omitempty"`
-	CustomPath     string                 `protobuf:"bytes,6,opt,name=custom_path,json=customPath,proto3" json:"custom_path,omitempty"`
-	Version        string                 `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`
-	Authenticated  bool                   `protobuf:"varint,8,opt,name=authenticated,proto3" json:"authenticated,omitempty"`
-	LoginHint      string                 `protobuf:"bytes,9,opt,name=login_hint,json=loginHint,proto3" json:"login_hint,omitempty"`
-	InstallMethods []*InstallMethod       `protobuf:"bytes,10,rep,name=install_methods,json=installMethods,proto3" json:"install_methods,omitempty"`
+	Source         ToolSource             `protobuf:"varint,1,opt,name=source,proto3,enum=solir.clef.v1.ToolSource" json:"source,omitempty"`
+	OriginLabel    string                 `protobuf:"bytes,2,opt,name=origin_label,json=originLabel,proto3" json:"origin_label,omitempty"`
+	BinaryPath     string                 `protobuf:"bytes,3,opt,name=binary_path,json=binaryPath,proto3" json:"binary_path,omitempty"`
+	Version        string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	CapabilityTier string                 `protobuf:"bytes,5,opt,name=capability_tier,json=capabilityTier,proto3" json:"capability_tier,omitempty"`
+	Runnable       bool                   `protobuf:"varint,6,opt,name=runnable,proto3" json:"runnable,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
+func (x *ToolRuntimeCandidate) Reset() {
+	*x = ToolRuntimeCandidate{}
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolRuntimeCandidate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolRuntimeCandidate) ProtoMessage() {}
+
+func (x *ToolRuntimeCandidate) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolRuntimeCandidate.ProtoReflect.Descriptor instead.
+func (*ToolRuntimeCandidate) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ToolRuntimeCandidate) GetSource() ToolSource {
+	if x != nil {
+		return x.Source
+	}
+	return ToolSource_TOOL_SOURCE_UNSPECIFIED
+}
+
+func (x *ToolRuntimeCandidate) GetOriginLabel() string {
+	if x != nil {
+		return x.OriginLabel
+	}
+	return ""
+}
+
+func (x *ToolRuntimeCandidate) GetBinaryPath() string {
+	if x != nil {
+		return x.BinaryPath
+	}
+	return ""
+}
+
+func (x *ToolRuntimeCandidate) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *ToolRuntimeCandidate) GetCapabilityTier() string {
+	if x != nil {
+		return x.CapabilityTier
+	}
+	return ""
+}
+
+func (x *ToolRuntimeCandidate) GetRunnable() bool {
+	if x != nil {
+		return x.Runnable
+	}
+	return false
+}
+
+type ToolEntry struct {
+	state           protoimpl.MessageState  `protogen:"open.v1"`
+	Id              string                  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name            string                  `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Installed       bool                    `protobuf:"varint,3,opt,name=installed,proto3" json:"installed,omitempty"`
+	Source          ToolSource              `protobuf:"varint,4,opt,name=source,proto3,enum=solir.clef.v1.ToolSource" json:"source,omitempty"`
+	BinaryPath      string                  `protobuf:"bytes,5,opt,name=binary_path,json=binaryPath,proto3" json:"binary_path,omitempty"`
+	CustomPath      string                  `protobuf:"bytes,6,opt,name=custom_path,json=customPath,proto3" json:"custom_path,omitempty"`
+	Version         string                  `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`
+	Authenticated   bool                    `protobuf:"varint,8,opt,name=authenticated,proto3" json:"authenticated,omitempty"`
+	LoginHint       string                  `protobuf:"bytes,9,opt,name=login_hint,json=loginHint,proto3" json:"login_hint,omitempty"`
+	InstallMethods  []*InstallMethod        `protobuf:"bytes,10,rep,name=install_methods,json=installMethods,proto3" json:"install_methods,omitempty"`
+	RuntimeOrigin   string                  `protobuf:"bytes,11,opt,name=runtime_origin,json=runtimeOrigin,proto3" json:"runtime_origin,omitempty"`
+	CapabilityTier  string                  `protobuf:"bytes,12,opt,name=capability_tier,json=capabilityTier,proto3" json:"capability_tier,omitempty"`
+	Candidates      []*ToolRuntimeCandidate `protobuf:"bytes,13,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	LatestVersion   string                  `protobuf:"bytes,14,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	UpdateAvailable bool                    `protobuf:"varint,15,opt,name=update_available,json=updateAvailable,proto3" json:"update_available,omitempty"`
+	ReleaseNotesUrl string                  `protobuf:"bytes,16,opt,name=release_notes_url,json=releaseNotesUrl,proto3" json:"release_notes_url,omitempty"`
+	CheckedAtUnix   int64                   `protobuf:"varint,17,opt,name=checked_at_unix,json=checkedAtUnix,proto3" json:"checked_at_unix,omitempty"`
+	UpgradeMethod   string                  `protobuf:"bytes,18,opt,name=upgrade_method,json=upgradeMethod,proto3" json:"upgrade_method,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
 func (x *ToolEntry) Reset() {
 	*x = ToolEntry{}
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[1]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -232,7 +330,7 @@ func (x *ToolEntry) String() string {
 func (*ToolEntry) ProtoMessage() {}
 
 func (x *ToolEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[1]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -245,7 +343,7 @@ func (x *ToolEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolEntry.ProtoReflect.Descriptor instead.
 func (*ToolEntry) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{1}
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ToolEntry) GetId() string {
@@ -318,6 +416,62 @@ func (x *ToolEntry) GetInstallMethods() []*InstallMethod {
 	return nil
 }
 
+func (x *ToolEntry) GetRuntimeOrigin() string {
+	if x != nil {
+		return x.RuntimeOrigin
+	}
+	return ""
+}
+
+func (x *ToolEntry) GetCapabilityTier() string {
+	if x != nil {
+		return x.CapabilityTier
+	}
+	return ""
+}
+
+func (x *ToolEntry) GetCandidates() []*ToolRuntimeCandidate {
+	if x != nil {
+		return x.Candidates
+	}
+	return nil
+}
+
+func (x *ToolEntry) GetLatestVersion() string {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return ""
+}
+
+func (x *ToolEntry) GetUpdateAvailable() bool {
+	if x != nil {
+		return x.UpdateAvailable
+	}
+	return false
+}
+
+func (x *ToolEntry) GetReleaseNotesUrl() string {
+	if x != nil {
+		return x.ReleaseNotesUrl
+	}
+	return ""
+}
+
+func (x *ToolEntry) GetCheckedAtUnix() int64 {
+	if x != nil {
+		return x.CheckedAtUnix
+	}
+	return 0
+}
+
+func (x *ToolEntry) GetUpgradeMethod() string {
+	if x != nil {
+		return x.UpgradeMethod
+	}
+	return ""
+}
+
 type ListToolsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -326,7 +480,7 @@ type ListToolsRequest struct {
 
 func (x *ListToolsRequest) Reset() {
 	*x = ListToolsRequest{}
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[2]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -338,7 +492,7 @@ func (x *ListToolsRequest) String() string {
 func (*ListToolsRequest) ProtoMessage() {}
 
 func (x *ListToolsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[2]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -351,7 +505,7 @@ func (x *ListToolsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListToolsRequest.ProtoReflect.Descriptor instead.
 func (*ListToolsRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{2}
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{3}
 }
 
 type ListToolsResponse struct {
@@ -365,7 +519,7 @@ type ListToolsResponse struct {
 
 func (x *ListToolsResponse) Reset() {
 	*x = ListToolsResponse{}
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[3]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -377,7 +531,7 @@ func (x *ListToolsResponse) String() string {
 func (*ListToolsResponse) ProtoMessage() {}
 
 func (x *ListToolsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[3]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -390,7 +544,7 @@ func (x *ListToolsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListToolsResponse.ProtoReflect.Descriptor instead.
 func (*ListToolsResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{3}
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListToolsResponse) GetTools() []*ToolEntry {
@@ -423,7 +577,7 @@ type ScanToolsRequest struct {
 
 func (x *ScanToolsRequest) Reset() {
 	*x = ScanToolsRequest{}
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[4]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -435,7 +589,7 @@ func (x *ScanToolsRequest) String() string {
 func (*ScanToolsRequest) ProtoMessage() {}
 
 func (x *ScanToolsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[4]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -448,7 +602,7 @@ func (x *ScanToolsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScanToolsRequest.ProtoReflect.Descriptor instead.
 func (*ScanToolsRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{4}
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ScanToolsRequest) GetIncludeAuthCheck() bool {
@@ -468,7 +622,7 @@ type SetToolPathRequest struct {
 
 func (x *SetToolPathRequest) Reset() {
 	*x = SetToolPathRequest{}
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[5]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -480,7 +634,7 @@ func (x *SetToolPathRequest) String() string {
 func (*SetToolPathRequest) ProtoMessage() {}
 
 func (x *SetToolPathRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[5]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -493,7 +647,7 @@ func (x *SetToolPathRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetToolPathRequest.ProtoReflect.Descriptor instead.
 func (*SetToolPathRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{5}
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SetToolPathRequest) GetToolId() string {
@@ -520,7 +674,7 @@ type InstallToolRequest struct {
 
 func (x *InstallToolRequest) Reset() {
 	*x = InstallToolRequest{}
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[6]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -532,7 +686,7 @@ func (x *InstallToolRequest) String() string {
 func (*InstallToolRequest) ProtoMessage() {}
 
 func (x *InstallToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[6]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -545,7 +699,7 @@ func (x *InstallToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallToolRequest.ProtoReflect.Descriptor instead.
 func (*InstallToolRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{6}
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *InstallToolRequest) GetToolId() string {
@@ -571,7 +725,7 @@ type UpgradeToolRequest struct {
 
 func (x *UpgradeToolRequest) Reset() {
 	*x = UpgradeToolRequest{}
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[7]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -583,7 +737,7 @@ func (x *UpgradeToolRequest) String() string {
 func (*UpgradeToolRequest) ProtoMessage() {}
 
 func (x *UpgradeToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[7]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -596,7 +750,7 @@ func (x *UpgradeToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeToolRequest.ProtoReflect.Descriptor instead.
 func (*UpgradeToolRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{7}
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UpgradeToolRequest) GetToolId() string {
@@ -604,6 +758,58 @@ func (x *UpgradeToolRequest) GetToolId() string {
 		return x.ToolId
 	}
 	return ""
+}
+
+type CheckToolUpdatesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ToolIds       []string               `protobuf:"bytes,1,rep,name=tool_ids,json=toolIds,proto3" json:"tool_ids,omitempty"`
+	ForceRefresh  bool                   `protobuf:"varint,2,opt,name=force_refresh,json=forceRefresh,proto3" json:"force_refresh,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckToolUpdatesRequest) Reset() {
+	*x = CheckToolUpdatesRequest{}
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckToolUpdatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckToolUpdatesRequest) ProtoMessage() {}
+
+func (x *CheckToolUpdatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckToolUpdatesRequest.ProtoReflect.Descriptor instead.
+func (*CheckToolUpdatesRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *CheckToolUpdatesRequest) GetToolIds() []string {
+	if x != nil {
+		return x.ToolIds
+	}
+	return nil
+}
+
+func (x *CheckToolUpdatesRequest) GetForceRefresh() bool {
+	if x != nil {
+		return x.ForceRefresh
+	}
+	return false
 }
 
 type ToolLogDelta struct {
@@ -618,7 +824,7 @@ type ToolLogDelta struct {
 
 func (x *ToolLogDelta) Reset() {
 	*x = ToolLogDelta{}
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -630,7 +836,7 @@ func (x *ToolLogDelta) String() string {
 func (*ToolLogDelta) ProtoMessage() {}
 
 func (x *ToolLogDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_tools_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -643,7 +849,7 @@ func (x *ToolLogDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolLogDelta.ProtoReflect.Descriptor instead.
 func (*ToolLogDelta) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{8}
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ToolLogDelta) GetToolId() string {
@@ -674,6 +880,170 @@ func (x *ToolLogDelta) GetSuccess() bool {
 	return false
 }
 
+type HostAppEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Category      string                 `protobuf:"bytes,3,opt,name=category,proto3" json:"category,omitempty"`
+	AppPath       string                 `protobuf:"bytes,4,opt,name=app_path,json=appPath,proto3" json:"app_path,omitempty"`
+	Installed     bool                   `protobuf:"varint,5,opt,name=installed,proto3" json:"installed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostAppEntry) Reset() {
+	*x = HostAppEntry{}
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostAppEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostAppEntry) ProtoMessage() {}
+
+func (x *HostAppEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostAppEntry.ProtoReflect.Descriptor instead.
+func (*HostAppEntry) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *HostAppEntry) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *HostAppEntry) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *HostAppEntry) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *HostAppEntry) GetAppPath() string {
+	if x != nil {
+		return x.AppPath
+	}
+	return ""
+}
+
+func (x *HostAppEntry) GetInstalled() bool {
+	if x != nil {
+		return x.Installed
+	}
+	return false
+}
+
+type DetectHostAppsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DetectHostAppsRequest) Reset() {
+	*x = DetectHostAppsRequest{}
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DetectHostAppsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DetectHostAppsRequest) ProtoMessage() {}
+
+func (x *DetectHostAppsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DetectHostAppsRequest.ProtoReflect.Descriptor instead.
+func (*DetectHostAppsRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{12}
+}
+
+type DetectHostAppsResponse struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Apps             []*HostAppEntry        `protobuf:"bytes,1,rep,name=apps,proto3" json:"apps,omitempty"`
+	DiscoveryGranted bool                   `protobuf:"varint,2,opt,name=discovery_granted,json=discoveryGranted,proto3" json:"discovery_granted,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *DetectHostAppsResponse) Reset() {
+	*x = DetectHostAppsResponse{}
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DetectHostAppsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DetectHostAppsResponse) ProtoMessage() {}
+
+func (x *DetectHostAppsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_tools_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DetectHostAppsResponse.ProtoReflect.Descriptor instead.
+func (*DetectHostAppsResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_tools_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *DetectHostAppsResponse) GetApps() []*HostAppEntry {
+	if x != nil {
+		return x.Apps
+	}
+	return nil
+}
+
+func (x *DetectHostAppsResponse) GetDiscoveryGranted() bool {
+	if x != nil {
+		return x.DiscoveryGranted
+	}
+	return false
+}
+
 var File_solir_clef_v1_tools_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_tools_proto_rawDesc = "" +
@@ -683,7 +1053,15 @@ const file_solir_clef_v1_tools_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2 .solir.clef.v1.InstallMethodKindR\x04kind\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x18\n" +
 	"\acommand\x18\x03 \x01(\tR\acommand\x12\x1c\n" +
-	"\tavailable\x18\x04 \x01(\bR\tavailable\"\xe8\x02\n" +
+	"\tavailable\x18\x04 \x01(\bR\tavailable\"\xec\x01\n" +
+	"\x14ToolRuntimeCandidate\x121\n" +
+	"\x06source\x18\x01 \x01(\x0e2\x19.solir.clef.v1.ToolSourceR\x06source\x12!\n" +
+	"\forigin_label\x18\x02 \x01(\tR\voriginLabel\x12\x1f\n" +
+	"\vbinary_path\x18\x03 \x01(\tR\n" +
+	"binaryPath\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x12'\n" +
+	"\x0fcapability_tier\x18\x05 \x01(\tR\x0ecapabilityTier\x12\x1a\n" +
+	"\brunnable\x18\x06 \x01(\bR\brunnable\"\xca\x05\n" +
 	"\tToolEntry\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
@@ -698,7 +1076,17 @@ const file_solir_clef_v1_tools_proto_rawDesc = "" +
 	"\n" +
 	"login_hint\x18\t \x01(\tR\tloginHint\x12E\n" +
 	"\x0finstall_methods\x18\n" +
-	" \x03(\v2\x1c.solir.clef.v1.InstallMethodR\x0einstallMethods\"\x12\n" +
+	" \x03(\v2\x1c.solir.clef.v1.InstallMethodR\x0einstallMethods\x12%\n" +
+	"\x0eruntime_origin\x18\v \x01(\tR\rruntimeOrigin\x12'\n" +
+	"\x0fcapability_tier\x18\f \x01(\tR\x0ecapabilityTier\x12C\n" +
+	"\n" +
+	"candidates\x18\r \x03(\v2#.solir.clef.v1.ToolRuntimeCandidateR\n" +
+	"candidates\x12%\n" +
+	"\x0elatest_version\x18\x0e \x01(\tR\rlatestVersion\x12)\n" +
+	"\x10update_available\x18\x0f \x01(\bR\x0fupdateAvailable\x12*\n" +
+	"\x11release_notes_url\x18\x10 \x01(\tR\x0freleaseNotesUrl\x12&\n" +
+	"\x0fchecked_at_unix\x18\x11 \x01(\x03R\rcheckedAtUnix\x12%\n" +
+	"\x0eupgrade_method\x18\x12 \x01(\tR\rupgradeMethod\"\x12\n" +
 	"\x10ListToolsRequest\"\x95\x01\n" +
 	"\x11ListToolsResponse\x12.\n" +
 	"\x05tools\x18\x01 \x03(\v2\x18.solir.clef.v1.ToolEntryR\x05tools\x12+\n" +
@@ -714,19 +1102,34 @@ const file_solir_clef_v1_tools_proto_rawDesc = "" +
 	"\atool_id\x18\x01 \x01(\tR\x06toolId\x128\n" +
 	"\x06method\x18\x02 \x01(\x0e2 .solir.clef.v1.InstallMethodKindR\x06method\"-\n" +
 	"\x12UpgradeToolRequest\x12\x17\n" +
-	"\atool_id\x18\x01 \x01(\tR\x06toolId\"i\n" +
+	"\atool_id\x18\x01 \x01(\tR\x06toolId\"Y\n" +
+	"\x17CheckToolUpdatesRequest\x12\x19\n" +
+	"\btool_ids\x18\x01 \x03(\tR\atoolIds\x12#\n" +
+	"\rforce_refresh\x18\x02 \x01(\bR\fforceRefresh\"i\n" +
 	"\fToolLogDelta\x12\x17\n" +
 	"\atool_id\x18\x01 \x01(\tR\x06toolId\x12\x12\n" +
 	"\x04line\x18\x02 \x01(\tR\x04line\x12\x12\n" +
 	"\x04done\x18\x03 \x01(\bR\x04done\x12\x18\n" +
-	"\asuccess\x18\x04 \x01(\bR\asuccess*\x8b\x01\n" +
+	"\asuccess\x18\x04 \x01(\bR\asuccess\"\x87\x01\n" +
+	"\fHostAppEntry\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
+	"\bcategory\x18\x03 \x01(\tR\bcategory\x12\x19\n" +
+	"\bapp_path\x18\x04 \x01(\tR\aappPath\x12\x1c\n" +
+	"\tinstalled\x18\x05 \x01(\bR\tinstalled\"\x17\n" +
+	"\x15DetectHostAppsRequest\"v\n" +
+	"\x16DetectHostAppsResponse\x12/\n" +
+	"\x04apps\x18\x01 \x03(\v2\x1b.solir.clef.v1.HostAppEntryR\x04apps\x12+\n" +
+	"\x11discovery_granted\x18\x02 \x01(\bR\x10discoveryGranted*\xc8\x01\n" +
 	"\n" +
 	"ToolSource\x12\x1b\n" +
 	"\x17TOOL_SOURCE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TOOL_SOURCE_NONE\x10\x01\x12\x17\n" +
 	"\x13TOOL_SOURCE_SANDBOX\x10\x02\x12\x14\n" +
 	"\x10TOOL_SOURCE_HOST\x10\x03\x12\x1b\n" +
-	"\x17TOOL_SOURCE_CUSTOM_PATH\x10\x04*\xdd\x01\n" +
+	"\x17TOOL_SOURCE_CUSTOM_PATH\x10\x04\x12\x1b\n" +
+	"\x17TOOL_SOURCE_DESKTOP_APP\x10\x05\x12\x1e\n" +
+	"\x1aTOOL_SOURCE_DESKTOP_BRIDGE\x10\x06*\xdd\x01\n" +
 	"\x11InstallMethodKind\x12#\n" +
 	"\x1fINSTALL_METHOD_KIND_UNSPECIFIED\x10\x00\x12'\n" +
 	"#INSTALL_METHOD_KIND_OFFICIAL_BINARY\x10\x01\x12\x1c\n" +
@@ -748,31 +1151,39 @@ func file_solir_clef_v1_tools_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_tools_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_solir_clef_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_solir_clef_v1_tools_proto_goTypes = []any{
-	(ToolSource)(0),            // 0: solir.clef.v1.ToolSource
-	(InstallMethodKind)(0),     // 1: solir.clef.v1.InstallMethodKind
-	(*InstallMethod)(nil),      // 2: solir.clef.v1.InstallMethod
-	(*ToolEntry)(nil),          // 3: solir.clef.v1.ToolEntry
-	(*ListToolsRequest)(nil),   // 4: solir.clef.v1.ListToolsRequest
-	(*ListToolsResponse)(nil),  // 5: solir.clef.v1.ListToolsResponse
-	(*ScanToolsRequest)(nil),   // 6: solir.clef.v1.ScanToolsRequest
-	(*SetToolPathRequest)(nil), // 7: solir.clef.v1.SetToolPathRequest
-	(*InstallToolRequest)(nil), // 8: solir.clef.v1.InstallToolRequest
-	(*UpgradeToolRequest)(nil), // 9: solir.clef.v1.UpgradeToolRequest
-	(*ToolLogDelta)(nil),       // 10: solir.clef.v1.ToolLogDelta
+	(ToolSource)(0),                 // 0: solir.clef.v1.ToolSource
+	(InstallMethodKind)(0),          // 1: solir.clef.v1.InstallMethodKind
+	(*InstallMethod)(nil),           // 2: solir.clef.v1.InstallMethod
+	(*ToolRuntimeCandidate)(nil),    // 3: solir.clef.v1.ToolRuntimeCandidate
+	(*ToolEntry)(nil),               // 4: solir.clef.v1.ToolEntry
+	(*ListToolsRequest)(nil),        // 5: solir.clef.v1.ListToolsRequest
+	(*ListToolsResponse)(nil),       // 6: solir.clef.v1.ListToolsResponse
+	(*ScanToolsRequest)(nil),        // 7: solir.clef.v1.ScanToolsRequest
+	(*SetToolPathRequest)(nil),      // 8: solir.clef.v1.SetToolPathRequest
+	(*InstallToolRequest)(nil),      // 9: solir.clef.v1.InstallToolRequest
+	(*UpgradeToolRequest)(nil),      // 10: solir.clef.v1.UpgradeToolRequest
+	(*CheckToolUpdatesRequest)(nil), // 11: solir.clef.v1.CheckToolUpdatesRequest
+	(*ToolLogDelta)(nil),            // 12: solir.clef.v1.ToolLogDelta
+	(*HostAppEntry)(nil),            // 13: solir.clef.v1.HostAppEntry
+	(*DetectHostAppsRequest)(nil),   // 14: solir.clef.v1.DetectHostAppsRequest
+	(*DetectHostAppsResponse)(nil),  // 15: solir.clef.v1.DetectHostAppsResponse
 }
 var file_solir_clef_v1_tools_proto_depIdxs = []int32{
-	1, // 0: solir.clef.v1.InstallMethod.kind:type_name -> solir.clef.v1.InstallMethodKind
-	0, // 1: solir.clef.v1.ToolEntry.source:type_name -> solir.clef.v1.ToolSource
-	2, // 2: solir.clef.v1.ToolEntry.install_methods:type_name -> solir.clef.v1.InstallMethod
-	3, // 3: solir.clef.v1.ListToolsResponse.tools:type_name -> solir.clef.v1.ToolEntry
-	1, // 4: solir.clef.v1.InstallToolRequest.method:type_name -> solir.clef.v1.InstallMethodKind
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	1,  // 0: solir.clef.v1.InstallMethod.kind:type_name -> solir.clef.v1.InstallMethodKind
+	0,  // 1: solir.clef.v1.ToolRuntimeCandidate.source:type_name -> solir.clef.v1.ToolSource
+	0,  // 2: solir.clef.v1.ToolEntry.source:type_name -> solir.clef.v1.ToolSource
+	2,  // 3: solir.clef.v1.ToolEntry.install_methods:type_name -> solir.clef.v1.InstallMethod
+	3,  // 4: solir.clef.v1.ToolEntry.candidates:type_name -> solir.clef.v1.ToolRuntimeCandidate
+	4,  // 5: solir.clef.v1.ListToolsResponse.tools:type_name -> solir.clef.v1.ToolEntry
+	1,  // 6: solir.clef.v1.InstallToolRequest.method:type_name -> solir.clef.v1.InstallMethodKind
+	13, // 7: solir.clef.v1.DetectHostAppsResponse.apps:type_name -> solir.clef.v1.HostAppEntry
+	8,  // [8:8] is the sub-list for method output_type
+	8,  // [8:8] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_tools_proto_init() }
@@ -786,7 +1197,7 @@ func file_solir_clef_v1_tools_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_tools_proto_rawDesc), len(file_solir_clef_v1_tools_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   9,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

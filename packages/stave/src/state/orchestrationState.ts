@@ -1,10 +1,13 @@
 import type {
   AuditReceiptItem,
+  CollaborationModeName,
   DagSnapshotSummary,
   GuardianPolicyState,
   InlineDiffReviewNote,
+  PendingUserInputPrompt,
   PlanGoalSnapshot,
   QueuedMessageItem,
+  SessionSearchHitSummary,
   SessionSummary,
   SubagentActivityItem,
   TrustLedgerItem,
@@ -15,18 +18,27 @@ export interface StaveOrchestrationState {
   readonly queuedBySession: Readonly<Record<string, readonly QueuedMessageItem[]>>;
   readonly subagentsBySession: Readonly<Record<string, readonly SubagentActivityItem[]>>;
   readonly planGoalBySession: Readonly<Record<string, PlanGoalSnapshot>>;
+  readonly pendingUserInputBySession: Readonly<Record<string, PendingUserInputPrompt>>;
+  readonly collaborationMode: CollaborationModeName;
+  readonly dismissedPlanBlockIds: Readonly<Record<string, true>>;
   readonly dagByProjectId: Readonly<Record<string, DagSnapshotSummary>>;
   readonly trustLedger: readonly TrustLedgerItem[];
   readonly guardianPolicy: GuardianPolicyState;
   readonly auditReceipts: readonly AuditReceiptItem[];
   readonly reviewNotesByProjectId: Readonly<Record<string, readonly InlineDiffReviewNote[]>>;
   readonly worktreeRecoveryNotice: WorktreeRecoveryNotice | null;
+  readonly sessionSearchQuery: string;
+  readonly sessionSearchHits: readonly SessionSearchHitSummary[];
+  readonly sessionSearchBusy: boolean;
 }
 
 export const INITIAL_ORCHESTRATION_STATE: StaveOrchestrationState = {
   queuedBySession: {},
   subagentsBySession: {},
   planGoalBySession: {},
+  pendingUserInputBySession: {},
+  collaborationMode: "default",
+  dismissedPlanBlockIds: {},
   dagByProjectId: {},
   trustLedger: [],
   guardianPolicy: {
@@ -37,6 +49,9 @@ export const INITIAL_ORCHESTRATION_STATE: StaveOrchestrationState = {
   auditReceipts: [],
   reviewNotesByProjectId: {},
   worktreeRecoveryNotice: null,
+  sessionSearchQuery: "",
+  sessionSearchHits: [],
+  sessionSearchBusy: false,
 };
 
 export function clearUnreadEntry(

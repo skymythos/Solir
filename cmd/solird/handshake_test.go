@@ -45,8 +45,8 @@ func TestSolirdUnixSocketHandshakeAndExitWithParent(t *testing.T) {
 		t.Fatalf("unexpected ready banner: %q err=%v", line, err)
 	}
 
-	// Push live NDJSON secrets.sync over private stdin pipe (must not break ExitWithParent)
 	_, _ = stdinW.Write([]byte(`{"op":"secrets.sync","set":{"ANTHROPIC_API_KEY":"sk-live-sync-99999"},"delete":["OPENAI_API_KEY"]}` + "\n"))
+	_, _ = stdinW.Write([]byte(`{"op":"system.wake"}` + "\n"))
 
 	// Verify unauthorized connection without bootSecret is immediately dropped
 	badConn, err := net.Dial("unix", sockPath)

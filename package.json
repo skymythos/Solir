@@ -17,6 +17,7 @@
     "codegen:check": "buf lint && node scripts/check-native-spec.mjs && node scripts/generate-i18n.mjs --check && node scripts/check-i18n.mjs",
     "check:prod-glass": "node scripts/check-prod-no-dev-glass.mjs && node scripts/check-prod-no-mock.mjs",
     "check:swift": "node scripts/check-swift-guard.mjs --self-test && node scripts/check-swift-guard.mjs",
+    "package:dmg": "bash scripts/package-solir-dmg.sh",
     "test:stave": "vitest run",
     "check:stave": "pnpm codegen:check && pnpm depcruise && pnpm fmt:check && pnpm lint:stave && pnpm typecheck && pnpm test:stave && pnpm --filter @solir/electron build && pnpm --filter @solir/electron test && pnpm build && pnpm check:prod-glass && pnpm check:swift"
   },

@@ -10,34 +10,38 @@ import (
 	"strings"
 )
 
-// AgentRunSpec describes an ephemeral isolated run configuration that NEVER
-// mutates third-party agent home directories (~/.claude, ~/.codex, ~/.gemini, ~/.grok),
-// enforcing Stave INV-12.
+type MCPServerSpec struct {
+	Name    string
+	Command string
+	Args    []string
+	Env     map[string]string
+	EnvVars []string
+}
+
 type AgentRunSpec struct {
 	RunID         string
 	SolirHome     string
-	CLI           string // "claude" | "codex" | "gemini" | "grok"
+	CLI           string
 	MCPServers    map[string]any
 	SystemPrompt  string
 	ExtraSettings map[string]any
 }
 
-// PreparedRun contains the ephemeral files, CLI flags, and env vars for launching
-// an external agent CLI without touching any user-global third-party config.
 type PreparedRun struct {
-	RunDir       string
-	SettingsPath string
-	MCPPath      string
-	CLIArgs      []string
-	EnvOverlay   map[string]string
+	RunDir          string
+	SettingsPath    string
+	MCPPath         string
+	CLIArgs         []string
+	EnvOverlay      map[string]string
+	TypedMCPServers []MCPServerSpec
 }
 
-// validatedRunSpec is parsed once at PrepareEphemeralRun L0 so L2 helpers trust normalized fields.
 type validatedRunSpec struct {
 	runID         string
 	solirHome     string
 	cli           string
 	mcpServers    map[string]any
+	typedMCP      []MCPServerSpec
 	systemPrompt  string
 	extraSettings map[string]any
 }
@@ -56,9 +60,96 @@ func parseAgentRunSpec(spec AgentRunSpec) (validatedRunSpec, error) {
 		solirHome:     solirHome,
 		cli:           strings.ToLower(strings.TrimSpace(spec.CLI)),
 		mcpServers:    spec.MCPServers,
+		typedMCP:      NormalizeMCPServers(spec.MCPServers),
 		systemPrompt:  strings.TrimSpace(spec.SystemPrompt),
 		extraSettings: spec.ExtraSettings,
 	}, nil
+}
+
+func NormalizeMCPServers(raw map[string]any) []MCPServerSpec {
+	if len(raw) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(raw))
+	for name := range raw {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	out := make([]MCPServerSpec, 0, len(names))
+	for _, name := range names {
+		spec, ok := parseSingleMCPServer(name, raw[name])
+		if !ok {
+			continue
+		}
+		out = append(out, spec)
+	}
+	return out
+}
+
+func parseSingleMCPServer(name string, rawCfg any) (MCPServerSpec, bool) {
+	cleanName := strings.TrimSpace(name)
+	cfg, ok := rawCfg.(map[string]any)
+	if cleanName == "" || !ok {
+		return MCPServerSpec{}, false
+	}
+	cmd, _ := cfg["command"].(string)
+	cleanCmd := strings.TrimSpace(cmd)
+	if cleanCmd == "" {
+		return MCPServerSpec{}, false
+	}
+	return MCPServerSpec{
+		Name:    cleanName,
+		Command: cleanCmd,
+		Args:    extractStringSlice(cfg["args"]),
+		Env:     extractStringMap(cfg["env"]),
+		EnvVars: codexMCPEnvVars(cleanName, cfg),
+	}, true
+}
+
+func extractStringSlice(raw any) []string {
+	switch typed := raw.(type) {
+	case []string:
+		if len(typed) == 0 {
+			return nil
+		}
+		return append([]string(nil), typed...)
+	case []any:
+		out := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func extractStringMap(raw any) map[string]string {
+	switch typed := raw.(type) {
+	case map[string]string:
+		if len(typed) == 0 {
+			return nil
+		}
+		out := make(map[string]string, len(typed))
+		maps.Copy(out, typed)
+		return out
+	case map[string]any:
+		out := make(map[string]string, len(typed))
+		for k, v := range typed {
+			if s, ok := v.(string); ok {
+				out[k] = s
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 // PrepareEphemeralRun writes per-run config solely under <SolirHome>/runs/<RunID>/ephemeral/.
@@ -74,8 +165,9 @@ func PrepareEphemeralRun(spec AgentRunSpec) (*PreparedRun, error) {
 	}
 
 	out := &PreparedRun{
-		RunDir:     ephemeralDir,
-		EnvOverlay: map[string]string{"SOLIR_EPHEMERAL_RUN_DIR": ephemeralDir},
+		RunDir:          ephemeralDir,
+		EnvOverlay:      map[string]string{"SOLIR_EPHEMERAL_RUN_DIR": ephemeralDir},
+		TypedMCPServers: parsed.typedMCP,
 	}
 	if err := writeRunConfigs(ephemeralDir, parsed, out); err != nil {
 		return nil, err
@@ -124,39 +216,26 @@ func applyCLIBindings(spec validatedRunSpec, out *PreparedRun) {
 	case "codex":
 		if out.MCPPath != "" {
 			out.EnvOverlay["SOLIR_CODEX_MCP_CONFIG"] = out.MCPPath
-			appendCodexMCPFlags(spec.mcpServers, &out.CLIArgs)
+			appendCodexMCPFlags(spec.typedMCP, &out.CLIArgs)
 		}
-	case "agy", "gemini", "grok", "qwen":
+	case "agy", "gemini", "grok", "qwen", "opencode", "pi":
 		if out.MCPPath != "" {
 			out.EnvOverlay["SOLIR_MCP_CONFIG"] = out.MCPPath
 		}
 	}
 }
 
-func appendCodexMCPFlags(servers map[string]any, cliArgs *[]string) {
-	names := make([]string, 0, len(servers))
-	for name := range servers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		cfg, ok := servers[name].(map[string]any)
-		if !ok {
-			continue
-		}
-		cmd, _ := cfg["command"].(string)
-		if strings.TrimSpace(cmd) == "" {
-			continue
-		}
-		safeName := strings.ReplaceAll(strings.TrimSpace(name), "-", "_")
-		cmdLit, _ := json.Marshal(cmd)
+func appendCodexMCPFlags(servers []MCPServerSpec, cliArgs *[]string) {
+	for _, srv := range servers {
+		safeName := strings.ReplaceAll(srv.Name, "-", "_")
+		cmdLit, _ := json.Marshal(srv.Command)
 		*cliArgs = append(*cliArgs, "-c", fmt.Sprintf("mcp_servers.%s.command=%s", safeName, string(cmdLit)))
-		if args, ok := cfg["args"].([]string); ok {
-			argsLit, _ := json.Marshal(args)
+		if len(srv.Args) > 0 {
+			argsLit, _ := json.Marshal(srv.Args)
 			*cliArgs = append(*cliArgs, "-c", fmt.Sprintf("mcp_servers.%s.args=%s", safeName, string(argsLit)))
 		}
-		if envVars := codexMCPEnvVars(name, cfg); len(envVars) > 0 {
-			envLit, _ := json.Marshal(envVars)
+		if len(srv.EnvVars) > 0 {
+			envLit, _ := json.Marshal(srv.EnvVars)
 			*cliArgs = append(*cliArgs, "-c", fmt.Sprintf("mcp_servers.%s.env_vars=%s", safeName, string(envLit)))
 		}
 	}

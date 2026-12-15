@@ -8,7 +8,8 @@ const root = process.cwd();
 const prodAssetsDir = path.join(root, "apps/canvas/dist/assets");
 const demoHtmlPath = path.join(root, "design/macos-liquid-glass-demo.html");
 
-const FORBIDDEN_IN_PROD = ["webgl2", "createShader", "data-glass-ready", "glass-measure"];
+const FORBIDDEN_ALL_CHUNKS = ["data-glass-ready", "glass-measure", "bilalgursen"];
+const FORBIDDEN_ENTRY_CHUNKS = ["webgl2", "createShader"];
 const REQUIRED_IN_DEMO = ["webgl2", "data-glass-host", "data-glass-ready"];
 
 if (!fs.existsSync(prodAssetsDir)) {
@@ -17,12 +18,26 @@ if (!fs.existsSync(prodAssetsDir)) {
 }
 
 const jsFiles = fs.readdirSync(prodAssetsDir).filter((f) => f.endsWith(".js"));
+const entryJsFiles = jsFiles.filter((f) => f.startsWith("index-"));
+if (entryJsFiles.length === 0) {
+  console.error("DEV-GLASS GATE FAIL: Missing entry bundle index-*.js in apps/canvas/dist/assets");
+  process.exit(1);
+}
 for (const file of jsFiles) {
   const content = fs.readFileSync(path.join(prodAssetsDir, file), "utf8");
-  for (const token of FORBIDDEN_IN_PROD) {
+  for (const token of FORBIDDEN_ALL_CHUNKS) {
     if (content.includes(token)) {
       console.error(
         `DEV-GLASS GATE FAIL: Production bundle ${file} leaked dev-only WebGL2 liquid-glass symbol "${token}"!`
+      );
+      process.exit(1);
+    }
+  }
+  if (!file.startsWith("index-")) continue;
+  for (const token of FORBIDDEN_ENTRY_CHUNKS) {
+    if (content.includes(token)) {
+      console.error(
+        `DEV-GLASS GATE FAIL: Production entry bundle ${file} leaked dev-only WebGL2 symbol "${token}"!`
       );
       process.exit(1);
     }

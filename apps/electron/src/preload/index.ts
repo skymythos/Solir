@@ -11,6 +11,8 @@ import {
   type ElectronHostPlatform,
   type GlassRegionRect,
   type HostSurfaceEvent,
+  type LiveDictationEvent,
+  type LiveDictationStartResult,
   type NativeContextMenuItem,
   type OfflineDictationResult,
   type OfflineDictationStatus,
@@ -130,6 +132,12 @@ function createBrowserApi(): SolirElectronBridge["browser"] {
         listeners.delete(cb);
       };
     },
+    toggleDevTools(tabId: string): Promise<BrowserBridgeResponse> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.BROWSER_INVOKE, {
+        op: "toggleDevTools",
+        tabId,
+      });
+    },
   };
 }
 
@@ -165,6 +173,13 @@ function createGlassApi(hasNativeGlass: boolean): SolirElectronBridge["glass"] {
 }
 
 function createDesktopDelightApi(): DesktopDelightBridge {
+  const dictationListeners = new Set<(event: LiveDictationEvent) => void>();
+  ipcRenderer.on(SOLIR_IPC_CHANNELS.DICTATION_LIVE_EVENT, (_event, payload: LiveDictationEvent) => {
+    for (const cb of dictationListeners) {
+      cb(payload);
+    }
+  });
+
   return {
     detachTab(tabId: string, kind: string, title: string): Promise<boolean> {
       return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.DETACH_TAB, { tabId, kind, title });
@@ -196,6 +211,18 @@ function createDesktopDelightApi(): DesktopDelightBridge {
       return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.DICTATION_TRANSCRIBE_LOCAL, {
         input: textOrWavPath,
       });
+    },
+    startLiveDictation(locale?: string): Promise<LiveDictationStartResult> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.DICTATION_START_LIVE, { locale });
+    },
+    stopLiveDictation(): Promise<void> {
+      return ipcRenderer.invoke(SOLIR_IPC_CHANNELS.DICTATION_STOP_LIVE);
+    },
+    onDictationEvent(cb: (event: LiveDictationEvent) => void): () => void {
+      dictationListeners.add(cb);
+      return () => {
+        dictationListeners.delete(cb);
+      };
     },
   };
 }

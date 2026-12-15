@@ -1,84 +1,26 @@
 import { useState } from "react";
-import { FileDiff, RefreshCw } from "lucide-react";
+import { Columns2, FileDiff, RefreshCw, Rows2 } from "lucide-react";
 import type { DiffFileSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
+import {
+  isAnnotatableDiffLine,
+  PierreDiffRenderer,
+  resolveDiffLineNumber,
+  type DiffViewMode,
+  type ParsedDiffLine,
+} from "../../primitives/PierreDiffRenderer";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import { DiffNoteTrigger, DiffReviewNoteTray, InlineDiffNoteComposer } from "./DiffReviewNoteTray";
+import { GitControlBar } from "./GitControlBar";
+import { PullRequestStatusCard } from "./PullRequestStatusCard";
 
-type DiffLineKind = "hunk" | "add" | "del" | "meta" | "ctx";
-
-interface ParsedDiffLine {
-  readonly id: string;
-  readonly kind: DiffLineKind;
-  readonly oldLine: number | null;
-  readonly newLine: number | null;
-  readonly text: string;
-}
-
-const ANNOTATABLE_KINDS: ReadonlySet<DiffLineKind> = new Set(["add", "del", "ctx"]);
-const LINE_NUM_CLASS =
-  "w-9 shrink-0 select-none border-r border-border/50 px-1.5 text-right text-[10px] text-muted-foreground/80";
-
-const LINE_STYLE_MAP: Readonly<Record<DiffLineKind, string>> = {
-  hunk: "bg-[var(--diff-hunk-bg)] text-primary font-semibold",
-  add: "bg-[var(--diff-add-bg)] text-[var(--ok)]",
-  del: "bg-[var(--diff-del-bg)] text-destructive",
-  meta: "bg-secondary/40 text-muted-foreground",
-  ctx: "text-foreground/85",
-};
-
-const HUNK_HEADER_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
-
-function classifyDiffLine(raw: string): DiffLineKind {
-  if (raw.startsWith("@@")) return "hunk";
-  if (raw.startsWith("+++") || raw.startsWith("---") || raw.startsWith("diff --git")) return "meta";
-  if (raw.startsWith("+")) return "add";
-  if (raw.startsWith("-")) return "del";
-  return "ctx";
-}
-
-function parseHunkStart(line: string, fallbackOld: number, fallbackNew: number) {
-  const m = HUNK_HEADER_RE.exec(line);
-  if (!m) return { oldNum: fallbackOld, newNum: fallbackNew };
-  return { oldNum: Number(m[1]), newNum: Number(m[2]) };
-}
-
-function parseUnifiedPatch(filePath: string, patch: string): readonly ParsedDiffLine[] {
-  if (!patch.trim()) return [];
-  const out: ParsedDiffLine[] = [];
-  let oldNum = 0;
-  let newNum = 0;
-  for (const [idx, line] of patch.split("\n").entries()) {
-    const id = `${filePath}:${idx}`;
-    const kind = classifyDiffLine(line);
-    if (kind === "hunk") {
-      const next = parseHunkStart(line, oldNum, newNum);
-      oldNum = next.oldNum;
-      newNum = next.newNum;
-    }
-    if (kind === "hunk" || kind === "meta") {
-      out.push({ id, kind, oldLine: null, newLine: null, text: line });
-      continue;
-    }
-    if (kind === "add") {
-      out.push({ id, kind, oldLine: null, newLine: newNum, text: line });
-      newNum += 1;
-      continue;
-    }
-    if (kind === "del") {
-      out.push({ id, kind, oldLine: oldNum, newLine: null, text: line });
-      oldNum += 1;
-      continue;
-    }
-    out.push({ id, kind, oldLine: oldNum, newLine: newNum, text: line });
-    oldNum += 1;
-    newNum += 1;
-  }
-  return out;
+interface DiffFilterSelection {
+  readonly seededFocusPath: string | undefined;
+  readonly path: string | null;
 }
 
 function fileButtonClass(isSelected: boolean): string {
@@ -86,15 +28,9 @@ function fileButtonClass(isSelected: boolean): string {
   return "border-border/70 bg-card/70 text-muted-foreground hover:bg-secondary/70 hover:text-foreground";
 }
 
-function formatLineNumber(num: number | null): string {
-  if (num === null || num <= 0) return "";
-  return String(num);
-}
-
-function resolveDiffLineNumber(line: ParsedDiffLine): number | null {
-  if (line.newLine !== null && line.newLine > 0) return line.newLine;
-  if (line.oldLine !== null && line.oldLine > 0) return line.oldLine;
-  return null;
+function viewModeButtonClass(active: boolean): string {
+  if (active) return "bg-card text-foreground shadow-2xs";
+  return "text-muted-foreground hover:text-foreground";
 }
 
 function toggleComposingLine(current: string | null, lineId: string): string | null {
@@ -102,16 +38,95 @@ function toggleComposingLine(current: string | null, lineId: string): string | n
   return lineId;
 }
 
+function selectVisibleDiffs(diffs: readonly DiffFileSummary[], path: string | null) {
+  if (!path) return diffs;
+  const matched = diffs.filter((d) => d.path === path);
+  if (matched.length > 0) return matched;
+  return diffs;
+}
+
+function resolveEffectiveDiffPath(sel: DiffFilterSelection, focusPath?: string): string | null {
+  if (sel.seededFocusPath !== focusPath) return focusPath ?? null;
+  return sel.path;
+}
+
+function DiffModeToggle({
+  viewMode,
+  onChange,
+}: {
+  readonly viewMode: DiffViewMode;
+  readonly onChange: (mode: DiffViewMode) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <fieldset
+      aria-label={t("diff.viewModeAria")}
+      className="m-0 inline-flex items-center rounded-md border border-border bg-secondary/70 p-0.5 text-[10.5px]"
+    >
+      <button
+        type="button"
+        data-testid="solir-diff-mode-unified"
+        aria-pressed={viewMode === "unified"}
+        onClick={() => onChange("unified")}
+        className={cn(
+          "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors",
+          viewModeButtonClass(viewMode === "unified")
+        )}
+      >
+        <Rows2 className="size-3" />
+        <span>{t("diff.modeUnified")}</span>
+      </button>
+      <button
+        type="button"
+        data-testid="solir-diff-mode-split"
+        aria-pressed={viewMode === "split"}
+        onClick={() => onChange("split")}
+        className={cn(
+          "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors",
+          viewModeButtonClass(viewMode === "split")
+        )}
+      >
+        <Columns2 className="size-3" />
+        <span>{t("diff.modeSplit")}</span>
+      </button>
+    </fieldset>
+  );
+}
+
 function DiffFilePatchCard({
   file,
   projectId,
+  viewMode,
 }: {
-  file: DiffFileSummary;
-  projectId: string | null;
+  readonly file: DiffFileSummary;
+  readonly projectId: string | null;
+  readonly viewMode: DiffViewMode;
 }) {
   const { t } = useI18n();
   const [composingLineId, setComposingLineId] = useState<string | null>(null);
-  const lines = parseUnifiedPatch(file.path, file.patch);
+
+  const renderNoteTrigger = (line: ParsedDiffLine) => {
+    if (!projectId || !isAnnotatableDiffLine(line)) return null;
+    return (
+      <DiffNoteTrigger
+        active={composingLineId === line.id}
+        onClick={() => setComposingLineId((prev) => toggleComposingLine(prev, line.id))}
+      />
+    );
+  };
+
+  const renderInlineComposer = (line: ParsedDiffLine) => {
+    if (!projectId || composingLineId !== line.id) return null;
+    return (
+      <InlineDiffNoteComposer
+        projectId={projectId}
+        filePath={file.path}
+        lineNumber={resolveDiffLineNumber(line)}
+        lineText={line.text}
+        onClose={() => setComposingLineId(null)}
+      />
+    );
+  };
 
   return (
     <div
@@ -125,67 +140,16 @@ function DiffFilePatchCard({
           <Badge variant="destructive">-{file.deleted}</Badge>
         </span>
       </div>
-      {lines.length === 0 && (
-        <div className="px-3 py-2.5 text-xs text-muted-foreground">{t("diff.noPatch")}</div>
-      )}
-      {lines.length > 0 && (
-        <div className="solir-thin-scroll overflow-x-auto font-mono text-[11px] leading-5">
-          {lines.map((line) => {
-            const canAnnotate = Boolean(projectId) && ANNOTATABLE_KINDS.has(line.kind);
-            const isComposing = composingLineId === line.id;
-            return (
-              <div key={line.id}>
-                <div
-                  data-diff-line={line.kind}
-                  className={cn("group flex min-w-max items-stretch", LINE_STYLE_MAP[line.kind])}
-                >
-                  <span className={LINE_NUM_CLASS}>{formatLineNumber(line.oldLine)}</span>
-                  <span className={LINE_NUM_CLASS}>{formatLineNumber(line.newLine)}</span>
-                  <span className="flex w-6 shrink-0 select-none items-center justify-center border-r border-border/40">
-                    {canAnnotate && (
-                      <DiffNoteTrigger
-                        active={isComposing}
-                        onClick={() =>
-                          setComposingLineId((prev) => toggleComposingLine(prev, line.id))
-                        }
-                      />
-                    )}
-                  </span>
-                  <span className="whitespace-pre px-2">{line.text}</span>
-                </div>
-                {isComposing && projectId && (
-                  <InlineDiffNoteComposer
-                    projectId={projectId}
-                    filePath={file.path}
-                    lineNumber={resolveDiffLineNumber(line)}
-                    lineText={line.text}
-                    onClose={() => setComposingLineId(null)}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <PierreDiffRenderer
+        filePath={file.path}
+        patch={file.patch}
+        viewMode={viewMode}
+        emptyLabel={t("diff.noPatch")}
+        renderNoteTrigger={renderNoteTrigger}
+        renderInlineComposer={renderInlineComposer}
+      />
     </div>
   );
-}
-
-function selectVisibleDiffs(diffs: readonly DiffFileSummary[], path: string | null) {
-  if (!path) return diffs;
-  const matched = diffs.filter((d) => d.path === path);
-  if (matched.length > 0) return matched;
-  return diffs;
-}
-
-interface DiffFilterSelection {
-  readonly seededFocusPath: string | undefined;
-  readonly path: string | null;
-}
-
-function resolveEffectiveDiffPath(sel: DiffFilterSelection, focusPath?: string): string | null {
-  if (sel.seededFocusPath !== focusPath) return focusPath ?? null;
-  return sel.path;
 }
 
 export function RichDiffView({ focusPath }: { focusPath?: string }) {
@@ -193,6 +157,7 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
   const { t } = useI18n();
   const diffs = useSlice((s) => s.diffs);
   const activeProjectId = useSlice((s) => s.activeProjectId);
+  const [viewMode, setViewMode] = useState<DiffViewMode>("unified");
   const [selection, setSelection] = useState<DiffFilterSelection>(() => ({
     seededFocusPath: focusPath,
     path: focusPath ?? null,
@@ -205,11 +170,15 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
 
   return (
     <div data-testid="solir-rich-diff-view" className="flex h-full min-h-0 flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 px-0.5">
+      <GitControlBar />
+      <PullRequestStatusCard />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         <span className="text-[11px] font-medium text-muted-foreground">
           {t("diff.filesCount", { count: diffs.length })}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          <DiffModeToggle viewMode={viewMode} onChange={setViewMode} />
           {effectivePath && diffs.length > 1 && (
             <Button
               variant="ghost"
@@ -269,7 +238,12 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
         <ScrollArea className="min-h-0 flex-1 pr-1">
           <div className="space-y-2.5 pb-4">
             {visibleFiles.map((file) => (
-              <DiffFilePatchCard key={file.path} file={file} projectId={activeProjectId} />
+              <DiffFilePatchCard
+                key={file.path}
+                file={file}
+                projectId={activeProjectId}
+                viewMode={viewMode}
+              />
             ))}
           </div>
         </ScrollArea>

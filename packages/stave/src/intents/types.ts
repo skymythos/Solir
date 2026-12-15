@@ -1,6 +1,7 @@
 // @solir/stave Intents — Exhaustive Compile-Time AppIntent Union (INV-04, INV-05, INV-09)
 import type { JsonObject } from "../types/json";
 import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
+import type { AccountUpdaterAppIntent } from "./accountUpdaterTypes";
 import type { AdeAppIntent } from "./adeTypes";
 import type { A2uiAppIntent } from "./a2uiTypes";
 import type { ConnectorAppIntent } from "./connectorTypes";
@@ -9,7 +10,10 @@ import type { MaasAppIntent } from "./maasTypes";
 import type { OrchestrationAppIntent } from "./orchestrationTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { RemoteAppIntent } from "./remoteTypes";
+import type { SessionRevertAppIntent } from "./sessionRevertTypes";
+import type { StorageHostAppIntent } from "./storageHostTypes";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
+import type { WorkspaceOpsAppIntent } from "./workspaceOpsTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import type {
@@ -213,6 +217,7 @@ export type AppIntent =
   | ({
       readonly kind: "workspace.openInHost";
       readonly path: string;
+      readonly app?: string;
     } & JsonObject)
   | ({ readonly kind: "workspace.refreshDiff" } & JsonObject)
   | ({
@@ -238,7 +243,11 @@ export type AppIntent =
   | ConnectorAppIntent
   | OrchestrationAppIntent
   | ExtensibilityAppIntent
-  | RemoteAppIntent;
+  | RemoteAppIntent
+  | SessionRevertAppIntent
+  | AccountUpdaterAppIntent
+  | StorageHostAppIntent
+  | WorkspaceOpsAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
 

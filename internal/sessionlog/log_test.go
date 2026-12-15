@@ -69,11 +69,15 @@ func TestAppendReplayIdempotencyAndZeroSQLiteRebuild(t *testing.T) {
 		t.Fatalf("attachment content mismatch")
 	}
 
-	// Re-open store from disk (proves rebuildable index without SQLite).
+	if err := st.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
 	st2, err := Open(dir)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
+	defer func() { _ = st2.Close() }()
 	sums := st2.ListSummaries()
 	if len(sums) != 1 || sums[0].LastSeq != 2 || sums[0].Title != "Refactor Auth" {
 		t.Fatalf("unexpected rebuilt summaries: %+v", sums)
@@ -89,6 +93,7 @@ func TestSessionLogL0BoundaryParsing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
+	defer func() { _ = st.Close() }()
 	if _, _, err := st.Append(AppendInput{SessionID: "../escape", Type: "ev"}); err == nil {
 		t.Fatalf("expected traversal sessionId to fail at L0")
 	}

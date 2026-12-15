@@ -4,6 +4,11 @@ import path from "node:path";
 import { clipboard, dialog, nativeTheme, Notification, shell, type BrowserWindow } from "electron";
 import type { ThemePreference } from "@solir/native-spec";
 import type { ComputerUseHostManager } from "./computerUseHost";
+import {
+  openPathInHostApp,
+  type HostAppExecFileFn,
+  type HostAppShellOpenFn,
+} from "./hostAppLauncher";
 import type { ParsedNativeCommand } from "./ipcParsers";
 import type { RendererSecretSurface } from "./secretCustody";
 import type { ElectronTrustSigner } from "./trustSigner";
@@ -17,6 +22,9 @@ export interface NativeModulesHostDeps {
   readonly computerUse: ComputerUseHostManager;
   readonly getMainWindow: () => BrowserWindow | null;
   readonly onColorSchemeChanged?: (pref: ThemePreference) => void;
+  readonly hostAppExecFile?: HostAppExecFileFn;
+  readonly hostAppShellOpen?: HostAppShellOpenFn;
+  readonly hostPlatform?: NodeJS.Platform;
 }
 
 function hashHandle(handle: string): string {
@@ -202,10 +210,11 @@ export class NativeModulesHost {
       return { path: res.filePaths[0] ?? null };
     }
     if (command.method === "file.openInHost") {
-      const errMsg = await shell.openPath(command.path);
-      if (errMsg.length > 0) {
-        throw new Error(errMsg);
-      }
+      await openPathInHostApp(command.path, command.app, {
+        execFile: this.deps.hostAppExecFile,
+        openPath: this.deps.hostAppShellOpen ?? ((target) => shell.openPath(target)),
+        platform: this.deps.hostPlatform,
+      });
       return { ok: true };
     }
     return { ok: false };

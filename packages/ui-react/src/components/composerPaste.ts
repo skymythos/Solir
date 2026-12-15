@@ -1,4 +1,6 @@
 const GENERIC_IMAGE_NAMES = new Set(["image.png", "image.jpg", "image.jpeg", "image.webp"]);
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "heic"]);
+const MAX_PREVIEW_ENTRIES = 24;
 
 const MIME_TO_EXT: Readonly<Record<string, string>> = {
   "image/png": "png",
@@ -10,19 +12,67 @@ const MIME_TO_EXT: Readonly<Record<string, string>> = {
   "image/heic": "heic",
 };
 
-function extractBase64Payload(result: string | ArrayBuffer | null): string {
+const previewByBasename = new Map<string, string>();
+
+function normalizeBasename(pathOrName: string): string {
+  const parts = pathOrName.split(/[/\\]/);
+  const last = parts[parts.length - 1] ?? pathOrName;
+  return last.trim().toLowerCase();
+}
+
+export function isImageFilename(pathOrName: string): boolean {
+  const name = normalizeBasename(pathOrName);
+  const dot = name.lastIndexOf(".");
+  if (dot < 0) return false;
+  return IMAGE_EXTENSIONS.has(name.slice(dot + 1));
+}
+
+export function registerAttachmentPreview(filename: string, dataUrl: string): void {
+  if (!dataUrl.startsWith("data:image/")) return;
+  const key = normalizeBasename(filename);
+  if (!key) return;
+  previewByBasename.delete(key);
+  previewByBasename.set(key, dataUrl);
+  if (previewByBasename.size > MAX_PREVIEW_ENTRIES) {
+    const oldest = previewByBasename.keys().next().value;
+    if (oldest) previewByBasename.delete(oldest);
+  }
+}
+
+export function getAttachmentPreview(pathOrName: string): string | null {
+  const key = normalizeBasename(pathOrName);
+  return previewByBasename.get(key) ?? null;
+}
+
+export function clearAttachmentPreview(pathOrName: string): void {
+  const key = normalizeBasename(pathOrName);
+  previewByBasename.delete(key);
+}
+
+export function extractBase64Payload(result: string | ArrayBuffer | null): string {
   if (typeof result !== "string") return "";
   const idx = result.indexOf(",");
   if (idx < 0) return "";
   return result.slice(idx + 1);
 }
 
-export function readFileAsBase64(file: File, onDone: (base64: string) => void): void {
+export function readFileAsDataUrl(
+  file: File,
+  onDone: (dataUrl: string, base64: string) => void
+): void {
   const reader = new FileReader();
   reader.addEventListener("load", () => {
-    onDone(extractBase64Payload(reader.result));
+    if (typeof reader.result !== "string") {
+      onDone("", "");
+      return;
+    }
+    onDone(reader.result, extractBase64Payload(reader.result));
   });
   reader.readAsDataURL(file);
+}
+
+export function readFileAsBase64(file: File, onDone: (base64: string) => void): void {
+  readFileAsDataUrl(file, (_dataUrl, base64) => onDone(base64));
 }
 
 export function extractClipboardFiles(data: DataTransfer | null): File[] {

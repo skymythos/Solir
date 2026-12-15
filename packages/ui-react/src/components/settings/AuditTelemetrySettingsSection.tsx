@@ -51,12 +51,18 @@ const PROVIDER_RATES: Readonly<Record<string, ProviderRate>> = {
 };
 
 function resolveUsageTokens(usage: SessionContextUsage): number {
-  const breakdown = Math.max(0, usage.inputTokens) + Math.max(0, usage.outputTokens);
+  const breakdown =
+    Math.max(0, usage.inputTokens) +
+    Math.max(0, usage.cacheWriteTokens ?? 0) +
+    Math.max(0, usage.outputTokens);
   if (breakdown > usage.usedTokens) return breakdown;
   return Math.max(0, usage.usedTokens);
 }
 
 function estimateUsageCostUsd(toolId: string, usage: SessionContextUsage): number {
+  if (typeof usage.costUsd === "number" && Number.isFinite(usage.costUsd) && usage.costUsd > 0) {
+    return usage.costUsd;
+  }
   const rate = PROVIDER_RATES[toolId.toLowerCase()] ?? DEFAULT_PROVIDER_RATE;
   const cachedTokens = Math.max(0, usage.cachedTokens);
   const outputTokens = Math.max(0, usage.outputTokens);

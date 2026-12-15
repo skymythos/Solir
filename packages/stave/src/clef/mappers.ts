@@ -1,35 +1,48 @@
 import {
   GrantScope as PbGrantScope,
-  InstallMethodKind as PbInstallMethodKind,
-  PathAccessMode as PbPathAccessMode,
   PbApprovalStatus,
   PbStreamBlockKind as PbBlockKind,
   PbStreamBlockRole as PbBlockRole,
   PermissionMode as PbPermissionMode,
   RiskLevel as PbRiskLevel,
-  SandboxDriverKind as PbDriverKind,
-  ToolSource as PbToolSource,
   type ApprovalRecord,
+  type ContextUsage,
   type GrantScopeName,
-  type PathGrant,
+  type PbSessionSearchHit,
   type PbStreamBlock,
   type PermissionModeName,
+  type RevertSessionResponse,
   type RiskLevelName,
-  type SandboxSettings,
-  type SandboxState,
   type Session,
+  type SessionContextUsage,
+  type SessionRevertResult,
+  type SessionSearchHitSummary,
   type SessionSummary,
   type StreamBlock,
   type StreamBlockKind,
   type StreamBlockRole,
-  type ToolEntry,
-  type ToolEntrySummary,
-  type ToolInstallOption,
 } from "@solir/protocol";
 import { mintServerApprovedStamp, type AuthoritativeApprovalRecord } from "../state/store";
 import { mapProject, mapSessionRemoteFields } from "./connectorMappers";
+import {
+  mapFailoverOrderByTool,
+  mapRateLimitHitNotice,
+  mapSandboxProfile,
+  mapSandboxProfileListPatch,
+  mapSandboxSettings,
+} from "./sandboxMappers";
+import { mapHostAppEntry, mapToolEntry } from "./toolMappers";
 
-export { mapProject };
+export {
+  mapFailoverOrderByTool,
+  mapHostAppEntry,
+  mapProject,
+  mapRateLimitHitNotice,
+  mapSandboxProfile,
+  mapSandboxProfileListPatch,
+  mapSandboxSettings,
+  mapToolEntry,
+};
 
 const BLOCK_KIND_MAP: Readonly<Record<number, StreamBlockKind>> = {
   [PbBlockKind.TEXT]: "text",
@@ -54,21 +67,6 @@ const PERMISSION_MODE_MAP: Readonly<Record<number, PermissionModeName>> = {
   [PbPermissionMode.AUTO]: "auto",
 };
 
-const TOOL_SOURCE_MAP: Readonly<Record<number, ToolEntrySummary["source"]>> = {
-  [PbToolSource.NONE]: "none",
-  [PbToolSource.SANDBOX]: "sandbox",
-  [PbToolSource.HOST]: "host",
-  [PbToolSource.CUSTOM_PATH]: "custom_path",
-};
-
-const INSTALL_KIND_MAP: Readonly<Record<number, ToolInstallOption["kind"]>> = {
-  [PbInstallMethodKind.OFFICIAL_BINARY]: "official_binary",
-  [PbInstallMethodKind.MISE]: "mise",
-  [PbInstallMethodKind.HOMEBREW]: "homebrew",
-  [PbInstallMethodKind.NPM]: "npm",
-  [PbInstallMethodKind.CARGO]: "cargo",
-};
-
 const RISK_LEVEL_MAP: Readonly<Record<number, RiskLevelName>> = {
   [PbRiskLevel.CRITICAL]: "critical",
   [PbRiskLevel.HIGH]: "high",
@@ -87,16 +85,6 @@ export function mapRiskLevel(level: number): RiskLevelName {
 export function toPbGrantScope(scope: GrantScopeName): PbGrantScope {
   return GRANT_SCOPE_TO_PB[scope];
 }
-
-const DRIVER_KIND_MAP: Readonly<Record<number, SandboxState["driver"]>> = {
-  [PbDriverKind.MICROVM_RESERVED]: "microvm_reserved",
-  [PbDriverKind.OS_NATIVE]: "os_native",
-};
-
-const PATH_ACCESS_MAP: Readonly<Record<number, "read_only" | "read_write">> = {
-  [PbPathAccessMode.READ_WRITE]: "read_write",
-  [PbPathAccessMode.READ_ONLY]: "read_only",
-};
 
 export function mapPermissionMode(mode: number): PermissionModeName {
   return PERMISSION_MODE_MAP[mode] ?? "standard";
@@ -121,6 +109,10 @@ function optMetaStr(v: string): string | undefined {
 
 function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] | undefined {
   if (!meta) return undefined;
+  let exitCode: number | undefined;
+  if (meta.hasExitCode) {
+    exitCode = meta.exitCode;
+  }
   return {
     command: optMetaStr(meta.command),
     durationMs: Number(meta.durationMs) || undefined,
@@ -137,6 +129,17 @@ function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] 
     surfaceId: optMetaStr(meta.surfaceId),
     catalogId: optMetaStr(meta.catalogId),
     protocolVersion: optMetaStr(meta.protocolVersion),
+    turnId: optMetaStr(meta.turnId),
+    phase: optMetaStr(meta.phase),
+    toolKind: optMetaStr(meta.toolKind),
+    exitCode,
+    hasExitCode: meta.hasExitCode || undefined,
+    cwd: optMetaStr(meta.cwd),
+    toolStatus: optMetaStr(meta.toolStatus),
+    checkpointId: optMetaStr(meta.checkpointId),
+    eventSeq: Number(meta.eventSeq) || undefined,
+    hasGitCheckpoint: meta.hasGitCheckpoint || undefined,
+    idempotencyKey: optMetaStr(meta.idempotencyKey),
   };
 }
 
@@ -212,56 +215,48 @@ export function mapApprovalRecord(pb: ApprovalRecord): AuthoritativeApprovalReco
   };
 }
 
-export function mapSandboxSettings(pb: SandboxSettings): SandboxState {
+function normalizeCostUsd(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return raw;
+}
+
+export function mapContextUsage(
+  usage: ContextUsage,
+  fallbackCli: string,
+  fallbackModel: string
+): SessionContextUsage {
   return {
-    rootPath: pb.rootPath,
-    isCustomRoot: pb.isCustomRoot,
-    driver: DRIVER_KIND_MAP[pb.driver] ?? "os_native",
-    activeProfileId: pb.activeProfileId || "default",
-    profiles: pb.profiles.map((p) => ({ id: p.id, name: p.name, homePath: p.homePath })),
-    pathGrants: pb.pathGrants.map((g: PathGrant) => ({
-      path: g.path,
-      access: PATH_ACCESS_MAP[g.access] ?? "read_only",
-      scope: mapGrantScope(g.scope),
-      projectId: g.projectId || undefined,
-    })),
-    domainRules: pb.domainRules.map((d) => ({
-      host: d.host,
-      scope: mapGrantScope(d.scope),
-      projectId: d.projectId || undefined,
-    })),
-    defaultDomains: [...pb.defaultDomains],
-    protectedPaths: [...pb.protectedPaths],
-    discovery: {
-      allowPathScan: Boolean(pb.discovery?.allowPathScan),
-      allowAuthCheck: Boolean(pb.discovery?.allowAuthCheck),
-      grantedAtUnix: Number(pb.discovery?.grantedAtUnix ?? 0n),
-    },
-    computerUse: {
-      enabled: Boolean(pb.computerUse?.enabled),
-      updatedAtUnix: Number(pb.computerUse?.updatedAtUnix ?? 0n),
-      permissionMode: "standard",
-    },
-    sandboxAutoAllow: pb.sandboxAutoAllow,
+    cli: usage.cli || fallbackCli,
+    model: usage.model || fallbackModel,
+    inputTokens: Math.max(0, Number(usage.inputTokens)),
+    cachedTokens: Math.max(0, Number(usage.cachedTokens)),
+    cacheWriteTokens: Math.max(0, Number(usage.cacheWriteTokens)),
+    outputTokens: Math.max(0, Number(usage.outputTokens)),
+    usedTokens: Math.max(0, Number(usage.totalTokens)),
+    contextWindow: Math.max(0, Number(usage.contextWindow)),
+    costUsd: normalizeCostUsd(usage.costUsd),
+    source: "reported",
   };
 }
 
-export function mapToolEntry(pb: ToolEntry): ToolEntrySummary {
+export function mapSessionSearchHit(pb: PbSessionSearchHit): SessionSearchHitSummary {
   return {
-    id: pb.id,
-    name: pb.name,
-    installed: pb.installed,
-    source: TOOL_SOURCE_MAP[pb.source] ?? "none",
-    binaryPath: pb.binaryPath,
-    customPath: pb.customPath,
-    version: pb.version,
-    authenticated: pb.authenticated,
-    loginHint: pb.loginHint,
-    installMethods: pb.installMethods.map((m) => ({
-      kind: INSTALL_KIND_MAP[m.kind] ?? "official_binary",
-      label: m.label,
-      command: m.command,
-      available: m.available,
-    })),
+    sessionId: pb.sessionId,
+    title: pb.title,
+    cli: pb.cli,
+    snippet: pb.snippet,
+    updatedAtUnix: Number(pb.updatedAtUnix),
+  };
+}
+
+export function mapRevertSessionResponse(pb: RevertSessionResponse): SessionRevertResult {
+  return {
+    sessionId: pb.sessionId,
+    revertedSeq: Number(pb.revertedSeq),
+    restoredTreeSha: pb.restoredTreeSha,
+    filesRestored: pb.filesRestored,
+    restoredPrompt: pb.restoredPrompt,
+    gitReverted: pb.gitReverted,
+    chatReverted: pb.chatReverted,
   };
 }

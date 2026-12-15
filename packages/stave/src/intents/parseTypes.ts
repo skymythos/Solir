@@ -5,6 +5,7 @@ import type {
   WorkspaceTabDescriptor,
 } from "@solir/protocol";
 import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
+import type { AccountUpdaterParsedOverrides } from "./accountUpdaterTypes";
 import type { A2uiParsedOverrides } from "./a2uiTypes";
 import type { NonBlankString, NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedSessionOverrides } from "./parseSession";
@@ -14,6 +15,9 @@ import type { ConnectorParsedOverrides } from "./connectorTypes";
 import type { ExtensibilityParsedOverrides } from "./extensibilityTypes";
 import type { OrchestrationParsedOverrides } from "./orchestrationTypes";
 import type { RemoteParsedOverrides } from "./remoteTypes";
+import type { SessionRevertParsedOverrides } from "./sessionRevertTypes";
+import type { StorageHostParsedOverrides } from "./storageHostTypes";
+import type { WorkspaceOpsParsedOverrides } from "./workspaceOpsTypes";
 
 export type ParsedIntentOverrides = A2uiParsedOverrides &
   ParsedSessionOverrides &
@@ -21,7 +25,11 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
   ConnectorParsedOverrides &
   OrchestrationParsedOverrides &
   ExtensibilityParsedOverrides &
-  RemoteParsedOverrides & {
+  RemoteParsedOverrides &
+  SessionRevertParsedOverrides &
+  AccountUpdaterParsedOverrides &
+  StorageHostParsedOverrides &
+  WorkspaceOpsParsedOverrides & {
     readonly "chat.send": {
       readonly kind: "chat.send";
       readonly sessionId: NonEmptyTrimmedString;
@@ -194,6 +202,7 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
       readonly kind: "project.readFile";
       readonly projectId?: NonEmptyTrimmedString;
       readonly path: NonEmptyTrimmedString;
+      readonly line?: number;
     };
     readonly "project.loadMemory": {
       readonly kind: "project.loadMemory";

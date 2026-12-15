@@ -11,9 +11,6 @@ import {
   captureTabSnapshotIfLive,
   countLiveBrowserGuests,
   createBrowserGuestCallbacks,
-  createTabRecord,
-  dispatchSimpleGuestOp,
-  findLruEvictionCandidate,
   type BrowserGuestEvents,
   type BrowserGuestFactory,
   type BrowserGuestHandle,
@@ -22,9 +19,22 @@ import {
 import {
   evaluateNavigationPolicy,
   MAX_LIVE_BROWSER_VIEWS,
+  mergeAllowedHosts,
   resolveClampedBrowserBounds,
-  resolvePartitionForTab,
 } from "./browserPolicy";
+import {
+  applyAgentActiveOverlay,
+  applyAgentNavigationOverlay,
+  destroyTabRecords,
+  dispatchSimpleGuestOp,
+  evictLruTabs,
+  hideTabAgentOverlay,
+  showTabAgentOverlay,
+  syncActiveGuestVisibility,
+  toggleTabDevTools,
+  upsertBrowserTabRecord,
+  type AuxiliaryBrowserRequest,
+} from "./browserTabOps";
 import {
   dispatchBrowserCookieRequest,
   isBrowserCookieRequest,
@@ -69,6 +79,18 @@ export class BrowserViewManager {
     this.syncActiveVisibility();
   }
 
+  toggleDevTools(tabId: string): BrowserBridgeResponse {
+    return toggleTabDevTools(this.tabs.get(tabId), tabId);
+  }
+
+  showAgentCursorOverlay(tabId: string, statusText: string): Promise<BrowserBridgeResponse> {
+    return showTabAgentOverlay(this.tabs.get(tabId), tabId, statusText);
+  }
+
+  hideAgentCursorOverlay(tabId: string): Promise<BrowserBridgeResponse> {
+    return hideTabAgentOverlay(this.tabs.get(tabId), tabId);
+  }
+
   async handleRequest(req: BrowserBridgeRequest): Promise<BrowserBridgeResponse> {
     if (isBrowserCookieRequest(req)) return dispatchBrowserCookieRequest(this.cookieService, req);
     if (req.op === "openTab") return this.openTab(req);
@@ -81,27 +103,18 @@ export class BrowserViewManager {
   }
 
   private async handleAuxiliaryRequest(
-    req: Extract<
-      BrowserBridgeRequest,
-      {
-        readonly op:
-          | "setBounds"
-          | "setModalVisible"
-          | "setAgentActive"
-          | "listTabs"
-          | "goBack"
-          | "goForward"
-          | "reload"
-          | "setAnnotationMode"
-          | "syncAnnotationPins";
-      }
-    >
+    req: AuxiliaryBrowserRequest
   ): Promise<BrowserBridgeResponse> {
     if (req.op === "setBounds") return this.setBounds(req.bounds);
     if (req.op === "setModalVisible") return this.setModalVisible(req.visible);
     if (req.op === "setAgentActive") {
       return this.setAgentActive(req.tabId, req.active, req.allowedHosts);
     }
+    if (req.op === "toggleDevTools") return this.toggleDevTools(req.tabId);
+    if (req.op === "showAgentCursorOverlay") {
+      return this.showAgentCursorOverlay(req.tabId, req.statusText);
+    }
+    if (req.op === "hideAgentCursorOverlay") return this.hideAgentCursorOverlay(req.tabId);
     if (req.op === "listTabs") {
       return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
     }
@@ -112,47 +125,39 @@ export class BrowserViewManager {
     const records = Array.from(this.tabs.values());
     this.tabs.clear();
     this.activeTabId = null;
-    for (const tab of records) {
-      if (tab.guest !== null) {
-        await tab.guest.destroy(tab.mode === "preview");
-        tab.guest = null;
-      }
-    }
+    await destroyTabRecords(records);
   }
 
   private async openTab(
     req: Extract<BrowserBridgeRequest, { readonly op: "openTab" }>
   ): Promise<BrowserBridgeResponse> {
-    const policy = evaluateNavigationPolicy(req.url, "user", req.allowedHosts);
-    if (!policy.allowed) return { ok: false, error: policy.reason };
+    const actor = req.actor ?? "user";
+    const mergedHosts = mergeAllowedHosts(this.tabs.get(req.tabId)?.allowedHosts, req.allowedHosts);
+    const policy = evaluateNavigationPolicy(req.url, actor, mergedHosts);
+    if (!policy.allowed) {
+      this.emitEvent({
+        type: "blocked",
+        tabId: req.tabId,
+        url: req.url,
+        reason: policy.reason,
+        actor,
+      });
+      return { ok: false, error: policy.reason };
+    }
     if (req.bounds) this.bounds = req.bounds;
-    const record = this.upsertTabRecord(req, policy.normalizedUrl);
+    const record = upsertBrowserTabRecord({
+      tabs: this.tabs,
+      req,
+      normalizedUrl: policy.normalizedUrl,
+      allowedHosts: mergedHosts,
+      actor,
+      seq: this.nextSeq(),
+    });
     await this.ensureLiveGuest(record, false);
     this.switchActiveTab(record);
+    await applyAgentNavigationOverlay(record.guest, actor);
     record.guest?.loadURL(policy.normalizedUrl);
     return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
-  }
-
-  private upsertTabRecord(
-    req: Extract<BrowserBridgeRequest, { readonly op: "openTab" }>,
-    normalizedUrl: string
-  ): BrowserTabRecord {
-    const existing = this.tabs.get(req.tabId);
-    if (existing) {
-      existing.lastUrl = normalizedUrl;
-      existing.lastUsedSeq = this.nextSeq();
-      return existing;
-    }
-    const created = createTabRecord({
-      tabId: req.tabId,
-      mode: req.mode,
-      partition: resolvePartitionForTab(req.mode, req.tabId),
-      normalizedUrl,
-      seq: this.nextSeq(),
-      allowedHosts: req.allowedHosts ?? [],
-    });
-    this.tabs.set(req.tabId, created);
-    return created;
   }
 
   private async activateTab(tabId: string, bounds?: BrowserBounds): Promise<BrowserBridgeResponse> {
@@ -160,8 +165,7 @@ export class BrowserViewManager {
     if (!record) return { ok: false, error: `Unknown browser tab: ${tabId}` };
     if (bounds) this.bounds = bounds;
     record.lastUsedSeq = this.nextSeq();
-    const wasSuspended = record.guest === null;
-    await this.ensureLiveGuest(record, wasSuspended);
+    await this.ensureLiveGuest(record, record.guest === null);
     this.switchActiveTab(record);
     return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
   }
@@ -171,10 +175,7 @@ export class BrowserViewManager {
     if (!record) return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
     this.tabs.delete(tabId);
     if (this.activeTabId === tabId) this.activeTabId = null;
-    if (record.guest !== null) {
-      await record.guest.destroy(record.mode === "preview");
-      record.guest = null;
-    }
+    await destroyTabRecords([record]);
     return buildBrowserTabListResponse(this.tabs.values(), this.activeTabId);
   }
 
@@ -186,7 +187,8 @@ export class BrowserViewManager {
   ): Promise<BrowserBridgeResponse> {
     const record = this.tabs.get(tabId);
     if (!record) return { ok: false, error: `Unknown browser tab: ${tabId}` };
-    const policy = evaluateNavigationPolicy(url, actor, allowedHosts ?? record.allowedHosts);
+    const effectiveHosts = mergeAllowedHosts(record.allowedHosts, allowedHosts);
+    const policy = evaluateNavigationPolicy(url, actor, effectiveHosts);
     if (!policy.allowed) {
       this.emitEvent({ type: "blocked", tabId, url, reason: policy.reason, actor });
       return { ok: false, error: policy.reason };
@@ -194,6 +196,7 @@ export class BrowserViewManager {
     record.lastUrl = policy.normalizedUrl;
     record.lastUsedSeq = this.nextSeq();
     await this.ensureLiveGuest(record, false);
+    await applyAgentNavigationOverlay(record.guest, actor);
     record.guest?.loadURL(policy.normalizedUrl);
     return { ok: true };
   }
@@ -218,39 +221,38 @@ export class BrowserViewManager {
     return { ok: true };
   }
 
-  private setAgentActive(
+  private async setAgentActive(
     tabId: string,
     active: boolean,
     allowedHosts?: readonly string[]
-  ): BrowserBridgeResponse {
+  ): Promise<BrowserBridgeResponse> {
     const record = this.tabs.get(tabId);
     if (!record) return { ok: false, error: `Unknown browser tab: ${tabId}` };
     record.agentActive = active;
-    if (allowedHosts) record.allowedHosts = allowedHosts;
+    if (allowedHosts) record.allowedHosts = mergeAllowedHosts(record.allowedHosts, allowedHosts);
+    await applyAgentActiveOverlay(record.guest, active);
     this.emitEvent({ type: "agentState", tabId, active });
     return { ok: true };
   }
 
   private async ensureLiveGuest(record: BrowserTabRecord, restoreUrl: boolean): Promise<void> {
     if (record.guest !== null) return;
-    await this.evictLruIfNeeded(record.tabId);
-    const callbacks = createBrowserGuestCallbacks(record, this.emitEvent);
-    const guest = this.factory.createGuest(record.partition, callbacks);
+    await evictLruTabs({
+      tabs: this.tabs,
+      maxLiveViews: this.maxLiveViews,
+      incomingTabId: record.tabId,
+      activeTabId: this.activeTabId,
+      countLive: () => this.liveGuestCount,
+      emitEvent: this.emitEvent,
+    });
+    const guest = this.factory.createGuest(
+      record.partition,
+      createBrowserGuestCallbacks(record, this.emitEvent)
+    );
     record.guest = guest;
     if (restoreUrl && record.lastUrl.length > 0) {
       guest.loadURL(record.lastUrl);
       this.emitEvent({ type: "restored", tabId: record.tabId, url: record.lastUrl });
-    }
-  }
-
-  private async evictLruIfNeeded(incomingTabId: string): Promise<void> {
-    while (this.liveGuestCount >= this.maxLiveViews) {
-      const victim = findLruEvictionCandidate(this.tabs.values(), incomingTabId, this.activeTabId);
-      if (victim === null) return;
-      const guest = victim.guest;
-      victim.guest = null;
-      if (guest !== null) await guest.destroy(false);
-      this.emitEvent({ type: "suspended", tabId: victim.tabId, lastUrl: victim.lastUrl });
     }
   }
 
@@ -264,15 +266,12 @@ export class BrowserViewManager {
 
   private syncActiveVisibility(): void {
     if (this.activeTabId === null) return;
-    const active = this.tabs.get(this.activeTabId);
-    if (!active || active.guest === null) return;
-    const effective = resolveClampedBrowserBounds(this.bounds, this.detailBounds);
-    if (this.modalVisible || effective.width <= 0 || effective.height <= 0) {
-      active.guest.detach();
-      return;
-    }
-    active.guest.attach();
-    active.guest.setBounds(effective);
+    syncActiveGuestVisibility({
+      active: this.tabs.get(this.activeTabId),
+      bounds: this.bounds,
+      detailBounds: this.detailBounds,
+      modalVisible: this.modalVisible,
+    });
   }
 
   private nextSeq(): number {

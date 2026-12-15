@@ -1,9 +1,9 @@
 import type {
+  BlockStructuralDescriptor,
   MCPServerInfo,
   SessionMcpUsage,
   SessionSummary,
   SessionThreadSummary,
-  StreamBlock,
 } from "@solir/protocol";
 import type { StaveState } from "./types";
 
@@ -19,8 +19,7 @@ export type SessionOverviewInput = Pick<
   | "activeProjectId"
   | "sessions"
   | "streamingBySession"
-  | "blockIdsBySession"
-  | "blocksById"
+  | "blockDescriptorsBySession"
   | "composerMountedMcps"
   | "mcpServers"
   | "threadsBySession"
@@ -83,19 +82,19 @@ function ensureBucket(
 }
 
 function recordToolCallBlock(
-  blk: StreamBlock,
+  blk: BlockStructuralDescriptor,
   knownServers: readonly MCPServerInfo[],
   mountedSet: Set<string>,
   map: Map<string, McpAccumulator>
 ): void {
-  const toolName = blk.meta?.command || blk.title || "";
+  const toolName = blk.command || blk.title || "";
   if (!toolName) return;
   const server = matchMcpServer(toolName, knownServers);
   if (!server) return;
   const bucket = ensureBucket(map, server, mountedSet.has(server));
   bucket.callCount += 1;
   bucket.tools.add(toolName);
-  if (blk.meta?.isError) bucket.hasError = true;
+  if (blk.isError) bucket.hasError = true;
   if (blk.streaming) bucket.active = true;
 }
 
@@ -158,9 +157,9 @@ function resolveOverviewThreads(state: SessionOverviewInput): readonly SessionTh
 
 export function deriveSessionOverview(state: SessionOverviewInput): DerivedSessionOverview {
   const sessionId = state.activeSessionId;
-  let blockIds: readonly string[] = [];
+  let descriptors: readonly BlockStructuralDescriptor[] = [];
   if (sessionId) {
-    blockIds = state.blockIdsBySession[sessionId] ?? [];
+    descriptors = state.blockDescriptorsBySession[sessionId] ?? [];
   }
   const mountedSet = new Set(state.composerMountedMcps);
   const map = new Map<string, McpAccumulator>();
@@ -169,9 +168,8 @@ export function deriveSessionOverview(state: SessionOverviewInput): DerivedSessi
   for (const name of mountedSet) {
     ensureBucket(map, name, true);
   }
-  for (const id of blockIds) {
-    const blk = state.blocksById[id];
-    if (!blk || blk.kind !== "tool_call") continue;
+  for (const blk of descriptors) {
+    if (blk.kind !== "tool_call") continue;
     toolCallCount += 1;
     recordToolCallBlock(blk, state.mcpServers, mountedSet, map);
   }

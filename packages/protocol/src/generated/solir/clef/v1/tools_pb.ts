@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file solir/clef/v1/tools.proto.
  */
 export const file_solir_clef_v1_tools: GenFile = /*@__PURE__*/
-  fileDesc("Chlzb2xpci9jbGVmL3YxL3Rvb2xzLnByb3RvEg1zb2xpci5jbGVmLnYxInIKDUluc3RhbGxNZXRob2QSLgoEa2luZBgBIAEoDjIgLnNvbGlyLmNsZWYudjEuSW5zdGFsbE1ldGhvZEtpbmQSDQoFbGFiZWwYAiABKAkSDwoHY29tbWFuZBgDIAEoCRIRCglhdmFpbGFibGUYBCABKAgigAIKCVRvb2xFbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWluc3RhbGxlZBgDIAEoCBIpCgZzb3VyY2UYBCABKA4yGS5zb2xpci5jbGVmLnYxLlRvb2xTb3VyY2USEwoLYmluYXJ5X3BhdGgYBSABKAkSEwoLY3VzdG9tX3BhdGgYBiABKAkSDwoHdmVyc2lvbhgHIAEoCRIVCg1hdXRoZW50aWNhdGVkGAggASgIEhIKCmxvZ2luX2hpbnQYCSABKAkSNQoPaW5zdGFsbF9tZXRob2RzGAogAygLMhwuc29saXIuY2xlZi52MS5JbnN0YWxsTWV0aG9kIhIKEExpc3RUb29sc1JlcXVlc3QibgoRTGlzdFRvb2xzUmVzcG9uc2USJwoFdG9vbHMYASADKAsyGC5zb2xpci5jbGVmLnYxLlRvb2xFbnRyeRIZChFkaXNjb3ZlcnlfZW5hYmxlZBgCIAEoCBIVCg1taXNlX2RldGVjdGVkGAMgASgIIi4KEFNjYW5Ub29sc1JlcXVlc3QSGgoSaW5jbHVkZV9hdXRoX2NoZWNrGAEgASgIIjoKElNldFRvb2xQYXRoUmVxdWVzdBIPCgd0b29sX2lkGAEgASgJEhMKC2N1c3RvbV9wYXRoGAIgASgJIlcKEkluc3RhbGxUb29sUmVxdWVzdBIPCgd0b29sX2lkGAEgASgJEjAKBm1ldGhvZBgCIAEoDjIgLnNvbGlyLmNsZWYudjEuSW5zdGFsbE1ldGhvZEtpbmQiJQoSVXBncmFkZVRvb2xSZXF1ZXN0Eg8KB3Rvb2xfaWQYASABKAkiTAoMVG9vbExvZ0RlbHRhEg8KB3Rvb2xfaWQYASABKAkSDAoEbGluZRgCIAEoCRIMCgRkb25lGAMgASgIEg8KB3N1Y2Nlc3MYBCABKAgqiwEKClRvb2xTb3VyY2USGwoXVE9PTF9TT1VSQ0VfVU5TUEVDSUZJRUQQABIUChBUT09MX1NPVVJDRV9OT05FEAESFwoTVE9PTF9TT1VSQ0VfU0FOREJPWBACEhQKEFRPT0xfU09VUkNFX0hPU1QQAxIbChdUT09MX1NPVVJDRV9DVVNUT01fUEFUSBAEKt0BChFJbnN0YWxsTWV0aG9kS2luZBIjCh9JTlNUQUxMX01FVEhPRF9LSU5EX1VOU1BFQ0lGSUVEEAASJwojSU5TVEFMTF9NRVRIT0RfS0lORF9PRkZJQ0lBTF9CSU5BUlkQARIcChhJTlNUQUxMX01FVEhPRF9LSU5EX01JU0UQAhIgChxJTlNUQUxMX01FVEhPRF9LSU5EX0hPTUVCUkVXEAMSGwoXSU5TVEFMTF9NRVRIT0RfS0lORF9OUE0QBBIdChlJTlNUQUxMX01FVEhPRF9LSU5EX0NBUkdPEAVCOFo2Z2l0aHViLmNvbS9Ta3lNeXRob3MtYWkvc2t5Ym90L2ludGVybmFsL2NsZWYvcGI7Y2xlZnBiYgZwcm90bzM");
+  fileDesc("Chlzb2xpci9jbGVmL3YxL3Rvb2xzLnByb3RvEg1zb2xpci5jbGVmLnYxInIKDUluc3RhbGxNZXRob2QSLgoEa2luZBgBIAEoDjIgLnNvbGlyLmNsZWYudjEuSW5zdGFsbE1ldGhvZEtpbmQSDQoFbGFiZWwYAiABKAkSDwoHY29tbWFuZBgDIAEoCRIRCglhdmFpbGFibGUYBCABKAgiqAEKFFRvb2xSdW50aW1lQ2FuZGlkYXRlEikKBnNvdXJjZRgBIAEoDjIZLnNvbGlyLmNsZWYudjEuVG9vbFNvdXJjZRIUCgxvcmlnaW5fbGFiZWwYAiABKAkSEwoLYmluYXJ5X3BhdGgYAyABKAkSDwoHdmVyc2lvbhgEIAEoCRIXCg9jYXBhYmlsaXR5X3RpZXIYBSABKAkSEAoIcnVubmFibGUYBiABKAgi6AMKCVRvb2xFbnRyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWluc3RhbGxlZBgDIAEoCBIpCgZzb3VyY2UYBCABKA4yGS5zb2xpci5jbGVmLnYxLlRvb2xTb3VyY2USEwoLYmluYXJ5X3BhdGgYBSABKAkSEwoLY3VzdG9tX3BhdGgYBiABKAkSDwoHdmVyc2lvbhgHIAEoCRIVCg1hdXRoZW50aWNhdGVkGAggASgIEhIKCmxvZ2luX2hpbnQYCSABKAkSNQoPaW5zdGFsbF9tZXRob2RzGAogAygLMhwuc29saXIuY2xlZi52MS5JbnN0YWxsTWV0aG9kEhYKDnJ1bnRpbWVfb3JpZ2luGAsgASgJEhcKD2NhcGFiaWxpdHlfdGllchgMIAEoCRI3CgpjYW5kaWRhdGVzGA0gAygLMiMuc29saXIuY2xlZi52MS5Ub29sUnVudGltZUNhbmRpZGF0ZRIWCg5sYXRlc3RfdmVyc2lvbhgOIAEoCRIYChB1cGRhdGVfYXZhaWxhYmxlGA8gASgIEhkKEXJlbGVhc2Vfbm90ZXNfdXJsGBAgASgJEhcKD2NoZWNrZWRfYXRfdW5peBgRIAEoAxIWCg51cGdyYWRlX21ldGhvZBgSIAEoCSISChBMaXN0VG9vbHNSZXF1ZXN0Im4KEUxpc3RUb29sc1Jlc3BvbnNlEicKBXRvb2xzGAEgAygLMhguc29saXIuY2xlZi52MS5Ub29sRW50cnkSGQoRZGlzY292ZXJ5X2VuYWJsZWQYAiABKAgSFQoNbWlzZV9kZXRlY3RlZBgDIAEoCCIuChBTY2FuVG9vbHNSZXF1ZXN0EhoKEmluY2x1ZGVfYXV0aF9jaGVjaxgBIAEoCCI6ChJTZXRUb29sUGF0aFJlcXVlc3QSDwoHdG9vbF9pZBgBIAEoCRITCgtjdXN0b21fcGF0aBgCIAEoCSJXChJJbnN0YWxsVG9vbFJlcXVlc3QSDwoHdG9vbF9pZBgBIAEoCRIwCgZtZXRob2QYAiABKA4yIC5zb2xpci5jbGVmLnYxLkluc3RhbGxNZXRob2RLaW5kIiUKElVwZ3JhZGVUb29sUmVxdWVzdBIPCgd0b29sX2lkGAEgASgJIkIKF0NoZWNrVG9vbFVwZGF0ZXNSZXF1ZXN0EhAKCHRvb2xfaWRzGAEgAygJEhUKDWZvcmNlX3JlZnJlc2gYAiABKAgiTAoMVG9vbExvZ0RlbHRhEg8KB3Rvb2xfaWQYASABKAkSDAoEbGluZRgCIAEoCRIMCgRkb25lGAMgASgIEg8KB3N1Y2Nlc3MYBCABKAgiXwoMSG9zdEFwcEVudHJ5EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIY2F0ZWdvcnkYAyABKAkSEAoIYXBwX3BhdGgYBCABKAkSEQoJaW5zdGFsbGVkGAUgASgIIhcKFURldGVjdEhvc3RBcHBzUmVxdWVzdCJeChZEZXRlY3RIb3N0QXBwc1Jlc3BvbnNlEikKBGFwcHMYASADKAsyGy5zb2xpci5jbGVmLnYxLkhvc3RBcHBFbnRyeRIZChFkaXNjb3ZlcnlfZ3JhbnRlZBgCIAEoCCrIAQoKVG9vbFNvdXJjZRIbChdUT09MX1NPVVJDRV9VTlNQRUNJRklFRBAAEhQKEFRPT0xfU09VUkNFX05PTkUQARIXChNUT09MX1NPVVJDRV9TQU5EQk9YEAISFAoQVE9PTF9TT1VSQ0VfSE9TVBADEhsKF1RPT0xfU09VUkNFX0NVU1RPTV9QQVRIEAQSGwoXVE9PTF9TT1VSQ0VfREVTS1RPUF9BUFAQBRIeChpUT09MX1NPVVJDRV9ERVNLVE9QX0JSSURHRRAGKt0BChFJbnN0YWxsTWV0aG9kS2luZBIjCh9JTlNUQUxMX01FVEhPRF9LSU5EX1VOU1BFQ0lGSUVEEAASJwojSU5TVEFMTF9NRVRIT0RfS0lORF9PRkZJQ0lBTF9CSU5BUlkQARIcChhJTlNUQUxMX01FVEhPRF9LSU5EX01JU0UQAhIgChxJTlNUQUxMX01FVEhPRF9LSU5EX0hPTUVCUkVXEAMSGwoXSU5TVEFMTF9NRVRIT0RfS0lORF9OUE0QBBIdChlJTlNUQUxMX01FVEhPRF9LSU5EX0NBUkdPEAVCOFo2Z2l0aHViLmNvbS9Ta3lNeXRob3MtYWkvc2t5Ym90L2ludGVybmFsL2NsZWYvcGI7Y2xlZnBiYgZwcm90bzM");
 
 /**
  * @generated from message solir.clef.v1.InstallMethod
@@ -43,6 +43,48 @@ export type InstallMethod = Message<"solir.clef.v1.InstallMethod"> & {
  */
 export const InstallMethodSchema: GenMessage<InstallMethod> = /*@__PURE__*/
   messageDesc(file_solir_clef_v1_tools, 0);
+
+/**
+ * @generated from message solir.clef.v1.ToolRuntimeCandidate
+ */
+export type ToolRuntimeCandidate = Message<"solir.clef.v1.ToolRuntimeCandidate"> & {
+  /**
+   * @generated from field: solir.clef.v1.ToolSource source = 1;
+   */
+  source: ToolSource;
+
+  /**
+   * @generated from field: string origin_label = 2;
+   */
+  originLabel: string;
+
+  /**
+   * @generated from field: string binary_path = 3;
+   */
+  binaryPath: string;
+
+  /**
+   * @generated from field: string version = 4;
+   */
+  version: string;
+
+  /**
+   * @generated from field: string capability_tier = 5;
+   */
+  capabilityTier: string;
+
+  /**
+   * @generated from field: bool runnable = 6;
+   */
+  runnable: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.ToolRuntimeCandidate.
+ * Use `create(ToolRuntimeCandidateSchema)` to create a new message.
+ */
+export const ToolRuntimeCandidateSchema: GenMessage<ToolRuntimeCandidate> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_tools, 1);
 
 /**
  * @generated from message solir.clef.v1.ToolEntry
@@ -97,6 +139,46 @@ export type ToolEntry = Message<"solir.clef.v1.ToolEntry"> & {
    * @generated from field: repeated solir.clef.v1.InstallMethod install_methods = 10;
    */
   installMethods: InstallMethod[];
+
+  /**
+   * @generated from field: string runtime_origin = 11;
+   */
+  runtimeOrigin: string;
+
+  /**
+   * @generated from field: string capability_tier = 12;
+   */
+  capabilityTier: string;
+
+  /**
+   * @generated from field: repeated solir.clef.v1.ToolRuntimeCandidate candidates = 13;
+   */
+  candidates: ToolRuntimeCandidate[];
+
+  /**
+   * @generated from field: string latest_version = 14;
+   */
+  latestVersion: string;
+
+  /**
+   * @generated from field: bool update_available = 15;
+   */
+  updateAvailable: boolean;
+
+  /**
+   * @generated from field: string release_notes_url = 16;
+   */
+  releaseNotesUrl: string;
+
+  /**
+   * @generated from field: int64 checked_at_unix = 17;
+   */
+  checkedAtUnix: bigint;
+
+  /**
+   * @generated from field: string upgrade_method = 18;
+   */
+  upgradeMethod: string;
 };
 
 /**
@@ -104,7 +186,7 @@ export type ToolEntry = Message<"solir.clef.v1.ToolEntry"> & {
  * Use `create(ToolEntrySchema)` to create a new message.
  */
 export const ToolEntrySchema: GenMessage<ToolEntry> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 1);
+  messageDesc(file_solir_clef_v1_tools, 2);
 
 /**
  * @generated from message solir.clef.v1.ListToolsRequest
@@ -117,7 +199,7 @@ export type ListToolsRequest = Message<"solir.clef.v1.ListToolsRequest"> & {
  * Use `create(ListToolsRequestSchema)` to create a new message.
  */
 export const ListToolsRequestSchema: GenMessage<ListToolsRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 2);
+  messageDesc(file_solir_clef_v1_tools, 3);
 
 /**
  * @generated from message solir.clef.v1.ListToolsResponse
@@ -144,7 +226,7 @@ export type ListToolsResponse = Message<"solir.clef.v1.ListToolsResponse"> & {
  * Use `create(ListToolsResponseSchema)` to create a new message.
  */
 export const ListToolsResponseSchema: GenMessage<ListToolsResponse> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 3);
+  messageDesc(file_solir_clef_v1_tools, 4);
 
 /**
  * @generated from message solir.clef.v1.ScanToolsRequest
@@ -161,7 +243,7 @@ export type ScanToolsRequest = Message<"solir.clef.v1.ScanToolsRequest"> & {
  * Use `create(ScanToolsRequestSchema)` to create a new message.
  */
 export const ScanToolsRequestSchema: GenMessage<ScanToolsRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 4);
+  messageDesc(file_solir_clef_v1_tools, 5);
 
 /**
  * @generated from message solir.clef.v1.SetToolPathRequest
@@ -183,7 +265,7 @@ export type SetToolPathRequest = Message<"solir.clef.v1.SetToolPathRequest"> & {
  * Use `create(SetToolPathRequestSchema)` to create a new message.
  */
 export const SetToolPathRequestSchema: GenMessage<SetToolPathRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 5);
+  messageDesc(file_solir_clef_v1_tools, 6);
 
 /**
  * @generated from message solir.clef.v1.InstallToolRequest
@@ -205,7 +287,7 @@ export type InstallToolRequest = Message<"solir.clef.v1.InstallToolRequest"> & {
  * Use `create(InstallToolRequestSchema)` to create a new message.
  */
 export const InstallToolRequestSchema: GenMessage<InstallToolRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 6);
+  messageDesc(file_solir_clef_v1_tools, 7);
 
 /**
  * @generated from message solir.clef.v1.UpgradeToolRequest
@@ -222,7 +304,29 @@ export type UpgradeToolRequest = Message<"solir.clef.v1.UpgradeToolRequest"> & {
  * Use `create(UpgradeToolRequestSchema)` to create a new message.
  */
 export const UpgradeToolRequestSchema: GenMessage<UpgradeToolRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 7);
+  messageDesc(file_solir_clef_v1_tools, 8);
+
+/**
+ * @generated from message solir.clef.v1.CheckToolUpdatesRequest
+ */
+export type CheckToolUpdatesRequest = Message<"solir.clef.v1.CheckToolUpdatesRequest"> & {
+  /**
+   * @generated from field: repeated string tool_ids = 1;
+   */
+  toolIds: string[];
+
+  /**
+   * @generated from field: bool force_refresh = 2;
+   */
+  forceRefresh: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.CheckToolUpdatesRequest.
+ * Use `create(CheckToolUpdatesRequestSchema)` to create a new message.
+ */
+export const CheckToolUpdatesRequestSchema: GenMessage<CheckToolUpdatesRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_tools, 9);
 
 /**
  * @generated from message solir.clef.v1.ToolLogDelta
@@ -254,7 +358,79 @@ export type ToolLogDelta = Message<"solir.clef.v1.ToolLogDelta"> & {
  * Use `create(ToolLogDeltaSchema)` to create a new message.
  */
 export const ToolLogDeltaSchema: GenMessage<ToolLogDelta> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_tools, 8);
+  messageDesc(file_solir_clef_v1_tools, 10);
+
+/**
+ * @generated from message solir.clef.v1.HostAppEntry
+ */
+export type HostAppEntry = Message<"solir.clef.v1.HostAppEntry"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string category = 3;
+   */
+  category: string;
+
+  /**
+   * @generated from field: string app_path = 4;
+   */
+  appPath: string;
+
+  /**
+   * @generated from field: bool installed = 5;
+   */
+  installed: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.HostAppEntry.
+ * Use `create(HostAppEntrySchema)` to create a new message.
+ */
+export const HostAppEntrySchema: GenMessage<HostAppEntry> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_tools, 11);
+
+/**
+ * @generated from message solir.clef.v1.DetectHostAppsRequest
+ */
+export type DetectHostAppsRequest = Message<"solir.clef.v1.DetectHostAppsRequest"> & {
+};
+
+/**
+ * Describes the message solir.clef.v1.DetectHostAppsRequest.
+ * Use `create(DetectHostAppsRequestSchema)` to create a new message.
+ */
+export const DetectHostAppsRequestSchema: GenMessage<DetectHostAppsRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_tools, 12);
+
+/**
+ * @generated from message solir.clef.v1.DetectHostAppsResponse
+ */
+export type DetectHostAppsResponse = Message<"solir.clef.v1.DetectHostAppsResponse"> & {
+  /**
+   * @generated from field: repeated solir.clef.v1.HostAppEntry apps = 1;
+   */
+  apps: HostAppEntry[];
+
+  /**
+   * @generated from field: bool discovery_granted = 2;
+   */
+  discoveryGranted: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.DetectHostAppsResponse.
+ * Use `create(DetectHostAppsResponseSchema)` to create a new message.
+ */
+export const DetectHostAppsResponseSchema: GenMessage<DetectHostAppsResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_tools, 13);
 
 /**
  * @generated from enum solir.clef.v1.ToolSource
@@ -284,6 +460,16 @@ export enum ToolSource {
    * @generated from enum value: TOOL_SOURCE_CUSTOM_PATH = 4;
    */
   CUSTOM_PATH = 4,
+
+  /**
+   * @generated from enum value: TOOL_SOURCE_DESKTOP_APP = 5;
+   */
+  DESKTOP_APP = 5,
+
+  /**
+   * @generated from enum value: TOOL_SOURCE_DESKTOP_BRIDGE = 6;
+   */
+  DESKTOP_BRIDGE = 6,
 }
 
 /**

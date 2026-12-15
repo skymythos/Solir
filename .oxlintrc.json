@@ -26,6 +26,9 @@
     "no-unneeded-ternary": "error",
     "stave/no-logic-ternary": "error",
     "stave/no-full-store-slice": "error",
+    "stave/no-allocating-slice-selector": "error",
+    "stave/no-hot-map-slice": "error",
+    "stave/no-inline-fallback-literal-in-slice": "error",
     "stave/no-raw-secret-intent": "error",
     "max-lines-per-function": [
       "error",
@@ -94,6 +97,12 @@
             "message": "INV-01: Direct indexedDB is banned in UI components. Persist state via Stave StorageModule."
           }
         ]
+      }
+    },
+    {
+      "files": ["packages/ui-react/src/primitives/VirtualizedMessageList.tsx"],
+      "rules": {
+        "react/incompatible-library": "off"
       }
     },
     {

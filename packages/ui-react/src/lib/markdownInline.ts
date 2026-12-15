@@ -201,27 +201,34 @@ function tryParseDoubleDelimitedAt(
   return { token: buildDelimitedToken(marker, content), next: closeIdx + 2 };
 }
 
-function findSingleAsteriskClose(text: string, start: number): number {
+function findSingleDelimiterClose(text: string, start: number, marker: "*" | "_"): number {
   let i = start;
   while (i < text.length) {
     const ch = text[i];
     if (ch === "\n") return -1;
-    if (ch === "*" && text[i - 1] !== " " && text[i + 1] !== "*") return i;
+    const boundaryOk = marker === "*" || !/[a-zA-Z0-9_]/.test(text[i + 1] ?? "");
+    if (ch === marker && text[i - 1] !== " " && text[i + 1] !== marker && boundaryOk) return i;
     i += 1;
   }
   return -1;
 }
 
-function tryParseSingleAsteriskAt(
+function isEmphasisOpenValid(text: string, idx: number, marker: "*" | "_"): boolean {
+  if (text[idx + 1] === marker || text[idx - 1] === marker) return false;
+  if (marker === "_" && /[a-zA-Z0-9_]/.test(text[idx - 1] ?? "")) return false;
+  return !/\s/.test(text[idx + 1] ?? "");
+}
+
+function tryParseSingleEmphasisAt(
   text: string,
   idx: number
 ): { token: MarkdownInlineToken; next: number } | null {
-  if (text[idx] !== "*" || text[idx + 1] === "*" || text[idx - 1] === "*") return null;
-  if (/\s/.test(text[idx + 1] ?? "")) return null;
-  const closeIdx = findSingleAsteriskClose(text, idx + 1);
+  const marker = text[idx];
+  if (marker !== "*" && marker !== "_") return null;
+  if (!isEmphasisOpenValid(text, idx, marker)) return null;
+  const closeIdx = findSingleDelimiterClose(text, idx + 1, marker);
   if (closeIdx <= idx + 1) return null;
-  const content = text.slice(idx + 1, closeIdx);
-  return { token: { type: "em", content }, next: closeIdx + 1 };
+  return { token: { type: "em", content: text.slice(idx + 1, closeIdx) }, next: closeIdx + 1 };
 }
 
 function tryParseInlineAt(
@@ -237,7 +244,7 @@ function tryParseInlineAt(
   return (
     tryParseLinkAt(text, idx) ??
     tryParseDoubleDelimitedAt(text, idx) ??
-    tryParseSingleAsteriskAt(text, idx)
+    tryParseSingleEmphasisAt(text, idx)
   );
 }
 

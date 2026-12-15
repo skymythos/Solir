@@ -1,5 +1,8 @@
 import {
+  CheckToolUpdatesRequestSchema,
   ClefOp,
+  DetectHostAppsRequestSchema,
+  DetectHostAppsResponseSchema,
   InstallMethodKind as PbInstallKind,
   InstallToolRequestSchema,
   ListToolsResponseSchema,
@@ -11,14 +14,20 @@ import {
   type PermissionModeName,
   type ToolInstallOption,
 } from "@solir/protocol";
-import { mapToolEntry } from "../clef/mappers";
-import type { ParsedIntentRegistry } from "../intents";
+import { mapHostAppEntry, mapToolEntry } from "../clef/mappers";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { syncClisFromTools } from "./toolsSync";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type ToolsHandlers = Pick<
   ParsedIntentRegistry,
-  "tools.scan" | "tools.setPath" | "tools.install" | "tools.upgrade" | "settings.setPermissionMode"
+  | "tools.scan"
+  | "tools.detectHostApps"
+  | "tools.checkUpdates"
+  | "tools.setPath"
+  | "tools.install"
+  | "tools.upgrade"
+  | "settings.setPermissionMode"
 >;
 
 const INSTALL_METHOD_PB: Readonly<Record<ToolInstallOption["kind"], PbInstallKind>> = {
@@ -40,6 +49,49 @@ function toPbInstallMethod(method: ToolInstallOption["kind"] | undefined): PbIns
   return INSTALL_METHOD_PB[method];
 }
 
+async function handleDetectHostApps(ctx: ControllerContext): Promise<void> {
+  await runWithErrorToast(ctx, "Failed to detect host apps", async () => {
+    const res = await ctx.clef.call({
+      op: ClefOp.TOOLS_DETECT_HOST_APPS,
+      reqSchema: DetectHostAppsRequestSchema,
+      reqInit: {},
+      resSchema: DetectHostAppsResponseSchema,
+    });
+    ctx.store.setState({
+      hostApps: res.apps.map(mapHostAppEntry),
+      hostAppsDiscoveryGranted: Boolean(res.discoveryGranted),
+    });
+  });
+}
+
+async function handleToolsCheckUpdates(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"tools.checkUpdates">
+): Promise<void> {
+  ctx.store.setState({ toolsCheckingUpdates: true });
+  try {
+    await runWithErrorToast(ctx, "Failed to check tool updates", async () => {
+      const res = await ctx.clef.call({
+        op: ClefOp.TOOLS_CHECK_UPDATES,
+        reqSchema: CheckToolUpdatesRequestSchema,
+        reqInit: {
+          toolIds: [...intent.toolIds],
+          forceRefresh: intent.forceRefresh,
+        },
+        resSchema: ListToolsResponseSchema,
+      });
+      const tools = res.tools.map(mapToolEntry);
+      ctx.store.setState((s) => ({
+        tools,
+        miseDetected: res.miseDetected,
+        clis: syncClisFromTools(s.clis, tools),
+      }));
+    });
+  } finally {
+    ctx.store.setState({ toolsCheckingUpdates: false });
+  }
+}
+
 export function createToolsHandlers(ctx: ControllerContext): ToolsHandlers {
   return {
     "tools.scan": (intent) =>
@@ -57,6 +109,8 @@ export function createToolsHandlers(ctx: ControllerContext): ToolsHandlers {
           clis: syncClisFromTools(s.clis, tools),
         }));
       }),
+    "tools.detectHostApps": () => handleDetectHostApps(ctx),
+    "tools.checkUpdates": (intent) => handleToolsCheckUpdates(ctx, intent),
     "tools.setPath": (intent) =>
       runWithErrorToast(ctx, "Failed to set tool path", async () => {
         const res = await ctx.clef.call({

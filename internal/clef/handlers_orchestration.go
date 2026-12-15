@@ -27,6 +27,7 @@ func (g *Gateway) registerOrchestrationHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SET_PINNED] = g.opSessionSetPinned
 	g.handlers[clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_GET] = g.opOrchestrationDagGet
 	g.handlers[clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH] = g.opOrchestrationDagDispatch
+	g.handlers[clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE] = g.opOrchestrationGateCreate
 	g.handlers[clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_RESOLVE] = g.opOrchestrationGateResolve
 	g.handlers[clefpb.ClefOp_CLEF_OP_TRUST_LEDGER_LIST] = g.opTrustLedgerList
 	g.handlers[clefpb.ClefOp_CLEF_OP_TRUST_LEDGER_SET] = g.opTrustLedgerSet
@@ -36,7 +37,9 @@ func (g *Gateway) registerOrchestrationHandlers() {
 }
 
 func (g *Gateway) initStageASubsystems() error {
-	g.orch = NewOrchestrationStore()
+	if g.orch == nil {
+		g.orch = NewOrchestrationStore()
+	}
 	g.adapters = adapters.NewRouter(g.cfg.Driver)
 	if err := g.initStageATrustSubsystems(); err != nil {
 		return err
@@ -105,27 +108,57 @@ func (g *Gateway) Adapters() *adapters.Router {
 	return g.adapters
 }
 
-func (g *Gateway) evaluateAgentPTYWriteStdin(info sandbox.PtySessionInfo, data []byte) error {
-	policyErr := sandbox.DefaultAgentWriteStdinPolicy(info, data)
-	if g.guardian != nil {
-		if receipt, err := g.guardian.Evaluate(auth.GuardianActionInput{
-			SessionID:      info.SessionID,
-			ProjectID:      info.ProjectID,
-			ActionKind:     "pty_write_stdin",
-			TargetResource: info.Cwd,
-			Command:        string(data),
-			Transport:      "unix-socket",
-			Destructive:    policyErr != nil,
-		}); err == nil {
-			g.publishSync(
-				clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION,
-				clefpb.SyncDeltaOp_SYNC_DELTA_OP_AUDIT_RECORDED,
-				info.SessionID,
-				auditReceiptToPB(receipt),
-			)
-		}
+func (g *Gateway) recordGuardianEvaluation(in auth.GuardianActionInput) (auth.AuditReceipt, bool) {
+	if g.guardian == nil {
+		return auth.AuditReceipt{}, false
 	}
-	return policyErr
+	receipt, err := g.guardian.Evaluate(in)
+	if err != nil {
+		slog.Debug("guardian evaluate failed", "actionKind", in.ActionKind, "err", err)
+		return auth.AuditReceipt{}, false
+	}
+	g.publishSync(
+		clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION,
+		clefpb.SyncDeltaOp_SYNC_DELTA_OP_AUDIT_RECORDED,
+		receipt.SessionID,
+		auditReceiptToPB(receipt),
+	)
+	return receipt, true
+}
+
+func (g *Gateway) evaluateAgentPTYWriteStdin(ctx context.Context, info sandbox.PtySessionInfo, data []byte) error {
+	policyErr := sandbox.DefaultAgentWriteStdinPolicy(info, data)
+	if errors.Is(policyErr, sandbox.ErrPTYWriteNULBytes) || errors.Is(policyErr, sandbox.ErrPTYWriteNonSandboxed) {
+		return policyErr
+	}
+	scrubbedInput := g.scrubber.ScrubString(strings.TrimSpace(string(data)))
+	g.recordGuardianEvaluation(auth.GuardianActionInput{
+		SessionID:      info.SessionID,
+		ProjectID:      info.ProjectID,
+		ActionKind:     "pty_write_stdin",
+		TargetResource: "pty:" + info.SessionID,
+		Command:        scrubbedInput,
+		Transport:      peerTransportName(g.anyActivePeer()),
+		Destructive:    policyErr != nil,
+	})
+	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
+		ApprovalId:              fmt.Sprintf("ap-pty-%s-%d", info.SessionID, time.Now().UTC().UnixNano()),
+		SessionId:               info.SessionID,
+		ProjectId:               info.ProjectID,
+		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
+		RiskLevel:               clefpb.RiskLevel_RISK_LEVEL_CRITICAL,
+		TargetResource:          "pty:" + info.SessionID,
+		ImpactScope:             scrubbedInput,
+		AllowRememberForProject: false,
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %w", sandbox.ErrPTYWriteApprovalRequired, err)
+	}
+	scope := reply.GetGrantScope()
+	if scope == clefpb.GrantScope_GRANT_SCOPE_ONCE || scope == clefpb.GrantScope_GRANT_SCOPE_PROJECT {
+		return nil
+	}
+	return sandbox.ErrPTYWriteApprovalRequired
 }
 
 func (g *Gateway) opSessionSteer(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -152,6 +185,7 @@ func (g *Gateway) opSessionSteer(_ context.Context, _ *peerConn, req *clefpb.Rpc
 		return nil, err
 	}
 	resp := &clefpb.SessionQueueListResponse{SessionId: sid, Items: items}
+	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_QUEUE_UPDATED, sid, resp)
 	var itemID string
 	if len(items) > 0 {
@@ -175,6 +209,7 @@ func (g *Gateway) opSessionQueueUpsert(_ context.Context, _ *peerConn, req *clef
 	}
 	sid := strings.TrimSpace(in.GetSessionId())
 	resp := &clefpb.SessionQueueListResponse{SessionId: sid, Items: items}
+	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_QUEUE_UPDATED, sid, resp)
 	return resp, nil
 }
@@ -242,17 +277,39 @@ func (g *Gateway) opOrchestrationDagDispatch(ctx context.Context, conn *peerConn
 	if pid == "" {
 		return nil, errors.New("project_id is required")
 	}
+	dispatchReq := proto.Clone(&in).(*clefpb.DagDispatchRequest)
+	if proj := g.projectSnapshot(pid); proj != nil && proj.GetIsGitRepo() {
+		dispatchReq.UseWorktree = true
+	}
 	baseCommit, drifted := g.detectProjectWorktreeDrift(ctx, pid)
-	resp, snap, err := g.orch.DispatchTask(&in, "", baseCommit, drifted)
+	resp, snap, err := g.orch.DispatchTask(dispatchReq, "", baseCommit, drifted)
 	if err != nil {
 		return nil, err
 	}
+	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
-	if resp.GetRefused() || strings.TrimSpace(in.GetPrompt()) == "" {
+	task := resp.GetTask()
+	if resp.GetRefused() || task.GetStatus() != clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING || strings.TrimSpace(task.GetPrompt()) == "" {
 		return resp, nil
 	}
-	g.launchDAGTaskTurn(ctx, conn, pid, resp.GetTask(), &in)
+	if sid := g.launchDAGTaskTurn(ctx, conn, pid, task); sid != "" {
+		resp.Task.SessionId = sid
+	}
 	return resp, nil
+}
+
+func (g *Gateway) opOrchestrationGateCreate(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.DagGateCreateRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	gate, snap, err := g.orch.RegisterGate(in.GetProjectId(), in.GetGateId(), in.GetTitle(), in.GetPrompt())
+	if err != nil {
+		return nil, err
+	}
+	g.savePersistedState()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
+	return gate, nil
 }
 
 func (g *Gateway) detectProjectWorktreeDrift(ctx context.Context, projectID string) (string, bool) {
@@ -269,39 +326,67 @@ func (g *Gateway) detectProjectWorktreeDrift(ctx context.Context, projectID stri
 	return head, mainSess.GetBaseCommit() != head
 }
 
+func (g *Gateway) dispatchReadyDAGTasks(ctx context.Context, conn *peerConn, projectID string) {
+	if g.orch == nil || g.baseCtx.Err() != nil {
+		return
+	}
+	claimed, snap := g.orch.ClaimReadyTasks(projectID)
+	if len(claimed) == 0 {
+		return
+	}
+	g.savePersistedState()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
+	for _, task := range claimed {
+		g.launchDAGTaskTurn(ctx, conn, projectID, task)
+	}
+}
+
 func (g *Gateway) launchDAGTaskTurn(
 	ctx context.Context,
 	conn *peerConn,
 	projectID string,
 	task *clefpb.DagTask,
-	in *clefpb.DagDispatchRequest,
-) {
+) string {
+	proj := g.projectSnapshot(projectID)
+	useWorktree := proj != nil && proj.GetIsGitRepo()
 	sess, err := g.createSessionInternal(ctx, &clefpb.CreateSessionRequest{
-		ProjectId: projectID,
-		Title:     task.GetTitle(),
-		ToolId:    task.GetToolId(),
+		ProjectId:   projectID,
+		Title:       task.GetTitle(),
+		ToolId:      task.GetToolId(),
+		UseWorktree: useWorktree,
 	})
 	if err != nil {
 		slog.Debug("create dag task session failed", "taskId", task.GetId(), "err", err)
-		return
+		if _, snap, setErr := g.orch.SetTaskSessionAndStatus(projectID, task.GetId(), "", clefpb.DagTaskStatus_DAG_TASK_STATUS_FAILED); setErr == nil {
+			g.savePersistedState()
+			g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
+		}
+		return ""
+	}
+	if _, snap, setErr := g.orch.SetTaskSessionAndStatus(projectID, task.GetId(), sess.GetId(), clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING); setErr == nil {
+		g.savePersistedState()
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, sess.GetId(), snap)
 	}
 	runID := fmt.Sprintf("dagrun-%d", time.Now().UTC().UnixNano())
+	prompt := task.GetPrompt()
+	g.recordDispatchedUserPrompt(sess.GetId(), runID, task.GetToolId(), prompt)
+	g.setSessionRunStatus(sess.GetId(), "running")
 	sendReq := &clefpb.SendPromptRequest{
 		SessionId: sess.GetId(),
 		ProjectId: projectID,
 		ToolId:    task.GetToolId(),
-		Prompt:    in.GetPrompt(),
+		Prompt:    prompt,
 	}
-	runParentCtx := context.WithoutCancel(ctx)
 	g.asyncWG.Go(func() {
-		err := g.cfg.Loop.Submit(runParentCtx, sess.GetId(), func(runCtx context.Context) error {
-			return g.executeAgentTurn(runCtx, conn, sess.GetId(), runID, task.GetToolId(), in.GetPrompt(), sendReq)
+		runErr := g.cfg.Loop.Submit(g.baseCtx, sess.GetId(), func(runCtx context.Context) error {
+			return g.executeAgentTurn(runCtx, conn, sess.GetId(), runID, task.GetToolId(), prompt, sendReq)
 		})
-		g.finalizeDAGTaskRun(projectID, task.GetId(), sess.GetId(), err)
+		g.finalizeDAGTaskRun(conn, projectID, task.GetId(), sess.GetId(), runErr)
 	})
+	return sess.GetId()
 }
 
-func (g *Gateway) finalizeDAGTaskRun(projectID, taskID, sessionID string, runErr error) {
+func (g *Gateway) finalizeDAGTaskRun(conn *peerConn, projectID, taskID, sessionID string, runErr error) {
 	exitCode := int32(0)
 	if runErr != nil {
 		exitCode = 1
@@ -313,7 +398,11 @@ func (g *Gateway) finalizeDAGTaskRun(projectID, taskID, sessionID string, runErr
 		slog.Debug("complete dag task failed", "taskId", taskID, "err", err)
 		return
 	}
+	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, sessionID, snap)
+	if g.baseCtx.Err() == nil {
+		g.dispatchReadyDAGTasks(g.baseCtx, conn, projectID)
+	}
 }
 
 func (g *Gateway) sessionLastOutputText(sessionID string) string {
@@ -322,7 +411,7 @@ func (g *Gateway) sessionLastOutputText(sessionID string) string {
 	return g.sessionLastOutput[sessionID]
 }
 
-func (g *Gateway) opOrchestrationGateResolve(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opOrchestrationGateResolve(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.DagGateResolveRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
@@ -335,7 +424,11 @@ func (g *Gateway) opOrchestrationGateResolve(_ context.Context, conn *peerConn, 
 	if err != nil {
 		return nil, err
 	}
+	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
+	if in.GetApproved() {
+		g.dispatchReadyDAGTasks(ctx, conn, in.GetProjectId())
+	}
 	return gate, nil
 }
 
@@ -444,6 +537,7 @@ func (g *Gateway) drainNextQueuedMessage(conn *peerConn, sessionID string) {
 		return
 	}
 	remaining := g.orch.ListQueue(sessionID)
+	g.savePersistedState()
 	g.publishSync(
 		clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION,
 		clefpb.SyncDeltaOp_SYNC_DELTA_OP_QUEUE_UPDATED,

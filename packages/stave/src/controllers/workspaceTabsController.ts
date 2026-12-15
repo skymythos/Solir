@@ -90,7 +90,7 @@ function handleUpsertTab(
     ...syncPatch,
   });
   let persistedLayoutMode = layoutMode;
-  if (!persistedLayoutMode && nextMode !== prev.workspaceLayoutMode) {
+  if (!persistedLayoutMode && (activate || nextMode !== prev.workspaceLayoutMode)) {
     persistedLayoutMode = nextMode;
   }
   persistTabUpsert(ctx, tab, activate, persistedLayoutMode);

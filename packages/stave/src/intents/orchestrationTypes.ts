@@ -1,9 +1,16 @@
 import type {
+  CollaborationModeName,
+  ConversationDetailMode,
+  FollowUpQueueMode,
   QueueMutationKindName,
   TrustEntryKindName,
   TurnForkWorktreeMode,
 } from "@solir/protocol";
 import type { JsonObject } from "../types/json";
+import type {
+  OrchestrationReviewAppIntent,
+  OrchestrationReviewParsedOverrides,
+} from "./orchestrationReviewTypes";
 import type { NonEmptyTrimmedString } from "./parsePrimitives";
 
 export type OrchestrationAppIntent =
@@ -39,6 +46,11 @@ export type OrchestrationAppIntent =
       readonly upToSeq?: number;
       readonly worktreeMode?: TurnForkWorktreeMode;
     } & JsonObject)
+  | ({
+      readonly kind: "session.search";
+      readonly query: string;
+      readonly limit?: number;
+    } & JsonObject)
   | ({ readonly kind: "orchestration.dagRefresh"; readonly projectId: string } & JsonObject)
   | ({
       readonly kind: "orchestration.dagDispatch";
@@ -50,6 +62,14 @@ export type OrchestrationAppIntent =
       readonly dependsOn?: readonly string[];
       readonly gateId?: string;
       readonly allowStaleBase?: boolean;
+      readonly useWorktree?: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "orchestration.gateCreate";
+      readonly projectId: string;
+      readonly gateId?: string;
+      readonly title: string;
+      readonly prompt?: string;
     } & JsonObject)
   | ({
       readonly kind: "orchestration.gateResolve";
@@ -84,30 +104,31 @@ export type OrchestrationAppIntent =
       readonly receiptId: string;
       readonly comment?: string;
     } & JsonObject)
-  | ({
-      readonly kind: "review.addDiffNote";
-      readonly projectId: string;
-      readonly filePath: string;
-      readonly lineNumber?: number | null;
-      readonly lineText: string;
-      readonly comment: string;
-    } & JsonObject)
-  | ({
-      readonly kind: "review.removeDiffNote";
-      readonly projectId: string;
-      readonly noteId: string;
-    } & JsonObject)
-  | ({ readonly kind: "review.clearDiffNotes"; readonly projectId: string } & JsonObject)
-  | ({
-      readonly kind: "review.deliverNotes";
-      readonly projectId: string;
-      readonly sessionId: string;
-      readonly summaryPrompt?: string;
-    } & JsonObject)
+  | OrchestrationReviewAppIntent
   | ({ readonly kind: "worktree.dismissRecoveryNotice" } & JsonObject)
-  | ({ readonly kind: "attention.ackSession"; readonly sessionId: string } & JsonObject);
+  | ({
+      readonly kind: "portal.respondUserInput";
+      readonly sessionId: string;
+      readonly requestId: string;
+      readonly dismissed: boolean;
+      readonly answers: Readonly<Record<string, readonly string[]>>;
+    } & JsonObject)
+  | ({ readonly kind: "portal.dismissPlanCta"; readonly blockId: string } & JsonObject)
+  | ({
+      readonly kind: "composer.setCollaborationMode";
+      readonly mode: CollaborationModeName;
+    } & JsonObject)
+  | ({ readonly kind: "session.compact"; readonly sessionId: string } & JsonObject)
+  | ({
+      readonly kind: "ui.setConversationDetailMode";
+      readonly mode: ConversationDetailMode;
+    } & JsonObject)
+  | ({
+      readonly kind: "ui.setFollowUpQueueMode";
+      readonly mode: FollowUpQueueMode;
+    } & JsonObject);
 
-export type OrchestrationParsedOverrides = {
+export type OrchestrationParsedOverrides = OrchestrationReviewParsedOverrides & {
   readonly "session.steer": {
     readonly kind: "session.steer";
     readonly sessionId: NonEmptyTrimmedString;
@@ -143,6 +164,11 @@ export type OrchestrationParsedOverrides = {
     readonly upToSeq: number;
     readonly worktreeMode: TurnForkWorktreeMode;
   };
+  readonly "session.search": {
+    readonly kind: "session.search";
+    readonly query: string;
+    readonly limit: number;
+  };
   readonly "orchestration.dagRefresh": {
     readonly kind: "orchestration.dagRefresh";
     readonly projectId: NonEmptyTrimmedString;
@@ -157,6 +183,14 @@ export type OrchestrationParsedOverrides = {
     readonly dependsOn?: readonly NonEmptyTrimmedString[];
     readonly gateId?: NonEmptyTrimmedString;
     readonly allowStaleBase: boolean;
+    readonly useWorktree: boolean;
+  };
+  readonly "orchestration.gateCreate": {
+    readonly kind: "orchestration.gateCreate";
+    readonly projectId: NonEmptyTrimmedString;
+    readonly gateId?: NonEmptyTrimmedString;
+    readonly title: NonEmptyTrimmedString;
+    readonly prompt?: NonEmptyTrimmedString;
   };
   readonly "orchestration.gateResolve": {
     readonly kind: "orchestration.gateResolve";
@@ -183,32 +217,5 @@ export type OrchestrationParsedOverrides = {
     readonly kind: "governance.overrideReceipt";
     readonly receiptId: NonEmptyTrimmedString;
     readonly comment?: NonEmptyTrimmedString;
-  };
-  readonly "review.addDiffNote": {
-    readonly kind: "review.addDiffNote";
-    readonly projectId: NonEmptyTrimmedString;
-    readonly filePath: NonEmptyTrimmedString;
-    readonly lineNumber: number | null;
-    readonly lineText: string;
-    readonly comment: NonEmptyTrimmedString;
-  };
-  readonly "review.removeDiffNote": {
-    readonly kind: "review.removeDiffNote";
-    readonly projectId: NonEmptyTrimmedString;
-    readonly noteId: NonEmptyTrimmedString;
-  };
-  readonly "review.clearDiffNotes": {
-    readonly kind: "review.clearDiffNotes";
-    readonly projectId: NonEmptyTrimmedString;
-  };
-  readonly "review.deliverNotes": {
-    readonly kind: "review.deliverNotes";
-    readonly projectId: NonEmptyTrimmedString;
-    readonly sessionId: NonEmptyTrimmedString;
-    readonly summaryPrompt?: NonEmptyTrimmedString;
-  };
-  readonly "attention.ackSession": {
-    readonly kind: "attention.ackSession";
-    readonly sessionId: NonEmptyTrimmedString;
   };
 };

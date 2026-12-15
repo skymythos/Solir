@@ -26,12 +26,16 @@ export function createIntentDispatcher(
 }
 
 export * from "./types";
+export * from "./accountUpdaterTypes";
 export * from "./a2uiTypes";
 export * from "./connectorTypes";
 export * from "./extensibilityTypes";
 export * from "./maasTypes";
 export * from "./orchestrationTypes";
 export * from "./remoteTypes";
+export * from "./sessionRevertTypes";
+export * from "./storageHostTypes";
 export * from "./workspaceCatalogTypes";
+export * from "./workspaceOpsTypes";
 export * from "./parse";
 export * from "./external";

@@ -10,6 +10,8 @@ enum ToolSource {
   TOOL_SOURCE_SANDBOX = 2;
   TOOL_SOURCE_HOST = 3;
   TOOL_SOURCE_CUSTOM_PATH = 4;
+  TOOL_SOURCE_DESKTOP_APP = 5;
+  TOOL_SOURCE_DESKTOP_BRIDGE = 6;
 }
 
 enum InstallMethodKind {
@@ -28,6 +30,15 @@ message InstallMethod {
   bool available = 4;
 }
 
+message ToolRuntimeCandidate {
+  ToolSource source = 1;
+  string origin_label = 2;
+  string binary_path = 3;
+  string version = 4;
+  string capability_tier = 5;
+  bool runnable = 6;
+}
+
 message ToolEntry {
   string id = 1;
   string name = 2;
@@ -39,6 +50,14 @@ message ToolEntry {
   bool authenticated = 8;
   string login_hint = 9;
   repeated InstallMethod install_methods = 10;
+  string runtime_origin = 11;
+  string capability_tier = 12;
+  repeated ToolRuntimeCandidate candidates = 13;
+  string latest_version = 14;
+  bool update_available = 15;
+  string release_notes_url = 16;
+  int64 checked_at_unix = 17;
+  string upgrade_method = 18;
 }
 
 message ListToolsRequest {}
@@ -67,9 +86,29 @@ message UpgradeToolRequest {
   string tool_id = 1;
 }
 
+message CheckToolUpdatesRequest {
+  repeated string tool_ids = 1;
+  bool force_refresh = 2;
+}
+
 message ToolLogDelta {
   string tool_id = 1;
   string line = 2;
   bool done = 3;
   bool success = 4;
+}
+
+message HostAppEntry {
+  string id = 1;
+  string name = 2;
+  string category = 3;
+  string app_path = 4;
+  bool installed = 5;
+}
+
+message DetectHostAppsRequest {}
+
+message DetectHostAppsResponse {
+  repeated HostAppEntry apps = 1;
+  bool discovery_granted = 2;
 }

@@ -141,24 +141,35 @@ func (StreamBlockRole) EnumDescriptor() ([]byte, []int) {
 }
 
 type StreamBlockMeta struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Command         string                 `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
-	DurationMs      int64                  `protobuf:"varint,2,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
-	FilePath        string                 `protobuf:"bytes,3,opt,name=file_path,json=filePath,proto3" json:"file_path,omitempty"`
-	Added           int32                  `protobuf:"varint,4,opt,name=added,proto3" json:"added,omitempty"`
-	Deleted         int32                  `protobuf:"varint,5,opt,name=deleted,proto3" json:"deleted,omitempty"`
-	ApprovalId      string                 `protobuf:"bytes,6,opt,name=approval_id,json=approvalId,proto3" json:"approval_id,omitempty"`
-	ImpactScope     string                 `protobuf:"bytes,7,opt,name=impact_scope,json=impactScope,proto3" json:"impact_scope,omitempty"`
-	Channel         string                 `protobuf:"bytes,8,opt,name=channel,proto3" json:"channel,omitempty"`
-	Status          ApprovalStatus         `protobuf:"varint,9,opt,name=status,proto3,enum=solir.clef.v1.ApprovalStatus" json:"status,omitempty"`
-	AttachmentUri   string                 `protobuf:"bytes,10,opt,name=attachment_uri,json=attachmentUri,proto3" json:"attachment_uri,omitempty"`
-	IsError         bool                   `protobuf:"varint,11,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
-	Model           string                 `protobuf:"bytes,12,opt,name=model,proto3" json:"model,omitempty"`
-	SurfaceId       string                 `protobuf:"bytes,13,opt,name=surface_id,json=surfaceId,proto3" json:"surface_id,omitempty"`
-	CatalogId       string                 `protobuf:"bytes,14,opt,name=catalog_id,json=catalogId,proto3" json:"catalog_id,omitempty"`
-	ProtocolVersion string                 `protobuf:"bytes,15,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Command          string                 `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
+	DurationMs       int64                  `protobuf:"varint,2,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	FilePath         string                 `protobuf:"bytes,3,opt,name=file_path,json=filePath,proto3" json:"file_path,omitempty"`
+	Added            int32                  `protobuf:"varint,4,opt,name=added,proto3" json:"added,omitempty"`
+	Deleted          int32                  `protobuf:"varint,5,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	ApprovalId       string                 `protobuf:"bytes,6,opt,name=approval_id,json=approvalId,proto3" json:"approval_id,omitempty"`
+	ImpactScope      string                 `protobuf:"bytes,7,opt,name=impact_scope,json=impactScope,proto3" json:"impact_scope,omitempty"`
+	Channel          string                 `protobuf:"bytes,8,opt,name=channel,proto3" json:"channel,omitempty"`
+	Status           ApprovalStatus         `protobuf:"varint,9,opt,name=status,proto3,enum=solir.clef.v1.ApprovalStatus" json:"status,omitempty"`
+	AttachmentUri    string                 `protobuf:"bytes,10,opt,name=attachment_uri,json=attachmentUri,proto3" json:"attachment_uri,omitempty"`
+	IsError          bool                   `protobuf:"varint,11,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
+	Model            string                 `protobuf:"bytes,12,opt,name=model,proto3" json:"model,omitempty"`
+	SurfaceId        string                 `protobuf:"bytes,13,opt,name=surface_id,json=surfaceId,proto3" json:"surface_id,omitempty"`
+	CatalogId        string                 `protobuf:"bytes,14,opt,name=catalog_id,json=catalogId,proto3" json:"catalog_id,omitempty"`
+	ProtocolVersion  string                 `protobuf:"bytes,15,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
+	TurnId           string                 `protobuf:"bytes,16,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Phase            string                 `protobuf:"bytes,17,opt,name=phase,proto3" json:"phase,omitempty"`
+	ToolKind         string                 `protobuf:"bytes,18,opt,name=tool_kind,json=toolKind,proto3" json:"tool_kind,omitempty"`
+	ExitCode         int32                  `protobuf:"varint,19,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	HasExitCode      bool                   `protobuf:"varint,20,opt,name=has_exit_code,json=hasExitCode,proto3" json:"has_exit_code,omitempty"`
+	Cwd              string                 `protobuf:"bytes,21,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	ToolStatus       string                 `protobuf:"bytes,22,opt,name=tool_status,json=toolStatus,proto3" json:"tool_status,omitempty"`
+	CheckpointId     string                 `protobuf:"bytes,23,opt,name=checkpoint_id,json=checkpointId,proto3" json:"checkpoint_id,omitempty"`
+	EventSeq         int64                  `protobuf:"varint,24,opt,name=event_seq,json=eventSeq,proto3" json:"event_seq,omitempty"`
+	HasGitCheckpoint bool                   `protobuf:"varint,25,opt,name=has_git_checkpoint,json=hasGitCheckpoint,proto3" json:"has_git_checkpoint,omitempty"`
+	IdempotencyKey   string                 `protobuf:"bytes,26,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *StreamBlockMeta) Reset() {
@@ -292,6 +303,83 @@ func (x *StreamBlockMeta) GetCatalogId() string {
 func (x *StreamBlockMeta) GetProtocolVersion() string {
 	if x != nil {
 		return x.ProtocolVersion
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetToolKind() string {
+	if x != nil {
+		return x.ToolKind
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *StreamBlockMeta) GetHasExitCode() bool {
+	if x != nil {
+		return x.HasExitCode
+	}
+	return false
+}
+
+func (x *StreamBlockMeta) GetCwd() string {
+	if x != nil {
+		return x.Cwd
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetToolStatus() string {
+	if x != nil {
+		return x.ToolStatus
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetCheckpointId() string {
+	if x != nil {
+		return x.CheckpointId
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetEventSeq() int64 {
+	if x != nil {
+		return x.EventSeq
+	}
+	return 0
+}
+
+func (x *StreamBlockMeta) GetHasGitCheckpoint() bool {
+	if x != nil {
+		return x.HasGitCheckpoint
+	}
+	return false
+}
+
+func (x *StreamBlockMeta) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
 	}
 	return ""
 }
@@ -1261,19 +1349,20 @@ func (x *LoadSessionBlocksResponse) GetLatestSeq() int64 {
 }
 
 type SendPromptRequest struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	SessionId      string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Prompt         string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	ToolId         string                 `protobuf:"bytes,3,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
-	IdempotencyKey string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
-	Model          string                 `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
-	Effort         string                 `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`
-	Attachments    []string               `protobuf:"bytes,7,rep,name=attachments,proto3" json:"attachments,omitempty"`
-	MountedSkills  []string               `protobuf:"bytes,8,rep,name=mounted_skills,json=mountedSkills,proto3" json:"mounted_skills,omitempty"`
-	MountedMcps    []string               `protobuf:"bytes,9,rep,name=mounted_mcps,json=mountedMcps,proto3" json:"mounted_mcps,omitempty"`
-	ProjectId      string                 `protobuf:"bytes,10,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	SessionId         string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Prompt            string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	ToolId            string                 `protobuf:"bytes,3,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
+	IdempotencyKey    string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	Model             string                 `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	Effort            string                 `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`
+	Attachments       []string               `protobuf:"bytes,7,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	MountedSkills     []string               `protobuf:"bytes,8,rep,name=mounted_skills,json=mountedSkills,proto3" json:"mounted_skills,omitempty"`
+	MountedMcps       []string               `protobuf:"bytes,9,rep,name=mounted_mcps,json=mountedMcps,proto3" json:"mounted_mcps,omitempty"`
+	ProjectId         string                 `protobuf:"bytes,10,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	CollaborationMode string                 `protobuf:"bytes,11,opt,name=collaboration_mode,json=collaborationMode,proto3" json:"collaboration_mode,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SendPromptRequest) Reset() {
@@ -1372,6 +1461,13 @@ func (x *SendPromptRequest) GetMountedMcps() []string {
 func (x *SendPromptRequest) GetProjectId() string {
 	if x != nil {
 		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *SendPromptRequest) GetCollaborationMode() string {
+	if x != nil {
+		return x.CollaborationMode
 	}
 	return ""
 }
@@ -1601,17 +1697,19 @@ func (x *ItemDelta) GetDelta() string {
 }
 
 type ContextUsage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	InputTokens   int64                  `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
-	CachedTokens  int64                  `protobuf:"varint,2,opt,name=cached_tokens,json=cachedTokens,proto3" json:"cached_tokens,omitempty"`
-	OutputTokens  int64                  `protobuf:"varint,3,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
-	TotalTokens   int64                  `protobuf:"varint,4,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
-	ContextWindow int64                  `protobuf:"varint,5,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
-	Model         string                 `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
-	Cli           string                 `protobuf:"bytes,7,opt,name=cli,proto3" json:"cli,omitempty"`
-	Source        string                 `protobuf:"bytes,8,opt,name=source,proto3" json:"source,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	InputTokens      int64                  `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	CachedTokens     int64                  `protobuf:"varint,2,opt,name=cached_tokens,json=cachedTokens,proto3" json:"cached_tokens,omitempty"`
+	OutputTokens     int64                  `protobuf:"varint,3,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	TotalTokens      int64                  `protobuf:"varint,4,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
+	ContextWindow    int64                  `protobuf:"varint,5,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	Model            string                 `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
+	Cli              string                 `protobuf:"bytes,7,opt,name=cli,proto3" json:"cli,omitempty"`
+	Source           string                 `protobuf:"bytes,8,opt,name=source,proto3" json:"source,omitempty"`
+	CacheWriteTokens int64                  `protobuf:"varint,9,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	CostUsd          float64                `protobuf:"fixed64,10,opt,name=cost_usd,json=costUsd,proto3" json:"cost_usd,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ContextUsage) Reset() {
@@ -1700,12 +1798,28 @@ func (x *ContextUsage) GetSource() string {
 	return ""
 }
 
+func (x *ContextUsage) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *ContextUsage) GetCostUsd() float64 {
+	if x != nil {
+		return x.CostUsd
+	}
+	return 0
+}
+
 type TurnEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	Usage         *ContextUsage          `protobuf:"bytes,4,opt,name=usage,proto3" json:"usage,omitempty"`
+	DurationMs    int64                  `protobuf:"varint,5,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	Status        string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1766,6 +1880,20 @@ func (x *TurnEvent) GetUsage() *ContextUsage {
 		return x.Usage
 	}
 	return nil
+}
+
+func (x *TurnEvent) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *TurnEvent) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
 }
 
 type MergeSessionRequest struct {
@@ -2092,11 +2220,779 @@ func (x *SessionTakeoverLocalRequest) GetSessionId() string {
 	return ""
 }
 
+type UserInputOption struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Label         string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputOption) Reset() {
+	*x = UserInputOption{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputOption) ProtoMessage() {}
+
+func (x *UserInputOption) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputOption.ProtoReflect.Descriptor instead.
+func (*UserInputOption) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *UserInputOption) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *UserInputOption) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+type UserInputQuestion struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Header        string                 `protobuf:"bytes,2,opt,name=header,proto3" json:"header,omitempty"`
+	Question      string                 `protobuf:"bytes,3,opt,name=question,proto3" json:"question,omitempty"`
+	AllowOther    bool                   `protobuf:"varint,4,opt,name=allow_other,json=allowOther,proto3" json:"allow_other,omitempty"`
+	MaskInput     bool                   `protobuf:"varint,5,opt,name=mask_input,json=maskInput,proto3" json:"mask_input,omitempty"`
+	Options       []*UserInputOption     `protobuf:"bytes,6,rep,name=options,proto3" json:"options,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputQuestion) Reset() {
+	*x = UserInputQuestion{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputQuestion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputQuestion) ProtoMessage() {}
+
+func (x *UserInputQuestion) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputQuestion.ProtoReflect.Descriptor instead.
+func (*UserInputQuestion) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *UserInputQuestion) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UserInputQuestion) GetHeader() string {
+	if x != nil {
+		return x.Header
+	}
+	return ""
+}
+
+func (x *UserInputQuestion) GetQuestion() string {
+	if x != nil {
+		return x.Question
+	}
+	return ""
+}
+
+func (x *UserInputQuestion) GetAllowOther() bool {
+	if x != nil {
+		return x.AllowOther
+	}
+	return false
+}
+
+func (x *UserInputQuestion) GetMaskInput() bool {
+	if x != nil {
+		return x.MaskInput
+	}
+	return false
+}
+
+func (x *UserInputQuestion) GetOptions() []*UserInputOption {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+type UserInputRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RunId         string                 `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Questions     []*UserInputQuestion   `protobuf:"bytes,4,rep,name=questions,proto3" json:"questions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputRequest) Reset() {
+	*x = UserInputRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputRequest) ProtoMessage() {}
+
+func (x *UserInputRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputRequest.ProtoReflect.Descriptor instead.
+func (*UserInputRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *UserInputRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *UserInputRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *UserInputRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *UserInputRequest) GetQuestions() []*UserInputQuestion {
+	if x != nil {
+		return x.Questions
+	}
+	return nil
+}
+
+type UserInputAnswer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Answers       []string               `protobuf:"bytes,1,rep,name=answers,proto3" json:"answers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputAnswer) Reset() {
+	*x = UserInputAnswer{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputAnswer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputAnswer) ProtoMessage() {}
+
+func (x *UserInputAnswer) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputAnswer.ProtoReflect.Descriptor instead.
+func (*UserInputAnswer) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UserInputAnswer) GetAnswers() []string {
+	if x != nil {
+		return x.Answers
+	}
+	return nil
+}
+
+type UserInputReply struct {
+	state         protoimpl.MessageState      `protogen:"open.v1"`
+	RequestId     string                      `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Dismissed     bool                        `protobuf:"varint,2,opt,name=dismissed,proto3" json:"dismissed,omitempty"`
+	Answers       map[string]*UserInputAnswer `protobuf:"bytes,3,rep,name=answers,proto3" json:"answers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserInputReply) Reset() {
+	*x = UserInputReply{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserInputReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserInputReply) ProtoMessage() {}
+
+func (x *UserInputReply) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserInputReply.ProtoReflect.Descriptor instead.
+func (*UserInputReply) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *UserInputReply) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *UserInputReply) GetDismissed() bool {
+	if x != nil {
+		return x.Dismissed
+	}
+	return false
+}
+
+func (x *UserInputReply) GetAnswers() map[string]*UserInputAnswer {
+	if x != nil {
+		return x.Answers
+	}
+	return nil
+}
+
+type CompactSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompactSessionRequest) Reset() {
+	*x = CompactSessionRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompactSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompactSessionRequest) ProtoMessage() {}
+
+func (x *CompactSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompactSessionRequest.ProtoReflect.Descriptor instead.
+func (*CompactSessionRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *CompactSessionRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+type SessionSearchRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Query         string                 `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
+	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionSearchRequest) Reset() {
+	*x = SessionSearchRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionSearchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionSearchRequest) ProtoMessage() {}
+
+func (x *SessionSearchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionSearchRequest.ProtoReflect.Descriptor instead.
+func (*SessionSearchRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *SessionSearchRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *SessionSearchRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type SessionSearchHit struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Cli           string                 `protobuf:"bytes,3,opt,name=cli,proto3" json:"cli,omitempty"`
+	Snippet       string                 `protobuf:"bytes,4,opt,name=snippet,proto3" json:"snippet,omitempty"`
+	UpdatedAtUnix int64                  `protobuf:"varint,5,opt,name=updated_at_unix,json=updatedAtUnix,proto3" json:"updated_at_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionSearchHit) Reset() {
+	*x = SessionSearchHit{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionSearchHit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionSearchHit) ProtoMessage() {}
+
+func (x *SessionSearchHit) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionSearchHit.ProtoReflect.Descriptor instead.
+func (*SessionSearchHit) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *SessionSearchHit) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionSearchHit) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SessionSearchHit) GetCli() string {
+	if x != nil {
+		return x.Cli
+	}
+	return ""
+}
+
+func (x *SessionSearchHit) GetSnippet() string {
+	if x != nil {
+		return x.Snippet
+	}
+	return ""
+}
+
+func (x *SessionSearchHit) GetUpdatedAtUnix() int64 {
+	if x != nil {
+		return x.UpdatedAtUnix
+	}
+	return 0
+}
+
+type SessionSearchResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Hits          []*SessionSearchHit    `protobuf:"bytes,1,rep,name=hits,proto3" json:"hits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionSearchResponse) Reset() {
+	*x = SessionSearchResponse{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionSearchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionSearchResponse) ProtoMessage() {}
+
+func (x *SessionSearchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionSearchResponse.ProtoReflect.Descriptor instead.
+func (*SessionSearchResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *SessionSearchResponse) GetHits() []*SessionSearchHit {
+	if x != nil {
+		return x.Hits
+	}
+	return nil
+}
+
+type RevertSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	CheckpointId  string                 `protobuf:"bytes,2,opt,name=checkpoint_id,json=checkpointId,proto3" json:"checkpoint_id,omitempty"`
+	UpToSeq       int64                  `protobuf:"varint,3,opt,name=up_to_seq,json=upToSeq,proto3" json:"up_to_seq,omitempty"`
+	RevertGit     bool                   `protobuf:"varint,4,opt,name=revert_git,json=revertGit,proto3" json:"revert_git,omitempty"`
+	RevertChat    bool                   `protobuf:"varint,5,opt,name=revert_chat,json=revertChat,proto3" json:"revert_chat,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevertSessionRequest) Reset() {
+	*x = RevertSessionRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevertSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevertSessionRequest) ProtoMessage() {}
+
+func (x *RevertSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevertSessionRequest.ProtoReflect.Descriptor instead.
+func (*RevertSessionRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *RevertSessionRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *RevertSessionRequest) GetCheckpointId() string {
+	if x != nil {
+		return x.CheckpointId
+	}
+	return ""
+}
+
+func (x *RevertSessionRequest) GetUpToSeq() int64 {
+	if x != nil {
+		return x.UpToSeq
+	}
+	return 0
+}
+
+func (x *RevertSessionRequest) GetRevertGit() bool {
+	if x != nil {
+		return x.RevertGit
+	}
+	return false
+}
+
+func (x *RevertSessionRequest) GetRevertChat() bool {
+	if x != nil {
+		return x.RevertChat
+	}
+	return false
+}
+
+type RevertSessionResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	SessionId       string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RevertedSeq     int64                  `protobuf:"varint,2,opt,name=reverted_seq,json=revertedSeq,proto3" json:"reverted_seq,omitempty"`
+	RestoredTreeSha string                 `protobuf:"bytes,3,opt,name=restored_tree_sha,json=restoredTreeSha,proto3" json:"restored_tree_sha,omitempty"`
+	FilesRestored   int32                  `protobuf:"varint,4,opt,name=files_restored,json=filesRestored,proto3" json:"files_restored,omitempty"`
+	RestoredPrompt  string                 `protobuf:"bytes,5,opt,name=restored_prompt,json=restoredPrompt,proto3" json:"restored_prompt,omitempty"`
+	GitReverted     bool                   `protobuf:"varint,6,opt,name=git_reverted,json=gitReverted,proto3" json:"git_reverted,omitempty"`
+	ChatReverted    bool                   `protobuf:"varint,7,opt,name=chat_reverted,json=chatReverted,proto3" json:"chat_reverted,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RevertSessionResponse) Reset() {
+	*x = RevertSessionResponse{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevertSessionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevertSessionResponse) ProtoMessage() {}
+
+func (x *RevertSessionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevertSessionResponse.ProtoReflect.Descriptor instead.
+func (*RevertSessionResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *RevertSessionResponse) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *RevertSessionResponse) GetRevertedSeq() int64 {
+	if x != nil {
+		return x.RevertedSeq
+	}
+	return 0
+}
+
+func (x *RevertSessionResponse) GetRestoredTreeSha() string {
+	if x != nil {
+		return x.RestoredTreeSha
+	}
+	return ""
+}
+
+func (x *RevertSessionResponse) GetFilesRestored() int32 {
+	if x != nil {
+		return x.FilesRestored
+	}
+	return 0
+}
+
+func (x *RevertSessionResponse) GetRestoredPrompt() string {
+	if x != nil {
+		return x.RestoredPrompt
+	}
+	return ""
+}
+
+func (x *RevertSessionResponse) GetGitReverted() bool {
+	if x != nil {
+		return x.GitReverted
+	}
+	return false
+}
+
+func (x *RevertSessionResponse) GetChatReverted() bool {
+	if x != nil {
+		return x.ChatReverted
+	}
+	return false
+}
+
+type SessionRevertedPayload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RevertedSeq   int64                  `protobuf:"varint,2,opt,name=reverted_seq,json=revertedSeq,proto3" json:"reverted_seq,omitempty"`
+	CheckpointId  string                 `protobuf:"bytes,3,opt,name=checkpoint_id,json=checkpointId,proto3" json:"checkpoint_id,omitempty"`
+	GitReverted   bool                   `protobuf:"varint,4,opt,name=git_reverted,json=gitReverted,proto3" json:"git_reverted,omitempty"`
+	ChatReverted  bool                   `protobuf:"varint,5,opt,name=chat_reverted,json=chatReverted,proto3" json:"chat_reverted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionRevertedPayload) Reset() {
+	*x = SessionRevertedPayload{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionRevertedPayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionRevertedPayload) ProtoMessage() {}
+
+func (x *SessionRevertedPayload) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionRevertedPayload.ProtoReflect.Descriptor instead.
+func (*SessionRevertedPayload) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *SessionRevertedPayload) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionRevertedPayload) GetRevertedSeq() int64 {
+	if x != nil {
+		return x.RevertedSeq
+	}
+	return 0
+}
+
+func (x *SessionRevertedPayload) GetCheckpointId() string {
+	if x != nil {
+		return x.CheckpointId
+	}
+	return ""
+}
+
+func (x *SessionRevertedPayload) GetGitReverted() bool {
+	if x != nil {
+		return x.GitReverted
+	}
+	return false
+}
+
+func (x *SessionRevertedPayload) GetChatReverted() bool {
+	if x != nil {
+		return x.ChatReverted
+	}
+	return false
+}
+
 var File_solir_clef_v1_sessions_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\n" +
-	"\x1csolir/clef/v1/sessions.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\"\xef\x03\n" +
+	"\x1csolir/clef/v1/sessions.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\"\xc8\x06\n" +
 	"\x0fStreamBlockMeta\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\tR\acommand\x12\x1f\n" +
 	"\vduration_ms\x18\x02 \x01(\x03R\n" +
@@ -2117,7 +3013,19 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"surface_id\x18\r \x01(\tR\tsurfaceId\x12\x1d\n" +
 	"\n" +
 	"catalog_id\x18\x0e \x01(\tR\tcatalogId\x12)\n" +
-	"\x10protocol_version\x18\x0f \x01(\tR\x0fprotocolVersion\"\xfc\x02\n" +
+	"\x10protocol_version\x18\x0f \x01(\tR\x0fprotocolVersion\x12\x17\n" +
+	"\aturn_id\x18\x10 \x01(\tR\x06turnId\x12\x14\n" +
+	"\x05phase\x18\x11 \x01(\tR\x05phase\x12\x1b\n" +
+	"\ttool_kind\x18\x12 \x01(\tR\btoolKind\x12\x1b\n" +
+	"\texit_code\x18\x13 \x01(\x05R\bexitCode\x12\"\n" +
+	"\rhas_exit_code\x18\x14 \x01(\bR\vhasExitCode\x12\x10\n" +
+	"\x03cwd\x18\x15 \x01(\tR\x03cwd\x12\x1f\n" +
+	"\vtool_status\x18\x16 \x01(\tR\n" +
+	"toolStatus\x12#\n" +
+	"\rcheckpoint_id\x18\x17 \x01(\tR\fcheckpointId\x12\x1b\n" +
+	"\tevent_seq\x18\x18 \x01(\x03R\beventSeq\x12,\n" +
+	"\x12has_git_checkpoint\x18\x19 \x01(\bR\x10hasGitCheckpoint\x12'\n" +
+	"\x0fidempotency_key\x18\x1a \x01(\tR\x0eidempotencyKey\"\xfc\x02\n" +
 	"\vStreamBlock\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -2220,7 +3128,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0fnext_before_seq\x18\x03 \x01(\x03R\rnextBeforeSeq\x12\x19\n" +
 	"\bhas_more\x18\x04 \x01(\bR\ahasMore\x12\x1d\n" +
 	"\n" +
-	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\"\xc5\x02\n" +
+	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\"\xf4\x02\n" +
 	"\x11SendPromptRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
@@ -2234,7 +3142,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\fmounted_mcps\x18\t \x03(\tR\vmountedMcps\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\n" +
-	" \x01(\tR\tprojectId\"Q\n" +
+	" \x01(\tR\tprojectId\x12-\n" +
+	"\x12collaboration_mode\x18\v \x01(\tR\x11collaborationMode\"Q\n" +
 	"\x12SendPromptResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12$\n" +
 	"\x0euser_event_seq\x18\x02 \x01(\x03R\fuserEventSeq\"3\n" +
@@ -2251,7 +3160,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
 	"\bblock_id\x18\x02 \x01(\tR\ablockId\x12\x14\n" +
-	"\x05delta\x18\x03 \x01(\tR\x05delta\"\x85\x02\n" +
+	"\x05delta\x18\x03 \x01(\tR\x05delta\"\xce\x02\n" +
 	"\fContextUsage\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12#\n" +
 	"\rcached_tokens\x18\x02 \x01(\x03R\fcachedTokens\x12#\n" +
@@ -2260,13 +3169,19 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0econtext_window\x18\x05 \x01(\x03R\rcontextWindow\x12\x14\n" +
 	"\x05model\x18\x06 \x01(\tR\x05model\x12\x10\n" +
 	"\x03cli\x18\a \x01(\tR\x03cli\x12\x16\n" +
-	"\x06source\x18\b \x01(\tR\x06source\"\x8a\x01\n" +
+	"\x06source\x18\b \x01(\tR\x06source\x12,\n" +
+	"\x12cache_write_tokens\x18\t \x01(\x03R\x10cacheWriteTokens\x12\x19\n" +
+	"\bcost_usd\x18\n" +
+	" \x01(\x01R\acostUsd\"\xc3\x01\n" +
 	"\tTurnEvent\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x121\n" +
-	"\x05usage\x18\x04 \x01(\v2\x1b.solir.clef.v1.ContextUsageR\x05usage\"\x86\x01\n" +
+	"\x05usage\x18\x04 \x01(\v2\x1b.solir.clef.v1.ContextUsageR\x05usage\x12\x1f\n" +
+	"\vduration_ms\x18\x05 \x01(\x03R\n" +
+	"durationMs\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\"\x86\x01\n" +
 	"\x13MergeSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12%\n" +
@@ -2295,7 +3210,76 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0euser_event_seq\x18\x02 \x01(\x03R\fuserEventSeq\"<\n" +
 	"\x1bSessionTakeoverLocalRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId*\xa7\x02\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"I\n" +
+	"\x0fUserInputOption\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xd1\x01\n" +
+	"\x11UserInputQuestion\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06header\x18\x02 \x01(\tR\x06header\x12\x1a\n" +
+	"\bquestion\x18\x03 \x01(\tR\bquestion\x12\x1f\n" +
+	"\vallow_other\x18\x04 \x01(\bR\n" +
+	"allowOther\x12\x1d\n" +
+	"\n" +
+	"mask_input\x18\x05 \x01(\bR\tmaskInput\x128\n" +
+	"\aoptions\x18\x06 \x03(\v2\x1e.solir.clef.v1.UserInputOptionR\aoptions\"\xa7\x01\n" +
+	"\x10UserInputRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x15\n" +
+	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12>\n" +
+	"\tquestions\x18\x04 \x03(\v2 .solir.clef.v1.UserInputQuestionR\tquestions\"+\n" +
+	"\x0fUserInputAnswer\x12\x18\n" +
+	"\aanswers\x18\x01 \x03(\tR\aanswers\"\xef\x01\n" +
+	"\x0eUserInputReply\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1c\n" +
+	"\tdismissed\x18\x02 \x01(\bR\tdismissed\x12D\n" +
+	"\aanswers\x18\x03 \x03(\v2*.solir.clef.v1.UserInputReply.AnswersEntryR\aanswers\x1aZ\n" +
+	"\fAnswersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
+	"\x05value\x18\x02 \x01(\v2\x1e.solir.clef.v1.UserInputAnswerR\x05value:\x028\x01\"6\n" +
+	"\x15CompactSessionRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"B\n" +
+	"\x14SessionSearchRequest\x12\x14\n" +
+	"\x05query\x18\x01 \x01(\tR\x05query\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\"\x9b\x01\n" +
+	"\x10SessionSearchHit\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
+	"\x03cli\x18\x03 \x01(\tR\x03cli\x12\x18\n" +
+	"\asnippet\x18\x04 \x01(\tR\asnippet\x12&\n" +
+	"\x0fupdated_at_unix\x18\x05 \x01(\x03R\rupdatedAtUnix\"L\n" +
+	"\x15SessionSearchResponse\x123\n" +
+	"\x04hits\x18\x01 \x03(\v2\x1f.solir.clef.v1.SessionSearchHitR\x04hits\"\xb6\x01\n" +
+	"\x14RevertSessionRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12#\n" +
+	"\rcheckpoint_id\x18\x02 \x01(\tR\fcheckpointId\x12\x1a\n" +
+	"\tup_to_seq\x18\x03 \x01(\x03R\aupToSeq\x12\x1d\n" +
+	"\n" +
+	"revert_git\x18\x04 \x01(\bR\trevertGit\x12\x1f\n" +
+	"\vrevert_chat\x18\x05 \x01(\bR\n" +
+	"revertChat\"\x9d\x02\n" +
+	"\x15RevertSessionResponse\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
+	"\freverted_seq\x18\x02 \x01(\x03R\vrevertedSeq\x12*\n" +
+	"\x11restored_tree_sha\x18\x03 \x01(\tR\x0frestoredTreeSha\x12%\n" +
+	"\x0efiles_restored\x18\x04 \x01(\x05R\rfilesRestored\x12'\n" +
+	"\x0frestored_prompt\x18\x05 \x01(\tR\x0erestoredPrompt\x12!\n" +
+	"\fgit_reverted\x18\x06 \x01(\bR\vgitReverted\x12#\n" +
+	"\rchat_reverted\x18\a \x01(\bR\fchatReverted\"\xc7\x01\n" +
+	"\x16SessionRevertedPayload\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
+	"\freverted_seq\x18\x02 \x01(\x03R\vrevertedSeq\x12#\n" +
+	"\rcheckpoint_id\x18\x03 \x01(\tR\fcheckpointId\x12!\n" +
+	"\fgit_reverted\x18\x04 \x01(\bR\vgitReverted\x12#\n" +
+	"\rchat_reverted\x18\x05 \x01(\bR\fchatReverted*\xa7\x02\n" +
 	"\x0fStreamBlockKind\x12!\n" +
 	"\x1dSTREAM_BLOCK_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STREAM_BLOCK_KIND_TEXT\x10\x01\x12\x1e\n" +
@@ -2325,7 +3309,7 @@ func file_solir_clef_v1_sessions_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_sessions_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(StreamBlockKind)(0),                  // 0: solir.clef.v1.StreamBlockKind
 	(StreamBlockRole)(0),                  // 1: solir.clef.v1.StreamBlockRole
@@ -2353,25 +3337,43 @@ var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(*SessionA2UiActionRequest)(nil),      // 23: solir.clef.v1.SessionA2uiActionRequest
 	(*SessionA2UiActionResponse)(nil),     // 24: solir.clef.v1.SessionA2uiActionResponse
 	(*SessionTakeoverLocalRequest)(nil),   // 25: solir.clef.v1.SessionTakeoverLocalRequest
-	(ApprovalStatus)(0),                   // 26: solir.clef.v1.ApprovalStatus
-	(PermissionMode)(0),                   // 27: solir.clef.v1.PermissionMode
-	(ExecutionEnvironment)(0),             // 28: solir.clef.v1.ExecutionEnvironment
+	(*UserInputOption)(nil),               // 26: solir.clef.v1.UserInputOption
+	(*UserInputQuestion)(nil),             // 27: solir.clef.v1.UserInputQuestion
+	(*UserInputRequest)(nil),              // 28: solir.clef.v1.UserInputRequest
+	(*UserInputAnswer)(nil),               // 29: solir.clef.v1.UserInputAnswer
+	(*UserInputReply)(nil),                // 30: solir.clef.v1.UserInputReply
+	(*CompactSessionRequest)(nil),         // 31: solir.clef.v1.CompactSessionRequest
+	(*SessionSearchRequest)(nil),          // 32: solir.clef.v1.SessionSearchRequest
+	(*SessionSearchHit)(nil),              // 33: solir.clef.v1.SessionSearchHit
+	(*SessionSearchResponse)(nil),         // 34: solir.clef.v1.SessionSearchResponse
+	(*RevertSessionRequest)(nil),          // 35: solir.clef.v1.RevertSessionRequest
+	(*RevertSessionResponse)(nil),         // 36: solir.clef.v1.RevertSessionResponse
+	(*SessionRevertedPayload)(nil),        // 37: solir.clef.v1.SessionRevertedPayload
+	nil,                                   // 38: solir.clef.v1.UserInputReply.AnswersEntry
+	(ApprovalStatus)(0),                   // 39: solir.clef.v1.ApprovalStatus
+	(PermissionMode)(0),                   // 40: solir.clef.v1.PermissionMode
+	(ExecutionEnvironment)(0),             // 41: solir.clef.v1.ExecutionEnvironment
 }
 var file_solir_clef_v1_sessions_proto_depIdxs = []int32{
-	26, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
+	39, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
 	1,  // 1: solir.clef.v1.StreamBlock.role:type_name -> solir.clef.v1.StreamBlockRole
 	0,  // 2: solir.clef.v1.StreamBlock.kind:type_name -> solir.clef.v1.StreamBlockKind
 	2,  // 3: solir.clef.v1.StreamBlock.meta:type_name -> solir.clef.v1.StreamBlockMeta
-	27, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	28, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	28, // 6: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	40, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	41, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	41, // 6: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
 	3,  // 7: solir.clef.v1.LoadSessionBlocksResponse.blocks:type_name -> solir.clef.v1.StreamBlock
 	19, // 8: solir.clef.v1.TurnEvent.usage:type_name -> solir.clef.v1.ContextUsage
-	9,  // [9:9] is the sub-list for method output_type
-	9,  // [9:9] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	26, // 9: solir.clef.v1.UserInputQuestion.options:type_name -> solir.clef.v1.UserInputOption
+	27, // 10: solir.clef.v1.UserInputRequest.questions:type_name -> solir.clef.v1.UserInputQuestion
+	38, // 11: solir.clef.v1.UserInputReply.answers:type_name -> solir.clef.v1.UserInputReply.AnswersEntry
+	33, // 12: solir.clef.v1.SessionSearchResponse.hits:type_name -> solir.clef.v1.SessionSearchHit
+	29, // 13: solir.clef.v1.UserInputReply.AnswersEntry.value:type_name -> solir.clef.v1.UserInputAnswer
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_sessions_proto_init() }
@@ -2387,7 +3389,7 @@ func file_solir_clef_v1_sessions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_sessions_proto_rawDesc), len(file_solir_clef_v1_sessions_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   24,
+			NumMessages:   37,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

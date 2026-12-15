@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,40 @@ func keychainItemsForTool(toolID string) []keychainItemSpec {
 
 func hasKeychainAuthForTool(toolID string) bool {
 	return len(keychainItemsForTool(toolID)) > 0
+}
+
+func hasIsolatedKeychainAuth(profileHome, toolID string) bool {
+	specs := keychainItemsForTool(toolID)
+	if len(specs) == 0 {
+		return false
+	}
+	dstKC := filepath.Join(profileHome, "Library", "Keychains", "login.keychain-db")
+	info, err := os.Stat(dstKC)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	if _, err := os.Stat("/usr/bin/security"); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for _, spec := range specs {
+		if hasIsolatedKeychainItem(ctx, profileHome, dstKC, spec.Service, spec.Account) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasIsolatedKeychainItem(ctx context.Context, profileHome, dstKC, service, account string) bool {
+	args := []string{"find-generic-password", "-s", service}
+	if account != "" {
+		args = append(args, "-a", account)
+	}
+	args = append(args, dstKC)
+	cmd := exec.CommandContext(ctx, "/usr/bin/security", args...)
+	cmd.Env = withReplacedEnv(os.Environ(), "HOME", profileHome)
+	return cmd.Run() == nil
 }
 
 func importHostKeychainAuth(userHome, profileHome, toolID string) ([]string, error) {
@@ -124,7 +159,15 @@ func readKeychainItemHex(ctx context.Context, userHome, hostKC, service, account
 }
 
 func writeKeychainItemHex(ctx context.Context, profileHome, dstKC, service, account, secretHex string) error {
-	script := fmt.Sprintf("add-generic-password -U -A -s %q -a %q -X %q %q\n", service, account, secretHex, dstKC)
+	deleteCmd := exec.CommandContext(ctx, "/usr/bin/security", "delete-generic-password", "-s", service, "-a", account, dstKC)
+	deleteCmd.Env = withReplacedEnv(os.Environ(), "HOME", profileHome)
+	if delOut, delErr := deleteCmd.CombinedOutput(); delErr != nil {
+		if !strings.Contains(strings.ToLower(string(delOut)), "could not be found") {
+			slog.Debug("delete existing sandbox keychain item skipped", "service", service, "err", delErr)
+		}
+	}
+
+	script := fmt.Sprintf("add-generic-password -A -s %q -a %q -X %q %q\n", service, account, secretHex, dstKC)
 	cmd := exec.CommandContext(ctx, "/usr/bin/security", "-i")
 	cmd.Env = withReplacedEnv(os.Environ(), "HOME", profileHome)
 	cmd.Stdin = strings.NewReader(script)
