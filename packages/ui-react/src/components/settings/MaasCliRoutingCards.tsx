@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import type { CLIRoutingConfig, CLIRuntimeInfo, MaasProviderSummary } from "@solir/protocol";
+import type { CLIRoutingConfig, MaasProviderSummary } from "@solir/protocol";
 import { useI18n, type TranslateFn } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -29,13 +29,11 @@ function normalizeAssignedModelChoice(next: string): string {
 }
 
 function resolveInstallSubtitle(
-  installed: boolean,
   activeProv: MaasProviderSummary | undefined,
   assignedCount: number,
   t: TranslateFn
 ): string {
-  let base = t("maas.notInstalled");
-  if (installed) base = t("maas.installed");
+  const base = t("maas.installed");
   if (!activeProv) return base;
   return `${base} · ${assignedCount} ${t("maas.assignedCount")}`;
 }
@@ -53,6 +51,7 @@ function resolveModeValue(activeProv: MaasProviderSummary | undefined): string {
 }
 
 function resolveCellBorderClass(index: number, total: number): string {
+  if (total <= 1) return "";
   const classes: string[] = [];
   if (index % 2 === 0) {
     classes.push("@[540px]:border-r @[540px]:border-border/55");
@@ -67,9 +66,11 @@ function resolveCellBorderClass(index: number, total: number): string {
   return classes.join(" ");
 }
 
-function resolveStatusDotClass(installed: boolean): string {
-  if (installed) return "size-1.5 shrink-0 rounded-full bg-[var(--ok)]";
-  return "size-1.5 shrink-0 rounded-full bg-muted-foreground/35";
+function resolveGridClass(total: number): string {
+  if (total <= 1) {
+    return "grid grid-cols-1 overflow-clip rounded-2xl border border-border/75 bg-card/85";
+  }
+  return "grid grid-cols-1 divide-y divide-border/55 overflow-clip rounded-2xl border border-border/75 bg-card/85 @[540px]:grid-cols-2 @[540px]:divide-y-0";
 }
 
 function DefaultModelSelect(props: {
@@ -122,11 +123,10 @@ function DefaultModelSelect(props: {
 function AssistantIdentity(props: {
   readonly cliId: string;
   readonly label: string;
-  readonly installed: boolean;
   readonly switching: boolean;
   readonly subtitle: string;
 }) {
-  const { cliId, label, installed, switching, subtitle } = props;
+  const { cliId, label, switching, subtitle } = props;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
       <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-secondary/50 text-foreground">
@@ -140,7 +140,7 @@ function AssistantIdentity(props: {
           {switching && <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />}
         </div>
         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-tight text-muted-foreground">
-          <span className={resolveStatusDotClass(installed)} aria-hidden="true" />
+          <span className="size-1.5 shrink-0 rounded-full bg-[var(--ok)]" aria-hidden="true" />
           <span className="truncate">{subtitle}</span>
         </div>
       </div>
@@ -150,7 +150,6 @@ function AssistantIdentity(props: {
 
 function AssistantRoutingCell(props: {
   readonly meta: (typeof ASSISTANT_SPECS)[number];
-  readonly cliInfo: CLIRuntimeInfo | undefined;
   readonly cfg: CLIRoutingConfig | undefined;
   readonly providers: readonly MaasProviderSummary[];
   readonly index: number;
@@ -159,14 +158,13 @@ function AssistantRoutingCell(props: {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const busyAction = useSlice((s) => s.maasBusyAction);
-  const { meta, cliInfo, cfg, providers, index, total } = props;
+  const { meta, cfg, providers, index, total } = props;
   const activeProv = resolveActiveProvider(cfg, providers);
   const assignedModels = activeProv?.cliAssignments[meta.id] ?? [];
   const modeVal = resolveModeValue(activeProv);
   const switching = busyAction === `routing:${meta.id}`;
-  const installed = Boolean(cliInfo?.found);
   const showDefaultModel = Boolean(activeProv) && assignedModels.length > 0;
-  const subtitle = resolveInstallSubtitle(installed, activeProv, assignedModels.length, t);
+  const subtitle = resolveInstallSubtitle(activeProv, assignedModels.length, t);
 
   return (
     <article
@@ -179,7 +177,6 @@ function AssistantRoutingCell(props: {
         <AssistantIdentity
           cliId={meta.id}
           label={meta.label}
-          installed={installed}
           switching={switching}
           subtitle={subtitle}
         />
@@ -234,20 +231,21 @@ export function MaasCliRoutingCards() {
   const { t } = useI18n();
   const maas = useSlice((s) => s.maas);
   const clis = useSlice((s) => s.clis);
+  const visibleItems = ASSISTANT_SPECS.filter((meta) => clis.find((c) => c.id === meta.id)?.found);
+  if (visibleItems.length === 0) return null;
 
   return (
     <section className="@container space-y-2">
       <h3 className="text-[13px] font-semibold text-foreground">{t("maas.routingTitle")}</h3>
-      <div className="grid grid-cols-1 divide-y divide-border/55 overflow-clip rounded-2xl border border-border/75 bg-card/85 @[540px]:grid-cols-2 @[540px]:divide-y-0">
-        {ASSISTANT_SPECS.map((meta, idx) => (
+      <div className={resolveGridClass(visibleItems.length)}>
+        {visibleItems.map((meta, idx) => (
           <AssistantRoutingCell
             key={meta.id}
             meta={meta}
-            cliInfo={clis.find((c) => c.id === meta.id)}
             cfg={maas.cliRouting[meta.id]}
             providers={maas.providers}
             index={idx}
-            total={ASSISTANT_SPECS.length}
+            total={visibleItems.length}
           />
         ))}
       </div>
