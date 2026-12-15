@@ -18,6 +18,7 @@ import {
   SecretFieldRow,
   TestResultBanner,
 } from "./MarketPluginConfigFields";
+import { PluginBrandIcon } from "./PluginBrandIcon";
 
 function PluginConfigFooter(props: {
   readonly pluginId: string;
@@ -105,9 +106,12 @@ export function MarketPluginConfigDialog(props: {
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-base">
-            {t("market.pluginConfigTitle", { name: props.plugin.name })}
-          </DialogTitle>
+          <div className="flex items-center gap-2.5">
+            <PluginBrandIcon pluginId={props.plugin.id} size="sm" />
+            <DialogTitle className="text-base">
+              {t("market.pluginConfigTitle", { name: props.plugin.name })}
+            </DialogTitle>
+          </div>
           <DialogDescription className="text-xs">{t("market.pluginConfigDesc")}</DialogDescription>
         </DialogHeader>
 
