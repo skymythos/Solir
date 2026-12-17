@@ -10,11 +10,14 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
+
+const imApprovalNotifyTimeout = 10 * time.Second
 
 func (g *Gateway) handleIMInboundEvent(ctx context.Context, ev plugins.IMInboundEvent) (string, error) {
 	if g.bridgeIndex == nil {
@@ -75,15 +78,13 @@ func (g *Gateway) submitIMAgentTurn(ctx context.Context, sessionID, runID, toolI
 	if g.baseCtx != nil {
 		parentCtx = g.baseCtx
 	}
-	g.asyncWG.Add(1)
-	go func() {
-		defer g.asyncWG.Done()
+	g.asyncWG.Go(func() {
 		if err := g.cfg.Loop.Submit(parentCtx, sessionID, func(runCtx context.Context) error {
 			return g.executeAgentTurn(runCtx, nil, sessionID, runID, toolID, effectivePrompt, reqSnap)
 		}); err != nil {
 			slog.Debug("im session loop submit ended", "sessionId", sessionID, "runId", runID, "err", err)
 		}
-	}()
+	})
 }
 
 func (g *Gateway) resolveOrCreateIMSession(ev plugins.IMInboundEvent) (string, string, error) {
@@ -240,11 +241,9 @@ func (g *Gateway) maybeDeliverIMSessionBlock(topic clefpb.SyncTopic, op clefpb.S
 	if content == "" {
 		return
 	}
-	g.asyncWG.Add(1)
-	go func() {
-		defer g.asyncWG.Done()
+	g.asyncWG.Go(func() {
 		g.deliverAssistantReplyToIM(sid, content)
-	}()
+	})
 }
 
 func (g *Gateway) deliverAssistantReplyToIM(sessionID, content string) {
@@ -291,4 +290,314 @@ func (g *Gateway) deliverAssistantReplyToIM(sessionID, content string) {
 			slog.Debug("store im notification origin failed", "sessionId", sessionID, "err", err)
 		}
 	}
+}
+
+func (g *Gateway) notifyIMApprovalAsync(req *clefpb.ApprovalRequest) {
+	if g.pluginMgr == nil || req == nil {
+		return
+	}
+	notice := plugins.IMApprovalNotice{
+		ApprovalID:  req.GetApprovalId(),
+		ProjectID:   req.GetProjectId(),
+		SessionID:   req.GetSessionId(),
+		RunID:       req.GetRunId(),
+		Operation:   req.GetTargetResource(),
+		Summary:     req.GetImpactScope(),
+		ImpactScope: req.GetImpactScope(),
+		RiskLevel:   req.GetRiskLevel().String(),
+		DeepLinkURL: "solir://approvals/" + strings.TrimSpace(req.GetApprovalId()),
+	}
+	canInteractive := !isApprovalRequestRedline(req)
+	parentCtx := g.baseCtx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	g.asyncWG.Go(func() {
+		notifyCtx, cancel := context.WithTimeout(parentCtx, imApprovalNotifyTimeout)
+		defer cancel()
+		if err := g.pluginMgr.NotifyApprovalToIMPlugins(notifyCtx, notice, canInteractive); err != nil {
+			slog.Debug("im plugin approval notify failed", "approvalId", notice.ApprovalID, "err", err)
+		}
+	})
+}
+
+func isApprovalRequestRedline(req *clefpb.ApprovalRequest) bool {
+	if req == nil {
+		return true
+	}
+	risk := req.GetRiskLevel()
+	if risk == clefpb.RiskLevel_RISK_LEVEL_CRITICAL || risk == clefpb.RiskLevel_RISK_LEVEL_HIGH {
+		return true
+	}
+	switch req.GetKind() {
+	case clefpb.ApprovalKind_APPROVAL_KIND_PATH_ACCESS, clefpb.ApprovalKind_APPROVAL_KIND_DOMAIN_ACCESS:
+		return true
+	}
+	redline, _ := auth.IsKernelRedline(auth.GuardianActionInput{
+		SessionID:      req.GetSessionId(),
+		ProjectID:      req.GetProjectId(),
+		ActionKind:     "im_non_redline_approval",
+		TargetResource: req.GetTargetResource(),
+		Command:        req.GetImpactScope(),
+	})
+	return redline
+}
+
+func (g *Gateway) handlePluginIMCardAction(_ context.Context, ev plugins.IMCardActionEvent) error {
+	targetID := strings.TrimSpace(ev.TargetID)
+	if targetID == "" {
+		return errors.New("card action target id is required")
+	}
+	decision := strings.ToLower(strings.TrimSpace(ev.Decision))
+	if decision != "approved" && decision != "rejected" {
+		return fmt.Errorf("invalid card action decision %q", ev.Decision)
+	}
+	ev.TargetID = targetID
+	ev.Decision = decision
+	if projectID, gateID, isGate := g.resolveIMDecisionGateTarget(targetID, ev.ProjectID); isGate {
+		return g.resolveDecisionGateFromIM(projectID, gateID, ev)
+	}
+	return g.resolveApprovalFromIM(ev)
+}
+
+func (g *Gateway) resolveIMDecisionGateTarget(targetID, defaultProjectID string) (string, string, bool) {
+	if rest, ok := strings.CutPrefix(targetID, "gate:"); ok {
+		projID, gateID, splitOK := strings.Cut(rest, ":")
+		if splitOK && strings.TrimSpace(projID) != "" && strings.TrimSpace(gateID) != "" {
+			return strings.TrimSpace(projID), strings.TrimSpace(gateID), true
+		}
+	}
+	if g.orch == nil {
+		return "", "", false
+	}
+	if cleanProj := strings.TrimSpace(defaultProjectID); cleanProj != "" {
+		if hasDecisionGate(g.orch.GetDAG(cleanProj), targetID) {
+			return cleanProj, targetID, true
+		}
+	}
+	for _, snap := range g.orch.ExportDAGSnapshots() {
+		if hasDecisionGate(snap, targetID) {
+			return snap.GetProjectId(), targetID, true
+		}
+	}
+	return "", "", false
+}
+
+func hasDecisionGate(snap *clefpb.DagSnapshot, gateID string) bool {
+	if snap == nil {
+		return false
+	}
+	for _, gate := range snap.GetGates() {
+		if gate != nil && gate.GetId() == gateID {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Gateway) resolveDecisionGateFromIM(projectID, gateID string, ev plugins.IMCardActionEvent) error {
+	if g.orch == nil {
+		return errors.New("orchestration store is not initialized")
+	}
+	approved := ev.Decision == "approved"
+	resolvedBy := fmt.Sprintf("im:%s:%s", ev.PluginID, fallbackStr(ev.Actor, ev.ChatID))
+	_, snap, err := g.orch.ResolveGate(projectID, gateID, approved, resolvedBy)
+	if err != nil {
+		return err
+	}
+	g.savePersistedState()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
+	if approved {
+		g.dispatchReadyDAGTasks(g.baseCtx, g.anyActivePeer(), projectID)
+	}
+	return nil
+}
+
+func (g *Gateway) resolveApprovalFromIM(ev plugins.IMCardActionEvent) error {
+	rec := g.approvalSnapshot(ev.TargetID)
+	if rec == nil {
+		return fmt.Errorf("approval target %q not found", ev.TargetID)
+	}
+	if rec.GetStatus() != clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING {
+		return fmt.Errorf("approval %q is already %s", ev.TargetID, rec.GetStatus().String())
+	}
+	if refusalErr := g.enforceIMApprovalRedline(rec, ev); refusalErr != nil {
+		return refusalErr
+	}
+	if g.pluginMgr == nil || !g.pluginMgr.PluginAllowsNonRedlineApproval(ev.PluginID) {
+		g.recordIMApprovalAudit(rec, ev, false)
+		return fmt.Errorf("INV-09 approval rejected: plugin %q disallows non-redline approval callbacks", ev.PluginID)
+	}
+	receipt, _ := g.recordIMApprovalAudit(rec, ev, false)
+	updated := proto.Clone(rec).(*clefpb.ApprovalRecord)
+	updated.Channel = "im:" + ev.PluginID
+	updated.ServerStampHex = receipt.ServerStampHex
+	updated.Status = clefpb.ApprovalStatus_APPROVAL_STATUS_REJECTED
+	updated.GrantScope = clefpb.GrantScope_GRANT_SCOPE_DENY
+	if ev.Decision == "approved" {
+		updated.Status = clefpb.ApprovalStatus_APPROVAL_STATUS_APPROVED
+		updated.GrantScope = clefpb.GrantScope_GRANT_SCOPE_ONCE
+	}
+	g.recordApproval(updated)
+	return nil
+}
+
+func (g *Gateway) enforceIMApprovalRedline(rec *clefpb.ApprovalRecord, ev plugins.IMCardActionEvent) error {
+	risk := rec.GetRiskLevel()
+	if risk == clefpb.RiskLevel_RISK_LEVEL_CRITICAL || risk == clefpb.RiskLevel_RISK_LEVEL_HIGH {
+		g.recordIMApprovalAudit(rec, ev, true)
+		return fmt.Errorf("INV-09 approval rejected: %s approval %q requires local host Ed25519 signature", risk.String(), rec.GetApprovalId())
+	}
+	if redline, reason := checkApprovalActionRedline(rec); redline {
+		g.recordIMApprovalAudit(rec, ev, true)
+		return fmt.Errorf("INV-09 approval rejected: %s", reason)
+	}
+	return nil
+}
+
+func checkApprovalActionRedline(rec *clefpb.ApprovalRecord) (bool, string) {
+	switch rec.GetKind() {
+	case clefpb.ApprovalKind_APPROVAL_KIND_PATH_ACCESS:
+		return true, "host path access grant requires local host Ed25519 signature"
+	case clefpb.ApprovalKind_APPROVAL_KIND_DOMAIN_ACCESS:
+		return true, "network domain elevation requires local host Ed25519 signature"
+	}
+	return auth.IsKernelRedline(auth.GuardianActionInput{
+		SessionID:      rec.GetSessionId(),
+		ProjectID:      rec.GetProjectId(),
+		ActionKind:     "im_non_redline_approval",
+		TargetResource: rec.GetAction(),
+		Command:        rec.GetImpactScope(),
+	})
+}
+
+func (g *Gateway) recordIMApprovalAudit(
+	rec *clefpb.ApprovalRecord,
+	ev plugins.IMCardActionEvent,
+	destructive bool,
+) (auth.AuditReceipt, bool) {
+	return g.recordGuardianEvaluation(auth.GuardianActionInput{
+		SessionID:      rec.GetSessionId(),
+		ProjectID:      rec.GetProjectId(),
+		ActionKind:     "im_card_approval",
+		TargetResource: rec.GetAction(),
+		Command:        rec.GetImpactScope(),
+		Transport:      "im:" + ev.PluginID,
+		Destructive:    destructive,
+	})
+}
+
+func (g *Gateway) approvalSnapshot(approvalID string) *clefpb.ApprovalRecord {
+	g.stateMu.RLock()
+	defer g.stateMu.RUnlock()
+	orig := g.approvals[approvalID]
+	if orig == nil {
+		return nil
+	}
+	return proto.Clone(orig).(*clefpb.ApprovalRecord)
+}
+
+func (g *Gateway) migrateLegacyIMChannels() {
+	if g.pluginsReg == nil {
+		return
+	}
+	g.stateMu.Lock()
+	legacy := g.legacyIMChannels
+	g.legacyIMChannels = nil
+	g.stateMu.Unlock()
+	if len(legacy) == 0 {
+		return
+	}
+	for _, ch := range legacy {
+		g.migrateOneLegacyIMChannel(ch)
+	}
+	g.savePersistedState()
+}
+
+func (g *Gateway) migrateOneLegacyIMChannel(ch legacyIMChannelRecord) {
+	pluginID, idKey, secretRef, ok := legacyPluginMapping(ch.Provider)
+	if !ok {
+		return
+	}
+	existing := findPluginEntryByID(g.pluginsReg.List(), pluginID)
+	if existing == nil {
+		return
+	}
+	wasInstalled := existing.GetInstalled()
+	if !wasInstalled {
+		if _, err := g.pluginsReg.Install(&clefpb.PluginInstallRequest{
+			PluginId:           pluginID,
+			ConsentFingerprint: existing.GetPermissionFingerprint(),
+		}); err != nil {
+			slog.Debug("migrate legacy im install failed", "pluginId", pluginID, "err", err)
+			return
+		}
+	}
+	if !wasInstalled || !hasConfiguredLegacyIMField(existing.GetConfigValues(), idKey) {
+		cfg := buildMigratedPluginConfig(ch, idKey)
+		if _, err := g.pluginsReg.Configure(pluginID, cfg); err != nil {
+			slog.Debug("migrate legacy im configure failed", "pluginId", pluginID, "err", err)
+		}
+		if _, err := g.pluginsReg.Toggle(pluginID, ch.Enabled); err != nil {
+			slog.Debug("migrate legacy im toggle failed", "pluginId", pluginID, "err", err)
+		}
+	}
+	g.migrateLegacyIMSecret(secretRef, ch.CredentialKeyRef)
+}
+
+func (g *Gateway) migrateLegacyIMSecret(targetRef, legacyRef string) {
+	cleanLegacy := strings.TrimSpace(legacyRef)
+	if targetRef == "" || cleanLegacy == "" {
+		return
+	}
+	sec, found := g.secrets.Get(cleanLegacy)
+	if !found || strings.TrimSpace(sec) == "" {
+		return
+	}
+	if _, hasTarget := g.secrets.Get(targetRef); !hasTarget {
+		g.PersistHostSecrets(map[string]string{targetRef: sec}, nil)
+	}
+}
+
+func hasConfiguredLegacyIMField(vals map[string]string, idKey string) bool {
+	if idKey != "" && strings.TrimSpace(vals[idKey]) != "" {
+		return true
+	}
+	return strings.TrimSpace(vals["default_chat_id"]) != ""
+}
+
+func legacyPluginMapping(provider string) (pluginID, idKey, secretRef string, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "feishu":
+		return "solir.feishu", "app_id", "solir.plugin.feishu.app_secret", true
+	case "slack":
+		return "solir.slack", "", "solir.plugin.slack.bot_token", true
+	case "dingtalk":
+		return "solir.dingtalk", "client_id", "solir.plugin.dingtalk.client_secret", true
+	default:
+		return "", "", "", false
+	}
+}
+
+func buildMigratedPluginConfig(ch legacyIMChannelRecord, idKey string) map[string]string {
+	cfg := make(map[string]string)
+	if idKey != "" && strings.TrimSpace(ch.AppID) != "" {
+		cfg[idKey] = strings.TrimSpace(ch.AppID)
+	}
+	if strings.TrimSpace(ch.DefaultChatID) != "" {
+		cfg["default_chat_id"] = strings.TrimSpace(ch.DefaultChatID)
+	}
+	if ch.AllowNonRedlineApproval {
+		cfg["allow_non_redline_approval"] = "true"
+	}
+	return cfg
+}
+
+func findPluginEntryByID(entries []*clefpb.PluginEntry, id string) *clefpb.PluginEntry {
+	for _, entry := range entries {
+		if entry != nil && entry.GetId() == id {
+			return entry
+		}
+	}
+	return nil
 }

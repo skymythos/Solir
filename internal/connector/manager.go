@@ -27,15 +27,19 @@ const (
 )
 
 type Config struct {
-	UserHome       string
-	SandboxRoot    string
-	Driver         sandbox.Driver
-	HTTPClient     *http.Client
-	GetSecret      func(key string) (string, bool)
-	PersistSecrets func(setMap map[string]string, deleteKeys []string)
-	OnStateChanged func()
-	OnTunnelOnline func(clusterID string)
-	OnRemoteEvent  func(clusterID string, ev RemoteWorkspaceEvent)
+	UserHome               string
+	SandboxRoot            string
+	Driver                 sandbox.Driver
+	HTTPClient             *http.Client
+	GetSecret              func(key string) (string, bool)
+	PersistSecrets         func(setMap map[string]string, deleteKeys []string)
+	OnStateChanged         func()
+	OnTunnelOnline         func(clusterID string)
+	OnRemoteEvent          func(clusterID string, ev RemoteWorkspaceEvent)
+	PickDirectory          func(ctx context.Context, prompt string) (string, bool, error)
+	OpenIDE                func(ctx context.Context, dirPath, target string, installIfMissing bool) (OpenIDEResult, error)
+	OpenBrowserURL         func(ctx context.Context, rawURL string) (bool, error)
+	DesktopVSCodeAvailable bool
 }
 
 type tunnelSession struct {
@@ -226,6 +230,7 @@ func (m *Manager) storePairedProfile(clusterID, endpoint, label, deviceID, devic
 		DeviceName:     deviceName,
 		Revision:       existing.Revision,
 		Directories:    cloneDirectories(existing.Directories),
+		Capabilities:   m.resolvedCapabilities(existing.Capabilities),
 		LastSeenUnixMs: time.Now().UTC().UnixMilli(),
 	}
 	m.profiles[clusterID] = profile
@@ -681,7 +686,6 @@ func (m *Manager) forwardRemoteEvent(clusterID string, raw json.RawMessage) {
 func (m *Manager) heartbeatLoop(sess *tunnelSession, done <-chan struct{}) {
 	ticker := time.NewTicker(heartbeatInterval)
 	defer ticker.Stop()
-	hbPayload := []byte(`{"type":"heartbeat"}`)
 	for {
 		select {
 		case <-done:
@@ -691,6 +695,7 @@ func (m *Manager) heartbeatLoop(sess *tunnelSession, done <-chan struct{}) {
 		case <-m.ctx.Done():
 			return
 		case <-ticker.C:
+			hbPayload := m.marshalHeartbeatPayload(sess.clusterID)
 			writeCtx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
 			err := sess.ws.WriteText(writeCtx, hbPayload)
 			cancel()
@@ -700,6 +705,58 @@ func (m *Manager) heartbeatLoop(sess *tunnelSession, done <-chan struct{}) {
 			}
 		}
 	}
+}
+
+func (m *Manager) marshalHeartbeatPayload(clusterID string) []byte {
+	m.mu.RLock()
+	p := m.profiles[clusterID]
+	m.mu.RUnlock()
+	caps := m.resolvedCapabilities(p.Capabilities)
+	raw, err := json.Marshal(struct {
+		Type         string             `json:"type"`
+		Capabilities DeviceCapabilities `json:"capabilities"`
+	}{
+		Type:         "heartbeat",
+		Capabilities: caps,
+	})
+	if err != nil {
+		return []byte(`{"type":"heartbeat"}`)
+	}
+	return raw
+}
+
+func (m *Manager) resolvedCapabilities(cur DeviceCapabilities) DeviceCapabilities {
+	mode := strings.TrimSpace(cur.BrowserMode)
+	if mode != BrowserModeAttach {
+		mode = BrowserModeIsolated
+	}
+	return DeviceCapabilities{
+		BrowserMode:            mode,
+		DesktopVSCodeAvailable: cur.DesktopVSCodeAvailable || m.cfg.DesktopVSCodeAvailable,
+		VSCodeWebAvailable:     cur.VSCodeWebAvailable,
+		VSCodeWebSource:        cur.VSCodeWebSource,
+	}
+}
+
+func (m *Manager) SetBrowserMode(clusterID, mode string) (Snapshot, error) {
+	cleanMode := strings.TrimSpace(mode)
+	if cleanMode != BrowserModeIsolated && cleanMode != BrowserModeAttach {
+		return Snapshot{}, ErrInvalidRequest
+	}
+	target := m.resolveTargetClusterID(clusterID)
+	m.mu.Lock()
+	p, ok := m.profiles[target]
+	if !ok {
+		m.mu.Unlock()
+		return Snapshot{}, ErrNotPaired
+	}
+	p.Capabilities = m.resolvedCapabilities(p.Capabilities)
+	p.Capabilities.BrowserMode = cleanMode
+	m.profiles[target] = p
+	snap := Snapshot{ActiveClusterID: m.activeClusterID, Profiles: sortedProfileSlice(m.profiles)}
+	m.mu.Unlock()
+	m.notifyStateChanged()
+	return snap, nil
 }
 
 func (m *Manager) handleJobUpdate(status JobStatusPayload) {
@@ -737,11 +794,11 @@ func (m *Manager) fetchInitialRemoteStatus(clusterID string) {
 	if json.Unmarshal(raw, &st) != nil {
 		return
 	}
-	m.applyRemoteStatus(clusterID, st.WorkspaceID, st.DisplayName, st.Email, st.Status.State, st.Status.Revision, st.Status.Directories)
+	m.applyRemoteStatus(clusterID, st.WorkspaceID, st.DisplayName, st.Email, st.Status.State, st.Status.EnvironmentTier, st.Status.Revision, st.Status.Directories)
 }
 
 func (m *Manager) applyRemoteStatus(
-	clusterID, workspaceID, displayName, email, remoteState string,
+	clusterID, workspaceID, displayName, email, remoteState, envTier string,
 	revision uint64,
 	dirs []DispatchedDirectory,
 ) {
@@ -766,7 +823,8 @@ func (m *Manager) applyRemoteStatus(
 	if dirs != nil {
 		p.Directories = cloneDirectories(dirs)
 	}
-	if remoteState == StateDisabledWorkstation {
+	p.Capabilities = m.resolvedCapabilities(p.Capabilities)
+	if remoteState == StateDisabledWorkstation || strings.EqualFold(envTier, "workstation") {
 		p.State = StateDisabledWorkstation
 		p.StatusReason = "upgraded_to_workstation"
 	}

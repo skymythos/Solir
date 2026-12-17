@@ -40,6 +40,7 @@ export type { ComposerQuote };
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
 import type { AdeModeId, PinnedDestinationId } from "./adeModes";
 import type { StaveBlockStoreState } from "./blockDescriptors";
+import type { StaveConnectorExtrasState } from "./connectorExtrasState";
 import type { StaveExtensibilityState } from "./extensibilityState";
 import type { StaveOrchestrationState } from "./orchestrationState";
 import type { StaveRemoteAndDelightState } from "./remoteAndDelightState";
@@ -131,6 +132,7 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
 export interface StaveState
   extends
     StaveBlockStoreState,
+    StaveConnectorExtrasState,
     StaveOrchestrationState,
     StaveExtensibilityState,
     StaveRemoteAndDelightState,

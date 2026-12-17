@@ -58,10 +58,29 @@ type IMDeliveryTarget struct {
 }
 
 type IMApprovalNotice struct {
-	ApprovalID  string
-	Operation   string
-	Summary     string
-	DeepLinkURL string
+	ApprovalID               string
+	ProjectID                string
+	SessionID                string
+	RunID                    string
+	Operation                string
+	Summary                  string
+	ImpactScope              string
+	RiskLevel                string
+	DeepLinkURL              string
+	Locale                   string
+	AllowInteractiveDecision bool
+}
+
+type IMCardActionEvent struct {
+	PluginID   string
+	ChatID     string
+	ProjectID  string
+	TargetID   string
+	Decision   string
+	Actor      string
+	Comment    string
+	EnvelopeID string
+	MessageID  string
 }
 
 type IMDeliveryRuntime interface {

@@ -5,7 +5,6 @@ import type {
   ExternalSessionCandidateSummary,
   HookEntryItem,
   HookTestResultItem,
-  ImChannelSummary,
   PluginActionResultItem,
   PluginActionResultSummary,
   PluginEntryItem,
@@ -35,8 +34,6 @@ export interface StaveExtensibilityState {
   readonly externalSessionImportBusy: boolean;
   readonly lastSessionImportResult: SessionImportApplyResult | null;
   readonly extensibilityLoading: boolean;
-  readonly imChannels: readonly ImChannelSummary[];
-  readonly imChannelsLoading: boolean;
   readonly updaterStatus: UpdaterStatusSummary | null;
   readonly updaterBusy: boolean;
 }
@@ -70,8 +67,6 @@ export const INITIAL_EXTENSIBILITY_STATE: StaveExtensibilityState = {
   externalSessionImportBusy: false,
   lastSessionImportResult: null,
   extensibilityLoading: false,
-  imChannels: [],
-  imChannelsLoading: false,
   updaterStatus: null,
   updaterBusy: false,
 };

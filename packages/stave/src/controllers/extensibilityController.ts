@@ -16,7 +16,7 @@ import {
   mapHookTestResult,
 } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { createExtensibilityImUpdaterHandlers } from "./extensibilityImHelpers";
+import { createExtensibilityUpdaterHandlers } from "./extensibilityUpdaterHelpers";
 import {
   createExtensibilityPluginHandlers,
   runWithExtensibilityLoading,
@@ -47,10 +47,6 @@ export type ExtensibilityHandlers = Pick<
   | "configImport.apply"
   | "sessionImport.preview"
   | "sessionImport.apply"
-  | "im.channelsList"
-  | "im.channelUpsert"
-  | "im.channelToggle"
-  | "im.channelDelete"
   | "updater.check"
   | "updater.stage"
 >;
@@ -184,6 +180,6 @@ export function createExtensibilityHandlers(ctx: ControllerContext): Extensibili
     "sessionImport.preview": (intent) => handleSessionImportPreview(ctx, intent),
     "sessionImport.apply": (intent) => handleSessionImportApply(ctx, intent),
     ...createExtensibilityPluginHandlers(ctx),
-    ...createExtensibilityImUpdaterHandlers(ctx),
+    ...createExtensibilityUpdaterHandlers(ctx),
   };
 }

@@ -290,53 +290,6 @@ message ConfigImportApplyResponse {
   repeated string warnings = 4;
 }
 
-message ImChannelEntry {
-  string id = 1;
-  string provider = 2;
-  string display_name = 3;
-  string app_id = 4;
-  string default_chat_id = 5;
-  string default_project_id = 6;
-  string locale = 7;
-  bool enabled = 8;
-  bool allow_non_redline_approval = 9;
-  bool has_credentials = 10;
-  string connection_state = 11;
-  string last_error = 12;
-  string updated_at = 13;
-}
-
-message ImChannelsListResponse {
-  repeated ImChannelEntry channels = 1;
-}
-
-message ImChannelUpsertRequest {
-  string id = 1;
-  string provider = 2;
-  string display_name = 3;
-  string app_id = 4;
-  string default_chat_id = 5;
-  string default_project_id = 6;
-  string locale = 7;
-  bool enabled = 8;
-  bool allow_non_redline_approval = 9;
-  string credential_key_ref = 10;
-}
-
-message ImChannelToggleRequest {
-  string id = 1;
-  bool enabled = 2;
-}
-
-message ImChannelDeleteRequest {
-  string id = 1;
-}
-
-message ImChannelDeleteResponse {
-  string id = 1;
-  bool deleted = 2;
-}
-
 message UpdaterCheckRequest {
   string manifest_json = 1;
   string channel = 2;

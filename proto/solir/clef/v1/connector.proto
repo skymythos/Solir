@@ -28,6 +28,11 @@ message ConnectorDirectory {
   int64 authorized_at_unix_ms = 5;
 }
 
+message ConnectorCapabilities {
+  string browser_mode = 1;
+  bool desktop_vscode_available = 2;
+}
+
 message ConnectorClusterProfile {
   string cluster_id = 1;
   string label = 2;
@@ -43,6 +48,7 @@ message ConnectorClusterProfile {
   int64 last_seen_unix_ms = 12;
   string status_reason = 13;
   repeated ConnectorDirectory directories = 14;
+  ConnectorCapabilities capabilities = 15;
 }
 
 message ConnectorSnapshot {
@@ -102,4 +108,63 @@ message RemoteThreadCreateRequest {
   string parent_session_id = 3;
   string title = 4;
   string objective = 5;
+}
+
+message ConnectorMaterialItem {
+  string id = 1;
+  string kind = 2;
+  string source = 3;
+  string scope = 4;
+  string name = 5;
+  string project_name = 6;
+  string project_path = 7;
+  string preview = 8;
+  repeated string scrubbed_keys = 9;
+  int64 size_bytes = 10;
+  bool selected_by_default = 11;
+}
+
+message ConnectorMaterialsScanRequest {
+  string cluster_id = 1;
+  bool include_sessions = 2;
+}
+
+message ConnectorMaterialsScanResponse {
+  bool discovery_granted = 1;
+  repeated ConnectorMaterialItem items = 2;
+  repeated string warnings = 3;
+  int32 total_scrubbed_keys = 4;
+}
+
+message ConnectorMaterialsPushRequest {
+  string cluster_id = 1;
+  repeated string selected_ids = 2;
+}
+
+message ConnectorMaterialsPushResponse {
+  string staging_id = 1;
+  string device_name = 2;
+  int32 item_count = 3;
+  string created_at = 4;
+  string expires_at = 5;
+  string confirm_url = 6;
+  repeated string warnings = 7;
+}
+
+message ConnectorMaterialsExportZipRequest {
+  string cluster_id = 1;
+  repeated string selected_ids = 2;
+  string destination_path = 3;
+}
+
+message ConnectorMaterialsExportZipResponse {
+  string file_path = 1;
+  int32 item_count = 2;
+  int64 size_bytes = 3;
+  repeated string warnings = 4;
+}
+
+message ConnectorSetBrowserModeRequest {
+  string cluster_id = 1;
+  string mode = 2;
 }

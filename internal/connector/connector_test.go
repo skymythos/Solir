@@ -325,3 +325,125 @@ func TestPairConnectSandboxHandAndRemoteEvents(t *testing.T) {
 		t.Fatal("expected credential deleted from secret store after unpair")
 	}
 }
+
+func TestResponderHarnessWorkspaceAndDesktopRPCs(t *testing.T) {
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	workDir := filepath.Join(home, "repos", "app")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resolvedWork, err := filepath.EvalSymlinks(workDir)
+	if err != nil {
+		resolvedWork = workDir
+	}
+
+	var openedBrowserURL string
+	mgr := &Manager{
+		cfg: Config{
+			UserHome:               home,
+			SandboxRoot:            filepath.Join(t.TempDir(), "sbx"),
+			DesktopVSCodeAvailable: true,
+			OpenBrowserURL: func(_ context.Context, rawURL string) (bool, error) {
+				openedBrowserURL = rawURL
+				return true, nil
+			},
+		},
+		profiles: map[string]ClusterProfile{
+			"c1": {
+				ClusterID:   "c1",
+				EndpointURL: "https://cloud.example.com",
+				Paired:      true,
+				State:       StateOnline,
+				Directories: []DispatchedDirectory{{ID: "dir-1", Path: resolvedWork, Label: "app"}},
+			},
+		},
+		activeClusterID: "c1",
+	}
+
+	mutateResp := mgr.handleDeviceRPCRequest(context.Background(), Frame{
+		Type:   "rpc_request",
+		ID:     "r1",
+		Method: "fs.mutate",
+		Params: json.RawMessage(`{"workspaceId":"dir-1","action":"write","path":"src/main.go","contentBase64":"cGFja2FnZSBtYWluCg=="}`),
+	})
+	if mutateResp.Error != nil {
+		t.Fatalf("fs.mutate failed: %+v", mutateResp.Error)
+	}
+
+	treeResp := mgr.handleDeviceRPCRequest(context.Background(), Frame{
+		Type:   "rpc_request",
+		ID:     "r2",
+		Method: "fs.tree",
+		Params: json.RawMessage(`{"workspaceId":"dir-1"}`),
+	})
+	if treeResp.Error != nil || !strings.Contains(string(treeResp.Result), `"src/main.go"`) {
+		t.Fatalf("fs.tree failed: err=%+v res=%s", treeResp.Error, string(treeResp.Result))
+	}
+
+	readResp := mgr.handleDeviceRPCRequest(context.Background(), Frame{
+		Type:   "rpc_request",
+		ID:     "r3",
+		Method: "fs.statRead",
+		Params: json.RawMessage(`{"workspaceId":"dir-1","path":"src/main.go"}`),
+	})
+	if readResp.Error != nil || !strings.Contains(string(readResp.Result), `"cGFja2FnZSBtYWluCg=="`) {
+		t.Fatalf("fs.statRead failed: err=%+v res=%s", readResp.Error, string(readResp.Result))
+	}
+
+	listDirsResp := mgr.handleDeviceRPCRequest(context.Background(), Frame{
+		Type:   "rpc_request",
+		ID:     "r4",
+		Method: "fs.listDirs",
+		Params: json.RawMessage(`{"path":"~"}`),
+	})
+	if listDirsResp.Error != nil || strings.Contains(string(listDirsResp.Result), `.ssh`) || !strings.Contains(string(listDirsResp.Result), `"repos"`) {
+		t.Fatalf("fs.listDirs unexpected: err=%+v res=%s", listDirsResp.Error, string(listDirsResp.Result))
+	}
+
+	pickResp := mgr.handleDeviceRPCRequest(context.Background(), Frame{
+		Type:   "rpc_request",
+		ID:     "r5",
+		Method: "fs.pickNativeDirectory",
+		Params: json.RawMessage(`{"prompt":"Select repo"}`),
+	})
+	if pickResp.Error != nil || !strings.Contains(string(pickResp.Result), `"headlessFallbackRequired":true`) {
+		t.Fatalf("fs.pickNativeDirectory expected honest headless fallback: err=%+v res=%s", pickResp.Error, string(pickResp.Result))
+	}
+
+	browserOpenResp := mgr.handleDeviceRPCRequest(context.Background(), Frame{
+		Type:   "rpc_request",
+		ID:     "r6",
+		Method: "browser.openURL",
+		Params: json.RawMessage(`{"url":"https://cloud.example.com/my-ai/import"}`),
+	})
+	if browserOpenResp.Error != nil || openedBrowserURL != "https://cloud.example.com/my-ai/import" {
+		t.Fatalf("browser.openURL failed: err=%+v url=%q", browserOpenResp.Error, openedBrowserURL)
+	}
+
+	badBrowserResp := mgr.handleDeviceRPCRequest(context.Background(), Frame{
+		Type:   "rpc_request",
+		ID:     "r7",
+		Method: "browser.openURL",
+		Params: json.RawMessage(`{"url":"file:///etc/passwd"}`),
+	})
+	if badBrowserResp.Error == nil {
+		t.Fatal("expected file:// browser.openURL to be rejected")
+	}
+
+	cfgResp := mgr.handleDeviceRPCRequest(context.Background(), Frame{
+		Type:   "rpc_request",
+		ID:     "r8",
+		Method: "browser.configure",
+		Params: json.RawMessage(`{"mode":"attach"}`),
+	})
+	if cfgResp.Error != nil {
+		t.Fatalf("browser.configure failed: %+v", cfgResp.Error)
+	}
+	if snap := mgr.Snapshot(); snap.Profiles[0].Capabilities.BrowserMode != BrowserModeAttach {
+		t.Fatalf("expected BrowserMode=attach, got %+v", snap.Profiles[0].Capabilities)
+	}
+}

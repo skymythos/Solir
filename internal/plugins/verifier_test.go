@@ -26,7 +26,7 @@ func loadCrossLanguageVector(t *testing.T) crossLangVector {
 		t.Fatalf("read cross-language vector: %v", err)
 	}
 	var vec crossLangVector
-	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
 		k, v, ok := strings.Cut(line, "=")
 		if !ok {
 			continue

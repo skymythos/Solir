@@ -99,6 +99,59 @@ func BuildApprovalDeepLinkCard(title, operation, summary, deepLinkURL string) (s
 	return string(raw), nil
 }
 
+func BuildInteractiveApprovalCard(title, targetID, operation, summary, deepLinkURL string) (string, error) {
+	bodyText := "**Operation:** " + strings.TrimSpace(operation) + "\n\n" + strings.TrimSpace(summary)
+	btnList := []map[string]any{
+		{
+			"tag":  "button",
+			"type": "primary",
+			"text": map[string]any{"tag": "plain_text", "content": "Approve"},
+			"value": map[string]any{
+				"targetId": strings.TrimSpace(targetID),
+				"decision": "approved",
+			},
+		},
+		{
+			"tag":  "button",
+			"type": "danger",
+			"text": map[string]any{"tag": "plain_text", "content": "Reject"},
+			"value": map[string]any{
+				"targetId": strings.TrimSpace(targetID),
+				"decision": "rejected",
+			},
+		},
+	}
+	if link := strings.TrimSpace(deepLinkURL); link != "" {
+		btnList = append(btnList, map[string]any{
+			"tag":  "button",
+			"type": "default",
+			"text": map[string]any{"tag": "plain_text", "content": "Open Solir"},
+			"url":  link,
+		})
+	}
+	payload := map[string]any{
+		"schema": "2.0",
+		"header": map[string]any{
+			"title": map[string]any{
+				"tag":     "plain_text",
+				"content": fallbackTitle(title, "Solir Approval"),
+			},
+			"template": "blue",
+		},
+		"body": map[string]any{
+			"elements": []map[string]any{
+				{"tag": "markdown", "content": bodyText},
+				{"tag": "column_set", "columns": []map[string]any{{"tag": "column", "elements": btnList}}},
+			},
+		},
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
 func fallbackTitle(val, def string) string {
 	trimmed := strings.TrimSpace(val)
 	if trimmed == "" {

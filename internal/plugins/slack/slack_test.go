@@ -229,8 +229,7 @@ func TestSlackSocketModeAckInboundAndTools(t *testing.T) {
 		},
 	})
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	cfg := map[string]string{"base_url": srv.srv.URL, "dm_policy": "closed"}
 	getSec := func(ref string) (string, bool) {

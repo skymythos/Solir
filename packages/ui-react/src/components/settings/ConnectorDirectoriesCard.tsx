@@ -1,4 +1,4 @@
-import { FolderGit2, FolderPlus, Trash2 } from "lucide-react";
+import { FolderGit2, FolderPlus, GitBranch, ShieldCheck, Trash2 } from "lucide-react";
 import type { ConnectorClusterProfileSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch } from "../../primitives/StaveContext";
@@ -9,12 +9,17 @@ export function ConnectorDirectoriesCard({ cluster }: { cluster: ConnectorCluste
   const { t } = useI18n();
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+    <div className="space-y-3 rounded-2xl border border-border/75 bg-card/85 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-0.5">
-          <h3 className="text-sm font-semibold text-foreground">
-            {t("connector.authorizedDirsTitle")}
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-foreground">
+              {t("connector.authorizedDirsTitle")}
+            </h3>
+            <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+              {t("connector.revisionPrefix")} {cluster.revision}
+            </span>
+          </div>
           <p className="text-xs text-muted-foreground">{t("connector.authorizedDirsDesc")}</p>
         </div>
         <Button
@@ -46,7 +51,17 @@ export function ConnectorDirectoriesCard({ cluster }: { cluster: ConnectorCluste
               <div className="flex min-w-0 items-center gap-2">
                 <FolderGit2 className="size-4 shrink-0 text-primary/80" />
                 <div className="min-w-0">
-                  <div className="truncate text-xs font-medium text-foreground">{dir.label}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {dir.label}
+                    </span>
+                    {dir.branch && (
+                      <span className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        <GitBranch className="size-2.5" />
+                        {dir.branch}
+                      </span>
+                    )}
+                  </div>
                   <div className="truncate font-mono text-[11px] text-muted-foreground">
                     {dir.path}
                   </div>
@@ -71,6 +86,11 @@ export function ConnectorDirectoriesCard({ cluster }: { cluster: ConnectorCluste
           ))}
         </div>
       )}
+
+      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <ShieldCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <span>{t("connector.protectedPathsNotice")}</span>
+      </div>
     </div>
   );
 }

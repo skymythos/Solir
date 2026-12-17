@@ -13,9 +13,26 @@ const (
 	StateDisabledWorkstation = "disabled_workstation"
 	StateAuthError           = "auth_error"
 
+	BrowserModeIsolated = "isolated"
+	BrowserModeAttach   = "attach"
+
 	SecretKeyPrefix = "solir.connector.cluster."
 	SecretKeySuffix = ".credential"
 )
+
+type DeviceCapabilities struct {
+	BrowserMode            string `json:"browserMode"`
+	DesktopVSCodeAvailable bool   `json:"desktopVSCodeAvailable"`
+	VSCodeWebAvailable     bool   `json:"vscodeWebAvailable"`
+	VSCodeWebSource        string `json:"vscodeWebSource,omitempty"`
+}
+
+type OpenIDEResult struct {
+	Supported    bool   `json:"supported"`
+	Source       string `json:"source"`
+	OpenedTarget string `json:"openedTarget,omitempty"`
+	URL          string `json:"url,omitempty"`
+}
 
 var (
 	ErrNotPaired          = errors.New("connector cluster is not paired")
@@ -73,6 +90,7 @@ type ClusterProfile struct {
 	LastSeenUnixMs  int64                 `json:"lastSeenUnixMs,omitempty"`
 	StatusReason    string                `json:"statusReason,omitempty"`
 	Directories     []DispatchedDirectory `json:"directories,omitempty"`
+	Capabilities    DeviceCapabilities    `json:"capabilities"`
 }
 
 type Snapshot struct {

@@ -1,4 +1,4 @@
-import type { ExecutionEnvironmentName } from "@solir/protocol";
+import type { ConnectorBrowserModeName, ExecutionEnvironmentName } from "@solir/protocol";
 import type { SidebarEnvFilter } from "../state/types";
 import type { JsonObject } from "../types/json";
 import type { NonEmptyTrimmedString } from "./parsePrimitives";
@@ -48,6 +48,32 @@ export type ConnectorAppIntent =
   | ({ readonly kind: "connector.setQuickPairModal"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "connector.startOppositeEnvSession" } & JsonObject)
   | ({
+      readonly kind: "connector.scanMaterials";
+      readonly clusterId?: string;
+      readonly includeSessions?: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "connector.pushMaterials";
+      readonly clusterId?: string;
+      readonly selectedIds: readonly string[];
+    } & JsonObject)
+  | ({
+      readonly kind: "connector.exportMaterialsZip";
+      readonly clusterId?: string;
+      readonly selectedIds: readonly string[];
+      readonly destinationPath?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "connector.setBrowserMode";
+      readonly clusterId?: string;
+      readonly mode: ConnectorBrowserModeName;
+    } & JsonObject)
+  | ({
+      readonly kind: "connector.openDeepLink";
+      readonly url: string;
+    } & JsonObject)
+  | ({ readonly kind: "connector.clearDeepLinkPrefill" } & JsonObject)
+  | ({
       readonly kind: "remote.projectCreate";
       readonly clusterId?: string;
       readonly name: string;
@@ -74,6 +100,10 @@ export type ConnectorParsedOverrides = {
   readonly "connector.switchCluster": {
     readonly kind: "connector.switchCluster";
     readonly clusterId: NonEmptyTrimmedString;
+  };
+  readonly "connector.openDeepLink": {
+    readonly kind: "connector.openDeepLink";
+    readonly url: NonEmptyTrimmedString;
   };
   readonly "remote.projectCreate": {
     readonly kind: "remote.projectCreate";

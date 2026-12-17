@@ -7,6 +7,7 @@ import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { ComputerUseSettingsCard } from "./ComputerUseSettingsCard";
 import { HostCliDiscoveryCard } from "./HostCliDiscoveryCard";
+import { PqcUpdaterSettingsCard } from "./PqcUpdaterSettingsCard";
 import { RemoteSshSettingsCard } from "./RemoteSshSettingsCard";
 import { SandboxProfilesCard } from "./SandboxProfilesCard";
 
@@ -202,6 +203,7 @@ export function IsolationSettingsSection() {
       <HostCliDiscoveryCard />
       <SandboxProfilesCard />
       <ComputerUseSettingsCard />
+      <PqcUpdaterSettingsCard />
     </div>
   );
 }

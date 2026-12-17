@@ -45,9 +45,17 @@ export interface PendingUserInputPrompt {
   readonly questions: readonly UserInputQuestionItem[];
 }
 export type {
+  ConnectorBrowserModeName,
+  ConnectorCapabilitiesSummary,
   ConnectorClusterProfileSummary,
   ConnectorConnectionStateName,
+  ConnectorDeepLinkPrefill,
   ConnectorDirectorySummary,
+  ConnectorMaterialItemSummary,
+  ConnectorMaterialKind,
+  ConnectorMaterialsExportReceipt,
+  ConnectorMaterialsPushReceipt,
+  ConnectorMaterialsScanSummary,
   ConnectorSnapshotSummary,
   ExecutionEnvironmentName,
 } from "./connectorTypes";

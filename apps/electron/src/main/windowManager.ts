@@ -237,6 +237,7 @@ export interface MainWindowHostOptions {
   readonly userDataDir: string;
   readonly macosGlass: MacOSGlassBackingController<BrowserWindow>;
   readonly getDetachedWindows: () => readonly BrowserWindow[];
+  readonly onDidFinishLoad?: (win: BrowserWindow) => void;
 }
 
 export function createMainWindowHost(options: MainWindowHostOptions) {
@@ -255,6 +256,7 @@ export function createMainWindowHost(options: MainWindowHostOptions) {
       userDataDir: options.userDataDir,
       useNativeGlass: options.macosGlass.isAvailable,
       onBeforeShow: (win) => options.macosGlass.mountWindow(win),
+      onDidFinishLoad: options.onDidFinishLoad,
       getBroadcastWindows,
     });
     mainWindow = created.window;

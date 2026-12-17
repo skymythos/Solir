@@ -10,7 +10,8 @@ type ParsedHostEvent =
   | { readonly type: "accentColor"; readonly accentColorHex: string }
   | { readonly type: "menuAction"; readonly action: string }
   | { readonly type: "detachedTabClosed"; readonly tabId: string }
-  | { readonly type: "overlayPromptSubmit"; readonly prompt: string };
+  | { readonly type: "overlayPromptSubmit"; readonly prompt: string }
+  | { readonly type: "connectorDeepLink"; readonly url: string };
 
 let overlayPromptSeq = 0;
 
@@ -31,6 +32,9 @@ function parseDelightHostEvent(raw: Record<string, unknown>): ParsedHostEvent | 
   }
   if (raw.type === "overlayPromptSubmit" && typeof raw.prompt === "string" && raw.prompt.trim()) {
     return { type: "overlayPromptSubmit", prompt: raw.prompt.trim() };
+  }
+  if (raw.type === "connectorDeepLink" && typeof raw.url === "string" && raw.url.trim()) {
+    return { type: "connectorDeepLink", url: raw.url.trim() };
   }
   return null;
 }
@@ -181,6 +185,10 @@ function handleHostSurfaceEvent(graph: StaveObjectGraph, rawEvent: unknown): voi
   }
   if (parsed.type === "detachedTabClosed") return handleDetachedTabClosed(graph, parsed.tabId);
   if (parsed.type === "overlayPromptSubmit") return handleOverlayPromptSubmit(graph, parsed.prompt);
+  if (parsed.type === "connectorDeepLink") {
+    void graph.dispatcher.dispatch({ kind: "connector.openDeepLink", url: parsed.url });
+    return;
+  }
   dispatchMenuAction(graph, parsed.action);
 }
 

@@ -238,10 +238,6 @@ func TestUpdaterOpsRejectRemotePairedPeersAndProtectedBundlePaths(t *testing.T) 
 	for _, op := range []clefpb.ClefOp{
 		clefpb.ClefOp_CLEF_OP_UPDATER_CHECK,
 		clefpb.ClefOp_CLEF_OP_UPDATER_STAGE,
-		clefpb.ClefOp_CLEF_OP_IM_CHANNELS_LIST,
-		clefpb.ClefOp_CLEF_OP_IM_CHANNEL_UPSERT,
-		clefpb.ClefOp_CLEF_OP_IM_CHANNEL_TOGGLE,
-		clefpb.ClefOp_CLEF_OP_IM_CHANNEL_DELETE,
 	} {
 		code, _, _, allowed := AuthorizeOp(remotePeer.peer, op)
 		if allowed || code != clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED {

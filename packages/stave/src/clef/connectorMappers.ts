@@ -1,9 +1,19 @@
 import {
   PbConnectorConnectionState,
   PbExecutionEnvironment,
+  type ConnectorCapabilities,
   type ConnectorClusterProfile,
   type ConnectorClusterProfileSummary,
   type ConnectorConnectionStateName,
+  type ConnectorMaterialItem,
+  type ConnectorMaterialItemSummary,
+  type ConnectorMaterialKind,
+  type ConnectorMaterialsExportReceipt,
+  type ConnectorMaterialsExportZipResponse,
+  type ConnectorMaterialsPushReceipt,
+  type ConnectorMaterialsPushResponse,
+  type ConnectorMaterialsScanResponse,
+  type ConnectorMaterialsScanSummary,
   type ConnectorSnapshot,
   type ConnectorSnapshotSummary,
   type ExecutionEnvironmentName,
@@ -75,6 +85,18 @@ export function mapProject(pb: Project): WorkspaceProject {
   };
 }
 
+function mapConnectorCapabilities(pb?: ConnectorCapabilities) {
+  if (!pb) return undefined;
+  let browserMode: "isolated" | "attach" = "isolated";
+  if (pb.browserMode === "attach") {
+    browserMode = "attach";
+  }
+  return {
+    browserMode,
+    desktopVscodeAvailable: Boolean(pb.desktopVscodeAvailable),
+  };
+}
+
 function mapConnectorProfile(pb: ConnectorClusterProfile): ConnectorClusterProfileSummary {
   return {
     clusterId: pb.clusterId,
@@ -96,6 +118,30 @@ function mapConnectorProfile(pb: ConnectorClusterProfile): ConnectorClusterProfi
       label: d.label,
       branch: d.branch || undefined,
     })),
+    capabilities: mapConnectorCapabilities(pb.capabilities),
+  };
+}
+
+const VALID_MATERIAL_KINDS: Readonly<Record<string, ConnectorMaterialKind>> = {
+  instructions: "instructions",
+  skill: "skill",
+  mcp: "mcp",
+  session: "session",
+};
+
+function mapConnectorMaterialItem(pb: ConnectorMaterialItem): ConnectorMaterialItemSummary {
+  return {
+    id: pb.id,
+    kind: VALID_MATERIAL_KINDS[pb.kind] ?? "instructions",
+    source: pb.source,
+    scope: pb.scope,
+    name: pb.name,
+    projectName: pb.projectName || undefined,
+    projectPath: pb.projectPath || undefined,
+    preview: pb.preview,
+    scrubbedKeys: [...pb.scrubbedKeys],
+    sizeBytes: Number(pb.sizeBytes),
+    selectedByDefault: Boolean(pb.selectedByDefault),
   };
 }
 
@@ -106,5 +152,44 @@ export function mapConnectorSnapshot(pb?: ConnectorSnapshot): ConnectorSnapshotS
   return {
     activeClusterId: pb.activeClusterId,
     profiles: pb.profiles.map(mapConnectorProfile),
+  };
+}
+
+export function mapConnectorMaterialsScan(
+  pb?: ConnectorMaterialsScanResponse
+): ConnectorMaterialsScanSummary {
+  if (!pb) {
+    return { discoveryGranted: false, items: [], warnings: [], totalScrubbedKeys: 0 };
+  }
+  return {
+    discoveryGranted: Boolean(pb.discoveryGranted),
+    items: pb.items.map(mapConnectorMaterialItem),
+    warnings: [...pb.warnings],
+    totalScrubbedKeys: Number(pb.totalScrubbedKeys),
+  };
+}
+
+export function mapConnectorMaterialsPush(
+  pb: ConnectorMaterialsPushResponse
+): ConnectorMaterialsPushReceipt {
+  return {
+    stagingId: pb.stagingId,
+    deviceName: pb.deviceName,
+    itemCount: Number(pb.itemCount),
+    createdAt: pb.createdAt,
+    expiresAt: pb.expiresAt,
+    confirmUrl: pb.confirmUrl,
+    warnings: [...pb.warnings],
+  };
+}
+
+export function mapConnectorMaterialsExport(
+  pb: ConnectorMaterialsExportZipResponse
+): ConnectorMaterialsExportReceipt {
+  return {
+    filePath: pb.filePath,
+    itemCount: Number(pb.itemCount),
+    sizeBytes: Number(pb.sizeBytes),
+    warnings: [...pb.warnings],
   };
 }

@@ -63,10 +63,6 @@ export function SettingsPage() {
     }
     if (nextSection === "hooks") {
       void dispatch({ kind: "hooks.refresh", projectId: activeProjectId ?? undefined });
-      return;
-    }
-    if (nextSection === "connector") {
-      void dispatch({ kind: "im.channelsList" });
     }
   };
 

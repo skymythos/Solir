@@ -100,8 +100,8 @@ func (g *Gateway) initStageCSubsystems() error {
 		OnStateChanged: g.publishPluginsSync,
 	})
 	g.registerBuiltinPluginRuntimes()
+	g.migrateLegacyIMChannels()
 	g.pluginMgr.SyncAll()
-	g.initIMManager()
 	return nil
 }
 
@@ -151,7 +151,6 @@ func (g *Gateway) registerExtensibilityHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY] = g.opConfigImportApply
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_PREVIEW] = g.opSessionImportPreview
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_APPLY] = g.opSessionImportApply
-	g.registerIMHandlers()
 }
 
 func (g *Gateway) HooksEngine() *hooks.Engine {
@@ -662,7 +661,7 @@ func extractPluginA2UISurfaceJSON(stdout string) string {
 
 func extractPrefixedA2UIJSON(stdout string) string {
 	found := ""
-	for _, line := range strings.Split(strings.ReplaceAll(stdout, "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(stdout, "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if !strings.HasPrefix(trimmed, pluginA2UILinePrefix) {
 			continue
@@ -684,7 +683,7 @@ func extractStructuredA2UIJSON(stdout string) string {
 		return surface
 	}
 	found := ""
-	for _, line := range strings.Split(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\n") {
 		if surface := extractA2UIFromJSONObject(strings.TrimSpace(line)); surface != "" {
 			found = surface
 		}

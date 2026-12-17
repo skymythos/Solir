@@ -222,6 +222,7 @@ func builtinCatalogManifests() []PluginManifest {
 		builtinFeishuCatalogManifest(),
 		builtinLarkCatalogManifest(),
 		builtinSlackCatalogManifest(),
+		builtinDingTalkCatalogManifest(),
 	}
 }
 
@@ -329,6 +330,20 @@ func builtinFeishuCatalogManifest() PluginManifest {
 				Kind:           "text",
 				Placeholder:    "oc_chat1,oc_chat2",
 			},
+			{
+				Key:            "default_chat_id",
+				LabelKey:       "plugin.im.defaultChatId",
+				DescriptionKey: "plugin.im.defaultChatIdDesc",
+				Kind:           "text",
+				Placeholder:    "oc_chat1",
+			},
+			{
+				Key:            "allow_non_redline_approval",
+				LabelKey:       "plugin.im.allowNonRedline",
+				DescriptionKey: "plugin.im.allowNonRedlineDesc",
+				Kind:           "toggle",
+				DefaultValue:   "false",
+			},
 		},
 		Panels: []PluginPanelSpec{
 			{
@@ -383,6 +398,20 @@ func builtinLarkCatalogManifest() PluginManifest {
 				DescriptionKey: "plugin.lark.allowChatsDesc",
 				Kind:           "text",
 				Placeholder:    "oc_chat1,oc_chat2",
+			},
+			{
+				Key:            "default_chat_id",
+				LabelKey:       "plugin.im.defaultChatId",
+				DescriptionKey: "plugin.im.defaultChatIdDesc",
+				Kind:           "text",
+				Placeholder:    "oc_chat1",
+			},
+			{
+				Key:            "allow_non_redline_approval",
+				LabelKey:       "plugin.im.allowNonRedline",
+				DescriptionKey: "plugin.im.allowNonRedlineDesc",
+				Kind:           "toggle",
+				DefaultValue:   "false",
 			},
 		},
 		Panels: []PluginPanelSpec{
@@ -442,6 +471,20 @@ func builtinSlackCatalogManifest() PluginManifest {
 				Kind:           "text",
 				Placeholder:    "C0123ABCD,D0456EFGH",
 			},
+			{
+				Key:            "default_chat_id",
+				LabelKey:       "plugin.im.defaultChatId",
+				DescriptionKey: "plugin.im.defaultChatIdDesc",
+				Kind:           "text",
+				Placeholder:    "C0123ABCD",
+			},
+			{
+				Key:            "allow_non_redline_approval",
+				LabelKey:       "plugin.im.allowNonRedline",
+				DescriptionKey: "plugin.im.allowNonRedlineDesc",
+				Kind:           "toggle",
+				DefaultValue:   "false",
+			},
 		},
 		Panels: []PluginPanelSpec{
 			{
@@ -450,6 +493,68 @@ func builtinSlackCatalogManifest() PluginManifest {
 				Slot:            PanelSlotSettingsCard,
 				Summary:         "Outbound Socket Mode connection status and bound Slack threads.",
 				A2UISurfaceJSON: `{"surface":"settings_card","title":"Slack Socket Mode"}`,
+				Actions:         []string{"test_message"},
+			},
+		},
+	}
+}
+
+func builtinDingTalkCatalogManifest() PluginManifest {
+	return PluginManifest{
+		ID:           "solir.dingtalk",
+		Name:         "DingTalk",
+		Version:      "1.0.0",
+		Description:  "Bidirectional outbound Stream Mode bridge and ActionCard integration for DingTalk.",
+		Author:       "Solir Core",
+		Capabilities: []string{"network_egress", "im_receive", "im_send"},
+		PublisherID:  "solir.builtin",
+		IssuedAt:     "2026-01-01T00:00:00Z",
+		ConfigSchema: []PluginConfigFieldSpec{
+			{
+				Key:         "client_id",
+				LabelKey:    "plugin.dingtalk.clientId",
+				Kind:        "text",
+				Required:    true,
+				Placeholder: "dingxxxxxxxx",
+			},
+			{
+				Key:            "client_secret",
+				LabelKey:       "plugin.dingtalk.clientSecret",
+				DescriptionKey: "plugin.dingtalk.clientSecretDesc",
+				Kind:           "secret",
+				Required:       true,
+				KeychainRef:    "solir.plugin.dingtalk.client_secret",
+			},
+			{
+				Key:            "default_chat_id",
+				LabelKey:       "plugin.im.defaultChatId",
+				DescriptionKey: "plugin.im.defaultChatIdDesc",
+				Kind:           "text",
+				Placeholder:    "cid_conversation_id",
+			},
+			{
+				Key:            "dm_policy",
+				LabelKey:       "plugin.dingtalk.dmPolicy",
+				DescriptionKey: "plugin.dingtalk.dmPolicyDesc",
+				Kind:           "select",
+				DefaultValue:   "pairing",
+				Options:        []string{"pairing", "open", "closed"},
+			},
+			{
+				Key:            "allow_non_redline_approval",
+				LabelKey:       "plugin.im.allowNonRedline",
+				DescriptionKey: "plugin.im.allowNonRedlineDesc",
+				Kind:           "toggle",
+				DefaultValue:   "false",
+			},
+		},
+		Panels: []PluginPanelSpec{
+			{
+				ID:              "dingtalk-bridge-status",
+				Title:           "DingTalk Stream",
+				Slot:            PanelSlotSettingsCard,
+				Summary:         "Outbound Stream Mode connection status and active DingTalk ActionCard routes.",
+				A2UISurfaceJSON: `{"surface":"settings_card","title":"DingTalk Stream"}`,
 				Actions:         []string{"test_message"},
 			},
 		},

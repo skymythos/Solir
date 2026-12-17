@@ -3,6 +3,7 @@ export type PluginBrandId =
   | "slack"
   | "feishu"
   | "lark"
+  | "dingtalk"
   | "git-worktree-lens"
   | "benchmark-runner"
   | "security-posture-card"
@@ -17,6 +18,8 @@ const PLUGIN_BRAND_BY_ID: Readonly<Record<string, PluginBrandId>> = {
   feishu: "feishu",
   "solir.lark": "lark",
   lark: "lark",
+  "solir.dingtalk": "dingtalk",
+  dingtalk: "dingtalk",
   "solir.git-worktree-lens": "git-worktree-lens",
   "git-worktree-lens": "git-worktree-lens",
   "solir.benchmark-runner": "benchmark-runner",
@@ -93,3 +96,6 @@ export const SECURITY_POSTURE_PATHS = {
   facet: "M12 2.6v19c-4.3-1.3-7.4-5.7-7.4-10.5V5.6L12 2.6z",
   check: "M8.9 12.1l2.1 2.1 4.2-4.4",
 } as const;
+
+export const DINGTALK_WING_PATH =
+  "M18.6 5.4c-3.9 2.2-8.4 3.4-13 3.7 1.3 1.7 3.2 2.9 5.4 3.4l-2.6 2.9c1.9.4 3.9.2 5.6-.6l-2.8 4.4c3.4-1.4 6.1-4.1 7.6-7.5 1-2.2 1-4.5-.2-6.3z";

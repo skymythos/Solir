@@ -149,7 +149,7 @@ func (r *Runtime) handlePbbp2Frame(ctx context.Context, conn *wsclient.Conn, fra
 	msgType := frame.HeaderValue(HeaderType)
 	switch msgType {
 	case MessageTypeCard:
-		r.handleCardPayload(frame.Payload)
+		r.handleCardPayload(ctx, frame.Payload)
 	case MessageTypeEvent, "":
 		r.handleEventPayload(ctx, frame.Payload)
 	}
@@ -240,25 +240,44 @@ func (r *Runtime) handleEventPayload(ctx context.Context, payload []byte) {
 	}
 }
 
-func (r *Runtime) handleCardPayload(payload []byte) {
+func (r *Runtime) handleCardPayload(ctx context.Context, payload []byte) {
 	var body struct {
 		Operator struct {
 			OpenID string `json:"open_id"`
 			UserID string `json:"user_id"`
 		} `json:"operator"`
-		OpenID string `json:"open_id"`
-		Action struct {
+		OpenID        string `json:"open_id"`
+		OpenChatID    string `json:"open_chat_id"`
+		OpenMessageID string `json:"open_message_id"`
+		Action        struct {
 			Value struct {
-				Nonce  string `json:"nonce"`
-				Action string `json:"action"`
+				Nonce    string `json:"nonce"`
+				Action   string `json:"action"`
+				TargetID string `json:"targetId"`
+				Decision string `json:"decision"`
 			} `json:"value"`
 		} `json:"action"`
 	}
 	if err := json.Unmarshal(payload, &body); err != nil {
 		return
 	}
-	nonce := strings.TrimSpace(body.Action.Value.Nonce)
 	actor := fallbackTitle(fallbackTitle(body.Operator.OpenID, body.Operator.UserID), body.OpenID)
+	targetID := strings.TrimSpace(body.Action.Value.TargetID)
+	decision := strings.ToLower(strings.TrimSpace(body.Action.Value.Decision))
+	if targetID != "" && decision != "" && r.cfg.OnIMCardAction != nil {
+		if err := r.cfg.OnIMCardAction(ctx, plugins.IMCardActionEvent{
+			PluginID:  r.spec.PluginID,
+			ChatID:    fallbackTitle(body.OpenChatID, r.defaultChatID()),
+			TargetID:  targetID,
+			Decision:  decision,
+			Actor:     actor,
+			MessageID: strings.TrimSpace(body.OpenMessageID),
+		}); err != nil {
+			slog.Debug("feishulark im card action failed", "pluginId", r.spec.PluginID, "err", err)
+		}
+		return
+	}
+	nonce := strings.TrimSpace(body.Action.Value.Nonce)
 	if nonce == "" || r.cfg.BridgeIndex == nil {
 		return
 	}
@@ -300,7 +319,7 @@ func (r *Runtime) isInboundAllowed(chatID, chatType string) bool {
 	if allowRaw == "" {
 		return true
 	}
-	for _, part := range strings.Split(allowRaw, ",") {
+	for part := range strings.SplitSeq(allowRaw, ",") {
 		if strings.TrimSpace(part) == chatID {
 			return true
 		}

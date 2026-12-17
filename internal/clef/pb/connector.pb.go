@@ -207,6 +207,58 @@ func (x *ConnectorDirectory) GetAuthorizedAtUnixMs() int64 {
 	return 0
 }
 
+type ConnectorCapabilities struct {
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	BrowserMode            string                 `protobuf:"bytes,1,opt,name=browser_mode,json=browserMode,proto3" json:"browser_mode,omitempty"`
+	DesktopVscodeAvailable bool                   `protobuf:"varint,2,opt,name=desktop_vscode_available,json=desktopVscodeAvailable,proto3" json:"desktop_vscode_available,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *ConnectorCapabilities) Reset() {
+	*x = ConnectorCapabilities{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorCapabilities) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorCapabilities) ProtoMessage() {}
+
+func (x *ConnectorCapabilities) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorCapabilities.ProtoReflect.Descriptor instead.
+func (*ConnectorCapabilities) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ConnectorCapabilities) GetBrowserMode() string {
+	if x != nil {
+		return x.BrowserMode
+	}
+	return ""
+}
+
+func (x *ConnectorCapabilities) GetDesktopVscodeAvailable() bool {
+	if x != nil {
+		return x.DesktopVscodeAvailable
+	}
+	return false
+}
+
 type ConnectorClusterProfile struct {
 	state           protoimpl.MessageState   `protogen:"open.v1"`
 	ClusterId       string                   `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
@@ -223,13 +275,14 @@ type ConnectorClusterProfile struct {
 	LastSeenUnixMs  int64                    `protobuf:"varint,12,opt,name=last_seen_unix_ms,json=lastSeenUnixMs,proto3" json:"last_seen_unix_ms,omitempty"`
 	StatusReason    string                   `protobuf:"bytes,13,opt,name=status_reason,json=statusReason,proto3" json:"status_reason,omitempty"`
 	Directories     []*ConnectorDirectory    `protobuf:"bytes,14,rep,name=directories,proto3" json:"directories,omitempty"`
+	Capabilities    *ConnectorCapabilities   `protobuf:"bytes,15,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ConnectorClusterProfile) Reset() {
 	*x = ConnectorClusterProfile{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[1]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -241,7 +294,7 @@ func (x *ConnectorClusterProfile) String() string {
 func (*ConnectorClusterProfile) ProtoMessage() {}
 
 func (x *ConnectorClusterProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[1]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -254,7 +307,7 @@ func (x *ConnectorClusterProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorClusterProfile.ProtoReflect.Descriptor instead.
 func (*ConnectorClusterProfile) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{1}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ConnectorClusterProfile) GetClusterId() string {
@@ -355,6 +408,13 @@ func (x *ConnectorClusterProfile) GetDirectories() []*ConnectorDirectory {
 	return nil
 }
 
+func (x *ConnectorClusterProfile) GetCapabilities() *ConnectorCapabilities {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
+}
+
 type ConnectorSnapshot struct {
 	state           protoimpl.MessageState     `protogen:"open.v1"`
 	ActiveClusterId string                     `protobuf:"bytes,1,opt,name=active_cluster_id,json=activeClusterId,proto3" json:"active_cluster_id,omitempty"`
@@ -365,7 +425,7 @@ type ConnectorSnapshot struct {
 
 func (x *ConnectorSnapshot) Reset() {
 	*x = ConnectorSnapshot{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[2]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -377,7 +437,7 @@ func (x *ConnectorSnapshot) String() string {
 func (*ConnectorSnapshot) ProtoMessage() {}
 
 func (x *ConnectorSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[2]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -390,7 +450,7 @@ func (x *ConnectorSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorSnapshot.ProtoReflect.Descriptor instead.
 func (*ConnectorSnapshot) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{2}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ConnectorSnapshot) GetActiveClusterId() string {
@@ -415,7 +475,7 @@ type ConnectorStatusGetRequest struct {
 
 func (x *ConnectorStatusGetRequest) Reset() {
 	*x = ConnectorStatusGetRequest{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[3]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -427,7 +487,7 @@ func (x *ConnectorStatusGetRequest) String() string {
 func (*ConnectorStatusGetRequest) ProtoMessage() {}
 
 func (x *ConnectorStatusGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[3]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -440,7 +500,7 @@ func (x *ConnectorStatusGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorStatusGetRequest.ProtoReflect.Descriptor instead.
 func (*ConnectorStatusGetRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{3}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{4}
 }
 
 type ConnectorPairExchangeRequest struct {
@@ -455,7 +515,7 @@ type ConnectorPairExchangeRequest struct {
 
 func (x *ConnectorPairExchangeRequest) Reset() {
 	*x = ConnectorPairExchangeRequest{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[4]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -467,7 +527,7 @@ func (x *ConnectorPairExchangeRequest) String() string {
 func (*ConnectorPairExchangeRequest) ProtoMessage() {}
 
 func (x *ConnectorPairExchangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[4]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -480,7 +540,7 @@ func (x *ConnectorPairExchangeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorPairExchangeRequest.ProtoReflect.Descriptor instead.
 func (*ConnectorPairExchangeRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{4}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ConnectorPairExchangeRequest) GetEndpointUrl() string {
@@ -520,7 +580,7 @@ type ConnectorSwitchClusterRequest struct {
 
 func (x *ConnectorSwitchClusterRequest) Reset() {
 	*x = ConnectorSwitchClusterRequest{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[5]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -532,7 +592,7 @@ func (x *ConnectorSwitchClusterRequest) String() string {
 func (*ConnectorSwitchClusterRequest) ProtoMessage() {}
 
 func (x *ConnectorSwitchClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[5]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -545,7 +605,7 @@ func (x *ConnectorSwitchClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorSwitchClusterRequest.ProtoReflect.Descriptor instead.
 func (*ConnectorSwitchClusterRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{5}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ConnectorSwitchClusterRequest) GetClusterId() string {
@@ -564,7 +624,7 @@ type ConnectorUnpairRequest struct {
 
 func (x *ConnectorUnpairRequest) Reset() {
 	*x = ConnectorUnpairRequest{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[6]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -576,7 +636,7 @@ func (x *ConnectorUnpairRequest) String() string {
 func (*ConnectorUnpairRequest) ProtoMessage() {}
 
 func (x *ConnectorUnpairRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[6]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -589,7 +649,7 @@ func (x *ConnectorUnpairRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorUnpairRequest.ProtoReflect.Descriptor instead.
 func (*ConnectorUnpairRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{6}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ConnectorUnpairRequest) GetClusterId() string {
@@ -610,7 +670,7 @@ type ConnectorSaveDirectoriesRequest struct {
 
 func (x *ConnectorSaveDirectoriesRequest) Reset() {
 	*x = ConnectorSaveDirectoriesRequest{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[7]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +682,7 @@ func (x *ConnectorSaveDirectoriesRequest) String() string {
 func (*ConnectorSaveDirectoriesRequest) ProtoMessage() {}
 
 func (x *ConnectorSaveDirectoriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[7]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +695,7 @@ func (x *ConnectorSaveDirectoriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorSaveDirectoriesRequest.ProtoReflect.Descriptor instead.
 func (*ConnectorSaveDirectoriesRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{7}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ConnectorSaveDirectoriesRequest) GetClusterId() string {
@@ -670,7 +730,7 @@ type ConnectorRefreshRemoteRequest struct {
 
 func (x *ConnectorRefreshRemoteRequest) Reset() {
 	*x = ConnectorRefreshRemoteRequest{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -682,7 +742,7 @@ func (x *ConnectorRefreshRemoteRequest) String() string {
 func (*ConnectorRefreshRemoteRequest) ProtoMessage() {}
 
 func (x *ConnectorRefreshRemoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[8]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -695,7 +755,7 @@ func (x *ConnectorRefreshRemoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorRefreshRemoteRequest.ProtoReflect.Descriptor instead.
 func (*ConnectorRefreshRemoteRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{8}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ConnectorRefreshRemoteRequest) GetClusterId() string {
@@ -734,7 +794,7 @@ type ConnectorRefreshRemoteResponse struct {
 
 func (x *ConnectorRefreshRemoteResponse) Reset() {
 	*x = ConnectorRefreshRemoteResponse{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[9]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +806,7 @@ func (x *ConnectorRefreshRemoteResponse) String() string {
 func (*ConnectorRefreshRemoteResponse) ProtoMessage() {}
 
 func (x *ConnectorRefreshRemoteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[9]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +819,7 @@ func (x *ConnectorRefreshRemoteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorRefreshRemoteResponse.ProtoReflect.Descriptor instead.
 func (*ConnectorRefreshRemoteResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{9}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ConnectorRefreshRemoteResponse) GetConnector() *ConnectorSnapshot {
@@ -823,7 +883,7 @@ type RemoteProjectCreateRequest struct {
 
 func (x *RemoteProjectCreateRequest) Reset() {
 	*x = RemoteProjectCreateRequest{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[10]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -835,7 +895,7 @@ func (x *RemoteProjectCreateRequest) String() string {
 func (*RemoteProjectCreateRequest) ProtoMessage() {}
 
 func (x *RemoteProjectCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[10]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -848,7 +908,7 @@ func (x *RemoteProjectCreateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteProjectCreateRequest.ProtoReflect.Descriptor instead.
 func (*RemoteProjectCreateRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{10}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RemoteProjectCreateRequest) GetClusterId() string {
@@ -892,7 +952,7 @@ type RemoteThreadCreateRequest struct {
 
 func (x *RemoteThreadCreateRequest) Reset() {
 	*x = RemoteThreadCreateRequest{}
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[11]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -904,7 +964,7 @@ func (x *RemoteThreadCreateRequest) String() string {
 func (*RemoteThreadCreateRequest) ProtoMessage() {}
 
 func (x *RemoteThreadCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_connector_proto_msgTypes[11]
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -917,7 +977,7 @@ func (x *RemoteThreadCreateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteThreadCreateRequest.ProtoReflect.Descriptor instead.
 func (*RemoteThreadCreateRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{11}
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RemoteThreadCreateRequest) GetClusterId() string {
@@ -955,6 +1015,574 @@ func (x *RemoteThreadCreateRequest) GetObjective() string {
 	return ""
 }
 
+type ConnectorMaterialItem struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Kind              string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Source            string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Scope             string                 `protobuf:"bytes,4,opt,name=scope,proto3" json:"scope,omitempty"`
+	Name              string                 `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	ProjectName       string                 `protobuf:"bytes,6,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
+	ProjectPath       string                 `protobuf:"bytes,7,opt,name=project_path,json=projectPath,proto3" json:"project_path,omitempty"`
+	Preview           string                 `protobuf:"bytes,8,opt,name=preview,proto3" json:"preview,omitempty"`
+	ScrubbedKeys      []string               `protobuf:"bytes,9,rep,name=scrubbed_keys,json=scrubbedKeys,proto3" json:"scrubbed_keys,omitempty"`
+	SizeBytes         int64                  `protobuf:"varint,10,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	SelectedByDefault bool                   `protobuf:"varint,11,opt,name=selected_by_default,json=selectedByDefault,proto3" json:"selected_by_default,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ConnectorMaterialItem) Reset() {
+	*x = ConnectorMaterialItem{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorMaterialItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorMaterialItem) ProtoMessage() {}
+
+func (x *ConnectorMaterialItem) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorMaterialItem.ProtoReflect.Descriptor instead.
+func (*ConnectorMaterialItem) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ConnectorMaterialItem) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialItem) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialItem) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialItem) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialItem) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialItem) GetProjectName() string {
+	if x != nil {
+		return x.ProjectName
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialItem) GetProjectPath() string {
+	if x != nil {
+		return x.ProjectPath
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialItem) GetPreview() string {
+	if x != nil {
+		return x.Preview
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialItem) GetScrubbedKeys() []string {
+	if x != nil {
+		return x.ScrubbedKeys
+	}
+	return nil
+}
+
+func (x *ConnectorMaterialItem) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *ConnectorMaterialItem) GetSelectedByDefault() bool {
+	if x != nil {
+		return x.SelectedByDefault
+	}
+	return false
+}
+
+type ConnectorMaterialsScanRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ClusterId       string                 `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	IncludeSessions bool                   `protobuf:"varint,2,opt,name=include_sessions,json=includeSessions,proto3" json:"include_sessions,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ConnectorMaterialsScanRequest) Reset() {
+	*x = ConnectorMaterialsScanRequest{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorMaterialsScanRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorMaterialsScanRequest) ProtoMessage() {}
+
+func (x *ConnectorMaterialsScanRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorMaterialsScanRequest.ProtoReflect.Descriptor instead.
+func (*ConnectorMaterialsScanRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ConnectorMaterialsScanRequest) GetClusterId() string {
+	if x != nil {
+		return x.ClusterId
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsScanRequest) GetIncludeSessions() bool {
+	if x != nil {
+		return x.IncludeSessions
+	}
+	return false
+}
+
+type ConnectorMaterialsScanResponse struct {
+	state             protoimpl.MessageState   `protogen:"open.v1"`
+	DiscoveryGranted  bool                     `protobuf:"varint,1,opt,name=discovery_granted,json=discoveryGranted,proto3" json:"discovery_granted,omitempty"`
+	Items             []*ConnectorMaterialItem `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	Warnings          []string                 `protobuf:"bytes,3,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	TotalScrubbedKeys int32                    `protobuf:"varint,4,opt,name=total_scrubbed_keys,json=totalScrubbedKeys,proto3" json:"total_scrubbed_keys,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ConnectorMaterialsScanResponse) Reset() {
+	*x = ConnectorMaterialsScanResponse{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorMaterialsScanResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorMaterialsScanResponse) ProtoMessage() {}
+
+func (x *ConnectorMaterialsScanResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorMaterialsScanResponse.ProtoReflect.Descriptor instead.
+func (*ConnectorMaterialsScanResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ConnectorMaterialsScanResponse) GetDiscoveryGranted() bool {
+	if x != nil {
+		return x.DiscoveryGranted
+	}
+	return false
+}
+
+func (x *ConnectorMaterialsScanResponse) GetItems() []*ConnectorMaterialItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ConnectorMaterialsScanResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+func (x *ConnectorMaterialsScanResponse) GetTotalScrubbedKeys() int32 {
+	if x != nil {
+		return x.TotalScrubbedKeys
+	}
+	return 0
+}
+
+type ConnectorMaterialsPushRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ClusterId     string                 `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	SelectedIds   []string               `protobuf:"bytes,2,rep,name=selected_ids,json=selectedIds,proto3" json:"selected_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectorMaterialsPushRequest) Reset() {
+	*x = ConnectorMaterialsPushRequest{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorMaterialsPushRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorMaterialsPushRequest) ProtoMessage() {}
+
+func (x *ConnectorMaterialsPushRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorMaterialsPushRequest.ProtoReflect.Descriptor instead.
+func (*ConnectorMaterialsPushRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ConnectorMaterialsPushRequest) GetClusterId() string {
+	if x != nil {
+		return x.ClusterId
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsPushRequest) GetSelectedIds() []string {
+	if x != nil {
+		return x.SelectedIds
+	}
+	return nil
+}
+
+type ConnectorMaterialsPushResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	StagingId     string                 `protobuf:"bytes,1,opt,name=staging_id,json=stagingId,proto3" json:"staging_id,omitempty"`
+	DeviceName    string                 `protobuf:"bytes,2,opt,name=device_name,json=deviceName,proto3" json:"device_name,omitempty"`
+	ItemCount     int32                  `protobuf:"varint,3,opt,name=item_count,json=itemCount,proto3" json:"item_count,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	ExpiresAt     string                 `protobuf:"bytes,5,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	ConfirmUrl    string                 `protobuf:"bytes,6,opt,name=confirm_url,json=confirmUrl,proto3" json:"confirm_url,omitempty"`
+	Warnings      []string               `protobuf:"bytes,7,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectorMaterialsPushResponse) Reset() {
+	*x = ConnectorMaterialsPushResponse{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorMaterialsPushResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorMaterialsPushResponse) ProtoMessage() {}
+
+func (x *ConnectorMaterialsPushResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorMaterialsPushResponse.ProtoReflect.Descriptor instead.
+func (*ConnectorMaterialsPushResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ConnectorMaterialsPushResponse) GetStagingId() string {
+	if x != nil {
+		return x.StagingId
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsPushResponse) GetDeviceName() string {
+	if x != nil {
+		return x.DeviceName
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsPushResponse) GetItemCount() int32 {
+	if x != nil {
+		return x.ItemCount
+	}
+	return 0
+}
+
+func (x *ConnectorMaterialsPushResponse) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsPushResponse) GetExpiresAt() string {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsPushResponse) GetConfirmUrl() string {
+	if x != nil {
+		return x.ConfirmUrl
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsPushResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+type ConnectorMaterialsExportZipRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ClusterId       string                 `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	SelectedIds     []string               `protobuf:"bytes,2,rep,name=selected_ids,json=selectedIds,proto3" json:"selected_ids,omitempty"`
+	DestinationPath string                 `protobuf:"bytes,3,opt,name=destination_path,json=destinationPath,proto3" json:"destination_path,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ConnectorMaterialsExportZipRequest) Reset() {
+	*x = ConnectorMaterialsExportZipRequest{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorMaterialsExportZipRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorMaterialsExportZipRequest) ProtoMessage() {}
+
+func (x *ConnectorMaterialsExportZipRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorMaterialsExportZipRequest.ProtoReflect.Descriptor instead.
+func (*ConnectorMaterialsExportZipRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ConnectorMaterialsExportZipRequest) GetClusterId() string {
+	if x != nil {
+		return x.ClusterId
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsExportZipRequest) GetSelectedIds() []string {
+	if x != nil {
+		return x.SelectedIds
+	}
+	return nil
+}
+
+func (x *ConnectorMaterialsExportZipRequest) GetDestinationPath() string {
+	if x != nil {
+		return x.DestinationPath
+	}
+	return ""
+}
+
+type ConnectorMaterialsExportZipResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FilePath      string                 `protobuf:"bytes,1,opt,name=file_path,json=filePath,proto3" json:"file_path,omitempty"`
+	ItemCount     int32                  `protobuf:"varint,2,opt,name=item_count,json=itemCount,proto3" json:"item_count,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Warnings      []string               `protobuf:"bytes,4,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectorMaterialsExportZipResponse) Reset() {
+	*x = ConnectorMaterialsExportZipResponse{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorMaterialsExportZipResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorMaterialsExportZipResponse) ProtoMessage() {}
+
+func (x *ConnectorMaterialsExportZipResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorMaterialsExportZipResponse.ProtoReflect.Descriptor instead.
+func (*ConnectorMaterialsExportZipResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ConnectorMaterialsExportZipResponse) GetFilePath() string {
+	if x != nil {
+		return x.FilePath
+	}
+	return ""
+}
+
+func (x *ConnectorMaterialsExportZipResponse) GetItemCount() int32 {
+	if x != nil {
+		return x.ItemCount
+	}
+	return 0
+}
+
+func (x *ConnectorMaterialsExportZipResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *ConnectorMaterialsExportZipResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+type ConnectorSetBrowserModeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ClusterId     string                 `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	Mode          string                 `protobuf:"bytes,2,opt,name=mode,proto3" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectorSetBrowserModeRequest) Reset() {
+	*x = ConnectorSetBrowserModeRequest{}
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorSetBrowserModeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorSetBrowserModeRequest) ProtoMessage() {}
+
+func (x *ConnectorSetBrowserModeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_connector_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorSetBrowserModeRequest.ProtoReflect.Descriptor instead.
+func (*ConnectorSetBrowserModeRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_connector_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ConnectorSetBrowserModeRequest) GetClusterId() string {
+	if x != nil {
+		return x.ClusterId
+	}
+	return ""
+}
+
+func (x *ConnectorSetBrowserModeRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
 var File_solir_clef_v1_connector_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_connector_proto_rawDesc = "" +
@@ -965,7 +1593,10 @@ const file_solir_clef_v1_connector_proto_rawDesc = "" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x16\n" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x121\n" +
-	"\x15authorized_at_unix_ms\x18\x05 \x01(\x03R\x12authorizedAtUnixMs\"\xa5\x04\n" +
+	"\x15authorized_at_unix_ms\x18\x05 \x01(\x03R\x12authorizedAtUnixMs\"t\n" +
+	"\x15ConnectorCapabilities\x12!\n" +
+	"\fbrowser_mode\x18\x01 \x01(\tR\vbrowserMode\x128\n" +
+	"\x18desktop_vscode_available\x18\x02 \x01(\bR\x16desktopVscodeAvailable\"\xef\x04\n" +
 	"\x17ConnectorClusterProfile\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12\x14\n" +
@@ -984,7 +1615,8 @@ const file_solir_clef_v1_connector_proto_rawDesc = "" +
 	"\brevision\x18\v \x01(\x04R\brevision\x12)\n" +
 	"\x11last_seen_unix_ms\x18\f \x01(\x03R\x0elastSeenUnixMs\x12#\n" +
 	"\rstatus_reason\x18\r \x01(\tR\fstatusReason\x12C\n" +
-	"\vdirectories\x18\x0e \x03(\v2!.solir.clef.v1.ConnectorDirectoryR\vdirectories\"\x83\x01\n" +
+	"\vdirectories\x18\x0e \x03(\v2!.solir.clef.v1.ConnectorDirectoryR\vdirectories\x12H\n" +
+	"\fcapabilities\x18\x0f \x01(\v2$.solir.clef.v1.ConnectorCapabilitiesR\fcapabilities\"\x83\x01\n" +
 	"\x11ConnectorSnapshot\x12*\n" +
 	"\x11active_cluster_id\x18\x01 \x01(\tR\x0factiveClusterId\x12B\n" +
 	"\bprofiles\x18\x02 \x03(\v2&.solir.clef.v1.ConnectorClusterProfileR\bprofiles\"\x1b\n" +
@@ -1032,7 +1664,64 @@ const file_solir_clef_v1_connector_proto_rawDesc = "" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\x12*\n" +
 	"\x11parent_session_id\x18\x03 \x01(\tR\x0fparentSessionId\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x1c\n" +
-	"\tobjective\x18\x05 \x01(\tR\tobjective*\x80\x01\n" +
+	"\tobjective\x18\x05 \x01(\tR\tobjective\"\xd1\x02\n" +
+	"\x15ConnectorMaterialItem\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\x12\x14\n" +
+	"\x05scope\x18\x04 \x01(\tR\x05scope\x12\x12\n" +
+	"\x04name\x18\x05 \x01(\tR\x04name\x12!\n" +
+	"\fproject_name\x18\x06 \x01(\tR\vprojectName\x12!\n" +
+	"\fproject_path\x18\a \x01(\tR\vprojectPath\x12\x18\n" +
+	"\apreview\x18\b \x01(\tR\apreview\x12#\n" +
+	"\rscrubbed_keys\x18\t \x03(\tR\fscrubbedKeys\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\n" +
+	" \x01(\x03R\tsizeBytes\x12.\n" +
+	"\x13selected_by_default\x18\v \x01(\bR\x11selectedByDefault\"i\n" +
+	"\x1dConnectorMaterialsScanRequest\x12\x1d\n" +
+	"\n" +
+	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12)\n" +
+	"\x10include_sessions\x18\x02 \x01(\bR\x0fincludeSessions\"\xd5\x01\n" +
+	"\x1eConnectorMaterialsScanResponse\x12+\n" +
+	"\x11discovery_granted\x18\x01 \x01(\bR\x10discoveryGranted\x12:\n" +
+	"\x05items\x18\x02 \x03(\v2$.solir.clef.v1.ConnectorMaterialItemR\x05items\x12\x1a\n" +
+	"\bwarnings\x18\x03 \x03(\tR\bwarnings\x12.\n" +
+	"\x13total_scrubbed_keys\x18\x04 \x01(\x05R\x11totalScrubbedKeys\"a\n" +
+	"\x1dConnectorMaterialsPushRequest\x12\x1d\n" +
+	"\n" +
+	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12!\n" +
+	"\fselected_ids\x18\x02 \x03(\tR\vselectedIds\"\xfa\x01\n" +
+	"\x1eConnectorMaterialsPushResponse\x12\x1d\n" +
+	"\n" +
+	"staging_id\x18\x01 \x01(\tR\tstagingId\x12\x1f\n" +
+	"\vdevice_name\x18\x02 \x01(\tR\n" +
+	"deviceName\x12\x1d\n" +
+	"\n" +
+	"item_count\x18\x03 \x01(\x05R\titemCount\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x04 \x01(\tR\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"expires_at\x18\x05 \x01(\tR\texpiresAt\x12\x1f\n" +
+	"\vconfirm_url\x18\x06 \x01(\tR\n" +
+	"confirmUrl\x12\x1a\n" +
+	"\bwarnings\x18\a \x03(\tR\bwarnings\"\x91\x01\n" +
+	"\"ConnectorMaterialsExportZipRequest\x12\x1d\n" +
+	"\n" +
+	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12!\n" +
+	"\fselected_ids\x18\x02 \x03(\tR\vselectedIds\x12)\n" +
+	"\x10destination_path\x18\x03 \x01(\tR\x0fdestinationPath\"\x9c\x01\n" +
+	"#ConnectorMaterialsExportZipResponse\x12\x1b\n" +
+	"\tfile_path\x18\x01 \x01(\tR\bfilePath\x12\x1d\n" +
+	"\n" +
+	"item_count\x18\x02 \x01(\x05R\titemCount\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x1a\n" +
+	"\bwarnings\x18\x04 \x03(\tR\bwarnings\"S\n" +
+	"\x1eConnectorSetBrowserModeRequest\x12\x1d\n" +
+	"\n" +
+	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12\x12\n" +
+	"\x04mode\x18\x02 \x01(\tR\x04mode*\x80\x01\n" +
 	"\x14ExecutionEnvironment\x12%\n" +
 	"!EXECUTION_ENVIRONMENT_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bEXECUTION_ENVIRONMENT_LOCAL\x10\x01\x12 \n" +
@@ -1059,34 +1748,45 @@ func file_solir_clef_v1_connector_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_connector_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_connector_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_solir_clef_v1_connector_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_solir_clef_v1_connector_proto_goTypes = []any{
-	(ExecutionEnvironment)(0),               // 0: solir.clef.v1.ExecutionEnvironment
-	(ConnectorConnectionState)(0),           // 1: solir.clef.v1.ConnectorConnectionState
-	(*ConnectorDirectory)(nil),              // 2: solir.clef.v1.ConnectorDirectory
-	(*ConnectorClusterProfile)(nil),         // 3: solir.clef.v1.ConnectorClusterProfile
-	(*ConnectorSnapshot)(nil),               // 4: solir.clef.v1.ConnectorSnapshot
-	(*ConnectorStatusGetRequest)(nil),       // 5: solir.clef.v1.ConnectorStatusGetRequest
-	(*ConnectorPairExchangeRequest)(nil),    // 6: solir.clef.v1.ConnectorPairExchangeRequest
-	(*ConnectorSwitchClusterRequest)(nil),   // 7: solir.clef.v1.ConnectorSwitchClusterRequest
-	(*ConnectorUnpairRequest)(nil),          // 8: solir.clef.v1.ConnectorUnpairRequest
-	(*ConnectorSaveDirectoriesRequest)(nil), // 9: solir.clef.v1.ConnectorSaveDirectoriesRequest
-	(*ConnectorRefreshRemoteRequest)(nil),   // 10: solir.clef.v1.ConnectorRefreshRemoteRequest
-	(*ConnectorRefreshRemoteResponse)(nil),  // 11: solir.clef.v1.ConnectorRefreshRemoteResponse
-	(*RemoteProjectCreateRequest)(nil),      // 12: solir.clef.v1.RemoteProjectCreateRequest
-	(*RemoteThreadCreateRequest)(nil),       // 13: solir.clef.v1.RemoteThreadCreateRequest
+	(ExecutionEnvironment)(0),                   // 0: solir.clef.v1.ExecutionEnvironment
+	(ConnectorConnectionState)(0),               // 1: solir.clef.v1.ConnectorConnectionState
+	(*ConnectorDirectory)(nil),                  // 2: solir.clef.v1.ConnectorDirectory
+	(*ConnectorCapabilities)(nil),               // 3: solir.clef.v1.ConnectorCapabilities
+	(*ConnectorClusterProfile)(nil),             // 4: solir.clef.v1.ConnectorClusterProfile
+	(*ConnectorSnapshot)(nil),                   // 5: solir.clef.v1.ConnectorSnapshot
+	(*ConnectorStatusGetRequest)(nil),           // 6: solir.clef.v1.ConnectorStatusGetRequest
+	(*ConnectorPairExchangeRequest)(nil),        // 7: solir.clef.v1.ConnectorPairExchangeRequest
+	(*ConnectorSwitchClusterRequest)(nil),       // 8: solir.clef.v1.ConnectorSwitchClusterRequest
+	(*ConnectorUnpairRequest)(nil),              // 9: solir.clef.v1.ConnectorUnpairRequest
+	(*ConnectorSaveDirectoriesRequest)(nil),     // 10: solir.clef.v1.ConnectorSaveDirectoriesRequest
+	(*ConnectorRefreshRemoteRequest)(nil),       // 11: solir.clef.v1.ConnectorRefreshRemoteRequest
+	(*ConnectorRefreshRemoteResponse)(nil),      // 12: solir.clef.v1.ConnectorRefreshRemoteResponse
+	(*RemoteProjectCreateRequest)(nil),          // 13: solir.clef.v1.RemoteProjectCreateRequest
+	(*RemoteThreadCreateRequest)(nil),           // 14: solir.clef.v1.RemoteThreadCreateRequest
+	(*ConnectorMaterialItem)(nil),               // 15: solir.clef.v1.ConnectorMaterialItem
+	(*ConnectorMaterialsScanRequest)(nil),       // 16: solir.clef.v1.ConnectorMaterialsScanRequest
+	(*ConnectorMaterialsScanResponse)(nil),      // 17: solir.clef.v1.ConnectorMaterialsScanResponse
+	(*ConnectorMaterialsPushRequest)(nil),       // 18: solir.clef.v1.ConnectorMaterialsPushRequest
+	(*ConnectorMaterialsPushResponse)(nil),      // 19: solir.clef.v1.ConnectorMaterialsPushResponse
+	(*ConnectorMaterialsExportZipRequest)(nil),  // 20: solir.clef.v1.ConnectorMaterialsExportZipRequest
+	(*ConnectorMaterialsExportZipResponse)(nil), // 21: solir.clef.v1.ConnectorMaterialsExportZipResponse
+	(*ConnectorSetBrowserModeRequest)(nil),      // 22: solir.clef.v1.ConnectorSetBrowserModeRequest
 }
 var file_solir_clef_v1_connector_proto_depIdxs = []int32{
-	1, // 0: solir.clef.v1.ConnectorClusterProfile.state:type_name -> solir.clef.v1.ConnectorConnectionState
-	2, // 1: solir.clef.v1.ConnectorClusterProfile.directories:type_name -> solir.clef.v1.ConnectorDirectory
-	3, // 2: solir.clef.v1.ConnectorSnapshot.profiles:type_name -> solir.clef.v1.ConnectorClusterProfile
-	2, // 3: solir.clef.v1.ConnectorSaveDirectoriesRequest.directories:type_name -> solir.clef.v1.ConnectorDirectory
-	4, // 4: solir.clef.v1.ConnectorRefreshRemoteResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	1,  // 0: solir.clef.v1.ConnectorClusterProfile.state:type_name -> solir.clef.v1.ConnectorConnectionState
+	2,  // 1: solir.clef.v1.ConnectorClusterProfile.directories:type_name -> solir.clef.v1.ConnectorDirectory
+	3,  // 2: solir.clef.v1.ConnectorClusterProfile.capabilities:type_name -> solir.clef.v1.ConnectorCapabilities
+	4,  // 3: solir.clef.v1.ConnectorSnapshot.profiles:type_name -> solir.clef.v1.ConnectorClusterProfile
+	2,  // 4: solir.clef.v1.ConnectorSaveDirectoriesRequest.directories:type_name -> solir.clef.v1.ConnectorDirectory
+	5,  // 5: solir.clef.v1.ConnectorRefreshRemoteResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
+	15, // 6: solir.clef.v1.ConnectorMaterialsScanResponse.items:type_name -> solir.clef.v1.ConnectorMaterialItem
+	7,  // [7:7] is the sub-list for method output_type
+	7,  // [7:7] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_connector_proto_init() }
@@ -1100,7 +1800,7 @@ func file_solir_clef_v1_connector_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_connector_proto_rawDesc), len(file_solir_clef_v1_connector_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   12,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
