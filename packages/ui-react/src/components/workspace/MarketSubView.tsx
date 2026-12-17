@@ -161,7 +161,7 @@ export function MarketSubView() {
         <div
           role="tablist"
           aria-label={t("market.title")}
-          className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-foreground/[0.055] p-0.5"
+          className="inline-flex flex-wrap items-center gap-0.5 rounded-full bg-foreground/[0.055] p-1"
         >
           {MARKET_TABS.map((item) => {
             const Icon = item.icon;
@@ -175,7 +175,7 @@ export function MarketSubView() {
                 data-testid={`solir-market-tab-${item.id}`}
                 onClick={() => selectTab(item.id)}
                 className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12.5px] transition-[background-color,color] duration-150",
+                  "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1 text-[12.5px] leading-5 transition-[background-color,color,box-shadow] duration-150",
                   tabClass(active)
                 )}
               >

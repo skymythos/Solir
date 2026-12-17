@@ -27,7 +27,7 @@ export function SidebarModeSwitcher() {
       role="tablist"
       aria-label={t("ade.modeSwitchAria")}
       data-testid="solir-ade-mode-switcher"
-      className="grid grid-cols-2 gap-1 rounded-xl border border-border/80 bg-secondary/75 p-0.5"
+      className="grid grid-cols-2 gap-1 rounded-xl border border-border/80 bg-secondary/75 p-1"
     >
       {ADE_MODE_REGISTRY.map((entry) => {
         const Icon = MODE_ICONS[entry.id];

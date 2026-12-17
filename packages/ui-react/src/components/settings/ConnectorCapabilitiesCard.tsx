@@ -5,9 +5,9 @@ import { useDispatch } from "../../primitives/StaveContext";
 
 function resolveBrowserModeButtonClass(active: boolean): string {
   if (active) {
-    return "rounded-lg bg-foreground px-2.5 py-1 text-xs font-medium text-background";
+    return "cursor-pointer whitespace-nowrap rounded-full bg-card px-3 py-1 text-xs leading-5 font-medium text-foreground shadow-xs ring-1 ring-black/[0.04] transition-[background-color,color,box-shadow] duration-150 dark:ring-white/[0.08]";
   }
-  return "rounded-lg border border-border/70 bg-secondary/50 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground";
+  return "cursor-pointer whitespace-nowrap rounded-full px-3 py-1 text-xs leading-5 text-muted-foreground transition-[background-color,color] duration-150 hover:text-foreground";
 }
 
 export function ConnectorCapabilitiesCard({
@@ -85,7 +85,7 @@ export function ConnectorCapabilitiesCard({
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="inline-grid grid-cols-2 gap-0.5 rounded-full bg-foreground/[0.055] p-1">
             <button
               type="button"
               className={resolveBrowserModeButtonClass(browserMode === "isolated")}
