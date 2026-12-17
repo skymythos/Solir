@@ -3,6 +3,7 @@ import { Puzzle } from "lucide-react";
 import { cn } from "../../lib/utils";
 import {
   BENCHMARK_GAUGE_PATHS,
+  DINGTALK_WING_PATH,
   FEISHU_WING_PATHS,
   GIT_WORKTREE_PATHS,
   GITHUB_OCTOCAT_PATH,
@@ -148,6 +149,14 @@ function SecurityPosturePluginGlyph({ className }: BrandIconGlyphProps) {
   );
 }
 
+function DingTalkPluginGlyph({ className }: BrandIconGlyphProps) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <path d={DINGTALK_WING_PATH} fill="#0089FF" />
+    </svg>
+  );
+}
+
 function GenericPluginGlyph({ className }: BrandIconGlyphProps) {
   return <Puzzle className={className} aria-hidden="true" />;
 }
@@ -157,6 +166,7 @@ const PLUGIN_GLYPH_MAP: Readonly<Record<PluginBrandId, ComponentType<BrandIconGl
   slack: SlackPluginGlyph,
   feishu: FeishuPluginGlyph,
   lark: LarkPluginGlyph,
+  dingtalk: DingTalkPluginGlyph,
   "git-worktree-lens": GitWorktreePluginGlyph,
   "benchmark-runner": BenchmarkPluginGlyph,
   "security-posture-card": SecurityPosturePluginGlyph,
@@ -177,6 +187,8 @@ const TILE_STYLE_MAP: Readonly<Record<PluginBrandId, string>> = {
   feishu:
     "border-[#00BFA5]/24 bg-[#00D6B9]/[0.10] dark:border-[#00D6B9]/24 dark:bg-[#00D6B9]/[0.12]",
   lark: "border-[#3370FF]/20 bg-[#3370FF]/[0.08] dark:border-[#3370FF]/25 dark:bg-[#3370FF]/[0.13]",
+  dingtalk:
+    "border-[#0089FF]/22 bg-[#0089FF]/[0.08] dark:border-[#0089FF]/26 dark:bg-[#0089FF]/[0.13]",
   "git-worktree-lens":
     "border-[#F05032]/20 bg-[#F05032]/[0.08] text-[#D94326] dark:border-[#F05032]/26 dark:bg-[#F05032]/[0.13] dark:text-[#FF6B4A]",
   "benchmark-runner":

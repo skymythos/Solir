@@ -1,8 +1,9 @@
-import type { ExecutionEnvironmentName } from "@solir/protocol";
+import type { ConnectorBrowserModeName, ExecutionEnvironmentName } from "@solir/protocol";
 import type { SidebarEnvFilter } from "../state/types";
 import type { ConnectorAppIntent, ConnectorDirectoryPayload } from "./connectorTypes";
 import {
   failExternalField as fail,
+  optBool,
   optStr,
   reqBool,
   reqOneOf,
@@ -11,6 +12,7 @@ import {
 } from "./externalFields";
 
 const ENV_VALUES: readonly ExecutionEnvironmentName[] = ["local", "remote"];
+const BROWSER_MODE_VALUES: readonly ConnectorBrowserModeName[] = ["isolated", "attach"];
 const FILTER_VALUES: readonly SidebarEnvFilter[] = ["all", "local", "remote"];
 
 export type ConnectorIntentKind = ConnectorAppIntent["kind"];
@@ -98,6 +100,34 @@ export const EXTERNAL_CONNECTOR_PARSERS: Readonly<
   }),
   "connector.startOppositeEnvSession": () => ({
     kind: "connector.startOppositeEnvSession",
+  }),
+  "connector.scanMaterials": (o) => ({
+    kind: "connector.scanMaterials",
+    clusterId: optStr(o, "clusterId", "connector.scanMaterials"),
+    includeSessions: optBool(o, "includeSessions", "connector.scanMaterials"),
+  }),
+  "connector.pushMaterials": (o) => ({
+    kind: "connector.pushMaterials",
+    clusterId: optStr(o, "clusterId", "connector.pushMaterials"),
+    selectedIds: optStringArray(o, "selectedIds", "connector.pushMaterials") ?? [],
+  }),
+  "connector.exportMaterialsZip": (o) => ({
+    kind: "connector.exportMaterialsZip",
+    clusterId: optStr(o, "clusterId", "connector.exportMaterialsZip"),
+    selectedIds: optStringArray(o, "selectedIds", "connector.exportMaterialsZip") ?? [],
+    destinationPath: optStr(o, "destinationPath", "connector.exportMaterialsZip"),
+  }),
+  "connector.setBrowserMode": (o) => ({
+    kind: "connector.setBrowserMode",
+    clusterId: optStr(o, "clusterId", "connector.setBrowserMode"),
+    mode: reqOneOf(o, "mode", BROWSER_MODE_VALUES),
+  }),
+  "connector.openDeepLink": (o) => ({
+    kind: "connector.openDeepLink",
+    url: reqStr(o, "url", "connector.openDeepLink"),
+  }),
+  "connector.clearDeepLinkPrefill": () => ({
+    kind: "connector.clearDeepLinkPrefill",
   }),
   "remote.projectCreate": (o) => ({
     kind: "remote.projectCreate",

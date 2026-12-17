@@ -338,8 +338,7 @@ func TestDualRegionFeishuAndLarkConcurrentWSSAndTools(t *testing.T) {
 		},
 	})
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	feishuCfg := map[string]string{"app_id": "cli_feishu_1", "base_url": feishuSrv.srv.URL, "dm_policy": "closed"}
 	larkCfg := map[string]string{"app_id": "cli_lark_1", "base_url": larkSrv.srv.URL}

@@ -96,6 +96,41 @@ func BuildApprovalDeepLinkBlocks(title, operation, summary, deepLinkURL string) 
 	return blocks
 }
 
+func BuildInteractiveApprovalBlocks(title, targetID, operation, summary string) []map[string]any {
+	body := "*Operation:* `" + strings.TrimSpace(operation) + "`\n" + strings.TrimSpace(summary)
+	approveVal, _ := json.Marshal(map[string]string{"targetId": strings.TrimSpace(targetID), "decision": "approved"})
+	rejectVal, _ := json.Marshal(map[string]string{"targetId": strings.TrimSpace(targetID), "decision": "rejected"})
+	return []map[string]any{
+		{
+			"type": "header",
+			"text": map[string]any{"type": "plain_text", "text": fallbackStr(title, "Solir Approval")},
+		},
+		{
+			"type": "section",
+			"text": map[string]any{"type": "mrkdwn", "text": body},
+		},
+		{
+			"type": "actions",
+			"elements": []map[string]any{
+				{
+					"type":      "button",
+					"style":     "primary",
+					"action_id": "solir_approve",
+					"text":      map[string]any{"type": "plain_text", "text": "Approve"},
+					"value":     string(approveVal),
+				},
+				{
+					"type":      "button",
+					"style":     "danger",
+					"action_id": "solir_reject",
+					"text":      map[string]any{"type": "plain_text", "text": "Reject"},
+					"value":     string(rejectVal),
+				},
+			},
+		},
+	}
+}
+
 func fallbackStr(val, def string) string {
 	if t := strings.TrimSpace(val); t != "" {
 		return t

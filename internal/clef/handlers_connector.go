@@ -22,6 +22,10 @@ func (g *Gateway) registerConnectorHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_CONNECTOR_REMOTE_REFRESH] = g.opConnectorRemoteRefresh
 	g.handlers[clefpb.ClefOp_CLEF_OP_REMOTE_PROJECT_CREATE] = g.opRemoteProjectCreate
 	g.handlers[clefpb.ClefOp_CLEF_OP_REMOTE_THREAD_CREATE] = g.opRemoteThreadCreate
+	g.handlers[clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_SCAN] = g.opConnectorMaterialsScan
+	g.handlers[clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_PUSH] = g.opConnectorMaterialsPush
+	g.handlers[clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP] = g.opConnectorMaterialsExportZip
+	g.handlers[clefpb.ClefOp_CLEF_OP_CONNECTOR_SET_BROWSER_MODE] = g.opConnectorSetBrowserMode
 }
 
 func (g *Gateway) opConnectorStatusGet(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
@@ -265,12 +269,164 @@ func (g *Gateway) connectorSnapshotPB() *clefpb.ConnectorSnapshot {
 			LastSeenUnixMs:  p.LastSeenUnixMs,
 			StatusReason:    p.StatusReason,
 			Directories:     dirs,
+			Capabilities: &clefpb.ConnectorCapabilities{
+				BrowserMode:            fallbackStr(p.Capabilities.BrowserMode, connector.BrowserModeIsolated),
+				DesktopVscodeAvailable: p.Capabilities.DesktopVSCodeAvailable,
+			},
 		})
 	}
 	return &clefpb.ConnectorSnapshot{
 		ActiveClusterId: snap.ActiveClusterID,
 		Profiles:        profiles,
 	}
+}
+
+func (g *Gateway) scanConnectorMaterialsBundle(clusterID string, includeSessions bool) (*connector.MaterialScanBundle, error) {
+	var dirs []connector.DispatchedDirectory
+	if g.connector != nil {
+		snap := g.connector.Snapshot()
+		target := strings.TrimSpace(clusterID)
+		if target == "" {
+			target = snap.ActiveClusterID
+		}
+		for _, p := range snap.Profiles {
+			if p.ClusterID == target {
+				dirs = p.Directories
+				break
+			}
+		}
+	}
+	var scrub func(string) string
+	if g.scrubber != nil {
+		scrub = g.scrubber.ScrubString
+	}
+	return connector.ScanLocalMaterials(connector.MaterialScanConfig{
+		UserHome:        g.cfg.UserHome,
+		AuthorizedDirs:  dirs,
+		Grant:           g.currentDiscoveryGrant(),
+		IncludeSessions: includeSessions,
+		Scrub:           scrub,
+	})
+}
+
+func (g *Gateway) opConnectorMaterialsScan(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.ConnectorMaterialsScanRequest
+	if len(req.GetPayload()) > 0 {
+		if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+			return nil, err
+		}
+	}
+	bundle, err := g.scanConnectorMaterialsBundle(in.GetClusterId(), in.GetIncludeSessions())
+	if err != nil {
+		return nil, err
+	}
+	items := make([]*clefpb.ConnectorMaterialItem, 0, len(bundle.Items))
+	for _, c := range bundle.Items {
+		items = append(items, &clefpb.ConnectorMaterialItem{
+			Id:                c.Wire.ID,
+			Kind:              c.Wire.Kind,
+			Source:            c.Wire.Source,
+			Scope:             c.Wire.Scope,
+			Name:              c.Wire.Name,
+			ProjectName:       c.Wire.ProjectName,
+			ProjectPath:       c.Wire.ProjectPath,
+			Preview:           c.Preview,
+			ScrubbedKeys:      c.ScrubbedKeys,
+			SizeBytes:         c.SizeBytes,
+			SelectedByDefault: c.SelectedByDefault,
+		})
+	}
+	return &clefpb.ConnectorMaterialsScanResponse{
+		DiscoveryGranted:  bundle.DiscoveryGranted,
+		Items:             items,
+		Warnings:          bundle.Warnings,
+		TotalScrubbedKeys: clampInt32(bundle.TotalScrubbedKeys),
+	}, nil
+}
+
+func (g *Gateway) opConnectorMaterialsPush(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if g.connector == nil {
+		return nil, errors.New("connector manager unavailable")
+	}
+	var in clefpb.ConnectorMaterialsPushRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	bundle, err := g.scanConnectorMaterialsBundle(in.GetClusterId(), true)
+	if err != nil {
+		return nil, err
+	}
+	if !bundle.DiscoveryGranted {
+		return nil, errors.New("host discovery permission has not been granted")
+	}
+	manifestJSON, _, warnings, err := connector.BuildImportManifestJSON(bundle, in.GetSelectedIds())
+	if err != nil {
+		return nil, err
+	}
+	pushCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	receipt, err := g.connector.PushImportStaging(pushCtx, in.GetClusterId(), manifestJSON, warnings)
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.ConnectorMaterialsPushResponse{
+		StagingId:  receipt.StagingID,
+		DeviceName: receipt.DeviceName,
+		ItemCount:  clampInt32(receipt.ItemCount),
+		CreatedAt:  receipt.CreatedAt,
+		ExpiresAt:  receipt.ExpiresAt,
+		ConfirmUrl: receipt.ConfirmURL,
+		Warnings:   receipt.Warnings,
+	}, nil
+}
+
+func (g *Gateway) opConnectorMaterialsExportZip(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.ConnectorMaterialsExportZipRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	bundle, err := g.scanConnectorMaterialsBundle(in.GetClusterId(), true)
+	if err != nil {
+		return nil, err
+	}
+	if !bundle.DiscoveryGranted {
+		return nil, errors.New("host discovery permission has not been granted")
+	}
+	manifestJSON, count, warnings, err := connector.BuildImportManifestJSON(bundle, in.GetSelectedIds())
+	if err != nil {
+		return nil, err
+	}
+	zipBytes, err := connector.BuildStoredManifestZip(manifestJSON)
+	if err != nil {
+		return nil, err
+	}
+	savedPath, err := connector.WriteMaterialsZip(g.cfg.SolirHome, g.cfg.UserHome, in.GetDestinationPath(), zipBytes)
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.ConnectorMaterialsExportZipResponse{
+		FilePath:  savedPath,
+		ItemCount: clampInt32(count),
+		SizeBytes: int64(len(zipBytes)),
+		Warnings:  warnings,
+	}, nil
+}
+
+func (g *Gateway) opConnectorSetBrowserMode(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	if g.connector == nil {
+		return nil, errors.New("connector manager unavailable")
+	}
+	var in clefpb.ConnectorSetBrowserModeRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if _, err := g.connector.SetBrowserMode(in.GetClusterId(), in.GetMode()); err != nil {
+		return nil, err
+	}
+	snap := g.connectorSnapshotPB()
+	g.savePersistedState()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_CONNECTOR, clefpb.SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED, "", snap)
+	return snap, nil
 }
 
 func (g *Gateway) publishConnectorSync() {

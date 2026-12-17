@@ -82,10 +82,10 @@ inductive ClefOp where
   | remoteSshConnect
   | remoteSshDisconnect
   | attentionAck
-  | imChannelsList
-  | imChannelUpsert
-  | imChannelToggle
-  | imChannelDelete
+  | connectorMaterialsScan
+  | connectorMaterialsPush
+  | connectorMaterialsExportZip
+  | connectorSetBrowserMode
   | updaterCheck
   | updaterStage
   | sandboxProfileList
@@ -197,12 +197,12 @@ def opTrustTier : ClefOp → OpTrustTier
   | .remoteSshDelete          => .trustLocalHostOnly
   | .remoteSshConnect         => .trustLocalHostOnly
   | .remoteSshDisconnect      => .trustLocalHostOnly
-  | .attentionAck             => .trustPairedDevice
-  | .imChannelsList           => .trustLocalHostOnly
-  | .imChannelUpsert          => .trustLocalHostOnly
-  | .imChannelToggle          => .trustLocalHostOnly
-  | .imChannelDelete          => .trustLocalHostOnly
-  | .updaterCheck              => .trustLocalHostOnly
+  | .attentionAck                => .trustPairedDevice
+  | .connectorMaterialsScan      => .trustLocalHostOnly
+  | .connectorMaterialsPush      => .trustLocalHostOnly
+  | .connectorMaterialsExportZip => .trustLocalHostOnly
+  | .connectorSetBrowserMode     => .trustLocalHostOnly
+  | .updaterCheck                => .trustLocalHostOnly
   | .updaterStage              => .trustLocalHostOnly
   | .sandboxProfileList        => .trustPairedDevice
   | .sandboxProfileUpsert      => .trustLocalHostOnly
@@ -1028,10 +1028,14 @@ theorem preview_tab_promotion_preserves_order
       simp [htId] at hMatch
 
 def isConnectorCustodyMutationOp : ClefOp → Bool
-  | .connectorPairExchange    => true
-  | .connectorUnpair          => true
-  | .connectorDirectoriesSave => true
-  | _                         => false
+  | .connectorPairExchange        => true
+  | .connectorUnpair              => true
+  | .connectorDirectoriesSave     => true
+  | .connectorMaterialsScan       => true
+  | .connectorMaterialsPush       => true
+  | .connectorMaterialsExportZip  => true
+  | .connectorSetBrowserMode      => true
+  | _                             => false
 
 theorem paired_device_cannot_mutate_connector_custody
     (op : ClefOp)
@@ -1321,10 +1325,6 @@ theorem paired_device_cannot_mutate_remote_ssh
   cases op <;> simp [isRemoteSshMutationOp, authorizeOp, opTrustTier] at hSsh ⊢
 
 def isImOrUpdaterOp : ClefOp → Bool
-  | .imChannelsList  => true
-  | .imChannelUpsert => true
-  | .imChannelToggle => true
-  | .imChannelDelete => true
   | .updaterCheck    => true
   | .updaterStage    => true
   | _                => false

@@ -10,6 +10,7 @@ import {
 import { mapConnectorSnapshot } from "../clef/connectorMappers";
 import type { ParsedIntentRegistry } from "../intents";
 import { activeConnectorCluster } from "../state/store";
+import { createConnectorMaterialsHandlers } from "./connectorMaterialsController";
 import { createConnectorRemoteHandlers } from "./connectorRemoteController";
 import { applyConnectorState, resolveTargetCluster } from "./connectorSendHelper";
 import { runWithErrorToast, type ControllerContext } from "./types";
@@ -27,6 +28,12 @@ export type ConnectorHandlers = Pick<
   | "connector.setSidebarFilter"
   | "connector.setQuickPairModal"
   | "connector.startOppositeEnvSession"
+  | "connector.scanMaterials"
+  | "connector.pushMaterials"
+  | "connector.exportMaterialsZip"
+  | "connector.setBrowserMode"
+  | "connector.openDeepLink"
+  | "connector.clearDeepLinkPrefill"
   | "remote.projectCreate"
   | "remote.threadCreate"
 >;
@@ -203,5 +210,6 @@ export function createConnectorHandlers(ctx: ControllerContext): ConnectorHandle
     "connector.setSidebarFilter": (i) => ctx.store.setState({ sidebarEnvFilter: i.filter }),
     "connector.setQuickPairModal": (i) => ctx.store.setState({ quickPairModalOpen: i.open }),
     ...createConnectorRemoteHandlers(ctx),
+    ...createConnectorMaterialsHandlers(ctx),
   };
 }

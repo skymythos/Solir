@@ -28,6 +28,7 @@ export function createIntentDispatcher(
 export * from "./types";
 export * from "./accountUpdaterTypes";
 export * from "./a2uiTypes";
+export * from "./connectorDeepLink";
 export * from "./connectorTypes";
 export * from "./extensibilityTypes";
 export * from "./maasTypes";

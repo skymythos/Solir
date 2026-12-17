@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file solir/clef/v1/connector.proto.
  */
 export const file_solir_clef_v1_connector: GenFile = /*@__PURE__*/
-  fileDesc("Ch1zb2xpci9jbGVmL3YxL2Nvbm5lY3Rvci5wcm90bxINc29saXIuY2xlZi52MSJsChJDb25uZWN0b3JEaXJlY3RvcnkSCgoCaWQYASABKAkSDAoEcGF0aBgCIAEoCRINCgVsYWJlbBgDIAEoCRIOCgZicmFuY2gYBCABKAkSHQoVYXV0aG9yaXplZF9hdF91bml4X21zGAUgASgDIoMDChdDb25uZWN0b3JDbHVzdGVyUHJvZmlsZRISCgpjbHVzdGVyX2lkGAEgASgJEg0KBWxhYmVsGAIgASgJEhQKDGVuZHBvaW50X3VybBgDIAEoCRIOCgZwYWlyZWQYBCABKAgSNgoFc3RhdGUYBSABKA4yJy5zb2xpci5jbGVmLnYxLkNvbm5lY3RvckNvbm5lY3Rpb25TdGF0ZRIRCglkZXZpY2VfaWQYBiABKAkSEwoLZGV2aWNlX25hbWUYByABKAkSFAoMd29ya3NwYWNlX2lkGAggASgJEhkKEXVzZXJfZGlzcGxheV9uYW1lGAkgASgJEhIKCnVzZXJfZW1haWwYCiABKAkSEAoIcmV2aXNpb24YCyABKAQSGQoRbGFzdF9zZWVuX3VuaXhfbXMYDCABKAMSFQoNc3RhdHVzX3JlYXNvbhgNIAEoCRI2CgtkaXJlY3RvcmllcxgOIAMoCzIhLnNvbGlyLmNsZWYudjEuQ29ubmVjdG9yRGlyZWN0b3J5ImgKEUNvbm5lY3RvclNuYXBzaG90EhkKEWFjdGl2ZV9jbHVzdGVyX2lkGAEgASgJEjgKCHByb2ZpbGVzGAIgAygLMiYuc29saXIuY2xlZi52MS5Db25uZWN0b3JDbHVzdGVyUHJvZmlsZSIbChlDb25uZWN0b3JTdGF0dXNHZXRSZXF1ZXN0Im4KHENvbm5lY3RvclBhaXJFeGNoYW5nZVJlcXVlc3QSFAoMZW5kcG9pbnRfdXJsGAEgASgJEg0KBWxhYmVsGAIgASgJEhQKDHBhaXJpbmdfY29kZRgDIAEoCRITCgtkZXZpY2VfbmFtZRgEIAEoCSIzCh1Db25uZWN0b3JTd2l0Y2hDbHVzdGVyUmVxdWVzdBISCgpjbHVzdGVyX2lkGAEgASgJIiwKFkNvbm5lY3RvclVucGFpclJlcXVlc3QSEgoKY2x1c3Rlcl9pZBgBIAEoCSKIAQofQ29ubmVjdG9yU2F2ZURpcmVjdG9yaWVzUmVxdWVzdBISCgpjbHVzdGVyX2lkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgEEjYKC2RpcmVjdG9yaWVzGAMgAygLMiEuc29saXIuY2xlZi52MS5Db25uZWN0b3JEaXJlY3RvcnkiTwodQ29ubmVjdG9yUmVmcmVzaFJlbW90ZVJlcXVlc3QSEgoKY2x1c3Rlcl9pZBgBIAEoCRIMCgRwYWdlGAIgASgFEgwKBHNpemUYAyABKAUi1QEKHkNvbm5lY3RvclJlZnJlc2hSZW1vdGVSZXNwb25zZRIzCgljb25uZWN0b3IYASABKAsyIC5zb2xpci5jbGVmLnYxLkNvbm5lY3RvclNuYXBzaG90EhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIMCgRwYWdlGAMgASgFEgwKBHNpemUYBCABKAUSEAoIaGFzX21vcmUYBSABKAgSHAoUcmVtb3RlX3Nlc3Npb25fY291bnQYBiABKAUSHAoUcmVtb3RlX3Byb2plY3RfY291bnQYByABKAUicQoaUmVtb3RlUHJvamVjdENyZWF0ZVJlcXVlc3QSEgoKY2x1c3Rlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhQKDGluc3RydWN0aW9ucxgDIAEoCRIbChNsb2NhbF9kaXJlY3RvcnlfaWRzGAQgAygJIoABChlSZW1vdGVUaHJlYWRDcmVhdGVSZXF1ZXN0EhIKCmNsdXN0ZXJfaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIZChFwYXJlbnRfc2Vzc2lvbl9pZBgDIAEoCRINCgV0aXRsZRgEIAEoCRIRCglvYmplY3RpdmUYBSABKAkqgAEKFEV4ZWN1dGlvbkVudmlyb25tZW50EiUKIUVYRUNVVElPTl9FTlZJUk9OTUVOVF9VTlNQRUNJRklFRBAAEh8KG0VYRUNVVElPTl9FTlZJUk9OTUVOVF9MT0NBTBABEiAKHEVYRUNVVElPTl9FTlZJUk9OTUVOVF9SRU1PVEUQAirJAgoYQ29ubmVjdG9yQ29ubmVjdGlvblN0YXRlEioKJkNPTk5FQ1RPUl9DT05ORUNUSU9OX1NUQVRFX1VOU1BFQ0lGSUVEEAASJwojQ09OTkVDVE9SX0NPTk5FQ1RJT05fU1RBVEVfVU5QQUlSRUQQARIpCiVDT05ORUNUT1JfQ09OTkVDVElPTl9TVEFURV9DT05ORUNUSU5HEAISJQohQ09OTkVDVE9SX0NPTk5FQ1RJT05fU1RBVEVfT05MSU5FEAMSJgoiQ09OTkVDVE9SX0NPTk5FQ1RJT05fU1RBVEVfT0ZGTElORRAEEjMKL0NPTk5FQ1RPUl9DT05ORUNUSU9OX1NUQVRFX0RJU0FCTEVEX1dPUktTVEFUSU9OEAUSKQolQ09OTkVDVE9SX0NPTk5FQ1RJT05fU1RBVEVfQVVUSF9FUlJPUhAGQjhaNmdpdGh1Yi5jb20vU2t5TXl0aG9zLWFpL3NreWJvdC9pbnRlcm5hbC9jbGVmL3BiO2NsZWZwYmIGcHJvdG8z");
+  fileDesc("Ch1zb2xpci9jbGVmL3YxL2Nvbm5lY3Rvci5wcm90bxINc29saXIuY2xlZi52MSJsChJDb25uZWN0b3JEaXJlY3RvcnkSCgoCaWQYASABKAkSDAoEcGF0aBgCIAEoCRINCgVsYWJlbBgDIAEoCRIOCgZicmFuY2gYBCABKAkSHQoVYXV0aG9yaXplZF9hdF91bml4X21zGAUgASgDIk8KFUNvbm5lY3RvckNhcGFiaWxpdGllcxIUCgxicm93c2VyX21vZGUYASABKAkSIAoYZGVza3RvcF92c2NvZGVfYXZhaWxhYmxlGAIgASgIIr8DChdDb25uZWN0b3JDbHVzdGVyUHJvZmlsZRISCgpjbHVzdGVyX2lkGAEgASgJEg0KBWxhYmVsGAIgASgJEhQKDGVuZHBvaW50X3VybBgDIAEoCRIOCgZwYWlyZWQYBCABKAgSNgoFc3RhdGUYBSABKA4yJy5zb2xpci5jbGVmLnYxLkNvbm5lY3RvckNvbm5lY3Rpb25TdGF0ZRIRCglkZXZpY2VfaWQYBiABKAkSEwoLZGV2aWNlX25hbWUYByABKAkSFAoMd29ya3NwYWNlX2lkGAggASgJEhkKEXVzZXJfZGlzcGxheV9uYW1lGAkgASgJEhIKCnVzZXJfZW1haWwYCiABKAkSEAoIcmV2aXNpb24YCyABKAQSGQoRbGFzdF9zZWVuX3VuaXhfbXMYDCABKAMSFQoNc3RhdHVzX3JlYXNvbhgNIAEoCRI2CgtkaXJlY3RvcmllcxgOIAMoCzIhLnNvbGlyLmNsZWYudjEuQ29ubmVjdG9yRGlyZWN0b3J5EjoKDGNhcGFiaWxpdGllcxgPIAEoCzIkLnNvbGlyLmNsZWYudjEuQ29ubmVjdG9yQ2FwYWJpbGl0aWVzImgKEUNvbm5lY3RvclNuYXBzaG90EhkKEWFjdGl2ZV9jbHVzdGVyX2lkGAEgASgJEjgKCHByb2ZpbGVzGAIgAygLMiYuc29saXIuY2xlZi52MS5Db25uZWN0b3JDbHVzdGVyUHJvZmlsZSIbChlDb25uZWN0b3JTdGF0dXNHZXRSZXF1ZXN0Im4KHENvbm5lY3RvclBhaXJFeGNoYW5nZVJlcXVlc3QSFAoMZW5kcG9pbnRfdXJsGAEgASgJEg0KBWxhYmVsGAIgASgJEhQKDHBhaXJpbmdfY29kZRgDIAEoCRITCgtkZXZpY2VfbmFtZRgEIAEoCSIzCh1Db25uZWN0b3JTd2l0Y2hDbHVzdGVyUmVxdWVzdBISCgpjbHVzdGVyX2lkGAEgASgJIiwKFkNvbm5lY3RvclVucGFpclJlcXVlc3QSEgoKY2x1c3Rlcl9pZBgBIAEoCSKIAQofQ29ubmVjdG9yU2F2ZURpcmVjdG9yaWVzUmVxdWVzdBISCgpjbHVzdGVyX2lkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgEEjYKC2RpcmVjdG9yaWVzGAMgAygLMiEuc29saXIuY2xlZi52MS5Db25uZWN0b3JEaXJlY3RvcnkiTwodQ29ubmVjdG9yUmVmcmVzaFJlbW90ZVJlcXVlc3QSEgoKY2x1c3Rlcl9pZBgBIAEoCRIMCgRwYWdlGAIgASgFEgwKBHNpemUYAyABKAUi1QEKHkNvbm5lY3RvclJlZnJlc2hSZW1vdGVSZXNwb25zZRIzCgljb25uZWN0b3IYASABKAsyIC5zb2xpci5jbGVmLnYxLkNvbm5lY3RvclNuYXBzaG90EhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIMCgRwYWdlGAMgASgFEgwKBHNpemUYBCABKAUSEAoIaGFzX21vcmUYBSABKAgSHAoUcmVtb3RlX3Nlc3Npb25fY291bnQYBiABKAUSHAoUcmVtb3RlX3Byb2plY3RfY291bnQYByABKAUicQoaUmVtb3RlUHJvamVjdENyZWF0ZVJlcXVlc3QSEgoKY2x1c3Rlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhQKDGluc3RydWN0aW9ucxgDIAEoCRIbChNsb2NhbF9kaXJlY3RvcnlfaWRzGAQgAygJIoABChlSZW1vdGVUaHJlYWRDcmVhdGVSZXF1ZXN0EhIKCmNsdXN0ZXJfaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIZChFwYXJlbnRfc2Vzc2lvbl9pZBgDIAEoCRINCgV0aXRsZRgEIAEoCRIRCglvYmplY3RpdmUYBSABKAki4wEKFUNvbm5lY3Rvck1hdGVyaWFsSXRlbRIKCgJpZBgBIAEoCRIMCgRraW5kGAIgASgJEg4KBnNvdXJjZRgDIAEoCRINCgVzY29wZRgEIAEoCRIMCgRuYW1lGAUgASgJEhQKDHByb2plY3RfbmFtZRgGIAEoCRIUCgxwcm9qZWN0X3BhdGgYByABKAkSDwoHcHJldmlldxgIIAEoCRIVCg1zY3J1YmJlZF9rZXlzGAkgAygJEhIKCnNpemVfYnl0ZXMYCiABKAMSGwoTc2VsZWN0ZWRfYnlfZGVmYXVsdBgLIAEoCCJNCh1Db25uZWN0b3JNYXRlcmlhbHNTY2FuUmVxdWVzdBISCgpjbHVzdGVyX2lkGAEgASgJEhgKEGluY2x1ZGVfc2Vzc2lvbnMYAiABKAginwEKHkNvbm5lY3Rvck1hdGVyaWFsc1NjYW5SZXNwb25zZRIZChFkaXNjb3ZlcnlfZ3JhbnRlZBgBIAEoCBIzCgVpdGVtcxgCIAMoCzIkLnNvbGlyLmNsZWYudjEuQ29ubmVjdG9yTWF0ZXJpYWxJdGVtEhAKCHdhcm5pbmdzGAMgAygJEhsKE3RvdGFsX3NjcnViYmVkX2tleXMYBCABKAUiSQodQ29ubmVjdG9yTWF0ZXJpYWxzUHVzaFJlcXVlc3QSEgoKY2x1c3Rlcl9pZBgBIAEoCRIUCgxzZWxlY3RlZF9pZHMYAiADKAkirAEKHkNvbm5lY3Rvck1hdGVyaWFsc1B1c2hSZXNwb25zZRISCgpzdGFnaW5nX2lkGAEgASgJEhMKC2RldmljZV9uYW1lGAIgASgJEhIKCml0ZW1fY291bnQYAyABKAUSEgoKY3JlYXRlZF9hdBgEIAEoCRISCgpleHBpcmVzX2F0GAUgASgJEhMKC2NvbmZpcm1fdXJsGAYgASgJEhAKCHdhcm5pbmdzGAcgAygJImgKIkNvbm5lY3Rvck1hdGVyaWFsc0V4cG9ydFppcFJlcXVlc3QSEgoKY2x1c3Rlcl9pZBgBIAEoCRIUCgxzZWxlY3RlZF9pZHMYAiADKAkSGAoQZGVzdGluYXRpb25fcGF0aBgDIAEoCSJyCiNDb25uZWN0b3JNYXRlcmlhbHNFeHBvcnRaaXBSZXNwb25zZRIRCglmaWxlX3BhdGgYASABKAkSEgoKaXRlbV9jb3VudBgCIAEoBRISCgpzaXplX2J5dGVzGAMgASgDEhAKCHdhcm5pbmdzGAQgAygJIkIKHkNvbm5lY3RvclNldEJyb3dzZXJNb2RlUmVxdWVzdBISCgpjbHVzdGVyX2lkGAEgASgJEgwKBG1vZGUYAiABKAkqgAEKFEV4ZWN1dGlvbkVudmlyb25tZW50EiUKIUVYRUNVVElPTl9FTlZJUk9OTUVOVF9VTlNQRUNJRklFRBAAEh8KG0VYRUNVVElPTl9FTlZJUk9OTUVOVF9MT0NBTBABEiAKHEVYRUNVVElPTl9FTlZJUk9OTUVOVF9SRU1PVEUQAirJAgoYQ29ubmVjdG9yQ29ubmVjdGlvblN0YXRlEioKJkNPTk5FQ1RPUl9DT05ORUNUSU9OX1NUQVRFX1VOU1BFQ0lGSUVEEAASJwojQ09OTkVDVE9SX0NPTk5FQ1RJT05fU1RBVEVfVU5QQUlSRUQQARIpCiVDT05ORUNUT1JfQ09OTkVDVElPTl9TVEFURV9DT05ORUNUSU5HEAISJQohQ09OTkVDVE9SX0NPTk5FQ1RJT05fU1RBVEVfT05MSU5FEAMSJgoiQ09OTkVDVE9SX0NPTk5FQ1RJT05fU1RBVEVfT0ZGTElORRAEEjMKL0NPTk5FQ1RPUl9DT05ORUNUSU9OX1NUQVRFX0RJU0FCTEVEX1dPUktTVEFUSU9OEAUSKQolQ09OTkVDVE9SX0NPTk5FQ1RJT05fU1RBVEVfQVVUSF9FUlJPUhAGQjhaNmdpdGh1Yi5jb20vU2t5TXl0aG9zLWFpL3NreWJvdC9pbnRlcm5hbC9jbGVmL3BiO2NsZWZwYmIGcHJvdG8z");
 
 /**
  * @generated from message solir.clef.v1.ConnectorDirectory
@@ -48,6 +48,28 @@ export type ConnectorDirectory = Message<"solir.clef.v1.ConnectorDirectory"> & {
  */
 export const ConnectorDirectorySchema: GenMessage<ConnectorDirectory> = /*@__PURE__*/
   messageDesc(file_solir_clef_v1_connector, 0);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorCapabilities
+ */
+export type ConnectorCapabilities = Message<"solir.clef.v1.ConnectorCapabilities"> & {
+  /**
+   * @generated from field: string browser_mode = 1;
+   */
+  browserMode: string;
+
+  /**
+   * @generated from field: bool desktop_vscode_available = 2;
+   */
+  desktopVscodeAvailable: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorCapabilities.
+ * Use `create(ConnectorCapabilitiesSchema)` to create a new message.
+ */
+export const ConnectorCapabilitiesSchema: GenMessage<ConnectorCapabilities> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 1);
 
 /**
  * @generated from message solir.clef.v1.ConnectorClusterProfile
@@ -122,6 +144,11 @@ export type ConnectorClusterProfile = Message<"solir.clef.v1.ConnectorClusterPro
    * @generated from field: repeated solir.clef.v1.ConnectorDirectory directories = 14;
    */
   directories: ConnectorDirectory[];
+
+  /**
+   * @generated from field: solir.clef.v1.ConnectorCapabilities capabilities = 15;
+   */
+  capabilities?: ConnectorCapabilities | undefined;
 };
 
 /**
@@ -129,7 +156,7 @@ export type ConnectorClusterProfile = Message<"solir.clef.v1.ConnectorClusterPro
  * Use `create(ConnectorClusterProfileSchema)` to create a new message.
  */
 export const ConnectorClusterProfileSchema: GenMessage<ConnectorClusterProfile> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 1);
+  messageDesc(file_solir_clef_v1_connector, 2);
 
 /**
  * @generated from message solir.clef.v1.ConnectorSnapshot
@@ -151,7 +178,7 @@ export type ConnectorSnapshot = Message<"solir.clef.v1.ConnectorSnapshot"> & {
  * Use `create(ConnectorSnapshotSchema)` to create a new message.
  */
 export const ConnectorSnapshotSchema: GenMessage<ConnectorSnapshot> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 2);
+  messageDesc(file_solir_clef_v1_connector, 3);
 
 /**
  * @generated from message solir.clef.v1.ConnectorStatusGetRequest
@@ -164,7 +191,7 @@ export type ConnectorStatusGetRequest = Message<"solir.clef.v1.ConnectorStatusGe
  * Use `create(ConnectorStatusGetRequestSchema)` to create a new message.
  */
 export const ConnectorStatusGetRequestSchema: GenMessage<ConnectorStatusGetRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 3);
+  messageDesc(file_solir_clef_v1_connector, 4);
 
 /**
  * @generated from message solir.clef.v1.ConnectorPairExchangeRequest
@@ -196,7 +223,7 @@ export type ConnectorPairExchangeRequest = Message<"solir.clef.v1.ConnectorPairE
  * Use `create(ConnectorPairExchangeRequestSchema)` to create a new message.
  */
 export const ConnectorPairExchangeRequestSchema: GenMessage<ConnectorPairExchangeRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 4);
+  messageDesc(file_solir_clef_v1_connector, 5);
 
 /**
  * @generated from message solir.clef.v1.ConnectorSwitchClusterRequest
@@ -213,7 +240,7 @@ export type ConnectorSwitchClusterRequest = Message<"solir.clef.v1.ConnectorSwit
  * Use `create(ConnectorSwitchClusterRequestSchema)` to create a new message.
  */
 export const ConnectorSwitchClusterRequestSchema: GenMessage<ConnectorSwitchClusterRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 5);
+  messageDesc(file_solir_clef_v1_connector, 6);
 
 /**
  * @generated from message solir.clef.v1.ConnectorUnpairRequest
@@ -230,7 +257,7 @@ export type ConnectorUnpairRequest = Message<"solir.clef.v1.ConnectorUnpairReque
  * Use `create(ConnectorUnpairRequestSchema)` to create a new message.
  */
 export const ConnectorUnpairRequestSchema: GenMessage<ConnectorUnpairRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 6);
+  messageDesc(file_solir_clef_v1_connector, 7);
 
 /**
  * @generated from message solir.clef.v1.ConnectorSaveDirectoriesRequest
@@ -257,7 +284,7 @@ export type ConnectorSaveDirectoriesRequest = Message<"solir.clef.v1.ConnectorSa
  * Use `create(ConnectorSaveDirectoriesRequestSchema)` to create a new message.
  */
 export const ConnectorSaveDirectoriesRequestSchema: GenMessage<ConnectorSaveDirectoriesRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 7);
+  messageDesc(file_solir_clef_v1_connector, 8);
 
 /**
  * @generated from message solir.clef.v1.ConnectorRefreshRemoteRequest
@@ -284,7 +311,7 @@ export type ConnectorRefreshRemoteRequest = Message<"solir.clef.v1.ConnectorRefr
  * Use `create(ConnectorRefreshRemoteRequestSchema)` to create a new message.
  */
 export const ConnectorRefreshRemoteRequestSchema: GenMessage<ConnectorRefreshRemoteRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 8);
+  messageDesc(file_solir_clef_v1_connector, 9);
 
 /**
  * @generated from message solir.clef.v1.ConnectorRefreshRemoteResponse
@@ -331,7 +358,7 @@ export type ConnectorRefreshRemoteResponse = Message<"solir.clef.v1.ConnectorRef
  * Use `create(ConnectorRefreshRemoteResponseSchema)` to create a new message.
  */
 export const ConnectorRefreshRemoteResponseSchema: GenMessage<ConnectorRefreshRemoteResponse> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 9);
+  messageDesc(file_solir_clef_v1_connector, 10);
 
 /**
  * @generated from message solir.clef.v1.RemoteProjectCreateRequest
@@ -363,7 +390,7 @@ export type RemoteProjectCreateRequest = Message<"solir.clef.v1.RemoteProjectCre
  * Use `create(RemoteProjectCreateRequestSchema)` to create a new message.
  */
 export const RemoteProjectCreateRequestSchema: GenMessage<RemoteProjectCreateRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 10);
+  messageDesc(file_solir_clef_v1_connector, 11);
 
 /**
  * @generated from message solir.clef.v1.RemoteThreadCreateRequest
@@ -400,7 +427,278 @@ export type RemoteThreadCreateRequest = Message<"solir.clef.v1.RemoteThreadCreat
  * Use `create(RemoteThreadCreateRequestSchema)` to create a new message.
  */
 export const RemoteThreadCreateRequestSchema: GenMessage<RemoteThreadCreateRequest> = /*@__PURE__*/
-  messageDesc(file_solir_clef_v1_connector, 11);
+  messageDesc(file_solir_clef_v1_connector, 12);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorMaterialItem
+ */
+export type ConnectorMaterialItem = Message<"solir.clef.v1.ConnectorMaterialItem"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string source = 3;
+   */
+  source: string;
+
+  /**
+   * @generated from field: string scope = 4;
+   */
+  scope: string;
+
+  /**
+   * @generated from field: string name = 5;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string project_name = 6;
+   */
+  projectName: string;
+
+  /**
+   * @generated from field: string project_path = 7;
+   */
+  projectPath: string;
+
+  /**
+   * @generated from field: string preview = 8;
+   */
+  preview: string;
+
+  /**
+   * @generated from field: repeated string scrubbed_keys = 9;
+   */
+  scrubbedKeys: string[];
+
+  /**
+   * @generated from field: int64 size_bytes = 10;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: bool selected_by_default = 11;
+   */
+  selectedByDefault: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorMaterialItem.
+ * Use `create(ConnectorMaterialItemSchema)` to create a new message.
+ */
+export const ConnectorMaterialItemSchema: GenMessage<ConnectorMaterialItem> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 13);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorMaterialsScanRequest
+ */
+export type ConnectorMaterialsScanRequest = Message<"solir.clef.v1.ConnectorMaterialsScanRequest"> & {
+  /**
+   * @generated from field: string cluster_id = 1;
+   */
+  clusterId: string;
+
+  /**
+   * @generated from field: bool include_sessions = 2;
+   */
+  includeSessions: boolean;
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorMaterialsScanRequest.
+ * Use `create(ConnectorMaterialsScanRequestSchema)` to create a new message.
+ */
+export const ConnectorMaterialsScanRequestSchema: GenMessage<ConnectorMaterialsScanRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 14);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorMaterialsScanResponse
+ */
+export type ConnectorMaterialsScanResponse = Message<"solir.clef.v1.ConnectorMaterialsScanResponse"> & {
+  /**
+   * @generated from field: bool discovery_granted = 1;
+   */
+  discoveryGranted: boolean;
+
+  /**
+   * @generated from field: repeated solir.clef.v1.ConnectorMaterialItem items = 2;
+   */
+  items: ConnectorMaterialItem[];
+
+  /**
+   * @generated from field: repeated string warnings = 3;
+   */
+  warnings: string[];
+
+  /**
+   * @generated from field: int32 total_scrubbed_keys = 4;
+   */
+  totalScrubbedKeys: number;
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorMaterialsScanResponse.
+ * Use `create(ConnectorMaterialsScanResponseSchema)` to create a new message.
+ */
+export const ConnectorMaterialsScanResponseSchema: GenMessage<ConnectorMaterialsScanResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 15);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorMaterialsPushRequest
+ */
+export type ConnectorMaterialsPushRequest = Message<"solir.clef.v1.ConnectorMaterialsPushRequest"> & {
+  /**
+   * @generated from field: string cluster_id = 1;
+   */
+  clusterId: string;
+
+  /**
+   * @generated from field: repeated string selected_ids = 2;
+   */
+  selectedIds: string[];
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorMaterialsPushRequest.
+ * Use `create(ConnectorMaterialsPushRequestSchema)` to create a new message.
+ */
+export const ConnectorMaterialsPushRequestSchema: GenMessage<ConnectorMaterialsPushRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 16);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorMaterialsPushResponse
+ */
+export type ConnectorMaterialsPushResponse = Message<"solir.clef.v1.ConnectorMaterialsPushResponse"> & {
+  /**
+   * @generated from field: string staging_id = 1;
+   */
+  stagingId: string;
+
+  /**
+   * @generated from field: string device_name = 2;
+   */
+  deviceName: string;
+
+  /**
+   * @generated from field: int32 item_count = 3;
+   */
+  itemCount: number;
+
+  /**
+   * @generated from field: string created_at = 4;
+   */
+  createdAt: string;
+
+  /**
+   * @generated from field: string expires_at = 5;
+   */
+  expiresAt: string;
+
+  /**
+   * @generated from field: string confirm_url = 6;
+   */
+  confirmUrl: string;
+
+  /**
+   * @generated from field: repeated string warnings = 7;
+   */
+  warnings: string[];
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorMaterialsPushResponse.
+ * Use `create(ConnectorMaterialsPushResponseSchema)` to create a new message.
+ */
+export const ConnectorMaterialsPushResponseSchema: GenMessage<ConnectorMaterialsPushResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 17);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorMaterialsExportZipRequest
+ */
+export type ConnectorMaterialsExportZipRequest = Message<"solir.clef.v1.ConnectorMaterialsExportZipRequest"> & {
+  /**
+   * @generated from field: string cluster_id = 1;
+   */
+  clusterId: string;
+
+  /**
+   * @generated from field: repeated string selected_ids = 2;
+   */
+  selectedIds: string[];
+
+  /**
+   * @generated from field: string destination_path = 3;
+   */
+  destinationPath: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorMaterialsExportZipRequest.
+ * Use `create(ConnectorMaterialsExportZipRequestSchema)` to create a new message.
+ */
+export const ConnectorMaterialsExportZipRequestSchema: GenMessage<ConnectorMaterialsExportZipRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 18);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorMaterialsExportZipResponse
+ */
+export type ConnectorMaterialsExportZipResponse = Message<"solir.clef.v1.ConnectorMaterialsExportZipResponse"> & {
+  /**
+   * @generated from field: string file_path = 1;
+   */
+  filePath: string;
+
+  /**
+   * @generated from field: int32 item_count = 2;
+   */
+  itemCount: number;
+
+  /**
+   * @generated from field: int64 size_bytes = 3;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: repeated string warnings = 4;
+   */
+  warnings: string[];
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorMaterialsExportZipResponse.
+ * Use `create(ConnectorMaterialsExportZipResponseSchema)` to create a new message.
+ */
+export const ConnectorMaterialsExportZipResponseSchema: GenMessage<ConnectorMaterialsExportZipResponse> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 19);
+
+/**
+ * @generated from message solir.clef.v1.ConnectorSetBrowserModeRequest
+ */
+export type ConnectorSetBrowserModeRequest = Message<"solir.clef.v1.ConnectorSetBrowserModeRequest"> & {
+  /**
+   * @generated from field: string cluster_id = 1;
+   */
+  clusterId: string;
+
+  /**
+   * @generated from field: string mode = 2;
+   */
+  mode: string;
+};
+
+/**
+ * Describes the message solir.clef.v1.ConnectorSetBrowserModeRequest.
+ * Use `create(ConnectorSetBrowserModeRequestSchema)` to create a new message.
+ */
+export const ConnectorSetBrowserModeRequestSchema: GenMessage<ConnectorSetBrowserModeRequest> = /*@__PURE__*/
+  messageDesc(file_solir_clef_v1_connector, 20);
 
 /**
  * @generated from enum solir.clef.v1.ExecutionEnvironment

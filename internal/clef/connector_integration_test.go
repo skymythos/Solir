@@ -1,6 +1,7 @@
 package clef
 
 import (
+	"archive/zip"
 	"bufio"
 	"context"
 	"crypto/sha1"
@@ -377,5 +378,261 @@ func TestConnectorPairingRemoteCatalogAndRemoteChatIsolation(t *testing.T) {
 	}
 	if len(blocksResp.GetBlocks()) != 2 || blocksResp.GetBlocks()[1].GetContent() != "pong from brain" {
 		t.Fatalf("unexpected remote blocks: %+v", blocksResp.GetBlocks())
+	}
+}
+
+func seedMaterialsFixture(t *testing.T, userHome string) {
+	t.Helper()
+	claudeDir := filepath.Join(userHome, ".claude")
+	if err := os.MkdirAll(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeDir, "CLAUDE.md"), []byte("Keep responses concise."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mcpJSON := `{"mcpServers":{"linear":{"command":"npx","args":["-y","@linear/mcp"],"env":{"LINEAR_API_KEY":"lin_api_secret_123"}}}}`
+	if err := os.WriteFile(filepath.Join(userHome, ".claude.json"), []byte(mcpJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	projDir := filepath.Join(claudeDir, "projects", "-tmp-demo")
+	if err := os.MkdirAll(projDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sessLines := `{"type":"user","timestamp":"2026-10-01T10:00:00Z","cwd":"/tmp/demo","message":{"role":"user","content":"Hello Claude"}}` + "\n" +
+		`{"type":"assistant","timestamp":"2026-10-01T10:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"Hi there"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(projDir, "sess-1.jsonl"), []byte(sessLines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startMaterialsTestServer(t *testing.T, deviceSecret string, pushedBody *[]byte) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/skybot/local-connector/device/exchange":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"deviceId":"dev-mat","token":"`+deviceSecret+`","tunnelPath":"/connector/v1/tunnel"}`)
+		case "/api/v1/skybot/local-connector/device/import-staging":
+			if r.Header.Get("Authorization") != "Bearer "+deviceSecret {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			*pushedBody = body
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"data":{"stagingId":"stg-1","deviceName":"work-mac","itemCount":2,"createdAt":"2026-10-01T10:00:00Z","expiresAt":"2026-10-01T11:00:00Z"}}`)
+		case "/connector/v1/tunnel":
+			if r.Header.Get("Authorization") != "Bearer "+deviceSecret {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			conn, _, ok := hijackTestWS(w, r)
+			if ok {
+				defer func() { _ = conn.Close() }()
+				var buf [1]byte
+				_, _ = conn.Read(buf[:])
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+}
+
+func assertMaterialScanResults(t *testing.T, scanResp *clefpb.ConnectorMaterialsScanResponse) []string {
+	t.Helper()
+	if !scanResp.GetDiscoveryGranted() || len(scanResp.GetItems()) < 3 {
+		t.Fatalf("expected discovery granted and >=3 items, got granted=%v len=%d", scanResp.GetDiscoveryGranted(), len(scanResp.GetItems()))
+	}
+	var selectedIDs []string
+	var sawSession, sawMCP bool
+	for _, item := range scanResp.GetItems() {
+		if strings.Contains(item.GetPreview(), "lin_api_secret_123") {
+			t.Fatalf("raw MCP secret leaked in preview: %s", item.GetPreview())
+		}
+		if item.GetKind() == "mcp" {
+			sawMCP = true
+		}
+		if item.GetKind() == "session" {
+			sawSession = true
+			if item.GetSelectedByDefault() {
+				t.Fatal("session materials must default unchecked")
+			}
+			continue
+		}
+		if item.GetSelectedByDefault() {
+			selectedIDs = append(selectedIDs, item.GetId())
+		}
+	}
+	if !sawMCP || !sawSession {
+		t.Fatalf("expected mcp=%v and session=%v in scan response", sawMCP, sawSession)
+	}
+	return selectedIDs
+}
+
+func TestConnectorMaterialsScanPushExportAndBrowserMode(t *testing.T) {
+	remotePeer := PeerContext{Transport: "iroh-p2p", DevicePubKeyHex: "abcdef01"}
+	for _, op := range []clefpb.ClefOp{
+		clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_SCAN,
+		clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_PUSH,
+		clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP,
+		clefpb.ClefOp_CLEF_OP_CONNECTOR_SET_BROWSER_MODE,
+	} {
+		code, _, _, allowed := AuthorizeOp(remotePeer, op)
+		if allowed || code != clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED {
+			t.Fatalf("op %v must enforce TrustLocalHostOnly, got allowed=%v code=%v", op, allowed, code)
+		}
+	}
+
+	solirHome := t.TempDir()
+	userHome := filepath.Join(t.TempDir(), "user")
+	if err := os.MkdirAll(userHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seedMaterialsFixture(t, userHome)
+
+	const deviceSecret = "tok-mat-secret"
+	var pushedBody []byte
+	srv := startMaterialsTestServer(t, deviceSecret, &pushedBody)
+	defer srv.Close()
+
+	authMgr, _ := auth.Open(solirHome)
+	trust, _ := auth.OpenTrustAuthority(solirHome)
+	sessStore, _ := sessionlog.Open(solirHome)
+	policy, _ := sandbox.OpenPolicyStore(solirHome, userHome)
+	toolMgr, _ := tools.OpenManager(solirHome, userHome, policy)
+	gw, err := NewGateway(GatewayConfig{
+		SolirHome:           solirHome,
+		UserHome:            userHome,
+		Auth:                authMgr,
+		Trust:               trust,
+		Bus:                 bus.NewEventBus(64),
+		Sessions:            sessStore,
+		Policy:              policy,
+		Tools:               toolMgr,
+		ConnectorHTTPClient: srv.Client(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gw.Close() }()
+
+	serverPipe, clientPipe := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		_ = gw.ServeStream(ctx, serverPipe, PeerContext{
+			Principal: auth.Principal{Kind: "local", Name: "Desktop Host"},
+			Transport: "unix-socket",
+		})
+	}()
+	defer func() {
+		cancel()
+		_ = clientPipe.Close()
+		_ = serverPipe.Close()
+		<-serveDone
+	}()
+
+	client := startTestSyncClient(t, clientPipe)
+	defer client.close()
+
+	beforeRes := client.callRPC("scan-before", clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_SCAN, &clefpb.ConnectorMaterialsScanRequest{})
+	if !beforeRes.GetOk() {
+		t.Fatalf("scan before grant failed: %+v", beforeRes.GetError())
+	}
+	var beforeResp clefpb.ConnectorMaterialsScanResponse
+	if err := proto.Unmarshal(beforeRes.GetPayload(), &beforeResp); err != nil {
+		t.Fatal(err)
+	}
+	if beforeResp.GetDiscoveryGranted() || len(beforeResp.GetItems()) != 0 {
+		t.Fatalf("expected zero items before discovery grant, got %+v", &beforeResp)
+	}
+
+	discRes := client.callRPC("disc-on", clefpb.ClefOp_CLEF_OP_SANDBOX_SET_DISCOVERY, &clefpb.SetDiscoveryAccessRequest{
+		AllowPathScan: true,
+	})
+	if !discRes.GetOk() {
+		t.Fatalf("enable discovery failed: %+v", discRes.GetError())
+	}
+
+	scanRes := client.callRPC("scan-after", clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_SCAN, &clefpb.ConnectorMaterialsScanRequest{
+		IncludeSessions: true,
+	})
+	if !scanRes.GetOk() {
+		t.Fatalf("scan after grant failed: %+v", scanRes.GetError())
+	}
+	var scanResp clefpb.ConnectorMaterialsScanResponse
+	if err := proto.Unmarshal(scanRes.GetPayload(), &scanResp); err != nil {
+		t.Fatal(err)
+	}
+	selectedIDs := assertMaterialScanResults(t, &scanResp)
+
+	pairRes := client.callRPC("pair-mat", clefpb.ClefOp_CLEF_OP_CONNECTOR_PAIR_EXCHANGE, &clefpb.ConnectorPairExchangeRequest{
+		EndpointUrl: srv.URL,
+		Label:       "Materials Cluster",
+		PairingCode: "lc-mat-1",
+	})
+	if !pairRes.GetOk() {
+		t.Fatalf("pair RPC failed: %+v", pairRes.GetError())
+	}
+	var snap clefpb.ConnectorSnapshot
+	if err := proto.Unmarshal(pairRes.GetPayload(), &snap); err != nil {
+		t.Fatal(err)
+	}
+
+	pushRes := client.callRPC("push-mat", clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_PUSH, &clefpb.ConnectorMaterialsPushRequest{
+		ClusterId:   snap.GetActiveClusterId(),
+		SelectedIds: selectedIDs,
+	})
+	if !pushRes.GetOk() {
+		t.Fatalf("push materials failed: %+v", pushRes.GetError())
+	}
+	var pushResp clefpb.ConnectorMaterialsPushResponse
+	if err := proto.Unmarshal(pushRes.GetPayload(), &pushResp); err != nil {
+		t.Fatal(err)
+	}
+	if pushResp.GetStagingId() != "stg-1" || !strings.Contains(pushResp.GetConfirmUrl(), "/my-ai/import?staged=latest") {
+		t.Fatalf("unexpected push receipt: %+v", &pushResp)
+	}
+	if strings.Contains(string(pushedBody), "lin_api_secret_123") {
+		t.Fatal("raw secret leaked into pushed staging payload")
+	}
+
+	exportPath := filepath.Join(solirHome, "export.zip")
+	zipRes := client.callRPC("zip-mat", clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP, &clefpb.ConnectorMaterialsExportZipRequest{
+		ClusterId:       snap.GetActiveClusterId(),
+		SelectedIds:     selectedIDs,
+		DestinationPath: exportPath,
+	})
+	if !zipRes.GetOk() {
+		t.Fatalf("export zip failed: %+v", zipRes.GetError())
+	}
+	var zipResp clefpb.ConnectorMaterialsExportZipResponse
+	if err := proto.Unmarshal(zipRes.GetPayload(), &zipResp); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.OpenReader(zipResp.GetFilePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = zr.Close() }()
+	if len(zr.File) != 1 || zr.File[0].Name != "manifest.json" || zr.File[0].Method != zip.Store {
+		t.Fatalf("unexpected zip entries: %+v", zr.File)
+	}
+
+	modeRes := client.callRPC("mode-attach", clefpb.ClefOp_CLEF_OP_CONNECTOR_SET_BROWSER_MODE, &clefpb.ConnectorSetBrowserModeRequest{
+		ClusterId: snap.GetActiveClusterId(),
+		Mode:      "attach",
+	})
+	if !modeRes.GetOk() {
+		t.Fatalf("set browser mode failed: %+v", modeRes.GetError())
+	}
+	var modeSnap clefpb.ConnectorSnapshot
+	if err := proto.Unmarshal(modeRes.GetPayload(), &modeSnap); err != nil {
+		t.Fatal(err)
+	}
+	if len(modeSnap.GetProfiles()) != 1 || modeSnap.GetProfiles()[0].GetCapabilities().GetBrowserMode() != "attach" {
+		t.Fatalf("expected browserMode attach in snapshot, got %+v", modeSnap.GetProfiles())
 	}
 }

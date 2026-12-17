@@ -20,6 +20,7 @@ type RuntimeConfig struct {
 	Client              *Client
 	OnInboundEvent      func(ctx context.Context, ev plugins.IMInboundEvent) error
 	OnCardAction        func(nonce bridgeindex.CardNonce, action string)
+	OnIMCardAction      func(ctx context.Context, ev plugins.IMCardActionEvent) error
 	OnSessionRouteBound func(sessionID, pluginID string)
 	OnStatusChanged     func()
 }
@@ -211,10 +212,11 @@ func (r *Runtime) HandleAction(ctx context.Context, panelID, action, payloadJSON
 			return nil, err
 		}
 	}
-	if strings.TrimSpace(body.ChatID) == "" {
-		return &clefpb.PluginActionResponse{Ok: false, Message: "chatId is required"}, nil
+	chatID := fallbackTitle(body.ChatID, r.defaultChatID())
+	if chatID == "" {
+		return &clefpb.PluginActionResponse{Ok: false, Message: "chatId or default_chat_id is required"}, nil
 	}
-	msgID, err := r.DeliverReply(ctx, plugins.IMDeliveryTarget{ChatID: body.ChatID}, fallbackTitle(body.Text, "Solir test ping"))
+	msgID, err := r.DeliverReply(ctx, plugins.IMDeliveryTarget{ChatID: chatID}, fallbackTitle(body.Text, "Solir test ping"))
 	if err != nil {
 		return &clefpb.PluginActionResponse{Ok: false, Message: err.Error()}, nil
 	}
@@ -233,7 +235,8 @@ func (r *Runtime) DeliverReply(ctx context.Context, target plugins.IMDeliveryTar
 	if replyTo := strings.TrimSpace(target.ReplyToMessageID); replyTo != "" {
 		return r.client.ReplyMessage(ctx, tok, replyTo, "interactive", cardJSON, true)
 	}
-	return r.client.SendMessage(ctx, tok, "chat_id", strings.TrimSpace(target.ChatID), "interactive", cardJSON)
+	chatID := fallbackTitle(target.ChatID, r.defaultChatID())
+	return r.client.SendMessage(ctx, tok, "chat_id", chatID, "interactive", cardJSON)
 }
 
 func (r *Runtime) DeliverApprovalNotice(ctx context.Context, target plugins.IMDeliveryTarget, approval plugins.IMApprovalNotice) (string, error) {
@@ -241,14 +244,26 @@ func (r *Runtime) DeliverApprovalNotice(ctx context.Context, target plugins.IMDe
 	if err != nil {
 		return "", err
 	}
-	cardJSON, err := BuildApprovalDeepLinkCard("Solir Approval Required", approval.Operation, approval.Summary, approval.DeepLinkURL)
+	var cardJSON string
+	if approval.AllowInteractiveDecision {
+		cardJSON, err = BuildInteractiveApprovalCard("Solir Approval", approval.ApprovalID, approval.Operation, approval.Summary, approval.DeepLinkURL)
+	} else {
+		cardJSON, err = BuildApprovalDeepLinkCard("Solir Approval Required", approval.Operation, approval.Summary, approval.DeepLinkURL)
+	}
 	if err != nil {
 		return "", err
 	}
 	if replyTo := strings.TrimSpace(target.ReplyToMessageID); replyTo != "" {
 		return r.client.ReplyMessage(ctx, tok, replyTo, "interactive", cardJSON, true)
 	}
-	return r.client.SendMessage(ctx, tok, "chat_id", strings.TrimSpace(target.ChatID), "interactive", cardJSON)
+	chatID := fallbackTitle(target.ChatID, r.defaultChatID())
+	return r.client.SendMessage(ctx, tok, "chat_id", chatID, "interactive", cardJSON)
+}
+
+func (r *Runtime) defaultChatID() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return strings.TrimSpace(r.config["default_chat_id"])
 }
 
 func (r *Runtime) credentials() (string, string, bool) {

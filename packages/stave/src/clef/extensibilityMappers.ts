@@ -12,10 +12,6 @@ import {
   type HooksTestResponse,
   type HookTestResultItem,
   type HookTrustStatusName,
-  type ImChannelEntry,
-  type ImChannelSummary,
-  type ImConnectionStateName,
-  type ImProviderName,
   type PluginActionResultSummary,
   type PluginEntry,
   type PluginEntryItem,
@@ -80,19 +76,6 @@ const PLUGIN_PANEL_SLOT_MAP: Readonly<Record<string, PluginPanelSlotName>> = {
   sidebar_tab: "sidebar_tab",
   workbench_tab: "workbench_tab",
   settings_card: "settings_card",
-};
-
-const IM_PROVIDER_MAP: Readonly<Record<string, ImProviderName>> = {
-  feishu: "feishu",
-  slack: "slack",
-  dingtalk: "dingtalk",
-};
-
-const IM_CONNECTION_STATE_MAP: Readonly<Record<string, ImConnectionStateName>> = {
-  connected: "connected",
-  connecting: "connecting",
-  disabled: "disabled",
-  error: "error",
 };
 
 export function mapHookEntry(pb: HookEntry): HookEntryItem {
@@ -195,26 +178,6 @@ export function mapPluginRunActionResult(pb: PluginRunActionResponse): PluginAct
     stderr: pb.stderr,
     a2uiSurfaceJson: pb.a2uiSurfaceJson || undefined,
     durationMs: Number(pb.durationMs),
-  };
-}
-
-export function mapImChannel(pb: ImChannelEntry): ImChannelSummary {
-  let fallbackState: ImConnectionStateName = "disabled";
-  if (pb.enabled) fallbackState = "connecting";
-  return {
-    id: pb.id,
-    provider: IM_PROVIDER_MAP[pb.provider] ?? "feishu",
-    displayName: pb.displayName,
-    appId: pb.appId,
-    defaultChatId: pb.defaultChatId || undefined,
-    defaultProjectId: pb.defaultProjectId || undefined,
-    locale: pb.locale || undefined,
-    enabled: pb.enabled,
-    allowNonRedlineApproval: pb.allowNonRedlineApproval,
-    hasCredentials: pb.hasCredentials,
-    connectionState: IM_CONNECTION_STATE_MAP[pb.connectionState] ?? fallbackState,
-    lastError: pb.lastError || undefined,
-    updatedAt: pb.updatedAt || undefined,
   };
 }
 

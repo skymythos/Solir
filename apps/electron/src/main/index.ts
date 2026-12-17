@@ -7,6 +7,12 @@ import { MAX_LIVE_BROWSER_VIEWS } from "./browserPolicy";
 import { BrowserViewManager } from "./browserViewManager";
 import { createElectronBrowserCookieService } from "./chromeCookieImporter";
 import { ComputerUseHostManager } from "./computerUseHost";
+import {
+  attachSecondInstanceDeepLinks,
+  mountEarlyDeepLinkListener,
+  registerDeepLinkClient,
+  setupMainHostAndDeepLinks,
+} from "./deepLinkHost";
 import { createDesktopDelightRuntime, type DesktopDelightRuntime } from "./desktopDelightIpc";
 import type { DetachedWindowManager } from "./detachedWindowManager";
 import {
@@ -39,9 +45,11 @@ import { mountSolirProtocolHandler, registerSolirPrivilegedScheme } from "./soli
 import { ElectronTrustSigner } from "./trustSigner";
 import { UdsBinaryBridge } from "./udsBridge";
 import { broadcastToWindows } from "./windowBroadcast";
-import { createMainWindowHost, sendHostSurfaceEvent } from "./windowManager";
+import { sendHostSurfaceEvent } from "./windowManager";
 
 registerSolirPrivilegedScheme();
+
+const deepLinkChannel = mountEarlyDeepLinkListener();
 
 interface ShellRuntime {
   readonly udsBridge: UdsBinaryBridge;
@@ -112,6 +120,7 @@ function attachAppLifecycle(runtime: ShellRuntime): void {
       quitApp: () => app.quit(),
     })
   );
+  attachSecondInstanceDeepLinks(deepLinkChannel, runtime.getMainWindow);
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });
@@ -159,6 +168,7 @@ async function startSidecarAndBridge(
 async function bootstrapElectronApp(): Promise<void> {
   await app.whenReady();
   if (process.env.SOLIR_ENABLE_A11Y === "1") app.setAccessibilitySupportEnabled(true);
+  registerDeepLinkClient();
   mountSolirProtocolHandler(resolveCanvasDistDir());
   const userDataDir = app.getPath("userData");
   const vaultDir = path.join(userDataDir, "vault");
@@ -169,11 +179,12 @@ async function bootstrapElectronApp(): Promise<void> {
     loadMacOSGlassAddon({ baseDir: __dirname, resourcesPath: process.resourcesPath })
   );
   let detachedManager: DetachedWindowManager<BrowserWindow> | null = null;
-  const getDetachedWindows = (): readonly BrowserWindow[] => {
-    if (detachedManager === null) return [];
-    return detachedManager.getAllWindows();
-  };
-  const host = createMainWindowHost({ preloadPath, userDataDir, macosGlass, getDetachedWindows });
+  const { host, deepLinks } = setupMainHostAndDeepLinks(
+    preloadPath,
+    userDataDir,
+    macosGlass,
+    () => detachedManager?.getAllWindows() ?? []
+  );
   const { getMainWindow, getBroadcastWindows } = host;
   const trustSigner = new ElectronTrustSigner(
     vaultDir,
@@ -242,6 +253,7 @@ async function bootstrapElectronApp(): Promise<void> {
   );
   await startSidecarAndBridge(sidecar, udsBridge, trustSigner, secretVault);
   host.openWindow();
+  deepLinkChannel.attachDispatcher(deepLinks.dispatchUrl, process.argv);
   desktopDelight.mountGlobalControls();
   attachAppLifecycle(runtime);
 }

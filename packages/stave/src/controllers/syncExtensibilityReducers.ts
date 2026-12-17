@@ -2,7 +2,6 @@ import {
   AutomationRunRecordSchema,
   fromBinary,
   HooksListResponseSchema,
-  ImChannelsListResponseSchema,
   PluginRunActionResponseSchema,
   PluginsListResponseSchema,
   SyncDeltaOp,
@@ -13,7 +12,6 @@ import {
 import {
   mapAutomationRunRecord,
   mapHookEntry,
-  mapImChannel,
   mapPluginEntry,
   mapPluginRunActionResult,
   mapUpdaterStatus,
@@ -71,13 +69,6 @@ function applyAutomationRunRecorded(state: StaveState, delta: SyncDelta): Partia
   };
 }
 
-function applyImUpdated(_state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const res = fromBinary(ImChannelsListResponseSchema, delta.payload);
-  return {
-    imChannels: res.channels.map(mapImChannel),
-  };
-}
-
 function applyUpdaterState(_state: StaveState, delta: SyncDelta): Partial<StaveState> {
   return {
     updaterStatus: mapUpdaterStatus(fromBinary(UpdaterStatusResponseSchema, delta.payload)),
@@ -89,6 +80,5 @@ export const EXTENSIBILITY_DELTA_REDUCERS: Readonly<Record<number, Extensibility
   [SyncDeltaOp.PLUGINS_UPDATED]: applyPluginsUpdated,
   [SyncDeltaOp.PLUGIN_ACTION_RESULT]: applyPluginActionResult,
   [SyncDeltaOp.AUTOMATION_RUN_RECORDED]: applyAutomationRunRecorded,
-  [SyncDeltaOp.IM_UPDATED]: applyImUpdated,
   [SyncDeltaOp.UPDATER_STATE]: applyUpdaterState,
 };

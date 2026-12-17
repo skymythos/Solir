@@ -23,12 +23,6 @@ import {
   HooksTestRequestSchema,
   HooksTestResponseSchema,
   HookTrustStatus,
-  ImChannelDeleteRequestSchema,
-  ImChannelDeleteResponseSchema,
-  ImChannelEntrySchema,
-  ImChannelsListResponseSchema,
-  ImChannelToggleRequestSchema,
-  ImChannelUpsertRequestSchema,
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
   LoadSessionBlocksResponseSchema,
@@ -60,34 +54,13 @@ import {
   UpdaterStageRequestSchema,
   UpdaterStageResponseSchema,
   UpdaterStatusResponseSchema,
-  type ImChannelEntry,
   type RpcRequest,
   type SyncHello,
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
-import {
-  createObjectGraph,
-  imChannelSecretKey,
-  parseExternalAppIntent,
-  parseIntentAtBoundary,
-} from "./index";
+import { createObjectGraph, parseExternalAppIntent, parseIntentAtBoundary } from "./index";
 
 type RpcResponder = (req: RpcRequest) => Uint8Array | null;
-
-function resolveImConnState(enabled: boolean): string {
-  if (enabled) return "connected";
-  return "disabled";
-}
-
-function buildToggledImEntry(
-  prev: ImChannelEntry | undefined,
-  id: string,
-  enabled: boolean
-): ImChannelEntry {
-  const connectionState = resolveImConnState(enabled);
-  if (!prev) return create(ImChannelEntrySchema, { id, enabled, connectionState });
-  return create(ImChannelEntrySchema, { ...prev, id, enabled, connectionState });
-}
 
 function createExtensibilityTestHarness(customHandler?: RpcResponder) {
   const storageMap = new Map<string, string>();
@@ -1281,48 +1254,7 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
     graph.dispose();
   });
 
-  it("validates L0 external and boundary IM channel and updater intents", async () => {
-    expect(parseExternalAppIntent({ kind: "im.channelsList" })).toEqual({
-      kind: "im.channelsList",
-    });
-    expect(
-      parseExternalAppIntent({
-        kind: "im.channelUpsert",
-        id: "im-feishu-1",
-        provider: "feishu",
-        displayName: "Engineering Ops",
-        appId: "cli_12345",
-        defaultChatId: "oc_999",
-        defaultProjectId: "proj-1",
-        locale: "en-US",
-        enabled: true,
-        allowNonRedlineApproval: true,
-        credentialKeyRef: "im:im-feishu-1:secret",
-      })
-    ).toEqual({
-      kind: "im.channelUpsert",
-      id: "im-feishu-1",
-      provider: "feishu",
-      displayName: "Engineering Ops",
-      appId: "cli_12345",
-      defaultChatId: "oc_999",
-      defaultProjectId: "proj-1",
-      locale: "en-US",
-      enabled: true,
-      allowNonRedlineApproval: true,
-      credentialKeyRef: "im:im-feishu-1:secret",
-    });
-    expect(
-      parseExternalAppIntent({ kind: "im.channelToggle", id: "im-1", enabled: false })
-    ).toEqual({
-      kind: "im.channelToggle",
-      id: "im-1",
-      enabled: false,
-    });
-    expect(parseExternalAppIntent({ kind: "im.channelDelete", id: "im-1" })).toEqual({
-      kind: "im.channelDelete",
-      id: "im-1",
-    });
+  it("validates L0 external and boundary updater intents", async () => {
     expect(
       parseExternalAppIntent({ kind: "updater.check", channel: "stable", manifestJson: "{}" })
     ).toEqual({
@@ -1348,17 +1280,6 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
       mlDsa87PubHex: undefined,
     });
 
-    expect(() =>
-      parseExternalAppIntent({
-        kind: "im.channelUpsert",
-        provider: "telegram",
-        displayName: "Bad",
-        appId: "app-1",
-      })
-    ).toThrow(/invalid field "provider"/);
-    expect(() =>
-      parseExternalAppIntent({ kind: "im.channelToggle", id: "im-1", enabled: "yes" })
-    ).toThrow(/invalid field "enabled"/);
     expect(() => parseExternalAppIntent({ kind: "updater.stage", manifestJson: "{}" })).toThrow(
       /invalid field "bundlePath"/
     );
@@ -1367,144 +1288,12 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
     const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
 
     await graph.dispatcher.dispatch({
-      kind: "im.channelUpsert",
-      provider: "slack",
-      displayName: "   ",
-      appId: "xapp-1",
-    });
-    expect(graph.getState().toastMessage).toBe("Display name and App ID are required");
-
-    await graph.dispatcher.dispatch({ kind: "im.channelToggle", id: "   ", enabled: true });
-    await graph.dispatcher.dispatch({ kind: "im.channelDelete", id: "" });
-    await graph.dispatcher.dispatch({
       kind: "updater.stage",
       manifestJson: "   ",
       bundlePath: "/tmp/bundle.tar.zst",
     });
     expect(graph.getState().toastMessage).toBe("Update manifest and bundle path are required");
     expect(env.sentRequests).toHaveLength(0);
-
-    graph.dispose();
-  });
-
-  it("handles IM channels list, upsert, toggle, delete with Keychain cleanup, and IM_UPDATED sync delta", async () => {
-    const channelMap = new Map<string, ImChannelEntry>();
-    const handlers: Readonly<Record<number, RpcResponder>> = {
-      [ClefOp.IM_CHANNELS_LIST]: () =>
-        toBinary(
-          ImChannelsListResponseSchema,
-          create(ImChannelsListResponseSchema, {
-            channels: Array.from(channelMap.values()),
-          })
-        ),
-      [ClefOp.IM_CHANNEL_UPSERT]: (req) => {
-        const input = fromBinary(ImChannelUpsertRequestSchema, req.payload);
-        const entry = create(ImChannelEntrySchema, {
-          id: input.id || "im-feishu-1",
-          provider: input.provider,
-          displayName: input.displayName,
-          appId: input.appId,
-          defaultChatId: input.defaultChatId,
-          defaultProjectId: input.defaultProjectId,
-          locale: input.locale,
-          enabled: input.enabled,
-          allowNonRedlineApproval: input.allowNonRedlineApproval,
-          hasCredentials: Boolean(input.credentialKeyRef),
-          connectionState: resolveImConnState(input.enabled),
-          lastError: "",
-          updatedAt: "2026-12-14T10:00:00Z",
-        });
-        channelMap.set(entry.id, entry);
-        return toBinary(ImChannelEntrySchema, entry);
-      },
-      [ClefOp.IM_CHANNEL_TOGGLE]: (req) => {
-        const input = fromBinary(ImChannelToggleRequestSchema, req.payload);
-        const updated = buildToggledImEntry(channelMap.get(input.id), input.id, input.enabled);
-        channelMap.set(updated.id, updated);
-        return toBinary(ImChannelEntrySchema, updated);
-      },
-      [ClefOp.IM_CHANNEL_DELETE]: (req) => {
-        const input = fromBinary(ImChannelDeleteRequestSchema, req.payload);
-        channelMap.delete(input.id);
-        return toBinary(
-          ImChannelDeleteResponseSchema,
-          create(ImChannelDeleteResponseSchema, { id: input.id, deleted: true })
-        );
-      },
-    };
-    const env = createExtensibilityTestHarness((req) => handlers[req.op]?.(req) ?? null);
-    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
-
-    await graph.dispatcher.dispatch({
-      kind: "im.channelUpsert",
-      id: "im-feishu-1",
-      provider: "feishu",
-      displayName: "Release Bot",
-      appId: "cli_a1b2c3",
-      defaultChatId: "oc_release",
-      allowNonRedlineApproval: true,
-      credentialKeyRef: imChannelSecretKey("im-feishu-1"),
-    });
-
-    const upsertReq = env.sentRequests.find((r) => r.op === ClefOp.IM_CHANNEL_UPSERT);
-    expect(upsertReq).toBeDefined();
-    const decodedUpsert = fromBinary(ImChannelUpsertRequestSchema, upsertReq!.payload);
-    expect(decodedUpsert.credentialKeyRef).toBe("im:im-feishu-1:secret");
-    expect(graph.getState().imChannelsLoading).toBe(false);
-    expect(graph.getState().imChannels).toHaveLength(1);
-    expect(graph.getState().imChannels[0]).toMatchObject({
-      id: "im-feishu-1",
-      provider: "feishu",
-      displayName: "Release Bot",
-      appId: "cli_a1b2c3",
-      defaultChatId: "oc_release",
-      hasCredentials: true,
-      allowNonRedlineApproval: true,
-      connectionState: "connected",
-    });
-
-    await graph.dispatcher.dispatch({
-      kind: "im.channelToggle",
-      id: "im-feishu-1",
-      enabled: false,
-    });
-    expect(graph.getState().imChannels[0]?.enabled).toBe(false);
-    expect(graph.getState().imChannels[0]?.connectionState).toBe("disabled");
-    expect(graph.getState().toastMessage).toContain("Disabled IM channel");
-
-    await graph.dispatcher.dispatch({ kind: "im.channelsList" });
-    expect(graph.getState().imChannels).toHaveLength(1);
-
-    await graph.dispatcher.dispatch({ kind: "im.channelDelete", id: "im-feishu-1" });
-    expect(graph.getState().imChannels).toHaveLength(0);
-    expect(env.deletedSecrets).toContain("im:im-feishu-1:secret");
-
-    env.emitSyncDelta(
-      SyncDeltaOp.IM_UPDATED,
-      toBinary(
-        ImChannelsListResponseSchema,
-        create(ImChannelsListResponseSchema, {
-          channels: [
-            {
-              id: "im-slack-1",
-              provider: "slack",
-              displayName: "Slack Socket Ops",
-              appId: "A012345",
-              enabled: true,
-              hasCredentials: true,
-              connectionState: "connecting",
-            },
-          ],
-        })
-      ),
-      { topic: SyncTopic.EXTENSIBILITY, seq: 1n }
-    );
-    expect(graph.getState().imChannels).toHaveLength(1);
-    expect(graph.getState().imChannels[0]).toMatchObject({
-      id: "im-slack-1",
-      provider: "slack",
-      connectionState: "connecting",
-    });
 
     graph.dispose();
   });

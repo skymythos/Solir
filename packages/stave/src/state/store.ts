@@ -1,5 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import type { Capabilities } from "@solir/native-spec";
+import { INITIAL_CONNECTOR_EXTRAS_STATE } from "./connectorExtrasState";
 import { INITIAL_EXTENSIBILITY_STATE } from "./extensibilityState";
 import {
   INITIAL_ADE_STATE,
@@ -210,6 +211,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     connectorRemotePage: 1,
     connectorRemoteHasMore: false,
     connectorRemoteError: null,
+    ...INITIAL_CONNECTOR_EXTRAS_STATE,
     ...INITIAL_ORCHESTRATION_STATE,
     ...INITIAL_EXTENSIBILITY_STATE,
     ...INITIAL_REMOTE_AND_DELIGHT_STATE,

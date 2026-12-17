@@ -17,13 +17,22 @@ const maxRPCReadBytes = 2 << 20
 
 type fsTargetParams struct {
 	DirectoryID string `json:"directoryId"`
+	WorkspaceID string `json:"workspaceId"`
 	Path        string `json:"path"`
 	Content     string `json:"content"`
 	Recursive   bool   `json:"recursive"`
 }
 
+func (p fsTargetParams) resolvedDirectoryID() string {
+	if strings.TrimSpace(p.DirectoryID) != "" {
+		return p.DirectoryID
+	}
+	return p.WorkspaceID
+}
+
 type procExecParams struct {
 	DirectoryID string            `json:"directoryId"`
+	WorkspaceID string            `json:"workspaceId"`
 	Cwd         string            `json:"cwd"`
 	Command     string            `json:"command"`
 	Argv        []string          `json:"argv"`
@@ -31,6 +40,13 @@ type procExecParams struct {
 	Env         map[string]string `json:"env"`
 	TimeoutMs   int64             `json:"timeoutMs"`
 	JobID       string            `json:"jobId"`
+}
+
+func (p procExecParams) resolvedDirectoryID() string {
+	if strings.TrimSpace(p.DirectoryID) != "" {
+		return p.DirectoryID
+	}
+	return p.WorkspaceID
 }
 
 func (m *Manager) handleDeviceRPCRequest(ctx context.Context, frame Frame) Frame {
@@ -48,6 +64,12 @@ func (m *Manager) dispatchIncomingRPC(ctx context.Context, method string, params
 	switch method {
 	case "fs.list", "fs.read", "fs.write", "fs.stat", "fs.mkdir", "fs.remove":
 		return m.handleFSRPC(method, params)
+	case "fs.tree", "fs.statRead", "fs.mutate":
+		return m.handleWorkspaceFSRPC(method, params)
+	case "fs.listDirs", "fs.pickNativeDirectory", "ide.openVSCodeWeb", "browser.openURL", "browser.configure":
+		return m.handleDesktopBridgeRPC(ctx, method, params)
+	case "git.fileDiff":
+		return m.handleGitFileDiffRPC(ctx, params)
 	case "git.status", "git.diff", "git.changes":
 		return m.handleGitRPC(ctx, method, params)
 	case "proc.exec":
@@ -110,7 +132,7 @@ func (m *Manager) handleFSRPC(method string, params json.RawMessage) (json.RawMe
 	if err := unmarshalOptionalJSON(params, &in); err != nil {
 		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
 	}
-	_, fullPath, rpcErr := m.resolveAuthorizedTarget(in.DirectoryID, in.Path)
+	_, fullPath, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), in.Path)
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
@@ -253,7 +275,7 @@ func (m *Manager) handleGitRPC(ctx context.Context, method string, params json.R
 	if err := unmarshalOptionalJSON(params, &in); err != nil {
 		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
 	}
-	dir, _, rpcErr := m.resolveAuthorizedTarget(in.DirectoryID, "")
+	dir, _, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), "")
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
@@ -370,7 +392,7 @@ func (m *Manager) buildExecSpec(params json.RawMessage) (sandbox.ConnectorComman
 	if err := unmarshalOptionalJSON(params, &in); err != nil {
 		return sandbox.ConnectorCommandSpec{}, "", &RPCError{Code: "invalid_request", Message: err.Error()}
 	}
-	dir, _, rpcErr := m.resolveAuthorizedTarget(in.DirectoryID, in.Cwd)
+	dir, _, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), in.Cwd)
 	if rpcErr != nil {
 		return sandbox.ConnectorCommandSpec{}, "", rpcErr
 	}

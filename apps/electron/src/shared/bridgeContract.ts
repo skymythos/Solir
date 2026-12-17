@@ -75,7 +75,8 @@ export type HostSurfaceEvent =
   | { readonly type: "accentColor"; readonly accentColorHex: string }
   | { readonly type: "menuAction"; readonly action: HostMenuAction }
   | { readonly type: "detachedTabClosed"; readonly tabId: string }
-  | { readonly type: "overlayPromptSubmit"; readonly prompt: string };
+  | { readonly type: "overlayPromptSubmit"; readonly prompt: string }
+  | { readonly type: "connectorDeepLink"; readonly url: string };
 
 export interface NativeContextMenuItem {
   readonly id: string;

@@ -12,6 +12,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
+	dingtalkplugin "github.com/SkyMythos-ai/skybot/internal/plugins/dingtalk"
 	feishularkplugin "github.com/SkyMythos-ai/skybot/internal/plugins/feishulark"
 	ghplugin "github.com/SkyMythos-ai/skybot/internal/plugins/github"
 	slackplugin "github.com/SkyMythos-ai/skybot/internal/plugins/slack"
@@ -70,6 +71,7 @@ func (g *Gateway) registerBuiltinPluginRuntimes() {
 				_, err := g.handleIMInboundEvent(ctx, ev)
 				return err
 			},
+			OnIMCardAction:      g.handlePluginIMCardAction,
 			OnSessionRouteBound: g.markSessionIMRouteBound,
 			OnStatusChanged:     g.publishPluginsSync,
 		})
@@ -81,10 +83,22 @@ func (g *Gateway) registerBuiltinPluginRuntimes() {
 			_, err := g.handleIMInboundEvent(ctx, ev)
 			return err
 		},
+		OnIMCardAction:      g.handlePluginIMCardAction,
 		OnSessionRouteBound: g.markSessionIMRouteBound,
 		OnStatusChanged:     g.publishPluginsSync,
 	})
 	g.pluginMgr.RegisterRuntime(slackRT)
+	dingTalkRT := dingtalkplugin.NewRuntime(dingtalkplugin.RuntimeConfig{
+		BridgeIndex: g.bridgeIndex,
+		OnInboundEvent: func(ctx context.Context, ev plugins.IMInboundEvent) error {
+			_, err := g.handleIMInboundEvent(ctx, ev)
+			return err
+		},
+		OnIMCardAction:      g.handlePluginIMCardAction,
+		OnSessionRouteBound: g.markSessionIMRouteBound,
+		OnStatusChanged:     g.publishPluginsSync,
+	})
+	g.pluginMgr.RegisterRuntime(dingTalkRT)
 }
 
 func (g *Gateway) markSessionIMRouteBound(sessionID, pluginID string) {

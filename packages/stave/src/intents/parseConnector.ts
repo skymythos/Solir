@@ -69,9 +69,62 @@ function parseRemoteThreadCreate(intent: IntentByKind<"remote.threadCreate">): P
   };
 }
 
+function parseConnectorOpenDeepLink(
+  intent: IntentByKind<"connector.openDeepLink">
+): ParsedIntentResult {
+  const url = parseNonEmptyTrimmed(intent.url);
+  if (!url) return { ok: false };
+  return {
+    ok: true,
+    intent: { kind: "connector.openDeepLink", url },
+  };
+}
+
+function normalizeSelectedMaterialIds(ids: readonly string[]): readonly string[] {
+  return ids.map((id) => id.trim()).filter(Boolean);
+}
+
+function parseConnectorPushMaterials(
+  intent: IntentByKind<"connector.pushMaterials">
+): ParsedIntentResult {
+  const selectedIds = normalizeSelectedMaterialIds(intent.selectedIds);
+  if (selectedIds.length === 0) {
+    return { ok: false, toast: "Select at least one material item" };
+  }
+  return {
+    ok: true,
+    intent: {
+      kind: "connector.pushMaterials",
+      clusterId: parseOptionalNonEmptyTrimmed(intent.clusterId),
+      selectedIds,
+    },
+  };
+}
+
+function parseConnectorExportMaterialsZip(
+  intent: IntentByKind<"connector.exportMaterialsZip">
+): ParsedIntentResult {
+  const selectedIds = normalizeSelectedMaterialIds(intent.selectedIds);
+  if (selectedIds.length === 0) {
+    return { ok: false, toast: "Select at least one material item" };
+  }
+  return {
+    ok: true,
+    intent: {
+      kind: "connector.exportMaterialsZip",
+      clusterId: parseOptionalNonEmptyTrimmed(intent.clusterId),
+      selectedIds,
+      destinationPath: parseOptionalNonEmptyTrimmed(intent.destinationPath),
+    },
+  };
+}
+
 export const CONNECTOR_INTENT_PARSERS = {
   "connector.pair": parseConnectorPair,
   "connector.switchCluster": parseConnectorSwitchCluster,
+  "connector.openDeepLink": parseConnectorOpenDeepLink,
+  "connector.pushMaterials": parseConnectorPushMaterials,
+  "connector.exportMaterialsZip": parseConnectorExportMaterialsZip,
   "remote.projectCreate": parseRemoteProjectCreate,
   "remote.threadCreate": parseRemoteThreadCreate,
 } as const;

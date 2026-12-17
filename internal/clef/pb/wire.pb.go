@@ -147,7 +147,6 @@ const (
 	SyncDeltaOp_SYNC_DELTA_OP_ATTENTION_DISMISSED     SyncDeltaOp = 28
 	SyncDeltaOp_SYNC_DELTA_OP_USAGE_UPDATED           SyncDeltaOp = 29
 	SyncDeltaOp_SYNC_DELTA_OP_PLUGIN_ACTION_RESULT    SyncDeltaOp = 30
-	SyncDeltaOp_SYNC_DELTA_OP_IM_UPDATED              SyncDeltaOp = 31
 	SyncDeltaOp_SYNC_DELTA_OP_UPDATER_STATE           SyncDeltaOp = 32
 	SyncDeltaOp_SYNC_DELTA_OP_RATE_LIMIT_HIT          SyncDeltaOp = 33
 	SyncDeltaOp_SYNC_DELTA_OP_SESSION_REVERTED        SyncDeltaOp = 34
@@ -187,7 +186,6 @@ var (
 		28: "SYNC_DELTA_OP_ATTENTION_DISMISSED",
 		29: "SYNC_DELTA_OP_USAGE_UPDATED",
 		30: "SYNC_DELTA_OP_PLUGIN_ACTION_RESULT",
-		31: "SYNC_DELTA_OP_IM_UPDATED",
 		32: "SYNC_DELTA_OP_UPDATER_STATE",
 		33: "SYNC_DELTA_OP_RATE_LIMIT_HIT",
 		34: "SYNC_DELTA_OP_SESSION_REVERTED",
@@ -224,7 +222,6 @@ var (
 		"SYNC_DELTA_OP_ATTENTION_DISMISSED":     28,
 		"SYNC_DELTA_OP_USAGE_UPDATED":           29,
 		"SYNC_DELTA_OP_PLUGIN_ACTION_RESULT":    30,
-		"SYNC_DELTA_OP_IM_UPDATED":              31,
 		"SYNC_DELTA_OP_UPDATER_STATE":           32,
 		"SYNC_DELTA_OP_RATE_LIMIT_HIT":          33,
 		"SYNC_DELTA_OP_SESSION_REVERTED":        34,
@@ -1029,7 +1026,7 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x14STATUS_CODE_INTERNAL\x10\r\x12\x1b\n" +
 	"\x17STATUS_CODE_UNAVAILABLE\x10\x0e\x12\x19\n" +
 	"\x15STATUS_CODE_DATA_LOSS\x10\x0f\x12\x1f\n" +
-	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xc6\t\n" +
+	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xae\t\n" +
 	"\vSyncDeltaOp\x12\x1d\n" +
 	"\x19SYNC_DELTA_OP_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_TURN_STARTED\x10\x01\x12\x1e\n" +
@@ -1062,11 +1059,10 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	" SYNC_DELTA_OP_REMOTE_SSH_UPDATED\x10\x1b\x12%\n" +
 	"!SYNC_DELTA_OP_ATTENTION_DISMISSED\x10\x1c\x12\x1f\n" +
 	"\x1bSYNC_DELTA_OP_USAGE_UPDATED\x10\x1d\x12&\n" +
-	"\"SYNC_DELTA_OP_PLUGIN_ACTION_RESULT\x10\x1e\x12\x1c\n" +
-	"\x18SYNC_DELTA_OP_IM_UPDATED\x10\x1f\x12\x1f\n" +
+	"\"SYNC_DELTA_OP_PLUGIN_ACTION_RESULT\x10\x1e\x12\x1f\n" +
 	"\x1bSYNC_DELTA_OP_UPDATER_STATE\x10 \x12 \n" +
 	"\x1cSYNC_DELTA_OP_RATE_LIMIT_HIT\x10!\x12\"\n" +
-	"\x1eSYNC_DELTA_OP_SESSION_REVERTED\x10\"B8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x1eSYNC_DELTA_OP_SESSION_REVERTED\x10\"\"\x04\b\x1f\x10\x1fB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_wire_proto_rawDescOnce sync.Once
