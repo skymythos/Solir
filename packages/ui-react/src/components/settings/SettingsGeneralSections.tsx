@@ -41,7 +41,7 @@ const FOLLOW_UP_MODE_BUTTONS: ReadonlyArray<{
 
 function segmentClass(active: boolean): string {
   if (active) {
-    return "bg-card text-foreground font-medium shadow-xs";
+    return "bg-card text-foreground font-medium shadow-xs ring-1 ring-black/[0.04] dark:ring-white/[0.08]";
   }
   return "text-muted-foreground hover:text-foreground";
 }
@@ -69,7 +69,7 @@ function SegmentedSettingRow<T extends string>({
       <fieldset
         aria-label={label}
         className={cn(
-          "inline-grid rounded-xl border-0 bg-foreground/[0.055] p-0.5",
+          "m-0 inline-grid min-w-0 gap-0.5 rounded-full border-0 bg-foreground/[0.055] p-1",
           gridColsClass(options.length)
         )}
       >
@@ -82,7 +82,7 @@ function SegmentedSettingRow<T extends string>({
               aria-pressed={active}
               onClick={() => onSelect(item.id)}
               className={cn(
-                "cursor-pointer rounded-[9px] px-3 py-1.5 text-[12.5px] transition-[background-color,color] duration-150",
+                "cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1 text-[12.5px] leading-5 transition-[background-color,color,box-shadow] duration-150",
                 segmentClass(active)
               )}
             >
