@@ -55,6 +55,10 @@ func startSecurityApprovalHarness(t *testing.T, gw *Gateway, initialScope clefpb
 		DevicePubKeyHex: pubHex,
 		Transport:       "unix-socket",
 	})
+	readyRes := callTestRPC(t, clientConn, "req-harness-ready", clefpb.ClefOp_CLEF_OP_PTY_LIST, nil)
+	if !readyRes.GetOk() {
+		t.Fatalf("security approval harness readiness check failed: %+v", readyRes.GetError())
+	}
 	h := &securityApprovalHarness{
 		conn:    clientConn,
 		stop:    stopPipe,
@@ -80,6 +84,19 @@ func (h *securityApprovalHarness) requestCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.requests)
+}
+
+func (h *securityApprovalHarness) waitApprovalRequest(t *testing.T, timeout time.Duration) *clefpb.ApprovalRequest {
+	t.Helper()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case req := <-h.reqCh:
+		return req
+	case <-timer.C:
+		t.Fatalf("timed out waiting for approval request after %s", timeout)
+		return nil
+	}
 }
 
 func (h *securityApprovalHarness) close() {
@@ -395,7 +412,7 @@ func TestSecurityClosurePTYWriteStdinHardDenyApprovalAndCoordinatorTools(t *test
 	if !errors.Is(denyErr, sandbox.ErrPTYWriteApprovalRequired) || !errors.Is(denyErr, sandbox.ErrPTYWriteDenied) {
 		t.Fatalf("expected ErrPTYWriteApprovalRequired on decline, got %v", denyErr)
 	}
-	apReq := <-harness.reqCh
+	apReq := harness.waitApprovalRequest(t, 5*time.Second)
 	if apReq.GetKind() != clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION ||
 		apReq.GetRiskLevel() != clefpb.RiskLevel_RISK_LEVEL_CRITICAL ||
 		apReq.GetTargetResource() != "pty:pty-sb-p1" ||
