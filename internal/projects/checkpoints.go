@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -90,43 +89,14 @@ func RestoreGitCheckpoint(ctx context.Context, dir, treeSHA string) (int, error)
 }
 
 func seedTempGitIndex(ctx context.Context, repoDir, tmpIndexPath string) error {
-	srcIndex, ok := resolveGitIndexPath(ctx, repoDir)
-	if !ok {
+	if _, err := RunGit(ctx, repoDir, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
 		return nil
 	}
-	info, err := os.Stat(srcIndex)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("stat git index: %w", err)
-	}
-	if info.IsDir() || info.Size() == 0 {
-		return nil
-	}
-	raw, err := os.ReadFile(srcIndex)
-	if err != nil {
-		return fmt.Errorf("read git index: %w", err)
-	}
-	if err := os.WriteFile(tmpIndexPath, raw, 0o600); err != nil {
-		return fmt.Errorf("write temp git index: %w", err)
+	extraEnv := []string{"GIT_INDEX_FILE=" + tmpIndexPath}
+	if out, err := runGitWithEnv(ctx, repoDir, extraEnv, "read-tree", "HEAD"); err != nil {
+		return wrapGitErr("git read-tree HEAD", out, err)
 	}
 	return nil
-}
-
-func resolveGitIndexPath(ctx context.Context, repoDir string) (string, bool) {
-	out, err := RunGit(ctx, repoDir, "rev-parse", "--git-path", "index")
-	if err != nil {
-		return "", false
-	}
-	relOrAbs := strings.TrimSpace(out)
-	if relOrAbs == "" {
-		return "", false
-	}
-	if filepath.IsAbs(relOrAbs) {
-		return filepath.Clean(relOrAbs), true
-	}
-	return filepath.Join(repoDir, relOrAbs), true
 }
 
 func writeCheckpointTree(ctx context.Context, repoDir, tmpIndexPath string) (string, error) {
