@@ -1,0 +1,207 @@
+name: Solir macOS Release
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional version override (defaults to apps/electron/package.json)
+        type: string
+        required: false
+        default: ""
+
+concurrency:
+  group: solir-release-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    name: Build macOS ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+            label: Apple Silicon (arm64)
+          - arch: x86_64
+            runner: macos-26-intel
+            label: Intel (x86_64)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode with macOS 26+ SDK
+        run: |
+          DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
+          SDK_VER="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+          SDK_MAJOR="${SDK_VER%%.*}"
+          if [[ "$DEV_DIR" != */Xcode*.app/* ]] || [[ -z "$SDK_MAJOR" ]] || [[ "$SDK_MAJOR" -lt 26 ]]; then
+            for xcode in /Applications/Xcode*.app; do
+              if [[ ! -d "$xcode/Contents/Developer" ]]; then
+                continue
+              fi
+              CAND_VER="$(DEVELOPER_DIR="$xcode/Contents/Developer" xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+              CAND_MAJOR="${CAND_VER%%.*}"
+              if [[ -n "$CAND_MAJOR" ]] && [[ "$CAND_MAJOR" -ge 26 ]]; then
+                sudo xcode-select -s "$xcode/Contents/Developer"
+                break
+              fi
+            done
+          fi
+          FINAL_DEV_DIR="$(xcode-select -p)"
+          FINAL_VER="$(xcrun --sdk macosx --show-sdk-version)"
+          FINAL_MAJOR="${FINAL_VER%%.*}"
+          if [[ "$FINAL_DEV_DIR" != */Xcode*.app/* ]] || [[ -z "$FINAL_MAJOR" ]] || [[ "$FINAL_MAJOR" -lt 26 ]]; then
+            echo "ERROR: Full Xcode with macOS 26+ SDK required, found $FINAL_DEV_DIR (SDK $FINAL_VER)" >&2
+            exit 1
+          fi
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: true
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve release version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "release" ]] && [[ -n "${RELEASE_TAG:-}" ]]; then
+            RAW_VERSION="${RELEASE_TAG}"
+          elif [[ -n "${INPUT_VERSION:-}" ]]; then
+            RAW_VERSION="${INPUT_VERSION}"
+          else
+            RAW_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' apps/electron/package.json | head -n 1)"
+            RAW_VERSION="${RAW_VERSION:-1.0.0}"
+          fi
+          APP_VERSION="${RAW_VERSION#v}"
+          echo "SOLIR_APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "SOLIR_BUILD_NUMBER=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Import Apple Developer ID certificate
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -n "${APPLE_CERTIFICATE_P12_BASE64:-}" ]] && [[ -n "${APPLE_CERTIFICATE_PASSWORD:-}" ]]; then
+            KEYCHAIN_PATH="$RUNNER_TEMP/solir-signing.keychain-db"
+            P12_PATH="$RUNNER_TEMP/solir-cert.p12"
+            KEYCHAIN_PASS="$(uuidgen)"
+            printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$P12_PATH"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security import "$P12_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            EXISTING_KEYCHAINS=()
+            while IFS= read -r kc; do
+              kc="${kc#"${kc%%[![:space:]]*}"}"
+              kc="${kc#\"}"
+              kc="${kc%\"}"
+              if [[ -n "$kc" ]]; then
+                EXISTING_KEYCHAINS+=("$kc")
+              fi
+            done < <(security list-keychains -d user)
+            security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
+            rm -f "$P12_PATH"
+            echo "SOLIR_HAS_SIGNING_CERT=1" >> "$GITHUB_ENV"
+          else
+            echo "SOLIR_HAS_SIGNING_CERT=0" >> "$GITHUB_ENV"
+          fi
+
+      - name: Package macOS DMG
+        env:
+          SOLIR_ARCH: ${{ matrix.arch }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [[ "${SOLIR_HAS_SIGNING_CERT:-0}" == "1" ]] && [[ -n "${APPLE_ID:-}" ]] && [[ -n "${APPLE_TEAM_ID:-}" ]] && [[ -n "${APPLE_APP_PASSWORD:-}" ]]; then
+            bash scripts/package-solir-dmg.sh --arch "${{ matrix.arch }}" --notarize
+          else
+            bash scripts/package-solir-dmg.sh --arch "${{ matrix.arch }}"
+          fi
+
+      - name: Verify DMG checksum and bundled architectures
+        run: |
+          DMG_FILE="Solir-${SOLIR_APP_VERSION}-${{ matrix.arch }}.dmg"
+          SHA_FILE="${DMG_FILE}.sha256"
+          test -f "dist/${DMG_FILE}"
+          test -f "dist/${SHA_FILE}"
+          (cd dist && shasum -a 256 -c "${SHA_FILE}")
+          lipo -info "dist/Solir-Electron.app/Contents/MacOS/Electron"
+          lipo -info "dist/Solir-Electron.app/Contents/Resources/bin/solird"
+          lipo -info "dist/Solir-Electron.app/Contents/Resources/bin/solir-speech"
+          lipo -info "dist/Solir-Electron.app/Contents/Resources/app/dist/native/solir_macos_chrome.node"
+
+      - name: Clean up temporary signing keychain
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/solir-cert.p12"
+          if [[ -f "$RUNNER_TEMP/solir-signing.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/solir-signing.keychain-db" || true
+          fi
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: solir-macos-${{ matrix.arch }}
+          path: |
+            dist/Solir-*-${{ matrix.arch }}.dmg
+            dist/Solir-*-${{ matrix.arch }}.dmg.sha256
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Release Assets
+    needs: build-macos
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: solir-macos-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Build and verify combined SHA256SUMS.txt
+        run: |
+          cd release-assets
+          LC_ALL=C ls -1 *.dmg.sha256 | sort | xargs cat > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            release-assets/*.dmg \
+            release-assets/*.dmg.sha256 \
+            release-assets/SHA256SUMS.txt \
+            --clobber

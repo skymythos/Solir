@@ -9,11 +9,31 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
+normalize_arch() {
+  case "$1" in
+    arm64|aarch64) printf 'arm64' ;;
+    x86_64|amd64|x64) printf 'x86_64' ;;
+    *)
+      echo "[solir-dmg] ERROR: Unsupported architecture: $1" >&2
+      exit 1
+      ;;
+  esac
+}
+
 SIGN_IDENTITY="${SOLIR_CODESIGN_IDENTITY:-}"
 DO_NOTARIZE=0
+ARCH_INPUT=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --arch)
+      if [[ -z "${2:-}" ]]; then
+        echo "[solir-dmg] ERROR: --arch requires a value (arm64 or x86_64)" >&2
+        exit 1
+      fi
+      ARCH_INPUT="$2"
+      shift 2
+      ;;
     --sign)
       SIGN_IDENTITY="${2:-}"
       shift 2
@@ -54,14 +74,18 @@ if [[ "$DO_NOTARIZE" == "1" ]] && [[ "$SIGN_IDENTITY" != Developer\ ID\ Applicat
   exit 1
 fi
 
-APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT_DIR/apps/electron/package.json" | head -n 1)"
-APP_VERSION="${APP_VERSION:-1.0.0}"
-ARCH="$(uname -m)"
+if [[ -n "${SOLIR_APP_VERSION:-}" ]]; then
+  APP_VERSION="${SOLIR_APP_VERSION#v}"
+else
+  APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT_DIR/apps/electron/package.json" | head -n 1)"
+  APP_VERSION="${APP_VERSION:-1.0.0}"
+fi
+ARCH="$(normalize_arch "${ARCH_INPUT:-${SOLIR_ARCH:-$(uname -m)}}")"
 DMG_PATH="$ROOT_DIR/dist/Solir-${APP_VERSION}-${ARCH}.dmg"
 SHA_PATH="${DMG_PATH}.sha256"
 
-echo "[solir-dmg] Building and signing Solir-Electron.app (identity: $SIGN_IDENTITY)..."
-SOLIR_CODESIGN_IDENTITY="$SIGN_IDENTITY" bash "$ROOT_DIR/scripts/build-solir-electron-app.sh"
+echo "[solir-dmg] Building and signing Solir-Electron.app ($ARCH, identity: $SIGN_IDENTITY)..."
+SOLIR_ARCH="$ARCH" SOLIR_APP_VERSION="$APP_VERSION" SOLIR_CODESIGN_IDENTITY="$SIGN_IDENTITY" bash "$ROOT_DIR/scripts/build-solir-electron-app.sh"
 
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/solir-dmg-stage.XXXXXX")"
 cleanup_stage() {
