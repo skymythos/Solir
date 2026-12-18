@@ -455,6 +455,41 @@ describe("Wave 2C UI components", () => {
     graph.dispose();
   });
 
+  it("never renders Revert action on assistant reply blocks even with checkpoint metadata", async () => {
+    const { graph } = makeWave2cUiGraph({
+      seedBlocks: {
+        "sess-1": [
+          {
+            id: "blk-assistant",
+            sessionId: "sess-1",
+            role: "assistant",
+            kind: "text",
+            content: "Assistant response with checkpoint metadata",
+            createdAt: "2026-12-14T10:03:00Z",
+            meta: {
+              checkpointId: "cp-git-1",
+              eventSeq: 3,
+              hasGitCheckpoint: true,
+            },
+          },
+        ],
+      },
+    });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+
+    const assistantView = render(
+      <StaveProvider graph={graph}>
+        <StreamBlockRow blockId="blk-assistant" />
+      </StaveProvider>
+    );
+    expect(assistantView.queryByTestId("solir-assistant-revert-btn")).toBeNull();
+    expect(assistantView.queryByTestId("solir-user-revert-btn")).toBeNull();
+    expect(assistantView.queryByRole("button", { name: /revert/i })).toBeNull();
+    assistantView.unmount();
+
+    graph.dispose();
+  });
+
   it("opens SubagentInspectorDrawer with telemetry, tool trace, child block preview, and jumps to child thread", async () => {
     const { graph, emitSyncDelta, sentRequests } = makeWave2cUiGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });

@@ -1,14 +1,6 @@
 import { useState } from "react";
 import type { StreamBlock, TurnForkWorktreeMode } from "@solir/protocol";
-import {
-  Check,
-  Copy,
-  GitFork,
-  MessageSquarePlus,
-  Quote,
-  RotateCcw,
-  ShieldAlert,
-} from "lucide-react";
+import { Check, Copy, GitFork, MessageSquarePlus, Quote, ShieldAlert } from "lucide-react";
 import type { MessageKey } from "../i18n";
 import { useSlice } from "../primitives/StaveContext";
 import { MarkdownContent } from "./MarkdownContent";
@@ -144,7 +136,6 @@ export function AssistantMessageBlock(p: {
   onQuote: () => void;
   onOpenSideChat: () => void;
   onFork: (mode: TurnForkWorktreeMode) => void;
-  onRevert?: () => void;
 }) {
   const modelLabel = p.block.meta?.model ?? p.block.cli ?? "Solir";
   const isStreaming = Boolean(p.block.streaming);
@@ -183,17 +174,6 @@ export function AssistantMessageBlock(p: {
             <span>{p.t("stream.sideChatFollowup")}</span>
           </button>
           <ForkActionMenu t={p.t} onFork={p.onFork} />
-          {p.onRevert && (
-            <button
-              type="button"
-              data-testid="solir-assistant-revert-btn"
-              onClick={p.onRevert}
-              className={ACTION_BTN}
-            >
-              <RotateCcw className="size-3" />
-              <span>{p.t("stream.revertCheckpoint")}</span>
-            </button>
-          )}
         </div>
       )}
     </article>
