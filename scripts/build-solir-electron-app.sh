@@ -4,9 +4,33 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT_DIR/apps/electron/package.json" | head -n 1)"
-APP_VERSION="${APP_VERSION:-1.0.0}"
-BUILD_NUMBER="${SOLIR_BUILD_NUMBER:-$APP_VERSION}"
+normalize_arch() {
+  case "$1" in
+    arm64|aarch64) printf 'arm64' ;;
+    x86_64|amd64|x64) printf 'x86_64' ;;
+    *)
+      echo "[solir-electron] ERROR: Unsupported architecture: $1" >&2
+      exit 1
+      ;;
+  esac
+}
+
+TARGET_ARCH="$(normalize_arch "${SOLIR_ARCH:-$(uname -m)}")"
+if [[ "$TARGET_ARCH" == "arm64" ]]; then
+  GO_ARCH="arm64"
+  ELECTRON_ARCH="arm64"
+else
+  GO_ARCH="amd64"
+  ELECTRON_ARCH="x64"
+fi
+
+if [[ -n "${SOLIR_APP_VERSION:-}" ]]; then
+  APP_VERSION="${SOLIR_APP_VERSION#v}"
+else
+  APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT_DIR/apps/electron/package.json" | head -n 1)"
+  APP_VERSION="${APP_VERSION:-1.0.0}"
+fi
+BUILD_NUMBER="${SOLIR_BUILD_NUMBER:-${APP_VERSION%%-*}}"
 SIGN_IDENTITY="${SOLIR_CODESIGN_IDENTITY:--}"
 MAIN_ENTITLEMENTS="$ROOT_DIR/apps/electron/entitlements.mac.plist"
 SPEECH_ENTITLEMENTS="$ROOT_DIR/apps/electron/entitlements.speech.plist"
@@ -14,12 +38,12 @@ SPEECH_ENTITLEMENTS="$ROOT_DIR/apps/electron/entitlements.speech.plist"
 echo "[solir-electron] Building @solir/canvas production bundle..."
 pnpm --filter @solir/canvas build:embed
 
-echo "[solir-electron] Building @solir/electron main, preload, and native helpers..."
-pnpm --filter @solir/electron build
+echo "[solir-electron] Building @solir/electron main, preload, and native helpers ($TARGET_ARCH)..."
+SOLIR_ARCH="$TARGET_ARCH" pnpm --filter @solir/electron build
 
-echo "[solir-electron] Building stripped arm64 solird daemon..."
+echo "[solir-electron] Building stripped $TARGET_ARCH solird daemon..."
 mkdir -p bin
-GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/solird ./cmd/solird
+GOOS=darwin GOARCH="$GO_ARCH" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/solird ./cmd/solird
 
 ensure_electron_binary() {
   local pkg_dir=""
@@ -53,7 +77,7 @@ ensure_electron_binary() {
   local cached_zip=""
   local zip_cand
   if [[ -n "$ver" ]]; then
-    for zip_cand in "$HOME"/Library/Caches/electron/*/electron-v"$ver"-darwin-arm64.zip; do
+    for zip_cand in "$HOME"/Library/Caches/electron/*/electron-v"$ver"-darwin-"${ELECTRON_ARCH}".zip; do
       if [[ -f "$zip_cand" ]]; then
         cached_zip="$zip_cand"
         break
@@ -61,20 +85,24 @@ ensure_electron_binary() {
     done
   fi
   if [[ -z "$cached_zip" ]]; then
-    for zip_cand in "$HOME"/Library/Caches/electron/*/electron-*-darwin-arm64.zip; do
+    for zip_cand in "$HOME"/Library/Caches/electron/*/electron-*-darwin-"${ELECTRON_ARCH}".zip; do
       if [[ -f "$zip_cand" ]]; then
         cached_zip="$zip_cand"
         break
       fi
     done
   fi
-  if [[ -z "$cached_zip" ]]; then
+  if [[ -n "$cached_zip" ]]; then
+    echo "[solir-electron] Unpacking cached Electron binary via /usr/bin/unzip from $cached_zip..."
+    mkdir -p "$pkg_dir/dist"
+    /usr/bin/unzip -q -o "$cached_zip" -d "$pkg_dir/dist"
+    printf 'Electron.app/Contents/MacOS/Electron' > "$pkg_dir/path.txt"
     return 0
   fi
-  echo "[solir-electron] Unpacking cached Electron binary via /usr/bin/unzip from $cached_zip..."
-  mkdir -p "$pkg_dir/dist"
-  /usr/bin/unzip -q -o "$cached_zip" -d "$pkg_dir/dist"
-  printf 'Electron.app/Contents/MacOS/Electron' > "$pkg_dir/path.txt"
+  if [[ -f "$pkg_dir/install.js" ]] && command -v node >/dev/null 2>&1; then
+    echo "[solir-electron] Installing Electron binary for darwin-$ELECTRON_ARCH via install.js..."
+    npm_config_platform=darwin npm_config_arch="$ELECTRON_ARCH" node "$pkg_dir/install.js"
+  fi
 }
 
 set_plist_string() {
@@ -217,7 +245,24 @@ prune_lproj_dir "$APP_DIR/Contents/Resources"
 prune_lproj_dir "$APP_DIR/Contents/Frameworks/Electron Framework.framework/Versions/A/Resources"
 prune_lproj_dir "$APP_DIR/Contents/Frameworks/Electron Framework.framework/Resources"
 
+verify_binary_arch() {
+  local target="$1"
+  local archs
+  archs="$(lipo -archs "$target")"
+  case " $archs " in
+    *" $TARGET_ARCH "*) ;;
+    *)
+      echo "[solir-electron] ERROR: Expected $TARGET_ARCH in $target, got: $archs" >&2
+      exit 1
+      ;;
+  esac
+}
+
 if [[ "$(uname -s)" == "Darwin" ]]; then
+  verify_binary_arch "$APP_DIR/Contents/MacOS/Electron"
+  verify_binary_arch "$APP_DIR/Contents/Resources/bin/solird"
+  verify_binary_arch "$APP_DIR/Contents/Resources/bin/solir-speech"
+  verify_binary_arch "$APP_DIR/Contents/Resources/app/dist/native/solir_macos_chrome.node"
   sign_app_bundle "$APP_DIR"
 fi
 

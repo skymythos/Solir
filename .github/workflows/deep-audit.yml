@@ -2,23 +2,50 @@ name: Solir Deep Audit
 
 on:
   schedule:
-    # Daily 03:00 CST (19:00 UTC)
     - cron: "0 19 * * *"
   workflow_dispatch:
 
 jobs:
   deep-audit:
     name: Deep Verification (NilAway, Formal TLA+/Lean 4, Fuzz, Deadcode)
-    runs-on: macos-15
-    timeout-minutes: 30
+    runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Select Xcode with macOS 26+ SDK
+        run: |
+          DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
+          SDK_VER="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+          SDK_MAJOR="${SDK_VER%%.*}"
+          if [[ "$DEV_DIR" != */Xcode*.app/* ]] || [[ -z "$SDK_MAJOR" ]] || [[ "$SDK_MAJOR" -lt 26 ]]; then
+            for xcode in /Applications/Xcode*.app; do
+              if [[ ! -d "$xcode/Contents/Developer" ]]; then
+                continue
+              fi
+              CAND_VER="$(DEVELOPER_DIR="$xcode/Contents/Developer" xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+              CAND_MAJOR="${CAND_VER%%.*}"
+              if [[ -n "$CAND_MAJOR" ]] && [[ "$CAND_MAJOR" -ge 26 ]]; then
+                sudo xcode-select -s "$xcode/Contents/Developer"
+                break
+              fi
+            done
+          fi
+          FINAL_DEV_DIR="$(xcode-select -p)"
+          FINAL_VER="$(xcrun --sdk macosx --show-sdk-version)"
+          FINAL_MAJOR="${FINAL_VER%%.*}"
+          if [[ "$FINAL_DEV_DIR" != */Xcode*.app/* ]] || [[ -z "$FINAL_MAJOR" ]] || [[ "$FINAL_MAJOR" -lt 26 ]]; then
+            echo "ERROR: Full Xcode with macOS 26+ SDK required, found $FINAL_DEV_DIR (SDK $FINAL_VER)" >&2
+            exit 1
+          fi
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: stable
           cache: true
 
       - name: Set up pnpm
@@ -34,6 +61,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+
+      - name: Install Rust cache
+        uses: Swatinem/rust-cache@v2
 
       - name: Install Buf CLI
         uses: bufbuild/buf-action@v1
@@ -51,6 +81,14 @@ jobs:
           curl -fsSL -o "$HOME/.local/share/tla/tla2tools.jar" \
             https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
           echo "TLA2TOOLS_JAR=$HOME/.local/share/tla/tla2tools.jar" >> "$GITHUB_ENV"
+          java -version
+
+      - name: Install Lean 4
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "LEAN_BIN=$HOME/.elan/bin/lean" >> "$GITHUB_ENV"
+          "$HOME/.elan/bin/lean" --version
 
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile
