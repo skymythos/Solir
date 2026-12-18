@@ -5,6 +5,7 @@ package sandbox
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -473,5 +474,81 @@ func TestDarwinSeatbeltIsolatesClaudeCodeTmpDir(t *testing.T) {
 	defer p2.Cleanup()
 	if out2, err := p2.Cmd.CombinedOutput(); err == nil {
 		t.Fatalf("expected host /tmp write to remain denied by Seatbelt, got out=%q", string(out2))
+	}
+}
+
+func findRunnableXcodeDeveloperDir(t *testing.T) string {
+	t.Helper()
+	matches, err := filepath.Glob("/Applications/Xcode*.app/Contents/Developer")
+	if err != nil || len(matches) == 0 {
+		return ""
+	}
+	ordered := make([]string, 0, len(matches))
+	for _, m := range matches {
+		if m != "/Applications/Xcode.app/Contents/Developer" {
+			ordered = append(ordered, m)
+		}
+	}
+	for _, m := range matches {
+		if m == "/Applications/Xcode.app/Contents/Developer" {
+			ordered = append(ordered, m)
+		}
+	}
+	for _, candidate := range ordered {
+		cmd := exec.Command("/usr/bin/git", "--version")
+		cmd.Env = append(os.Environ(), "DEVELOPER_DIR="+candidate)
+		if cmd.Run() == nil {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func TestDarwinSeatbeltAllowsVersionedXcodeBundles(t *testing.T) {
+	layout, err := NewLayout(filepath.Join(t.TempDir(), "sandbox-root"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := renderSeatbeltProfile(
+		ExecSpec{SessionID: "sess-xcode-regex", ProfileID: "default", Layout: layout},
+		t.TempDir(),
+		t.TempDir(),
+	)
+	expectedRule := `(regex #"^/Applications/Xcode[^/]*\.app/Contents(/|$)")`
+	if !strings.Contains(profile, expectedRule) {
+		t.Fatalf("expected versioned Xcode regex rule %q in profile:\n%s", expectedRule, profile)
+	}
+
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
+		t.Skip("sandbox-exec unavailable")
+	}
+	devDir := findRunnableXcodeDeveloperDir(t)
+	if devDir == "" {
+		return
+	}
+
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	drv := NewDefaultDriver()
+	spec := ExecSpec{
+		SessionID: "sess-xcode-versioned-git",
+		ProfileID: "default",
+		WorkDir:   workspace,
+		Binary:    "/usr/bin/git",
+		Args:      []string{"--version"},
+		Env:       map[string]string{"DEVELOPER_DIR": devDir},
+		Layout:    layout,
+		UserHome:  t.TempDir(),
+	}
+	prepared, err := drv.Prepare(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Prepare git with DEVELOPER_DIR=%s: %v", devDir, err)
+	}
+	defer prepared.Cleanup()
+	out, err := prepared.Cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "git version") {
+		t.Fatalf("expected git --version to succeed with DEVELOPER_DIR=%s under Seatbelt, err=%v out=%q", devDir, err, string(out))
 	}
 }
