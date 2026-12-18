@@ -40,6 +40,12 @@ function resolveForkUpToSeq(state: StaveState, block: StreamBlock): number {
   return idx + 1;
 }
 
+function hasUserRevertTarget(block: StreamBlock): boolean {
+  if (block.role !== "user" || block.kind !== "text") return false;
+  if (block.meta?.checkpointId) return true;
+  return Boolean(block.meta?.eventSeq && block.meta.eventSeq > 0);
+}
+
 type BlockRenderArgs = {
   block: StreamBlock;
   detailMode: ConversationDetailMode;
@@ -142,7 +148,6 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
         onQuote={onQuote}
         onOpenSideChat={onOpenSideChat}
         onFork={onFork}
-        onRevert={onRevert}
       />
     );
   },
@@ -187,9 +192,7 @@ export function StreamBlockRow({
   const detailMode = explicitDetailMode ?? storeDetailMode;
   const render = BLOCK_RENDERERS[block.kind];
   const sourceLabel = resolveBlockSourceLabel(block, t);
-  const hasRevertTarget = Boolean(
-    block.meta?.checkpointId || (block.meta?.eventSeq && block.meta.eventSeq > 0)
-  );
+  const hasRevertTarget = hasUserRevertTarget(block);
   let onRevert: (() => void) | undefined;
   if (hasRevertTarget) {
     onRevert = () => setRevertOpen(true);
