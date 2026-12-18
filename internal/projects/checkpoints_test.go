@@ -184,3 +184,42 @@ func TestRestoreGitCheckpointRejectsInvalidSHAAndSupportsWorktrees(t *testing.T)
 		t.Fatalf("expected wt.txt restored to before, got %q err=%v", string(got), err)
 	}
 }
+
+func TestCreateGitCheckpointCapturesSameSizeRacyEdit(t *testing.T) {
+	ctx := context.Background()
+	dir := initGitOpsTestRepo(t)
+	appPath := filepath.Join(dir, "app.go")
+	if err := os.WriteFile(appPath, []byte("v0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := RunGit(ctx, dir, "add", "app.go"); err != nil {
+		t.Fatalf("git add: %v (%s)", err, out)
+	}
+	if out, err := RunGit(ctx, dir, "commit", "-m", "seed"); err != nil {
+		t.Fatalf("git commit: %v (%s)", err, out)
+	}
+	idxInfo, err := os.Stat(filepath.Join(dir, ".git", "index"))
+	if err != nil {
+		t.Fatalf("stat .git/index: %v", err)
+	}
+	if err := os.WriteFile(appPath, []byte("v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(appPath, idxInfo.ModTime(), idxInfo.ModTime()); err != nil {
+		t.Fatalf("chtimes app.go: %v", err)
+	}
+	treeSHA, _, ok, err := CreateGitCheckpoint(ctx, dir, "sess-racy", "run-1")
+	if err != nil || !ok {
+		t.Fatalf("CreateGitCheckpoint: ok=%v err=%v", ok, err)
+	}
+	if err := os.WriteFile(appPath, []byte("v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreGitCheckpoint(ctx, dir, treeSHA); err != nil {
+		t.Fatalf("RestoreGitCheckpoint: %v", err)
+	}
+	got, err := os.ReadFile(appPath)
+	if err != nil || string(got) != "v1\n" {
+		t.Fatalf("expected app.go restored to v1, got %q err=%v", string(got), err)
+	}
+}
