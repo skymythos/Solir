@@ -201,8 +201,10 @@ jobs:
       - name: Upload assets to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release upload "${{ github.event.release.tag_name }}" \
+            --repo "${{ github.repository }}" \
             release-assets/*.dmg \
             release-assets/*.dmg.sha256 \
             release-assets/SHA256SUMS.txt \
