@@ -1,0 +1,43 @@
+name: Notify SkyMythos of a Solir release
+
+on:
+  workflow_call:
+    inputs:
+      solir_release_id:
+        type: string
+        required: true
+    secrets:
+      WEBSITE_DISPATCH_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      solir_release_id:
+        description: Existing Solir release ID to replay without rebuilding or uploading assets
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'skymythos/Solir' &&
+      (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Dispatch website deployment
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+          SOLIR_RELEASE_ID: ${{ inputs.solir_release_id }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Set WEBSITE_DISPATCH_TOKEN with Actions write access to skymythos/SkyMythos-ai.github.io."
+            exit 1
+          fi
+          if [[ ! "$SOLIR_RELEASE_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Expected a numeric Solir release ID."
+            exit 1
+          fi
+          gh workflow run deploy.yml --repo skymythos/SkyMythos-ai.github.io \
+            --ref main --raw-field "solir_release_id=$SOLIR_RELEASE_ID"

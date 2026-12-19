@@ -209,3 +209,14 @@ jobs:
             release-assets/*.dmg.sha256 \
             release-assets/SHA256SUMS.txt \
             --clobber
+
+  notify-website:
+    name: Refresh Solir downloads on SkyMythos
+    needs: publish-release
+    if: github.repository == 'skymythos/Solir' && github.event_name == 'release'
+    permissions: {}
+    uses: ./.github/workflows/notify-website.yml
+    with:
+      solir_release_id: ${{ format('{0}', github.event.release.id) }}
+    secrets:
+      WEBSITE_DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
