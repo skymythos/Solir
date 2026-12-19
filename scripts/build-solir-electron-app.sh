@@ -62,10 +62,16 @@ ensure_electron_binary() {
     return 0
   fi
   if [[ -d "$pkg_dir/dist/Electron.app" ]]; then
-    if [[ ! -f "$pkg_dir/path.txt" ]]; then
-      printf 'Electron.app/Contents/MacOS/Electron' > "$pkg_dir/path.txt"
+    local mantle_current="$pkg_dir/dist/Electron.app/Contents/Frameworks/Mantle.framework/Versions/Current"
+    if [[ "$(uname -s)" == "Darwin" ]] && [[ ! -L "$mantle_current" ]]; then
+      echo "[solir-electron] Detected flattened macOS framework symlinks in Electron.app; forcing clean reinstall..."
+      rm -rf "$pkg_dir/dist" "$pkg_dir/path.txt"
+    else
+      if [[ ! -f "$pkg_dir/path.txt" ]]; then
+        printf 'Electron.app/Contents/MacOS/Electron' > "$pkg_dir/path.txt"
+      fi
+      return 0
     fi
-    return 0
   fi
   if [[ "$(uname -s)" != "Darwin" ]] || [[ ! -x /usr/bin/unzip ]]; then
     return 0

@@ -82,6 +82,8 @@ jobs:
           cache: pnpm
 
       - name: Install Node dependencies
+        env:
+          npm_config_side_effects_cache: "false"
         run: pnpm install --frozen-lockfile
 
       - name: Resolve release version
