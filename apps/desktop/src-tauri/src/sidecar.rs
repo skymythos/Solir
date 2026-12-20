@@ -25,13 +25,19 @@ pub struct SolirdSidecar {
 }
 
 fn resolve_solir_home() -> PathBuf {
-    if let Ok(explicit) = std::env::var("SOLIR_HOME") {
-        let trimmed = explicit.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
+    for key in ["SOLIR_HOME", "SKYBOT_HOME"] {
+        if let Ok(explicit) = std::env::var(key) {
+            let trimmed = explicit.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
         }
     }
     if let Ok(home) = std::env::var("HOME") {
+        let legacy = PathBuf::from(&home).join(".skybot");
+        if legacy.exists() {
+            return legacy;
+        }
         return PathBuf::from(home).join(".solir");
     }
     std::env::temp_dir().join("solir")
