@@ -11,9 +11,9 @@ export interface BrowserSlotBridge {
   toggleDevTools?(tabId: string): Promise<unknown> | void;
 }
 
-interface ElectronWindowWithBrowser {
+interface DesktopWindowWithBrowser {
   readonly solirHost?: unknown;
-  readonly solirElectronBridge?: {
+  readonly solirDesktopBridge?: {
     readonly host?: unknown;
     readonly browser?: BrowserSlotBridge;
   };
@@ -82,10 +82,10 @@ function isRecord(raw: unknown): raw is Record<string, unknown> {
 
 export function resolveWindowElectronBrowserBridge(): BrowserSlotBridge | null {
   if (typeof window === "undefined") return null;
-  const win = window as unknown as ElectronWindowWithBrowser;
-  if (win.solirHost !== "electron") return null;
-  const bridge = win.solirElectronBridge;
-  if (!bridge || bridge.host !== "electron" || !bridge.browser) return null;
+  const win = window as unknown as DesktopWindowWithBrowser;
+  if (win.solirHost !== "tauri-2") return null;
+  const bridge = win.solirDesktopBridge;
+  if (!bridge || bridge.host !== "tauri-2" || !bridge.browser) return null;
   if (typeof bridge.browser.invoke !== "function") return null;
   return bridge.browser;
 }

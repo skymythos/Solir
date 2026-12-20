@@ -268,13 +268,13 @@ func formatClaudeHunk(oldStr, newStr string, scrub func(string) string) (string,
 	var b strings.Builder
 	var added, deleted int32
 	if cleanOld != "" {
-		for _, line := range strings.Split(cleanOld, "\n") {
+		for line := range strings.SplitSeq(cleanOld, "\n") {
 			b.WriteString("-" + line + "\n")
 			deleted++
 		}
 	}
 	if cleanNew != "" {
-		for _, line := range strings.Split(cleanNew, "\n") {
+		for line := range strings.SplitSeq(cleanNew, "\n") {
 			b.WriteString("+" + line + "\n")
 			added++
 		}

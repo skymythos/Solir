@@ -1,7 +1,3 @@
-//! Managed `solird` Clef sidecar lifecycle for Tauri 2 Desktop Client (INV-03).
-//! Launches `solird --socket <path> --handshake-stdin` over a 0600 Unix domain socket (zero TCP ports)
-//! with ExitWithParent stdin lifecycle and raw Clef binary frame relay.
-
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -13,34 +9,127 @@ use std::time::{Duration, Instant};
 use ed25519_dalek::{Signer, SigningKey};
 use rand::rngs::OsRng;
 use serde::Serialize;
+use terminal_host::PtyHandoverChannel;
 
 pub struct SolirdSidecar {
     pub socket_path: String,
     pub boot_secret: String,
     pub device_public_key_hex: String,
+    pub resident: bool,
     signing_key: SigningKey,
     stdin_guard: Mutex<Option<ChildStdin>>,
     child: Mutex<Option<Child>>,
+    pty_channels: Mutex<HashMap<String, PtyHandoverChannel>>,
     #[cfg(unix)]
     sock_writer: Mutex<Option<std::os::unix::net::UnixStream>>,
 }
 
+fn resolve_solir_home() -> PathBuf {
+    if let Ok(explicit) = std::env::var("SOLIR_HOME") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        return PathBuf::from(home).join(".solir");
+    }
+    std::env::temp_dir().join("solir")
+}
+
+fn load_or_create_host_signing_key() -> SigningKey {
+    let key_path = resolve_solir_home().join("meta").join("host_device_key");
+    if let Ok(raw) = std::fs::read_to_string(&key_path) {
+        if let Ok(bytes) = hex::decode(raw.trim()) {
+            if let Ok(arr) = <[u8; 32]>::try_from(bytes.as_slice()) {
+                return SigningKey::from_bytes(&arr);
+            }
+        }
+    }
+    let mut rng = OsRng;
+    let key = SigningKey::generate(&mut rng);
+    if let Some(parent) = key_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&key_path, format!("{}\n", hex::encode(key.to_bytes())));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+    }
+    key
+}
+
+fn try_attach_resident_socket() -> Option<(String, String)> {
+    #[cfg(unix)]
+    {
+        if std::env::var("SOLIR_DISABLE_RESIDENT").as_deref() == Ok("1") {
+            return None;
+        }
+        let run_dir = resolve_solir_home().join("run");
+        let sock = run_dir.join("solird.sock");
+        let token_path = run_dir.join("solird.token");
+        if !sock.exists() || !token_path.exists() {
+            return None;
+        }
+        let token = std::fs::read_to_string(&token_path).ok()?.trim().to_string();
+        if token.is_empty() {
+            return None;
+        }
+        std::os::unix::net::UnixStream::connect(&sock).ok()?;
+        Some((sock.to_string_lossy().into_owned(), token))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
 impl SolirdSidecar {
     pub fn start(initial_secrets: &HashMap<String, String>) -> Result<Self, String> {
-        let mut rng = OsRng;
-        let signing_key = SigningKey::generate(&mut rng);
+        let signing_key = load_or_create_host_signing_key();
         let device_public_key_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        if let Some((sock, token)) = try_attach_resident_socket() {
+            return Ok(Self {
+                socket_path: sock,
+                boot_secret: token,
+                device_public_key_hex,
+                resident: true,
+                signing_key,
+                stdin_guard: Mutex::new(None),
+                child: Mutex::new(None),
+                pty_channels: Mutex::new(HashMap::new()),
+                #[cfg(unix)]
+                sock_writer: Mutex::new(None),
+            });
+        }
+        let mut rng = OsRng;
         let mut secret_bytes = [0u8; 32];
         rand::RngCore::fill_bytes(&mut rng, &mut secret_bytes);
         let boot_secret = hex::encode(secret_bytes);
 
-        let socket_path = std::env::temp_dir()
-            .join(format!("solir-tauri-{}.sock", std::process::id()))
-            .to_string_lossy()
-            .into_owned();
+        let disable_resident = std::env::var("SOLIR_DISABLE_RESIDENT").as_deref() == Ok("1");
+        let run_dir = resolve_solir_home().join("run");
+        let resident_sock = run_dir.join("solird.sock");
+        let resident_sock_str = resident_sock.to_string_lossy().into_owned();
+        let (socket_path, use_resident) = if !disable_resident && resident_sock_str.len() <= 96 {
+            let _ = std::fs::create_dir_all(&run_dir);
+            let _ = std::fs::remove_file(&resident_sock);
+            (resident_sock_str, true)
+        } else {
+            let fallback = std::env::temp_dir()
+                .join(format!("solir-tauri-{}.sock", std::process::id()))
+                .to_string_lossy()
+                .into_owned();
+            (fallback, false)
+        };
 
         let bin = resolve_solird_binary()?;
-        let mut child = Command::new(&bin)
+        let mut cmd = Command::new(&bin);
+        if use_resident {
+            cmd.arg("--resident");
+        }
+        let mut child = cmd
             .args(["--socket", &socket_path, "--handshake-stdin"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -70,12 +159,50 @@ impl SolirdSidecar {
             socket_path,
             boot_secret,
             device_public_key_hex,
+            resident: use_resident,
             signing_key,
             stdin_guard: Mutex::new(Some(stdin)),
             child: Mutex::new(Some(child)),
+            pty_channels: Mutex::new(HashMap::new()),
             #[cfg(unix)]
             sock_writer: Mutex::new(None),
         })
+    }
+
+    pub fn sync_p2p_status(
+        &self,
+        node_id: &str,
+        mode: &str,
+        byo_relay_url: &str,
+    ) -> Result<(), String> {
+        let mut guard = self
+            .stdin_guard
+            .lock()
+            .map_err(|_| "solird stdin lock poisoned".to_string())?;
+        let Some(stdin) = guard.as_mut() else {
+            return Ok(());
+        };
+        let line = serde_json::json!({
+            "op": "p2p.status",
+            "nodeId": node_id,
+            "mode": mode,
+            "byoRelayUrl": byo_relay_url,
+        });
+        stdin
+            .write_all(format!("{line}\n").as_bytes())
+            .map_err(|e| format!("write solird p2p.status: {e}"))?;
+        stdin
+            .flush()
+            .map_err(|e| format!("flush solird p2p.status: {e}"))
+    }
+
+    pub fn record_pty_chunk(&self, pty_id: &str, bytes: &[u8]) {
+        if let Ok(mut guard) = self.pty_channels.lock() {
+            let entry = guard
+                .entry(pty_id.to_string())
+                .or_insert_with(|| PtyHandoverChannel::new(pty_id, 1));
+            entry.push_pty_output(bytes.to_vec());
+        }
     }
 
     /// Streams live Keychain secret updates to `solird` strictly over the OS-private stdin pipe.
@@ -209,11 +336,15 @@ impl SolirdSidecar {
         }
         if let Ok(mut guard) = self.child.lock() {
             if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+                if !self.resident {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
             }
         }
-        let _ = std::fs::remove_file(&self.socket_path);
+        if !self.resident {
+            let _ = std::fs::remove_file(&self.socket_path);
+        }
     }
 }
 

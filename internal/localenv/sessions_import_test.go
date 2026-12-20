@@ -277,7 +277,7 @@ func TestExternalSessionsSkipsOversizeFilesAndCapsAt100(t *testing.T) {
 	}
 
 	baseTS := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	for i := 0; i < 110; i++ {
+	for i := range 110 {
 		ts := baseTS.Add(time.Duration(i) * time.Minute)
 		line := fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"prompt %03d"}}`+"\n", ts.Format(time.RFC3339), i)
 		p := filepath.Join(projDir, fmt.Sprintf("sess-%03d.jsonl", i))

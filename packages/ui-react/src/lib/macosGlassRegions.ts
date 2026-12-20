@@ -7,9 +7,9 @@ export interface NativeGlassRegionRect {
   readonly cornerRadius: number;
 }
 
-interface ElectronGlassWindow {
+interface DesktopGlassWindow {
   readonly solirHost?: unknown;
-  readonly solirElectronBridge?: {
+  readonly solirDesktopBridge?: {
     readonly host?: unknown;
     readonly hasNativeGlass?: boolean;
     readonly glass?: {
@@ -23,10 +23,10 @@ let lastSerialized = "";
 
 function resolveGlassSetter(): ((regions: readonly NativeGlassRegionRect[]) => void) | null {
   if (typeof window === "undefined") return null;
-  const win = window as unknown as ElectronGlassWindow;
-  if (win.solirHost !== "electron") return null;
-  const bridge = win.solirElectronBridge;
-  if (!bridge || bridge.host !== "electron" || bridge.hasNativeGlass !== true) return null;
+  const win = window as unknown as DesktopGlassWindow;
+  if (win.solirHost !== "tauri-2") return null;
+  const bridge = win.solirDesktopBridge;
+  if (!bridge || bridge.host !== "tauri-2" || bridge.hasNativeGlass !== true) return null;
   if (typeof bridge.glass?.setRegions !== "function") return null;
   return bridge.glass.setRegions;
 }

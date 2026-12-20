@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -24,10 +26,15 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/daemon"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/store"
-	"github.com/SkyMythos-ai/skybot/internal/supervisor"
 )
 
 const daemonVersion = "v2.0.0-clef"
+
+type p2pStatusControlPayload struct {
+	NodeID      string `json:"nodeId"`
+	Mode        string `json:"mode"`
+	ByoRelayURL string `json:"byoRelayUrl,omitempty"`
+}
 
 type computerUseControlPayload struct {
 	Active       bool   `json:"active"`
@@ -49,6 +56,7 @@ type parentControlMessage struct {
 	Set         map[string]string          `json:"set,omitempty"`
 	Delete      []string                   `json:"delete,omitempty"`
 	ComputerUse *computerUseControlPayload `json:"computerUse,omitempty"`
+	P2PStatus   *p2pStatusControlPayload   `json:"p2pStatus,omitempty"`
 }
 
 type readyBanner struct {
@@ -76,7 +84,8 @@ func main() {
 	}
 
 	socketPath := flag.String("socket", "", "Unix domain socket path (0600, defaults to <SOLIR_HOME>/run/solird.sock)")
-	handshakeStdin := flag.Bool("handshake-stdin", false, "Read bootstrap secret on stdin and exit when parent closes stdin")
+	handshakeStdin := flag.Bool("handshake-stdin", false, "Read bootstrap secret on stdin and exit when parent closes stdin unless --resident is set")
+	resident := flag.Bool("resident", false, "Keep solird alive across parent stdin disconnects and persist a 0600 token file for slr CLI")
 	showVersion := flag.Bool("version", false, "Show solird version")
 	flag.Parse()
 
@@ -85,13 +94,17 @@ func main() {
 		return
 	}
 
-	if err := runDaemon(*socketPath, *handshakeStdin, os.Stdin, os.Stdout); err != nil {
+	if err := runDaemonWithOptions(*socketPath, *handshakeStdin, *resident, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "solird: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.Writer) error {
+	return runDaemonWithOptions(socketPath, useHandshake, false, stdin, stdout)
+}
+
+func runDaemonWithOptions(socketPath string, useHandshake, resident bool, stdin io.Reader, stdout io.Writer) error {
 	home, err := store.ResolveHome()
 	if err != nil {
 		return fmt.Errorf("resolve home: %w", err)
@@ -105,12 +118,7 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 		return fmt.Errorf("acquire daemon instance lock: %w", err)
 	}
 	defer func() { _ = lock.Release() }()
-	st, err := store.Open(home)
-	if err != nil {
-		return fmt.Errorf("open store: %w", err)
-	}
-	eng := supervisor.NewEngine(st, nil, nil)
-	rt, err := daemon.Open(eng)
+	rt, err := daemon.Open(home)
 	if err != nil {
 		return fmt.Errorf("open daemon runtime: %w", err)
 	}
@@ -121,13 +129,12 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 	defer cancel()
 	go runInstanceLockHeartbeat(ctx, lock)
 
-	var hs stdinHandshake
-	if useHandshake {
-		var hsErr error
-		hs, hsErr = applyStdinHandshake(stdin, rt, cancel)
-		if hsErr != nil {
-			return hsErr
-		}
+	hs, tokenPath, err := setupDaemonHandshake(home, socketPath, useHandshake, resident, stdin, rt, cancel)
+	if err != nil {
+		return err
+	}
+	if tokenPath != "" {
+		defer removeDaemonRuntimeFiles(tokenPath)
 	}
 
 	errCh := make(chan error, 1)
@@ -137,16 +144,85 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 	defer func() { _ = os.Remove(socketPath) }()
 
 	var stdoutMu sync.Mutex
-	if useHandshake {
-		rt.Gateway().SetPersistHostSecrets(func(setMap map[string]string, deleteKeys []string) {
-			emitPersistSecrets(&stdoutMu, stdout, setMap, deleteKeys)
-		})
-		migrateLegacyMaasKeys(home, rt.Gateway())
-	}
+	configureHandshakePersistence(home, useHandshake, &stdoutMu, stdout, rt.Gateway())
 	stdoutMu.Lock()
 	emitReadyBanner(stdout, socketPath, rt)
 	stdoutMu.Unlock()
 	return awaitShutdown(ctx, cancel, errCh)
+}
+
+func removeDaemonRuntimeFiles(tokenPath string) {
+	pidPath := filepath.Join(filepath.Dir(tokenPath), "solird.pid")
+	for _, p := range []string{tokenPath, pidPath} {
+		if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) {
+			fmt.Fprintf(os.Stderr, "solird remove %s: %v\n", p, rmErr)
+		}
+	}
+}
+
+func configureHandshakePersistence(home string, useHandshake bool, stdoutMu *sync.Mutex, stdout io.Writer, gw *clef.Gateway) {
+	if !useHandshake {
+		return
+	}
+	gw.SetPersistHostSecrets(func(setMap map[string]string, deleteKeys []string) {
+		emitPersistSecrets(stdoutMu, stdout, setMap, deleteKeys)
+	})
+	migrateLegacyMaasKeys(home, gw)
+}
+
+func setupDaemonHandshake(
+	home, socketPath string,
+	useHandshake, resident bool,
+	stdin io.Reader,
+	rt *daemon.Runtime,
+	cancel context.CancelFunc,
+) (stdinHandshake, string, error) {
+	var hs stdinHandshake
+	var err error
+	if useHandshake {
+		hs, err = applyStdinHandshake(stdin, resident, rt, cancel)
+		if err != nil {
+			return stdinHandshake{}, "", err
+		}
+	}
+	if !resident && useHandshake {
+		return hs, "", nil
+	}
+	tokenPath := filepath.Join(filepath.Dir(socketPath), "solird.token")
+	if strings.TrimSpace(hs.BootSecret) == "" {
+		generated, gErr := generateBootSecret()
+		if gErr != nil {
+			return stdinHandshake{}, "", gErr
+		}
+		hs.BootSecret = generated
+	}
+	if err := writeBootTokenFile(tokenPath, hs.BootSecret); err != nil {
+		return stdinHandshake{}, "", err
+	}
+	pidPath := filepath.Join(filepath.Dir(socketPath), "solird.pid")
+	if err := os.WriteFile(pidPath, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o600); err != nil {
+		return stdinHandshake{}, "", fmt.Errorf("write pid file: %w", err)
+	}
+	_ = home
+	return hs, tokenPath, nil
+}
+
+func generateBootSecret() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate boot secret: %w", err)
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func writeBootTokenFile(tokenPath, token string) error {
+	if err := os.MkdirAll(filepath.Dir(tokenPath), 0o700); err != nil {
+		return fmt.Errorf("create token dir: %w", err)
+	}
+	if err := os.WriteFile(tokenPath, []byte(strings.TrimSpace(token)+"\n"), 0o600); err != nil {
+		return fmt.Errorf("write token file: %w", err)
+	}
+	return nil
 }
 
 func migrateLegacyMaasKeys(solirHome string, gw *clef.Gateway) {
@@ -183,8 +259,8 @@ func migrateLegacyMaasKeys(solirHome string, gw *clef.Gateway) {
 	}
 }
 
-func applyStdinHandshake(stdin io.Reader, rt *daemon.Runtime, cancel context.CancelFunc) (stdinHandshake, error) {
-	hs, err := readHandshakeAndWatchParent(stdin, rt.Gateway(), cancel)
+func applyStdinHandshake(stdin io.Reader, resident bool, rt *daemon.Runtime, cancel context.CancelFunc) (stdinHandshake, error) {
+	hs, err := readHandshakeAndWatchParent(stdin, resident, rt.Gateway(), cancel)
 	if err != nil {
 		return stdinHandshake{}, err
 	}
@@ -202,7 +278,7 @@ func applyStdinHandshake(stdin io.Reader, rt *daemon.Runtime, cancel context.Can
 	return hs, nil
 }
 
-func readHandshakeAndWatchParent(stdin io.Reader, gw *clef.Gateway, cancel context.CancelFunc) (stdinHandshake, error) {
+func readHandshakeAndWatchParent(stdin io.Reader, resident bool, gw *clef.Gateway, cancel context.CancelFunc) (stdinHandshake, error) {
 	reader := bufio.NewReader(stdin)
 	line, err := reader.ReadBytes('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -214,26 +290,39 @@ func readHandshakeAndWatchParent(stdin io.Reader, gw *clef.Gateway, cancel conte
 			return stdinHandshake{}, fmt.Errorf("parse stdin handshake: %w", err)
 		}
 	}
-	// ExitWithParent + private NDJSON control channel (secrets.sync) exclusively from Native Host.
-	go watchParentControlStream(reader, gw, cancel)
+	go watchParentControlStream(reader, resident, gw, cancel)
 	return hs, nil
 }
 
-func watchParentControlStream(reader *bufio.Reader, gw *clef.Gateway, cancel context.CancelFunc) {
-	defer cancel()
+func watchParentControlStream(reader *bufio.Reader, resident bool, gw *clef.Gateway, cancel context.CancelFunc) {
+	if !resident {
+		defer cancel()
+	}
 	for {
 		line, err := reader.ReadBytes('\n')
-		trimmed := strings.TrimSpace(string(line))
-		if trimmed != "" && gw != nil {
-			var msg parentControlMessage
-			if uErr := json.Unmarshal([]byte(trimmed), &msg); uErr == nil {
-				applyParentControlMessage(gw, msg)
-			}
+		if dispatchParentControlLine(strings.TrimSpace(string(line)), gw, cancel) {
+			return
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+func dispatchParentControlLine(trimmed string, gw *clef.Gateway, cancel context.CancelFunc) bool {
+	if trimmed == "" || gw == nil {
+		return false
+	}
+	var msg parentControlMessage
+	if err := json.Unmarshal([]byte(trimmed), &msg); err != nil {
+		return false
+	}
+	if msg.Op == "daemon.shutdown" {
+		cancel()
+		return true
+	}
+	applyParentControlMessage(gw, msg)
+	return false
 }
 
 func applyParentControlMessage(gw *clef.Gateway, msg parentControlMessage) {
@@ -243,6 +332,10 @@ func applyParentControlMessage(gw *clef.Gateway, msg parentControlMessage) {
 	case "computer_use.sync":
 		if msg.ComputerUse != nil {
 			gw.ApplyHostComputerUse(toComputerUseEndpoint(msg.ComputerUse))
+		}
+	case "p2p.status":
+		if msg.P2PStatus != nil {
+			gw.SetP2PStatus(msg.P2PStatus.NodeID, msg.P2PStatus.Mode, msg.P2PStatus.ByoRelayURL)
 		}
 	case "system.wake":
 		gw.NotifySystemWake()

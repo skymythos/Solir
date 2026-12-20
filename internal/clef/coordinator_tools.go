@@ -1300,10 +1300,7 @@ func parseToolRelayGrantInput(rawInput json.RawMessage) (parsedToolRelayGrantInp
 	if headerName == "" {
 		headerName = "Authorization"
 	}
-	ttl := time.Duration(in.TTLSeconds) * time.Second
-	if ttl > time.Hour {
-		ttl = time.Hour
-	}
+	ttl := min(time.Duration(in.TTLSeconds)*time.Second, time.Hour)
 	return parsedToolRelayGrantInput{
 		targetURL:         targetURL,
 		host:              parsedURL.Hostname(),
@@ -1323,13 +1320,19 @@ func (g *Gateway) authorizeToolRelayHost(ctx context.Context, projectID, session
 	if g.cfg.Policy != nil && g.cfg.Policy.IsDomainAllowed(host, policyProjectID) {
 		return nil
 	}
-	g.recordGuardianEvaluation(auth.GuardianActionInput{
+	receipt, decision := g.evaluateGuardianDecision(auth.GuardianActionInput{
 		SessionID:      sessionID,
 		ProjectID:      policyProjectID,
 		ActionKind:     "network_elevation",
 		TargetResource: host,
 		Transport:      peerTransportName(g.anyActivePeer()),
 	})
+	if decision == auth.GuardianDeny {
+		return fmt.Errorf("tool relay network elevation denied by guardian: %s", receipt.Rationale)
+	}
+	if decision == auth.GuardianAllowLowRisk {
+		return nil
+	}
 	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
 		ApprovalId:              fmt.Sprintf("ap-relay-%d", time.Now().UTC().UnixNano()),
 		SessionId:               sessionID,

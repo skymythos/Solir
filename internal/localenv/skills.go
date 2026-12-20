@@ -26,6 +26,103 @@ type LocalSkill struct {
 	Desc           string   `json:"desc"`
 }
 
+type ExplicitSkillMount struct {
+	Name        string
+	DirPath     string
+	Description string
+	Body        string
+}
+
+const maxMountedSkillBytes = 16 * 1024
+
+func ResolveExplicitSkills(homeDir string, names []string) []ExplicitSkillMount {
+	cleanHome := strings.TrimSpace(homeDir)
+	if cleanHome == "" || len(names) == 0 {
+		return nil
+	}
+	want := make(map[string]string, len(names))
+	for _, raw := range names {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed != "" {
+			want[strings.ToLower(trimmed)] = trimmed
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	roots := skillSearchRoots(cleanHome)
+	found := make(map[string]ExplicitSkillMount, len(want))
+	for _, root := range roots {
+		collectExplicitSkillsFromRoot(root, want, found)
+	}
+	out := make([]ExplicitSkillMount, 0, len(found))
+	for _, name := range names {
+		if mount, ok := found[strings.ToLower(strings.TrimSpace(name))]; ok {
+			out = append(out, mount)
+			delete(found, strings.ToLower(strings.TrimSpace(name)))
+		}
+	}
+	return out
+}
+
+func skillSearchRoots(cleanHome string) []string {
+	roots := []string{
+		filepath.Join(cleanHome, ".agents", "skills"),
+		filepath.Join(cleanHome, ".claude", "skills"),
+		filepath.Join(cleanHome, ".gemini", "config", "skills"),
+	}
+	pluginsDir := filepath.Join(cleanHome, ".gemini", "config", "plugins")
+	entries, err := os.ReadDir(pluginsDir)
+	if err != nil {
+		return roots
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			roots = append(roots, filepath.Join(pluginsDir, entry.Name(), "skills"))
+		}
+	}
+	return roots
+}
+
+func collectExplicitSkillsFromRoot(root string, want map[string]string, found map[string]ExplicitSkillMount) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dirPath := filepath.Join(root, entry.Name())
+		raw, err := os.ReadFile(filepath.Join(dirPath, "SKILL.md"))
+		if err != nil {
+			continue
+		}
+		name, desc := parseSkillFrontmatter(entry.Name(), string(raw))
+		key := strings.ToLower(strings.TrimSpace(name))
+		if _, wanted := want[key]; !wanted {
+			altKey := strings.ToLower(strings.TrimSpace(entry.Name()))
+			if _, altWanted := want[altKey]; !altWanted {
+				continue
+			}
+			key = altKey
+		}
+		if _, exists := found[key]; exists {
+			continue
+		}
+		body := strings.TrimSpace(string(raw))
+		if len(body) > maxMountedSkillBytes {
+			body = body[:maxMountedSkillBytes]
+		}
+		found[key] = ExplicitSkillMount{
+			Name:        name,
+			DirPath:     dirPath,
+			Description: desc,
+			Body:        body,
+		}
+	}
+}
+
 func ScanSkills(homeDir string, grant sandbox.DiscoveryGrant) []LocalSkill {
 	cleanHome := strings.TrimSpace(homeDir)
 	if !grant.AllowsPathScan() || cleanHome == "" {

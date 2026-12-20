@@ -22,7 +22,7 @@ func FindBrowserExecutable(goos string, env func(string) string) (string, error)
 			return p, nil
 		}
 	}
-	return "", errors.New("未在本机找到 Chrome / Edge / Brave 浏览器，请先安装 Google Chrome 或 Microsoft Edge")
+	return "", errors.New("no Chromium browser (Chrome, Edge, or Brave) was found on this machine; install Google Chrome or Microsoft Edge")
 }
 
 func browserCandidates(goos string, env func(string) string) []string {

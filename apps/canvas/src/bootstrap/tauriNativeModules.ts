@@ -13,8 +13,6 @@ import {
   parseComputerUseHostStatus,
   parseOptionalStringField,
 } from "./bridgeParsers";
-import { createElectronNativeModules } from "./electronNativeModules";
-import { createMacOSNativeModules } from "./macosNativeModules";
 import { createWebViewDomHelpers, type WebViewDomHelpers } from "./webviewDomHelpers";
 
 interface TauriInvokeOptions {
@@ -171,14 +169,6 @@ function createTauriTrustModule(tauri: TauriInternals): TrustModule {
 
 export function createHostNativeModules(): NativeModules {
   const dom = createWebViewDomHelpers();
-  const electron = createElectronNativeModules(dom);
-  if (electron) {
-    return electron;
-  }
-  const macos = createMacOSNativeModules(dom);
-  if (macos) {
-    return macos;
-  }
   const tauri = getTauriInternals();
   if (!tauri) {
     const devHost = createDevNativeModules(dom);
@@ -186,12 +176,13 @@ export function createHostNativeModules(): NativeModules {
       return devHost;
     }
     throw new Error(
-      "Solir canvas requires a native desktop or mobile host (Electron, macOS, Tauri, iOS, or Android)"
+      "Solir canvas requires a native desktop or mobile host (Tauri 2, iOS, or Android)"
     );
   }
   const platform = (window as unknown as Record<string, unknown>).solirPlatform;
   if (typeof platform === "string" && typeof document !== "undefined") {
     document.documentElement.dataset.solirImmersive = platform;
+    document.documentElement.dataset.solirHost = "tauri-2";
   }
 
   return {

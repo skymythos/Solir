@@ -360,10 +360,10 @@ func (m *Manager) snapshotProjectForMainInput(rt *projectRuntime, in validatedMa
 
 func validateProjectWorkDir(workDir string) error {
 	if workDir == "" {
-		return errors.New("请先为该项目设置有效的本地目录")
+		return errors.New("configure a valid local directory for this project first")
 	}
 	if stat, err := os.Stat(workDir); err != nil || !stat.IsDir() {
-		return fmt.Errorf("项目本地目录不存在: %s，请在新建项目或项目配置中选择本机真实 Git 仓库目录", workDir)
+		return fmt.Errorf("project directory does not exist: %s; choose a valid local Git repository directory", workDir)
 	}
 	return nil
 }
@@ -376,7 +376,7 @@ func (m *Manager) steerActivePiTurn(ctx context.Context, rt *projectRuntime, in 
 	rt.mainMessages = append(rt.mainMessages, MainMessage{
 		ID:        fmt.Sprintf("msg-%d-%d", time.Now().UnixMilli(), m.seq.Add(1)),
 		Role:      "user",
-		Content:   "[引导] " + in.message,
+		Content:   "[Steer] " + in.message,
 		CreatedAt: time.Now().UTC(),
 	})
 	_ = m.saveMainMessagesLocked(rt)
@@ -407,7 +407,7 @@ func (m *Manager) queueLocalCLIFollowUp(rt *projectRuntime, in validatedMainInpu
 	rt.mainMessages = append(rt.mainMessages, MainMessage{
 		ID:        fmt.Sprintf("msg-%d-%d", time.Now().UnixMilli(), m.seq.Add(1)),
 		Role:      "user",
-		Content:   "[队列引导] " + in.message,
+		Content:   "[Queued Steer] " + in.message,
 		CreatedAt: time.Now().UTC(),
 	})
 	_ = m.saveMainMessagesLocked(rt)
@@ -454,7 +454,7 @@ func (m *Manager) startPiMainTurn(ctx context.Context, rt *projectRuntime, in va
 		rt.mainMessages = append(rt.mainMessages, MainMessage{
 			ID:        fmt.Sprintf("msg-%d-%d", time.Now().UnixMilli(), m.seq.Add(1)),
 			Role:      "user",
-			Content:   "[引导] " + in.message,
+			Content:   "[Steer] " + in.message,
 			CreatedAt: time.Now().UTC(),
 		})
 		_ = m.saveMainMessagesLocked(rt)
@@ -999,7 +999,7 @@ func (m *Manager) AddMessageReply(projectID, messageID, sender, cli, text string
 	}
 	sender = strings.TrimSpace(sender)
 	if sender == "" {
-		sender = "你"
+		sender = "You"
 	}
 	rt := m.getOrCreateProject(projectID, "", "")
 	rt.mu.Lock()
@@ -1271,7 +1271,7 @@ func validatePiStartPreconditions(info piruntime.RuntimeInfo, workDir string) er
 		return fmt.Errorf("%w: %s", ErrPiUnavailable, info.Message)
 	}
 	if !info.ModelReady {
-		return fmt.Errorf("%w: 请先在 Environment 中添加至少一个模型 Provider API Key（如 ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY）", ErrPiModelUnconfigured)
+		return fmt.Errorf("%w: add at least one model provider API key in Environment (ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY)", ErrPiModelUnconfigured)
 	}
 	return validateProjectWorkDir(workDir)
 }
@@ -1312,7 +1312,7 @@ func (m *Manager) startAndVerifyPiClient(
 	models, mErr := client.GetAvailableModels(ctx)
 	if mErr == nil && len(models) == 0 {
 		_ = client.Close()
-		return nil, "", "", fmt.Errorf("%w: Pi 未检测到可用模型，请检查 Environment API Key 或 ~/.pi/agent/auth.json", ErrPiModelUnconfigured)
+		return nil, "", "", fmt.Errorf("%w: Pi detected no usable models; check Environment API keys or ~/.pi/agent/auth.json", ErrPiModelUnconfigured)
 	}
 
 	modelLabel := ""
@@ -1609,14 +1609,14 @@ func (m *Manager) bridgeToolStopThread(rt *projectRuntime, raw json.RawMessage) 
 	if err := m.StopThread(rt.id, in.ThreadID); err != nil {
 		return piruntime.ToolResult{}, err
 	}
-	return piruntime.TextToolResult("已停止线程 "+in.ThreadID, map[string]any{"threadId": in.ThreadID}), nil
+	return piruntime.TextToolResult("Stopped thread "+in.ThreadID, map[string]any{"threadId": in.ThreadID}), nil
 }
 
 func (m *Manager) bridgeToolMemoryRead(rt *projectRuntime) (piruntime.ToolResult, error) {
 	data, err := os.ReadFile(m.memoryPath(rt.id))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return piruntime.TextToolResult("（当前项目暂无持久化记忆）", nil), nil
+			return piruntime.TextToolResult("(No persistent memory recorded for this project yet)", nil), nil
 		}
 		return piruntime.ToolResult{}, err
 	}
@@ -1646,7 +1646,7 @@ func (m *Manager) bridgeToolMemoryWrite(rt *projectRuntime, raw json.RawMessage)
 	if wErr != nil {
 		return piruntime.ToolResult{}, wErr
 	}
-	return piruntime.TextToolResult("已记录项目记忆: "+entry, nil), nil
+	return piruntime.TextToolResult("Recorded project memory: "+entry, nil), nil
 }
 
 func (m *Manager) bridgeToolArtifactWrite(rt *projectRuntime, raw json.RawMessage) (piruntime.ToolResult, error) {
@@ -1676,7 +1676,7 @@ func (m *Manager) bridgeToolArtifactWrite(rt *projectRuntime, raw json.RawMessag
 		Output:    entry.Path,
 		Timestamp: time.Now().UTC(),
 	})
-	return piruntime.TextToolResult(fmt.Sprintf("已写入交付产物 artifacts/%s (%d bytes)", entry.Path, entry.Size), map[string]any{"path": entry.Path, "mediaType": entry.MediaType}), nil
+	return piruntime.TextToolResult(fmt.Sprintf("Wrote artifact artifacts/%s (%d bytes)", entry.Path, entry.Size), map[string]any{"path": entry.Path, "mediaType": entry.MediaType}), nil
 }
 
 func (m *Manager) bridgeToolBrowser(ctx context.Context, rt *projectRuntime, raw json.RawMessage) (piruntime.ToolResult, error) {
@@ -1794,7 +1794,7 @@ func (m *Manager) dispatchThread(ctx context.Context, rt *projectRuntime, in val
 	repoDir := rt.dir
 	rt.mu.Unlock()
 	if repoDir == "" {
-		return nil, errors.New("项目目录未设置")
+		return nil, errors.New("project directory is not set")
 	}
 
 	resolvedCLI, cliBin, err := ResolveCLI(ctx, m.userHome, in.cli)
@@ -2378,15 +2378,15 @@ func summarizeToolOutput(raw json.RawMessage) string {
 func defaultEmployeeForCLI(cli string) string {
 	switch cli {
 	case "claude":
-		return "后端研发专员"
+		return "Backend Engineer"
 	case "codex":
-		return "安全审查专员"
+		return "Security Reviewer"
 	case "agy":
-		return "架构调研专员"
+		return "Architecture Researcher"
 	case "qwen":
-		return "运维分析专员"
+		return "Ops Analyst"
 	default:
-		return "执行专员"
+		return "Execution Specialist"
 	}
 }
 
@@ -2401,7 +2401,7 @@ func projectThreadToolDefs() []piruntime.ToolDef {
 	return []piruntime.ToolDef{
 		{
 			Name:        "project_list_threads",
-			Label:       "列出执行线程",
+			Label:       "List Execution Threads",
 			Description: "List existing execution threads, worktree paths, branches, and statuses for this project.",
 			Parameters: map[string]any{
 				"type":       "object",
@@ -2410,7 +2410,7 @@ func projectThreadToolDefs() []piruntime.ToolDef {
 		},
 		{
 			Name:        "project_dispatch_thread",
-			Label:       "派发执行线程",
+			Label:       "Dispatch Execution Thread",
 			Description: "Create an isolated Git worktree branch and run a local coding CLI (claude/codex/agy/qwen/auto) to implement, investigate, or test a task.",
 			Parameters: map[string]any{
 				"type": "object",
@@ -2426,7 +2426,7 @@ func projectThreadToolDefs() []piruntime.ToolDef {
 		},
 		{
 			Name:        "project_inspect_thread",
-			Label:       "查看线程与Diff",
+			Label:       "Inspect Thread & Diff",
 			Description: "Inspect an execution thread's latest output tail and live Git diff summary/files.",
 			Parameters: map[string]any{
 				"type": "object",
@@ -2438,7 +2438,7 @@ func projectThreadToolDefs() []piruntime.ToolDef {
 		},
 		{
 			Name:        "project_stop_thread",
-			Label:       "停止线程",
+			Label:       "Stop Thread",
 			Description: "Stop a running execution thread.",
 			Parameters: map[string]any{
 				"type": "object",
@@ -2455,7 +2455,7 @@ func projectWorkspaceToolDefs() []piruntime.ToolDef {
 	return []piruntime.ToolDef{
 		{
 			Name:        "project_memory_read",
-			Label:       "读取项目记忆",
+			Label:       "Read Project Memory",
 			Description: "Read persistent markdown memory notes for this project.",
 			Parameters: map[string]any{
 				"type":       "object",
@@ -2464,7 +2464,7 @@ func projectWorkspaceToolDefs() []piruntime.ToolDef {
 		},
 		{
 			Name:        "project_memory_write",
-			Label:       "写入项目记忆",
+			Label:       "Write Project Memory",
 			Description: "Append a durable architectural decision or fact to the project's memory.md.",
 			Parameters: map[string]any{
 				"type": "object",
@@ -2476,7 +2476,7 @@ func projectWorkspaceToolDefs() []piruntime.ToolDef {
 		},
 		{
 			Name:        "project_artifact_write",
-			Label:       "写入交付产物",
+			Label:       "Write Artifact",
 			Description: "Write a report, HTML preview, CSV, SVG, design doc, or binary artifact file (via encoding=\"base64\") into workspace/artifacts/.",
 			Parameters: map[string]any{
 				"type": "object",
@@ -2494,7 +2494,7 @@ func projectWorkspaceToolDefs() []piruntime.ToolDef {
 func browserToolDef() piruntime.ToolDef {
 	return piruntime.ToolDef{
 		Name:        "browser",
-		Label:       "浏览器操作",
+		Label:       "Browser Action",
 		Description: "Inspect or interact with the user's SkyBot embedded browser or attached local Chrome (requires Agent control enabled). Actions: tabs, observe, navigate, click, type, key, scroll, screenshot.",
 		Parameters: map[string]any{
 			"type": "object",
@@ -2522,7 +2522,7 @@ func browserToolDef() piruntime.ToolDef {
 func computerUseToolDef() piruntime.ToolDef {
 	return piruntime.ToolDef{
 		Name:        "computer_use",
-		Label:       "桌面操控 (Computer Use)",
+		Label:       "Computer Use",
 		Description: "Control native desktop apps via embedded cua-driver (requires Computer Use enabled in Settings -> Agent Isolation). Use tool=\"list_tools\" to inspect available cua-driver tools, or invoke tools like list_apps, list_windows, launch_app, get_window_state, run_steps, click, type_text, verify_state, get_guide, check_permissions.",
 		Parameters: map[string]any{
 			"type": "object",

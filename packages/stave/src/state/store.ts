@@ -112,6 +112,7 @@ export {
   activeConnectorCluster,
   isSessionLocationPinned,
   resolvedTargetClusterId,
+  resolvedTargetSshHostId,
   resolvedTargetEnv,
   resolvedTargetLocation,
 } from "./connectorSelectors";

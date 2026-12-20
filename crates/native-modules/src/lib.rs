@@ -24,8 +24,10 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use x25519_dalek::{PublicKey as X25519Public, StaticSecret as X25519Secret};
 
+pub mod iroh_bridge;
 pub mod wire_codec;
 
+pub use iroh_bridge::{ClefFrame, IrohClefBridge, CLEF_FRAME_HEADER_BYTES, CLEF_IROH_ALPN};
 pub use wire_codec::{
     compress_clef_frame, decompress_clef_frame, WireCompressionCodec, MAX_DECOMPRESSED_BYTES,
     MAX_EXPANSION_RATIO,

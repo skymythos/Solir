@@ -15,6 +15,7 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+	"github.com/SkyMythos-ai/skybot/packages/i18n"
 )
 
 const imApprovalNotifyTimeout = 10 * time.Second
@@ -154,6 +155,24 @@ func (g *Gateway) defaultIMSessionToolID() string {
 	return "claude"
 }
 
+func (g *Gateway) resolveDefaultIMProjectID(pluginID string) string {
+	if g.pluginsReg != nil {
+		if entry := findPluginEntryByID(g.pluginsReg.List(), pluginID); entry != nil {
+			if cfgID := strings.TrimSpace(entry.GetConfigValues()["default_project_id"]); cfgID != "" {
+				return cfgID
+			}
+		}
+	}
+	g.stateMu.RLock()
+	defer g.stateMu.RUnlock()
+	for id, proj := range g.projectsMeta {
+		if proj != nil && !proj.GetArchived() && proj.GetExecutionEnv() != clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
+			return id
+		}
+	}
+	return ""
+}
+
 func (g *Gateway) createIMSessionMeta(sessionID, pluginID, toolID, prompt string) {
 	title := strings.TrimSpace(prompt)
 	if idx := strings.IndexByte(title, '\n'); idx >= 0 {
@@ -165,6 +184,7 @@ func (g *Gateway) createIMSessionMeta(sessionID, pluginID, toolID, prompt string
 	sess := &clefpb.Session{
 		Id:                  sessionID,
 		Title:               fallbackStr(title, "IM Session"),
+		ProjectId:           g.resolveDefaultIMProjectID(pluginID),
 		SandboxProfileId:    "default",
 		ToolId:              fallbackStr(toolID, "claude"),
 		PermissionMode:      g.permissionMode,
@@ -413,6 +433,19 @@ func (g *Gateway) resolveDecisionGateFromIM(projectID, gateID string, ev plugins
 	return nil
 }
 
+func formatIMApprovalDecisionNotice(locale, decision, actor, channel, comment string) string {
+	cat := i18n.ForLocale(locale)
+	params := map[string]string{
+		"actor":   fallbackStr(actor, "IM User"),
+		"channel": channel,
+		"comment": strings.TrimSpace(comment),
+	}
+	if decision == "approved" {
+		return cat.T("card.approvedNotice", params)
+	}
+	return cat.T("card.rejectedNotice", params)
+}
+
 func (g *Gateway) resolveApprovalFromIM(ev plugins.IMCardActionEvent) error {
 	rec := g.approvalSnapshot(ev.TargetID)
 	if rec == nil {
@@ -439,6 +472,16 @@ func (g *Gateway) resolveApprovalFromIM(ev plugins.IMCardActionEvent) error {
 		updated.GrantScope = clefpb.GrantScope_GRANT_SCOPE_ONCE
 	}
 	g.recordApproval(updated)
+	noticeText := formatIMApprovalDecisionNotice(g.locale, ev.Decision, ev.Actor, updated.Channel, ev.Comment)
+	g.deliverApprovalWaiter(ev.TargetID, approvalWaitResult{
+		reply: &clefpb.ApprovalReply{
+			ApprovalId: ev.TargetID,
+			GrantScope: updated.GetGrantScope(),
+			Actor:      fallbackStr(ev.Actor, ev.ChatID),
+			Comment:    noticeText,
+		},
+		stamp: receipt.ServerStampHex,
+	})
 	return nil
 }
 

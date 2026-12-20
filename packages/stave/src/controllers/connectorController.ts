@@ -6,6 +6,7 @@ import {
   ConnectorSwitchClusterRequestSchema,
   ConnectorUnpairRequestSchema,
   type ConnectorDirectorySummary,
+  type ExecutionEnvironmentName,
 } from "@solir/protocol";
 import { mapConnectorSnapshot } from "../clef/connectorMappers";
 import type { ParsedIntentRegistry } from "../intents";
@@ -40,9 +41,9 @@ export type ConnectorHandlers = Pick<
 
 function resolveUnpairTargetEnv(
   profilesCount: number,
-  prevEnv: "local" | "remote"
-): "local" | "remote" {
-  if (profilesCount === 0) return "local";
+  prevEnv: ExecutionEnvironmentName
+): ExecutionEnvironmentName {
+  if (profilesCount === 0 && prevEnv === "remote") return "local";
   return prevEnv;
 }
 
@@ -205,6 +206,7 @@ export function createConnectorHandlers(ctx: ControllerContext): ConnectorHandle
       ctx.store.setState((s) => ({
         composerTargetEnv: i.env,
         composerTargetClusterId: i.clusterId ?? s.composerTargetClusterId,
+        composerTargetSshHostId: i.sshHostId ?? s.composerTargetSshHostId,
       }));
     },
     "connector.setSidebarFilter": (i) => ctx.store.setState({ sidebarEnvFilter: i.filter }),

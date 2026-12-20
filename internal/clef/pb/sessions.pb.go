@@ -540,6 +540,7 @@ type Session struct {
 	ReturnRouteActive   bool                   `protobuf:"varint,28,opt,name=return_route_active,json=returnRouteActive,proto3" json:"return_route_active,omitempty"`
 	BoundPrUrls         []string               `protobuf:"bytes,29,rep,name=bound_pr_urls,json=boundPrUrls,proto3" json:"bound_pr_urls,omitempty"`
 	InboxHandledAt      string                 `protobuf:"bytes,30,opt,name=inbox_handled_at,json=inboxHandledAt,proto3" json:"inbox_handled_at,omitempty"`
+	SshHostId           string                 `protobuf:"bytes,31,opt,name=ssh_host_id,json=sshHostId,proto3" json:"ssh_host_id,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -784,6 +785,13 @@ func (x *Session) GetInboxHandledAt() string {
 	return ""
 }
 
+func (x *Session) GetSshHostId() string {
+	if x != nil {
+		return x.SshHostId
+	}
+	return ""
+}
+
 type CreateSessionRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Title            string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
@@ -797,6 +805,7 @@ type CreateSessionRequest struct {
 	Effort           string                 `protobuf:"bytes,9,opt,name=effort,proto3" json:"effort,omitempty"`
 	ExecutionEnv     ExecutionEnvironment   `protobuf:"varint,10,opt,name=execution_env,json=executionEnv,proto3,enum=solir.clef.v1.ExecutionEnvironment" json:"execution_env,omitempty"`
 	ClusterId        string                 `protobuf:"bytes,11,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	SshHostId        string                 `protobuf:"bytes,12,opt,name=ssh_host_id,json=sshHostId,proto3" json:"ssh_host_id,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -904,6 +913,13 @@ func (x *CreateSessionRequest) GetExecutionEnv() ExecutionEnvironment {
 func (x *CreateSessionRequest) GetClusterId() string {
 	if x != nil {
 		return x.ClusterId
+	}
+	return ""
+}
+
+func (x *CreateSessionRequest) GetSshHostId() string {
+	if x != nil {
+		return x.SshHostId
 	}
 	return ""
 }
@@ -3040,7 +3056,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04meta\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.StreamBlockMetaR\x04meta\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\tR\tcreatedAt\"\xc8\b\n" +
+	"created_at\x18\v \x01(\tR\tcreatedAt\"\xe8\b\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -3077,7 +3093,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x16return_route_plugin_id\x18\x1b \x01(\tR\x13returnRoutePluginId\x12.\n" +
 	"\x13return_route_active\x18\x1c \x01(\bR\x11returnRouteActive\x12\"\n" +
 	"\rbound_pr_urls\x18\x1d \x03(\tR\vboundPrUrls\x12(\n" +
-	"\x10inbox_handled_at\x18\x1e \x01(\tR\x0einboxHandledAt\"\xa2\x03\n" +
+	"\x10inbox_handled_at\x18\x1e \x01(\tR\x0einboxHandledAt\x12\x1e\n" +
+	"\vssh_host_id\x18\x1f \x01(\tR\tsshHostId\"\xc2\x03\n" +
 	"\x14CreateSessionRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x1d\n" +
 	"\n" +
@@ -3092,7 +3109,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\rexecution_env\x18\n" +
 	" \x01(\x0e2#.solir.clef.v1.ExecutionEnvironmentR\fexecutionEnv\x12\x1d\n" +
 	"\n" +
-	"cluster_id\x18\v \x01(\tR\tclusterId\"5\n" +
+	"cluster_id\x18\v \x01(\tR\tclusterId\x12\x1e\n" +
+	"\vssh_host_id\x18\f \x01(\tR\tsshHostId\"5\n" +
 	"\x14DeleteSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"V\n" +

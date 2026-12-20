@@ -15,8 +15,7 @@ interface DetachedDelightBridge {
 }
 
 interface DetachedWindowHost {
-  readonly solirElectron?: { readonly desktopDelight?: DetachedDelightBridge };
-  readonly solirElectronBridge?: { readonly desktopDelight?: DetachedDelightBridge };
+  readonly solirDesktopBridge?: { readonly desktopDelight?: DetachedDelightBridge };
 }
 
 const TAB_KIND_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -41,11 +40,8 @@ function normalizeDetachedKind(raw: string): string {
 function resolveRestoreTabFn(): DetachedDelightBridge["restoreTab"] {
   if (typeof window === "undefined") return undefined;
   const host = window as unknown as DetachedWindowHost;
-  if (typeof host.solirElectron?.desktopDelight?.restoreTab === "function") {
-    return host.solirElectron.desktopDelight.restoreTab;
-  }
-  if (typeof host.solirElectronBridge?.desktopDelight?.restoreTab === "function") {
-    return host.solirElectronBridge.desktopDelight.restoreTab;
+  if (typeof host.solirDesktopBridge?.desktopDelight?.restoreTab === "function") {
+    return host.solirDesktopBridge.desktopDelight.restoreTab;
   }
   return undefined;
 }

@@ -1,4 +1,4 @@
-export type ExecutionEnvironmentName = "local" | "remote";
+export type ExecutionEnvironmentName = "local" | "remote" | "ssh";
 
 export type ConnectorBrowserModeName = "isolated" | "attach";
 

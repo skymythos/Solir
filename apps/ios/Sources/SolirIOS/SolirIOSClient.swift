@@ -1,7 +1,5 @@
 import Foundation
 
-/// iOS NativeModules single-source bridge (INV-03, INV-10).
-/// Strictly device primitives; domain logic & sessions live in desktop `solird` over LAN/Iroh P2P.
 public enum SolirIOSNativeSpecBridge {
     public static let supportedMethods: [String] = [
         "cache.get",
@@ -23,8 +21,6 @@ public enum SolirIOSNativeSpecBridge {
     ]
 }
 
-/// UniFFI Swift protocol matching `crates/native-modules` (`SolirNativeCore`) and `crates/pqc-updater`.
-/// Generated UniFFI Swift bindings (`scripts/generate-uniffi-bindings.sh`) conform directly to this protocol.
 public protocol SolirUniFFINativeAdapter: Sendable {
     func cachePut(handle: String, bytes: Data)
     func cacheGet(handle: String) -> Data?
@@ -45,37 +41,69 @@ public protocol SolirUniFFINativeAdapter: Sendable {
     ) -> Bool
 }
 
-public struct SolirRemoteHealth: Decodable, Sendable {
-    public let status: String
-    public let product: String
+public struct SolirClefFrame: Equatable, Sendable {
+    public let kind: UInt8
+    public let payload: Data
+
+    public init(kind: UInt8, payload: Data) {
+        self.kind = kind
+        self.payload = payload
+    }
 }
 
-/// Thin HTTP/P2P client talking to local/LAN/Iroh-bridged `solird`.
-public actor SolirDaemonClient {
-    private let baseURL: URL
-    private let session: URLSession
-    private var bearerToken: String?
+public enum SolirClefFrameCodec {
+    public static let headerBytes = 5
+    public static let maxPayloadBytes = 16 * 1024 * 1024
 
-    public init(
-        baseURL: URL = URL(string: "http://127.0.0.1:18790")!,
-        bearerToken: String? = nil,
-        session: URLSession = .shared
-    ) {
-        self.baseURL = baseURL
-        self.bearerToken = bearerToken
-        self.session = session
-    }
-
-    public func setBearerToken(_ token: String?) {
-        self.bearerToken = token
-    }
-
-    public func checkHealth() async throws -> SolirRemoteHealth {
-        var req = URLRequest(url: baseURL.appendingPathComponent("api/v1/health"))
-        if let token = bearerToken, !token.isEmpty {
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    public static func encode(_ frame: SolirClefFrame) -> Data? {
+        guard frame.payload.count <= maxPayloadBytes else {
+            return nil
         }
-        let (data, _) = try await session.data(for: req)
-        return try JSONDecoder().decode(SolirRemoteHealth.self, from: data)
+        var out = Data(capacity: headerBytes + frame.payload.count)
+        out.append(frame.kind)
+        var lengthBE = UInt32(frame.payload.count).bigEndian
+        withUnsafeBytes(of: &lengthBE) { raw in
+            out.append(contentsOf: raw)
+        }
+        out.append(frame.payload)
+        return out
+    }
+
+    public static func decode(_ bytes: Data) -> SolirClefFrame? {
+        guard bytes.count >= headerBytes else {
+            return nil
+        }
+        let kind = bytes[bytes.startIndex]
+        let lenStart = bytes.index(bytes.startIndex, offsetBy: 1)
+        let lenEnd = bytes.index(lenStart, offsetBy: 4)
+        let length = bytes[lenStart..<lenEnd].reduce(UInt32(0)) { acc, b in
+            (acc << 8) | UInt32(b)
+        }
+        let payloadLen = Int(length)
+        guard payloadLen <= maxPayloadBytes, bytes.count == headerBytes + payloadLen else {
+            return nil
+        }
+        let payload = bytes.subdata(in: lenEnd..<bytes.endIndex)
+        return SolirClefFrame(kind: kind, payload: payload)
+    }
+}
+
+public actor SolirClefLinkClient {
+    private let adapter: SolirUniFFINativeAdapter?
+
+    public init(adapter: SolirUniFFINativeAdapter? = nil) {
+        self.adapter = adapter
+    }
+
+    public func sendFrame(kind: UInt8, payload: Data) -> Bool {
+        guard let encoded = SolirClefFrameCodec.encode(SolirClefFrame(kind: kind, payload: payload)) else {
+            return false
+        }
+        adapter?.linkSend(frame: encoded)
+        return adapter != nil
+    }
+
+    public func sendHeartbeat() -> Bool {
+        sendFrame(kind: 0x01, payload: Data())
     }
 }

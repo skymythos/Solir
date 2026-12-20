@@ -23,17 +23,13 @@ interface DesktopDictationBridge {
 }
 
 interface GlobalDictationHost {
-  readonly solirElectron?: { readonly desktopDelight?: DesktopDictationBridge };
-  readonly solirElectronBridge?: { readonly desktopDelight?: DesktopDictationBridge };
+  readonly solirDesktopBridge?: { readonly desktopDelight?: DesktopDictationBridge };
 }
 
 function resolveDictationBridge(): DesktopDictationBridge | null {
   const host = globalThis as GlobalDictationHost;
-  if (host.solirElectron?.desktopDelight?.startLiveDictation) {
-    return host.solirElectron.desktopDelight;
-  }
-  if (host.solirElectronBridge?.desktopDelight?.startLiveDictation) {
-    return host.solirElectronBridge.desktopDelight;
+  if (host.solirDesktopBridge?.desktopDelight?.startLiveDictation) {
+    return host.solirDesktopBridge.desktopDelight;
   }
   return null;
 }

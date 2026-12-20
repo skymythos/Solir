@@ -50,7 +50,7 @@ func TestWorktreeAndCollectDiff(t *testing.T) {
 	}
 
 	summary, files := CollectDiff(context.Background(), wtDir)
-	if len(files) != 2 || !strings.Contains(summary, "共变更 2 个文件") {
+	if len(files) != 2 || !strings.Contains(summary, "2 file(s) changed") {
 		t.Fatalf("unexpected diff: summary=%q files=%+v", summary, files)
 	}
 }

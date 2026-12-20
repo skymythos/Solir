@@ -1,28 +1,33 @@
-# Contributing to SkyBot
+# Contributing to Solir
 
-Thank you for your interest in contributing to **SkyBot**!
+Thank you for your interest in contributing to **Solir**!
 
-## Development Setup
+Before submitting changes, review [AGENTS.md](AGENTS.md), [context-kg/index.md](context-kg/index.md), [solir-stave.md](context-kg/technical/architecture/solir-stave.md), [solir-clef.md](context-kg/technical/architecture/solir-clef.md), and [code-design.md](context-kg/technical/standards/code-design.md).
+
+## Development Setup & Verification
 
 ```bash
-go test -race ./...
-go vet ./...
-make build
+make fix           # Auto-fix formatting and mechanical drift
+make check-fast    # Fast inner loop (vet, AST guards, lint/types, synctest)
+make check-gate    # Full Go, TypeScript/Stave, Rust, and Swift gate
+make check-formal  # Fail-closed TLC (TLA+) and Lean 4 formal checks
 ```
-
-SkyBot intentionally keeps zero external Go module dependencies in `go.mod` so anyone can build, audit, and hack on the core locally without supply-chain friction.
 
 ## High-Impact Contribution Areas
 
-1. **Enterprise IM Plugins (`internal/im/`)**
-   - See [docs/im-plugin-guide.md](docs/im-plugin-guide.md) to add or improve adapters (Microsoft Teams, Mattermost, Discord, custom internal IM gateways).
-2. **Runtime & Model Drivers (`internal/runtime/`)**
-   - Add native streaming, Anthropic Messages API format, or local CLI bridge wrappers while keeping the `Runtime` interface clean.
-3. **Desktop Packaging & TUI Polish**
-   - Improvements to terminal rendering (`internal/tui`), keyboard navigation, and future native desktop wrappers (Tauri / macOS / Windows) over `skybot serve`.
+1. **Control Plane, Trust & Dual-Boundary Sandbox (`internal/{clef,sandbox,auth}`)**:
+   - Extend Clef Protobuf RPCs (`proto/solir/clef/v1/`), keep `internal/clef/trust_policy.go` exhaustive, and enforce OS-native sandbox isolation (`Seatbelt`, `bubblewrap`, `NetworkProxy`).
+2. **Plugins & Cross-Product Integrations (`internal/plugins/{feishulark,slack,github}`, `internal/connector`, `internal/remote`)**:
+   - Keep outbound IM cards single-source via `packages/i18n/locales/*/im.json` (`embed.go`), preserve `INV-09` redline approval enforcement, and keep Cloud Connector and Remote SSH cleanly separated.
+3. **Client Kernel & Shared UI (`packages/{stave,ui-react,native-spec,i18n}`)**:
+   - Follow `INV-01`–`INV-10`, atomic block subscriptions, zero ternaries, and zero hardcoded UI copy.
+4. **Unified Desktop & Mobile Shells (`apps/{desktop,ios,android}`, `crates/`)**:
+   - Build macOS desktop via `make build-macos`, run Tauri 2 dev via `make run-tauri`, and keep mobile shells strictly on the 16 universal `NativeBaseModules` with single-channel `solirBridge` on iOS.
 
 ## Pull Request Checklist
 
-- Include unit tests (`go test -race ./...` must pass cleanly).
-- Keep all code and comments self-contained and free of hardcoded secrets or customer-specific endpoints.
+- Use English Conventional Commits (`feat(scope): ...`, `fix(scope): ...`).
+- Keep zero CJK characters outside `packages/i18n/locales/zh-CN/*.json` and generated tables.
+- Keep zero prose comments in hand-written code and zero lint/type escape hatches.
+- Run `make check-gate` (and `make check-formal` when modifying control plane, trust, sandbox, PTY, or i18n).
 - All contributions are licensed under the Apache License 2.0.

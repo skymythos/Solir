@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +30,40 @@ const (
 	UpdaterVerifierGo     = "go-fips204-fallback"
 	UpdaterSigningContext = "solir-tuf-pqc-v1"
 	pqcUpdaterExecTimeout = 15 * time.Second
+	maxUpdaterFeedBytes   = 1 << 20
+	updaterFeedTimeout    = 5 * time.Second
 )
+
+func FetchRemoteUpdaterManifest(ctx context.Context, feedURL string) (string, int, error) {
+	cleanURL := strings.TrimSpace(feedURL)
+	if cleanURL == "" {
+		return "", 0, nil
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, updaterFeedTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, cleanURL, nil)
+	if err != nil {
+		return "", 0, fmt.Errorf("build updater feed request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	client := &http.Client{Timeout: updaterFeedTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", resp.StatusCode, fmt.Errorf("updater feed returned HTTP %d", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxUpdaterFeedBytes+1))
+	if err != nil {
+		return "", resp.StatusCode, fmt.Errorf("read updater feed body: %w", err)
+	}
+	if len(raw) > maxUpdaterFeedBytes {
+		return "", resp.StatusCode, errors.New("updater feed exceeded 1 MiB limit")
+	}
+	return strings.TrimSpace(string(raw)), resp.StatusCode, nil
+}
 
 type UpdaterManifest struct {
 	Version           uint64 `json:"version"`

@@ -12,38 +12,6 @@ const SWIFT_UI_LITERAL_RE = /(?:Text|Button|Label|Picker|TextField|\.help)\(\s*"
 const ALLOWLIST_EXACT = new Set(["", "Solir", "⌘K", "Iroh P2P", "Solir · solird", "Diff", "Local", "solir-tray"]);
 const SKIP_DIRS = new Set(["Generated", "generated", ".build", "target", "node_modules", "dist", "__tests__", "pb"]);
 
-const STAGE2_SWIFT_UI_LITERAL_RATCHET = {
-  "apps/macos/Sources/SolirMacOS/SolirDockedWorkbenchPane.swift": 4,
-  "apps/macos/Sources/SolirMacOS/SolirEmbeddedBrowserPane.swift": 1,
-  "apps/macos/Sources/SolirMacOS/SolirNativeComposerDock.swift": 1,
-  "apps/macos/Sources/SolirMacOS/SolirSlashPickerView.swift": 1,
-  "apps/macos/Sources/SolirMacOS/SolirSystemTerminalPane.swift": 2,
-};
-
-const STAGE2_SWIFT_HELPER_RATCHET = {
-  "apps/macos/Sources/SolirMacOS/SolirAnimatedEffortSlider.swift": 3,
-  "apps/macos/Sources/SolirMacOS/SolirDockedWorkbenchPane.swift": 81,
-  "apps/macos/Sources/SolirMacOS/SolirEmbeddedBrowserPane.swift": 1,
-  "apps/macos/Sources/SolirMacOS/SolirLocalization.swift": 3,
-  "apps/macos/Sources/SolirMacOS/SolirNativeComponentRegistry.swift": 1,
-  "apps/macos/Sources/SolirMacOS/SolirNativeComposerDock.swift": 30,
-  "apps/macos/Sources/SolirMacOS/SolirSlashPickerView.swift": 5,
-  "apps/macos/Sources/SolirMacOS/SolirSystemTerminalPane.swift": 1,
-  "apps/macos/Sources/SolirMacOS/SolirWorkbenchQuickMenu.swift": 11,
-};
-
-const STAGE2_SWIFT_CJK_RATCHET = {
-  "apps/macos/Sources/SolirMacOS/SolirAnimatedEffortSlider.swift": 4,
-  "apps/macos/Sources/SolirMacOS/SolirBrandIcons.swift": 5,
-  "apps/macos/Sources/SolirMacOS/SolirDockedWorkbenchPane.swift": 88,
-  "apps/macos/Sources/SolirMacOS/SolirEmbeddedBrowserPane.swift": 17,
-  "apps/macos/Sources/SolirMacOS/SolirLocalization.swift": 12,
-  "apps/macos/Sources/SolirMacOS/SolirNativeComposerDock.swift": 30,
-  "apps/macos/Sources/SolirMacOS/SolirSlashPickerView.swift": 5,
-  "apps/macos/Sources/SolirMacOS/SolirSystemTerminalPane.swift": 7,
-  "apps/macos/Sources/SolirMacOS/SolirWorkbenchQuickMenu.swift": 11,
-};
-
 const CJK_SCAN_SPECS = [
   { dir: "proto", exts: [".proto"], skipTests: false },
   { dir: "formal", exts: [".tla", ".lean"], skipTests: false },
@@ -54,13 +22,21 @@ const CJK_SCAN_SPECS = [
   { dir: "packages/stave/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
   { dir: "packages/ui-react/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
   { dir: "apps/canvas/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
-  { dir: "apps/electron/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
-  { dir: "apps/electron/native", exts: [".swift", ".c", ".h"], skipTests: false },
-  { dir: "apps/macos/Sources", exts: [".swift"], skipTests: false, ratchet: STAGE2_SWIFT_CJK_RATCHET },
+  { dir: "apps/desktop/native", exts: [".swift", ".c", ".h"], skipTests: false },
   { dir: "apps/ios/Sources", exts: [".swift"], skipTests: false },
   { dir: "apps/android/app/src/main/java", exts: [".kt"], skipTests: false },
   { dir: "apps/desktop/src-tauri/src", exts: [".rs"], skipTests: true },
+  { dir: "context-kg", exts: [".md"], skipTests: false },
+  { dir: ".agents/skills/sharpen", exts: [".md"], skipTests: false },
+  { dir: ".agents/skills/solir-architecture-taste", exts: [".md"], skipTests: false },
+  { dir: ".agents/skills/solir-swarm-stage", exts: [".md"], skipTests: false },
+  { dir: ".agents/skills/verify-solir", exts: [".md", ".sh"], skipTests: false },
+  { dir: ".agents/skills/verify-solir-formal", exts: [".md"], skipTests: false },
+  { dir: "deploy", exts: [".md"], skipTests: false },
+  { dir: "runtime/pi", exts: [".md", ".mjs"], skipTests: false },
 ];
+
+const ROOT_CJK_FILES = ["README.md", "AGENTS.md", "CONTRIBUTING.md", "apps/desktop/README.md"];
 
 function extractPlaceholders(str) {
   return Array.from(str.matchAll(PLACEHOLDER_RE), (m) => m[1]).toSorted();
@@ -169,16 +145,19 @@ function runGate1(errors) {
 }
 
 function checkGoImParity(imCatalog, errors) {
-  const goImText = readAllText(path.join(root, "internal/im"), ".go");
+  const goImText =
+    readAllText(path.join(root, "internal/plugins"), ".go") +
+    "\n" +
+    readAllText(path.join(root, "internal/clef"), ".go");
   const goImRefs = new Set([
     ...Array.from(goImText.matchAll(/i18n\.T\([^,]+,\s*"([^"]+)"/g), (m) => m[1]),
     ...Array.from(goImText.matchAll(/(?:\b[a-zA-Z_][a-zA-Z0-9_]*|i18n\.ForLocale\([^)]*\))\.T\(\s*"([^"]+)"/g), (m) => m[1]),
   ]);
   for (const key of goImRefs) {
-    if (!(key in imCatalog)) errors.push(`[Gate 2] Go internal/im references unknown im.json key: "${key}"`);
+    if (!(key in imCatalog)) errors.push(`[Gate 2] Go internal/plugins|clef references unknown im.json key: "${key}"`);
   }
   for (const key of Object.keys(imCatalog)) {
-    if (!goImRefs.has(key)) errors.push(`[Gate 2] Dead im.json key never referenced in internal/im: "${key}"`);
+    if (!goImRefs.has(key)) errors.push(`[Gate 2] Dead im.json key never referenced in internal/plugins|clef: "${key}"`);
   }
 }
 
@@ -234,6 +213,60 @@ const RETIRED_LOCKED_NATIVE_KEYS = new Set([
   "quickMenu.plugins",
   "quickMenu.threads",
   "quickMenu.pendingApprovals",
+  "nav.employees",
+  "nav.market",
+  "toolbar.toggleSidebar",
+  "toolbar.collapseSidebar",
+  "toolbar.quickCommand",
+  "toolbar.sideChat",
+  "toolbar.sideChatTooltip",
+  "toolbar.workbench",
+  "toolbar.workbenchTooltip",
+  "toolbar.sessionOverview",
+  "toolbar.maximizeWindow",
+  "toolbar.restoreWindow",
+  "toolbar.switchToDark",
+  "toolbar.switchToLight",
+  "sidebar.mainChat",
+  "sidebar.openThreadChat",
+  "sidebar.dirsUnit",
+  "workbench.tabTerminal",
+  "workbench.terminalReady",
+  "approval.actionLabel",
+  "approval.channelLabel",
+  "approval.approveButton",
+  "ade.modeChat",
+  "ade.modeCode",
+  "ade.destinationsSection",
+  "review.backToSidebar",
+  "worktree.refresh",
+  "toolbar.cycleLayout",
+  "toolbar.reopenTab",
+  "toolbar.toggleTerminal",
+  "toolbar.inspectorToggle",
+  "inspector.activeSession",
+  "inspector.noActiveSession",
+  "inspector.quickActions",
+  "inspector.openDiff",
+  "inspector.openFiles",
+  "inspector.openTerminal",
+  "inspector.openSideChat",
+  "inspector.streaming",
+  "inspector.idle",
+  "inspector.modelLabel",
+  "inspector.projectLabel",
+  "inspector.statusLabel",
+  "inspector.cliLabel",
+  "composer.contextWindow",
+  "composer.contextWindowSummary",
+  "composer.cliReported",
+  "composer.estimated",
+  "composer.inputTokens",
+  "composer.cachedTokens",
+  "composer.outputTokens",
+  "composer.remainingTokens",
+  "composer.estimatedHint",
+  "composer.quoting",
 ]);
 
 function isNativeKeyConsumed(key, corpora) {
@@ -249,11 +282,9 @@ function runGate2(enCatalogs, errors) {
   checkGoImParity(enCatalogs.im, errors);
   const corpora = {
     swift:
-      readAllText(path.join(root, "apps/macos/Sources/SolirMacOS"), ".swift") +
-      "\n" +
       readAllText(path.join(root, "apps/ios/Sources/SolirIOS"), ".swift") +
       "\n" +
-      readAllText(path.join(root, "apps/electron/native"), ".swift"),
+      readAllText(path.join(root, "apps/desktop/native"), ".swift"),
     kotlin: readAllText(path.join(root, "apps/android/app/src/main/java/ai/solir/app"), ".kt"),
     rust: readAllText(path.join(root, "apps/desktop/src-tauri/src"), ".rs"),
     react: readAllText(path.join(root, "packages/ui-react/src/components"), ".tsx"),
@@ -272,14 +303,12 @@ function countSwiftAdHocHelpers(relSlash, content) {
 
 function checkSwiftI18nFile(rel, content, errors) {
   const hits = Array.from(content.matchAll(SWIFT_UI_LITERAL_RE), (m) => m[1]).filter((s) => !isTechnicalLiteral(s));
-  const maxLiterals = STAGE2_SWIFT_UI_LITERAL_RATCHET[rel] || 0;
-  if (hits.length > maxLiterals) {
-    errors.push(`[Gate 3] Hardcoded Swift UI string(s) in ${rel} (found ${hits.length}, max allowed ${maxLiterals}): ${hits.slice(0, 3).map((s) => `"${s}"`).join(", ")}`);
+  if (hits.length > 0) {
+    errors.push(`[Gate 3] Hardcoded Swift UI string(s) in ${rel} (found ${hits.length}): ${hits.slice(0, 3).map((s) => `"${s}"`).join(", ")}`);
   }
   const helperCount = countSwiftAdHocHelpers(rel, content);
-  const maxHelpers = STAGE2_SWIFT_HELPER_RATCHET[rel] || 0;
-  if (helperCount > maxHelpers) {
-    errors.push(`[Gate 3] Ad-hoc Swift i18n helper (SolirL10n/registry.t/func t) in ${rel} (found ${helperCount}, max allowed ${maxHelpers}); use SolirI18nStore / SolirTextKey`);
+  if (helperCount > 0) {
+    errors.push(`[Gate 3] Ad-hoc Swift i18n helper (SolirL10n/registry.t/func t) in ${rel} (found ${helperCount}); use SolirI18nStore / SolirTextKey`);
   }
 }
 
@@ -293,11 +322,7 @@ function checkNativeFileRegex(item, errors) {
 }
 
 function runGate3(errors) {
-  for (const absPath of collectFiles(path.join(root, "apps/macos/Sources"), [".swift"], false, [])) {
-    const rel = path.relative(root, absPath).split(path.sep).join("/");
-    checkSwiftI18nFile(rel, fs.readFileSync(absPath, "utf8"), errors);
-  }
-  for (const absPath of collectFiles(path.join(root, "apps/electron/native"), [".swift"], false, [])) {
+  for (const absPath of collectFiles(path.join(root, "apps/desktop/native"), [".swift"], false, [])) {
     const rel = path.relative(root, absPath).split(path.sep).join("/");
     checkSwiftI18nFile(rel, fs.readFileSync(absPath, "utf8"), errors);
   }
@@ -332,6 +357,12 @@ function runGate4ZeroCJK(errors) {
     const files = collectFiles(path.join(root, spec.dir), spec.exts, spec.skipTests, []);
     scannedFiles += files.length;
     for (const absPath of files) checkFileZeroCJK(absPath, spec.ratchet, errors);
+  }
+  for (const rel of ROOT_CJK_FILES) {
+    const absPath = path.join(root, rel);
+    if (!fs.existsSync(absPath)) continue;
+    scannedFiles += 1;
+    checkFileZeroCJK(absPath, undefined, errors);
   }
   return scannedFiles;
 }

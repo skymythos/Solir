@@ -77,15 +77,15 @@ fi
 if [[ -n "${SOLIR_APP_VERSION:-}" ]]; then
   APP_VERSION="${SOLIR_APP_VERSION#v}"
 else
-  APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT_DIR/apps/electron/package.json" | head -n 1)"
+  APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT_DIR/apps/desktop/src-tauri/tauri.conf.json" | head -n 1)"
   APP_VERSION="${APP_VERSION:-1.0.0}"
 fi
 ARCH="$(normalize_arch "${ARCH_INPUT:-${SOLIR_ARCH:-$(uname -m)}}")"
 DMG_PATH="$ROOT_DIR/dist/Solir-${APP_VERSION}-${ARCH}.dmg"
 SHA_PATH="${DMG_PATH}.sha256"
 
-echo "[solir-dmg] Building and signing Solir-Electron.app ($ARCH, identity: $SIGN_IDENTITY)..."
-SOLIR_ARCH="$ARCH" SOLIR_APP_VERSION="$APP_VERSION" SOLIR_CODESIGN_IDENTITY="$SIGN_IDENTITY" bash "$ROOT_DIR/scripts/build-solir-electron-app.sh"
+echo "[solir-dmg] Building and signing Solir.app ($ARCH, identity: $SIGN_IDENTITY)..."
+SOLIR_ARCH="$ARCH" SOLIR_APP_VERSION="$APP_VERSION" SOLIR_CODESIGN_IDENTITY="$SIGN_IDENTITY" bash "$ROOT_DIR/scripts/build-solir-macos-app.sh"
 
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/solir-dmg-stage.XXXXXX")"
 cleanup_stage() {
@@ -93,7 +93,7 @@ cleanup_stage() {
 }
 trap cleanup_stage EXIT
 
-ditto "$ROOT_DIR/dist/Solir-Electron.app" "$STAGE_DIR/Solir.app"
+ditto "$ROOT_DIR/dist/Solir.app" "$STAGE_DIR/Solir.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 
 rm -f "$DMG_PATH" "$SHA_PATH"

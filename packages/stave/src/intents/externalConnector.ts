@@ -11,7 +11,7 @@ import {
   type RawIntentObject as Obj,
 } from "./externalFields";
 
-const ENV_VALUES: readonly ExecutionEnvironmentName[] = ["local", "remote"];
+const ENV_VALUES: readonly ExecutionEnvironmentName[] = ["local", "remote", "ssh"];
 const BROWSER_MODE_VALUES: readonly ConnectorBrowserModeName[] = ["isolated", "attach"];
 const FILTER_VALUES: readonly SidebarEnvFilter[] = ["all", "local", "remote"];
 
@@ -89,6 +89,7 @@ export const EXTERNAL_CONNECTOR_PARSERS: Readonly<
     kind: "connector.setTargetEnv",
     env: reqOneOf(o, "env", ENV_VALUES),
     clusterId: optStr(o, "clusterId", "connector.setTargetEnv"),
+    sshHostId: optStr(o, "sshHostId", "connector.setTargetEnv"),
   }),
   "connector.setSidebarFilter": (o) => ({
     kind: "connector.setSidebarFilter",

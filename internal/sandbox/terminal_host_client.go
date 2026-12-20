@@ -312,8 +312,8 @@ func (c *TerminalHostClient) roundTrip(ctx context.Context, cmd string) (string,
 	if reply == "" {
 		return "", errors.New("empty reply from solir-terminal-host")
 	}
-	if strings.HasPrefix(reply, "ERR ") {
-		return "", errors.New(strings.TrimPrefix(reply, "ERR "))
+	if after, ok := strings.CutPrefix(reply, "ERR "); ok {
+		return "", errors.New(after)
 	}
 	return reply, nil
 }

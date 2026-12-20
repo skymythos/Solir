@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -314,9 +315,7 @@ func collectACPMCPEnv(srv isolation.MCPServerSpec, envOverlay map[string]string)
 			merged[key] = val
 		}
 	}
-	for k, v := range srv.Env {
-		merged[k] = v
-	}
+	maps.Copy(merged, srv.Env)
 	if len(merged) == 0 {
 		return []acpMCPEnvVar{}
 	}

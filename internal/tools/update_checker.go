@@ -146,11 +146,11 @@ func detectHomebrewUpgrade(paths ...string) ([]string, bool) {
 }
 
 func extractSegmentAfterMarker(path, marker string) (string, bool) {
-	idx := strings.Index(path, marker)
-	if idx < 0 {
+	_, after, ok := strings.Cut(path, marker)
+	if !ok {
 		return "", false
 	}
-	rest := path[idx+len(marker):]
+	rest := after
 	seg, _, _ := strings.Cut(rest, "/")
 	if !isSafePackageToken(seg) {
 		return "", false

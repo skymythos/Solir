@@ -20,7 +20,7 @@ import (
 const maxTraceEntries = 100
 
 // ErrAgentControlDisabled is returned when the agent calls the browser tool while manual takeover is active.
-var ErrAgentControlDisabled = errors.New("浏览器当前处于「人工接管中」，尚未开启 Agent 托管。请在右侧浏览器面板底部点击「交还 Agent」后再重试")
+var ErrAgentControlDisabled = errors.New("browser is currently under manual control; enable Agent control in the browser panel and retry")
 
 type persistedConfig struct {
 	Mode         string `json:"mode"`
@@ -265,7 +265,7 @@ func (m *Manager) snapshotLockedFields() statusSnapshot {
 func buildBrowserSetupHint(mode string, attachErr, chromeErr error) string {
 	switch {
 	case mode == ModeAttach && attachErr != nil:
-		return "请在日常 Chrome 地址栏打开 chrome://inspect/#remote-debugging 并勾选启用本地远程调试端口（允许连接），或切换为「内嵌浏览器」/「独立工作浏览器」。"
+		return "Open chrome://inspect/#remote-debugging in Chrome and enable local remote debugging, or switch to Embedded Browser or Isolated Browser."
 	case mode == ModeIsolated && chromeErr != nil:
 		return chromeErr.Error()
 	default:
@@ -382,7 +382,7 @@ func (m *Manager) executeEmbedded(ctx context.Context, projectID string, in vali
 	hasSub := len(m.subscribers) > 0
 	m.mu.Unlock()
 	if !hasSub {
-		return ActionResult{}, errors.New("内嵌浏览器视图尚未就绪，请先打开 SkyBot 右侧「浏览器」面板")
+		return ActionResult{}, errors.New("embedded browser view is not ready; open the right-side Browser panel in Solir first")
 	}
 
 	cmdID := fmt.Sprintf("bcmd-%d-%d", time.Now().UnixMilli(), m.seq.Add(1))
@@ -414,7 +414,7 @@ func (m *Manager) executeEmbedded(ctx context.Context, projectID string, in vali
 		}
 		return out.Result, nil
 	case <-execCtx.Done():
-		return ActionResult{}, fmt.Errorf("内嵌浏览器执行超时或已取消 (%s): %w", in.raw.Action, execCtx.Err())
+		return ActionResult{}, fmt.Errorf("embedded browser action timed out or was canceled (%s): %w", in.raw.Action, execCtx.Err())
 	}
 }
 
@@ -449,7 +449,7 @@ func (m *Manager) ensureCDPEndpoint(ctx context.Context, mode string) (string, e
 		}
 		wsURL, err := ReadDevToolsActivePort(attachDir)
 		if err != nil {
-			return "", errors.New("未检测到日常 Chrome 的远程调试端口：请在日常 Chrome 打开 chrome://inspect/#remote-debugging 勾选启用并允许连接，或切换为「内嵌浏览器」/「独立工作浏览器」")
+			return "", errors.New("no Chrome remote debugging port detected; enable it at chrome://inspect/#remote-debugging or switch to Embedded Browser or Isolated Browser")
 		}
 		return wsURL, nil
 	}
@@ -512,7 +512,7 @@ func waitDevToolsEndpoint(ctx context.Context, profileDir string, done <-chan er
 		}
 		select {
 		case exitErr := <-done:
-			return "", errors.Join(errors.New("本机独立浏览器未能保持运行"), exitErr)
+			return "", errors.Join(errors.New("isolated local browser exited unexpectedly"), exitErr)
 		case <-waitCtx.Done():
 			return "", waitCtx.Err()
 		case <-ticker.C:
@@ -591,7 +591,7 @@ func (m *Manager) recordTrace(projectID, mode string, in ActionInput, res Action
 func summarizeBrowserAction(in ActionInput, res ActionResult, err error) string {
 	detail := formatBrowserActionDetail(in, res)
 	if err != nil {
-		return detail + " [失败]"
+		return detail + " [failed]"
 	}
 	return detail
 }

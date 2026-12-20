@@ -13,9 +13,9 @@ export interface PtyBinaryBridge {
   ): () => void;
 }
 
-interface ElectronWindowWithPty {
+interface DesktopWindowWithPty {
   readonly solirHost?: unknown;
-  readonly solirElectronBridge?: {
+  readonly solirDesktopBridge?: {
     readonly host?: unknown;
     readonly pty?: PtyBinaryBridge;
   };
@@ -25,10 +25,10 @@ const MAX_REPLAY_BYTES_PER_SESSION = 64 * 1024;
 
 export function resolveWindowElectronPtyBridge(): PtyBinaryBridge | null {
   if (typeof window === "undefined") return null;
-  const win = window as unknown as ElectronWindowWithPty;
-  if (win.solirHost !== "electron") return null;
-  const bridge = win.solirElectronBridge;
-  if (!bridge || bridge.host !== "electron" || !bridge.pty) return null;
+  const win = window as unknown as DesktopWindowWithPty;
+  if (win.solirHost !== "tauri-2") return null;
+  const bridge = win.solirDesktopBridge;
+  if (!bridge || bridge.host !== "tauri-2" || !bridge.pty) return null;
   if (typeof bridge.pty.send !== "function") return null;
   return bridge.pty;
 }

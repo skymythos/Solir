@@ -32,8 +32,8 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   };
 }
 
-interface MockGlobalSolirElectron {
-  solirElectron?: {
+interface MockGlobalSolirDesktop {
+  solirDesktopBridge?: {
     desktopDelight?: {
       captureAppshot?: (mode: string) => Promise<{
         ok: boolean;
@@ -50,7 +50,7 @@ interface MockGlobalSolirElectron {
 
 afterEach(() => {
   cleanup();
-  delete (globalThis as MockGlobalSolirElectron).solirElectron;
+  delete (globalThis as MockGlobalSolirDesktop).solirDesktopBridge;
 });
 
 function makeStageDGraph() {
@@ -200,7 +200,7 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
       screenshotDataUrl: "data:image/png;base64,iVBORw0KGgo=",
       axTreeSummary: "AXWindow: Solir Design Spec",
     });
-    (globalThis as MockGlobalSolirElectron).solirElectron = {
+    (globalThis as MockGlobalSolirDesktop).solirDesktopBridge = {
       desktopDelight: { captureAppshot },
     };
 
@@ -350,7 +350,7 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
     });
 
     const submitOverlayPrompt = vi.fn().mockResolvedValue(undefined);
-    (globalThis as MockGlobalSolirElectron).solirElectron = {
+    (globalThis as MockGlobalSolirDesktop).solirDesktopBridge = {
       desktopDelight: { submitOverlayPrompt },
     };
 

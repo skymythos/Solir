@@ -220,7 +220,7 @@ func (g *Gateway) prepareStructuredTurnRequest(
 		return adapters.TurnRequest{}, &parsedCLIOutput{Text: g.missingToolMessage(toolID)}, nil
 	}
 
-	ep, coordCfg, prep, mountedEnv, systemPrompt, err := g.prepareStructuredEphemeralRun(sessionID, runID, toolID, layout.Root, sendReq)
+	ep, coordCfg, prep, mountedEnv, mountedGrants, systemPrompt, err := g.prepareStructuredEphemeralRun(sessionID, runID, toolID, layout.Root, sendReq)
 	if err != nil {
 		return adapters.TurnRequest{}, nil, err
 	}
@@ -240,7 +240,8 @@ func (g *Gateway) prepareStructuredTurnRequest(
 		return adapters.TurnRequest{}, &parsedCLIOutput{Text: authMsg}, fmt.Errorf("%s sandbox authentication required", toolID)
 	}
 
-	execGrants := g.buildCodexExecGrants(snap.PathGrants, attachments, binPath, layout.Root, coordCfg.IsMainChat)
+	baseGrants := append(append([]sandbox.PathGrant(nil), snap.PathGrants...), mountedGrants...)
+	execGrants := g.buildCodexExecGrants(baseGrants, attachments, binPath, layout.Root, coordCfg.IsMainChat)
 	userPrompt := g.buildStructuredUserPrompt(sessionID, runID, prompt, attachments)
 	isolationKey := computeCodexWorkerIsolationKey(profileID, coordCfg, envOverlay["CODEX_HOME"], extraArgs, execGrants, g.pluginToolsRevision())
 	permMode := g.currentPermissionMode()
@@ -283,9 +284,9 @@ func (g *Gateway) prepareStructuredTurnRequest(
 func (g *Gateway) prepareStructuredEphemeralRun(
 	sessionID, runID, toolID, layoutRoot string,
 	sendReq *clefpb.SendPromptRequest,
-) (computeruse.Endpoint, coordRunConfig, *isolation.PreparedRun, map[string]string, string, error) {
+) (computeruse.Endpoint, coordRunConfig, *isolation.PreparedRun, map[string]string, []sandbox.PathGrant, string, error) {
 	ep, baseMCPs := g.prepareComputerUseForRun()
-	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
+	systemPrompt, mcpServers, mountedEnv, mountedGrants := g.resolveMountedRunContextWithGrants(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
 	if profilePrompt := g.resolveSessionAgentProfilePrompt(sessionID); profilePrompt != "" {
 		systemPrompt = combinePromptSections(profilePrompt, systemPrompt)
 	}
@@ -299,7 +300,7 @@ func (g *Gateway) prepareStructuredEphemeralRun(
 		MCPServers:   mcpServers,
 		SystemPrompt: systemPrompt,
 	})
-	return ep, coordCfg, prep, mountedEnv, systemPrompt, err
+	return ep, coordCfg, prep, mountedEnv, mountedGrants, systemPrompt, err
 }
 
 func (g *Gateway) buildCodexExecGrants(
@@ -487,14 +488,12 @@ func (b *structuredStreamBridge) spawnApprovalHandler(prompt adapters.ApprovalPr
 }
 
 func (b *structuredStreamBridge) spawnUserInputHandler(prompt adapters.UserInputPrompt) {
-	b.approvalWG.Add(1)
-	go func() {
-		defer b.approvalWG.Done()
+	b.approvalWG.Go(func() {
 		answers := b.resolveCodexUserInput(prompt)
 		if err := b.gw.adapters.RespondUserInput(b.sessionID, prompt.RequestID, answers); err != nil {
 			slog.Debug("codex respond user input skipped", "sessionId", b.sessionID, "requestId", prompt.RequestID, "err", err)
 		}
-	}()
+	})
 }
 
 func (b *structuredStreamBridge) resolveCodexUserInput(prompt adapters.UserInputPrompt) map[string][]string {

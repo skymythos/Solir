@@ -6,7 +6,7 @@ This repository enforces deterministic quality via the **Poteto Pyramid** (`Code
 
 1. **Auto-fix mechanical drift**: run `make fix` after formatting, Protobuf/i18n schema edits, or Go dependency changes.
 2. **After every edit**: run `make check-fast` (target `<10s`) to catch formatting, `go vet`, AST invariants, TS lint/types, and `testing/synctest` concurrency regressions immediately.
-3. **Before finishing any task, stage, or PR**: run `make check-gate` (target `<45s`) and `make check-formal` (fail-closed TLC + Lean 4 whenever control plane, trust, sandbox, PTY, or i18n changes) and verify 0 warnings / 0 errors across Go, TypeScript/Stave/Electron, Rust, and Swift.
+3. **Before finishing any task, stage, or PR**: run `make check-gate` (target `<45s`) and `make check-formal` (fail-closed TLC + Lean 4 whenever control plane, trust, sandbox, PTY, or i18n changes) and verify 0 warnings / 0 errors across Go, TypeScript/Stave, Rust, and Swift.
 4. **Before releases or deep protocol/sandbox refactors**: run `make check-deep` (`NilAway`, TLA+, Lean 4, time-boxed `go test -fuzz`, `deadcode`, `go fix -diff`).
 
 ## Non-Negotiable Rules ("Fix Root Causes")

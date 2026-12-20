@@ -79,11 +79,11 @@ func populateRuntimeAssets(info *RuntimeInfo, runtimeDir string) {
 func finalizeRuntimeAvailability(ctx context.Context, info *RuntimeInfo) {
 	needsNode := info.PiCLIPath != "" && (strings.HasSuffix(info.PiCLIPath, ".js") || strings.HasSuffix(info.PiCLIPath, ".mjs"))
 	if info.PiCLIPath == "" {
-		info.Message = "未检测到内置 Pi CLI (@earendil-works/pi-coding-agent)"
+		info.Message = "Bundled Pi CLI (@earendil-works/pi-coding-agent) not found"
 		return
 	}
 	if needsNode && info.NodePath == "" {
-		info.Message = "已定位 Pi CLI，但未找到可用 Node.js 运行时"
+		info.Message = "Located Pi CLI, but no usable Node.js runtime was found"
 		return
 	}
 	if ver := probePiVersion(ctx, info.NodePath, info.PiCLIPath, needsNode); ver != "" {
@@ -93,10 +93,10 @@ func finalizeRuntimeAvailability(ctx context.Context, info *RuntimeInfo) {
 	}
 	info.Available = true
 	if info.ModelReady {
-		info.Message = "Pi " + info.Version + " 已就绪，已检测到模型凭据 (" + strings.Join(info.DetectedProviders, ", ") + ")"
+		info.Message = "Pi " + info.Version + " ready with detected model credentials (" + strings.Join(info.DetectedProviders, ", ") + ")"
 		return
 	}
-	info.Message = "Pi " + info.Version + " 运行时已就绪，请先在 Environment 中配置模型 API Key"
+	info.Message = "Pi " + info.Version + " runtime ready; configure a model API key in Environment first"
 }
 
 type piDirCandidate struct {

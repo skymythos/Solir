@@ -85,6 +85,7 @@ type Project struct {
 	ClusterId         string                 `protobuf:"bytes,11,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
 	RemoteWorkspaceId string                 `protobuf:"bytes,12,opt,name=remote_workspace_id,json=remoteWorkspaceId,proto3" json:"remote_workspace_id,omitempty"`
 	BoundDirectoryIds []string               `protobuf:"bytes,13,rep,name=bound_directory_ids,json=boundDirectoryIds,proto3" json:"bound_directory_ids,omitempty"`
+	SshHostId         string                 `protobuf:"bytes,14,opt,name=ssh_host_id,json=sshHostId,proto3" json:"ssh_host_id,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -210,12 +211,21 @@ func (x *Project) GetBoundDirectoryIds() []string {
 	return nil
 }
 
+func (x *Project) GetSshHostId() string {
+	if x != nil {
+		return x.SshHostId
+	}
+	return ""
+}
+
 type CreateProjectRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Name            string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Dir             string                 `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
 	CoordinatorTool string                 `protobuf:"bytes,3,opt,name=coordinator_tool,json=coordinatorTool,proto3" json:"coordinator_tool,omitempty"`
 	Dirs            []string               `protobuf:"bytes,4,rep,name=dirs,proto3" json:"dirs,omitempty"`
+	ExecutionEnv    ExecutionEnvironment   `protobuf:"varint,5,opt,name=execution_env,json=executionEnv,proto3,enum=solir.clef.v1.ExecutionEnvironment" json:"execution_env,omitempty"`
+	SshHostId       string                 `protobuf:"bytes,6,opt,name=ssh_host_id,json=sshHostId,proto3" json:"ssh_host_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -276,6 +286,20 @@ func (x *CreateProjectRequest) GetDirs() []string {
 		return x.Dirs
 	}
 	return nil
+}
+
+func (x *CreateProjectRequest) GetExecutionEnv() ExecutionEnvironment {
+	if x != nil {
+		return x.ExecutionEnv
+	}
+	return ExecutionEnvironment_EXECUTION_ENVIRONMENT_UNSPECIFIED
+}
+
+func (x *CreateProjectRequest) GetSshHostId() string {
+	if x != nil {
+		return x.SshHostId
+	}
+	return ""
 }
 
 type DeleteProjectRequest struct {
@@ -8374,7 +8398,7 @@ var File_solir_clef_v1_workspace_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\n" +
-	"\x1dsolir/clef/v1/workspace.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\x1a\x1bsolir/clef/v1/sandbox.proto\x1a\x1csolir/clef/v1/sessions.proto\x1a\x19solir/clef/v1/tools.proto\"\xc3\x03\n" +
+	"\x1dsolir/clef/v1/workspace.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\x1a\x1bsolir/clef/v1/sandbox.proto\x1a\x1csolir/clef/v1/sessions.proto\x1a\x19solir/clef/v1/tools.proto\"\xe3\x03\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x10\n" +
@@ -8390,12 +8414,15 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\n" +
 	"cluster_id\x18\v \x01(\tR\tclusterId\x12.\n" +
 	"\x13remote_workspace_id\x18\f \x01(\tR\x11remoteWorkspaceId\x12.\n" +
-	"\x13bound_directory_ids\x18\r \x03(\tR\x11boundDirectoryIds\"{\n" +
+	"\x13bound_directory_ids\x18\r \x03(\tR\x11boundDirectoryIds\x12\x1e\n" +
+	"\vssh_host_id\x18\x0e \x01(\tR\tsshHostId\"\xe5\x01\n" +
 	"\x14CreateProjectRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12)\n" +
 	"\x10coordinator_tool\x18\x03 \x01(\tR\x0fcoordinatorTool\x12\x12\n" +
-	"\x04dirs\x18\x04 \x03(\tR\x04dirs\"5\n" +
+	"\x04dirs\x18\x04 \x03(\tR\x04dirs\x12H\n" +
+	"\rexecution_env\x18\x05 \x01(\x0e2#.solir.clef.v1.ExecutionEnvironmentR\fexecutionEnv\x12\x1e\n" +
+	"\vssh_host_id\x18\x06 \x01(\tR\tsshHostId\"5\n" +
 	"\x14DeleteProjectRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"V\n" +
@@ -9307,69 +9334,70 @@ var file_solir_clef_v1_workspace_proto_goTypes = []any{
 }
 var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	130, // 0: solir.clef.v1.Project.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	5,   // 1: solir.clef.v1.ListThreadsResponse.threads:type_name -> solir.clef.v1.SessionThread
-	122, // 2: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	123, // 3: solir.clef.v1.CliRuntimeInfo.model_context_windows:type_name -> solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
-	12,  // 4: solir.clef.v1.MaasProvider.models:type_name -> solir.clef.v1.MaasModel
-	124, // 5: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	125, // 6: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
-	13,  // 7: solir.clef.v1.MaasState.providers:type_name -> solir.clef.v1.MaasProvider
-	126, // 8: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
-	127, // 9: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	128, // 10: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
-	22,  // 11: solir.clef.v1.ProjectDiffResponse.files:type_name -> solir.clef.v1.DiffFile
-	25,  // 12: solir.clef.v1.ListFilesResponse.files:type_name -> solir.clef.v1.FileNode
-	32,  // 13: solir.clef.v1.ListProfilesResponse.profiles:type_name -> solir.clef.v1.AgentProfile
-	37,  // 14: solir.clef.v1.ListAutomationsResponse.automations:type_name -> solir.clef.v1.Automation
-	131, // 15: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
-	50,  // 16: solir.clef.v1.WorkspaceTabsState.tabs:type_name -> solir.clef.v1.WorkspaceTab
-	50,  // 17: solir.clef.v1.UpsertWorkspaceTabRequest.tab:type_name -> solir.clef.v1.WorkspaceTab
-	0,   // 18: solir.clef.v1.PtySessionInfo.profile:type_name -> solir.clef.v1.PtyProfile
-	56,  // 19: solir.clef.v1.PtyListResponse.sessions:type_name -> solir.clef.v1.PtySessionInfo
-	0,   // 20: solir.clef.v1.PtySpawnRequest.profile:type_name -> solir.clef.v1.PtyProfile
-	56,  // 21: solir.clef.v1.PtySpawnResponse.session:type_name -> solir.clef.v1.PtySessionInfo
-	56,  // 22: solir.clef.v1.PtyResizeResponse.session:type_name -> solir.clef.v1.PtySessionInfo
-	65,  // 23: solir.clef.v1.WorktreeListResponse.worktrees:type_name -> solir.clef.v1.WorktreeInfo
-	65,  // 24: solir.clef.v1.WorktreeCreateResponse.worktree:type_name -> solir.clef.v1.WorktreeInfo
-	131, // 25: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	47,  // 26: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
-	132, // 27: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
-	49,  // 28: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
-	1,   // 29: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
-	133, // 30: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
-	32,  // 31: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
-	134, // 32: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
-	135, // 33: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
-	136, // 34: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
-	9,   // 35: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
-	10,  // 36: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
-	11,  // 37: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
-	15,  // 38: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
-	50,  // 39: solir.clef.v1.BootstrapResponse.workspace_tabs:type_name -> solir.clef.v1.WorkspaceTab
-	129, // 40: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
-	37,  // 41: solir.clef.v1.BootstrapResponse.automations:type_name -> solir.clef.v1.Automation
-	137, // 42: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
-	77,  // 43: solir.clef.v1.ListProjectArtifactsResponse.artifacts:type_name -> solir.clef.v1.ProjectArtifact
-	77,  // 44: solir.clef.v1.ReadProjectArtifactResponse.artifact:type_name -> solir.clef.v1.ProjectArtifact
-	87,  // 45: solir.clef.v1.GitStatusResponse.files:type_name -> solir.clef.v1.GitFileStatus
-	94,  // 46: solir.clef.v1.GitBranchesResponse.branches:type_name -> solir.clef.v1.GitBranchInfo
-	97,  // 47: solir.clef.v1.GitStashResponse.entries:type_name -> solir.clef.v1.GitStashEntry
-	100, // 48: solir.clef.v1.GitLogAndSyncResponse.commits:type_name -> solir.clef.v1.GitCommitEntry
-	103, // 49: solir.clef.v1.ProjectConfigResponse.setup_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	103, // 50: solir.clef.v1.ProjectConfigResponse.archive_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	103, // 51: solir.clef.v1.ProjectConfigResponse.named_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	108, // 52: solir.clef.v1.PortsListResponse.ports:type_name -> solir.clef.v1.ListeningPortEntry
-	113, // 53: solir.clef.v1.GitHubPullRequestStatusResponse.checks:type_name -> solir.clef.v1.GitHubCheckRun
-	117, // 54: solir.clef.v1.StorageCleanupScanResponse.categories:type_name -> solir.clef.v1.StorageCleanupCategory
-	8,   // 55: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
-	8,   // 56: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	14,  // 57: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
-	8,   // 58: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	59,  // [59:59] is the sub-list for method output_type
-	59,  // [59:59] is the sub-list for method input_type
-	59,  // [59:59] is the sub-list for extension type_name
-	59,  // [59:59] is the sub-list for extension extendee
-	0,   // [0:59] is the sub-list for field type_name
+	130, // 1: solir.clef.v1.CreateProjectRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	5,   // 2: solir.clef.v1.ListThreadsResponse.threads:type_name -> solir.clef.v1.SessionThread
+	122, // 3: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	123, // 4: solir.clef.v1.CliRuntimeInfo.model_context_windows:type_name -> solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
+	12,  // 5: solir.clef.v1.MaasProvider.models:type_name -> solir.clef.v1.MaasModel
+	124, // 6: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	125, // 7: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	13,  // 8: solir.clef.v1.MaasState.providers:type_name -> solir.clef.v1.MaasProvider
+	126, // 9: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
+	127, // 10: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	128, // 11: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	22,  // 12: solir.clef.v1.ProjectDiffResponse.files:type_name -> solir.clef.v1.DiffFile
+	25,  // 13: solir.clef.v1.ListFilesResponse.files:type_name -> solir.clef.v1.FileNode
+	32,  // 14: solir.clef.v1.ListProfilesResponse.profiles:type_name -> solir.clef.v1.AgentProfile
+	37,  // 15: solir.clef.v1.ListAutomationsResponse.automations:type_name -> solir.clef.v1.Automation
+	131, // 16: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
+	50,  // 17: solir.clef.v1.WorkspaceTabsState.tabs:type_name -> solir.clef.v1.WorkspaceTab
+	50,  // 18: solir.clef.v1.UpsertWorkspaceTabRequest.tab:type_name -> solir.clef.v1.WorkspaceTab
+	0,   // 19: solir.clef.v1.PtySessionInfo.profile:type_name -> solir.clef.v1.PtyProfile
+	56,  // 20: solir.clef.v1.PtyListResponse.sessions:type_name -> solir.clef.v1.PtySessionInfo
+	0,   // 21: solir.clef.v1.PtySpawnRequest.profile:type_name -> solir.clef.v1.PtyProfile
+	56,  // 22: solir.clef.v1.PtySpawnResponse.session:type_name -> solir.clef.v1.PtySessionInfo
+	56,  // 23: solir.clef.v1.PtyResizeResponse.session:type_name -> solir.clef.v1.PtySessionInfo
+	65,  // 24: solir.clef.v1.WorktreeListResponse.worktrees:type_name -> solir.clef.v1.WorktreeInfo
+	65,  // 25: solir.clef.v1.WorktreeCreateResponse.worktree:type_name -> solir.clef.v1.WorktreeInfo
+	131, // 26: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	47,  // 27: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
+	132, // 28: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
+	49,  // 29: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
+	1,   // 30: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
+	133, // 31: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
+	32,  // 32: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
+	134, // 33: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
+	135, // 34: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
+	136, // 35: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
+	9,   // 36: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
+	10,  // 37: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
+	11,  // 38: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
+	15,  // 39: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
+	50,  // 40: solir.clef.v1.BootstrapResponse.workspace_tabs:type_name -> solir.clef.v1.WorkspaceTab
+	129, // 41: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	37,  // 42: solir.clef.v1.BootstrapResponse.automations:type_name -> solir.clef.v1.Automation
+	137, // 43: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
+	77,  // 44: solir.clef.v1.ListProjectArtifactsResponse.artifacts:type_name -> solir.clef.v1.ProjectArtifact
+	77,  // 45: solir.clef.v1.ReadProjectArtifactResponse.artifact:type_name -> solir.clef.v1.ProjectArtifact
+	87,  // 46: solir.clef.v1.GitStatusResponse.files:type_name -> solir.clef.v1.GitFileStatus
+	94,  // 47: solir.clef.v1.GitBranchesResponse.branches:type_name -> solir.clef.v1.GitBranchInfo
+	97,  // 48: solir.clef.v1.GitStashResponse.entries:type_name -> solir.clef.v1.GitStashEntry
+	100, // 49: solir.clef.v1.GitLogAndSyncResponse.commits:type_name -> solir.clef.v1.GitCommitEntry
+	103, // 50: solir.clef.v1.ProjectConfigResponse.setup_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	103, // 51: solir.clef.v1.ProjectConfigResponse.archive_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	103, // 52: solir.clef.v1.ProjectConfigResponse.named_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	108, // 53: solir.clef.v1.PortsListResponse.ports:type_name -> solir.clef.v1.ListeningPortEntry
+	113, // 54: solir.clef.v1.GitHubPullRequestStatusResponse.checks:type_name -> solir.clef.v1.GitHubCheckRun
+	117, // 55: solir.clef.v1.StorageCleanupScanResponse.categories:type_name -> solir.clef.v1.StorageCleanupCategory
+	8,   // 56: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
+	8,   // 57: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	14,  // 58: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
+	8,   // 59: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	60,  // [60:60] is the sub-list for method output_type
+	60,  // [60:60] is the sub-list for method input_type
+	60,  // [60:60] is the sub-list for extension type_name
+	60,  // [60:60] is the sub-list for extension extendee
+	0,   // [0:60] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_workspace_proto_init() }

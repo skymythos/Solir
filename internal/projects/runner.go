@@ -36,9 +36,9 @@ func ResolveCLI(ctx context.Context, userHome, cliID string) (resolvedID string,
 		}
 	}
 	if cliID == "" || cliID == "auto" {
-		return "", "", errors.New("未检测到可用的本机 CLI（claude / codex / agy / qwen）")
+		return "", "", errors.New("no local CLI found (claude / codex / agy / qwen)")
 	}
-	return cliID, "", fmt.Errorf("未检测到本机 %s CLI", cliID)
+	return cliID, "", fmt.Errorf("local %s CLI not found", cliID)
 }
 
 // RunLocalCLI executes one local coding CLI non-interactively inside workDir and streams output chunks.
@@ -93,7 +93,7 @@ func startLocalCLICmd(cliID string, cmd *exec.Cmd) (stdout, stderr io.ReadCloser
 		return nil, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, nil, fmt.Errorf("启动 %s 失败: %w", cliID, err)
+		return nil, nil, fmt.Errorf("failed to start %s: %w", cliID, err)
 	}
 	return stdout, stderr, nil
 }

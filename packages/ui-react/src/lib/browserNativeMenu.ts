@@ -11,7 +11,7 @@ interface ElectronHostEventsBridge {
 
 interface WindowWithHostEvents {
   readonly solirHost?: unknown;
-  readonly solirElectronBridge?: {
+  readonly solirDesktopBridge?: {
     readonly hostEvents?: ElectronHostEventsBridge;
   };
 }
@@ -21,8 +21,8 @@ function resolveShowContextMenu():
   | null {
   if (typeof window === "undefined") return null;
   const win = window as unknown as WindowWithHostEvents;
-  if (win.solirHost !== "electron") return null;
-  const fn = win.solirElectronBridge?.hostEvents?.showContextMenu;
+  if (win.solirHost !== "tauri-2") return null;
+  const fn = win.solirDesktopBridge?.hostEvents?.showContextMenu;
   if (typeof fn !== "function") return null;
   return fn;
 }

@@ -308,9 +308,9 @@
   background: var(--ink-subtle);
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"],
-html[data-solir-host="electron"][data-solir-platform="macos"] body,
-html[data-solir-host="electron"][data-solir-platform="macos"] #root {
+html[data-solir-host="tauri-2"][data-solir-platform="macos"],
+html[data-solir-host="tauri-2"][data-solir-platform="macos"] body,
+html[data-solir-host="tauri-2"][data-solir-platform="macos"] #root {
   background-color: transparent;
   overflow: hidden;
 }
@@ -358,14 +358,14 @@ html[data-solir-native-glass="macos"] .solir-floating-glass-sidebar {
     inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip {
+html[data-solir-host="tauri-2"][data-solir-platform="macos"] .solir-macos-drag-strip {
   -webkit-app-region: drag;
 }
 
-html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip button,
-html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip a,
-html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip input,
-html[data-solir-host="electron"][data-solir-platform="macos"] .solir-macos-drag-strip [role="tab"] {
+html[data-solir-host="tauri-2"][data-solir-platform="macos"] .solir-macos-drag-strip button,
+html[data-solir-host="tauri-2"][data-solir-platform="macos"] .solir-macos-drag-strip a,
+html[data-solir-host="tauri-2"][data-solir-platform="macos"] .solir-macos-drag-strip input,
+html[data-solir-host="tauri-2"][data-solir-platform="macos"] .solir-macos-drag-strip [role="tab"] {
   -webkit-app-region: no-drag;
 }
 

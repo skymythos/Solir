@@ -8,6 +8,7 @@ import {
   RemoteProjectCreateRequestSchema,
   RemoteThreadCreateRequestSchema,
   SessionSchema,
+  type ExecutionEnvironmentName,
 } from "@solir/protocol";
 import { mapConnectorSnapshot } from "../clef/connectorMappers";
 import { mapProject, mapSession } from "../clef/mappers";
@@ -24,7 +25,7 @@ type RemoteHandlers = Pick<
   | "remote.threadCreate"
 >;
 
-function flipExecutionEnv(env: "local" | "remote"): "local" | "remote" {
+function flipExecutionEnv(env: ExecutionEnvironmentName): "local" | "remote" {
   if (env === "remote") return "local";
   return "remote";
 }

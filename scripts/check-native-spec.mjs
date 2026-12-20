@@ -17,6 +17,7 @@ function extractConstStringArray(src, constName) {
 }
 
 function collectFilesRecursive(dir, predicate, out = []) {
+  if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -38,31 +39,12 @@ function parseParityEntries(src) {
   }));
 }
 
-function swiftSymbolDeclared(swiftSrc, symbolName) {
-  const declRe = new RegExp(`\\b(?:struct|class|enum|actor|protocol|typealias)\\s+${symbolName}\\b`);
-  return declRe.test(swiftSrc);
-}
-
 function assertNoLegacyHandlers(content, relFile, legacyHandlers) {
   for (const legacy of legacyHandlers) {
     if (!content.includes(legacy)) continue;
-    console.error(`INV-10 BRIDGE FAIL: Legacy macOS handler "${legacy}" still referenced in ${relFile}`);
+    console.error(`INV-10 BRIDGE FAIL: Legacy handler "${legacy}" still referenced in ${relFile}`);
     process.exit(1);
   }
-}
-
-function collectStaleParitySymbols(entry, swiftSrc) {
-  const stale = [];
-  const referencedSymbols = Array.from(
-    entry.swiftNativeSurface.matchAll(/\bSolir[A-Z][A-Za-z0-9_]*\b/g),
-    (m) => m[0]
-  );
-  for (const sym of referencedSymbols) {
-    if (!swiftSymbolDeclared(swiftSrc, sym)) {
-      stale.push(`${entry.id}: symbol "${sym}" not declared in ${entry.swiftFile}`);
-    }
-  }
-  return stale;
 }
 
 const tsSpec = fs.readFileSync(tsSpecPath, "utf8");
@@ -80,22 +62,10 @@ if (baseMethods.length !== 16 || desktopOnlyMethods.length !== 5 || desktopMetho
 
 const DESKTOP_CHECKS = [
   {
-    name: "macOS (Swift)",
-    declRel: "apps/macos/Sources/SolirMacOS/SolirNativeSpecBridge.swift",
-    dispatchRel: "apps/macos/Sources/SolirMacOS/SolirDetailWebCanvas.swift",
-    branchPattern: (m) => new RegExp(`case\\s+"${m.replace(".", "\\.")}"\\s*:`),
-  },
-  {
-    name: "Windows/Linux (Rust Tauri)",
+    name: "Desktop (Rust Tauri 2)",
     declRel: "apps/desktop/src-tauri/src/bridge.rs",
     dispatchRel: "apps/desktop/src-tauri/src/lib.rs",
     branchPattern: (m) => new RegExp(`"${m.replace(".", "\\.")}"\\s*=>`),
-  },
-  {
-    name: "Desktop Electron (Main Host)",
-    declRel: "apps/electron/src/main/ipcParsers.ts",
-    dispatchRel: "apps/electron/src/main/nativeModulesHost.ts",
-    branchPattern: (m) => new RegExp(`command\\.method\\s*===\\s*"${m.replace(".", "\\.")}"`),
   },
 ];
 
@@ -122,23 +92,28 @@ for (const check of DESKTOP_CHECKS) {
   }
 }
 
-const electronAdapterRel = "apps/canvas/src/bootstrap/electronNativeModules.ts";
-const electronAdapterPath = path.join(root, electronAdapterRel);
-if (!fs.existsSync(electronAdapterPath)) {
-  console.error(`INV-10 FAIL: Missing Electron renderer adapter at ${electronAdapterRel}`);
+const tauriAdapterRel = "apps/canvas/src/bootstrap/tauriNativeModules.ts";
+const tauriAdapterPath = path.join(root, tauriAdapterRel);
+if (!fs.existsSync(tauriAdapterPath)) {
+  console.error(`INV-10 FAIL: Missing Tauri renderer adapter at ${tauriAdapterRel}`);
   process.exit(1);
 }
-const electronAdapterSrc = fs.readFileSync(electronAdapterPath, "utf8");
-const missingElectronAdapter = desktopMethods.filter((method) => {
-  if (electronAdapterSrc.includes(`"${method}"`)) return false;
+const tauriAdapterSrc = fs.readFileSync(tauriAdapterPath, "utf8");
+const missingTauriAdapter = desktopMethods.filter((method) => {
+  if (tauriAdapterSrc.includes(`"${method}"`)) return false;
+  if (method === "cache.get" && tauriAdapterSrc.includes("cache_get_raw")) return false;
+  if (method === "cache.put" && tauriAdapterSrc.includes("cache_put_raw")) return false;
+  if (method === "link.send" && tauriAdapterSrc.includes("link_send_raw")) return false;
+  if (method === "link.onFrame" && tauriAdapterSrc.includes("solirEmitLinkFrame")) return false;
+  if (method === "trust.publicKey" && tauriAdapterSrc.includes("trust_public_key")) return false;
+  if (method === "trust.authorize" && tauriAdapterSrc.includes("trust_authorize")) return false;
   const [mod, fn] = method.split(".");
-  if (mod === "link" && electronAdapterSrc.includes(`bridge.link.${fn}`)) return false;
-  if (mod === "storage" && electronAdapterSrc.includes(`dom.storage.${fn}`)) return false;
+  if (mod === "storage" && tauriAdapterSrc.includes(`dom.storage.${fn}`)) return false;
   return true;
 });
-if (missingElectronAdapter.length > 0) {
+if (missingTauriAdapter.length > 0) {
   console.error(
-    `INV-10 ANTI-HOLLOWING FAIL: Electron renderer adapter (${electronAdapterRel}) missing methods: ${missingElectronAdapter.join(", ")}`
+    `INV-10 ANTI-HOLLOWING FAIL: Tauri renderer adapter (${tauriAdapterRel}) missing methods: ${missingTauriAdapter.join(", ")}`
   );
   process.exit(1);
 }
@@ -167,24 +142,24 @@ for (const mobile of MOBILE_CHECKS) {
   }
 }
 
-const macSwiftFiles = collectFilesRecursive(path.join(root, "apps/macos/Sources"), (name) => name.endsWith(".swift"));
-const allMacHandlers = [];
-const legacyHandlers = ["solirLink", "solirTrust", "solirComponentBridge"];
+const iosSwiftFiles = collectFilesRecursive(path.join(root, "apps/ios/Sources"), (name) => name.endsWith(".swift"));
+const allIosHandlers = [];
+const legacyHandlers = ["solirLink", "solirTrust", "solirComponentBridge", "solirNativeBridge"];
 
-for (const swiftFile of macSwiftFiles) {
+for (const swiftFile of iosSwiftFiles) {
   const content = fs.readFileSync(swiftFile, "utf8");
   const relFile = path.relative(root, swiftFile).split(path.sep).join("/");
   for (const m of content.matchAll(/userContentController\.add\([^,]+,\s*name:\s*"([^"]+)"\)/g)) {
-    allMacHandlers.push({ file: relFile, name: m[1] });
+    allIosHandlers.push({ file: relFile, name: m[1] });
   }
   assertNoLegacyHandlers(content, relFile, legacyHandlers);
 }
 
-const expectedBridgeFile = "apps/macos/Sources/SolirMacOS/SolirDetailWebCanvas.swift";
-if (allMacHandlers.length !== 1 || allMacHandlers[0].name !== "solirBridge" || allMacHandlers[0].file !== expectedBridgeFile) {
-  const found = allMacHandlers.map((h) => `${h.file}:${h.name}`).join(", ");
+const expectedBridgeFile = "apps/ios/Sources/SolirIOS/SolirIOSApp.swift";
+if (allIosHandlers.length !== 1 || allIosHandlers[0].name !== "solirBridge" || allIosHandlers[0].file !== expectedBridgeFile) {
+  const found = allIosHandlers.map((h) => `${h.file}:${h.name}`).join(", ");
   console.error(
-    `INV-10 BRIDGE FAIL: macOS WKWebView must register exactly 1 WKScriptMessageHandler ("solirBridge") in ${expectedBridgeFile}, found: [${found}]`
+    `INV-10 BRIDGE FAIL: iOS WKWebView must register exactly 1 WKScriptMessageHandler ("solirBridge") in ${expectedBridgeFile}, found: [${found}]`
   );
   process.exit(1);
 }
@@ -207,8 +182,6 @@ if (unconsumedMethods.length > 0) {
 }
 
 const tsParity = fs.readFileSync(tsParityPath, "utf8");
-const swiftParityPath = path.join(root, "apps/macos/Sources/SolirMacOS/SolirNativeSpecBridge.swift");
-const swiftParity = fs.readFileSync(swiftParityPath, "utf8");
 const parityEntries = parseParityEntries(tsParity);
 const idMatches = Array.from(tsParity.matchAll(/id:\s*"([^"]+)"/g), (m) => m[1]);
 
@@ -217,35 +190,17 @@ if (parityEntries.length !== idMatches.length) {
   process.exit(1);
 }
 
-const missingIds = idMatches.filter((id) => !swiftParity.includes(`"${id}"`));
-if (missingIds.length > 0) {
-  console.error(`PARITY FAIL: Swift NativeComponentParity missing IDs: ${missingIds.join(", ")}`);
-  process.exit(1);
-}
-
-const staleSymbols = [];
 for (const entry of parityEntries) {
   if (!fs.existsSync(path.join(root, entry.webFile))) {
-    console.error(`PARITY FAIL: Referenced 1:1 component webFile does not exist: ${entry.webFile}`);
+    console.error(`PARITY FAIL: Referenced component webFile does not exist: ${entry.webFile}`);
     process.exit(1);
   }
-  const swiftFull = path.join(root, entry.swiftFile);
-  if (!fs.existsSync(swiftFull)) {
-    console.error(`PARITY FAIL: Referenced 1:1 component swiftFile does not exist: ${entry.swiftFile}`);
+  if (!fs.existsSync(path.join(root, entry.swiftFile))) {
+    console.error(`PARITY FAIL: Referenced native file does not exist: ${entry.swiftFile}`);
     process.exit(1);
   }
-  const swiftSrc = fs.readFileSync(swiftFull, "utf8");
-  staleSymbols.push(...collectStaleParitySymbols(entry, swiftSrc));
-}
-
-if (staleSymbols.length > 0) {
-  console.error(
-    "PARITY SYMBOL FAIL: Stale swiftNativeSurface symbol reference(s) in packages/native-spec/src/component-parity.ts:\n" +
-      staleSymbols.map((s) => `  - ${s}`).join("\n")
-  );
-  process.exit(1);
 }
 
 console.log(
-  `INV-10 + ANTI-HOLLOWING PARITY OK: Verified 21/21 desktop real dispatch branches (Electron main+adapter + macOS single-channel solirBridge + Tauri), 16/16 truthful mobile parity (iOS/Android), 21/21 @solir/stave consumption, and ${idMatches.length} 1:1 React<->Swift components with live symbol checks.`
+  `INV-10 + ANTI-HOLLOWING PARITY OK: Verified 21/21 desktop real dispatch branches (unified Tauri 2 + adapter), 16/16 truthful mobile parity (iOS single-channel solirBridge + Android), 21/21 @solir/stave consumption, and ${idMatches.length} component parity entries.`
 );
