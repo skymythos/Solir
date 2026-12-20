@@ -41,6 +41,7 @@ fn compile_macos_glass_static_lib() {
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=QuartzCore");
 
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     if let Ok(output) = Command::new("swiftc").arg("-print-target-info").output() {
         if output.status.success() {
             let text = String::from_utf8_lossy(&output.stdout);
