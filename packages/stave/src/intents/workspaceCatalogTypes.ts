@@ -104,3 +104,22 @@ export type WorkspaceCatalogParsedOverrides = {
     readonly text: NonEmptyTrimmedString;
   };
 };
+
+export type ComposerAppIntent =
+  | ({
+      readonly kind: "composer.edit";
+      readonly sideChat?: boolean;
+      readonly viewKey: string;
+      readonly text: string;
+    } & JsonObject)
+  | ({ readonly kind: "composer.addAttachment"; readonly path: string } & JsonObject)
+  | ({ readonly kind: "composer.removeAttachment"; readonly path: string } & JsonObject)
+  | ({
+      readonly kind: "composer.uploadAttachment";
+      readonly viewKey?: string;
+      readonly mediaType?: string;
+      readonly filename: string;
+      readonly contentBase64: string;
+    } & JsonObject)
+  | ({ readonly kind: "composer.toggleSkill"; readonly name: string } & JsonObject)
+  | ({ readonly kind: "composer.toggleMcp"; readonly name: string } & JsonObject);

@@ -17,6 +17,7 @@ function parsePluginsConfigure(intent: IntentByKind<"plugins.configure">): Parse
       kind: "plugins.configure",
       pluginId,
       configValues: normalized,
+      secretDrafts: intent.secretDrafts,
     },
   };
 }

@@ -1,9 +1,13 @@
-import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "@solir/protocol";
+import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "./viewTypes";
 import type { WorkbenchTab } from "./types";
 
 export const WORKSPACE_CHAT_HOME_TAB_ID = "workspace-chat";
 export const WORKSPACE_NEW_TAB_KIND = "newtab";
 export const MAX_CLOSED_TAB_UNDO_STACK = 20;
+
+export function detachedTabId(sessionId: string, tabId: string): string {
+  return JSON.stringify([sessionId, tabId]);
+}
 
 export interface WorkspaceTabCloseResult {
   readonly tabs: readonly WorkspaceTabDescriptor[];
@@ -85,9 +89,9 @@ export function promotePreviewTab(
   let changed = false;
   const next = tabs.map((tab) => {
     if (tab.id !== tabId) return tab;
-    if (!tab.isPreview && tab.pinned) return tab;
+    if (!tab.isPreview) return tab;
     changed = true;
-    return { ...tab, isPreview: false, pinned: true };
+    return { ...tab, isPreview: false };
   });
   if (!changed) return tabs;
   return next;
@@ -97,15 +101,15 @@ export function upsertWorkspaceTabLocal(
   tabs: readonly WorkspaceTabDescriptor[],
   tab: WorkspaceTabDescriptor
 ): readonly WorkspaceTabDescriptor[] {
-  const idx = tabs.findIndex((item) => item.id === tab.id);
-  if (idx >= 0) {
-    const updated = tabs.map((item, i) => {
-      if (i !== idx) return item;
-      return { ...tab, order: i };
-    });
-    return updated;
-  }
-  return [...tabs, { ...tab, order: tabs.length }];
+  let idx = tabs.findIndex((item) => item.id === tab.id);
+  if (idx < 0 && tab.isPreview)
+    idx = tabs.findIndex((item) => item.kind === tab.kind && item.isPreview && !item.pinned);
+  if (idx < 0) return [...tabs, { ...tab, order: tabs.length }];
+  return tabs.map((item, i) => {
+    if (i !== idx) return item;
+    if (item.id === tab.id && !item.isPreview && tab.isPreview) return item;
+    return { ...tab, order: i };
+  });
 }
 
 export function reorderWorkspaceTabsLocal(
@@ -182,18 +186,6 @@ export function cycleWorkspaceTabFocus(
   return tabIds[nextIdx] ?? null;
 }
 
-const WORKSPACE_KIND_TO_WORKBENCH_TAB: Readonly<Record<string, WorkbenchTab>> = {
-  diff: "diff",
-  files: "files",
-  tasks: "tasks",
-  approvals: "tasks",
-  p2p: "p2p",
-  terminal: "terminal",
-  browser: "browser",
-  threads: "threads",
-  sidechat: "sidechat",
-};
-
 export function ensureWorkspaceTabForWorkbench(
   tabs: readonly WorkspaceTabDescriptor[],
   tabKind: WorkbenchTab,
@@ -242,28 +234,4 @@ export function ensureInitialNewTab(
     isPreview: false,
   };
   return { tabs: [created], activeTabId: created.id };
-}
-
-export function resolveWorkbenchSyncForTab(
-  tabs: readonly WorkspaceTabDescriptor[],
-  activeTabId: string,
-  layoutMode: WorkspaceLayoutMode,
-  fallbackTab: WorkbenchTab
-): { readonly workbenchTab: WorkbenchTab; readonly sideChatOpen: boolean } {
-  if (!activeTabId || activeTabId === WORKSPACE_CHAT_HOME_TAB_ID) {
-    let nextTab = fallbackTab;
-    if (nextTab === "sidechat") nextTab = "diff";
-    return { workbenchTab: nextTab, sideChatOpen: false };
-  }
-  const active = tabs.find((item) => item.id === activeTabId);
-  if (!active) {
-    let nextTab = fallbackTab;
-    if (nextTab === "sidechat") nextTab = "diff";
-    return { workbenchTab: nextTab, sideChatOpen: false };
-  }
-  const mapped = WORKSPACE_KIND_TO_WORKBENCH_TAB[active.kind] ?? fallbackTab;
-  return {
-    workbenchTab: mapped,
-    sideChatOpen: layoutMode === "split" && mapped === "sidechat",
-  };
 }

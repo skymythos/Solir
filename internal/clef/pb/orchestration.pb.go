@@ -263,6 +263,7 @@ const (
 	TrustEntryKind_TRUST_ENTRY_KIND_WORKSPACE_SETUP TrustEntryKind = 1
 	TrustEntryKind_TRUST_ENTRY_KIND_LIFECYCLE_HOOK  TrustEntryKind = 2
 	TrustEntryKind_TRUST_ENTRY_KIND_PLUGIN_MANIFEST TrustEntryKind = 3
+	TrustEntryKind_TRUST_ENTRY_KIND_APPROVAL        TrustEntryKind = 4
 )
 
 // Enum value maps for TrustEntryKind.
@@ -272,12 +273,14 @@ var (
 		1: "TRUST_ENTRY_KIND_WORKSPACE_SETUP",
 		2: "TRUST_ENTRY_KIND_LIFECYCLE_HOOK",
 		3: "TRUST_ENTRY_KIND_PLUGIN_MANIFEST",
+		4: "TRUST_ENTRY_KIND_APPROVAL",
 	}
 	TrustEntryKind_value = map[string]int32{
 		"TRUST_ENTRY_KIND_UNSPECIFIED":     0,
 		"TRUST_ENTRY_KIND_WORKSPACE_SETUP": 1,
 		"TRUST_ENTRY_KIND_LIFECYCLE_HOOK":  2,
 		"TRUST_ENTRY_KIND_PLUGIN_MANIFEST": 3,
+		"TRUST_ENTRY_KIND_APPROVAL":        4,
 	}
 )
 
@@ -516,12 +519,11 @@ func (x *QueuedMessage) GetCreatedAt() string {
 }
 
 type SessionSteerRequest struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	SessionId      string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Prompt         string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	IdempotencyKey string                 `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Prompt        string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionSteerRequest) Reset() {
@@ -564,13 +566,6 @@ func (x *SessionSteerRequest) GetSessionId() string {
 func (x *SessionSteerRequest) GetPrompt() string {
 	if x != nil {
 		return x.Prompt
-	}
-	return ""
-}
-
-func (x *SessionSteerRequest) GetIdempotencyKey() string {
-	if x != nil {
-		return x.IdempotencyKey
 	}
 	return ""
 }
@@ -2490,12 +2485,11 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\vattachments\x18\x06 \x03(\tR\vattachments\x12\x1a\n" +
 	"\bposition\x18\a \x01(\x05R\bposition\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\b \x01(\tR\tcreatedAt\"u\n" +
+	"created_at\x18\b \x01(\tR\tcreatedAt\"L\n" +
 	"\x13SessionSteerRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12'\n" +
-	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\"\x7f\n" +
+	"\x06prompt\x18\x02 \x01(\tR\x06prompt\"\x7f\n" +
 	"\x14SessionSteerResponse\x12\x1c\n" +
 	"\tdelivered\x18\x01 \x01(\bR\tdelivered\x12%\n" +
 	"\x0equeued_instead\x18\x02 \x01(\bR\rqueuedInstead\x12\"\n" +
@@ -2711,12 +2705,13 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x17DAG_TASK_STATUS_RUNNING\x10\x03\x12 \n" +
 	"\x1cDAG_TASK_STATUS_WAITING_GATE\x10\x04\x12\x1d\n" +
 	"\x19DAG_TASK_STATUS_COMPLETED\x10\x05\x12\x1a\n" +
-	"\x16DAG_TASK_STATUS_FAILED\x10\x06*\xa3\x01\n" +
+	"\x16DAG_TASK_STATUS_FAILED\x10\x06*\xc2\x01\n" +
 	"\x0eTrustEntryKind\x12 \n" +
 	"\x1cTRUST_ENTRY_KIND_UNSPECIFIED\x10\x00\x12$\n" +
 	" TRUST_ENTRY_KIND_WORKSPACE_SETUP\x10\x01\x12#\n" +
 	"\x1fTRUST_ENTRY_KIND_LIFECYCLE_HOOK\x10\x02\x12$\n" +
-	" TRUST_ENTRY_KIND_PLUGIN_MANIFEST\x10\x03*\xb9\x01\n" +
+	" TRUST_ENTRY_KIND_PLUGIN_MANIFEST\x10\x03\x12\x1d\n" +
+	"\x19TRUST_ENTRY_KIND_APPROVAL\x10\x04*\xb9\x01\n" +
 	"\x10TrustEntryStatus\x12\"\n" +
 	"\x1eTRUST_ENTRY_STATUS_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cTRUST_ENTRY_STATUS_UNTRUSTED\x10\x01\x12\x1e\n" +

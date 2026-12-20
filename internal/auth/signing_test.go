@@ -42,7 +42,11 @@ func TestTrustAuthorityEd25519ApprovalAndReplayProtection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyAndStampApproval: %v", err)
 	}
-	if !ta.VerifyDaemonStamp(challenge, nonce, "once", stamp) {
+	stampBytes, err := hex.DecodeString(stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ed25519.Verify(ta.pubKey, append([]byte("daemon-stamp|"), msg...), stampBytes) {
 		t.Fatalf("daemon stamp failed verification")
 	}
 

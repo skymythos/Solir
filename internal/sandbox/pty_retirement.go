@@ -27,10 +27,6 @@ type procTableEntry struct {
 	state string
 }
 
-func RetireProcessTree(rootPID int, grace time.Duration) RetirementReport {
-	return retireProcessTree(rootPID, grace)
-}
-
 func buildProtectedPIDSet(selfPID, parentPID int, lookupPPID func(int) (int, bool)) map[int]bool {
 	protected := make(map[int]bool)
 	if selfPID > 0 {

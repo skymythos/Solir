@@ -1,10 +1,10 @@
 package projects
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -18,10 +18,14 @@ const (
 
 func CreateGitCheckpoint(ctx context.Context, dir, sessionID, runID string) (string, string, bool, error) {
 	cleanDir := strings.TrimSpace(dir)
-	if cleanDir == "" || !isGitRepo(ctx, cleanDir) {
+	if cleanDir == "" {
 		return "", "", false, nil
 	}
-
+	root, err := gitCommand(ctx, cleanDir, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return "", "", false, nil
+	}
+	cleanDir = strings.TrimSuffix(string(root), "\n")
 	tmpDir, err := os.MkdirTemp("", "solir-git-cp-*")
 	if err != nil {
 		return "", "", false, fmt.Errorf("create temp checkpoint dir: %w", err)
@@ -31,10 +35,6 @@ func CreateGitCheckpoint(ctx context.Context, dir, sessionID, runID string) (str
 	}()
 
 	tmpIndex := filepath.Join(tmpDir, "index")
-	if err := seedTempGitIndex(ctx, cleanDir, tmpIndex); err != nil {
-		return "", "", false, err
-	}
-
 	treeSHA, err := writeCheckpointTree(ctx, cleanDir, tmpIndex)
 	if err != nil {
 		return "", "", false, err
@@ -88,23 +88,25 @@ func RestoreGitCheckpoint(ctx context.Context, dir, treeSHA string) (int, error)
 	return len(changed), nil
 }
 
-func seedTempGitIndex(ctx context.Context, repoDir, tmpIndexPath string) error {
-	if _, err := RunGit(ctx, repoDir, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		return nil
-	}
-	extraEnv := []string{"GIT_INDEX_FILE=" + tmpIndexPath}
-	if out, err := runGitWithEnv(ctx, repoDir, extraEnv, "read-tree", "HEAD"); err != nil {
-		return wrapGitErr("git read-tree HEAD", out, err)
-	}
-	return nil
-}
-
 func writeCheckpointTree(ctx context.Context, repoDir, tmpIndexPath string) (string, error) {
-	extraEnv := []string{"GIT_INDEX_FILE=" + tmpIndexPath}
-	if out, err := runGitWithEnv(ctx, repoDir, extraEnv, "add", "-A"); err != nil {
+	tracked, err := gitCommand(ctx, repoDir, "ls-files", "--stage", "-z").Output()
+	if err != nil {
+		return "", fmt.Errorf("read tracked files: %w", err)
+	}
+	run := func(input []byte, args ...string) (string, error) {
+		cmd := gitCommand(ctx, repoDir, args...)
+		cmd.Env = append(cmd.Environ(), "GIT_INDEX_FILE="+tmpIndexPath)
+		cmd.Stdin = bytes.NewReader(input)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(tracked, "update-index", "-z", "--index-info"); err != nil {
+		return "", wrapGitErr("git update-index", out, err)
+	}
+	if out, err := run(nil, "add", "-A"); err != nil {
 		return "", wrapGitErr("git add -A", out, err)
 	}
-	treeOut, err := runGitWithEnv(ctx, repoDir, extraEnv, "write-tree")
+	treeOut, err := run(nil, "write-tree")
 	if err != nil {
 		return "", wrapGitErr("git write-tree", treeOut, err)
 	}
@@ -132,32 +134,6 @@ func commitCheckpointTree(ctx context.Context, repoDir, treeSHA string) (string,
 		return "", fmt.Errorf("unexpected git commit-tree output %q", commitSHA)
 	}
 	return commitSHA, nil
-}
-
-func runGitWithEnv(ctx context.Context, dir string, overrides []string, args ...string) (string, error) {
-	full := append([]string{"-C", dir}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Env = mergeEnvOverrides(os.Environ(), overrides)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
-}
-
-func mergeEnvOverrides(base, overrides []string) []string {
-	overrideKeys := make(map[string]struct{}, len(overrides))
-	for _, kv := range overrides {
-		if key, _, ok := strings.Cut(kv, "="); ok {
-			overrideKeys[key] = struct{}{}
-		}
-	}
-	merged := make([]string, 0, len(base)+len(overrides))
-	for _, kv := range base {
-		key, _, _ := strings.Cut(kv, "=")
-		if _, replaced := overrideKeys[key]; replaced {
-			continue
-		}
-		merged = append(merged, kv)
-	}
-	return append(merged, overrides...)
 }
 
 func buildCheckpointRefName(sessionID, runID string) string {

@@ -6,7 +6,7 @@ import {
   ClefOp,
   FRAME_KIND,
   PurgeArchivedSessionsRequestSchema,
-  PurgeArchivedSessionsResponseSchema,
+  WorkspaceRemovalSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   create,
@@ -100,10 +100,7 @@ function makeArchiveUiGraph() {
       emitResponse(
         listeners,
         reqId,
-        toBinary(
-          PurgeArchivedSessionsResponseSchema,
-          create(PurgeArchivedSessionsResponseSchema, { deletedSessionIds })
-        )
+        toBinary(WorkspaceRemovalSchema, create(WorkspaceRemovalSchema, { deletedSessionIds }))
       );
     },
   };

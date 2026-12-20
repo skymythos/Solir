@@ -14,7 +14,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
@@ -22,10 +21,6 @@ import (
 
 func openTestProjectGateway(t *testing.T, solirHome, userHome string) *Gateway {
 	t.Helper()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -42,22 +37,18 @@ func openTestProjectGateway(t *testing.T, solirHome, userHome string) *Gateway {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr := projects.NewManager(solirHome, userHome, nil)
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       bus.NewEventBus(32),
 		Sessions:  sessStore,
 		Policy:    policy,
 		Tools:     toolMgr,
-		Projects:  projMgr,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr.SetProjectDirProvider(gw.ProjectDir)
 	return gw
 }
 
@@ -70,42 +61,15 @@ func callGatewayTestRPC(
 	resMsg proto.Message,
 ) {
 	t.Helper()
-	payload, err := proto.Marshal(reqMsg)
-	if err != nil {
-		t.Fatal(err)
+	res := callPipeRPC(t, clientPipe, reqID, op, reqMsg)
+	if !res.GetOk() {
+		t.Fatalf("RPC %s failed: %+v", reqID, res.GetError())
 	}
-	reqBytes, err := proto.Marshal(&clefpb.RpcRequest{
-		ReqId:   reqID,
-		Op:      op,
-		Payload: payload,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := bus.EncodeFrame(clientPipe, bus.FrameKindRPCReq, reqBytes); err != nil {
-		t.Fatalf("EncodeFrame %s: %v", reqID, err)
-	}
-	for {
-		kind, body, err := bus.DecodeFrame(clientPipe)
-		if err != nil {
-			t.Fatalf("DecodeFrame %s: %v", reqID, err)
-		}
-		if kind != bus.FrameKindRPCRes {
-			continue
-		}
-		var rpcRes clefpb.RpcResponse
-		if err := proto.Unmarshal(body, &rpcRes); err != nil {
-			t.Fatal(err)
-		}
-		if !rpcRes.GetOk() {
-			t.Fatalf("RPC %s failed: %+v", reqID, rpcRes.GetError())
-		}
-		if resMsg != nil {
-			if err := proto.Unmarshal(rpcRes.GetPayload(), resMsg); err != nil {
-				t.Fatal(err)
-			}
-		}
+	if resMsg == nil {
 		return
+	}
+	if err := proto.Unmarshal(res.GetPayload(), resMsg); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -160,13 +124,7 @@ func TestProjectMainSessionWorktreeThreadLifecycleAndPersistence(t *testing.T) {
 		t.Fatalf("expected persisted MainSessionId and IsGitRepo, got %+v", &proj)
 	}
 
-	var thread clefpb.Session
-	callGatewayTestRPC(t, clientPipe, "s1", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
-		Title:       "Auth Thread",
-		ProjectId:   proj.GetId(),
-		ToolId:      "codex",
-		UseWorktree: true,
-	}, &thread)
+	thread := prepareTestThread(t, gw, clientPipe, proj.GetId(), "codex")
 	if thread.GetWorktreeMode() != "worktree" || thread.GetWorktreePath() == "" || thread.GetBaseCommit() == "" || thread.GetParentSessionId() != proj.GetMainSessionId() {
 		t.Fatalf("expected worktree thread linked to main session, got %+v", &thread)
 	}
@@ -229,20 +187,110 @@ func TestProjectMainSessionWorktreeThreadLifecycleAndPersistence(t *testing.T) {
 		<-serveDone2
 	}()
 
-	var mergeRes clefpb.MergeSessionResponse
-	callGatewayTestRPC(t, cPipe2, "m1", clefpb.ClefOp_CLEF_OP_SESSION_MERGE, &clefpb.MergeSessionRequest{
-		SessionId:       thread.GetId(),
-		CommitMessage:   "merge auth thread",
-		CleanupWorktree: true,
-	}, &mergeRes)
-	if !mergeRes.GetMerged() || mergeRes.GetTargetBranch() != "main" {
-		t.Fatalf("expected clean merge on restarted gateway, got %+v", &mergeRes)
+	assertBlockedMerge(t, cPipe2, thread.GetId())
+	if _, err := os.Stat(filepath.Join(repoDir, "feature.txt")); !os.IsNotExist(err) {
+		t.Fatalf("project changed: %v", err)
 	}
-	gotFeature, err := os.ReadFile(filepath.Join(repoDir, "feature.txt"))
-	if err != nil || strings.TrimSpace(string(gotFeature)) != "new feature" {
-		t.Fatalf("expected merged feature.txt in main repo, got %q (err=%v)", string(gotFeature), err)
+	data, err := os.ReadFile(filepath.Join(thread.GetWorktreePath(), "feature.txt"))
+	if err != nil || strings.TrimSpace(string(data)) != "new feature" {
+		t.Fatal("thread lost after restart")
 	}
-	if _, err := os.Stat(thread.GetWorktreePath()); !os.IsNotExist(err) {
-		t.Fatalf("expected worktree dir removed on cleanup merge, got err=%v", err)
+}
+
+func assertBlockedMerge(t *testing.T, conn net.Conn, sid string) {
+	t.Helper()
+	res := callPipeRPC(t, conn, "reject-merge", clefpb.ClefOp_CLEF_OP_SESSION_MERGE, &clefpb.MergeSessionRequest{SessionId: sid, CleanupWorktree: true})
+	if res.GetOk() || res.GetError().GetReason() != "WORKSPACE_PROTECTED" {
+		t.Fatalf("expected merge blocked: %v", res)
+	}
+}
+
+func prepareTestThread(t *testing.T, gw *Gateway, conn net.Conn, pid, tool string) *clefpb.Session {
+	t.Helper()
+	var status clefpb.GitStatusResponse
+	callGatewayTestRPC(t, conn, "inspect", clefpb.ClefOp_CLEF_OP_GIT_STATUS, &clefpb.GitStatusRequest{ProjectId: pid, InspectBaseline: true}, &status)
+	request := &clefpb.CreateSessionRequest{ProjectId: pid, ToolId: tool, ParentSessionId: gw.projectSnapshot(pid).GetMainSessionId()}
+	var session clefpb.Session
+	created := callKeyedRPC(t, conn, "thread-create", "desktop-key", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, request)
+	if !created.GetOk() {
+		t.Fatalf("create: %v", created.GetError())
+	}
+	if err := proto.Unmarshal(created.GetPayload(), &session); err != nil {
+		t.Fatal(err)
+	}
+	again, err := gw.createLocalThread(t.Context(), request, "desktop-key")
+	if err != nil || again.GetId() != session.GetId() || session.GetWorktreePath() != "" {
+		t.Fatal("creation was not idempotent or materialized a workspace")
+	}
+	ready, err := gw.preparePromptWorkspace(t.Context(), &session, &clefpb.SendPromptRequest{WorkspaceMode: "write", BaselineMode: "current", BaselineRevision: status.GetBaselineRevision()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ready
+}
+
+func TestSharedWorktreeRejectedAndReferencedCopyProtected(t *testing.T) {
+	home := t.TempDir()
+	repo := filepath.Join(home, "repo")
+	initGatewayGitRepo(t, repo)
+	gw := openTestProjectGateway(t, t.TempDir(), home)
+	defer func() { _ = gw.Close() }()
+	project, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{Dir: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := project.(*clefpb.Project).GetId()
+	first, err := gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ProjectId: pid, UseWorktree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_WORKTREE_LIST, &clefpb.WorktreeListRequest{ProjectId: pid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.(*clefpb.WorktreeListResponse).GetWorktrees()) != 2 {
+		t.Fatalf("session worktree missing from project list: %v", listed)
+	}
+	_, err = invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_FORK, &clefpb.ForkSessionRequest{SessionId: first.GetId(), WorktreeMode: "same_worktree"})
+	if err == nil {
+		t.Fatal("fork must not share an existing workspace")
+	}
+	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_WORKTREE_DELETE, &clefpb.WorktreeDeleteRequest{ProjectId: pid, WorktreeId: first.GetId(), Force: true}); err == nil {
+		t.Fatal("manual deletion must reject a referenced worktree")
+	}
+	if _, err := os.Stat(first.GetWorktreePath()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_DELETE, &clefpb.DeleteSessionRequest{SessionId: first.GetId()}); err == nil {
+		t.Fatal("session deletion removed a live copy")
+	}
+	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED, &clefpb.SetSessionArchivedRequest{SessionId: first.GetId(), Archived: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(first.GetWorktreePath()); err != nil {
+		t.Fatalf("archiving destroyed the workspace: %v", err)
+	}
+
+}
+
+func TestExplicitWorktreeRequiresGitRepository(t *testing.T) {
+	home := t.TempDir()
+	gw := openTestProjectGateway(t, t.TempDir(), home)
+	defer func() { _ = gw.Close() }()
+	repo := filepath.Join(home, "plain")
+	if err := os.Mkdir(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	project, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{Dir: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := project.(*clefpb.Project).GetId()
+	if _, err := gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ProjectId: pid, UseWorktree: true}); err == nil {
+		t.Fatal("isolated work cannot silently run in the project directory")
+	}
+	direct, err := gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ProjectId: pid})
+	if err != nil || direct.GetWorktreeMode() != "direct" {
+		t.Fatalf("regular sessions require no git repository: %v %v", direct, err)
 	}
 }

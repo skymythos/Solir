@@ -11,72 +11,25 @@ import (
 )
 
 type Router struct {
-	claude  *ClaudeAdapter
-	codex   *CodexAppServerAdapter
-	acp     *ACPPool
-	oneshot *CLIOneShotAdapter
-
 	mu       sync.RWMutex
 	closed   bool
 	adapters []StructuredAdapter
 	active   map[string]StructuredAdapter
 }
 
-func NewRouter(driver sandbox.Driver) *Router {
-	claude := NewClaudeAdapter(driver)
-	codex := NewCodexAppServerAdapter(driver)
-	acp := NewACPPool(driver)
-	oneshot := NewCLIOneShotAdapter(driver)
+func NewRouter(driver sandbox.Driver, extra ...StructuredAdapter) *Router {
 	return &Router{
-		claude:   claude,
-		codex:    codex,
-		acp:      acp,
-		oneshot:  oneshot,
-		adapters: []StructuredAdapter{claude, codex, acp, oneshot},
+		adapters: append(extra, NewClaudeAdapter(driver), NewCodexAppServerAdapter(driver), NewACPPool(driver), NewCLIOneShotAdapter(driver)),
 		active:   make(map[string]StructuredAdapter),
 	}
 }
 
-func (r *Router) Claude() *ClaudeAdapter {
-	return r.claude
-}
-
-func (r *Router) Codex() *CodexAppServerAdapter {
-	return r.codex
-}
-
-func (r *Router) ACP() *ACPPool {
-	return r.acp
-}
-
-func (r *Router) OneShot() *CLIOneShotAdapter {
-	return r.oneshot
-}
-
-func (r *Router) RegisterAdapter(adapter StructuredAdapter) {
-	if adapter == nil {
-		return
-	}
-	r.mu.Lock()
-	r.adapters = append([]StructuredAdapter{adapter}, r.adapters...)
-	r.mu.Unlock()
-}
-
-func (r *Router) RegisterACPTool(toolID string, args []string) {
-	r.acp.RegisterTool(toolID, args)
-}
-
-func (r *Router) AdapterForTool(toolID string) (StructuredAdapter, bool) {
+func (r *Router) adapterForTool(toolID string) (StructuredAdapter, bool) {
 	id := normalizeToolID(toolID)
 	if id == "" {
 		return nil, false
 	}
-	r.mu.RLock()
-	list := make([]StructuredAdapter, len(r.adapters))
-	copy(list, r.adapters)
-	r.mu.RUnlock()
-
-	for _, adapter := range list {
+	for _, adapter := range r.adapters {
 		if adapter.SupportsTool(id) {
 			return adapter, true
 		}
@@ -85,25 +38,17 @@ func (r *Router) AdapterForTool(toolID string) (StructuredAdapter, bool) {
 }
 
 func (r *Router) TierForTool(toolID string) AdapterTier {
-	if _, ok := r.AdapterForTool(toolID); ok {
+	if _, ok := r.adapterForTool(toolID); ok {
 		return TierStructured
 	}
 	return TierPTYFallback
-}
-
-func (r *Router) Capabilities(toolID string) AdapterCapabilities {
-	adapter, ok := r.AdapterForTool(toolID)
-	if !ok {
-		return AdapterCapabilities{}
-	}
-	return adapter.Capabilities(normalizeToolID(toolID))
 }
 
 func (r *Router) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	if r.isClosed() {
 		return TurnResult{}, ErrAdapterClosed
 	}
-	adapter, ok := r.AdapterForTool(req.ToolID)
+	adapter, ok := r.adapterForTool(req.ToolID)
 	if !ok {
 		return TurnResult{Tier: TierPTYFallback}, fmt.Errorf("%w: %s", ErrFallbackPTY, normalizeToolID(req.ToolID))
 	}
@@ -133,53 +78,61 @@ func (r *Router) Interrupt(sessionID string) error {
 	return adapter.Interrupt(sessionID)
 }
 
-func (r *Router) RespondApproval(sessionID, requestID, decision string) error {
-	cleanID := strings.TrimSpace(sessionID)
-	if adapter := r.lookupActive(cleanID); adapter != nil {
-		return adapter.RespondApproval(cleanID, requestID, decision)
+func (r *Router) threadAdapter(sessionID string) StructuredAdapter {
+	if sessionID == "" {
+		return nil
 	}
-	for _, adapter := range r.snapshotAdapters() {
-		if adapter.HasThread(cleanID) {
-			return adapter.RespondApproval(cleanID, requestID, decision)
+	for _, adapter := range r.adapters {
+		if adapter.HasThread(sessionID) {
+			return adapter
 		}
 	}
-	return ErrSessionNotActive
+	return nil
+}
+
+func (r *Router) requestAdapter(sessionID string) StructuredAdapter {
+	if adapter := r.lookupActive(sessionID); adapter != nil {
+		return adapter
+	}
+	return r.threadAdapter(sessionID)
+}
+
+func (r *Router) RespondApproval(sessionID, requestID, decision string) error {
+	id := strings.TrimSpace(sessionID)
+	adapter := r.requestAdapter(id)
+	if adapter == nil {
+		return ErrSessionNotActive
+	}
+	return adapter.RespondApproval(id, requestID, decision)
 }
 
 func (r *Router) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
-	cleanID := strings.TrimSpace(sessionID)
-	if adapter := r.lookupActive(cleanID); adapter != nil {
-		return adapter.RespondUserInput(cleanID, requestID, answers)
+	id := strings.TrimSpace(sessionID)
+	adapter := r.requestAdapter(id)
+	if adapter == nil {
+		return ErrSessionNotActive
 	}
-	for _, adapter := range r.snapshotAdapters() {
-		if adapter.HasThread(cleanID) {
-			return adapter.RespondUserInput(cleanID, requestID, answers)
-		}
-	}
-	return ErrSessionNotActive
+	return adapter.RespondUserInput(id, requestID, answers)
 }
 
 func (r *Router) CompactThread(ctx context.Context, sessionID string) error {
-	cleanID := strings.TrimSpace(sessionID)
-	for _, adapter := range r.snapshotAdapters() {
-		if adapter.HasThread(cleanID) {
-			return adapter.CompactThread(ctx, cleanID)
-		}
+	id := strings.TrimSpace(sessionID)
+	adapter := r.threadAdapter(id)
+	if adapter == nil {
+		return ErrSessionNotActive
 	}
-	return ErrSessionNotActive
+	return adapter.CompactThread(ctx, id)
 }
 
-func (r *Router) HasThread(sessionID string) bool {
-	cleanID := strings.TrimSpace(sessionID)
-	if cleanID == "" {
+func (r *Router) CanResume(req *TurnRequest) bool {
+	adapter, ok := r.adapterForTool(req.ToolID)
+	if !ok {
 		return false
 	}
-	for _, adapter := range r.snapshotAdapters() {
-		if adapter.HasThread(cleanID) {
-			return true
-		}
+	if pool, ok := adapter.(interface{ canResume(*TurnRequest) bool }); ok {
+		return pool.canResume(req)
 	}
-	return false
+	return adapter.HasThread(req.SessionID)
 }
 
 func (r *Router) DropSession(sessionID string) {
@@ -187,29 +140,19 @@ func (r *Router) DropSession(sessionID string) {
 	if cleanID == "" {
 		return
 	}
-	for _, adapter := range r.snapshotAdapters() {
+	for _, adapter := range r.adapters {
 		adapter.DropSession(cleanID)
 	}
-}
-
-func (r *Router) snapshotAdapters() []StructuredAdapter {
-	r.mu.RLock()
-	list := make([]StructuredAdapter, len(r.adapters))
-	copy(list, r.adapters)
-	r.mu.RUnlock()
-	return list
 }
 
 func (r *Router) Close() error {
 	r.mu.Lock()
 	r.closed = true
-	list := make([]StructuredAdapter, len(r.adapters))
-	copy(list, r.adapters)
 	clear(r.active)
 	r.mu.Unlock()
 
 	var errs []error
-	for _, adapter := range list {
+	for _, adapter := range r.adapters {
 		if err := adapter.Close(); err != nil {
 			errs = append(errs, err)
 		}

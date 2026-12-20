@@ -38,42 +38,16 @@ func (d *spySandboxDriver) Prepare(ctx context.Context, spec sandbox.ExecSpec) (
 	return d.inner.Prepare(ctx, spec)
 }
 
-func TestMatchesCron(t *testing.T) {
-	sunMidnight := time.Date(2026, time.January, 4, 0, 0, 0, 0, time.UTC)
-	monMorning := time.Date(2026, time.January, 5, 9, 15, 0, 0, time.UTC)
-	wedAfternoon := time.Date(2026, time.January, 7, 14, 30, 0, 0, time.UTC)
-
-	cases := []struct {
-		expr string
-		at   time.Time
-		want bool
-	}{
-		{"* * * * *", monMorning, true},
-		{"*/15 * * * *", monMorning, true},
-		{"*/15 * * * *", time.Date(2026, time.January, 5, 9, 14, 0, 0, time.UTC), false},
-		{"15 9 * * 1-5", monMorning, true},
-		{"15 9 * * 1-5", sunMidnight, false},
-		{"0,15,30,45 9,14 * * 1,3", monMorning, true},
-		{"0,15,30,45 9,14 * * 1,3", wedAfternoon, true},
-		{"0 0 * * 7", sunMidnight, true},
-		{"0 0 * * 5-7", sunMidnight, true},
-		{"@hourly", time.Date(2026, time.January, 5, 13, 0, 0, 0, time.UTC), true},
-		{"@hourly", monMorning, false},
-		{"@daily", sunMidnight, true},
-		{"@daily", time.Date(2026, time.January, 5, 1, 0, 0, 0, time.UTC), false},
-		{"@weekly", sunMidnight, true},
-		{"@weekly", time.Date(2026, time.January, 5, 0, 0, 0, 0, time.UTC), false},
-		{"manual", sunMidnight, false},
-		{"MANUAL", monMorning, false},
+func TestValidateCron(t *testing.T) {
+	valid := []string{
+		"* * * * *", "*/15 * * * *", "15 9 * * 1-5",
+		"0,15,30,45 9,14 * * 1,3", "0 0 * * 7", "0 0 * * 5-7",
+		"0-59/5 0-23 1-31 1-12 0-7", "15/5 * * * *",
+		"@hourly", "@daily", "@weekly", "manual", "MANUAL",
 	}
-
-	for _, tc := range cases {
-		got, err := MatchesCron(tc.expr, tc.at)
-		if err != nil {
-			t.Fatalf("MatchesCron(%q, %v) unexpected error: %v", tc.expr, tc.at, err)
-		}
-		if got != tc.want {
-			t.Fatalf("MatchesCron(%q, %v) = %v, want %v", tc.expr, tc.at, got, tc.want)
+	for _, expr := range valid {
+		if err := ValidateCron(expr); err != nil {
+			t.Fatalf("ValidateCron(%q): %v", expr, err)
 		}
 	}
 
@@ -90,10 +64,17 @@ func TestMatchesCron(t *testing.T) {
 		"*/-2 * * * *",
 		"10-5 * * * *",
 		"abc * * * *",
+		"0, * * * *",
+		"1-2-3 * * * *",
+		"0--0 * * * *",
+		"*/1/2 * * * *",
+		"5-60 * * * *",
+		"1- * * * *",
+		"/2 * * * *",
 	}
 	for _, expr := range invalid {
-		if _, err := MatchesCron(expr, monMorning); err == nil {
-			t.Fatalf("expected MatchesCron(%q) to return error", expr)
+		if err := ValidateCron(expr); err == nil {
+			t.Fatalf("expected ValidateCron(%q) to return error", expr)
 		}
 	}
 }
@@ -121,9 +102,8 @@ func TestSchedulerPrecheckPassAndZeroTokenSkip(t *testing.T) {
 		t.Fatalf("NewScheduler: %v", err)
 	}
 
-	allowed, recPass := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
+	allowed, recPass := sched.EvaluateRunGate(context.Background(), PrecheckRequest{
 		AutomationID:   "auto-pass",
-		TriggerKind:    "cron",
 		WorkDir:        workDir,
 		PrecheckCmd:    "echo ready && true",
 		MaxConcurrency: 1,
@@ -138,17 +118,16 @@ func TestSchedulerPrecheckPassAndZeroTokenSkip(t *testing.T) {
 	if strings.TrimSpace(recPass.GetPrecheckOutput()) != "ready" {
 		t.Fatalf("unexpected precheck output: %q", recPass.GetPrecheckOutput())
 	}
-	if sched.ActiveRuns() != 1 || sched.ActiveRunsFor("auto-pass") != 1 {
-		t.Fatalf("expected active slot held for dispatched run, got total=%d auto=%d", sched.ActiveRuns(), sched.ActiveRunsFor("auto-pass"))
+	if sched.ListHistory("", 1).GetActiveRuns() != 1 || sched.AcquireSlot("auto-pass", 1) {
+		t.Fatal("expected active slot held for dispatched run")
 	}
 	sched.ReleaseSlot("auto-pass")
-	if sched.ActiveRuns() != 0 {
-		t.Fatalf("expected active runs 0 after ReleaseSlot, got %d", sched.ActiveRuns())
+	if sched.ListHistory("", 1).GetActiveRuns() != 0 {
+		t.Fatalf("expected active runs 0 after ReleaseSlot, got %d", sched.ListHistory("", 1).GetActiveRuns())
 	}
 
-	allowedSkip, recSkip := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
+	allowedSkip, recSkip := sched.EvaluateRunGate(context.Background(), PrecheckRequest{
 		AutomationID:   "auto-skip",
-		TriggerKind:    "cron",
 		WorkDir:        workDir,
 		PrecheckCmd:    "printf '0123456789abcdefghijklmnopqrstuvwxyz' >&2; false",
 		MaxConcurrency: 1,
@@ -163,16 +142,15 @@ func TestSchedulerPrecheckPassAndZeroTokenSkip(t *testing.T) {
 	if len(recSkip.GetPrecheckOutput()) != 24 || recSkip.GetPrecheckOutput() != "0123456789abcdefghijklmn" {
 		t.Fatalf("expected bounded precheck output of 24 bytes, got %q", recSkip.GetPrecheckOutput())
 	}
-	if sched.ActiveRuns() != 0 {
-		t.Fatalf("expected slot released on skipped_precheck, got active=%d", sched.ActiveRuns())
+	if sched.ListHistory("", 1).GetActiveRuns() != 0 {
+		t.Fatalf("expected slot released on skipped_precheck, got active=%d", sched.ListHistory("", 1).GetActiveRuns())
 	}
 	if spy.prepareCalls.Load() != 2 {
 		t.Fatalf("expected 2 sandbox precheck calls, got %d", spy.prepareCalls.Load())
 	}
 
-	allowedTimeout, recTimeout := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
+	allowedTimeout, recTimeout := sched.EvaluateRunGate(context.Background(), PrecheckRequest{
 		AutomationID:   "auto-timeout",
-		TriggerKind:    "cron",
 		WorkDir:        workDir,
 		PrecheckCmd:    "sleep 5",
 		MaxConcurrency: 1,
@@ -185,8 +163,8 @@ func TestSchedulerPrecheckPassAndZeroTokenSkip(t *testing.T) {
 	if recTimeout.GetStatus() != StatusSkippedPrecheck || recTimeout.GetPrecheckExitCode() != -1 || recTimeout.GetPrecheckOutput() != "precheck timed out" {
 		t.Fatalf("unexpected precheck timeout record: %+v", recTimeout)
 	}
-	if sched.ActiveRuns() != 0 {
-		t.Fatalf("expected slot released on precheck timeout, got %d", sched.ActiveRuns())
+	if sched.ListHistory("", 1).GetActiveRuns() != 0 {
+		t.Fatalf("expected slot released on precheck timeout, got %d", sched.ListHistory("", 1).GetActiveRuns())
 	}
 }
 
@@ -209,9 +187,8 @@ func TestSchedulerConcurrencyCap(t *testing.T) {
 		t.Fatal("expected second AcquireSlot for auto-1 to hit per-automation cap=1")
 	}
 
-	allowed, rec := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
+	allowed, rec := sched.EvaluateRunGate(context.Background(), PrecheckRequest{
 		AutomationID:   "auto-1",
-		TriggerKind:    "cron",
 		PrecheckCmd:    "echo should-not-run",
 		MaxConcurrency: 1,
 		Now:            fixedNow,
@@ -226,9 +203,8 @@ func TestSchedulerConcurrencyCap(t *testing.T) {
 	if !sched.AcquireSlot("auto-2", 1) {
 		t.Fatal("expected AcquireSlot for auto-2 to succeed under global cap=2")
 	}
-	allowedGlobal, recGlobal := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
+	allowedGlobal, recGlobal := sched.EvaluateRunGate(context.Background(), PrecheckRequest{
 		AutomationID:   "auto-3",
-		TriggerKind:    "cron",
 		MaxConcurrency: 1,
 		Now:            fixedNow,
 	})
@@ -237,9 +213,8 @@ func TestSchedulerConcurrencyCap(t *testing.T) {
 	}
 
 	sched.ReleaseSlot("auto-1")
-	allowedAfter, recAfter := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
+	allowedAfter, recAfter := sched.EvaluateRunGate(context.Background(), PrecheckRequest{
 		AutomationID:   "auto-3",
-		TriggerKind:    "cron",
 		MaxConcurrency: 1,
 		Now:            fixedNow,
 	})
@@ -248,125 +223,31 @@ func TestSchedulerConcurrencyCap(t *testing.T) {
 	}
 	sched.ReleaseSlot("auto-2")
 	sched.ReleaseSlot("auto-3")
-	if sched.ActiveRuns() != 0 {
-		t.Fatalf("expected 0 active runs, got %d", sched.ActiveRuns())
+	if sched.ListHistory("", 1).GetActiveRuns() != 0 {
+		t.Fatalf("expected 0 active runs, got %d", sched.ListHistory("", 1).GetActiveRuns())
 	}
 }
 
-func TestSchedulerSleepWakeSettleGate(t *testing.T) {
-	base := time.Date(2026, time.June, 10, 8, 0, 0, 0, time.UTC)
-	curNow := base
-	spy := newSpySandboxDriver()
-	sched, err := NewScheduler(SchedulerConfig{
-		Driver:               spy,
-		DefaultWakeSettleSec: 60,
-		ClockJumpThreshold:   90 * time.Second,
-		Now:                  func() time.Time { return curNow },
-	})
-	if err != nil {
-		t.Fatalf("NewScheduler: %v", err)
-	}
-
-	if sched.CheckClockJump(base, 60) {
-		t.Fatal("first tick should not report clock jump")
-	}
-	curNow = base.Add(30 * time.Second)
-	if sched.CheckClockJump(curNow, 60) {
-		t.Fatal("normal 30s tick should not report clock jump")
-	}
-
-	wakeAt := base.Add(10 * time.Minute)
-	curNow = wakeAt
-	if !sched.CheckClockJump(wakeAt, 60) {
-		t.Fatal("expected 9m30s wall-clock jump to trigger wake settle")
-	}
-	if !sched.WakeSettleUntil().Equal(wakeAt.Add(60 * time.Second)) {
-		t.Fatalf("WakeSettleUntil = %v, want %v", sched.WakeSettleUntil(), wakeAt.Add(60*time.Second))
-	}
-
-	curNow = wakeAt.Add(20 * time.Second)
-	allowedSched, recDefer := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
-		AutomationID: "auto-cron",
-		TriggerKind:  "cron",
-		PrecheckCmd:  "echo should-not-run",
-		Now:          curNow,
-	})
-	if allowedSched || recDefer.GetStatus() != StatusDeferredWakeSettle {
-		t.Fatalf("expected deferred_wake_settle during settle window, got allowed=%v rec=%+v", allowedSched, recDefer)
-	}
-	if spy.prepareCalls.Load() != 0 {
-		t.Fatalf("expected zero precheck executions during wake settle, got %d", spy.prepareCalls.Load())
-	}
-
-	histDuring := sched.ListHistory("", 10)
-	if histDuring.GetWakeSettleUntilUnixMs() != wakeAt.Add(60*time.Second).UnixMilli() {
-		t.Fatalf("unexpected WakeSettleUntilUnixMs during settle: %d", histDuring.GetWakeSettleUntilUnixMs())
-	}
-
-	allowedManual, recManual := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
-		AutomationID: "auto-cron",
-		ForceManual:  true,
-		Now:          curNow,
-	})
-	if !allowedManual || recManual.GetStatus() != StatusDispatched || recManual.GetTriggerKind() != "manual" {
-		t.Fatalf("expected ForceManual to bypass wake settle, got allowed=%v rec=%+v", allowedManual, recManual)
-	}
-	sched.ReleaseSlot("auto-cron")
-
-	curNow = wakeAt.Add(90 * time.Second)
-	allowedLongSettle, recLongDefer := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
-		AutomationID:  "auto-slow-settle",
-		TriggerKind:   "cron",
-		WakeSettleSec: 120,
-		Now:           curNow,
-	})
-	if allowedLongSettle || recLongDefer.GetStatus() != StatusDeferredWakeSettle {
-		t.Fatalf("expected per-automation 120s settle to defer at +90s, got allowed=%v rec=%+v", allowedLongSettle, recLongDefer)
-	}
-
-	allowedAfter, recAfter := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
-		AutomationID: "auto-cron",
-		TriggerKind:  "cron",
-		Now:          curNow,
-	})
-	if !allowedAfter || recAfter.GetStatus() != StatusDispatched {
-		t.Fatalf("expected scheduled run allowed after 60s settle window, got allowed=%v rec=%+v", allowedAfter, recAfter)
-	}
-	sched.ReleaseSlot("auto-cron")
-
-	histAfter := sched.ListHistory("", 10)
-	if histAfter.GetWakeSettleUntilUnixMs() != 0 {
-		t.Fatalf("expected WakeSettleUntilUnixMs=0 after settle expires, got %d", histAfter.GetWakeSettleUntilUnixMs())
-	}
-}
-
-func TestSchedulerWakeSettleSynctestBubble(t *testing.T) {
+func TestWakeWindowReportedWithoutBlockingManualRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sched, err := NewScheduler(SchedulerConfig{
-			DefaultWakeSettleSec: 30,
-		})
+		sched, err := NewScheduler(SchedulerConfig{DefaultWakeSettleSec: 30})
 		if err != nil {
-			t.Fatalf("NewScheduler: %v", err)
+			t.Fatal(err)
 		}
-		sched.NotifyWake(time.Now(), 30)
-
-		allowedBefore, recBefore := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
-			AutomationID: "auto-bubble",
-			TriggerKind:  "cron",
-		})
-		if allowedBefore || recBefore.GetStatus() != StatusDeferredWakeSettle {
-			t.Fatalf("expected deferred_wake_settle before sleep, got allowed=%v rec=%+v", allowedBefore, recBefore)
+		sched.NotifyWake()
+		want := time.Now().Add(30 * time.Second).UnixMilli()
+		if got := sched.ListHistory("", 1).GetWakeSettleUntilUnixMs(); got != want {
+			t.Fatalf("wake settle deadline = %d, want %d", got, want)
 		}
-
-		time.Sleep(31 * time.Second)
-		allowedAfter, recAfter := sched.EvaluateAndRecordPrecheck(context.Background(), PrecheckRequest{
-			AutomationID: "auto-bubble",
-			TriggerKind:  "cron",
-		})
-		if !allowedAfter || recAfter.GetStatus() != StatusDispatched {
-			t.Fatalf("expected dispatch after settle elapsed, got allowed=%v rec=%+v", allowedAfter, recAfter)
+		allowed, rec := sched.EvaluateRunGate(t.Context(), PrecheckRequest{AutomationID: "manual"})
+		if !allowed || rec.GetStatus() != StatusDispatched || rec.GetTriggerKind() != "manual" {
+			t.Fatalf("manual run blocked after wake: %v", rec)
 		}
-		sched.ReleaseSlot("auto-bubble")
+		sched.ReleaseSlot("manual")
+		time.Sleep(30 * time.Second)
+		if got := sched.ListHistory("", 1).GetWakeSettleUntilUnixMs(); got != 0 {
+			t.Fatalf("expired wake deadline still reported: %d", got)
+		}
 	})
 }
 

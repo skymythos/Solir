@@ -112,7 +112,7 @@ func TestNetworkProxyAllowlistAndJustInTimeElevation(t *testing.T) {
 	// Denied unknown host triggers approval callback and returns 403
 	req, _ := http.NewRequest(http.MethodGet, "http://denied.example.test/", nil)
 	resp, err := client.Do(req)
-	if err != nil {
+	if err != nil || resp == nil {
 		t.Fatalf("proxy request failed: %v", err)
 	}
 	_ = resp.Body.Close()
@@ -123,9 +123,15 @@ func TestNetworkProxyAllowlistAndJustInTimeElevation(t *testing.T) {
 		t.Fatalf("expected approval callback once, got %d", asked.Load())
 	}
 
+	for i := range int32(2) {
+		if !proxy.authorizeHost(t.Context(), "once.example.test") || asked.Load() != 2+i {
+			t.Fatal("a single approval must not authorize another connection")
+		}
+	}
+
 	// Loopback upstream passes seamlessly
 	resp2, err := client.Get(upstream.URL)
-	if err != nil {
+	if err != nil || resp2 == nil {
 		t.Fatalf("upstream via proxy: %v", err)
 	}
 	_ = resp2.Body.Close()

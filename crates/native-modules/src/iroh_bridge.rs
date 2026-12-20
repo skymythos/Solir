@@ -261,9 +261,10 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::net::UnixListener;
-            let sock_path = format!("/tmp/s-iroh-{}.sock", std::process::id());
-            let _ = std::fs::remove_file(&sock_path);
-            let listener = UnixListener::bind(&sock_path).expect("bind uds");
+            let socket = std::env::temp_dir().join(format!("iroh-{}.sock", std::process::id()));
+            let sock_path = socket.to_str().expect("socket path");
+            let _ = std::fs::remove_file(sock_path);
+            let listener = UnixListener::bind(sock_path).expect("bind uds");
             let server = std::thread::spawn(move || {
                 let (mut conn, _) = listener.accept().expect("accept");
                 let mut secret_line = [0u8; 13];
@@ -300,7 +301,7 @@ mod tests {
                 core2,
                 "desktop-host",
                 None,
-                &sock_path,
+                sock_path,
                 "secret-token",
             )
             .expect("create bridge2");
@@ -314,7 +315,7 @@ mod tests {
             assert_eq!(reply.kind, 0x11);
             assert_eq!(reply.payload, b"clef-rpc-pong");
             server.join().expect("join server");
-            let _ = std::fs::remove_file(&sock_path);
+            let _ = std::fs::remove_file(sock_path);
             let _ = std::fs::remove_file(&db_path2);
         }
 

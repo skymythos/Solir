@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"net"
 	"net/http"
 	"os"
@@ -19,7 +20,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/automations"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
@@ -29,10 +30,6 @@ func newStageCGateway(t *testing.T) (*Gateway, string, string) {
 	t.Helper()
 	solirHome := t.TempDir()
 	userHome := t.TempDir()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +45,6 @@ func newStageCGateway(t *testing.T) (*Gateway, string, string) {
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       bus.NewEventBus(64),
 		Sessions:  sessions,
@@ -65,23 +61,7 @@ func newStageCGateway(t *testing.T) (*Gateway, string, string) {
 
 func invokeDirectOp(t *testing.T, gw *Gateway, op clefpb.ClefOp, reqMsg proto.Message) (proto.Message, error) {
 	t.Helper()
-	var payload []byte
-	if reqMsg != nil {
-		raw, err := proto.Marshal(reqMsg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		payload = raw
-	}
-	handler, ok := gw.handlers[op]
-	if !ok {
-		t.Fatalf("missing handler for op %s", op.String())
-	}
-	return handler(context.Background(), &peerConn{peer: PeerContext{Transport: "unix-socket"}}, &clefpb.RpcRequest{
-		ReqId:   "req-stagec",
-		Op:      op,
-		Payload: payload,
-	})
+	return invokePeerOp(t, gw, PeerContext{Transport: "unix-socket"}, op, reqMsg)
 }
 
 func TestStageCHooksFailClosedAndTrustedExecution(t *testing.T) {
@@ -149,7 +129,7 @@ func TestStageCHooksFailClosedAndTrustedExecution(t *testing.T) {
 func TestStageCAutomationPrecheckSkipsZeroTokensAndRecordsHistory(t *testing.T) {
 	gw, _, _ := newStageCGateway(t)
 	llmCalled := false
-	gw.toolExecHook = func(_ context.Context, _, _, _, _ string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
 		llmCalled = true
 		return parsedCLIOutput{}, nil
 	}
@@ -395,7 +375,7 @@ func (r *testGatewayPluginRuntime) Tools() []plugins.PluginToolSpec {
 		{
 			PluginID: r.id,
 			RiskTier: plugins.ToolRiskRead,
-			Def: piruntime.ToolDef{
+			Def: mcp.ToolDef{
 				Name:        "mock_plugin_echo",
 				Label:       "Mock Plugin Echo",
 				Description: "Echoes input and tests scrubber",
@@ -405,8 +385,8 @@ func (r *testGatewayPluginRuntime) Tools() []plugins.PluginToolSpec {
 	}
 }
 
-func (r *testGatewayPluginRuntime) InvokeTool(_ context.Context, call plugins.PluginToolCall) (piruntime.ToolResult, error) {
-	return piruntime.TextToolResult("secret=secret-plugin-val-99999 input="+string(call.Input), nil), nil
+func (r *testGatewayPluginRuntime) InvokeTool(_ context.Context, call plugins.PluginToolCall) (mcp.ToolResult, error) {
+	return mcp.TextToolResult("secret=secret-plugin-val-99999 input="+string(call.Input), nil), nil
 }
 
 func (r *testGatewayPluginRuntime) HandleAction(_ context.Context, panelID, action, payloadJSON string) (*clefpb.PluginActionResponse, error) {
@@ -421,7 +401,7 @@ func (r *testGatewayPluginRuntime) HandleAction(_ context.Context, panelID, acti
 func TestStageCPluginRuntimeUDSToolsAndTakeover(t *testing.T) {
 	gw, _, _ := newStageCGateway(t)
 	rt := &testGatewayPluginRuntime{id: "demo.runtime-plugin"}
-	gw.PluginRuntimeManager().RegisterRuntime(rt)
+	gw.pluginMgr.RegisterRuntime(rt)
 
 	seed := make([]byte, ed25519.SeedSize)
 	seed[0] = 99
@@ -534,10 +514,7 @@ func TestStageCPluginRuntimeUDSToolsAndTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := sessMsg.(*clefpb.Session)
-	gw.stateMu.Lock()
-	gw.sessionsMeta[sess.GetId()].ReturnRouteActive = true
-	gw.sessionsMeta[sess.GetId()].ReturnRoutePluginId = manifest.ID
-	gw.stateMu.Unlock()
+	gw.activateSessionReturnRoute(sess.GetId(), manifest.ID)
 
 	takeoverMsg, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL, &clefpb.SessionTakeoverLocalRequest{
 		SessionId: sess.GetId(),
@@ -572,15 +549,17 @@ func TestStageCPluginRuntimeUDSToolsAndTakeover(t *testing.T) {
 			},
 		},
 	}
-	toolsReq, _ := http.NewRequest(http.MethodGet, "http://unix/tools", nil)
-	toolsReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
-	toolsResp, err := udsClient.Do(toolsReq)
+	toolsReq, err := http.NewRequest(http.MethodGet, "http://unix/tools", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = toolsResp.Body.Close() }()
-	var defs []piruntime.ToolDef
-	if err := json.NewDecoder(toolsResp.Body).Decode(&defs); err != nil {
+	toolsReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
+	_, toolsBodyRaw, err := httpbody.Do(udsClient, toolsReq, 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var defs []mcp.ToolDef
+	if err := json.Unmarshal(toolsBodyRaw, &defs); err != nil {
 		t.Fatal(err)
 	}
 	hasEcho := false
@@ -599,16 +578,18 @@ func TestStageCPluginRuntimeUDSToolsAndTakeover(t *testing.T) {
 		"name":  "mock_plugin_echo",
 		"input": map[string]string{"hello": "world"},
 	})
-	callReq, _ := http.NewRequest(http.MethodPost, "http://unix/tool", bytes.NewReader(callBody))
-	callReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
-	callReq.Header.Set("Content-Type", "application/json")
-	callResp, err := udsClient.Do(callReq)
+	callReq, err := http.NewRequest(http.MethodPost, "http://unix/tool", bytes.NewReader(callBody))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = callResp.Body.Close() }()
-	var toolRes piruntime.ToolResult
-	if err := json.NewDecoder(callResp.Body).Decode(&toolRes); err != nil {
+	callReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
+	callReq.Header.Set("Content-Type", "application/json")
+	_, callBodyRaw, err := httpbody.Do(udsClient, callReq, 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var toolRes mcp.ToolResult
+	if err := json.Unmarshal(callBodyRaw, &toolRes); err != nil {
 		t.Fatal(err)
 	}
 	if len(toolRes.Content) != 1 || strings.Contains(toolRes.Content[0].Text, "secret-plugin-val-99999") {
@@ -626,7 +607,7 @@ func newCoordinatorUDSClient(socketPath string) *http.Client {
 	}
 }
 
-func postCoordinatorUDSTool(t *testing.T, client *http.Client, coordCfg coordRunConfig, callID, name string, input map[string]any) (int, piruntime.ToolResult, string) {
+func postCoordinatorUDSTool(t *testing.T, client *http.Client, coordCfg coordRunConfig, callID, name string, input map[string]any) (int, mcp.ToolResult, string) {
 	t.Helper()
 	rawBody, err := json.Marshal(map[string]any{
 		"id":    callID,
@@ -642,22 +623,17 @@ func postCoordinatorUDSTool(t *testing.T, client *http.Client, coordCfg coordRun
 	}
 	req.Header.Set("Authorization", "Bearer "+coordCfg.Token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
+	status, body, err := httpbody.Do(client, req, 4<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	var buf bytes.Buffer
-	if _, err := buf.ReadFrom(resp.Body); err != nil {
-		t.Fatal(err)
-	}
-	var out piruntime.ToolResult
-	if resp.StatusCode == http.StatusOK {
-		if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+	var out mcp.ToolResult
+	if status == http.StatusOK {
+		if err := json.Unmarshal(body, &out); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return resp.StatusCode, out, strings.TrimSpace(buf.String())
+	return status, out, strings.TrimSpace(string(body))
 }
 
 func TestPhase2GitHubPluginClefBridgeAndApproval(t *testing.T) {

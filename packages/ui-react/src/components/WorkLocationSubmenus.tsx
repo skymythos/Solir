@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Cloud, Lock, Monitor, Plus } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Cloud, Lock, Monitor, Plus } from "lucide-react";
 import type {
   ConnectorClusterProfileSummary,
   ConnectorConnectionStateName,
@@ -95,7 +95,8 @@ export function ClusterListSubmenu({
         onClick={onBack}
         className="flex w-full cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-secondary/70 hover:text-foreground"
       >
-        <span>← {t("connector.workLocation")}</span>
+        <ArrowLeft className="size-3" aria-hidden="true" />
+        {t("connector.workLocation")}
       </button>
       <div className="px-2 text-[11px] font-medium text-muted-foreground">
         {t("connector.switchClusterHint")}

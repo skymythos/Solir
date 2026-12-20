@@ -22,7 +22,6 @@ const ACTION_EXECUTORS: ActionExecutorMap = {
   "session.select": (action, ctx) =>
     void ctx.dispatch({ kind: "session.select", sessionId: action.sessionId }),
   "file.open": (action, ctx) => {
-    void ctx.dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
     void ctx.dispatch({
       kind: "project.readFile",
       projectId: action.projectId,
@@ -56,14 +55,10 @@ const ACTION_EXECUTORS: ActionExecutorMap = {
     void ctx.dispatch({ kind: "ui.setAutomationEditor", open: true }),
   "action.openSettings": (_action, ctx) =>
     void ctx.dispatch({ kind: "nav.setTab", tab: "settings" }),
-  "chat.ask": (action, ctx) =>
-    void ctx.dispatch({
-      kind: "chat.send",
-      sessionId: ctx.activeSessionId,
-      prompt: action.prompt,
-      cli: ctx.selectedCli,
-      idempotencyKey: `spot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    }),
+  "chat.ask": (action, ctx) => {
+    void ctx.dispatch({ kind: "nav.setTab", tab: "chat" });
+    void ctx.dispatch({ kind: "composer.seedDraft", text: action.prompt });
+  },
 };
 
 export function executeSpotlightAction(

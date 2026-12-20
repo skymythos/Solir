@@ -207,7 +207,11 @@ function makeWave3Graph(seedBlocks?: Readonly<Record<string, readonly StreamBloc
     viewportClass: "wide",
   };
 
-  const graph = createObjectGraph({ native, capabilities, seedBlocks });
+  const graph = createObjectGraph({
+    native,
+    capabilities,
+    seedBlocks: seedBlocks ?? { [SESSION_ID]: [] },
+  });
   const pushDelta = (op: SyncDeltaOp, payload: Uint8Array) => {
     seq += 1n;
     emit(
@@ -227,7 +231,7 @@ function makeWave3Graph(seedBlocks?: Readonly<Record<string, readonly StreamBloc
   return { graph, sentOps, storageMap, pushDelta };
 }
 
-describe("Wave 3 Composer ergonomics, mentions, permissions, steer/queue, and 12px ring", () => {
+describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ring", () => {
   it("supports @file fuzzy mention insertion and $skill mounting", async () => {
     const { graph } = makeWave3Graph();
     await act(async () => {
@@ -286,8 +290,8 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, steer/queue, and 12
     graph.dispose();
   });
 
-  it("steers on Enter and inverts to queue on Tab while streaming, respecting Settings preference", async () => {
-    const { graph, sentOps, storageMap, pushDelta } = makeWave3Graph();
+  it("keeps a draft without steering or auto-queuing while streaming", async () => {
+    const { graph, sentOps, pushDelta } = makeWave3Graph();
     pushDelta(
       SyncDeltaOp.TURN_STARTED,
       toBinary(TurnEventSchema, create(TurnEventSchema, { sessionId: SESSION_ID }))
@@ -300,34 +304,18 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, steer/queue, and 12
       </StaveProvider>
     );
     const textarea = view.getByRole("textbox") as HTMLTextAreaElement;
-
-    fireEvent.change(textarea, { target: { value: "Focus on auth tests first" } });
-    fireEvent.keyDown(textarea, { key: "Enter" });
-    await waitFor(() => {
-      expect(sentOps).toContain(ClefOp.SESSION_STEER);
-    });
-
-    fireEvent.change(textarea, { target: { value: "Then update docs" } });
-    fireEvent.keyDown(textarea, { key: "Tab" });
-    await waitFor(() => {
-      expect(sentOps).toContain(ClefOp.SESSION_QUEUE_UPSERT);
-    });
-
-    fireEvent.click(view.getByText("Queue for next turn"));
-    expect(graph.getState().followUpQueueMode).toBe("queue");
-    expect(storageMap.get("follow-up-queue-mode")).toBe("queue");
-
     sentOps.length = 0;
-    fireEvent.change(textarea, { target: { value: "Queued by Enter now" } });
+    fireEvent.change(textarea, { target: { value: "Next draft" } });
     fireEvent.keyDown(textarea, { key: "Enter" });
-    await waitFor(() => {
-      expect(sentOps).toContain(ClefOp.SESSION_QUEUE_UPSERT);
-    });
-
+    fireEvent.keyDown(textarea, { key: "Tab" });
+    expect(textarea.value).toBe("Next draft");
+    expect(sentOps).not.toContain(ClefOp.SESSION_QUEUE_UPSERT);
+    expect(sentOps).not.toContain(ClefOp.SESSION_STEER);
+    expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
     graph.dispose();
   });
 
-  it("recalls prompt history on ArrowUp, supports attachment-only send, and edits user bubbles", async () => {
+  it("recalls prompt history on ArrowUp, requires text for attached files, and edits user bubbles", async () => {
     const userBlock: StreamBlock = {
       id: "blk-u1",
       sessionId: SESSION_ID,
@@ -363,9 +351,8 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, steer/queue, and 12
       });
     });
     fireEvent.keyDown(textarea, { key: "Enter" });
-    await waitFor(() => {
-      expect(sentOps).toContain(ClefOp.SESSION_SEND);
-    });
+    expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+    expect(graph.getState().composerAttachments).toContain("/tmp/uploads/drop-spec.png");
 
     graph.dispose();
   });

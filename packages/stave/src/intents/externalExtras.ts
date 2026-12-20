@@ -12,7 +12,7 @@ import {
 } from "./externalFields";
 import { isPlainRecord } from "../a2ui/engine";
 import type { JsonObject, JsonValue } from "../types/json";
-import { EXTERNAL_ADE_PARSERS, type AdeIntentKind } from "./externalAde";
+import { EXTERNAL_WORKSPACE_PARSERS, type WorkspaceIntentKind } from "./externalWorkspace";
 import type { A2uiAppIntent } from "./a2uiTypes";
 import { EXTERNAL_PTY_BROWSER_PARSERS, type PtyBrowserIntentKind } from "./externalPtyBrowser";
 import {
@@ -65,7 +65,6 @@ function optStrRecord(
 
 export type ExtraIntentKind =
   | "session.create"
-  | "session.merge"
   | "session.purgeArchived"
   | "workspace.refreshDiff"
   | "chat.stop"
@@ -75,6 +74,7 @@ export type ExtraIntentKind =
   | "nav.setEffort"
   | "composer.addAttachment"
   | "composer.removeAttachment"
+  | "composer.edit"
   | "composer.uploadAttachment"
   | "composer.toggleSkill"
   | "composer.toggleMcp"
@@ -85,7 +85,7 @@ export type ExtraIntentKind =
   | "project.select"
   | MaasAppIntent["kind"]
   | PtyBrowserIntentKind
-  | AdeIntentKind
+  | WorkspaceIntentKind
   | A2uiAppIntent["kind"]
   | WorkspaceCatalogIntentKind;
 
@@ -98,12 +98,6 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     agentProfileId: optStr(o, "agentProfileId", "session.create"),
     parentSessionId: optStr(o, "parentSessionId", "session.create"),
     useWorktree: optBool(o, "useWorktree", "session.create"),
-  }),
-  "session.merge": (o) => ({
-    kind: "session.merge",
-    sessionId: reqStr(o, "sessionId", "session.merge"),
-    commitMessage: optStr(o, "commitMessage", "session.merge"),
-    cleanupWorktree: optBool(o, "cleanupWorktree", "session.merge"),
   }),
   "session.purgeArchived": (o) => ({
     kind: "session.purgeArchived",
@@ -131,7 +125,15 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     kind: "composer.removeAttachment",
     path: reqStr(o, "path", "composer.removeAttachment"),
   }),
+  "composer.edit": (o) => ({
+    kind: "composer.edit",
+    text: reqStr(o, "text", "composer.edit"),
+    sideChat: optBool(o, "sideChat", "composer.edit"),
+    viewKey: reqStr(o, "viewKey", "composer.edit"),
+  }),
   "composer.uploadAttachment": (o) => ({
+    viewKey: optStr(o, "viewKey", "composer.uploadAttachment"),
+    mediaType: optStr(o, "mediaType", "composer.uploadAttachment"),
     kind: "composer.uploadAttachment",
     filename: reqStr(o, "filename", "composer.uploadAttachment"),
     contentBase64: reqStr(o, "contentBase64", "composer.uploadAttachment"),
@@ -201,7 +203,7 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
     defaultModel: optStr(o, "defaultModel", "maas.setCliRouting"),
   }),
   ...EXTERNAL_PTY_BROWSER_PARSERS,
-  ...EXTERNAL_ADE_PARSERS,
+  ...EXTERNAL_WORKSPACE_PARSERS,
   ...EXTERNAL_WORKSPACE_CATALOG_PARSERS,
   "a2ui.setDataValue": (o) => {
     let val: JsonValue = null;
@@ -235,7 +237,8 @@ export const EXTERNAL_EXTRA_PARSERS: Readonly<Record<ExtraIntentKind, (o: Obj) =
 export function parseChatSendExtra(o: Obj): AppIntent {
   return {
     kind: "chat.send",
-    sessionId: reqStr(o, "sessionId", "chat.send"),
+    isolated: optBool(o, "isolated", "chat.send"),
+    sessionId: optStr(o, "sessionId", "chat.send") ?? "",
     prompt: reqStr(o, "prompt", "chat.send"),
     cli: reqStr(o, "cli", "chat.send"),
     model: optStr(o, "model", "chat.send"),

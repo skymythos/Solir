@@ -1510,6 +1510,22 @@ describe("Stage C Extensibility: Hooks, Automation Runs, Plugins & Config Import
     expect(configured?.configValues.host).toBe("custom.fake.local");
     expect(configured?.runtimeStatus?.state).toBe("connected");
     expect(configured?.runtimeStatus?.configuredRefs["solir.plugin.fake.token"]).toBe(true);
+    const updates = () => env.sentRequests.filter((req) => req.op === ClefOp.PLUGINS_CONFIGURE);
+    await graph.dispatcher.dispatch({
+      kind: "plugins.configure",
+      pluginId: "solir.fake",
+      configValues: { token: "plaintext-must-not-reach-clef" },
+    });
+    expect(updates()).toHaveLength(1);
+    await graph.dispatcher.dispatch({
+      kind: "plugins.configure",
+      pluginId: "solir.fake",
+      configValues: { host: "custom.fake.local" },
+      secretDrafts: { token: "local-only-value" },
+    });
+    expect(updates()).toHaveLength(2);
+    expect(graph.getState().configuredSecrets["solir.plugin.fake.token"]).toBe(true);
+    expect(new TextDecoder().decode(updates()[1]?.payload)).not.toContain("local-only-value");
 
     await graph.dispatcher.dispatch(
       parseExternalAppIntent({

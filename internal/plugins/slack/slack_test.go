@@ -18,7 +18,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/wsclient"
+	"github.com/coder/websocket"
 )
 
 func TestSlackBlocks(t *testing.T) {
@@ -102,7 +102,7 @@ func (m *mockSlackServer) serveMockSocket(w http.ResponseWriter, r *http.Request
 	}
 	defer func() { _ = conn.Close() }()
 
-	h := sha1.Sum([]byte(strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) + wsclient.WSGUID))
+	h := sha1.Sum([]byte(strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	accept := base64.StdEncoding.EncodeToString(h[:])
 	_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n")
 	_ = rw.Flush()
@@ -115,7 +115,7 @@ func (m *mockSlackServer) serveMockSocket(w http.ResponseWriter, r *http.Request
 			if rErr != nil {
 				return
 			}
-			if op != wsclient.OpcodeText {
+			if op != byte(websocket.MessageText) {
 				continue
 			}
 			var ack struct {
@@ -182,7 +182,7 @@ func readSlackClientWSFrame(br *bufio.Reader) (byte, []byte, error) {
 
 func writeServerTextWSFrame(w io.Writer, payload []byte) error {
 	var hdr [10]byte
-	hdr[0] = 0x80 | wsclient.OpcodeText
+	hdr[0] = 0x80 | byte(websocket.MessageText)
 	size := uint64(len(payload))
 	n := 2
 	switch {
@@ -219,6 +219,7 @@ func TestSlackSocketModeAckInboundAndTools(t *testing.T) {
 	inboundCh := make(chan plugins.IMInboundEvent, 8)
 	cardCh := make(chan string, 4)
 	rt := NewRuntime(RuntimeConfig{
+		Client:      &Client{HTTPClient: srv.srv.Client()},
 		BridgeIndex: store,
 		OnInboundEvent: func(_ context.Context, ev plugins.IMInboundEvent) error {
 			inboundCh <- ev

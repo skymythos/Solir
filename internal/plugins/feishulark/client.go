@@ -6,8 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
+	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -55,30 +56,9 @@ type Client struct {
 
 func NewClient(baseURL string) *Client {
 	return &Client{
-		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		HTTPClient: &http.Client{
-			Timeout:       20 * time.Second,
-			Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment},
-			CheckRedirect: sameOriginRedirectGuard,
-		},
+		BaseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		HTTPClient: plugins.NewIMClient(),
 	}
-}
-
-func sameOriginRedirectGuard(req *http.Request, via []*http.Request) error {
-	if len(via) >= 5 {
-		return errors.New("stopped after 5 redirects")
-	}
-	if len(via) == 0 || via[0].URL == nil || req.URL == nil {
-		return nil
-	}
-	orig := via[0].URL
-	if !strings.EqualFold(orig.Host, req.URL.Host) {
-		return errors.New("cross-host redirect blocked")
-	}
-	if orig.Scheme == "https" && req.URL.Scheme != "https" {
-		return errors.New("https downgrade redirect blocked")
-	}
-	return nil
 }
 
 func (c *Client) SetBaseURL(baseURL string) {
@@ -336,21 +316,12 @@ func (c *Client) doJSON(ctx context.Context, method, path, token string, body an
 	if err != nil {
 		return err
 	}
-	resp, err := c.HTTPClient.Do(req)
+	status, rawResp, err := httpbody.Do(c.HTTPClient, req, 4<<20)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if cErr := resp.Body.Close(); cErr != nil {
-			slog.Debug("feishulark close response body failed", "err", cErr)
-		}
-	}()
-	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("http %d: %s", resp.StatusCode, strings.TrimSpace(string(rawResp)))
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("http %d: %s", status, strings.TrimSpace(string(rawResp)))
 	}
 	if out == nil || len(rawResp) == 0 {
 		return nil

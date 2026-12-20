@@ -1,3 +1,4 @@
+import { selectedFile } from "@solir/stave";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
@@ -52,7 +53,6 @@ import { parseDelimitedGrid } from "../primitives/csvParser";
 import { StaveProvider } from "../primitives/StaveContext";
 import { PortsPanel } from "../components/workbench/PortsPanel";
 import { ProjectScriptsBar } from "../components/workbench/ProjectScriptsBar";
-import { PullRequestStatusCard } from "../components/workbench/PullRequestStatusCard";
 import { RichDiffView } from "../components/workbench/RichDiffView";
 import { WorkbenchFileViewer } from "../components/workbench/WorkbenchFileViewer";
 import { WorkbenchTabBody } from "../components/workbench/WorkbenchTabBody";
@@ -637,7 +637,10 @@ function makeWave2BHarness() {
     onEvent: () => () => {},
   };
 
-  const graph = createObjectGraph({ native, capabilities, browserBridge });
+  const graph = createObjectGraph({
+    native: { ...native, desktop: { browser: browserBridge } },
+    capabilities,
+  });
   const bootstrapProject = async () => {
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-1" });
@@ -681,8 +684,10 @@ describe("Wave 2B Workbench UI", () => {
       </StaveProvider>
     );
 
-    const editorHost = view.getByTestId("solir-code-viewer-content");
-    expect(editorHost.textContent).toContain("export const greeting = 'hello';");
+    const editorHost = await view.findByTestId("solir-code-viewer-content");
+    await waitFor(() =>
+      expect(editorHost.textContent).toContain("export const greeting = 'hello';")
+    );
 
     const cmView = EditorView.findFromDOM(editorHost);
     expect(cmView).not.toBeNull();
@@ -700,7 +705,7 @@ describe("Wave 2B Workbench UI", () => {
 
     fireEvent.click(view.getByTestId("solir-file-save-btn"));
     await waitFor(() => {
-      expect(h.graph.getState().selectedFileRevision).toBe("rev-2");
+      expect(selectedFile(h.graph.getState()).revision).toBe("rev-2");
       expect(view.queryByTestId("solir-file-dirty-badge")).toBeNull();
     });
 
@@ -809,7 +814,7 @@ describe("Wave 2B Workbench UI", () => {
     h.graph.dispose();
   });
 
-  it("dispatches GitControlBar stage, commit, branch, and toggles RichDiffView unified/split modes", async () => {
+  it("keeps repository status read-only and toggles RichDiffView unified/split modes", async () => {
     const h = makeWave2BHarness();
     await h.bootstrapProject();
     await h.graph.dispatcher.dispatch({ kind: "git.status", projectId: "proj-1" });
@@ -817,45 +822,32 @@ describe("Wave 2B Workbench UI", () => {
 
     const view = render(
       <StaveProvider graph={h.graph}>
-        <RichDiffView />
+        <RichDiffView focusPath="removed.ts" />
       </StaveProvider>
     );
 
+    expect(view.getByTestId("solir-diff-card-src/app.ts")).toBeTruthy();
+    expect(view.queryByTestId("solir-pr-status-card")).toBeNull();
+    expect(view.queryByTestId("solir-workbench-utility-content")).toBeNull();
+    const pr = view.getByRole("button", { name: "Pull Request" });
+    fireEvent.click(pr);
+    expect(await view.findByTestId("solir-pr-refresh-btn")).toBeTruthy();
+    fireEvent.click(pr);
+    expect(h.sentReqs.some((r) => r.op === ClefOp.GITHUB_PR_CREATE)).toBe(false);
     expect(view.getByTestId("solir-git-control-bar")).toBeTruthy();
     expect(view.getByTestId("solir-git-branch-trigger").textContent).toContain("feat/wave2b");
     expect(view.getByTestId("solir-git-ahead-behind")).toBeTruthy();
 
-    fireEvent.click(view.getByTestId("solir-git-stage-src/app.ts"));
-    await waitFor(() => {
-      expect(h.sentReqs.some((r) => r.op === ClefOp.GIT_STAGE_UNSTAGE)).toBe(true);
-    });
-
-    fireEvent.change(view.getByTestId("solir-git-commit-input"), {
-      target: { value: "feat(workbench): wire wave 2b" },
-    });
-    fireEvent.click(view.getByTestId("solir-git-commit-btn"));
-    await waitFor(() => {
-      expect(h.sentReqs.some((r) => r.op === ClefOp.GIT_COMMIT)).toBe(true);
-    });
-
     fireEvent.click(view.getByTestId("solir-git-branch-trigger"));
-    await waitFor(() => {
-      expect(view.getByTestId("solir-git-new-branch-input")).toBeTruthy();
-    });
-    fireEvent.change(view.getByTestId("solir-git-new-branch-input"), {
-      target: { value: "feat/polish" },
-    });
-    fireEvent.click(view.getByTestId("solir-git-create-branch-btn"));
-    await waitFor(() => {
-      expect(
-        h.sentReqs.some((r) => {
-          if (r.op !== ClefOp.GIT_BRANCHES) return false;
-          return fromBinary(GitBranchesRequestSchema, r.payload).action === "create";
-        })
-      ).toBe(true);
-    });
-
-    fireEvent.click(view.getByTestId("solir-diff-mode-split"));
+    expect(await view.findByTestId("solir-git-file-src/app.ts")).toBeTruthy();
+    expect(view.queryByTestId("solir-git-stage-src/app.ts")).toBeNull();
+    expect(view.queryByTestId("solir-git-new-branch-input")).toBeNull();
+    expect(view.queryByTestId("solir-git-commit-input")).toBeNull();
+    expect(
+      h.sentReqs.some((r) => r.op === ClefOp.GIT_STAGE_UNSTAGE || r.op === ClefOp.GIT_COMMIT)
+    ).toBe(false);
+    fireEvent.click(view.getByTestId("solir-git-branch-trigger"));
+    fireEvent.click(view.getByRole("button", { name: "Split" }));
     await waitFor(() => {
       expect(view.container.querySelector('[data-diff-view-mode="split"]')).toBeTruthy();
     });
@@ -877,14 +869,20 @@ describe("Wave 2B Workbench UI", () => {
 
     const view = render(
       <StaveProvider graph={h.graph}>
-        <PullRequestStatusCard />
+        <RichDiffView />
       </StaveProvider>
     );
 
+    const toggle = view.getByRole("button", { name: "Pull Request" });
+    fireEvent.click(toggle);
     fireEvent.click(view.getByTestId("solir-pr-create-toggle"));
     fireEvent.change(view.getByTestId("solir-pr-title-input"), {
       target: { value: "feat(ui): Wave 2B Workbench" },
     });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(view.getByDisplayValue("feat(ui): Wave 2B Workbench")).toBeTruthy();
     fireEvent.click(view.getByTestId("solir-pr-submit-btn"));
 
     await waitFor(() => {
@@ -939,11 +937,7 @@ describe("Wave 2B Workbench UI", () => {
 
     const tabView = render(
       <StaveProvider graph={h.graph}>
-        <WorkbenchTabBody
-          tab={{ id: "t-1", kind: "files", title: "Files", order: 0 }}
-          supportsDesktopSlots={true}
-          onCloseSideChat={() => {}}
-        />
+        <WorkbenchTabBody tab={{ id: "t-1", kind: "files", title: "Files", order: 0 }} />
       </StaveProvider>
     );
     expect(tabView.getByTestId("solir-workbench-utility-strip")).toBeTruthy();

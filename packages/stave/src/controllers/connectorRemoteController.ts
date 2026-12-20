@@ -2,7 +2,6 @@ import {
   ClefOp,
   ConnectorRefreshRemoteRequestSchema,
   ConnectorRefreshRemoteResponseSchema,
-  CreateSessionRequestSchema,
   PbExecutionEnvironment,
   ProjectSchema,
   RemoteProjectCreateRequestSchema,
@@ -14,7 +13,7 @@ import { mapConnectorSnapshot } from "../clef/connectorMappers";
 import { mapProject, mapSession } from "../clef/mappers";
 import type { ParsedIntentRegistry } from "../intents";
 import { resolvedTargetLocation } from "../state/store";
-import { applyConnectorState, resolveTargetCluster } from "./connectorSendHelper";
+import { applyConnectorState, requestSession, resolveTargetCluster } from "./connectorSendHelper";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type RemoteHandlers = Pick<
@@ -74,34 +73,18 @@ async function handleOppositeEnvSession(ctx: ControllerContext): Promise<void> {
     return;
   }
   await runWithErrorToast(ctx, "Failed to start session", async () => {
-    const created = mapSession(
-      await ctx.clef.call({
-        op: ClefOp.SESSION_CREATE,
-        reqSchema: CreateSessionRequestSchema,
-        reqInit: {
-          title: "",
-          projectId: "",
-          toolId: state.selectedCli,
-          agentProfileId: "",
-          parentSessionId: "",
-          useWorktree: false,
-          executionEnv: execEnv,
-          clusterId,
-        },
-        resSchema: SessionSchema,
-      })
-    );
-    ctx.store.setState((s) => ({
-      sessions: [created, ...s.sessions.filter((it) => it.id !== created.id)],
+    const created = await requestSession(ctx, {
+      toolId: state.selectedCli,
+      executionEnv: execEnv,
+      clusterId,
+    });
+    ctx.store.setState({
       activeSessionId: created.id,
-      activeProjectId: null,
+      activeProjectId: created.projectId ?? null,
       activeTab: "chat",
       composerTargetEnv: nextEnv,
       composerTargetClusterId: clusterId,
-      blockIdsBySession: { ...s.blockIdsBySession, [created.id]: [] },
-      blockDescriptorsBySession: { ...s.blockDescriptorsBySession, [created.id]: [] },
-      loadedSessionIds: { ...s.loadedSessionIds, [created.id]: true },
-    }));
+    });
   });
 }
 

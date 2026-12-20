@@ -1,5 +1,6 @@
 use std::env;
 use std::fs;
+use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -118,8 +119,7 @@ struct ParsedArgs {
     ml_dsa_87_pub: Option<String>,
     ed25519_sig: Option<String>,
     ml_dsa_87_sig: Option<String>,
-    ed25519_seed_hex: Option<String>,
-    ml_dsa_87_seed_hex: Option<String>,
+    seeds_stdin: bool,
 }
 
 fn parse_version_u64(raw: &str) -> Result<u64, String> {
@@ -184,8 +184,7 @@ fn parse_cli_args(args: &[String]) -> Result<ParsedArgs, String> {
         ml_dsa_87_pub: None,
         ed25519_sig: None,
         ml_dsa_87_sig: None,
-        ed25519_seed_hex: None,
-        ml_dsa_87_seed_hex: None,
+        seeds_stdin: false,
     };
     let mut i = 1;
     while i < args.len() {
@@ -264,11 +263,8 @@ fn parse_cli_args(args: &[String]) -> Result<ParsedArgs, String> {
             "--ml-dsa-87-sig" => {
                 parsed.ml_dsa_87_sig = Some(take_flag_value(args, &mut i, flag)?);
             }
-            "--ed25519-seed-hex" => {
-                parsed.ed25519_seed_hex = Some(take_flag_value(args, &mut i, flag)?);
-            }
-            "--ml-dsa-87-seed-hex" => {
-                parsed.ml_dsa_87_seed_hex = Some(take_flag_value(args, &mut i, flag)?);
+            "--seeds-stdin" if subcommand == Subcommand::SignManifest => {
+                parsed.seeds_stdin = true;
             }
             other => return Err(format!("unknown flag: {other}")),
         }
@@ -584,18 +580,24 @@ fn execute_request(subcommand: Subcommand, req: &CliRequest) -> CliResponse {
     }
 }
 
-fn decode_seed_32(hex_opt: Option<&String>, flag: &str) -> Result<Option<[u8; 32]>, String> {
-    let Some(raw) = hex_opt else {
-        return Ok(None);
-    };
-    let bytes = hex::decode(raw.trim()).map_err(|e| format!("invalid {flag}: {e}"))?;
-    let arr: [u8; 32] = bytes
-        .try_into()
-        .map_err(|_| format!("{flag} must be 32 bytes (64 hex chars)"))?;
-    Ok(Some(arr))
+fn signer_from_stdin(mut source: impl Read) -> Result<HybridReleaseSigner, String> {
+    let mut ed_seed = [0u8; 32];
+    let mut ml_seed = [0u8; 32];
+    let mut extra = [0u8; 1];
+    let len = source
+        .read_exact(&mut ed_seed)
+        .and_then(|_| source.read_exact(&mut ml_seed))
+        .and_then(|_| source.read(&mut extra));
+    if !matches!(len, Ok(0)) {
+        return Err("expected exactly 32 raw Ed25519 bytes followed by 32 raw ML-DSA-87 bytes".into());
+    }
+    Ok(HybridReleaseSigner::from_seeds(&ed_seed, &ml_seed))
 }
 
-fn run_sign_manifest(parsed: &ParsedArgs) -> Result<String, String> {
+fn run_sign_manifest(parsed: &ParsedArgs, source: impl Read) -> Result<String, String> {
+    if !parsed.seeds_stdin {
+        return Err("sign-manifest requires --seeds-stdin".into());
+    }
     let bundle_path = parsed
         .bundle_path
         .as_ref()
@@ -609,20 +611,15 @@ fn run_sign_manifest(parsed: &ParsedArgs) -> Result<String, String> {
     let seq = parsed
         .seq
         .ok_or_else(|| "sign-manifest requires --seq".to_string())?;
+    let now = current_unix_seconds();
     let expires_unix = parsed
         .expires_unix
-        .unwrap_or_else(|| current_unix_seconds() + 30 * 24 * 3600);
+        .unwrap_or(now + 30 * 24 * 3600);
     let version_label = parsed
         .version_label
         .clone()
         .unwrap_or_else(|| format!("v{version}"));
-    let ed_seed = decode_seed_32(parsed.ed25519_seed_hex.as_ref(), "--ed25519-seed-hex")?;
-    let ml_seed = decode_seed_32(parsed.ml_dsa_87_seed_hex.as_ref(), "--ml-dsa-87-seed-hex")?;
-    let signer = match (ed_seed, ml_seed) {
-        (Some(es), Some(ms)) => HybridReleaseSigner::from_seeds(es, ms).map_err(|e| e.to_string())?,
-        (None, None) => HybridReleaseSigner::generate().map_err(|e| e.to_string())?,
-        _ => return Err("provide both --ed25519-seed-hex and --ml-dsa-87-seed-hex or neither".to_string()),
-    };
+    let signer = signer_from_stdin(source)?;
     let pub_keys = signer.public_keys();
     let manifest = signer
         .sign_manifest(version, seq, expires_unix, &payload)
@@ -633,7 +630,7 @@ fn run_sign_manifest(parsed: &ParsedArgs) -> Result<String, String> {
         payload,
         version.saturating_sub(1),
         seq.saturating_sub(1),
-        expires_unix.saturating_sub(1),
+        now,
     )
     .map_err(|e| format!("roundtrip verify failed: {e}"))?;
     let cli_manifest = CliManifest {
@@ -687,7 +684,7 @@ fn run_cli(args: &[String]) -> (CliResponse, i32) {
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("sign-manifest") {
-        let exit_code = match parse_cli_args(&args).and_then(|p| run_sign_manifest(&p)) {
+        let exit_code = match parse_cli_args(&args).and_then(|p| run_sign_manifest(&p, io::stdin().lock())) {
             Ok(json) => {
                 println!("{json}");
                 0
@@ -886,6 +883,17 @@ mod tests {
     }
 
     #[test]
+    fn signing_requires_exact_private_stdin_and_rejects_key_arguments() {
+        for size in [0, 31, 32, 63, 65] {
+            assert!(signer_from_stdin(&[7; 65][..size]).is_err());
+        }
+        let args = ["sign-manifest".into(), "--ed25519-seed-hex".into()];
+        assert!(parse_cli_args(&args).is_err());
+        let parsed = parse_cli_args(&args[..1]).expect("parse command");
+        assert!(run_sign_manifest(&parsed, &[7; 64][..]).is_err());
+    }
+
+    #[test]
     fn cli_sign_manifest_outputs_verifiable_dual_pqc_manifest() {
         let tmp = env::temp_dir().join(format!("solir-pqc-sign-test-{}", process::id()));
         let _ = fs::remove_dir_all(&tmp);
@@ -904,16 +912,13 @@ mod tests {
             "--seq".to_string(),
             "5".to_string(),
             "--expires-unix".to_string(),
-            "2000000000".to_string(),
-            "--ed25519-seed-hex".to_string(),
-            "11".repeat(32),
-            "--ml-dsa-87-seed-hex".to_string(),
-            "22".repeat(32),
+            (current_unix_seconds() + 86400).to_string(),
+            "--seeds-stdin".to_string(),
             "--out".to_string(),
             manifest_path.to_string_lossy().into_owned(),
         ];
         let parsed = parse_cli_args(&args).expect("parse sign-manifest args");
-        let signed_json = run_sign_manifest(&parsed).expect("sign manifest");
+        let signed_json = run_sign_manifest(&parsed, &[7; 64][..]).expect("sign manifest");
         assert!(signed_json.contains("\"versionLabel\": \"1.1.0\""));
         let (verify_resp, verify_code) = run_cli(&[
             "verify".to_string(),
@@ -926,9 +931,9 @@ mod tests {
             "--last-manifest-seq".to_string(),
             "4".to_string(),
             "--now-unix".to_string(),
-            "1900000000".to_string(),
+            current_unix_seconds().to_string(),
         ]);
-        assert_eq!(verify_code, 0);
+        assert_eq!(verify_code, 0, "{}", verify_resp.detail);
         assert!(verify_resp.ok);
         assert!(verify_resp.verified_dual_pqc);
         let _ = fs::remove_dir_all(&tmp);

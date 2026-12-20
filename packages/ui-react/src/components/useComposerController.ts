@@ -1,7 +1,8 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRuntimeConnection } from "./useRuntimeConnection";
+import { useState, type KeyboardEvent } from "react";
 import type { MCPServerInfo, SkillInfo } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
-import { useDispatch, useStaveGraph } from "../primitives/StaveContext";
+import { useSlice, useDispatch, useStaveGraph } from "../primitives/StaveContext";
 import {
   extractTrailingMention,
   filterMentionItems,
@@ -14,7 +15,6 @@ import {
   collectSessionUserPrompts,
   dispatchComposerSubmit,
   stepPromptHistory,
-  syncTextareaHeight,
 } from "./composerDraftHelpers";
 import {
   extractTrailingSlashQuery,
@@ -24,7 +24,6 @@ import {
   type SlashItem,
 } from "./ComposerSlashMenu";
 import {
-  isFollowUpInvertKey,
   useComposerSlices,
   useComposerTransfer,
   useSessionDraftStore,
@@ -137,22 +136,34 @@ function shouldClearQuoteOnEscape(key: string, draft: string, hasQuote: boolean)
   return key === "Escape" && draft.trim().length === 0 && hasQuote;
 }
 
+function useBatchScript() {
+  const projectId = useSlice((s) => s.activeProjectId);
+  const coordinate = useSlice((s) => s.composerMode === "coordinate" && !s.isStreaming);
+  const config = useSlice((s) => s.projectConfig);
+  if (!coordinate || !projectId || config?.projectId !== projectId) return;
+  const script = config.namedScripts.find((s) => s.name === "verify");
+  if (!script || (script.trusted && !config.requireQualityGate)) return;
+  if (!/^[ -~]{1,140}$/.test(script.command)) return;
+  if (config.requireQualityGate) return { ...script, notice: "thread.verifyNativeOnSend" as const };
+  return { ...script, notice: "thread.verifyOnSend" as const };
+}
+
 export function useComposerController() {
   const dispatch = useDispatch();
   const graph = useStaveGraph();
   const st = useComposerSlices();
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const transfer = useComposerTransfer(dispatch);
-  const ds = useSessionDraftStore(st.activeSessionId, st.composerDraftSeed, st.composerDraftNonce);
+  const { connection, connectionRef } = useRuntimeConnection();
+  const transfer = useComposerTransfer(dispatch, st.viewKey);
+  const ds = useSessionDraftStore(st.viewKey);
   const popovers = useComposerPopovers(dispatch, st, ds);
 
-  const submitPrompt = (invertFollowUp = false) => {
+  const batchScript = useBatchScript();
+  const submitPrompt = () => {
     const trimmed = ds.draft.trim();
-    if (!trimmed && st.attachments.length === 0) return;
-    ds.setDraft("");
+    if (!trimmed || st.isStreaming || st.sending || connection) return;
     ds.setDismissedDraft(null);
     ds.setHistoryIndex(null);
-    dispatchComposerSubmit(dispatch, st, trimmed, invertFollowUp);
+    dispatchComposerSubmit(dispatch, st, trimmed, batchScript?.contentSha256);
   };
 
   const tryHistoryNav = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
@@ -179,32 +190,26 @@ export function useComposerController() {
       void dispatch({ kind: "composer.clearQuote" });
       return;
     }
-    if (isFollowUpInvertKey(event, st.isStreaming, ds.draft)) {
-      event.preventDefault();
-      submitPrompt(true);
-      return;
-    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      submitPrompt(false);
+      submitPrompt();
     }
   };
 
   return {
+    batchScript,
     draft: ds.draft,
     attachmentsCount: st.attachments.length,
     isStreaming: st.isStreaming,
-    followUpQueueMode: st.followUpQueueMode,
+    connectionRef,
+    connection,
+    sending: st.sending,
     slashQuery: popovers.slashQuery,
     slashItems: popovers.slashItems,
     activeMention: popovers.activeMention,
     mentionItems: popovers.mentionItems,
     selectedIndex: popovers.selectedIndex,
     isDragging: transfer.isDragging,
-    bindTextarea: (node: HTMLTextAreaElement | null) => {
-      textareaRef.current = node;
-      syncTextareaHeight(node);
-    },
     dismissPopover: popovers.dismissPopover,
     selectSlashEntry: popovers.selectSlashEntry,
     selectMentionEntry: popovers.selectMentionEntry,
@@ -218,7 +223,6 @@ export function useComposerController() {
       ds.setDraft(val);
       ds.setHistoryIndex(null);
       popovers.resetIndex();
-      syncTextareaHeight(textareaRef.current);
     },
   };
 }

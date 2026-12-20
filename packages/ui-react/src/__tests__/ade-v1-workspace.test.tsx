@@ -1,5 +1,6 @@
+import { ProjectDecisionAction } from "../components/ProjectDecisionAction";
 import { describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import {
   BootstrapResponseSchema,
   ClefOp,
@@ -39,10 +40,20 @@ import {
   WorktreeListResponseSchema,
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
-import { createObjectGraph } from "@solir/stave";
-import { RichDiffView, SolirWorkspace, StaveProvider, matchAdeShortcut } from "../index";
+import { createObjectGraph, selectedFile } from "@solir/stave";
+import { groupSidebar } from "../components/sidebarGroups";
+import { partitionProjectSessionsForUi } from "../components/workspace/projectSessions";
+import { SolirWorkspace, StaveProvider } from "../index";
+import { RichDiffView } from "../components/workbench/RichDiffView";
+import { parseUnifiedPatch } from "../primitives/diffPatch";
+import { matchAdeShortcut } from "../lib/adeShortcuts";
 
-function makeAdeUiTestGraph() {
+function makeAdeUiTestGraph(
+  pinned = false,
+  prefs = new Map<string, string>(),
+  pendingApproval = true,
+  { threadCount = 0, extraFiles = 0 } = {}
+) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentPrompts: string[] = [];
   let persistedMemory = "# Shared Conventions\nAlways run make check-gate.";
@@ -88,7 +99,6 @@ function makeAdeUiTestGraph() {
           BootstrapResponseSchema,
           create(BootstrapResponseSchema, {
             daemonEpoch: BigInt(1),
-            workspaceLayoutMode: "split",
             projects: [
               {
                 id: "proj-core",
@@ -97,17 +107,27 @@ function makeAdeUiTestGraph() {
                 dirs: ["/repo/solir-core"],
                 branch: "main",
                 coordinatorTool: "claude",
+                mainSessionId: "sess-1",
                 isGitRepo: true,
                 archived: false,
               },
             ],
             sessions: [
+              ...Array.from({ length: threadCount }, (_, index) => ({
+                id: "child-" + index,
+                title: "Branch " + index,
+                projectId: "proj-core",
+                toolId: "codex",
+                pendingApproval: index === 7,
+                updatedAt: "2026-12-10T18:4" + (9 - index) + ":00Z",
+              })),
               {
                 id: "sess-1",
                 title: "Fix worktree isolation",
+                pinned,
                 projectId: "proj-core",
                 toolId: "claude",
-                pendingApproval: true,
+                pendingApproval,
                 updatedAt: "2026-12-10T18:55:00Z",
               },
               {
@@ -133,7 +153,7 @@ function makeAdeUiTestGraph() {
                 riskLevel: 1,
                 createdAt: "2026-12-10T18:54:00Z",
               },
-            ],
+            ].filter(() => pendingApproval),
           })
         )
       );
@@ -221,6 +241,12 @@ function makeAdeUiTestGraph() {
                 deleted: 0,
                 patch: "@@ -1,1 +1,2 @@\n export const ok = true;\n+export const version = 2;",
               },
+              ...Array.from({ length: extraFiles }, (_, i) => ({
+                path: "src/module-" + i + ".ts",
+                added: 1,
+                deleted: 0,
+                patch: "@@ -0,0 +1 @@\n+export const flag = true;",
+              })),
             ],
           })
         )
@@ -368,7 +394,15 @@ function makeAdeUiTestGraph() {
       async put() {},
       async evict() {},
     },
-    storage: { getString: () => null, setString() {}, remove() {} },
+    storage: {
+      getString: (key) => prefs.get(key) ?? null,
+      setString(key, value) {
+        prefs.set(key, value);
+      },
+      remove(key) {
+        prefs.delete(key);
+      },
+    },
     hostUI: { setColorScheme() {}, async copyToClipboard() {}, notify() {} },
     link,
     secureStorage: {
@@ -412,7 +446,398 @@ function makeAdeUiTestGraph() {
   return { graph, sentPrompts, emit, setMockThreads };
 }
 
+function startLiveUpdates(emit: (bytes: Uint8Array) => void) {
+  const replayPayload = toBinary(
+    ReplayCompletePayloadSchema,
+    create(ReplayCompletePayloadSchema, {
+      topic: SyncTopic.SESSIONS,
+      epoch: 1n,
+      lastSeq: 0n,
+      replayedCount: 0,
+    })
+  );
+  emit(
+    encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+      topic: SyncTopic.SESSIONS,
+      epoch: 1n,
+      seq: 0n,
+      op: SyncDeltaOp.REPLAY_COMPLETE,
+      payload: replayPayload,
+    })
+  );
+}
+
 describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich Diff, Shortcuts)", () => {
+  it("highlights only the selected route and moves keyboard focus without switching sessions", async () => {
+    const { graph } = makeAdeUiTestGraph(true);
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const tree = view.getByTestId("solir-code-mode-tree");
+    const pinned = tree.querySelector<HTMLButtonElement>(
+      '[data-sidebar-row="pinned"][data-session-id="sess-1"]'
+    );
+    const project = tree.querySelector<HTMLButtonElement>(
+      '[data-sidebar-row="project"][data-session-id="sess-1"]'
+    );
+    if (!pinned || !project) throw new Error("Missing sidebar route");
+    const selected = () => [...tree.querySelectorAll("[data-sidebar-row][aria-current=true]")];
+    fireEvent.click(pinned);
+    await waitFor(() => expect(selected()).toEqual([pinned]));
+    fireEvent.keyDown(pinned, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(project);
+    expect(selected()).toEqual([pinned]);
+    fireEvent.click(project);
+    await waitFor(() => expect(selected()).toEqual([project]));
+    expect(view.getByTestId("solir-session-heading").textContent).toBe("Fix worktree isolation");
+    expect(view.queryByTestId("solir-project-tab-bar")).toBeNull();
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    expect(view.getByTestId("solir-project-tab-bar")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    const restoredTree = view.getByTestId("solir-code-mode-tree");
+    expect(view.queryByTestId("solir-project-tab-bar")).toBeNull();
+    restoredTree.scrollTop = 116;
+    await act(async () => {
+      await graph.dispatcher.dispatch({ kind: "composer.seedDraft", text: "working" });
+    });
+    expect(restoredTree.scrollTop).toBe(116);
+    expect(graph.getState().activeSessionId).toBe("sess-1");
+    cleanup();
+    graph.dispose();
+  });
+
+  it("keeps active and waiting threads visible and searches beyond the recent five", async () => {
+    const { graph } = makeAdeUiTestGraph(false, new Map(), false, { threadCount: 8 });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const tree = view.getByTestId("solir-code-mode-tree");
+    const child = (n: number) =>
+      tree.querySelector<HTMLButtonElement>(`[data-session-id="child-${n}"]`);
+    expect(child(6)).toBeNull();
+    expect(child(7)).toBeTruthy();
+    fireEvent.click(within(tree).getByRole("button", { name: "Show 2 more" }));
+    fireEvent.click(within(tree).getByText("Branch 5"));
+    await waitFor(() => expect(graph.getState().activeSessionId).toBe("child-5"));
+    fireEvent.click(within(tree).getByRole("button", { name: "Show less" }));
+    expect(child(5)?.getAttribute("aria-current")).toBe("true");
+    expect(child(6)).toBeNull();
+    const search = () => view.getByRole("button", { name: "Search" });
+    fireEvent.click(search());
+    const input = view.getByLabelText("Search chats and projects");
+    fireEvent.change(input, { target: { value: "Branch 6" } });
+    await waitFor(() => expect(child(6)).toBeTruthy());
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(child(6));
+    expect(graph.getState().activeSessionId).toBe("child-5");
+    input.focus();
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(search()));
+    expect(child(6)).toBeNull();
+    cleanup();
+    graph.dispose();
+  });
+
+  it("dismisses search before dismissing the navigation drawer", async () => {
+    const { graph } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({ kind: "ui.setMobileDrawer", open: true });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const drawer = within(view.getByRole("dialog", { name: "Solir Navigation Sidebar" }));
+    fireEvent.click(drawer.getByRole("button", { name: "Search" }));
+    const field = drawer.getByLabelText("Search chats and projects");
+    fireEvent.change(field, { target: { value: "brainstorm" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(graph.getState().mobileDrawerOpen).toBe(true);
+    expect(graph.getState().searchQuery).toBe("");
+    const button = drawer.getByRole("button", { name: "Search" });
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(graph.getState().mobileDrawerOpen).toBe(false);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("matches a thread branch, a parent project or a remote session without crossing clusters", async () => {
+    const { graph } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const source = graph.getState().sessions.find((session) => session.id === "sess-1");
+    const project = graph.getState().projects[0];
+    if (!source || !project) throw new Error("Missing project session");
+    const local = {
+      ...source,
+      id: "feature",
+      title: "Apply changes",
+      parentSessionId: source.id,
+      branch: "product/focus",
+    };
+    const remote = {
+      ...source,
+      id: "remote",
+      executionEnv: "remote" as const,
+      clusterId: "a",
+      projectId: undefined,
+      pinned: true,
+      title: "Remote pilot",
+    };
+    const sessions = [source, local, remote, { ...remote, clusterId: "b", id: "other" }];
+    const groups = groupSidebar({
+      sessions,
+      projects: [project],
+      env: "all",
+      query: "focus",
+      clusterId: "a",
+    });
+    expect(groups.local).toHaveLength(1);
+    expect(
+      partitionProjectSessionsForUi(project, groups.local[0]?.sessions ?? [], "focus").threads
+    ).toEqual([local]);
+    expect(partitionProjectSessionsForUi(project, [source, local], "solir-core").threads).toEqual([
+      local,
+    ]);
+    const remoteOnly = groupSidebar({
+      sessions,
+      projects: [project],
+      env: "remote",
+      query: "pilot",
+      clusterId: "a",
+    });
+    expect(remoteOnly.pinned).toEqual([remote]);
+    expect(remoteOnly.remoteChats).toEqual([remote]);
+    expect(remoteOnly.local).toEqual([]);
+    graph.dispose();
+  });
+
+  it("keeps the reading position while another session starts streaming", async () => {
+    const { graph, emit } = makeAdeUiTestGraph();
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    startLiveUpdates(emit);
+    await dispatch({ kind: "session.select", sessionId: "sess-1" });
+    await dispatch({
+      kind: "chat.send",
+      sessionId: "sess-1",
+      prompt: "Check source",
+      cli: "claude",
+      idempotencyKey: "visible-message",
+    });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const tree = view.getByTestId("solir-code-mode-tree");
+    const viewport = view.container.querySelector<HTMLElement>(
+      ".solir-chat-stage .overflow-y-auto"
+    );
+    if (!viewport) throw new Error("Missing message viewport");
+    Object.defineProperties(viewport, {
+      scrollHeight: { value: 1250 },
+      clientHeight: { value: 325 },
+    });
+    viewport.scrollTop = 153;
+    fireEvent.scroll(viewport);
+    tree.scrollTop = 78;
+    const sessionId = "sess-2";
+    const payload = toBinary(
+      StreamBlockSchema,
+      create(StreamBlockSchema, {
+        id: "background",
+        sessionId,
+        role: PbStreamBlockRole.ASSISTANT,
+        kind: PbStreamBlockKind.TEXT,
+        streaming: true,
+      })
+    );
+    await act(async () => {
+      emit(
+        encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+          topic: SyncTopic.SESSIONS,
+          op: SyncDeltaOp.ITEM_STARTED,
+          sessionId,
+          epoch: 1n,
+          seq: 1n,
+          payload,
+        })
+      );
+    });
+    expect(graph.getState().streamingBySession[sessionId]).toBe(true);
+    expect(graph.getState().activeSessionId).toBe("sess-1");
+    expect(view.getByTestId("solir-code-mode-tree").scrollTop).toBe(78);
+    expect(view.container.querySelector(".solir-chat-stage .overflow-y-auto")?.scrollTop).toBe(153);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("rereads a clean file after switching sessions and preserves an unsaved edit in memory", async () => {
+    const prefs = new Map<string, string>();
+    const { graph } = makeAdeUiTestGraph(false, prefs);
+    const { dispatch } = graph.dispatcher;
+    const other = () => dispatch({ kind: "session.select", sessionId: "sess-2" });
+    const active = () => dispatch({ kind: "session.select", sessionId: "sess-1" });
+    await dispatch({ kind: "session.bootstrap" });
+    await active();
+    await dispatch({ kind: "project.readFile", projectId: "proj-core", path: "src/session.ts" });
+    const { sessionViewKey: viewKey, activeWorkspaceTabId: tabId } = graph.getState();
+    const first = selectedFile(graph.getState());
+    expect(first.content).toContain("src/session.ts");
+    await other();
+    expect(graph.getState().backgroundViews.get(viewKey)?.documents.size).toBe(0);
+    await active();
+    const second = selectedFile(graph.getState());
+    expect(second.content).toBe(first.content);
+    expect(second.requestId).not.toBe(first.requestId);
+    await dispatch({ kind: "file.edit", viewKey, tabId, content: "unsaved local edits" });
+    await other();
+    expect(selectedFile(graph.getState()).draft).toBeUndefined();
+    await active();
+    expect(selectedFile(graph.getState())).toMatchObject({
+      requestId: second.requestId,
+      draft: "unsaved local edits",
+    });
+    expect(JSON.stringify([...prefs])).not.toContain("unsaved local edits");
+    graph.dispose();
+  });
+
+  it("keeps pinned resources with their owner across a restart and unpins in the background", async () => {
+    const prefs = new Map<string, string>();
+    const { graph } = makeAdeUiTestGraph(false, prefs);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.select", sessionId: "sess-2" });
+    const tab = { id: "report", kind: "diff", title: "report.md", order: 0, isPreview: true };
+    await dispatch({ kind: "workspaceTab.upsert", tab, activate: true });
+    await dispatch({ kind: "workspaceTab.promote", tabId: tab.id });
+    expect(Boolean(graph.getState().workspaceTabs[0]?.pinned)).toBe(false);
+    await dispatch({ kind: "workspaceTab.setPinned", tabId: tab.id, pinned: true });
+    await dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { ...tab, id: "preview", title: "transient.md" },
+      activate: true,
+    });
+    await dispatch({ kind: "composer.seedDraft", text: "unsent second draft" });
+    graph.dispose();
+    expect(JSON.stringify([...prefs])).toContain("unsent second draft");
+    const restored = makeAdeUiTestGraph(false, prefs).graph;
+    await restored.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await restored.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-1" });
+    await restored.dispatcher.dispatch({ kind: "composer.seedDraft", text: "one" });
+    const view = render(
+      <StaveProvider graph={restored}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const favorite = view.getByTestId("solir-favorite-report");
+    expect(favorite.getAttribute("data-owner")).toBe("sess-2");
+    fireEvent.click(favorite);
+    await waitFor(() => expect(restored.getState().activeSessionId).toBe("sess-2"));
+    expect(restored.getState().activeWorkspaceTabId).toBe("report");
+    expect(restored.getState().workspaceTabs).toHaveLength(1);
+    expect(restored.getState().composerDraft).toBe("unsent second draft");
+    await act(async () => {
+      await restored.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-1" });
+    });
+    const unpin = view.getByTestId("solir-favorite-report").nextElementSibling;
+    if (!unpin) throw new Error("Missing unpin button");
+    fireEvent.click(unpin);
+    expect(view.queryByTestId("solir-favorite-report")).toBeNull();
+    expect(restored.getState().activeSessionId).toBe("sess-1");
+    expect(restored.getState().composerDraft).toBe("one");
+    cleanup();
+    restored.dispose();
+  });
+
+  it("uses the shared workbench with native composer and browser slots", async () => {
+    const { graph } = makeAdeUiTestGraph();
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "ui.toggleWorkbench" });
+    const slots = new Set<string>();
+    const view = render(
+      <StaveProvider
+        graph={graph}
+        registry={{
+          registeredIds: new Set(["solir.composer", "solir.browser"]),
+          setSlot: (id, rect) => {
+            if (rect) slots.add(id);
+            if (!rect) slots.delete(id);
+          },
+        }}
+      >
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    expect(slots.has("solir.composer")).toBe(true);
+    fireEvent.click(view.getByTestId("solir-newtab-open-browser"));
+    await waitFor(() => expect(slots.has("solir.browser")).toBe(true));
+    expect(graph.getState().workspaceTabs).toHaveLength(1);
+    expect(graph.getState().workspaceTabs[0]?.initialUrl).toBeUndefined();
+    fireEvent.click(view.getByTestId("solir-workbench-expand-btn"));
+    await waitFor(() => expect(view.getByTestId("solir-full-workbench")).toBeTruthy());
+    expect(slots.has("solir.composer")).toBe(false);
+    expect(slots.has("solir.browser")).toBe(true);
+    fireEvent.click(view.getByTestId("solir-workbench-close-full-btn"));
+    await waitFor(() => expect(slots.has("solir.browser")).toBe(false));
+    expect(slots.has("solir.composer")).toBe(true);
+    cleanup();
+    expect(slots.size).toBe(0);
+    graph.dispose();
+  });
+
+  it("resizes both panels and distinguishes automatic collapse from explicit close", async () => {
+    const prefs = new Map<string, string>();
+    const { graph } = makeAdeUiTestGraph(false, prefs);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const left = view.getByTestId("solir-resize-left");
+    const right = view.getByTestId("solir-resize-right");
+    fireEvent.keyDown(left, { key: "End" });
+    expect(graph.getState().sidebarWidth).toBe(520);
+    fireEvent.doubleClick(left);
+    expect(graph.getState().sidebarWidth).toBe(260);
+    fireEvent.keyDown(right, { key: "ArrowLeft" });
+    expect(graph.getState().workbenchWidth).toBe(596);
+    const resize = async (viewportClass: "compact" | "wide") => {
+      await act(async () => {
+        await dispatch({ kind: "ui.setViewportClass", viewportClass });
+      });
+    };
+    await resize("compact");
+    expect(view.queryByTestId("solir-right-panel")).toBeNull();
+    await resize("wide");
+    expect(view.getByTestId("solir-right-panel").style.width).toBe("596px");
+    await act(async () => {
+      await dispatch({ kind: "ui.toggleWorkbench" });
+    });
+    await resize("compact");
+    await resize("wide");
+    expect(view.queryByTestId("solir-right-panel")).toBeNull();
+    cleanup();
+    graph.dispose();
+    const restored = makeAdeUiTestGraph(false, prefs).graph;
+    await restored.dispatcher.dispatch({ kind: "session.bootstrap" });
+    expect(restored.getState().workbenchWidth).toBe(596);
+    expect(restored.getState().workbenchOpen).toBe(false);
+    expect(restored.getState().workspaceTabs[0]?.kind).toBe("diff");
+    restored.dispose();
+  });
+
   it("renders unified sidebar tree without mode toggle, single-rail Codex destinations, and morphs into Review rail-drawer", async () => {
     const { graph } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
@@ -427,7 +852,9 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(view.getByTestId("solir-code-mode-tree")).toBeTruthy();
     expect(view.getByTestId("solir-project-tree-proj-core")).toBeTruthy();
     expect(view.getByTestId("solir-session-approval-sess-1")).toBeTruthy();
-    expect(view.getByTestId("solir-worktree-chip-proj-core")).toBeTruthy();
+    expect(view.queryByTestId("solir-worktree-chip-proj-core")).toBeNull();
+    expect(view.getByTestId("project-new-thread-proj-core")).toBeTruthy();
+    fireEvent.click(view.getByTestId("solir-sidebar-more"));
     expect(view.getByTestId("solir-dest-automation")).toBeTruthy();
     expect(view.getByTestId("solir-dest-market")).toBeTruthy();
     expect(view.container.textContent).toContain("Quick brainstorm");
@@ -435,7 +862,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     fireEvent.click(view.getByTestId("solir-dest-automation"));
     await waitFor(() => {
       expect(graph.getState().activeTab).toBe("automation");
-      expect(graph.getState().activeDestination).toBe("automation");
     });
 
     fireEvent.click(view.getByTestId("solir-dest-review"));
@@ -516,9 +942,93 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(view.getByTestId("solir-workbench-newtab")).toBeTruthy();
       expect(view.getByTestId("solir-newtab-open-terminal")).toBeTruthy();
       expect(view.getByTestId("solir-newtab-open-files")).toBeTruthy();
-      expect(view.getByTestId("solir-newtab-open-browser")).toBeTruthy();
+      expect(view.queryByTestId("solir-newtab-open-browser")).toBeNull();
     });
 
+    cleanup();
+    graph.dispose();
+  });
+
+  it("navigates workbench tabs without losing keyboard focus", async () => {
+    const { graph } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    fireEvent.click(view.getByTestId("solir-workspace-add-tab-btn"));
+    const list = within(view.getByTestId("solir-workspace-tab-strip")).getByRole("tablist");
+    const [first, last] = within(list).getAllByRole("tab");
+    if (!first || !last) throw new Error("Missing workbench tabs");
+    fireEvent.keyDown(last, { key: "ArrowLeft" });
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(first);
+    fireEvent.click(within(list).getByRole("button", { name: "Pin to sidebar" }));
+    await waitFor(() => expect(first.getAttribute("data-pinned")).toBe("true"));
+    fireEvent.click(within(list).getByRole("button", { name: "Unpin from sidebar" }));
+    await waitFor(() => expect(first.getAttribute("data-pinned")).toBe("false"));
+    fireEvent.keyDown(first, { key: "End" });
+    expect(last.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(last);
+    expect(list.contains(view.getByTestId("solir-workspace-add-tab-btn"))).toBe(false);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("keeps file headers out of line numbering and preserves changes beginning with signs", () => {
+    const patch = [
+      "diff --git a/app.ts b/app.ts",
+      "index 1337..cafe 100644",
+      "--- a/app.ts",
+      "+++ b/app.ts",
+      "@@ -4,2 +4,2 @@",
+      "---i;",
+      "\\ No newline at end of file",
+      "+++i;",
+      " next",
+      "",
+    ].join("\n");
+    const lines = parseUnifiedPatch("app.ts", patch);
+    expect(lines.map((line) => line.kind)).toEqual([
+      "meta",
+      "meta",
+      "meta",
+      "meta",
+      "hunk",
+      "del",
+      "meta",
+      "add",
+      "ctx",
+    ]);
+    expect(lines.at(-1)).toMatchObject({ oldLine: 5, newLine: 5 });
+  });
+
+  it("mounts only requested patches in a large diff overview", async () => {
+    const { graph } = makeAdeUiTestGraph(false, new Map(), false, { extraFiles: 40 });
+    await graph.dispatcher.dispatch({ kind: "project.refreshDiff", projectId: "proj-core" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <RichDiffView />
+      </StaveProvider>
+    );
+    const card = view.getByTestId("solir-diff-card-src/index.ts");
+    const toggle = card.querySelector('button[aria-expanded="false"]');
+    if (!toggle) throw new Error("Large diff should start collapsed");
+    expect(view.container.querySelectorAll("[data-diff-line]")).toHaveLength(0);
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(view.container.querySelectorAll("[data-diff-view-mode]")).toHaveLength(1)
+    );
+    fireEvent.click(toggle);
+    expect(view.container.querySelectorAll("[data-diff-line]")).toHaveLength(0);
+    fireEvent.click(view.getByRole("button", { name: /^src\/utils\.ts \+1 -0$/ }));
+    await waitFor(() =>
+      expect(
+        view.getByTestId("solir-diff-card-src/utils.ts").querySelector("[data-diff-line]")
+      ).toBeTruthy()
+    );
     cleanup();
     graph.dispose();
   });
@@ -537,11 +1047,24 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(view.getByTestId("solir-rich-diff-view")).toBeTruthy();
     expect(view.getByTestId("solir-diff-card-src/index.ts")).toBeTruthy();
     expect(view.queryByTestId("solir-diff-card-src/utils.ts")).toBeNull();
-    expect(view.container.querySelectorAll('[data-diff-line="hunk"]').length).toBe(1);
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('[data-diff-line="hunk"]').length).toBe(1)
+    );
     expect(view.container.querySelectorAll('[data-diff-line="add"]').length).toBe(2);
     expect(view.container.querySelectorAll('[data-diff-line="del"]').length).toBe(1);
 
-    fireEvent.click(view.getByText("src/utils.ts"));
+    const card = view.getByTestId("solir-diff-card-src/index.ts");
+    const toggle = card.querySelector("button[aria-expanded]");
+    if (!toggle) throw new Error("Missing diff disclosure");
+    fireEvent.click(toggle);
+    expect(card.querySelector('[data-diff-line="add"]')).toBeNull();
+    fireEvent.click(toggle);
+    expect(card.querySelector('[data-diff-line="add"]')?.closest("[hidden]")).toBeNull();
+    const chip = view.getByRole("button", { name: /^src\/utils\.ts \+\d+ -\d+$/, pressed: false });
+    expect(chip.querySelector("[title]")?.getAttribute("title")).toBe("src/utils.ts");
+    expect(chip.textContent).toContain("src/utils.ts");
+    fireEvent.click(chip);
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
     await waitFor(() => {
       expect(view.getByTestId("solir-diff-card-src/utils.ts")).toBeTruthy();
       expect(view.queryByTestId("solir-diff-card-src/index.ts")).toBeNull();
@@ -574,6 +1097,10 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       </StaveProvider>
     );
 
+    const treeButton = view.getByRole("button", { name: "Workspace Files" });
+    fireEvent.click(treeButton);
+    expect(view.queryByTestId("solir-file-row-src/index.ts")).toBeNull();
+    fireEvent.click(treeButton);
     const fileRow = view.getByTestId("solir-file-row-src/index.ts");
     fireEvent.click(fileRow);
     await waitFor(() => {
@@ -604,7 +1131,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     });
     await waitFor(() => {
       expect(graph.getState().workbenchTab).toBe("sidechat");
-      expect(graph.getState().sideChatOpen).toBe(true);
+      expect(graph.getState().workbenchOpen).toBe(true);
       expect(view.getByLabelText("Side Chat input")).toBeTruthy();
     });
 
@@ -663,14 +1190,14 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
         { key: "1", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false },
         st
       )
-    ).toEqual({ kind: "ade.setMode", mode: "chat" });
+    ).toBeNull();
 
     expect(
       matchAdeShortcut(
         { key: "2", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false },
         st
       )
-    ).toEqual({ kind: "ade.setMode", mode: "code" });
+    ).toBeNull();
 
     expect(
       matchAdeShortcut(
@@ -690,26 +1217,9 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
   });
 
   it("renders instant thinking indicator after chat.send and clears pending row once streaming assistant block arrives", async () => {
-    const { graph, emit } = makeAdeUiTestGraph();
+    const { graph, emit } = makeAdeUiTestGraph(false, new Map(), false);
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-    const replayPayload = toBinary(
-      ReplayCompletePayloadSchema,
-      create(ReplayCompletePayloadSchema, {
-        topic: SyncTopic.SESSIONS,
-        epoch: 1n,
-        lastSeq: 0n,
-        replayedCount: 0,
-      })
-    );
-    emit(
-      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
-        topic: SyncTopic.SESSIONS,
-        epoch: 1n,
-        seq: 0n,
-        op: SyncDeltaOp.REPLAY_COMPLETE,
-        payload: replayPayload,
-      })
-    );
+    startLiveUpdates(emit);
     await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-core" });
 
     const view = render(
@@ -761,7 +1271,40 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     graph.dispose();
   });
 
-  it("switches between Threads, Memory, and Artifacts in Tasks Overview and persists updates", async () => {
+  it("adds only the reviewed project decision with its source without replacing existing decisions", async () => {
+    const { graph } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const block = {
+      id: "message-1",
+      sessionId: "sess-1",
+      content: "Draft idea",
+      role: "assistant",
+      kind: "text",
+      createdAt: "2026-01-01T12:00:00.000Z",
+    } as const;
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ProjectDecisionAction block={block} />
+      </StaveProvider>
+    );
+    fireEvent.click(view.getByTestId("save-project-decision"));
+    await waitFor(() =>
+      expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-1")
+    );
+    fireEvent.change(view.getByRole("textbox"), { target: { value: "Keep project read-only" } });
+    fireEvent.click(view.getByRole("button", { name: "Save decisions" }));
+    await waitFor(() =>
+      expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-2")
+    );
+    const saved = graph.getState().projectMemoryByProjectId["proj-core"]?.content;
+    expect(saved).toContain("Shared Conventions");
+    expect(saved).toContain("Keep project read-only");
+    expect(saved).toContain("solir://thread/sess-1#message-1");
+    expect(saved).not.toContain("Draft idea");
+    cleanup();
+    graph.dispose();
+  });
+  it("switches between Threads, Decisions, and Artifacts in Tasks Overview and persists updates", async () => {
     const { graph } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-core" });
@@ -775,7 +1318,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     const overviewButtons = await view.findAllByRole("button", { name: /Tasks Overview/i });
     fireEvent.click(overviewButtons[0]!);
 
-    const memoryTab = await view.findByRole("tab", { name: /^Memory$/i });
+    const memoryTab = await view.findByRole("tab", { name: /^Decisions$/i });
     fireEvent.click(memoryTab);
 
     const editor = (await view.findByTestId("solir-project-memory-editor")) as HTMLTextAreaElement;
@@ -786,7 +1329,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     fireEvent.change(editor, {
       target: { value: "# Updated Conventions\nAlways test with race." },
     });
-    const saveBtn = await view.findByRole("button", { name: /Save Memory/i });
+    const saveBtn = await view.findByRole("button", { name: /Save decisions/i });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
@@ -840,6 +1383,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
             dirs: ["/repo/solir-core"],
             branch: "main",
             coordinatorTool: "claude",
+            mainSessionId: "sess-main",
             isGitRepo: true,
             archived: false,
           },
@@ -980,6 +1524,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
             dirs: ["/repo/solir-core"],
             branch: "main",
             coordinatorTool: "claude",
+            mainSessionId: "sess-main",
             isGitRepo: true,
             archived: false,
           },

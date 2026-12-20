@@ -21,10 +21,10 @@ export type ParsedSessionOverrides = {
     readonly executionEnv?: ExecutionEnvironmentName;
     readonly clusterId?: NonEmptyTrimmedString;
   };
-  readonly "session.fork": {
-    readonly kind: "session.fork";
+  readonly "session.mergeVerified": {
+    readonly kind: "session.mergeVerified";
     readonly sessionId: NonEmptyTrimmedString;
-    readonly newWorktree: boolean;
+    readonly commit: NonEmptyTrimmedString;
   };
   readonly "session.setArchived": {
     readonly kind: "session.setArchived";
@@ -34,12 +34,6 @@ export type ParsedSessionOverrides = {
   readonly "session.purgeArchived": {
     readonly kind: "session.purgeArchived";
     readonly sessionIds?: readonly NonEmptyTrimmedString[];
-  };
-  readonly "session.merge": {
-    readonly kind: "session.merge";
-    readonly sessionId: NonEmptyTrimmedString;
-    readonly commitMessage?: NonEmptyTrimmedString;
-    readonly cleanupWorktree: boolean;
   };
   readonly "block.toggleBookmark": {
     readonly kind: "block.toggleBookmark";
@@ -70,21 +64,6 @@ export function parseSessionCreate(
   };
 }
 
-export function parseSessionFork(
-  intent: IntentByKind<"session.fork">
-): SessionParseResult<ParsedSessionOverrides["session.fork"]> {
-  const sessionId = parseNonEmptyTrimmed(intent.sessionId);
-  if (!sessionId) return { ok: false };
-  return {
-    ok: true,
-    intent: {
-      kind: "session.fork",
-      sessionId,
-      newWorktree: intent.newWorktree ?? false,
-    },
-  };
-}
-
 export function parseSessionSetArchived(
   intent: IntentByKind<"session.setArchived">
 ): SessionParseResult<ParsedSessionOverrides["session.setArchived"]> {
@@ -96,22 +75,6 @@ export function parseSessionSetArchived(
       kind: "session.setArchived",
       sessionId,
       archived: Boolean(intent.archived),
-    },
-  };
-}
-
-export function parseSessionMerge(
-  intent: IntentByKind<"session.merge">
-): SessionParseResult<ParsedSessionOverrides["session.merge"]> {
-  const sessionId = parseNonEmptyTrimmed(intent.sessionId);
-  if (!sessionId) return { ok: false };
-  return {
-    ok: true,
-    intent: {
-      kind: "session.merge",
-      sessionId,
-      commitMessage: parseOptionalNonEmptyTrimmed(intent.commitMessage),
-      cleanupWorktree: Boolean(intent.cleanupWorktree),
     },
   };
 }
@@ -204,9 +167,15 @@ export function parseSessionLoadBlocks(
 
 export const SESSION_INTENT_PARSERS = {
   "session.create": parseSessionCreate,
-  "session.fork": parseSessionFork,
-  "session.merge": parseSessionMerge,
   "session.purgeArchived": parseSessionPurgeArchived,
+  "session.mergeVerified": (
+    intent: IntentByKind<"session.mergeVerified">
+  ): SessionParseResult<ParsedSessionOverrides["session.mergeVerified"]> => {
+    const sessionId = parseNonEmptyTrimmed(intent.sessionId);
+    const commit = parseNonEmptyTrimmed(intent.commit);
+    if (!sessionId || !commit) return { ok: false };
+    return { ok: true, intent: { kind: "session.mergeVerified", sessionId, commit } };
+  },
   "session.setArchived": parseSessionSetArchived,
   "block.toggleBookmark": parseBlockToggleBookmark,
   "session.revert": parseSessionRevert,

@@ -140,7 +140,7 @@ export function ContextUsageBadge() {
             viewBox="0 0 12 12"
             width="12"
             height="12"
-            className="size-3 shrink-0 -rotate-90"
+            className="size-3.5 shrink-0 -rotate-90"
             aria-hidden="true"
           >
             <circle
@@ -165,7 +165,7 @@ export function ContextUsageBadge() {
               className="transition-[stroke-dashoffset] duration-150 ease-out"
             />
           </svg>
-          <span className="tabular-nums">{`${percent}%`}</span>
+          {percent > 0 && <span className="tabular-nums">{`${percent}%`}</span>}
         </button>
       </PopoverTrigger>
       <ContextUsagePopoverBody

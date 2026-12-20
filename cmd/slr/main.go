@@ -1,398 +1,252 @@
 package main
 
 import (
-	"context"
+	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
-	"path/filepath"
 	"strings"
-	"sync/atomic"
-	"syscall"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/clefclient"
-	"github.com/SkyMythos-ai/skybot/internal/store"
+	pb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/daemon"
 )
 
-const cliVersion = "v2.0.0-solir"
+const usage = `Solir CLI
+  slr status                                Show daemon status
+  slr projects                              List projects
+  slr sessions                              List sessions
+  slr run [-tool ID] [-agent ID] [-project ID] <prompt>
+  slr run -session ID <prompt>              Continue a session
+  slr read <session-id>                     Read recent conversation blocks
+  slr agent [list|create <name> <role>|export <id>]
+  slr model list                            List runtime models
+  slr im list                               List connected channels
+  slr tui                                   Open the interactive command prompt
+  slr version                               Print version and home
 
-type cliPaths struct {
-	home      string
-	sockPath  string
-	tokenPath string
-}
+Start standalone solird with the same SOLIR_HOME before issuing commands.`
 
 func main() {
-	if err := runCLI(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "slr: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func resolveCLIPaths() (cliPaths, error) {
-	home, err := store.ResolveHome()
-	if err != nil {
-		return cliPaths{}, err
+func run(args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 0 {
+		args = []string{"help"}
 	}
-	runDir := filepath.Join(home, "run")
-	return cliPaths{
-		home:      home,
-		sockPath:  filepath.Join(runDir, "solird.sock"),
-		tokenPath: filepath.Join(runDir, "solird.token"),
-	}, nil
-}
-
-func runCLI(args []string, stdout, stderr io.Writer) error {
-	cmd := "help"
-	if len(args) > 0 {
-		cmd = args[0]
-		args = args[1:]
-	}
-	paths, err := resolveCLIPaths()
+	home, err := daemon.ResolveHome()
 	if err != nil {
 		return err
 	}
-	return dispatchCLICommand(context.Background(), cmd, paths, args, stdout, stderr)
-}
-
-func dispatchCLICommand(ctx context.Context, cmd string, paths cliPaths, args []string, stdout, _ io.Writer) error {
-	switch cmd {
+	switch args[0] {
 	case "version", "--version", "-v":
-		_, err := fmt.Fprintf(stdout, "Solir CLI (slr) %s | Clef UDS | home=%s\n", cliVersion, paths.home)
+		_, err := fmt.Fprintf(out, "slr %s home=%s\n", daemon.Version, home)
 		return err
 	case "help", "--help", "-h":
-		printUsage(stdout)
-		return nil
-	case "daemon":
-		return runDaemonSubcommand(ctx, paths, args, stdout)
-	case "status":
-		return runStatusCommand(ctx, paths, stdout)
-	case "projects":
-		return runProjectsCommand(ctx, paths, stdout)
-	case "sessions":
-		return runSessionsCommand(ctx, paths, stdout)
-	case "run":
-		return runPromptCommand(ctx, paths, args, stdout)
-	default:
-		return fmt.Errorf("unknown command %q (run 'slr help')", cmd)
+		_, err := fmt.Fprintln(out, usage)
+		return err
+	case "tui":
+		return interactive(in, out)
 	}
-}
-
-func resolveSolirdExecutable() (string, error) {
-	if explicit := strings.TrimSpace(os.Getenv("SOLIRD_BIN")); explicit != "" {
-		if info, err := os.Stat(explicit); err == nil && !info.IsDir() {
-			return explicit, nil
-		}
-	}
-	selfExe, err := os.Executable()
-	if err == nil {
-		candidate := filepath.Join(filepath.Dir(selfExe), "solird")
-		if info, sErr := os.Stat(candidate); sErr == nil && !info.IsDir() {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("solird binary not found (set SOLIRD_BIN or place solird next to slr)")
-}
-
-func dialDaemon(ctx context.Context, paths cliPaths, handlers clefclient.Handlers) (*clefclient.Client, error) {
-	token, _ := clefclient.ReadBootToken(paths.tokenPath)
-	return clefclient.Dial(ctx, paths.sockPath, token, handlers)
-}
-
-func ensureDaemonClient(ctx context.Context, paths cliPaths, handlers clefclient.Handlers) (*clefclient.Client, error) {
-	client, err := dialDaemon(ctx, paths, handlers)
-	if err == nil {
-		return client, nil
-	}
-	if err := startResidentDaemon(paths); err != nil {
-		return nil, err
-	}
-	deadline := time.Now().Add(4 * time.Second)
-	for time.Now().Before(deadline) {
-		client, err = dialDaemon(ctx, paths, handlers)
-		if err == nil {
-			return client, nil
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return nil, fmt.Errorf("timed out connecting to solird at %s: %w", paths.sockPath, err)
-}
-
-func startResidentDaemon(paths cliPaths) error {
-	bin, err := resolveSolirdExecutable()
+	socket := daemon.SocketPath(home)
+	conn, err := net.DialTimeout("unix", socket, 3*time.Second)
 	if err != nil {
+		return fmt.Errorf("connect to standalone solird at %s: %w", socket, err)
+	}
+	defer func() { _ = conn.Close() }()
+	client := &client{conn: conn, out: out}
+	return client.dispatch(args[0], args[1:])
+}
+
+func interactive(in io.Reader, out io.Writer) error {
+	if _, err := fmt.Fprintln(out, usage); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(paths.sockPath), 0o700); err != nil {
-		return err
-	}
-	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = devNull.Close() }()
-	argv := []string{bin, "--socket", paths.sockPath, "--resident"}
-	attr := &os.ProcAttr{
-		Files: []*os.File{devNull, devNull, devNull},
-		Sys:   &syscall.SysProcAttr{Setsid: true},
-	}
-	proc, err := os.StartProcess(bin, argv, attr)
-	if err != nil {
-		return fmt.Errorf("start solird --resident: %w", err)
-	}
-	return proc.Release()
-}
-
-func runDaemonSubcommand(ctx context.Context, paths cliPaths, args []string, stdout io.Writer) error {
-	sub := "status"
-	if len(args) > 0 {
-		sub = args[0]
-	}
-	switch sub {
-	case "start":
-		client, err := ensureDaemonClient(ctx, paths, clefclient.Handlers{})
-		if err != nil {
+	scanner := bufio.NewScanner(in)
+	for {
+		if _, err := fmt.Fprint(out, "slr> "); err != nil {
 			return err
 		}
-		defer func() { _ = client.Close() }()
-		_, err = fmt.Fprintf(stdout, "solird is running at %s\n", paths.sockPath)
-		return err
-	case "status":
-		client, err := dialDaemon(ctx, paths, clefclient.Handlers{})
-		if err != nil {
-			_, wErr := fmt.Fprintf(stdout, "solird is stopped (socket=%s)\n", paths.sockPath)
-			return wErr
+		if !scanner.Scan() {
+			return scanner.Err()
 		}
-		defer func() { _ = client.Close() }()
-		var boot clefpb.BootstrapResponse
-		if err := client.Call(ctx, clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP, &clefpb.BootstrapRequest{}, &boot); err != nil {
-			return err
+		args := strings.Fields(scanner.Text())
+		if len(args) == 0 {
+			continue
 		}
-		_, err = fmt.Fprintf(stdout, "solird running epoch=%d socket=%s\n", boot.GetDaemonEpoch(), paths.sockPath)
-		return err
-	case "stop":
-		return stopResidentDaemon(paths, stdout)
-	default:
-		return fmt.Errorf("unknown daemon subcommand %q (use start|status|stop)", sub)
-	}
-}
-
-func stopResidentDaemon(paths cliPaths, stdout io.Writer) error {
-	pidPath := filepath.Join(filepath.Dir(paths.sockPath), "solird.pid")
-	raw, err := os.ReadFile(pidPath)
-	if err != nil {
-		_, wErr := fmt.Fprintf(stdout, "solird is not running (no pid file at %s)\n", pidPath)
-		return wErr
-	}
-	var pid int
-	if _, sErr := fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &pid); sErr != nil || pid <= 0 {
-		return fmt.Errorf("invalid pid file %s", pidPath)
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return err
-	}
-	if err := proc.Signal(syscall.SIGTERM); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(stdout, "sent SIGTERM to solird pid=%d\n", pid)
-	return err
-}
-
-func runStatusCommand(ctx context.Context, paths cliPaths, stdout io.Writer) error {
-	client, err := ensureDaemonClient(ctx, paths, clefclient.Handlers{})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = client.Close() }()
-	var boot clefpb.BootstrapResponse
-	if err := client.Call(ctx, clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP, &clefpb.BootstrapRequest{}, &boot); err != nil {
-		return err
-	}
-	p2p := boot.GetP2P()
-	_, err = fmt.Fprintf(
-		stdout,
-		"Solir epoch=%d projects=%d sessions=%d clis=%d permission=%s p2p=%s node=%s\n",
-		boot.GetDaemonEpoch(),
-		len(boot.GetProjects()),
-		len(boot.GetSessions()),
-		len(boot.GetClis()),
-		boot.GetPermissionMode().String(),
-		p2p.GetMode(),
-		p2p.GetNodeId(),
-	)
-	return err
-}
-
-func runProjectsCommand(ctx context.Context, paths cliPaths, stdout io.Writer) error {
-	client, err := ensureDaemonClient(ctx, paths, clefclient.Handlers{})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = client.Close() }()
-	var boot clefpb.BootstrapResponse
-	if err := client.Call(ctx, clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP, &clefpb.BootstrapRequest{}, &boot); err != nil {
-		return err
-	}
-	for _, p := range boot.GetProjects() {
-		if _, err := fmt.Fprintf(stdout, "%-24s %-20s %s (%s)\n", p.GetId(), p.GetName(), p.GetDir(), p.GetExecutionEnv().String()); err != nil {
-			return err
+		if args[0] == "exit" || args[0] == "quit" {
+			return nil
 		}
-	}
-	return nil
-}
-
-func runSessionsCommand(ctx context.Context, paths cliPaths, stdout io.Writer) error {
-	client, err := ensureDaemonClient(ctx, paths, clefclient.Handlers{})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = client.Close() }()
-	var boot clefpb.BootstrapResponse
-	if err := client.Call(ctx, clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP, &clefpb.BootstrapRequest{}, &boot); err != nil {
-		return err
-	}
-	for _, s := range boot.GetSessions() {
-		if _, err := fmt.Fprintf(stdout, "%-24s %-10s %-16s %s\n", s.GetId(), s.GetToolId(), s.GetProjectId(), s.GetTitle()); err != nil {
-			return err
+		if args[0] == "tui" {
+			continue
 		}
-	}
-	return nil
-}
-
-type runPromptFlags struct {
-	projectID string
-	sessionID string
-	toolID    string
-	model     string
-	prompt    string
-}
-
-func parseRunPromptFlags(args []string) (runPromptFlags, error) {
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	projectID := fs.String("project", "", "Project ID")
-	sessionID := fs.String("session", "", "Existing session ID")
-	toolID := fs.String("tool", "claude", "CLI tool ID")
-	model := fs.String("model", "", "Optional model override")
-	if err := fs.Parse(args); err != nil {
-		return runPromptFlags{}, err
-	}
-	prompt := strings.TrimSpace(strings.Join(fs.Args(), " "))
-	if prompt == "" {
-		return runPromptFlags{}, fmt.Errorf("usage: slr run [--project <id>] [--session <id>] [--tool <cli>] [--model <model>] <prompt>")
-	}
-	return runPromptFlags{
-		projectID: strings.TrimSpace(*projectID),
-		sessionID: strings.TrimSpace(*sessionID),
-		toolID:    strings.TrimSpace(*toolID),
-		model:     strings.TrimSpace(*model),
-		prompt:    prompt,
-	}, nil
-}
-
-func runPromptCommand(ctx context.Context, paths cliPaths, args []string, stdout io.Writer) error {
-	parsed, err := parseRunPromptFlags(args)
-	if err != nil {
-		return err
-	}
-	doneCh := make(chan string, 1)
-	var targetSID atomic.Value
-	targetSID.Store(parsed.sessionID)
-	handlers := clefclient.Handlers{
-		OnSyncDelta: func(delta *clefpb.SyncDelta) {
-			sid, _ := targetSID.Load().(string)
-			handleRunSyncDelta(delta, sid, stdout, doneCh)
-		},
-	}
-	client, err := ensureDaemonClient(ctx, paths, handlers)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = client.Close() }()
-	if err := client.SendSyncHello("", nil); err != nil {
-		return err
-	}
-	sid, err := ensureTargetSession(ctx, client, parsed)
-	if err != nil {
-		return err
-	}
-	targetSID.Store(sid)
-	var sendResp clefpb.SendPromptResponse
-	err = client.Call(ctx, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
-		SessionId: sid,
-		ProjectId: parsed.projectID,
-		ToolId:    parsed.toolID,
-		Model:     parsed.model,
-		Prompt:    parsed.prompt,
-	}, &sendResp)
-	if err != nil {
-		return err
-	}
-	select {
-	case errMsg := <-doneCh:
-		if errMsg != "" {
-			return fmt.Errorf("%s", errMsg)
-		}
-		_, err = fmt.Fprintln(stdout)
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func ensureTargetSession(ctx context.Context, client *clefclient.Client, parsed runPromptFlags) (string, error) {
-	if parsed.sessionID != "" {
-		return parsed.sessionID, nil
-	}
-	var created clefpb.Session
-	err := client.Call(ctx, clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
-		Title:     parsed.prompt,
-		ProjectId: parsed.projectID,
-		ToolId:    parsed.toolID,
-		Model:     parsed.model,
-	}, &created)
-	if err != nil {
-		return "", err
-	}
-	return created.GetId(), nil
-}
-
-func handleRunSyncDelta(delta *clefpb.SyncDelta, sessionID string, stdout io.Writer, doneCh chan<- string) {
-	if delta == nil || sessionID == "" || delta.GetSessionId() != sessionID {
-		return
-	}
-	switch delta.GetOp() {
-	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA:
-		var item clefpb.ItemDelta
-		if err := proto.Unmarshal(delta.GetPayload(), &item); err == nil && item.GetDelta() != "" {
-			if _, wErr := fmt.Fprint(stdout, item.GetDelta()); wErr != nil {
-				doneCh <- wErr.Error()
+		if err := run(args, in, out); err != nil {
+			if _, writeErr := fmt.Fprintln(out, err); writeErr != nil {
+				return writeErr
 			}
 		}
-	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED:
-		var ev clefpb.TurnEvent
-		if err := proto.Unmarshal(delta.GetPayload(), &ev); err == nil {
-			doneCh <- ev.GetError()
-			return
-		}
-		doneCh <- ""
 	}
 }
 
-func printUsage(stdout io.Writer) {
-	_, _ = fmt.Fprint(stdout, `Solir CLI (slr) — Clef Unix-Socket Control Plane Client
+func (c *client) dispatch(command string, args []string) error {
+	switch command {
+	case "projects", "status":
+		return c.printStatus(command)
+	case "sessions":
+		return c.listSessions()
+	case "run":
+		return c.submit(args)
+	case "read":
+		if len(args) != 1 {
+			return errors.New("usage: slr read <session-id>")
+		}
+		return c.printMessage(pb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &pb.LoadSessionBlocksRequest{SessionId: args[0], Limit: 50}, &pb.LoadSessionBlocksResponse{})
+	case "agent":
+		return c.agent(args)
+	case "model", "im":
+		if len(args) != 1 || args[0] != "list" {
+			return fmt.Errorf("usage: slr %s list", command)
+		}
+		return c.listCatalog(command)
+	default:
+		return fmt.Errorf("unknown command %q (run 'slr help')", command)
+	}
+}
 
-Usage:
-  slr status                               Show live solird status
-  slr projects                             List projects registered in solird
-  slr sessions                             List sessions in solird
-  slr run [flags] "<prompt>"               Create or reuse a session and stream output
-  slr daemon [start|status|stop]           Manage resident solird background daemon
-  slr version                              Show Solir CLI version and home path
-`)
+func (c *client) agent(args []string) error {
+	if len(args) == 0 || (len(args) == 1 && args[0] == "list") {
+		return c.printMessage(pb.ClefOp_CLEF_OP_PROFILES_LIST, &pb.ListProfilesRequest{}, &pb.ListProfilesResponse{})
+	}
+	if args[0] == "create" && len(args) >= 3 {
+		return c.printMessage(pb.ClefOp_CLEF_OP_PROFILES_UPSERT, &pb.AgentProfile{Name: args[1], Role: strings.Join(args[2:], " ")}, &pb.AgentProfile{})
+	}
+	if args[0] != "export" || len(args) != 2 {
+		return errors.New("usage: slr agent list | create <name> <role> | export <id>")
+	}
+	var list pb.ListProfilesResponse
+	if err := c.call(pb.ClefOp_CLEF_OP_PROFILES_LIST, &pb.ListProfilesRequest{}, &list); err != nil {
+		return err
+	}
+	for _, profile := range list.GetProfiles() {
+		if profile.GetId() == args[1] {
+			return c.printJSON(profile)
+		}
+	}
+	return fmt.Errorf("agent %q not found", args[1])
+}
+
+func (c *client) listCatalog(command string) error {
+	if command == "im" {
+		return c.printMessage(pb.ClefOp_CLEF_OP_PLUGINS_LIST, &pb.PluginsListRequest{}, &pb.PluginsListResponse{})
+	}
+	boot, err := c.bootstrap()
+	if err != nil {
+		return err
+	}
+	for _, cli := range boot.GetClis() {
+		if _, err := fmt.Fprintf(c.out, "%s\t%s\t%s\n", cli.GetId(), cli.GetDefaultModel(), strings.Join(cli.GetModels(), ", ")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *client) listSessions() error {
+	boot, err := c.bootstrap()
+	if err != nil {
+		return err
+	}
+	for _, session := range boot.GetSessions() {
+		if _, err := fmt.Fprintf(c.out, "%s\t%s\t%s\n", session.GetId(), session.GetToolId(), session.GetTitle()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *client) submit(args []string) error {
+	flags := flag.NewFlagSet("run", flag.ContinueOnError)
+	flags.SetOutput(c.out)
+	existing := flags.String("session", "", "Continue this session")
+	create := &pb.CreateSessionRequest{}
+	flags.StringVar(&create.ToolId, "tool", "", "Runtime ID")
+	flags.StringVar(&create.AgentProfileId, "agent", "", "Agent profile ID")
+	flags.StringVar(&create.ProjectId, "project", "", "Project ID")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	prompt := strings.TrimSpace(strings.Join(flags.Args(), " "))
+	if prompt == "" {
+		return errors.New("usage: slr run <prompt>")
+	}
+	sessionID, err := c.targetSessionID(*existing, create)
+	if err != nil {
+		return err
+	}
+	request := &pb.SendPromptRequest{SessionId: sessionID, Prompt: prompt}
+	var result pb.SendPromptResponse
+	if err := c.call(pb.ClefOp_CLEF_OP_SESSION_SEND, request, &result); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(c.out, "session=%s run=%s\n", sessionID, result.GetRunId())
+	return err
+}
+
+func (c *client) targetSessionID(id string, create *pb.CreateSessionRequest) (string, error) {
+	if id != "" {
+		if create.GetToolId() != "" || create.GetProjectId() != "" || create.GetAgentProfileId() != "" {
+			return "", errors.New("an existing session supplies its own project, agent and runtime")
+		}
+		return id, nil
+	}
+	var session pb.Session
+	if err := c.call(pb.ClefOp_CLEF_OP_SESSION_CREATE, create, &session); err != nil {
+		return "", err
+	}
+	if session.GetId() == "" {
+		return "", errors.New("session creation returned no ID")
+	}
+	return session.GetId(), nil
+}
+
+func (c *client) printMessage(op pb.ClefOp, req, res proto.Message) error {
+	if err := c.call(op, req, res); err != nil {
+		return err
+	}
+	return c.printJSON(res)
+}
+
+func (c *client) printJSON(msg proto.Message) error {
+	raw, err := protojson.MarshalOptions{Indent: "  "}.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(c.out, string(raw))
+	return err
+}
+
+func (c *client) printStatus(command string) error {
+	boot, err := c.bootstrap()
+	if err != nil {
+		return err
+	}
+	if command == "status" {
+		return c.printJSON(boot.GetP2P())
+	}
+	for _, pr := range boot.GetProjects() {
+		if _, err := fmt.Fprintf(c.out, "%s\t%s\n", pr.GetId(), pr.GetName()); err != nil {
+			return err
+		}
+	}
+	return nil
 }

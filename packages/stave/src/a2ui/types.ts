@@ -4,41 +4,11 @@ export const A2UI_PROTOCOL_VERSION = "1.0";
 export const A2UI_BASIC_CATALOG_ID =
   "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 
-export type A2uiBasicComponentKind =
-  | "Column"
-  | "Row"
-  | "List"
-  | "Card"
-  | "Tabs"
-  | "Modal"
-  | "Divider"
-  | "Text"
-  | "Image"
-  | "Icon"
-  | "Video"
-  | "AudioPlayer"
-  | "Button"
-  | "TextField"
-  | "CheckBox"
-  | "ChoicePicker"
-  | "Slider"
-  | "DateTimeInput";
-
 export interface A2uiComponentNode {
   readonly id: string;
   readonly component: string;
   readonly catalogId?: string;
   readonly props: JsonObject;
-}
-
-export interface A2uiActionEventDef {
-  readonly name: string;
-  readonly userMessage?: unknown;
-  readonly context?: JsonObject;
-}
-
-export interface A2uiActionDef {
-  readonly event?: A2uiActionEventDef;
 }
 
 export interface A2uiCreateSurfacePayload {

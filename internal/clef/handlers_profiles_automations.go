@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,44 +14,25 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
+func sortByName[T interface{ GetName() string }](items []T) []T {
+	slices.SortStableFunc(items, func(a, b T) int {
+		return strings.Compare(strings.ToLower(a.GetName()), strings.ToLower(b.GetName()))
+	})
+	return items
+}
+
 func (g *Gateway) listProfilesSortedPB() []*clefpb.AgentProfile {
 	g.stateMu.RLock()
-	out := make([]*clefpb.AgentProfile, 0, len(g.profiles))
-	for _, p := range g.profiles {
-		if p != nil {
-			out = append(out, proto.Clone(p).(*clefpb.AgentProfile))
-		}
-	}
+	profiles := snapshotMessages(g.profiles)
 	g.stateMu.RUnlock()
-	sort.Slice(out, func(i, j int) bool {
-		li := strings.ToLower(out[i].GetName())
-		lj := strings.ToLower(out[j].GetName())
-		if li == lj {
-			return out[i].GetId() < out[j].GetId()
-		}
-		return li < lj
-	})
-	return out
+	return sortByName(profiles)
 }
 
 func (g *Gateway) listAutomationsSortedPB() []*clefpb.Automation {
 	g.stateMu.RLock()
-	out := make([]*clefpb.Automation, 0, len(g.automations))
-	for _, a := range g.automations {
-		if a != nil {
-			out = append(out, proto.Clone(a).(*clefpb.Automation))
-		}
-	}
+	automations := snapshotMessages(g.automations)
 	g.stateMu.RUnlock()
-	sort.Slice(out, func(i, j int) bool {
-		li := strings.ToLower(out[i].GetName())
-		lj := strings.ToLower(out[j].GetName())
-		if li == lj {
-			return out[i].GetId() < out[j].GetId()
-		}
-		return li < lj
-	})
-	return out
+	return sortByName(automations)
 }
 
 func (g *Gateway) publishProfilesSync() {
@@ -99,12 +80,11 @@ func (g *Gateway) upsertAgentProfileInternal(in *clefpb.AgentProfile) (*clefpb.A
 		next.CompletedCount = existing.GetCompletedCount()
 	}
 	g.profiles[id] = next
-	g.profilesInitialized = true
 	g.stateMu.Unlock()
 
 	g.savePersistedState()
 	g.publishProfilesSync()
-	return proto.Clone(next).(*clefpb.AgentProfile), nil
+	return proto.CloneOf(next), nil
 }
 
 func (g *Gateway) deleteAgentProfileInternal(profileID string) (bool, error) {
@@ -116,7 +96,6 @@ func (g *Gateway) deleteAgentProfileInternal(profileID string) (bool, error) {
 	_, exists := g.profiles[id]
 	if exists {
 		delete(g.profiles, id)
-		g.profilesInitialized = true
 	}
 	g.stateMu.Unlock()
 
@@ -185,7 +164,7 @@ func (g *Gateway) upsertAutomationInternal(in *clefpb.Automation) (*clefpb.Autom
 
 	g.savePersistedState()
 	g.publishAutomationsSync()
-	return proto.Clone(next).(*clefpb.Automation), nil
+	return proto.CloneOf(next), nil
 }
 
 func validateAutomationSchedule(triggerKind, schedule string) error {
@@ -223,14 +202,6 @@ func (g *Gateway) deleteAutomationInternal(automationID string) (bool, error) {
 }
 
 func (g *Gateway) runAutomationInternal(ctx context.Context, automationID string) (*clefpb.TurnEvent, error) {
-	return g.runAutomationWithTrigger(ctx, automationID, "manual", true)
-}
-
-func (g *Gateway) runAutomationWithTrigger(
-	ctx context.Context,
-	automationID, triggerKind string,
-	forceManual bool,
-) (*clefpb.TurnEvent, error) {
 	id := strings.TrimSpace(automationID)
 	if id == "" {
 		return nil, fmt.Errorf("automation_id is required")
@@ -240,20 +211,16 @@ func (g *Gateway) runAutomationWithTrigger(
 		return nil, fmt.Errorf("automation %q not found", id)
 	}
 
-	now := g.schedulerNow()
+	now := time.Now()
 	runID := fmt.Sprintf("run-%d", now.UTC().UnixNano())
-	effectiveTrigger := fallbackStr(triggerKind, fallbackStr(auto.GetTriggerKind(), "manual"))
 	var runRec *clefpb.AutomationRunRecord
 	if g.autoScheduler != nil {
 		allowed, rec := g.autoScheduler.EvaluateRunGate(ctx, automations.PrecheckRequest{
 			RunID:          runID,
 			AutomationID:   id,
-			TriggerKind:    effectiveTrigger,
 			WorkDir:        g.resolveProjectDir(auto.GetProjectId()),
 			PrecheckCmd:    auto.GetPrecheckCmd(),
 			MaxConcurrency: int(auto.GetMaxConcurrency()),
-			WakeSettleSec:  int(auto.GetWakeSettleSec()),
-			ForceManual:    forceManual,
 			Now:            now,
 		})
 		runRec = rec
@@ -274,26 +241,27 @@ func (g *Gateway) runAutomationWithTrigger(
 		return nil, err
 	}
 
+	if err := g.recordDispatchedUserPrompt(sess, runID, toolID, auto.GetPrompt()); err != nil {
+		g.finalizeAutomationRun(id, sess.GetId(), runRec, err)
+		return nil, err
+	}
 	if g.autoScheduler != nil && runRec != nil {
 		runRec.SessionId = sess.GetId()
 		g.autoScheduler.RecordRun(runRec)
 		g.publishAutomationRunSync(runRec)
 	}
 
-	disableOneShot := !forceManual && strings.EqualFold(auto.GetTriggerKind(), "one_shot")
-	g.markAutomationRunDispatched(id, now.UTC().Format(time.RFC3339), disableOneShot)
+	g.markAutomationRunDispatched(id, now.UTC().Format(time.RFC3339))
 
-	g.recordDispatchedUserPrompt(sess.GetId(), runID, toolID, auto.GetPrompt())
 	sendReq := &clefpb.SendPromptRequest{
 		SessionId: sess.GetId(),
-		ProjectId: auto.GetProjectId(),
 		ToolId:    toolID,
 		Prompt:    auto.GetPrompt(),
 	}
 	g.setSessionRunStatus(sess.GetId(), "running")
 	var recCopy *clefpb.AutomationRunRecord
 	if runRec != nil {
-		recCopy = proto.Clone(runRec).(*clefpb.AutomationRunRecord)
+		recCopy = proto.CloneOf(runRec)
 	}
 	g.asyncWG.Go(func() {
 		var submitErr error
@@ -302,7 +270,7 @@ func (g *Gateway) runAutomationWithTrigger(
 		}()
 		runCtx := g.baseCtx
 		submitErr = g.cfg.Loop.Submit(runCtx, sess.GetId(), func(turnCtx context.Context) error {
-			return g.executeAgentTurn(turnCtx, nil, sess.GetId(), runID, toolID, auto.GetPrompt(), sendReq)
+			return g.executeAgentTurn(turnCtx, nil, runID, sendReq)
 		})
 		if submitErr != nil {
 			slog.Debug("automation run submit ended", "automationId", id, "sessionId", sess.GetId(), "err", submitErr)
@@ -317,20 +285,17 @@ func (g *Gateway) automationSnapshot(id string) *clefpb.Automation {
 	orig := g.automations[id]
 	var auto *clefpb.Automation
 	if orig != nil {
-		auto = proto.Clone(orig).(*clefpb.Automation)
+		auto = proto.CloneOf(orig)
 	}
 	g.stateMu.RUnlock()
 	return auto
 }
 
-func (g *Gateway) markAutomationRunDispatched(id, nowStr string, disableOneShot bool) {
+func (g *Gateway) markAutomationRunDispatched(id, nowStr string) {
 	g.stateMu.Lock()
 	if cur := g.automations[id]; cur != nil {
-		updated := proto.Clone(cur).(*clefpb.Automation)
+		updated := proto.CloneOf(cur)
 		updated.LastRunAt = nowStr
-		if disableOneShot {
-			updated.Enabled = false
-		}
 		g.automations[id] = updated
 	}
 	g.stateMu.Unlock()
@@ -347,11 +312,11 @@ func (g *Gateway) finalizeAutomationRun(
 		return
 	}
 	if runRec != nil {
-		finished := proto.Clone(runRec).(*clefpb.AutomationRunRecord)
+		finished := proto.CloneOf(runRec)
 		if sessionID != "" {
 			finished.SessionId = sessionID
 		}
-		finished.FinishedAt = g.schedulerNow().UTC().Format(time.RFC3339)
+		finished.FinishedAt = time.Now().UTC().Format(time.RFC3339)
 		finished.Status = "completed"
 		if runErr != nil {
 			finished.Status = automations.StatusFailed
@@ -362,145 +327,11 @@ func (g *Gateway) finalizeAutomationRun(
 	g.autoScheduler.ReleaseSlot(automationID)
 }
 
-func (g *Gateway) schedulerNow() time.Time {
-	g.schedMu.Lock()
-	fn := g.schedNow
-	g.schedMu.Unlock()
-	if fn != nil {
-		return fn()
-	}
-	return time.Now()
-}
-
 func (g *Gateway) NotifySystemWake() {
 	if g.autoScheduler == nil {
 		return
 	}
-	g.autoScheduler.NotifyWake(g.schedulerNow(), 0)
-}
-
-func (g *Gateway) StartBackgroundSchedulers() {
-	g.schedMu.Lock()
-	if g.schedStarted {
-		g.schedMu.Unlock()
-		return
-	}
-	g.schedStarted = true
-	interval := g.schedTickInterval
-	if interval <= 0 {
-		interval = 15 * time.Second
-	}
-	g.schedMu.Unlock()
-
-	g.asyncWG.Go(func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		g.runBackgroundSchedulerTick(g.schedulerNow())
-		for {
-			select {
-			case <-g.baseCtx.Done():
-				return
-			case <-ticker.C:
-				g.runBackgroundSchedulerTick(g.schedulerNow())
-			}
-		}
-	})
-}
-
-func (g *Gateway) runBackgroundSchedulerTick(now time.Time) {
-	if g.baseCtx.Err() != nil {
-		return
-	}
-	if g.autoScheduler != nil {
-		g.autoScheduler.CheckClockJump(now, 0)
-	}
-	minuteBucket := now.UTC().Truncate(time.Minute)
-	g.pruneStaleFiredMinutes(minuteBucket)
-	for _, auto := range g.listAutomationsSortedPB() {
-		g.maybeFireScheduledAutomation(auto, now, minuteBucket)
-	}
-	g.maybeArchiveColdSessions(now)
-}
-
-func (g *Gateway) maybeFireScheduledAutomation(auto *clefpb.Automation, now, minuteBucket time.Time) {
-	if auto == nil || !auto.GetEnabled() {
-		return
-	}
-	kind, due := isAutomationDue(auto, now)
-	if !due {
-		return
-	}
-	if !g.claimAutomationMinute(auto.GetId(), minuteBucket) {
-		return
-	}
-	if _, err := g.runAutomationWithTrigger(g.baseCtx, auto.GetId(), kind, false); err != nil {
-		slog.Warn("scheduled automation run failed", "automationId", auto.GetId(), "trigger", kind, "err", err)
-	}
-}
-
-func isAutomationDue(auto *clefpb.Automation, now time.Time) (string, bool) {
-	kind := strings.ToLower(strings.TrimSpace(auto.GetTriggerKind()))
-	switch kind {
-	case "cron":
-		matched, err := automations.MatchesCron(auto.GetSchedule(), now.UTC())
-		return kind, err == nil && matched
-	case "one_shot":
-		dueAt, err := time.Parse(time.RFC3339, strings.TrimSpace(auto.GetSchedule()))
-		if err != nil || now.Before(dueAt) {
-			return kind, false
-		}
-		if lastStr := strings.TrimSpace(auto.GetLastRunAt()); lastStr != "" {
-			if lastRun, parseErr := time.Parse(time.RFC3339, lastStr); parseErr == nil && !lastRun.Before(dueAt) {
-				return kind, false
-			}
-		}
-		return kind, true
-	default:
-		return kind, false
-	}
-}
-
-func (g *Gateway) pruneStaleFiredMinutes(currentMinute time.Time) {
-	g.schedMu.Lock()
-	defer g.schedMu.Unlock()
-	for id, firedAt := range g.schedFiredMinute {
-		if !firedAt.Equal(currentMinute) {
-			delete(g.schedFiredMinute, id)
-		}
-	}
-}
-
-func (g *Gateway) claimAutomationMinute(automationID string, minuteBucket time.Time) bool {
-	g.schedMu.Lock()
-	defer g.schedMu.Unlock()
-	if prev, ok := g.schedFiredMinute[automationID]; ok && prev.Equal(minuteBucket) {
-		return false
-	}
-	g.schedFiredMinute[automationID] = minuteBucket
-	return true
-}
-
-func (g *Gateway) maybeArchiveColdSessions(now time.Time) {
-	if g.cfg.Sessions == nil {
-		return
-	}
-	g.schedMu.Lock()
-	archiveEvery := g.schedArchiveInterval
-	if archiveEvery <= 0 {
-		archiveEvery = 24 * time.Hour
-	}
-	if !g.lastArchiveAt.IsZero() && now.Sub(g.lastArchiveAt) < archiveEvery {
-		g.schedMu.Unlock()
-		return
-	}
-	g.lastArchiveAt = now
-	g.schedMu.Unlock()
-
-	if archived, err := g.cfg.Sessions.ArchiveColdSessions(7 * 24 * time.Hour); err != nil {
-		slog.Warn("archive cold sessions failed", "err", err)
-	} else if len(archived) > 0 {
-		slog.Info("archived cold sessions", "count", len(archived))
-	}
+	g.autoScheduler.NotifyWake()
 }
 
 func (g *Gateway) opProfilesList(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
@@ -565,32 +396,6 @@ func (g *Gateway) opAutomationsRun(ctx context.Context, _ *peerConn, req *clefpb
 	return g.runAutomationInternal(ctx, in.GetAutomationId())
 }
 
-func (g *Gateway) ensureSessionMetaExists(sessionID, projectID, toolID, prompt string) {
-	sid := strings.TrimSpace(sessionID)
-	if sid == "" {
-		return
-	}
-	g.stateMu.Lock()
-	if g.sessionsMeta[sid] != nil {
-		g.stateMu.Unlock()
-		return
-	}
-	title := summarizePromptTitle(g.scrubber.ScrubString(prompt))
-	sess := &clefpb.Session{
-		Id:               sid,
-		Title:            fallbackStr(title, "New Session"),
-		ProjectId:        strings.TrimSpace(projectID),
-		SandboxProfileId: "default",
-		ToolId:           fallbackStr(toolID, "claude"),
-		PermissionMode:   g.permissionMode,
-		UpdatedAt:        time.Now().UTC().Format(time.RFC3339),
-	}
-	g.sessionsMeta[sid] = sess
-	g.stateMu.Unlock()
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, sess)
-}
-
 func (g *Gateway) resolveSessionAgentProfilePrompt(sessionID string) string {
 	sess := g.sessionSnapshot(sessionID)
 	if sess == nil {
@@ -604,7 +409,7 @@ func (g *Gateway) resolveSessionAgentProfilePrompt(sessionID string) string {
 	orig := g.profiles[pid]
 	var prof *clefpb.AgentProfile
 	if orig != nil {
-		prof = proto.Clone(orig).(*clefpb.AgentProfile)
+		prof = proto.CloneOf(orig)
 	}
 	g.stateMu.RUnlock()
 	if prof == nil {
@@ -639,10 +444,9 @@ func (g *Gateway) incrementSessionProfileCompletedCount(sessionID string) {
 		g.stateMu.Unlock()
 		return
 	}
-	updated := proto.Clone(orig).(*clefpb.AgentProfile)
+	updated := proto.CloneOf(orig)
 	updated.CompletedCount++
 	g.profiles[pid] = updated
-	g.profilesInitialized = true
 	g.stateMu.Unlock()
 	g.savePersistedState()
 	g.publishProfilesSync()

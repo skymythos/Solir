@@ -58,7 +58,6 @@ function makeWorkspaceCatalogUiGraph() {
           BootstrapResponseSchema,
           create(BootstrapResponseSchema, {
             daemonEpoch: 1n,
-            workspaceLayoutMode: "split",
             projects: [
               {
                 id: "proj-core",
@@ -323,7 +322,7 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
       </StaveProvider>
     );
 
-    const createBtns = view.getAllByRole("button", { name: "New Agent" });
+    const createBtns = await view.findAllByRole("button", { name: "New Agent" });
     expect(createBtns).toHaveLength(1);
     expect(view.getAllByRole("button", { name: "Create via Chat" })).toHaveLength(1);
     fireEvent.click(createBtns[0]!);
@@ -341,7 +340,7 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
     fireEvent.change(within(dialog).getByLabelText("System Prompt"), {
       target: { value: "Verify every test gate" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create Agent" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save role" }));
 
     const card = await view.findByTestId("solir-employee-card-prof-ui-1");
     expect(within(card).getByText("Release Guardian")).toBeTruthy();
@@ -361,9 +360,9 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
 
     fireEvent.click(within(card).getByRole("button", { name: "Chat" }));
     await waitFor(() => {
-      expect(createdSessions.length).toBe(1);
+      expect(createdSessions).toHaveLength(0);
+      expect(graph.getState().composerRoleId).toBe("prof-ui-1");
     });
-    expect(createdSessions[0]?.agentProfileId).toBe("prof-ui-1");
     expect(graph.getState().activeTab).toBe("chat");
 
     await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "employees" });
@@ -396,7 +395,7 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
       </StaveProvider>
     );
 
-    const createAutomationBtns = view.getAllByRole("button", { name: "New Automation" });
+    const createAutomationBtns = await view.findAllByRole("button", { name: "New Automation" });
     expect(createAutomationBtns).toHaveLength(1);
     expect(view.getAllByRole("button", { name: "Create via Chat" })).toHaveLength(1);
     fireEvent.click(createAutomationBtns[0]!);

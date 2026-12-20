@@ -11,14 +11,15 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SessionA2uiActionRequestSchema,
-  SessionA2uiActionResponseSchema,
+  SendPromptResponseSchema,
   toArrayBuffer,
   toBinary,
   type StreamBlock,
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { A2UI_BASIC_CATALOG_ID, createObjectGraph } from "@solir/stave";
-import { StaveProvider, StreamBlockRow } from "../index";
+import { StaveProvider } from "../index";
+import { StreamBlockRow } from "../components/StreamBlockRow";
 
 function createSurfaceTestGraph(ndjson: string) {
   const listeners = new Set<(frame: ArrayBuffer) => void>();
@@ -34,8 +35,8 @@ function createSurfaceTestGraph(ndjson: string) {
         const parsed = fromBinary(SessionA2uiActionRequestSchema, req.payload);
         submitted.push({ actionName: parsed.actionName, contextJson: parsed.contextJson });
         const payload = toBinary(
-          SessionA2uiActionResponseSchema,
-          create(SessionA2uiActionResponseSchema, { runId: "run-ui-1", userEventSeq: 1n })
+          SendPromptResponseSchema,
+          create(SendPromptResponseSchema, { runId: "run-ui-1", userEventSeq: 1n })
         );
         const out = toArrayBuffer(
           encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {

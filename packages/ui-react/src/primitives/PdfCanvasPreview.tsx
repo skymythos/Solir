@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronLeft, ChevronRight, FileText, Loader2 } from "lucide-react";
-import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
+import type { PDFDocumentProxy, PDFDocumentLoadingTask } from "pdfjs-dist/types/src/display/api";
 import { useI18n, type MessageKey } from "../i18n";
 
 export interface PdfCanvasPreviewProps {
@@ -84,7 +84,7 @@ function usePdfDocument(
   useEffect(() => {
     if (!rawBytes || rawBytes.byteLength === 0) return;
     let cancelled = false;
-    let loadedDoc: PDFDocumentProxy | null = null;
+    let task: PDFDocumentLoadingTask | undefined;
     const dataCopy = rawBytes.slice();
 
     void Promise.resolve()
@@ -92,13 +92,15 @@ function usePdfDocument(
         if (!hasCanvas2DContext(canvasRef.current)) {
           throw new Error("canvas-unavailable");
         }
-        const pdfjs = await import("pdfjs-dist");
-        const doc = await pdfjs.getDocument({ data: dataCopy }).promise;
-        if (cancelled) {
-          void doc.cleanup();
-          return;
-        }
-        loadedDoc = doc;
+        const pdfjs = await import("../lib/pdf");
+        if (cancelled) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
+          import.meta.url
+        ).href;
+        task = pdfjs.getDocument({ data: dataCopy });
+        const doc = await task.promise;
+        if (cancelled) return;
         setLoadState({ source: rawBytes, doc, pageCount: doc.numPages, status: "ready" });
       })
       .catch(() => {
@@ -108,7 +110,7 @@ function usePdfDocument(
 
     return () => {
       cancelled = true;
-      if (loadedDoc) void loadedDoc.cleanup();
+      if (task) void task.destroy();
     };
   }, [rawBytes, canvasRef]);
 

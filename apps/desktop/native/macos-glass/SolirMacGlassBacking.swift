@@ -139,39 +139,39 @@ final class SolirGlassBackdropHostView: NSView {
 final class SolirMacGlassSession {
     let windowKey: Int64
     weak var window: NSWindow?
-    weak var electronContentView: NSView?
+    weak var canvasContentView: NSView?
     let backdropHost: SolirGlassBackdropHostView
     private var frameObserver: NSObjectProtocol?
     private var closeObserver: NSObjectProtocol?
     private var appearanceMode: String = "system"
     private var isUnmounted = false
 
-    init(windowKey: Int64, window: NSWindow, electronContentView: NSView) {
+    init(windowKey: Int64, window: NSWindow, canvasContentView: NSView) {
         self.windowKey = windowKey
         self.window = window
-        self.electronContentView = electronContentView
-        self.backdropHost = SolirGlassBackdropHostView(frame: electronContentView.frame)
+        self.canvasContentView = canvasContentView
+        self.backdropHost = SolirGlassBackdropHostView(frame: canvasContentView.frame)
     }
 
     func mount() -> Bool {
-        guard let window, let electronContentView else {
+        guard let window, let canvasContentView else {
             return false
         }
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
 
-        backdropHost.frame = electronContentView.bounds
-        if let firstSubview = electronContentView.subviews.first {
-            electronContentView.addSubview(backdropHost, positioned: .below, relativeTo: firstSubview)
+        backdropHost.frame = canvasContentView.bounds
+        if let firstSubview = canvasContentView.subviews.first {
+            canvasContentView.addSubview(backdropHost, positioned: .below, relativeTo: firstSubview)
         } else {
-            electronContentView.addSubview(backdropHost)
+            canvasContentView.addSubview(backdropHost)
         }
 
-        electronContentView.postsFrameChangedNotifications = true
+        canvasContentView.postsFrameChangedNotifications = true
         frameObserver = NotificationCenter.default.addObserver(
             forName: NSView.frameDidChangeNotification,
-            object: electronContentView,
+            object: canvasContentView,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -194,10 +194,10 @@ final class SolirMacGlassSession {
     }
 
     func syncBackdropFrame() {
-        guard let electronContentView else {
+        guard let canvasContentView else {
             return
         }
-        let target = electronContentView.bounds
+        let target = canvasContentView.bounds
         if abs(backdropHost.frame.origin.x - target.origin.x) > 0.5
             || abs(backdropHost.frame.origin.y - target.origin.y) > 0.5
             || abs(backdropHost.frame.size.width - target.size.width) > 0.5
@@ -308,7 +308,7 @@ final class SolirMacGlassRegistry {
         }
         let key = nextKey
         nextKey += 1
-        let session = SolirMacGlassSession(windowKey: key, window: window, electronContentView: view)
+        let session = SolirMacGlassSession(windowKey: key, window: window, canvasContentView: view)
         guard session.mount() else {
             return 0
         }

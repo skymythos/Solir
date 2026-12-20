@@ -1,243 +1,718 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::net::IpAddr;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use tauri::webview::WebviewBuilder;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl};
+use serde_json::{json, Value};
+use tauri::webview::{NewWindowResponse, PermissionResponse, WebviewBuilder};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Rect, Url, Webview, WebviewUrl};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowserBounds {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
+#[path = "browser_cookies.rs"]
+mod cookies;
+#[cfg(target_os = "macos")]
+#[path = "browser_macos.rs"]
+mod platform;
+
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Default, Deserialize, Serialize, Clone, Copy)]
+pub struct Bounds {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
 }
 
-#[derive(Debug, Clone)]
-pub struct BrowserTabRecord {
-    pub label: String,
-    pub url: String,
-    pub ephemeral: bool,
-    pub bounds: BrowserBounds,
+#[derive(Deserialize, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    Preview,
+    User,
+}
+
+#[derive(Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Actor {
+    Agent,
+    #[default]
+    User,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Pin {
+    selector: String,
+    index: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    area: Option<Bounds>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Request {
+    OpenTab {
+        tab_id: String,
+        url: String,
+        mode: Mode,
+        bounds: Option<Bounds>,
+        actor: Option<Actor>,
+        allowed_hosts: Option<Vec<String>>,
+    },
+    ActivateTab {
+        tab_id: String,
+        bounds: Option<Bounds>,
+    },
+    CloseTab {
+        tab_id: String,
+    },
+    Navigate {
+        tab_id: String,
+        url: String,
+        actor: Option<Actor>,
+        allowed_hosts: Option<Vec<String>>,
+    },
+    GoBack {
+        tab_id: String,
+    },
+    GoForward {
+        tab_id: String,
+    },
+    Reload {
+        tab_id: String,
+    },
+    ToggleDevTools {
+        tab_id: String,
+    },
+    SetBounds {
+        bounds: Bounds,
+    },
+    SetModalVisible {
+        visible: bool,
+    },
+    SetAgentActive {
+        tab_id: String,
+        active: bool,
+        allowed_hosts: Option<Vec<String>>,
+    },
+    ListTabs,
+    ImportJsonCookies {
+        raw_payload: String,
+        domain_filter: Option<String>,
+    },
+    ClearCookies,
+    SetAnnotationMode {
+        tab_id: String,
+        enabled: bool,
+    },
+    SyncAnnotationPins {
+        tab_id: String,
+        pins: Vec<Pin>,
+    },
+    CaptureSnapshot {
+        tab_id: String,
+    },
 }
 
 #[derive(Default)]
-pub struct BrowserSlotState {
-    tabs: Mutex<HashMap<String, BrowserTabRecord>>,
+pub struct BrowserSlotState(Mutex<Slot>);
+
+#[derive(Default)]
+struct Slot {
+    tabs: Vec<Tab>,
+    windows: HashMap<String, Viewport>,
+    sequence: u64,
 }
 
-pub fn is_allowed_browser_url(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    if trimmed == "about:blank" {
-        return true;
-    }
-    let Ok(parsed) = tauri::Url::parse(trimmed) else {
-        return false;
-    };
-    let scheme = parsed.scheme();
-    if scheme != "http" && scheme != "https" {
-        return false;
-    }
-    let Some(host) = parsed.host_str() else {
-        return false;
-    };
-    let lower = host.to_ascii_lowercase();
-    if lower == "169.254.169.254" || lower == "metadata.google.internal" {
-        return false;
-    }
-    true
+#[derive(Default)]
+struct Viewport {
+    active: Option<String>,
+    bounds: Bounds,
+    modal: bool,
 }
 
-fn webview_label_for_tab(tab_id: &str) -> String {
-    let clean: String = tab_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    format!("solir-browser-{clean}")
+struct Tab {
+    id: String,
+    mode: Mode,
+    view: Option<Webview>,
+    page: Arc<Mutex<Page>>,
+    last_used: u64,
+    picking: bool,
+    pins: Vec<Pin>,
 }
 
-#[tauri::command]
-pub fn browser_open_or_navigate(
-    app: AppHandle,
-    state: tauri::State<'_, BrowserSlotState>,
-    tab_id: String,
+#[derive(Default)]
+struct Page {
+    owner: String,
     url: String,
-    bounds: BrowserBounds,
-    ephemeral: Option<bool>,
-) -> Result<serde_json::Value, String> {
-    if !is_allowed_browser_url(&url) {
-        return Err(format!("blocked browser navigation url: {url}"));
+    title: String,
+    agent_active: bool,
+    agent_navigation: bool,
+    hosts: Vec<String>,
+}
+
+fn hostname(host: &str) -> String {
+    host.trim()
+        .trim_end_matches('.')
+        .trim_matches(['[', ']'])
+        .to_ascii_lowercase()
+}
+
+fn restricted_host(host: &str) -> bool {
+    if let Ok(address) = host.parse::<IpAddr>() {
+        return match address.to_canonical() {
+            IpAddr::V4(ip) => {
+                let [a, b, _, _] = ip.octets();
+                ip.is_private()
+                    || ip.is_loopback()
+                    || ip.is_link_local()
+                    || a == 0
+                    || a >= 224
+                    || (a == 100 && (64..=127).contains(&b))
+            }
+            IpAddr::V6(ip) => {
+                ip.is_loopback()
+                    || ip.is_unspecified()
+                    || ip.is_unique_local()
+                    || ip.is_unicast_link_local()
+                    || ip.is_multicast()
+            }
+        };
     }
-    let parsed_url = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
-    let label = webview_label_for_tab(&tab_id);
-    if let Some(existing) = app.get_webview(&label) {
-        existing.navigate(parsed_url).map_err(|e| e.to_string())?;
-        let _ = existing.set_position(LogicalPosition::new(bounds.x, bounds.y));
-        let _ = existing.set_size(LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)));
-        if let Ok(mut guard) = state.tabs.lock() {
-            if let Some(rec) = guard.get_mut(&tab_id) {
-                rec.url = url.clone();
-                rec.bounds = bounds;
+    !host.contains('.')
+        || [".localhost", ".local", ".internal"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix))
+}
+
+impl Page {
+    fn allows(&self, url: &Url) -> bool {
+        let agent = self.agent_active || self.agent_navigation;
+        if url.as_str() == "about:blank" {
+            return !agent;
+        }
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return false;
+        }
+        let Some(raw) = url.host_str() else {
+            return false;
+        };
+        let host = hostname(raw);
+        if matches!(
+            host.as_str(),
+            "169.254.169.254"
+                | "metadata.google.internal"
+                | "tauri.localhost"
+                | "ipc.localhost"
+                | "solir.localhost"
+        ) {
+            return false;
+        }
+        if host
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.to_canonical().to_string() == "169.254.169.254")
+        {
+            return false;
+        }
+        !agent || self.hosts.contains(&host) || !restricted_host(&host)
+    }
+
+    fn prepare(
+        &mut self,
+        raw: String,
+        actor: Option<Actor>,
+        hosts: Option<Vec<String>>,
+    ) -> Result<Url> {
+        let url = Url::parse(raw.trim()).map_err(stringify)?;
+        let previous = self.agent_navigation;
+        self.agent_navigation = actor == Some(Actor::Agent);
+        let previous_hosts = self.hosts.clone();
+        if let Some(hosts) = hosts {
+            self.hosts = hosts.iter().map(|h| hostname(h)).collect();
+        }
+        if !self.allows(&url) {
+            self.agent_navigation = previous;
+            self.hosts = previous_hosts;
+            return Err("Browser navigation blocked".into());
+        }
+        self.url = url.to_string();
+        Ok(url)
+    }
+}
+
+fn stringify(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+struct Events {
+    app: AppHandle,
+    id: String,
+    page: Arc<Mutex<Page>>,
+}
+
+impl Events {
+    fn send(&self, mut event: Value) {
+        let owner = {
+            let Ok(mut page) = self.page.lock() else {
+                return;
+            };
+            match event["type"].as_str() {
+                Some("navigation") => {
+                    if let Some(url) = event["url"].as_str() {
+                        page.url = url.to_owned();
+                    }
+                }
+                Some("title") => {
+                    page.title = event["title"].as_str().unwrap_or_default().to_owned()
+                }
+                _ => {}
+            }
+            page.owner.clone()
+        };
+        let Some(main) = self.app.get_webview(&owner) else {
+            return;
+        };
+        event["tabId"] = json!(self.id);
+        if let Err(error) = main.eval(format!(
+            "window.dispatchEvent(new CustomEvent('solir:browser-event',{{detail:{event}}}))"
+        )) {
+            eprintln!("browser event failed: {error}");
+        }
+    }
+}
+
+impl Tab {
+    fn page(&self) -> Result<std::sync::MutexGuard<'_, Page>> {
+        self.page.lock().map_err(stringify)
+    }
+
+    fn summary(&self) -> Result<Value> {
+        let page = self.page()?;
+        let partition = match self.mode {
+            Mode::Preview => format!("solir-preview-{}", self.id),
+            Mode::User => "persist:solir-browser".to_owned(),
+        };
+        Ok(
+            json!({"tabId": self.id, "mode": self.mode, "url": page.url, "title": page.title,
+            "suspended": self.view.is_none(), "agentActive": page.agent_active, "partition": partition}),
+        )
+    }
+
+    fn mount(&mut self, main: &Webview) -> Result<()> {
+        if let Some(view) = &self.view {
+            if view.window().label() != main.label() {
+                view.hide().map_err(stringify)?;
+                view.reparent(&main.window()).map_err(stringify)?;
+            }
+            self.page()?.owner = main.label().into();
+            return Ok(());
+        }
+        self.page()?.owner = main.label().into();
+        let url = Url::parse(&self.page()?.url).map_err(stringify)?;
+        let events = Arc::new(Events {
+            app: main.app_handle().clone(),
+            id: self.id.clone(),
+            page: self.page.clone(),
+        });
+        let guard = events.clone();
+        let label = format!("solir-browser-{}", hex::encode(self.id.as_bytes()));
+        let preview = self.mode == Mode::Preview;
+        let builder = WebviewBuilder::new(label, WebviewUrl::External(url))
+            .incognito(preview)
+            .profile_identifier(crate::delight::profile("browser"))
+            .devtools(!preview)
+            .on_permission_request(|_, _| PermissionResponse::Deny)
+            .on_download(|_, _| false)
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .on_navigation(move |url| {
+                if guard.page.lock().is_ok_and(|page| page.allows(url)) {
+                    return true;
+                }
+                guard.send(json!({"type":"blocked","url":url.as_str(),"reason":"Browser navigation blocked"}));
+                false
+            });
+        #[cfg(not(target_os = "macos"))]
+        let builder = platform::observe(builder, events);
+        #[cfg(target_os = "linux")]
+        let builder = builder.data_directory(
+            main.path()
+                .app_data_dir()
+                .map_err(stringify)?
+                .join("browser"),
+        );
+        let view = main
+            .window()
+            .add_child(
+                builder,
+                LogicalPosition::new(-10, -10),
+                LogicalSize::new(1, 1),
+            )
+            .map_err(stringify)?;
+        view.hide().map_err(stringify)?;
+        #[cfg(target_os = "macos")]
+        platform::observe(&view, events)?;
+        self.view = Some(view);
+        if self.picking {
+            self.render_picker()?;
+        }
+        Ok(())
+    }
+
+    fn close(&mut self) -> Result<()> {
+        if let Some(view) = self.view.as_ref() {
+            platform::action(view, "close")?;
+            view.close().map_err(stringify)?;
+            self.view = None;
+        }
+        Ok(())
+    }
+
+    fn live(&self) -> Result<&Webview> {
+        self.view
+            .as_ref()
+            .ok_or_else(|| "Browser tab is suspended".into())
+    }
+
+    fn render_picker(&self) -> Result<()> {
+        if !self.picking {
+            return platform::action(self.live()?, "stopPicking");
+        }
+        let pins = serde_json::to_string(&self.pins).map_err(stringify)?;
+        let picker = include_str!("../../native/browser-picker.js");
+        platform::action(
+            self.live()?,
+            &format!("{picker}\nsolirPickElements({pins})"),
+        )
+    }
+
+    fn toggle_devtools(&self) -> Result<()> {
+        if self.mode != Mode::User || self.page()?.agent_active {
+            return Err("DevTools requires a user-controlled tab".into());
+        }
+        let view = self.live()?;
+        if view.is_devtools_open() {
+            view.close_devtools();
+        } else {
+            view.open_devtools();
+        }
+        Ok(())
+    }
+}
+
+impl Slot {
+    fn tab(&mut self, id: &str) -> Result<&mut Tab> {
+        self.tabs
+            .iter_mut()
+            .find(|tab| tab.id == id)
+            .ok_or_else(|| "Unknown browser tab".into())
+    }
+
+    fn active_view(&self, slot: &Viewport) -> Option<&Webview> {
+        self.tabs
+            .iter()
+            .find(|tab| Some(&tab.id) == slot.active.as_ref())?
+            .view
+            .as_ref()
+    }
+
+    fn sync(&self, slot: &Viewport) -> Result<()> {
+        let Some(view) = self.active_view(slot) else {
+            return Ok(());
+        };
+        let Bounds {
+            x,
+            y,
+            width,
+            height,
+        } = slot.bounds;
+        if slot.modal || width <= 0 || height <= 0 {
+            return view.hide().map_err(stringify);
+        }
+        view.set_bounds(Rect {
+            position: LogicalPosition::new(x, y).into(),
+            size: LogicalSize::new(width, height).into(),
+        })
+        .map_err(stringify)?;
+        view.show().map_err(stringify)
+    }
+
+    fn activate(
+        &mut self,
+        slot: &mut Viewport,
+        main: &Webview,
+        id: String,
+        bounds: Option<Bounds>,
+    ) -> Result<()> {
+        self.sequence += 1;
+        let sequence = self.sequence;
+        let tab = self.tab(&id)?;
+        tab.mount(main)?;
+        tab.last_used = sequence;
+        if let Some(previous) = self.active_view(slot) {
+            previous.hide().map_err(stringify)?;
+        }
+        for other in self.windows.values_mut() {
+            if other.active.as_ref() == Some(&id) {
+                other.active = None;
             }
         }
-        return Ok(serde_json::json!({ "ok": true, "tabId": tab_id, "label": label, "url": url }));
-    }
-    let main_window = app
-        .get_window("main")
-        .ok_or_else(|| "main window unavailable".to_string())?;
-    let use_incognito = ephemeral.unwrap_or(false);
-    let builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed_url))
-        .incognito(use_incognito)
-        .on_navigation(|target| is_allowed_browser_url(target.as_str()));
-    let child = main_window
-        .add_child(
-            builder,
-            LogicalPosition::new(bounds.x, bounds.y),
-            LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)),
-        )
-        .map_err(|e| e.to_string())?;
-    let _ = child.show();
-    if let Ok(mut guard) = state.tabs.lock() {
-        guard.insert(
-            tab_id.clone(),
-            BrowserTabRecord {
-                label: label.clone(),
-                url: url.clone(),
-                ephemeral: use_incognito,
-                bounds,
-            },
-        );
-    }
-    Ok(serde_json::json!({ "ok": true, "tabId": tab_id, "label": label, "url": url }))
-}
-
-#[tauri::command]
-pub fn browser_set_bounds(
-    app: AppHandle,
-    state: tauri::State<'_, BrowserSlotState>,
-    tab_id: String,
-    bounds: BrowserBounds,
-) -> Result<bool, String> {
-    let label = webview_label_for_tab(&tab_id);
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(false);
-    };
-    wv.set_position(LogicalPosition::new(bounds.x, bounds.y))
-        .map_err(|e| e.to_string())?;
-    wv.set_size(LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)))
-        .map_err(|e| e.to_string())?;
-    if let Ok(mut guard) = state.tabs.lock() {
-        if let Some(rec) = guard.get_mut(&tab_id) {
-            rec.bounds = bounds;
+        slot.active = Some(id);
+        if let Some(bounds) = bounds {
+            slot.bounds = bounds;
         }
+        self.sync(slot)?;
+        if self.tabs.iter().filter(|t| t.view.is_some()).count() > 10 {
+            let candidate = self
+                .tabs
+                .iter_mut()
+                .filter(|t| {
+                    t.view.is_some()
+                        && !self
+                            .windows
+                            .values()
+                            .any(|v| v.active.as_ref() == Some(&t.id))
+                        && t.page.lock().is_ok_and(|p| !p.agent_active)
+                })
+                .min_by_key(|t| t.last_used);
+            if let Some(tab) = candidate.filter(|t| t.last_used != sequence) {
+                tab.close()?;
+            }
+        }
+        Ok(())
     }
-    Ok(true)
-}
 
-#[tauri::command]
-pub fn browser_set_visible(app: AppHandle, tab_id: String, visible: bool) -> Result<bool, String> {
-    let label = webview_label_for_tab(&tab_id);
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(false);
-    };
-    if visible {
-        wv.show().map_err(|e| e.to_string())?;
-    } else {
-        wv.hide().map_err(|e| e.to_string())?;
+    fn user_view(&self, slot: &Viewport) -> Result<&Webview> {
+        let tab = self
+            .tabs
+            .iter()
+            .find(|t| t.mode == Mode::User && Some(&t.id) == slot.active.as_ref())
+            .ok_or("Open a user browser tab first")?;
+        if tab.page()?.agent_active {
+            return Err("Cookies require a user-controlled tab".into());
+        }
+        tab.live()
     }
-    Ok(true)
+
+    fn invoke(&mut self, slot: &mut Viewport, main: Webview, request: Request) -> Result<Value> {
+        match request {
+            Request::OpenTab {
+                tab_id,
+                url,
+                mode,
+                bounds,
+                actor,
+                allowed_hosts,
+            } => {
+                if tab_id.is_empty() || tab_id.len() > 256 {
+                    return Err("Invalid browser tab id".into());
+                }
+                if let Ok(tab) = self.tab(&tab_id) {
+                    if tab.mode != mode {
+                        return Err("Browser partition mismatch".into());
+                    }
+                    let url = tab.page()?.prepare(url, actor, allowed_hosts)?;
+                    if let Some(view) = &tab.view {
+                        view.navigate(url).map_err(stringify)?;
+                    }
+                } else {
+                    let mut page = Page::default();
+                    page.prepare(url, actor, allowed_hosts)?;
+                    let mut tab = Tab {
+                        id: tab_id.clone(),
+                        mode,
+                        view: None,
+                        page: Arc::new(Mutex::new(page)),
+                        last_used: 0,
+                        picking: false,
+                        pins: Vec::new(),
+                    };
+                    tab.mount(&main)?;
+                    self.tabs.push(tab);
+                }
+                self.activate(slot, &main, tab_id, bounds)?;
+            }
+            Request::ActivateTab { tab_id, bounds } => {
+                self.activate(slot, &main, tab_id, bounds)?
+            }
+            Request::CloseTab { tab_id } => {
+                if let Some(index) = self.tabs.iter().position(|t| t.id == tab_id) {
+                    self.tabs[index].close()?;
+                    self.tabs.remove(index);
+                }
+                if slot.active == Some(tab_id) {
+                    slot.active = None;
+                }
+            }
+            Request::Navigate {
+                tab_id,
+                url,
+                actor,
+                allowed_hosts,
+            } => {
+                let tab = self.tab(&tab_id)?;
+                let url = tab.page()?.prepare(url, actor, allowed_hosts)?;
+                if let Some(view) = &tab.view {
+                    if tab.page()?.agent_navigation && view.is_devtools_open() {
+                        view.close_devtools();
+                    }
+                    view.navigate(url).map_err(stringify)?;
+                }
+            }
+            Request::SetBounds { bounds } => {
+                slot.bounds = bounds;
+                self.sync(slot)?;
+                return Ok(json!({"ok": true}));
+            }
+            Request::SetModalVisible { visible } => {
+                if slot.modal == visible {
+                    return Ok(json!({"ok":true}));
+                }
+                slot.modal = visible;
+                if let Some(view) = self.active_view(slot) {
+                    platform::action(view, if visible { "snapshot" } else { "clearSnapshot" })?;
+                }
+                self.sync(slot)?;
+                return Ok(json!({"ok": true}));
+            }
+            Request::SetAgentActive {
+                tab_id,
+                active,
+                allowed_hosts,
+            } => {
+                let tab = self.tab(&tab_id)?;
+                if active {
+                    tab.mount(&main)?;
+                }
+                if let Some(view) = tab.view.as_ref().filter(|_| active) {
+                    if view.is_devtools_open() {
+                        view.close_devtools();
+                    }
+                }
+                let mut page = tab.page()?;
+                page.agent_active = active;
+                page.agent_navigation = false;
+                if let Some(hosts) = allowed_hosts {
+                    page.hosts = hosts.iter().map(|h| hostname(h)).collect();
+                }
+            }
+            Request::GoBack { tab_id } => platform::action(self.tab(&tab_id)?.live()?, "back")?,
+            Request::GoForward { tab_id } => {
+                platform::action(self.tab(&tab_id)?.live()?, "forward")?
+            }
+            Request::Reload { tab_id } => self.tab(&tab_id)?.live()?.reload().map_err(stringify)?,
+            Request::ToggleDevTools { tab_id } => self.tab(&tab_id)?.toggle_devtools()?,
+            Request::CaptureSnapshot { tab_id } => {
+                platform::action(self.tab(&tab_id)?.live()?, "snapshot")?
+            }
+            Request::SetAnnotationMode { tab_id, enabled } => {
+                let tab = self.tab(&tab_id)?;
+                let previous = tab.picking;
+                tab.picking = enabled;
+                if let Err(error) = tab.render_picker() {
+                    tab.picking = previous;
+                    return Err(error);
+                }
+            }
+            Request::SyncAnnotationPins { tab_id, pins } => {
+                let tab = self.tab(&tab_id)?;
+                tab.pins = pins;
+                if tab.picking {
+                    tab.render_picker()?;
+                }
+            }
+            Request::ImportJsonCookies {
+                raw_payload,
+                domain_filter,
+            } => return cookies::import(self.user_view(slot)?, raw_payload, domain_filter),
+            Request::ClearCookies => cookies::clear(self.user_view(slot)?)?,
+            Request::ListTabs => {}
+        }
+        let tabs = self
+            .tabs
+            .iter()
+            .map(Tab::summary)
+            .collect::<Result<Vec<_>>>()?;
+        Ok(json!({"ok":true,"tabs":tabs,"activeTabId":slot.active}))
+    }
 }
 
 #[tauri::command]
-pub fn browser_reload(app: AppHandle, tab_id: String) -> Result<bool, String> {
-    let label = webview_label_for_tab(&tab_id);
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(false);
-    };
-    wv.eval("window.location.reload()").map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-#[tauri::command]
-pub fn browser_go_back(app: AppHandle, tab_id: String) -> Result<bool, String> {
-    let label = webview_label_for_tab(&tab_id);
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(false);
-    };
-    wv.eval("window.history.back()").map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-#[tauri::command]
-pub fn browser_go_forward(app: AppHandle, tab_id: String) -> Result<bool, String> {
-    let label = webview_label_for_tab(&tab_id);
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(false);
-    };
-    wv.eval("window.history.forward()").map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-#[tauri::command]
-pub fn browser_close_tab(
-    app: AppHandle,
+pub async fn browser_invoke(
+    webview: Webview,
     state: tauri::State<'_, BrowserSlotState>,
-    tab_id: String,
-) -> Result<bool, String> {
-    let label = webview_label_for_tab(&tab_id);
-    if let Ok(mut guard) = state.tabs.lock() {
-        guard.remove(&tab_id);
+    request: Request,
+) -> Result<Value> {
+    let label = webview.label().to_owned();
+    if label != "main" && !label.starts_with("detached-") {
+        return Err("Untrusted browser client".into());
     }
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(false);
-    };
-    wv.close().map_err(|e| e.to_string())?;
-    Ok(true)
+    let mut browser = state.0.lock().map_err(stringify)?;
+    let mut slot = browser.windows.remove(&label).unwrap_or_default();
+    browser
+        .windows
+        .retain(|id, _| webview.get_window(id).is_some());
+    let response = browser.invoke(&mut slot, webview, request);
+    browser.windows.insert(label, slot);
+    response
 }
 
-#[tauri::command]
-pub fn browser_start_annotation_picker(app: AppHandle, tab_id: String) -> Result<bool, String> {
-    let label = webview_label_for_tab(&tab_id);
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(false);
-    };
-    wv.eval("document.documentElement.dataset.solirAnnotationPicker='active';")
-        .map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-#[tauri::command]
-pub fn browser_capture_snapshot(app: AppHandle, tab_id: String) -> Result<serde_json::Value, String> {
-    let label = webview_label_for_tab(&tab_id);
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(serde_json::json!({ "ok": false }));
-    };
-    let current_url = wv.url().map(|u| u.to_string()).unwrap_or_default();
-    Ok(serde_json::json!({ "ok": true, "tabId": tab_id, "url": current_url }))
-}
-
-#[tauri::command]
-pub fn browser_open_devtools(app: AppHandle, tab_id: String) -> Result<bool, String> {
-    let label = webview_label_for_tab(&tab_id);
-    let Some(wv) = app.get_webview(&label) else {
-        return Ok(false);
-    };
-    #[cfg(debug_assertions)]
-    {
-        wv.open_devtools();
-        Ok(true)
+pub fn redock(app: &AppHandle, label: &str) -> Result<()> {
+    if !label.starts_with("detached-") {
+        return Ok(());
     }
-    #[cfg(not(debug_assertions))]
+    let Some(source) = app.get_window(label) else {
+        return Ok(());
+    };
+    let main = app.get_window("main").ok_or("Main window unavailable")?;
+    for view in source
+        .webviews()
+        .into_iter()
+        .filter(|v| v.label().starts_with("solir-browser-"))
     {
-        let _ = wv;
-        Ok(false)
+        view.hide().map_err(stringify)?;
+        view.reparent(&main).map_err(stringify)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+mod platform {
+    use super::*;
+    use tauri::webview::PageLoadEvent;
+
+    pub(super) fn observe(
+        builder: WebviewBuilder<tauri::Wry>,
+        events: Arc<Events>,
+    ) -> WebviewBuilder<tauri::Wry> {
+        let title = events.clone();
+        builder.on_document_title_changed(move |_, value| {
+            title.send(json!({"type":"title","title":value}));
+        }).on_page_load(move |view, page| {
+            let nav = events.clone();
+            let url = page.url().to_string();
+            let loading = matches!(page.event(), PageLoadEvent::Started);
+            if let Err(error) = view.eval_with_callback(
+                "[window.navigation?.canGoBack ?? (history.length > 1), window.navigation?.canGoForward ?? false]",
+                move |raw| {
+                    let [back,forward] = serde_json::from_str::<[bool;2]>(&raw).unwrap_or_default();
+                    nav.send(json!({"type":"navigation","url":url,"isLoading":loading,
+                        "canGoBack":back,"canGoForward":forward}));
+                }
+            ) { eprintln!("browser history unavailable: {error}"); }
+        })
+    }
+
+    pub(super) fn action(view: &Webview, command: &str) -> Result<()> {
+        let script = match command {
+            "forward" => "history.forward()",
+            "back" => "history.back()",
+            "close" | "snapshot" | "clearSnapshot" | "stopPicking" => return Ok(()),
+            _ => return Err("Element selection requires WebKit on macOS".into()),
+        };
+        view.eval(script).map_err(stringify)
     }
 }
 
@@ -247,11 +722,65 @@ mod tests {
 
     #[test]
     fn browser_url_guardrail_blocks_file_and_metadata_ips() {
-        assert!(is_allowed_browser_url("https://example.com"));
-        assert!(is_allowed_browser_url("http://127.0.0.1:5173/app"));
-        assert!(is_allowed_browser_url("about:blank"));
-        assert!(!is_allowed_browser_url("file:///etc/passwd"));
-        assert!(!is_allowed_browser_url("http://169.254.169.254/latest/meta-data"));
-        assert!(!is_allowed_browser_url("http://metadata.google.internal/computeMetadata/v1/"));
+        let page = Page::default();
+        for raw in [
+            "https://example.com",
+            "http://127.0.0.1:5173/app",
+            "about:blank",
+        ] {
+            assert!(page.allows(&Url::parse(raw).unwrap()));
+        }
+        for raw in [
+            "file:///etc/passwd",
+            "http://169.254.169.254/latest/meta-data",
+            "http://metadata.google.internal./computeMetadata/v1/",
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "https://[::ffff:169.254.169.254]",
+        ] {
+            assert!(!page.allows(&Url::parse(raw).unwrap()));
+        }
+    }
+
+    #[test]
+    fn agent_redirects_obey_the_same_host_rules() {
+        let mut page = Page::default();
+        page.prepare(
+            "https://example.com".into(),
+            Some(Actor::Agent),
+            Some(vec!["LOCALHOST.".into()]),
+        )
+        .unwrap();
+        assert!(page.allows(&Url::parse("http://localhost:3000").unwrap()));
+        for raw in [
+            "http://127.1",
+            "http://[::1]",
+            "http://[::ffff:127.0.0.1]",
+            "http://a.internal",
+            "http://10.0.0.1",
+            "http://localhost.attacker.local",
+        ] {
+            assert!(!page.allows(&Url::parse(raw).unwrap()));
+        }
+    }
+
+    #[test]
+    fn stave_bounds_and_activation_are_slot_scoped() {
+        let _: Request = serde_json::from_value(
+            json!({"op":"openTab","tabId":"t","url":"about:blank","mode":"preview"}),
+        )
+        .unwrap();
+        let _: Request = serde_json::from_value(json!({"op":"activateTab","tabId":"t"})).unwrap();
+        let _: Request = serde_json::from_value(
+            json!({"op":"setBounds","bounds":{"x":0,"y":0,"width":0,"height":0}}),
+        )
+        .unwrap();
+        let pin: Pin =
+            serde_json::from_value(json!({"selector":"#id","index":1,"comment":"private"}))
+                .unwrap();
+        assert_eq!(
+            serde_json::to_value(pin).unwrap(),
+            json!({"selector":"#id","index":1})
+        );
     }
 }

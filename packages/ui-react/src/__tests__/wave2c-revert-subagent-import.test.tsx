@@ -434,7 +434,7 @@ describe("Wave 2C UI components", () => {
     expect(revertCalls[0]?.checkpointId).toBe("cp-git-1");
     expect(revertCalls[0]?.revertGit).toBe(true);
     expect(revertCalls[0]?.revertChat).toBe(true);
-    expect(graph.getState().composerDraftSeed).toBe("Restored user prompt for editing");
+    expect(graph.getState().composerDraft).toBe("Restored user prompt for editing");
 
     fireEvent.click(view.getByTestId("solir-user-revert-btn"));
     fireEvent.click(view.getByTestId("solir-revert-code-only-btn"));

@@ -1,0 +1,16 @@
+import { failExternalField, reqStr, type RawIntentObject } from "./externalFields";
+
+function localOnly(o: RawIntentObject): never {
+  return failExternalField(String(o.kind), "external");
+}
+
+export const LOCAL_ACTIONS = {
+  "project.inspect": (o: RawIntentObject) => ({
+    kind: "project.inspect" as const,
+    dir: reqStr(o, "dir", "project.inspect"),
+  }),
+  "composer.setMode": localOnly,
+  "composer.setRole": localOnly,
+  "composer.cancelSend": localOnly,
+  "composer.confirmSend": localOnly,
+};

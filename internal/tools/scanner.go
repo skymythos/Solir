@@ -361,32 +361,7 @@ func (m *Manager) checkAuthenticated(sp ToolSpec, profileHome string, allowHostA
 			}
 		}
 	}
-	return m.checkKeychainAuthenticated(sp.ID, profileHome, allowHostAuth)
-}
-
-func (m *Manager) checkKeychainAuthenticated(toolID, profileHome string, allowHostAuth bool) bool {
-	service, account := keychainSpecForTool(toolID)
-	if service == "" {
-		return false
-	}
-	if profileHome != "" && hasHostKeychainItem(profileHome, service, account) {
-		return true
-	}
-	if allowHostAuth && m.userHome != "" {
-		return hasHostKeychainItem(m.userHome, service, account)
-	}
 	return false
-}
-
-func keychainSpecForTool(toolID string) (string, string) {
-	switch toolID {
-	case "agy":
-		return "gemini", "antigravity"
-	case "claude":
-		return "Claude Code-credentials", ""
-	default:
-		return "", ""
-	}
 }
 
 func (m *Manager) collectHostSearchDirs() []string {

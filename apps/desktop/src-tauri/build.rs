@@ -2,7 +2,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn compile_macos_glass_static_lib() {
+fn compile_macos_static_lib() {
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os != "macos" {
         return;
@@ -10,22 +10,36 @@ fn compile_macos_glass_static_lib() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let swift_src = manifest_dir.join("../native/macos-glass/SolirMacGlassBacking.swift");
     println!("cargo:rerun-if-changed={}", swift_src.display());
-    if !swift_src.exists() {
-        return;
-    }
+    let browser = manifest_dir.join("../native/browser.swift");
+    println!("cargo:rerun-if-changed={}", browser.display());
+    let media = manifest_dir.join("../native/media.swift");
+    println!("cargo:rerun-if-changed={}", media.display());
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let obj_path = out_dir.join("SolirMacGlassBacking.o");
     let lib_path = out_dir.join("libsolir_macos_glass.a");
 
     let mut swiftc = Command::new("swiftc");
     swiftc
-        .args(["-c", "-O", "-parse-as-library", "-target"])
+        .args([
+            "-c",
+            "-O",
+            "-parse-as-library",
+            "-whole-module-optimization",
+            "-target",
+        ])
         .arg(resolve_swift_target_triple())
         .args(["-emit-object", "-o"])
         .arg(&obj_path)
-        .arg(&swift_src);
-    let status = swiftc.status().expect("invoke swiftc for SolirMacGlassBacking.swift");
-    assert!(status.success(), "swiftc failed for SolirMacGlassBacking.swift");
+        .arg(&swift_src)
+        .arg(&browser)
+        .arg(&media);
+    let status = swiftc
+        .status()
+        .expect("invoke swiftc for macOS desktop components");
+    assert!(
+        status.success(),
+        "swiftc failed for macOS desktop components"
+    );
 
     let ar_status = Command::new("ar")
         .args(["rcs"])
@@ -38,6 +52,9 @@ fn compile_macos_glass_static_lib() {
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=solir_macos_glass");
     println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=WebKit");
+    println!("cargo:rustc-link-lib=framework=ScreenCaptureKit");
+    println!("cargo:rustc-link-lib=framework=ApplicationServices");
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=QuartzCore");
 
@@ -77,6 +94,6 @@ fn extract_swift_runtime_dir(target_info_json: &str) -> Option<String> {
 }
 
 fn main() {
-    compile_macos_glass_static_lib();
+    compile_macos_static_lib();
     tauri_build::build();
 }

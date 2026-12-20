@@ -51,6 +51,13 @@ export function isExplorationBlock(block: BlockStructuralDescriptor): boolean {
 }
 
 function classifyNoticeRole(block: BlockStructuralDescriptor): TurnBlockRole {
+  if (
+    block.id.startsWith("blk-notice-merged-") ||
+    block.id.startsWith("blk-notice-no-check-") ||
+    block.id.startsWith("blk-notice-quality-") ||
+    block.id.startsWith("blk-notice-run-repair-")
+  )
+    return "keep";
   if (block.isError || block.toolKind === "compaction") return "keep";
   return "work";
 }

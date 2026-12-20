@@ -2,10 +2,11 @@ import { AlertCircle, FileCode2, Folder, Loader2 } from "lucide-react";
 import type { WorkspaceFileNode } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { CodeMirrorEditor } from "../../primitives/CodeMirrorEditor";
+import { lazy, Suspense } from "react";
 import { RichDocumentPreview, type RichPreviewKind } from "../../primitives/RichDocumentPreview";
-import { ScrollArea } from "../ui/primitives";
 import type { FileViewerMode } from "./WorkbenchFileHeader";
+
+const CodeMirrorEditor = lazy(() => import("../../primitives/CodeMirrorEditor"));
 
 function formatFileSize(file: WorkspaceFileNode): string {
   if (file.kind === "file") return `${(file.size / 1024).toFixed(1)} KB`;
@@ -13,8 +14,8 @@ function formatFileSize(file: WorkspaceFileNode): string {
 }
 
 function fileRowClass(isSelected: boolean): string {
-  if (isSelected) return "border-border-strong bg-accent text-foreground font-medium";
-  return "border-transparent text-foreground hover:border-border hover:bg-secondary/60";
+  if (isSelected) return "border-transparent bg-foreground/[0.075] text-foreground font-medium";
+  return "border-transparent text-foreground hover:bg-secondary/60";
 }
 
 export function FileListEntry({
@@ -62,7 +63,7 @@ export function FileListEntry({
 }
 
 function fileListContainerClass(hasSelection: boolean): string {
-  if (hasSelection) return "max-h-[36%] min-h-[84px] shrink-0";
+  if (hasSelection) return "max-h-[30%] shrink-0";
   return "min-h-0 flex-1";
 }
 
@@ -77,25 +78,28 @@ export function WorkbenchFileList({
 }) {
   const { t } = useI18n();
   return (
-    <div className={cn("overflow-hidden", fileListContainerClass(Boolean(selectedFilePath)))}>
+    <div
+      className={cn(
+        "solir-thin-scroll overflow-y-auto overscroll-contain",
+        fileListContainerClass(Boolean(selectedFilePath))
+      )}
+    >
       {files.length === 0 && (
         <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-border bg-card/60 p-4 text-center text-xs text-muted-foreground">
           {t("files.emptyList")}
         </div>
       )}
       {files.length > 0 && (
-        <ScrollArea className="h-full pr-1">
-          <div className="space-y-1 pb-2">
-            {files.map((file) => (
-              <FileListEntry
-                key={file.path}
-                file={file}
-                isSelected={selectedFilePath === file.path}
-                onSelect={onSelect}
-              />
-            ))}
-          </div>
-        </ScrollArea>
+        <div className="space-y-0.5">
+          {files.map((file) => (
+            <FileListEntry
+              key={file.path}
+              file={file}
+              isSelected={selectedFilePath === file.path}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
       )}
     </div>
   );
@@ -169,14 +173,18 @@ export function WorkbenchFileBody(props: WorkbenchFileBodyProps) {
     );
   }
   return (
-    <CodeMirrorEditor
-      filePath={props.filePath}
-      value={props.content}
-      readOnly={!props.canEdit}
-      highlightLine={props.highlightLine}
-      ariaLabel={t("files.editorAria", { path: props.filePath })}
-      onChange={props.onChange}
-      onSave={props.onSave}
-    />
+    <Suspense
+      fallback={<div className="p-3 text-xs text-muted-foreground">{t("files.loading")}</div>}
+    >
+      <CodeMirrorEditor
+        filePath={props.filePath}
+        value={props.content}
+        readOnly={!props.canEdit}
+        highlightLine={props.highlightLine}
+        ariaLabel={t("files.editorAria", { path: props.filePath })}
+        onChange={props.onChange}
+        onSave={props.onSave}
+      />
+    </Suspense>
   );
 }

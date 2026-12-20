@@ -4,9 +4,8 @@ import type { ApprovalDecision, ApprovalPrompt, NativeModules } from "@solir/nat
 import { createMockClefLink } from "./mockLink";
 import type { WebViewDomHelpers } from "./webviewDomHelpers";
 
-export function createDevNativeModules(dom: WebViewDomHelpers): NativeModules | null {
+export function createDevNativeModules(dom: WebViewDomHelpers): NativeModules {
   const link = createMockClefLink();
-  if (!link) return null;
   const memoryCache = new Map<string, ArrayBuffer>();
   const devSecrets = new Set<string>();
 

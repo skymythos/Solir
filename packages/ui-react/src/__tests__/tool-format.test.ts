@@ -49,3 +49,12 @@ describe("formatToolContent", () => {
     expect(formatted).toEqual({ raw: "line 1\nline 2" });
   });
 });
+
+it("splits tool output at the first blank line and preserves internal line endings", () => {
+  for (const sep of ["\n\n", "\r\n\r\n", "\r\n \t\r\n", "\n \r\n"]) {
+    expect(formatToolContent("args: echo a" + sep + "alpha\r\n\r\nbeta")).toEqual({
+      args: "echo a",
+      output: "alpha\r\n\r\nbeta",
+    });
+  }
+});

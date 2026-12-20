@@ -15,50 +15,19 @@ type CLIOneShotAdapter struct {
 
 	mu      sync.RWMutex
 	closed  bool
-	tools   map[string]bool
 	cancels map[string]context.CancelFunc
 }
 
 func NewCLIOneShotAdapter(driver sandbox.Driver) *CLIOneShotAdapter {
 	return &CLIOneShotAdapter{
-		driver: driver,
-		tools: map[string]bool{
-			"qwen": true,
-			"grok": true,
-		},
+		driver:  driver,
 		cancels: make(map[string]context.CancelFunc),
 	}
 }
 
-func (a *CLIOneShotAdapter) Name() string {
-	return "cli_oneshot"
-}
-
-func (a *CLIOneShotAdapter) RegisterTool(toolID string) {
-	id := normalizeToolID(toolID)
-	if id == "" {
-		return
-	}
-	a.mu.Lock()
-	a.tools[id] = true
-	a.mu.Unlock()
-}
-
 func (a *CLIOneShotAdapter) SupportsTool(toolID string) bool {
 	id := normalizeToolID(toolID)
-	if id == "" {
-		return false
-	}
-	a.mu.RLock()
-	ok := a.tools[id]
-	a.mu.RUnlock()
-	return ok
-}
-
-func (a *CLIOneShotAdapter) Capabilities(_ string) AdapterCapabilities {
-	return AdapterCapabilities{
-		Interrupt: true,
-	}
+	return id == "qwen" || id == "grok"
 }
 
 func (a *CLIOneShotAdapter) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {

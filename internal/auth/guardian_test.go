@@ -475,6 +475,26 @@ func TestGuardianReceiptPersistenceVerificationAndTamperDetection(t *testing.T) 
 	}
 }
 
+func TestGuardianRefusesTamperedReceiptOnReopen(t *testing.T) {
+	home, trust, guardian := openTestGuardian(t)
+	if _, err := guardian.Evaluate(GuardianActionInput{
+		SessionID: "signed-session", ActionKind: "workspace_read", TargetResource: "main.go",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(guardian.receiptsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := strings.Replace(string(raw), "signed-session", "other-session", 1)
+	if err := os.WriteFile(guardian.receiptsPath, []byte(forged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenGuardian(home, trust); err == nil || !strings.Contains(err.Error(), "invalid audit receipt signature") {
+		t.Fatalf("expected the tampered audit record to block loading, got %v", err)
+	}
+}
+
 func TestGuardianHumanOverrideSingleUseAcrossReopen(t *testing.T) {
 	home, trust, guardian := openTestGuardian(t)
 
@@ -573,4 +593,21 @@ func TestGuardianRingBufferCapAndConcurrency(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestDelegatedDispatchRedlines(t *testing.T) {
+	local := GuardianActionInput{Transport: "unix-socket", ActionKind: "execute", DelegatedDispatch: true}
+	if _, decision, _, _ := classifyGuardianAction(local, GuardianPolicy{}); decision != GuardianAllowLowRisk {
+		t.Fatal("explicit local dispatch not honored")
+	}
+	for _, in := range []GuardianActionInput{
+		{ActionKind: "execute", Transport: "unix-socket"},
+		{ActionKind: "execute", Transport: "paired_p2p", DelegatedDispatch: true},
+		{ActionKind: "execute", Transport: "unix-socket", DelegatedDispatch: true, Destructive: true},
+		{ActionKind: "network_egress", Transport: "unix-socket", DelegatedDispatch: true},
+	} {
+		if _, decision, _, _ := classifyGuardianAction(in, GuardianPolicy{}); decision != GuardianEscalateHuman {
+			t.Fatal("invalid delegation")
+		}
+	}
 }

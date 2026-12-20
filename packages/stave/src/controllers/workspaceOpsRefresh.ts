@@ -1,3 +1,4 @@
+import { matchesWorkspace } from "../state/sessionView";
 import {
   ClefOp,
   GitStatusRequestSchema,
@@ -33,13 +34,16 @@ export async function refreshProjectFilesQuiet(
   ctx: ControllerContext,
   projectId: string
 ): Promise<void> {
+  const state = ctx.store.getState();
+  const sessionId = resolveWorkspaceSessionId(state, projectId, undefined);
   try {
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_LIST_FILES,
       reqSchema: ListFilesRequestSchema,
-      reqInit: { projectId, relPath: "" },
+      reqInit: { projectId, sessionId, relPath: "" },
       resSchema: ListFilesResponseSchema,
     });
+    if (ctx.store.getState().sessionViewKey !== state.sessionViewKey) return;
     ctx.store.setState({
       files: res.files.map((f) => ({
         path: f.path,
@@ -54,18 +58,25 @@ export async function refreshProjectFilesQuiet(
   }
 }
 
+export function requestWorkspaceDiff(ctx: ControllerContext, projectId: string, sessionId: string) {
+  return ctx.clef.call({
+    op: ClefOp.PROJECT_DIFF,
+    reqSchema: ProjectDiffRequestSchema,
+    reqInit: { projectId, sessionId },
+    resSchema: ProjectDiffResponseSchema,
+  });
+}
+
 export async function refreshDiffQuiet(
   ctx: ControllerContext,
   projectId: string,
   sessionId: string
 ): Promise<void> {
+  const before = ctx.store.getState();
+  if (!matchesWorkspace(before, projectId, sessionId)) return;
   try {
-    const res = await ctx.clef.call({
-      op: ClefOp.PROJECT_DIFF,
-      reqSchema: ProjectDiffRequestSchema,
-      reqInit: { projectId, sessionId },
-      resSchema: ProjectDiffResponseSchema,
-    });
+    const res = await requestWorkspaceDiff(ctx, projectId, sessionId);
+    if (ctx.store.getState().sessionViewKey !== before.sessionViewKey) return;
     ctx.store.setState({ diffs: res.files.map(mapDiffFile) });
   } catch {
     return;
@@ -77,6 +88,8 @@ export async function refreshGitStatusQuiet(
   projectId: string,
   sessionId: string
 ): Promise<void> {
+  const before = ctx.store.getState();
+  if (!matchesWorkspace(before, projectId, sessionId)) return;
   try {
     const res = await ctx.clef.call({
       op: ClefOp.GIT_STATUS,
@@ -84,6 +97,7 @@ export async function refreshGitStatusQuiet(
       reqInit: { projectId, sessionId },
       resSchema: GitStatusResponseSchema,
     });
+    if (ctx.store.getState().sessionViewKey !== before.sessionViewKey) return;
     ctx.store.setState({ gitStatus: mapGitStatusResponse(res) });
   } catch {
     return;

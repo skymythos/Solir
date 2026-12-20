@@ -1,16 +1,10 @@
 package connector
 
 import (
-	"bufio"
 	"context"
-	"crypto/sha1"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,103 +13,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
-
-func acceptTestWS(w http.ResponseWriter, r *http.Request) (net.Conn, *bufio.ReadWriter, bool) {
-	hijacker, ok := w.(http.Hijacker)
-	if !ok {
-		http.Error(w, "hijack unsupported", http.StatusInternalServerError)
-		return nil, nil, false
-	}
-	conn, rw, err := hijacker.Hijack()
-	if err != nil {
-		return nil, nil, false
-	}
-	key := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))
-	sum := sha1.Sum([]byte(key + wsGUID))
-	accept := base64.StdEncoding.EncodeToString(sum[:])
-	reply := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n"
-	if _, err := io.WriteString(conn, reply); err != nil {
-		_ = conn.Close()
-		return nil, nil, false
-	}
-	return conn, rw, true
-}
-
-func writeTestServerWSFrame(conn net.Conn, payload []byte) error {
-	var hdr [10]byte
-	hdr[0] = 0x81
-	n := len(payload)
-	idx := 2
-	switch {
-	case n < 126:
-		hdr[1] = byte(n)
-	case n <= 65535:
-		hdr[1] = 126
-		binary.BigEndian.PutUint16(hdr[2:4], uint16(n))
-		idx = 4
-	default:
-		return errors.New("frame too large")
-	}
-	frame := make([]byte, idx+n)
-	copy(frame[:idx], hdr[:idx])
-	copy(frame[idx:], payload)
-	_, err := conn.Write(frame)
-	return err
-}
-
-func readTestServerWSFrame(br *bufio.Reader) ([]byte, error) {
-	for {
-		var hdr [2]byte
-		if _, err := io.ReadFull(br, hdr[:]); err != nil {
-			return nil, err
-		}
-		opcode := hdr[0] & 0x0F
-		masked := (hdr[1] & 0x80) != 0
-		length := int(hdr[1] & 0x7F)
-		switch length {
-		case 126:
-			var ext [2]byte
-			if _, err := io.ReadFull(br, ext[:]); err != nil {
-				return nil, err
-			}
-			length = int(binary.BigEndian.Uint16(ext[:]))
-		case 127:
-			var ext [8]byte
-			if _, err := io.ReadFull(br, ext[:]); err != nil {
-				return nil, err
-			}
-			u64 := binary.BigEndian.Uint64(ext[:])
-			if u64 > 1<<20 {
-				return nil, errors.New("frame too large")
-			}
-			length = int(u64)
-		}
-		var mask [4]byte
-		if masked {
-			if _, err := io.ReadFull(br, mask[:]); err != nil {
-				return nil, err
-			}
-		}
-		buf := make([]byte, length)
-		if length > 0 {
-			if _, err := io.ReadFull(br, buf); err != nil {
-				return nil, err
-			}
-		}
-		if masked {
-			for i := range buf {
-				buf[i] ^= mask[i%4]
-			}
-		}
-		if opcode == 0x8 {
-			return nil, io.EOF
-		}
-		if opcode == 0x1 || opcode == 0x2 {
-			return buf, nil
-		}
-	}
-}
 
 func TestPairConnectSandboxHandAndRemoteEvents(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "user")
@@ -146,33 +47,26 @@ func TestPairConnectSandboxHandAndRemoteEvents(t *testing.T) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		conn, rw, ok := acceptTestWS(w, r)
-		if !ok {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Errorf("accept tunnel: %v", err)
 			return
 		}
-		defer func() { _ = conn.Close() }()
-		syncBytes, _ := json.Marshal(Frame{
+		defer func() { _ = conn.CloseNow() }()
+		sendFrame := func(f Frame) {
+			if err := wsjson.Write(r.Context(), conn, f); err != nil && r.Context().Err() == nil {
+				t.Errorf("send tunnel frame: %v", err)
+			}
+		}
+		sendFrame(Frame{
 			Type:     "workspaces_sync",
 			Revision: 1,
 			Dirs:     []DispatchedDirectory{{ID: "dir-1", Path: resolvedWorkDir, Label: "repo"}},
 		})
-		_ = writeTestServerWSFrame(conn, syncBytes)
-
-		var writeMu sync.Mutex
-		sendFrame := func(f Frame) {
-			b, _ := json.Marshal(f)
-			writeMu.Lock()
-			_ = writeTestServerWSFrame(conn, b)
-			writeMu.Unlock()
-		}
 		for {
-			raw, rErr := readTestServerWSFrame(rw.Reader)
-			if rErr != nil {
-				return
-			}
 			var f Frame
-			if json.Unmarshal(raw, &f) != nil {
-				continue
+			if err := wsjson.Read(r.Context(), conn, &f); err != nil {
+				return
 			}
 			switch f.Type {
 			case "rpc_response":
@@ -185,32 +79,23 @@ func TestPairConnectSandboxHandAndRemoteEvents(t *testing.T) {
 						ID:     f.ID,
 						Result: json.RawMessage(`{"workspaceId":"ws-1","displayName":"Alice","status":{"state":"online","revision":1}}`),
 					})
-					reqWrite, _ := json.Marshal(Frame{
+					sendFrame(Frame{
 						Type:   "rpc_request",
 						ID:     "cloud-write",
 						Method: "fs.write",
 						Params: json.RawMessage(`{"directoryId":"dir-1","path":"hello.txt","content":"hand-ok"}`),
 					})
-					writeMu.Lock()
-					_ = writeTestServerWSFrame(conn, reqWrite)
-					writeMu.Unlock()
-					reqEscape, _ := json.Marshal(Frame{
+					sendFrame(Frame{
 						Type:   "rpc_request",
 						ID:     "cloud-escape",
 						Method: "fs.read",
 						Params: json.RawMessage(`{"directoryId":"dir-1","path":"../escape.txt"}`),
 					})
-					writeMu.Lock()
-					_ = writeTestServerWSFrame(conn, reqEscape)
-					writeMu.Unlock()
-					evBytes, _ := json.Marshal(Frame{
+					sendFrame(Frame{
 						Type:           "remote_event",
 						SubscriptionID: "sub-1",
 						Event:          json.RawMessage(`{"conversationId":"conv-1","workspaceId":"ws-1","cursor":7,"type":"turn.running"}`),
 					})
-					writeMu.Lock()
-					_ = writeTestServerWSFrame(conn, evBytes)
-					writeMu.Unlock()
 				case "remote.chat.list":
 					sendFrame(Frame{
 						Type:   "device_rpc_response",

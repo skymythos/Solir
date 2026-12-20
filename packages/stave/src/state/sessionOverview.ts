@@ -17,6 +17,7 @@ export type SessionOverviewInput = Pick<
   StaveState,
   | "activeSessionId"
   | "activeProjectId"
+  | "projects"
   | "sessions"
   | "streamingBySession"
   | "blockDescriptorsBySession"
@@ -44,7 +45,7 @@ function matchPrefixedMcp(toolName: string): string | null {
     return toolName.split(".")[1] || null;
   }
   if (toolName.startsWith("project_")) {
-    return "skybot-coordinator";
+    return "solir-coordinator";
   }
   return null;
 }
@@ -112,7 +113,6 @@ function toThreadSummaryFromSession(
   running: boolean
 ): SessionThreadSummary | null {
   if (s.archived || s.projectId !== projectId) return null;
-  if (!s.parentSessionId && s.worktreeMode !== "worktree") return null;
   return {
     id: s.id,
     title: s.title,
@@ -130,21 +130,19 @@ function toThreadSummaryFromSession(
 }
 
 function resolveOverviewThreads(state: SessionOverviewInput): readonly SessionThreadSummary[] {
-  const sessionId = state.activeSessionId;
-  let cached: readonly SessionThreadSummary[] = [];
-  if (sessionId) {
-    cached = state.threadsBySession[sessionId] ?? [];
-  }
+  const cached = state.threadsBySession[state.activeSessionId] ?? [];
   const projectId = state.activeProjectId;
   if (!projectId) return cached;
 
+  const mainId = state.projects.find((p) => p.id === projectId)?.mainSessionId;
   const byId = new Map<string, SessionThreadSummary>();
   for (const th of cached) {
+    if (th.id === mainId) continue;
     const running = Boolean(state.streamingBySession[th.id]);
     byId.set(th.id, { ...th, status: resolveThreadStatus(running, th.status) });
   }
   for (const s of state.sessions) {
-    if (byId.has(s.id)) continue;
+    if (s.id === mainId || byId.has(s.id)) continue;
     const mapped = toThreadSummaryFromSession(
       s,
       projectId,

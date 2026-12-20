@@ -15,8 +15,11 @@ import {
   type ClefRpcError,
 } from "../clef/errors";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import type { StaveState } from "../state/store";
-import { INITIAL_SELECTED_FILE_OPS_STATE } from "../state/workspaceOpsState";
+import { selectedFile, protectedFile } from "../state/fileDocuments";
+import { updateSessionView } from "../state/sessionView";
+import type { SessionView, FileDocument } from "../state/viewTypes";
+import { closeWorkspaceTabWithOpenerFocus } from "../state/workspaceTabs";
+import { editDocument, finishRequest, patchDocument } from "./workspaceDocuments";
 import { runWithErrorToast, type ControllerContext } from "./types";
 import {
   refreshGitStatusAndDiff,
@@ -26,7 +29,7 @@ import {
 
 export type WorkspaceFileOpsHandlers = Pick<
   ParsedIntentRegistry,
-  "file.save" | "file.createDir" | "file.renamePath" | "file.deletePath"
+  "file.edit" | "file.save" | "file.createDir" | "file.renamePath" | "file.deletePath"
 >;
 
 function isClefRevisionConflict(err: ClefRpcError): boolean {
@@ -44,71 +47,59 @@ function isRevisionConflictError(err: unknown): boolean {
   return false;
 }
 
-function applySavedFileState(
-  ctx: ControllerContext,
-  relPath: string,
-  content: string,
-  revision: string
-): void {
-  ctx.store.setState((s) => {
-    const base: Partial<StaveState> = {
-      selectedFileSaving: false,
-      selectedFileConflict: null,
-      selectedFileError: null,
-    };
-    if (!s.selectedFilePath || s.selectedFilePath === relPath) {
-      return {
-        ...base,
-        selectedFilePath: relPath,
-        selectedFileContent: content,
-        selectedFileRevision: revision || null,
-        selectedFileIsBinary: false,
-        selectedFileRawBytes: null,
-      };
-    }
-    return base;
-  });
+function editableFile(file: FileDocument): boolean {
+  return !file.isBinary && !file.truncated && !file.saving && file.content !== null;
 }
 
-function handleFileSaveError(ctx: ControllerContext, err: unknown): void {
-  const translator = createCodesTranslator(ctx.i18n);
-  if (isRevisionConflictError(err)) {
-    const msg = formatErrorForToast(err, translator, "File changed on disk");
-    ctx.store.setState({ selectedFileSaving: false, selectedFileConflict: msg });
-    ctx.showToast(msg);
-    return;
-  }
-  const msg = formatErrorForToast(err, translator, "Failed to save file");
-  ctx.store.setState({ selectedFileSaving: false, selectedFileError: msg });
-  ctx.showToast(msg);
-}
-
-async function handleFileSave(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"file.save">
-): Promise<void> {
-  ctx.store.setState({
-    selectedFileSaving: true,
-    selectedFileConflict: null,
-    selectedFileError: null,
-  });
+async function handleFileSave(ctx: ControllerContext, intent: ParsedIntentByKind<"file.save">) {
+  const state = ctx.store.getState();
+  const file = selectedFile(state);
+  const { projectId, relPath, content } = intent;
+  if (file.projectId !== projectId || file.path !== relPath || !editableFile(file)) return;
+  const sessionId = resolveWorkspaceSessionId(state, projectId, undefined);
+  const { sessionViewKey, activeWorkspaceTabId: tabId } = state;
+  const id = globalThis.crypto.randomUUID();
+  ctx.store.setState(
+    patchDocument(state, tabId, {
+      ...file,
+      requestId: id,
+      draft: content,
+      saving: true,
+      conflict: null,
+      error: null,
+    })
+  );
   try {
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_WRITE_FILE,
       reqSchema: WriteFileRequestSchema,
       reqInit: {
-        projectId: intent.projectId,
-        relPath: intent.relPath,
-        content: intent.content,
+        projectId,
+        relPath,
+        sessionId,
+        content,
         expectedRevision: intent.expectedRevision ?? "",
       },
       resSchema: WriteFileResponseSchema,
     });
-    applySavedFileState(ctx, intent.relPath, intent.content, res.revision);
-    const sessionId = resolveWorkspaceSessionId(ctx.store.getState(), intent.projectId, undefined);
-    await refreshGitStatusAndDiff(ctx, intent.projectId, sessionId);
+    finishRequest(ctx, sessionViewKey, tabId, {
+      id,
+      apply: (doc) => {
+        let draft = doc.draft;
+        if (draft === content) draft = undefined;
+        return { ...doc, saving: false, content, draft, revision: res.revision || null };
+      },
+    });
+    if (ctx.store.getState().sessionViewKey === sessionViewKey)
+      await refreshGitStatusAndDiff(ctx, projectId, sessionId);
   } catch (err) {
-    handleFileSaveError(ctx, err);
+    const conflict = isRevisionConflictError(err);
+    const msg = formatErrorForToast(err, createCodesTranslator(ctx.i18n), "Failed to save file");
+    finishRequest(ctx, sessionViewKey, tabId, {
+      id,
+      apply: (doc) => ({ ...doc, saving: false, conflict: (conflict && msg) || null }),
+    });
+    if (ctx.store.getState().sessionViewKey === sessionViewKey && !conflict) ctx.showToast(msg);
   }
 }
 
@@ -116,85 +107,116 @@ async function handleFileCreateDir(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"file.createDir">
 ): Promise<void> {
+  const key = ctx.store.getState().sessionViewKey;
   await runWithErrorToast(ctx, "Failed to create directory", async () => {
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_CREATE_DIR,
       reqSchema: ProjectCreateDirRequestSchema,
-      reqInit: { projectId: intent.projectId, relPath: intent.relPath },
+      reqInit: {
+        projectId: intent.projectId,
+        sessionId: resolveWorkspaceSessionId(ctx.store.getState(), intent.projectId, undefined),
+        relPath: intent.relPath,
+      },
       resSchema: ProjectPathMutationResponseSchema,
     });
+    if (ctx.store.getState().sessionViewKey !== key) return;
     await refreshProjectFilesQuiet(ctx, intent.projectId);
     ctx.showToast(`Created folder "${res.relPath || intent.relPath}"`);
   });
 }
 
-function rewritePathOnRename(
-  current: string | null,
-  oldPath: string,
-  newPath: string
-): string | null {
-  if (!current) return null;
-  if (current === oldPath) return newPath;
-  const prefix = `${oldPath}/`;
-  if (current.startsWith(prefix)) {
-    return `${newPath}/${current.slice(prefix.length)}`;
+function matchesPath(path: string | undefined, root: string): boolean {
+  return path === root || Boolean(path?.startsWith(`${root}/`));
+}
+
+function renameDocuments(view: SessionView, oldPath: string, newPath: string) {
+  const documents = new Map(view.documents);
+  const workspaceTabs = view.workspaceTabs.map((tab) => {
+    if (tab.kind !== "files" || !tab.targetId || !matchesPath(tab.targetId, oldPath)) return tab;
+    const path = newPath + tab.targetId.slice(oldPath.length);
+    const doc = documents.get(tab.id);
+    if (doc) documents.set(tab.id, { ...doc, path });
+    return { ...tab, targetId: path, title: path.split("/").at(-1) ?? path };
+  });
+  return { documents, workspaceTabs };
+}
+
+function removeDocuments(view: SessionView, path: string) {
+  const documents = new Map(view.documents);
+  let tabs = view.workspaceTabs;
+  let active = view.activeWorkspaceTabId;
+  for (const tab of view.workspaceTabs) {
+    if (tab.kind !== "files" || !matchesPath(tab.targetId, path)) continue;
+    if (protectedFile(view, tab.id)) continue;
+    const result = closeWorkspaceTabWithOpenerFocus(tabs, active, tab.id);
+    tabs = result.tabs;
+    active = result.activeTabId ?? "";
+    documents.delete(tab.id);
   }
-  return current;
+  let workspaceLayoutMode = view.workspaceLayoutMode;
+  if (!tabs.length) workspaceLayoutMode = "chat";
+  return { documents, workspaceTabs: tabs, activeWorkspaceTabId: active, workspaceLayoutMode };
 }
 
 async function handleFileRenamePath(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"file.renamePath">
 ): Promise<void> {
+  const key = ctx.store.getState().sessionViewKey;
   await runWithErrorToast(ctx, "Failed to rename path", async () => {
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_RENAME_PATH,
       reqSchema: ProjectRenamePathRequestSchema,
       reqInit: {
         projectId: intent.projectId,
+        sessionId: resolveWorkspaceSessionId(ctx.store.getState(), intent.projectId, undefined),
         oldPath: intent.oldPath,
         newPath: intent.newPath,
       },
       resSchema: ProjectPathMutationResponseSchema,
     });
     const nextPath = res.relPath || intent.newPath;
-    ctx.store.setState((s) => ({
-      selectedFilePath: rewritePathOnRename(s.selectedFilePath, intent.oldPath, nextPath),
-    }));
+    updateSessionView(ctx.store, key, (view) => renameDocuments(view, intent.oldPath, nextPath));
+    if (ctx.store.getState().sessionViewKey !== key) return;
     await refreshProjectFilesQuiet(ctx, intent.projectId);
   });
-}
-
-function isPathAffectedByDelete(current: string | null, deletedPath: string): boolean {
-  if (!current) return false;
-  return current === deletedPath || current.startsWith(`${deletedPath}/`);
 }
 
 async function handleFileDeletePath(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"file.deletePath">
 ): Promise<void> {
+  const state = ctx.store.getState();
+  if (
+    state.workspaceTabs.some(
+      (tab) => matchesPath(tab.targetId, intent.relPath) && protectedFile(state, tab.id)
+    )
+  ) {
+    ctx.showToast(ctx.i18n.t("web:files.finishEditing"));
+    return;
+  }
   await runWithErrorToast(ctx, "Failed to delete path", async () => {
     await ctx.clef.call({
       op: ClefOp.PROJECT_DELETE_PATH,
       reqSchema: ProjectDeletePathRequestSchema,
-      reqInit: { projectId: intent.projectId, relPath: intent.relPath },
+      reqInit: {
+        projectId: intent.projectId,
+        sessionId: resolveWorkspaceSessionId(ctx.store.getState(), intent.projectId, undefined),
+        relPath: intent.relPath,
+      },
       resSchema: ProjectPathMutationResponseSchema,
     });
-    if (isPathAffectedByDelete(ctx.store.getState().selectedFilePath, intent.relPath)) {
-      ctx.store.setState({
-        selectedFilePath: null,
-        selectedFileContent: null,
-        ...INITIAL_SELECTED_FILE_OPS_STATE,
-        selectedFileError: null,
-      });
-    }
+    updateSessionView(ctx.store, state.sessionViewKey, (view) =>
+      removeDocuments(view, intent.relPath)
+    );
+    if (ctx.store.getState().sessionViewKey !== state.sessionViewKey) return;
     await refreshProjectFilesQuiet(ctx, intent.projectId);
   });
 }
 
 export function createWorkspaceFileOpsHandlers(ctx: ControllerContext): WorkspaceFileOpsHandlers {
   return {
+    "file.edit": (intent) => editDocument(ctx, intent),
     "file.save": (intent) => handleFileSave(ctx, intent),
     "file.createDir": (intent) => handleFileCreateDir(ctx, intent),
     "file.renamePath": (intent) => handleFileRenamePath(ctx, intent),

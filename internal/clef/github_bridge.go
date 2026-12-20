@@ -205,17 +205,12 @@ func (g *Gateway) handleGitHubPRMerged(limiter *githubMergedSyncLimiter, session
 }
 
 func (g *Gateway) sessionRepoDir(sessionID string) string {
-	g.stateMu.RLock()
-	sess := g.sessionsMeta[sessionID]
-	projectID := ""
-	if sess != nil {
-		projectID = sess.GetProjectId()
-	}
-	g.stateMu.RUnlock()
-	if strings.TrimSpace(projectID) == "" {
+	session := g.sessionSnapshot(sessionID)
+	dir, err := g.resolveWritableSessionDir(session.GetProjectId(), sessionID)
+	if err != nil {
 		return ""
 	}
-	return g.ProjectDir(projectID)
+	return dir
 }
 
 func (g *Gateway) runGitSyncCommand(ctx context.Context, sessionID, repoDir string, argv ...string) (sandbox.ConnectorExecResult, error) {

@@ -1,35 +1,15 @@
+import type { DesktopDelightBridge } from "@solir/native-spec";
 import { useState } from "react";
 import { Camera, Paperclip, X } from "lucide-react";
 import type { AppshotCaptureItem, AppshotModeName } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { extractBase64Payload, registerAttachmentPreview } from "./composerPaste";
+import { useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
+import { extractBase64Payload, previewMediaType } from "./composerPaste";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Separator } from "./ui/primitives";
-
-interface DesktopAppshotPayload {
-  readonly ok?: boolean;
-  readonly mode?: AppshotModeName;
-  readonly windowTitle?: string;
-  readonly appName?: string;
-  readonly screenshotDataUrl?: string | null;
-  readonly axTreeSummary?: string | null;
-  readonly axTreeText?: string | null;
-}
-
-interface DesktopDelightAppshotApi {
-  readonly captureAppshot?: (
-    mode: AppshotModeName,
-    targetTitle?: string
-  ) => Promise<DesktopAppshotPayload>;
-}
-
-interface GlobalAppshotHost {
-  readonly solirDesktopBridge?: { readonly desktopDelight?: DesktopDelightAppshotApi };
-}
 
 const APPSHOT_MODES: ReadonlyArray<{
   readonly mode: AppshotModeName;
@@ -39,14 +19,6 @@ const APPSHOT_MODES: ReadonlyArray<{
   { mode: "screenshot", labelKey: "appshot.modeScreenshot" },
   { mode: "ax_tree", labelKey: "appshot.modeAxTree" },
 ];
-
-function resolveCaptureAppshotFn(): DesktopDelightAppshotApi["captureAppshot"] {
-  const host = globalThis as GlobalAppshotHost;
-  if (typeof host.solirDesktopBridge?.desktopDelight?.captureAppshot === "function") {
-    return host.solirDesktopBridge.desktopDelight.captureAppshot;
-  }
-  return undefined;
-}
 
 function resolveFallbackWindowTitle(): string {
   if (typeof document !== "undefined" && document.title.trim()) {
@@ -75,18 +47,17 @@ function modeButtonClass(active: boolean): string {
 }
 
 async function runDesktopAppshotCapture(
-  captureFn: NonNullable<DesktopDelightAppshotApi["captureAppshot"]>,
+  captureFn: DesktopDelightBridge["captureAppshot"],
   mode: AppshotModeName,
   dispatch: IntentDispatcher["dispatch"]
 ): Promise<void> {
   const result = await captureFn(mode);
-  if (result.ok === false) return;
-  const axTreeText = resolveOptionalText(result.axTreeText ?? result.axTreeSummary);
+  if (!result.ok) return;
+  const axTreeText = resolveOptionalText(result.axTreeSummary);
   await dispatch({
     kind: "appshot.recordCapture",
     windowTitle: resolveOptionalText(result.windowTitle) ?? resolveFallbackWindowTitle(),
-    appName: resolveOptionalText(result.appName) ?? "Solir",
-    mode: result.mode ?? mode,
+    mode: result.mode,
     screenshotDataUrl: resolveOptionalText(result.screenshotDataUrl),
     axTreeText,
   });
@@ -113,8 +84,12 @@ function AppshotPreview({
       const contentBase64 = extractBase64Payload(capture.screenshotDataUrl);
       if (contentBase64) {
         const filename = `${capture.id}.png`;
-        registerAttachmentPreview(filename, capture.screenshotDataUrl);
-        void dispatch({ kind: "composer.uploadAttachment", filename, contentBase64 });
+        void dispatch({
+          kind: "composer.uploadAttachment",
+          filename,
+          contentBase64,
+          mediaType: previewMediaType(capture.screenshotDataUrl),
+        });
       }
     }
     void dispatch({ kind: "appshot.attachToComposer" });
@@ -162,22 +137,13 @@ export function ComposerAppshotPopover() {
   const latestAppshot = useSlice((s) => s.latestAppshot);
   const [capturing, setCapturing] = useState(false);
 
+  const { captureAppshot } = useStaveGraph().desktop;
+  if (!captureAppshot) return null;
   const handleCapture = async () => {
     if (capturing) return;
-    const captureFn = resolveCaptureAppshotFn();
-    if (!captureFn) {
-      void dispatch({
-        kind: "appshot.recordCapture",
-        windowTitle: resolveFallbackWindowTitle(),
-        appName: "Solir",
-        mode: appshotMode,
-        axTreeText: "AXWindow: Solir",
-      });
-      return;
-    }
     setCapturing(true);
     try {
-      await runDesktopAppshotCapture(captureFn, appshotMode, dispatch);
+      await runDesktopAppshotCapture(captureAppshot, appshotMode, dispatch);
     } finally {
       setCapturing(false);
     }

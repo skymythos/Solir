@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"maps"
 	"net/http"
 	"sort"
@@ -87,17 +87,7 @@ func doModelsGet(ctx context.Context, client *http.Client, urlStr, apiKey string
 			req.Header.Set("Authorization", "Bearer "+key)
 		}
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return resp.StatusCode, nil, fmt.Errorf("read /v1/models body: %w", err)
-	}
-	return resp.StatusCode, body, nil
+	return httpbody.Do(client, req, 4<<20)
 }
 
 func parseModelsResponse(items []rawModelItem, requestedKind string) (string, []MaasModel) {

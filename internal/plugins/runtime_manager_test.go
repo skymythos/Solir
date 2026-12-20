@@ -13,7 +13,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 )
 
 type fakePluginRuntime struct {
@@ -93,7 +93,7 @@ func (f *fakePluginRuntime) Tools() []PluginToolSpec {
 		{
 			PluginID: f.id,
 			RiskTier: ToolRiskRead,
-			Def: piruntime.ToolDef{
+			Def: mcp.ToolDef{
 				Name:        "fake_ping",
 				Label:       "Fake Ping",
 				Description: "Returns ping payload",
@@ -103,8 +103,8 @@ func (f *fakePluginRuntime) Tools() []PluginToolSpec {
 	}
 }
 
-func (f *fakePluginRuntime) InvokeTool(_ context.Context, call PluginToolCall) (piruntime.ToolResult, error) {
-	return piruntime.TextToolResult("pong:"+string(call.Input), nil), nil
+func (f *fakePluginRuntime) InvokeTool(_ context.Context, call PluginToolCall) (mcp.ToolResult, error) {
+	return mcp.TextToolResult("pong:"+string(call.Input), nil), nil
 }
 
 func (f *fakePluginRuntime) HandleAction(_ context.Context, panelID, action, payloadJSON string) (*clefpb.PluginActionResponse, error) {

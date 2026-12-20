@@ -8,15 +8,20 @@ import {
 } from "@solir/protocol";
 import { mapDiffFile } from "../clef/catalogMappers";
 import { mapRevertSessionResponse } from "../clef/mappers";
+import { updateSessionView } from "../state/sessionView";
+import type { SessionView } from "../state/viewTypes";
 import type { ParsedIntentByKind } from "../intents";
 import { evictSessionBlocksPatch, type StaveState } from "../state/store";
 import { loadSessionBlocks } from "./sessionBlockLoader";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-function buildRestoredPromptPatch(state: StaveState, restoredPrompt: string): Partial<StaveState> {
+function buildRestoredPromptPatch(
+  state: SessionView,
+  restoredPrompt: string
+): Partial<SessionView> {
   if (!restoredPrompt.trim()) return {};
   return {
-    composerDraftSeed: restoredPrompt,
+    composerDraft: restoredPrompt,
     composerDraftNonce: state.composerDraftNonce + 1,
   };
 }
@@ -42,12 +47,18 @@ async function refreshDiffAfterRevert(
   projectId: string,
   sessionId: string
 ): Promise<void> {
+  const key = ctx.store.getState().sessionViewKey;
   const res = await ctx.clef.call({
     op: ClefOp.PROJECT_DIFF,
     reqSchema: ProjectDiffRequestSchema,
     reqInit: { projectId, sessionId },
     resSchema: ProjectDiffResponseSchema,
   });
+  if (
+    ctx.store.getState().sessionViewKey !== key ||
+    ctx.store.getState().activeSessionId !== sessionId
+  )
+    return;
   ctx.store.setState({ diffs: res.files.map(mapDiffFile) });
 }
 
@@ -55,6 +66,7 @@ export async function revertSession(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.revert">
 ): Promise<void> {
+  const initial = ctx.store.getState();
   ctx.store.setState({ sessionReverting: true });
   try {
     await runWithErrorToast(ctx, "Failed to revert session", async () => {
@@ -75,8 +87,13 @@ export async function revertSession(
       const targetSessionId = result.sessionId || intent.sessionId;
       ctx.store.setState((s) => ({
         ...evictSessionBlocksPatch(s, targetSessionId, result.revertedSeq),
-        ...buildRestoredPromptPatch(s, result.restoredPrompt),
       }));
+      if (targetSessionId === initial.activeSessionId) {
+        updateSessionView(ctx.store, initial.sessionViewKey, (view) => {
+          if (view.composerDraftNonce !== initial.composerDraftNonce) return;
+          return buildRestoredPromptPatch(view, result.restoredPrompt);
+        });
+      }
       await loadSessionBlocks(ctx, targetSessionId, true);
       if (result.gitReverted) {
         const projectId = resolveRevertProjectId(ctx.store.getState(), targetSessionId);

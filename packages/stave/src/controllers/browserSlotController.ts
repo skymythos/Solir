@@ -1,22 +1,21 @@
+import type { BrowserSlotBridge } from "@solir/native-spec";
 import type { ParsedIntentRegistry } from "../intents";
-import type { BrowserSlotTab, StaveState } from "../state/store";
+import type { StaveState } from "../state/store";
+import { bindResourceTab, removeResourceTab, isBoundResource } from "../state/resourceTabs";
+import { detachedTabId } from "../state/workspaceTabs";
+import { applyBrowserEvent } from "./browserSlotEvents";
 import {
-  applyAnnotationPickedEvent,
   buildBrowserExtraHandlers,
+  setPicking,
   type BrowserExtraHandlers,
   type SendBatchChatPromptFn,
 } from "./browserAnnotationHandlers";
 import {
   parseBrowserBridgeEvent,
   parseBrowserBridgeResponse,
-  resolveWindowElectronBrowserBridge,
-  toElectronBrowserMode,
-  type BrowserSlotBridge,
-  type ParsedBrowserEvent,
+  toHostBrowserMode,
 } from "./browserSlotParsers";
 import type { ControllerContext } from "./types";
-
-export type { BrowserSlotBridge };
 
 type BrowserCoreHandlers = Pick<
   ParsedIntentRegistry,
@@ -34,120 +33,67 @@ type BrowserCoreHandlers = Pick<
 
 type BrowserHandlers = BrowserCoreHandlers & BrowserExtraHandlers;
 
-const NOOP = () => {};
-
 function hasOverlayModalOpen(state: StaveState): boolean {
   return (
+    (state.browserAnnotationMode &&
+      state.browserAnnotations.some(
+        (item) => item.editing && item.tabId === state.activeBrowserTabId
+      ) &&
+      isBrowserSlotDisplayed(state)) ||
     state.spotlightOpen ||
     state.newProjectDialogOpen ||
-    state.settingsDialogOpen ||
     state.browserCookieDialogOpen ||
     state.activeApprovalModalId !== null ||
     state.mobileDrawerOpen
   );
 }
 
-function isBrowserSlotDisplayed(state: StaveState): boolean {
-  if (state.activeTab !== "chat") return false;
-  if (state.workspaceLayoutMode === "full") {
-    const activeTab = state.workspaceTabs.find((tab) => tab.id === state.activeWorkspaceTabId);
-    return activeTab?.kind === "browser";
-  }
-  return state.workbenchOpen && state.workbenchTab === "browser";
+function isBrowserSlotDisplayed(state: StaveState) {
+  if (state.activeTab !== "chat" || !state.workbenchOpen || state.workbenchTab !== "browser")
+    return false;
+  return !state.detachedTabIds.includes(
+    detachedTabId(state.activeSessionId, state.activeWorkspaceTabId)
+  );
 }
 
-function updateTabById(
-  tabs: readonly BrowserSlotTab[],
-  tabId: string,
-  patch: (tab: BrowserSlotTab) => BrowserSlotTab
-): readonly BrowserSlotTab[] {
-  return tabs.map((tab) => {
-    if (tab.tabId !== tabId) return tab;
-    return patch(tab);
-  });
-}
-
-function applyBrowserEvent(
-  ctx: ControllerContext,
-  getBridge: () => BrowserSlotBridge | null,
-  ev: ParsedBrowserEvent
-): void {
-  if (ev.type === "annotationPicked") {
-    applyAnnotationPickedEvent(ctx, getBridge, ev);
-    return;
-  }
-  const patchTab = (patch: (tab: BrowserSlotTab) => BrowserSlotTab) => {
-    ctx.store.setState((s) => ({ browserTabs: updateTabById(s.browserTabs, ev.tabId, patch) }));
-  };
-  if (ev.type === "navigation") {
-    patchTab((tab) => ({
-      ...tab,
-      url: ev.url,
-      canGoBack: ev.canGoBack,
-      canGoForward: ev.canGoForward,
-      isLoading: ev.isLoading,
-      blockedReason: undefined,
-    }));
-    return;
-  }
-  if (ev.type === "title") {
-    patchTab((tab) => ({ ...tab, title: ev.title }));
-    return;
-  }
-  if (ev.type === "suspended") {
-    patchTab((tab) => ({ ...tab, url: ev.lastUrl || tab.url, suspended: true }));
-    return;
-  }
-  if (ev.type === "restored") {
-    patchTab((tab) => ({ ...tab, url: ev.url || tab.url, suspended: false }));
-    return;
-  }
-  if (ev.type === "snapshot") {
-    patchTab((tab) => ({ ...tab, snapshotDataUrl: ev.dataUrl }));
-    return;
-  }
-  if (ev.type === "agentState") {
-    ctx.store.setState((s) => {
-      const nextTabs = updateTabById(s.browserTabs, ev.tabId, (tab) => ({
-        ...tab,
-        agentActive: ev.active,
-      }));
-      return { browserTabs: nextTabs, browserAgentActive: nextTabs.some((t) => t.agentActive) };
-    });
-    return;
-  }
-  patchTab((tab) => ({ ...tab, blockedReason: ev.reason }));
-  ctx.showToast(ev.reason);
-}
-
-function syncBrowserResponse(ctx: ControllerContext, raw: unknown): void {
+function syncBrowserResponse(ctx: ControllerContext, raw: unknown) {
   const parsed = parseBrowserBridgeResponse(raw, ctx.store.getState().browserTabs);
-  if (!parsed.ok && parsed.error) {
-    ctx.showToast(parsed.error);
-    return;
+  if (!parsed.ok) {
+    if (parsed.error) ctx.showToast(parsed.error);
+    return false;
   }
-  const nextTabs = parsed.tabs;
-  if (!nextTabs) return;
-  ctx.store.setState((s) => {
-    let nextActiveTabId = s.activeBrowserTabId;
-    if (parsed.activeTabId !== undefined) nextActiveTabId = parsed.activeTabId;
-    return {
-      browserTabs: nextTabs,
-      activeBrowserTabId: nextActiveTabId,
-      browserAgentActive: nextTabs.some((t) => t.agentActive),
-    };
-  });
+  const tabs = parsed.tabs;
+  if (tabs)
+    ctx.store.setState({ browserTabs: tabs, browserAgentActive: tabs.some((t) => t.agentActive) });
+  return true;
+}
+
+async function invokeBrowser(ctx: ControllerContext, request: Record<string, unknown>) {
+  const bridge = ctx.native.desktop.browser;
+  if (!bridge) return;
+  const origin = ctx.store.getState();
+  const id = request.tabId;
+  const raw = await bridge.invoke(request).catch(() => null);
+  if (!raw || !syncBrowserResponse(ctx, raw) || typeof id !== "string") return;
+  if (request.op === "closeTab")
+    return removeResourceTab(ctx.store, origin.sessionViewKey, "browser", id);
+  if (request.op === "openTab" || request.op === "activateTab") {
+    bindResourceTab(ctx.store, origin, "browser", id);
+    const state = ctx.store.getState();
+    if (state.activeBrowserTabId !== id && state.activeBrowserTabId) {
+      await bridge.invoke({ op: "activateTab", tabId: state.activeBrowserTabId }).catch(() => null);
+    }
+  }
+}
+
+function nextTabId() {
+  return `btab-${globalThis.crypto.randomUUID()}`;
 }
 
 function buildBrowserHandlers(
   ctx: ControllerContext,
   invokeBridge: (request: Record<string, unknown>) => Promise<void>
 ): BrowserCoreHandlers {
-  let tabSeq = 0;
-  const nextTabId = (): string => {
-    tabSeq += 1;
-    return `btab-${tabSeq}`;
-  };
   const resolveTab = (explicit?: string): string | null =>
     explicit ?? ctx.store.getState().activeBrowserTabId;
   const runSimpleTabOp = (op: "goBack" | "goForward" | "reload", explicit?: string) => {
@@ -162,7 +108,7 @@ function buildBrowserHandlers(
         op: "openTab",
         tabId: intent.tabId ?? nextTabId(),
         url: intent.url,
-        mode: toElectronBrowserMode(intent.mode),
+        mode: toHostBrowserMode(intent.mode),
         bounds: intent.bounds,
         allowedHosts: intent.allowedHosts,
       }),
@@ -176,7 +122,8 @@ function buildBrowserHandlers(
           op: "openTab",
           tabId: nextTabId(),
           url: intent.url,
-          mode: "user",
+          actor: intent.actor,
+          mode: { agent: "preview", user: "user" }[intent.actor ?? "user"],
           allowedHosts: intent.allowedHosts,
         });
       }
@@ -193,7 +140,10 @@ function buildBrowserHandlers(
     "browser.reload": (intent) => runSimpleTabOp("reload", intent.tabId),
     "browser.setBounds": (intent) => invokeBridge({ op: "setBounds", bounds: intent.bounds }),
     "browser.setModalVisible": (intent) =>
-      invokeBridge({ op: "setModalVisible", visible: intent.visible }),
+      invokeBridge({
+        op: "setModalVisible",
+        visible: intent.visible || hasOverlayModalOpen(ctx.store.getState()),
+      }),
     "browser.setAgentActive": (intent) => {
       const tabId = resolveTab(intent.tabId);
       if (!tabId) return;
@@ -207,70 +157,87 @@ function buildBrowserHandlers(
   };
 }
 
-function attachBrowserOverlayWatcher(
-  ctx: ControllerContext,
-  getBridge: () => BrowserSlotBridge | null
-): () => void {
-  let lastModalVisible = hasOverlayModalOpen(ctx.store.getState());
-  let lastSlotVisible = isBrowserSlotDisplayed(ctx.store.getState());
+async function restoreBrowser(ctx: ControllerContext, bridge: BrowserSlotBridge, id: string) {
+  const list = await bridge.invoke({ op: "listTabs" }).catch(() => null);
+  const state = ctx.store.getState();
+  if (!list || state.activeBrowserTabId !== id || !isBrowserSlotDisplayed(state)) return;
+  const parsed = parseBrowserBridgeResponse(list, state.browserTabs);
+  if (!parsed.tabs) return;
+  if (!parsed.tabs.some((tab) => tab.tabId === id)) {
+    ctx.store.setState({ browserTabs: state.browserTabs.filter((tab) => tab.tabId !== id) });
+    return;
+  }
+  if (parsed.activeTabId === id) {
+    syncBrowserResponse(ctx, list);
+    return;
+  }
+  const raw = await bridge.invoke({ op: "activateTab", tabId: id }).catch(() => null);
+  if (raw && ctx.store.getState().activeBrowserTabId === id) syncBrowserResponse(ctx, raw);
+}
 
-  return ctx.store.subscribe((state) => {
-    const bridge = getBridge();
+function newlyOpenedBrowser(prev: StaveState, state: StaveState, id: string) {
+  if (!isBoundResource(state, "browser", id)) return true;
+  if (prev.sessionViewKey !== state.sessionViewKey || prev.detachedTabIds !== state.detachedTabIds)
+    return false;
+  return (
+    !prev.workspaceTabs.some((tab) => tab.kind === "browser" && tab.targetId === id) &&
+    state.browserTabs.some((tab) => tab.tabId === id)
+  );
+}
+
+function syncPicker(ctx: ControllerContext, state: StaveState, prev: StaveState) {
+  const tabId = state.activeBrowserTabId;
+  if (tabId === prev.activeBrowserTabId && state.sessionViewKey === prev.sessionViewKey) return;
+  if (prev.browserAnnotationMode && prev.activeBrowserTabId) {
+    void ctx.native.desktop.browser
+      ?.invoke({ op: "setAnnotationMode", tabId: prev.activeBrowserTabId, enabled: false })
+      .catch(() => null);
+  }
+  if (tabId && state.browserAnnotationMode) void setPicking(ctx, tabId, true);
+}
+
+function attachBrowserOverlayWatcher(ctx: ControllerContext) {
+  return ctx.store.subscribe((state, prev) => {
+    const bridge = ctx.native.desktop.browser;
     if (!bridge) return;
+    syncPicker(ctx, state, prev);
     const modalVisible = hasOverlayModalOpen(state);
-    if (modalVisible !== lastModalVisible) {
-      lastModalVisible = modalVisible;
+    if (modalVisible !== hasOverlayModalOpen(prev))
       void bridge.invoke({ op: "setModalVisible", visible: modalVisible }).catch(() => null);
+    const visible = isBrowserSlotDisplayed(state);
+    const wasVisible = isBrowserSlotDisplayed(prev);
+    const id = state.activeBrowserTabId;
+    if (visible === wasVisible && id === prev.activeBrowserTabId) return;
+    if (wasVisible && !visible) {
+      void bridge
+        .invoke({ op: "setBounds", bounds: { x: 0, y: 0, width: 0, height: 0 } })
+        .catch(() => null);
     }
-    const slotVisible = isBrowserSlotDisplayed(state);
-    if (slotVisible !== lastSlotVisible) {
-      lastSlotVisible = slotVisible;
-      if (!slotVisible) {
-        void bridge
-          .invoke({ op: "setBounds", bounds: { x: 0, y: 0, width: 0, height: 0 } })
-          .catch(() => null);
-      }
-    }
+    if (!visible || !id || newlyOpenedBrowser(prev, state, id)) return;
+    void restoreBrowser(ctx, bridge, id);
   });
 }
 
 export function createBrowserSlotController(
   ctx: ControllerContext,
-  explicitBridge?: BrowserSlotBridge | null,
   sendChatPrompt?: SendBatchChatPromptFn
 ): { readonly handlers: BrowserHandlers; readonly dispose: () => void } {
-  const getBridge = (): BrowserSlotBridge | null => {
-    if (explicitBridge !== undefined) return explicitBridge;
-    return resolveWindowElectronBrowserBridge();
-  };
-
-  const initialBridge = getBridge();
-  if (initialBridge) ctx.store.setState({ browserAvailable: true });
-
-  let unsubEvents = NOOP;
-  if (initialBridge && typeof initialBridge.onEvent === "function") {
-    unsubEvents = initialBridge.onEvent((raw) => {
-      const parsed = parseBrowserBridgeEvent(raw);
-      if (parsed) applyBrowserEvent(ctx, getBridge, parsed);
-    });
-  }
-
-  const unsubStore = attachBrowserOverlayWatcher(ctx, getBridge);
-  const invokeBridge = async (request: Record<string, unknown>): Promise<void> => {
-    const bridge = getBridge();
-    if (!bridge) return;
-    if (!ctx.store.getState().browserAvailable) ctx.store.setState({ browserAvailable: true });
-    const raw = await bridge.invoke(request).catch(() => null);
-    if (raw) syncBrowserResponse(ctx, raw);
-  };
+  const bridge = ctx.native.desktop.browser;
+  if (bridge) ctx.store.setState({ browserAvailable: true });
+  const unsubEvents = bridge?.onEvent((raw) => {
+    const parsed = parseBrowserBridgeEvent(raw);
+    if (parsed) applyBrowserEvent(ctx, parsed);
+  });
+  const unsubStore = attachBrowserOverlayWatcher(ctx);
+  const invokeBridge = (request: Record<string, unknown>) => invokeBrowser(ctx, request);
 
   return {
     handlers: {
       ...buildBrowserHandlers(ctx, invokeBridge),
-      ...buildBrowserExtraHandlers(ctx, getBridge, sendChatPrompt),
+      ...buildBrowserExtraHandlers(ctx, sendChatPrompt),
     },
     dispose: () => {
-      unsubEvents();
+      unsubEvents?.();
       unsubStore();
     },
   };

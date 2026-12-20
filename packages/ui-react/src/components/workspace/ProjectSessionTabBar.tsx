@@ -3,13 +3,7 @@ import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import {
-  dismissThreadInProjectTabs,
-  openThreadInProjectTabs,
-  partitionProjectSessionsForUi,
-  setProjectTasksOverviewOpen,
-  useProjectViewSnapshot,
-} from "./projectViewMode";
+import { partitionProjectSessionsForUi } from "./projectSessions";
 import { formatThreadRuntimeBadge } from "./threadOverviewModel";
 
 function projectTabToneClass(isActive: boolean): string {
@@ -135,17 +129,16 @@ export function ProjectSessionTabBar({ project }: { project: WorkspaceProject })
   const sessions = useSlice((s) => s.sessions);
   const activeSessionId = useSlice((s) => s.activeSessionId);
   const streamingBySession = useSlice((s) => s.streamingBySession);
-  const { tasksOverviewOpen, closedThreadTabs } = useProjectViewSnapshot();
+  const tasksOverviewOpen = useSlice((s) => s.projectOverview !== null);
+  const closedThreadTabs = useSlice((s) => s.closedThreadTabs);
 
   const { mainSession, threads } = partitionProjectSessionsForUi(project, sessions);
   const closedSet = new Set(closedThreadTabs);
   const visibleThreads = threads.filter((th) => !closedSet.has(th.id));
-  const isMainSelected =
-    !tasksOverviewOpen && (!activeSessionId || activeSessionId === mainSession?.id);
+  const isMainSelected = !tasksOverviewOpen && activeSessionId === mainSession?.id;
   const isMainRunning = Boolean(mainSession && streamingBySession[mainSession.id]);
 
   const handleSelectMain = () => {
-    setProjectTasksOverviewOpen(false);
     if (mainSession) {
       void dispatch({ kind: "session.select", sessionId: mainSession.id });
       return;
@@ -154,20 +147,17 @@ export function ProjectSessionTabBar({ project }: { project: WorkspaceProject })
   };
 
   const handleNewThread = () => {
-    setProjectTasksOverviewOpen(false);
     void dispatch({
       kind: "session.create",
       projectId: project.id,
-      parentSessionId: mainSession?.id,
-      useWorktree: false,
-      title: `Thread #${threads.length + 1}`,
+      title: t("thread.newThread"),
     });
   };
 
   return (
     <div
       data-testid="solir-project-tab-bar"
-      className="solir-project-tab-bar solir-thin-scroll flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border/65 bg-card/35"
+      className="solir-thin-scroll flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/65 bg-card/35 px-4"
     >
       <ProjectFixedTabs
         isMainSelected={isMainSelected}
@@ -175,9 +165,16 @@ export function ProjectSessionTabBar({ project }: { project: WorkspaceProject })
         tasksOverviewOpen={tasksOverviewOpen}
         threadCount={threads.length}
         onSelectMain={handleSelectMain}
-        onOpenOverview={() => setProjectTasksOverviewOpen(true)}
+        onOpenOverview={() =>
+          void dispatch({ kind: "nav.openProjectOverview", section: "threads" })
+        }
       />
 
+      {!tasksOverviewOpen && !activeSessionId && (
+        <span className="shrink-0 rounded-md bg-foreground/[0.06] px-2 py-1 text-xs">
+          {t("thread.newThread")}
+        </span>
+      )}
       {visibleThreads.map((th) => (
         <ProjectThreadTabPill
           key={th.id}
@@ -185,11 +182,10 @@ export function ProjectSessionTabBar({ project }: { project: WorkspaceProject })
           isActive={!tasksOverviewOpen && th.id === activeSessionId}
           isRunning={Boolean(streamingBySession[th.id])}
           onSelect={() => {
-            openThreadInProjectTabs(th.id);
             void dispatch({ kind: "session.select", sessionId: th.id });
           }}
           onClose={() => {
-            dismissThreadInProjectTabs(th.id);
+            void dispatch({ kind: "ui.dismissThreadTab", sessionId: th.id });
             if (th.id === activeSessionId) {
               handleSelectMain();
             }

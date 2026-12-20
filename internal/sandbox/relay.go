@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -107,38 +108,44 @@ type ToolRelay struct {
 	scrubBytes           func([]byte) []byte
 	now                  func() time.Time
 
-	listener net.Listener
-	server   *http.Server
-	port     int
-	sem      chan struct{}
-	wg       sync.WaitGroup
+	closed bool
+	server *http.Server
+	port   int
+	sem    chan struct{}
+	wg     sync.WaitGroup
 
 	mu     sync.RWMutex
 	grants map[string]relayGrant
 }
 
-func StartToolRelay(cfg RelayConfig) (*ToolRelay, error) {
+func (r *ToolRelay) listenLocked() error {
+	if r.closed {
+		return errors.New("tool relay is closed")
+	}
+	if r.port != 0 {
+		return nil
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("listen tool relay: %w", err)
+		return fmt.Errorf("listen tool relay: %w", err)
 	}
 	tcpAddr, ok := ln.Addr().(*net.TCPAddr)
 	if !ok {
 		if closeErr := ln.Close(); closeErr != nil {
 			slog.Debug("close non-tcp relay listener", "err", closeErr)
 		}
-		return nil, errors.New("tool relay listener did not bind TCP address")
+		return errors.New("tool relay listener did not bind TCP address")
 	}
-	r := newToolRelay(cfg, ln, tcpAddr.Port)
+	r.port = tcpAddr.Port
 	r.wg.Go(func() {
 		if serveErr := r.server.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			slog.Debug("tool relay serve ended", "err", serveErr)
 		}
 	})
-	return r, nil
+	return nil
 }
 
-func newToolRelay(cfg RelayConfig, ln net.Listener, port int) *ToolRelay {
+func NewToolRelay(cfg RelayConfig) *ToolRelay {
 	maxConns := cfg.MaxConcurrentConns
 	if maxConns <= 0 {
 		maxConns = RelayMaxConcurrentConns
@@ -166,8 +173,6 @@ func newToolRelay(cfg RelayConfig, ln net.Listener, port int) *ToolRelay {
 		transport:            transport,
 		scrubBytes:           cfg.ScrubBytes,
 		now:                  time.Now,
-		listener:             ln,
-		port:                 port,
 		sem:                  make(chan struct{}, maxConns),
 		grants:               make(map[string]relayGrant),
 	}
@@ -179,7 +184,16 @@ func newToolRelay(cfg RelayConfig, ln net.Listener, port int) *ToolRelay {
 }
 
 func (r *ToolRelay) URL() string {
-	return fmt.Sprintf("http://127.0.0.1:%d", r.port)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed || r.port == 0 {
+		return ""
+	}
+	return relayURL(r.port)
+}
+
+func relayURL(port int) string {
+	return fmt.Sprintf("http://127.0.0.1:%d", port)
 }
 
 func (r *ToolRelay) Endpoint() string {
@@ -224,13 +238,18 @@ func (r *ToolRelay) IssueGrant(spec RelayGrantSpec) (RelayLease, error) {
 		expiresAt:         expiresAt,
 	}
 	r.mu.Lock()
+	if err := r.listenLocked(); err != nil {
+		r.mu.Unlock()
+		return RelayLease{}, err
+	}
 	r.grants[grantID] = grant
+	port := r.port
 	r.mu.Unlock()
 	return RelayLease{
 		GrantID:     grantID,
 		LeaseHeader: RelayLeaseHeader,
 		LeaseSecret: leaseSecret,
-		RelayURL:    r.URL(),
+		RelayURL:    relayURL(port),
 		ExpiresAt:   expiresAt,
 	}, nil
 }
@@ -290,6 +309,10 @@ func (r *ToolRelay) ActiveLeaseSecrets() []string {
 }
 
 func (r *ToolRelay) Close() error {
+	r.mu.Lock()
+	r.closed = true
+	clear(r.grants)
+	r.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := r.server.Shutdown(ctx)
@@ -369,7 +392,8 @@ func (r *ToolRelay) readRequestBody(w http.ResponseWriter, req *http.Request) ([
 	if err == nil {
 		return bodyBytes, 0, ""
 	}
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
 		return nil, http.StatusRequestEntityTooLarge, "request body exceeds relay limit"
 	}
 	return nil, http.StatusBadRequest, "failed to read request body"
@@ -514,12 +538,7 @@ func joinRawQuery(baseQuery, reqQuery string) string {
 }
 
 func hasParentPathSegment(p string) bool {
-	for seg := range strings.SplitSeq(p, "/") {
-		if seg == ".." {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(p, "/"), "..")
 }
 
 func copySanitizedRequestHeaders(dst, src http.Header, secretHeaderName string) {

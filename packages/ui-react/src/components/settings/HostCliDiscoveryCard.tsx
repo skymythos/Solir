@@ -1,3 +1,6 @@
+import { ToolImportAction } from "./ToolImportAction";
+import { ManualToolPath } from "./ManualToolPath";
+import { runtimeIds } from "../ThreadControls";
 import { useState } from "react";
 import { RefreshCw, Terminal, UserPlus } from "lucide-react";
 import type { ToolEntrySummary } from "@solir/protocol";
@@ -10,7 +13,6 @@ import {
   IMPORTABLE_AUTH_TOOLS,
   RuntimeSourceSwitcher,
   SandboxOtherAccountBox,
-  ToolImportAction,
   ToolInstallAction,
   ToolUpdateControls,
   collectSwitchableCandidates,
@@ -106,7 +108,7 @@ function ToolStatusRow({
 }) {
   const { t } = useI18n();
   const [showOtherAccount, setShowOtherAccount] = useState(false);
-  const originBadge = resolveActiveOriginBadge(tool);
+  const originBadge = resolveActiveOriginBadge(tool, t);
   const switchable = collectSwitchableCandidates(tool);
 
   return (
@@ -231,20 +233,20 @@ export function HostCliDiscoveryCard() {
               {t("settings.hostCliScanButton")}
             </Button>
           </div>
-          {tools.length > 0 && (
-            <div className="space-y-1.5">
-              {tools.map((tool) => (
-                <ToolStatusRow
-                  key={tool.id}
-                  tool={tool}
-                  profileId={profileId}
-                  profileHome={profileHome}
-                />
-              ))}
-            </div>
-          )}
         </div>
       )}
+      {tools
+        .filter((tool) => runtimeIds.some((id) => id === tool.id))
+        .filter((tool) => allowPathScan || tool.installed)
+        .map((tool) => (
+          <ToolStatusRow
+            key={tool.id}
+            tool={tool}
+            profileId={profileId}
+            profileHome={profileHome}
+          />
+        ))}
+      <ManualToolPath />
     </div>
   );
 }

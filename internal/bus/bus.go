@@ -2,7 +2,6 @@ package bus
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,11 +21,6 @@ const (
 	FrameKindSyncSnapshot FrameKind = 0x22
 	FrameKindBlobChunk    FrameKind = 0x30
 	FrameKindPTYChunk     FrameKind = 0x31
-
-	// Legacy internal aliases mapped cleanly onto Clef SyncDelta.
-	FrameKindEvent      = FrameKindSyncDelta
-	FrameKindTokenDelta = FrameKindSyncDelta
-	FrameKindApproval   = FrameKindSyncDelta
 
 	// MaxFrameBytes bounds single wire frame allocation to prevent OOM DoS.
 	MaxFrameBytes = 16 * 1024 * 1024
@@ -131,19 +125,14 @@ func DecodeBinaryChunk(payload []byte) (string, []byte, error) {
 	return id, data, nil
 }
 
-// BusEvent represents a causal event published on the Clef real-time event bus.
 type BusEvent struct {
-	Epoch     int64           `json:"epoch"`
-	Seq       int64           `json:"seq"`
-	Topic     int32           `json:"topic,omitempty"`
-	DeltaOp   int32           `json:"deltaOp,omitempty"`
-	SessionID string          `json:"sessionId,omitempty"`
-	RunID     string          `json:"runId,omitempty"`
-	Kind      FrameKind       `json:"kind"`
-	Type      string          `json:"type"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
-	RawProto  []byte          `json:"-"`
-	Timestamp time.Time       `json:"timestamp"`
+	Epoch     int64
+	Seq       int64
+	Topic     int32
+	DeltaOp   int32
+	SessionID string
+	RawProto  []byte
+	Timestamp time.Time
 }
 
 const (
@@ -159,7 +148,6 @@ type topicRing struct {
 type EventBus struct {
 	mu      sync.RWMutex
 	epoch   int64
-	seq     int64
 	ringCap int
 	topics  map[int32]*topicRing
 	subs    map[chan BusEvent]struct{}
@@ -192,12 +180,6 @@ func (b *EventBus) EnsureEpochAfter(prevEpoch int64) int64 {
 	return b.epoch
 }
 
-func (b *EventBus) LatestSeq() int64 {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	return b.seq
-}
-
 func (b *EventBus) LatestTopicSeq(topic int32) int64 {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -221,20 +203,6 @@ func (b *EventBus) TopicSeqSnapshot() map[int32]int64 {
 	return out
 }
 
-func (b *EventBus) Publish(kind FrameKind, sessionID, runID, eventType string, payload any) BusEvent {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		raw = nil
-	}
-	return b.appendAndFanout(BusEvent{
-		SessionID: sessionID,
-		RunID:     runID,
-		Kind:      kind,
-		Type:      eventType,
-		Payload:   raw,
-	})
-}
-
 func (b *EventBus) PublishProtoSync(topic, deltaOp int32, sessionID string, rawProto []byte) BusEvent {
 	copied := make([]byte, len(rawProto))
 	copy(copied, rawProto)
@@ -242,8 +210,6 @@ func (b *EventBus) PublishProtoSync(topic, deltaOp int32, sessionID string, rawP
 		Topic:     topic,
 		DeltaOp:   deltaOp,
 		SessionID: sessionID,
-		Kind:      FrameKindSyncDelta,
-		Type:      "clef.sync.delta",
 		RawProto:  copied,
 	})
 }
@@ -262,7 +228,6 @@ func (b *EventBus) topicRingLocked(topic int32) *topicRing {
 
 func (b *EventBus) appendAndFanout(ev BusEvent) BusEvent {
 	b.mu.Lock()
-	b.seq++
 	tr := b.topicRingLocked(ev.Topic)
 	tr.seq++
 	ev.Epoch = b.epoch
@@ -281,26 +246,6 @@ func (b *EventBus) appendAndFanout(ev BusEvent) BusEvent {
 	}
 	b.mu.Unlock()
 	return ev
-}
-
-func (b *EventBus) ReplaySince(lastSeq int64, sessionID string) []BusEvent {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	tr := b.topics[0]
-	if tr == nil {
-		return make([]BusEvent, 0)
-	}
-	out := make([]BusEvent, 0)
-	for _, ev := range tr.ring {
-		if ev.Seq <= lastSeq {
-			continue
-		}
-		if sessionID != "" && ev.SessionID != sessionID {
-			continue
-		}
-		out = append(out, ev)
-	}
-	return out
 }
 
 func (b *EventBus) ReplayTopicSince(topic int32, clientEpoch, lastSeq int64) ([]BusEvent, bool) {

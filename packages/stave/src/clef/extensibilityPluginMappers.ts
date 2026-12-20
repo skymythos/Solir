@@ -29,7 +29,13 @@ const PLUGIN_CONFIG_KIND_MAP: Readonly<Record<string, PluginConfigFieldKind>> = 
   string_list: "string_list",
 };
 
-export function mapPluginConfigField(pb: PluginConfigFieldSpec): PluginConfigFieldItem {
+export function mapPluginConfigField(
+  pb: PluginConfigFieldSpec,
+  pluginId: string
+): PluginConfigFieldItem {
+  const prefix = "solir.plugin." + pluginId.replace(/^solir\./, "") + ".";
+  if (pb.kind === "secret" && !pb.keychainRef.startsWith(prefix))
+    throw new Error("Invalid plugin credential reference");
   return {
     key: pb.key,
     labelKey: pb.labelKey,

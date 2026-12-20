@@ -1,8 +1,8 @@
+import type { ProjectOverviewViewMode } from "./projectSessions";
 import { useDispatch } from "../../primitives/StaveContext";
 import { ProjectThreadDetailDrawer } from "./ProjectThreadDetailDrawer";
 import { ProjectThreadsGroupedList } from "./ProjectThreadsGroupedList";
 import { ProjectThreadsKanbanBoard } from "./ProjectThreadsKanbanBoard";
-import { openThreadInProjectTabs, type ProjectOverviewViewMode } from "./projectViewMode";
 import type { EnrichedThreadItem, ThreadFilterCategory } from "./threadOverviewModel";
 
 function stepSelectionIndex(
@@ -39,7 +39,6 @@ export function ProjectThreadsSection({
   }
 
   const handleOpen = (sessionId: string) => {
-    openThreadInProjectTabs(sessionId);
     void dispatch({ kind: "session.select", sessionId });
   };
 
@@ -51,21 +50,10 @@ export function ProjectThreadsSection({
     void dispatch({ kind: "session.stop", sessionId });
   };
 
-  const handleMerge = (sessionId: string) => {
-    void dispatch({ kind: "session.merge", sessionId, cleanupWorktree: false });
-  };
-
-  const handleDelete = (sessionId: string) => {
-    if (selectedId === sessionId) {
-      onSelect(null);
-    }
-    void dispatch({ kind: "session.delete", sessionId });
-  };
-
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {viewMode === "kanban" ? (
+        {viewMode === "kanban" && (
           <ProjectThreadsKanbanBoard
             items={items}
             totalCount={totalCount}
@@ -74,9 +62,9 @@ export function ProjectThreadsSection({
             onSelect={(id) => onSelect(id)}
             onOpen={handleOpen}
             onReviewApproval={handleReviewApproval}
-            onMerge={handleMerge}
           />
-        ) : (
+        )}
+        {viewMode !== "kanban" && (
           <ProjectThreadsGroupedList
             items={items}
             totalCount={totalCount}
@@ -85,8 +73,6 @@ export function ProjectThreadsSection({
             onSelect={(id) => onSelect(id)}
             onOpen={handleOpen}
             onReviewApproval={handleReviewApproval}
-            onMerge={handleMerge}
-            onDelete={handleDelete}
           />
         )}
       </div>
@@ -102,8 +88,6 @@ export function ProjectThreadsSection({
           onOpen={handleOpen}
           onReviewApproval={handleReviewApproval}
           onStop={handleStop}
-          onMerge={handleMerge}
-          onDelete={handleDelete}
         />
       )}
     </div>

@@ -1,16 +1,19 @@
 import { useId, type ComponentType } from "react";
-import { Cpu, Terminal } from "lucide-react";
+import { Cpu, Globe } from "lucide-react";
 import { SolirLogoMark } from "./SolirLogoMark";
 import {
-  ANTIGRAVITY_CORE_PATH,
-  ANTIGRAVITY_DELTA_PATH,
   CLAUDE_PATH,
   DEEPSEEK_PATH,
-  GEMINI_PATH,
-  GROK_PATH,
   OPENAI_PATH,
+  GEMINI_PATH,
   QWEN_PATH,
-} from "./settings/modelBrandPaths";
+  GROK_PATH,
+  KIMI_PATHS,
+  MINIMAX_PATH,
+  DOUBAO_SEGMENTS,
+  SKYMYTHOS_WING_PATH,
+  ZAI_PATH,
+} from "./brands/brandPaths";
 
 export const FALLBACK_CLI_NAMES: Readonly<Record<string, string>> = {
   claude: "Claude Code",
@@ -30,7 +33,7 @@ export function resolveCliDisplayName(id: string, name?: string): string {
   const trimmedName = (name ?? "").trim();
   if (trimmedName && trimmedName.toLowerCase() !== key) return trimmedName;
   const fallback = FALLBACK_CLI_NAMES[key];
-  if (fallback) return fallback;
+  if (Object.hasOwn(FALLBACK_CLI_NAMES, key) && fallback) return fallback;
   if (trimmedName) return trimmedName;
   return id;
 }
@@ -45,27 +48,10 @@ function ClaudeCliIcon({ className }: CliIconProps) {
   );
 }
 
-function CodexCliIcon({ className }: CliIconProps) {
+function OpenAIIcon({ className }: CliIconProps) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
       <path d={OPENAI_PATH} fillRule="evenodd" />
-    </svg>
-  );
-}
-
-function AntigravityCliIcon({ className }: CliIconProps) {
-  const uid = useId();
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id={uid} gradientUnits="userSpaceOnUse" x1="4" y1="3" x2="20" y2="21">
-          <stop offset="0%" stopColor="#4285F4" />
-          <stop offset="52%" stopColor="#6D5DF6" />
-          <stop offset="100%" stopColor="#22D3EE" />
-        </linearGradient>
-      </defs>
-      <path d={ANTIGRAVITY_DELTA_PATH} fill={`url(#${uid})`} />
-      <path d={ANTIGRAVITY_CORE_PATH} fill="#FFFFFF" fillOpacity="0.92" />
     </svg>
   );
 }
@@ -114,29 +100,6 @@ function QwenCliIcon({ className }: CliIconProps) {
   );
 }
 
-function PiCliIcon({ className }: CliIconProps) {
-  const uid = useId();
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id={uid} x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#2563EB" />
-          <stop offset="100%" stopColor="#3B82F6" />
-        </linearGradient>
-      </defs>
-      <rect x="2" y="2" width="20" height="20" rx="5.5" fill={`url(#${uid})`} />
-      <path
-        d="M6.5 8.2 L17.5 8.2 M9.6 8.2 L8.8 16.5 M14.5 8.2 Q14.4 15.2 16.3 16.5"
-        stroke="#FFFFFF"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-    </svg>
-  );
-}
-
 function DeepSeekCliIcon({ className }: CliIconProps) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
@@ -153,31 +116,85 @@ function GrokCliIcon({ className }: CliIconProps) {
   );
 }
 
-function OpenCodeCliIcon({ className }: CliIconProps) {
-  return <Terminal className={className} aria-hidden="true" />;
+const codexMark = new URL("./brands/codex-color.svg", import.meta.url).href;
+const antigravityMark = new URL("./brands/antigravity.png", import.meta.url).href;
+
+function CodexIcon({ className }: CliIconProps) {
+  return (
+    <img
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      src={codexMark}
+      className={`${className} scale-125`}
+    />
+  );
 }
 
-function AutoRouterCliIcon({ className }: CliIconProps) {
-  return <SolirLogoMark className={className} />;
-}
-
-function GenericCliIcon({ className }: CliIconProps) {
-  return <Cpu className={className} aria-hidden="true" />;
+function AntigravityIcon({ className }: CliIconProps) {
+  return (
+    <img alt="" aria-hidden="true" draggable={false} src={antigravityMark} className={className} />
+  );
 }
 
 const CLI_ICON_MAP: Readonly<Record<string, ComponentType<CliIconProps>>> = {
   claude: ClaudeCliIcon,
-  codex: CodexCliIcon,
-  agy: AntigravityCliIcon,
-  antigravity: AntigravityCliIcon,
+  "claude-code": ClaudeCliIcon,
+  codex: CodexIcon,
+  "codex-cli": CodexIcon,
+  openai: OpenAIIcon,
+  agy: AntigravityIcon,
+  antigravity: AntigravityIcon,
   gemini: GeminiCliIcon,
   qwen: QwenCliIcon,
-  pi: PiCliIcon,
+  pi: ({ className }) => (
+    <svg viewBox="140 140 520 520" className={className} fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        d="M165.29 165.29 H517.36 V400 H400 V517.36 H282.65 V634.72 H165.29 Z M282.65 282.65 V400 H400 V282.65 Z"
+      />
+      <path d="M517.36 400 H634.72 V634.72 H517.36 Z" />
+    </svg>
+  ),
   dsh: DeepSeekCliIcon,
   deepseek: DeepSeekCliIcon,
   grok: GrokCliIcon,
-  opencode: OpenCodeCliIcon,
-  auto: AutoRouterCliIcon,
+  opencode: ({ className }) => (
+    <svg viewBox="76 76 360 360" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M320 224V352H192V224H320Z" fillOpacity="0.28" />
+      <path fillRule="evenodd" d="M384 416H128V96H384V416ZM320 160H192V352H320V160Z" />
+    </svg>
+  ),
+  auto: SolirLogoMark,
+  kimi: ({ className }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d={KIMI_PATHS[0]} />
+      <path d={KIMI_PATHS[1]} />
+    </svg>
+  ),
+  minimax: ({ className }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="#e2167e" aria-hidden="true">
+      <path d={MINIMAX_PATH} />
+    </svg>
+  ),
+  doubao: ({ className }) => (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      {DOUBAO_SEGMENTS.map((seg) => (
+        <path key={seg.d} d={seg.d} fill={seg.fill} />
+      ))}
+    </svg>
+  ),
+  zai: ({ className }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d={ZAI_PATH} />
+    </svg>
+  ),
+  skymythos: ({ className }) => (
+    <svg viewBox="0 0 256 306" className={className} fill="currentColor" aria-hidden="true">
+      <path d={SKYMYTHOS_WING_PATH} />
+    </svg>
+  ),
+  apigo: ({ className }) => <Globe className={className} aria-hidden="true" />,
 };
 
 export function CliBrandIcon({
@@ -188,10 +205,11 @@ export function CliBrandIcon({
   readonly className?: string;
 }) {
   const normalized = cliId.trim().toLowerCase();
-  const Icon = CLI_ICON_MAP[normalized] ?? GenericCliIcon;
+  let Icon: ComponentType<CliIconProps> = Cpu;
+  if (Object.hasOwn(CLI_ICON_MAP, normalized)) Icon = CLI_ICON_MAP[normalized] ?? Cpu;
   return (
     <span className="inline-flex shrink-0 items-center justify-center" data-cli-icon={normalized}>
-      <Icon className={className} />
+      <Icon className={className} aria-hidden="true" />
     </span>
   );
 }

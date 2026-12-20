@@ -1,33 +1,15 @@
 import { useRef, type ChangeEvent } from "react";
-import { Image, Paperclip, Plus, Shield, X } from "lucide-react";
-import type { PermissionModeName } from "@solir/protocol";
-import { useI18n, type MessageKey } from "../i18n";
+import { Image, Paperclip, Plus, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import {
-  clearAttachmentPreview,
-  getAttachmentPreview,
-  isImageFilename,
-  readFileAsDataUrl,
-  registerAttachmentPreview,
-} from "./composerPaste";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-
-const PERMISSION_OPTIONS: ReadonlyArray<{
-  readonly mode: PermissionModeName;
-  readonly labelKey: MessageKey;
-}> = [
-  { mode: "strict", labelKey: "composer.permissionStrict" },
-  { mode: "standard", labelKey: "composer.permissionStandard" },
-  { mode: "auto", labelKey: "composer.permissionAuto" },
-];
-
+import { isImageFilename, uploadComposerFiles } from "./composerPaste";
 function extractBasename(path: string): string {
   const parts = path.split(/[/\\]/);
   return parts[parts.length - 1] ?? path;
 }
 
 function AttachmentThumb({ path, name }: { readonly path: string; readonly name: string }) {
-  const preview = getAttachmentPreview(path);
+  const preview = useSlice((s) => s.composerPreviews.get(path));
   if (preview) {
     return (
       <img
@@ -44,6 +26,7 @@ function AttachmentThumb({ path, name }: { readonly path: string; readonly name:
 }
 
 export function AttachmentPills() {
+  const { t } = useI18n();
   const dispatch = useDispatch();
   const attachments = useSlice((s) => s.composerAttachments);
   if (attachments.length === 0) return null;
@@ -62,9 +45,9 @@ export function AttachmentPills() {
             <span className="max-w-[180px] truncate">{name}</span>
             <button
               type="button"
-              aria-label={`Remove ${item}`}
+              aria-label={t("common.removeItem", { name: item })}
+              title={t("common.removeItem", { name: item })}
               onClick={() => {
-                clearAttachmentPreview(item);
                 void dispatch({ kind: "composer.removeAttachment", path: item });
               }}
               className="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
@@ -82,21 +65,12 @@ export function AttachmentUploadButton() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const viewKey = useSlice((s) => s.sessionViewKey);
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files;
     if (!list) return;
-    for (const file of Array.from(list)) {
-      readFileAsDataUrl(file, (dataUrl, contentBase64) => {
-        if (!contentBase64) return;
-        registerAttachmentPreview(file.name, dataUrl);
-        void dispatch({
-          kind: "composer.uploadAttachment",
-          filename: file.name,
-          contentBase64,
-        });
-      });
-    }
+    void uploadComposerFiles(Array.from(list), dispatch, viewKey, (file) => file.name);
     e.target.value = "";
   };
 
@@ -120,37 +94,5 @@ export function AttachmentUploadButton() {
         <Plus className="size-4" />
       </button>
     </>
-  );
-}
-
-export function PermissionModeSelect() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const permissionMode = useSlice((s) => s.permissionMode);
-
-  const handleChange = (val: string) => {
-    if (val !== "strict" && val !== "standard" && val !== "auto") return;
-    void dispatch({ kind: "settings.setPermissionMode", mode: val });
-  };
-
-  return (
-    <Select value={permissionMode} onValueChange={handleChange}>
-      <SelectTrigger
-        data-testid="solir-composer-permission-select"
-        aria-label={t("composer.permissionAria")}
-        title={t("composer.permissionNote")}
-        className="h-7 shrink-0 gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground"
-      >
-        <Shield className="size-3 shrink-0 opacity-75" aria-hidden="true" />
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {PERMISSION_OPTIONS.map((opt) => (
-          <SelectItem key={opt.mode} value={opt.mode}>
-            {t(opt.labelKey)}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   );
 }

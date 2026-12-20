@@ -1,14 +1,13 @@
 package sessionlog
 
 import (
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestBboltDerivedIndexSnapshotAndZstdColdArchive(t *testing.T) {
+func TestBboltDerivedIndexReplayAndZstdColdArchive(t *testing.T) {
 	home := t.TempDir()
 	st, err := Open(home)
 	if err != nil {
@@ -26,14 +25,6 @@ func TestBboltDerivedIndexSnapshotAndZstdColdArchive(t *testing.T) {
 		t.Fatalf("Append 1: %v", err)
 	}
 
-	// 1. Snapshot checkpoint + tail delta fast hydration
-	snap, err := st.WriteSnapshot("sess-quantum", json.RawMessage(`{"summary":"checkpoint-at-1"}`))
-	if err != nil {
-		t.Fatalf("WriteSnapshot: %v", err)
-	}
-	if snap.LastSeq != 1 {
-		t.Fatalf("expected snapshot seq=1, got %d", snap.LastSeq)
-	}
 	_, _, err = st.Append(AppendInput{
 		SessionID: "sess-quantum",
 		Type:      "chat.reply",
@@ -43,12 +34,11 @@ func TestBboltDerivedIndexSnapshotAndZstdColdArchive(t *testing.T) {
 		t.Fatalf("Append 2: %v", err)
 	}
 
-	loadedSnap, delta, err := st.LoadFast("sess-quantum")
-	if err != nil || loadedSnap == nil || len(delta) != 1 || delta[0].Seq != 2 {
-		t.Fatalf("LoadFast mismatch: err=%v snap=%+v delta=%+v", err, loadedSnap, delta)
+	delta, err := st.Replay("sess-quantum", 1)
+	if err != nil || len(delta) != 1 || delta[0].Seq != 2 {
+		t.Fatalf("tail replay mismatch: err=%v delta=%+v", err, delta)
 	}
 
-	// 2. Search via pure-Go bbolt derived index & rebuild after deleting sessions.bbolt
 	hits, err := st.SearchSessions("quantum handshake")
 	if err != nil || len(hits) != 1 || hits[0].ID != "sess-quantum" {
 		t.Fatalf("SearchSessions failed: err=%v hits=%+v", err, hits)
@@ -56,7 +46,7 @@ func TestBboltDerivedIndexSnapshotAndZstdColdArchive(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := os.Remove(st.DerivedIndexPath()); err != nil {
+	if err := os.Remove(st.indexPath); err != nil {
 		t.Fatalf("delete derived bbolt index: %v", err)
 	}
 	reopened, err := Open(home)
@@ -72,10 +62,13 @@ func TestBboltDerivedIndexSnapshotAndZstdColdArchive(t *testing.T) {
 	if err != nil || len(bodyHits) != 1 || bodyHits[0].ID != "sess-quantum" {
 		t.Fatalf("rebuilt full-text body search failed: err=%v hits=%+v", err, bodyHits)
 	}
-
-	// 3. Cold session Zstd archival & transparent replay from .jsonl.zst
 	reopened.mu.Lock()
-	reopened.summaries["sess-quantum"].UpdatedAt = time.Now().UTC().Add(-10 * 24 * time.Hour)
+	summary := reopened.summaries["sess-quantum"]
+	if summary == nil {
+		reopened.mu.Unlock()
+		t.Fatal("missing session after index rebuild")
+	}
+	summary.UpdatedAt = time.Now().UTC().Add(-10 * 24 * time.Hour)
 	reopened.mu.Unlock()
 
 	archived, err := reopened.ArchiveColdSessions(7 * 24 * time.Hour)

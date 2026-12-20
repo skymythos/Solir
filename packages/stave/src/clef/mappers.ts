@@ -68,8 +68,6 @@ const PERMISSION_MODE_MAP: Readonly<Record<number, PermissionModeName>> = {
 };
 
 const RISK_LEVEL_MAP: Readonly<Record<number, RiskLevelName>> = {
-  [PbRiskLevel.LOW]: "low",
-  [PbRiskLevel.MEDIUM]: "medium",
   [PbRiskLevel.CRITICAL]: "critical",
   [PbRiskLevel.HIGH]: "high",
 };
@@ -126,6 +124,7 @@ function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] 
     channel: optMetaStr(meta.channel),
     status: mapApprovalStatus(meta.status),
     attachmentUri: optMetaStr(meta.attachmentUri),
+    attachments: meta.attachments,
     isError: meta.isError || undefined,
     model: optMetaStr(meta.model),
     surfaceId: optMetaStr(meta.surfaceId),
@@ -177,6 +176,7 @@ export function mapSession(pb: Session): SessionSummary {
     id: pb.id,
     title: pb.title,
     ...mapSessionWorktreeFields(pb),
+    verifiedChange: pb.verifiedChange,
     agentProfileId: pb.agentProfileId || undefined,
     sandboxProfileId: pb.sandboxProfileId || undefined,
     parentSessionId: pb.parentSessionId || undefined,

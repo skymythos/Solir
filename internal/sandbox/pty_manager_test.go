@@ -233,13 +233,10 @@ func TestPTYManagerHostShellPhysicalSeparation(t *testing.T) {
 	if got := agentView.List(""); len(got) != 1 || got[0].SessionID != "sb-lane" {
 		t.Fatalf("agent view must never expose host_shell sessions, got %+v", got)
 	}
-	if got := mgr.ListForAgent(""); len(got) != 1 || got[0].SessionID != "sb-lane" {
-		t.Fatalf("ListForAgent must never expose host_shell sessions, got %+v", got)
-	}
 	if got := mgr.ListForPairedPeer(""); len(got) != 1 || got[0].SessionID != "sb-lane" {
 		t.Fatalf("ListForPairedPeer must never expose host_shell sessions, got %+v", got)
 	}
-	if err := agentView.Write("host-lane", []byte("id\n")); !errors.Is(err, ErrPTYNotFound) {
+	if err := agentView.Write(t.Context(), "host-lane", []byte("id\n")); !errors.Is(err, ErrPTYNotFound) {
 		t.Fatalf("expected ErrPTYNotFound when agent attempts to write host_shell, got %v", err)
 	}
 }
@@ -271,7 +268,7 @@ func TestPTYManagerRejectsProtectedCwdForSandboxed(t *testing.T) {
 	}
 }
 
-func TestPolicyStoreSandboxAutoAllowAndLoopbackGrant(t *testing.T) {
+func TestPolicyStoreSandboxAutoAllow(t *testing.T) {
 	solirHome := t.TempDir()
 	userHome := t.TempDir()
 	store, err := OpenPolicyStore(solirHome, userHome)
@@ -291,17 +288,5 @@ func TestPolicyStoreSandboxAutoAllowAndLoopbackGrant(t *testing.T) {
 	}
 	if reloaded.Snapshot().SandboxAutoAllow {
 		t.Fatal("expected SandboxAutoAllow=false to persist across reopen")
-	}
-	if reloaded.HasExplicitLoopbackGrant("localhost", "") || reloaded.HasExplicitLoopbackGrant("127.0.0.1", "") || reloaded.HasExplicitLoopbackGrant("::1", "") {
-		t.Fatal("expected loopback hosts to have no explicit grant by default")
-	}
-	if _, err := reloaded.AllowDomain(DomainRule{Host: "localhost", Scope: ScopeProject}); err != nil {
-		t.Fatal(err)
-	}
-	if !reloaded.HasExplicitLoopbackGrant("localhost:3000", "") {
-		t.Fatal("expected explicit localhost grant to match localhost:3000")
-	}
-	if reloaded.HasExplicitLoopbackGrant("169.254.169.254", "") || reloaded.HasExplicitLoopbackGrant("example.com", "") {
-		t.Fatal("expected non-loopback hosts to return false from HasExplicitLoopbackGrant")
 	}
 }

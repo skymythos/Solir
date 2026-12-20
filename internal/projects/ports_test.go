@@ -44,6 +44,65 @@ LISTEN 0      128    [::]:5173          [::]:*            users:(("node",pid=888
 	}
 }
 
+func TestLocalListeningURL(t *testing.T) {
+	tests := []struct {
+		address string
+		port    int
+		want    string
+	}{
+		{"::1", 3000, "http://[::1]:3000"},
+		{"[::1]", 3000, "http://[::1]:3000"},
+		{"::", 8080, "http://[::1]:8080"},
+		{"[::]", 8080, "http://[::1]:8080"},
+		{" \t[::1]\n", 5173, "http://[::1]:5173"},
+		{"127.0.0.1", 3000, "http://127.0.0.1:3000"},
+		{"0.0.0.0", 3000, "http://127.0.0.1:3000"},
+		{"*", 5173, "http://127.0.0.1:5173"},
+		{"", 5173, "http://127.0.0.1:5173"},
+		{" \t", 5173, "http://127.0.0.1:5173"},
+		{"192.0.2.1", 8080, "http://127.0.0.1:8080"},
+		{"2001:db8::1", 8080, "http://127.0.0.1:8080"},
+		{"example.com/path", 8080, "http://127.0.0.1:8080"},
+	}
+	for _, tt := range tests {
+		if got := localListeningURL(tt.address, tt.port); got != tt.want {
+			t.Errorf("localListeningURL(%q, %d) = %q, want %q", tt.address, tt.port, got, tt.want)
+		}
+	}
+}
+
+func TestDualStackListeningRows(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries []ListeningPortEntry
+	}{
+		{
+			name:    "lsof",
+			entries: parseLsofListeningOutput("p4242\ncnode\nn127.0.0.1:3000\nn[::1]:3000\nn127.0.0.1:3000\n"),
+		},
+		{
+			name: "ss",
+			entries: parseSSListeningOutput(`LISTEN 0 128 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=4242,fd=4))
+LISTEN 0 128 [::1]:3000 [::]:* users:(("node",pid=4242,fd=5))
+LISTEN 0 128 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=4242,fd=4))
+`),
+		},
+	}
+	for _, tt := range tests {
+		if len(tt.entries) != 2 {
+			t.Fatalf("%s: expected 2 listening rows, got %+v", tt.name, tt.entries)
+		}
+		sortListeningPorts(tt.entries)
+		ipv4, ipv6 := tt.entries[0], tt.entries[1]
+		if ipv4.PID != 4242 || ipv6.PID != 4242 || ipv4.Port != 3000 || ipv6.Port != 3000 || ipv4.Address != "127.0.0.1" || ipv6.Address != "[::1]" {
+			t.Fatalf("%s: unexpected listening rows: %+v", tt.name, tt.entries)
+		}
+		if localListeningURL(ipv4.Address, ipv4.Port) != "http://127.0.0.1:3000" || localListeningURL(ipv6.Address, ipv6.Port) != "http://[::1]:3000" {
+			t.Fatalf("%s: unexpected local URLs for listening rows: %+v", tt.name, tt.entries)
+		}
+	}
+}
+
 func TestMatchProjectIDForCwdPicksMostSpecificMatch(t *testing.T) {
 	base := t.TempDir()
 	rootProj := filepath.Join(base, "monorepo")

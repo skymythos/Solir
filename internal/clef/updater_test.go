@@ -6,6 +6,8 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -37,6 +39,60 @@ func findPQCUpdaterTestBinary() string {
 		}
 	}
 	return ""
+}
+
+func signUpdateFixture(
+	edPriv ed25519.PrivateKey,
+	mlPriv *mldsa87.PrivateKey,
+	version uint64,
+	manifestSeq uint64,
+	expiresUnix uint64,
+	versionLabel string,
+	payload []byte,
+) (sandbox.UpdaterManifest, string, string, error) {
+	if len(edPriv) != ed25519.PrivateKeySize {
+		return sandbox.UpdaterManifest{}, "", "", errors.New("invalid ed25519 private key size")
+	}
+	edPub, ok := edPriv.Public().(ed25519.PublicKey)
+	if !ok || len(edPub) != ed25519.PublicKeySize {
+		return sandbox.UpdaterManifest{}, "", "", errors.New("unable to derive ed25519 public key")
+	}
+	if mlPriv == nil {
+		return sandbox.UpdaterManifest{}, "", "", errors.New("ml-dsa-87 private key is required")
+	}
+	mlPub, ok := mlPriv.Public().(*mldsa87.PublicKey)
+	if !ok || mlPub == nil {
+		return sandbox.UpdaterManifest{}, "", "", errors.New("unable to derive ml-dsa-87 public key")
+	}
+	mlPubBytes, err := mlPub.MarshalBinary()
+	if err != nil || len(mlPubBytes) != mldsa87.PublicKeySize {
+		return sandbox.UpdaterManifest{}, "", "", errors.New("invalid ml-dsa-87 public key")
+	}
+	shaHex := sandbox.ComputeUpdaterSHA256Hex(payload)
+	snapHex := sandbox.ComputeUpdaterSnapshotSHA512(version, manifestSeq, expiresUnix, payload)
+	signingMsg := sandbox.CanonicalUpdaterSigningBytes(version, manifestSeq, expiresUnix, shaHex, snapHex)
+
+	edSig := ed25519.Sign(edPriv, signingMsg)
+	mlSig := make([]byte, mldsa87.SignatureSize)
+	if err := mldsa87.SignTo(mlPriv, signingMsg, []byte(sandbox.UpdaterSigningContext), false, mlSig); err != nil {
+		return sandbox.UpdaterManifest{}, "", "", fmt.Errorf("sign ml-dsa-87 update manifest: %w", err)
+	}
+	edPubHex := hex.EncodeToString(edPub)
+	mlPubHex := hex.EncodeToString(mlPubBytes)
+	manifest := sandbox.UpdaterManifest{
+		Version:           version,
+		VersionLabel:      strings.TrimSpace(versionLabel),
+		ManifestSeq:       manifestSeq,
+		ExpiresUnix:       expiresUnix,
+		ExpectedBytes:     uint64(len(payload)),
+		SHA256Hex:         shaHex,
+		SnapshotSHA512Hex: snapHex,
+		Ed25519SigHex:     hex.EncodeToString(edSig),
+		MLDSA87SigHex:     hex.EncodeToString(mlSig),
+		Ed25519PubHex:     edPubHex,
+		MLDSA87PubHex:     mlPubHex,
+	}
+	return manifest, edPubHex, mlPubHex, nil
 }
 
 func makeUpdaterKeys(t *testing.T) (ed25519.PrivateKey, *mldsa87.PrivateKey) {
@@ -82,7 +138,7 @@ func runUpdaterCheckAndStageSuite(t *testing.T, wantVerifier string) {
 	}
 
 	expires := futureUnixU64(24 * time.Hour)
-	manifest, edPubHex, mlPubHex, err := sandbox.SignUpdaterManifest(
+	manifest, edPubHex, mlPubHex, err := signUpdateFixture(
 		edPriv,
 		mlPriv,
 		2,
@@ -186,7 +242,7 @@ func runUpdaterCheckAndStageSuite(t *testing.T, wantVerifier string) {
 		t.Fatal("expected tampered ML-DSA-87 signature to be rejected")
 	}
 
-	rollbackManifest, _, _, err := sandbox.SignUpdaterManifest(edPriv, mlPriv, 1, 11, expires, "0.1.0", payload)
+	rollbackManifest, _, _, err := signUpdateFixture(edPriv, mlPriv, 1, 11, expires, "0.1.0", payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +256,7 @@ func runUpdaterCheckAndStageSuite(t *testing.T, wantVerifier string) {
 		t.Fatal("expected rollback version manifest to be rejected")
 	}
 
-	expiredManifest, _, _, err := sandbox.SignUpdaterManifest(edPriv, mlPriv, 3, 12, 1000, "0.3.0", payload)
+	expiredManifest, _, _, err := signUpdateFixture(edPriv, mlPriv, 3, 12, 1000, "0.3.0", payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +280,7 @@ func TestUpdaterCheckAndStageRealDualPQC(t *testing.T) {
 	t.Run("rust_pqc_updater_binary", func(t *testing.T) {
 		binPath := findPQCUpdaterTestBinary()
 		if binPath == "" {
-			t.Skip("solir-pqc-updater binary not built; run make build-rust-sidecars")
+			t.Skip("solir-pqc-updater binary not built; run make build-updater")
 		}
 		t.Setenv(sandbox.EnvPQCUpdaterBin, binPath)
 		runUpdaterCheckAndStageSuite(t, sandbox.UpdaterVerifierRust)
@@ -262,7 +318,7 @@ func TestUpdaterOpsRejectRemotePairedPeersAndProtectedBundlePaths(t *testing.T) 
 	edPriv, mlPriv := makeUpdaterKeys(t)
 	payload := []byte("protected-path-test")
 	expires := futureUnixU64(time.Hour)
-	manifest, edPubHex, mlPubHex, err := sandbox.SignUpdaterManifest(edPriv, mlPriv, 2, 10, expires, "0.2.0", payload)
+	manifest, edPubHex, mlPubHex, err := signUpdateFixture(edPriv, mlPriv, 2, 10, expires, "0.2.0", payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +347,7 @@ func TestUpdaterCheckRemoteManifestFeedAnd404Fallback(t *testing.T) {
 	if err := os.WriteFile(bundlePath, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	manifest, _, _, err := sandbox.SignUpdaterManifest(edPriv, mlPriv, 2, 20, futureUnixU64(24*time.Hour), "1.1.0", payload)
+	manifest, _, _, err := signUpdateFixture(edPriv, mlPriv, 2, 20, futureUnixU64(24*time.Hour), "1.1.0", payload)
 	if err != nil {
 		t.Fatal(err)
 	}

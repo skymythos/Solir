@@ -9,6 +9,12 @@ import type { NonEmptyTrimmedString } from "./parsePrimitives";
 
 export type WorkspaceOpsAppIntent =
   | ({
+      readonly kind: "file.edit";
+      readonly tabId: string;
+      readonly viewKey: string;
+      readonly content: string;
+    } & JsonObject)
+  | ({
       readonly kind: "file.save";
       readonly projectId: string;
       readonly relPath: string;

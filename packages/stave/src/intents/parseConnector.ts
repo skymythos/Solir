@@ -1,9 +1,10 @@
+import { normalizeConnectorEndpointUrl } from "./connectorDeepLink";
 import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
 
 function parseConnectorPair(intent: IntentByKind<"connector.pair">): ParsedIntentResult {
-  const endpointUrl = parseNonEmptyTrimmed(intent.endpointUrl);
+  const endpointUrl = parseNonEmptyTrimmed(normalizeConnectorEndpointUrl(intent.endpointUrl));
   const pairingCode = parseNonEmptyTrimmed(intent.pairingCode);
   if (!endpointUrl || !pairingCode) {
     return { ok: false, toast: "Cluster URL and pairing code are required" };

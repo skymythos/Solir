@@ -474,21 +474,22 @@ func assertACPSessionIsolated(t *testing.T, ownTag, foreignTag string, events []
 	approvals := 0
 	userInputs := 0
 	for _, ev := range events {
-		combined := ev.Text + " " + ev.Title
+		var combined strings.Builder
+		combined.WriteString(ev.Text + " " + ev.Title)
 		if ev.Approval != nil {
 			approvals++
-			combined += " " + ev.Approval.Target + " " + ev.Approval.Kind
+			combined.WriteString(" " + ev.Approval.Target + " " + ev.Approval.Kind)
 		}
 		if ev.UserInput != nil {
 			userInputs++
 			for _, q := range ev.UserInput.Questions {
-				combined += " " + q.Question + " " + q.Header
+				combined.WriteString(" " + q.Question + " " + q.Header)
 			}
 		}
-		if strings.Contains(combined, foreignTag) {
+		if strings.Contains(combined.String(), foreignTag) {
 			t.Fatalf("session %s received cross-talk from %s in event %+v", ownTag, foreignTag, ev)
 		}
-		if strings.Contains(combined, ownTag) {
+		if strings.Contains(combined.String(), ownTag) {
 			ownHits++
 		}
 	}
@@ -502,12 +503,17 @@ func assertACPSessionIsolated(t *testing.T, ownTag, foreignTag string, events []
 
 func TestACPPoolBackpressureCap(t *testing.T) {
 	q := newBoundedQueue[int](maxPausedEvents)
+	dropped := 0
 	for i := range 400 {
-		q.push(i, false)
+		if q.push(i, false) {
+			dropped++
+		}
 	}
-	q.push(9999, true)
-	if q.droppedCount() != 145 {
-		t.Fatalf("expected 145 dropped deltas on bounded queue, got %d", q.droppedCount())
+	if q.push(9999, true) {
+		dropped++
+	}
+	if dropped != 145 {
+		t.Fatalf("expected 145 evictions, got %d", dropped)
 	}
 	var got []int
 	q.closeWithErr(nil)
@@ -720,9 +726,11 @@ func TestRouterAutoNegotiationAndFallback(t *testing.T) {
 	if tier := router.TierForTool("arbitrary-cli"); tier != TierPTYFallback {
 		t.Fatalf("expected arbitrary-cli to negotiate TierPTYFallback, got %q", tier)
 	}
-	router.RegisterACPTool("qwen", []string{"acp"})
-	if tier := router.TierForTool("qwen"); tier != TierStructured {
-		t.Fatalf("expected registered ACP tool qwen to negotiate TierStructured, got %q", tier)
+	for _, id := range []string{"qwen", "grok"} {
+		adapter, ok := router.adapterForTool(id)
+		if _, oneshot := adapter.(*CLIOneShotAdapter); !ok || !oneshot {
+			t.Fatalf("expected %s to use the one-shot adapter, got %T", id, adapter)
+		}
 	}
 
 	fallbackRes, err := router.RunTurn(context.Background(), TurnRequest{
@@ -770,11 +778,8 @@ func TestRouterAutoNegotiationAndFallback(t *testing.T) {
 		t.Fatalf("router gemini ACP turn failed: res=%+v err=%v", acpRes, err)
 	}
 
-	if !router.Capabilities("codex").NativeCompact || router.Capabilities("claude").NativeCompact {
-		t.Fatalf("unexpected compact capability flags: codex=%+v claude=%+v", router.Capabilities("codex"), router.Capabilities("claude"))
-	}
-	if router.Capabilities("grok").Streaming || !router.Capabilities("grok").Interrupt {
-		t.Fatalf("unexpected oneshot capability flags: %+v", router.Capabilities("grok"))
+	if err := router.CompactThread(context.Background(), "sess-r-claude"); !errors.Is(err, ErrSessionNotActive) {
+		t.Fatalf("expected no retained session without a runtime session ID, got %v", err)
 	}
 }
 
@@ -901,7 +906,11 @@ func mockClaudeSteer() {
 	if err := json.Unmarshal(sc.Bytes(), &steerMsg); err != nil {
 		os.Exit(5)
 	}
-	out := " STEERED:" + steerMsg.Message.Content
+	text, ok := steerMsg.Message.Content.(string)
+	if !ok {
+		os.Exit(5)
+	}
+	out := " STEERED:" + text
 	writeMockLine(map[string]any{
 		"type":  "content_block_delta",
 		"delta": map[string]any{"type": "text_delta", "text": out},

@@ -150,6 +150,7 @@ function makeWave2AHarness() {
         toBinary(
           BootstrapResponseSchema,
           create(BootstrapResponseSchema, {
+            sessions: [{ id: "sess-solir-welcome", title: "Account", toolId: "claude" }],
             daemonEpoch: 1n,
             daemonPublicKeyHex: "aa",
             sandbox: buildSandboxProto(),

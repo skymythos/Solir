@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, ChevronUp, FolderGit2, ShieldAlert, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, ShieldAlert, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useBlock } from "../../primitives/StaveContext";
@@ -167,13 +167,7 @@ export function DrawerOverviewTab({
   );
 }
 
-export function DrawerWorktreeTab({
-  item,
-  onMerge,
-}: {
-  readonly item: EnrichedThreadItem;
-  readonly onMerge: (id: string) => void;
-}) {
+export function DrawerWorktreeTab({ item }: { readonly item: EnrichedThreadItem }) {
   const { t } = useI18n();
   const sess = item.session;
   const worktreePath = sess.worktreePath ?? item.telemetry?.worktreePath ?? "";
@@ -206,16 +200,6 @@ export function DrawerWorktreeTab({
           {t("projectOverview.drawerCleanWorktree")}
         </div>
       )}
-
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => onMerge(sess.id)}
-        className="h-8 w-full gap-1.5 text-xs"
-      >
-        <FolderGit2 className="size-3.5" />
-        <span>{t("sidebar.mergeThread")}</span>
-      </Button>
     </div>
   );
 }

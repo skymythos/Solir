@@ -41,6 +41,7 @@ function parseSessionSteer(intent: IntentByKind<"session.steer">): ParsedIntentR
     ok: true,
     intent: {
       kind: "session.steer",
+      fromComposer: intent.fromComposer,
       sessionId,
       prompt,
       idempotencyKey: parseOptionalNonEmptyTrimmed(intent.idempotencyKey),
@@ -60,6 +61,7 @@ function parseSessionQueueUpsert(intent: IntentByKind<"session.queueUpsert">): P
     ok: true,
     intent: {
       kind: "session.queueUpsert",
+      fromComposer: intent.fromComposer,
       sessionId,
       mutation: intent.mutation,
       itemId,

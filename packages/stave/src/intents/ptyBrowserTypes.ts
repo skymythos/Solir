@@ -31,7 +31,7 @@ export type BrowserAppIntent =
   | ({
       readonly kind: "browser.openTab";
       readonly tabId?: string;
-      readonly url?: string;
+      readonly url: string;
       readonly mode?: BrowserPartitionMode;
       readonly bounds?: BrowserBoundsRect;
       readonly allowedHosts?: readonly string[];
@@ -83,12 +83,6 @@ export type BrowserAppIntent =
   | ({
       readonly kind: "browser.setCookieDialogOpen";
       readonly open: boolean;
-    } & JsonObject)
-  | ({ readonly kind: "browser.listChromeProfiles" } & JsonObject)
-  | ({
-      readonly kind: "browser.importChromeCookies";
-      readonly profileId: string;
-      readonly domainFilter?: string;
     } & JsonObject)
   | ({
       readonly kind: "browser.importJsonCookies";

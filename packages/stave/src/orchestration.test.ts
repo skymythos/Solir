@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AuditReceiptSchema,
   AuditReceiptsListRequestSchema,
@@ -17,6 +17,7 @@ import {
   decodeBinaryFramesChunked,
   decodeProtoFrame,
   DeleteSessionRequestSchema,
+  WorkspaceRemovalSchema,
   encodeProtoFrame,
   ForkSessionRequestSchema,
   FRAME_KIND,
@@ -27,8 +28,6 @@ import {
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
   LoadSessionBlocksResponseSchema,
-  MergeSessionRequestSchema,
-  MergeSessionResponseSchema,
   PbStreamBlockKind,
   PbStreamBlockRole,
   PlanGoalStateSchema,
@@ -237,23 +236,11 @@ function createOrchestrationTestHarness(customHandler?: RpcResponder) {
         })
       );
     },
-    [ClefOp.SESSION_MERGE]: (req) => {
-      const input = fromBinary(MergeSessionRequestSchema, req.payload);
-      return toBinary(
-        MergeSessionResponseSchema,
-        create(MergeSessionResponseSchema, {
-          sessionId: input.sessionId,
-          merged: true,
-          targetBranch: "main",
-          detail: "Merged feat/stage-b into main",
-        })
-      );
-    },
     [ClefOp.SESSION_DELETE]: (req) => {
       const input = fromBinary(DeleteSessionRequestSchema, req.payload);
       return toBinary(
-        SessionSchema,
-        create(SessionSchema, { id: input.sessionId, title: "Deleted", toolId: "claude" })
+        WorkspaceRemovalSchema,
+        create(WorkspaceRemovalSchema, { deletedSessionIds: [input.sessionId] })
       );
     },
     [ClefOp.SESSION_LOAD_BLOCKS]: () =>
@@ -782,7 +769,6 @@ describe("Stage B Orchestration, Governance, Review & Attention", () => {
     const decodedFork = fromBinary(ForkSessionRequestSchema, forkReq!.payload);
     expect(decodedFork.upToSeq).toBe(7n);
     expect(decodedFork.worktreeMode).toBe("new_worktree");
-    expect(decodedFork.newWorktree).toBe(true);
     expect(graph.getState().activeSessionId).toBe("sess-fork-1");
 
     const subRunning = toBinary(
@@ -1172,6 +1158,46 @@ describe("Stage B Orchestration, Governance, Review & Attention", () => {
     graph.dispose();
   });
 
+  it("coalesces completed edits in the active thread without refreshing on proposals or failures", async () => {
+    const env = createOrchestrationTestHarness();
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-1" });
+    const count = () => env.sentRequests.filter((r) => r.op === ClefOp.PROJECT_DIFF).length;
+    const before = count();
+    let seq = 0n;
+    function send(sessionId: string, toolStatus: string) {
+      seq += 1n;
+      const payload = toBinary(
+        StreamBlockSchema,
+        create(StreamBlockSchema, {
+          id: "change-" + String(seq),
+          sessionId,
+          role: PbStreamBlockRole.ASSISTANT,
+          kind: PbStreamBlockKind.DIFF,
+          content: "+ok",
+          meta: { filePath: "file.ts", toolStatus },
+        })
+      );
+      env.emitSyncDelta(SyncDeltaOp.ITEM_COMPLETED, payload, { sessionId, seq });
+    }
+    vi.useFakeTimers();
+    try {
+      send("sess-wt", "completed");
+      send("sess-main", "proposed");
+      send("sess-main", "failed");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(count()).toBe(before);
+      send("sess-main", "completed");
+      send("sess-main", "completed");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(count()).toBe(before + 1);
+    } finally {
+      graph.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("handles attention auto-ack, worktree recovery notices on merge/delete, and audit settings section", async () => {
     const env = createOrchestrationTestHarness();
     const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
@@ -1180,7 +1206,6 @@ describe("Stage B Orchestration, Governance, Review & Attention", () => {
     await graph.dispatcher.dispatch({ kind: "nav.setSettingsSection", section: "audit" });
     expect(graph.getState().settingsSection).toBe("audit");
     expect(graph.getState().activeTab).toBe("settings");
-    expect(graph.getState().settingsDialogOpen).toBe(true);
 
     const bgBlock = toBinary(
       StreamBlockSchema,
@@ -1213,21 +1238,14 @@ describe("Stage B Orchestration, Governance, Review & Attention", () => {
     await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-wt" });
     expect(graph.getState().unreadBySession["sess-wt"]).toBeUndefined();
 
-    await graph.dispatcher.dispatch({
-      kind: "session.merge",
-      sessionId: "sess-wt",
-      cleanupWorktree: true,
-    });
+    await graph.dispatcher.dispatch({ kind: "session.delete", sessionId: "sess-wt" });
     expect(graph.getState().worktreeRecoveryNotice?.sessionId).toBe("sess-wt");
     expect(graph.getState().worktreeRecoveryNotice?.branch).toBe("feat/stage-b");
     expect(graph.getState().worktreeRecoveryNotice?.baseCommit).toBe("abc1234");
 
+    expect(graph.getState().worktreeRecoveryNotice?.title).toBe("Worktree Thread");
     await graph.dispatcher.dispatch({ kind: "worktree.dismissRecoveryNotice" });
     expect(graph.getState().worktreeRecoveryNotice).toBeNull();
-
-    await graph.dispatcher.dispatch({ kind: "session.delete", sessionId: "sess-wt" });
-    expect(graph.getState().worktreeRecoveryNotice?.sessionId).toBe("sess-wt");
-    expect(graph.getState().worktreeRecoveryNotice?.title).toBe("Worktree Thread");
 
     graph.dispose();
   });

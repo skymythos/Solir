@@ -3,7 +3,6 @@ package clef
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -51,7 +50,7 @@ func TestProjectKnowledgeRPCsAndChildThreadRoleIsolation(t *testing.T) {
 
 	var child clefpb.Session
 	callGatewayTestRPC(t, clientPipe, "create-child", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
-		Title: "AuditThread", ProjectId: proj.GetId(), ParentSessionId: mainID, ToolId: "agy", UseWorktree: true,
+		Title: "AuditThread", ProjectId: proj.GetId(), ParentSessionId: mainID, ToolId: "agy",
 	}, &child)
 
 	coordCfg, _, err := gw.prepareCoordinatorForRun(child.GetId())
@@ -76,17 +75,7 @@ func TestProjectKnowledgeRPCsAndChildThreadRoleIsolation(t *testing.T) {
 	}
 	toolsReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
 	toolsReq.Header.Set("X-Solir-Session-Id", child.GetId())
-	toolsRes, err := client.Do(toolsReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var toolList []map[string]any
-	if decErr := json.NewDecoder(toolsRes.Body).Decode(&toolList); decErr != nil {
-		t.Fatal(decErr)
-	}
-	if closeErr := toolsRes.Body.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
+	toolList := readCoordinatorTools(t, client, toolsReq)
 	if len(toolList) != 5 {
 		t.Fatalf("expected exactly 5 knowledge tools for child thread, got %d", len(toolList))
 	}
@@ -104,15 +93,8 @@ func TestProjectKnowledgeRPCsAndChildThreadRoleIsolation(t *testing.T) {
 	forbidReq.Header.Set("Content-Type", "application/json")
 	forbidReq.Header.Set("X-Solir-Project-Id", proj.GetId())
 	forbidReq.Header.Set("X-Solir-Session-Id", child.GetId())
-	forbidRes, err := client.Do(forbidReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	forbidRaw, _ := io.ReadAll(forbidRes.Body)
-	if closeErr := forbidRes.Body.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if forbidRes.StatusCode == http.StatusOK {
+	forbidStatus, forbidRaw := coordinatorResponse(t, client, forbidReq)
+	if forbidStatus == http.StatusOK {
 		t.Fatalf("expected child project_dispatch_thread to fail closed, body=%s", string(forbidRaw))
 	}
 
@@ -215,20 +197,15 @@ func assertCoordToolsCount(t *testing.T, client *http.Client, token, projectHdr,
 	if sessionHdr != "" {
 		req.Header.Set("X-Solir-Session-Id", sessionHdr)
 	}
-	res, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != wantStatus {
-		raw, _ := io.ReadAll(res.Body)
-		t.Fatalf("GET /tools status=%d want=%d body=%s", res.StatusCode, wantStatus, string(raw))
+	status, raw := coordinatorResponse(t, client, req)
+	if status != wantStatus {
+		t.Fatalf("GET /tools status=%d want=%d body=%s", status, wantStatus, string(raw))
 	}
 	if wantStatus != http.StatusOK {
 		return
 	}
 	var list []map[string]any
-	if err := json.NewDecoder(res.Body).Decode(&list); err != nil {
+	if err := json.Unmarshal(raw, &list); err != nil {
 		t.Fatal(err)
 	}
 	if len(list) != wantCount {
@@ -255,16 +232,9 @@ func assertCoordToolRejected(t *testing.T, client *http.Client, token, projectHd
 	if sessionHdr != "" {
 		req.Header.Set("X-Solir-Session-Id", sessionHdr)
 	}
-	res, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := io.ReadAll(res.Body)
-	if closeErr := res.Body.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if res.StatusCode != wantStatus {
-		t.Fatalf("POST /tool %s status=%d want=%d body=%s", toolName, res.StatusCode, wantStatus, string(raw))
+	status, raw := coordinatorResponse(t, client, req)
+	if status != wantStatus {
+		t.Fatalf("POST /tool %s status=%d want=%d body=%s", toolName, status, wantStatus, string(raw))
 	}
 }
 
@@ -304,7 +274,7 @@ func TestCoordinatorTokenSessionBindingAndFailClosedScope(t *testing.T) {
 
 	var child clefpb.Session
 	callGatewayTestRPC(t, clientPipe, "sec-child", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
-		Title: "SecChild", ProjectId: proj.GetId(), ParentSessionId: mainID, ToolId: "agy", UseWorktree: true,
+		Title: "SecChild", ProjectId: proj.GetId(), ParentSessionId: mainID, ToolId: "agy",
 	}, &child)
 
 	mainCfg, _, err := gw.prepareCoordinatorForRun(mainID)

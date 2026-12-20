@@ -57,7 +57,11 @@ impl MacGlassState {
         let json = serde_json::to_string(regions).map_err(|e| e.to_string())?;
         #[cfg(target_os = "macos")]
         {
-            let key = self.key.lock().map_err(|_| "glass lock poisoned")?.to_owned();
+            let key = self
+                .key
+                .lock()
+                .map_err(|_| "glass lock poisoned")?
+                .to_owned();
             if key <= 0 {
                 return Ok(false);
             }
@@ -75,7 +79,11 @@ impl MacGlassState {
     pub fn set_appearance(&self, mode: &str) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
-            let key = self.key.lock().map_err(|_| "glass lock poisoned")?.to_owned();
+            let key = self
+                .key
+                .lock()
+                .map_err(|_| "glass lock poisoned")?
+                .to_owned();
             if key <= 0 {
                 return Ok(false);
             }

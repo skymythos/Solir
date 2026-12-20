@@ -149,11 +149,11 @@ func ValidateSignField(field string) error {
 
 // ApprovalSignMessage builds the canonical byte message signed by device & daemon Ed25519 keys.
 func ApprovalSignMessage(challengeHash, nonce, grantScope string) []byte {
-	return []byte(fmt.Sprintf("solir.clef.approval.v1|%s|%s|%s",
+	return fmt.Appendf(nil, "solir.clef.approval.v1|%s|%s|%s",
 		strings.TrimSpace(challengeHash),
 		strings.TrimSpace(nonce),
 		strings.ToLower(strings.TrimSpace(grantScope)),
-	))
+	)
 }
 
 // VerifyAndStampApproval verifies a single-use nonce + registered device Ed25519 signature,
@@ -186,16 +186,6 @@ func (t *TrustAuthority) VerifyAndStampApproval(
 	}
 	stamp := ed25519.Sign(t.privKey, append([]byte("daemon-stamp|"), msg...))
 	return hex.EncodeToString(stamp), nil
-}
-
-// VerifyDaemonStamp validates a ServerApprovedStamp against the daemon's public key.
-func (t *TrustAuthority) VerifyDaemonStamp(challengeHash, nonce, grantScope, stampHex string) bool {
-	stamp, err := hex.DecodeString(strings.TrimSpace(stampHex))
-	if err != nil || len(stamp) != ed25519.SignatureSize {
-		return false
-	}
-	msg := append([]byte("daemon-stamp|"), ApprovalSignMessage(challengeHash, nonce, grantScope)...)
-	return ed25519.Verify(t.pubKey, msg, stamp)
 }
 
 func (t *TrustAuthority) consumeValidNonceAndCheckKey(cleanPub, nonce string) error {

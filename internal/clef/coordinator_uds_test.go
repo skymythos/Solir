@@ -3,10 +3,8 @@ package clef
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"encoding/hex"
 	"encoding/json"
-	"io"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"net"
 	"net/http"
 	"os"
@@ -16,12 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
-	"github.com/SkyMythos-ai/skybot/internal/auth"
-	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
+	"google.golang.org/protobuf/proto"
 )
 
 func newUnixCoordClient(sockPath string) *http.Client {
@@ -36,6 +31,28 @@ func newUnixCoordClient(sockPath string) *http.Client {
 	}
 }
 
+func coordinatorResponse(t *testing.T, client *http.Client, req *http.Request) (int, []byte) {
+	t.Helper()
+	status, body, err := httpbody.Do(client, req, 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, body
+}
+
+func readCoordinatorTools(t *testing.T, client *http.Client, req *http.Request) []map[string]any {
+	t.Helper()
+	status, body := coordinatorResponse(t, client, req)
+	if status != http.StatusOK {
+		t.Fatalf("list tools failed: HTTP %d", status)
+	}
+	var tools []map[string]any
+	if err := json.Unmarshal(body, &tools); err != nil {
+		t.Fatal(err)
+	}
+	return tools
+}
+
 func postCoordinatorTool(
 	t *testing.T,
 	client *http.Client,
@@ -43,56 +60,9 @@ func postCoordinatorTool(
 	input any,
 ) map[string]any {
 	t.Helper()
-	rawIn, err := json.Marshal(input)
+	out, err := callCoordToolDirect(client, sockPath, tok, projectID, sessionID, name, input)
 	if err != nil {
 		t.Fatal(err)
-	}
-	body, err := json.Marshal(coordinatorToolCallReq{
-		ID:    "call-" + name,
-		Name:  name,
-		Input: rawIn,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://unix/tool", strings.NewReader(string(body)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Solir-Project-Id", projectID)
-	req.Header.Set("X-Solir-Session-Id", sessionID)
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("POST /tool %s: %v", name, err)
-	}
-	defer func() {
-		if closeErr := resp.Body.Close(); closeErr != nil {
-			t.Logf("close body: %v", closeErr)
-		}
-	}()
-	rawResp, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /tool %s status %d: %s", name, resp.StatusCode, string(rawResp))
-	}
-	var toolRes struct {
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
-	}
-	if err := json.Unmarshal(rawResp, &toolRes); err != nil {
-		t.Fatal(err)
-	}
-	if len(toolRes.Content) == 0 {
-		t.Fatalf("empty tool content for %s", name)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(toolRes.Content[0].Text), &out); err != nil {
-		return map[string]any{"raw": toolRes.Content[0].Text}
 	}
 	return out
 }
@@ -148,17 +118,7 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	}
 	quickToolsReq.Header.Set("Authorization", "Bearer "+quickCfg.Token)
 	quickToolsReq.Header.Set("X-Solir-Session-Id", quickSess.GetId())
-	quickToolsRes, err := quickClient.Do(quickToolsReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var quickTools []map[string]any
-	if decErr := json.NewDecoder(quickToolsRes.Body).Decode(&quickTools); decErr != nil {
-		t.Fatal(decErr)
-	}
-	if closeErr := quickToolsRes.Body.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
+	quickTools := readCoordinatorTools(t, quickClient, quickToolsReq)
 	if len(quickTools) != 7 {
 		t.Fatalf("expected 7 general-chat tools, got %d", len(quickTools))
 	}
@@ -178,14 +138,8 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 		forbReq.Header.Set("Content-Type", "application/json")
 		forbReq.Header.Set("X-Solir-Project-Id", workspaceScopeProjectID)
 		forbReq.Header.Set("X-Solir-Session-Id", quickSess.GetId())
-		forbRes, doErr := quickClient.Do(forbReq)
-		if doErr != nil {
-			t.Fatal(doErr)
-		}
-		if closeErr := forbRes.Body.Close(); closeErr != nil {
-			t.Fatal(closeErr)
-		}
-		if forbRes.StatusCode == http.StatusOK {
+		forbStatus, _ := coordinatorResponse(t, quickClient, forbReq)
+		if forbStatus == http.StatusOK {
 			t.Fatalf("expected general chat to reject %s", forbiddenTool)
 		}
 	}
@@ -197,7 +151,9 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	twoThreadsStarted := make(chan struct{}, 2)
 	releaseAsyncThreads := make(chan struct{})
 
-	gw.toolExecHook = func(_ context.Context, sessionID, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		sessionID := sendReq.GetSessionId()
+		prompt := sendReq.GetPrompt()
 		sess := gw.sessionSnapshot(sessionID)
 		if sess != nil && sess.GetId() == mainID {
 			mu.Lock()
@@ -236,20 +192,13 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	client := newUnixCoordClient(coordCfg.SocketPath)
 	t.Cleanup(client.CloseIdleConnections)
 
-	var unauthErr error
 	unauthReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://unix/tools", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	unauthRes, unauthErr := client.Do(unauthReq)
-	if unauthErr != nil {
-		t.Fatal(unauthErr)
-	}
-	if closeErr := unauthRes.Body.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if unauthRes.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for missing bearer token, got %d", unauthRes.StatusCode)
+	unauthStatus, _ := coordinatorResponse(t, client, unauthReq)
+	if unauthStatus != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for missing bearer token, got %d", unauthStatus)
 	}
 
 	// 2. Authorized GET /tools lists all 10 coordinator + knowledge tools for main chat.
@@ -259,19 +208,9 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	}
 	toolsReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
 	toolsReq.Header.Set("X-Solir-Session-Id", mainID)
-	toolsRes, err := client.Do(toolsReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var toolList []map[string]any
-	if decErr := json.NewDecoder(toolsRes.Body).Decode(&toolList); decErr != nil {
-		t.Fatal(decErr)
-	}
-	if closeErr := toolsRes.Body.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if len(toolList) != 20 {
-		t.Fatalf("expected 20 coordinator + security + knowledge + workspace + a2ui tools, got %d", len(toolList))
+	toolList := readCoordinatorTools(t, client, toolsReq)
+	if len(toolList) != 19 {
+		t.Fatalf("expected 19 coordinator + security + knowledge + workspace + a2ui tools, got %d", len(toolList))
 	}
 
 	// 3. Synchronous dispatch (wait=true) + child thread scoped to knowledge tools only.
@@ -302,19 +241,12 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 		childReq.Header.Set("Content-Type", "application/json")
 		childReq.Header.Set("X-Solir-Project-Id", proj.GetId())
 		childReq.Header.Set("X-Solir-Session-Id", syncThreadID)
-		childRes, doErr := client.Do(childReq)
-		if doErr != nil {
-			t.Fatal(doErr)
-		}
-		if closeErr := childRes.Body.Close(); closeErr != nil {
-			t.Fatal(closeErr)
-		}
-		if childRes.StatusCode == http.StatusOK {
+		childStatus, _ := coordinatorResponse(t, client, childReq)
+		if childStatus == http.StatusOK {
 			t.Fatalf("expected child thread to reject %s", wsTool)
 		}
 	}
 
-	// Inspect, list, stop, & merge sync thread via coordinator tools.
 	inspected := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_inspect_thread", map[string]any{
 		"thread_id": syncThreadID,
 	})
@@ -329,17 +261,10 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	listReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
 	listReq.Header.Set("Content-Type", "application/json")
 	listReq.Header.Set("X-Solir-Project-Id", proj.GetId())
-	listRes, err := client.Do(listReq)
-	if err != nil {
-		t.Fatal(err)
+	listStatus, _ := coordinatorResponse(t, client, listReq)
+	if listStatus != http.StatusOK {
+		t.Fatalf("project_list_threads status=%d", listStatus)
 	}
-	if listRes.StatusCode != http.StatusOK {
-		t.Fatalf("project_list_threads status=%d", listRes.StatusCode)
-	}
-	if closeErr := listRes.Body.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-
 	// Cross-project thread inspect must fail.
 	badReqBody, _ := json.Marshal(coordinatorToolCallReq{ID: "x", Name: "project_inspect_thread", Input: json.RawMessage(`{"thread_id":"` + syncThreadID + `"}`)})
 	badReq, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://unix/tool", strings.NewReader(string(badReqBody)))
@@ -349,28 +274,14 @@ func TestGatewayCoordinatorUDSBridgeAndParallelThreads(t *testing.T) {
 	badReq.Header.Set("Authorization", "Bearer "+coordCfg.Token)
 	badReq.Header.Set("Content-Type", "application/json")
 	badReq.Header.Set("X-Solir-Project-Id", "proj-other")
-	badRes, err := client.Do(badReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if closeErr := badRes.Body.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if badRes.StatusCode == http.StatusOK {
+	badStatus, _ := coordinatorResponse(t, client, badReq)
+	if badStatus == http.StatusOK {
 		t.Fatalf("expected cross-project inspect to be rejected")
 	}
 
 	gw.stateMu.Lock()
 	gw.permissionMode = clefpb.PermissionMode_PERMISSION_MODE_AUTO
 	gw.stateMu.Unlock()
-
-	merged := postCoordinatorTool(t, client, coordCfg.SocketPath, coordCfg.Token, proj.GetId(), mainID, "project_merge_thread", map[string]any{
-		"thread_id":        syncThreadID,
-		"cleanup_worktree": true,
-	})
-	if merged["merged"] != true {
-		t.Fatalf("expected sync thread merge=true, got %+v", merged)
-	}
 
 	gw.stateMu.Lock()
 	gw.permissionMode = clefpb.PermissionMode_PERMISSION_MODE_STANDARD
@@ -442,11 +353,10 @@ doneReading:
 		t.Fatalf("expected at least 2 STREAM_BLOCK_KIND_NOTICE events on Main Chat, got %d", noticeCount)
 	}
 
-	// 5. InvokeCoordinatorTool end-to-end (coordinator-call bridge) & CLI prompt helper.
 	var callBuf bytes.Buffer
-	callErr := projects.InvokeCoordinatorTool(
+	callErr := mcp.InvokeTool(
 		context.Background(),
-		projects.CoordinatorMCPConfig{
+		mcp.Config{
 			SocketPath: coordCfg.SocketPath,
 			Token:      coordCfg.Token,
 			ProjectID:  proj.GetId(),
@@ -460,9 +370,9 @@ doneReading:
 		t.Fatalf("InvokeCoordinatorTool(project_dispatch_thread) failed: err=%v out=%q", callErr, callBuf.String())
 	}
 	var listBuf bytes.Buffer
-	if listErr := projects.InvokeCoordinatorTool(
+	if listErr := mcp.InvokeTool(
 		context.Background(),
-		projects.CoordinatorMCPConfig{
+		mcp.Config{
 			SocketPath: coordCfg.SocketPath,
 			Token:      coordCfg.Token,
 			ProjectID:  proj.GetId(),
@@ -485,15 +395,7 @@ doneReading:
 		t.Fatalf("expected coordinatorSystemPrompt to enforce Fast/Slow Path autonomous routing, got %q", coordinatorSystemPrompt)
 	}
 	agyPrompt := buildCoordinatorPromptForCLI("agy", coordCfg)
-	if !strings.Contains(agyPrompt, "coordinator-call") ||
-		!strings.Contains(agyPrompt, coordCfg.SocketPath) ||
-		!strings.Contains(agyPrompt, proj.GetId()) ||
-		!strings.Contains(agyPrompt, mainID) ||
-		!strings.Contains(agyPrompt, "--tool project_dispatch_thread") ||
-		!strings.Contains(agyPrompt, `"use_worktree":false`) ||
-		!strings.Contains(agyPrompt, `"wait":false`) ||
-		!strings.Contains(agyPrompt, "invoke_subagent") ||
-		strings.Contains(agyPrompt, "When the user asks to open") {
+	if agyPrompt != coordCfg.SystemPrompt {
 		t.Fatalf("unexpected agy coordinator prompt: %q", agyPrompt)
 	}
 
@@ -507,134 +409,11 @@ doneReading:
 	}
 }
 
-func replyReverseApprovalWithScope(
-	t *testing.T,
-	clientPipe net.Conn,
-	devPriv ed25519.PrivateKey,
-	devPubHex string,
-	scope clefpb.GrantScope,
-	scopeLabel string,
-) {
-	t.Helper()
-	for {
-		kind, body, err := bus.DecodeFrame(clientPipe)
-		if err != nil {
-			t.Fatalf("decode frame waiting approval request: %v", err)
-		}
-		if kind != bus.FrameKindRPCReq {
-			continue
-		}
-		var kReq clefpb.RpcRequest
-		if err := proto.Unmarshal(body, &kReq); err != nil {
-			t.Fatal(err)
-		}
-		if kReq.GetOp() != clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST {
-			continue
-		}
-		var apReq clefpb.ApprovalRequest
-		if err := proto.Unmarshal(kReq.GetPayload(), &apReq); err != nil {
-			t.Fatal(err)
-		}
-		msg := auth.ApprovalSignMessage(apReq.GetChallengeHash(), apReq.GetNonce(), scopeLabel)
-		sigHex := hex.EncodeToString(ed25519.Sign(devPriv, msg))
-		replyBytes, err := proto.Marshal(&clefpb.ApprovalReply{
-			ApprovalId:   apReq.GetApprovalId(),
-			GrantScope:   scope,
-			PublicKeyHex: devPubHex,
-			SignatureHex: sigHex,
-			Actor:        "Test Merge Approval",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		resBytes, err := proto.Marshal(&clefpb.RpcResponse{
-			ReqId:   kReq.GetReqId(),
-			Ok:      true,
-			Payload: replyBytes,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := bus.EncodeFrame(clientPipe, bus.FrameKindRPCRes, resBytes); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-}
-
-func TestCoordinatorMergeStatusAndApprovalGates(t *testing.T) {
+func TestCoordinatorCannotMergeIntoOriginal(t *testing.T) {
 	env := newWaveTestEnv(t)
-
-	var th clefpb.Session
-	callGatewayTestRPC(t, env.clientPipe, "merge-child", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
-		Title:           "MergeGateThread",
-		ProjectId:       env.project.GetId(),
-		ParentSessionId: env.mainID,
-		ToolId:          "claude",
-		UseWorktree:     true,
-	}, &th)
-
-	targetFile := filepath.Join(th.GetWorktreePath(), "gated.txt")
-	if err := os.WriteFile(targetFile, []byte("gated change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, blockedStatus := range []string{"running", "waiting_approval", "failed", "stopped", "interrupted"} {
-		env.gw.setSessionRunStatus(th.GetId(), blockedStatus)
-		_, err := callCoordToolDirect(env.client, env.coordCfg.SocketPath, env.coordCfg.Token, env.project.GetId(), env.mainID, "project_merge_thread", map[string]any{
-			"thread_id": th.GetId(),
-		})
-		if err == nil {
-			t.Fatalf("expected project_merge_thread to reject status %q", blockedStatus)
-		}
-	}
-
-	for _, activeStatus := range []string{"running", "waiting_approval"} {
-		env.gw.setSessionRunStatus(th.GetId(), activeStatus)
-		if _, err := env.gw.mergeSessionInternal(context.Background(), &clefpb.MergeSessionRequest{SessionId: th.GetId()}); err == nil {
-			t.Fatalf("expected mergeSessionInternal to reject active status %q", activeStatus)
-		}
-	}
-
-	env.gw.setSessionRunStatus(th.GetId(), "done")
-	denyErrCh := make(chan error, 1)
-	go func() {
-		_, err := callCoordToolDirect(env.client, env.coordCfg.SocketPath, env.coordCfg.Token, env.project.GetId(), env.mainID, "project_merge_thread", map[string]any{
-			"thread_id": th.GetId(),
-		})
-		denyErrCh <- err
-	}()
-	replyReverseApprovalWithScope(t, env.clientPipe, env.devPriv, env.devPubHex, clefpb.GrantScope_GRANT_SCOPE_DENY, "deny")
-	if err := <-denyErrCh; err == nil {
-		t.Fatal("expected merge to fail closed when approval is denied")
-	}
-
-	repoDir := filepath.Join(env.userHome, "repo")
-	if _, statErr := os.Stat(filepath.Join(repoDir, "gated.txt")); !os.IsNotExist(statErr) {
-		t.Fatalf("expected gated.txt not merged after denial, statErr=%v", statErr)
-	}
-
-	approveResCh := make(chan map[string]any, 1)
-	approveErrCh := make(chan error, 1)
-	go func() {
-		res, err := callCoordToolDirect(env.client, env.coordCfg.SocketPath, env.coordCfg.Token, env.project.GetId(), env.mainID, "project_merge_thread", map[string]any{
-			"thread_id":        th.GetId(),
-			"cleanup_worktree": true,
-		})
-		approveResCh <- res
-		approveErrCh <- err
-	}()
-	replyReverseApprovalWithScope(t, env.clientPipe, env.devPriv, env.devPubHex, clefpb.GrantScope_GRANT_SCOPE_ONCE, "once")
-	if err := <-approveErrCh; err != nil {
-		t.Fatalf("expected merge after approval to succeed, got: %v", err)
-	}
-	res := <-approveResCh
-	if res["merged"] != true {
-		t.Fatalf("expected merged=true after approval, got %+v", res)
-	}
-	got, err := os.ReadFile(filepath.Join(repoDir, "gated.txt"))
-	if err != nil || strings.TrimSpace(string(got)) != "gated change" {
-		t.Fatalf("expected gated.txt merged into main repo, got %q err=%v", string(got), err)
+	_, err := callCoordToolDirect(env.client, env.coordCfg.SocketPath, env.coordCfg.Token, env.project.GetId(), env.mainID, "project_merge_thread", map[string]any{"thread_id": env.mainID})
+	if err == nil {
+		t.Fatal("unexpected coordinator merge permission")
 	}
 }
 
@@ -655,12 +434,6 @@ func TestCoordinatorAdaptiveCLIDelegationAndModelRouting(t *testing.T) {
 	initGatewayGitRepo(t, repoDir)
 
 	gw := openTestProjectGateway(t, solirHome, userHome)
-	t.Cleanup(func() {
-		if err := gw.Close(); err != nil {
-			t.Logf("gw close: %v", err)
-		}
-	})
-
 	serverPipe, clientPipe := net.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
 	serveDone := make(chan struct{})
@@ -668,19 +441,22 @@ func TestCoordinatorAdaptiveCLIDelegationAndModelRouting(t *testing.T) {
 		defer close(serveDone)
 		_ = gw.ServeStream(ctx, serverPipe, PeerContext{Transport: "unix-socket"})
 	}()
-	t.Cleanup(func() {
+	stop := sync.OnceFunc(func() {
 		cancel()
 		_ = clientPipe.Close()
 		_ = serverPipe.Close()
 		<-serveDone
+		if err := gw.Close(); err != nil {
+			t.Errorf("close gateway: %v", err)
+		}
 	})
+	t.Cleanup(stop)
 
 	var proj clefpb.Project
 	callGatewayTestRPC(t, clientPipe, "adaptive-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
 		Name: "AdaptiveProj", Dir: repoDir, CoordinatorTool: "agy",
 	}, &proj)
 	mainID := proj.GetMainSessionId()
-	gw.setSessionRunPreference(mainID, "agy", "gemini-4-neon", "high")
 	gw.syncSessionRuntimeSelection(mainID, "agy", "gemini-4-neon", "high")
 
 	mockBinDir := filepath.Join(tmp, "bins")
@@ -717,9 +493,11 @@ func TestCoordinatorAdaptiveCLIDelegationAndModelRouting(t *testing.T) {
 
 	var mu sync.Mutex
 	dispatchedReqs := make(map[string]*clefpb.SendPromptRequest)
-	gw.toolExecHook = func(_ context.Context, sessionID, _ string, toolID string, _ string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		sessionID := sendReq.GetSessionId()
+		toolID := sendReq.GetToolId()
 		mu.Lock()
-		dispatchedReqs[sessionID] = proto.Clone(sendReq).(*clefpb.SendPromptRequest)
+		dispatchedReqs[sessionID] = proto.CloneOf(sendReq)
 		mu.Unlock()
 		return parsedCLIOutput{Text: "done via " + toolID}, nil
 	}
@@ -826,6 +604,7 @@ func TestCoordinatorAdaptiveCLIDelegationAndModelRouting(t *testing.T) {
 		t.Fatalf("expected codex thread %s in ListThreadsResponse", codexID)
 	}
 
+	stop()
 	gwReloaded := openTestProjectGateway(t, solirHome, userHome)
 	t.Cleanup(func() {
 		if err := gwReloaded.Close(); err != nil {
@@ -852,7 +631,8 @@ func setupThreadReuseGatewayTest(t *testing.T) (*Gateway, net.Conn, *clefpb.Proj
 			t.Logf("gw close: %v", err)
 		}
 	})
-	gw.toolExecHook = func(_ context.Context, _ string, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		prompt := sendReq.GetPrompt()
 		return parsedCLIOutput{Text: "done: " + prompt}, nil
 	}
 

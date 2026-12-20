@@ -1,16 +1,18 @@
+mod approval;
 pub mod bridge;
 pub mod browser;
 pub mod delight;
 pub mod i18n_gen;
 pub mod i18n_store;
 pub mod macos_glass;
+mod media;
+mod placement;
 pub mod sidecar;
 
 use std::collections::HashMap;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use base64::Engine as _;
 use pqc_updater::{verify_pqc_update_bundle, HybridPublicKeySet, TufTargetManifest};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -19,8 +21,8 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::window::{Color, Effect, EffectState, EffectsBuilder};
 use tauri::{
-    http::Response, AppHandle, LogicalPosition, Manager, RunEvent, Theme, TitleBarStyle, WebviewUrl,
-    WebviewWindowBuilder,
+    http::Response, AppHandle, LogicalPosition, Manager, RunEvent, Theme, TitleBarStyle,
+    WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -105,7 +107,10 @@ fn get_desktop_runtime_info(state: tauri::State<'_, AppDesktopState>) -> Runtime
         pqc_updater: "TUF+Ed25519+ML-DSA-87".to_string(),
         supports_vibrancy: cfg!(any(target_os = "macos", target_os = "windows")),
         supports_system_keychain: true,
-        supported_methods: SUPPORTED_NATIVE_METHODS.iter().map(|s| (*s).to_string()).collect(),
+        supported_methods: SUPPORTED_NATIVE_METHODS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
     }
 }
 
@@ -149,7 +154,7 @@ fn verify_pqc_update(req: PqcUpdateVerifyRequest) -> PqcUpdateVerifyResult {
 
 #[tauri::command]
 #[specta::specta]
-fn set_window_vibrancy(window: tauri::WebviewWindow, enabled: bool) -> Result<bool, String> {
+fn set_window_vibrancy(window: tauri::Window, enabled: bool) -> Result<bool, String> {
     if !enabled {
         window.set_effects(None).map_err(|e| e.to_string())?;
         return Ok(false);
@@ -161,13 +166,17 @@ fn set_window_vibrancy(window: tauri::WebviewWindow, enabled: bool) -> Result<bo
             .state(EffectState::Active)
             .radius(14.0)
             .build();
-        window.set_effects(Some(effects)).map_err(|e| e.to_string())?;
+        window
+            .set_effects(Some(effects))
+            .map_err(|e| e.to_string())?;
         Ok(true)
     }
     #[cfg(target_os = "windows")]
     {
         let effects = EffectsBuilder::new().effect(Effect::Mica).build();
-        window.set_effects(Some(effects)).map_err(|e| e.to_string())?;
+        window
+            .set_effects(Some(effects))
+            .map_err(|e| e.to_string())?;
         Ok(true)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -190,9 +199,11 @@ fn get_p2p_pairing_ticket_json(state: tauri::State<'_, AppDesktopState>) -> Resu
     serde_json::to_string(&ticket).map_err(|e| e.to_string())
 }
 
-/// Raw Binary IPC GET (Research Blueprint §5.3): returns raw bytes (`ArrayBuffer`), ZERO JSON/Base64.
 #[tauri::command]
-fn cache_get_raw(handle: String, state: tauri::State<'_, AppDesktopState>) -> Result<IpcResponse, String> {
+fn cache_get_raw(
+    handle: String,
+    state: tauri::State<'_, AppDesktopState>,
+) -> Result<IpcResponse, String> {
     let guard = state
         .runtime
         .lock()
@@ -201,10 +212,11 @@ fn cache_get_raw(handle: String, state: tauri::State<'_, AppDesktopState>) -> Re
     Ok(IpcResponse::new(bytes))
 }
 
-/// Raw Binary IPC PUT (Research Blueprint §5.3): accepts raw `ArrayBuffer` body via `InvokeBody::Raw`,
-/// with handle passed in `x-solir-handle` header — ZERO JSON/Base64 serialization overhead.
 #[tauri::command]
-fn cache_put_raw(request: Request<'_>, state: tauri::State<'_, AppDesktopState>) -> Result<usize, String> {
+fn cache_put_raw(
+    request: Request<'_>,
+    state: tauri::State<'_, AppDesktopState>,
+) -> Result<usize, String> {
     let handle = request
         .headers()
         .get("x-solir-handle")
@@ -214,7 +226,9 @@ fn cache_put_raw(request: Request<'_>, state: tauri::State<'_, AppDesktopState>)
     let bytes = match request.body() {
         InvokeBody::Raw(raw) => raw.clone(),
         InvokeBody::Json(_) => {
-            return Err("INV-08 violation: cache_put_raw requires Raw Binary ArrayBuffer body".to_string());
+            return Err(
+                "INV-08 violation: cache_put_raw requires Raw Binary ArrayBuffer body".to_string(),
+            );
         }
     };
     let len = bytes.len();
@@ -295,7 +309,7 @@ fn open_path_in_host(target_path: &NonEmptyPath, app: Option<HostAppId>) -> Resu
     let path_str = target_path.as_str();
     #[cfg(target_os = "macos")]
     let mut cmd = {
-        let mut c = Command::new("open");
+        let mut c = Command::new("/usr/bin/open");
         if let Some(app_name) = app.and_then(HostAppId::macos_app_name) {
             c.args(["-a", app_name]);
         }
@@ -320,72 +334,29 @@ fn open_path_in_host(target_path: &NonEmptyPath, app: Option<HostAppId>) -> Resu
         c.arg(path_str);
         c
     };
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("file.openInHost failed: {e}"))
+    let status = cmd
+        .status()
+        .map_err(|e| format!("file.openInHost failed: {e}"))?;
+    if !status.success() {
+        return Err(format!("file.openInHost failed: {status}"));
+    }
+    Ok(())
 }
 
-fn pick_directory_dialog(title: Option<&str>) -> Option<String> {
-    #[cfg(target_os = "macos")]
-    {
-        let prompt = title.unwrap_or("Select Folder").replace('"', "");
-        let script = format!("POSIX path of (choose folder with prompt \"{prompt}\")");
-        let output = Command::new("osascript")
-            .args(["-e", &script])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if selected.is_empty() {
-            None
-        } else {
-            Some(selected)
-        }
+async fn pick_directory_dialog(window: &tauri::Window, title: Option<String>) -> Option<String> {
+    let mut picker = rfd::AsyncFileDialog::new()
+        .set_parent(window)
+        .set_can_create_directories(true);
+    if let Some(title) = title {
+        picker = picker.set_title(title);
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let mut cmd = Command::new("zenity");
-        cmd.args(["--file-selection", "--directory"]);
-        if let Some(t) = title {
-            cmd.args(["--title", t]);
-        }
-        let output = cmd.output().ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if selected.is_empty() {
-            None
-        } else {
-            Some(selected)
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = title;
-        None
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TrustAuthorizePrompt {
-    challenge_hash: String,
-    nonce: String,
+    let folder = picker.pick_folder().await?;
+    folder.path().to_str().map(str::to_owned)
 }
 
 #[derive(Deserialize)]
 struct HandleArgs {
     handle: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CachePutArgs {
-    handle: String,
-    bytes_base64: String,
 }
 
 #[derive(Deserialize)]
@@ -436,42 +407,57 @@ struct NotifyArgs {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LinkSendArgs {
-    frame_base64: String,
-}
-
-#[derive(Deserialize)]
 struct SetEnabledArgs {
     enabled: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum NativeCommand {
-    CacheGet { handle: String },
-    CachePut { handle: String, bytes: Vec<u8> },
-    CacheEvict { handle: String },
-    StorageGetString { key: String },
-    StorageSetString { key: String, value: String },
-    StorageRemove { key: String },
-    FilePickDirectory { title: Option<String> },
+    CacheEvict {
+        handle: String,
+    },
+    StorageGetString {
+        key: String,
+    },
+    StorageSetString {
+        key: String,
+        value: String,
+    },
+    StorageRemove {
+        key: String,
+    },
+    FilePickDirectory {
+        title: Option<String>,
+    },
     FileOpenInHost {
         path: NonEmptyPath,
         app: Option<HostAppId>,
     },
     ComputerUseStatus,
-    ComputerUseSetEnabled { enabled: bool },
+    ComputerUseSetEnabled {
+        enabled: bool,
+    },
     ComputerUseRequestPermissions,
-    SecureStorageHasKey { key: String },
-    SecureStorageSetSecret { key: String, value: String },
-    SecureStorageDeleteSecret { key: String },
-    HostUiSetColorScheme { pref: ColorSchemePref },
-    HostUiCopyToClipboard { text: String },
-    HostUiNotify { title: String, body: String },
-    LinkSend { frame: Vec<u8> },
-    LinkOnFrame,
-    TrustPublicKey,
-    TrustAuthorize(TrustAuthorizePrompt),
+    SecureStorageHasKey {
+        key: String,
+    },
+    SecureStorageSetSecret {
+        key: String,
+        value: String,
+    },
+    SecureStorageDeleteSecret {
+        key: String,
+    },
+    HostUiSetColorScheme {
+        pref: ColorSchemePref,
+    },
+    HostUiCopyToClipboard {
+        text: String,
+    },
+    HostUiNotify {
+        title: String,
+        body: String,
+    },
 }
 
 fn parse_args<T: serde::de::DeserializeOwned>(
@@ -481,26 +467,8 @@ fn parse_args<T: serde::de::DeserializeOwned>(
     serde_json::from_value(args).map_err(|e| format!("invalid args for {method}: {e}"))
 }
 
-/// L0 boundary parser for all 18 NativeModules desktop commands (INV-03, INV-10).
-/// Parses, normalizes, and validates untrusted JSON args ONCE before L2 dispatch.
 fn parse_native_command(method: &str, args: serde_json::Value) -> Result<NativeCommand, String> {
     match method {
-        "cache.get" => {
-            let parsed: HandleArgs = parse_args(method, args)?;
-            Ok(NativeCommand::CacheGet {
-                handle: parsed.handle,
-            })
-        }
-        "cache.put" => {
-            let parsed: CachePutArgs = parse_args(method, args)?;
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(&parsed.bytes_base64)
-                .map_err(|e| format!("invalid base64 payload: {e}"))?;
-            Ok(NativeCommand::CachePut {
-                handle: parsed.handle,
-                bytes,
-            })
-        }
         "cache.evict" => {
             let parsed: HandleArgs = parse_args(method, args)?;
             Ok(NativeCommand::CacheEvict {
@@ -575,46 +543,18 @@ fn parse_native_command(method: &str, args: serde_json::Value) -> Result<NativeC
                 body: parsed.body,
             })
         }
-        "link.send" => {
-            let parsed: LinkSendArgs = parse_args(method, args)?;
-            let frame = base64::engine::general_purpose::STANDARD
-                .decode(&parsed.frame_base64)
-                .map_err(|e| format!("invalid link frame base64: {e}"))?;
-            Ok(NativeCommand::LinkSend { frame })
-        }
-        "link.onFrame" => Ok(NativeCommand::LinkOnFrame),
-        "trust.publicKey" => Ok(NativeCommand::TrustPublicKey),
-        "trust.authorize" => {
-            let prompt: TrustAuthorizePrompt = parse_args(method, args)?;
-            Ok(NativeCommand::TrustAuthorize(prompt))
-        }
-        _ => Err(format!("INV-03 violation: unsupported native method {method}")),
+        _ => Err(format!(
+            "INV-03 violation: unsupported native method {method}"
+        )),
     }
 }
 
-fn execute_native_command(
-    window: &tauri::WebviewWindow,
+async fn execute_native_command(
+    window: &tauri::Window,
     state: &AppDesktopState,
     cmd: NativeCommand,
 ) -> Result<serde_json::Value, String> {
     match cmd {
-        NativeCommand::CacheGet { handle } => {
-            let guard = state
-                .runtime
-                .lock()
-                .map_err(|_| "runtime lock poisoned".to_string())?;
-            let found = guard.get_handle_bytes(&handle).map(|b| b.len());
-            Ok(serde_json::json!({ "ok": true, "bytes": found }))
-        }
-        NativeCommand::CachePut { handle, bytes } => {
-            let len = bytes.len();
-            let mut guard = state
-                .runtime
-                .lock()
-                .map_err(|_| "runtime lock poisoned".to_string())?;
-            guard.put_handle_bytes(&handle, bytes)?;
-            Ok(serde_json::json!({ "ok": true, "bytes": len }))
-        }
         NativeCommand::CacheEvict { handle } => {
             let mut guard = state
                 .runtime
@@ -648,7 +588,7 @@ fn execute_native_command(
             Ok(serde_json::json!({ "ok": true, "removed": removed }))
         }
         NativeCommand::FilePickDirectory { title } => {
-            let selected = pick_directory_dialog(title.as_deref());
+            let selected = pick_directory_dialog(window, title).await;
             Ok(serde_json::json!({ "ok": true, "path": selected }))
         }
         NativeCommand::FileOpenInHost { path, app } => {
@@ -738,56 +678,33 @@ fn execute_native_command(
             Ok(serde_json::json!({ "ok": true, "pref": pref.as_str() }))
         }
         NativeCommand::HostUiCopyToClipboard { text } => {
-            let mut guard = state
-                .runtime
-                .lock()
-                .map_err(|_| "runtime lock poisoned".to_string())?;
-            guard.clipboard_last = Some(text);
+            let mut runtime = state.runtime.lock().map_err(|_| "runtime lock poisoned")?;
+            runtime.copy_to_clipboard(text)?;
             Ok(serde_json::json!({ "ok": true }))
         }
         NativeCommand::HostUiNotify { title, body } => {
-            Ok(serde_json::json!({ "ok": true, "title": title, "body": body }))
-        }
-        NativeCommand::LinkSend { frame } => {
-            state.sidecar.send_frame(&frame)?;
+            notify_rust::Notification::new()
+                .appname("Solir")
+                .summary(&title)
+                .body(&body)
+                .show()
+                .map_err(|e| e.to_string())?;
             Ok(serde_json::json!({ "ok": true }))
-        }
-        NativeCommand::LinkOnFrame => Ok(serde_json::json!({
-            "ok": true,
-            "channel": "window.solirEmitLinkFrame",
-        })),
-        NativeCommand::TrustPublicKey => Ok(serde_json::json!({
-            "ok": true,
-            "publicKeyHex": state.sidecar.device_public_key_hex,
-        })),
-        NativeCommand::TrustAuthorize(prompt) => {
-            let scope = "once";
-            let sig = state
-                .sidecar
-                .sign_approval(&prompt.challenge_hash, &prompt.nonce, scope);
-            Ok(serde_json::json!({
-                "ok": true,
-                "grantScope": scope,
-                "publicKeyHex": state.sidecar.device_public_key_hex,
-                "signatureHex": sig,
-                "actor": "Tauri Host",
-            }))
         }
     }
 }
 
 #[tauri::command]
-fn stave_native_invoke(
-    window: tauri::WebviewWindow,
+async fn stave_native_invoke(
+    webview: tauri::Webview,
     method: String,
     args: serde_json::Value,
     state: tauri::State<'_, AppDesktopState>,
 ) -> Result<serde_json::Value, String> {
     let cmd = parse_native_command(&method, args)?;
-    execute_native_command(&window, &state, cmd)
+    execute_native_command(&webview.window(), &state, cmd).await
 }
 
-/// Builds the typed `tauri-specta` command registry for TypeScript codegen.
 pub fn build_specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new().commands(tauri_specta::collect_commands![
         get_desktop_runtime_info,
@@ -807,88 +724,14 @@ fn current_target_os() -> DesktopTargetOS {
     }
 }
 
-fn build_desktop_bridge_init_script(platform_name: &str) -> String {
-    let has_glass = if cfg!(target_os = "macos") { "true" } else { "false" };
-    format!(
-        r#"(function(){{
-  var invoke = function(cmd, args) {{
-    var internals = window.__TAURI_INTERNALS__;
-    if (internals && typeof internals.invoke === 'function') {{
-      return internals.invoke(cmd, args);
-    }}
-    return Promise.reject(new Error('tauri ipc unavailable'));
-  }};
-  var browserCmds = {{
-    open: 'browser_open_or_navigate',
-    navigate: 'browser_open_or_navigate',
-    setBounds: 'browser_set_bounds',
-    setVisible: 'browser_set_visible',
-    reload: 'browser_reload',
-    goBack: 'browser_go_back',
-    goForward: 'browser_go_forward',
-    close: 'browser_close_tab',
-    startAnnotationPicker: 'browser_start_annotation_picker',
-    captureSnapshot: 'browser_capture_snapshot'
-  }};
-  var subscribeCustomEvent = function(eventName, cb) {{
-    var handler = function(ev) {{ if (ev && ev.detail) {{ cb(ev.detail); }} }};
-    window.addEventListener(eventName, handler);
-    return function() {{ window.removeEventListener(eventName, handler); }};
-  }};
-  window.solirHost = 'tauri-2';
-  window.solirPlatform = '{p}';
-  window.solirRawBinaryIpc = true;
-  window.solirDesktopBridge = {{
-    host: 'tauri-2',
-    platform: '{p}',
-    hasNativeGlass: {g},
-    invoke: invoke,
-    glass: {{
-      setRegions: function(regions) {{ return invoke('glass_set_regions', {{ regions: regions }}); }},
-      setAppearance: function(mode) {{ return invoke('glass_set_appearance', {{ mode: mode }}); }}
-    }},
-    browser: {{
-      invoke: function(req) {{
-        var op = req && (req.op || req.action);
-        var cmd = browserCmds[op];
-        if (!cmd) {{ return Promise.resolve({{ ok: false, error: 'unsupported browser op' }}); }}
-        return invoke(cmd, req);
-      }},
-      onEvent: function(cb) {{ return subscribeCustomEvent('solir:browser-event', cb); }},
-      toggleDevTools: function(tabId) {{ return invoke('browser_open_devtools', {{ tabId: tabId }}); }}
-    }},
-    desktopDelight: {{
-      detachTab: function(tabId, _kind, title) {{ return invoke('detach_tab', {{ tabId: tabId, title: title }}); }},
-      restoreTab: function(tabId) {{ return invoke('restore_tab', {{ tabId: tabId }}); }},
-      toggleMiniOverlay: function() {{ return invoke('toggle_mini_overlay', {{}}); }},
-      submitOverlayPrompt: function(prompt) {{ return invoke('submit_overlay_prompt', {{ prompt: prompt }}); }},
-      captureAppshot: function(mode) {{ return invoke('capture_appshot', {{ mode: mode }}); }}
-    }},
-    hostEvents: {{
-      onEvent: function(cb) {{ return subscribeCustomEvent('solir:host-event', cb); }},
-      showContextMenu: function() {{ return Promise.resolve(null); }}
-    }}
-  }};
-  var apply = function() {{
-    if (document.documentElement) {{
-      document.documentElement.dataset.solirImmersive = '{p}';
-      document.documentElement.dataset.solirHost = 'tauri-2';
-      document.documentElement.dataset.solirPlatform = '{p}';
-    }}
-  }};
-  apply();
-  document.addEventListener('DOMContentLoaded', apply);
-}})();"#,
-        p = platform_name,
-        g = has_glass
-    )
-}
-
 fn mount_main_window_glass(app: &tauri::App, main_win: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     {
         if let Ok(ns_view_ptr) = main_win.ns_view() {
-            let _ = unsafe { app.state::<macos_glass::MacGlassState>().ensure_mounted(ns_view_ptr) };
+            let _ = unsafe {
+                app.state::<macos_glass::MacGlassState>()
+                    .ensure_mounted(ns_view_ptr)
+            };
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -898,7 +741,7 @@ fn mount_main_window_glass(app: &tauri::App, main_win: &tauri::WebviewWindow) {
 }
 
 fn focus_or_toggle_main_window(app: &AppHandle, toggle_if_focused: bool) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_window("main") {
         if toggle_if_focused && window.is_focused().unwrap_or(false) {
             let _ = window.hide();
         } else {
@@ -913,19 +756,41 @@ fn build_localized_tray_menu(
     app: &AppHandle,
     store: &DesktopI18nStore,
 ) -> tauri::Result<Menu<tauri::Wry>> {
-    let show_item = MenuItem::with_id(app, "show", store.t(SolirTextKey::TrayShow), true, None::<&str>)?;
-    let hide_item = MenuItem::with_id(app, "hide", store.t(SolirTextKey::TrayHide), true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", store.t(SolirTextKey::TrayQuit), true, None::<&str>)?;
+    let show_item = MenuItem::with_id(
+        app,
+        "show",
+        store.t(SolirTextKey::TrayShow),
+        true,
+        None::<&str>,
+    )?;
+    let hide_item = MenuItem::with_id(
+        app,
+        "hide",
+        store.t(SolirTextKey::TrayHide),
+        true,
+        None::<&str>,
+    )?;
+    let quit_item = MenuItem::with_id(
+        app,
+        "quit",
+        store.t(SolirTextKey::TrayQuit),
+        true,
+        None::<&str>,
+    )?;
     Menu::with_items(app, &[&show_item, &hide_item, &quit_item])
 }
 
 #[tauri::command]
-fn link_send_raw(req: Request<'_>, state: tauri::State<'_, AppDesktopState>) -> Result<(), String> {
+fn link_send_raw(
+    webview: tauri::Webview,
+    req: Request<'_>,
+    state: tauri::State<'_, AppDesktopState>,
+) -> Result<(), String> {
     let bytes: &[u8] = match req.body() {
         InvokeBody::Raw(b) => b.as_slice(),
         InvokeBody::Json(_) => return Err("link_send_raw requires Raw Binary ArrayBuffer".into()),
     };
-    state.sidecar.send_frame(bytes)
+    state.sidecar.send_frame(&webview, bytes)
 }
 
 #[tauri::command]
@@ -933,58 +798,14 @@ fn trust_public_key(state: tauri::State<'_, AppDesktopState>) -> String {
     state.sidecar.device_public_key_hex.clone()
 }
 
-fn confirm_trust_approval(prompt: &TrustAuthorizePrompt) -> Result<String, String> {
-    if let Ok(auto) = std::env::var("SOLIR_TRUST_AUTO_DECISION") {
-        let normalized = auto.trim().to_ascii_lowercase();
-        if normalized == "once" || normalized == "project" || normalized == "deny" {
-            return Ok(normalized);
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let script = format!(
-            "display dialog \"Authorize Solir action?\\nChallenge: {}\" buttons {{\"Deny\", \"Allow Once\"}} default button \"Deny\" with title \"Solir Security Approval\"",
-            prompt.challenge_hash.chars().take(16).collect::<String>()
-        );
-        let out = Command::new("osascript").args(["-e", &script]).output();
-        if let Ok(res) = out {
-            let stdout = String::from_utf8_lossy(&res.stdout);
-            if res.status.success() && stdout.contains("Allow Once") {
-                return Ok("once".to_string());
-            }
-        }
-        Ok("deny".to_string())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = prompt;
-        Ok("deny".to_string())
-    }
-}
-
 #[tauri::command]
 fn trust_authorize(
+    webview: tauri::Webview,
     state: tauri::State<'_, AppDesktopState>,
-    prompt: TrustAuthorizePrompt,
+    prompt: approval::Prompt,
+    scope: approval::Scope,
 ) -> Result<serde_json::Value, String> {
-    let scope = confirm_trust_approval(&prompt)?;
-    if scope == "deny" {
-        return Ok(serde_json::json!({
-            "grantScope": "deny",
-            "publicKeyHex": state.sidecar.device_public_key_hex,
-            "signatureHex": "",
-            "actor": "Tauri Host",
-        }));
-    }
-    let sig = state
-        .sidecar
-        .sign_approval(&prompt.challenge_hash, &prompt.nonce, &scope);
-    Ok(serde_json::json!({
-        "grantScope": scope,
-        "publicKeyHex": state.sidecar.device_public_key_hex,
-        "signatureHex": sig,
-        "actor": "Tauri Host",
-    }))
+    state.sidecar.authorize(webview.label(), prompt, scope)
 }
 
 #[tauri::command]
@@ -1023,7 +844,7 @@ fn setup_native_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => focus_or_toggle_main_window(app, false),
             "hide" => {
-                if let Some(window) = app.get_webview_window("main") {
+                if let Some(window) = app.get_window("main") {
                     let _ = window.hide();
                 }
             }
@@ -1038,21 +859,89 @@ fn setup_native_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+fn workspace_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::default(app)?;
+    let view = tauri::menu::Submenu::new(app, "Workspace", true)?;
+    for (id, title, key) in [
+        ("solir-new-thread", "New Thread", "CmdOrCtrl+N"),
+        ("solir-new-terminal", "New Terminal", "CmdOrCtrl+T"),
+        (
+            "solir-reopen-closed-tab",
+            "Reopen Closed Tab",
+            "CmdOrCtrl+Shift+T",
+        ),
+        ("solir-command-palette", "Command Palette", "CmdOrCtrl+K"),
+        ("solir-toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+B"),
+        (
+            "solir-toggle-inspector",
+            "Toggle Inspector",
+            "CmdOrCtrl+Alt+I",
+        ),
+        ("solir-cycle-layout", "Cycle Layout", "CmdOrCtrl+Shift+B"),
+        ("solir-toggle-terminal", "Toggle Terminal", "CmdOrCtrl+J"),
+        (
+            "solir-toggle-browser",
+            "Toggle Browser",
+            "CmdOrCtrl+Shift+E",
+        ),
+        ("solir-open-review", "Review", "CmdOrCtrl+Shift+R"),
+        ("solir-open-settings", "Settings", "CmdOrCtrl+,"),
+        ("reload-view", "Reload", "CmdOrCtrl+R"),
+    ] {
+        view.append(&MenuItem::with_id(app, id, title, true, Some(key))?)?;
+    }
+    menu.append(&view)?;
+    Ok(menu)
+}
+
 pub fn run_tauri_app() {
     let byo_relay = std::env::var("SOLIR_IROH_RELAY_URL").ok();
     let runtime = DesktopShellRuntime::new(current_target_os(), byo_relay);
-    let initial_secrets = runtime.keychain.export_all_secrets();
     let i18n_store = DesktopI18nStore::hydrate(&runtime, 1);
 
-    let sidecar = Arc::new(SolirdSidecar::start(&initial_secrets).unwrap_or_else(|err| {
-        eprintln!("solir-desktop: {err}");
-        std::process::exit(1);
-    }));
+    let sidecar = Arc::new(
+        SolirdSidecar::start(Arc::clone(&runtime.keychain)).unwrap_or_else(|err| {
+            eprintln!("solir-desktop: {err}");
+            std::process::exit(1);
+        }),
+    );
     let computer_use = Arc::new(Mutex::new(ComputerUseSidecar::default()));
     let sidecar_for_exit = Arc::clone(&sidecar);
-    let sidecar_for_setup = Arc::clone(&sidecar);
     let computer_use_for_exit = Arc::clone(&computer_use);
 
+    let dispatch: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        get_desktop_runtime_info,
+        verify_pqc_update,
+        set_window_vibrancy,
+        get_p2p_pairing_ticket_json,
+        cache_get_raw,
+        cache_put_raw,
+        stave_native_invoke,
+        sync_native_i18n,
+        link_send_raw,
+        trust_public_key,
+        trust_authorize,
+        macos_glass::glass_set_regions,
+        macos_glass::glass_set_appearance,
+        macos_glass::glass_inspect_layout,
+        browser::browser_invoke,
+        delight::detach_tab,
+        delight::detached_target,
+        delight::detached_bound,
+        delight::restore_tab,
+        delight::toggle_mini_overlay,
+        delight::submit_overlay_prompt,
+        delight::report_work,
+        delight::report_dirty,
+        delight::answer_close,
+        delight::update_tray,
+        media::capture_appshot,
+        media::dictation_status,
+        media::dictation_dictionary,
+        media::dictation_transcribe,
+        media::dictation_start,
+        media::dictation_stop
+    ];
     let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -1072,7 +961,11 @@ pub fn run_tauri_app() {
         .manage(macos_glass::MacGlassState::default())
         .manage(browser::BrowserSlotState::default())
         .manage(delight::DelightState::default())
+        .manage(media::MediaState::default())
         .register_uri_scheme_protocol("solir", |ctx, req| {
+            if !delight::trusted(ctx.webview_label()) {
+                return Response::builder().status(403).body(Vec::new()).unwrap();
+            }
             let uri = req.uri().to_string();
             match SolirSchemeUri::parse(&uri) {
                 Some(SolirSchemeUri::Health) => Response::builder()
@@ -1131,59 +1024,30 @@ pub fn run_tauri_app() {
                     .unwrap(),
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            get_desktop_runtime_info,
-            verify_pqc_update,
-            set_window_vibrancy,
-            get_p2p_pairing_ticket_json,
-            cache_get_raw,
-            cache_put_raw,
-            stave_native_invoke,
-            sync_native_i18n,
-            link_send_raw,
-            trust_public_key,
-            trust_authorize,
-            macos_glass::glass_set_regions,
-            macos_glass::glass_set_appearance,
-            macos_glass::glass_inspect_layout,
-            browser::browser_open_or_navigate,
-            browser::browser_set_bounds,
-            browser::browser_set_visible,
-            browser::browser_reload,
-            browser::browser_go_back,
-            browser::browser_go_forward,
-            browser::browser_close_tab,
-            browser::browser_start_annotation_picker,
-            browser::browser_capture_snapshot,
-            browser::browser_open_devtools,
-            delight::detach_tab,
-            delight::restore_tab,
-            delight::toggle_mini_overlay,
-            delight::submit_overlay_prompt,
-            delight::set_active_work_count,
-            delight::capture_appshot,
-            delight::dictation_status,
-            delight::dictation_transcribe
-        ])
+        .invoke_handler(move |invoke| {
+            let view=invoke.message.webview_ref();
+            if !delight::trusted(view.label()) || view.window().label()!=view.label() {
+                invoke.resolver.reject("Unauthorized webview");
+                return true;
+            }
+            dispatch(invoke)
+        })
+        .on_window_event(delight::window_event)
+        .on_menu_event(|app,event|delight::menu_action(app,event.id.as_ref()))
+        .menu(workspace_menu)
         .setup(move |app| {
             let _ = setup_native_tray(app);
-            // Global shortcut: CmdOrCtrl+Shift+S focuses/hides Solir (best-effort; never fatal if occupied).
             let _ = app.global_shortcut().register("CmdOrCtrl+Shift+S");
 
-            let platform_name = if cfg!(target_os = "macos") {
-                "macos"
-            } else if cfg!(target_os = "windows") {
-                "windows"
-            } else {
-                "linux"
-            };
-            let init_script = build_desktop_bridge_init_script(platform_name);
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Solir")
                 .inner_size(1380.0, 880.0)
                 .min_inner_size(520.0, 560.0)
                 .background_color(Color(19, 19, 20, 255))
-                .initialization_script(&init_script);
+                .profile_identifier(delight::profile("canvas"))
+                .on_navigation(delight::canvas_url)
+                .on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny)
+                .initialization_script(delight::init_script(cfg!(target_os="macos")));
 
             #[cfg(target_os = "macos")]
             {
@@ -1192,8 +1056,6 @@ pub fn run_tauri_app() {
                     .state(EffectState::Active)
                     .radius(14.0)
                     .build();
-                // Apple HIG immersive overlay titlebar: native macOS Close / Minimize / Zoom
-                // traffic lights sit at (16, 18) — vertically centered in the 48px titlebar strip.
                 builder = builder
                     .title_bar_style(TitleBarStyle::Overlay)
                     .hidden_title(true)
@@ -1206,24 +1068,38 @@ pub fn run_tauri_app() {
                 builder = builder.effects(effects);
             }
 
-            let main_win = builder.build()?;
-            mount_main_window_glass(app, &main_win);
-            #[cfg(unix)]
-            {
-                let win_for_frames = main_win.clone();
-                let _ = sidecar_for_setup.connect_stream(move |frame| {
-                    let b64 = base64::engine::general_purpose::STANDARD.encode(frame);
-                    let js = format!("window.solirEmitLinkFrame && window.solirEmitLinkFrame('{b64}');");
-                    let _ = win_for_frames.eval(&js);
-                });
+            let initial = placement::initial(app);
+            if let Some(frame) = initial {
+                builder = builder.position(frame.x,frame.y).visible(false);
             }
+            let main_win = builder.build()?;
+            if let Some(frame) = initial {
+                main_win.set_size(tauri::LogicalSize::new(frame.width,frame.height))?;
+                main_win.set_position(LogicalPosition::new(frame.x,frame.y))?;
+                main_win.show()?;
+            }
+            mount_main_window_glass(app, &main_win);
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("failed to build Solir Tauri 2 application");
 
-    app.run(move |_handle, event| {
+    app.run(move |handle, event| {
+        if let RunEvent::ExitRequested { ref api, .. } = event {
+            if delight::guard_exit(handle) {
+                api.prevent_exit();
+            } else if let Err(err) = placement::save(handle) {
+                eprintln!("Window placement: {err}");
+            }
+        }
+        if matches!(event, RunEvent::Resumed) {
+            if let Err(err) = sidecar_for_exit.system_wake() {
+                eprintln!("Wake failed: {err}");
+            }
+        }
         if matches!(event, RunEvent::Exit) {
+            handle.state::<media::MediaState>().stop_all();
+            handle.state::<macos_glass::MacGlassState>().unmount();
             if let Ok(mut guard) = computer_use_for_exit.lock() {
                 guard.stop();
             }
@@ -1243,7 +1119,6 @@ mod tests {
         let mut store = DesktopI18nStore::hydrate(&rt, 1);
         assert_eq!(store.t(SolirTextKey::TrayQuit), "Quit Solir");
 
-        // Switch to zh-CN at pref_seq = 2
         let pkt_zh = NativeI18nSyncPacket {
             op: "i18n.sync".into(),
             locale: "zh-CN".into(),
@@ -1256,9 +1131,11 @@ mod tests {
             strings: None,
         };
         assert!(store.apply_sync(&rt, &pkt_zh));
-        assert_eq!(store.t(SolirTextKey::TrayQuit), "退出 Solir");
+        assert_eq!(
+            store.t(SolirTextKey::TrayQuit),
+            i18n_gen::ZH_CN_TABLE[SolirTextKey::TrayQuit as usize]
+        );
 
-        // Delayed higher-epoch packet with older pref_seq = 1 MUST NOT regress locale to en-US
         let pkt_stale_pref = NativeI18nSyncPacket {
             op: "i18n.sync".into(),
             locale: "en-US".into(),
@@ -1268,23 +1145,33 @@ mod tests {
             manifest_seq: i18n_gen::NATIVE_I18N_BUNDLED_SEQ + 1,
             schema_prefix_hash: i18n_gen::NATIVE_I18N_SCHEMA_HASH.into(),
             revision: "ota-v2".into(),
-            strings: Some(i18n_gen::EN_US_TABLE.iter().map(|s| (*s).to_string()).collect()),
+            strings: Some(
+                i18n_gen::EN_US_TABLE
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect(),
+            ),
         };
         assert!(store.apply_sync(&rt, &pkt_stale_pref));
         assert_eq!(store.locale, i18n_store::LocaleCode::ZhCN);
-        assert_eq!(store.t(SolirTextKey::TrayQuit), "退出 Solir");
+        assert_eq!(
+            store.t(SolirTextKey::TrayQuit),
+            i18n_gen::ZH_CN_TABLE[SolirTextKey::TrayQuit as usize]
+        );
     }
 
     #[test]
     fn l0_native_command_parser_rejects_malformed_and_unsupported_inputs() {
-        // Unsupported method
         assert!(parse_native_command("shell.exec", serde_json::json!({}))
             .unwrap_err()
             .contains("INV-03 violation"));
 
-        // Blank and wrong-type path rejected at L0 before open_path_in_host
-        assert!(parse_native_command("file.openInHost", serde_json::json!({ "path": "   " })).is_err());
-        assert!(parse_native_command("file.openInHost", serde_json::json!({ "path": 42 })).is_err());
+        assert!(
+            parse_native_command("file.openInHost", serde_json::json!({ "path": "   " })).is_err()
+        );
+        assert!(
+            parse_native_command("file.openInHost", serde_json::json!({ "path": 42 })).is_err()
+        );
         assert_eq!(
             parse_native_command("file.openInHost", serde_json::json!({ "path": " /tmp/a " })),
             Ok(NativeCommand::FileOpenInHost {
@@ -1308,13 +1195,16 @@ mod tests {
         )
         .is_err());
 
-        // Color scheme enum validated at L0
-        assert!(
-            parse_native_command("hostUI.setColorScheme", serde_json::json!({ "pref": "neon" }))
-                .is_err()
-        );
+        assert!(parse_native_command(
+            "hostUI.setColorScheme",
+            serde_json::json!({ "pref": "neon" })
+        )
+        .is_err());
         assert_eq!(
-            parse_native_command("hostUI.setColorScheme", serde_json::json!({ "pref": "dark" })),
+            parse_native_command(
+                "hostUI.setColorScheme",
+                serde_json::json!({ "pref": "dark" })
+            ),
             Ok(NativeCommand::HostUiSetColorScheme {
                 pref: ColorSchemePref::Dark,
             })
@@ -1326,43 +1216,41 @@ mod tests {
             })
         );
 
-        // Invalid base64 rejected at L0
-        assert!(parse_native_command(
-            "cache.put",
-            serde_json::json!({ "handle": "h1", "bytesBase64": "!!!not-base64!!!" })
-        )
-        .is_err());
-        assert!(parse_native_command(
+        for dedicated in [
             "link.send",
-            serde_json::json!({ "frameBase64": "!!!not-base64!!!" })
+            "link.onFrame",
+            "cache.get",
+            "cache.put",
+            "trust.publicKey",
+        ] {
+            assert!(parse_native_command(
+                dedicated,
+                serde_json::json!({
+                    "handle": "h1","bytesBase64":"AQID","frameBase64":"AQID"
+                })
+            )
+            .is_err());
+        }
+
+        assert!(
+            parse_native_command("storage.setString", serde_json::json!({ "key": "k" })).is_err()
+        );
+        assert!(
+            parse_native_command("secureStorage.hasKey", serde_json::json!({ "key": 123 }))
+                .is_err()
+        );
+        assert!(parse_native_command(
+            "trust.authorize",
+            serde_json::json!({ "nonce": "n1", "challengeHash": "abc", "scope": "once" })
         )
         .is_err());
-
-        // Missing or wrong-type required args rejected at L0
-        assert!(parse_native_command("storage.setString", serde_json::json!({ "key": "k" })).is_err());
-        assert!(
-            parse_native_command("secureStorage.hasKey", serde_json::json!({ "key": 123 })).is_err()
-        );
-        assert!(parse_native_command("trust.authorize", serde_json::json!({ "nonce": "n1" })).is_err());
-        assert_eq!(
-            parse_native_command(
-                "trust.authorize",
-                serde_json::json!({ "challengeHash": "abc", "nonce": "n1", "riskLevel": "high" })
-            ),
-            Ok(NativeCommand::TrustAuthorize(TrustAuthorizePrompt {
-                challenge_hash: "abc".into(),
-                nonce: "n1".into(),
-            }))
-        );
     }
 
     #[test]
     fn specta_exports_typed_tauri_bindings_to_typescript() {
         let builder = build_specta_builder();
-        let out_path = std::env::temp_dir().join(format!(
-            "solir-tauri-specta-{}.ts",
-            std::process::id()
-        ));
+        let out_path =
+            std::env::temp_dir().join(format!("solir-tauri-specta-{}.ts", std::process::id()));
         builder
             .export(specta_typescript::Typescript::default(), &out_path)
             .expect("export tauri-specta typescript bindings");
@@ -1379,9 +1267,7 @@ mod tests {
         let signer = HybridReleaseSigner::generate().unwrap();
         let keys = signer.public_keys();
         let payload = b"solir-desktop-v1.0.1".to_vec();
-        let manifest = signer
-            .sign_manifest(2, 5, 2_000_000_000, &payload)
-            .unwrap();
+        let manifest = signer.sign_manifest(2, 5, 2_000_000_000, &payload).unwrap();
 
         let res = verify_pqc_update(PqcUpdateVerifyRequest {
             ed25519_pk: keys.ed25519_pk,
@@ -1399,6 +1285,10 @@ mod tests {
             last_manifest_seq: 4,
             now_unix: 1_900_000_000,
         });
-        assert!(res.verified, "expected valid PQC update, got {:?}", res.error);
+        assert!(
+            res.verified,
+            "expected valid PQC update, got {:?}",
+            res.error
+        );
     }
 }

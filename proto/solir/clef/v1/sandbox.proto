@@ -114,6 +114,17 @@ message RemoveDomainRequest {
   string project_id = 2;
 }
 
+message CheckAuthRequest {
+  string session_id = 1;
+  string tool_id = 2;
+}
+
+message CheckAuthResponse {
+  string profile_id = 1;
+  bool ready = 2;
+  string login_home = 4;
+}
+
 message ImportAuthRequest {
   string profile_id = 1;
   string tool_id = 2;

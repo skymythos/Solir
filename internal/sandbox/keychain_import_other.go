@@ -2,6 +2,10 @@
 
 package sandbox
 
+func (l *SandboxLayout) CheckProfileKeychain(string) error {
+	return nil
+}
+
 func hasKeychainAuthForTool(string) bool {
 	return false
 }

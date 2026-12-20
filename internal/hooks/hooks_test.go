@@ -58,7 +58,7 @@ func TestAllFourteenHookLifecycleEvents(t *testing.T) {
 		{clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, "interrupt"},
 	}
 
-	all := AllHookEvents()
+	all := allHookEvents
 	if len(all) != 14 {
 		t.Fatalf("expected 14 hook events, got %d", len(all))
 	}
@@ -438,7 +438,7 @@ hooks:
 		t.Fatal(err)
 	}
 
-	managedAudit := NewManagedHook(
+	managedAudit := managedHook(
 		"managed-audit",
 		"Managed Audit Logger",
 		clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_TOOL_USE,
@@ -619,7 +619,7 @@ func TestEngineImportedHookFailClosedTimeoutAndDirectTamperDetection(t *testing.
 		t.Fatalf("expected TestHook to catch disk tamper without prior Reload, got %+v calls=%d", tamperResp, spy.prepareCalls.Load())
 	}
 
-	slowManaged := NewManagedHook(
+	slowManaged := managedHook(
 		"managed-timeout",
 		"Managed Timeout",
 		clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT,
@@ -657,5 +657,13 @@ func TestParserErrorsAndEmptyYAML(t *testing.T) {
 	dupYAML := "hooks:\n  - id: dup\n    event: stop\n    command: /bin/echo\n  - id: dup\n    event: stop\n    command: /bin/echo\n"
 	if _, err := ParseConfigBytes([]byte(dupYAML), "solir.yaml", "p1"); err == nil {
 		t.Fatal("expected error for duplicate hook id")
+	}
+}
+
+func managedHook(id, name string, event clefpb.HookEventKind, command string, args []string, matcher string, timeout int32) HookDefinition {
+	return HookDefinition{
+		ID: id, Name: name, Event: event, Command: command, Args: args, Matcher: matcher,
+		SourcePath: ManagedSourcePath, Managed: true, Enabled: true, TimeoutMs: timeout,
+		ContentSHA256: ComputeHookContentSHA256(event, command, args, matcher),
 	}
 }

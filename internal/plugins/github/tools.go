@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 )
 
@@ -74,7 +74,7 @@ func toolSpec(pluginID, riskTier, name, label, desc string, params map[string]an
 	return plugins.PluginToolSpec{
 		PluginID: pluginID,
 		RiskTier: riskTier,
-		Def: piruntime.ToolDef{
+		Def: mcp.ToolDef{
 			Name:        name,
 			Label:       label,
 			Description: desc,
@@ -95,7 +95,7 @@ func strProp(desc string) map[string]any {
 	return map[string]any{"type": "string", "description": desc}
 }
 
-func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (piruntime.ToolResult, error) {
+func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (mcp.ToolResult, error) {
 	switch call.ToolName {
 	case "github_get_pr_status":
 		return r.toolGetPRStatus(ctx, call.Input)
@@ -118,72 +118,72 @@ func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (
 	case "github_merge_pr":
 		return r.toolMergePR(ctx, call.Input)
 	default:
-		return piruntime.ToolResult{}, fmt.Errorf("unknown github tool %q", call.ToolName)
+		return mcp.ToolResult{}, fmt.Errorf("unknown github tool %q", call.ToolName)
 	}
 }
 
-func (r *Runtime) toolGetPRStatus(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolGetPRStatus(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		PR string `json:"pr"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	ref, err := ParsePRRef(in.PR, r.defaultHost())
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	tok, err := r.requireToken(ctx, ref.Host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	st, err := r.client.GetPRStatus(ctx, ref, tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(st)
 }
 
-func (r *Runtime) toolGetPRDetails(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolGetPRDetails(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		PR string `json:"pr"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	ref, err := ParsePRRef(in.PR, r.defaultHost())
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	tok, err := r.requireToken(ctx, ref.Host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	details, err := r.client.GetPRDetails(ctx, ref, tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(details)
 }
 
-func (r *Runtime) toolGetPRChanges(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolGetPRChanges(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		PR string `json:"pr"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	ref, err := ParsePRRef(in.PR, r.defaultHost())
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	tok, err := r.requireToken(ctx, ref.Host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	st, err := r.client.GetPRStatus(ctx, ref, tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	key := ObservationKey(ref)
 	prevSig, changed := r.recordObservation(key, st)
@@ -196,7 +196,7 @@ func (r *Runtime) toolGetPRChanges(ctx context.Context, raw json.RawMessage) (pi
 	})
 }
 
-func (r *Runtime) toolListIssues(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolListIssues(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		Owner string `json:"owner"`
 		Repo  string `json:"repo"`
@@ -205,26 +205,26 @@ func (r *Runtime) toolListIssues(ctx context.Context, raw json.RawMessage) (piru
 		Limit int    `json:"limit"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	if strings.TrimSpace(in.Owner) == "" || strings.TrimSpace(in.Repo) == "" {
-		return piruntime.ToolResult{}, errors.New("owner and repo are required")
+		return mcp.ToolResult{}, errors.New("owner and repo are required")
 	}
 	host := r.resolveHost(in.Host)
 	tok, err := r.requireToken(ctx, host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	issues, err := r.client.ListIssues(ctx, host, strings.TrimSpace(in.Owner), strings.TrimSpace(in.Repo), in.State, in.Limit, tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(issues)
 }
 
-func (r *Runtime) toolManageSessionPRs(sessionID string, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolManageSessionPRs(sessionID string, raw json.RawMessage) (mcp.ToolResult, error) {
 	if r.cfg.BridgeIndex == nil {
-		return piruntime.ToolResult{}, errors.New("bridge index is unavailable")
+		return mcp.ToolResult{}, errors.New("bridge index is unavailable")
 	}
 	var in struct {
 		Action string `json:"action"`
@@ -232,26 +232,26 @@ func (r *Runtime) toolManageSessionPRs(sessionID string, raw json.RawMessage) (p
 		Mode   string `json:"mode"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {
-		return piruntime.ToolResult{}, errors.New("session_id is required")
+		return mcp.ToolResult{}, errors.New("session_id is required")
 	}
 	return r.applySessionPRAction(sid, strings.ToLower(strings.TrimSpace(in.Action)), in.PR, in.Mode)
 }
 
-func (r *Runtime) applySessionPRAction(sid, action, prRaw, modeRaw string) (piruntime.ToolResult, error) {
+func (r *Runtime) applySessionPRAction(sid, action, prRaw, modeRaw string) (mcp.ToolResult, error) {
 	if action == "list" {
 		refs, err := r.cfg.BridgeIndex.ListPRSessionRefs(sid)
 		if err != nil {
-			return piruntime.ToolResult{}, err
+			return mcp.ToolResult{}, err
 		}
 		return jsonResult(refs)
 	}
-	ref, err := ParsePRRef(prRaw, r.defaultHost())
+	ref, err := singlePRRef(prRaw, r.defaultHost())
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	switch action {
 	case "attach", "set_mode":
@@ -266,24 +266,24 @@ func (r *Runtime) applySessionPRAction(sid, action, prRaw, modeRaw string) (piru
 			Pinned:    true,
 			Mode:      mode,
 		}); err != nil {
-			return piruntime.ToolResult{}, err
+			return mcp.ToolResult{}, err
 		}
 	case "detach":
 		if err := r.cfg.BridgeIndex.DeletePRSessionRef(sid, ref.URL); err != nil {
-			return piruntime.ToolResult{}, err
+			return mcp.ToolResult{}, err
 		}
 	default:
-		return piruntime.ToolResult{}, fmt.Errorf("unsupported action %q", action)
+		return mcp.ToolResult{}, fmt.Errorf("unsupported action %q", action)
 	}
 	refs, err := r.cfg.BridgeIndex.ListPRSessionRefs(sid)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	r.notifySessionPRsChanged(sid, refs)
 	return jsonResult(refs)
 }
 
-func (r *Runtime) toolCreatePR(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolCreatePR(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		Owner string `json:"owner"`
 		Repo  string `json:"repo"`
@@ -295,68 +295,68 @@ func (r *Runtime) toolCreatePR(ctx context.Context, raw json.RawMessage) (pirunt
 		Draft bool   `json:"draft"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	host := r.resolveHost(in.Host)
 	tok, err := r.requireToken(ctx, host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	created, err := r.client.CreatePR(ctx, host, in.Owner, in.Repo, in.Title, in.Body, in.Head, in.Base, in.Draft, tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(created)
 }
 
-func (r *Runtime) toolReplyReviewThread(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolReplyReviewThread(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		ThreadID string `json:"thread_id"`
 		Body     string `json:"body"`
 		Host     string `json:"host"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	if strings.TrimSpace(in.ThreadID) == "" || strings.TrimSpace(in.Body) == "" {
-		return piruntime.ToolResult{}, errors.New("thread_id and body are required")
+		return mcp.ToolResult{}, errors.New("thread_id and body are required")
 	}
 	host := r.resolveHost(in.Host)
 	tok, err := r.requireToken(ctx, host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	replyURL, err := r.client.ReplyReviewThread(ctx, host, strings.TrimSpace(in.ThreadID), in.Body, tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(map[string]string{"url": replyURL})
 }
 
-func (r *Runtime) toolResolveReviewThread(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolResolveReviewThread(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		ThreadID string `json:"thread_id"`
 		Host     string `json:"host"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	if strings.TrimSpace(in.ThreadID) == "" {
-		return piruntime.ToolResult{}, errors.New("thread_id is required")
+		return mcp.ToolResult{}, errors.New("thread_id is required")
 	}
 	host := r.resolveHost(in.Host)
 	tok, err := r.requireToken(ctx, host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	resolved, err := r.client.ResolveReviewThread(ctx, host, strings.TrimSpace(in.ThreadID), tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(map[string]bool{"resolved": resolved})
 }
 
-func (r *Runtime) toolCommentIssue(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolCommentIssue(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		Owner  string `json:"owner"`
 		Repo   string `json:"repo"`
@@ -365,24 +365,24 @@ func (r *Runtime) toolCommentIssue(ctx context.Context, raw json.RawMessage) (pi
 		Host   string `json:"host"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	if strings.TrimSpace(in.Owner) == "" || strings.TrimSpace(in.Repo) == "" || in.Number <= 0 || strings.TrimSpace(in.Body) == "" {
-		return piruntime.ToolResult{}, errors.New("owner, repo, number, and body are required")
+		return mcp.ToolResult{}, errors.New("owner, repo, number, and body are required")
 	}
 	host := r.resolveHost(in.Host)
 	tok, err := r.requireToken(ctx, host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	commentURL, err := r.client.CommentIssue(ctx, host, strings.TrimSpace(in.Owner), strings.TrimSpace(in.Repo), in.Number, in.Body, tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(map[string]string{"url": commentURL})
 }
 
-func (r *Runtime) toolMergePR(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolMergePR(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		PR            string `json:"pr"`
 		Method        string `json:"method"`
@@ -390,27 +390,35 @@ func (r *Runtime) toolMergePR(ctx context.Context, raw json.RawMessage) (pirunti
 		CommitMessage string `json:"commit_message"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	ref, err := ParsePRRef(in.PR, r.defaultHost())
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	tok, err := r.requireToken(ctx, ref.Host)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	res, err := r.client.MergePR(ctx, ref, in.Method, in.CommitTitle, in.CommitMessage, tok)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(res)
 }
 
-func jsonResult(v any) (piruntime.ToolResult, error) {
+func jsonResult(v any) (mcp.ToolResult, error) {
 	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
-	return piruntime.TextToolResult(string(raw), nil), nil
+	return mcp.TextToolResult(string(raw), nil), nil
+}
+
+func singlePRRef(raw, host string) (PRRef, error) {
+	refs := ExtractPRRefs(raw, host)
+	if len(refs) != 1 {
+		return PRRef{}, fmt.Errorf("select exactly one pull request")
+	}
+	return refs[0], nil
 }

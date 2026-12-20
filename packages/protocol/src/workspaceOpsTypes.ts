@@ -62,6 +62,7 @@ export interface ProjectConfigSummary {
   readonly setupScripts: readonly ProjectConfigScriptSummary[];
   readonly archiveScripts: readonly ProjectConfigScriptSummary[];
   readonly namedScripts: readonly ProjectConfigScriptSummary[];
+  readonly requireQualityGate?: boolean;
   readonly declaredPorts: readonly number[];
   readonly defaultCli: string;
   readonly defaultModel: string;

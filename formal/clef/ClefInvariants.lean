@@ -38,6 +38,7 @@ inductive ClefOp where
   | worktreeList
   | worktreeCreate
   | worktreeDelete
+  | sessionMerge
   | connectorStatusGet
   | connectorPairExchange
   | connectorClusterSwitch
@@ -88,6 +89,8 @@ inductive ClefOp where
   | connectorSetBrowserMode
   | updaterCheck
   | updaterStage
+  | sandboxImportAuth
+  | sandboxCheckAuth
   | sandboxProfileList
   | sandboxProfileUpsert
   | sandboxProfileDelete
@@ -154,6 +157,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .worktreeList             => .trustPairedDevice
   | .worktreeCreate           => .trustLocalHostOnly
   | .worktreeDelete           => .trustLocalHostOnly
+  | .sessionMerge             => .trustLocalHostOnly
   | .connectorStatusGet       => .trustPairedDevice
   | .connectorPairExchange    => .trustLocalHostOnly
   | .connectorClusterSwitch   => .trustPairedDevice
@@ -188,7 +192,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .pluginsTestConnection    => .trustLocalHostOnly
   | .pluginsReconnect         => .trustLocalHostOnly
   | .pluginsAction            => .trustLocalHostOnly
-  | .sessionTakeoverLocal     => .trustPairedDevice
+  | .sessionTakeoverLocal     => .trustLocalHostOnly
   | .pluginsRunAction         => .trustLocalHostOnly
   | .configImportPreview      => .trustLocalHostOnly
   | .configImportApply        => .trustLocalHostOnly
@@ -204,6 +208,8 @@ def opTrustTier : ClefOp → OpTrustTier
   | .connectorSetBrowserMode     => .trustLocalHostOnly
   | .updaterCheck                => .trustLocalHostOnly
   | .updaterStage              => .trustLocalHostOnly
+  | .sandboxImportAuth         => .trustLocalHostOnly
+  | .sandboxCheckAuth          => .trustLocalHostOnly
   | .sandboxProfileList        => .trustPairedDevice
   | .sandboxProfileUpsert      => .trustLocalHostOnly
   | .sandboxProfileDelete      => .trustLocalHostOnly
@@ -726,6 +732,7 @@ def isWorktreePathAllowed : WorktreeTargetPath → Bool
 def isWorktreeMutationOp : ClefOp → Bool
   | .worktreeCreate => true
   | .worktreeDelete => true
+  | .sessionMerge => true
   | _               => false
 
 structure WorktreeEntry where
@@ -785,10 +792,11 @@ theorem worktree_never_targets_protected_path
 structure WorkspaceTab where
   id : String
   isPreview : Bool
+  pinned : Bool
   openerTabId : Option String
   deriving DecidableEq, Repr
 
-structure WorkspaceTabsState where
+structure LocalPanel where
   tabs : List WorkspaceTab
   activeTabId : Option String
   deriving DecidableEq, Repr
@@ -852,11 +860,11 @@ def resolveCloseFocus
       | none =>
           pickOpenerOrFallback tabs remaining closingId
 
-def closeWorkspaceTab (st : WorkspaceTabsState) (closingId : String) : WorkspaceTabsState :=
+def closeWorkspaceTab (st : LocalPanel) (closingId : String) : LocalPanel :=
   { tabs := st.tabs.filter (fun t => t.id != closingId)
     activeTabId := resolveCloseFocus st.tabs st.activeTabId closingId }
 
-def promotePreviewTab (st : WorkspaceTabsState) (targetId : String) : WorkspaceTabsState :=
+def promotePreviewTab (st : LocalPanel) (targetId : String) : LocalPanel :=
   { st with
     tabs := st.tabs.map (fun t =>
       if t.id == targetId then { t with isPreview := false } else t) }
@@ -921,7 +929,7 @@ theorem pickOpenerOrFallback_nonempty
             exact fallbackFocusTabId_nonempty first rest (findTabIndex tabs closingId)
 
 theorem opener_tree_close_focus_valid
-    (st : WorkspaceTabsState)
+    (st : LocalPanel)
     (closingId : String) :
     let res := closeWorkspaceTab st closingId
     (res.activeTabId = none ↔ res.tabs = []) ∧
@@ -1002,7 +1010,7 @@ theorem opener_tree_close_focus_valid
     simp [htId] at hFilter
 
 theorem preview_tab_promotion_preserves_order
-    (st : WorkspaceTabsState)
+    (st : LocalPanel)
     (targetId : String) :
     let res := promotePreviewTab st targetId
     tabIds res.tabs = tabIds st.tabs ∧
@@ -1026,6 +1034,17 @@ theorem preview_tab_promotion_preserves_order
     · simp only [hMatch, Bool.false_eq_true, ↓reduceIte] at hOrig
       rw [hOrig] at hMatch
       simp [htId] at hMatch
+
+theorem preview_tab_promotion_preserves_pins
+    (st : LocalPanel)
+    (targetId : String) :
+    (promotePreviewTab st targetId).tabs.map WorkspaceTab.pinned = st.tabs.map WorkspaceTab.pinned := by
+  dsimp only [promotePreviewTab]
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro t _
+  simp only [Function.comp_apply]
+  split <;> rfl
 
 def isConnectorCustodyMutationOp : ClefOp → Bool
   | .connectorPairExchange        => true
@@ -1325,6 +1344,10 @@ theorem paired_device_cannot_mutate_remote_ssh
   cases op <;> simp [isRemoteSshMutationOp, authorizeOp, opTrustTier] at hSsh ⊢
 
 def isImOrUpdaterOp : ClefOp → Bool
+  | .pluginsConfigure      => true
+  | .pluginsTestConnection => true
+  | .pluginsReconnect      => true
+  | .pluginsAction         => true
   | .updaterCheck    => true
   | .updaterStage    => true
   | _                => false
@@ -1394,6 +1417,8 @@ theorem im_callback_never_bypasses_redline
           simp [evaluateImApprovalCallback, isRedlineRisk]
 
 def isSandboxProfileMutationOrUpdateCheckOp : ClefOp → Bool
+  | .sandboxImportAuth         => true
+  | .sandboxCheckAuth          => true
   | .sandboxProfileUpsert      => true
   | .sandboxProfileDelete      => true
   | .sandboxProfileSetActive   => true
@@ -1564,6 +1589,12 @@ theorem untrusted_setup_script_never_executes
   · cases peer <;> simp [evaluateSetupScriptRun, authorizeOp, opTrustTier, hTrustFalse]
   · cases peer <;> simp [evaluateSetupScriptRun, authorizeOp, opTrustTier, hTrustFalse]
   · simp [evaluateSetupScriptRun, authorizeOp, opTrustTier]
+
+theorem paired_device_cannot_take_over_session :
+    authorizeOp .pairedP2P .sessionTakeoverLocal = false ∧
+    authorizeOp .unpaired .sessionTakeoverLocal = false ∧
+    authorizeOp .localIPC .sessionTakeoverLocal = true := by
+  decide
 
 def isSessionRevertOrImportOp : ClefOp → Bool
   | .sessionRevert        => true

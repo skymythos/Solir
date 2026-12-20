@@ -1,4 +1,5 @@
-import { Check, GitCommitVertical, Pin, PinOff, ShieldAlert } from "lucide-react";
+import { moveSidebarFocus, type FavoriteTab } from "./sidebarGroups";
+import { Check, GitCommitVertical, PinOff, ShieldAlert, PanelsTopLeft } from "lucide-react";
 import type {
   ApprovalItem,
   DagSnapshotSummary,
@@ -7,15 +8,8 @@ import type {
 } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { openThreadInProjectTabs, setProjectOverviewSection } from "./workspace/projectViewMode";
-
-function pinnedThreadRowClass(isActive: boolean): string {
-  if (isActive) {
-    return "bg-foreground/[0.08] font-medium text-foreground";
-  }
-  return "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground";
-}
+import { useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
+import { SidebarSessionRow } from "./SidebarSessionRow";
 
 function collectUnresolvedGates(
   dagByProjectId: Readonly<Record<string, DagSnapshotSummary>>
@@ -25,94 +19,94 @@ function collectUnresolvedGates(
   );
 }
 
-function PinnedThreadRow({
-  sess,
-  index,
-  isActive,
-  hasUnread,
-}: {
-  readonly sess: SessionSummary;
-  readonly index: number;
-  readonly isActive: boolean;
-  readonly hasUnread: boolean;
-}) {
+function SidebarFavorites({ favorites }: { favorites: readonly FavoriteTab[] }) {
+  const graph = useStaveGraph();
   const dispatch = useDispatch();
   const { t } = useI18n();
-
-  const handleSelect = () => {
-    if (sess.projectId) {
-      openThreadInProjectTabs(sess.id);
+  const active = useSlice(
+    (s) => s.activeTab === "chat" && s.workbenchOpen && s.activeWorkspaceTabId
+  );
+  const key = useSlice((s) => s.sessionViewKey);
+  const select = (tab: FavoriteTab) => {
+    if (key !== tab.viewKey || graph.getState().activeTab !== "chat") {
+      void dispatch({ kind: "session.select", sessionId: tab.sessionId });
     }
-    void dispatch({ kind: "session.select", sessionId: sess.id });
-    void dispatch({ kind: "attention.ackSession", sessionId: sess.id });
+    if (graph.getState().sessionViewKey === tab.viewKey)
+      void dispatch({ kind: "workspaceTab.select", tabId: tab.id });
   };
-
   return (
-    <div
-      data-testid={`solir-pinned-thread-${sess.id}`}
-      className={cn(
-        "group relative flex h-8 w-full items-center rounded-[9px] transition-colors",
-        pinnedThreadRowClass(isActive)
-      )}
-    >
-      <button
-        type="button"
-        onClick={handleSelect}
-        className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 pr-7 pl-2.5 text-left text-[13px]"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          {hasUnread && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
-          <span className="min-w-0 truncate">{sess.title}</span>
-        </span>
-        {index < 9 && (
-          <span className="shrink-0 font-mono text-[10px] text-muted-foreground/75 transition-opacity group-hover:opacity-0">
-            ⌘{index + 1}
-          </span>
-        )}
-      </button>
-      <button
-        type="button"
-        aria-label={t("sidebar.unpinThread")}
-        title={t("sidebar.unpinThread")}
-        onClick={() =>
-          void dispatch({ kind: "session.setPinned", sessionId: sess.id, pinned: false })
-        }
-        className="pointer-events-none absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-foreground/[0.08] hover:text-foreground"
-      >
-        <PinOff className="size-3" />
-      </button>
-    </div>
+    <>
+      {favorites.map((tab) => (
+        <div
+          key={JSON.stringify([tab.viewKey, tab.id])}
+          className="group relative flex h-[30px] items-center"
+        >
+          <button
+            type="button"
+            onKeyDown={moveSidebarFocus}
+            data-sidebar-row="resource"
+            data-owner={tab.sessionId}
+            title={`${tab.sessionTitle} · ${tab.title}`}
+            data-testid={`solir-favorite-${tab.id}`}
+            aria-pressed={key === tab.viewKey && active === tab.id}
+            onClick={() => select(tab)}
+            className={cn(
+              "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[9px] pr-7 pl-2.5 text-left text-[13px] text-foreground/75 hover:bg-foreground/[0.05]",
+              key === tab.viewKey && active === tab.id && "bg-foreground/[0.07]"
+            )}
+          >
+            <PanelsTopLeft className="size-3.5 shrink-0" />
+            <span className="truncate">{tab.title}</span>
+          </button>
+          <button
+            type="button"
+            className="absolute right-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-md opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 hover:bg-foreground/[0.08]"
+            aria-label={t("tabs.unpinAria")}
+            title={t("tabs.unpinAria")}
+            onClick={() =>
+              void dispatch({
+                kind: "workspaceTab.setPinned",
+                tabId: tab.id,
+                viewKey: tab.viewKey,
+                pinned: false,
+              })
+            }
+          >
+            <PinOff className="size-3.5" />
+          </button>
+        </div>
+      ))}
+    </>
   );
 }
 
-export function SidebarPinnedThreads() {
+export function SidebarPinnedThreads({
+  sessions,
+  favorites,
+  pending,
+}: {
+  sessions: readonly SessionSummary[];
+  favorites: readonly FavoriteTab[];
+  pending: ReadonlySet<string>;
+}) {
   const { t } = useI18n();
-  const activeTab = useSlice((s) => s.activeTab);
-  const sessions = useSlice((s) => s.sessions);
-  const activeSessionId = useSlice((s) => s.activeSessionId);
-  const unreadBySession = useSlice((s) => s.unreadBySession);
-  const pinnedSessions = sessions.filter((s) => !s.archived && s.pinned);
-
-  if (pinnedSessions.length === 0) return null;
-
+  if (!sessions.length && !favorites.length) return null;
   return (
-    <section aria-label={t("sidebar.pinnedThreads")} data-testid="solir-sidebar-pinned-threads">
-      <div className="mb-1 flex items-center gap-1.5 px-2.5">
-        <Pin className="size-3 text-muted-foreground/80" strokeWidth={1.7} />
-        <span className="text-[11.5px] font-medium text-muted-foreground/80">
-          {t("sidebar.pinnedThreads")}
-        </span>
-      </div>
+    <section aria-label={t("ade.pinnedSection")} data-testid="solir-sidebar-pinned-threads">
+      <h2 className="flex h-7 items-center px-2.5 text-xs font-medium text-muted-foreground">
+        {t("ade.pinnedSection")}
+      </h2>
       <div className="space-y-0.5">
-        {pinnedSessions.map((sess, idx) => (
-          <PinnedThreadRow
+        {sessions.map((sess, index) => (
+          <SidebarSessionRow
             key={sess.id}
             sess={sess}
-            index={idx}
-            isActive={activeTab === "chat" && sess.id === activeSessionId}
-            hasUnread={Boolean(unreadBySession[sess.id])}
+            source="pinned"
+            pending={pending.has(sess.id)}
+            index={index}
           />
         ))}
+        <SidebarFavorites favorites={favorites} />
       </div>
     </section>
   );
@@ -139,8 +133,7 @@ function GateInboxRow({ gate }: { readonly gate: DecisionGateItem }) {
 
   const openProjectDag = () => {
     void dispatch({ kind: "project.select", projectId: gate.projectId });
-    setProjectOverviewSection("dag");
-    void dispatch({ kind: "orchestration.dagRefresh", projectId: gate.projectId });
+    void dispatch({ kind: "nav.openProjectOverview", section: "dag" });
   };
 
   const approveGate = () => {
@@ -186,7 +179,10 @@ export function SidebarApprovalInbox() {
   const approvalsById = useSlice((s) => s.approvalsById);
   const dagByProjectId = useSlice((s) => s.dagByProjectId);
 
-  const pendingApprovals = Object.values(approvalsById).filter((a) => a.status === "pending");
+  const active = useSlice((s) => s.activeSessionId);
+  const pendingApprovals = Object.values(approvalsById).filter(
+    (a) => a.status === "pending" && (!active || (a.sessionId && a.sessionId !== active))
+  );
   const unresolvedGates = collectUnresolvedGates(dagByProjectId);
   const totalCount = pendingApprovals.length + unresolvedGates.length;
 

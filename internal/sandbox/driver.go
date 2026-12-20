@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 // DriverKind identifies the sandbox isolation backend.
@@ -33,6 +32,7 @@ type ExecSpec struct {
 	ProxyURL          string
 	ProxyPort         int
 	AllowDirect       bool
+	TunnelSocket      string
 	ComputerUseSocket string
 	ComputerUseBinary string
 	CoordinatorSocket string
@@ -58,8 +58,8 @@ func NewDefaultDriver() Driver {
 
 func buildSandboxEnv(spec ExecSpec, profileHome, configDir, tmpDir string) []string {
 	base := make(map[string]string)
-	for _, entry := range os.Environ() {
-		if k, v, ok := strings.Cut(entry, "="); ok {
+	for _, k := range []string{"PATH", "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "TERM", "COLORTERM", "COLUMNS", "LINES", "SHELL", "USER", "LOGNAME", "NO_COLOR", "FORCE_COLOR"} {
+		if v, ok := os.LookupEnv(k); ok {
 			base[k] = v
 		}
 	}

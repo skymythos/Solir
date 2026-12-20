@@ -21,8 +21,6 @@ function GroupedStatusBucket({
   onSelect,
   onOpen,
   onReviewApproval,
-  onMerge,
-  onDelete,
 }: {
   readonly label: string;
   readonly dotClass: string;
@@ -31,8 +29,6 @@ function GroupedStatusBucket({
   readonly onSelect: (id: string) => void;
   readonly onOpen: (id: string) => void;
   readonly onReviewApproval: (approvalId: string) => void;
-  readonly onMerge: (id: string) => void;
-  readonly onDelete: (id: string) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   return (
@@ -59,8 +55,6 @@ function GroupedStatusBucket({
               onSelect={onSelect}
               onOpen={onOpen}
               onReviewApproval={onReviewApproval}
-              onMerge={onMerge}
-              onDelete={onDelete}
             />
           ))}
         </div>
@@ -88,8 +82,6 @@ export function ProjectThreadsGroupedList({
   onSelect,
   onOpen,
   onReviewApproval,
-  onMerge,
-  onDelete,
 }: {
   readonly items: readonly EnrichedThreadItem[];
   readonly totalCount: number;
@@ -98,8 +90,6 @@ export function ProjectThreadsGroupedList({
   readonly onSelect: (id: string) => void;
   readonly onOpen: (id: string) => void;
   readonly onReviewApproval: (approvalId: string) => void;
-  readonly onMerge: (id: string) => void;
-  readonly onDelete: (id: string) => void;
 }) {
   const { t } = useI18n();
 
@@ -144,8 +134,6 @@ export function ProjectThreadsGroupedList({
             onSelect={onSelect}
             onOpen={onOpen}
             onReviewApproval={onReviewApproval}
-            onMerge={onMerge}
-            onDelete={onDelete}
           />
         ) : (
           buckets.map((colId) => {
@@ -160,8 +148,6 @@ export function ProjectThreadsGroupedList({
                 onSelect={onSelect}
                 onOpen={onOpen}
                 onReviewApproval={onReviewApproval}
-                onMerge={onMerge}
-                onDelete={onDelete}
               />
             );
           })

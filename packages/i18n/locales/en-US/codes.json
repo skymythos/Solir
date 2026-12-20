@@ -19,5 +19,15 @@
   "err.aborted": "The operation was aborted due to a concurrent state conflict.",
   "err.unavailable": "The service is temporarily unavailable. Please try again.",
   "err.permission_denied": "Permission denied for this operation.",
-  "err.conflict": "The resource already exists or conflicts with existing state."
+  "err.conflict": "The resource already exists or conflicts with existing state.",
+  "err.workspace_changed": "Project files changed. Send again to review the new starting point.",
+  "err.worktree_unavailable": "Cannot verify this worktree. Restore the original worktree or start a new thread.",
+  "err.worktree_create": "Cannot create a worktree. Check the workspace folder and retry.",
+  "err.git_required": "Editing requires a local Git branch with at least one commit.",
+  "err.git_conflict": "Resolve Git conflicts before editing.",
+  "err.profile_keychain": "Local sign-in is unavailable. Retry later or switch tools.",
+  "err.agy_login": "Connect Antigravity before sending.",
+  "err.agy_probe": "Unable to verify Antigravity login. Check the CLI and connection, then retry.",
+  "err.turn_busy": "Wait for the current turn to stop before sending again.",
+  "err.skill_unavailable": "A selected skill is unavailable. Remove it or restore it before sending."
 }

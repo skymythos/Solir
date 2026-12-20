@@ -21,40 +21,34 @@ function resolveRevisionCaption(
   return t("projectKnowledge.memoryRevision", { revision });
 }
 
-function MemoryEditorInner({
-  projectId,
-  initialContent,
-  revision,
-  loading,
-  saving,
-  error,
-}: {
-  readonly projectId: string;
-  readonly initialContent: string;
-  readonly revision: string;
-  readonly loading: boolean;
-  readonly saving: boolean;
-  readonly error: string | null;
-}) {
+export function ProjectMemoryPanel({ project }: { readonly project: WorkspaceProject }) {
+  const projectId = project.id;
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const [draft, setDraft] = useState(initialContent);
-  const [dirty, setDirty] = useState(false);
+  const entry = useSlice((s) => s.projectMemoryByProjectId[projectId]);
+  const [draft, setDraft] = useState<string>();
+  if (!entry) return null;
+  const { revision, error } = entry;
+  const saving = Boolean(entry.saving);
+  const busy = saving || Boolean(entry.loading);
+  const content = draft ?? entry.content;
+  const dirty = content !== entry.content;
 
   const handleSave = () => {
     void dispatch({
       kind: "project.saveMemory",
       projectId,
-      content: draft,
+      content,
       expectedRevision: revision,
     });
   };
 
   const handleReload = () => {
+    setDraft(undefined);
     void dispatch({ kind: "project.loadMemory", projectId });
   };
 
-  const saveDisabled = saving || (!dirty && Boolean(revision));
+  const saveDisabled = busy || !dirty;
   const revText = resolveRevisionCaption(revision, t);
 
   return (
@@ -70,7 +64,7 @@ function MemoryEditorInner({
           <Button
             size="sm"
             variant="outline"
-            disabled={loading}
+            disabled={busy || dirty}
             onClick={handleReload}
             className="h-7 gap-1 px-2.5 text-xs"
           >
@@ -97,11 +91,9 @@ function MemoryEditorInner({
 
       <textarea
         data-testid="solir-project-memory-editor"
-        value={draft}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          setDirty(true);
-        }}
+        value={content}
+        disabled={busy}
+        onChange={(e) => setDraft(e.target.value)}
         placeholder={t("projectKnowledge.memoryPlaceholder")}
         rows={12}
         className="min-h-[240px] w-full resize-y rounded-xl border border-border bg-background/85 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-primary/60"
@@ -109,24 +101,5 @@ function MemoryEditorInner({
 
       {revText && <p className="font-mono text-[11px] text-muted-foreground">{revText}</p>}
     </div>
-  );
-}
-
-export function ProjectMemoryPanel({ project }: { readonly project: WorkspaceProject }) {
-  const entry = useSlice((s) => s.projectMemoryByProjectId[project.id]);
-  const initialContent = entry?.content ?? "";
-  const revision = entry?.revision ?? "";
-  const remountKey = `${project.id}:${revision}`;
-
-  return (
-    <MemoryEditorInner
-      key={remountKey}
-      projectId={project.id}
-      initialContent={initialContent}
-      revision={revision}
-      loading={Boolean(entry?.loading)}
-      saving={Boolean(entry?.saving)}
-      error={entry?.error ?? null}
-    />
   );
 }

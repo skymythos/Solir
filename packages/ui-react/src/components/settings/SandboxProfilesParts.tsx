@@ -1,27 +1,15 @@
-import { Check, Clock, Download, Trash2 } from "lucide-react";
-import type { SandboxProfileSummary, SandboxState, ToolEntrySummary } from "@solir/protocol";
+import { Check, Clock, Trash2 } from "lucide-react";
+import type { SandboxProfileSummary, SandboxState } from "@solir/protocol";
 import { useI18n, type TranslateFn } from "../../i18n";
 import { useDispatch } from "../../primitives/StaveContext";
-import { CliBrandIcon } from "../CliBrandIcon";
+import { CliBrandIcon, resolveCliDisplayName } from "../CliBrandIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { IMPORTABLE_AUTH_TOOLS } from "./HostCliDiscoveryParts";
+import { runtimeIds } from "../ThreadControls";
 
 export function formatUnixClock(unixSeconds: number): string {
   const date = new Date(unixSeconds * 1000);
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-export function resolveImportToolId(
-  tools: readonly ToolEntrySummary[],
-  selectedCli: string
-): string {
-  const installedImportable = tools.filter((t) => t.installed && IMPORTABLE_AUTH_TOOLS.has(t.id));
-  const selectedMatch = installedImportable.find((t) => t.id === selectedCli);
-  if (selectedMatch) return selectedMatch.id;
-  if (installedImportable[0]) return installedImportable[0].id;
-  if (IMPORTABLE_AUTH_TOOLS.has(selectedCli)) return selectedCli;
-  return "claude";
 }
 
 export function resolveFailoverOrder(
@@ -45,17 +33,20 @@ function ProfileAuthPills({
 }) {
   const { t } = useI18n();
   if (!authenticatedTools) return null;
-  const entries = Object.entries(authenticatedTools);
+  const entries = runtimeIds.filter((id) => Object.hasOwn(authenticatedTools, id));
   if (entries.length === 0) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 pt-1">
-      {entries.map(([toolId, authed]) => {
+      {entries.map((toolId) => {
+        const tool = resolveCliDisplayName(toolId);
         let variant: "ok" | "outline" = "outline";
-        let label = t("settings.profilesAuthSignedOut", { tool: toolId });
-        if (authed) {
+        let label = t("settings.profilesAuthSignedOut", { tool });
+        if (toolId === "agy" || toolId === "claude")
+          label = t("settings.profilesAuthUnchecked", { tool });
+        if (authenticatedTools[toolId]) {
           variant = "ok";
-          label = t("settings.profilesAuthSignedIn", { tool: toolId });
+          label = t("settings.profilesAuthSignedIn", { tool });
         }
         return (
           <Badge key={toolId} variant={variant} data-testid={`solir-profile-auth-pill-${toolId}`}>
@@ -72,9 +63,8 @@ function SandboxProfileRowActions(props: {
   readonly profileId: string;
   readonly isActive: boolean;
   readonly isDefault: boolean;
-  readonly importToolId: string;
 }) {
-  const { profileId, isActive, isDefault, importToolId } = props;
+  const { profileId, isActive, isDefault } = props;
   const dispatch = useDispatch();
   const { t } = useI18n();
   const deleteTitle = resolveDeleteTitle(isDefault, t);
@@ -95,23 +85,6 @@ function SandboxProfileRowActions(props: {
       )}
       <Button
         type="button"
-        variant="outline"
-        size="sm"
-        data-testid={`solir-profile-import-auth-${profileId}`}
-        className="h-7 gap-1 px-2.5 text-xs"
-        onClick={() =>
-          void dispatch({
-            kind: "sandbox.importAuth",
-            profileId,
-            toolId: importToolId,
-          })
-        }
-      >
-        <Download className="size-3" />
-        <span>{t("settings.profilesImportHostAuth")}</span>
-      </Button>
-      <Button
-        type="button"
         variant="ghost"
         size="sm"
         disabled={isDefault}
@@ -124,8 +97,7 @@ function SandboxProfileRowActions(props: {
           void dispatch({ kind: "sandbox.profileDelete", id: profileId });
         }}
       >
-        <Trash2 className="size-3" />
-        <span>{t("settings.profilesDeleteAction")}</span>
+        <Trash2 className="size-3.5" />
       </Button>
     </div>
   );
@@ -134,10 +106,9 @@ function SandboxProfileRowActions(props: {
 export function SandboxProfileRow(props: {
   readonly profile: SandboxProfileSummary;
   readonly isActive: boolean;
-  readonly importToolId: string;
   readonly nowUnix: number;
 }) {
-  const { profile, isActive, importToolId, nowUnix } = props;
+  const { profile, isActive, nowUnix } = props;
   const { t } = useI18n();
   const isDefault = profile.id === "default";
   const cooldownUntil = profile.cooldownUntilUnix ?? 0;
@@ -176,12 +147,7 @@ export function SandboxProfileRow(props: {
         <ProfileAuthPills authenticatedTools={profile.authenticatedTools} />
       </div>
 
-      <SandboxProfileRowActions
-        profileId={profile.id}
-        isActive={isActive}
-        isDefault={isDefault}
-        importToolId={importToolId}
-      />
+      <SandboxProfileRowActions profileId={profile.id} isActive={isActive} isDefault={isDefault} />
     </div>
   );
 }

@@ -148,11 +148,30 @@ func handleCodexCommandItem(method string, item *codexItemPayload, parsed *parse
 	parsed.sink(ev)
 }
 
+func (state *codexTurnState) recordFileTargets(item *codexItemPayload, parsed *parsedTurnRequest) {
+	if item.ID == "" {
+		return
+	}
+	if state.fileTargets == nil {
+		state.fileTargets = make(map[string]string)
+	}
+	paths := make([]string, 0, len(item.Changes))
+	for _, change := range item.Changes {
+		path := change.Path
+		if rel, err := filepath.Rel(parsed.workDir, path); err == nil && filepath.IsLocal(rel) && filepath.Join(parsed.workDir, rel) == path {
+			path = rel
+		}
+		paths = append(paths, parsed.scrub(path))
+	}
+	state.fileTargets[item.ID] = strings.Join(paths, "\n")
+}
+
 func handleCodexFileChangeItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
 	if method == "item/started" {
 		firstPath := ""
 		if len(item.Changes) > 0 {
 			firstPath = parsed.scrub(strings.TrimSpace(item.Changes[0].Path))
+			state.recordFileTargets(item, parsed)
 		}
 		ev := parsed.baseEvent(EventToolCall)
 		ev.BlockID = item.ID
@@ -163,6 +182,7 @@ func handleCodexFileChangeItem(method string, item *codexItemPayload, parsed *pa
 		parsed.sink(ev)
 		return
 	}
+	delete(state.fileTargets, item.ID)
 	status, isErr := normalizeCodexToolStatus(item.Status, nil)
 	if len(item.Changes) == 0 {
 		ev := parsed.baseEvent(EventToolCompleted)

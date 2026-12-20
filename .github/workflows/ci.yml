@@ -14,43 +14,18 @@ jobs:
   gate:
     name: Full-Stack Gate (<45s target)
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Select Xcode with macOS 26+ SDK
-        run: |
-          DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
-          SDK_VER="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
-          SDK_MAJOR="${SDK_VER%%.*}"
-          if [[ "$DEV_DIR" != */Xcode*.app/* ]] || [[ -z "$SDK_MAJOR" ]] || [[ "$SDK_MAJOR" -lt 26 ]]; then
-            for xcode in /Applications/Xcode*.app; do
-              if [[ ! -d "$xcode/Contents/Developer" ]]; then
-                continue
-              fi
-              CAND_VER="$(DEVELOPER_DIR="$xcode/Contents/Developer" xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
-              CAND_MAJOR="${CAND_VER%%.*}"
-              if [[ -n "$CAND_MAJOR" ]] && [[ "$CAND_MAJOR" -ge 26 ]]; then
-                sudo xcode-select -s "$xcode/Contents/Developer"
-                break
-              fi
-            done
-          fi
-          FINAL_DEV_DIR="$(xcode-select -p)"
-          FINAL_VER="$(xcrun --sdk macosx --show-sdk-version)"
-          FINAL_MAJOR="${FINAL_VER%%.*}"
-          if [[ "$FINAL_DEV_DIR" != */Xcode*.app/* ]] || [[ -z "$FINAL_MAJOR" ]] || [[ "$FINAL_MAJOR" -lt 26 ]]; then
-            echo "ERROR: Full Xcode with macOS 26+ SDK required, found $FINAL_DEV_DIR (SDK $FINAL_VER)" >&2
-            exit 1
-          fi
-          xcodebuild -version
-          xcrun --sdk macosx --show-sdk-version
+        run: bash scripts/select-xcode.sh
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
       - name: Set up pnpm

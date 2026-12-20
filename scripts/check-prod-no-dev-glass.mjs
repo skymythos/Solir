@@ -6,7 +6,7 @@ import path from "node:path";
 
 const root = process.cwd();
 const prodAssetsDir = path.join(root, "apps/canvas/dist/assets");
-const demoHtmlPath = path.join(root, "design/macos-liquid-glass-demo.html");
+const demoHtmlPath = path.join(root, "dist/preview/index.html");
 
 const FORBIDDEN_ALL_CHUNKS = ["data-glass-ready", "glass-measure", "bilalgursen"];
 const FORBIDDEN_ENTRY_CHUNKS = ["webgl2", "createShader"];
@@ -45,7 +45,7 @@ for (const file of jsFiles) {
 }
 
 if (!fs.existsSync(demoHtmlPath)) {
-  console.error("DEV-GLASS GATE FAIL: Missing local HTML demo at design/macos-liquid-glass-demo.html");
+  console.error("DEV-GLASS GATE FAIL: Missing local HTML demo at dist/preview/index.html");
   process.exit(1);
 }
 const demoHtml = fs.readFileSync(demoHtmlPath, "utf8");
@@ -57,5 +57,5 @@ for (const token of REQUIRED_IN_DEMO) {
 }
 
 console.log(
-  `DEV-GLASS GATE OK: Production bundle (${jsFiles.join(", ")}) contains 0 KB of WebGL2 dev liquid-glass; local HTML demo mounts bilalgursen/liquid-glass.`
+  `DEV-GLASS GATE OK: Production bundle (${jsFiles.length} JS files) contains 0 KB of WebGL2 dev liquid-glass; local HTML demo mounts bilalgursen/liquid-glass.`
 );

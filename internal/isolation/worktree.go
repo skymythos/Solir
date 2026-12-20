@@ -33,12 +33,16 @@ type WorktreeCreateSpec struct {
 	BaseRef   string
 }
 
+var ErrWorktreeInUse = errors.New("worktree is in use")
+
 type WorktreeDeleteSpec struct {
-	ProjectID  string
-	RepoDir    string
-	WorktreeID string
-	Path       string
-	Force      bool
+	ProtectedPaths []string
+	SessionBranch  string
+	ProjectID      string
+	RepoDir        string
+	WorktreeID     string
+	Path           string
+	Force          bool
 }
 
 type WorktreeManager struct {
@@ -128,6 +132,22 @@ func (m *WorktreeManager) List(ctx context.Context, projectID, repoDir string) (
 	return items, nil
 }
 
+func (m *WorktreeManager) PrivateWorkspacePath(projectID, sessionID string) (string, error) {
+	pid, err := parseSafeSegment(projectID, "project_id")
+	if err != nil {
+		return "", err
+	}
+	sid, err := parseSafeSegment(sessionID, "session_id")
+	if err != nil {
+		return "", err
+	}
+	root, err := m.ensureProjectWorktreesDir(pid)
+	if err != nil {
+		return "", err
+	}
+	return m.verifyWorktreeTarget(filepath.Join(root, sid), root)
+}
+
 func (m *WorktreeManager) Create(ctx context.Context, spec WorktreeCreateSpec) (WorktreeInfo, error) {
 	parsed, err := m.parseCreateSpec(spec)
 	if err != nil {
@@ -181,17 +201,16 @@ func (m *WorktreeManager) Delete(ctx context.Context, spec WorktreeDeleteSpec) (
 	if err != nil {
 		return "", "", err
 	}
-	if resolvedTarget == resolveWithExistingAncestor(parsed.repoDir) {
-		return "", "", errors.New("cannot delete main worktree")
-	}
-	if _, statErr := os.Lstat(resolvedTarget); statErr != nil {
-		if os.IsNotExist(statErr) {
-			return "", "", fmt.Errorf("worktree %q not found: %w", wtID, os.ErrNotExist)
-		}
-		return "", "", statErr
+	if err := spec.checkTarget(parsed.repoDir, wtID, resolvedTarget); err != nil {
+		return "", "", err
 	}
 	if err := m.removeGitWorktree(ctx, parsed.repoDir, resolvedTarget, parsed.force); err != nil {
 		return "", "", err
+	}
+	if spec.SessionBranch != "" {
+		if out, err := m.runGit(ctx, parsed.repoDir, "branch", "-D", "--", spec.SessionBranch); err != nil {
+			return "", "", fmt.Errorf("git branch delete failed: %w: %s", err, strings.TrimSpace(out))
+		}
 	}
 	return wtID, resolvedTarget, nil
 }
@@ -327,15 +346,7 @@ func (m *WorktreeManager) removeGitWorktree(ctx context.Context, repoDir, resolv
 	args = append(args, resolvedTarget)
 	out, err := m.runGit(ctx, repoDir, args...)
 	if err != nil {
-		if !force {
-			return fmt.Errorf("git worktree remove failed: %w: %s", err, strings.TrimSpace(out))
-		}
-		if rmErr := os.RemoveAll(resolvedTarget); rmErr != nil {
-			return fmt.Errorf("remove worktree dir failed: %w", rmErr)
-		}
-	}
-	if pruneOut, pruneErr := m.runGit(ctx, repoDir, "worktree", "prune"); pruneErr != nil {
-		return fmt.Errorf("git worktree prune failed: %w: %s", pruneErr, strings.TrimSpace(pruneOut))
+		return fmt.Errorf("git worktree remove failed: %w: %s", err, strings.TrimSpace(out))
 	}
 	return nil
 }
@@ -710,4 +721,26 @@ func resolveWithExistingAncestor(clean string) string {
 			return filepath.Clean(filepath.Join(parts...))
 		}
 	}
+}
+
+func (spec WorktreeDeleteSpec) checkTarget(repoDir, wtID, resolvedTarget string) error {
+	if resolvedTarget == resolveWithExistingAncestor(repoDir) {
+		return errors.New("cannot delete main worktree")
+	}
+	for _, path := range spec.ProtectedPaths {
+		resolved := resolveWithExistingAncestor(path)
+		if resolvedTarget == resolved || isStrictChildPath(resolvedTarget, resolved) {
+			return ErrWorktreeInUse
+		}
+	}
+	if spec.SessionBranch != "" && spec.SessionBranch != "solir/"+wtID {
+		return errors.New("worktree branch does not belong to session")
+	}
+	if _, statErr := os.Lstat(resolvedTarget); statErr != nil {
+		if os.IsNotExist(statErr) {
+			return fmt.Errorf("worktree %q not found: %w", wtID, os.ErrNotExist)
+		}
+		return statErr
+	}
+	return nil
 }

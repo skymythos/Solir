@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { ActiveSendReview } from "../SendReview";
+import { lazy, Suspense, useCallback, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import type { PrimaryTab } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { attachAdeShortcuts } from "../../lib/adeShortcuts";
-import { attachNativeGlassRegion } from "../../lib/macosGlassRegions";
+import { attachSidebarGlass } from "../../lib/macosGlassRegions";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { ApprovalSecurityDialog } from "../dialogs/ApprovalSecurityDialog";
@@ -12,71 +13,47 @@ import { EmployeeEditorDialog } from "../dialogs/EmployeeEditorDialog";
 import { NewProjectDialog } from "../dialogs/NewProjectDialog";
 import { QuickPairConnectorDialog } from "../QuickPairConnectorDialog";
 import { SpotlightCommandDialog } from "../dialogs/SpotlightCommandDialog";
-import { SettingsPage } from "../settings/SettingsPage";
 import { SidebarContent } from "../SidebarContent";
 import { TopGlassBar } from "../TopGlassBar";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { TooltipProvider } from "../ui/tooltip";
-import { SideChatPanel } from "../workbench/SideChatPanel";
-import { FullModeWorkbench, WorkbenchPanel } from "../workbench/WorkbenchPanel";
-import {
-  AutomationSubView,
-  ChatMainCanvas,
-  EmployeesSubView,
-  MarketSubView,
-} from "./WorkspaceSubViews";
+import { PanelResizeHandle } from "./PanelResizeHandle";
+import { WorkbenchPanel } from "../workbench/WorkbenchPanel";
+import { ChatMainCanvas } from "./WorkspaceSubViews";
 
-function ChatOrFullMainView() {
-  const layoutMode = useSlice((s) => s.workspaceLayoutMode);
-  if (layoutMode === "full") {
-    return <FullModeWorkbench homeChatSlot={<ChatMainCanvas />} />;
-  }
-  return <ChatMainCanvas />;
-}
-
-const PRIMARY_VIEW_RENDERERS: Record<PrimaryTab, () => ReactNode> = {
-  chat: () => <ChatOrFullMainView />,
-  employees: () => <EmployeesSubView />,
-  automation: () => <AutomationSubView />,
-  market: () => <MarketSubView />,
-  settings: () => <SettingsPage />,
+const PRIMARY_VIEWS: Record<PrimaryTab, ComponentType> = {
+  chat: ChatMainCanvas,
+  employees: lazy(async () => ({ default: (await import("./EmployeesSubView")).EmployeesSubView })),
+  automation: lazy(async () => ({
+    default: (await import("./AutomationSubView")).AutomationSubView,
+  })),
+  market: lazy(async () => ({ default: (await import("./MarketSubView")).MarketSubView })),
+  settings: lazy(async () => ({
+    default: (await import("../settings/SettingsPage")).SettingsPage,
+  })),
 };
-
-function togglePaneKind(sideChatOpen: boolean): "ui.toggleSideChat" | "ui.toggleWorkbench" {
-  if (sideChatOpen) return "ui.toggleSideChat";
-  return "ui.toggleWorkbench";
-}
-
-function renderRightPaneBody(sideChatOpen: boolean, closePane: () => void): ReactNode {
-  if (sideChatOpen) return <SideChatPanel onClose={closePane} />;
-  return <WorkbenchPanel onClose={closePane} />;
-}
 
 function RightWorkbenchRegion() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const activeTab = useSlice((s) => s.activeTab);
   const workbenchOpen = useSlice((s) => s.workbenchOpen);
-  const sideChatOpen = useSlice((s) => s.sideChatOpen);
   const layoutMode = useSlice((s) => s.workspaceLayoutMode);
+  const width = useSlice((s) => s.workbenchWidth);
   const viewportClass = useSlice((s) => s.capabilities.viewportClass);
-
-  const showSplitWorkbench = layoutMode === "split" && workbenchOpen;
-  const showStandaloneSideChat = sideChatOpen && !showSplitWorkbench;
-  const isOpen = activeTab === "chat" && (showSplitWorkbench || showStandaloneSideChat);
-  if (!isOpen) return null;
-
-  const closePane = () => {
-    void dispatch({ kind: togglePaneKind(showStandaloneSideChat) });
-  };
-
-  const body = renderRightPaneBody(showStandaloneSideChat, closePane);
-  let titleText = t("nav.workbench");
-  if (showStandaloneSideChat) titleText = t("nav.sideChat");
+  if (activeTab !== "chat" || layoutMode !== "split" || !workbenchOpen) return null;
+  const closePane = () => void dispatch({ kind: "ui.toggleWorkbench" });
+  const body = <WorkbenchPanel />;
+  const titleText = t("nav.workbench");
 
   if (viewportClass === "wide") {
     return (
-      <aside className="hidden h-full w-[50%] min-w-[420px] max-w-[680px] shrink-0 overflow-hidden border-l border-border bg-card lg:block">
+      <aside
+        data-testid="solir-right-panel"
+        style={{ width, paddingTop: "var(--solir-safe-top, 0px)" }}
+        className="relative h-full min-w-[320px] max-w-[64vw] overflow-hidden border-l border-border bg-card"
+      >
+        <PanelResizeHandle side="right" width={width} />
         <div className="h-full overflow-hidden">{body}</div>
       </aside>
     );
@@ -100,9 +77,28 @@ function RightWorkbenchRegion() {
   );
 }
 
-function sidebarWidthClass(reviewRailOpen: boolean): string {
-  if (reviewRailOpen) return "w-[312px]";
-  return "w-[244px]";
+function DesktopSidebar() {
+  const { setGlassRegions } = useStaveGraph().desktop;
+  const attachGlass = useCallback(
+    (el: HTMLElement | null) => attachSidebarGlass(el, setGlassRegions),
+    [setGlassRegions]
+  );
+  const open = useSlice((s) => s.sidebarOpenDesktop);
+  const sidebarWidth = useSlice((s) => s.sidebarWidth);
+  if (!open) return null;
+  return (
+    <div className="hidden h-full shrink-0 lg:block">
+      <aside
+        ref={attachGlass}
+        data-testid="solir-floating-sidebar"
+        style={{ width: sidebarWidth }}
+        className="solir-floating-glass-sidebar relative h-full overflow-hidden"
+      >
+        <SidebarContent />
+        <PanelResizeHandle side="left" width={sidebarWidth} />
+      </aside>
+    </div>
+  );
 }
 
 const TOAST_TOP_STYLE = {
@@ -114,38 +110,20 @@ export function SolirWorkspace() {
   const graph = useStaveGraph();
   const { t } = useTranslation(["web", "native"]);
   const activeTab = useSlice((s) => s.activeTab);
-  const sidebarOpenDesktop = useSlice((s) => s.sidebarOpenDesktop);
-  const reviewRailOpen = useSlice((s) => s.reviewRailOpen);
   const mobileDrawerOpen = useSlice((s) => s.mobileDrawerOpen);
   const toastMessage = useSlice((s) => s.toastMessage);
   const layoutMode = useSlice((s) => s.workspaceLayoutMode);
 
-  const workspaceTabs = useSlice((s) => s.workspaceTabs);
-  const activeWorkspaceTabId = useSlice((s) => s.activeWorkspaceTabId);
-  const isFullWorkbenchActive =
-    activeTab === "chat" &&
-    layoutMode === "full" &&
-    workspaceTabs.some((tab) => tab.id === activeWorkspaceTabId);
+  const hasSelectedTab = useSlice((s) =>
+    s.workspaceTabs.some((tab) => tab.id === s.activeWorkspaceTabId)
+  );
+  const PrimaryView = PRIMARY_VIEWS[activeTab];
+  const isFullWorkbenchActive = activeTab === "chat" && layoutMode === "full" && hasSelectedTab;
 
   const attachRootShortcuts = (el: HTMLDivElement | null) => {
     if (!el) return;
     return attachAdeShortcuts(dispatch, graph.getState);
   };
-
-  let desktopSidebarNode: ReactNode = null;
-  if (sidebarOpenDesktop) {
-    desktopSidebarNode = (
-      <div className="hidden h-full shrink-0 py-2.5 pr-1.5 pl-2.5 lg:block">
-        <aside
-          ref={(el) => attachNativeGlassRegion(el, "sidebar", 20)}
-          data-testid="solir-floating-sidebar"
-          className={`solir-floating-glass-sidebar h-full overflow-hidden rounded-[20px] transition-[width] duration-200 ${sidebarWidthClass(reviewRailOpen)}`}
-        >
-          <SidebarContent />
-        </aside>
-      </div>
-    );
-  }
 
   return (
     <TooltipProvider delayDuration={250}>
@@ -154,7 +132,7 @@ export function SolirWorkspace() {
         data-layout-mode={layoutMode}
         className="solir-workspace-shell solir-ambient-backdrop flex h-dvh w-full overflow-hidden text-foreground"
       >
-        <NativeComponentSlot id="solir.sidebar" mode="region" fallback={desktopSidebarNode} />
+        <NativeComponentSlot id="solir.sidebar" mode="region" fallback={<DesktopSidebar />} />
 
         <Dialog
           open={mobileDrawerOpen}
@@ -162,6 +140,13 @@ export function SolirWorkspace() {
         >
           <DialogContent
             showClose
+            onEscapeKeyDown={(event) => {
+              if (
+                event.target instanceof HTMLInputElement &&
+                event.target.hasAttribute("data-sidebar-search")
+              )
+                event.preventDefault();
+            }}
             className="left-0 top-0 h-dvh w-[284px] max-w-[85vw] translate-x-0 translate-y-0 overflow-hidden rounded-none rounded-r-2xl p-0"
           >
             <DialogTitle className="sr-only">{t("native:sidebar.navTitle")}</DialogTitle>
@@ -170,15 +155,17 @@ export function SolirWorkspace() {
         </Dialog>
 
         {isFullWorkbenchActive && (
-          <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-card">
-            <FullModeWorkbench homeChatSlot={<ChatMainCanvas />} />
+          <div className="solir-main-safe-canvas flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-card">
+            <WorkbenchPanel />
           </div>
         )}
 
         {!isFullWorkbenchActive && (
           <main className="solir-main-safe-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
             <NativeComponentSlot id="solir.toolbar" mode="region" fallback={<TopGlassBar />} />
-            {PRIMARY_VIEW_RENDERERS[activeTab]()}
+            <Suspense fallback={null}>
+              <PrimaryView />
+            </Suspense>
             {toastMessage && (
               <output
                 aria-live="polite"
@@ -193,11 +180,7 @@ export function SolirWorkspace() {
           </main>
         )}
 
-        <NativeComponentSlot
-          id="solir.inspector"
-          mode="region"
-          fallback={<RightWorkbenchRegion />}
-        />
+        <RightWorkbenchRegion />
         <NativeComponentSlot
           id="solir.security-modal"
           mode="region"
@@ -205,6 +188,7 @@ export function SolirWorkspace() {
         />
         <SpotlightCommandDialog />
         <NewProjectDialog />
+        <ActiveSendReview />
         <QuickPairConnectorDialog />
         <EmployeeEditorDialog />
         <AutomationEditorDialog />

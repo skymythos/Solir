@@ -179,7 +179,7 @@ function flushPendingWorkGroup(
     listCount: counts.listCount,
     durationMs: computeGroupDurationMs(ctx.turnId, pending, ctx.turnDurationMsByTurnId),
     isActive,
-    autoFolded: !isActive && (hasFinalAfter || !ctx.isSessionStreaming),
+    autoFolded: !isActive && (hasFinalAfter || !ctx.isLastTurn || !ctx.isSessionStreaming),
   });
 }
 

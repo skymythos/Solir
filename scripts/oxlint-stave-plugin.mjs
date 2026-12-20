@@ -1,12 +1,6 @@
-const ALLOWED_JSX_LITERALS = new Set([
-  "Solir", "⌘K", "Local", "Demo", "solird", "dir", "ms", "JSONL · Zero SQLite",
-  "INV-09 SecuritySurface", "INV-12 Clean", "INV-13 Verified", "14.2k / 200k",
-  "14,210 / 200,000", "~/.solir/runs/", "Claude Code", "Codex CLI", "Gemini CLI",
-  "Auto Router", "solir-mcp (Builtin)", "MCP Server", "pqc-updater (TUF + ML-DSA-87)",
-  "Security Core",
-]);
+const ALLOWED_JSX_LITERALS = new Set(["Solir", "ms"]);
 
-const USER_FACING_ATTRS = new Set(["placeholder", "aria-label", "title"]);
+const USER_FACING_ATTRS = new Set(["placeholder", "aria-label", "aria-description", "alt", "title"]);
 const SECRET_FIELD_NAME_RE = /^(?:apiKey|api_key|secret|clientSecret|accessToken|authToken|password)$/i;
 const LOGIC_BOUNDARY_NODES = new Set([
   "BlockStatement", "FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression",
@@ -248,19 +242,26 @@ export default {
         schema: [],
       },
       create(context) {
+        function reportCopy(node, value) {
+          if (typeof value !== "string" || !isHardcodedProse(value)) return;
+          context.report({ node, messageId: "hardcodedCopy", data: { text: value.replace(/\s+/g, " ").trim().slice(0, 48) } });
+        }
+        function checkExpression(value) {
+          if (!value) return;
+          if (value.type === "Literal") reportCopy(value, value.value);
+          if (value.type !== "TemplateLiteral") return;
+          for (const part of value.quasis) reportCopy(part, part.value.cooked ?? part.value.raw);
+        }
         return {
           JSXText(node) {
-            if (isHardcodedProse(node.value)) {
-              context.report({ node, messageId: "hardcodedCopy", data: { text: node.value.replace(/\s+/g, " ").trim().slice(0, 48) } });
-            }
+            reportCopy(node, node.value);
+          },
+          JSXExpressionContainer(node) {
+            if (node.parent.type !== "JSXAttribute") checkExpression(node.expression);
           },
           JSXAttribute(node) {
-            const name = node.name && node.name.name;
-            if (!USER_FACING_ATTRS.has(name)) return;
-            if (!node.value || node.value.type !== "Literal" || typeof node.value.value !== "string") return;
-            if (isHardcodedProse(node.value.value)) {
-              context.report({ node: node.value, messageId: "hardcodedCopy", data: { text: node.value.value.slice(0, 48) } });
-            }
+            if (!USER_FACING_ATTRS.has(node.name?.name)) return;
+            checkExpression(node.value?.expression ?? node.value);
           },
         };
       },

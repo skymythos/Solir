@@ -27,7 +27,6 @@ type NetworkProxy struct {
 	server    *http.Server
 	mu        sync.RWMutex
 	projectID string
-	onceHosts map[string]bool
 	conns     map[net.Conn]struct{}
 	wg        sync.WaitGroup
 	port      int
@@ -50,7 +49,6 @@ func StartNetworkProxy(policy *PolicyStore, approveFn DomainApprovalFunc) (*Netw
 		policy:    policy,
 		approveFn: approveFn,
 		listener:  ln,
-		onceHosts: make(map[string]bool),
 		conns:     make(map[net.Conn]struct{}),
 		port:      tcpAddr.Port,
 	}
@@ -181,7 +179,7 @@ func isExplicitLoopbackHost(host string) bool {
 }
 
 func dialUpstreamSafe(ctx context.Context, network, addr string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(addr)
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +187,14 @@ func dialUpstreamSafe(ctx context.Context, network, addr string) (net.Conn, erro
 	if isExplicitLoopbackHost(host) {
 		return dialer.DialContext(ctx, network, addr)
 	}
+	return DialPublicTCP(ctx, network, addr)
+}
+func DialPublicTCP(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	if err := ValidatePublicHost(host); err != nil {
 		return nil, err
 	}
@@ -267,9 +273,8 @@ func (p *NetworkProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (p *NetworkProxy) authorizeHost(ctx context.Context, host string) bool {
 	p.mu.RLock()
 	projID := p.projectID
-	onceOK := p.onceHosts[host]
 	p.mu.RUnlock()
-	if onceOK || p.policy.IsDomainAllowed(host, projID) {
+	if p.policy.IsDomainAllowed(host, projID) {
 		return true
 	}
 	if p.approveFn == nil {
@@ -285,10 +290,7 @@ func (p *NetworkProxy) authorizeHost(ctx context.Context, host string) bool {
 		}
 		return true
 	}
-	p.mu.Lock()
-	p.onceHosts[host] = true
-	p.mu.Unlock()
-	return true
+	return scope == ScopeOnce
 }
 
 func (p *NetworkProxy) handleConnect(w http.ResponseWriter, r *http.Request) {

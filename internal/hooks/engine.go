@@ -320,24 +320,19 @@ func buildHookExecSpec(
 	if cleanMatch := strings.TrimSpace(matchTarget); cleanMatch != "" {
 		env["SOLIR_HOOK_MATCH_TARGET"] = cleanMatch
 	}
-	var grants []sandbox.PathGrant
-	if workDir != "" {
-		grants = []sandbox.PathGrant{{
-			Path:   workDir,
-			Scope:  sandbox.ScopeOnce,
-			Access: sandbox.AccessReadWrite,
-		}}
+	if workDir == "" {
+		workDir = layout.ProfileHome("default")
 	}
 	return sandbox.ExecSpec{
-		SessionID: sanitizeSessionSegment("hook-" + def.ID),
-		ProfileID: "default",
-		WorkDir:   workDir,
-		Binary:    def.Command,
-		Args:      slices.Clone(def.Args),
-		Env:       env,
-		Layout:    layout,
-		UserHome:  userHome,
-		Grants:    grants,
+		SessionID:       sanitizeSessionSegment("hook-" + def.ID),
+		ProfileID:       "default",
+		WorkDir:         workDir,
+		Binary:          def.Command,
+		Args:            slices.Clone(def.Args),
+		Env:             env,
+		Layout:          layout,
+		UserHome:        userHome,
+		ReadOnlyWorkDir: true,
 	}
 }
 

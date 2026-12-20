@@ -102,10 +102,6 @@ func normalizeEventToken(raw string) string {
 	return strings.TrimPrefix(b.String(), "hookeventkind")
 }
 
-func AllHookEvents() []clefpb.HookEventKind {
-	return slices.Clone(allHookEvents)
-}
-
 func HookEventKindName(kind clefpb.HookEventKind) string {
 	return hookEventKindToName[kind]
 }
@@ -131,37 +127,6 @@ func ComputeHookContentSHA256(event clefpb.HookEventKind, command string, args [
 		strings.TrimSpace(matcher),
 	)
 	return auth.ComputeContentSHA256([]byte(canonical))
-}
-
-func NewManagedHook(
-	id, name string,
-	event clefpb.HookEventKind,
-	command string,
-	args []string,
-	matcher string,
-	timeoutMs int32,
-) HookDefinition {
-	cleanID := strings.TrimSpace(id)
-	cleanName := strings.TrimSpace(name)
-	if cleanName == "" {
-		cleanName = cleanID
-	}
-	cleanCmd := strings.TrimSpace(command)
-	cleanMatcher := strings.TrimSpace(matcher)
-	clonedArgs := slices.Clone(args)
-	return HookDefinition{
-		ID:            cleanID,
-		Name:          cleanName,
-		Event:         event,
-		Command:       cleanCmd,
-		Args:          clonedArgs,
-		Matcher:       cleanMatcher,
-		SourcePath:    ManagedSourcePath,
-		ContentSHA256: ComputeHookContentSHA256(event, cleanCmd, clonedArgs, cleanMatcher),
-		Managed:       true,
-		Enabled:       true,
-		TimeoutMs:     timeoutMs,
-	}
 }
 
 func cloneHookDefinition(def HookDefinition) HookDefinition {

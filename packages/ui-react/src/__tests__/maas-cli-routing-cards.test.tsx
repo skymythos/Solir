@@ -246,6 +246,10 @@ describe("MaasCliRoutingCards", () => {
     for (const cliId of ["codex", "claude", "agy", "pi", "dsh"]) {
       const icon = view.container.querySelector(`[data-cli-icon="${cliId}"]`);
       expect(icon).not.toBeNull();
+      if (cliId === "codex" || cliId === "agy") {
+        expect(icon?.querySelector("img")?.getAttribute("src")).toBeTruthy();
+        continue;
+      }
       expect(icon?.querySelector("svg")).not.toBeNull();
     }
 

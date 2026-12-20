@@ -41,7 +41,7 @@ type claudeUserLine struct {
 
 type claudeUserMessage struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"`
 }
 
 type claudeNDJSONRecord struct {
@@ -131,6 +131,7 @@ type claudeTaskInput struct {
 }
 
 type claudePendingTool struct {
+	diff      *CanonicalEvent
 	title     string
 	toolKind  string
 	command   string
@@ -145,6 +146,8 @@ type claudeTurnState struct {
 	assistantText    strings.Builder
 	resultText       string
 	sawTextDelta     bool
+	sawThinkingDelta bool
+	separateThinking bool
 	completed        bool
 	inputTokens      int64
 	outputTokens     int64
@@ -169,30 +172,8 @@ func NewClaudeAdapterWithStdinStream(driver sandbox.Driver, stdinStream bool) *C
 	}
 }
 
-func (a *ClaudeAdapter) Name() string {
-	return "claude"
-}
-
 func (a *ClaudeAdapter) SupportsTool(toolID string) bool {
 	return normalizeToolID(toolID) == "claude"
-}
-
-func (a *ClaudeAdapter) Capabilities(_ string) AdapterCapabilities {
-	return AdapterCapabilities{
-		Streaming:           true,
-		Thinking:            true,
-		ToolStreaming:       true,
-		InlineDiffs:         true,
-		InteractiveApproval: true,
-		UserInput:           true,
-		PlanMode:            true,
-		NativeThreadResume:  true,
-		MidTurnSteer:        a.stdinStream,
-		Interrupt:           true,
-		NativeCompact:       false,
-		NativeMCP:           true,
-		MultimodalInput:     true,
-	}
 }
 
 func (a *ClaudeAdapter) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
@@ -254,7 +235,7 @@ func (a *ClaudeAdapter) executeClaudeTurn(
 	stderr io.ReadCloser,
 ) (TurnResult, error) {
 	if a.stdinStream {
-		if steerErr := sess.writeSteer(parsed.prompt); steerErr != nil {
+		if steerErr := sess.writeSteer(parsed.prompt, parsed.images...); steerErr != nil {
 			sess.closeStdin()
 		}
 	}
@@ -421,7 +402,7 @@ func (a *ClaudeAdapter) lookupSession(sessionID string) *activeClaudeSession {
 	return a.sessions[sessionID]
 }
 
-func (s *activeClaudeSession) writeSteer(prompt string) error {
+func (s *activeClaudeSession) writeSteer(prompt string, images ...PromptImage) error {
 	s.stdinMu.Lock()
 	defer s.stdinMu.Unlock()
 	if !s.stdinOpen || s.stdin == nil {
@@ -431,7 +412,7 @@ func (s *activeClaudeSession) writeSteer(prompt string) error {
 		Type: "user",
 		Message: claudeUserMessage{
 			Role:    "user",
-			Content: prompt,
+			Content: claudeContent(prompt, images),
 		},
 	})
 	if err != nil {
@@ -632,6 +613,11 @@ func handleClaudeDelta(delta *claudeDelta, parsed *parsedTurnRequest, state *cla
 		}
 		ev := parsed.baseEvent(EventThinkingDelta)
 		ev.Text = parsed.scrub(delta.Thinking)
+		if state.separateThinking {
+			ev.Text = "\n\n" + ev.Text
+		}
+		state.separateThinking = false
+		state.sawThinkingDelta = true
 		ev.Model = state.model
 		parsed.sink(ev)
 	}
@@ -651,6 +637,8 @@ func handleClaudeAssistant(msg *claudeMessage, parsed *parsedTurnRequest, state 
 		handleClaudeAssistantBlock(block, parsed, state)
 	}
 	state.sawTextDelta = false
+	state.separateThinking = state.sawThinkingDelta
+	state.sawThinkingDelta = false
 }
 
 func handleClaudeAssistantBlock(block claudeContentBlock, parsed *parsedTurnRequest, state *claudeTurnState) {
@@ -669,7 +657,7 @@ func handleClaudeAssistantBlock(block claudeContentBlock, parsed *parsedTurnRequ
 		ev.Model = state.model
 		parsed.sink(ev)
 	case "thinking":
-		if block.Thinking == "" {
+		if block.Thinking == "" || state.sawThinkingDelta {
 			return
 		}
 		ev := parsed.baseEvent(EventThinkingDelta)
@@ -689,8 +677,10 @@ func handleClaudeToolUse(block claudeContentBlock, parsed *parsedTurnRequest, st
 		handleClaudeTaskTool(block, parsed, state)
 	default:
 		toolKind, command, filePath, title := classifyClaudeToolUse(block.Name, block.Input, parsed.scrub)
+		diff := claudeSynthesizedDiff(block, parsed, state)
 		if block.ID != "" {
 			state.pendingTools[block.ID] = claudePendingTool{
+				diff:      diff,
 				title:     title,
 				toolKind:  toolKind,
 				command:   command,
@@ -706,9 +696,12 @@ func handleClaudeToolUse(block claudeContentBlock, parsed *parsedTurnRequest, st
 		ev.Command = command
 		ev.FilePath = filePath
 		ev.Text = parsed.scrub(string(block.Input))
+		if diff != nil {
+			ev.Text = diff.Text
+			ev.ToolStatus = "proposed"
+		}
 		ev.Model = state.model
 		parsed.sink(ev)
-		emitClaudeSynthesizedDiff(block, parsed, state)
 	}
 }
 
@@ -848,6 +841,11 @@ func emitClaudeSubagentResult(block claudeContentBlock, sub SubagentEvent, parse
 
 func emitClaudeToolCompleted(block claudeContentBlock, pending claudePendingTool, parsed *parsedTurnRequest, state *claudeTurnState) {
 	delete(state.pendingTools, block.ToolUseID)
+	if pending.diff != nil && !block.IsError {
+		pending.diff.DurationMs = max(time.Since(pending.startedAt).Milliseconds(), 1)
+		parsed.sink(*pending.diff)
+		return
+	}
 	status := "completed"
 	if block.IsError {
 		status = "failed"

@@ -1,8 +1,0 @@
-[package]
-name = "fs-watcher"
-version = "0.2.0"
-edition = "2021"
-description = "Solir zero-TCC pure path-string filter FS watcher & canary health probe (Research Blueprint §1.2 & §8)"
-
-[dependencies]
-notify = "8"

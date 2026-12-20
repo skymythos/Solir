@@ -28,9 +28,6 @@ var (
 		"internal/sandbox":      true,
 		"internal/tools":        true,
 		"internal/projects":     true,
-		"internal/piruntime":    true,
-		"internal/localbrowser": true,
-		"internal/computeruse":  true,
 	}
 
 	criticalErrPackages = map[string]bool{
@@ -47,10 +44,10 @@ var (
 	}
 
 	unproxiedHTTPGuardedDirs = map[string]bool{
+		"internal/httpbody": true,
 		"internal/auth":        true,
 		"internal/bus":         true,
 		"internal/clef":        true,
-		"internal/computeruse": true,
 		"internal/connector":   true,
 		"internal/daemon":      true,
 		"internal/isolation":   true,
@@ -59,8 +56,6 @@ var (
 		"internal/sessionlog":  true,
 		"internal/tools":       true,
 	}
-
-	legacySkybotCJKLineRatchet = map[string]int{}
 
 	nolintDirectiveRE = regexp.MustCompile(`(?i)^\s*(//|/\*)\s*nolint\b`)
 	protoFieldRE      = regexp.MustCompile(`^\s*(?:(?:repeated|optional)\s+)?(?:map\s*<[^>]+>|([A-Za-z0-9_.]+))\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\d+`)
@@ -78,7 +73,7 @@ var (
 
 	criticalKernelEngineWirings = []requiredEngineWiring{
 		{name: "hooksEngine.Dispatch", receiverField: "hooksEngine", methodNames: []string{"Dispatch"}},
-		{name: "MatchesCron", methodNames: []string{"MatchesCron"}},
+		{name: "ValidateCron", methodNames: []string{"ValidateCron"}},
 		{name: "IssueGrant", methodNames: []string{"IssueGrant"}},
 		{name: "RunWorker", methodNames: []string{"RunWorker"}},
 		{name: "RegisterGate", methodNames: []string{"RegisterGate"}},
@@ -308,6 +303,7 @@ func checkFile(fset *token.FileSet, absPath, relSlash string) ([]violation, int,
 	isTest := strings.HasSuffix(relSlash, "_test.go")
 	pkgDir := filepath.ToSlash(filepath.Dir(relSlash))
 	out := checkNoNolint(fset, relSlash, f)
+	out = append(out, checkNoHardcodedCJK(relSlash, string(srcBytes))...)
 	if isTest {
 		out = append(out, checkNoTestSleep(fset, relSlash, f)...)
 		return out, 0, nil
@@ -327,7 +323,6 @@ func checkFile(fset *token.FileSet, absPath, relSlash string) ([]violation, int,
 	if pkgDir != "internal/sandbox" {
 		out = append(out, checkGrantPathTrust(fset, relSlash, f)...)
 	}
-	out = append(out, checkNoHardcodedCJK(relSlash, string(srcBytes))...)
 	return out, funcs, nil
 }
 
@@ -653,33 +648,14 @@ func isForbiddenSecretProtoField(fieldType, fieldName string) bool {
 }
 
 func checkNoHardcodedCJK(relSlash, content string) []violation {
-	lines := strings.Split(content, "\n")
-	var cjkLines []int
-	for idx, line := range lines {
-		if containsCJK(line) {
-			cjkLines = append(cjkLines, idx+1)
-		}
-	}
-	if len(cjkLines) == 0 {
-		return nil
-	}
-	allowedMax, isLegacy := legacySkybotCJKLineRatchet[relSlash]
-	if isLegacy && len(cjkLines) <= allowedMax {
-		return nil
-	}
-	if isLegacy {
-		return []violation{{
-			rule: "no-hardcoded-cjk",
-			pos:  fmt.Sprintf("%s:%d", relSlash, cjkLines[len(cjkLines)-1]),
-			msg:  fmt.Sprintf("legacy SkyBot file grew to %d CJK lines (max %d); zero new CJK text allowed outside packages/i18n/locales/zh-CN/", len(cjkLines), allowedMax),
-		}}
-	}
-	out := make([]violation, 0, len(cjkLines))
-	for _, lineNum := range cjkLines {
+	var out []violation
+	for idx,line:=range strings.Split(content,"\n"){
+		if !containsCJK(line) { continue }
+		lineNum:=idx+1
 		out = append(out, violation{
 			rule: "no-hardcoded-cjk",
 			pos:  fmt.Sprintf("%s:%d", relSlash, lineNum),
-			msg:  "hardcoded CJK rune is banned in non-test Go files; use English identifiers and packages/i18n keys",
+			msg:  "hardcoded CJK rune is banned in Go files; use English identifiers and packages/i18n keys",
 		})
 	}
 	return out
@@ -1075,14 +1051,14 @@ message ProviderGood {
 type fakeHooks struct{}
 func (fakeHooks) Dispatch() {}
 type fakeEngines struct { hooksEngine fakeHooks }
-func (fakeEngines) MatchesCron() {}
+func (fakeEngines) ValidateCron() {}
 func (fakeEngines) IssueGrant() {}
 func (fakeEngines) RunWorker() {}
 func (fakeEngines) RegisterGate() {}
 func (fakeEngines) SearchSessions() {}
 func wireSixOfSeven(e fakeEngines) {
 	e.hooksEngine.Dispatch()
-	e.MatchesCron()
+	e.ValidateCron()
 	e.IssueGrant()
 	e.RunWorker()
 	e.RegisterGate()

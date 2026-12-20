@@ -6,8 +6,10 @@ import {
   FRAME_KIND,
   RpcRequestSchema,
   RpcResponseSchema,
-  UpsertWorkspaceTabRequestSchema,
-  WorkspaceTabsStateSchema,
+  BootstrapResponseSchema,
+  ReadFileResponseSchema,
+  ReadFileRequestSchema,
+  PtyListResponseSchema,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
@@ -15,23 +17,13 @@ import {
   fromBinary,
   toArrayBuffer,
   toBinary,
-  type PbWorkspaceTab,
 } from "@solir/protocol";
-import { createObjectGraph } from "@solir/stave";
+import { bindDetachedTarget } from "./bootstrap/bindDetachedTarget";
+import { createObjectGraph, selectedFile } from "@solir/stave";
 import { StaveProvider } from "@solir/ui-react";
+import { attachTauriHostSurface } from "./bootstrap/tauriHostSurface";
 import { DetachedTabView } from "./DetachedTabView";
 import { resolveSurfaceView } from "./main";
-
-interface TestDesktopHostWindow {
-  solirHost?: string;
-  solirDesktopBridge?: {
-    host: "tauri-2";
-    platform: "macos" | "windows" | "linux";
-    desktopDelight?: {
-      restoreTab?: (tabId: string) => Promise<boolean>;
-    };
-  };
-}
 
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class ResizeObserver {
@@ -43,34 +35,57 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 afterEach(() => {
   cleanup();
-  const win = window as unknown as TestDesktopHostWindow;
-  delete win.solirHost;
-  delete win.solirDesktopBridge;
+  vi.unstubAllGlobals();
 });
 
-function makeCanvasTestGraph() {
+function replyToHost(op: ClefOp, payload: Uint8Array) {
+  if (op === ClefOp.SESSION_BOOTSTRAP)
+    return toBinary(
+      BootstrapResponseSchema,
+      create(BootstrapResponseSchema, {
+        daemonEpoch: 1n,
+        projects: [{ id: "project", name: "Solir", dir: "/test" }],
+        sessions: [
+          { id: "session", projectId: "project", title: "One", worktreePath: "/test/one" },
+          { id: "two", projectId: "project", title: "Two", worktreePath: "/test/two" },
+          { id: "old", projectId: "project", archived: true },
+        ],
+      })
+    );
+  if (op === ClefOp.PROJECT_READ_FILE) {
+    const req = fromBinary(ReadFileRequestSchema, payload);
+    if (req.relPath === "missing.ts")
+      return toBinary(
+        ReadFileResponseSchema,
+        create(ReadFileResponseSchema, { relPath: "other.ts" })
+      );
+    return toBinary(
+      ReadFileResponseSchema,
+      create(ReadFileResponseSchema, {
+        relPath: req.relPath,
+        content: req.sessionId,
+        revision: "one",
+      })
+    );
+  }
+  if (op === ClefOp.PTY_LIST)
+    return toBinary(
+      PtyListResponseSchema,
+      create(PtyListResponseSchema, {
+        sessions: [
+          { sessionId: "pty", projectId: "project", running: true },
+          { sessionId: "closed", projectId: "project", running: false },
+        ],
+      })
+    );
+  return new Uint8Array();
+}
+
+function makeCanvasTestGraph(ops: ClefOp[] = [], desktop: NativeModules["desktop"] = {}) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
-  const tabs = new Map<string, PbWorkspaceTab>();
-  let activeTabId = "";
 
   const emit = (ab: ArrayBuffer) => {
     for (const cb of listeners) cb(ab);
-  };
-
-  const buildUpsertPayload = (payload: Uint8Array): Uint8Array => {
-    const parsed = fromBinary(UpsertWorkspaceTabRequestSchema, payload);
-    if (parsed.tab) {
-      tabs.set(parsed.tab.id, parsed.tab);
-      if (parsed.activate || !activeTabId) activeTabId = parsed.tab.id;
-    }
-    return toBinary(
-      WorkspaceTabsStateSchema,
-      create(WorkspaceTabsStateSchema, {
-        tabs: Array.from(tabs.values()),
-        activeTabId,
-        layoutMode: parsed.layoutMode || "split",
-      })
-    );
   };
 
   const replyRpc = (reqId: string, payload: Uint8Array) => {
@@ -87,11 +102,8 @@ function makeCanvasTestGraph() {
       for (const f of frames) {
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
-        if (req.op === ClefOp.WORKSPACE_TAB_UPSERT) {
-          replyRpc(req.reqId, buildUpsertPayload(req.payload));
-          continue;
-        }
-        replyRpc(req.reqId, new Uint8Array());
+        ops.push(req.op);
+        replyRpc(req.reqId, replyToHost(req.op, req.payload));
       }
     },
     onFrame(cb) {
@@ -131,7 +143,7 @@ function makeCanvasTestGraph() {
         };
       },
     },
-    desktop: {},
+    desktop,
   };
 
   const capabilities: Capabilities = {
@@ -145,16 +157,72 @@ function makeCanvasTestGraph() {
     viewportClass: "wide",
   };
 
-  return createObjectGraph({ native, capabilities });
+  return createObjectGraph({ native, capabilities, windowId: null });
 }
 
-describe("DetachedTabView routing and Electron detached tab lifecycle", () => {
-  it("routes detachedTabId query param to DetachedTabView and overlay=1 to MiniOverlayApp", () => {
+describe("DetachedTabView routing and Tauri detached tab lifecycle", () => {
+  const target = {
+    sessionId: "two",
+    projectId: "project",
+    tabId: "ref",
+    title: "app.ts",
+    kind: "files",
+    targetId: "src/app.ts",
+  };
+
+  it("binds the requested file in the correct session and rejects foreign or expired references", async () => {
+    const ops: ClefOp[] = [];
+    const graph = makeCanvasTestGraph(ops);
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    expect(await bindDetachedTarget(graph, null)).toBeUndefined();
+    expect(await bindDetachedTarget(graph, { ...target, sessionId: "old" })).toBeUndefined();
+    expect(await bindDetachedTarget(graph, { ...target, projectId: "foreign" })).toBeUndefined();
+    expect(ops).not.toContain(ClefOp.PROJECT_READ_FILE);
+    expect(await bindDetachedTarget(graph, { ...target, targetId: "missing.ts" })).toBeUndefined();
+    expect(await bindDetachedTarget(graph, target)).toMatchObject({ id: "ref", kind: "files" });
+    expect(selectedFile(graph.getState())).toMatchObject({
+      content: "two",
+      path: "src/app.ts",
+      loading: false,
+    });
+    expect(ops.filter((op) => op === ClefOp.PROJECT_READ_FILE)).toHaveLength(2);
+    graph.dispose();
+  });
+
+  it("moves only an existing terminal and leaves the other window on its own selection", async () => {
+    const ops: ClefOp[] = [];
+    const graph = makeCanvasTestGraph(ops);
+    const other = makeCanvasTestGraph(ops);
+    await Promise.all(
+      [graph, other].map((g) => g.dispatcher.dispatch({ kind: "session.bootstrap" }))
+    );
+    const terminal = { ...target, kind: "terminal", targetId: "pty" };
+    expect(await bindDetachedTarget(graph, { ...terminal, targetId: "closed" })).toBeUndefined();
+    expect(await bindDetachedTarget(graph, { ...terminal, targetId: "absent" })).toBeUndefined();
+    expect(await bindDetachedTarget(graph, terminal)).toMatchObject({ id: "ref" });
+    expect(graph.getState().activePtySessionId).toBe("pty");
+    const diff = { ...target, sessionId: "session", kind: "diff", title: "Changes" };
+    expect(await bindDetachedTarget(other, diff)).toMatchObject({ kind: "diff" });
+    expect(other.getState().workbenchTab).toBe("diff");
+    expect(graph.getState().workbenchTab).toBe("terminal");
+    expect(ops).not.toContain(ClefOp.PTY_SPAWN);
+    expect(ops.filter((op) => op === ClefOp.PTY_LIST)).toHaveLength(3);
+    graph.dispose();
+    other.dispose();
+  });
+
+  it("renders only host-bound targets and routes overlay=1 to MiniOverlayApp", () => {
     const graph = makeCanvasTestGraph();
 
+    expect(resolveSurfaceView("?detached=1&detachedTabId=forged")).toBeNull();
     const detached = render(
       <StaveProvider graph={graph}>
-        {resolveSurfaceView("?detachedTabId=tab-diff-1&detachedKind=diff")}
+        {resolveSurfaceView("?detached=1", {
+          id: "tab-diff-1",
+          kind: "diff",
+          title: "Changes",
+          order: 0,
+        })}
       </StaveProvider>
     );
     expect(detached.getByTestId("solir-detached-tab-view").getAttribute("data-tab-id")).toBe(
@@ -177,15 +245,9 @@ describe("DetachedTabView routing and Electron detached tab lifecycle", () => {
     graph.dispose();
   });
 
-  it("displays matched tab title and re-docks via desktopDelight.restoreTab and window.restoreTab", async () => {
-    const graph = makeCanvasTestGraph();
+  it("asks the host to re-dock without changing another window's state", async () => {
     const restoreTab = vi.fn(async () => true);
-    (window as unknown as TestDesktopHostWindow).solirDesktopBridge = {
-      host: "tauri-2",
-      platform: "macos",
-      desktopDelight: { restoreTab },
-    };
-
+    const graph = makeCanvasTestGraph([], { restoreTab });
     await graph.dispatcher.dispatch({
       kind: "workspaceTab.upsert",
       tab: {
@@ -198,16 +260,15 @@ describe("DetachedTabView routing and Electron detached tab lifecycle", () => {
       activate: true,
     });
     await graph.dispatcher.dispatch({
-      kind: "window.detachTab",
+      kind: "window.setTabDetached",
       tabId: "tab-diff-9",
-      tabKind: "diff",
-      title: "Auth Diff Review",
+      detached: true,
     });
     expect(graph.getState().detachedTabIds).toContain("tab-diff-9");
 
     const view = render(
       <StaveProvider graph={graph}>
-        <DetachedTabView tabId="tab-diff-9" kind="diff" />
+        <DetachedTabView tab={graph.getState().workspaceTabs[0]!} />
       </StaveProvider>
     );
 
@@ -218,31 +279,34 @@ describe("DetachedTabView routing and Electron detached tab lifecycle", () => {
 
     await waitFor(() => {
       expect(restoreTab).toHaveBeenCalledWith("tab-diff-9");
-      expect(graph.getState().detachedTabIds).not.toContain("tab-diff-9");
+      expect(graph.getState().detachedTabIds).toContain("tab-diff-9");
     });
 
     graph.dispose();
   });
 
-  it("dispatches window.markDetachedClosed cleanly on desktop host", async () => {
+  it("marks the tab as docked when Tauri emits detachedTabClosed host event", async () => {
     const graph = makeCanvasTestGraph();
+    vi.stubGlobal("solirHost", "tauri-2");
+    vi.stubGlobal("__TAURI_INTERNALS__", { invoke: vi.fn() });
+    const detach = attachTauriHostSurface(graph);
     await graph.dispatcher.dispatch({
-      kind: "window.detachTab",
+      kind: "window.setTabDetached",
       tabId: "tab-term-2",
-      tabKind: "terminal",
-      title: "Terminal",
+      detached: true,
     });
     expect(graph.getState().detachedTabIds).toContain("tab-term-2");
 
-    await graph.dispatcher.dispatch({
-      kind: "window.markDetachedClosed",
-      tabId: "tab-term-2",
-    });
-
+    window.dispatchEvent(
+      new CustomEvent("solir:host-event", {
+        detail: { type: "detachedTabClosed", tabId: "tab-term-2" },
+      })
+    );
     await waitFor(() => {
       expect(graph.getState().detachedTabIds).not.toContain("tab-term-2");
     });
 
+    detach();
     graph.dispose();
   });
 });

@@ -140,12 +140,6 @@ func TestFetchModelsAndAutoClassification_APIGO(t *testing.T) {
 		t.Fatalf("pi = %v, want %v", assigned["pi"], wantPi)
 	}
 
-	if api := ResolvePiAPI(models[0], ""); api != "anthropic-messages" {
-		t.Fatalf("claude ResolvePiAPI = %q, want anthropic-messages", api)
-	}
-	if api := ResolvePiAPI(models[2], ""); api != "openai-responses" {
-		t.Fatalf("gpt-5.4 ResolvePiAPI = %q, want openai-responses", api)
-	}
 }
 
 func TestFetchModelsAndManualPreservation_Generic(t *testing.T) {

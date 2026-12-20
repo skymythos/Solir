@@ -64,6 +64,7 @@ const DAG_TASK_STATUS_MAP: Readonly<Record<number, DagTaskStatusName>> = {
 };
 
 const TRUST_ENTRY_KIND_MAP: Readonly<Record<number, TrustEntryKindName>> = {
+  [PbTrustEntryKind.APPROVAL]: "approval",
   [PbTrustEntryKind.WORKSPACE_SETUP]: "workspace_setup",
   [PbTrustEntryKind.LIFECYCLE_HOOK]: "lifecycle_hook",
   [PbTrustEntryKind.PLUGIN_MANIFEST]: "plugin_manifest",
@@ -91,6 +92,7 @@ const QUEUE_MUTATION_TO_PB: Readonly<Record<QueueMutationKindName, PbQueueMutati
 };
 
 const TRUST_ENTRY_KIND_TO_PB: Readonly<Record<TrustEntryKindName, PbTrustEntryKind>> = {
+  approval: PbTrustEntryKind.APPROVAL,
   workspace_setup: PbTrustEntryKind.WORKSPACE_SETUP,
   lifecycle_hook: PbTrustEntryKind.LIFECYCLE_HOOK,
   plugin_manifest: PbTrustEntryKind.PLUGIN_MANIFEST,

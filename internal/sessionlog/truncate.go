@@ -10,6 +10,8 @@ import (
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 func (s *Store) TruncateAfterSeq(sessionID string, upToSeq int64) (SessionSummary, error) {
@@ -47,8 +49,9 @@ func (s *Store) TruncateAfterSeq(sessionID string, upToSeq int64) (SessionSummar
 		return SessionSummary{}, err
 	}
 
-	applyTruncatedStateLocked(s, sidStr, sum, retained)
-	if err := writeAtomicJSON(filepath.Join(sessionDir, "summary.json"), sum); err != nil {
+	s.restoreEventsLocked(sum, retained)
+	sum.UpdatedAt = time.Now().UTC()
+	if err := statefile.WriteJSON(filepath.Join(sessionDir, "summary.json"), sum); err != nil {
 		return SessionSummary{}, err
 	}
 	if err := s.replaceSessionIndexLocked(sum, retained); err != nil {
@@ -132,40 +135,7 @@ func removeSupersededSessionFiles(sessionDir, archDir string) error {
 			return rmErr
 		}
 	}
-	if rmErr := os.Remove(filepath.Join(sessionDir, "snapshot.json")); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-		return rmErr
-	}
 	return os.RemoveAll(archDir)
-}
-
-func applyTruncatedStateLocked(s *Store, sid string, sum *SessionSummary, retained []EventEnvelope) {
-	var lastSeq int64
-	pendingApproval := false
-	idem := make(map[string]EventEnvelope)
-	for _, ev := range retained {
-		if ev.Seq > lastSeq {
-			lastSeq = ev.Seq
-		}
-		if ev.IdempotencyKey != "" {
-			idem[ev.IdempotencyKey] = ev
-		}
-		switch ev.Type {
-		case "approval.requested":
-			pendingApproval = true
-		case "approval.resolved":
-			pendingApproval = false
-		}
-	}
-	sum.LastSeq = lastSeq
-	sum.EventCount = len(retained)
-	sum.PendingApproval = pendingApproval
-	sum.Archived = false
-	sum.UpdatedAt = time.Now().UTC()
-	if len(idem) == 0 {
-		delete(s.idemIndex, sid)
-		return
-	}
-	s.idemIndex[sid] = idem
 }
 
 func (s *Store) replaceSessionIndexLocked(sum *SessionSummary, retained []EventEnvelope) error {

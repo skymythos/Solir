@@ -2,8 +2,11 @@ package sessionlog
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAppendReplayIdempotencyAndZeroSQLiteRebuild(t *testing.T) {
@@ -100,8 +103,8 @@ func TestSessionLogL0BoundaryParsing(t *testing.T) {
 	if _, _, err := st.Append(AppendInput{SessionID: "sess-1", Type: "   "}); err == nil {
 		t.Fatalf("expected blank event type to fail at L0")
 	}
-	if _, _, err := st.LoadFast("   "); err == nil {
-		t.Fatalf("expected blank sessionId to fail LoadFast at L0")
+	if _, err := st.Replay("   ", 0); err == nil {
+		t.Fatalf("expected blank sessionId to fail Replay at L0")
 	}
 	ev, _, err := st.Append(AppendInput{
 		SessionID: " sess-trim ",
@@ -118,5 +121,118 @@ func TestSessionLogL0BoundaryParsing(t *testing.T) {
 	sums := st.ListSummaries()
 	if len(sums) != 1 || sums[0].Title != "Trimmed Title" || sums[0].CLI != "claude" {
 		t.Fatalf("expected L0 normalized summary, got %+v", sums)
+	}
+}
+
+func TestColdHistorySurvivesTwoCompressionsAndRetryAfterRestart(t *testing.T) {
+	home := t.TempDir()
+	st, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := AppendInput{SessionID: "continued", Type: "chat.prompt", IdempotencyKey: "first"}
+	for _, key := range []string{"first", "next"} {
+		input.IdempotencyKey = key
+		if _, _, err := st.Append(input); err != nil {
+			t.Fatal(err)
+		}
+		sum := st.summaries[input.SessionID]
+		if sum == nil {
+			t.Fatal("missing session summary")
+		}
+		sum.UpdatedAt = time.Time{}
+		if ids, err := st.ArchiveColdSessions(time.Hour); err != nil || len(ids) != 1 {
+			t.Fatalf("compress: %v %v", ids, err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := reopened.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	events, err := reopened.Replay(input.SessionID, 0)
+	if err != nil || len(events) != 2 || events[0].Seq != 1 || events[1].Seq != 2 {
+		t.Errorf("lost history: %v %v", events, err)
+	}
+	input.IdempotencyKey = "first"
+	ev, dup, err := reopened.Append(input)
+	if err != nil || !dup || ev.Seq != 1 {
+		t.Fatalf("retry created another event: %v %v %v", ev, dup, err)
+	}
+}
+
+func TestFailedAppendDoesNotPublishOrAdvanceSequence(t *testing.T) {
+	home := t.TempDir()
+	st, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	path := filepath.Join(home, "sessions", "sid", "events.0001.jsonl")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	input := AppendInput{SessionID: "sid", Type: "chat.prompt", IdempotencyKey: "once"}
+	if _, _, err := st.Append(input); err == nil {
+		t.Fatal("accepted unwritable shard")
+	}
+	if len(st.ListSummaries()) != 0 {
+		t.Error("published a phantom session")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	ev, dup, err := st.Append(input)
+	if err != nil || dup || ev.Seq != 1 {
+		t.Fatalf("retry skipped an event: %v %v %v", ev, dup, err)
+	}
+}
+
+func TestCommittedEventSurvivesSummaryFailure(t *testing.T) {
+	home := t.TempDir()
+	st, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "sessions", "sid", "summary.json")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	input := AppendInput{SessionID: "sid", Type: "approval.requested", IdempotencyKey: "once"}
+	if _, _, err := st.Append(input); err != nil {
+		t.Errorf("committed event reported as failed: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, dup, err := st.Append(input); err != nil || !dup {
+		t.Errorf("committed event was repeated: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := reopened.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	sums := reopened.ListSummaries()
+	if len(sums) != 1 || sums[0].LastSeq != 1 || sums[0].EventCount != 1 || !sums[0].PendingApproval {
+		t.Fatalf("inconsistent recovered summary: %v", sums)
 	}
 }

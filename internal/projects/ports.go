@@ -51,11 +51,20 @@ func ListListeningPorts(ctx context.Context, projectDirs map[string]string) ([]L
 		cwd := cwds[entries[i].PID]
 		entries[i].Cwd = cwd
 		entries[i].ProjectID = matchProjectIDForCwd(cwd, projects)
-		entries[i].URL = fmt.Sprintf("http://127.0.0.1:%d", entries[i].Port)
+		entries[i].URL = localListeningURL(entries[i].Address, entries[i].Port)
 		entries[i].OwnedBySolir = solirPIDs[entries[i].PID]
 	}
 	sortListeningPorts(entries)
 	return entries, nil
+}
+
+func localListeningURL(address string, port int) string {
+	switch strings.TrimSpace(address) {
+	case "::1", "[::1]", "::", "[::]":
+		return fmt.Sprintf("http://[::1]:%d", port)
+	default:
+		return fmt.Sprintf("http://127.0.0.1:%d", port)
+	}
 }
 
 func KillListeningPort(pid int, protectedPIDs map[int]bool) error {

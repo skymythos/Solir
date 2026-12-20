@@ -69,6 +69,7 @@ function makeUsageGraphEnv() {
             BootstrapResponseSchema,
             create(BootstrapResponseSchema, {
               daemonEpoch: 1n,
+              sessions: [{ id: "sess-solir-welcome", title: "Usage", toolId: "claude" }],
               daemonPublicKeyHex: "aa",
               clis: [
                 {

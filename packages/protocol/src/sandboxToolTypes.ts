@@ -71,8 +71,6 @@ export interface SandboxState {
   readonly defaultCooldownSeconds?: number;
 }
 
-export type SandboxSettingsSummary = SandboxState;
-
 export interface RateLimitHitSummary {
   readonly sessionId: string;
   readonly toolId: string;

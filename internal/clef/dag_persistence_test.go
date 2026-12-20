@@ -6,9 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
+
 	"testing"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -16,7 +15,7 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
-func TestDAGPersistenceAutoDispatchGateCreateWorktreeAndSearch(t *testing.T) {
+func TestGatePersistenceExplicitThreadAndSearch(t *testing.T) {
 	tmp := t.TempDir()
 	solirHome := filepath.Join(tmp, "solir")
 	userHome := filepath.Join(tmp, "user")
@@ -26,31 +25,12 @@ func TestDAGPersistenceAutoDispatchGateCreateWorktreeAndSearch(t *testing.T) {
 	gw := openTestProjectGateway(t, solirHome, userHome)
 	clientPipe := openGatewayStreamForTest(t, gw)
 
-	var mu sync.Mutex
-	executed := make([]string, 0, 2)
-	taskADone := make(chan string, 1)
-	taskBDone := make(chan string, 1)
-	gw.toolExecHook = func(_ context.Context, sessionID, _, _, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
-		mu.Lock()
-		executed = append(executed, prompt)
-		mu.Unlock()
-		if prompt == "build step a" {
-			select {
-			case taskADone <- sessionID:
-			default:
-			}
-			return parsedCLIOutput{Text: "finished step a zstd-marker"}, nil
+	gw.toolExecHook = func(_ context.Context, req *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		if req.GetPrompt() != "build step a" {
+			t.Error("unexpected implicit turn")
 		}
-		if prompt == "verify step b" {
-			select {
-			case taskBDone <- sessionID:
-			default:
-			}
-			return parsedCLIOutput{Text: "finished step b"}, nil
-		}
-		return parsedCLIOutput{Text: "ok"}, nil
+		return parsedCLIOutput{Text: "finished step a zstd-marker"}, nil
 	}
-
 	var proj clefpb.Project
 	callGatewayTestRPC(t, clientPipe, "p-create", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
 		Name:            "DAGRepo",
@@ -73,74 +53,10 @@ func TestDAGPersistenceAutoDispatchGateCreateWorktreeAndSearch(t *testing.T) {
 		t.Fatalf("unexpected created gate: %+v", &gate)
 	}
 
-	var dispB clefpb.DagDispatchResponse
-	callGatewayTestRPC(t, clientPipe, "d-b", clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH, &clefpb.DagDispatchRequest{
-		ProjectId: proj.GetId(),
-		TaskId:    "task-b",
-		Title:     "Step B",
-		Prompt:    "verify step b",
-		ToolId:    "claude",
-		DependsOn: []string{"task-a"},
-		GateId:    "gate-release",
-	}, &dispB)
-	if !dispB.GetRefused() || dispB.GetTask().GetStatus() != clefpb.DagTaskStatus_DAG_TASK_STATUS_BLOCKED {
-		t.Fatalf("expected task-b blocked on task-a, got %+v", &dispB)
+	res := callPipeRPC(t, clientPipe, "dispatch", clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH, &clefpb.DagDispatchRequest{ProjectId: proj.GetId(), TaskId: "task-b", Title: "Step B", Prompt: "verify step b", GateId: "gate-release"})
+	if res.GetOk() {
+		t.Fatal("unexpected automatic dispatch")
 	}
-	if dispB.GetTask().GetPrompt() != "verify step b" {
-		t.Fatalf("expected prompt stored on DagTask, got %q", dispB.GetTask().GetPrompt())
-	}
-
-	var dispA clefpb.DagDispatchResponse
-	callGatewayTestRPC(t, clientPipe, "d-a", clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH, &clefpb.DagDispatchRequest{
-		ProjectId: proj.GetId(),
-		TaskId:    "task-a",
-		Title:     "Step A",
-		Prompt:    "build step a",
-		ToolId:    "claude",
-	}, &dispA)
-	if dispA.GetRefused() || dispA.GetTask().GetSessionId() == "" {
-		t.Fatalf("expected task-a dispatched with sessionId, got %+v", &dispA)
-	}
-
-	busCh, unsubBus := gw.cfg.Bus.Subscribe()
-	defer unsubBus()
-	waitForDAGTaskStatus := func(taskID string, want clefpb.DagTaskStatus) {
-		t.Helper()
-		timeout := time.After(5 * time.Second)
-		for {
-			snap := gw.Orchestration().GetDAG(proj.GetId())
-			for _, task := range snap.GetTasks() {
-				if task.GetId() == taskID && task.GetStatus() == want {
-					return
-				}
-			}
-			select {
-			case <-busCh:
-			case <-timeout:
-				t.Fatalf("timed out waiting for task %q to reach status %v", taskID, want)
-			}
-		}
-	}
-
-	var taskASessID string
-	select {
-	case taskASessID = <-taskADone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for task-a execution")
-	}
-
-	sessA := gw.sessionSnapshot(taskASessID)
-	if sessA == nil || sessA.GetWorktreeMode() != "worktree" || sessA.GetWorktreePath() == "" {
-		t.Fatalf("expected task-a to run in isolated git worktree, got %+v", sessA)
-	}
-	waitForDAGTaskStatus("task-a", clefpb.DagTaskStatus_DAG_TASK_STATUS_COMPLETED)
-
-	select {
-	case unexpected := <-taskBDone:
-		t.Fatalf("expected task-b to stay blocked behind unresolved gate-release, but ran in %q", unexpected)
-	default:
-	}
-
 	var resolvedGate clefpb.DecisionGate
 	callGatewayTestRPC(t, clientPipe, "g-resolve", clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_RESOLVE, &clefpb.DagGateResolveRequest{
 		ProjectId: proj.GetId(),
@@ -151,18 +67,10 @@ func TestDAGPersistenceAutoDispatchGateCreateWorktreeAndSearch(t *testing.T) {
 		t.Fatalf("expected gate approved, got %+v", &resolvedGate)
 	}
 
-	var taskBSessID string
-	select {
-	case taskBSessID = <-taskBDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for auto-dispatched task-b after gate resolve")
-	}
-	sessB := gw.sessionSnapshot(taskBSessID)
-	if sessB == nil || sessB.GetWorktreeMode() != "worktree" || sessB.GetWorktreePath() == "" {
-		t.Fatalf("expected auto-dispatched task-b to run in isolated git worktree, got %+v", sessB)
-	}
-	waitForDAGTaskStatus("task-b", clefpb.DagTaskStatus_DAG_TASK_STATUS_COMPLETED)
-
+	taskASessID := prepareTestThread(t, gw, clientPipe, proj.GetId(), "claude").GetId()
+	var receipt clefpb.SendPromptResponse
+	callGatewayTestRPC(t, clientPipe, "direct", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{SessionId: taskASessID, Prompt: "build step a", WorkspaceMode: "write"}, &receipt)
+	gw.asyncWG.Wait()
 	var searchResp clefpb.SessionSearchResponse
 	callGatewayTestRPC(t, clientPipe, "s-search", clefpb.ClefOp_CLEF_OP_SESSION_SEARCH, &clefpb.SessionSearchRequest{
 		Query: "zstd marker",
@@ -179,7 +87,7 @@ func TestDAGPersistenceAutoDispatchGateCreateWorktreeAndSearch(t *testing.T) {
 		Prompt:    "persisted queued follow-up",
 	}, &queueRes)
 
-	if _, _, err := gw.Orchestration().DispatchTask(&clefpb.DagDispatchRequest{
+	if _, _, err := gw.orch.DispatchTask(&clefpb.DagDispatchRequest{
 		ProjectId: proj.GetId(),
 		TaskId:    "task-stale-running",
 		Title:     "Stale In-Flight",
@@ -196,28 +104,24 @@ func TestDAGPersistenceAutoDispatchGateCreateWorktreeAndSearch(t *testing.T) {
 	gw2 := openTestProjectGateway(t, solirHome, userHome)
 	defer func() { _ = gw2.Close() }()
 
-	restoredDAG := gw2.Orchestration().GetDAG(proj.GetId())
+	restoredDAG := gw2.orch.GetDAG(proj.GetId())
 	if len(restoredDAG.GetGates()) != 1 || !restoredDAG.GetGates()[0].GetApproved() {
 		t.Fatalf("expected persisted gate across restart, got %+v", restoredDAG.GetGates())
 	}
 	foundStaleFailed := false
-	foundTaskB := false
+
 	for _, task := range restoredDAG.GetTasks() {
 		if task.GetId() == "task-stale-running" && task.GetStatus() == clefpb.DagTaskStatus_DAG_TASK_STATUS_FAILED {
 			foundStaleFailed = true
 		}
-		if task.GetId() == "task-b" && task.GetSessionId() == taskBSessID {
-			foundTaskB = true
+		if task.GetId() == "task-b" {
+			t.Fatal("rejected task persisted")
 		}
 	}
 	if !foundStaleFailed {
 		t.Fatalf("expected stale RUNNING task downgraded to FAILED after restart, got %+v", restoredDAG.GetTasks())
 	}
-	if !foundTaskB {
-		t.Fatalf("expected task-b with sessionId %q persisted across restart, got %+v", taskBSessID, restoredDAG.GetTasks())
-	}
-
-	restoredQueue := gw2.Orchestration().ListQueue(proj.GetMainSessionId())
+	restoredQueue := gw2.orch.ListQueue(proj.GetMainSessionId())
 	if len(restoredQueue) != 1 || restoredQueue[0].GetPrompt() != "persisted queued follow-up" {
 		t.Fatalf("expected persisted session queue across restart, got %+v", restoredQueue)
 	}
@@ -239,14 +143,14 @@ func TestDAGPersistenceAutoDispatchGateCreateWorktreeAndSearch(t *testing.T) {
 	}
 	remoteConn, stopRemote := startPeerPipe(t, gw2, remotePeer)
 	defer stopRemote()
-	denied := callTestRPC(t, remoteConn, "rem-gate-create", clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE, &clefpb.DagGateCreateRequest{
+	denied := callPipeRPC(t, remoteConn, "rem-gate-create", clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE, &clefpb.DagGateCreateRequest{
 		ProjectId: proj.GetId(),
 		GateId:    "gate-remote",
 	})
 	if denied.GetOk() || denied.GetError().GetCode() != clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED {
 		t.Fatalf("expected remote mobile denied on ORCHESTRATION_GATE_CREATE, got %+v", denied)
 	}
-	allowedSearch := callTestRPC(t, remoteConn, "rem-search", clefpb.ClefOp_CLEF_OP_SESSION_SEARCH, &clefpb.SessionSearchRequest{
+	allowedSearch := callPipeRPC(t, remoteConn, "rem-search", clefpb.ClefOp_CLEF_OP_SESSION_SEARCH, &clefpb.SessionSearchRequest{
 		Query: "zstd",
 	})
 	if !allowedSearch.GetOk() {

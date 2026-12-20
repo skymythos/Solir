@@ -34,6 +34,7 @@ message CreateProjectRequest {
   repeated string dirs = 4;
   ExecutionEnvironment execution_env = 5;
   string ssh_host_id = 6;
+  bool inspect_only = 7;
 }
 
 message DeleteProjectRequest {
@@ -235,6 +236,7 @@ message FileNode {
 message ListFilesRequest {
   string project_id = 1;
   string rel_path = 2;
+  string session_id = 3;
 }
 
 message ListFilesResponse {
@@ -244,6 +246,7 @@ message ListFilesResponse {
 message ReadFileRequest {
   string project_id = 1;
   string rel_path = 2;
+  string session_id = 3;
 }
 
 message ReadFileResponse {
@@ -262,6 +265,7 @@ message WriteFileRequest {
   string rel_path = 2;
   string content = 3;
   string expected_revision = 4;
+  string session_id = 5;
 }
 
 message WriteFileResponse {
@@ -328,27 +332,6 @@ message DeleteAutomationResponse {
   bool deleted = 2;
 }
 
-message BrowserStatus {
-  bool connected = 1;
-  string browser_name = 2;
-  string active_url = 3;
-  string page_title = 4;
-}
-
-message BrowserStatusRequest {}
-
-message BrowserActionRequest {
-  string action = 1;
-  string target = 2;
-  string value = 3;
-}
-
-message BrowserActionResponse {
-  bool ok = 1;
-  string detail = 2;
-  string screenshot_uri = 3;
-}
-
 message LocaleSettings {
   string locale = 1;
   int64 pref_seq = 2;
@@ -367,44 +350,6 @@ message P2PStatus {
   string pqc_handshake = 6;
   string pqc_updater = 7;
   string node_id = 8;
-}
-
-message WorkspaceTab {
-  string id = 1;
-  string kind = 2;
-  string title = 3;
-  string target_id = 4;
-  string project_id = 5;
-  string session_id = 6;
-  bool pinned = 7;
-  int32 order = 8;
-  bool is_preview = 9;
-  string opener_tab_id = 10;
-}
-
-message WorkspaceTabsState {
-  repeated WorkspaceTab tabs = 1;
-  string active_tab_id = 2;
-  string layout_mode = 3;
-}
-
-message UpsertWorkspaceTabRequest {
-  WorkspaceTab tab = 1;
-  bool activate = 2;
-  string layout_mode = 3;
-}
-
-message CloseWorkspaceTabRequest {
-  string tab_id = 1;
-}
-
-message SelectWorkspaceTabRequest {
-  string tab_id = 1;
-  string layout_mode = 2;
-}
-
-message ReorderWorkspaceTabsRequest {
-  repeated string tab_ids = 1;
 }
 
 enum PtyProfile {
@@ -530,10 +475,8 @@ message BootstrapResponse {
   repeated SkillInfo skills = 14;
   repeated McpServerInfo mcp_servers = 15;
   MaasState maas = 16;
-  repeated WorkspaceTab workspace_tabs = 17;
-  string active_workspace_tab_id = 18;
+  reserved 17, 18, 20;
   map<int32, int64> topic_seqs = 19;
-  string workspace_layout_mode = 20;
   repeated Automation automations = 21;
   ConnectorSnapshot connector = 22;
 }
@@ -596,17 +539,20 @@ message DeleteProjectArtifactRequest {
 message ProjectCreateDirRequest {
   string project_id = 1;
   string rel_path = 2;
+  string session_id = 3;
 }
 
 message ProjectRenamePathRequest {
   string project_id = 1;
   string old_path = 2;
   string new_path = 3;
+  string session_id = 4;
 }
 
 message ProjectDeletePathRequest {
   string project_id = 1;
   string rel_path = 2;
+  string session_id = 3;
 }
 
 message ProjectPathMutationResponse {
@@ -627,6 +573,7 @@ message GitFileStatus {
 message GitStatusRequest {
   string project_id = 1;
   string session_id = 2;
+  bool inspect_baseline = 3;
 }
 
 message GitStatusResponse {
@@ -638,6 +585,7 @@ message GitStatusResponse {
   string head_sha = 6;
   repeated GitFileStatus files = 7;
   int32 stash_count = 8;
+  string baseline_revision = 9;
 }
 
 message GitStageUnstageRequest {
@@ -755,6 +703,7 @@ message ProjectConfigResponse {
   string default_cli = 8;
   string default_model = 9;
   string default_profile = 10;
+  bool require_quality_gate = 11;
 }
 
 message ProjectConfigRunScriptRequest {

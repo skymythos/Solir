@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import type { WorkspaceTabDescriptor } from "@solir/protocol";
-import { WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
+import { type WorkspaceTabDescriptor, detachedTabId, WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
+import { useI18n } from "../../i18n";
+import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { useSlice } from "../../primitives/StaveContext";
 import { PluginSlotPanels } from "../workspace/MarketPluginPanelRenderer";
 import { EmbeddedBrowserSlotView } from "./EmbeddedBrowserSlotView";
@@ -13,13 +14,12 @@ import {
   WorkbenchDiffTab,
   WorkbenchFilesTab,
   WorkbenchP2PTab,
+  WorkbenchMcpTab,
   WorkbenchThreadsTab,
 } from "./WorkbenchTabs";
 
 interface TabBodyRenderArgs {
   readonly tab: WorkspaceTabDescriptor;
-  readonly supportsDesktopSlots: boolean;
-  readonly onCloseSideChat: () => void;
 }
 
 const TAB_BODY_RENDERERS: Readonly<Record<string, (args: TabBodyRenderArgs) => ReactNode>> = {
@@ -29,15 +29,17 @@ const TAB_BODY_RENDERERS: Readonly<Record<string, (args: TabBodyRenderArgs) => R
   tasks: () => <WorkbenchApprovalsTab />,
   p2p: () => <WorkbenchP2PTab />,
   threads: () => <WorkbenchThreadsTab />,
-  sidechat: ({ onCloseSideChat }) => <SideChatPanel onClose={onCloseSideChat} />,
-  terminal: ({ supportsDesktopSlots }) => {
-    if (supportsDesktopSlots) return <TerminalTabView />;
-    return <WorkbenchDiffTab />;
-  },
-  browser: ({ supportsDesktopSlots }) => {
-    if (supportsDesktopSlots) return <EmbeddedBrowserSlotView />;
-    return <WorkbenchDiffTab />;
-  },
+  mcp: () => <WorkbenchMcpTab />,
+  sidechat: ({ tab }) => <SideChatPanel sessionId={tab.targetId} />,
+  terminal: () => <TerminalTabView />,
+  browser: () => (
+    <NativeComponentSlot
+      id="solir.browser"
+      mode="inline"
+      className="min-h-0 flex-1"
+      fallback={<EmbeddedBrowserSlotView />}
+    />
+  ),
 };
 
 function renderPrimaryTabBody(props: TabBodyRenderArgs): ReactNode {
@@ -47,15 +49,27 @@ function renderPrimaryTabBody(props: TabBodyRenderArgs): ReactNode {
 }
 
 export function WorkbenchTabBody(props: TabBodyRenderArgs): ReactNode {
+  const { t } = useI18n();
   const activeProjectId = useSlice((s) => s.activeProjectId);
+  const detached = useSlice((s) =>
+    s.detachedTabIds.includes(detachedTabId(s.activeSessionId, props.tab.id))
+  );
+  if (detached)
+    return (
+      <output className="m-auto text-sm text-muted-foreground">
+        {t("workbench.detachedBadge")}
+      </output>
+    );
   const projectId = props.tab.projectId ?? activeProjectId;
+  let padding = "p-2.5";
+  if (props.tab.kind === "browser" || props.tab.kind === WORKSPACE_NEW_TAB_KIND) padding = "p-0";
   return (
-    <>
-      <WorkbenchUtilityStrip tabKind={props.tab.kind} />
+    <div className={`flex min-h-0 flex-1 flex-col overflow-hidden ${padding}`}>
+      {props.tab.kind !== "diff" && <WorkbenchUtilityStrip tabKind={props.tab.kind} />}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {renderPrimaryTabBody(props)}
       </div>
       <PluginSlotPanels slot="workbench_tab" projectId={projectId} />
-    </>
+    </div>
   );
 }

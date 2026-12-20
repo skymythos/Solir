@@ -3,18 +3,19 @@ import { Users } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
 import { AddSandboxProfileForm, FailoverToggleSection } from "./SandboxProfilesFailover";
-import { SandboxProfileRow, resolveImportToolId } from "./SandboxProfilesParts";
+import { SandboxProfileRow } from "./SandboxProfilesParts";
+import { runtimeIds } from "../ThreadControls";
 
 export function SandboxProfilesCard() {
   const { t } = useI18n();
   const sandbox = useSlice((s) => s.sandbox);
   const tools = useSlice((s) => s.tools);
-  const selectedCli = useSlice((s) => s.selectedCli);
   const [nowUnix] = useState(() => Math.floor(Date.now() / 1000));
   const profiles = sandbox?.profiles ?? [];
   const activeProfileId = sandbox?.activeProfileId || "default";
-  const installedTools = tools.filter((tool) => tool.installed);
-  const importToolId = resolveImportToolId(tools, selectedCli);
+  const installedTools = tools.filter(
+    (tool) => tool.installed && runtimeIds.some((id) => id === tool.id)
+  );
 
   return (
     <section data-testid="solir-sandbox-profiles-card" className="space-y-3">
@@ -34,7 +35,6 @@ export function SandboxProfilesCard() {
             key={profile.id}
             profile={profile}
             isActive={profile.id === activeProfileId}
-            importToolId={importToolId}
             nowUnix={nowUnix}
           />
         ))}

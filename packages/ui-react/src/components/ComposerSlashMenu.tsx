@@ -48,6 +48,7 @@ export function filterSlashItems(
 }
 
 export function MountedCapabilityPills() {
+  const { t } = useI18n();
   const dispatch = useDispatch();
   const mountedSkills = useSlice((s) => s.composerMountedSkills);
   const mountedMcps = useSlice((s) => s.composerMountedMcps);
@@ -66,7 +67,8 @@ export function MountedCapabilityPills() {
             type="button"
             onClick={() => void dispatch({ kind: "composer.toggleSkill", name })}
             className="cursor-pointer text-muted-foreground hover:text-foreground"
-            aria-label={`Remove ${name}`}
+            aria-label={t("common.removeItem", { name })}
+            title={t("common.removeItem", { name })}
           >
             <X className="size-3" />
           </button>
@@ -83,7 +85,8 @@ export function MountedCapabilityPills() {
             type="button"
             onClick={() => void dispatch({ kind: "composer.toggleMcp", name })}
             className="cursor-pointer text-muted-foreground hover:text-foreground"
-            aria-label={`Remove ${name}`}
+            aria-label={t("common.removeItem", { name })}
+            title={t("common.removeItem", { name })}
           >
             <X className="size-3" />
           </button>

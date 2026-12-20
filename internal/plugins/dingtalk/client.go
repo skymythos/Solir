@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"net/http"
 	"net/url"
 	"strings"
@@ -35,13 +35,8 @@ type Client struct {
 
 func NewClient(baseURL string) *Client {
 	return &Client{
-		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		HTTPClient: &http.Client{
-			Timeout: 20 * time.Second,
-			Transport: &http.Transport{
-				Proxy: http.ProxyFromEnvironment,
-			},
-		},
+		BaseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		HTTPClient: plugins.NewIMClient(),
 	}
 }
 
@@ -259,17 +254,12 @@ func (c *Client) postJSON(ctx context.Context, endpoint string, headers http.Hea
 			req.Header.Add(k, v)
 		}
 	}
-	resp, err := c.HTTPClient.Do(req)
+	status, raw, err := httpbody.Do(c.HTTPClient, req, maxResponseBytes)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("dingtalk http %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("dingtalk http %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	return raw, nil
 }

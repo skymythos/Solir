@@ -162,7 +162,7 @@ export function mapPluginEntry(pb: PluginEntry): PluginEntryItem {
     panels: pb.panels.map(mapPluginPanel),
     installedAt: pb.installedAt || undefined,
     sourceManifestSha256: pb.sourceManifestSha256 || undefined,
-    configSchema: pb.configSchema.map(mapPluginConfigField),
+    configSchema: pb.configSchema.map((field) => mapPluginConfigField(field, pb.id)),
     configValues: { ...pb.configValues },
     runtimeStatus: mapPluginRuntimeStatus(pb.runtimeStatus),
   };

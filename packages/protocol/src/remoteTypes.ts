@@ -34,7 +34,6 @@ export type AppshotModeName = "screenshot" | "ax_tree" | "both";
 export interface AppshotCaptureItem {
   readonly id: string;
   readonly windowTitle: string;
-  readonly appName: string;
   readonly mode: AppshotModeName;
   readonly screenshotDataUrl?: string;
   readonly axTreeText?: string;

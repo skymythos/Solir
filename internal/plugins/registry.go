@@ -18,6 +18,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 type workerEnvContextKey struct{}
@@ -642,7 +643,7 @@ func (r *Registry) materializeBuiltinWorkerLocked(manifest PluginManifest) error
 	if err != nil {
 		return fmt.Errorf("builtin plugin %q worker path rejected: %w", manifest.ID, err)
 	}
-	if err := writeFileAtomicWithMode(targetPath, scriptBytes, 0o700); err != nil {
+	if err := statefile.Write(targetPath, scriptBytes, 0o700); err != nil {
 		return fmt.Errorf("materialize builtin plugin worker: %w", err)
 	}
 	return verifyWorkerSHA256(targetPath, scriptSHA)
@@ -683,11 +684,7 @@ func (r *Registry) saveLocked() error {
 		Version: 1,
 		Plugins: r.installed,
 	}
-	raw, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode plugins registry: %w", err)
-	}
-	return writeFileAtomic0600(r.path, raw)
+	return statefile.WriteJSON(r.path, payload)
 }
 
 func resolveUpdateFingerprint(capabilities []string, consentFingerprint string, grows bool) (string, error) {
@@ -1092,44 +1089,4 @@ func cloneManifest(m PluginManifest) PluginManifest {
 	}
 	m.Panels = panels
 	return m
-}
-
-func writeFileAtomic0600(path string, data []byte) error {
-	return writeFileAtomicWithMode(path, data, 0o600)
-}
-
-func writeFileAtomicWithMode(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmpFile, err := os.CreateTemp(dir, ".solir-plugins-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tmpFile.Close()
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmpFile.Chmod(mode); err != nil {
-		return err
-	}
-	if _, err := tmpFile.Write(data); err != nil {
-		return err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	committed = true
-	return nil
 }

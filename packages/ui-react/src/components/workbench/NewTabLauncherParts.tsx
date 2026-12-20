@@ -34,7 +34,7 @@ function LaunchCard({ testId, label, badge, icon: Icon, onClick }: LaunchCardPro
       type="button"
       data-testid={testId}
       onClick={onClick}
-      className="group flex h-[92px] cursor-pointer flex-col justify-between rounded-2xl bg-secondary/90 p-4 text-left transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group flex h-[84px] cursor-pointer flex-col justify-between rounded-xl bg-foreground/[0.045] p-3.5 text-left transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex w-full items-center justify-between">
         <Icon className="size-4 text-foreground/80 transition-colors group-hover:text-foreground" />
@@ -123,7 +123,8 @@ function NewTabMoreToolsMenu({
 }
 
 export function NewTabLaunchSection({
-  supportsDesktop,
+  supportsPty,
+  supportsBrowser,
   diffsCount,
   onOpenTerminal,
   onOpenFiles,
@@ -131,7 +132,8 @@ export function NewTabLaunchSection({
   onOpenBrowser,
   onSelectTool,
 }: {
-  supportsDesktop: boolean;
+  supportsPty: boolean;
+  supportsBrowser: boolean;
   diffsCount: number;
   onOpenTerminal: () => void;
   onOpenFiles: () => void;
@@ -151,7 +153,7 @@ export function NewTabLaunchSection({
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {supportsDesktop && (
+        {supportsPty && (
           <LaunchCard
             testId="solir-newtab-open-terminal"
             label={t("tabs.terminal")}
@@ -172,7 +174,7 @@ export function NewTabLaunchSection({
           icon={FileDiff}
           onClick={onOpenDiff}
         />
-        {supportsDesktop && (
+        {supportsBrowser && (
           <LaunchCard
             testId="solir-newtab-open-browser"
             label={t("tabs.browser")}

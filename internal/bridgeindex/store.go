@@ -36,14 +36,6 @@ var (
 
 type Option func(*Store)
 
-func WithClock(clock func() time.Time) Option {
-	return func(s *Store) {
-		if clock != nil {
-			s.now = clock
-		}
-	}
-}
-
 func WithLazyOpen() Option {
 	return func(s *Store) {
 		s.lazy = true

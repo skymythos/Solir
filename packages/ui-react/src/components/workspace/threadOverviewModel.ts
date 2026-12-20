@@ -1,4 +1,4 @@
-import type { SessionSummary, SessionThreadSummary, WorkspaceProject } from "@solir/protocol";
+import type { SessionSummary, SessionThreadSummary } from "@solir/protocol";
 import type { AuthoritativeApprovalRecord } from "@solir/stave";
 
 export type ThreadFilterCategory = "all" | "attention" | "running" | "review" | "done" | "archived";
@@ -35,29 +35,6 @@ export interface EnrichedThreadItem {
 }
 
 export type ThreadFilterCounts = Readonly<Record<ThreadFilterCategory, number>>;
-
-function resolveMainSessionId(
-  project: WorkspaceProject,
-  projSessions: readonly SessionSummary[]
-): string | undefined {
-  if (project.mainSessionId) {
-    const match = projSessions.find((s) => s.id === project.mainSessionId);
-    if (match) return match.id;
-  }
-  const fallback = projSessions.find((s) => !s.parentSessionId && s.worktreeMode !== "worktree");
-  return fallback?.id;
-}
-
-export function collectProjectThreadSessions(
-  project: WorkspaceProject,
-  sessions: readonly SessionSummary[]
-): readonly SessionSummary[] {
-  const projSessions = sessions.filter((s) => s.projectId === project.id);
-  const mainId = resolveMainSessionId(project, projSessions);
-  return projSessions
-    .filter((s) => s.id !== mainId)
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}
 
 function resolveThreadStatus(
   running: boolean,

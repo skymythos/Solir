@@ -2,57 +2,40 @@ import {
   ClefOp,
   SendPromptRequestSchema,
   SendPromptResponseSchema,
-  StopSessionRequestSchema,
-  TurnEventSchema,
   type StreamBlock,
 } from "@solir/protocol";
 import {
   assertInv08StateSafety,
-  persistSessionBookmarks,
   toggleSessionBookmark,
   upsertSessionBlockDescriptor,
 } from "../state/store";
-import type { ComposerQuote } from "../state/types";
+import { inspectSend, validateReview } from "./sendReview";
+import { uploadForSend } from "./composerController";
+import { buildSendRequest, clearSentDraft, rollbackSend } from "./sendDraft";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { resolveSessionIdForSend } from "./connectorSendHelper";
+import {
+  requestSession,
+  resolveCreateSessionEnvFields,
+  resolveComposerSession,
+} from "./connectorSendHelper";
+import { stopSession } from "./sessionThreadHelpers";
+import { updateSessionView } from "../state/sessionView";
+import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
+import { toggleWorkbench } from "./workspaceTabsController";
 import { updateSessionStreaming } from "./syncController";
-import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
+import { runWithErrorToast, type ControllerContext } from "./types";
 import { optimisticUserBlockId } from "./userBlockReconcile";
 
 export type ChatHandlers = Pick<
   ParsedIntentRegistry,
-  "chat.send" | "chat.stop" | "sidechat.send" | "block.toggleCollapse" | "block.toggleBookmark"
+  | "composer.cancelSend"
+  | "composer.confirmSend"
+  | "chat.send"
+  | "chat.stop"
+  | "sidechat.send"
+  | "block.toggleCollapse"
+  | "block.toggleBookmark"
 >;
-
-function formatPromptWithQuote(prompt: string, quote: ComposerQuote | null): string {
-  if (!quote) return prompt;
-  const quotedLines = quote.text
-    .split(/\r?\n/)
-    .map((line) => `> ${line}`)
-    .join("\n");
-  return `${quotedLines}\n\n${prompt}`;
-}
-
-function buildSendReqInit(
-  prev: ReturnType<ControllerContext["store"]["getState"]>,
-  intent: ParsedIntentByKind<"chat.send">,
-  effectivePrompt: string
-) {
-  const targetSession = prev.sessions.find((s) => s.id === intent.sessionId);
-  return {
-    sessionId: intent.sessionId,
-    prompt: effectivePrompt,
-    toolId: intent.cli,
-    model: intent.model ?? prev.selectedModel,
-    effort: intent.effort ?? prev.selectedEffort,
-    collaborationMode: prev.collaborationMode,
-    attachments: [...(intent.attachments ?? prev.composerAttachments)],
-    mountedSkills: [...(intent.mountedSkills ?? prev.composerMountedSkills)],
-    mountedMcps: [...(intent.mountedMcps ?? prev.composerMountedMcps)],
-    projectId: targetSession?.projectId ?? prev.activeProjectId ?? "",
-    idempotencyKey: intent.idempotencyKey,
-  };
-}
 
 function buildUserBlockMeta(
   attachments: readonly string[],
@@ -62,132 +45,205 @@ function buildUserBlockMeta(
   return { idempotencyKey, attachments: [...attachments] };
 }
 
-async function handleChatSend(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"chat.send">
-): Promise<void> {
-  const initialState = ctx.store.getState();
-  if (initialState.processedIdempotencyKeys[intent.idempotencyKey]) return;
+type State = ReturnType<ControllerContext["store"]["getState"]>;
+type Send = ParsedIntentByKind<"chat.send">;
+type Confirmation = ParsedIntentByKind<"composer.confirmSend">;
 
-  let resolvedSessionId: string = intent.sessionId;
+function needsDispatch(initial: State, intent: Send, use: boolean, confirm?: Confirmation) {
+  if (initial.processedIdempotencyKeys[intent.idempotencyKey]) return false;
+  if (!use) return !confirm;
+  if (initial.composerSending) return false;
+  if (confirm) return initial.composerReview?.id === confirm.id;
+  return !initial.composerReview;
+}
+
+async function handleChatSend(ctx: ControllerContext, intent: Send, confirmation?: Confirmation) {
+  const initial = ctx.store.getState();
+  const { request, useComposer } = buildSendRequest(initial, intent);
+  if (!needsDispatch(initial, intent, useComposer, confirmation)) return;
+  let draftKey = initial.sessionViewKey;
+  if (useComposer)
+    updateSessionView(ctx.store, draftKey, () => ({ composerSending: true, composerReview: null }));
   try {
-    resolvedSessionId = await resolveSessionIdForSend(ctx, intent.sessionId);
-  } catch (err) {
-    showErrorToast(ctx, err, "Failed to switch session environment");
-    return;
+    const pending = useComposer && !confirmation && inspectSend(ctx, initial, intent);
+    if (pending) {
+      const composerReview = await pending;
+      updateSessionView(ctx.store, draftKey, () => ({ composerReview }));
+      return;
+    }
+    if (confirmation && initial.composerReview)
+      validateReview(ctx, initial, initial.composerReview, confirmation);
+    await submitSend(ctx, { initial, intent, request, useComposer, confirmation }, (key) => {
+      draftKey = key;
+    });
+  } finally {
+    if (useComposer) updateSessionView(ctx.store, draftKey, () => ({ composerSending: false }));
   }
+}
 
-  const resolvedIntent: ParsedIntentByKind<"chat.send"> = {
-    ...intent,
-    sessionId: resolvedSessionId as unknown as ParsedIntentByKind<"chat.send">["sessionId"],
-  };
-  const prev = ctx.store.getState();
-  const sentAttachments = resolvedIntent.attachments ?? prev.composerAttachments;
-  const effectivePrompt = formatPromptWithQuote(resolvedIntent.prompt, prev.composerQuote);
-  const userBlock: StreamBlock = {
-    id: optimisticUserBlockId(resolvedIntent.idempotencyKey),
-    sessionId: resolvedSessionId,
-    role: "user",
-    kind: "text",
-    content: effectivePrompt,
-    cli: resolvedIntent.cli,
-    meta: buildUserBlockMeta(sentAttachments, resolvedIntent.idempotencyKey),
-    createdAt: new Date().toISOString(),
-  };
-  assertInv08StateSafety(userBlock);
+interface Submission {
+  initial: State;
+  intent: Send;
+  request: ReturnType<typeof buildSendRequest>["request"];
+  useComposer: boolean;
+  confirmation?: Confirmation;
+}
 
-  const reqInit = buildSendReqInit(prev, resolvedIntent, effectivePrompt);
-  const currentIds = prev.blockIdsBySession[resolvedSessionId] ?? [];
+async function submitSend(
+  ctx: ControllerContext,
+  submission: Submission,
+  onBound: (key: string) => void
+) {
+  const { initial, intent, request, useComposer, confirmation } = submission;
+  const key = intent.idempotencyKey;
+  const blockId = optimisticUserBlockId(key);
   ctx.store.setState({
-    ...updateSessionStreaming(prev, resolvedSessionId, true),
-    composerAttachments: [],
-    composerQuote: null,
-    cliLockedBySession: { ...prev.cliLockedBySession, [resolvedSessionId]: true },
-    processedIdempotencyKeys: {
-      ...prev.processedIdempotencyKeys,
-      [resolvedIntent.idempotencyKey]: true,
-    },
-    blocksById: { ...prev.blocksById, [userBlock.id]: userBlock },
-    blockIdsBySession: {
-      ...prev.blockIdsBySession,
-      [resolvedSessionId]: [...currentIds, userBlock.id],
-    },
-    blockDescriptorsBySession: upsertSessionBlockDescriptor(
-      prev.blockDescriptorsBySession,
-      resolvedSessionId,
-      userBlock
-    ),
+    processedIdempotencyKeys: { ...initial.processedIdempotencyKeys, [key]: true },
   });
-
+  let sessionId: string = intent.sessionId;
+  let draftKey = initial.sessionViewKey;
   try {
+    if (useComposer) {
+      ({ sessionId, key: draftKey } = await resolveComposerSession(ctx, draftKey, intent.prompt));
+      onBound(draftKey);
+    }
+    if (!sessionId) throw new Error("Missing session for prompt");
+    if (useComposer && initial.pendingAttachments.size)
+      request.attachments = await uploadForSend(ctx, initial, sessionId, request.attachments);
+    const userBlock: StreamBlock = {
+      id: blockId,
+      sessionId,
+      role: "user",
+      kind: "text",
+      content: request.prompt,
+      cli: intent.cli,
+      meta: buildUserBlockMeta(request.attachments, key),
+      createdAt: new Date().toISOString(),
+    };
+    assertInv08StateSafety(userBlock);
+    ctx.store.setState((s) => ({
+      ...updateSessionStreaming(s, sessionId, true),
+      blocksById: { ...s.blocksById, [blockId]: userBlock },
+      blockIdsBySession: {
+        ...s.blockIdsBySession,
+        [sessionId]: [...(s.blockIdsBySession[sessionId] ?? []), blockId],
+      },
+      blockDescriptorsBySession: upsertSessionBlockDescriptor(
+        s.blockDescriptorsBySession,
+        sessionId,
+        userBlock
+      ),
+    }));
     const res = await ctx.clef.call({
       op: ClefOp.SESSION_SEND,
       reqSchema: SendPromptRequestSchema,
-      reqInit,
-      resSchema: SendPromptResponseSchema,
-      idempotencyKey: resolvedIntent.idempotencyKey,
-    });
-    const latest = ctx.store.getState();
-    ctx.store.setState({
-      lastSeqBySession: {
-        ...latest.lastSeqBySession,
-        [resolvedSessionId]: Math.max(
-          latest.lastSeqBySession[resolvedSessionId] ?? 0,
-          Number(res.userEventSeq)
-        ),
+      reqInit: {
+        ...request,
+        sessionId,
+        verifyScriptSha256: intent.verifyScriptSha256,
+        ...workspaceOptions(initial, useComposer, confirmation),
       },
+      resSchema: SendPromptResponseSchema,
+      idempotencyKey: key,
     });
+    if (useComposer) clearSentDraft(ctx.store, initial, draftKey);
+    ctx.store.setState((s) => ({
+      lastSeqBySession: {
+        ...s.lastSeqBySession,
+        [sessionId]: Math.max(s.lastSeqBySession[sessionId] ?? 0, Number(res.userEventSeq)),
+      },
+    }));
   } catch (err) {
-    const latest = ctx.store.getState();
-    ctx.store.setState(updateSessionStreaming(latest, resolvedSessionId, false));
-    showErrorToast(ctx, err, "Failed to dispatch prompt");
+    rollbackSend(ctx.store, sessionId, key);
+    if (sessionId) ctx.store.setState((s) => updateSessionStreaming(s, sessionId, false));
+    throw err;
   }
+}
+
+function workspaceOptions(
+  state: ReturnType<ControllerContext["store"]["getState"]>,
+  useComposer: boolean,
+  confirmation?: ParsedIntentByKind<"composer.confirmSend">
+) {
+  if (!useComposer) return {};
+  const review = state.composerReview;
+  let workspaceMode = state.composerMode;
+  if (!state.activeProjectId) workspaceMode = "discuss";
+  const common = { workspaceMode, agentProfileId: state.composerRoleId };
+  if (!confirmation || !review) return common;
+  let baselineMode = "";
+  if (review.baseline) baselineMode = confirmation.baseline;
+  return {
+    ...common,
+    baselineMode,
+    baselineRevision: review.baselineRevision,
+    baselineUntracked: [...confirmation.untracked],
+    handoffConfirmed: Boolean(review.handoff),
+    handoffContext: confirmation.handoff,
+  };
+}
+
+async function sideChatSession(ctx: ControllerContext) {
+  if (ctx.store.getState().workbenchTab !== "sidechat") toggleWorkbench(ctx, "sidechat");
+  const state = ctx.store.getState();
+  const tab = state.workspaceTabs.find((item) => item.id === state.activeWorkspaceTabId);
+  if (!tab || tab.kind !== "sidechat") throw new Error("Side chat is unavailable");
+  const existing = state.sessions.find((s) => s.id === tab.targetId && !s.archived);
+  if (existing && existing.id !== state.activeSessionId) return existing;
+  const created = await requestSession(
+    ctx,
+    {
+      title: ctx.i18n.t("web:tabs.sideChat"),
+      toolId: state.selectedCli,
+      model: state.selectedModel,
+      effort: state.selectedEffort,
+      ...resolveCreateSessionEnvFields(state, undefined, undefined, ""),
+    },
+    JSON.stringify([state.sessionViewKey, tab.id])
+  );
+  updateSessionView(ctx.store, state.sessionViewKey, (view) => ({
+    workspaceTabs: view.workspaceTabs.map((item) => {
+      if (item.id !== tab.id || item.kind !== "sidechat") return item;
+      return { ...item, targetId: created.id };
+    }),
+  }));
+  return created;
 }
 
 async function handleSideChatSend(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"sidechat.send">
-): Promise<void> {
-  const userBlock: StreamBlock = {
-    id: `side-u-${intent.idempotencyKey}`,
-    sessionId: "side-chat",
-    role: "user",
-    kind: "text",
-    content: intent.prompt,
-    createdAt: new Date().toISOString(),
-  };
-  assertInv08StateSafety(userBlock);
-  ctx.store.setState((s) => ({ sideChatBlocks: [...s.sideChatBlocks, userBlock] }));
-  await runWithErrorToast(ctx, "Failed to dispatch side-chat prompt", async () => {
-    await ctx.clef.call({
-      op: ClefOp.SESSION_SEND,
-      reqSchema: SendPromptRequestSchema,
-      reqInit: {
-        sessionId: "side-chat",
-        prompt: intent.prompt,
-        toolId: ctx.store.getState().selectedCli,
-        idempotencyKey: intent.idempotencyKey,
-      },
-      resSchema: SendPromptResponseSchema,
-      idempotencyKey: intent.idempotencyKey,
+) {
+  await runWithErrorToast(ctx, "Failed to start side chat", async () => {
+    const state = ctx.store.getState();
+    const target = await sideChatSession(ctx);
+    const sessionId = parseNonEmptyTrimmed(target.id);
+    const cli = parseNonEmptyTrimmed(target.cli);
+    if (!sessionId || !cli) throw new Error("Invalid side chat session");
+    await handleChatSend(ctx, { ...intent, kind: "chat.send", isolated: true, sessionId, cli });
+    updateSessionView(ctx.store, state.sessionViewKey, (view) => {
+      if (view.sideChatDraft !== state.sideChatDraft || view.sideChatDraft.trim() !== intent.prompt)
+        return;
+      return { sideChatDraft: "" };
     });
   });
 }
 
 export function createChatHandlers(ctx: ControllerContext): ChatHandlers {
   return {
-    "chat.send": (intent) => handleChatSend(ctx, intent),
-    "chat.stop": () =>
-      runWithErrorToast(ctx, "Failed to stop session", async () => {
-        const sessionId = ctx.store.getState().activeSessionId;
-        await ctx.clef.call({
-          op: ClefOp.SESSION_STOP,
-          reqSchema: StopSessionRequestSchema,
-          reqInit: { sessionId },
-          resSchema: TurnEventSchema,
-        });
-        ctx.store.setState(updateSessionStreaming(ctx.store.getState(), sessionId, false));
+    "composer.cancelSend": ({ id }) => {
+      const state = ctx.store.getState();
+      if (state.composerReview?.id !== id) return;
+      ctx.store.setState({ composerReview: null });
+    },
+    "composer.confirmSend": (intent) =>
+      runWithErrorToast(ctx, "Unable to confirm send", async () => {
+        const review = ctx.store.getState().composerReview;
+        if (review?.id === intent.id) await handleChatSend(ctx, review.intent, intent);
       }),
+    "chat.send": (intent) =>
+      runWithErrorToast(ctx, "Failed to dispatch prompt", () => handleChatSend(ctx, intent)),
+    "chat.stop": () => stopSession(ctx, ctx.store.getState().activeSessionId),
     "sidechat.send": (intent) => handleSideChatSend(ctx, intent),
     "block.toggleCollapse": (intent) => {
       const prev = ctx.store.getState();
@@ -203,7 +259,6 @@ export function createChatHandlers(ctx: ControllerContext): ChatHandlers {
     "block.toggleBookmark": (intent) => {
       const prev = ctx.store.getState().bookmarkedBlockIdsBySession;
       const next = toggleSessionBookmark(prev, intent.sessionId, intent.blockId);
-      persistSessionBookmarks(ctx.native.storage, next);
       ctx.store.setState({ bookmarkedBlockIdsBySession: next });
     },
   };

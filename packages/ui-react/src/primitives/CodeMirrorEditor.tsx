@@ -11,13 +11,8 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { cn } from "../lib/utils";
-import {
-  highlightLineField,
-  resolveCodeMirrorLanguage,
-  setHighlightLineEffect,
-  solirEditorTheme,
-  solirSyntaxHighlight,
-} from "./codeMirrorLang";
+import { highlightLineField, setHighlightLineEffect, solirEditorTheme } from "./codeMirrorTheme";
+import { codeLanguage, solirSyntaxHighlight } from "../lib/syntaxHighlight";
 
 export interface CodeMirrorEditorProps {
   readonly filePath: string;
@@ -70,6 +65,7 @@ function mountEditorView(args: MountEditorArgs): EditorView {
     doc: args.doc,
     extensions: [
       lineNumbers(),
+      EditorView.lineWrapping,
       highlightActiveLineGutter(),
       highlightActiveLine(),
       history(),
@@ -77,7 +73,7 @@ function mountEditorView(args: MountEditorArgs): EditorView {
       indentOnInput(),
       highlightSelectionMatches(),
       keymap.of([saveBinding, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
-      args.langCompartment.of(resolveCodeMirrorLanguage(args.filePath)),
+      args.langCompartment.of(codeLanguage(args.filePath) ?? []),
       args.readOnlyCompartment.of(buildReadOnlyExtension(args.readOnly)),
       solirEditorTheme,
       solirSyntaxHighlight,
@@ -160,7 +156,7 @@ function useCodeMirrorLifecycle(props: CodeMirrorEditorProps) {
     if (!view) return;
     view.dispatch({
       effects: [
-        langCompartmentRef.current.reconfigure(resolveCodeMirrorLanguage(props.filePath)),
+        langCompartmentRef.current.reconfigure(codeLanguage(props.filePath) ?? []),
         readOnlyCompartmentRef.current.reconfigure(buildReadOnlyExtension(Boolean(props.readOnly))),
       ],
     });
@@ -175,7 +171,7 @@ function useCodeMirrorLifecycle(props: CodeMirrorEditorProps) {
   return { hostRef, fallbackMode };
 }
 
-export function CodeMirrorEditor(props: CodeMirrorEditorProps) {
+export default function CodeMirrorEditor(props: CodeMirrorEditorProps) {
   const { hostRef, fallbackMode } = useCodeMirrorLifecycle(props);
 
   if (fallbackMode) {
@@ -187,7 +183,7 @@ export function CodeMirrorEditor(props: CodeMirrorEditorProps) {
         readOnly={props.readOnly}
         onChange={(event) => props.onChange?.(event.target.value)}
         className={cn(
-          "solir-thin-scroll h-full min-h-0 w-full flex-1 resize-none border-0 bg-card p-2.5 font-mono text-[11.5px] leading-5 text-foreground outline-none",
+          "solir-thin-scroll h-full min-h-0 w-full flex-1 resize-none border-0 bg-card p-2.5 font-mono text-[13px] leading-5 text-foreground outline-none",
           props.className
         )}
       />

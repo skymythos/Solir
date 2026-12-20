@@ -53,16 +53,9 @@ Defined in `packages/native-spec/src/index.ts` and enforced across desktop and m
 
 Mobile shells (`apps/ios`, `apps/android`) expose `desktop: {}` and are statically blocked by `scripts/check-native-spec.mjs` from declaring any desktop-only method.
 
-## 2. `COMPONENT_PARITY_REGISTRY` (6 Verified Entries)
+## 2. Component capabilities
 
-| ID | Layer | Shared UI / Logic | Native Surface Owner |
-| --- | :---: | --- | --- |
-| `workspace-shell` | 0 | `packages/ui-react/src/components/workspace/SolirWorkspace.tsx` | `apps/desktop/src-tauri/src/lib.rs` |
-| `liquid-glass-surface` | 1 | `packages/ui-react/src/primitives/LiquidGlassSurface.tsx` | `apps/desktop/native/macos-glass/SolirMacGlassBacking.swift` |
-| `top-glass-bar` | 1 | `packages/ui-react/src/components/TopGlassBar.tsx` | `apps/desktop/src-tauri/src/macos_glass.rs` |
-| `stream-canvas` | 0 | `packages/ui-react/src/components/StreamBlockRow.tsx` | `apps/ios/Sources/SolirIOS/SolirIOSApp.swift` |
-| `embedded-browser` | 0 | `packages/stave/src/controllers/browserSlotParsers.ts` | `apps/desktop/src-tauri/src/browser.rs` |
-| `desktop-delight` | 1 | `packages/ui-react/src/components/ComposerDictationPopover.tsx` | `apps/desktop/src-tauri/src/delight.rs` |
+See [native component boundaries](../../../docs/native-components.md). The registry lives in `packages/native-spec/src/component-registry.ts`. The desktop host verifies the calling webview before routing commands. Guest pages receive marker positions through an isolated script world. Note editing, submission and approval remain in the application view.
 
 ## 3. Generating Mobile UniFFI Bindings
 

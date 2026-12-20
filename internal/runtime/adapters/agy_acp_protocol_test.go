@@ -21,7 +21,7 @@ func TestAgyACPProtocolFullParityWireFixes(t *testing.T) {
 		}
 	}()
 
-	if !router.ACP().SupportsTool("agy") || router.TierForTool("agy") != TierStructured {
+	if router.TierForTool("agy") != TierStructured {
 		t.Fatalf("expected agy to route through ACPPool as TierStructured")
 	}
 
@@ -86,8 +86,13 @@ func TestAgyACPProtocolFullParityWireFixes(t *testing.T) {
 	if res.InputTokens != 1200 || res.CacheReadTokens != 450 || res.ContextWindow != 1048576 {
 		t.Fatalf("expected live usage with cachedReadTokens + contextWindow, got %+v", res)
 	}
-	if !router.HasThread("sess-agy-1") {
-		t.Fatal("expected router.HasThread(sess-agy-1) == true after Turn 1")
+	next := &TurnRequest{SessionID: "sess-agy-1", ToolID: "agy", WorkDir: workDir, WorkerIsolationKey: "iso-key-1"}
+	if !router.CanResume(next) {
+		t.Fatal("the original ACP worker should resume its own session")
+	}
+	next.WorkDir = t.TempDir()
+	if router.CanResume(next) {
+		t.Fatal("a different ACP working directory needs conversation history")
 	}
 
 	assertAgyFullEvents(t, events)
@@ -113,8 +118,9 @@ func TestAgyACPProtocolFullParityWireFixes(t *testing.T) {
 	}
 
 	router.DropSession("sess-agy-1")
-	if router.HasThread("sess-agy-1") {
-		t.Fatal("expected HasThread == false after DropSession")
+	next.WorkDir = workDir
+	if router.CanResume(next) {
+		t.Fatal("dropped ACP session was still resumable")
 	}
 }
 

@@ -18,7 +18,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/wsclient"
+	"github.com/coder/websocket"
 )
 
 func TestPbbp2FrameRoundTrip(t *testing.T) {
@@ -152,7 +152,7 @@ func (m *mockFeishuLarkServer) serveMockWS(w http.ResponseWriter, r *http.Reques
 	}
 	defer func() { _ = conn.Close() }()
 
-	h := sha1.Sum([]byte(strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) + wsclient.WSGUID))
+	h := sha1.Sum([]byte(strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	accept := base64.StdEncoding.EncodeToString(h[:])
 	_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n")
 	_ = rw.Flush()
@@ -165,7 +165,7 @@ func (m *mockFeishuLarkServer) serveMockWS(w http.ResponseWriter, r *http.Reques
 			if rErr != nil {
 				return
 			}
-			if op != wsclient.OpcodeBinary {
+			if op != byte(websocket.MessageBinary) {
 				continue
 			}
 			pb, pErr := UnmarshalPbbp2Frame(payload)
@@ -228,7 +228,7 @@ func readClientWSFrame(br *bufio.Reader) (byte, []byte, error) {
 
 func writeServerBinaryWSFrame(w io.Writer, payload []byte) error {
 	var hdr [10]byte
-	hdr[0] = 0x80 | wsclient.OpcodeBinary
+	hdr[0] = 0x80 | byte(websocket.MessageBinary)
 	size := uint64(len(payload))
 	n := 2
 	switch {
@@ -319,6 +319,7 @@ func TestDualRegionFeishuAndLarkConcurrentWSSAndTools(t *testing.T) {
 	cardCh := make(chan string, 4)
 
 	feishuRT := NewRuntime(RuntimeConfig{
+		Client:      &Client{HTTPClient: feishuSrv.srv.Client()},
 		Spec:        RegionFeishu,
 		BridgeIndex: store,
 		OnInboundEvent: func(_ context.Context, ev plugins.IMInboundEvent) error {
@@ -330,6 +331,7 @@ func TestDualRegionFeishuAndLarkConcurrentWSSAndTools(t *testing.T) {
 		},
 	})
 	larkRT := NewRuntime(RuntimeConfig{
+		Client:      &Client{HTTPClient: larkSrv.srv.Client()},
 		Spec:        RegionLark,
 		BridgeIndex: store,
 		OnInboundEvent: func(_ context.Context, ev plugins.IMInboundEvent) error {

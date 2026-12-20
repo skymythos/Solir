@@ -263,25 +263,24 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
     });
     expect(
       parseExternalAppIntent({
-        kind: "window.detachTab",
+        kind: "window.setTabDetached",
         tabId: "tab-diff-1",
-        tabKind: "diff",
-        title: "Diff Review",
+        detached: true,
       })
     ).toEqual({
-      kind: "window.detachTab",
+      kind: "window.setTabDetached",
       tabId: "tab-diff-1",
-      tabKind: "diff",
-      title: "Diff Review",
-    });
-    expect(parseExternalAppIntent({ kind: "window.restoreTab", tabId: "tab-diff-1" })).toEqual({
-      kind: "window.restoreTab",
-      tabId: "tab-diff-1",
+      detached: true,
     });
     expect(
-      parseExternalAppIntent({ kind: "window.markDetachedClosed", tabId: "tab-diff-1" })
+      parseExternalAppIntent({
+        kind: "window.setTabDetached",
+        detached: false,
+        tabId: "tab-diff-1",
+      })
     ).toEqual({
-      kind: "window.markDetachedClosed",
+      kind: "window.setTabDetached",
+      detached: false,
       tabId: "tab-diff-1",
     });
     expect(
@@ -319,7 +318,6 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
       parseExternalAppIntent({
         kind: "appshot.recordCapture",
         windowTitle: "Terminal",
-        appName: "Ghostty",
         mode: "both",
         screenshotDataUrl: "data:image/png;base64,AAAA",
         axTreeText: "AXWindow -> AXTextArea",
@@ -327,7 +325,6 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
     ).toEqual({
       kind: "appshot.recordCapture",
       windowTitle: "Terminal",
-      appName: "Ghostty",
       mode: "both",
       screenshotDataUrl: "data:image/png;base64,AAAA",
       axTreeText: "AXWindow -> AXTextArea",
@@ -373,10 +370,8 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
     );
     expect(() =>
       parseExternalAppIntent({
-        kind: "window.detachTab",
+        kind: "window.setTabDetached",
         tabId: "t1",
-        kind2: "diff",
-        title: "Missing tabKind",
       })
     ).toThrow(/L0 intent parse error/);
     expect(() =>
@@ -683,29 +678,34 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
     const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
 
     await graph.dispatcher.dispatch({
-      kind: "window.detachTab",
+      kind: "window.setTabDetached",
       tabId: "tab-terminal-1",
-      tabKind: "terminal",
-      title: "Build Terminal",
+      detached: true,
     });
     await graph.dispatcher.dispatch({
-      kind: "window.detachTab",
+      kind: "window.setTabDetached",
       tabId: "tab-terminal-1",
-      tabKind: "terminal",
-      title: "Build Terminal",
+      detached: true,
     });
     await graph.dispatcher.dispatch({
-      kind: "window.detachTab",
+      kind: "window.setTabDetached",
       tabId: "tab-diff-2",
-      tabKind: "diff",
-      title: "Stage D Diff",
+      detached: true,
     });
     expect(graph.getState().detachedTabIds).toEqual(["tab-terminal-1", "tab-diff-2"]);
 
-    await graph.dispatcher.dispatch({ kind: "window.restoreTab", tabId: "tab-terminal-1" });
+    await graph.dispatcher.dispatch({
+      kind: "window.setTabDetached",
+      detached: false,
+      tabId: "tab-terminal-1",
+    });
     expect(graph.getState().detachedTabIds).toEqual(["tab-diff-2"]);
 
-    await graph.dispatcher.dispatch({ kind: "window.markDetachedClosed", tabId: "tab-diff-2" });
+    await graph.dispatcher.dispatch({
+      kind: "window.setTabDetached",
+      detached: false,
+      tabId: "tab-diff-2",
+    });
     expect(graph.getState().detachedTabIds).toEqual([]);
 
     graph.dispose();
@@ -792,7 +792,6 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
     await graph.dispatcher.dispatch({
       kind: "appshot.recordCapture",
       windowTitle: "Solir — Settings",
-      appName: "Solir",
       mode: "both",
       screenshotDataUrl: "data:image/png;base64,iVBORw0KGgo=",
       axTreeText: "AXWindow(Solir) > AXButton(Save SSH Host)",
@@ -802,43 +801,49 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
 
     await graph.dispatcher.dispatch({ kind: "appshot.attachToComposer" });
     expect(graph.getState().composerDraftNonce).toBe(1);
-    expect(graph.getState().composerDraftSeed).toContain("[Appshot: Solir — Solir — Settings]");
-    expect(graph.getState().composerDraftSeed).toContain(`Screenshot: appshot://${captured!.id}`);
-    expect(graph.getState().composerDraftSeed).not.toContain("iVBORw0KGgo=");
-    expect(graph.getState().composerDraftSeed).toContain("AXButton(Save SSH Host)");
+    expect(graph.getState().composerDraft).toContain("[Appshot: Solir — Settings]");
+    expect(graph.getState().composerDraft).toContain(`Screenshot: appshot://${captured!.id}`);
+    expect(graph.getState().composerDraft).not.toContain("iVBORw0KGgo=");
+    expect(graph.getState().composerDraft).toContain("AXButton(Save SSH Host)");
 
     await graph.dispatcher.dispatch({ kind: "appshot.setMode", mode: "ax_tree" });
     expect(graph.getState().appshotMode).toBe("ax_tree");
-    const axGraph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    const axGraph = createObjectGraph({
+      windowId: "ax",
+      native: env.native,
+      capabilities: env.capabilities,
+    });
     await axGraph.dispatcher.dispatch({
       kind: "appshot.recordCapture",
       windowTitle: "Solir — Settings",
-      appName: "Solir",
       mode: "ax_tree",
       screenshotDataUrl: "data:image/png;base64,iVBORw0KGgo=",
       axTreeText: "AXWindow(Solir) > AXButton(Save SSH Host)",
     });
     await axGraph.dispatcher.dispatch({ kind: "appshot.attachToComposer" });
-    expect(axGraph.getState().composerDraftSeed).toContain("Mode: ax_tree");
-    expect(axGraph.getState().composerDraftSeed).toContain("AXButton(Save SSH Host)");
-    expect(axGraph.getState().composerDraftSeed).not.toContain("Screenshot: appshot://");
+    expect(axGraph.getState().composerDraft).toContain("Mode: ax_tree");
+    expect(axGraph.getState().composerDraft).toContain("AXButton(Save SSH Host)");
+    expect(axGraph.getState().composerDraft).not.toContain("Screenshot: appshot://");
     axGraph.dispose();
 
-    const shotGraph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    const shotGraph = createObjectGraph({
+      windowId: "shot",
+      native: env.native,
+      capabilities: env.capabilities,
+    });
     await shotGraph.dispatcher.dispatch({
       kind: "appshot.recordCapture",
       windowTitle: "Solir — Settings",
-      appName: "Solir",
       mode: "screenshot",
       screenshotDataUrl: "data:image/png;base64,iVBORw0KGgo=",
       axTreeText: "AXWindow(Solir) > AXButton(Save SSH Host)",
     });
     const shotCapture = shotGraph.getState().latestAppshot;
     await shotGraph.dispatcher.dispatch({ kind: "appshot.attachToComposer" });
-    expect(shotGraph.getState().composerDraftSeed).toContain(
+    expect(shotGraph.getState().composerDraft).toContain(
       `Screenshot: appshot://${shotCapture!.id}`
     );
-    expect(shotGraph.getState().composerDraftSeed).not.toContain("AXButton(Save SSH Host)");
+    expect(shotGraph.getState().composerDraft).not.toContain("AXButton(Save SSH Host)");
     shotGraph.dispose();
 
     await graph.dispatcher.dispatch({ kind: "appshot.clear" });
@@ -891,7 +896,7 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
       transcript: "Inspect solar cleft inside stave store",
     });
     expect(graph.getState().dictationLastTranscript).toBe("Inspect solir clef inside StaveStore");
-    expect(graph.getState().composerDraftSeed).toBe("Inspect solir clef inside StaveStore");
+    expect(graph.getState().composerDraft).toBe("Inspect solir clef inside StaveStore");
     expect(graph.getState().composerDraftNonce).toBe(1);
 
     await graph.dispatcher.dispatch({
@@ -899,7 +904,7 @@ describe("Stage D remote SSH, attention dismissal, detached windows, annotations
       transcript: "and verify work tree proto buff",
     });
     expect(graph.getState().dictationLastTranscript).toBe("and verify worktree protobuf");
-    expect(graph.getState().composerDraftSeed).toBe(
+    expect(graph.getState().composerDraft).toBe(
       "Inspect solir clef inside StaveStore and verify worktree protobuf"
     );
     expect(graph.getState().composerDraftNonce).toBe(2);

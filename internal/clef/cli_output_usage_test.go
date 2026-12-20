@@ -15,7 +15,7 @@ func TestEnvelopeToStreamBlockUnwrapsPersistedAgyJSONAndPreservesToolID(t *testi
 	if err != nil {
 		t.Fatalf("marshal payload: %v", err)
 	}
-	blk, ok := envelopeToStreamBlock(sessionlog.EventEnvelope{
+	blk := envelopeToStreamBlock(sessionlog.EventEnvelope{
 		SessionID: "sess-main-1",
 		Seq:       2,
 		Type:      "item.completed",
@@ -24,7 +24,7 @@ func TestEnvelopeToStreamBlockUnwrapsPersistedAgyJSONAndPreservesToolID(t *testi
 		Payload:   payload,
 		CreatedAt: time.Now().UTC(),
 	}, "agy")
-	if !ok || blk == nil {
+	if blk == nil {
 		t.Fatalf("expected stream block")
 	}
 	if blk.GetToolId() != "agy" {
@@ -35,7 +35,7 @@ func TestEnvelopeToStreamBlockUnwrapsPersistedAgyJSONAndPreservesToolID(t *testi
 	}
 
 	userPayload, _ := json.Marshal(map[string]string{"role": "user", "content": `{"not_unwrapped":true}`})
-	userBlk, ok := envelopeToStreamBlock(sessionlog.EventEnvelope{
+	userBlk := envelopeToStreamBlock(sessionlog.EventEnvelope{
 		SessionID: "sess-main-1",
 		Seq:       1,
 		Type:      "chat.prompt",
@@ -44,7 +44,7 @@ func TestEnvelopeToStreamBlockUnwrapsPersistedAgyJSONAndPreservesToolID(t *testi
 		Payload:   userPayload,
 		CreatedAt: time.Now().UTC(),
 	}, "agy")
-	if !ok || userBlk.GetRole() != clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER || userBlk.GetContent() != `{"not_unwrapped":true}` {
+	if userBlk.GetRole() != clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER || userBlk.GetContent() != `{"not_unwrapped":true}` {
 		t.Fatalf("unexpected user block: %+v", userBlk)
 	}
 }

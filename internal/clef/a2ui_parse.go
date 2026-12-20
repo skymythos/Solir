@@ -49,7 +49,6 @@ type parsedA2uiAction struct {
 	SourceComponentID string
 	ActionName        string
 	ContextJSON       string
-	IdempotencyKey    string
 }
 
 type parsedA2uiSurface struct {
@@ -88,7 +87,6 @@ func parseA2uiActionRequest(raw []byte) (parsedA2uiAction, error) {
 		SourceComponentID: sourceID,
 		ActionName:        actionName,
 		ContextJSON:       contextJSON,
-		IdempotencyKey:    strings.TrimSpace(in.GetIdempotencyKey()),
 	}, nil
 }
 
@@ -237,7 +235,7 @@ func extractSingleA2uiOp(msg map[string]any) (string, map[string]any, error) {
 		foundKey = k
 		foundBody = body
 	}
-	if foundKey == "" {
+	if foundBody == nil {
 		return "", nil, errors.New("unknown A2UI message operation")
 	}
 	return foundKey, foundBody, nil

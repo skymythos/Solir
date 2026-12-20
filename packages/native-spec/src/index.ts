@@ -1,7 +1,5 @@
-// @solir/native-spec — Single Source of Truth for Native Device Primitives (INV-03, INV-10)
-// Zero domain RPCs allowed here.
-// Base tier (16 methods) is required on ALL native shells (macOS, Tauri Win/Linux, iOS, Android).
-// Desktop-only optional slot (2 methods: file.*) is mounted only by Desktop hosts.
+import type { GlassRegionRect, BrowserSlotBridge, DesktopDelightBridge } from "./desktop";
+export type * from "./desktop";
 
 export type ViewportClass = "compact" | "medium" | "wide";
 
@@ -82,7 +80,7 @@ export interface LinkModule {
   onFrame(cb: (frame: ArrayBuffer) => void): () => void;
 }
 
-export type ApprovalRiskLevel = "low" | "medium" | "high" | "critical";
+export type ApprovalRiskLevel = "high" | "critical";
 export type ApprovalGrantScope = "once" | "project" | "deny";
 
 export interface ApprovalPrompt {
@@ -125,7 +123,9 @@ export interface NativeBaseModules {
   readonly trust: TrustModule;
 }
 
-export interface NativeDesktopModules {
+export interface NativeDesktopModules extends Partial<DesktopDelightBridge> {
+  readonly setGlassRegions?: (regions: readonly GlassRegionRect[]) => void;
+  readonly browser?: BrowserSlotBridge;
   readonly file?: FileModule;
   readonly computerUse?: ComputerUseModule;
 }
@@ -176,5 +176,4 @@ export function classifyViewportWidth(widthPx: number): ViewportClass {
   return "wide";
 }
 
-export * from "./component-parity";
 export * from "./component-registry";

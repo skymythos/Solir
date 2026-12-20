@@ -1,3 +1,4 @@
+import { QuickPairConnectorDialog } from "../components/QuickPairConnectorDialog";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
@@ -386,6 +387,40 @@ describe("Connector 4-card workbench settings UI", () => {
     env.graph.dispose();
   });
 
+  it("prefills quick pair without connecting or reusing codes between servers", async () => {
+    const env = makeWorkbenchGraph();
+    await env.graph.dispatcher.dispatch({ kind: "connector.setQuickPairModal", open: true });
+    const view = render(
+      <StaveProvider graph={env.graph}>
+        <QuickPairConnectorDialog />
+      </StaveProvider>
+    );
+    const url = view.getByLabelText("Cluster URL") as HTMLInputElement;
+    const code = view.getByLabelText("Pairing Code") as HTMLInputElement;
+    const pair = view.getByRole("button", { name: "Pair & Connect" }) as HTMLButtonElement;
+    fireEvent.change(code, {
+      target: {
+        value:
+          "skymythos-connector://pair?endpoint=https%3A%2F%2Fcluster.example.org&code=one-time&label=Work",
+      },
+    });
+    expect(code.type).toBe("password");
+    expect(code.value).toBe("one-time");
+    expect(url.value).toBe("https://cluster.example.org");
+    expect(pair.disabled).toBe(false);
+    fireEvent.change(url, { target: { value: "https://second.example.org" } });
+    expect(code.value).toBe("");
+    expect(pair.disabled).toBe(true);
+    fireEvent.change(code, { target: { value: "old-code" } });
+    fireEvent.change(url, {
+      target: { value: "skymythos-connector://pair?endpoint=https%3A%2F%2Fthird.example.org" },
+    });
+    expect(code.value).toBe("");
+    expect(pair.disabled).toBe(true);
+    expect(env.sentOps).not.toContain(ClefOp.CONNECTOR_PAIR_EXCHANGE);
+    env.graph.dispose();
+  });
+
   it("auto-fills endpoint, label, and pairing code when pasting a deep link", () => {
     const env = makeWorkbenchGraph();
     const view = render(
@@ -408,6 +443,16 @@ describe("Connector 4-card workbench settings UI", () => {
     expect(endpointInput.value).toBe("https://harness.example.com");
     expect(labelInput.value).toBe("Prod");
     expect(codeInput.value).toBe("lc-5555");
+    expect(codeInput.type).toBe("password");
+    fireEvent.change(endpointInput, {
+      target: {
+        value:
+          "skymythos-connector://pair?endpoint=https%3A%2F%2Fuser%3Apw%40cloud.example.org&code=private",
+      },
+    });
+    expect(endpointInput.value).toBe("");
+    expect(codeInput.value).toBe("");
+    expect(env.sentOps).not.toContain(ClefOp.CONNECTOR_PAIR_EXCHANGE);
     env.graph.dispose();
   });
 });

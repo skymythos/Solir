@@ -1,4 +1,4 @@
-import { ArrowUpRight, GitBranch, MessageSquare, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowUpRight, GitBranch, MessageSquare, ShieldAlert } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -20,14 +20,10 @@ function GroupedRowActions({
   item,
   onOpen,
   onReviewApproval,
-  onMerge,
-  onDelete,
 }: {
   readonly item: EnrichedThreadItem;
   readonly onOpen: (id: string) => void;
   readonly onReviewApproval: (approvalId: string) => void;
-  readonly onMerge: (id: string) => void;
-  readonly onDelete: (id: string) => void;
 }) {
   const { t } = useI18n();
   const sess = item.session;
@@ -53,25 +49,6 @@ function GroupedRowActions({
         <span>{t("projectTabs.openThread")}</span>
         <ArrowUpRight className="size-3" />
       </Button>
-      {item.isWorktree && (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => onMerge(sess.id)}
-          className="h-7 px-2 text-xs"
-        >
-          {t("sidebar.mergeThread")}
-        </Button>
-      )}
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={t("sidebar.deleteChat")}
-        onClick={() => onDelete(sess.id)}
-        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-      >
-        <Trash2 className="size-3.5" />
-      </Button>
     </div>
   );
 }
@@ -89,16 +66,12 @@ export function GroupedThreadRow({
   onSelect,
   onOpen,
   onReviewApproval,
-  onMerge,
-  onDelete,
 }: {
   readonly item: EnrichedThreadItem;
   readonly selected: boolean;
   readonly onSelect: (id: string) => void;
   readonly onOpen: (id: string) => void;
   readonly onReviewApproval: (approvalId: string) => void;
-  readonly onMerge: (id: string) => void;
-  readonly onDelete: (id: string) => void;
 }) {
   const { t } = useI18n();
   const sess = item.session;
@@ -146,13 +119,7 @@ export function GroupedThreadRow({
         </div>
       </button>
 
-      <GroupedRowActions
-        item={item}
-        onOpen={onOpen}
-        onReviewApproval={onReviewApproval}
-        onMerge={onMerge}
-        onDelete={onDelete}
-      />
+      <GroupedRowActions item={item} onOpen={onOpen} onReviewApproval={onReviewApproval} />
     </div>
   );
 }

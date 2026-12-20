@@ -29,10 +29,6 @@ func newToolUpdaterTestGateway(t *testing.T) (*Gateway, *tools.Manager, *sandbox
 	t.Helper()
 	solirHome := t.TempDir()
 	userHome := t.TempDir()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +48,6 @@ func newToolUpdaterTestGateway(t *testing.T) (*Gateway, *tools.Manager, *sandbox
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       bus.NewEventBus(128),
 		Sessions:  sessions,

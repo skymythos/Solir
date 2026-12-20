@@ -1,5 +1,7 @@
+import { RoleSettings } from "./RoleSettings";
+import { useTranslation } from "react-i18next";
 import { ShieldCheck } from "lucide-react";
-import type { ConversationDetailMode, FollowUpQueueMode, SandboxState } from "@solir/protocol";
+import type { ConversationDetailMode, SandboxState } from "@solir/protocol";
 import type { ThemePreference } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
 import { useI18n, type MessageKey, type TranslateFn } from "../../i18n";
@@ -29,14 +31,6 @@ const DETAIL_MODE_BUTTONS: ReadonlyArray<{
 }> = [
   { id: "STEPS_COMMANDS", key: "settings.detailModeCommands" },
   { id: "STEPS_PROSE", key: "settings.detailModeProse" },
-];
-
-const FOLLOW_UP_MODE_BUTTONS: ReadonlyArray<{
-  readonly id: FollowUpQueueMode;
-  readonly key: MessageKey;
-}> = [
-  { id: "steer", key: "settings.followUpModeSteer" },
-  { id: "queue", key: "settings.followUpModeQueue" },
 ];
 
 function segmentClass(active: boolean): string {
@@ -114,7 +108,6 @@ export function AppearanceSettingsSection() {
   const themePreference = useSlice((s) => s.themePreference);
   const localePreference = useSlice((s) => s.localePreference);
   const conversationDetailMode = useSlice((s) => s.conversationDetailMode);
-  const followUpQueueMode = useSlice((s) => s.followUpQueueMode);
 
   return (
     <div className="space-y-4">
@@ -140,14 +133,8 @@ export function AppearanceSettingsSection() {
           options={DETAIL_MODE_BUTTONS}
           onSelect={(mode) => void dispatch({ kind: "ui.setConversationDetailMode", mode })}
         />
-        <SegmentedSettingRow
-          label={t("settings.followUpModeLabel")}
-          value={followUpQueueMode}
-          options={FOLLOW_UP_MODE_BUTTONS}
-          onSelect={(mode) => void dispatch({ kind: "ui.setFollowUpQueueMode", mode })}
-        />
       </div>
-      <p className="px-1 text-xs text-muted-foreground">{t("settings.glassInfo")}</p>
+      <RoleSettings />
     </div>
   );
 }
@@ -200,6 +187,7 @@ export function IsolationSettingsSection() {
         {`${t("settings.isolationVerified")} · ${t("maas.isolationHomesNote")}`}
       </p>
 
+      <RepositoryAccess />
       <HostCliDiscoveryCard />
       <SandboxProfilesCard />
       <ComputerUseSettingsCard />
@@ -240,5 +228,23 @@ export function P2PSettingsSection() {
       </div>
       <RemoteSshSettingsCard />
     </div>
+  );
+}
+
+function RepositoryAccess() {
+  const { t } = useI18n();
+  const { t: label } = useTranslation(["web", "native"]);
+  const actions = [
+    label("native:sidebar.mergeThread"),
+    label("native:workbench.mergeToMain"),
+    label("native:workbench.mergeAndArchive"),
+  ];
+  return (
+    <details className="px-1 text-xs text-muted-foreground">
+      <summary className="cursor-pointer font-medium">{t("thread.originalProtected")}</summary>
+      <p className="mt-2 leading-relaxed">
+        {t("thread.blockedActions", { actions: actions.join(" · ") })}
+      </p>
+    </details>
   );
 }

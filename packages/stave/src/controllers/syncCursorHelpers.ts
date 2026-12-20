@@ -175,32 +175,24 @@ function extractTouchedBlockId(delta: SyncDelta): string | null {
 export function applySingleDeltaToStore(
   store: StaveStoreApi,
   delta: SyncDelta,
-  onA2uiBlock?: (block: StreamBlock) => void
+  onBlock?: (block: StreamBlock) => void
 ): void {
   if (delta.op === SyncDeltaOp.REPLAY_COMPLETE) return;
   const epoch = Number(delta.epoch);
   const seq = Number(delta.seq);
   let applied = false;
   store.setState((state) => {
+    let sessionSeqs = {};
     if (delta.topic > 0) {
       if (isStaleTopicDelta(state, delta.topic, epoch, seq)) return state;
-      const reducer = DELTA_REDUCERS[delta.op];
-      if (!reducer) return state;
-      const patch = reducer(state, delta);
-      applied = true;
-      return {
-        ...state,
-        ...patch,
-        daemonEpoch: Math.max(state.daemonEpoch, epoch),
-        topicCursors: nextTopicCursorsPatch(state, delta.topic, epoch, seq),
-      };
+    } else {
+      if (isStaleSessionDelta(state, delta)) return state;
+      sessionSeqs = nextSessionSeqState(state, delta.sessionId, epoch, seq);
     }
-    if (isStaleSessionDelta(state, delta)) return state;
     const reducer = DELTA_REDUCERS[delta.op];
     if (!reducer) return state;
     const patch = reducer(state, delta);
     applied = true;
-    const sessionSeqs = nextSessionSeqState(state, delta.sessionId, epoch, seq);
     return {
       ...state,
       ...patch,
@@ -209,13 +201,13 @@ export function applySingleDeltaToStore(
       topicCursors: nextTopicCursorsPatch(state, delta.topic, epoch, seq),
     };
   });
-  if (!applied || !onA2uiBlock) return;
+  if (!applied || !onBlock) return;
   const touchedId = extractTouchedBlockId(delta);
   if (!touchedId) return;
   const blk = store.getState().blocksById[touchedId];
-  if (blk && blk.kind === "a2ui") {
-    onA2uiBlock(blk);
-  }
+  if (!blk) return;
+  if (blk.kind === "a2ui" || (blk.kind === "diff" && delta.op === SyncDeltaOp.ITEM_COMPLETED))
+    onBlock(blk);
 }
 
 export function clearTopicPending(

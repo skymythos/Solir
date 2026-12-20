@@ -9,7 +9,7 @@ use std::path::Path;
 
 use ed25519_dalek::{Signature as Ed25519Sig, Signer as EdSigner, SigningKey, Verifier as EdVerifier, VerifyingKey};
 use fips204::ml_dsa_87;
-use fips204::traits::{SerDes, Signer as MlDsaSigner, Verifier as MlDsaVerifier};
+use fips204::traits::{KeyGen, SerDes, Signer as MlDsaSigner, Verifier as MlDsaVerifier};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
 
@@ -134,50 +134,15 @@ impl HybridReleaseSigner {
         Ok(Self { ed_sk, ml_pk, ml_sk })
     }
 
-    pub fn from_seeds(ed25519_seed: [u8; 32], ml_dsa_87_seed: [u8; 32]) -> Result<Self, UpdateError> {
-        struct SeedRng {
-            seed: [u8; 32],
-            counter: u64,
-        }
-        impl rand_core::RngCore for SeedRng {
-            fn next_u32(&mut self) -> u32 {
-                let mut buf = [0u8; 4];
-                self.fill_bytes(&mut buf);
-                u32::from_le_bytes(buf)
-            }
-            fn next_u64(&mut self) -> u64 {
-                let mut buf = [0u8; 8];
-                self.fill_bytes(&mut buf);
-                u64::from_le_bytes(buf)
-            }
-            fn fill_bytes(&mut self, dest: &mut [u8]) {
-                let mut written = 0;
-                while written < dest.len() {
-                    let mut h = Sha256::new();
-                    h.update(self.seed);
-                    h.update(self.counter.to_le_bytes());
-                    self.counter += 1;
-                    let block = h.finalize();
-                    let take = (dest.len() - written).min(block.len());
-                    dest[written..written + take].copy_from_slice(&block[..take]);
-                    written += take;
-                }
-            }
-            fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
-                self.fill_bytes(dest);
-                Ok(())
-            }
-        }
-        impl rand_core::CryptoRng for SeedRng {}
-
-        let ed_sk = SigningKey::from_bytes(&ed25519_seed);
-        let mut rng = SeedRng {
-            seed: ml_dsa_87_seed,
-            counter: 0,
-        };
-        let (ml_pk, ml_sk) = ml_dsa_87::try_keygen_with_rng(&mut rng)
-            .map_err(|_| UpdateError::InvalidMlDsa87Signature)?;
-        Ok(Self { ed_sk, ml_pk, ml_sk })
+    pub fn from_seeds(ed25519_seed: &[u8; 32], ml_dsa_87_seed: &[u8; 32]) -> Self {
+        let ed_sk = SigningKey::from_bytes(ed25519_seed);
+        let first_seed_block: [u8; 32] = Sha256::new()
+            .chain_update(ml_dsa_87_seed)
+            .chain_update(0_u64.to_le_bytes())
+            .finalize()
+            .into();
+        let (ml_pk, ml_sk) = ml_dsa_87::KG::keygen_from_seed(&first_seed_block);
+        Self { ed_sk, ml_pk, ml_sk }
     }
 
     pub fn public_keys(&self) -> HybridPublicKeySet {
@@ -402,6 +367,19 @@ pub fn stage_verified_ota_bundle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_seed_pair_preserves_upstream_key_fingerprints() {
+        let keys = HybridReleaseSigner::from_seeds(&[0x11; 32], &[0x22; 32]).public_keys();
+        assert_eq!(
+            sha256_hex(&keys.ed25519_pk),
+            "10ba682c8ad13513971e8b56881aab8bd702bb807796eca81932c735a94d6e6d"
+        );
+        assert_eq!(
+            sha256_hex(&keys.ml_dsa_87_pk),
+            "a25b33aee951dc15bb350ee8ea387733b27dcf45a39135976c8bf5308f375d25"
+        );
+    }
 
     #[test]
     fn sha256_matches_nist_vector() {

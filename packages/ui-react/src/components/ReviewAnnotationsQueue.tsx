@@ -66,6 +66,7 @@ export function ReviewAnnotationsQueue() {
           <Button
             type="button"
             size="sm"
+            disabled={annotations.some((item) => item.editing)}
             className="h-7 w-full gap-1.5 text-[11px]"
             onClick={() => void dispatch({ kind: "browser.submitAnnotationsBatch" })}
           >

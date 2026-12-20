@@ -6,6 +6,13 @@ type SecretsHandlers = Pick<
   "secrets.check" | "secrets.set" | "secrets.delete"
 >;
 
+export async function saveSecret(ctx: ControllerContext, key: string, value: string) {
+  await ctx.native.secureStorage.setSecret(key, value);
+  ctx.store.setState((s) => ({
+    configuredSecrets: { ...s.configuredSecrets, [key]: true },
+  }));
+}
+
 export function createSecretsHandlers(ctx: ControllerContext): SecretsHandlers {
   return {
     "secrets.check": (intent) =>
@@ -19,10 +26,7 @@ export function createSecretsHandlers(ctx: ControllerContext): SecretsHandlers {
 
     "secrets.set": (intent) =>
       runWithErrorToast(ctx, `Failed to save ${intent.key} to OS Keychain`, async () => {
-        await ctx.native.secureStorage.setSecret(intent.key, intent.value);
-        ctx.store.setState((s) => ({
-          configuredSecrets: { ...s.configuredSecrets, [intent.key]: true },
-        }));
+        await saveSecret(ctx, intent.key, intent.value);
         ctx.showToast(`Saved ${intent.key} to OS Keychain`);
       }),
 

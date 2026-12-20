@@ -37,13 +37,13 @@ func TestWave2PermissionModeReplacesKeywordMatching(t *testing.T) {
 	}
 	gw.stateMu.Unlock()
 
-	if gw.needsTurnApproval("sess-std") {
+	if gw.sessionNeedsApproval("", "sess-std") {
 		t.Fatal("standard mode should not trigger turn-start approval")
 	}
-	if gw.needsTurnApproval("sess-auto") {
+	if gw.sessionNeedsApproval("", "sess-auto") {
 		t.Fatal("auto mode should not trigger turn-start approval")
 	}
-	if !gw.needsTurnApproval("sess-strict") {
+	if !gw.sessionNeedsApproval("", "sess-strict") {
 		t.Fatal("strict mode must trigger turn-start approval")
 	}
 }
@@ -236,7 +236,7 @@ func TestWave2CompactCheckpointSlicesPriorHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	history := gw.buildRecentSessionHistoryContext(sid, "current-run")
+	history := gw.buildRecentSessionHistoryContext(sid, "current-run", "claude")
 	if !strings.Contains(history, "new turn after compaction") {
 		t.Fatalf("expected post-compaction turn in history, got: %s", history)
 	}
@@ -282,7 +282,10 @@ func TestWave2ExplicitSkillsAndMCPMountsRespectProtectedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prompt, mcps, _, grants := gw.resolveMountedRunContextWithGrants([]string{"solir-helper"}, []string{"safe-mcp", "ssh-mcp"}, nil)
+	if _, err := gw.cfg.Policy.SetDiscovery(true, false); err != nil {
+		t.Fatal(err)
+	}
+	prompt, mcps, _, grants := gw.resolveMountedRunContext([]string{"solir-helper"}, []string{"safe-mcp", "ssh-mcp"}, nil)
 	if !strings.Contains(prompt, "Always check invariants.") {
 		t.Fatalf("expected SKILL.md body in prompt, got: %s", prompt)
 	}

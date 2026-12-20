@@ -1,3 +1,5 @@
+import type { SessionSummary, WorkspaceProject, WorkspaceRemoval } from "@solir/protocol";
+import { availableSession } from "../state/projectSessions";
 import { pruneSessionBookmarks, type StaveState } from "../state/store";
 
 function omitRecordKeys<T>(
@@ -33,42 +35,61 @@ function collectDeletedBlockIds(
   return blockIds;
 }
 
-function resolveProjectScopedItems<T>(
-  activeChanged: boolean,
-  nextProjectId: string | null,
-  items: readonly T[]
-): readonly T[] {
-  if (!activeChanged || nextProjectId) return items;
-  return [];
+function fallbackSelection(
+  prev: StaveState,
+  sessions: StaveState["sessions"],
+  projects: StaveState["projects"]
+): Partial<StaveState> {
+  const preferredId = projects.find((p) => p.id === prev.activeProjectId)?.mainSessionId;
+  const target = availableSession(sessions, projects, preferredId);
+  const activeSessionId = target?.id ?? "";
+  return {
+    activeSessionId,
+    activeProjectId: target?.projectId ?? null,
+    sidebarPinnedSessionId: null,
+    isStreaming: Boolean(prev.streamingBySession[activeSessionId]),
+  };
 }
 
-export function prunePurgedSessionState(
-  prev: StaveState,
-  deletedSet: ReadonlySet<string>,
-  activePatch: {
-    readonly activeSessionId: string;
-    readonly activeProjectId: string | null;
-    readonly activeChanged: boolean;
-  }
-): Partial<StaveState> {
-  const remaining = prev.sessions.filter((s) => !deletedSet.has(s.id));
-  const deadBlockIds = collectDeletedBlockIds(prev, deletedSet);
+export function sessionUpdated(prev: StaveState, updated: SessionSummary): Partial<StaveState> {
+  const sessions = [updated, ...prev.sessions.filter((s) => s.id !== updated.id)];
+  if (!updated.archived || updated.id !== prev.activeSessionId) return { sessions };
+  return { sessions, ...fallbackSelection(prev, sessions, prev.projects) };
+}
 
+export function projectUpdated(prev: StaveState, updated: WorkspaceProject): Partial<StaveState> {
+  const projects = [updated, ...prev.projects.filter((p) => p.id !== updated.id)];
+  if (!updated.archived || updated.id !== prev.activeProjectId) return { projects };
+  return { projects, ...fallbackSelection(prev, prev.sessions, projects) };
+}
+
+function removeProjectState(prev: StaveState, id: string): Partial<StaveState> {
+  const key = new Set([id]);
   return {
-    sessions: remaining,
-    activeSessionId: activePatch.activeSessionId,
-    activeProjectId: activePatch.activeProjectId,
-    isStreaming: Boolean(prev.streamingBySession[activePatch.activeSessionId]),
-    diffs: resolveProjectScopedItems(
-      activePatch.activeChanged,
-      activePatch.activeProjectId,
-      prev.diffs
-    ),
-    files: resolveProjectScopedItems(
-      activePatch.activeChanged,
-      activePatch.activeProjectId,
-      prev.files
-    ),
+    worktreesByProjectId: omitRecordKeys(prev.worktreesByProjectId, key),
+    activeWorktreePathByProjectId: omitRecordKeys(prev.activeWorktreePathByProjectId, key),
+    projectMemoryByProjectId: omitRecordKeys(prev.projectMemoryByProjectId, key),
+    projectArtifactsByProjectId: omitRecordKeys(prev.projectArtifactsByProjectId, key),
+    dagByProjectId: omitRecordKeys(prev.dagByProjectId, key),
+    reviewNotesByProjectId: omitRecordKeys(prev.reviewNotesByProjectId, key),
+  };
+}
+
+function remainingThreads(prev: StaveState, ids: ReadonlySet<string>) {
+  const result: Record<string, StaveState["threadsBySession"][string]> = {};
+  for (const [id, threads] of Object.entries(prev.threadsBySession)) {
+    if (!ids.has(id)) result[id] = threads.filter((th) => !ids.has(th.id));
+  }
+  return result;
+}
+
+function pruneSessionData(prev: StaveState, deletedSet: ReadonlySet<string>): Partial<StaveState> {
+  const deadBlockIds = collectDeletedBlockIds(prev, deletedSet);
+  return {
+    closedThreadTabs: prev.closedThreadTabs.filter((id) => !deletedSet.has(id)),
+    rateLimitHitBySession: omitRecordKeys(prev.rateLimitHitBySession, deletedSet),
+    pendingUserInputBySession: omitRecordKeys(prev.pendingUserInputBySession, deletedSet),
+    stopBySession: omitRecordKeys(prev.stopBySession, deletedSet),
     blocksById: omitRecordKeys(prev.blocksById, deadBlockIds),
     blockIdsBySession: omitRecordKeys(prev.blockIdsBySession, deletedSet),
     blockDescriptorsBySession: omitRecordKeys(prev.blockDescriptorsBySession, deletedSet),
@@ -81,13 +102,36 @@ export function prunePurgedSessionState(
     sessionBlockLruOrder: prev.sessionBlockLruOrder.filter((id) => !deletedSet.has(id)),
     unreadBySession: omitRecordKeys(prev.unreadBySession, deletedSet),
     streamingBySession: omitRecordKeys(prev.streamingBySession, deletedSet),
-    cliLockedBySession: omitRecordKeys(prev.cliLockedBySession, deletedSet),
     lastEpochBySession: omitRecordKeys(prev.lastEpochBySession, deletedSet),
     lastSeqBySession: omitRecordKeys(prev.lastSeqBySession, deletedSet),
     usageBySession: omitRecordKeys(prev.usageBySession, deletedSet),
-    threadsBySession: omitRecordKeys(prev.threadsBySession, deletedSet),
+    threadsBySession: remainingThreads(prev, deletedSet),
     queuedBySession: omitRecordKeys(prev.queuedBySession, deletedSet),
     subagentsBySession: omitRecordKeys(prev.subagentsBySession, deletedSet),
     planGoalBySession: omitRecordKeys(prev.planGoalBySession, deletedSet),
+  };
+}
+
+export function applyWorkspaceRemoval(
+  prev: StaveState,
+  { deletedSessionIds, deletedProjectId }: WorkspaceRemoval
+): Partial<StaveState> {
+  const ids = new Set(deletedSessionIds);
+  let projects = prev.projects;
+  if (deletedProjectId) {
+    projects = prev.projects.filter((p) => p.id !== deletedProjectId);
+  }
+  for (const s of prev.sessions) {
+    if (deletedProjectId && s.projectId === deletedProjectId) ids.add(s.id);
+  }
+  const sessions = prev.sessions.filter((s) => !ids.has(s.id));
+  if (ids.size === 0 && !deletedProjectId) return prev;
+  const relocate = ids.has(prev.activeSessionId) || prev.activeProjectId === deletedProjectId;
+  return {
+    sessions,
+    projects,
+    ...pruneSessionData(prev, ids),
+    ...(deletedProjectId && removeProjectState(prev, deletedProjectId)),
+    ...(relocate && fallbackSelection(prev, sessions, projects)),
   };
 }

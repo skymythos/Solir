@@ -46,7 +46,10 @@ export type WorkspaceOpsHandlers = WorkspaceFileOpsHandlers &
   StorageCleanupHandlers &
   WorkspaceConfigPortPrHandlers;
 
-async function refreshProjectConfigQuiet(ctx: ControllerContext, projectId: string): Promise<void> {
+export async function refreshProjectConfigQuiet(
+  ctx: ControllerContext,
+  projectId: string
+): Promise<void> {
   try {
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_CONFIG_GET,

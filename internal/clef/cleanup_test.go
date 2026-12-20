@@ -2,6 +2,7 @@ package clef
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -74,11 +75,11 @@ func TestStorageCleanupScanAndSelectiveRunAcrossAllFiveCategories(t *testing.T) 
 	activeWorktree := filepath.Join(sandboxRoot, "worktrees", "proj-1", "wt-active")
 	mustWriteCleanupBytes(t, filepath.Join(activeWorktree, "keep.txt"), 333)
 
-	staleSandboxWT := filepath.Join(sandboxRoot, "worktrees", "proj-1", "wt-stale-sb")
-	mustWriteCleanupBytes(t, filepath.Join(staleSandboxWT, "old.txt"), 120)
+	manualWorktree := filepath.Join(sandboxRoot, "worktrees", "proj-1", "manual")
+	mustWriteCleanupBytes(t, filepath.Join(manualWorktree, "old.txt"), 120)
 
-	staleLegacyWT := filepath.Join(solirHome, "projects", "proj-1", "worktrees", "wt-stale-legacy")
-	mustWriteCleanupBytes(t, filepath.Join(staleLegacyWT, "legacy.txt"), 80)
+	unmanagedWorktree := filepath.Join(solirHome, "projects", "proj-1", "worktrees", "unmanaged")
+	mustWriteCleanupBytes(t, filepath.Join(unmanagedWorktree, "legacy.txt"), 80)
 
 	gw.stateMu.Lock()
 	gw.projectsMeta["proj-1"] = &clefpb.Project{Id: "proj-1", Name: "Demo", Dir: projectRepo}
@@ -121,8 +122,8 @@ func TestStorageCleanupScanAndSelectiveRunAcrossAllFiveCategories(t *testing.T) 
 		t.Fatalf("scan failed: %v", err)
 	}
 	scan := scanMsg.(*clefpb.StorageCleanupScanResponse)
-	if len(scan.GetCategories()) != 5 {
-		t.Fatalf("expected 5 categories, got %d", len(scan.GetCategories()))
+	if len(scan.GetCategories()) != 4 {
+		t.Fatalf("expected 4 categories, got %d", len(scan.GetCategories()))
 	}
 
 	catArch := findCleanupCategory(t, scan, cleanupCategoryArchivedSessions)
@@ -137,15 +138,11 @@ func TestStorageCleanupScanAndSelectiveRunAcrossAllFiveCategories(t *testing.T) 
 	if !catRuns.GetSafeDefault() || catRuns.GetItemCount() != 1 || catRuns.GetBytes() != 64 {
 		t.Fatalf("unexpected ephemeral_runs category: %+v", catRuns)
 	}
-	catWT := findCleanupCategory(t, scan, cleanupCategoryStaleWorktrees)
-	if !catWT.GetSafeDefault() || catWT.GetItemCount() != 2 || catWT.GetBytes() != 200 {
-		t.Fatalf("unexpected stale_worktrees category: %+v", catWT)
-	}
 	catTmp := findCleanupCategory(t, scan, cleanupCategorySandboxTmp)
 	if !catTmp.GetSafeDefault() || catTmp.GetItemCount() != 2 || catTmp.GetBytes() != 130 {
 		t.Fatalf("unexpected sandbox_tmp category: %+v", catTmp)
 	}
-	wantTotal := int64(256 + 155 + 64 + 200 + 130)
+	wantTotal := int64(256 + 155 + 64 + 130)
 	if scan.GetTotalBytes() != wantTotal {
 		t.Fatalf("expected total_bytes=%d, got %d", wantTotal, scan.GetTotalBytes())
 	}
@@ -154,7 +151,6 @@ func TestStorageCleanupScanAndSelectiveRunAcrossAllFiveCategories(t *testing.T) 
 		CategoryIds: []string{
 			cleanupCategoryColdArchives,
 			cleanupCategoryEphemeralRuns,
-			cleanupCategoryStaleWorktrees,
 			cleanupCategorySandboxTmp,
 			"nonexistent_bucket",
 		},
@@ -163,7 +159,7 @@ func TestStorageCleanupScanAndSelectiveRunAcrossAllFiveCategories(t *testing.T) 
 		t.Fatalf("cleanup run failed: %v", err)
 	}
 	runResp := runMsg.(*clefpb.StorageCleanupRunResponse)
-	if runResp.GetBytesFreed() != int64(155+64+200+130) || runResp.GetItemsRemoved() != 7 {
+	if runResp.GetBytesFreed() != int64(155+64+130) || runResp.GetItemsRemoved() != 5 {
 		t.Fatalf("unexpected safe cleanup run response: %+v", runResp)
 	}
 	if len(runResp.GetWarnings()) != 1 || !strings.Contains(runResp.GetWarnings()[0], "nonexistent_bucket") {
@@ -175,6 +171,11 @@ func TestStorageCleanupScanAndSelectiveRunAcrossAllFiveCategories(t *testing.T) 
 	}
 	if _, err := os.Stat(filepath.Join(projectRepo, "main.go")); err != nil {
 		t.Fatalf("project source repo must never be deleted: %v", err)
+	}
+	for _, dir := range []string{manualWorktree, unmanagedWorktree} {
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("cleanup removed an independent worktree: %v", err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(activeWorktree, "keep.txt")); err != nil {
 		t.Fatalf("active session worktree must never be deleted: %v", err)
@@ -268,6 +269,13 @@ func TestStorageCleanupRunCompactsColdSessionsAndRebuildsIndex(t *testing.T) {
 		t.Fatalf("unexpected compact+rebuild response: %+v", resp)
 	}
 
+	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_STORAGE_CLEANUP_RUN, &clefpb.StorageCleanupRunRequest{CategoryIds: []string{cleanupCategoryColdArchives}}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := gw.cfg.Sessions.Replay("sess-cold-1", 0)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("cleanup removed live session history: %v %v", events, err)
+	}
 	matches, err := gw.cfg.Sessions.SearchSessions("historical")
 	if err != nil || len(matches) == 0 || matches[0].ID != "sess-cold-1" {
 		t.Fatalf("expected rebuilt index to find archived cold session, got matches=%+v err=%v", matches, err)
@@ -310,5 +318,32 @@ func TestGatewayDetectHostAppsGatedByDiscoveryGrant(t *testing.T) {
 	}
 	if !foundCursor {
 		t.Fatalf("expected Cursor.app detected after discovery grant, got %+v", granted.GetApps())
+	}
+}
+
+func TestRunningTurnSurvivesEphemeralCleanup(t *testing.T) {
+	g, _, _ := newStageCGateway(t)
+	roots := g.resolveCleanupRoots()
+	sid, runID := "active-session", "active-run"
+	g.stateMu.Lock()
+	g.sessionsMeta[sid] = &clefpb.Session{Id: sid, ToolId: "claude"}
+	g.stateMu.Unlock()
+	file := filepath.Join(roots.sandboxRoot, "runs", runID, "ephemeral", "config")
+	g.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		mustWriteCleanupBytes(t, file, 20)
+		g.setSessionRunStatus(sid, "waiting_approval")
+		g.runCleanupCategory(t.Context(), roots, cleanupCategoryEphemeralRuns)
+		if _, err := os.Stat(file); err != nil {
+			t.Fatal(err)
+		}
+		return parsedCLIOutput{Text: "complete"}, nil
+	}
+	req := &clefpb.SendPromptRequest{SessionId: sid, ToolId: "claude", Prompt: "Summarize"}
+	if err := g.executeAgentTurn(t.Context(), nil, runID, req); err != nil {
+		t.Fatal(err)
+	}
+	g.runCleanupCategory(t.Context(), roots, cleanupCategoryEphemeralRuns)
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("completed run still present: %v", err)
 	}
 }

@@ -1,11 +1,11 @@
 // shadcn/ui (style: "radix-nova") Input, Textarea, ScrollArea, Switch, Separator
-import type { ComponentProps, InputHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import * as SeparatorPrimitive from "@radix-ui/react-separator";
 import { cn } from "../../lib/utils";
 
-export function Input({ className, type, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, type, ...props }: ComponentProps<"input">) {
   return (
     <input
       type={type}

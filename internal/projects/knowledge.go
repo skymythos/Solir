@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 const (
@@ -50,23 +52,6 @@ func (m *Manager) artifactsIndexPath(projectID string) string {
 	return filepath.Join(filepath.Dir(m.memoryPath(projectID)), artifactsIndexFilename)
 }
 
-func writePrivateFileAtomic(target string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return err
-	}
-	tmp := fmt.Sprintf("%s.tmp.%d", target, time.Now().UnixNano())
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		if rmErr := os.Remove(tmp); rmErr != nil && !os.IsNotExist(rmErr) {
-			return fmt.Errorf("%w (cleanup temp: %w)", err, rmErr)
-		}
-		return err
-	}
-	return nil
-}
-
 func readProjectMemorySnapshot(memPath string) (ProjectMemorySnapshot, error) {
 	info, err := os.Lstat(memPath)
 	if err != nil {
@@ -94,9 +79,9 @@ func (m *Manager) ReadProjectMemory(projectID string) (ProjectMemorySnapshot, er
 	if id == "" {
 		return ProjectMemorySnapshot{}, errors.New("project_id is required")
 	}
-	rt := m.getOrCreateProject(id, "", "")
-	rt.knowledgeMu.Lock()
-	defer rt.knowledgeMu.Unlock()
+	lock := m.knowledgeLock(id)
+	lock.Lock()
+	defer lock.Unlock()
 	return readProjectMemorySnapshot(m.memoryPath(id))
 }
 
@@ -108,7 +93,7 @@ func writeProjectMemoryLocked(memPath, content, expectedRevision string) (Projec
 	if expectedRevision != "" && current.Revision != expectedRevision {
 		return ProjectMemorySnapshot{}, ErrRevisionConflict
 	}
-	if err := writePrivateFileAtomic(memPath, []byte(content)); err != nil {
+	if err := statefile.Write(memPath, []byte(content), 0o600); err != nil {
 		return ProjectMemorySnapshot{}, err
 	}
 	return readProjectMemorySnapshot(memPath)
@@ -119,9 +104,9 @@ func (m *Manager) WriteProjectMemory(projectID, content, expectedRevision string
 	if id == "" {
 		return ProjectMemorySnapshot{}, errors.New("project_id is required")
 	}
-	rt := m.getOrCreateProject(id, "", "")
-	rt.knowledgeMu.Lock()
-	defer rt.knowledgeMu.Unlock()
+	lock := m.knowledgeLock(id)
+	lock.Lock()
+	defer lock.Unlock()
 	return writeProjectMemoryLocked(m.memoryPath(id), content, strings.TrimSpace(expectedRevision))
 }
 
@@ -148,9 +133,9 @@ func (m *Manager) AppendProjectMemory(projectID, entry, producerLabel string) (P
 	if trimmedEntry == "" {
 		return ProjectMemorySnapshot{}, errors.New("memory content is required")
 	}
-	rt := m.getOrCreateProject(id, "", "")
-	rt.knowledgeMu.Lock()
-	defer rt.knowledgeMu.Unlock()
+	lock := m.knowledgeLock(id)
+	lock.Lock()
+	defer lock.Unlock()
 	memPath := m.memoryPath(id)
 	current, err := readProjectMemorySnapshot(memPath)
 	if err != nil {
@@ -176,11 +161,7 @@ func writeArtifactsIndex(indexPath string, doc artifactsIndexDoc) error {
 	if doc.Items == nil {
 		doc.Items = make(map[string]artifactIndexMeta)
 	}
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writePrivateFileAtomic(indexPath, raw)
+	return statefile.WriteJSON(indexPath, doc)
 }
 
 func mergeArtifactRecord(entry SessionFileEntry, meta artifactIndexMeta, hasMeta bool) ArtifactRecord {
@@ -241,9 +222,9 @@ func (m *Manager) ListProjectArtifacts(projectID string) ([]ArtifactRecord, erro
 	if id == "" {
 		return nil, errors.New("project_id is required")
 	}
-	rt := m.getOrCreateProject(id, "", "")
-	rt.knowledgeMu.Lock()
-	defer rt.knowledgeMu.Unlock()
+	lock := m.knowledgeLock(id)
+	lock.Lock()
+	defer lock.Unlock()
 	return m.listProjectArtifactsLocked(id)
 }
 
@@ -252,9 +233,9 @@ func (m *Manager) WriteProjectArtifact(projectID, relPath, title, producerThread
 	if id == "" {
 		return ArtifactRecord{}, errors.New("project_id is required")
 	}
-	rt := m.getOrCreateProject(id, "", "")
-	rt.knowledgeMu.Lock()
-	defer rt.knowledgeMu.Unlock()
+	lock := m.knowledgeLock(id)
+	lock.Lock()
+	defer lock.Unlock()
 
 	entry, err := m.WriteWorkspaceFile(id, string(scopeArtifacts), "", relPath, data, "")
 	if err != nil {
@@ -284,9 +265,9 @@ func (m *Manager) ReadProjectArtifact(projectID, relPath string, maxBytes int64)
 	if id == "" {
 		return nil, ArtifactRecord{}, false, errors.New("project_id is required")
 	}
-	rt := m.getOrCreateProject(id, "", "")
-	rt.knowledgeMu.Lock()
-	defer rt.knowledgeMu.Unlock()
+	lock := m.knowledgeLock(id)
+	lock.Lock()
+	defer lock.Unlock()
 
 	data, entry, err := m.ReadWorkspaceFile(id, string(scopeArtifacts), "", relPath, maxBytes)
 	if err != nil {
@@ -308,11 +289,11 @@ func (m *Manager) DeleteProjectArtifact(projectID, relPath string) error {
 	if trimmedPath == "" {
 		return errors.New("artifact path is required")
 	}
-	rt := m.getOrCreateProject(id, "", "")
-	rt.knowledgeMu.Lock()
-	defer rt.knowledgeMu.Unlock()
+	lock := m.knowledgeLock(id)
+	lock.Lock()
+	defer lock.Unlock()
 
-	if err := m.DeleteSessionFile(id, string(scopeArtifacts), trimmedPath); err != nil {
+	if err := m.DeleteWorkspacePath(id, string(scopeArtifacts), "", trimmedPath); err != nil {
 		return err
 	}
 	idxPath := m.artifactsIndexPath(id)

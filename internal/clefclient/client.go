@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -66,14 +65,6 @@ func Dial(ctx context.Context, socketPath, bootSecret string, handlers Handlers)
 	}
 	go c.readLoop()
 	return c, nil
-}
-
-func ReadBootToken(tokenPath string) (string, error) {
-	raw, err := os.ReadFile(strings.TrimSpace(tokenPath))
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(raw)), nil
 }
 
 func (c *Client) Close() error {
@@ -163,10 +154,6 @@ func (c *Client) SendPTYChunk(streamID string, data []byte) error {
 		return err
 	}
 	return c.sendFrame(bus.FrameKindPTYChunk, frame)
-}
-
-func (c *Client) SendHeartbeat() error {
-	return c.sendFrame(bus.FrameKindHeartbeat, nil)
 }
 
 func (c *Client) sendProto(kind bus.FrameKind, msg proto.Message) error {

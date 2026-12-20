@@ -13,28 +13,9 @@ import {
   type StaveState,
 } from "../state/store";
 import { runWithErrorToast, type ControllerContext } from "./types";
-import { collectReconciledOptimisticIds, mergeReconciledUserBlock } from "./userBlockReconcile";
+import { reconcileUserBlock } from "./userBlockReconcile";
 
 const DEFAULT_LAZY_BLOCK_LIMIT = 100;
-
-function mergeSessionBlockIds(
-  existing: readonly string[],
-  incoming: readonly StreamBlock[]
-): readonly string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const block of incoming) {
-    if (seen.has(block.id)) continue;
-    seen.add(block.id);
-    out.push(block.id);
-  }
-  for (const id of existing) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push(id);
-  }
-  return out;
-}
 
 function clearLoadingSession(
   loading: Readonly<Record<string, true>>,
@@ -65,6 +46,7 @@ async function fetchAndHydrateSessionBlocks(
         },
         resSchema: LoadSessionBlocksResponseSchema,
       });
+      if (!ctx.store.getState().loadingSessionIds[sessionId]) return;
       const mapped = res.blocks.map(mapStreamBlock);
       for (const blk of mapped) {
         assertInv08StateSafety(blk);
@@ -83,24 +65,19 @@ async function fetchAndHydrateSessionBlocks(
   }
 }
 
-export async function loadSessionBlocksIfNeeded(
-  ctx: ControllerContext,
-  sessionId: string
-): Promise<void> {
-  const prev = ctx.store.getState();
-  if (!prev.connected || prev.runtimeMode !== "live") return;
-  if (prev.loadedSessionIds[sessionId] || prev.loadingSessionIds[sessionId]) return;
-  if (!prev.sessions.some((s) => s.id === sessionId)) return;
-  await fetchAndHydrateSessionBlocks(ctx, sessionId);
-}
-
 export async function loadSessionBlocks(
   ctx: ControllerContext,
   sessionId: string,
-  force: boolean
+  force = false
 ): Promise<void> {
   const prev = ctx.store.getState();
-  if (prev.loadingSessionIds[sessionId]) return;
+  if (
+    !sessionId ||
+    !prev.connected ||
+    prev.runtimeMode !== "live" ||
+    prev.loadingSessionIds[sessionId]
+  )
+    return;
   if (!force && prev.loadedSessionIds[sessionId]) return;
   await fetchAndHydrateSessionBlocks(ctx, sessionId);
 }
@@ -112,21 +89,18 @@ function applyHydratedBlocks(
   latestSeq: number
 ): Partial<StaveState> {
   const existingIds = state.blockIdsBySession[sessionId] ?? [];
-  const reconciled = collectReconciledOptimisticIds(existingIds, state.blocksById, blocks);
-  const mergedByIncomingId = new Map<string, StreamBlock>();
-  const nextBlocksById: Record<string, StreamBlock> = { ...state.blocksById };
-  for (const [optId, incomingBlk] of reconciled) {
-    mergedByIncomingId.set(
-      incomingBlk.id,
-      mergeReconciledUserBlock(state.blocksById[optId], incomingBlk)
-    );
-    delete nextBlocksById[optId];
+  const nextBlocksById = { ...state.blocksById };
+  const next = new Set<string>();
+  for (const incoming of blocks) {
+    const { block, optimisticId } = reconcileUserBlock(nextBlocksById, incoming);
+    if (optimisticId) delete nextBlocksById[optimisticId];
+    nextBlocksById[block.id] = block;
+    next.add(block.id);
   }
-  for (const blk of blocks) {
-    nextBlocksById[blk.id] = mergedByIncomingId.get(blk.id) ?? blk;
+  for (const id of existingIds) {
+    if (nextBlocksById[id]) next.add(id);
   }
-  const survivingExisting = existingIds.filter((id) => !reconciled.has(id));
-  const nextIds = mergeSessionBlockIds(survivingExisting, blocks);
+  const nextIds = [...next];
   const intermediate: StaveState = {
     ...state,
     blocksById: nextBlocksById,

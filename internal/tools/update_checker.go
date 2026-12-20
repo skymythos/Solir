@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -388,16 +388,15 @@ func (m *Manager) fetchNPMUpdate(ctx context.Context, client *http.Client, sp To
 		return "", sp.UpdateSource.ReleaseNotesURL, err
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
+	status, raw, err := httpbody.Do(client, req, maxUpdateResponseBytes)
 	if err != nil {
 		return "", sp.UpdateSource.ReleaseNotesURL, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", sp.UpdateSource.ReleaseNotesURL, fmt.Errorf("npm registry returned status %d for %s", resp.StatusCode, pkg)
+	if status != http.StatusOK {
+		return "", sp.UpdateSource.ReleaseNotesURL, fmt.Errorf("npm registry returned status %d for %s", status, pkg)
 	}
 	var payload npmLatestResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxUpdateResponseBytes)).Decode(&payload); err != nil {
+	if err := json.Unmarshal(raw, &payload); err != nil {
 		return "", sp.UpdateSource.ReleaseNotesURL, fmt.Errorf("decode npm response for %s: %w", pkg, err)
 	}
 	latest := strings.TrimPrefix(strings.TrimSpace(payload.Version), "v")
@@ -423,16 +422,15 @@ func (m *Manager) fetchGitHubReleaseUpdate(ctx context.Context, client *http.Cli
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "solir-tool-updater")
-	resp, err := client.Do(req)
+	status, raw, err := httpbody.Do(client, req, maxUpdateResponseBytes)
 	if err != nil {
 		return "", sp.UpdateSource.ReleaseNotesURL, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", sp.UpdateSource.ReleaseNotesURL, fmt.Errorf("github api returned status %d for %s", resp.StatusCode, repo)
+	if status != http.StatusOK {
+		return "", sp.UpdateSource.ReleaseNotesURL, fmt.Errorf("github api returned status %d for %s", status, repo)
 	}
 	var payload githubLatestReleaseResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxUpdateResponseBytes)).Decode(&payload); err != nil {
+	if err := json.Unmarshal(raw, &payload); err != nil {
 		return "", sp.UpdateSource.ReleaseNotesURL, fmt.Errorf("decode github release for %s: %w", repo, err)
 	}
 	latest := strings.TrimPrefix(strings.TrimSpace(payload.TagName), "v")

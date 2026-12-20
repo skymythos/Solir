@@ -33,43 +33,18 @@ jobs:
             runner: macos-26-intel
             label: Intel (x86_64)
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Select Xcode with macOS 26+ SDK
-        run: |
-          DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
-          SDK_VER="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
-          SDK_MAJOR="${SDK_VER%%.*}"
-          if [[ "$DEV_DIR" != */Xcode*.app/* ]] || [[ -z "$SDK_MAJOR" ]] || [[ "$SDK_MAJOR" -lt 26 ]]; then
-            for xcode in /Applications/Xcode*.app; do
-              if [[ ! -d "$xcode/Contents/Developer" ]]; then
-                continue
-              fi
-              CAND_VER="$(DEVELOPER_DIR="$xcode/Contents/Developer" xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
-              CAND_MAJOR="${CAND_VER%%.*}"
-              if [[ -n "$CAND_MAJOR" ]] && [[ "$CAND_MAJOR" -ge 26 ]]; then
-                sudo xcode-select -s "$xcode/Contents/Developer"
-                break
-              fi
-            done
-          fi
-          FINAL_DEV_DIR="$(xcode-select -p)"
-          FINAL_VER="$(xcrun --sdk macosx --show-sdk-version)"
-          FINAL_MAJOR="${FINAL_VER%%.*}"
-          if [[ "$FINAL_DEV_DIR" != */Xcode*.app/* ]] || [[ -z "$FINAL_MAJOR" ]] || [[ "$FINAL_MAJOR" -lt 26 ]]; then
-            echo "ERROR: Full Xcode with macOS 26+ SDK required, found $FINAL_DEV_DIR (SDK $FINAL_VER)" >&2
-            exit 1
-          fi
-          xcodebuild -version
-          xcrun --sdk macosx --show-sdk-version
+        run: bash scripts/select-xcode.sh
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
       - name: Set up pnpm
@@ -81,9 +56,13 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Rust cache
+        uses: Swatinem/rust-cache@v2
+
       - name: Install Node dependencies
-        env:
-          npm_config_side_effects_cache: "false"
         run: pnpm install --frozen-lockfile
 
       - name: Resolve release version
@@ -100,6 +79,7 @@ jobs:
             RAW_VERSION="${RAW_VERSION:-1.0.0}"
           fi
           APP_VERSION="${RAW_VERSION#v}"
+          [[ "$APP_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || exit 1
           echo "SOLIR_APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
           echo "SOLIR_BUILD_NUMBER=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
@@ -116,7 +96,7 @@ jobs:
             security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
             security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
             security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-            security import "$P12_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security import "$P12_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
             EXISTING_KEYCHAINS=()
             while IFS= read -r kc; do
@@ -129,6 +109,9 @@ jobs:
             done < <(security list-keychains -d user)
             security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
             rm -f "$P12_PATH"
+            identity="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F '"' '/"Developer ID Application: / && !found {print $2;found=1}')"
+            test -n "$identity"
+            echo "SOLIR_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
             echo "SOLIR_HAS_SIGNING_CERT=1" >> "$GITHUB_ENV"
           else
             echo "SOLIR_HAS_SIGNING_CERT=0" >> "$GITHUB_ENV"
@@ -154,12 +137,10 @@ jobs:
           test -f "dist/${DMG_FILE}"
           test -f "dist/${SHA_FILE}"
           (cd dist && shasum -a 256 -c "${SHA_FILE}")
-          lipo -info "dist/Solir.app/Contents/MacOS/Solir"
-          lipo -info "dist/Solir.app/Contents/MacOS/solird"
-          lipo -info "dist/Solir.app/Contents/MacOS/slr"
-          lipo -info "dist/Solir.app/Contents/MacOS/solir-speech"
-          lipo -info "dist/Solir.app/Contents/MacOS/solir-pqc-updater"
-          lipo -info "dist/Solir.app/Contents/MacOS/solir-terminal-host"
+          for binary in Solir solird slr solir-speech solir-pqc-updater; do
+            lipo -verify_arch "${{ matrix.arch }}" "dist/Solir.app/Contents/MacOS/$binary"
+          done
+          codesign --verify --strict --deep dist/Solir.app
 
       - name: Clean up temporary signing keychain
         if: always()
@@ -204,8 +185,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
+          gh release upload "$RELEASE_TAG" \
             --repo "${{ github.repository }}" \
             release-assets/*.dmg \
             release-assets/*.dmg.sha256 \

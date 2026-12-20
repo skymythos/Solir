@@ -16,9 +16,10 @@ type sessionTask struct {
 }
 
 type sessionWorker struct {
-	ch     chan sessionTask
-	cancel context.CancelFunc
-	done   chan struct{}
+	ctx     context.Context
+	pending []sessionTask
+	cancel  context.CancelFunc
+	done    chan struct{}
 }
 
 // SessionLoop serializes state-mutating operations per sessionID on a dedicated goroutine,
@@ -37,111 +38,91 @@ func NewSessionLoop() *SessionLoop {
 	}
 }
 
-// Submit schedules fn to execute serially within sessionID's dedicated goroutine.
-func (l *SessionLoop) Submit(ctx context.Context, sessionID string, fn func(context.Context) error) error {
-	w, err := l.ensureWorker(sessionID)
-	if err != nil {
-		return err
+func (l *SessionLoop) Enqueue(ctx context.Context, sessionID string, fn func(context.Context) error) (<-chan error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	task := sessionTask{ctx: ctx, fn: fn, done: make(chan error, 1)}
-	select {
-	case w.ch <- task:
-	case <-w.done:
-		return ErrSessionClosed
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case err := <-task.done:
-		return err
-	case <-w.done:
-		return ErrSessionClosed
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// StopSession terminates and removes the worker for sessionID, waiting until it exits.
-func (l *SessionLoop) StopSession(sessionID string) {
-	l.mu.Lock()
-	w, ok := l.workers[sessionID]
-	if ok {
-		delete(l.workers, sessionID)
-	}
-	l.mu.Unlock()
-	if ok {
-		w.cancel()
-		<-w.done
-	}
-}
-
-// Close shuts down all session workers cleanly and waits for every worker goroutine to exit.
-func (l *SessionLoop) Close() {
-	l.mu.Lock()
-	l.closed = true
-	workers := make([]*sessionWorker, 0, len(l.workers))
-	for id, w := range l.workers {
-		workers = append(workers, w)
-		delete(l.workers, id)
-	}
-	l.mu.Unlock()
-	for _, w := range workers {
-		w.cancel()
-	}
-	l.wg.Wait()
-}
-
-func (l *SessionLoop) ensureWorker(sessionID string) (*sessionWorker, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
 		return nil, ErrSessionClosed
 	}
-	if w, ok := l.workers[sessionID]; ok {
-		return w, nil
+	w := l.workers[sessionID]
+	if w == nil {
+		workerCtx, cancel := context.WithCancel(context.Background())
+		w = &sessionWorker{ctx: workerCtx, cancel: cancel, done: make(chan struct{})}
+		l.workers[sessionID] = w
+		l.wg.Go(func() { l.runSessionWorker(sessionID, w) })
 	}
-	wCtx, cancel := context.WithCancel(context.Background())
-	w := &sessionWorker{
-		ch:     make(chan sessionTask, 32),
-		cancel: cancel,
-		done:   make(chan struct{}),
+	if w.ctx.Err() != nil {
+		return nil, ErrSessionClosed
 	}
-	l.workers[sessionID] = w
-	l.wg.Add(1)
-	go l.runSessionWorker(wCtx, w)
-	return w, nil
+	result := make(chan error, 1)
+	w.pending = append(w.pending, sessionTask{ctx: ctx, fn: fn, done: result})
+	return result, nil
 }
 
-func (l *SessionLoop) runSessionWorker(ctx context.Context, w *sessionWorker) {
-	defer l.wg.Done()
-	defer close(w.done)
-	for {
-		select {
-		case <-ctx.Done():
-			drainPendingTasks(w.ch)
-			return
-		case t := <-w.ch:
-			if t.ctx.Err() != nil {
-				t.done <- t.ctx.Err()
-				continue
-			}
-			taskCtx, cancelTask := context.WithCancel(t.ctx)
-			stopLink := context.AfterFunc(ctx, cancelTask)
-			err := t.fn(taskCtx)
-			stopLink()
-			cancelTask()
-			t.done <- err
-		}
+func (l *SessionLoop) Submit(ctx context.Context, sessionID string, fn func(context.Context) error) error {
+	done, err := l.Enqueue(ctx, sessionID, fn)
+	if err != nil {
+		return err
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
-func drainPendingTasks(ch <-chan sessionTask) {
-	for {
-		select {
-		case t := <-ch:
-			t.done <- ErrSessionClosed
-		default:
-			return
-		}
+func (l *SessionLoop) StopSession(sessionID string) {
+	l.mu.Lock()
+	w := l.workers[sessionID]
+	if w != nil {
+		w.cancel()
 	}
+	l.mu.Unlock()
+	if w != nil {
+		<-w.done
+	}
+}
+
+func (l *SessionLoop) Close() {
+	l.mu.Lock()
+	l.closed = true
+	for _, w := range l.workers {
+		w.cancel()
+	}
+	l.mu.Unlock()
+	l.wg.Wait()
+}
+
+func (l *SessionLoop) runSessionWorker(id string, w *sessionWorker) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for len(w.pending) > 0 && w.ctx.Err() == nil {
+		task := w.pending[0]
+		w.pending[0] = sessionTask{}
+		w.pending = w.pending[1:]
+		l.mu.Unlock()
+		task.done <- task.run(w.ctx)
+		l.mu.Lock()
+	}
+	for _, task := range w.pending {
+		task.done <- ErrSessionClosed
+	}
+	delete(l.workers, id)
+	w.cancel()
+	close(w.done)
+}
+
+func (t sessionTask) run(worker context.Context) error {
+	if err := t.ctx.Err(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(t.ctx)
+	defer cancel()
+	stop := context.AfterFunc(worker, cancel)
+	defer stop()
+	return t.fn(ctx)
 }

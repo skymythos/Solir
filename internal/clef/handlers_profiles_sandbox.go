@@ -78,7 +78,7 @@ func (g *Gateway) opSandboxProfileDelete(_ context.Context, conn *peerConn, req 
 	}, nil
 }
 
-func (g *Gateway) opSandboxProfileSetActive(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opSandboxProfileSetActive(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if err := requireLocalIPCPeer(conn, "switching sandbox profiles requires local native host"); err != nil {
 		return nil, err
 	}
@@ -110,7 +110,9 @@ func (g *Gateway) opSandboxProfileSetActive(ctx context.Context, conn *peerConn,
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sessionID, updated)
 	if in.GetResumeAfterSwitch() {
-		g.submitProfileResumeTurn(ctx, conn, updated)
+		if err := g.submitProfileResumeTurn(conn, updated); err != nil {
+			return nil, err
+		}
 	}
 	return sandboxPolicyToPB(g.cfg.Policy.Snapshot(), g.cfg.UserHome), nil
 }
@@ -162,7 +164,7 @@ func (g *Gateway) reassignSessionsFromDeletedProfile(deletedID string) {
 		if sess == nil || strings.TrimSpace(sess.GetSandboxProfileId()) != deletedID {
 			continue
 		}
-		cp := proto.Clone(sess).(*clefpb.Session)
+		cp := proto.CloneOf(sess)
 		cp.SandboxProfileId = "default"
 		cp.UpdatedAt = nowStr
 		g.sessionsMeta[sid] = cp
@@ -224,7 +226,7 @@ func (g *Gateway) setSessionSandboxProfile(sessionID, profileID string) (*clefpb
 		g.stateMu.Unlock()
 		return nil, false
 	}
-	updated := proto.Clone(orig).(*clefpb.Session)
+	updated := proto.CloneOf(orig)
 	updated.SandboxProfileId = profileID
 	updated.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	g.sessionsMeta[sid] = updated
@@ -262,37 +264,21 @@ func extractUserPromptFromEvent(ev sessionlog.EventEnvelope) (string, bool) {
 	return prompt, prompt != ""
 }
 
-func (g *Gateway) submitProfileResumeTurn(ctx context.Context, conn *peerConn, sess *clefpb.Session) {
-	if g.cfg.Loop == nil || sess == nil {
-		return
-	}
+func (g *Gateway) submitProfileResumeTurn(conn *peerConn, sess *clefpb.Session) error {
 	sid := sess.GetId()
 	prompt := g.lastSessionUserPrompt(sid)
 	if prompt == "" {
-		return
+		return nil
 	}
-	pref := g.sessionRunPreference(sid)
-	toolID := fallbackStr(pref.ToolID, fallbackStr(sess.GetToolId(), "claude"))
-	model := fallbackStr(pref.Model, sess.GetModel())
-	effort := fallbackStr(pref.Effort, sess.GetEffort())
+	toolID := fallbackStr(sess.GetToolId(), "claude")
+	model, effort := sess.GetModel(), sess.GetEffort()
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
-	resumeReq := &clefpb.SendPromptRequest{
+	resumeReq := &clefpb.SendPromptRequest{WorkspaceMode: "read",
 		SessionId: sid,
-		ProjectId: sess.GetProjectId(),
 		ToolId:    toolID,
 		Model:     model,
 		Effort:    effort,
 		Prompt:    prompt,
 	}
-	parentCtx := g.baseCtx
-	if parentCtx == nil {
-		parentCtx = context.WithoutCancel(ctx)
-	}
-	g.asyncWG.Go(func() {
-		if err := g.cfg.Loop.Submit(parentCtx, sid, func(runCtx context.Context) error {
-			return g.executeAgentTurn(runCtx, conn, sid, runID, toolID, prompt, resumeReq)
-		}); err != nil {
-			slog.Debug("profile resume turn ended", "sessionId", sid, "runId", runID, "err", err)
-		}
-	})
+	return g.submitSessionTurn(conn, runID, resumeReq)
 }

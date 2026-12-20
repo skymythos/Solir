@@ -1,4 +1,6 @@
-import type { ApprovalDecision, NativeModules } from "@solir/native-spec";
+import { HandleLRUCache } from "../cache/lru";
+import { authorizeReverseApproval, startApproval } from "./reverseApproval";
+import type { NativeModules } from "@solir/native-spec";
 import {
   ApprovalReplySchema,
   ApprovalRequestSchema,
@@ -31,7 +33,7 @@ import {
   type SyncSnapshot,
 } from "@solir/protocol";
 import { CLEF_ERROR_DOMAIN, ClefRpcError } from "./errors";
-import { mapRiskLevel, toPbGrantScope } from "./mappers";
+import { toPbGrantScope } from "./mappers";
 import {
   dispatchReverseUserInput,
   type OnUserInputRequest,
@@ -41,11 +43,13 @@ import {
 export type { UserInputReplyPayload };
 
 interface PendingCall {
+  readonly onChunk?: (chunk: Uint8Array) => void;
   resolve: (bytes: Uint8Array) => void;
   reject: (err: Error) => void;
 }
 
 export interface ClefClientCallbacks {
+  readonly secondaryWindow?: boolean;
   readonly onSyncDelta: (delta: SyncDelta) => void;
   readonly onSyncSnapshot: (snapshot: SyncSnapshot) => void;
   readonly onPtyChunk?: (chunk: { readonly id: string; readonly bytes: Uint8Array }) => void;
@@ -58,6 +62,7 @@ export interface ClefCallSpec<Req extends DescMessage, Res extends DescMessage> 
   readonly reqInit: MessageInitShape<Req>;
   readonly resSchema: Res;
   readonly idempotencyKey?: string;
+  readonly timeoutMs?: number;
 }
 
 function toError(err: unknown): Error {
@@ -65,18 +70,15 @@ function toError(err: unknown): Error {
   return new Error(String(err));
 }
 
-function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  return String(err);
-}
-
 export class ClefClient {
   private readonly native: NativeModules;
   private readonly callbacks: ClefClientCallbacks;
   private readonly pending = new Map<string, PendingCall>();
-  private readonly blobWaiters = new Map<string, (bytes: Uint8Array) => void>();
+  private readonly cache = new HandleLRUCache();
+  private readonly approvals = new Map<string, { reqId: string; expires: number }>();
   private readonly unsubFrame: () => void;
   private remainder: Uint8Array = new Uint8Array(0);
+  private readonly windowId = globalThis.crypto.randomUUID();
   private seq = 0;
 
   constructor(native: NativeModules, callbacks: ClefClientCallbacks) {
@@ -86,10 +88,11 @@ export class ClefClient {
   }
 
   async call<Req extends DescMessage, Res extends DescMessage>(
-    spec: ClefCallSpec<Req, Res>
+    spec: ClefCallSpec<Req, Res>,
+    onChunk?: PendingCall["onChunk"]
   ): Promise<MessageShape<Res>> {
     this.seq += 1;
-    const reqId = `creq-${this.seq}`;
+    const reqId = `creq-${this.windowId}-${this.seq}`;
     const payload = toBinary(spec.reqSchema, create(spec.reqSchema, spec.reqInit));
     const frame = encodeProtoFrame(FRAME_KIND.RPC_REQ, RpcRequestSchema, {
       reqId,
@@ -97,14 +100,25 @@ export class ClefClient {
       idempotencyKey: spec.idempotencyKey ?? "",
       payload,
     });
-    const rawResp = await new Promise<Uint8Array>((resolve, reject) => {
-      this.pending.set(reqId, { resolve, reject });
+    const response = new Promise<Uint8Array>((resolve, reject) => {
+      this.pending.set(reqId, { resolve, reject, onChunk });
       void this.native.link.send(toArrayBuffer(frame)).catch((err: unknown) => {
         this.pending.delete(reqId);
         reject(toError(err));
       });
     });
-    return fromBinary(spec.resSchema, rawResp);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (spec.timeoutMs)
+      timer = setTimeout(() => {
+        const pending = this.pending.get(reqId);
+        this.pending.delete(reqId);
+        pending?.reject(new Error("No confirmation received. Recheck the status."));
+      }, spec.timeoutMs);
+    try {
+      return fromBinary(spec.resSchema, await response);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async sendSyncHello(cursors: readonly SyncCursor[], clientPlatform: string): Promise<void> {
@@ -123,23 +137,37 @@ export class ClefClient {
   }
 
   async readBlob(sessionId: string, sha256: string): Promise<Uint8Array> {
-    const cacheKey = `solir://blob/${sha256}`;
+    const cacheKey = `solir://attachments/${sessionId}/${sha256}`;
+    const hit = this.cache.get(cacheKey);
+    if (hit) return new Uint8Array(hit);
     const cached = await this.native.cache.get(cacheKey);
     if (cached && cached.byteLength > 0) {
+      this.cache.put(cacheKey, cached);
       return new Uint8Array(cached);
     }
-    const chunkPromise = new Promise<Uint8Array>((resolve) => {
-      this.blobWaiters.set(sha256, resolve);
-    });
-    await this.call({
-      op: ClefOp.BLOB_FETCH,
-      reqSchema: BlobFetchRequestSchema,
-      reqInit: { sessionId, sha256 },
-      resSchema: BlobFetchResponseSchema,
-    });
-    const bytes = await chunkPromise;
-    await this.native.cache.put(cacheKey, toArrayBuffer(bytes));
+    let bytes: Uint8Array | undefined;
+    const response = await this.call(
+      {
+        op: ClefOp.BLOB_FETCH,
+        reqSchema: BlobFetchRequestSchema,
+        reqInit: { sessionId, sha256 },
+        resSchema: BlobFetchResponseSchema,
+      },
+      (value) => {
+        bytes = value;
+      }
+    );
+    if (!bytes || response.sha256 !== sha256 || Number(response.totalBytes) !== bytes.byteLength)
+      throw new Error("Incomplete attachment response");
+    const buffer = toArrayBuffer(bytes);
+    this.cache.put(cacheKey, buffer);
+    await this.native.cache.put(cacheKey, buffer);
     return bytes;
+  }
+
+  async evictBlob(handle: string): Promise<void> {
+    this.cache.evict(handle);
+    await this.native.cache.evict(handle);
   }
 
   dispose(): void {
@@ -148,7 +176,7 @@ export class ClefClient {
       waiter.reject(new Error("ClefClient disposed"));
     }
     this.pending.clear();
-    this.blobWaiters.clear();
+    this.cache.clear();
   }
 
   private handleIncomingBuffer(buf: ArrayBuffer): void {
@@ -159,23 +187,20 @@ export class ClefClient {
     const { frames, remainder } = decodeBinaryFramesChunked(merged);
     this.remainder = remainder;
     for (const frame of frames) {
-      this.dispatchFrame(frame);
+      this.handlers[frame.kind]?.(frame);
     }
   }
 
-  private dispatchFrame(frame: DecodedBinaryFrame): void {
-    const handlers: Readonly<Record<number, (f: DecodedBinaryFrame) => void>> = {
-      [FRAME_KIND.RPC_RES]: (f) => this.handleRpcResponse(f),
-      [FRAME_KIND.RPC_REQ]: (f) => void this.handleReverseRpcRequest(f),
-      [FRAME_KIND.SYNC_DELTA]: (f) =>
-        this.callbacks.onSyncDelta(decodeProtoFrame(SyncDeltaSchema, f)),
-      [FRAME_KIND.SYNC_SNAPSHOT]: (f) =>
-        this.callbacks.onSyncSnapshot(decodeProtoFrame(SyncSnapshotSchema, f)),
-      [FRAME_KIND.BLOB_CHUNK]: (f) => this.handleBlobChunk(f),
-      [FRAME_KIND.PTY_CHUNK]: (f) => this.handlePtyChunk(f),
-    };
-    handlers[frame.kind]?.(frame);
-  }
+  private readonly handlers: Readonly<Record<number, (f: DecodedBinaryFrame) => void>> = {
+    [FRAME_KIND.RPC_RES]: (f) => this.handleRpcResponse(f),
+    [FRAME_KIND.RPC_REQ]: (f) => void this.handleReverseRpcRequest(f),
+    [FRAME_KIND.SYNC_DELTA]: (f) =>
+      this.callbacks.onSyncDelta(decodeProtoFrame(SyncDeltaSchema, f)),
+    [FRAME_KIND.SYNC_SNAPSHOT]: (f) =>
+      this.callbacks.onSyncSnapshot(decodeProtoFrame(SyncSnapshotSchema, f)),
+    [FRAME_KIND.BLOB_CHUNK]: (f) => this.handleBlobChunk(f),
+    [FRAME_KIND.PTY_CHUNK]: (f) => this.callbacks.onPtyChunk?.(decodeBinaryChunk(f.payload)),
+  };
 
   private handleRpcResponse(frame: DecodedBinaryFrame): void {
     const res = decodeProtoFrame(RpcResponseSchema, frame);
@@ -189,24 +214,8 @@ export class ClefClient {
     entry.resolve(res.payload);
   }
 
-  private async authorizeReverseApproval(
-    ap: MessageShape<typeof ApprovalRequestSchema>
-  ): Promise<ApprovalDecision> {
-    return this.native.trust.authorize({
-      approvalId: ap.approvalId,
-      challengeHash: ap.challengeHash,
-      nonce: ap.nonce,
-      riskLevel: mapRiskLevel(ap.riskLevel),
-      textKeyIndex: ap.textKeyIndex,
-      textArgs: ap.textArgs,
-      targetResource: ap.targetResource,
-      impactScope: ap.impactScope,
-      allowRememberForProject: ap.allowRememberForProject,
-      expiresAtUnix: Number(ap.expiresAtUnix),
-    });
-  }
-
   private async handleReverseRpcRequest(frame: DecodedBinaryFrame): Promise<void> {
+    if (this.callbacks.secondaryWindow) return;
     const req = decodeProtoFrame(RpcRequestSchema, frame);
     if (req.op === ClefOp.USER_INPUT_REQUEST) {
       await dispatchReverseUserInput(
@@ -220,7 +229,8 @@ export class ClefClient {
     if (req.op !== ClefOp.APPROVAL_REQUEST) return;
     try {
       const ap = fromBinary(ApprovalRequestSchema, req.payload);
-      const decision = await this.authorizeReverseApproval(ap);
+      if (!startApproval(this.approvals, req.reqId, ap)) return;
+      const decision = await authorizeReverseApproval(this.native, ap);
       const replyBytes = toBinary(
         ApprovalReplySchema,
         create(ApprovalReplySchema, {
@@ -247,7 +257,7 @@ export class ClefClient {
           reason: "TRUST_DECLINED",
           domain: CLEF_ERROR_DOMAIN,
           i18nKey: "err.trust_declined",
-          detail: errorMessage(err),
+          detail: toError(err).message,
         },
       });
       await this.native.link.send(toArrayBuffer(errFrame));
@@ -256,13 +266,6 @@ export class ClefClient {
 
   private handleBlobChunk(frame: DecodedBinaryFrame): void {
     const chunk = decodeBinaryChunk(frame.payload);
-    const waiter = this.blobWaiters.get(chunk.id);
-    if (!waiter) return;
-    this.blobWaiters.delete(chunk.id);
-    waiter(chunk.bytes);
-  }
-
-  private handlePtyChunk(frame: DecodedBinaryFrame): void {
-    this.callbacks.onPtyChunk?.(decodeBinaryChunk(frame.payload));
+    this.pending.get(chunk.id)?.onChunk?.(chunk.bytes);
   }
 }

@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { Check, ChevronDown, FolderGit2, GitBranch, Plus, Search } from "lucide-react";
-import type { WorkspaceProject } from "@solir/protocol";
+import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { resolvedTargetEnv } from "@solir/stave";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { cn } from "../lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Input, Separator } from "./ui/primitives";
+import { ContextUsageBadge } from "./ContextUsageBadge";
 import { WorkLocationPopover } from "./WorkLocationPopover";
+import { RoleSelect } from "./ThreadControls";
 
 function abbreviatePath(path: string): string {
   return path.replace(/^\/(?:Users|home)\/[^/]+/, "~");
@@ -96,9 +98,10 @@ function WorkspaceQuickSwitcher({ activeProject }: { activeProject?: WorkspacePr
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-6 max-w-[190px] cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11.5px] font-medium text-foreground/90 transition-colors hover:bg-secondary/75"
+          title={activeProject?.name ?? t("composer.noWorkspace")}
+          className="inline-flex h-6 min-w-0 max-w-[42%] cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors hover:bg-secondary/75"
         >
-          <FolderGit2 className="size-3 shrink-0 text-primary/80" />
+          <FolderGit2 className="size-3.5 shrink-0" />
           <span className="truncate">
             {activeProject ? activeProject.name : t("composer.noWorkspace")}
           </span>
@@ -160,19 +163,29 @@ function WorkspaceQuickSwitcher({ activeProject }: { activeProject?: WorkspacePr
   );
 }
 
-function BranchContextPopover({ project }: { project: WorkspaceProject }) {
+function BranchContextPopover({
+  branch,
+  dirs,
+  isolated,
+}: {
+  branch: string;
+  dirs: readonly string[];
+  isolated: boolean;
+}) {
   const { t } = useI18n();
-  const dirs = getProjectDirs(project);
+  const shortName = branch.replace(/^(feature\/solir-)([a-f0-9]{8})[a-f0-9]{24}$/, "$1$2…");
 
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-6 max-w-[180px] cursor-pointer items-center gap-1 rounded-md px-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-secondary/75 hover:text-foreground"
+          title={[branch, ...dirs].join(" · ")}
+          data-testid={(isolated && "thread-worktree") || undefined}
+          className="inline-flex h-6 min-w-0 max-w-[32%] cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-secondary/75 hover:text-foreground"
         >
-          <GitBranch className="size-3 shrink-0" />
-          <span className="truncate">{project.branch}</span>
+          <GitBranch className="size-3.5 shrink-0" />
+          <span className="truncate">{shortName}</span>
           {dirs.length > 1 ? (
             <span className="shrink-0 opacity-80">
               · {dirs.length} {t("empty.dirsUnit")}
@@ -181,20 +194,21 @@ function BranchContextPopover({ project }: { project: WorkspaceProject }) {
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-76 space-y-2 p-3">
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
           <span className="font-semibold text-foreground">{t("composer.branchLabel")}</span>
-          <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
-            {project.branch}
+          <span className="select-text break-all rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+            {branch}
           </span>
         </div>
         <div className="space-y-1">
           <div className="text-[11px] font-medium text-muted-foreground">
-            {t("composer.boundDirsTitle")} ({dirs.length})
+            {isolated && t("thread.isolated")}
+            {!isolated && t("composer.boundDirsTitle")}
           </div>
           {dirs.map((dir) => (
             <div
               key={dir}
-              className="truncate rounded-md border border-border/70 bg-secondary/45 px-2 py-1 font-mono text-[10.5px] text-foreground/90"
+              className="select-text break-all rounded-md border border-border/70 bg-secondary/45 px-2 py-1 font-mono text-[10.5px] text-foreground/90"
               title={dir}
             >
               {abbreviatePath(dir)}
@@ -211,22 +225,49 @@ function findActiveProject(projects: readonly WorkspaceProject[], activeProjectI
   return projects.find((p) => p.id === activeProjectId);
 }
 
+function ProjectBranch({
+  project,
+  session,
+}: {
+  project: WorkspaceProject;
+  session?: SessionSummary;
+}) {
+  if (session?.worktreePath)
+    return (
+      <BranchContextPopover
+        branch={session.branch || session.worktreePath.split("/").pop() || ""}
+        dirs={[session.worktreePath]}
+        isolated
+      />
+    );
+  if (!project.branch) return null;
+  return (
+    <BranchContextPopover branch={project.branch} dirs={getProjectDirs(project)} isolated={false} />
+  );
+}
+
 export function ComposerContextStrip() {
   const projects = useSlice((s) => s.projects);
   const activeProjectId = useSlice((s) => s.activeProjectId);
   const activeProject = findActiveProject(projects, activeProjectId);
+  const session = useSlice((s) => s.sessions.find((x) => x.id === s.activeSessionId));
+  const showLocation = useSlice(
+    (s) =>
+      s.sshHosts.length > 0 || s.connector.profiles.length > 0 || resolvedTargetEnv(s) !== "local"
+  );
+  const coordinator = Boolean(session && session.id === activeProject?.mainSessionId);
+  const { t } = useI18n();
 
   return (
-    <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-1.5 text-[11.5px] text-muted-foreground">
-      <WorkLocationPopover />
-      <span className="text-border-strong">/</span>
+    <div className="flex min-w-0 items-center gap-0.5 px-1 pt-1 text-xs text-muted-foreground">
       <WorkspaceQuickSwitcher activeProject={activeProject} />
-      {activeProject && (
-        <>
-          <span className="text-border-strong">/</span>
-          <BranchContextPopover project={activeProject} />
-        </>
-      )}
+      {activeProject && <ProjectBranch project={activeProject} session={session} />}
+      {coordinator && <span className="truncate">{t("thread.coordinator")}</span>}
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {showLocation && <WorkLocationPopover />}
+        <RoleSelect />
+        <ContextUsageBadge />
+      </div>
     </div>
   );
 }

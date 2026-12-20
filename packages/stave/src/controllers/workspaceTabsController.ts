@@ -1,33 +1,32 @@
-import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "@solir/protocol";
+import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../state/viewTypes";
 import type { ParsedIntentRegistry } from "../intents";
 import {
   closeWorkspaceTabWithOpenerFocus,
   cycleWorkspaceLayoutMode,
   cycleWorkspaceTabFocus,
   ensureInitialNewTab,
+  ensureWorkspaceTabForWorkbench,
+  detachedTabId,
+  type WorkbenchTab,
+  type StaveState,
   popClosedTabUndo,
   promotePreviewTab,
   pushClosedTabUndo,
   reorderWorkspaceTabsLocal,
-  resolveWorkbenchSyncForTab,
   upsertWorkspaceTabLocal,
   WORKSPACE_CHAT_HOME_TAB_ID,
 } from "../state/store";
+import { updateSessionView } from "../state/sessionView";
+import { protectedFile } from "../state/fileDocuments";
+import { formatPromptWithQuote } from "./sendDraft";
 import type { ControllerContext } from "./types";
-import {
-  persistLayoutModeOnly,
-  persistTabCloseWithFocus,
-  persistTabReorder,
-  persistTabSelect,
-  persistTabUpsert,
-} from "./workspaceTabsRpc";
-
 type WorkspaceTabHandlers = Pick<
   ParsedIntentRegistry,
   | "workspaceTab.upsert"
   | "workspaceTab.close"
   | "workspaceTab.select"
   | "workspaceTab.reorder"
+  | "workspaceTab.setPinned"
   | "workspaceTab.promote"
   | "workspaceTab.undoClose"
   | "workspaceTab.cycleFocus"
@@ -36,184 +35,178 @@ type WorkspaceTabHandlers = Pick<
   | "workspace.setFullComposerCollapsed"
 >;
 
-function applyLayoutMode(ctx: ControllerContext, mode: WorkspaceLayoutMode): void {
+function openMode(state: StaveState): WorkspaceLayoutMode {
+  if (state.workspaceLayoutMode === "full") return "full";
+  return "split";
+}
+
+function setPanel(ctx: ControllerContext, mode: WorkspaceLayoutMode, kind?: WorkbenchTab): void {
   const state = ctx.store.getState();
-  let nextTabs = state.workspaceTabs;
-  let nextActiveTabId = state.activeWorkspaceTabId;
-  if (mode !== "chat") {
-    const ensured = ensureInitialNewTab(
-      state.workspaceTabs,
-      state.activeWorkspaceTabId,
-      state.activeProjectId
-    );
-    nextTabs = ensured.tabs;
-    nextActiveTabId = ensured.activeTabId;
+  if (mode === "chat") {
+    ctx.store.setState({ workspaceLayoutMode: "chat", workbenchDrawerOpen: false });
+    return;
   }
-  const syncPatch = resolveWorkbenchSyncForTab(nextTabs, nextActiveTabId, mode, state.workbenchTab);
+  let selection = ensureInitialNewTab(
+    state.workspaceTabs,
+    state.activeWorkspaceTabId,
+    state.activeProjectId
+  );
+  if (kind)
+    selection = ensureWorkspaceTabForWorkbench(state.workspaceTabs, kind, state.activeProjectId);
   ctx.store.setState({
-    workspaceTabs: nextTabs,
+    workspaceTabs: selection.tabs,
+    activeWorkspaceTabId: selection.activeTabId,
     workspaceLayoutMode: mode,
-    workbenchOpen: mode !== "chat",
-    activeWorkspaceTabId: nextActiveTabId,
-    ...syncPatch,
+    workbenchDrawerOpen: true,
   });
-  persistLayoutModeOnly(ctx, mode);
 }
 
-function resolveUpsertLayoutMode(
-  prevMode: WorkspaceLayoutMode,
-  activate: boolean,
-  explicitMode?: WorkspaceLayoutMode
-): WorkspaceLayoutMode {
-  if (explicitMode) return explicitMode;
-  if (activate && prevMode === "chat") return "split";
-  return prevMode;
+export function toggleWorkbench(ctx: ControllerContext, kind?: WorkbenchTab) {
+  const state = ctx.store.getState();
+  if (kind) return setPanel(ctx, openMode(state), kind);
+  if (state.workbenchOpen && state.workspaceLayoutMode === "split") return setPanel(ctx, "chat");
+  return setPanel(ctx, "split");
 }
 
-function handleUpsertTab(
+export function toggleSideChat(ctx: ControllerContext, quote?: string) {
+  const state = ctx.store.getState();
+  if (!quote && state.workbenchOpen && state.workbenchTab === "sidechat")
+    return setPanel(ctx, "chat");
+  if (quote)
+    ctx.store.setState({
+      sideChatDraft: formatPromptWithQuote(state.sideChatDraft, { text: quote }),
+    });
+  setPanel(ctx, "split", "sidechat");
+}
+
+function mayEditTab(state: StaveState, tab: WorkspaceTabDescriptor): boolean {
+  if (tab.sessionId && tab.sessionId !== state.activeSessionId) return false;
+  if (tab.projectId && state.activeProjectId && tab.projectId !== state.activeProjectId)
+    return false;
+  return !state.detachedTabIds.includes(detachedTabId(state.activeSessionId, tab.id));
+}
+
+function upsertTab(
   ctx: ControllerContext,
   tab: WorkspaceTabDescriptor,
   activate: boolean,
-  layoutMode?: WorkspaceLayoutMode
-): void {
-  const prev = ctx.store.getState();
-  const nextTabs = upsertWorkspaceTabLocal(prev.workspaceTabs, tab);
-  let nextActive = prev.activeWorkspaceTabId;
-  if (activate || !nextActive) nextActive = tab.id;
-  const nextMode = resolveUpsertLayoutMode(prev.workspaceLayoutMode, activate, layoutMode);
-  const syncPatch = resolveWorkbenchSyncForTab(nextTabs, nextActive, nextMode, prev.workbenchTab);
-  ctx.store.setState({
-    workspaceTabs: nextTabs,
-    activeWorkspaceTabId: nextActive,
-    workspaceLayoutMode: nextMode,
-    workbenchOpen: nextMode !== "chat",
-    ...syncPatch,
-  });
-  let persistedLayoutMode = layoutMode;
-  if (!persistedLayoutMode && (activate || nextMode !== prev.workspaceLayoutMode)) {
-    persistedLayoutMode = nextMode;
+  mode?: WorkspaceLayoutMode
+) {
+  const state = ctx.store.getState();
+  if (!mayEditTab(state, tab) || protectedFile(state, tab.id)) return;
+  const workspaceTabs = upsertWorkspaceTabLocal(state.workspaceTabs, tab);
+  let activeWorkspaceTabId = state.activeWorkspaceTabId || tab.id;
+  let workspaceLayoutMode = state.workspaceLayoutMode;
+  if (activate) {
+    activeWorkspaceTabId = tab.id;
+    workspaceLayoutMode = openMode(state);
   }
-  persistTabUpsert(ctx, tab, activate, persistedLayoutMode);
+  ctx.store.setState({
+    workspaceTabs,
+    activeWorkspaceTabId,
+    workspaceLayoutMode: mode ?? workspaceLayoutMode,
+    workbenchDrawerOpen: activate || state.workbenchDrawerOpen,
+  });
 }
 
-function handleCloseTab(ctx: ControllerContext, tabId: string): void {
-  if (tabId === WORKSPACE_CHAT_HOME_TAB_ID) return;
+function closeTab(ctx: ControllerContext, tabId: string) {
   const prev = ctx.store.getState();
+  if (
+    tabId === WORKSPACE_CHAT_HOME_TAB_ID ||
+    prev.detachedTabIds.includes(detachedTabId(prev.activeSessionId, tabId))
+  )
+    return;
+  if (protectedFile(prev, tabId)) {
+    selectTab(ctx, tabId);
+    ctx.showToast(ctx.i18n.t("web:files.finishEditing"));
+    return;
+  }
   const result = closeWorkspaceTabWithOpenerFocus(
     prev.workspaceTabs,
     prev.activeWorkspaceTabId || null,
     tabId
   );
-  let nextActive = result.activeTabId ?? "";
-  let nextMode = prev.workspaceLayoutMode;
-  if (
-    !nextActive &&
-    (prev.workspaceLayoutMode === "full" || prev.workspaceLayoutMode === "split")
-  ) {
-    nextMode = "chat";
-    nextActive = "";
-  }
-  const syncPatch = resolveWorkbenchSyncForTab(
-    result.tabs,
-    nextActive,
-    nextMode,
-    prev.workbenchTab
-  );
+  if (!result.closedTab) return;
+  const documents = new Map(prev.documents);
+  documents.delete(tabId);
+  let mode = prev.workspaceLayoutMode;
+  let active = result.activeTabId ?? "";
+  if (!active) mode = "chat";
+  if (mode === "full" && prev.activeWorkspaceTabId === WORKSPACE_CHAT_HOME_TAB_ID)
+    active = WORKSPACE_CHAT_HOME_TAB_ID;
   ctx.store.setState({
+    documents,
     workspaceTabs: result.tabs,
-    activeWorkspaceTabId: nextActive,
-    workspaceLayoutMode: nextMode,
-    workbenchOpen: nextMode !== "chat",
+    activeWorkspaceTabId: active,
+    workspaceLayoutMode: mode,
     closedTabUndoStack: pushClosedTabUndo(prev.closedTabUndoStack, result.closedTab),
-    ...syncPatch,
   });
-  persistTabCloseWithFocus(ctx, tabId, result.activeTabId);
-  if (nextMode !== prev.workspaceLayoutMode) {
-    persistLayoutModeOnly(ctx, nextMode);
-  }
 }
 
-function handlePromoteTab(ctx: ControllerContext, tabId: string): void {
-  const prev = ctx.store.getState();
-  const nextTabs = promotePreviewTab(prev.workspaceTabs, tabId);
-  if (nextTabs === prev.workspaceTabs) return;
-  const promoted = nextTabs.find((item) => item.id === tabId);
-  ctx.store.setState({ workspaceTabs: nextTabs });
-  if (promoted) persistTabUpsert(ctx, promoted, prev.activeWorkspaceTabId === tabId);
-}
-
-function handleUndoClose(ctx: ControllerContext): void {
+function undoClose(ctx: ControllerContext) {
   const prev = ctx.store.getState();
   const { restored, stack } = popClosedTabUndo(prev.closedTabUndoStack);
   if (!restored) return;
-  const nextTabs = upsertWorkspaceTabLocal(prev.workspaceTabs, restored);
-  const syncPatch = resolveWorkbenchSyncForTab(
-    nextTabs,
-    restored.id,
-    prev.workspaceLayoutMode,
-    prev.workbenchTab
+  const existing = prev.workspaceTabs.find((tab) => tab.id === restored.id);
+  const tabs = upsertWorkspaceTabLocal(
+    prev.workspaceTabs,
+    existing ?? { ...restored, isPreview: false }
   );
   ctx.store.setState({
-    workspaceTabs: nextTabs,
+    workspaceTabs: tabs,
     activeWorkspaceTabId: restored.id,
     closedTabUndoStack: stack,
-    ...syncPatch,
+    workspaceLayoutMode: openMode(prev),
+    workbenchDrawerOpen: true,
   });
-  persistTabUpsert(ctx, restored, true);
 }
 
-function handleCycleFocus(ctx: ControllerContext, direction: "prev" | "next"): void {
-  const prev = ctx.store.getState();
-  const ids = prev.workspaceTabs.map((item) => item.id);
-  let focusIds: readonly string[] = ids;
-  if (prev.workspaceLayoutMode === "full") {
-    focusIds = [WORKSPACE_CHAT_HOME_TAB_ID, ...ids];
-  }
-  const nextId = cycleWorkspaceTabFocus(focusIds, prev.activeWorkspaceTabId, direction);
-  if (!nextId) return;
-  const syncPatch = resolveWorkbenchSyncForTab(
-    prev.workspaceTabs,
-    nextId,
-    prev.workspaceLayoutMode,
-    prev.workbenchTab
-  );
-  ctx.store.setState({ activeWorkspaceTabId: nextId, ...syncPatch });
-  persistTabSelect(ctx, nextId);
+function selectTab(ctx: ControllerContext, tabId: string, mode?: WorkspaceLayoutMode) {
+  const state = ctx.store.getState();
+  const nextMode = mode ?? openMode(state);
+  const home = tabId === WORKSPACE_CHAT_HOME_TAB_ID && nextMode === "full";
+  if (!home && !state.workspaceTabs.some((tab) => tab.id === tabId)) return;
+  ctx.store.setState({
+    activeWorkspaceTabId: tabId,
+    workspaceLayoutMode: nextMode,
+    workbenchDrawerOpen: true,
+  });
+}
+
+function cycleTab(ctx: ControllerContext, direction: "prev" | "next") {
+  const state = ctx.store.getState();
+  const ids = state.workspaceTabs.map((tab) => tab.id);
+  if (state.workspaceLayoutMode === "full") ids.unshift(WORKSPACE_CHAT_HOME_TAB_ID);
+  const nextId = cycleWorkspaceTabFocus(ids, state.activeWorkspaceTabId, direction);
+  if (nextId) selectTab(ctx, nextId);
 }
 
 export function createWorkspaceTabHandlers(ctx: ControllerContext): WorkspaceTabHandlers {
   return {
     "workspaceTab.upsert": (intent) =>
-      handleUpsertTab(ctx, intent.tab, intent.activate, intent.layoutMode),
-    "workspaceTab.close": (intent) => handleCloseTab(ctx, intent.tabId),
-    "workspaceTab.select": (intent) => {
-      const prev = ctx.store.getState();
-      const nextMode = intent.layoutMode ?? prev.workspaceLayoutMode;
-      const syncPatch = resolveWorkbenchSyncForTab(
-        prev.workspaceTabs,
-        intent.tabId,
-        nextMode,
-        prev.workbenchTab
-      );
-      ctx.store.setState({
-        activeWorkspaceTabId: intent.tabId,
-        workspaceLayoutMode: nextMode,
-        workbenchOpen: nextMode !== "chat",
-        ...syncPatch,
-      });
-      persistTabSelect(ctx, intent.tabId, intent.layoutMode);
-    },
-    "workspaceTab.reorder": (intent) => {
-      const nextTabs = reorderWorkspaceTabsLocal(ctx.store.getState().workspaceTabs, intent.tabIds);
-      ctx.store.setState({ workspaceTabs: nextTabs });
-      persistTabReorder(ctx, intent.tabIds);
-    },
-    "workspaceTab.promote": (intent) => handlePromoteTab(ctx, intent.tabId),
-    "workspaceTab.undoClose": () => handleUndoClose(ctx),
-    "workspaceTab.cycleFocus": (intent) => handleCycleFocus(ctx, intent.direction),
-    "workspace.setLayoutMode": (intent) => applyLayoutMode(ctx, intent.mode),
+      upsertTab(ctx, intent.tab, intent.activate, intent.layoutMode),
+    "workspaceTab.close": (intent) => closeTab(ctx, intent.tabId),
+    "workspaceTab.select": (intent) => selectTab(ctx, intent.tabId, intent.layoutMode),
+    "workspaceTab.reorder": (intent) =>
+      ctx.store.setState((s) => ({
+        workspaceTabs: reorderWorkspaceTabsLocal(s.workspaceTabs, intent.tabIds),
+      })),
+    "workspaceTab.setPinned": ({ tabId, pinned, viewKey }) =>
+      updateSessionView(ctx.store, viewKey ?? ctx.store.getState().sessionViewKey, (s) => ({
+        workspaceTabs: s.workspaceTabs.map((tab) => {
+          if (tab.id !== tabId || tab.kind === "newtab") return tab;
+          return { ...tab, isPreview: false, pinned };
+        }),
+      })),
+    "workspaceTab.promote": (intent) =>
+      ctx.store.setState((s) => ({
+        workspaceTabs: promotePreviewTab(s.workspaceTabs, intent.tabId),
+      })),
+    "workspaceTab.undoClose": () => undoClose(ctx),
+    "workspaceTab.cycleFocus": (intent) => cycleTab(ctx, intent.direction),
+    "workspace.setLayoutMode": (intent) => setPanel(ctx, intent.mode),
     "workspace.cycleLayoutMode": () =>
-      applyLayoutMode(ctx, cycleWorkspaceLayoutMode(ctx.store.getState().workspaceLayoutMode)),
+      setPanel(ctx, cycleWorkspaceLayoutMode(ctx.store.getState().workspaceLayoutMode)),
     "workspace.setFullComposerCollapsed": (intent) =>
       ctx.store.setState({ fullComposerCollapsed: intent.collapsed }),
   };

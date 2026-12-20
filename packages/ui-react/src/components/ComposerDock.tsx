@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import { Upload } from "lucide-react";
+import { useSlice } from "../primitives/StaveContext";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { Textarea } from "./ui/primitives";
@@ -7,39 +8,51 @@ import { ComposerContextStrip } from "./ComposerContextStrip";
 import { AttachmentPills } from "./ComposerControls";
 import { ComposerToolbar } from "./ComposerDockChrome";
 import { ComposerMentionMenu } from "./ComposerMentionMenu";
-import { ComposerQueueTray } from "./ComposerQueueTray";
+import { VerifiedChangeBar } from "./VerifiedChangeBar";
+import { RuntimeNotice } from "./RuntimeNotice";
 import { ComposerQuoteBar } from "./ComposerQuoteBar";
 import { ComposerSlashMenu, MountedCapabilityPills } from "./ComposerSlashMenu";
 import { useComposerController } from "./useComposerController";
 
 export function ComposerDock() {
+  const key = useSlice((s) => s.sessionViewKey);
+  return <SessionComposer key={key} />;
+}
+
+function SessionComposer() {
   const { t } = useI18n();
   const c = useComposerController();
   const hasDraft = c.draft.trim().length > 0;
-  const canSend = (hasDraft || c.attachmentsCount > 0) && !c.isStreaming;
+  const canSend = hasDraft && !c.isStreaming && !c.sending && !c.connection;
 
   return (
-    <div className="pointer-events-none sticky bottom-0 z-20 px-4 pt-2 pb-3 sm:px-6 sm:pb-4">
-      <div className="pointer-events-auto mx-auto w-full max-w-[680px]">
-        {c.slashQuery !== null && (
-          <ComposerSlashMenu
-            query={c.slashQuery}
-            items={c.slashItems}
-            selectedIndex={c.selectedIndex}
-            onSelect={c.selectSlashEntry}
-            onDismiss={c.dismissPopover}
-          />
-        )}
-        {c.slashQuery === null && c.activeMention !== null && (
-          <ComposerMentionMenu
-            mention={c.activeMention}
-            items={c.mentionItems}
-            selectedIndex={c.selectedIndex}
-            onSelect={c.selectMentionEntry}
-            onDismiss={c.dismissPopover}
-          />
-        )}
-        <ComposerQueueTray />
+    <div
+      ref={c.connectionRef}
+      className="solir-thread-column pointer-events-none relative z-20 shrink-0 pb-1.5"
+    >
+      <div className="pointer-events-auto relative w-full">
+        <div className="solir-thin-scroll absolute inset-x-0 bottom-full z-30 max-h-[min(45dvh,320px)] overflow-y-auto overscroll-contain empty:hidden">
+          {c.slashQuery !== null && (
+            <ComposerSlashMenu
+              query={c.slashQuery}
+              items={c.slashItems}
+              selectedIndex={c.selectedIndex}
+              onSelect={c.selectSlashEntry}
+              onDismiss={c.dismissPopover}
+            />
+          )}
+          {c.slashQuery === null && c.activeMention !== null && (
+            <ComposerMentionMenu
+              mention={c.activeMention}
+              items={c.mentionItems}
+              selectedIndex={c.selectedIndex}
+              onSelect={c.selectMentionEntry}
+              onDismiss={c.dismissPopover}
+            />
+          )}
+        </div>
+        <VerifiedChangeBar />
+        <RuntimeNotice connection={c.connection} />
         <div
           data-testid="solir-composer-card"
           data-dragging={c.isDragging}
@@ -57,16 +70,21 @@ export function ComposerDock() {
               <span>{t("composer.dropFilesHint")}</span>
             </div>
           )}
-          <div className="border-b border-foreground/[0.06] px-2 pt-1 pb-0.5">
-            <ComposerContextStrip />
-          </div>
           <form
             onSubmit={(e: FormEvent<HTMLFormElement>) => {
               e.preventDefault();
-              c.submitPrompt(false);
+              c.submitPrompt();
             }}
-            className="space-y-1.5 px-3 pt-2 pb-2.5"
+            className="space-y-2 px-2.5 pt-3 pb-2.5"
           >
+            {c.batchScript && (
+              <div data-testid="batch-script" className="px-1 text-xs text-muted-foreground">
+                {t(c.batchScript.notice)}{" "}
+                <code dir="ltr" className="whitespace-pre-wrap break-all">
+                  {c.batchScript.command}
+                </code>
+              </div>
+            )}
             <ComposerQuoteBar />
             <MountedCapabilityPills />
             <AttachmentPills />
@@ -74,24 +92,20 @@ export function ComposerDock() {
               {t("composer.placeholder")}
             </label>
             <Textarea
-              ref={c.bindTextarea}
               id="solir-composer-input"
-              rows={2}
+              spellCheck={false}
+              rows={1}
               value={c.draft}
               onChange={(e) => c.onDraftChange(e.target.value)}
               onKeyDown={c.onKeyDown}
               onPaste={c.onPaste}
               placeholder={t("composer.placeholder")}
-              className="max-h-[200px] min-h-[44px] border-0 bg-transparent px-0.5 py-0.5 text-[14px] shadow-none focus-visible:ring-0"
+              className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
             />
-            <ComposerToolbar
-              canSend={canSend}
-              canSteer={hasDraft}
-              isStreaming={c.isStreaming}
-              followUpQueueMode={c.followUpQueueMode}
-            />
+            <ComposerToolbar canSend={canSend} isStreaming={c.isStreaming} />
           </form>
         </div>
+        <ComposerContextStrip />
       </div>
     </div>
   );

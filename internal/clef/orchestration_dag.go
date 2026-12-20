@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 const maxQueuedMessagesPerSession = 64
@@ -27,7 +28,6 @@ type OrchestrationStore struct {
 	seq       atomic.Int64
 	queues    map[string][]*clefpb.QueuedMessage
 	subagents map[string]*clefpb.SubagentActivity
-	plans     map[string]*clefpb.PlanGoalState
 	dags      map[string]*projectDAGState
 }
 
@@ -35,7 +35,6 @@ func NewOrchestrationStore() *OrchestrationStore {
 	return &OrchestrationStore{
 		queues:    make(map[string][]*clefpb.QueuedMessage),
 		subagents: make(map[string]*clefpb.SubagentActivity),
-		plans:     make(map[string]*clefpb.PlanGoalState),
 		dags:      make(map[string]*projectDAGState),
 	}
 }
@@ -51,28 +50,9 @@ func (s *OrchestrationStore) ListQueue(sessionID string) []*clefpb.QueuedMessage
 	src := s.queues[sid]
 	out := make([]*clefpb.QueuedMessage, 0, len(src))
 	for _, item := range src {
-		out = append(out, proto.Clone(item).(*clefpb.QueuedMessage))
+		out = append(out, proto.CloneOf(item))
 	}
 	return out
-}
-
-func (s *OrchestrationStore) PopNextQueued(sessionID string) (*clefpb.QueuedMessage, bool) {
-	sid := strings.TrimSpace(sessionID)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	items := s.queues[sid]
-	if len(items) == 0 {
-		return nil, false
-	}
-	head := proto.Clone(items[0]).(*clefpb.QueuedMessage)
-	rest := items[1:]
-	reindexQueue(rest)
-	if len(rest) == 0 {
-		delete(s.queues, sid)
-		return head, true
-	}
-	s.queues[sid] = rest
-	return head, true
 }
 
 func (s *OrchestrationStore) MutateQueue(req *clefpb.SessionQueueUpsertRequest) ([]*clefpb.QueuedMessage, error) {
@@ -111,6 +91,11 @@ func (s *OrchestrationStore) enqueueLocked(sid string, req *clefpb.SessionQueueU
 	itemID := strings.TrimSpace(req.GetItemId())
 	if itemID == "" {
 		itemID = s.nextID("qm")
+	}
+	for _, existing := range cur {
+		if existing.GetId() == itemID {
+			return nil, errors.New("duplicate queue item ID")
+		}
 	}
 	item := &clefpb.QueuedMessage{
 		Id:          itemID,
@@ -215,7 +200,7 @@ func reindexQueue(items []*clefpb.QueuedMessage) {
 func cloneQueuedList(src []*clefpb.QueuedMessage) []*clefpb.QueuedMessage {
 	out := make([]*clefpb.QueuedMessage, 0, len(src))
 	for _, item := range src {
-		out = append(out, proto.Clone(item).(*clefpb.QueuedMessage))
+		out = append(out, proto.CloneOf(item))
 	}
 	return out
 }
@@ -229,11 +214,11 @@ func (s *OrchestrationStore) UpsertSubagent(act *clefpb.SubagentActivity) *clefp
 	merged := mergeSubagentActivity(prev, act)
 	s.subagents[merged.GetId()] = merged
 	s.mu.Unlock()
-	return proto.Clone(merged).(*clefpb.SubagentActivity)
+	return proto.CloneOf(merged)
 }
 
 func mergeSubagentActivity(prev, next *clefpb.SubagentActivity) *clefpb.SubagentActivity {
-	merged := proto.Clone(next).(*clefpb.SubagentActivity)
+	merged := proto.CloneOf(next)
 	merged.Id = strings.TrimSpace(merged.GetId())
 	now := time.Now().UTC()
 	if prev != nil {
@@ -330,13 +315,16 @@ func mergeUniqueStrings(prev, next []string) []string {
 	return out
 }
 
-func (s *OrchestrationStore) DeleteSubagentsForSession(sessionID string) {
-	sid := strings.TrimSpace(sessionID)
-	if sid == "" {
-		return
-	}
+func (s *OrchestrationStore) DeleteProject(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.dags, id)
+}
+
+func (s *OrchestrationStore) DeleteSession(sid string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.queues, sid)
 	for id, act := range s.subagents {
 		if act.GetParentSessionId() == sid || act.GetChildSessionId() == sid {
 			delete(s.subagents, id)
@@ -349,7 +337,7 @@ func (s *OrchestrationStore) ListAllSubagents() []*clefpb.SubagentActivity {
 	defer s.mu.RUnlock()
 	out := make([]*clefpb.SubagentActivity, 0, len(s.subagents))
 	for _, act := range s.subagents {
-		out = append(out, proto.Clone(act).(*clefpb.SubagentActivity))
+		out = append(out, proto.CloneOf(act))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].GetParentSessionId() != out[j].GetParentSessionId() {
@@ -363,32 +351,20 @@ func (s *OrchestrationStore) ListAllSubagents() []*clefpb.SubagentActivity {
 	return out
 }
 
-func (s *OrchestrationStore) ExportSubagents() map[string][]*clefpb.SubagentActivity {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if len(s.subagents) == 0 {
+func (s *OrchestrationStore) ExportSubagents() map[string]statefile.Messages[*clefpb.SubagentActivity] {
+	all := s.ListAllSubagents()
+	if len(all) == 0 {
 		return nil
 	}
-	out := make(map[string][]*clefpb.SubagentActivity)
-	for _, act := range s.subagents {
-		if act == nil || strings.TrimSpace(act.GetId()) == "" {
-			continue
-		}
-		pid := strings.TrimSpace(act.GetParentSessionId())
-		out[pid] = append(out[pid], proto.Clone(act).(*clefpb.SubagentActivity))
-	}
-	for _, list := range out {
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].GetStartedAtUnixMs() != list[j].GetStartedAtUnixMs() {
-				return list[i].GetStartedAtUnixMs() < list[j].GetStartedAtUnixMs()
-			}
-			return list[i].GetId() < list[j].GetId()
-		})
+	out := make(map[string]statefile.Messages[*clefpb.SubagentActivity])
+	for _, act := range all {
+		parent := act.GetParentSessionId()
+		out[parent] = append(out[parent], act)
 	}
 	return out
 }
 
-func (s *OrchestrationStore) ImportSubagents(byParent map[string][]*clefpb.SubagentActivity) {
+func (s *OrchestrationStore) ImportSubagents(byParent map[string]statefile.Messages[*clefpb.SubagentActivity]) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for parentID, list := range byParent {
@@ -397,7 +373,7 @@ func (s *OrchestrationStore) ImportSubagents(byParent map[string][]*clefpb.Subag
 			if act == nil || strings.TrimSpace(act.GetId()) == "" {
 				continue
 			}
-			cloned := proto.Clone(act).(*clefpb.SubagentActivity)
+			cloned := proto.CloneOf(act)
 			cloned.Id = strings.TrimSpace(cloned.GetId())
 			if strings.TrimSpace(cloned.GetParentSessionId()) == "" {
 				cloned.ParentSessionId = cleanParent
@@ -405,45 +381,6 @@ func (s *OrchestrationStore) ImportSubagents(byParent map[string][]*clefpb.Subag
 			s.subagents[cloned.GetId()] = cloned
 		}
 	}
-}
-
-func (s *OrchestrationStore) ListSubagents(parentSessionID string) []*clefpb.SubagentActivity {
-	pid := strings.TrimSpace(parentSessionID)
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]*clefpb.SubagentActivity, 0, len(s.subagents))
-	for _, act := range s.subagents {
-		if pid != "" && act.GetParentSessionId() != pid {
-			continue
-		}
-		out = append(out, proto.Clone(act).(*clefpb.SubagentActivity))
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].GetId() < out[j].GetId() })
-	return out
-}
-
-func (s *OrchestrationStore) SetPlanGoal(state *clefpb.PlanGoalState) *clefpb.PlanGoalState {
-	if state == nil || strings.TrimSpace(state.GetSessionId()) == "" {
-		return nil
-	}
-	cloned := proto.Clone(state).(*clefpb.PlanGoalState)
-	if cloned.GetUpdatedAt() == "" {
-		cloned.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	}
-	s.mu.Lock()
-	s.plans[cloned.GetSessionId()] = cloned
-	s.mu.Unlock()
-	return proto.Clone(cloned).(*clefpb.PlanGoalState)
-}
-
-func (s *OrchestrationStore) GetPlanGoal(sessionID string) *clefpb.PlanGoalState {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	p := s.plans[strings.TrimSpace(sessionID)]
-	if p == nil {
-		return nil
-	}
-	return proto.Clone(p).(*clefpb.PlanGoalState)
 }
 
 func (s *OrchestrationStore) ensureDAGLocked(projectID string) *projectDAGState {
@@ -473,12 +410,12 @@ func (s *OrchestrationStore) snapshotDAGLocked(projectID string) *clefpb.DagSnap
 	}
 	tasks := make([]*clefpb.DagTask, 0, len(dag.tasks))
 	for _, t := range dag.tasks {
-		tasks = append(tasks, proto.Clone(t).(*clefpb.DagTask))
+		tasks = append(tasks, proto.CloneOf(t))
 	}
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].GetId() < tasks[j].GetId() })
 	gates := make([]*clefpb.DecisionGate, 0, len(dag.gates))
 	for _, gate := range dag.gates {
-		gates = append(gates, proto.Clone(gate).(*clefpb.DecisionGate))
+		gates = append(gates, proto.CloneOf(gate))
 	}
 	sort.Slice(gates, func(i, j int) bool { return gates[i].GetId() < gates[j].GetId() })
 	return &clefpb.DagSnapshot{
@@ -508,7 +445,7 @@ func (s *OrchestrationStore) RegisterGate(projectID, gateID, title, prompt strin
 	}
 	dag.gates[gid] = gate
 	dag.revision++
-	return proto.Clone(gate).(*clefpb.DecisionGate), s.snapshotDAGLocked(pid), nil
+	return proto.CloneOf(gate), s.snapshotDAGLocked(pid), nil
 }
 
 func (s *OrchestrationStore) ResolveGate(projectID, gateID string, approved bool, resolvedBy string) (*clefpb.DecisionGate, *clefpb.DagSnapshot, error) {
@@ -531,7 +468,7 @@ func (s *OrchestrationStore) ResolveGate(projectID, gateID string, approved bool
 	gate.ResolvedAt = time.Now().UTC().Format(time.RFC3339)
 	s.refreshBlockedTasksLocked(dag)
 	dag.revision++
-	return proto.Clone(gate).(*clefpb.DecisionGate), s.snapshotDAGLocked(pid), nil
+	return proto.CloneOf(gate), s.snapshotDAGLocked(pid), nil
 }
 
 func (s *OrchestrationStore) DispatchTask(
@@ -570,7 +507,7 @@ func (s *OrchestrationStore) DispatchTask(
 	dag.tasks[tid] = task
 	dag.revision++
 	return &clefpb.DagDispatchResponse{
-		Task:          proto.Clone(task).(*clefpb.DagTask),
+		Task:          proto.CloneOf(task),
 		Refused:       refused,
 		RefusalReason: reason,
 	}, s.snapshotDAGLocked(pid), nil
@@ -598,40 +535,6 @@ func evaluateDispatchGuardsLocked(
 		return true, clefpb.DagTaskStatus_DAG_TASK_STATUS_BLOCKED, "worktree_base_drifted"
 	}
 	return false, clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING, ""
-}
-
-func (s *OrchestrationStore) CompleteTask(
-	projectID, taskID string,
-	exitCode int32,
-	outputSHA256 string,
-) (*clefpb.DagTask, *clefpb.DagSnapshot, error) {
-	pid := strings.TrimSpace(projectID)
-	tid := strings.TrimSpace(taskID)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	dag, ok := s.dags[pid]
-	if !ok {
-		return nil, nil, fmt.Errorf("dag project %q not found", pid)
-	}
-	task, ok := dag.tasks[tid]
-	if !ok {
-		return nil, nil, fmt.Errorf("dag task %q not found", tid)
-	}
-	proven := exitCode == 0 && strings.TrimSpace(outputSHA256) != ""
-	task.ExitProof = &clefpb.DurableExitProof{
-		ExitCode:         exitCode,
-		OutputSha256:     strings.TrimSpace(outputSHA256),
-		FinishedAtUnixMs: time.Now().UTC().UnixMilli(),
-		Proven:           proven,
-	}
-	task.Status = clefpb.DagTaskStatus_DAG_TASK_STATUS_FAILED
-	if proven {
-		task.Status = clefpb.DagTaskStatus_DAG_TASK_STATUS_COMPLETED
-	}
-	task.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	s.refreshBlockedTasksLocked(dag)
-	dag.revision++
-	return proto.Clone(task).(*clefpb.DagTask), s.snapshotDAGLocked(pid), nil
 }
 
 func (s *OrchestrationStore) refreshBlockedTasksLocked(dag *projectDAGState) {
@@ -663,64 +566,6 @@ func taskDependenciesReadyLocked(dag *projectDAGState, task *clefpb.DagTask) boo
 	}
 	gate, ok := dag.gates[gateID]
 	return ok && gate.GetResolved() && gate.GetApproved()
-}
-
-func (s *OrchestrationStore) SetTaskSessionAndStatus(
-	projectID, taskID, sessionID string,
-	status clefpb.DagTaskStatus,
-) (*clefpb.DagTask, *clefpb.DagSnapshot, error) {
-	pid := strings.TrimSpace(projectID)
-	tid := strings.TrimSpace(taskID)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	dag, ok := s.dags[pid]
-	if !ok {
-		return nil, nil, fmt.Errorf("dag project %q not found", pid)
-	}
-	task, ok := dag.tasks[tid]
-	if !ok {
-		return nil, nil, fmt.Errorf("dag task %q not found", tid)
-	}
-	if cleanSID := strings.TrimSpace(sessionID); cleanSID != "" {
-		task.SessionId = cleanSID
-	}
-	if status != clefpb.DagTaskStatus_DAG_TASK_STATUS_UNSPECIFIED {
-		task.Status = status
-	}
-	task.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	dag.revision++
-	return proto.Clone(task).(*clefpb.DagTask), s.snapshotDAGLocked(pid), nil
-}
-
-func (s *OrchestrationStore) ClaimReadyTasks(projectID string) ([]*clefpb.DagTask, *clefpb.DagSnapshot) {
-	pid := strings.TrimSpace(projectID)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	dag, ok := s.dags[pid]
-	if !ok {
-		return nil, nil
-	}
-	ids := make([]string, 0, len(dag.tasks))
-	for id := range dag.tasks {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	nowStr := time.Now().UTC().Format(time.RFC3339)
-	var claimed []*clefpb.DagTask
-	for _, id := range ids {
-		task := dag.tasks[id]
-		if task.GetStatus() != clefpb.DagTaskStatus_DAG_TASK_STATUS_READY || strings.TrimSpace(task.GetPrompt()) == "" {
-			continue
-		}
-		task.Status = clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING
-		task.UpdatedAt = nowStr
-		claimed = append(claimed, proto.Clone(task).(*clefpb.DagTask))
-	}
-	if len(claimed) == 0 {
-		return nil, nil
-	}
-	dag.revision++
-	return claimed, s.snapshotDAGLocked(pid)
 }
 
 func (s *OrchestrationStore) ExportDAGSnapshots() []*clefpb.DagSnapshot {
@@ -766,7 +611,7 @@ func importDAGTasksLocked(dag *projectDAGState, tasks []*clefpb.DagTask, nowStr 
 		if t == nil || strings.TrimSpace(t.GetId()) == "" {
 			continue
 		}
-		cloned := proto.Clone(t).(*clefpb.DagTask)
+		cloned := proto.CloneOf(t)
 		if cloned.GetStatus() == clefpb.DagTaskStatus_DAG_TASK_STATUS_RUNNING {
 			cloned.Status = clefpb.DagTaskStatus_DAG_TASK_STATUS_FAILED
 			cloned.UpdatedAt = nowStr
@@ -780,18 +625,18 @@ func importDAGGatesLocked(dag *projectDAGState, gates []*clefpb.DecisionGate) {
 		if gate == nil || strings.TrimSpace(gate.GetId()) == "" {
 			continue
 		}
-		cloned := proto.Clone(gate).(*clefpb.DecisionGate)
+		cloned := proto.CloneOf(gate)
 		dag.gates[cloned.GetId()] = cloned
 	}
 }
 
-func (s *OrchestrationStore) ExportSessionQueues() map[string][]*clefpb.QueuedMessage {
+func (s *OrchestrationStore) ExportSessionQueues() map[string]statefile.Messages[*clefpb.QueuedMessage] {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if len(s.queues) == 0 {
 		return nil
 	}
-	out := make(map[string][]*clefpb.QueuedMessage, len(s.queues))
+	out := make(map[string]statefile.Messages[*clefpb.QueuedMessage], len(s.queues))
 	for sid, items := range s.queues {
 		if len(items) == 0 {
 			continue
@@ -801,7 +646,7 @@ func (s *OrchestrationStore) ExportSessionQueues() map[string][]*clefpb.QueuedMe
 	return out
 }
 
-func (s *OrchestrationStore) ImportSessionQueues(queues map[string][]*clefpb.QueuedMessage) {
+func (s *OrchestrationStore) ImportSessionQueues(queues map[string]statefile.Messages[*clefpb.QueuedMessage]) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for sid, items := range queues {

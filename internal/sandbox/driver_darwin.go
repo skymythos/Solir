@@ -4,6 +4,8 @@ package sandbox
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,23 +32,26 @@ func (d *darwinSeatbeltDriver) Prepare(ctx context.Context, spec ExecSpec) (*Pre
 	if err := os.MkdirAll(profileHome, 0o700); err != nil {
 		return nil, err
 	}
-	ensureIsolatedKeychain(ctx, profileHome)
 	cfgDir, tmpDir, _, err := spec.Layout.EnsureSessionDirs(spec.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	policyPath := filepath.Join(cfgDir, "seatbelt.sb")
-	profileText := renderSeatbeltProfile(spec, profileHome, tmpDir)
-	if err := os.WriteFile(policyPath, []byte(profileText), 0o600); err != nil {
+	policy, err := os.CreateTemp(cfgDir, "seatbelt-*.sb")
+	if err != nil {
 		return nil, err
 	}
-
+	policyPath := policy.Name()
+	_, writeErr := policy.WriteString(renderSeatbeltProfile(spec, profileHome, tmpDir))
+	if err := errors.Join(writeErr, policy.Close()); err != nil {
+		return nil, errors.Join(err, os.Remove(policyPath))
+	}
 	args := append([]string{"-f", policyPath, spec.Binary}, spec.Args...)
 	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", args...)
 	if spec.WorkDir != "" {
 		cmd.Dir = spec.WorkDir
 	}
 	cmd.Env = buildSandboxEnv(spec, profileHome, cfgDir, tmpDir)
+	preferDeveloperTools(cmd.Env)
 
 	return &PreparedCmd{
 		Cmd: cmd,
@@ -67,7 +72,7 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 	b.WriteString("(deny network*)\n")
 	b.WriteString("(allow process* signal sysctl-read mach-lookup file-read-metadata)\n")
 	b.WriteString("(allow file-read* file-map-executable (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/Library/Frameworks\") (subpath \"/Library/Developer/CommandLineTools\") (subpath \"/opt/homebrew\") (subpath \"/private/var/db\"))\n")
-	b.WriteString("(allow file-read* file-map-executable (regex #\"^/Applications/Xcode[^/]*\\.app/Contents(/|$)\"))\n")
+	b.WriteString("(allow file-read* file-map-executable (regex #\"^/Applications/Xcode((_| |-)[0-9][0-9.]*|-beta)?\\.app/Contents(/|$)\"))\n")
 	b.WriteString("(allow file-read* (literal \"/private/etc/hosts\") (literal \"/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/etc/resolv.conf\") (subpath \"/private/etc/ssl\") (subpath \"/private/etc/ssh\") (subpath \"/Library/Keychains\") (literal \"/Library/Preferences/com.apple.dt.Xcode.plist\"))\n")
 	b.WriteString("(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\"))\n")
 	b.WriteString("(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\") (literal \"/dev/tty\") (regex #\"^/dev/ttys[0-9]+$\"))\n")
@@ -78,7 +83,10 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 	writeUserToolchainReadRules(&b, spec.UserHome)
 	writeBinaryReadRule(&b, spec.Binary, spec.UserHome)
 
-	writeSubpathRule(&b, "file-read* file-write*", spec.Layout.Root)
+	writeSubpathRule(&b, "file-read* file-map-executable", spec.Layout.BinDir())
+	sessionDir := filepath.Join(spec.Layout.Root, "sessions", sanitizeSegment(spec.SessionID, "default"))
+	writeSubpathRule(&b, "file-read*", filepath.Join(sessionDir, "config"))
+	writeSubpathRule(&b, "file-read* file-write*", filepath.Join(sessionDir, "artifacts"))
 	writeSubpathRule(&b, "file-read* file-write*", profileHome)
 	writeSubpathRule(&b, "file-read* file-write*", tmpDir)
 
@@ -90,16 +98,14 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 		writeSubpathRule(&b, workDirOps, spec.WorkDir)
 	}
 	for _, g := range spec.Grants {
-		if g.Scope == ScopeDeny || g.Path == "" {
+		if g.Scope == ScopeDeny || g.Path == "" || g.ProjectID != "" {
 			continue
 		}
-		if g.Access == AccessReadWrite {
-			writeSubpathRule(&b, "file-read* file-write*", g.Path)
-		} else {
-			writeSubpathRule(&b, "file-read*", g.Path)
-		}
+		writeSubpathRule(&b, "file-read*", g.Path)
 	}
 
+	b.WriteString("(deny file-write* (regex #\"/\\.git(/|$)\"))\n")
+	b.WriteString("(deny file-read* file-write* (regex #\"/(\\.env[^/]*|id_ed25519[^/]*|id_rsa[^/]*|[^/]*\\.(pem|key|p12|pfx))$\"))\n")
 	// Hard deny protected host paths and third-party host CLI homes (INV-12)
 	for _, protected := range ProtectedPathsForHome(spec.UserHome) {
 		writeDenySubpathRule(&b, protected)
@@ -110,6 +116,7 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 		}
 	}
 
+	writeTunnelSocketRule(&b, spec)
 	if spec.AllowDirect {
 		b.WriteString("(allow network*)\n")
 	} else {
@@ -137,18 +144,32 @@ func ensureIsolatedKeychain(ctx context.Context, profileHome string) {
 	defer cancel()
 	env := withReplacedEnv(os.Environ(), "HOME", profileHome)
 	commands := [][]string{
-		{"create-keychain", "-p", "solir-sandbox", kcPath},
+		{"-i"},
 		{"set-keychain-settings", kcPath},
-		{"list-keychains", "-d", "user", "-s", kcPath},
-		{"default-keychain", "-d", "user", "-s", kcPath},
 	}
 	for _, args := range commands {
 		cmd := exec.CommandContext(kcCtx, "/usr/bin/security", args...)
 		cmd.Env = env
-		if out, err := cmd.CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "sandbox security %s: %v (%s)\n", args[0], err, strings.TrimSpace(string(out)))
+		if args[0] == "-i" {
+			cmd.Stdin = strings.NewReader(fmt.Sprintf("create-keychain -p %q %q\n", rand.Text(), kcPath))
+		}
+		if _, err := cmd.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "sandbox security %s: %v\n", args[0], err)
 			return
 		}
+	}
+}
+
+func preferDeveloperTools(env []string) {
+	for i, entry := range env {
+		path, ok := strings.CutPrefix(entry, "PATH=")
+		if !ok {
+			continue
+		}
+		const tools = "/Library/Developer/CommandLineTools/usr/bin:/Applications/Xcode.app/Contents/Developer/usr/bin"
+		expanded := strings.Replace(":"+path+":", ":/usr/bin:", ":"+tools+":/usr/bin:", 1)
+		env[i] = "PATH=" + expanded[1:len(expanded)-1]
+		return
 	}
 }
 
@@ -300,4 +321,13 @@ func escapeSBPLString(raw string) (string, bool) {
 	escaped := strings.ReplaceAll(raw, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
 	return escaped, true
+}
+
+func writeTunnelSocketRule(b *strings.Builder, spec ExecSpec) {
+	if spec.AllowDirect && spec.TunnelSocket != "" {
+		dir, err := filepath.EvalSymlinks(filepath.Dir(spec.TunnelSocket))
+		if err == nil {
+			writeLiteralRule(b, "file-read* file-write*", filepath.Join(dir, filepath.Base(spec.TunnelSocket)))
+		}
+	}
 }

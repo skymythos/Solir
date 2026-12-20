@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"compress/gzip"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,7 @@ func TestToolRelaySecretInjectionHeaderStrippingAndResponseScrubbing(t *testing.
 	}))
 	defer upstream.Close()
 
-	relay, err := StartToolRelay(RelayConfig{
+	relay := NewToolRelay(RelayConfig{
 		ResolveSecret: func(keyRef string) (string, bool) {
 			if keyRef == "openai_prod" {
 				return realSecret, true
@@ -56,9 +57,6 @@ func TestToolRelaySecretInjectionHeaderStrippingAndResponseScrubbing(t *testing.
 			return bytes.ReplaceAll(in, []byte(extraSecret), []byte("[SCRUBBED]"))
 		},
 	})
-	if err != nil {
-		t.Fatalf("StartToolRelay: %v", err)
-	}
 	defer func() { _ = relay.Close() }()
 
 	lease, err := relay.IssueGrant(RelayGrantSpec{
@@ -94,7 +92,7 @@ func TestToolRelaySecretInjectionHeaderStrippingAndResponseScrubbing(t *testing.
 	req.Header.Set("X-Solir-Relay-Extra", "must-be-stripped")
 
 	resp, err := client.Do(req)
-	if err != nil {
+	if err != nil || resp == nil {
 		t.Fatalf("relay request: %v", err)
 	}
 	respBody, err := io.ReadAll(resp.Body)
@@ -131,14 +129,11 @@ func TestToolRelayAuthExpiryRevocationAndMethodEnforcement(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	relay, err := StartToolRelay(RelayConfig{
+	relay := NewToolRelay(RelayConfig{
 		ResolveSecret: func(string) (string, bool) {
 			return "secret-val", true
 		},
 	})
-	if err != nil {
-		t.Fatalf("StartToolRelay: %v", err)
-	}
 	defer func() { _ = relay.Close() }()
 
 	baseNow := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
@@ -188,13 +183,12 @@ func TestToolRelayAuthExpiryRevocationAndMethodEnforcement(t *testing.T) {
 		if leaseSecret != "" {
 			req.Header.Set(RelayLeaseHeader, leaseSecret)
 		}
-		resp, doErr := client.Do(req)
+		status, _, doErr := httpbody.Do(client, req, 1<<20)
 		if doErr != nil {
 			t.Fatalf("client.Do: %v", doErr)
 		}
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-		return resp.StatusCode
+
+		return status
 	}
 
 	if status := doCall(http.MethodGet, "", ""); status != http.StatusUnauthorized {
@@ -260,13 +254,10 @@ func TestToolRelayBodySizeLimitAndGzipExpansionGuard(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	relay, err := StartToolRelay(RelayConfig{
+	relay := NewToolRelay(RelayConfig{
 		MaxRequestBodyBytes:  64,
 		MaxResponseBodyBytes: 1024,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer func() { _ = relay.Close() }()
 
 	lease, err := relay.IssueGrant(RelayGrantSpec{
@@ -288,14 +279,13 @@ func TestToolRelayBodySizeLimitAndGzipExpansionGuard(t *testing.T) {
 	}
 	reqOversized.Header.Set(RelayGrantHeader, lease.GrantID)
 	reqOversized.Header.Set(RelayLeaseHeader, lease.LeaseSecret)
-	resp, err := client.Do(reqOversized)
+	status, _, err := httpbody.Do(client, reqOversized, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("expected 413 for oversized body, got %d", resp.StatusCode)
+
+	if status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized body, got %d", status)
 	}
 
 	pr, pw := io.Pipe()
@@ -310,14 +300,13 @@ func TestToolRelayBodySizeLimitAndGzipExpansionGuard(t *testing.T) {
 	reqChunked.ContentLength = -1
 	reqChunked.Header.Set(RelayGrantHeader, lease.GrantID)
 	reqChunked.Header.Set(RelayLeaseHeader, lease.LeaseSecret)
-	respChunked, err := client.Do(reqChunked)
+	chunkedStatus, _, err := httpbody.Do(client, reqChunked, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = io.Copy(io.Discard, respChunked.Body)
-	_ = respChunked.Body.Close()
-	if respChunked.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("expected 413 for oversized chunked body, got %d", respChunked.StatusCode)
+
+	if chunkedStatus != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized chunked body, got %d", chunkedStatus)
 	}
 
 	for _, path := range []string{"/big-resp", "/gzip-bomb"} {
@@ -327,23 +316,19 @@ func TestToolRelayBodySizeLimitAndGzipExpansionGuard(t *testing.T) {
 		}
 		req.Header.Set(RelayGrantHeader, lease.GrantID)
 		req.Header.Set(RelayLeaseHeader, lease.LeaseSecret)
-		rResp, doErr := client.Do(req)
+		status, _, doErr := httpbody.Do(client, req, 1<<20)
 		if doErr != nil {
 			t.Fatalf("%s request failed: %v", path, doErr)
 		}
-		_, _ = io.Copy(io.Discard, rResp.Body)
-		_ = rResp.Body.Close()
-		if rResp.StatusCode != http.StatusBadGateway {
-			t.Fatalf("expected 502 for %s, got %d", path, rResp.StatusCode)
+
+		if status != http.StatusBadGateway {
+			t.Fatalf("expected 502 for %s, got %d", path, status)
 		}
 	}
 }
 
 func TestToolRelayRejectsSSRFTargetsWhenLoopbackDisabled(t *testing.T) {
-	relay, err := StartToolRelay(RelayConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	relay := NewToolRelay(RelayConfig{})
 	defer func() { _ = relay.Close() }()
 
 	blocked := []string{
@@ -385,12 +370,9 @@ func TestToolRelayConcurrencyCapReturns429(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	relay, err := StartToolRelay(RelayConfig{
+	relay := NewToolRelay(RelayConfig{
 		MaxConcurrentConns: 1,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer func() { _ = relay.Close() }()
 
 	lease, err := relay.IssueGrant(RelayGrantSpec{
@@ -415,14 +397,13 @@ func TestToolRelayConcurrencyCapReturns429(t *testing.T) {
 		}
 		req.Header.Set(RelayGrantHeader, lease.GrantID)
 		req.Header.Set(RelayLeaseHeader, lease.LeaseSecret)
-		resp, doErr := client.Do(req)
+		status, _, doErr := httpbody.Do(client, req, 1<<20)
 		if doErr != nil {
 			firstStatusCh <- 0
 			return
 		}
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-		firstStatusCh <- resp.StatusCode
+
+		firstStatusCh <- status
 	}()
 
 	select {
@@ -439,21 +420,52 @@ func TestToolRelayConcurrencyCapReturns429(t *testing.T) {
 	}
 	reqSecond.Header.Set(RelayGrantHeader, lease.GrantID)
 	reqSecond.Header.Set(RelayLeaseHeader, lease.LeaseSecret)
-	respSecond, err := client.Do(reqSecond)
+	secondStatus, _, err := httpbody.Do(client, reqSecond, 1<<20)
 	if err != nil {
 		close(release)
 		t.Fatal(err)
 	}
-	_, _ = io.Copy(io.Discard, respSecond.Body)
-	_ = respSecond.Body.Close()
 
 	close(release)
 	firstStatus := <-firstStatusCh
 
-	if respSecond.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("expected 429 when concurrency cap exceeded, got %d", respSecond.StatusCode)
+	if secondStatus != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 when concurrency cap exceeded, got %d", secondStatus)
 	}
 	if firstStatus != http.StatusOK {
 		t.Fatalf("expected first request to succeed with 200, got %d", firstStatus)
+	}
+}
+
+func TestToolRelayListensOnlyForValidGrants(t *testing.T) {
+	relay := NewToolRelay(RelayConfig{})
+	t.Cleanup(func() {
+		if err := relay.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if relay.Endpoint() != "" {
+		t.Fatal("idle relay opened a listener")
+	}
+	if _, err := relay.IssueGrant(RelayGrantSpec{}); err == nil || relay.Endpoint() != "" {
+		t.Fatal("invalid grant activated the relay")
+	}
+	spec := RelayGrantSpec{SessionID: "s1", TargetBaseURL: "https://example.com", AllowedMethods: []string{"GET"}}
+	first, err := relay.IssueGrant(spec)
+	if err != nil || first.RelayURL == "" {
+		t.Fatalf("first grant: %v", err)
+	}
+	second, err := relay.IssueGrant(spec)
+	if err != nil || second.RelayURL != first.RelayURL {
+		t.Fatalf("failed to reuse listener: %v", err)
+	}
+	if err = relay.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if relay.Endpoint() != "" || relay.HasSessionGrants("s1") {
+		t.Fatal("closed relay retained a live endpoint or grants")
+	}
+	if _, err = relay.IssueGrant(spec); err == nil {
+		t.Fatal("closed relay issued another grant")
 	}
 }

@@ -2,8 +2,8 @@ package clef
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -21,6 +21,7 @@ func (g *Gateway) registerSandboxAndToolHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SANDBOX_REVOKE_PATH] = g.opSandboxRevokePath
 	g.handlers[clefpb.ClefOp_CLEF_OP_SANDBOX_ALLOW_DOMAIN] = g.opSandboxAllowDomain
 	g.handlers[clefpb.ClefOp_CLEF_OP_SANDBOX_REMOVE_DOMAIN] = g.opSandboxRemoveDomain
+	g.handlers[clefpb.ClefOp_CLEF_OP_SANDBOX_CHECK_AUTH] = g.opSandboxCheckAuth
 	g.handlers[clefpb.ClefOp_CLEF_OP_SANDBOX_IMPORT_AUTH] = g.opSandboxImportAuth
 	g.handlers[clefpb.ClefOp_CLEF_OP_SANDBOX_SET_COMPUTER_USE] = g.opSandboxSetComputerUse
 
@@ -76,9 +77,6 @@ func (g *Gateway) opSandboxSetComputerUse(_ context.Context, _ *peerConn, req *c
 	snap, err := g.cfg.Policy.SetComputerUse(in.GetEnabled())
 	if err != nil {
 		return nil, err
-	}
-	if g.cfg.ComputerUse != nil {
-		g.cfg.ComputerUse.SetEnabled(in.GetEnabled())
 	}
 	out := sandboxPolicyToPB(snap, g.cfg.UserHome)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
@@ -150,6 +148,34 @@ func (g *Gateway) opSandboxRemoveDomain(_ context.Context, _ *peerConn, req *cle
 	return out, nil
 }
 
+func (g *Gateway) opSandboxCheckAuth(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.CheckAuthRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	if in.GetToolId() != "agy" || g.cfg.Policy == nil || g.cfg.Driver == nil {
+		return nil, fmt.Errorf("unsupported runtime login check")
+	}
+	sid := in.GetSessionId()
+	if sid != "" && g.sessionSnapshot(sid) == nil {
+		return nil, fmt.Errorf("session not found")
+	}
+	profile := g.resolveSessionSandboxProfileID(sid, g.cfg.Policy.Snapshot())
+	err := g.probeAntigravity(ctx, fallbackStr(sid, "login-check"), profile)
+	if err != nil && err.Error() != agySignedOut && err.Error() != agyDisconnected {
+		return nil, err
+	}
+	result := &clefpb.CheckAuthResponse{ProfileId: profile, Ready: err == nil}
+	if err != nil {
+		layout, layoutErr := g.cfg.Policy.Layout()
+		if layoutErr != nil {
+			return nil, layoutErr
+		}
+		result.LoginHome = layout.ForTool("agy").ProfileHome(profile)
+	}
+	return result, nil
+}
+
 func (g *Gateway) opSandboxImportAuth(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ImportAuthRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
@@ -160,18 +186,19 @@ func (g *Gateway) opSandboxImportAuth(_ context.Context, _ *peerConn, req *clefp
 		return nil, err
 	}
 	profileID := fallbackStr(in.GetProfileId(), "default")
+	if _, ok := g.cfg.Policy.ProfileByID(profileID); !ok {
+		return nil, errors.New("unknown sandbox profile")
+	}
 	copied, err := layout.ImportHostAuth(g.cfg.UserHome, profileID, in.GetToolId())
 	if err != nil {
 		return nil, err
 	}
 	if len(copied) > 0 {
-		if strings.EqualFold(in.GetToolId(), "agy") {
-			invalidateAgyAuthMarker(layout.ProfileHome(profileID))
-		}
-		if g.cfg.Tools != nil {
-			out := enrichedToolListToPB(g.cfg.Tools.List())
-			g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
-		}
+		g.publishSandboxSettingsUpdate()
+	}
+	if len(copied) > 0 && g.cfg.Tools != nil {
+		out := enrichedToolListToPB(g.cfg.Tools.List())
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_TOOLS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED, "", out)
 	}
 	return &clefpb.ImportAuthResponse{
 		Imported:    len(copied) > 0,

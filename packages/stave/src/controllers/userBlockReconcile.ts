@@ -5,59 +5,23 @@ import {
   type StaveState,
 } from "../state/store";
 
-export const OPTIMISTIC_USER_BLOCK_PREFIX = "blk-user-";
-
 export function optimisticUserBlockId(idempotencyKey: string): string {
-  return `${OPTIMISTIC_USER_BLOCK_PREFIX}${idempotencyKey}`;
+  return `blk-user-${idempotencyKey}`;
 }
 
-function isFallbackOptimisticMatch(
-  id: string,
-  candidate: StreamBlock | undefined,
-  incoming: StreamBlock
-): boolean {
-  if (!id.startsWith(OPTIMISTIC_USER_BLOCK_PREFIX)) return false;
-  if (!candidate || candidate.role !== "user") return false;
-  if (candidate.meta?.turnId) return false;
-  if (candidate.meta?.idempotencyKey && incoming.meta?.idempotencyKey) return false;
-  return candidate.content === incoming.content;
+export function reconcileUserBlock(
+  blocks: Readonly<Record<string, StreamBlock>>,
+  block: StreamBlock
+): { block: StreamBlock; optimisticId?: string } {
+  const key = block.meta?.idempotencyKey;
+  if (block.role !== "user" || !key) return { block };
+  const optimisticId = optimisticUserBlockId(key);
+  const pending = blocks[optimisticId];
+  if (block.id === optimisticId || pending?.sessionId !== block.sessionId) return { block };
+  return { optimisticId, block };
 }
 
-export function findOptimisticUserBlockMatch(
-  existingIds: readonly string[],
-  blocksById: Readonly<Record<string, StreamBlock>>,
-  incoming: StreamBlock
-): string | undefined {
-  if (incoming.role !== "user") return undefined;
-  if (existingIds.includes(incoming.id)) return undefined;
-  const key = incoming.meta?.idempotencyKey;
-  if (key) {
-    const exactId = optimisticUserBlockId(key);
-    if (existingIds.includes(exactId)) return exactId;
-  }
-  return existingIds.find((id) => isFallbackOptimisticMatch(id, blocksById[id], incoming));
-}
-
-export function mergeReconciledUserBlock(
-  optimistic: StreamBlock | undefined,
-  authoritative: StreamBlock
-): StreamBlock {
-  if (!optimistic) return authoritative;
-  const optAttachments = optimistic.meta?.attachments;
-  const hasServerAttachments = Boolean(authoritative.meta?.attachments?.length);
-  if (!optAttachments || optAttachments.length === 0 || hasServerAttachments) {
-    return authoritative;
-  }
-  return {
-    ...authoritative,
-    meta: {
-      ...authoritative.meta,
-      attachments: optAttachments,
-    },
-  };
-}
-
-export function replaceBlockIdInList(
+function replaceBlockIdInList(
   ids: readonly string[],
   oldId: string,
   newId: string
@@ -90,39 +54,20 @@ export function commitCompletedBlock(
       ),
     };
   }
-  const completedBlock = mergeReconciledUserBlock(state.blocksById[optimisticId], baseBlock);
   const nextBlocksById: Record<string, StreamBlock> = { ...state.blocksById };
   delete nextBlocksById[optimisticId];
-  nextBlocksById[completedBlock.id] = completedBlock;
+  nextBlocksById[baseBlock.id] = baseBlock;
   return {
     blocksById: nextBlocksById,
     blockIdsBySession: {
       ...state.blockIdsBySession,
-      [completedBlock.sessionId]: replaceBlockIdInList(existing, optimisticId, completedBlock.id),
+      [baseBlock.sessionId]: replaceBlockIdInList(existing, optimisticId, baseBlock.id),
     },
     blockDescriptorsBySession: replaceSessionBlockDescriptor(
       state.blockDescriptorsBySession,
-      completedBlock.sessionId,
+      baseBlock.sessionId,
       optimisticId,
-      completedBlock
+      baseBlock
     ),
   };
-}
-
-export function collectReconciledOptimisticIds(
-  existingIds: readonly string[],
-  blocksById: Readonly<Record<string, StreamBlock>>,
-  incoming: readonly StreamBlock[]
-): ReadonlyMap<string, StreamBlock> {
-  const matched = new Map<string, StreamBlock>();
-  const claimed = new Set<string>();
-  for (const block of incoming) {
-    if (block.role !== "user") continue;
-    const remainingIds = existingIds.filter((id) => !claimed.has(id));
-    const matchId = findOptimisticUserBlockMatch(remainingIds, blocksById, block);
-    if (!matchId) continue;
-    claimed.add(matchId);
-    matched.set(matchId, block);
-  }
-  return matched;
 }

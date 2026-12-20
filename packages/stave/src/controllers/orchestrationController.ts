@@ -16,6 +16,7 @@ import {
 import { mapSession, mapSessionSearchHit } from "../clef/mappers";
 import { mapQueuedMessage, toPbQueueMutationKind } from "../clef/orchestrationMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import { clearSentDraft, formatPromptWithQuote } from "./sendDraft";
 import type { ChatHandlers } from "./chatController";
 import { createOrchestrationDagHandlers } from "./orchestrationDagHelpers";
 import { createOrchestrationGovernanceHandlers } from "./orchestrationGovernanceHelpers";
@@ -49,15 +50,11 @@ export type OrchestrationHandlers = Pick<
   | "attention.ackSession"
 >;
 
-function replaceOrPrependSession(
-  sessions: readonly SessionSummary[],
-  updated: SessionSummary
-): readonly SessionSummary[] {
-  const exists = sessions.some((s) => s.id === updated.id);
-  if (!exists) return [updated, ...sessions];
-  return sessions.map((s) => {
-    if (s.id === updated.id) return updated;
-    return s;
+function updateSession(ctx: ControllerContext, updated: SessionSummary) {
+  ctx.store.setState(({ sessions }) => {
+    const index = sessions.findIndex((s) => s.id === updated.id);
+    if (index < 0) return { sessions: [updated, ...sessions] };
+    return { sessions: sessions.with(index, updated) };
   });
 }
 
@@ -65,18 +62,22 @@ async function handleSessionSteer(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.steer">
 ): Promise<void> {
+  const sent = ctx.store.getState();
+  const fromComposer = intent.fromComposer && intent.sessionId === sent.activeSessionId;
+  let prompt: string = intent.prompt;
+  if (fromComposer) prompt = formatPromptWithQuote(prompt, sent.composerQuote);
   await runWithErrorToast(ctx, "Failed to steer session", async () => {
     const res = await ctx.clef.call({
       op: ClefOp.SESSION_STEER,
       reqSchema: SessionSteerRequestSchema,
       reqInit: {
         sessionId: intent.sessionId,
-        prompt: intent.prompt,
-        idempotencyKey: intent.idempotencyKey ?? "",
+        prompt,
       },
       resSchema: SessionSteerResponseSchema,
       idempotencyKey: intent.idempotencyKey,
     });
+    if (fromComposer && (res.delivered || res.queuedInstead)) clearSentDraft(ctx.store, sent);
     if (res.delivered) {
       ctx.showToast("Steer sent to running turn");
       return;
@@ -91,6 +92,17 @@ async function handleSessionQueueUpsert(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.queueUpsert">
 ): Promise<void> {
+  const sent = ctx.store.getState();
+  const fromComposer =
+    intent.fromComposer &&
+    intent.mutation === "enqueue" &&
+    intent.sessionId === sent.activeSessionId;
+  let prompt: string = intent.prompt ?? "";
+  let attachments: string[] = [];
+  if (fromComposer) {
+    prompt = formatPromptWithQuote(prompt, sent.composerQuote);
+    attachments = [...sent.composerAttachments];
+  }
   await runWithErrorToast(ctx, "Failed to update session queue", async () => {
     const res = await ctx.clef.call({
       op: ClefOp.SESSION_QUEUE_UPSERT,
@@ -99,14 +111,15 @@ async function handleSessionQueueUpsert(
         sessionId: intent.sessionId,
         mutation: toPbQueueMutationKind(intent.mutation),
         itemId: intent.itemId ?? "",
-        prompt: intent.prompt ?? "",
+        prompt,
         model: intent.model ?? "",
         effort: intent.effort ?? "",
-        attachments: [],
+        attachments,
         orderedIds: [...(intent.orderedIds ?? [])],
       },
       resSchema: SessionQueueListResponseSchema,
     });
+    if (fromComposer) clearSentDraft(ctx.store, sent);
     const sessionId = res.sessionId || intent.sessionId;
     ctx.store.setState((s) => ({
       queuedBySession: {
@@ -151,9 +164,7 @@ async function handleSessionSetPinned(
         resSchema: SessionSchema,
       })
     );
-    ctx.store.setState((s) => ({
-      sessions: replaceOrPrependSession(s.sessions, updated),
-    }));
+    updateSession(ctx, updated);
     if (updated.pinned) {
       ctx.showToast("Session pinned");
       return;
@@ -175,9 +186,7 @@ async function handleSessionTakeoverLocal(
         resSchema: SessionSchema,
       })
     );
-    ctx.store.setState((s) => ({
-      sessions: replaceOrPrependSession(s.sessions, updated),
-    }));
+    updateSession(ctx, updated);
     ctx.showToast("Session handed back to local client");
   });
 }
@@ -193,7 +202,6 @@ async function handleSessionForkAtTurn(
         reqSchema: ForkSessionRequestSchema,
         reqInit: {
           sessionId: intent.sessionId,
-          newWorktree: intent.worktreeMode === "new_worktree",
           upToSeq: BigInt(intent.upToSeq),
           worktreeMode: intent.worktreeMode,
         },

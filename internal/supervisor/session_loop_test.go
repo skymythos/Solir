@@ -147,3 +147,39 @@ func TestSessionLoopStopCancelsInFlightTaskContext(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionStopFencesPendingTurnsUntilCurrentTurnExits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		loop := NewSessionLoop()
+		defer loop.Close()
+		canceled := make(chan struct{})
+		release := make(chan struct{})
+		first, err := loop.Enqueue(t.Context(), "active", func(ctx context.Context) error {
+			<-ctx.Done()
+			close(canceled)
+			<-release
+			return ctx.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		var calls atomic.Int32
+		second, err := loop.Enqueue(t.Context(), "active", func(context.Context) error { calls.Add(1); return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		stopped := make(chan struct{})
+		go func() { loop.StopSession("active"); close(stopped) }()
+		<-canceled
+		_, err = loop.Enqueue(t.Context(), "active", func(context.Context) error { calls.Add(1); return nil })
+		close(release)
+		<-stopped
+		if !errors.Is(err, ErrSessionClosed) || !errors.Is(<-first, context.Canceled) || !errors.Is(<-second, ErrSessionClosed) || calls.Load() != 0 {
+			t.Fatal("a turn started while stopping the session")
+		}
+		if err := loop.Submit(t.Context(), "active", func(context.Context) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

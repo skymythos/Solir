@@ -18,7 +18,7 @@ export type StreamBlockKind =
 export type StreamBlockRole = "user" | "assistant" | "system";
 export type ApprovalStatus = "pending" | "approved" | "rejected";
 export type PermissionModeName = "strict" | "standard" | "auto";
-export type RiskLevelName = "low" | "medium" | "high" | "critical";
+export type RiskLevelName = "high" | "critical";
 export type PtyProfileName = "sandboxed" | "host_shell";
 export type ConversationDetailMode = "STEPS_COMMANDS" | "STEPS_PROSE";
 export type CollaborationModeName = "default" | "plan";
@@ -122,6 +122,13 @@ export interface EventEnvelope {
 }
 
 export interface SessionSummary {
+  readonly verifiedChange?: {
+    readonly branch: string;
+    readonly commit: string;
+    readonly targetBranch: string;
+    readonly files: readonly string[];
+    readonly check: string;
+  };
   readonly id: string;
   readonly title: string;
   readonly projectId?: string;
@@ -170,21 +177,6 @@ export interface WorkspaceProject {
   readonly sshHostId?: string;
   readonly remoteWorkspaceId?: string;
   readonly boundDirectoryIds?: readonly string[];
-}
-
-export type WorkspaceLayoutMode = "chat" | "split" | "full";
-
-export interface WorkspaceTabDescriptor {
-  readonly id: string;
-  readonly kind: string;
-  readonly title: string;
-  readonly targetId?: string;
-  readonly projectId?: string;
-  readonly sessionId?: string;
-  readonly pinned?: boolean;
-  readonly order: number;
-  readonly isPreview?: boolean;
-  readonly openerTabId?: string;
 }
 
 export interface WorktreeSummary {

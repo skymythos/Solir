@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/supervisor"
@@ -104,38 +103,6 @@ var sentinelRules = []sentinelRule{
 		},
 	},
 	{
-		target: projects.ErrCoordinatorUnavailable,
-		spec: errorSpec{
-			code:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
-			reason:  "COORDINATOR_UNAVAILABLE",
-			i18nKey: "err.unavailable",
-		},
-	},
-	{
-		target: projects.ErrPiUnavailable,
-		spec: errorSpec{
-			code:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
-			reason:  "PI_UNAVAILABLE",
-			i18nKey: "err.unavailable",
-		},
-	},
-	{
-		target: projects.ErrPiModelUnconfigured,
-		spec: errorSpec{
-			code:    clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION,
-			reason:  "PI_MODEL_UNCONFIGURED",
-			i18nKey: "err.failed_precondition",
-		},
-	},
-	{
-		target: localbrowser.ErrAgentControlDisabled,
-		spec: errorSpec{
-			code:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
-			reason:  "AGENT_CONTROL_DISABLED",
-			i18nKey: "err.unavailable",
-		},
-	},
-	{
 		target: supervisor.ErrSessionClosed,
 		spec: errorSpec{
 			code:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
@@ -218,6 +185,15 @@ var sentinelRules = []sentinelRule{
 }
 
 var messageRules = []messageRule{
+	{substrings: []string{"review the baseline again", "review the workspace baseline"}, spec: errorSpec{code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, reason: "WORKSPACE_CHANGED", i18nKey: "err.workspace_changed"}},
+	{substrings: []string{"worktree unavailable for session", "isolated workspace path has changed", "missing workspace baseline", "workspace baseline belongs to another thread", "workspace overlaps the project root"}, spec: errorSpec{code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, reason: "WORKTREE_UNAVAILABLE", i18nKey: "err.worktree_unavailable"}},
+	{substrings: []string{"project requires a local git repository", "check out a local branch with a first commit"}, spec: errorSpec{code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, reason: "GIT_REQUIRED", i18nKey: "err.git_required"}},
+	{substrings: []string{"resolve conflicts before creating an isolated workspace"}, spec: errorSpec{code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, reason: "GIT_CONFLICT", i18nKey: "err.git_conflict"}},
+	{substrings: []string{"profile keychain locked", "profile keychain unavailable", "invalid profile keychain"}, spec: errorSpec{code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, reason: "PROFILE_KEYCHAIN", i18nKey: "err.profile_keychain"}},
+	{substrings: []string{"antigravity is signed out in this profile"}, spec: errorSpec{code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, reason: "AGY_LOGIN", i18nKey: "err.agy_login"}},
+	{substrings: []string{"cannot check antigravity login", "cannot verify antigravity login"}, spec: errorSpec{code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, reason: "AGY_PROBE", i18nKey: "err.agy_probe"}},
+	{substrings: []string{"stop the current execution before sending", "another turn is being prepared"}, spec: errorSpec{code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, reason: "TURN_BUSY", i18nKey: "err.turn_busy"}},
+
 	{
 		substrings: []string{
 			"protected path",

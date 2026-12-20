@@ -73,10 +73,11 @@ type SubagentEvent struct {
 }
 
 type ApprovalPrompt struct {
-	RequestID   string
-	Kind        string
-	Target      string
-	ImpactScope string
+	CoordinatorDispatch bool
+	RequestID           string
+	Kind                string
+	Target              string
+	ImpactScope         string
 }
 
 type UserInputOption struct {
@@ -133,22 +134,6 @@ type CanonicalEvent struct {
 	ErrMsg           string
 }
 
-type AdapterCapabilities struct {
-	Streaming           bool
-	Thinking            bool
-	ToolStreaming       bool
-	InlineDiffs         bool
-	InteractiveApproval bool
-	UserInput           bool
-	PlanMode            bool
-	NativeThreadResume  bool
-	MidTurnSteer        bool
-	Interrupt           bool
-	NativeCompact       bool
-	NativeMCP           bool
-	MultimodalInput     bool
-}
-
 type TurnRequest struct {
 	SessionID          string
 	RunID              string
@@ -164,6 +149,7 @@ type TurnRequest struct {
 	WorkerIsolationKey string
 	ExtraArgs          []string
 	Attachments        []string
+	Images             []PromptImage
 	MCPServers         []isolation.MCPServerSpec
 	ApprovalPolicy     string
 	SandboxMode        string
@@ -189,9 +175,7 @@ type TurnResult struct {
 type EventSink func(CanonicalEvent)
 
 type StructuredAdapter interface {
-	Name() string
 	SupportsTool(toolID string) bool
-	Capabilities(toolID string) AdapterCapabilities
 	RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error)
 	Steer(sessionID, prompt string) error
 	Interrupt(sessionID string) error
@@ -370,6 +354,7 @@ type parsedTurnRequest struct {
 	workerIsolationKey string
 	extraArgs          []string
 	attachments        []string
+	images             []PromptImage
 	mcpServers         []isolation.MCPServerSpec
 	approvalPolicy     string
 	sandboxMode        string
@@ -420,6 +405,7 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
 		extraArgs:          append([]string(nil), req.ExtraArgs...),
 		attachments:        append([]string(nil), req.Attachments...),
+		images:             req.Images,
 		mcpServers:         cloneMCPServers(req.MCPServers),
 		approvalPolicy:     strings.TrimSpace(req.ApprovalPolicy),
 		sandboxMode:        strings.TrimSpace(req.SandboxMode),
@@ -681,7 +667,6 @@ type boundedQueue[T any] struct {
 	mu       sync.Mutex
 	items    []queuedEntry[T]
 	capacity int
-	dropped  int64
 	closed   bool
 	closeErr error
 	notify   chan struct{}
@@ -709,7 +694,6 @@ func (q *boundedQueue[T]) push(val T, terminal bool) bool {
 	dropped := false
 	if len(q.items) >= q.capacity {
 		q.evictOneLocked()
-		q.dropped++
 		dropped = true
 	}
 	q.items = append(q.items, queuedEntry[T]{val: val, terminal: terminal})
@@ -774,10 +758,4 @@ func (q *boundedQueue[T]) closeWithErr(err error) {
 	q.closeRun.Do(func() {
 		close(q.closedCh)
 	})
-}
-
-func (q *boundedQueue[T]) droppedCount() int64 {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.dropped
 }

@@ -1,0 +1,208 @@
+import type { ApprovalPrompt } from "@solir/native-spec";
+import {
+  ApprovalKind,
+  FRAME_KIND,
+  ApprovalRecordSchema,
+  ApprovalRequestSchema,
+  ClefOp,
+  fromBinary,
+  PbApprovalStatus,
+  RiskLevel,
+  RpcRequestSchema,
+  SyncDeltaOp,
+  SyncDeltaSchema,
+  type ApprovalRequest,
+} from "@solir/protocol";
+import en from "../../../../packages/i18n/locales/en-US/native.json";
+import zh from "../../../../packages/i18n/locales/zh-CN/native.json";
+
+type Scope = "deny" | "once" | "project";
+type Card = ApprovalPrompt & { domain: boolean; turn: boolean; decide: (choice: Scope) => void };
+type Entry = {
+  request: ApprovalRequest;
+  timer: ReturnType<typeof setTimeout>;
+  card?: Card;
+  cancel?: () => void;
+};
+type Tauri = { invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown> };
+const HEADER_BYTES = 5;
+
+function matches(prompt: ApprovalPrompt, request: ApprovalRequest): boolean {
+  return (
+    prompt.nonce === request.nonce &&
+    prompt.challengeHash === request.challengeHash &&
+    prompt.targetResource === request.targetResource &&
+    prompt.impactScope === request.impactScope &&
+    (prompt.riskLevel === "critical") === (request.riskLevel === RiskLevel.CRITICAL) &&
+    prompt.expiresAtUnix === Number(request.expiresAtUnix) &&
+    prompt.expiresAtUnix > Date.now() / 1000 &&
+    prompt.allowRememberForProject === request.allowRememberForProject
+  );
+}
+
+const choiceStyle = `
+  :host {display:block; min-width:0; color:var(--foreground); font:inherit; overflow-wrap:anywhere}
+  section {max-height:19vh; overflow:auto; white-space:pre-wrap; font-size:13px; line-height:1.45; unicode-bidi:plaintext}
+  details {font-size:13px; line-height:1.5}
+  summary {cursor:pointer; font-weight:500; list-style-position:inside}
+  summary:focus-visible {outline:2px solid var(--ring); outline-offset:2px}
+  details section {margin-top:6px; padding-inline-start:12px; border-inline-start:1px solid var(--border)}
+  small {display:block; margin-top:2px; font:11.5px/1.45 ui-monospace,monospace; color:var(--muted-foreground)}
+  footer {display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; margin-top:6px; gap:4px}
+  button {font:inherit; font-weight:500; border:0; border-radius:7px; background:none; color:var(--muted-foreground); padding:5px 9px; cursor:pointer}
+  button:hover {background:var(--secondary); color:var(--foreground)}
+  button:last-child {background:var(--foreground); color:var(--background)}
+  button:last-child:hover {opacity:.85}
+  button:disabled {opacity:.5;cursor:default}
+  button:focus-visible {outline:2px solid var(--ring); outline-offset:2px}
+`;
+
+function renderChoice(prompt: Card, root: ShadowRoot) {
+  let copy = en;
+  if (document.documentElement.lang.startsWith("zh")) copy = zh;
+  const target = document.createElement("section");
+  target.textContent = prompt.targetResource;
+  const { domain, turn } = prompt;
+  if (domain) target.textContent = copy["approval.network"] + " · " + prompt.targetResource;
+  if (!domain && !turn && prompt.impactScope && prompt.impactScope !== prompt.targetResource) {
+    const scope = document.createElement("small");
+    scope.textContent = prompt.impactScope;
+    target.append(scope);
+  }
+  const style = document.createElement("style");
+  style.textContent = choiceStyle;
+  const actions = choiceButtons(prompt, root, copy, domain);
+  if (!turn) {
+    root.replaceChildren(style, target, actions);
+    return;
+  }
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = copy["approval.runTurn"];
+  details.append(summary, target);
+  root.replaceChildren(style, details, actions);
+}
+
+function choiceButtons(prompt: Card, root: ShadowRoot, copy: typeof en, domain: boolean) {
+  const actions = document.createElement("footer");
+  let sent = false;
+  const decide = (event: Event, choice: Scope) => {
+    if (!event.isTrusted || !root.host.isConnected || !root.contains(actions)) return;
+    if (Date.now() >= prompt.expiresAtUnix * 1000 || sent) return;
+    sent = true;
+    if (event.currentTarget instanceof HTMLButtonElement)
+      event.currentTarget.textContent = copy["approval.awaitingSignature"];
+    for (const button of actions.querySelectorAll("button")) button.disabled = true;
+    prompt.decide(choice);
+  };
+  const add = (choice: Scope, label: string, title = "") => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.title = title;
+    button.addEventListener("click", (event) => decide(event, choice));
+    actions.append(button);
+  };
+  add("deny", copy["approval.rejectButton"]);
+  if (prompt.allowRememberForProject && domain)
+    add("project", copy["approval.rememberHost"], copy["approval.hostHint"]);
+  if (prompt.allowRememberForProject && !domain)
+    add("project", copy["approval.remember"], copy["approval.rememberHint"]);
+  add("once", copy["approval.approveButton"]);
+  actions.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") decide(event, "deny");
+  });
+  return actions;
+}
+
+export function createTauriApproval(tauri: Tauri) {
+  const pending = new Map<string, Entry>();
+  const roots = new WeakMap<HTMLElement, { root: ShadowRoot; card: Card }>();
+  let observer: MutationObserver | undefined;
+
+  function mountCards() {
+    for (const host of document.querySelectorAll<HTMLElement>("[data-solir-approval]")) {
+      const prompt = pending.get(host.dataset.solirApproval ?? "")?.card;
+      const existing = roots.get(host);
+      if (!prompt) {
+        existing?.root.replaceChildren();
+        continue;
+      }
+      if (existing?.card === prompt) continue;
+      const root = existing?.root ?? host.attachShadow({ mode: "closed" });
+      roots.set(host, { root, card: prompt });
+      renderChoice(prompt, root);
+    }
+  }
+
+  function update() {
+    observer?.disconnect();
+    mountCards();
+    if (!pending.size) return;
+    observer ??= new MutationObserver(mountCards);
+    observer.observe(document, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-solir-approval"],
+    });
+  }
+
+  function close(id: string) {
+    const entry = pending.get(id);
+    if (!entry) return;
+    pending.delete(id);
+    clearTimeout(entry.timer);
+    entry.cancel?.();
+    if (entry.card) update();
+  }
+
+  function observe(frame: Uint8Array): void {
+    if (frame[0] === FRAME_KIND.RPC_REQ) {
+      const rpc = fromBinary(RpcRequestSchema, frame.subarray(HEADER_BYTES));
+      if (rpc.op === ClefOp.APPROVAL_REQUEST)
+        register(fromBinary(ApprovalRequestSchema, rpc.payload));
+      return;
+    }
+    if (!pending.size || frame[0] !== FRAME_KIND.SYNC_DELTA) return;
+    const delta = fromBinary(SyncDeltaSchema, frame.subarray(HEADER_BYTES));
+    if (delta.op !== SyncDeltaOp.APPROVAL_UPDATED) return;
+    const record = fromBinary(ApprovalRecordSchema, delta.payload);
+    if (record.status !== PbApprovalStatus.PENDING) close(record.approvalId);
+  }
+
+  function register(request: ApprovalRequest): void {
+    const id = request.approvalId;
+    const remaining = Number(request.expiresAtUnix) * 1000 - Date.now();
+    if (!id || !request.nonce || !request.challengeHash || remaining <= 0 || pending.has(id))
+      return;
+    const timer = setTimeout(() => close(id), remaining);
+    pending.set(id, { request, timer });
+  }
+
+  function authorize(value: unknown): Promise<unknown> {
+    if (!value || typeof value !== "object") return Promise.reject(new Error("Invalid approval"));
+    const prompt = value as ApprovalPrompt;
+    const id = prompt.approvalId;
+    const entry = pending.get(id);
+    if (!entry || entry.card || !matches(prompt, entry.request))
+      return Promise.reject(new Error("No matching pending approval"));
+    const { request } = entry;
+    return new Promise((resolve, reject) => {
+      entry.cancel = () => reject(new Error("Approval closed"));
+      entry.card = {
+        ...prompt,
+        domain: request.kind === ApprovalKind.DOMAIN_ACCESS,
+        turn: request.kind === ApprovalKind.RUN_ACTION && id === "ap-" + request.runId,
+        decide(scope) {
+          if (pending.get(id) !== entry) return;
+          entry.cancel = undefined;
+          close(id);
+          resolve(tauri.invoke("trust_authorize", { prompt, scope }));
+        },
+      };
+      update();
+    });
+  }
+  return { observe, authorize };
+}

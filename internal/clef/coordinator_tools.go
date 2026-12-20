@@ -14,7 +14,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -32,6 +32,7 @@ type threadCompletionSummary struct {
 	Effort            string   `json:"effort,omitempty"`
 	Branch            string   `json:"branch"`
 	Status            string   `json:"status"`
+	ChangedFiles      []string `json:"changed_files,omitempty"`
 	DiffSummary       string   `json:"diff_summary"`
 	ProducedArtifacts []string `json:"produced_artifacts,omitempty"`
 	MemoryUpdated     bool     `json:"memory_updated,omitempty"`
@@ -65,8 +66,8 @@ type parsedDispatchThread struct {
 	waveID               string
 }
 
-func coordinatorToolsList() []piruntime.ToolDef {
-	base := []piruntime.ToolDef{
+func dispatchTools() []mcp.ToolDef {
+	return []mcp.ToolDef{
 		{
 			Name:        "project_dispatch_thread",
 			Label:       "Dispatch Thread Session",
@@ -118,29 +119,18 @@ func coordinatorToolsList() []piruntime.ToolDef {
 				},
 			},
 		},
-		{
-			Name:        "project_merge_thread",
-			Label:       "Merge Thread Worktree",
-			Description: "Squash-merge a completed (status=done) worktree thread back into the project's base repository. Requires user approval unless permission mode is AUTO.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"thread_id"},
-				"properties": map[string]any{
-					"thread_id":        map[string]any{"type": "string", "description": "Target thread session ID"},
-					"commit_message":   map[string]any{"type": "string", "description": "Optional merge commit message"},
-					"cleanup_worktree": map[string]any{"type": "boolean", "description": "Archive thread and remove worktree after merge"},
-				},
-			},
-		},
 	}
-	base = append(base, projectSecurityToolsList()...)
+}
+
+func coordinatorToolsList() []mcp.ToolDef {
+	base := append(dispatchTools(), projectSecurityToolsList()...)
 	base = append(base, projectKnowledgeToolsList()...)
 	base = append(base, workspaceManagementToolsList()...)
 	return append(base, a2uiCoordinatorToolDef())
 }
 
-func projectSecurityToolsList() []piruntime.ToolDef {
-	return []piruntime.ToolDef{
+func projectSecurityToolsList() []mcp.ToolDef {
+	return []mcp.ToolDef{
 		{
 			Name:        "project_pty_list",
 			Label:       "List Sandboxed Project PTYs",
@@ -180,23 +170,41 @@ func projectSecurityToolsList() []piruntime.ToolDef {
 	}
 }
 
+func (g *Gateway) beginSessionRun(sessionID, runID string) func() {
+	g.runStateMu.Lock()
+	activity := g.sessionActivity[sessionID]
+	activity.lastOutput = ""
+	activity.runID = runID
+	activity.status = "running"
+	g.sessionActivity[sessionID] = activity
+	g.runStateMu.Unlock()
+	return func() {
+		g.runStateMu.Lock()
+		defer g.runStateMu.Unlock()
+		active := g.sessionActivity[sessionID]
+		if active.runID != runID {
+			return
+		}
+		active.runID = ""
+		g.sessionActivity[sessionID] = active
+	}
+}
+
 func (g *Gateway) setSessionRunStatus(sessionID, status string) {
 	if sessionID == "" {
 		return
 	}
 	g.runStateMu.Lock()
-	g.sessionRunStatus[sessionID] = status
-	g.runStateMu.Unlock()
+	defer g.runStateMu.Unlock()
+	activity := g.sessionActivity[sessionID]
+	activity.status = status
+	g.sessionActivity[sessionID] = activity
 }
 
 func (g *Gateway) sessionStatus(sessionID string) string {
 	g.runStateMu.RLock()
-	st := g.sessionRunStatus[sessionID]
-	g.runStateMu.RUnlock()
-	if st == "" {
-		return "done"
-	}
-	return st
+	defer g.runStateMu.RUnlock()
+	return fallbackStr(g.sessionActivity[sessionID].status, "done")
 }
 
 func (g *Gateway) setSessionLastOutput(sessionID, output string) {
@@ -204,40 +212,16 @@ func (g *Gateway) setSessionLastOutput(sessionID, output string) {
 		return
 	}
 	g.runStateMu.Lock()
-	g.sessionLastOutput[sessionID] = truncateOutputTail(output, maxCoordinatorOutputTail)
-	g.runStateMu.Unlock()
+	defer g.runStateMu.Unlock()
+	activity := g.sessionActivity[sessionID]
+	activity.lastOutput = truncateOutputTail(output, maxCoordinatorOutputTail)
+	g.sessionActivity[sessionID] = activity
 }
 
 func (g *Gateway) lastSessionOutput(sessionID string) string {
 	g.runStateMu.RLock()
-	out := g.sessionLastOutput[sessionID]
-	g.runStateMu.RUnlock()
-	return out
-}
-
-func (g *Gateway) setSessionRunPreference(sessionID, toolID, model, effort string) {
-	sid := strings.TrimSpace(sessionID)
-	if sid == "" {
-		return
-	}
-	g.runStateMu.Lock()
-	g.sessionRunPrefs[sid] = sessionRunPreference{
-		ToolID: strings.TrimSpace(toolID),
-		Model:  strings.TrimSpace(model),
-		Effort: strings.TrimSpace(effort),
-	}
-	g.runStateMu.Unlock()
-}
-
-func (g *Gateway) sessionRunPreference(sessionID string) sessionRunPreference {
-	sid := strings.TrimSpace(sessionID)
-	if sid == "" {
-		return sessionRunPreference{}
-	}
-	g.runStateMu.RLock()
-	pref := g.sessionRunPrefs[sid]
-	g.runStateMu.RUnlock()
-	return pref
+	defer g.runStateMu.RUnlock()
+	return g.sessionActivity[sessionID].lastOutput
 }
 
 func truncateOutputTail(raw string, maxLen int) string {
@@ -271,6 +255,14 @@ func (g *Gateway) requireProjectThread(projectID, threadID string) (*clefpb.Sess
 	return sess, nil
 }
 
+func (g *Gateway) allowDispatchTool(sid, tool string) bool {
+	mode, _ := g.turnModes.Load(sid)
+	if mode != "coordinate" {
+		return true
+	}
+	return g.dispatchRun(sid) != "" && slices.ContainsFunc(dispatchTools(), func(t mcp.ToolDef) bool { return t.Name == tool })
+}
+
 func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolName string) error {
 	trimmedSID := strings.TrimSpace(sessionID)
 	if trimmedSID == "" {
@@ -280,13 +272,13 @@ func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolNam
 	if sess == nil {
 		return fmt.Errorf("unknown session %q", trimmedSID)
 	}
+	if !g.allowDispatchTool(trimmedSID, toolName) {
+		return errors.New("tool unavailable outside active dispatch")
+	}
 	if isWorkspaceManagementTool(toolName) {
-		return authorizeWorkspaceScopedTool(sess, projectID, toolName)
+		return g.authorizeWorkspaceScopedTool(sess, projectID, toolName)
 	}
-	if toolName == "ui_render_surface" || toolName == "tool_relay_request_grant" {
-		return authorizeRenderSurfaceScope(sess, projectID)
-	}
-	if g.isActivePluginTool(toolName) {
+	if g.isSessionTool(toolName) {
 		return authorizeRenderSurfaceScope(sess, projectID)
 	}
 	if sess.GetProjectId() == "" || sess.GetProjectId() != projectID {
@@ -296,22 +288,22 @@ func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolNam
 		return fmt.Errorf("unknown or unconfigured project %q", projectID)
 	}
 	switch toolName {
-	case "project_dispatch_thread", "project_list_threads", "project_inspect_thread", "project_stop_thread", "project_merge_thread":
-		if !isProjectMainChatSession(sess) {
+	case "project_dispatch_thread", "project_list_threads", "project_inspect_thread", "project_stop_thread":
+		if !g.isProjectMainChatSession(sess) {
 			return fmt.Errorf("tool %q is restricted to project main coordinator sessions", toolName)
 		}
 	}
 	return nil
 }
 
-func authorizeWorkspaceScopedTool(sess *clefpb.Session, projectID, toolName string) error {
+func (g *Gateway) authorizeWorkspaceScopedTool(sess *clefpb.Session, projectID, toolName string) error {
 	if isGeneralChatSession(sess) {
 		if projectID != workspaceScopeProjectID {
 			return fmt.Errorf("general session %q must use workspace scope", sess.GetId())
 		}
 		return nil
 	}
-	if isProjectMainChatSession(sess) {
+	if g.isProjectMainChatSession(sess) {
 		if projectID != sess.GetProjectId() {
 			return fmt.Errorf("session %q does not belong to project %q", sess.GetId(), projectID)
 		}
@@ -337,9 +329,9 @@ func (g *Gateway) executeCoordinatorTool(
 	ctx context.Context,
 	projectID, parentSessionID, name string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, error) {
+) (mcp.ToolResult, error) {
 	if err := g.authorizeCoordinatorSessionScope(projectID, parentSessionID, name); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	hookProjectID := projectID
 	if hookProjectID == workspaceScopeProjectID {
@@ -349,7 +341,7 @@ func (g *Gateway) executeCoordinatorTool(
 		"toolName": name,
 		"input":    string(rawInput),
 	}); blocked {
-		return piruntime.ToolResult{}, hookBlockedError(reason)
+		return mcp.ToolResult{}, hookBlockedError(reason)
 	}
 	res, err := g.dispatchCoordinatorToolBody(ctx, projectID, parentSessionID, name, rawInput)
 	errStr := ""
@@ -368,7 +360,7 @@ func (g *Gateway) dispatchCoordinatorToolBody(
 	ctx context.Context,
 	projectID, parentSessionID, name string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, error) {
+) (mcp.ToolResult, error) {
 	if res, handled, err := g.executeWorkspaceManagementTool(ctx, projectID, name, rawInput); handled {
 		return res, err
 	}
@@ -382,7 +374,7 @@ func (g *Gateway) dispatchCoordinatorToolBody(
 		return g.coordToolRelayRequestGrant(ctx, projectID, parentSessionID, rawInput)
 	}
 	if projectID == "" || g.ProjectDir(projectID) == "" {
-		return piruntime.ToolResult{}, fmt.Errorf("unknown or unconfigured project %q", projectID)
+		return mcp.ToolResult{}, fmt.Errorf("unknown or unconfigured project %q", projectID)
 	}
 	if res, handled, err := g.executeKnowledgeCoordinatorTool(projectID, parentSessionID, name, rawInput); handled {
 		return res, err
@@ -396,7 +388,7 @@ func (g *Gateway) dispatchCoordinatorToolBody(
 func (g *Gateway) executeKnowledgeCoordinatorTool(
 	projectID, parentSessionID, name string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, bool, error) {
+) (mcp.ToolResult, bool, error) {
 	switch name {
 	case "project_memory_read":
 		res, err := g.coordReadProjectMemory(projectID)
@@ -417,7 +409,7 @@ func (g *Gateway) executeKnowledgeCoordinatorTool(
 		res, err := g.coordRenderA2uiSurface(parentSessionID, rawInput)
 		return res, true, err
 	default:
-		return piruntime.ToolResult{}, false, nil
+		return mcp.ToolResult{}, false, nil
 	}
 }
 
@@ -425,7 +417,7 @@ func (g *Gateway) executeThreadCoordinatorTool(
 	ctx context.Context,
 	projectID, parentSessionID, name string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, error) {
+) (mcp.ToolResult, error) {
 	switch name {
 	case "project_dispatch_thread":
 		return g.coordDispatchThread(ctx, projectID, parentSessionID, rawInput)
@@ -435,10 +427,8 @@ func (g *Gateway) executeThreadCoordinatorTool(
 		return g.coordInspectThread(ctx, projectID, rawInput)
 	case "project_stop_thread":
 		return g.coordStopThread(projectID, rawInput)
-	case "project_merge_thread":
-		return g.coordMergeThread(ctx, projectID, parentSessionID, rawInput)
 	default:
-		return piruntime.ToolResult{}, fmt.Errorf("unknown coordinator tool %q", name)
+		return mcp.ToolResult{}, fmt.Errorf("unknown coordinator tool %q", name)
 	}
 }
 
@@ -569,27 +559,11 @@ func (g *Gateway) validateRequestedDispatchCLI(clis []*clefpb.CliRuntimeInfo, cl
 }
 
 func (g *Gateway) resolveParentDispatchContext(projectID, parentSessionID string) (parentCLI, parentModel, parentEffort string, proj *clefpb.Project) {
-	parentPref := g.sessionRunPreference(parentSessionID)
-	parentSess := g.sessionSnapshot(parentSessionID)
+	parent := g.sessionSnapshot(parentSessionID)
 	proj = g.projectSnapshot(projectID)
-
-	parentCLI = strings.ToLower(strings.TrimSpace(parentPref.ToolID))
-	if parentCLI == "" && parentSess != nil {
-		parentCLI = strings.ToLower(strings.TrimSpace(parentSess.GetToolId()))
-	}
-	if parentCLI == "" && proj != nil {
-		parentCLI = strings.ToLower(strings.TrimSpace(proj.GetCoordinatorTool()))
-	}
-	parentCLI = fallbackStr(parentCLI, "claude")
-
-	parentModel = strings.TrimSpace(parentPref.Model)
-	if parentModel == "" && parentSess != nil {
-		parentModel = strings.TrimSpace(parentSess.GetModel())
-	}
-	parentEffort = strings.ToLower(strings.TrimSpace(parentPref.Effort))
-	if parentEffort == "" && parentSess != nil {
-		parentEffort = strings.ToLower(strings.TrimSpace(parentSess.GetEffort()))
-	}
+	parentCLI = strings.ToLower(fallbackStr(parent.GetToolId(), fallbackStr(proj.GetCoordinatorTool(), "claude")))
+	parentModel = strings.TrimSpace(parent.GetModel())
+	parentEffort = strings.ToLower(strings.TrimSpace(parent.GetEffort()))
 	return parentCLI, parentModel, parentEffort, proj
 }
 
@@ -638,39 +612,28 @@ func (g *Gateway) resolveDispatchTarget(
 	targetInfo := findCLIRuntimeInfo(clis, cli)
 	sameCLI := strings.EqualFold(cli, parentCLI)
 	model, effort = resolveChildModelAndEffort(targetInfo, sameCLI, parentModel, parentEffort, parsed.model, parsed.effort)
+	if pinned := magpieModel(cli); pinned != "" {
+		model = pinned
+	}
 	return cli, model, effort, proj, nil
 }
 
-func (g *Gateway) recordDispatchedUserPrompt(childID, runID, cli, prompt string) {
-	scrubbed := g.scrubber.ScrubString(prompt)
-	if g.cfg.Sessions != nil {
-		if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID: childID, CLI: cli, Type: "chat.prompt",
-			BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
-			Payload: map[string]string{"role": "user", "content": scrubbed},
-		}); err != nil {
-			slog.Debug("append dispatched prompt failed", "sessionId", childID, "err", err)
-		}
-	}
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, childID, &clefpb.StreamBlock{
-		Id: "blk-u-" + runID, SessionId: childID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER,
-		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT, ToolId: cli, Content: scrubbed, Streaming: false,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+func (g *Gateway) recordDispatchedUserPrompt(sess *clefpb.Session, runID, cli, prompt string) error {
+	_, _, err := g.recordUserEvent(sessionlog.AppendInput{
+		SessionID: sess.GetId(), Title: sess.GetTitle(), ProjectID: sess.GetProjectId(), CLI: cli, Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
+		Payload: map[string]string{"role": "user", "content": g.scrubber.ScrubString(prompt), "turnId": runID, "cli": cli},
 	})
+	return err
 }
 
 func (g *Gateway) resolveContinueThreadBase(child *clefpb.Session, projectID, parentSessionID string) (string, string, string) {
-	pref := g.sessionRunPreference(child.GetId())
-	baseCLI := strings.ToLower(strings.TrimSpace(pref.ToolID))
-	if baseCLI == "" {
-		baseCLI = strings.ToLower(strings.TrimSpace(child.GetToolId()))
-	}
+	baseCLI := strings.ToLower(strings.TrimSpace(child.GetToolId()))
 	if baseCLI == "" {
 		parentCLI, _, _, _ := g.resolveParentDispatchContext(projectID, parentSessionID)
 		baseCLI = parentCLI
 	}
-	baseModel := fallbackStr(pref.Model, child.GetModel())
-	baseEffort := strings.ToLower(fallbackStr(pref.Effort, child.GetEffort()))
+	baseModel := strings.TrimSpace(child.GetModel())
+	baseEffort := strings.ToLower(strings.TrimSpace(child.GetEffort()))
 	return baseCLI, baseModel, baseEffort
 }
 
@@ -694,21 +657,32 @@ func (g *Gateway) resolveContinueThreadTarget(
 		cli = baseCLI
 	}
 
+	if cli != child.GetToolId() && g.dispatchRun(parentSessionID) != "" {
+		return "", "", "", errors.New("switch runtime in the child thread before continuing")
+	}
 	targetInfo := findCLIRuntimeInfo(clis, cli)
 	sameCLI := strings.EqualFold(cli, baseCLI)
 	model, effort = resolveChildModelAndEffort(targetInfo, sameCLI, baseModel, baseEffort, parsed.model, parsed.effort)
+	if pinned := magpieModel(cli); pinned != "" {
+		model = pinned
+	}
 	return cli, model, effort, nil
 }
 
-func (g *Gateway) validateReuseThreadEligibility(projectID string, child *clefpb.Session, parsed parsedDispatchThread) error {
-	if isProjectMainChatSession(child) {
+func (g *Gateway) validateReuseThreadEligibility(parentSessionID string, child *clefpb.Session, parsed parsedDispatchThread) error {
+	if g.isProjectMainChatSession(child) {
 		return errors.New("cannot dispatch follow-up into project main coordinator session")
+	}
+	if g.turnInProgress(child.GetId()) || g.sessionStatus(child.GetId()) == "running" {
+		return errors.New("thread already running")
 	}
 	if child.GetArchived() {
 		return fmt.Errorf("cannot dispatch follow-up into archived thread %q", child.GetId())
 	}
-	proj := g.projectSnapshot(projectID)
-	if parsed.useWorktreeRequested && proj != nil && proj.GetIsGitRepo() && child.GetWorktreeMode() != "worktree" {
+	if g.dispatchRun(parentSessionID) != "" && child.GetParentSessionId() != parentSessionID {
+		return errors.New("dispatch requires a child of this coordinator")
+	}
+	if parsed.useWorktreeRequested && child.GetWorktreeMode() != "worktree" {
 		return fmt.Errorf("cannot run code-mutating worktree task in read-only thread %q; omit thread_id with use_worktree=true to start an isolated worktree thread", child.GetId())
 	}
 	return nil
@@ -724,7 +698,7 @@ func (g *Gateway) resolveOrCreateDispatchThread(
 		if err != nil {
 			return nil, "", "", "", false, err
 		}
-		if err = g.validateReuseThreadEligibility(projectID, child, parsed); err != nil {
+		if err = g.validateReuseThreadEligibility(parentSessionID, child, parsed); err != nil {
 			return nil, "", "", "", false, err
 		}
 		cli, model, effort, err = g.resolveContinueThreadTarget(child, projectID, parentSessionID, parsed)
@@ -740,6 +714,9 @@ func (g *Gateway) resolveOrCreateDispatchThread(
 		return nil, "", "", "", false, err
 	}
 	useWorktree := parsed.useWorktreeRequested && proj != nil && proj.GetIsGitRepo()
+	if parsed.useWorktreeRequested && !useWorktree {
+		return nil, "", "", "", false, errors.New("editing requires a Git worktree")
+	}
 	child, err = g.createSessionInternal(ctx, &clefpb.CreateSessionRequest{
 		Title: parsed.title, ProjectId: projectID, ParentSessionId: parentSessionID, ToolId: cli, Model: model, Effort: effort, UseWorktree: useWorktree,
 	})
@@ -753,35 +730,39 @@ func (g *Gateway) coordDispatchThread(
 	ctx context.Context,
 	projectID, parentSessionID string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, error) {
+) (mcp.ToolResult, error) {
 	parsed, err := parseDispatchThreadInput(rawInput)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
+	}
+	if wave := g.dispatchRun(parentSessionID); wave != "" {
+		parsed.wait = false
+		parsed.waveID = wave
+		parsed.wakePolicy = wakePolicyAllDone
 	}
 	if !parsed.wait {
 		if capErr := g.validateWaveDispatchCapacity(parentSessionID, parsed.waveID, parsed.wakePolicy); capErr != nil {
-			return piruntime.ToolResult{}, capErr
+			return mcp.ToolResult{}, capErr
 		}
 	}
 	child, cli, childModel, childEffort, reused, err := g.resolveOrCreateDispatchThread(ctx, projectID, parentSessionID, parsed)
 	if err != nil {
-		return piruntime.ToolResult{}, err
-	}
-	if reused {
-		g.syncSessionRuntimeSelection(child.GetId(), cli, childModel, childEffort)
+		return mcp.ToolResult{}, err
 	}
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
-	g.recordDispatchedUserPrompt(child.GetId(), runID, cli, parsed.prompt)
-	g.setSessionRunPreference(child.GetId(), cli, childModel, childEffort)
+	if err := g.recordDispatchedUserPrompt(child, runID, cli, parsed.prompt); err != nil {
+		return mcp.ToolResult{}, err
+	}
+	mode := "read"
+	if parsed.useWorktreeRequested && child.GetWorktreePath() != "" {
+		mode = "write"
+	}
 	sendReq := &clefpb.SendPromptRequest{
-		SessionId: child.GetId(), ProjectId: projectID, ToolId: cli, Prompt: parsed.prompt, Model: childModel, Effort: childEffort,
+		WorkspaceMode: mode, SessionId: child.GetId(), ToolId: cli, Prompt: parsed.prompt, Model: childModel, Effort: childEffort,
 	}
 	if !parsed.wait {
-		waveID := g.launchAsyncThreadTurn(projectID, parentSessionID, child, runID, cli, parsed.prompt, sendReq, parsed.waveID, parsed.wakePolicy)
-		nextStep := "Thread is running asynchronously in the background. Immediately tell the user which thread was dispatched using a clickable link [<title>](solir://thread/<thread_id>) with its running status (and branch if a worktree was created), then end your turn without sleeping or polling; Solir will automatically wake you with a completion summary when it finishes."
-		if reused {
-			nextStep = "Follow-up prompt was routed back into the existing thread asynchronously in the background. Immediately tell the user which existing thread is continuing using a clickable link [<title>](solir://thread/<thread_id>) with its running status (and branch if a worktree is attached), then end your turn without sleeping or polling; Solir will automatically wake you with a completion summary when it finishes."
-		}
+		waveID := g.launchAsyncThreadTurn(projectID, parentSessionID, child, runID, sendReq, parsed.waveID, parsed.wakePolicy)
+		nextStep := "Dispatch all remaining independent assignments now. Then link each running thread as [title](solir://thread/<thread_id>) and end your turn. Solir will wake you after completion. Do not poll."
 		return jsonCoordinatorResult(map[string]any{
 			"thread_id": child.GetId(), "wave_id": waveID, "title": child.GetTitle(), "cli": cli, "model": childModel, "effort": childEffort,
 			"branch": child.GetBranch(), "worktree_path": child.GetWorktreePath(), "worktree_mode": child.GetWorktreeMode(),
@@ -801,9 +782,9 @@ func (g *Gateway) coordDispatchThread(
 		"async":          false,
 	})
 	execErr := g.cfg.Loop.Submit(ctx, child.GetId(), func(runCtx context.Context) error {
-		return g.executeAgentTurn(runCtx, nil, child.GetId(), runID, cli, parsed.prompt, sendReq)
+		return g.executeAgentTurn(runCtx, nil, runID, sendReq)
 	})
-	summary := g.collectThreadSummary(ctx, child.GetId(), execErr)
+	summary := g.collectThreadSummary(ctx, child.GetId(), execErr, false)
 	g.recordThreadSubagentCompletion(parentSessionID, child, cli, parsed.prompt, summary, execErr, startedAtMs)
 	g.dispatchHook(context.WithoutCancel(ctx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
 		"childSessionId": child.GetId(),
@@ -816,9 +797,10 @@ func (g *Gateway) coordDispatchThread(
 	return jsonCoordinatorResult(summary)
 }
 
-func (g *Gateway) collectThreadSummary(ctx context.Context, threadID string, execErr error) threadCompletionSummary {
+func (g *Gateway) collectThreadSummary(ctx context.Context, threadID string, execErr error, expectChanges bool) threadCompletionSummary {
 	latest := g.sessionSnapshot(threadID)
 	var title, cli, model, effort, branch, diffSummary string
+	var files []projects.DiffFile
 	if latest != nil {
 		title = latest.GetTitle()
 		cli = latest.GetToolId()
@@ -826,7 +808,7 @@ func (g *Gateway) collectThreadSummary(ctx context.Context, threadID string, exe
 		effort = latest.GetEffort()
 		branch = latest.GetBranch()
 		if wt := strings.TrimSpace(latest.GetWorktreePath()); wt != "" {
-			diffSummary, _ = projects.CollectWorktreeDiff(ctx, wt, latest.GetBaseCommit())
+			diffSummary, files = projects.CollectWorktreeDiff(ctx, wt, latest.GetBaseCommit())
 		}
 	}
 	errStr := ""
@@ -836,15 +818,24 @@ func (g *Gateway) collectThreadSummary(ctx context.Context, threadID string, exe
 			g.setSessionRunStatus(threadID, "failed")
 		}
 	}
+	status := g.sessionStatus(threadID)
+	if expectChanges && status == "done" && len(files) == 0 && execErr == nil {
+		status = "blocked"
+		errStr = emptyDelivery
+	}
+	paths := make([]string, 0, min(len(files), 40))
+	for _, file := range files[:min(len(files), 40)] {
+		paths = append(paths, g.scrubber.ScrubString(file.Path))
+	}
 	artifacts, memUpdated := g.snapshotSessionKnowledgeActivity(threadID)
 	return threadCompletionSummary{
-		ThreadID:          threadID,
-		Title:             title,
-		CLI:               cli,
-		Model:             model,
-		Effort:            effort,
-		Branch:            branch,
-		Status:            g.sessionStatus(threadID),
+		ThreadID: threadID,
+		Title:    title,
+		CLI:      cli,
+		Model:    model,
+		Effort:   effort,
+		Branch:   branch,
+		Status:   status, ChangedFiles: paths,
 		DiffSummary:       diffSummary,
 		ProducedArtifacts: artifacts,
 		MemoryUpdated:     memUpdated,
@@ -856,13 +847,15 @@ func (g *Gateway) collectThreadSummary(ctx context.Context, threadID string, exe
 func (g *Gateway) launchAsyncThreadTurn(
 	projectID, parentSessionID string,
 	child *clefpb.Session,
-	runID, cli, prompt string,
+	runID string,
 	sendReq *clefpb.SendPromptRequest,
 	requestedWaveID, requestedWakePolicy string,
 ) string {
+	cli, prompt := sendReq.GetToolId(), sendReq.GetPrompt()
 	g.setSessionRunStatus(child.GetId(), "running")
 	startedAtMs := time.Now().UTC().UnixMilli()
 	g.recordThreadSubagentStart(parentSessionID, child, cli, prompt, startedAtMs)
+	expectChanges := sendReq.GetWorkspaceMode() == "write" && g.dispatchRun(parentSessionID) != ""
 	waveID := g.registerAsyncThreadInWave(projectID, parentSessionID, child.GetId(), requestedWaveID, requestedWakePolicy)
 	g.dispatchHook(g.baseCtx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
 		"childSessionId": child.GetId(),
@@ -876,9 +869,12 @@ func (g *Gateway) launchAsyncThreadTurn(
 	g.asyncWG.Go(func() {
 		runCtx := g.baseCtx
 		execErr := g.cfg.Loop.Submit(runCtx, child.GetId(), func(turnCtx context.Context) error {
-			return g.executeAgentTurn(turnCtx, nil, child.GetId(), runID, cli, prompt, sendReq)
+			if expectChanges {
+				return g.executeBatchEdit(turnCtx, runID, sendReq)
+			}
+			return g.executeAgentTurn(turnCtx, nil, runID, sendReq)
 		})
-		summary := g.collectThreadSummary(runCtx, child.GetId(), execErr)
+		summary := g.collectThreadSummary(runCtx, child.GetId(), execErr, expectChanges)
 		summary.WaveID = waveID
 		g.recordThreadSubagentCompletion(parentSessionID, child, cli, prompt, summary, execErr, startedAtMs)
 		g.dispatchHook(context.WithoutCancel(runCtx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
@@ -899,15 +895,9 @@ func (g *Gateway) launchAsyncThreadTurn(
 }
 
 func (g *Gateway) publishThreadCompletionNotice(parentSessionID, runID, cli string, summary threadCompletionSummary) {
-	noticeText := fmt.Sprintf("Thread %q (%s) finished with status %s.", summary.Title, summary.ThreadID, summary.Status)
-	if summary.Branch != "" || summary.DiffSummary != "" {
-		diffText := fallbackStr(summary.DiffSummary, "no file changes")
-		noticeText = fmt.Sprintf("Thread %q (%s) finished with status %s — %s.", summary.Title, summary.ThreadID, summary.Status, diffText)
-	}
-	if summary.Error != "" {
-		noticeText += " Error: " + summary.Error
-	}
-	isErr := summary.Status == "failed" || summary.Error != ""
+	detail := fallbackStr(summary.Error, fallbackStr(strings.Join(summary.ChangedFiles, ", "), summary.Status))
+	noticeText := fmt.Sprintf("%s · %s · %s", summary.ThreadID, cli, detail)
+	isErr := summary.Status == "failed" || (summary.Error != "" && summary.Error != emptyDelivery)
 	scrubbed := g.scrubber.ScrubString(noticeText)
 	blockID := "blk-notice-" + runID
 	if g.cfg.Sessions != nil {
@@ -931,7 +921,7 @@ func (g *Gateway) publishThreadCompletionNotice(parentSessionID, runID, cli stri
 	})
 }
 
-func (g *Gateway) coordListThreads(ctx context.Context, projectID string) (piruntime.ToolResult, error) {
+func (g *Gateway) coordListThreads(ctx context.Context, projectID string) (mcp.ToolResult, error) {
 	threads := g.collectSessionThreads(ctx, projectID)
 	type threadView struct {
 		ID           string `json:"id"`
@@ -959,16 +949,16 @@ func (g *Gateway) coordListThreads(ctx context.Context, projectID string) (pirun
 	return jsonCoordinatorResult(views)
 }
 
-func (g *Gateway) coordInspectThread(ctx context.Context, projectID string, rawInput json.RawMessage) (piruntime.ToolResult, error) {
+func (g *Gateway) coordInspectThread(ctx context.Context, projectID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		ThreadID string `json:"thread_id"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	sess, err := g.requireProjectThread(projectID, in.ThreadID)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	var diffSummary string
 	var diffFiles []projects.DiffFile
@@ -991,16 +981,16 @@ func (g *Gateway) coordInspectThread(ctx context.Context, projectID string, rawI
 	})
 }
 
-func (g *Gateway) coordStopThread(projectID string, rawInput json.RawMessage) (piruntime.ToolResult, error) {
+func (g *Gateway) coordStopThread(projectID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		ThreadID string `json:"thread_id"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	sess, err := g.requireProjectThread(projectID, in.ThreadID)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	if g.cfg.Loop != nil {
 		g.cfg.Loop.StopSession(sess.GetId())
@@ -1064,7 +1054,8 @@ func (g *Gateway) recordThreadSubagentCompletion(
 	status := mapThreadSubagentStatus(summary.Status, execErr)
 	durationMs := max(time.Now().UTC().UnixMilli()-startedAtMs, 1)
 	outputText := g.scrubber.ScrubString(fallbackStr(summary.OutputTail, summary.Error))
-	summaryText := g.scrubber.ScrubString(fallbackStr(summary.DiffSummary, fallbackStr(summary.Error, summarizePromptTitle(summary.OutputTail))))
+	summaryText := fallbackStr(summary.Error, fallbackStr(strings.Join(summary.ChangedFiles, ", "), summarizePromptTitle(summary.OutputTail)))
+	summaryText = g.scrubber.ScrubString(summaryText)
 	g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
 		Id:              child.GetId(),
 		ParentSessionId: parentSessionID,
@@ -1089,7 +1080,7 @@ func mapThreadSubagentStatus(rawStatus string, execErr error) clefpb.SubagentSta
 	switch strings.ToLower(strings.TrimSpace(rawStatus)) {
 	case "stopped", "interrupted":
 		return clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
-	case "failed", "error":
+	case "failed", "error", "blocked":
 		return clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED
 	case "done", "completed":
 		return clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
@@ -1101,81 +1092,11 @@ func mapThreadSubagentStatus(rawStatus string, execErr error) clefpb.SubagentSta
 	}
 }
 
-func (g *Gateway) authorizeCoordinatorMerge(
-	ctx context.Context,
-	projectID, parentSessionID string,
-	sess *clefpb.Session,
-	diffSummary string,
-) error {
-	if g.currentPermissionMode() == clefpb.PermissionMode_PERMISSION_MODE_AUTO {
-		return nil
-	}
-	summaryText := fallbackStr(diffSummary, "no file changes")
-	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
-		ApprovalId:              fmt.Sprintf("ap-merge-%s-%d", sess.GetId(), time.Now().UTC().UnixNano()),
-		RunId:                   "coord-merge-" + sess.GetId(),
-		SessionId:               parentSessionID,
-		ProjectId:               projectID,
-		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
-		RiskLevel:               clefpb.RiskLevel_RISK_LEVEL_HIGH,
-		TargetResource:          sess.GetBranch(),
-		ImpactScope:             fmt.Sprintf("Merge thread %q (%s) into project repository (%s)", sess.GetTitle(), sess.GetBranch(), summaryText),
-		AllowRememberForProject: false,
-	})
-	if err != nil {
-		return fmt.Errorf("merge approval rejected: %w", err)
-	}
-	if reply.GetGrantScope() == clefpb.GrantScope_GRANT_SCOPE_DENY {
-		return errors.New("merge approval rejected")
-	}
-	return nil
-}
-
-func (g *Gateway) coordMergeThread(ctx context.Context, projectID, parentSessionID string, rawInput json.RawMessage) (piruntime.ToolResult, error) {
-	var in struct {
-		ThreadID        string `json:"thread_id"`
-		CommitMessage   string `json:"commit_message"`
-		CleanupWorktree bool   `json:"cleanup_worktree"`
-	}
-	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, err
-	}
-	sess, err := g.requireProjectThread(projectID, in.ThreadID)
-	if err != nil {
-		return piruntime.ToolResult{}, err
-	}
-	if sess.GetWorktreeMode() != "worktree" || strings.TrimSpace(sess.GetWorktreePath()) == "" {
-		return piruntime.ToolResult{}, fmt.Errorf("session %q is not an isolated worktree thread", sess.GetId())
-	}
-	if status := g.sessionStatus(sess.GetId()); status != "done" {
-		return piruntime.ToolResult{}, fmt.Errorf("cannot merge thread %q with status %q; only completed threads can be merged", sess.GetId(), status)
-	}
-	diffSummary, _ := projects.CollectWorktreeDiff(ctx, sess.GetWorktreePath(), sess.GetBaseCommit())
-	if apErr := g.authorizeCoordinatorMerge(ctx, projectID, parentSessionID, sess, diffSummary); apErr != nil {
-		return piruntime.ToolResult{}, apErr
-	}
-	res, err := g.mergeSessionInternal(ctx, &clefpb.MergeSessionRequest{
-		SessionId:       sess.GetId(),
-		CommitMessage:   in.CommitMessage,
-		CleanupWorktree: in.CleanupWorktree,
-	})
-	if err != nil {
-		return piruntime.ToolResult{}, err
-	}
-	return jsonCoordinatorResult(map[string]any{
-		"thread_id":      res.GetSessionId(),
-		"merged":         res.GetMerged(),
-		"target_branch":  res.GetTargetBranch(),
-		"detail":         res.GetDetail(),
-		"conflict_files": res.GetConflictFiles(),
-	})
-}
-
 func (g *Gateway) executeProjectPTYCoordinatorTool(
 	ctx context.Context,
 	projectID, name string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, bool, error) {
+) (mcp.ToolResult, bool, error) {
 	switch name {
 	case "project_pty_list":
 		res, err := g.coordProjectPTYList(projectID)
@@ -1184,11 +1105,11 @@ func (g *Gateway) executeProjectPTYCoordinatorTool(
 		res, err := g.coordProjectPTYWriteStdin(ctx, projectID, rawInput)
 		return res, true, err
 	default:
-		return piruntime.ToolResult{}, false, nil
+		return mcp.ToolResult{}, false, nil
 	}
 }
 
-func (g *Gateway) coordProjectPTYList(projectID string) (piruntime.ToolResult, error) {
+func (g *Gateway) coordProjectPTYList(projectID string) (mcp.ToolResult, error) {
 	type ptyView struct {
 		SessionID   string `json:"session_id"`
 		ProjectID   string `json:"project_id"`
@@ -1224,27 +1145,27 @@ func (g *Gateway) coordProjectPTYWriteStdin(
 	ctx context.Context,
 	projectID string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, error) {
+) (mcp.ToolResult, error) {
 	var in struct {
 		PTYSessionID string `json:"pty_session_id"`
 		Input        string `json:"input"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, fmt.Errorf("invalid pty write input: %w", err)
+		return mcp.ToolResult{}, fmt.Errorf("invalid pty write input: %w", err)
 	}
 	ptyID := strings.TrimSpace(in.PTYSessionID)
 	if ptyID == "" {
-		return piruntime.ToolResult{}, errors.New("pty_session_id is required")
+		return mcp.ToolResult{}, errors.New("pty_session_id is required")
 	}
 	view := g.PTYAgentView()
 	if view == nil {
-		return piruntime.ToolResult{}, errors.New("pty agent view unavailable")
+		return mcp.ToolResult{}, errors.New("pty agent view unavailable")
 	}
 	if !hasProjectSandboxedPTY(view, projectID, ptyID) {
-		return piruntime.ToolResult{}, fmt.Errorf("sandboxed pty %q not found in project %q", ptyID, projectID)
+		return mcp.ToolResult{}, fmt.Errorf("sandboxed pty %q not found in project %q", ptyID, projectID)
 	}
-	if err := view.WriteContext(ctx, ptyID, []byte(in.Input)); err != nil {
-		return piruntime.ToolResult{}, err
+	if err := view.Write(ctx, ptyID, []byte(in.Input)); err != nil {
+		return mcp.ToolResult{}, err
 	}
 	return jsonCoordinatorResult(map[string]any{
 		"ok":             true,
@@ -1366,20 +1287,20 @@ func (g *Gateway) coordToolRelayRequestGrant(
 	ctx context.Context,
 	projectID, sessionID string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, error) {
+) (mcp.ToolResult, error) {
 	if g.relay == nil {
-		return piruntime.ToolResult{}, errors.New("tool relay unavailable")
+		return mcp.ToolResult{}, errors.New("tool relay unavailable")
 	}
 	parsed, err := parseToolRelayGrantInput(rawInput)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	val, exists := g.secrets.Get(parsed.secretKeyRef)
 	if !exists || val == "" {
-		return piruntime.ToolResult{}, fmt.Errorf("secret reference %q not found", parsed.secretKeyRef)
+		return mcp.ToolResult{}, fmt.Errorf("secret reference %q not found", parsed.secretKeyRef)
 	}
 	if err := g.authorizeToolRelayHost(ctx, projectID, sessionID, parsed.host, parsed.secretKeyRef); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	lease, err := g.relay.IssueGrant(sandbox.RelayGrantSpec{
 		SessionID:         sessionID,
@@ -1391,7 +1312,7 @@ func (g *Gateway) coordToolRelayRequestGrant(
 		TTL:               parsed.ttl,
 	})
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	g.refreshScrubberSecrets()
 	return jsonCoordinatorResult(map[string]any{
@@ -1404,12 +1325,12 @@ func (g *Gateway) coordToolRelayRequestGrant(
 	})
 }
 
-func jsonCoordinatorResult(payload any) (piruntime.ToolResult, error) {
+func jsonCoordinatorResult(payload any) (mcp.ToolResult, error) {
 	raw, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
-	return piruntime.TextToolResult(string(raw), nil), nil
+	return mcp.TextToolResult(string(raw), nil), nil
 }
 
 func (g *Gateway) isActivePluginTool(name string) bool {
@@ -1424,17 +1345,17 @@ func (g *Gateway) executePluginCoordinatorTool(
 	ctx context.Context,
 	projectID, sessionID, name string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, bool, error) {
+) (mcp.ToolResult, bool, error) {
 	if g.pluginMgr == nil {
-		return piruntime.ToolResult{}, false, nil
+		return mcp.ToolResult{}, false, nil
 	}
 	spec, ok := g.pluginMgr.LookupTool(name)
 	if !ok {
-		return piruntime.ToolResult{}, false, nil
+		return mcp.ToolResult{}, false, nil
 	}
-	if spec.RiskTier == plugins.ToolRiskHigh {
+	if spec.RiskTier == plugins.ToolRiskHigh || spec.RiskTier == plugins.ToolRiskConfirm {
 		if err := g.authorizeHighRiskPluginTool(ctx, projectID, sessionID, spec, rawInput); err != nil {
-			return piruntime.ToolResult{}, true, err
+			return mcp.ToolResult{}, true, err
 		}
 	}
 	res, _, err := g.pluginMgr.InvokeTool(ctx, plugins.PluginToolCall{
@@ -1444,7 +1365,7 @@ func (g *Gateway) executePluginCoordinatorTool(
 		Input:     rawInput,
 	})
 	if err != nil {
-		return piruntime.ToolResult{}, true, err
+		return mcp.ToolResult{}, true, err
 	}
 	for i := range res.Content {
 		if res.Content[i].Text != "" && g.scrubber != nil {
@@ -1460,11 +1381,8 @@ func (g *Gateway) authorizeHighRiskPluginTool(
 	spec plugins.PluginToolSpec,
 	rawInput json.RawMessage,
 ) error {
-	if g.currentPermissionMode() == clefpb.PermissionMode_PERMISSION_MODE_AUTO {
-		return nil
-	}
 	target := spec.PluginID + ":" + spec.Def.Name
-	scope := g.scrubber.ScrubString(fmt.Sprintf("Execute high-risk plugin tool %s (%s)", spec.Def.Name, string(rawInput)))
+	scope := g.scrubber.ScrubString(fmt.Sprintf("Execute plugin tool %s (%s)", spec.Def.Name, string(rawInput)))
 	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
 		ApprovalId:              fmt.Sprintf("ap-plugin-%d", time.Now().UTC().UnixNano()),
 		RunId:                   "coord-plugin-" + spec.Def.Name,
@@ -1483,4 +1401,8 @@ func (g *Gateway) authorizeHighRiskPluginTool(
 		return errors.New("plugin tool approval rejected")
 	}
 	return nil
+}
+
+func (g *Gateway) isSessionTool(toolName string) bool {
+	return toolName == "ui_render_surface" || toolName == "tool_relay_request_grant" || g.isActivePluginTool(toolName)
 }

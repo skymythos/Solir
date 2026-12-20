@@ -3,10 +3,9 @@ import type { MessageKey } from "../i18n";
 
 export type BuiltinSlashCommandId =
   | "plan"
+  | "verify"
   | "review"
-  | "fork"
   | "compact"
-  | "worktree"
   | "init"
   | "status"
   | "approve";
@@ -29,10 +28,9 @@ export interface BuiltinSlashCommandContext {
 
 export const BUILTIN_SLASH_COMMANDS: readonly BuiltinSlashCommand[] = [
   { id: "plan", name: "/plan", descKey: "composer.slashPlanDesc" },
+  { id: "verify", name: "/verify", descKey: "composer.slashVerifyDesc" },
   { id: "review", name: "/review", descKey: "composer.slashReviewDesc" },
-  { id: "fork", name: "/fork", descKey: "composer.slashForkDesc" },
   { id: "compact", name: "/compact", descKey: "composer.slashCompactDesc" },
-  { id: "worktree", name: "/worktree", descKey: "composer.slashWorktreeDesc" },
   { id: "init", name: "/init", descKey: "composer.slashInitDesc" },
   { id: "status", name: "/status", descKey: "composer.slashStatusDesc" },
   { id: "approve", name: "/approve", descKey: "composer.slashApproveDesc" },
@@ -55,28 +53,17 @@ const COMMAND_HANDLERS: Readonly<
   plan: (ctx) => {
     void ctx.dispatch({ kind: "composer.setCollaborationMode", mode: "plan" });
   },
+  verify: (ctx) => {
+    if (!ctx.activeProjectId) return;
+    void ctx.dispatch({ kind: "composer.seedDraft", text: "/verify " });
+  },
   review: (ctx) => {
-    void ctx.dispatch({ kind: "ade.selectDestination", destination: "review" });
+    void ctx.dispatch({ kind: "ui.setReviewRailOpen", open: true });
     if (ctx.activeProjectId) {
       void ctx.dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
     }
   },
-  fork: (ctx) => {
-    if (!ctx.activeSessionId) return;
-    void ctx.dispatch({
-      kind: "session.forkAtTurn",
-      sessionId: ctx.activeSessionId,
-      worktreeMode: "current",
-    });
-  },
   compact: runCompactCommand,
-  worktree: (ctx) => {
-    void ctx.dispatch({
-      kind: "session.create",
-      projectId: ctx.activeProjectId ?? undefined,
-      useWorktree: true,
-    });
-  },
   init: (ctx) => {
     void ctx.dispatch({ kind: "composer.seedDraft", text: INIT_DRAFT_SEED });
   },

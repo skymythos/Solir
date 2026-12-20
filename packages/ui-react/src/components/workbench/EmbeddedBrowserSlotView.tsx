@@ -1,18 +1,22 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Bot, Globe, ShieldAlert } from "lucide-react";
-import type { BrowserPartitionMode, BrowserSlotTab } from "@solir/stave";
+import { isBoundResource, type BrowserPartitionMode } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { BrowserAnnotationTray } from "./BrowserAnnotationTray";
+import { BrowserAnnotationEditor } from "./BrowserAnnotationTray";
 import { BrowserCookieDialog } from "./BrowserCookieDialog";
-import { BrowserAddressBar, BrowserTabStrip, resolveNextPartitionMode } from "./BrowserSlotToolbar";
+import { BrowserAddressBar } from "./BrowserSlotToolbar";
 
-function BrowserEmptyState() {
-  const dispatch = useDispatch();
+function BrowserEmptyState({
+  mode,
+  onChange,
+}: {
+  mode: BrowserPartitionMode;
+  onChange: (mode: BrowserPartitionMode) => void;
+}) {
   const { t } = useI18n();
-
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3.5 bg-card p-6 text-center">
       <Globe className="size-7 text-foreground/25" />
@@ -25,28 +29,21 @@ function BrowserEmptyState() {
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Button
           size="sm"
-          onClick={() =>
-            void dispatch({
-              kind: "browser.openTab",
-              url: "https://example.com",
-              mode: "user",
-            })
-          }
+          variant="outline"
+          aria-pressed={mode === "user"}
+          onClick={() => onChange("user")}
+          className="aria-pressed:bg-secondary"
         >
-          {t("browser.openUserTab")}
+          {t("browser.modeUser")}
         </Button>
         <Button
           size="sm"
           variant="outline"
-          onClick={() =>
-            void dispatch({
-              kind: "browser.openTab",
-              url: "https://example.com",
-              mode: "sandbox_preview",
-            })
-          }
+          aria-pressed={mode === "sandbox_preview"}
+          onClick={() => onChange("sandbox_preview")}
+          className="aria-pressed:bg-secondary"
         >
-          {t("browser.openPreviewTab")}
+          {t("browser.modePreview")}
         </Button>
       </div>
     </div>
@@ -55,40 +52,42 @@ function BrowserEmptyState() {
 
 function BrowserViewportSlot({ snapshotDataUrl }: { snapshotDataUrl?: string | null }) {
   const dispatch = useDispatch();
-  const { t } = useI18n();
 
-  const attachSlot = (el: HTMLDivElement | null) => {
-    if (!el) return;
-    let lastBoundsKey = "";
-    const reportBounds = () => {
-      const rect = el.getBoundingClientRect();
-      const nextBounds = {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height),
+  const attachSlot = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      let lastBoundsKey = "";
+      const reportBounds = () => {
+        const rect = el.getBoundingClientRect();
+        const nextBounds = {
+          x: Math.round(rect.x),
+          y: Math.round(rect.y),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        };
+        const key = `${nextBounds.x}:${nextBounds.y}:${nextBounds.width}:${nextBounds.height}`;
+        if (key === lastBoundsKey) return;
+        lastBoundsKey = key;
+        void dispatch({ kind: "browser.setBounds", bounds: nextBounds });
       };
-      const key = `${nextBounds.x}:${nextBounds.y}:${nextBounds.width}:${nextBounds.height}`;
-      if (key === lastBoundsKey) return;
-      lastBoundsKey = key;
-      void dispatch({ kind: "browser.setBounds", bounds: nextBounds });
-    };
-    reportBounds();
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver === "function") {
-      observer = new ResizeObserver(reportBounds);
-      observer.observe(el);
-    }
-    window.addEventListener("resize", reportBounds, { passive: true });
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", reportBounds);
-      void dispatch({
-        kind: "browser.setBounds",
-        bounds: { x: 0, y: 0, width: 0, height: 0 },
-      });
-    };
-  };
+      reportBounds();
+      let observer: ResizeObserver | null = null;
+      if (typeof ResizeObserver === "function") {
+        observer = new ResizeObserver(reportBounds);
+        observer.observe(el);
+      }
+      window.addEventListener("resize", reportBounds, { passive: true });
+      return () => {
+        observer?.disconnect();
+        window.removeEventListener("resize", reportBounds);
+        void dispatch({
+          kind: "browser.setBounds",
+          bounds: { x: 0, y: 0, width: 0, height: 0 },
+        });
+      };
+    },
+    [dispatch]
+  );
 
   return (
     <div
@@ -103,18 +102,9 @@ function BrowserViewportSlot({ snapshotDataUrl }: { snapshotDataUrl?: string | n
           className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
         />
       )}
-      {!snapshotDataUrl && <span>{t("browser.viewportHint")}</span>}
+      <BrowserAnnotationEditor />
     </div>
   );
-}
-
-function resolveActiveBrowserTab(
-  tabs: readonly BrowserSlotTab[],
-  activeTabId: string | null
-): BrowserSlotTab | null {
-  const match = tabs.find((tab) => tab.tabId === activeTabId);
-  if (match) return match;
-  return tabs[0] ?? null;
 }
 
 function BrowserSlotNotices({
@@ -154,12 +144,15 @@ function BrowserSlotNotices({
 export function EmbeddedBrowserSlotView() {
   const { t } = useI18n();
   const browserAvailable = useSlice((s) => s.browserAvailable);
-  const browserTabs = useSlice((s) => s.browserTabs);
   const activeBrowserTabId = useSlice((s) => s.activeBrowserTabId);
-  const browserAgentActive = useSlice((s) => s.browserAgentActive);
+  const activeTab = useSlice((s) => {
+    const id = s.activeBrowserTabId;
+    if (!id || !isBoundResource(s, "browser", id)) return null;
+    return s.browserTabs.find((tab) => tab.tabId === id) ?? null;
+  });
   const browserAnnotationMode = useSlice((s) => s.browserAnnotationMode);
   const browserAnnotations = useSlice((s) => s.browserAnnotations);
-  const [preferredMode, setPreferredMode] = useState<BrowserPartitionMode>("user");
+  const [preferredMode, setPreferredMode] = useState<BrowserPartitionMode>("sandbox_preview");
 
   if (!browserAvailable) {
     return (
@@ -169,25 +162,16 @@ export function EmbeddedBrowserSlotView() {
     );
   }
 
-  const activeTab = resolveActiveBrowserTab(browserTabs, activeBrowserTabId);
-  const showAgentBanner = browserAgentActive || Boolean(activeTab?.agentActive);
+  if (activeBrowserTabId && !activeTab)
+    return <output className="m-auto text-sm text-muted-foreground">{t("browser.expired")}</output>;
+  const showAgentBanner = Boolean(activeTab && activeTab.agentActive);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-card">
-      {browserTabs.length > 1 && (
-        <div className="border-b border-border/75 px-2.5 py-1.5">
-          <BrowserTabStrip
-            tabs={browserTabs}
-            activeTabId={activeTab?.tabId ?? null}
-            preferredMode={preferredMode}
-          />
-        </div>
-      )}
-
+      {activeTab?.suspended && <Badge variant="outline">{t("browser.suspendedBadge")}</Badge>}
       <BrowserAddressBar
         activeTab={activeTab}
         preferredMode={preferredMode}
-        onToggleMode={() => setPreferredMode((prev) => resolveNextPartitionMode(prev))}
         annotationMode={browserAnnotationMode}
         annotationCount={browserAnnotations.length}
       />
@@ -197,9 +181,8 @@ export function EmbeddedBrowserSlotView() {
         blockedReason={activeTab?.blockedReason}
       />
 
-      {!activeTab && <BrowserEmptyState />}
+      {!activeTab && <BrowserEmptyState mode={preferredMode} onChange={setPreferredMode} />}
       {activeTab && <BrowserViewportSlot snapshotDataUrl={activeTab.snapshotDataUrl} />}
-      <BrowserAnnotationTray />
       <BrowserCookieDialog />
     </div>
   );

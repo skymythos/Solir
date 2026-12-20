@@ -35,29 +35,17 @@ function buildCatalogProjection(state: StaveState) {
       enabled: m.enabled,
       source: m.source,
     })),
-    sideChatMessages: state.sideChatBlocks.map((b) => ({
-      id: b.id,
-      role: b.role,
-      content: b.content,
-      streaming: b.streaming,
-    })),
     sessionThreads: overview.threads.map((th) => ({
       id: th.id,
       title: th.title,
       cli: th.cli,
       employeeName: th.employeeName,
-      branch: th.branch,
       status: th.status,
-      diffSummary: th.diffSummary,
-      diffFileCount: th.diffFileCount,
       added: th.added,
       deleted: th.deleted,
-      output: th.output,
-      prompt: th.prompt,
-      error: th.error,
-      updatedAt: th.updatedAt,
     })),
-    sessionMcpUsage: overview.mcpUsage,
+    sessionMcpCount: overview.mcpUsage.length,
+    sessionMcpError: overview.mcpUsage.some((entry) => entry.hasError),
   };
 }
 
@@ -90,20 +78,13 @@ function buildAdeProjection(state: StaveState) {
     if (count > 0) unreadSessionIds.push(sessionId);
   }
   return {
-    adeMode: state.adeMode,
-    activeDestination: state.activeDestination,
-    pinnedDestinations: [...state.pinnedDestinations],
     reviewRailOpen: state.reviewRailOpen,
     workspaceLayoutMode: state.workspaceLayoutMode,
     workspaceTabs: state.workspaceTabs.map((tab) => ({
       id: tab.id,
       kind: tab.kind,
-      title: tab.title,
       targetId: tab.targetId,
-      projectId: tab.projectId,
-      sessionId: tab.sessionId,
-      pinned: tab.pinned,
-      isPreview: tab.isPreview,
+      initialUrl: tab.initialUrl,
     })),
     activeWorkspaceTabId: state.activeWorkspaceTabId,
     worktrees,
@@ -122,7 +103,8 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
     selectedModel: state.selectedModel,
     selectedEffort: state.selectedEffort,
     contextUsage: deriveSessionContextUsage(state),
-    composerDraftSeed: state.composerDraftSeed,
+    composerDraftSeed: state.composerDraft,
+    sessionViewKey: state.sessionViewKey,
     composerDraftNonce: state.composerDraftNonce,
     composerQuote: state.composerQuote,
     composerAttachments: [...state.composerAttachments],
@@ -131,10 +113,7 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
     themePreference: state.themePreference,
     locale: state.resolvedLocale,
     runtimeMode: state.runtimeMode,
-    sidebarOpenDesktop: state.sidebarOpenDesktop,
     workbenchOpen: state.workbenchOpen,
-    workbenchTab: state.workbenchTab,
-    sideChatOpen: state.sideChatOpen,
     activeApprovalModalId: state.activeApprovalModalId,
     hasWebModalOpen:
       state.spotlightOpen ||
@@ -182,21 +161,6 @@ export function buildHostProjection(state: StaveState): HostShellProjection {
       status: a.status,
     })),
     diffs: state.diffs.map((d) => ({ path: d.path, added: d.added, deleted: d.deleted })),
-    files: state.files.map((f) => ({ path: f.path, name: f.name, kind: f.kind })),
     ...buildCatalogProjection(state),
-    browserAnnotationMode: state.browserAnnotationMode,
-    browserAnnotations: state.browserAnnotations.map((item) => ({
-      id: item.id,
-      url: item.url,
-      selector: item.selector,
-      tagName: item.tagName,
-      textExcerpt: item.textExcerpt,
-      comment: item.comment,
-    })),
-    p2p: {
-      transport: state.p2p.transport,
-      pqcHandshake: state.p2p.pqcHandshake,
-      centralizedCloud: Boolean(state.p2p.byoRelayUrl),
-    },
   };
 }

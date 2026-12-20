@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 )
 
@@ -22,7 +22,7 @@ func (r *Runtime) makeToolSpec(name, desc, risk string, required []string, props
 	return plugins.PluginToolSpec{
 		PluginID: PluginID,
 		RiskTier: risk,
-		Def: piruntime.ToolDef{
+		Def: mcp.ToolDef{
 			Name:        name,
 			Description: desc,
 			Parameters:  params,
@@ -56,7 +56,7 @@ func (r *Runtime) buildToolSpecs() []plugins.PluginToolSpec {
 	}
 }
 
-func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (piruntime.ToolResult, error) {
+func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (mcp.ToolResult, error) {
 	switch strings.TrimSpace(call.ToolName) {
 	case "slack_send_message":
 		return r.toolSendMessage(ctx, call.Input)
@@ -69,25 +69,25 @@ func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (
 	case "slack_bind_session_route":
 		return r.toolBindSessionRoute(call)
 	default:
-		return piruntime.ToolResult{}, errors.New("unknown slack tool: " + call.ToolName)
+		return mcp.ToolResult{}, errors.New("unknown slack tool: " + call.ToolName)
 	}
 }
 
-func (r *Runtime) toolSendMessage(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolSendMessage(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		Channel string `json:"channel"`
 		Text    string `json:"text"`
 		Title   string `json:"title"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	if strings.TrimSpace(in.Channel) == "" || strings.TrimSpace(in.Text) == "" {
-		return piruntime.ToolResult{}, errors.New("channel and text are required")
+		return mcp.ToolResult{}, errors.New("channel and text are required")
 	}
 	botTok, _, ok := r.credentials()
 	if !ok {
-		return piruntime.ToolResult{}, errors.New("bot_token and app_token are required")
+		return mcp.ToolResult{}, errors.New("bot_token and app_token are required")
 	}
 	var blocks []map[string]any
 	if strings.TrimSpace(in.Title) != "" {
@@ -95,88 +95,88 @@ func (r *Runtime) toolSendMessage(ctx context.Context, raw json.RawMessage) (pir
 	}
 	ts, err := r.client.PostMessage(ctx, botTok, in.Channel, "", in.Text, blocks)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(map[string]string{"ts": ts})
 }
 
-func (r *Runtime) toolReplyThread(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolReplyThread(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		Channel  string `json:"channel"`
 		ThreadTS string `json:"thread_ts"`
 		Text     string `json:"text"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	if strings.TrimSpace(in.Channel) == "" || strings.TrimSpace(in.ThreadTS) == "" || strings.TrimSpace(in.Text) == "" {
-		return piruntime.ToolResult{}, errors.New("channel, thread_ts, and text are required")
+		return mcp.ToolResult{}, errors.New("channel, thread_ts, and text are required")
 	}
 	botTok, _, ok := r.credentials()
 	if !ok {
-		return piruntime.ToolResult{}, errors.New("bot_token and app_token are required")
+		return mcp.ToolResult{}, errors.New("bot_token and app_token are required")
 	}
 	ts, err := r.client.PostMessage(ctx, botTok, in.Channel, in.ThreadTS, in.Text, nil)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(map[string]string{"ts": ts})
 }
 
-func (r *Runtime) toolListChannels(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolListChannels(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		Limit int `json:"limit"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &in); err != nil {
-			return piruntime.ToolResult{}, err
+			return mcp.ToolResult{}, err
 		}
 	}
 	botTok, _, ok := r.credentials()
 	if !ok {
-		return piruntime.ToolResult{}, errors.New("bot_token and app_token are required")
+		return mcp.ToolResult{}, errors.New("bot_token and app_token are required")
 	}
 	channels, err := r.client.ListChannels(ctx, botTok, in.Limit)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(channels)
 }
 
-func (r *Runtime) toolListHistory(ctx context.Context, raw json.RawMessage) (piruntime.ToolResult, error) {
+func (r *Runtime) toolListHistory(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		Channel string `json:"channel"`
 		Limit   int    `json:"limit"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	botTok, _, ok := r.credentials()
 	if !ok {
-		return piruntime.ToolResult{}, errors.New("bot_token and app_token are required")
+		return mcp.ToolResult{}, errors.New("bot_token and app_token are required")
 	}
 	msgs, err := r.client.ListHistory(ctx, botTok, in.Channel, in.Limit)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonResult(msgs)
 }
 
-func (r *Runtime) toolBindSessionRoute(call plugins.PluginToolCall) (piruntime.ToolResult, error) {
+func (r *Runtime) toolBindSessionRoute(call plugins.PluginToolCall) (mcp.ToolResult, error) {
 	if r.cfg.BridgeIndex == nil {
-		return piruntime.ToolResult{}, errors.New("bridge index is unavailable")
+		return mcp.ToolResult{}, errors.New("bridge index is unavailable")
 	}
 	var in struct {
 		Channel  string `json:"channel"`
 		ThreadTS string `json:"thread_ts"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	ch := strings.TrimSpace(in.Channel)
 	sid := strings.TrimSpace(call.SessionID)
 	if ch == "" || sid == "" {
-		return piruntime.ToolResult{}, errors.New("channel and session_id are required")
+		return mcp.ToolResult{}, errors.New("channel and session_id are required")
 	}
 	route := bridgeindex.IMRoute{
 		PluginID:  PluginID,
@@ -186,7 +186,7 @@ func (r *Runtime) toolBindSessionRoute(call plugins.PluginToolCall) (piruntime.T
 		ProjectID: strings.TrimSpace(call.ProjectID),
 	}
 	if err := r.cfg.BridgeIndex.PutIMRoute(route); err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	if r.cfg.OnSessionRouteBound != nil {
 		r.cfg.OnSessionRouteBound(sid, PluginID)
@@ -194,10 +194,10 @@ func (r *Runtime) toolBindSessionRoute(call plugins.PluginToolCall) (piruntime.T
 	return jsonResult(route)
 }
 
-func jsonResult(v any) (piruntime.ToolResult, error) {
+func jsonResult(v any) (mcp.ToolResult, error) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
-	return piruntime.TextToolResult(string(b), nil), nil
+	return mcp.TextToolResult(string(b), nil), nil
 }

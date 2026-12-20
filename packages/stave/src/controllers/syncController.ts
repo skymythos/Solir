@@ -1,3 +1,4 @@
+import { availableSession } from "../state/projectSessions";
 import {
   BootstrapResponseSchema,
   fromBinary,
@@ -10,7 +11,7 @@ import {
   type SyncSnapshot,
 } from "@solir/protocol";
 import type { ClefClient } from "../clef/client";
-import { parseBootstrapState, resolveActiveSessionId } from "../clef/bootstrapMapper";
+import { parseBootstrapState } from "../clef/bootstrapMapper";
 import type { StaveStoreApi } from "../state/store";
 export { updateSessionStreaming } from "./syncReducers";
 import {
@@ -29,12 +30,12 @@ export class SyncCoordinator {
   private readonly store: StaveStoreApi;
   private readonly barrierByTopic = new Map<number, SyncDelta[]>();
   private readonly resyncInFlight = new Set<number>();
-  private readonly onA2uiBlock?: (block: StreamBlock) => void;
+  private readonly onBlock?: (block: StreamBlock) => void;
   private clef: ClefClient | null = null;
 
-  constructor(store: StaveStoreApi, onA2uiBlock?: (block: StreamBlock) => void) {
+  constructor(store: StaveStoreApi, onBlock?: (block: StreamBlock) => void) {
     this.store = store;
-    this.onA2uiBlock = onA2uiBlock;
+    this.onBlock = onBlock;
   }
 
   attachClef(clef: ClefClient): void {
@@ -65,7 +66,7 @@ export class SyncCoordinator {
     }
     const topic = delta.topic;
     if (topic === SyncTopic.UNSPECIFIED) {
-      applySingleDeltaToStore(this.store, delta, this.onA2uiBlock);
+      applySingleDeltaToStore(this.store, delta, this.onBlock);
       return;
     }
     if (this.barrierByTopic.has(topic)) {
@@ -110,7 +111,7 @@ export class SyncCoordinator {
       this.enterResyncWithDelta(topic, action.cursorEpoch, action.cursorSeq, delta);
       return;
     }
-    applySingleDeltaToStore(this.store, delta, this.onA2uiBlock);
+    applySingleDeltaToStore(this.store, delta, this.onBlock);
   }
 
   private enterResyncWithDelta(
@@ -193,7 +194,7 @@ export class SyncCoordinator {
         return currentSeq;
       }
       if (itemEpoch === expectedEpoch && itemSeq > currentSeq) {
-        applySingleDeltaToStore(this.store, item, this.onA2uiBlock);
+        applySingleDeltaToStore(this.store, item, this.onBlock);
         currentSeq = itemSeq;
       }
     }
@@ -201,18 +202,31 @@ export class SyncCoordinator {
   }
 }
 
-export function applySyncDeltaToStore(store: StaveStoreApi, delta: SyncDelta): void {
-  applySingleDeltaToStore(store, delta);
-}
-
 export function applyBootstrapSnapshotToStore(store: StaveStoreApi, snapshot: SyncSnapshot): void {
   const boot = fromBinary(BootstrapResponseSchema, snapshot.payload);
   const parsed = parseBootstrapState(boot);
-  store.setState((state) => ({
-    connected: true,
-    runtimeMode: "live",
-    ...parsed,
-    sandbox: parsed.sandbox ?? state.sandbox,
-    activeSessionId: resolveActiveSessionId(parsed.sessions, state.activeSessionId),
-  }));
+  store.setState((state) => {
+    if (
+      !state.activeSessionId &&
+      (!state.activeProjectId ||
+        parsed.projects.some((p) => p.id === state.activeProjectId && !p.archived))
+    )
+      return {
+        ...parsed,
+        connected: true,
+        runtimeMode: "live",
+        sandbox: parsed.sandbox ?? state.sandbox,
+      };
+    const session = availableSession(parsed.sessions, parsed.projects, state.activeSessionId);
+    const activeSessionId = session?.id ?? "";
+    const activeProjectId = session?.projectId ?? null;
+    return {
+      connected: true,
+      runtimeMode: "live",
+      ...parsed,
+      sandbox: parsed.sandbox ?? state.sandbox,
+      activeSessionId,
+      activeProjectId,
+    };
+  });
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { GitBranch, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type {
   ProjectArtifactSummary,
   SessionSummary,
@@ -17,15 +17,12 @@ import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
 import { OverviewSectionTabList, ThreadFilterBar, ViewModeSwitch } from "./ProjectOverviewHeader";
 import { ProjectThreadsSection } from "./ProjectThreadsSection";
 import {
-  setProjectOverviewSection,
-  setProjectOverviewViewMode,
-  useProjectViewSnapshot,
+  projectSessions,
   type ProjectOverviewSection,
   type ProjectOverviewViewMode,
-} from "./projectViewMode";
+} from "./projectSessions";
 import {
   buildEnrichedThreads,
-  collectProjectThreadSessions,
   computeThreadFilterCounts,
   filterEnrichedThreads,
   type ThreadFilterCategory,
@@ -43,22 +40,9 @@ function resolveTelemetryLookup(
   return new Map(list.map((th) => [th.id, th]));
 }
 
-function resolveMainProjectSession(
-  project: WorkspaceProject,
-  sessions: readonly SessionSummary[]
-): SessionSummary | undefined {
-  const projSessions = sessions.filter((s) => !s.archived && s.projectId === project.id);
-  if (project.mainSessionId) {
-    const byId = projSessions.find((s) => s.id === project.mainSessionId);
-    if (byId) return byId;
-  }
-  return projSessions.find((s) => !s.parentSessionId && s.worktreeMode !== "worktree");
-}
-
 function OverviewTopBar({
   projectName,
   projectDir,
-  isGitRepo,
   overviewSection,
   overviewViewMode,
   threadCount,
@@ -66,11 +50,9 @@ function OverviewTopBar({
   onSelectSection,
   onChangeViewMode,
   onNewThread,
-  onNewWorktreeThread,
 }: {
   readonly projectName: string;
   readonly projectDir: string;
-  readonly isGitRepo: boolean;
   readonly overviewSection: ProjectOverviewSection;
   readonly overviewViewMode: ProjectOverviewViewMode;
   readonly threadCount: number;
@@ -78,7 +60,6 @@ function OverviewTopBar({
   readonly onSelectSection: (section: ProjectOverviewSection) => void;
   readonly onChangeViewMode: (mode: ProjectOverviewViewMode) => void;
   readonly onNewThread: () => void;
-  readonly onNewWorktreeThread: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -103,17 +84,6 @@ function OverviewTopBar({
           <ViewModeSwitch viewMode={overviewViewMode} onChange={onChangeViewMode} />
         )}
         <OpenInHostMenu targetPath={projectDir} testId="solir-project-open-in-host-btn" />
-        {isGitRepo && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onNewWorktreeThread}
-            className="h-7 gap-1 px-2.5 text-xs"
-          >
-            <GitBranch className="size-3.5" />
-            <span>{t("projectTabs.newWorktreeThread")}</span>
-          </Button>
-        )}
         <Button size="sm" onClick={onNewThread} className="h-7 gap-1 px-2.5 text-xs">
           <Plus className="size-3.5" />
           <span>{t("projectTabs.newThread")}</span>
@@ -131,14 +101,14 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
   const threadsBySession = useSlice((s) => s.threadsBySession);
   const approvalsById = useSlice((s) => s.approvalsById);
   const artifacts = useSlice((s) => s.projectArtifactsByProjectId[project.id] ?? EMPTY_ARTIFACTS);
-  const { overviewSection, overviewViewMode } = useProjectViewSnapshot();
+  const overviewSection = useSlice((s) => s.projectOverview ?? "threads");
+  const [overviewViewMode, setOverviewViewMode] = useState<ProjectOverviewViewMode>("kanban");
 
   const [activeFilter, setActiveFilter] = useState<ThreadFilterCategory>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const mainSession = resolveMainProjectSession(project, sessions);
-  const allThreads = collectProjectThreadSessions(project, sessions);
+  const { mainSession, threads: allThreads } = projectSessions(project, sessions);
   const telemetryMap = resolveTelemetryLookup(threadsBySession, mainSession, activeSessionId);
   const enriched = buildEnrichedThreads({
     threads: allThreads,
@@ -149,27 +119,15 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
   const counts = computeThreadFilterCounts(enriched);
   const visibleThreads = filterEnrichedThreads(enriched, activeFilter, searchQuery);
 
-  const createThread = (useWorktree: boolean) => {
+  const createThread = () => {
     void dispatch({
       kind: "session.create",
       projectId: project.id,
-      parentSessionId: mainSession?.id,
-      useWorktree,
-      title: `Thread #${counts.all + 1}`,
     });
   };
 
   const selectSection = (section: ProjectOverviewSection) => {
-    setProjectOverviewSection(section);
-    if (section === "memory") {
-      void dispatch({ kind: "project.loadMemory", projectId: project.id });
-    }
-    if (section === "artifacts") {
-      void dispatch({ kind: "project.loadArtifacts", projectId: project.id });
-    }
-    if (section === "dag") {
-      void dispatch({ kind: "orchestration.dagRefresh", projectId: project.id });
-    }
+    void dispatch({ kind: "nav.openProjectOverview", section });
   };
 
   return (
@@ -177,15 +135,13 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
       <OverviewTopBar
         projectName={project.name}
         projectDir={project.dir}
-        isGitRepo={project.isGitRepo}
         overviewSection={overviewSection}
         overviewViewMode={overviewViewMode}
         threadCount={counts.all}
         artifactCount={artifacts.length}
         onSelectSection={selectSection}
-        onChangeViewMode={setProjectOverviewViewMode}
-        onNewThread={() => createThread(false)}
-        onNewWorktreeThread={() => createThread(true)}
+        onChangeViewMode={setOverviewViewMode}
+        onNewThread={createThread}
       />
 
       {overviewSection === "threads" && (

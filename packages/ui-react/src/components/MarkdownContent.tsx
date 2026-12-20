@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Check } from "lucide-react";
+import { useId, type ReactNode } from "react";
 import { tokenizeMarkdownInline, type MarkdownInlineToken } from "../lib/markdownInline";
 import {
   parseMarkdownBlocks,
@@ -40,7 +41,7 @@ function renderToken(token: MarkdownInlineToken, key: number, depth: number): Re
     );
   }
   return (
-    <MarkdownInlineLink key={key} target={token.target}>
+    <MarkdownInlineLink key={key} target={token.target} label={token.label}>
       <InlineText text={token.label} depth={depth + 1} />
     </MarkdownInlineLink>
   );
@@ -65,7 +66,7 @@ function MarkdownTableCard({
 }: Extract<MarkdownBlock, { type: "table" }>) {
   return (
     <div className="solir-thin-scroll my-2.5 w-full min-w-0 max-w-full overflow-x-auto rounded-xl border border-border/80 bg-card/55">
-      <table className="w-full border-collapse text-[13px] leading-relaxed">
+      <table className="w-full border-collapse text-[13px] leading-relaxed tabular-nums">
         <thead>
           <tr className="border-b border-border bg-secondary/65">
             {headers.map((head, colIdx) => (
@@ -97,13 +98,22 @@ function MarkdownTableCard({
   );
 }
 
+const HEADING_TAGS: Record<number, "h1" | "h2" | "h3" | "h4" | "h5" | "h6"> = {
+  1: "h1",
+  2: "h2",
+  3: "h3",
+  4: "h4",
+  5: "h5",
+  6: "h6",
+};
+
 const HEADING_CLASSES: Record<number, string> = {
-  1: "text-[18px]",
-  2: "text-[16px]",
-  3: "text-[14.5px]",
-  4: "text-[13.5px]",
-  5: "text-[13px]",
-  6: "text-[12.5px] text-muted-foreground",
+  1: "mt-5 mb-2 text-[20px] font-bold",
+  2: "mt-4 mb-2 text-[18px] font-semibold",
+  3: "mt-4 mb-1.5 text-[16px] font-semibold",
+  4: "mt-3 mb-1.5 text-[15px] font-semibold",
+  5: "mt-3 mb-1 text-[14px] font-semibold",
+  6: "mt-3 mb-1 text-[13px] font-medium text-muted-foreground",
 };
 
 const INDENT_CLASSES: Record<number, string> = {
@@ -113,33 +123,39 @@ const INDENT_CLASSES: Record<number, string> = {
 };
 
 function getListClass(ordered: boolean, hasTasks: boolean): string {
-  if (hasTasks) return "my-1.5 list-none space-y-1 pl-1 text-[14.5px] leading-[1.7]";
-  if (ordered) return "my-1.5 list-decimal space-y-1 pl-5 text-[14.5px] leading-[1.7]";
-  return "my-1.5 list-disc space-y-1 pl-5 text-[14.5px] leading-[1.7]";
+  if (hasTasks) return "my-1.5 list-none space-y-1 pl-1 text-[15px] leading-[1.65]";
+  if (ordered) return "my-1.5 list-decimal space-y-1 pl-5 text-[15px] leading-[1.65]";
+  return "my-1.5 list-disc space-y-1 pl-5 text-[15px] leading-[1.65]";
 }
 
-function TaskCheckmark({ checked }: { checked: boolean | undefined }) {
+function TaskCheckmark({ checked, labelId }: { checked: boolean | undefined; labelId: string }) {
   if (checked === undefined) return null;
   let toneCls = "border-border-strong bg-transparent";
-  let mark = "";
+
   if (checked) {
     toneCls = "border-primary bg-primary text-primary-foreground";
-    mark = "✓";
   }
   return (
     <span
-      aria-hidden="true"
       className={cn(
         "mt-1.5 inline-flex size-3.5 shrink-0 items-center justify-center rounded border text-[10px]",
         toneCls
       )}
     >
-      {mark}
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled
+        aria-labelledby={labelId}
+        className="sr-only"
+      />
+      {checked && <Check aria-hidden="true" className="size-3" />}
     </span>
   );
 }
 
 function ListItemContent({ item }: { item: MarkdownListItem }) {
+  const labelId = useId();
   const indentCls = INDENT_CLASSES[item.indent ?? 0] ?? "ml-0";
   let layoutCls = indentCls;
   if (item.checked !== undefined) {
@@ -147,8 +163,8 @@ function ListItemContent({ item }: { item: MarkdownListItem }) {
   }
   return (
     <li className={layoutCls}>
-      <TaskCheckmark checked={item.checked} />
-      <span>
+      <TaskCheckmark checked={item.checked} labelId={labelId} />
+      <span id={labelId} className="min-w-0 [overflow-wrap:anywhere]">
         <InlineText text={item.text} />
       </span>
     </li>
@@ -191,14 +207,20 @@ const BLOCK_RENDERERS: {
   code: (blk, key) => <CodeFenceCard key={key} lang={blk.lang} code={blk.code} />,
   table: (blk, key) => <MarkdownTableCard key={key} {...blk} />,
   hr: (_blk, key) => <hr key={key} className="my-3 border-border" />,
-  heading: (blk, key) => (
-    <h3
-      key={key}
-      className={`mt-3 mb-1.5 font-sans font-semibold text-foreground ${HEADING_CLASSES[blk.level] ?? "text-[14.5px]"}`}
-    >
-      <InlineText text={blk.text} />
-    </h3>
-  ),
+  heading: (blk, key) => {
+    const Heading = HEADING_TAGS[blk.level] ?? "h3";
+    return (
+      <Heading
+        key={key}
+        className={cn(
+          "font-sans leading-snug text-foreground [overflow-wrap:anywhere] first:mt-0",
+          HEADING_CLASSES[blk.level] ?? HEADING_CLASSES[3]
+        )}
+      >
+        <InlineText text={blk.text} />
+      </Heading>
+    );
+  },
   quote: (blk, key) => (
     <blockquote
       key={key}
@@ -215,7 +237,7 @@ const BLOCK_RENDERERS: {
   paragraph: (blk, key) => (
     <p
       key={key}
-      className="my-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[14.5px] leading-[1.72] text-foreground"
+      className="my-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[15px] leading-[1.65] text-foreground"
     >
       <InlineText text={blk.text} />
     </p>
@@ -230,7 +252,7 @@ function renderMarkdownBlock(blk: MarkdownBlock, key: number): ReactNode {
 export function MarkdownContent({ content }: { content: string }) {
   const blocks = parseMarkdownBlocks(content);
   return (
-    <div className="w-full min-w-0 max-w-full space-y-1 break-words [overflow-wrap:anywhere]">
+    <div className="w-full min-w-0 max-w-full break-words [&>:first-child]:mt-0 [&>:last-child]:mb-0 [overflow-wrap:anywhere]">
       {blocks.map((blk, idx) => renderMarkdownBlock(blk, idx))}
     </div>
   );

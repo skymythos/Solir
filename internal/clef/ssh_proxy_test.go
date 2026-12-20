@@ -11,7 +11,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -20,10 +19,6 @@ func newSSHTestGatewayWithProjects(t *testing.T) (*Gateway, string) {
 	t.Helper()
 	solirHome := t.TempDir()
 	userHome := t.TempDir()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -36,21 +31,17 @@ func newSSHTestGatewayWithProjects(t *testing.T) (*Gateway, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr := projects.NewManager(solirHome, userHome, nil)
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       bus.NewEventBus(64),
 		Sessions:  sessions,
 		Policy:    policy,
-		Projects:  projMgr,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr.SetProjectDirProvider(gw.ProjectDir)
 	return gw, userHome
 }
 
@@ -95,16 +86,16 @@ func TestSSHProxyProjectSessionAndPTYRoundTrip(t *testing.T) {
 	defer stopRemote()
 
 	remoteRepo := filepath.Join(remoteHome, "repo")
-	if err := os.MkdirAll(remoteRepo, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	initClefTestGitRepo(t, remoteRepo)
 	if err := os.WriteFile(filepath.Join(remoteRepo, "hello.txt"), []byte("hello from ssh host"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	localGW, _ := newSSHTestGatewayWithProjects(t)
 	defer func() { _ = localGW.Close() }()
-	localGW.SSHManager().RegisterConnectedSocketForTest("ssh-box-1", remoteSock)
+	if _, err := localGW.dialSSHClient(t.Context(), "ssh-box-1", remoteSock); err != nil {
+		t.Fatal(err)
+	}
 
 	projMsg, err := invokeDirectOp(t, localGW, clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
 		Name:         "Remote SSH Repo",
@@ -168,7 +159,19 @@ func TestSSHProxyProjectSessionAndPTYRoundTrip(t *testing.T) {
 		t.Fatalf("ssh load blocks failed: %v", err)
 	}
 
+	if _, err := invokeDirectOp(t, localGW, clefpb.ClefOp_CLEF_OP_PTY_SPAWN, &clefpb.PtySpawnRequest{ProjectId: proj.GetId(), SessionId: sess.GetId(), Cwd: remoteRepo}); err == nil {
+		t.Fatal("terminal opened outside the remote worktree")
+	}
+	baseline, err := invokeDirectOp(t, localGW, clefpb.ClefOp_CLEF_OP_GIT_STATUS, &clefpb.GitStatusRequest{ProjectId: proj.GetId(), InspectBaseline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := remoteGW.preparePromptWorkspace(t.Context(), remoteGW.sessionSnapshot(sess.GetId()), &clefpb.SendPromptRequest{SessionId: sess.GetId(), WorkspaceMode: "write", BaselineMode: "current", BaselineRevision: baseline.(*clefpb.GitStatusResponse).GetBaselineRevision()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	spawnMsg, err := invokeDirectOp(t, localGW, clefpb.ClefOp_CLEF_OP_PTY_SPAWN, &clefpb.PtySpawnRequest{
+		Cwd:       prepared.GetWorktreePath(),
 		ProjectId: proj.GetId(),
 		SessionId: sess.GetId(),
 		Cols:      80,

@@ -1,6 +1,4 @@
-// Layer 2 SecuritySurface Approval Modal — backed by @radix-ui/react-alert-dialog (INV-09)
 import { ShieldAlert } from "lucide-react";
-import { useTranslation } from "react-i18next";
 import type { StaveState } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -13,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Badge } from "../ui/badge";
+import { PortalApprovalCard } from "../portal/PortalApprovalCard";
 import { Button } from "../ui/button";
 
 function selectActiveApproval(s: StaveState) {
@@ -23,11 +22,26 @@ function selectActiveApproval(s: StaveState) {
 export function ApprovalSecurityDialog() {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const { t: tNat } = useTranslation(["web", "native"]);
   const activeApprovalId = useSlice((s) => s.activeApprovalModalId);
   const approval = useSlice(selectActiveApproval);
 
   const open = Boolean(activeApprovalId && approval);
+
+  if (approval?.status === "pending") {
+    return (
+      <aside className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg rounded-2xl shadow-lg">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="absolute right-0 bottom-full mb-1 bg-card"
+          onClick={() => void dispatch({ kind: "approval.openModal", approvalId: null })}
+        >
+          {t("common.close")}
+        </Button>
+        <PortalApprovalCard approval={approval} />
+      </aside>
+    );
+  }
 
   return (
     <AlertDialog
@@ -71,44 +85,8 @@ export function ApprovalSecurityDialog() {
             disabled={approval?.submitting}
             onClick={() => void dispatch({ kind: "approval.openModal", approvalId: null })}
           >
-            {tNat("native:approval.deferButton")}
+            {t("common.close")}
           </Button>
-          {approval ? (
-            <>
-              <Button
-                variant="destructive"
-                disabled={approval.submitting}
-                onClick={() =>
-                  void dispatch({
-                    kind: "approval.resolve",
-                    approvalId: approval.id,
-                    decision: "rejected",
-                    actor: "local-owner",
-                    comment: "Rejected in SecuritySurface",
-                    idempotencyKey: `rej-${approval.id}-${Date.now()}`,
-                  })
-                }
-              >
-                {t("approval.reject")}
-              </Button>
-              <Button
-                disabled={approval.submitting}
-                onClick={() =>
-                  void dispatch({
-                    kind: "approval.resolve",
-                    approvalId: approval.id,
-                    decision: "approved",
-                    actor: "local-owner",
-                    idempotencyKey: `app-${approval.id}-${Date.now()}`,
-                  })
-                }
-              >
-                {approval.submitting
-                  ? tNat("native:approval.awaitingSignature")
-                  : t("approval.approve")}
-              </Button>
-            </>
-          ) : null}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

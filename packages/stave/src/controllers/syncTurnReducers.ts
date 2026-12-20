@@ -11,11 +11,17 @@ import { mapContextUsage, mapRateLimitHitNotice } from "../clef/mappers";
 import { evictSessionBlocksPatch, type StaveState } from "../state/store";
 
 export function updateSessionStreaming(
-  state: Pick<StaveState, "streamingBySession" | "activeSessionId">,
+  state: Pick<StaveState, "streamingBySession" | "activeSessionId" | "stopBySession">,
   sessionId: string,
   running: boolean
-): Pick<StaveState, "streamingBySession" | "isStreaming"> {
+): Pick<StaveState, "streamingBySession" | "isStreaming" | "stopBySession"> {
   const nextStreaming = { ...state.streamingBySession };
+  let stopBySession = state.stopBySession;
+  if (!running && stopBySession[sessionId]) {
+    const pending = { ...stopBySession };
+    delete pending[sessionId];
+    stopBySession = pending;
+  }
   if (sessionId) {
     if (running) {
       nextStreaming[sessionId] = true;
@@ -25,6 +31,7 @@ export function updateSessionStreaming(
   }
   return {
     streamingBySession: nextStreaming,
+    stopBySession,
     isStreaming: Boolean(nextStreaming[state.activeSessionId]),
   };
 }

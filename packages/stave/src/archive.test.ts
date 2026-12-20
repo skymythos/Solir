@@ -12,8 +12,9 @@ import {
   PbStreamBlockKind,
   PbStreamBlockRole,
   ProjectSchema,
+  ReplayCompletePayloadSchema,
   PurgeArchivedSessionsRequestSchema,
-  PurgeArchivedSessionsResponseSchema,
+  WorkspaceRemovalSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   SessionSchema,
@@ -124,10 +125,7 @@ function createArchiveTestEnv() {
       const deletedSessionIds = purgeMockArchivedSessions(serverSessions, r.sessionIds);
       replyOk(
         reqId,
-        toBinary(
-          PurgeArchivedSessionsResponseSchema,
-          create(PurgeArchivedSessionsResponseSchema, { deletedSessionIds })
-        )
+        toBinary(WorkspaceRemovalSchema, create(WorkspaceRemovalSchema, { deletedSessionIds }))
       );
     },
     [ClefOp.PROJECT_SET_ARCHIVED]: (reqId, payload) => {
@@ -148,7 +146,13 @@ function createArchiveTestEnv() {
     },
     [ClefOp.PROJECT_DELETE]: (reqId, payload) => {
       const r = fromBinary(DeleteProjectRequestSchema, payload);
-      replyOk(reqId, toBinary(ProjectSchema, create(ProjectSchema, { id: r.projectId })));
+      replyOk(
+        reqId,
+        toBinary(
+          WorkspaceRemovalSchema,
+          create(WorkspaceRemovalSchema, { deletedProjectId: r.projectId })
+        )
+      );
     },
   };
 
@@ -332,4 +336,47 @@ describe("Session & Project Archive Lifecycle", () => {
 
     graph.dispose();
   });
+});
+
+it("applies deletion from another window once and releases the removed view", async () => {
+  const env = createArchiveTestEnv();
+  const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+  const { dispatch } = graph.dispatcher;
+  await dispatch({ kind: "session.bootstrap" });
+  await dispatch({ kind: "composer.seedDraft", text: "private draft" });
+  const key = graph.getState().sessionViewKey;
+  const topic = SyncTopic.SESSIONS;
+  env.emit(
+    encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+      topic,
+      epoch: 1n,
+      op: SyncDeltaOp.REPLAY_COMPLETE,
+      payload: toBinary(
+        ReplayCompletePayloadSchema,
+        create(ReplayCompletePayloadSchema, { topic, epoch: 1n, lastSeq: 0n })
+      ),
+    })
+  );
+  const removal = encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+    topic,
+    epoch: 1n,
+    seq: 1n,
+    op: SyncDeltaOp.WORKSPACE_ITEMS_REMOVED,
+    payload: toBinary(
+      WorkspaceRemovalSchema,
+      create(WorkspaceRemovalSchema, { deletedSessionIds: ["s1"] })
+    ),
+  });
+  env.emit(removal);
+  expect(graph.getState()).toMatchObject({
+    activeSessionId: "s2",
+    activeProjectId: null,
+    selectedCli: "codex",
+    composerDraft: "",
+  });
+  expect(graph.getState().backgroundViews.has(key)).toBe(false);
+  await dispatch({ kind: "composer.seedDraft", text: "keep" });
+  env.emit(removal);
+  expect(graph.getState().composerDraft).toBe("keep");
+  graph.dispose();
 });

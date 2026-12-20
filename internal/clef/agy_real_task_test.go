@@ -200,7 +200,7 @@ def clamp_budget(amount, low, high):
         emit({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}})
 `
 
-func TestAgyACPWorktreeStreamingApprovalElicitationAndMerge(t *testing.T) {
+func TestAgyACPWorktreeStreamingApprovalElicitationAndProtectedOriginal(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/python3"); err != nil {
 		t.Skip("/usr/bin/python3 required for agy worktree gateway test")
 	}
@@ -234,33 +234,28 @@ func TestAgyACPWorktreeStreamingApprovalElicitationAndMerge(t *testing.T) {
 	defer cleanup()
 
 	proj := createAgyTestProject(t, clientConn, repoDir)
-	sess := createAgyWorktreeSession(t, clientConn, proj.GetId())
+	sess := prepareTestThread(t, gw, clientConn, proj.GetId(), "agy")
 
-	m1 := runAgyTurnViaGateway(t, clientConn, sess.GetId(), proj.GetId(), "Fix ledger.py bugs", "agy-t1", pubHex, priv, 25*time.Second)
+	m1 := runAgyTurnViaGateway(t, clientConn, sess.GetId(), "Fix ledger.py bugs", "agy-t1", pubHex, priv, 25*time.Second)
 	if m1.approvals == 0 || m1.userInputs == 0 || m1.diffBlocks == 0 || m1.usageUpdates == 0 {
 		t.Fatalf("expected full agy parity signals, got %+v lastErr=%q", m1, m1.lastEvent.GetError())
 	}
 
-	m2 := runAgyTurnViaGateway(t, clientConn, sess.GetId(), proj.GetId(), "Confirm ready", "agy-t2", pubHex, priv, 25*time.Second)
-	if m2.textChunks == 0 || !gw.adapters.HasThread(sess.GetId()) {
-		t.Fatalf("expected resumed agy session turn, got metrics=%+v hasThread=%v", m2, gw.adapters.HasThread(sess.GetId()))
+	m2 := runAgyTurnViaGateway(t, clientConn, sess.GetId(), "Confirm ready", "agy-t2", pubHex, priv, 25*time.Second)
+	if m2.textChunks == 0 || m2.lastText != "Agy resumed cleanly." {
+		t.Fatalf("expected resumed agy session turn, got metrics=%+v", m2)
 	}
 
-	mergeRes := callTestRPC(t, clientConn, "r-agy-merge", clefpb.ClefOp_CLEF_OP_SESSION_MERGE, &clefpb.MergeSessionRequest{
-		SessionId:       sess.GetId(),
-		CommitMessage:   "fix(ledger): apply agy worktree patch",
-		CleanupWorktree: true,
-	})
-	if !mergeRes.GetOk() {
-		t.Fatalf("merge agy worktree failed: %s", mergeRes.GetError())
+	assertBlockedMerge(t, clientConn, sess.GetId())
+	if out, err := runPythonTests(sess.GetWorktreePath()); err != nil || !strings.Contains(out, "OK") {
+		t.Fatalf("expected tests to pass in isolated thread: %s %v", out, err)
 	}
-	out, err := runPythonTests(repoDir)
-	if err != nil || !strings.Contains(out, "OK") {
-		t.Fatalf("expected merged python tests to pass, err=%v out=%s", err, out)
+	if _, err := runPythonTests(repoDir); err == nil {
+		t.Fatal("original checkout unexpectedly fixed")
 	}
 }
 
-func TestAgyRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
+func TestAgyRealCodingTaskThroughGatewayWorktreeAndProtectedOriginal(t *testing.T) {
 	if os.Getenv("SOLIR_LIVE_AGY_E2E") != "1" {
 		t.Skip("set SOLIR_LIVE_AGY_E2E=1 to run live real-task Antigravity Gateway test")
 	}
@@ -288,40 +283,27 @@ func TestAgyRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
 	})
 	defer cleanup()
 
-	importRes := callTestRPC(t, clientConn, "r-agy-import-auth", clefpb.ClefOp_CLEF_OP_SANDBOX_IMPORT_AUTH, &clefpb.ImportAuthRequest{
-		ToolId:    "agy",
-		ProfileId: "default",
-	})
-	if !importRes.GetOk() {
-		t.Fatalf("import agy keychain auth failed: %s", importRes.GetError())
-	}
-
 	proj := createAgyTestProject(t, clientConn, repoDir)
-	sess := createAgyWorktreeSession(t, clientConn, proj.GetId())
+	sess := prepareTestThread(t, gw, clientConn, proj.GetId(), "agy")
 
 	prompt := "Fix all bugs in ledger.py so that `python3 -m unittest -v` passes completely. Keep edits minimal and strictly in ledger.py."
-	metrics := runAgyTurnViaGateway(t, clientConn, sess.GetId(), proj.GetId(), prompt, "agy-live-1", pubHex, priv, 3*time.Minute)
+	metrics := runAgyTurnViaGateway(t, clientConn, sess.GetId(), prompt, "agy-live-1", pubHex, priv, 3*time.Minute)
 	if metrics.lastEvent == nil || metrics.lastEvent.GetError() != "" {
 		t.Fatalf("live agy turn failed: metrics=%+v err=%q", metrics, metrics.lastEvent.GetError())
 	}
 
-	mergeRes := callTestRPC(t, clientConn, "r-agy-live-merge", clefpb.ClefOp_CLEF_OP_SESSION_MERGE, &clefpb.MergeSessionRequest{
-		SessionId:       sess.GetId(),
-		CommitMessage:   "fix(ledger): apply live agy patch",
-		CleanupWorktree: true,
-	})
-	if !mergeRes.GetOk() {
-		t.Fatalf("merge live agy worktree failed: %s", mergeRes.GetError())
+	assertBlockedMerge(t, clientConn, sess.GetId())
+	if out, err := runPythonTests(sess.GetWorktreePath()); err != nil || !strings.Contains(out, "OK") {
+		t.Fatalf("expected tests to pass in isolated thread: %s %v", out, err)
 	}
-	out, err := runPythonTests(repoDir)
-	if err != nil || !strings.Contains(out, "OK") {
-		t.Fatalf("expected merged live agy python tests to pass, err=%v out=%s", err, out)
+	if _, err := runPythonTests(repoDir); err == nil {
+		t.Fatal("original checkout unexpectedly fixed")
 	}
 }
 
 func createAgyTestProject(t *testing.T, conn net.Conn, repoDir string) *clefpb.Project {
 	t.Helper()
-	res := callTestRPC(t, conn, "r-agy-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
+	res := callPipeRPC(t, conn, "r-agy-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
 		Name:            "ledger-agy",
 		Dir:             repoDir,
 		CoordinatorTool: "agy",
@@ -336,43 +318,20 @@ func createAgyTestProject(t *testing.T, conn net.Conn, repoDir string) *clefpb.P
 	return &proj
 }
 
-func createAgyWorktreeSession(t *testing.T, conn net.Conn, projectID string) *clefpb.Session {
-	t.Helper()
-	res := callTestRPC(t, conn, "r-agy-sess", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
-		Title:       "Agy Parity Worktree",
-		ProjectId:   projectID,
-		ToolId:      "agy",
-		UseWorktree: true,
-	})
-	if !res.GetOk() {
-		t.Fatalf("create session failed: %s", res.GetError())
-	}
-	var sess clefpb.Session
-	if err := proto.Unmarshal(res.GetPayload(), &sess); err != nil {
-		t.Fatal(err)
-	}
-	if sess.GetWorktreePath() == "" {
-		t.Fatalf("expected isolated worktree path on agy session")
-	}
-	return &sess
-}
-
 func runAgyTurnViaGateway(
 	t *testing.T,
 	conn net.Conn,
-	sessionID, projectID, prompt, idemKey, pubHex string,
+	sessionID, prompt, idemKey, pubHex string,
 	priv ed25519.PrivateKey,
 	timeout time.Duration,
 ) *claudeE2EMetrics {
 	t.Helper()
-	sendRes := callTestRPC(t, conn, "r-send-"+idemKey, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
-		SessionId:      sessionID,
-		ProjectId:      projectID,
-		ToolId:         "agy",
-		Model:          "auto",
-		Effort:         "high",
-		Prompt:         prompt,
-		IdempotencyKey: idemKey,
+	sendRes := callKeyedRPC(t, conn, "r-send-"+idemKey, idemKey, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{WorkspaceMode: "write",
+		SessionId: sessionID,
+		ToolId:    "agy",
+		Model:     "auto",
+		Effort:    "high",
+		Prompt:    prompt,
 	})
 	if !sendRes.GetOk() {
 		t.Fatalf("send agy prompt failed: %s", sendRes.GetError())

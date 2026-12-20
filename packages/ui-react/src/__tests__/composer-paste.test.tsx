@@ -7,6 +7,11 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   UploadAttachmentResponseSchema,
+  UploadAttachmentRequestSchema,
+  SessionSchema,
+  SendPromptRequestSchema,
+  SendPromptResponseSchema,
+  fromBinary,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
@@ -21,12 +26,9 @@ import { extractClipboardFiles, resolvePastedFilename } from "../components/comp
 
 function emitUploadResponse(
   listeners: ReadonlySet<(buf: ArrayBuffer) => void>,
-  reqId: string
+  reqId: string,
+  payload: Uint8Array
 ): void {
-  const payload = toBinary(
-    UploadAttachmentResponseSchema,
-    create(UploadAttachmentResponseSchema, { path: "/tmp/solir/uploads/pasted.png" })
-  );
   const ab = toArrayBuffer(
     encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
       reqId,
@@ -40,6 +42,7 @@ function emitUploadResponse(
 function makeUploadGraph() {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const uploadedOps: number[] = [];
+  const prompts: { sessionId: string; attachments: string[] }[] = [];
 
   const link: LinkModule = {
     async send(frame: ArrayBuffer) {
@@ -48,8 +51,41 @@ function makeUploadGraph() {
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         uploadedOps.push(req.op);
+        if (req.op === ClefOp.SESSION_CREATE) {
+          emitUploadResponse(
+            listeners,
+            req.reqId,
+            toBinary(
+              SessionSchema,
+              create(SessionSchema, { id: "uploads", toolId: "claude", title: "Uploads" })
+            )
+          );
+        }
+        if (req.op === ClefOp.SESSION_SEND) {
+          const { sessionId, attachments } = fromBinary(SendPromptRequestSchema, req.payload);
+          prompts.push({ sessionId, attachments });
+          emitUploadResponse(
+            listeners,
+            req.reqId,
+            toBinary(
+              SendPromptResponseSchema,
+              create(SendPromptResponseSchema, { runId: "upload-test", userEventSeq: 2n })
+            )
+          );
+        }
         if (req.op === ClefOp.SESSION_UPLOAD_ATTACHMENT) {
-          emitUploadResponse(listeners, req.reqId);
+          const upload = fromBinary(UploadAttachmentRequestSchema, req.payload);
+          expect(upload.sessionId).toBe("uploads");
+          emitUploadResponse(
+            listeners,
+            req.reqId,
+            toBinary(
+              UploadAttachmentResponseSchema,
+              create(UploadAttachmentResponseSchema, {
+                path: `/tmp/solir/uploads/${upload.filename}`,
+              })
+            )
+          );
         }
       }
     },
@@ -104,7 +140,7 @@ function makeUploadGraph() {
     viewportClass: "wide",
   };
 
-  return { graph: createObjectGraph({ native, capabilities }), uploadedOps };
+  return { graph: createObjectGraph({ native, capabilities }), uploadedOps, prompts };
 }
 
 describe("Composer clipboard image paste", () => {
@@ -119,19 +155,20 @@ describe("Composer clipboard image paste", () => {
     expect(resolvePastedFilename(namedFile, 0, 1700000)).toBe("architecture-diagram.png");
   });
 
-  it("extracts clipboard files and uploads pasted image in ComposerDock", async () => {
+  it("defers session creation until send after a multi-file paste and sends both attachments in ComposerDock", async () => {
     const pngFile = new File([new Uint8Array([137, 80, 78, 71])], "image.png", {
       type: "image/png",
     });
+    const textFile = new File(["review"], "notes.txt", { type: "text/plain" });
     const clipboardData = {
-      items: [{ kind: "file", getAsFile: () => pngFile }],
-      files: [pngFile],
+      items: [pngFile, textFile].map((file) => ({ kind: "file", getAsFile: () => file })),
+      files: [pngFile, textFile],
     } as unknown as DataTransfer;
 
-    expect(extractClipboardFiles(clipboardData)).toHaveLength(1);
+    expect(extractClipboardFiles(clipboardData)).toEqual([pngFile, textFile]);
     expect(extractClipboardFiles(null)).toEqual([]);
 
-    const { graph, uploadedOps } = makeUploadGraph();
+    const { graph, uploadedOps, prompts } = makeUploadGraph();
     const { container } = render(
       <StaveProvider graph={graph}>
         <ComposerDock />
@@ -140,21 +177,33 @@ describe("Composer clipboard image paste", () => {
     const textarea = container.querySelector("textarea");
     expect(textarea).not.toBeNull();
 
-    if (!textarea) return;
-    // fireEvent.paste returns false when React's onPaste calls event.preventDefault()
+    if (!textarea) throw new Error("Initial composer missing");
     const imagePasteNotPrevented = fireEvent.paste(textarea, { clipboardData });
     expect(imagePasteNotPrevented).toBe(false);
 
     await waitFor(() => {
-      expect(uploadedOps).toContain(ClefOp.SESSION_UPLOAD_ATTACHMENT);
-      expect(graph.getState().composerAttachments).toEqual(["/tmp/solir/uploads/pasted.png"]);
+      expect(uploadedOps).toEqual([]);
+      expect(graph.getState().activeSessionId).toBe("");
+      expect(graph.getState().composerAttachments).toHaveLength(2);
     });
 
-    // Plain text paste leaves default handling intact (returns true = not prevented)
+    const activeInput = container.querySelector("textarea");
+    if (!activeInput) throw new Error("Composer missing after session creation");
     const textOnly = { items: [], files: [] } as unknown as DataTransfer;
-    const textPasteNotPrevented = fireEvent.paste(textarea, { clipboardData: textOnly });
+    const textPasteNotPrevented = fireEvent.paste(activeInput, { clipboardData: textOnly });
     expect(textPasteNotPrevented).toBe(true);
 
+    const attachments = [
+      expect.stringMatching(/^\/tmp\/solir\/uploads\/pasted-image-\d+-1\.png$/),
+      "/tmp/solir/uploads/notes.txt",
+    ];
+    fireEvent.change(activeInput, { target: { value: "Review these files" } });
+    fireEvent.keyDown(activeInput, { key: "Enter" });
+    await waitFor(() => {
+      expect(prompts).toEqual([{ sessionId: "uploads", attachments }]);
+      expect(graph.getState().composerAttachments).toEqual([]);
+    });
+    expect(uploadedOps.filter((op) => op === ClefOp.SESSION_CREATE)).toHaveLength(1);
     cleanup();
     graph.dispose();
   });

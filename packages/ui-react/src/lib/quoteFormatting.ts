@@ -6,8 +6,15 @@ export interface SplitLeadingQuoteResult {
 export function buildQuoteExcerpt(raw: string, maxChars = 600): string {
   const collapsed = raw.trim().replace(/\n{3,}/g, "\n\n");
   if (!collapsed) return "";
-  if (collapsed.length <= maxChars) return collapsed;
-  return `${collapsed.slice(0, maxChars).trimEnd()}…`;
+  let characters: string[];
+  if (typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    characters = Array.from(segmenter.segment(collapsed), ({ segment }) => segment);
+  } else {
+    characters = Array.from(collapsed);
+  }
+  if (characters.length <= maxChars) return collapsed;
+  return `${characters.slice(0, maxChars).join("").trimEnd()}…`;
 }
 
 export function splitLeadingQuote(content: string): SplitLeadingQuoteResult {

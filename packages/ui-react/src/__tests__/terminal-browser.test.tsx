@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import {
+  BootstrapResponseSchema,
   ClefOp,
   create,
   decodeBinaryFramesChunked,
@@ -26,6 +27,35 @@ import { TerminalTabView } from "../components/workbench/TerminalTabView";
 import { WorkbenchPanel } from "../components/workbench/WorkbenchPanel";
 import { StaveProvider } from "../primitives/StaveContext";
 
+function terminalBootstrap(op: number) {
+  if (op !== ClefOp.SESSION_BOOTSTRAP) return new Uint8Array();
+  return toBinary(
+    BootstrapResponseSchema,
+    create(BootstrapResponseSchema, {
+      daemonEpoch: 1n,
+      projects: [
+        {
+          id: "p",
+          name: "repo",
+          dir: "/repo",
+          branch: "main",
+          isGitRepo: true,
+          mainSessionId: "coord",
+        },
+      ],
+      sessions: [
+        { id: "coord", projectId: "p", toolId: "claude", title: "Coordinator" },
+        {
+          id: "test",
+          projectId: "p",
+          toolId: "claude",
+          title: "Tests",
+          worktreePath: "/copies/test",
+        },
+      ],
+    })
+  );
+}
 function makeTestGraph(options: {
   readonly supportsLocalPty: boolean;
   readonly withBrowserBridge: boolean;
@@ -47,6 +77,17 @@ function makeTestGraph(options: {
       for (const f of frames) {
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
+        if (req.op !== ClefOp.PTY_SPAWN && req.op !== ClefOp.PTY_KILL) {
+          const payload = terminalBootstrap(req.op);
+          emitFrame(
+            encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+              reqId: req.reqId,
+              ok: true,
+              payload,
+            })
+          );
+          continue;
+        }
         if (req.op === ClefOp.PTY_SPAWN) {
           const spawnReq = fromBinary(PtySpawnRequestSchema, req.payload);
           ptySeq += 1;
@@ -61,7 +102,7 @@ function makeTestGraph(options: {
                   session: {
                     sessionId,
                     projectId: spawnReq.projectId,
-                    cwd: "/repo",
+                    cwd: spawnReq.cwd,
                     profile: spawnReq.profile,
                     cols: spawnReq.cols,
                     rows: spawnReq.rows,
@@ -129,13 +170,7 @@ function makeTestGraph(options: {
           });
           return { ok: true, tabs: [...tabs], activeTabId: tabId };
         }
-        if (req.op === "listChromeProfiles") {
-          return {
-            ok: true,
-            profiles: [{ id: "Default", name: "Work Chrome", email: "ops@solir.ai" }],
-          };
-        }
-        if (req.op === "importChromeCookies" || req.op === "importJsonCookies") {
+        if (req.op === "importJsonCookies") {
           return {
             ok: true,
             cookieImport: { importedCount: 5, skippedCount: 0, domainsCount: 2 },
@@ -183,7 +218,7 @@ function makeTestGraph(options: {
         };
       },
     },
-    desktop: {},
+    desktop: { browser: browserBridge ?? undefined },
   };
 
   const capabilities: Capabilities = {
@@ -200,8 +235,6 @@ function makeTestGraph(options: {
   const graph = createObjectGraph({
     native,
     capabilities,
-    ptyBridge: null,
-    browserBridge,
   });
 
   const emitBrowserEvent = (ev: Record<string, unknown>) => {
@@ -212,11 +245,12 @@ function makeTestGraph(options: {
 }
 
 describe("Workbench Terminal & Embedded Browser UI", () => {
-  it("gates terminal and browser tabs strictly to desktop hosts (zero mobile leakage)", () => {
+  it("gates terminal and browser tabs strictly to desktop hosts (zero mobile leakage)", async () => {
     const mobile = makeTestGraph({ supportsLocalPty: false, withBrowserBridge: false });
+    await mobile.graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
     const mobileView = render(
       <StaveProvider graph={mobile.graph}>
-        <WorkbenchPanel onClose={() => {}} />
+        <WorkbenchPanel />
       </StaveProvider>
     );
     expect(mobileView.queryByText("Terminal")).toBeNull();
@@ -225,9 +259,10 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     mobile.graph.dispose();
 
     const desktop = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
+    await desktop.graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
     const desktopView = render(
       <StaveProvider graph={desktop.graph}>
-        <WorkbenchPanel onClose={() => {}} />
+        <WorkbenchPanel />
       </StaveProvider>
     );
     expect(desktopView.getByText("Terminal")).toBeTruthy();
@@ -236,27 +271,28 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     desktop.graph.dispose();
   });
 
-  it("renders sandboxed & host_shell badges, keeps daemon PTY alive on unmount, and kills on explicit close", async () => {
+  it("limits terminals to sandboxed copies, keeps daemon PTY alive on unmount, and kills on explicit close", async () => {
+    const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: false });
+    await env.graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await env.graph.dispatcher.dispatch({ kind: "session.select", sessionId: "test" });
     const view = render(
       <StaveProvider graph={env.graph}>
         <TerminalTabView />
       </StaveProvider>
     );
 
-    const spawnBtn = view.getAllByText("New Sandboxed Terminal")[0];
-    expect(spawnBtn).toBeDefined();
-    if (spawnBtn) fireEvent.click(spawnBtn);
+    fireEvent.click(view.getByText("New Sandboxed Terminal"));
     await waitFor(() => {
-      expect(view.getByText("Sandboxed · Auto-Allow")).toBeTruthy();
+      expect(view.getByText("Sandboxed")).toBeTruthy();
     });
 
-    fireEvent.click(view.getByText("New Host Shell"));
-    await waitFor(() => {
-      expect(view.getByText("Host Shell · Unsandboxed · Local Only")).toBeTruthy();
-      expect(view.getByRole("alert")).toBeTruthy();
-    });
-
+    await view.findByTestId("solir-xterm-container");
+    canvas.mockRestore();
+    expect(view.queryByText("New Host Shell")).toBeNull();
+    expect(view.getByText("/copies/test")).toBeTruthy();
+    fireEvent.click(view.getByText("New Sandboxed Terminal"));
+    await waitFor(() => expect(env.graph.getState().activePtySessionId).toBe("pty-ui-2"));
     view.unmount();
     expect(env.killedIds).toEqual([]);
 
@@ -265,12 +301,11 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
         <TerminalTabView />
       </StaveProvider>
     );
-    const closeBtn = remounted.getAllByLabelText("Close terminal session")[0];
-    expect(closeBtn).toBeDefined();
-    if (closeBtn) fireEvent.click(closeBtn);
-    await waitFor(() => {
-      expect(env.killedIds).toEqual(["pty-ui-1"]);
-    });
+    const activeId = env.graph.getState().activePtySessionId;
+    expect(activeId).toBe("pty-ui-2");
+    fireEvent.click(remounted.getByLabelText("Close terminal session"));
+    await waitFor(() => expect(env.killedIds).toEqual([activeId]));
+    expect(env.graph.getState().ptySessionsById["pty-ui-1"]?.running).toBe(true);
 
     cleanup();
     env.graph.dispose();
@@ -284,7 +319,12 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByText("Open Sandbox Preview"));
+    fireEvent.click(view.getByText("Ephemeral Sandbox Preview"));
+    expect(env.browserRequests.some((r) => r.op === "openTab")).toBe(false);
+    const address = view.getByLabelText("Browser address bar");
+    fireEvent.focus(address);
+    fireEvent.change(address, { target: { value: "https://example.com" } });
+    fireEvent.submit(address.closest("form") as HTMLFormElement);
     await waitFor(() => {
       expect(view.getByTestId("solir-browser-viewport-slot")).toBeTruthy();
     });
@@ -303,7 +343,11 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
       ).toBe(true);
     });
 
-    env.emitBrowserEvent({ type: "agentState", tabId: "btab-1", active: true });
+    env.emitBrowserEvent({
+      type: "agentState",
+      tabId: env.graph.getState().activeBrowserTabId,
+      active: true,
+    });
     await waitFor(() => {
       expect(view.getByTestId("solir-browser-agent-banner")).toBeTruthy();
     });
@@ -312,8 +356,10 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     env.graph.dispose();
   });
 
-  it("supports browser AI annotation tray, sidebar batch review queue, and Chrome cookie import dialog", async () => {
+  it("supports browser AI annotation tray, sidebar batch review queue, and manual cookie import dialog", async () => {
     const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
+    await env.graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await env.graph.dispatcher.dispatch({ kind: "session.select", sessionId: "test" });
     const view = render(
       <StaveProvider graph={env.graph}>
         <EmbeddedBrowserSlotView />
@@ -321,7 +367,12 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByText("Open Dev Profile Tab"));
+    fireEvent.click(view.getByText("Persistent Dev Profile"));
+    expect(env.browserRequests.some((r) => r.op === "openTab")).toBe(false);
+    const address = view.getByLabelText("Browser address bar");
+    fireEvent.focus(address);
+    fireEvent.change(address, { target: { value: "https://example.com" } });
+    fireEvent.submit(address.closest("form") as HTMLFormElement);
     await waitFor(() => {
       expect(view.getByTestId("solir-browser-viewport-slot")).toBeTruthy();
     });
@@ -329,7 +380,9 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     fireEvent.click(view.getByTestId("solir-browser-devtools-btn"));
     await waitFor(() => {
       expect(
-        env.browserRequests.some((r) => r.op === "toggleDevTools" && r.tabId === "btab-1")
+        env.browserRequests.some(
+          (r) => r.op === "toggleDevTools" && r.tabId === env.graph.getState().activeBrowserTabId
+        )
       ).toBe(true);
     });
 
@@ -340,7 +393,7 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
 
     env.emitBrowserEvent({
       type: "annotationPicked",
-      tabId: "btab-1",
+      tabId: env.graph.getState().activeBrowserTabId,
       url: "https://example.com",
       selector: "#signup-btn",
       tagName: "button",
@@ -355,33 +408,55 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
       );
     });
 
-    const noteInput = view.getByPlaceholderText(
-      "Add instruction for AI (e.g. adjust spacing, update copy)..."
-    );
+    const noteInput = view.getByPlaceholderText("Add a comment…");
     fireEvent.change(noteInput, { target: { value: "Align with header baseline" } });
 
+    fireEvent.keyDown(noteInput, { key: "Enter", isComposing: true });
+    expect(view.getByRole("dialog", { name: "Add a comment…" })).toBeTruthy();
+    fireEvent.keyDown(noteInput, { key: "Enter" });
+    await waitFor(() => expect(view.queryByRole("dialog", { name: "Add a comment…" })).toBeNull());
+    expect(env.graph.getState().browserAnnotations[0]?.comment).toBe("Align with header baseline");
     const reviewSendBtn = view
       .getByTestId("solir-review-annotations-queue")
-      .querySelector("button[type='button']:last-of-type") as HTMLButtonElement;
+      .querySelector("section > div:last-child > button") as HTMLButtonElement;
     fireEvent.click(reviewSendBtn);
 
     await waitFor(() => {
       expect(env.graph.getState().browserAnnotations).toHaveLength(0);
     });
 
-    fireEvent.click(view.getByLabelText("Browser actions"));
-    fireEvent.click(view.getByText("Import Chrome or JSON cookies"));
+    expect(
+      Object.values(env.graph.getState().blocksById).some(
+        (block) =>
+          block.sessionId === "test" &&
+          block.content.includes("#signup-btn") &&
+          block.content.includes("Align with header baseline")
+      )
+    ).toBe(true);
+    fireEvent.keyDown(view.getByLabelText("Browser actions"), { key: "ArrowDown" });
+    fireEvent.click(await view.findByText("Manage cookies"));
+    const input = await view.findByLabelText("Paste a JSON array of cookies");
+    const rawPayload = JSON.stringify([{ domain: "example.com", name: "theme", value: "dark" }]);
+    fireEvent.change(input, { target: { value: rawPayload } });
+    fireEvent.click(view.getByText("Import Cookies"));
     await waitFor(() => {
-      expect(view.getByTestId("solir-browser-cookie-dialog")).toBeTruthy();
-      expect(view.getByText("Work Chrome")).toBeTruthy();
+      expect(env.browserRequests).toContainEqual({
+        op: "importJsonCookies",
+        rawPayload,
+        domainFilter: undefined,
+      });
+      expect(view.queryByTestId("solir-browser-cookie-dialog")).toBeNull();
     });
-
-    fireEvent.click(view.getByText("Import from Chrome"));
-    await waitFor(() => {
-      expect(
-        env.browserRequests.some((r) => r.op === "importChromeCookies" && r.profileId === "Default")
-      ).toBe(true);
-    });
+    fireEvent.keyDown(view.getByLabelText("Browser actions"), { key: "ArrowDown" });
+    fireEvent.click(await view.findByText("Manage cookies"));
+    const reopened = (await view.findByLabelText(
+      "Paste a JSON array of cookies"
+    )) as HTMLTextAreaElement;
+    expect(reopened.value).toBe("");
+    fireEvent.click(view.getByLabelText("Clear Cookies"));
+    expect(env.browserRequests.some((request) => request.op === "clearCookies")).toBe(false);
+    fireEvent.click(view.getByText("Clear Cookies"));
+    await waitFor(() => expect(env.browserRequests).toContainEqual({ op: "clearCookies" }));
 
     cleanup();
     env.graph.dispose();

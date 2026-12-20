@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Plus, RotateCcw } from "lucide-react";
-import { WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
+import { detachedTabId, WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
@@ -28,18 +28,39 @@ function buildNewTabIntent(
   };
 }
 
+function moveTabFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  if (!(event.target instanceof HTMLButtonElement) || event.target.getAttribute("role") !== "tab")
+    return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const index = tabs.indexOf(event.target);
+  const targets: Record<string, number> = {
+    ArrowLeft: (index + tabs.length - 1) % tabs.length,
+    ArrowRight: (index + 1) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1,
+  };
+  const next = tabs[targets[event.key] ?? -1];
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+  next.click();
+}
+
 export function WorkspaceTabStrip({ trailingActions }: { trailingActions?: ReactNode }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const workspaceTabs = useSlice((s) => s.workspaceTabs);
   const activeWorkspaceTabId = useSlice((s) => s.activeWorkspaceTabId);
+  const sessionId = useSlice((s) => s.activeSessionId);
   const detachedTabIds = useSlice((s) => s.detachedTabIds);
   const closedCount = useSlice((s) => s.closedTabUndoStack.length);
   const activeProjectId = useSlice((s) => s.activeProjectId);
-  const activeBrowserTitle = useSlice((s) => {
-    const b = s.browserTabs.find((item) => item.tabId === s.activeBrowserTabId);
+  const browserTabs = useSlice((s) => s.browserTabs);
+  const titleFor = (targetId?: string) => {
+    const b = browserTabs.find((item) => item.tabId === targetId);
     return b?.title || b?.url;
-  });
+  };
   const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
   const [dropTargetTabId, setDropTargetTabId] = useState<string | null>(null);
 
@@ -72,26 +93,32 @@ export function WorkspaceTabStrip({ trailingActions }: { trailingActions?: React
 
   return (
     <div
-      role="tablist"
       data-testid="solir-workspace-tab-strip"
-      className="solir-thin-scroll flex h-[44px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border/75 bg-card px-2.5"
+      className="flex h-12 min-w-0 shrink-0 items-center gap-1 border-b border-border/70 px-2"
     >
-      {workspaceTabs.map((tab) => (
-        <WorkspaceTabPill
-          key={tab.id}
-          tab={tab}
-          label={resolveTabLabel(tab, activeBrowserTitle, t)}
-          isActive={activeWorkspaceTabId === tab.id}
-          isDetached={detachedTabIds.includes(tab.id)}
-          isDragging={draggedTabId === tab.id}
-          isDropTarget={dropTargetTabId === tab.id && draggedTabId !== tab.id}
-          onDragStartTab={setDraggedTabId}
-          onDragOverTab={setDropTargetTabId}
-          onDropTab={handleDropTab}
-          onDragEndTab={clearDrag}
-          onKeyboardReorder={handleKeyboardReorder}
-        />
-      ))}
+      <div
+        role="tablist"
+        tabIndex={-1}
+        onKeyDown={moveTabFocus}
+        className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain py-1 [scrollbar-width:none]"
+      >
+        {workspaceTabs.map((tab) => (
+          <WorkspaceTabPill
+            key={tab.id}
+            tab={tab}
+            label={resolveTabLabel(tab, titleFor(tab.targetId), t)}
+            isActive={activeWorkspaceTabId === tab.id}
+            isDetached={detachedTabIds.includes(detachedTabId(sessionId, tab.id))}
+            isDragging={draggedTabId === tab.id}
+            isDropTarget={dropTargetTabId === tab.id && draggedTabId !== tab.id}
+            onDragStartTab={setDraggedTabId}
+            onDragOverTab={setDropTargetTabId}
+            onDropTab={handleDropTab}
+            onDragEndTab={clearDrag}
+            onKeyboardReorder={handleKeyboardReorder}
+          />
+        ))}
+      </div>
       <Button
         variant="ghost"
         size="icon-sm"

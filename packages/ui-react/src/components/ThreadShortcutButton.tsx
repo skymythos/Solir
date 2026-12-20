@@ -3,7 +3,6 @@ import type { SessionSummary } from "@solir/protocol";
 import type { StaveObjectGraph } from "@solir/stave";
 import { ArrowUpRight, GitBranch, MessageSquare } from "lucide-react";
 import { useOptionalSlice, useOptionalStaveGraph } from "../primitives/StaveContext";
-import { openThreadInProjectTabs } from "./workspace/projectViewMode";
 
 const THREAD_SESSION_ID_RE = /^sess-[a-zA-Z0-9_-]{6,}$/;
 const THREAD_SESSION_SPLIT_RE = /\b(sess-[a-zA-Z0-9_-]{6,})\b/g;
@@ -21,7 +20,6 @@ function formatThreadTooltip(session: SessionSummary): string {
 
 function openThreadSession(graph: StaveObjectGraph | null, sessionId: string): void {
   if (!graph) return;
-  openThreadInProjectTabs(sessionId);
   void graph.dispatcher.dispatch({ kind: "session.select", sessionId });
 }
 

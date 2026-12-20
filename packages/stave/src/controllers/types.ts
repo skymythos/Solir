@@ -1,14 +1,18 @@
+import type { SessionSummary } from "@solir/protocol";
 import type { NativeModules } from "@solir/native-spec";
 import type { I18nInstance } from "@solir/i18n";
 import type { ClefClient } from "../clef/client";
 import { createCodesTranslator, formatErrorForToast } from "../clef/errors";
+import type { ViewStorage } from "../state/viewTypes";
 import type { StaveStoreApi } from "../state/store";
 import type { A2uiSurfaceHub } from "./a2uiSurfaceHub";
 import type { SyncCoordinator } from "./syncController";
 
 export interface ControllerContext {
   readonly store: StaveStoreApi;
+  readonly viewStorage?: ViewStorage;
   readonly clef: ClefClient;
+  readonly pendingSessions: Map<string, Promise<SessionSummary>>;
   readonly sync: SyncCoordinator;
   readonly a2uiHub: A2uiSurfaceHub;
   readonly native: NativeModules;

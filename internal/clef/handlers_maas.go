@@ -55,16 +55,14 @@ func fromEffortListMap(src map[string]*clefpb.EffortList) map[string][]string {
 func (g *Gateway) maasStatePB() *clefpb.MaasState {
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
-	provIDs := make([]string, 0, len(g.maasProviders))
-	for id := range g.maasProviders {
-		provIDs = append(provIDs, id)
+	pbProvs := make([]*clefpb.MaasProvider, 0, len(g.maasProviders))
+	for id, provider := range g.maasProviders {
+		if provider == nil {
+			continue
+		}
+		pbProvs = append(pbProvs, convertMaasProviderPB(provider, g.resolveMaasAPIKey(id)))
 	}
-	sort.Strings(provIDs)
-	pbProvs := make([]*clefpb.MaasProvider, 0, len(provIDs))
-	for _, id := range provIDs {
-		key := g.resolveMaasAPIKey(id)
-		pbProvs = append(pbProvs, convertMaasProviderPB(g.maasProviders[id], key))
-	}
+	sort.Slice(pbProvs, func(i, j int) bool { return pbProvs[i].GetId() < pbProvs[j].GetId() })
 	routing := make(map[string]*clefpb.MaasCliRouting, len(g.maasRouting))
 	for cli, cfg := range g.maasRouting {
 		provName := ""

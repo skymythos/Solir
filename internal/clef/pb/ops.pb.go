@@ -55,23 +55,18 @@ const (
 	ClefOp_CLEF_OP_TOOLS_INSTALL  ClefOp = 33
 	ClefOp_CLEF_OP_TOOLS_UPGRADE  ClefOp = 34
 	// Workspace, projects, files, diffs
-	ClefOp_CLEF_OP_PROJECT_CREATE       ClefOp = 40
-	ClefOp_CLEF_OP_PROJECT_DELETE       ClefOp = 41
-	ClefOp_CLEF_OP_PROJECT_DIFF         ClefOp = 42
-	ClefOp_CLEF_OP_PROJECT_LIST_FILES   ClefOp = 43
-	ClefOp_CLEF_OP_PROJECT_READ_FILE    ClefOp = 44
-	ClefOp_CLEF_OP_PROJECT_WRITE_FILE   ClefOp = 45
-	ClefOp_CLEF_OP_PROJECT_SET_ARCHIVED ClefOp = 46
-	ClefOp_CLEF_OP_PROJECT_LIST_THREADS ClefOp = 47
-	ClefOp_CLEF_OP_WORKSPACE_TAB_UPSERT ClefOp = 48
-	ClefOp_CLEF_OP_WORKSPACE_TAB_CLOSE  ClefOp = 49
-	// Agent profiles (replaces legacy Employee), automations, browser, blobs, settings
+	ClefOp_CLEF_OP_PROJECT_CREATE               ClefOp = 40
+	ClefOp_CLEF_OP_PROJECT_DELETE               ClefOp = 41
+	ClefOp_CLEF_OP_PROJECT_DIFF                 ClefOp = 42
+	ClefOp_CLEF_OP_PROJECT_LIST_FILES           ClefOp = 43
+	ClefOp_CLEF_OP_PROJECT_READ_FILE            ClefOp = 44
+	ClefOp_CLEF_OP_PROJECT_WRITE_FILE           ClefOp = 45
+	ClefOp_CLEF_OP_PROJECT_SET_ARCHIVED         ClefOp = 46
+	ClefOp_CLEF_OP_PROJECT_LIST_THREADS         ClefOp = 47
 	ClefOp_CLEF_OP_PROFILES_LIST                ClefOp = 50
 	ClefOp_CLEF_OP_PROFILES_UPSERT              ClefOp = 51
 	ClefOp_CLEF_OP_AUTOMATIONS_LIST             ClefOp = 52
 	ClefOp_CLEF_OP_AUTOMATIONS_RUN              ClefOp = 53
-	ClefOp_CLEF_OP_BROWSER_STATUS               ClefOp = 54
-	ClefOp_CLEF_OP_BROWSER_ACTION               ClefOp = 55
 	ClefOp_CLEF_OP_BLOB_FETCH                   ClefOp = 56
 	ClefOp_CLEF_OP_SETTINGS_SET_LOCALE          ClefOp = 57
 	ClefOp_CLEF_OP_SETTINGS_SET_PERMISSION_MODE ClefOp = 58
@@ -82,8 +77,6 @@ const (
 	ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED      ClefOp = 63
 	ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER           ClefOp = 64
 	ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING           ClefOp = 65
-	ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT           ClefOp = 70
-	ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER          ClefOp = 71
 	ClefOp_CLEF_OP_PTY_LIST                       ClefOp = 72
 	ClefOp_CLEF_OP_PTY_SPAWN                      ClefOp = 73
 	ClefOp_CLEF_OP_PTY_RESIZE                     ClefOp = 74
@@ -175,13 +168,14 @@ const (
 	ClefOp_CLEF_OP_STORAGE_CLEANUP_SCAN           ClefOp = 164
 	ClefOp_CLEF_OP_STORAGE_CLEANUP_RUN            ClefOp = 165
 	ClefOp_CLEF_OP_TOOLS_DETECT_HOST_APPS         ClefOp = 166
-	ClefOp_CLEF_OP_PLUGINS_CONFIGURE              ClefOp = 167
+	ClefOp_CLEF_OP_SANDBOX_CHECK_AUTH             ClefOp = 167
 	ClefOp_CLEF_OP_PLUGINS_TEST_CONNECTION        ClefOp = 168
 	ClefOp_CLEF_OP_PLUGINS_RECONNECT              ClefOp = 169
 	ClefOp_CLEF_OP_PLUGINS_ACTION                 ClefOp = 170
 	ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL         ClefOp = 171
 	ClefOp_CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP ClefOp = 172
 	ClefOp_CLEF_OP_CONNECTOR_SET_BROWSER_MODE     ClefOp = 173
+	ClefOp_CLEF_OP_PLUGINS_CONFIGURE              ClefOp = 174
 )
 
 // Enum value maps for ClefOp.
@@ -221,14 +215,10 @@ var (
 		45:  "CLEF_OP_PROJECT_WRITE_FILE",
 		46:  "CLEF_OP_PROJECT_SET_ARCHIVED",
 		47:  "CLEF_OP_PROJECT_LIST_THREADS",
-		48:  "CLEF_OP_WORKSPACE_TAB_UPSERT",
-		49:  "CLEF_OP_WORKSPACE_TAB_CLOSE",
 		50:  "CLEF_OP_PROFILES_LIST",
 		51:  "CLEF_OP_PROFILES_UPSERT",
 		52:  "CLEF_OP_AUTOMATIONS_LIST",
 		53:  "CLEF_OP_AUTOMATIONS_RUN",
-		54:  "CLEF_OP_BROWSER_STATUS",
-		55:  "CLEF_OP_BROWSER_ACTION",
 		56:  "CLEF_OP_BLOB_FETCH",
 		57:  "CLEF_OP_SETTINGS_SET_LOCALE",
 		58:  "CLEF_OP_SETTINGS_SET_PERMISSION_MODE",
@@ -238,8 +228,6 @@ var (
 		63:  "CLEF_OP_MAAS_SET_PROVIDER_ENABLED",
 		64:  "CLEF_OP_MAAS_DELETE_PROVIDER",
 		65:  "CLEF_OP_MAAS_SET_CLI_ROUTING",
-		70:  "CLEF_OP_WORKSPACE_TAB_SELECT",
-		71:  "CLEF_OP_WORKSPACE_TAB_REORDER",
 		72:  "CLEF_OP_PTY_LIST",
 		73:  "CLEF_OP_PTY_SPAWN",
 		74:  "CLEF_OP_PTY_RESIZE",
@@ -331,13 +319,14 @@ var (
 		164: "CLEF_OP_STORAGE_CLEANUP_SCAN",
 		165: "CLEF_OP_STORAGE_CLEANUP_RUN",
 		166: "CLEF_OP_TOOLS_DETECT_HOST_APPS",
-		167: "CLEF_OP_PLUGINS_CONFIGURE",
+		167: "CLEF_OP_SANDBOX_CHECK_AUTH",
 		168: "CLEF_OP_PLUGINS_TEST_CONNECTION",
 		169: "CLEF_OP_PLUGINS_RECONNECT",
 		170: "CLEF_OP_PLUGINS_ACTION",
 		171: "CLEF_OP_SESSION_TAKEOVER_LOCAL",
 		172: "CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP",
 		173: "CLEF_OP_CONNECTOR_SET_BROWSER_MODE",
+		174: "CLEF_OP_PLUGINS_CONFIGURE",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                    0,
@@ -374,14 +363,10 @@ var (
 		"CLEF_OP_PROJECT_WRITE_FILE":             45,
 		"CLEF_OP_PROJECT_SET_ARCHIVED":           46,
 		"CLEF_OP_PROJECT_LIST_THREADS":           47,
-		"CLEF_OP_WORKSPACE_TAB_UPSERT":           48,
-		"CLEF_OP_WORKSPACE_TAB_CLOSE":            49,
 		"CLEF_OP_PROFILES_LIST":                  50,
 		"CLEF_OP_PROFILES_UPSERT":                51,
 		"CLEF_OP_AUTOMATIONS_LIST":               52,
 		"CLEF_OP_AUTOMATIONS_RUN":                53,
-		"CLEF_OP_BROWSER_STATUS":                 54,
-		"CLEF_OP_BROWSER_ACTION":                 55,
 		"CLEF_OP_BLOB_FETCH":                     56,
 		"CLEF_OP_SETTINGS_SET_LOCALE":            57,
 		"CLEF_OP_SETTINGS_SET_PERMISSION_MODE":   58,
@@ -391,8 +376,6 @@ var (
 		"CLEF_OP_MAAS_SET_PROVIDER_ENABLED":      63,
 		"CLEF_OP_MAAS_DELETE_PROVIDER":           64,
 		"CLEF_OP_MAAS_SET_CLI_ROUTING":           65,
-		"CLEF_OP_WORKSPACE_TAB_SELECT":           70,
-		"CLEF_OP_WORKSPACE_TAB_REORDER":          71,
 		"CLEF_OP_PTY_LIST":                       72,
 		"CLEF_OP_PTY_SPAWN":                      73,
 		"CLEF_OP_PTY_RESIZE":                     74,
@@ -484,13 +467,14 @@ var (
 		"CLEF_OP_STORAGE_CLEANUP_SCAN":           164,
 		"CLEF_OP_STORAGE_CLEANUP_RUN":            165,
 		"CLEF_OP_TOOLS_DETECT_HOST_APPS":         166,
-		"CLEF_OP_PLUGINS_CONFIGURE":              167,
+		"CLEF_OP_SANDBOX_CHECK_AUTH":             167,
 		"CLEF_OP_PLUGINS_TEST_CONNECTION":        168,
 		"CLEF_OP_PLUGINS_RECONNECT":              169,
 		"CLEF_OP_PLUGINS_ACTION":                 170,
 		"CLEF_OP_SESSION_TAKEOVER_LOCAL":         171,
 		"CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP": 172,
 		"CLEF_OP_CONNECTOR_SET_BROWSER_MODE":     173,
+		"CLEF_OP_PLUGINS_CONFIGURE":              174,
 	}
 )
 
@@ -601,7 +585,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xe6%\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xdf$\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -637,15 +621,11 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x19CLEF_OP_PROJECT_READ_FILE\x10,\x12\x1e\n" +
 	"\x1aCLEF_OP_PROJECT_WRITE_FILE\x10-\x12 \n" +
 	"\x1cCLEF_OP_PROJECT_SET_ARCHIVED\x10.\x12 \n" +
-	"\x1cCLEF_OP_PROJECT_LIST_THREADS\x10/\x12 \n" +
-	"\x1cCLEF_OP_WORKSPACE_TAB_UPSERT\x100\x12\x1f\n" +
-	"\x1bCLEF_OP_WORKSPACE_TAB_CLOSE\x101\x12\x19\n" +
+	"\x1cCLEF_OP_PROJECT_LIST_THREADS\x10/\x12\x19\n" +
 	"\x15CLEF_OP_PROFILES_LIST\x102\x12\x1b\n" +
 	"\x17CLEF_OP_PROFILES_UPSERT\x103\x12\x1c\n" +
 	"\x18CLEF_OP_AUTOMATIONS_LIST\x104\x12\x1b\n" +
-	"\x17CLEF_OP_AUTOMATIONS_RUN\x105\x12\x1a\n" +
-	"\x16CLEF_OP_BROWSER_STATUS\x106\x12\x1a\n" +
-	"\x16CLEF_OP_BROWSER_ACTION\x107\x12\x16\n" +
+	"\x17CLEF_OP_AUTOMATIONS_RUN\x105\x12\x16\n" +
 	"\x12CLEF_OP_BLOB_FETCH\x108\x12\x1f\n" +
 	"\x1bCLEF_OP_SETTINGS_SET_LOCALE\x109\x12(\n" +
 	"$CLEF_OP_SETTINGS_SET_PERMISSION_MODE\x10:\x12 \n" +
@@ -654,9 +634,7 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1fCLEF_OP_MAAS_UPDATE_ASSIGNMENTS\x10>\x12%\n" +
 	"!CLEF_OP_MAAS_SET_PROVIDER_ENABLED\x10?\x12 \n" +
 	"\x1cCLEF_OP_MAAS_DELETE_PROVIDER\x10@\x12 \n" +
-	"\x1cCLEF_OP_MAAS_SET_CLI_ROUTING\x10A\x12 \n" +
-	"\x1cCLEF_OP_WORKSPACE_TAB_SELECT\x10F\x12!\n" +
-	"\x1dCLEF_OP_WORKSPACE_TAB_REORDER\x10G\x12\x14\n" +
+	"\x1cCLEF_OP_MAAS_SET_CLI_ROUTING\x10A\x12\x14\n" +
 	"\x10CLEF_OP_PTY_LIST\x10H\x12\x15\n" +
 	"\x11CLEF_OP_PTY_SPAWN\x10I\x12\x16\n" +
 	"\x12CLEF_OP_PTY_RESIZE\x10J\x12\x14\n" +
@@ -747,14 +725,15 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1cCLEF_OP_SESSION_IMPORT_APPLY\x10\xa3\x01\x12!\n" +
 	"\x1cCLEF_OP_STORAGE_CLEANUP_SCAN\x10\xa4\x01\x12 \n" +
 	"\x1bCLEF_OP_STORAGE_CLEANUP_RUN\x10\xa5\x01\x12#\n" +
-	"\x1eCLEF_OP_TOOLS_DETECT_HOST_APPS\x10\xa6\x01\x12\x1e\n" +
-	"\x19CLEF_OP_PLUGINS_CONFIGURE\x10\xa7\x01\x12$\n" +
+	"\x1eCLEF_OP_TOOLS_DETECT_HOST_APPS\x10\xa6\x01\x12\x1f\n" +
+	"\x1aCLEF_OP_SANDBOX_CHECK_AUTH\x10\xa7\x01\x12$\n" +
 	"\x1fCLEF_OP_PLUGINS_TEST_CONNECTION\x10\xa8\x01\x12\x1e\n" +
 	"\x19CLEF_OP_PLUGINS_RECONNECT\x10\xa9\x01\x12\x1b\n" +
 	"\x16CLEF_OP_PLUGINS_ACTION\x10\xaa\x01\x12#\n" +
 	"\x1eCLEF_OP_SESSION_TAKEOVER_LOCAL\x10\xab\x01\x12+\n" +
 	"&CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP\x10\xac\x01\x12'\n" +
-	"\"CLEF_OP_CONNECTOR_SET_BROWSER_MODE\x10\xad\x01\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
+	"\"CLEF_OP_CONNECTOR_SET_BROWSER_MODE\x10\xad\x01\x12\x1e\n" +
+	"\x19CLEF_OP_PLUGINS_CONFIGURE\x10\xae\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

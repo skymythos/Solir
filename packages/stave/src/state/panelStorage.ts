@@ -1,0 +1,132 @@
+import { removeDraft } from "./draftStorage";
+import type {
+  WorkspaceLayoutMode,
+  WorkspaceTabDescriptor,
+  PanelLayout,
+  ViewStorage,
+} from "./viewTypes";
+import { parseWorkspaceLayoutMode, WORKSPACE_CHAT_HOME_TAB_ID } from "./workspaceTabs";
+import { parseWorkbenchTab } from "./types";
+
+function optionalString(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  return value;
+}
+
+function isStoredTool(kind: string): boolean {
+  if (kind === "terminal" || kind === "browser") return false;
+  return parseWorkbenchTab(kind) !== null;
+}
+
+function parseTab(raw: unknown, order: number): WorkspaceTabDescriptor | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const id = optionalString(value.id);
+  const kind = optionalString(value.kind);
+  if (!id || id === WORKSPACE_CHAT_HOME_TAB_ID || !kind || value.isPreview) return null;
+  const targetId = optionalString(value.targetId);
+  if (!isStoredTool(kind)) return null;
+  return {
+    id,
+    kind,
+    order,
+    targetId,
+    title: optionalString(value.title) ?? kind,
+    openerTabId: optionalString(value.openerTabId),
+    pinned: value.pinned === true,
+    isPreview: false,
+  };
+}
+
+function parseTabs(raw: unknown): readonly WorkspaceTabDescriptor[] {
+  if (!Array.isArray(raw)) return [];
+  const tabs: WorkspaceTabDescriptor[] = [];
+  const ids = new Set<string>();
+  for (const item of raw) {
+    const tab = parseTab(item, tabs.length);
+    if (!tab || ids.has(tab.id)) continue;
+    ids.add(tab.id);
+    tabs.push(tab);
+  }
+  return tabs;
+}
+
+export function durablePanel(raw: unknown): PanelLayout {
+  const data = raw as Partial<PanelLayout> | null;
+  const workspaceTabs = parseTabs(data?.workspaceTabs);
+  let workspaceLayoutMode = parseWorkspaceLayoutMode(data?.workspaceLayoutMode) ?? "chat";
+  if (!workspaceTabs.length) workspaceLayoutMode = "chat";
+  const activeWorkspaceTabId = storedFocus(
+    workspaceTabs,
+    workspaceLayoutMode,
+    data?.activeWorkspaceTabId
+  );
+  return { workspaceTabs, workspaceLayoutMode, activeWorkspaceTabId };
+}
+
+function storedFocus(
+  tabs: readonly WorkspaceTabDescriptor[],
+  mode: WorkspaceLayoutMode,
+  selected?: string
+): string {
+  if (mode === "full" && selected === WORKSPACE_CHAT_HOME_TAB_ID) return selected;
+  if (selected && tabs.some((tab) => tab.id === selected)) return selected;
+  return tabs[0]?.id ?? "";
+}
+
+function storageKey(windowId: string, key: string): string {
+  return `solir.panel.v1:${windowId}:${key}`;
+}
+
+export function loadPanel(prefs: ViewStorage | undefined, key: string): PanelLayout {
+  const raw = prefs?.storage.getString(storageKey(prefs.windowId, key));
+  if (!raw) return durablePanel(null);
+  try {
+    return durablePanel(JSON.parse(raw));
+  } catch {
+    return durablePanel(null);
+  }
+}
+
+export function removePanel(prefs: ViewStorage, key: string) {
+  prefs.storage.remove(storageKey(prefs.windowId, key));
+  removeDraft(prefs, key);
+}
+
+export function savePanel(prefs: ViewStorage, key: string, layout: PanelLayout): void {
+  const encoded = JSON.stringify(durablePanel(layout));
+  const name = storageKey(prefs.windowId, key);
+  if (prefs.storage.getString(name) !== encoded) prefs.storage.setString(name, encoded);
+}
+
+export const PANEL_LIMITS = {
+  left: { min: 240, max: 520, initial: 260 },
+  right: { min: 320, max: 1000, initial: 580 },
+} as const;
+
+export function panelWidth(side: keyof typeof PANEL_LIMITS, width: number): number {
+  const { min, max, initial } = PANEL_LIMITS[side];
+  if (!Number.isFinite(width)) return initial;
+  return Math.min(max, Math.max(min, Math.round(width)));
+}
+
+function readWidth(prefs: ViewStorage | undefined, side: keyof typeof PANEL_LIMITS) {
+  const raw = prefs?.storage.getString(storageKey(prefs.windowId, side));
+  if (!raw) return PANEL_LIMITS[side].initial;
+  return panelWidth(side, Number(raw));
+}
+
+export function initialWidths(prefs?: ViewStorage) {
+  return { sidebarWidth: readWidth(prefs, "left"), workbenchWidth: readWidth(prefs, "right") };
+}
+
+export function saveWidth(
+  prefs: ViewStorage | undefined,
+  side: keyof typeof PANEL_LIMITS,
+  value: number
+) {
+  const width = panelWidth(side, value);
+  prefs?.storage.setString(storageKey(prefs.windowId, side), String(width));
+  if (side === "left") return { sidebarWidth: width };
+  return { workbenchWidth: width };
+}

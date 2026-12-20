@@ -1,7 +1,3 @@
-//! Desktop Shell NativeModules Bridge (INV-03, INV-08, INV-10, INV-13)
-//! Backed by shared Rust `native-modules` (redb L2 + Iroh 1.x + X25519+ML-KEM-1024)
-//! and OS Keychain (`keyring` crate on macOS Keychain / Windows Credential Manager / Linux Secret Service).
-
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -84,15 +80,14 @@ impl ColorSchemePref {
     }
 }
 
-/// Non-empty, trimmed filesystem path parsed once at the L0 IPC boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NonEmptyPath(String);
 
 impl NonEmptyPath {
     pub fn parse(raw: &str) -> Result<Self, String> {
         let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err("file.openInHost requires a non-empty path".into());
+        if !std::path::Path::new(trimmed).is_absolute() || trimmed.contains('\0') {
+            return Err("file.openInHost requires an absolute path".into());
         }
         Ok(Self(trimmed.to_string()))
     }
@@ -102,8 +97,6 @@ impl NonEmptyPath {
     }
 }
 
-/// Parses a `solir://attachments/<sessionId>/<sha256>` handle cleanly (INV-08).
-/// Defense-in-Depth: path-traversal checks (`..`, `/`, empty segments) stay enforced here.
 pub fn parse_solir_attachment_uri(uri: &str) -> Option<(&str, &str)> {
     let rest = uri.strip_prefix("solir://attachments/")?;
     let (session_id, digest) = rest.split_once('/')?;
@@ -117,7 +110,6 @@ pub fn parse_solir_attachment_uri(uri: &str) -> Option<(&str, &str)> {
     Some((session_id, digest))
 }
 
-/// Canonical validated `solir://attachments/<sessionId>/<sha256>` handle parsed at L0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SolirAttachmentHandle(String);
 
@@ -132,7 +124,6 @@ impl SolirAttachmentHandle {
     }
 }
 
-/// Strongly typed `solir://` custom URI scheme route parsed once at the L0 scheme handler boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolirSchemeUri {
     Health,
@@ -154,16 +145,28 @@ impl SolirSchemeUri {
 
 const KEYCHAIN_INDEX_KV_KEY: &str = "solir.keychain.keys.v1";
 
-/// Cross-platform OS Keychain wrapper (macOS Keychain / Windows Credential Manager / Linux Secret Service)
-/// with deterministic in-memory mode when `SOLIR_KEYCHAIN_MODE=memory` (headless CI / tests).
-/// Tracks active key names (persisted in redb KV when available) so the Desktop Host can export
-/// all secrets strictly over the private `solird` stdin pipe without exposing plaintext to WebView.
 pub struct KeychainVault {
     service: String,
     memory_only: bool,
     mem: Mutex<HashMap<String, String>>,
     tracked_keys: Mutex<BTreeSet<String>>,
     index_core: Option<Arc<SolirNativeCore>>,
+}
+
+fn with_silent_keychain<T>(operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    #[cfg(target_os = "macos")]
+    let _guard = {
+        use security_framework::os::macos::keychain::SecKeychain;
+        static GUARD: Mutex<()> = Mutex::new(());
+        let lock = GUARD.lock().map_err(|_| "Keychain is unavailable")?;
+        let interactive = SecKeychain::user_interaction_allowed().map_err(|e| e.to_string())?;
+        let disabled = interactive
+            .then(SecKeychain::disable_user_interaction)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        (disabled, lock)
+    };
+    operation()
 }
 
 impl KeychainVault {
@@ -177,7 +180,7 @@ impl KeychainVault {
         index_core: Option<Arc<SolirNativeCore>>,
     ) -> Self {
         let mut initial_keys = BTreeSet::new();
-        if let Some(core) = &index_core {
+        if let Some(core) = index_core.as_ref().filter(|_| !memory_only) {
             if let Ok(Some(raw)) = core.kv_get(KEYCHAIN_INDEX_KV_KEY.to_string()) {
                 if let Ok(keys) = serde_json::from_str::<Vec<String>>(&raw) {
                     initial_keys.extend(keys);
@@ -194,6 +197,9 @@ impl KeychainVault {
     }
 
     fn persist_key_index(&self, keys: &BTreeSet<String>) {
+        if self.memory_only {
+            return;
+        }
         if let Some(core) = &self.index_core {
             let list: Vec<&String> = keys.iter().collect();
             if let Ok(encoded) = serde_json::to_string(&list) {
@@ -203,86 +209,95 @@ impl KeychainVault {
     }
 
     pub fn has_key(&self, key: &str) -> Result<bool, String> {
+        let keys = self
+            .tracked_keys
+            .lock()
+            .map_err(|_| "Keychain index unavailable")?;
+        if !keys.contains(key) {
+            return Ok(false);
+        }
         if self.memory_only {
-            let guard = self
-                .mem
-                .lock()
-                .map_err(|_| "keychain lock poisoned".to_string())?;
-            return Ok(guard.contains_key(key));
+            return Ok(true);
         }
-        let entry = keyring::Entry::new(&self.service, key).map_err(|e| e.to_string())?;
-        match entry.get_password() {
-            Ok(_) => Ok(true),
-            Err(keyring::Error::NoEntry) => Ok(false),
-            Err(err) => Err(err.to_string()),
-        }
+        with_silent_keychain(|| {
+            let entry = keyring::Entry::new(&self.service, key).map_err(|e| e.to_string())?;
+            match entry.get_password() {
+                Ok(_) => Ok(true),
+                Err(keyring::Error::NoEntry) => Ok(false),
+                Err(err) => Err(err.to_string()),
+            }
+        })
     }
 
     pub fn set_secret(&self, key: &str, value: &str) -> Result<(), String> {
+        if key.trim().is_empty() || key.trim() != key || value.is_empty() {
+            return Err("Invalid secret".into());
+        }
+        let mut keys = self
+            .tracked_keys
+            .lock()
+            .map_err(|_| "Keychain index unavailable")?;
         if self.memory_only {
-            let mut guard = self
-                .mem
+            self.mem
                 .lock()
-                .map_err(|_| "keychain lock poisoned".to_string())?;
-            guard.insert(key.to_string(), value.to_string());
+                .map_err(|_| "Keychain unavailable")?
+                .insert(key.into(), value.into());
         } else {
-            let entry = keyring::Entry::new(&self.service, key).map_err(|e| e.to_string())?;
-            entry.set_password(value).map_err(|e| e.to_string())?;
+            with_silent_keychain(|| {
+                let entry = keyring::Entry::new(&self.service, key).map_err(|e| e.to_string())?;
+                entry.set_password(value).map_err(|e| e.to_string())
+            })?;
         }
-        if let Ok(mut keys) = self.tracked_keys.lock() {
-            keys.insert(key.to_string());
-            self.persist_key_index(&keys);
-        }
+        keys.insert(key.into());
+        self.persist_key_index(&keys);
         Ok(())
     }
 
     pub fn delete_secret(&self, key: &str) -> Result<(), String> {
+        let mut keys = self
+            .tracked_keys
+            .lock()
+            .map_err(|_| "Keychain index unavailable")?;
         if self.memory_only {
-            let mut guard = self
-                .mem
+            self.mem
                 .lock()
-                .map_err(|_| "keychain lock poisoned".to_string())?;
-            guard.remove(key);
+                .map_err(|_| "Keychain unavailable")?
+                .remove(key);
         } else {
-            let entry = keyring::Entry::new(&self.service, key).map_err(|e| e.to_string())?;
-            match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => {}
-                Err(err) => return Err(err.to_string()),
-            }
+            with_silent_keychain(|| {
+                let entry = keyring::Entry::new(&self.service, key).map_err(|e| e.to_string())?;
+                match entry.delete_credential() {
+                    Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                    Err(err) => Err(err.to_string()),
+                }
+            })?;
         }
-        if let Ok(mut keys) = self.tracked_keys.lock() {
-            keys.remove(key);
-            self.persist_key_index(&keys);
-        }
+        keys.remove(key);
+        self.persist_key_index(&keys);
         Ok(())
     }
 
-    /// Host-only export for injecting into the managed `solird` child process via stdin pipe.
-    /// Never exposed over Tauri invoke commands to the WebView.
     pub fn export_all_secrets(&self) -> HashMap<String, String> {
         if self.memory_only {
-            return self
-                .mem
-                .lock()
-                .map(|g| g.clone())
-                .unwrap_or_default();
+            return self.mem.lock().map(|g| g.clone()).unwrap_or_default();
         }
-        let keys: Vec<String> = self
-            .tracked_keys
-            .lock()
-            .map(|g| g.iter().cloned().collect())
-            .unwrap_or_default();
-        let mut out = HashMap::new();
-        for key in keys {
-            if let Ok(entry) = keyring::Entry::new(&self.service, &key) {
-                if let Ok(val) = entry.get_password() {
-                    if !val.is_empty() {
-                        out.insert(key, val);
-                    }
-                }
-            }
+        let Ok(keys) = self.tracked_keys.lock() else {
+            return HashMap::new();
+        };
+        if keys.is_empty() {
+            return HashMap::new();
         }
-        out
+        with_silent_keychain(|| {
+            Ok(keys
+                .iter()
+                .filter_map(|key| {
+                    let entry = keyring::Entry::new(&self.service, key).ok()?;
+                    let value = entry.get_password().ok()?;
+                    (!value.is_empty()).then(|| (key.clone(), value))
+                })
+                .collect())
+        })
+        .unwrap_or_default()
     }
 }
 
@@ -291,19 +306,15 @@ pub struct DesktopShellRuntime {
     pub p2p: IrohP2PConfig,
     pub handles: HandleStore,
     pub core: Option<Arc<SolirNativeCore>>,
-    pub keychain: KeychainVault,
+    pub keychain: Arc<KeychainVault>,
     pub color_scheme: ColorSchemePref,
-    pub clipboard_last: Option<String>,
+    clipboard: Option<arboard::Clipboard>,
 }
 
 fn default_redb_path() -> PathBuf {
-    if let Ok(home) = std::env::var("SOLIR_HOME").or_else(|_| std::env::var("HOME")) {
-        return PathBuf::from(home)
-            .join(".solir")
-            .join("index")
-            .join("desktop-l2.redb");
-    }
-    std::env::temp_dir().join("solir-desktop-l2.redb")
+    crate::sidecar::resolve_solir_home()
+        .join("index")
+        .join("desktop-l2.redb")
 }
 
 impl DesktopShellRuntime {
@@ -325,10 +336,20 @@ impl DesktopShellRuntime {
             p2p,
             handles: HandleStore::default(),
             core,
-            keychain,
+            keychain: Arc::new(keychain),
             color_scheme: ColorSchemePref::System,
-            clipboard_last: None,
+            clipboard: None,
         }
+    }
+
+    pub fn copy_to_clipboard(&mut self, text: String) -> Result<(), String> {
+        let clipboard = match self.clipboard.as_mut() {
+            Some(clipboard) => clipboard,
+            None => self
+                .clipboard
+                .insert(arboard::Clipboard::new().map_err(|e| e.to_string())?),
+        };
+        clipboard.set_text(text).map_err(|e| e.to_string())
     }
 
     pub fn put_handle_bytes(&mut self, handle: &str, bytes: Vec<u8>) -> Result<(), String> {
@@ -360,6 +381,9 @@ impl DesktopShellRuntime {
     }
 
     pub fn kv_get(&self, key: &str) -> Result<Option<String>, String> {
+        if key == KEYCHAIN_INDEX_KV_KEY {
+            return Err("Reserved storage key".into());
+        }
         match &self.core {
             Some(core) => core.kv_get(key.to_string()).map_err(|e| e.to_string()),
             None => Ok(None),
@@ -367,6 +391,9 @@ impl DesktopShellRuntime {
     }
 
     pub fn kv_set(&self, key: &str, value: &str) -> Result<(), String> {
+        if key == KEYCHAIN_INDEX_KV_KEY {
+            return Err("Reserved storage key".into());
+        }
         match &self.core {
             Some(core) => core
                 .kv_set(key.to_string(), value.to_string())
@@ -376,6 +403,9 @@ impl DesktopShellRuntime {
     }
 
     pub fn kv_remove(&self, key: &str) -> Result<bool, String> {
+        if key == KEYCHAIN_INDEX_KV_KEY {
+            return Err("Reserved storage key".into());
+        }
         match &self.core {
             Some(core) => core.kv_remove(key.to_string()).map_err(|e| e.to_string()),
             None => Ok(false),
@@ -397,6 +427,9 @@ mod tests {
 
         let mut win = DesktopShellRuntime::new(DesktopTargetOS::Windows, None);
         assert!(win.capabilities.supports_mica_or_backdrop);
+        assert!(win.kv_get(KEYCHAIN_INDEX_KV_KEY).is_err());
+        assert!(win.kv_set(KEYCHAIN_INDEX_KV_KEY, "[]").is_err());
+        assert!(win.kv_remove(KEYCHAIN_INDEX_KV_KEY).is_err());
         assert!(win.p2p.is_zero_centralization_compliant());
 
         win.put_handle_bytes("solir://attachments/s1/ff", vec![1, 2, 3, 4])
@@ -409,7 +442,10 @@ mod tests {
         win.keychain.set_secret("api_key", "sk-solir-test").unwrap();
         assert!(win.keychain.has_key("api_key").unwrap());
         let exported = win.keychain.export_all_secrets();
-        assert_eq!(exported.get("api_key").map(String::as_str), Some("sk-solir-test"));
+        assert_eq!(
+            exported.get("api_key").map(String::as_str),
+            Some("sk-solir-test")
+        );
         win.keychain.delete_secret("api_key").unwrap();
         assert!(!win.keychain.has_key("api_key").unwrap());
         assert!(!win.keychain.export_all_secrets().contains_key("api_key"));
@@ -435,7 +471,10 @@ mod tests {
         );
         assert_eq!(parse_solir_attachment_uri("https://example.com/a"), None);
 
-        assert_eq!(SolirSchemeUri::parse("solir://health"), Some(SolirSchemeUri::Health));
+        assert_eq!(
+            SolirSchemeUri::parse("solir://health"),
+            Some(SolirSchemeUri::Health)
+        );
         assert_eq!(
             SolirSchemeUri::parse("solir://p2p/ticket"),
             Some(SolirSchemeUri::P2pTicket)
@@ -446,13 +485,18 @@ mod tests {
                 "solir://attachments/sess-1/abcdef".into()
             )))
         );
-        assert_eq!(SolirSchemeUri::parse("solir://attachments/../etc/passwd"), None);
+        assert_eq!(
+            SolirSchemeUri::parse("solir://attachments/../etc/passwd"),
+            None
+        );
         assert_eq!(SolirSchemeUri::parse("solir://unknown/route"), None);
     }
 
     #[test]
     fn non_empty_path_rejects_blank_inputs_at_l0() {
         assert!(NonEmptyPath::parse("").is_err());
+        assert!(NonEmptyPath::parse("--args").is_err());
+        assert!(NonEmptyPath::parse("file:///tmp/example").is_err());
         assert!(NonEmptyPath::parse("   \t\n ").is_err());
         assert_eq!(
             NonEmptyPath::parse("  /tmp/solir  ").unwrap().as_str(),

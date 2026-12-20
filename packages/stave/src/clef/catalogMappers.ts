@@ -18,11 +18,9 @@ import type {
   PbMcpServerInfo,
   PbSessionThread,
   PbSkillInfo,
-  PbWorkspaceTab,
   PbWorktreeInfo,
   SessionThreadSummary,
   SkillInfo,
-  WorkspaceTabDescriptor,
   WorktreeSummary,
 } from "@solir/protocol";
 
@@ -201,21 +199,6 @@ export function mapDiffFile(pb: MessageShape<typeof DiffFileSchema>): DiffFileSu
     added: pb.added,
     deleted: pb.deleted,
     patch: pb.patch,
-  };
-}
-
-export function mapWorkspaceTab(pb: PbWorkspaceTab): WorkspaceTabDescriptor {
-  return {
-    id: pb.id,
-    kind: pb.kind,
-    title: pb.title,
-    targetId: pb.targetId || undefined,
-    projectId: pb.projectId || undefined,
-    sessionId: pb.sessionId || undefined,
-    pinned: pb.pinned,
-    order: pb.order,
-    isPreview: pb.isPreview,
-    openerTabId: pb.openerTabId || undefined,
   };
 }
 

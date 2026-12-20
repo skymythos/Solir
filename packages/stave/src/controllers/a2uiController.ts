@@ -1,8 +1,4 @@
-import {
-  ClefOp,
-  SessionA2uiActionRequestSchema,
-  SessionA2uiActionResponseSchema,
-} from "@solir/protocol";
+import { ClefOp, SessionA2uiActionRequestSchema, SendPromptResponseSchema } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { updateSessionStreaming } from "./syncController";
 import { showErrorToast, type ControllerContext } from "./types";
@@ -54,9 +50,8 @@ async function handleA2uiSubmitAction(
         sourceComponentId: intent.sourceComponentId,
         actionName: intent.actionName,
         contextJson: JSON.stringify(intent.context),
-        idempotencyKey,
       },
-      resSchema: SessionA2uiActionResponseSchema,
+      resSchema: SendPromptResponseSchema,
       idempotencyKey,
     });
     ctx.a2uiHub.setSubmitting(intent.blockId, false, {
@@ -78,7 +73,12 @@ async function handleA2uiSubmitAction(
       error: formatErrorMessage(err),
     });
     const latest = ctx.store.getState();
-    ctx.store.setState(updateSessionStreaming(latest, intent.sessionId, false));
+    const processedIdempotencyKeys = { ...latest.processedIdempotencyKeys };
+    delete processedIdempotencyKeys[idempotencyKey];
+    ctx.store.setState({
+      ...updateSessionStreaming(latest, intent.sessionId, false),
+      processedIdempotencyKeys,
+    });
     showErrorToast(ctx, err, "Failed to submit A2UI action");
   }
 }

@@ -163,10 +163,6 @@ func DefaultRegistrySpecs() []ToolSpec {
 		{
 			ID: "agy", Name: "Antigravity", BinName: "agy", CapabilityTier: "tier1_acp",
 			VersionArgs: []string{"--version"}, LoginHint: "agy login",
-			AuthFiles: []string{
-				".gemini/antigravity-cli/.solir-auth-ok",
-				".gemini/antigravity-cli/settings.json",
-			},
 			Methods: []InstallMethod{
 				{
 					Kind:    MethodOfficialBinary,

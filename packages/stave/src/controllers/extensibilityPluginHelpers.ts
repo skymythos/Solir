@@ -15,16 +15,10 @@ import {
 import { mapPluginEntry, mapPluginRunActionResult } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { pluginActionBusyKeyOf, pluginPanelResultKey } from "../state/extensibilityState";
-import {
-  handleConfigImportApply,
-  handleConfigImportPreview,
-  runWithExtensibilityLoading,
-} from "./extensibilityImportHelpers";
+import { handleConfigImportApply, handleConfigImportPreview } from "./extensibilityImportHelpers";
 import { createExtensibilityPluginRuntimeHandlers } from "./extensibilityPluginRuntimeHelpers";
-import { upsertPluginEntry } from "./extensibilityShared";
+import { runWithExtensibilityLoading, upsertPluginEntry } from "./extensibilityShared";
 import { runWithErrorToast, type ControllerContext } from "./types";
-
-export { runWithExtensibilityLoading };
 
 export type ExtensibilityPluginHandlers = Pick<
   ParsedIntentRegistry,

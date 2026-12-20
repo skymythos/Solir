@@ -231,7 +231,7 @@ export function createSandboxHandlers(ctx: ControllerContext): SandboxHandlers {
           resSchema: ImportAuthResponseSchema,
         });
         if (!res.imported) {
-          ctx.showToast(`No local auth found for ${intent.toolId}`);
+          ctx.showToast(ctx.i18n.t("web:settings.authNotFound"));
           return;
         }
         const toolsRes = await ctx.clef.call({
@@ -246,7 +246,7 @@ export function createSandboxHandlers(ctx: ControllerContext): SandboxHandlers {
           miseDetected: toolsRes.miseDetected,
           clis: syncClisFromTools(s.clis, tools),
         }));
-        ctx.showToast(`Imported ${intent.toolId} auth into sandbox`);
+        ctx.showToast(ctx.i18n.t("web:settings.authImported"));
       }),
   };
 }

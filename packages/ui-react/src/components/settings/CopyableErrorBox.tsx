@@ -46,6 +46,8 @@ export function CopyableErrorBox(props: {
         type="button"
         variant="ghost"
         size="sm"
+        aria-label={resolveCopyLabel(copied, t)}
+        title={resolveCopyLabel(copied, t)}
         data-testid={props.copyTestId}
         className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-destructive/85 hover:bg-destructive/10 hover:text-destructive"
         onClick={handleCopy}
@@ -53,7 +55,6 @@ export function CopyableErrorBox(props: {
       >
         {copied && <Check className="size-3" />}
         {!copied && <Copy className="size-3" />}
-        <span>{resolveCopyLabel(copied, t)}</span>
       </Button>
     </div>
   );

@@ -203,29 +203,29 @@ func buildClaudeUpdatedQuestionInput(rawInput json.RawMessage, answers map[strin
 	return base
 }
 
-func emitClaudeSynthesizedDiff(
+func claudeSynthesizedDiff(
 	block claudeContentBlock,
 	parsed *parsedTurnRequest,
 	state *claudeTurnState,
-) {
+) *CanonicalEvent {
 	lower := strings.ToLower(strings.TrimSpace(block.Name))
 	if lower != "edit" && lower != "write" && lower != "multiedit" {
-		return
+		return nil
 	}
 	var in claudeEditInput
 	if err := json.Unmarshal(block.Input, &in); err != nil {
-		return
+		return nil
 	}
 	filePath := parsed.scrub(firstNonEmpty(in.FilePath, in.Path))
 	if filePath == "" {
-		return
+		return nil
 	}
 	diffText, added, deleted := synthesizeClaudeDiffPatch(lower, &in, parsed.scrub)
 	if diffText == "" {
-		return
+		return nil
 	}
 	ev := parsed.baseEvent(EventDiff)
-	ev.BlockID = "diff-" + firstNonEmpty(block.ID, filePath)
+	ev.BlockID = block.ID
 	ev.Title = filePath
 	ev.FilePath = filePath
 	ev.ToolKind = "file_change"
@@ -234,7 +234,7 @@ func emitClaudeSynthesizedDiff(
 	ev.DeletedLines = deleted
 	ev.Text = diffText
 	ev.Model = state.model
-	parsed.sink(ev)
+	return &ev
 }
 
 func synthesizeClaudeDiffPatch(
@@ -268,13 +268,13 @@ func formatClaudeHunk(oldStr, newStr string, scrub func(string) string) (string,
 	var b strings.Builder
 	var added, deleted int32
 	if cleanOld != "" {
-		for line := range strings.SplitSeq(cleanOld, "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(cleanOld, "\n"), "\n") {
 			b.WriteString("-" + line + "\n")
 			deleted++
 		}
 	}
 	if cleanNew != "" {
-		for line := range strings.SplitSeq(cleanNew, "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(cleanNew, "\n"), "\n") {
 			b.WriteString("+" + line + "\n")
 			added++
 		}
@@ -286,7 +286,7 @@ func claudePermissionModeArg(req *parsedTurnRequest) string {
 	if strings.EqualFold(req.collaborationMode, "plan") || req.readOnly {
 		return "plan"
 	}
-	if req.approvalPolicy == "never" {
+	if req.approvalPolicy == "never" || req.approvalPolicy == "acceptEdits" {
 		return "acceptEdits"
 	}
 	return "default"

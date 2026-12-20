@@ -39,10 +39,6 @@ func newWave2BGateway(t *testing.T, driver sandbox.Driver) (*Gateway, string) {
 	t.Helper()
 	solirHome := t.TempDir()
 	userHome := t.TempDir()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -55,22 +51,18 @@ func newWave2BGateway(t *testing.T, driver sandbox.Driver) (*Gateway, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr := projects.NewManager(userHome, solirHome, nil)
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       bus.NewEventBus(64),
 		Sessions:  sessions,
 		Policy:    policy,
 		Driver:    driver,
-		Projects:  projMgr,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr.SetProjectDirProvider(gw.ProjectDir)
 	t.Cleanup(func() {
 		_ = gw.Close()
 	})
@@ -78,6 +70,11 @@ func newWave2BGateway(t *testing.T, driver sandbox.Driver) (*Gateway, string) {
 }
 
 func invokePeerOp(t *testing.T, gw *Gateway, peer PeerContext, op clefpb.ClefOp, reqMsg proto.Message) (proto.Message, error) {
+	t.Helper()
+	return invokeKeyedPeerOp(t, gw, peer, op, reqMsg, "")
+}
+
+func invokeKeyedPeerOp(t *testing.T, gw *Gateway, peer PeerContext, op clefpb.ClefOp, reqMsg proto.Message, key string) (proto.Message, error) {
 	t.Helper()
 	var payload []byte
 	if reqMsg != nil {
@@ -92,7 +89,7 @@ func invokePeerOp(t *testing.T, gw *Gateway, peer PeerContext, op clefpb.ClefOp,
 		t.Fatalf("missing handler for op %s", op.String())
 	}
 	return handler(context.Background(), &peerConn{peer: peer}, &clefpb.RpcRequest{
-		ReqId:   "req-wave2b",
+		ReqId: "req-wave2b", IdempotencyKey: key,
 		Op:      op,
 		Payload: payload,
 	})
@@ -241,29 +238,36 @@ func TestReadFileBinaryIntactAndWorkspacePathMutations(t *testing.T) {
 		t.Fatalf("expected 8MiB cap on binary file, got len=%d total=%d truncated=%v", len(bigResp.GetRawBytes()), bigResp.GetTotalSize(), bigResp.GetTruncated())
 	}
 
+	workDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workDir, "notes.txt"), []byte("copy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gw.stateMu.Lock()
+	gw.sessionsMeta["files-copy"] = &clefpb.Session{Id: "files-copy", ProjectId: "proj-files", WorktreeMode: "worktree", WorktreePath: workDir}
+	gw.stateMu.Unlock()
 	mkMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_PROJECT_CREATE_DIR, &clefpb.ProjectCreateDirRequest{
-		ProjectId: "proj-files",
-		RelPath:   "nested/dir",
+		ProjectId: "proj-files", SessionId: "files-copy",
+		RelPath: "nested/dir",
 	})
 	if err != nil || !mkMsg.(*clefpb.ProjectPathMutationResponse).GetOk() {
 		t.Fatalf("create dir failed: msg=%+v err=%v", mkMsg, err)
 	}
 	renMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_PROJECT_RENAME_PATH, &clefpb.ProjectRenamePathRequest{
-		ProjectId: "proj-files",
-		OldPath:   "notes.txt",
-		NewPath:   "nested/dir/renamed.txt",
+		ProjectId: "proj-files", SessionId: "files-copy",
+		OldPath: "notes.txt",
+		NewPath: "nested/dir/renamed.txt",
 	})
 	if err != nil || renMsg.(*clefpb.ProjectPathMutationResponse).GetRelPath() != "nested/dir/renamed.txt" {
 		t.Fatalf("rename path failed: msg=%+v err=%v", renMsg, err)
 	}
 	delMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_PROJECT_DELETE_PATH, &clefpb.ProjectDeletePathRequest{
-		ProjectId: "proj-files",
-		RelPath:   "nested/dir/renamed.txt",
+		ProjectId: "proj-files", SessionId: "files-copy",
+		RelPath: "nested/dir/renamed.txt",
 	})
 	if err != nil || !delMsg.(*clefpb.ProjectPathMutationResponse).GetOk() {
 		t.Fatalf("delete path failed: msg=%+v err=%v", delMsg, err)
 	}
-	if _, err := os.Stat(filepath.Join(projDir, "nested", "dir", "renamed.txt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(workDir, "nested", "dir", "renamed.txt")); !os.IsNotExist(err) {
 		t.Fatalf("expected deleted file gone, err=%v", err)
 	}
 }
@@ -279,7 +283,7 @@ func TestClefGitHandlersAndWorktreeRouting(t *testing.T) {
 
 	gw.stateMu.Lock()
 	gw.projectsMeta["proj-git"] = &clefpb.Project{Id: "proj-git", Name: "Repo", Dir: repoDir}
-	gw.sessionsMeta["sess-wt"] = &clefpb.Session{Id: "sess-wt", ProjectId: "proj-git", WorktreePath: wtDir}
+	gw.sessionsMeta["sess-wt"] = &clefpb.Session{Id: "sess-wt", ProjectId: "proj-git", WorktreeMode: "worktree", WorktreePath: wtDir}
 	gw.stateMu.Unlock()
 
 	if err := os.WriteFile(filepath.Join(wtDir, "wt-only.txt"), []byte("from worktree\n"), 0o644); err != nil {
@@ -308,7 +312,7 @@ func TestClefGitHandlersAndWorktreeRouting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("git stage: %v", err)
 	}
-	if stageMsg.(*clefpb.GitStatusResponse).GetFiles()[0].GetStagedCode() != "A" {
+	if files := stageMsg.(*clefpb.GitStatusResponse).GetFiles(); len(files) == 0 || files[0].GetStagedCode() != "A" {
 		t.Fatalf("expected staged A file, got %+v", stageMsg)
 	}
 
@@ -324,16 +328,13 @@ func TestClefGitHandlersAndWorktreeRouting(t *testing.T) {
 		t.Fatalf("expected non-empty commit sha")
 	}
 
-	branchMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_BRANCHES, &clefpb.GitBranchesRequest{
+	_, err = invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_BRANCHES, &clefpb.GitBranchesRequest{
 		ProjectId:  "proj-git",
 		Action:     "delete",
 		BranchName: "solir/wt-1",
 	})
-	if err != nil {
-		t.Fatalf("git branch guarded delete: %v", err)
-	}
-	if !branchMsg.(*clefpb.GitBranchesResponse).GetRefusedUnmergedWork() {
-		t.Fatalf("expected RefusedUnmergedWork=true for unmerged worktree branch, got %+v", branchMsg)
+	if err == nil || !strings.Contains(err.Error(), "isolated thread") {
+		t.Fatalf("branch deletion from project root must be denied: %v", err)
 	}
 
 	logMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_LOG_AND_SYNC, &clefpb.GitLogAndSyncRequest{
@@ -410,8 +411,15 @@ func TestProjectConfigTrustGateSandboxExecutionAndDriftDetection(t *testing.T) {
 		t.Fatalf("expected untrusted setup script before approval, got %+v", cfgResp)
 	}
 
+	scriptDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(scriptDir, "solir.yaml"), []byte(yamlV1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gw.stateMu.Lock()
+	gw.sessionsMeta["script-copy"] = &clefpb.Session{Id: "script-copy", ProjectId: "proj-yaml", WorktreeMode: "worktree", WorktreePath: scriptDir}
+	gw.stateMu.Unlock()
 	blockedMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT, &clefpb.ProjectConfigRunScriptRequest{
-		ProjectId:    "proj-yaml",
+		ProjectId: "proj-yaml", SessionId: "script-copy",
 		Phase:        "setup",
 		ScriptName:   "bootstrap",
 		ApproveTrust: false,
@@ -425,7 +433,7 @@ func TestProjectConfigTrustGateSandboxExecutionAndDriftDetection(t *testing.T) {
 	}
 
 	approvedMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT, &clefpb.ProjectConfigRunScriptRequest{
-		ProjectId:    "proj-yaml",
+		ProjectId: "proj-yaml", SessionId: "script-copy",
 		Phase:        "setup",
 		ScriptName:   "bootstrap",
 		ApproveTrust: true,
@@ -447,16 +455,16 @@ func TestProjectConfigTrustGateSandboxExecutionAndDriftDetection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfgAfterMsg.(*clefpb.ProjectConfigResponse).GetSetupScripts()[0].GetTrusted() {
+	if scripts := cfgAfterMsg.(*clefpb.ProjectConfigResponse).GetSetupScripts(); len(scripts) == 0 || !scripts[0].GetTrusted() {
 		t.Fatalf("expected script trusted in ProjectConfigGetResponse after approval")
 	}
 
 	yamlV2 := "setup:\n  - name: bootstrap\n    command: echo tampered-command\n"
-	if err := os.WriteFile(yamlPath, []byte(yamlV2), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(scriptDir, "solir.yaml"), []byte(yamlV2), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	driftMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT, &clefpb.ProjectConfigRunScriptRequest{
-		ProjectId:    "proj-yaml",
+		ProjectId: "proj-yaml", SessionId: "script-copy",
 		Phase:        "setup",
 		ScriptName:   "bootstrap",
 		ApproveTrust: false,

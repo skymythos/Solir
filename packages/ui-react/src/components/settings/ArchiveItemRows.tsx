@@ -1,4 +1,4 @@
-import { FolderGit2, MessageSquare, RotateCcw, Trash2 } from "lucide-react";
+import { FolderGit2, MessageSquare, RotateCcw } from "lucide-react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { Badge } from "../ui/badge";
@@ -15,12 +15,10 @@ export function ArchivedProjectRow({
   proj,
   onOpen,
   onRestore,
-  onDelete,
 }: {
   readonly proj: WorkspaceProject;
   readonly onOpen: () => void;
   readonly onRestore: () => void;
-  readonly onDelete: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -45,16 +43,6 @@ export function ArchivedProjectRow({
           <RotateCcw className="mr-1 size-3" />
           {t("settings.archiveRestore")}
         </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label={t("settings.archiveDelete")}
-          onClick={onDelete}
-          className="text-muted-foreground hover:text-destructive"
-        >
-          <Trash2 className="size-3.5" />
-        </Button>
       </div>
     </div>
   );
@@ -66,14 +54,12 @@ export function ArchivedSessionRow({
   onToggleSelect,
   onOpen,
   onRestore,
-  onDelete,
 }: {
   readonly sess: SessionSummary;
   readonly selected: boolean;
   readonly onToggleSelect: () => void;
   readonly onOpen: () => void;
   readonly onRestore: () => void;
-  readonly onDelete: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -104,16 +90,6 @@ export function ArchivedSessionRow({
         <Button type="button" size="sm" variant="secondary" onClick={onRestore}>
           <RotateCcw className="mr-1 size-3" />
           {t("settings.archiveRestore")}
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label={t("settings.archiveDelete")}
-          onClick={onDelete}
-          className="text-muted-foreground hover:text-destructive"
-        >
-          <Trash2 className="size-3.5" />
         </Button>
       </div>
     </div>

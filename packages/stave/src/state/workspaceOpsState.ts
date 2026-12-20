@@ -12,16 +12,7 @@ import type {
   StorageCleanupScanResult,
 } from "@solir/protocol";
 
-export interface StaveSelectedFileOpsState {
-  readonly selectedFileRevision: string | null;
-  readonly selectedFileMediaType: string | null;
-  readonly selectedFileIsBinary: boolean;
-  readonly selectedFileRawBytes: Uint8Array | null;
-  readonly selectedFileSaving: boolean;
-  readonly selectedFileConflict: string | null;
-}
-
-export interface StaveWorkspaceOpsState extends StaveSelectedFileOpsState {
+export interface StaveWorkspaceOpsState {
   readonly gitStatus: GitStatusSummary | null;
   readonly gitBranches: readonly GitBranchSummary[];
   readonly gitStashes: readonly GitStashSummary[];
@@ -42,17 +33,7 @@ export interface StaveWorkspaceOpsState extends StaveSelectedFileOpsState {
   readonly lastStorageCleanupResult: StorageCleanupRunResult | null;
 }
 
-export const INITIAL_SELECTED_FILE_OPS_STATE: StaveSelectedFileOpsState = {
-  selectedFileRevision: null,
-  selectedFileMediaType: null,
-  selectedFileIsBinary: false,
-  selectedFileRawBytes: null,
-  selectedFileSaving: false,
-  selectedFileConflict: null,
-};
-
 export const INITIAL_WORKSPACE_OPS_STATE: StaveWorkspaceOpsState = {
-  ...INITIAL_SELECTED_FILE_OPS_STATE,
   gitStatus: null,
   gitBranches: [],
   gitStashes: [],

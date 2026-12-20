@@ -18,13 +18,13 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 	"google.golang.org/protobuf/proto"
 )
 
 const (
 	StatusDispatched          = "dispatched"
 	StatusSkippedPrecheck     = "skipped_precheck"
-	StatusDeferredWakeSettle  = "deferred_wake_settle"
 	StatusDeferredConcurrency = "deferred_concurrency"
 	StatusFailed              = "failed"
 
@@ -32,7 +32,6 @@ const (
 	DefaultMaxConcurrency         = 1
 	DefaultMaxGlobalConcurrency   = 4
 	DefaultWakeSettleSec          = 60
-	DefaultClockJumpThreshold     = 90 * time.Second
 	DefaultPrecheckTimeout        = 15 * time.Second
 	MaxPrecheckTimeout            = 60 * time.Second
 	DefaultMaxPrecheckOutputBytes = 16 * 1024
@@ -50,7 +49,6 @@ type SchedulerConfig struct {
 	MaxHistory             int
 	MaxGlobalConcurrency   int
 	DefaultWakeSettleSec   int
-	ClockJumpThreshold     time.Duration
 	DefaultPrecheckTimeout time.Duration
 	MaxPrecheckTimeout     time.Duration
 	MaxPrecheckOutputBytes int
@@ -60,32 +58,15 @@ type SchedulerConfig struct {
 type PrecheckRequest struct {
 	RunID          string
 	AutomationID   string
-	SessionID      string
-	TriggerKind    string
 	WorkDir        string
 	PrecheckCmd    string
 	MaxConcurrency int
-	WakeSettleSec  int
-	ForceManual    bool
 	Now            time.Time
 	Timeout        time.Duration
 }
 
-type persistedRunRecord struct {
-	RunID            string `json:"runId"`
-	AutomationID     string `json:"automationId"`
-	SessionID        string `json:"sessionId,omitempty"`
-	TriggerKind      string `json:"triggerKind"`
-	Status           string `json:"status"`
-	PrecheckExitCode int32  `json:"precheckExitCode"`
-	PrecheckOutput   string `json:"precheckOutput,omitempty"`
-	StartedAt        string `json:"startedAt"`
-	FinishedAt       string `json:"finishedAt,omitempty"`
-}
-
 type persistedRunHistory struct {
-	Version int                  `json:"version"`
-	Runs    []persistedRunRecord `json:"runs"`
+	Runs statefile.Messages[*clefpb.AutomationRunRecord] `json:"runs"`
 }
 
 type Scheduler struct {
@@ -97,7 +78,6 @@ type Scheduler struct {
 	maxHistory             int
 	maxGlobalConcurrency   int
 	defaultWakeSettleSec   int
-	clockJumpThreshold     time.Duration
 	defaultPrecheckTimeout time.Duration
 	maxPrecheckTimeout     time.Duration
 	maxPrecheckOutputBytes int
@@ -108,8 +88,6 @@ type Scheduler struct {
 	runs            []*clefpb.AutomationRunRecord
 	activeByAuto    map[string]int
 	activeTotal     int
-	lastTickAt      time.Time
-	lastWakeAt      time.Time
 	wakeSettleUntil time.Time
 }
 
@@ -155,7 +133,6 @@ func buildSchedulerDefaults(cfg SchedulerConfig) *Scheduler {
 		maxHistory:             positiveIntOr(cfg.MaxHistory, DefaultMaxHistory),
 		maxGlobalConcurrency:   positiveIntOr(cfg.MaxGlobalConcurrency, DefaultMaxGlobalConcurrency),
 		defaultWakeSettleSec:   positiveIntOr(cfg.DefaultWakeSettleSec, DefaultWakeSettleSec),
-		clockJumpThreshold:     positiveDurationOr(cfg.ClockJumpThreshold, DefaultClockJumpThreshold),
 		defaultPrecheckTimeout: defaultTimeout,
 		maxPrecheckTimeout:     maxTimeout,
 		maxPrecheckOutputBytes: positiveIntOr(cfg.MaxPrecheckOutputBytes, DefaultMaxPrecheckOutputBytes),
@@ -164,39 +141,13 @@ func buildSchedulerDefaults(cfg SchedulerConfig) *Scheduler {
 	}
 }
 
-func (s *Scheduler) NotifyWake(now time.Time, settleSec int) {
-	if now.IsZero() {
-		now = s.now()
-	}
-	s.mu.Lock()
-	s.notifyWakeLocked(now, settleSec)
-	s.mu.Unlock()
-}
-
-func (s *Scheduler) CheckClockJump(now time.Time, settleSec int) bool {
-	if now.IsZero() {
-		now = s.now()
-	}
+func (s *Scheduler) NotifyWake() {
+	until := s.now().Add(time.Duration(s.defaultWakeSettleSec) * time.Second)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if s.lastTickAt.IsZero() {
-		s.lastTickAt = now
-		return false
+	if until.After(s.wakeSettleUntil) {
+		s.wakeSettleUntil = until
 	}
-	wallDelta := now.Round(0).Sub(s.lastTickAt.Round(0))
-	s.lastTickAt = now
-	if wallDelta > s.clockJumpThreshold {
-		s.notifyWakeLocked(now, settleSec)
-		return true
-	}
-	return false
-}
-
-func (s *Scheduler) WakeSettleUntil() time.Time {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.wakeSettleUntil
 }
 
 func (s *Scheduler) AcquireSlot(automationID string, maxConcurrency int) bool {
@@ -243,39 +194,18 @@ func (s *Scheduler) ReleaseSlot(automationID string) {
 	}
 }
 
-func (s *Scheduler) ActiveRuns() int32 {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return clampInt32(s.activeTotal)
-}
-
-func (s *Scheduler) ActiveRunsFor(automationID string) int {
-	cleanID := strings.TrimSpace(automationID)
-	if cleanID == "" {
-		return 0
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.activeByAuto[cleanID]
-}
-
 func (s *Scheduler) RecordRun(rec *clefpb.AutomationRunRecord) {
 	if rec == nil {
 		return
 	}
-	cloned := cloneRunRecord(rec)
-
 	s.mu.Lock()
-	upsertRunRecordLocked(&s.runs, cloned, s.maxHistory)
-	snapshot := encodePersistedHistory(s.runs)
-	path := s.historyPath
-	s.mu.Unlock()
-
-	if path == "" {
+	defer s.mu.Unlock()
+	upsertRunRecordLocked(&s.runs, proto.CloneOf(rec), s.maxHistory)
+	if s.historyPath == "" {
 		return
 	}
-	if err := savePersistedHistory(path, snapshot); err != nil {
-		slog.Warn("persist automation run history failed", "path", path, "err", err)
+	if err := statefile.WriteJSON(s.historyPath, persistedRunHistory{Runs: s.runs}); err != nil {
+		slog.Warn("persist automation run history failed", "path", s.historyPath, "err", err)
 	}
 }
 
@@ -299,13 +229,6 @@ func (s *Scheduler) ListHistory(automationID string, limit int) *clefpb.Automati
 	}
 }
 
-func (s *Scheduler) EvaluateAndRecordPrecheck(
-	ctx context.Context,
-	req PrecheckRequest,
-) (bool, *clefpb.AutomationRunRecord) {
-	return s.EvaluateRunGate(ctx, req)
-}
-
 func (s *Scheduler) EvaluateRunGate(
 	ctx context.Context,
 	req PrecheckRequest,
@@ -315,34 +238,28 @@ func (s *Scheduler) EvaluateRunGate(
 		now = s.now()
 	}
 	autoID := strings.TrimSpace(req.AutomationID)
-	triggerKind := resolveTriggerKind(req.TriggerKind, req.ForceManual)
 	runID := strings.TrimSpace(req.RunID)
 	if runID == "" {
 		runID = fmt.Sprintf("arun-%d-%d", now.UnixMilli(), s.nextSeq.Add(1))
 	}
-	if !req.ForceManual && s.isWakeSettling(now, req.WakeSettleSec) {
-		rec := buildRunRecord(runID, autoID, req.SessionID, triggerKind, StatusDeferredWakeSettle, 0, "", now, now)
-		s.RecordRun(rec)
-		return false, rec
-	}
 	if !s.AcquireSlot(autoID, req.MaxConcurrency) {
-		rec := buildRunRecord(runID, autoID, req.SessionID, triggerKind, StatusDeferredConcurrency, 0, "", now, now)
+		rec := buildRunRecord(runID, autoID, StatusDeferredConcurrency, 0, "", now, now)
 		s.RecordRun(rec)
 		return false, rec
 	}
 	precheckCmd := strings.TrimSpace(req.PrecheckCmd)
 	if precheckCmd == "" {
-		rec := buildRunRecord(runID, autoID, req.SessionID, triggerKind, StatusDispatched, 0, "", now, time.Time{})
+		rec := buildRunRecord(runID, autoID, StatusDispatched, 0, "", now, time.Time{})
 		s.RecordRun(rec)
 		return true, rec
 	}
-	return s.runAndRecordPrecheck(ctx, req, runID, autoID, triggerKind, precheckCmd, now)
+	return s.runAndRecordPrecheck(ctx, req, runID, autoID, precheckCmd, now)
 }
 
 func (s *Scheduler) runAndRecordPrecheck(
 	ctx context.Context,
 	req PrecheckRequest,
-	runID, autoID, triggerKind, precheckCmd string,
+	runID, autoID, precheckCmd string,
 	now time.Time,
 ) (bool, *clefpb.AutomationRunRecord) {
 	start := time.Now()
@@ -350,11 +267,11 @@ func (s *Scheduler) runAndRecordPrecheck(
 	finishedAt := now.Add(time.Since(start))
 	if exitCode != 0 {
 		s.ReleaseSlot(autoID)
-		rec := buildRunRecord(runID, autoID, req.SessionID, triggerKind, StatusSkippedPrecheck, exitCode, output, now, finishedAt)
+		rec := buildRunRecord(runID, autoID, StatusSkippedPrecheck, exitCode, output, now, finishedAt)
 		s.RecordRun(rec)
 		return false, rec
 	}
-	rec := buildRunRecord(runID, autoID, req.SessionID, triggerKind, StatusDispatched, 0, output, now, time.Time{})
+	rec := buildRunRecord(runID, autoID, StatusDispatched, 0, output, now, time.Time{})
 	s.RecordRun(rec)
 	return true, rec
 }
@@ -389,31 +306,6 @@ func (s *Scheduler) executePrecheck(
 
 	runErr := prepared.Cmd.Run()
 	return parsePrecheckOutcome(runCtx, runErr, outBuf.String())
-}
-
-func (s *Scheduler) notifyWakeLocked(now time.Time, settleSec int) {
-	sec := positiveIntOr(settleSec, s.defaultWakeSettleSec)
-	until := now.Add(time.Duration(sec) * time.Second)
-	s.lastWakeAt = now
-	if until.After(s.wakeSettleUntil) {
-		s.wakeSettleUntil = until
-	}
-}
-
-func (s *Scheduler) isWakeSettling(now time.Time, perAutoSettleSec int) bool {
-	s.mu.RLock()
-	lastWake := s.lastWakeAt
-	globalUntil := s.wakeSettleUntil
-	s.mu.RUnlock()
-
-	effectiveUntil := globalUntil
-	if perAutoSettleSec > 0 && !lastWake.IsZero() {
-		effectiveUntil = lastWake.Add(time.Duration(perAutoSettleSec) * time.Second)
-	}
-	if effectiveUntil.IsZero() {
-		return false
-	}
-	return now.Before(effectiveUntil)
 }
 
 func (s *Scheduler) resolvePrecheckTimeout(requested time.Duration) time.Duration {
@@ -467,20 +359,7 @@ func (s *Scheduler) loadHistory() error {
 	if err := json.Unmarshal(raw, &persisted); err != nil {
 		return fmt.Errorf("decode automation run history: %w", err)
 	}
-	records := make([]*clefpb.AutomationRunRecord, 0, len(persisted.Runs))
-	for _, item := range persisted.Runs {
-		records = append(records, &clefpb.AutomationRunRecord{
-			RunId:            item.RunID,
-			AutomationId:     item.AutomationID,
-			SessionId:        item.SessionID,
-			TriggerKind:      item.TriggerKind,
-			Status:           item.Status,
-			PrecheckExitCode: item.PrecheckExitCode,
-			PrecheckOutput:   item.PrecheckOutput,
-			StartedAt:        item.StartedAt,
-			FinishedAt:       item.FinishedAt,
-		})
-	}
+	records := persisted.Runs
 	if len(records) > s.maxHistory {
 		records = records[len(records)-s.maxHistory:]
 	}
@@ -539,7 +418,7 @@ func parsePrecheckOutcome(runCtx context.Context, runErr error, output string) (
 }
 
 func buildRunRecord(
-	runID, automationID, sessionID, triggerKind, status string,
+	runID, automationID, status string,
 	exitCode int32,
 	output string,
 	startedAt, finishedAt time.Time,
@@ -547,8 +426,7 @@ func buildRunRecord(
 	rec := &clefpb.AutomationRunRecord{
 		RunId:            runID,
 		AutomationId:     automationID,
-		SessionId:        strings.TrimSpace(sessionID),
-		TriggerKind:      triggerKind,
+		TriggerKind:      "manual",
 		Status:           status,
 		PrecheckExitCode: exitCode,
 		PrecheckOutput:   output,
@@ -558,17 +436,6 @@ func buildRunRecord(
 		rec.FinishedAt = finishedAt.UTC().Format(time.RFC3339)
 	}
 	return rec
-}
-
-func resolveTriggerKind(raw string, forceManual bool) string {
-	clean := strings.TrimSpace(raw)
-	if clean != "" {
-		return clean
-	}
-	if forceManual {
-		return "manual"
-	}
-	return "cron"
 }
 
 func upsertRunRecordLocked(runs *[]*clefpb.AutomationRunRecord, rec *clefpb.AutomationRunRecord, maxHistory int) {
@@ -605,85 +472,12 @@ func collectMatchingRuns(
 		if automationID != "" && rec.GetAutomationId() != automationID {
 			continue
 		}
-		out = append(out, cloneRunRecord(rec))
+		out = append(out, proto.CloneOf(rec))
 		if limit > 0 && len(out) >= limit {
 			break
 		}
 	}
 	return out
-}
-
-func cloneRunRecord(rec *clefpb.AutomationRunRecord) *clefpb.AutomationRunRecord {
-	cloned, ok := proto.Clone(rec).(*clefpb.AutomationRunRecord)
-	if !ok {
-		return &clefpb.AutomationRunRecord{}
-	}
-	return cloned
-}
-
-func encodePersistedHistory(runs []*clefpb.AutomationRunRecord) persistedRunHistory {
-	items := make([]persistedRunRecord, 0, len(runs))
-	for _, rec := range runs {
-		items = append(items, persistedRunRecord{
-			RunID:            rec.GetRunId(),
-			AutomationID:     rec.GetAutomationId(),
-			SessionID:        rec.GetSessionId(),
-			TriggerKind:      rec.GetTriggerKind(),
-			Status:           rec.GetStatus(),
-			PrecheckExitCode: rec.GetPrecheckExitCode(),
-			PrecheckOutput:   rec.GetPrecheckOutput(),
-			StartedAt:        rec.GetStartedAt(),
-			FinishedAt:       rec.GetFinishedAt(),
-		})
-	}
-	return persistedRunHistory{
-		Version: 1,
-		Runs:    items,
-	}
-}
-
-func savePersistedHistory(path string, payload persistedRunHistory) error {
-	raw, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode automation run history: %w", err)
-	}
-	return writeFileAtomic0600(path, raw)
-}
-
-func writeFileAtomic0600(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmpFile, err := os.CreateTemp(dir, ".solir-auto-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tmpFile.Close()
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err := tmpFile.Write(data); err != nil {
-		return err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	committed = true
-	return nil
 }
 
 func sanitizeSessionSegment(raw string) string {

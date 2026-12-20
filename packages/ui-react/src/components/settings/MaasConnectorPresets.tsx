@@ -1,8 +1,7 @@
-import { Globe } from "lucide-react";
+import { Feather, Globe } from "lucide-react";
 import type { MaasConnectorType, MaasGatewayKind } from "@solir/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { SkyMythosWingIcon } from "./ModelBrandIcon";
 
 export interface ConnectorPresetSpec {
   readonly id: MaasConnectorType;
@@ -61,7 +60,7 @@ export function ConnectorBadgeIcon(props: {
 }) {
   const effectiveType = resolveConnectorType(props.type, props.rootUrl, props.detectedKind);
   if (effectiveType === "skymythos") {
-    return <SkyMythosWingIcon className="size-3.5 shrink-0 text-primary" />;
+    return <Feather aria-hidden="true" className="size-3.5 shrink-0 text-primary" />;
   }
   if (effectiveType === "apigo") {
     return (

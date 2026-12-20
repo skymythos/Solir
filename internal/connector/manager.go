@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"runtime"
@@ -17,7 +16,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/coder/websocket"
+
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/ws"
 )
 
 const (
@@ -44,7 +47,7 @@ type Config struct {
 
 type tunnelSession struct {
 	clusterID string
-	ws        *wsConn
+	ws        *websocket.Conn
 	pendMu    sync.Mutex
 	pending   map[string]chan Frame
 	closed    chan struct{}
@@ -54,7 +57,7 @@ type tunnelSession struct {
 func (s *tunnelSession) closeConn() {
 	s.closeOnce.Do(func() {
 		close(s.closed)
-		if err := s.ws.Close(); err != nil {
+		if err := s.ws.CloseNow(); err != nil {
 			_ = err
 		}
 		s.failAllPending("connector tunnel closed")
@@ -274,21 +277,12 @@ func (m *Manager) exchangePairingCode(ctx context.Context, endpoint, code, devic
 		return exchangeResponse{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := m.httpClient.Do(req)
+	status, body, err := httpbody.Do(m.httpClient, req, 1<<20)
 	if err != nil {
 		return exchangeResponse{}, err
 	}
-	defer func() {
-		if closeErr := resp.Body.Close(); closeErr != nil {
-			_ = closeErr
-		}
-	}()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return exchangeResponse{}, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return exchangeResponse{}, fmt.Errorf("connector pairing failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if status < 200 || status >= 300 {
+		return exchangeResponse{}, fmt.Errorf("connector pairing failed (HTTP %d): %s", status, strings.TrimSpace(string(body)))
 	}
 	var out exchangeResponse
 	if err := json.Unmarshal(body, &out); err != nil {
@@ -478,7 +472,7 @@ func (m *Manager) CallRemoteRPC(ctx context.Context, clusterID, method string, p
 	if err != nil {
 		return nil, err
 	}
-	if err := sess.ws.WriteText(ctx, payload); err != nil {
+	if err := sess.ws.Write(ctx, websocket.MessageText, payload); err != nil {
 		return nil, ErrOffline
 	}
 	select {
@@ -517,17 +511,6 @@ func (m *Manager) SubscribeRemoteEvents(
 		return "", nil, err
 	}
 	return res.SubscriptionID, res.Backlog, nil
-}
-
-func (m *Manager) UnsubscribeRemoteEvents(ctx context.Context, clusterID, subscriptionID string) {
-	if strings.TrimSpace(subscriptionID) == "" {
-		return
-	}
-	if _, err := m.CallRemoteRPC(ctx, clusterID, "remote.events.unsubscribe", struct {
-		SubscriptionID string `json:"subscriptionId"`
-	}{SubscriptionID: subscriptionID}); err != nil {
-		_ = err
-	}
 }
 
 func (m *Manager) tunnelLoop() {
@@ -580,12 +563,11 @@ func (m *Manager) runTunnelOnce(clusterID, endpointURL, token string) {
 		return
 	}
 	m.setClusterState(clusterID, StateConnecting, "")
-	dialCtx, cancelDial := context.WithTimeout(m.ctx, 15*time.Second)
-	ws, err := dialTunnelWS(dialCtx, tunnelURL, token)
-	cancelDial()
+	headers := http.Header{"Authorization": {"Bearer " + strings.TrimSpace(token)}}
+	conn, status, err := ws.Dial(m.ctx, tunnelURL, headers, nil)
 	if err != nil {
 		state := StateOffline
-		if strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "HTTP 403") {
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
 			state = StateAuthError
 		}
 		m.setClusterState(clusterID, state, err.Error())
@@ -594,7 +576,7 @@ func (m *Manager) runTunnelOnce(clusterID, endpointURL, token string) {
 
 	sess := &tunnelSession{
 		clusterID: clusterID,
-		ws:        ws,
+		ws:        conn,
 		pending:   make(map[string]chan Frame),
 		closed:    make(chan struct{}),
 	}
@@ -632,7 +614,7 @@ func (m *Manager) serveSessionFrames(sess *tunnelSession) {
 		m.heartbeatLoop(sess, hbDone)
 	})
 	for {
-		raw, err := sess.ws.ReadText(m.ctx)
+		_, raw, err := sess.ws.Read(m.ctx)
 		if err != nil {
 			return
 		}
@@ -667,7 +649,7 @@ func (m *Manager) replyIncomingRPC(sess *tunnelSession, frame Frame) {
 	}
 	writeCtx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
 	defer cancel()
-	if wErr := sess.ws.WriteText(writeCtx, payload); wErr != nil {
+	if wErr := sess.ws.Write(writeCtx, websocket.MessageText, payload); wErr != nil {
 		_ = wErr
 	}
 }
@@ -697,7 +679,7 @@ func (m *Manager) heartbeatLoop(sess *tunnelSession, done <-chan struct{}) {
 		case <-ticker.C:
 			hbPayload := m.marshalHeartbeatPayload(sess.clusterID)
 			writeCtx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
-			err := sess.ws.WriteText(writeCtx, hbPayload)
+			err := sess.ws.Write(writeCtx, websocket.MessageText, hbPayload)
 			cancel()
 			if err != nil {
 				sess.closeConn()

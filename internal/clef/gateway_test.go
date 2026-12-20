@@ -33,10 +33,6 @@ func TestClefGatewayUnixSocketProtobufAndReverseApproval(t *testing.T) {
 	solirHome := t.TempDir()
 	userHome := t.TempDir()
 
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +54,6 @@ func TestClefGatewayUnixSocketProtobufAndReverseApproval(t *testing.T) {
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       eb,
 		Sessions:  sessStore,
@@ -69,7 +64,7 @@ func TestClefGatewayUnixSocketProtobufAndReverseApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = gw.Close() }()
-	gw.Scrubber().SetSecrets([]string{"sk-live-secret-99999"})
+	gw.scrubber.SetSecrets([]string{"sk-live-secret-99999"})
 
 	// Pair over real Unix Domain Socket
 	sockDir, err := os.MkdirTemp("/tmp", "clef-")
@@ -234,7 +229,7 @@ func TestClefGatewayUnixSocketProtobufAndReverseApproval(t *testing.T) {
 	}
 
 	// 4. Verify SecretScrubber masked secret
-	if got := gw.Scrubber().ScrubString("token=sk-live-secret-99999"); strings.Contains(got, "sk-live-secret") {
+	if got := gw.scrubber.ScrubString("token=sk-live-secret-99999"); strings.Contains(got, "sk-live-secret") {
 		t.Fatalf("secret leaked past SecretScrubber: %q", got)
 	}
 }

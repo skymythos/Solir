@@ -1,8 +1,6 @@
 package sessionlog
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -55,10 +53,6 @@ func TestTruncateAfterSeqRewritesShardsRebuildsIdemAndCleansBboltIndex(t *testin
 		}
 	}
 
-	if _, err := st.WriteSnapshot("sess-trunc", json.RawMessage(`{"at":4}`)); err != nil {
-		t.Fatalf("WriteSnapshot: %v", err)
-	}
-
 	shardsBefore, err := listShardFiles(filepath.Join(st.rootDir, "sess-trunc"))
 	if err != nil || len(shardsBefore) != 2 {
 		t.Fatalf("expected 2 shards before truncate, got %v err=%v", shardsBefore, err)
@@ -76,10 +70,6 @@ func TestTruncateAfterSeqRewritesShardsRebuildsIdemAndCleansBboltIndex(t *testin
 	if err != nil || len(shardsAfter) != 1 || filepath.Base(shardsAfter[0]) != "events.0001.jsonl" {
 		t.Fatalf("expected only events.0001.jsonl after truncate, got %v err=%v", shardsAfter, err)
 	}
-	if _, statErr := os.Stat(filepath.Join(st.rootDir, "sess-trunc", "snapshot.json")); !os.IsNotExist(statErr) {
-		t.Fatalf("expected stale snapshot.json removed, stat err=%v", statErr)
-	}
-
 	replayed, err := st.Replay("sess-trunc", 0)
 	if err != nil || len(replayed) != 2 || replayed[0].Seq != 1 || replayed[1].Seq != 2 {
 		t.Fatalf("unexpected replayed events: %+v err=%v", replayed, err)

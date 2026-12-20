@@ -1,12 +1,10 @@
 package sessionlog
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,21 +42,9 @@ var allDerivedBuckets = [][]byte{
 	bucketBodyTerms,
 }
 
-type SessionSnapshot struct {
-	SessionID string          `json:"sessionId"`
-	Epoch     int64           `json:"epoch"`
-	LastSeq   int64           `json:"lastSeq"`
-	State     json.RawMessage `json:"state"`
-	CreatedAt time.Time       `json:"createdAt"`
-}
-
 type SearchHit struct {
 	Summary SessionSummary
 	Snippet string
-}
-
-func (s *Store) DerivedIndexPath() string {
-	return s.indexPath
 }
 
 func (s *Store) ensureIndexDBLocked() (*bolt.DB, error) {
@@ -74,60 +60,6 @@ func (s *Store) ensureIndexDBLocked() (*bolt.DB, error) {
 	}
 	s.indexDB = db
 	return db, nil
-}
-
-func (s *Store) WriteSnapshot(sessionID string, state json.RawMessage) (SessionSnapshot, error) {
-	sid, err := parseSessionID(sessionID)
-	if err != nil {
-		return SessionSnapshot{}, err
-	}
-	sidStr := string(sid)
-	s.mu.RLock()
-	sum, ok := s.summaries[sidStr]
-	if !ok {
-		s.mu.RUnlock()
-		return SessionSnapshot{}, fmt.Errorf("session %s not found", sidStr)
-	}
-	snap := SessionSnapshot{
-		SessionID: sidStr,
-		Epoch:     sum.Epoch,
-		LastSeq:   sum.LastSeq,
-		State:     state,
-		CreatedAt: time.Now().UTC(),
-	}
-	s.mu.RUnlock()
-
-	if len(snap.State) == 0 {
-		snap.State = json.RawMessage(`{}`)
-	}
-	path := filepath.Join(s.rootDir, sidStr, "snapshot.json")
-	if err := writeAtomicJSON(path, snap); err != nil {
-		return SessionSnapshot{}, err
-	}
-	return snap, nil
-}
-
-func (s *Store) LoadFast(sessionID string) (*SessionSnapshot, []EventEnvelope, error) {
-	sid, err := parseSessionID(sessionID)
-	if err != nil {
-		return nil, nil, err
-	}
-	sidStr := string(sid)
-	snapPath := filepath.Join(s.rootDir, sidStr, "snapshot.json")
-	var snap *SessionSnapshot
-	var sinceSeq int64
-	if raw, err := os.ReadFile(snapPath); err == nil {
-		var parsed SessionSnapshot
-		if json.Unmarshal(raw, &parsed) == nil && parsed.SessionID == sidStr {
-			snap = &parsed
-			sinceSeq = parsed.LastSeq
-		}
-	}
-	delta, err := s.replayValidated(sid, sinceSeq)
-	if err != nil {
-		return nil, nil, err
-	}
-	return snap, delta, nil
 }
 
 func (s *Store) RebuildDerivedIndex() error {
@@ -149,64 +81,16 @@ func (s *Store) RebuildDerivedIndex() error {
 			if err := putSummaryTx(tx, sum); err != nil {
 				return err
 			}
-			bodyTokens := s.collectSessionBodyTokensLocked(sum.ID)
+			events, err := s.readSessionEventsLocked(validatedSessionID(sum.ID), 0)
+			if err != nil {
+				return err
+			}
+			bodyTokens := collectEventsBodyTokens(events)
 			if err := indexBodyTokensTx(tx, sum.ID, bodyTokens); err != nil {
 				return err
 			}
 		}
 		return nil
-	})
-}
-
-func (s *Store) collectSessionBodyTokensLocked(sessionID string) []string {
-	sid := validatedSessionID(sessionID)
-	var allTokens []string
-	seen := make(map[string]struct{})
-	appendEvents := func(evs []EventEnvelope) {
-		for _, ev := range evs {
-			for _, tok := range extractEventBodyTokens(ev) {
-				if len(allTokens) >= maxSessionBodyTokens {
-					return
-				}
-				if _, exists := seen[tok]; exists {
-					continue
-				}
-				seen[tok] = struct{}{}
-				allTokens = append(allTokens, tok)
-			}
-		}
-	}
-	if archived, err := s.readArchivedShardsLocked(sid, 0); err == nil {
-		appendEvents(archived)
-	}
-	shards, err := listShardFiles(filepath.Join(s.rootDir, sessionID))
-	if err != nil {
-		return allTokens
-	}
-	for _, shard := range shards {
-		if len(allTokens) >= maxSessionBodyTokens {
-			break
-		}
-		if evs, readErr := readShardFile(shard); readErr == nil {
-			appendEvents(evs)
-		}
-	}
-	return allTokens
-}
-
-func (s *Store) syncSingleSummaryToBboltLocked(sum *SessionSummary) error {
-	s.indexMu.Lock()
-	defer s.indexMu.Unlock()
-
-	db, err := s.ensureIndexDBLocked()
-	if err != nil {
-		return err
-	}
-	return db.Update(func(tx *bolt.Tx) error {
-		if err := ensureDerivedBuckets(tx); err != nil {
-			return err
-		}
-		return putSummaryTx(tx, sum)
 	})
 }
 
@@ -370,27 +254,21 @@ func (s *Store) archiveSessionLocked(id string, sum *SessionSummary) (bool, erro
 	sessionDir := filepath.Join(s.rootDir, id)
 	shards, err := listShardFiles(sessionDir)
 	if err != nil || len(shards) == 0 {
-		return false, nil
+		return false, err
 	}
 	destDir := filepath.Join(s.archiveDir, id)
 	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return false, err
 	}
 	for _, shard := range shards {
-		dst := filepath.Join(destDir, filepath.Base(shard)+".zst")
+		name := strings.TrimPrefix(filepath.Base(shard), "events.")
+		dst := filepath.Join(destDir, fmt.Sprintf("events.%020d.%s.zst", sum.LastSeq, name))
 		if err := compressFileZstd(shard, dst); err != nil {
 			return false, err
 		}
 		if err := os.Remove(shard); err != nil {
 			return false, err
 		}
-	}
-	sum.Archived = true
-	if err := writeAtomicJSON(filepath.Join(sessionDir, "summary.json"), sum); err != nil {
-		return false, err
-	}
-	if idxErr := s.syncSingleSummaryToBboltLocked(sum); idxErr != nil {
-		slog.Warn("sync archived summary to derived index failed", "sessionId", id, "err", idxErr)
 	}
 	return true, nil
 }
@@ -423,6 +301,9 @@ func (s *Store) readArchivedShardsLocked(sessionID validatedSessionID, sinceSeq 
 }
 
 func appendAfterSeq(dst, src []EventEnvelope, sinceSeq int64) []EventEnvelope {
+	if len(dst) > 0 {
+		sinceSeq = max(sinceSeq, dst[len(dst)-1].Seq)
+	}
 	for _, ev := range src {
 		if ev.Seq > sinceSeq {
 			dst = append(dst, ev)
@@ -502,20 +383,7 @@ func readZstdShardFile(path string) ([]EventEnvelope, error) {
 	}
 	defer dec.Close()
 
-	var out []EventEnvelope
-	scanner := bufio.NewScanner(dec)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var ev EventEnvelope
-		if json.Unmarshal([]byte(line), &ev) == nil {
-			out = append(out, ev)
-		}
-	}
-	return out, scanner.Err()
+	return scanEvents(dec)
 }
 
 func resetDerivedBuckets(tx *bolt.Tx) error {
@@ -772,57 +640,6 @@ func tokenizeLimited(text string, maxTokens int) []string {
 	return out
 }
 
-func (s *Store) SetSessionArchived(sessionID string, archived bool) (SessionSummary, error) {
-	sessionID = sanitizeID(sessionID)
-	if sessionID == "" {
-		return SessionSummary{}, errors.New("invalid sessionId")
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	sum, ok := s.summaries[sessionID]
-	if !ok {
-		return SessionSummary{}, fmt.Errorf("session %s not found", sessionID)
-	}
-	sum.Archived = archived
-	sum.UpdatedAt = time.Now().UTC()
-
-	sessionDir := filepath.Join(s.rootDir, sessionID)
-	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
-		return SessionSummary{}, err
-	}
-	if err := writeAtomicJSON(filepath.Join(sessionDir, "summary.json"), sum); err != nil {
-		return SessionSummary{}, err
-	}
-	if idxErr := s.syncSingleSummaryToBboltLocked(sum); idxErr != nil {
-		slog.Warn("sync archive toggle to derived index failed", "sessionId", sessionID, "err", idxErr)
-	}
-	return *sum, nil
-}
-
-func (s *Store) DeleteSession(sessionID string) error {
-	sessionID = sanitizeID(sessionID)
-	if sessionID == "" {
-		return errors.New("invalid sessionId")
-	}
-
-	s.mu.Lock()
-	delete(s.summaries, sessionID)
-	delete(s.idemIndex, sessionID)
-	sessionDir := filepath.Join(s.rootDir, sessionID)
-	archDir := filepath.Join(s.archiveDir, sessionID)
-	s.mu.Unlock()
-
-	if err := os.RemoveAll(sessionDir); err != nil {
-		return err
-	}
-	if err := os.RemoveAll(archDir); err != nil {
-		return err
-	}
-	return s.RebuildDerivedIndex()
-}
-
 func sanitizeUniqueSessionIDs(sessionIDs []string) []string {
 	cleanIDs := make([]string, 0, len(sessionIDs))
 	seen := make(map[string]struct{}, len(sessionIDs))
@@ -846,30 +663,19 @@ func (s *Store) DeleteSessions(sessionIDs []string) error {
 		return nil
 	}
 
-	type dirPair struct {
-		sessionDir string
-		archDir    string
-	}
-	dirs := make([]dirPair, 0, len(cleanIDs))
-
 	s.mu.Lock()
 	for _, sid := range cleanIDs {
 		delete(s.summaries, sid)
 		delete(s.idemIndex, sid)
-		dirs = append(dirs, dirPair{
-			sessionDir: filepath.Join(s.rootDir, sid),
-			archDir:    filepath.Join(s.archiveDir, sid),
-		})
 	}
 	s.mu.Unlock()
 
 	var errs []error
-	for _, d := range dirs {
-		if err := os.RemoveAll(d.sessionDir); err != nil {
-			errs = append(errs, err)
-		}
-		if err := os.RemoveAll(d.archDir); err != nil {
-			errs = append(errs, err)
+	for _, sid := range cleanIDs {
+		for _, root := range []string{s.rootDir, s.archiveDir} {
+			if err := os.RemoveAll(filepath.Join(root, sid)); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 	if err := s.RebuildDerivedIndex(); err != nil {

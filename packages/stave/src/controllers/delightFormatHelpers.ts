@@ -76,10 +76,7 @@ export function formatAppshotDraftSeed(
   capture: AppshotCaptureItem,
   activeMode: AppshotModeName
 ): string {
-  const lines: string[] = [
-    `[Appshot: ${capture.appName} — ${capture.windowTitle}]`,
-    `Mode: ${activeMode}`,
-  ];
+  const lines: string[] = [`[Appshot: ${capture.windowTitle}]`, `Mode: ${activeMode}`];
   const includeScreenshot = activeMode === "screenshot" || activeMode === "both";
   const includeAxTree = activeMode === "ax_tree" || activeMode === "both";
   if (includeScreenshot && capture.screenshotDataUrl) {

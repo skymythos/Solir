@@ -17,14 +17,12 @@ import {
 } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { createExtensibilityUpdaterHandlers } from "./extensibilityUpdaterHelpers";
-import {
-  createExtensibilityPluginHandlers,
-  runWithExtensibilityLoading,
-} from "./extensibilityPluginHelpers";
+import { createExtensibilityPluginHandlers } from "./extensibilityPluginHelpers";
 import {
   handleSessionImportApply,
   handleSessionImportPreview,
 } from "./extensibilitySessionImportHelpers";
+import { runWithExtensibilityLoading } from "./extensibilityShared";
 import type { ControllerContext } from "./types";
 
 export type ExtensibilityHandlers = Pick<
