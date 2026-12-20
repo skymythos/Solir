@@ -237,3 +237,13 @@ test("packages/ui-react/src/lib/fuzzyMatch.ts returns zero for empty and whitesp
   assert.equal(scoreFuzzyToken("alpha", " \t\r\n "), 0);
   assert.equal(scoreFuzzyToken(" \t\r\n ", " \t\r\n "), 0);
 });
+
+test("packages/ui-react/src/lib/fuzzyMatch.ts prefers later word boundary matches over earlier interior matches", () => {
+  assert.equal(scoreFuzzyToken("main", "domain/main.ts"), 82);
+  assert.equal(scoreFuzzyToken("main", "domain\\main.ts"), 82);
+  assert.equal(scoreFuzzyToken("main", "domain.ts"), 66);
+});
+
+test("packages/ui-react/src/lib/fuzzyMatch.ts finds a later word boundary match that overlaps an earlier interior hit", () => {
+  assert.equal(scoreFuzzyToken("a-a", "xa-a-a"), 82);
+});

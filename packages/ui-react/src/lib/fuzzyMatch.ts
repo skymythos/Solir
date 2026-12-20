@@ -32,11 +32,11 @@ export function scoreFuzzyToken(rawToken: string, rawTarget: string): number {
   if (target === token) return 120;
   if (target.startsWith(token)) return 96;
   const subIdx = target.indexOf(token);
-  if (subIdx > 0) {
-    if (isWordBoundary(target, subIdx)) return 82;
-    return 66;
+  if (subIdx < 0) return scoreSubsequence(token, target);
+  for (let idx = subIdx; idx >= 0; idx = target.indexOf(token, idx + 1)) {
+    if (isWordBoundary(target, idx)) return 82;
   }
-  return scoreSubsequence(token, target);
+  return 66;
 }
 
 function bestFieldScore(token: string, fields: readonly string[]): number {
