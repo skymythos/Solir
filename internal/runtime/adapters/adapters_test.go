@@ -413,6 +413,26 @@ func assertCodexRoundTrip(t *testing.T, spec sandbox.ExecSpec, res TurnResult, e
 	}
 }
 
+func TestACPResumesOnlyInOriginalWorkspace(t *testing.T) {
+	drv := newFakeDriver("acp_isolation")
+	pool := NewACPPool(drv)
+	defer func() {
+		if err := pool.Close(); err != nil {
+			t.Errorf("close acp pool: %v", err)
+		}
+	}()
+	req := TurnRequest{SessionID: "thread", ToolID: "agy", BinaryPath: "/usr/local/bin/agy", WorkDir: t.TempDir(), Prompt: "single-history", ResumePrompt: "single-new"}
+	for _, expected := range []string{"single-history-reply", "single-new-reply", "single-history-reply"} {
+		res, err := pool.RunTurn(t.Context(), req, nil)
+		if err != nil || res.Text != expected {
+			t.Fatalf("got %q, expected %q: %v", res.Text, expected, err)
+		}
+		if expected == "single-new-reply" {
+			req.WorkDir = t.TempDir()
+		}
+	}
+}
+
 func TestACPPoolConcurrentIsolation(t *testing.T) {
 	drv := newFakeDriver("acp_isolation")
 	pool := NewACPPool(drv)
@@ -971,7 +991,11 @@ func handleMockCodexTurnStart(env jsonRPCEnvelope) {
 	}
 	writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"turn": map[string]string{"id": "trn-200"}}})
 	if len(p.Input) > 0 && strings.Contains(p.Input[0].Text, "quick") {
-		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "item/agentMessage/delta", Params: map[string]any{"threadId": p.ThreadID, "delta": "Quick reply"}})
+		reply, ok := strings.CutPrefix(p.Input[0].Text, "quick:")
+		if !ok {
+			reply = "Quick reply"
+		}
+		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "item/agentMessage/delta", Params: map[string]any{"threadId": p.ThreadID, "delta": reply}})
 		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "turn/completed", Params: map[string]any{"threadId": p.ThreadID, "status": "completed"}})
 		return
 	}
@@ -1073,10 +1097,10 @@ func handleMockACPPrompt(env jsonRPCEnvelope, buffered []mockBufferedPrompt) []m
 	if len(p.Prompt) > 0 {
 		tag = p.Prompt[0].Text
 	}
-	if tag == "single" {
+	if strings.HasPrefix(tag, "single") {
 		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
 			"sessionId": p.SessionID,
-			"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "single-reply"}},
+			"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": tag + "-reply"}},
 		}})
 		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
 		return buffered

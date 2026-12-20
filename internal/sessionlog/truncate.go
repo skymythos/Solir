@@ -50,6 +50,7 @@ func (s *Store) TruncateAfterSeq(sessionID string, upToSeq int64) (SessionSummar
 	}
 
 	s.restoreEventsLocked(sum, retained)
+	sum.Epoch++
 	sum.UpdatedAt = time.Now().UTC()
 	if err := statefile.WriteJSON(filepath.Join(sessionDir, "summary.json"), sum); err != nil {
 		return SessionSummary{}, err
@@ -62,10 +63,21 @@ func (s *Store) TruncateAfterSeq(sessionID string, upToSeq int64) (SessionSummar
 
 func retainEventsUpToSeq(events []EventEnvelope, upToSeq int64) []EventEnvelope {
 	retained := make([]EventEnvelope, 0, len(events))
+	var last *RunFact
 	for _, ev := range events {
-		if ev.Seq <= upToSeq {
-			retained = append(retained, ev)
+		if ev.Seq > upToSeq {
+			if last == nil || last.Status != "accepted" && last.Status != "running" {
+				break
+			}
+			if ev.Run == nil || ev.Run.ID != last.ID || ev.Run.Status == "running" {
+				ev = EventEnvelope{SessionID: ev.SessionID, Epoch: ev.Epoch, Seq: ev.Seq, CreatedAt: ev.CreatedAt, Type: "run.stopped", Run: &RunFact{ID: last.ID, Status: "stopped"}}
+			}
+			return append(retained, ev)
 		}
+		if ev.Run != nil {
+			last = ev.Run
+		}
+		retained = append(retained, ev)
 	}
 	return retained
 }

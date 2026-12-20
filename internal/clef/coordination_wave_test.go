@@ -537,7 +537,8 @@ func TestCoordinationWaveChildApprovalBubbling(t *testing.T) {
 		ToolId:          "claude",
 	}, &child)
 
-	env.gw.setSessionRunStatus(child.GetId(), "running")
+	endRun := env.gw.beginSessionRun(child.GetId(), "run-child-1")
+	defer endRun()
 	apErrCh := make(chan error, 1)
 	go func() {
 		apCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

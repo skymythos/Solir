@@ -78,7 +78,8 @@ func (g *Gateway) copyForkHistory(fork *clefpb.Session, limit int64) error {
 	if err != nil {
 		return err
 	}
-	if len(events) == 0 || events[len(events)-1].Seq < limit {
+	sum, ok := g.cfg.Sessions.Summary(fork.GetParentSessionId())
+	if !ok || sum.LastSeq < limit || len(events) == 0 {
 		return errors.New("fork point is outside session history")
 	}
 	for _, ev := range events {

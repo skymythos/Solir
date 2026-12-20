@@ -100,13 +100,18 @@ func (g *Gateway) opSandboxProfileSetActive(_ context.Context, conn *peerConn, r
 		}
 		return g.publishSandboxSettingsUpdate(), nil
 	}
+	if _, busy := g.admissions.LoadOrStore(sessionID, struct{}{}); busy {
+		return nil, errors.New("thread is being prepared")
+	}
+	defer g.admissions.Delete(sessionID)
+	if g.turnInProgress(sessionID) {
+		return nil, errors.New("finish the current run before switching accounts")
+	}
 	updated, ok := g.setSessionSandboxProfile(sessionID, profileID)
 	if !ok {
 		return nil, fmt.Errorf("session %q not found", sessionID)
 	}
-	if g.adapters != nil {
-		g.adapters.DropSession(sessionID)
-	}
+	g.resetProviderSession(sessionID)
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sessionID, updated)
 	if in.GetResumeAfterSwitch() {
@@ -281,4 +286,15 @@ func (g *Gateway) submitProfileResumeTurn(conn *peerConn, sess *clefpb.Session) 
 		Prompt:    prompt,
 	}
 	return g.submitSessionTurn(conn, runID, resumeReq)
+}
+
+func (g *Gateway) resetProviderSession(sessionID string) {
+	if g.adapters != nil {
+		g.adapters.DropSession(sessionID)
+		g.runStateMu.Lock()
+		a := g.sessionActivity[sessionID]
+		a.nativeScope = [32]byte{}
+		g.sessionActivity[sessionID] = a
+		g.runStateMu.Unlock()
+	}
 }

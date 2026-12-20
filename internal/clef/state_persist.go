@@ -149,6 +149,9 @@ func (g *Gateway) applyLoadedGatewayState(st *persistedGatewayState) error {
 	); err != nil {
 		return err
 	}
+	for _, sess := range g.sessionsMeta {
+		sess.PendingApproval = g.hasPendingApprovalForSessionLocked(sess.GetId())
+	}
 	for _, prov := range st.MaasProviders {
 		if prov != nil && prov.ID != "" {
 			prov.MaskedAPIKey = ""
@@ -198,6 +201,9 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 
 	projs := snapshotMessages(g.projectsMeta)
 	sessions := snapshotMessages(g.sessionsMeta)
+	for _, sess := range sessions {
+		sess.PendingApproval = false
+	}
 	checkpoints := g.snapshotSessionCheckpointsLocked()
 	profiles := snapshotMessages(g.profiles)
 	automations := snapshotMessages(g.automations)

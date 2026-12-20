@@ -1,0 +1,111 @@
+package sessionlog
+
+import (
+	"errors"
+	"slices"
+	"strings"
+)
+
+type RunFact struct {
+	ID, Status, Tool, Model, Effort, Mode, Role, Receiver string
+	RequestDigest, Reviewed                               string
+	AcceptedSeq                                           int64
+}
+
+type ThreadHistory struct {
+	Latest, Successful RunFact
+	Reviewed           string
+	First              EventEnvelope
+	Tail               []EventEnvelope
+}
+
+func (s *Store) History(id string) ThreadHistory {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	h := s.threads[id]
+	if h == nil {
+		return ThreadHistory{}
+	}
+	result := *h
+	result.Tail = slices.Clone(h.Tail)
+	return result
+}
+
+func (s *Store) indexHistoryLocked(id string, ev EventEnvelope) {
+	h := s.threads[id]
+	if h == nil {
+		h = &ThreadHistory{}
+		s.threads[id] = h
+	}
+	if ev.Run != nil {
+		h.apply(*ev.Run, ev.Seq)
+	}
+	if ev.BlockKind != BlockText || len(ev.Payload) == 0 {
+		return
+	}
+	if h.First.Seq == 0 && ev.Type == "chat.prompt" {
+		h.First = ev
+	}
+	h.Tail = append(h.Tail, ev)
+	if len(h.Tail) > 10 {
+		h.Tail = slices.Delete(h.Tail, 0, len(h.Tail)-10)
+	}
+}
+
+func (h *ThreadHistory) apply(f RunFact, seq int64) {
+	if f.Status == "accepted" {
+		f.AcceptedSeq = seq
+		if strings.TrimSpace(f.Reviewed) != "" {
+			h.Reviewed = f.Reviewed
+			h.First = EventEnvelope{}
+			h.Tail = nil
+		}
+		h.Latest = f
+		return
+	}
+	if h.Latest.ID != f.ID {
+		return
+	}
+	h.Latest.Status = f.Status
+	if f.Status == "done" {
+		h.Successful = h.Latest
+	}
+}
+
+func (s *Store) checkPhaseLocked(sid string, next *RunFact) error {
+	if next.ID == "" {
+		return errors.New("missing execution id")
+	}
+	var last RunFact
+	if h := s.threads[sid]; h != nil {
+		last = h.Latest
+	}
+	return last.transitionTo(next)
+}
+
+func (last RunFact) transitionTo(next *RunFact) error {
+	open := last.Status == "accepted" || last.Status == "running"
+	if next.Status == "accepted" {
+		if open {
+			return errors.New("unfinished thread execution")
+		}
+		return nil
+	}
+	if !open || last.ID != next.ID {
+		return errors.New("execution no longer active")
+	}
+	switch next.Status {
+	case "running":
+		if last.Status != "accepted" {
+			return errors.New("duplicate dispatch")
+		}
+	case "done":
+		if last.Status != "running" {
+			return errors.New("execution was never dispatched")
+		}
+	case "failed", "stopped":
+	default:
+		return errors.New("invalid execution status")
+	}
+	return nil
+}

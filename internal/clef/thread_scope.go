@@ -60,7 +60,7 @@ func (g *Gateway) validateTurnSelection(in *clefpb.SendPromptRequest, sess *clef
 			return err
 		}
 	}
-	return g.validateHandoff(in, sess)
+	return g.validateHandoff(in)
 }
 func (g *Gateway) checkMountedSkills(names []string) error {
 	available := map[string]bool{A2UIBuiltinSkillName: true}
@@ -78,10 +78,9 @@ func (g *Gateway) checkMountedSkills(names []string) error {
 	return nil
 }
 
-func (g *Gateway) validateHandoff(in *clefpb.SendPromptRequest, sess *clefpb.Session) error {
-	switching := sess.GetToolId() != "" && in.GetToolId() != sess.GetToolId() && sess.GetEventCount() > 0
-	if switching && (!in.GetHandoffConfirmed() || strings.TrimSpace(in.GetHandoffContext()) == "") {
-		return errors.New("review and confirm the runtime handoff before switching")
+func (g *Gateway) validateHandoff(in *clefpb.SendPromptRequest) error {
+	if in.HandoffConfirmed && strings.TrimSpace(in.HandoffContext) == "" {
+		return errors.New("confirmed handoff requires reviewed context")
 	}
 	if len(in.GetHandoffContext()) > 65536 || (in.GetHandoffContext() != "" && !in.GetHandoffConfirmed()) {
 		return errors.New("invalid runtime handoff")
@@ -156,7 +155,8 @@ func (g *Gateway) applyTurnScope(req *clefpb.SendPromptRequest) {
 	}
 	g.stateMu.Unlock()
 	last, known := g.turnModes.Swap(sid, req.GetWorkspaceMode())
-	if g.adapters != nil && (changed != nil || (known && last != req.GetWorkspaceMode()) || req.GetHandoffConfirmed()) && sess.GetToolId() == req.GetToolId() {
+	incompatible := changed != nil || (known && last != req.WorkspaceMode) || req.HandoffConfirmed || sess.GetToolId() != req.ToolId
+	if g.adapters != nil && incompatible {
 		g.adapters.DropSession(sid)
 	}
 	if changed != nil {
@@ -194,12 +194,7 @@ func (g *Gateway) turnDirectory(layout *sandbox.SandboxLayout, in *clefpb.SendPr
 func (g *Gateway) promptForTurn(in *clefpb.SendPromptRequest, turn *adapters.TurnRequest) string {
 	next := appendAttachmentsToPrompt(in.GetPrompt(), turn.Attachments)
 	if !in.GetHandoffConfirmed() {
-		if g.adapters != nil && g.adapters.CanResume(turn) {
-			return next
-		}
-		if g.adapters != nil && turn.ToolID == "agy" {
-			g.adapters.DropSession(turn.SessionID)
-		}
+		turn.ResumePrompt = next
 		history := g.buildRecentSessionHistoryContext(turn.SessionID, turn.RunID, turn.ToolID)
 		if history == "" {
 			return next
@@ -289,5 +284,18 @@ func threadOperationEnabled(op clefpb.ClefOp) bool {
 		return false
 	default:
 		return true
+	}
+}
+
+func (g *Gateway) ensureNativeScope(req *clefpb.SendPromptRequest, turn *adapters.TurnRequest) {
+	scope := sha256.Sum256(fmt.Appendf(nil, "%q/%q/%q/%q", []string{turn.ToolID, turn.Model, turn.WorkDir, turn.BinaryPath, turn.PermissionMode, turn.ExecSpecBase.ProfileID, turn.SystemPrompt, req.WorkspaceMode}, req.MountedSkills, req.MountedMcps, req.Attachments))
+	g.runStateMu.Lock()
+	a := g.sessionActivity[turn.SessionID]
+	old := a.nativeScope
+	a.nativeScope = scope
+	g.sessionActivity[turn.SessionID] = a
+	g.runStateMu.Unlock()
+	if g.adapters != nil && old != [32]byte{} && old != scope {
+		g.adapters.DropSession(turn.SessionID)
 	}
 }

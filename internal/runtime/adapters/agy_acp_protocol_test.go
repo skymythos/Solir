@@ -86,15 +86,6 @@ func TestAgyACPProtocolFullParityWireFixes(t *testing.T) {
 	if res.InputTokens != 1200 || res.CacheReadTokens != 450 || res.ContextWindow != 1048576 {
 		t.Fatalf("expected live usage with cachedReadTokens + contextWindow, got %+v", res)
 	}
-	next := &TurnRequest{SessionID: "sess-agy-1", ToolID: "agy", WorkDir: workDir, WorkerIsolationKey: "iso-key-1"}
-	if !router.CanResume(next) {
-		t.Fatal("the original ACP worker should resume its own session")
-	}
-	next.WorkDir = t.TempDir()
-	if router.CanResume(next) {
-		t.Fatal("a different ACP working directory needs conversation history")
-	}
-
 	assertAgyFullEvents(t, events)
 
 	res2, err := router.RunTurn(context.Background(), TurnRequest{
@@ -118,8 +109,7 @@ func TestAgyACPProtocolFullParityWireFixes(t *testing.T) {
 	}
 
 	router.DropSession("sess-agy-1")
-	next.WorkDir = workDir
-	if router.CanResume(next) {
+	if router.threadAdapter("sess-agy-1") != nil {
 		t.Fatal("dropped ACP session was still resumable")
 	}
 }

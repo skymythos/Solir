@@ -77,6 +77,12 @@ type GatewayConfig struct {
 }
 
 type sessionActivity struct {
+	nativeScope   [32]byte
+	effort        string
+	cancel        context.CancelFunc
+	tool          string
+	model         string
+	acceptedSeq   int64
 	runID         string
 	status        string
 	lastOutput    string
@@ -233,6 +239,7 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		g.stopRuntime()
 		return nil, err
 	}
+	g.restoreLocalRuns()
 	g.registerAllHandlers()
 	return g, nil
 }
@@ -555,7 +562,9 @@ func (g *Gateway) handleClientRPC(ctx context.Context, conn *peerConn, req *clef
 			return
 		}
 	}
-	g.idem.put(cacheKey, outBytes)
+	if receipt, ok := msg.(*clefpb.SendPromptResponse); !ok || receipt.GetRun() == nil || g.sshHostForSession(receipt.GetRun().GetSessionId()) != "" {
+		g.idem.put(cacheKey, outBytes)
+	}
 	g.trySendProto(conn, bus.FrameKindRPCRes, &clefpb.RpcResponse{
 		ReqId:   req.GetReqId(),
 		Ok:      true,
@@ -838,18 +847,18 @@ func (g *Gateway) deliverReverseRPCResponse(conn *peerConn, res *clefpb.RpcRespo
 
 func (g *Gateway) activeAntigravity(projectID string) bool {
 	g.runStateMu.RLock()
-	var running []string
+	running := map[string]string{}
 	for id, activity := range g.sessionActivity {
 		if activity.runID != "" {
-			running = append(running, id)
+			running[id] = activity.tool
 		}
 	}
 	g.runStateMu.RUnlock()
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
-	for _, id := range running {
+	for id, tool := range running {
 		sess := g.sessionsMeta[id]
-		if sess.GetToolId() == "agy" && (projectID == "" || sess.GetProjectId() == projectID) {
+		if fallbackStr(tool, sess.GetToolId()) == "agy" && (projectID == "" || sess.GetProjectId() == projectID) {
 			return true
 		}
 	}
@@ -1027,14 +1036,20 @@ func (g *Gateway) hasPendingApprovalForSessionLocked(sessionID string) bool {
 	return false
 }
 
-func (g *Gateway) syncApprovalRunStatus(sessionID string, status clefpb.ApprovalStatus, hasPending bool) {
-	if status == clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING {
-		g.setSessionRunStatus(sessionID, "waiting_approval")
+func (g *Gateway) syncApprovalRunStatus(sessionID, runID string, status clefpb.ApprovalStatus, hasPending bool) {
+	g.runStateMu.Lock()
+	defer g.runStateMu.Unlock()
+	a := g.sessionActivity[sessionID]
+	if a.runID != runID || a.status == "stopping" || a.status == "finishing" || a.status == "unknown" {
 		return
 	}
-	if status == clefpb.ApprovalStatus_APPROVAL_STATUS_APPROVED && !hasPending && g.sessionStatus(sessionID) == "waiting_approval" {
-		g.setSessionRunStatus(sessionID, "running")
+	if status == clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING {
+		a.status = "waiting_approval"
 	}
+	if !hasPending && a.status == "waiting_approval" {
+		a.status = "running"
+	}
+	g.sessionActivity[sessionID] = a
 }
 
 func (g *Gateway) syncApprovalToSessionAndParent(rec *clefpb.ApprovalRecord) {
@@ -1058,7 +1073,7 @@ func (g *Gateway) syncApprovalToSessionAndParent(rec *clefpb.ApprovalRecord) {
 	}
 	g.stateMu.Unlock()
 
-	g.syncApprovalRunStatus(sid, rec.GetStatus(), hasPending)
+	g.syncApprovalRunStatus(sid, rec.GetRunId(), rec.GetStatus(), hasPending)
 	if updated != nil {
 		g.savePersistedState()
 		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, g.sessionSnapshot(sid))

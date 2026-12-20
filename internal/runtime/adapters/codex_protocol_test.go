@@ -33,32 +33,22 @@ func TestCodexWorkerIsolationKeySeparatesWorkersAndDropSessionClearsThread(t *te
 		t.Fatal("expected cached thread for sess-iso-1")
 	}
 
-	router := &Router{adapters: []StructuredAdapter{adapter}}
-	next := &TurnRequest{SessionID: "sess-iso-1", ToolID: "codex", BinaryPath: "/bin/codex", WorkDir: workDir, WorkerIsolationKey: "profile-a"}
-	if !router.CanResume(next) {
-		t.Fatal("the original worker should resume its own thread")
+	next := TurnRequest{SessionID: "sess-iso-1", ToolID: "codex", BinaryPath: "/bin/codex", WorkDir: workDir, WorkerIsolationKey: "profile-a", Prompt: "quick:history", ResumePrompt: "quick:follow-up"}
+	check := func(runID, want string, workers int) {
+		t.Helper()
+		next.RunID = runID
+		reply, err := adapter.RunTurn(t.Context(), next, nil)
+		if err != nil || reply.Text != want || drv.prepareCount() != workers {
+			t.Fatalf("%s: got %q with %d workers: %v", runID, reply.Text, drv.prepareCount(), err)
+		}
 	}
+	check("resume", "follow-up", 1)
+	next.ExecSpecBase.ReadOnlyWorkDir = true
+	check("read-only", "history", 2)
+	next.ExecSpecBase.ReadOnlyWorkDir = false
 	next.WorkerIsolationKey = "profile-b"
-	if router.CanResume(next) {
-		t.Fatal("a different worker needs conversation history")
-	}
-
-	_, err = adapter.RunTurn(context.Background(), TurnRequest{
-		SessionID:          "sess-iso-2",
-		RunID:              "run-2",
-		ToolID:             "codex",
-		BinaryPath:         "/bin/codex",
-		WorkDir:            workDir,
-		Prompt:             "quick turn 2",
-		WorkerIsolationKey: "profile-b",
-		ExtraArgs:          []string{"-c", "mcp_servers.solir_coordinator.command=\"solird\""},
-	}, nil)
-	if err != nil {
-		t.Fatalf("turn 2 failed: %v", err)
-	}
-	if drv.prepareCount() != 2 {
-		t.Fatalf("expected separate codex workers for distinct isolation keys, got %d prepares", drv.prepareCount())
-	}
+	next.ExtraArgs = []string{"-c", "mcp_servers.solir_coordinator.command=\"solird\""}
+	check("other-profile", "history", 3)
 	lastArgs := strings.Join(drv.lastSpec().Args, " ")
 	if !strings.Contains(lastArgs, "mcp_servers.solir_coordinator.command") {
 		t.Fatalf("expected extra MCP config args forwarded to codex app-server, got %q", lastArgs)

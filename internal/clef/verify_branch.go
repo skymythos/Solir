@@ -10,24 +10,19 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
 
-func (g *Gateway) executeSubmittedTurn(ctx context.Context, conn *peerConn, run string, req *clefpb.SendPromptRequest) error {
+func (g *Gateway) executeSubmittedTurn(ctx context.Context, conn *peerConn, run string, req *clefpb.SendPromptRequest) (*clefpb.ContextUsage, error) {
 	args := strings.Fields(req.GetPrompt())
 	if len(args) == 0 || args[0] != "/verify" {
-		return g.executeAgentTurn(ctx, conn, run, req)
+		if _, err := g.activeSession(req.SessionId); err != nil {
+			return nil, err
+		}
+		return g.performAgentTurn(ctx, conn, run, req, false)
 	}
 	err := g.verifyExistingBranch(ctx, conn, run, req, args[1:])
-	if err != nil {
-		id := req.GetSessionId()
-		if !errors.Is(err, errBranchTests) {
-			g.publishSystemNotice(id, "verify-"+run, err.Error(), true)
-		}
-		if !g.threadBusy(id) {
-			return err
-		}
-		g.setSessionRunStatus(id, "failed")
-		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, id, &clefpb.TurnEvent{SessionId: id, RunId: run, Error: err.Error(), Status: "failed"})
+	if err != nil && !errors.Is(err, errBranchTests) {
+		g.publishSystemNotice(req.SessionId, "verify-"+run, err.Error(), true)
 	}
-	return err
+	return nil, err
 }
 
 func (g *Gateway) verifyExistingBranch(ctx context.Context, conn *peerConn, run string, req *clefpb.SendPromptRequest, args []string) error {
@@ -49,10 +44,6 @@ func (g *Gateway) verifyExistingBranch(ctx context.Context, conn *peerConn, run 
 	if len(args) == 1 {
 		name = args[0]
 	}
-	branch, err := projects.FindVerification(ctx, repo, name)
-	if err != nil {
-		return err
-	}
 	cfg, err := hooks.LoadProjectConfig(repo)
 	if err != nil {
 		return err
@@ -64,15 +55,56 @@ func (g *Gateway) verifyExistingBranch(ctx context.Context, conn *peerConn, run 
 	parent.ToolId = req.GetToolId()
 	parent.Model = req.GetModel()
 	parent.Effort = req.GetEffort()
-	v := &verificationRun{parent: parent, wave: persistedPendingWakeup{ParentSessionID: parent.GetId(), ProjectID: pid, WaveID: run}, repo: repo, script: script, gate: cfg.RequireQualityGate, consent: req.GetVerifyScriptSha256(), branch: branch, request: "Review this existing branch for correctness, scope and regressions. No worker threads are attached. If a fix is needed, explain and end with BLOCK."}
+	v := &verificationRun{parent: parent, wave: persistedPendingWakeup{ParentSessionID: parent.GetId(), ProjectID: pid, WaveID: run}, repo: repo, script: script, gate: cfg.RequireQualityGate, consent: req.GetVerifyScriptSha256(), request: "Review this existing branch for correctness, scope and regressions. No worker threads are attached. If a fix is needed, explain and end with BLOCK."}
+	if err = g.selectVerificationSource(ctx, v, name); err != nil {
+		return err
+	}
 	return g.verifyWave(ctx, v)
 }
 
-func (v *verificationRun) existingBranch() bool {
+func (g *Gateway) selectVerificationSource(ctx context.Context, v *verificationRun, name string) error {
+	if name != "" {
+		g.stateMu.RLock()
+		for id, s := range g.sessionsMeta {
+			if s.GetProjectId() == v.wave.ProjectID && !s.GetArchived() && s.GetWorktreeMode() == "worktree" && s.GetBranch() == name {
+				v.sourceThread = id
+				break
+			}
+		}
+		g.stateMu.RUnlock()
+	}
+	if v.sourceThread != "" {
+		v.branch = newVerificationBranch()
+		return nil
+	}
+	branch, err := projects.FindVerification(ctx, v.repo, name)
+	v.branch = branch
+	return err
+}
+
+func (g *Gateway) manualThreadReview(ctx context.Context, v *verificationRun) (reviewBundle, error) {
+	s, err := g.reviewableThread(v, v.sourceThread, "")
+	if err != nil {
+		return reviewBundle{}, err
+	}
+	if g.isProjectMainChatSession(s) || s.GetWorktreeMode() != "worktree" || s.GetLatestRun().GetStatus() != "done" || g.sessionStatus(s.GetId()) != "done" {
+		return reviewBundle{}, errors.New("verification requires a completed independent thread")
+	}
+	patch, err := projects.SnapshotThread(ctx, s.GetWorktreePath(), s.GetBaseCommit())
+	if err != nil {
+		return reviewBundle{}, err
+	}
+	return reviewBundle{patches: []projects.ThreadPatch{patch}, evidence: g.scrubber.ScrubString(s.GetBranch() + "\n" + patch.Diff)}, nil
+}
+
+func (v *verificationRun) manualVerification() bool {
 	return len(v.wave.Summaries) == 0
 }
 
 func (g *Gateway) branchReview(ctx context.Context, v *verificationRun) (reviewBundle, error) {
+	if v.sourceThread != "" {
+		return g.manualThreadReview(ctx, v)
+	}
 	patch, err := v.branch.ReviewPatch(ctx, v.repo)
 	if err != nil {
 		return reviewBundle{}, err
@@ -82,7 +114,7 @@ func (g *Gateway) branchReview(ctx context.Context, v *verificationRun) (reviewB
 }
 
 func (v *verificationRun) checkout(ctx context.Context, dir string, patches []projects.ThreadPatch) error {
-	if v.existingBranch() {
+	if v.manualVerification() && v.sourceThread == "" {
 		return v.branch.Checkout(ctx, v.repo, dir)
 	}
 	return v.branch.Assemble(ctx, v.repo, dir, patches)

@@ -156,9 +156,13 @@ func TestQueuedDraftsRemainIdleAfterExplicitTurnAndFork(t *testing.T) {
 	if len(executedCh) != 1 || <-executedCh != "primary-turn" || len(gw.orch.ListQueue(sess.GetId())) != 2 {
 		t.Fatal("queued drafts must not trigger implicit turns")
 	}
+	history, historyErr := gw.cfg.Sessions.Replay(sess.GetId(), 0)
+	if historyErr != nil || len(history) != 2 {
+		t.Fatalf("expected two visible events: %v %v", history, historyErr)
+	}
 	forkRes := callPipeRPC(t, conn, "r-fork", clefpb.ClefOp_CLEF_OP_SESSION_FORK, &clefpb.ForkSessionRequest{
 		SessionId:    sess.GetId(),
-		UpToSeq:      2,
+		UpToSeq:      history[1].Seq,
 		WorktreeMode: "current",
 	})
 	if !forkRes.GetOk() {
@@ -173,7 +177,7 @@ func TestQueuedDraftsRemainIdleAfterExplicitTurnAndFork(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(replayed) != 2 {
-		t.Fatalf("expected turn-level fork up_to_seq=2 to copy exactly 2 events, got %d", len(replayed))
+		t.Fatalf("expected turn-level fork through the assistant event to copy exactly 2 events, got %d", len(replayed))
 	}
 
 	stop()

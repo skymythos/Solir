@@ -301,6 +301,7 @@ func (g *Gateway) prepareTurnRequest(
 		},
 	}
 	scopeAntigravityWorker(&turn, prep, sendReq.GetWorkspaceMode(), snap)
+	g.ensureNativeScope(sendReq, &turn)
 	turn.Prompt = g.promptForTurn(sendReq, &turn)
 	return turn, nil
 }
@@ -616,9 +617,6 @@ func (b *structuredStreamBridge) resolveCodexApproval(prompt adapters.ApprovalPr
 		return decision
 	}
 
-	b.gw.setSessionRunStatus(b.sessionID, "waiting_approval")
-	defer b.gw.setSessionRunStatus(b.sessionID, "running")
-
 	reply, _, err := b.gw.requestApproval(withPermissionHookDispatched(b.ctx), b.conn, &clefpb.ApprovalRequest{
 		ApprovalId:     fmt.Sprintf("ap-%s-%s-%s", fallbackStr(b.toolID, "agent"), b.runID, sanitizeCodexBlockSuffix(prompt.RequestID, 0)),
 		RunId:          b.runID,
@@ -713,7 +711,7 @@ func (g *Gateway) turnContext(req *clefpb.SendPromptRequest) (ComputerUseEndpoin
 }
 
 func (g *Gateway) turnDecisions(req *clefpb.SendPromptRequest, session *clefpb.Session) (string, error) {
-	if session.GetProjectId() == "" || req.GetHandoffConfirmed() {
+	if session.GetProjectId() == "" || req.GetHandoffConfirmed() || (g.cfg.Sessions != nil && g.cfg.Sessions.History(session.GetId()).Reviewed != "") {
 		return "", nil
 	}
 	memory, err := g.projects.ReadProjectMemory(session.GetProjectId())

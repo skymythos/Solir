@@ -176,6 +176,8 @@ const (
 	ClefOp_CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP ClefOp = 172
 	ClefOp_CLEF_OP_CONNECTOR_SET_BROWSER_MODE     ClefOp = 173
 	ClefOp_CLEF_OP_PLUGINS_CONFIGURE              ClefOp = 174
+	ClefOp_CLEF_OP_SESSION_PREPARE_HANDOFF        ClefOp = 175
+	ClefOp_CLEF_OP_SESSION_RECEIPT                ClefOp = 176
 )
 
 // Enum value maps for ClefOp.
@@ -327,6 +329,8 @@ var (
 		172: "CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP",
 		173: "CLEF_OP_CONNECTOR_SET_BROWSER_MODE",
 		174: "CLEF_OP_PLUGINS_CONFIGURE",
+		175: "CLEF_OP_SESSION_PREPARE_HANDOFF",
+		176: "CLEF_OP_SESSION_RECEIPT",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                    0,
@@ -475,6 +479,8 @@ var (
 		"CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP": 172,
 		"CLEF_OP_CONNECTOR_SET_BROWSER_MODE":     173,
 		"CLEF_OP_PLUGINS_CONFIGURE":              174,
+		"CLEF_OP_SESSION_PREPARE_HANDOFF":        175,
+		"CLEF_OP_SESSION_RECEIPT":                176,
 	}
 )
 
@@ -585,7 +591,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xdf$\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xa3%\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -733,7 +739,9 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1eCLEF_OP_SESSION_TAKEOVER_LOCAL\x10\xab\x01\x12+\n" +
 	"&CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP\x10\xac\x01\x12'\n" +
 	"\"CLEF_OP_CONNECTOR_SET_BROWSER_MODE\x10\xad\x01\x12\x1e\n" +
-	"\x19CLEF_OP_PLUGINS_CONFIGURE\x10\xae\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
+	"\x19CLEF_OP_PLUGINS_CONFIGURE\x10\xae\x01\x12$\n" +
+	"\x1fCLEF_OP_SESSION_PREPARE_HANDOFF\x10\xaf\x01\x12\x1c\n" +
+	"\x17CLEF_OP_SESSION_RECEIPT\x10\xb0\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +
