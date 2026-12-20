@@ -273,7 +273,7 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 		revertBoth.GetRestoredPrompt() != turn2Prompt ||
 		revertBoth.GetFilesRestored() < 2 ||
 		revertBoth.GetRestoredTreeSha() == "" ||
-		revertBoth.GetRevertedSeq() != 2 {
+		revertBoth.GetRevertedSeq() != send2.GetUserEventSeq()-1 {
 		t.Fatalf("unexpected git+chat revert response: %+v", revertBoth)
 	}
 	if !spy.hasDropped(sid) {
@@ -687,7 +687,11 @@ func TestRuntimeSwitchResetsProviderThreadOnly(t *testing.T) {
 	for _, tool := range []string{"claude", "codex", "claude"} {
 		spy.reset()
 		previous := g.sessionSnapshot(sid).GetToolId()
-		if _, err := invokeDirectOp(t, g, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{SessionId: sid, Prompt: "continue", ToolId: tool, HandoffConfirmed: previous != tool, HandoffContext: map[bool]string{true: "keep the original request"}[previous != tool]}); err != nil {
+		input := &clefpb.SendPromptRequest{SessionId: sid, Prompt: "continue", ToolId: tool, WorkspaceMode: "read", HandoffConfirmed: previous != tool, HandoffContext: map[bool]string{true: "keep the original request"}[previous != tool]}
+		if previous != tool {
+			bindTestPreview(t, g, input)
+		}
+		if _, err := invokeDirectOp(t, g, clefpb.ClefOp_CLEF_OP_SESSION_SEND, input); err != nil {
 			t.Fatal(err)
 		}
 		g.asyncWG.Wait()

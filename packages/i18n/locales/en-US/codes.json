@@ -20,6 +20,8 @@
   "err.unavailable": "The service is temporarily unavailable. Please try again.",
   "err.permission_denied": "Permission denied for this operation.",
   "err.conflict": "The resource already exists or conflicts with existing state.",
+  "err.handoff_changed": "The thread, files or destination changed. Send again to review the updated handoff.",
+  "err.prompt_not_recorded": "No send was recorded. Your draft is still available.",
   "err.workspace_changed": "Project files changed. Send again to review the new starting point.",
   "err.worktree_unavailable": "Cannot verify this worktree. Restore the original worktree or start a new thread.",
   "err.worktree_create": "Cannot create a worktree. Check the workspace folder and retry.",

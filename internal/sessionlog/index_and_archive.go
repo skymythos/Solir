@@ -667,6 +667,7 @@ func (s *Store) DeleteSessions(sessionIDs []string) error {
 	for _, sid := range cleanIDs {
 		delete(s.summaries, sid)
 		delete(s.idemIndex, sid)
+		delete(s.threads, sid)
 	}
 	s.mu.Unlock()
 

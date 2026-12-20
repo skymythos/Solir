@@ -20,6 +20,8 @@
   "err.unavailable": "服务暂时不可用，请稍后重试。",
   "err.permission_denied": "没有执行此操作的权限。",
   "err.conflict": "资源已存在或与当前状态冲突。",
+  "err.handoff_changed": "对话、文件或接收方已变化。请再次发送，核对最新交接内容。",
+  "err.prompt_not_recorded": "这条消息未发送，草稿已保留。",
   "err.workspace_changed": "项目文件已变化。请重新发送，核对最新的文件再继续。",
   "err.worktree_unavailable": "无法确认工作区位置。请将工作区恢复到原路径，或新建对话。",
   "err.worktree_create": "无法创建工作区。请检查工作区目录和写入权限后重试。",

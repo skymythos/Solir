@@ -519,7 +519,7 @@ func TestRepeatedPromptReturnsOriginalRunFromSessionLog(t *testing.T) {
 	gw.asyncWG.Wait()
 	again := send()
 	gw.asyncWG.Wait()
-	if first.GetRunId() == "" || !proto.Equal(first, again) || runs.Load() != 1 {
+	if first.GetRunId() == "" || first.GetRunId() != again.GetRunId() || first.UserEventSeq != again.UserEventSeq || again.GetRun().GetStatus() != "done" || runs.Load() != 1 {
 		t.Fatalf("receipts %v and %v, executions %d", first, again, runs.Load())
 	}
 }
@@ -542,6 +542,12 @@ func TestReplayKeysStayWithinTheirSession(t *testing.T) {
 		var receipt clefpb.SendPromptResponse
 		if err := proto.Unmarshal(response.GetPayload(), &receipt); err != nil || receipt.GetRunId() == "" {
 			t.Fatalf("invalid receipt %v %v", response, err)
+		}
+		gw.asyncWG.Wait()
+		retry := callKeyedRPC(t, conn, id+"-retry", "same-key", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{SessionId: sess.GetId(), Prompt: "review"})
+		var current clefpb.SendPromptResponse
+		if err := proto.Unmarshal(retry.GetPayload(), &current); err != nil || current.RunId != receipt.RunId || current.GetRun().GetStatus() != "done" {
+			t.Fatalf("stale cached receipt %v %v", &current, err)
 		}
 		receipts[receipt.GetRunId()] = true
 	}
@@ -572,7 +578,7 @@ func TestAttachmentHistoryAndIndependentFork(t *testing.T) {
 		g.asyncWG.Wait()
 	}
 	original := checkAttachmentHistory(t, g, sid, uri)
-	fork, err := invokeDirectOp(t, g, clefpb.ClefOp_CLEF_OP_SESSION_FORK, &clefpb.ForkSessionRequest{SessionId: sid, UpToSeq: original.GetLatestSeq()})
+	fork, err := invokeDirectOp(t, g, clefpb.ClefOp_CLEF_OP_SESSION_FORK, &clefpb.ForkSessionRequest{SessionId: sid, UpToSeq: g.sessionSnapshot(sid).LastSeq})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -680,7 +686,11 @@ func TestBootstrapUsesLiveLogAndRetrySkipsSubmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	sid := sess.GetId()
-	if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: sid, Type: "chat.prompt", IdempotencyKey: "same", BlockID: "blk-u-prior"}); err != nil {
+	original := &clefpb.SendPromptRequest{SessionId: sid, Prompt: "do not rename"}
+	if _, err := g.prepareSessionSend(original); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: sid, Type: "chat.prompt", IdempotencyKey: "same", BlockID: "blk-u-prior", Run: g.acceptedFact("prior", original)}); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := g.sendSessionPrompt(t.Context(), nil, &clefpb.SendPromptRequest{SessionId: sid, Prompt: "do not rename"}, "same")
@@ -753,6 +763,7 @@ func TestRejectedHandoffKeepsPreviousRuntime(t *testing.T) {
 	}
 	req.HandoffConfirmed = true
 	req.HandoffContext = "only the approved context"
+	bindTestPreview(t, g, req)
 	if _, err := g.sendSessionPrompt(t.Context(), nil, req, "second"); err != nil {
 		t.Fatal(err)
 	}
@@ -803,5 +814,38 @@ func TestLateResultCannotCompleteStoppedThread(t *testing.T) {
 	g.asyncWG.Wait()
 	if g.turnInProgress(sid) || g.lastSessionOutput(sid) == "late success" {
 		t.Fatal("canceled turn still active or accepted a late success")
+	}
+}
+
+func bindTestPreview(t *testing.T, g *Gateway, in *clefpb.SendPromptRequest) {
+	t.Helper()
+	sess, err := g.prepareSessionSend(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := g.prepareHandoff(t.Context(), sess, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.HandoffRevision = preview.Revision
+}
+
+func (g *Gateway) beginSessionRun(sessionID, runID string) func() {
+	g.runStateMu.Lock()
+	activity := g.sessionActivity[sessionID]
+	activity.lastOutput = ""
+	activity.runID = runID
+	activity.status = "running"
+	g.sessionActivity[sessionID] = activity
+	g.runStateMu.Unlock()
+	return func() {
+		g.runStateMu.Lock()
+		defer g.runStateMu.Unlock()
+		active := g.sessionActivity[sessionID]
+		if active.runID != runID {
+			return
+		}
+		active.runID = ""
+		g.sessionActivity[sessionID] = active
 	}
 }

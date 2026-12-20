@@ -192,6 +192,9 @@ func (a *ClaudeAdapter) RunTurn(ctx context.Context, req TurnRequest, sink Event
 	defer runCancel()
 
 	resumeID := a.lookupClaudeSessionID(parsed.sessionID)
+	if resumeID != "" && parsed.resumePrompt != "" {
+		parsed.prompt = parsed.resumePrompt
+	}
 	args := buildClaudeArgs(&parsed, a.stdinStream, resumeID)
 	prepared, err := a.driver.Prepare(runCtx, parsed.execSpec(args))
 	if err != nil {

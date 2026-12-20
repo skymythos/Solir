@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,6 +47,7 @@ const (
 )
 
 type EventEnvelope struct {
+	Run            *RunFact        `json:"run,omitempty"`
 	SessionID      string          `json:"sessionId"`
 	Epoch          int64           `json:"epoch"`
 	Seq            int64           `json:"seq"`
@@ -75,6 +77,7 @@ type SessionSummary struct {
 
 // AppendInput describes an event to append to a session's JSONL log.
 type AppendInput struct {
+	Run            *RunFact
 	SessionID      string
 	Title          string
 	ProjectID      string
@@ -87,6 +90,7 @@ type AppendInput struct {
 }
 
 type Store struct {
+	threads        map[string]*ThreadHistory
 	mu             sync.RWMutex
 	homeDir        string
 	rootDir        string
@@ -110,6 +114,7 @@ func Open(homeDir string) (*Store, error) {
 		}
 	}
 	s := &Store{
+		threads:        make(map[string]*ThreadHistory),
 		homeDir:        homeDir,
 		rootDir:        sessionsDir,
 		archiveDir:     archiveDir,
@@ -241,6 +246,11 @@ func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
 		}
 	}
 
+	if in.Run != nil {
+		if err := s.checkPhaseLocked(sidStr, in.Run); err != nil {
+			return EventEnvelope{}, false, err
+		}
+	}
 	sessionDir := filepath.Join(s.rootDir, sidStr)
 	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
 		return EventEnvelope{}, false, err
@@ -254,11 +264,14 @@ func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
 	}
 
 	sum.LastSeq++
-	sum.EventCount++
+	if !strings.HasPrefix(parsed.eventType, "run.") {
+		sum.EventCount++
+	}
 	sum.UpdatedAt = now
 	updateApprovalFlag(sum, parsed.eventType)
 
 	env := EventEnvelope{
+		Run:            in.Run,
 		SessionID:      sidStr,
 		Epoch:          sum.Epoch,
 		Seq:            sum.LastSeq,
@@ -359,6 +372,9 @@ func (s *Store) persistEventLocked(sessionDir string, sum *SessionSummary, env E
 		return err
 	}
 	_, writeErr := f.Write(append(line, '\n'))
+	if writeErr == nil && env.Run != nil {
+		writeErr = f.Sync()
+	}
 	closeErr := f.Close()
 	if writeErr != nil {
 		return writeErr
@@ -367,6 +383,7 @@ func (s *Store) persistEventLocked(sessionDir string, sum *SessionSummary, env E
 }
 
 func (s *Store) recordIdempotencyLocked(sessionID string, env EventEnvelope) {
+	s.indexHistoryLocked(sessionID, env)
 	if env.IdempotencyKey == "" {
 		return
 	}
@@ -384,7 +401,8 @@ func (s *Store) Replay(sessionID string, sinceSeq int64) ([]EventEnvelope, error
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.readSessionEventsLocked(sid, sinceSeq)
+	events, err := s.readSessionEventsLocked(sid, sinceSeq)
+	return slices.DeleteFunc(events, func(e EventEnvelope) bool { return strings.HasPrefix(e.Type, "run.") }), err
 }
 
 func (s *Store) readSessionEventsLocked(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
@@ -521,10 +539,14 @@ func (s *Store) rebuildSessionDir(id string) error {
 
 func (s *Store) restoreEventsLocked(sum *SessionSummary, events []EventEnvelope) {
 	delete(s.idemIndex, sum.ID)
-	sum.EventCount = len(events)
+	delete(s.threads, sum.ID)
+	sum.EventCount = 0
 	sum.PendingApproval = false
 	sum.LastSeq = 0
 	for _, ev := range events {
+		if !strings.HasPrefix(ev.Type, "run.") {
+			sum.EventCount++
+		}
 		s.recordIdempotencyLocked(sum.ID, ev)
 		sum.LastSeq = max(sum.LastSeq, ev.Seq)
 		updateApprovalFlag(sum, ev.Type)

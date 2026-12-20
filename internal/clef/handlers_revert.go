@@ -262,6 +262,13 @@ func (g *Gateway) opSessionRevert(ctx context.Context, conn *peerConn, req *clef
 	if err != nil {
 		return nil, err
 	}
+	if _, busy := g.admissions.LoadOrStore(parsed.sid, struct{}{}); busy {
+		return nil, errors.New("thread is being prepared")
+	}
+	defer g.admissions.Delete(parsed.sid)
+	if g.sessionStatus(parsed.sid) == "unknown" {
+		return nil, errors.New("resolve interrupted run before reverting")
+	}
 	cp, hasCP, targetSeq, err := g.resolveRevertTarget(parsed)
 	if err != nil {
 		return nil, err
@@ -299,6 +306,9 @@ func (g *Gateway) executeSessionRevert(
 	targetSeq int64,
 ) (*clefpb.RevertSessionResponse, error) {
 	g.stopAndDropSessionForRevert(parsed.sid)
+	if g.turnInProgress(parsed.sid) {
+		return nil, errors.New("wait for the active run before reverting")
+	}
 
 	gitReverted, restoredTreeSHA, filesRestored, err := g.maybeRestoreRevertGit(ctx, parsed, cp, hasCP)
 	if err != nil {
@@ -410,6 +420,16 @@ func (g *Gateway) applyChatRevert(sid string, targetSeq int64, revertedCheckpoin
 		}
 		revertedSeq = sum.LastSeq
 		updatedSess = g.applyTruncatedSessionMeta(sid, sum.LastSeq, sum.EventCount, sum.PendingApproval)
+	}
+	if updatedSess != nil {
+		history := g.cfg.Sessions.History(sid)
+		g.runStateMu.Lock()
+		g.sessionActivity[sid] = sessionActivity{status: history.Latest.Status}
+		g.runStateMu.Unlock()
+		if f := history.Successful; f.ID != "" {
+			g.syncSessionRuntimeSelection(sid, f.Tool, f.Model, f.Effort)
+		}
+		updatedSess = g.sessionSnapshot(sid)
 	}
 	g.pruneCheckpointsAfterSeq(sid, revertedSeq, revertedCheckpointID)
 	g.savePersistedState()

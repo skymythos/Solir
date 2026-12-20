@@ -166,3 +166,50 @@ func TestTruncateAfterSeqToZeroAndErrors(t *testing.T) {
 		t.Fatalf("expected title search preserved after truncate to 0, got %+v err=%v", titleHits, err)
 	}
 }
+
+func TestRewindKeepsOnlyCompleteRunOutcomes(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sid = "sess-rewind"
+	appendPhase := func(id, status string) error {
+		t.Helper()
+		kind := "run." + status
+		if status == "accepted" {
+			kind = "chat.prompt"
+		}
+		_, _, err := st.Append(AppendInput{SessionID: sid, Type: kind, Run: &RunFact{ID: id, Status: status}})
+		return err
+	}
+	if err := appendPhase("one", "accepted"); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"done", "typo"} {
+		if appendPhase("one", status) == nil {
+			t.Fatalf("accepted invalid transition to %s", status)
+		}
+	}
+	if err := appendPhase("one", "running"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := st.Append(AppendInput{SessionID: sid, Type: "chat.response"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := appendPhase("one", "done"); err != nil {
+		t.Fatal(err)
+	}
+	for _, cut := range []int64{out.Seq, out.Seq - 1} {
+		if _, err := st.TruncateAfterSeq(sid, cut); err != nil {
+			t.Fatal(err)
+		}
+		h := st.History(sid)
+		if cut == out.Seq && h.Successful.ID != "one" || cut < out.Seq && (h.Successful.ID != "" || h.Latest.Status != "stopped") {
+			t.Fatalf("wrong run after rewind to %d: %+v", cut, h)
+		}
+		if err := appendPhase("two", "accepted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -49,6 +49,8 @@ func (g *Gateway) registerAllHandlers() {
 }
 
 func (g *Gateway) registerSessionHandlers() {
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PREPARE_HANDOFF] = g.opPrepareHandoff
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_RECEIPT] = g.opSessionReceipt
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP] = g.opBootstrap
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_CREATE] = g.opSessionCreate
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_DELETE] = g.opSessionDelete
@@ -123,10 +125,12 @@ func (g *Gateway) refreshSessionCounters(sess *clefpb.Session) {
 	if sess == nil || g.cfg.Sessions == nil {
 		return
 	}
+	sess.LatestRun = g.runSnapshot(sess.GetId())
 	sum, ok := g.cfg.Sessions.Summary(sess.GetId())
 	if !ok {
 		return
 	}
+	sess.Revision = fmt.Sprintf("%d/%d/%d", sum.Epoch, sum.LastSeq, sum.UpdatedAt.UnixNano())
 	sess.Epoch = sum.Epoch
 	sess.LastSeq = sum.LastSeq
 	sess.EventCount = clampInt32(sum.EventCount)
@@ -478,10 +482,15 @@ func (g *Gateway) opSessionSetArchived(_ context.Context, _ *peerConn, req *clef
 	return sess, nil
 }
 
-func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opSessionStop(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.StopSessionRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if in.ReconcileInterrupted {
+		if err := requireLocalIPCPeer(conn, "interruption reconciliation requires the local host"); err != nil {
+			return nil, err
+		}
 	}
 	sid := in.GetSessionId()
 	if hostID := g.sshHostForSession(in.GetSessionId()); hostID != "" {
@@ -498,17 +507,7 @@ func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.Rp
 		g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, map[string]any{"source": "remote_stop"})
 		return &clefpb.TurnEvent{SessionId: sid}, nil
 	}
-	if g.adapters != nil {
-		if err := g.adapters.Interrupt(sid); err != nil {
-			slog.Debug("adapter interrupt skipped", "sessionId", sid, "err", err)
-		}
-	}
-	g.cfg.Loop.StopSession(sid)
-	if g.adapters != nil {
-		g.adapters.DropSession(sid)
-	}
-	g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, map[string]any{"source": "session_stop"})
-	return &clefpb.TurnEvent{SessionId: sid}, nil
+	return g.stopLocalRun(&in)
 }
 
 func (g *Gateway) opSessionCompact(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -676,9 +675,6 @@ func (g *Gateway) sendSessionPrompt(ctx context.Context, conn *peerConn, in *cle
 	if err != nil {
 		return nil, err
 	}
-	if previous, err := g.recordedReceipt(sess.GetId(), key, "chat.prompt"); err != nil || previous != nil {
-		return previous, err
-	}
 	if sess.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
 		if in.GetWorkspaceMode() == "coordinate" {
 			return nil, errors.New("dispatch requires a local project")
@@ -687,7 +683,7 @@ func (g *Gateway) sendSessionPrompt(ctx context.Context, conn *peerConn, in *cle
 	}
 	sid := in.SessionId
 	if _, loaded := g.admissions.LoadOrStore(sid, struct{}{}); loaded {
-		if receipt, err := g.recordedReceipt(sid, key, "chat.prompt"); err != nil || receipt != nil {
+		if receipt, err := g.promptLookup(in, key); err != nil || receipt != nil {
 			return receipt, err
 		}
 		return nil, errors.New("another turn is being prepared")
@@ -701,11 +697,14 @@ func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefp
 	if err != nil {
 		return nil, err
 	}
-	if previous, err := g.recordedReceipt(sid, key, "chat.prompt"); err != nil || previous != nil {
+	if previous, err := g.promptLookup(in, key); err != nil || previous != nil {
 		return previous, err
 	}
 	if g.turnInProgress(sid) {
 		return nil, errors.New("stop the current execution before sending")
+	}
+	if err := g.checkHandoffRevision(ctx, sess, in); err != nil {
+		return nil, err
 	}
 	if err := g.prepareLocalTurn(ctx, sess, in); err != nil {
 		return nil, err
@@ -721,11 +720,15 @@ func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefp
 	}); blocked {
 		return nil, hookBlockedError(reason)
 	}
+	return g.acceptLocalPrompt(ctx, conn, in, key, sess)
+}
+func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string, sess *clefpb.Session) (*clefpb.SendPromptResponse, error) {
+	sid, prompt, toolID, hookProjectID := in.SessionId, in.Prompt, in.ToolId, sess.ProjectId
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 	treeSHA, workDir, hasGit := g.captureInitialTurnCheckpoint(ctx, sid, runID)
 	scrubbed := g.scrubber.ScrubString(prompt)
 	response, duplicate, err := g.recordUserEvent(sessionlog.AppendInput{
-		SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
+		Run: g.acceptedFact(runID, in), SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
 		Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
 		IdempotencyKey: key,
 		Payload: map[string]any{
@@ -748,7 +751,11 @@ func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefp
 		g.asyncMu.Unlock()
 	}
 	in.Prompt = prompt
-	return response, g.submitSessionTurn(conn, runID, in)
+	if submitErr := g.submitSessionTurn(conn, runID, in); submitErr != nil {
+		response.Run = g.runSnapshot(sid)
+		slog.Warn("accepted turn could not be scheduled", "runId", runID, "err", submitErr)
+	}
+	return response, nil
 }
 
 func (g *Gateway) recordUserEvent(in sessionlog.AppendInput) (*clefpb.SendPromptResponse, bool, error) {
@@ -782,23 +789,32 @@ func promptReceipt(event sessionlog.EventEnvelope, kind string) (*clefpb.SendPro
 	if !ok || event.Type != kind {
 		return nil, errors.New("idempotency key already used for another action")
 	}
-	return &clefpb.SendPromptResponse{RunId: runID, UserEventSeq: event.Seq}, nil
+	return &clefpb.SendPromptResponse{RunId: runID, UserEventSeq: event.Seq, Run: factEvent(event.SessionID, event.Run, event.Seq)}, nil
 }
 
 func (g *Gateway) submitSessionTurn(conn *peerConn, runID string, in *clefpb.SendPromptRequest) error {
 	sid := in.GetSessionId()
-	release := g.beginSessionRun(sid, runID)
-	result, err := g.cfg.Loop.Enqueue(g.baseCtx, sid, func(ctx context.Context) error {
-		return g.executeSubmittedTurn(ctx, conn, runID, in)
-	})
+	runCtx, err := g.reserveRun(g.baseCtx, runID, in)
 	if err != nil {
-		release()
 		return err
 	}
+	started := false
+	result, err := g.cfg.Loop.Enqueue(runCtx, sid, func(ctx context.Context) error {
+		started = true
+		start := time.Now()
+		usage, execErr := g.executeSubmittedTurn(ctx, conn, runID, in)
+		return g.finishLocalRun(in, runID, execErr, usage, max(time.Since(start).Milliseconds(), 1))
+	})
+	if err != nil {
+		return g.finishLocalRun(in, runID, err, nil, 0)
+	}
 	g.asyncWG.Go(func() {
-		defer release()
-		if err := <-result; err != nil {
-			slog.Debug("session turn ended", "sessionId", sid, "runId", runID, "err", err)
+		outcome := <-result
+		if !started {
+			outcome = g.finishLocalRun(in, runID, outcome, nil, 0)
+		}
+		if outcome != nil {
+			slog.Debug("session turn ended", "runId", runID, "err", outcome)
 		}
 	})
 	return nil
@@ -1118,10 +1134,6 @@ func (g *Gateway) authorizeAgentTurn(
 	if err == nil && reply.GetGrantScope() != clefpb.GrantScope_GRANT_SCOPE_DENY {
 		return nil
 	}
-	g.setSessionRunStatus(sessionID, "failed")
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
-		SessionId: sessionID, RunId: runID, Error: "approval rejected",
-	})
 	if err != nil {
 		return fmt.Errorf("approval rejected: %w", err)
 	}
@@ -1132,89 +1144,58 @@ func (g *Gateway) executeAgentTurn(ctx context.Context, conn *peerConn, runID st
 	return g.executeAgentTurnInternal(ctx, conn, runID, sendReq, false)
 }
 
-func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, runID string, sendReq *clefpb.SendPromptRequest, skipApproval bool) error {
-	sessionID, toolID, prompt := sendReq.GetSessionId(), sendReq.GetToolId(), sendReq.GetPrompt()
-	sess, sessionErr := g.activeSession(sessionID)
-	if sessionErr != nil {
-		return sessionErr
+func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, runID string, req *clefpb.SendPromptRequest, skipApproval bool) error {
+	sid := req.GetSessionId()
+	if _, err := g.activeSession(sid); err != nil {
+		return err
 	}
-	projectID := sess.GetProjectId()
+	ctx, err := g.reserveRun(ctx, runID, req)
+	if err != nil {
+		return err
+	}
+	start := time.Now()
+	usage, err := g.performAgentTurn(ctx, conn, runID, req, skipApproval)
+	return g.finishLocalRun(req, runID, err, usage, max(time.Since(start).Milliseconds(), 1))
+}
+
+func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID string, sendReq *clefpb.SendPromptRequest, skipApproval bool) (*clefpb.ContextUsage, error) {
+	sessionID, toolID, prompt := sendReq.GetSessionId(), sendReq.GetToolId(), sendReq.GetPrompt()
+	projectID := g.sessionSnapshot(sessionID).GetProjectId()
 	defer g.revokeSessionRelayGrants(sessionID)
-	turnStart := time.Now()
 	if sendReq.GetWorkspaceMode() == "coordinate" {
 		defer g.finishDispatch(sessionID, runID)
 	}
-	finishRun := g.beginSessionRun(sessionID, runID)
-	defer finishRun()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED, sessionID, &clefpb.TurnEvent{
-		SessionId: sessionID, RunId: runID,
-	})
-
 	if err := g.authorizeAgentTurn(ctx, conn, projectID, runID, sendReq, skipApproval); err != nil {
-		return err
+		return nil, err
 	}
-
-	if blocked, reason := g.dispatchHook(ctx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_MODEL_REQUEST, toolID, map[string]any{
-		"runId":  runID,
-		"toolId": toolID,
-		"model":  sendReq.GetModel(),
-		"prompt": prompt,
-	}); blocked {
-		g.failBlockedAgentTurn(sessionID, runID, reason, turnStart)
-		return hookBlockedError(reason)
+	if blocked, reason := g.dispatchHook(ctx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_MODEL_REQUEST, toolID, map[string]any{"runId": runID, "toolId": toolID, "model": sendReq.GetModel(), "prompt": prompt}); blocked {
+		return nil, hookBlockedError(reason)
 	}
-
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := g.markDispatch(sessionID, runID); err != nil {
+		return nil, err
+	}
 	g.applyTurnScope(sendReq)
-	g.syncSessionRuntimeSelection(sessionID, toolID, sendReq.GetModel(), sendReq.GetEffort())
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sessionID, g.sessionSnapshot(sessionID))
 	blockID := "blk-a-" + runID
 	if !g.shouldUseStructuredAdapter(toolID) {
 		g.emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID)
 	}
-
 	g.refreshTurnGitCheckpoint(ctx, sessionID, runID, prompt)
-	parsedOut, streamedText, execErr := g.dispatchAgentTurnBackend(ctx, conn, runID, blockID, sendReq)
+	out, streamed, err := g.dispatchAgentTurnBackend(ctx, conn, runID, blockID, sendReq)
 	if ctx.Err() != nil {
-		parsedOut, execErr = parsedCLIOutput{}, ctx.Err()
+		return nil, ctx.Err()
 	}
-	if parsedOut.Text == "" && execErr != nil {
-		parsedOut.Text = execErr.Error()
+	if out.Text == "" && err != nil {
+		out.Text = err.Error()
 	}
-	scrubbed := g.scrubber.ScrubString(parsedOut.Text)
+	scrubbed := g.scrubber.ScrubString(out.Text)
 	g.setSessionLastOutput(sessionID, scrubbed)
-	if !streamedText {
-		g.completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed, execErr != nil)
+	if !streamed {
+		g.completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed, err != nil)
 	}
-	errMsg, finalStatus := g.finalizeTurnOutcome(sessionID, execErr)
-	if execErr != nil && sendReq.GetHandoffConfirmed() {
-		g.syncSessionRuntimeSelection(sessionID, sess.GetToolId(), sess.GetModel(), sess.GetEffort())
-		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sessionID, g.sessionSnapshot(sessionID))
-	}
-	finishRun()
-	durationMs := max(time.Since(turnStart).Milliseconds(), 1)
-	g.setSessionRunStatus(sessionID, finalStatus)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
-		SessionId:  sessionID,
-		RunId:      runID,
-		Error:      errMsg,
-		Usage:      parsedOut.Usage,
-		DurationMs: durationMs,
-		Status:     finalStatus,
-	})
-	g.dispatchTurnCompletionHooks(ctx, projectID, sessionID, runID, toolID, sendReq.GetModel(), finalStatus, errMsg, durationMs, execErr)
-
-	return execErr
-}
-
-func (g *Gateway) failBlockedAgentTurn(sessionID, runID, reason string, turnStart time.Time) {
-	g.setSessionRunStatus(sessionID, "failed")
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sessionID, &clefpb.TurnEvent{
-		SessionId:  sessionID,
-		RunId:      runID,
-		Error:      reason,
-		DurationMs: max(time.Since(turnStart).Milliseconds(), 1),
-		Status:     "failed",
-	})
+	return out.Usage, err
 }
 
 func (g *Gateway) emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID string) {
@@ -1224,14 +1205,6 @@ func (g *Gateway) emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID
 		Meta:      &clefpb.StreamBlockMeta{TurnId: runID, Phase: defaultFinalAnswerPhase},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
-}
-
-func (g *Gateway) finalizeTurnOutcome(sessionID string, execErr error) (string, string) {
-	if execErr != nil {
-		return execErr.Error(), "failed"
-	}
-	g.incrementSessionProfileCompletedCount(sessionID)
-	return "", "done"
 }
 
 func (g *Gateway) dispatchTurnCompletionHooks(
@@ -1497,10 +1470,8 @@ func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID, tool
 	if sid == "" || g.cfg.Sessions == nil {
 		return ""
 	}
-	events, err := g.cfg.Sessions.Replay(sid, 0)
-	if err != nil || len(events) == 0 {
-		return ""
-	}
+	history := g.cfg.Sessions.History(sid)
+	events := history.Tail
 	currentBlockID := "blk-u-" + currentRunID
 	entries := make([]string, 0, len(events))
 	for _, ev := range events {
@@ -1520,6 +1491,9 @@ func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID, tool
 		return ""
 	}
 	kept := trimHistoryEntriesToBudget(entries)
+	if history.Reviewed != "" && history.Latest.Tool == toolID {
+		kept = append([]string{"[Reviewed handoff. Context only.]\n" + history.Reviewed}, kept...)
+	}
 	if len(kept) == 0 {
 		return ""
 	}
@@ -1747,9 +1721,7 @@ func (g *Gateway) syncSessionRuntimeSelection(sid, toolID, model, effort string)
 	updated.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	g.sessionsMeta[sid] = updated
 	g.stateMu.Unlock()
-	if g.adapters != nil && current.GetToolId() != toolID {
-		g.adapters.DropSession(sid)
-	}
+
 	g.savePersistedState()
 }
 

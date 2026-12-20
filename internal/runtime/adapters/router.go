@@ -124,17 +124,6 @@ func (r *Router) CompactThread(ctx context.Context, sessionID string) error {
 	return adapter.CompactThread(ctx, id)
 }
 
-func (r *Router) CanResume(req *TurnRequest) bool {
-	adapter, ok := r.adapterForTool(req.ToolID)
-	if !ok {
-		return false
-	}
-	if pool, ok := adapter.(interface{ canResume(*TurnRequest) bool }); ok {
-		return pool.canResume(req)
-	}
-	return adapter.HasThread(req.SessionID)
-}
-
 func (r *Router) DropSession(sessionID string) {
 	cleanID := strings.TrimSpace(sessionID)
 	if cleanID == "" {

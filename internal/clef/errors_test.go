@@ -16,6 +16,8 @@ import (
 )
 
 var canonicalErrI18NKeys = map[string]bool{
+	"err.handoff_changed":      true,
+	"err.prompt_not_recorded":  true,
 	"err.skill_unavailable":    true,
 	"err.workspace_changed":    true,
 	"err.worktree_unavailable": true,

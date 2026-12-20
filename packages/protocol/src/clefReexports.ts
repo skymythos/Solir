@@ -68,6 +68,8 @@ export {
   WorkspaceRemovalSchema,
   RevertSessionRequestSchema,
   RevertSessionResponseSchema,
+  PrepareHandoffResponseSchema,
+  SessionReceiptRequestSchema,
   SendPromptRequestSchema,
   SendPromptResponseSchema,
   SessionA2uiActionRequestSchema,

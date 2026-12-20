@@ -36,6 +36,8 @@ type codexWorkerKey struct {
 	binaryPath   string
 	workDir      string
 	isolationKey string
+	readOnly     bool
+	allowDirect  bool
 }
 
 type codexWorker struct {
@@ -141,7 +143,23 @@ type codexCollaborationMode struct {
 	Settings *codexCollaborationSettings `json:"settings,omitempty"`
 }
 
+type codexSandboxPolicy struct {
+	Type          string `json:"type"`
+	NetworkAccess string `json:"networkAccess"`
+}
+
+func (w *codexWorker) turnSandbox(p *parsedTurnRequest) *codexSandboxPolicy {
+	if !w.key.readOnly || w.key.allowDirect || !p.readOnly || p.sandboxMode != "" {
+		return nil
+	}
+	if w.prepared == nil || w.prepared.Cmd == nil || w.prepared.Cmd.Path != "/usr/bin/sandbox-exec" {
+		return nil
+	}
+	return &codexSandboxPolicy{Type: "externalSandbox", NetworkAccess: "restricted"}
+}
+
 type codexTurnStartParams struct {
+	SandboxPolicy     *codexSandboxPolicy     `json:"sandboxPolicy,omitempty"`
 	ThreadID          string                  `json:"threadId"`
 	Input             []codexInputItem        `json:"input"`
 	Model             string                  `json:"model,omitempty"`
@@ -323,6 +341,7 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 ) (TurnResult, error) {
 	wireModel := resolveCodexWireModel(parsed.model)
 	startParams := codexTurnStartParams{
+		SandboxPolicy:     worker.turnSandbox(parsed),
 		ThreadID:          turn.threadID,
 		Input:             buildCodexTurnInput(parsed.prompt, parsed.attachments, parsed.images...),
 		Model:             wireModel,
@@ -501,19 +520,6 @@ func (a *CodexAppServerAdapter) HasThread(sessionID string) bool {
 	return id != ""
 }
 
-func (a *CodexAppServerAdapter) canResume(req *TurnRequest) bool {
-	key := codexWorkerKey{binaryPath: req.BinaryPath, workDir: req.WorkDir, isolationKey: req.WorkerIsolationKey}
-	a.mu.Lock()
-	w := a.workers[key]
-	a.mu.Unlock()
-	if w == nil || w.broken.Load() {
-		return false
-	}
-	w.stateMu.Lock()
-	defer w.stateMu.Unlock()
-	return w.threads[req.SessionID] != ""
-}
-
 func (a *CodexAppServerAdapter) DropSession(sessionID string) {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {
@@ -554,6 +560,7 @@ func (a *CodexAppServerAdapter) acquireWorker(ctx context.Context, parsed *parse
 		binaryPath:   parsed.binaryPath,
 		workDir:      parsed.workDir,
 		isolationKey: parsed.workerIsolationKey,
+		readOnly:     parsed.execSpecBase.ReadOnlyWorkDir, allowDirect: parsed.execSpecBase.AllowDirect,
 	}
 	a.mu.Lock()
 	if a.closed {
@@ -712,6 +719,9 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 	cached := w.threads[parsed.sessionID]
 	w.stateMu.Unlock()
 	if cached != "" {
+		if parsed.resumePrompt != "" {
+			parsed.prompt = parsed.resumePrompt
+		}
 		return cached, nil
 	}
 

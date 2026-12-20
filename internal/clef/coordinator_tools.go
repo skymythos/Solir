@@ -170,26 +170,6 @@ func projectSecurityToolsList() []mcp.ToolDef {
 	}
 }
 
-func (g *Gateway) beginSessionRun(sessionID, runID string) func() {
-	g.runStateMu.Lock()
-	activity := g.sessionActivity[sessionID]
-	activity.lastOutput = ""
-	activity.runID = runID
-	activity.status = "running"
-	g.sessionActivity[sessionID] = activity
-	g.runStateMu.Unlock()
-	return func() {
-		g.runStateMu.Lock()
-		defer g.runStateMu.Unlock()
-		active := g.sessionActivity[sessionID]
-		if active.runID != runID {
-			return
-		}
-		active.runID = ""
-		g.sessionActivity[sessionID] = active
-	}
-}
-
 func (g *Gateway) setSessionRunStatus(sessionID, status string) {
 	if sessionID == "" {
 		return
@@ -564,6 +544,12 @@ func (g *Gateway) resolveParentDispatchContext(projectID, parentSessionID string
 	parentCLI = strings.ToLower(fallbackStr(parent.GetToolId(), fallbackStr(proj.GetCoordinatorTool(), "claude")))
 	parentModel = strings.TrimSpace(parent.GetModel())
 	parentEffort = strings.ToLower(strings.TrimSpace(parent.GetEffort()))
+	g.runStateMu.RLock()
+	active := g.sessionActivity[parentSessionID]
+	g.runStateMu.RUnlock()
+	if active.runID != "" && active.tool != "" {
+		return active.tool, active.model, active.effort, proj
+	}
 	return parentCLI, parentModel, parentEffort, proj
 }
 

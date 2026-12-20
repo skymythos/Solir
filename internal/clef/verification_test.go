@@ -3,6 +3,7 @@ package clef
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -386,5 +387,93 @@ func TestVerificationQualityGateRequiresExactCommit(t *testing.T) {
 		if (err == nil) != (id == v.branch.Commit) {
 			t.Fatalf("commit %s: %v", id, err)
 		}
+	}
+}
+
+func TestManualReviewLeavesVerificationRunActive(t *testing.T) {
+	g, sid := relayThread(t)
+	g.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		return parsedCLIOutput{Text: "APPROVE"}, nil
+	}
+	req := &clefpb.SendPromptRequest{SessionId: sid, ToolId: "claude", Prompt: "/verify", WorkspaceMode: "read"}
+	ctx, err := g.reserveRun(t.Context(), "run-verify", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &verificationRun{parent: g.sessionSnapshot(sid), wave: persistedPendingWakeup{WaveID: "run-verify"}}
+	if _, _, err = g.reviewBundle(ctx, v, reviewBundle{}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil || g.runSnapshot(sid).GetStatus() != "running" {
+		t.Fatal("review completed its parent before the checks ran")
+	}
+	if err = g.finishLocalRun(req, "run-verify", errBranchTests, nil, 0); !errors.Is(err, errBranchTests) || g.runSnapshot(sid).GetStatus() != "failed" {
+		t.Fatal("post-review failure lost")
+	}
+}
+
+func TestManualThreadVerification(t *testing.T) {
+	env := newWaveTestEnv(t)
+	g, ctx := env.gw, t.Context()
+	pid, repo := env.project.GetId(), env.project.GetDir()
+	s, err := g.createSessionInternal(ctx, &clefpb.CreateSessionRequest{ProjectId: pid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := projects.InspectBaseline(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err = g.preparePromptWorkspace(ctx, s, &clefpb.SendPromptRequest{WorkspaceMode: "write", BaselineMode: "head", BaselineRevision: base.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &verificationRun{parent: g.sessionSnapshot(env.mainID), repo: repo, wave: persistedPendingWakeup{ProjectID: pid}}
+	other := &verificationRun{repo: repo, wave: persistedPendingWakeup{ProjectID: "other"}}
+	if g.selectVerificationSource(ctx, other, s.GetBranch()) == nil || g.selectVerificationSource(ctx, v, "") == nil {
+		t.Fatal("manual checkout selected implicitly or across projects")
+	}
+	if err = g.selectVerificationSource(ctx, v, s.GetBranch()); err != nil || v.sourceThread != s.GetId() {
+		t.Fatalf("wrong thread: %v", err)
+	}
+	file := filepath.Join(s.GetWorktreePath(), "README.md")
+	if err = os.WriteFile(file, []byte("review me\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"running", "unknown", "waiting_approval", "failed", "stopped"} {
+		g.setSessionRunStatus(s.GetId(), status)
+		if _, err = g.collectReview(ctx, v); err == nil {
+			t.Fatalf("review accepted %s thread", status)
+		}
+	}
+	g.setSessionRunStatus(s.GetId(), "done")
+	if _, err := g.collectReview(ctx, v); err == nil {
+		t.Fatal("accepted a workspace with no completed run")
+	}
+	req := &clefpb.SendPromptRequest{SessionId: s.GetId(), ToolId: "codex"}
+	if _, err := g.reserveRun(ctx, "manual", req); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.markDispatch(s.GetId(), "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.finishLocalRun(req, "manual", nil, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	b, err := g.collectReview(ctx, v)
+	if err != nil || !strings.Contains(b.evidence, "review me") || len(b.owners) != 0 {
+		t.Fatalf("unexpected manual review: %v", err)
+	}
+	if err = v.checkout(ctx, t.TempDir(), b.patches); err != nil {
+		t.Fatal(err)
+	}
+	if err = v.branch.CheckRevision(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, []byte("late change\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err = g.offerVerifiedMerge(ctx, v, b); err == nil || !strings.Contains(err.Error(), "edits changed") {
+		t.Fatalf("expected stale review: %v", err)
 	}
 }

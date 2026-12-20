@@ -1,0 +1,269 @@
+package clef
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+)
+
+func requestDigest(req *clefpb.SendPromptRequest) string {
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func (g *Gateway) acceptedFact(id string, in *clefpb.SendPromptRequest) *sessionlog.RunFact {
+	return &sessionlog.RunFact{ID: id, Status: "accepted", Tool: in.ToolId, Model: in.Model, Effort: in.Effort, Mode: in.WorkspaceMode, Role: in.GetAgentProfileId(), Receiver: g.receiver(in), RequestDigest: requestDigest(in), Reviewed: g.scrubber.ScrubString(in.HandoffContext)}
+}
+
+func factEvent(sid string, f *sessionlog.RunFact, seq int64) *clefpb.TurnEvent {
+	if f == nil || f.ID == "" {
+		return nil
+	}
+	return &clefpb.TurnEvent{SessionId: sid, RunId: f.ID, ToolId: f.Tool, Model: f.Model, Status: f.Status, AcceptedSeq: seq}
+}
+
+func (g *Gateway) promptLookup(in *clefpb.SendPromptRequest, key string) (*clefpb.SendPromptResponse, error) {
+	if key == "" || g.cfg.Sessions == nil {
+		return nil, nil
+	}
+	ev, ok := g.cfg.Sessions.RecordedEvent(in.SessionId, key)
+	if !ok {
+		return nil, nil
+	}
+	if ev.Run == nil || ev.Run.RequestDigest == "" || ev.Run.RequestDigest != requestDigest(in) {
+		return nil, errors.New("idempotency key already used for different input")
+	}
+	return g.receiptFor(ev)
+}
+
+func (g *Gateway) receiptFor(ev sessionlog.EventEnvelope) (*clefpb.SendPromptResponse, error) {
+	r, err := promptReceipt(ev, "chat.prompt")
+	if err != nil {
+		return nil, err
+	}
+	latest := g.runSnapshot(ev.SessionID)
+	if latest.GetRunId() == r.RunId {
+		r.Run = latest
+		return r, nil
+	}
+	if r.Run != nil {
+		r.Run.Status = "superseded"
+	}
+	return r, nil
+}
+
+func (g *Gateway) opSessionReceipt(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.SessionReceiptRequest
+	if err := proto.Unmarshal(req.Payload, &in); err != nil {
+		return nil, err
+	}
+	if _, err := g.activeSession(in.SessionId); err != nil {
+		return nil, err
+	}
+	if g.cfg.Sessions == nil || strings.TrimSpace(in.RequestKey) == "" {
+		return nil, errors.New("receipt unavailable")
+	}
+	_, preparing := g.admissions.Load(in.SessionId)
+	ev, found := g.cfg.Sessions.RecordedEvent(in.SessionId, in.RequestKey)
+	if !found && !preparing {
+		return nil, &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_NOT_FOUND, Reason: "PROMPT_NOT_RECORDED", I18NKey: "err.prompt_not_recorded", Detail: "No send was recorded. Your draft is still available."}
+	}
+	if !found {
+		return nil, errors.New("request is still being prepared")
+	}
+	return g.receiptFor(ev)
+}
+
+func (g *Gateway) runSnapshot(sid string) *clefpb.TurnEvent {
+	g.runStateMu.RLock()
+	a := g.sessionActivity[sid]
+	g.runStateMu.RUnlock()
+	if a.runID != "" {
+		return &clefpb.TurnEvent{SessionId: sid, RunId: a.runID, ToolId: a.tool, Model: a.model, Status: a.status, AcceptedSeq: a.acceptedSeq}
+	}
+	if g.cfg.Sessions == nil {
+		return nil
+	}
+	f := g.cfg.Sessions.History(sid).Latest
+	return factEvent(sid, &f, f.AcceptedSeq)
+}
+
+func (g *Gateway) appendPhase(sid, id, phase string) error {
+	if g.cfg.Sessions == nil {
+		return errors.New("session log unavailable")
+	}
+	f := &sessionlog.RunFact{ID: id, Status: phase}
+	_, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: sid, Type: "run." + phase, Run: f})
+	return err
+}
+
+func (g *Gateway) restoreLocalRuns() {
+	if g.cfg.Sessions == nil {
+		return
+	}
+	for sid, sess := range g.sessionsMeta {
+		h := g.cfg.Sessions.History(sid)
+		if f := h.Successful; f.ID != "" {
+			sess.ToolId, sess.Model, sess.Effort = f.Tool, f.Model, f.Effort
+		}
+		f := h.Latest
+		if f.ID == "" {
+			continue
+		}
+		a := sessionActivity{status: f.Status, tool: f.Tool, model: f.Model, acceptedSeq: f.AcceptedSeq}
+		if f.Status == "accepted" && g.appendPhase(sid, f.ID, "failed") == nil {
+			a.status = "failed"
+		}
+		if a.status == "accepted" || a.status == "running" {
+			a.status = "unknown"
+			a.runID = f.ID
+		}
+		g.sessionActivity[sid] = a
+	}
+}
+
+func (g *Gateway) reserveRun(parent context.Context, id string, in *clefpb.SendPromptRequest) (context.Context, error) {
+	sid := in.SessionId
+	fact := g.acceptedFact(id, in)
+	g.runStateMu.Lock()
+	defer g.runStateMu.Unlock()
+	a := g.sessionActivity[sid]
+	if a.runID != "" {
+		return nil, errors.New("stop the current execution before sending")
+	}
+	if g.cfg.Sessions == nil {
+		return nil, errors.New("session log unavailable")
+	}
+	f := g.cfg.Sessions.History(sid).Latest
+	if f.ID != id {
+		ev, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: sid, Type: "run.accepted", Run: fact})
+		if err != nil {
+			return nil, err
+		}
+		f.AcceptedSeq = ev.Seq
+	} else if f.Status != "accepted" {
+		return nil, errors.New("run already dispatched")
+	}
+	ctx, cancel := context.WithCancel(parent)
+	a.cancel, a.runID, a.status, a.lastOutput = cancel, id, "accepted", ""
+	a.effort = in.Effort
+	a.tool, a.model, a.acceptedSeq = in.ToolId, in.Model, f.AcceptedSeq
+	g.sessionActivity[sid] = a
+	return ctx, nil
+}
+
+func (g *Gateway) markDispatch(sid, id string) error {
+	g.runStateMu.Lock()
+	a := g.sessionActivity[sid]
+	if a.runID != id || a.status == "stopping" {
+		g.runStateMu.Unlock()
+		return context.Canceled
+	}
+	if err := g.appendPhase(sid, id, "running"); err != nil {
+		g.runStateMu.Unlock()
+		return err
+	}
+	a.status = "running"
+	g.sessionActivity[sid] = a
+	g.runStateMu.Unlock()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED, sid, g.runSnapshot(sid))
+	return nil
+}
+
+func (g *Gateway) stopLocalRun(in *clefpb.StopSessionRequest) (proto.Message, error) {
+	sid, id := in.SessionId, in.ExpectedRunId
+	g.runStateMu.Lock()
+	a := g.sessionActivity[sid]
+	if id == "" || id != a.runID || a.status == "finishing" {
+		g.runStateMu.Unlock()
+		return nil, errors.New("target run is no longer active")
+	}
+	if a.status == "unknown" && in.ReconcileInterrupted {
+		a.status = "stopping"
+		g.sessionActivity[sid] = a
+		g.runStateMu.Unlock()
+		req := &clefpb.SendPromptRequest{SessionId: sid, ToolId: a.tool, Model: a.model}
+		err := g.finishLocalRun(req, id, context.Canceled, nil, 0)
+		if !errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		return g.runSnapshot(sid), nil
+	}
+	if a.cancel == nil {
+		g.runStateMu.Unlock()
+		return nil, errors.New("execution requires reconciliation")
+	}
+	a.status = "stopping"
+	a.cancel()
+	g.sessionActivity[sid] = a
+	g.runStateMu.Unlock()
+	return &clefpb.TurnEvent{SessionId: sid, RunId: id, Status: a.status, ToolId: a.tool, AcceptedSeq: a.acceptedSeq}, nil
+}
+
+func (a sessionActivity) mayFinish(id string) bool {
+	return id != "" && a.runID == id && a.status != "finishing" && a.status != "unknown"
+}
+
+func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execErr error, usage *clefpb.ContextUsage, elapsed int64) error {
+	sid := in.SessionId
+	g.runStateMu.Lock()
+	a := g.sessionActivity[sid]
+	if !a.mayFinish(id) {
+		g.runStateMu.Unlock()
+		return execErr
+	}
+	if a.status == "stopping" {
+		execErr = context.Canceled
+	}
+	a.status = "finishing"
+	if a.cancel != nil {
+		a.cancel()
+		a.cancel = nil
+	}
+	g.sessionActivity[sid] = a
+	g.runStateMu.Unlock()
+	event := &clefpb.TurnEvent{SessionId: sid, RunId: id, ToolId: in.ToolId, Model: in.Model, AcceptedSeq: a.acceptedSeq, DurationMs: elapsed, Usage: usage, Status: "done"}
+	if execErr != nil {
+		event.Status = "failed"
+		event.Error = g.scrubber.ScrubString(execErr.Error())
+		if errors.Is(execErr, context.Canceled) {
+			event.Status = "stopped"
+			event.Error = ""
+		}
+		if _, limited := adapters.IsRateLimitError(execErr); g.adapters != nil && !limited {
+			g.adapters.DropSession(sid)
+		}
+	}
+	if err := g.appendPhase(sid, id, event.Status); err != nil {
+		event.Status = "unknown"
+		event.Error = "could not record execution outcome"
+		execErr = err
+	} else if execErr == nil {
+		g.syncSessionRuntimeSelection(sid, in.ToolId, in.Model, in.Effort)
+		g.incrementSessionProfileCompletedCount(sid)
+	}
+	g.runStateMu.Lock()
+	a = g.sessionActivity[sid]
+	a.status = event.Status
+	if a.status != "unknown" {
+		a.runID = ""
+	}
+	g.sessionActivity[sid] = a
+	g.runStateMu.Unlock()
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sid, event)
+	sess := g.sessionSnapshot(sid)
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, sess)
+	g.dispatchTurnCompletionHooks(g.baseCtx, sess.GetProjectId(), sid, id, in.ToolId, in.Model, event.Status, event.Error, elapsed, execErr)
+	return execErr
+}

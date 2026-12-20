@@ -141,6 +141,7 @@ type TurnRequest struct {
 	BinaryPath         string
 	WorkDir            string
 	Prompt             string
+	ResumePrompt       string
 	Model              string
 	Effort             string
 	CollaborationMode  string
@@ -346,6 +347,7 @@ type parsedTurnRequest struct {
 	binaryPath         string
 	workDir            string
 	prompt             string
+	resumePrompt       string
 	model              string
 	effort             string
 	collaborationMode  string
@@ -391,12 +393,12 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		safeSink = noopSink
 	}
 	return parsedTurnRequest{
-		sessionID:          sessionID,
-		runID:              strings.TrimSpace(req.RunID),
-		toolID:             toolID,
-		binaryPath:         binaryPath,
-		workDir:            strings.TrimSpace(req.WorkDir),
-		prompt:             req.Prompt,
+		sessionID:  sessionID,
+		runID:      strings.TrimSpace(req.RunID),
+		toolID:     toolID,
+		binaryPath: binaryPath,
+		workDir:    strings.TrimSpace(req.WorkDir),
+		prompt:     req.Prompt, resumePrompt: req.ResumePrompt,
 		model:              strings.TrimSpace(req.Model),
 		effort:             strings.TrimSpace(req.Effort),
 		collaborationMode:  strings.TrimSpace(req.CollaborationMode),

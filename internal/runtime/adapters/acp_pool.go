@@ -165,6 +165,9 @@ func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) 
 	if err != nil {
 		return TurnResult{}, err
 	}
+	if !isNew && parsed.resumePrompt != "" {
+		parsed.prompt = parsed.resumePrompt
+	}
 	worker.configureSessionOptions(ctx, meta, &parsed)
 
 	sess := &acpActiveSession{
@@ -324,19 +327,6 @@ func (p *ACPPool) RespondUserInput(sessionID, requestID string, answers map[stri
 
 func (p *ACPPool) CompactThread(_ context.Context, _ string) error {
 	return ErrCompactNotSupported
-}
-
-func (p *ACPPool) canResume(req *TurnRequest) bool {
-	key := acpPoolKey{toolID: normalizeToolID(req.ToolID), workDir: req.WorkDir, isolationKey: req.WorkerIsolationKey}
-	p.mu.Lock()
-	w := p.workers[key]
-	p.mu.Unlock()
-	if w == nil || w.broken.Load() {
-		return false
-	}
-	w.routeMu.RLock()
-	defer w.routeMu.RUnlock()
-	return w.solirToACP[req.SessionID] != ""
 }
 
 func (p *ACPPool) HasThread(sessionID string) bool {

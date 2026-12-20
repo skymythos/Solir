@@ -122,6 +122,8 @@ export interface EventEnvelope {
 }
 
 export interface SessionSummary {
+  readonly latestRun?: import("./clefReexports").TurnEvent;
+  readonly revision?: string;
   readonly verifiedChange?: {
     readonly branch: string;
     readonly commit: string;
