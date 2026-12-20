@@ -153,6 +153,7 @@ export interface StaveState
   readonly activeApprovalModalId: string | null;
   readonly toastMessage: string | null;
   readonly isStreaming: boolean;
+  readonly pendingReceipts: Readonly<Record<string, string>>;
   readonly stopBySession: Readonly<Record<string, "stopping" | "recheck">>;
   readonly streamingBySession: Readonly<Record<string, boolean>>;
   readonly permissionMode: PermissionModeName;

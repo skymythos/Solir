@@ -1,17 +1,14 @@
-import {
-  ClefOp,
-  SendPromptRequestSchema,
-  SendPromptResponseSchema,
-  type StreamBlock,
-} from "@solir/protocol";
+import type { StreamBlock } from "@solir/protocol";
 import {
   assertInv08StateSafety,
   toggleSessionBookmark,
   upsertSessionBlockDescriptor,
 } from "../state/store";
+import { isClefRpcError } from "../clef/errors";
+import { sendWithReceipt, rollbackRejected } from "./sendReceipt";
 import { inspectSend, validateReview } from "./sendReview";
 import { uploadForSend } from "./composerController";
-import { buildSendRequest, clearSentDraft, rollbackSend } from "./sendDraft";
+import { buildSendRequest, clearSentDraft } from "./sendDraft";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import {
   requestSession,
@@ -108,7 +105,9 @@ async function submitSend(
       onBound(draftKey);
     }
     if (!sessionId) throw new Error("Missing session for prompt");
-    if (useComposer && initial.pendingAttachments.size)
+    if (confirmation && initial.composerReview?.handoffRevision)
+      request.attachments = [...initial.composerReview.attachments];
+    else if (useComposer)
       request.attachments = await uploadForSend(ctx, initial, sessionId, request.attachments);
     const userBlock: StreamBlock = {
       id: blockId,
@@ -134,17 +133,11 @@ async function submitSend(
         userBlock
       ),
     }));
-    const res = await ctx.clef.call({
-      op: ClefOp.SESSION_SEND,
-      reqSchema: SendPromptRequestSchema,
-      reqInit: {
-        ...request,
-        sessionId,
-        verifyScriptSha256: intent.verifyScriptSha256,
-        ...workspaceOptions(initial, useComposer, confirmation),
-      },
-      resSchema: SendPromptResponseSchema,
-      idempotencyKey: key,
+    const res = await sendWithReceipt(ctx, sessionId, key, {
+      ...request,
+      expectedRevision: initial.sessions.find((s) => s.id === sessionId)?.revision,
+      verifyScriptSha256: intent.verifyScriptSha256,
+      ...workspaceOptions(initial, useComposer, confirmation),
     });
     if (useComposer) clearSentDraft(ctx.store, initial, draftKey);
     ctx.store.setState((s) => ({
@@ -154,10 +147,21 @@ async function submitSend(
       },
     }));
   } catch (err) {
-    rollbackSend(ctx.store, sessionId, key);
-    if (sessionId) ctx.store.setState((s) => updateSessionStreaming(s, sessionId, false));
-    throw err;
+    rollbackRejected(ctx, sessionId, key);
+    await reviewChangedReceiver(ctx, submission, draftKey, err);
   }
+}
+
+async function reviewChangedReceiver(
+  ctx: ControllerContext,
+  submission: Submission,
+  draftKey: string,
+  error: unknown
+) {
+  if (!submission.useComposer || !isClefRpcError(error) || error.reason !== "HANDOFF_REQUIRED")
+    throw error;
+  const composerReview = await inspectSend(ctx, submission.initial, submission.intent, true);
+  updateSessionView(ctx.store, draftKey, () => ({ composerReview }));
 }
 
 function workspaceOptions(
@@ -180,6 +184,7 @@ function workspaceOptions(
     baselineUntracked: [...confirmation.untracked],
     handoffConfirmed: Boolean(review.handoff),
     handoffContext: confirmation.handoff,
+    handoffRevision: review.handoffRevision,
   };
 }
 

@@ -1,3 +1,4 @@
+import { ActiveSendReview } from "../SendReview";
 import { useState } from "react";
 import type { BlockStructuralDescriptor, PlanGoalSnapshot } from "@solir/protocol";
 import type { AuthoritativeApprovalRecord, StaveState } from "@solir/stave";
@@ -213,6 +214,11 @@ export function ComposerPortalDock({
 }: {
   readonly nativeApproval?: boolean;
 }) {
+  const { t } = useI18n();
+  const interrupted = useSlice(
+    (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.latestRun?.status === "unknown"
+  );
+  const reviewing = useSlice((s) => Boolean(s.composerReview));
   const pendingApproval = useSlice(selectPendingSessionApproval);
   const concurrent = useSlice(selectConcurrentSessionApproval);
   const pendingUserInput = useSlice((s) => s.pendingUserInputBySession[s.activeSessionId]);
@@ -223,6 +229,13 @@ export function ComposerPortalDock({
   if (proposedPlanBlockId) content = <PortalPlanCtaCard blockId={proposedPlanBlockId} />;
   if (rateLimitHit) content = <PortalRateLimitCard hit={rateLimitHit} />;
   if (pendingUserInput) content = <PortalUserInputCard prompt={pendingUserInput} />;
+  if (interrupted)
+    content = (
+      <output className="px-3 py-2 text-xs text-muted-foreground">
+        {t("thread.interruptedRun")}
+      </output>
+    );
+  if (reviewing) content = <ActiveSendReview />;
   if (pendingApproval && !nativeApproval)
     content = (
       <div className="flex flex-col gap-1.5">

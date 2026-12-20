@@ -116,6 +116,9 @@ export function mintServerApprovedStamp(signature: string): ServerApprovedStamp 
   return signature as ServerApprovedStamp;
 }
 
+function initialExecutionState() {
+  return { isStreaming: false, pendingReceipts: {}, streamingBySession: {}, stopBySession: {} };
+}
 export function createInitialState(capabilities: Capabilities): StaveState {
   return {
     connected: false,
@@ -148,9 +151,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     settingsSection: "maas",
     activeApprovalModalId: null,
     toastMessage: null,
-    isStreaming: false,
-    streamingBySession: {},
-    stopBySession: {},
+    ...initialExecutionState(),
     permissionMode: "standard",
     sandbox: null,
     computerUseHost: null,

@@ -15,7 +15,8 @@ import {
 import { applyWorkspaceRemoval } from "./sessionPurgeState";
 import { refreshProjectWorkspace } from "./projectHelpers";
 import { loadSessionBlocks } from "./sessionBlockLoader";
-import { updateSessionStreaming } from "./syncController";
+import { recheckReceipt } from "./sendReceipt";
+import { projectRun } from "./syncTurnReducers";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 export async function selectSession(
@@ -69,22 +70,37 @@ export async function deleteSession(
 }
 
 export async function stopSession(ctx: ControllerContext, sessionId: string): Promise<void> {
-  if (!sessionId || ctx.store.getState().stopBySession[sessionId] === "stopping") return;
+  const state = ctx.store.getState();
+  if (!sessionId || state.stopBySession[sessionId] === "stopping") return;
+  const requestKey = state.pendingReceipts[sessionId];
+  if (requestKey) {
+    await runWithErrorToast(ctx, "Could not confirm send", () =>
+      recheckReceipt(ctx, sessionId, requestKey)
+    );
+    return;
+  }
+  const target = state.sessions.find((s) => s.id === sessionId)?.latestRun;
+  if (!target?.runId) return;
   ctx.store.setState((s) => ({
     stopBySession: { ...s.stopBySession, [sessionId]: "stopping" as const },
   }));
   await runWithErrorToast(ctx, "Failed to stop session", async () => {
     try {
-      await ctx.clef.call({
+      const response = await ctx.clef.call({
         op: ClefOp.SESSION_STOP,
         reqSchema: StopSessionRequestSchema,
-        reqInit: { sessionId },
+        reqInit: {
+          sessionId,
+          expectedRunId: target.runId,
+          reconcileInterrupted: target.status === "unknown",
+        },
         resSchema: TurnEventSchema,
         timeoutMs: 10_000,
       });
       ctx.store.setState((s) => {
         if (!s.stopBySession[sessionId]) return s;
-        return updateSessionStreaming(s, sessionId, false);
+        if (response.runId !== target.runId || !response.status) return s;
+        return projectRun(s, response);
       });
     } catch (error) {
       if (!ctx.store.getState().stopBySession[sessionId]) return;

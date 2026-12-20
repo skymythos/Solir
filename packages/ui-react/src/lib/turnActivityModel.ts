@@ -97,30 +97,6 @@ function resolveTurnRoles(
   });
 }
 
-function timestampSpanMs(workBlocks: readonly BlockStructuralDescriptor[]): number {
-  const firstMs = Date.parse(workBlocks[0]?.createdAt ?? "");
-  const lastMs = Date.parse(workBlocks[workBlocks.length - 1]?.createdAt ?? "");
-  if (Number.isFinite(firstMs) && Number.isFinite(lastMs) && lastMs > firstMs) {
-    return lastMs - firstMs;
-  }
-  return 0;
-}
-
-function computeGroupDurationMs(
-  turnId: string,
-  workBlocks: readonly BlockStructuralDescriptor[],
-  turnDurationMsByTurnId: Readonly<Record<string, number>>
-): number {
-  const recorded = turnDurationMsByTurnId[turnId];
-  if (recorded && recorded > 0) return recorded;
-  let summed = 0;
-  for (const blk of workBlocks) {
-    summed += blk.durationMs ?? 0;
-  }
-  if (summed > 0) return summed;
-  return timestampSpanMs(workBlocks);
-}
-
 function shouldUnwrapSingleWorkItem(
   workBlocks: readonly BlockStructuralDescriptor[],
   detailMode: ConversationDetailMode,
@@ -177,7 +153,7 @@ function flushPendingWorkGroup(
     readCount: counts.readCount,
     searchCount: counts.searchCount,
     listCount: counts.listCount,
-    durationMs: computeGroupDurationMs(ctx.turnId, pending, ctx.turnDurationMsByTurnId),
+    durationMs: ctx.turnDurationMsByTurnId[ctx.turnId] ?? 0,
     isActive,
     autoFolded: !isActive && (hasFinalAfter || !ctx.isLastTurn || !ctx.isSessionStreaming),
   });

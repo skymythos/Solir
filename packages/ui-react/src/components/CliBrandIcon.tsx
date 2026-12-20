@@ -17,8 +17,8 @@ import {
 
 export const FALLBACK_CLI_NAMES: Readonly<Record<string, string>> = {
   claude: "Claude Code",
-  codex: "Codex CLI",
-  agy: "Antigravity CLI",
+  codex: "OpenAI Codex",
+  agy: "Antigravity",
   gemini: "Gemini CLI",
   qwen: "Qwen Code",
   pi: "Pi Runtime",

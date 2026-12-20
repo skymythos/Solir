@@ -1,3 +1,4 @@
+import { restoreRuns } from "./syncTurnReducers";
 import { availableSession } from "../state/projectSessions";
 import {
   BootstrapResponseSchema,
@@ -213,6 +214,7 @@ export function applyBootstrapSnapshotToStore(store: StaveStoreApi, snapshot: Sy
     )
       return {
         ...parsed,
+        ...restoreRuns(parsed.sessions, state.activeSessionId, state.pendingReceipts),
         connected: true,
         runtimeMode: "live",
         sandbox: parsed.sandbox ?? state.sandbox,
@@ -224,6 +226,7 @@ export function applyBootstrapSnapshotToStore(store: StaveStoreApi, snapshot: Sy
       connected: true,
       runtimeMode: "live",
       ...parsed,
+      ...restoreRuns(parsed.sessions, activeSessionId, state.pendingReceipts),
       sandbox: parsed.sandbox ?? state.sandbox,
       activeSessionId,
       activeProjectId,

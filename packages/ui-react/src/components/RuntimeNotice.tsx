@@ -50,7 +50,7 @@ export function RuntimeNotice({ connection }: { connection: RuntimeConnection })
     s.clis.some((c) => c.id === s.selectedCli && c.enabled && c.found)
   );
   const history = useSlice((s) => Boolean(s.blockIdsBySession[s.activeSessionId]?.length));
-  const sending = useSlice((s) => s.composerSending || s.isStreaming);
+  const sending = useSlice((s) => s.composerSending || s.isStreaming || Boolean(s.composerReview));
   const missing = useSlice((s) => s.runtimeMode === "live" && !available);
   if (sending) return null;
   if (connection) return <ConnectionNotice connection={connection} />;

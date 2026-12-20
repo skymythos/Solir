@@ -2,12 +2,16 @@ import {
   ContextUsageSchema,
   fromBinary,
   RateLimitHitNoticeSchema,
+  SessionSchema,
   SessionRevertedPayloadSchema,
   TurnEventSchema,
   type ContextUsage,
+  type TurnEvent,
+  type SessionSummary,
   type SyncDelta,
 } from "@solir/protocol";
-import { mapContextUsage, mapRateLimitHitNotice } from "../clef/mappers";
+import { sessionUpdated } from "./sessionPurgeState";
+import { mapSession, mapContextUsage, mapRateLimitHitNotice } from "../clef/mappers";
 import { evictSessionBlocksPatch, type StaveState } from "../state/store";
 
 export function updateSessionStreaming(
@@ -36,10 +40,77 @@ export function updateSessionStreaming(
   };
 }
 
-function resolveTurnSessionId(state: StaveState, delta: SyncDelta, eventSessionId: string): string {
+export function runOpen(status: string) {
+  return ["accepted", "waiting_approval", "running", "stopping", "finishing", "unknown"].includes(
+    status
+  );
+}
+
+function stopState(
+  status: string,
+  pending: string | undefined
+): "stopping" | "recheck" | undefined {
+  if (pending || status === "unknown") return "recheck";
+  if (status === "stopping") return "stopping";
+  return undefined;
+}
+
+export function restoreRuns(
+  sessions: readonly SessionSummary[],
+  active: string,
+  pending: StaveState["pendingReceipts"]
+) {
+  const streamingBySession: Record<string, boolean> = {};
+  const stopBySession: Record<string, "stopping" | "recheck"> = {};
+  for (const item of sessions) {
+    const status = item.latestRun?.status ?? "";
+    const action = stopState(status, pending[item.id]);
+    if (action) stopBySession[item.id] = action;
+    if (action || runOpen(status)) streamingBySession[item.id] = true;
+  }
+  return { streamingBySession, stopBySession, isStreaming: Boolean(streamingBySession[active]) };
+}
+
+function stalePhase(current: TurnEvent, ev: TurnEvent) {
+  if (!runOpen(current.status)) return true;
+  if (current.status === "unknown") return ev.status !== "stopped";
+  if (current.status === "stopping" || current.status === "finishing")
+    return runOpen(ev.status) && ev.status !== "unknown";
+  return current.status !== "accepted" && ev.status === "accepted";
+}
+
+export function staleRun(current: TurnEvent | undefined, ev: TurnEvent) {
+  if (!current?.runId) return false;
+  if (current.runId === ev.runId) return stalePhase(current, ev);
+  return !ev.runId || (current.acceptedSeq > 0n && ev.acceptedSeq <= current.acceptedSeq);
+}
+
+export function runControls(state: StaveState, sid: string, status: string) {
+  const action = stopState(status, state.pendingReceipts[sid]);
+  const controls = updateSessionStreaming(state, sid, Boolean(action) || runOpen(status));
+  if (!action) return controls;
+  return { ...controls, stopBySession: { ...state.stopBySession, [sid]: action } };
+}
+
+export function projectRun(state: StaveState, ev: TurnEvent): Partial<StaveState> {
+  const sid = ev.sessionId;
+  const current = state.sessions.find((s) => s.id === sid)?.latestRun;
+  if (!sid || staleRun(current, ev)) return {};
+  const sessions = state.sessions.map((s) => {
+    if (s.id !== sid) return s;
+    return { ...s, latestRun: ev };
+  });
+  return { sessions, ...runControls(state, sid, ev.status) };
+}
+
+function resolveTurnSessionId(
+  _state: StaveState,
+  delta: SyncDelta,
+  eventSessionId: string
+): string {
   if (eventSessionId) return eventSessionId;
   if (delta.sessionId) return delta.sessionId;
-  return state.activeSessionId;
+  return "";
 }
 
 function resolveTurnToast(state: StaveState, sid: string, errMsg: string): string | null {
@@ -56,10 +127,12 @@ function buildUsagePatch(
   if (!usage || (Number(usage.totalTokens) <= 0 && !(usage.costUsd > 0))) {
     return {};
   }
+  const session = state.sessions.find((s) => s.id === sid);
+  if (!sid) return {};
   return {
     usageBySession: {
       ...state.usageBySession,
-      [sid]: mapContextUsage(usage, state.selectedCli, state.selectedModel),
+      [sid]: usageForSession(usage, session),
     },
   };
 }
@@ -67,7 +140,7 @@ function buildUsagePatch(
 export function applyTurnStarted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const ev = fromBinary(TurnEventSchema, delta.payload);
   const sid = resolveTurnSessionId(state, delta, ev.sessionId);
-  return updateSessionStreaming(state, sid, true);
+  return projectRun(state, { ...ev, sessionId: sid, status: ev.status || "running" });
 }
 
 export function applyUsageUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
@@ -102,7 +175,8 @@ export function applyRateLimitHit(state: StaveState, delta: SyncDelta): Partial<
 export function applyTurnCompleted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const ev = fromBinary(TurnEventSchema, delta.payload);
   const sid = resolveTurnSessionId(state, delta, ev.sessionId);
-  const streamingPatch = updateSessionStreaming(state, sid, false);
+  if (!sid || staleRun(state.sessions.find((s) => s.id === sid)?.latestRun, ev)) return {};
+  const streamingPatch = projectRun(state, { ...ev, sessionId: sid, status: ev.status || "done" });
   const toastMessage = resolveTurnToast(state, sid, ev.error);
   const durationMs = Number(ev.durationMs);
   let turnDurationMsByTurnId = state.turnDurationMsByTurnId;
@@ -123,4 +197,43 @@ export function applySessionReverted(state: StaveState, delta: SyncDelta): Parti
   const sid = resolveTurnSessionId(state, delta, payload.sessionId);
   if (!sid) return {};
   return evictSessionBlocksPatch(state, sid, Math.max(0, Number(payload.revertedSeq)));
+}
+
+function usageForSession(usage: ContextUsage, session?: SessionSummary) {
+  if (!session) return mapContextUsage(usage, "", "");
+  return mapContextUsage(
+    usage,
+    session.latestRun?.toolId || session.cli,
+    session.latestRun?.model || session.model || ""
+  );
+}
+
+export function applySessionUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
+  const sess = mapSession(fromBinary(SessionSchema, delta.payload));
+  const old = state.sessions.find((s) => s.id === sess.id);
+  if (!old) return replaceHead(state, sess);
+  if (!sess.revision && !sess.latestRun)
+    return sessionUpdated(state, {
+      ...sess,
+      epoch: old.epoch,
+      lastSeq: old.lastSeq,
+      revision: old.revision,
+      latestRun: old.latestRun,
+    });
+  return projectSessionHead(state, old, sess);
+}
+
+function projectSessionHead(state: StaveState, old: SessionSummary, sess: SessionSummary) {
+  if (sess.epoch > old.epoch) return replaceHead(state, sess);
+  if (sess.epoch < old.epoch) return {};
+  if (sess.latestRun && !staleRun(old.latestRun, sess.latestRun)) return replaceHead(state, sess);
+  if (sess.latestRun && old.latestRun?.runId !== sess.latestRun.runId) return {};
+  return sessionUpdated(state, { ...sess, latestRun: old.latestRun });
+}
+
+function replaceHead(state: StaveState, sess: SessionSummary) {
+  return {
+    ...sessionUpdated(state, sess),
+    ...runControls(state, sess.id, sess.latestRun?.status ?? ""),
+  };
 }

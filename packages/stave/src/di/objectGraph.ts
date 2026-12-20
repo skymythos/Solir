@@ -129,6 +129,19 @@ function resolveViewStorage(deps: ObjectGraphDeps) {
   return { windowId: deps.windowId ?? "main", storage: deps.native.storage };
 }
 
+function disconnectStore(store: StaveStoreApi) {
+  store.setState({
+    connected: false,
+    isStreaming: false,
+    streamingBySession: {},
+    stopBySession: {},
+    approvalsById: {},
+    activeApprovalModalId: null,
+    pendingUserInputBySession: {},
+    composerReview: null,
+  });
+}
+
 export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const viewStorage = resolveViewStorage(deps);
   const store = createStaveStore(deps.capabilities, viewStorage);
@@ -151,6 +164,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   let syncContext: ControllerContext | null = null;
   const clef = new ClefClient(deps.native, {
     secondaryWindow: deps.windowId === null,
+    onClosed: () => disconnectStore(store),
     onSyncDelta: (delta) => {
       sync.handleSyncDelta(delta);
       if (syncContext && delta.op === SyncDeltaOp.TURN_COMPLETED)

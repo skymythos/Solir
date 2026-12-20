@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   BootstrapResponseSchema,
   ClefOp,
+  TurnEventSchema,
+  StopSessionRequestSchema,
+  fromBinary,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
@@ -314,7 +317,18 @@ describe("optimistic user block reconciliation", () => {
   it("reconciles identical consecutive prompts and server-scrubbed content strictly by idempotencyKey", async () => {
     let sendCount = 0;
     const harness = createUserReconcileHarness((req, emit) => {
-      if (req.op === ClefOp.SESSION_STOP) return new Uint8Array();
+      if (req.op === ClefOp.SESSION_STOP) {
+        const target = fromBinary(StopSessionRequestSchema, req.payload);
+        expect(target.expectedRunId).toBe(`run-${sendCount}`);
+        return toBinary(
+          TurnEventSchema,
+          create(TurnEventSchema, {
+            sessionId: target.sessionId,
+            runId: target.expectedRunId,
+            status: "stopped",
+          })
+        );
+      }
       if (req.op !== ClefOp.SESSION_SEND) return null;
       sendCount += 1;
       const runId = `run-${sendCount}`;
@@ -342,7 +356,17 @@ describe("optimistic user block reconciliation", () => {
       });
       return toBinary(
         SendPromptResponseSchema,
-        create(SendPromptResponseSchema, { runId, userEventSeq: BigInt(sendCount) })
+        create(SendPromptResponseSchema, {
+          runId,
+          userEventSeq: BigInt(sendCount),
+          run: {
+            sessionId: "sess-1",
+            toolId: "agy",
+            runId,
+            status: "accepted",
+            acceptedSeq: BigInt(sendCount),
+          },
+        })
       );
     });
 

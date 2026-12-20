@@ -128,7 +128,7 @@ describe("CliBrandIcon and CLI selector options", () => {
   it("includes Antigravity CLI in NewProjectDialog fallback options when clis is empty", () => {
     const options = resolveProjectCliOptions([]);
     expect(options.map((o) => o.id)).toEqual(["claude", "codex", "agy"]);
-    expect(options.find((o) => o.id === "agy")?.name).toBe("Antigravity CLI");
+    expect(options.find((o) => o.id === "agy")?.name).toBe("Antigravity");
     expect(options.some((o) => o.id === "auto")).toBe(false);
   });
 
@@ -146,7 +146,7 @@ describe("CliBrandIcon and CLI selector options", () => {
       { id: "codex", name: "OpenAI Codex" },
       { id: "agy", name: "Antigravity CLI" },
     ]);
-    expect(resolveCliDisplayName("agy", "agy")).toBe("Antigravity CLI");
+    expect(resolveCliDisplayName("agy", "agy")).toBe("Antigravity");
   });
 
   it("keeps the runtime selector available for the next turn", async () => {
@@ -189,7 +189,7 @@ describe("CliBrandIcon and CLI selector options", () => {
   });
 });
 
-function reviewSetup() {
+function reviewSetup(fromCli = "claude", toCli = "codex") {
   const graph = makeTestGraph();
   const dispatch = vi.spyOn(graph.dispatcher, "dispatch");
   const base = {
@@ -203,9 +203,8 @@ function reviewSetup() {
   };
   const review = {
     id: "source-preview",
-    fromCli: "claude",
-    toCli: "codex",
-    prompt: "Continue",
+    fromCli,
+    toCli,
     handoff: "Read the failing assertion",
     attachments: ["draft:key:/build.log"],
     baseline: {
@@ -231,6 +230,17 @@ function reviewSetup() {
   return { view, dispatch, graph };
 }
 describe("Thread handoff review", () => {
+  it("names the same receiver once while still requiring confirmation after recovery", () => {
+    const { view, dispatch, graph } = reviewSetup("agy", "agy");
+    expect(
+      view.getAllByText("Antigravity", { exact: false }).filter((node) => node.querySelector("img"))
+    ).toHaveLength(1);
+    expect(view.container.querySelector(".lucide-arrow-right")).toBeNull();
+    expect(view.getByTestId("confirm-send")).toBeTruthy();
+    expect(dispatch).not.toHaveBeenCalled();
+    cleanup();
+    graph.dispose();
+  });
   it("stays local until confirmation and forwards only explicitly included files", () => {
     const { view, dispatch, graph } = reviewSetup();
     expect(view.getByText("build.log")).toBeTruthy();

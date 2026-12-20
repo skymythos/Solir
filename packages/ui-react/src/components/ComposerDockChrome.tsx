@@ -68,9 +68,14 @@ export function StopButton() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const status = useSlice((s) => s.stopBySession[s.activeSessionId]);
+  const interrupted = useSlice(
+    (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.latestRun?.status === "unknown"
+  );
+  const labeled = Boolean(status || interrupted);
   let text = t("composer.stop");
   if (status === "stopping") text = t("thread.stopping");
   if (status === "recheck") text = t("thread.recheck");
+  if (interrupted) text = t("thread.resolveRun");
   return (
     <button
       type="button"
@@ -80,12 +85,12 @@ export function StopButton() {
       disabled={status === "stopping"}
       className={cn(
         "inline-flex h-8 cursor-pointer items-center justify-center rounded-full bg-foreground text-background shadow-xs hover:brightness-95 disabled:cursor-progress disabled:opacity-60",
-        status && "px-2.5 text-xs",
-        !status && "w-8"
+        labeled && "px-2.5 text-xs",
+        !labeled && "w-8"
       )}
     >
-      {!status && <Square className="size-3 fill-current" />}
-      {status && text}
+      {!labeled && <Square className="size-3 fill-current" />}
+      {labeled && text}
     </button>
   );
 }

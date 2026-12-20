@@ -69,22 +69,26 @@ function createTauriLinkModule(
   tauri: TauriInternals,
   observe: (frame: Uint8Array) => void
 ): LinkModule {
-  const listeners = new Set<(frame: ArrayBuffer) => void>();
+  const listeners = new Map<(frame: ArrayBuffer) => void, (() => void) | undefined>();
   if (typeof window !== "undefined") {
     const win = window as unknown as { solirEmitLinkFrame?: (b64: unknown) => void };
     win.solirEmitLinkFrame = (b64: unknown) => {
+      if (b64 === null) {
+        for (const closed of listeners.values()) closed?.();
+        return;
+      }
       if (typeof b64 !== "string") return;
       const frame = base64ToArrayBuffer(b64);
       observe(new Uint8Array(frame));
-      for (const cb of listeners) cb(frame);
+      for (const cb of listeners.keys()) cb(frame);
     };
   }
   return {
     async send(frame: ArrayBuffer) {
       await tauri.invoke("link_send_raw", frame);
     },
-    onFrame(cb) {
-      listeners.add(cb);
+    onFrame(cb, onClosed) {
+      listeners.set(cb, onClosed);
       return () => {
         listeners.delete(cb);
       };

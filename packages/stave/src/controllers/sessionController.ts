@@ -1,3 +1,4 @@
+import { restoreRuns } from "./syncTurnReducers";
 import { restoredLocation } from "../state/draftStorage";
 import { availableSession } from "../state/projectSessions";
 import {
@@ -142,6 +143,7 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
       connected: true,
       runtimeMode: "live",
       ...parsed,
+      ...restoreRuns(parsed.sessions, nextSessionId, current.pendingReceipts),
       ...cliPatch,
       ...resolveBootstrapEnvPatch(parsed, current, nextSessionId),
       activeSessionId: nextSessionId,

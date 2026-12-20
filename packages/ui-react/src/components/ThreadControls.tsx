@@ -1,19 +1,9 @@
-import { useState } from "react";
 import { Network, BookOpen, MessageSquare, PencilLine, UsersRound } from "lucide-react";
 import { isSessionCliLocked } from "@solir/stave";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "./CliBrandIcon";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog";
-import { Button } from "./ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 export const runtimeIds = ["claude", "codex", "agy"] as const;
@@ -37,82 +27,45 @@ function RuntimeLabel({ id, name }: { readonly id: string; readonly name: string
   );
 }
 
-function SwitchWhileRunning({ cli, close }: { readonly cli: string; readonly close: () => void }) {
-  const { t } = useI18n();
-  const dispatch = useDispatch();
-  const streaming = useSlice((s) => s.isStreaming);
-  const stopping = useSlice((s) => s.stopBySession[s.activeSessionId]);
-  const choose = (stop: boolean) => {
-    close();
-    void dispatch({ kind: "nav.setCli", cli });
-    if (stop && streaming) void dispatch({ kind: "chat.stop" });
-  };
-  return (
-    <Dialog open onOpenChange={close}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("thread.switchTitle", { tool: resolveCliDisplayName(cli) })}</DialogTitle>
-          <DialogDescription>{t("thread.switchDesc")}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={close}>
-            {t("newProject.cancel")}
-          </Button>
-          {streaming && !stopping && (
-            <Button variant="outline" onClick={() => choose(true)}>
-              {t("thread.stopFirst")}
-            </Button>
-          )}
-          <Button onClick={() => choose(false)}>{t("thread.nextTurn")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function ThreadRuntimeControl() {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const selected = useSlice((s) => s.selectedCli);
   const clis = useSlice((s) => s.clis);
   const locked = useSlice(isSessionCliLocked);
-  const streaming = useSlice((s) => s.isStreaming);
-  const [pending, setPending] = useState("");
+
   const options = runtimeOptions(clis);
   const current = options.find((o) => o.id === selected);
   const choose = (cli: string) => {
     if (cli === selected) return;
-    if (streaming) return setPending(cli);
+
     void dispatch({ kind: "nav.setCli", cli });
   };
   return (
-    <>
-      <Select disabled={locked} value={selected} onValueChange={choose}>
-        <SelectTrigger
-          aria-label={t("composer.selectRuntimeAria")}
-          data-testid="runtime-select"
-          className="h-7 max-w-44 shrink-0 gap-1.5 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground [&>span]:min-w-0"
-        >
-          <SelectValue placeholder={t("thread.select")}>
-            {current && <RuntimeLabel id={current.id} name={current.name} />}
-            {!current && t("thread.select")}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((opt) => (
-            <SelectItem key={opt.id} value={opt.id} data-testid={`runtime-${opt.id}`}>
-              <span className="flex items-center gap-3">
-                <RuntimeLabel id={opt.id} name={opt.name} />
-                {!opt.available && (
-                  <span className="text-xs text-muted-foreground">{t("thread.setup")}</span>
-                )}
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {pending && <SwitchWhileRunning cli={pending} close={() => setPending("")} />}
-    </>
+    <Select disabled={locked} value={selected} onValueChange={choose}>
+      <SelectTrigger
+        aria-label={t("composer.selectRuntimeAria")}
+        data-testid="runtime-select"
+        className="h-7 max-w-44 shrink-0 gap-1.5 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground [&>span]:min-w-0"
+      >
+        <SelectValue placeholder={t("thread.select")}>
+          {current && <RuntimeLabel id={current.id} name={current.name} />}
+          {!current && t("thread.select")}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((opt) => (
+          <SelectItem key={opt.id} value={opt.id} data-testid={`runtime-${opt.id}`}>
+            <span className="flex items-center gap-3">
+              <RuntimeLabel id={opt.id} name={opt.name} />
+              {!opt.available && (
+                <span className="text-xs text-muted-foreground">{t("thread.setup")}</span>
+              )}
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

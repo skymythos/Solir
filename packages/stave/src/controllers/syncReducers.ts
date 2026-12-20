@@ -1,5 +1,5 @@
 import { visibleSideChatId, matchesWorkspace } from "../state/sessionView";
-import { applyWorkspaceRemoval, projectUpdated, sessionUpdated } from "./sessionPurgeState";
+import { applyWorkspaceRemoval, projectUpdated } from "./sessionPurgeState";
 import {
   ApprovalRecordSchema,
   ConnectorSnapshotSchema,
@@ -12,7 +12,6 @@ import {
   ProjectDiffResponseSchema,
   ProjectSchema,
   SandboxSettingsSchema,
-  SessionSchema,
   WorkspaceRemovalSchema,
   StreamBlockSchema,
   SyncDeltaOp,
@@ -33,7 +32,6 @@ import {
   mapApprovalRecord,
   mapProject,
   mapSandboxSettings,
-  mapSession,
   mapStreamBlock,
   mapToolEntry,
 } from "../clef/mappers";
@@ -48,6 +46,8 @@ import {
   applyTurnStarted,
   applyUsageUpdated,
   updateSessionStreaming,
+  applySessionUpdated,
+  runOpen,
 } from "./syncTurnReducers";
 import { commitCompletedBlock, reconcileUserBlock } from "./userBlockReconcile";
 
@@ -79,7 +79,8 @@ function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveSta
   const existing = state.blockIdsBySession[block.sessionId] ?? [];
   const isNew = !existing.includes(block.id);
   const unreadBySession = nextUnreadForBlock(state, block.sessionId, isNew);
-  const streamingPatch = updateSessionStreaming(state, block.sessionId, true);
+  const streamingPatch = startedBlockPatch(state, block);
+  if (!streamingPatch) return {};
   const isLoaded = Boolean(state.loadedSessionIds[block.sessionId]);
   if (!isLoaded && block.sessionId !== state.activeSessionId) {
     return { ...streamingPatch, unreadBySession };
@@ -115,7 +116,10 @@ function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveSta
 function applyItemDelta(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const item = fromBinary(ItemDeltaSchema, delta.payload);
   const prev = state.blocksById[item.blockId];
-  if (!prev) return {};
+  if (!prev || prev.sessionId !== item.sessionId) return {};
+  const run = state.sessions.find((s) => s.id === item.sessionId)?.latestRun;
+  if (run && prev.meta?.turnId && (prev.meta.turnId !== run.runId || !runOpen(run.status)))
+    return {};
   const updated = { ...prev, content: prev.content + item.delta, streaming: true };
   assertInv08StateSafety(updated);
   return { blocksById: { ...state.blocksById, [item.blockId]: updated } };
@@ -169,11 +173,6 @@ function applyDiffUpdated(state: StaveState, delta: SyncDelta): Partial<StaveSta
   const res = fromBinary(ProjectDiffResponseSchema, delta.payload);
   if (!matchesWorkspace(state, res.projectId, delta.sessionId)) return {};
   return { diffs: res.files.map(mapDiffFile) };
-}
-
-function applySessionUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const sess = mapSession(fromBinary(SessionSchema, delta.payload));
-  return sessionUpdated(state, sess);
 }
 
 function applyProjectUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
@@ -237,3 +236,10 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
   ...EXTENSIBILITY_DELTA_REDUCERS,
   ...REMOTE_DELTA_REDUCERS,
 };
+
+function startedBlockPatch(state: StaveState, block: ReturnType<typeof mapStreamBlock>) {
+  const run = state.sessions.find((s) => s.id === block.sessionId)?.latestRun;
+  if (run && block.meta?.turnId && run.runId !== block.meta.turnId) return null;
+  if (run && !runOpen(run.status)) return {};
+  return updateSessionStreaming(state, block.sessionId, true);
+}

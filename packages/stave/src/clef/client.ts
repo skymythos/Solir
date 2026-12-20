@@ -32,7 +32,7 @@ import {
   type SyncDelta,
   type SyncSnapshot,
 } from "@solir/protocol";
-import { CLEF_ERROR_DOMAIN, ClefRpcError } from "./errors";
+import { CLEF_ERROR_DOMAIN, ClefRpcError, toError } from "./errors";
 import { toPbGrantScope } from "./mappers";
 import {
   dispatchReverseUserInput,
@@ -49,6 +49,7 @@ interface PendingCall {
 }
 
 export interface ClefClientCallbacks {
+  readonly onClosed?: () => void;
   readonly secondaryWindow?: boolean;
   readonly onSyncDelta: (delta: SyncDelta) => void;
   readonly onSyncSnapshot: (snapshot: SyncSnapshot) => void;
@@ -65,14 +66,7 @@ export interface ClefCallSpec<Req extends DescMessage, Res extends DescMessage> 
   readonly timeoutMs?: number;
 }
 
-function toError(err: unknown): Error {
-  if (err instanceof Error) return err;
-  return new Error(String(err));
-}
-
 export class ClefClient {
-  private readonly native: NativeModules;
-  private readonly callbacks: ClefClientCallbacks;
   private readonly pending = new Map<string, PendingCall>();
   private readonly cache = new HandleLRUCache();
   private readonly approvals = new Map<string, { reqId: string; expires: number }>();
@@ -80,17 +74,27 @@ export class ClefClient {
   private remainder: Uint8Array = new Uint8Array(0);
   private readonly windowId = globalThis.crypto.randomUUID();
   private seq = 0;
+  private closed = false;
 
-  constructor(native: NativeModules, callbacks: ClefClientCallbacks) {
-    this.native = native;
-    this.callbacks = callbacks;
-    this.unsubFrame = native.link.onFrame((buf) => this.handleIncomingBuffer(buf));
+  constructor(
+    private readonly native: NativeModules,
+    private readonly callbacks: ClefClientCallbacks
+  ) {
+    this.unsubFrame = native.link.onFrame(
+      (buf) => this.handleIncomingBuffer(buf),
+      () => {
+        if (this.closed) return;
+        this.dispose();
+        this.callbacks.onClosed?.();
+      }
+    );
   }
 
   async call<Req extends DescMessage, Res extends DescMessage>(
     spec: ClefCallSpec<Req, Res>,
     onChunk?: PendingCall["onChunk"]
   ): Promise<MessageShape<Res>> {
+    if (this.closed) throw new Error("Local service disconnected");
     this.seq += 1;
     const reqId = `creq-${this.windowId}-${this.seq}`;
     const payload = toBinary(spec.reqSchema, create(spec.reqSchema, spec.reqInit));
@@ -171,10 +175,10 @@ export class ClefClient {
   }
 
   dispose(): void {
+    this.closed = true;
     this.unsubFrame();
-    for (const [, waiter] of this.pending) {
-      waiter.reject(new Error("ClefClient disposed"));
-    }
+    this.approvals.clear();
+    for (const waiter of this.pending.values()) waiter.reject(new Error("ClefClient disposed"));
     this.pending.clear();
     this.cache.clear();
   }
