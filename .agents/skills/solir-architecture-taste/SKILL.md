@@ -1,16 +1,25 @@
 ---
 name: solir-architecture-taste
 description: >-
-  Solir's architectural taste principles, design-review rubric, unslop anti-hollowing audit,
-  and /learn escalation ladder. Use before designing any new feature, protocol RPC, native
-  bridge capability, sandbox policy, or refactor in Solir — and before opening a PR to strip
-  out boilerplate, silent stubs, or architectural drift.
+  Use at the first planning step of every Solir coding task, including exact requests,
+  bug fixes, roadmaps and delegated work. Model ownership, interfaces, lifetimes,
+  failure and blast radius before decomposing or editing.
 ---
 
 # Solir Architecture Taste (Foundational Principles & Unslop Rubric)
 
-Throughput without quality is slop. Before writing code for any non-trivial Solir design,
-apply these 6 principles — then run the **Unslop Self-Audit** before finishing.
+Start with [technical design](../../../docs/workflow.md#technical-design-before-task-breakdown). Show the lead's proposal in the conversation before making a task list. Size the detail to the risk. Check the actual call sites and name what remains unchanged.
+
+| Question | Show in the plan |
+| --- | --- |
+| What is the fundamental model? | One user action, identities, invariant, single writer and commit point |
+| What does a caller need to know? | Current and proposed path, minimal call, return value and observable failure |
+| Who owns each module? | Contract, state, lifetime, creation, disposal and forbidden dependencies |
+| Where does failure stop? | Direct and indirect consumers, unchanged control, degraded mode, cost limit and rollback |
+| Is it simpler? | Remove a layer, reuse an existing primitive, add one more runtime or window and compare |
+| How will we know? | Success and failure traces, acceptance signals, migration order and ownership |
+
+Use [interaction state](../solir-interaction-state/SKILL.md) for competing transitions. For a cross-cutting change model the entire operation even when a worker owns one file. Check the real diff and measured effects against the prediction before claiming completion.
 
 ## 1. The Six Solir Taste Principles
 
@@ -60,8 +69,8 @@ Ask these 6 questions against your diff before running final gates:
 3. **Did I add a parallel channel, HTTP endpoint, or duplicate state store where Clef / `solirBridge` / `StaveState` already owns it?** If yes, collapse it.
 4. **Did I leave any dead method, dead fallback, or unused parameter behind?** If yes, delete it now.
 5. **Can any invariant I just explained in prose be enforced by a type, `solir-go-guard.go`, `check-native-spec.mjs`, or `.tla` instead?** If yes, encode it there.
-6. **Did I prove it live with `verify-solir` (not just unit tests)?** If it touches runtime/bridge/sandbox/trust, run `verify-solir` and cite the evidence run ID.
-7. **Did I satisfy code-taste & formal hygiene?** Zero unauthorized CJK, zero prose comments, zero runtime ternaries, L0-only input parsing, and `make check-formal` green (0 `sorry`, 0 TLC errors) whenever protocol/trust/sandbox/PTY/i18n changed.
+6. **Did I prove it live with `verify-solir` (not just unit tests)?** If it touches runtime/bridge/sandbox/trust, the lead selects the affected live path and cites the evidence run ID.
+7. **Did I satisfy code-taste & formal hygiene?** Zero unauthorized CJK, zero prose comments, zero runtime ternaries, L0-only input parsing, and the relevant formal checks green (0 `sorry`, 0 TLC errors) whenever protocol/trust/sandbox/PTY/i18n changed.
 
 ## 3. Compounding Taste via `/learn` (Poteto Pyramid Escalation)
 

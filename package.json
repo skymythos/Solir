@@ -5,6 +5,8 @@
   "type": "module",
   "packageManager": "pnpm@9.15.9",
   "scripts": {
+    "workflow": "node scripts/workflow.mjs",
+    "product:check": "node scripts/product-review.mjs",
     "dev": "pnpm --filter @solir/canvas dev",
     "build": "pnpm --filter @solir/canvas build && pnpm --filter @solir/canvas build:embed",
     "typecheck": "pnpm -r typecheck",

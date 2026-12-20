@@ -1,0 +1,121 @@
+# Solir product delivery
+
+Start at [AGENTS.md](../AGENTS.md). One lead is accountable for the user journey and evidence, including work delegated to other runtimes. Keep product decisions in the conversation. Keep only accepted long-lived facts in [context-kg](../context-kg/index.md), executable properties in [formal](../formal) and transient frames, approvals and traces under the ignored `.solir-verify-evidence/`. No second runtime state store.
+
+## Route the request
+
+| Kind | First deliverable | Boundary |
+| --- | --- | --- |
+| analysis | Current behavior, evidence, options and recommendation | Read only. No record creation, implementation, prototype or verification runs |
+| exact | Restate the specified result and affected surface | Plan the implementation and proceed within the authorized outcome |
+| fix | Reproduction and established expected behavior | Cover the regression without reopening a settled decision |
+| prototype | Isolated experiment and disposal criteria | Only if explicitly requested, under `prototype/<task>/` |
+| style | Actual surface, anchor, board, keyframe, tokens, exclusions | A new visual direction is decided before multi-screen design |
+| design | User moment, alternatives, full inline journey and recommendation | Wait for a decision on genuinely new choices before assigning or implementing |
+| architecture | User scenario, writers, lifetimes, failure trace and removal test | Record the chosen boundary before implementation |
+
+Split mixed requests at independent decisions. A precise repair can continue while a new interaction awaits a choice. A known outcome does not need a second approval. Routine documentation, tooling, maintenance and Git-only sync use the scoped engineering path directly. Never create dummy product records, synthesize consent or run paid tools to fill evidence fields.
+
+## Technical design before task breakdown
+
+The first planning response starts from one real use case. Show the user the current path, the proposed change and what could go wrong before listing tasks, estimates or files to edit. This applies to project roadmaps, explicit implementation requests, fixes, prototypes and delegated work. For analysis stay in chat. For engineering-only work use the same reasoning in the plan without creating a product record.
+
+**Separate decision authority from engineering scope.** A precise request settles the product choice. The lead still designs its implementation. Resolve routine engineering choices directly. Only surface a material open tradeoff such as data leaving the device, a new recurring cost or a different user outcome. A technical plan does not require a separate round of approval.
+
+### Choose depth once for the whole change
+
+For a local, reversible change within one owner, one sentence can cover the model, writer, impact and test. For example, a scroll affordance reads the current viewport, the timeline owns it, sibling threads and the scroll offset stay unchanged, and a short upward wheel event followed by returning to the end verifies it.
+
+Use a system plan for project planning, new workflows, shared interfaces, persistent data, concurrency, permissions, external effects, resource costs or multiple owners. Start with the complete scope, including migrations and deletions. Run `node scripts/workflow.mjs plan -- <paths>` after discovery. The path heuristic flags multiple code areas, broad roots and formal boundaries. It cannot discover indirect consumers. Promote a single-file change with `product:check init <task> <kind> --system -- <paths>` when the semantics warrant it. Design and architecture records already use system plans. Never shrink the assessment to the next file or delegate.
+
+### Present the system plan in the first proposal
+
+1. **Model the work.** Name the actor, intended outcome, non-goals, facts, identities, relations and invariants. Separate durable facts, derived views, transient input and irreversible effects. Explain what must remain true when a window closes or a runtime changes. Start with the [existing owners](architecture.md).
+2. **Trace one operation twice.** Cite the current entry, caller, writer, storage or external effect and visible receipt with real symbols. Show before and proposed paths side by side, including one failure. Show the smallest call a new consumer would make. Keep batching, policy, retry and delivery behind their owner. Mark hypotheses and missing evidence.
+3. **Assign responsibilities.** For each changed module name the fact it owns, interface, dependencies, exclusions, creation and disposal. Justify shared process state versus per-window, per-thread and per-run instances. State which pieces stay, change or disappear. Prefer an existing primitive and compare a library or platform capability when relevant. Try removing each new layer. Rehearse a fourth runtime or a second window.
+4. **Model transitions and failure.** Show the commit point, rejection, duplicate, late reply, cancellation, restart and reconciliation. For competing actions draw the statechart with guards and effects. Use [interaction state](../.agents/skills/solir-interaction-state/SKILL.md) and the [formal map](../.agents/skills/verify-solir-formal/references/code-to-spec-map.md). Identify the actual property and model gap. Name a counterexample that must fail. Reserve TLC for relevant interleavings.
+5. **Bound the blast radius.** Trace direct callers and indirect consumers through imports, intent handlers, generated contracts, event listeners, stored records, other windows, runtimes and clients. Cite evidence for each affected path and at least one neighbor that must not change. Estimate requests, bytes, tokens, disk and latency per action and at peak where relevant. State the assumptions, tolerable loss, backpressure, trust boundary and how to measure unknowns. Name what still works during failure and the rollback point.
+6. **Decide how to prove it.** Agree on the observable pass condition, failure trace, unaffected control, cost check and rollback before splitting work. Order contracts and migration first, then one end-to-end slice, independent consumers and removal of the old path. Give each slice a writer, dependencies, exclusions and proof. Parallelize only disjoint writes with settled interfaces.
+
+After implementation compare actual edits, downstream effects and measurements to the forecast. If another owner, cost or permission appears, pause that slice, revise the plan and rerun the affected checks. Keep the user decision when its scope and reviewed terms still apply. Never infer a new permission. Record the comparison in `outcome.impact` before sealing a system delivery.
+
+### Worked example: live dictation into a draft
+
+An illustrative design exercise, with no authorization to change dictation.
+
+| | Current path | Proposed path |
+| --- | --- | --- |
+| Action | [Popover](../packages/ui-react/src/components/ComposerDictationPopover.tsx) subscribes to partial and final text, then Apply dispatches an intent | Show interim text at the insertion point. Capture the originating window, draft identity, revision and recording generation at start |
+| Ownership | [Host](../apps/desktop/src-tauri/src/media.rs) owns recording. [Stave](../packages/stave/src/controllers/delightController.ts) applies a transcript to the composer | Keep recording in the host. Render a transient preview. Commit once through the draft owner only on an accepted final result for the same target |
+| Failure | Stopping capture removes the listener before asking the host to stop | Distinguish finish from cancel. Check whether final delivery survives stop. Reconcile draft edits and discard late callbacks after cancellation or a target switch |
+| Scope | Inspect the [native contract](../packages/native-spec/src/desktop.ts), event bridge, draft restoration and dictionary handling | Reuse the existing bridge where it can correlate results. No new agent requests, no durable write per partial, no change to send or the other thread |
+
+Before splitting work, replay partial A, switch to B, then final A. B must retain its text. Repeat with duplicate finals on A and a denied microphone. Verify at most one accepted insertion, zero sends and working manual typing. If correlation is unreliable, keep explicit Apply and document the missing host guarantee. These are proposed acceptance checks.
+
+## Product review and delivery
+
+1. **Requirement.** State the real moment, obstacle, payoff, non-goals, current implementation and uncertainty. Walk the existing entry. Compare two relevant examples at the same moment and explain what to adopt or reject.
+2. **Interaction.** Show entry, action, pending state, choice, effect and return in order in chat. Include cancellation, wrong click, denial, uncertain result, interruption and restart where applicable. Keep a scenario ID across design, implementation, traces and evidence. A single final screen is insufficient.
+3. **Visual review.** Follow [product design](../.agents/skills/solir-product-design/SKILL.md). Label current captures and proposals, embed frames inline, keep explanations outside the UI and show actual-speed motion. Compare at use size against the anchor. Own the critique and show only viable options. Give a recommendation, the reason, the remaining cost and only the material decision still open.
+4. **Architecture.** Reconcile the chosen interaction with the initial technical proposal before dispatch. Never relax a trust boundary for a faster experiment.
+5. **State and proof.** Follow [interaction state](../.agents/skills/solir-interaction-state/SKILL.md) for competing or interruptible actions. Name guards, event order, stale messages, commit and recovery. Align visible outcomes across actors. Check dispatch safety, conditional progress and parity with the [formal map](../.agents/skills/verify-solir-formal/references/code-to-spec-map.md). Keep the shortest counterexample as a regression. Simple presentation changes need no new machine.
+6. **Delivery.** Use [the swarm brief](../.agents/skills/solir-swarm-stage/SKILL.md) when delegated. The lead integrates once, drives [real acceptance](../.agents/skills/verify-solir/SKILL.md) and reports observations, version, affected paths, checks, elapsed time and gaps. Show actual frames inline. A passing model does not establish UX quality.
+
+## Product record
+
+Use Node from the repository root. `pnpm product:check` calls the same script. One ID identifies one decision. Choose new IDs for independent alternatives. The following is a command example, not approval to implement.
+
+```sh
+node scripts/workflow.mjs plan -- packages/stave/src/controllers/sendReview.ts packages/ui-react/src/components
+node scripts/product-review.mjs init handoff design -- packages/stave/src/controllers/sendReview.ts packages/ui-react/src/components
+node scripts/product-review.mjs review handoff
+node scripts/product-review.mjs dispatch handoff -- packages/stave/src/controllers/sendReview.ts
+node scripts/product-review.mjs implement handoff -- packages/stave/src/controllers/sendReview.ts
+```
+
+Edit the generated `.solir-verify-evidence/products/handoff/record.json`. Use repository-relative files or directory roots for scopes. Narrow them to the actual task. Do not copy secrets, chat histories, private file contents or sensitive URLs into a record. Keep record images in its own directory. Reusing an ID never overwrites a prior record.
+
+- Fill every applicable field. For exact work and fixes give the basis and declare whether the result is visual. For a design use distinct reference sources and real project tokens. List ordered PNG frames with screen, visible facts, action and image. Use optional `step` frames for intervening actions, one ID per journey and a cancellation destination. For timed interactions set `motion` to an object containing trigger, interrupt, reduced and preview (animated GIF).
+- For a new style add `design.board` and `design.keyframe` PNG paths. Review the style separately. In the subsequent design reference its ID and digest as `design.style.preset` and `design.style.version`. Otherwise use the established project style and anchor.
+- Every implementation record has `plan.architecture` with `model`, `owner`, `impact` and `verify`. System plans add `trace`, `commit`, `recovery`, `budget`, `ablation` and `modules` in dependency order. Replace suggested directory names with real responsibilities. Each module declares its contract, lifetime and exact write roots. Assign every root once, with no overlapping parent and child paths. Use `statechart: null` for simple flows. Otherwise fill states, events, stale, safety, progress and model with concrete transitions and references to applicable model boundaries.
+- Review prints the technical plan, inline image links and the version of the plan and referenced bytes. For a new decision record the actual user's answer in `approval.message`, set `approval.by` to `user` and copy the reviewed digest to `approval.version`. Never infer approval from silence. Changes to reviewed inputs require a fresh decision. A style decision cannot authorize a journey.
+- Before assignment the lead runs `dispatch` with the delegated paths. Each implementer, including the lead, runs `implement` with their exact paths and compares the printed version to the brief. Stop on a mismatch. In an isolated checkout transfer the approved record and necessary references privately and create a fresh baseline. The lead also inspects the actual worker diff.
+
+## Bind delivery evidence
+
+```sh
+node scripts/product-review.mjs begin handoff
+node scripts/product-review.mjs seal handoff
+node scripts/product-review.mjs deliver handoff
+```
+
+1. Before driving the first action, set `run.inputs` to additional files such as shared styles and scenario scripts. Scoped Git files are included automatically. Set `run.surface`, `run.build` to the actual executable or built artifact file and `run.inputsUsed` to observed input modes such as mouse and keyboard. For visual delivery use tauri, native or mobile. Preview is for isolated prototypes only.
+2. Run `begin` and put its ID in `outcome.capture`. Place fresh captures in the printed private directory. Each ID needs `<id>-before.png`, `<id>-choice.png`, `<id>-after.png` and, for motion, `<id>.gif`. Exact visual changes use `primary`. Inspect actual pixels in the tested window and redact private data before sealing.
+3. In `outcome.scenarios.<id>` set before, choice and after to observations such as `{"state":"Review open","input":"keyboard","metric":"Focus remains in the review field at 1280x800"}`. Include the recovery result. For nonvisual work save command output in `result.log` instead of screenshots. Record a finding, regression and gaps. A missing observation or unresolved gap prevents delivery.
+4. Seal once, then verify with `deliver`. Re-capture if the source, build, environment declaration, frames or observation changes. New captures get their own directory. Never edit a receipt. Summaries must distinguish a failed attempt, simulated preview, actual desktop run and untested paths.
+
+A digest catches changed declared inputs. It cannot authenticate the author, establish the completeness of the dependency list, prove a running binary matches a path, judge aesthetics or intercept arbitrary edits. The lead verifies the actual user decision and inspects evidence. CI runs contract regressions without uploading private records.
+
+## Verification by scope
+
+```sh
+node scripts/workflow.mjs plan -- packages/stave/src/controllers/sendReview.ts
+node scripts/workflow.mjs start handoff -- packages/stave/src/controllers/sendReview.ts
+node scripts/workflow.mjs changed --since handoff
+node scripts/workflow.mjs feature --since handoff
+node scripts/workflow.mjs models --since handoff
+```
+
+`pnpm workflow` uses the same phases. In a dirty or shared checkout take the baseline before editing. Include moves, deletions and generated outputs. A narrower `-- <paths>` may follow `--since <task>`. With no baseline use Git HEAD or `--base <full-commit>` plus untracked files. Explicit paths in plan and models describe proposed scope. Changed and feature filter actual changes. Plan is read-only and never runs its suggestions.
+
+| Trigger | Lead action |
+| --- | --- |
+| Edit | Uncached changed check, including syntax, formats and conflict markers. Workers stop here. |
+| Feature | Scoped Go packages, related Vitest cases or workflow tests. A 15 s test budget stops automatic expansion. Run a focused type check for public API changes. Report unmatched paths and incomplete checks. |
+| Experience | Exercise relevant real inputs, split widths, themes, DPI, scroll and focus, long data, interruption and return. Observe the actual runtime when claiming a runtime result. |
+| Models | Run affected TLC and Lean targets. Paths are a lower bound. Include indirect guard changes. Report properties and gaps. |
+| Integration | `make check-gate` once per combined candidate. CI and the local runner select models from [shared rules](../scripts/model-scope.json). The runner uses its own rules over candidate changes and the local overlay. Coordinator retains its required two-stage verification and snapshot checks. |
+| Release | `make check-deep` adds all models, NilAway, hygiene, packaging and CLI checks. Use the live probe for host and trust claims. |
+| Nightly | Scheduled `make check-nightly` adds full Race and timed Fuzz. Manual diagnosis of a specific concurrency regression may use a targeted race test. |
+
+A sync with unchanged verified content does not justify repeating a product cycle. Inspect actual diff and source identity. No gate grants permission to execute untrusted code, read credentials, approve a candidate or push. Fail closed when a required check cannot run. Keep deterministic violations in types or guards, declared exceptions in a shrinking inventory and UX judgments in human or agent review.

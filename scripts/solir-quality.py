@@ -195,8 +195,23 @@ def run_stage(command, dest, env, output, timeout, connection):
                     pass
 
 
-def run_checks(dest, log, connection):
+def model_inputs(changed):
+    dirty = git("diff", "--name-only", "--no-renames", "-z", "HEAD").decode().split("\0")
+    new = git("ls-files", "--others", "--exclude-standard", "-z").decode().split("\0")
+    return sorted({path for path in [*changed, *dirty, *new] if source_path(path)})
+
+
+def model_targets(files):
+    routes = json.loads(Path(__file__).with_name("model-scope.json").read_text())
+    if set(routes) != {"model-clef", "model-coordination", "model-i18n"}:
+        raise ValueError("unexpected model targets")
+    return [name for name, patterns in routes.items()
+            if any(re.search(pattern, path + "/", re.I) for pattern in patterns for path in files)]
+
+
+def run_checks(dest, log, connection, changed):
     root = dest.parent
+    models = model_targets(model_inputs(changed))
     rules = root / "gate.mk"
     rules.write_bytes((ROOT / "Makefile").read_bytes())
     native = root / "native"
@@ -208,13 +223,14 @@ def run_checks(dest, log, connection):
     env.update(HOME=str(home), CFFIXED_USER_HOME=str(home), GOMODCACHE=str(tool("go", "env", "GOMODCACHE")),
                GOTELEMETRY="off", GOPROXY="off", CI="true")
     with log.open("wb") as output:
-        result = run_stage(["make", "-j2", "-f", rules, "race", "test-swift"], native, env, output, 360, connection)
+        result = run_stage(["make", "-j2", "-f", rules, "test-go", "test-swift"], native, env, output, 360, connection)
         if result:
             return result
         prepare_tools(root)
         copy_dependencies(dest)
         env, sandbox = build_environment(root)
-        return run_stage([*sandbox, "make", "-j3", "-f", rules, "check-isolated"], dest, env, output, 480, connection)
+        command = [*sandbox, "make", "-j3", "-f", rules, "SOLIR_MODELS=" + " ".join(models), "check-isolated"]
+        return run_stage(command, dest, env, output, 480, connection)
 
 
 def check(job, scope, connection):
@@ -228,7 +244,7 @@ def check(job, scope, connection):
         dest.mkdir()
         snapshot(dest, job, changed)
         revision(job, scope)
-        result = run_checks(dest, log, connection)
+        result = run_checks(dest, log, connection, changed)
         revision(job, scope)
         if result:
             detail = failure_detail(log.read_text(errors="replace"))

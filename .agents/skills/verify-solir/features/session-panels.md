@@ -1,13 +1,13 @@
 # Window and session navigation
 
-Run `make check-gate` and `make check-formal`. Use `bash .agents/skills/verify-solir/scripts/prove-solird-live.sh` to check the local daemon. The idle tool relay must stay closed until it has a valid grant.
+Select affected checks using [the workflow](../../../../docs/workflow.md). Use `bash .agents/skills/verify-solir/scripts/prove-solird-live.sh` to check the local daemon. The idle tool relay must stay closed until it has a valid grant.
 
 ## Isolated tests
 
 - `packages/stave/src/workspaceTabs.test.ts` checks local tab operations, opener focus, out-of-order reads and edits during a save.
 - `packages/ui-react/src/__tests__/ade-v1-workspace.test.tsx` checks keyboard navigation, explicit pins, separate drafts, panel sizing and restoration from storage.
 - `apps/canvas/src/DetachedTabView.test.tsx` checks the resource and session in the receiving window. Exercise redocking with a real Tauri child view and verify that its navigation history survives.
-- `go test -race -run SessionWorkspace ./internal/clef` exercises the same relative path in two Git worktrees and checks the root stays unchanged.
+- `go test -run SessionWorkspace ./internal/clef` exercises the same relative path in two Git worktrees and checks the root stays unchanged.
 
 ## Desktop walkthrough
 
@@ -42,4 +42,4 @@ For automatic dispatch, verify that the composer displays the complete command b
 
 Solir sets `quality_gate: required`. The macOS developer launcher `bash scripts/solir-magpie.sh` starts a private runner bound to this checkout. The project configuration response carries `require_quality_gate`. Confirm that the composer discloses native execution before submission, including for a previously trusted script. The fresh batch consent covers the displayed script plus the local gate. Strict mode still prompts.
 
-Exercise Go and React changes together. The sandboxed script first verifies the clean commit. The runner then applies the exact changed blobs, deletions and file modes over non-overlapping local sources. Go race tests and Swift tests run with the developer's account permissions in a disposable checkout with a separate home. Only use this workflow for trusted development code. Go static analysis, UI, Rust and formal checks use a separate Seatbelt snapshot and the public Go vulnerability database downloaded by the runner. Check protected paths, symlinks, missing dependencies, stale revisions, failed checks and overlapping local edits. Each must prevent a merge offer. Inspect `.solir-verify-evidence/quality/<commit>.log` and match the verified commit before confirmation.
+Exercise Go and React changes together. The sandboxed script first verifies the clean commit. The runner then applies the exact changed blobs, deletions and file modes over non-overlapping local sources. Go tests and Swift tests run with the developer's account permissions in a disposable checkout with a separate home. Only use this workflow for trusted development code. Go static analysis, UI, Rust and formal checks use a separate Seatbelt snapshot and the public Go vulnerability database downloaded by the runner. Check protected paths, symlinks, missing dependencies, stale revisions, failed checks and overlapping local edits. Each must prevent a merge offer. Inspect `.solir-verify-evidence/quality/<commit>.log` and match the verified commit before confirmation.

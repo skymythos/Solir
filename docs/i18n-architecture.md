@@ -13,7 +13,7 @@ The catalogs in `packages/i18n/locales` supply the shared UI, native shells, str
 
 1. Add the same key and interpolation parameters to both catalogs. Keep Chinese text in the Chinese locale JSON.
 2. Use the typed catalog key in the consuming surface. Send error codes and parameters across boundaries so the client can render the selected language.
-3. Run `make fix`, `make check-fast`, `make check-gate` and `make check-formal`.
+3. Regenerate in scope, check changed files and run `make model-i18n` for catalog or protocol changes. Follow the [integration workflow](workflow.md).
 
 `scripts/generate-i18n.mjs` appends newly introduced native keys to `packages/i18n/native-schema.lock.json`. The ordered key list determines the schema hash. The bundled translations and schema hash determine the revision. Generated lookup tables target TypeScript, Swift on iOS, Kotlin and Rust on desktop. Keep the lock file and generated tables in the same change.
 

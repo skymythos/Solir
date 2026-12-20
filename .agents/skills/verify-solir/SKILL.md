@@ -10,10 +10,7 @@ description: >-
 
 # Verify Solir (Live Proof Skill)
 
-Do not declare a Solir change done because unit tests compiled. Launch the real surfaces,
-drive the affected user flows from [features/README.md](./features/README.md), capture
-timestamped evidence under `.solir-verify-evidence/<run-id>/`, and clean up every process
-and temporary socket without deleting the evidence directory.
+Follow [the workflow](../../../docs/workflow.md). Only the lead drives affected live journeys. Do not launch a daemon for docs, tooling or pure presentation review. A preview cannot establish native behavior. For a visual delivery, bind the actual build and source inputs with `product:check begin` before the first action. Capture each scenario, record concrete observations and gaps, then seal and deliver. The live daemon summary is separate evidence for the probe only.
 
 ## 1. Launch
 
@@ -40,7 +37,7 @@ Choose the surface(s) affected by the change:
 
 ## 2. Doctor
 
-Run the deterministic pre-flight check before driving any feature:
+Use this pre-flight for the native probe. The live helper already runs it:
 
 ```bash
 bash .agents/skills/verify-solir/scripts/doctor.sh
@@ -72,7 +69,7 @@ Consult [features/README.md](./features/README.md) and drive every feature touch
 
 ## 4. Evidence
 
-Every verification run writes immutable proof files to:
+The live daemon probe writes timestamped proof files to:
 
 ```text
 .solir-verify-evidence/<YYYYMMDD-HHMMSS>-<pid>/
@@ -84,7 +81,7 @@ Every verification run writes immutable proof files to:
 ```
 
 For UI runs, save screenshots into the same run directory (`web-*.png` / `macos-*.png`).
-Never claim verification succeeded without citing the exact run directory and checking `summary.json` shows `"status": "PASS"`.
+Never claim the daemon probe succeeded without citing the exact run directory and checking `summary.json` shows `"status": "PASS"`.
 
 ## 5. Cleanup
 

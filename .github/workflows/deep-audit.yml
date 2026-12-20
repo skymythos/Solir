@@ -7,7 +7,7 @@ on:
 
 jobs:
   deep-audit:
-    name: Deep Verification (NilAway, Formal TLA+/Lean 4, Fuzz, Deadcode)
+    name: Deep Verification (NilAway, Formal TLA+/Lean 4, Race, Fuzz, Deadcode)
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -68,8 +68,8 @@ jobs:
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run Solir Deep Audit (make check-deep)
-        run: make check-deep
+      - name: Run Solir Deep Audit (make check-nightly)
+        run: make check-nightly
 
       - name: Upload fuzz failure corpora (on failure)
         if: failure()

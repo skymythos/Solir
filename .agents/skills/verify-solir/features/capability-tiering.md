@@ -15,7 +15,7 @@
    ```
 2. Live Go 2-tier trust matrix & remote fail-closed check:
    ```bash
-   go test -race -v -run 'TestEveryClefOpHasExplicitTrustTier|TestAuthorizeOpEnforcesTwoTierNativeMatrix|TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets' ./internal/clef
+   go test -v -run 'TestEveryClefOpHasExplicitTrustTier|TestAuthorizeOpEnforcesTwoTierNativeMatrix|TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets' ./internal/clef
    ```
 3. Client-side Mobile graceful degradation (`desktop: {}`):
    ```bash
