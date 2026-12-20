@@ -12,7 +12,7 @@ import {
   parseWorktreeDelete,
   parseWorktreeList,
   parseWorktreeSelect,
-} from "./parseAde";
+} from "./parseWorkspace";
 import {
   parseProjectDeleteArtifact,
   parseProjectLoadArtifacts,
@@ -67,21 +67,19 @@ export type {
 } from "./parseTypes";
 
 const DEFAULT_SANDBOX_PROFILE = "default" as NonEmptyTrimmedString;
-const ATTACHMENT_ONLY_PROMPT = "Analyze the attached files." as NonEmptyTrimmedString;
-
 function parseChatSend(intent: IntentByKind<"chat.send">): ParsedIntentResult {
-  const sessionId = parseNonEmptyTrimmed(intent.sessionId);
-  let prompt = parseNonEmptyTrimmed(intent.prompt);
-  if (!prompt && intent.attachments && intent.attachments.length > 0) {
-    prompt = ATTACHMENT_ONLY_PROMPT;
-  }
+  const sessionId = parseNonEmptyTrimmed(intent.sessionId) ?? "";
+  if (!sessionId && (intent.isolated || intent.sessionId !== "")) return { ok: false };
+  const prompt = parseNonEmptyTrimmed(intent.prompt);
   const cli = parseNonEmptyTrimmed(intent.cli);
   const idempotencyKey = parseNonEmptyTrimmed(intent.idempotencyKey);
-  if (!sessionId || !prompt || !cli || !idempotencyKey) return { ok: false };
+  if (!prompt || !cli || !idempotencyKey) return { ok: false };
   return {
     ok: true,
     intent: {
       kind: "chat.send",
+      ...(intent.verifyScriptSha256 && { verifyScriptSha256: intent.verifyScriptSha256 }),
+      isolated: intent.isolated,
       sessionId,
       prompt,
       cli,

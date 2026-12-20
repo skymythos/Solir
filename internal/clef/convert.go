@@ -99,7 +99,7 @@ func buildSandboxProfilePB(p sandbox.ProfileMeta, layout *sandbox.SandboxLayout,
 	if layout != nil {
 		homePath = layout.ProfileHome(p.ID)
 		for _, toolID := range authTools {
-			authMap[toolID] = layout.HasProfileAuth(p.ID, toolID)
+			authMap[toolID] = layout.HasProfileAuthFile(p.ID, toolID)
 		}
 	}
 	return &clefpb.SandboxProfile{

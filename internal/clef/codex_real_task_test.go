@@ -18,7 +18,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
@@ -158,10 +157,6 @@ func runPythonTests(dir string) (string, error) {
 
 func openRealCodexGateway(t *testing.T, solirHome, userHome string) *Gateway {
 	t.Helper()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +169,9 @@ func openRealCodexGateway(t *testing.T, solirHome, userHome string) *Gateway {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := policy.MoveRoot(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := policy.SetDiscovery(true, true); err != nil {
 		t.Fatal(err)
 	}
@@ -181,17 +179,14 @@ func openRealCodexGateway(t *testing.T, solirHome, userHome string) *Gateway {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr := projects.NewManager(solirHome, userHome, nil)
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       bus.NewEventBus(256),
 		Sessions:  sessStore,
 		Policy:    policy,
 		Tools:     toolMgr,
-		Projects:  projMgr,
 		Driver:    sandbox.NewDefaultDriver(),
 	})
 	if err != nil {
@@ -242,7 +237,7 @@ func waitRealCodexTurn(
 	}
 }
 
-func TestCodexRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
+func TestCodexRealCodingTaskThroughGatewayWorktreeAndProtectedOriginal(t *testing.T) {
 	if os.Getenv("SOLIR_LIVE_CODEX_E2E") != "1" {
 		t.Skip("set SOLIR_LIVE_CODEX_E2E=1 to run live real-task Codex Gateway test")
 	}
@@ -279,7 +274,7 @@ func TestCodexRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
 	})
 	defer cleanup()
 
-	importRes := callTestRPC(t, clientConn, "r-import-auth", clefpb.ClefOp_CLEF_OP_SANDBOX_IMPORT_AUTH, &clefpb.ImportAuthRequest{
+	importRes := callPipeRPC(t, clientConn, "r-import-auth", clefpb.ClefOp_CLEF_OP_SANDBOX_IMPORT_AUTH, &clefpb.ImportAuthRequest{
 		ToolId:    "codex",
 		ProfileId: "default",
 	})
@@ -287,7 +282,7 @@ func TestCodexRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
 		t.Fatalf("import codex auth failed: %v", importRes.GetError())
 	}
 
-	toolsRes := callTestRPC(t, clientConn, "r-tools", clefpb.ClefOp_CLEF_OP_TOOLS_LIST, nil)
+	toolsRes := callPipeRPC(t, clientConn, "r-tools", clefpb.ClefOp_CLEF_OP_TOOLS_LIST, nil)
 	var toolList clefpb.ListToolsResponse
 	if err := proto.Unmarshal(toolsRes.GetPayload(), &toolList); err != nil {
 		t.Fatal(err)
@@ -303,7 +298,7 @@ func TestCodexRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
 	}
 	t.Logf("[discovery] auto-detected local codex: %s", codexBin)
 
-	projRes := callTestRPC(t, clientConn, "r-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
+	projRes := callPipeRPC(t, clientConn, "r-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
 		Name:            "Ledger Real Task",
 		Dir:             repoDir,
 		CoordinatorTool: "codex",
@@ -316,24 +311,11 @@ func TestCodexRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sessRes := callTestRPC(t, clientConn, "r-sess", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
-		ProjectId:   proj.GetId(),
-		Title:       "Fix Ledger Bugs",
-		ToolId:      "codex",
-		UseWorktree: true,
-	})
-	if !sessRes.GetOk() {
-		t.Fatalf("create worktree session failed: %v", sessRes.GetError())
-	}
-	var sess clefpb.Session
-	if err := proto.Unmarshal(sessRes.GetPayload(), &sess); err != nil {
-		t.Fatal(err)
-	}
+	sess := prepareTestThread(t, gw, clientConn, proj.GetId(), "codex")
 	t.Logf("[worktree] branch=%s path=%s", sess.GetBranch(), sess.GetWorktreePath())
 
-	send1 := callTestRPC(t, clientConn, "r-send-1", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
+	send1 := callPipeRPC(t, clientConn, "r-send-1", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{WorkspaceMode: "write",
 		SessionId: sess.GetId(),
-		ProjectId: proj.GetId(),
 		ToolId:    "codex",
 		Prompt:    "Inspect ledger.py and test_ledger.py in the current directory, run `/usr/bin/python3 -m unittest -v` to observe the failures, fix the bugs in ledger.py, re-run `/usr/bin/python3 -m unittest -v` to confirm all tests pass, and reply with a brief summary.",
 	})
@@ -342,11 +324,11 @@ func TestCodexRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
 	}
 	m1 := waitRealCodexTurn(t, clientConn, pubHex, priv, 90*time.Second)
 	if m1.lastEvent == nil || m1.lastEvent.GetError() != "" {
-		t.Fatalf("turn 1 failed: event=%+v output=%q", m1.lastEvent, gw.sessionLastOutputText(sess.GetId()))
+		t.Fatalf("turn 1 failed: event=%+v output=%q", m1.lastEvent, gw.lastSessionOutput(sess.GetId()))
 	}
 	t.Logf("[turn 1] chunks=%d thinking=%d tools=%d diffs=%d plans=%d approvals=%d usage=%+v",
 		m1.textChunks, m1.thinkingHits, m1.toolCalls, m1.diffBlocks, m1.planBlocks, m1.approvals, m1.lastEvent.GetUsage())
-	summary1 := gw.sessionLastOutputText(sess.GetId())
+	summary1 := gw.lastSessionOutput(sess.GetId())
 	t.Logf("[turn 1 summary]\n%s", summary1)
 	if !strings.Contains(summary1, " ") {
 		t.Fatalf("expected spaced prose in streamed codex output, got %q", summary1)
@@ -360,9 +342,8 @@ func TestCodexRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
 		t.Fatal("expected main repo to remain untouched before merge (worktree isolation)")
 	}
 
-	send2 := callTestRPC(t, clientConn, "r-send-2", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
+	send2 := callPipeRPC(t, clientConn, "r-send-2", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{WorkspaceMode: "write",
 		SessionId: sess.GetId(),
-		ProjectId: proj.GetId(),
 		ToolId:    "codex",
 		Prompt:    "Add a new test method `test_empty_intervals` to test_ledger.py verifying `merge_intervals([]) == []`, run `/usr/bin/python3 -m unittest -v`, and reply DONE.",
 	})
@@ -374,32 +355,18 @@ func TestCodexRealCodingTaskThroughGatewayWorktreeAndMerge(t *testing.T) {
 		t.Fatalf("turn 2 failed: event=%+v", m2.lastEvent)
 	}
 	t.Logf("[turn 2] chunks=%d tools=%d diffs=%d approvals=%d reply=%q",
-		m2.textChunks, m2.toolCalls, m2.diffBlocks, m2.approvals, gw.sessionLastOutputText(sess.GetId()))
+		m2.textChunks, m2.toolCalls, m2.diffBlocks, m2.approvals, gw.lastSessionOutput(sess.GetId()))
 
 	wtOut2, wtErr2 := runPythonTests(sess.GetWorktreePath())
 	if wtErr2 != nil || !strings.Contains(wtOut2, "test_empty_intervals") {
 		t.Fatalf("expected turn 2 worktree tests with test_empty_intervals to PASS, err=%v\n%s", wtErr2, wtOut2)
 	}
 
-	mergeRes := callTestRPC(t, clientConn, "r-merge", clefpb.ClefOp_CLEF_OP_SESSION_MERGE, &clefpb.MergeSessionRequest{
-		SessionId:       sess.GetId(),
-		CommitMessage:   "fix(ledger): resolve interval sorting/boundary and clamp validation",
-		CleanupWorktree: true,
-	})
-	if !mergeRes.GetOk() {
-		t.Fatalf("merge worktree failed: %v", mergeRes.GetError())
+	assertBlockedMerge(t, clientConn, sess.GetId())
+	if out, err := runPythonTests(sess.GetWorktreePath()); err != nil || !strings.Contains(out, "OK") {
+		t.Fatalf("expected tests to pass in isolated thread: %s %v", out, err)
 	}
-	var merged clefpb.MergeSessionResponse
-	if err := proto.Unmarshal(mergeRes.GetPayload(), &merged); err != nil {
-		t.Fatal(err)
+	if _, err := runPythonTests(repoDir); err == nil {
+		t.Fatal("original checkout unexpectedly fixed")
 	}
-	if !merged.GetMerged() {
-		t.Fatalf("expected merged=true, got %+v", &merged)
-	}
-
-	mainOut, mainErr := runPythonTests(repoDir)
-	if mainErr != nil || !strings.Contains(mainOut, "test_empty_intervals") {
-		t.Fatalf("expected main repo tests to PASS after merge, err=%v\n%s", mainErr, mainOut)
-	}
-	t.Logf("[merged main unittest output]\n%s", mainOut)
 }

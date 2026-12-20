@@ -4,10 +4,11 @@ import { LayoutGrid, PanelRight } from "lucide-react";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { SessionOverviewCard } from "./SessionOverviewCard";
 
 function menuToggleClass(active: boolean): string {
-  if (active) return "bg-card text-foreground shadow-xs";
+  if (active) return "bg-secondary text-foreground";
   return "text-muted-foreground hover:bg-secondary/80 hover:text-foreground";
 }
 
@@ -16,66 +17,49 @@ export function TopBarWorkbenchMenu() {
   const { t } = useI18n();
   const { t: tNat } = useTranslation(["web", "native"]);
   const workbenchOpen = useSlice((s) => s.workbenchOpen);
-  const sideChatOpen = useSlice((s) => s.sideChatOpen);
-  const layoutMode = useSlice((s) => s.workspaceLayoutMode);
   const hasPendingApproval = useSlice((s) =>
     Object.values(s.approvalsById).some((a) => a.status === "pending")
   );
   const [open, setOpen] = useState(false);
 
-  const isWorkbenchActive =
-    sideChatOpen || layoutMode === "full" || (layoutMode === "split" && workbenchOpen);
-
-  const toggleSplitPane = () => {
-    if (sideChatOpen && !workbenchOpen) {
-      void dispatch({ kind: "ui.toggleSideChat" });
-      return;
-    }
-    if (layoutMode === "full") {
-      void dispatch({ kind: "workspace.setLayoutMode", mode: "split" });
-      return;
-    }
-    void dispatch({ kind: "ui.toggleWorkbench" });
-  };
-
   return (
     <div className="relative flex items-center gap-0.5">
-      <button
-        type="button"
-        aria-label={t("sessionOverview.title")}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        title={t("sessionOverview.title")}
-        onClick={() => setOpen((prev) => !prev)}
-        className={cn(
-          "relative inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-xs font-medium transition-colors",
-          menuToggleClass(open)
-        )}
-      >
-        <LayoutGrid className="size-3.5" />
-        {hasPendingApproval && (
-          <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[var(--warn)]" />
-        )}
-      </button>
-
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={t("sessionOverview.title")}
+            title={t("sessionOverview.title")}
+            className={cn(
+              "relative inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-xs font-medium transition-colors",
+              menuToggleClass(open)
+            )}
+          >
+            <LayoutGrid className="size-4" />
+            {hasPendingApproval && (
+              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[var(--warn)]" />
+            )}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          className="solir-thin-scroll max-h-[var(--radix-popover-content-available-height)] w-auto overflow-y-auto rounded-2xl border-0 bg-transparent p-0"
+        >
+          <SessionOverviewCard />
+        </PopoverContent>
+      </Popover>
       <button
         type="button"
         aria-label={tNat("native:toolbar.workbenchAria")}
         title={t("nav.workbench")}
-        onClick={toggleSplitPane}
+        onClick={() => void dispatch({ kind: "ui.toggleWorkbench" })}
         className={cn(
-          "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-xs font-medium transition-colors",
-          menuToggleClass(isWorkbenchActive)
+          "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-xs font-medium transition-colors",
+          menuToggleClass(workbenchOpen)
         )}
       >
-        <PanelRight className="size-3.5" />
+        <PanelRight className="size-4" />
       </button>
-
-      {open && (
-        <div className="absolute top-full right-0 z-50 mt-2">
-          <SessionOverviewCard />
-        </div>
-      )}
     </div>
   );
 }

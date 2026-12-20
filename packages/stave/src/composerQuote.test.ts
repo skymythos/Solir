@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BootstrapResponseSchema,
   ClefOp,
@@ -7,6 +7,8 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SendPromptRequestSchema,
+  UploadAttachmentRequestSchema,
+  UploadAttachmentResponseSchema,
   SendPromptResponseSchema,
   create,
   decodeBinaryFramesChunked,
@@ -32,7 +34,20 @@ function makeCapabilities(): Capabilities {
   };
 }
 
-function makeQuoteTestGraph() {
+function makeQuoteTestGraph(defer = false, loseStopReply = false) {
+  const sends: Array<{
+    sessionId: string;
+    attachments: readonly string[];
+    model: string;
+    effort: string;
+    prompt: string;
+    mountedSkills: readonly string[];
+    toolId: string;
+    handoffContext: string;
+    handoffConfirmed: boolean;
+  }> = [];
+  const uploaded: string[] = [];
+  const completions: Array<(success: boolean) => void> = [];
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentPrompts: string[] = [];
 
@@ -43,6 +58,20 @@ function makeQuoteTestGraph() {
     for (const cb of listeners) cb(ab);
   };
 
+  function reply(reqId: string, payload: Uint8Array) {
+    if (!defer) return replyOk(reqId, payload);
+    completions.push((success) => {
+      if (success) return replyOk(reqId, payload);
+      const ab = toArrayBuffer(
+        encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+          reqId,
+          ok: false,
+          error: { detail: "rejected" },
+        })
+      );
+      for (const cb of listeners) cb(ab);
+    });
+  }
   const link: LinkModule = {
     async send(frame: ArrayBuffer) {
       const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
@@ -57,18 +86,40 @@ function makeQuoteTestGraph() {
               create(BootstrapResponseSchema, {
                 daemonEpoch: 1n,
                 sessions: [
-                  { id: "s1", title: "Main", toolId: "claude", updatedAt: "2026-12-12T00:00:00Z" },
+                  {
+                    id: "s1",
+                    title: "Main",
+                    eventCount: 1,
+                    toolId: "claude",
+                    updatedAt: "2026-12-12T00:00:00Z",
+                  },
                   { id: "s2", title: "Other", toolId: "claude", updatedAt: "2026-12-12T00:00:00Z" },
                 ],
-                clis: [{ id: "claude", name: "Claude Code", enabled: true, found: true }],
+                clis: [
+                  { id: "codex", name: "Codex", enabled: true, found: true },
+                  { id: "claude", name: "Claude Code", enabled: true, found: true },
+                ],
               })
+            )
+          );
+        }
+        if (req.op === ClefOp.SESSION_STOP && !loseStopReply) replyOk(req.reqId, new Uint8Array());
+        if (req.op === ClefOp.SESSION_UPLOAD_ATTACHMENT) {
+          const item = fromBinary(UploadAttachmentRequestSchema, req.payload);
+          uploaded.push(item.sessionId);
+          reply(
+            req.reqId,
+            toBinary(
+              UploadAttachmentResponseSchema,
+              create(UploadAttachmentResponseSchema, { path: item.sessionId + "/" + item.filename })
             )
           );
         }
         if (req.op === ClefOp.SESSION_SEND) {
           const sent = fromBinary(SendPromptRequestSchema, req.payload);
+          sends.push(sent);
           sentPrompts.push(sent.prompt);
-          replyOk(
+          reply(
             req.reqId,
             toBinary(
               SendPromptResponseSchema,
@@ -128,7 +179,7 @@ function makeQuoteTestGraph() {
   };
 
   const graph = createObjectGraph({ native, capabilities: makeCapabilities() });
-  return { graph, sentPrompts };
+  return { graph, sentPrompts, sends, uploaded, completions };
 }
 
 describe("composerQuote follow-up workflow", () => {
@@ -191,6 +242,241 @@ describe("composerQuote follow-up workflow", () => {
     await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "s2" });
     expect(graph.getState().composerQuote).toBeNull();
 
+    graph.dispose();
+  });
+});
+
+describe("Composer target and version", () => {
+  it("snapshots a send before switching and only clears the original draft", async () => {
+    const { graph, completions, sends } = makeQuoteTestGraph(true);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "composer.seedDraft", text: "send this" });
+    await dispatch({ kind: "composer.addAttachment", path: "first.png" });
+    await dispatch({ kind: "composer.toggleSkill", name: "review" });
+    await dispatch({ kind: "nav.setEffort", effort: "low" });
+    await dispatch({ kind: "composer.setQuote", blockId: "a", role: "assistant", text: "A" });
+    const sending = dispatch({
+      kind: "chat.send",
+      sessionId: "s1",
+      prompt: "send this",
+      cli: "claude",
+      idempotencyKey: "first",
+    });
+    await dispatch({ kind: "session.select", sessionId: "s2" });
+    expect(graph.getState().composerDraft).toBe("");
+    expect(graph.getState().composerAttachments).toEqual([]);
+    await dispatch({ kind: "composer.seedDraft", text: "untouched" });
+    await dispatch({ kind: "composer.addAttachment", path: "second.png" });
+    await dispatch({ kind: "composer.setQuote", blockId: "b", role: "assistant", text: "B" });
+    await vi.waitFor(() => expect(completions).toHaveLength(1));
+    completions[0]?.(true);
+    await sending;
+    expect(sends[0]).toMatchObject({
+      sessionId: "s1",
+      prompt: "> A\n\nsend this",
+      effort: "low",
+      attachments: ["first.png"],
+      mountedSkills: ["review"],
+    });
+    expect(graph.getState()).toMatchObject({
+      composerDraft: "untouched",
+      composerAttachments: ["second.png"],
+      composerQuote: { text: "B" },
+    });
+    await dispatch({ kind: "session.select", sessionId: "s1" });
+    expect(graph.getState()).toMatchObject({
+      composerDraft: "",
+      composerAttachments: [],
+      composerQuote: null,
+      selectedEffort: "low",
+    });
+    graph.dispose();
+  });
+  it("preserves newer text and failed submissions and omits the draft on annotation sends", async () => {
+    const { graph, completions, sends } = makeQuoteTestGraph(true);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    const send = (idempotencyKey: string, isolated = false) =>
+      dispatch({
+        kind: "chat.send",
+        sessionId: "s1",
+        prompt: "hello",
+        cli: "claude",
+        idempotencyKey,
+        isolated,
+      });
+    await dispatch({ kind: "composer.seedDraft", text: "hello" });
+    const first = send("first");
+    await dispatch({ kind: "composer.seedDraft", text: "newer" });
+    await vi.waitFor(() => expect(completions).toHaveLength(1));
+    completions[0]?.(true);
+    await first;
+    await dispatch({ kind: "chat.stop" });
+    expect(graph.getState().composerDraft).toBe("newer");
+    await dispatch({ kind: "composer.addAttachment", path: "kept" });
+    const failure = send("failed");
+    await Promise.resolve();
+    await vi.waitFor(() => expect(completions).toHaveLength(2));
+    completions[1]?.(false);
+    await failure;
+    expect(graph.getState().blocksById["blk-user-failed"]).toBeUndefined();
+    expect(graph.getState().composerAttachments).toEqual(["kept"]);
+    const annotation = send("notes", true);
+    await vi.waitFor(() => expect(completions).toHaveLength(3));
+    completions[2]?.(true);
+    await annotation;
+    expect(sends[2]?.attachments).toEqual([]);
+    expect(graph.getState()).toMatchObject({
+      composerDraft: "newer",
+      composerAttachments: ["kept"],
+    });
+    graph.dispose();
+  });
+  it("requires an editable handoff and sends exactly once on the same Thread", async () => {
+    const { graph, sends } = makeQuoteTestGraph();
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "nav.setCli", cli: "codex" });
+    const send = () =>
+      dispatch({
+        kind: "chat.send",
+        sessionId: "s1",
+        prompt: "continue",
+        cli: "codex",
+        idempotencyKey: "switch",
+      });
+    await send();
+    const review = graph.getState().composerReview;
+    expect(review).toMatchObject({
+      fromCli: "claude",
+      toCli: "codex",
+      handoff: expect.stringContaining("Main"),
+    });
+    expect(sends).toHaveLength(0);
+    await dispatch({ kind: "composer.cancelSend", id: review?.id ?? "" });
+    expect(graph.getState().sessions.find((s) => s.id === "s1")?.cli).toBe("claude");
+    await send();
+    const id = graph.getState().composerReview?.id ?? "";
+    const confirm = () =>
+      dispatch({
+        kind: "composer.confirmSend",
+        id,
+        handoff: "Keep the CLI intact.",
+        baseline: "head",
+        untracked: [],
+      });
+    await Promise.all([confirm(), confirm()]);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]).toMatchObject({
+      sessionId: "s1",
+      toolId: "codex",
+      handoffConfirmed: true,
+      handoffContext: "Keep the CLI intact.",
+    });
+    expect(graph.getState().activeSessionId).toBe("s1");
+    graph.dispose();
+  });
+  it("blocks handoff after a lost stop reply and preserves the unsent draft", async () => {
+    vi.useFakeTimers();
+    const { graph, sends } = makeQuoteTestGraph(false, true);
+    try {
+      const { dispatch } = graph.dispatcher;
+      await dispatch({ kind: "session.bootstrap" });
+      await dispatch({
+        kind: "chat.send",
+        sessionId: "s1",
+        cli: "claude",
+        prompt: "start",
+        idempotencyKey: "first",
+      });
+      await dispatch({ kind: "nav.setCli", cli: "codex" });
+      await dispatch({ kind: "composer.seedDraft", text: "next" });
+      const stopping = dispatch({ kind: "chat.stop" });
+      expect(graph.getState().stopBySession.s1).toBe("stopping");
+      await vi.advanceTimersByTimeAsync(10001);
+      await stopping;
+      expect(graph.getState().stopBySession.s1).toBe("recheck");
+      await dispatch({
+        kind: "chat.send",
+        sessionId: "s1",
+        cli: "codex",
+        prompt: "next",
+        idempotencyKey: "second",
+      });
+      expect(graph.getState()).toMatchObject({
+        isStreaming: true,
+        composerDraft: "next",
+        composerReview: null,
+      });
+      expect(sends).toHaveLength(1);
+    } finally {
+      graph.dispose();
+      vi.useRealTimers();
+    }
+  });
+  it("rejects a stale handoff without clearing a newer draft", async () => {
+    const { graph, sends } = makeQuoteTestGraph();
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "nav.setCli", cli: "codex" });
+    await dispatch({
+      kind: "chat.send",
+      sessionId: "s1",
+      cli: "codex",
+      prompt: "old",
+      idempotencyKey: "stale",
+    });
+    const id = graph.getState().composerReview?.id ?? "";
+    await dispatch({ kind: "composer.seedDraft", text: "newer" });
+    await dispatch({
+      kind: "composer.confirmSend",
+      id,
+      handoff: "obsolete",
+      baseline: "head",
+      untracked: [],
+    });
+    expect(graph.getState()).toMatchObject({
+      composerDraft: "newer",
+      composerSending: false,
+      composerReview: null,
+    });
+    expect(sends).toHaveLength(0);
+    graph.dispose();
+  });
+  it("stages files locally in the original draft until the user sends it", async () => {
+    const { graph, completions, uploaded } = makeQuoteTestGraph(true);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    const viewKey = graph.getState().sessionViewKey;
+    await dispatch({ kind: "session.select", sessionId: "s2" });
+    const upload = dispatch({
+      kind: "composer.uploadAttachment",
+      viewKey,
+      filename: "same.png",
+      contentBase64: "YQ==",
+      mediaType: "image/png",
+    });
+    await upload;
+    expect(uploaded).toEqual([]);
+    expect(graph.getState().composerAttachments).toEqual([]);
+    await dispatch({ kind: "session.select", sessionId: "s1" });
+    const label = graph.getState().composerAttachments[0] ?? "";
+    expect(label).toMatch(/^draft:.*\/same.png$/);
+    expect(graph.getState().composerPreviews.get(label)).toBe("data:image/png;base64,YQ==");
+    const send = dispatch({
+      kind: "chat.send",
+      sessionId: "s1",
+      prompt: "inspect",
+      cli: "claude",
+      idempotencyKey: "attach",
+    });
+    await vi.waitFor(() => expect(uploaded).toEqual(["s1"]));
+    completions[0]?.(true);
+    await vi.waitFor(() => expect(completions).toHaveLength(2));
+    completions[1]?.(true);
+    await send;
+    expect(graph.getState().pendingAttachments.size).toBe(0);
     graph.dispose();
   });
 });

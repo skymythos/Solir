@@ -33,6 +33,16 @@ func TestCodexWorkerIsolationKeySeparatesWorkersAndDropSessionClearsThread(t *te
 		t.Fatal("expected cached thread for sess-iso-1")
 	}
 
+	router := &Router{adapters: []StructuredAdapter{adapter}}
+	next := &TurnRequest{SessionID: "sess-iso-1", ToolID: "codex", BinaryPath: "/bin/codex", WorkDir: workDir, WorkerIsolationKey: "profile-a"}
+	if !router.CanResume(next) {
+		t.Fatal("the original worker should resume its own thread")
+	}
+	next.WorkerIsolationKey = "profile-b"
+	if router.CanResume(next) {
+		t.Fatal("a different worker needs conversation history")
+	}
+
 	_, err = adapter.RunTurn(context.Background(), TurnRequest{
 		SessionID:          "sess-iso-2",
 		RunID:              "run-2",
@@ -136,6 +146,14 @@ func TestCodex0177ProtocolHelpersAndApprovalNormalization(t *testing.T) {
 	if state.contextWindow != 258400 || state.cacheWriteTokens != 20 || state.inputTokens != 500 {
 		t.Fatalf("unexpected 0.177.1 token state: %+v", state)
 	}
+	parsed.workDir = "/repo"
+	handleCodexControlEnvelope(jsonRPCEnvelope{Method: "item/fileChange/requestApproval", Params: json.RawMessage(`{"itemId":"other"}`)}, turn, &parsed, state)
+	handleCodexItemEvent("item/started", json.RawMessage(`{"item":{"id":"patch","type":"fileChange","changes":[{"path":"/repo/src/a.ts"},{"path":"/repo2/b.ts"}]}}`), &parsed, state)
+	handleCodexControlEnvelope(jsonRPCEnvelope{Method: "item/fileChange/requestApproval", Params: json.RawMessage(`{"itemId":"patch","grantRoot":"/repo"}`)}, turn, &parsed, state)
+	if gotEvents[3].Approval.Target != "file_change" || gotEvents[5].Approval.Target != "src/a.ts\n/repo2/b.ts\n/repo" {
+		t.Fatal("file approvals lost scope")
+	}
+
 }
 
 func TestCodexMessageDeltaPreservesTokenSpacesAndSeparatesItems(t *testing.T) {

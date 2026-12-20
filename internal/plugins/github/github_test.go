@@ -54,12 +54,21 @@ func TestParseAndExtractPRRefsAndSignature(t *testing.T) {
 }
 
 func TestSameOriginRedirectGuard(t *testing.T) {
-	originReq, _ := http.NewRequest(http.MethodGet, "https://api.github.com/user", nil)
-	crossHostReq, _ := http.NewRequest(http.MethodGet, "https://evil.example.com/user", nil)
+	originReq, err := http.NewRequest(http.MethodGet, "https://api.github.com/user", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crossHostReq, err := http.NewRequest(http.MethodGet, "https://evil.example.com/user", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := sameOriginRedirectGuard(crossHostReq, []*http.Request{originReq}); err == nil {
 		t.Fatal("expected cross-host redirect to be rejected")
 	}
-	downgradeReq, _ := http.NewRequest(http.MethodGet, "http://api.github.com/user", nil)
+	downgradeReq, err := http.NewRequest(http.MethodGet, "http://api.github.com/user", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := sameOriginRedirectGuard(downgradeReq, []*http.Request{originReq}); err == nil {
 		t.Fatal("expected HTTPS to HTTP downgrade redirect to be rejected")
 	}
@@ -242,4 +251,15 @@ func boolLiteral(v bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+func TestGitHubTokenBoundToConfiguredHost(t *testing.T) {
+	r := NewRuntime(RuntimeConfig{})
+	r.getSecret = func(string) (string, bool) { return "fixture", true }
+	if _, err := r.requireToken(t.Context(), "github.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.requireToken(t.Context(), "unconfigured.example.com"); err == nil {
+		t.Fatal("unconfigured host accepted credentials")
+	}
 }

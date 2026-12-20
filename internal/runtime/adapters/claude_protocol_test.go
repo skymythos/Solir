@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -78,6 +79,10 @@ func TestClaudeControlProtocolApprovalsQuestionsPlanDiffAndResume(t *testing.T) 
 
 	if !adapter.HasThread("sess-claude-parity") {
 		t.Fatalf("expected HasThread true after session_id emitted")
+	}
+
+	if err := adapter.CompactThread(context.Background(), "sess-claude-parity"); !errors.Is(err, ErrCompactNotSupported) {
+		t.Fatalf("expected compact to be unsupported, got %v", err)
 	}
 
 	res2, err := adapter.RunTurn(context.Background(), TurnRequest{
@@ -273,9 +278,47 @@ func mockClaudeParityControl() {
 		},
 	})
 	writeMockLine(map[string]any{
+		"type": "user", "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "tu-edit-1", "content": "updated"}}},
+	})
+	writeMockLine(map[string]any{
 		"type":       "result",
 		"session_id": "claude-sid-42",
 		"result":     "ANSWER=" + ans,
 		"usage":      map[string]any{"input_tokens": 320, "output_tokens": 60},
 	})
+}
+
+func TestClaudeWriteRequiresConfirmedToolResult(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		var events []CanonicalEvent
+		parsed := &parsedTurnRequest{scrub: func(s string) string { return s }, sink: func(e CanonicalEvent) { events = append(events, e) }}
+		state := &claudeTurnState{pendingTools: map[string]claudePendingTool{}}
+		handleClaudeToolUse(claudeContentBlock{ID: "change", Name: "Write", Input: json.RawMessage(`{"file_path":"a.ts","content":"text\n"}`)}, parsed, state)
+		if len(events) != 1 || events[0].Kind != EventToolCall || events[0].ToolStatus != "proposed" || events[0].Text != "+text\n" {
+			t.Fatal("unconfirmed write displayed a diff")
+		}
+		emitClaudeToolCompleted(claudeContentBlock{ToolUseID: "change", IsError: failed}, state.pendingTools["change"], parsed, state)
+		if len(events) != 2 || events[1].BlockID != "change" {
+			t.Fatal("tool result must replace its pending row")
+		}
+		if failed && (events[1].Kind != EventToolCompleted || !events[1].IsError) {
+			t.Fatal("failed write must not report a change")
+		}
+		if !failed && (events[1].Kind != EventDiff || events[1].AddedLines != 1) {
+			t.Fatal("unexpected diff or trailing empty line")
+		}
+	}
+}
+
+func TestClaudeThinkingDeltaIsNotRepeatedBySnapshot(t *testing.T) {
+	var output strings.Builder
+	parsed := &parsedTurnRequest{scrub: func(s string) string { return s }, sink: func(e CanonicalEvent) { output.WriteString(e.Text) }}
+	state := &claudeTurnState{}
+	for _, text := range []string{"Reviewing", "Testing"} {
+		handleClaudeDelta(&claudeDelta{Type: "thinking_delta", Thinking: text}, parsed, state)
+		handleClaudeAssistant(&claudeMessage{Content: []claudeContentBlock{{Type: "thinking", Thinking: text}}}, parsed, state)
+	}
+	if output.String() != "Reviewing\n\nTesting" {
+		t.Fatal(output.String())
+	}
 }

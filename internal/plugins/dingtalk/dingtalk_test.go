@@ -18,7 +18,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/wsclient"
+	"github.com/coder/websocket"
 )
 
 type mockDingTalkServer struct {
@@ -78,7 +78,7 @@ func (m *mockDingTalkServer) serveMockStream(w http.ResponseWriter, r *http.Requ
 	}
 	defer func() { _ = conn.Close() }()
 
-	h := sha1.Sum([]byte(strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) + wsclient.WSGUID))
+	h := sha1.Sum([]byte(strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	accept := base64.StdEncoding.EncodeToString(h[:])
 	_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n")
 	_ = rw.Flush()
@@ -91,7 +91,7 @@ func (m *mockDingTalkServer) serveMockStream(w http.ResponseWriter, r *http.Requ
 			if rErr != nil {
 				return
 			}
-			if op != wsclient.OpcodeText {
+			if op != byte(websocket.MessageText) {
 				continue
 			}
 			var ack map[string]any
@@ -110,7 +110,7 @@ func (m *mockDingTalkServer) serveMockStream(w http.ResponseWriter, r *http.Requ
 		case <-done:
 			return
 		case msg := <-m.wsPush:
-			if wErr := writeDingServerWSFrame(conn, wsclient.OpcodeText, []byte(msg)); wErr != nil {
+			if wErr := writeDingServerWSFrame(conn, byte(websocket.MessageText), []byte(msg)); wErr != nil {
 				return
 			}
 		}
@@ -222,8 +222,9 @@ func TestDingTalkRuntimeStreamInboundCardAndTools(t *testing.T) {
 	boundCh := make(chan string, 4)
 
 	rt := NewRuntime(RuntimeConfig{
+		Client:      &Client{HTTPClient: srv.srv.Client()},
 		BridgeIndex: idx,
-		Client:      NewClient(srv.srv.URL),
+
 		OnInboundEvent: func(_ context.Context, ev plugins.IMInboundEvent) error {
 			inboundCh <- ev
 			return nil

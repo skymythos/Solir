@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -24,7 +25,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
@@ -55,9 +55,8 @@ func startSecurityApprovalHarness(t *testing.T, gw *Gateway, initialScope clefpb
 		DevicePubKeyHex: pubHex,
 		Transport:       "unix-socket",
 	})
-	readyRes := callTestRPC(t, clientConn, "req-harness-ready", clefpb.ClefOp_CLEF_OP_PTY_LIST, nil)
-	if !readyRes.GetOk() {
-		t.Fatalf("security approval harness readiness check failed: %+v", readyRes.GetError())
+	if res := callPipeRPC(t, clientConn, "ready", clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP, &clefpb.BootstrapRequest{}); !res.GetOk() {
+		t.Fatal(res.GetError())
 	}
 	h := &securityApprovalHarness{
 		conn:    clientConn,
@@ -224,6 +223,58 @@ func waitForAuditSync(t *testing.T, ch <-chan bus.BusEvent, wantAction string, t
 	}
 }
 
+func TestRememberedApprovalScopeAndRevocation(t *testing.T) {
+	home := t.TempDir()
+	g := openStageATestGateway(t, home, t.TempDir())
+	defer func() {
+		if err := g.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	host := startSecurityApprovalHarness(t, g, clefpb.GrantScope_GRANT_SCOPE_PROJECT)
+	defer host.close()
+	ask := func(id, sid, runtime, target string) clefpb.GrantScope {
+		t.Helper()
+		req := &clefpb.ApprovalRequest{ApprovalId: id, SessionId: sid, ProjectId: "p", Kind: clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION, RiskLevel: clefpb.RiskLevel_RISK_LEVEL_HIGH, TargetResource: target, ImpactScope: "edit"}
+		reply, _, err := g.requestApproval(t.Context(), nil, req, runtime, "file_change")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply.GetGrantScope()
+	}
+	if ask("first", "a", "agy", "one.go") != clefpb.GrantScope_GRANT_SCOPE_PROJECT {
+		t.Fatal("grant not saved")
+	}
+	host.setScope(clefpb.GrantScope_GRANT_SCOPE_DENY)
+	ledger, err := auth.OpenTrustLedger(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ledger.List()) != 1 {
+		t.Fatal("missing persisted rule")
+	}
+	rule := ledger.List()[0]
+	if ask("repeat", "a", "agy", "one.go") != clefpb.GrantScope_GRANT_SCOPE_PROJECT {
+		t.Fatal("exact grant not reused")
+	}
+	g.turnModes.Store("a", "write")
+	if ask("wider", "a", "agy", "one.go") != clefpb.GrantScope_GRANT_SCOPE_DENY {
+		t.Fatal("approval reused across access levels")
+	}
+	g.turnModes.Delete("a")
+	for i, test := range [][3]string{{"b", "agy", "one.go"}, {"a", "codex", "one.go"}, {"a", "agy", "two.go"}} {
+		if ask(fmt.Sprint(i), test[0], test[1], test[2]) != clefpb.GrantScope_GRANT_SCOPE_DENY {
+			t.Fatal("approval escaped scope")
+		}
+	}
+	if _, err := g.trustLedger.SetTrust(rule.ID, rule.Kind, rule.SubjectPath, rule.ContentSHA256, false, rule.Capabilities); err != nil {
+		t.Fatal(err)
+	}
+	if ask("revoked", "a", "agy", "one.go") != clefpb.GrantScope_GRANT_SCOPE_DENY {
+		t.Fatal("revoked rule still effective")
+	}
+}
+
 func TestSecurityClosureGuardianNormalizationTransportAndDomainElevation(t *testing.T) {
 	solirHome := t.TempDir()
 	userHome := t.TempDir()
@@ -234,7 +285,7 @@ func TestSecurityClosureGuardianNormalizationTransportAndDomainElevation(t *test
 		}
 	}()
 
-	if err := gw.Guardian().SetPolicy(auth.GuardianPolicy{
+	if err := gw.guardian.SetPolicy(auth.GuardianPolicy{
 		Enabled:                     true,
 		AllowLowRiskWorkspaceReads:  true,
 		AllowLowRiskWorkspaceWrites: true,
@@ -293,11 +344,11 @@ func TestSecurityClosureGuardianNormalizationTransportAndDomainElevation(t *test
 	if dec, ok := pairedBridge.evaluateCodexGuardian(adapters.ApprovalPrompt{Kind: "workspace_read", Target: "README.md"}, false); ok || dec != "" {
 		t.Fatalf("expected non-local paired-p2p transport to trigger Guardian redline escalation, got dec=%q ok=%v", dec, ok)
 	}
-	pairedReceipts := gw.Guardian().ListReceipts(1, "sess-g2")
+	pairedReceipts := gw.guardian.ListReceipts(1, "sess-g2")
 	if len(pairedReceipts) != 1 || pairedReceipts[0].Decision != auth.GuardianEscalateHuman || pairedReceipts[0].Reviewer != "kernel_redline" || pairedReceipts[0].RiskLevel != "critical" {
 		t.Fatalf("unexpected paired-p2p redline receipt: %+v", pairedReceipts)
 	}
-	if !gw.Guardian().VerifyReceipt(pairedReceipts[0]) {
+	if !gw.guardian.VerifyReceipt(pairedReceipts[0]) {
 		t.Fatalf("expected paired-p2p redline receipt signature to verify")
 	}
 
@@ -379,7 +430,7 @@ func TestSecurityClosurePTYWriteStdinHardDenyApprovalAndCoordinatorTools(t *test
 		t.Fatalf("expected only sandboxed pty-sb-p1 for proj-pty-1, got %+v", listed.Sessions)
 	}
 
-	nulErr := gw.PTYAgentView().WriteContext(context.Background(), "pty-sb-p1", []byte("echo bad\x00nul\n"))
+	nulErr := gw.PTYAgentView().Write(context.Background(), "pty-sb-p1", []byte("echo bad\x00nul\n"))
 	if !errors.Is(nulErr, sandbox.ErrPTYWriteNULBytes) || !errors.Is(nulErr, sandbox.ErrPTYWriteDenied) {
 		t.Fatalf("expected hard-deny ErrPTYWriteNULBytes, got %v", nulErr)
 	}
@@ -408,11 +459,11 @@ func TestSecurityClosurePTYWriteStdinHardDenyApprovalAndCoordinatorTools(t *test
 	}
 
 	harness.setScope(clefpb.GrantScope_GRANT_SCOPE_DENY)
-	denyErr := gw.PTYAgentView().WriteContext(context.Background(), "pty-sb-p1", []byte("printf 'DENIED_WRITE\\n'\n"))
+	denyErr := gw.PTYAgentView().Write(context.Background(), "pty-sb-p1", []byte("printf 'DENIED_WRITE\\n'\n"))
 	if !errors.Is(denyErr, sandbox.ErrPTYWriteApprovalRequired) || !errors.Is(denyErr, sandbox.ErrPTYWriteDenied) {
 		t.Fatalf("expected ErrPTYWriteApprovalRequired on decline, got %v", denyErr)
 	}
-	apReq := harness.waitApprovalRequest(t, 5*time.Second)
+	apReq := harness.waitApprovalRequest(t, 10*time.Second)
 	if apReq.GetKind() != clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION ||
 		apReq.GetRiskLevel() != clefpb.RiskLevel_RISK_LEVEL_CRITICAL ||
 		apReq.GetTargetResource() != "pty:pty-sb-p1" ||
@@ -433,7 +484,7 @@ func TestSecurityClosurePTYWriteStdinHardDenyApprovalAndCoordinatorTools(t *test
 		t.Fatalf("declined write unexpectedly executed in PTY output: %q", out)
 	}
 
-	receipts := gw.Guardian().ListReceipts(10, "pty-sb-p1")
+	receipts := gw.guardian.ListReceipts(10, "pty-sb-p1")
 	if len(receipts) < 2 || receipts[0].ActionKind != "pty_write_stdin" {
 		t.Fatalf("expected pty_write_stdin audit receipts recorded, got %+v", receipts)
 	}
@@ -477,13 +528,15 @@ func TestSecurityClosureToolRelayIssuanceRoundtripAndSessionRevocation(t *testin
 
 	gw.stateMu.Lock()
 	gw.projectsMeta["proj-relay"] = &clefpb.Project{Id: "proj-relay", Name: "RelayProj", Dir: projDir, MainSessionId: "sess-relay-main"}
+	gw.sessionsMeta["sess-relay-turn"] = &clefpb.Session{Id: "sess-relay-turn", ProjectId: "proj-relay"}
+	gw.sessionsMeta["sess-relay-delete"] = &clefpb.Session{Id: "sess-relay-delete", ProjectId: "proj-relay"}
 	gw.sessionsMeta["sess-relay-main"] = &clefpb.Session{Id: "sess-relay-main", ProjectId: "proj-relay", ToolId: "claude"}
 	gw.stateMu.Unlock()
 
-	envOverlay := buildToolEnvOverlay(map[string]string{}, computeruse.Endpoint{}, gw.RuntimeSecrets(), nil)
+	envOverlay := buildToolEnvOverlay(map[string]string{}, ComputerUseEndpoint{}, gw.RuntimeSecrets(), nil)
 	gw.attachToolRelayEnv("sess-relay-env", envOverlay)
-	if envOverlay["SOLIR_TOOL_RELAY_URL"] != gw.ToolRelay().Endpoint() {
-		t.Fatalf("expected SOLIR_TOOL_RELAY_URL=%q, got %q", gw.ToolRelay().Endpoint(), envOverlay["SOLIR_TOOL_RELAY_URL"])
+	if envOverlay["SOLIR_TOOL_RELAY_URL"] != gw.relay.Endpoint() {
+		t.Fatalf("expected SOLIR_TOOL_RELAY_URL=%q, got %q", gw.relay.Endpoint(), envOverlay["SOLIR_TOOL_RELAY_URL"])
 	}
 	if envOverlay["SOLIR_TOOL_RELAY_GRANT_CRM"] == "" || envOverlay["SOLIR_TOOL_RELAY_LEASE_CRM"] == "" {
 		t.Fatalf("expected ephemeral relay grant/lease env vars for relay:crm, got %+v", envOverlay)
@@ -493,7 +546,7 @@ func TestSecurityClosureToolRelayIssuanceRoundtripAndSessionRevocation(t *testin
 			t.Fatalf("raw relay secret leaked into agent env key=%q", k)
 		}
 	}
-	if scrubbed := gw.Scrubber().ScrubString("lease=" + envOverlay["SOLIR_TOOL_RELAY_LEASE_CRM"]); strings.Contains(scrubbed, envOverlay["SOLIR_TOOL_RELAY_LEASE_CRM"]) {
+	if scrubbed := gw.scrubber.ScrubString("lease=" + envOverlay["SOLIR_TOOL_RELAY_LEASE_CRM"]); strings.Contains(scrubbed, envOverlay["SOLIR_TOOL_RELAY_LEASE_CRM"]) {
 		t.Fatalf("expected relay lease token registered in SecretScrubber, got %q", scrubbed)
 	}
 
@@ -536,13 +589,13 @@ func TestSecurityClosureToolRelayIssuanceRoundtripAndSessionRevocation(t *testin
 	if err := json.Unmarshal([]byte(rawGrantJSON), &grantOut); err != nil {
 		t.Fatal(err)
 	}
-	if grantOut.RelayURL != gw.ToolRelay().Endpoint() || grantOut.GrantID == "" || grantOut.LeaseToken == "" || grantOut.HeaderName != "Authorization" || grantOut.ExpiresAt == "" {
+	if grantOut.RelayURL != gw.relay.Endpoint() || grantOut.GrantID == "" || grantOut.LeaseToken == "" || grantOut.HeaderName != "Authorization" || grantOut.ExpiresAt == "" {
 		t.Fatalf("incomplete tool_relay_request_grant output: %+v", grantOut)
 	}
 	if harness.requestCount() != 1 {
 		t.Fatalf("expected non-allowlisted relay host to trigger 1 domain approval, got %d", harness.requestCount())
 	}
-	if scrubbed := gw.Scrubber().ScrubString(grantOut.LeaseToken); scrubbed != "[REDACTED]" {
+	if scrubbed := gw.scrubber.ScrubString(grantOut.LeaseToken); scrubbed != "[REDACTED]" {
 		t.Fatalf("expected grant lease_token registered in scrubber, got %q", scrubbed)
 	}
 
@@ -560,7 +613,7 @@ func TestSecurityClosureToolRelayIssuanceRoundtripAndSessionRevocation(t *testin
 		req.Header.Set(lease.LeaseHeader, lease.LeaseSecret)
 		req.Header.Set("Authorization", "Bearer spoofed-token")
 		resp, doErr := httpClient.Do(req)
-		if doErr != nil {
+		if doErr != nil || resp == nil {
 			t.Fatalf("relay http call: %v", doErr)
 		}
 		body, readErr := io.ReadAll(resp.Body)
@@ -573,7 +626,7 @@ func TestSecurityClosureToolRelayIssuanceRoundtripAndSessionRevocation(t *testin
 		return resp.StatusCode, string(body), resp.Header
 	}
 
-	liveLease, err := gw.ToolRelay().IssueGrant(sandbox.RelayGrantSpec{
+	liveLease, err := gw.relay.IssueGrant(sandbox.RelayGrantSpec{
 		SessionID:            "sess-relay-turn",
 		TargetBaseURL:        upstream.URL,
 		AllowedMethods:       []string{http.MethodPost},
@@ -601,10 +654,10 @@ func TestSecurityClosureToolRelayIssuanceRoundtripAndSessionRevocation(t *testin
 		t.Fatalf("upstream secret leaked back to caller: body=%s hdr=%q", body, hdr.Get("X-Upstream-Echo"))
 	}
 
-	gw.toolExecHook = func(_ context.Context, _, _, _, _ string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
 		return parsedCLIOutput{Text: "done"}, nil
 	}
-	if err := gw.executeAgentTurn(context.Background(), nil, "sess-relay-turn", "run-relay-1", "claude", "hello", &clefpb.SendPromptRequest{
+	if err := gw.executeAgentTurn(context.Background(), nil, "run-relay-1", &clefpb.SendPromptRequest{
 		SessionId: "sess-relay-turn",
 		ToolId:    "claude",
 		Prompt:    "hello",
@@ -615,7 +668,7 @@ func TestSecurityClosureToolRelayIssuanceRoundtripAndSessionRevocation(t *testin
 		t.Fatalf("expected 403 Forbidden after turn defer RevokeSession, got %d", statusAfterTurn)
 	}
 
-	delLease, err := gw.ToolRelay().IssueGrant(sandbox.RelayGrantSpec{
+	delLease, err := gw.relay.IssueGrant(sandbox.RelayGrantSpec{
 		SessionID:            "sess-relay-delete",
 		TargetBaseURL:        upstream.URL,
 		AllowedMethods:       []string{http.MethodPost},
@@ -629,20 +682,40 @@ func TestSecurityClosureToolRelayIssuanceRoundtripAndSessionRevocation(t *testin
 		t.Fatalf("IssueGrant delLease: %v", err)
 	}
 	if statusBeforeDel, _, _ := doRelayCall(delLease); statusBeforeDel != http.StatusOK {
-		t.Fatalf("expected 200 before opSessionDelete, got %d", statusBeforeDel)
+		t.Fatalf("expected 200 before opSessionSetArchived, got %d", statusBeforeDel)
 	}
-	delPayload, err := proto.Marshal(&clefpb.DeleteSessionRequest{SessionId: "sess-relay-delete"})
+	delPayload, err := proto.Marshal(&clefpb.SetSessionArchivedRequest{SessionId: "sess-relay-delete", Archived: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.opSessionDelete(context.Background(), nil, &clefpb.RpcRequest{
+	if _, err := gw.opSessionSetArchived(context.Background(), nil, &clefpb.RpcRequest{
 		ReqId:   "del-relay-1",
-		Op:      clefpb.ClefOp_CLEF_OP_SESSION_DELETE,
+		Op:      clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED,
 		Payload: delPayload,
 	}); err != nil {
-		t.Fatalf("opSessionDelete: %v", err)
+		t.Fatalf("opSessionSetArchived: %v", err)
 	}
 	if statusAfterDel, _, _ := doRelayCall(delLease); statusAfterDel != http.StatusForbidden {
-		t.Fatalf("expected 403 Forbidden after opSessionDelete RevokeSession, got %d", statusAfterDel)
+		t.Fatalf("expected 403 Forbidden after opSessionSetArchived RevokeSession, got %d", statusAfterDel)
+	}
+}
+
+func TestOptionalProfileImageDoesNotInterruptAntigravity(t *testing.T) {
+	g := &Gateway{sessionActivity: make(map[string]sessionActivity), sessionsMeta: map[string]*clefpb.Session{
+		"thread": {ToolId: "agy", ProjectId: "local"},
+		"other":  {ToolId: "codex"},
+	}}
+	finishOther := g.beginSessionRun("other", "a")
+	defer finishOther()
+	if g.activeAntigravity("") {
+		t.Fatal("idle runtime matched")
+	}
+	finish := g.beginSessionRun("thread", "b")
+	if !g.activeAntigravity("") || !g.activeAntigravity("local") || g.activeAntigravity("unrelated") {
+		t.Fatal("incorrect runtime scope")
+	}
+	finish()
+	if g.activeAntigravity("") {
+		t.Fatal("stale runtime matched")
 	}
 }

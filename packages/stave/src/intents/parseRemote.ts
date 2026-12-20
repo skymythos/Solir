@@ -72,21 +72,10 @@ function parseSshHostId(
   return { ok: true, intent: { kind, hostId } };
 }
 
-function parseWindowDetachTab(intent: IntentByKind<"window.detachTab">): ParsedIntentResult {
+function parseTabDetached(intent: IntentByKind<"window.setTabDetached">): ParsedIntentResult {
   const tabId = parseNonEmptyTrimmed(intent.tabId);
-  const tabKind = parseNonEmptyTrimmed(intent.tabKind);
-  const title = parseNonEmptyTrimmed(intent.title);
-  if (!tabId || !tabKind || !title) return { ok: false };
-  return { ok: true, intent: { kind: "window.detachTab", tabId, tabKind, title } };
-}
-
-function parseWindowTabId(
-  kind: "window.restoreTab" | "window.markDetachedClosed",
-  rawTabId: string
-): ParsedIntentResult {
-  const tabId = parseNonEmptyTrimmed(rawTabId);
   if (!tabId) return { ok: false };
-  return { ok: true, intent: { kind, tabId } };
+  return { ok: true, intent: { kind: intent.kind, tabId, detached: intent.detached } };
 }
 
 function parseAnnotationAdd(intent: IntentByKind<"annotation.add">): ParsedIntentResult {
@@ -123,8 +112,7 @@ function parseAppshotRecordCapture(
   intent: IntentByKind<"appshot.recordCapture">
 ): ParsedIntentResult {
   const windowTitle = parseNonEmptyTrimmed(intent.windowTitle);
-  const appName = parseNonEmptyTrimmed(intent.appName);
-  if (!windowTitle || !appName || !APPSHOT_MODE_SET.has(intent.mode)) {
+  if (!windowTitle || !APPSHOT_MODE_SET.has(intent.mode)) {
     return { ok: false };
   }
   return {
@@ -132,7 +120,6 @@ function parseAppshotRecordCapture(
     intent: {
       kind: "appshot.recordCapture",
       windowTitle,
-      appName,
       mode: intent.mode,
       screenshotDataUrl: parseOptionalNonEmptyTrimmed(intent.screenshotDataUrl),
       axTreeText: parseOptionalNonEmptyTrimmed(intent.axTreeText),
@@ -178,11 +165,7 @@ export const REMOTE_INTENT_PARSERS = {
     parseSshHostId("ssh.connect", intent.hostId),
   "ssh.disconnect": (intent: IntentByKind<"ssh.disconnect">) =>
     parseSshHostId("ssh.disconnect", intent.hostId),
-  "window.detachTab": parseWindowDetachTab,
-  "window.restoreTab": (intent: IntentByKind<"window.restoreTab">) =>
-    parseWindowTabId("window.restoreTab", intent.tabId),
-  "window.markDetachedClosed": (intent: IntentByKind<"window.markDetachedClosed">) =>
-    parseWindowTabId("window.markDetachedClosed", intent.tabId),
+  "window.setTabDetached": parseTabDetached,
   "annotation.add": parseAnnotationAdd,
   "annotation.remove": parseAnnotationRemove,
   "appshot.setMode": parseAppshotSetMode,

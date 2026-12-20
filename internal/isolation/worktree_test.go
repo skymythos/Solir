@@ -212,3 +212,27 @@ func TestWorktreeManagerRejectsTraversalProtectedPathsAndSymlinkEscape(t *testin
 		t.Fatalf("unexpected WorktreesRoot: %s", mgr.WorktreesRoot())
 	}
 }
+
+func TestForceDeletePreservesUnregisteredDirectory(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	initTestGitRepo(t, repo)
+	mgr, err := NewWorktreeManager(filepath.Join(root, "sandbox"), filepath.Join(root, "home"), testRunGit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(mgr.WorktreesRoot(), "proj-1", "manual")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(path, "keep.txt")
+	if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := mgr.Delete(t.Context(), WorktreeDeleteSpec{ProjectID: "proj-1", RepoDir: repo, Force: true, Path: path}); err == nil {
+		t.Fatal("deleting a directory unknown to git must fail")
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatal(err)
+	}
+}

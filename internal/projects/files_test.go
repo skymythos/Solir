@@ -9,10 +9,9 @@ import (
 	"testing"
 )
 
-func TestWorkspaceFourScopesSecurityAndRevision(t *testing.T) {
+func TestWorkspaceScopesSecurityAndRevision(t *testing.T) {
 	tmp := t.TempDir()
-	skybotHome := filepath.Join(tmp, "skybot-home")
-	userHome := filepath.Join(tmp, "user-home")
+	solirHome := filepath.Join(tmp, "solir-home")
 	repoDir := filepath.Join(tmp, "repo")
 	outsideFile := filepath.Join(tmp, "secret.txt")
 
@@ -42,19 +41,25 @@ func TestWorkspaceFourScopesSecurityAndRevision(t *testing.T) {
 		}
 	}
 	runGitCmd("init", "-b", "main")
-	runGitCmd("config", "user.email", "test@skybot.local")
-	runGitCmd("config", "user.name", "SkyBot Test")
+	runGitCmd("config", "user.email", "test@solir.local")
+	runGitCmd("config", "user.name", "Solir Test")
 	runGitCmd("add", "src/main.go")
 	runGitCmd("commit", "-m", "init")
 
-	mgr := NewManager(skybotHome, userHome, nil)
-	mgr.SetProjectDirProvider(func(id string) string {
-		if id == "proj-1" {
-			return repoDir
+	mgr := NewManager(solirHome, func(id, sessionID string) (string, error) {
+		if id == "proj-1" && sessionID == "" {
+			return repoDir, nil
 		}
-		return ""
+		return "", errors.New("workspace unavailable")
 	})
-	defer func() { _ = mgr.Close() }()
+	for _, id := range []string{"unknown", "quick-chat"} {
+		if _, _, _, err := mgr.ListWorkspaceFiles(id, "project", ""); err == nil {
+			t.Fatalf("unconfigured project %q resolved", id)
+		}
+	}
+	if _, _, _, err := mgr.ListWorkspaceFiles("proj-1", "project", "missing"); err == nil {
+		t.Fatal("missing worktree resolved to project root")
+	}
 
 	// 1. Project scope listing skips node_modules and symlinks, includes src/main.go.
 	entries, truncated, rootPath, err := mgr.ListWorkspaceFiles("proj-1", "project", "")
@@ -140,17 +145,14 @@ func TestWorkspaceFourScopesSecurityAndRevision(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repoDir, "src", "main.go"), []byte("package main\nfunc main() { println(\"hi\") }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diffRes, err := mgr.ProjectDiff(context.Background(), "proj-1", "")
-	if err != nil {
-		t.Fatalf("ProjectDiff failed: %v", err)
-	}
+	_, files := CollectWorktreeDiff(context.Background(), repoDir, "")
 	var sawDiffMain bool
-	for _, f := range diffRes.Files {
+	for _, f := range files {
 		if f.Path == "src/main.go" && f.Added == 1 && f.Deleted == 1 {
 			sawDiffMain = true
 		}
 	}
-	if diffRes.Branch != "main" || diffRes.Head == "" || !sawDiffMain {
-		t.Fatalf("unexpected ProjectDiff result: %+v", diffRes)
+	if !sawDiffMain {
+		t.Fatalf("unexpected diff: %+v", files)
 	}
 }

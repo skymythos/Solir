@@ -1,0 +1,3 @@
+quality_gate: required
+scripts:
+  verify: "node scripts/check-ts-no-escape.mjs && node --test scripts/markdown-table.test.mjs scripts/search.test.mjs"

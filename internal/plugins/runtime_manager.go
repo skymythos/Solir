@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 )
 
 type RuntimeManagerConfig struct {
@@ -242,20 +242,20 @@ func (m *RuntimeManager) LookupTool(toolName string) (PluginToolSpec, bool) {
 	return spec, ok
 }
 
-func (m *RuntimeManager) InvokeTool(ctx context.Context, call PluginToolCall) (piruntime.ToolResult, string, error) {
+func (m *RuntimeManager) InvokeTool(ctx context.Context, call PluginToolCall) (mcp.ToolResult, string, error) {
 	if m == nil {
-		return piruntime.ToolResult{}, "", errors.New("plugin runtime manager is not initialized")
+		return mcp.ToolResult{}, "", errors.New("plugin runtime manager is not initialized")
 	}
 	spec, ok := m.LookupTool(call.ToolName)
 	if !ok {
-		return piruntime.ToolResult{}, "", fmt.Errorf("unknown or disabled plugin tool %q", call.ToolName)
+		return mcp.ToolResult{}, "", fmt.Errorf("unknown or disabled plugin tool %q", call.ToolName)
 	}
 	m.mu.RLock()
 	rt := m.runtimes[spec.PluginID]
 	running := m.running[spec.PluginID]
 	m.mu.RUnlock()
 	if rt == nil || !running {
-		return piruntime.ToolResult{}, "", fmt.Errorf("plugin %q runtime is not active", spec.PluginID)
+		return mcp.ToolResult{}, "", fmt.Errorf("plugin %q runtime is not active", spec.PluginID)
 	}
 	res, err := rt.InvokeTool(ctx, call)
 	return res, spec.RiskTier, err
@@ -480,14 +480,6 @@ func (m *RuntimeManager) DeliverIMReply(ctx context.Context, pluginID string, ta
 		return "", err
 	}
 	return imRT.DeliverReply(ctx, target, text)
-}
-
-func (m *RuntimeManager) DeliverIMApprovalNotice(ctx context.Context, pluginID string, target IMDeliveryTarget, notice IMApprovalNotice) (string, error) {
-	imRT, err := m.activeIMRuntime(pluginID)
-	if err != nil {
-		return "", err
-	}
-	return imRT.DeliverApprovalNotice(ctx, target, notice)
 }
 
 func (m *RuntimeManager) PluginAllowsNonRedlineApproval(pluginID string) bool {

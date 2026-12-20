@@ -1,0 +1,125 @@
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Frame {
+    fn parse(raw: &str) -> Option<Self> {
+        let parts: Vec<f64> = raw
+            .split(',')
+            .map(|v| v.trim().parse())
+            .collect::<std::result::Result<_, _>>()
+            .ok()?;
+        let [x, y, width, height]: [f64; 4] = parts.try_into().ok()?;
+        Some(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
+    fn fits(self, area: Self) -> Option<Self> {
+        if ![self.x, self.y, self.width, self.height]
+            .iter()
+            .all(|v| v.is_finite())
+            || self.width < 520.0
+            || self.height < 560.0
+        {
+            return None;
+        }
+        if !(area.x..area.x + area.width).contains(&self.x)
+            || !(area.y..area.y + area.height).contains(&self.y)
+        {
+            return None;
+        }
+        let width = self.width.min(area.width);
+        let height = self.height.min(area.height);
+        Some(Self {
+            x: self.x.min(area.x + area.width - width),
+            y: self.y.min(area.y + area.height - height),
+            width,
+            height,
+        })
+    }
+}
+
+fn path() -> std::path::PathBuf {
+    crate::sidecar::resolve_solir_home().join("meta/window-bounds.json")
+}
+
+pub fn initial(app: &tauri::App) -> Option<Frame> {
+    let desired = std::env::var("SOLIR_WINDOW_BOUNDS")
+        .ok()
+        .and_then(|v| Frame::parse(&v))
+        .or_else(|| serde_json::from_slice(&std::fs::read(path()).ok()?).ok())?;
+    app.available_monitors()
+        .ok()?
+        .into_iter()
+        .find_map(|monitor| {
+            let scale = monitor.scale_factor();
+            let area = monitor.work_area();
+            let origin = area.position.to_logical::<f64>(scale);
+            let size = area.size.to_logical::<f64>(scale);
+            desired.fits(Frame {
+                x: origin.x,
+                y: origin.y,
+                width: size.width,
+                height: size.height,
+            })
+        })
+}
+
+pub fn save(app: &AppHandle) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let Some(win) = app.get_window("main") else {
+        return Ok(());
+    };
+    if std::env::var_os("SOLIR_WINDOW_BOUNDS").is_some()
+        || win.is_minimized()?
+        || win.is_maximized()?
+        || win.is_fullscreen()?
+    {
+        return Ok(());
+    }
+    let scale = win.scale_factor()?;
+    let position = win.outer_position()?.to_logical::<f64>(scale);
+    let size = win.inner_size()?.to_logical::<f64>(scale);
+    let frame = Frame {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    };
+    let file = path();
+    let tmp = file.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec(&frame)?)?;
+    std::fs::rename(tmp, file)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_unreachable_bounds_and_fit_a_smaller_display() {
+        let area = Frame::parse("1512,30,1560,940").unwrap();
+        for raw in [
+            "0,0,1100,800",
+            "1500,123",
+            "NaN,40,1100,800",
+            "1600,40,-10,800",
+        ] {
+            assert_eq!(Frame::parse(raw).and_then(|f| f.fits(area)), None);
+        }
+        assert_eq!(
+            Frame::parse("1550,50,1800,1300").unwrap().fits(area),
+            Some(area)
+        );
+    }
+}

@@ -2,7 +2,7 @@
 import type { JsonObject } from "../types/json";
 import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
 import type { AccountUpdaterAppIntent } from "./accountUpdaterTypes";
-import type { AdeAppIntent } from "./adeTypes";
+import type { WorkspaceAppIntent } from "./workspaceTypes";
 import type { A2uiAppIntent } from "./a2uiTypes";
 import type { ConnectorAppIntent } from "./connectorTypes";
 import type { ExtensibilityAppIntent } from "./extensibilityTypes";
@@ -12,7 +12,7 @@ import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { RemoteAppIntent } from "./remoteTypes";
 import type { SessionRevertAppIntent } from "./sessionRevertTypes";
 import type { StorageHostAppIntent } from "./storageHostTypes";
-import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
+import type { WorkspaceCatalogAppIntent, ComposerAppIntent } from "./workspaceCatalogTypes";
 import type { WorkspaceOpsAppIntent } from "./workspaceOpsTypes";
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
 import type { LocalePreference } from "@solir/i18n";
@@ -25,8 +25,26 @@ import type {
 } from "@solir/protocol";
 
 export type AppIntent =
+  | ({ readonly kind: "project.inspect"; readonly dir: string } & JsonObject)
+  | ({
+      readonly kind: "composer.setMode";
+      readonly mode: "read" | "write" | "discuss" | "coordinate";
+    } & JsonObject)
+  | ({ readonly kind: "composer.setRole"; readonly agentProfileId: string } & JsonObject)
+  | ({ readonly kind: "composer.cancelSend"; readonly id: string } & JsonObject)
+  | ({
+      readonly kind: "composer.confirmSend";
+      readonly id: string;
+      readonly handoff: string;
+      readonly baseline: "head" | "current";
+      readonly untracked: readonly string[];
+    } & JsonObject)
   | ({ readonly kind: "session.bootstrap" } & JsonObject)
-  | ({ readonly kind: "session.select"; readonly sessionId: string } & JsonObject)
+  | ({
+      readonly kind: "session.select";
+      readonly sessionId: string;
+      readonly fromPinned?: boolean;
+    } & JsonObject)
   | ({
       readonly kind: "session.create";
       readonly title?: string;
@@ -44,24 +62,20 @@ export type AppIntent =
       readonly sessionIds?: readonly string[];
     } & JsonObject)
   | ({
+      readonly kind: "session.mergeVerified";
+      readonly sessionId: string;
+      readonly commit: string;
+    } & JsonObject)
+  | ({
       readonly kind: "session.setArchived";
       readonly sessionId: string;
       readonly archived: boolean;
     } & JsonObject)
   | ({ readonly kind: "session.stop"; readonly sessionId: string } & JsonObject)
   | ({
-      readonly kind: "session.fork";
-      readonly sessionId: string;
-      readonly newWorktree?: boolean;
-    } & JsonObject)
-  | ({
-      readonly kind: "session.merge";
-      readonly sessionId: string;
-      readonly commitMessage?: string;
-      readonly cleanupWorktree?: boolean;
-    } & JsonObject)
-  | ({
       readonly kind: "chat.send";
+      readonly verifyScriptSha256?: string;
+      readonly isolated?: boolean;
       readonly sessionId: string;
       readonly prompt: string;
       readonly cli: string;
@@ -90,23 +104,20 @@ export type AppIntent =
   | ({ readonly kind: "nav.setCli"; readonly cli: string } & JsonObject)
   | ({ readonly kind: "nav.setModel"; readonly model: string } & JsonObject)
   | ({ readonly kind: "nav.setEffort"; readonly effort: string } & JsonObject)
-  | ({ readonly kind: "composer.addAttachment"; readonly path: string } & JsonObject)
-  | ({ readonly kind: "composer.removeAttachment"; readonly path: string } & JsonObject)
+  | ComposerAppIntent
   | ({
-      readonly kind: "composer.uploadAttachment";
-      readonly filename: string;
-      readonly contentBase64: string;
+      readonly kind: "ui.setPanelWidth";
+      readonly side: "left" | "right";
+      readonly width: number;
     } & JsonObject)
-  | ({ readonly kind: "composer.toggleSkill"; readonly name: string } & JsonObject)
-  | ({ readonly kind: "composer.toggleMcp"; readonly name: string } & JsonObject)
   | ({ readonly kind: "ui.toggleSidebar" } & JsonObject)
   | ({ readonly kind: "ui.setMobileDrawer"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "ui.toggleWorkbench"; readonly tab?: WorkbenchTab } & JsonObject)
   | ({ readonly kind: "ui.setWorkbenchTab"; readonly tab: WorkbenchTab } & JsonObject)
-  | ({ readonly kind: "ui.toggleSideChat" } & JsonObject)
+  | ({ readonly kind: "ui.toggleSideChat"; readonly quote?: string } & JsonObject)
   | ({ readonly kind: "ui.setSpotlight"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "ui.setNewProjectDialog"; readonly open: boolean } & JsonObject)
-  | ({ readonly kind: "ui.setSettingsDialog"; readonly open: boolean } & JsonObject)
+  | ({ readonly kind: "ui.setReviewRailOpen"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "ui.setTheme"; readonly preference: ThemePreference } & JsonObject)
   | ({ readonly kind: "ui.setLocale"; readonly preference: LocalePreference } & JsonObject)
   | ({ readonly kind: "ui.setViewportClass"; readonly viewportClass: ViewportClass } & JsonObject)
@@ -193,7 +204,7 @@ export type AppIntent =
   | ({ readonly kind: "tools.upgrade"; readonly toolId: string } & JsonObject)
   | ({
       readonly kind: "settings.setPermissionMode";
-      readonly mode: PermissionModeName;
+      readonly mode: Exclude<PermissionModeName, "auto">;
     } & JsonObject)
   | ({
       readonly kind: "secrets.check";
@@ -237,7 +248,7 @@ export type AppIntent =
   | MaasAppIntent
   | PtyAppIntent
   | BrowserAppIntent
-  | AdeAppIntent
+  | WorkspaceAppIntent
   | A2uiAppIntent
   | WorkspaceCatalogAppIntent
   | ConnectorAppIntent
@@ -250,7 +261,3 @@ export type AppIntent =
   | WorkspaceOpsAppIntent;
 
 export type IntentByKind<K extends AppIntent["kind"]> = Extract<AppIntent, { kind: K }>;
-
-export type IntentRegistry = {
-  readonly [K in AppIntent["kind"]]: (intent: IntentByKind<K>) => Promise<void> | void;
-};

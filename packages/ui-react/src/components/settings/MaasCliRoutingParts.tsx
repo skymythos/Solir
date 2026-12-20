@@ -38,7 +38,7 @@ export function resolveInstallBaseText(
   t: TranslateFn
 ): string {
   let origin = "";
-  if (toolInfo) origin = resolveActiveOriginBadge(toolInfo);
+  if (toolInfo) origin = resolveActiveOriginBadge(toolInfo, t);
   if (installed) {
     if (origin) return origin;
     return t("maas.installed");
@@ -79,7 +79,7 @@ export function DefaultModelSelect(props: {
       }}
     >
       <SelectTrigger
-        aria-label={`${cliLabel} default model`}
+        aria-label={t("maas.defaultModelFor", { name: cliLabel })}
         className="h-7 w-full text-xs [&>span]:truncate"
       >
         <SelectValue />
@@ -159,7 +159,7 @@ export function ModeRoutingSelect(props: {
       }}
     >
       <SelectTrigger
-        aria-label={`${meta.label} routing mode`}
+        aria-label={t("maas.routeModeFor", { name: meta.label })}
         className="h-7 w-[124px] shrink-0 text-xs [&>span]:truncate"
       >
         <SelectValue />

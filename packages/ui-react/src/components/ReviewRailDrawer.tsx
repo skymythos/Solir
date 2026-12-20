@@ -1,81 +1,11 @@
-import type { ComponentType } from "react";
-import {
-  Bot,
-  Cpu,
-  FileDiff,
-  Home,
-  Package,
-  Settings,
-  ShieldAlert,
-  Sparkles,
-  Workflow,
-  X,
-} from "lucide-react";
-import type { PinnedDestinationId } from "@solir/stave";
-import { useI18n, type MessageKey } from "../i18n";
-import { cn } from "../lib/utils";
+import { ShieldAlert, X } from "lucide-react";
+import { useI18n } from "../i18n";
+import { SidebarNavigation } from "./SidebarNavigation";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { ReviewAnnotationsQueue } from "./ReviewAnnotationsQueue";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { ScrollArea } from "./ui/primitives";
-
-const RAIL_ICONS: Readonly<
-  Record<
-    PinnedDestinationId,
-    { readonly icon: ComponentType<{ className?: string }>; readonly labelKey: MessageKey }
-  >
-> = {
-  home: { icon: Home, labelKey: "ade.destHome" },
-  review: { icon: FileDiff, labelKey: "ade.destReview" },
-  automation: { icon: Workflow, labelKey: "nav.automation" },
-  agents: { icon: Bot, labelKey: "ade.destAgents" },
-  market: { icon: Package, labelKey: "nav.marketplace" },
-  skills: { icon: Sparkles, labelKey: "ade.destSkills" },
-  mcp: { icon: Cpu, labelKey: "ade.destMcp" },
-  settings: { icon: Settings, labelKey: "ade.destSettings" },
-};
-
-function railBtnClass(isActive: boolean): string {
-  if (isActive) {
-    return "bg-accent text-foreground shadow-xs";
-  }
-  return "text-muted-foreground hover:bg-secondary/80 hover:text-foreground";
-}
-
-function ReviewIconRail() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const pinnedDestinations = useSlice((s) => s.pinnedDestinations);
-  const activeDestination = useSlice((s) => s.activeDestination);
-
-  return (
-    <div
-      data-testid="solir-review-icon-rail"
-      className="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r border-border/80 bg-secondary/40 py-2.5"
-    >
-      {pinnedDestinations.map((dest) => {
-        const meta = RAIL_ICONS[dest];
-        const Icon = meta.icon;
-        return (
-          <button
-            key={dest}
-            type="button"
-            aria-label={t(meta.labelKey)}
-            title={t(meta.labelKey)}
-            onClick={() => void dispatch({ kind: "ade.selectDestination", destination: dest })}
-            className={cn(
-              "inline-flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors",
-              railBtnClass(activeDestination === dest)
-            )}
-          >
-            <Icon className="size-3.5" />
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 function ReviewDiffFilesList() {
   const dispatch = useDispatch();
@@ -97,7 +27,6 @@ function ReviewDiffFilesList() {
       },
       activate: true,
     });
-    void dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
   };
 
   return (
@@ -198,7 +127,7 @@ export function ReviewRailDrawer({ inMobileSheet = false }: { inMobileSheet?: bo
         />
       )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <ReviewIconRail />
+        <SidebarNavigation rail />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <div className="flex items-center justify-between border-b border-border/80 px-3 py-2.5">
             <span className="text-xs font-semibold text-foreground">{t("review.title")}</span>
@@ -206,7 +135,7 @@ export function ReviewRailDrawer({ inMobileSheet = false }: { inMobileSheet?: bo
               variant="ghost"
               size="icon-sm"
               aria-label={t("review.closeAria")}
-              onClick={() => void dispatch({ kind: "ade.setReviewRailOpen", open: false })}
+              onClick={() => void dispatch({ kind: "ui.setReviewRailOpen", open: false })}
             >
               <X className="size-3.5" />
             </Button>

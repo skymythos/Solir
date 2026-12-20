@@ -118,6 +118,7 @@ function makeConnectorTestNative() {
             toolId: "remote",
             executionEnv: req.executionEnv,
             clusterId: req.clusterId,
+            sshHostId: req.sshHostId,
           })
         )
       );
@@ -377,6 +378,30 @@ describe("Connector intents, pinning selectors, and remote routing", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(graph.getState().connector.profiles[0]?.state).toBe("offline");
     expect(graph.getState().connector.profiles[0]?.label).toBe("Staging Updated");
+    graph.dispose();
+  });
+
+  it("sends a draft to the selected SSH host and pins the new thread to it", async () => {
+    const { native, createReqs, sendReqs } = makeConnectorTestNative();
+    const graph = createObjectGraph({ native, capabilities: makeCaps() });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({
+      kind: "connector.setTargetEnv",
+      env: "ssh",
+      sshHostId: "host-a",
+    });
+    await graph.dispatcher.dispatch({
+      kind: "chat.send",
+      sessionId: "sess-draft",
+      prompt: "Inspect the working directory",
+      cli: "claude",
+      idempotencyKey: "k-ssh-1",
+    });
+    expect(createReqs).toHaveLength(1);
+    expect(createReqs[0]?.executionEnv).toBe(PbExecutionEnvironment.SSH);
+    expect(createReqs[0]?.sshHostId).toBe("host-a");
+    expect(sendReqs[0]?.sessionId).toBe("rchat-draft-1");
+    expect(isSessionLocationPinned(graph.getState())).toBe(true);
     graph.dispose();
   });
 

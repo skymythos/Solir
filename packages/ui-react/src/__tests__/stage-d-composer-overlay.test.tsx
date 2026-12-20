@@ -32,28 +32,9 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   };
 }
 
-interface MockGlobalSolirDesktop {
-  solirDesktopBridge?: {
-    desktopDelight?: {
-      captureAppshot?: (mode: string) => Promise<{
-        ok: boolean;
-        mode: "both" | "screenshot" | "ax_tree";
-        windowTitle: string;
-        appName?: string;
-        screenshotDataUrl: string | null;
-        axTreeSummary: string | null;
-      }>;
-      submitOverlayPrompt?: (prompt: string) => Promise<void>;
-    };
-  };
-}
+afterEach(cleanup);
 
-afterEach(() => {
-  cleanup();
-  delete (globalThis as MockGlobalSolirDesktop).solirDesktopBridge;
-});
-
-function makeStageDGraph() {
+function makeStageDGraph(desktop: NativeModules["desktop"] = {}) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   let seq = 0n;
 
@@ -115,7 +96,7 @@ function makeStageDGraph() {
         };
       },
     },
-    desktop: {},
+    desktop,
   };
 
   const capabilities: Capabilities = {
@@ -151,8 +132,28 @@ function makeStageDGraph() {
 }
 
 describe("Stage D composer popovers and Alt+Space mini overlay", () => {
-  it("toggles Appshot modes, captures locally, and attaches to composer draft", async () => {
+  it("hides app capture without native support", () => {
     const { graph } = makeStageDGraph();
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ComposerDock />
+      </StaveProvider>
+    );
+    expect(view.queryByLabelText("Capture Window")).toBeNull();
+    expect(graph.getState().latestAppshot).toBeNull();
+  });
+  it("toggles Appshot modes, captures locally, and attaches to composer draft", async () => {
+    const { graph } = makeStageDGraph({
+      captureAppshot: async (mode) => ({
+        ok: true,
+        mode,
+        windowTitle: "Solir",
+        screenshotDataUrl: null,
+        axTreeSummary: "AXWindow: Solir",
+        capturedAtUnixMs: 1,
+        localOnlyGuaranteed: true,
+      }),
+    });
     const view = render(
       <StaveProvider graph={graph}>
         <ComposerDock />
@@ -183,28 +184,25 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
 
     fireEvent.click(view.getByText("Add to Message"));
     await waitFor(() => {
-      expect(graph.getState().composerDraftSeed).toContain("[Appshot: Solir");
-      expect(graph.getState().composerDraftSeed).toContain("AXWindow: Solir");
+      expect(graph.getState().composerDraft).toContain("[Appshot: Solir");
+      expect(graph.getState().composerDraft).toContain("AXWindow: Solir");
     });
 
     const composerInput = view.getByRole("textbox") as HTMLTextAreaElement;
     expect(composerInput.value).toContain("AXWindow: Solir");
   });
 
-  it("uses Electron desktopDelight.captureAppshot bridge when available", async () => {
+  it("uses Tauri desktopDelight.captureAppshot bridge when available", async () => {
     const captureAppshot = vi.fn().mockResolvedValue({
       ok: true,
       mode: "both" as const,
       windowTitle: "Solir Design Spec",
-      appName: "Figma",
+      capturedAtUnixMs: 2,
+      localOnlyGuaranteed: true,
       screenshotDataUrl: "data:image/png;base64,iVBORw0KGgo=",
       axTreeSummary: "AXWindow: Solir Design Spec",
     });
-    (globalThis as MockGlobalSolirDesktop).solirDesktopBridge = {
-      desktopDelight: { captureAppshot },
-    };
-
-    const { graph } = makeStageDGraph();
+    const { graph } = makeStageDGraph({ captureAppshot });
     const view = render(
       <StaveProvider graph={graph}>
         <ComposerDock />
@@ -268,7 +266,7 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
     fireEvent.click(view.getByText("Insert Text"));
 
     await waitFor(() => {
-      expect(graph.getState().composerDraftSeed).toBe("open Solir Protobuf");
+      expect(graph.getState().composerDraft).toBe("open Solir Protobuf");
     });
 
     const composerInput = document.getElementById("solir-composer-input") as HTMLTextAreaElement;
@@ -345,20 +343,24 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => {
-      expect(graph.getState().composerDraftSeed).toBe("Review Stage D overlay wiring");
+      expect(graph.getState().composerDraft).toBe("Review Stage D overlay wiring");
       expect(graph.getState().activeTab).toBe("chat");
     });
 
     const submitOverlayPrompt = vi.fn().mockResolvedValue(undefined);
-    (globalThis as MockGlobalSolirDesktop).solirDesktopBridge = {
-      desktopDelight: { submitOverlayPrompt },
-    };
-
-    fireEvent.change(input, { target: { value: "Send via Electron bridge" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    view.unmount();
+    const host = makeStageDGraph({ submitOverlayPrompt });
+    const overlay = render(
+      <StaveProvider graph={host.graph}>
+        <MiniOverlayApp />
+      </StaveProvider>
+    );
+    const hostInput = overlay.getByPlaceholderText("Ask Solir anything…");
+    fireEvent.change(hostInput, { target: { value: "Send via Tauri bridge" } });
+    fireEvent.keyDown(hostInput, { key: "Enter" });
 
     await waitFor(() => {
-      expect(submitOverlayPrompt).toHaveBeenCalledWith("Send via Electron bridge");
+      expect(submitOverlayPrompt).toHaveBeenCalledWith("Send via Tauri bridge");
     });
   });
 });

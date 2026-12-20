@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { CopyButton } from "./CopyButton";
 import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
 import {
   Check,
   ChevronDown,
   ChevronRight,
-  Copy,
+  ClipboardList,
+  ClipboardCopy,
   Globe,
   Loader2,
   Plug,
@@ -57,27 +59,6 @@ function resolveOutputText(block: StreamBlock): string {
   if (fmt.raw) return fmt.raw;
   if (fmt.output && fmt.args) return `${fmt.args}\n\n${fmt.output}`;
   return fmt.output ?? fmt.args ?? block.content;
-}
-
-function HoverCopyChip({ text, label }: { readonly text: string; readonly label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={(e) => {
-        e.stopPropagation();
-        void navigator.clipboard?.writeText(text);
-        setCopied(true);
-      }}
-      onMouseLeave={() => setCopied(false)}
-      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover/tool:opacity-100 hover:bg-secondary hover:text-foreground"
-    >
-      {copied && <Check className="size-3 text-[var(--ok)]" />}
-      {!copied && <Copy className="size-3" />}
-    </button>
-  );
 }
 
 function resolveExitBadge(block: StreamBlock, isError: boolean, t: TranslateFn) {
@@ -146,8 +127,18 @@ interface TerminalHeaderActionsProps {
 function TerminalHeaderActions(p: TerminalHeaderActionsProps) {
   return (
     <div className="flex shrink-0 items-center gap-1 text-muted-foreground">
-      {p.commandText && <HoverCopyChip text={p.commandText} label={p.t("stream.copyCommand")} />}
-      {p.output && <HoverCopyChip text={p.output} label={p.t("stream.copyOutput")} />}
+      <div className="flex gap-0.5 transition-opacity group-hover/tool:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:opacity-0">
+        {p.commandText && (
+          <CopyButton
+            content={p.commandText}
+            icon={ClipboardCopy}
+            label={p.t("stream.copyCommand")}
+          />
+        )}
+        {p.output && (
+          <CopyButton content={p.output} icon={ClipboardList} label={p.t("stream.copyOutput")} />
+        )}
+      </div>
       {!p.expanded && p.durationText && (
         <span className="font-mono text-[10.5px] tabular-nums">{p.durationText}</span>
       )}

@@ -6,7 +6,7 @@
   "packageManager": "pnpm@9.15.9",
   "scripts": {
     "dev": "pnpm --filter @solir/canvas dev",
-    "build": "pnpm --filter @solir/canvas build && cp design/dist-demo/index.html design/macos-liquid-glass-demo.html && rm -rf design/dist-demo && pnpm --filter @solir/canvas build:embed",
+    "build": "pnpm --filter @solir/canvas build && pnpm --filter @solir/canvas build:embed",
     "typecheck": "pnpm -r typecheck",
     "fmt": "oxfmt --write -c .oxfmtrc.json packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src",
     "fmt:check": "oxfmt --check -c .oxfmtrc.json packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src",
@@ -19,11 +19,10 @@
     "check:swift": "node scripts/check-swift-guard.mjs --self-test && node scripts/check-swift-guard.mjs",
     "package:dmg": "bash scripts/package-solir-dmg.sh",
     "test:stave": "vitest run",
-    "check:stave": "pnpm codegen:check && pnpm depcruise && pnpm fmt:check && pnpm lint:stave && pnpm typecheck && pnpm test:stave && pnpm build && pnpm check:prod-glass && pnpm check:swift"
+    "check:stave": "pnpm codegen:check && node --test scripts/*.test.mjs && pnpm depcruise && pnpm fmt:check && pnpm lint:stave && pnpm typecheck && pnpm test:stave && pnpm build && pnpm check:prod-glass && pnpm check:swift"
   },
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "^2.17.0",
-    "@hey-api/openapi-ts": "^0.99.0",
     "@testing-library/react": "^16.2.0",
     "@types/node": "^22.13.4",
     "@types/react": "^19.0.10",

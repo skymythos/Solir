@@ -2,7 +2,7 @@
 name: verify-solir-formal
 description: >-
   Formal verification and anti-drift maintenance skill for Solir's TLA+ specifications
-  (ClefSync.tla, CoordinationWave.tla, SolirI18nOta.tla) and Lean 4 proofs (SolirI18nProofs.lean, ClefInvariants.lean). Use whenever
+  (ClefSync.tla, SolirI18nOta.tla) and Lean 4 proofs (SolirI18nProofs.lean). Use whenever
   modifying Clef RPC ordering, Ed25519 approval signing, 3-tier trust policy, sandbox
   protected paths, or cross-surface i18n OTA/clock synchronization so specs never drift
   into proving code that no longer exists.
@@ -19,8 +19,8 @@ files green against behavior that no longer exists.
 
 Activate this skill BEFORE finishing any change touching:
 * **Clef Control Plane, Trust & PTY**: `internal/clef/{gateway,trust_policy,middleware,handlers_maas,handlers_pty,handlers_workspace}.go`, `internal/auth/signing.go`, `internal/pty/`, `packages/stave/src/controllers/sync*.ts`, `proto/solir/clef/v1/{wire,approvals,ops,workspace}.proto`
-* **Sandbox & Computer-Use Boundary**: `internal/sandbox/{policy,driver_darwin,driver_linux,proxy}.go`, `internal/computeruse/`
-* **Cross-Surface i18n OTA & Orthogonal Clocks**: `packages/i18n/`, `apps/desktop/src-tauri/src/i18n_store.rs`, `apps/ios/Sources/SolirIOS/SolirIOSI18nStore.swift`, `scripts/generate-i18n.mjs`
+* **Sandbox & Computer-Use Boundary**: `internal/sandbox/{policy,driver_darwin,driver_linux,proxy}.go`, `internal/clef/computer_use.go`
+* **Cross-Surface i18n OTA & Orthogonal Clocks**: `packages/i18n/`, `apps/desktop/src-tauri/src/i18n_store.rs`, `scripts/generate-i18n.mjs`
 
 ## 2. Anti-Drift Audit (Before Running Checkers)
 
@@ -42,14 +42,12 @@ What this runs (fail-closed: exits non-zero if `tla2tools.jar` or `lean` is miss
 1. **TLC on `formal/clef/ClefSync.tla`** (`ClefSync.cfg`):
    * Invariants: `TypeOK`, `CausalMonotonicity`, `NoUnsignedApproval`, `ProtectedPathsBlocked`, `NoSecretOverClefRPC`, `NoPlaintextSecretOnDisk`, `TrustTierEnforcement`, `EpochFencedCausalSync`
    * Liveness property: `EventualSync`
-2. **TLC on `formal/clef/CoordinationWave.tla`** (`CoordinationWave.cfg`):
-   * Coordination wave invariants across parallel threads.
-3. **TLC on `formal/i18n/SolirI18nOta.tla`** (`SolirI18nOta.cfg`):
+2. **TLC on `formal/i18n/SolirI18nOta.tla`** (`SolirI18nOta.cfg`):
    * Invariants: `TypeOK`, `Inv_NoIndexShiftOrOOB`, `Inv_NoStaleKvResurrection`, `Inv_EpochAndSourceCoherence`, `Inv_SecuritySurfaceAlwaysDefined`, `Inv_LamportPrefBounds`
    * Liveness property: `Liveness_CrossSurfaceConvergence`
-4. **Lean 4 kernel check on `formal/i18n/SolirI18nProofs.lean`**:
+3. **Lean 4 kernel check on `formal/i18n/SolirI18nProofs.lean`**:
    * Machine-checked proofs of all 8 theorems (0 `sorry`, standard axioms only).
-5. **Lean 4 kernel check on `formal/clef/ClefInvariants.lean`**:
+4. **Lean 4 kernel check on `formal/clef/ClefInvariants.lean`**:
    * Machine-checked proofs of all 11+ Clef security, discovery, computer-use, PTY, and epoch-fenced causal sync theorems (0 `sorry`, `#print axioms` verified free of custom axioms).
 
 ## 4. Reporting Evidence

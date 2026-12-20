@@ -60,11 +60,6 @@ func ForLocale(raw string) Catalog {
 	return Catalog{locale: NormalizeLocale(raw)}
 }
 
-// Locale returns the canonical BCP-47 locale tag for this Catalog.
-func (c Catalog) Locale() string {
-	return c.locale
-}
-
 // T resolves a key from packages/i18n/locales/<locale>/im.json without re-normalizing the locale.
 func (c Catalog) T(key string, params map[string]string) string {
 	loadOnce.Do(loadCatalogs)
@@ -79,10 +74,4 @@ func (c Catalog) T(key string, params map[string]string) string {
 		tmpl = strings.ReplaceAll(tmpl, "{{"+k+"}}", v)
 	}
 	return tmpl
-}
-
-// T resolves a key from packages/i18n/locales/<locale>/im.json, falling back to
-// en-US and then to the raw key, and substitutes {{param}} placeholders.
-func T(locale string, key string, params map[string]string) string {
-	return ForLocale(locale).T(key, params)
 }

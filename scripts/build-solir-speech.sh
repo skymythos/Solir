@@ -25,7 +25,7 @@ TARGET_ARCH="$(normalize_arch "${SOLIR_ARCH:-$(uname -m)}")"
 SDK_PATH="$(xcrun --show-sdk-path)"
 
 mkdir -p "$OUT_DIR"
-swiftc -O -parse-as-library -target "${TARGET_ARCH}-apple-macos14.0" -sdk "$SDK_PATH" \
+swiftc -warnings-as-errors -O -parse-as-library -target "${TARGET_ARCH}-apple-macos26.0" -sdk "$SDK_PATH" \
   -framework Foundation \
   -framework Speech \
   -framework AVFoundation \

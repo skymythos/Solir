@@ -459,39 +459,6 @@ export function GlassReveal({ word, shown, keep = false, children }: { word: Rea
   )
 }
 
-/** The roots whose glass is being followed. */
-const followed = new WeakSet<Element>()
-/**
- * Glass that CSS moves (a button that grows pushes the ones beside it) is told nothing: for as
- * long as anything under `root` moves, every glass host in it is measured at the start of the
- * engine's frame, before the glass draws, and one that changed is told (`glass-measure`), so it
- * is drawn where it is on that same frame. A quarter of a second after the last of them came to
- * rest, the measuring stops. Call it when the move begins.
- */
-export function followGlass(root: Element) {
-  const engine = getGlassEngine()
-  if (!engine || followed.has(root)) return
-  followed.add(root)
-  const placed = new Map<Element, string>()
-  let still = 0
-  engine.drive((dt) => {
-    let moved = false
-    const hosts = root.querySelectorAll('[data-glass-host]')
-    for (const el of root.matches('[data-glass-host]') ? [root, ...hosts] : hosts) {
-      const box = el.getBoundingClientRect()
-      const at = `${box.left.toFixed(2)}|${box.top.toFixed(2)}|${box.width.toFixed(2)}|${box.height.toFixed(2)}`
-      if (at === placed.get(el)) continue
-      placed.set(el, at)
-      el.dispatchEvent(new Event('glass-measure'))
-      moved = true
-    }
-    still = moved ? 0 : still + dt
-    if (still < 0.25 && root.isConnected) return true
-    followed.delete(root)
-    return false
-  })
-}
-
 /** Injects GLASS_CSS once (React 19 hoists and dedupes `<style href precedence>`). */
 export function GlassStyles() {
   return (

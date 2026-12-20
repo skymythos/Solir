@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
 import { createObjectGraph, toBlockStructuralDescriptor } from "@solir/stave";
+import { classifyBlockRole } from "../lib/turnActivityClassify";
 import { buildConversationDisplayNodes } from "../lib/turnActivityModel";
 import { tokenizeMarkdownInline } from "../lib/markdownInline";
-import { tokenizeCodeLine } from "../lib/syntaxHighlight";
+import { tokenizeCode } from "../lib/syntaxHighlight";
 import { StaveProvider } from "../primitives/StaveContext";
 import { FileChangeDiffCard } from "../components/FileChangeDiffCard";
 import { TerminalToolCard } from "../components/TerminalToolCard";
@@ -223,10 +224,32 @@ describe("Wave 1b output cards, markdown emphasis, and syntax highlighting", () 
   });
 
   it("tokenizes keywords, strings, numbers, and comments in code fences", () => {
-    const tokens = tokenizeCodeLine(`const count = 42 // answer`, "ts");
-    expect(tokens.some((tok) => tok.tone === "keyword" && tok.text === "const")).toBe(true);
-    expect(tokens.some((tok) => tok.tone === "number" && tok.text === "42")).toBe(true);
-    expect(tokens.some((tok) => tok.tone === "comment" && tok.text.includes("answer"))).toBe(true);
+    const tokens = tokenizeCode(`const count = 42 // answer`, "ts").flat();
+    expect(tokens.some((tok) => tok.className === "tok-keyword" && tok.text === "const")).toBe(
+      true
+    );
+    expect(tokens.some((tok) => tok.className === "tok-number" && tok.text === "42")).toBe(true);
+    expect(
+      tokens.some((tok) => tok.className === "tok-comment" && tok.text.includes("answer"))
+    ).toBe(true);
+  });
+
+  it("preserves multiline code across file and fence aliases", () => {
+    const source = "const name = 12;\n  const value = name;\n";
+    const rows = tokenizeCode(source, "src/VIEW.MTS");
+    expect(rows).toEqual(tokenizeCode(source, "typescript"));
+    expect(rows.map((row) => row.map((token) => token.text).join("")).join("\n")).toBe(source);
+    expect(
+      tokenizeCode("let x = 42", "test.swift")
+        .flat()
+        .some((t) => t.className === "tok-number")
+    ).toBe(true);
+    expect(
+      tokenizeCode("# verify", "example.sh")
+        .flat()
+        .some((t) => t.className === "tok-comment")
+    ).toBe(true);
+    expect(tokenizeCode("a < b", "unknown.ext")).toEqual([[{ className: "", text: "a < b" }]]);
   });
 
   it("renders folded TurnActivityDisclosure, ThinkingCard markdown, TerminalToolCard, and FileChangeDiffCard guard", () => {
@@ -288,4 +311,11 @@ describe("Wave 1b output cards, markdown emphasis, and syntax highlighting", () 
     expect(screen.getByText("Ran command")).toBeTruthy();
     expect(screen.getByText(/Diff too large to preview inline/i)).toBeTruthy();
   });
+});
+
+it("keeps merge receipts, missing checks and repairs visible after review", () => {
+  for (const tag of ["merged", "no-check", "run-repair"]) {
+    const notice = makeBlock({ id: `blk-notice-${tag}-123`, kind: "notice" });
+    expect(classifyBlockRole(toBlockStructuralDescriptor(notice))).toBe("keep");
+  }
 });

@@ -28,7 +28,6 @@ export type { I18nInstance };
 export * from "./types";
 
 export const LOCALE_STORAGE_KEY = "solir.i18n.preference";
-export const OTA_OVERLAY_STORAGE_KEY = "solir.i18n.ota_overlay";
 
 export const SOLIR_I18N_RESOURCES: Readonly<Record<SupportedLocale, SolirResources>> = {
   "en-US": { native: enNative, web: enWeb, codes: enCodes, im: enIm },

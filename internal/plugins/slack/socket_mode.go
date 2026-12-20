@@ -10,7 +10,8 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/wsclient"
+	"github.com/SkyMythos-ai/skybot/internal/ws"
+	"github.com/coder/websocket"
 )
 
 var slackMentionRE = regexp.MustCompile(`<@[A-Z0-9_]+>\s*`)
@@ -60,26 +61,30 @@ func (r *Runtime) runSocketModeSession(ctx context.Context) bool {
 		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, label, err.Error())
 		return false
 	}
-	conn, err := wsclient.Dial(ctx, wsURL, nil)
+	conn, _, err := ws.Dial(ctx, wsURL, nil, r.client.HTTPClient.Transport)
 	if err != nil {
 		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, label, err.Error())
 		return false
 	}
 	defer func() {
-		if cErr := conn.Close(); cErr != nil {
+		if cErr := conn.CloseNow(); cErr != nil {
 			slog.Debug("slack ws close error", "err", cErr)
 		}
 	}()
 
 	r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_CONNECTED, label, "")
 	for {
-		raw, err := conn.ReadText(ctx)
+		kind, raw, err := conn.Read(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
 				r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_DISCONNECTED, label, err.Error())
 			}
 			return true
 		}
+		if kind != websocket.MessageText {
+			continue
+		}
+
 		if shouldDisconnect := r.handleSocketEnvelope(ctx, conn, raw); shouldDisconnect {
 			return true
 		}
@@ -92,7 +97,7 @@ type socketEnvelope struct {
 	Payload    json.RawMessage `json:"payload"`
 }
 
-func (r *Runtime) handleSocketEnvelope(ctx context.Context, conn *wsclient.Conn, raw []byte) bool {
+func (r *Runtime) handleSocketEnvelope(ctx context.Context, conn *websocket.Conn, raw []byte) bool {
 	var env socketEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return false
@@ -100,7 +105,7 @@ func (r *Runtime) handleSocketEnvelope(ctx context.Context, conn *wsclient.Conn,
 	if envID := strings.TrimSpace(env.EnvelopeID); envID != "" {
 		ackBytes, err := json.Marshal(map[string]string{"envelope_id": envID})
 		if err == nil {
-			if wErr := conn.WriteText(ctx, ackBytes); wErr != nil {
+			if wErr := conn.Write(ctx, websocket.MessageText, ackBytes); wErr != nil {
 				slog.Debug("slack socket ack failed", "envelopeId", envID, "err", wErr)
 			}
 		}

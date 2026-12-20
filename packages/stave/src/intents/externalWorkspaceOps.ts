@@ -44,6 +44,12 @@ function optStrArray(o: Obj, field: string, kind: string): readonly string[] | u
 export const EXTERNAL_WORKSPACE_OPS_PARSERS: Readonly<
   Record<WorkspaceOpsIntentKind, (o: Obj) => WorkspaceOpsAppIntent>
 > = {
+  "file.edit": (o) => ({
+    kind: "file.edit",
+    tabId: reqStr(o, "tabId", "file.edit"),
+    viewKey: reqStr(o, "viewKey", "file.edit"),
+    content: reqStr(o, "content", "file.edit"),
+  }),
   "file.save": (o) => ({
     kind: "file.save",
     projectId: reqStr(o, "projectId", "file.save"),

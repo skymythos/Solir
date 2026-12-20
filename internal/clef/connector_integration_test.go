@@ -141,6 +141,7 @@ func TestConnectorPairingRemoteCatalogAndRemoteChatIsolation(t *testing.T) {
 	var persistedSecretsMu sync.Mutex
 	persistedSecrets := map[string]string{}
 	localToolInvoked := false
+	unsubscribed := make(chan string, 1)
 
 	const deviceSecret = "tok-cloud-secret-999"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -199,6 +200,17 @@ func TestConnectorPairingRemoteCatalogAndRemoteChatIsolation(t *testing.T) {
 					ID:     f.ID,
 					Result: json.RawMessage(`{"subscriptionId":"sub-r1","backlog":[{"conversationId":"conv-r-new","workspaceId":"ws-remote","cursor":1,"turnId":"t-1","type":"turn.succeeded"}]}`),
 				})
+			case "remote.events.unsubscribe", "remote.chat.delete":
+				if f.Method == "remote.events.unsubscribe" {
+					var params struct {
+						SubscriptionID string `json:"subscriptionId"`
+					}
+					if err := json.Unmarshal(f.Params, &params); err != nil {
+						t.Error(err)
+					}
+					unsubscribed <- params.SubscriptionID
+				}
+				writeTestWSJSON(&writeMu, conn, connector.Frame{Type: "device_rpc_response", ID: f.ID, Result: json.RawMessage(`{}`)})
 			case "remote.chat.get":
 				writeTestWSJSON(&writeMu, conn, connector.Frame{
 					Type:   "device_rpc_response",
@@ -216,7 +228,6 @@ func TestConnectorPairingRemoteCatalogAndRemoteChatIsolation(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	authMgr, _ := auth.Open(solirHome)
 	trust, _ := auth.OpenTrustAuthority(solirHome)
 	sessStore, _ := sessionlog.Open(solirHome)
 	policy, _ := sandbox.OpenPolicyStore(solirHome, userHome)
@@ -226,7 +237,6 @@ func TestConnectorPairingRemoteCatalogAndRemoteChatIsolation(t *testing.T) {
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome:           solirHome,
 		UserHome:            userHome,
-		Auth:                authMgr,
 		Trust:               trust,
 		Bus:                 eb,
 		Sessions:            sessStore,
@@ -246,7 +256,7 @@ func TestConnectorPairingRemoteCatalogAndRemoteChatIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = gw.Close() }()
-	gw.toolExecHook = func(_ context.Context, _, _, _, _ string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
 		localToolInvoked = true
 		return parsedCLIOutput{Text: "local"}, nil
 	}
@@ -379,6 +389,54 @@ func TestConnectorPairingRemoteCatalogAndRemoteChatIsolation(t *testing.T) {
 	if len(blocksResp.GetBlocks()) != 2 || blocksResp.GetBlocks()[1].GetContent() != "pong from brain" {
 		t.Fatalf("unexpected remote blocks: %+v", blocksResp.GetBlocks())
 	}
+
+	deleted := client.callRPC("delete-remote", clefpb.ClefOp_CLEF_OP_SESSION_DELETE, &clefpb.DeleteSessionRequest{SessionId: remoteSess.GetId()})
+	if !deleted.GetOk() {
+		t.Fatalf("delete remote: %v", deleted.GetError())
+	}
+	select {
+	case id := <-unsubscribed:
+		if id != "sub-r1" {
+			t.Fatalf("unexpected subscription: %q", id)
+		}
+	default:
+		t.Fatal("remote subscription leaked")
+	}
+	gw.remoteMu.Lock()
+	_, subscribed := gw.remoteSubs["conv-r-new"]
+	_, mapped := gw.remoteConvBySession[remoteSess.GetId()]
+	_, cursor := gw.remoteCursorByConv["conv-r-new"]
+	gw.remoteMu.Unlock()
+	if subscribed || mapped || cursor {
+		t.Fatal("remote session state leaked")
+	}
+}
+
+func TestIncompleteRemoteCatalogDoesNotPublishPartialResults(t *testing.T) {
+	env := newWaveTestEnv(t)
+	g := env.gw
+	const valid = `{"workspaceId":"one","items":[{"id":"remote-only"}]}`
+	for _, bad := range []string{`null`, `{}`, `{"items":"invalid"}`, `{"workspaceId":"two","items":[]}`, `{"items":[{"id":"item","workspaceId":"two"}]}`, `{"items":[{"id":"a"},{"id":"a"}]}`} {
+		for _, pair := range [][2]string{{valid, bad}, {bad, valid}} {
+			if _, err := g.applyRemoteCatalog("test", "one", json.RawMessage(pair[0]), json.RawMessage(pair[1]), 1, 20); err == nil {
+				t.Fatalf("accepted incomplete catalog %v", pair)
+			}
+		}
+	}
+	for _, id := range []string{env.mainID, env.project.GetId()} {
+		raw, err := json.Marshal(map[string]any{"items": []map[string]string{{"id": id}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = g.applyRemoteCatalog("test", "one", raw, raw, 1, 20); err == nil {
+			t.Fatal("allowed remote replacement of local data")
+		}
+	}
+	g.stateMu.RLock()
+	defer g.stateMu.RUnlock()
+	if g.projectsMeta["remote-only"] != nil || g.sessionsMeta["remote-only"] != nil {
+		t.Fatal("partial catalog leaked into local state")
+	}
 }
 
 func seedMaterialsFixture(t *testing.T, userHome string) {
@@ -496,7 +554,6 @@ func TestConnectorMaterialsScanPushExportAndBrowserMode(t *testing.T) {
 	srv := startMaterialsTestServer(t, deviceSecret, &pushedBody)
 	defer srv.Close()
 
-	authMgr, _ := auth.Open(solirHome)
 	trust, _ := auth.OpenTrustAuthority(solirHome)
 	sessStore, _ := sessionlog.Open(solirHome)
 	policy, _ := sandbox.OpenPolicyStore(solirHome, userHome)
@@ -504,7 +561,6 @@ func TestConnectorMaterialsScanPushExportAndBrowserMode(t *testing.T) {
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome:           solirHome,
 		UserHome:            userHome,
-		Auth:                authMgr,
 		Trust:               trust,
 		Bus:                 bus.NewEventBus(64),
 		Sessions:            sessStore,

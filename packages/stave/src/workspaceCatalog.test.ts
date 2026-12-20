@@ -351,7 +351,7 @@ describe("Workspace catalog intents, controllers, and sync reducers", () => {
       text: "Create a docs agent",
       switchToChat: true,
     });
-    expect(graph.getState().composerDraftSeed).toBe("Create a docs agent");
+    expect(graph.getState().composerDraft).toBe("Create a docs agent");
     expect(graph.getState().composerDraftNonce).toBe(1);
     expect(graph.getState().activeTab).toBe("chat");
 

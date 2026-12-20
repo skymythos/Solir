@@ -11,7 +11,8 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/wsclient"
+	"github.com/SkyMythos-ai/skybot/internal/ws"
+	"github.com/coder/websocket"
 )
 
 var (
@@ -66,33 +67,37 @@ func (r *Runtime) runWSSession(ctx context.Context) bool {
 		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, clientID, err.Error())
 		return false
 	}
-	conn, err := wsclient.Dial(ctx, wsURL, nil)
+	conn, _, err := ws.Dial(ctx, wsURL, nil, r.client.HTTPClient.Transport)
 	if err != nil {
 		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, clientID, err.Error())
 		return false
 	}
 	defer func() {
-		if cErr := conn.Close(); cErr != nil {
+		if cErr := conn.CloseNow(); cErr != nil {
 			slog.Debug("dingtalk ws close error", "err", cErr)
 		}
 	}()
 
 	r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_CONNECTED, clientID, "")
 	for {
-		raw, err := conn.ReadText(ctx)
+		kind, raw, err := conn.Read(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
 				r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_DISCONNECTED, clientID, err.Error())
 			}
 			return true
 		}
+		if kind != websocket.MessageText {
+			continue
+		}
+
 		if fErr := r.handleStreamFrame(ctx, conn, raw); errors.Is(fErr, errReconnectRequested) {
 			return true
 		}
 	}
 }
 
-func (r *Runtime) handleStreamFrame(ctx context.Context, conn *wsclient.Conn, payload []byte) error {
+func (r *Runtime) handleStreamFrame(ctx context.Context, conn *websocket.Conn, payload []byte) error {
 	var frame streamFrame
 	if err := json.Unmarshal(payload, &frame); err != nil {
 		return err
@@ -121,7 +126,7 @@ func (r *Runtime) handleStreamFrame(ctx context.Context, conn *wsclient.Conn, pa
 	return nil
 }
 
-func handleSystemFrame(ctx context.Context, conn *wsclient.Conn, frame streamFrame) error {
+func handleSystemFrame(ctx context.Context, conn *websocket.Conn, frame streamFrame) error {
 	if strings.EqualFold(frame.Headers.Topic, "disconnect") {
 		return errReconnectRequested
 	}
@@ -259,7 +264,7 @@ func unwrapJSONPayload(raw json.RawMessage) []byte {
 	return raw
 }
 
-func writePingAck(ctx context.Context, conn *wsclient.Conn, msgID, echoData string) error {
+func writePingAck(ctx context.Context, conn *websocket.Conn, msgID, echoData string) error {
 	raw, err := json.Marshal(map[string]any{
 		"code": 200,
 		"headers": map[string]string{
@@ -272,10 +277,10 @@ func writePingAck(ctx context.Context, conn *wsclient.Conn, msgID, echoData stri
 	if err != nil {
 		return err
 	}
-	return conn.WriteText(ctx, raw)
+	return conn.Write(ctx, websocket.MessageText, raw)
 }
 
-func writeStreamAck(ctx context.Context, conn *wsclient.Conn, msgID string, actionErr error) error {
+func writeStreamAck(ctx context.Context, conn *websocket.Conn, msgID string, actionErr error) error {
 	code := 200
 	msg := "OK"
 	dataStr := `{"status":"SUCCESS"}`
@@ -298,7 +303,7 @@ func writeStreamAck(ctx context.Context, conn *wsclient.Conn, msgID string, acti
 	if err != nil {
 		return err
 	}
-	return conn.WriteText(ctx, raw)
+	return conn.Write(ctx, websocket.MessageText, raw)
 }
 
 func (r *Runtime) isInboundAllowed(chatID string) bool {

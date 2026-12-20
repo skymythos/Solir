@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNativeI18nSyncPacket,
+  SOLIR_I18N_RESOURCES,
   createSolirI18n,
   getOrderedNativeStrings,
   NATIVE_I18N_ORDERED_KEYS,
@@ -13,10 +14,16 @@ describe("@solir/i18n single-source core", () => {
     const a = createSolirI18n("en-US");
     const b = createSolirI18n("zh-CN");
     expect(a.t("native:sidebar.newChat")).toBe("New Chat");
-    expect(b.t("native:sidebar.newChat")).toBe("新建对话");
+    expect(b.t("native:sidebar.newChat")).toBe(
+      SOLIR_I18N_RESOURCES["zh-CN"].native["sidebar.newChat"]
+    );
     void a.changeLanguage("zh-CN");
-    expect(a.t("native:sidebar.newChat")).toBe("新建对话");
-    expect(b.t("native:sidebar.newChat")).toBe("新建对话");
+    expect(a.t("native:sidebar.newChat")).toBe(
+      SOLIR_I18N_RESOURCES["zh-CN"].native["sidebar.newChat"]
+    );
+    expect(b.t("native:sidebar.newChat")).toBe(
+      SOLIR_I18N_RESOURCES["zh-CN"].native["sidebar.newChat"]
+    );
   });
 
   it("normalizes BCP-47 tags and builds index-aligned native sync packets", () => {

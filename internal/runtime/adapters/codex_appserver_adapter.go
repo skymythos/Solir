@@ -82,6 +82,7 @@ type codexActiveTurn struct {
 }
 
 type codexTurnState struct {
+	fileTargets       map[string]string
 	model             string
 	lastMessageItemID string
 	itemPhases        map[string]string
@@ -128,6 +129,7 @@ type codexInputItem struct {
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
 	Path string `json:"path,omitempty"`
+	URL  string `json:"url,omitempty"`
 }
 
 type codexCollaborationSettings struct {
@@ -274,30 +276,8 @@ func NewCodexAppServerAdapter(driver sandbox.Driver) *CodexAppServerAdapter {
 	}
 }
 
-func (a *CodexAppServerAdapter) Name() string {
-	return "codex_appserver"
-}
-
 func (a *CodexAppServerAdapter) SupportsTool(toolID string) bool {
 	return normalizeToolID(toolID) == "codex"
-}
-
-func (a *CodexAppServerAdapter) Capabilities(_ string) AdapterCapabilities {
-	return AdapterCapabilities{
-		Streaming:           true,
-		Thinking:            true,
-		ToolStreaming:       true,
-		InlineDiffs:         true,
-		InteractiveApproval: true,
-		UserInput:           true,
-		PlanMode:            true,
-		NativeThreadResume:  true,
-		MidTurnSteer:        true,
-		Interrupt:           true,
-		NativeCompact:       true,
-		NativeMCP:           true,
-		MultimodalInput:     true,
-	}
 }
 
 func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
@@ -344,7 +324,7 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 	wireModel := resolveCodexWireModel(parsed.model)
 	startParams := codexTurnStartParams{
 		ThreadID:          turn.threadID,
-		Input:             buildCodexTurnInput(parsed.prompt, parsed.attachments),
+		Input:             buildCodexTurnInput(parsed.prompt, parsed.attachments, parsed.images...),
 		Model:             wireModel,
 		Effort:            parsed.effort,
 		CollaborationMode: buildCodexCollaborationMode(parsed.collaborationMode, wireModel),
@@ -517,27 +497,21 @@ func (a *CodexAppServerAdapter) lookupThreadWorker(sessionID string) (*codexWork
 }
 
 func (a *CodexAppServerAdapter) HasThread(sessionID string) bool {
-	sid := strings.TrimSpace(sessionID)
-	if sid == "" {
+	_, id := a.lookupThreadWorker(strings.TrimSpace(sessionID))
+	return id != ""
+}
+
+func (a *CodexAppServerAdapter) canResume(req *TurnRequest) bool {
+	key := codexWorkerKey{binaryPath: req.BinaryPath, workDir: req.WorkDir, isolationKey: req.WorkerIsolationKey}
+	a.mu.Lock()
+	w := a.workers[key]
+	a.mu.Unlock()
+	if w == nil || w.broken.Load() {
 		return false
 	}
-	a.mu.Lock()
-	workers := make([]*codexWorker, 0, len(a.workers))
-	for _, w := range a.workers {
-		if !w.broken.Load() {
-			workers = append(workers, w)
-		}
-	}
-	a.mu.Unlock()
-	for _, w := range workers {
-		w.stateMu.Lock()
-		tid := w.threads[sid]
-		w.stateMu.Unlock()
-		if tid != "" {
-			return true
-		}
-	}
-	return false
+	w.stateMu.Lock()
+	defer w.stateMu.Unlock()
+	return w.threads[req.SessionID] != ""
 }
 
 func (a *CodexAppServerAdapter) DropSession(sessionID string) {
@@ -1048,7 +1022,7 @@ func handleCodexControlEnvelope(env jsonRPCEnvelope, turn *codexActiveTurn, pars
 		"item/permissions/requestApproval",
 		"execCommandApproval",
 		"applyPatchApproval":
-		handleCodexApprovalRequest(env, turn, parsed)
+		handleCodexApprovalRequest(env, turn, parsed, state)
 	case "item/tool/requestUserInput":
 		handleCodexUserInputRequest(env, turn, parsed)
 	case "error":
@@ -1213,7 +1187,7 @@ func applyCodexBreakdown(b *codexTokenBreakdown, state *codexTurnState) {
 	}
 }
 
-func handleCodexApprovalRequest(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest) {
+func handleCodexApprovalRequest(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest, state *codexTurnState) {
 	var p codexApprovalParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		return
@@ -1228,6 +1202,13 @@ func handleCodexApprovalRequest(env jsonRPCEnvelope, turn *codexActiveTurn, pars
 	kind := firstNonEmpty(p.Kind, defaultCodexApprovalKind(env.Method))
 	target := firstNonEmpty(p.Command, strings.Join(p.ParsedCmd, " "), p.Target, p.GrantRoot, p.Cwd, kind)
 	scope := firstNonEmpty(p.ImpactScope, p.Reason, p.Cwd)
+	if paths := state.fileTargets[p.ItemID]; paths != "" && kind == "file_change" {
+		if target != kind && target != paths {
+			paths += "\n" + target
+		}
+		target = paths
+		scope = firstNonEmpty(scope, target)
+	}
 
 	ev := parsed.baseEvent(EventApprovalNeeded)
 	ev.BlockID = reqID
@@ -1303,7 +1284,7 @@ func resolveCodexSandboxMode(raw string, readOnly bool) string {
 	return "danger-full-access"
 }
 
-func buildCodexTurnInput(prompt string, attachments []string) []codexInputItem {
+func buildCodexTurnInput(prompt string, attachments []string, images ...PromptImage) []codexInputItem {
 	items := make([]codexInputItem, 0, 1+len(attachments))
 	items = append(items, codexInputItem{Type: "text", Text: prompt})
 	for _, raw := range attachments {
@@ -1311,6 +1292,9 @@ func buildCodexTurnInput(prompt string, attachments []string) []codexInputItem {
 		if isCodexImageAttachment(p) {
 			items = append(items, codexInputItem{Type: "localImage", Path: p})
 		}
+	}
+	for _, img := range images {
+		items = append(items, codexInputItem{Type: "image", URL: "data:" + img.MIME + ";base64," + img.Data})
 	}
 	return items
 }

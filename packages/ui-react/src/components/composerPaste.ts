@@ -1,6 +1,7 @@
+import type { IntentDispatcher } from "@solir/stave";
+
 const GENERIC_IMAGE_NAMES = new Set(["image.png", "image.jpg", "image.jpeg", "image.webp"]);
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "heic"]);
-const MAX_PREVIEW_ENTRIES = 24;
 
 const MIME_TO_EXT: Readonly<Record<string, string>> = {
   "image/png": "png",
@@ -11,8 +12,6 @@ const MIME_TO_EXT: Readonly<Record<string, string>> = {
   "image/tiff": "tiff",
   "image/heic": "heic",
 };
-
-const previewByBasename = new Map<string, string>();
 
 function normalizeBasename(pathOrName: string): string {
   const parts = pathOrName.split(/[/\\]/);
@@ -27,26 +26,8 @@ export function isImageFilename(pathOrName: string): boolean {
   return IMAGE_EXTENSIONS.has(name.slice(dot + 1));
 }
 
-export function registerAttachmentPreview(filename: string, dataUrl: string): void {
-  if (!dataUrl.startsWith("data:image/")) return;
-  const key = normalizeBasename(filename);
-  if (!key) return;
-  previewByBasename.delete(key);
-  previewByBasename.set(key, dataUrl);
-  if (previewByBasename.size > MAX_PREVIEW_ENTRIES) {
-    const oldest = previewByBasename.keys().next().value;
-    if (oldest) previewByBasename.delete(oldest);
-  }
-}
-
-export function getAttachmentPreview(pathOrName: string): string | null {
-  const key = normalizeBasename(pathOrName);
-  return previewByBasename.get(key) ?? null;
-}
-
-export function clearAttachmentPreview(pathOrName: string): void {
-  const key = normalizeBasename(pathOrName);
-  previewByBasename.delete(key);
+export function previewMediaType(dataUrl: string): string | undefined {
+  return /^data:(image\/[a-z]+);base64,/i.exec(dataUrl)?.[1];
 }
 
 export function extractBase64Payload(result: string | ArrayBuffer | null): string {
@@ -56,23 +37,39 @@ export function extractBase64Payload(result: string | ArrayBuffer | null): strin
   return result.slice(idx + 1);
 }
 
-export function readFileAsDataUrl(
-  file: File,
-  onDone: (dataUrl: string, base64: string) => void
-): void {
-  const reader = new FileReader();
-  reader.addEventListener("load", () => {
-    if (typeof reader.result !== "string") {
-      onDone("", "");
-      return;
-    }
-    onDone(reader.result, extractBase64Payload(reader.result));
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.addEventListener("loadend", () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else resolve("");
+    });
+    reader.readAsDataURL(file);
   });
-  reader.readAsDataURL(file);
 }
 
-export function readFileAsBase64(file: File, onDone: (base64: string) => void): void {
-  readFileAsDataUrl(file, (_dataUrl, base64) => onDone(base64));
+export async function uploadComposerFiles(
+  files: readonly File[],
+  dispatch: IntentDispatcher["dispatch"],
+  viewKey: string,
+  filenameFor = resolvePastedFilename
+) {
+  const now = Date.now();
+  const urls = await Promise.all(files.map(readFileAsDataUrl));
+  await Promise.all(
+    files.map((file, index) => {
+      const dataUrl = urls[index] ?? "";
+      const contentBase64 = extractBase64Payload(dataUrl);
+      if (!contentBase64) return;
+      return dispatch({
+        kind: "composer.uploadAttachment",
+        filename: filenameFor(file, index, now),
+        contentBase64,
+        viewKey,
+        mediaType: previewMediaType(dataUrl),
+      });
+    })
+  );
 }
 
 export function extractClipboardFiles(data: DataTransfer | null): File[] {

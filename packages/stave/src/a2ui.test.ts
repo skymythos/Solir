@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ClefOp,
+  BlobFetchResponseSchema,
+  encodeBinaryFrame,
+  encodeBinaryChunk,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
@@ -10,7 +13,7 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SessionA2uiActionRequestSchema,
-  SessionA2uiActionResponseSchema,
+  SendPromptResponseSchema,
   toArrayBuffer,
   toBinary,
   type StreamBlock,
@@ -95,8 +98,8 @@ function makeA2uiTestNative(opts?: { readonly blobText?: string }) {
             contextJson: parsed.contextJson,
           });
           const resPayload = toBinary(
-            SessionA2uiActionResponseSchema,
-            create(SessionA2uiActionResponseSchema, { runId: "run-1", userEventSeq: 12n })
+            SendPromptResponseSchema,
+            create(SendPromptResponseSchema, { runId: "run-1", userEventSeq: 12n })
           );
           emitToClient(
             encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
@@ -154,10 +157,13 @@ function makeA2uiTestNative(opts?: { readonly blobText?: string }) {
 
   if (opts?.blobText) {
     const sha = "a".repeat(64);
-    cacheMap.set(`solir://blob/${sha}`, toArrayBuffer(new TextEncoder().encode(opts.blobText)));
+    cacheMap.set(
+      `solir://attachments/s1/${sha}`,
+      toArrayBuffer(new TextEncoder().encode(opts.blobText))
+    );
   }
 
-  return { native, actionRequests };
+  return { native, actionRequests, emitToClient, cacheMap };
 }
 
 describe("A2UI v1.0 inline engine and Stave integration", () => {
@@ -264,4 +270,56 @@ describe("A2UI v1.0 inline engine and Stave integration", () => {
     graphA.dispose();
     graphB.dispose();
   });
+});
+
+it("correlates binary replies by request and evicts both cache layers", async () => {
+  const env = makeA2uiTestNative();
+  const ids: string[] = [];
+  const sha = "a".repeat(64);
+  const link = {
+    ...env.native.link,
+    async send(frame: ArrayBuffer) {
+      const [decoded] = decodeBinaryFramesChunked(new Uint8Array(frame)).frames;
+      if (!decoded) throw new Error("missing request");
+      const req = decodeProtoFrame(RpcRequestSchema, decoded);
+      ids.push(req.reqId);
+    },
+  };
+  const graph = createObjectGraph({
+    native: { ...env.native, link },
+    capabilities: makeTestCapabilities(),
+  });
+  function reply(id: string, sendChunk = true) {
+    if (sendChunk)
+      env.emitToClient(
+        encodeBinaryFrame(FRAME_KIND.BLOB_CHUNK, encodeBinaryChunk(id, new Uint8Array([7])))
+      );
+    env.emitToClient(
+      encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+        reqId: id,
+        ok: true,
+        payload: toBinary(
+          BlobFetchResponseSchema,
+          create(BlobFetchResponseSchema, { sha256: sha, totalBytes: 1n })
+        ),
+      })
+    );
+  }
+  const first = graph.clef.readBlob("s1", sha);
+  const second = graph.clef.readBlob("s2", sha);
+  await Promise.resolve();
+  expect(ids).toHaveLength(2);
+  for (const reqId of ids.toReversed()) reply(reqId);
+  expect(await Promise.all([first, second])).toEqual([new Uint8Array([7]), new Uint8Array([7])]);
+  expect(env.cacheMap.size).toBe(2);
+  env.cacheMap.clear();
+  expect(await graph.clef.readBlob("s1", sha)).toEqual(new Uint8Array([7]));
+  const handle = `solir://attachments/s1/${sha}`;
+  await graph.dispatcher.dispatch({ kind: "cache.evict", handle });
+  const pending = graph.clef.readBlob("s1", sha);
+  await Promise.resolve();
+  expect(ids).toHaveLength(3);
+  reply(ids[2] ?? "", false);
+  await expect(pending).rejects.toThrow("Incomplete attachment response");
+  graph.dispose();
 });

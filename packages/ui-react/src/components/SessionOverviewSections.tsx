@@ -78,7 +78,7 @@ export function OverviewHeaderOverflow({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem onClick={onSideChat}>{t("nav.sideChat")}</DropdownMenuItem>
+        <DropdownMenuItem onClick={onSideChat}>{t("tabs.sideChat")}</DropdownMenuItem>
         <DropdownMenuItem onClick={onApprovals}>
           {t("workbench.approvals")}
           {pendingApprovals > 0 ? ` (${pendingApprovals})` : ""}

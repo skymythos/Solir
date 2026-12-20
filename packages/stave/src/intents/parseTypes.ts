@@ -1,9 +1,6 @@
-import type {
-  MaasConnectorType,
-  PtyProfileName,
-  WorkspaceLayoutMode,
-  WorkspaceTabDescriptor,
-} from "@solir/protocol";
+import type { ChatSend } from "./values";
+import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../state/viewTypes";
+import type { MaasConnectorType, PtyProfileName } from "@solir/protocol";
 import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
 import type { AccountUpdaterParsedOverrides } from "./accountUpdaterTypes";
 import type { A2uiParsedOverrides } from "./a2uiTypes";
@@ -30,18 +27,7 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
   AccountUpdaterParsedOverrides &
   StorageHostParsedOverrides &
   WorkspaceOpsParsedOverrides & {
-    readonly "chat.send": {
-      readonly kind: "chat.send";
-      readonly sessionId: NonEmptyTrimmedString;
-      readonly prompt: NonEmptyTrimmedString;
-      readonly cli: NonEmptyTrimmedString;
-      readonly model?: NonEmptyTrimmedString;
-      readonly effort?: NonEmptyTrimmedString;
-      readonly attachments?: readonly string[];
-      readonly mountedSkills?: readonly string[];
-      readonly mountedMcps?: readonly string[];
-      readonly idempotencyKey: NonEmptyTrimmedString;
-    };
+    readonly "chat.send": ChatSend;
     readonly "sidechat.send": {
       readonly kind: "sidechat.send";
       readonly prompt: NonEmptyTrimmedString;

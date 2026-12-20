@@ -5,6 +5,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { toCamel, toPascal, toUpperSnake } from "./i18n-keys.mjs";
 
 const root = process.cwd();
 const checkOnly = process.argv.includes("--check");
@@ -57,25 +58,6 @@ const revision = crypto
   .update(JSON.stringify({ schemaHash, enArr, zhArr }))
   .digest("hex")
   .slice(0, 16);
-
-function toCamel(key) {
-  const parts = key.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-  return parts
-    .map((p, idx) => (idx === 0 ? p.toLowerCase() : p[0].toUpperCase() + p.slice(1)))
-    .join("");
-}
-
-function toPascal(key) {
-  const c = toCamel(key);
-  return c[0].toUpperCase() + c.slice(1);
-}
-
-function toUpperSnake(key) {
-  return key
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/[^a-zA-Z0-9]+/g, "_")
-    .toUpperCase();
-}
 
 function escapeStr(s) {
   return JSON.stringify(s);

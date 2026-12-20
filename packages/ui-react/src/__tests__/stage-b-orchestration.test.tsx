@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeAll, afterAll, afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
@@ -243,7 +243,11 @@ function makeStageBGraph() {
     viewportClass: "wide",
   };
 
-  const graph = createObjectGraph({ native, capabilities });
+  const graph = createObjectGraph({
+    native,
+    capabilities,
+    seedBlocks: { "stage-b-orchestration": [] },
+  });
   let deltaSeq = 0n;
   const pushDelta = (op: SyncDeltaOp, sessionId: string, payload: Uint8Array) => {
     deltaSeq += 1n;
@@ -265,8 +269,16 @@ function makeStageBGraph() {
   return { graph, sentOps, dispatchedTasks, createdGates, pushDelta };
 }
 
+const originalScroll = HTMLElement.prototype.scrollIntoView;
+beforeAll(() => {
+  HTMLElement.prototype.scrollIntoView = () => undefined;
+});
+afterAll(() => {
+  HTMLElement.prototype.scrollIntoView = originalScroll;
+});
+
 describe("Stage B orchestration UI surfaces", () => {
-  it("renders built-in slash commands and queued follow-up tray in ComposerDock", async () => {
+  it("renders built-in slash commands without a queued follow-up tray in ComposerDock", async () => {
     const { graph, pushDelta } = makeStageBGraph();
     const sid = graph.getState().activeSessionId;
     pushDelta(
@@ -298,7 +310,7 @@ describe("Stage B orchestration UI surfaces", () => {
       </StaveProvider>
     );
 
-    expect(view.getByText("Verify formal proofs after refactor")).toBeTruthy();
+    expect(view.queryByText("Verify formal proofs after refactor")).toBeNull();
 
     const textarea = view.getByRole("textbox");
     fireEvent.change(textarea, { target: { value: "/ap" } });
@@ -329,11 +341,11 @@ describe("Stage B orchestration UI surfaces", () => {
       { key: "1", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false },
       stateWithPinned
     );
-    expect(intent).toEqual({ kind: "session.select", sessionId: "sess-pin-1" });
+    expect(intent).toEqual({ kind: "session.select", sessionId: "sess-pin-1", fromPinned: true });
 
     const { container } = render(
       <StaveProvider graph={graph}>
-        <SidebarPinnedThreads />
+        <SidebarPinnedThreads sessions={[]} favorites={[]} pending={new Set()} />
       </StaveProvider>
     );
     expect(container.firstChild).toBeNull();
@@ -523,9 +535,8 @@ describe("Stage B orchestration UI surfaces", () => {
       target: { value: "Execute smoke suite" },
     });
     fireEvent.click(view.getByTestId("solir-dag-dep-option-task-1"));
-    fireEvent.change(view.getByTestId("solir-dag-gate-select"), {
-      target: { value: "gate-new-1" },
-    });
+    fireEvent.keyDown(view.getByTestId("solir-dag-gate-select"), { key: "ArrowDown" });
+    fireEvent.keyDown(await view.findByTestId("gate-choice-gate-new-1"), { key: "Enter" });
     const worktreeSwitch = view.getByTestId("solir-dag-worktree-toggle");
     expect(worktreeSwitch.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(worktreeSwitch);

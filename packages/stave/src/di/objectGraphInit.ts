@@ -46,6 +46,7 @@ export function seedInitialBlocks(
     blockDescriptorsBySession[sessionId] = buildSessionBlockDescriptors(list);
   }
   store.setState({
+    activeSessionId: sessionBlockLruOrder[0] ?? "",
     blocksById,
     blockIdsBySession,
     blockDescriptorsBySession,

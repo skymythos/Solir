@@ -244,6 +244,7 @@ describe("optimistic user block reconciliation", () => {
           eventSeq: 1n,
           hasGitCheckpoint: true,
           idempotencyKey: "k-turn-1",
+          attachments: ["solir://attachments/sess-1/abc"],
         },
       });
       return toBinary(
@@ -258,7 +259,7 @@ describe("optimistic user block reconciliation", () => {
       sessionId: "sess-1",
       prompt: "hello acp",
       cli: "agy",
-      attachments: ["solir-blob://sess-1/abc"],
+      attachments: ["solir://attachments/sess-1/abc"],
       idempotencyKey: "k-turn-1",
     });
 
@@ -272,7 +273,7 @@ describe("optimistic user block reconciliation", () => {
         checkpointId: "run-1",
         eventSeq: 1,
         hasGitCheckpoint: true,
-        attachments: ["solir-blob://sess-1/abc"],
+        attachments: ["solir://attachments/sess-1/abc"],
       },
     });
     expect(st.unreadBySession["sess-1"]).toBeUndefined();
@@ -280,9 +281,40 @@ describe("optimistic user block reconciliation", () => {
     harness.graph.dispose();
   });
 
+  it("keeps a peer message with the same text and no idempotency key separate", async () => {
+    const harness = createUserReconcileHarness((req, emit) => {
+      if (req.op !== ClefOp.SESSION_SEND) return null;
+      emit({
+        id: "from-peer",
+        sessionId: "sess-1",
+        role: PbStreamBlockRole.USER,
+        kind: PbStreamBlockKind.TEXT,
+        content: "same text",
+      });
+      return toBinary(
+        SendPromptResponseSchema,
+        create(SendPromptResponseSchema, { runId: "local", userEventSeq: 2n })
+      );
+    });
+    await harness.graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await harness.graph.dispatcher.dispatch({
+      kind: "chat.send",
+      sessionId: "sess-1",
+      cli: "agy",
+      prompt: "same text",
+      idempotencyKey: "local",
+    });
+    expect(harness.graph.getState().blockIdsBySession["sess-1"]).toEqual([
+      "blk-user-local",
+      "from-peer",
+    ]);
+    harness.graph.dispose();
+  });
+
   it("reconciles identical consecutive prompts and server-scrubbed content strictly by idempotencyKey", async () => {
     let sendCount = 0;
     const harness = createUserReconcileHarness((req, emit) => {
+      if (req.op === ClefOp.SESSION_STOP) return new Uint8Array();
       if (req.op !== ClefOp.SESSION_SEND) return null;
       sendCount += 1;
       const runId = `run-${sendCount}`;
@@ -322,6 +354,7 @@ describe("optimistic user block reconciliation", () => {
       cli: "agy",
       idempotencyKey: "k-rep-1",
     });
+    await harness.graph.dispatcher.dispatch({ kind: "chat.stop" });
     await harness.graph.dispatcher.dispatch({
       kind: "chat.send",
       sessionId: "sess-1",
@@ -329,6 +362,7 @@ describe("optimistic user block reconciliation", () => {
       cli: "agy",
       idempotencyKey: "k-rep-2",
     });
+    await harness.graph.dispatcher.dispatch({ kind: "chat.stop" });
     await harness.graph.dispatcher.dispatch({
       kind: "chat.send",
       sessionId: "sess-1",
@@ -376,6 +410,7 @@ describe("optimistic user block reconciliation", () => {
                   checkpointId: "run-hyd-1",
                   eventSeq: 1n,
                   idempotencyKey: "k-hyd-1",
+                  attachments: ["solir://attachments/sess-1/att1"],
                 },
               },
             ],
@@ -391,7 +426,7 @@ describe("optimistic user block reconciliation", () => {
       sessionId: "sess-1",
       prompt: "hydrate me",
       cli: "agy",
-      attachments: ["solir-blob://sess-1/att1"],
+      attachments: ["solir://attachments/sess-1/att1"],
       idempotencyKey: "k-hyd-1",
     });
     expect(harness.graph.getState().blockIdsBySession["sess-1"]).toEqual(["blk-user-k-hyd-1"]);
@@ -402,11 +437,16 @@ describe("optimistic user block reconciliation", () => {
       force: true,
     });
 
+    await harness.graph.dispatcher.dispatch({
+      kind: "session.loadBlocks",
+      sessionId: "sess-1",
+      force: true,
+    });
     const afterHydrate = harness.graph.getState();
     expect(afterHydrate.blockIdsBySession["sess-1"]).toEqual(["blk-u-run-hyd-1"]);
     expect(afterHydrate.blocksById["blk-user-k-hyd-1"]).toBeUndefined();
     expect(afterHydrate.blocksById["blk-u-run-hyd-1"]?.meta?.attachments).toEqual([
-      "solir-blob://sess-1/att1",
+      "solir://attachments/sess-1/att1",
     ]);
 
     harness.emitItemCompleted({

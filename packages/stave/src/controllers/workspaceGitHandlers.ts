@@ -22,6 +22,7 @@ import {
 } from "../clef/workspaceOpsMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { runWithErrorToast, type ControllerContext } from "./types";
+import { matchesWorkspace } from "../state/sessionView";
 import { refreshGitStatusAndDiff, resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 
 export type WorkspaceGitHandlers = Pick<
@@ -46,6 +47,7 @@ async function runGitOp(
   fallbackError: string,
   task: (sessionId: string) => Promise<void>
 ): Promise<void> {
+  const origin = ctx.store.getState();
   ctx.store.setState({ gitBusy: true });
   try {
     const sessionId = resolveWorkspaceSessionId(
@@ -55,7 +57,8 @@ async function runGitOp(
     );
     await runWithErrorToast(ctx, fallbackError, () => task(sessionId));
   } finally {
-    ctx.store.setState({ gitBusy: false });
+    if (origin.sessionViewKey === ctx.store.getState().sessionViewKey)
+      ctx.store.setState({ gitBusy: false });
   }
 }
 
@@ -87,6 +90,7 @@ async function handleGitStatus(
       reqInit: { projectId: intent.projectId, sessionId },
       resSchema: GitStatusResponseSchema,
     });
+    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     ctx.store.setState({ gitStatus: mapGitStatusResponse(res) });
   });
 }
@@ -109,6 +113,7 @@ async function handleGitStageUnstage(
       },
       resSchema: GitStatusResponseSchema,
     });
+    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     applyPopulatedGitStatus(ctx, res);
     await refreshGitStatusAndDiff(ctx, intent.projectId, sessionId);
   });
@@ -130,6 +135,7 @@ async function handleGitDiscard(
       },
       resSchema: GitStatusResponseSchema,
     });
+    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     applyPopulatedGitStatus(ctx, res);
     await refreshGitStatusAndDiff(ctx, intent.projectId, sessionId);
   });
@@ -151,6 +157,7 @@ async function handleGitCommit(
       },
       resSchema: GitCommitResponseSchema,
     });
+    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     ctx.store.setState({ gitLastDetail: res.summary || res.commitSha || null });
     ctx.showToast(formatCommitToast(res.summary, res.commitSha));
     await refreshGitStatusAndDiff(ctx, intent.projectId, sessionId);
@@ -175,6 +182,7 @@ async function handleGitBranches(
       },
       resSchema: GitBranchesResponseSchema,
     });
+    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     const mapped = mapGitBranchesResponse(res);
     const detail = resolveBranchDetail(mapped.refusedUnmergedWork, mapped.detail);
     ctx.store.setState({ gitBranches: mapped.branches, gitLastDetail: detail });
@@ -205,6 +213,7 @@ async function handleGitStash(
       },
       resSchema: GitStashResponseSchema,
     });
+    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     const mapped = mapGitStashResponse(res);
     ctx.store.setState({ gitStashes: mapped.entries, gitLastDetail: mapped.detail || null });
     if (intent.action === "list") return;
@@ -229,6 +238,7 @@ async function handleGitLogAndSync(
       },
       resSchema: GitLogAndSyncResponseSchema,
     });
+    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     const mapped = mapGitLogAndSyncResponse(res);
     ctx.store.setState((s) => {
       let nextCommits = s.gitCommits;

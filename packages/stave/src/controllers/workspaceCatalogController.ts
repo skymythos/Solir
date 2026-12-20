@@ -164,8 +164,7 @@ async function handleAutomationRun(
         activeSessionId: turn.sessionId,
         activeProjectId: auto?.projectId ?? s.activeProjectId,
         activeTab: "chat",
-        activeDestination: "home",
-        settingsDialogOpen: false,
+        reviewRailOpen: false,
         mobileDrawerOpen: false,
         loadedSessionIds: { ...s.loadedSessionIds, [turn.sessionId]: true },
       }));
@@ -201,14 +200,13 @@ export function createWorkspaceCatalogHandlers(ctx: ControllerContext): Workspac
       ctx.store.setState((s) => {
         const nextNonce = s.composerDraftNonce + 1;
         if (!intent.switchToChat) {
-          return { composerDraftSeed: intent.text, composerDraftNonce: nextNonce };
+          return { composerDraft: intent.text, composerDraftNonce: nextNonce };
         }
         return {
-          composerDraftSeed: intent.text,
+          composerDraft: intent.text,
           composerDraftNonce: nextNonce,
           activeTab: "chat",
-          activeDestination: "home",
-          settingsDialogOpen: false,
+          reviewRailOpen: false,
           mobileDrawerOpen: false,
         };
       });

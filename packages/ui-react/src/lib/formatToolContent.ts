@@ -100,12 +100,12 @@ export function formatToolContent(content: string): FormattedToolContent {
   }
 
   const afterPrefix = trimmed.slice("args:".length).trimStart();
-  const splitIdx = afterPrefix.indexOf("\n\n");
+  const delimiter = /\r?\n[ \t]*\r?\n/.exec(afterPrefix);
   let argsRaw = afterPrefix;
   let outputRaw = "";
-  if (splitIdx !== -1) {
-    argsRaw = afterPrefix.slice(0, splitIdx);
-    outputRaw = afterPrefix.slice(splitIdx + 2);
+  if (delimiter) {
+    argsRaw = afterPrefix.slice(0, delimiter.index);
+    outputRaw = afterPrefix.slice(delimiter.index + delimiter[0].length);
   }
 
   const args = formatToolArgs(argsRaw);

@@ -113,8 +113,10 @@ type acpSessionMeta struct {
 }
 
 type acpPromptPart struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Data     string `json:"data,omitempty"`
+	MimeType string `json:"mimeType,omitempty"`
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
 }
 
 type acpSessionPromptParams struct {
@@ -246,6 +248,8 @@ type acpPermissionParams struct {
 }
 
 type acpPermToolCall struct {
+	Name       string            `json:"name"`
+	Args       json.RawMessage   `json:"args"`
 	ToolCallID string            `json:"toolCallId"`
 	Title      string            `json:"title"`
 	Kind       string            `json:"kind"`

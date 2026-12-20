@@ -92,7 +92,7 @@ export const EXTERNAL_PTY_BROWSER_PARSERS: Readonly<
   "browser.openTab": (o) => ({
     kind: "browser.openTab",
     tabId: optStr(o, "tabId", "browser.openTab"),
-    url: optStr(o, "url", "browser.openTab"),
+    url: reqStr(o, "url", "browser.openTab"),
     mode: optOneOf(o, "mode", BROWSER_MODES),
     bounds: optBounds(o, "bounds", "browser.openTab"),
     allowedHosts: optStrArray(o, "allowedHosts", "browser.openTab"),
@@ -165,12 +165,6 @@ export const EXTERNAL_PTY_BROWSER_PARSERS: Readonly<
   "browser.setCookieDialogOpen": (o) => ({
     kind: "browser.setCookieDialogOpen",
     open: reqBool(o, "open", "browser.setCookieDialogOpen"),
-  }),
-  "browser.listChromeProfiles": () => ({ kind: "browser.listChromeProfiles" }),
-  "browser.importChromeCookies": (o) => ({
-    kind: "browser.importChromeCookies",
-    profileId: reqStr(o, "profileId", "browser.importChromeCookies"),
-    domainFilter: optStr(o, "domainFilter", "browser.importChromeCookies"),
   }),
   "browser.importJsonCookies": (o) => ({
     kind: "browser.importJsonCookies",

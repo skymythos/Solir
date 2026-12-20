@@ -17,11 +17,39 @@ function stripOuterPipes(rawLine: string): string {
   return trimmed;
 }
 
+function scanBacktickRun(line: string, start: number): number {
+  let end = start;
+  while (line[end] === "`") end += 1;
+  return end;
+}
+
+function lastBacktickRunPositions(line: string): Map<number, number> {
+  const positions = new Map<number, number>();
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] !== "`") continue;
+    const end = scanBacktickRun(line, i);
+    positions.set(end - i, i);
+    i = end - 1;
+  }
+  return positions;
+}
+
+function updateCodeDelimiter(
+  activeLength: number,
+  runLength: number,
+  hasClosingRun: boolean
+): number {
+  if (activeLength === 0 && hasClosingRun) return runLength;
+  if (activeLength === runLength) return 0;
+  return activeLength;
+}
+
 function splitTableRow(rawLine: string): string[] {
   const trimmed = stripOuterPipes(rawLine);
+  const lastRunPositions = lastBacktickRunPositions(trimmed);
   const cells: string[] = [];
   let current = "";
-  let inCode = false;
+  let codeDelimiterLength = 0;
   for (let i = 0; i < trimmed.length; i += 1) {
     const ch = trimmed[i] ?? "";
     if (ch === "\\" && trimmed[i + 1] === "|") {
@@ -30,11 +58,15 @@ function splitTableRow(rawLine: string): string[] {
       continue;
     }
     if (ch === "`") {
-      inCode = !inCode;
-      current += ch;
+      const end = scanBacktickRun(trimmed, i);
+      const runLength = end - i;
+      const hasClosingRun = (lastRunPositions.get(runLength) ?? -1) > i;
+      codeDelimiterLength = updateCodeDelimiter(codeDelimiterLength, runLength, hasClosingRun);
+      current += trimmed.slice(i, end);
+      i = end - 1;
       continue;
     }
-    if (ch === "|" && !inCode) {
+    if (ch === "|" && codeDelimiterLength === 0) {
       cells.push(current.trim());
       current = "";
       continue;

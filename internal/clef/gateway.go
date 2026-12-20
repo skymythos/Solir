@@ -24,10 +24,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clefclient"
-	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
-	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
@@ -67,30 +65,29 @@ func (c *peerConn) sendProto(kind bus.FrameKind, msg proto.Message) error {
 type GatewayConfig struct {
 	SolirHome           string
 	UserHome            string
-	Auth                *auth.Manager
 	Trust               *auth.TrustAuthority
 	Bus                 *bus.EventBus
 	Sessions            *sessionlog.Store
 	Policy              *sandbox.PolicyStore
 	Driver              sandbox.Driver
 	Tools               *tools.Manager
-	Projects            *projects.Manager
-	Browser             *localbrowser.Manager
-	ComputerUse         *computeruse.Manager
 	Loop                *supervisor.SessionLoop
-	Runs                *supervisor.RunCoordinator
 	PersistHostSecrets  func(set map[string]string, deleteKeys []string)
 	ConnectorHTTPClient *http.Client
 }
 
-type sessionRunPreference struct {
-	ToolID string
-	Model  string
-	Effort string
+type sessionActivity struct {
+	runID         string
+	status        string
+	lastOutput    string
+	artifacts     []string
+	memoryUpdated bool
 }
 
 // Gateway is the single unified Clef Protobuf control plane for all 5 platforms.
 type Gateway struct {
+	computerUse   ComputerUseEndpoint
+	projects      *projects.Manager
 	cfg           GatewayConfig
 	proxy         *sandbox.NetworkProxy
 	relay         *sandbox.ToolRelay
@@ -107,31 +104,32 @@ type Gateway struct {
 	sshManager    *remote.Manager
 	scrubber      *SecretScrubber
 	secrets       *RuntimeSecretStore
-	idem          *IdempotencyStore
+	idem          responseCache
 	handlers      map[clefpb.ClefOp]opHandler
 
-	stateMu              sync.RWMutex
-	permissionMode       clefpb.PermissionMode
-	locale               string
-	localePrefSeq        int64
-	projectsMeta         map[string]*clefpb.Project
-	sessionsMeta         map[string]*clefpb.Session
-	sessionCheckpoints   map[string][]persistedCheckpoint
-	workspaceTabs        []*clefpb.WorkspaceTab
-	activeWorkspaceTabID string
-	workspaceLayoutMode  string
-	profiles             map[string]*clefpb.AgentProfile
-	profilesInitialized  bool
-	automations          map[string]*clefpb.Automation
-	approvals            map[string]*clefpb.ApprovalRecord
-	maasProviders        map[string]*maas.MaasProvider
-	maasRouting          map[string]maas.CLIRoutingConfig
-	legacyIMChannels     []legacyIMChannelRecord
-	peersMu              sync.RWMutex
-	peers                map[*peerConn]struct{}
-	reqSeq               atomic.Int64
-	persistMu            sync.RWMutex
-	persistHostSecrets   func(set map[string]string, deleteKeys []string)
+	createMu           sync.Mutex
+	admissions         sync.Map
+	turnModes          sync.Map
+	worktreeMu         sync.Mutex
+	stateMu            sync.RWMutex
+	persistMu          sync.Mutex
+	permissionMode     clefpb.PermissionMode
+	locale             string
+	localePrefSeq      int64
+	projectsMeta       map[string]*clefpb.Project
+	sessionsMeta       map[string]*clefpb.Session
+	sessionCheckpoints map[string][]persistedCheckpoint
+	profiles           map[string]*clefpb.AgentProfile
+	automations        map[string]*clefpb.Automation
+	approvals          map[string]*clefpb.ApprovalRecord
+	maasProviders      map[string]*maas.MaasProvider
+	maasRouting        map[string]maas.CLIRoutingConfig
+	legacyIMChannels   []legacyIMChannelRecord
+	peersMu            sync.RWMutex
+	peers              map[*peerConn]struct{}
+	reqSeq             atomic.Int64
+	hostSecretsMu      sync.RWMutex
+	persistHostSecrets func(set map[string]string, deleteKeys []string)
 
 	connector           *connector.Manager
 	remoteMu            sync.Mutex
@@ -151,13 +149,10 @@ type Gateway struct {
 	coordSessionTokens  map[string]struct{}
 	coordBinaryOverride string
 
-	runStateMu           sync.RWMutex
-	sessionRunStatus     map[string]string
-	sessionLastOutput    map[string]string
-	sessionArtifacts     map[string][]string
-	sessionMemoryUpdated map[string]bool
-	sessionRunPrefs      map[string]sessionRunPreference
+	runStateMu      sync.RWMutex
+	sessionActivity map[string]sessionActivity
 
+	verificationMu    sync.Mutex
 	asyncMu           sync.Mutex
 	activeWaves       map[string]*persistedCoordinationWave
 	pendingWakeups    map[string][]persistedPendingWakeup
@@ -166,19 +161,6 @@ type Gateway struct {
 	maxThreadsPerWave int
 	asyncWG           sync.WaitGroup
 
-	schedMu              sync.Mutex
-	schedStarted         bool
-	schedTickInterval    time.Duration
-	schedArchiveInterval time.Duration
-	schedNow             func() time.Time
-	schedFiredMinute     map[string]time.Time
-	lastArchiveAt        time.Time
-
-	p2pMu          sync.RWMutex
-	p2pNodeID      string
-	p2pMode        string
-	p2pByoRelayURL string
-
 	approvalWaitersMu sync.Mutex
 	approvalWaiters   map[string]chan approvalWaitResult
 
@@ -186,7 +168,7 @@ type Gateway struct {
 	sshClients   map[string]*clefclient.Client
 	sshPtyHosts  map[string]string
 
-	toolExecHook func(ctx context.Context, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error)
+	toolExecHook func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error)
 }
 
 type approvalWaitResult struct {
@@ -196,6 +178,9 @@ type approvalWaitResult struct {
 }
 
 func NewGateway(cfg GatewayConfig) (*Gateway, error) {
+	if strings.TrimSpace(cfg.SolirHome) == "" {
+		return nil, fmt.Errorf("solir home is required")
+	}
 	if cfg.Driver == nil {
 		cfg.Driver = sandbox.NewDefaultDriver()
 	}
@@ -204,50 +189,48 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 	}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	g := &Gateway{
-		cfg:                  cfg,
-		orch:                 NewOrchestrationStore(),
-		scrubber:             NewSecretScrubber(),
-		secrets:              NewRuntimeSecretStore(),
-		idem:                 NewIdempotencyStore(512),
-		handlers:             make(map[clefpb.ClefOp]opHandler),
-		permissionMode:       clefpb.PermissionMode_PERMISSION_MODE_STANDARD,
-		locale:               "en-US",
-		projectsMeta:         make(map[string]*clefpb.Project),
-		sessionsMeta:         make(map[string]*clefpb.Session),
-		sessionCheckpoints:   make(map[string][]persistedCheckpoint),
-		workspaceLayoutMode:  "chat",
-		profiles:             defaultAgentProfiles(),
-		automations:          make(map[string]*clefpb.Automation),
-		approvals:            make(map[string]*clefpb.ApprovalRecord),
-		maasProviders:        make(map[string]*maas.MaasProvider),
-		maasRouting:          defaultMaasRouting(),
-		peers:                make(map[*peerConn]struct{}),
-		baseCtx:              baseCtx,
-		baseCancel:           baseCancel,
-		sessionRunStatus:     make(map[string]string),
-		sessionLastOutput:    make(map[string]string),
-		sessionArtifacts:     make(map[string][]string),
-		sessionMemoryUpdated: make(map[string]bool),
-		sessionRunPrefs:      make(map[string]sessionRunPreference),
-		coordSessionTokens:   make(map[string]struct{}),
-		activeWaves:          make(map[string]*persistedCoordinationWave),
-		pendingWakeups:       make(map[string][]persistedPendingWakeup),
-		waveDepthByParent:    make(map[string]int),
-		approvalWaiters:      make(map[string]chan approvalWaitResult),
-		sshClients:           make(map[string]*clefclient.Client),
-		sshPtyHosts:          make(map[string]string),
-		maxCoordWaves:        defaultMaxAutonomousWaves,
-		maxThreadsPerWave:    defaultMaxThreadsPerWave,
-		persistHostSecrets:   cfg.PersistHostSecrets,
-		remoteConvBySession:  make(map[string]string),
-		sessionByRemoteConv:  make(map[string]string),
-		remoteSubs:           make(map[string]string),
-		remoteCursorByConv:   make(map[string]uint64),
-		schedFiredMinute:     make(map[string]time.Time),
+		cfg:                 cfg,
+		orch:                NewOrchestrationStore(),
+		scrubber:            NewSecretScrubber(),
+		secrets:             NewRuntimeSecretStore(),
+		handlers:            make(map[clefpb.ClefOp]opHandler),
+		permissionMode:      clefpb.PermissionMode_PERMISSION_MODE_STANDARD,
+		locale:              "en-US",
+		projectsMeta:        make(map[string]*clefpb.Project),
+		sessionsMeta:        make(map[string]*clefpb.Session),
+		sessionCheckpoints:  make(map[string][]persistedCheckpoint),
+		profiles:            defaultAgentProfiles(),
+		automations:         make(map[string]*clefpb.Automation),
+		approvals:           make(map[string]*clefpb.ApprovalRecord),
+		maasProviders:       make(map[string]*maas.MaasProvider),
+		maasRouting:         defaultMaasRouting(),
+		peers:               make(map[*peerConn]struct{}),
+		baseCtx:             baseCtx,
+		baseCancel:          baseCancel,
+		sessionActivity:     make(map[string]sessionActivity),
+		coordSessionTokens:  make(map[string]struct{}),
+		activeWaves:         make(map[string]*persistedCoordinationWave),
+		pendingWakeups:      make(map[string][]persistedPendingWakeup),
+		waveDepthByParent:   make(map[string]int),
+		maxCoordWaves:       defaultMaxAutonomousWaves,
+		maxThreadsPerWave:   defaultMaxThreadsPerWave,
+		persistHostSecrets:  cfg.PersistHostSecrets,
+		remoteConvBySession: make(map[string]string),
+		sessionByRemoteConv: make(map[string]string),
+		remoteSubs:          make(map[string]string),
+		remoteCursorByConv:  make(map[string]uint64),
+		approvalWaiters:     make(map[string]chan approvalWaitResult),
+		sshClients:          make(map[string]*clefclient.Client),
+		sshPtyHosts:         make(map[string]string),
 	}
+	g.projects = projects.NewManager(cfg.SolirHome, g.resolveSessionDir)
 	g.initConnectorManager()
-	g.loadPersistedState()
+	if err := g.loadPersistedState(); err != nil {
+		g.stopRuntime()
+		return nil, err
+	}
 	if err := g.initRuntimeSubsystems(); err != nil {
+		g.stopRuntime()
 		return nil, err
 	}
 	g.registerAllHandlers()
@@ -278,37 +261,34 @@ func (g *Gateway) initConnectorManager() {
 }
 
 func (g *Gateway) initRuntimeSubsystems() error {
-	if err := g.initStageASubsystems(); err != nil {
+	if err := g.initOrchestration(); err != nil {
 		return err
 	}
-	if err := g.initStageCSubsystems(); err != nil {
-		g.closeStageASubsystems()
+	if err := g.initExtensions(); err != nil {
 		return err
 	}
-	if err := g.initStageDSubsystems(); err != nil {
-		g.closeStageASubsystems()
+	if err := g.initRemote(); err != nil {
 		return err
 	}
 	proxy, err := sandbox.StartNetworkProxy(g.cfg.Policy, g.handleDomainElevation)
 	if err != nil {
-		g.closeStageASubsystems()
 		return err
 	}
 	g.proxy = proxy
 	g.pty = sandbox.NewPTYManager(sandbox.PTYManagerConfig{
-		Driver:                  g.cfg.Driver,
-		Policy:                  g.cfg.Policy,
-		UserHome:                g.cfg.UserHome,
-		ProxyURL:                g.ProxyURL,
-		ScrubBytes:              g.scrubber.ScrubBytes,
-		SecretValues:            g.scrubber.SnapshotSecrets,
-		OnOutput:                g.handlePTYOutput,
-		WriteStdinContextPolicy: g.evaluateAgentPTYWriteStdin,
+		Driver:           g.cfg.Driver,
+		Policy:           g.cfg.Policy,
+		UserHome:         g.cfg.UserHome,
+		ProxyURL:         g.ProxyURL,
+		ScrubBytes:       g.scrubber.ScrubBytes,
+		SecretValues:     g.scrubber.SnapshotSecrets,
+		OnOutput:         g.handlePTYOutput,
+		WriteStdinPolicy: g.evaluateAgentPTYWriteStdin,
 	})
 	return nil
 }
 
-func (g *Gateway) Close() error {
+func (g *Gateway) stopRuntime() {
 	if g.connector != nil {
 		if err := g.connector.Close(); err != nil {
 			slog.Debug("connector close error", "err", err)
@@ -319,8 +299,12 @@ func (g *Gateway) Close() error {
 	}
 	g.closeCoordinatorBridge()
 	g.closeManagedResources()
-	g.closeStageASubsystems()
+	g.closeOrchestration()
 	g.asyncWG.Wait()
+}
+
+func (g *Gateway) Close() error {
+	g.stopRuntime()
 	var firstErr error
 	if g.proxy != nil {
 		if err := g.proxy.Close(); err != nil {
@@ -341,11 +325,6 @@ func (g *Gateway) closeManagedResources() {
 			slog.Debug("pty close error", "err", err)
 		}
 	}
-	if g.cfg.ComputerUse != nil {
-		if err := g.cfg.ComputerUse.Close(); err != nil {
-			slog.Debug("computeruse close error", "err", err)
-		}
-	}
 	if g.cfg.Loop != nil {
 		g.cfg.Loop.Close()
 	}
@@ -356,27 +335,6 @@ func (g *Gateway) closeManagedResources() {
 		}
 	}
 	g.closeStageCSubsystems()
-}
-
-// ApplyHostComputerUse updates the host-owned embedded cua-driver socket descriptor
-// received exclusively over the private Desktop Host -> solird stdin pipe.
-func (g *Gateway) ApplyHostComputerUse(ep computeruse.Endpoint) {
-	if g.cfg.ComputerUse == nil {
-		return
-	}
-	g.cfg.ComputerUse.ApplyHostEndpoint(ep)
-}
-
-func (g *Gateway) activeComputerUseEndpoint() (computeruse.Endpoint, bool) {
-	if g.cfg.ComputerUse == nil {
-		return computeruse.Endpoint{}, false
-	}
-	return g.cfg.ComputerUse.ActiveEndpoint()
-}
-
-// Scrubber exposes the gateway SecretScrubber so keychain updates refresh active masks.
-func (g *Gateway) Scrubber() *SecretScrubber {
-	return g.scrubber
 }
 
 // ApplyHostSecrets updates solird's RAM-only secret store and refreshes SecretScrubber masks.
@@ -392,43 +350,10 @@ func (g *Gateway) ApplyHostSecrets(set map[string]string, del []string) {
 	}
 }
 
-func (g *Gateway) SetP2PStatus(nodeID, mode, byoRelayURL string) {
-	g.p2pMu.Lock()
-	g.p2pNodeID = strings.TrimSpace(nodeID)
-	g.p2pMode = strings.TrimSpace(mode)
-	g.p2pByoRelayURL = strings.TrimSpace(byoRelayURL)
-	g.p2pMu.Unlock()
-}
-
-func (g *Gateway) p2pStatusSnapshot() *clefpb.P2PStatus {
-	g.p2pMu.RLock()
-	nodeID := g.p2pNodeID
-	mode := g.p2pMode
-	byoRelay := g.p2pByoRelayURL
-	g.p2pMu.RUnlock()
-	if mode == "" {
-		mode = "local-first"
-	}
-	transport := "unix-socket / iroh-pqc"
-	if nodeID != "" {
-		transport = "unix-socket + iroh-p2p"
-	}
-	return &clefpb.P2PStatus{
-		Product:      "Solir",
-		Architecture: "Stave x Clef",
-		Transport:    transport,
-		Mode:         mode,
-		ByoRelayUrl:  byoRelay,
-		PqcHandshake: "X25519+ML-KEM-1024",
-		PqcUpdater:   "TUF+Ed25519+ML-DSA-87",
-		NodeId:       nodeID,
-	}
-}
-
 func (g *Gateway) SetPersistHostSecrets(fn func(set map[string]string, deleteKeys []string)) {
-	g.persistMu.Lock()
+	g.hostSecretsMu.Lock()
 	g.persistHostSecrets = fn
-	g.persistMu.Unlock()
+	g.hostSecretsMu.Unlock()
 }
 
 func (g *Gateway) PersistHostSecrets(set map[string]string, del []string) {
@@ -440,9 +365,9 @@ func (g *Gateway) PersistHostSecrets(set map[string]string, del []string) {
 	if g.pluginMgr != nil {
 		g.pluginMgr.OnSecretsUpdated()
 	}
-	g.persistMu.RLock()
+	g.hostSecretsMu.RLock()
 	fn := g.persistHostSecrets
-	g.persistMu.RUnlock()
+	g.hostSecretsMu.RUnlock()
 	if fn != nil {
 		fn(set, del)
 	}
@@ -573,12 +498,25 @@ func (g *Gateway) sendRPCError(conn *peerConn, reqID string, rpcErr *clefpb.RpcE
 	g.trySendProto(conn, bus.FrameKindRPCRes, scrubbed)
 }
 
+func responseCacheKey(peer PeerContext, req *clefpb.RpcRequest) string {
+	key := strings.TrimSpace(req.GetIdempotencyKey())
+	if key == "" {
+		return ""
+	}
+	return fmt.Sprintf("%q/%q/%q/%d/%x/%q", peer.Transport, peer.Principal.DeviceID, peer.DevicePubKeyHex, req.GetOp(), sha256.Sum256(req.GetPayload()), key)
+}
+
 func (g *Gateway) handleClientRPC(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) {
 	if code, reason, i18nKey, allowed := AuthorizeOp(conn.peer, req.GetOp()); !allowed {
 		g.sendRPCError(conn, req.GetReqId(), newRpcError(code, reason, i18nKey, req.GetOp().String(), opMetadata(req.GetOp())))
 		return
 	}
-	if cached, ok := g.idem.Get(req.GetIdempotencyKey()); ok {
+	if !threadOperationEnabled(req.GetOp()) {
+		g.sendRPCError(conn, req.GetReqId(), newRpcError(clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED, "WORKSPACE_PROTECTED", "err.unsupported_op", req.GetOp().String(), opMetadata(req.GetOp())))
+		return
+	}
+	cacheKey := responseCacheKey(conn.peer, req)
+	if cached, ok := g.idem.get(cacheKey); ok {
 		g.trySendProto(conn, bus.FrameKindRPCRes, &clefpb.RpcResponse{
 			ReqId:   req.GetReqId(),
 			Ok:      true,
@@ -617,7 +555,7 @@ func (g *Gateway) handleClientRPC(ctx context.Context, conn *peerConn, req *clef
 			return
 		}
 	}
-	g.idem.Put(req.GetIdempotencyKey(), outBytes)
+	g.idem.put(cacheKey, outBytes)
 	g.trySendProto(conn, bus.FrameKindRPCRes, &clefpb.RpcResponse{
 		ReqId:   req.GetReqId(),
 		Ok:      true,
@@ -697,19 +635,36 @@ func (g *Gateway) RequestApproval(
 	conn *peerConn,
 	req *clefpb.ApprovalRequest,
 ) (*clefpb.ApprovalReply, string, error) {
+	return g.requestApproval(ctx, conn, req, "", "")
+}
+
+func (g *Gateway) requestApproval(ctx context.Context, conn *peerConn, req *clefpb.ApprovalRequest, runtime, operation string, scope ...string) (*clefpb.ApprovalReply, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	if err := g.checkApprovalPermissionHook(ctx, req); err != nil {
 		return nil, "", err
 	}
 	if conn == nil {
 		conn = g.anyActivePeer()
 	}
-	canWaitIM := !isApprovalRequestRedline(req) && g.hasInteractiveIMApprovalPlugin()
-	if conn == nil && !canWaitIM {
+	if conn == nil && (isApprovalRequestRedline(req) || !g.hasInteractiveIMApprovalPlugin()) {
 		return nil, "", errors.New("no active client connected to authorize approval")
 	}
 	if g.cfg.Trust == nil {
 		return nil, "", errors.New("trust authority not initialized")
 	}
+	rule := g.approvalRule(conn, req, runtime, operation, scope)
+	req.AllowRememberForProject = rule.ID != ""
+	if conn != nil && rule.Status == auth.TrustStatusTrusted {
+		scope := clefpb.GrantScope_GRANT_SCOPE_PROJECT
+		g.recordApproval(buildApprovalRecord(req, conn.peer.Transport, clefpb.ApprovalStatus_APPROVAL_STATUS_APPROVED, scope, ""))
+		return &clefpb.ApprovalReply{ApprovalId: req.GetApprovalId(), GrantScope: scope}, "", nil
+	}
+	return g.issueApproval(ctx, conn, req, rule)
+}
+
+func (g *Gateway) issueApproval(ctx context.Context, conn *peerConn, req *clefpb.ApprovalRequest, rule auth.TrustLedgerEntry) (*clefpb.ApprovalReply, string, error) {
 	nonce, exp, err := g.cfg.Trust.IssueNonce(3 * time.Minute)
 	if err != nil {
 		return nil, "", err
@@ -717,7 +672,7 @@ func (g *Gateway) RequestApproval(
 	req.Nonce = nonce
 	req.ExpiresAtUnix = exp.Unix()
 	if req.ChallengeHash == "" {
-		sum := sha256.Sum256([]byte(req.GetApprovalId() + "|" + req.GetTargetResource() + "|" + req.GetImpactScope()))
+		sum := sha256.Sum256([]byte(req.GetApprovalId() + "|" + req.GetTargetResource() + "|" + req.GetImpactScope() + "|" + rule.ID))
 		req.ChallengeHash = hex.EncodeToString(sum[:])
 	}
 
@@ -731,67 +686,54 @@ func (g *Gateway) RequestApproval(
 	g.recordApproval(buildApprovalRecord(req, channel, clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING, clefpb.GrantScope_GRANT_SCOPE_UNSPECIFIED, ""))
 	g.notifyIMApprovalAsync(req)
 
-	if conn == nil {
-		return g.awaitApprovalWaiterOnly(ctx, waiterCh, exp)
-	}
-	return g.awaitApprovalClientOrWaiter(ctx, conn, req, waiterCh)
-}
-
-func (g *Gateway) awaitApprovalWaiterOnly(ctx context.Context, waiterCh <-chan approvalWaitResult, exp time.Time) (*clefpb.ApprovalReply, string, error) {
-	timer := time.NewTimer(time.Until(exp))
-	defer timer.Stop()
-	select {
-	case res := <-waiterCh:
-		return res.reply, res.stamp, res.err
-	case <-timer.C:
-		return nil, "", errors.New("approval request timed out")
-	case <-ctx.Done():
-		return nil, "", ctx.Err()
-	}
-}
-
-func (g *Gateway) awaitApprovalClientOrWaiter(
-	ctx context.Context,
-	conn *peerConn,
-	req *clefpb.ApprovalRequest,
-	waiterCh <-chan approvalWaitResult,
-) (*clefpb.ApprovalReply, string, error) {
-	callCtx, cancelCall := context.WithCancel(ctx)
-	defer cancelCall()
-	clientCh := make(chan approvalWaitResult, 1)
-	go func() {
-		replyBytes, err := g.callClient(callCtx, conn, clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST, req)
-		if err != nil {
-			clientCh <- approvalWaitResult{err: err}
-			return
+	resolved := false
+	defer func() {
+		if !resolved {
+			g.recordApproval(buildApprovalRecord(req, channel, clefpb.ApprovalStatus_APPROVAL_STATUS_REJECTED, clefpb.GrantScope_GRANT_SCOPE_DENY, ""))
 		}
-		var reply clefpb.ApprovalReply
-		if err := proto.Unmarshal(replyBytes, &reply); err != nil {
-			clientCh <- approvalWaitResult{err: fmt.Errorf("invalid approval reply: %w", err)}
-			return
-		}
-		stamp, err := g.cfg.Trust.VerifyAndStampApproval(
-			reply.GetPublicKeyHex(),
-			req.GetChallengeHash(),
-			req.GetNonce(),
-			grantScopeName(reply.GetGrantScope()),
-			reply.GetSignatureHex(),
-		)
-		if err != nil {
-			clientCh <- approvalWaitResult{err: fmt.Errorf("INV-09 approval verification rejected: %w", err)}
-			return
-		}
-		status := approvalStatusForGrant(reply.GetGrantScope())
-		g.recordApproval(buildApprovalRecord(req, conn.peer.Transport, status, reply.GetGrantScope(), stamp))
-		clientCh <- approvalWaitResult{reply: &reply, stamp: stamp}
 	}()
-	select {
-	case res := <-waiterCh:
-		cancelCall()
-		return res.reply, res.stamp, res.err
-	case res := <-clientCh:
-		return res.reply, res.stamp, res.err
+	approvalCtx, cancel := context.WithDeadline(ctx, exp)
+	defer cancel()
+	result := g.awaitApproval(approvalCtx, conn, req, waiterCh)
+	reply, stamp, err := result.reply, result.stamp, result.err
+	if err != nil {
+		return nil, "", err
 	}
+	if reply.GetGrantScope() == clefpb.GrantScope_GRANT_SCOPE_PROJECT {
+		if _, err := g.trustLedger.SetTrust(rule.ID, rule.Kind, rule.SubjectPath, rule.ContentSHA256, true, rule.Capabilities); err != nil {
+			return nil, "", err
+		}
+	}
+	resolved = true
+	status := approvalStatusForGrant(reply.GetGrantScope())
+	g.recordApproval(buildApprovalRecord(req, channel, status, reply.GetGrantScope(), stamp))
+	return reply, stamp, nil
+}
+func (g *Gateway) checkTurnApproval(ctx context.Context, req *clefpb.ApprovalRequest, replyBytes []byte) (*clefpb.ApprovalReply, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	var reply clefpb.ApprovalReply
+	if err := proto.Unmarshal(replyBytes, &reply); err != nil {
+		return nil, "", fmt.Errorf("invalid approval reply: %w", err)
+	}
+	scope := reply.GetGrantScope()
+	allowed := scope == clefpb.GrantScope_GRANT_SCOPE_ONCE || scope == clefpb.GrantScope_GRANT_SCOPE_DENY || (req.GetAllowRememberForProject() && scope == clefpb.GrantScope_GRANT_SCOPE_PROJECT)
+	if reply.GetApprovalId() != req.GetApprovalId() || !allowed {
+		return nil, "", errors.New("approval must match the pending request and allowed scope")
+	}
+	stamp, err := g.cfg.Trust.VerifyAndStampApproval(
+		reply.GetPublicKeyHex(),
+		req.GetChallengeHash(),
+		req.GetNonce(),
+		grantScopeName(reply.GetGrantScope()),
+		reply.GetSignatureHex(),
+	)
+	if err != nil {
+		return nil, "", fmt.Errorf("INV-09 approval verification rejected: %w", err)
+	}
+
+	return &reply, stamp, nil
 }
 
 func approvalStatusForGrant(scope clefpb.GrantScope) clefpb.ApprovalStatus {
@@ -894,6 +836,26 @@ func (g *Gateway) deliverReverseRPCResponse(conn *peerConn, res *clefpb.RpcRespo
 	}
 }
 
+func (g *Gateway) activeAntigravity(projectID string) bool {
+	g.runStateMu.RLock()
+	var running []string
+	for id, activity := range g.sessionActivity {
+		if activity.runID != "" {
+			running = append(running, id)
+		}
+	}
+	g.runStateMu.RUnlock()
+	g.stateMu.RLock()
+	defer g.stateMu.RUnlock()
+	for _, id := range running {
+		sess := g.sessionsMeta[id]
+		if sess.GetToolId() == "agy" && (projectID == "" || sess.GetProjectId() == projectID) {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *Gateway) handleDomainElevation(ctx context.Context, host, projectID string) (sandbox.GrantScope, error) {
 	receipt, decision := g.evaluateGuardianDecision(auth.GuardianActionInput{
 		ProjectID:      projectID,
@@ -904,20 +866,22 @@ func (g *Gateway) handleDomainElevation(ctx context.Context, host, projectID str
 	if decision == auth.GuardianDeny {
 		return sandbox.ScopeDeny, fmt.Errorf("guardian denied outbound access to %s: %s", host, receipt.Rationale)
 	}
-	if decision == auth.GuardianAllowLowRisk {
-		return sandbox.ScopeOnce, nil
+	if host == "lh3.googleusercontent.com" && g.activeAntigravity(projectID) {
+		return sandbox.ScopeDeny, nil
 	}
-	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
-		ApprovalId:              fmt.Sprintf("ap-dom-%d", time.Now().UnixNano()),
-		ProjectId:               projectID,
-		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_DOMAIN_ACCESS,
-		RiskLevel:               clefpb.RiskLevel_RISK_LEVEL_CRITICAL,
-		TargetResource:          host,
-		ImpactScope:             fmt.Sprintf("Outbound HTTPS access to %s", host),
-		AllowRememberForProject: true,
-	})
+	reply, _, err := g.requestApproval(ctx, nil, &clefpb.ApprovalRequest{
+		ApprovalId:     fmt.Sprintf("ap-dom-%d", time.Now().UnixNano()),
+		ProjectId:      projectID,
+		Kind:           clefpb.ApprovalKind_APPROVAL_KIND_DOMAIN_ACCESS,
+		RiskLevel:      clefpb.RiskLevel_RISK_LEVEL_CRITICAL,
+		TargetResource: host,
+		ImpactScope:    "Network access",
+	}, "sandbox", "domain")
 	if err != nil {
 		return sandbox.ScopeDeny, err
+	}
+	if reply.GetGrantScope() == clefpb.GrantScope_GRANT_SCOPE_PROJECT {
+		return sandbox.ScopeOnce, nil
 	}
 	return grantScopeFromPB(reply.GetGrantScope()), nil
 }
@@ -1086,7 +1050,7 @@ func (g *Gateway) syncApprovalToSessionAndParent(rec *clefpb.ApprovalRecord) {
 		parentID = strings.TrimSpace(orig.GetParentSessionId())
 		childTitle = fallbackStr(orig.GetTitle(), sid)
 		if orig.GetPendingApproval() != hasPending {
-			updated = proto.Clone(orig).(*clefpb.Session)
+			updated = proto.CloneOf(orig)
 			updated.PendingApproval = hasPending
 			updated.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 			g.sessionsMeta[sid] = updated
@@ -1097,7 +1061,7 @@ func (g *Gateway) syncApprovalToSessionAndParent(rec *clefpb.ApprovalRecord) {
 	g.syncApprovalRunStatus(sid, rec.GetStatus(), hasPending)
 	if updated != nil {
 		g.savePersistedState()
-		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, updated)
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, g.sessionSnapshot(sid))
 	}
 	if rec.GetStatus() == clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING && parentID != "" {
 		scope := fallbackStr(rec.GetImpactScope(), rec.GetAction())
@@ -1146,4 +1110,27 @@ func defaultAgentProfiles() map[string]*clefpb.AgentProfile {
 			Description: "Ships end-to-end changes inside isolated worktrees.", DefaultToolId: "codex",
 		},
 	}
+}
+
+func (g *Gateway) awaitApproval(approvalCtx context.Context, conn *peerConn, req *clefpb.ApprovalRequest, waiterCh <-chan approvalWaitResult) approvalWaitResult {
+	clientCh := make(chan approvalWaitResult, 1)
+	if conn != nil {
+		go func() {
+			raw, err := g.callClient(approvalCtx, conn, clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST, req)
+			if err != nil {
+				clientCh <- approvalWaitResult{err: err}
+				return
+			}
+			reply, stamp, err := g.checkTurnApproval(approvalCtx, req, raw)
+			clientCh <- approvalWaitResult{reply: reply, stamp: stamp, err: err}
+		}()
+	}
+	var result approvalWaitResult
+	select {
+	case <-approvalCtx.Done():
+		return approvalWaitResult{err: approvalCtx.Err()}
+	case result = <-waiterCh:
+	case result = <-clientCh:
+	}
+	return result
 }

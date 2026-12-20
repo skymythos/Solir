@@ -68,7 +68,7 @@ func (g *Gateway) maybeAutoNameSession(sid, prompt string) {
 	var updated *clefpb.Session
 	g.stateMu.Lock()
 	if orig := g.sessionsMeta[cleanSID]; orig != nil && isDefaultSessionTitle(orig.GetTitle()) {
-		updated = proto.Clone(orig).(*clefpb.Session)
+		updated = proto.CloneOf(orig)
 		updated.Title = summary
 		updated.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		g.sessionsMeta[cleanSID] = updated
@@ -81,9 +81,10 @@ func (g *Gateway) maybeAutoNameSession(sid, prompt string) {
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, cleanSID, updated)
 }
 
-func (g *Gateway) captureInitialTurnCheckpoint(ctx context.Context, sid, projectID, runID string) (string, string, bool) {
-	workDir := strings.TrimSpace(g.resolveRunWorkDir(sid, projectID))
-	if workDir == "" {
+func (g *Gateway) captureInitialTurnCheckpoint(ctx context.Context, sid, runID string) (string, string, bool) {
+	session := g.sessionSnapshot(sid)
+	workDir, err := g.resolveWritableSessionDir(session.GetProjectId(), sid)
+	if err != nil {
 		return "", "", false
 	}
 	treeSHA, _, ok, err := projects.CreateGitCheckpoint(ctx, workDir, sid, runID)
@@ -137,13 +138,13 @@ func mergePersistedCheckpoint(prev, next persistedCheckpoint) persistedCheckpoin
 	return out
 }
 
-func (g *Gateway) refreshTurnGitCheckpoint(ctx context.Context, sid, projectID, runID, prompt string) {
+func (g *Gateway) refreshTurnGitCheckpoint(ctx context.Context, sid, runID, prompt string) {
 	cleanSID := strings.TrimSpace(sid)
 	cleanRunID := strings.TrimSpace(runID)
 	if cleanSID == "" || cleanRunID == "" {
 		return
 	}
-	treeSHA, workDir, ok := g.captureInitialTurnCheckpoint(ctx, cleanSID, projectID, cleanRunID)
+	treeSHA, workDir, ok := g.captureInitialTurnCheckpoint(ctx, cleanSID, cleanRunID)
 	if !ok && !g.hasSessionCheckpoint(cleanSID, cleanRunID) {
 		g.recordSessionCheckpoint(persistedCheckpoint{
 			CheckpointID: cleanRunID,
@@ -176,19 +177,6 @@ func (g *Gateway) hasSessionCheckpoint(sid, checkpointID string) bool {
 		}
 	}
 	return false
-}
-
-func (g *Gateway) deleteSessionCheckpointsAndSubagents(sid string) {
-	cleanSID := strings.TrimSpace(sid)
-	if cleanSID == "" {
-		return
-	}
-	g.stateMu.Lock()
-	delete(g.sessionCheckpoints, cleanSID)
-	g.stateMu.Unlock()
-	if g.orch != nil {
-		g.orch.DeleteSubagentsForSession(cleanSID)
-	}
 }
 
 func (g *Gateway) upsertAndPublishSubagent(act *clefpb.SubagentActivity) {
@@ -397,7 +385,11 @@ func (g *Gateway) maybeRestoreRevertGit(
 	if !parsed.revertGit || !hasCP || strings.TrimSpace(cp.TreeSHA) == "" {
 		return false, "", 0, nil
 	}
-	workDir := fallbackStr(cp.WorkDir, g.resolveRunWorkDir(parsed.sid, ""))
+	session := g.sessionSnapshot(parsed.sid)
+	workDir, dirErr := g.resolveWritableSessionDir(session.GetProjectId(), parsed.sid)
+	if dirErr != nil || cp.WorkDir != "" && cp.WorkDir != workDir {
+		return false, "", 0, errors.New("checkpoint not in this isolated workspace")
+	}
 	if workDir == "" {
 		return false, "", 0, fmt.Errorf("work directory unavailable for session %q", parsed.sid)
 	}
@@ -434,7 +426,7 @@ func (g *Gateway) applyTruncatedSessionMeta(sid string, lastSeq int64, eventCoun
 	if orig == nil {
 		return nil
 	}
-	updated := proto.Clone(orig).(*clefpb.Session)
+	updated := proto.CloneOf(orig)
 	updated.LastSeq = lastSeq
 	updated.EventCount = clampInt32(eventCount)
 	updated.PendingApproval = pendingApproval

@@ -40,44 +40,47 @@ func (g *Gateway) registerGitPortsPRHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_GITHUB_PR_CREATE] = g.opGitHubPRCreate
 }
 
+func (g *Gateway) resolveSessionDir(projectID, sessionID string) (string, error) {
+	_, dir, err := g.resolveWorkspaceActionDir(projectID, sessionID)
+	return dir, err
+}
+
 func (g *Gateway) resolveWorkspaceActionDir(projectID, sessionID string) (string, string, error) {
 	pid := strings.TrimSpace(projectID)
-	sessProjID, worktreeDir := g.resolveSessionWorktreeDir(sessionID)
-	if pid == "" {
-		pid = sessProjID
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return g.resolveLocalProjectDir(pid)
 	}
-	if worktreeDir != "" {
-		return pid, worktreeDir, nil
+	sess, remote := g.isRemoteSession(sid)
+	if sess == nil || remote || sess.GetProjectId() == "" {
+		return "", "", fmt.Errorf("local workspace unavailable for session %q", sid)
 	}
+	if pid != "" && pid != sess.GetProjectId() {
+		return "", "", errors.New("session does not belong to the requested project")
+	}
+	pid, dir, err := g.resolveLocalProjectDir(sess.GetProjectId())
+	if err != nil {
+		return "", "", err
+	}
+	wt := strings.TrimSpace(sess.GetWorktreePath())
+	if wt == "" && sess.GetWorktreeMode() != "worktree" {
+		return pid, dir, nil
+	}
+	if err := g.validateWorkspaceLocation(sess); err != nil {
+		return "", "", err
+	}
+	return pid, wt, nil
+}
+
+func (g *Gateway) resolveLocalProjectDir(pid string) (string, string, error) {
 	if pid == "" {
 		return "", "", errors.New("project_id is required")
 	}
-	dir := strings.TrimSpace(g.ProjectDir(pid))
-	if dir == "" {
-		return "", "", fmt.Errorf("project %q not found", pid)
+	project, remote := g.isRemoteProject(pid)
+	if project == nil || remote || strings.TrimSpace(project.GetDir()) == "" {
+		return "", "", fmt.Errorf("local project %q not found", pid)
 	}
-	return pid, dir, nil
-}
-
-func (g *Gateway) resolveSessionWorktreeDir(sessionID string) (string, string) {
-	sid := strings.TrimSpace(sessionID)
-	if sid == "" {
-		return "", ""
-	}
-	sess := g.sessionSnapshot(sid)
-	if sess == nil {
-		return "", ""
-	}
-	projID := strings.TrimSpace(sess.GetProjectId())
-	wt := strings.TrimSpace(sess.GetWorktreePath())
-	if wt == "" {
-		return projID, ""
-	}
-	info, err := os.Stat(wt)
-	if err != nil || !info.IsDir() {
-		return projID, ""
-	}
-	return projID, wt
+	return pid, project.GetDir(), nil
 }
 
 func (g *Gateway) opGitStatus(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -96,6 +99,18 @@ func (g *Gateway) opGitStatus(ctx context.Context, _ *peerConn, req *clefpb.RpcR
 	if err != nil {
 		return nil, err
 	}
+	if in.GetInspectBaseline() {
+		if in.GetSessionId() != "" {
+			return nil, errors.New("inspect the source project, not an existing session")
+		}
+		base, err := projects.InspectBaseline(ctx, dir)
+		if err != nil {
+			return nil, err
+		}
+		out := gitStatusToPB(base.Status)
+		out.BaselineRevision = base.Revision
+		return out, nil
+	}
 	st, err := projects.GitStatus(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -111,7 +126,7 @@ func (g *Gateway) opGitStageUnstage(ctx context.Context, conn *peerConn, req *cl
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
+	dir, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +148,7 @@ func (g *Gateway) opGitDiscard(ctx context.Context, conn *peerConn, req *clefpb.
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
+	dir, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +177,7 @@ func (g *Gateway) opGitCommit(ctx context.Context, conn *peerConn, req *clefpb.R
 		}
 		return &resp, nil
 	}
-	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
+	dir, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +206,10 @@ func (g *Gateway) opGitBranches(ctx context.Context, conn *peerConn, req *clefpb
 		}
 		return &resp, nil
 	}
-	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
+	dir, err := g.resolveSessionDir(in.GetProjectId(), in.GetSessionId())
+	if action := in.GetAction(); action != "" && action != "list" && action != "log" {
+		dir, err = g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +244,10 @@ func (g *Gateway) opGitStash(ctx context.Context, conn *peerConn, req *clefpb.Rp
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
+	dir, err := g.resolveSessionDir(in.GetProjectId(), in.GetSessionId())
+	if action := in.GetAction(); action != "" && action != "list" && action != "log" {
+		dir, err = g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +284,10 @@ func (g *Gateway) opGitLogAndSync(ctx context.Context, conn *peerConn, req *clef
 		}
 		return &resp, nil
 	}
-	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
+	dir, err := g.resolveSessionDir(in.GetProjectId(), in.GetSessionId())
+	if action := in.GetAction(); action != "" && action != "list" && action != "log" {
+		dir, err = g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -311,16 +335,17 @@ func (g *Gateway) opProjectConfigGet(_ context.Context, _ *peerConn, req *clefpb
 		ports = append(ports, clampInt32(p))
 	}
 	return &clefpb.ProjectConfigResponse{
-		ProjectId:      pid,
-		ConfigPath:     cfg.ConfigPath,
-		Found:          true,
-		SetupScripts:   g.projectScriptsToPB(pid, cfg.ConfigPath, cfg.SetupScripts),
-		ArchiveScripts: g.projectScriptsToPB(pid, cfg.ConfigPath, cfg.ArchiveScripts),
-		NamedScripts:   g.projectScriptsToPB(pid, cfg.ConfigPath, cfg.NamedScripts),
-		DeclaredPorts:  ports,
-		DefaultCli:     cfg.Defaults.CLI,
-		DefaultModel:   cfg.Defaults.Model,
-		DefaultProfile: cfg.Defaults.Profile,
+		ProjectId:          pid,
+		ConfigPath:         cfg.ConfigPath,
+		Found:              true,
+		SetupScripts:       g.projectScriptsToPB(pid, cfg.ConfigPath, cfg.SetupScripts),
+		ArchiveScripts:     g.projectScriptsToPB(pid, cfg.ConfigPath, cfg.ArchiveScripts),
+		NamedScripts:       g.projectScriptsToPB(pid, cfg.ConfigPath, cfg.NamedScripts),
+		DeclaredPorts:      ports,
+		RequireQualityGate: cfg.RequireQualityGate,
+		DefaultCli:         cfg.Defaults.CLI,
+		DefaultModel:       cfg.Defaults.Model,
+		DefaultProfile:     cfg.Defaults.Profile,
 	}, nil
 }
 
@@ -336,11 +361,12 @@ func (g *Gateway) opProjectConfigRunScript(
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	pid, workDir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
+	pid := in.GetProjectId()
+	workDir, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := g.loadProjectConfigForRun(pid, workDir)
+	cfg, err := loadProjectConfigForRun(workDir)
 	if err != nil {
 		return nil, err
 	}
@@ -360,26 +386,20 @@ func (g *Gateway) opProjectConfigRunScript(
 			Stderr:           "project script blocked: trust approval required",
 		}, nil
 	}
-	return g.executeTrustedProjectScript(ctx, pid, workDir, script)
+	layout, err := g.resolveProjectScriptLayout()
+	if err != nil {
+		return nil, err
+	}
+	return g.executeTrustedProjectScript(ctx, pid, in.GetSessionId(), workDir, script, layout, false)
 }
 
-func (g *Gateway) loadProjectConfigForRun(projectID, workDir string) (hooks.ProjectConfig, error) {
+func loadProjectConfigForRun(workDir string) (hooks.ProjectConfig, error) {
 	cfg, err := hooks.LoadProjectConfig(workDir)
 	if err != nil {
 		return hooks.ProjectConfig{}, err
 	}
 	if cfg.Found {
 		return cfg, nil
-	}
-	projDir := strings.TrimSpace(g.ProjectDir(projectID))
-	if projDir != "" && projDir != workDir {
-		cfg, err = hooks.LoadProjectConfig(projDir)
-		if err != nil {
-			return hooks.ProjectConfig{}, err
-		}
-		if cfg.Found {
-			return cfg, nil
-		}
 	}
 	return hooks.ProjectConfig{}, errors.New("solir.yaml not found in project")
 }
@@ -418,15 +438,13 @@ func (g *Gateway) verifyOrApproveProjectScriptTrust(
 
 func (g *Gateway) executeTrustedProjectScript(
 	ctx context.Context,
-	projectID, workDir string,
+	projectID, sessionID, workDir string,
 	script hooks.ProjectScript,
+	layout *sandbox.SandboxLayout,
+	readOnly bool,
 ) (*clefpb.ProjectConfigRunScriptResponse, error) {
 	if g.cfg.Driver == nil {
 		return nil, errors.New("sandbox driver unavailable")
-	}
-	layout, err := g.resolveProjectScriptLayout()
-	if err != nil {
-		return nil, err
 	}
 	runCtx := ctx
 	var cancel context.CancelFunc
@@ -436,11 +454,12 @@ func (g *Gateway) executeTrustedProjectScript(
 	}
 	shellBin, shellArgs := projectScriptShellArgs(script.Command)
 	spec := sandbox.ExecSpec{
-		SessionID: sanitizeScriptSessionID("script-" + projectID + "-" + script.Name),
-		ProfileID: "default",
-		WorkDir:   workDir,
-		Binary:    shellBin,
-		Args:      shellArgs,
+		SessionID:       sanitizeScriptSessionID("script-" + sessionID + "-" + script.Name),
+		ProfileID:       "script-" + sessionID,
+		WorkDir:         workDir,
+		ReadOnlyWorkDir: readOnly,
+		Binary:          shellBin,
+		Args:            shellArgs,
 		Env: map[string]string{
 			"SOLIR_PROJECT_ID":   projectID,
 			"SOLIR_SCRIPT_PHASE": script.Phase,
@@ -448,11 +467,6 @@ func (g *Gateway) executeTrustedProjectScript(
 		},
 		Layout:   layout,
 		UserHome: g.cfg.UserHome,
-		Grants: []sandbox.PathGrant{{
-			Path:   workDir,
-			Scope:  sandbox.ScopeOnce,
-			Access: sandbox.AccessReadWrite,
-		}},
 		ProxyURL: g.ProxyURL(),
 	}
 	start := time.Now()
@@ -572,7 +586,7 @@ func (g *Gateway) opGitHubPRCreate(ctx context.Context, conn *peerConn, req *cle
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
+	dir, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
 		return nil, err
 	}

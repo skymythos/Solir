@@ -80,6 +80,7 @@ emit({"type": "result", "session_id": "claude-wt-99", "result": "Patched ledger.
 type claudeE2EMetrics struct {
 	mu           sync.Mutex
 	textChunks   int
+	lastText     string
 	toolCalls    int
 	diffBlocks   int
 	usageUpdates int
@@ -99,6 +100,9 @@ func (m *claudeE2EMetrics) recordDelta(delta *clefpb.SyncDelta) bool {
 	case clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED:
 		var blk clefpb.StreamBlock
 		if proto.Unmarshal(delta.GetPayload(), &blk) == nil {
+			if blk.GetKind() == clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT && delta.GetOp() == clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED {
+				m.lastText = blk.GetContent()
+			}
 			if blk.GetKind() == clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL {
 				m.toolCalls++
 			}
@@ -116,7 +120,7 @@ func (m *claudeE2EMetrics) recordDelta(delta *clefpb.SyncDelta) bool {
 	return false
 }
 
-func TestClaudeWorktreeStreamingApprovalUserInputAndMerge(t *testing.T) {
+func TestClaudeWorktreeStreamingApprovalUserInputAndProtectedOriginal(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/python3"); err != nil {
 		t.Skip("/usr/bin/python3 required for claude worktree gateway test")
 	}
@@ -151,35 +155,30 @@ func TestClaudeWorktreeStreamingApprovalUserInputAndMerge(t *testing.T) {
 	defer cleanup()
 
 	proj := createClaudeTestProject(t, clientConn, repoDir)
-	sess := createClaudeWorktreeSession(t, clientConn, proj.GetId())
+	sess := prepareTestThread(t, gw, clientConn, proj.GetId(), "claude")
 
-	m1 := runClaudeTurnViaGateway(t, clientConn, sess.GetId(), proj.GetId(), "Fix ledger.py bugs", "claude-t1", pubHex, priv)
+	m1 := runClaudeTurnViaGateway(t, clientConn, sess.GetId(), "Fix ledger.py bugs", "claude-t1", pubHex, priv)
 	if m1.approvals == 0 || m1.userInputs == 0 || m1.diffBlocks == 0 || m1.usageUpdates == 0 {
 		t.Fatalf("expected full claude parity signals, got %+v lastErr=%q", m1, m1.lastEvent.GetError())
 	}
 
-	m2 := runClaudeTurnViaGateway(t, clientConn, sess.GetId(), proj.GetId(), "Confirm ready", "claude-t2", pubHex, priv)
-	if m2.textChunks == 0 || !gw.adapters.HasThread(sess.GetId()) {
-		t.Fatalf("expected resumed claude session turn, got metrics=%+v hasThread=%v", m2, gw.adapters.HasThread(sess.GetId()))
+	m2 := runClaudeTurnViaGateway(t, clientConn, sess.GetId(), "Confirm ready", "claude-t2", pubHex, priv)
+	if m2.textChunks == 0 || m2.lastText != "Resumed cleanly." {
+		t.Fatalf("expected resumed claude session turn, got metrics=%+v", m2)
 	}
 
-	mergeRes := callTestRPC(t, clientConn, "r-claude-merge", clefpb.ClefOp_CLEF_OP_SESSION_MERGE, &clefpb.MergeSessionRequest{
-		SessionId:       sess.GetId(),
-		CommitMessage:   "fix(ledger): apply claude worktree patch",
-		CleanupWorktree: true,
-	})
-	if !mergeRes.GetOk() {
-		t.Fatalf("merge claude worktree failed: %s", mergeRes.GetError())
+	assertBlockedMerge(t, clientConn, sess.GetId())
+	if out, err := runPythonTests(sess.GetWorktreePath()); err != nil || !strings.Contains(out, "OK") {
+		t.Fatalf("expected tests to pass in isolated thread: %s %v", out, err)
 	}
-	out, err := runPythonTests(repoDir)
-	if err != nil || !strings.Contains(out, "OK") {
-		t.Fatalf("expected merged python tests to pass, err=%v out=%s", err, out)
+	if _, err := runPythonTests(repoDir); err == nil {
+		t.Fatal("original checkout unexpectedly fixed")
 	}
 }
 
 func createClaudeTestProject(t *testing.T, conn net.Conn, repoDir string) *clefpb.Project {
 	t.Helper()
-	res := callTestRPC(t, conn, "r-claude-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
+	res := callPipeRPC(t, conn, "r-claude-proj", clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{
 		Name:            "ledger-claude",
 		Dir:             repoDir,
 		CoordinatorTool: "claude",
@@ -194,40 +193,17 @@ func createClaudeTestProject(t *testing.T, conn net.Conn, repoDir string) *clefp
 	return &proj
 }
 
-func createClaudeWorktreeSession(t *testing.T, conn net.Conn, projectID string) *clefpb.Session {
-	t.Helper()
-	res := callTestRPC(t, conn, "r-claude-sess", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
-		Title:       "Claude Parity Worktree",
-		ProjectId:   projectID,
-		ToolId:      "claude",
-		UseWorktree: true,
-	})
-	if !res.GetOk() {
-		t.Fatalf("create session failed: %s", res.GetError())
-	}
-	var sess clefpb.Session
-	if err := proto.Unmarshal(res.GetPayload(), &sess); err != nil {
-		t.Fatal(err)
-	}
-	if sess.GetWorktreePath() == "" {
-		t.Fatalf("expected isolated worktree path on claude session")
-	}
-	return &sess
-}
-
 func runClaudeTurnViaGateway(
 	t *testing.T,
 	conn net.Conn,
-	sessionID, projectID, prompt, idemKey, pubHex string,
+	sessionID, prompt, idemKey, pubHex string,
 	priv ed25519.PrivateKey,
 ) *claudeE2EMetrics {
 	t.Helper()
-	sendRes := callTestRPC(t, conn, "r-send-"+idemKey, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
-		SessionId:      sessionID,
-		ProjectId:      projectID,
-		ToolId:         "claude",
-		Prompt:         prompt,
-		IdempotencyKey: idemKey,
+	sendRes := callKeyedRPC(t, conn, "r-send-"+idemKey, idemKey, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{WorkspaceMode: "write",
+		SessionId: sessionID,
+		ToolId:    "claude",
+		Prompt:    prompt,
 	})
 	if !sendRes.GetOk() {
 		t.Fatalf("send claude prompt failed: %s", sendRes.GetError())

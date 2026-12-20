@@ -21,6 +21,7 @@ import type {
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { CliBrandIcon } from "../CliBrandIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SUBAGENT_STATUS_META, SubagentInspectorDrawer } from "./SubagentInspectorDrawer";
@@ -149,13 +150,8 @@ function SubagentRow({
     >
       <div className="flex w-full items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <Bot className="size-3 shrink-0 text-primary/75" />
+          {item.toolId && <CliBrandIcon cliId={item.toolId} className="size-3.5 shrink-0" />}
           <span className="truncate text-xs font-medium text-foreground">{item.role}</span>
-          {item.toolId && (
-            <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">
-              {item.toolId}
-            </span>
-          )}
           {item.model && (
             <span className="hidden shrink-0 font-mono text-[10.5px] text-muted-foreground/80 sm:inline">
               {item.model}
@@ -170,16 +166,19 @@ function SubagentRow({
             <span>{t(meta.labelKey)}</span>
           </Badge>
           <span
+            title={t("subagent.inspect")}
             data-testid={`solir-subagent-inspect-${item.id}`}
             className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-secondary/60 px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground"
           >
             <PanelRightOpen className="size-3" />
-            <span>{t("subagent.inspect")}</span>
+            <span className="sr-only">{t("subagent.inspect")}</span>
           </span>
         </div>
       </div>
       {item.summary && (
-        <p className="truncate pl-4 text-[11.5px] text-muted-foreground">{item.summary}</p>
+        <p title={item.summary} className="truncate pl-5 text-[11.5px] text-muted-foreground">
+          {item.summary}
+        </p>
       )}
     </button>
   );
@@ -249,7 +248,7 @@ export function OrchestrationStatusStrip() {
   return (
     <div
       data-testid="solir-orchestration-status-strip"
-      className="mx-auto w-full max-w-[748px] shrink-0 space-y-2 px-6 pt-3"
+      className="solir-thread-column shrink-0 space-y-2 pt-3"
     >
       {notice && <RecoveryNoticeBanner notice={notice} />}
       {hasPlan && plan && <PlanGoalCard plan={plan} />}

@@ -2,7 +2,7 @@ import { BookOpen, Columns3, GitFork, Layers, ListFilter, Package, Search } from
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Input } from "../ui/primitives";
-import type { ProjectOverviewSection, ProjectOverviewViewMode } from "./projectViewMode";
+import type { ProjectOverviewSection, ProjectOverviewViewMode } from "./projectSessions";
 import { FILTER_LABEL_KEYS } from "./ThreadStatusBadge";
 import {
   THREAD_FILTER_ORDER,

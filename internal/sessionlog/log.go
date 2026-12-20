@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -17,6 +18,8 @@ import (
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 const (
@@ -42,7 +45,6 @@ const (
 	BlockA2UI     StreamBlockKind = "a2ui"
 )
 
-// EventEnvelope is the causal unit stored in events.XXXX.jsonl and pushed over SSE/WS.
 type EventEnvelope struct {
 	SessionID      string          `json:"sessionId"`
 	Epoch          int64           `json:"epoch"`
@@ -67,7 +69,6 @@ type SessionSummary struct {
 	LastSeq         int64     `json:"lastSeq"`
 	EventCount      int       `json:"eventCount"`
 	PendingApproval bool      `json:"pendingApproval"`
-	Archived        bool      `json:"archived,omitempty"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 	CreatedAt       time.Time `json:"createdAt"`
 }
@@ -97,8 +98,6 @@ type Store struct {
 	idemIndex      map[string]map[string]EventEnvelope
 	indexMu        sync.Mutex
 	indexDB        *bolt.DB
-	subsMu         sync.RWMutex
-	subs           map[chan EventEnvelope]struct{}
 }
 
 func Open(homeDir string) (*Store, error) {
@@ -119,7 +118,6 @@ func Open(homeDir string) (*Store, error) {
 		epoch:          time.Now().UTC().Unix(),
 		summaries:      make(map[string]*SessionSummary),
 		idemIndex:      make(map[string]map[string]EventEnvelope),
-		subs:           make(map[chan EventEnvelope]struct{}),
 	}
 	if err := s.rebuildIndex(); err != nil {
 		return nil, err
@@ -139,6 +137,23 @@ func (s *Store) Close() error {
 	db := s.indexDB
 	s.indexDB = nil
 	return db.Close()
+}
+
+func (s *Store) Summary(sessionID string) (SessionSummary, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	sum := s.summaries[sessionID]
+	if sum == nil {
+		return SessionSummary{}, false
+	}
+	return *sum, true
+}
+
+func (s *Store) RecordedEvent(sessionID, key string) (EventEnvelope, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	event, found := s.idemIndex[sessionID][strings.TrimSpace(key)]
+	return event, found
 }
 
 // ListSummaries returns all sessions sorted by UpdatedAt descending.
@@ -232,7 +247,7 @@ func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
 	}
 
 	now := time.Now().UTC()
-	sum := s.upsertSummaryLocked(parsed, now)
+	sum := s.nextSummaryLocked(parsed, now)
 	finalPayload, attachmentURI, err := s.maybeOffloadPayloadLocked(parsed.sessionID, parsed.rawPayload)
 	if err != nil {
 		return EventEnvelope{}, false, err
@@ -259,17 +274,20 @@ func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
 	if err := s.persistEventLocked(sessionDir, sum, env); err != nil {
 		return EventEnvelope{}, false, err
 	}
+	s.summaries[sidStr] = sum
 	s.recordIdempotencyLocked(sidStr, env)
+	if summaryErr := statefile.WriteJSON(filepath.Join(sessionDir, "summary.json"), sum); summaryErr != nil {
+		slog.Warn("update derived session summary failed", "sessionId", sidStr, "err", summaryErr)
+	}
 	if idxErr := s.syncEventToBboltLocked(sum, env); idxErr != nil {
 		slog.Warn("sync session event to derived index failed", "sessionId", sidStr, "err", idxErr)
 	}
-	s.publish(env)
 	return env, false, nil
 }
 
-func (s *Store) upsertSummaryLocked(in validatedAppendInput, now time.Time) *SessionSummary {
+func (s *Store) nextSummaryLocked(in validatedAppendInput, now time.Time) *SessionSummary {
 	sid := string(in.sessionID)
-	sum, ok := s.summaries[sid]
+	prev, ok := s.summaries[sid]
 	if !ok {
 		cli := in.cli
 		if cli == "" {
@@ -279,7 +297,7 @@ func (s *Store) upsertSummaryLocked(in validatedAppendInput, now time.Time) *Ses
 		if title == "" {
 			title = "New Session"
 		}
-		sum = &SessionSummary{
+		return &SessionSummary{
 			ID:        sid,
 			Title:     title,
 			ProjectID: in.projectID,
@@ -288,16 +306,15 @@ func (s *Store) upsertSummaryLocked(in validatedAppendInput, now time.Time) *Ses
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		s.summaries[sid] = sum
-		return sum
 	}
+	sum := *prev
 	if in.title != "" {
 		sum.Title = in.title
 	}
 	if in.cli != "" {
 		sum.CLI = in.cli
 	}
-	return sum
+	return &sum
 }
 
 func (s *Store) maybeOffloadPayloadLocked(sessionID validatedSessionID, raw []byte) (json.RawMessage, string, error) {
@@ -346,10 +363,7 @@ func (s *Store) persistEventLocked(sessionDir string, sum *SessionSummary, env E
 	if writeErr != nil {
 		return writeErr
 	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return writeAtomicJSON(filepath.Join(sessionDir, "summary.json"), sum)
+	return closeErr
 }
 
 func (s *Store) recordIdempotencyLocked(sessionID string, env EventEnvelope) {
@@ -368,13 +382,9 @@ func (s *Store) Replay(sessionID string, sinceSeq int64) ([]EventEnvelope, error
 	if err != nil {
 		return nil, err
 	}
-	return s.replayValidated(sid, sinceSeq)
-}
-
-func (s *Store) replayValidated(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.readSessionEventsLocked(sessionID, sinceSeq)
+	return s.readSessionEventsLocked(sid, sinceSeq)
 }
 
 func (s *Store) readSessionEventsLocked(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
@@ -431,53 +441,17 @@ func (s *Store) StoreAttachment(sessionID string, data []byte) (digest, uri stri
 	return digest, uri, nil
 }
 
-func (s *Store) ResolveAttachmentURI(uri string) (sessionID, digest, diskPath string, err error) {
-	const prefix = "solir://attachments/"
-	rest, ok := strings.CutPrefix(strings.TrimSpace(uri), prefix)
-	if !ok {
-		return "", "", "", errors.New("invalid attachment URI scheme")
+func (s *Store) ResolveAttachmentURI(owner, uri string) (digest, path string, err error) {
+	raw, ok := strings.CutPrefix(uri, "solir://attachments/"+owner+"/")
+	if !ok || sanitizeID(owner) == "" || sanitizeHex(raw) != raw || raw == "" {
+		return "", "", errors.New("invalid attachment for this session")
 	}
-	rawSID, rawDigest, ok := strings.Cut(rest, "/")
-	if !ok || strings.Contains(rawDigest, "/") {
-		return "", "", "", errors.New("invalid attachment URI format")
+	path = filepath.Join(s.rootDir, owner, "attachments", raw)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", "", errors.New("attachment not found")
 	}
-	sid := sanitizeID(rawSID)
-	dig := sanitizeHex(rawDigest)
-	if sid == "" || dig == "" {
-		return "", "", "", errors.New("invalid attachment coordinates")
-	}
-	diskPath = filepath.Join(s.rootDir, sid, "attachments", dig)
-	info, statErr := os.Stat(diskPath)
-	if statErr != nil || info.IsDir() {
-		return "", "", "", fmt.Errorf("attachment not found: %s", uri)
-	}
-	return sid, dig, diskPath, nil
-}
-
-// Subscribe returns a channel receiving live appended EventEnvelopes and an unsubscribe func.
-func (s *Store) Subscribe() (<-chan EventEnvelope, func()) {
-	ch := make(chan EventEnvelope, 64)
-	s.subsMu.Lock()
-	s.subs[ch] = struct{}{}
-	s.subsMu.Unlock()
-	return ch, func() {
-		s.subsMu.Lock()
-		delete(s.subs, ch)
-		close(ch)
-		s.subsMu.Unlock()
-	}
-}
-
-func (s *Store) publish(env EventEnvelope) {
-	s.subsMu.RLock()
-	defer s.subsMu.RUnlock()
-	for ch := range s.subs {
-		select {
-		case ch <- env:
-		default:
-			// Slow consumer will resync via sinceSeq cursor.
-		}
-	}
+	return raw, path, nil
 }
 
 func (s *Store) writeAttachmentLocked(sessionID validatedSessionID, data []byte) (string, error) {
@@ -514,51 +488,46 @@ func (s *Store) rebuildIndex() error {
 		return err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() {
-			s.rebuildSessionDir(entry.Name(), filepath.Join(s.rootDir, entry.Name()))
+		if !entry.IsDir() {
+			continue
+		}
+		if err := s.rebuildSessionDir(entry.Name()); err != nil {
+			return fmt.Errorf("restore session %s: %w", entry.Name(), err)
 		}
 	}
 	return nil
 }
 
-func (s *Store) rebuildSessionDir(id, dir string) {
-	if raw, err := os.ReadFile(filepath.Join(dir, "summary.json")); err == nil {
-		var sum SessionSummary
-		if json.Unmarshal(raw, &sum) == nil && sum.ID != "" {
-			s.summaries[sum.ID] = &sum
-		}
-	}
-	shards, err := listShardFiles(dir)
+func (s *Store) rebuildSessionDir(id string) error {
+	events, err := s.readSessionEventsLocked(validatedSessionID(id), 0)
 	if err != nil {
-		return
+		return err
 	}
-	for _, shard := range shards {
-		evs, err := readShardFile(shard)
-		if err != nil {
-			continue
+	var sum SessionSummary
+	raw, readErr := os.ReadFile(filepath.Join(s.rootDir, id, "summary.json"))
+	if readErr != nil || json.Unmarshal(raw, &sum) != nil || sum.ID != id {
+		if len(events) == 0 {
+			return nil
 		}
-		for _, ev := range evs {
-			s.indexRecoveredEvent(id, ev)
-		}
+		sum = SessionSummary{ID: id, Title: id, CLI: "auto", Epoch: events[0].Epoch, CreatedAt: events[0].CreatedAt}
 	}
+	if len(events) > 0 && events[len(events)-1].Seq > sum.LastSeq {
+		sum.UpdatedAt = events[len(events)-1].CreatedAt
+	}
+	s.restoreEventsLocked(&sum, events)
+	s.summaries[id] = &sum
+	return nil
 }
 
-func (s *Store) indexRecoveredEvent(id string, ev EventEnvelope) {
-	s.recordIdempotencyLocked(id, ev)
-	if sum, ok := s.summaries[id]; ok {
-		if ev.Seq > sum.LastSeq {
-			sum.LastSeq = ev.Seq
-		}
-		return
-	}
-	s.summaries[id] = &SessionSummary{
-		ID:        id,
-		Title:     id,
-		CLI:       "auto",
-		Epoch:     ev.Epoch,
-		LastSeq:   ev.Seq,
-		CreatedAt: ev.CreatedAt,
-		UpdatedAt: ev.CreatedAt,
+func (s *Store) restoreEventsLocked(sum *SessionSummary, events []EventEnvelope) {
+	delete(s.idemIndex, sum.ID)
+	sum.EventCount = len(events)
+	sum.PendingApproval = false
+	sum.LastSeq = 0
+	for _, ev := range events {
+		s.recordIdempotencyLocked(sum.ID, ev)
+		sum.LastSeq = max(sum.LastSeq, ev.Seq)
+		updateApprovalFlag(sum, ev.Type)
 	}
 }
 
@@ -598,8 +567,12 @@ func readShardFile(path string) ([]EventEnvelope, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	out := make([]EventEnvelope, 0)
-	scanner := bufio.NewScanner(f)
+	return scanEvents(f)
+}
+
+func scanEvents(reader io.Reader) ([]EventEnvelope, error) {
+	var out []EventEnvelope
+	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -613,28 +586,6 @@ func readShardFile(path string) ([]EventEnvelope, error) {
 		out = append(out, ev)
 	}
 	return out, scanner.Err()
-}
-
-func writeAtomicJSON(path string, v any) error {
-	raw, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	committed := false
-	defer func() {
-		if !committed {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	committed = true
-	return nil
 }
 
 func marshalPayload(v any) (json.RawMessage, error) {
@@ -656,7 +607,7 @@ func marshalPayload(v any) (json.RawMessage, error) {
 
 func sanitizeID(raw string) string {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.Contains(raw, "/") || strings.Contains(raw, "\\") || strings.Contains(raw, "..") {
+	if raw == "" || raw == "." || strings.ContainsAny(raw, "/\\\x00\r\n") || strings.Contains(raw, "..") {
 		return ""
 	}
 	return raw

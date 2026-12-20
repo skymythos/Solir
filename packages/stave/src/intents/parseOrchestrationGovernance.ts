@@ -11,6 +11,7 @@ const TRUST_ENTRY_KINDS: ReadonlySet<string> = new Set<TrustEntryKindName>([
   "workspace_setup",
   "lifecycle_hook",
   "plugin_manifest",
+  "approval",
 ]);
 
 const DEFAULT_AUDIT_LIMIT = 50;

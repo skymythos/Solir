@@ -1,27 +1,11 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { Activity, ArrowUp, ShieldAlert } from "lucide-react";
 import { useI18n } from "../i18n";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
 import { SolirLogoMark } from "./SolirLogoMark";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/primitives";
-
-interface DesktopDelightOverlayApi {
-  readonly submitOverlayPrompt?: (prompt: string) => Promise<void> | void;
-}
-
-interface GlobalOverlayHost {
-  readonly solirDesktopBridge?: { readonly desktopDelight?: DesktopDelightOverlayApi };
-}
-
-function resolveSubmitOverlayPromptFn(): DesktopDelightOverlayApi["submitOverlayPrompt"] {
-  const host = globalThis as GlobalOverlayHost;
-  if (typeof host.solirDesktopBridge?.desktopDelight?.submitOverlayPrompt === "function") {
-    return host.solirDesktopBridge.desktopDelight.submitOverlayPrompt;
-  }
-  return undefined;
-}
 
 function countActiveRuns(
   streamingBySession: Readonly<Record<string, boolean>>,
@@ -57,6 +41,7 @@ function pendingApprovalsBadgeVariant(count: number): "warn" | "outline" {
 
 export function MiniOverlayApp() {
   const dispatch = useDispatch();
+  const { submitOverlayPrompt } = useStaveGraph().desktop;
   const { t } = useI18n();
   const activeRuns = useSlice((s) => countActiveRuns(s.streamingBySession, s.isStreaming));
   const pendingApprovals = useSlice((s) => countPendingApprovals(s.approvalsById));
@@ -66,9 +51,8 @@ export function MiniOverlayApp() {
     const trimmed = prompt.trim();
     if (!trimmed) return;
     setPrompt("");
-    const submitFn = resolveSubmitOverlayPromptFn();
-    if (submitFn) {
-      void Promise.resolve(submitFn(trimmed));
+    if (submitOverlayPrompt) {
+      void submitOverlayPrompt(trimmed);
       return;
     }
     void dispatch({ kind: "composer.seedDraft", text: trimmed, switchToChat: true });

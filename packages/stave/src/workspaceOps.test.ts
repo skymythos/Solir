@@ -1,3 +1,4 @@
+import { selectedFile } from "./state/fileDocuments";
 import { describe, expect, it } from "vitest";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
@@ -569,6 +570,7 @@ function createRpcHandlers(
               },
             ],
             declaredPorts: [5173, 8080],
+            requireQualityGate: true,
             defaultCli: "claude",
             defaultModel: "claude-sonnet-4-6",
             defaultProfile: "default",
@@ -732,11 +734,11 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
       path: "assets/logo.png",
     });
     const binState = graph.getState();
-    expect(binState.selectedFileRevision).toBe("rev-bin-1");
-    expect(binState.selectedFileMediaType).toBe("image/png");
-    expect(binState.selectedFileIsBinary).toBe(true);
-    expect(Array.from(binState.selectedFileRawBytes ?? [])).toEqual([137, 80, 78, 71]);
-    expect(binState.selectedFileConflict).toBeNull();
+    expect(selectedFile(binState).revision).toBe("rev-bin-1");
+    expect(selectedFile(binState).mediaType).toBe("image/png");
+    expect(selectedFile(binState).isBinary).toBe(true);
+    expect(Array.from(selectedFile(binState).rawBytes ?? [])).toEqual([137, 80, 78, 71]);
+    expect(selectedFile(binState).conflict).toBeNull();
 
     await graph.dispatcher.dispatch({
       kind: "project.readFile",
@@ -744,11 +746,11 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
       path: "src/app.ts",
     });
     const textState = graph.getState();
-    expect(textState.selectedFileRevision).toBe("rev-1");
-    expect(textState.selectedFileMediaType).toBe("text/typescript");
-    expect(textState.selectedFileIsBinary).toBe(false);
-    expect(textState.selectedFileRawBytes).toBeNull();
-    expect(textState.selectedFileContent).toBe("export const version = 1;\n");
+    expect(selectedFile(textState).revision).toBe("rev-1");
+    expect(selectedFile(textState).mediaType).toBe("text/typescript");
+    expect(selectedFile(textState).isBinary).toBe(false);
+    expect(selectedFile(textState).rawBytes).toBeNull();
+    expect(selectedFile(textState).content).toBe("export const version = 1;\n");
     graph.dispose();
   });
 
@@ -768,9 +770,9 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
       content: "export const version = 99;\n",
       expectedRevision: "rev-stale",
     });
-    expect(graph.getState().selectedFileSaving).toBe(false);
-    expect(graph.getState().selectedFileConflict).toBeTruthy();
-    expect(graph.getState().selectedFileRevision).toBe("rev-1");
+    expect(selectedFile(graph.getState()).saving).toBe(false);
+    expect(selectedFile(graph.getState()).conflict).toBeTruthy();
+    expect(selectedFile(graph.getState()).revision).toBe("rev-1");
 
     await graph.dispatcher.dispatch({
       kind: "file.save",
@@ -779,9 +781,9 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
       content: "export const version = 2;\n",
       expectedRevision: "rev-1",
     });
-    expect(graph.getState().selectedFileConflict).toBeNull();
-    expect(graph.getState().selectedFileRevision).toBe("rev-2");
-    expect(graph.getState().selectedFileContent).toBe("export const version = 2;\n");
+    expect(selectedFile(graph.getState()).conflict).toBeNull();
+    expect(selectedFile(graph.getState()).revision).toBe("rev-2");
+    expect(selectedFile(graph.getState()).content).toBe("export const version = 2;\n");
     expect(graph.getState().diffs[0]?.added).toBe(5);
     expect(graph.getState().gitStatus?.branch).toBe("main");
 
@@ -800,7 +802,7 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
       oldPath: "src/app.ts",
       newPath: "src/main.ts",
     });
-    expect(graph.getState().selectedFilePath).toBe("src/main.ts");
+    expect(selectedFile(graph.getState()).path).toBe("src/main.ts");
     expect(graph.getState().files.some((f) => f.path === "src/main.ts")).toBe(true);
 
     await graph.dispatcher.dispatch({
@@ -808,8 +810,8 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
       projectId: "proj-1",
       relPath: "src/main.ts",
     });
-    expect(graph.getState().selectedFilePath).toBeNull();
-    expect(graph.getState().selectedFileRevision).toBeNull();
+    expect(selectedFile(graph.getState()).path).toBe("");
+    expect(selectedFile(graph.getState()).revision).toBeNull();
     expect(graph.getState().files.some((f) => f.path === "src/main.ts")).toBe(false);
     expect(rpcs.filter((r) => r.op === ClefOp.PROJECT_LIST_FILES).length).toBeGreaterThanOrEqual(3);
     graph.dispose();
@@ -913,6 +915,7 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
     expect(cfg).not.toBeNull();
     expect(cfg!.found).toBe(true);
     expect(cfg!.declaredPorts).toEqual([5173, 8080]);
+    expect(cfg!.requireQualityGate).toBe(true);
     expect(cfg?.namedScripts[0]?.trusted).toBe(false);
 
     await graph.dispatcher.dispatch({

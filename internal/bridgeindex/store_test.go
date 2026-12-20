@@ -175,3 +175,11 @@ func TestBridgeIndexNonceReplayAndDedupeTTL(t *testing.T) {
 		}
 	}
 }
+
+func WithClock(clock func() time.Time) Option {
+	return func(s *Store) {
+		if clock != nil {
+			s.now = clock
+		}
+	}
+}

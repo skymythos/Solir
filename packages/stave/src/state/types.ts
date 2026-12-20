@@ -1,3 +1,4 @@
+import type { SessionView } from "./viewTypes";
 import type { StoreApi } from "zustand/vanilla";
 import type {
   ApprovalItem,
@@ -7,7 +8,6 @@ import type {
   ConversationDetailMode,
   DiffFileSummary,
   EmployeeSummary,
-  ExecutionEnvironmentName,
   FollowUpQueueMode,
   MaasStateSnapshot,
   MCPServerInfo,
@@ -22,12 +22,9 @@ import type {
   SessionSummary,
   SessionThreadSummary,
   SkillInfo,
-  StreamBlock,
   ToolEntrySummary,
   WorkspaceFileNode,
-  WorkspaceLayoutMode,
   WorkspaceProject,
-  WorkspaceTabDescriptor,
   WorktreeSummary,
 } from "@solir/protocol";
 import type {
@@ -38,7 +35,6 @@ import type {
 } from "@solir/native-spec";
 export type { ComposerQuote };
 import type { LocalePreference, SupportedLocale } from "@solir/i18n";
-import type { AdeModeId, PinnedDestinationId } from "./adeModes";
 import type { StaveBlockStoreState } from "./blockDescriptors";
 import type { StaveConnectorExtrasState } from "./connectorExtrasState";
 import type { StaveExtensibilityState } from "./extensibilityState";
@@ -47,16 +43,26 @@ import type { StaveRemoteAndDelightState } from "./remoteAndDelightState";
 import type { StaveWorkspaceOpsState } from "./workspaceOpsState";
 import type { SessionBookmarksMap } from "./sessionBookmarks";
 
+export const PROJECT_OVERVIEW_SECTIONS = ["threads", "memory", "artifacts", "dag"] as const;
+export type ProjectOverviewSection = (typeof PROJECT_OVERVIEW_SECTIONS)[number];
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
-export type WorkbenchTab =
-  | "files"
-  | "diff"
-  | "tasks"
-  | "p2p"
-  | "terminal"
-  | "browser"
-  | "threads"
-  | "sidechat";
+export const WORKBENCH_TABS = [
+  "files",
+  "diff",
+  "tasks",
+  "p2p",
+  "terminal",
+  "browser",
+  "threads",
+  "sidechat",
+  "mcp",
+] as const;
+export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
+
+export function parseWorkbenchTab(value: unknown): WorkbenchTab | null {
+  return WORKBENCH_TABS.find((kind) => kind === value) ?? null;
+}
+
 export type SettingsSection =
   | "maas"
   | "appearance"
@@ -69,12 +75,7 @@ export type SettingsSection =
 export type BrowserPartitionMode = "user" | "sandbox_preview";
 export type SidebarEnvFilter = "all" | "local" | "remote";
 
-export type BrowserBoundsRect = {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-};
+export type { BrowserBoundsRect, BrowserAnnotationItem } from "./viewTypes";
 
 export interface BrowserSlotTab {
   readonly tabId: string;
@@ -89,25 +90,6 @@ export interface BrowserSlotTab {
   readonly agentActive: boolean;
   readonly blockedReason?: string;
   readonly snapshotDataUrl?: string | null;
-}
-
-export interface BrowserAnnotationItem {
-  readonly id: string;
-  readonly tabId: string;
-  readonly url: string;
-  readonly selector: string;
-  readonly tagName: string;
-  readonly textExcerpt: string;
-  readonly rect: BrowserBoundsRect;
-  readonly comment: string;
-  readonly thumbnailDataUrl?: string;
-  readonly createdAt: string;
-}
-
-export interface ChromeProfileInfo {
-  readonly id: string;
-  readonly name: string;
-  readonly email?: string;
 }
 
 declare const ServerApprovalBrand: unique symbol;
@@ -131,6 +113,7 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
 
 export interface StaveState
   extends
+    SessionView,
     StaveBlockStoreState,
     StaveConnectorExtrasState,
     StaveOrchestrationState,
@@ -140,14 +123,9 @@ export interface StaveState
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;
-  readonly activeSessionId: string;
+  readonly projectOverview: ProjectOverviewSection | null;
+  readonly closedThreadTabs: readonly string[];
   readonly activeProjectId: string | null;
-  readonly selectedCli: string;
-  readonly selectedModel: string;
-  readonly selectedEffort: string;
-  readonly composerAttachments: readonly string[];
-  readonly composerMountedSkills: readonly string[];
-  readonly composerMountedMcps: readonly string[];
   readonly themePreference: ThemePreference;
   readonly conversationDetailMode: ConversationDetailMode;
   readonly followUpQueueMode: FollowUpQueueMode;
@@ -156,10 +134,12 @@ export interface StaveState
   readonly localePrefSeq: number;
   readonly searchQuery: string;
   readonly sidebarOpenDesktop: boolean;
+  readonly sidebarPinnedSessionId: string | null;
+  readonly sidebarWidth: number;
+  readonly workbenchWidth: number;
   readonly mobileDrawerOpen: boolean;
   readonly workbenchOpen: boolean;
-  readonly workbenchTab: WorkbenchTab;
-  readonly sideChatOpen: boolean;
+  readonly workbenchTab: WorkbenchTab | null;
   readonly spotlightOpen: boolean;
   readonly newProjectDialogOpen: boolean;
   readonly newProjectName: string;
@@ -169,15 +149,11 @@ export interface StaveState
   readonly editingEmployeeId: string | null;
   readonly automationEditorOpen: boolean;
   readonly editingAutomationId: string | null;
-  readonly composerDraftSeed: string;
-  readonly composerDraftNonce: number;
-  readonly composerQuote: ComposerQuote | null;
-  readonly composerQuoteNonce: number;
-  readonly settingsDialogOpen: boolean;
   readonly settingsSection: SettingsSection;
   readonly activeApprovalModalId: string | null;
   readonly toastMessage: string | null;
   readonly isStreaming: boolean;
+  readonly stopBySession: Readonly<Record<string, "stopping" | "recheck">>;
   readonly streamingBySession: Readonly<Record<string, boolean>>;
   readonly permissionMode: PermissionModeName;
   readonly sandbox: SandboxState | null;
@@ -197,11 +173,6 @@ export interface StaveState
   readonly automations: readonly AutomationSummary[];
   readonly diffs: readonly DiffFileSummary[];
   readonly files: readonly WorkspaceFileNode[];
-  readonly selectedFilePath: string | null;
-  readonly selectedFileContent: string | null;
-  readonly selectedFileHighlightLine: number | null;
-  readonly selectedFileLoading: boolean;
-  readonly selectedFileError: string | null;
   readonly clis: readonly CLIRuntimeInfo[];
   readonly maas: MaasStateSnapshot;
   readonly maasBusyAction: string | null;
@@ -211,14 +182,9 @@ export interface StaveState
   readonly daemonEpoch: number;
   readonly topicCursors: Readonly<Record<number, TopicCursorState>>;
   readonly replayPendingByTopic: Readonly<Record<number, true>>;
-  readonly workspaceTabs: readonly WorkspaceTabDescriptor[];
-  readonly activeWorkspaceTabId: string;
-  readonly workspaceLayoutMode: WorkspaceLayoutMode;
-  readonly fullComposerCollapsed: boolean;
-  readonly closedTabUndoStack: readonly WorkspaceTabDescriptor[];
-  readonly adeMode: AdeModeId;
-  readonly pinnedDestinations: readonly PinnedDestinationId[];
-  readonly activeDestination: PinnedDestinationId;
+  readonly sessionViewKey: string;
+  readonly backgroundViews: ReadonlyMap<string, SessionView>;
+  readonly workbenchDrawerOpen: boolean;
   readonly reviewRailOpen: boolean;
   readonly worktreesByProjectId: Readonly<Record<string, readonly WorktreeSummary[]>>;
   readonly activeWorktreePathByProjectId: Readonly<Record<string, string>>;
@@ -232,7 +198,12 @@ export interface StaveState
   readonly sessionBlockLruOrder: readonly string[];
   readonly unreadBySession: Readonly<Record<string, number>>;
   readonly processedIdempotencyKeys: Readonly<Record<string, true>>;
-  readonly cliLockedBySession: Readonly<Record<string, true>>;
+  readonly projectRootPreview: {
+    readonly dir: string;
+    readonly root: string;
+    readonly branch: string;
+    readonly isGitRepo: boolean;
+  } | null;
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
   readonly usageBySession: Readonly<Record<string, SessionContextUsage>>;
   readonly turnDurationMsByTurnId: Readonly<Record<string, number>>;
@@ -245,7 +216,6 @@ export interface StaveState
   readonly selectedArtifactTruncated: boolean;
   readonly selectedArtifactLoading: boolean;
   readonly selectedArtifactError: string | null;
-  readonly sideChatBlocks: readonly StreamBlock[];
   readonly ptySessionsById: Readonly<Record<string, PtySessionSummary>>;
   readonly activePtySessionId: string | null;
   readonly ptyAvailable: boolean;
@@ -253,14 +223,9 @@ export interface StaveState
   readonly activeBrowserTabId: string | null;
   readonly browserAgentActive: boolean;
   readonly browserAvailable: boolean;
-  readonly browserAnnotationMode: boolean;
-  readonly browserAnnotations: readonly BrowserAnnotationItem[];
-  readonly chromeProfiles: readonly ChromeProfileInfo[];
   readonly browserCookieDialogOpen: boolean;
   readonly browserCookieBusy: boolean;
   readonly connector: ConnectorSnapshotSummary;
-  readonly composerTargetEnv: ExecutionEnvironmentName;
-  readonly composerTargetClusterId: string;
   readonly sidebarEnvFilter: SidebarEnvFilter;
   readonly quickPairModalOpen: boolean;
   readonly connectorPairingBusy: boolean;

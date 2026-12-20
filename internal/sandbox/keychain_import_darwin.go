@@ -7,12 +7,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/ebitengine/purego"
 )
 
 type keychainItemSpec struct {
@@ -23,10 +25,6 @@ type keychainItemSpec struct {
 
 func keychainItemsForTool(toolID string) []keychainItemSpec {
 	switch strings.ToLower(strings.TrimSpace(toolID)) {
-	case "agy":
-		return []keychainItemSpec{
-			{Service: "gemini", Account: "antigravity", Label: "keychain:gemini/antigravity"},
-		}
 	case "claude":
 		return []keychainItemSpec{
 			{Service: "Claude Code-credentials", Account: "", Label: "keychain:Claude Code-credentials"},
@@ -46,11 +44,10 @@ func hasIsolatedKeychainAuth(profileHome, toolID string) bool {
 		return false
 	}
 	dstKC := filepath.Join(profileHome, "Library", "Keychains", "login.keychain-db")
-	info, err := os.Stat(dstKC)
-	if err != nil || info.IsDir() {
+	if err := checkProfileKeychain(profileHome); err != nil {
 		return false
 	}
-	if _, err := os.Stat("/usr/bin/security"); err != nil {
+	if _, err := os.Stat(dstKC); err != nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -74,6 +71,91 @@ func hasIsolatedKeychainItem(ctx context.Context, profileHome, dstKC, service, a
 	return cmd.Run() == nil
 }
 
+func (l *SandboxLayout) CheckProfileKeychain(profileID string) error {
+	id, err := validateProfileID(profileID)
+	if err != nil {
+		return err
+	}
+	return checkProfileKeychain(l.ProfileHome(id))
+}
+
+func checkProfileKeychain(home string) error {
+	if err := validateLoginHome(home); err != nil {
+		return err
+	}
+	path := filepath.Join(home, "Library", "Keychains", "login.keychain-db")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return errors.New("invalid profile keychain file")
+	}
+	return checkKeychainStatus(path)
+}
+
+var errLocked = errors.New("profile keychain locked")
+
+func checkKeychainStatus(path string) (err error) {
+	const security = "/System/Library/Frameworks/Security.framework/Security"
+	lib, err := purego.Dlopen(security, purego.RTLD_NOW|purego.RTLD_LOCAL)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, purego.Dlclose(lib)) }()
+	var open func(string, *uintptr) int32
+	var status func(uintptr, *uint32) int32
+	var release func(uintptr)
+	purego.RegisterLibFunc(&open, lib, "SecKeychainOpen")
+	purego.RegisterLibFunc(&status, lib, "SecKeychainGetStatus")
+	purego.RegisterLibFunc(&release, lib, "CFRelease")
+	var keychain uintptr
+	if open(path, &keychain) != 0 || keychain == 0 {
+		return errors.New("profile keychain unavailable")
+	}
+	defer release(keychain)
+	const unlocked = 1
+	var flags uint32
+	if status(keychain, &flags) != 0 || flags&unlocked == 0 {
+		return errLocked
+	}
+	return nil
+}
+
+func prepareLoginKeychain(ctx context.Context, home string) (string, error) {
+	dest := filepath.Join(home, "Library", "Keychains", "login.keychain-db")
+	if err := checkProfileKeychain(home); err != nil {
+		return "", err
+	}
+	ensureIsolatedKeychain(ctx, home)
+	if _, err := os.Stat(dest); err != nil {
+		return "", fmt.Errorf("sandbox keychain unavailable: %w", err)
+	}
+	return dest, nil
+}
+
+func validateLoginHome(home string) error {
+	if !filepath.IsAbs(home) {
+		return errors.New("invalid profile keychain directory")
+	}
+	root := filepath.Dir(filepath.Dir(filepath.Dir(home)))
+	path := root
+	for _, part := range []string{"profiles", filepath.Base(filepath.Dir(home)), filepath.Base(home), "Library", "Keychains"} {
+		path = filepath.Join(path, part)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || !info.IsDir() {
+			return errors.New("invalid profile keychain directory")
+		}
+	}
+	return nil
+}
+
 func importHostKeychainAuth(userHome, profileHome, toolID string) ([]string, error) {
 	specs := keychainItemsForTool(toolID)
 	if len(specs) == 0 {
@@ -86,14 +168,15 @@ func importHostKeychainAuth(userHome, profileHome, toolID string) ([]string, err
 	if hostKC == "" {
 		return nil, nil
 	}
+	if err := checkKeychainStatus(hostKC); err != nil {
+		return nil, err
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	ensureIsolatedKeychain(ctx, profileHome)
-	dstKC := filepath.Join(profileHome, "Library", "Keychains", "login.keychain-db")
-	if _, err := os.Stat(dstKC); err != nil {
-		return nil, fmt.Errorf("sandbox keychain unavailable: %w", err)
+	if err := validateLoginHome(profileHome); err != nil {
+		return nil, err
 	}
 
 	copied := make([]string, 0, len(specs))
@@ -104,6 +187,10 @@ func importHostKeychainAuth(userHome, profileHome, toolID string) ([]string, err
 		}
 		if !found {
 			continue
+		}
+		dstKC, err := prepareLoginKeychain(ctx, profileHome)
+		if err != nil {
+			return copied, err
 		}
 		if err := writeKeychainItemHex(ctx, profileHome, dstKC, spec.Service, acct, secretHex); err != nil {
 			return copied, err
@@ -138,7 +225,7 @@ func readKeychainItemHex(ctx context.Context, userHome, hostKC, service, account
 		if strings.Contains(strings.ToLower(out), "could not be found") {
 			return "", "", false, nil
 		}
-		return "", "", false, fmt.Errorf("read keychain %s: %w (%s)", service, err, strings.TrimSpace(out))
+		return "", "", false, fmt.Errorf("read keychain %s: %w", service, err)
 	}
 
 	secretHex, ok := parseSecurityPasswordHex(out)
@@ -159,20 +246,12 @@ func readKeychainItemHex(ctx context.Context, userHome, hostKC, service, account
 }
 
 func writeKeychainItemHex(ctx context.Context, profileHome, dstKC, service, account, secretHex string) error {
-	deleteCmd := exec.CommandContext(ctx, "/usr/bin/security", "delete-generic-password", "-s", service, "-a", account, dstKC)
-	deleteCmd.Env = withReplacedEnv(os.Environ(), "HOME", profileHome)
-	if delOut, delErr := deleteCmd.CombinedOutput(); delErr != nil {
-		if !strings.Contains(strings.ToLower(string(delOut)), "could not be found") {
-			slog.Debug("delete existing sandbox keychain item skipped", "service", service, "err", delErr)
-		}
-	}
-
-	script := fmt.Sprintf("add-generic-password -A -s %q -a %q -X %q %q\n", service, account, secretHex, dstKC)
+	script := fmt.Sprintf("add-generic-password -U -T /usr/bin/security -s %q -a %q -X %q %q\n", service, account, secretHex, dstKC)
 	cmd := exec.CommandContext(ctx, "/usr/bin/security", "-i")
 	cmd.Env = withReplacedEnv(os.Environ(), "HOME", profileHome)
 	cmd.Stdin = strings.NewReader(script)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("write sandbox keychain %s: %w (%s)", service, err, strings.TrimSpace(string(out)))
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("write sandbox keychain %s: %w", service, err)
 	}
 	return nil
 }
@@ -217,6 +296,3 @@ func parseKeychainAccount(out string) string {
 	}
 	return ""
 }
-
-// Keep unused-errors check clean if future helpers return errors directly.
-var _ = errors.New

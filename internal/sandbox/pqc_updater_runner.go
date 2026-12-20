@@ -11,12 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -47,22 +46,14 @@ func FetchRemoteUpdaterManifest(ctx context.Context, feedURL string) (string, in
 	}
 	req.Header.Set("Accept", "application/json")
 	client := &http.Client{Timeout: updaterFeedTimeout}
-	resp, err := client.Do(req)
+	status, raw, err := httpbody.Do(client, req, maxUpdaterFeedBytes)
 	if err != nil {
-		return "", 0, err
+		return "", status, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", resp.StatusCode, fmt.Errorf("updater feed returned HTTP %d", resp.StatusCode)
+	if status != http.StatusOK {
+		return "", status, fmt.Errorf("updater feed returned HTTP %d", status)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxUpdaterFeedBytes+1))
-	if err != nil {
-		return "", resp.StatusCode, fmt.Errorf("read updater feed body: %w", err)
-	}
-	if len(raw) > maxUpdaterFeedBytes {
-		return "", resp.StatusCode, errors.New("updater feed exceeded 1 MiB limit")
-	}
-	return strings.TrimSpace(string(raw)), resp.StatusCode, nil
+	return strings.TrimSpace(string(raw)), status, nil
 }
 
 type UpdaterManifest struct {
@@ -111,28 +102,19 @@ type UpdaterResult struct {
 }
 
 func ResolvePQCUpdaterBinary() string {
-	return resolveSidecarBinary(EnvPQCUpdaterBin, pqcUpdaterBinaryName)
-}
-
-func ParseUpdaterVersion(raw string) uint64 {
-	trimmed := strings.TrimPrefix(strings.TrimSpace(raw), "v")
-	if trimmed == "" {
-		return 0
+	path := strings.TrimSpace(os.Getenv(EnvPQCUpdaterBin))
+	if path == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return ""
+		}
+		path = filepath.Join(filepath.Dir(exe), pqcUpdaterBinaryName)
 	}
-	if num, err := strconv.ParseUint(trimmed, 10, 64); err == nil {
-		return num
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return ""
 	}
-	parts := strings.Split(trimmed, ".")
-	if len(parts) != 3 {
-		return 0
-	}
-	major, err1 := strconv.ParseUint(parts[0], 10, 64)
-	minor, err2 := strconv.ParseUint(parts[1], 10, 64)
-	patch, err3 := strconv.ParseUint(parts[2], 10, 64)
-	if err1 != nil || err2 != nil || err3 != nil {
-		return 0
-	}
-	return major*1_000_000 + minor*1_000 + patch
+	return path
 }
 
 func ComputeUpdaterSHA256Hex(payload []byte) string {
@@ -157,68 +139,14 @@ func ComputeUpdaterSnapshotSHA512(version, manifestSeq, expiresUnix uint64, payl
 }
 
 func CanonicalUpdaterSigningBytes(version, manifestSeq, expiresUnix uint64, sha256Hex, snapshotSHA512Hex string) []byte {
-	return []byte(fmt.Sprintf(
+	return fmt.Appendf(nil,
 		"solir-tuf-v1|v=%d|seq=%d|exp=%d|sha256=%s|snap512=%s",
 		version,
 		manifestSeq,
 		expiresUnix,
 		strings.ToLower(strings.TrimSpace(sha256Hex)),
 		strings.ToLower(strings.TrimSpace(snapshotSHA512Hex)),
-	))
-}
-
-func SignUpdaterManifest(
-	edPriv ed25519.PrivateKey,
-	mlPriv *mldsa87.PrivateKey,
-	version uint64,
-	manifestSeq uint64,
-	expiresUnix uint64,
-	versionLabel string,
-	payload []byte,
-) (UpdaterManifest, string, string, error) {
-	if len(edPriv) != ed25519.PrivateKeySize {
-		return UpdaterManifest{}, "", "", errors.New("invalid ed25519 private key size")
-	}
-	edPub, ok := edPriv.Public().(ed25519.PublicKey)
-	if !ok || len(edPub) != ed25519.PublicKeySize {
-		return UpdaterManifest{}, "", "", errors.New("unable to derive ed25519 public key")
-	}
-	if mlPriv == nil {
-		return UpdaterManifest{}, "", "", errors.New("ml-dsa-87 private key is required")
-	}
-	mlPub, ok := mlPriv.Public().(*mldsa87.PublicKey)
-	if !ok || mlPub == nil {
-		return UpdaterManifest{}, "", "", errors.New("unable to derive ml-dsa-87 public key")
-	}
-	mlPubBytes, err := mlPub.MarshalBinary()
-	if err != nil || len(mlPubBytes) != mldsa87.PublicKeySize {
-		return UpdaterManifest{}, "", "", errors.New("invalid ml-dsa-87 public key")
-	}
-	shaHex := ComputeUpdaterSHA256Hex(payload)
-	snapHex := ComputeUpdaterSnapshotSHA512(version, manifestSeq, expiresUnix, payload)
-	signingMsg := CanonicalUpdaterSigningBytes(version, manifestSeq, expiresUnix, shaHex, snapHex)
-
-	edSig := ed25519.Sign(edPriv, signingMsg)
-	mlSig := make([]byte, mldsa87.SignatureSize)
-	if err := mldsa87.SignTo(mlPriv, signingMsg, []byte(UpdaterSigningContext), false, mlSig); err != nil {
-		return UpdaterManifest{}, "", "", fmt.Errorf("sign ml-dsa-87 update manifest: %w", err)
-	}
-	edPubHex := hex.EncodeToString(edPub)
-	mlPubHex := hex.EncodeToString(mlPubBytes)
-	manifest := UpdaterManifest{
-		Version:           version,
-		VersionLabel:      strings.TrimSpace(versionLabel),
-		ManifestSeq:       manifestSeq,
-		ExpiresUnix:       expiresUnix,
-		ExpectedBytes:     uint64(len(payload)),
-		SHA256Hex:         shaHex,
-		SnapshotSHA512Hex: snapHex,
-		Ed25519SigHex:     hex.EncodeToString(edSig),
-		MLDSA87SigHex:     hex.EncodeToString(mlSig),
-		Ed25519PubHex:     edPubHex,
-		MLDSA87PubHex:     mlPubHex,
-	}
-	return manifest, edPubHex, mlPubHex, nil
+	)
 }
 
 func VerifyPQCUpdate(ctx context.Context, req UpdaterRequest) (UpdaterResult, error) {

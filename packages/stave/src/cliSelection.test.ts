@@ -27,7 +27,7 @@ import {
 import { createObjectGraph, isSessionCliLocked } from "./index";
 
 function buildTestBootstrapProjects(includeProjectThreads: boolean) {
-  if (!includeProjectThreads) return [];
+  if (!includeProjectThreads) return [{ id: "quick", title: "Quick chat", toolId: "claude" }];
   return [
     {
       id: "proj-agy",
@@ -43,7 +43,7 @@ function buildTestBootstrapProjects(includeProjectThreads: boolean) {
 }
 
 function buildTestBootstrapSessions(includeProjectThreads: boolean) {
-  if (!includeProjectThreads) return [];
+  if (!includeProjectThreads) return [{ id: "quick", title: "Quick chat", toolId: "claude" }];
   return [
     {
       id: "sess-main-agy",
@@ -297,7 +297,7 @@ function makeCliEnv(opts?: { readonly includeProjectThreads?: boolean }) {
 }
 
 describe("Stave CLI selection, effort consistency, & session lock", () => {
-  it("syncs selectedCli on project.create, locks the session CLI, and resets incompatible efforts on model switch", async () => {
+  it("syncs the project runtime and resets incompatible efforts on model switch", async () => {
     const graph = createObjectGraph(makeCliEnv());
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     expect(graph.getState().selectedCli).toBe("claude");
@@ -315,12 +315,11 @@ describe("Stave CLI selection, effort consistency, & session lock", () => {
     expect(lockedState.selectedCli).toBe("agy");
     expect(lockedState.selectedModel).toBe("gemini-4-neon");
     expect(lockedState.selectedEffort).toBe("high");
-    expect(isSessionCliLocked(lockedState)).toBe(true);
+    expect(isSessionCliLocked(lockedState)).toBe(false);
 
-    // Attempting to switch CLI while locked must be blocked
     await graph.dispatcher.dispatch({ kind: "nav.setCli", cli: "claude" });
-    expect(graph.getState().selectedCli).toBe("agy");
-
+    expect(graph.getState().selectedCli).toBe("claude");
+    await graph.dispatcher.dispatch({ kind: "nav.setCli", cli: "agy" });
     // Choosing xhigh on gemini-4-neon works, then switching to gemini-4-carbon (no xhigh) clears effort
     await graph.dispatcher.dispatch({ kind: "nav.setEffort", effort: "xhigh" });
     expect(graph.getState().selectedEffort).toBe("xhigh");
@@ -337,32 +336,28 @@ describe("Stave CLI selection, effort consistency, & session lock", () => {
     graph.dispose();
   });
 
-  it("locks a quick-chat session once a CLI is picked and keeps a new blank session unlocked", async () => {
+  it("resolves auto and allows changing runtime on idle threads and drafts", async () => {
     const graph = createObjectGraph(makeCliEnv());
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
 
-    // Initial blank quick chat is unlocked; picking auto resolves to gemini and locks it
     expect(isSessionCliLocked(graph.getState())).toBe(false);
     await graph.dispatcher.dispatch({ kind: "nav.setCli", cli: "auto" });
     expect(graph.getState().selectedCli).toBe("gemini");
     expect(graph.getState().selectedModel).toBe("gemini-2.5-pro");
-    expect(isSessionCliLocked(graph.getState())).toBe(true);
+    expect(isSessionCliLocked(graph.getState())).toBe(false);
 
-    // Subsequent CLI switch in the same session is ignored
     await graph.dispatcher.dispatch({ kind: "nav.setCli", cli: "agy" });
-    expect(graph.getState().selectedCli).toBe("gemini");
-
-    // Creating a new blank quick-chat session starts unlocked and allows picking qwen once
+    expect(graph.getState().selectedCli).toBe("agy");
     await graph.dispatcher.dispatch({ kind: "session.create", title: "Quick Chat" });
     expect(isSessionCliLocked(graph.getState())).toBe(false);
     await graph.dispatcher.dispatch({ kind: "nav.setCli", cli: "qwen" });
     expect(graph.getState().selectedCli).toBe("qwen");
     expect(graph.getState().selectedModel).toBe("");
-    expect(isSessionCliLocked(graph.getState())).toBe(true);
+    expect(isSessionCliLocked(graph.getState())).toBe(false);
     graph.dispose();
   });
 
-  it("restores child thread delegated CLI/model/effort and leaves blank child threads unlocked inside a locked project", async () => {
+  it("keeps model and effort local to the coordinator, worker and unsent draft", async () => {
     const graph = createObjectGraph(makeCliEnv({ includeProjectThreads: true }));
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-agy" });
@@ -371,13 +366,13 @@ describe("Stave CLI selection, effort consistency, & session lock", () => {
     expect(graph.getState().selectedCli).toBe("agy");
     expect(graph.getState().selectedModel).toBe("gemini-4-neon");
     expect(graph.getState().selectedEffort).toBe("high");
-    expect(isSessionCliLocked(graph.getState())).toBe(true);
+    expect(isSessionCliLocked(graph.getState())).toBe(false);
 
     await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-child-codex" });
     expect(graph.getState().selectedCli).toBe("codex");
     expect(graph.getState().selectedModel).toBe("o4-mini");
     expect(graph.getState().selectedEffort).toBe("low");
-    expect(isSessionCliLocked(graph.getState())).toBe(true);
+    expect(isSessionCliLocked(graph.getState())).toBe(false);
 
     await graph.dispatcher.dispatch({
       kind: "session.create",
@@ -386,18 +381,18 @@ describe("Stave CLI selection, effort consistency, & session lock", () => {
       parentSessionId: "sess-main-agy",
       useWorktree: false,
     });
-    expect(graph.getState().activeSessionId).toBe("sess-child-blank");
+    expect(graph.getState().activeSessionId).toBe("");
     expect(isSessionCliLocked(graph.getState())).toBe(false);
 
     await graph.dispatcher.dispatch({ kind: "nav.setCli", cli: "qwen" });
     expect(graph.getState().selectedCli).toBe("qwen");
-    expect(isSessionCliLocked(graph.getState())).toBe(true);
+    expect(isSessionCliLocked(graph.getState())).toBe(false);
 
     await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-main-agy" });
     expect(graph.getState().selectedCli).toBe("agy");
     expect(graph.getState().selectedModel).toBe("gemini-4-neon");
     expect(graph.getState().selectedEffort).toBe("high");
-    expect(isSessionCliLocked(graph.getState())).toBe(true);
+    expect(isSessionCliLocked(graph.getState())).toBe(false);
     graph.dispose();
   });
 });

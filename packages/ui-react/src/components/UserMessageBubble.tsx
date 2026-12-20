@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { browserNotes } from "../lib/browserNotes";
+import { MessageActions } from "./MessageActions";
 import type { StreamBlock } from "@solir/protocol";
-import { Check, Copy, Image, Paperclip, Pencil, Quote, RotateCcw } from "lucide-react";
+import { Image, Paperclip } from "lucide-react";
 import { splitLeadingQuote } from "../lib/quoteFormatting";
 import type { TranslateFn } from "./StreamBlockCards";
 
@@ -24,72 +25,6 @@ function AttachmentBadgeIcon({ name }: { readonly name: string }) {
   return <Paperclip className="size-3 shrink-0 text-primary" aria-hidden="true" />;
 }
 
-function UserMessageActionsBar({
-  content,
-  t,
-  onQuote,
-  onEdit,
-  onRevert,
-}: {
-  readonly content: string;
-  readonly t: TranslateFn;
-  readonly onQuote: () => void;
-  readonly onEdit?: () => void;
-  readonly onRevert?: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-  let copyLabel = t("stream.copy");
-  if (copied) copyLabel = t("stream.copied");
-
-  return (
-    <div className="flex items-center gap-3 pr-1 text-[11.5px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
-      <button
-        type="button"
-        onClick={() => {
-          void navigator.clipboard?.writeText(content);
-          setCopied(true);
-        }}
-        onMouseLeave={() => setCopied(false)}
-        className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
-      >
-        {copied && <Check className="size-3 text-[var(--ok)]" />}
-        {!copied && <Copy className="size-3" />}
-        <span>{copyLabel}</span>
-      </button>
-      <button
-        type="button"
-        onClick={onQuote}
-        className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
-      >
-        <Quote className="size-3" />
-        <span>{t("stream.quote")}</span>
-      </button>
-      {onEdit && (
-        <button
-          type="button"
-          data-testid="solir-user-edit-btn"
-          onClick={onEdit}
-          className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
-        >
-          <Pencil className="size-3" />
-          <span>{t("stream.editMessage")}</span>
-        </button>
-      )}
-      {onRevert && (
-        <button
-          type="button"
-          data-testid="solir-user-revert-btn"
-          onClick={onRevert}
-          className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
-        >
-          <RotateCcw className="size-3" />
-          <span>{t("stream.revertCheckpoint")}</span>
-        </button>
-      )}
-    </div>
-  );
-}
-
 export function UserMessageBubble({
   block,
   t,
@@ -105,11 +40,12 @@ export function UserMessageBubble({
 }) {
   const attachments = block.meta?.attachments ?? [];
   const { quoteLines, body } = splitLeadingQuote(block.content);
+  const notes = browserNotes(body);
 
   return (
-    <div className="group flex flex-col items-end gap-1">
-      <div className="max-w-[85%] space-y-2 rounded-2xl border border-border bg-secondary px-4 py-2.5 text-[14px] leading-relaxed text-foreground sm:max-w-[74%]">
-        {attachments.length > 0 && (
+    <div className="group -mb-2 flex flex-col items-end gap-1">
+      <div className="max-w-[84%] space-y-2 rounded-[19px] bg-foreground/[0.065] px-4 py-2.5 text-[15px] leading-[1.55] [overflow-wrap:anywhere] text-foreground @min-[620px]:max-w-[74%]">
+        {!notes && attachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {attachments.map((item) => {
               const name = extractAttachmentName(item);
@@ -135,17 +71,47 @@ export function UserMessageBubble({
             ))}
           </blockquote>
         )}
-        <p className="m-0 whitespace-pre-wrap">{body}</p>
+        {notes && (
+          <>
+            {notes.map((note, index) => (
+              <div key={index} className="flex items-start gap-2">
+                <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full rounded-bl-[3px] bg-[#087cf0] text-xs font-medium text-white">
+                  {index + 1}
+                </span>
+                <p className="m-0 whitespace-pre-wrap">{note}</p>
+              </div>
+            ))}
+            <details className="text-xs text-muted-foreground">
+              <summary className="w-fit cursor-pointer hover:text-foreground">
+                {t("annotate.sourceBrowser")} · {t("annotate.trayTitle")} ({notes.length})
+              </summary>
+              <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap">{body}</pre>
+            </details>
+          </>
+        )}
+        {!notes && <PromptBody id={block.id} body={body} t={t} />}
       </div>
       {block.content.trim().length > 0 && (
-        <UserMessageActionsBar
-          content={block.content}
-          t={t}
-          onQuote={onQuote}
-          onEdit={onEdit}
-          onRevert={onRevert}
-        />
+        <MessageActions block={block} t={t} onQuote={onQuote} onEdit={onEdit} onRevert={onRevert} />
       )}
     </div>
+  );
+}
+
+function PromptBody({
+  id,
+  body,
+  t,
+}: {
+  readonly id: string;
+  readonly body: string;
+  readonly t: TranslateFn;
+}) {
+  if (!id.startsWith("blk-u-run-repair-")) return <p className="m-0 whitespace-pre-wrap">{body}</p>;
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer">{t("thread.repair")}</summary>
+      <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap text-xs">{body}</pre>
+    </details>
   );
 }

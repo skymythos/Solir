@@ -1,41 +1,15 @@
+import { NATIVE_I18N_BUNDLED_SEQ } from "@solir/i18n";
 import { describe, expect, it } from "vitest";
 import {
   parseApprovalDecision,
   parseBooleanField,
   parseCachedHostI18nMeta,
   parseComputerUseHostStatus,
-  parseMacOSBridgePacket,
   parseOptionalStringField,
   parseRegisteredComponentIds,
 } from "./bridgeParsers";
 
 describe("Canvas Bootstrap L0 Host Bridge Parsers", () => {
-  it("rejects malformed macOS bridge packets and decodes valid link/native envelopes", () => {
-    expect(parseMacOSBridgePacket(null)).toBeNull();
-    expect(parseMacOSBridgePacket("raw")).toBeNull();
-    expect(parseMacOSBridgePacket({ channel: "unknown" })).toBeNull();
-    expect(parseMacOSBridgePacket({ channel: "link", frameBase64: 123 })).toBeNull();
-    expect(parseMacOSBridgePacket({ channel: "native", id: "" })).toBeNull();
-
-    expect(parseMacOSBridgePacket({ channel: "link", frameBase64: "AQID" })).toEqual({
-      channel: "link",
-      frameBase64: "AQID",
-    });
-    expect(parseMacOSBridgePacket({ channel: "native", id: "mac-1", error: "denied" })).toEqual({
-      channel: "native",
-      id: "mac-1",
-      error: "denied",
-    });
-    expect(
-      parseMacOSBridgePacket({ channel: "native", id: "mac-2", result: { exists: true } })
-    ).toEqual({
-      channel: "native",
-      id: "mac-2",
-      error: null,
-      result: { exists: true },
-    });
-  });
-
   it("enforces fail-closed ApprovalDecision parsing at L0 trust bridge boundary", () => {
     expect(() => parseApprovalDecision(null)).toThrow(/L0 bridge error/);
     expect(() =>
@@ -101,7 +75,7 @@ describe("Canvas Bootstrap L0 Host Bridge Parsers", () => {
       locale: "zh-CN",
       revision: "rev-1",
       otaEpoch: 1,
-      bundledSeq: 1,
+      bundledSeq: NATIVE_I18N_BUNDLED_SEQ,
     });
 
     expect(parseComputerUseHostStatus(null)).toEqual({

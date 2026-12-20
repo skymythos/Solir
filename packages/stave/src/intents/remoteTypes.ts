@@ -25,13 +25,10 @@ export type RemoteAppIntent =
   | ({ readonly kind: "ssh.connect"; readonly hostId: string } & JsonObject)
   | ({ readonly kind: "ssh.disconnect"; readonly hostId: string } & JsonObject)
   | ({
-      readonly kind: "window.detachTab";
+      readonly kind: "window.setTabDetached";
       readonly tabId: string;
-      readonly tabKind: string;
-      readonly title: string;
+      readonly detached: boolean;
     } & JsonObject)
-  | ({ readonly kind: "window.restoreTab"; readonly tabId: string } & JsonObject)
-  | ({ readonly kind: "window.markDetachedClosed"; readonly tabId: string } & JsonObject)
   | ({
       readonly kind: "annotation.add";
       readonly source: UnifiedAnnotationSourceName;
@@ -47,7 +44,6 @@ export type RemoteAppIntent =
   | ({
       readonly kind: "appshot.recordCapture";
       readonly windowTitle: string;
-      readonly appName: string;
       readonly mode: AppshotModeName;
       readonly screenshotDataUrl?: string;
       readonly axTreeText?: string;
@@ -87,19 +83,10 @@ export type RemoteParsedOverrides = {
     readonly kind: "ssh.disconnect";
     readonly hostId: NonEmptyTrimmedString;
   };
-  readonly "window.detachTab": {
-    readonly kind: "window.detachTab";
+  readonly "window.setTabDetached": {
+    readonly kind: "window.setTabDetached";
     readonly tabId: NonEmptyTrimmedString;
-    readonly tabKind: NonEmptyTrimmedString;
-    readonly title: NonEmptyTrimmedString;
-  };
-  readonly "window.restoreTab": {
-    readonly kind: "window.restoreTab";
-    readonly tabId: NonEmptyTrimmedString;
-  };
-  readonly "window.markDetachedClosed": {
-    readonly kind: "window.markDetachedClosed";
-    readonly tabId: NonEmptyTrimmedString;
+    readonly detached: boolean;
   };
   readonly "annotation.add": {
     readonly kind: "annotation.add";
@@ -120,7 +107,6 @@ export type RemoteParsedOverrides = {
   readonly "appshot.recordCapture": {
     readonly kind: "appshot.recordCapture";
     readonly windowTitle: NonEmptyTrimmedString;
-    readonly appName: NonEmptyTrimmedString;
     readonly mode: AppshotModeName;
     readonly screenshotDataUrl?: NonEmptyTrimmedString;
     readonly axTreeText?: NonEmptyTrimmedString;

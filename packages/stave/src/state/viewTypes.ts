@@ -1,0 +1,134 @@
+import type { ChatSend } from "../intents/values";
+import type { ComposerQuote, StorageModule } from "@solir/native-spec";
+import type {
+  CollaborationModeName,
+  GitStatusSummary,
+  ExecutionEnvironmentName,
+  UnifiedAnnotationItem,
+} from "@solir/protocol";
+export type BrowserBoundsRect = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+export interface BrowserAnnotationItem {
+  readonly id: string;
+  readonly tabId: string;
+  readonly url: string;
+  readonly selector: string;
+  readonly tagName: string;
+  readonly textExcerpt: string;
+  readonly rect: BrowserBoundsRect;
+  readonly area?: BrowserBoundsRect;
+  readonly editing?: boolean;
+  readonly comment: string;
+  readonly thumbnailDataUrl?: string;
+  readonly createdAt: string;
+}
+
+export type WorkspaceLayoutMode = "chat" | "split" | "full";
+
+export type WorkspaceTabDescriptor = {
+  readonly id: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly targetId?: string;
+  readonly initialUrl?: string;
+  readonly projectId?: string;
+  readonly sessionId?: string;
+  readonly pinned?: boolean;
+  readonly order: number;
+  readonly isPreview?: boolean;
+  readonly openerTabId?: string;
+};
+
+export interface PanelLayout {
+  readonly workspaceTabs: readonly WorkspaceTabDescriptor[];
+  readonly activeWorkspaceTabId: string;
+  readonly workspaceLayoutMode: WorkspaceLayoutMode;
+}
+
+export interface ViewStorage {
+  readonly windowId: string;
+  readonly storage: StorageModule;
+}
+
+export interface FileDocument {
+  readonly path: string;
+  readonly projectId: string;
+  readonly requestId: string;
+  readonly content: string | null;
+  readonly revision: string | null;
+  readonly mediaType: string | null;
+  readonly rawBytes: Uint8Array | null;
+  readonly isBinary: boolean;
+  readonly truncated: boolean;
+  readonly loading: boolean;
+  readonly saving: boolean;
+  readonly error: string | null;
+  readonly conflict: string | null;
+  readonly highlightLine: number | null;
+  readonly draft?: string;
+}
+
+export type WorkspaceMode = "read" | "write" | "discuss" | "coordinate";
+
+export interface ComposerReview {
+  readonly id: string;
+  readonly fromCli: string;
+  readonly toCli: string;
+  readonly prompt: string;
+  readonly handoff: string;
+  readonly baseline: GitStatusSummary | null;
+  readonly baselineRevision: string;
+  readonly settings: string;
+  readonly revision: string;
+  readonly attachments: readonly string[];
+  readonly draftNonce: number;
+  readonly mode: WorkspaceMode;
+  readonly role: string;
+  readonly intent: ChatSend;
+}
+
+export interface PendingAttachment {
+  readonly filename: string;
+  readonly content: Uint8Array;
+}
+
+export interface ComposerView {
+  readonly composerMode: WorkspaceMode;
+  readonly composerRoleId: string;
+  readonly composerSending: boolean;
+  readonly composerReview: ComposerReview | null;
+  readonly pendingAttachments: ReadonlyMap<string, PendingAttachment>;
+  readonly draftCreationKey: string;
+
+  readonly activeSessionId: string;
+  readonly selectedCli: string;
+  readonly selectedModel: string;
+  readonly selectedEffort: string;
+  readonly collaborationMode: CollaborationModeName;
+  readonly composerTargetEnv: ExecutionEnvironmentName;
+  readonly composerTargetClusterId: string;
+  readonly composerTargetSshHostId: string;
+  readonly composerDraft: string;
+  readonly sideChatDraft: string;
+  readonly composerDraftNonce: number;
+  readonly composerQuote: ComposerQuote | null;
+  readonly composerQuoteNonce: number;
+  readonly composerAttachments: readonly string[];
+  readonly composerPreviews: ReadonlyMap<string, string>;
+  readonly composerMountedSkills: readonly string[];
+  readonly composerMountedMcps: readonly string[];
+}
+
+export interface SessionView extends PanelLayout, ComposerView {
+  readonly browserAnnotationMode: boolean;
+  readonly browserAnnotations: readonly BrowserAnnotationItem[];
+  readonly unifiedAnnotations: readonly UnifiedAnnotationItem[];
+  readonly documents: ReadonlyMap<string, FileDocument>;
+  readonly fullComposerCollapsed: boolean;
+  readonly closedTabUndoStack: readonly WorkspaceTabDescriptor[];
+}

@@ -13,7 +13,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
-func (g *Gateway) initStageDSubsystems() error {
+func (g *Gateway) initRemote() error {
 	sandboxRoot := g.resolveSandboxRootPath()
 	layout, err := sandbox.NewLayout(sandboxRoot)
 	if err != nil {
@@ -39,10 +39,6 @@ func (g *Gateway) registerRemoteHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_REMOTE_SSH_CONNECT] = g.opRemoteSshConnect
 	g.handlers[clefpb.ClefOp_CLEF_OP_REMOTE_SSH_DISCONNECT] = g.opRemoteSshDisconnect
 	g.handlers[clefpb.ClefOp_CLEF_OP_ATTENTION_ACK] = g.opAttentionAck
-}
-
-func (g *Gateway) SSHManager() *remote.Manager {
-	return g.sshManager
 }
 
 func (g *Gateway) publishRemoteSshSync() {

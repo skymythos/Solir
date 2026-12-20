@@ -33,7 +33,8 @@ func DefaultSandboxRoot(userHome string) string {
 //   - profiles/<id>/home/   : Isolated virtual HOME / XDG_* per profile
 //   - sessions/<id>/        : Per-session ephemeral config, tmp, and artifacts
 type SandboxLayout struct {
-	Root string
+	runtimeHome string
+	Root        string
 }
 
 // NewLayout initializes a SandboxLayout and creates its base folders (0700).
@@ -59,7 +60,11 @@ func (l *SandboxLayout) BinDir() string {
 // ProfileHome returns `<Root>/profiles/<profileID>/home`.
 func (l *SandboxLayout) ProfileHome(profileID string) string {
 	id := sanitizeSegment(profileID, "default")
-	return filepath.Join(l.Root, "profiles", id, "home")
+	name := l.runtimeHome
+	if name == "" {
+		name = "home"
+	}
+	return filepath.Join(l.Root, "profiles", id, name)
 }
 
 // SessionDir returns `<Root>/sessions/<sessionID>` and creates config/tmp/artifacts subdirs.
@@ -99,6 +104,13 @@ func (l *SandboxLayout) RemoveProfile(profileID string) error {
 	return os.RemoveAll(filepath.Join(l.Root, "profiles", id))
 }
 
+func (l *SandboxLayout) ForTool(toolID string) *SandboxLayout {
+	if toolID != "agy" || runtime.GOOS != "darwin" {
+		return l
+	}
+	return &SandboxLayout{Root: l.Root, runtimeHome: "agy"}
+}
+
 func SupportedAuthTools() []string {
 	return []string{"claude", "codex", "agy", "gemini", "qwen"}
 }
@@ -107,7 +119,7 @@ func HasAuthSpecForTool(toolID string) bool {
 	return len(authFilesForTool(toolID)) > 0 || hasKeychainAuthForTool(toolID)
 }
 
-func (l *SandboxLayout) HasProfileAuth(profileID, toolID string) bool {
+func (l *SandboxLayout) HasProfileAuthFile(profileID, toolID string) bool {
 	if l == nil || strings.TrimSpace(l.Root) == "" || strings.TrimSpace(toolID) == "" {
 		return false
 	}
@@ -122,10 +134,18 @@ func (l *SandboxLayout) HasProfileAuth(profileID, toolID string) bool {
 			return true
 		}
 	}
-	if hasKeychainAuthForTool(toolID) {
-		return hasIsolatedKeychainAuth(profileHome, toolID)
-	}
 	return false
+}
+
+func (l *SandboxLayout) HasProfileAuth(profileID, toolID string) bool {
+	if l.HasProfileAuthFile(profileID, toolID) {
+		return true
+	}
+	if l == nil || l.Root == "" || !hasKeychainAuthForTool(toolID) {
+		return false
+	}
+	id, err := validateProfileID(profileID)
+	return err == nil && hasIsolatedKeychainAuth(l.ForTool(toolID).ProfileHome(id), toolID)
 }
 
 // ImportHostAuth copies known auth files for toolID from userHome into the isolated profile home once.
@@ -134,14 +154,22 @@ func (l *SandboxLayout) ImportHostAuth(userHome, profileID, toolID string) ([]st
 	if strings.TrimSpace(userHome) == "" {
 		return nil, errors.New("user home is required")
 	}
-	profileHome := l.ProfileHome(profileID)
-	if err := os.MkdirAll(profileHome, 0o700); err != nil {
+	id, err := validateProfileID(profileID)
+	if err != nil {
 		return nil, err
 	}
+	profileHome := l.ProfileHome(id)
+	return importToolLogin(userHome, profileHome, toolID)
+}
+
+func importToolLogin(userHome, profileHome, toolID string) ([]string, error) {
 	relPaths := authFilesForTool(toolID)
 	hasKeychain := hasKeychainAuthForTool(toolID)
 	if len(relPaths) == 0 && !hasKeychain {
 		return nil, fmt.Errorf("no auth import mapping for tool %q", toolID)
+	}
+	if err := os.MkdirAll(profileHome, 0700); err != nil {
+		return nil, err
 	}
 	copied := make([]string, 0, len(relPaths)+1)
 	for _, rel := range relPaths {
@@ -171,8 +199,6 @@ func authFilesForTool(toolID string) []string {
 		return []string{".claude/.credentials.json", ".claude.json"}
 	case "codex":
 		return []string{".codex/auth.json"}
-	case "agy":
-		return []string{".gemini/antigravity-cli/settings.json"}
 	case "gemini":
 		return []string{".gemini/oauth_creds.json", ".gemini/settings.json"}
 	case "qwen":

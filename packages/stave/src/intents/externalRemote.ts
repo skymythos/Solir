@@ -82,19 +82,10 @@ export const EXTERNAL_REMOTE_PARSERS: Readonly<
     kind: "ssh.disconnect",
     hostId: reqStr(o, "hostId", "ssh.disconnect"),
   }),
-  "window.detachTab": (o) => ({
-    kind: "window.detachTab",
-    tabId: reqStr(o, "tabId", "window.detachTab"),
-    tabKind: reqStr(o, "tabKind", "window.detachTab"),
-    title: reqStr(o, "title", "window.detachTab"),
-  }),
-  "window.restoreTab": (o) => ({
-    kind: "window.restoreTab",
-    tabId: reqStr(o, "tabId", "window.restoreTab"),
-  }),
-  "window.markDetachedClosed": (o) => ({
-    kind: "window.markDetachedClosed",
-    tabId: reqStr(o, "tabId", "window.markDetachedClosed"),
+  "window.setTabDetached": (o) => ({
+    kind: "window.setTabDetached",
+    tabId: reqStr(o, "tabId", "window.setTabDetached"),
+    detached: reqBool(o, "detached", "window.setTabDetached"),
   }),
   "annotation.add": (o) => ({
     kind: "annotation.add",
@@ -117,7 +108,6 @@ export const EXTERNAL_REMOTE_PARSERS: Readonly<
   "appshot.recordCapture": (o) => ({
     kind: "appshot.recordCapture",
     windowTitle: reqStr(o, "windowTitle", "appshot.recordCapture"),
-    appName: reqStr(o, "appName", "appshot.recordCapture"),
     mode: reqOneOf(o, "mode", APPSHOT_MODES),
     screenshotDataUrl: optStr(o, "screenshotDataUrl", "appshot.recordCapture"),
     axTreeText: optStr(o, "axTreeText", "appshot.recordCapture"),

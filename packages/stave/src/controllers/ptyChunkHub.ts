@@ -1,99 +1,57 @@
-export interface PtyChunkEvent {
-  readonly sessionId: string;
-  readonly bytes: Uint8Array;
-}
+const REPLAY_BYTES = 64 * 1024;
+type Listener = (bytes: Uint8Array) => void;
 
-export interface PtyBinaryBridge {
-  send(sessionId: string, bytes: ArrayBuffer): Promise<void>;
-  onChunk?(
-    cb: (chunk: { readonly sessionId: string; readonly bytes: ArrayBuffer }) => void
-  ): () => void;
-  onChunkBatch?(
-    cb: (chunks: readonly { readonly sessionId: string; readonly bytes: ArrayBuffer }[]) => void
-  ): () => void;
-}
-
-interface DesktopWindowWithPty {
-  readonly solirHost?: unknown;
-  readonly solirDesktopBridge?: {
-    readonly host?: unknown;
-    readonly pty?: PtyBinaryBridge;
+function newChannel() {
+  return {
+    listeners: new Set<Listener>(),
+    replay: new Uint8Array(REPLAY_BYTES),
+    size: 0,
+    offset: 0,
   };
 }
 
-const MAX_REPLAY_BYTES_PER_SESSION = 64 * 1024;
-
-export function resolveWindowElectronPtyBridge(): PtyBinaryBridge | null {
-  if (typeof window === "undefined") return null;
-  const win = window as unknown as DesktopWindowWithPty;
-  if (win.solirHost !== "tauri-2") return null;
-  const bridge = win.solirDesktopBridge;
-  if (!bridge || bridge.host !== "tauri-2" || !bridge.pty) return null;
-  if (typeof bridge.pty.send !== "function") return null;
-  return bridge.pty;
-}
-
 export class PtyChunkHub {
-  private readonly listenersBySession = new Map<string, Set<(bytes: Uint8Array) => void>>();
-  private readonly replayBySession = new Map<string, Uint8Array[]>();
-  private readonly replayBytesBySession = new Map<string, number>();
+  private readonly channels = new Map<string, ReturnType<typeof newChannel>>();
 
-  push(sessionId: string, bytes: Uint8Array): void {
-    if (!sessionId || bytes.byteLength === 0) return;
-    this.appendReplay(sessionId, bytes);
-    const listeners = this.listenersBySession.get(sessionId);
-    if (!listeners) return;
-    for (const cb of listeners) {
-      cb(bytes);
-    }
+  private channel(sessionId: string) {
+    const current = this.channels.get(sessionId);
+    if (current) return current;
+    const created = newChannel();
+    this.channels.set(sessionId, created);
+    return created;
   }
 
-  subscribe(sessionId: string, listener: (bytes: Uint8Array) => void): () => void {
-    const history = this.replayBySession.get(sessionId);
-    if (history) {
-      for (const chunk of history) {
-        listener(chunk);
-      }
-    }
-    let set = this.listenersBySession.get(sessionId);
-    if (!set) {
-      set = new Set<(bytes: Uint8Array) => void>();
-      this.listenersBySession.set(sessionId, set);
-    }
-    set.add(listener);
+  push(sessionId: string, bytes: Uint8Array): void {
+    if (!sessionId || !bytes.length) return;
+    const channel = this.channel(sessionId);
+    const tail = bytes.subarray(-REPLAY_BYTES);
+    const first = Math.min(REPLAY_BYTES - channel.offset, tail.length);
+    channel.replay.set(tail.subarray(0, first), channel.offset);
+    channel.replay.set(tail.subarray(first));
+    channel.offset = (channel.offset + tail.length) % REPLAY_BYTES;
+    channel.size = Math.min(REPLAY_BYTES, channel.size + tail.length);
+    for (const listener of channel.listeners) listener(bytes);
+  }
+
+  subscribe(sessionId: string, listener: Listener): () => void {
+    const channel = this.channel(sessionId);
+    const { replay, size, offset } = channel;
+    if (size > offset) listener(replay.slice(offset));
+    if (offset) listener(replay.slice(0, offset));
+    channel.listeners.add(listener);
     return () => {
-      const current = this.listenersBySession.get(sessionId);
-      if (!current) return;
-      current.delete(listener);
-      if (current.size === 0) {
-        this.listenersBySession.delete(sessionId);
-      }
+      channel.listeners.delete(listener);
+      if (channel.size || channel.listeners.size || this.channels.get(sessionId) !== channel)
+        return;
+      this.channels.delete(sessionId);
     };
   }
 
   clearSession(sessionId: string): void {
-    this.replayBySession.delete(sessionId);
-    this.replayBytesBySession.delete(sessionId);
+    this.channels.delete(sessionId);
   }
 
   dispose(): void {
-    this.listenersBySession.clear();
-    this.replayBySession.clear();
-    this.replayBytesBySession.clear();
-  }
-
-  private appendReplay(sessionId: string, bytes: Uint8Array): void {
-    let list = this.replayBySession.get(sessionId);
-    if (!list) {
-      list = [];
-      this.replayBySession.set(sessionId, list);
-    }
-    list.push(bytes);
-    let total = (this.replayBytesBySession.get(sessionId) ?? 0) + bytes.byteLength;
-    while (total > MAX_REPLAY_BYTES_PER_SESSION && list.length > 1) {
-      const dropped = list.shift();
-      if (dropped) total -= dropped.byteLength;
-    }
-    this.replayBytesBySession.set(sessionId, total);
+    this.channels.clear();
   }
 }

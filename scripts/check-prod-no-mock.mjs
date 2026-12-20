@@ -7,7 +7,7 @@ import path from "node:path";
 const root = process.cwd();
 const prodAssetsDir = path.join(root, "apps/canvas/dist/assets");
 const FORBIDDEN_IN_PROD = [
-  "SOLIR_DEV_MOCK_LINK_MARKER",
+  "Clef dev preview received:",
   "createMockClefLink",
   "MOCK_DAEMON_PUBLIC_KEY",
   "Vite Dev Preview",

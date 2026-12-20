@@ -157,6 +157,7 @@ export function mapProjectConfigResponse(pb: ProjectConfigResponse): ProjectConf
     archiveScripts: pb.archiveScripts.map((entry) => mapProjectConfigScript(entry, "archive")),
     namedScripts: pb.namedScripts.map((entry) => mapProjectConfigScript(entry, "scripts")),
     declaredPorts: [...pb.declaredPorts],
+    requireQualityGate: pb.requireQualityGate,
     defaultCli: pb.defaultCli,
     defaultModel: pb.defaultModel,
     defaultProfile: pb.defaultProfile,

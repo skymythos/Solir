@@ -57,22 +57,19 @@ function upsertDagGateInSnapshot(
   return { ...base, gates: nextGates };
 }
 
-async function handleDagRefresh(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"orchestration.dagRefresh">
-): Promise<void> {
+export async function handleDagRefresh(ctx: ControllerContext, projectId: string): Promise<void> {
   await runWithErrorToast(ctx, "Failed to load task DAG", async () => {
     const snap = mapDagSnapshot(
       await ctx.clef.call({
         op: ClefOp.ORCHESTRATION_DAG_GET,
         reqSchema: DagGetRequestSchema,
-        reqInit: { projectId: intent.projectId },
+        reqInit: { projectId },
         resSchema: DagSnapshotSchema,
       })
     );
-    const projectId = snap.projectId || intent.projectId;
+    const resolvedId = snap.projectId || projectId;
     ctx.store.setState((s) => ({
-      dagByProjectId: { ...s.dagByProjectId, [projectId]: snap },
+      dagByProjectId: { ...s.dagByProjectId, [resolvedId]: snap },
     }));
   });
 }
@@ -189,7 +186,7 @@ async function handleGateResolve(
 
 export function createOrchestrationDagHandlers(ctx: ControllerContext): OrchestrationDagHandlers {
   return {
-    "orchestration.dagRefresh": (intent) => handleDagRefresh(ctx, intent),
+    "orchestration.dagRefresh": (intent) => handleDagRefresh(ctx, intent.projectId),
     "orchestration.dagDispatch": (intent) => handleDagDispatch(ctx, intent),
     "orchestration.gateCreate": (intent) => handleGateCreate(ctx, intent),
     "orchestration.gateResolve": (intent) => handleGateResolve(ctx, intent),

@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { durablePanel } from "./state/panelStorage";
+import { selectedFile } from "./state/fileDocuments";
+import { describe, expect, it, vi } from "vitest";
 import {
   BootstrapResponseSchema,
   ClefOp,
-  CloseWorkspaceTabRequestSchema,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
@@ -15,27 +16,23 @@ import {
   ReadFileResponseSchema,
   RpcRequestSchema,
   RpcResponseSchema,
-  SelectWorkspaceTabRequestSchema,
   StatusCode,
   toArrayBuffer,
   toBinary,
-  UpsertWorkspaceTabRequestSchema,
-  WorkspaceTabsStateSchema,
+  WriteFileResponseSchema,
   WorktreeCreateRequestSchema,
   WorktreeCreateResponseSchema,
   WorktreeDeleteRequestSchema,
   WorktreeDeleteResponseSchema,
   WorktreeListRequestSchema,
   WorktreeListResponseSchema,
-  type WorkspaceTabDescriptor,
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
-  ADE_MODE_REGISTRY,
+  type WorkspaceTabDescriptor,
   closeWorkspaceTabWithOpenerFocus,
   createObjectGraph,
   cycleWorkspaceLayoutMode,
-  MAX_PINNED_DESTINATIONS,
   parseExternalAppIntent,
   popClosedTabUndo,
   promotePreviewTab,
@@ -48,31 +45,17 @@ interface RecordedRpc {
 }
 
 function makeAdeTestHarness(options?: {
+  readonly diffPatch?: () => string;
   readonly bootstrapProjects?: readonly {
     readonly id: string;
     readonly name: string;
     readonly dir: string;
   }[];
-  readonly bootstrapLayoutMode?: string;
-  readonly bootstrapEmptyTabs?: boolean;
+  readonly deferredReads?: Array<(text: string) => void>;
+  readonly deferredWrites?: Array<() => void>;
 }) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const rpcs: RecordedRpc[] = [];
-  let serverTabs: {
-    id: string;
-    kind: string;
-    title: string;
-    targetId: string;
-    projectId: string;
-    sessionId: string;
-    pinned: boolean;
-    order: number;
-    isPreview: boolean;
-    openerTabId: string;
-  }[] = [];
-  let serverActiveTabId = "";
-  let serverLayoutMode = "split";
-
   const emit = (bytes: Uint8Array) => {
     const ab = toArrayBuffer(bytes);
     for (const cb of listeners) cb(ab);
@@ -80,47 +63,6 @@ function makeAdeTestHarness(options?: {
 
   const replyOk = (reqId: string, payload: Uint8Array) => {
     emit(encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, { reqId, ok: true, payload }));
-  };
-
-  const replyTabsState = (reqId: string) => {
-    replyOk(
-      reqId,
-      toBinary(
-        WorkspaceTabsStateSchema,
-        create(WorkspaceTabsStateSchema, {
-          tabs: serverTabs,
-          activeTabId: serverActiveTabId,
-          layoutMode: serverLayoutMode,
-        })
-      )
-    );
-  };
-
-  const applyServerUpsert = (payload: Uint8Array) => {
-    const body = fromBinary(UpsertWorkspaceTabRequestSchema, payload);
-    if (body.layoutMode) serverLayoutMode = body.layoutMode;
-    if (!body.tab || !body.tab.id) return;
-    const idx = serverTabs.findIndex((t) => t.id === body.tab?.id);
-    let nextOrder = serverTabs.length;
-    if (idx >= 0) nextOrder = idx;
-    const entry = {
-      id: body.tab.id,
-      kind: body.tab.kind,
-      title: body.tab.title,
-      targetId: body.tab.targetId,
-      projectId: body.tab.projectId,
-      sessionId: body.tab.sessionId,
-      pinned: body.tab.pinned,
-      order: nextOrder,
-      isPreview: body.tab.isPreview,
-      openerTabId: body.tab.openerTabId,
-    };
-    if (idx >= 0) {
-      serverTabs[idx] = entry;
-    } else {
-      serverTabs.push(entry);
-    }
-    if (body.activate || !serverActiveTabId) serverActiveTabId = entry.id;
   };
 
   const rpcHandlers: Readonly<Record<number, (reqId: string, payload: Uint8Array) => void>> = {
@@ -135,54 +77,16 @@ function makeAdeTestHarness(options?: {
         isGitRepo: true,
         archived: false,
       }));
-      let bootstrapTabs = [
-        {
-          id: "tab-diff-1",
-          kind: "diff",
-          title: "src/app.ts",
-          targetId: "src/app.ts",
-          pinned: false,
-          order: 0,
-          isPreview: true,
-          openerTabId: "workspace-chat",
-        },
-      ];
-      let activeTabId = "tab-diff-1";
-      if (options?.bootstrapEmptyTabs) {
-        bootstrapTabs = [];
-        activeTabId = "";
-      }
       replyOk(
         reqId,
         toBinary(
           BootstrapResponseSchema,
           create(BootstrapResponseSchema, {
             daemonEpoch: BigInt(4),
-            workspaceLayoutMode: options?.bootstrapLayoutMode ?? "full",
-            activeWorkspaceTabId: activeTabId,
             projects,
-            workspaceTabs: bootstrapTabs,
           })
         )
       );
-    },
-    [ClefOp.WORKSPACE_TAB_UPSERT]: (reqId, payload) => {
-      applyServerUpsert(payload);
-      replyTabsState(reqId);
-    },
-    [ClefOp.WORKSPACE_TAB_CLOSE]: (reqId, payload) => {
-      const body = fromBinary(CloseWorkspaceTabRequestSchema, payload);
-      serverTabs = serverTabs.filter((t) => t.id !== body.tabId);
-      if (serverActiveTabId === body.tabId) {
-        serverActiveTabId = serverTabs[serverTabs.length - 1]?.id ?? "";
-      }
-      replyTabsState(reqId);
-    },
-    [ClefOp.WORKSPACE_TAB_SELECT]: (reqId, payload) => {
-      const body = fromBinary(SelectWorkspaceTabRequestSchema, payload);
-      if (body.tabId) serverActiveTabId = body.tabId;
-      if (body.layoutMode) serverLayoutMode = body.layoutMode;
-      replyTabsState(reqId);
     },
     [ClefOp.WORKTREE_LIST]: (reqId, payload) => {
       const body = fromBinary(WorktreeListRequestSchema, payload);
@@ -242,6 +146,16 @@ function makeAdeTestHarness(options?: {
         )
       );
     },
+    [ClefOp.GIT_STATUS]: (reqId) => replyOk(reqId, new Uint8Array()),
+    [ClefOp.PROJECT_WRITE_FILE]: (reqId) =>
+      options?.deferredWrites?.push(() =>
+        replyOk(
+          reqId,
+          toBinary(WriteFileResponseSchema, create(WriteFileResponseSchema, { revision: "r2" }))
+        )
+      ),
+    [ClefOp.PROJECT_LIST_FILES]: (reqId) => replyOk(reqId, new Uint8Array()),
+    [ClefOp.PROJECT_LIST_THREADS]: (reqId) => replyOk(reqId, new Uint8Array()),
     [ClefOp.PROJECT_DIFF]: (reqId, payload) => {
       const body = fromBinary(ProjectDiffRequestSchema, payload);
       let filePath = "src/main.ts";
@@ -257,7 +171,7 @@ function makeAdeTestHarness(options?: {
                 path: filePath,
                 added: 3,
                 deleted: 1,
-                patch: "@@ -1,2 +1,4 @@\n-old\n+new",
+                patch: options?.diffPatch?.() ?? "@@ -1,2 +1,4 @@\n-old\n+new",
               },
             ],
           })
@@ -266,6 +180,18 @@ function makeAdeTestHarness(options?: {
     },
     [ClefOp.PROJECT_READ_FILE]: (reqId, payload) => {
       const body = fromBinary(ReadFileRequestSchema, payload);
+      if (options?.deferredReads) {
+        options.deferredReads.push((content) =>
+          replyOk(
+            reqId,
+            toBinary(
+              ReadFileResponseSchema,
+              create(ReadFileResponseSchema, { relPath: body.relPath, revision: "r1", content })
+            )
+          )
+        );
+        return;
+      }
       if (body.relPath === "missing.ts") {
         emit(
           encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
@@ -384,7 +310,7 @@ describe("Pure Workspace Tab Topology (ClefInvariants.lean parity)", () => {
     const promoted = promotePreviewTab(baseTabs, "tab-b");
     expect(promoted.map((t) => t.id)).toEqual(["tab-a", "tab-b", "tab-c"]);
     expect(promoted[1]?.isPreview).toBe(false);
-    expect(promoted[1]?.pinned).toBe(true);
+    expect(promoted[1]?.pinned).not.toBe(true);
     expect(promoted[2]?.isPreview).toBe(true);
   });
 
@@ -406,18 +332,38 @@ describe("Pure Workspace Tab Topology (ClefInvariants.lean parity)", () => {
 });
 
 describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
-  it("hydrates workspaceLayoutMode, preview tabs, and openerTabId from BootstrapResponse", async () => {
+  it("distinguishes the launcher from a real review tab and parses native actions", async () => {
     const { graph } = makeAdeTestHarness();
-    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-    const st = graph.getState();
-    expect(st.workspaceLayoutMode).toBe("full");
-    expect(st.activeWorkspaceTabId).toBe("tab-diff-1");
-    expect(st.workspaceTabs[0]?.isPreview).toBe(true);
-    expect(st.workspaceTabs[0]?.openerTabId).toBe("workspace-chat");
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "ui.toggleWorkbench" });
+    expect(graph.getState().workbenchTab).toBeNull();
+    expect(graph.getState().workbenchOpen).toBe(true);
+    const action = parseExternalAppIntent({ kind: "ui.setWorkbenchTab", tab: "mcp" });
+    if (!action) throw new Error("Missing MCP tab intent");
+    await dispatch(action);
+    expect(graph.getState().workbenchTab).toBe("mcp");
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "mcp" });
+    expect(graph.getState().workspaceTabs.map((tab) => tab.kind)).toEqual(["newtab", "mcp"]);
+    await dispatch({ kind: "workspaceTab.close", tabId: "tab-mcp" });
+    expect(graph.getState().workbenchTab).toBeNull();
+    expect(() =>
+      parseExternalAppIntent({ kind: "ui.setWorkbenchTab", tab: "approvals" })
+    ).toThrow();
     graph.dispose();
   });
 
-  it("persists workspace tabs, opener-tree close focus, preview promotion, undo-close, and layout mode", async () => {
+  it("boots with an empty local panel", async () => {
+    const { graph } = makeAdeTestHarness();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const st = graph.getState();
+    expect(st.workspaceLayoutMode).toBe("chat");
+    expect(st.activeWorkspaceTabId).toBe("");
+    expect(st.workspaceTabs).toEqual([]);
+    graph.dispose();
+  });
+
+  it("handles local focus, preview promotion, undo, reordering and layout without RPCs", async () => {
     const { graph, rpcs } = makeAdeTestHarness();
     await graph.dispatcher.dispatch({
       kind: "workspaceTab.upsert",
@@ -454,35 +400,25 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
       collapsed: true,
     });
     expect(graph.getState().fullComposerCollapsed).toBe(true);
-    expect(rpcs.some((r) => r.op === ClefOp.WORKSPACE_TAB_UPSERT)).toBe(true);
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.reorder",
+      tabIds: ["t-child", "t-root"],
+    });
+    await graph.dispatcher.dispatch({ kind: "workspaceTab.select", tabId: "t-root" });
+    expect(graph.getState().workspaceTabs.map((tab) => tab.id)).toEqual(["t-child", "t-root"]);
+    expect(rpcs).toEqual([]);
     graph.dispose();
   });
 
-  it("handles ADE mode switching, pinned destinations cap, review rail-drawer, and worktree ops", async () => {
+  it("uses primary tabs for navigation and opens review from any tab", async () => {
     const { graph } = makeAdeTestHarness();
-    expect(ADE_MODE_REGISTRY.map((m) => m.id)).toEqual(["chat", "code"]);
-
-    await graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "review" });
+    await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "market" });
+    await graph.dispatcher.dispatch({ kind: "ui.setReviewRailOpen", open: true });
     expect(graph.getState().reviewRailOpen).toBe(true);
-    expect(graph.getState().activeDestination).toBe("review");
-
-    await graph.dispatcher.dispatch({ kind: "ade.setMode", mode: "chat" });
-    expect(graph.getState().adeMode).toBe("chat");
+    expect(graph.getState().activeTab).toBe("chat");
+    await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "employees" });
+    expect(graph.getState().activeTab).toBe("employees");
     expect(graph.getState().reviewRailOpen).toBe(false);
-
-    await graph.dispatcher.dispatch({
-      kind: "ade.setPinnedDestinations",
-      destinations: ["home", "review", "home", "agents", "skills", "mcp", "settings"],
-    });
-    expect(graph.getState().pinnedDestinations.length).toBeLessThanOrEqual(MAX_PINNED_DESTINATIONS);
-    expect(graph.getState().pinnedDestinations).toEqual([
-      "home",
-      "review",
-      "agents",
-      "skills",
-      "mcp",
-      "settings",
-    ]);
 
     await graph.dispatcher.dispatch({ kind: "worktree.list", projectId: "proj-1" });
     expect(graph.getState().worktreesByProjectId["proj-1"]).toHaveLength(1);
@@ -520,7 +456,6 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
   it("wires project.readFile over CLEF_OP_PROJECT_READ_FILE with error handling and L0 parsing", async () => {
     const { graph, rpcs } = makeAdeTestHarness({
       bootstrapProjects: [{ id: "proj-1", name: "solir-core", dir: "/repo" }],
-      bootstrapLayoutMode: "split",
     });
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
 
@@ -530,19 +465,19 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
       path: "src/main.ts",
     });
     expect(rpcs.some((r) => r.op === ClefOp.PROJECT_READ_FILE)).toBe(true);
-    expect(graph.getState().selectedFilePath).toBe("src/main.ts");
-    expect(graph.getState().selectedFileContent).toContain('export const file = "src/main.ts"');
-    expect(graph.getState().selectedFileLoading).toBe(false);
-    expect(graph.getState().selectedFileError).toBeNull();
+    expect(selectedFile(graph.getState()).path).toBe("src/main.ts");
+    expect(selectedFile(graph.getState()).content).toContain('export const file = "src/main.ts"');
+    expect(selectedFile(graph.getState()).loading).toBe(false);
+    expect(selectedFile(graph.getState()).error).toBeNull();
 
     await graph.dispatcher.dispatch({
       kind: "project.readFile",
       projectId: "proj-1",
       path: "missing.ts",
     });
-    expect(graph.getState().selectedFileContent).toBeNull();
-    expect(graph.getState().selectedFileLoading).toBe(false);
-    expect(graph.getState().selectedFileError).toContain("file not found");
+    expect(selectedFile(graph.getState()).content).toBeNull();
+    expect(selectedFile(graph.getState()).loading).toBe(false);
+    expect(selectedFile(graph.getState()).error).toContain("file not found");
 
     const parsed = parseExternalAppIntent({
       kind: "project.readFile",
@@ -557,13 +492,12 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
     graph.dispose();
   });
 
-  it("syncs workbenchTab and sideChatOpen on workspaceTab.upsert/select in split mode and auto-fetches diffs on Review", async () => {
+  it("tracks the visible tab on workspaceTab.upsert/select in split mode and auto-fetches diffs on Review", async () => {
     const { graph, rpcs } = makeAdeTestHarness({
       bootstrapProjects: [
         { id: "proj-1", name: "core", dir: "/repo/core" },
         { id: "proj-2", name: "extra", dir: "/repo/extra" },
       ],
-      bootstrapLayoutMode: "split",
     });
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
 
@@ -574,7 +508,7 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
       layoutMode: "split",
     });
     expect(graph.getState().workbenchTab).toBe("files");
-    expect(graph.getState().sideChatOpen).toBe(false);
+    expect(graph.getState().workbenchOpen).toBe(true);
 
     await graph.dispatcher.dispatch({
       kind: "workspaceTab.upsert",
@@ -583,7 +517,7 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
       layoutMode: "split",
     });
     expect(graph.getState().workbenchTab).toBe("threads");
-    expect(graph.getState().sideChatOpen).toBe(false);
+    expect(graph.getState().workbenchOpen).toBe(true);
 
     await graph.dispatcher.dispatch({
       kind: "workspaceTab.upsert",
@@ -592,24 +526,26 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
       layoutMode: "split",
     });
     expect(graph.getState().workbenchTab).toBe("sidechat");
-    expect(graph.getState().sideChatOpen).toBe(true);
+    expect(graph.getState().workbenchOpen).toBe(true);
 
     await graph.dispatcher.dispatch({ kind: "workspaceTab.select", tabId: "tab-files" });
     expect(graph.getState().workbenchTab).toBe("files");
-    expect(graph.getState().sideChatOpen).toBe(false);
+    expect(graph.getState().workbenchOpen).toBe(true);
 
-    await graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "review" });
-    expect(rpcs.filter((r) => r.op === ClefOp.PROJECT_DIFF)).toHaveLength(2);
-    expect(graph.getState().diffs.map((d) => d.path)).toEqual(["src/main.ts", "pkg/helper.ts"]);
+    await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-2" });
+    await graph.dispatcher.dispatch({ kind: "ui.setReviewRailOpen", open: true });
+    const reviews = rpcs.filter((r) => r.op === ClefOp.PROJECT_DIFF);
+    expect(reviews.map((r) => fromBinary(ProjectDiffRequestSchema, r.payload).projectId)).toEqual([
+      "proj-2",
+      "proj-2",
+    ]);
+    expect(graph.getState().diffs.map((d) => d.path)).toEqual(["pkg/helper.ts"]);
 
     graph.dispose();
   });
 
-  it("self-heals empty full bootstrap to chat, exits full on workbench toggle or last tab close, and routes single-rail destinations", async () => {
-    const { graph } = makeAdeTestHarness({
-      bootstrapLayoutMode: "full",
-      bootstrapEmptyTabs: true,
-    });
+  it("starts in chat without a saved panel, exits full on workbench toggle or last tab close, and routes single-rail destinations", async () => {
+    const { graph } = makeAdeTestHarness();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     expect(graph.getState().workspaceLayoutMode).toBe("chat");
     expect(graph.getState().workbenchOpen).toBe(false);
@@ -633,17 +569,158 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
     expect(graph.getState().workspaceLayoutMode).toBe("chat");
     expect(graph.getState().workbenchOpen).toBe(false);
 
-    await graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "automation" });
+    await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "automation" });
     expect(graph.getState().activeTab).toBe("automation");
-    expect(graph.getState().activeDestination).toBe("automation");
 
-    await graph.dispatcher.dispatch({ kind: "ade.selectDestination", destination: "market" });
+    await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "market" });
     expect(graph.getState().activeTab).toBe("market");
-    expect(graph.getState().activeDestination).toBe("market");
 
     await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "chat" });
-    expect(graph.getState().activeDestination).toBe("home");
+    expect(graph.getState().activeTab).toBe("chat");
 
     graph.dispose();
   });
+});
+
+describe("Document ownership", () => {
+  it.each([false, true])(
+    "refreshes changed files without replacing a newer draft (%s)",
+    async (edit) => {
+      const deferredReads: Array<(text: string) => void> = [];
+      let patch = "+before";
+      const { graph } = makeAdeTestHarness({
+        diffPatch: () => patch,
+        deferredReads,
+        bootstrapProjects: [{ id: "proj-1", name: "solir", dir: "/repo" }],
+      });
+      const { dispatch } = graph.dispatcher;
+      await dispatch({ kind: "session.bootstrap" });
+      await dispatch({ kind: "project.select", projectId: "proj-1" });
+      patch = "+after";
+      const first = dispatch({
+        kind: "project.readFile",
+        projectId: "proj-1",
+        path: "src/main.ts",
+      });
+      deferredReads[0]?.("before");
+      await first;
+      await dispatch({ kind: "project.refreshDiff", projectId: "proj-1" });
+      expect(deferredReads).toHaveLength(2);
+      const state = graph.getState();
+      if (edit)
+        await dispatch({
+          kind: "file.edit",
+          viewKey: state.sessionViewKey,
+          tabId: state.activeWorkspaceTabId,
+          content: "draft",
+        });
+      deferredReads[1]?.("after");
+      let expected = "after";
+      if (edit) expected = "before";
+      await vi.waitFor(() => expect(selectedFile(graph.getState()).content).toBe(expected));
+      if (edit) expect(selectedFile(graph.getState()).draft).toBe("draft");
+      await dispatch({ kind: "project.refreshDiff", projectId: "proj-1" });
+      expect(deferredReads).toHaveLength(2);
+      graph.dispose();
+    }
+  );
+
+  it("replaces one file preview, preserves edits, and closes to the opener", async () => {
+    const deferredReads: Array<(text: string) => void> = [];
+    const { graph } = makeAdeTestHarness({ deferredReads });
+    const { dispatch } = graph.dispatcher;
+    const read = (path: string) => dispatch({ kind: "project.readFile", projectId: "p", path });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "terminal" });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+    const a = read("src/a.ts");
+    const b = read("./src//b.ts");
+    deferredReads[1]?.("second");
+    await b;
+    deferredReads[0]?.("first");
+    await a;
+    const state = graph.getState();
+    expect(state.workspaceTabs.map((t) => t.kind)).toEqual(["terminal", "diff", "files"]);
+    expect(selectedFile(state)).toMatchObject({ path: "src/b.ts", content: "second" });
+    const tabId = state.activeWorkspaceTabId;
+    const edit = (content: string) =>
+      dispatch({ kind: "file.edit", viewKey: state.sessionViewKey, tabId, content });
+    await edit("modified");
+    const c = read("src/c.ts");
+    deferredReads[2]?.("third");
+    await c;
+    expect(graph.getState().workspaceTabs.map((t) => t.targetId)).toEqual([
+      undefined,
+      undefined,
+      "src/b.ts",
+      "src/c.ts",
+    ]);
+    expect(graph.getState().workspaceTabs[2]?.pinned).not.toBe(true);
+    await dispatch({ kind: "workspaceTab.close", tabId: graph.getState().activeWorkspaceTabId });
+    expect(selectedFile(graph.getState()).draft).toBe("modified");
+    await dispatch({ kind: "workspaceTab.close", tabId });
+    expect(graph.getState().activeWorkspaceTabId).toBe(tabId);
+    await edit("second");
+    await dispatch({ kind: "workspaceTab.close", tabId });
+    expect(graph.getState().activeWorkspaceTabId).toBe("tab-diff");
+    graph.dispose();
+  });
+  it("rejects stale reads of the same target and preserves typing during save", async () => {
+    const deferredReads: Array<(text: string) => void> = [];
+    const deferredWrites: Array<() => void> = [];
+    const { graph } = makeAdeTestHarness({ deferredReads, deferredWrites });
+    const { dispatch } = graph.dispatcher;
+    const read = () => dispatch({ kind: "project.readFile", projectId: "p", path: "main.ts" });
+    const first = read();
+    const second = read();
+    deferredReads[1]?.("latest");
+    await second;
+    deferredReads[0]?.("stale");
+    await first;
+    expect(selectedFile(graph.getState()).content).toBe("latest");
+    const pending = dispatch({
+      kind: "file.save",
+      projectId: "p",
+      relPath: "main.ts",
+      content: "save",
+      expectedRevision: "r1",
+    });
+    const state = graph.getState();
+    await dispatch({
+      kind: "file.edit",
+      tabId: state.activeWorkspaceTabId,
+      viewKey: state.sessionViewKey,
+      content: "still editing",
+    });
+    deferredWrites[0]?.();
+    await pending;
+    expect(selectedFile(graph.getState())).toMatchObject({
+      content: "save",
+      draft: "still editing",
+      revision: "r2",
+      saving: false,
+    });
+    graph.dispose();
+  });
+});
+
+it("never revives process-local webviews or terminal IDs after a cold start", () => {
+  const resources = [
+    { id: "browser", kind: "browser", title: "Page", targetId: "tab-1", pinned: true },
+    { id: "terminal", kind: "terminal", title: "Shell", targetId: "pty-1" },
+  ];
+  const saved = {
+    workspaceTabs: resources,
+    activeWorkspaceTabId: "browser",
+    workspaceLayoutMode: "split",
+  };
+  expect(durablePanel(saved)).toEqual({
+    workspaceTabs: [],
+    activeWorkspaceTabId: "",
+    workspaceLayoutMode: "chat",
+  });
+  const file = { id: "file", kind: "files", title: "Notes", targetId: "notes.md", pinned: true };
+  const restored = durablePanel({ ...saved, workspaceTabs: [...resources, file] });
+  expect(restored.workspaceTabs).toMatchObject([file]);
+  expect(restored.activeWorkspaceTabId).toBe("file");
+  expect(restored.workspaceLayoutMode).toBe("split");
 });

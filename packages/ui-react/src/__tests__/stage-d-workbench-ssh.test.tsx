@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
   ClefOp,
@@ -16,8 +16,6 @@ import {
   SshHostDisconnectRequestSchema,
   SshHostProfileSchema,
   SshHostUpsertRequestSchema,
-  UpsertWorkspaceTabRequestSchema,
-  WorkspaceTabsStateSchema,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
@@ -25,7 +23,6 @@ import {
   fromBinary,
   toArrayBuffer,
   toBinary,
-  type PbWorkspaceTab,
   type SshHostProfile,
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
@@ -35,15 +32,6 @@ import { RemoteSshSettingsCard } from "../components/settings/RemoteSshSettingsC
 import { WorkbenchFileViewer } from "../components/workbench/WorkbenchFileViewer";
 import { WorkspaceTabStrip } from "../components/workbench/WorkspaceTabStrip";
 
-interface MutableWindowBridge {
-  solirDesktopBridge?: {
-    desktopDelight?: {
-      detachTab: (tabId: string, kind: string, title: string) => Promise<boolean>;
-      restoreTab: (tabId: string) => Promise<boolean>;
-    };
-  };
-}
-
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class ResizeObserver {
     observe() {}
@@ -52,10 +40,7 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   };
 }
 
-afterEach(() => {
-  cleanup();
-  delete (window as unknown as MutableWindowBridge).solirDesktopBridge;
-});
+afterEach(cleanup);
 
 const MOCK_FILE_CONTENTS: Readonly<Record<string, string>> = {
   "docs/architecture.md": "# Solir Architecture\nZero exposed TCP ports.",
@@ -96,14 +81,12 @@ function updateSshProfileState(
   return create(SshHostProfileSchema, { ...existing, ...patch });
 }
 
-function makeStageDGraph() {
+function makeStageDGraph(desktop: NativeModules["desktop"] = {}) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentOps: number[] = [];
   const sentPrompts: string[] = [];
   const upsertedHosts: SshHostProfile[] = [];
   const sshStore = new Map<string, SshHostProfile>();
-  const tabStore = new Map<string, PbWorkspaceTab>();
-  let activeTabId = "";
   let nextSshSeq = 1;
 
   const emit = (ab: ArrayBuffer) => {
@@ -119,21 +102,6 @@ function makeStageDGraph() {
   };
 
   const rpcHandlers: Readonly<Record<number, (payload: Uint8Array) => Uint8Array>> = {
-    [ClefOp.WORKSPACE_TAB_UPSERT]: (payload) => {
-      const parsed = fromBinary(UpsertWorkspaceTabRequestSchema, payload);
-      if (parsed.tab) {
-        tabStore.set(parsed.tab.id, parsed.tab);
-        if (parsed.activate || !activeTabId) activeTabId = parsed.tab.id;
-      }
-      return toBinary(
-        WorkspaceTabsStateSchema,
-        create(WorkspaceTabsStateSchema, {
-          tabs: Array.from(tabStore.values()),
-          activeTabId,
-          layoutMode: parsed.layoutMode || "split",
-        })
-      );
-    },
     [ClefOp.PROJECT_READ_FILE]: (payload) => {
       const parsed = fromBinary(ReadFileRequestSchema, payload);
       const content = MOCK_FILE_CONTENTS[parsed.relPath] ?? "Sample file content";
@@ -238,7 +206,7 @@ function makeStageDGraph() {
         };
       },
     },
-    desktop: {},
+    desktop,
   };
 
   const capabilities: Capabilities = {
@@ -252,18 +220,19 @@ function makeStageDGraph() {
     viewportClass: "wide",
   };
 
-  const graph = createObjectGraph({ native, capabilities });
+  const graph = createObjectGraph({
+    native,
+    capabilities,
+    seedBlocks: { "stage-d-workbench-ssh": [] },
+  });
   return { graph, sentOps, sentPrompts, upsertedHosts };
 }
 
 describe("Stage D detached workbench tabs, unified annotations, and SSH host manager", () => {
   it("detaches and restores a workbench tab in WorkspaceTabStrip and invokes desktopDelight", async () => {
-    const { graph } = makeStageDGraph();
     const detachTab = vi.fn(async () => true);
     const restoreTab = vi.fn(async () => true);
-    (window as unknown as MutableWindowBridge).solirDesktopBridge = {
-      desktopDelight: { detachTab, restoreTab },
-    };
+    const { graph } = makeStageDGraph({ detachTab, restoreTab });
 
     await graph.dispatcher.dispatch({
       kind: "workspaceTab.upsert",
@@ -271,6 +240,7 @@ describe("Stage D detached workbench tabs, unified annotations, and SSH host man
         id: "tab-term-1",
         kind: "terminal",
         title: "Build Shell",
+        targetId: "pty-1",
         order: 0,
         isPreview: false,
       },
@@ -283,23 +253,36 @@ describe("Stage D detached workbench tabs, unified annotations, and SSH host man
       </StaveProvider>
     );
 
+    const sessionId = graph.getState().activeSessionId;
+    const tabId = JSON.stringify([sessionId, "tab-term-1"]);
     const detachBtn = view.getByTestId("solir-workspace-detach-tab-tab-term-1");
     fireEvent.click(detachBtn);
 
     await waitFor(() => {
-      expect(graph.getState().detachedTabIds).toContain("tab-term-1");
+      expect(graph.getState().detachedTabIds).toContain(tabId);
       expect(view.getByText("Floating")).toBeTruthy();
       expect(view.getByTestId("solir-workspace-restore-tab-tab-term-1")).toBeTruthy();
     });
-    expect(detachTab).toHaveBeenCalledWith("tab-term-1", "terminal", "Build Shell");
+    expect(detachTab).toHaveBeenCalledWith({
+      tabId,
+      kind: "terminal",
+      title: "Build Shell",
+      sessionId,
+      targetId: "pty-1",
+      projectId: undefined,
+    });
 
     fireEvent.click(view.getByTestId("solir-workspace-restore-tab-tab-term-1"));
 
+    expect(graph.getState().detachedTabIds).toContain(tabId);
+    await act(async () => {
+      await graph.dispatcher.dispatch({ kind: "window.setTabDetached", detached: false, tabId });
+    });
     await waitFor(() => {
-      expect(graph.getState().detachedTabIds).not.toContain("tab-term-1");
+      expect(graph.getState().detachedTabIds).not.toContain(tabId);
       expect(view.queryByText("Floating")).toBeNull();
     });
-    expect(restoreTab).toHaveBeenCalledWith("tab-term-1");
+    expect(restoreTab).toHaveBeenCalledWith(tabId);
   });
 
   it("adds Markdown and PDF annotations in WorkbenchFileViewer and delivers them via SESSION_SEND", async () => {

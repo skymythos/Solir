@@ -6,7 +6,8 @@ import type { Capabilities, NativeModules } from "@solir/native-spec";
 import { createObjectGraph } from "@solir/stave";
 import { AutoScrollViewport, scrollViewportToBlock } from "../primitives/AutoScrollViewport";
 import { VirtualizedMessageList } from "../primitives/VirtualizedMessageList";
-import { SolirWorkspace, StaveProvider, StreamBlockRow, useSlice } from "../index";
+import { SolirWorkspace, StaveProvider, useSlice } from "../index";
+import { StreamBlockRow } from "../components/StreamBlockRow";
 
 const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
 

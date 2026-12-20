@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
-import { createSolirI18n } from "@solir/i18n";
+import { createSolirI18n, SOLIR_I18N_RESOURCES } from "@solir/i18n";
 import {
   BootstrapResponseSchema,
   ClefOp,
@@ -63,6 +63,7 @@ function makeMarkdownFileTestGraph() {
                     dirs: ["/Users/demo/LoopForge"],
                     branch: "main",
                     coordinatorTool: "agy",
+                    mainSessionId: "sess-loop-main",
                     isGitRepo: true,
                     archived: false,
                   },
@@ -165,24 +166,27 @@ function makeMarkdownFileTestGraph() {
 }
 
 describe("MarkdownContent GFM & link rendering", () => {
+  const labels = SOLIR_I18N_RESOURCES["zh-CN"].native;
+  const files = labels["workbench.tabFiles"];
+  const detail = labels["workbench.tabApprovals"];
   it("renders GFM tables with headers, rows, alignment, and inline code cells", () => {
     const sample = [
-      "Easy Filebeat 是一个轻量级 Go 日志采集库。",
+      "Easy Filebeat is a Go log collector.",
       "",
-      "| 根目录文件 | 主要职责 |",
+      `| ${files} | Purpose |`,
       "| --- | :--- |",
-      "| `harvester.go` | 发现和切换日志文件，**持续**读取 |",
-      "| `reader.go` | 逐行读取日志 |",
+      "| `harvester.go` | **" + detail + "** |",
+      "| `reader.go` | Read one line at a time |",
     ].join("\n");
 
     const html = renderStaticMarkdown(sample);
     expect(html).toContain("<table");
     expect(html).toContain("<th");
-    expect(html).toContain("根目录文件");
+    expect(html).toContain(files);
     expect(html).toContain("<code");
     expect(html).toContain("harvester.go");
     expect(html).toContain("<strong");
-    expect(html).toContain("持续");
+    expect(html).toContain(detail);
   });
 
   it("renders headings, strikethrough, task lists, and code fences without blank-line gaps", () => {
@@ -196,17 +200,30 @@ describe("MarkdownContent GFM & link rendering", () => {
     ].join("\n");
 
     const html = renderStaticMarkdown(sample);
-    expect(html).toContain("Summary");
+    expect(html).toContain("<h2");
+    expect(html).toContain("Summary</h2>");
+    expect(html.match(/type="checkbox"/g)).toHaveLength(2);
     expect(html).toContain("<del");
     expect(html).toContain("Deprecated step");
     expect(html.replace(/<[^>]+>/g, "")).toContain("fmt.Println");
   });
 
+  it("keeps literal directory names in runtime file links", () => {
+    const path = "src/__tests__/_shared_/diff-patch.test.ts";
+    const html = renderStaticMarkdown(`[${path}](${path}#L24) __review__`);
+    expect(html).toContain(">src/__tests__/_shared_/</bdi>");
+    expect(html).toContain(">diff-patch.test.ts</span>");
+    expect(html).toContain(">:L24</span>");
+    expect(html).not.toContain("<strong>tests</strong>");
+    expect(html).toContain(`title="${path}#L24"`);
+    expect(html).toContain(">review</strong>");
+  });
+
   it("renders file://, conversation://, solir://artifact/, and https:// links cleanly without raw scheme clutter", () => {
     const sample = [
-      "管理台（[runs.js](file:///Users/demo/LoopForge/web/app/runs.js) 3,536 行，[README.md](file:///Users/demo/LoopForge/README.md#L1-L20)）。",
-      "线程 [Project Architecture Analyst](conversation://62f89edb-4f57-4889-86b6-e561e836eb9c) 产出了 [reports/audit.md](solir://artifact/reports/audit.md)。",
-      "参考 [CommonMark](https://spec.commonmark.org) 与 [XSS](javascript:alert(1))。",
+      "Console ([runs.js](file:///Users/demo/LoopForge/web/app/runs.js) 3,536 lines, [README.md](file:///Users/demo/LoopForge/README.md#L1-L20)).",
+      "Thread [Project Architecture Analyst](conversation://62f89edb-4f57-4889-86b6-e561e836eb9c) produced [reports/audit.md](solir://artifact/reports/audit.md).",
+      "See [CommonMark](https://spec.commonmark.org) and [XSS](javascript:alert(1)).",
     ].join("\n");
 
     const html = renderStaticMarkdown(sample);
@@ -224,8 +241,12 @@ describe("MarkdownContent GFM & link rendering", () => {
 
   it("renders nested bold/code/links, multi-backtick c++ fences, and indented list continuations", () => {
     const sample = [
-      "1. **`LoopForge` 核心**与 **[runs.js](file:///repo/runs.js)**、[`App.jsx`](file:///repo/App.jsx)",
-      "   这是同一条列表项的缩进续行内容。",
+      "1. **`LoopForge` " +
+        detail +
+        "**" +
+        files +
+        " **[runs.js](file:///repo/runs.js)**, [`App.jsx`](file:///repo/App.jsx)",
+      `   ${detail}`,
       "````c++",
       "```inner",
       "int main() { return 0; }",
@@ -238,7 +259,7 @@ describe("MarkdownContent GFM & link rendering", () => {
     expect(html).toContain("LoopForge");
     expect(html).toContain("runs.js");
     expect(html).toContain("App.jsx");
-    expect(html).toContain("这是同一条列表项的缩进续行内容。");
+    expect(html).toContain(detail);
     expect(html).toContain("c++");
     expect(html).toContain("```inner");
     expect(html).not.toContain("file:///repo/");
@@ -251,7 +272,7 @@ describe("MarkdownContent GFM & link rendering", () => {
 
     const view = render(
       <StaveProvider graph={graph}>
-        <MarkdownContent content="查看 [runs.js](file:///Users/demo/LoopForge/web/app/runs.js) 逻辑。" />
+        <MarkdownContent content="Review [runs.js](file:///Users/demo/LoopForge/web/app/runs.js)." />
       </StaveProvider>
     );
 
@@ -265,6 +286,29 @@ describe("MarkdownContent GFM & link rendering", () => {
     cleanup();
     graph.dispose();
   });
+
+  it.each(["web/app/runs.js:55", "runs.js:55:3", "/Users/demo/LoopForge/runs.js:55"])(
+    "opens the line in a Codex location %s",
+    async (target) => {
+      const { graph, readPaths } = makeMarkdownFileTestGraph();
+      await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+      await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-loop" });
+      const view = render(
+        <StaveProvider graph={graph}>
+          <MarkdownContent content={"[test](" + target + ")"} />
+        </StaveProvider>
+      );
+      const button = view.getByRole("button", { name: /test.*:L55/ });
+      fireEvent.click(button);
+      await waitFor(() => {
+        const state = graph.getState();
+        expect(readPaths).toContain(target.split(":")[0]?.replace("/Users/demo/LoopForge/", ""));
+        expect(state.documents.get(state.activeWorkspaceTabId)?.highlightLine).toBe(55);
+      });
+      cleanup();
+      graph.dispose();
+    }
+  );
 
   it("renders solir://thread/ links cleanly without raw scheme clutter", () => {
     const html = renderStaticMarkdown(

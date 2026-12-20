@@ -1,47 +1,51 @@
+import { restoredLocation } from "../state/draftStorage";
+import { availableSession } from "../state/projectSessions";
 import {
   BootstrapRequestSchema,
   BootstrapResponseSchema,
   ClefOp,
-  CreateSessionRequestSchema,
-  SessionSchema,
+  MergeSessionRequestSchema,
+  MergeSessionResponseSchema,
 } from "@solir/protocol";
-import {
-  parseBootstrapState,
-  resolveActiveSessionId,
-  type ParsedBootstrapState,
-} from "../clef/bootstrapMapper";
-import { mapSession } from "../clef/mappers";
+import { parseBootstrapState, type ParsedBootstrapState } from "../clef/bootstrapMapper";
+import { restorePinnedPanels } from "./restorePinnedPanels";
 import type { ParsedIntentRegistry } from "../intents";
-import { evictPassiveSessionBlocks, touchLruOrder, type StaveState } from "../state/store";
+import type { StaveState } from "../state/store";
 import {
   deleteProject,
   purgeArchivedSessions,
   setProjectArchived,
   setSessionArchived,
 } from "./archiveHelpers";
-import { resolveCliSelection, type CliSelectionPatch } from "./cliSelection";
-import { resolveBootstrapEnvPatch, resolveCreateSessionEnvFields } from "./connectorSendHelper";
+import {
+  resolveCliSelection,
+  newDraftRuntime,
+  type CliSelectionPatch,
+} from "../state/cliSelection";
+import { resolveBootstrapEnvPatch } from "./connectorSendHelper";
 import {
   addProjectDraftDir,
   pickProjectDirectory,
   removeProjectDraftDir,
   setProjectDraft,
 } from "./projectDraftHelpers";
-import { createProject, refreshProjectWorkspace, selectProject } from "./projectHelpers";
+import {
+  createProject,
+  inspectProject,
+  refreshProjectWorkspace,
+  selectProject,
+} from "./projectHelpers";
 import {
   clearSelectedArtifact,
   deleteProjectArtifact,
   loadProjectArtifacts,
   readProjectArtifact,
-  readProjectFile,
 } from "./projectArtifactsHelpers";
+import { readProjectFile } from "./workspaceDocuments";
 import { loadProjectMemory, saveProjectMemory } from "./projectMemoryHelpers";
 import { handleSessionLoadBlocks, revertSession } from "./sessionRevertHelpers";
 import {
   deleteSession,
-  forkSession,
-  keepOrClearProjectItems,
-  mergeSession,
   refreshActiveWorkspaceDiff,
   selectSession,
   stopSession,
@@ -56,10 +60,9 @@ type SessionHandlers = Pick<
   | "session.create"
   | "session.delete"
   | "session.purgeArchived"
+  | "session.mergeVerified"
   | "session.setArchived"
   | "session.stop"
-  | "session.fork"
-  | "session.merge"
   | "session.revert"
   | "session.loadBlocks"
   | "workspace.refreshDiff"
@@ -70,6 +73,7 @@ type SessionHandlers = Pick<
   | "project.select"
   | "project.readFile"
   | "project.create"
+  | "project.inspect"
   | "project.setArchived"
   | "project.delete"
   | "project.loadMemory"
@@ -80,18 +84,11 @@ type SessionHandlers = Pick<
   | "project.clearSelectedArtifact"
 >;
 
-function resolveFallbackCliId(
-  clis: ParsedBootstrapState["clis"],
-  currentCli: string
-): string | undefined {
-  if (clis.some((c) => c.id === currentCli)) return currentCli;
-  return clis[0]?.id;
-}
-
 function resolveBootstrapCliPatch(
   parsed: ParsedBootstrapState,
   current: StaveState,
-  nextSessionId: string
+  nextSessionId: string,
+  nextProjectId: string | null
 ): Partial<CliSelectionPatch> {
   const activeSess = parsed.sessions.find((s) => s.id === nextSessionId);
   if (activeSess?.cli) {
@@ -99,14 +96,34 @@ function resolveBootstrapCliPatch(
       resolveCliSelection(parsed.clis, activeSess.cli, activeSess.model, activeSess.effort) ?? {}
     );
   }
-  const activeProject = parsed.projects.find((p) => p.id === current.activeProjectId);
-  if (activeProject?.coordinatorCli) {
-    return resolveCliSelection(parsed.clis, activeProject.coordinatorCli) ?? {};
-  }
   if (parsed.clis.length === 0) return {};
   return (
-    resolveCliSelection(parsed.clis, resolveFallbackCliId(parsed.clis, current.selectedCli)) ?? {}
+    resolveCliSelection(
+      parsed.clis,
+      newDraftRuntime({ ...parsed, selectedCli: current.selectedCli }, nextProjectId)
+    ) ?? {}
   );
+}
+
+function activeLocation(session: ParsedBootstrapState["sessions"][number] | undefined) {
+  return { nextSessionId: session?.id ?? "", nextProjectId: session?.projectId ?? null };
+}
+
+function bootstrapFocus(ctx: ControllerContext, parsed: ParsedBootstrapState, current: StaveState) {
+  const loc = restoredLocation(ctx.viewStorage);
+  const preferred = loc?.sessionId ?? current.activeSessionId;
+  const session = availableSession(parsed.sessions, parsed.projects, preferred);
+  if (!loc || session?.id === preferred) return activeLocation(session);
+  const project = parsed.projects.find((p) => p.id === loc.projectId && !p.archived);
+  return {
+    nextSessionId: restoredProjectSession(parsed, preferred, project?.mainSessionId),
+    nextProjectId: project?.id ?? null,
+  };
+}
+
+function restoredProjectSession(parsed: ParsedBootstrapState, preferred: string, mainId?: string) {
+  if (!preferred || !mainId) return "";
+  return parsed.sessions.find((s) => s.id === mainId && !s.archived)?.id ?? "";
 }
 
 async function runBootstrap(ctx: ControllerContext): Promise<void> {
@@ -119,10 +136,8 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
     });
     const parsed = parseBootstrapState(boot);
     const current = ctx.store.getState();
-    const nextSessionId = resolveActiveSessionId(parsed.sessions, current.activeSessionId);
-    const cliPatch = resolveBootstrapCliPatch(parsed, current, nextSessionId);
-    const activeSess = parsed.sessions.find((s) => s.id === nextSessionId);
-    const nextProjectId = activeSess?.projectId ?? current.activeProjectId;
+    const { nextSessionId, nextProjectId } = bootstrapFocus(ctx, parsed, current);
+    const cliPatch = resolveBootstrapCliPatch(parsed, current, nextSessionId, nextProjectId);
     ctx.store.setState({
       connected: true,
       runtimeMode: "live",
@@ -132,6 +147,7 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
       activeSessionId: nextSessionId,
       activeProjectId: nextProjectId,
     });
+    restorePinnedPanels(ctx);
     const hostCua = ctx.native.desktop.computerUse;
     if (hostCua) {
       let hostStatus = await hostCua.status();
@@ -147,86 +163,52 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
   });
 }
 
-function nextSessionLocks(
-  locks: Readonly<Record<string, true>>,
-  sessionId: string,
-  shouldLock: boolean
-): Readonly<Record<string, true>> {
-  if (!shouldLock) return locks;
-  return { ...locks, [sessionId]: true };
-}
-
-function resolveSessionToolId(
-  prev: StaveState,
-  intentCli: string | undefined,
-  projectId: string
-): string {
-  if (intentCli) return intentCli;
-  if (!projectId) return prev.selectedCli;
-  const targetProject = prev.projects.find((p) => p.id === projectId);
-  const projectPatch = resolveCliSelection(prev.clis, targetProject?.coordinatorCli);
-  return projectPatch?.selectedCli ?? prev.selectedCli;
-}
-
-async function runCreateSession(
+function runCreateSession(
   ctx: ControllerContext,
   intent: Parameters<SessionHandlers["session.create"]>[0]
-): Promise<void> {
-  await runWithErrorToast(ctx, "Failed to create session", async () => {
-    const prev = ctx.store.getState();
-    const projectId = intent.projectId ?? "";
-    const toolId = resolveSessionToolId(prev, intent.cli, projectId);
-    const envFields = resolveCreateSessionEnvFields(
-      prev,
-      intent.executionEnv,
-      intent.clusterId,
-      projectId
-    );
-    const created = mapSession(
-      await ctx.clef.call({
-        op: ClefOp.SESSION_CREATE,
-        reqSchema: CreateSessionRequestSchema,
-        reqInit: {
-          title: intent.title,
-          projectId,
-          toolId,
-          agentProfileId: intent.agentProfileId ?? "",
-          parentSessionId: intent.parentSessionId ?? "",
-          useWorktree: intent.useWorktree,
-          ...envFields,
-        },
-        resSchema: SessionSchema,
-      })
-    );
-    const createdPatch = resolveCliSelection(prev.clis, created.cli);
-    const nextLocks = nextSessionLocks(prev.cliLockedBySession, created.id, Boolean(intent.cli));
-    const nextProjectId = created.projectId ?? null;
-    ctx.store.setState((s) => {
-      const intermediate: StaveState = {
-        ...s,
-        sessions: [created, ...s.sessions.filter((it) => it.id !== created.id)],
-        activeSessionId: created.id,
-        activeProjectId: nextProjectId,
-        isStreaming: Boolean(s.streamingBySession[created.id]),
-        ...createdPatch,
-        cliLockedBySession: nextLocks,
-        activeTab: "chat",
-        activeDestination: "home",
-        mobileDrawerOpen: false,
-        blockIdsBySession: { ...s.blockIdsBySession, [created.id]: [] },
-        blockDescriptorsBySession: { ...s.blockDescriptorsBySession, [created.id]: [] },
-        loadedSessionIds: { ...s.loadedSessionIds, [created.id]: true },
-        sessionBlockLruOrder: touchLruOrder(s.sessionBlockLruOrder, created.id),
-        diffs: keepOrClearProjectItems(nextProjectId, s.diffs),
-        files: keepOrClearProjectItems(nextProjectId, s.files),
-      };
-      return { ...intermediate, ...evictPassiveSessionBlocks(intermediate, created.id) };
-    });
-    ctx.showToast(`Created session "${created.title}"`);
-    if (nextProjectId) {
-      await refreshProjectWorkspace(ctx, nextProjectId, created.id);
-    }
+) {
+  const state = ctx.store.getState();
+  const projectId = intent.projectId ?? null;
+  const project = state.projects.find((p) => p.id === projectId && !p.archived);
+  if (projectId && !project) return;
+  ctx.store.setState({
+    activeSessionId: "",
+    activeProjectId: projectId,
+    activeTab: "chat",
+    projectOverview: null,
+    reviewRailOpen: false,
+    sidebarPinnedSessionId: null,
+    mobileDrawerOpen: false,
+    isStreaming: false,
   });
+  setDraftRuntime(ctx, intent, project);
+}
+
+function setDraftRuntime(
+  ctx: ControllerContext,
+  intent: Parameters<SessionHandlers["session.create"]>[0],
+  project?: StaveState["projects"][number]
+) {
+  const draft = ctx.store.getState();
+  if (draft.composerSending || draft.composerReview) return;
+  ctx.store.setState({
+    ...resolveCliSelection(draft.clis, intent.cli),
+    composerRoleId: intent.agentProfileId ?? draft.composerRoleId,
+    ...draftLocation(draft, intent, project),
+  });
+}
+
+function draftLocation(
+  draft: StaveState,
+  intent: Parameters<SessionHandlers["session.create"]>[0],
+  project?: StaveState["projects"][number]
+) {
+  return {
+    composerTargetEnv: intent.executionEnv ?? project?.executionEnv ?? draft.composerTargetEnv,
+    composerTargetSshHostId: project?.sshHostId ?? draft.composerTargetSshHostId,
+    composerTargetClusterId:
+      intent.clusterId ?? project?.clusterId ?? draft.composerTargetClusterId,
+  };
 }
 
 export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
@@ -236,10 +218,19 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "session.create": (intent) => runCreateSession(ctx, intent),
     "session.delete": (intent) => deleteSession(ctx, intent),
     "session.purgeArchived": (intent) => purgeArchivedSessions(ctx, intent),
+    "session.mergeVerified": (intent) =>
+      runWithErrorToast(ctx, "Could not merge verified changes", async () => {
+        const result = await ctx.clef.call({
+          op: ClefOp.SESSION_MERGE,
+          reqSchema: MergeSessionRequestSchema,
+          resSchema: MergeSessionResponseSchema,
+          reqInit: { sessionId: intent.sessionId, verifiedCommit: intent.commit },
+        });
+        if (!result.merged) throw new Error(result.detail);
+        await refreshActiveWorkspaceDiff(ctx);
+      }),
     "session.setArchived": (intent) => setSessionArchived(ctx, intent),
-    "session.stop": (intent) => stopSession(ctx, intent),
-    "session.fork": (intent) => forkSession(ctx, intent),
-    "session.merge": (intent) => mergeSession(ctx, intent),
+    "session.stop": (intent) => stopSession(ctx, intent.sessionId),
     "session.revert": (intent) => revertSession(ctx, intent),
     "session.loadBlocks": (intent) => handleSessionLoadBlocks(ctx, intent),
     "workspace.refreshDiff": () => refreshActiveWorkspaceDiff(ctx),
@@ -249,12 +240,13 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "project.pickDirectory": () => pickProjectDirectory(ctx),
     "project.select": (intent) => selectProject(ctx, intent),
     "project.readFile": (intent) => readProjectFile(ctx, intent),
+    "project.inspect": (intent) => inspectProject(ctx, intent.dir),
     "project.create": (intent) => createProject(ctx, intent),
     "project.setArchived": (intent) => setProjectArchived(ctx, intent),
     "project.delete": (intent) => deleteProject(ctx, intent),
-    "project.loadMemory": (intent) => loadProjectMemory(ctx, intent),
+    "project.loadMemory": (intent) => loadProjectMemory(ctx, intent.projectId),
     "project.saveMemory": (intent) => saveProjectMemory(ctx, intent),
-    "project.loadArtifacts": (intent) => loadProjectArtifacts(ctx, intent),
+    "project.loadArtifacts": (intent) => loadProjectArtifacts(ctx, intent.projectId),
     "project.readArtifact": (intent) => readProjectArtifact(ctx, intent),
     "project.deleteArtifact": (intent) => deleteProjectArtifact(ctx, intent),
     "project.clearSelectedArtifact": () => clearSelectedArtifact(ctx),

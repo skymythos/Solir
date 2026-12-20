@@ -1,43 +1,20 @@
+import { persistSessionBookmarks } from "../state/store";
+import { loadSessionBlocks } from "./sessionBlockLoader";
+import { refreshProjectWorkspace } from "./projectHelpers";
 import {
   ClefOp,
   DeleteProjectRequestSchema,
   ProjectSchema,
   PurgeArchivedSessionsRequestSchema,
-  PurgeArchivedSessionsResponseSchema,
+  WorkspaceRemovalSchema,
   SessionSchema,
   SetProjectArchivedRequestSchema,
   SetSessionArchivedRequestSchema,
 } from "@solir/protocol";
 import { mapProject, mapSession } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
-import { persistSessionBookmarks } from "../state/store";
-import { refreshProjectWorkspace } from "./projectHelpers";
-import { prunePurgedSessionState } from "./sessionPurgeState";
+import { applyWorkspaceRemoval, projectUpdated, sessionUpdated } from "./sessionPurgeState";
 import { runWithErrorToast, type ControllerContext } from "./types";
-
-function pickNextUnarchivedSessionId(
-  sessions: readonly { readonly id: string; readonly archived?: boolean }[]
-): string {
-  const next = sessions.find((s) => !s.archived);
-  if (next) return next.id;
-  return "";
-}
-
-function replaceOrPrepend<T extends { readonly id: string }>(
-  items: readonly T[],
-  updated: T
-): readonly T[] {
-  let found = false;
-  const mapped = items.map((item) => {
-    if (item.id === updated.id) {
-      found = true;
-      return updated;
-    }
-    return item;
-  });
-  if (found) return mapped;
-  return [updated, ...mapped];
-}
 
 export async function setSessionArchived(
   ctx: ControllerContext,
@@ -52,13 +29,7 @@ export async function setSessionArchived(
         resSchema: SessionSchema,
       })
     );
-    const prev = ctx.store.getState();
-    const sessions = replaceOrPrepend(prev.sessions, updated);
-    let nextActive = prev.activeSessionId;
-    if (intent.archived && prev.activeSessionId === intent.sessionId) {
-      nextActive = pickNextUnarchivedSessionId(sessions);
-    }
-    ctx.store.setState({ sessions, activeSessionId: nextActive });
+    ctx.store.setState((s) => sessionUpdated(s, updated));
   });
 }
 
@@ -75,19 +46,8 @@ export async function setProjectArchived(
         resSchema: ProjectSchema,
       })
     );
-    const prev = ctx.store.getState();
-    const projects = replaceOrPrepend(prev.projects, updated);
-    let nextProjectId = prev.activeProjectId;
-    if (intent.archived && prev.activeProjectId === intent.projectId) {
-      nextProjectId = null;
-    }
-    ctx.store.setState({ projects, activeProjectId: nextProjectId });
+    ctx.store.setState((s) => projectUpdated(s, updated));
   });
-}
-
-function keepProjectItems<T>(projectId: string | null, items: readonly T[]): readonly T[] {
-  if (projectId) return items;
-  return [];
 }
 
 export async function deleteProject(
@@ -95,39 +55,14 @@ export async function deleteProject(
   intent: ParsedIntentByKind<"project.delete">
 ): Promise<void> {
   await runWithErrorToast(ctx, "Failed to remove project", async () => {
-    await ctx.clef.call({
+    const result = await ctx.clef.call({
       op: ClefOp.PROJECT_DELETE,
       reqSchema: DeleteProjectRequestSchema,
       reqInit: { projectId: intent.projectId },
-      resSchema: ProjectSchema,
+      resSchema: WorkspaceRemovalSchema,
     });
-    const prev = ctx.store.getState();
-    const remaining = prev.projects.filter((p) => p.id !== intent.projectId);
-    const remainingSessions = prev.sessions.filter((s) => s.projectId !== intent.projectId);
-    let nextProjectId = prev.activeProjectId;
-    let nextSessionId = prev.activeSessionId;
-    if (prev.activeProjectId === intent.projectId) {
-      nextProjectId = null;
-    }
-    if (!remainingSessions.some((s) => s.id === nextSessionId)) {
-      nextSessionId = pickNextUnarchivedSessionId(remainingSessions);
-      const nextSess = remainingSessions.find((s) => s.id === nextSessionId);
-      nextProjectId = nextSess?.projectId ?? nextProjectId;
-    }
-    ctx.store.setState({
-      projects: remaining,
-      sessions: remainingSessions,
-      activeProjectId: nextProjectId,
-      activeSessionId: nextSessionId,
-      diffs: keepProjectItems(nextProjectId, prev.diffs),
-      files: keepProjectItems(nextProjectId, prev.files),
-    });
+    ctx.store.setState((s) => applyWorkspaceRemoval(s, result));
   });
-}
-
-function normalizePurgeSessionIds(ids: readonly string[] | undefined): string[] {
-  if (!ids) return [];
-  return [...ids];
 }
 
 function formatPurgeToast(count: number): string {
@@ -143,37 +78,25 @@ export async function purgeArchivedSessions(
     const res = await ctx.clef.call({
       op: ClefOp.SESSION_PURGE_ARCHIVED,
       reqSchema: PurgeArchivedSessionsRequestSchema,
-      reqInit: { sessionIds: normalizePurgeSessionIds(intent.sessionIds) },
-      resSchema: PurgeArchivedSessionsResponseSchema,
+      reqInit: { sessionIds: [...(intent.sessionIds ?? [])] },
+      resSchema: WorkspaceRemovalSchema,
     });
-    const deletedSet = new Set(res.deletedSessionIds);
-    if (deletedSet.size === 0) return;
+    const count = res.deletedSessionIds.length;
+    if (!count) return;
+    ctx.store.setState((s) => applyWorkspaceRemoval(s, res));
+    ctx.showToast(formatPurgeToast(count));
+  });
+}
 
-    const prev = ctx.store.getState();
-    const remaining = prev.sessions.filter((s) => !deletedSet.has(s.id));
-    const activeChanged = deletedSet.has(prev.activeSessionId);
-    let nextActive = prev.activeSessionId;
-    let nextProjectId = prev.activeProjectId;
-    if (activeChanged) {
-      nextActive = pickNextUnarchivedSessionId(remaining);
-      const nextSess = remaining.find((s) => s.id === nextActive);
-      nextProjectId = nextSess?.projectId ?? null;
-    }
-
-    ctx.store.setState(
-      prunePurgedSessionState(prev, deletedSet, {
-        activeSessionId: nextActive,
-        activeProjectId: nextProjectId,
-        activeChanged,
-      })
-    );
-    const nextBookmarks = ctx.store.getState().bookmarkedBlockIdsBySession;
-    if (nextBookmarks !== prev.bookmarkedBlockIdsBySession) {
-      persistSessionBookmarks(ctx.native.storage, nextBookmarks);
-    }
-    ctx.showToast(formatPurgeToast(deletedSet.size));
-    if (activeChanged && nextProjectId) {
-      await refreshProjectWorkspace(ctx, nextProjectId, nextActive);
-    }
+export function attachSessionRestoration(ctx: ControllerContext) {
+  return ctx.store.subscribe((state, prev) => {
+    if (state.bookmarkedBlockIdsBySession !== prev.bookmarkedBlockIdsBySession)
+      persistSessionBookmarks(ctx.native.storage, state.bookmarkedBlockIdsBySession);
+    if (state.activeSessionId === prev.activeSessionId || state.sessions === prev.sessions) return;
+    const target = state.sessions.find((s) => s.id === state.activeSessionId);
+    if (target && (target.eventCount || target.lastSeq || target.executionEnv === "remote"))
+      void loadSessionBlocks(ctx, target.id);
+    if (prev.connected && state.activeProjectId)
+      void refreshProjectWorkspace(ctx, state.activeProjectId, state.activeSessionId);
   });
 }

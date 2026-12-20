@@ -8,23 +8,24 @@ const IOS_SOURCES_REL = "apps/ios/Sources";
 const IOS_BRIDGE_FILE = "apps/ios/Sources/SolirIOS/SolirIOSApp.swift";
 const SKIP_DIRS = new Set(["Generated", ".build"]);
 
-const IOS_GUARD_RULES = [
+const SWIFT_GUARD_RULES = [
   { id: "no-forkpty", pattern: /\bforkpty\b/g, allowFiles: new Set(), message: "Direct forkpty() bypasses solird sandbox" },
-  { id: "no-process-spawn", pattern: /\bProcess\s*\(/g, allowFiles: new Set(), message: "Foundation.Process() is forbidden in iOS app sources" },
-  { id: "no-extra-wkwebview", pattern: /\bWKWebView\s*\(/g, allowFiles: new Set([IOS_BRIDGE_FILE]), message: "Extra WKWebView instantiation is banned outside SolirIOSApp" },
-  { id: "no-extra-script-handler", pattern: /userContentController\.add\s*\(/g, allowFiles: new Set([IOS_BRIDGE_FILE]), message: "WKScriptMessageHandler registration is restricted to single-channel solirBridge" },
+  { id: "no-process-spawn", pattern: /\bProcess\s*\(/g, allowFiles: new Set(), message: "Foundation.Process() is forbidden in native Swift sources" },
   { id: "no-solir-l10n", pattern: /\bSolirL10n\b/g, allowFiles: new Set(), message: "Legacy SolirL10n bypasses SolirI18n.gen.swift / SolirTextKey" },
   { id: "no-registry-t", pattern: /\bregistry\.t\s*\(/g, allowFiles: new Set(), message: "Hardcoded registry.t(...) bypasses SolirTextKey" },
   { id: "no-hardcoded-user-path", pattern: /\/Users\//g, allowFiles: new Set(), message: "Hardcoded /Users/ filesystem path is forbidden" },
 ];
 
+const IOS_GUARD_RULES = [
+  ...SWIFT_GUARD_RULES,
+  { id: "no-extra-wkwebview", pattern: /\bWKWebView\s*\(/g, allowFiles: new Set([IOS_BRIDGE_FILE]), message: "Extra WKWebView instantiation is banned outside SolirIOSApp" },
+  { id: "no-extra-script-handler", pattern: /userContentController\.add\s*\(/g, allowFiles: new Set([IOS_BRIDGE_FILE]), message: "WKScriptMessageHandler registration is restricted to single-channel solirBridge" },
+];
+
 const DESKTOP_NATIVE_GUARD_RULES = [
-  { id: "no-forkpty", pattern: /\bforkpty\b/g, allowFiles: new Set(), message: "Direct forkpty() bypasses solird sandbox" },
-  { id: "no-solir-l10n", pattern: /\bSolirL10n\b/g, allowFiles: new Set(), message: "Legacy SolirL10n bypasses SolirTextKey" },
-  { id: "no-registry-t", pattern: /\bregistry\.t\s*\(/g, allowFiles: new Set(), message: "Hardcoded registry.t(...) bypasses SolirTextKey" },
+  ...SWIFT_GUARD_RULES,
   { id: "no-content-vc-hijack", pattern: /\.contentViewController\s*=/g, allowFiles: new Set(), message: "Never hijack NSWindow.contentViewController; keep behind-DOM NSGlassEffectView" },
-  { id: "no-zorder-reparent", pattern: /\bupdateElectronZOrder\b|electronView\.removeFromSuperview\s*\(/g, allowFiles: new Set(), message: "Never reparent contentView z-order at runtime" },
-  { id: "no-hardcoded-user-path", pattern: /\/Users\//g, allowFiles: new Set(), message: "Hardcoded /Users/ filesystem path is forbidden" },
+  { id: "no-zorder-reparent", pattern: /\b(?:contentView|webView)\.removeFromSuperview\s*\(/g, allowFiles: new Set(), message: "Never reparent contentView z-order at runtime" },
 ];
 
 function collectSwiftFiles(dir, out) {
@@ -97,9 +98,9 @@ function runSelfTest() {
       "apps/ios/Sources/SolirIOS/SolirIOSApp.swift":
         "import WebKit\nfunc ok() {\n  let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())\n  w.configuration.userContentController.add(self, name: \"solirBridge\")\n}\n",
       "apps/ios/Sources/SolirIOS/BadView.swift":
-        "import WebKit\nfunc bad() {\n  _ = Darwin.forkpty(nil, nil, nil, nil)\n  _ = Process()\n  _ = SolirL10n.systemDefaultLocale\n  _ = registry.t(\"a\", \"b\")\n  _ = \"/Users/dev/project\"\n}\n",
+        "import WebKit\nfunc bad() {\n  _ = WKWebView()\n  userContentController.add(self)\n  _ = Darwin.forkpty(nil, nil, nil, nil)\n  _ = Process()\n  _ = SolirL10n.systemDefaultLocale\n  _ = registry.t(\"a\", \"b\")\n  _ = \"/Users/dev/project\"\n}\n",
       "apps/desktop/native/macos-glass/BadGlass.swift":
-        "import AppKit\nfunc bad(_ window: NSWindow) {\n  window.contentViewController = NSViewController()\n}\n",
+        "import AppKit\nfunc bad(_ window: NSWindow) {\n  window.contentViewController = NSViewController()\n  webView.removeFromSuperview()\n}\n",
     });
     const { violations } = scanSwiftTree(tmpDir);
     const rules = new Set(violations.map((v) => v.rule));
@@ -110,6 +111,9 @@ function runSelfTest() {
       "no-registry-t",
       "no-hardcoded-user-path",
       "no-content-vc-hijack",
+      "no-zorder-reparent",
+      "no-extra-script-handler",
+      "no-extra-wkwebview",
     ];
     for (const r of required) {
       if (!rules.has(r)) {

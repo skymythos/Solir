@@ -14,7 +14,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/packages/i18n"
 )
 
@@ -43,49 +42,10 @@ func (g *Gateway) handleIMInboundEvent(ctx context.Context, ev plugins.IMInbound
 	if err != nil {
 		return "", err
 	}
-	runID := fmt.Sprintf("im-run-%d", time.Now().UTC().UnixNano())
-	if g.cfg.Sessions != nil {
-		scrubbed := text
-		if g.scrubber != nil {
-			scrubbed = g.scrubber.ScrubString(text)
-		}
-		if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID:      sessionID,
-			CLI:            toolID,
-			Type:           "chat.prompt",
-			BlockID:        "blk-u-" + runID,
-			BlockKind:      sessionlog.BlockText,
-			IdempotencyKey: pluginID + ":" + msgID,
-			Payload:        map[string]string{"role": "user", "content": scrubbed, "source": pluginID},
-		}); err != nil {
-			slog.Debug("append im prompt failed", "sessionId", sessionID, "pluginId", pluginID, "err", err)
-		}
-	}
-	g.submitIMAgentTurn(ctx, sessionID, runID, toolID, text)
-	return sessionID, nil
-}
-
-func (g *Gateway) submitIMAgentTurn(ctx context.Context, sessionID, runID, toolID, prompt string) {
-	if g.cfg.Loop == nil {
-		return
-	}
-	effectivePrompt := g.resetWaveBudgetAndCoalesceWakeups(sessionID, prompt)
-	reqSnap := &clefpb.SendPromptRequest{
-		SessionId: sessionID,
-		Prompt:    prompt,
-		ToolId:    toolID,
-	}
-	parentCtx := context.WithoutCancel(ctx)
-	if g.baseCtx != nil {
-		parentCtx = g.baseCtx
-	}
-	g.asyncWG.Go(func() {
-		if err := g.cfg.Loop.Submit(parentCtx, sessionID, func(runCtx context.Context) error {
-			return g.executeAgentTurn(runCtx, nil, sessionID, runID, toolID, effectivePrompt, reqSnap)
-		}); err != nil {
-			slog.Debug("im session loop submit ended", "sessionId", sessionID, "runId", runID, "err", err)
-		}
-	})
+	_, err = g.sendSessionPrompt(ctx, nil, &clefpb.SendPromptRequest{
+		SessionId: sessionID, ToolId: toolID, Prompt: text, WorkspaceMode: "read",
+	}, pluginID+":"+msgID)
+	return sessionID, err
 }
 
 func (g *Gateway) resolveOrCreateIMSession(ev plugins.IMInboundEvent) (string, string, error) {
@@ -346,7 +306,7 @@ func isApprovalRequestRedline(req *clefpb.ApprovalRequest) bool {
 		return true
 	}
 	risk := req.GetRiskLevel()
-	if risk == clefpb.RiskLevel_RISK_LEVEL_CRITICAL || risk == clefpb.RiskLevel_RISK_LEVEL_HIGH {
+	if risk != clefpb.RiskLevel_RISK_LEVEL_LOW && risk != clefpb.RiskLevel_RISK_LEVEL_MEDIUM {
 		return true
 	}
 	switch req.GetKind() {
@@ -415,9 +375,19 @@ func hasDecisionGate(snap *clefpb.DagSnapshot, gateID string) bool {
 	return false
 }
 
+func (g *Gateway) permitsIMAction(ev plugins.IMCardActionEvent) bool {
+	if !g.pluginMgr.PluginAllowsNonRedlineApproval(ev.PluginID) {
+		return false
+	}
+	cfg, _, _ := g.pluginsReg.ConfigSnapshot(ev.PluginID)
+	return cfg["default_chat_id"] != "" && cfg["default_chat_id"] == ev.ChatID
+}
 func (g *Gateway) resolveDecisionGateFromIM(projectID, gateID string, ev plugins.IMCardActionEvent) error {
 	if g.orch == nil {
 		return errors.New("orchestration store is not initialized")
+	}
+	if !g.permitsIMAction(ev) {
+		return errors.New("decision gate requires an authorized IM channel")
 	}
 	approved := ev.Decision == "approved"
 	resolvedBy := fmt.Sprintf("im:%s:%s", ev.PluginID, fallbackStr(ev.Actor, ev.ChatID))
@@ -427,9 +397,6 @@ func (g *Gateway) resolveDecisionGateFromIM(projectID, gateID string, ev plugins
 	}
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
-	if approved {
-		g.dispatchReadyDAGTasks(g.baseCtx, g.anyActivePeer(), projectID)
-	}
 	return nil
 }
 
@@ -457,7 +424,7 @@ func (g *Gateway) resolveApprovalFromIM(ev plugins.IMCardActionEvent) error {
 	if refusalErr := g.enforceIMApprovalRedline(rec, ev); refusalErr != nil {
 		return refusalErr
 	}
-	if g.pluginMgr == nil || !g.pluginMgr.PluginAllowsNonRedlineApproval(ev.PluginID) {
+	if !g.permitsIMAction(ev) {
 		g.recordIMApprovalAudit(rec, ev, false)
 		return fmt.Errorf("INV-09 approval rejected: plugin %q disallows non-redline approval callbacks", ev.PluginID)
 	}
@@ -472,7 +439,10 @@ func (g *Gateway) resolveApprovalFromIM(ev plugins.IMCardActionEvent) error {
 		updated.GrantScope = clefpb.GrantScope_GRANT_SCOPE_ONCE
 	}
 	g.recordApproval(updated)
-	noticeText := formatIMApprovalDecisionNotice(g.locale, ev.Decision, ev.Actor, updated.Channel, ev.Comment)
+	g.stateMu.RLock()
+	locale := g.locale
+	g.stateMu.RUnlock()
+	noticeText := formatIMApprovalDecisionNotice(locale, ev.Decision, ev.Actor, updated.Channel, ev.Comment)
 	g.deliverApprovalWaiter(ev.TargetID, approvalWaitResult{
 		reply: &clefpb.ApprovalReply{
 			ApprovalId: ev.TargetID,
@@ -487,7 +457,7 @@ func (g *Gateway) resolveApprovalFromIM(ev plugins.IMCardActionEvent) error {
 
 func (g *Gateway) enforceIMApprovalRedline(rec *clefpb.ApprovalRecord, ev plugins.IMCardActionEvent) error {
 	risk := rec.GetRiskLevel()
-	if risk == clefpb.RiskLevel_RISK_LEVEL_CRITICAL || risk == clefpb.RiskLevel_RISK_LEVEL_HIGH {
+	if risk != clefpb.RiskLevel_RISK_LEVEL_LOW && risk != clefpb.RiskLevel_RISK_LEVEL_MEDIUM {
 		g.recordIMApprovalAudit(rec, ev, true)
 		return fmt.Errorf("INV-09 approval rejected: %s approval %q requires local host Ed25519 signature", risk.String(), rec.GetApprovalId())
 	}

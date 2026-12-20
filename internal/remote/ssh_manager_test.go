@@ -460,7 +460,7 @@ func TestManagerPersistenceReloadAndPermissions(t *testing.T) {
 				h.GetId(), h.GetState(), h.GetLocalTunnelSocket())
 		}
 	}
-	gotZeta, ok := reloaded.Get(hostB.GetId())
+	gotZeta, ok := reloaded.testHost(hostB.GetId())
 	if !ok || gotZeta.GetPort() != 2200 || !gotZeta.GetFidoResidentAuth() || gotZeta.GetRemoteSocketPath() != "/srv/solird.sock" {
 		t.Fatalf("reloaded hostB fields mismatch: ok=%v host=%+v", ok, gotZeta)
 	}
@@ -553,7 +553,7 @@ func TestManagerConnectRejectsMissingKnownHosts(t *testing.T) {
 	if bridge.prepareCalls.Load() != 0 {
 		t.Fatalf("expected zero sandbox launches on missing known_hosts, got %d", bridge.prepareCalls.Load())
 	}
-	after, ok := mgr.Get(host.GetId())
+	after, ok := mgr.testHost(host.GetId())
 	if !ok || after.GetState() != StateError || after.GetLocalTunnelSocket() != "" {
 		t.Fatalf("expected error state after failed connect, got ok=%v host=%+v", ok, after)
 	}
@@ -748,7 +748,7 @@ func TestManagerUnexpectedTunnelExitUpdatesState(t *testing.T) {
 		<-done
 	}
 
-	after, ok := mgr.Get(host.GetId())
+	after, ok := mgr.testHost(host.GetId())
 	if !ok {
 		t.Fatal("expected host to still exist after unexpected tunnel exit")
 	}
@@ -761,4 +761,22 @@ func TestManagerUnexpectedTunnelExitUpdatesState(t *testing.T) {
 	if after.GetLastError() == "" {
 		t.Fatal("expected non-empty LastError after unexpected exit")
 	}
+}
+
+func (m *Manager) testHost(id string) (*clefpb.SshHostProfile, bool) {
+	for _, host := range m.List() {
+		if host.GetId() == id {
+			return host, true
+		}
+	}
+	return nil, false
+}
+
+func (m *Manager) tunnelDone(hostID string) <-chan struct{} {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if tunnel := m.tunnels[hostID]; tunnel != nil {
+		return tunnel.done
+	}
+	return nil
 }

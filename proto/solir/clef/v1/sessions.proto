@@ -53,6 +53,7 @@ message StreamBlockMeta {
   int64 event_seq = 24;
   bool has_git_checkpoint = 25;
   string idempotency_key = 26;
+  repeated string attachments = 27;
 }
 
 message StreamBlock {
@@ -95,12 +96,27 @@ message Session {
   string remote_workspace_id = 23;
   string remote_project_role = 24;
   bool pinned = 25;
-  string source = 26;
-  string return_route_plugin_id = 27;
-  bool return_route_active = 28;
-  repeated string bound_pr_urls = 29;
-  string inbox_handled_at = 30;
-  string ssh_host_id = 31;
+  string origin_head = 26;
+  string origin_branch = 27;
+  string baseline_revision = 28;
+  string baseline_mode = 29;
+  VerifiedChange verified_change = 30;
+  string source = 32;
+  string return_route_plugin_id = 33;
+  bool return_route_active = 34;
+  repeated string bound_pr_urls = 35;
+  string inbox_handled_at = 36;
+  string ssh_host_id = 37;
+}
+
+message VerifiedChange {
+  string branch = 1;
+  string commit = 2;
+  string target_branch = 3;
+  string target_head = 4;
+  repeated string files = 5;
+  string check = 6;
+  string workspace_revision = 7;
 }
 
 message CreateSessionRequest {
@@ -131,8 +147,9 @@ message PurgeArchivedSessionsRequest {
   repeated string session_ids = 1;
 }
 
-message PurgeArchivedSessionsResponse {
+message WorkspaceRemoval {
   repeated string deleted_session_ids = 1;
+  string deleted_project_id = 2;
 }
 
 message UploadAttachmentRequest {
@@ -165,14 +182,20 @@ message SendPromptRequest {
   string session_id = 1;
   string prompt = 2;
   string tool_id = 3;
-  string idempotency_key = 4;
   string model = 5;
   string effort = 6;
   repeated string attachments = 7;
   repeated string mounted_skills = 8;
   repeated string mounted_mcps = 9;
-  string project_id = 10;
   string collaboration_mode = 11;
+  string workspace_mode = 12;
+  string baseline_revision = 13;
+  string baseline_mode = 14;
+  repeated string baseline_untracked = 15;
+  string handoff_context = 16;
+  bool handoff_confirmed = 17;
+  optional string agent_profile_id = 18;
+  string verify_script_sha256 = 19;
 }
 
 message SendPromptResponse {
@@ -186,9 +209,8 @@ message StopSessionRequest {
 
 message ForkSessionRequest {
   string session_id = 1;
-  bool new_worktree = 2;
-  int64 up_to_seq = 3;
-  string worktree_mode = 4;
+  int64 up_to_seq = 2;
+  string worktree_mode = 3;
 }
 
 message ItemDelta {
@@ -223,6 +245,7 @@ message MergeSessionRequest {
   string session_id = 1;
   string commit_message = 2;
   bool cleanup_worktree = 3;
+  string verified_commit = 4;
 }
 
 message MergeSessionResponse {
@@ -240,12 +263,6 @@ message SessionA2uiActionRequest {
   string source_component_id = 4;
   string action_name = 5;
   string context_json = 6;
-  string idempotency_key = 7;
-}
-
-message SessionA2uiActionResponse {
-  string run_id = 1;
-  int64 user_event_seq = 2;
 }
 
 message SessionTakeoverLocalRequest {

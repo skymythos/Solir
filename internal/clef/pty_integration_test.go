@@ -197,6 +197,10 @@ func TestClefPTYDualLaneStreamingAndIsolationOverUDS(t *testing.T) {
 	}
 	defer func() { _ = gw.Close() }()
 
+	gw.stateMu.Lock()
+	gw.projectsMeta["proj-1"] = &clefpb.Project{Id: "proj-1", Dir: t.TempDir()}
+	gw.sessionsMeta["thread-1"] = &clefpb.Session{Id: "thread-1", ProjectId: "proj-1", WorktreeMode: "worktree", WorktreePath: workspace}
+	gw.stateMu.Unlock()
 	const liveSecret = "sk-pty-live-secret-12345"
 	gw.ApplyHostSecrets(map[string]string{"PTY_TEST_KEY": liveSecret}, nil)
 
@@ -317,18 +321,12 @@ func TestClefPTYDualLaneStreamingAndIsolationOverUDS(t *testing.T) {
 		Rows:      24,
 		Shell:     "/bin/sh",
 	})
-	if !spawnHostRes.GetOk() {
-		t.Fatalf("spawn host_shell pty failed: %+v", spawnHostRes.GetError())
+	if spawnHostRes.GetOk() {
+		t.Fatal("unrestricted host shell exposed by RPC")
 	}
-	var hostSpawn clefpb.PtySpawnResponse
-	if err := proto.Unmarshal(spawnHostRes.GetPayload(), &hostSpawn); err != nil {
+	if _, err := gw.pty.Spawn(ctx, sandbox.PtySpawnInput{SessionID: "pty-host-1", ProjectID: "proj-1", Profile: sandbox.PtyProfileHostShell, Cwd: workspace, Shell: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
-	if hostSpawn.GetSession().GetProfile() != clefpb.PtyProfile_PTY_PROFILE_HOST_SHELL ||
-		hostSpawn.GetSession().GetSandboxAutoAllow() {
-		t.Fatalf("unexpected host_shell spawn response: %+v", hostSpawn.GetSession())
-	}
-
 	localListRes := localClient.callRPC("pty-list-local", clefpb.ClefOp_CLEF_OP_PTY_LIST, &clefpb.PtyListRequest{})
 	if !localListRes.GetOk() {
 		t.Fatalf("local pty list failed: %+v", localListRes.GetError())
@@ -413,110 +411,5 @@ func TestClefPTYDualLaneStreamingAndIsolationOverUDS(t *testing.T) {
 	}
 	if len(emptyList.GetSessions()) != 0 {
 		t.Fatalf("expected 0 sessions after killing both, got %d", len(emptyList.GetSessions()))
-	}
-}
-
-func TestClefBrowserActionEnforcesLocalHostOnlyAndURLGuardrails(t *testing.T) {
-	solirHome := t.TempDir()
-	userHome := t.TempDir()
-	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gw, err := NewGateway(GatewayConfig{
-		SolirHome: solirHome,
-		UserHome:  userHome,
-		Bus:       bus.NewEventBus(16),
-		Policy:    policy,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = gw.Close() }()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	localSrv, localCliConn := net.Pipe()
-	pairedSrv, pairedCliConn := net.Pipe()
-	localDone := make(chan struct{})
-	pairedDone := make(chan struct{})
-	go func() {
-		defer close(localDone)
-		_ = gw.ServeStream(ctx, localSrv, PeerContext{
-			Principal: auth.Principal{Kind: "local", Name: "Local Desktop"},
-			Transport: "unix-socket",
-		})
-	}()
-	go func() {
-		defer close(pairedDone)
-		_ = gw.ServeStream(ctx, pairedSrv, PeerContext{
-			Principal:       auth.Principal{Kind: "paired", Name: "Paired Mobile"},
-			DevicePubKeyHex: strings.Repeat("d", 64),
-			Transport:       "iroh-p2p",
-		})
-	}()
-	localClient := startTestClefClient(t, localCliConn)
-	pairedClient := startTestClefClient(t, pairedCliConn)
-	defer func() {
-		cancel()
-		localClient.close()
-		pairedClient.close()
-		_ = localSrv.Close()
-		_ = pairedSrv.Close()
-		<-localDone
-		<-pairedDone
-	}()
-
-	remoteRes := pairedClient.callRPC("br-remote", clefpb.ClefOp_CLEF_OP_BROWSER_ACTION, &clefpb.BrowserActionRequest{
-		Action: "navigate",
-		Target: "https://example.com",
-	})
-	if remoteRes.GetOk() ||
-		remoteRes.GetError().GetCode() != clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED ||
-		remoteRes.GetError().GetReason() != "ERR_NATIVE_HOST_REQUIRED" {
-		t.Fatalf("expected paired browser action rejected with ERR_NATIVE_HOST_REQUIRED, got %+v", remoteRes)
-	}
-
-	blockedTargets := []string{
-		"http://127.0.0.1:8080",
-		"http://localhost:3000",
-		"http://[::1]:5173",
-		"http://0.0.0.0:8080",
-		"http://169.254.169.254/latest/meta-data",
-		"file:///etc/passwd",
-	}
-	for i, target := range blockedTargets {
-		res := localClient.callRPC("br-block-"+string(rune('a'+i)), clefpb.ClefOp_CLEF_OP_BROWSER_ACTION, &clefpb.BrowserActionRequest{
-			Action: "navigate",
-			Target: target,
-		})
-		if res.GetOk() ||
-			res.GetError().GetCode() != clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED ||
-			res.GetError().GetReason() != "BROWSER_TARGET_BLOCKED" {
-			t.Fatalf("expected BROWSER_TARGET_BLOCKED for %q, got %+v", target, res)
-		}
-	}
-
-	allowRes := localClient.callRPC("allow-localhost", clefpb.ClefOp_CLEF_OP_SANDBOX_ALLOW_DOMAIN, &clefpb.AllowDomainRequest{
-		Host:  "localhost",
-		Scope: clefpb.GrantScope_GRANT_SCOPE_PROJECT,
-	})
-	if !allowRes.GetOk() {
-		t.Fatalf("allow localhost failed: %+v", allowRes.GetError())
-	}
-
-	allowedLocalRes := localClient.callRPC("br-localhost-granted", clefpb.ClefOp_CLEF_OP_BROWSER_ACTION, &clefpb.BrowserActionRequest{
-		Action: "navigate",
-		Target: "http://localhost:3000/app",
-	})
-	if allowedLocalRes.GetError().GetReason() == "BROWSER_TARGET_BLOCKED" {
-		t.Fatalf("expected granted localhost dev server to pass URL guardrail, got %+v", allowedLocalRes.GetError())
-	}
-
-	stillBlocked := localClient.callRPC("br-file-still-blocked", clefpb.ClefOp_CLEF_OP_BROWSER_ACTION, &clefpb.BrowserActionRequest{
-		Action: "navigate",
-		Target: "file:///etc/passwd",
-	})
-	if stillBlocked.GetError().GetReason() != "BROWSER_TARGET_BLOCKED" {
-		t.Fatalf("expected file:// to stay blocked even after localhost grant, got %+v", stillBlocked.GetError())
 	}
 }

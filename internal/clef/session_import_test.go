@@ -284,9 +284,10 @@ func TestSessionImportApplyExplicitTargetProjectOverride(t *testing.T) {
 		t.Fatalf("expected 1 codex candidate, got %d", len(cands))
 	}
 
+	target := newOwnershipProject(t, gw, filepath.Join(userHome, "explicit"))
 	applyMsg, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_APPLY, &clefpb.SessionImportApplyRequest{
 		CandidateIds:    []string{cands[0].GetId()},
-		TargetProjectId: "proj-explicit",
+		TargetProjectId: target.GetId(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -296,8 +297,8 @@ func TestSessionImportApplyExplicitTargetProjectOverride(t *testing.T) {
 		t.Fatalf("unexpected apply response: %+v", resp)
 	}
 	sess := gw.sessionSnapshot(resp.GetCreatedSessionIds()[0])
-	if sess == nil || sess.GetProjectId() != "proj-explicit" || sess.GetToolId() != "codex" {
-		t.Fatalf("expected explicit project override proj-explicit + codex, got %+v", sess)
+	if sess == nil || sess.GetProjectId() != target.GetId() || sess.GetToolId() != "codex" {
+		t.Fatalf("expected explicit project override and codex, got %+v", sess)
 	}
 }
 

@@ -16,7 +16,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
@@ -158,7 +157,7 @@ func initClefTestGitRepo(t *testing.T, dir string) {
 	}
 }
 
-func TestClefWorktreeLifecycleTrustDiffAndTabPersistence(t *testing.T) {
+func TestClefWorktreeLifecycleTrustDiffAndProjectPersistence(t *testing.T) {
 	root := t.TempDir()
 	solirHome := filepath.Join(root, "solir")
 	userHome := filepath.Join(root, "home")
@@ -178,8 +177,6 @@ func TestClefWorktreeLifecycleTrustDiffAndTabPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr := projects.NewManager(solirHome, userHome, nil)
-	defer func() { _ = projMgr.Close() }()
 
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
@@ -187,12 +184,10 @@ func TestClefWorktreeLifecycleTrustDiffAndTabPersistence(t *testing.T) {
 		Bus:       bus.NewEventBus(64),
 		Policy:    policy,
 		Tools:     toolMgr,
-		Projects:  projMgr,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	projMgr.SetProjectDirProvider(gw.ProjectDir)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	localSrv, localCliConn := net.Pipe()
@@ -245,77 +240,11 @@ func TestClefWorktreeLifecycleTrustDiffAndTabPersistence(t *testing.T) {
 		}
 	}
 
-	createWTRes := localClient.callRPC("wt-create", clefpb.ClefOp_CLEF_OP_WORKTREE_CREATE, &clefpb.WorktreeCreateRequest{
-		ProjectId: proj.GetId(),
-		Name:      "Stage3 Worker",
-		Branch:    "solir/stage3-worker",
-	})
-	if !createWTRes.GetOk() {
-		t.Fatalf("worktree create failed: %+v", createWTRes.GetError())
-	}
-	var wtCreated clefpb.WorktreeCreateResponse
-	if err := proto.Unmarshal(createWTRes.GetPayload(), &wtCreated); err != nil {
-		t.Fatal(err)
-	}
-	wtInfo := wtCreated.GetWorktree()
-	if wtInfo.GetId() != "stage3-worker" || wtInfo.GetBranch() != "solir/stage3-worker" || wtInfo.GetHeadSha() == "" || wtInfo.GetIsMain() {
-		t.Fatalf("unexpected worktree info: %+v", wtInfo)
-	}
-	expectedPrefix := filepath.Join(policy.Snapshot().RootPath, "worktrees", proj.GetId())
-	resolvedPrefix, _ := filepath.EvalSymlinks(expectedPrefix)
-	if resolvedPrefix == "" {
-		resolvedPrefix = expectedPrefix
-	}
-	if !strings.HasPrefix(wtInfo.GetPath(), resolvedPrefix+string(filepath.Separator)) {
-		t.Fatalf("worktree path %q is outside sandbox worktrees %q", wtInfo.GetPath(), resolvedPrefix)
-	}
-
-	pairedListRes := pairedClient.callRPC("wt-list-paired", clefpb.ClefOp_CLEF_OP_WORKTREE_LIST, &clefpb.WorktreeListRequest{
-		ProjectId: proj.GetId(),
-	})
-	if !pairedListRes.GetOk() {
-		t.Fatalf("paired worktree list failed: %+v", pairedListRes.GetError())
-	}
-	var wtListed clefpb.WorktreeListResponse
-	if err := proto.Unmarshal(pairedListRes.GetPayload(), &wtListed); err != nil {
-		t.Fatal(err)
-	}
-	if len(wtListed.GetWorktrees()) != 2 {
-		t.Fatalf("expected 2 worktrees, got %d: %+v", len(wtListed.GetWorktrees()), wtListed.GetWorktrees())
-	}
-
-	for _, bad := range []struct {
-		id  string
-		op  clefpb.ClefOp
-		msg proto.Message
-	}{
-		{"wt-trav-create", clefpb.ClefOp_CLEF_OP_WORKTREE_CREATE, &clefpb.WorktreeCreateRequest{ProjectId: proj.GetId(), Name: "../../escape"}},
-		{"wt-ssh-create", clefpb.ClefOp_CLEF_OP_WORKTREE_CREATE, &clefpb.WorktreeCreateRequest{ProjectId: proj.GetId(), Name: ".ssh"}},
-		{"wt-main-del", clefpb.ClefOp_CLEF_OP_WORKTREE_DELETE, &clefpb.WorktreeDeleteRequest{ProjectId: proj.GetId(), WorktreeId: "main", Force: true}},
-		{"wt-outside-del", clefpb.ClefOp_CLEF_OP_WORKTREE_DELETE, &clefpb.WorktreeDeleteRequest{ProjectId: proj.GetId(), Path: repoDir, Force: true}},
-	} {
-		res := localClient.callRPC(bad.id, bad.op, bad.msg)
-		if res.GetOk() {
-			t.Fatalf("expected %s to fail closed, succeeded unexpectedly", bad.id)
+	for _, op := range []clefpb.ClefOp{clefpb.ClefOp_CLEF_OP_WORKTREE_CREATE, clefpb.ClefOp_CLEF_OP_WORKTREE_DELETE} {
+		if res := localClient.callRPC(op.String(), op, &clefpb.WorktreeCreateRequest{ProjectId: proj.GetId(), Name: "standalone"}); res.GetError().GetReason() != "WORKSPACE_PROTECTED" {
+			t.Fatalf("unexpected worktree access %v", res)
 		}
 	}
-
-	delWTRes := localClient.callRPC("wt-delete", clefpb.ClefOp_CLEF_OP_WORKTREE_DELETE, &clefpb.WorktreeDeleteRequest{
-		ProjectId:  proj.GetId(),
-		WorktreeId: wtInfo.GetId(),
-		Force:      true,
-	})
-	if !delWTRes.GetOk() {
-		t.Fatalf("worktree delete failed: %+v", delWTRes.GetError())
-	}
-	var wtDeleted clefpb.WorktreeDeleteResponse
-	if err := proto.Unmarshal(delWTRes.GetPayload(), &wtDeleted); err != nil {
-		t.Fatal(err)
-	}
-	if !wtDeleted.GetDeleted() || wtDeleted.GetWorktreeId() != "stage3-worker" {
-		t.Fatalf("unexpected delete response: %+v", &wtDeleted)
-	}
-
 	if err := os.WriteFile(filepath.Join(repoDir, "app.go"), []byte("package app\nfunc Hello() string { return \"v2-secret-sk-diff-999\" }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -362,43 +291,8 @@ func TestClefWorktreeLifecycleTrustDiffAndTabPersistence(t *testing.T) {
 		t.Fatalf("unexpected streamed diff delta: %+v", &streamedDiff)
 	}
 
-	tab1Res := localClient.callRPC("tab-1", clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_UPSERT, &clefpb.UpsertWorkspaceTabRequest{
-		Tab: &clefpb.WorkspaceTab{
-			Id:        "tab-chat-1",
-			Kind:      "session",
-			Title:     "Main Chat",
-			ProjectId: proj.GetId(),
-			Pinned:    true,
-		},
-		Activate:   true,
-		LayoutMode: "split",
-	})
-	if !tab1Res.GetOk() {
-		t.Fatalf("tab-1 upsert failed: %+v", tab1Res.GetError())
-	}
-	tab2Res := localClient.callRPC("tab-2", clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_UPSERT, &clefpb.UpsertWorkspaceTabRequest{
-		Tab: &clefpb.WorkspaceTab{
-			Id:          "tab-diff-preview",
-			Kind:        "diff",
-			Title:       "Review Changes",
-			ProjectId:   proj.GetId(),
-			IsPreview:   true,
-			OpenerTabId: "tab-chat-1",
-		},
-		Activate: true,
-	})
-	if !tab2Res.GetOk() {
-		t.Fatalf("tab-2 upsert failed: %+v", tab2Res.GetError())
-	}
-	var tabsState clefpb.WorkspaceTabsState
-	if err := proto.Unmarshal(tab2Res.GetPayload(), &tabsState); err != nil {
-		t.Fatal(err)
-	}
-	if tabsState.GetLayoutMode() != "split" || tabsState.GetActiveTabId() != "tab-diff-preview" {
-		t.Fatalf("unexpected tabs state: %+v", &tabsState)
-	}
-
 	cancel()
+	gw.syncSessionRuntimeSelection(proj.GetMainSessionId(), "codex", "model-x", "high")
 	localClient.close()
 	pairedClient.close()
 	_ = localSrv.Close()
@@ -421,19 +315,19 @@ func TestClefWorktreeLifecycleTrustDiffAndTabPersistence(t *testing.T) {
 	}
 	defer func() { _ = gw2.Close() }()
 
+	toolID, model, effort, projectID := gw2.resolveA2uiTurnContext(proj.GetMainSessionId())
+	if toolID != "codex" || model != "model-x" || effort != "high" || projectID != proj.GetId() {
+		t.Fatalf("lost session execution preferences after restart: %q %q %q %q", toolID, model, effort, projectID)
+	}
 	boot, err := gw2.buildBootstrap()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if boot.GetWorkspaceLayoutMode() != "split" || boot.GetActiveWorkspaceTabId() != "tab-diff-preview" {
-		t.Fatalf("workspace layout/active tab did not persist across restart: layout=%q active=%q", boot.GetWorkspaceLayoutMode(), boot.GetActiveWorkspaceTabId())
+	if len(boot.GetProjects()) != 1 || boot.GetProjects()[0].GetId() != proj.GetId() || boot.GetProjects()[0].GetDir() != proj.GetDir() {
+		t.Fatalf("project missing after restart: %+v", boot.GetProjects())
 	}
-	if len(boot.GetWorkspaceTabs()) != 2 {
-		t.Fatalf("expected 2 persisted tabs after restart, got %d", len(boot.GetWorkspaceTabs()))
-	}
-	previewTab := boot.GetWorkspaceTabs()[1]
-	if previewTab.GetId() != "tab-diff-preview" || !previewTab.GetIsPreview() || previewTab.GetOpenerTabId() != "tab-chat-1" {
-		t.Fatalf("preview tab fields did not persist across restart: %+v", previewTab)
+	if boot.GetProjects()[0].GetMainSessionId() != proj.GetMainSessionId() {
+		t.Fatal("project lost its main session on restart")
 	}
 }
 

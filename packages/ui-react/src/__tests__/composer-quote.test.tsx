@@ -109,6 +109,12 @@ describe("quoteFormatting & Quote UI", () => {
 
     const quoteButtons = view.getAllByRole("button", { name: "Quote" });
     const firstQuoteBtn = quoteButtons[0];
+    expect(quoteButtons).toHaveLength(2);
+    for (const button of quoteButtons) {
+      expect(button.title).toBe("Quote");
+      expect(button.querySelector("svg.lucide-quote")).toBeTruthy();
+      expect(button.textContent).toBe("");
+    }
     expect(firstQuoteBtn).toBeDefined();
     if (firstQuoteBtn) fireEvent.click(firstQuoteBtn);
 
@@ -131,4 +137,16 @@ describe("quoteFormatting & Quote UI", () => {
     cleanup();
     graph.dispose();
   });
+});
+
+it("counts complete graphemes when truncating a quote", () => {
+  for (const cluster of [
+    "\u{1f642}",
+    "e\u0301",
+    "\u{1f469}\u200d\u{1f4bb}",
+    "\u{1f1fa}\u{1f1f8}",
+  ]) {
+    expect(buildQuoteExcerpt("A" + cluster + "B", 2)).toBe("A" + cluster + "\u2026");
+    expect(buildQuoteExcerpt("A" + cluster, 2)).toBe("A" + cluster);
+  }
 });

@@ -1,16 +1,13 @@
-import { SyncDeltaOp, type EventEnvelope, type StreamBlock, type SyncDelta } from "@solir/protocol";
+import { SyncDeltaOp, type EventEnvelope, type StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
 import type { I18nInstance } from "@solir/i18n";
-import { HandleLRUCache } from "../cache/lru";
 import type { A2uiSurfaceViewState } from "../a2ui/types";
 import { ClefClient } from "../clef/client";
 import { createA2uiHandlers } from "../controllers/a2uiController";
 import { A2uiSurfaceHub } from "../controllers/a2uiSurfaceHub";
 import { createApprovalHandlers } from "../controllers/approvalController";
-import {
-  createBrowserSlotController,
-  type BrowserSlotBridge,
-} from "../controllers/browserSlotController";
+import { createAnnotationBatchSender } from "../controllers/browserAnnotationSend";
+import { createBrowserSlotController } from "../controllers/browserSlotController";
 import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
 import { createConnectorHandlers } from "../controllers/connectorController";
@@ -19,13 +16,14 @@ import { createExtensibilityHandlers } from "../controllers/extensibilityControl
 import { createMaasHandlers } from "../controllers/maasController";
 import { createOrchestrationHandlers } from "../controllers/orchestrationController";
 import { createPortalHandlers, UserInputPromptHub } from "../controllers/portalController";
-import { refreshProjectWorkspace } from "../controllers/projectHelpers";
-import { PtyChunkHub, type PtyBinaryBridge } from "../controllers/ptyChunkHub";
+import { createWorkspaceRefresh } from "../controllers/projectHelpers";
+import { PtyChunkHub } from "../controllers/ptyChunkHub";
 import { createPtyController } from "../controllers/ptyController";
 import { createRemoteSshHandlers } from "../controllers/remoteSshController";
 import { createSandboxHandlers } from "../controllers/sandboxController";
 import { createSandboxProfileHandlers } from "../controllers/sandboxProfileHandlers";
 import { createSecretsHandlers } from "../controllers/secretsController";
+import { attachSessionRestoration } from "../controllers/archiveHelpers";
 import { createSessionHandlers } from "../controllers/sessionController";
 import { SyncCoordinator } from "../controllers/syncController";
 import type { ControllerContext } from "../controllers/types";
@@ -33,11 +31,11 @@ import { createToolsHandlers } from "../controllers/toolsController";
 import { createUIHandlers } from "../controllers/uiController";
 import { createWorkspaceTabHandlers } from "../controllers/workspaceTabsController";
 import { createWorkspaceCatalogHandlers } from "../controllers/workspaceCatalogController";
+import { attachFileRestoration } from "../controllers/workspaceDocuments";
 import { createWorkspaceOpsHandlers } from "../controllers/workspaceOpsController";
 import { createWorktreeHandlers } from "../controllers/worktreeController";
 import {
   createIntentDispatcher,
-  parseNonEmptyTrimmed,
   type IntentDispatcher,
   type ParsedIntentRegistry,
 } from "../intents";
@@ -53,15 +51,14 @@ import { hydrateStoragePreferences, seedInitialBlocks } from "./objectGraphInit"
 export interface ObjectGraphDeps {
   readonly native: NativeModules;
   readonly capabilities: Capabilities;
+  readonly windowId?: string | null;
   readonly seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>;
-  readonly ptyBridge?: PtyBinaryBridge | null;
-  readonly browserBridge?: BrowserSlotBridge | null;
 }
 
 export interface StaveObjectGraph {
+  readonly desktop: NativeModules["desktop"];
   readonly dispatcher: IntentDispatcher;
   readonly clef: ClefClient;
-  readonly cache: HandleLRUCache;
   readonly scheduler: StaveScheduler;
   readonly i18n: I18nInstance;
   readonly getState: () => StaveState;
@@ -113,60 +110,30 @@ function buildObjectGraphRegistry(
   } as ParsedIntentRegistry;
 }
 
-function refreshWorkspaceOnTurnDone(
-  syncContext: ControllerContext | null,
-  store: StaveStoreApi,
-  delta: SyncDelta
-): void {
-  if (!syncContext || delta.op !== SyncDeltaOp.TURN_COMPLETED) return;
-  const state = store.getState();
-  if (!state.activeProjectId) return;
-  const completedSess = state.sessions.find((s) => s.id === delta.sessionId);
-  const sameProject = completedSess?.projectId === state.activeProjectId;
-  if (sameProject || delta.sessionId === state.activeSessionId) {
-    void refreshProjectWorkspace(syncContext, state.activeProjectId, state.activeSessionId);
-  }
-}
-
-function createAnnotationBatchSender(
-  store: StaveStoreApi,
-  chatHandlers: ReturnType<typeof createChatHandlers>
-): (prompt: string) => Promise<void> {
-  let seq = 0;
-  return async (prompt: string) => {
-    const state = store.getState();
-    const sessionId = parseNonEmptyTrimmed(state.activeSessionId);
-    const trimmedPrompt = parseNonEmptyTrimmed(prompt);
-    const cli = parseNonEmptyTrimmed(state.selectedCli);
-    if (!sessionId || !trimmedPrompt || !cli) return;
-    seq += 1;
-    const idempotencyKey = parseNonEmptyTrimmed(`browser-ann-${Date.now()}-${seq}`);
-    if (!idempotencyKey) return;
-    await chatHandlers["chat.send"]({
-      kind: "chat.send",
-      sessionId,
-      prompt: trimmedPrompt,
-      cli,
-      idempotencyKey,
-    });
-  };
-}
-
-export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
-  const store = createStaveStore(deps.capabilities);
-  const cache = new HandleLRUCache();
-  const scheduler = new StaveScheduler();
-  let toastHandle: { cancel(): void } | null = null;
-
+function createToastActions(scheduler: StaveScheduler, store: StaveStoreApi) {
+  let timer: { cancel(): void } | null = null;
   const clearToastTimer = () => {
-    toastHandle?.cancel();
-    toastHandle = null;
+    timer?.cancel();
+    timer = null;
   };
   const showToast = (message: string) => {
     clearToastTimer();
     store.setState({ toastMessage: message });
-    toastHandle = scheduler.schedule(3200, () => store.setState({ toastMessage: null }));
+    timer = scheduler.schedule(3200, () => store.setState({ toastMessage: null }));
   };
+  return { showToast, clearToastTimer };
+}
+
+function resolveViewStorage(deps: ObjectGraphDeps) {
+  if (deps.windowId === null) return undefined;
+  return { windowId: deps.windowId ?? "main", storage: deps.native.storage };
+}
+
+export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
+  const viewStorage = resolveViewStorage(deps);
+  const store = createStaveStore(deps.capabilities, viewStorage);
+  const scheduler = new StaveScheduler();
+  const { clearToastTimer, showToast } = createToastActions(scheduler, store);
 
   const ptyHub = new PtyChunkHub();
   const a2uiHub = new A2uiSurfaceHub();
@@ -176,12 +143,18 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     if (!clefRef) return Promise.reject(new Error("ClefClient unavailable"));
     return clefRef.readBlob(sessionId, sha256);
   };
-  const sync = new SyncCoordinator(store, (block) => a2uiHub.ingestBlock(block, readA2uiBlob));
+  const refresh = createWorkspaceRefresh(scheduler);
+  const sync = new SyncCoordinator(store, (block) => {
+    if (block.kind === "a2ui") return a2uiHub.ingestBlock(block, readA2uiBlob);
+    if (syncContext) refresh.schedule(syncContext, block);
+  });
   let syncContext: ControllerContext | null = null;
   const clef = new ClefClient(deps.native, {
+    secondaryWindow: deps.windowId === null,
     onSyncDelta: (delta) => {
       sync.handleSyncDelta(delta);
-      refreshWorkspaceOnTurnDone(syncContext, store, delta);
+      if (syncContext && delta.op === SyncDeltaOp.TURN_COMPLETED)
+        refresh.finish(syncContext, delta.sessionId);
     },
     onSyncSnapshot: (snap) => sync.handleSyncSnapshot(snap),
     onPtyChunk: (chunk) => ptyHub.push(chunk.id, chunk.bytes),
@@ -194,22 +167,25 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const i18n = hydrateStoragePreferences(store, deps.native);
 
   const ctx: ControllerContext = {
+    pendingSessions: new Map(),
     store,
     clef,
     sync,
     a2uiHub,
     native: deps.native,
+    viewStorage,
     i18n,
     showToast,
   };
   syncContext = ctx;
+  const detachFiles = attachFileRestoration(ctx);
   const chatHandlers = createChatHandlers(ctx);
-  const ptyController = createPtyController(ctx, ptyHub, deps.ptyBridge);
+  const ptyController = createPtyController(ctx, ptyHub);
   const browserController = createBrowserSlotController(
     ctx,
-    deps.browserBridge,
-    createAnnotationBatchSender(store, chatHandlers)
+    createAnnotationBatchSender(ctx, chatHandlers)
   );
+  const detachSessions = attachSessionRestoration(ctx);
   const registry = buildObjectGraphRegistry(ctx, clearToastTimer, {
     chatHandlers,
     portalHandlers: createPortalHandlers(ctx, userInputHub),
@@ -218,9 +194,9 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   });
 
   return {
+    desktop: deps.native.desktop,
     dispatcher: createIntentDispatcher(registry, showToast),
     clef,
-    cache,
     scheduler,
     i18n,
     getState: () => store.getState(),
@@ -237,6 +213,8 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
       }
     },
     dispose: () => {
+      detachSessions();
+      detachFiles();
       ptyController.dispose();
       browserController.dispose();
       ptyHub.dispose();
@@ -245,7 +223,6 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
       clef.dispose();
       clearToastTimer();
       scheduler.disposeAll();
-      cache.clear();
     },
   };
 }

@@ -796,8 +796,6 @@ describe("Stage C signed plugin marketplace and config importer", () => {
       <StaveProvider graph={graph}>
         <WorkbenchTabBody
           tab={{ id: "tab-p2p", kind: "p2p", title: "P2P", order: 0, projectId: "proj-wb" }}
-          supportsDesktopSlots={false}
-          onCloseSideChat={() => {}}
         />
       </StaveProvider>
     );

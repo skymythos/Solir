@@ -179,6 +179,9 @@ func (g *Gateway) refreshRemoteCatalog(ctx context.Context, explicitClusterID st
 	}
 	wsID := g.clusterWorkspaceID(clusterID)
 	projRaw, projErr := g.connector.CallRemoteRPC(ctx, clusterID, "remote.projects.list", map[string]any{"workspaceId": wsID})
+	if projErr != nil {
+		return nil, projErr
+	}
 	chatRaw, chatErr := g.connector.CallRemoteRPC(ctx, clusterID, "remote.chat.list", map[string]any{
 		"workspaceId": wsID,
 		"page":        page,
@@ -187,60 +190,127 @@ func (g *Gateway) refreshRemoteCatalog(ctx context.Context, explicitClusterID st
 	if chatErr != nil {
 		return nil, chatErr
 	}
-	projCount := 0
-	if projErr == nil {
-		projCount = g.applyRemoteProjectsPayload(clusterID, wsID, projRaw)
-	}
-	resp, applyErr := g.applyRemoteChatsPayload(clusterID, wsID, chatRaw, page, size)
-	if applyErr != nil {
-		return nil, applyErr
-	}
-	resp.RemoteProjectCount = clampInt32(projCount)
-	g.savePersistedState()
-	return resp, nil
+	return g.applyRemoteCatalog(clusterID, wsID, projRaw, chatRaw, page, size)
 }
 
-func (g *Gateway) applyRemoteProjectsPayload(clusterID, wsID string, raw json.RawMessage) int {
-	var parsed struct {
+func catalogWorkspace(ids ...string) (string, error) {
+	var workspace string
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if workspace != "" && workspace != id {
+			return "", errors.New("remote workspace changed during refresh")
+		}
+		workspace = id
+	}
+	return workspace, nil
+}
+
+func (g *Gateway) applyRemoteCatalog(clusterID, wsID string, projRaw, chatRaw json.RawMessage, page, size int) (*clefpb.ConnectorRefreshRemoteResponse, error) {
+	var projects struct {
 		WorkspaceID string              `json:"workspaceId"`
 		Items       []remoteProjectWire `json:"items"`
 	}
-	if json.Unmarshal(raw, &parsed) != nil {
-		return 0
-	}
-	effWS := fallbackStr(parsed.WorkspaceID, wsID)
-	for _, rp := range parsed.Items {
-		pbProj := g.upsertRemoteProject(clusterID, effWS, rp)
-		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED, "", pbProj)
-	}
-	return len(parsed.Items)
-}
-
-func (g *Gateway) applyRemoteChatsPayload(clusterID, wsID string, raw json.RawMessage, page, size int) (*clefpb.ConnectorRefreshRemoteResponse, error) {
-	var parsed struct {
+	var chats struct {
 		WorkspaceID string                   `json:"workspaceId"`
 		HasMore     bool                     `json:"hasMore"`
 		Items       []remoteConversationWire `json:"items"`
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	if err := json.Unmarshal(projRaw, &projects); err != nil {
 		return nil, err
 	}
-	effWS := fallbackStr(parsed.WorkspaceID, wsID)
-	for _, item := range parsed.Items {
-		sess := g.upsertRemoteSession(clusterID, effWS, item)
+	if err := json.Unmarshal(chatRaw, &chats); err != nil {
+		return nil, err
+	}
+	if projects.Items == nil || chats.Items == nil {
+		return nil, errors.New("incomplete remote catalog")
+	}
+	workspace, err := catalogWorkspace(wsID, projects.WorkspaceID, chats.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	projected := make([]*clefpb.Project, 0, len(projects.Items))
+	for _, rp := range projects.Items {
+		projected = append(projected, g.remoteProjectFromWire(clusterID, workspace, rp))
+	}
+	sessions := make([]*clefpb.Session, 0, len(chats.Items))
+	for _, item := range chats.Items {
+		sessions = append(sessions, g.remoteSessionFromWire(clusterID, workspace, item))
+	}
+	if err := g.storeRemoteCatalog(workspace, projected, sessions); err != nil {
+		return nil, err
+	}
+	for _, pbProj := range projected {
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED, "", pbProj)
+	}
+	for _, sess := range sessions {
 		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sess.GetId(), sess)
 	}
+	g.savePersistedState()
 	return &clefpb.ConnectorRefreshRemoteResponse{
 		Connector:          g.connectorSnapshotPB(),
-		WorkspaceId:        effWS,
+		WorkspaceId:        workspace,
 		Page:               clampInt32(page),
 		Size:               clampInt32(size),
-		HasMore:            parsed.HasMore,
-		RemoteSessionCount: clampInt32(len(parsed.Items)),
+		HasMore:            chats.HasMore,
+		RemoteProjectCount: clampInt32(len(projects.Items)),
+		RemoteSessionCount: clampInt32(len(chats.Items)),
 	}, nil
 }
 
-func (g *Gateway) upsertRemoteProject(clusterID, wsID string, rp remoteProjectWire) *clefpb.Project {
+func (g *Gateway) storeRemoteCatalog(workspace string, projects []*clefpb.Project, sessions []*clefpb.Session) error {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	if err := checkRemoteIDs(workspace, projects, g.projectsMeta); err != nil {
+		return err
+	}
+	if err := checkRemoteIDs(workspace, sessions, g.sessionsMeta); err != nil {
+		return err
+	}
+	for _, project := range projects {
+		g.projectsMeta[project.GetId()] = project
+	}
+	for _, session := range sessions {
+		existing := g.sessionsMeta[session.GetId()]
+		session.EventCount = max(existing.GetEventCount(), session.GetEventCount())
+		session.PermissionMode = g.permissionMode
+		g.sessionsMeta[session.GetId()] = session
+	}
+	return nil
+}
+
+func checkRemoteIDs[T interface {
+	GetId() string
+	GetExecutionEnv() clefpb.ExecutionEnvironment
+	GetClusterId() string
+	GetRemoteWorkspaceId() string
+}](workspace string, incoming []T, existing map[string]T) error {
+	seen := make(map[string]bool, len(incoming))
+	for _, item := range incoming {
+		id := item.GetId()
+		if id == "" || id != strings.TrimSpace(id) || seen[id] {
+			return errors.New("invalid or duplicate remote ID")
+		}
+		seen[id] = true
+		if workspace != "" && item.GetRemoteWorkspaceId() != workspace {
+			return errors.New("remote item belongs to another workspace")
+		}
+		prior, ok := existing[id]
+		if !ok {
+			continue
+		}
+		if prior.GetExecutionEnv() != clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE || prior.GetClusterId() != item.GetClusterId() {
+			return errors.New("remote ID conflicts with another project or session")
+		}
+		if prior.GetRemoteWorkspaceId() != "" && prior.GetRemoteWorkspaceId() != item.GetRemoteWorkspaceId() {
+			return errors.New("remote ID belongs to another workspace")
+		}
+	}
+	return nil
+}
+
+func (g *Gateway) remoteProjectFromWire(clusterID, wsID string, rp remoteProjectWire) *clefpb.Project {
 	dirIDs := make([]string, 0, len(rp.LocalDirectories))
 	for _, d := range rp.LocalDirectories {
 		if d.ID != "" {
@@ -251,7 +321,7 @@ func (g *Gateway) upsertRemoteProject(clusterID, wsID string, rp remoteProjectWi
 	if rp.MainConversation != "" {
 		mainSID = g.resolveLocalSessionIDForRemote(rp.MainConversation)
 	}
-	pbProj := &clefpb.Project{
+	return &clefpb.Project{
 		Id:                rp.ID,
 		Name:              fallbackStr(rp.Name, "Cloud Project"),
 		Dir:               "remote://" + fallbackStr(rp.WorkspaceID, wsID),
@@ -264,34 +334,24 @@ func (g *Gateway) upsertRemoteProject(clusterID, wsID string, rp remoteProjectWi
 		RemoteWorkspaceId: fallbackStr(rp.WorkspaceID, wsID),
 		BoundDirectoryIds: dirIDs,
 	}
-	g.stateMu.Lock()
-	g.projectsMeta[pbProj.GetId()] = pbProj
-	g.stateMu.Unlock()
-	return pbProj
 }
 
-func (g *Gateway) upsertRemoteSession(clusterID, wsID string, item remoteConversationWire) *clefpb.Session {
+func (g *Gateway) remoteSessionFromWire(clusterID, wsID string, item remoteConversationWire) *clefpb.Session {
 	sid := g.resolveLocalSessionIDForRemote(item.ID)
 	parentSID := ""
 	if item.ParentConversationID != "" {
 		parentSID = g.resolveLocalSessionIDForRemote(item.ParentConversationID)
 	}
-	g.stateMu.Lock()
-	existing := g.sessionsMeta[sid]
 	var prevEvents int32
-	if existing != nil {
-		prevEvents = existing.GetEventCount()
-	}
-	if prevEvents == 0 && item.LastTurnStatus != "" {
+	if item.LastTurnStatus != "" {
 		prevEvents = 1
 	}
-	sess := &clefpb.Session{
+	return &clefpb.Session{
 		Id:                sid,
 		Title:             fallbackStr(item.Title, "Cloud Chat"),
 		ProjectId:         item.ProjectID,
 		ParentSessionId:   parentSID,
 		ToolId:            "remote",
-		PermissionMode:    g.permissionMode,
 		EventCount:        prevEvents,
 		UpdatedAt:         fallbackStr(item.UpdatedAt, time.Now().UTC().Format(time.RFC3339)),
 		ExecutionEnv:      clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE,
@@ -299,9 +359,6 @@ func (g *Gateway) upsertRemoteSession(clusterID, wsID string, item remoteConvers
 		RemoteWorkspaceId: fallbackStr(item.WorkspaceID, wsID),
 		RemoteProjectRole: item.ProjectRole,
 	}
-	g.sessionsMeta[sid] = sess
-	g.stateMu.Unlock()
-	return sess
 }
 
 func (g *Gateway) clearRemoteClusterState(clusterID string) {
@@ -379,43 +436,29 @@ func (g *Gateway) isRemoteProject(pid string) (*clefpb.Project, bool) {
 	return proj, proj.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE
 }
 
-func (g *Gateway) sendRemoteSessionPrompt(
-	ctx context.Context,
-	sess *clefpb.Session,
-	in *clefpb.SendPromptRequest,
-) (*clefpb.SendPromptResponse, error) {
+func (g *Gateway) sendRemoteSessionPrompt(sess *clefpb.Session, prompt, key string) (*clefpb.SendPromptResponse, error) {
 	sid := sess.GetId()
-	prompt := strings.TrimSpace(in.GetPrompt())
 	runID := fmt.Sprintf("rrun-%d", time.Now().UTC().UnixNano())
-
-	var userSeq int64
-	if g.cfg.Sessions != nil {
-		env, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID:      sid,
-			CLI:            "remote",
-			Type:           "chat.prompt",
-			BlockID:        "blk-u-" + runID,
-			BlockKind:      sessionlog.BlockText,
-			IdempotencyKey: in.GetIdempotencyKey(),
-			Payload:        map[string]string{"role": "user", "content": g.scrubber.ScrubString(prompt)},
-		})
-		if err == nil {
-			userSeq = env.Seq
-		}
+	result, duplicate, err := g.recordUserEvent(sessionlog.AppendInput{
+		SessionID: sid, Title: sess.GetTitle(), ProjectID: sess.GetProjectId(), CLI: "remote",
+		Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText, IdempotencyKey: key,
+		Payload: map[string]string{"role": "user", "content": g.scrubber.ScrubString(prompt), "turnId": runID},
+	})
+	if err != nil || duplicate {
+		return result, err
 	}
-
 	g.setSessionRunStatus(sid, "running")
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_STARTED, sid, &clefpb.TurnEvent{
 		SessionId: sid,
 		RunId:     runID,
 	})
-	reqSnap := proto.Clone(in).(*clefpb.SendPromptRequest)
-	sessSnap := proto.Clone(sess).(*clefpb.Session)
-	go g.executeRemoteSend(context.WithoutCancel(ctx), sessSnap, runID, reqSnap)
-	return &clefpb.SendPromptResponse{RunId: runID, UserEventSeq: userSeq}, nil
+	g.asyncWG.Go(func() {
+		g.executeRemoteSend(g.baseCtx, sess, runID, prompt, key)
+	})
+	return result, nil
 }
 
-func (g *Gateway) executeRemoteSend(ctx context.Context, sess *clefpb.Session, runID string, in *clefpb.SendPromptRequest) {
+func (g *Gateway) executeRemoteSend(ctx context.Context, sess *clefpb.Session, runID, prompt, key string) {
 	sid := sess.GetId()
 	if g.connector == nil {
 		g.failRemoteTurn(sid, runID, "connector manager unavailable")
@@ -429,9 +472,9 @@ func (g *Gateway) executeRemoteSend(ctx context.Context, sess *clefpb.Session, r
 	raw, err := g.connector.CallRemoteRPC(callCtx, clusterID, "remote.chat.send", map[string]any{
 		"workspaceId":    wsID,
 		"conversationId": remoteConvID,
-		"text":           strings.TrimSpace(in.GetPrompt()),
-		"idempotencyKey": fallbackStr(in.GetIdempotencyKey(), runID),
-		"projectId":      fallbackStr(in.GetProjectId(), sess.GetProjectId()),
+		"text":           prompt,
+		"idempotencyKey": fallbackStr(key, runID),
+		"projectId":      sess.GetProjectId(),
 		"projectRole":    sess.GetRemoteProjectRole(),
 	})
 	cancel()
@@ -471,7 +514,7 @@ func (g *Gateway) updateRemoteSessionFromAcceptance(sid string, conv remoteConve
 		g.stateMu.Unlock()
 		return
 	}
-	updated := proto.Clone(orig).(*clefpb.Session)
+	updated := proto.CloneOf(orig)
 	if conv.Title != "" {
 		updated.Title = conv.Title
 	}
@@ -493,17 +536,25 @@ func (g *Gateway) ensureRemoteSubscription(ctx context.Context, clusterID, wsID,
 		return
 	}
 	g.remoteMu.Lock()
-	_, exists := g.remoteSubs[convID]
+	if _, exists := g.remoteSubs[convID]; exists {
+		g.remoteMu.Unlock()
+		return
+	}
+	g.remoteSubs[convID] = ""
 	afterCursor := g.remoteCursorByConv[convID]
 	g.remoteMu.Unlock()
-	if exists {
-		return
-	}
 	subID, backlog, err := g.connector.SubscribeRemoteEvents(ctx, clusterID, wsID, convID, afterCursor)
+	g.remoteMu.Lock()
 	if err != nil {
+		delete(g.remoteSubs, convID)
+		g.remoteMu.Unlock()
 		return
 	}
-	g.remoteMu.Lock()
+	if _, exists := g.remoteSubs[convID]; !exists {
+		g.remoteMu.Unlock()
+		g.unsubscribeRemoteEvents(ctx, clusterID, subID)
+		return
+	}
 	g.remoteSubs[convID] = subID
 	g.remoteMu.Unlock()
 	for _, ev := range backlog {
@@ -513,7 +564,7 @@ func (g *Gateway) ensureRemoteSubscription(ctx context.Context, clusterID, wsID,
 
 func (g *Gateway) handleIncomingRemoteEvent(clusterID string, ev connector.RemoteWorkspaceEvent) {
 	g.remoteMu.Lock()
-	if ev.Cursor <= g.remoteCursorByConv[ev.ConversationID] {
+	if _, subscribed := g.remoteSubs[ev.ConversationID]; !subscribed || ev.Cursor <= g.remoteCursorByConv[ev.ConversationID] {
 		g.remoteMu.Unlock()
 		return
 	}
@@ -660,6 +711,27 @@ func (g *Gateway) stopRemoteSession(ctx context.Context, sess *clefpb.Session) {
 		slog.Debug("remote cancel skipped", "sessionId", sess.GetId(), "err", err)
 	}
 	g.setSessionRunStatus(sess.GetId(), "idle")
+}
+
+func (g *Gateway) unsubscribeRemoteEvents(ctx context.Context, clusterID, subID string) {
+	if subID == "" || g.connector == nil {
+		return
+	}
+	if _, err := g.connector.CallRemoteRPC(ctx, clusterID, "remote.events.unsubscribe", map[string]string{"subscriptionId": subID}); err != nil {
+		slog.Debug("remote unsubscribe failed", "err", err)
+	}
+}
+
+func (g *Gateway) releaseRemoteSession(ctx context.Context, sess *clefpb.Session) {
+	convID := g.resolveRemoteConversationID(sess.GetId())
+	g.remoteMu.Lock()
+	subID := g.remoteSubs[convID]
+	delete(g.remoteSubs, convID)
+	delete(g.remoteCursorByConv, convID)
+	delete(g.remoteConvBySession, sess.GetId())
+	delete(g.sessionByRemoteConv, convID)
+	g.remoteMu.Unlock()
+	g.unsubscribeRemoteEvents(ctx, g.resolveClusterID(sess.GetClusterId()), subID)
 }
 
 func (g *Gateway) deleteRemoteSession(ctx context.Context, sess *clefpb.Session) {

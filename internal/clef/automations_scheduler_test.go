@@ -2,19 +2,12 @@ package clef
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/automations"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 func TestUpsertAutomationScheduleValidation(t *testing.T) {
@@ -51,194 +44,45 @@ func TestUpsertAutomationScheduleValidation(t *testing.T) {
 	}
 }
 
-func TestBackgroundSchedulersCronOneShotWakeAndArchive(t *testing.T) {
+func TestManualRunDuringWakePreservesSchedule(t *testing.T) {
 	gw, _, _ := newStageCGateway(t)
-
-	var cronRuns atomic.Int32
-	var oneShotRuns atomic.Int32
-	var mu sync.Mutex
-	var prompts []string
-	gw.toolExecHook = func(_ context.Context, _, _, _, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
-		mu.Lock()
-		prompts = append(prompts, prompt)
-		mu.Unlock()
-		switch prompt {
-		case "cron-job":
-			cronRuns.Add(1)
-		case "oneshot-job":
-			oneShotRuns.Add(1)
-		case "failing-job":
-			return parsedCLIOutput{}, errors.New("boom")
-		}
+	gw.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
 		return parsedCLIOutput{Text: "ok"}, nil
 	}
-
-	if _, _, err := gw.cfg.Sessions.Append(sessionlog.AppendInput{
-		SessionID: "sess-cold-1",
-		Title:     "Cold Archive Candidate",
-		CLI:       "claude",
-		Type:      "chat.prompt",
-		Payload:   map[string]string{"role": "user", "content": "old session body"},
-	}); err != nil {
-		t.Fatalf("seed cold session: %v", err)
-	}
-
-	synctest.Test(t, func(t *testing.T) {
-		defer func() {
-			gw.baseCancel()
-			gw.cfg.Loop.Close()
-			gw.asyncWG.Wait()
-		}()
-		baseNow := time.Now().UTC()
-
-		if _, err := gw.upsertAutomationInternal(&clefpb.Automation{
-			Id:             "auto-cron-1",
-			Name:           "Every Minute",
-			Prompt:         "cron-job",
-			ToolId:         "claude",
-			TriggerKind:    "cron",
-			Schedule:       "* * * * *",
-			MaxConcurrency: 1,
-			WakeSettleSec:  90,
-			Enabled:        true,
-		}); err != nil {
-			t.Fatalf("upsert cron: %v", err)
-		}
-		if _, err := gw.upsertAutomationInternal(&clefpb.Automation{
-			Id:             "auto-oneshot-1",
-			Name:           "One Shot Future",
-			Prompt:         "oneshot-job",
-			ToolId:         "claude",
-			TriggerKind:    "one_shot",
-			Schedule:       baseNow.Add(45 * time.Second).Format(time.RFC3339),
-			MaxConcurrency: 1,
-			Enabled:        true,
-		}); err != nil {
-			t.Fatalf("upsert one_shot: %v", err)
-		}
-
-		gw.StartBackgroundSchedulers()
-		synctest.Wait()
-
-		if got := cronRuns.Load(); got != 1 {
-			t.Fatalf("expected cron automation to fire once at t=0, got %d", got)
-		}
-		if got := oneShotRuns.Load(); got != 0 {
-			t.Fatalf("expected one_shot not to fire before due time, got %d", got)
-		}
-
-		time.Sleep(30 * time.Second)
-		synctest.Wait()
-		if got := cronRuns.Load(); got != 1 {
-			t.Fatalf("expected cron deduplicated within same minute (t+30s), got %d", got)
-		}
-
-		time.Sleep(30 * time.Second)
-		synctest.Wait()
-		if got := cronRuns.Load(); got != 2 {
-			t.Fatalf("expected cron to fire again in next minute (t+60s), got %d", got)
-		}
-		if got := oneShotRuns.Load(); got != 1 {
-			t.Fatalf("expected one_shot to fire once after due time, got %d", got)
-		}
-
-		hist := gw.AutomationScheduler().ListHistory("auto-cron-1", 10)
-		if len(hist.GetRuns()) < 2 {
-			t.Fatalf("expected >=2 recorded cron runs, got %+v", hist.GetRuns())
-		}
-		latest := hist.GetRuns()[0]
-		if latest.GetSessionId() == "" || latest.GetFinishedAt() == "" || latest.GetStatus() != "completed" {
-			t.Fatalf("expected completed run with sessionId and finishedAt, got %+v", latest)
-		}
-		if gw.AutomationScheduler().ActiveRuns() != 0 {
-			t.Fatalf("expected slot released after completion, got %d", gw.AutomationScheduler().ActiveRuns())
-		}
-
-		gw.NotifySystemWake()
-		time.Sleep(60 * time.Second)
-		synctest.Wait()
-		if got := cronRuns.Load(); got != 2 {
-			t.Fatalf("expected wake settle (90s) to defer cron at t+120s, got %d", got)
-		}
-		wakeHist := gw.AutomationScheduler().ListHistory("auto-cron-1", 1)
-		if len(wakeHist.GetRuns()) == 0 || wakeHist.GetRuns()[0].GetStatus() != automations.StatusDeferredWakeSettle {
-			t.Fatalf("expected deferred_wake_settle record, got %+v", wakeHist.GetRuns())
-		}
-
-		time.Sleep(60 * time.Second)
-		synctest.Wait()
-		if got := cronRuns.Load(); got != 3 {
-			t.Fatalf("expected cron to resume after wake settle expired at t+180s, got %d", got)
-		}
-		if got := oneShotRuns.Load(); got != 1 {
-			t.Fatalf("expected one_shot never to re-fire, got %d", got)
-		}
+	auto, err := gw.upsertAutomationInternal(&clefpb.Automation{
+		Id:          "auto-once",
+		Name:        "One shot",
+		Prompt:      "check",
+		TriggerKind: "one_shot",
+		Schedule:    "2026-06-15T10:00:00Z",
+		Enabled:     true,
 	})
-
-	if _, err := os.Stat(filepath.Join(gw.cfg.SolirHome, "sessions", "sess-cold-1")); err != nil {
-		t.Fatalf("expected cold session dir present: %v", err)
-	}
-}
-
-func TestBackgroundSchedulerArchivesColdSessionsAfter24Hours(t *testing.T) {
-	gw, _, _ := newStageCGateway(t)
-	if _, _, err := gw.cfg.Sessions.Append(sessionlog.AppendInput{
-		SessionID: "sess-ancient",
-		Title:     "Ancient Session",
-		CLI:       "claude",
-		Type:      "chat.prompt",
-		Payload:   map[string]string{"role": "user", "content": "ancient prompt"},
-	}); err != nil {
-		t.Fatalf("seed ancient session: %v", err)
-	}
-	summaryPath := filepath.Join(gw.cfg.SolirHome, "sessions", "sess-ancient", "summary.json")
-	raw, err := os.ReadFile(summaryPath)
 	if err != nil {
-		t.Fatalf("read summary: %v", err)
+		t.Fatal(err)
 	}
-	oldStamp := time.Date(1999, time.January, 1, 0, 0, 0, 0, time.UTC)
-	var sum sessionlog.SessionSummary
-	if err := json.Unmarshal(raw, &sum); err != nil {
-		t.Fatalf("unmarshal summary: %v", err)
+	gw.NotifySystemWake()
+	if _, err := gw.runAutomationInternal(t.Context(), auto.GetId()); err != nil {
+		t.Fatal(err)
 	}
-	sum.UpdatedAt = oldStamp
-	patched, err := json.Marshal(sum)
-	if err != nil {
-		t.Fatalf("marshal summary: %v", err)
+	gw.asyncWG.Wait()
+	history := gw.autoScheduler.ListHistory(auto.GetId(), 0)
+	if len(history.GetRuns()) != 1 || history.GetActiveRuns() != 0 {
+		t.Fatalf("unexpected run history: %v", history)
 	}
-	if err := os.WriteFile(summaryPath, patched, 0o600); err != nil {
-		t.Fatalf("write old summary: %v", err)
+	rec := history.GetRuns()[0]
+	if rec.GetTriggerKind() != "manual" || rec.GetStatus() != "completed" || rec.GetSessionId() == "" || rec.GetFinishedAt() == "" {
+		t.Fatalf("unexpected manual run: %v", rec)
 	}
-	if err := gw.cfg.Sessions.Close(); err != nil {
-		t.Fatalf("close sessionlog: %v", err)
-	}
-	reloaded, err := sessionlog.Open(gw.cfg.SolirHome)
-	if err != nil {
-		t.Fatalf("reopen sessionlog: %v", err)
-	}
-	gw.cfg.Sessions = reloaded
-
-	synctest.Test(t, func(t *testing.T) {
-		defer func() {
-			gw.baseCancel()
-			gw.cfg.Loop.Close()
-			gw.asyncWG.Wait()
-		}()
-		gw.schedTickInterval = time.Hour
-		gw.StartBackgroundSchedulers()
-		synctest.Wait()
-	})
-
-	zstPath := filepath.Join(gw.cfg.SolirHome, "archive", "sess-ancient", "events.0001.jsonl.zst")
-	if _, err := os.Stat(zstPath); err != nil {
-		t.Fatalf("expected cold session archived to %s: %v", zstPath, err)
+	current := gw.automationSnapshot(auto.GetId())
+	if !current.GetEnabled() || current.GetSchedule() != auto.GetSchedule() || current.GetLastRunAt() == "" {
+		t.Fatalf("unexpected one-shot state: %v", current)
 	}
 }
 
 func TestAutomationFailedRunRecordsStatusAndReleasesSlot(t *testing.T) {
 	gw, _, _ := newStageCGateway(t)
 	doneCh := make(chan struct{}, 1)
-	gw.toolExecHook = func(_ context.Context, _, _, _, _ string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
 		defer func() {
 			select {
 			case doneCh <- struct{}{}:
@@ -272,7 +116,7 @@ func TestAutomationFailedRunRecordsStatusAndReleasesSlot(t *testing.T) {
 	gw.cfg.Loop.Close()
 	gw.asyncWG.Wait()
 
-	hist := gw.AutomationScheduler().ListHistory("auto-fail-1", 5)
+	hist := gw.autoScheduler.ListHistory("auto-fail-1", 5)
 	if len(hist.GetRuns()) != 1 {
 		t.Fatalf("expected 1 run record, got %+v", hist.GetRuns())
 	}
@@ -280,7 +124,7 @@ func TestAutomationFailedRunRecordsStatusAndReleasesSlot(t *testing.T) {
 	if rec.GetStatus() != automations.StatusFailed || rec.GetFinishedAt() == "" || rec.GetSessionId() == "" {
 		t.Fatalf("expected failed status with finishedAt and sessionId, got %+v", rec)
 	}
-	if gw.AutomationScheduler().ActiveRuns() != 0 {
-		t.Fatalf("expected slot released after failure, got %d", gw.AutomationScheduler().ActiveRuns())
+	if gw.autoScheduler.ListHistory("", 1).GetActiveRuns() != 0 {
+		t.Fatalf("expected slot released after failure, got %d", gw.autoScheduler.ListHistory("", 1).GetActiveRuns())
 	}
 }

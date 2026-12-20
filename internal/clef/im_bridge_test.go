@@ -18,10 +18,6 @@ import (
 
 func newPluginIMTestGateway(t *testing.T, solirHome, userHome string) *Gateway {
 	t.Helper()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +33,6 @@ func newPluginIMTestGateway(t *testing.T, solirHome, userHome string) *Gateway {
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       bus.NewEventBus(64),
 		Sessions:  sessions,
@@ -51,12 +46,12 @@ func newPluginIMTestGateway(t *testing.T, solirHome, userHome string) *Gateway {
 
 func installBuiltinPluginForTest(t *testing.T, gw *Gateway, pluginID string, cfg map[string]string) {
 	t.Helper()
-	entry := findPluginEntryByID(gw.PluginRegistry().List(), pluginID)
+	entry := findPluginEntryByID(gw.pluginsReg.List(), pluginID)
 	if entry == nil {
 		t.Fatalf("missing catalog plugin %s", pluginID)
 	}
 	if !entry.GetInstalled() {
-		if _, err := gw.PluginRegistry().Install(&clefpb.PluginInstallRequest{
+		if _, err := gw.pluginsReg.Install(&clefpb.PluginInstallRequest{
 			PluginId:           pluginID,
 			ConsentFingerprint: entry.GetPermissionFingerprint(),
 		}); err != nil {
@@ -64,11 +59,11 @@ func installBuiltinPluginForTest(t *testing.T, gw *Gateway, pluginID string, cfg
 		}
 	}
 	if len(cfg) > 0 {
-		if _, err := gw.PluginRegistry().Configure(pluginID, cfg); err != nil {
+		if _, err := gw.pluginsReg.Configure(pluginID, cfg); err != nil {
 			t.Fatalf("configure %s: %v", pluginID, err)
 		}
 	}
-	gw.PluginRuntimeManager().OnPluginLifecycleChanged(pluginID)
+	gw.pluginMgr.OnPluginLifecycleChanged(pluginID)
 }
 
 func TestPluginIMApprovalINV09RedlineAndNonRedlinePolicy(t *testing.T) {
@@ -86,7 +81,7 @@ func TestPluginIMApprovalINV09RedlineAndNonRedlinePolicy(t *testing.T) {
 		ProjectId:   "proj-1",
 		SessionId:   "sess-1",
 		Kind:        clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
-		RiskLevel:   clefpb.RiskLevel_RISK_LEVEL_UNSPECIFIED,
+		RiskLevel:   clefpb.RiskLevel_RISK_LEVEL_LOW,
 		Action:      "run_tests",
 		ImpactScope: "go test ./internal/plugins/...",
 		Status:      clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING,
@@ -105,12 +100,16 @@ func TestPluginIMApprovalINV09RedlineAndNonRedlinePolicy(t *testing.T) {
 		t.Fatalf("expected disallow error when toggle is off, got: %v", err)
 	}
 
-	if _, err := gw.PluginRegistry().Configure("solir.dingtalk", map[string]string{
+	if _, err := gw.pluginsReg.Configure("solir.dingtalk", map[string]string{
 		"client_id":                  "ding-test-1",
 		"default_chat_id":            "cid-ops",
 		"allow_non_redline_approval": "true",
 	}); err != nil {
 		t.Fatal(err)
+	}
+
+	if err := gw.handlePluginIMCardAction(t.Context(), plugins.IMCardActionEvent{PluginID: "solir.dingtalk", ChatID: "other", TargetID: "ap-low-1", Decision: "approved", Actor: "Alice"}); err == nil {
+		t.Fatal("other channel resolved approval")
 	}
 
 	if err := gw.handlePluginIMCardAction(context.Background(), plugins.IMCardActionEvent{
@@ -158,6 +157,7 @@ func TestPluginIMCallbackResolvesDecisionGate(t *testing.T) {
 	gw := newPluginIMTestGateway(t, t.TempDir(), t.TempDir())
 	defer func() { _ = gw.Close() }()
 
+	installBuiltinPluginForTest(t, gw, "solir.feishu", map[string]string{"default_chat_id": "oc-1", "allow_non_redline_approval": "true"})
 	if _, _, err := gw.orch.RegisterGate("proj-dag", "gate-release", "Release Signoff", "Proceed?"); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestMigrateLegacyIMChannelsToPlugins(t *testing.T) {
 	gw := newPluginIMTestGateway(t, solirHome, userHome)
 	defer func() { _ = gw.Close() }()
 
-	dtEntry := findPluginEntryByID(gw.PluginRegistry().List(), "solir.dingtalk")
+	dtEntry := findPluginEntryByID(gw.pluginsReg.List(), "solir.dingtalk")
 	if dtEntry == nil || !dtEntry.GetInstalled() || !dtEntry.GetEnabled() {
 		t.Fatalf("expected migrated solir.dingtalk installed & enabled, got %+v", dtEntry)
 	}
@@ -223,7 +223,7 @@ func TestMigrateLegacyIMChannelsToPlugins(t *testing.T) {
 		t.Fatalf("unexpected migrated dingtalk config: %+v", dtEntry.GetConfigValues())
 	}
 
-	fsEntry := findPluginEntryByID(gw.PluginRegistry().List(), "solir.feishu")
+	fsEntry := findPluginEntryByID(gw.pluginsReg.List(), "solir.feishu")
 	if fsEntry == nil || !fsEntry.GetInstalled() || fsEntry.GetEnabled() {
 		t.Fatalf("expected migrated solir.feishu installed & disabled, got %+v", fsEntry)
 	}

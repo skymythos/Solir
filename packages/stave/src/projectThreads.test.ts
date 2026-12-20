@@ -3,6 +3,9 @@ import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec
 import {
   BootstrapResponseSchema,
   ClefOp,
+  GitStatusRequestSchema,
+  GitStatusResponseSchema,
+  SendPromptRequestSchema,
   CreateSessionRequestSchema,
   FRAME_KIND,
   ListFilesResponseSchema,
@@ -10,8 +13,7 @@ import {
   ListThreadsResponseSchema,
   LoadSessionBlocksRequestSchema,
   LoadSessionBlocksResponseSchema,
-  MergeSessionRequestSchema,
-  MergeSessionResponseSchema,
+  ProjectConfigResponseSchema,
   ProjectDiffResponseSchema,
   ProjectMemoryResponseSchema,
   ProjectSchema,
@@ -32,71 +34,11 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "./index";
 
-function buildSessionPayload(payload: Uint8Array) {
-  const r = fromBinary(CreateSessionRequestSchema, payload);
-  const isThread = Boolean(r.projectId && r.useWorktree);
-  if (isThread) {
-    return toBinary(
-      SessionSchema,
-      create(SessionSchema, {
-        id: "sess-thread-1",
-        title: r.title,
-        projectId: r.projectId,
-        parentSessionId: r.parentSessionId,
-        worktreeMode: "worktree",
-        worktreePath: "/tmp/wt/thread-1",
-        branch: "solir/thread-1",
-        toolId: r.toolId || "claude",
-      })
-    );
-  }
-  return toBinary(
-    SessionSchema,
-    create(SessionSchema, {
-      id: "sess-quick-2",
-      title: r.title,
-      projectId: r.projectId,
-      parentSessionId: r.parentSessionId,
-      toolId: r.toolId || "claude",
-    })
-  );
-}
-
-function buildMergePayload(
-  payload: Uint8Array,
-  conflictMerge: boolean,
-  mergeRequests: Array<{ sessionId: string; cleanupWorktree: boolean }>
-) {
-  const r = fromBinary(MergeSessionRequestSchema, payload);
-  mergeRequests.push({ sessionId: r.sessionId, cleanupWorktree: r.cleanupWorktree });
-  if (conflictMerge) {
-    return toBinary(
-      MergeSessionResponseSchema,
-      create(MergeSessionResponseSchema, {
-        sessionId: r.sessionId,
-        merged: false,
-        targetBranch: "main",
-        detail: "Merge conflict detected",
-        conflictFiles: ["src/index.ts"],
-      })
-    );
-  }
-  return toBinary(
-    MergeSessionResponseSchema,
-    create(MergeSessionResponseSchema, {
-      sessionId: r.sessionId,
-      merged: true,
-      targetBranch: "main",
-      detail: "Merged into main",
-      conflictFiles: [],
-    })
-  );
-}
-
-function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
+function createProjectThreadsTestEnv() {
   const listeners = new Set<(frame: ArrayBuffer) => void>();
   const storage = new Map<string, string>();
-  const mergeRequests: Array<{ sessionId: string; cleanupWorktree: boolean }> = [];
+  const requests: { op: number; payload: Uint8Array; idempotencyKey: string }[] = [];
+
   const emit = (bytes: Uint8Array) => {
     const ab = toArrayBuffer(bytes);
     for (const cb of listeners) cb(ab);
@@ -147,7 +89,10 @@ function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
     if (op === ClefOp.PROJECT_MEMORY_GET) {
       replyOk(
         reqId,
-        toBinary(ProjectMemoryResponseSchema, create(ProjectMemoryResponseSchema, {}))
+        toBinary(
+          ProjectMemoryResponseSchema,
+          create(ProjectMemoryResponseSchema, { content: "Keep the main branch clean." })
+        )
       );
       return;
     }
@@ -167,14 +112,43 @@ function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
           BootstrapResponseSchema,
           create(BootstrapResponseSchema, {
             daemonEpoch: 1n,
-            sessions: [{ id: "sess-quick", title: "Quick Chat", toolId: "claude" }],
+            projects: [
+              {
+                id: "proj-1",
+                name: "Alpha",
+                dir: "/tmp/alpha",
+                mainSessionId: "sess-main-1",
+                coordinatorTool: "claude",
+                isGitRepo: true,
+              },
+            ],
+            sessions: [
+              { id: "sess-quick", title: "Quick Chat", toolId: "claude" },
+              { id: "sess-main-1", title: "Coordinator", projectId: "proj-1", toolId: "claude" },
+            ],
+            clis: [
+              { id: "claude", name: "Claude Code", found: true, enabled: true },
+              { id: "codex", name: "Codex", found: true, enabled: true },
+            ],
           })
         )
       );
       return;
     }
     if (op === ClefOp.SESSION_CREATE) {
-      replyOk(reqId, buildSessionPayload(payload));
+      const input = fromBinary(CreateSessionRequestSchema, payload);
+      replyOk(
+        reqId,
+        toBinary(
+          SessionSchema,
+          create(SessionSchema, {
+            id: "sess-thread-1",
+            title: input.title,
+            toolId: input.toolId,
+            projectId: input.projectId,
+          })
+        )
+      );
       return;
     }
     if (op === ClefOp.SESSION_LOAD_BLOCKS) {
@@ -193,9 +167,30 @@ function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
       );
       return;
     }
-    if (op === ClefOp.SESSION_MERGE) {
-      replyOk(reqId, buildMergePayload(payload, Boolean(opts.conflictMerge), mergeRequests));
+    if (op === ClefOp.PROJECT_CONFIG_GET) {
+      const cfg = create(ProjectConfigResponseSchema, {
+        projectId: "proj-1",
+        found: true,
+        namedScripts: [{ name: "verify", command: "make test", contentSha256: "a".repeat(64) }],
+      });
+      replyOk(reqId, toBinary(ProjectConfigResponseSchema, cfg));
+      return;
     }
+    if (op === ClefOp.SESSION_SEND) replyOk(reqId, new Uint8Array());
+    if (op === ClefOp.GIT_STATUS)
+      replyOk(
+        reqId,
+        toBinary(
+          GitStatusResponseSchema,
+          create(GitStatusResponseSchema, {
+            isGitRepo: true,
+            branch: "main",
+            headSha: "abc",
+            baselineRevision: "rev",
+            files: [{ path: "README.md", untracked: true }],
+          })
+        )
+      );
   };
 
   const replyReplayComplete = (helloPayload: Uint8Array) => {
@@ -234,6 +229,7 @@ function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
         }
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
+        requests.push(req);
         handleProjectOp(req.reqId, req.op);
         handleSessionOp(req.reqId, req.op, req.payload);
       }
@@ -292,11 +288,103 @@ function createProjectThreadsTestEnv(opts: { conflictMerge?: boolean } = {}) {
     prefersReducedMotion: false,
     viewportClass: "wide",
   };
-  return { native, capabilities, mergeRequests };
+  function completeWrite() {
+    const session = create(SessionSchema, {
+      id: "sess-thread-1",
+      projectId: "proj-1",
+      title: "Refactor",
+      worktreePath: "/tmp/worktree-1",
+      worktreeMode: "worktree",
+      toolId: "claude",
+      eventCount: 2,
+      agentProfileId: "architect",
+    });
+    emit(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        op: SyncDeltaOp.SESSION_UPDATED,
+        sessionId: session.id,
+        payload: toBinary(SessionSchema, session),
+      })
+    );
+    emit(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        op: SyncDeltaOp.TURN_COMPLETED,
+        sessionId: session.id,
+      })
+    );
+  }
+  return { native, capabilities, requests, completeWrite };
+}
+
+function payloadOf(req?: { payload: Uint8Array }) {
+  if (!req) throw new Error("Missing request");
+  return req.payload;
 }
 
 describe("Project Main Chat & Multi-Thread Worktree Lifecycle", () => {
-  it("separates quick chats from project main/thread sessions and handles merge cleanup", async () => {
+  it("keeps the project overview and dismissed threads local to each window", async () => {
+    const first = createObjectGraph(createProjectThreadsTestEnv());
+    const second = createObjectGraph(createProjectThreadsTestEnv());
+    for (const graph of [first, second]) {
+      await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+      await graph.dispatcher.dispatch({
+        kind: "project.create",
+        name: "Alpha",
+        dir: "/tmp/alpha",
+        coordinatorCli: "claude",
+      });
+      await graph.dispatcher.dispatch({ kind: "session.create", projectId: "proj-1" });
+      await graph.dispatcher.dispatch({
+        kind: "chat.send",
+        sessionId: "",
+        prompt: "inspect",
+        cli: "claude",
+        idempotencyKey: "inspect",
+      });
+      await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-main-1" });
+    }
+    await first.dispatcher.dispatch({ kind: "ui.dismissThreadTab", sessionId: "sess-thread-1" });
+    await first.dispatcher.dispatch({ kind: "nav.openProjectOverview", section: "memory" });
+    expect(first.getState().projectOverview).toBe("memory");
+    expect(first.getState().closedThreadTabs).toEqual(["sess-thread-1"]);
+    expect(second.getState().projectOverview).toBeNull();
+    expect(second.getState().closedThreadTabs).toEqual([]);
+    await first.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-main-1" });
+    expect(first.getState().projectOverview).toBeNull();
+    await first.dispatcher.dispatch({ kind: "nav.openProjectOverview", section: "threads" });
+    await first.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-thread-1" });
+    expect(first.getState().projectOverview).toBeNull();
+    expect(first.getState().closedThreadTabs).toEqual([]);
+    first.dispose();
+    second.dispose();
+  });
+
+  it("binds the displayed project check to a single coordinator submission", async () => {
+    const env = createProjectThreadsTestEnv();
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.select", sessionId: "sess-main-1" });
+    await dispatch({ kind: "composer.setMode", mode: "coordinate" });
+    const script = graph.getState().projectConfig?.namedScripts[0];
+    expect(script?.command).toBe("make test");
+    await dispatch({
+      kind: "chat.send",
+      sessionId: "sess-main-1",
+      prompt: "Implement search",
+      cli: "claude",
+      idempotencyKey: "wave",
+      verifyScriptSha256: script?.contentSha256,
+    });
+    const req = env.requests.find((r) => r.op === ClefOp.SESSION_SEND);
+    expect(fromBinary(SendPromptRequestSchema, payloadOf(req))).toMatchObject({
+      workspaceMode: "coordinate",
+      verifyScriptSha256: "a".repeat(64),
+    });
+    graph.dispose();
+  });
+
+  it("creates no session until baseline confirmation and binds project, role and selected files to one send", async () => {
     const env = createProjectThreadsTestEnv();
     const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
@@ -312,16 +400,63 @@ describe("Project Main Chat & Multi-Thread Worktree Lifecycle", () => {
     expect(graph.getState().activeProjectId).toBe("proj-1");
     expect(graph.getState().activeSessionId).toBe("sess-main-1");
 
-    await graph.dispatcher.dispatch({
-      kind: "session.create",
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.create", projectId: "proj-1" });
+    await dispatch({ kind: "composer.setMode", mode: "write" });
+    await dispatch({ kind: "composer.setRole", agentProfileId: "architect" });
+    await dispatch({ kind: "composer.seedDraft", text: "Update docs" });
+    const send = () =>
+      dispatch({
+        kind: "chat.send",
+        sessionId: "",
+        cli: "claude",
+        prompt: "Update docs",
+        idempotencyKey: "write",
+      });
+    await send();
+    const inspect = env.requests.find((r) => r.op === ClefOp.GIT_STATUS);
+    expect(fromBinary(GitStatusRequestSchema, payloadOf(inspect))).toMatchObject({
       projectId: "proj-1",
-      parentSessionId: "sess-main-1",
-      useWorktree: true,
-      title: "Thread #1",
+      sessionId: "",
+      inspectBaseline: true,
+    });
+    expect(graph.getState().activeSessionId).toBe("");
+    expect(graph.getState().composerReview?.baselineRevision).toBe("rev");
+    await dispatch({ kind: "composer.cancelSend", id: graph.getState().composerReview?.id ?? "" });
+    expect(graph.getState().composerDraft).toBe("Update docs");
+    expect(
+      env.requests.filter((r) => r.op === ClefOp.SESSION_CREATE || r.op === ClefOp.SESSION_SEND)
+    ).toHaveLength(0);
+    await send();
+    const id = graph.getState().composerReview?.id ?? "";
+    await dispatch({
+      kind: "composer.confirmSend",
+      id,
+      handoff: "",
+      baseline: "current",
+      untracked: ["README.md"],
+    });
+    const created = env.requests.filter((r) => r.op === ClefOp.SESSION_CREATE);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.idempotencyKey).toBeTruthy();
+    expect(fromBinary(CreateSessionRequestSchema, payloadOf(created[0]))).toMatchObject({
+      projectId: "proj-1",
+      useWorktree: false,
+      agentProfileId: "architect",
+      title: "Update docs",
+    });
+    const sends = env.requests.filter((r) => r.op === ClefOp.SESSION_SEND);
+    expect(sends).toHaveLength(1);
+    expect(fromBinary(SendPromptRequestSchema, payloadOf(sends[0]))).toMatchObject({
+      sessionId: "sess-thread-1",
+      agentProfileId: "architect",
+      workspaceMode: "write",
+      baselineRevision: "rev",
+      baselineMode: "current",
+      baselineUntracked: ["README.md"],
     });
     expect(graph.getState().activeSessionId).toBe("sess-thread-1");
     expect(graph.getState().activeProjectId).toBe("proj-1");
-    expect(graph.getState().diffs).toHaveLength(1);
 
     await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-quick" });
     expect(graph.getState().activeProjectId).toBeNull();
@@ -330,41 +465,103 @@ describe("Project Main Chat & Multi-Thread Worktree Lifecycle", () => {
     await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-1" });
     expect(graph.getState().activeSessionId).toBe("sess-main-1");
 
-    await graph.dispatcher.dispatch({
-      kind: "session.merge",
-      sessionId: "sess-thread-1",
-      cleanupWorktree: true,
-    });
-    expect(env.mergeRequests).toEqual([{ sessionId: "sess-thread-1", cleanupWorktree: true }]);
-    expect(graph.getState().activeSessionId).toBe("sess-main-1");
-    expect(graph.getState().sessions.find((s) => s.id === "sess-thread-1")?.archived).toBe(true);
+    expect(graph.getState().diffs).toHaveLength(1);
     graph.dispose();
   });
 
-  it("preserves thread and surfaces conflict toast when merge detects conflicts", async () => {
-    const env = createProjectThreadsTestEnv({ conflictMerge: true });
-    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
-    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-    await graph.dispatcher.dispatch({
+  it("continues on Codex with the same isolated thread, current decisions and no second baseline", async () => {
+    const env = createProjectThreadsTestEnv();
+    const graph = createObjectGraph(env);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.create", projectId: "proj-1" });
+    await dispatch({ kind: "composer.setMode", mode: "write" });
+    await dispatch({ kind: "composer.setRole", agentProfileId: "architect" });
+    await dispatch({
+      kind: "chat.send",
+      sessionId: "",
+      cli: "claude",
+      prompt: "Refactor",
+      idempotencyKey: "first",
+    });
+    await dispatch({
+      kind: "composer.confirmSend",
+      id: graph.getState().composerReview?.id ?? "",
+      handoff: "",
+      baseline: "head",
+      untracked: [],
+    });
+    env.completeWrite();
+    expect(graph.getState()).toMatchObject({
+      isStreaming: false,
+      activeSessionId: "sess-thread-1",
+      composerMode: "write",
+      composerRoleId: "architect",
+    });
+    await dispatch({ kind: "nav.setCli", cli: "codex" });
+    await dispatch({
+      kind: "chat.send",
+      sessionId: "sess-thread-1",
+      cli: "codex",
+      prompt: "Check tests",
+      idempotencyKey: "next",
+    });
+    const review = graph.getState().composerReview;
+    expect(review?.baseline).toBeNull();
+    expect(review?.handoff).toContain("/tmp/worktree-1");
+    expect(review?.handoff).toContain("Keep the main branch clean.");
+    expect(review?.handoff).toContain("feat.ts");
+    if (!review) throw new Error("Missing handoff");
+    await dispatch({
+      kind: "composer.confirmSend",
+      id: review.id,
+      handoff: review.handoff,
+      baseline: "head",
+      untracked: [],
+    });
+    expect(env.requests.filter((r) => r.op === ClefOp.SESSION_CREATE)).toHaveLength(1);
+    expect(env.requests.filter((r) => r.op === ClefOp.GIT_STATUS)).toHaveLength(1);
+    const sends = env.requests.filter((r) => r.op === ClefOp.SESSION_SEND);
+    expect(sends).toHaveLength(2);
+    expect(fromBinary(SendPromptRequestSchema, payloadOf(sends[1]))).toMatchObject({
+      sessionId: "sess-thread-1",
+      toolId: "codex",
+      agentProfileId: "architect",
+      workspaceMode: "write",
+      handoffConfirmed: true,
+      handoffContext: review.handoff,
+    });
+    graph.dispose();
+  });
+
+  it("restores the same project draft after relaunch without creating a thread", async () => {
+    const env = createProjectThreadsTestEnv();
+    const first = createObjectGraph(env);
+    await first.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await first.dispatcher.dispatch({
       kind: "project.create",
       name: "Alpha",
       dir: "/tmp/alpha",
       coordinatorCli: "claude",
     });
-    await graph.dispatcher.dispatch({
-      kind: "session.create",
-      projectId: "proj-1",
-      parentSessionId: "sess-main-1",
-      useWorktree: true,
-      title: "Thread #1",
+    await first.dispatcher.dispatch({ kind: "session.create", projectId: "proj-1" });
+    await first.dispatcher.dispatch({ kind: "composer.seedDraft", text: "review pending" });
+    await first.dispatcher.dispatch({
+      kind: "composer.setQuote",
+      blockId: "b-1",
+      role: "assistant",
+      text: "the proposal",
     });
-    await graph.dispatcher.dispatch({
-      kind: "session.merge",
-      sessionId: "sess-thread-1",
-      cleanupWorktree: true,
+    first.dispose();
+    const next = createObjectGraph(env);
+    await next.dispatcher.dispatch({ kind: "session.bootstrap" });
+    expect(next.getState()).toMatchObject({
+      activeSessionId: "",
+      activeProjectId: "proj-1",
+      composerDraft: "review pending",
+      composerQuote: { blockId: "b-1", role: "assistant", text: "the proposal" },
     });
-    expect(graph.getState().toastMessage).toContain("src/index.ts");
-    expect(graph.getState().sessions.find((s) => s.id === "sess-thread-1")?.archived).toBe(false);
-    graph.dispose();
+    expect(env.requests.filter((r) => r.op === ClefOp.SESSION_CREATE)).toHaveLength(0);
+    next.dispose();
   });
 });

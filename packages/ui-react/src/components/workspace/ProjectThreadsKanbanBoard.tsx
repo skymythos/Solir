@@ -26,14 +26,12 @@ function KanbanThreadCard({
   onSelect,
   onOpen,
   onReviewApproval,
-  onMerge,
 }: {
   readonly item: EnrichedThreadItem;
   readonly selected: boolean;
   readonly onSelect: (id: string) => void;
   readonly onOpen: (id: string) => void;
   readonly onReviewApproval: (approvalId: string) => void;
-  readonly onMerge: (id: string) => void;
 }) {
   const { t } = useI18n();
   const sess = item.session;
@@ -94,16 +92,6 @@ function KanbanThreadCard({
             <span>{t("projectTabs.reviewApproval")}</span>
           </Button>
         )}
-        {item.isWorktree && item.hasChanges && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => onMerge(sess.id)}
-            className="h-6.5 px-2 text-[11.5px]"
-          >
-            {t("sidebar.mergeThread")}
-          </Button>
-        )}
         <Button
           size="sm"
           variant="outline"
@@ -125,7 +113,6 @@ function KanbanColumnPanel({
   onSelect,
   onOpen,
   onReviewApproval,
-  onMerge,
 }: {
   readonly columnId: KanbanColumnId;
   readonly items: readonly EnrichedThreadItem[];
@@ -133,7 +120,6 @@ function KanbanColumnPanel({
   readonly onSelect: (id: string) => void;
   readonly onOpen: (id: string) => void;
   readonly onReviewApproval: (approvalId: string) => void;
-  readonly onMerge: (id: string) => void;
 }) {
   const { t } = useI18n();
   const meta = COLUMN_META[columnId];
@@ -174,7 +160,6 @@ function KanbanColumnPanel({
               onSelect={onSelect}
               onOpen={onOpen}
               onReviewApproval={onReviewApproval}
-              onMerge={onMerge}
             />
           ))
         )}
@@ -191,7 +176,6 @@ export function ProjectThreadsKanbanBoard({
   onSelect,
   onOpen,
   onReviewApproval,
-  onMerge,
 }: {
   readonly items: readonly EnrichedThreadItem[];
   readonly totalCount: number;
@@ -200,7 +184,6 @@ export function ProjectThreadsKanbanBoard({
   readonly onSelect: (id: string) => void;
   readonly onOpen: (id: string) => void;
   readonly onReviewApproval: (approvalId: string) => void;
-  readonly onMerge: (id: string) => void;
 }) {
   const { t } = useI18n();
 
@@ -235,7 +218,6 @@ export function ProjectThreadsKanbanBoard({
                   onSelect={onSelect}
                   onOpen={onOpen}
                   onReviewApproval={onReviewApproval}
-                  onMerge={onMerge}
                 />
               ))}
             </div>
@@ -262,7 +244,6 @@ export function ProjectThreadsKanbanBoard({
             onSelect={onSelect}
             onOpen={onOpen}
             onReviewApproval={onReviewApproval}
-            onMerge={onMerge}
           />
         ))}
       </div>

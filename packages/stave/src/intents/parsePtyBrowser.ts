@@ -10,7 +10,6 @@ import type { IntentByKind } from "./types";
 
 const DEFAULT_PTY_COLS = 80;
 const DEFAULT_PTY_ROWS = 24;
-const DEFAULT_BROWSER_URL = "https://example.com" as NonEmptyTrimmedString;
 
 function clampTerminalDim(raw: number | undefined, fallback: number): number {
   if (typeof raw !== "number" || !Number.isFinite(raw)) return fallback;
@@ -44,7 +43,7 @@ function parsePartitionMode(raw?: BrowserPartitionMode): BrowserPartitionMode {
   return "user";
 }
 
-function normalizeBrowserUrl(raw: string): NonEmptyTrimmedString | null {
+export function normalizeBrowserUrl(raw: string): NonEmptyTrimmedString | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(trimmed)) {
@@ -98,7 +97,8 @@ export function parsePtyWriteStdin(intent: IntentByKind<"pty.writeStdin">): Pars
 }
 
 export function parseBrowserOpenTab(intent: IntentByKind<"browser.openTab">): ParsedIntentResult {
-  const normalizedUrl = normalizeBrowserUrl(intent.url ?? "") ?? DEFAULT_BROWSER_URL;
+  const normalizedUrl = normalizeBrowserUrl(intent.url);
+  if (!normalizedUrl) return { ok: false };
   return {
     ok: true,
     intent: {

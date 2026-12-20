@@ -6,7 +6,7 @@ import {
   decodeProtoFrame,
   encodeProtoFrame,
   FRAME_KIND,
-  PurgeArchivedSessionsResponseSchema,
+  WorkspaceRemovalSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   toArrayBuffer,
@@ -41,8 +41,8 @@ function createStorageBackedGraph(backingStorage: Map<string, string>) {
               reqId: req.reqId,
               ok: true,
               payload: toBinary(
-                PurgeArchivedSessionsResponseSchema,
-                create(PurgeArchivedSessionsResponseSchema, {
+                WorkspaceRemovalSchema,
+                create(WorkspaceRemovalSchema, {
                   deletedSessionIds: ["sess-archived"],
                 })
               ),

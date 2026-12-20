@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -73,9 +72,12 @@ func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.Rp
 	if g.pty == nil {
 		return nil, fmt.Errorf("pty manager unavailable")
 	}
-	cwd := strings.TrimSpace(in.GetCwd())
-	if cwd == "" && strings.TrimSpace(in.GetProjectId()) != "" {
-		cwd = g.ProjectDir(strings.TrimSpace(in.GetProjectId()))
+	if in.GetProfile() == clefpb.PtyProfile_PTY_PROFILE_HOST_SHELL {
+		return nil, fmt.Errorf("unrestricted host shell is unavailable")
+	}
+	cwd, err := g.ptyThreadDir(in.GetProjectId(), in.GetCwd())
+	if err != nil {
+		return nil, err
 	}
 	info, err := g.pty.Spawn(ctx, sandbox.PtySpawnInput{
 		SessionID: in.GetSessionId(),
@@ -227,4 +229,20 @@ func peerTransportOf(conn *peerConn) string {
 		return ""
 	}
 	return conn.peer.Transport
+}
+
+func (g *Gateway) ptyThreadDir(pid, cwd string) (string, error) {
+	if pid == "" || cwd == "" {
+		return "", fmt.Errorf("select a writable workspace for the terminal")
+	}
+	g.stateMu.RLock()
+	sid := ""
+	for id, sess := range g.sessionsMeta {
+		if sess.GetProjectId() == pid && sess.GetWorktreePath() == cwd && !sess.GetArchived() {
+			sid = id
+			break
+		}
+	}
+	g.stateMu.RUnlock()
+	return g.resolveWritableSessionDir(pid, sid)
 }

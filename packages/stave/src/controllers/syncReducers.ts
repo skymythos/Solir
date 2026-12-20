@@ -1,3 +1,5 @@
+import { visibleSideChatId, matchesWorkspace } from "../state/sessionView";
+import { applyWorkspaceRemoval, projectUpdated, sessionUpdated } from "./sessionPurgeState";
 import {
   ApprovalRecordSchema,
   ConnectorSnapshotSchema,
@@ -11,27 +13,21 @@ import {
   ProjectSchema,
   SandboxSettingsSchema,
   SessionSchema,
+  WorkspaceRemovalSchema,
   StreamBlockSchema,
   SyncDeltaOp,
   ToolLogDeltaSchema,
-  WorkspaceTabsStateSchema,
   type SyncDelta,
 } from "@solir/protocol";
 import {
   assertInv08StateSafety,
   evictPassiveSessionBlocks,
-  parseWorkspaceLayoutMode,
   touchLruOrder,
   upsertSessionBlockDescriptor,
   type AuthoritativeApprovalRecord,
   type StaveState,
 } from "../state/store";
-import {
-  mapAgentProfile,
-  mapAutomation,
-  mapDiffFile,
-  mapWorkspaceTab,
-} from "../clef/catalogMappers";
+import { mapAgentProfile, mapAutomation, mapDiffFile } from "../clef/catalogMappers";
 import { mapConnectorSnapshot } from "../clef/connectorMappers";
 import {
   mapApprovalRecord,
@@ -53,7 +49,7 @@ import {
   applyUsageUpdated,
   updateSessionStreaming,
 } from "./syncTurnReducers";
-import { commitCompletedBlock, findOptimisticUserBlockMatch } from "./userBlockReconcile";
+import { commitCompletedBlock, reconcileUserBlock } from "./userBlockReconcile";
 
 export { updateSessionStreaming };
 
@@ -69,7 +65,8 @@ function nextUnreadForBlock(
   sessionId: string,
   isNewBlock: boolean
 ): Readonly<Record<string, number>> {
-  if (!isNewBlock || sessionId === state.activeSessionId) return state.unreadBySession;
+  if (!isNewBlock || sessionId === state.activeSessionId || sessionId === visibleSideChatId(state))
+    return state.unreadBySession;
   return {
     ...state.unreadBySession,
     [sessionId]: (state.unreadBySession[sessionId] ?? 0) + 1,
@@ -133,7 +130,7 @@ function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveS
     return {};
   }
   const existing = state.blockIdsBySession[block.sessionId] ?? [];
-  const optimisticId = findOptimisticUserBlockMatch(existing, state.blocksById, block);
+  const { optimisticId, block: completed } = reconcileUserBlock(state.blocksById, block);
   const isNew = !optimisticId && !existing.includes(block.id);
   const unreadBySession = nextUnreadForBlock(state, block.sessionId, isNew);
   let nextLruOrder = state.sessionBlockLruOrder;
@@ -145,7 +142,7 @@ function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveS
   const committed = commitCompletedBlock(
     state,
     existing,
-    { ...block, streaming: false },
+    { ...completed, streaming: false },
     optimisticId
   );
   const intermediate: StaveState = {
@@ -162,39 +159,26 @@ function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveS
 function applyApprovalUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const mapped = mapApprovalRecord(fromBinary(ApprovalRecordSchema, delta.payload));
   const record: AuthoritativeApprovalRecord = { ...mapped, submitting: false };
-  return { approvalsById: { ...state.approvalsById, [record.id]: record } };
+  const approvalsById = { ...state.approvalsById, [record.id]: record };
+  if (record.status !== "pending" && state.activeApprovalModalId === record.id)
+    return { approvalsById, activeApprovalModalId: null };
+  return { approvalsById };
 }
 
 function applyDiffUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const res = fromBinary(ProjectDiffResponseSchema, delta.payload);
-  if (res.projectId && state.activeProjectId && res.projectId !== state.activeProjectId) {
-    return {};
-  }
+  if (!matchesWorkspace(state, res.projectId, delta.sessionId)) return {};
   return { diffs: res.files.map(mapDiffFile) };
-}
-
-function applyWorkspaceTabsUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
-  const tabsState = fromBinary(WorkspaceTabsStateSchema, delta.payload);
-  const parsedMode = parseWorkspaceLayoutMode(tabsState.layoutMode);
-  const nextMode = parsedMode ?? state.workspaceLayoutMode;
-  return {
-    workspaceTabs: tabsState.tabs.map(mapWorkspaceTab),
-    activeWorkspaceTabId: tabsState.activeTabId,
-    workspaceLayoutMode: nextMode,
-    workbenchOpen: nextMode !== "chat",
-  };
 }
 
 function applySessionUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const sess = mapSession(fromBinary(SessionSchema, delta.payload));
-  const filtered = state.sessions.filter((s) => s.id !== sess.id);
-  return { sessions: [sess, ...filtered] };
+  return sessionUpdated(state, sess);
 }
 
 function applyProjectUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const proj = mapProject(fromBinary(ProjectSchema, delta.payload));
-  const filtered = state.projects.filter((p) => p.id !== proj.id);
-  return { projects: [proj, ...filtered] };
+  return projectUpdated(state, proj);
 }
 
 function applyToolLog(state: StaveState, delta: SyncDelta): Partial<StaveState> {
@@ -217,6 +201,8 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
   [SyncDeltaOp.APPROVAL_UPDATED]: applyApprovalUpdated,
   [SyncDeltaOp.DIFF_UPDATED]: applyDiffUpdated,
   [SyncDeltaOp.SESSION_UPDATED]: applySessionUpdated,
+  [SyncDeltaOp.WORKSPACE_ITEMS_REMOVED]: (state, delta) =>
+    applyWorkspaceRemoval(state, fromBinary(WorkspaceRemovalSchema, delta.payload)),
   [SyncDeltaOp.PROJECT_UPDATED]: applyProjectUpdated,
   [SyncDeltaOp.SANDBOX_UPDATED]: (_s, d) => ({
     sandbox: mapSandboxSettings(fromBinary(SandboxSettingsSchema, d.payload)),
@@ -236,7 +222,6 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
     if (Number(pref.prefSeq) < s.localePrefSeq) return {};
     return { localePrefSeq: Number(pref.prefSeq) };
   },
-  [SyncDeltaOp.WORKSPACE_TABS_UPDATED]: applyWorkspaceTabsUpdated,
   [SyncDeltaOp.PROFILES_UPDATED]: (_s, d) => ({
     employees: fromBinary(ListProfilesResponseSchema, d.payload).profiles.map(mapAgentProfile),
   }),

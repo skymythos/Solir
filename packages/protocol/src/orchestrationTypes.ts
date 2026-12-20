@@ -18,7 +18,11 @@ export type DagTaskStatusName =
   | "completed"
   | "failed";
 
-export type TrustEntryKindName = "workspace_setup" | "lifecycle_hook" | "plugin_manifest";
+export type TrustEntryKindName =
+  | "workspace_setup"
+  | "lifecycle_hook"
+  | "plugin_manifest"
+  | "approval";
 
 export type TrustEntryStatusName = "untrusted" | "trusted" | "modified" | "revoked";
 
@@ -93,25 +97,6 @@ export interface DagTaskItem {
   readonly useWorktree: boolean;
   readonly exitProof?: DurableExitProofSummary;
   readonly updatedAt: string;
-}
-
-export interface DagDispatchInput {
-  readonly projectId: string;
-  readonly taskId?: string;
-  readonly title: string;
-  readonly prompt: string;
-  readonly toolId?: string;
-  readonly dependsOn?: readonly string[];
-  readonly gateId?: string;
-  readonly allowStaleBase?: boolean;
-  readonly useWorktree?: boolean;
-}
-
-export interface DagGateCreateInput {
-  readonly projectId: string;
-  readonly gateId?: string;
-  readonly title: string;
-  readonly prompt?: string;
 }
 
 export interface DecisionGateItem {

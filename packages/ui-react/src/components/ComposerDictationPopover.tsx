@@ -1,38 +1,13 @@
+import type { NativeDesktopModules } from "@solir/native-spec";
 import { useRef, useState } from "react";
 import { Mic, Sparkles, Square } from "lucide-react";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
 import { DictationDictionarySection } from "./ComposerDictationDictionary";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Separator, Textarea } from "./ui/primitives";
-
-interface LiveDictationEventPayload {
-  readonly type: "ready" | "partial" | "final" | "stopped" | "error";
-  readonly text?: string;
-  readonly error?: string;
-}
-
-interface DesktopDictationBridge {
-  readonly startLiveDictation?: (
-    locale?: string
-  ) => Promise<{ readonly ok: boolean; readonly error?: string }>;
-  readonly stopLiveDictation?: () => Promise<void>;
-  readonly onDictationEvent?: (cb: (ev: LiveDictationEventPayload) => void) => () => void;
-}
-
-interface GlobalDictationHost {
-  readonly solirDesktopBridge?: { readonly desktopDelight?: DesktopDictationBridge };
-}
-
-function resolveDictationBridge(): DesktopDictationBridge | null {
-  const host = globalThis as GlobalDictationHost;
-  if (host.solirDesktopBridge?.desktopDelight?.startLiveDictation) {
-    return host.solirDesktopBridge.desktopDelight;
-  }
-  return null;
-}
 
 function triggerButtonClass(active: boolean): string {
   if (active) {
@@ -85,7 +60,7 @@ function LiveCaptureBar({
 }
 
 function useLiveCapture(
-  bridge: DesktopDictationBridge | null,
+  bridge: NativeDesktopModules,
   locale: string,
   fallbackError: string,
   onText: (text: string) => void
@@ -98,7 +73,7 @@ function useLiveCapture(
     unsubRef.current?.();
     unsubRef.current = null;
     setListening(false);
-    void bridge?.stopLiveDictation?.();
+    void bridge.stopLiveDictation?.();
   };
 
   const toggleCapture = async () => {
@@ -106,7 +81,7 @@ function useLiveCapture(
       stopCapture();
       return;
     }
-    if (!bridge?.startLiveDictation) return;
+    if (!bridge.startLiveDictation) return;
     setLiveError(null);
     unsubRef.current?.();
     unsubRef.current =
@@ -138,7 +113,7 @@ export function ComposerDictationPopover() {
   const dictationActive = useSlice((s) => s.dictationActive);
   const resolvedLocale = useSlice((s) => s.resolvedLocale);
   const [transcript, setTranscript] = useState("");
-  const bridge = resolveDictationBridge();
+  const bridge = useStaveGraph().desktop;
   const capture = useLiveCapture(
     bridge,
     resolvedLocale,
@@ -185,7 +160,7 @@ export function ComposerDictationPopover() {
             {t("dictation.offlineBadge")}
           </span>
         </div>
-        {bridge !== null && (
+        {bridge.startLiveDictation && (
           <LiveCaptureBar
             listening={capture.listening}
             liveError={capture.liveError}

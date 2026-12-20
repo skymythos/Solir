@@ -1,142 +1,193 @@
-import { Crosshair, Send, Trash2, X } from "lucide-react";
+import { useState } from "react";
+import { ArrowUp, Check, MessageSquarePlus, Trash2, X } from "lucide-react";
 import type { BrowserAnnotationItem } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
 
-function AnnotationRow({ item, index }: { item: BrowserAnnotationItem; index: number }) {
-  const dispatch = useDispatch();
+const icon =
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40";
+
+function Note({ item, index }: { item: BrowserAnnotationItem; index: number }) {
   const { t } = useI18n();
-
+  const dispatch = useDispatch();
+  const [text, setText] = useState(item.comment);
+  const { x, y, width, height } = item.rect;
+  const remove = () => void dispatch({ kind: "browser.removeAnnotation", id: item.id });
+  const save = (comment: string) =>
+    void dispatch({ kind: "browser.updateAnnotationComment", id: item.id, comment });
+  const cancel = () => {
+    if (item.comment) return save(item.comment);
+    remove();
+  };
+  const commit = () => text.trim() && save(text.trim());
+  const label = t("browser.annotationCommentPlaceholder");
+  const { editor, position } = notePosition(item);
   return (
     <div
-      data-testid={`solir-browser-annotation-${index + 1}`}
-      className="flex items-start gap-2 rounded-xl border border-border bg-background/85 p-2"
+      className="absolute inset-0 isolate"
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) cancel();
+      }}
     >
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground font-mono text-[10px] font-bold text-background">
-        {index + 1}
-      </span>
-
-      {item.thumbnailDataUrl && (
-        <img
-          src={item.thumbnailDataUrl}
-          alt={item.selector}
-          className="h-9 w-12 shrink-0 rounded-md border border-border object-cover"
-        />
-      )}
-
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate font-mono text-[11px] font-medium text-foreground">
-            {item.selector}
-          </span>
-          {item.textExcerpt && (
-            <span className="truncate text-[10.5px] text-muted-foreground">{item.textExcerpt}</span>
-          )}
-        </div>
-        <input
-          type="text"
-          value={item.comment}
-          placeholder={t("browser.annotationCommentPlaceholder")}
-          onChange={(e) =>
-            void dispatch({
-              kind: "browser.updateAnnotationComment",
-              id: item.id,
-              comment: e.target.value,
-            })
-          }
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-              e.preventDefault();
-              void dispatch({ kind: "browser.submitAnnotationsBatch" });
-            }
+      <div
+        className="pointer-events-none absolute border-2 border-[#0285ff] bg-[#0285ff]/5"
+        style={{ left: x, top: y, width, height }}
+      />
+      <dialog
+        ref={editor}
+        open
+        aria-label={label}
+        data-testid={`solir-browser-annotation-${index}`}
+        className="absolute m-0 w-[min(312px,calc(100%_-_20px))] rounded-[18px] border border-border/70 bg-popover p-2 text-popover-foreground shadow-[0_6px_24px_#0002,0_1px_4px_#0001]"
+        style={position}
+      >
+        <textarea
+          ref={focusNote}
+          aria-label={label}
+          placeholder={label}
+          value={text}
+          rows={2}
+          maxLength={4000}
+          className="block h-[54px] w-full resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 text-foreground outline-none placeholder:text-muted-foreground"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            event.stopPropagation();
+            if (event.key === "Escape") cancel();
+            if (event.key !== "Enter" || event.shiftKey) return;
+            event.preventDefault();
+            commit();
           }}
-          className="h-7 w-full rounded-lg border border-input bg-card px-2 text-[11.5px] text-foreground outline-none focus:border-ring"
         />
-      </div>
+        <div className="flex items-center gap-1">
+          <span className="mx-1 grid size-5 place-items-center rounded-full rounded-bl-sm bg-[#087cf0] text-[11px] font-semibold text-white">
+            {index}
+          </span>
+          <span
+            className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground"
+            title={item.selector}
+          >
+            {noteTarget(item)}
+          </span>
+          {item.comment && (
+            <button
+              type="button"
+              className={icon}
+              aria-label={t("browser.annotationRemoveAria")}
+              onClick={remove}
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={icon}
+            aria-label={t("browser.annotationCancel")}
+            onClick={cancel}
+          >
+            <X size={15} />
+          </button>
+          <button
+            type="button"
+            className="grid size-7 place-items-center rounded-full bg-foreground text-background transition-opacity disabled:opacity-30"
+            aria-label={t("browser.annotationSave")}
+            disabled={!text.trim()}
+            onClick={commit}
+          >
+            <Check size={16} />
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}
 
+function focusNote(node: HTMLTextAreaElement | null) {
+  node?.focus({ preventScroll: true });
+}
+
+function noteTarget(item: BrowserAnnotationItem) {
+  if (item.area) return item.rect.width + " × " + item.rect.height;
+  return item.textExcerpt || item.tagName;
+}
+
+export function BrowserAnnotationEditor() {
+  const active = useSlice((s) => s.browserAnnotationMode && s.activeBrowserTabId);
+  const items = useSlice((s) => s.browserAnnotations);
+  const idx = items.findIndex((item) => item.tabId === active && item.editing);
+  const item = items[idx];
+  if (!item) return null;
+  return <Note key={item.id} item={item} index={idx + 1} />;
+}
+
+export function BrowserAnnotationTray() {
+  const { t } = useI18n();
+  const dispatch = useDispatch();
+  const items = useSlice((s) => s.browserAnnotations);
+  const active = useSlice((s) => s.browserAnnotationMode);
+  const editing = items.some((i) => i.editing);
+  if (!active) return null;
+  const send = t("browser.annotationSendBatch", { count: String(items.length) });
+  return (
+    <div
+      data-testid="solir-browser-annotation-tray"
+      role="toolbar"
+      aria-label={t("browser.annotationTrayTitle")}
+      className="flex min-w-0 flex-1 items-center gap-1"
+    >
+      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#087cf0]/10 px-2.5 py-1 text-xs font-medium text-[#087cf0]">
+        <MessageSquarePlus size={14} />
+        {t("browser.annotationTrayTitle")}
+        {items.length > 0 && " · " + items.length}
+      </span>
+      <span
+        className="mx-1 flex-1 truncate text-[11px] text-muted-foreground"
+        title={t("browser.annotationPickerActiveHint")}
+      >
+        {t("browser.annotationPickerActiveHint")}
+      </span>
+      {items.length > 0 && (
+        <button
+          type="button"
+          disabled={editing}
+          title={send}
+          aria-label={send}
+          onClick={() => void dispatch({ kind: "browser.submitAnnotationsBatch" })}
+          className="grid size-7 shrink-0 place-items-center rounded-full bg-foreground text-background disabled:opacity-30"
+        >
+          <ArrowUp size={16} />
+        </button>
+      )}
       <button
         type="button"
-        aria-label={t("browser.annotationRemoveAria")}
-        onClick={() => void dispatch({ kind: "browser.removeAnnotation", id: item.id })}
-        className="mt-0.5 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+        className={icon}
+        aria-label={t("browser.annotationExit")}
+        title={t("browser.annotationExit")}
+        onClick={() => void dispatch({ kind: "browser.setAnnotationMode", enabled: false })}
       >
-        <X className="size-3.5" />
+        <X size={16} />
       </button>
     </div>
   );
 }
 
-export function BrowserAnnotationTray() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const annotationMode = useSlice((s) => s.browserAnnotationMode);
-  const annotations = useSlice((s) => s.browserAnnotations);
-
-  if (!annotationMode && annotations.length === 0) return null;
-
-  return (
-    <div
-      data-testid="solir-browser-annotation-tray"
-      className="flex shrink-0 flex-col gap-2 border-t border-border bg-card px-3 py-2.5"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Crosshair className="size-3.5 shrink-0 text-foreground" />
-          <span className="text-xs font-semibold text-foreground">
-            {t("browser.annotationTrayTitle")}
-          </span>
-          <Badge variant="outline">{annotations.length}</Badge>
-          {annotationMode && (
-            <span className="truncate text-[11px] text-muted-foreground">
-              {t("browser.annotationPickerActiveHint")}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {annotations.length > 0 && (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => void dispatch({ kind: "browser.clearAnnotations" })}
-                className="h-7 gap-1 px-2 text-[11px] text-muted-foreground"
-              >
-                <Trash2 className="size-3" />
-                <span>{t("browser.annotationClearAll")}</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void dispatch({ kind: "browser.submitAnnotationsBatch" })}
-                className="h-7 gap-1.5 px-2.5 text-[11px]"
-              >
-                <Send className="size-3" />
-                <span>
-                  {t("browser.annotationSendBatch", { count: String(annotations.length) })}
-                </span>
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {annotations.length === 0 && (
-        <p className="rounded-lg border border-dashed border-border px-2.5 py-2 text-[11px] text-muted-foreground">
-          {t("browser.annotationEmptyHint")}
-        </p>
-      )}
-
-      {annotations.length > 0 && (
-        <div className="max-h-40 space-y-1.5 overflow-y-auto pr-0.5">
-          {annotations.map((item, index) => (
-            <AnnotationRow key={item.id} item={item} index={index} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
+function notePosition(item: BrowserAnnotationItem) {
+  const { x, y, width, height } = item.rect;
+  const editor = (node: HTMLDialogElement | null) => {
+    const parent = node?.parentElement;
+    if (!node || !parent) return;
+    const update = () => {
+      const bottom = y + height + 10;
+      const max = parent.clientHeight - node.offsetHeight - 8;
+      let next = bottom;
+      if (bottom > max && y > node.offsetHeight + 18) next = y - node.offsetHeight - 10;
+      node.style.top = Math.max(8, Math.min(next, max)) + "px";
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  };
+  return { editor, position: { left: `clamp(10px,${x + width / 2 - 156}px,100% - 322px)` } };
 }

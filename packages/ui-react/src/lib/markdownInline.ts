@@ -25,6 +25,9 @@ function decodePathSafely(raw: string): string {
 function splitPathAndLineRef(raw: string): { path: string; lineRef?: string } {
   const hashIdx = raw.indexOf("#");
   if (hashIdx < 0) {
+    const location = /:L?([1-9]\d*)(?::\d+)?$/i.exec(raw);
+    if (location)
+      return { path: decodePathSafely(raw.slice(0, location.index)), lineRef: "L" + location[1] };
     return { path: decodePathSafely(raw) };
   }
   const path = decodePathSafely(raw.slice(0, hashIdx));
@@ -56,9 +59,12 @@ function containsParentTraversal(path: string): boolean {
 
 function parseRelativeTarget(trimmed: string): MarkdownLinkTarget | null {
   if (trimmed.startsWith("//") || trimmed.startsWith("#")) return null;
-  if (hasSchemePrefix(trimmed)) return null;
   const { path, lineRef } = splitPathAndLineRef(trimmed);
-  if (!path || containsParentTraversal(path)) return null;
+  if (!path || hasSchemePrefix(path) || containsParentTraversal(path)) return null;
+  if (path.startsWith("/")) {
+    if (lineRef) return { kind: "file", path, lineRef };
+    return { kind: "file", path };
+  }
   if (lineRef) return { kind: "relative", path, lineRef };
   return { kind: "relative", path };
 }
@@ -169,6 +175,7 @@ function tryParseLinkAt(
 
 function matchDoubleMarker(text: string, idx: number): "**" | "__" | "~~" | "" {
   const pair = text.slice(idx, idx + 2);
+  if (pair === "__" && /[\w/]/.test(text[idx - 1] ?? "")) return "";
   if (pair === "**" || pair === "__" || pair === "~~") return pair;
   return "";
 }
@@ -215,7 +222,7 @@ function findSingleDelimiterClose(text: string, start: number, marker: "*" | "_"
 
 function isEmphasisOpenValid(text: string, idx: number, marker: "*" | "_"): boolean {
   if (text[idx + 1] === marker || text[idx - 1] === marker) return false;
-  if (marker === "_" && /[a-zA-Z0-9_]/.test(text[idx - 1] ?? "")) return false;
+  if (marker === "_" && /[\w/]/.test(text[idx - 1] ?? "")) return false;
   return !/\s/.test(text[idx + 1] ?? "");
 }
 

@@ -2,7 +2,6 @@ package projects
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -45,22 +44,12 @@ type workspaceScope string
 const (
 	scopeInputs    workspaceScope = "inputs"
 	scopeArtifacts workspaceScope = "artifacts"
-	scopeWorktree  workspaceScope = "worktree"
 	scopeProject   workspaceScope = "project"
 )
 
 func parseWorkspaceScope(raw string) (workspaceScope, error) {
 	switch workspaceScope(raw) {
-	case scopeInputs, scopeArtifacts, scopeWorktree, scopeProject:
-		return workspaceScope(raw), nil
-	default:
-		return "", fmt.Errorf("invalid workspace scope %q", raw)
-	}
-}
-
-func parseSessionScope(raw string) (workspaceScope, error) {
-	switch workspaceScope(raw) {
-	case scopeInputs, scopeArtifacts:
+	case scopeInputs, scopeArtifacts, scopeProject:
 		return workspaceScope(raw), nil
 	default:
 		return "", fmt.Errorf("invalid workspace scope %q", raw)
@@ -74,74 +63,22 @@ func formatRevision(info os.FileInfo) string {
 	return fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
 }
 
-func (m *Manager) resolveScopeRoot(projectID string, scope workspaceScope, trimmedThreadID string) (string, error) {
+func (m *Manager) resolveScopeRoot(projectID string, scope workspaceScope, sessionID string) (string, error) {
 	switch scope {
 	case scopeInputs, scopeArtifacts:
 		return m.workspaceScopeDir(projectID, string(scope)), nil
-	case scopeWorktree:
-		if wtPath := m.findThreadWorktreePath(projectID, trimmedThreadID); wtPath != "" {
-			return wtPath, nil
+	case scopeProject:
+		if m.resolveDir == nil {
+			return "", errors.New("project directory is not configured")
 		}
-		return m.resolveProjectRootDir(projectID)
+		return m.resolveDir(projectID, sessionID)
 	default:
-		return m.resolveProjectRootDir(projectID)
+		return "", errors.New("invalid workspace scope")
 	}
 }
 
-func (m *Manager) findThreadWorktreePath(projectID, trimmedThreadID string) string {
-	if trimmedThreadID == "" {
-		return ""
-	}
-	rt := m.getOrCreateProject(projectID, "", "")
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	for _, th := range rt.threads {
-		if th.ID == trimmedThreadID {
-			return th.WorktreePath
-		}
-	}
-	return ""
-}
-
-func (m *Manager) resolveProjectRootDir(projectID string) (string, error) {
-	rt := m.getOrCreateProject(projectID, "", "")
-	rt.mu.Lock()
-	dir := rt.dir
-	rt.mu.Unlock()
-	if dir == "" {
-		dir = m.lookupProvidedProjectDir(rt, projectID)
-	}
-	if dir == "" && strings.HasPrefix(projectID, "quick") {
-		dir = m.userHome
-	}
-	if dir == "" {
-		return "", errors.New("project directory is not configured")
-	}
-	return dir, nil
-}
-
-func (m *Manager) lookupProvidedProjectDir(rt *projectRuntime, projectID string) string {
-	m.mu.Lock()
-	provider := m.projectDirProvider
-	m.mu.Unlock()
-	if provider == nil {
-		return ""
-	}
-	provided := strings.TrimSpace(provider(projectID))
-	if provided == "" {
-		return ""
-	}
-	dir := ExpandHome(provided, m.userHome)
-	rt.mu.Lock()
-	if rt.dir == "" {
-		rt.dir = dir
-	}
-	rt.mu.Unlock()
-	return dir
-}
-
-func (m *Manager) resolveWorkspacePath(projectID string, scope workspaceScope, trimmedThreadID, trimmedRelPath string, allowEmpty bool) (rootAbs, targetAbs, cleanRel string, err error) {
-	root, err := m.resolveScopeRoot(projectID, scope, trimmedThreadID)
+func (m *Manager) resolveWorkspacePath(projectID string, scope workspaceScope, sessionID, trimmedRelPath string, allowEmpty bool) (rootAbs, targetAbs, cleanRel string, err error) {
+	root, err := m.resolveScopeRoot(projectID, scope, sessionID)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -158,6 +95,9 @@ func (m *Manager) resolveWorkspacePath(projectID string, scope workspaceScope, t
 		return evalRoot, evalRoot, "", nil
 	}
 
+	if scope == scopeProject && !sourcePathAllowed(filepath.ToSlash(cleaned)) {
+		return "", "", "", errors.New("protected workspace path")
+	}
 	candidate := filepath.Join(evalRoot, cleaned)
 	if !pathWithinRoot(evalRoot, candidate) {
 		return "", "", "", fmt.Errorf("path escapes workspace root: %q", trimmedRelPath)
@@ -213,7 +153,7 @@ func verifySymlinkAncestors(evalRoot, candidate string) error {
 			if rErr != nil {
 				return rErr
 			}
-			if !pathWithinRoot(evalRoot, resolved) {
+			if resolved != cur || !pathWithinRoot(evalRoot, resolved) {
 				return fmt.Errorf("symlink escapes workspace root: %q", candidate)
 			}
 			return nil
@@ -227,12 +167,12 @@ func verifySymlinkAncestors(evalRoot, candidate string) error {
 }
 
 // ListWorkspaceFiles returns directories and files under the requested workspace scope.
-func (m *Manager) ListWorkspaceFiles(projectID, scope, threadID string) ([]SessionFileEntry, bool, string, error) {
+func (m *Manager) ListWorkspaceFiles(projectID, scope, sessionID string) ([]SessionFileEntry, bool, string, error) {
 	parsedScope, err := parseWorkspaceScope(scope)
 	if err != nil {
 		return nil, false, "", err
 	}
-	rootAbs, _, _, err := m.resolveWorkspacePath(projectID, parsedScope, strings.TrimSpace(threadID), "", true)
+	rootAbs, _, _, err := m.resolveWorkspacePath(projectID, parsedScope, strings.TrimSpace(sessionID), "", true)
 	if err != nil {
 		return nil, false, "", err
 	}
@@ -285,7 +225,7 @@ func (m *Manager) walkScopeEntries(rootAbs, scope string, includeDirs bool) ([]S
 
 func filterWalkEntry(d fs.DirEntry, skipSpecial, includeDirs bool) (bool, error) {
 	name := d.Name()
-	if d.Type()&os.ModeSymlink != 0 {
+	if d.Type()&os.ModeSymlink != 0 || (skipSpecial && !sourcePathAllowed(name)) {
 		if d.IsDir() {
 			return true, filepath.SkipDir
 		}
@@ -348,19 +288,19 @@ func sortWorkspaceEntries(entries []SessionFileEntry) {
 }
 
 // ReadWorkspaceFile reads up to maxBytes of a file in the requested scope.
-func (m *Manager) ReadWorkspaceFile(projectID, scope, threadID, relPath string, maxBytes int64) ([]byte, SessionFileEntry, error) {
+func (m *Manager) ReadWorkspaceFile(projectID, scope, sessionID, relPath string, maxBytes int64) ([]byte, SessionFileEntry, error) {
 	parsedScope, err := parseWorkspaceScope(scope)
 	if err != nil {
 		return nil, SessionFileEntry{}, err
 	}
-	return m.readWorkspaceFileValidated(projectID, parsedScope, strings.TrimSpace(threadID), strings.TrimSpace(relPath), maxBytes)
+	return m.readWorkspaceFileValidated(projectID, parsedScope, strings.TrimSpace(sessionID), strings.TrimSpace(relPath), maxBytes)
 }
 
-func (m *Manager) readWorkspaceFileValidated(projectID string, scope workspaceScope, trimmedThreadID, trimmedRelPath string, maxBytes int64) ([]byte, SessionFileEntry, error) {
+func (m *Manager) readWorkspaceFileValidated(projectID string, scope workspaceScope, sessionID, trimmedRelPath string, maxBytes int64) ([]byte, SessionFileEntry, error) {
 	if maxBytes <= 0 {
 		maxBytes = defaultMaxReadBytes
 	}
-	_, target, cleanRel, err := m.resolveWorkspacePath(projectID, scope, trimmedThreadID, trimmedRelPath, false)
+	_, target, cleanRel, err := m.resolveWorkspacePath(projectID, scope, sessionID, trimmedRelPath, false)
 	if err != nil {
 		return nil, SessionFileEntry{}, err
 	}
@@ -402,13 +342,13 @@ func (m *Manager) readWorkspaceFileValidated(projectID string, scope workspaceSc
 }
 
 // OpenWorkspaceFileForRaw opens a workspace file (or index.html inside a directory) for streaming HTTP responses.
-func (m *Manager) OpenWorkspaceFileForRaw(projectID, scope, threadID, relPath string) (*os.File, SessionFileEntry, error) {
+func (m *Manager) OpenWorkspaceFileForRaw(projectID, scope, sessionID, relPath string) (*os.File, SessionFileEntry, error) {
 	parsedScope, err := parseWorkspaceScope(scope)
 	if err != nil {
 		return nil, SessionFileEntry{}, err
 	}
 	trimmedRel := strings.TrimSpace(relPath)
-	rootAbs, target, cleanRel, err := m.resolveWorkspacePath(projectID, parsedScope, strings.TrimSpace(threadID), trimmedRel, trimmedRel == "")
+	rootAbs, target, cleanRel, err := m.resolveWorkspacePath(projectID, parsedScope, strings.TrimSpace(sessionID), trimmedRel, trimmedRel == "")
 	if err != nil {
 		return nil, SessionFileEntry{}, err
 	}
@@ -472,16 +412,16 @@ func openRegularWorkspaceFile(target, scope, cleanRel string, info os.FileInfo) 
 }
 
 // WriteWorkspaceFile atomically writes data to a jailed workspace path with optional optimistic revision checking.
-func (m *Manager) WriteWorkspaceFile(projectID, scope, threadID, relPath string, data []byte, expectedRevision string) (SessionFileEntry, error) {
+func (m *Manager) WriteWorkspaceFile(projectID, scope, sessionID, relPath string, data []byte, expectedRevision string) (SessionFileEntry, error) {
 	parsedScope, err := parseWorkspaceScope(scope)
 	if err != nil {
 		return SessionFileEntry{}, err
 	}
-	return m.writeWorkspaceFileValidated(projectID, parsedScope, strings.TrimSpace(threadID), strings.TrimSpace(relPath), data, expectedRevision)
+	return m.writeWorkspaceFileValidated(projectID, parsedScope, strings.TrimSpace(sessionID), strings.TrimSpace(relPath), data, expectedRevision)
 }
 
-func (m *Manager) writeWorkspaceFileValidated(projectID string, scope workspaceScope, trimmedThreadID, trimmedRelPath string, data []byte, expectedRevision string) (SessionFileEntry, error) {
-	_, target, cleanRel, err := m.resolveWorkspacePath(projectID, scope, trimmedThreadID, trimmedRelPath, false)
+func (m *Manager) writeWorkspaceFileValidated(projectID string, scope workspaceScope, sessionID, trimmedRelPath string, data []byte, expectedRevision string) (SessionFileEntry, error) {
+	_, target, cleanRel, err := m.resolveWorkspacePath(projectID, scope, sessionID, trimmedRelPath, false)
 	if err != nil {
 		return SessionFileEntry{}, err
 	}
@@ -494,13 +434,6 @@ func (m *Manager) writeWorkspaceFileValidated(projectID string, scope workspaceS
 
 	scopeStr := string(scope)
 	entry := buildWrittenFileEntry(scopeStr, cleanRel, target, data)
-	rt := m.getOrCreateProject(projectID, "", "")
-	m.publish(rt, StreamEvent{
-		Type:      "file_changed",
-		ProjectID: projectID,
-		Output:    scopeStr + "/" + cleanRel,
-		Timestamp: time.Now().UTC(),
-	})
 	return entry, nil
 }
 
@@ -508,6 +441,9 @@ func checkWorkspaceWriteTarget(target, expectedRevision string) error {
 	existingInfo, statErr := os.Lstat(target)
 	if statErr != nil {
 		if errors.Is(statErr, os.ErrNotExist) {
+			if expectedRevision != "" {
+				return ErrRevisionConflict
+			}
 			return nil
 		}
 		return statErr
@@ -561,12 +497,12 @@ func buildWrittenFileEntry(scope, cleanRel, target string, data []byte) SessionF
 }
 
 // CreateWorkspaceDir creates a directory (and parents) inside the requested scope.
-func (m *Manager) CreateWorkspaceDir(projectID, scope, threadID, relPath string) (SessionFileEntry, error) {
+func (m *Manager) CreateWorkspaceDir(projectID, scope, sessionID, relPath string) (SessionFileEntry, error) {
 	parsedScope, err := parseWorkspaceScope(scope)
 	if err != nil {
 		return SessionFileEntry{}, err
 	}
-	_, target, cleanRel, err := m.resolveWorkspacePath(projectID, parsedScope, strings.TrimSpace(threadID), strings.TrimSpace(relPath), false)
+	_, target, cleanRel, err := m.resolveWorkspacePath(projectID, parsedScope, strings.TrimSpace(sessionID), strings.TrimSpace(relPath), false)
 	if err != nil {
 		return SessionFileEntry{}, err
 	}
@@ -579,13 +515,6 @@ func (m *Manager) CreateWorkspaceDir(projectID, scope, threadID, relPath string)
 		updated = info.ModTime().UTC()
 	}
 	scopeStr := string(parsedScope)
-	rt := m.getOrCreateProject(projectID, "", "")
-	m.publish(rt, StreamEvent{
-		Type:      "file_changed",
-		ProjectID: projectID,
-		Output:    scopeStr + "/" + cleanRel,
-		Timestamp: time.Now().UTC(),
-	})
 	return SessionFileEntry{
 		Scope:     scopeStr,
 		Path:      cleanRel,
@@ -596,12 +525,12 @@ func (m *Manager) CreateWorkspaceDir(projectID, scope, threadID, relPath string)
 }
 
 // RenameWorkspacePath renames/moves a file or directory within the same workspace scope.
-func (m *Manager) RenameWorkspacePath(projectID, scope, threadID, srcRel, dstRel string) (SessionFileEntry, error) {
+func (m *Manager) RenameWorkspacePath(projectID, scope, sessionID, srcRel, dstRel string) (SessionFileEntry, error) {
 	parsedScope, err := parseWorkspaceScope(scope)
 	if err != nil {
 		return SessionFileEntry{}, err
 	}
-	tid := strings.TrimSpace(threadID)
+	tid := strings.TrimSpace(sessionID)
 	_, srcAbs, _, err := m.resolveWorkspacePath(projectID, parsedScope, tid, strings.TrimSpace(srcRel), false)
 	if err != nil {
 		return SessionFileEntry{}, err
@@ -627,13 +556,6 @@ func (m *Manager) RenameWorkspacePath(projectID, scope, threadID, srcRel, dstRel
 		return SessionFileEntry{}, err
 	}
 	scopeStr := string(parsedScope)
-	rt := m.getOrCreateProject(projectID, "", "")
-	m.publish(rt, StreamEvent{
-		Type:      "file_changed",
-		ProjectID: projectID,
-		Output:    scopeStr + "/" + cleanDst,
-		Timestamp: time.Now().UTC(),
-	})
 	if info.IsDir() {
 		return SessionFileEntry{
 			Scope:     scopeStr,
@@ -658,59 +580,23 @@ func (m *Manager) RenameWorkspacePath(projectID, scope, threadID, srcRel, dstRel
 }
 
 // DeleteWorkspacePath deletes a file or empty directory inside a workspace scope.
-func (m *Manager) DeleteWorkspacePath(projectID, scope, threadID, relPath string) error {
+func (m *Manager) DeleteWorkspacePath(projectID, scope, sessionID, relPath string) error {
 	parsedScope, err := parseWorkspaceScope(scope)
 	if err != nil {
 		return err
 	}
-	return m.deleteWorkspacePathValidated(projectID, parsedScope, strings.TrimSpace(threadID), strings.TrimSpace(relPath))
+	return m.deleteWorkspacePathValidated(projectID, parsedScope, strings.TrimSpace(sessionID), strings.TrimSpace(relPath))
 }
 
-func (m *Manager) deleteWorkspacePathValidated(projectID string, scope workspaceScope, trimmedThreadID, trimmedRelPath string) error {
-	_, target, cleanRel, err := m.resolveWorkspacePath(projectID, scope, trimmedThreadID, trimmedRelPath, false)
+func (m *Manager) deleteWorkspacePathValidated(projectID string, scope workspaceScope, sessionID, trimmedRelPath string) error {
+	_, target, _, err := m.resolveWorkspacePath(projectID, scope, sessionID, trimmedRelPath, false)
 	if err != nil {
 		return err
 	}
 	if err := os.Remove(target); err != nil {
 		return err
 	}
-	rt := m.getOrCreateProject(projectID, "", "")
-	m.publish(rt, StreamEvent{
-		Type:      "file_changed",
-		ProjectID: projectID,
-		Output:    string(scope) + "/" + cleanRel,
-		Timestamp: time.Now().UTC(),
-	})
 	return nil
-}
-
-// ProjectDiff returns live Git diff summary, branch, HEAD, and file patches for project or worktree.
-func (m *Manager) ProjectDiff(ctx context.Context, projectID, threadID string) (ProjectDiffResult, error) {
-	tid := strings.TrimSpace(threadID)
-	scope := scopeProject
-	if tid != "" {
-		scope = scopeWorktree
-	}
-	dir, err := m.resolveScopeRoot(projectID, scope, tid)
-	if err != nil {
-		return ProjectDiffResult{}, err
-	}
-	summary, files := CollectDiff(ctx, dir)
-	branch := ""
-	head := ""
-	if isGitRepo(ctx, dir) {
-		branch = currentGitBranch(ctx, dir)
-		if out, hErr := runGit(ctx, dir, "rev-parse", "--short", "HEAD"); hErr == nil {
-			head = strings.TrimSpace(out)
-		}
-	}
-	return ProjectDiffResult{
-		Branch:  branch,
-		Head:    head,
-		Summary: summary,
-		WorkDir: dir,
-		Files:   files,
-	}, nil
 }
 
 func detectFileMetaFromPath(relPath, absPath string, size int64) (string, bool) {

@@ -600,12 +600,8 @@ func parseCodexMCPHeader(header string) (string, string) {
 		return "", ""
 	}
 	rest := strings.TrimPrefix(trimmed, "mcp_servers.")
-	parts := strings.SplitN(rest, ".", 2)
-	name := strings.Trim(strings.TrimSpace(parts[0]), `"'`)
-	if len(parts) == 1 {
-		return name, ""
-	}
-	return name, strings.TrimSpace(parts[1])
+	name, sub, _ := strings.Cut(rest, ".")
+	return strings.Trim(strings.TrimSpace(name), `"'`), strings.TrimSpace(sub)
 }
 
 func applyCodexMCPLine(srv ImportMCPWire, sub, line string) ImportMCPWire {

@@ -196,56 +196,40 @@ func scrubStringWithList(input string, secrets []string) (string, bool) {
 	return out, changed
 }
 
-// IdempotencyStore caches completed RPC response payloads by idempotency key (INV-05).
-type IdempotencyStore struct {
-	mu    sync.RWMutex
-	cache map[string][]byte
-	order []string
-	cap   int
+type responseCache struct {
+	mu      sync.Mutex
+	entries map[string][]byte
+	order   []string
 }
 
-// NewIdempotencyStore creates a bounded FIFO idempotency response cache.
-func NewIdempotencyStore(maxEntries int) *IdempotencyStore {
-	if maxEntries <= 0 {
-		maxEntries = 512
-	}
-	return &IdempotencyStore{
-		cache: make(map[string][]byte, maxEntries),
-		cap:   maxEntries,
-	}
-}
-
-// Get returns a cached serialized response payload if key was already processed.
-func (s *IdempotencyStore) Get(key string) ([]byte, bool) {
-	if strings.TrimSpace(key) == "" {
+func (c *responseCache) get(key string) ([]byte, bool) {
+	if key == "" {
 		return nil, false
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	val, ok := s.cache[key]
-	return val, ok
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	response, ok := c.entries[key]
+	return response, ok
 }
 
-// Put stores a serialized response payload under key.
-func (s *IdempotencyStore) Put(key string, payload []byte) {
-	if strings.TrimSpace(key) == "" {
+func (c *responseCache) put(key string, payload []byte) {
+	if key == "" {
 		return
 	}
-	cp := make([]byte, len(payload))
-	copy(cp, payload)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, exists := s.cache[key]; exists {
-		s.cache[key] = cp
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string][]byte)
+	}
+	if _, cached := c.entries[key]; cached {
 		return
 	}
-	if len(s.order) >= s.cap {
-		evict := s.order[0]
-		s.order = s.order[1:]
-		delete(s.cache, evict)
+	if len(c.order) >= 512 {
+		delete(c.entries, c.order[0])
+		c.order = c.order[1:]
 	}
-	s.order = append(s.order, key)
-	s.cache[key] = cp
+	c.order = append(c.order, key)
+	c.entries[key] = payload
 }
 
 // RuntimeSecretStore holds host-Keychain secrets strictly in RAM (never written to disk by solird).

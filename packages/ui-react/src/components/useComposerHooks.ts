@@ -1,8 +1,8 @@
-import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useState, type ClipboardEvent, type DragEvent } from "react";
 import type { IntentDispatcher } from "@solir/stave";
-import { useSlice } from "../primitives/StaveContext";
-import { extractClipboardFiles } from "./composerPaste";
-import { hasFileTransfer, uploadComposerFiles } from "./composerDraftHelpers";
+import { useSlice, useDispatch } from "../primitives/StaveContext";
+import { extractClipboardFiles, uploadComposerFiles } from "./composerPaste";
+import { hasFileTransfer } from "./composerDraftHelpers";
 
 const EMPTY_BLOCK_IDS: readonly string[] = Object.freeze([]);
 
@@ -20,17 +20,16 @@ export function useComposerSlices() {
     mcps: useSlice((s) => s.mcpServers),
     files: useSlice((s) => s.files),
     isStreaming: useSlice((s) => s.isStreaming),
-    followUpQueueMode: useSlice((s) => s.followUpQueueMode),
+    sending: useSlice((s) => s.composerSending || Boolean(s.composerReview)),
     composerQuote: useSlice((s) => s.composerQuote),
-    composerDraftSeed: useSlice((s) => s.composerDraftSeed),
-    composerDraftNonce: useSlice((s) => s.composerDraftNonce),
+    viewKey: useSlice((s) => s.sessionViewKey),
     blockIds: useSlice((s) => s.blockIdsBySession[s.activeSessionId] ?? EMPTY_BLOCK_IDS),
   };
 }
 
 export type ComposerSlices = ReturnType<typeof useComposerSlices>;
 
-export function useComposerTransfer(dispatch: IntentDispatcher["dispatch"]) {
+export function useComposerTransfer(dispatch: IntentDispatcher["dispatch"], viewKey: string) {
   const [isDragging, setIsDragging] = useState(false);
 
   return {
@@ -39,7 +38,7 @@ export function useComposerTransfer(dispatch: IntentDispatcher["dispatch"]) {
       const files = extractClipboardFiles(event.clipboardData);
       if (files.length === 0) return;
       event.preventDefault();
-      uploadComposerFiles(files, dispatch);
+      void uploadComposerFiles(files, dispatch, viewKey);
     },
     onDragOver: (event: DragEvent<HTMLDivElement>) => {
       if (!hasFileTransfer(event.dataTransfer)) return;
@@ -55,37 +54,20 @@ export function useComposerTransfer(dispatch: IntentDispatcher["dispatch"]) {
       const files = extractClipboardFiles(event.dataTransfer);
       if (files.length === 0) return;
       event.preventDefault();
-      uploadComposerFiles(files, dispatch);
+      void uploadComposerFiles(files, dispatch, viewKey);
     },
   };
 }
 
-export function useSessionDraftStore(
-  activeSessionId: string,
-  composerDraftSeed: string,
-  composerDraftNonce: number
-) {
-  const [draftsBySession, setDraftsBySession] = useState<Readonly<Record<string, string>>>(() => {
-    if (!composerDraftSeed) return {};
-    return { [activeSessionId]: composerDraftSeed };
-  });
-  const [appliedNonce, setAppliedNonce] = useState(composerDraftNonce);
+export function useSessionDraftStore(viewKey: string) {
+  const dispatch = useDispatch();
+  const draft = useSlice((s) => s.composerDraft);
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [savedDraft, setSavedDraft] = useState("");
-
-  if (composerDraftNonce !== appliedNonce) {
-    setAppliedNonce(composerDraftNonce);
-    setDraftsBySession((prev) => ({ ...prev, [activeSessionId]: composerDraftSeed }));
-    setHistoryIndex(null);
-    setDismissedDraft(null);
-  }
-
   return {
-    draft: draftsBySession[activeSessionId] ?? "",
-    setDraft: (next: string) => {
-      setDraftsBySession((prev) => ({ ...prev, [activeSessionId]: next }));
-    },
+    draft,
+    setDraft: (text: string) => void dispatch({ kind: "composer.edit", viewKey, text }),
     dismissedDraft,
     setDismissedDraft,
     historyIndex,
@@ -96,13 +78,3 @@ export function useSessionDraftStore(
 }
 
 export type SessionDraftStore = ReturnType<typeof useSessionDraftStore>;
-
-export function isFollowUpInvertKey(
-  event: KeyboardEvent<HTMLTextAreaElement>,
-  isStreaming: boolean,
-  draft: string
-): boolean {
-  if (!isStreaming || draft.trim().length === 0) return false;
-  if (event.key === "Tab") return true;
-  return event.key === "Enter" && event.shiftKey && (event.metaKey || event.ctrlKey);
-}

@@ -9,7 +9,6 @@ import {
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
   ProjectDiffResponseSchema,
-  ReorderWorkspaceTabsRequestSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   SessionSearchRequestSchema,
@@ -17,7 +16,6 @@ import {
   StorageCleanupRunRequestSchema,
   StorageCleanupRunResponseSchema,
   StorageCleanupScanResponseSchema,
-  WorkspaceTabsStateSchema,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
@@ -61,13 +59,12 @@ function makeWave2dGraph() {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const openInHostCalls: OpenInHostCall[] = [];
   const searchQueries: string[] = [];
-  const reorderCalls: (readonly string[])[] = [];
   const cleanupRunCalls: StorageCleanupRunRequest[] = [];
   const sentChatPrompts: string[] = [];
   let detectHostAppsCalls = 0;
   let cleanupScanCalls = 0;
 
-  let currentTabs = [
+  const currentTabs = [
     { id: "tab-pin-1", kind: "diff", title: "Pinned Diff", pinned: true, order: 0 },
     { id: "tab-pin-2", kind: "files", title: "Pinned Files", pinned: true, order: 1 },
     { id: "tab-a", kind: "terminal", title: "Terminal A", pinned: false, order: 2 },
@@ -80,15 +77,6 @@ function makeWave2dGraph() {
       encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, { reqId, ok: true, payload })
     );
     for (const cb of listeners) cb(ab);
-  };
-
-  const reorderServerTabs = (tabIds: readonly string[]) => {
-    const byId = new Map(currentTabs.map((tab) => [tab.id, tab]));
-    const next = tabIds
-      .map((id) => byId.get(id))
-      .filter((item): item is (typeof currentTabs)[number] => Boolean(item))
-      .map((item, idx) => ({ ...item, order: idx }));
-    currentTabs = next;
   };
 
   const rpcHandlers: Readonly<Record<number, (req: RpcRequest) => Uint8Array>> = {
@@ -162,9 +150,6 @@ function makeWave2dGraph() {
               },
             ],
           },
-          workspaceTabs: currentTabs,
-          activeWorkspaceTabId: "tab-pin-1",
-          workspaceLayoutMode: "split",
         })
       ),
     [ClefOp.PROJECT_LIST_FILES]: () =>
@@ -232,19 +217,6 @@ function makeWave2dGraph() {
               installed: false,
             },
           ],
-        })
-      );
-    },
-    [ClefOp.WORKSPACE_TAB_REORDER]: (req) => {
-      const parsed = fromBinary(ReorderWorkspaceTabsRequestSchema, req.payload);
-      reorderCalls.push([...parsed.tabIds]);
-      reorderServerTabs(parsed.tabIds);
-      return toBinary(
-        WorkspaceTabsStateSchema,
-        create(WorkspaceTabsStateSchema, {
-          activeTabId: "tab-pin-1",
-          layoutMode: "split",
-          tabs: currentTabs,
         })
       );
     },
@@ -370,7 +342,7 @@ function makeWave2dGraph() {
     graph: createObjectGraph({ native, capabilities }),
     openInHostCalls,
     searchQueries,
-    reorderCalls,
+    currentTabs,
     cleanupRunCalls,
     sentChatPrompts,
     getDetectHostAppsCalls: () => detectHostAppsCalls,
@@ -448,7 +420,8 @@ describe("Wave 2D Productivity UI Track", () => {
     fireEvent.click(screen.getByTestId("solir-spotlight-item-ask-active-agent"));
 
     await waitFor(() => {
-      expect(h.sentChatPrompts.length).toBeGreaterThan(0);
+      expect(h.graph.getState().composerDraft).toContain("explain quantum error correction");
+      expect(h.sentChatPrompts).toHaveLength(0);
     });
 
     h.graph.dispose();
@@ -526,6 +499,8 @@ describe("Wave 2D Productivity UI Track", () => {
     const h = makeWave2dGraph();
     await act(async () => {
       await h.graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+      for (const tab of h.currentTabs)
+        await h.graph.dispatcher.dispatch({ kind: "workspaceTab.upsert", tab });
     });
 
     render(
@@ -543,7 +518,13 @@ describe("Wave 2D Productivity UI Track", () => {
     fireEvent.drop(tabA);
 
     await waitFor(() => {
-      expect(h.reorderCalls[0]).toEqual(["tab-pin-1", "tab-pin-2", "tab-c", "tab-a", "tab-b"]);
+      expect(h.graph.getState().workspaceTabs.map((tab) => tab.id)).toEqual([
+        "tab-pin-1",
+        "tab-pin-2",
+        "tab-c",
+        "tab-a",
+        "tab-b",
+      ]);
     });
 
     const tabB = screen.getByTestId("solir-workspace-tab-tab-b");
@@ -552,14 +533,26 @@ describe("Wave 2D Productivity UI Track", () => {
     fireEvent.drop(tabPin1);
 
     await waitFor(() => {
-      expect(h.reorderCalls[1]).toEqual(["tab-pin-1", "tab-pin-2", "tab-b", "tab-c", "tab-a"]);
+      expect(h.graph.getState().workspaceTabs.map((tab) => tab.id)).toEqual([
+        "tab-pin-1",
+        "tab-pin-2",
+        "tab-b",
+        "tab-c",
+        "tab-a",
+      ]);
     });
 
     const pin2 = screen.getByTestId("solir-workspace-tab-tab-pin-2");
     fireEvent.keyDown(pin2, { key: "ArrowLeft", altKey: true, shiftKey: true });
 
     await waitFor(() => {
-      expect(h.reorderCalls[2]).toEqual(["tab-pin-2", "tab-pin-1", "tab-b", "tab-c", "tab-a"]);
+      expect(h.graph.getState().workspaceTabs.map((tab) => tab.id)).toEqual([
+        "tab-pin-2",
+        "tab-pin-1",
+        "tab-b",
+        "tab-c",
+        "tab-a",
+      ]);
     });
 
     h.graph.dispose();

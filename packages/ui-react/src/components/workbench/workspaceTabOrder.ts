@@ -1,18 +1,4 @@
-import type { WorkspaceTabDescriptor } from "@solir/protocol";
-
-export type DelightBridge = {
-  readonly detachTab?: (tabId: string, kind: string, title: string) => unknown;
-  readonly restoreTab?: (tabId: string) => unknown;
-};
-
-export function getDesktopDelight(): DelightBridge | undefined {
-  if (typeof window === "undefined") return undefined;
-  const win = window as unknown as {
-    readonly solirDesktopBridge?: { readonly desktopDelight?: DelightBridge };
-  };
-  return win.solirDesktopBridge?.desktopDelight;
-}
-
+import type { WorkspaceTabDescriptor } from "@solir/stave";
 function partitionTabIdsByPin(tabs: readonly WorkspaceTabDescriptor[]): {
   readonly pinnedIds: readonly string[];
   readonly unpinnedIds: readonly string[];

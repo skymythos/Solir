@@ -54,6 +54,8 @@ type activeToolStream struct {
 }
 
 type structuredStreamBridge struct {
+	eventMu       sync.Mutex
+	finished      bool
 	gw            *Gateway
 	ctx           context.Context
 	conn          *peerConn
@@ -120,6 +122,11 @@ func (b *structuredStreamBridge) nextSeqLocked() int {
 }
 
 func (b *structuredStreamBridge) handleEvent(ev adapters.CanonicalEvent) {
+	b.eventMu.Lock()
+	defer b.eventMu.Unlock()
+	if b.finished || b.ctx.Err() != nil {
+		return
+	}
 	switch ev.Kind {
 	case adapters.EventTextDelta:
 		b.emitTextDelta(ev)
@@ -182,8 +189,8 @@ func (b *structuredStreamBridge) emitTextDelta(ev adapters.CanonicalEvent) {
 	if b.activeText == nil {
 		seq := b.nextSeqLocked()
 		id := b.mainBlockID
-		if ev.BlockID != "" {
-			id = fmt.Sprintf("blk-msg-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
+		if b.streamedText {
+			id = fmt.Sprintf("%s-part-%d", b.mainBlockID, seq)
 		}
 		b.activeText = &activeTextStream{
 			blockID: id,
@@ -773,6 +780,9 @@ func (b *structuredStreamBridge) emitErrorNotice(ev adapters.CanonicalEvent) {
 }
 
 func (b *structuredStreamBridge) finish() {
+	b.eventMu.Lock()
+	b.finished = true
+	b.eventMu.Unlock()
 	b.approvalWG.Wait()
 	b.finalizeActiveThinking()
 	b.finalizeActiveText(true)

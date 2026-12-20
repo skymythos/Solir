@@ -1,3 +1,4 @@
+import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 import {
   ClefOp,
   ProjectDiffRequestSchema,
@@ -136,10 +137,12 @@ async function handleRefreshDiff(
       reqSchema: ProjectDiffRequestSchema,
       reqInit: {
         projectId: intent.projectId,
-        sessionId: intent.sessionId ?? state.activeSessionId,
+        sessionId: resolveWorkspaceSessionId(state, intent.projectId, intent.sessionId),
       },
       resSchema: ProjectDiffResponseSchema,
     });
+    if (ctx.store.getState().sessionViewKey !== state.sessionViewKey) return;
+    if (intent.sessionId && intent.sessionId !== state.activeSessionId) return;
     ctx.store.setState({ diffs: res.files.map(mapDiffFile) });
   });
 }

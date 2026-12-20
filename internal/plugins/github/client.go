@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"io"
 	"net/http"
 	"strings"
@@ -144,17 +145,12 @@ func (c *Client) doREST(ctx context.Context, method, fullURL, token string, reqB
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.httpClient().Do(req)
+	status, body, err := httpbody.Do(c.httpClient(), req, maxResponseBytes)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("github HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("github HTTP %d: %s", status, strings.TrimSpace(string(body)))
 	}
 	if out == nil || len(bytes.TrimSpace(body)) == 0 {
 		return nil

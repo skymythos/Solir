@@ -25,13 +25,14 @@ type ProjectDefaults struct {
 }
 
 type ProjectConfig struct {
-	ConfigPath     string
-	Found          bool
-	SetupScripts   []ProjectScript
-	ArchiveScripts []ProjectScript
-	NamedScripts   []ProjectScript
-	DeclaredPorts  []int
-	Defaults       ProjectDefaults
+	RequireQualityGate bool
+	ConfigPath         string
+	Found              bool
+	SetupScripts       []ProjectScript
+	ArchiveScripts     []ProjectScript
+	NamedScripts       []ProjectScript
+	DeclaredPorts      []int
+	Defaults           ProjectDefaults
 }
 
 type yamlSectionBlock struct {
@@ -40,6 +41,8 @@ type yamlSectionBlock struct {
 	inlineVal string
 	lines     []yamlLine
 }
+
+const LocalGateLabel = "\n+ local quality gate (native Go and Swift tests)"
 
 func ComputeProjectScriptSHA256(phase, name, command string) string {
 	canonical := strings.TrimSpace(phase) + "\n" + strings.TrimSpace(name) + "\n" + strings.TrimSpace(command)
@@ -79,6 +82,13 @@ func ParseProjectConfigBytes(raw []byte, configPath string) (ProjectConfig, erro
 	for _, sec := range sections {
 		if err := applyProjectConfigSection(&cfg, sec); err != nil {
 			return ProjectConfig{}, fmt.Errorf("parse %s: %w", configPath, err)
+		}
+	}
+	if cfg.RequireQualityGate {
+		for i, s := range cfg.NamedScripts {
+			if s.Name == "verify" {
+				cfg.NamedScripts[i].ContentSHA256 = ComputeProjectScriptSHA256("scripts", "verify", s.Command+LocalGateLabel)
+			}
 		}
 	}
 	return cfg, nil
@@ -184,27 +194,24 @@ func splitTopLevelYAMLSections(content string) []yamlSectionBlock {
 
 func applyProjectConfigSection(cfg *ProjectConfig, sec yamlSectionBlock) error {
 	switch sec.key {
+	case "quality_gate":
+		if sec.inlineVal != "required" || len(sec.lines) != 0 {
+			return fmt.Errorf("quality_gate must be required")
+		}
+		cfg.RequireQualityGate = true
+		return nil
 	case "setup":
-		scripts, err := parseProjectScriptsSection("setup", sec)
-		if err != nil {
-			return err
-		}
-		cfg.SetupScripts = scripts
-		return nil
+		var err error
+		cfg.SetupScripts, err = parseProjectScriptsSection("setup", sec)
+		return err
 	case "archive":
-		scripts, err := parseProjectScriptsSection("archive", sec)
-		if err != nil {
-			return err
-		}
-		cfg.ArchiveScripts = scripts
-		return nil
+		var err error
+		cfg.ArchiveScripts, err = parseProjectScriptsSection("archive", sec)
+		return err
 	case "scripts":
-		scripts, err := parseProjectScriptsSection("scripts", sec)
-		if err != nil {
-			return err
-		}
-		cfg.NamedScripts = scripts
-		return nil
+		var err error
+		cfg.NamedScripts, err = parseProjectScriptsSection("scripts", sec)
+		return err
 	case "ports":
 		ports, err := parseProjectPortsSection(sec)
 		if err != nil {

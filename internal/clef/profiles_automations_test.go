@@ -5,80 +5,27 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
-	"sync"
+
 	"testing"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
 func openGatewayStreamForTest(t *testing.T, gw *Gateway) net.Conn {
 	t.Helper()
-	serverPipe, clientPipe := net.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
-	serveDone := make(chan struct{})
-	go func() {
-		defer close(serveDone)
-		if err := gw.ServeStream(ctx, serverPipe, PeerContext{Transport: "unix-socket"}); err != nil {
-			t.Logf("ServeStream ended: %v", err)
-		}
-	}()
-	t.Cleanup(func() {
-		cancel()
-		if err := clientPipe.Close(); err != nil {
-			t.Logf("close clientPipe: %v", err)
-		}
-		if err := serverPipe.Close(); err != nil {
-			t.Logf("close serverPipe: %v", err)
-		}
-		<-serveDone
-	})
-	return clientPipe
+	return dialPipePeer(t, gw, PeerContext{Transport: "unix-socket"})
 }
 
-func callGatewayTestRPCExpectErr(
-	t *testing.T,
-	clientPipe net.Conn,
-	reqID string,
-	op clefpb.ClefOp,
-	reqMsg proto.Message,
-) *clefpb.RpcError {
+func callGatewayTestRPCExpectErr(t *testing.T, conn net.Conn, reqID string, op clefpb.ClefOp, msg proto.Message) *clefpb.RpcError {
 	t.Helper()
-	payload, err := proto.Marshal(reqMsg)
-	if err != nil {
-		t.Fatal(err)
+	response := callPipeRPC(t, conn, reqID, op, msg)
+	if response.GetOk() {
+		t.Fatalf("expected RPC %s to fail, but succeeded", reqID)
 	}
-	reqBytes, err := proto.Marshal(&clefpb.RpcRequest{
-		ReqId:   reqID,
-		Op:      op,
-		Payload: payload,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := bus.EncodeFrame(clientPipe, bus.FrameKindRPCReq, reqBytes); err != nil {
-		t.Fatalf("EncodeFrame %s: %v", reqID, err)
-	}
-	for {
-		kind, body, err := bus.DecodeFrame(clientPipe)
-		if err != nil {
-			t.Fatalf("DecodeFrame %s: %v", reqID, err)
-		}
-		if kind != bus.FrameKindRPCRes {
-			continue
-		}
-		var rpcRes clefpb.RpcResponse
-		if err := proto.Unmarshal(body, &rpcRes); err != nil {
-			t.Fatal(err)
-		}
-		if rpcRes.GetOk() {
-			t.Fatalf("expected RPC %s to fail, but succeeded", reqID)
-		}
-		return rpcRes.GetError()
-	}
+	return response.GetError()
 }
 
 func TestProfilesAndAutomationsCRUDAndPersistence(t *testing.T) {
@@ -96,19 +43,16 @@ func TestProfilesAndAutomationsCRUDAndPersistence(t *testing.T) {
 
 	var createdProf clefpb.AgentProfile
 	callGatewayTestRPC(t, clientPipe, "prof-create", clefpb.ClefOp_CLEF_OP_PROFILES_UPSERT, &clefpb.AgentProfile{
-		Name:          "Release Guardian",
-		Role:          "QA & Verification",
-		Description:   "Verifies releases",
-		DefaultToolId: "codex",
-		SystemPrompt:  "Always run make check-gate",
+		Name:           "Release Guardian",
+		Role:           "QA & Verification",
+		Description:    "Verifies releases",
+		DefaultToolId:  "codex",
+		SystemPrompt:   "Always run make check-gate",
+		CompletedCount: 3,
 	}, &createdProf)
 	if !strings.HasPrefix(createdProf.GetId(), "profile-") || createdProf.GetDefaultToolId() != "codex" {
 		t.Fatalf("unexpected created profile: %+v", &createdProf)
 	}
-
-	gw.stateMu.Lock()
-	gw.profiles[createdProf.GetId()].CompletedCount = 3
-	gw.stateMu.Unlock()
 
 	var updatedProf clefpb.AgentProfile
 	callGatewayTestRPC(t, clientPipe, "prof-update", clefpb.ClefOp_CLEF_OP_PROFILES_UPSERT, &clefpb.AgentProfile{
@@ -237,20 +181,11 @@ func TestAutomationRunAndEmployeeProfileExecution(t *testing.T) {
 	})
 	clientPipe := openGatewayStreamForTest(t, gw)
 
-	var mu sync.Mutex
-	var capturedPrompts []string
-	autoDone := make(chan struct{}, 1)
-	gw.toolExecHook = func(_ context.Context, sessionID, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
-		mu.Lock()
-		capturedPrompts = append(capturedPrompts, prompt)
-		mu.Unlock()
-		if strings.Contains(prompt, "Run weekly checks") {
-			select {
-			case autoDone <- struct{}{}:
-			default:
-			}
+	gw.toolExecHook = func(_ context.Context, in *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		if strings.Contains(in.GetPrompt(), "Run weekly checks") {
+			t.Error("unexpected automation turn")
 		}
-		return parsedCLIOutput{Text: "ok " + sessionID}, nil
+		return parsedCLIOutput{Text: "ok"}, nil
 	}
 
 	var auto clefpb.Automation
@@ -262,24 +197,14 @@ func TestAutomationRunAndEmployeeProfileExecution(t *testing.T) {
 		Enabled:  true,
 	}, &auto)
 
-	var runEv clefpb.TurnEvent
-	callGatewayTestRPC(t, clientPipe, "auto-run", clefpb.ClefOp_CLEF_OP_AUTOMATIONS_RUN, &clefpb.RunAutomationRequest{
-		AutomationId: auto.GetId(),
-	}, &runEv)
-	if runEv.GetSessionId() == "" || runEv.GetRunId() == "" {
-		t.Fatalf("expected non-empty session_id and run_id from AUTOMATIONS_RUN, got %+v", &runEv)
+	res := callPipeRPC(t, clientPipe, "auto-run", clefpb.ClefOp_CLEF_OP_AUTOMATIONS_RUN, &clefpb.RunAutomationRequest{AutomationId: auto.GetId()})
+	if res.GetOk() {
+		t.Fatal("automation execution allowed")
 	}
-
-	select {
-	case <-autoDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for automation toolExecHook")
-	}
-
 	var autosAfter clefpb.ListAutomationsResponse
 	callGatewayTestRPC(t, clientPipe, "auto-list-after", clefpb.ClefOp_CLEF_OP_AUTOMATIONS_LIST, &clefpb.ListAutomationsRequest{}, &autosAfter)
-	if len(autosAfter.GetAutomations()) != 1 || autosAfter.GetAutomations()[0].GetLastRunAt() == "" {
-		t.Fatalf("expected LastRunAt updated after run, got %+v", autosAfter.GetAutomations())
+	if len(autosAfter.GetAutomations()) != 1 || autosAfter.GetAutomations()[0].GetLastRunAt() != "" {
+		t.Fatalf("expected LastRunAt unchanged, got %+v", autosAfter.GetAutomations())
 	}
 
 	var emp clefpb.AgentProfile
@@ -305,7 +230,7 @@ func TestAutomationRunAndEmployeeProfileExecution(t *testing.T) {
 		t.Fatalf("unexpected employee prompt block: %q", promptBlock)
 	}
 
-	if err := gw.executeAgentTurn(context.Background(), nil, empSess.GetId(), "run-emp-1", "codex", "Audit auth", &clefpb.SendPromptRequest{
+	if err := gw.executeAgentTurn(context.Background(), nil, "run-emp-1", &clefpb.SendPromptRequest{
 		SessionId: empSess.GetId(),
 		ToolId:    "codex",
 		Prompt:    "Audit auth",
@@ -337,7 +262,7 @@ func TestChatToolsCreateEmployeesAndAutomations(t *testing.T) {
 	clientPipe := openGatewayStreamForTest(t, gw)
 
 	welcomeDone := make(chan struct{}, 1)
-	gw.toolExecHook = func(_ context.Context, _ string, _ string, _ string, _ string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
 		select {
 		case welcomeDone <- struct{}{}:
 		default:
@@ -345,12 +270,13 @@ func TestChatToolsCreateEmployeesAndAutomations(t *testing.T) {
 		return parsedCLIOutput{Text: "done"}, nil
 	}
 
+	var welcome clefpb.Session
+	callGatewayTestRPC(t, clientPipe, "create-welcome", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{ToolId: "claude"}, &welcome)
 	var welcomeSend clefpb.SendPromptResponse
 	callGatewayTestRPC(t, clientPipe, "send-welcome", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
-		SessionId:      "sess-solir-welcome",
-		Prompt:         "Create a QA employee",
-		ToolId:         "claude",
-		IdempotencyKey: "idem-welcome-1",
+		SessionId: welcome.GetId(),
+		Prompt:    "Create a QA employee",
+		ToolId:    "claude",
 	}, &welcomeSend)
 	select {
 	case <-welcomeDone:
@@ -358,14 +284,14 @@ func TestChatToolsCreateEmployeesAndAutomations(t *testing.T) {
 		t.Fatal("timed out waiting for welcome session turn")
 	}
 
-	genCfg, _, err := gw.prepareCoordinatorForRun("sess-solir-welcome")
+	genCfg, _, err := gw.prepareCoordinatorForRun(welcome.GetId())
 	if err != nil || !genCfg.IsGeneralChat || genCfg.SocketPath == "" {
-		t.Fatalf("expected general chat coordinator bridge for sess-solir-welcome, got cfg=%+v err=%v", genCfg, err)
+		t.Fatalf("expected general chat coordinator bridge for the new session, got cfg=%+v err=%v", genCfg, err)
 	}
 	client := newUnixCoordClient(genCfg.SocketPath)
 	t.Cleanup(client.CloseIdleConnections)
 
-	empRes := postCoordinatorTool(t, client, genCfg.SocketPath, genCfg.Token, workspaceScopeProjectID, "sess-solir-welcome", "solir_create_employee", map[string]any{
+	empRes := postCoordinatorTool(t, client, genCfg.SocketPath, genCfg.Token, workspaceScopeProjectID, welcome.GetId(), "solir_create_employee", map[string]any{
 		"name":            "Chat Created QA",
 		"role":            "Test Engineer",
 		"description":     "Created through chat",
@@ -378,7 +304,7 @@ func TestChatToolsCreateEmployeesAndAutomations(t *testing.T) {
 		t.Fatalf("unexpected solir_create_employee output: %+v", empRes)
 	}
 
-	empList := postCoordinatorTool(t, client, genCfg.SocketPath, genCfg.Token, workspaceScopeProjectID, "sess-solir-welcome", "solir_list_employees", map[string]any{})
+	empList := postCoordinatorTool(t, client, genCfg.SocketPath, genCfg.Token, workspaceScopeProjectID, welcome.GetId(), "solir_list_employees", map[string]any{})
 	if emps, ok := empList["employees"].([]any); !ok || len(emps) == 0 {
 		t.Fatalf("expected non-empty employees from solir_list_employees, got %+v", empList)
 	}
@@ -408,14 +334,14 @@ func TestChatToolsCreateEmployeesAndAutomations(t *testing.T) {
 		t.Fatalf("expected 1 automation in solir_list_automations, got %+v", autoList)
 	}
 
-	runRes := postCoordinatorTool(t, client, genCfg.SocketPath, genCfg.Token, workspaceScopeProjectID, "sess-solir-welcome", "solir_run_automation", map[string]any{
+	runRes := postCoordinatorTool(t, client, genCfg.SocketPath, genCfg.Token, workspaceScopeProjectID, welcome.GetId(), "solir_run_automation", map[string]any{
 		"automation_id": autoID,
 	})
 	if runRes["ok"] != true || runRes["session_id"] == "" {
 		t.Fatalf("unexpected solir_run_automation result: %+v", runRes)
 	}
 
-	delRes := postCoordinatorTool(t, client, genCfg.SocketPath, genCfg.Token, workspaceScopeProjectID, "sess-solir-welcome", "solir_delete_employee", map[string]any{
+	delRes := postCoordinatorTool(t, client, genCfg.SocketPath, genCfg.Token, workspaceScopeProjectID, welcome.GetId(), "solir_delete_employee", map[string]any{
 		"profile_id": empID,
 	})
 	if delRes["deleted"] != true {

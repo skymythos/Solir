@@ -3,13 +3,18 @@ import type { LinkModule } from "@solir/native-spec";
 import {
   BootstrapResponseSchema,
   ClefOp,
+  CreateSessionRequestSchema,
+  SessionSchema,
   create,
   decodeBinaryFramesChunked,
   decodeProtoFrame,
   encodeProtoFrame,
   FRAME_KIND,
   fromBinary,
-  ItemDeltaSchema,
+  ReplayCompletePayloadSchema,
+  SyncHelloSchema,
+  type RpcRequest,
+  type SyncHello,
   PbStreamBlockKind,
   PbStreamBlockRole,
   PermissionMode,
@@ -27,7 +32,6 @@ import {
   TurnEventSchema,
 } from "@solir/protocol";
 
-export const SOLIR_DEV_MOCK_LINK_MARKER = true;
 const MOCK_DAEMON_PUBLIC_KEY = "de".repeat(32);
 
 function buildMockBootstrapBytes(): Uint8Array {
@@ -43,117 +47,105 @@ function buildMockBootstrapBytes(): Uint8Array {
         activeProfileId: "default",
         profiles: [{ id: "default", name: "Default", homePath: "~/.solir/sandbox/home" }],
       },
-      sessions: [
-        {
-          id: "sess-solir-welcome",
-          title: "Solir Clef Demo",
-          toolId: "claude",
-          epoch: 1n,
-          lastSeq: 1n,
-        },
-      ],
     })
   );
 }
 
-function handleMockSend(
-  reqId: string,
-  payload: Uint8Array,
-  nextSeq: () => bigint,
-  emit: (bytes: Uint8Array) => void
-): void {
-  const sendReq = fromBinary(SendPromptRequestSchema, payload);
-  const runId = `demo-run-${Date.now()}`;
-  const blockId = `blk-a-${runId}`;
-  const sendResp = toBinary(
-    SendPromptResponseSchema,
-    create(SendPromptResponseSchema, { runId, userEventSeq: nextSeq() })
-  );
-  emit(
-    encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, { reqId, ok: true, payload: sendResp })
-  );
+type Emit = (bytes: Uint8Array) => void;
 
-  const pushDelta = (op: SyncDeltaOp, body: Uint8Array) => {
+function reply(emit: Emit, reqId: string, payload: Uint8Array) {
+  emit(encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, { reqId, ok: true, payload }));
+}
+
+function acknowledgeReplay(emit: Emit, hello: SyncHello) {
+  for (const { topic, lastSeq } of hello.cursors) {
+    const payload = toBinary(
+      ReplayCompletePayloadSchema,
+      create(ReplayCompletePayloadSchema, { topic, epoch: 1n, lastSeq })
+    );
+    emit(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic,
+        epoch: 1n,
+        seq: lastSeq,
+        op: SyncDeltaOp.REPLAY_COMPLETE,
+        payload,
+      })
+    );
+  }
+}
+
+function handleMockSend(req: RpcRequest, emit: Emit, nextSeq: () => bigint) {
+  const input = fromBinary(SendPromptRequestSchema, req.payload);
+  const { sessionId } = input;
+  const runId = `demo-run-${req.reqId}`;
+  const userEventSeq = nextSeq();
+  reply(
+    emit,
+    req.reqId,
+    toBinary(SendPromptResponseSchema, create(SendPromptResponseSchema, { runId, userEventSeq }))
+  );
+  const push = (op: SyncDeltaOp, seq: bigint, payload: Uint8Array) => {
     emit(
       encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
         topic: SyncTopic.SESSIONS,
         epoch: 1n,
-        seq: nextSeq(),
+        seq,
         op,
-        sessionId: sendReq.sessionId,
-        payload: body,
+        sessionId,
+        payload,
         timestampUnixMs: BigInt(Date.now()),
       })
     );
   };
-  pushDelta(
-    SyncDeltaOp.ITEM_STARTED,
-    toBinary(
-      StreamBlockSchema,
-      create(StreamBlockSchema, {
-        id: blockId,
-        sessionId: sendReq.sessionId,
-        role: PbStreamBlockRole.ASSISTANT,
-        kind: PbStreamBlockKind.TEXT,
-        toolId: sendReq.toolId,
-        streaming: true,
-      })
-    )
-  );
-  pushDelta(
-    SyncDeltaOp.ITEM_DELTA,
-    toBinary(
-      ItemDeltaSchema,
-      create(ItemDeltaSchema, {
-        sessionId: sendReq.sessionId,
-        blockId,
-        delta: `Clef dev preview received: "${sendReq.prompt}"`,
-      })
-    )
-  );
-  pushDelta(
-    SyncDeltaOp.TURN_COMPLETED,
-    toBinary(TurnEventSchema, create(TurnEventSchema, { sessionId: sendReq.sessionId, runId }))
-  );
+  const turn = toBinary(TurnEventSchema, create(TurnEventSchema, { sessionId, runId }));
+  push(SyncDeltaOp.TURN_STARTED, userEventSeq, turn);
+  const block = create(StreamBlockSchema, {
+    id: `blk-a-${runId}`,
+    sessionId,
+    role: PbStreamBlockRole.ASSISTANT,
+    kind: PbStreamBlockKind.TEXT,
+    toolId: input.toolId,
+    content: `Clef dev preview received: "${input.prompt}"`,
+    createdAt: new Date().toISOString(),
+  });
+  push(SyncDeltaOp.ITEM_COMPLETED, nextSeq(), toBinary(StreamBlockSchema, block));
+  push(SyncDeltaOp.TURN_COMPLETED, nextSeq(), turn);
 }
 
-export function createMockClefLink(): LinkModule | null {
+export function createMockClefLink(): LinkModule {
   const listeners = new Set<(frame: ArrayBuffer) => void>();
-  let seq = 1n;
-  const nextSeq = () => {
-    seq += 1n;
-    return seq;
-  };
-  const emit = (bytes: Uint8Array) => {
+  let seq = 0n;
+  let sessions = 0;
+  const emit: Emit = (bytes) => {
     const ab = toArrayBuffer(bytes);
     for (const cb of listeners) cb(ab);
   };
-
+  const handleRequest = (req: RpcRequest) => {
+    if (req.op === ClefOp.SESSION_BOOTSTRAP)
+      return reply(emit, req.reqId, buildMockBootstrapBytes());
+    if (req.op === ClefOp.SESSION_SEND) return handleMockSend(req, emit, () => ++seq);
+    if (req.op !== ClefOp.SESSION_CREATE) return reply(emit, req.reqId, new Uint8Array(0));
+    const input = fromBinary(CreateSessionRequestSchema, req.payload);
+    const session = create(SessionSchema, {
+      id: `demo-session-${++sessions}`,
+      title: input.title || "New session",
+      toolId: input.toolId,
+      projectId: input.projectId,
+      model: input.model,
+      effort: input.effort,
+      epoch: 1n,
+    });
+    reply(emit, req.reqId, toBinary(SessionSchema, session));
+  };
   return {
-    async send(frame: ArrayBuffer) {
+    async send(frame) {
       const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
-      for (const f of frames) {
-        if (f.kind !== FRAME_KIND.RPC_REQ) continue;
-        const req = decodeProtoFrame(RpcRequestSchema, f);
-        if (req.op === ClefOp.SESSION_BOOTSTRAP) {
-          emit(
-            encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
-              reqId: req.reqId,
-              ok: true,
-              payload: buildMockBootstrapBytes(),
-            })
-          );
-        } else if (req.op === ClefOp.SESSION_SEND) {
-          handleMockSend(req.reqId, req.payload, nextSeq, emit);
-        } else {
-          emit(
-            encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
-              reqId: req.reqId,
-              ok: true,
-              payload: new Uint8Array(0),
-            })
-          );
-        }
+      for (const item of frames) {
+        if (item.kind === FRAME_KIND.SYNC_HELLO)
+          acknowledgeReplay(emit, decodeProtoFrame(SyncHelloSchema, item));
+        if (item.kind === FRAME_KIND.RPC_REQ)
+          handleRequest(decodeProtoFrame(RpcRequestSchema, item));
       }
     },
     onFrame(cb) {

@@ -155,7 +155,7 @@ function ModelMatrixRow(props: {
 
         <Select value={currentProto || PROTO_AUTO} onValueChange={handleProtoChange}>
           <SelectTrigger
-            aria-label={`Protocol for ${model.id}`}
+            aria-label={t("maas.protocolForModel", { name: model.id })}
             className="h-7 w-[100px] text-[11px]"
           >
             <SelectValue />

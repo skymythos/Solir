@@ -158,32 +158,3 @@ func parseSemverParts(raw string) ([3]int, bool) {
 	}
 	return out, true
 }
-
-func hasHostKeychainItem(homeDir, service, account string) bool {
-	if runtime.GOOS != "darwin" || strings.TrimSpace(homeDir) == "" {
-		return false
-	}
-	kcPath := resolveKeychainDBPath(homeDir)
-	if kcPath == "" {
-		return false
-	}
-	args := []string{"find-generic-password", "-s", service}
-	if account != "" {
-		args = append(args, "-a", account)
-	}
-	args = append(args, kcPath)
-	ctx, cancel := context.WithTimeout(context.Background(), versionProbeTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/security", args...)
-	return cmd.Run() == nil
-}
-
-func resolveKeychainDBPath(homeDir string) string {
-	for _, name := range []string{"login.keychain-db", "login.keychain"} {
-		cand := filepath.Join(homeDir, "Library", "Keychains", name)
-		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
-			return cand
-		}
-	}
-	return ""
-}

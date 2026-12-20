@@ -1,30 +1,49 @@
-import { DEFAULT_PINNED_DESTINATIONS } from "./adeModes";
-import { INITIAL_SELECTED_FILE_OPS_STATE } from "./workspaceOpsState";
+import type { SessionView, WorkspaceMode, PendingAttachment } from "./viewTypes";
 
-export const INITIAL_ADE_STATE = {
+export const INITIAL_WORKSPACE_STATE = {
+  sessionViewKey: "",
+  sidebarPinnedSessionId: null,
+  sidebarWidth: 260,
+  workbenchWidth: 580,
+  backgroundViews: new Map<string, SessionView>(),
+  workbenchDrawerOpen: false,
+  documents: new Map(),
   workspaceTabs: [],
   activeWorkspaceTabId: "",
   workspaceLayoutMode: "chat" as const,
   fullComposerCollapsed: false,
   closedTabUndoStack: [],
-  adeMode: "code" as const,
-  pinnedDestinations: DEFAULT_PINNED_DESTINATIONS,
-  activeDestination: "home" as const,
   reviewRailOpen: false,
   worktreesByProjectId: {},
   activeWorktreePathByProjectId: {},
   worktreeBusy: false,
 };
 
+export function initialDrafts() {
+  return {
+    composerMode: "read" as WorkspaceMode,
+    composerRoleId: "",
+    composerSending: false,
+    composerReview: null,
+    pendingAttachments: new Map<string, PendingAttachment>(),
+    draftCreationKey: "",
+    composerDraft: "",
+    sideChatDraft: "",
+    composerDraftNonce: 0,
+    composerQuote: null,
+    composerQuoteNonce: 0,
+    composerAttachments: [],
+    composerPreviews: new Map<string, string>(),
+    composerMountedSkills: [],
+    composerMountedMcps: [],
+  };
+}
+
 export const INITIAL_CATALOG_STATE = {
   employeeEditorOpen: false,
   editingEmployeeId: null,
   automationEditorOpen: false,
   editingAutomationId: null,
-  composerDraftSeed: "",
-  composerDraftNonce: 0,
-  composerQuote: null,
-  composerQuoteNonce: 0,
   employees: [],
   automations: [],
 };
@@ -40,19 +59,12 @@ export const INITIAL_P2P_STATE = {
 };
 
 export const INITIAL_ARTIFACT_BROWSER_STATE = {
-  selectedFilePath: null,
-  selectedFileContent: null,
-  selectedFileHighlightLine: null,
-  selectedFileLoading: false,
-  selectedFileError: null,
-  ...INITIAL_SELECTED_FILE_OPS_STATE,
   selectedArtifactPath: null,
   selectedArtifactContent: null,
   selectedArtifactMediaType: null,
   selectedArtifactTruncated: false,
   selectedArtifactLoading: false,
   selectedArtifactError: null,
-  sideChatBlocks: [],
   ptySessionsById: {},
   activePtySessionId: null,
   browserTabs: [],
@@ -61,7 +73,6 @@ export const INITIAL_ARTIFACT_BROWSER_STATE = {
   browserAvailable: false,
   browserAnnotationMode: false,
   browserAnnotations: [],
-  chromeProfiles: [],
   browserCookieDialogOpen: false,
   browserCookieBusy: false,
 };

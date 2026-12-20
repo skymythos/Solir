@@ -37,6 +37,7 @@ const TRUST_ENTRY_KINDS: readonly TrustEntryKindName[] = [
   "workspace_setup",
   "lifecycle_hook",
   "plugin_manifest",
+  "approval",
 ];
 
 const COLLABORATION_MODES: readonly CollaborationModeName[] = ["default", "plan"];
@@ -81,12 +82,14 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
 > = {
   "session.steer": (o) => ({
     kind: "session.steer",
+    fromComposer: optBool(o, "fromComposer", "session.steer"),
     sessionId: reqStr(o, "sessionId", "session.steer"),
     prompt: reqStr(o, "prompt", "session.steer"),
     idempotencyKey: optStr(o, "idempotencyKey", "session.steer"),
   }),
   "session.queueUpsert": (o) => ({
     kind: "session.queueUpsert",
+    fromComposer: optBool(o, "fromComposer", "session.queueUpsert"),
     sessionId: reqStr(o, "sessionId", "session.queueUpsert"),
     mutation: reqOneOf(o, "mutation", QUEUE_MUTATIONS),
     itemId: optStr(o, "itemId", "session.queueUpsert"),

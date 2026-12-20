@@ -75,9 +75,17 @@ export function scrollViewportToBlock(
   return true;
 }
 
+function canScrollUp(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLElement &&
+    target.scrollTop > 0 &&
+    ["auto", "scroll"].includes(getComputedStyle(target).overflowY)
+  );
+}
+
 function isScrollableDetached(node: HTMLDivElement): boolean {
   const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
-  return gap >= 96 && node.scrollHeight > node.clientHeight + 96;
+  return gap > 1;
 }
 
 function attachAutoScrollObserver(args: {
@@ -90,40 +98,66 @@ function attachAutoScrollObserver(args: {
   if (!node) return undefined;
   localRef.current = node;
   if (viewportRef) viewportRef.current = node;
-  let stickToBottom = true;
-
-  const onScroll = () => {
-    const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
-    stickToBottom = gap < 96;
-    setDetached(isScrollableDetached(node));
-  };
+  let following = true;
+  let pinnedTop = 0;
+  let pinnedHeight = 0;
+  let pinnedClient = 0;
+  const sameLayout = () => node.scrollHeight === pinnedHeight && node.clientHeight === pinnedClient;
   const onDetach = () => {
-    stickToBottom = false;
-    setDetached(isScrollableDetached(node));
+    following = false;
+    setDetached(true);
   };
-  const onReattach = () => {
-    stickToBottom = true;
-    setDetached(false);
-    if (typeof node.scrollTo === "function") {
-      node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+  const onScroll = () => {
+    if (!isScrollableDetached(node)) {
+      pinnedTop = node.scrollTop;
+      pinnedHeight = node.scrollHeight;
+      pinnedClient = node.clientHeight;
+      following = true;
+      setDetached(false);
       return;
     }
-    node.scrollTop = node.scrollHeight;
+    if (sameLayout() && node.scrollTop < pinnedTop) onDetach();
+  };
+  const onWheel = (event: WheelEvent) => {
+    if (event.deltaY >= 0 || event.ctrlKey || node.scrollTop <= 0) return;
+    const nested = event.composedPath().find((target) => target === node || canScrollUp(target));
+    if (nested === node) onDetach();
+  };
+  const pin = () => {
+    const bottom = Math.max(0, node.scrollHeight - node.clientHeight);
+    if (!following && bottom > 0) return;
+    if (sameLayout() && node.scrollTop + 1 < Math.min(pinnedTop, bottom)) {
+      onDetach();
+      return;
+    }
+    if (Math.abs(node.scrollTop - bottom) > 0.5) node.scrollTop = bottom;
+    pinnedTop = node.scrollTop;
+    pinnedHeight = node.scrollHeight;
+    pinnedClient = node.clientHeight;
+    following = true;
+    setDetached(false);
+  };
+  const onReattach = () => {
+    following = true;
+    pinnedTop = 0;
+    pin();
   };
 
+  node.addEventListener("wheel", onWheel, { passive: true });
   node.addEventListener("scroll", onScroll, { passive: true });
   node.addEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
   node.addEventListener(REATTACH_STICK_BOTTOM_EVENT, onReattach);
-  const observer = new MutationObserver(() => {
-    if (stickToBottom) {
-      node.scrollTop = node.scrollHeight;
-    }
-  });
-  observer.observe(node, { childList: true, subtree: true, characterData: true });
-  node.scrollTop = node.scrollHeight;
+  let observer: ResizeObserver | undefined;
+  if (typeof ResizeObserver === "function") {
+    observer = new ResizeObserver(pin);
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+  }
+  pin();
 
   return () => {
-    observer.disconnect();
+    observer?.disconnect();
+    node.removeEventListener("wheel", onWheel);
     node.removeEventListener("scroll", onScroll);
     node.removeEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
     node.removeEventListener(REATTACH_STICK_BOTTOM_EVENT, onReattach);
@@ -164,7 +198,11 @@ export function AutoScrollViewport({
 
   return (
     <div className={cn("relative flex flex-col", className)}>
-      <div ref={refCallback} className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={refCallback}
+        data-testid="solir-conversation-scroll"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none]"
+      >
         {children}
       </div>
       {detached && (
@@ -173,10 +211,11 @@ export function AutoScrollViewport({
             type="button"
             data-testid="solir-jump-to-bottom"
             onClick={handleJump}
-            className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-3 py-1 text-[11.5px] font-medium text-foreground shadow-sm backdrop-blur-md transition-[background-color,transform] duration-150 hover:bg-card active:scale-95"
+            aria-label={t("stream.jumpToBottom")}
+            title={t("stream.jumpToBottom")}
+            className="pointer-events-auto inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground shadow-md transition-transform hover:bg-secondary active:scale-95"
           >
-            <ArrowDown className="size-3 text-muted-foreground" aria-hidden="true" />
-            <span>{t("stream.jumpToBottom")}</span>
+            <ArrowDown className="size-4" aria-hidden="true" />
           </button>
         </div>
       )}

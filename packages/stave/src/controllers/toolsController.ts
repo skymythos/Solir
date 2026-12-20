@@ -16,6 +16,7 @@ import {
 } from "@solir/protocol";
 import { mapHostAppEntry, mapToolEntry } from "../clef/mappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import { resolveCliSelection } from "../state/cliSelection";
 import { syncClisFromTools } from "./toolsSync";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -38,11 +39,11 @@ const INSTALL_METHOD_PB: Readonly<Record<ToolInstallOption["kind"], PbInstallKin
   cargo: PbInstallKind.CARGO,
 };
 
-const PERMISSION_MODE_PB: Readonly<Record<PermissionModeName, PbPermissionMode>> = {
-  strict: PbPermissionMode.STRICT,
-  standard: PbPermissionMode.STANDARD,
-  auto: PbPermissionMode.AUTO,
-};
+const PERMISSION_MODE_PB: Readonly<Record<Exclude<PermissionModeName, "auto">, PbPermissionMode>> =
+  {
+    strict: PbPermissionMode.STRICT,
+    standard: PbPermissionMode.STANDARD,
+  };
 
 function toPbInstallMethod(method: ToolInstallOption["kind"] | undefined): PbInstallKind {
   if (!method) return PbInstallKind.UNSPECIFIED;
@@ -120,7 +121,12 @@ export function createToolsHandlers(ctx: ControllerContext): ToolsHandlers {
           resSchema: ListToolsResponseSchema,
         });
         const tools = res.tools.map(mapToolEntry);
-        ctx.store.setState((s) => ({ tools, clis: syncClisFromTools(s.clis, tools) }));
+        ctx.store.setState((s) => {
+          const clis = syncClisFromTools(s.clis, tools);
+          if (s.activeSessionId || !clis.some((c) => c.id === intent.toolId && c.found))
+            return { tools, clis };
+          return { tools, clis, ...resolveCliSelection(clis, intent.toolId) };
+        });
       }),
     "tools.install": (intent) =>
       runWithErrorToast(ctx, "Failed to install tool", async () => {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 const (
@@ -204,20 +206,12 @@ func persistImportState(
 	hooksDirty bool,
 ) error {
 	if hooksDirty {
-		rawHooks, err := marshalPrettyJSON(hooks)
-		if err != nil {
-			return fmt.Errorf("marshal imported hooks: %w", err)
-		}
-		if err := writeFileAtomic0600(importedHooksPath(solirHome), rawHooks); err != nil {
+		if err := statefile.WriteJSON(importedHooksPath(solirHome), hooks); err != nil {
 			return fmt.Errorf("write imported hooks: %w", err)
 		}
 	}
 	if manifestDirty {
-		rawManifest, err := marshalPrettyJSON(manifest)
-		if err != nil {
-			return fmt.Errorf("marshal imported configs: %w", err)
-		}
-		if err := writeFileAtomic0600(importedConfigsPath(solirHome), rawManifest); err != nil {
+		if err := statefile.WriteJSON(importedConfigsPath(solirHome), manifest); err != nil {
 			return fmt.Errorf("write imported configs: %w", err)
 		}
 	}
@@ -319,7 +313,7 @@ func scanClaudeMCPCandidates(userHome string) []scannedImportCandidate {
 	for _, p := range paths {
 		local := make(map[string]*DiscoveredMCPServer)
 		scanJSONMCPFile(p, configSourceClaude, local)
-		mergeMCPFileResults(byName, sourcePaths, local, p)
+		mergeMCPFileResults(configSourceClaude, byName, sourcePaths, local, p)
 	}
 	return buildMCPImportCandidates(configSourceClaude, byName, sourcePaths)
 }
@@ -349,7 +343,7 @@ func scanAntigravityMCPCandidates(userHome string) []scannedImportCandidate {
 	for _, p := range paths {
 		local := make(map[string]*DiscoveredMCPServer)
 		scanJSONMCPFile(p, configSourceAntigravity, local)
-		mergeMCPFileResultsWithSource(configSourceAntigravity, byName, sourcePaths, local, p)
+		mergeMCPFileResults(configSourceAntigravity, byName, sourcePaths, local, p)
 	}
 	return buildMCPImportCandidates(configSourceAntigravity, byName, sourcePaths)
 }
@@ -407,25 +401,16 @@ func scanDesktopIDEImportCandidates(userHome string) []scannedImportCandidate {
 	for _, entry := range jsonPaths {
 		local := make(map[string]*DiscoveredMCPServer)
 		scanJSONMCPFile(entry.path, entry.source, local)
-		mergeMCPFileResultsWithSource(entry.source, byName, sourcePaths, local, entry.path)
+		mergeMCPFileResults(entry.source, byName, sourcePaths, local, entry.path)
 	}
 	zedPath := filepath.Join(userHome, ".config", "zed", "settings.json")
 	zedLocal := make(map[string]*DiscoveredMCPServer)
 	scanZedMCPFile(zedPath, zedLocal)
-	mergeMCPFileResultsWithSource("zed", byName, sourcePaths, zedLocal, zedPath)
+	mergeMCPFileResults("zed", byName, sourcePaths, zedLocal, zedPath)
 	return buildMCPImportCandidates(configSourceDesktop, byName, sourcePaths)
 }
 
 func mergeMCPFileResults(
-	byName map[string]*DiscoveredMCPServer,
-	sourcePaths map[string]string,
-	local map[string]*DiscoveredMCPServer,
-	filePath string,
-) {
-	mergeMCPFileResultsWithSource(configSourceClaude, byName, sourcePaths, local, filePath)
-}
-
-func mergeMCPFileResultsWithSource(
 	source string,
 	byName map[string]*DiscoveredMCPServer,
 	sourcePaths map[string]string,
@@ -456,15 +441,13 @@ func buildMCPImportCandidates(
 	byName map[string]*DiscoveredMCPServer,
 	sourcePaths map[string]string,
 ) []scannedImportCandidate {
-	names := make([]string, 0, len(byName))
-	for name := range byName {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-
+	names := slices.Sorted(maps.Keys(byName))
 	out := make([]scannedImportCandidate, 0, len(names))
 	for _, name := range names {
 		srv := byName[name]
+		if srv == nil {
+			continue
+		}
 		payload, err := json.Marshal(srv)
 		if err != nil {
 			continue
@@ -1021,14 +1004,14 @@ func applySingleImportCandidate(
 func copyImportedMarkdown(item scannedImportCandidate, solirHome, targetProjectDir string) (string, error) {
 	fileName := sanitizedMarkdownFileName(item.proto.Name)
 	solirDest := filepath.Join(solirHome, "imported", item.proto.Source, item.proto.Category, fileName)
-	if err := writeFileAtomic0600(solirDest, item.rawContent); err != nil {
+	if err := statefile.Write(solirDest, item.rawContent, 0o600); err != nil {
 		return "", fmt.Errorf("write imported markdown %s: %w", solirDest, err)
 	}
 	if targetProjectDir == "" {
 		return solirDest, nil
 	}
 	projectDest := filepath.Join(targetProjectDir, ".solir", "imported", fileName)
-	if err := writeFileAtomic0600(projectDest, item.rawContent); err != nil {
+	if err := statefile.Write(projectDest, item.rawContent, 0o600); err != nil {
 		return "", fmt.Errorf("write project imported markdown %s: %w", projectDest, err)
 	}
 	return solirDest, nil
@@ -1228,50 +1211,6 @@ func readBoundedFile(path string) ([]byte, bool) {
 		return nil, false
 	}
 	return raw, true
-}
-
-func writeFileAtomic0600(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmpFile, err := os.CreateTemp(dir, ".solir-import-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tmpFile.Close()
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err := tmpFile.Write(data); err != nil {
-		return err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	committed = true
-	return nil
-}
-
-func marshalPrettyJSON(v any) ([]byte, error) {
-	raw, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(raw, '\n'), nil
 }
 
 func firstNonEmpty(values ...string) string {

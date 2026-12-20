@@ -9,16 +9,6 @@ import {
 } from "@solir/native-spec";
 import { NATIVE_I18N_BUNDLED_SEQ } from "@solir/i18n";
 
-export type ParsedMacOSBridgePacket =
-  | { readonly channel: "link"; readonly frameBase64: string }
-  | { readonly channel: "native"; readonly id: string; readonly error: string }
-  | {
-      readonly channel: "native";
-      readonly id: string;
-      readonly error: null;
-      readonly result: unknown;
-    };
-
 export interface ParsedHostI18nMeta {
   readonly locale: string;
   readonly revision: string;
@@ -35,18 +25,6 @@ function isRecord(raw: unknown): raw is Record<string, unknown> {
 function readNumberField(value: unknown, fallback: number): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   return fallback;
-}
-
-export function parseMacOSBridgePacket(raw: unknown): ParsedMacOSBridgePacket | null {
-  if (!isRecord(raw)) return null;
-  if (raw.channel === "link" && typeof raw.frameBase64 === "string") {
-    return { channel: "link", frameBase64: raw.frameBase64 };
-  }
-  if (raw.channel !== "native" || typeof raw.id !== "string" || !raw.id) return null;
-  if (typeof raw.error === "string" && raw.error) {
-    return { channel: "native", id: raw.id, error: raw.error };
-  }
-  return { channel: "native", id: raw.id, error: null, result: raw.result };
 }
 
 export function parseOptionalStringField(raw: unknown, field: string): string | null {

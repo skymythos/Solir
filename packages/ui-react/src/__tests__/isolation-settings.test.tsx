@@ -1,8 +1,13 @@
+import {
+  selectPendingSessionApproval,
+  selectConcurrentSessionApproval,
+} from "../components/portal/ComposerPortalDock";
 import { describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
   BootstrapResponseSchema,
+  CheckAuthResponseSchema,
   ClefOp,
   FRAME_KIND,
   ImportAuthRequestSchema,
@@ -20,6 +25,7 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
+import { ComposerDock } from "../components/ComposerDock";
 import { StreamBlockRow } from "../components/StreamBlockRow";
 import { IsolationSettingsSection } from "../components/settings/SettingsGeneralSections";
 
@@ -34,7 +40,7 @@ function emitResponse(
   for (const cb of listeners) cb(ab);
 }
 
-function makeIsolationGraph() {
+function makeIsolationGraph(installed = false) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const ops: number[] = [];
 
@@ -56,7 +62,7 @@ function makeIsolationGraph() {
                 daemonPublicKeyHex: "aa",
                 clis: [
                   { id: "claude", name: "Claude Code", enabled: true, found: false },
-                  { id: "agy", name: "Antigravity CLI", enabled: true, found: false },
+                  { id: "agy", name: "Antigravity CLI", enabled: true, found: installed },
                 ],
                 sandbox: {
                   rootPath: "/tmp/sb",
@@ -90,6 +96,19 @@ function makeIsolationGraph() {
                   },
                 ],
                 discovery: { allowPathScan: true, allowAuthCheck: true },
+              })
+            )
+          );
+        } else if (req.op === ClefOp.SANDBOX_CHECK_AUTH) {
+          emitResponse(
+            listeners,
+            req.reqId,
+            toBinary(
+              CheckAuthResponseSchema,
+              create(CheckAuthResponseSchema, {
+                profileId: "default",
+                ready: ops.filter((op) => op === ClefOp.SANDBOX_CHECK_AUTH).length > 1,
+                loginHome: "/tmp/sb/profiles/default/agy",
               })
             )
           );
@@ -194,6 +213,35 @@ function makeIsolationGraph() {
 }
 
 describe("IsolationSettingsSection host CLI discovery and user attachment bubbles", () => {
+  it("checks before handoff and uses official login without sending the draft", async () => {
+    const { graph, ops } = makeIsolationGraph(true);
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ComposerDock />
+      </StaveProvider>
+    );
+    const input = view.container.querySelector("textarea");
+    if (!input) throw new Error("missing composer");
+    fireEvent.change(input, { target: { value: "Review my edits" } });
+    await act(async () => {
+      await graph.dispatcher.dispatch({ kind: "nav.setCli", cli: "agy" });
+    });
+    const notice = await screen.findByTestId("runtime-connection");
+    expect(ops).toContain(ClefOp.SANDBOX_CHECK_AUTH);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(ops).not.toContain(ClefOp.SESSION_SEND);
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+    expect(notice.textContent).toContain('HOME="/tmp/sb/profiles/default/agy" agy login');
+    fireEvent.click(screen.getByRole("button", { name: "Check connection again" }));
+    await waitFor(() => expect(notice.isConnected).toBe(false));
+    expect(ops).not.toContain(ClefOp.SANDBOX_IMPORT_AUTH);
+    expect(input.value).toBe("Review my edits");
+    expect(ops).not.toContain(ClefOp.SESSION_SEND);
+    view.unmount();
+    graph.dispose();
+  });
+
   it("toggles host CLI discovery and syncs detected CLIs into Stave state", async () => {
     const { graph, ops } = makeIsolationGraph();
     await act(async () => {
@@ -227,10 +275,15 @@ describe("IsolationSettingsSection host CLI discovery and user attachment bubble
     const importButtons = Array.from(container.querySelectorAll("button")).filter((btn) =>
       btn.textContent?.includes("Import local login")
     );
-    expect(importButtons.length).toBeGreaterThanOrEqual(2);
-    if (importButtons[1]) {
-      fireEvent.click(importButtons[1]);
-    }
+    expect(importButtons.length).toBe(1);
+    const trigger = importButtons[0];
+    if (!trigger) throw new Error("missing login import");
+    fireEvent.click(trigger);
+    expect(ops).not.toContain(ClefOp.SANDBOX_IMPORT_AUTH);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(ops).not.toContain(ClefOp.SANDBOX_IMPORT_AUTH);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId("confirm-login-import"));
     await waitFor(() => {
       expect(ops).toContain(ClefOp.SANDBOX_IMPORT_AUTH);
     });
@@ -307,7 +360,7 @@ describe("IsolationSettingsSection host CLI discovery and user attachment bubble
             role: "user",
             kind: "text",
             content: "What is in this screenshot?",
-            meta: { attachments: ["/Users/demo/.skybot/uploads/s1/seedance25-sidebar.png"] },
+            meta: { attachments: ["/Users/demo/.solir/uploads/s1/seedance25-sidebar.png"] },
             createdAt: "2026-12-11T00:00:00Z",
           },
         ],
@@ -327,4 +380,35 @@ describe("IsolationSettingsSection host CLI discovery and user attachment bubble
     graph.dispose();
     graphWithBlocks.dispose();
   });
+});
+
+it("keeps an earlier network approval in place when a dispatch approval arrives", () => {
+  const global = {
+    id: "network",
+    taskId: "",
+    sessionId: "",
+    riskLevel: "high",
+    title: "Network",
+    action: "network",
+    impactScope: "domain",
+    channel: "desktop",
+    status: "pending",
+    createdAt: "",
+  } as const;
+  const task = { ...global, id: "dispatch", sessionId: "main" };
+  const other = { ...task, id: "other", sessionId: "child" };
+  const state = {
+    activeSessionId: "main",
+    activeApprovalModalId: null,
+    approvalsById: { other, global, task },
+  };
+  expect(selectPendingSessionApproval(state)).toBe(global);
+  expect(selectConcurrentSessionApproval(state)).toBe(task);
+  expect(
+    selectConcurrentSessionApproval({ ...state, approvalsById: { other, task } })
+  ).toBeUndefined();
+  expect(
+    selectConcurrentSessionApproval({ ...state, activeApprovalModalId: "dispatch" })
+  ).toBeUndefined();
+  expect(selectPendingSessionApproval({ ...state, approvalsById: { other, task } })).toBe(task);
 });

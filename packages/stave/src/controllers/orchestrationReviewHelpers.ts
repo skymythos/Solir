@@ -81,7 +81,6 @@ async function deliverNotesWhileStreaming(
       reqInit: {
         sessionId: intent.sessionId,
         prompt: formattedPrompt,
-        idempotencyKey,
       },
       resSchema: SessionSteerResponseSchema,
       idempotencyKey,
@@ -107,15 +106,15 @@ async function deliverNotesViaChat(
   const cli = parseNonEmptyTrimmed(state.selectedCli);
   const parsedKey = parseNonEmptyTrimmed(idempotencyKey);
   if (!prompt || !cli || !parsedKey) return;
-  const prevToast = state.toastMessage;
   await chatHandlers["chat.send"]({
     kind: "chat.send",
+    isolated: true,
     sessionId: intent.sessionId,
     prompt,
     cli,
     idempotencyKey: parsedKey,
   });
-  if (ctx.store.getState().toastMessage !== prevToast) return;
+  if (!ctx.store.getState().processedIdempotencyKeys[parsedKey]) return;
   clearProjectReviewNotes(ctx, intent.projectId);
   ctx.showToast(`Delivered ${formatNoteCountLabel(noteCount)}`);
 }

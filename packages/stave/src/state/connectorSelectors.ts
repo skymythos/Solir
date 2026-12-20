@@ -1,4 +1,5 @@
 import type { ConnectorClusterProfileSummary, ExecutionEnvironmentName } from "@solir/protocol";
+import type { ComposerView } from "./viewTypes";
 import type { StaveState } from "./types";
 
 export function activeConnectorCluster(state: StaveState): ConnectorClusterProfileSummary | null {
@@ -8,45 +9,39 @@ export function activeConnectorCluster(state: StaveState): ConnectorClusterProfi
   return active ?? profiles[0] ?? null;
 }
 
-export function isSessionLocationPinned(state: StaveState): boolean {
-  const active = state.sessions.find((s) => s.id === state.activeSessionId);
-  if (!active) return false;
-  const blocks = state.blockIdsBySession[active.id] ?? [];
-  return blocks.length > 0 || active.eventCount > 0;
+function pinnedSession(state: StaveState, sessionId: string) {
+  const session = state.sessions.find((s) => s.id === sessionId);
+  if (!session) return;
+  if (session.eventCount > 0 || state.blockIdsBySession[sessionId]?.length) return session;
+}
+
+export function isSessionLocationPinned(state: StaveState) {
+  return Boolean(pinnedSession(state, state.activeSessionId));
+}
+
+export function resolvedTargetLocation(state: StaveState, view: ComposerView = state) {
+  const pinned = pinnedSession(state, view.activeSessionId);
+  if (pinned)
+    return {
+      env: pinned.executionEnv ?? "local",
+      sshHostId: pinned.sshHostId ?? "",
+      clusterId: pinned.clusterId || state.connector.activeClusterId,
+    };
+  return {
+    env: view.composerTargetEnv,
+    sshHostId: view.composerTargetSshHostId,
+    clusterId: view.composerTargetClusterId || state.connector.activeClusterId,
+  };
 }
 
 export function resolvedTargetEnv(state: StaveState): ExecutionEnvironmentName {
-  if (isSessionLocationPinned(state)) {
-    const active = state.sessions.find((s) => s.id === state.activeSessionId);
-    return active?.executionEnv ?? "local";
-  }
-  return state.composerTargetEnv;
+  return resolvedTargetLocation(state).env;
 }
 
 export function resolvedTargetClusterId(state: StaveState): string {
-  if (isSessionLocationPinned(state)) {
-    const active = state.sessions.find((s) => s.id === state.activeSessionId);
-    return active?.clusterId || state.connector.activeClusterId;
-  }
-  return state.composerTargetClusterId || state.connector.activeClusterId;
+  return resolvedTargetLocation(state).clusterId;
 }
 
 export function resolvedTargetSshHostId(state: StaveState): string {
-  if (isSessionLocationPinned(state)) {
-    const active = state.sessions.find((s) => s.id === state.activeSessionId);
-    return active?.sshHostId ?? "";
-  }
-  return state.composerTargetSshHostId;
-}
-
-export function resolvedTargetLocation(state: StaveState): {
-  readonly env: ExecutionEnvironmentName;
-  readonly clusterId: string;
-  readonly sshHostId: string;
-} {
-  return {
-    env: resolvedTargetEnv(state),
-    clusterId: resolvedTargetClusterId(state),
-    sshHostId: resolvedTargetSshHostId(state),
-  };
+  return resolvedTargetLocation(state).sshHostId;
 }

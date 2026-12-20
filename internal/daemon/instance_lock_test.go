@@ -22,9 +22,9 @@ func TestAcquireInstanceLockSecondAcquireFailsAndReleaseAllowsReacquire(t *testi
 	}
 	defer func() { _ = lock.Release() }()
 
-	assertUnixLockPermissions(t, solirHome, lock.Path())
+	assertUnixLockPermissions(t, solirHome, lock.path)
 
-	rec := lock.Record()
+	rec := lock.record
 	if rec.PID != os.Getpid() || rec.StartTimeUnixNano <= 0 || rec.HostName == "" || rec.SocketPath != sockPath {
 		t.Fatalf("unexpected lock record: %+v", rec)
 	}
@@ -40,7 +40,7 @@ func TestAcquireInstanceLockSecondAcquireFailsAndReleaseAllowsReacquire(t *testi
 	if err := lock.RefreshHeartbeat(); err != nil {
 		t.Fatalf("RefreshHeartbeat: %v", err)
 	}
-	reloaded, err := readInstanceLockRecord(lock.Path())
+	reloaded, err := readInstanceLockRecord(lock.path)
 	if err != nil {
 		t.Fatalf("readInstanceLockRecord: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestAcquireInstanceLockSecondAcquireFailsAndReleaseAllowsReacquire(t *testi
 	if err := lock.Release(); err != nil {
 		t.Fatalf("Release: %v", err)
 	}
-	if _, statErr := os.Lstat(lock.Path()); !errors.Is(statErr, os.ErrNotExist) {
+	if _, statErr := os.Lstat(lock.path); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("expected lock file removed after Release, statErr=%v", statErr)
 	}
 
@@ -128,8 +128,8 @@ func TestAcquireInstanceLockReclaimsStaleDeadPIDAndClonedLocks(t *testing.T) {
 				t.Fatalf("expected stale lock (%s) to be reclaimed, got %v", tc.name, acqErr)
 			}
 			defer func() { _ = lock.Release() }()
-			if lock.Record().PID != os.Getpid() || lock.Record().SocketPath != sockPath {
-				t.Fatalf("unexpected reclaimed lock record: %+v", lock.Record())
+			if lock.record.PID != os.Getpid() || lock.record.SocketPath != sockPath {
+				t.Fatalf("unexpected reclaimed lock record: %+v", lock.record)
 			}
 		})
 	}
@@ -193,8 +193,8 @@ func TestInstanceLockReleaseDoesNotRemoveDifferentOwner(t *testing.T) {
 
 	other := InstanceLockRecord{
 		PID:               os.Getpid(),
-		StartTimeUnixNano: lock.Record().StartTimeUnixNano + 999,
-		HostName:          lock.Record().HostName,
+		StartTimeUnixNano: lock.record.StartTimeUnixNano + 999,
+		HostName:          lock.record.HostName,
 		AcquiredAtUnix:    time.Now().UTC().Unix(),
 		HeartbeatUnix:     time.Now().UTC().Unix(),
 		SocketPath:        "/tmp/two.sock",
@@ -203,14 +203,14 @@ func TestInstanceLockReleaseDoesNotRemoveDifferentOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(lock.Path(), raw, 0o600); err != nil {
+	if err := os.WriteFile(lock.path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := lock.Release(); err != nil {
 		t.Fatalf("Release: %v", err)
 	}
-	stillThere, err := readInstanceLockRecord(lock.Path())
+	stillThere, err := readInstanceLockRecord(lock.path)
 	if err != nil {
 		t.Fatalf("expected other owner's lock file to remain intact, got %v", err)
 	}

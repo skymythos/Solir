@@ -1,3 +1,4 @@
+import { authorizeReverseApproval } from "./clef/reverseApproval";
 import { describe, expect, it } from "vitest";
 import {
   ApprovalReplySchema,
@@ -17,14 +18,17 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SandboxSettingsSchema,
+  MoveSandboxRequestSchema,
   SendPromptRequestSchema,
   SendPromptResponseSchema,
+  UploadAttachmentRequestSchema,
+  UploadAttachmentResponseSchema,
   SessionSchema,
   StatusCode,
   toArrayBuffer,
   toBinary,
 } from "@solir/protocol";
-import { createSolirI18n } from "@solir/i18n";
+import { createSolirI18n, SOLIR_I18N_RESOURCES } from "@solir/i18n";
 import {
   classifyViewportWidth,
   parseThemePreference,
@@ -48,7 +52,10 @@ import {
   parseExternalAppIntent,
 } from "./index";
 
-function makeInMemoryClefEnv(trustAuthorize?: TrustModule["authorize"]) {
+function makeInMemoryClefEnv(
+  trustAuthorize?: TrustModule["authorize"],
+  firstCreate?: Promise<void>
+) {
   const computerUseCalls: string[] = [];
   let hostCuaStatus: ComputerUseHostStatus = {
     available: true,
@@ -68,6 +75,11 @@ function makeInMemoryClefEnv(trustAuthorize?: TrustModule["authorize"]) {
   const cacheMap = new Map<string, ArrayBuffer>();
   const listeners = new Set<(frame: ArrayBuffer) => void>();
   const sentFrames: Uint8Array[] = [];
+  let sessionCount = 0;
+  function firstCreateForSession(count: number) {
+    if (count === 1) return firstCreate;
+    return undefined;
+  }
 
   const emitToClient = (bytes: Uint8Array) => {
     const ab = toArrayBuffer(bytes);
@@ -122,16 +134,31 @@ function makeInMemoryClefEnv(trustAuthorize?: TrustModule["authorize"]) {
               payload: resp,
             })
           );
+        } else if (req.op === ClefOp.SESSION_UPLOAD_ATTACHMENT) {
+          const item = fromBinary(UploadAttachmentRequestSchema, req.payload);
+          emitToClient(
+            encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+              reqId: req.reqId,
+              ok: true,
+              payload: toBinary(
+                UploadAttachmentResponseSchema,
+                create(UploadAttachmentResponseSchema, {
+                  path: item.sessionId + "/" + item.filename,
+                })
+              ),
+            })
+          );
         } else if (req.op === ClefOp.SESSION_CREATE) {
           const createReq = fromBinary(CreateSessionRequestSchema, req.payload);
           const sess = toBinary(
             SessionSchema,
             create(SessionSchema, {
-              id: "sess-created",
+              id: `sess-${++sessionCount}`,
               title: createReq.title,
               toolId: createReq.toolId,
             })
           );
+          await firstCreateForSession(sessionCount);
           emitToClient(
             encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
               reqId: req.reqId,
@@ -235,6 +262,70 @@ function makeInMemoryClefEnv(trustAuthorize?: TrustModule["authorize"]) {
 }
 
 describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, INV-10)", () => {
+  it("promotes the initial draft once and routes side chat through a separate real session", async () => {
+    const env = makeInMemoryClefEnv();
+    const graph = createObjectGraph(env);
+    const dispatch = graph.dispatcher.dispatch;
+    expect(graph.getState().activeSessionId).toBe("");
+    await dispatch({ kind: "composer.seedDraft", text: "first message" });
+    await dispatch({
+      kind: "chat.send",
+      sessionId: "",
+      cli: "claude",
+      prompt: "first message",
+      idempotencyKey: "first",
+    });
+    expect(graph.getState().activeSessionId).toBe("sess-1");
+    expect(graph.getState().composerDraft).toBe("");
+    await dispatch({ kind: "composer.seedDraft", text: "work in progress" });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "sidechat" });
+    await Promise.all(
+      ["question", "follow-up"].map((prompt) =>
+        dispatch({ kind: "sidechat.send", prompt, idempotencyKey: prompt })
+      )
+    );
+    const requests = env.sentFrames
+      .flatMap((bytes) => decodeBinaryFramesChunked(bytes).frames)
+      .filter((frame) => frame.kind === FRAME_KIND.RPC_REQ)
+      .map((frame) => decodeProtoFrame(RpcRequestSchema, frame));
+    expect(requests.filter((req) => req.op === ClefOp.SESSION_CREATE)).toHaveLength(2);
+    const sends = requests
+      .filter((req) => req.op === ClefOp.SESSION_SEND)
+      .map((req) => fromBinary(SendPromptRequestSchema, req.payload));
+    expect(sends.map((req) => req.sessionId)).toEqual(["sess-1", "sess-2", "sess-2"]);
+    expect(graph.getState().activeSessionId).toBe("sess-1");
+    expect(graph.getState().workspaceTabs.find((tab) => tab.kind === "sidechat")?.targetId).toBe(
+      "sess-2"
+    );
+    await dispatch({ kind: "session.create", title: "Other conversation" });
+    expect(graph.getState().activeSessionId).toBe("");
+    expect(graph.getState().sessions).toHaveLength(2);
+    graph.applyEnvelope({
+      sessionId: "sess-2",
+      epoch: 1,
+      seq: 5,
+      type: "block.delta",
+      blockId: "side-reply",
+      blockKind: "text",
+      payload: { delta: "Answer" },
+      createdAt: "2026-12-09T00:00:00Z",
+    });
+    expect(graph.getState().workspaceTabs.some((tab) => tab.targetId === "sess-2")).toBe(false);
+    await dispatch({ kind: "session.select", sessionId: "sess-1" });
+    const state = graph.getState();
+    expect(state.activeSessionId).toBe("sess-1");
+    expect(state.composerDraft).toBe("work in progress");
+    expect(state.workspaceTabs.find((tab) => tab.kind === "sidechat")?.targetId).toBe("sess-2");
+    expect(state.blockIdsBySession["sess-1"]).toEqual(["blk-user-first"]);
+    expect(state.blockIdsBySession["sess-2"]).toEqual([
+      "blk-user-question",
+      "blk-user-follow-up",
+      "side-reply",
+    ]);
+    expect(state.blocksById["side-reply"]?.content).toBe("Answer");
+    graph.dispose();
+  });
+
   it("INV-02: dual ObjectGraph instances share zero mutable singleton state", async () => {
     const g1 = createObjectGraph(makeInMemoryClefEnv());
     const g2 = createObjectGraph(makeInMemoryClefEnv());
@@ -308,6 +399,18 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
     graph.dispose();
   });
 
+  it("refuses unsupported reverse approvals before requesting a native signature", async () => {
+    const env = makeInMemoryClefEnv();
+    const approval = create(ApprovalRequestSchema, {
+      approvalId: "invalid-risk",
+      riskLevel: RiskLevel.UNSPECIFIED,
+      expiresAtUnix: BigInt(Math.floor(Date.now() / 1000) + 120),
+    });
+    await expect(authorizeReverseApproval(env.native, approval)).rejects.toThrow(
+      "Unsupported approval risk level"
+    );
+  });
+
   it("INV-09: Clef reverse APPROVAL_REQUEST invokes TrustModule and rejects forged/empty signatures", async () => {
     const env = makeInMemoryClefEnv();
     const graph = createObjectGraph(env);
@@ -345,6 +448,31 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
     const reply = fromBinary(ApprovalReplySchema, rpcRes.payload);
     expect(reply.grantScope).toBe(GrantScope.ONCE);
     expect(reply.signatureHex).toBe("ab".repeat(64));
+    const count = env.sentFrames.length;
+    env.emitToClient(
+      encodeProtoFrame(FRAME_KIND.RPC_REQ, RpcRequestSchema, {
+        reqId: "kreq-9",
+        op: ClefOp.APPROVAL_REQUEST,
+        payload: apPayload,
+      })
+    );
+    await Promise.resolve();
+    expect(env.sentFrames).toHaveLength(count);
+    env.emitToClient(
+      encodeProtoFrame(FRAME_KIND.RPC_REQ, RpcRequestSchema, {
+        reqId: "kreq-10",
+        op: ClefOp.APPROVAL_REQUEST,
+        payload: apPayload,
+      })
+    );
+    await Promise.resolve();
+    const duplicate = decodeBinaryFramesChunked(env.sentFrames.at(-1) ?? new Uint8Array())
+      .frames[0];
+    if (!duplicate) throw new Error("Missing reply");
+    expect(decodeProtoFrame(RpcResponseSchema, duplicate)).toMatchObject({
+      reqId: "kreq-10",
+      ok: false,
+    });
 
     // Verify empty signature cannot unlock approval
     const badEnv = makeInMemoryClefEnv(async () => ({
@@ -438,7 +566,6 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
     });
     expect(env.sentFrames).toHaveLength(0);
     expect(Object.keys(graph.getState().blocksById)).toHaveLength(0);
-    expect(graph.getState().sideChatBlocks).toHaveLength(0);
 
     // Padded chat.send normalized once at L0
     await graph.dispatcher.dispatch({
@@ -468,9 +595,8 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
     });
     expect(graph.getState().configuredSecrets["OPENAI_API_KEY"]).toBe(true);
 
-    // Blank session.create title defaults once at L0
     await graph.dispatcher.dispatch({ kind: "session.create", title: "   " });
-    expect(graph.getState().sessions[0]?.title).toBe("New Solir Session");
+    expect(graph.getState().sessions).toHaveLength(0);
 
     // Blank project.create dropped at L0
     const frameCountBefore = env.sentFrames.length;
@@ -553,8 +679,8 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
     try {
       await graph.clef.call({
         op: ClefOp.SANDBOX_MOVE_ROOT,
-        reqSchema: SendPromptRequestSchema,
-        reqInit: { sessionId: "s-1", prompt: "x", toolId: "claude", idempotencyKey: "k" },
+        reqSchema: MoveSandboxRequestSchema,
+        reqInit: { newRootPath: "/tmp/test-sandbox" },
         resSchema: SandboxSettingsSchema,
       });
     } catch (err) {
@@ -601,7 +727,7 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
       "This action can only be performed from the local native Solir app."
     );
     expect(formatErrorForToast(hostErr, tZh, "fallback")).toBe(
-      "此操作仅支持在本地原生 Solir 应用中执行。"
+      SOLIR_I18N_RESOURCES["zh-CN"].codes["err.native_host_required"]
     );
 
     const pairedErr = new ClefRpcError({
@@ -615,7 +741,7 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
       "A paired device with cryptographic verification is required for this action."
     );
     expect(formatErrorForToast(pairedErr, tZh, "fallback")).toBe(
-      "此操作需要已完成配对并通过加密验证的设备。"
+      SOLIR_I18N_RESOURCES["zh-CN"].codes["err.paired_device_required"]
     );
 
     // Unknown key falls back cleanly to detail -> reason -> fallback
@@ -674,7 +800,9 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
       kind: "sandbox.moveRoot",
       newRootPath: "/tmp/new-sandbox",
     });
-    expect(graph.getState().toastMessage).toBe("此操作需要已完成配对并通过加密验证的设备。");
+    expect(graph.getState().toastMessage).toBe(
+      SOLIR_I18N_RESOURCES["zh-CN"].codes["err.paired_device_required"]
+    );
     graph.dispose();
   });
 
@@ -802,3 +930,46 @@ function buildComputerUseSandboxPayload(enabled: boolean): Uint8Array {
     })
   );
 }
+
+it("binds pending uploads to one session only on first submit", async () => {
+  let finishCreation: (() => void) | undefined;
+  const first = new Promise<void>((resolve) => {
+    finishCreation = resolve;
+  });
+  const graph = createObjectGraph(makeInMemoryClefEnv(undefined, first));
+  const { dispatch } = graph.dispatcher;
+  await dispatch({ kind: "composer.seedDraft", text: "inspect these" });
+  await dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
+  const blank = graph.getState().sessionViewKey;
+  const uploads = ["first.png", "second.png"].map((filename) =>
+    dispatch({
+      kind: "composer.uploadAttachment",
+      filename,
+      contentBase64: "YQ==",
+      mediaType: "image/png",
+      viewKey: blank,
+    })
+  );
+  await Promise.all(uploads);
+  expect(graph.getState().sessions).toHaveLength(0);
+  expect(graph.getState().composerAttachments).toHaveLength(2);
+  const send = dispatch({
+    kind: "chat.send",
+    sessionId: "",
+    cli: "claude",
+    prompt: "inspect these",
+    idempotencyKey: "attachments",
+  });
+  if (!finishCreation) throw new Error("Missing session request");
+  finishCreation();
+  await send;
+  expect(graph.getState()).toMatchObject({
+    activeSessionId: "sess-1",
+    composerDraft: "",
+    composerAttachments: [],
+    workbenchTab: "files",
+  });
+  expect(graph.getState().backgroundViews.has(blank)).toBe(false);
+  expect(graph.getState().sessions).toHaveLength(1);
+  graph.dispose();
+});

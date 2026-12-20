@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCreateGitCheckpointNonGitDirReturnsGracefully(t *testing.T) {
@@ -159,11 +160,8 @@ func TestRestoreGitCheckpointRejectsInvalidSHAAndSupportsWorktrees(t *testing.T)
 		t.Fatal("expected unknown treeSHA to fail")
 	}
 
-	wtBase := filepath.Join(t.TempDir(), "worktrees")
-	wtDir, mode, _, _, err := PrepareSessionWorktree(ctx, repoDir, wtBase, "sess-wt-cp", "checkpoint-wt")
-	if err != nil || mode != "worktree" {
-		t.Fatalf("PrepareSessionWorktree failed: mode=%q err=%v", mode, err)
-	}
+	_, info := createTestWorktree(t, repoDir)
+	wtDir := info.Path
 
 	if err := os.WriteFile(filepath.Join(wtDir, "wt.txt"), []byte("before\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -185,41 +183,37 @@ func TestRestoreGitCheckpointRejectsInvalidSHAAndSupportsWorktrees(t *testing.T)
 	}
 }
 
-func TestCreateGitCheckpointCapturesSameSizeRacyEdit(t *testing.T) {
-	ctx := context.Background()
-	dir := initGitOpsTestRepo(t)
-	appPath := filepath.Join(dir, "app.go")
-	if err := os.WriteFile(appPath, []byte("v0\n"), 0o644); err != nil {
+func TestCheckpointReadsSameSizeEditWithUnchangedTimestamp(t *testing.T) {
+	repo := t.TempDir()
+	setupWorktreeTestRepo(t, repo)
+	runWorktreeTestGit(t, repo, "config", "core.trustctime", "false")
+	runWorktreeTestGit(t, repo, "config", "core.checkStat", "minimal")
+	nested := filepath.Join(repo, "nested")
+	if err := os.Mkdir(nested, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := RunGit(ctx, dir, "add", "app.go"); err != nil {
-		t.Fatalf("git add: %v (%s)", err, out)
+	stamp := time.Unix(1500000000, 0)
+	write := func(content string) {
+		t.Helper()
+		path := filepath.Join(repo, "app.txt")
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if out, err := RunGit(ctx, dir, "commit", "-m", "seed"); err != nil {
-		t.Fatalf("git commit: %v (%s)", err, out)
-	}
-	idxInfo, err := os.Stat(filepath.Join(dir, ".git", "index"))
-	if err != nil {
-		t.Fatalf("stat .git/index: %v", err)
-	}
-	if err := os.WriteFile(appPath, []byte("v1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(appPath, idxInfo.ModTime(), idxInfo.ModTime()); err != nil {
-		t.Fatalf("chtimes app.go: %v", err)
-	}
-	treeSHA, _, ok, err := CreateGitCheckpoint(ctx, dir, "sess-racy", "run-1")
+	write("v0\n")
+	runWorktreeTestGit(t, repo, "add", "app.txt")
+	write("v1\n")
+	tree, _, ok, err := CreateGitCheckpoint(t.Context(), nested, "sess-1", "run-1")
 	if err != nil || !ok {
-		t.Fatalf("CreateGitCheckpoint: ok=%v err=%v", ok, err)
+		t.Fatalf("checkpoint failed: %v", err)
 	}
-	if err := os.WriteFile(appPath, []byte("v2\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if got := runWorktreeTestGit(t, repo, "show", tree+":app.txt"); got != "v1\n" {
+		t.Fatalf("expected current content, got %q", got)
 	}
-	if _, err := RestoreGitCheckpoint(ctx, dir, treeSHA); err != nil {
-		t.Fatalf("RestoreGitCheckpoint: %v", err)
-	}
-	got, err := os.ReadFile(appPath)
-	if err != nil || string(got) != "v1\n" {
-		t.Fatalf("expected app.go restored to v1, got %q err=%v", string(got), err)
+	if got := runWorktreeTestGit(t, repo, "show", ":app.txt"); got != "v0\n" {
+		t.Fatalf("checkpoint changed user's staged content to %q", got)
 	}
 }

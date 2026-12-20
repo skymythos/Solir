@@ -11,8 +11,6 @@
     "packages/protocol/src/generated/**",
     "packages/i18n/src/generated/**",
     "packages/ui-react/src/primitives/dev-liquid-glass/**",
-    "internal/web/static/**",
-    "design/**",
     "dist/**",
     "target/**",
     "desktop/**"
@@ -40,7 +38,17 @@
     ],
     "typescript/no-explicit-any": "error",
     "import/no-cycle": "error",
-    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    "import/no-unassigned-import": [
+      "error",
+      {
+        "allow": [
+          "**/*.css",
+          "core-js/modules/es.map.get-or-insert-computed.js",
+          "core-js/modules/es.weak-map.get-or-insert-computed.js",
+          "core-js/modules/es.math.sum-precise.js"
+        ]
+      }
+    ],
     "react/react-in-jsx-scope": "off",
     "unicorn/no-null": "off",
     "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }]
@@ -49,7 +57,7 @@
     {
       "files": [
         "packages/ui-react/src/components/**/*.{ts,tsx}",
-        "apps/web/src/main.tsx"
+        "apps/canvas/src/main.tsx"
       ],
       "rules": {
         "stave/no-switch": "error",

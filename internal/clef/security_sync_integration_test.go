@@ -1,7 +1,6 @@
 package clef
 
 import (
-	"context"
 	"net"
 	"os"
 	"path/filepath"
@@ -30,10 +29,6 @@ type testGatewayEnv struct {
 
 func newTestGatewayEnv(t *testing.T, solirHome, userHome string) *testGatewayEnv {
 	t.Helper()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +49,6 @@ func newTestGatewayEnv(t *testing.T, solirHome, userHome string) *testGatewayEnv
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       eb,
 		Sessions:  sessStore,
@@ -77,23 +71,17 @@ func newTestGatewayEnv(t *testing.T, solirHome, userHome string) *testGatewayEnv
 
 func dialPipePeer(t *testing.T, gw *Gateway, peer PeerContext) net.Conn {
 	t.Helper()
-	serverPipe, clientPipe := net.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = gw.ServeStream(ctx, serverPipe, peer)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		_ = clientPipe.Close()
-		_ = serverPipe.Close()
-		<-done
-	})
-	return clientPipe
+	conn, stop := startPeerPipe(t, gw, peer)
+	t.Cleanup(stop)
+	return conn
 }
 
 func callPipeRPC(t *testing.T, conn net.Conn, reqID string, op clefpb.ClefOp, msg proto.Message) *clefpb.RpcResponse {
+	t.Helper()
+	return callKeyedRPC(t, conn, reqID, "", op, msg)
+}
+
+func callKeyedRPC(t *testing.T, conn net.Conn, reqID, key string, op clefpb.ClefOp, msg proto.Message) *clefpb.RpcResponse {
 	t.Helper()
 	var payload []byte
 	if msg != nil {
@@ -103,7 +91,7 @@ func callPipeRPC(t *testing.T, conn net.Conn, reqID string, op clefpb.ClefOp, ms
 			t.Fatal(err)
 		}
 	}
-	raw, err := proto.Marshal(&clefpb.RpcRequest{ReqId: reqID, Op: op, Payload: payload})
+	raw, err := proto.Marshal(&clefpb.RpcRequest{ReqId: reqID, Op: op, Payload: payload, IdempotencyKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +133,7 @@ func TestRemoteIrohPeerDeniedOnAllMaasOpsAndCannotEscalateProjectGrant(t *testin
 		clefpb.ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING,
 	}
 	for _, op := range maasOps {
-		tier, ok := OpTrustTierFor(op)
+		tier, ok := opTrustTiers[op]
 		if !ok || tier != TrustLocalHostOnly {
 			t.Fatalf("expected %s to be TrustLocalHostOnly, got ok=%v tier=%v", op, ok, tier)
 		}
@@ -308,13 +296,16 @@ func TestMaasSecretsAreRAMOnlyNeverPersistedAndEnvUnsetApplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ep, _ := env.gw.activeComputerUseEndpoint()
+	ep, _ := env.gw.prepareComputerUseForRun()
 	envOverlay := buildToolEnvOverlay(map[string]string{}, ep, env.gw.RuntimeSecrets(), nil)
 	if _, leaked := envOverlay[MaasSecretKey(providerID)]; leaked {
 		t.Fatalf("raw maas:<id> key must not leak into child env overlay")
 	}
 	var args []string
-	envUnset := env.gw.applyMaasRunBinding(layout.Root, "codex", "gpt-5.4", envOverlay, &args)
+	envUnset, err := env.gw.applyMaasRunBinding(layout.Root, "codex", "gpt-5.4", envOverlay, &args)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !slices.Contains(envUnset, "OPENAI_API_KEY") {
 		t.Fatalf("expected OPENAI_API_KEY in envUnset, got %v", envUnset)
 	}
@@ -328,10 +319,14 @@ func TestMaasSecretsAreRAMOnlyNeverPersistedAndEnvUnsetApplied(t *testing.T) {
 		t.Fatalf("expected CODEX_HOME under SandboxRoot/maas-homes, got %q", envOverlay["CODEX_HOME"])
 	}
 
-	if scrubbed := env.gw.Scrubber().ScrubString("leak " + secretKey); strings.Contains(scrubbed, secretKey) {
+	if scrubbed := env.gw.scrubber.ScrubString("leak " + secretKey); strings.Contains(scrubbed, secretKey) {
 		t.Fatalf("expected SecretScrubber to mask RAM MaaS secret, got %q", scrubbed)
 	}
 
+	env.gw.ApplyHostSecrets(nil, []string{MaasSecretKey(providerID)})
+	if _, err := env.gw.applyMaasRunBinding(layout.Root, "codex", "gpt-5.4", map[string]string{}, &args); err == nil {
+		t.Fatal("MaaS must fail closed without a key")
+	}
 	ssrfRes := callPipeRPC(t, localConn, "maas-ssrf", clefpb.ClefOp_CLEF_OP_MAAS_UPSERT_PROVIDER, &clefpb.UpsertMaasProviderRequest{
 		Id:      "prov-ssrf",
 		Name:    "SSRF",
@@ -362,19 +357,6 @@ func TestCausalSyncReplayBarrierRestartEpochAndLazyBlockPagination(t *testing.T)
 	var createdSess clefpb.Session
 	if err := proto.Unmarshal(sessRes.GetPayload(), &createdSess); err != nil {
 		t.Fatal(err)
-	}
-
-	tabRes := callPipeRPC(t, conn1, "tab-upsert", clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_UPSERT, &clefpb.UpsertWorkspaceTabRequest{
-		Tab: &clefpb.WorkspaceTab{
-			Id:        "tab-diff-1",
-			Kind:      "diff",
-			Title:     "Changes",
-			SessionId: createdSess.GetId(),
-		},
-		Activate: true,
-	})
-	if !tabRes.GetOk() {
-		t.Fatalf("upsert workspace tab failed: %+v", tabRes.GetError())
 	}
 
 	for i := 1; i <= 5; i++ {
@@ -486,9 +468,6 @@ func TestCausalSyncReplayBarrierRestartEpochAndLazyBlockPagination(t *testing.T)
 	if len(boot2.GetSessions()) != 1 || boot2.GetSessions()[0].GetId() != createdSess.GetId() {
 		t.Fatalf("expected restored session %s after restart, got %+v", createdSess.GetId(), boot2.GetSessions())
 	}
-	if len(boot2.GetWorkspaceTabs()) != 1 || boot2.GetActiveWorkspaceTabId() != "tab-diff-1" {
-		t.Fatalf("expected restored workspace tabs after restart, got tabs=%+v active=%q", boot2.GetWorkspaceTabs(), boot2.GetActiveWorkspaceTabId())
-	}
 	if len(boot2.GetInitialBlocks()) != 0 {
 		t.Fatalf("expected BootstrapLite with 0 initial_blocks, got %d", len(boot2.GetInitialBlocks()))
 	}
@@ -559,8 +538,13 @@ func TestUploadAttachmentContentAddressedAndScopeValidated(t *testing.T) {
 		Transport: "unix-socket",
 	})
 
+	owner, err := env.gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := owner.GetId()
 	upRes := callPipeRPC(t, localConn, "up-1", clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT, &clefpb.UploadAttachmentRequest{
-		SessionId: "sess-att",
+		SessionId: sid,
 		Filename:  "notes.txt",
 		Content:   []byte("hello content-addressed attachment"),
 	})
@@ -571,7 +555,7 @@ func TestUploadAttachmentContentAddressedAndScopeValidated(t *testing.T) {
 	if err := proto.Unmarshal(upRes.GetPayload(), &up); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(up.GetPath(), "solir://attachments/sess-att/") || len(up.GetSha256()) != 64 {
+	if !strings.HasPrefix(up.GetPath(), "solir://attachments/"+sid+"/") || len(up.GetSha256()) != 64 {
 		t.Fatalf("expected canonical solir://attachments URI and sha256, got %+v", &up)
 	}
 	if strings.Contains(up.GetPath(), env.solirHome) {
@@ -580,7 +564,7 @@ func TestUploadAttachmentContentAddressedAndScopeValidated(t *testing.T) {
 
 	oversized := make([]byte, maxAttachmentUploadBytes+1)
 	overRes := callPipeRPC(t, localConn, "up-big", clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT, &clefpb.UploadAttachmentRequest{
-		SessionId: "sess-att",
+		SessionId: sid,
 		Filename:  "huge.bin",
 		Content:   oversized,
 	})
@@ -592,22 +576,62 @@ func TestUploadAttachmentContentAddressedAndScopeValidated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	staged, err := env.gw.resolveValidatedAttachments("sess-att", []string{up.GetPath()}, layout)
+	staged, err := env.gw.resolveValidatedAttachments(sid, []string{up.GetPath()}, layout)
 	if err != nil {
 		t.Fatalf("resolveValidatedAttachments failed on valid URI: %v", err)
 	}
-	if len(staged) != 1 || !strings.HasPrefix(staged[0], layout.Root) {
+	if len(staged.paths) != 1 || !strings.HasPrefix(staged.paths[0], layout.Root) {
 		t.Fatalf("expected attachment staged inside SandboxRoot, got %v", staged)
 	}
-	if _, err := env.gw.resolveValidatedAttachments("sess-att", []string{"/etc/passwd"}, layout); err == nil {
+	if _, err := env.gw.resolveValidatedAttachments(sid, []string{"/etc/passwd"}, layout); err == nil {
 		t.Fatalf("expected ungranted host path /etc/passwd to be rejected")
 	}
 
-	sysPrompt, _, envAdd := env.gw.resolveMountedRunContext([]string{"verify-solir"}, []string{"docs-mcp"}, nil)
+	sysPrompt, _, envAdd, _ := env.gw.resolveMountedRunContext([]string{"verify-solir"}, []string{"docs-mcp"}, nil)
 	if envAdd["SOLIR_MOUNTED_SKILLS"] != "verify-solir" || envAdd["SOLIR_MOUNTED_MCPS"] != "docs-mcp" {
 		t.Fatalf("expected mounted skills/mcps wired into env, got %+v", envAdd)
 	}
 	if !strings.Contains(sysPrompt, "verify-solir") {
 		t.Fatalf("expected mounted skill wired into run system prompt, got %q", sysPrompt)
+	}
+}
+
+func TestBlobChunkIsAddressedToTheFetchingRequest(t *testing.T) {
+	g, _ := newWave2BGateway(t, nil)
+	sess, err := g.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, _, err := g.cfg.Sessions.StoreAttachment(sess.GetId(), []byte("data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := dialPipePeer(t, g, PeerContext{Transport: "unix-socket"})
+	payload, err := proto.Marshal(&clefpb.BlobFetchRequest{SessionId: sess.GetId(), Sha256: digest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := proto.Marshal(&clefpb.RpcRequest{ReqId: "fetch-owner", Op: clefpb.ClefOp_CLEF_OP_BLOB_FETCH, Payload: payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bus.EncodeFrame(conn, bus.FrameKindRPCReq, raw); err != nil {
+		t.Fatal(err)
+	}
+	kind, chunk, err := bus.DecodeFrame(conn)
+	if err != nil || kind != bus.FrameKindBlobChunk {
+		t.Fatalf("expected a binary chunk, got %v: %v", kind, err)
+	}
+	id, data, err := bus.DecodeBinaryChunk(chunk)
+	if err != nil || id != "fetch-owner" || string(data) != "data" {
+		t.Fatalf("wrong chunk %q: %v", id, err)
+	}
+	kind, body, err := bus.DecodeFrame(conn)
+	if err != nil || kind != bus.FrameKindRPCRes {
+		t.Fatalf("expected a receipt, got %v: %v", kind, err)
+	}
+	var response clefpb.RpcResponse
+	if err := proto.Unmarshal(body, &response); err != nil || !response.GetOk() || response.GetReqId() != id {
+		t.Fatalf("wrong receipt for %s: %v", id, err)
 	}
 }

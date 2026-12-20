@@ -1,56 +1,27 @@
 export type ParsedConnectorDeepLinkUrl =
   | {
       readonly kind: "pair";
-      readonly rawUrl: string;
       readonly endpointUrl: string;
       readonly pairingCode: string;
       readonly label: string;
     }
   | {
       readonly kind: "pack-config";
-      readonly rawUrl: string;
       readonly serverUrl: string;
       readonly workspaceId: string;
     };
 
-function normalizeSafeHttpEndpoint(raw: string | null): string {
+export function normalizeConnectorEndpointUrl(raw: string | null): string {
   const trimmed = (raw ?? "").trim();
   if (!trimmed) return "";
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (parsed.username || parsed.password) return "";
     return parsed.origin + parsed.pathname.replace(/\/+$/, "");
   } catch {
     return "";
   }
-}
-
-export function normalizeConnectorEndpointUrl(raw: string): string {
-  return normalizeSafeHttpEndpoint(raw);
-}
-
-function buildPairIntent(parsed: URL, rawUrl: string): ParsedConnectorDeepLinkUrl {
-  const rawEndpoint = parsed.searchParams.get("endpoint") ?? parsed.searchParams.get("server");
-  const code = parsed.searchParams.get("code") ?? "";
-  const label = parsed.searchParams.get("label") ?? "";
-  return {
-    kind: "pair",
-    rawUrl,
-    endpointUrl: normalizeSafeHttpEndpoint(rawEndpoint),
-    pairingCode: code.trim(),
-    label: label.trim(),
-  };
-}
-
-function buildPackConfigIntent(parsed: URL, rawUrl: string): ParsedConnectorDeepLinkUrl {
-  const rawServer = parsed.searchParams.get("server") ?? parsed.searchParams.get("endpoint");
-  const workspace = parsed.searchParams.get("workspace") ?? "";
-  return {
-    kind: "pack-config",
-    rawUrl,
-    serverUrl: normalizeSafeHttpEndpoint(rawServer),
-    workspaceId: workspace.trim(),
-  };
 }
 
 export function parseConnectorDeepLinkUrl(rawUrl: string): ParsedConnectorDeepLinkUrl | null {
@@ -64,7 +35,28 @@ export function parseConnectorDeepLinkUrl(rawUrl: string): ParsedConnectorDeepLi
   }
   if (parsed.protocol !== "skymythos-connector:") return null;
   const action = (parsed.hostname || parsed.pathname.replace(/^\/+/, "")).toLowerCase();
-  if (action === "pair") return buildPairIntent(parsed, trimmed);
-  if (action === "pack-config") return buildPackConfigIntent(parsed, trimmed);
+  if (action === "pair") return parsePair(parsed.searchParams);
+  if (action === "pack-config") return parsePackConfig(parsed.searchParams);
   return null;
+}
+
+function parsePair(params: URLSearchParams): ParsedConnectorDeepLinkUrl | null {
+  const endpointUrl = normalizeConnectorEndpointUrl(params.get("endpoint") ?? params.get("server"));
+  if (!endpointUrl) return null;
+  return {
+    kind: "pair",
+    endpointUrl,
+    pairingCode: params.get("code")?.trim() ?? "",
+    label: params.get("label")?.trim() ?? "",
+  };
+}
+
+function parsePackConfig(params: URLSearchParams): ParsedConnectorDeepLinkUrl | null {
+  const serverUrl = normalizeConnectorEndpointUrl(params.get("server") ?? params.get("endpoint"));
+  if (!serverUrl) return null;
+  return {
+    kind: "pack-config",
+    serverUrl,
+    workspaceId: params.get("workspace")?.trim() ?? "",
+  };
 }

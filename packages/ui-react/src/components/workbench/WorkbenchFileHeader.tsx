@@ -1,3 +1,4 @@
+import { FilePathLabel } from "../FilePathLabel";
 import { AlertTriangle, Code2, Copy, Eye, Loader2, RotateCcw, Save } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -53,11 +54,11 @@ function PreviewSourceToggle({
         aria-pressed={viewMode === "preview"}
         onClick={() => onChangeMode("preview")}
         className={cn(
-          "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors",
+          "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           segmentClass(viewMode === "preview")
         )}
       >
-        <Eye className="size-3" />
+        <Eye className="size-3.5" />
         <span>{t("files.modePreview")}</span>
       </button>
       {!isBinary && (
@@ -67,11 +68,11 @@ function PreviewSourceToggle({
           aria-pressed={viewMode === "source"}
           onClick={() => onChangeMode("source")}
           className={cn(
-            "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors",
+            "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring",
             segmentClass(viewMode === "source")
           )}
         >
-          <Code2 className="size-3" />
+          <Code2 className="size-3.5" />
           <span>{t("files.modeSource")}</span>
         </button>
       )}
@@ -95,15 +96,17 @@ function FileSaveButton({
   return (
     <Button
       type="button"
-      size="sm"
+      size="icon-sm"
+      variant="ghost"
+      aria-label={t("files.save")}
+      title={t("files.save")}
       disabled={!isDirty || saving}
       data-testid="solir-file-save-btn"
       onClick={onSave}
-      className="h-6 gap-1 px-2 text-[11px]"
+      className="size-7"
     >
       {saving && <Loader2 className="size-3 animate-spin" />}
-      {!saving && <Save className="size-3" />}
-      <span>{t("files.save")}</span>
+      {!saving && <Save className="size-3.5" />}
     </Button>
   );
 }
@@ -111,7 +114,7 @@ function FileSaveButton({
 function FileSaveControls(props: WorkbenchFileHeaderProps) {
   const { t } = useI18n();
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-0.5">
       {props.previewKind && (
         <PreviewSourceToggle
           viewMode={props.viewMode}
@@ -120,7 +123,7 @@ function FileSaveControls(props: WorkbenchFileHeaderProps) {
         />
       )}
       {props.lineCount > 0 && props.viewMode === "source" && (
-        <span className="font-mono text-[10px] text-muted-foreground">
+        <span className="mr-1 text-[11px] tabular-nums text-muted-foreground">
           {t("files.linesCount", { count: props.lineCount })}
         </span>
       )}
@@ -128,13 +131,14 @@ function FileSaveControls(props: WorkbenchFileHeaderProps) {
         <Button
           type="button"
           variant="ghost"
-          size="sm"
+          size="icon-sm"
+          title={t("files.revert")}
+          aria-label={t("files.revert")}
           data-testid="solir-file-revert-btn"
           onClick={props.onRevert}
-          className="h-6 gap-1 px-1.5 text-[11px]"
+          className="size-7"
         >
-          <RotateCcw className="size-3" />
-          <span>{t("files.revert")}</span>
+          <RotateCcw className="size-3.5" />
         </Button>
       )}
       <FileSaveButton
@@ -151,9 +155,9 @@ function FileSaveControls(props: WorkbenchFileHeaderProps) {
           aria-label={t("files.copyAria")}
           title={t("files.copyAria")}
           onClick={props.onCopy}
-          className="size-6"
+          className="size-7"
         >
-          <Copy className="size-3" />
+          <Copy className="size-3.5" />
         </Button>
       )}
       <OpenInHostMenu
@@ -181,7 +185,7 @@ function FileConflictBanner({
     >
       <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
         <AlertTriangle className="size-3.5 shrink-0" />
-        <span className="truncate">{t("files.conflictMessage", { detail: conflict })}</span>
+        <span title={conflict}>{t("files.conflictMessage")}</span>
       </span>
       <Button
         type="button"
@@ -200,12 +204,10 @@ function FileConflictBanner({
 export function WorkbenchFileHeader(props: WorkbenchFileHeaderProps) {
   const { t } = useI18n();
   return (
-    <div className="shrink-0 border-b border-border bg-secondary/50">
-      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 text-xs">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate font-mono font-medium text-foreground">
-            {props.filePath}
-          </span>
+    <div className="shrink-0 border-b border-border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 text-xs">
+        <div className="flex min-w-0 flex-[1_1_10rem] items-center gap-1.5">
+          <FilePathLabel path={props.filePath} />
           {props.isDirty && (
             <Badge variant="warn" data-testid="solir-file-dirty-badge" className="shrink-0">
               {t("files.unsavedBadge")}

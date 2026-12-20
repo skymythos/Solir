@@ -18,7 +18,7 @@ func TestRetireProcessTreeSelfAndAncestorImmunity(t *testing.T) {
 		if protectedPID <= 1 {
 			continue
 		}
-		report := RetireProcessTree(protectedPID, 50*time.Millisecond)
+		report := retireProcessTree(protectedPID, 50*time.Millisecond)
 		if len(report.SignaledPIDs) != 0 {
 			t.Fatalf("expected 0 signaled pids for protected pid %d, got %+v", protectedPID, report)
 		}
@@ -31,7 +31,7 @@ func TestRetireProcessTreeSelfAndAncestorImmunity(t *testing.T) {
 	}
 
 	for _, lowPID := range []int{-1, 0, 1} {
-		report := RetireProcessTree(lowPID, 50*time.Millisecond)
+		report := retireProcessTree(lowPID, 50*time.Millisecond)
 		if len(report.SignaledPIDs) != 0 || report.ForceKilled {
 			t.Fatalf("expected no signals for pid %d, got %+v", lowPID, report)
 		}
@@ -138,7 +138,7 @@ func TestRetireProcessTreeEscalatesToSIGKILLOnTermResistantChild(t *testing.T) {
 	}()
 
 	grandchildPID := waitPIDFile(t, pidFile, 5*time.Second)
-	report := RetireProcessTree(cmd.Process.Pid, 80*time.Millisecond)
+	report := retireProcessTree(cmd.Process.Pid, 80*time.Millisecond)
 	select {
 	case waitErr := <-waitDone:
 		if waitErr == nil {
@@ -205,25 +205,25 @@ func TestAgentPTYViewWriteStdinPolicyGate(t *testing.T) {
 		"echo nul\x00byte\n",
 	}
 	for _, payload := range blockedPayloads {
-		if writeErr := view.Write("guard-sb", []byte(payload)); !errors.Is(writeErr, ErrPTYWriteDenied) {
+		if writeErr := view.Write(t.Context(), "guard-sb", []byte(payload)); !errors.Is(writeErr, ErrPTYWriteDenied) {
 			t.Fatalf("expected ErrPTYWriteDenied for %q, got %v", payload, writeErr)
 		}
 	}
 
-	if writeErr := view.Write("guard-sb", []byte("printf 'SAFE_%s\\n' OK\n")); writeErr != nil {
+	if writeErr := view.Write(t.Context(), "guard-sb", []byte("printf 'SAFE_%s\\n' OK\n")); writeErr != nil {
 		t.Fatalf("expected safe agent stdin write to succeed, got %v", writeErr)
 	}
 	collector.waitContains(t, "guard-sb", "SAFE_OK", 5*time.Second)
 
 	nilPolicyView := &AgentPTYView{sandboxed: mgr.sandboxed}
-	if writeErr := nilPolicyView.Write("guard-sb", []byte("echo hi\n")); !errors.Is(writeErr, ErrPTYWriteDenied) {
+	if writeErr := nilPolicyView.Write(t.Context(), "guard-sb", []byte("echo hi\n")); !errors.Is(writeErr, ErrPTYWriteDenied) {
 		t.Fatalf("expected fail-closed ErrPTYWriteDenied when writePolicy is nil, got %v", writeErr)
 	}
 
 	strictMgr := NewPTYManager(PTYManagerConfig{
 		Policy:           policy,
 		UserHome:         userHome,
-		WriteStdinPolicy: DenyAllWriteStdinPolicy,
+		WriteStdinPolicy: func(context.Context, PtySessionInfo, []byte) error { return ErrPTYWriteDenied },
 	})
 	defer func() { _ = strictMgr.Close() }()
 	if _, err := strictMgr.Spawn(context.Background(), PtySpawnInput{
@@ -234,8 +234,8 @@ func TestAgentPTYViewWriteStdinPolicyGate(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Spawn strict: %v", err)
 	}
-	if writeErr := strictMgr.AgentView().Write("strict-sb", []byte("echo hi\n")); !errors.Is(writeErr, ErrPTYWriteDenied) {
-		t.Fatalf("expected custom DenyAllWriteStdinPolicy to reject safe write, got %v", writeErr)
+	if writeErr := strictMgr.AgentView().Write(t.Context(), "strict-sb", []byte("echo hi\n")); !errors.Is(writeErr, ErrPTYWriteDenied) {
+		t.Fatalf("expected custom policy to reject safe write, got %v", writeErr)
 	}
 
 	noAutoAllowInfo := PtySessionInfo{
@@ -243,7 +243,7 @@ func TestAgentPTYViewWriteStdinPolicyGate(t *testing.T) {
 		Profile:          PtyProfileSandboxed,
 		SandboxAutoAllow: false,
 	}
-	if writeErr := DefaultAgentWriteStdinPolicy(noAutoAllowInfo, []byte("echo hi\n")); !errors.Is(writeErr, ErrPTYWriteDenied) {
+	if writeErr := DefaultAgentWriteStdinPolicy(t.Context(), noAutoAllowInfo, []byte("echo hi\n")); !errors.Is(writeErr, ErrPTYWriteDenied) {
 		t.Fatalf("expected SandboxAutoAllow=false to be denied, got %v", writeErr)
 	}
 }

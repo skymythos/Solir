@@ -1,3 +1,4 @@
+import { PtyChunkHub } from "./controllers/ptyChunkHub";
 import { describe, expect, it } from "vitest";
 import {
   BootstrapResponseSchema,
@@ -22,17 +23,15 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SandboxSettingsSchema,
+  SendPromptRequestSchema,
   SendPromptResponseSchema,
+  UploadAttachmentRequestSchema,
+  UploadAttachmentResponseSchema,
   toArrayBuffer,
   toBinary,
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
-import {
-  createObjectGraph,
-  parseExternalAppIntent,
-  type BrowserSlotBridge,
-  type PtyBinaryBridge,
-} from "./index";
+import { createObjectGraph, parseExternalAppIntent, type BrowserSlotBridge } from "./index";
 
 interface PtyRpcState {
   readonly sessions: Map<
@@ -55,6 +54,9 @@ interface PtyRpcState {
 function makeNativeWithPtyLink() {
   const listeners = new Set<(frame: ArrayBuffer) => void>();
   const state: PtyRpcState = { sessions: new Map(), sentRawPtyFrames: [] };
+  const uploaded: ReturnType<typeof fromBinary<typeof UploadAttachmentRequestSchema>>[] = [];
+  const prompts: ReturnType<typeof fromBinary<typeof SendPromptRequestSchema>>[] = [];
+  const replies = { rejectUpload: false };
   let spawnSeq = 0;
 
   const emitFrame = (bytes: Uint8Array) => {
@@ -76,6 +78,16 @@ function makeNativeWithPtyLink() {
           BootstrapResponseSchema,
           create(BootstrapResponseSchema, {
             daemonEpoch: 3n,
+            projects: [{ id: "p", dir: "/workspace", name: "Project" }],
+            sessions: [
+              {
+                id: "thread",
+                title: "Worker",
+                projectId: "p",
+                worktreePath: "/workspace/thread",
+                worktreeMode: "worktree",
+              },
+            ],
             sandbox: create(SandboxSettingsSchema, {
               rootPath: "/tmp/solir-sandbox",
               activeProfileId: "default",
@@ -86,6 +98,16 @@ function makeNativeWithPtyLink() {
       );
       return;
     }
+    if (
+      [
+        ClefOp.PROJECT_LIST_FILES,
+        ClefOp.PROJECT_DIFF,
+        ClefOp.PROJECT_LIST_THREADS,
+        ClefOp.PROJECT_MEMORY_GET,
+        ClefOp.PROJECT_ARTIFACTS_LIST,
+      ].includes(req.op)
+    )
+      return respondOk(req.reqId, new Uint8Array());
     if (req.op === ClefOp.PTY_SPAWN) {
       const spawnReq = fromBinary(PtySpawnRequestSchema, req.payload);
       spawnSeq += 1;
@@ -142,7 +164,23 @@ function makeNativeWithPtyLink() {
       );
       return;
     }
+    handleChatRpc(req);
+  };
+
+  const handleChatRpc = (req: ReturnType<typeof decodeProtoFrame<typeof RpcRequestSchema>>) => {
+    if (req.op === ClefOp.SESSION_UPLOAD_ATTACHMENT) {
+      const upload = fromBinary(UploadAttachmentRequestSchema, req.payload);
+      uploaded.push(upload);
+      let path = "solir://attachments/" + upload.sessionId + "/" + upload.filename;
+      if (replies.rejectUpload) path = "";
+      respondOk(
+        req.reqId,
+        toBinary(UploadAttachmentResponseSchema, create(UploadAttachmentResponseSchema, { path }))
+      );
+      return;
+    }
     if (req.op === ClefOp.SESSION_SEND) {
+      prompts.push(fromBinary(SendPromptRequestSchema, req.payload));
       respondOk(
         req.reqId,
         toBinary(SendPromptResponseSchema, create(SendPromptResponseSchema, { userEventSeq: 1n }))
@@ -209,7 +247,7 @@ function makeNativeWithPtyLink() {
     desktop: {},
   };
 
-  return { native, state, emitFrame };
+  return { native, state, emitFrame, uploaded, prompts, replies };
 }
 
 function makeCapabilities(supportsLocalPty: boolean): Capabilities {
@@ -226,13 +264,7 @@ function makeCapabilities(supportsLocalPty: boolean): Capabilities {
 }
 
 function handleMockCookieOp(op: unknown) {
-  if (op === "listChromeProfiles") {
-    return {
-      ok: true,
-      profiles: [{ id: "Default", name: "Personal", email: "user@example.com" }],
-    };
-  }
-  if (op === "importChromeCookies" || op === "importJsonCookies") {
+  if (op === "importJsonCookies") {
     return { ok: true, cookieImport: { importedCount: 7, skippedCount: 1, domainsCount: 2 } };
   }
   return null;
@@ -272,6 +304,7 @@ function makeMockBrowserBridge() {
         activeTabId = entry.tabId;
         return { ok: true, tabs: [...tabs], activeTabId };
       }
+      if (req.op === "listTabs") return { ok: true, tabs: [...tabs], activeTabId };
       if (req.op === "activateTab") {
         activeTabId = String(req.tabId);
         return { ok: true, tabs: [...tabs], activeTabId };
@@ -300,13 +333,11 @@ function makeMockBrowserBridge() {
 }
 
 describe("Dual-Lane PTY Controller & 0x31 Binary Routing", () => {
-  it("maps sandboxAutoAllow, spawns sandboxed & host_shell PTYs, resizes, routes 0x31 chunks, and kills cleanly", async () => {
+  it("maps sandboxAutoAllow, requires isolated sandboxed PTYs, resizes, routes 0x31 chunks, and kills cleanly", async () => {
     const env = makeNativeWithPtyLink();
     const graph = createObjectGraph({
       native: env.native,
       capabilities: makeCapabilities(true),
-      ptyBridge: null,
-      browserBridge: null,
     });
 
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
@@ -329,9 +360,13 @@ describe("Dual-Lane PTY Controller & 0x31 Binary Routing", () => {
       cols: 90,
       rows: 25,
     });
-    expect(graph.getState().activePtySessionId).toBe("pty-2");
-    expect(graph.getState().ptySessionsById["pty-2"]?.profile).toBe("host_shell");
-    expect(graph.getState().ptySessionsById["pty-2"]?.sandboxAutoAllow).toBe(false);
+    expect(graph.getState().activePtySessionId).toBe("pty-1");
+    expect(graph.getState().ptySessionsById["pty-1"]).toMatchObject({
+      cwd: "/workspace/thread",
+      projectId: "p",
+    });
+    expect(env.state.sessions.size).toBe(1);
+    await graph.dispatcher.dispatch({ kind: "pty.spawn", profile: "sandboxed" });
 
     await graph.dispatcher.dispatch({
       kind: "pty.resize",
@@ -368,63 +403,155 @@ describe("Dual-Lane PTY Controller & 0x31 Binary Routing", () => {
 
     graph.dispose();
   });
+});
 
-  it("routes PTY stdin and batched stdout chunks through Electron PtyBinaryBridge when attached", async () => {
-    const env = makeNativeWithPtyLink();
-    const sentToElectron: { readonly sessionId: string; readonly text: string }[] = [];
-    const batchListeners = new Set<
-      (chunks: readonly { readonly sessionId: string; readonly bytes: ArrayBuffer }[]) => void
-    >();
+const jpegCrop =
+  "data:image/jpeg;base64," + btoa(String.fromCharCode(255, 216, 255, 224, 255, 217));
 
-    const ptyBridge: PtyBinaryBridge = {
-      async send(sessionId, bytes) {
-        sentToElectron.push({ sessionId, text: new TextDecoder().decode(new Uint8Array(bytes)) });
-      },
-      onChunkBatch(cb) {
-        batchListeners.add(cb);
-        return () => {
-          batchListeners.delete(cb);
-        };
-      },
-    };
-
-    const graph = createObjectGraph({
-      native: env.native,
-      capabilities: makeCapabilities(true),
-      ptyBridge,
-      browserBridge: null,
+async function annotationGraph() {
+  const env = makeNativeWithPtyLink();
+  const browser = makeMockBrowserBridge();
+  const graph = createObjectGraph({
+    native: { ...env.native, desktop: { browser: browser.bridge } },
+    seedBlocks: { "browser-review": [] },
+    capabilities: makeCapabilities(true),
+  });
+  const { dispatch } = graph.dispatcher;
+  await dispatch({ kind: "browser.openTab", url: "https://solir.ai", mode: "user" });
+  await dispatch({ kind: "browser.setAnnotationMode", enabled: true });
+  const pick = (thumbnailDataUrl: string) =>
+    browser.emitEvent({
+      type: "annotationPicked",
+      tabId: graph.getState().activeBrowserTabId,
+      url: "https://solir.ai",
+      selector: "#button",
+      tagName: "button",
+      rect: { x: 25, y: 55, width: 84, height: 23 },
+      thumbnailDataUrl,
     });
+  const submit = () => dispatch({ kind: "browser.submitAnnotationsBatch" });
+  return { ...env, graph, pick, submit, dispatch, browser };
+}
 
-    await graph.dispatcher.dispatch({ kind: "pty.spawn", profile: "sandboxed" });
-    await graph.dispatcher.dispatch({ kind: "pty.writeStdin", sessionId: "pty-1", data: "pwd\n" });
-    expect(sentToElectron).toEqual([{ sessionId: "pty-1", text: "pwd\n" }]);
-    expect(env.state.sentRawPtyFrames).toEqual([]);
-
-    const received: string[] = [];
-    const unsub = graph.subscribePtyChunks("pty-1", (bytes) => {
-      received.push(new TextDecoder().decode(bytes));
+describe("Browser annotation attachments", () => {
+  it("moves the native picker with the active browser tab", async () => {
+    const { graph, dispatch, browser } = await annotationGraph();
+    const first = graph.getState().activeBrowserTabId;
+    await dispatch({ kind: "browser.openTab", url: "https://example.com/", mode: "user" });
+    const second = graph.getState().activeBrowserTabId;
+    expect(second).not.toEqual(first);
+    expect(browser.requests).toContainEqual({
+      op: "setAnnotationMode",
+      tabId: first,
+      enabled: false,
     });
-    for (const cb of batchListeners) {
-      cb([
-        { sessionId: "pty-1", bytes: toArrayBuffer(new TextEncoder().encode("chunk-a")) },
-        { sessionId: "pty-1", bytes: toArrayBuffer(new TextEncoder().encode("chunk-b")) },
-      ]);
-    }
-    expect(received).toEqual(["chunk-a", "chunk-b"]);
-    unsub();
+    expect(browser.requests).toContainEqual({
+      op: "setAnnotationMode",
+      tabId: second,
+      enabled: true,
+    });
+    graph.dispose();
+  });
+
+  it("uploads only selected JPEG crops once without changing draft attachments", async () => {
+    const { graph, pick, submit, dispatch, uploaded, prompts } = await annotationGraph();
+    await dispatch({
+      kind: "composer.uploadAttachment",
+      filename: "private.txt",
+      contentBase64: "YQ==",
+    });
+    const draft = graph.getState().composerAttachments;
+    pick(jpegCrop);
+    pick(jpegCrop);
+    await Promise.all([submit(), submit()]);
+    expect(uploaded.map((file) => file.filename)).toEqual(["annotation-1.jpg", "annotation-2.jpg"]);
+    expect(uploaded[0]?.content).toEqual(new Uint8Array([255, 216, 255, 224, 255, 217]));
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]?.attachments).toEqual([
+      "solir://attachments/browser-review/annotation-1.jpg",
+      "solir://attachments/browser-review/annotation-2.jpg",
+    ]);
+    expect(graph.getState().composerAttachments).toBe(draft);
+    expect(graph.getState().pendingAttachments.size).toBe(1);
+    expect(graph.getState().browserAnnotations).toHaveLength(0);
+    graph.dispose();
+  });
+
+  it("preserves selections after a rejected upload and supports retry", async () => {
+    const { graph, pick, submit, prompts, replies } = await annotationGraph();
+    pick(jpegCrop);
+    replies.rejectUpload = true;
+    await submit();
+    expect(prompts).toHaveLength(0);
+    expect(graph.getState().toastMessage).toMatch(/not accepted/);
+    expect(graph.getState().browserAnnotations).toHaveLength(1);
+    replies.rejectUpload = false;
+    await submit();
+    expect(prompts).toHaveLength(1);
+    expect(graph.getState().browserAnnotations).toHaveLength(0);
+    graph.dispose();
+  });
+
+  it("checks the whole batch before uploading unsupported or excess crops", async () => {
+    const { graph, pick, submit, uploaded, prompts, dispatch } = await annotationGraph();
+    pick(jpegCrop);
+    pick("data:image/png;base64,YQ==");
+    await submit();
+    expect(graph.getState().toastMessage).toMatch(/Unsupported/);
+    await dispatch({ kind: "browser.clearAnnotations" });
+    for (let n = 0; n < 6; n++) pick(jpegCrop);
+    await submit();
+    expect(graph.getState().toastMessage).toMatch(/5 file/);
+    expect(graph.getState().browserAnnotations).toHaveLength(6);
+    expect(uploaded).toHaveLength(0);
+    expect(prompts).toHaveLength(0);
+    graph.dispose();
+  });
+
+  it("does not send selected crops to another thread during upload", async () => {
+    const { graph, pick, submit, uploaded, prompts, dispatch } = await annotationGraph();
+    pick(jpegCrop);
+    const pending = submit();
+    await dispatch({ kind: "session.create" });
+    await pending;
+    expect(uploaded[0]?.sessionId).toBe("browser-review");
+    expect(prompts).toHaveLength(0);
+    expect(graph.getState().browserAnnotations).toHaveLength(0);
+    expect(graph.getState().toastMessage).toMatch(/changed/);
     graph.dispose();
   });
 });
 
-describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
+describe("Browser slot controller", () => {
+  it("keeps the agent policy on the first navigation and opens an isolated profile", async () => {
+    const env = makeNativeWithPtyLink();
+    const mockBrowser = makeMockBrowserBridge();
+    const graph = createObjectGraph({
+      native: { ...env.native, desktop: { browser: mockBrowser.bridge } },
+      capabilities: makeCapabilities(true),
+    });
+
+    await graph.dispatcher.dispatch({
+      kind: "browser.navigate",
+      url: "localhost:3000",
+      actor: "agent",
+      allowedHosts: ["localhost"],
+    });
+    expect(mockBrowser.requests[0]).toMatchObject({
+      op: "openTab",
+      actor: "agent",
+      mode: "preview",
+      allowedHosts: ["localhost"],
+    });
+    graph.dispose();
+  });
+
   it("coordinates partition modes, navigation, bounds, agent banner, and automatic modal hiding", async () => {
     const env = makeNativeWithPtyLink();
     const mockBrowser = makeMockBrowserBridge();
     const graph = createObjectGraph({
-      native: env.native,
+      native: { ...env.native, desktop: { browser: mockBrowser.bridge } },
       capabilities: makeCapabilities(true),
-      ptyBridge: null,
-      browserBridge: mockBrowser.bridge,
     });
 
     expect(graph.getState().browserAvailable).toBe(true);
@@ -442,7 +569,7 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     });
     expect(graph.getState().browserTabs[0]?.mode).toBe("sandbox_preview");
     const tabId = graph.getState().activeBrowserTabId;
-    expect(tabId).toBe("btab-1");
+    expect(tabId).toMatch(/^btab-/);
 
     await graph.dispatcher.dispatch({
       kind: "browser.navigate",
@@ -450,7 +577,7 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     });
     expect(mockBrowser.requests.at(-1)).toMatchObject({
       op: "navigate",
-      tabId: "btab-1",
+      tabId: graph.getState().activeBrowserTabId,
       url: "http://localhost:3000/app",
       actor: "user",
     });
@@ -464,7 +591,11 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
       bounds: { x: 10, y: 21, width: 420, height: 641 },
     });
 
-    mockBrowser.emitEvent({ type: "agentState", tabId: "btab-1", active: true });
+    mockBrowser.emitEvent({
+      type: "agentState",
+      tabId: graph.getState().activeBrowserTabId,
+      active: true,
+    });
     expect(graph.getState().browserAgentActive).toBe(true);
 
     await graph.dispatcher.dispatch({ kind: "ui.setSpotlight", open: true });
@@ -486,10 +617,8 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     const env = makeNativeWithPtyLink();
     const mockBrowser = makeMockBrowserBridge();
     const graph = createObjectGraph({
-      native: env.native,
+      native: { ...env.native, desktop: { browser: mockBrowser.bridge } },
       capabilities: makeCapabilities(true),
-      ptyBridge: null,
-      browserBridge: mockBrowser.bridge,
     });
 
     await graph.dispatcher.dispatch({
@@ -530,13 +659,11 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     graph.dispose();
   });
 
-  it("gracefully no-ops browser intents on mobile/non-Electron hosts and parses external intents", async () => {
+  it("gracefully no-ops browser intents on mobile/non-desktop hosts and parses external intents", async () => {
     const env = makeNativeWithPtyLink();
     const graph = createObjectGraph({
       native: env.native,
       capabilities: makeCapabilities(false),
-      ptyBridge: null,
-      browserBridge: null,
     });
 
     expect(graph.getState().browserAvailable).toBe(false);
@@ -566,14 +693,13 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     graph.dispose();
   });
 
-  it("queues browser AI annotations, syncs pins, submits batch to chat, and imports Chrome cookies", async () => {
+  it("queues browser AI annotations, syncs pins, submits batch to chat, and imports JSON cookies", async () => {
     const env = makeNativeWithPtyLink();
     const mockBrowser = makeMockBrowserBridge();
     const graph = createObjectGraph({
-      native: env.native,
+      native: { ...env.native, desktop: { browser: mockBrowser.bridge } },
+      seedBlocks: { "browser-review": [] },
       capabilities: makeCapabilities(true),
-      ptyBridge: null,
-      browserBridge: mockBrowser.bridge,
     });
 
     await graph.dispatcher.dispatch({
@@ -585,13 +711,13 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     expect(graph.getState().browserAnnotationMode).toBe(true);
     expect(mockBrowser.requests).toContainEqual({
       op: "setAnnotationMode",
-      tabId: "btab-1",
+      tabId: graph.getState().activeBrowserTabId,
       enabled: true,
     });
 
     mockBrowser.emitEvent({
       type: "annotationPicked",
-      tabId: "btab-1",
+      tabId: graph.getState().activeBrowserTabId,
       url: "https://solir.ai",
       selector: "#cta-button",
       tagName: "button",
@@ -600,7 +726,7 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     });
     mockBrowser.emitEvent({
       type: "annotationPicked",
-      tabId: "btab-1",
+      tabId: graph.getState().activeBrowserTabId,
       url: "https://solir.ai",
       selector: "header > nav",
       tagName: "nav",
@@ -632,12 +758,11 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
 
     await graph.dispatcher.dispatch({ kind: "browser.setCookieDialogOpen", open: true });
     expect(graph.getState().browserCookieDialogOpen).toBe(true);
-    expect(graph.getState().chromeProfiles).toHaveLength(1);
     expect(mockBrowser.requests).toContainEqual({ op: "setModalVisible", visible: true });
 
     await graph.dispatcher.dispatch({
-      kind: "browser.importChromeCookies",
-      profileId: "Default",
+      kind: "browser.importJsonCookies",
+      rawPayload: JSON.stringify([{ domain: "solir.ai", name: "theme", value: "dark" }]),
       domainFilter: "solir.ai",
     });
     expect(graph.getState().browserCookieDialogOpen).toBe(false);
@@ -645,7 +770,10 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     expect(graph.getState().toastMessage).toContain("Imported 7 cookies");
 
     await graph.dispatcher.dispatch({ kind: "browser.toggleDevTools" });
-    expect(mockBrowser.requests).toContainEqual({ op: "toggleDevTools", tabId: "btab-1" });
+    expect(mockBrowser.requests).toContainEqual({
+      op: "toggleDevTools",
+      tabId: graph.getState().activeBrowserTabId,
+    });
 
     await graph.dispatcher.dispatch({
       kind: "browser.openTab",
@@ -661,5 +789,75 @@ describe("Browser Slot Controller Coordination & P1 Graceful No-Op", () => {
     );
 
     graph.dispose();
+  });
+});
+
+describe("Workspace resource identity", () => {
+  it("reactivates the exact browser and terminal, and never starts a process to satisfy a stale target", async () => {
+    const env = makeNativeWithPtyLink();
+    const mockBrowser = makeMockBrowserBridge();
+    const graph = createObjectGraph({
+      native: { ...env.native, desktop: { browser: mockBrowser.bridge } },
+      capabilities: makeCapabilities(true),
+    });
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "browser.openTab", url: "https://first.example" });
+    const first = graph.getState().activeWorkspaceTabId;
+    const browser = graph.getState().activeBrowserTabId;
+    await dispatch({ kind: "browser.openTab", url: "https://second.example" });
+    expect(graph.getState().activeBrowserTabId).not.toBe(browser);
+    await dispatch({ kind: "workspaceTab.select", tabId: first });
+    await Promise.resolve();
+    expect(graph.getState().activeBrowserTabId).toBe(browser);
+    expect(mockBrowser.requests).toContainEqual({ op: "activateTab", tabId: browser });
+    await dispatch({ kind: "pty.spawn", profile: "sandboxed" });
+    const terminal = graph.getState().activeWorkspaceTabId;
+    await dispatch({ kind: "pty.spawn", profile: "sandboxed" });
+    expect(graph.getState().activePtySessionId).toBe("pty-2");
+    await dispatch({ kind: "workspaceTab.select", tabId: terminal });
+    expect(graph.getState().activePtySessionId).toBe("pty-1");
+    await dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "gone", kind: "terminal", targetId: "missing", title: "Unavailable", order: 0 },
+    });
+    expect(graph.getState().activePtySessionId).toBe("missing");
+    expect(Object.keys(graph.getState().ptySessionsById)).toEqual(["pty-1", "pty-2"]);
+    await dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "old", kind: "browser", targetId: "missing", title: "Unavailable", order: 1 },
+    });
+    expect(mockBrowser.requests.filter((r) => r.op === "openTab")).toHaveLength(2);
+    expect(mockBrowser.requests).not.toContainEqual({ op: "activateTab", tabId: "missing" });
+    graph.dispose();
+  });
+});
+
+describe("Terminal replay", () => {
+  it("keeps only the latest 64 KiB per terminal while streaming whole chunks", () => {
+    const hub = new PtyChunkHub();
+    const sent = new Uint8Array(80 * 1024).map((_, i) => i % 251);
+    const live: number[] = [];
+    hub.subscribe("a", (chunk) => live.push(chunk.length));
+    hub.push("a", sent.subarray(0, 13));
+    hub.push("b", new Uint8Array([7]));
+    hub.push("a", sent);
+    hub.push("a", new Uint8Array([42]));
+    expect(live).toEqual([13, sent.length, 1]);
+    const replay: Uint8Array[] = [];
+    hub.subscribe("a", (chunk) => replay.push(chunk));
+    const data = new Uint8Array(replay.flatMap((chunk) => Array.from(chunk)));
+    expect(data.length).toBe(64 * 1024);
+    expect(data.at(-1)).toBe(42);
+    const expected = sent.subarray(1 - 64 * 1024);
+    expect(expected.every((byte, index) => byte === data[index])).toBe(true);
+    hub.clearSession("a");
+    hub.subscribe("a", () => {
+      throw new Error("stale terminal replay");
+    });
+    const other: number[] = [];
+    hub.subscribe("b", (chunk) => other.push(...chunk));
+    expect(other).toEqual([7]);
+    hub.dispose();
   });
 });

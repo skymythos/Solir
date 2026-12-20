@@ -19,6 +19,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -351,30 +352,12 @@ func (m *Manager) List() []*clefpb.SshHostProfile {
 	m.mu.RLock()
 	out := make([]*clefpb.SshHostProfile, 0, len(m.hosts))
 	for _, host := range m.hosts {
-		out = append(out, cloneHostProfile(host))
+		out = append(out, proto.CloneOf(host))
 	}
 	m.mu.RUnlock()
 
 	slices.SortFunc(out, compareHostProfiles)
 	return out
-}
-
-func (m *Manager) Get(hostID string) (*clefpb.SshHostProfile, bool) {
-	if m == nil {
-		return nil, false
-	}
-	cleanID := strings.TrimSpace(hostID)
-	if cleanID == "" {
-		return nil, false
-	}
-	m.mu.RLock()
-	host, ok := m.hosts[cleanID]
-	var out *clefpb.SshHostProfile
-	if ok {
-		out = cloneHostProfile(host)
-	}
-	m.mu.RUnlock()
-	return out, ok
 }
 
 func (m *Manager) Upsert(in *clefpb.SshHostProfile) (*clefpb.SshHostProfile, error) {
@@ -405,7 +388,7 @@ func (m *Manager) Upsert(in *clefpb.SshHostProfile) (*clefpb.SshHostProfile, err
 		rollbackHostMutation(m.hosts, valid.Id, prev, existed)
 		return nil, err
 	}
-	return cloneHostProfile(valid), nil
+	return proto.CloneOf(valid), nil
 }
 
 func applyRuntimeStateOnUpsert(dst, prev *clefpb.SshHostProfile, hasTunnel bool) {
@@ -494,31 +477,6 @@ func (m *Manager) EnsureConnectedSocket(ctx context.Context, hostID string) (str
 	return sock, nil
 }
 
-func (m *Manager) RegisterConnectedSocketForTest(hostID, socketPath string) {
-	cleanID := strings.TrimSpace(hostID)
-	cleanSock := strings.TrimSpace(socketPath)
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.hosts == nil {
-		m.hosts = make(map[string]*clefpb.SshHostProfile)
-	}
-	host := m.hosts[cleanID]
-	if host == nil {
-		host = &clefpb.SshHostProfile{
-			Id:               cleanID,
-			Name:             cleanID,
-			Host:             "127.0.0.1",
-			Port:             DefaultSSHPort,
-			Username:         "test",
-			StrictKnownHosts: true,
-			RemoteSocketPath: DefaultRemoteSocketPath,
-		}
-		m.hosts[cleanID] = host
-	}
-	host.LocalTunnelSocket = cleanSock
-	host.State = StateConnected
-}
-
 func (m *Manager) Connect(ctx context.Context, hostID string) (*clefpb.SshHostProfile, error) {
 	if m == nil {
 		return nil, errors.New("ssh host manager is nil")
@@ -568,7 +526,7 @@ func (m *Manager) beginConnect(hostID string) (*clefpb.SshHostProfile, bool, err
 		return nil, false, fmt.Errorf("ssh host %q not found", hostID)
 	}
 	if m.tunnels[hostID] != nil {
-		return cloneHostProfile(host), true, nil
+		return proto.CloneOf(host), true, nil
 	}
 	if m.connecting[hostID] {
 		return nil, false, fmt.Errorf("ssh host %q connection already in progress", hostID)
@@ -576,7 +534,7 @@ func (m *Manager) beginConnect(hostID string) (*clefpb.SshHostProfile, bool, err
 	m.connecting[hostID] = true
 	host.State = StateConnecting
 	host.LastError = ""
-	return cloneHostProfile(host), false, nil
+	return proto.CloneOf(host), false, nil
 }
 
 func (m *Manager) failConnect(hostID string, connectErr error) {
@@ -619,10 +577,9 @@ func (m *Manager) prepareTunnel(ctx context.Context, profile *clefpb.SshHostProf
 	if err != nil {
 		return nil, err
 	}
-	resolved := cloneHostProfile(valid)
-	resolved.KnownHostsPath = staged.knownHostsPath
-	resolved.IdentityPath = staged.identityPath
-	args, err := BuildSSHTunnelArgs(resolved, localSocket)
+	valid.KnownHostsPath = staged.knownHostsPath
+	valid.IdentityPath = staged.identityPath
+	args, err := BuildSSHTunnelArgs(valid, localSocket)
 	if err != nil {
 		staged.cleanup()
 		return nil, err
@@ -632,7 +589,7 @@ func (m *Manager) prepareTunnel(ctx context.Context, profile *clefpb.SshHostProf
 		staged.cleanup()
 		return nil, err
 	}
-	prep, err := m.startTunnelCommand(ctx, resolved, layout, runDir, staged.knownHostsPath, localSocket, args)
+	prep, err := m.startTunnelCommand(ctx, valid, layout, runDir, staged.knownHostsPath, localSocket, args)
 	if err != nil {
 		staged.cleanup()
 		return nil, err
@@ -659,14 +616,15 @@ func (m *Manager) startTunnelCommand(
 	}
 	tunnelCtx, cancel := context.WithCancel(context.Background())
 	spec := sandbox.ExecSpec{
-		SessionID:   "ssh-" + sanitizeHostIDSegment(profile.GetId()),
-		ProfileID:   "default",
-		Binary:      m.sshBinary,
-		Args:        args,
-		AllowDirect: true,
-		Layout:      layout,
-		UserHome:    m.userHome,
-		Grants:      buildSSHGrants(runDir, knownHostsPath, profile.GetIdentityPath(), m.userHome),
+		SessionID:    "ssh-" + sanitizeHostIDSegment(profile.GetId()),
+		ProfileID:    "default",
+		Binary:       m.sshBinary,
+		Args:         args,
+		AllowDirect:  true,
+		TunnelSocket: localSocket,
+		Layout:       layout,
+		UserHome:     m.userHome,
+		Grants:       buildSSHGrants(runDir, knownHostsPath, profile.GetIdentityPath(), m.userHome),
 	}
 	prepared, err := m.driver.Prepare(tunnelCtx, spec)
 	if err != nil {
@@ -732,7 +690,7 @@ func (m *Manager) finishConnect(hostID string, prep *preparedTunnel) (*clefpb.Ss
 	}
 	m.tunnels[hostID] = prep.tunnel
 	go m.watchTunnel(prep.tunnel, prep.waitFn, prep.cleanup, prep.stderr)
-	return cloneHostProfile(host), nil
+	return proto.CloneOf(host), nil
 }
 
 func (p *preparedTunnel) abort() error {
@@ -826,7 +784,7 @@ func (m *Manager) Disconnect(hostID string) (*clefpb.SshHostProfile, error) {
 	host.State = StateDisconnected
 	host.LocalTunnelSocket = ""
 	host.LastError = ""
-	snapshot := cloneHostProfile(host)
+	snapshot := proto.CloneOf(host)
 	m.mu.Unlock()
 
 	if tunnel != nil {
@@ -868,15 +826,6 @@ func (m *Manager) Close() error {
 		}
 	}
 	return firstErr
-}
-
-func (m *Manager) tunnelDone(hostID string) <-chan struct{} {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if tunnel := m.tunnels[hostID]; tunnel != nil {
-		return tunnel.done
-	}
-	return nil
 }
 
 func (m *Manager) resolveKnownHostsPath(profile *clefpb.SshHostProfile) (string, error) {
@@ -1016,50 +965,7 @@ func (m *Manager) saveLocked() error {
 			LastConnectedAt:  host.GetLastConnectedAt(),
 		})
 	}
-	raw, err := json.MarshalIndent(persistedSSHHostsFile{
-		Version: 1,
-		Hosts:   items,
-	}, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode ssh hosts config: %w", err)
-	}
-	return writeFileAtomic0600(m.storePath, raw)
-}
-
-func writeFileAtomic0600(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmpFile, err := os.CreateTemp(dir, ".solir-ssh-hosts-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tmpFile.Close()
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err := tmpFile.Write(data); err != nil {
-		return err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	committed = true
-	return nil
+	return statefile.WriteJSON(m.storePath, persistedSSHHostsFile{Version: 1, Hosts: items})
 }
 
 func removeSocketIfPresent(path string) error {
@@ -1113,17 +1019,6 @@ func isSafeSegmentRune(r rune) bool {
 	return isLower || isUpper || isDigit || r == '-' || r == '_'
 }
 
-func cloneHostProfile(in *clefpb.SshHostProfile) *clefpb.SshHostProfile {
-	if in == nil {
-		return nil
-	}
-	cloned, ok := proto.Clone(in).(*clefpb.SshHostProfile)
-	if !ok {
-		return &clefpb.SshHostProfile{}
-	}
-	return cloned
-}
-
 func compareHostProfiles(a, b *clefpb.SshHostProfile) int {
 	if cmp := strings.Compare(strings.ToLower(a.GetName()), strings.ToLower(b.GetName())); cmp != 0 {
 		return cmp
@@ -1162,4 +1057,22 @@ func (b *limitedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+func (m *Manager) Get(hostID string) (*clefpb.SshHostProfile, bool) {
+	if m == nil {
+		return nil, false
+	}
+	cleanID := strings.TrimSpace(hostID)
+	if cleanID == "" {
+		return nil, false
+	}
+	m.mu.RLock()
+	host, ok := m.hosts[cleanID]
+	var out *clefpb.SshHostProfile
+	if ok {
+		out = proto.CloneOf(host)
+	}
+	m.mu.RUnlock()
+	return out, ok
 }

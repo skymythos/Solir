@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
+import { Select, SelectTrigger, SelectContent, SelectValue, SelectItem } from "../ui/select";
 import { Input, Switch } from "../ui/primitives";
 
 function resolveDepChipClass(selected: boolean): string {
@@ -71,20 +72,31 @@ function DagGateSelector({
   return (
     <label className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
       <span>{t("orch.dagGateSelectLabel")}</span>
-      <select
-        value={selectedGateId}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={t("orch.dagGateSelectLabel")}
-        data-testid="solir-dag-gate-select"
-        className="h-7 rounded-lg border border-border/75 bg-background/85 px-2 text-xs text-foreground outline-none focus:ring-1 focus:ring-ring"
+      <Select
+        value={selectedGateId || "__none__"}
+        onValueChange={(value) => {
+          if (value === "__none__") {
+            onChange("");
+            return;
+          }
+          onChange(value);
+        }}
       >
-        <option value="">{t("orch.dagGateNone")}</option>
-        {existingGates.map((gate) => (
-          <option key={gate.id} value={gate.id}>
-            {gate.title}
-          </option>
-        ))}
-      </select>
+        <SelectTrigger
+          data-testid="solir-dag-gate-select"
+          aria-label={t("orch.dagGateSelectLabel")}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="__none__">{t("orch.dagGateNone")}</SelectItem>
+          {existingGates.map((gate) => (
+            <SelectItem key={gate.id} value={gate.id} data-testid={"gate-choice-" + gate.id}>
+              {gate.title}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </label>
   );
 }

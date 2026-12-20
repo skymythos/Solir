@@ -50,5 +50,5 @@ export async function pickProjectDirectory(ctx: ControllerContext): Promise<void
   }
   const picked = await ctx.native.desktop.file.pickDirectory();
   if (!picked) return;
-  addProjectDraftDir(ctx, { kind: "project.addDraftDir", dir: picked });
+  ctx.store.setState({ newProjectDir: picked, newProjectDirs: [picked], projectRootPreview: null });
 }

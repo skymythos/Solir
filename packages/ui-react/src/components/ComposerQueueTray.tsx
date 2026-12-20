@@ -55,6 +55,7 @@ function dispatchSendNow(
   }
   void dispatch({
     kind: "chat.send",
+    isolated: true,
     sessionId,
     prompt: item.prompt,
     cli: rt.cli,

@@ -1,60 +1,34 @@
-import { Archive, GitBranch, MessageSquare, Plus, ShieldAlert, Trash2 } from "lucide-react";
-import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  ListChecks,
+  ShieldAlert,
+  SquarePen,
+} from "lucide-react";
+import type { WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { openThreadInProjectTabs } from "./workspace/projectViewMode";
-import { formatThreadRuntimeBadge } from "./workspace/threadOverviewModel";
+import { useDispatch } from "../primitives/StaveContext";
+import { moveSidebarFocus } from "./sidebarGroups";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "./ui/context-menu";
+import type { MainChatStatus } from "./workspace/projectSessions";
 
-function resolveBadgeTestId(prefix: string, sessionId: string | undefined): string | undefined {
-  if (!sessionId) return undefined;
-  return `${prefix}-${sessionId}`;
-}
-
-export function ProjectHeaderTrailingBadges({
-  sessionId,
-  pendingApproval,
-  threadCount,
-  approvalLabel,
-}: {
-  sessionId?: string;
-  pendingApproval: boolean;
-  threadCount: number;
-  approvalLabel: string;
-}) {
-  return (
-    <>
-      {pendingApproval && (
-        <span
-          aria-label={approvalLabel}
-          data-testid={resolveBadgeTestId("solir-session-approval", sessionId)}
-          className="inline-flex items-center rounded-full bg-[var(--warn)]/18 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--warn)]"
-        >
-          <ShieldAlert className="size-2.5" />
-        </span>
-      )}
-      {threadCount > 0 && (
-        <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
-          {threadCount}
-        </span>
-      )}
-    </>
-  );
-}
-
-export function ProjectContextMenuItems({
+function ProjectContextMenuItems({
   proj,
   onSelectProject,
+  onOpenOverview,
   onCreateThread,
 }: {
   proj: WorkspaceProject;
+  onOpenOverview: () => void;
   onSelectProject: () => void;
   onCreateThread: () => void;
 }) {
@@ -63,8 +37,12 @@ export function ProjectContextMenuItems({
   return (
     <ContextMenuContent>
       <ContextMenuItem onSelect={onSelectProject}>{t("sidebar.openProject")}</ContextMenuItem>
+      <ContextMenuItem onSelect={onOpenOverview}>
+        <ListChecks className="size-3.5" />
+        {t("projectTabs.tasksOverview")}
+      </ContextMenuItem>
       <ContextMenuItem onSelect={onCreateThread}>
-        <Plus className="size-3.5" />
+        <SquarePen className="size-3.5" />
         {t("sidebar.newThread")}
       </ContextMenuItem>
       <ContextMenuItem
@@ -75,192 +53,156 @@ export function ProjectContextMenuItems({
         <Archive className="size-3.5" />
         {t("sidebar.archiveProject")}
       </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem
-        className="text-destructive focus:text-destructive"
-        onSelect={() => void dispatch({ kind: "project.delete", projectId: proj.id })}
-      >
-        <Trash2 className="size-3.5" />
-        {t("sidebar.deleteProject")}
-      </ContextMenuItem>
     </ContextMenuContent>
   );
 }
 
-export function rowToneClass(isActive: boolean): string {
-  if (isActive) {
-    return "bg-foreground/[0.08] font-medium text-foreground";
-  }
-  return "text-foreground/78 hover:bg-foreground/[0.05] hover:text-foreground";
+interface HeaderProps {
+  proj: WorkspaceProject;
+  pathHint?: string;
+  searchParent: boolean;
+  mainSessionId?: string;
+  status: MainChatStatus;
+  threadCount: number;
+  expanded: boolean;
+  activeProject: boolean;
+  overview: boolean;
+  onToggleExpand: () => void;
+  onOpenOverview: () => void;
+  onSelectProject: () => void;
+  onCreateThread: () => void;
 }
 
-export function partitionProjectSessions(
-  proj: WorkspaceProject,
-  sessions: readonly SessionSummary[],
-  query: string
-): { mainSession: SessionSummary | undefined; threads: readonly SessionSummary[] } {
-  const projSessions = sessions.filter((s) => !s.archived && s.projectId === proj.id);
-  let mainSession: SessionSummary | undefined;
-  if (proj.mainSessionId) {
-    mainSession = projSessions.find((s) => s.id === proj.mainSessionId);
-  }
-  if (!mainSession) {
-    mainSession = projSessions.find((s) => !s.parentSessionId && s.worktreeMode !== "worktree");
-  }
-  const threads = projSessions
-    .filter(
-      (s) =>
-        s.id !== mainSession?.id &&
-        (!query || s.title.toLowerCase().includes(query) || s.cli.toLowerCase().includes(query))
-    )
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return { mainSession, threads };
-}
-
-function shortThreadLabel(sess: SessionSummary): string {
-  if (sess.branch) {
-    return sess.branch.replace(/^solir\//, "");
-  }
-  return sess.cli;
-}
-
-function ThreadIcon({ isWorktree }: { isWorktree: boolean }) {
-  if (isWorktree) {
-    return <GitBranch className="size-3 shrink-0 text-primary/80" />;
-  }
-  return <MessageSquare className="size-3 shrink-0 text-muted-foreground" />;
-}
-
-function SidebarThreadContextMenu({
-  sess,
-  isWorktree,
-}: {
-  sess: SessionSummary;
-  isWorktree: boolean;
-}) {
-  const dispatch = useDispatch();
+function ProjectTitle({
+  proj,
+  pathHint,
+  mainSessionId,
+  status,
+  onSelectProject,
+  searchParent,
+}: HeaderProps) {
   const { t } = useI18n();
   return (
-    <ContextMenuContent>
-      <ContextMenuItem
-        onSelect={() => {
-          openThreadInProjectTabs(sess.id);
-          void dispatch({ kind: "session.select", sessionId: sess.id });
-        }}
-      >
-        {t("sidebar.openChat")}
-      </ContextMenuItem>
-      {isWorktree && (
-        <ContextMenuItem
-          onSelect={() =>
-            void dispatch({ kind: "session.merge", sessionId: sess.id, cleanupWorktree: false })
-          }
-        >
-          <GitBranch className="size-3.5" />
-          {t("sidebar.mergeThread")}
-        </ContextMenuItem>
+    <button
+      type="button"
+      aria-current={status.isMainActive}
+      onKeyDown={moveSidebarFocus}
+      data-sidebar-row="project"
+      data-search-parent={searchParent || undefined}
+      title={`${proj.dir} · ${t("thread.coordinator")}`}
+      data-session-id={mainSessionId}
+      onClick={onSelectProject}
+      className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 pl-0.5 text-left text-[13px] text-foreground"
+    >
+      <span className="truncate font-medium">{proj.name}</span>
+      {pathHint && (
+        <span className="min-w-0 truncate text-[11px] text-muted-foreground">{pathHint}</span>
       )}
-      <ContextMenuItem
-        onSelect={() =>
-          void dispatch({ kind: "session.setArchived", sessionId: sess.id, archived: true })
-        }
-      >
-        <Archive className="size-3.5" />
-        {t("sidebar.archiveChat")}
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem
-        className="text-destructive focus:text-destructive"
-        onSelect={() => void dispatch({ kind: "session.delete", sessionId: sess.id })}
-      >
-        <Trash2 className="size-3.5" />
-        {t("sidebar.deleteChat")}
-      </ContextMenuItem>
-    </ContextMenuContent>
+      {status.mainUnreadCount > 0 && (
+        <span
+          aria-label={t("ade.unreadBadge")}
+          data-testid={mainSessionId && `solir-session-unread-${mainSessionId}`}
+          className="size-1.5 shrink-0 rounded-full bg-blue-500"
+        />
+      )}
+      {status.mainRunning && (
+        <span
+          aria-label={t("ade.streamingBadge")}
+          className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
+        />
+      )}
+      {status.mainPendingApproval && (
+        <ShieldAlert
+          aria-label={t("ade.approvalNeededBadge")}
+          data-testid={mainSessionId && `solir-session-approval-${mainSessionId}`}
+          className="size-3.5 shrink-0 text-[var(--warn)]"
+        />
+      )}
+    </button>
   );
 }
 
-export function SidebarProjectThreadRow({
-  sess,
-  isActive,
-  unreadCount = 0,
-  hasPendingApproval = false,
-}: {
-  sess: SessionSummary;
-  isActive: boolean;
-  unreadCount?: number;
-  hasPendingApproval?: boolean;
-}) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const isRunning = useSlice((s) => Boolean(s.streamingBySession[sess.id]));
-  const isWorktree = sess.worktreeMode === "worktree";
+function ProjectToggle({ proj, expanded, onToggleExpand }: HeaderProps) {
+  const FolderIcon = (expanded && FolderOpen) || Folder;
+  const Chevron = (expanded && ChevronDown) || ChevronRight;
+  return (
+    <button
+      type="button"
+      aria-label={proj.name}
+      aria-expanded={expanded}
+      onClick={onToggleExpand}
+      className="inline-flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground/70 hover:bg-foreground/[0.06]"
+    >
+      <FolderIcon className="size-4 group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden" />
+      <Chevron className="hidden size-4 group-hover:block group-focus-within:block [@media(hover:none)]:block" />
+    </button>
+  );
+}
 
+export function ProjectHeaderRow(props: HeaderProps) {
+  const {
+    proj,
+    status,
+    threadCount,
+    expanded,
+    activeProject,
+    overview,
+    onOpenOverview,
+    onSelectProject,
+    onCreateThread,
+  } = props;
+  const { t } = useI18n();
+
+  const selected = status.isMainActive || overview;
+  const action =
+    "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground";
+  const reveal =
+    "absolute right-1.5 pointer-events-none opacity-0 group-hover:static group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:static group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:opacity-100";
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div
           className={cn(
-            "group relative flex h-7 w-full items-center rounded-md transition-colors",
-            rowToneClass(isActive)
+            "group relative flex h-8 w-full items-center gap-0.5 rounded-lg px-1.5 transition-colors",
+            selected && "bg-foreground/[0.09]",
+            !selected && "hover:bg-foreground/[0.05]"
           )}
         >
+          <ProjectToggle {...props} />
+          <ProjectTitle {...props} />
+          {!expanded && threadCount > 0 && (
+            <span className="px-1 text-[11px] tabular-nums text-muted-foreground group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden">
+              {threadCount}
+            </span>
+          )}
           <button
             type="button"
-            title={formatThreadRuntimeBadge(sess.cli, sess.model, sess.effort)}
-            onClick={() => {
-              openThreadInProjectTabs(sess.id);
-              void dispatch({ kind: "session.select", sessionId: sess.id });
-            }}
-            className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 px-2 text-left text-[12px]"
+            aria-label={t("projectTabs.tasksOverview")}
+            title={t("projectTabs.tasksOverview")}
+            aria-pressed={overview}
+            onClick={onOpenOverview}
+            className={cn(action, !overview && reveal)}
           >
-            <span className="flex min-w-0 items-center gap-1.5">
-              {unreadCount > 0 && (
-                <span
-                  aria-label={t("ade.unreadBadge")}
-                  data-testid={`solir-session-unread-${sess.id}`}
-                  className="size-1.5 shrink-0 rounded-full bg-primary"
-                />
-              )}
-              <ThreadIcon isWorktree={isWorktree} />
-              <span className="truncate text-foreground">{sess.title}</span>
-              {isRunning && (
-                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
-              )}
-            </span>
-            <span className="flex shrink-0 items-center gap-1 transition-opacity group-hover:opacity-0">
-              {hasPendingApproval && (
-                <span
-                  aria-label={t("ade.approvalNeededBadge")}
-                  data-testid={`solir-session-approval-${sess.id}`}
-                  className="inline-flex items-center gap-0.5 rounded-full bg-[var(--warn)]/18 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--warn)]"
-                >
-                  <ShieldAlert className="size-2.5" />
-                </span>
-              )}
-              <span className="max-w-20 truncate font-mono text-[10px] text-muted-foreground">
-                {shortThreadLabel(sess)}
-              </span>
-            </span>
+            <ListChecks className="size-[15px]" />
           </button>
           <button
             type="button"
-            aria-label={t("sidebar.archiveChat")}
-            title={t("sidebar.archiveChat")}
-            onClick={() =>
-              void dispatch({
-                kind: "session.setArchived",
-                sessionId: sess.id,
-                archived: true,
-              })
-            }
-            className="pointer-events-none absolute top-1/2 right-1 inline-flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-background/80 hover:text-foreground"
+            aria-label={t("sidebar.newThread")}
+            data-testid={`project-new-thread-${proj.id}`}
+            title={t("sidebar.newThread")}
+            onClick={onCreateThread}
+            className={cn(action, !activeProject && reveal)}
           >
-            <Archive className="size-2.5" />
+            <SquarePen className="size-[15px]" />
           </button>
         </div>
       </ContextMenuTrigger>
-      <SidebarThreadContextMenu sess={sess} isWorktree={isWorktree} />
+      <ProjectContextMenuItems
+        proj={proj}
+        onSelectProject={onSelectProject}
+        onOpenOverview={onOpenOverview}
+        onCreateThread={onCreateThread}
+      />
     </ContextMenu>
   );
 }

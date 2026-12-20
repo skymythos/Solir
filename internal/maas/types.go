@@ -106,29 +106,3 @@ func IsDeepSeekModel(id string) bool {
 func (m MaasModel) HasProtocol(proto string) bool {
 	return slices.Contains(m.Protocols, proto)
 }
-
-// ResolvePiAPI maps a model's declared or overridden protocol to the Pi models.json `api` value.
-func ResolvePiAPI(m MaasModel, overrideProto string) string {
-	switch strings.TrimSpace(strings.ToLower(overrideProto)) {
-	case ProtoMessages, "anthropic-messages":
-		return "anthropic-messages"
-	case ProtoResponses, "openai-responses":
-		return "openai-responses"
-	case ProtoGemini, "google-generative-ai":
-		return "google-generative-ai"
-	case ProtoChatCompletions, "openai-completions":
-		return "openai-completions"
-	}
-
-	lowerID := strings.ToLower(m.ID)
-	if strings.Contains(lowerID, "claude") && m.HasProtocol(ProtoMessages) {
-		return "anthropic-messages"
-	}
-	if m.HasProtocol(ProtoResponses) {
-		return "openai-responses"
-	}
-	if m.HasProtocol(ProtoMessages) {
-		return "anthropic-messages"
-	}
-	return "openai-completions"
-}

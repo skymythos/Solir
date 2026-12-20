@@ -1,14 +1,17 @@
 import { LOCALE_STORAGE_KEY, resolveLocale } from "@solir/i18n";
 import { ClefOp, LocaleSettingsSchema } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import { refreshDiffQuiet, resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 import {
-  createAdeNavigationHandlers,
-  destinationForPrimaryTab,
-  handleSetWorkbenchTab,
-  handleToggleWorkbench,
-  type AdeNavigationHandlers,
-} from "./adeNavigationHelpers";
-import { isSessionCliLocked, resolveCliSelection, resolveEffortForModel } from "./cliSelection";
+  isSessionCliLocked,
+  resolveCliSelection,
+  resolveEffortForModel,
+} from "../state/cliSelection";
+import { toggleWorkbench, toggleSideChat } from "./workspaceTabsController";
+import { loadProjectMemory } from "./projectMemoryHelpers";
+import { loadProjectArtifacts } from "./projectArtifactsHelpers";
+import { handleDagRefresh } from "./orchestrationDagHelpers";
+import { saveWidth } from "../state/panelStorage";
 import type { ControllerContext } from "./types";
 
 function applySetLocale(ctx: ControllerContext, intent: ParsedIntentByKind<"ui.setLocale">): void {
@@ -38,11 +41,14 @@ function applySetLocale(ctx: ControllerContext, intent: ParsedIntentByKind<"ui.s
 type UIHandlers = Pick<
   ParsedIntentRegistry,
   | "nav.setTab"
+  | "nav.openProjectOverview"
+  | "ui.dismissThreadTab"
   | "nav.setSettingsSection"
   | "nav.setSearch"
   | "nav.setCli"
   | "nav.setModel"
   | "nav.setEffort"
+  | "ui.setPanelWidth"
   | "ui.toggleSidebar"
   | "ui.setMobileDrawer"
   | "ui.toggleWorkbench"
@@ -50,7 +56,7 @@ type UIHandlers = Pick<
   | "ui.toggleSideChat"
   | "ui.setSpotlight"
   | "ui.setNewProjectDialog"
-  | "ui.setSettingsDialog"
+  | "ui.setReviewRailOpen"
   | "ui.setTheme"
   | "ui.setConversationDetailMode"
   | "ui.setFollowUpQueueMode"
@@ -60,25 +66,14 @@ type UIHandlers = Pick<
   | "ui.copyText"
   | "ui.notify"
   | "cache.evict"
-> &
-  AdeNavigationHandlers;
-
-function withLockedSession(
-  locks: Readonly<Record<string, true>>,
-  sessionId: string
-): Readonly<Record<string, true>> {
-  if (!sessionId) return locks;
-  return { ...locks, [sessionId]: true };
-}
+>;
 
 function handleSetCli(ctx: ControllerContext, cli: string): void {
   const state = ctx.store.getState();
   if (isSessionCliLocked(state)) return;
   const patch = resolveCliSelection(state.clis, cli);
   if (!patch) return;
-  const nextLocks = withLockedSession(state.cliLockedBySession, state.activeSessionId);
-  ctx.store.setState({ ...patch, cliLockedBySession: nextLocks });
-  ctx.showToast(`Coordinator switched to ${patch.selectedCli}`);
+  ctx.store.setState(patch);
 }
 
 function handleSetModel(ctx: ControllerContext, model: string): void {
@@ -110,74 +105,71 @@ async function handleCopyText(
   ctx.showToast("Copied to clipboard");
 }
 
-function handleSetSettingsDialog(
+async function setReviewRailOpen(ctx: ControllerContext, open: boolean): Promise<void> {
+  if (!open) {
+    ctx.store.setState({ reviewRailOpen: false });
+    return;
+  }
+  ctx.store.setState({ activeTab: "chat", reviewRailOpen: true });
+  const state = ctx.store.getState();
+  const projectId = state.activeProjectId;
+  if (!projectId) return;
+  await refreshDiffQuiet(ctx, projectId, resolveWorkspaceSessionId(state, projectId, undefined));
+}
+
+async function openProjectOverview(
   ctx: ControllerContext,
-  intent: ParsedIntentByKind<"ui.setSettingsDialog">
-): void {
-  ctx.store.setState((s) => {
-    if (intent.open) {
-      return {
-        settingsDialogOpen: true,
-        activeTab: "settings",
-        activeDestination: "settings",
-        reviewRailOpen: false,
-      };
-    }
-    let nextTab = s.activeTab;
-    if (s.activeTab === "settings") {
-      nextTab = "chat";
-    }
-    return {
-      settingsDialogOpen: false,
-      activeTab: nextTab,
-      activeDestination: destinationForPrimaryTab(nextTab),
-    };
+  intent: ParsedIntentByKind<"nav.openProjectOverview">
+): Promise<void> {
+  const { activeProjectId: projectId } = ctx.store.getState();
+  if (!projectId) return;
+  ctx.store.setState({
+    activeTab: "chat",
+    projectOverview: intent.section,
+    mobileDrawerOpen: false,
+    reviewRailOpen: false,
   });
+  if (intent.section === "memory") return loadProjectMemory(ctx, projectId);
+  if (intent.section === "dag") return handleDagRefresh(ctx, projectId);
+  return loadProjectArtifacts(ctx, projectId);
 }
 
 export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => void): UIHandlers {
   return {
+    "nav.openProjectOverview": (intent) => openProjectOverview(ctx, intent),
+    "ui.dismissThreadTab": ({ sessionId }) =>
+      ctx.store.setState((s) => {
+        if (s.closedThreadTabs.includes(sessionId)) return s;
+        return { closedThreadTabs: [...s.closedThreadTabs, sessionId] };
+      }),
     "nav.setTab": (intent) =>
       ctx.store.setState({
         activeTab: intent.tab,
-        activeDestination: destinationForPrimaryTab(intent.tab),
+        projectOverview: null,
         reviewRailOpen: false,
-        settingsDialogOpen: intent.tab === "settings",
         mobileDrawerOpen: false,
       }),
     "nav.setSettingsSection": (intent) =>
       ctx.store.setState({
         activeTab: "settings",
-        activeDestination: "settings",
         reviewRailOpen: false,
-        settingsDialogOpen: true,
         settingsSection: intent.section,
       }),
     "nav.setSearch": (intent) => ctx.store.setState({ searchQuery: intent.query }),
     "nav.setCli": (intent) => handleSetCli(ctx, intent.cli),
     "nav.setModel": (intent) => handleSetModel(ctx, intent.model),
     "nav.setEffort": (intent) => ctx.store.setState({ selectedEffort: intent.effort }),
+    "ui.setPanelWidth": ({ side, width }) =>
+      ctx.store.setState(saveWidth(ctx.viewStorage, side, width)),
     "ui.toggleSidebar": () =>
       ctx.store.setState((s) => ({ sidebarOpenDesktop: !s.sidebarOpenDesktop })),
     "ui.setMobileDrawer": (intent) => ctx.store.setState({ mobileDrawerOpen: intent.open }),
-    "ui.toggleWorkbench": (intent) => handleToggleWorkbench(ctx, intent),
-    "ui.setWorkbenchTab": (intent) => handleSetWorkbenchTab(ctx, intent),
-    "ui.toggleSideChat": () =>
-      ctx.store.setState((s) => {
-        const nextSideChatOpen = !s.sideChatOpen;
-        let nextWorkbenchTab = s.workbenchTab;
-        if (!nextSideChatOpen && s.workbenchTab === "sidechat") {
-          nextWorkbenchTab = "diff";
-        }
-        return {
-          sideChatOpen: nextSideChatOpen,
-          workbenchOpen: s.sideChatOpen && s.workbenchOpen,
-          workbenchTab: nextWorkbenchTab,
-        };
-      }),
+    "ui.toggleWorkbench": (intent) => toggleWorkbench(ctx, intent.tab),
+    "ui.setWorkbenchTab": (intent) => toggleWorkbench(ctx, intent.tab),
+    "ui.toggleSideChat": (intent) => toggleSideChat(ctx, intent.quote),
     "ui.setSpotlight": (intent) => ctx.store.setState({ spotlightOpen: intent.open }),
     "ui.setNewProjectDialog": (intent) => ctx.store.setState({ newProjectDialogOpen: intent.open }),
-    "ui.setSettingsDialog": (intent) => handleSetSettingsDialog(ctx, intent),
+    "ui.setReviewRailOpen": (intent) => setReviewRailOpen(ctx, intent.open),
     "ui.setTheme": (intent) => handleSetTheme(ctx, intent),
     "ui.setConversationDetailMode": (intent) => {
       ctx.native.storage.setString("conversation-detail-mode", intent.mode);
@@ -189,15 +181,10 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
     },
     "ui.setLocale": (intent) => applySetLocale(ctx, intent),
     "ui.setViewportClass": (intent) =>
-      ctx.store.setState((s) => {
-        const shrinkingFromWide =
-          s.capabilities.viewportClass === "wide" && intent.viewportClass !== "wide";
-        return {
-          workbenchOpen: !shrinkingFromWide && s.workbenchOpen,
-          sideChatOpen: !shrinkingFromWide && s.sideChatOpen,
-          capabilities: { ...s.capabilities, viewportClass: intent.viewportClass },
-        };
-      }),
+      ctx.store.setState((s) => ({
+        workbenchDrawerOpen: false,
+        capabilities: { ...s.capabilities, viewportClass: intent.viewportClass },
+      })),
     "ui.clearToast": () => {
       clearToastTimer();
       ctx.store.setState({ toastMessage: null });
@@ -207,8 +194,7 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
       ctx.native.hostUI.notify(intent.title, intent.body);
     },
     "cache.evict": async (intent) => {
-      await ctx.native.cache.evict(intent.handle);
+      await ctx.clef.evictBlob(intent.handle);
     },
-    ...createAdeNavigationHandlers(ctx),
   };
 }

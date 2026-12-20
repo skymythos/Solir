@@ -1,18 +1,15 @@
-# Solir Unified Desktop Shell (Rust Tauri 2.13)
+# Solir desktop
 
-`apps/desktop` is the single unified desktop host across **macOS, Windows, and Linux** (zero Electron, zero separate legacy SwiftUI shell):
+Tauri hosts the React canvas and starts one private `solird` process. The desktop UI uses Stave for conversations, workbench state and project operations. The same daemon owns projects, worktrees, sessions and execution across runtimes. Terminal bytes use the Clef connection.
 
-- **macOS (`dist/Solir.app`)**: Statically links `apps/desktop/native/macos-glass/SolirMacGlassBacking.swift` (`NSGlassEffectView` C-ABI) for native Liquid Glass chrome and packages the `solir-speech` dictation helper.
-- **Windows (WebView2 + Mica) & Linux (GTK / WebKitGTK)**: Hosted by the same `apps/desktop/src-tauri/` crate with native vibrancy, system tray, and global shortcuts.
-- **Shared Rust Core**: Statically links `crates/native-modules` (`redb` L2 KV + `iroh` 1.x P2P + `X25519 + ML-KEM-1024` E2EE), `crates/pqc-updater` (`TUF + Ed25519 + ML-DSA-87`), `crates/terminal-host`, and `crates/fs-watcher`.
-- **Capabilities**: `Window::add_child` multi-webview embedded browser with SSRF guardrails, `window.solirDesktopBridge` (`host: "tauri-2"`), OS Keychain (`keyring`), Raw Binary IPC (`cache_get_raw`, `cache_put_raw`, `link_send_raw`), `solir://` custom protocol, resident `solird` sidecar attachment, detached tabs, mini overlay, and `tauri-specta` TypeScript bindings.
+## Launch on macOS
 
-## Build & Run
+Run `pnpm install --frozen-lockfile`, then `make build-macos` and `open dist/Solir.app`. Use `SOLIR_BUILD_PROFILE=debug make build-macos` for a local development build. `SOLIR_WINDOW_BOUNDS=x,y,width,height` places the window on an attached display in logical points. Omit it to restore the last saved bounds.
 
-```bash
-# Build and sign the unified macOS bundle (dist/Solir.app)
-make build-macos
+## Storage and isolation
 
-# Run the unified Tauri 2 desktop shell in dev mode
-make run-tauri
-```
+Use the same `SOLIR_HOME` (default `~/.solir`) to reopen existing projects and threads. Close any other instance using that directory first. Host preferences and login stores are separate across platforms. The application leaves the previous encrypted vault intact. Reconnect missing providers in Settings. The host never reads another browser's keychain.
+
+Use an empty `SOLIR_HOME` and `SOLIR_KEYCHAIN_MODE=memory` for local smoke tests. These settings isolate daemon state and secret writes. On macOS, the canvas and persistent browser use separate WebKit data stores scoped to that home. Cold starts restore durable panels and discard process-local browser and terminal IDs. Use temporary preview mode for disposable sites.
+
+The current desktop transport requires Unix domain sockets. Screen and accessibility capture, element picking, live speech and glass use macOS helpers. The release workflow targets macOS. See [native boundaries](../../docs/native-components.md) for the IPC contract.

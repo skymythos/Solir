@@ -1,11 +1,14 @@
 import { createStore } from "zustand/vanilla";
+import { attachSessionViews } from "./sessionView";
+import type { ViewStorage } from "./viewTypes";
 import type { Capabilities } from "@solir/native-spec";
 import { INITIAL_CONNECTOR_EXTRAS_STATE } from "./connectorExtrasState";
 import { INITIAL_EXTENSIBILITY_STATE } from "./extensibilityState";
 import {
-  INITIAL_ADE_STATE,
+  INITIAL_WORKSPACE_STATE,
   INITIAL_ARTIFACT_BROWSER_STATE,
   INITIAL_CATALOG_STATE,
+  initialDrafts,
   INITIAL_P2P_STATE,
   INITIAL_TOOLS_AND_RATE_LIMIT_STATE,
 } from "./initialDefaults";
@@ -15,20 +18,10 @@ import { INITIAL_WORKSPACE_OPS_STATE } from "./workspaceOpsState";
 import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
 
 export {
-  ADE_MODE_REGISTRY,
-  DEFAULT_PINNED_DESTINATIONS,
-  MAX_PINNED_DESTINATIONS,
-  normalizePinnedDestinations,
-  parseAdeMode,
-  parsePinnedDestination,
-  type AdeModeDescriptor,
-  type AdeModeId,
-  type PinnedDestinationId,
-} from "./adeModes";
-export {
   closeWorkspaceTabWithOpenerFocus,
   cycleWorkspaceLayoutMode,
   cycleWorkspaceTabFocus,
+  detachedTabId,
   ensureInitialNewTab,
   ensureWorkspaceTabForWorkbench,
   MAX_CLOSED_TAB_UNDO_STACK,
@@ -37,7 +30,6 @@ export {
   promotePreviewTab,
   pushClosedTabUndo,
   reorderWorkspaceTabsLocal,
-  resolveWorkbenchSyncForTab,
   upsertWorkspaceTabLocal,
   WORKSPACE_CHAT_HOME_TAB_ID,
   WORKSPACE_NEW_TAB_KIND,
@@ -97,8 +89,8 @@ export type {
   BrowserBoundsRect,
   BrowserPartitionMode,
   BrowserSlotTab,
-  ChromeProfileInfo,
   PrimaryTab,
+  ProjectOverviewSection,
   ProjectMemoryEntry,
   ServerApprovedStamp,
   SettingsSection,
@@ -129,14 +121,14 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     connected: false,
     runtimeMode: "demo",
     activeTab: "chat",
-    activeSessionId: "sess-solir-welcome",
+    projectOverview: null,
+    closedThreadTabs: [],
+    activeSessionId: "",
     activeProjectId: null,
     selectedCli: "claude",
-    selectedModel: "claude-sonnet-4-6",
-    selectedEffort: "high",
-    composerAttachments: [],
-    composerMountedSkills: [],
-    composerMountedMcps: [],
+    selectedModel: "",
+    selectedEffort: "",
+    ...initialDrafts(),
     themePreference: "system",
     conversationDetailMode: "STEPS_COMMANDS",
     followUpQueueMode: "steer",
@@ -147,19 +139,18 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     sidebarOpenDesktop: true,
     mobileDrawerOpen: false,
     workbenchOpen: false,
-    workbenchTab: "diff",
-    sideChatOpen: false,
+    workbenchTab: null,
     spotlightOpen: false,
     newProjectDialogOpen: false,
     newProjectName: "",
     newProjectDir: "",
     newProjectDirs: [],
-    settingsDialogOpen: false,
     settingsSection: "maas",
     activeApprovalModalId: null,
     toastMessage: null,
     isStreaming: false,
     streamingBySession: {},
+    stopBySession: {},
     permissionMode: "standard",
     sandbox: null,
     computerUseHost: null,
@@ -180,7 +171,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     daemonEpoch: 0,
     topicCursors: {},
     replayPendingByTopic: {},
-    ...INITIAL_ADE_STATE,
+    ...INITIAL_WORKSPACE_STATE,
     ...INITIAL_CATALOG_STATE,
     blockIdsBySession: {},
     blockDescriptorsBySession: {},
@@ -193,7 +184,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     sessionBlockLruOrder: [],
     unreadBySession: {},
     processedIdempotencyKeys: {},
-    cliLockedBySession: {},
+    projectRootPreview: null,
     approvalsById: {},
     usageBySession: {},
     turnDurationMsByTurnId: {},
@@ -205,6 +196,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     connector: { activeClusterId: "", profiles: [] },
     composerTargetEnv: "local",
     composerTargetClusterId: "",
+    composerTargetSshHostId: "",
     sidebarEnvFilter: "all",
     quickPairModalOpen: false,
     connectorPairingBusy: false,
@@ -220,6 +212,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
   };
 }
 
-export function createStaveStore(capabilities: Capabilities): StaveStoreApi {
-  return createStore<StaveState>(() => createInitialState(capabilities));
+export function createStaveStore(capabilities: Capabilities, storage?: ViewStorage): StaveStoreApi {
+  const store = createStore<StaveState>(() => createInitialState(capabilities));
+  return attachSessionViews(store, storage);
 }

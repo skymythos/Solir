@@ -5,7 +5,6 @@ import {
   type A2uiComponentNode,
   type A2uiSurfaceSnapshot,
   type IntentDispatcher,
-  type JsonObject,
   type JsonValue,
 } from "@solir/stave";
 import type { MessageKey } from "../../i18n";
@@ -110,8 +109,4 @@ export function isSafeHttpOrImageUrl(raw: string, allowDataImage: boolean): bool
     return true;
   }
   return false;
-}
-
-export function readPropsObject(node: A2uiComponentNode): JsonObject {
-  return node.props;
 }

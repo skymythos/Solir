@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 )
 
 const workspaceScopeProjectID = "__workspace__"
@@ -21,8 +21,8 @@ func isGeneralChatSession(sess *clefpb.Session) bool {
 		strings.TrimSpace(sess.GetParentSessionId()) == ""
 }
 
-func workspaceManagementToolsList() []piruntime.ToolDef {
-	return []piruntime.ToolDef{
+func workspaceManagementToolsList() []mcp.ToolDef {
+	return []mcp.ToolDef{
 		{
 			Name:        "solir_list_employees",
 			Label:       "List Solir Employees",
@@ -97,7 +97,7 @@ func workspaceManagementToolsList() []piruntime.ToolDef {
 	}
 }
 
-func generalChatToolsList() []piruntime.ToolDef {
+func generalChatToolsList() []mcp.ToolDef {
 	return append(workspaceManagementToolsList(), a2uiCoordinatorToolDef())
 }
 
@@ -119,7 +119,7 @@ func (g *Gateway) executeWorkspaceManagementTool(
 	ctx context.Context,
 	projectID, name string,
 	rawInput json.RawMessage,
-) (piruntime.ToolResult, bool, error) {
+) (mcp.ToolResult, bool, error) {
 	switch name {
 	case "solir_list_employees":
 		res, err := g.coordListEmployees()
@@ -140,11 +140,11 @@ func (g *Gateway) executeWorkspaceManagementTool(
 		res, err := g.coordRunAutomation(ctx, rawInput)
 		return res, true, err
 	default:
-		return piruntime.ToolResult{}, false, nil
+		return mcp.ToolResult{}, false, nil
 	}
 }
 
-func (g *Gateway) coordListEmployees() (piruntime.ToolResult, error) {
+func (g *Gateway) coordListEmployees() (mcp.ToolResult, error) {
 	profiles := g.listProfilesSortedPB()
 	type employeeView struct {
 		ID             string `json:"id"`
@@ -170,7 +170,7 @@ func (g *Gateway) coordListEmployees() (piruntime.ToolResult, error) {
 	return jsonCoordinatorResult(map[string]any{"employees": views})
 }
 
-func (g *Gateway) coordCreateEmployee(rawInput json.RawMessage) (piruntime.ToolResult, error) {
+func (g *Gateway) coordCreateEmployee(rawInput json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		ID            string `json:"id"`
 		Name          string `json:"name"`
@@ -180,7 +180,7 @@ func (g *Gateway) coordCreateEmployee(rawInput json.RawMessage) (piruntime.ToolR
 		SystemPrompt  string `json:"system_prompt"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, fmt.Errorf("invalid employee input: %w", err)
+		return mcp.ToolResult{}, fmt.Errorf("invalid employee input: %w", err)
 	}
 	created, err := g.upsertAgentProfileInternal(&clefpb.AgentProfile{
 		Id:            in.ID,
@@ -191,7 +191,7 @@ func (g *Gateway) coordCreateEmployee(rawInput json.RawMessage) (piruntime.ToolR
 		SystemPrompt:  in.SystemPrompt,
 	})
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonCoordinatorResult(map[string]any{
 		"ok": true,
@@ -207,16 +207,16 @@ func (g *Gateway) coordCreateEmployee(rawInput json.RawMessage) (piruntime.ToolR
 	})
 }
 
-func (g *Gateway) coordDeleteEmployee(rawInput json.RawMessage) (piruntime.ToolResult, error) {
+func (g *Gateway) coordDeleteEmployee(rawInput json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		ProfileID string `json:"profile_id"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, fmt.Errorf("invalid delete employee input: %w", err)
+		return mcp.ToolResult{}, fmt.Errorf("invalid delete employee input: %w", err)
 	}
 	deleted, err := g.deleteAgentProfileInternal(in.ProfileID)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonCoordinatorResult(map[string]any{
 		"profile_id": strings.TrimSpace(in.ProfileID),
@@ -224,7 +224,7 @@ func (g *Gateway) coordDeleteEmployee(rawInput json.RawMessage) (piruntime.ToolR
 	})
 }
 
-func (g *Gateway) coordListAutomations() (piruntime.ToolResult, error) {
+func (g *Gateway) coordListAutomations() (mcp.ToolResult, error) {
 	autos := g.listAutomationsSortedPB()
 	type automationView struct {
 		ID        string `json:"id"`
@@ -273,7 +273,7 @@ func (g *Gateway) coordListAutomations() (piruntime.ToolResult, error) {
 	})
 }
 
-func (g *Gateway) coordCreateAutomation(scopeProjectID string, rawInput json.RawMessage) (piruntime.ToolResult, error) {
+func (g *Gateway) coordCreateAutomation(scopeProjectID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		ID        string `json:"id"`
 		Name      string `json:"name"`
@@ -284,7 +284,7 @@ func (g *Gateway) coordCreateAutomation(scopeProjectID string, rawInput json.Raw
 		Enabled   *bool  `json:"enabled"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, fmt.Errorf("invalid automation input: %w", err)
+		return mcp.ToolResult{}, fmt.Errorf("invalid automation input: %w", err)
 	}
 	projectID := strings.TrimSpace(in.ProjectID)
 	if projectID == "" && scopeProjectID != "" && scopeProjectID != workspaceScopeProjectID {
@@ -304,7 +304,7 @@ func (g *Gateway) coordCreateAutomation(scopeProjectID string, rawInput json.Raw
 		Enabled:   enabled,
 	})
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonCoordinatorResult(map[string]any{
 		"ok": true,
@@ -321,16 +321,16 @@ func (g *Gateway) coordCreateAutomation(scopeProjectID string, rawInput json.Raw
 	})
 }
 
-func (g *Gateway) coordRunAutomation(ctx context.Context, rawInput json.RawMessage) (piruntime.ToolResult, error) {
+func (g *Gateway) coordRunAutomation(ctx context.Context, rawInput json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		AutomationID string `json:"automation_id"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, fmt.Errorf("invalid run automation input: %w", err)
+		return mcp.ToolResult{}, fmt.Errorf("invalid run automation input: %w", err)
 	}
 	ev, err := g.runAutomationInternal(ctx, in.AutomationID)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	return jsonCoordinatorResult(map[string]any{
 		"ok":            true,

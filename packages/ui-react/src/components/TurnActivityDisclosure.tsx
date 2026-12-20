@@ -52,7 +52,11 @@ function formatExplorationSummary(
   return parts.join(", ");
 }
 
-function buildGroupHeadline(group: TurnActivityGroupNode, t: TranslateFn): string {
+function buildGroupHeadline(
+  group: TurnActivityGroupNode,
+  expanded: boolean,
+  t: TranslateFn
+): string {
   const duration = formatShortDuration(group.durationMs);
   const explore = formatExplorationSummary(group.readCount, group.searchCount, group.listCount, t);
   let primary = t("stream.working");
@@ -66,7 +70,7 @@ function buildGroupHeadline(group: TurnActivityGroupNode, t: TranslateFn): strin
       t("stream.stepsCountPlural", { count: group.totalSteps })
     );
   }
-  if (explore) {
+  if (!expanded && explore) {
     return `${primary} · ${t("stream.exploredSummary", { summary: explore })}`;
   }
   return primary;
@@ -135,7 +139,7 @@ export function TurnActivityDisclosure({
   const { t } = useI18n();
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const expanded = userExpanded ?? !group.autoFolded;
-  const headline = buildGroupHeadline(group, t);
+  const headline = buildGroupHeadline(group, expanded, t);
 
   return (
     <section

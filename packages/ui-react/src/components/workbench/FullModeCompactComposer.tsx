@@ -1,5 +1,6 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, ChevronDown, ChevronUp, Square } from "lucide-react";
+import { StopButton } from "../ComposerDockChrome";
+import type { FormEvent, KeyboardEvent } from "react";
+import { ArrowUp, ChevronDown, ChevronUp } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
@@ -38,8 +39,11 @@ export function FullModeCompactComposer() {
   const selectedCli = useSlice((s) => s.selectedCli);
   const selectedModel = useSlice((s) => s.selectedModel);
   const selectedEffort = useSlice((s) => s.selectedEffort);
+  const sending = useSlice((s) => s.composerSending || Boolean(s.composerReview));
   const isStreaming = useSlice((s) => s.isStreaming);
-  const [draft, setDraft] = useState("");
+  const viewKey = useSlice((s) => s.sessionViewKey);
+  const draft = useSlice((s) => s.composerDraft);
+  const setDraft = (text: string) => void dispatch({ kind: "composer.edit", viewKey, text });
 
   if (collapsed) {
     return <CollapsedCompactComposer selectedCli={selectedCli} />;
@@ -47,8 +51,7 @@ export function FullModeCompactComposer() {
 
   const sendPrompt = () => {
     const trimmed = draft.trim();
-    if (!trimmed || isStreaming) return;
-    setDraft("");
+    if (!trimmed || isStreaming || sending) return;
     void dispatch({
       kind: "chat.send",
       sessionId: activeSessionId,
@@ -99,22 +102,12 @@ export function FullModeCompactComposer() {
           placeholder={t("fullComposer.placeholder")}
           className="h-8 flex-1 text-xs"
         />
-        {isStreaming && (
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="destructive"
-            aria-label={t("composer.stop")}
-            onClick={() => void dispatch({ kind: "chat.stop" })}
-          >
-            <Square className="size-3" />
-          </Button>
-        )}
+        {isStreaming && <StopButton />}
         {!isStreaming && (
           <Button
             type="submit"
             size="icon-sm"
-            disabled={!draft.trim()}
+            disabled={!draft.trim() || sending}
             aria-label={t("fullComposer.sendAria")}
           >
             <ArrowUp className="size-3.5" />

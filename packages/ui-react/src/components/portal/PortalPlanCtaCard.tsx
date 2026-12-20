@@ -1,27 +1,18 @@
 import { Play, Sparkles } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { useDispatch } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 
 export function PortalPlanCtaCard({ blockId }: { readonly blockId: string }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const activeSessionId = useSlice((s) => s.activeSessionId);
-  const selectedCli = useSlice((s) => s.selectedCli);
-  const selectedModel = useSlice((s) => s.selectedModel);
-  const selectedEffort = useSlice((s) => s.selectedEffort);
 
   const handleImplement = () => {
     void dispatch({ kind: "composer.setCollaborationMode", mode: "default" });
     void dispatch({ kind: "portal.dismissPlanCta", blockId });
     void dispatch({
-      kind: "chat.send",
-      sessionId: activeSessionId,
-      cli: selectedCli,
-      model: selectedModel,
-      effort: selectedEffort,
-      prompt: "Implement the plan above.",
-      idempotencyKey: `plan-impl-${blockId}-${Date.now()}`,
+      kind: "composer.seedDraft",
+      text: t("thread.implementPlan"),
     });
   };
 

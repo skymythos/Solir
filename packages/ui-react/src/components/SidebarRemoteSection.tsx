@@ -1,9 +1,11 @@
-import { Cloud, FolderGit2, MessageSquare, Plus, RefreshCw, Settings2 } from "lucide-react";
+import { Folder, Plus, RefreshCw, Settings2 } from "lucide-react";
 import type {
   ConnectorConnectionStateName,
   SessionSummary,
   WorkspaceProject,
 } from "@solir/protocol";
+import type { SidebarProjectGroup } from "./sidebarGroups";
+import { SidebarSessionRow } from "./SidebarSessionRow";
 import { activeConnectorCluster } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
@@ -27,19 +29,14 @@ const STATE_KEY: Readonly<Record<ConnectorConnectionStateName, MessageKey>> = {
   auth_error: "connector.stateAuthError",
 };
 
-function rowStyle(active: boolean): string {
-  if (active) return "bg-foreground/[0.08] font-medium text-foreground";
-  return "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground";
-}
-
 function RemoteProjectRow({
   proj,
   threads,
-  activeSessionId,
+  pending,
 }: {
   proj: WorkspaceProject;
   threads: readonly SessionSummary[];
-  activeSessionId: string;
+  pending: ReadonlySet<string>;
 }) {
   const dispatch = useDispatch();
   return (
@@ -47,53 +44,19 @@ function RemoteProjectRow({
       <button
         type="button"
         onClick={() => void dispatch({ kind: "project.select", projectId: proj.id })}
-        className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-[8px] px-2 text-left text-[12.5px] text-foreground/85 transition-colors hover:bg-foreground/[0.05]"
+        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-foreground/85 transition-colors hover:bg-foreground/[0.05]"
       >
-        <FolderGit2 className="size-3.5 shrink-0 text-primary/80" />
+        <Folder className="size-4 shrink-0 text-foreground/70" />
         <span className="truncate font-medium">{proj.name}</span>
       </button>
       {threads.length > 0 && (
-        <div className="ml-3 space-y-0.5 border-l border-border/70 pl-2">
+        <div>
           {threads.map((th) => (
-            <button
-              key={th.id}
-              type="button"
-              onClick={() => void dispatch({ kind: "session.select", sessionId: th.id })}
-              className={cn(
-                "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[7px] px-2 text-left text-[12px] transition-colors",
-                rowStyle(th.id === activeSessionId)
-              )}
-            >
-              <span className="truncate">{th.title}</span>
-            </button>
+            <SidebarSessionRow key={th.id} sess={th} source="remote" pending={pending.has(th.id)} />
           ))}
         </div>
       )}
     </div>
-  );
-}
-
-function UnpairedRemotePrompt() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-
-  return (
-    <section aria-label={t("connector.remoteSectionTitle")} className="space-y-1.5">
-      <div className="flex items-center justify-between pr-1 pl-2.5">
-        <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground/80">
-          <Cloud className="size-3" />
-          <span>{t("connector.remoteSectionTitle")}</span>
-        </span>
-      </div>
-      <button
-        type="button"
-        onClick={() => void dispatch({ kind: "connector.setQuickPairModal", open: true })}
-        className="flex w-full cursor-pointer items-center gap-2 rounded-[9px] border border-dashed border-border/80 px-2.5 py-2 text-left text-[12px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-foreground/[0.04] hover:text-foreground"
-      >
-        <Plus className="size-3.5 shrink-0 text-primary" />
-        <span className="truncate">{t("connector.pairCluster")}</span>
-      </button>
-    </section>
   );
 }
 
@@ -168,38 +131,23 @@ function RemoteSectionHeader({
   );
 }
 
-export function SidebarRemoteSection({ query }: { query: string }) {
+export function SidebarRemoteSection({
+  groups,
+  standaloneChats,
+  pending,
+}: {
+  groups: readonly SidebarProjectGroup[];
+  standaloneChats: readonly SessionSummary[];
+  pending: ReadonlySet<string>;
+}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const cluster = useSlice(activeConnectorCluster);
-  const profilesCount = useSlice((s) => s.connector.profiles.length);
-  const sessions = useSlice((s) => s.sessions);
-  const projects = useSlice((s) => s.projects);
-  const activeSessionId = useSlice((s) => s.activeSessionId);
   const loading = useSlice((s) => s.connectorRemoteLoading);
   const hasMore = useSlice((s) => s.connectorRemoteHasMore);
   const page = useSlice((s) => s.connectorRemotePage);
 
-  if (profilesCount === 0 || !cluster) {
-    return <UnpairedRemotePrompt />;
-  }
-
-  const remoteProjects = projects.filter(
-    (p) =>
-      !p.archived &&
-      p.executionEnv === "remote" &&
-      p.clusterId === cluster.clusterId &&
-      (!query || p.name.toLowerCase().includes(query))
-  );
-  const remoteSessions = sessions.filter(
-    (s) =>
-      !s.archived &&
-      s.executionEnv === "remote" &&
-      s.clusterId === cluster.clusterId &&
-      (!query || s.title.toLowerCase().includes(query))
-  );
-  const standaloneChats = remoteSessions.filter((s) => !s.projectId);
-
+  if (!cluster) return null;
   return (
     <section aria-label={t("connector.remoteSectionTitle")} className="space-y-1.5">
       <RemoteSectionHeader
@@ -215,33 +163,21 @@ export function SidebarRemoteSection({ query }: { query: string }) {
         </div>
       )}
 
-      {remoteProjects.map((proj) => (
-        <RemoteProjectRow
-          key={proj.id}
-          proj={proj}
-          threads={remoteSessions.filter((s) => s.projectId === proj.id)}
-          activeSessionId={activeSessionId}
-        />
+      {groups.map(({ project, sessions }) => (
+        <RemoteProjectRow key={project.id} proj={project} threads={sessions} pending={pending} />
       ))}
-
       <div className="space-y-0.5">
         {standaloneChats.map((sess) => (
-          <button
+          <SidebarSessionRow
             key={sess.id}
-            type="button"
-            onClick={() => void dispatch({ kind: "session.select", sessionId: sess.id })}
-            className={cn(
-              "flex h-8 w-full cursor-pointer items-center gap-2 rounded-[9px] px-2.5 text-left text-[12.5px] transition-colors",
-              rowStyle(sess.id === activeSessionId)
-            )}
-          >
-            <MessageSquare className="size-3.5 shrink-0 opacity-65" />
-            <span className="truncate">{sess.title}</span>
-          </button>
+            sess={sess}
+            source="remote"
+            pending={pending.has(sess.id)}
+          />
         ))}
       </div>
 
-      {remoteProjects.length === 0 && standaloneChats.length === 0 && (
+      {groups.length === 0 && standaloneChats.length === 0 && (
         <div className="px-2.5 py-1 text-[11.5px] text-muted-foreground/75">
           {t("connector.noRemoteSessions")}
         </div>

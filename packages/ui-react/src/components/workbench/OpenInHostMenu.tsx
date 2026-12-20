@@ -39,12 +39,12 @@ export interface OpenInHostMenuProps {
 }
 
 function triggerClass(compact: boolean): string {
-  if (compact) return "h-6 gap-1 px-1.5 text-[11px]";
+  if (compact) return "size-7 border-none bg-transparent p-0 shadow-none hover:bg-accent";
   return "h-7 gap-1 px-2.5 text-xs";
 }
 
 function iconClass(compact: boolean): string {
-  if (compact) return "size-3";
+  if (compact) return "size-3.5";
   return "size-3.5";
 }
 
@@ -116,11 +116,16 @@ export function OpenInHostMenu({
           disabled={!trimmedPath}
           data-testid={testId}
           aria-label={t("hostApps.openInAria")}
+          title={t("hostApps.openInAria")}
           className={cn(triggerClass(compact), className)}
         >
           <FolderOpen className={iconClass(compact)} />
-          <span>{t("hostApps.openIn")}</span>
-          <ChevronDown className="size-3 opacity-70" />
+          {!compact && (
+            <>
+              <span>{t("hostApps.openIn")}</span>
+              <ChevronDown className="size-3 opacity-70" />
+            </>
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="solir-open-in-host-menu" className="min-w-52">

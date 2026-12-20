@@ -27,12 +27,8 @@ function upsertSubagentActivity(
   list: readonly SubagentActivityItem[],
   item: SubagentActivityItem
 ): readonly SubagentActivityItem[] {
-  const idx = list.findIndex((existing) => existing.id === item.id);
-  if (idx === -1) return [...list, item];
-  return list.map((existing, i) => {
-    if (i === idx) return item;
-    return existing;
-  });
+  const tasks = [item, ...list.filter((existing) => existing.id !== item.id)];
+  return tasks.toSorted((a, b) => (b.startedAtUnixMs ?? 0) - (a.startedAtUnixMs ?? 0));
 }
 
 export function prependAuditReceipt(

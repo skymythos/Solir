@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { ArrowRight, Plus, X } from "lucide-react";
 import type { DictationDictionaryEntry } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch } from "../primitives/StaveContext";
@@ -56,9 +56,7 @@ export function DictationDictionarySection({
               className="inline-flex items-center gap-1 rounded-md bg-foreground/[0.05] px-2 py-0.5 font-mono text-[11px] text-foreground"
             >
               <span>{entry.spoken}</span>
-              <span aria-hidden="true" className="text-muted-foreground">
-                →
-              </span>
+              <ArrowRight aria-hidden="true" className="size-3 text-muted-foreground" />
               <span className="font-medium text-primary">{entry.replacement}</span>
               <button
                 type="button"

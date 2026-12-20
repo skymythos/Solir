@@ -1,10 +1,5 @@
 import type { ThemePreference, ViewportClass } from "@solir/native-spec";
-import type {
-  GrantScopeName,
-  PathAccessName,
-  PermissionModeName,
-  ToolInstallOption,
-} from "@solir/protocol";
+import type { GrantScopeName, PathAccessName, ToolInstallOption } from "@solir/protocol";
 import {
   failExternalField as fail,
   optBool,
@@ -23,12 +18,13 @@ import { COMBINED_EXTRA_PARSERS, type CombinedExtraIntentKind } from "./external
 import { parseChatSendExtra, parseProjectCreateExtra } from "./externalExtras";
 import type { AppIntent } from "./types";
 
+import { LOCAL_ACTIONS } from "./localActions";
 const THEMES: readonly ThemePreference[] = ["system", "light", "dark"];
 const VIEWPORTS: readonly ViewportClass[] = ["compact", "medium", "wide"];
 const DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "rejected"];
 const PATH_ACCESSES: readonly PathAccessName[] = ["read_only", "read_write"];
 const GRANT_SCOPES: readonly GrantScopeName[] = ["once", "project", "deny"];
-const PERMISSION_MODES: readonly PermissionModeName[] = ["strict", "standard", "auto"];
+const PERMISSION_MODES = ["strict", "standard"] as const;
 const INSTALL_METHODS: readonly ToolInstallOption["kind"][] = [
   "official_binary",
   "mise",
@@ -40,15 +36,20 @@ const INSTALL_METHODS: readonly ToolInstallOption["kind"][] = [
 const CORE_EXTERNAL_PARSERS: Readonly<
   Record<Exclude<AppIntent["kind"], CombinedExtraIntentKind>, (o: Obj) => AppIntent>
 > = {
+  ...LOCAL_ACTIONS,
   "session.bootstrap": () => ({ kind: "session.bootstrap" }),
   "session.select": (o) => ({
     kind: "session.select",
     sessionId: reqStr(o, "sessionId", "session.select"),
+    fromPinned: optBool(o, "fromPinned", "session.select"),
   }),
   "session.delete": (o) => ({
     kind: "session.delete",
     sessionId: reqStr(o, "sessionId", "session.delete"),
   }),
+  "session.mergeVerified": () => {
+    throw new Error("Verified merge requires local confirmation");
+  },
   "session.setArchived": (o) => ({
     kind: "session.setArchived",
     sessionId: reqStr(o, "sessionId", "session.setArchived"),
@@ -57,11 +58,6 @@ const CORE_EXTERNAL_PARSERS: Readonly<
   "session.stop": (o) => ({
     kind: "session.stop",
     sessionId: reqStr(o, "sessionId", "session.stop"),
-  }),
-  "session.fork": (o) => ({
-    kind: "session.fork",
-    sessionId: reqStr(o, "sessionId", "session.fork"),
-    newWorktree: optBool(o, "newWorktree", "session.fork"),
   }),
   "chat.send": parseChatSendExtra,
   "sidechat.send": (o) => ({
@@ -80,6 +76,14 @@ const CORE_EXTERNAL_PARSERS: Readonly<
   },
   "nav.setSearch": (o) => ({ kind: "nav.setSearch", query: reqStr(o, "query", "nav.setSearch") }),
   "nav.setCli": (o) => ({ kind: "nav.setCli", cli: reqStr(o, "cli", "nav.setCli") }),
+  "ui.setPanelWidth": (o) => {
+    if (typeof o.width !== "number" || !Number.isFinite(o.width)) fail("ui.setPanelWidth", "width");
+    return {
+      kind: "ui.setPanelWidth",
+      side: reqOneOf(o, "side", ["left", "right"] as const),
+      width: o.width,
+    };
+  },
   "ui.toggleSidebar": () => ({ kind: "ui.toggleSidebar" }),
   "ui.setMobileDrawer": (o) => ({
     kind: "ui.setMobileDrawer",
@@ -96,7 +100,10 @@ const CORE_EXTERNAL_PARSERS: Readonly<
     if (!tab) fail("ui.setWorkbenchTab", "tab");
     return { kind: "ui.setWorkbenchTab", tab };
   },
-  "ui.toggleSideChat": () => ({ kind: "ui.toggleSideChat" }),
+  "ui.toggleSideChat": (o) => ({
+    kind: "ui.toggleSideChat",
+    quote: optStr(o, "quote", "ui.toggleSideChat"),
+  }),
   "ui.setSpotlight": (o) => ({
     kind: "ui.setSpotlight",
     open: reqBool(o, "open", "ui.setSpotlight"),
@@ -105,9 +112,9 @@ const CORE_EXTERNAL_PARSERS: Readonly<
     kind: "ui.setNewProjectDialog",
     open: reqBool(o, "open", "ui.setNewProjectDialog"),
   }),
-  "ui.setSettingsDialog": (o) => ({
-    kind: "ui.setSettingsDialog",
-    open: reqBool(o, "open", "ui.setSettingsDialog"),
+  "ui.setReviewRailOpen": (o) => ({
+    kind: "ui.setReviewRailOpen",
+    open: reqBool(o, "open", "ui.setReviewRailOpen"),
   }),
   "ui.setTheme": (o) => ({ kind: "ui.setTheme", preference: reqOneOf(o, "preference", THEMES) }),
   "ui.setLocale": (o) => ({ kind: "ui.setLocale", preference: reqLocalePref(o) }),

@@ -55,6 +55,10 @@ func (g *Gateway) getOrDialSSHClient(ctx context.Context, hostID string) (*clefc
 	if err != nil {
 		return nil, fmt.Errorf("connect ssh host %s: %w", cleanID, err)
 	}
+	return g.dialSSHClient(ctx, cleanID, sock)
+}
+
+func (g *Gateway) dialSSHClient(ctx context.Context, cleanID, sock string) (*clefclient.Client, error) {
 	client, err := clefclient.Dial(ctx, sock, "", clefclient.Handlers{
 		OnSyncDelta: g.makeSSHSyncDeltaForwarder(cleanID),
 		OnPTYChunk:  g.forwardRemoteSSHPtyChunk,
@@ -182,7 +186,10 @@ func (g *Gateway) deleteSSHPtyHost(ptyID string) {
 	g.sshClientsMu.Unlock()
 }
 
-func (g *Gateway) createSSHProject(ctx context.Context, in *clefpb.CreateProjectRequest) (*clefpb.Project, error) {
+func (g *Gateway) createSSHProject(ctx context.Context, conn *peerConn, in *clefpb.CreateProjectRequest) (*clefpb.Project, error) {
+	if err := requireLocalIPCPeer(conn, "SSH projects require local host"); err != nil {
+		return nil, err
+	}
 	hostID := strings.TrimSpace(in.GetSshHostId())
 	if hostID == "" {
 		return nil, errors.New("ssh_host_id is required for SSH project")

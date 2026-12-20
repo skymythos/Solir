@@ -6,6 +6,7 @@ export type ExtensibilityRuntimeAppIntent =
       readonly kind: "plugins.configure";
       readonly pluginId: string;
       readonly configValues: Readonly<Record<string, string>>;
+      readonly secretDrafts?: Readonly<Record<string, string>>;
     } & JsonObject)
   | ({
       readonly kind: "plugins.testConnection";
@@ -28,6 +29,7 @@ export type ExtensibilityRuntimeParsedOverrides = {
     readonly kind: "plugins.configure";
     readonly pluginId: NonEmptyTrimmedString;
     readonly configValues: Readonly<Record<string, string>>;
+    readonly secretDrafts?: Readonly<Record<string, string>>;
   };
   readonly "plugins.testConnection": {
     readonly kind: "plugins.testConnection";

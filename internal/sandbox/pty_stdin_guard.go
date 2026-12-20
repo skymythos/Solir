@@ -29,10 +29,9 @@ var (
 	}
 )
 
-type WriteStdinPolicyFunc func(session PtySessionInfo, data []byte) error
-type WriteStdinContextPolicyFunc func(ctx context.Context, session PtySessionInfo, data []byte) error
+type WriteStdinPolicyFunc func(ctx context.Context, session PtySessionInfo, data []byte) error
 
-func DefaultAgentWriteStdinPolicy(session PtySessionInfo, data []byte) error {
+func DefaultAgentWriteStdinPolicy(_ context.Context, session PtySessionInfo, data []byte) error {
 	if session.Profile != PtyProfileSandboxed {
 		return fmt.Errorf("%w: %w: %q", ErrPTYWriteDenied, ErrPTYWriteNonSandboxed, session.Profile)
 	}
@@ -49,10 +48,6 @@ func DefaultAgentWriteStdinPolicy(session PtySessionInfo, data []byte) error {
 		}
 	}
 	return nil
-}
-
-func DenyAllWriteStdinPolicy(session PtySessionInfo, _ []byte) error {
-	return fmt.Errorf("%w: writes blocked for session %s", ErrPTYWriteDenied, session.SessionID)
 }
 
 func normalizePTYStdinForCheck(raw string) string {

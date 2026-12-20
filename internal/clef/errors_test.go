@@ -11,12 +11,22 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/localbrowser"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/supervisor"
 )
 
 var canonicalErrI18NKeys = map[string]bool{
+	"err.skill_unavailable":    true,
+	"err.workspace_changed":    true,
+	"err.worktree_unavailable": true,
+	"err.worktree_create":      true,
+	"err.git_required":         true,
+	"err.git_conflict":         true,
+	"err.agy_login":            true,
+	"err.profile_keychain":     true,
+	"err.agy_probe":            true,
+	"err.turn_busy":            true,
+
 	"err.unsupported_op":         true,
 	"err.paired_device_required": true,
 	"err.native_host_required":   true,
@@ -30,6 +40,23 @@ var canonicalErrI18NKeys = map[string]bool{
 	"err.unavailable":            true,
 	"err.permission_denied":      true,
 	"err.conflict":               true,
+}
+
+func TestThreadRecoveryErrors(t *testing.T) {
+	for detail, want := range map[string]string{
+		"workspace changed; review the baseline again":                "err.workspace_changed",
+		"worktree unavailable for session test":                       "err.worktree_unavailable",
+		"Antigravity profile keychain unavailable.":                   "err.profile_keychain",
+		"Antigravity is signed out in this profile.":                  "err.agy_login",
+		"check out a local branch with a first commit before editing": "err.git_required",
+		"project requires a local Git repository":                     "err.git_required",
+		"stop the current execution before sending":                   "err.turn_busy",
+	} {
+		got := classifyHandlerError(clefpb.ClefOp_CLEF_OP_SESSION_SEND, errors.New(detail))
+		if got.GetI18NKey() != want || got.GetCode() != clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION {
+			t.Errorf("%s: %v", detail, got)
+		}
+	}
 }
 
 func TestClassifyHandlerErrorMappings(t *testing.T) {
@@ -54,38 +81,6 @@ func TestClassifyHandlerErrorMappings(t *testing.T) {
 			wantCode:    clefpb.StatusCode_STATUS_CODE_ABORTED,
 			wantReason:  "REVISION_CONFLICT",
 			wantI18NKey: "err.conflict",
-		},
-		{
-			name:        "coordinator unavailable sentinel",
-			op:          clefpb.ClefOp_CLEF_OP_SESSION_SEND,
-			err:         fmt.Errorf("dispatch: %w", projects.ErrCoordinatorUnavailable),
-			wantCode:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
-			wantReason:  "COORDINATOR_UNAVAILABLE",
-			wantI18NKey: "err.unavailable",
-		},
-		{
-			name:        "pi unavailable sentinel",
-			op:          clefpb.ClefOp_CLEF_OP_SESSION_SEND,
-			err:         fmt.Errorf("pi: %w", projects.ErrPiUnavailable),
-			wantCode:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
-			wantReason:  "PI_UNAVAILABLE",
-			wantI18NKey: "err.unavailable",
-		},
-		{
-			name:        "pi model unconfigured sentinel",
-			op:          clefpb.ClefOp_CLEF_OP_SESSION_SEND,
-			err:         projects.ErrPiModelUnconfigured,
-			wantCode:    clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION,
-			wantReason:  "PI_MODEL_UNCONFIGURED",
-			wantI18NKey: "err.failed_precondition",
-		},
-		{
-			name:        "browser agent control disabled sentinel",
-			op:          clefpb.ClefOp_CLEF_OP_BROWSER_ACTION,
-			err:         localbrowser.ErrAgentControlDisabled,
-			wantCode:    clefpb.StatusCode_STATUS_CODE_UNAVAILABLE,
-			wantReason:  "AGENT_CONTROL_DISABLED",
-			wantI18NKey: "err.unavailable",
 		},
 		{
 			name:        "session loop closed sentinel",
@@ -161,7 +156,7 @@ func TestClassifyHandlerErrorMappings(t *testing.T) {
 		},
 		{
 			name:        "context deadline exceeded",
-			op:          clefpb.ClefOp_CLEF_OP_BROWSER_ACTION,
+			op:          clefpb.ClefOp_CLEF_OP_PROJECT_LIST_FILES,
 			err:         context.DeadlineExceeded,
 			wantCode:    clefpb.StatusCode_STATUS_CODE_DEADLINE_EXCEEDED,
 			wantReason:  "DEADLINE_EXCEEDED",

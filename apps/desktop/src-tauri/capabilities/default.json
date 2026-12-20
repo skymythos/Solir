@@ -2,9 +2,8 @@
   "$schema": "https://schema.tauri.app/config/2/capability",
   "identifier": "default",
   "description": "Solir desktop shell minimal device-primitive permissions (INV-03) + immersive titlebar drag",
-  "windows": ["main"],
+  "webviews": ["main", "detached-*", "mini-overlay"],
   "permissions": [
-    "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-toggle-maximize",
     "core:window:allow-set-theme"

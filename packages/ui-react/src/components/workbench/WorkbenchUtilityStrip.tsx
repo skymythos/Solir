@@ -4,6 +4,8 @@ import type { ProjectConfigSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { PortsPanel } from "./PortsPanel";
 import { ProjectScriptsBar } from "./ProjectScriptsBar";
 
@@ -25,20 +27,49 @@ export function WorkbenchUtilityStrip({ tabKind }: { readonly tabKind: string })
 
   const portCount = listeningPorts.length;
   const scriptCount = countConfiguredScripts(projectConfig);
-  const hasContent = portCount > 0 || scriptCount > 0 || Boolean(activeProjectId);
+  const hasContent = scriptCount + portCount > 0 || Boolean(activeProjectId);
   if (!hasContent) return null;
+  const panels = (
+    <div data-testid="solir-workbench-utility-content" className="space-y-2.5 px-2.5 py-2">
+      <ProjectScriptsBar />
+      <PortsPanel />
+    </div>
+  );
+  if (tabKind === "diff") {
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-testid="solir-utility-strip-toggle"
+            title={t("workbench.utilitiesLabel")}
+            aria-label={t("workbench.utilitiesLabel")}
+          >
+            <TerminalSquare />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          className="solir-thin-scroll max-h-[75vh] w-[min(24rem,92vw)] overflow-auto p-0"
+        >
+          {panels}
+        </PopoverContent>
+      </Popover>
+    );
+  }
 
   return (
     <div
       data-testid="solir-workbench-utility-strip"
-      className="mb-2 shrink-0 overflow-hidden rounded-xl border border-border bg-card/85"
+      className="solir-thin-scroll mb-1.5 max-h-[45%] shrink-0 overflow-y-auto rounded-lg bg-foreground/[0.035]"
     >
       <button
         type="button"
         data-testid="solir-utility-strip-toggle"
         aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+        className="flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
       >
         <span className="inline-flex items-center gap-1.5 font-medium">
           {expanded && <ChevronDown className="size-3" />}
@@ -61,15 +92,7 @@ export function WorkbenchUtilityStrip({ tabKind }: { readonly tabKind: string })
         </span>
       </button>
 
-      {expanded && (
-        <div
-          data-testid="solir-workbench-utility-content"
-          className="space-y-2.5 border-t border-border bg-secondary/20 px-2.5 py-2"
-        >
-          <ProjectScriptsBar />
-          <PortsPanel />
-        </div>
-      )}
+      {expanded && panels}
     </div>
   );
 }

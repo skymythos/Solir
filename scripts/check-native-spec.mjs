@@ -4,8 +4,6 @@ import path from "node:path";
 
 const root = process.cwd();
 const tsSpecPath = path.join(root, "packages/native-spec/src/index.ts");
-const tsParityPath = path.join(root, "packages/native-spec/src/component-parity.ts");
-
 function extractConstStringArray(src, constName) {
   const re = new RegExp(`${constName}\\s*=\\s*\\[([\\s\\S]*?)\\]\\s*as const`);
   const match = src.match(re);
@@ -29,16 +27,6 @@ function collectFilesRecursive(dir, predicate, out = []) {
   return out;
 }
 
-function parseParityEntries(src) {
-  const blockRe = /\{[^{}]*?id:\s*"([^"]+)"[^{}]*?webFile:\s*"([^"]+)"[^{}]*?swiftFile:\s*"([^"]+)"[^{}]*?swiftNativeSurface:\s*"([^"]+)"[^{}]*?\}/gs;
-  return Array.from(src.matchAll(blockRe), (m) => ({
-    id: m[1],
-    webFile: m[2],
-    swiftFile: m[3],
-    swiftNativeSurface: m[4],
-  }));
-}
-
 function assertNoLegacyHandlers(content, relFile, legacyHandlers) {
   for (const legacy of legacyHandlers) {
     if (!content.includes(legacy)) continue;
@@ -60,36 +48,40 @@ if (baseMethods.length !== 16 || desktopOnlyMethods.length !== 5 || desktopMetho
   process.exit(1);
 }
 
-const DESKTOP_CHECKS = [
-  {
-    name: "Desktop (Rust Tauri 2)",
-    declRel: "apps/desktop/src-tauri/src/bridge.rs",
-    dispatchRel: "apps/desktop/src-tauri/src/lib.rs",
-    branchPattern: (m) => new RegExp(`"${m.replace(".", "\\.")}"\\s*=>`),
-  },
-];
-
-for (const check of DESKTOP_CHECKS) {
-  const declPath = path.join(root, check.declRel);
-  const dispatchPath = path.join(root, check.dispatchRel);
-  if (!fs.existsSync(declPath) || !fs.existsSync(dispatchPath)) {
-    console.error(`INV-10 FAIL: Missing ${check.name} files (${check.declRel} / ${check.dispatchRel})`);
-    process.exit(1);
-  }
-  const declSrc = fs.readFileSync(declPath, "utf8");
-  const missingDecl = desktopMethods.filter((m) => !declSrc.includes(`"${m}"`));
-  if (missingDecl.length > 0) {
-    console.error(`INV-10 FAIL: ${check.name} bridge declaration missing: ${missingDecl.join(", ")}`);
-    process.exit(1);
-  }
-  const dispatchSrc = fs.readFileSync(dispatchPath, "utf8");
-  const missingDispatch = desktopMethods.filter((m) => !check.branchPattern(m).test(dispatchSrc));
-  if (missingDispatch.length > 0) {
-    console.error(
-      `INV-10 ANTI-HOLLOWING FAIL: ${check.name} (${check.dispatchRel}) missing real dispatch branches for: ${missingDispatch.join(", ")}`
-    );
-    process.exit(1);
-  }
+const tauriRoot = path.join(root, "apps/desktop/src-tauri/src");
+const declSrc = fs.readFileSync(path.join(tauriRoot, "bridge.rs"), "utf8");
+const dispatchSrc = fs.readFileSync(path.join(tauriRoot, "lib.rs"), "utf8");
+const sidecarSrc = fs.readFileSync(path.join(tauriRoot, "sidecar.rs"), "utf8");
+const tauriCommands = new Map([
+  ["cache.get", "cache_get_raw"],
+  ["cache.put", "cache_put_raw"],
+  ["link.send", "link_send_raw"],
+  ["trust.publicKey", "trust_public_key"],
+  ["trust.authorize", "trust_authorize"],
+]);
+const registeredCommands = Array.from(
+  dispatchSrc.matchAll(/generate_handler!\s*\[([^\]]*)\]/g),
+  (match) => match[1]
+).join(",");
+function hasTauriRoute(method) {
+  const command = tauriCommands.get(method);
+  const generic = new RegExp(`"${method.replace(".", "\\.")}"\\s*=>`).test(dispatchSrc);
+  if (method === "link.onFrame")
+    return !generic && sidecarSrc.includes("window.solirEmitLinkFrame");
+  if (!command) return generic;
+  return (
+    !generic &&
+    new RegExp(`\\bfn\\s+${command}\\s*\\(`).test(dispatchSrc) &&
+    new RegExp(`\\b${command}\\b`).test(registeredCommands)
+  );
+}
+const missingDecl = desktopMethods.filter((m) => !declSrc.includes(`"${m}"`));
+const missingDispatch = desktopMethods.filter((m) => !hasTauriRoute(m));
+if (missingDecl.length || missingDispatch.length) {
+  console.error(
+    `INV-10 FAIL: Tauri bridge missing declarations [${missingDecl.join(", ")}] or invalid routes [${missingDispatch.join(", ")}]`
+  );
+  process.exit(1);
 }
 
 const tauriAdapterRel = "apps/canvas/src/bootstrap/tauriNativeModules.ts";
@@ -99,17 +91,23 @@ if (!fs.existsSync(tauriAdapterPath)) {
   process.exit(1);
 }
 const tauriAdapterSrc = fs.readFileSync(tauriAdapterPath, "utf8");
+const approvalSrc = fs.readFileSync(path.join(root, "apps/canvas/src/bootstrap/tauriApproval.ts"), "utf8");
+const desktopAdapterSrc = fs.readFileSync(path.join(root, "apps/canvas/src/bootstrap/desktopNativeModules.ts"), "utf8");
+if (!tauriAdapterSrc.includes('from "./desktopNativeModules"') || !tauriAdapterSrc.includes("createDesktopModules(")) {
+  console.error("INV-10 FAIL: Tauri must bind the desktop native methods");
+  process.exit(1);
+}
 const missingTauriAdapter = desktopMethods.filter((method) => {
-  if (tauriAdapterSrc.includes(`"${method}"`)) return false;
-  if (method === "cache.get" && tauriAdapterSrc.includes("cache_get_raw")) return false;
-  if (method === "cache.put" && tauriAdapterSrc.includes("cache_put_raw")) return false;
-  if (method === "link.send" && tauriAdapterSrc.includes("link_send_raw")) return false;
-  if (method === "link.onFrame" && tauriAdapterSrc.includes("solirEmitLinkFrame")) return false;
-  if (method === "trust.publicKey" && tauriAdapterSrc.includes("trust_public_key")) return false;
-  if (method === "trust.authorize" && tauriAdapterSrc.includes("trust_authorize")) return false;
+  if (method === "trust.authorize")
+    return !tauriAdapterSrc.includes("createTauriApproval(tauri)") ||
+      !tauriAdapterSrc.includes("approval.authorize(") ||
+      !approvalSrc.includes('invoke("trust_authorize"');
+  if (method === "link.onFrame") return !tauriAdapterSrc.includes("solirEmitLinkFrame");
+  const command = tauriCommands.get(method);
+  if (command) return !tauriAdapterSrc.includes(`"${command}"`);
   const [mod, fn] = method.split(".");
-  if (mod === "storage" && tauriAdapterSrc.includes(`dom.storage.${fn}`)) return false;
-  return true;
+  if (mod === "storage" && desktopAdapterSrc.includes(`dom.storage.${fn}`)) return false;
+  return !desktopAdapterSrc.includes(`"${method}"`) && !tauriAdapterSrc.includes(`"${method}"`);
 });
 if (missingTauriAdapter.length > 0) {
   console.error(
@@ -181,26 +179,4 @@ if (unconsumedMethods.length > 0) {
   process.exit(1);
 }
 
-const tsParity = fs.readFileSync(tsParityPath, "utf8");
-const parityEntries = parseParityEntries(tsParity);
-const idMatches = Array.from(tsParity.matchAll(/id:\s*"([^"]+)"/g), (m) => m[1]);
-
-if (parityEntries.length !== idMatches.length) {
-  console.error(`PARITY FAIL: Parsed ${parityEntries.length} parity entries, expected ${idMatches.length} in packages/native-spec/src/component-parity.ts`);
-  process.exit(1);
-}
-
-for (const entry of parityEntries) {
-  if (!fs.existsSync(path.join(root, entry.webFile))) {
-    console.error(`PARITY FAIL: Referenced component webFile does not exist: ${entry.webFile}`);
-    process.exit(1);
-  }
-  if (!fs.existsSync(path.join(root, entry.swiftFile))) {
-    console.error(`PARITY FAIL: Referenced native file does not exist: ${entry.swiftFile}`);
-    process.exit(1);
-  }
-}
-
-console.log(
-  `INV-10 + ANTI-HOLLOWING PARITY OK: Verified 21/21 desktop real dispatch branches (unified Tauri 2 + adapter), 16/16 truthful mobile parity (iOS single-channel solirBridge + Android), 21/21 @solir/stave consumption, and ${idMatches.length} component parity entries.`
-);
+console.log("INV-10 OK: 21 Tauri native methods, adapter and Stave consumers, 16 iOS and Android methods, and one iOS bridge.");

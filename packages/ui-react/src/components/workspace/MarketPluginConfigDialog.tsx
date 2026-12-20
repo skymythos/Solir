@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import type { PluginEntryItem } from "@solir/protocol";
 import { useI18n } from "../../i18n";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -23,6 +23,7 @@ import { PluginBrandIcon } from "./PluginBrandIcon";
 function PluginConfigFooter(props: {
   readonly pluginId: string;
   readonly loading: boolean;
+  readonly dirty: boolean;
   readonly onClose: () => void;
   readonly onSave: () => void;
 }) {
@@ -57,7 +58,8 @@ function PluginConfigFooter(props: {
       </div>
       <div className="flex items-center gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={props.onClose}>
-          {t("market.pluginConfigClose")}
+          {props.dirty && t("market.pluginConfigCancel")}
+          {!props.dirty && t("market.pluginConfigClose")}
         </Button>
         <Button type="button" size="sm" disabled={props.loading} onClick={props.onSave}>
           {t("market.pluginSaveConfig")}
@@ -81,20 +83,23 @@ export function MarketPluginConfigDialog(props: {
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
 
   const configuredRefs = props.plugin.runtimeStatus?.configuredRefs ?? {};
+  const configuredSecrets = useSlice((s) => s.configuredSecrets);
+  const graph = useStaveGraph();
+  const initialValues = buildInitialConfigValues(props.plugin);
+  const dirty =
+    Object.values(secretDrafts).some(Boolean) ||
+    Object.entries(values).some(([key, value]) => value !== initialValues[key]);
 
   const handleSave = async () => {
-    for (const field of props.plugin.configSchema) {
-      if (field.kind !== "secret" || !field.keychainRef) continue;
-      const draft = (secretDrafts[field.key] ?? "").trim();
-      if (!draft) continue;
-      await dispatch({ kind: "secrets.set", key: field.keychainRef, value: draft });
-    }
+    const current = graph.getState().plugins.find((plugin) => plugin.id === props.plugin.id);
     await dispatch({
       kind: "plugins.configure",
       pluginId: props.plugin.id,
       configValues: values,
+      secretDrafts,
     });
-    setSecretDrafts({});
+    if (graph.getState().plugins.find((plugin) => plugin.id === props.plugin.id) !== current)
+      setSecretDrafts({});
   };
 
   return (
@@ -123,7 +128,7 @@ export function MarketPluginConfigDialog(props: {
                 <SecretFieldRow
                   key={field.key}
                   field={field}
-                  configured={Boolean(ref && configuredRefs[ref])}
+                  configured={configuredSecrets[ref] ?? Boolean(configuredRefs[ref])}
                   draftValue={secretDrafts[field.key] ?? ""}
                   onDraftChange={(next) =>
                     setSecretDrafts((prev) => ({ ...prev, [field.key]: next }))
@@ -148,6 +153,7 @@ export function MarketPluginConfigDialog(props: {
 
         <PluginConfigFooter
           pluginId={props.plugin.id}
+          dirty={dirty}
           loading={loading}
           onClose={props.onClose}
           onSave={() => void handleSave()}

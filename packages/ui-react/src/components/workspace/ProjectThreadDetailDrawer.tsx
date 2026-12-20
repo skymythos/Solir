@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Square, Trash2 } from "lucide-react";
+import { ArrowUpRight, Square } from "lucide-react";
 import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -40,7 +40,6 @@ function DrawerHeader({
   onClose,
   onOpen,
   onStop,
-  onDelete,
 }: {
   readonly item: EnrichedThreadItem;
   readonly index: number;
@@ -50,7 +49,6 @@ function DrawerHeader({
   readonly onClose: () => void;
   readonly onOpen: (id: string) => void;
   readonly onStop: (id: string) => void;
-  readonly onDelete: (id: string) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -95,15 +93,6 @@ function DrawerHeader({
             <span>{t("projectOverview.stopThread")}</span>
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label={t("sidebar.deleteChat")}
-          onClick={() => onDelete(item.session.id)}
-          className="ml-auto h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-        >
-          <Trash2 className="size-3.5" />
-        </Button>
       </div>
     </div>
   );
@@ -163,8 +152,6 @@ export function ProjectThreadDetailDrawer({
   onOpen,
   onReviewApproval,
   onStop,
-  onMerge,
-  onDelete,
 }: {
   readonly item: EnrichedThreadItem;
   readonly index: number;
@@ -175,8 +162,6 @@ export function ProjectThreadDetailDrawer({
   readonly onOpen: (id: string) => void;
   readonly onReviewApproval: (approvalId: string) => void;
   readonly onStop: (id: string) => void;
-  readonly onMerge: (id: string) => void;
-  readonly onDelete: (id: string) => void;
 }) {
   const [tab, setTab] = useState<DrawerTabId>("overview");
   const descriptors = useSlice(
@@ -201,7 +186,6 @@ export function ProjectThreadDetailDrawer({
         onClose={onClose}
         onOpen={onOpen}
         onStop={onStop}
-        onDelete={onDelete}
       />
       <DrawerSubTabBar tab={tab} onSelect={setTab} />
       <ScrollArea className="min-h-0 flex-1">
@@ -213,7 +197,7 @@ export function ProjectThreadDetailDrawer({
               onReviewApproval={onReviewApproval}
             />
           )}
-          {tab === "worktree" && <DrawerWorktreeTab item={item} onMerge={onMerge} />}
+          {tab === "worktree" && <DrawerWorktreeTab item={item} />}
           {tab === "preview" && (
             <DrawerPreviewTab blockIds={blockIds} onOpen={() => onOpen(item.session.id)} />
           )}

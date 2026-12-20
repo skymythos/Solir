@@ -26,13 +26,9 @@ type spyDropAdapter struct {
 	dropped []string
 }
 
-func (s *spyDropAdapter) Name() string               { return "spy-drop" }
 func (s *spyDropAdapter) SupportsTool(_ string) bool { return false }
-func (s *spyDropAdapter) Capabilities(_ string) adapters.AdapterCapabilities {
-	return adapters.AdapterCapabilities{}
-}
-func (s *spyDropAdapter) Steer(_, _ string) error  { return adapters.ErrSteerNotSupported }
-func (s *spyDropAdapter) Interrupt(_ string) error { return adapters.ErrSessionNotActive }
+func (s *spyDropAdapter) Steer(_, _ string) error    { return adapters.ErrSteerNotSupported }
+func (s *spyDropAdapter) Interrupt(_ string) error   { return adapters.ErrSessionNotActive }
 func (s *spyDropAdapter) RespondApproval(_, _, _ string) error {
 	return adapters.ErrApprovalNotSupported
 }
@@ -92,7 +88,7 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 	ctx := context.Background()
 	gw, userHome := newWave2BGateway(t, nil)
 	spy := &spyDropAdapter{}
-	gw.Adapters().RegisterAdapter(spy)
+	installTestAdapter(t, gw, spy)
 
 	repoDir := filepath.Join(userHome, "revert-repo")
 	initWave2BGitRepo(t, repoDir)
@@ -169,20 +165,29 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 		t.Fatal("expected remote peer rejected inside opSessionRevert")
 	}
 
-	gw.toolExecHook = func(_ context.Context, _, _, _, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	baseline, err := projects.InspectBaseline(ctx, proj.GetDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		workDir, err := gw.resolveWritableSessionDir(proj.GetId(), sendReq.GetSessionId())
+		if err != nil {
+			return parsedCLIOutput{}, err
+		}
+		prompt := sendReq.GetPrompt()
 		if strings.Contains(prompt, "Implement alpha feature") {
-			if wErr := os.WriteFile(filepath.Join(repoDir, "app.go"), []byte("v1\n"), 0o644); wErr != nil {
+			if wErr := os.WriteFile(filepath.Join(workDir, "app.go"), []byte("v1\n"), 0o644); wErr != nil {
 				return parsedCLIOutput{}, wErr
 			}
-			if wErr := os.WriteFile(filepath.Join(repoDir, "turn1.txt"), []byte("t1\n"), 0o644); wErr != nil {
+			if wErr := os.WriteFile(filepath.Join(workDir, "turn1.txt"), []byte("t1\n"), 0o644); wErr != nil {
 				return parsedCLIOutput{}, wErr
 			}
 			return parsedCLIOutput{Text: "Turn 1 completed alpha-unique-token"}, nil
 		}
-		if wErr := os.WriteFile(filepath.Join(repoDir, "app.go"), []byte("v2\n"), 0o644); wErr != nil {
+		if wErr := os.WriteFile(filepath.Join(workDir, "app.go"), []byte("v2\n"), 0o644); wErr != nil {
 			return parsedCLIOutput{}, wErr
 		}
-		if wErr := os.WriteFile(filepath.Join(repoDir, "turn2.txt"), []byte("t2\n"), 0o644); wErr != nil {
+		if wErr := os.WriteFile(filepath.Join(workDir, "turn2.txt"), []byte("t2\n"), 0o644); wErr != nil {
 			return parsedCLIOutput{}, wErr
 		}
 		return parsedCLIOutput{Text: "Turn 2 completed beta-unique-token"}, nil
@@ -194,9 +199,8 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 	turn1Prompt := "Implement alpha feature\nwith extra details"
 	send1Msg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
 		SessionId: sid,
-		ProjectId: proj.GetId(),
 		ToolId:    "claude",
-		Prompt:    turn1Prompt,
+		Prompt:    turn1Prompt, WorkspaceMode: "write", BaselineMode: "current", BaselineRevision: baseline.Revision,
 	})
 	if err != nil {
 		t.Fatalf("SESSION_SEND turn 1: %v", err)
@@ -204,19 +208,27 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 	send1 := send1Msg.(*clefpb.SendPromptResponse)
 	waitBusDeltaForSession(t, busCh, sid, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, 5*time.Second)
 
+	workDir, err := gw.resolveWritableSessionDir(proj.GetId(), sid)
+	if err != nil || workDir == proj.GetDir() {
+		t.Fatalf("isolated workspace missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(workDir, "keep.ignored")); !os.IsNotExist(err) {
+		t.Fatalf("copied ignored file: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "keep.ignored"), []byte("ignore-me\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	namedSess := gw.sessionSnapshot(sid)
 	if namedSess == nil || namedSess.GetTitle() != "Implement alpha feature" {
 		t.Fatalf("expected auto-named single-line title, got %+v", namedSess)
 	}
 
 	turn2Prompt := "Refactor beta module"
-	send2Msg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
-		SessionId:      sid,
-		ProjectId:      proj.GetId(),
-		ToolId:         "claude",
-		Prompt:         turn2Prompt,
-		IdempotencyKey: "idem-turn-2",
-	})
+	send2Msg, err := invokeKeyedPeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
+		SessionId: sid,
+		ToolId:    "claude",
+		Prompt:    turn2Prompt, WorkspaceMode: "write",
+	}, "idem-turn-2")
 	if err != nil {
 		t.Fatalf("SESSION_SEND turn 2: %v", err)
 	}
@@ -278,18 +290,21 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 		t.Fatalf("unexpected SessionRevertedPayload: %+v", &revPayload)
 	}
 
-	appAfterBoth, err := os.ReadFile(filepath.Join(repoDir, "app.go"))
+	appAfterBoth, err := os.ReadFile(filepath.Join(workDir, "app.go"))
 	if err != nil || string(appAfterBoth) != "v1\n" {
 		t.Fatalf("expected app.go restored to v1, got %q err=%v", string(appAfterBoth), err)
 	}
-	if _, err := os.Stat(filepath.Join(repoDir, "turn1.txt")); err != nil {
+	if _, err := os.Stat(filepath.Join(workDir, "turn1.txt")); err != nil {
 		t.Fatalf("expected turn1.txt preserved, err=%v", err)
 	}
-	if _, err := os.Stat(filepath.Join(repoDir, "turn2.txt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(workDir, "turn2.txt")); !os.IsNotExist(err) {
 		t.Fatalf("expected turn2.txt removed, stat err=%v", err)
 	}
-	if data, err := os.ReadFile(filepath.Join(repoDir, "keep.ignored")); err != nil || string(data) != "ignore-me\n" {
+	if data, err := os.ReadFile(filepath.Join(workDir, "keep.ignored")); err != nil || string(data) != "ignore-me\n" {
 		t.Fatalf("expected ignored file preserved, got %q err=%v", string(data), err)
+	}
+	if data, err := os.ReadFile(filepath.Join(repoDir, "app.go")); err != nil || string(data) != "v0\n" {
+		t.Fatalf("source changed: %q %v", data, err)
 	}
 	stashAfterBoth, err := projects.RunGit(ctx, repoDir, "stash", "list")
 	if err != nil || stashAfterBoth != stashBefore {
@@ -339,11 +354,11 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 	if !spy.hasDropped(sid) {
 		t.Fatal("expected DropSession called on code-only revert")
 	}
-	appAfterCode, err := os.ReadFile(filepath.Join(repoDir, "app.go"))
+	appAfterCode, err := os.ReadFile(filepath.Join(workDir, "app.go"))
 	if err != nil || string(appAfterCode) != "v0\n" {
 		t.Fatalf("expected app.go restored to v0, got %q err=%v", string(appAfterCode), err)
 	}
-	if _, err := os.Stat(filepath.Join(repoDir, "turn1.txt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(workDir, "turn1.txt")); !os.IsNotExist(err) {
 		t.Fatalf("expected turn1.txt removed on code-only revert, stat err=%v", err)
 	}
 	loadAfterCodeMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &clefpb.LoadSessionBlocksRequest{
@@ -354,7 +369,7 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 		t.Fatalf("expected chat preserved on code-only revert, err=%v", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(repoDir, "app.go"), []byte("keep-code-v3\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(workDir, "app.go"), []byte("keep-code-v3\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	spy.reset()
@@ -374,7 +389,7 @@ func TestSessionRevertGitChatCodeOnlyChatOnlyAndAutoNaming(t *testing.T) {
 	if !spy.hasDropped(sid) {
 		t.Fatal("expected DropSession called on chat-only revert")
 	}
-	appAfterChat, err := os.ReadFile(filepath.Join(repoDir, "app.go"))
+	appAfterChat, err := os.ReadFile(filepath.Join(workDir, "app.go"))
 	if err != nil || string(appAfterChat) != "keep-code-v3\n" {
 		t.Fatalf("expected code untouched on chat-only revert, got %q err=%v", string(appAfterChat), err)
 	}
@@ -460,7 +475,7 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 		},
 	})
 
-	bridgeSubs := gw1.Orchestration().ListSubagents(parentSID)
+	bridgeSubs := gw1.orch.ExportSubagents()[parentSID]
 	if len(bridgeSubs) != 1 {
 		t.Fatalf("expected 1 persisted bridge subagent, got %d", len(bridgeSubs))
 	}
@@ -477,7 +492,8 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 	}
 
 	stopStarted := make(chan struct{})
-	gw1.toolExecHook = func(runCtx context.Context, _, _, _, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	gw1.toolExecHook = func(runCtx context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		prompt := sendReq.GetPrompt()
 		if strings.Contains(prompt, "block-until-stopped") {
 			close(stopStarted)
 			<-runCtx.Done()
@@ -499,9 +515,8 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 		t.Fatalf("create child1: %v", err)
 	}
 	child1 := child1Msg.(*clefpb.Session)
-	gw1.launchAsyncThreadTurn(proj.GetId(), mainID, child1, "run-child-1", "claude", "Analyze checkpoint storage", &clefpb.SendPromptRequest{
+	gw1.launchAsyncThreadTurn(proj.GetId(), mainID, child1, "run-child-1", &clefpb.SendPromptRequest{
 		SessionId: child1.GetId(),
-		ProjectId: proj.GetId(),
 		ToolId:    "claude",
 		Prompt:    "Analyze checkpoint storage",
 	}, "", "on_all_completed")
@@ -518,9 +533,8 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 		t.Fatalf("create child2: %v", err)
 	}
 	child2 := child2Msg.(*clefpb.Session)
-	gw1.launchAsyncThreadTurn(proj.GetId(), mainID, child2, "run-child-2", "claude", "block-until-stopped task", &clefpb.SendPromptRequest{
+	gw1.launchAsyncThreadTurn(proj.GetId(), mainID, child2, "run-child-2", &clefpb.SendPromptRequest{
 		SessionId: child2.GetId(),
-		ProjectId: proj.GetId(),
 		ToolId:    "claude",
 		Prompt:    "block-until-stopped task",
 	}, "", "on_all_completed")
@@ -547,7 +561,7 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 	gw2 := openStageATestGateway(t, solirHome, userHome)
 	defer func() { _ = gw2.Close() }()
 
-	restoredBridge := gw2.Orchestration().ListSubagents(parentSID)
+	restoredBridge := gw2.orch.ExportSubagents()[parentSID]
 	if len(restoredBridge) != 1 ||
 		restoredBridge[0].GetPrompt() != "Audit auth token validation across gateway" ||
 		restoredBridge[0].GetOutput() != "All 3 invariants verified" ||
@@ -557,7 +571,7 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 		t.Fatalf("expected bridge subagent persisted across restart, got %+v", restoredBridge)
 	}
 
-	restoredCoord := gw2.Orchestration().ListSubagents(mainID)
+	restoredCoord := gw2.orch.ExportSubagents()[mainID]
 	if len(restoredCoord) != 2 {
 		t.Fatalf("expected 2 coordinator subagents persisted across restart, got %+v", restoredCoord)
 	}
@@ -655,5 +669,34 @@ func callBootstrapAndCaptureSubagents(t *testing.T, conn net.Conn) []*clefpb.Sub
 			}
 			return out
 		}
+	}
+}
+
+func TestRuntimeSwitchResetsProviderThreadOnly(t *testing.T) {
+	g, _ := newWave2BGateway(t, nil)
+	spy := &spyDropAdapter{}
+	installTestAdapter(t, g, spy)
+	sess, err := g.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ToolId: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := sess.GetId()
+	g.toolExecHook = func(context.Context, *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		return parsedCLIOutput{Text: "answer"}, nil
+	}
+	for _, tool := range []string{"claude", "codex", "claude"} {
+		spy.reset()
+		previous := g.sessionSnapshot(sid).GetToolId()
+		if _, err := invokeDirectOp(t, g, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{SessionId: sid, Prompt: "continue", ToolId: tool, HandoffConfirmed: previous != tool, HandoffContext: map[bool]string{true: "keep the original request"}[previous != tool]}); err != nil {
+			t.Fatal(err)
+		}
+		g.asyncWG.Wait()
+		if (previous != tool) != spy.hasDropped(sid) || g.sessionSnapshot(sid).GetToolId() != tool {
+			t.Fatalf("wrong thread lifetime for %s to %s", previous, tool)
+		}
+	}
+	history, err := g.cfg.Sessions.Replay(sid, 0)
+	if err != nil || len(history) != 6 {
+		t.Fatalf("provider change lost local history: %v %v", history, err)
 	}
 }

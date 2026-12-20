@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Check, Copy, Download, Sparkles } from "lucide-react";
+import { Check, Copy, Sparkles } from "lucide-react";
 import type {
   SandboxState,
   ToolEntrySummary,
   ToolInstallOption,
   ToolRuntimeCandidateSummary,
 } from "@solir/protocol";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslateFn } from "../../i18n";
 import { useDispatch } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
@@ -17,7 +17,6 @@ export { ToolUpdateControls } from "./HostCliUpdateControls";
 export const IMPORTABLE_AUTH_TOOLS: ReadonlySet<string> = new Set([
   "claude",
   "codex",
-  "agy",
   "gemini",
   "qwen",
 ]);
@@ -39,9 +38,11 @@ export function resolveActiveProfileHome(sandbox: SandboxState | null): {
 
 export function formatOriginVersionLabel(
   origin: string | undefined,
-  version: string | undefined
+  version: string | undefined,
+  t: TranslateFn
 ): string {
-  const cleanOrigin = origin?.trim() ?? "";
+  let cleanOrigin = origin?.trim() ?? "";
+  if (cleanOrigin === "Custom Path") cleanOrigin = t("settings.hostCliCustomPath");
   const cleanVer = version?.trim() ?? "";
   if (cleanOrigin && cleanVer) return `${cleanOrigin} · v${cleanVer}`;
   if (cleanOrigin) return cleanOrigin;
@@ -49,21 +50,21 @@ export function formatOriginVersionLabel(
   return "";
 }
 
-export function resolveCandidateDisplay(cand: ToolRuntimeCandidateSummary): string {
-  const label = formatOriginVersionLabel(cand.originLabel, cand.version);
+export function resolveCandidateDisplay(cand: ToolRuntimeCandidateSummary, t: TranslateFn): string {
+  const label = formatOriginVersionLabel(cand.originLabel, cand.version, t);
   if (label) return label;
   return cand.binaryPath;
 }
 
-export function resolveActiveOriginBadge(tool: ToolEntrySummary): string {
+export function resolveActiveOriginBadge(tool: ToolEntrySummary, t: TranslateFn): string {
   const candidates = tool.candidates ?? [];
   if (tool.source === "custom_path" && tool.binaryPath) {
     const matched = candidates.find(
       (c) => c.binaryPath === tool.binaryPath && c.source !== "custom_path"
     );
-    if (matched) return resolveCandidateDisplay(matched);
+    if (matched) return resolveCandidateDisplay(matched, t);
   }
-  return formatOriginVersionLabel(tool.runtimeOrigin, tool.version);
+  return formatOriginVersionLabel(tool.runtimeOrigin, tool.version, t);
 }
 
 export function collectSwitchableCandidates(
@@ -92,7 +93,10 @@ export function pickPreferredInstallMethod(tool: ToolEntrySummary): ToolInstallO
 
 function buildIsolatedLoginCommand(profileHome: string, loginHint: string): string {
   if (!profileHome) return loginHint;
-  return `HOME="${profileHome}" ${loginHint}`;
+  let home = profileHome;
+  if (loginHint === "agy login" && /Macintosh|Mac OS X/.test(navigator.userAgent))
+    home = home.replace(/\/home$/, "/agy");
+  return `HOME="${home.replace(/["\\$\x60]/g, "\\$&")}" ${loginHint}`;
 }
 
 export function SandboxOtherAccountBox({
@@ -137,44 +141,6 @@ export function SandboxOtherAccountBox({
         </Button>
       </div>
     </div>
-  );
-}
-
-export function ToolImportAction({
-  toolId,
-  profileId,
-}: {
-  readonly toolId: string;
-  readonly profileId: string;
-}) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const [importing, setImporting] = useState(false);
-
-  const handleImport = async () => {
-    setImporting(true);
-    try {
-      await dispatch({ kind: "sandbox.importAuth", toolId, profileId });
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  let label = t("settings.hostCliImportButton");
-  if (importing) label = t("settings.hostCliImporting");
-
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      className="h-6 px-2 text-[11px]"
-      disabled={importing}
-      onClick={() => void handleImport()}
-    >
-      <Download className="mr-1 size-3" />
-      {label}
-    </Button>
   );
 }
 
@@ -242,7 +208,7 @@ export function RuntimeSourceSwitcher({
     currentVal = tool.customPath;
   }
   const preferredAuto = candidates.find((c) => c.source !== "custom_path") ?? firstCandidate;
-  const autoWinner = resolveCandidateDisplay(preferredAuto);
+  const autoWinner = resolveCandidateDisplay(preferredAuto, t);
 
   return (
     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
@@ -259,7 +225,7 @@ export function RuntimeSourceSwitcher({
       >
         <SelectTrigger
           data-testid={`solir-tool-runtime-select-${tool.id}`}
-          aria-label={`${tool.name} runtime source`}
+          aria-label={t("host.runtimeSource", { name: tool.name })}
           className="h-7 w-72 text-[11px] [&>span]:truncate"
         >
           <SelectValue />
@@ -270,7 +236,7 @@ export function RuntimeSourceSwitcher({
           </SelectItem>
           {candidates.map((cand) => (
             <SelectItem key={cand.binaryPath} value={cand.binaryPath}>
-              {resolveCandidateDisplay(cand)}
+              {resolveCandidateDisplay(cand, t)}
             </SelectItem>
           ))}
         </SelectContent>

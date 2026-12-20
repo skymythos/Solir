@@ -3,15 +3,11 @@
 package sandbox
 
 import (
-	"context"
 	"encoding/hex"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestParseSecurityPasswordHexAndAccount(t *testing.T) {
@@ -42,72 +38,51 @@ func TestParseSecurityPasswordHexAndAccount(t *testing.T) {
 	}
 }
 
-func TestImportHostAuthCopiesOnlyAgyKeychainItem(t *testing.T) {
-	if _, err := os.Stat("/usr/bin/security"); err != nil {
-		t.Skip("/usr/bin/security unavailable")
-	}
-
-	fakeUserHome := t.TempDir()
-	hostKCDir := filepath.Join(fakeUserHome, "Library", "Keychains")
-	if err := os.MkdirAll(hostKCDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	hostKC := filepath.Join(hostKCDir, "login.keychain-db")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	hostEnv := withReplacedEnv(os.Environ(), "HOME", fakeUserHome)
-
-	for _, args := range [][]string{
-		{"create-keychain", "-p", "solir-test", hostKC},
-		{"set-keychain-settings", hostKC},
-		{"list-keychains", "-d", "user", "-s", hostKC},
-		{"default-keychain", "-d", "user", "-s", hostKC},
-	} {
-		cmd := exec.CommandContext(ctx, "/usr/bin/security", args...)
-		cmd.Env = hostEnv
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("setup host keychain %v: %v (%s)", args, err, string(out))
-		}
-	}
-
-	agyPayload := "{\"access_token\":\"agy-ok\"\n,\"refresh_token\":\"ref-1\"}"
-	agyHex := hex.EncodeToString([]byte(agyPayload))
-	decoyHex := hex.EncodeToString([]byte("SUPER-SECRET-BANK"))
-	addScript := "add-generic-password -U -A -s \"gemini\" -a \"antigravity\" -X \"" + agyHex + "\" \"" + hostKC + "\"\n" +
-		"add-generic-password -U -A -s \"bank-app\" -a \"user\" -X \"" + decoyHex + "\" \"" + hostKC + "\"\n"
-	addCmd := exec.CommandContext(ctx, "/usr/bin/security", "-i")
-	addCmd.Env = hostEnv
-	addCmd.Stdin = strings.NewReader(addScript)
-	if out, err := addCmd.CombinedOutput(); err != nil {
-		t.Fatalf("populate host keychain: %v (%s)", err, string(out))
-	}
-
+func TestKeychainImportScope(t *testing.T) {
 	layout, err := NewLayout(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	copied, err := layout.ImportHostAuth(fakeUserHome, "default", "agy")
+	specs := keychainItemsForTool("claude")
+	if len(specs) != 1 || specs[0].Service != "Claude Code-credentials" {
+		t.Fatal(specs)
+	}
+	for _, id := range []string{"agy", " AGY ", "antigravity", "unknown"} {
+		if HasAuthSpecForTool(id) {
+			t.Fatal(id)
+		}
+		if _, err := layout.ImportHostAuth(t.TempDir(), "default", id); err == nil {
+			t.Fatal(id)
+		}
+	}
+	if layout.ForTool("agy").ProfileHome("default") == layout.ProfileHome("default") {
+		t.Fatal("shared login home")
+	}
+}
+
+func TestProfileKeychainDoesNotCreateOrFollowLinksOnSend(t *testing.T) {
+	layout, err := NewLayout(t.TempDir())
 	if err != nil {
-		t.Fatalf("ImportHostAuth(agy): %v", err)
+		t.Fatal(err)
 	}
-	if !slices.Contains(copied, "keychain:gemini/antigravity") {
-		t.Fatalf("expected keychain:gemini/antigravity in copied list, got %v", copied)
+	if err := layout.CheckProfileKeychain("default"); err != nil {
+		t.Fatal(err)
 	}
-
-	profileHome := layout.ProfileHome("default")
-	dstKC := filepath.Join(profileHome, "Library", "Keychains", "login.keychain-db")
-	_, gotHex, found, err := readKeychainItemHex(ctx, profileHome, dstKC, "gemini", "antigravity")
-	if err != nil || !found {
-		t.Fatalf("expected imported agy item in sandbox keychain, found=%v err=%v", found, err)
+	dir := filepath.Join(layout.ProfileHome("default"), "Library", "Keychains")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("unexpected keychain directory on send: %v", err)
 	}
-	gotBytes, err := hex.DecodeString(gotHex)
-	if err != nil || string(gotBytes) != agyPayload {
-		t.Fatalf("imported agy payload mismatch: got %q, want %q (err=%v)", string(gotBytes), agyPayload, err)
+	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		t.Fatal(err)
 	}
-
-	_, _, decoyFound, decoyErr := readKeychainItemHex(ctx, profileHome, dstKC, "bank-app", "user")
-	if decoyErr != nil || decoyFound {
-		t.Fatalf("expected unrelated host keychain item bank-app NOT to be copied, found=%v err=%v", decoyFound, decoyErr)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "login.keychain-db"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := layout.CheckProfileKeychain("default"); err == nil || !strings.Contains(err.Error(), "invalid profile keychain directory") {
+		t.Fatalf("expected linked directory rejection, got %v", err)
 	}
 }

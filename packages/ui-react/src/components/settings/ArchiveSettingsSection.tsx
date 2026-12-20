@@ -38,7 +38,6 @@ function ArchivedProjectsCard({
                   archived: false,
                 })
               }
-              onDelete={() => void dispatch({ kind: "project.delete", projectId: proj.id })}
             />
           ))}
         </div>
@@ -100,7 +99,6 @@ function ArchivedChatsCard({
                   archived: false,
                 })
               }
-              onDelete={() => void dispatch({ kind: "session.delete", sessionId: sess.id })}
             />
           ))}
         </div>

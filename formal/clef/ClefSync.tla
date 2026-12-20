@@ -612,6 +612,15 @@ WorktreeDelete(tier) ==
   /\ worktreeMutationPeers' = worktreeMutationPeers \cup {tier}
   /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, governanceVars, dagVars, a2uiVars>>
 
+VerifiedMerge(tier, reviewed, passed, current) ==
+  /\ tier \in PeerTiers
+  /\ AuthorizeLocalOnly(tier)
+  /\ CanActivateDomain(worktreeDomainActive)
+  /\ reviewed /\ passed /\ current
+  /\ UNCHANGED activeWorktrees
+  /\ worktreeMutationPeers' = worktreeMutationPeers \cup {tier}
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, governanceVars, dagVars, a2uiVars>>
+
 SetGuardianPolicy(tier) ==
   /\ CanActivateDomain(governanceDomainActive)
   /\ tier \in PeerTiers
@@ -739,6 +748,7 @@ Next ==
   \/ \E auth \in BOOLEAN, targetOk \in BOOLEAN : AgentBrowserAction(auth, targetOk)
   \/ \E tier \in PeerTiers, p \in AllWorktreeTargets : WorktreeCreate(tier, p)
   \/ \E tier \in PeerTiers : WorktreeDelete(tier)
+  \/ \E tier \in PeerTiers, r,p,c \in BOOLEAN : VerifiedMerge(tier,r,p,c)
   \/ \E tier \in PeerTiers : SetGuardianPolicy(tier)
   \/ \E ac \in GuardianActionClasses : GuardianTriage(ac)
   \/ \E tier \in PeerTiers, h \in HookHashes : TrustHookHash(tier, h)

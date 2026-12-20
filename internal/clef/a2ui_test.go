@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -99,15 +100,15 @@ func TestExtractA2uiFromCLIOutputAndUniversalPrompts(t *testing.T) {
 	}
 
 	env := newTestGatewayEnv(t, t.TempDir(), t.TempDir())
-	sysPrompt, _, _ := env.gw.resolveMountedRunContext([]string{"a2ui"}, nil, nil)
+	sysPrompt, _, _, _ := env.gw.resolveMountedRunContext([]string{"a2ui"}, nil, nil)
 	if !strings.Contains(sysPrompt, "Solir A2UI v1.0 Interactive Surface Output:") {
 		t.Fatalf("expected builtin a2ui skill prompt without discovery grant, got %q", sysPrompt)
 	}
-	codexPrompt := prependNonClaudePromptContext("codex", "user task", "", appendBuiltinA2UISkillPrompt(""))
+	codexPrompt := cliPrompt("codex", "user task", appendBuiltinA2UISkillPrompt(""))
 	if !strings.Contains(codexPrompt, "Solir A2UI v1.0 Interactive Surface Output:") || !strings.Contains(codexPrompt, "user task") {
 		t.Fatalf("expected codex prompt to include A2UI instructions, got %q", codexPrompt)
 	}
-	claudePrompt := prependNonClaudePromptContext("claude", "user task", "coord", "skill")
+	claudePrompt := cliPrompt("claude", "user task", "coord and skill")
 	if claudePrompt != "user task" {
 		t.Fatalf("expected claude prompt unchanged, got %q", claudePrompt)
 	}
@@ -121,7 +122,8 @@ func TestA2uiActionLifecycleScrubbingDedupAndLargeSurfaceOffload(t *testing.T) {
 	var seenPrompts []string
 	actionTurnDone := make(chan struct{}, 2)
 
-	env.gw.toolExecHook = func(_ context.Context, _ string, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	env.gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		prompt := sendReq.GetPrompt()
 		mu.Lock()
 		seenPrompts = append(seenPrompts, prompt)
 		callCount := len(seenPrompts)
@@ -155,7 +157,7 @@ func TestA2uiActionLifecycleScrubbingDedupAndLargeSurfaceOffload(t *testing.T) {
 	}
 
 	if err := env.gw.cfg.Loop.Submit(context.Background(), sess.GetId(), func(runCtx context.Context) error {
-		return env.gw.executeAgentTurn(runCtx, nil, sess.GetId(), "run-a2ui-1", "codex", "show form", &clefpb.SendPromptRequest{
+		return env.gw.executeAgentTurn(runCtx, nil, "run-a2ui-1", &clefpb.SendPromptRequest{
 			SessionId: sess.GetId(),
 			ToolId:    "codex",
 			Prompt:    "show form",
@@ -204,33 +206,32 @@ func TestA2uiActionLifecycleScrubbingDedupAndLargeSurfaceOffload(t *testing.T) {
 		SourceComponentId: "submitBtn",
 		ActionName:        "confirm",
 		ContextJson:       `{"token":"sk-super-secret-token-99999","name":"Ada"}`,
-		IdempotencyKey:    "idem-a2ui-1",
 	}
-	actRes := callPipeRPC(t, conn, "act-1", clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION, actionReq)
+	actRes := callKeyedRPC(t, conn, "act-1", "idem-a2ui-1", clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION, actionReq)
 	if !actRes.GetOk() {
 		t.Fatalf("expected a2ui action to succeed, got %+v", actRes.GetError())
 	}
 	<-actionTurnDone
 
-	dupRes := callPipeRPC(t, conn, "act-dup", clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION, actionReq)
+	dupRes := callKeyedRPC(t, conn, "act-dup", "idem-a2ui-1", clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION, actionReq)
 	if !dupRes.GetOk() {
 		t.Fatalf("expected duplicate idempotent action to succeed, got %+v", dupRes.GetError())
 	}
-	var dupBody clefpb.SessionA2UiActionResponse
-	if err := proto.Unmarshal(dupRes.GetPayload(), &dupBody); err != nil {
+	var receipt clefpb.SendPromptResponse
+	if err := proto.Unmarshal(actRes.GetPayload(), &receipt); err != nil {
 		t.Fatal(err)
 	}
-	if dupBody.GetRunId() != "" {
-		t.Fatalf("expected duplicate idempotency key to avoid launching new run, got %q", dupBody.GetRunId())
+	if receipt.GetRunId() == "" || !slices.Equal(dupRes.GetPayload(), actRes.GetPayload()) {
+		t.Fatal("an idempotent action must return the original receipt")
 	}
 
 	mu.Lock()
-	lastPrompt := seenPrompts[len(seenPrompts)-1]
-	promptCount := len(seenPrompts)
+	prompts := slices.Clone(seenPrompts)
 	mu.Unlock()
-	if promptCount != 2 {
-		t.Fatalf("expected exactly 2 runs (initial + 1 deduplicated action), got %d", promptCount)
+	if len(prompts) != 2 {
+		t.Fatalf("expected exactly 2 runs (initial + 1 deduplicated action), got %d", len(prompts))
 	}
+	lastPrompt := prompts[1]
 	if strings.Contains(lastPrompt, "sk-super-secret-token-99999") || !strings.Contains(lastPrompt, "[REDACTED]") {
 		t.Fatalf("expected secret scrubbed from action prompt, got %q", lastPrompt)
 	}

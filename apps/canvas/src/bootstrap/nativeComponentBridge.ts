@@ -1,9 +1,4 @@
-import type {
-  HostShellProjection,
-  NativeComponentId,
-  NativeComponentRegistry,
-  NativeI18nSyncPacket,
-} from "@solir/native-spec";
+import type { NativeComponentId, NativeComponentRegistry } from "@solir/native-spec";
 import {
   buildNativeI18nSyncPacket,
   NATIVE_I18N_BUNDLED_SEQ,
@@ -23,19 +18,25 @@ interface WebKitBridgeHandler {
   postMessage: (msg: unknown) => void;
 }
 
-function postToNativeComponentBridge(message: Record<string, unknown>): void {
+function postToNativeComponentBridge(message: object): void {
   if (typeof window === "undefined") return;
   const win = window as unknown as Record<string, unknown>;
   const wk = win.webkit as
     | {
         messageHandlers?: {
           solirBridge?: WebKitBridgeHandler;
+          solirComponentBridge?: WebKitBridgeHandler;
         };
       }
     | undefined;
   if (wk?.messageHandlers?.solirBridge) {
     const handler = wk.messageHandlers.solirBridge;
     Reflect.apply(handler.postMessage, handler, [{ channel: "component", payload: message }]);
+    return;
+  }
+  if (wk?.messageHandlers?.solirComponentBridge) {
+    const handler = wk.messageHandlers.solirComponentBridge;
+    Reflect.apply(handler.postMessage, handler, [message]);
     return;
   }
   const androidBridge = win.solirComponentBridge as
@@ -62,29 +63,7 @@ export function createHostComponentRegistry(): NativeComponentRegistry {
   const registeredIds = readRegisteredComponentIds();
   return {
     registeredIds,
-    has: (id) => registeredIds.has(id),
-    mountInline: (slotId, componentId, rect, props) => {
-      postToNativeComponentBridge({
-        op: "slot.mount",
-        slotId,
-        componentId,
-        rect,
-        props: props ?? {},
-      });
-    },
-    updateInline: (slotId, rect, props) => {
-      postToNativeComponentBridge({ op: "slot.update", slotId, rect, props: props ?? {} });
-    },
-    unmountInline: (slotId) => {
-      postToNativeComponentBridge({ op: "slot.unmount", slotId });
-    },
-    syncHostProjection: (projection: HostShellProjection) => {
-      postToNativeComponentBridge({ op: "projection.sync", projection });
-    },
-    syncNativeI18n: (packet: NativeI18nSyncPacket) => {
-      postToNativeComponentBridge(packet as unknown as Record<string, unknown>);
-      syncTauriNativeI18n(packet as unknown as Record<string, unknown>);
-    },
+    setSlot: (id, rect) => postToNativeComponentBridge({ op: "slot.set", id, rect }),
   };
 }
 
@@ -127,7 +106,8 @@ export function attachNativeComponentBridge(
       manifestSeq: NATIVE_I18N_BUNDLED_SEQ,
       includeStrings,
     });
-    registry.syncNativeI18n?.(packet);
+    postToNativeComponentBridge(packet);
+    syncTauriNativeI18n(packet);
   };
 
   const pushIfChanged = () => {
@@ -140,7 +120,7 @@ export function attachNativeComponentBridge(
     const serialized = JSON.stringify(projection);
     if (serialized === lastProjJson) return;
     lastProjJson = serialized;
-    registry.syncHostProjection(projection);
+    postToNativeComponentBridge({ op: "projection.sync", projection });
   };
 
   pushIfChanged();

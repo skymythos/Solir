@@ -399,7 +399,7 @@ describe("Wave 2C Stave plumbing", () => {
     expect(st.blocksById["blk-1"]?.meta?.checkpointId).toBe("cp-1");
     expect(st.blocksById["blk-1"]?.meta?.eventSeq).toBe(1);
     expect(st.blocksById["blk-1"]?.meta?.hasGitCheckpoint).toBe(true);
-    expect(st.composerDraftSeed).toBe("Second prompt");
+    expect(st.composerDraft).toBe("Second prompt");
     expect(st.composerDraftNonce).toBe(1);
     expect(st.diffs).toHaveLength(1);
     expect(st.diffs[0]?.path).toBe("src/app.ts");
@@ -445,7 +445,7 @@ describe("Wave 2C Stave plumbing", () => {
       ClefOp.SESSION_REVERT,
       ClefOp.SESSION_LOAD_BLOCKS,
     ]);
-    expect(graph.getState().composerDraftSeed).toBe("Existing draft");
+    expect(graph.getState().composerDraft).toBe("Existing draft");
 
     graph.dispose();
   });

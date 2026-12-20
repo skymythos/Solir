@@ -130,6 +130,11 @@ function parseGithubPrCreate(intent: IntentByKind<"githubPr.create">): ParsedInt
 }
 
 export const WORKSPACE_OPS_INTENT_PARSERS = {
+  "file.edit": (intent: IntentByKind<"file.edit">): ParsedIntentResult => {
+    if (!intent.tabId || !intent.viewKey || typeof intent.content !== "string")
+      return { ok: false };
+    return { ok: true, intent };
+  },
   "file.save": parseFileSave,
   "file.createDir": parseFileCreateDir,
   "file.renamePath": parseFileRenamePath,

@@ -15,15 +15,20 @@ export * from "./scheduler";
 export * from "./clef/client";
 export * from "./clef/errors";
 export * from "./state/store";
+export type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "./state/viewTypes";
+export { projectMainSession, panelKeyForSession } from "./state/projectSessions";
+export { panelWidth, PANEL_LIMITS } from "./state/panelStorage";
+export { isBoundResource, activeWorkspaceDir } from "./state/resourceTabs";
+export { selectedFile, protectedFile } from "./state/fileDocuments";
 export * from "./state/sessionOverview";
 export { deriveSessionContextUsage, resolveContextWindowLimit } from "./state/contextUsage";
-export { isSessionCliLocked, resolveModelEffortLevels } from "./controllers/cliSelection";
+export { isSessionCliLocked, resolveModelEffortLevels } from "./state/cliSelection";
 export {
   applyDictationDictionary,
   formatAppshotDraftSeed,
   formatUnifiedAnnotationsPrompt,
 } from "./controllers/delightController";
-export type { PtyBinaryBridge, PtyChunkEvent } from "./controllers/ptyChunkHub";
-export type { BrowserSlotBridge } from "./controllers/browserSlotController";
+export type { BrowserSlotBridge } from "@solir/native-spec";
 export * from "./intents";
+export { normalizeBrowserUrl } from "./intents/parsePtyBrowser";
 export * from "./di/objectGraph";

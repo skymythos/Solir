@@ -13,14 +13,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/supervisor"
 )
 
 const (
 	cleanupCategoryArchivedSessions = "archived_sessions"
 	cleanupCategoryColdArchives     = "cold_archives"
 	cleanupCategoryEphemeralRuns    = "ephemeral_runs"
-	cleanupCategoryStaleWorktrees   = "stale_worktrees"
 	cleanupCategorySandboxTmp       = "sandbox_tmp"
 	cleanupColdArchiveAge           = 7 * 24 * time.Hour
 )
@@ -76,9 +74,8 @@ func (g *Gateway) opStorageCleanupScan(_ context.Context, conn *peerConn, _ *cle
 	roots := g.resolveCleanupRoots()
 	categories := []*clefpb.StorageCleanupCategory{
 		g.scanArchivedSessionsCategory(roots),
-		scanColdArchivesCategory(roots),
+		g.scanColdArchivesCategory(roots),
 		g.scanEphemeralRunsCategory(roots),
-		g.scanStaleWorktreesCategory(roots),
 		scanSandboxTmpCategory(roots),
 	}
 	var totalBytes int64
@@ -137,7 +134,6 @@ func parseCleanupCategorySelection(raw []string) ([]string, []string) {
 		cleanupCategoryArchivedSessions: true,
 		cleanupCategoryColdArchives:     true,
 		cleanupCategoryEphemeralRuns:    true,
-		cleanupCategoryStaleWorktrees:   true,
 		cleanupCategorySandboxTmp:       true,
 	}
 	seen := make(map[string]bool, len(raw))
@@ -163,11 +159,9 @@ func (g *Gateway) runCleanupCategory(ctx context.Context, roots cleanupRoots, ca
 	case cleanupCategoryArchivedSessions:
 		return g.cleanArchivedSessions(ctx, roots)
 	case cleanupCategoryColdArchives:
-		return removeCleanupTargets(collectColdArchiveTargets(roots))
+		return removeCleanupTargets(g.collectColdArchiveTargets(roots))
 	case cleanupCategoryEphemeralRuns:
 		return removeCleanupTargets(g.collectEphemeralRunTargets(roots))
-	case cleanupCategoryStaleWorktrees:
-		return removeCleanupTargets(g.collectStaleWorktreeTargets(roots))
 	case cleanupCategorySandboxTmp:
 		return removeCleanupTargets(collectSandboxTmpTargets(roots))
 	default:
@@ -205,18 +199,8 @@ func (g *Gateway) runCleanupRebuildIndex(enabled bool) (bool, string) {
 func (g *Gateway) scanArchivedSessionsCategory(roots cleanupRoots) *clefpb.StorageCleanupCategory {
 	archivedIDs := g.listArchivedSessionIDs()
 	var totalBytes int64
-	sessionsRoot := ""
-	if roots.solirHome != "" {
-		sessionsRoot = filepath.Join(roots.solirHome, "sessions")
-	}
 	for _, sid := range archivedIDs {
-		if sessionsRoot == "" || !isSingleSafeSegment(sid) {
-			continue
-		}
-		sessDir := filepath.Join(sessionsRoot, sid)
-		if isContainedNonSymlinkPath(sessionsRoot, sessDir) {
-			totalBytes += measurePathBytes(sessDir)
-		}
+		totalBytes += sessionStorageBytes(roots, sid)
 	}
 	return &clefpb.StorageCleanupCategory{
 		Id:          cleanupCategoryArchivedSessions,
@@ -232,7 +216,7 @@ func (g *Gateway) listArchivedSessionIDs() []string {
 	defer g.stateMu.RUnlock()
 	var ids []string
 	for sid, sess := range g.sessionsMeta {
-		if sess.GetArchived() {
+		if sess.GetArchived() && g.projectsMeta[sess.GetProjectId()].GetMainSessionId() != sid {
 			ids = append(ids, sid)
 		}
 	}
@@ -241,77 +225,39 @@ func (g *Gateway) listArchivedSessionIDs() []string {
 }
 
 func (g *Gateway) cleanArchivedSessions(ctx context.Context, roots cleanupRoots) cleanupCategoryOutcome {
-	removed, deletedIDs := g.collectArchivedForPurge(nil)
-	if len(deletedIDs) == 0 {
+	removed := g.collectArchivedForPurge(nil)
+	if len(removed) == 0 {
 		return cleanupCategoryOutcome{}
 	}
-	slices.Sort(deletedIDs)
-	sessionsRoot := ""
-	if roots.solirHome != "" {
-		sessionsRoot = filepath.Join(roots.solirHome, "sessions")
-	}
 	var bytesFreed int64
-	for _, sid := range deletedIDs {
-		if sessionsRoot == "" || !isSingleSafeSegment(sid) {
-			continue
-		}
-		sessDir := filepath.Join(sessionsRoot, sid)
-		if isContainedNonSymlinkPath(sessionsRoot, sessDir) {
-			bytesFreed += measurePathBytes(sessDir)
-		}
-	}
-	g.teardownPurgedArchivedSessions(ctx, removed)
-	g.removeSessionsStorage(deletedIDs)
-	warnings := removeResidualSessionDirs(sessionsRoot, deletedIDs)
-	g.savePersistedState()
-	return cleanupCategoryOutcome{
-		bytesFreed:   bytesFreed,
-		itemsRemoved: len(deletedIDs),
-		warnings:     warnings,
-	}
-}
-
-func (g *Gateway) teardownPurgedArchivedSessions(ctx context.Context, removed []*clefpb.Session) {
 	for _, sess := range removed {
-		sid := sess.GetId()
-		if g.cfg.Loop != nil {
-			g.cfg.Loop.StopSession(sid)
-		}
-		if g.adapters != nil {
-			g.adapters.DropSession(sid)
-		}
-		g.revokeSessionRelayGrants(sid)
-		g.deleteSessionCheckpointsAndSubagents(sid)
-		g.cleanupSessionWorktree(ctx, sess, g.ProjectDir(sess.GetProjectId()))
+		bytesFreed += sessionStorageBytes(roots, sess.GetId())
 	}
+	g.finishRemoval(ctx, removed, nil, "purged")
+	return cleanupCategoryOutcome{bytesFreed: bytesFreed, itemsRemoved: len(removed)}
 }
 
-func removeResidualSessionDirs(sessionsRoot string, deletedIDs []string) []string {
-	if sessionsRoot == "" {
-		return nil
+func sessionStorageBytes(roots cleanupRoots, sid string) int64 {
+	if roots.solirHome == "" || !isSingleSafeSegment(sid) {
+		return 0
 	}
-	var warnings []string
-	for _, sid := range deletedIDs {
-		if !isSingleSafeSegment(sid) {
-			continue
-		}
-		sessDir := filepath.Join(sessionsRoot, sid)
-		if !isContainedNonSymlinkPath(sessionsRoot, sessDir) {
-			continue
-		}
-		if err := os.RemoveAll(sessDir); err != nil {
-			warnings = append(warnings, fmt.Sprintf("remove archived session %s: %v", sid, err))
+	var size int64
+	for _, dir := range []string{"sessions", "archive"} {
+		base := filepath.Join(roots.solirHome, dir)
+		path := filepath.Join(base, sid)
+		if isContainedNonSymlinkPath(base, path) {
+			size += measurePathBytes(path)
 		}
 	}
-	return warnings
+	return size
 }
 
-func scanColdArchivesCategory(roots cleanupRoots) *clefpb.StorageCleanupCategory {
-	targets := collectColdArchiveTargets(roots)
-	return buildTargetsCategory(cleanupCategoryColdArchives, "Cold session archives", true, targets)
+func (g *Gateway) scanColdArchivesCategory(roots cleanupRoots) *clefpb.StorageCleanupCategory {
+	targets := g.collectColdArchiveTargets(roots)
+	return buildTargetsCategory(cleanupCategoryColdArchives, "Orphaned session archives", true, targets)
 }
 
-func collectColdArchiveTargets(roots cleanupRoots) []cleanupPathTarget {
+func (g *Gateway) collectColdArchiveTargets(roots cleanupRoots) []cleanupPathTarget {
 	if roots.solirHome == "" {
 		return nil
 	}
@@ -324,6 +270,12 @@ func collectColdArchiveTargets(roots cleanupRoots) []cleanupPathTarget {
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() && !strings.HasSuffix(name, ".jsonl.zst") {
+			continue
+		}
+		if g.sessionSnapshot(name) != nil {
+			continue
+		}
+		if _, statErr := os.Lstat(filepath.Join(roots.solirHome, "sessions", name)); !os.IsNotExist(statErr) {
 			continue
 		}
 		cand := filepath.Join(archiveRoot, name)
@@ -349,9 +301,10 @@ func (g *Gateway) collectEphemeralRunTargets(roots cleanupRoots) []cleanupPathTa
 	if err != nil {
 		return nil
 	}
+	active := g.liveRunIDs()
 	var targets []cleanupPathTarget
 	for _, entry := range entries {
-		if !entry.IsDir() || g.isLiveRunID(entry.Name()) {
+		if !entry.IsDir() || active[entry.Name()] {
 			continue
 		}
 		cand := filepath.Join(runsRoot, entry.Name())
@@ -363,177 +316,16 @@ func (g *Gateway) collectEphemeralRunTargets(roots cleanupRoots) []cleanupPathTa
 	return targets
 }
 
-func (g *Gateway) isLiveRunID(runID string) bool {
-	if g.cfg.Runs == nil {
-		return false
-	}
-	run, ok := g.cfg.Runs.GetRun(runID)
-	if !ok {
-		return false
-	}
-	return run.State == supervisor.RunQueued ||
-		run.State == supervisor.RunRunning ||
-		run.State == supervisor.RunWaitingApproval
-}
-
-func (g *Gateway) scanStaleWorktreesCategory(roots cleanupRoots) *clefpb.StorageCleanupCategory {
-	targets := g.collectStaleWorktreeTargets(roots)
-	return buildTargetsCategory(cleanupCategoryStaleWorktrees, "Stale worktrees", true, targets)
-}
-
-func (g *Gateway) collectStaleWorktreeTargets(roots cleanupRoots) []cleanupPathTarget {
-	protected := g.collectProtectedWorktreePaths()
-	var raw []cleanupPathTarget
-	if roots.solirHome != "" {
-		raw = append(raw, collectSolirProjectWorktrees(roots.solirHome)...)
-	}
-	if roots.sandboxRoot != "" {
-		raw = append(raw, collectSandboxWorktrees(roots.sandboxRoot, protected)...)
-	}
-	seen := make(map[string]bool, len(raw))
-	var out []cleanupPathTarget
-	for _, target := range raw {
-		if !isContainedNonSymlinkPath(target.baseRoot, target.path) {
-			continue
-		}
-		canon := canonicalCleanupPath(target.path)
-		if seen[canon] || isProtectedCleanupTarget(target.path, canon, protected) {
-			continue
-		}
-		seen[canon] = true
-		out = append(out, target)
-	}
-	return out
-}
-
-func (g *Gateway) collectProtectedWorktreePaths() []string {
-	g.stateMu.RLock()
-	defer g.stateMu.RUnlock()
-	seen := make(map[string]bool)
-	var out []string
-	add := func(raw string) {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			return
-		}
-		clean := filepath.Clean(trimmed)
-		if !seen[clean] {
-			seen[clean] = true
-			out = append(out, clean)
-		}
-		canon := canonicalCleanupPath(clean)
-		if canon != "" && !seen[canon] {
-			seen[canon] = true
-			out = append(out, canon)
+func (g *Gateway) liveRunIDs() map[string]bool {
+	g.runStateMu.RLock()
+	defer g.runStateMu.RUnlock()
+	active := make(map[string]bool)
+	for _, activity := range g.sessionActivity {
+		if activity.runID != "" {
+			active[activity.runID] = true
 		}
 	}
-	for _, sess := range g.sessionsMeta {
-		if sess.GetArchived() {
-			continue
-		}
-		add(sess.GetWorktreePath())
-	}
-	for _, proj := range g.projectsMeta {
-		add(proj.GetDir())
-		for _, d := range proj.GetDirs() {
-			add(d)
-		}
-	}
-	return out
-}
-
-func collectSolirProjectWorktrees(solirHome string) []cleanupPathTarget {
-	projectsRoot := filepath.Join(solirHome, "projects")
-	projEntries, err := os.ReadDir(projectsRoot)
-	if err != nil {
-		return nil
-	}
-	var out []cleanupPathTarget
-	for _, projEntry := range projEntries {
-		if !projEntry.IsDir() {
-			continue
-		}
-		wtRoot := filepath.Join(projectsRoot, projEntry.Name(), "worktrees")
-		if !isContainedNonSymlinkPath(projectsRoot, wtRoot) {
-			continue
-		}
-		out = append(out, collectDirectSubdirTargets(wtRoot)...)
-	}
-	return out
-}
-
-func collectSandboxWorktrees(sandboxRoot string, protected []string) []cleanupPathTarget {
-	wtRoot := filepath.Join(sandboxRoot, "worktrees")
-	entries, err := os.ReadDir(wtRoot)
-	if err != nil {
-		return nil
-	}
-	var out []cleanupPathTarget
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		cand := filepath.Join(wtRoot, entry.Name())
-		if !isContainedNonSymlinkPath(wtRoot, cand) {
-			continue
-		}
-		if isDirectWorktreeDir(cand, protected) {
-			out = append(out, cleanupPathTarget{baseRoot: wtRoot, path: cand})
-			continue
-		}
-		out = append(out, collectDirectSubdirTargets(cand)...)
-	}
-	return out
-}
-
-func isDirectWorktreeDir(dir string, protected []string) bool {
-	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-		return true
-	}
-	canon := canonicalCleanupPath(dir)
-	for _, p := range protected {
-		if p == dir || p == canon {
-			return true
-		}
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			return true
-		}
-	}
-	return false
-}
-
-func collectDirectSubdirTargets(root string) []cleanupPathTarget {
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil
-	}
-	var out []cleanupPathTarget
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		cand := filepath.Join(root, entry.Name())
-		if !isContainedNonSymlinkPath(root, cand) {
-			continue
-		}
-		out = append(out, cleanupPathTarget{baseRoot: root, path: cand})
-	}
-	return out
-}
-
-func isProtectedCleanupTarget(cleanTarget, canonTarget string, protected []string) bool {
-	for _, p := range protected {
-		if isSameOrAncestorCleanupPath(cleanTarget, p) || isSameOrAncestorCleanupPath(canonTarget, p) {
-			return true
-		}
-	}
-	return false
+	return active
 }
 
 func scanSandboxTmpCategory(roots cleanupRoots) *clefpb.StorageCleanupCategory {
@@ -694,21 +486,10 @@ func isStrictChildCleanupPath(base, target string) bool {
 	return !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func isSameOrAncestorCleanupPath(parent, child string) bool {
-	if parent == "" || child == "" {
-		return false
-	}
-	rel, err := filepath.Rel(parent, child)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
 func isSingleSafeSegment(raw string) bool {
 	s := strings.TrimSpace(raw)
 	if s == "" || s == "." || s == ".." {
 		return false
 	}
-	return !strings.ContainsAny(s, `/\`) && !strings.Contains(s, "..")
+	return !strings.ContainsAny(s, "/\\\x00\r\n") && !strings.Contains(s, "..")
 }

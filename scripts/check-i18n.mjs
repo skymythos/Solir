@@ -1,88 +1,61 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
+import { toCamel, toPascal, toUpperSnake } from "./i18n-keys.mjs";
+import { HAN, parseCatalog, placeholders, webAudit } from "./check-i18n-web.mjs";
 
 const root = process.cwd();
 const localesDir = path.join(root, "packages/i18n/locales");
 const namespaces = ["native", "web", "codes", "im"];
 const locales = ["en-US", "zh-CN"];
-const PLACEHOLDER_RE = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
-const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/;
 const SWIFT_UI_LITERAL_RE = /(?:Text|Button|Label|Picker|TextField|\.help)\(\s*"([^"\n]+)"/g;
 const ALLOWLIST_EXACT = new Set(["", "Solir", "⌘K", "Iroh P2P", "Solir · solird", "Diff", "Local", "solir-tray"]);
-const SKIP_DIRS = new Set(["Generated", "generated", ".build", "target", "node_modules", "dist", "__tests__", "pb"]);
+const SKIP_DIRS = new Set(["Generated", "generated", ".build", "target", "node_modules", "dist", "pb"]);
 
 const CJK_SCAN_SPECS = [
-  { dir: "proto", exts: [".proto"], skipTests: false },
-  { dir: "formal", exts: [".tla", ".lean"], skipTests: false },
-  { dir: "scripts", exts: [".go", ".js", ".mjs", ".cjs", ".sh"], skipTests: false },
-  { dir: "packages/protocol/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
-  { dir: "packages/native-spec/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
-  { dir: "packages/i18n/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
-  { dir: "packages/stave/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
-  { dir: "packages/ui-react/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
-  { dir: "apps/canvas/src", exts: [".ts", ".tsx", ".js", ".mjs"], skipTests: true },
-  { dir: "apps/desktop/native", exts: [".swift", ".c", ".h"], skipTests: false },
-  { dir: "apps/ios/Sources", exts: [".swift"], skipTests: false },
-  { dir: "apps/android/app/src/main/java", exts: [".kt"], skipTests: false },
-  { dir: "apps/desktop/src-tauri/src", exts: [".rs"], skipTests: true },
-  { dir: "context-kg", exts: [".md"], skipTests: false },
-  { dir: ".agents/skills/sharpen", exts: [".md"], skipTests: false },
-  { dir: ".agents/skills/solir-architecture-taste", exts: [".md"], skipTests: false },
-  { dir: ".agents/skills/solir-swarm-stage", exts: [".md"], skipTests: false },
-  { dir: ".agents/skills/verify-solir", exts: [".md", ".sh"], skipTests: false },
-  { dir: ".agents/skills/verify-solir-formal", exts: [".md"], skipTests: false },
-  { dir: "deploy", exts: [".md"], skipTests: false },
-  { dir: "runtime/pi", exts: [".md", ".mjs"], skipTests: false },
+  { dir: ".agents/skills", exts: [".md", ".sh"] },
+  { dir: ".github/workflows", exts: [".yaml", ".yml"] },
+  { dir: "docs", exts: [".md"] },
+  { dir: "context-kg", exts: [".md"] },
+  { dir: "deploy", exts: [".md", ".sh"] },
+  { dir: "runtime", exts: [".md", ".mjs"] },
+  { dir: "crates", exts: [".rs"] },
+  { dir: "proto", exts: [".proto"] },
+  { dir: "formal", exts: [".tla", ".lean"] },
+  { dir: "scripts", exts: [".go", ".js", ".mjs", ".cjs", ".sh", ".py", ".swift"] },
+  { dir: "packages/protocol/src", exts: [".ts", ".tsx", ".js", ".mjs"] },
+  { dir: "packages/native-spec/src", exts: [".ts", ".tsx", ".js", ".mjs"] },
+  { dir: "packages/i18n/locales/en-US", exts: [".json"] },
+  { dir: "packages/i18n/src", exts: [".ts", ".tsx", ".js", ".mjs"] },
+  { dir: "packages/stave/src", exts: [".ts", ".tsx", ".js", ".mjs"] },
+  { dir: "packages/ui-react/src", exts: [".ts", ".tsx", ".js", ".mjs"] },
+  { dir: "apps/canvas/src", exts: [".ts", ".tsx", ".js", ".mjs"] },
+  { dir: "apps/desktop/native", exts: [".swift", ".c", ".h"] },
+  { dir: "apps/ios/Sources", exts: [".swift"] },
+  { dir: "apps/android/app/src/main/java", exts: [".kt"] },
+  { dir: "apps/desktop/src-tauri", exts: [".rs"] },
 ];
-
-const ROOT_CJK_FILES = ["README.md", "AGENTS.md", "CONTRIBUTING.md", "apps/desktop/README.md"];
-
-function extractPlaceholders(str) {
-  return Array.from(str.matchAll(PLACEHOLDER_RE), (m) => m[1]).toSorted();
-}
 
 function isGeneratedName(name) {
   return name.includes("_gen.") || name.includes(".gen.") || name.includes("Gen.") || name.includes(".pb.") || name.endsWith("_pb.ts");
 }
 
-function isTestFileName(name) {
-  return name.includes(".test.") || name.includes(".spec.") || name.endsWith("_test.go");
-}
-
-function collectFiles(dir, exts, skipTests, out) {
+function collectFiles(dir, exts, out) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory() && !SKIP_DIRS.has(entry.name)) {
-      collectFiles(full, exts, skipTests, out);
+      collectFiles(full, exts, out);
       continue;
     }
     if (entry.isDirectory() || isGeneratedName(entry.name)) continue;
-    if (skipTests && isTestFileName(entry.name)) continue;
     if (exts.some((ext) => entry.name.endsWith(ext))) out.push(full);
   }
   return out;
 }
 
 function readAllText(dir, ext) {
-  return collectFiles(dir, [ext], false, []).map((f) => fs.readFileSync(f, "utf8")).join("\n");
-}
-
-function toCamel(key) {
-  return key.split(/[^a-zA-Z0-9]+/).filter(Boolean).map((p, i) => {
-    if (i === 0) return p.toLowerCase();
-    return p[0].toUpperCase() + p.slice(1);
-  }).join("");
-}
-
-function toPascal(key) {
-  const c = toCamel(key);
-  return c[0].toUpperCase() + c.slice(1);
-}
-
-function toUpperSnake(key) {
-  return key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^a-zA-Z0-9]+/g, "_").toUpperCase();
+  return collectFiles(dir, [ext], []).map((f) => fs.readFileSync(f, "utf8")).join("\n");
 }
 
 function skipBalanced(s, start, openCh, closeCh) {
@@ -112,165 +85,56 @@ function isTechnicalLiteral(s) {
   return raw.length === 0 || ALLOWLIST_EXACT.has(raw) || /^[\s0-9+\-.:/·()⌘⌃⌥⇧%]+$/.test(raw);
 }
 
+function readCatalog(loc, ns, errors) {
+  const file = loc + "/" + ns + ".json";
+  return parseCatalog(file, fs.readFileSync(path.join(localesDir, file), "utf8"), errors);
+}
+
 function validateLocaleFile(ctx, errors) {
-  const locPath = path.join(localesDir, ctx.loc, `${ctx.ns}.json`);
-  if (!fs.existsSync(locPath)) {
-    errors.push(`[Gate 1] Missing locale file: ${ctx.loc}/${ctx.ns}.json`);
-    return;
-  }
-  const locObj = JSON.parse(fs.readFileSync(locPath, "utf8"));
+  const locObj = readCatalog(ctx.loc, ctx.ns, errors);
   for (const k of ctx.enKeys) {
-    if (!(k in locObj)) { errors.push(`[Gate 1] Missing key "${k}" in ${ctx.loc}/${ctx.ns}.json`); continue; }
-    if (typeof locObj[k] !== "string" || locObj[k].trim().length === 0) { errors.push(`[Gate 1] Empty value for key "${k}" in ${ctx.loc}/${ctx.ns}.json`); continue; }
-    const expectedPh = extractPlaceholders(ctx.enObj[k]);
-    const actualPh = extractPlaceholders(locObj[k]);
+    if (!Object.hasOwn(locObj, k)) { errors.push(`[Gate 1] Missing key "${k}" in ${ctx.loc}/${ctx.ns}.json`); continue; }
+    const expectedPh = placeholders(ctx.enObj[k]);
+    const actualPh = placeholders(locObj[k]);
     if (expectedPh.join(",") !== actualPh.join(",")) {
       errors.push(`[Gate 1] Placeholder mismatch for "${k}" in ${ctx.loc}/${ctx.ns}.json: expected [${expectedPh.join(", ")}], got [${actualPh.join(", ")}]`);
     }
   }
   for (const k of Object.keys(locObj).toSorted()) {
-    if (!(k in ctx.enObj)) errors.push(`[Gate 1] Orphan key "${k}" in ${ctx.loc}/${ctx.ns}.json (not in en-US)`);
+    if (!Object.hasOwn(ctx.enObj, k)) errors.push(`[Gate 1] Orphan key "${k}" in ${ctx.loc}/${ctx.ns}.json (not in en-US)`);
   }
 }
 
 function runGate1(errors) {
   const enCatalogs = {};
   for (const ns of namespaces) {
-    const enObj = JSON.parse(fs.readFileSync(path.join(localesDir, "en-US", `${ns}.json`), "utf8"));
+    const enObj = readCatalog("en-US", ns, errors);
     enCatalogs[ns] = enObj;
     const enKeys = Object.keys(enObj).toSorted();
-    for (const loc of locales) validateLocaleFile({ loc, ns, enObj, enKeys }, errors);
+    for (const loc of locales.slice(1)) validateLocaleFile({ loc, ns, enObj, enKeys }, errors);
   }
   return enCatalogs;
 }
 
 function checkGoImParity(imCatalog, errors) {
-  const goImText =
-    readAllText(path.join(root, "internal/plugins"), ".go") +
-    "\n" +
-    readAllText(path.join(root, "internal/clef"), ".go");
+  const goImText = ["internal/plugins", "internal/clef"]
+    .flatMap((dir) => collectFiles(path.join(root, dir), [".go"], []))
+    .filter((file) => !file.endsWith("_test.go"))
+    .map((file) => fs.readFileSync(file, "utf8"))
+    .join("\n");
   const goImRefs = new Set([
     ...Array.from(goImText.matchAll(/i18n\.T\([^,]+,\s*"([^"]+)"/g), (m) => m[1]),
     ...Array.from(goImText.matchAll(/(?:\b[a-zA-Z_][a-zA-Z0-9_]*|i18n\.ForLocale\([^)]*\))\.T\(\s*"([^"]+)"/g), (m) => m[1]),
   ]);
   for (const key of goImRefs) {
-    if (!(key in imCatalog)) errors.push(`[Gate 2] Go internal/plugins|clef references unknown im.json key: "${key}"`);
+    if (!(key in imCatalog)) errors.push(`[Gate 2] Go internal/plugins or internal/clef references unknown im.json key: "${key}"`);
   }
   for (const key of Object.keys(imCatalog)) {
-    if (!goImRefs.has(key)) errors.push(`[Gate 2] Dead im.json key never referenced in internal/plugins|clef: "${key}"`);
+    if (!goImRefs.has(key)) errors.push(`[Gate 2] Dead im.json key never referenced in internal/plugins or internal/clef: "${key}"`);
   }
 }
 
-const RETIRED_LOCKED_NATIVE_KEYS = new Set([
-  "nav.chat",
-  "ade.chatModeHint",
-  "ade.newProjectSession",
-  "toolbar.layoutChat",
-  "toolbar.layoutSplit",
-  "toolbar.layoutFull",
-  "inspector.openBrowser",
-  "composer.attachDialogTitle",
-  "composer.enginePopoverTooltip",
-  "composer.stopTooltip",
-  "composer.sendTooltip",
-  "composer.localHost",
-  "composer.noProject",
-  "composer.switchProjectTooltip",
-  "composer.switchProjectTitle",
-  "composer.filterProjects",
-  "composer.quickChatOption",
-  "composer.addProjectOption",
-  "composer.branchTitle",
-  "composer.revealInFinder",
-  "composer.telemetryTitle",
-  "composer.runtimeModeLabel",
-  "composer.runtimeLive",
-  "composer.runtimeOffline",
-  "composer.ephemeralConfigLabel",
-  "composer.zeroIntrusionNote",
-  "composer.sessionLocked",
-  "composer.executionEngine",
-  "composer.modelSection",
-  "composer.effortDefault",
-  "composer.effortAuto",
-  "composer.effortMinimal",
-  "composer.effortLow",
-  "composer.effortMedium",
-  "composer.effortHigh",
-  "composer.effortMax",
-  "composer.effortXhigh",
-  "composer.effortResetTooltip",
-  "composer.slashSkillsSection",
-  "composer.slashMcpsSection",
-  "quickMenu.overview",
-  "quickMenu.review",
-  "quickMenu.files",
-  "quickMenu.terminal",
-  "quickMenu.mcp",
-  "quickMenu.browser",
-  "quickMenu.sideChat",
-  "quickMenu.approvals",
-  "quickMenu.plugins",
-  "quickMenu.threads",
-  "quickMenu.pendingApprovals",
-  "nav.employees",
-  "nav.market",
-  "toolbar.toggleSidebar",
-  "toolbar.collapseSidebar",
-  "toolbar.quickCommand",
-  "toolbar.sideChat",
-  "toolbar.sideChatTooltip",
-  "toolbar.workbench",
-  "toolbar.workbenchTooltip",
-  "toolbar.sessionOverview",
-  "toolbar.maximizeWindow",
-  "toolbar.restoreWindow",
-  "toolbar.switchToDark",
-  "toolbar.switchToLight",
-  "sidebar.mainChat",
-  "sidebar.openThreadChat",
-  "sidebar.dirsUnit",
-  "workbench.tabTerminal",
-  "workbench.terminalReady",
-  "approval.actionLabel",
-  "approval.channelLabel",
-  "approval.approveButton",
-  "ade.modeChat",
-  "ade.modeCode",
-  "ade.destinationsSection",
-  "review.backToSidebar",
-  "worktree.refresh",
-  "toolbar.cycleLayout",
-  "toolbar.reopenTab",
-  "toolbar.toggleTerminal",
-  "toolbar.inspectorToggle",
-  "inspector.activeSession",
-  "inspector.noActiveSession",
-  "inspector.quickActions",
-  "inspector.openDiff",
-  "inspector.openFiles",
-  "inspector.openTerminal",
-  "inspector.openSideChat",
-  "inspector.streaming",
-  "inspector.idle",
-  "inspector.modelLabel",
-  "inspector.projectLabel",
-  "inspector.statusLabel",
-  "inspector.cliLabel",
-  "composer.contextWindow",
-  "composer.contextWindowSummary",
-  "composer.cliReported",
-  "composer.estimated",
-  "composer.inputTokens",
-  "composer.cachedTokens",
-  "composer.outputTokens",
-  "composer.remainingTokens",
-  "composer.estimatedHint",
-  "composer.quoting",
-]);
-
 function isNativeKeyConsumed(key, corpora) {
-  if (RETIRED_LOCKED_NATIVE_KEYS.has(key)) return true;
   const baseKey = key.replace(/_(one|other)$/, "");
   if (corpora.swift.includes(`.${toCamel(key)}`)) return true;
   if (corpora.kotlin.includes(`SolirTextKey.${toUpperSnake(key)}`)) return true;
@@ -287,7 +151,7 @@ function runGate2(enCatalogs, errors) {
       readAllText(path.join(root, "apps/desktop/native"), ".swift"),
     kotlin: readAllText(path.join(root, "apps/android/app/src/main/java/ai/solir/app"), ".kt"),
     rust: readAllText(path.join(root, "apps/desktop/src-tauri/src"), ".rs"),
-    react: readAllText(path.join(root, "packages/ui-react/src/components"), ".tsx"),
+    react: readAllText(path.join(root, "packages/ui-react/src/components"), ".tsx") + "\n" + readAllText(path.join(root, "apps/canvas/src/bootstrap"), ".ts"),
   };
   for (const key of Object.keys(enCatalogs.native)) {
     if (!isNativeKeyConsumed(key, corpora)) errors.push(`[Gate 2] Dead native.json key never referenced across any surface: "${key}"`);
@@ -303,12 +167,11 @@ function countSwiftAdHocHelpers(relSlash, content) {
 
 function checkSwiftI18nFile(rel, content, errors) {
   const hits = Array.from(content.matchAll(SWIFT_UI_LITERAL_RE), (m) => m[1]).filter((s) => !isTechnicalLiteral(s));
-  if (hits.length > 0) {
-    errors.push(`[Gate 3] Hardcoded Swift UI string(s) in ${rel} (found ${hits.length}): ${hits.slice(0, 3).map((s) => `"${s}"`).join(", ")}`);
+  if (hits.length) {
+    errors.push(`[Gate 3] Hardcoded Swift UI text in ${rel}: ${hits.join(", ")}`);
   }
-  const helperCount = countSwiftAdHocHelpers(rel, content);
-  if (helperCount > 0) {
-    errors.push(`[Gate 3] Ad-hoc Swift i18n helper (SolirL10n/registry.t/func t) in ${rel} (found ${helperCount}); use SolirI18nStore / SolirTextKey`);
+  if (countSwiftAdHocHelpers(rel, content)) {
+    errors.push(`[Gate 3] Ad-hoc translation helpers in ${rel}. Use SolirI18nStore.`);
   }
 }
 
@@ -322,7 +185,7 @@ function checkNativeFileRegex(item, errors) {
 }
 
 function runGate3(errors) {
-  for (const absPath of collectFiles(path.join(root, "apps/desktop/native"), [".swift"], false, [])) {
+  for (const absPath of collectFiles(path.join(root, "apps/desktop/native"), [".swift"], [])) {
     const rel = path.relative(root, absPath).split(path.sep).join("/");
     checkSwiftI18nFile(rel, fs.readFileSync(absPath, "utf8"), errors);
   }
@@ -334,44 +197,44 @@ function runGate3(errors) {
   for (const item of otherNativeFiles) checkNativeFileRegex(item, errors);
 }
 
-function checkFileZeroCJK(absPath, ratchet, errors) {
+function checkSource(absPath, errors, audit) {
   const rel = path.relative(root, absPath).split(path.sep).join("/");
-  let content = fs.readFileSync(absPath, "utf8");
-  if (rel.endsWith(".rs")) {
-    const idx = content.indexOf("#[cfg(test)]");
-    if (idx >= 0) content = content.slice(0, idx);
+  const content = fs.readFileSync(absPath, "utf8");
+  if (/^(?:packages\/(?:ui-react|stave)|apps\/canvas)\/src\/.*\.[jt]sx?$/.test(rel) && !/\.test\.|\/__tests__\//.test(rel)) {
+    audit.collect(rel, content);
   }
   const lines = content.split("\n");
   const cjkLines = [];
   for (let i = 0; i < lines.length; i += 1) {
-    if (CJK_RE.test(lines[i])) cjkLines.push(i + 1);
+    if (HAN.test(lines[i])) cjkLines.push(i + 1);
   }
-  const maxAllowed = (ratchet && ratchet[rel]) || 0;
-  if (cjkLines.length <= maxAllowed) return;
-  errors.push(`[Gate 4] Disallowed CJK text in ${rel}:${cjkLines[0]} (${cjkLines.length} lines, max allowed ${maxAllowed}); keep Chinese exclusively in packages/i18n/locales/zh-CN/*.json`);
+  if (!cjkLines.length) return;
+  errors.push(`[Gate 4] Disallowed CJK text in ${rel}:${cjkLines[0]} (${cjkLines.length} lines); keep Chinese exclusively in packages/i18n/locales/zh-CN/*.json`);
 }
 
-function runGate4ZeroCJK(errors) {
-  let scannedFiles = 0;
+function runGate4ZeroCJK(errors, audit) {
+  const docs = ["README.md", "AGENTS.md", "CONTRIBUTING.md", "apps/desktop/README.md"];
+  for (const file of docs) checkSource(path.join(root, file), errors, audit);
+  let scannedFiles = docs.length;
   for (const spec of CJK_SCAN_SPECS) {
-    const files = collectFiles(path.join(root, spec.dir), spec.exts, spec.skipTests, []);
+    const files = collectFiles(path.join(root, spec.dir), spec.exts, []);
     scannedFiles += files.length;
-    for (const absPath of files) checkFileZeroCJK(absPath, spec.ratchet, errors);
-  }
-  for (const rel of ROOT_CJK_FILES) {
-    const absPath = path.join(root, rel);
-    if (!fs.existsSync(absPath)) continue;
-    scannedFiles += 1;
-    checkFileZeroCJK(absPath, undefined, errors);
+    for (const absPath of files) checkSource(absPath, errors, audit);
   }
   return scannedFiles;
 }
+
+if (process.argv.includes("--self-test")) await import("./check-i18n.test.mjs");
 
 const errors = [];
 const enCatalogs = runGate1(errors);
 runGate2(enCatalogs, errors);
 runGate3(errors);
-const cjkScannedFiles = runGate4ZeroCJK(errors);
+const audit = webAudit(enCatalogs, errors);
+const cjkScannedFiles = runGate4ZeroCJK(errors, audit);
+const pluginCatalog = "internal/plugins/catalog.go";
+audit.collectPluginFields(pluginCatalog, fs.readFileSync(path.join(root, pluginCatalog), "utf8"));
+audit.finish();
 
 if (errors.length > 0) {
   console.error("I18N GATE FAILED:\n" + errors.map((e) => "  - " + e).join("\n"));
@@ -379,5 +242,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `I18N 4-GATE CHECK OK: Verified ${locales.length} locales x ${namespaces.length} namespaces (${Object.keys(enCatalogs.native).length} native, ${Object.keys(enCatalogs.web).length} web, ${Object.keys(enCatalogs.codes).length} codes, ${Object.keys(enCatalogs.im).length} im keys), 0 dead keys, 0 unauthorized native strings, 0 unauthorized CJK across ${cjkScannedFiles} files.`
+  `I18N 4-GATE CHECK OK: Verified ${locales.length} locales x ${namespaces.length} namespaces (${Object.keys(enCatalogs.native).length} native, ${Object.keys(enCatalogs.web).length} web, ${Object.keys(enCatalogs.codes).length} codes, ${Object.keys(enCatalogs.im).length} im keys), 0 unused web/native/im keys, 0 unauthorized native strings, 0 unauthorized CJK across ${cjkScannedFiles} files.`
 );

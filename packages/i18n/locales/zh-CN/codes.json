@@ -19,5 +19,15 @@
   "err.aborted": "由于并发状态冲突，操作已中止。",
   "err.unavailable": "服务暂时不可用，请稍后重试。",
   "err.permission_denied": "没有执行此操作的权限。",
-  "err.conflict": "资源已存在或与当前状态冲突。"
+  "err.conflict": "资源已存在或与当前状态冲突。",
+  "err.workspace_changed": "项目文件已变化。请重新发送，核对最新的文件再继续。",
+  "err.worktree_unavailable": "无法确认工作区位置。请将工作区恢复到原路径，或新建对话。",
+  "err.worktree_create": "无法创建工作区。请检查工作区目录和写入权限后重试。",
+  "err.git_required": "编辑前请先切换到至少有一次提交的本地 Git 分支。",
+  "err.git_conflict": "请先解决 Git 冲突，再开始编辑。",
+  "err.profile_keychain": "本机登录暂不可用。请稍后重试或切换工具。",
+  "err.agy_login": "请先连接 Antigravity，再发送消息。",
+  "err.agy_probe": "无法验证 Antigravity 的登录状态。请检查命令行工具和网络后重试。",
+  "err.turn_busy": "本轮仍在运行，请等它停止后再发送。",
+  "err.skill_unavailable": "所选技能不可用。请移除该技能或恢复安装后再发送。"
 }

@@ -1,9 +1,8 @@
 ---
 name: verify-solir
 description: >-
-  Live end-to-end verification runbook for Solir (zero-port solird UDS daemon & --resident / slr CLI,
-  @solir/canvas WebView bundle, unified Tauri 2 apps/desktop window.solirDesktopBridge, iOS single-channel solirBridge,
-  and dual-boundary sandbox). Use before
+  Live end-to-end verification runbook for Solir (zero-port solird UDS daemon,
+  @solir/canvas WebView bundle, macOS Solir.app Tauri IPC, and dual-boundary sandbox). Use before
   shipping or claiming a Solir feature, bridge change, trust policy, or sandbox fix works:
   follows the pstack 6-section contract (Launch, Doctor, Drive, Evidence, Cleanup, Helpers)
   and preserves timestamped proof artifacts on disk.
@@ -27,21 +26,13 @@ Choose the surface(s) affected by the change:
   go build -o bin/solird ./cmd/solird
   bash .agents/skills/verify-solir/scripts/prove-solird-live.sh
   ```
-* **Resident Daemon & `slr` Clef UDS CLI (`solird --resident`)**:
+* **Lightweight Native-Craft Tauri Desktop App (`apps/desktop`, Zero TCP Control Ports — Primary Desktop Surface)**:
+  Launch the built Tauri shell pointing at `bin/solird`, confirm `lsof -nP -iTCP -sTCP:LISTEN` reports 0 control-plane ports on Tauri main and child `solird`, and verify `0600` UDS + `stdin` `secrets.sync` + `ExitWithParent`.
+* **Native macOS Desktop App (`dist/Solir.app`, Zero TCP Control Ports — Packaged Tauri Surface)**:
   ```bash
-  make build
-  TMP_HOME="$(mktemp -d)"
-  SOLIR_HOME="$TMP_HOME" ./bin/solird --resident &
-  SOLIR_HOME="$TMP_HOME" ./bin/slr status
-  ```
-* **Unified Tauri 2 Desktop App (`apps/desktop`, macOS / Windows / Linux, Zero TCP Ports)**:
-  ```bash
-  make build-macos
+  ./scripts/build-solir-macos-app.sh
   open dist/Solir.app
-  # Or run directly in dev mode:
-  make run-tauri
   ```
-  Confirm `lsof -nP -iTCP -sTCP:LISTEN` reports 0 control-plane ports on `Solir` and its child `solird`, and verify `0600` UDS + `stdin` `secrets.sync` + `ExitWithParent`.
 * **Local UI Dev Preview (`vite dev` only, mock host — never shipped to prod)**:
   ```bash
   pnpm dev
@@ -75,7 +66,7 @@ Consult [features/README.md](./features/README.md) and drive every feature touch
   2. Sends Line 1 `stdinHandshake` with initial secrets, then streams a live NDJSON `secrets.sync` update over `stdin`.
   3. Runs the live Go 2-tier trust matrix, stdin secrets pipeline, and Darwin Seatbelt tests (`TestAuthorizeOpEnforcesTwoTierNativeMatrix`, `TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets`, `TestSolirdUnixSocketHandshakeAndExitWithParent`, `TestDarwinSeatbeltEnforcesDualBoundaryIsolation`).
   4. Closes the parent `stdin` pipe and asserts `solird` terminates promptly (`ExitWithParent`) with zero orphan processes.
-* **Unified Tauri 2 Desktop Shell (`apps/desktop` / `dist/Solir.app`)** — drive via `cua-driver` when desktop chrome, embedded browser (`Window::add_child`), terminal, or `window.solirDesktopBridge` behavior changes; confirm `lsof -nP -iTCP -sTCP:LISTEN` shows **0 listening control-plane sockets** for the desktop shell and its child `solird`.
+* **Tauri Desktop Shell** — drive via `cua-driver` when desktop chrome, embedded browser, terminal, or `solirBridge` behavior changes; confirm `lsof -nP -iTCP -sTCP:LISTEN` shows **0 listening control-plane sockets** for the desktop shell and its child `solird`.
 * **Local Screenshot Certification (Required for UI Milestones / Stage 3)** — capture real local window screenshots into `.solir-verify-evidence/<run-id>/` (and worker brain folder for Swarm UI timelines) and visually inspect every screenshot via `read_file` to confirm layout, native vibrancy/chrome, theme parity, and zero leaked secrets.
 * **Live Local Codex ACP Connectivity Test (Required for Stage 3)** — verify end-to-end live connectivity from `solird` / desktop shell to the local Codex CLI/ACP backend under explicit opt-in & sandbox boundaries, recording clean redacted logs and screenshot proof.
 
@@ -109,6 +100,6 @@ Never claim verification succeeded without citing the exact run directory and ch
 
 ### Maintaining This Skill (Anti-Drift)
 
-Whenever you change `cmd/solird` CLI flags, `proto/solir/clef/v1/` RPCs, `NativeModules` methods, `window.solirDesktopBridge`, or iOS `solirBridge` envelopes:
+Whenever you change `cmd/solird` CLI flags, `proto/solir/clef/v1/` RPCs, `NativeModules` methods, or macOS `solirBridge` envelopes:
 1. Update the affected file in `features/` immediately in the same PR.
 2. Re-run `bash .agents/skills/verify-solir/scripts/prove-solird-live.sh` to prove the updated skill itself passes end-to-end before finishing.

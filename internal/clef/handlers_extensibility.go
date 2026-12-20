@@ -25,6 +25,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 const (
@@ -48,7 +49,7 @@ type parsedPluginRunAction struct {
 	PayloadJSON string
 }
 
-func (g *Gateway) initStageCSubsystems() error {
+func (g *Gateway) initExtensions() error {
 	sandboxRoot := g.resolveSandboxRootPath()
 	layout, err := sandbox.NewLayout(sandboxRoot)
 	if err != nil {
@@ -151,26 +152,6 @@ func (g *Gateway) registerExtensibilityHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_CONFIG_IMPORT_APPLY] = g.opConfigImportApply
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_PREVIEW] = g.opSessionImportPreview
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_APPLY] = g.opSessionImportApply
-}
-
-func (g *Gateway) HooksEngine() *hooks.Engine {
-	return g.hooksEngine
-}
-
-func (g *Gateway) AutomationScheduler() *automations.Scheduler {
-	return g.autoScheduler
-}
-
-func (g *Gateway) PluginRegistry() *plugins.Registry {
-	return g.pluginsReg
-}
-
-func (g *Gateway) PluginRuntimeManager() *plugins.RuntimeManager {
-	return g.pluginMgr
-}
-
-func (g *Gateway) BridgeIndex() *bridgeindex.Store {
-	return g.bridgeIndex
 }
 
 func (g *Gateway) resolveProjectDir(projectID string) string {
@@ -969,7 +950,7 @@ func (g *Gateway) appendImportedSessionMessages(
 			ProjectID:      projectID,
 			CLI:            toolID,
 			Type:           evType,
-			BlockID:        fmt.Sprintf("blk-imp-%d-%s", idx+1, role),
+			BlockID:        fmt.Sprintf("blk-imp-%s-%d", sess.GetId(), idx+1),
 			BlockKind:      sessionlog.BlockText,
 			IdempotencyKey: fmt.Sprintf("session-import:%s:%d", candidateID, idx),
 			Payload:        payload,
@@ -988,12 +969,12 @@ func (g *Gateway) finalizeImportedSessionMeta(sessionID string, lastSeq int64, e
 	var updated *clefpb.Session
 	g.stateMu.Lock()
 	if orig, ok := g.sessionsMeta[sessionID]; ok {
-		cloned := proto.Clone(orig).(*clefpb.Session)
+		cloned := proto.CloneOf(orig)
 		cloned.LastSeq = lastSeq
 		cloned.EventCount = eventCount
 		cloned.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		g.sessionsMeta[sessionID] = cloned
-		updated = proto.Clone(cloned).(*clefpb.Session)
+		updated = proto.CloneOf(cloned)
 	}
 	g.stateMu.Unlock()
 	g.savePersistedState()
@@ -1106,12 +1087,7 @@ func saveImportedSessionEntry(solirHome string, rec importedSessionRecord) error
 		return err
 	}
 	manifest.Entries[rec.CandidateID] = rec
-	raw, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal imported sessions manifest: %w", err)
-	}
-	raw = append(raw, '\n')
-	if err := writeMetaFileAtomic0600(importedSessionsManifestPath(solirHome), raw); err != nil {
+	if err := statefile.WriteJSON(importedSessionsManifestPath(solirHome), manifest); err != nil {
 		return fmt.Errorf("write imported sessions manifest: %w", err)
 	}
 	return nil
@@ -1146,40 +1122,4 @@ func readImportedSessionsManifestLocked(solirHome string) (importedSessionsManif
 		manifest.Entries = make(map[string]importedSessionRecord)
 	}
 	return manifest, nil
-}
-
-func writeMetaFileAtomic0600(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmpFile, err := os.CreateTemp(dir, ".imported-sessions-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tmpFile.Close()
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err := tmpFile.Write(data); err != nil {
-		return err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	committed = true
-	return nil
 }

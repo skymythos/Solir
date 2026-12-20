@@ -331,7 +331,7 @@ func waitSSHHostError(t *testing.T, mgr *Manager, hostID, wantSubstr string) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		got, ok := mgr.Get(hostID)
+		got, ok := mgr.testHost(hostID)
 		if ok && got.GetState() == StateError {
 			if !strings.Contains(got.GetLastError(), wantSubstr) {
 				t.Fatalf("expected error containing %q, got %q", wantSubstr, got.GetLastError())
@@ -340,7 +340,7 @@ func waitSSHHostError(t *testing.T, mgr *Manager, hostID, wantSubstr string) {
 		}
 		<-time.After(25 * time.Millisecond)
 	}
-	got, _ := mgr.Get(hostID)
+	got, _ := mgr.testHost(hostID)
 	t.Fatalf("expected StateError for %s, got state=%q err=%q", hostID, got.GetState(), got.GetLastError())
 }
 
@@ -348,7 +348,7 @@ func assertForwardedUnixEcho(t *testing.T, mgr *Manager, hostID, localSock strin
 	t.Helper()
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
-		if got, ok := mgr.Get(hostID); ok && got.GetState() == StateError {
+		if got, ok := mgr.testHost(hostID); ok && got.GetState() == StateError {
 			t.Fatalf("ssh tunnel failed before ready: %s", got.GetLastError())
 		}
 		conn, err := net.DialTimeout("unix", localSock, 200*time.Millisecond)
@@ -368,6 +368,6 @@ func assertForwardedUnixEcho(t *testing.T, mgr *Manager, hostID, localSock strin
 		}
 		<-time.After(50 * time.Millisecond)
 	}
-	got, _ := mgr.Get(hostID)
+	got, _ := mgr.testHost(hostID)
 	t.Fatalf("timed out dialing tunneled socket %s (state=%q err=%q)", localSock, got.GetState(), got.GetLastError())
 }

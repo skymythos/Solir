@@ -22,7 +22,7 @@ func TestEveryClefOpHasExplicitTrustTier(t *testing.T) {
 		if op == clefpb.ClefOp_CLEF_OP_UNSPECIFIED {
 			continue
 		}
-		if _, ok := OpTrustTierFor(op); !ok {
+		if _, ok := opTrustTiers[op]; !ok {
 			t.Fatalf("ClefOp %s (%d) is missing an explicit entry in opTrustTiers", name, raw)
 		}
 	}
@@ -76,7 +76,6 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		clefpb.ClefOp_CLEF_OP_PROFILES_DELETE,
 		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_UPSERT,
 		clefpb.ClefOp_CLEF_OP_AUTOMATIONS_DELETE,
-		clefpb.ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL,
 	} {
 		if code, _, _, ok := AuthorizeOp(unpairedMobile, catalogOp); ok || code != clefpb.StatusCode_STATUS_CODE_UNAUTHENTICATED {
 			t.Fatalf("expected unpaired mobile to be denied on %s, got ok=%v code=%v", catalogOp.String(), ok, code)
@@ -121,7 +120,6 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		clefpb.ClefOp_CLEF_OP_PTY_SPAWN,
 		clefpb.ClefOp_CLEF_OP_PTY_RESIZE,
 		clefpb.ClefOp_CLEF_OP_PTY_KILL,
-		clefpb.ClefOp_CLEF_OP_BROWSER_ACTION,
 		clefpb.ClefOp_CLEF_OP_WORKTREE_CREATE,
 		clefpb.ClefOp_CLEF_OP_WORKTREE_DELETE,
 		clefpb.ClefOp_CLEF_OP_CONNECTOR_PAIR_EXCHANGE,
@@ -139,6 +137,7 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 		clefpb.ClefOp_CLEF_OP_PLUGINS_UPDATE,
 		clefpb.ClefOp_CLEF_OP_PLUGINS_TOGGLE,
 		clefpb.ClefOp_CLEF_OP_PLUGINS_REMOVE,
+		clefpb.ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL,
 		clefpb.ClefOp_CLEF_OP_PLUGINS_CONFIGURE,
 		clefpb.ClefOp_CLEF_OP_PLUGINS_TEST_CONNECTION,
 		clefpb.ClefOp_CLEF_OP_PLUGINS_RECONNECT,
@@ -162,10 +161,6 @@ func TestAuthorizeOpEnforcesTwoTierNativeMatrix(t *testing.T) {
 func TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets(t *testing.T) {
 	solirHome := t.TempDir()
 	userHome := t.TempDir()
-	authMgr, err := auth.Open(solirHome)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trust, err := auth.OpenTrustAuthority(solirHome)
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +180,6 @@ func TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets(t *testing.T) {
 	gw, err := NewGateway(GatewayConfig{
 		SolirHome: solirHome,
 		UserHome:  userHome,
-		Auth:      authMgr,
 		Trust:     trust,
 		Bus:       bus.NewEventBus(16),
 		Sessions:  sessStore,
@@ -202,7 +196,7 @@ func TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets(t *testing.T) {
 	if got := gw.RuntimeSecrets()["ANTHROPIC_API_KEY"]; got != "sk-ant-stdin-only-98765" {
 		t.Fatalf("expected runtime secret stored in RAM, got %q", got)
 	}
-	if scrubbed := gw.Scrubber().ScrubString("key=sk-ant-stdin-only-98765"); strings.Contains(scrubbed, "sk-ant-stdin-only") {
+	if scrubbed := gw.scrubber.ScrubString("key=sk-ant-stdin-only-98765"); strings.Contains(scrubbed, "sk-ant-stdin-only") {
 		t.Fatalf("expected SecretScrubber to mask synced host secret, got %q", scrubbed)
 	}
 	gw.ApplyHostSecrets(nil, []string{"ANTHROPIC_API_KEY"})

@@ -1,18 +1,12 @@
-import { Lock, Sparkles } from "lucide-react";
-import { isSessionCliLocked } from "@solir/stave";
+import { Brain } from "lucide-react";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { CliBrandIcon, resolveCliDisplayName } from "./CliBrandIcon";
-import {
-  AttachmentPills,
-  AttachmentUploadButton,
-  PermissionModeSelect,
-} from "./ComposerAttachmentControls";
-import { ComposerMaasSwitch } from "./ComposerMaasSwitch";
+import { AttachmentPills, AttachmentUploadButton } from "./ComposerAttachmentControls";
+
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
-export { AttachmentPills, AttachmentUploadButton, PermissionModeSelect };
+export { AttachmentPills, AttachmentUploadButton };
 
 const DEFAULT_VALUE = "__default__";
 
@@ -28,16 +22,6 @@ function resolveActiveEfforts(
   return activeCli.effortLevels;
 }
 
-function resolveCliOptions(
-  clis: readonly CLIRuntimeInfo[],
-  selectedCli: string
-): ReadonlyArray<{ readonly id: string; readonly name: string }> {
-  if (clis.length > 0) {
-    return clis.map((c) => ({ id: c.id, name: resolveCliDisplayName(c.id, c.name) }));
-  }
-  return [{ id: selectedCli, name: resolveCliDisplayName(selectedCli) }];
-}
-
 function formatDefaultLabel(defaultWord: string, value: string | undefined): string {
   if (value) return `${defaultWord} (${value})`;
   return defaultWord;
@@ -46,55 +30,6 @@ function formatDefaultLabel(defaultWord: string, value: string | undefined): str
 function unwrapDefaultValue(val: string): string {
   if (val === DEFAULT_VALUE) return "";
   return val;
-}
-
-function CliSelect() {
-  const { t } = useI18n();
-  const dispatch = useDispatch();
-  const clis = useSlice((s) => s.clis);
-  const selectedCli = useSlice((s) => s.selectedCli);
-  const cliLocked = useSlice(isSessionCliLocked);
-  const options = resolveCliOptions(clis, selectedCli);
-  const activeOption = options.find((o) => o.id === selectedCli);
-  const activeLabel = activeOption?.name ?? resolveCliDisplayName(selectedCli);
-
-  if (cliLocked) {
-    return (
-      <span
-        data-cli-locked="true"
-        aria-label={t("composer.selectRuntimeAria")}
-        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-medium text-foreground/85"
-      >
-        <CliBrandIcon cliId={selectedCli} className="size-3.5 shrink-0" />
-        <span className="max-w-[82px] truncate">{activeLabel}</span>
-        <Lock className="size-2.5 text-muted-foreground/70" aria-hidden="true" />
-      </span>
-    );
-  }
-
-  return (
-    <Select
-      value={selectedCli}
-      onValueChange={(value) => void dispatch({ kind: "nav.setCli", cli: value })}
-    >
-      <SelectTrigger
-        aria-label={t("composer.selectRuntimeAria")}
-        className="h-7 shrink-0 gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-foreground/85 shadow-none hover:bg-foreground/[0.06] [&>span]:truncate"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((opt) => (
-          <SelectItem key={opt.id} value={opt.id}>
-            <span className="inline-flex items-center gap-1.5">
-              <CliBrandIcon cliId={opt.id} className="size-3.5 shrink-0" />
-              <span>{opt.name}</span>
-            </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
 }
 
 function ModelSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) {
@@ -114,9 +49,9 @@ function ModelSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) {
     >
       <SelectTrigger
         aria-label={t("composer.selectModelAria")}
-        className="h-7 min-w-[64px] max-w-[144px] shrink-0 gap-1 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground [&>span]:truncate"
+        title={selectedModel || defaultLabel}
+        className="solir-composer-model h-7 min-w-[54px] max-w-[180px] gap-1 border-transparent bg-transparent px-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground [&>span]:truncate"
       >
-        <Sparkles className="size-3 shrink-0 opacity-70" />
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -153,8 +88,10 @@ function EffortSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) 
     >
       <SelectTrigger
         aria-label={t("composer.selectEffortAria")}
-        className="h-7 shrink-0 gap-0.5 border-transparent bg-transparent px-1.5 text-[11.5px] whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground"
+        title={selectedEffort || defaultLabel}
+        className="solir-composer-effort h-7 min-w-[56px] max-w-32 [&>span]:truncate gap-1 border-transparent bg-transparent px-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground"
       >
+        <Brain className="size-3.5 shrink-0" />
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -176,8 +113,6 @@ export function ComposerEngineControls() {
 
   return (
     <>
-      <CliSelect />
-      <ComposerMaasSwitch activeCli={activeCli} />
       <ModelSelect activeCli={activeCli} />
       <EffortSelect activeCli={activeCli} />
     </>

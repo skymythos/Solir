@@ -1,19 +1,13 @@
+import { createTauriBrowser } from "./tauriBrowser";
+import { createTauriApproval } from "./tauriApproval";
 import type {
-  ApprovalPrompt,
-  LinkModule,
-  NativeModules,
-  SecureStorageModule,
-  ThemePreference,
-  TrustModule,
+  DesktopDelightBridge,
+  WindowCloseBridge,
+  WindowCloseRequest,
 } from "@solir/native-spec";
-import { createDevNativeModules } from "@solir/dev-host-modules";
-import {
-  parseApprovalDecision,
-  parseBooleanField,
-  parseComputerUseHostStatus,
-  parseOptionalStringField,
-} from "./bridgeParsers";
-import { createWebViewDomHelpers, type WebViewDomHelpers } from "./webviewDomHelpers";
+import type { LinkModule, NativeModules } from "@solir/native-spec";
+import { base64ToArrayBuffer, createDesktopModules } from "./desktopNativeModules";
+import type { WebViewDomHelpers } from "./webviewDomHelpers";
 
 interface TauriInvokeOptions {
   headers?: Record<string, string>;
@@ -27,7 +21,7 @@ interface TauriInternals {
   ) => Promise<T>;
 }
 
-function getTauriInternals(): TauriInternals | null {
+export function getTauriInternals(): TauriInternals | null {
   if (typeof window === "undefined") return null;
   const host = (window as unknown as Record<string, unknown>).solirHost;
   const internals = (window as unknown as Record<string, unknown>)["__TAURI_INTERNALS__"] as
@@ -43,33 +37,27 @@ export function isTauriDesktopHost(): boolean {
   return getTauriInternals() !== null;
 }
 
-export function syncTauriNativeI18n(packet: Record<string, unknown>): void {
+export function syncTauriNativeI18n(packet: object): void {
   const tauri = getTauriInternals();
   if (!tauri) return;
   void tauri.invoke("sync_native_i18n", { packet }).catch(() => null);
 }
 
 function createTauriCacheModule(tauri: TauriInternals): NativeModules["cache"] {
-  const l1Cache = new Map<string, ArrayBuffer>();
   return {
     async get(handle) {
-      const hit = l1Cache.get(handle);
-      if (hit) return hit;
       const raw = await tauri
         .invoke<ArrayBuffer>("cache_get_raw", { handle })
         .catch(() => new ArrayBuffer(0));
       if (raw.byteLength === 0) return null;
-      l1Cache.set(handle, raw);
       return raw;
     },
     async put(handle, bytes) {
-      l1Cache.set(handle, bytes);
       await tauri
         .invoke<number>("cache_put_raw", bytes, { headers: { "x-solir-handle": handle } })
         .catch(() => 0);
     },
     async evict(handle) {
-      l1Cache.delete(handle);
       await tauri
         .invoke("stave_native_invoke", { method: "cache.evict", args: { handle } })
         .catch(() => null);
@@ -77,67 +65,18 @@ function createTauriCacheModule(tauri: TauriInternals): NativeModules["cache"] {
   };
 }
 
-function createTauriSecretsModule(tauri: TauriInternals): SecureStorageModule {
-  return {
-    async hasKey(key) {
-      const raw = await tauri
-        .invoke("stave_native_invoke", {
-          method: "secureStorage.hasKey",
-          args: { key },
-        })
-        .catch(() => null);
-      return parseBooleanField(raw, "exists");
-    },
-    async setSecret(key, value) {
-      await tauri.invoke("stave_native_invoke", {
-        method: "secureStorage.setSecret",
-        args: { key, value },
-      });
-    },
-    async deleteSecret(key) {
-      await tauri.invoke("stave_native_invoke", {
-        method: "secureStorage.deleteSecret",
-        args: { key },
-      });
-    },
-  };
-}
-
-function createTauriHostUIModule(
+function createTauriLinkModule(
   tauri: TauriInternals,
-  domHostUI: WebViewDomHelpers["hostUI"]
-): NativeModules["hostUI"] {
-  return {
-    setColorScheme(pref: ThemePreference) {
-      domHostUI.setColorScheme(pref);
-      void tauri
-        .invoke("stave_native_invoke", { method: "hostUI.setColorScheme", args: { pref } })
-        .catch(() => null);
-    },
-    async copyToClipboard(text: string) {
-      await domHostUI.copyToClipboard(text);
-      await tauri
-        .invoke("stave_native_invoke", { method: "hostUI.copyToClipboard", args: { text } })
-        .catch(() => null);
-    },
-    notify(title: string, body: string) {
-      void tauri
-        .invoke("stave_native_invoke", { method: "hostUI.notify", args: { title, body } })
-        .catch(() => null);
-    },
-  };
-}
-
-function createTauriLinkModule(tauri: TauriInternals): LinkModule {
+  observe: (frame: Uint8Array) => void
+): LinkModule {
   const listeners = new Set<(frame: ArrayBuffer) => void>();
   if (typeof window !== "undefined") {
     const win = window as unknown as { solirEmitLinkFrame?: (b64: unknown) => void };
     win.solirEmitLinkFrame = (b64: unknown) => {
       if (typeof b64 !== "string") return;
-      const bin = atob(b64);
-      const out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-      for (const cb of listeners) cb(out.buffer);
+      const frame = base64ToArrayBuffer(b64);
+      observe(new Uint8Array(frame));
+      for (const cb of listeners) cb(frame);
     };
   }
   return {
@@ -153,103 +92,93 @@ function createTauriLinkModule(tauri: TauriInternals): LinkModule {
   };
 }
 
-function createTauriTrustModule(tauri: TauriInternals): TrustModule {
+export function createTauriNativeModules(dom: WebViewDomHelpers): NativeModules | null {
+  const tauri = getTauriInternals();
+  if (!tauri) return null;
+  const approval = createTauriApproval(tauri);
+  const platform = Reflect.get(window, "solirPlatform");
+  const root = document.documentElement;
+  root.dataset.solirHost = "tauri-2";
+  if (typeof platform === "string") root.dataset.solirPlatform = platform;
+  if (platform === "macos") root.dataset.solirImmersive = platform;
+  if (hasTauriGlass()) root.dataset.solirNativeGlass = "macos";
+  const invoke = async (method: string, args: Record<string, unknown> = {}) => {
+    if (method === "trust.publicKey")
+      return { publicKeyHex: await tauri.invoke("trust_public_key") };
+    if (method === "trust.authorize") return approval.authorize(args.prompt);
+    return tauri.invoke("stave_native_invoke", { method, args });
+  };
+  const native = createDesktopModules(
+    dom,
+    invoke,
+    createTauriLinkModule(tauri, approval.observe),
+    createTauriCacheModule(tauri)
+  );
+
+  const desktop = {
+    ...native.desktop,
+    ...desktopActions(tauri),
+    browser: createTauriBrowser(tauri.invoke),
+  };
+  if (!hasTauriGlass()) return { ...native, desktop };
   return {
-    async publicKey() {
-      const raw = await tauri.invoke("trust_public_key").catch(() => "");
-      if (typeof raw === "string") return raw;
-      return "";
-    },
-    async authorize(prompt: ApprovalPrompt) {
-      const raw = await tauri.invoke("trust_authorize", { prompt });
-      return parseApprovalDecision(raw);
+    ...native,
+    desktop: {
+      ...desktop,
+      setGlassRegions(regions) {
+        void tauri.invoke("glass_set_regions", { regions });
+      },
     },
   };
 }
 
-export function createHostNativeModules(): NativeModules {
-  const dom = createWebViewDomHelpers();
-  const tauri = getTauriInternals();
-  if (!tauri) {
-    const devHost = createDevNativeModules(dom);
-    if (devHost) {
-      return devHost;
-    }
-    throw new Error(
-      "Solir canvas requires a native desktop or mobile host (Tauri 2, iOS, or Android)"
-    );
-  }
-  const platform = (window as unknown as Record<string, unknown>).solirPlatform;
-  if (typeof platform === "string" && typeof document !== "undefined") {
-    document.documentElement.dataset.solirImmersive = platform;
-    document.documentElement.dataset.solirHost = "tauri-2";
-  }
+export function hasTauriGlass() {
+  return isTauriDesktopHost() && Reflect.get(window, "solirGlass") === true;
+}
 
+export function listenHost<T>(name: string, callback: (detail: T) => void) {
+  const listener = (event: Event) => {
+    if (event instanceof CustomEvent) callback(event.detail);
+  };
+  window.addEventListener("solir:" + name, listener);
+  return () => window.removeEventListener("solir:" + name, listener);
+}
+
+export function getWindowClose(): WindowCloseBridge | undefined {
+  const tauri = getTauriInternals();
+  if (!tauri) return;
   return {
-    cache: createTauriCacheModule(tauri),
-    storage: {
-      getString: (key) => dom.storage.getString(key),
-      setString: (key, value) => {
-        dom.storage.setString(key, value);
-        void tauri
-          .invoke("stave_native_invoke", { method: "storage.setString", args: { key, value } })
-          .catch(() => null);
-      },
-      remove: (key) => {
-        dom.storage.remove(key);
-        void tauri
-          .invoke("stave_native_invoke", { method: "storage.remove", args: { key } })
-          .catch(() => null);
-      },
+    reportUnsavedFiles(dirty) {
+      void tauri.invoke("report_dirty", { dirty });
     },
-    hostUI: createTauriHostUIModule(tauri, dom.hostUI),
-    link: createTauriLinkModule(tauri),
-    secureStorage: createTauriSecretsModule(tauri),
-    trust: createTauriTrustModule(tauri),
-    desktop: {
-      file: {
-        async pickDirectory() {
-          const raw = await tauri
-            .invoke("stave_native_invoke", {
-              method: "file.pickDirectory",
-              args: {},
-            })
-            .catch(() => null);
-          return parseOptionalStringField(raw, "path");
-        },
-        async openInHost(path: string, app?: string) {
-          const args: Record<string, unknown> = { path };
-          if (app !== undefined) {
-            args.app = app;
-          }
-          await tauri
-            .invoke("stave_native_invoke", { method: "file.openInHost", args })
-            .catch(() => null);
-        },
-      },
-      computerUse: {
-        async status() {
-          const raw = await tauri
-            .invoke("stave_native_invoke", { method: "computerUse.status", args: {} })
-            .catch(() => null);
-          return parseComputerUseHostStatus(raw);
-        },
-        async setEnabled(enabled: boolean) {
-          const raw = await tauri
-            .invoke("stave_native_invoke", { method: "computerUse.setEnabled", args: { enabled } })
-            .catch(() => null);
-          return parseComputerUseHostStatus(raw);
-        },
-        async requestPermissions() {
-          const raw = await tauri
-            .invoke("stave_native_invoke", {
-              method: "computerUse.requestPermissions",
-              args: {},
-            })
-            .catch(() => null);
-          return parseComputerUseHostStatus(raw);
-        },
-      },
+    onCloseRequest(handler) {
+      return listenHost<WindowCloseRequest & { id: number }>("close-request", (request) => {
+        handler(request, (approved) => {
+          void tauri.invoke("answer_close", { id: request.id, approved });
+        });
+      });
     },
+  };
+}
+
+function desktopActions(tauri: TauriInternals): DesktopDelightBridge {
+  const { invoke } = tauri;
+  return {
+    detachTab: (target) => invoke("detach_tab", { target }),
+    detachedTarget: () => invoke("detached_target"),
+    detachedBound: (success) => invoke("detached_bound", { success }),
+    restoreTab: (tabId) => invoke("restore_tab", { tabId }),
+    toggleMiniOverlay: () => invoke("toggle_mini_overlay"),
+    submitOverlayPrompt: (prompt) => invoke("submit_overlay_prompt", { prompt }),
+    updateTrayStatus(activeRuns, pendingApprovals) {
+      void invoke("update_tray", { activeRuns, pendingApprovals });
+    },
+    captureAppshot: (mode, targetTitle) => invoke("capture_appshot", { mode, targetTitle }),
+    getDictationStatus: () => invoke("dictation_status"),
+    setDictationDictionary: (entries) => invoke("dictation_dictionary", { entries }),
+    transcribeLocalAudio: (textOrWavPath) => invoke("dictation_transcribe", { textOrWavPath }),
+    startLiveDictation: (locale) => invoke("dictation_start", { locale }),
+    stopLiveDictation: () => invoke("dictation_stop"),
+    onDictationEvent: (cb) => listenHost("dictation", cb),
   };
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { selectedFile } from "@solir/stave";
 import type { UnifiedAnnotationSourceName, WorkspaceProject } from "@solir/protocol";
 import {
   detectRichPreviewKind,
@@ -14,22 +15,16 @@ import { WorkbenchFileTreeBar } from "./WorkbenchFileTreeBar";
 function resolveHostFilePath(
   projects: readonly WorkspaceProject[],
   activeProjectId: string | null,
-  filePath: string
+  filePath: string,
+  worktreePath?: string
 ): string {
   if (!filePath) return "";
   if (filePath.startsWith("/") || /^[A-Za-z]:[\\/]/.test(filePath)) return filePath;
   const project = projects.find((item) => item.id === activeProjectId);
-  const rootDir = project?.dir.replace(/\/+$/, "") ?? "";
+  const rootDir = (worktreePath || project?.dir || "").replace(/\/+$/, "");
   if (!rootDir) return filePath;
   const rel = filePath.replace(/^\/+/, "");
   return `${rootDir}/${rel}`;
-}
-
-interface EditorDraftState {
-  readonly filePath: string | null;
-  readonly baseContent: string | null;
-  readonly baseRevision: string | null;
-  readonly draft: string;
 }
 
 interface ViewModeOverride {
@@ -42,22 +37,6 @@ function detectFileAnnotationSource(path: string): UnifiedAnnotationSourceName {
   if (lower.endsWith(".pdf")) return "pdf";
   if (lower.endsWith(".md") || lower.endsWith(".mdx")) return "markdown";
   return "diff";
-}
-
-function resolveEffectiveDraft(
-  state: EditorDraftState,
-  filePath: string | null,
-  content: string | null,
-  revision: string | null
-): string {
-  if (
-    state.filePath === filePath &&
-    state.baseContent === content &&
-    state.baseRevision === revision
-  ) {
-    return state.draft;
-  }
-  return content ?? "";
 }
 
 function resolveViewMode(
@@ -82,25 +61,27 @@ function useFileViewerModel() {
   const dispatch = useDispatch();
   const files = useSlice((s) => s.files);
   const projects = useSlice((s) => s.projects);
-  const activeProjectId = useSlice((s) => s.activeProjectId);
-  const selectedFilePath = useSlice((s) => s.selectedFilePath);
-  const selectedFileContent = useSlice((s) => s.selectedFileContent);
-  const selectedFileRevision = useSlice((s) => s.selectedFileRevision);
-  const selectedFileMediaType = useSlice((s) => s.selectedFileMediaType);
-  const selectedFileIsBinary = useSlice((s) => s.selectedFileIsBinary);
-  const selectedFileRawBytes = useSlice((s) => s.selectedFileRawBytes);
-  const selectedFileSaving = useSlice((s) => s.selectedFileSaving);
-  const selectedFileConflict = useSlice((s) => s.selectedFileConflict);
-  const selectedFileHighlightLine = useSlice((s) => s.selectedFileHighlightLine);
-  const selectedFileLoading = useSlice((s) => s.selectedFileLoading);
-  const selectedFileError = useSlice((s) => s.selectedFileError);
-
-  const [draftState, setDraftState] = useState<EditorDraftState>({
-    filePath: null,
-    baseContent: null,
-    baseRevision: null,
-    draft: "",
-  });
+  const file = useSlice(selectedFile);
+  const viewKey = useSlice((s) => s.sessionViewKey);
+  const tabId = useSlice((s) => s.activeWorkspaceTabId);
+  const projectId = useSlice((s) => s.activeProjectId);
+  const activeProjectId = projectId || file.projectId || null;
+  const worktreePath = useSlice(
+    (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.worktreePath
+  );
+  const {
+    content: selectedFileContent,
+    mediaType: selectedFileMediaType,
+    isBinary: selectedFileIsBinary,
+    rawBytes: selectedFileRawBytes,
+    saving: selectedFileSaving,
+    conflict: selectedFileConflict,
+    highlightLine: selectedFileHighlightLine,
+    loading: selectedFileLoading,
+    error: selectedFileError,
+    revision: selectedFileRevision,
+  } = file;
+  const selectedFilePath = file.path || null;
   const [modeOverride, setModeOverride] = useState<ViewModeOverride>({
     filePath: null,
     mode: "source",
@@ -113,22 +94,15 @@ function useFileViewerModel() {
     previewKind,
     selectedFileIsBinary
   );
-  const currentText = resolveEffectiveDraft(
-    draftState,
-    selectedFilePath,
-    selectedFileContent,
-    selectedFileRevision
-  );
-  const canEdit = Boolean(activeProjectId && selectedFilePath) && !selectedFileIsBinary;
-  const isDirty = canEdit && currentText !== (selectedFileContent ?? "");
-
-  const updateDraft = (draft: string) =>
-    setDraftState({
-      filePath: selectedFilePath,
-      baseContent: selectedFileContent,
-      baseRevision: selectedFileRevision,
-      draft,
-    });
+  const currentText = file.draft ?? file.content ?? "";
+  const canEdit =
+    Boolean(activeProjectId && selectedFilePath) &&
+    !file.isBinary &&
+    !file.truncated &&
+    file.content !== null;
+  const isDirty = file.draft !== undefined;
+  const updateDraft = (content: string) =>
+    void dispatch({ kind: "file.edit", tabId, viewKey, content });
 
   const handleSave = () => {
     if (!activeProjectId || !selectedFilePath || !isDirty || selectedFileSaving) return;
@@ -155,6 +129,7 @@ function useFileViewerModel() {
     dispatch,
     files,
     projects,
+    worktreePath,
     activeProjectId,
     selectedFilePath,
     selectedFileContent,
@@ -180,21 +155,30 @@ function useFileViewerModel() {
 
 export function WorkbenchFileViewer() {
   const m = useFileViewerModel();
+  const [treeOpen, setExpanded] = useState<boolean>();
+  const expanded = treeOpen ?? !m.selectedFilePath;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
-      <WorkbenchFileTreeBar projectId={m.activeProjectId} selectedFilePath={m.selectedFilePath} />
-      <WorkbenchFileList
-        files={m.files}
+      <WorkbenchFileTreeBar
+        expanded={expanded}
+        onToggle={() => setExpanded(!expanded)}
+        projectId={m.activeProjectId}
         selectedFilePath={m.selectedFilePath}
-        onSelect={(path) =>
-          void m.dispatch({
-            kind: "project.readFile",
-            projectId: m.activeProjectId ?? undefined,
-            path,
-          })
-        }
       />
+      {expanded && (
+        <WorkbenchFileList
+          files={m.files}
+          selectedFilePath={m.selectedFilePath}
+          onSelect={(path) =>
+            void m.dispatch({
+              kind: "project.readFile",
+              projectId: m.activeProjectId ?? undefined,
+              path,
+            })
+          }
+        />
+      )}
       <div
         data-testid="solir-code-viewer"
         className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card"
@@ -202,7 +186,12 @@ export function WorkbenchFileViewer() {
         {m.selectedFilePath && (
           <WorkbenchFileHeader
             filePath={m.selectedFilePath}
-            hostTargetPath={resolveHostFilePath(m.projects, m.activeProjectId, m.selectedFilePath)}
+            hostTargetPath={resolveHostFilePath(
+              m.projects,
+              m.activeProjectId,
+              m.selectedFilePath,
+              m.worktreePath
+            )}
             lineCount={countContentLines(m.currentText)}
             isBinary={m.selectedFileIsBinary}
             isDirty={m.isDirty}

@@ -49,43 +49,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-detect_signing_identity() {
-  local identities
-  identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
-  local dev_id
-  dev_id="$(printf '%s\n' "$identities" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1)"
-  if [[ -n "$dev_id" ]]; then
-    printf '%s' "$dev_id"
-    return
-  fi
-  printf '%s' "-"
-}
-
-if [[ -z "$SIGN_IDENTITY" ]]; then
-  SIGN_IDENTITY="$(detect_signing_identity)"
-  if [[ "$SIGN_IDENTITY" == "-" ]]; then
-    echo "[solir-dmg] No 'Developer ID Application' certificate found; using ad-hoc signing for local builds."
-    echo "[solir-dmg] For public macOS Gatekeeper distribution, install a 'Developer ID Application' cert and pass --notarize."
-  fi
-fi
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
 if [[ "$DO_NOTARIZE" == "1" ]] && [[ "$SIGN_IDENTITY" != Developer\ ID\ Application* ]]; then
   echo "[solir-dmg] ERROR: --notarize requires a 'Developer ID Application' signing identity (detected: $SIGN_IDENTITY)" >&2
   exit 1
 fi
 
-if [[ -n "${SOLIR_APP_VERSION:-}" ]]; then
-  APP_VERSION="${SOLIR_APP_VERSION#v}"
-else
-  APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT_DIR/apps/desktop/src-tauri/tauri.conf.json" | head -n 1)"
-  APP_VERSION="${APP_VERSION:-1.0.0}"
-fi
 ARCH="$(normalize_arch "${ARCH_INPUT:-${SOLIR_ARCH:-$(uname -m)}}")"
+SOLIR_ARCH="$ARCH" SOLIR_BUILD_PROFILE=release SOLIR_CODESIGN_IDENTITY="$SIGN_IDENTITY" bash scripts/build-solir-macos-app.sh
+APP_VERSION="$(plutil -extract CFBundleShortVersionString raw dist/Solir.app/Contents/Info.plist)"
 DMG_PATH="$ROOT_DIR/dist/Solir-${APP_VERSION}-${ARCH}.dmg"
 SHA_PATH="${DMG_PATH}.sha256"
-
-echo "[solir-dmg] Building and signing Solir.app ($ARCH, identity: $SIGN_IDENTITY)..."
-SOLIR_ARCH="$ARCH" SOLIR_APP_VERSION="$APP_VERSION" SOLIR_CODESIGN_IDENTITY="$SIGN_IDENTITY" bash "$ROOT_DIR/scripts/build-solir-macos-app.sh"
 
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/solir-dmg-stage.XXXXXX")"
 cleanup_stage() {

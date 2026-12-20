@@ -1,3 +1,4 @@
+import { CliBrandIcon, resolveCliDisplayName } from "../CliBrandIcon";
 import { useRef } from "react";
 import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import { useI18n } from "../../i18n";
@@ -6,7 +7,10 @@ import {
   type ConversationDisplayNode,
 } from "../../lib/turnActivityModel";
 import { useSlice } from "../../primitives/StaveContext";
-import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
+import {
+  NativeComponentSlot,
+  useNativeComponentRegistered,
+} from "../../primitives/NativeComponentRegistry";
 import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { VirtualizedMessageList } from "../../primitives/VirtualizedMessageList";
 import { StreamBlockRow } from "../StreamBlockRow";
@@ -20,50 +24,46 @@ import { OrchestrationStatusStrip } from "./OrchestrationStatusStrip";
 import { ProjectSessionTabBar } from "./ProjectSessionTabBar";
 import { ProjectTasksOverviewPanel } from "./ProjectTasksOverviewPanel";
 import { SessionIntegrationBar } from "./SessionIntegrationBar";
-import { useProjectViewSnapshot } from "./projectViewMode";
-
-export { AutomationSubView } from "./AutomationSubView";
-export { EmployeesSubView } from "./EmployeesSubView";
-export { MarketSubView } from "./MarketSubView";
 
 const EMPTY_BLOCK_IDS: readonly string[] = Object.freeze([]);
 const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
 
-function resolvePendingLabel(selectedModel: string, selectedCli: string): string {
-  if (selectedModel) return selectedModel;
-  if (selectedCli) return selectedCli;
-  return "Solir";
-}
-
 function PendingAssistantStatus() {
+  const sending = useSlice((s) => s.composerSending);
   const { t } = useI18n();
-  const selectedModel = useSlice((s) => s.selectedModel);
-  const selectedCli = useSlice((s) => s.selectedCli);
-  const label = resolvePendingLabel(selectedModel, selectedCli);
-
+  const tool = useSlice((s) => {
+    const sid = s.activeSessionId;
+    const last = s.blockDescriptorsBySession[sid]?.findLast((item) => item.role === "user");
+    if (last && s.blocksById[last.id]?.cli) return s.blocksById[last.id]?.cli;
+    return s.sessions.find((session) => session.id === sid)?.cli;
+  });
+  const waiting = useSlice((s) =>
+    Object.values(s.approvalsById).some(
+      (a) => a.status === "pending" && (a.sessionId === s.activeSessionId || !a.sessionId)
+    )
+  );
+  if (waiting) return null;
   return (
-    <article
+    <output
       data-testid="solir-chat-thinking-indicator"
-      className="w-full min-w-0 max-w-full space-y-2 py-1"
+      className="flex w-full min-w-0 items-center gap-2 py-1 text-[13px] text-muted-foreground"
     >
-      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-2.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
-          <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
-          <span>{label}</span>
-        </span>
-      </div>
-      <div className="flex items-center gap-2 py-0.5 text-[13px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1" aria-hidden="true">
-          <span className="size-1.5 animate-pulse rounded-full bg-primary/75" />
-          <span className="size-1.5 animate-pulse rounded-full bg-primary/50 [animation-delay:150ms]" />
-          <span className="size-1.5 animate-pulse rounded-full bg-primary/30 [animation-delay:300ms]" />
-        </span>
-        <span>{t("stream.thinkingIndicator")}</span>
-      </div>
-    </article>
+      {tool && (
+        <>
+          <CliBrandIcon cliId={tool} className="size-3.5" />
+          <span className="text-xs font-medium text-foreground/85">
+            {resolveCliDisplayName(tool)}
+          </span>
+        </>
+      )}
+      <span className="size-1.5 animate-pulse rounded-full bg-primary/65" aria-hidden="true" />
+      <span>
+        {sending && t("stream.sending")}
+        {!sending && t("stream.thinkingIndicator")}
+      </span>
+    </output>
   );
 }
-
 function resolveDisplayNodeKey(node: ConversationDisplayNode): string {
   if (node.kind === "activity_group") return node.id;
   return node.blockId;
@@ -111,9 +111,9 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
   );
 
   return (
-    <div className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
+    <div key={activeSessionId} className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
       <AutoScrollViewport viewportRef={viewportRef} className="min-h-0 flex-1">
-        <div className="mx-auto w-full min-w-0 max-w-[748px] px-6 pt-3 pb-10">
+        <div className="solir-thread-column pt-3 pb-6">
           <VirtualizedMessageList
             items={displayNodes}
             viewportRef={viewportRef}
@@ -125,11 +125,7 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
         </div>
       </AutoScrollViewport>
       <SelectionQuotePopover containerRef={viewportRef} />
-      <ConversationTimelineRail
-        key={activeSessionId}
-        blockIds={blockIds}
-        viewportRef={viewportRef}
-      />
+      <ConversationTimelineRail blockIds={blockIds} viewportRef={viewportRef} />
     </div>
   );
 }
@@ -138,21 +134,39 @@ export function ChatMainCanvas() {
   const blockIds = useSlice((s) => s.blockIdsBySession[s.activeSessionId] ?? EMPTY_BLOCK_IDS);
   const activeProjectId = useSlice((s) => s.activeProjectId);
   const projects = useSlice((s) => s.projects);
-  const { tasksOverviewOpen } = useProjectViewSnapshot();
+  const tasksOverviewOpen = useSlice((s) => s.projectOverview !== null);
   const activeProject = projects.find((p) => p.id === activeProjectId);
   const showTasksOverview = Boolean(activeProject && tasksOverviewOpen);
+  const nativeApproval = useNativeComponentRegistered("solir.security-modal");
+  const nativeSidebar = useNativeComponentRegistered("solir.sidebar");
+  const sidebarShowsProjects = useSlice(
+    (s) =>
+      s.sidebarOpenDesktop &&
+      s.capabilities.viewportClass === "wide" &&
+      s.sidebarEnvFilter !== "remote" &&
+      !s.searchQuery.trim()
+  );
+  const showSessionTabs =
+    nativeSidebar || !sidebarShowsProjects || activeProject?.executionEnv === "remote";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {activeProject && <ProjectSessionTabBar project={activeProject} />}
-      {showTasksOverview && activeProject && <ProjectTasksOverviewPanel project={activeProject} />}
+      {showSessionTabs && activeProject && <ProjectSessionTabBar project={activeProject} />}
+      {showTasksOverview && activeProject && (
+        <ProjectTasksOverviewPanel key={activeProject.id} project={activeProject} />
+      )}
       {!showTasksOverview && (
         <>
           <SessionIntegrationBar />
           <OrchestrationStatusStrip />
           <ChatConversationBody blockIds={blockIds} />
-          <ComposerPortalDock />
-          <NativeComponentSlot id="solir.composer" mode="region" fallback={<ComposerDock />} />
+          <ComposerPortalDock nativeApproval={nativeApproval} />
+          <NativeComponentSlot
+            id="solir.composer"
+            mode="inline"
+            className="h-0 w-full shrink-0"
+            fallback={<ComposerDock />}
+          />
         </>
       )}
     </div>

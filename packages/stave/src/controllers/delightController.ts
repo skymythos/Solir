@@ -1,3 +1,5 @@
+import { detachedTabId } from "../state/workspaceTabs";
+import { updateSessionView } from "../state/sessionView";
 import type { AppshotCaptureItem, UnifiedAnnotationItem } from "@solir/protocol";
 import { parseNonEmptyTrimmed, type ParsedIntentRegistry } from "../intents";
 import type { ChatHandlers } from "./chatController";
@@ -13,9 +15,7 @@ export { applyDictationDictionary, formatAppshotDraftSeed, formatUnifiedAnnotati
 
 export type DelightHandlers = Pick<
   ParsedIntentRegistry,
-  | "window.detachTab"
-  | "window.restoreTab"
-  | "window.markDetachedClosed"
+  | "window.setTabDetached"
   | "annotation.add"
   | "annotation.remove"
   | "annotation.clear"
@@ -45,45 +45,32 @@ async function deliverAllAnnotations(
   const idempotencyKey = parseNonEmptyTrimmed(`unified-ann-${Date.now()}-${nextSeq()}`);
   if (!sessionId || !cli || !prompt || !idempotencyKey) return;
   const count = state.unifiedAnnotations.length;
-  const prevToast = state.toastMessage;
   await chatHandlers["chat.send"]({
     kind: "chat.send",
+    isolated: true,
     sessionId,
     prompt,
     cli,
     idempotencyKey,
   });
-  if (ctx.store.getState().toastMessage !== prevToast) return;
-  ctx.store.setState({ unifiedAnnotations: [] });
+  if (!ctx.store.getState().processedIdempotencyKeys[idempotencyKey]) return;
+  updateSessionView(ctx.store, state.sessionViewKey, (view) => ({
+    unifiedAnnotations: view.unifiedAnnotations.filter(
+      (item) => !state.unifiedAnnotations.includes(item)
+    ),
+  }));
   ctx.showToast(`Delivered ${count} annotation(s)`);
 }
 
-function createWindowHandlers(
-  ctx: ControllerContext
-): Pick<DelightHandlers, "window.detachTab" | "window.restoreTab" | "window.markDetachedClosed"> {
-  return {
-    "window.detachTab": (intent) => {
-      ctx.store.setState((s) => {
-        if (s.detachedTabIds.includes(intent.tabId)) return s;
-        return { detachedTabIds: [...s.detachedTabIds, intent.tabId] };
-      });
-      ctx.showToast(`Detached "${intent.title}"`);
-    },
-    "window.restoreTab": (intent) => {
-      ctx.store.setState((s) => {
-        const detachedTabIds = s.detachedTabIds.filter((id) => id !== intent.tabId);
-        const hasTab = s.workspaceTabs.some((tab) => tab.id === intent.tabId);
-        if (!hasTab) return { detachedTabIds };
-        return { detachedTabIds, activeWorkspaceTabId: intent.tabId };
-      });
-      ctx.showToast("Restored tab to workspace");
-    },
-    "window.markDetachedClosed": (intent) => {
-      ctx.store.setState((s) => ({
-        detachedTabIds: s.detachedTabIds.filter((id) => id !== intent.tabId),
-      }));
-    },
-  };
+function setTabDetached(ctx: ControllerContext, tabId: string, detached: boolean) {
+  ctx.store.setState((s) => {
+    if (s.detachedTabIds.includes(tabId) === detached) return s;
+    if (!detached) return { detachedTabIds: s.detachedTabIds.filter((id) => id !== tabId) };
+    const moved = s.workspaceTabs.find((tab) => detachedTabId(s.activeSessionId, tab.id) === tabId);
+    const documents = new Map(s.documents);
+    if (moved) documents.delete(moved.id);
+    return { documents, detachedTabIds: [...s.detachedTabIds, tabId] };
+  });
 }
 
 function createAppshotAndDictationHandlers(
@@ -107,7 +94,6 @@ function createAppshotAndDictationHandlers(
       const capture: AppshotCaptureItem = {
         id: `appshot-${Date.now()}-${nextSeq()}`,
         windowTitle: intent.windowTitle,
-        appName: intent.appName,
         mode: intent.mode,
         screenshotDataUrl: intent.screenshotDataUrl,
         axTreeText: intent.axTreeText,
@@ -123,7 +109,7 @@ function createAppshotAndDictationHandlers(
       }
       const formatted = formatAppshotDraftSeed(state.latestAppshot, state.appshotMode);
       ctx.store.setState((s) => ({
-        composerDraftSeed: appendComposerDraftSeed(s.composerDraftSeed, formatted, "\n\n"),
+        composerDraft: appendComposerDraftSeed(s.composerDraft, formatted, "\n\n"),
         composerDraftNonce: s.composerDraftNonce + 1,
       }));
       ctx.showToast("Appshot attached to composer");
@@ -143,7 +129,7 @@ function createAppshotAndDictationHandlers(
       if (!corrected) return;
       ctx.store.setState((s) => ({
         dictationLastTranscript: corrected,
-        composerDraftSeed: appendComposerDraftSeed(s.composerDraftSeed, corrected, " "),
+        composerDraft: appendComposerDraftSeed(s.composerDraft, corrected, " "),
         composerDraftNonce: s.composerDraftNonce + 1,
       }));
     },
@@ -160,7 +146,7 @@ export function createDelightHandlers(
     return localSeq;
   };
   return {
-    ...createWindowHandlers(ctx),
+    "window.setTabDetached": ({ tabId, detached }) => setTabDetached(ctx, tabId, detached),
     "annotation.add": (intent) => {
       const item: UnifiedAnnotationItem = {
         id: `uann-${Date.now()}-${nextSeq()}`,

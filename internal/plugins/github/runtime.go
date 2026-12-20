@@ -353,6 +353,9 @@ func (r *Runtime) recordConnectionState(state clefpb.PluginConnectionState, labe
 
 func (r *Runtime) requireToken(ctx context.Context, host string) (string, error) {
 	cleanHost := NormalizeHost(host)
+	if cleanHost != r.defaultHost() {
+		return "", errors.New("GitHub credentials are restricted to the configured host")
+	}
 	r.mu.RLock()
 	getSecret := r.getSecret
 	r.mu.RUnlock()

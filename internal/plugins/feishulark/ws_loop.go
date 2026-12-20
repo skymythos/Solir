@@ -9,7 +9,8 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/wsclient"
+	"github.com/SkyMythos-ai/skybot/internal/ws"
+	"github.com/coder/websocket"
 )
 
 func (r *Runtime) runWSLoop(ctx context.Context) {
@@ -49,13 +50,13 @@ func (r *Runtime) runWSSession(ctx context.Context) bool {
 		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, "", err.Error())
 		return false
 	}
-	conn, err := wsclient.Dial(ctx, ep.URL, nil)
+	conn, _, err := ws.Dial(ctx, ep.URL, nil, r.client.HTTPClient.Transport)
 	if err != nil {
 		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, "", err.Error())
 		return false
 	}
 	defer func() {
-		if cErr := conn.Close(); cErr != nil {
+		if cErr := conn.CloseNow(); cErr != nil {
 			slog.Debug("feishulark ws close error", "pluginId", r.spec.PluginID, "err", cErr)
 		}
 	}()
@@ -74,17 +75,17 @@ func (r *Runtime) runWSSession(ctx context.Context) bool {
 	}()
 
 	for {
-		frame, err := conn.ReadFrame(sessionCtx)
+		kind, payload, err := conn.Read(sessionCtx)
 		if err != nil {
 			if ctx.Err() == nil {
 				r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_DISCONNECTED, appID, err.Error())
 			}
 			return true
 		}
-		if frame.Opcode != wsclient.OpcodeBinary {
+		if kind != websocket.MessageBinary {
 			continue
 		}
-		pbFrame, err := UnmarshalPbbp2Frame(frame.Payload)
+		pbFrame, err := UnmarshalPbbp2Frame(payload)
 		if err != nil {
 			continue
 		}
@@ -106,7 +107,7 @@ func resolvePingInterval(seconds int) time.Duration {
 	return d
 }
 
-func (r *Runtime) runPingLoop(ctx context.Context, conn *wsclient.Conn, interval time.Duration) {
+func (r *Runtime) runPingLoop(ctx context.Context, conn *websocket.Conn, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -118,7 +119,7 @@ func (r *Runtime) runPingLoop(ctx context.Context, conn *wsclient.Conn, interval
 				Method:  FrameMethodControl,
 				Headers: []Pbbp2Header{{Key: HeaderType, Value: MessageTypePing}},
 			})
-			if err := conn.WriteBinary(ctx, pingBytes); err != nil {
+			if err := conn.Write(ctx, websocket.MessageBinary, pingBytes); err != nil {
 				slog.Debug("feishulark ws ping failed", "pluginId", r.spec.PluginID, "err", err)
 				return
 			}
@@ -126,7 +127,7 @@ func (r *Runtime) runPingLoop(ctx context.Context, conn *wsclient.Conn, interval
 	}
 }
 
-func (r *Runtime) handlePbbp2Frame(ctx context.Context, conn *wsclient.Conn, frame Pbbp2Frame) {
+func (r *Runtime) handlePbbp2Frame(ctx context.Context, conn *websocket.Conn, frame Pbbp2Frame) {
 	if frame.Method == FrameMethodControl {
 		if frame.HeaderValue(HeaderType) == MessageTypePing {
 			pongBytes := MarshalPbbp2Frame(Pbbp2Frame{
@@ -136,7 +137,7 @@ func (r *Runtime) handlePbbp2Frame(ctx context.Context, conn *wsclient.Conn, fra
 				Method:  FrameMethodControl,
 				Headers: []Pbbp2Header{{Key: HeaderType, Value: MessageTypePong}},
 			})
-			if err := conn.WriteBinary(ctx, pongBytes); err != nil {
+			if err := conn.Write(ctx, websocket.MessageBinary, pongBytes); err != nil {
 				slog.Debug("feishulark ws pong failed", "pluginId", r.spec.PluginID, "err", err)
 			}
 		}
@@ -155,7 +156,7 @@ func (r *Runtime) handlePbbp2Frame(ctx context.Context, conn *wsclient.Conn, fra
 	}
 }
 
-func (r *Runtime) sendDataAck(ctx context.Context, conn *wsclient.Conn, frame Pbbp2Frame) {
+func (r *Runtime) sendDataAck(ctx context.Context, conn *websocket.Conn, frame Pbbp2Frame) {
 	ackPayload := []byte(`{"code":200}`)
 	headers := append([]Pbbp2Header(nil), frame.Headers...)
 	headers = append(headers, Pbbp2Header{Key: HeaderBizRT, Value: "1"})
@@ -168,7 +169,7 @@ func (r *Runtime) sendDataAck(ctx context.Context, conn *wsclient.Conn, frame Pb
 		Payload:  ackPayload,
 		LogIDNew: frame.LogIDNew,
 	})
-	if err := conn.WriteBinary(ctx, ackBytes); err != nil {
+	if err := conn.Write(ctx, websocket.MessageBinary, ackBytes); err != nil {
 		slog.Debug("feishulark ws ack failed", "pluginId", r.spec.PluginID, "err", err)
 	}
 }

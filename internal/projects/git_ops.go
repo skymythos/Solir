@@ -1,11 +1,9 @@
 package projects
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -447,19 +445,10 @@ func applyGitIndexPatch(ctx context.Context, dir, patch string, stage bool) erro
 	if !stage {
 		args = []string{"apply", "--cached", "-R", "--unidiff-zero", "-"}
 	}
-	out, err := runGitWithStdin(ctx, dir, payload, args...)
-	return wrapGitErr("git apply --cached", out, err)
-}
-
-func runGitWithStdin(ctx context.Context, dir, stdinPayload string, args ...string) (string, error) {
-	full := append([]string{"-C", dir}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Stdin = strings.NewReader(stdinPayload)
-	var combined bytes.Buffer
-	cmd.Stdout = &combined
-	cmd.Stderr = &combined
-	err := cmd.Run()
-	return combined.String(), err
+	cmd := gitCommand(ctx, dir, args...)
+	cmd.Stdin = strings.NewReader(payload)
+	out, err := cmd.CombinedOutput()
+	return wrapGitErr("git apply --cached", string(out), err)
 }
 
 func stageOrUnstageAll(ctx context.Context, dir string, stage bool) error {
@@ -523,7 +512,7 @@ func validateGitRelPaths(repoDir string, rawPaths []string) ([]string, error) {
 			return nil, cleanErr
 		}
 		candidate := filepath.Join(absRoot, cleaned)
-		if !pathWithinRoot(absRoot, candidate) {
+		if !sourcePathAllowed(filepath.ToSlash(cleaned)) || !pathWithinRoot(absRoot, candidate) {
 			return nil, fmt.Errorf("git path escapes repository root: %q", raw)
 		}
 		out = append(out, filepath.ToSlash(cleaned))
@@ -830,14 +819,14 @@ func clampGitLogLimit(limit int) int {
 	return limit
 }
 
-func runGitSyncCommand(ctx context.Context, dir string, args ...string) (GitLogAndSyncResult, error) {
-	out, err := RunGit(ctx, dir, args...)
+func runGitSyncCommand(ctx context.Context, dir, command string, args ...string) (GitLogAndSyncResult, error) {
+	out, err := RunGit(ctx, dir, append([]string{command}, args...)...)
 	if err != nil {
-		return GitLogAndSyncResult{}, wrapGitErr("git "+args[0], out, err)
+		return GitLogAndSyncResult{}, wrapGitErr("git "+command, out, err)
 	}
 	detail := strings.TrimSpace(out)
 	if detail == "" {
-		detail = fmt.Sprintf("git %s completed", args[0])
+		detail = fmt.Sprintf("git %s completed", command)
 	}
 	return GitLogAndSyncResult{Detail: detail}, nil
 }

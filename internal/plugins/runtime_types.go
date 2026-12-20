@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 )
 
 const (
@@ -16,7 +16,7 @@ const (
 
 type PluginToolSpec struct {
 	PluginID string
-	Def      piruntime.ToolDef
+	Def      mcp.ToolDef
 	RiskTier string
 }
 
@@ -35,7 +35,7 @@ type PluginRuntime interface {
 	TestConnection(ctx context.Context, cfg map[string]string, getSecret func(string) (string, bool)) (*clefpb.PluginTestConnectionResponse, error)
 	Status(cfg map[string]string, getSecret func(string) (string, bool)) *clefpb.PluginRuntimeStatus
 	Tools() []PluginToolSpec
-	InvokeTool(ctx context.Context, call PluginToolCall) (piruntime.ToolResult, error)
+	InvokeTool(ctx context.Context, call PluginToolCall) (mcp.ToolResult, error)
 	HandleAction(ctx context.Context, panelID, action, payloadJSON string) (*clefpb.PluginActionResponse, error)
 }
 

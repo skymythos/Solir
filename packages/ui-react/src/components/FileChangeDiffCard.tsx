@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
 import { ChevronDown, ChevronRight, ExternalLink, FileDiff } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";
+import { parseUnifiedPatch, type ParsedDiffLine, type DiffLineKind } from "../primitives/diffPatch";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 
@@ -13,39 +14,23 @@ function resolveVerbLabel(toolKind: string | undefined, t: TranslateFn): string 
   return t("stream.fileEdited");
 }
 
-function resolveDiffLineClass(line: string): string {
-  if (line.startsWith("+++") || line.startsWith("---")) {
-    return "text-muted-foreground bg-secondary/40";
-  }
-  if (line.startsWith("@@")) {
-    return "text-primary/85 bg-primary/[0.06] font-medium";
-  }
-  if (line.startsWith("+")) {
-    return "bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] text-foreground";
-  }
-  if (line.startsWith("-")) {
-    return "bg-destructive/10 text-foreground/85";
-  }
-  return "text-foreground/80";
-}
+const lineClasses: Record<DiffLineKind, string> = {
+  meta: "text-muted-foreground bg-secondary/40",
+  hunk: "text-primary/85 bg-primary/[0.06] font-medium",
+  add: "bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] text-foreground",
+  del: "bg-destructive/10 text-foreground/85",
+  ctx: "text-foreground/80",
+};
 
-function scanDiffLineCounts(content: string): { readonly added: number; readonly deleted: number } {
+function diffStats(block: StreamBlock, lines: readonly ParsedDiffLine[]) {
   let added = 0;
   let deleted = 0;
-  for (const line of content.split("\n")) {
-    if (line.startsWith("+++") || line.startsWith("---")) continue;
-    if (line.startsWith("+")) added += 1;
-    if (line.startsWith("-")) deleted += 1;
+  for (const line of lines) {
+    if (line.kind === "add") added += 1;
+    if (line.kind === "del") deleted += 1;
   }
-  return { added, deleted };
-}
-
-function countDiffStats(block: StreamBlock): { readonly added: number; readonly deleted: number } {
-  const meta = block.meta;
-  if (meta && (meta.added !== undefined || meta.deleted !== undefined)) {
-    return { added: meta.added ?? 0, deleted: meta.deleted ?? 0 };
-  }
-  return scanDiffLineCounts(block.content);
+  if (added || deleted) return { added, deleted };
+  return { added: block.meta?.added ?? 0, deleted: block.meta?.deleted ?? 0 };
 }
 
 function DiffExpandChevron({
@@ -61,15 +46,14 @@ function DiffExpandChevron({
 }
 
 function UnifiedDiffPreview({
-  content,
+  lines,
   onInspectWorkbench,
   t,
 }: {
-  readonly content: string;
+  readonly lines: readonly ParsedDiffLine[];
   readonly onInspectWorkbench: () => void;
   readonly t: TranslateFn;
 }) {
-  const lines = content.split("\n");
   if (lines.length > MAX_INLINE_DIFF_LINES) {
     return (
       <div className="flex items-center justify-between gap-3 border-t border-border/55 bg-secondary/20 px-3 py-2.5 text-xs text-muted-foreground">
@@ -86,14 +70,27 @@ function UnifiedDiffPreview({
     );
   }
   return (
-    <div className="solir-thin-scroll max-h-40 overflow-auto border-t border-border/55 bg-secondary/15 py-1 font-mono text-[11.5px] leading-[1.55]">
-      {lines.map((line, idx) => (
-        <div key={idx} className={cn("min-w-max whitespace-pre px-3", resolveDiffLineClass(line))}>
-          {line || " "}
+    <div className="solir-thin-scroll max-h-40 overflow-auto border-t border-border/55 bg-secondary/15 py-1 font-mono text-[13px] leading-5">
+      {lines.map((line) => (
+        <div key={line.id} className={cn("min-w-max whitespace-pre px-3", lineClasses[line.kind])}>
+          {line.text || " "}
         </div>
       ))}
     </div>
   );
+}
+
+function useDiffPath(block: StreamBlock) {
+  const base = useSlice(
+    (s) =>
+      s.sessions.find((v) => v.id === block.sessionId)?.worktreePath ||
+      s.projects.find((v) => v.id === s.activeProjectId)?.dir
+  );
+  const path = block.meta?.filePath ?? block.title ?? "diff";
+  let filePath = path.replace(/^\.\//, "");
+  if (base && path.startsWith(`${base}/`)) filePath = path.slice(base.length + 1);
+  const name = filePath.split("/").at(-1) || filePath;
+  return { filePath, name };
 }
 
 export function FileChangeDiffCard({
@@ -106,22 +103,36 @@ export function FileChangeDiffCard({
   const { t } = useI18n();
   const dispatch = useDispatch();
   const activeProjectId = useSlice((s) => s.activeProjectId);
-  const filePath = block.meta?.filePath ?? block.title ?? "diff";
-  const verb = resolveVerbLabel(block.meta?.toolKind, t);
-  const stats = countDiffStats(block);
+  const { filePath, name } = useDiffPath(block);
+  let verb = resolveVerbLabel(block.meta?.toolKind, t);
+  if (block.streaming) verb = t("stream.fileProposed");
+  const lines = useMemo(
+    () => parseUnifiedPatch(filePath, block.content),
+    [filePath, block.content]
+  );
+  const stats = diffStats(block, lines);
   const hasContent = block.content.trim().length > 0;
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const expanded = userExpanded ?? (detailMode === "STEPS_COMMANDS" && hasContent);
 
   const handleOpenWorkbench = () => {
-    void dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
-    if (activeProjectId && block.meta?.filePath) {
-      void dispatch({
-        kind: "project.readFile",
-        projectId: activeProjectId,
-        path: block.meta.filePath,
-      });
+    if (!block.meta?.filePath || filePath.startsWith("/")) {
+      void dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+      return;
     }
+    void dispatch({
+      kind: "workspaceTab.upsert",
+      activate: true,
+      tab: {
+        id: `diff:${filePath}`,
+        kind: "diff",
+        title: name,
+        targetId: filePath,
+        order: 0,
+        isPreview: true,
+        projectId: activeProjectId ?? undefined,
+      },
+    });
   };
 
   return (
@@ -142,32 +153,30 @@ export function FileChangeDiffCard({
             className="truncate font-mono text-[12px] font-medium text-foreground"
             title={filePath}
           >
-            {filePath}
+            {name}
           </span>
+          <DiffExpandChevron visible={hasContent} expanded={expanded} />
         </button>
         <div className="flex shrink-0 items-center gap-2">
           <span className="font-mono text-[11px] font-medium tabular-nums">
             <span className="text-[var(--ok)]">+{stats.added}</span>{" "}
             <span className="text-destructive">-{stats.deleted}</span>
           </span>
-          <button
-            type="button"
-            title={t("stream.diffOpenWorkbench")}
-            aria-label={t("stream.diffOpenWorkbench")}
-            onClick={handleOpenWorkbench}
-            className="inline-flex cursor-pointer items-center rounded p-0.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-          >
-            <ExternalLink className="size-3" />
-          </button>
-          <DiffExpandChevron visible={hasContent} expanded={expanded} />
+          {!block.streaming && (
+            <button
+              type="button"
+              title={t("stream.diffOpenWorkbench")}
+              aria-label={t("stream.diffOpenWorkbench")}
+              onClick={handleOpenWorkbench}
+              className="inline-flex cursor-pointer items-center rounded p-0.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <ExternalLink className="size-3" />
+            </button>
+          )}
         </div>
       </div>
       {expanded && hasContent && (
-        <UnifiedDiffPreview
-          content={block.content}
-          onInspectWorkbench={handleOpenWorkbench}
-          t={t}
-        />
+        <UnifiedDiffPreview lines={lines} onInspectWorkbench={handleOpenWorkbench} t={t} />
       )}
     </div>
   );

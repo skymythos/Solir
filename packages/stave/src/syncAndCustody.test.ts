@@ -15,6 +15,7 @@ import {
   PbApprovalStatus,
   PbStreamBlockKind,
   PbStreamBlockRole,
+  ProjectSchema,
   ProjectDiffResponseSchema,
   ReplayCompletePayloadSchema,
   RpcRequestSchema,
@@ -29,7 +30,6 @@ import {
   toArrayBuffer,
   toBinary,
   TurnEventSchema,
-  WorkspaceTabsStateSchema,
   type SyncHello,
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
@@ -51,16 +51,9 @@ function buildBootstrapBytes(options: SyncHarnessOptions = {}): Uint8Array {
     id: s.id,
     title: s.title,
     toolId: "claude",
+    pinned: Boolean(s.pinned),
     pendingApproval: Boolean(s.pendingApproval),
     updatedAt: "2026-12-11T00:00:00Z",
-  }));
-  const workspaceTabs = (options.bootstrapTabs ?? []).map((t) => ({
-    id: t.id,
-    kind: t.kind,
-    title: t.title,
-    sessionId: t.sessionId ?? "",
-    pinned: Boolean(t.pinned),
-    order: t.order,
   }));
   return toBinary(
     BootstrapResponseSchema,
@@ -68,8 +61,6 @@ function buildBootstrapBytes(options: SyncHarnessOptions = {}): Uint8Array {
       daemonEpoch: options.daemonEpoch ?? 1n,
       daemonPublicKeyHex: "aa",
       sessions,
-      workspaceTabs,
-      activeWorkspaceTabId: options.activeTabId ?? "",
       topicSeqs: options.topicSeqs ?? {},
       approvals: [
         {
@@ -114,16 +105,8 @@ interface SyncHarnessOptions {
     readonly id: string;
     readonly title: string;
     readonly pendingApproval?: boolean;
-  }>;
-  readonly bootstrapTabs?: ReadonlyArray<{
-    readonly id: string;
-    readonly kind: string;
-    readonly title: string;
-    readonly sessionId?: string;
     readonly pinned?: boolean;
-    readonly order: number;
   }>;
-  readonly activeTabId?: string;
   readonly topicSeqs?: Readonly<Record<number, bigint>>;
   readonly daemonEpoch?: bigint;
 }
@@ -294,8 +277,6 @@ describe("Per-Topic Causal Sync, Replay Barrier, Lazy Hydration & MaaS Secret Cu
     const harness = makeSyncHarness({
       daemonEpoch: 1n,
       topicSeqs: { [SyncTopic.SESSIONS]: 5n, [SyncTopic.WORKSPACE]: 2n },
-      bootstrapTabs: [{ id: "tab-1", kind: "session", title: "Main", sessionId: "s1", order: 0 }],
-      activeTabId: "tab-1",
     });
     const graph = createObjectGraph({
       native: harness.native,
@@ -386,7 +367,7 @@ describe("Per-Topic Causal Sync, Replay Barrier, Lazy Hydration & MaaS Secret Cu
     graph.dispose();
   });
 
-  it("reduces DIFF_UPDATED and WORKSPACE_TABS_UPDATED sync deltas into store state", async () => {
+  it("syncs project and diff data without changing the selected panel", async () => {
     const harness = makeSyncHarness({ daemonEpoch: 1n });
     const graph = createObjectGraph({
       native: harness.native,
@@ -396,6 +377,7 @@ describe("Per-Topic Causal Sync, Replay Barrier, Lazy Hydration & MaaS Secret Cu
     harness.emitFrame(encodeReplayComplete(SyncTopic.DIFFS, 1n, 0n));
     harness.emitFrame(encodeReplayComplete(SyncTopic.WORKSPACE, 1n, 0n));
 
+    await graph.dispatcher.dispatch({ kind: "ui.setWorkbenchTab", tab: "tasks" });
     const diffPayload = toBinary(
       ProjectDiffResponseSchema,
       create(ProjectDiffResponseSchema, {
@@ -413,39 +395,36 @@ describe("Per-Topic Causal Sync, Replay Barrier, Lazy Hydration & MaaS Secret Cu
       })
     );
 
-    const tabsPayload = toBinary(
-      WorkspaceTabsStateSchema,
-      create(WorkspaceTabsStateSchema, {
-        activeTabId: "tab-diff",
-        tabs: [
-          {
-            id: "tab-chat",
-            kind: "session",
-            title: "Chat",
-            sessionId: "s1",
-            pinned: true,
-            order: 0,
-          },
-          { id: "tab-diff", kind: "diff", title: "Review", projectId: "proj-1", order: 1 },
-        ],
-      })
-    );
+    const project = create(ProjectSchema, { id: "proj-1", name: "Solir", dir: "/repo" });
     harness.emitFrame(
       encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
         topic: SyncTopic.WORKSPACE,
         epoch: 1n,
         seq: 1n,
-        op: SyncDeltaOp.WORKSPACE_TABS_UPDATED,
-        payload: tabsPayload,
+        op: SyncDeltaOp.PROJECT_UPDATED,
+        payload: toBinary(ProjectSchema, project),
       })
     );
-
+    expect(graph.getState().projects).toMatchObject([{ id: "proj-1", name: "Solir" }]);
+    expect(graph.getState().diffs).toEqual([]);
+    expect(graph.getState().activeWorkspaceTabId).toBe("tab-tasks");
+    await graph.dispatcher.dispatch({ kind: "session.create", projectId: "proj-1" });
+    await graph.dispatcher.dispatch({ kind: "ui.setWorkbenchTab", tab: "tasks" });
+    harness.emitFrame(
+      encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+        topic: SyncTopic.DIFFS,
+        epoch: 1n,
+        seq: 2n,
+        op: SyncDeltaOp.DIFF_UPDATED,
+        payload: diffPayload,
+      })
+    );
     expect(graph.getState().diffs).toEqual([
       { path: "src/app.ts", added: 12, deleted: 3, patch: "+line" },
     ]);
-    expect(graph.getState().activeWorkspaceTabId).toBe("tab-diff");
-    expect(graph.getState().workspaceTabs).toHaveLength(2);
-    expect(graph.getState().workspaceTabs[0]?.pinned).toBe(true);
+    expect(graph.getState().activeWorkspaceTabId).toBe("tab-tasks");
+    expect(graph.getState().workspaceTabs).toMatchObject([{ kind: "tasks" }]);
+    expect(graph.getState().topicCursors[SyncTopic.WORKSPACE]?.seq).toBe(1);
     graph.dispose();
   });
 
@@ -453,22 +432,12 @@ describe("Per-Topic Causal Sync, Replay Barrier, Lazy Hydration & MaaS Secret Cu
     const sessions = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"].map((id) => ({
       id,
       title: `Session ${id}`,
+      pinned: id === "s1",
       pendingApproval: id === "s2",
     }));
     const harness = makeSyncHarness({
       daemonEpoch: 1n,
       bootstrapSessions: sessions,
-      bootstrapTabs: [
-        {
-          id: "tab-pin-s1",
-          kind: "session",
-          title: "Pinned",
-          sessionId: "s1",
-          pinned: true,
-          order: 0,
-        },
-      ],
-      activeTabId: "tab-pin-s1",
     });
     const graph = createObjectGraph({
       native: harness.native,
@@ -705,6 +674,86 @@ describe("Per-Topic Causal Sync, Replay Barrier, Lazy Hydration & MaaS Secret Cu
     expect(graph.getState().blocksById["blk-a-run-1"]?.streaming).toBe(false);
     expect(graph.getState().blocksById["blk-a-run-1"]?.content).toBe("Done.");
     expect(graph.getState().topicCursors[SyncTopic.SESSIONS]).toEqual({ epoch: 1, seq: 5 });
+    graph.dispose();
+  });
+});
+
+describe("Window-local panels", () => {
+  const options = {
+    bootstrapSessions: [
+      { id: "A", title: "First" },
+      { id: "B", title: "Second" },
+    ],
+  };
+
+  it("keeps local tabs through snapshots and restores only durable targets in the same window", async () => {
+    const harness = makeSyncHarness(options);
+    const graph = createObjectGraph(harness);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    expect(graph.getState().workspaceTabs).toEqual([]);
+    const sent = harness.rpcPayloads.length;
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
+    await dispatch({ kind: "workspaceTab.close", tabId: "tab-files" });
+    expect(harness.rpcPayloads).toHaveLength(sent);
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "tasks" });
+    await dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "preview", title: "Preview", kind: "files", order: 1, isPreview: true },
+    });
+    harness.emitFrame(
+      encodeProtoFrame(FRAME_KIND.SYNC_SNAPSHOT, SyncSnapshotSchema, {
+        topic: SyncTopic.WORKSPACE,
+        epoch: 1n,
+        seq: 23n,
+        payload: buildBootstrapBytes(options),
+      })
+    );
+    expect(graph.getState().activeWorkspaceTabId).toBe("preview");
+    expect(graph.getState().topicCursors[SyncTopic.WORKSPACE]?.seq).toBe(23);
+    await dispatch({ kind: "session.select", sessionId: "B" });
+    expect(graph.getState().workspaceTabs).toHaveLength(0);
+    expect(graph.getState().closedTabUndoStack).toHaveLength(0);
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+    await dispatch({ kind: "session.select", sessionId: "A" });
+    expect(graph.getState().activeWorkspaceTabId).toBe("preview");
+    expect(graph.getState().closedTabUndoStack).toHaveLength(1);
+    const second = createObjectGraph({ ...harness, windowId: "other" });
+    await second.dispatcher.dispatch({ kind: "session.bootstrap" });
+    expect(second.getState().workspaceTabs).toHaveLength(0);
+    await second.dispatcher.dispatch({ kind: "ui.setWorkbenchTab", tab: "threads" });
+    expect(graph.getState().activeWorkspaceTabId).toBe("preview");
+    second.dispose();
+    graph.dispose();
+
+    const restored = createObjectGraph(harness);
+    await restored.dispatcher.dispatch({ kind: "session.bootstrap" });
+    expect(restored.getState().workspaceTabs.map((t) => t.kind)).toEqual(["tasks"]);
+    expect(restored.getState().workbenchTab).toBe("tasks");
+    expect(restored.getState().closedTabUndoStack).toHaveLength(0);
+    await restored.dispatcher.dispatch({ kind: "session.select", sessionId: "B" });
+    expect(restored.getState().workbenchTab).toBe("diff");
+    restored.dispose();
+  });
+
+  it("preserves split intent on automatic collapse and preserves manual close across widths", async () => {
+    const graph = createObjectGraph(makeSyncHarness());
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
+    await dispatch({ kind: "ui.setViewportClass", viewportClass: "medium" });
+    expect(graph.getState().workbenchOpen).toBe(false);
+    await dispatch({ kind: "ui.setViewportClass", viewportClass: "wide" });
+    expect(graph.getState().workbenchOpen).toBe(true);
+    await dispatch({ kind: "ui.toggleWorkbench" });
+    await dispatch({ kind: "ui.setViewportClass", viewportClass: "compact" });
+    await dispatch({ kind: "ui.setViewportClass", viewportClass: "wide" });
+    expect(graph.getState().workbenchOpen).toBe(false);
+    expect(graph.getState().workspaceTabs).toHaveLength(1);
+    await dispatch({ kind: "ui.toggleWorkbench" });
+    await dispatch({ kind: "workspaceTab.close", tabId: "tab-files" });
+    expect(graph.getState().workbenchOpen).toBe(false);
+    await dispatch({ kind: "workspaceTab.undoClose" });
+    expect(graph.getState().workbenchOpen).toBe(true);
     graph.dispose();
   });
 });

@@ -27,7 +27,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED:         TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_UPLOAD_ATTACHMENT:    TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS:          TrustPairedDevice,
-	clefpb.ClefOp_CLEF_OP_SESSION_MERGE:                TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_SESSION_MERGE:                TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SESSION_A2UI_ACTION:          TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SANDBOX_GET:                  TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_TOOLS_LIST:                   TrustPairedDevice,
@@ -36,7 +36,6 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_PROJECT_READ_FILE:            TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_PROFILES_LIST:                TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_AUTOMATIONS_LIST:             TrustPairedDevice,
-	clefpb.ClefOp_CLEF_OP_BROWSER_STATUS:               TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_BLOB_FETCH:                   TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SETTINGS_SET_LOCALE:          TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST:             TrustPairedDevice,
@@ -53,10 +52,6 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST:       TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ:        TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE:      TrustPairedDevice,
-	clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_UPSERT:         TrustPairedDevice,
-	clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_CLOSE:          TrustPairedDevice,
-	clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_SELECT:         TrustPairedDevice,
-	clefpb.ClefOp_CLEF_OP_WORKSPACE_TAB_REORDER:        TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_PROFILES_UPSERT:              TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_PROFILES_DELETE:              TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_AUTOMATIONS_UPSERT:           TrustPairedDevice,
@@ -82,7 +77,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_PLUGINS_LIST:                 TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_REMOTE_SSH_LIST:              TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_ATTENTION_ACK:                TrustPairedDevice,
-	clefpb.ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL:       TrustPairedDevice,
+	clefpb.ClefOp_CLEF_OP_SESSION_TAKEOVER_LOCAL:       TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SESSION_COMPACT:              TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_SEARCH:               TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SANDBOX_PROFILE_LIST:         TrustPairedDevice,
@@ -138,17 +133,12 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_CONNECTOR_PAIR_EXCHANGE:        TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONNECTOR_UNPAIR:               TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_CONNECTOR_DIRECTORIES_SAVE:     TrustLocalHostOnly,
-	clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_SCAN:       TrustLocalHostOnly,
-	clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_PUSH:       TrustLocalHostOnly,
-	clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP: TrustLocalHostOnly,
-	clefpb.ClefOp_CLEF_OP_CONNECTOR_SET_BROWSER_MODE:     TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_DISPATCH:     TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_CREATE:      TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_ORCHESTRATION_GATE_RESOLVE:     TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_TRUST_LEDGER_SET:               TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY:            TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_GUARDIAN_OVERRIDE:              TrustLocalHostOnly,
-	clefpb.ClefOp_CLEF_OP_BROWSER_ACTION:                 TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_PTY_SPAWN:                      TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_PTY_RESIZE:                     TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_PTY_KILL:                       TrustLocalHostOnly,
@@ -158,6 +148,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_SANDBOX_SET_DISCOVERY:          TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SANDBOX_GRANT_PATH:             TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SANDBOX_REVOKE_PATH:            TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_SANDBOX_CHECK_AUTH:             TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SANDBOX_IMPORT_AUTH:            TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SANDBOX_SET_COMPUTER_USE:       TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_TOOLS_SCAN:                     TrustLocalHostOnly,
@@ -170,12 +161,10 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED:      TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER:           TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING:           TrustLocalHostOnly,
-}
-
-// OpTrustTierFor returns the required trust tier for a ClefOp.
-func OpTrustTierFor(op clefpb.ClefOp) (OpTrustTier, bool) {
-	tier, ok := opTrustTiers[op]
-	return tier, ok
+	clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_SCAN:       TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_PUSH:       TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_CONNECTOR_MATERIALS_EXPORT_ZIP: TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_CONNECTOR_SET_BROWSER_MODE:     TrustLocalHostOnly,
 }
 
 // AuthorizeOp enforces Solir's 2-tier native transport trust matrix unconditionally (zero dev backdoors).

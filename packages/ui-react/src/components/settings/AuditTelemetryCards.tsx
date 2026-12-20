@@ -5,6 +5,7 @@ import type {
   TrustEntryStatusName,
   TrustLedgerItem,
 } from "@solir/protocol";
+import { resolveCliDisplayName } from "../CliBrandIcon";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge, type BadgeProps } from "../ui/badge";
@@ -87,13 +88,24 @@ function GroupedListSection(props: {
   );
 }
 
+function rememberedScope(entry: TrustLedgerItem, title?: string) {
+  const tool = entry.capabilities.find((item) => ["codex", "claude", "agy"].includes(item));
+  if (tool) return [resolveCliDisplayName(tool), title].filter(Boolean).join(" · ");
+  return "Solir";
+}
+
 function TrustLedgerRow({ entry }: { readonly entry: TrustLedgerItem }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const metaLine = [entry.kind, entry.subjectPath, entry.contentSha256.slice(0, 12)]
+  const remembered = entry.kind === "approval";
+  let label = entry.id;
+  if (remembered) label = entry.subjectPath;
+  const session = useSlice((s) => s.sessions.find((item) => entry.capabilities.includes(item.id)));
+  let metaLine = [entry.kind, entry.subjectPath, entry.contentSha256.slice(0, 12)]
     .filter(Boolean)
     .join(" · ");
 
+  if (remembered) metaLine = rememberedScope(entry, session?.title);
   const updateTrust = (trusted: boolean) => {
     void dispatch({
       kind: "governance.setTrustEntry",
@@ -113,7 +125,9 @@ function TrustLedgerRow({ entry }: { readonly entry: TrustLedgerItem }) {
     >
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate font-mono font-medium text-foreground">{entry.id}</span>
+          <span title={label} className="truncate font-medium text-foreground">
+            {label}
+          </span>
           <StatusTag label={entry.status} variant={ACTIONABLE_TRUST_VARIANT[entry.status]} />
         </div>
         <div className="truncate font-mono text-xs text-muted-foreground" title={metaLine}>
@@ -122,16 +136,18 @@ function TrustLedgerRow({ entry }: { readonly entry: TrustLedgerItem }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={entry.status === "trusted"}
-          onClick={() => updateTrust(true)}
-          className="h-7 px-2.5 text-xs"
-        >
-          {t("audit.trustApprove")}
-        </Button>
+        {!remembered && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={entry.status === "trusted"}
+            onClick={() => updateTrust(true)}
+            className="h-7 px-2.5 text-xs"
+          >
+            {t("audit.trustApprove")}
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"

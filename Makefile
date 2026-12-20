@@ -4,19 +4,16 @@ FUZZ_TIME ?= 30s
 TLA2TOOLS_JAR ?= $(firstword $(wildcard $(HOME)/.local/share/mise/installs/http-tla2tools/*/tla2tools.jar $(HOME)/.local/share/tla/tla2tools.jar /opt/homebrew/share/tla2tools/tla2tools.jar /usr/local/share/tla2tools/tla2tools.jar))
 LEAN_BIN ?= $(firstword $(wildcard $(shell command -v lean 2>/dev/null) $(HOME)/.elan/bin/lean $(HOME)/.local/share/mise/shims/lean /opt/homebrew/bin/lean /usr/local/bin/lean))
 
-.PHONY: build build-solir build-rust-sidecars test race vet run-tui run-solird build-macos run-macos run-macos-native package-dmg run-tauri test-swift test-rust check-stave check-go-guard check-go fix check-fast check-gate check-deep check-formal check-fuzz test-all clean
+.PHONY: build build-updater test race vet run-tui run-solird build-macos run-macos package-dmg run-tauri test-swift test-rust check-stave check-go-guard check-go fix check-fast check-gate check-deep check-formal check-fuzz test-e2e clean
 
 build:
 	@mkdir -p bin
 	go build -o $(SOLIRD_BINARY) ./cmd/solird
 	go build -o $(SLR_BINARY) ./cmd/slr
 
-build-solir: build
-
-build-rust-sidecars:
+build-updater:
 	@mkdir -p bin
-	cargo build --release --bin solir-terminal-host --bin solir-pqc-updater
-	cp target/release/solir-terminal-host bin/solir-terminal-host
+	cargo build --release --bin solir-pqc-updater
 	cp target/release/solir-pqc-updater bin/solir-pqc-updater
 
 test:
@@ -29,21 +26,28 @@ vet:
 	go vet ./...
 
 test-swift:
-	./scripts/build-solir-speech.sh
-	pnpm check:swift
+	swiftc -warnings-as-errors -target "$$(uname -m)-apple-macos26.0" -typecheck -parse-as-library apps/desktop/native/macos-glass/*.swift apps/desktop/native/*.swift
+	bash scripts/build-solir-speech.sh
+	@result="$$(bin/solir-speech transcribe --locale en-US)"; test "$$?" -eq 2 && printf '%s' "$$result" | grep -q '"error":"missing_wav_path"'
 
-test-rust:
-	cargo clippy --workspace --all-targets -- -D warnings
-	SOLIR_HOME="$$(mktemp -d)" cargo test --workspace
+test-rust: $(if $(filter check-gate check-deep check-isolated,$(MAKECMDGOALS)),check-stave)
+	@test -f apps/canvas/dist/index.html || pnpm --filter @solir/canvas build:embed
+	cargo clippy --locked --workspace --all-targets -- -D warnings
+	@home="$$(mktemp -d "$${TMPDIR:-/tmp}/solir-rust.XXXXXXXX")" || exit 1; trap 'rm -rf -- "$$home"' EXIT; SOLIR_HOME="$$home" cargo test --locked --workspace
 
 check-go-guard:
 	go run scripts/solir-go-guard.go --self-test
 	go run scripts/solir-go-guard.go
 
-check-go:
+check-go: check-go-static race
+
+.PHONY: check-go-static check-isolated
+check-isolated: check-go-static check-stave test-rust check-formal
+
+check-go-static: check-runner
 	@echo "==> [Go] gofmt + go.mod drift"
 	@unfmt="$$(gofmt -l cmd internal packages)"; if [ -n "$$unfmt" ]; then echo "UNFORMATTED GO FILES:"; echo "$$unfmt"; exit 1; fi
-	@diff="$$(go mod tidy -diff)"; if [ -n "$$diff" ]; then echo "GO.MOD DRIFT DETECTED (run make fix):"; echo "$$diff"; exit 1; fi
+	go mod tidy -diff
 	go mod verify
 	@echo "==> [Go] vet + solir-go-guard + golangci-lint + depaware + govulncheck"
 	go vet ./...
@@ -51,9 +55,7 @@ check-go:
 	go run scripts/solir-go-guard.go
 	golangci-lint run ./...
 	go run scripts/check-go-depaware.go
-	govulncheck ./...
-	@echo "==> [Go] race + synctest + goleak + Fuzz seeds + Seatbelt + AllocsPerRun"
-	go test -race -count=1 ./...
+	govulncheck $(if $(SOLIR_VULN_DB),-db "$(SOLIR_VULN_DB)") ./...
 
 check-stave:
 	pnpm check:stave
@@ -61,21 +63,26 @@ check-stave:
 # Tier 0: Auto-remediation for mechanical formatting, module, and codegen drift
 fix:
 	@echo "==> [Fix] Auto-formatting & regenerating deterministic artifacts"
+	pnpm codegen:proto
 	gofmt -w cmd internal packages
 	go mod tidy
 	go fix ./...
 	go run scripts/check-go-depaware.go --update
 	pnpm fmt
-	pnpm codegen:proto
 	pnpm codegen:i18n
 	@echo "FIX OK: Mechanical formatting, go.mod, depaware, Protobuf, and i18n synced."
 
 # Tier 1: Fast inner-loop (<10s target) — run after every edit
-check-fast:
+.PHONY: check-runner
+check-runner:
+	python3 -B scripts/test-solir-quality.py
+
+check-fast: check-runner
 	@echo "==> [Fast] Starting inner-loop checks (<10s target)"
 	@unfmt="$$(gofmt -l cmd internal packages)"; if [ -n "$$unfmt" ]; then echo "UNFORMATTED GO FILES:"; echo "$$unfmt"; exit 1; fi
 	go vet ./...
 	go run scripts/solir-go-guard.go
+	node scripts/check-i18n.mjs --self-test
 	pnpm fmt:check
 	pnpm lint:stave
 	pnpm typecheck
@@ -84,7 +91,7 @@ check-fast:
 
 # Tier 2: Full PR / Commit Gate (<45s target) — zero warnings, zero escapes
 check-gate: check-go check-stave test-rust test-swift
-	@echo "CHECK-GATE OK: All 24 Go pkgs, TS/Stave, Rust clippy+tests, and Swift build passed."
+	@echo "CHECK-GATE OK: Go, TS/Stave, Tauri/Rust and Swift checks passed."
 
 # Tier 3: Deep Audit (Nightly / Pre-Release) — NilAway, TLA+, Lean 4, Fuzzing, Deadcode, E2E
 check-formal:
@@ -109,37 +116,38 @@ check-fuzz:
 
 check-deep: check-gate check-formal check-fuzz
 	@echo "==> [Deep] Uber NilAway cross-package nilness solver"
-	@if command -v nilaway >/dev/null 2>&1; then nilaway ./...; else go run go.uber.org/nilaway/cmd/nilaway@latest ./...; fi
+	@if command -v nilaway >/dev/null 2>&1; then nilaway ./...; else go run go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261216182551-63d69da2df3d ./...; fi
 	@echo "==> [Deep] Hygiene audits (deadcode & go fix -diff)"
-	@if command -v deadcode >/dev/null 2>&1; then deadcode ./cmd/solird; else echo "deadcode not installed"; fi
-	go fix -diff ./...
+	@unused="$$(deadcode ./cmd/...)" || exit 1; if [ -n "$$unused" ]; then printf '%s\n' "$$unused"; exit 1; fi
+	@changes="$$(go fix -diff ./...)" && [ -z "$$changes" ] || { printf '%s\n' "$$changes"; exit 1; }
 	@echo "==> [Deep] End-to-end & macOS Solir.app packaging"
 	./scripts/build-solir-macos-app.sh
-	@echo "CHECK-DEEP OK: Gate + Formal + Fuzz + NilAway + Hygiene + Solir.app passed."
+	bash scripts/run-e2e.sh
+	@echo "CHECK-DEEP OK: Gate + Formal + Fuzz + NilAway + Hygiene + Solir.app + CLI passed."
 
-test-all: check-gate
+test-e2e: build
+	bash scripts/run-e2e.sh
+	bash .agents/skills/verify-solir/scripts/prove-solird-live.sh
 
-run-cli: build
-	./$(SLR_BINARY) status
+run-tui: build
+	./$(SLR_BINARY) tui
 
 run-solird: build
 	./$(SOLIRD_BINARY)
 
 build-macos:
-	@chmod +x scripts/build-solir-macos-app.sh
 	./scripts/build-solir-macos-app.sh
 
 run-macos: build-macos
 	open dist/Solir.app
 
-run-macos-native: run-macos
-
 package-dmg:
-	@chmod +x scripts/build-solir-macos-app.sh scripts/package-solir-dmg.sh
 	./scripts/package-solir-dmg.sh
 
 run-tauri: build
-	SOLIRD_BIN=$(CURDIR)/bin/solird cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml
+	pnpm --filter @solir/canvas build:embed
+	bash scripts/build-solir-speech.sh
+	SOLIRD_BIN="$(CURDIR)/bin/solird" SOLIR_SPEECH_BIN="$(CURDIR)/bin/solir-speech" cargo run --locked -p solir-desktop-shell
 
 clean:
 	rm -rf bin dist coverage.out apps/ios/.build target

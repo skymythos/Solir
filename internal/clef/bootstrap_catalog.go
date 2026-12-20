@@ -55,6 +55,9 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 }
 
 func resolveBootstrapCLICatalog(id string, entry tools.ToolEntry) tools.RuntimeModelCatalog {
+	if model := magpieModel(id); model != "" {
+		return tools.RuntimeModelCatalog{Models: []string{model}, DefaultModel: model}
+	}
 	if id == "agy" && entry.Installed && entry.BinaryPath != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

@@ -1,15 +1,13 @@
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, GitBranch, ShieldCheck } from "lucide-react";
-import type { SessionThreadSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
+import { useSessionOverview } from "../useSessionOverview";
 import { RichDiffView } from "./RichDiffView";
 import { WorkbenchFileViewer } from "./WorkbenchFileViewer";
-
-const EMPTY_THREADS: readonly SessionThreadSummary[] = Object.freeze([]);
 
 const STATUS_VARIANTS: Record<string, BadgeProps["variant"]> = {
   approved: "ok",
@@ -35,63 +33,9 @@ function formatApprovalStamp(signature: string | undefined, status: string): str
   return status;
 }
 
-function WorktreeMergeHeader() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const activeProjectId = useSlice((s) => s.activeProjectId);
-  const activeSessionId = useSlice((s) => s.activeSessionId);
-  const sessions = useSlice((s) => s.sessions);
-  const activeSession = sessions.find((s) => s.id === activeSessionId);
-  if (!activeProjectId || !activeSession || activeSession.worktreeMode !== "worktree") {
-    return null;
-  }
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-2.5 py-1.5 text-xs">
-      {activeSession.branch && (
-        <span className="inline-flex max-w-44 items-center gap-1 truncate rounded-md bg-background/80 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">
-          <GitBranch className="size-3 shrink-0 text-primary" />
-          <span className="truncate">{activeSession.branch}</span>
-        </span>
-      )}
-      <div className="flex items-center gap-1">
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-6 px-2 text-[11px]"
-          onClick={() =>
-            void dispatch({
-              kind: "session.merge",
-              sessionId: activeSession.id,
-              cleanupWorktree: false,
-            })
-          }
-        >
-          {t("workbench.mergeToMain")}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="h-6 px-2 text-[11px]"
-          onClick={() =>
-            void dispatch({
-              kind: "session.merge",
-              sessionId: activeSession.id,
-              cleanupWorktree: true,
-            })
-          }
-        >
-          {t("workbench.mergeAndArchive")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 export function WorkbenchDiffTab({ focusPath }: { focusPath?: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      <WorktreeMergeHeader />
       <div className="min-h-0 flex-1">
         <RichDiffView focusPath={focusPath} />
       </div>
@@ -153,9 +97,41 @@ export function WorkbenchApprovalsTab() {
   );
 }
 
+export function WorkbenchMcpTab() {
+  const { t } = useI18n();
+  const { mcpUsage } = useSessionOverview();
+  return (
+    <ScrollArea className="h-full pr-1">
+      <h3 className="mb-2 text-xs font-medium">{t("sessionOverview.mcpUsage")}</h3>
+      {mcpUsage.length === 0 && (
+        <p className="text-xs text-muted-foreground">{t("sessionOverview.noMcp")}</p>
+      )}
+      {mcpUsage.map((item) => (
+        <section
+          key={item.server}
+          className="mb-2 space-y-2 rounded-xl border border-border p-3 text-xs"
+        >
+          <div className="flex items-center gap-2">
+            <strong className="min-w-0 flex-1 truncate">{item.server}</strong>
+            {item.mounted && <Badge variant="outline">{t("sessionOverview.mounted")}</Badge>}
+            <span data-error={item.hasError} className="data-[error=true]:text-destructive">
+              {item.callCount} {t("sessionOverview.calls")}
+            </span>
+          </div>
+          {item.tools.map((tool) => (
+            <code key={tool} className="block break-all">
+              {tool}
+            </code>
+          ))}
+        </section>
+      ))}
+    </ScrollArea>
+  );
+}
+
 export function WorkbenchThreadsTab() {
   const { t } = useI18n();
-  const threads = useSlice((s) => s.threadsBySession[s.activeSessionId] ?? EMPTY_THREADS);
+  const { threads } = useSessionOverview();
 
   if (threads.length === 0) {
     return (

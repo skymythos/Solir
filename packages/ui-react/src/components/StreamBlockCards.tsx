@@ -1,6 +1,7 @@
-import { useState } from "react";
-import type { StreamBlock, TurnForkWorktreeMode } from "@solir/protocol";
-import { Check, Copy, GitFork, MessageSquarePlus, Quote, ShieldAlert } from "lucide-react";
+import { MessageActions } from "./MessageActions";
+import { CliBrandIcon, resolveCliDisplayName } from "./CliBrandIcon";
+import type { StreamBlock } from "@solir/protocol";
+import { ShieldAlert } from "lucide-react";
 import type { MessageKey } from "../i18n";
 import { useSlice } from "../primitives/StaveContext";
 import { MarkdownContent } from "./MarkdownContent";
@@ -8,13 +9,6 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
 export type TranslateFn = (key: MessageKey) => string;
-
-const ACTION_BTN = "inline-flex cursor-pointer items-center gap-1 hover:text-foreground";
-const FORK_MODES: readonly { readonly mode: TurnForkWorktreeMode; readonly key: MessageKey }[] = [
-  { mode: "current", key: "stream.forkCurrent" },
-  { mode: "same_worktree", key: "stream.forkSameWorktree" },
-  { mode: "new_worktree", key: "stream.forkNewWorktree" },
-];
 
 function resolveApprovalBadge(status: string, t: TranslateFn) {
   if (status === "approved") return { variant: "ok" as const, label: t("approval.approved") };
@@ -66,78 +60,45 @@ function AssistantBody(p: { content: string; isStreaming: boolean; t: TranslateF
   );
 }
 
-function ForkActionMenu(p: { t: TranslateFn; onFork: (mode: TurnForkWorktreeMode) => void }) {
-  const [open, setOpen] = useState(false);
+function MessageSource(p: { readonly block: StreamBlock }) {
+  const cli = p.block.cli || "";
+  const runtime = resolveCliDisplayName(cli);
+  const modelLabel = p.block.meta?.model;
+  const created = Date.parse(p.block.createdAt);
+  const isStreaming = Boolean(p.block.streaming);
   return (
-    <span className="relative inline-flex items-center">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className={ACTION_BTN}
-      >
-        <GitFork className="size-3" />
-        <span>{p.t("stream.forkHere")}</span>
-      </button>
-      {open && (
-        <div
-          role="menu"
-          tabIndex={-1}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setOpen(false);
-          }}
-          className="absolute bottom-full left-0 z-30 mb-1 w-52 space-y-0.5 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
-        >
-          {FORK_MODES.map((entry) => (
-            <button
-              key={entry.mode}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                p.onFork(entry.mode);
-              }}
-              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-secondary/80"
-            >
-              <GitFork className="size-3 shrink-0 text-muted-foreground" />
-              <span>{p.t(entry.key)}</span>
-            </button>
-          ))}
-        </div>
+    <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground/75">
+        {isStreaming && (
+          <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
+        )}
+        {cli && (
+          <>
+            <CliBrandIcon cliId={cli} className="size-3.5" />
+            <span className="shrink-0">{runtime}</span>
+          </>
+        )}
+        {modelLabel && modelLabel !== cli && (
+          <span className="truncate font-normal text-muted-foreground" title={modelLabel}>
+            {modelLabel}
+          </span>
+        )}
+        {!modelLabel && !cli && <span>Solir</span>}
+      </span>
+      {Number.isFinite(created) && (
+        <time className="shrink-0 tabular-nums" dateTime={p.block.createdAt}>
+          {new Date(created).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        </time>
       )}
-    </span>
+    </div>
   );
 }
-
-function CopyActionButton(p: { content: string; t: TranslateFn }) {
-  const [copied, setCopied] = useState(false);
-  let label = p.t("stream.copy");
-  if (copied) label = p.t("stream.copied");
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        void navigator.clipboard?.writeText(p.content);
-        setCopied(true);
-      }}
-      onMouseLeave={() => setCopied(false)}
-      className={ACTION_BTN}
-    >
-      {copied && <Check className="size-3 text-[var(--ok)]" />}
-      {!copied && <Copy className="size-3" />}
-      <span>{label}</span>
-    </button>
-  );
-}
-
 export function AssistantMessageBlock(p: {
   block: StreamBlock;
   t: TranslateFn;
   onQuote: () => void;
   onOpenSideChat: () => void;
-  onFork: (mode: TurnForkWorktreeMode) => void;
 }) {
-  const modelLabel = p.block.meta?.model ?? p.block.cli ?? "Solir";
   const isStreaming = Boolean(p.block.streaming);
   const isCommentary = p.block.meta?.phase === "commentary";
   if (isCommentary) {
@@ -152,29 +113,16 @@ export function AssistantMessageBlock(p: {
   }
   const showActions = !isStreaming && Boolean(p.block.content);
   return (
-    <article className="group w-full min-w-0 max-w-full space-y-2 py-1">
-      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-2.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
-          {isStreaming && (
-            <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
-          )}
-          <span>{modelLabel}</span>
-        </span>
-      </div>
+    <article className="group w-full min-w-0 max-w-full space-y-2">
+      <MessageSource block={p.block} />
       <AssistantBody content={p.block.content} isStreaming={isStreaming} t={p.t} />
       {showActions && (
-        <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11.5px] text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100">
-          <CopyActionButton content={p.block.content} t={p.t} />
-          <button type="button" onClick={p.onQuote} className={ACTION_BTN}>
-            <Quote className="size-3" />
-            <span>{p.t("stream.quote")}</span>
-          </button>
-          <button type="button" onClick={p.onOpenSideChat} className={ACTION_BTN}>
-            <MessageSquarePlus className="size-3" />
-            <span>{p.t("stream.sideChatFollowup")}</span>
-          </button>
-          <ForkActionMenu t={p.t} onFork={p.onFork} />
-        </div>
+        <MessageActions
+          block={p.block}
+          t={p.t}
+          onQuote={p.onQuote}
+          onOpenSideChat={p.onOpenSideChat}
+        />
       )}
     </article>
   );

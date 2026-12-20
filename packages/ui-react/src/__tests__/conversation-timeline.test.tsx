@@ -361,3 +361,84 @@ describe("ConversationTimelineRail integration", () => {
     graph.dispose();
   });
 });
+
+it("keeps following when the approval card changes the viewport between scroll events", () => {
+  const sessionId = "sess-solir-welcome";
+  const graph = makeTimelineGraph(sessionId, makeSampleBlocks(sessionId), new Map());
+  render(
+    <StaveProvider graph={graph}>
+      <ChatMainCanvas />
+    </StaveProvider>
+  );
+  const viewport = screen.getByTestId("solir-conversation-scroll");
+  Object.defineProperties(viewport, {
+    scrollHeight: { value: 1600, configurable: true },
+    clientHeight: { value: 600, configurable: true },
+  });
+  viewport.scrollTop = 1000;
+  fireEvent.scroll(viewport);
+  Object.defineProperty(viewport, "clientHeight", { value: 700 });
+  viewport.scrollTop = 880;
+  fireEvent.scroll(viewport);
+  expect(screen.queryByTestId("solir-jump-to-bottom")).toBeNull();
+  graph.dispose();
+});
+
+it("respects a short upward wheel gesture through stream updates and follows again on demand", async () => {
+  const sessionId = "sess-solir-welcome";
+  const graph = makeTimelineGraph(sessionId, makeSampleBlocks(sessionId), new Map());
+  render(
+    <StaveProvider graph={graph}>
+      <ChatMainCanvas />
+    </StaveProvider>
+  );
+  const viewport = screen.getByTestId("solir-conversation-scroll");
+  Object.defineProperties(viewport, {
+    scrollHeight: { value: 1600, configurable: true },
+    clientHeight: { value: 600, configurable: true },
+  });
+  viewport.scrollTop = 1000;
+  fireEvent.scroll(viewport);
+  fireEvent.wheel(viewport, { deltaY: -12 });
+  viewport.scrollTop = 988;
+  fireEvent.scroll(viewport);
+  await act(async () => {
+    viewport.firstElementChild?.append("streamed text");
+  });
+  expect(viewport.scrollTop).toBe(988);
+  fireEvent.click(screen.getByTestId("solir-jump-to-bottom"));
+  expect(viewport.scrollTop).toBe(1000);
+  expect(screen.queryByTestId("solir-jump-to-bottom")).toBeNull();
+  graph.dispose();
+});
+
+it("hides the jump-to-bottom button when the user manually scrolls back to the end", () => {
+  const sessionId = "sess-solir-welcome";
+  const graph = makeTimelineGraph(sessionId, makeSampleBlocks(sessionId));
+  render(
+    <StaveProvider graph={graph}>
+      <ChatMainCanvas />
+    </StaveProvider>
+  );
+  const viewport = screen.getByTestId("solir-conversation-scroll");
+  Object.defineProperties(viewport, {
+    scrollHeight: { value: 1600, configurable: true },
+    clientHeight: { value: 600, configurable: true },
+  });
+  const bottom = viewport.scrollHeight - viewport.clientHeight;
+  viewport.scrollTop = bottom;
+  fireEvent.scroll(viewport);
+  viewport.scrollTop = 400;
+  fireEvent.scroll(viewport);
+  expect(screen.getByTestId("solir-jump-to-bottom")).toBeTruthy();
+
+  viewport.scrollTop = bottom - 12;
+  fireEvent.scroll(viewport);
+  expect(screen.getByTestId("solir-jump-to-bottom")).toBeTruthy();
+
+  viewport.scrollTop = bottom;
+  fireEvent.scroll(viewport);
+  expect(screen.queryByTestId("solir-jump-to-bottom")).toBeNull();
+
+  graph.dispose();
+});

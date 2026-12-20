@@ -26,11 +26,8 @@ export function collectActiveSetSessionIds(
   const active = new Set<string>();
   if (state.activeSessionId) active.add(state.activeSessionId);
   if (extraActiveSessionId) active.add(extraActiveSessionId);
-  for (const tab of state.workspaceTabs) {
-    if (!tab.sessionId) continue;
-    if (tab.pinned || tab.id === state.activeWorkspaceTabId) {
-      active.add(tab.sessionId);
-    }
+  for (const session of state.sessions) {
+    if (session.pinned && !session.archived) active.add(session.id);
   }
   for (const sessionId of Object.keys(state.blockIdsBySession)) {
     if (hasStreamingBlock(state, sessionId)) {

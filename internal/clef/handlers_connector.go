@@ -172,7 +172,10 @@ func (g *Gateway) opRemoteProjectCreate(ctx context.Context, _ *peerConn, req *c
 	if err := json.Unmarshal(raw, &rp); err != nil {
 		return nil, err
 	}
-	pbProj := g.upsertRemoteProject(clusterID, wsID, rp)
+	pbProj := g.remoteProjectFromWire(clusterID, wsID, rp)
+	if err := g.storeRemoteCatalog(wsID, []*clefpb.Project{pbProj}, nil); err != nil {
+		return nil, err
+	}
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_WORKSPACE, clefpb.SyncDeltaOp_SYNC_DELTA_OP_PROJECT_UPDATED, "", pbProj)
 	return pbProj, nil
@@ -220,7 +223,7 @@ func (g *Gateway) opRemoteThreadCreate(ctx context.Context, _ *peerConn, req *cl
 		return nil, err
 	}
 	sess := &clefpb.Session{
-		Id:                fallbackStr(out.Thread.ConversationID, "rthread-"+strings.TrimSpace(in.GetProjectId())),
+		Id:                out.Thread.ConversationID,
 		Title:             fallbackStr(out.Thread.Title, strings.TrimSpace(in.GetTitle())),
 		ProjectId:         strings.TrimSpace(in.GetProjectId()),
 		ParentSessionId:   strings.TrimSpace(in.GetParentSessionId()),
@@ -230,9 +233,9 @@ func (g *Gateway) opRemoteThreadCreate(ctx context.Context, _ *peerConn, req *cl
 		RemoteWorkspaceId: wsID,
 		UpdatedAt:         time.Now().UTC().Format(time.RFC3339),
 	}
-	g.stateMu.Lock()
-	g.sessionsMeta[sess.GetId()] = sess
-	g.stateMu.Unlock()
+	if err := g.storeRemoteCatalog(wsID, nil, []*clefpb.Session{sess}); err != nil {
+		return nil, err
+	}
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sess.GetId(), sess)
 	return sess, nil

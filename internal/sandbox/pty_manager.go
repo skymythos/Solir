@@ -63,18 +63,15 @@ type PtySpawnInput struct {
 }
 
 type PTYManagerConfig struct {
-	Driver                  Driver
-	Policy                  *PolicyStore
-	UserHome                string
-	ProxyURL                func() string
-	ScrubBytes              func([]byte) []byte
-	SecretValues            func() []string
-	WriteStdinPolicy        WriteStdinPolicyFunc
-	WriteStdinContextPolicy WriteStdinContextPolicyFunc
-	OnOutput                func(sessionID string, profile PtyProfile, chunk []byte)
-	OnExit                  func(sessionID string, profile PtyProfile)
-	TerminalHostSocket      string
-	TerminalHostBin         string
+	Driver           Driver
+	Policy           *PolicyStore
+	UserHome         string
+	ProxyURL         func() string
+	ScrubBytes       func([]byte) []byte
+	SecretValues     func() []string
+	WriteStdinPolicy WriteStdinPolicyFunc
+	OnOutput         func(sessionID string, profile PtyProfile, chunk []byte)
+	OnExit           func(sessionID string, profile PtyProfile)
 }
 
 type ptyRegistry struct {
@@ -88,11 +85,10 @@ func newPTYRegistry() *ptyRegistry {
 	}
 }
 
-func (r *ptyRegistry) get(id string) (*ptySession, bool) {
+func (r *ptyRegistry) get(id string) *ptySession {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	s, ok := r.sessions[id]
-	return s, ok
+	return r.sessions[id]
 }
 
 func (r *ptyRegistry) insertUnique(id string, s *ptySession) error {
@@ -105,14 +101,12 @@ func (r *ptyRegistry) insertUnique(id string, s *ptySession) error {
 	return nil
 }
 
-func (r *ptyRegistry) remove(id string) (*ptySession, bool) {
+func (r *ptyRegistry) remove(id string) *ptySession {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s, ok := r.sessions[id]
-	if ok {
-		delete(r.sessions, id)
-	}
-	return s, ok
+	s := r.sessions[id]
+	delete(r.sessions, id)
+	return s
 }
 
 func (r *ptyRegistry) list(projectID string) []PtySessionInfo {
@@ -141,7 +135,7 @@ func (r *ptyRegistry) drainAll() []*ptySession {
 
 type AgentPTYView struct {
 	sandboxed   *ptyRegistry
-	writePolicy WriteStdinContextPolicyFunc
+	writePolicy WriteStdinPolicyFunc
 }
 
 func (v *AgentPTYView) List(projectID string) []PtySessionInfo {
@@ -153,19 +147,15 @@ func (v *AgentPTYView) List(projectID string) []PtySessionInfo {
 	return out
 }
 
-func (v *AgentPTYView) Write(sessionID string, data []byte) error {
-	return v.WriteContext(context.Background(), sessionID, data)
-}
-
-func (v *AgentPTYView) WriteContext(ctx context.Context, sessionID string, data []byte) error {
+func (v *AgentPTYView) Write(ctx context.Context, sessionID string, data []byte) error {
 	if v == nil || v.sandboxed == nil {
 		return ErrPTYNotFound
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	sess, ok := v.sandboxed.get(strings.TrimSpace(sessionID))
-	if !ok {
+	sess := v.sandboxed.get(strings.TrimSpace(sessionID))
+	if sess == nil {
 		return fmt.Errorf("%w: %s", ErrPTYNotFound, sessionID)
 	}
 	if v.writePolicy == nil {
@@ -265,23 +255,22 @@ func (s *ptySession) terminate() {
 }
 
 type PTYManager struct {
-	ctx          context.Context
-	cancel       context.CancelFunc
-	driver       Driver
-	policy       *PolicyStore
-	userHome     string
-	proxyURL     func() string
-	scrub        func([]byte) []byte
-	secrets      func() []string
-	writePolicy  WriteStdinContextPolicyFunc
-	onOutput     func(sessionID string, profile PtyProfile, chunk []byte)
-	onExit       func(sessionID string, profile PtyProfile)
-	terminalHost *TerminalHostClient
-	sandboxed    *ptyRegistry
-	hostShell    *ptyRegistry
-	closed       atomic.Bool
-	seq          atomic.Int64
-	wg           sync.WaitGroup
+	ctx         context.Context
+	cancel      context.CancelFunc
+	driver      Driver
+	policy      *PolicyStore
+	userHome    string
+	proxyURL    func() string
+	scrub       func([]byte) []byte
+	secrets     func() []string
+	writePolicy WriteStdinPolicyFunc
+	onOutput    func(sessionID string, profile PtyProfile, chunk []byte)
+	onExit      func(sessionID string, profile PtyProfile)
+	sandboxed   *ptyRegistry
+	hostShell   *ptyRegistry
+	closed      atomic.Bool
+	seq         atomic.Int64
+	wg          sync.WaitGroup
 }
 
 func NewPTYManager(cfg PTYManagerConfig) *PTYManager {
@@ -289,73 +278,25 @@ func NewPTYManager(cfg PTYManagerConfig) *PTYManager {
 	if drv == nil {
 		drv = NewDefaultDriver()
 	}
-	writePolicy := cfg.WriteStdinContextPolicy
+	writePolicy := cfg.WriteStdinPolicy
 	if writePolicy == nil {
-		basePolicy := cfg.WriteStdinPolicy
-		if basePolicy == nil {
-			basePolicy = DefaultAgentWriteStdinPolicy
-		}
-		writePolicy = func(_ context.Context, info PtySessionInfo, data []byte) error {
-			return basePolicy(info, data)
-		}
+		writePolicy = DefaultAgentWriteStdinPolicy
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &PTYManager{
-		ctx:          ctx,
-		cancel:       cancel,
-		driver:       drv,
-		policy:       cfg.Policy,
-		userHome:     cfg.UserHome,
-		proxyURL:     cfg.ProxyURL,
-		scrub:        cfg.ScrubBytes,
-		secrets:      cfg.SecretValues,
-		writePolicy:  writePolicy,
-		onOutput:     cfg.OnOutput,
-		onExit:       cfg.OnExit,
-		terminalHost: initPTYTerminalHost(ctx, cfg),
-		sandboxed:    newPTYRegistry(),
-		hostShell:    newPTYRegistry(),
-	}
-}
-
-func initPTYTerminalHost(ctx context.Context, cfg PTYManagerConfig) *TerminalHostClient {
-	sock := strings.TrimSpace(cfg.TerminalHostSocket)
-	if sock == "" {
-		return nil
-	}
-	var client *TerminalHostClient
-	if strings.TrimSpace(cfg.TerminalHostBin) != "" {
-		client = NewTerminalHostClientWithBinary(sock, cfg.TerminalHostBin)
-	} else {
-		client = NewTerminalHostClient(sock)
-	}
-	if err := client.EnsureRunning(ctx); err != nil && !errors.Is(err, ErrTerminalHostUnavailable) {
-		slog.Debug("terminal host sidecar unavailable", "socket", sock, "err", err)
-	}
-	return client
-}
-
-func (m *PTYManager) ScrollbackForSession(ctx context.Context, sessionID string) ([]byte, error) {
-	if m == nil || m.terminalHost == nil {
-		return nil, nil
-	}
-	sid := strings.TrimSpace(sessionID)
-	if sid == "" {
-		return nil, errors.New("session_id is required")
-	}
-	data, err := m.terminalHost.ReadScrollback(ctx, sid)
-	if errors.Is(err, ErrTerminalHostUnavailable) {
-		return nil, nil
-	}
-	return data, err
-}
-
-func (m *PTYManager) mirrorPTYOutput(sessionID string, chunk []byte) {
-	if m.terminalHost == nil || len(chunk) == 0 || !m.terminalHost.IsActive() {
-		return
-	}
-	if err := m.terminalHost.PutChunk(m.ctx, sessionID, chunk); err != nil {
-		slog.Debug("mirror pty output to terminal host failed", "sessionId", sessionID, "err", err)
+		ctx:         ctx,
+		cancel:      cancel,
+		driver:      drv,
+		policy:      cfg.Policy,
+		userHome:    cfg.UserHome,
+		proxyURL:    cfg.ProxyURL,
+		scrub:       cfg.ScrubBytes,
+		secrets:     cfg.SecretValues,
+		writePolicy: writePolicy,
+		onOutput:    cfg.OnOutput,
+		onExit:      cfg.OnExit,
+		sandboxed:   newPTYRegistry(),
+		hostShell:   newPTYRegistry(),
 	}
 }
 
@@ -366,16 +307,8 @@ func (m *PTYManager) AgentView() *AgentPTYView {
 	}
 }
 
-func (m *PTYManager) ListForAgent(projectID string) []PtySessionInfo {
-	out := m.sandboxed.list(strings.TrimSpace(projectID))
-	sortPTYInfos(out)
-	return out
-}
-
 func (m *PTYManager) ListForPairedPeer(projectID string) []PtySessionInfo {
-	out := m.sandboxed.list(strings.TrimSpace(projectID))
-	sortPTYInfos(out)
-	return out
+	return m.AgentView().List(projectID)
 }
 
 func (m *PTYManager) ListAllLocal(projectID string) []PtySessionInfo {
@@ -408,7 +341,7 @@ func (m *PTYManager) Spawn(ctx context.Context, in PtySpawnInput) (PtySessionInf
 	if err != nil {
 		return PtySessionInfo{}, err
 	}
-	if m.sessionExists(spec.sessionID) {
+	if m.lookupLocal(spec.sessionID) != nil {
 		return PtySessionInfo{}, fmt.Errorf("%w: %s", ErrPTYAlreadyExists, spec.sessionID)
 	}
 	prepared, autoAllow, err := m.prepareCommand(m.ctx, spec)
@@ -455,8 +388,8 @@ func (m *PTYManager) Write(sessionID string, data []byte) error {
 	if m.closed.Load() {
 		return ErrPTYManagerClosed
 	}
-	sess, ok := m.lookupLocal(strings.TrimSpace(sessionID))
-	if !ok {
+	sess := m.lookupLocal(strings.TrimSpace(sessionID))
+	if sess == nil {
 		return fmt.Errorf("%w: %s", ErrPTYNotFound, sessionID)
 	}
 	return sess.write(data)
@@ -466,8 +399,8 @@ func (m *PTYManager) Resize(sessionID string, cols, rows uint16) (PtySessionInfo
 	if m.closed.Load() {
 		return PtySessionInfo{}, ErrPTYManagerClosed
 	}
-	sess, ok := m.lookupLocal(strings.TrimSpace(sessionID))
-	if !ok {
+	sess := m.lookupLocal(strings.TrimSpace(sessionID))
+	if sess == nil {
 		return PtySessionInfo{}, fmt.Errorf("%w: %s", ErrPTYNotFound, sessionID)
 	}
 	return sess.resize(ClampPTYDimension(uint32(cols), defaultPTYCols), ClampPTYDimension(uint32(rows), defaultPTYRows))
@@ -478,16 +411,11 @@ func (m *PTYManager) Kill(sessionID string) (bool, error) {
 	if id == "" {
 		return false, errors.New("session_id is required")
 	}
-	sess, ok := m.removeLocal(id)
-	if !ok {
+	sess := m.removeLocal(id)
+	if sess == nil {
 		return false, fmt.Errorf("%w: %s", ErrPTYNotFound, id)
 	}
 	sess.terminate()
-	if m.terminalHost != nil && m.terminalHost.IsActive() {
-		if err := m.terminalHost.DeleteSession(m.ctx, id); err != nil {
-			slog.Debug("delete terminal host scrollback failed", "sessionId", id, "err", err)
-		}
-	}
 	return true, nil
 }
 
@@ -640,7 +568,7 @@ func (m *PTYManager) prepareCommand(ctx context.Context, spec parsedPTYSpawn) (*
 	}
 	prepared, err := m.driver.Prepare(ctx, ExecSpec{
 		SessionID: "pty-" + spec.sessionID,
-		ProfileID: snap.ActiveProfileID,
+		ProfileID: "pty-" + spec.sessionID,
 		WorkDir:   spec.cwd,
 		Binary:    spec.shell,
 		Args:      spec.args,
@@ -652,7 +580,6 @@ func (m *PTYManager) prepareCommand(ctx context.Context, spec parsedPTYSpawn) (*
 		},
 		Layout:   layout,
 		UserHome: m.userHome,
-		Grants:   snap.PathGrants,
 		ProxyURL: proxyURL,
 	})
 	if err != nil {
@@ -676,14 +603,6 @@ func buildHostShellEnv() []string {
 	return append(env, "SOLIR_PTY_PROFILE="+string(PtyProfileHostShell))
 }
 
-func (m *PTYManager) sessionExists(id string) bool {
-	if _, ok := m.sandboxed.get(id); ok {
-		return true
-	}
-	_, ok := m.hostShell.get(id)
-	return ok
-}
-
 func (m *PTYManager) registerSession(sess *ptySession) error {
 	if sess.profile == PtyProfileHostShell {
 		return m.hostShell.insertUnique(sess.id, sess)
@@ -691,16 +610,16 @@ func (m *PTYManager) registerSession(sess *ptySession) error {
 	return m.sandboxed.insertUnique(sess.id, sess)
 }
 
-func (m *PTYManager) lookupLocal(id string) (*ptySession, bool) {
-	if s, ok := m.sandboxed.get(id); ok {
-		return s, true
+func (m *PTYManager) lookupLocal(id string) *ptySession {
+	if s := m.sandboxed.get(id); s != nil {
+		return s
 	}
 	return m.hostShell.get(id)
 }
 
-func (m *PTYManager) removeLocal(id string) (*ptySession, bool) {
-	if s, ok := m.sandboxed.remove(id); ok {
-		return s, true
+func (m *PTYManager) removeLocal(id string) *ptySession {
+	if s := m.sandboxed.remove(id); s != nil {
+		return s
 	}
 	return m.hostShell.remove(id)
 }
@@ -795,12 +714,8 @@ func (m *PTYManager) emitScrubbed(sess *ptySession, carry, chunk []byte) []byte 
 	}
 	hold := m.trailingSecretPrefixLen(combined)
 	emitLen := len(combined) - hold
-	if emitLen > 0 {
-		out := combined[:emitLen]
-		m.mirrorPTYOutput(sess.id, out)
-		if m.onOutput != nil {
-			m.onOutput(sess.id, sess.profile, out)
-		}
+	if emitLen > 0 && m.onOutput != nil {
+		m.onOutput(sess.id, sess.profile, combined[:emitLen])
 	}
 	if hold == 0 {
 		return nil
@@ -818,11 +733,8 @@ func (m *PTYManager) flushPTYChunk(sess *ptySession, carry []byte) {
 	if m.scrub != nil {
 		out = m.scrub(out)
 	}
-	if len(out) > 0 {
-		m.mirrorPTYOutput(sess.id, out)
-		if m.onOutput != nil {
-			m.onOutput(sess.id, sess.profile, out)
-		}
+	if len(out) > 0 && m.onOutput != nil {
+		m.onOutput(sess.id, sess.profile, out)
 	}
 }
 

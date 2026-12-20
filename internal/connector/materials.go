@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -163,21 +163,12 @@ func (m *Manager) PushImportStaging(
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := m.httpClient.Do(req)
+	status, body, err := httpbody.Do(m.httpClient, req, 1<<20)
 	if err != nil {
 		return ImportStagingReceipt{}, err
 	}
-	defer func() {
-		if cErr := resp.Body.Close(); cErr != nil {
-			_ = cErr
-		}
-	}()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return ImportStagingReceipt{}, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ImportStagingReceipt{}, fmt.Errorf("staging push failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if status < 200 || status >= 300 {
+		return ImportStagingReceipt{}, fmt.Errorf("staging push failed (HTTP %d): %s", status, strings.TrimSpace(string(body)))
 	}
 	receipt := parseStagingReceipt(body, endpoint, prof.DeviceName, warnings)
 	return receipt, nil

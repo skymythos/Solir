@@ -3,7 +3,5 @@ resolver = "2"
 members = [
     "crates/pqc-updater",
     "crates/native-modules",
-    "crates/terminal-host",
-    "crates/fs-watcher",
     "apps/desktop/src-tauri",
 ]

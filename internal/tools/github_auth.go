@@ -10,7 +10,7 @@ import (
 )
 
 func ResolveGitHubCLIToken(ctx context.Context, host string, grant sandbox.DiscoveryGrant) (string, bool) {
-	if !grant.Valid() {
+	if !grant.AllowsAuthCheck() || !grant.AllowsPathScan() {
 		return "", false
 	}
 	cleanHost := normalizeGitHubCLIHost(host)

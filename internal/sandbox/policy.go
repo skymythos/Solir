@@ -786,6 +786,25 @@ func (s *PolicyStore) RevokePath(path, projectID string) (PersistedPolicy, error
 	return s.cloneStateLocked(), nil
 }
 
+func (s *PolicyStore) RevokeProject(id string) error {
+	if id == "" {
+		return errors.New("project ID is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev := s.state
+	s.state.PathGrants = slices.DeleteFunc(slices.Clone(prev.PathGrants), func(g PathGrant) bool { return g.ProjectID == id })
+	s.state.DomainRules = slices.DeleteFunc(slices.Clone(prev.DomainRules), func(r DomainRule) bool { return r.ProjectID == id })
+	if len(prev.PathGrants) == len(s.state.PathGrants) && len(prev.DomainRules) == len(s.state.DomainRules) {
+		return nil
+	}
+	if err := s.saveLocked(); err != nil {
+		s.state = prev
+		return err
+	}
+	return nil
+}
+
 // AllowDomain adds a persistent or once domain allowlist rule.
 func (s *PolicyStore) AllowDomain(rule DomainRule) (PersistedPolicy, error) {
 	host := normalizeHost(rule.Host)
@@ -852,27 +871,6 @@ func (s *PolicyStore) IsDomainAllowed(host, projectID string) bool {
 			continue
 		}
 		if (r.ProjectID == "" || r.ProjectID == projectID) && matchDomain(clean, r.Host) {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *PolicyStore) HasExplicitLoopbackGrant(rawHost, projectID string) bool {
-	if s == nil {
-		return false
-	}
-	clean := normalizeHost(rawHost)
-	if !isExplicitLoopbackHost(clean) {
-		return false
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, r := range s.state.DomainRules {
-		if r.Scope == ScopeDeny {
-			continue
-		}
-		if (r.ProjectID == "" || r.ProjectID == projectID) && normalizeHost(r.Host) == clean {
 			return true
 		}
 	}

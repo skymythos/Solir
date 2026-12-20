@@ -1,5 +1,9 @@
 const WORD_BOUNDARY_RE = /[\s/._:-]/;
 
+function normalizeSearchText(value: string): string {
+  return value.trim().normalize("NFC").toLowerCase().normalize("NFC").replace(/\\/g, "/");
+}
+
 function isWordBoundary(target: string, index: number): boolean {
   if (index <= 0) return true;
   return WORD_BOUNDARY_RE.test(target[index - 1] ?? "");
@@ -22,8 +26,8 @@ function scoreSubsequence(token: string, target: string): number {
 }
 
 export function scoreFuzzyToken(rawToken: string, rawTarget: string): number {
-  const token = rawToken.trim().toLowerCase();
-  const target = rawTarget.trim().toLowerCase();
+  const token = normalizeSearchText(rawToken);
+  const target = normalizeSearchText(rawTarget);
   if (!token || !target) return 0;
   if (target === token) return 120;
   if (target.startsWith(token)) return 96;
@@ -49,7 +53,7 @@ function bestFieldScore(token: string, fields: readonly string[]): number {
 }
 
 export function scoreFuzzyFields(query: string, fields: readonly string[]): number {
-  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const tokens = query.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return 1;
   let total = 0;
   for (const token of tokens) {

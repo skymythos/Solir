@@ -1,15 +1,9 @@
 import { useState, type ReactNode } from "react";
-import type {
-  ConversationDetailMode,
-  StreamBlock,
-  StreamBlockKind,
-  TurnForkWorktreeMode,
-} from "@solir/protocol";
-import type { StaveState } from "@solir/stave";
-import { Info, PackageCheck } from "lucide-react";
+import type { ConversationDetailMode, StreamBlock, StreamBlockKind } from "@solir/protocol";
+import { GitMerge, Info, PackageCheck } from "lucide-react";
 import { useI18n } from "../i18n";
 import { buildQuoteExcerpt } from "../lib/quoteFormatting";
-import { useBlock, useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
+import { useBlock, useDispatch, useSlice } from "../primitives/StaveContext";
 import { A2uiSurfaceBlock } from "./a2ui/A2uiSurfaceBlock";
 import { RevertCheckpointDialog } from "./dialogs/RevertCheckpointDialog";
 import { FileChangeDiffCard } from "./FileChangeDiffCard";
@@ -18,7 +12,11 @@ import { TerminalToolCard } from "./TerminalToolCard";
 import { ThinkingCard } from "./ThinkingCard";
 import { InlineTextWithThreads } from "./ThreadShortcutButton";
 import { UserMessageBubble } from "./UserMessageBubble";
-import { setProjectOverviewSection } from "./workspace/projectViewMode";
+
+function canRevertMessage(block: StreamBlock) {
+  if (block.role !== "user") return false;
+  return Boolean(block.meta?.checkpointId) || (block.meta?.eventSeq ?? 0) > 0;
+}
 
 function resolveBlockSourceLabel(block: StreamBlock, t: TranslateFn): string {
   if (block.role === "user") return t("composer.quoteYou");
@@ -30,22 +28,6 @@ function resolveQuoteRole(role: StreamBlock["role"]): "user" | "assistant" {
   return "assistant";
 }
 
-function resolveForkUpToSeq(state: StaveState, block: StreamBlock): number {
-  const ids = state.blockIdsBySession[block.sessionId];
-  const lastSeq = state.lastSeqBySession[block.sessionId] ?? 0;
-  if (!ids || ids.length === 0) return lastSeq;
-  const idx = ids.indexOf(block.id);
-  if (idx < 0) return lastSeq;
-  if (idx === ids.length - 1 && lastSeq > 0) return lastSeq;
-  return idx + 1;
-}
-
-function hasUserRevertTarget(block: StreamBlock): boolean {
-  if (block.role !== "user" || block.kind !== "text") return false;
-  if (block.meta?.checkpointId) return true;
-  return Boolean(block.meta?.eventSeq && block.meta.eventSeq > 0);
-}
-
 type BlockRenderArgs = {
   block: StreamBlock;
   detailMode: ConversationDetailMode;
@@ -54,7 +36,6 @@ type BlockRenderArgs = {
   onQuote: () => void;
   onEdit: () => void;
   onOpenSideChat: () => void;
-  onFork: (mode: TurnForkWorktreeMode) => void;
   onRevert?: () => void;
 };
 
@@ -80,8 +61,7 @@ function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly
     <button
       type="button"
       onClick={() => {
-        setProjectOverviewSection("artifacts");
-        void dispatch({ kind: "project.loadArtifacts", projectId: activeProjectId });
+        void dispatch({ kind: "nav.openProjectOverview", section: "artifacts" });
         void dispatch({ kind: "project.readArtifact", projectId: activeProjectId, path: filePath });
       }}
       className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-xs transition-colors hover:border-border-strong hover:bg-card/90"
@@ -95,17 +75,53 @@ function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly
   );
 }
 
-function NoticeBlockCard({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
-  if (block.meta?.toolKind === "compaction") {
-    return (
-      <div
-        data-testid={`solir-compaction-divider-${block.id}`}
-        className="flex w-full items-center gap-3 py-1 text-[11.5px] text-muted-foreground"
-      >
-        <span className="h-px flex-1 bg-border/75" aria-hidden="true" />
-        <span className="shrink-0 font-medium">{block.title ?? t("stream.compactedTitle")}</span>
-        <span className="h-px flex-1 bg-border/75" aria-hidden="true" />
+function MergeReceipt({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
+  const [title, ...files] = block.content.split("\n");
+  return (
+    <div data-testid="merged-change" className="rounded-xl border px-3 py-2 text-xs">
+      <div className="flex items-center gap-2">
+        <GitMerge className="size-4 text-emerald-500" aria-hidden="true" />
+        {files.length > 0 && t("thread.merged")}
+        <code className="truncate">{title}</code>
       </div>
+      {files.length > 0 && (
+        <div className="mt-1 max-h-32 overflow-auto break-all whitespace-pre-wrap font-mono text-muted-foreground">
+          {files.join("\n")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CompactionDivider({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
+  return (
+    <div
+      data-testid={`solir-compaction-divider-${block.id}`}
+      className="flex w-full items-center gap-3 py-1 text-[11.5px] text-muted-foreground"
+    >
+      <span className="h-px flex-1 bg-border/75" aria-hidden="true" />
+      <span className="shrink-0 font-medium">{block.title ?? t("stream.compactedTitle")}</span>
+      <span className="h-px flex-1 bg-border/75" aria-hidden="true" />
+    </div>
+  );
+}
+
+function NoticeBlockCard({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
+  if (block.id.startsWith("blk-notice-merged-")) return <MergeReceipt block={block} t={t} />;
+  if (block.id.startsWith("blk-notice-no-check-"))
+    return <p className="text-xs text-muted-foreground">{t("thread.noCheck")}</p>;
+  if (block.meta?.toolKind === "compaction") return <CompactionDivider block={block} t={t} />;
+  if (block.id.startsWith("blk-notice-fail-") && block.meta?.isError) {
+    const [summary, ...lines] = block.content.split("\n");
+    return (
+      <details className="min-w-0 rounded-lg border border-destructive/30 px-3 py-2 text-xs">
+        <summary className="cursor-pointer text-destructive">
+          {t("thread.testFailure")} · {summary}
+        </summary>
+        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all text-muted-foreground">
+          {lines.join("\n")}
+        </pre>
+      </details>
     );
   }
   if (block.meta?.isError) {
@@ -129,7 +145,7 @@ function NoticeBlockCard({ block, t }: { readonly block: StreamBlock; readonly t
 }
 
 const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactNode> = {
-  text: ({ block, t, onQuote, onEdit, onOpenSideChat, onFork, onRevert }) => {
+  text: ({ block, t, onQuote, onEdit, onOpenSideChat, onRevert }) => {
     if (block.role === "user") {
       return (
         <UserMessageBubble
@@ -147,14 +163,17 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
         t={t}
         onQuote={onQuote}
         onOpenSideChat={onOpenSideChat}
-        onFork={onFork}
       />
     );
   },
 
   thinking: ({ block }) => <ThinkingCard block={block} />,
 
-  tool_call: ({ block, detailMode }) => <TerminalToolCard block={block} detailMode={detailMode} />,
+  tool_call: ({ block, detailMode }) => {
+    if (block.streaming && block.meta?.toolStatus === "proposed")
+      return <FileChangeDiffCard block={block} detailMode={detailMode} />;
+    return <TerminalToolCard block={block} detailMode={detailMode} />;
+  },
 
   diff: ({ block, detailMode }) => <FileChangeDiffCard block={block} detailMode={detailMode} />,
 
@@ -184,7 +203,6 @@ export function StreamBlockRow({
   const block = useBlock(blockId);
   const storeDetailMode = useSlice((s) => s.conversationDetailMode);
   const dispatch = useDispatch();
-  const graph = useStaveGraph();
   const { t } = useI18n();
   const [revertOpen, setRevertOpen] = useState(false);
   if (!block) return null;
@@ -192,9 +210,8 @@ export function StreamBlockRow({
   const detailMode = explicitDetailMode ?? storeDetailMode;
   const render = BLOCK_RENDERERS[block.kind];
   const sourceLabel = resolveBlockSourceLabel(block, t);
-  const hasRevertTarget = hasUserRevertTarget(block);
   let onRevert: (() => void) | undefined;
-  if (hasRevertTarget) {
+  if (canRevertMessage(block)) {
     onRevert = () => setRevertOpen(true);
   }
   const handleQuote = () => {
@@ -210,31 +227,12 @@ export function StreamBlockRow({
     });
   };
   const handleOpenSideChat = () => {
-    const quoteText = buildQuoteExcerpt(block.content);
-    if (quoteText) {
-      void dispatch({
-        kind: "composer.setQuote",
-        blockId: block.id,
-        role: resolveQuoteRole(block.role),
-        sourceLabel,
-        text: quoteText,
-      });
-    }
-    void dispatch({ kind: "ui.toggleSideChat" });
+    void dispatch({ kind: "ui.toggleSideChat", quote: buildQuoteExcerpt(block.content) });
   };
   const handleEdit = () => {
     const trimmed = block.content.trim();
     if (!trimmed) return;
     void dispatch({ kind: "composer.seedDraft", text: trimmed });
-  };
-  const handleFork = (worktreeMode: TurnForkWorktreeMode) => {
-    const upToSeq = resolveForkUpToSeq(graph.getState(), block);
-    void dispatch({
-      kind: "session.forkAtTurn",
-      sessionId: block.sessionId,
-      upToSeq,
-      worktreeMode,
-    });
   };
 
   return (
@@ -253,10 +251,9 @@ export function StreamBlockRow({
         onQuote: handleQuote,
         onEdit: handleEdit,
         onOpenSideChat: handleOpenSideChat,
-        onFork: handleFork,
         onRevert,
       })}
-      {hasRevertTarget && revertOpen && (
+      {onRevert && revertOpen && (
         <RevertCheckpointDialog open={revertOpen} block={block} onOpenChange={setRevertOpen} />
       )}
     </div>

@@ -1,52 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT_DIR"
-
-echo "==> [1/4] Go vet & race test suite"
-go vet ./...
-go test -count=1 -race ./...
-
-echo "==> [2/4] Building solird, slr, and unified Tauri 2 Solir.app"
-make build
-bash "$ROOT_DIR/scripts/build-solir-macos-app.sh"
-
-echo "==> [3/4] Starting isolated resident solird over UDS (zero TCP ports)"
-TMP_SOLIR_HOME="$(mktemp -d /tmp/s-e2e-XXXXXX)"
-TMP_RUN_DIR="${TMP_SOLIR_HOME}/run"
-TMP_SOCK="${TMP_RUN_DIR}/solird.sock"
-DAEMON_PID=""
+export SOLIR_HOME
+SOLIR_HOME="$(mktemp -d /tmp/solir-cli.XXXXXXXX)"
+log="$SOLIR_HOME/solird.log"
+socket="$SOLIR_HOME/run/solird.sock"
+daemon_pid=""
 
 cleanup() {
-  set +e
-  if [[ -n "$DAEMON_PID" ]]; then
-    kill "$DAEMON_PID" >/dev/null 2>&1 || true
-    wait "$DAEMON_PID" >/dev/null 2>&1 || true
+  if [[ -n "$daemon_pid" ]]; then
+    kill "$daemon_pid" 2>/dev/null || true
+    wait "$daemon_pid" || true
   fi
-  rm -rf "$TMP_SOLIR_HOME" >/dev/null 2>&1 || true
+  rm -rf -- "$SOLIR_HOME"
 }
 trap cleanup EXIT
 
-mkdir -p "$TMP_RUN_DIR"
-SOLIR_HOME="$TMP_SOLIR_HOME" "$ROOT_DIR/bin/solird" --resident >"${TMP_RUN_DIR}/solird.log" 2>&1 &
-DAEMON_PID=$!
-
-for _ in $(seq 1 40); do
-  if [[ -S "$TMP_SOCK" && -f "${TMP_RUN_DIR}/solird.token" ]]; then
-    break
-  fi
+bin/solird --socket "$socket" > "$log" 2>&1 &
+daemon_pid=$!
+for _ in {1..80}; do
+  [[ ! -S "$socket" ]] || break
+  kill -0 "$daemon_pid" 2>/dev/null || break
   sleep 0.1
 done
-
-if [[ ! -S "$TMP_SOCK" ]]; then
-  echo "ERROR: resident solird did not create $TMP_SOCK" >&2
-  cat "${TMP_RUN_DIR}/solird.log" >&2 || true
+if [[ ! -S "$socket" ]]; then
+  cat "$log" >&2
   exit 1
 fi
 
-echo "==> [4/4] Verifying slr Clef UDS CLI against resident solird"
-SOLIR_HOME="$TMP_SOLIR_HOME" "$ROOT_DIR/bin/slr" status
-SOLIR_HOME="$TMP_SOLIR_HOME" "$ROOT_DIR/bin/slr" projects
-SOLIR_HOME="$TMP_SOLIR_HOME" "$ROOT_DIR/bin/slr" sessions
-echo "E2E OK: Zero-port resident solird + slr Clef UDS + Tauri 2 Solir.app verified."
+bin/slr status
+bin/slr projects
+bin/slr sessions
+echo "E2E OK: slr connected to standalone solird over UDS."

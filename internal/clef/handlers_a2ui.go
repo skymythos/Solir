@@ -13,12 +13,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/piruntime"
+	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
-func a2uiCoordinatorToolDef() piruntime.ToolDef {
-	return piruntime.ToolDef{
+func a2uiCoordinatorToolDef() mcp.ToolDef {
+	return mcp.ToolDef{
 		Name:        "ui_render_surface",
 		Label:       "Render A2UI Surface",
 		Description: "Render an interactive A2UI v1.0 surface block inside the current session timeline.",
@@ -32,13 +32,13 @@ func a2uiCoordinatorToolDef() piruntime.ToolDef {
 	}
 }
 
-func (g *Gateway) coordRenderA2uiSurface(sessionID string, rawInput json.RawMessage) (piruntime.ToolResult, error) {
+func (g *Gateway) coordRenderA2uiSurface(sessionID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		NDJSON   string          `json:"ndjson"`
 		Messages json.RawMessage `json:"messages"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return piruntime.ToolResult{}, fmt.Errorf("invalid ui_render_surface input: %w", err)
+		return mcp.ToolResult{}, fmt.Errorf("invalid ui_render_surface input: %w", err)
 	}
 	rawPayload := strings.TrimSpace(in.NDJSON)
 	if rawPayload == "" && len(in.Messages) > 0 {
@@ -46,7 +46,7 @@ func (g *Gateway) coordRenderA2uiSurface(sessionID string, rawInput json.RawMess
 	}
 	parsed, err := parseA2uiNDJSON(rawPayload)
 	if err != nil {
-		return piruntime.ToolResult{}, err
+		return mcp.ToolResult{}, err
 	}
 	toolID, _, _, _ := g.resolveA2uiTurnContext(sessionID)
 	runID := fmt.Sprintf("ui-%d", time.Now().UTC().UnixNano())
@@ -63,6 +63,19 @@ func (g *Gateway) opSessionA2uiAction(ctx context.Context, conn *peerConn, req *
 	in, err := parseA2uiActionRequest(req.GetPayload())
 	if err != nil {
 		return nil, err
+	}
+	if _, err := g.activeSession(in.SessionID); err != nil {
+		return nil, err
+	}
+	if previous, err := g.recordedReceipt(in.SessionID, req.GetIdempotencyKey(), "a2ui.action"); err != nil || previous != nil {
+		return previous, err
+	}
+	if _, loaded := g.admissions.LoadOrStore(in.SessionID, struct{}{}); loaded {
+		return nil, errors.New("another turn is being prepared")
+	}
+	defer g.admissions.Delete(in.SessionID)
+	if g.turnInProgress(in.SessionID) {
+		return nil, errors.New("stop the current execution before sending")
 	}
 	if err := g.verifyA2uiSurfaceBlock(in.SessionID, in.BlockID, in.SurfaceID); err != nil {
 		return nil, err
@@ -83,34 +96,18 @@ func (g *Gateway) opSessionA2uiAction(ctx context.Context, conn *peerConn, req *
 	}
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 
-	userSeq, duplicate, err := g.recordA2uiActionEvent(in.SessionID, runID, toolID, scrubbedAction, scrubbedContext, in.IdempotencyKey)
-	if err != nil {
-		return nil, err
+	result, duplicate, err := g.recordUserEvent(sessionlog.AppendInput{
+		SessionID: in.SessionID, CLI: toolID, ProjectID: projectID,
+		Type: "a2ui.action", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText, IdempotencyKey: req.GetIdempotencyKey(),
+		Payload: map[string]string{"role": "user", "content": "Action: " + scrubbedAction, "context": scrubbedContext, "turnId": runID},
+	})
+	if err != nil || duplicate {
+		return result, err
 	}
-	if duplicate {
-		return &clefpb.SessionA2UiActionResponse{RunId: "", UserEventSeq: userSeq}, nil
-	}
-
-	sendReq := &clefpb.SendPromptRequest{
-		SessionId:      in.SessionID,
-		Prompt:         actionPrompt,
-		ToolId:         toolID,
-		Model:          model,
-		Effort:         effort,
-		ProjectId:      projectID,
-		IdempotencyKey: in.IdempotencyKey,
-	}
-	effectivePrompt := g.resetWaveBudgetAndCoalesceWakeups(in.SessionID, actionPrompt)
-	runParentCtx := context.WithoutCancel(ctx)
-	go func() {
-		if submitErr := g.cfg.Loop.Submit(runParentCtx, in.SessionID, func(runCtx context.Context) error {
-			return g.executeAgentTurn(runCtx, conn, in.SessionID, runID, toolID, effectivePrompt, sendReq)
-		}); submitErr != nil {
-			slog.Debug("a2ui action loop submit ended", "sessionId", in.SessionID, "runId", runID, "err", submitErr)
-		}
-	}()
-
-	return &clefpb.SessionA2UiActionResponse{RunId: runID, UserEventSeq: userSeq}, nil
+	return result, g.submitSessionTurn(conn, runID, &clefpb.SendPromptRequest{
+		SessionId: in.SessionID, ToolId: toolID, Model: model, Effort: effort,
+		Prompt: actionPrompt, WorkspaceMode: "read",
+	})
 }
 
 func (g *Gateway) verifyA2uiSurfaceBlock(sessionID, blockID, surfaceID string) error {
@@ -145,59 +142,8 @@ func (g *Gateway) verifyA2uiSurfaceBlock(sessionID, blockID, surfaceID string) e
 }
 
 func (g *Gateway) resolveA2uiTurnContext(sessionID string) (toolID, model, effort, projectID string) {
-	pref := g.sessionRunPreference(sessionID)
-	toolID = pref.ToolID
-	model = pref.Model
-	effort = pref.Effort
-	if sess := g.sessionSnapshot(sessionID); sess != nil {
-		if toolID == "" {
-			toolID = sess.GetToolId()
-		}
-		projectID = sess.GetProjectId()
-	}
-	toolID = fallbackStr(toolID, "claude")
-	return toolID, model, effort, projectID
-}
-
-func (g *Gateway) recordA2uiActionEvent(
-	sessionID, runID, toolID, actionName, contextJSON, idempotencyKey string,
-) (int64, bool, error) {
-	summary := fmt.Sprintf("Action: %s", actionName)
-	env, duplicate, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-		SessionID:      sessionID,
-		CLI:            toolID,
-		Type:           "a2ui.action",
-		BlockID:        "blk-u-" + runID,
-		BlockKind:      sessionlog.BlockText,
-		IdempotencyKey: idempotencyKey,
-		Payload: map[string]string{
-			"role":    "user",
-			"content": summary,
-			"context": contextJSON,
-		},
-	})
-	if err != nil {
-		return 0, false, err
-	}
-	if duplicate {
-		return env.Seq, true, nil
-	}
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sessionID, &clefpb.StreamBlock{
-		Id:        "blk-u-" + runID,
-		SessionId: sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TEXT,
-		ToolId:    toolID,
-		Content:   summary,
-		Streaming: false,
-		Meta: &clefpb.StreamBlockMeta{
-			TurnId:         runID,
-			EventSeq:       env.Seq,
-			IdempotencyKey: idempotencyKey,
-		},
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	})
-	return env.Seq, false, nil
+	sess := g.sessionSnapshot(sessionID)
+	return fallbackStr(sess.GetToolId(), "claude"), sess.GetModel(), sess.GetEffort(), sess.GetProjectId()
 }
 
 func formatA2uiActionPrompt(surfaceID, sourceComponentID, actionName, contextJSON string) string {

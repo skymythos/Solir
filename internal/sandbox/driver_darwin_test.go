@@ -5,7 +5,6 @@ package sandbox
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -477,31 +476,44 @@ func TestDarwinSeatbeltIsolatesClaudeCodeTmpDir(t *testing.T) {
 	}
 }
 
-func findRunnableXcodeDeveloperDir(t *testing.T) string {
-	t.Helper()
-	matches, err := filepath.Glob("/Applications/Xcode*.app/Contents/Developer")
-	if err != nil || len(matches) == 0 {
-		return ""
+func TestDarwinSeatbeltIsolatesThreadAndHostSecrets(t *testing.T) {
+	t.Setenv("SOLIR_HOST_SECRET", "secret")
+	layout, err := NewLayout(filepath.Join(t.TempDir(), "sandbox"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	ordered := make([]string, 0, len(matches))
-	for _, m := range matches {
-		if m != "/Applications/Xcode.app/Contents/Developer" {
-			ordered = append(ordered, m)
+	orig := t.TempDir()
+	own := filepath.Join(layout.Root, "worktrees", "proj", "own")
+	sibling := filepath.Join(layout.Root, "worktrees", "proj", "other")
+	for _, dir := range []string{own, sibling, orig} {
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "source"), []byte("data"), 0600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	for _, m := range matches {
-		if m == "/Applications/Xcode.app/Contents/Developer" {
-			ordered = append(ordered, m)
-		}
+	spec := ExecSpec{SessionID: "own", ProfileID: "default", Binary: "/bin/sh", Layout: layout, UserHome: t.TempDir(), WorkDir: own,
+		Grants: []PathGrant{{Path: orig, ProjectID: "proj", Scope: ScopeProject, Access: AccessReadWrite}},
+		Args: []string{"-c", `
+ test -z "$SOLIR_HOST_SECRET" || exit 1
+ git --version > "$TMPDIR/version" 2> "$TMPDIR/git-error" || exit 6
+ if grep -q xcrun_db "$TMPDIR/git-error"; then cat "$TMPDIR/git-error"; exit 7; fi
+ cat source && echo startup > own || exit 2
+ if echo data > .git/config; then exit 3; fi
+ for dir in "$1" "$2"; do
+ if cat "$dir/source"; then exit 4; fi
+ if echo write > "$dir/write"; then exit 5; fi
+ done
+ `, "--", orig, sibling}}
+	p, err := NewDefaultDriver().Prepare(t.Context(), spec)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, candidate := range ordered {
-		cmd := exec.Command("/usr/bin/git", "--version")
-		cmd.Env = append(os.Environ(), "DEVELOPER_DIR="+candidate)
-		if cmd.Run() == nil {
-			return candidate
-		}
+	defer p.Cleanup()
+	if out, err := p.Cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
-	return ""
 }
 
 func TestDarwinSeatbeltAllowsVersionedXcodeBundles(t *testing.T) {
@@ -514,7 +526,7 @@ func TestDarwinSeatbeltAllowsVersionedXcodeBundles(t *testing.T) {
 		t.TempDir(),
 		t.TempDir(),
 	)
-	expectedRule := `(regex #"^/Applications/Xcode[^/]*\.app/Contents(/|$)")`
+	expectedRule := `(regex #"^/Applications/Xcode((_| |-)[0-9][0-9.]*|-beta)?\.app/Contents(/|$)")`
 	if !strings.Contains(profile, expectedRule) {
 		t.Fatalf("expected versioned Xcode regex rule %q in profile:\n%s", expectedRule, profile)
 	}
@@ -522,10 +534,14 @@ func TestDarwinSeatbeltAllowsVersionedXcodeBundles(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
 		t.Skip("sandbox-exec unavailable")
 	}
-	devDir := findRunnableXcodeDeveloperDir(t)
-	if devDir == "" {
-		return
+	dirs, err := filepath.Glob("/Applications/Xcode*.app/Contents/Developer")
+	if err != nil {
+		t.Fatal(err)
 	}
+	if len(dirs) == 0 {
+		t.Skip("Xcode unavailable")
+	}
+	devDir := dirs[0]
 
 	workspace := filepath.Join(t.TempDir(), "workspace")
 	if err := os.MkdirAll(workspace, 0o700); err != nil {

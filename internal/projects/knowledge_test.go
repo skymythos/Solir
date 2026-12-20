@@ -11,8 +11,7 @@ import (
 
 func TestProjectMemoryRevisionAndConcurrentAppend(t *testing.T) {
 	tmp := t.TempDir()
-	mgr := NewManager(filepath.Join(tmp, "solir-home"), filepath.Join(tmp, "user-home"), nil)
-	defer func() { _ = mgr.Close() }()
+	mgr := NewManager(filepath.Join(tmp, "solir-home"), nil)
 
 	emptySnap, err := mgr.ReadProjectMemory("proj-mem")
 	if err != nil {
@@ -70,8 +69,7 @@ func TestProjectMemoryRevisionAndConcurrentAppend(t *testing.T) {
 
 func TestProjectArtifactsLifecycleAndTraversalGuard(t *testing.T) {
 	tmp := t.TempDir()
-	mgr := NewManager(filepath.Join(tmp, "solir-home"), filepath.Join(tmp, "user-home"), nil)
-	defer func() { _ = mgr.Close() }()
+	mgr := NewManager(filepath.Join(tmp, "solir-home"), nil)
 
 	if _, err := mgr.WriteProjectArtifact("proj-art", "../escape.md", "Bad", "th-1", "Thread 1", []byte("nope")); err == nil {
 		t.Fatal("expected traversal path error")
@@ -131,8 +129,7 @@ func TestProjectArtifactsLifecycleAndTraversalGuard(t *testing.T) {
 
 func TestBuildProjectKnowledgePromptSectionRetainsNewestTail(t *testing.T) {
 	tmp := t.TempDir()
-	mgr := NewManager(filepath.Join(tmp, "solir-home"), filepath.Join(tmp, "user-home"), nil)
-	defer func() { _ = mgr.Close() }()
+	mgr := NewManager(filepath.Join(tmp, "solir-home"), nil)
 
 	if _, err := mgr.AppendProjectMemory("proj-tail", "OLD_LEGACY_DECISION_001\n"+strings.Repeat("legacy-line\n", 420), "Thread-Old"); err != nil {
 		t.Fatalf("AppendProjectMemory old failed: %v", err)

@@ -5,9 +5,8 @@ import type {
   SessionSummary,
   WorkspaceFileNode,
   WorkspaceProject,
-  WorkspaceTabDescriptor,
 } from "@solir/protocol";
-import type { SettingsSection, StaveState } from "@solir/stave";
+import type { WorkspaceTabDescriptor, SettingsSection, StaveState } from "@solir/stave";
 import type { MessageKey, TranslateFn } from "../../i18n";
 
 export type SpotlightGroupId =

@@ -49,7 +49,9 @@ linters:
       rules:
         leaf-foundation-dag:
           files:
-            - "**/internal/domain/**"
+            - "**/internal/statefile/**"
+            - "**/internal/httpbody/**"
+            - "**/internal/ws/**"
             - "**/internal/bus/**"
             - "**/internal/auth/**"
             - "**/internal/sandbox/**"

@@ -1,22 +1,22 @@
-import { useState } from "react";
-import { Columns2, FileDiff, RefreshCw, Rows2 } from "lucide-react";
+import { FilePathLabel } from "../FilePathLabel";
+import { DiffToolbar } from "./DiffToolbar";
+import { lazy, Suspense, useState } from "react";
+import { ChevronRight, FileDiff } from "lucide-react";
 import type { DiffFileSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import {
   isAnnotatableDiffLine,
-  PierreDiffRenderer,
   resolveDiffLineNumber,
   type DiffViewMode,
   type ParsedDiffLine,
-} from "../../primitives/PierreDiffRenderer";
+} from "../../primitives/diffPatch";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import { DiffNoteTrigger, DiffReviewNoteTray, InlineDiffNoteComposer } from "./DiffReviewNoteTray";
 import { GitControlBar } from "./GitControlBar";
-import { PullRequestStatusCard } from "./PullRequestStatusCard";
+
+const DiffRenderer = lazy(() => import("../../primitives/DiffRenderer"));
 
 interface DiffFilterSelection {
   readonly seededFocusPath: string | undefined;
@@ -28,11 +28,6 @@ function fileButtonClass(isSelected: boolean): string {
   return "border-border/70 bg-card/70 text-muted-foreground hover:bg-secondary/70 hover:text-foreground";
 }
 
-function viewModeButtonClass(active: boolean): string {
-  if (active) return "bg-card text-foreground shadow-2xs";
-  return "text-muted-foreground hover:text-foreground";
-}
-
 function toggleComposingLine(current: string | null, lineId: string): string | null {
   if (current === lineId) return null;
   return lineId;
@@ -40,9 +35,7 @@ function toggleComposingLine(current: string | null, lineId: string): string | n
 
 function selectVisibleDiffs(diffs: readonly DiffFileSummary[], path: string | null) {
   if (!path) return diffs;
-  const matched = diffs.filter((d) => d.path === path);
-  if (matched.length > 0) return matched;
-  return diffs;
+  return diffs.filter((d) => d.path === path);
 }
 
 function resolveEffectiveDiffPath(sel: DiffFilterSelection, focusPath?: string): string | null {
@@ -50,59 +43,25 @@ function resolveEffectiveDiffPath(sel: DiffFilterSelection, focusPath?: string):
   return sel.path;
 }
 
-function DiffModeToggle({
-  viewMode,
-  onChange,
-}: {
-  readonly viewMode: DiffViewMode;
-  readonly onChange: (mode: DiffViewMode) => void;
-}) {
-  const { t } = useI18n();
+function compactOverview(files: readonly DiffFileSummary[]) {
+  if (files.length < 2) return false;
   return (
-    <fieldset
-      aria-label={t("diff.viewModeAria")}
-      className="m-0 inline-flex items-center rounded-md border border-border bg-secondary/70 p-0.5 text-[10.5px]"
-    >
-      <button
-        type="button"
-        data-testid="solir-diff-mode-unified"
-        aria-pressed={viewMode === "unified"}
-        onClick={() => onChange("unified")}
-        className={cn(
-          "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors",
-          viewModeButtonClass(viewMode === "unified")
-        )}
-      >
-        <Rows2 className="size-3" />
-        <span>{t("diff.modeUnified")}</span>
-      </button>
-      <button
-        type="button"
-        data-testid="solir-diff-mode-split"
-        aria-pressed={viewMode === "split"}
-        onClick={() => onChange("split")}
-        className={cn(
-          "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors",
-          viewModeButtonClass(viewMode === "split")
-        )}
-      >
-        <Columns2 className="size-3" />
-        <span>{t("diff.modeSplit")}</span>
-      </button>
-    </fieldset>
+    files.length > 12 || files.reduce((count, file) => count + file.added + file.deleted, 0) > 800
   );
 }
 
-function DiffFilePatchCard({
-  file,
-  projectId,
-  viewMode,
-}: {
+interface DiffFilePatchCardProps {
+  readonly compact: boolean;
   readonly file: DiffFileSummary;
   readonly projectId: string | null;
   readonly viewMode: DiffViewMode;
-}) {
+}
+
+function DiffFilePatchCard({ compact, file, projectId, viewMode }: DiffFilePatchCardProps) {
   const { t } = useI18n();
+  const dispatch = useDispatch();
+  const [override, setCollapsed] = useState<boolean | null>(null);
+  const collapsed = override ?? compact;
   const [composingLineId, setComposingLineId] = useState<string | null>(null);
 
   const renderNoteTrigger = (line: ParsedDiffLine) => {
@@ -131,29 +90,65 @@ function DiffFilePatchCard({
   return (
     <div
       data-testid={`solir-diff-card-${file.path}`}
-      className="overflow-hidden rounded-xl border border-border bg-card"
+      className="overflow-clip rounded-xl border border-border bg-background"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/50 px-3 py-1.5 text-xs">
-        <span className="min-w-0 truncate font-mono font-medium text-foreground">{file.path}</span>
-        <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px]">
-          <Badge variant="ok">+{file.added}</Badge>
-          <Badge variant="destructive">-{file.deleted}</Badge>
+      <div className="sticky top-0 z-10 flex h-9 items-center gap-1.5 border-b border-border bg-card px-2 text-xs">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={t("diff.toggleFile", { path: file.path })}
+          title={t("diff.toggleFile", { path: file.path })}
+          onClick={() => setCollapsed(!collapsed)}
+          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronRight
+            className={cn("size-3.5 transition-transform", !collapsed && "rotate-90")}
+          />
+        </button>
+        <button
+          type="button"
+          disabled={!projectId}
+          title={file.path}
+          aria-label={file.path}
+          className="flex min-w-0 cursor-pointer rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+          onClick={() =>
+            void dispatch({
+              kind: "project.readFile",
+              projectId: projectId ?? undefined,
+              path: file.path,
+            })
+          }
+        >
+          <FilePathLabel path={file.path} />
+        </button>
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 pr-1 font-mono text-[11px] tabular-nums">
+          <span className="text-[var(--ok)]">+{file.added}</span>
+          <span className="text-destructive">-{file.deleted}</span>
         </span>
       </div>
-      <PierreDiffRenderer
-        filePath={file.path}
-        patch={file.patch}
-        viewMode={viewMode}
-        emptyLabel={t("diff.noPatch")}
-        renderNoteTrigger={renderNoteTrigger}
-        renderInlineComposer={renderInlineComposer}
-      />
+      {(!collapsed || composingLineId !== null) && (
+        <div hidden={collapsed}>
+          <Suspense
+            fallback={
+              <pre className="overflow-auto p-2 font-mono text-[13px] leading-5">{file.patch}</pre>
+            }
+          >
+            <DiffRenderer
+              filePath={file.path}
+              patch={file.patch}
+              viewMode={viewMode}
+              emptyLabel={t("diff.noPatch")}
+              renderNoteTrigger={renderNoteTrigger}
+              renderInlineComposer={renderInlineComposer}
+            />
+          </Suspense>
+        </div>
+      )}
     </div>
   );
 }
 
 export function RichDiffView({ focusPath }: { focusPath?: string }) {
-  const dispatch = useDispatch();
   const { t } = useI18n();
   const diffs = useSlice((s) => s.diffs);
   const activeProjectId = useSlice((s) => s.activeProjectId);
@@ -163,71 +158,48 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
     path: focusPath ?? null,
   }));
 
-  const effectivePath = resolveEffectiveDiffPath(selection, focusPath);
+  const selectedPath = resolveEffectiveDiffPath(selection, focusPath);
+  const effectivePath = diffs.find((d) => d.path === selectedPath)?.path ?? null;
   const visibleFiles = selectVisibleDiffs(diffs, effectivePath);
+  const compact = compactOverview(visibleFiles);
   const selectPath = (nextPath: string | null) =>
     setSelection({ seededFocusPath: focusPath, path: nextPath });
+  let clearFilter: (() => void) | undefined;
+  if (effectivePath && diffs.length > 1) clearFilter = () => selectPath(null);
 
   return (
     <div data-testid="solir-rich-diff-view" className="flex h-full min-h-0 flex-col gap-2">
       <GitControlBar />
-      <PullRequestStatusCard />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {t("diff.filesCount", { count: diffs.length })}
-        </span>
-        <div className="flex items-center gap-1.5">
-          <DiffModeToggle viewMode={viewMode} onChange={setViewMode} />
-          {effectivePath && diffs.length > 1 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => selectPath(null)}
-            >
-              {t("maas.filterAll")}
-            </Button>
-          )}
-          {activeProjectId && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("diff.refreshAria")}
-              onClick={() =>
-                void dispatch({ kind: "project.refreshDiff", projectId: activeProjectId })
-              }
-            >
-              <RefreshCw className="size-3" />
-            </Button>
-          )}
-        </div>
-      </div>
-
+      <DiffToolbar viewMode={viewMode} setViewMode={setViewMode} clearFilter={clearFilter} />
       <DiffReviewNoteTray />
 
       {diffs.length > 1 && (
-        <div className="solir-thin-scroll flex gap-1 overflow-x-auto pb-0.5">
+        <div className="solir-thin-scroll flex shrink-0 gap-1 overflow-x-auto pb-0.5">
           {diffs.map((file) => (
             <button
               key={file.path}
               type="button"
+              aria-label={file.path + " +" + file.added + " -" + file.deleted}
+              aria-pressed={effectivePath === file.path}
               onClick={() => selectPath(file.path)}
               className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10.5px] transition-colors",
+                "inline-flex max-w-full shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[11.5px] tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 fileButtonClass(effectivePath === file.path)
               )}
             >
-              <span className="max-w-[160px] truncate">{file.path}</span>
-              <span className="text-[var(--ok)]">+{file.added}</span>
-              <span className="text-destructive">-{file.deleted}</span>
+              <span className="flex min-w-0 max-w-[200px]">
+                <FilePathLabel path={file.path} />
+              </span>
+              <span className="shrink-0 text-[var(--ok)]">+{file.added}</span>
+              <span className="shrink-0 text-destructive">-{file.deleted}</span>
             </button>
           ))}
         </div>
       )}
 
       {diffs.length === 0 && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/60 p-5 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-5 text-center">
           <FileDiff className="size-6 text-muted-foreground" />
           <div className="text-xs font-semibold text-foreground">{t("diff.emptyTitle")}</div>
           <p className="max-w-xs text-[11px] text-muted-foreground">{t("diff.emptyDesc")}</p>
@@ -235,11 +207,12 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
       )}
 
       {visibleFiles.length > 0 && (
-        <ScrollArea className="min-h-0 flex-1 pr-1">
-          <div className="space-y-2.5 pb-4">
+        <ScrollArea className="min-h-0 flex-1">
+          <div key={effectivePath ?? ""} className="space-y-2.5 pb-4">
             {visibleFiles.map((file) => (
               <DiffFilePatchCard
                 key={file.path}
+                compact={compact}
                 file={file}
                 projectId={activeProjectId}
                 viewMode={viewMode}

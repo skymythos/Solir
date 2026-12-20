@@ -79,7 +79,7 @@ func TestDispatchHookExecutesScrubbedPayloadAndBlocksExitCode2(t *testing.T) {
 
 	gw.ApplyHostSecrets(map[string]string{"DEMO_TOKEN": "sk-super-secret-hook-value-999"}, nil)
 
-	capturePath := filepath.Join(projDir, "captured.json")
+	capturePath := filepath.Join(gw.cfg.Policy.Snapshot().RootPath, "profiles", "default", "home", "captured.json")
 	installTrustedHookScript(
 		t,
 		gw,
@@ -88,7 +88,7 @@ func TestDispatchHookExecutesScrubbedPayloadAndBlocksExitCode2(t *testing.T) {
 		"record-session-start",
 		hooks.HookEventKindName(clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_START),
 		"",
-		"cat > "+capturePath,
+		"cat > \""+capturePath+"\"",
 	)
 	installTrustedHookScript(
 		t,
@@ -179,7 +179,6 @@ func TestDispatchHookExecutesScrubbedPayloadAndBlocksExitCode2(t *testing.T) {
 
 	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
 		SessionId: sess.GetId(),
-		ProjectId: "proj-h1",
 		ToolId:    "claude",
 		Prompt:    "blocked prompt",
 	}); err == nil || !strings.Contains(err.Error(), "prompt policy denied") {
@@ -192,9 +191,8 @@ func TestDispatchHookExecutesScrubbedPayloadAndBlocksExitCode2(t *testing.T) {
 		t.Fatalf("expected PRE_COMPACT exit 2 to block compact, got err=%v", err)
 	}
 
-	turnErr := gw.executeAgentTurn(context.Background(), nil, sess.GetId(), "run-pre-block", "claude", "hello", &clefpb.SendPromptRequest{
+	turnErr := gw.executeAgentTurn(context.Background(), nil, "run-pre-block", &clefpb.SendPromptRequest{
 		SessionId: sess.GetId(),
-		ProjectId: "proj-h1",
 		ToolId:    "claude",
 		Prompt:    "hello",
 	})
@@ -278,10 +276,10 @@ func TestDispatchHookCoordinatorPreToolUseBlocks(t *testing.T) {
 		t.Fatalf("expected PRE_TOOL_USE exit 2 to block coordinator tool, got err=%v", err)
 	}
 
-	if gw.TrustLedger() == nil {
+	if gw.trustLedger == nil {
 		t.Fatal("expected trust ledger initialized")
 	}
-	if len(gw.TrustLedger().List()) == 0 {
+	if len(gw.trustLedger.List()) == 0 {
 		t.Fatal("expected trusted hook recorded in ledger")
 	}
 	_ = auth.TrustKindLifecycleHook
@@ -297,7 +295,7 @@ func TestDispatchHookStreamBridgeEventsAndPermissionDeduplication(t *testing.T) 
 	gw.projectsMeta["proj-b1"] = &clefpb.Project{Id: "proj-b1", Name: "BridgeProj", Dir: projDir}
 	gw.stateMu.Unlock()
 
-	logFile := filepath.Join(projDir, "events.log")
+	logFile := filepath.Join(gw.cfg.Policy.Snapshot().RootPath, "profiles", "default", "home", "events.log")
 	for _, ev := range []clefpb.HookEventKind{
 		clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_TOOL_USE,
 		clefpb.HookEventKind_HOOK_EVENT_KIND_POST_TOOL_USE,
@@ -315,7 +313,7 @@ func TestDispatchHookStreamBridgeEventsAndPermissionDeduplication(t *testing.T) 
 			"log-"+evName,
 			evName,
 			"",
-			"echo "+evName+" >> "+logFile,
+			"echo "+evName+" >> \""+logFile+"\"",
 		)
 	}
 

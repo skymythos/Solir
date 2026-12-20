@@ -33,17 +33,8 @@ func newFailoverStubAdapter(failProfiles map[string]*adapters.RateLimitError) *f
 	}
 }
 
-func (s *failoverStubAdapter) Name() string { return "stub_failover_codex" }
-
 func (s *failoverStubAdapter) SupportsTool(toolID string) bool {
 	return strings.EqualFold(strings.TrimSpace(toolID), "codex")
-}
-
-func (s *failoverStubAdapter) Capabilities(_ string) adapters.AdapterCapabilities {
-	return adapters.AdapterCapabilities{
-		Streaming:          true,
-		NativeThreadResume: true,
-	}
 }
 
 func (s *failoverStubAdapter) RunTurn(_ context.Context, req adapters.TurnRequest, sink adapters.EventSink) (adapters.TurnResult, error) {
@@ -281,7 +272,7 @@ func (c *failoverEventCollector) snapshotRateLimits() []*clefpb.RateLimitHitNoti
 	return append([]*clefpb.RateLimitHitNotice(nil), c.rateLimits...)
 }
 
-func TestRateLimitOptInAutoSwitchSeamlessRetry(t *testing.T) {
+func TestRateLimitDoesNotSilentlySwitchThreadAccount(t *testing.T) {
 	gw := openStageATestGateway(t, t.TempDir(), t.TempDir())
 	gw.registerSandboxProfileHandlers()
 	defer func() {
@@ -298,7 +289,7 @@ func TestRateLimitOptInAutoSwitchSeamlessRetry(t *testing.T) {
 			RawMessage: "HTTP 429 usage limit exceeded, retry in 90s",
 		},
 	})
-	gw.adapters.RegisterAdapter(stub)
+	installTestAdapter(t, gw, stub)
 
 	localPeer := PeerContext{Principal: auth.Principal{Kind: "local", Name: "Mac"}, Transport: "unix-socket"}
 	client := openFailoverPipeClient(t, gw, localPeer)
@@ -355,37 +346,17 @@ func TestRateLimitOptInAutoSwitchSeamlessRetry(t *testing.T) {
 	}
 
 	doneEv := client.collector.waitCompletion(t)
-	if doneEv.GetStatus() != "done" || doneEv.GetError() != "" {
-		t.Fatalf("expected auto-switched turn to succeed, got status=%q err=%q", doneEv.GetStatus(), doneEv.GetError())
+	if doneEv.GetStatus() != "failed" {
+		t.Fatalf("unexpected status: %s", doneEv.GetStatus())
 	}
-
 	calls, drops := stub.snapshot()
-	if len(calls) != 2 {
-		t.Fatalf("expected 2 adapter attempts (default -> work), got %d", len(calls))
+	if len(calls) != 1 || len(drops) != 0 || calls[0].ExecSpecBase.ProfileID != "default" {
+		t.Fatal("account changed without a confirmed handoff")
 	}
-	if calls[0].ExecSpecBase.ProfileID != "default" || calls[1].ExecSpecBase.ProfileID != "work" {
-		t.Fatalf("expected profile transition default -> work, got %q -> %q", calls[0].ExecSpecBase.ProfileID, calls[1].ExecSpecBase.ProfileID)
-	}
-	if calls[0].WorkerIsolationKey == calls[1].WorkerIsolationKey {
-		t.Fatalf("expected distinct worker isolation keys across profiles, both were %q", calls[0].WorkerIsolationKey)
-	}
-	if len(drops) != 1 || drops[0] != sess.GetId() {
-		t.Fatalf("expected DropSession(%q) before failover retry, got %v", sess.GetId(), drops)
-	}
-
 	notices := client.collector.snapshotRateLimits()
-	if len(notices) != 1 {
-		t.Fatalf("expected 1 RateLimitHitNotice, got %d", len(notices))
+	if len(notices) != 1 || notices[0].GetAutoSwitched() {
+		t.Fatalf("unexpected notices: %v", notices)
 	}
-	n := notices[0]
-	if !n.GetAutoSwitchEnabled() || !n.GetAutoSwitched() || n.GetExhaustedProfileId() != "default" || n.GetNextCandidateProfileId() != "work" || n.GetResetAtUnix() <= 0 {
-		t.Fatalf("unexpected RateLimitHitNotice: %+v", n)
-	}
-
-	if updated := gw.sessionSnapshot(sess.GetId()); updated == nil || updated.GetSandboxProfileId() != "work" {
-		t.Fatalf("expected session profile persisted as work, got %+v", updated)
-	}
-
 	var listResp clefpb.SandboxProfileListResponse
 	res = client.call(t, "list-profiles", clefpb.ClefOp_CLEF_OP_SANDBOX_PROFILE_LIST, nil, &listResp)
 	if !res.GetOk() || len(listResp.GetProfiles()) != 3 {
@@ -430,7 +401,7 @@ func TestRateLimitDefaultPauseAndManualSetActiveResume(t *testing.T) {
 			RawMessage: "You've hit your usage limit. Try again in 2 minutes.",
 		},
 	})
-	gw.adapters.RegisterAdapter(stub)
+	installTestAdapter(t, gw, stub)
 
 	localPeer := PeerContext{Principal: auth.Principal{Kind: "local", Name: "Mac"}, Transport: "unix-socket"}
 	client := openFailoverPipeClient(t, gw, localPeer)
@@ -518,7 +489,7 @@ func TestSandboxProfileDeleteCleanupAndTrustTier(t *testing.T) {
 	}()
 
 	stub := newFailoverStubAdapter(nil)
-	gw.adapters.RegisterAdapter(stub)
+	installTestAdapter(t, gw, stub)
 
 	localPeer := PeerContext{Principal: auth.Principal{Kind: "local", Name: "Mac"}, Transport: "unix-socket"}
 	localClient := openFailoverPipeClient(t, gw, localPeer)

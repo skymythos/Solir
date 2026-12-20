@@ -1,6 +1,5 @@
 // White-listed Layer 1 Warm Liquid Glass surface primitive.
 // - Dev / Local HTML Demo: renders authentic WebGL2 refractive glass from `bilalgursen/liquid-glass` (MIT).
-// - Production / Reduced Transparency / jsdom: zero-shader CSS fallback; native clients use SwiftUI `.glassEffect()`.
 import type { ReactNode } from "react";
 import { GlassLayer, GlassLens, type GlassOptics } from "@solir/dev-liquid-glass";
 import { cn } from "../lib/utils";

@@ -1,170 +1,454 @@
-use std::path::PathBuf;
-use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::HashMap;
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Manager, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Target {
+    tab_id: String,
+    kind: String,
+    title: String,
+    session_id: String,
+    project_id: Option<String>,
+    target_id: Option<String>,
+}
+
+struct Detached {
+    target: Target,
+    ready: Option<mpsc::Sender<bool>>,
+}
 
 #[derive(Default)]
 pub struct DelightState {
-    active_work_count: AtomicUsize,
+    detached: Mutex<HashMap<String, Detached>>,
+    work: Mutex<Work>,
 }
 
-impl DelightState {
-    pub fn set_active_work_count(&self, count: usize) {
-        self.active_work_count.store(count, Ordering::Relaxed);
-    }
+#[derive(Default)]
+struct Work {
+    dirty: std::collections::HashSet<String>,
+    runs: u32,
+    ptys: u32,
+    seq: u64,
+    pending: Option<(u64, String, Action)>,
+    quitting: bool,
+}
 
-    pub fn active_work_count(&self) -> usize {
-        self.active_work_count.load(Ordering::Relaxed)
+#[derive(Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Action {
+    Quit,
+    Close,
+    Reload,
+}
+
+fn detached_label(id: &str) -> String {
+    format!("detached-{}", hex::encode(id))
+}
+
+fn emit(app: &AppHandle, label: &str, event: &str, payload: serde_json::Value) -> Result<()> {
+    let view = app.get_webview(label).ok_or("Canvas not available")?;
+    view.eval(format!(
+        "window.dispatchEvent(new CustomEvent('solir:{event}',{{detail:{payload}}}))"
+    ))
+    .map_err(|e| e.to_string())
+}
+
+fn host_event(app: &AppHandle, payload: serde_json::Value) -> Result<()> {
+    emit(app, "main", "host-event", payload)
+}
+
+pub fn trusted(label: &str) -> bool {
+    matches!(label, "main" | "mini-overlay") || label.starts_with("detached-")
+}
+
+pub fn canvas_url(url: &tauri::Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    match (url.scheme(), host, url.port()) {
+        ("tauri", "localhost", None) | ("http" | "https", "tauri.localhost", None) => true,
+        ("http", "127.0.0.1", Some(5173)) => cfg!(not(feature = "custom-protocol")),
+        _ => false,
     }
 }
 
-fn detached_label(tab_id: &str) -> String {
-    let clean: String = tab_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    format!("detached-{clean}")
+fn profile_for(home: &std::path::Path, scope: &str) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::new()
+        .chain_update(scope)
+        .chain_update([0])
+        .chain_update(home.as_os_str().as_encoded_bytes())
+        .finalize();
+    let mut id = [0; 16];
+    id.copy_from_slice(&digest[..16]);
+    id
+}
+
+pub fn profile(scope: &str) -> [u8; 16] {
+    let home = crate::sidecar::resolve_solir_home();
+    profile_for(&home.canonicalize().unwrap_or(home), scope)
+}
+
+pub fn init_script(glass: bool) -> String {
+    format!(
+        "window.solirHost='tauri-2';window.solirPlatform='{}';window.solirGlass={glass};",
+        std::env::consts::OS
+    )
 }
 
 #[tauri::command]
-pub fn detach_tab(app: AppHandle, tab_id: String, title: Option<String>) -> Result<bool, String> {
-    let label = detached_label(&tab_id);
-    if let Some(win) = app.get_webview_window(&label) {
-        let _ = win.show();
-        let _ = win.set_focus();
+pub async fn detach_tab(app: AppHandle, webview: Webview, target: Target) -> Result<bool> {
+    if webview.label() != "main"
+        || target.tab_id.is_empty()
+        || target.tab_id.len() > 4096
+        || !matches!(
+            target.kind.as_str(),
+            "terminal" | "files" | "diff" | "browser"
+        )
+    {
+        return Err("Invalid detached target".into());
+    }
+    let label = detached_label(&target.tab_id);
+    if let Some(win) = app.get_window(&label) {
+        win.set_focus().map_err(|e| e.to_string())?;
         return Ok(true);
     }
-    let url_path = format!("index.html?detachedTab={}", tab_id);
-    let win_title = title.unwrap_or_else(|| "Solir".to_string());
-    WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url_path.into()))
-        .title(win_title)
-        .inner_size(960.0, 680.0)
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-#[tauri::command]
-pub fn restore_tab(app: AppHandle, tab_id: String) -> Result<bool, String> {
-    let label = detached_label(&tab_id);
-    if let Some(win) = app.get_webview_window(&label) {
-        win.close().map_err(|e| e.to_string())?;
-    }
-    let _ = app.emit("solir://tab-restored", serde_json::json!({ "tabId": tab_id }));
-    Ok(true)
-}
-
-#[tauri::command]
-pub fn toggle_mini_overlay(app: AppHandle) -> Result<bool, String> {
-    if let Some(win) = app.get_webview_window("mini-overlay") {
-        let visible = win.is_visible().unwrap_or(false);
-        if visible {
-            let _ = win.hide();
+    let title = target.title.clone();
+    let (tx, rx) = mpsc::channel();
+    let state = app.state::<DelightState>();
+    {
+        let mut items = state.detached.lock().map_err(|e| e.to_string())?;
+        if items.contains_key(&label) {
             return Ok(false);
         }
-        let _ = win.show();
-        let _ = win.set_focus();
+        items.insert(
+            label.clone(),
+            Detached {
+                target,
+                ready: Some(tx),
+            },
+        );
+    }
+    let build = WebviewWindowBuilder::new(
+        &app,
+        &label,
+        WebviewUrl::App("index.html?detached=1".into()),
+    )
+    .profile_identifier(profile("canvas"))
+    .on_navigation(canvas_url)
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+    .initialization_script(init_script(false))
+    .title(title)
+    .visible(false)
+    .inner_size(960.0, 680.0)
+    .build();
+    if let Err(err) = build {
+        state
+            .detached
+            .lock()
+            .map_err(|e| e.to_string())?
+            .remove(&label);
+        return Err(err.to_string());
+    }
+    let ready = tauri::async_runtime::spawn_blocking(move || {
+        rx.recv_timeout(Duration::from_secs(30)).unwrap_or(false)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if !ready {
+        if let Some(win) = app.get_window(&label) {
+            win.destroy().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(ready)
+}
+
+#[tauri::command]
+pub fn detached_target(
+    webview: Webview,
+    state: tauri::State<'_, DelightState>,
+) -> Result<Option<Target>> {
+    Ok(state
+        .detached
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get(webview.label())
+        .map(|d| d.target.clone()))
+}
+
+#[tauri::command]
+pub fn detached_bound(
+    webview: Webview,
+    state: tauri::State<'_, DelightState>,
+    success: bool,
+) -> Result<bool> {
+    let sender = state
+        .detached
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get_mut(webview.label())
+        .and_then(|d| d.ready.take())
+        .ok_or("No waiting tab")?;
+    if success {
+        webview.window().show().map_err(|e| e.to_string())?;
+        webview.window().set_focus().map_err(|e| e.to_string())?;
+    }
+    sender.send(success).map_err(|e| e.to_string())?;
+    Ok(success)
+}
+
+#[tauri::command]
+pub fn restore_tab(app: AppHandle, tab_id: String) -> Result<bool> {
+    let Some(win) = app.get_window(&detached_label(&tab_id)) else {
+        return Ok(false);
+    };
+    win.close().map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn toggle_mini_overlay(app: AppHandle) -> Result<bool> {
+    if let Some(win) = app.get_window("mini-overlay") {
+        if win.is_visible().unwrap_or(false) {
+            win.hide().map_err(|e| e.to_string())?;
+            return Ok(false);
+        }
+        win.show().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())?;
         return Ok(true);
     }
-    WebviewWindowBuilder::new(&app, "mini-overlay", WebviewUrl::App("index.html?overlay=mini".into()))
-        .title("Solir")
-        .decorations(false)
-        .always_on_top(true)
-        .inner_size(640.0, 120.0)
-        .resizable(false)
-        .build()
-        .map_err(|e| e.to_string())?;
+    WebviewWindowBuilder::new(
+        &app,
+        "mini-overlay",
+        WebviewUrl::App("index.html?overlay=1".into()),
+    )
+    .profile_identifier(profile("canvas"))
+    .on_navigation(canvas_url)
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+    .initialization_script(init_script(false))
+    .title("Solir")
+    .decorations(false)
+    .always_on_top(true)
+    .inner_size(640.0, 120.0)
+    .resizable(false)
+    .build()
+    .map_err(|e| e.to_string())?;
     Ok(true)
 }
 
 #[tauri::command]
-pub fn submit_overlay_prompt(app: AppHandle, prompt: String) -> Result<bool, String> {
-    let trimmed = prompt.trim().to_string();
-    if trimmed.is_empty() {
-        return Ok(false);
+pub fn submit_overlay_prompt(app: AppHandle, webview: Webview, prompt: String) -> Result<()> {
+    let text = prompt.trim();
+    if webview.label() != "mini-overlay" || text.is_empty() {
+        return Err("Invalid overlay submission".into());
     }
-    let _ = app.emit("solir://overlay-prompt", serde_json::json!({ "prompt": trimmed }));
-    if let Some(overlay) = app.get_webview_window("mini-overlay") {
-        let _ = overlay.hide();
-    }
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.show();
-        let _ = main.set_focus();
-    }
-    Ok(true)
+    host_event(&app, json!({"type":"overlayPromptSubmit","prompt":text}))?;
+    webview.window().hide().map_err(|e| e.to_string())?;
+    crate::focus_or_toggle_main_window(&app, false);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn set_active_work_count(state: tauri::State<'_, DelightState>, count: usize) -> usize {
-    state.set_active_work_count(count);
-    count
+pub fn report_work(
+    state: tauri::State<'_, DelightState>,
+    active_runs: u32,
+    active_ptys: u32,
+) -> Result<()> {
+    let mut w = state.work.lock().map_err(|e| e.to_string())?;
+    w.runs = active_runs;
+    w.ptys = active_ptys;
+    Ok(())
 }
 
 #[tauri::command]
-pub fn capture_appshot(_mode: Option<String>) -> Result<serde_json::Value, String> {
-    Ok(serde_json::json!({
-        "ok": false,
-        "error": "appshot capture requires interactive display session",
-    }))
+pub fn report_dirty(
+    webview: Webview,
+    state: tauri::State<'_, DelightState>,
+    dirty: bool,
+) -> Result<()> {
+    let mut w = state.work.lock().map_err(|e| e.to_string())?;
+    if dirty {
+        w.dirty.insert(webview.label().into());
+    } else {
+        w.dirty.remove(webview.label());
+    }
+    Ok(())
 }
 
-fn resolve_speech_helper() -> Option<PathBuf> {
-    if let Ok(env_bin) = std::env::var("SOLIR_SPEECH_BIN") {
-        let p = PathBuf::from(env_bin.trim());
-        if p.is_file() {
-            return Some(p);
+#[tauri::command]
+pub fn update_tray(app: AppHandle, active_runs: u32, pending_approvals: u32) -> Result<()> {
+    let Some(tray) = app.tray_by_id("solir-tray") else {
+        return Ok(());
+    };
+    let title = match (active_runs, pending_approvals) {
+        (_, n) if n > 0 => format!("! {n}"),
+        (0, _) => String::new(),
+        (n, _) => format!("▶ {n}"),
+    };
+    tray.set_title(Some(&title)).map_err(|e| e.to_string())
+}
+
+fn needs_confirmation(app: &AppHandle, label: &str, action: Action) -> bool {
+    let state = app.state::<DelightState>();
+    let Ok(mut work) = state.work.lock() else {
+        return true;
+    };
+    if work.quitting {
+        return false;
+    }
+    if work.pending.is_some() {
+        return true;
+    }
+    let (unsaved, runs, ptys) = match action {
+        Action::Quit => (!work.dirty.is_empty(), work.runs, work.ptys),
+        _ => (work.dirty.contains(label), 0, 0),
+    };
+    if !unsaved && runs == 0 && ptys == 0 {
+        return false;
+    }
+    work.seq += 1;
+    let id = work.seq;
+    work.pending = Some((id, label.into(), action));
+    drop(work);
+    if let Some(win) = app.get_window(label) {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    let payload =
+        json!({"id":id,"action":action,"unsaved":unsaved,"activeRuns":runs,"activePtys":ptys});
+    if let Err(err) = emit(app, label, "close-request", payload) {
+        eprintln!("Cannot confirm close: {err}");
+        if let Ok(mut work) = state.work.lock() {
+            work.pending = None;
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for candidate in [
-                dir.join("solir-speech"),
-                dir.join("../Helpers/solir-speech"),
-            ] {
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+    true
+}
+
+#[tauri::command]
+pub fn answer_close(
+    app: AppHandle,
+    webview: Webview,
+    state: tauri::State<'_, DelightState>,
+    id: u64,
+    approved: bool,
+) -> Result<()> {
+    let mut work = state.work.lock().map_err(|e| e.to_string())?;
+    let Some((seq, label, action)) = work.pending.as_ref() else {
+        return Err("No close request".into());
+    };
+    if *seq != id || label != webview.label() {
+        return Err("Unmatched close request".into());
+    }
+    let action = *action;
+    work.pending = None;
+    if !approved {
+        return Ok(());
+    }
+    work.quitting = action == Action::Quit;
+    drop(work);
+    match action {
+        Action::Quit => app.exit(0),
+        Action::Close => {
+            crate::browser::redock(&app, webview.label())?;
+            webview.window().destroy().map_err(|e| e.to_string())?;
+        }
+        Action::Reload => webview.reload().map_err(|e| e.to_string())?,
+    }
+    Ok(())
+}
+
+pub fn guard_exit(app: &AppHandle) -> bool {
+    needs_confirmation(app, "main", Action::Quit)
+}
+
+pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
+    let app = window.app_handle();
+    let label = window.label();
+    match event {
+        WindowEvent::CloseRequested { api, .. } if label == "main" => {
+            api.prevent_close();
+            if !guard_exit(app) {
+                app.exit(0);
             }
         }
+        WindowEvent::CloseRequested { api, .. } => {
+            if needs_confirmation(app, label, Action::Close)
+                || crate::browser::redock(app, label).is_err()
+            {
+                api.prevent_close();
+            }
+        }
+        WindowEvent::Destroyed => {
+            app.state::<crate::AppDesktopState>()
+                .sidecar
+                .disconnect(label);
+            app.state::<crate::media::MediaState>().stop(label);
+            let state = app.state::<DelightState>();
+            if let Ok(mut w) = state.work.lock() {
+                w.dirty.remove(label);
+            }
+            let item = state
+                .detached
+                .lock()
+                .ok()
+                .and_then(|mut tabs| tabs.remove(label));
+            if let Some(d) = item {
+                let _ = host_event(
+                    app,
+                    json!({"type":"detachedTabClosed","tabId":d.target.tab_id}),
+                );
+            }
+        }
+        _ => {}
     }
-    None
 }
 
-#[tauri::command]
-pub fn dictation_status(locale: Option<String>) -> serde_json::Value {
-    let Some(bin) = resolve_speech_helper() else {
-        return serde_json::json!({
-            "available": false,
-            "onDeviceSupported": false,
-            "error": "solir-speech helper unavailable",
-        });
-    };
-    let loc = locale.unwrap_or_else(|| "en-US".to_string());
-    let out = Command::new(bin).args(["status", "--locale", &loc]).output();
-    match out {
-        Ok(res) if res.status.success() => serde_json::from_slice(&res.stdout)
-            .unwrap_or_else(|_| serde_json::json!({ "available": false })),
-        _ => serde_json::json!({ "available": false, "onDeviceSupported": false }),
+pub fn menu_action(app: &AppHandle, id: &str) {
+    if id == "reload-view" {
+        if !needs_confirmation(app, "main", Action::Reload) {
+            if let Some(view) = app.get_webview("main") {
+                let _ = view.reload();
+            }
+        }
+        return;
+    }
+    if let Some(action) = id.strip_prefix("solir-") {
+        let _ = host_event(app, json!({"type":"menuAction","action":action}));
     }
 }
 
-#[tauri::command]
-pub fn dictation_transcribe(wav_path: String, locale: Option<String>) -> Result<serde_json::Value, String> {
-    let bin = resolve_speech_helper()
-        .ok_or_else(|| "solir-speech helper unavailable".to_string())?;
-    let loc = locale.unwrap_or_else(|| "en-US".to_string());
-    let out = Command::new(bin)
-        .args(["transcribe", "--file", &wav_path, "--locale", &loc])
-        .output()
-        .map_err(|e| format!("run solir-speech: {e}"))?;
-    let parsed: serde_json::Value =
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("parse solir-speech json: {e}"))?;
-    Ok(parsed)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn partition_browser_and_canvas_storage_by_home() {
+        let home = std::path::Path::new("/home/first");
+        let id = profile_for(home, "canvas");
+        assert_eq!(id, profile_for(home, "canvas"));
+        assert_ne!(id, profile_for(home, "browser"));
+        assert_ne!(
+            id,
+            profile_for(std::path::Path::new("/home/other"), "canvas")
+        );
+    }
+
+    #[test]
+    fn remote_pages_cannot_be_canvas_hosts() {
+        for url in [
+            "https://tauri.localhost.example.com/",
+            "http://127.0.0.1:8000",
+            "https://example.com",
+            "file:///etc/hosts",
+        ] {
+            assert!(!canvas_url(&url.parse().unwrap()));
+        }
+        assert!(!trusted("solir-browser-1"));
+        assert!(trusted("main"));
+        assert_ne!(detached_label("a/b"), detached_label("a:b"));
+    }
 }

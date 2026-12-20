@@ -131,7 +131,6 @@ const (
 	SyncDeltaOp_SYNC_DELTA_OP_TOOL_UPDATED            SyncDeltaOp = 12
 	SyncDeltaOp_SYNC_DELTA_OP_LOCALE_UPDATED          SyncDeltaOp = 13
 	SyncDeltaOp_SYNC_DELTA_OP_REPLAY_COMPLETE         SyncDeltaOp = 14
-	SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED  SyncDeltaOp = 15
 	SyncDeltaOp_SYNC_DELTA_OP_PROFILES_UPDATED        SyncDeltaOp = 16
 	SyncDeltaOp_SYNC_DELTA_OP_AUTOMATIONS_UPDATED     SyncDeltaOp = 17
 	SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED       SyncDeltaOp = 18
@@ -150,6 +149,7 @@ const (
 	SyncDeltaOp_SYNC_DELTA_OP_UPDATER_STATE           SyncDeltaOp = 32
 	SyncDeltaOp_SYNC_DELTA_OP_RATE_LIMIT_HIT          SyncDeltaOp = 33
 	SyncDeltaOp_SYNC_DELTA_OP_SESSION_REVERTED        SyncDeltaOp = 34
+	SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED SyncDeltaOp = 35
 )
 
 // Enum value maps for SyncDeltaOp.
@@ -170,7 +170,6 @@ var (
 		12: "SYNC_DELTA_OP_TOOL_UPDATED",
 		13: "SYNC_DELTA_OP_LOCALE_UPDATED",
 		14: "SYNC_DELTA_OP_REPLAY_COMPLETE",
-		15: "SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED",
 		16: "SYNC_DELTA_OP_PROFILES_UPDATED",
 		17: "SYNC_DELTA_OP_AUTOMATIONS_UPDATED",
 		18: "SYNC_DELTA_OP_CONNECTOR_UPDATED",
@@ -189,6 +188,7 @@ var (
 		32: "SYNC_DELTA_OP_UPDATER_STATE",
 		33: "SYNC_DELTA_OP_RATE_LIMIT_HIT",
 		34: "SYNC_DELTA_OP_SESSION_REVERTED",
+		35: "SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED",
 	}
 	SyncDeltaOp_value = map[string]int32{
 		"SYNC_DELTA_OP_UNSPECIFIED":             0,
@@ -206,7 +206,6 @@ var (
 		"SYNC_DELTA_OP_TOOL_UPDATED":            12,
 		"SYNC_DELTA_OP_LOCALE_UPDATED":          13,
 		"SYNC_DELTA_OP_REPLAY_COMPLETE":         14,
-		"SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED":  15,
 		"SYNC_DELTA_OP_PROFILES_UPDATED":        16,
 		"SYNC_DELTA_OP_AUTOMATIONS_UPDATED":     17,
 		"SYNC_DELTA_OP_CONNECTOR_UPDATED":       18,
@@ -225,6 +224,7 @@ var (
 		"SYNC_DELTA_OP_UPDATER_STATE":           32,
 		"SYNC_DELTA_OP_RATE_LIMIT_HIT":          33,
 		"SYNC_DELTA_OP_SESSION_REVERTED":        34,
+		"SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED": 35,
 	}
 )
 
@@ -1026,7 +1026,7 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x14STATUS_CODE_INTERNAL\x10\r\x12\x1b\n" +
 	"\x17STATUS_CODE_UNAVAILABLE\x10\x0e\x12\x19\n" +
 	"\x15STATUS_CODE_DATA_LOSS\x10\x0f\x12\x1f\n" +
-	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xae\t\n" +
+	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xb5\t\n" +
 	"\vSyncDeltaOp\x12\x1d\n" +
 	"\x19SYNC_DELTA_OP_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_TURN_STARTED\x10\x01\x12\x1e\n" +
@@ -1043,8 +1043,7 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x16SYNC_DELTA_OP_TOOL_LOG\x10\v\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_TOOL_UPDATED\x10\f\x12 \n" +
 	"\x1cSYNC_DELTA_OP_LOCALE_UPDATED\x10\r\x12!\n" +
-	"\x1dSYNC_DELTA_OP_REPLAY_COMPLETE\x10\x0e\x12(\n" +
-	"$SYNC_DELTA_OP_WORKSPACE_TABS_UPDATED\x10\x0f\x12\"\n" +
+	"\x1dSYNC_DELTA_OP_REPLAY_COMPLETE\x10\x0e\x12\"\n" +
 	"\x1eSYNC_DELTA_OP_PROFILES_UPDATED\x10\x10\x12%\n" +
 	"!SYNC_DELTA_OP_AUTOMATIONS_UPDATED\x10\x11\x12#\n" +
 	"\x1fSYNC_DELTA_OP_CONNECTOR_UPDATED\x10\x12\x12\x1f\n" +
@@ -1062,7 +1061,8 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\"SYNC_DELTA_OP_PLUGIN_ACTION_RESULT\x10\x1e\x12\x1f\n" +
 	"\x1bSYNC_DELTA_OP_UPDATER_STATE\x10 \x12 \n" +
 	"\x1cSYNC_DELTA_OP_RATE_LIMIT_HIT\x10!\x12\"\n" +
-	"\x1eSYNC_DELTA_OP_SESSION_REVERTED\x10\"\"\x04\b\x1f\x10\x1fB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x1eSYNC_DELTA_OP_SESSION_REVERTED\x10\"\x12)\n" +
+	"%SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED\x10#\"\x04\b\x0f\x10\x0f\"\x04\b\x1f\x10\x1fB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_wire_proto_rawDescOnce sync.Once

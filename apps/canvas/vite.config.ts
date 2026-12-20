@@ -1,8 +1,9 @@
 import path from "node:path";
-import { defineConfig, type PluginOption } from "vite";
+import { defineConfig, type PluginOption, type Rollup, type Alias } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
+import { canvasChunk, splitMermaidParser } from "./chunks";
 
 export default defineConfig(({ command, mode }) => {
   const isEmbed = mode === "embed";
@@ -24,7 +25,7 @@ export default defineConfig(({ command, mode }) => {
 
   let outDir = "dist";
   if (isDemo) {
-    outDir = path.resolve(__dirname, "../../design/dist-demo");
+    outDir = path.resolve(__dirname, "../../dist/preview");
   }
 
   const plugins: PluginOption[] = [
@@ -39,18 +40,30 @@ export default defineConfig(({ command, mode }) => {
     plugins.push(viteSingleFile());
   }
 
-  return {
-    resolve: {
-      alias: {
-        "@solir/dev-liquid-glass": devGlassEntry,
-        "@solir/dev-host-modules": devHostEntry,
+  const alias: Alias[] = [
+    { find: "@solir/dev-liquid-glass", replacement: devGlassEntry },
+    { find: "@solir/dev-host-modules", replacement: devHostEntry },
+  ];
+  const rollupOptions: Rollup.RollupOptions = {};
+  if (command === "build" && !isDemo) {
+    rollupOptions.output = { manualChunks: canvasChunk };
+    plugins.push(splitMermaidParser());
+    alias.push(
+      {
+        find: "elkjs/lib/elk.bundled.js",
+        replacement: path.resolve(__dirname, "src/elkLayout.ts"),
       },
-    },
+      { find: /^pdfjs-dist$/, replacement: "pdfjs-dist/build/pdf.min.mjs" }
+    );
+  }
+  return {
+    resolve: { alias },
     plugins,
     server: {
       port: 5173,
     },
     build: {
+      rollupOptions,
       outDir,
       emptyOutDir: true,
       sourcemap: !isEmbed && !isDemo,

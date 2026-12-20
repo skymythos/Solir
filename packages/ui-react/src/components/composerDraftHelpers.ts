@@ -1,15 +1,8 @@
-import type { FollowUpQueueMode, StreamBlock } from "@solir/protocol";
+import type { StreamBlock } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
-import {
-  readFileAsDataUrl,
-  registerAttachmentPreview,
-  resolvePastedFilename,
-} from "./composerPaste";
-
-export const COMPOSER_MIN_HEIGHT_PX = 44;
-export const COMPOSER_MAX_HEIGHT_PX = 200;
 
 export interface ComposerSubmitTarget {
+  readonly viewKey?: string;
   readonly activeSessionId: string;
   readonly selectedCli: string;
   readonly selectedModel: string;
@@ -18,29 +11,6 @@ export interface ComposerSubmitTarget {
   readonly mountedSkills: readonly string[];
   readonly mountedMcps: readonly string[];
   readonly isStreaming: boolean;
-  readonly followUpQueueMode: FollowUpQueueMode;
-}
-
-export function syncTextareaHeight(el: HTMLTextAreaElement | null): void {
-  if (!el) return;
-  el.style.height = "auto";
-  const next = Math.min(Math.max(el.scrollHeight, COMPOSER_MIN_HEIGHT_PX), COMPOSER_MAX_HEIGHT_PX);
-  el.style.height = `${next}px`;
-}
-
-export function uploadComposerFiles(
-  files: readonly File[],
-  dispatch: IntentDispatcher["dispatch"]
-): void {
-  const now = Date.now();
-  files.forEach((file, idx) => {
-    const filename = resolvePastedFilename(file, idx, now);
-    readFileAsDataUrl(file, (dataUrl, contentBase64) => {
-      if (!contentBase64) return;
-      registerAttachmentPreview(filename, dataUrl);
-      void dispatch({ kind: "composer.uploadAttachment", filename, contentBase64 });
-    });
-  });
 }
 
 export function collectSessionUserPrompts(
@@ -55,15 +25,6 @@ export function collectSessionUserPrompts(
     if (trimmed) prompts.push(trimmed);
   }
   return prompts;
-}
-
-export function resolveEffectiveFollowUpMode(
-  defaultMode: FollowUpQueueMode,
-  invert: boolean
-): FollowUpQueueMode {
-  if (!invert) return defaultMode;
-  if (defaultMode === "steer") return "queue";
-  return "steer";
 }
 
 export function tryDirectSlashSubmit(
@@ -92,39 +53,20 @@ export function dispatchComposerSubmit(
   dispatch: IntentDispatcher["dispatch"],
   st: ComposerSubmitTarget,
   trimmed: string,
-  invertFollowUp: boolean
+  verifyScriptSha256?: string
 ): void {
+  if (st.isStreaming) return;
   const slashResult = tryDirectSlashSubmit(trimmed, st.activeSessionId, dispatch);
-  if (slashResult.handled) return;
-  const promptText = slashResult.remainingPrompt;
-  if (!promptText && st.attachments.length === 0) return;
-
-  const idempotencyKey = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  if (st.isStreaming) {
-    if (!st.activeSessionId || !promptText) return;
-    const mode = resolveEffectiveFollowUpMode(st.followUpQueueMode, invertFollowUp);
-    if (mode === "queue") {
-      void dispatch({
-        kind: "session.queueUpsert",
-        sessionId: st.activeSessionId,
-        mutation: "enqueue",
-        prompt: promptText,
-        model: st.selectedModel,
-        effort: st.selectedEffort,
-      });
-      return;
-    }
-    void dispatch({
-      kind: "session.steer",
-      sessionId: st.activeSessionId,
-      prompt: promptText,
-      idempotencyKey,
-    });
+  if (slashResult.handled) {
+    if (st.viewKey) void dispatch({ kind: "composer.edit", viewKey: st.viewKey, text: "" });
     return;
   }
-
+  const promptText = slashResult.remainingPrompt;
+  if (!promptText) return;
+  const idempotencyKey = crypto.randomUUID();
   void dispatch({
     kind: "chat.send",
+    ...(verifyScriptSha256 && { verifyScriptSha256 }),
     sessionId: st.activeSessionId,
     prompt: promptText,
     cli: st.selectedCli,

@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"net"
 	"net/http"
 	"os"
@@ -108,7 +108,7 @@ func newWaveTestEnv(t *testing.T) *waveTestEnv {
 func callCoordToolDirect(
 	client *http.Client,
 	sockPath, token, projectID, sessionID, name string,
-	input map[string]any,
+	input any,
 ) (map[string]any, error) {
 	if sockPath == "" {
 		return nil, errors.New("empty coordinator socket path")
@@ -134,17 +134,12 @@ func callCoordToolDirect(
 	req.Header.Set("X-Solir-Project-Id", projectID)
 	req.Header.Set("X-Solir-Session-Id", sessionID)
 
-	res, err := client.Do(req)
+	status, raw, err := httpbody.Do(client, req, 16<<20)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = res.Body.Close() }()
-	raw, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("tool %s HTTP %d: %s", name, res.StatusCode, string(raw))
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("tool %s HTTP %d: %s", name, status, string(raw))
 	}
 	var toolRes struct {
 		Content []struct {
@@ -181,7 +176,9 @@ func TestCoordinationWaveKnowledgeArtifactsAndMemoryTracking(t *testing.T) {
 	release := make(chan struct{})
 	wakeupCh := make(chan string, 2)
 
-	env.gw.toolExecHook = func(_ context.Context, sessionID, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	env.gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		sessionID := sendReq.GetSessionId()
+		prompt := sendReq.GetPrompt()
 		if sessionID == env.mainID {
 			wakeupCh <- prompt
 			return parsedCLIOutput{Text: "Wave synthesized"}, nil
@@ -244,7 +241,9 @@ func TestCoordinationWaveFailureOrAllDoneEscalation(t *testing.T) {
 	releaseB := make(chan struct{})
 	wakeupCh := make(chan string, 2)
 
-	env.gw.toolExecHook = func(_ context.Context, sessionID, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	env.gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		sessionID := sendReq.GetSessionId()
+		prompt := sendReq.GetPrompt()
 		if sessionID == env.mainID {
 			wakeupCh <- prompt
 			return parsedCLIOutput{Text: "Handled escalation"}, nil
@@ -303,14 +302,16 @@ func TestCoordinationWaveFailureOrAllDoneEscalation(t *testing.T) {
 	}
 }
 
-func TestCoordinationWaveBudgetGuardAndUserCoalescing(t *testing.T) {
+func TestCoordinationWaveBudgetGuardAndExplicitPrompt(t *testing.T) {
 	env := newWaveTestEnv(t)
 	env.gw.maxCoordWaves = 2
 	var mu sync.Mutex
 	mainPrompts := make([]string, 0, 4)
 	promptCh := make(chan string, 4)
 
-	env.gw.toolExecHook = func(_ context.Context, sessionID, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	env.gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		sessionID := sendReq.GetSessionId()
+		prompt := sendReq.GetPrompt()
 		if sessionID == env.mainID {
 			mu.Lock()
 			mainPrompts = append(mainPrompts, prompt)
@@ -374,41 +375,22 @@ func TestCoordinationWaveBudgetGuardAndUserCoalescing(t *testing.T) {
 
 	var sendRes clefpb.SendPromptResponse
 	callGatewayTestRPC(t, env.clientPipe, "user-send", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
-		SessionId: env.mainID, ProjectId: env.project.GetId(), ToolId: "claude", Prompt: "Summarize status",
+		SessionId: env.mainID, ToolId: "claude", Prompt: "Summarize status",
 	}, &sendRes)
-	coalesced := waitPromptChannel(t, promptCh, "coalesced user prompt")
-	if !strings.HasPrefix(coalesced, "[Completed Background Threads Summary]") {
-		t.Fatalf("expected coalesced prefix, got %q", coalesced)
+	if got := waitPromptChannel(t, promptCh, "explicit prompt"); got != "Summarize status" {
+		t.Fatalf("implicit background context: %q", got)
 	}
-	if !strings.Contains(coalesced, "th-queued-9") || !strings.Contains(coalesced, "Summarize status") {
-		t.Fatalf("expected queued summary + user prompt, got %q", coalesced)
+	env.gw.asyncMu.Lock()
+	defer env.gw.asyncMu.Unlock()
+	if len(env.gw.pendingWakeups[env.mainID]) != 1 {
+		t.Fatal("pending summaries consumed without permission")
 	}
 
-	env.gw.asyncMu.Lock()
-	depthAfterReset := env.gw.waveDepthByParent[env.mainID]
-	queuedRemaining := len(env.gw.pendingWakeups[env.mainID])
-	env.gw.asyncMu.Unlock()
-	if depthAfterReset != 0 || queuedRemaining != 0 {
-		t.Fatalf("expected depth=0 and queued=0 after user prompt, got depth=%d queued=%d", depthAfterReset, queuedRemaining)
-	}
 }
 
 func connectWaveTestPipe(t *testing.T, gw *Gateway) (net.Conn, func()) {
 	t.Helper()
-	serverPipe, clientPipe := net.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
-	serveDone := make(chan struct{})
-	go func() {
-		defer close(serveDone)
-		_ = gw.ServeStream(ctx, serverPipe, PeerContext{Transport: "unix-socket"})
-	}()
-	cleanupFn := func() {
-		cancel()
-		_ = clientPipe.Close()
-		_ = serverPipe.Close()
-		<-serveDone
-	}
-	return clientPipe, cleanupFn
+	return startPeerPipe(t, gw, PeerContext{Transport: "unix-socket"})
 }
 
 func TestCoordinationWaveRestartRecovery(t *testing.T) {
@@ -553,7 +535,6 @@ func TestCoordinationWaveChildApprovalBubbling(t *testing.T) {
 		ProjectId:       env.project.GetId(),
 		ParentSessionId: env.mainID,
 		ToolId:          "claude",
-		UseWorktree:     true,
 	}, &child)
 
 	env.gw.setSessionRunStatus(child.GetId(), "running")
@@ -624,7 +605,10 @@ func TestCoordinationWaveDispatchDefaultsToAsyncAndPreservesPreferences(t *testi
 	wakeupTurns := make(chan capturedTurn, 1)
 	initialMainDone := make(chan struct{}, 1)
 
-	env.gw.toolExecHook = func(_ context.Context, sessionID, _ string, toolID string, prompt string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	env.gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		sessionID := sendReq.GetSessionId()
+		toolID := sendReq.GetToolId()
+		prompt := sendReq.GetPrompt()
 		if sessionID == env.mainID {
 			if strings.Contains(prompt, "analyze project") {
 				initialMainDone <- struct{}{}
@@ -652,7 +636,6 @@ func TestCoordinationWaveDispatchDefaultsToAsyncAndPreservesPreferences(t *testi
 	var sendRes clefpb.SendPromptResponse
 	callGatewayTestRPC(t, env.clientPipe, "main-pref", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
 		SessionId: env.mainID,
-		ProjectId: env.project.GetId(),
 		ToolId:    "agy",
 		Model:     "gemini-4-neon",
 		Effort:    "high",
@@ -727,7 +710,9 @@ func TestCoordinationWaveConcurrencyLimitAndMultiWaveIsolation(t *testing.T) {
 	releaseTwo := make(chan struct{})
 	wakeupCh := make(chan string, 4)
 
-	env.gw.toolExecHook = func(_ context.Context, sessionID, _ string, _ string, prompt string, _ *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	env.gw.toolExecHook = func(_ context.Context, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		sessionID := sendReq.GetSessionId()
+		prompt := sendReq.GetPrompt()
 		if sessionID == env.mainID {
 			wakeupCh <- prompt
 			return parsedCLIOutput{Text: "ok"}, nil
@@ -801,5 +786,72 @@ func TestCoordinationWaveConcurrencyLimitAndMultiWaveIsolation(t *testing.T) {
 	env.gw.asyncMu.Unlock()
 	if remaining != 0 {
 		t.Fatalf("expected activeWaves empty after both waves finish, got %d", remaining)
+	}
+}
+
+func TestCoordinateDrainsOnceAfterFastWorker(t *testing.T) {
+	env := newWaveTestEnv(t)
+	g, parent, project := env.gw, env.mainID, env.project.GetId()
+	const run = "dispatch-run"
+	g.turnModes.Store(parent, "coordinate")
+	end := g.beginSessionRun(parent, run)
+	cfg, _, err := g.prepareCoordinatorForRun(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callCoordToolDirect(env.client, cfg.SocketPath, cfg.Token, project, parent, "project_list_threads", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if g.allowDispatchTool(parent, "solir_create_employee") || !g.allowDispatchTool(parent, "project_dispatch_thread") {
+		t.Fatal("dispatch capability scope")
+	}
+	wake := make(chan string, 3)
+	g.toolExecHook = func(_ context.Context, req *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		if req.GetWorkspaceMode() != "read" {
+			return parsedCLIOutput{}, errors.New("unexpected review access")
+		}
+		wake <- req.GetPrompt()
+		return parsedCLIOutput{Text: "reviewed"}, nil
+	}
+	for _, id := range []string{"first", "second"} {
+		g.registerAsyncThreadInWave(project, parent, id, run, wakePolicyAllDone)
+		report := threadCompletionSummary{ThreadID: id, Status: "done"}
+		g.completeAsyncThreadInWave(project, parent, run, report)
+		g.completeAsyncThreadInWave(project, parent, run, report)
+	}
+	waves, _, _ := g.snapshotAsyncCoordinationState()
+	if len(waves) != 1 || len(waves[0].Completed) != 2 || len(waves[0].PendingThreadIDs) != 0 {
+		t.Fatalf("unexpected batch: %+v", waves)
+	}
+	end()
+	if g.allowDispatchTool(parent, "project_dispatch_thread") {
+		t.Fatal("dispatch after turn completed")
+	}
+	g.finishDispatch(parent, run)
+	g.finishDispatch(parent, run)
+	prompt := waitPromptChannel(t, wake, "review")
+	g.asyncWG.Wait()
+	if _, err := callCoordToolDirect(env.client, cfg.SocketPath, cfg.Token, project, parent, "project_list_threads", map[string]any{}); err == nil {
+		t.Fatal("expired dispatch was accepted")
+	}
+	if len(wake) != 0 || !strings.Contains(prompt, "first") || !strings.Contains(prompt, "second") {
+		t.Fatal(prompt)
+	}
+}
+
+func TestVerificationLocalSubmissionStartsNewWaveBudget(t *testing.T) {
+	env := newWaveTestEnv(t)
+	g := env.gw
+	g.asyncMu.Lock()
+	g.waveDepthByParent[env.mainID] = g.coordWaveLimit()
+	g.waveDepthByParent["other"] = 1
+	g.asyncMu.Unlock()
+	var res clefpb.SendPromptResponse
+	callGatewayTestRPC(t, env.clientPipe, "new-budget", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{SessionId: env.mainID, WorkspaceMode: "coordinate", ToolId: "claude", Prompt: "Review source"}, &res)
+	g.asyncWG.Wait()
+	g.asyncMu.Lock()
+	defer g.asyncMu.Unlock()
+	if g.waveDepthByParent[env.mainID] != 0 || g.waveDepthByParent["other"] != 1 {
+		t.Fatal("new submission did not reset only its own budget")
 	}
 }

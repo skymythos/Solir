@@ -79,22 +79,6 @@ func AcquireInstanceLock(solirHome, socketPath string) (*InstanceLock, error) {
 	return nil, fmt.Errorf("%w: lock contention at %s", ErrDaemonAlreadyRunning, lockPath)
 }
 
-func (l *InstanceLock) Path() string {
-	if l == nil {
-		return ""
-	}
-	return l.path
-}
-
-func (l *InstanceLock) Record() InstanceLockRecord {
-	if l == nil {
-		return InstanceLockRecord{}
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.record
-}
-
 func (l *InstanceLock) RefreshHeartbeat() error {
 	if l == nil {
 		return errors.New("instance lock is nil")

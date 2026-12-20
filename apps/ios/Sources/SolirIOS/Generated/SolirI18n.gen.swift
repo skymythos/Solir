@@ -2,229 +2,110 @@
 import Foundation
 
 public enum SolirTextKey: Int, CaseIterable, Sendable {
-    case navChat = 0
-    case navAutomation = 1
-    case navEmployees = 2
-    case navMarket = 3
-    case toolbarToggleSidebar = 4
-    case toolbarOpenDrawer = 5
-    case toolbarExpandSidebar = 6
-    case toolbarCollapseSidebar = 7
-    case toolbarQuickCommand = 8
-    case toolbarQuickCommandAria = 9
-    case toolbarSideChat = 10
-    case toolbarSideChatTooltip = 11
-    case toolbarSideChatAria = 12
-    case toolbarWorkbench = 13
-    case toolbarWorkbenchTooltip = 14
-    case toolbarWorkbenchAria = 15
-    case toolbarMaximizeWindow = 16
-    case toolbarRestoreWindow = 17
-    case toolbarSwitchToDark = 18
-    case toolbarSwitchToLight = 19
-    case sidebarNewChat = 20
-    case sidebarNewQuickChatAria = 21
-    case sidebarSearchPlaceholder = 22
-    case sidebarSearchAria = 23
-    case sidebarQuickChats = 24
-    case sidebarWorkspaces = 25
-    case sidebarAddProjectAria = 26
-    case sidebarOpenChat = 27
-    case sidebarDeleteChat = 28
-    case sidebarPendingCountOne = 29
-    case sidebarPendingCountOther = 30
-    case sidebarSettings = 31
-    case sidebarNavTitle = 32
-    case workbenchTitle = 33
-    case workbenchCloseAria = 34
-    case workbenchTabDiff = 35
-    case workbenchTabFiles = 36
-    case workbenchTabApprovals = 37
-    case workbenchTabP2p = 38
-    case workbenchTabTerminal = 39
-    case workbenchTerminalReady = 40
-    case approvalTitle = 41
-    case approvalDescription = 42
-    case approvalActionLabel = 43
-    case approvalImpactScopeLabel = 44
-    case approvalChannelLabel = 45
-    case approvalApprovalIdLabel = 46
-    case approvalDefaultSummary = 47
-    case approvalDefaultScope = 48
-    case approvalReviewButton = 49
-    case approvalDeferButton = 50
-    case approvalRejectButton = 51
-    case approvalApproveButton = 52
-    case approvalAwaitingSignature = 53
-    case approvalBiometricApprove = 54
-    case approvalFaceIdApprove = 55
-    case approvalBiometricTitle = 56
-    case approvalBiometricReason = 57
-    case approvalBiometricFailed = 58
-    case trayShow = 59
-    case trayHide = 60
-    case trayQuit = 61
-    case sidebarArchiveChat = 62
-    case sidebarArchiveProject = 63
-    case sidebarDeleteProject = 64
-    case toolbarSessionOverview = 65
-    case sidebarNoChatsYet = 66
-    case sidebarNoProjectsYet = 67
-    case sidebarOpenProject = 68
-    case sidebarDirsUnit = 69
-    case adeModeChat = 70
-    case adeModeCode = 71
-    case adeDestHome = 72
-    case adeDestReview = 73
-    case adeDestAgents = 74
-    case adeDestSkills = 75
-    case adeDestMcp = 76
-    case adePinnedSection = 77
-    case adeDestinationsSection = 78
-    case adeNewProjectSession = 79
-    case adeChatModeHint = 80
-    case reviewTitle = 81
-    case reviewBackToSidebar = 82
-    case reviewPendingApprovals = 83
-    case reviewChangedFiles = 84
-    case reviewNoApprovals = 85
-    case reviewNoDiffs = 86
-    case worktreeTitle = 87
-    case worktreeRefresh = 88
-    case worktreeCreate = 89
-    case worktreeDelete = 90
-    case worktreeNamePlaceholder = 91
-    case worktreeBranchPlaceholder = 92
-    case worktreeMainBadge = 93
-    case worktreeDirtyBadge = 94
-    case worktreeEmpty = 95
-    case toolbarLayoutChat = 96
-    case toolbarLayoutSplit = 97
-    case toolbarLayoutFull = 98
-    case toolbarCycleLayout = 99
-    case toolbarReopenTab = 100
-    case toolbarToggleTerminal = 101
-    case toolbarInspectorToggle = 102
-    case inspectorActiveSession = 103
-    case inspectorNoActiveSession = 104
-    case inspectorQuickActions = 105
-    case inspectorOpenDiff = 106
-    case inspectorOpenFiles = 107
-    case inspectorOpenTerminal = 108
-    case inspectorOpenSideChat = 109
-    case inspectorStreaming = 110
-    case inspectorIdle = 111
-    case inspectorModelLabel = 112
-    case inspectorProjectLabel = 113
-    case inspectorStatusLabel = 114
-    case inspectorCliLabel = 115
-    case inspectorOpenBrowser = 116
-    case sidebarMainChat = 117
-    case sidebarNewThread = 118
-    case sidebarMergeThread = 119
-    case sidebarOpenThreadChat = 120
-    case workbenchRefreshDiff = 121
-    case workbenchMergeToMain = 122
-    case workbenchMergeAndArchive = 123
-    case composerContextWindow = 124
-    case composerContextWindowSummary = 125
-    case composerCliReported = 126
-    case composerEstimated = 127
-    case composerInputTokens = 128
-    case composerCachedTokens = 129
-    case composerOutputTokens = 130
-    case composerRemainingTokens = 131
-    case composerEstimatedHint = 132
-    case composerPlaceholder = 133
-    case composerAttachTooltip = 134
-    case composerAttachDialogTitle = 135
-    case composerEnginePopoverTooltip = 136
-    case composerStopTooltip = 137
-    case composerSendTooltip = 138
-    case composerLocalHost = 139
-    case composerNoProject = 140
-    case composerSwitchProjectTooltip = 141
-    case composerSwitchProjectTitle = 142
-    case composerFilterProjects = 143
-    case composerQuickChatOption = 144
-    case composerAddProjectOption = 145
-    case composerBranchTitle = 146
-    case composerBoundDirsTitle = 147
-    case composerRevealInFinder = 148
-    case composerTelemetryTitle = 149
-    case composerRuntimeModeLabel = 150
-    case composerRuntimeLive = 151
-    case composerRuntimeOffline = 152
-    case composerEphemeralConfigLabel = 153
-    case composerZeroIntrusionNote = 154
-    case composerSessionLocked = 155
-    case composerExecutionEngine = 156
-    case composerModelSection = 157
-    case composerEffortDefault = 158
-    case composerEffortAuto = 159
-    case composerEffortMinimal = 160
-    case composerEffortLow = 161
-    case composerEffortMedium = 162
-    case composerEffortHigh = 163
-    case composerEffortMax = 164
-    case composerEffortXhigh = 165
-    case composerEffortResetTooltip = 166
-    case composerSlashTitle = 167
-    case composerSlashEmpty = 168
-    case composerSlashSkillsSection = 169
-    case composerSlashMcpsSection = 170
-    case quickmenuOverview = 171
-    case quickmenuReview = 172
-    case quickmenuFiles = 173
-    case quickmenuTerminal = 174
-    case quickmenuMcp = 175
-    case quickmenuBrowser = 176
-    case quickmenuSideChat = 177
-    case quickmenuApprovals = 178
-    case quickmenuPlugins = 179
-    case quickmenuThreads = 180
-    case quickmenuPendingApprovals = 181
-    case reviewAnnotationsSection = 182
-    case reviewNoAnnotations = 183
-    case reviewSendAnnotationsBatch = 184
-    case reviewClearAnnotations = 185
-    case reviewAnnotationNoComment = 186
-    case composerQuoting = 187
-    case composerClearQuote = 188
+    case navAutomation = 0
+    case toolbarOpenDrawer = 1
+    case toolbarExpandSidebar = 2
+    case toolbarQuickCommandAria = 3
+    case toolbarSideChatAria = 4
+    case toolbarWorkbenchAria = 5
+    case sidebarNewChat = 6
+    case sidebarNewQuickChatAria = 7
+    case sidebarSearchPlaceholder = 8
+    case sidebarSearchAria = 9
+    case sidebarWorkspaces = 10
+    case sidebarAddProjectAria = 11
+    case sidebarOpenChat = 12
+    case sidebarDeleteChat = 13
+    case sidebarPendingCountOne = 14
+    case sidebarPendingCountOther = 15
+    case sidebarSettings = 16
+    case sidebarNavTitle = 17
+    case workbenchTitle = 18
+    case workbenchCloseAria = 19
+    case workbenchTabDiff = 20
+    case workbenchTabFiles = 21
+    case workbenchTabApprovals = 22
+    case workbenchTabP2p = 23
+    case approvalTitle = 24
+    case approvalDescription = 25
+    case approvalImpactScopeLabel = 26
+    case approvalApprovalIdLabel = 27
+    case approvalDefaultSummary = 28
+    case approvalDefaultScope = 29
+    case approvalReviewButton = 30
+    case approvalRejectButton = 31
+    case approvalApproveButton = 32
+    case approvalAwaitingSignature = 33
+    case approvalBiometricApprove = 34
+    case approvalFaceIdApprove = 35
+    case approvalBiometricTitle = 36
+    case approvalBiometricReason = 37
+    case approvalBiometricFailed = 38
+    case trayShow = 39
+    case trayHide = 40
+    case trayQuit = 41
+    case sidebarArchiveChat = 42
+    case sidebarArchiveProject = 43
+    case sidebarOpenProject = 44
+    case adeDestHome = 45
+    case adeDestReview = 46
+    case adeDestAgents = 47
+    case adePinnedSection = 48
+    case reviewTitle = 49
+    case reviewPendingApprovals = 50
+    case reviewChangedFiles = 51
+    case reviewNoApprovals = 52
+    case reviewNoDiffs = 53
+    case worktreeTitle = 54
+    case worktreeCreate = 55
+    case worktreeDelete = 56
+    case worktreeNamePlaceholder = 57
+    case worktreeBranchPlaceholder = 58
+    case worktreeMainBadge = 59
+    case worktreeDirtyBadge = 60
+    case worktreeEmpty = 61
+    case sidebarNewThread = 62
+    case sidebarMergeThread = 63
+    case workbenchRefreshDiff = 64
+    case workbenchMergeToMain = 65
+    case workbenchMergeAndArchive = 66
+    case composerPlaceholder = 67
+    case composerAttachTooltip = 68
+    case composerBoundDirsTitle = 69
+    case composerSlashTitle = 70
+    case composerSlashEmpty = 71
+    case reviewAnnotationsSection = 72
+    case reviewNoAnnotations = 73
+    case reviewSendAnnotationsBatch = 74
+    case reviewClearAnnotations = 75
+    case reviewAnnotationNoComment = 76
+    case composerClearQuote = 77
+    case browserReload = 78
+    case approvalNetwork = 79
+    case approvalRemember = 80
+    case approvalRememberHint = 81
+    case approvalRememberHost = 82
+    case approvalHostHint = 83
+    case approvalRunTurn = 84
 }
 
 public enum SolirBundledI18n {
-    public static let bundledSeq: Int = 1
-    public static let schemaHash: String = "240e452617e6bd94"
-    public static let revision: String = "192978ebd68e8254"
-    public static let keyCount: Int = 189
+    public static let bundledSeq: Int = 2
+    public static let schemaHash: String = "45908e51b84c29c6"
+    public static let revision: String = "7aa8198f416ccfa4"
+    public static let keyCount: Int = 85
 
     public static let enUS: [String] = [
-        "Solir",
-        "Automations",
-        "Agents",
-        "Plugins",
-        "Toggle Sidebar",
+        "Automation",
         "Open navigation drawer",
         "Expand sidebar",
-        "Collapse sidebar",
-        "Quick Command Palette (⌘K)",
         "Open quick command palette",
-        "Side Chat",
-        "Parallel ephemeral Side Chat (keeps main context clean)",
-        "Toggle parallel Side Chat",
-        "Workbench",
-        "Toggle engineering workbench pane",
+        "Side chat messages",
         "Toggle Workbench",
-        "Maximize window (or double-click title bar)",
-        "Restore window size (or double-click title bar)",
-        "Switch to Dark Mode",
-        "Switch to Light Mode",
         "New Chat",
-        "New Quick Chat",
+        "New chat",
         "Search chats & projects",
         "Search chats and projects",
-        "Quick Chats",
         "Projects",
         "Add local project",
         "Open Chat",
@@ -239,21 +120,16 @@ public enum SolirBundledI18n {
         "Files",
         "Approvals",
         "P2P",
-        "Terminal",
-        "Zero-loss PTY hot handover channel ready (4 MiB ring buffer)",
         "High-Risk Action Approval",
-        "Enforces INV-09: this opaque security surface is isolated from glass translucency and requires a signed solird confirmation. Optimistic approval is disabled.",
-        "Action",
+        "Check the action and its scope before allowing it.",
         "Impact Scope",
-        "Channel",
         "Approval ID",
         "High-risk controlled action",
         "Local Workspace",
         "Review Approval",
-        "Defer",
         "Reject",
-        "Approve & Execute",
-        "Awaiting solird signature…",
+        "Allow once",
+        "Confirming…",
         "Verify & Approve",
         "Verify with Face ID & Approve",
         "Solir Security Approval",
@@ -264,31 +140,17 @@ public enum SolirBundledI18n {
         "Quit Solir",
         "Archive Chat",
         "Archive Project",
-        "Delete Project",
-        "Current Session Overview",
-        "No chats yet",
-        "No projects yet · Add",
         "Open Project",
-        "dirs",
-        "Chat",
-        "Code",
         "Home",
         "Review",
         "Agents",
-        "Skills",
-        "MCP",
         "Pinned",
-        "Destinations",
-        "New Project Chat",
-        "Projectless quick chats",
         "Review Queue",
-        "Back",
         "Pending Approvals",
         "Changed Files",
         "No pending approvals",
         "No changed files",
         "Worktrees",
-        "Refresh Worktrees",
         "Create Worktree",
         "Delete Worktree",
         "Worktree name",
@@ -296,127 +158,42 @@ public enum SolirBundledI18n {
         "Main",
         "Dirty",
         "No worktrees loaded",
-        "Chat Layout",
-        "Split Layout",
-        "Full Workbench",
-        "Cycle Layout Mode",
-        "Reopen Closed Tab",
-        "Toggle Terminal",
-        "Toggle Inspector",
-        "Active Session",
-        "No active session",
-        "Quick Workbench",
-        "Open Diff",
-        "Open Files",
-        "Open Terminal",
-        "Open Side Chat",
-        "Streaming",
-        "Idle",
-        "Model",
-        "Project",
-        "Status",
-        "Agent",
-        "Open Browser",
-        "Main Chat",
         "New Thread",
         "Merge to Main",
-        "Open Thread Chat",
         "Refresh",
         "Merge",
         "Merge & Close",
-        "Context Window",
-        "Context window: {{used}} / {{window}} ({{percent}}%)",
-        "CLI Reported",
-        "Estimated",
-        "Input Tokens",
-        "Cached Tokens",
-        "Output Tokens",
-        "Remaining",
-        "Updates with exact CLI token telemetry after the next turn completes.",
         "Ask Solir to run an engineering task, review diffs, or type / to mount Skill or MCP...",
         "Attach file to inputs/",
-        "Select files to attach (inputs/)",
-        "Select CLI engine, model, and reasoning effort",
-        "Stop generating",
-        "Send prompt (Return)",
-        "Local",
-        "No Project",
-        "Quickly switch active project",
-        "Switch Project",
-        "Filter projects…",
-        "Quick Chat (No Project)",
-        "Add Project…",
-        "Branch",
         "Bound Directories",
-        "Reveal in Finder",
-        "Local Daemon",
-        "Runtime Mode",
-        "Live (solird)",
-        "Offline",
-        "Ephemeral Config",
-        "Zero-intrusion guarantee: never mutates ~/.claude, ~/.codex, or ~/.gemini.",
-        "Session Locked",
-        "Execution Engine (CLI)",
-        "Model",
-        "Default",
-        "Auto",
-        "Minimal",
-        "Low",
-        "Medium",
-        "High",
-        "Max",
-        "XHigh",
-        "Reset to Default effort",
         "Mount Skill or MCP",
         "No matching skills or MCP servers",
-        "Skills",
-        "MCP Servers",
-        "Overview",
-        "Review",
-        "Files",
-        "Terminal",
-        "MCP",
-        "Browser",
-        "Side Chat",
-        "Approvals",
-        "Plugins & Skills",
-        "Threads",
-        "Pending Approvals",
         "Batch Annotations",
         "No browser annotations",
         "Send to AI ({{count}})",
         "Clear",
         "No note added yet",
-        "Quoting",
         "Remove quote",
+        "Reload",
+        "Network access",
+        "Always allow",
+        "Only this exact action for this runtime in this thread. Revoke in Settings under Trust.",
+        "Always allow this host",
+        "Only this host across all local projects. Revoke in Settings under Trust.",
+        "Allow this turn to run?",
     ]
 
     public static let zhCN: [String] = [
-        "Solir",
         "自动化",
-        "员工",
-        "插件",
-        "展开 / 收起侧栏",
         "打开导航抽屉",
         "展开侧栏",
-        "收起侧栏",
-        "快速指令面板 (⌘K)",
         "打开快速指令面板",
-        "Side Chat",
-        "平行临时对话（不污染主上下文）",
-        "开关平行 Side Chat",
-        "工作台",
-        "开关右侧工程工作台",
+        "侧边对话消息",
         "开关工作台",
-        "最大化窗口（或双击标题栏）",
-        "还原窗口大小（或双击标题栏）",
-        "切换到深色模式",
-        "切换到浅色模式",
         "新建对话",
-        "新建 Quick Chat",
+        "新建对话",
         "搜索对话与项目",
         "搜索对话与项目",
-        "快速对话",
         "项目",
         "添加本地项目",
         "打开对话",
@@ -431,21 +208,16 @@ public enum SolirBundledI18n {
         "文件",
         "审批",
         "P2P",
-        "终端",
-        "PTY 零丢字节热交接通道就绪（4 MiB 环形缓冲）",
         "高风险操作安全审批",
-        "严格遵循 INV-09：此实底安全审批面隔离透明玻璃材质，必须等待 solird 后端签名确认后才可放行（禁止乐观审批）。",
-        "动作",
+        "请核对操作和影响范围。",
         "影响范围",
-        "通知通道",
         "审批 ID",
         "高风险受控执行动作",
         "本地工作区",
         "打开安全审批",
-        "稍后处理",
-        "拒绝执行",
-        "确认授权执行",
-        "正在等待 solird 签发…",
+        "拒绝",
+        "允许一次",
+        "正在确认…",
         "生物认证并批准",
         "Face ID 认证并批准",
         "Solir 安全审批确认",
@@ -456,31 +228,17 @@ public enum SolirBundledI18n {
         "退出 Solir",
         "归档对话",
         "归档项目",
-        "删除项目",
-        "本次会话信息",
-        "暂无对话",
-        "暂无项目 · 添加",
         "打开项目",
-        "个目录",
-        "对话",
-        "开发",
         "主页",
         "审阅",
         "智能体",
-        "技能",
-        "MCP",
         "已固定",
-        "导航",
-        "新建项目对话",
-        "轻量快速对话",
         "审阅队列",
-        "返回",
         "待审批",
         "变更文件",
         "暂无待审批项",
         "暂无文件变更",
         "工作树",
-        "刷新工作树",
         "创建工作树",
         "删除工作树",
         "工作树名称",
@@ -488,99 +246,29 @@ public enum SolirBundledI18n {
         "主分支",
         "已修改",
         "暂无工作树",
-        "对话布局",
-        "分屏布局",
-        "全屏工作台",
-        "切换布局模式",
-        "恢复已关闭标签",
-        "开关终端",
-        "开关检查器",
-        "当前会话",
-        "暂无活动会话",
-        "快捷工作台",
-        "打开 Diff",
-        "打开文件",
-        "打开终端",
-        "打开侧栏对话",
-        "输出中",
-        "空闲",
-        "模型",
-        "项目",
-        "状态",
-        "引擎",
-        "打开浏览器",
-        "主对话",
         "新建线程",
         "合并到主分支",
-        "打开线程对话",
         "刷新",
         "合并",
         "合并并关闭",
-        "上下文窗口用量",
-        "上下文窗口: {{used}} / {{window}} ({{percent}}%)",
-        "CLI 实报",
-        "本地估算",
-        "输入 Token",
-        "缓存命中",
-        "输出 Token",
-        "剩余空间",
-        "完成下一轮对话后将自动刷新为该 CLI 返回的真实 Token 统计。",
         "向 Solir 下达工程任务，或输入 / 选择 Skill 与 MCP…",
         "上传附件到 inputs/",
-        "选择要上传到 inputs/ 的附件",
-        "切换 CLI 引擎、模型与思考深度",
-        "停止生成",
-        "发送指令 (Return)",
-        "本机",
-        "无项目",
-        "快速切换当前项目",
-        "切换项目",
-        "筛选项目…",
-        "快速对话（无项目）",
-        "添加项目…",
-        "分支",
         "已绑定目录",
-        "在访达中打开",
-        "本地守护进程",
-        "运行模式",
-        "在线 (solird)",
-        "离线",
-        "临时配置目录",
-        "零侵入保障：绝不改写 ~/.claude、~/.codex 或 ~/.gemini。",
-        "会话已锁定",
-        "执行引擎 (CLI)",
-        "模型",
-        "默认",
-        "自动",
-        "极简",
-        "低",
-        "中",
-        "高",
-        "极致",
-        "超高",
-        "重置为默认思考深度",
         "挂载 Skill 或 MCP",
         "没有匹配的 Skill 或 MCP 服务",
-        "技能",
-        "MCP 服务",
-        "会话总览",
-        "变更审查",
-        "文件",
-        "终端",
-        "MCP",
-        "浏览器",
-        "侧栏对话",
-        "审批队列",
-        "技能与插件",
-        "子代理线程",
-        "待审批",
         "批量标注",
         "暂无浏览器标注",
         "批量发送给 AI ({{count}})",
         "清空",
         "暂未填写备注",
-        "引用",
         "取消引用",
+        "刷新",
+        "网络访问",
+        "始终允许",
+        "仅此对话中同一工具的相同操作。可在设置信任记录中撤销。",
+        "始终允许此域名",
+        "本机所有项目，仅此域名。可在设置信任记录中撤销。",
+        "允许运行本轮任务？",
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {

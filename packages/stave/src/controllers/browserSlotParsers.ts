@@ -1,23 +1,4 @@
-import type {
-  BrowserBoundsRect,
-  BrowserPartitionMode,
-  BrowserSlotTab,
-  ChromeProfileInfo,
-} from "../state/store";
-
-export interface BrowserSlotBridge {
-  invoke(request: Record<string, unknown>): Promise<unknown>;
-  onEvent(cb: (event: Record<string, unknown>) => void): () => void;
-  toggleDevTools?(tabId: string): Promise<unknown> | void;
-}
-
-interface DesktopWindowWithBrowser {
-  readonly solirHost?: unknown;
-  readonly solirDesktopBridge?: {
-    readonly host?: unknown;
-    readonly browser?: BrowserSlotBridge;
-  };
-}
+import type { BrowserBoundsRect, BrowserPartitionMode, BrowserSlotTab } from "../state/store";
 
 export interface ParsedCookieImportResult {
   readonly importedCount: number;
@@ -30,7 +11,6 @@ export interface ParsedBrowserResponse {
   readonly error?: string;
   readonly tabs?: readonly BrowserSlotTab[];
   readonly activeTabId?: string | null;
-  readonly profiles?: readonly ChromeProfileInfo[];
   readonly cookieImport?: ParsedCookieImportResult;
 }
 
@@ -54,7 +34,10 @@ export type ParsedBrowserEvent =
       readonly url: string;
       readonly reason: string;
     }
+  | { readonly type: "exitPicker"; readonly tabId: string }
   | {
+      readonly index: number;
+      readonly area?: BrowserBoundsRect;
       readonly type: "annotationPicked";
       readonly tabId: string;
       readonly url: string;
@@ -80,22 +63,12 @@ function isRecord(raw: unknown): raw is Record<string, unknown> {
   return raw !== null && typeof raw === "object" && !Array.isArray(raw);
 }
 
-export function resolveWindowElectronBrowserBridge(): BrowserSlotBridge | null {
-  if (typeof window === "undefined") return null;
-  const win = window as unknown as DesktopWindowWithBrowser;
-  if (win.solirHost !== "tauri-2") return null;
-  const bridge = win.solirDesktopBridge;
-  if (!bridge || bridge.host !== "tauri-2" || !bridge.browser) return null;
-  if (typeof bridge.browser.invoke !== "function") return null;
-  return bridge.browser;
-}
-
-export function toElectronBrowserMode(mode: BrowserPartitionMode): "user" | "preview" {
+export function toHostBrowserMode(mode: BrowserPartitionMode): "user" | "preview" {
   if (mode === "sandbox_preview") return "preview";
   return "user";
 }
 
-function fromElectronBrowserMode(raw: unknown): BrowserPartitionMode {
+function fromHostBrowserMode(raw: unknown): BrowserPartitionMode {
   if (raw === "preview" || raw === "sandbox_preview") return "sandbox_preview";
   return "user";
 }
@@ -121,7 +94,7 @@ function parseTabSummary(
   return {
     ...base,
     tabId,
-    mode: fromElectronBrowserMode(raw.mode),
+    mode: fromHostBrowserMode(raw.mode),
     url: readString(raw, "url", base.url),
     title: readString(raw, "title", base.title),
     partition: readString(raw, "partition", base.partition),
@@ -147,22 +120,6 @@ function readFiniteNum(obj: Record<string, unknown>, key: string, fallback = 0):
   const val = obj[key];
   if (typeof val === "number" && Number.isFinite(val)) return val;
   return fallback;
-}
-
-function parseChromeProfiles(raw: unknown): ChromeProfileInfo[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const out: ChromeProfileInfo[] = [];
-  for (const item of raw) {
-    if (!isRecord(item)) continue;
-    const id = readString(item, "id").trim();
-    if (!id) continue;
-    const name = readString(item, "name").trim() || id;
-    const rawEmail = readString(item, "email").trim();
-    let email: string | undefined;
-    if (rawEmail) email = rawEmail;
-    out.push({ id, name, email });
-  }
-  return out;
 }
 
 function parseCookieImport(raw: unknown): ParsedCookieImportResult | undefined {
@@ -192,8 +149,16 @@ export function parseBrowserBridgeResponse(
     error,
     tabs,
     activeTabId,
-    profiles: parseChromeProfiles(raw.profiles),
     cookieImport: parseCookieImport(raw.cookieImport),
+  };
+}
+
+function parseRect(raw: Record<string, unknown>): BrowserBoundsRect {
+  return {
+    x: Math.round(readFiniteNum(raw, "x")),
+    y: Math.round(readFiniteNum(raw, "y")),
+    width: Math.max(1, Math.round(readFiniteNum(raw, "width", 1))),
+    height: Math.max(1, Math.round(readFiniteNum(raw, "height", 1))),
   };
 }
 
@@ -214,12 +179,9 @@ function parseAnnotationPickedEvent(
     selector,
     tagName: readString(raw, "tagName", "div").trim().toLowerCase(),
     textExcerpt: readString(raw, "textExcerpt").trim(),
-    rect: {
-      x: Math.round(readFiniteNum(raw.rect, "x")),
-      y: Math.round(readFiniteNum(raw.rect, "y")),
-      width: Math.max(1, Math.round(readFiniteNum(raw.rect, "width", 1))),
-      height: Math.max(1, Math.round(readFiniteNum(raw.rect, "height", 1))),
-    },
+    index: readFiniteNum(raw, "index"),
+    area: (isRecord(raw.area) && parseRect(raw.area)) || undefined,
+    rect: parseRect(raw.rect),
     thumbnailDataUrl,
   };
 }
@@ -246,6 +208,7 @@ const BROWSER_EVENT_PARSERS: Readonly<
     }
     return { type: "snapshot", tabId, dataUrl };
   },
+  exitPicker: (tabId) => ({ type: "exitPicker", tabId }),
   annotationPicked: parseAnnotationPickedEvent,
   blocked: (tabId, raw) => ({
     type: "blocked",

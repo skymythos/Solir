@@ -15,6 +15,7 @@ import {
 } from "../clef/extensibilityMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
 import { runWithExtensibilityLoading, upsertPluginEntry } from "./extensibilityShared";
+import { saveSecret } from "./secretsController";
 import type { ControllerContext } from "./types";
 
 export type ExtensibilityPluginRuntimeHandlers = Pick<
@@ -22,11 +23,28 @@ export type ExtensibilityPluginRuntimeHandlers = Pick<
   "plugins.configure" | "plugins.testConnection" | "plugins.reconnect" | "plugins.action"
 >;
 
+async function savePluginSecrets(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"plugins.configure">
+) {
+  const plugin = ctx.store.getState().plugins.find((entry) => entry.id === intent.pluginId);
+  const fields = plugin?.configSchema.filter((field) => field.kind === "secret") ?? [];
+  if (fields.some((field) => Object.hasOwn(intent.configValues, field.key)))
+    throw new Error("Plugin credentials require secure storage");
+  for (const [key, draft] of Object.entries(intent.secretDrafts ?? {})) {
+    if (!draft.trim()) continue;
+    const ref = fields.find((field) => field.key === key)?.keychainRef;
+    if (!ref) throw new Error("Invalid plugin credential reference");
+    await saveSecret(ctx, ref, draft);
+  }
+}
+
 async function handlePluginsConfigure(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"plugins.configure">
 ): Promise<void> {
   await runWithExtensibilityLoading(ctx, "Failed to save plugin configuration", async () => {
+    await savePluginSecrets(ctx, intent);
     const entry = mapPluginEntry(
       await ctx.clef.call({
         op: ClefOp.PLUGINS_CONFIGURE,

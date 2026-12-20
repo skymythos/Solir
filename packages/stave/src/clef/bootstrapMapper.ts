@@ -1,6 +1,5 @@
-import type { BootstrapResponse, P2PStatus, WorkspaceLayoutMode } from "@solir/protocol";
+import type { BootstrapResponse, P2PStatus } from "@solir/protocol";
 import {
-  parseWorkspaceLayoutMode,
   type AuthoritativeApprovalRecord,
   type StaveState,
   type TopicCursorState,
@@ -21,7 +20,6 @@ import {
   mapMaasState,
   mapMcpServer,
   mapSkill,
-  mapWorkspaceTab,
 } from "./catalogMappers";
 
 const DEFAULT_P2P_STATUS: P2PStatus = {
@@ -64,10 +62,6 @@ function parseTopicCursors(
 export interface ParsedBootstrapState {
   readonly daemonEpoch: number;
   readonly topicCursors: Readonly<Record<number, TopicCursorState>>;
-  readonly workspaceTabs: StaveState["workspaceTabs"];
-  readonly activeWorkspaceTabId: string;
-  readonly workspaceLayoutMode: WorkspaceLayoutMode;
-  readonly workbenchOpen: boolean;
   readonly permissionMode: StaveState["permissionMode"];
   readonly sandbox: StaveState["sandbox"];
   readonly tools: StaveState["tools"];
@@ -84,22 +78,6 @@ export interface ParsedBootstrapState {
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
 }
 
-export function resolveActiveSessionId(
-  sessions: readonly { readonly id: string; readonly archived?: boolean }[],
-  currentId: string
-): string {
-  const activeSessions = sessions.filter((s) => !s.archived);
-  if (activeSessions.some((s) => s.id === currentId)) return currentId;
-  return activeSessions[0]?.id ?? sessions[0]?.id ?? currentId;
-}
-
-function resolveBootstrapLayoutMode(rawMode: unknown, tabCount: number): WorkspaceLayoutMode {
-  const parsed = parseWorkspaceLayoutMode(rawMode);
-  if (!parsed) return "chat";
-  if (parsed === "full" && tabCount === 0) return "chat";
-  return parsed;
-}
-
 export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapState {
   const daemonEpoch = Number(boot.daemonEpoch);
   const approvalsById: Record<string, AuthoritativeApprovalRecord> = {};
@@ -111,18 +89,9 @@ export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapSta
   if (boot.sandbox) {
     sandbox = mapSandboxSettings(boot.sandbox);
   }
-  const workspaceTabs = boot.workspaceTabs.map(mapWorkspaceTab);
-  const workspaceLayoutMode = resolveBootstrapLayoutMode(
-    boot.workspaceLayoutMode,
-    workspaceTabs.length
-  );
   return {
     daemonEpoch,
     topicCursors: parseTopicCursors(boot.topicSeqs, daemonEpoch),
-    workspaceTabs,
-    activeWorkspaceTabId: boot.activeWorkspaceTabId,
-    workspaceLayoutMode,
-    workbenchOpen: workspaceLayoutMode !== "chat",
     permissionMode: mapPermissionMode(boot.permissionMode),
     sandbox,
     tools: boot.tools.map(mapToolEntry),

@@ -38,27 +38,8 @@ func newStubCodexStreamAdapter() *stubCodexStreamAdapter {
 	}
 }
 
-func (s *stubCodexStreamAdapter) Name() string { return "stub_codex_stream" }
-
 func (s *stubCodexStreamAdapter) SupportsTool(toolID string) bool {
 	return strings.EqualFold(strings.TrimSpace(toolID), "codex")
-}
-
-func (s *stubCodexStreamAdapter) Capabilities(_ string) adapters.AdapterCapabilities {
-	return adapters.AdapterCapabilities{
-		Streaming:           true,
-		Thinking:            true,
-		ToolStreaming:       true,
-		InlineDiffs:         true,
-		InteractiveApproval: true,
-		UserInput:           true,
-		PlanMode:            true,
-		NativeThreadResume:  true,
-		MidTurnSteer:        true,
-		Interrupt:           true,
-		NativeCompact:       true,
-		NativeMCP:           true,
-	}
 }
 
 func (s *stubCodexStreamAdapter) RunTurn(ctx context.Context, req adapters.TurnRequest, sink adapters.EventSink) (adapters.TurnResult, error) {
@@ -301,7 +282,7 @@ func TestCodexStructuredStreamSteerAndApprovalBridge(t *testing.T) {
 	pubHex := hex.EncodeToString(pub)
 	setupCodexBinaryAndAuth(t, gw, true)
 	stub := newStubCodexStreamAdapter()
-	gw.Adapters().RegisterAdapter(stub)
+	installTestAdapter(t, gw, stub)
 
 	clientConn, cleanup := startPeerPipe(t, gw, PeerContext{
 		Principal:       auth.Principal{Kind: "local", Name: "Test Mac"},
@@ -310,7 +291,7 @@ func TestCodexStructuredStreamSteerAndApprovalBridge(t *testing.T) {
 	})
 	defer cleanup()
 
-	createRes := callTestRPC(t, clientConn, "r-create", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
+	createRes := callPipeRPC(t, clientConn, "r-create", clefpb.ClefOp_CLEF_OP_SESSION_CREATE, &clefpb.CreateSessionRequest{
 		Title:  "Codex Live Stream",
 		ToolId: "codex",
 	})
@@ -322,7 +303,7 @@ func TestCodexStructuredStreamSteerAndApprovalBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sendRes := callTestRPC(t, clientConn, "r-send", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
+	sendRes := callPipeRPC(t, clientConn, "r-send", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
 		SessionId: sess.GetId(),
 		ToolId:    "codex",
 		Model:     "gpt-5.3-codex",
@@ -406,11 +387,11 @@ func TestCodexStructuredStreamSteerAndApprovalBridge(t *testing.T) {
 	if capState.completedEvent.GetUsage() == nil || capState.completedEvent.GetUsage().GetInputTokens() != 120 || capState.completedEvent.GetUsage().GetContextWindow() != 400_000 {
 		t.Fatalf("unexpected codex turn usage: %+v", capState.completedEvent.GetUsage())
 	}
-	if got := gw.sessionLastOutputText(sess.GetId()); got != "Hello world [accept:keep it concise]" {
+	if got := gw.lastSessionOutput(sess.GetId()); got != "Hello world [accept:keep it concise]" {
 		t.Fatalf("unexpected final codex output: %q", got)
 	}
 
-	loadRes := callTestRPC(t, clientConn, "r-load", clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &clefpb.LoadSessionBlocksRequest{
+	loadRes := callPipeRPC(t, clientConn, "r-load", clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &clefpb.LoadSessionBlocksRequest{
 		SessionId: sess.GetId(),
 		Limit:     50,
 	})
@@ -461,11 +442,8 @@ func TestCodexStructuredTurnFailsClosedWithoutSandboxAuth(t *testing.T) {
 	out, streamed, err := gw.runStructuredTurn(
 		context.Background(),
 		nil,
-		"sess-no-auth",
 		"run-no-auth",
 		"blk-a-run-no-auth",
-		"codex",
-		"hello",
 		&clefpb.SendPromptRequest{SessionId: "sess-no-auth", ToolId: "codex", Prompt: "hello"},
 	)
 	if err == nil {
@@ -476,6 +454,29 @@ func TestCodexStructuredTurnFailsClosedWithoutSandboxAuth(t *testing.T) {
 	}
 	if !strings.Contains(out.Text, "import host Codex auth") {
 		t.Fatalf("expected actionable auth guidance, got %q", out.Text)
+	}
+}
+
+func TestStreamTextKeepsSeparateSegmentsAcrossTools(t *testing.T) {
+	gw := openStageATestGateway(t, t.TempDir(), t.TempDir())
+	defer func() {
+		if err := gw.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	b := newStructuredStreamBridge(gw, t.Context(), nil, "sess-segments", "proj-1", "run-segments", "claude", "auto", "blk-a-segments")
+	b.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventTextDelta, Text: "Starting "})
+	b.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventTextDelta, Text: "review."})
+	b.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventToolCall, BlockID: "read", ToolKind: "read"})
+	b.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventToolCompleted, BlockID: "read", ToolKind: "read", Text: "test"})
+	b.handleEvent(adapters.CanonicalEvent{Kind: adapters.EventTextDelta, Text: "Finished."})
+	b.finish()
+	events, err := gw.cfg.Sessions.Replay("sess-segments", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 3 || events[0].BlockID == events[2].BlockID || !strings.Contains(string(events[0].Payload), "Starting review.") || !strings.Contains(string(events[2].Payload), "final_answer") {
+		t.Fatalf("unexpected segments: %+v", events)
 	}
 }
 
@@ -509,4 +510,12 @@ func TestStructuredStreamBridgeDeduplicatesErrorNotices(t *testing.T) {
 	if errNotices != 1 {
 		t.Fatalf("expected exactly 1 deduplicated error notice, got %d", errNotices)
 	}
+}
+
+func installTestAdapter(t *testing.T, gw *Gateway, adapter adapters.StructuredAdapter) {
+	t.Helper()
+	if err := gw.adapters.Close(); err != nil {
+		t.Fatal(err)
+	}
+	gw.adapters = adapters.NewRouter(gw.cfg.Driver, adapter)
 }

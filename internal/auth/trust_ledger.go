@@ -12,11 +12,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 type TrustEntryKind string
 
 const (
+	TrustKindApproval       TrustEntryKind = "approval"
 	TrustKindWorkspaceSetup TrustEntryKind = "workspace_setup"
 	TrustKindLifecycleHook  TrustEntryKind = "lifecycle_hook"
 	TrustKindPluginManifest TrustEntryKind = "plugin_manifest"
@@ -237,11 +240,7 @@ func (l *TrustLedger) saveLocked() error {
 		Version: 1,
 		Entries: l.entries,
 	}
-	raw, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode trust ledger: %w", err)
-	}
-	return writeFileAtomic0600(l.path, raw)
+	return statefile.WriteJSON(l.path, payload)
 }
 
 func buildTrustEntry(
@@ -302,7 +301,7 @@ func isEntryTrustedMatch(
 
 func isValidTrustEntryKind(kind TrustEntryKind) bool {
 	switch kind {
-	case TrustKindWorkspaceSetup, TrustKindLifecycleHook, TrustKindPluginManifest:
+	case TrustKindApproval, TrustKindWorkspaceSetup, TrustKindLifecycleHook, TrustKindPluginManifest:
 		return true
 	default:
 		return false
@@ -346,40 +345,4 @@ func normalizeCapabilities(capabilities []string) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
-}
-
-func writeFileAtomic0600(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmpFile, err := os.CreateTemp(dir, ".solir-auth-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tmpFile.Close()
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err := tmpFile.Write(data); err != nil {
-		return err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	committed = true
-	return nil
 }

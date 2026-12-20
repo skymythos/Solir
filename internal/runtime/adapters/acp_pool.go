@@ -1,12 +1,14 @@
 package adapters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,7 +32,6 @@ type ACPPool struct {
 
 	mu       sync.Mutex
 	closed   bool
-	toolArgs map[string][]string
 	workers  map[acpPoolKey]*acpWorker
 	starting map[acpPoolKey]*acpWorkerSlot
 	active   map[string]*acpActiveSession
@@ -118,61 +119,29 @@ type acpTurnState struct {
 
 func NewACPPool(driver sandbox.Driver) *ACPPool {
 	return &ACPPool{
-		driver:  driver,
-		idleTTL: acpDefaultIdleTTL,
-		toolArgs: map[string][]string{
-			"agy":      {"acp", "--stdio"},
-			"gemini":   {"--experimental-acp"},
-			"opencode": {"acp"},
-			"pi":       {"acp"},
-		},
+		driver:   driver,
+		idleTTL:  acpDefaultIdleTTL,
 		workers:  make(map[acpPoolKey]*acpWorker),
 		starting: make(map[acpPoolKey]*acpWorkerSlot),
 		active:   make(map[string]*acpActiveSession),
 	}
 }
 
-func (p *ACPPool) Name() string {
-	return "acp_pool"
-}
-
-func (p *ACPPool) RegisterTool(toolID string, args []string) {
-	id := normalizeToolID(toolID)
-	if id == "" {
-		return
+func acpArgs(toolID string) []string {
+	switch toolID {
+	case "agy":
+		return []string{"acp", "--stdio"}
+	case "gemini":
+		return []string{"--experimental-acp"}
+	case "opencode", "pi":
+		return []string{"acp"}
+	default:
+		return nil
 	}
-	p.mu.Lock()
-	p.toolArgs[id] = append([]string(nil), args...)
-	p.mu.Unlock()
 }
 
 func (p *ACPPool) SupportsTool(toolID string) bool {
-	id := normalizeToolID(toolID)
-	if id == "" {
-		return false
-	}
-	p.mu.Lock()
-	_, ok := p.toolArgs[id]
-	p.mu.Unlock()
-	return ok
-}
-
-func (p *ACPPool) Capabilities(_ string) AdapterCapabilities {
-	return AdapterCapabilities{
-		Streaming:           true,
-		Thinking:            true,
-		ToolStreaming:       true,
-		InlineDiffs:         true,
-		InteractiveApproval: true,
-		UserInput:           true,
-		PlanMode:            true,
-		NativeThreadResume:  true,
-		MidTurnSteer:        false,
-		Interrupt:           true,
-		NativeCompact:       false,
-		NativeMCP:           true,
-		MultimodalInput:     true,
-	}
+	return acpArgs(normalizeToolID(toolID)) != nil
 }
 
 func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
@@ -227,7 +196,7 @@ func (p *ACPPool) driveACPTurn(
 	promptText := formatACPUserPromptWithSystem(parsed, isNewSession, worker.caps.supportsAntigravitySystemPrompt)
 	promptParams := acpSessionPromptParams{
 		SessionID: sess.acpSessionID,
-		Prompt:    []acpPromptPart{{Type: "text", Text: promptText}},
+		Prompt:    acpContent(promptText, parsed.images, worker.caps.supportsImagePrompt),
 	}
 	idKey, err := worker.startPromptCall(promptParams, sess.queue)
 	if err != nil {
@@ -355,6 +324,19 @@ func (p *ACPPool) RespondUserInput(sessionID, requestID string, answers map[stri
 
 func (p *ACPPool) CompactThread(_ context.Context, _ string) error {
 	return ErrCompactNotSupported
+}
+
+func (p *ACPPool) canResume(req *TurnRequest) bool {
+	key := acpPoolKey{toolID: normalizeToolID(req.ToolID), workDir: req.WorkDir, isolationKey: req.WorkerIsolationKey}
+	p.mu.Lock()
+	w := p.workers[key]
+	p.mu.Unlock()
+	if w == nil || w.broken.Load() {
+		return false
+	}
+	w.routeMu.RLock()
+	defer w.routeMu.RUnlock()
+	return w.solirToACP[req.SessionID] != ""
 }
 
 func (p *ACPPool) HasThread(sessionID string) bool {
@@ -587,23 +569,16 @@ func (p *ACPPool) finishSpawningSlot(
 	return w, nil
 }
 
-func (p *ACPPool) lookupToolArgs(toolID string) []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	args, ok := p.toolArgs[toolID]
-	if !ok {
-		return []string{"acp"}
-	}
-	return append([]string(nil), args...)
-}
-
 func (p *ACPPool) spawnACPWorker(
 	ctx context.Context,
 	key acpPoolKey,
 	parsed *parsedTurnRequest,
 ) (*acpWorker, error) {
+	args := acpArgs(key.toolID)
+	if args == nil {
+		return nil, fmt.Errorf("%w: unknown ACP tool %q", ErrInvalidRequest, key.toolID)
+	}
 	workerCtx, workerCancel := context.WithCancel(context.Background())
-	args := p.lookupToolArgs(key.toolID)
 	if key.toolID == "agy" {
 		args = append(args, mapACPAgyAddDirs(parsed.workDir, parsed.attachments)...)
 	}
@@ -1274,6 +1249,33 @@ func handleACPPlanUpdate(u *acpSessionUpdate, parsed *parsedTurnRequest) {
 	parsed.sink(ev)
 }
 
+func (p *parsedTurnRequest) coordinatorDispatch(call *acpPermToolCall) bool {
+	if call == nil || call.Kind != "execute" || call.Name != "call_mcp_tool" || !bytes.Equal(call.RawInput, call.Args) {
+		return false
+	}
+	var input struct {
+		ServerName, ToolName string
+		Arguments            map[string]json.RawMessage
+	}
+	if json.Unmarshal(call.RawInput, &input) != nil || input.ServerName != "solir-coordinator" || input.ToolName != "project_dispatch_thread" || len(input.Arguments) == 0 {
+		return false
+	}
+	return p.hasCoordinatorServer(input.ServerName)
+}
+
+func (p *parsedTurnRequest) hasCoordinatorServer(name string) bool {
+	spec := p.execSpecBase
+	if p.toolID != "agy" || !p.readOnly || spec.CoordinatorBinary == "" || spec.CoordinatorSocket == "" || p.sessionID == "" {
+		return false
+	}
+	for _, server := range p.mcpServers {
+		if server.Name == name && server.Command == spec.CoordinatorBinary && len(server.Args) == 7 && server.Args[4] != "" {
+			return slices.Equal(server.Args, []string{"coordinator-mcp", "--socket", spec.CoordinatorSocket, "--project-id", server.Args[4], "--session-id", p.sessionID})
+		}
+	}
+	return false
+}
+
 func handleACPPermissionRequest(env jsonRPCEnvelope, sess *acpActiveSession, parsed *parsedTurnRequest) {
 	var p acpPermissionParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
@@ -1286,10 +1288,11 @@ func handleACPPermissionRequest(env jsonRPCEnvelope, sess *acpActiveSession, par
 	ev := parsed.baseEvent(EventApprovalNeeded)
 	ev.BlockID = reqID
 	ev.Approval = &ApprovalPrompt{
-		RequestID:   reqID,
-		Kind:        firstNonEmpty(kind, "permission"),
-		Target:      parsed.scrub(title),
-		ImpactScope: parsed.scrub(scope),
+		CoordinatorDispatch: parsed.coordinatorDispatch(p.ToolCall),
+		RequestID:           reqID,
+		Kind:                firstNonEmpty(kind, "permission"),
+		Target:              parsed.scrub(title),
+		ImpactScope:         parsed.scrub(scope),
 	}
 	parsed.sink(ev)
 }
