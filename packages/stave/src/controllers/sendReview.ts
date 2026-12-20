@@ -2,71 +2,18 @@ import {
   ClefOp,
   GitStatusRequestSchema,
   GitStatusResponseSchema,
-  ProjectMemoryRequestSchema,
-  ProjectMemoryResponseSchema,
-  ProjectDiffRequestSchema,
-  ProjectDiffResponseSchema,
+  PrepareHandoffResponseSchema,
+  SendPromptRequestSchema,
 } from "@solir/protocol";
 import type { ControllerContext } from "./types";
 import type { ParsedIntentByKind } from "../intents";
 import { mapGitStatusResponse } from "../clef/workspaceOpsMappers";
 import type { StaveState } from "../state/types";
 import type { ComposerReview } from "../state/viewTypes";
+import { uploadForSend } from "./composerController";
 import { buildSendRequest } from "./sendDraft";
 
 type Send = ParsedIntentByKind<"chat.send">;
-function snippets(state: StaveState, sid: string) {
-  const session = state.sessions.find((s) => s.id === sid);
-  const ids = state.blockIdsBySession[sid] ?? [];
-  const blocks = ids
-    .map((id) => state.blocksById[id])
-    .filter(
-      (b) => b?.kind === "text" && b.content && (b.role === "user" || b.role === "assistant")
-    );
-  const initial = blocks.find((b) => b?.role === "user");
-  const recent = blocks
-    .slice(-6)
-    .filter((b) => b !== initial)
-    .map((b) => b?.role + ": " + b?.content.slice(-1200));
-  return [
-    "Thread: " + (session?.title || sid),
-    "First loaded request: " + (initial?.content.slice(0, 1600) ?? "Not in loaded history"),
-    "Recent user and assistant excerpts (not a full transcript):",
-    ...recent,
-  ].join("\n");
-}
-
-async function brief(ctx: ControllerContext, state: StaveState, sid: string, history: string) {
-  const projectId = state.activeProjectId;
-  if (!projectId) return history;
-  const session = state.sessions.find((s) => s.id === sid);
-  const project = state.projects.find((p) => p.id === projectId);
-  const role = state.employees.find((p) => p.id === state.composerRoleId);
-  const [memory, diff] = await Promise.all([
-    ctx.clef.call({
-      op: ClefOp.PROJECT_MEMORY_GET,
-      reqSchema: ProjectMemoryRequestSchema,
-      reqInit: { projectId },
-      resSchema: ProjectMemoryResponseSchema,
-    }),
-    ctx.clef.call({
-      op: ClefOp.PROJECT_DIFF,
-      reqSchema: ProjectDiffRequestSchema,
-      reqInit: { projectId, sessionId: sid },
-      resSchema: ProjectDiffResponseSchema,
-    }),
-  ]);
-  const files = diff.files.slice(0, 30).map((f) => f.path);
-  return [
-    history,
-    "Role: " + (role?.name || "None"),
-    "Working directory before handoff: " + (session?.worktreePath || project?.dir || "Unknown"),
-    "Changed files (up to 30): " + (files.join(", ") || "None reported"),
-    "Project decisions (context only, up to 4000 characters):",
-    memory.content.slice(0, 4000) || "None",
-  ].join("\n");
-}
-
 function revision(state: StaveState, sid: string) {
   const session = state.sessions.find((s) => s.id === sid);
   return JSON.stringify([
@@ -88,19 +35,24 @@ function canStart(ctx: ControllerContext, state: StaveState, sessionId: string) 
 
 function requiresHandoff(state: StaveState, intent: Send) {
   const session = state.sessions.find((s) => s.id === intent.sessionId);
-  if (!session || session.cli === intent.cli) return false;
+  if (
+    !session ||
+    ((session.latestRun?.toolId || session.cli) === intent.cli && session.cli === intent.cli)
+  )
+    return false;
   return Boolean(session.eventCount || state.blockIdsBySession[session.id]?.length);
 }
 
 export function inspectSend(
   ctx: ControllerContext,
   state: StaveState,
-  intent: Send
+  intent: Send,
+  requireReview = false
 ): Promise<ComposerReview> | null {
   const sid = intent.sessionId;
   canStart(ctx, state, sid);
   const session = state.sessions.find((s) => s.id === sid);
-  const handoff = requiresHandoff(state, intent);
+  const handoff = requireReview || requiresHandoff(state, intent);
   const prepare = state.activeProjectId && state.composerMode === "write" && !session?.worktreePath;
   if (!prepare && !handoff) return null;
   return buildReview(ctx, state, intent, {
@@ -117,12 +69,17 @@ async function buildReview(
   options: { handoff: boolean; prepare: boolean; fromCli: string }
 ): Promise<ComposerReview> {
   const { request } = buildSendRequest(state, intent);
-  const { prepare, fromCli } = options;
+  const { prepare } = options;
+  let fromCli = options.fromCli;
   let handoff = "";
+  let handoffRevision = "";
+  let uploaded = request.attachments;
   if (options.handoff) {
-    handoff = snippets(state, intent.sessionId);
-    if (state.composerMode !== "discuss")
-      handoff = await brief(ctx, state, intent.sessionId, handoff);
+    const preview = await prepareReview(ctx, state, intent, request);
+    uploaded = preview.uploaded;
+    handoff = preview.context;
+    handoffRevision = preview.revision;
+    fromCli = preview.sourceTool || fromCli;
   }
   const projectId = state.activeProjectId;
   let baseline = null;
@@ -143,16 +100,16 @@ async function buildReview(
     intent,
     fromCli,
     toCli: intent.cli,
-    prompt: request.prompt,
     settings: JSON.stringify(request),
     revision: revision(state, intent.sessionId),
     handoff,
+    handoffRevision,
     baseline,
     baselineRevision,
     mode: state.composerMode,
     role: state.composerRoleId,
     draftNonce: state.composerDraftNonce,
-    attachments: request.attachments,
+    attachments: uploaded,
   };
 }
 
@@ -181,4 +138,36 @@ export function validateReview(
     )
   )
     throw new Error("Unexpected untracked file");
+}
+
+function reviewMode(state: StaveState) {
+  if (!state.activeProjectId) return "discuss";
+  return state.composerMode;
+}
+
+async function prepareReview(
+  ctx: ControllerContext,
+  state: StaveState,
+  intent: Send,
+  request: ReturnType<typeof buildSendRequest>["request"]
+) {
+  const uploaded = await uploadForSend(ctx, state, intent.sessionId, request.attachments);
+  const preview = await ctx.clef.call({
+    op: ClefOp.SESSION_PREPARE_HANDOFF,
+    reqSchema: SendPromptRequestSchema,
+    reqInit: {
+      ...request,
+      attachments: uploaded,
+      verifyScriptSha256: intent.verifyScriptSha256,
+      sessionId: intent.sessionId,
+      workspaceMode: reviewMode(state),
+      agentProfileId: state.composerRoleId,
+    },
+    resSchema: PrepareHandoffResponseSchema,
+    timeoutMs: 15000,
+  });
+
+  if (!preview.revision || !preview.context.trim())
+    throw new Error(ctx.i18n.t("web:thread.draftChanged"));
+  return { ...preview, uploaded };
 }

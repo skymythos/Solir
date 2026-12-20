@@ -3,6 +3,7 @@ import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec
 import {
   BootstrapResponseSchema,
   ClefOp,
+  PrepareHandoffResponseSchema,
   GitStatusRequestSchema,
   GitStatusResponseSchema,
   SendPromptRequestSchema,
@@ -21,6 +22,7 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SessionSchema,
+  TurnEventSchema,
   SyncDeltaOp,
   SyncDeltaSchema,
   SyncHelloSchema,
@@ -32,6 +34,8 @@ import {
   toArrayBuffer,
   toBinary,
 } from "@solir/protocol";
+import { DELTA_REDUCERS } from "./controllers/syncReducers";
+import { restoreRuns } from "./controllers/syncTurnReducers";
 import { createObjectGraph } from "./index";
 
 function createProjectThreadsTestEnv() {
@@ -60,6 +64,20 @@ function createProjectThreadsTestEnv() {
             coordinatorTool: "claude",
             isGitRepo: true,
             mainSessionId: "sess-main-1",
+          })
+        )
+      );
+      return;
+    }
+    if (op === ClefOp.SESSION_PREPARE_HANDOFF) {
+      replyOk(
+        reqId,
+        toBinary(
+          PrepareHandoffResponseSchema,
+          create(PrepareHandoffResponseSchema, {
+            context: "Keep the main branch clean. feat.ts",
+            revision: "server-rev",
+            sourceTool: "claude",
           })
         )
       );
@@ -322,6 +340,44 @@ function payloadOf(req?: { payload: Uint8Array }) {
 }
 
 describe("Project Main Chat & Multi-Thread Worktree Lifecycle", () => {
+  it("accepts a rewound head and keeps uncertain sends recoverable after reconnect", () => {
+    const graph = createObjectGraph(createProjectThreadsTestEnv());
+    let state = graph.getState();
+    const sid = "sess-rewind";
+    function publish(epoch: bigint, seq: bigint, status = "done") {
+      const session = create(SessionSchema, { id: sid, epoch, revision: String(epoch) });
+      if (seq)
+        session.latestRun = create(TurnEventSchema, {
+          sessionId: sid,
+          runId: String(seq),
+          acceptedSeq: seq,
+          status,
+        });
+      const delta = create(SyncDeltaSchema, {
+        op: SyncDeltaOp.SESSION_UPDATED,
+        payload: toBinary(SessionSchema, session),
+      });
+      state = { ...state, ...DELTA_REDUCERS[delta.op]!(state, delta) };
+    }
+    publish(1n, 10n);
+    publish(2n, 3n);
+    publish(1n, 10n);
+    expect(state.sessions[0]?.latestRun?.acceptedSeq).toBe(3n);
+    publish(3n, 0n);
+    expect(state.sessions[0]?.latestRun).toBeUndefined();
+    const restored = restoreRuns(state.sessions, sid, { [sid]: "lost" });
+    expect(restored.isStreaming).toBe(true);
+    expect(restored.stopBySession[sid]).toBe("recheck");
+    publish(3n, 1n, "running");
+    expect(state.streamingBySession[sid]).toBe(true);
+    publish(3n, 1n, "unknown");
+    expect(state.stopBySession[sid]).toBe("recheck");
+    publish(3n, 1n, "stopped");
+    expect(state.stopBySession[sid]).toBeUndefined();
+    expect(state.streamingBySession[sid]).toBeUndefined();
+    graph.dispose();
+  });
+
   it("keeps the project overview and dismissed threads local to each window", async () => {
     const first = createObjectGraph(createProjectThreadsTestEnv());
     const second = createObjectGraph(createProjectThreadsTestEnv());
@@ -508,7 +564,7 @@ describe("Project Main Chat & Multi-Thread Worktree Lifecycle", () => {
     });
     const review = graph.getState().composerReview;
     expect(review?.baseline).toBeNull();
-    expect(review?.handoff).toContain("/tmp/worktree-1");
+    expect(review?.handoffRevision).toBe("server-rev");
     expect(review?.handoff).toContain("Keep the main branch clean.");
     expect(review?.handoff).toContain("feat.ts");
     if (!review) throw new Error("Missing handoff");

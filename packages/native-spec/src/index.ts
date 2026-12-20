@@ -77,7 +77,7 @@ export interface HostUIModule {
  */
 export interface LinkModule {
   send(frame: ArrayBuffer): Promise<void>;
-  onFrame(cb: (frame: ArrayBuffer) => void): () => void;
+  onFrame(cb: (frame: ArrayBuffer) => void, onClosed?: () => void): () => void;
 }
 
 export type ApprovalRiskLevel = "high" | "critical";

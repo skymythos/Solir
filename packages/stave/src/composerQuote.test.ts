@@ -1,7 +1,9 @@
+import { staleRun } from "./controllers/syncTurnReducers";
 import { describe, expect, it, vi } from "vitest";
 import {
   BootstrapResponseSchema,
   ClefOp,
+  PrepareHandoffResponseSchema,
   FRAME_KIND,
   LoadSessionBlocksResponseSchema,
   RpcRequestSchema,
@@ -9,6 +11,8 @@ import {
   SendPromptRequestSchema,
   UploadAttachmentRequestSchema,
   UploadAttachmentResponseSchema,
+  TurnEventSchema,
+  StopSessionRequestSchema,
   SendPromptResponseSchema,
   create,
   decodeBinaryFramesChunked,
@@ -47,7 +51,7 @@ function makeQuoteTestGraph(defer = false, loseStopReply = false) {
     handoffConfirmed: boolean;
   }> = [];
   const uploaded: string[] = [];
-  const completions: Array<(success: boolean) => void> = [];
+  const completions: Array<(success: boolean, reason?: string) => void> = [];
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentPrompts: string[] = [];
 
@@ -60,13 +64,13 @@ function makeQuoteTestGraph(defer = false, loseStopReply = false) {
 
   function reply(reqId: string, payload: Uint8Array) {
     if (!defer) return replyOk(reqId, payload);
-    completions.push((success) => {
+    completions.push((success, reason) => {
       if (success) return replyOk(reqId, payload);
       const ab = toArrayBuffer(
         encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
           reqId,
           ok: false,
-          error: { detail: "rejected" },
+          error: { detail: "rejected", reason },
         })
       );
       for (const cb of listeners) cb(ab);
@@ -75,8 +79,8 @@ function makeQuoteTestGraph(defer = false, loseStopReply = false) {
   const link: LinkModule = {
     async send(frame: ArrayBuffer) {
       const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
-      for (const f of frames) {
-        if (f.kind !== FRAME_KIND.RPC_REQ) continue;
+      frames.forEach((f) => {
+        if (f.kind !== FRAME_KIND.RPC_REQ) return;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         if (req.op === ClefOp.SESSION_BOOTSTRAP) {
           replyOk(
@@ -103,7 +107,32 @@ function makeQuoteTestGraph(defer = false, loseStopReply = false) {
             )
           );
         }
-        if (req.op === ClefOp.SESSION_STOP && !loseStopReply) replyOk(req.reqId, new Uint8Array());
+        if (req.op === ClefOp.SESSION_PREPARE_HANDOFF)
+          replyOk(
+            req.reqId,
+            toBinary(
+              PrepareHandoffResponseSchema,
+              create(PrepareHandoffResponseSchema, {
+                context: "Main",
+                revision: "rev-1",
+                sourceTool: "claude",
+              })
+            )
+          );
+        if (req.op === ClefOp.SESSION_STOP && !loseStopReply) {
+          const stop = fromBinary(StopSessionRequestSchema, req.payload);
+          replyOk(
+            req.reqId,
+            toBinary(
+              TurnEventSchema,
+              create(TurnEventSchema, {
+                sessionId: stop.sessionId,
+                runId: stop.expectedRunId,
+                status: "stopped",
+              })
+            )
+          );
+        }
         if (req.op === ClefOp.SESSION_UPLOAD_ATTACHMENT) {
           const item = fromBinary(UploadAttachmentRequestSchema, req.payload);
           uploaded.push(item.sessionId);
@@ -115,6 +144,19 @@ function makeQuoteTestGraph(defer = false, loseStopReply = false) {
             )
           );
         }
+        if (req.op === ClefOp.SESSION_RECEIPT) {
+          replyOk(
+            req.reqId,
+            toBinary(
+              SendPromptResponseSchema,
+              create(SendPromptResponseSchema, {
+                runId: "r-1",
+                userEventSeq: 1n,
+                run: { sessionId: "s1", runId: "r-1", acceptedSeq: 1n, status: "done" },
+              })
+            )
+          );
+        }
         if (req.op === ClefOp.SESSION_SEND) {
           const sent = fromBinary(SendPromptRequestSchema, req.payload);
           sends.push(sent);
@@ -123,7 +165,17 @@ function makeQuoteTestGraph(defer = false, loseStopReply = false) {
             req.reqId,
             toBinary(
               SendPromptResponseSchema,
-              create(SendPromptResponseSchema, { runId: "r-1", userEventSeq: 1n })
+              create(SendPromptResponseSchema, {
+                runId: "r-1",
+                userEventSeq: 1n,
+                run: {
+                  sessionId: sent.sessionId,
+                  toolId: sent.toolId,
+                  runId: "r-1",
+                  status: "accepted",
+                  acceptedSeq: 1n,
+                },
+              })
             )
           );
         }
@@ -136,7 +188,7 @@ function makeQuoteTestGraph(defer = false, loseStopReply = false) {
             )
           );
         }
-      }
+      });
     },
     onFrame(cb) {
       listeners.add(cb);
@@ -373,9 +425,54 @@ describe("Composer target and version", () => {
       toolId: "codex",
       handoffConfirmed: true,
       handoffContext: "Keep the CLI intact.",
+      handoffRevision: "rev-1",
     });
     expect(graph.getState().activeSessionId).toBe("s1");
     graph.dispose();
+  });
+  it("opens a handoff when the receiver changed behind the same runtime", async () => {
+    const { graph, completions, sends } = makeQuoteTestGraph(true);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "composer.seedDraft", text: "continue" });
+    const pending = dispatch({
+      kind: "chat.send",
+      sessionId: "s1",
+      cli: "claude",
+      prompt: "continue",
+      idempotencyKey: "new-account",
+    });
+    await vi.waitFor(() => expect(completions).toHaveLength(1));
+    completions[0]?.(false, "HANDOFF_REQUIRED");
+    await pending;
+    expect(graph.getState().composerReview?.handoffRevision).toBe("rev-1");
+    expect(graph.getState().composerDraft).toBe("continue");
+    expect(graph.getState().isStreaming).toBe(false);
+    expect(sends).toHaveLength(1);
+    graph.dispose();
+  });
+  it("recovers a lost acceptance reply without a second paid send", async () => {
+    vi.useFakeTimers();
+    const { graph, sends } = makeQuoteTestGraph(true);
+    try {
+      const { dispatch } = graph.dispatcher;
+      await dispatch({ kind: "session.bootstrap" });
+      const pending = dispatch({
+        kind: "chat.send",
+        sessionId: "s1",
+        cli: "claude",
+        prompt: "review",
+        idempotencyKey: "lost",
+      });
+      await vi.advanceTimersByTimeAsync(30001);
+      await pending;
+      expect(graph.getState().sessions.find((s) => s.id === "s1")?.latestRun?.status).toBe("done");
+      expect(graph.getState().isStreaming).toBe(false);
+      expect(sends).toHaveLength(1);
+    } finally {
+      graph.dispose();
+      vi.useRealTimers();
+    }
   });
   it("blocks handoff after a lost stop reply and preserves the unsent draft", async () => {
     vi.useFakeTimers();
@@ -479,4 +576,17 @@ describe("Composer target and version", () => {
     expect(graph.getState().pendingAttachments.size).toBe(0);
     graph.dispose();
   });
+});
+
+const relayEvent = (status: string, runId = "current", acceptedSeq = 7n) =>
+  create(TurnEventSchema, { sessionId: "s1", runId, acceptedSeq, status });
+
+it("ignores old outcomes, late receipts and starts after stop or recovery", () => {
+  expect(staleRun(relayEvent("running"), relayEvent("done", "old", 1n))).toBe(true);
+  expect(staleRun(relayEvent("running"), relayEvent("accepted"))).toBe(true);
+  expect(staleRun(relayEvent("stopping"), relayEvent("running"))).toBe(true);
+  expect(staleRun(relayEvent("done"), relayEvent("running"))).toBe(true);
+  expect(staleRun(relayEvent("unknown"), relayEvent("running"))).toBe(true);
+  expect(staleRun(relayEvent("unknown"), relayEvent("stopped"))).toBe(false);
+  expect(staleRun(relayEvent("done"), relayEvent("accepted", "next", 11n))).toBe(false);
 });

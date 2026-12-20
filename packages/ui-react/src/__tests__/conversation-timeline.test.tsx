@@ -11,7 +11,7 @@ import {
   computeFisheyeTickStyle,
   stripInlineMarkdown,
 } from "../lib/conversationTimeline";
-import { DETACH_STICK_BOTTOM_EVENT } from "../primitives/AutoScrollViewport";
+import { AutoScrollViewport, DETACH_STICK_BOTTOM_EVENT } from "../primitives/AutoScrollViewport";
 import { StaveProvider } from "../primitives/StaveContext";
 
 afterEach(() => {
@@ -440,5 +440,34 @@ it("hides the jump-to-bottom button when the user manually scrolls back to the e
   fireEvent.scroll(viewport);
   expect(screen.queryByTestId("solir-jump-to-bottom")).toBeNull();
 
+  graph.dispose();
+});
+
+it("follows a virtual row correction during output until the reader moves up", () => {
+  const sid = "sess-solir-welcome";
+  const graph = makeTimelineGraph(sid, makeSampleBlocks(sid));
+  const body = (streaming: boolean) => (
+    <StaveProvider graph={graph}>
+      <AutoScrollViewport streaming={streaming}>
+        <div />
+      </AutoScrollViewport>
+    </StaveProvider>
+  );
+  const view = render(body(true));
+  const viewport = screen.getByTestId("solir-conversation-scroll");
+  Object.defineProperties(viewport, {
+    scrollHeight: { value: 1600, configurable: true },
+    clientHeight: { value: 600, configurable: true },
+  });
+  viewport.scrollTop = 1000;
+  fireEvent.scroll(viewport);
+  viewport.scrollTop = 900;
+  fireEvent.scroll(viewport);
+  expect(viewport.scrollTop).toBe(1000);
+  fireEvent.wheel(viewport, { deltaY: -12 });
+  viewport.scrollTop = 988;
+  fireEvent.scroll(viewport);
+  view.rerender(body(false));
+  expect(viewport.scrollTop).toBe(988);
   graph.dispose();
 });

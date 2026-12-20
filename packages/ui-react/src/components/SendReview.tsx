@@ -5,20 +5,12 @@ import { ArrowRight, GitBranch, FolderGit2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "./CliBrandIcon";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog";
 import { Textarea } from "./ui/primitives";
 import { Button } from "./ui/button";
 
 type Review = Pick<
   NonNullable<StaveState["composerReview"]>,
-  "id" | "baseline" | "handoff" | "fromCli" | "toCli" | "prompt" | "attachments"
+  "id" | "baseline" | "handoff" | "fromCli" | "toCli" | "attachments"
 >;
 export function ActiveSendReview() {
   const review = useSlice((s) => s.composerReview);
@@ -143,40 +135,36 @@ function SourceReview({
 }
 
 function Handoff({
-  review,
   text,
   setText,
 }: {
-  readonly review: Review;
   readonly text: string;
   readonly setText: (value: string) => void;
 }) {
   const { t } = useI18n();
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2 text-[13px]">
-        <CliBrandIcon cliId={review.fromCli} />
-        {resolveCliDisplayName(review.fromCli)}
-        <ArrowRight className="size-3.5 text-muted-foreground" />
-        <CliBrandIcon cliId={review.toCli} />
-        {resolveCliDisplayName(review.toCli)}
-      </div>
-      <label htmlFor="handoff-summary" className="text-[12px] font-medium">
+    <details>
+      <summary className="cursor-pointer text-xs text-muted-foreground">
         {t("reviewSend.summary")}
-      </label>
+      </summary>
       <Textarea
+        onKeyDown={(e) => {
+          if (e.key === "Escape") e.currentTarget.closest("details")?.removeAttribute("open");
+        }}
         id="handoff-summary"
+        aria-label={t("reviewSend.summary")}
         spellCheck={false}
         className="mt-1 max-h-72 min-h-36 text-[13px] leading-relaxed"
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-    </div>
+    </details>
   );
 }
 
 export function SendReview({ review }: { readonly review: Review }) {
   const dispatch = useDispatch();
+
   const { t } = useI18n();
   const dir = useSlice(
     (s) =>
@@ -202,61 +190,73 @@ export function SendReview({ review }: { readonly review: Review }) {
       untracked: selected,
     });
   };
-  let title = t("reviewSend.title");
-  if (review.handoff)
-    title = t("reviewSend.titleSwitch", { tool: resolveCliDisplayName(review.toCli) });
   return (
-    <Dialog open onOpenChange={cancel}>
-      <DialogContent
-        data-testid="send-review"
-        className="max-h-[90dvh] max-w-xl grid-rows-[auto_minmax(0,1fr)_auto]"
-      >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            {t("reviewSend.desc", { tool: resolveCliDisplayName(review.toCli) })}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
-          {dir && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <FolderGit2 className="size-3.5 shrink-0" />
-              <span className="break-all">{dir}</span>
-            </div>
-          )}
-          {review.baseline && (
-            <SourceReview
-              status={review.baseline}
-              origin={origin}
-              setOrigin={setOrigin}
-              untracked={untracked}
-              setUntracked={setUntracked}
-            />
-          )}
-          {review.handoff && <Handoff review={review} text={handoff} setText={setHandoff} />}
-          <section className="rounded-lg bg-secondary/60 px-3 py-2 text-[13px]">
-            <div className="mb-1 text-xs font-medium text-muted-foreground">
-              {t("reviewSend.request")}
-            </div>
-            <p className="max-h-24 overflow-auto break-words whitespace-pre-wrap">
-              {review.prompt}
-            </p>
-            {review.attachments.map((a) => (
-              <div key={a} className="mt-1 text-xs break-all">
-                {a.split("/").pop()}
-              </div>
-            ))}
-          </section>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" disabled={sending} onClick={cancel}>
-            {t("newProject.cancel")}
-          </Button>
-          <Button disabled={sending} data-testid="confirm-send" onClick={confirm}>
-            {t("reviewSend.continue")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <section
+      data-testid="send-review"
+      aria-label={t("reviewSend.title")}
+      className="rounded-2xl border border-border/70 bg-card px-3.5 py-3 text-card-foreground shadow-sm"
+    >
+      <ReviewTitle review={review} />
+      <div className="min-h-0 max-h-[35vh] space-y-2 overflow-y-auto">
+        {review.baseline && dir && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <FolderGit2 className="size-3.5 shrink-0" />
+            <span className="break-all">{dir}</span>
+          </div>
+        )}
+        {review.baseline && (
+          <SourceReview
+            status={review.baseline}
+            origin={origin}
+            setOrigin={setOrigin}
+            untracked={untracked}
+            setUntracked={setUntracked}
+          />
+        )}
+        {review.handoff && <Handoff text={handoff} setText={setHandoff} />}
+        {review.attachments.map((a) => (
+          <div key={a} className="truncate text-xs">
+            {a.split("/").pop()}
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto max-w-72 text-xs text-muted-foreground">
+          {t("reviewSend.desc", { tool: resolveCliDisplayName(review.toCli) })}
+        </span>
+        <Button variant="outline" disabled={sending} onClick={cancel}>
+          {t("newProject.cancel")}
+        </Button>
+        <Button
+          disabled={sending || Boolean(review.handoff && !handoff.trim())}
+          data-testid="confirm-send"
+          onClick={confirm}
+        >
+          {t("reviewSend.continue")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function ReviewTitle({ review }: { readonly review: Review }) {
+  const { t } = useI18n();
+  return (
+    <div className="mb-2 flex items-center gap-2 text-[13px] font-medium">
+      {review.handoff && review.fromCli && review.fromCli !== review.toCli && (
+        <>
+          <CliBrandIcon cliId={review.fromCli} />
+          {resolveCliDisplayName(review.fromCli)}
+          <ArrowRight className="size-3.5 text-muted-foreground" />
+        </>
+      )}
+      {review.handoff && (
+        <>
+          <CliBrandIcon cliId={review.toCli} />
+          {resolveCliDisplayName(review.toCli)}
+        </>
+      )}
+      {!review.handoff && t("reviewSend.title")}
+    </div>
   );
 }

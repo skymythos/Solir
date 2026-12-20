@@ -152,15 +152,18 @@ export function useComposerController() {
   const dispatch = useDispatch();
   const graph = useStaveGraph();
   const st = useComposerSlices();
+  const offline = useSlice((s) => s.runtimeMode === "live" && !s.connected);
   const { connection, connectionRef } = useRuntimeConnection();
   const transfer = useComposerTransfer(dispatch, st.viewKey);
   const ds = useSessionDraftStore(st.viewKey);
   const popovers = useComposerPopovers(dispatch, st, ds);
 
   const batchScript = useBatchScript();
+  const canSend =
+    !offline && Boolean(ds.draft.trim()) && !st.isStreaming && !st.sending && !connection;
   const submitPrompt = () => {
     const trimmed = ds.draft.trim();
-    if (!trimmed || st.isStreaming || st.sending || connection) return;
+    if (!canSend) return;
     ds.setDismissedDraft(null);
     ds.setHistoryIndex(null);
     dispatchComposerSubmit(dispatch, st, trimmed, batchScript?.contentSha256);
@@ -201,6 +204,8 @@ export function useComposerController() {
     draft: ds.draft,
     attachmentsCount: st.attachments.length,
     isStreaming: st.isStreaming,
+    offline,
+    canSend,
     connectionRef,
     connection,
     sending: st.sending,

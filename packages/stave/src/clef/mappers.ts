@@ -176,6 +176,8 @@ export function mapSession(pb: Session): SessionSummary {
     id: pb.id,
     title: pb.title,
     ...mapSessionWorktreeFields(pb),
+    latestRun: pb.latestRun,
+    revision: pb.revision,
     verifiedChange: pb.verifiedChange,
     agentProfileId: pb.agentProfileId || undefined,
     sandboxProfileId: pb.sandboxProfileId || undefined,

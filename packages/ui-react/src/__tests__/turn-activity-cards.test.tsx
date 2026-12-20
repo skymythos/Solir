@@ -151,6 +151,13 @@ describe("turnActivityModel 5-role folding and exploration rollup", () => {
     if (group?.kind !== "activity_group") return;
     expect(group.autoFolded).toBe(true);
     expect(group.durationMs).toBe(8400);
+    const replay = buildConversationDisplayNodes(
+      blocks.map(toBlockStructuralDescriptor),
+      "STEPS_COMMANDS",
+      false,
+      {}
+    );
+    expect(replay[1]).toMatchObject({ kind: "activity_group", durationMs: 0 });
     expect(group.readCount).toBe(1);
     expect(group.searchCount).toBe(1);
     expect(group.items.some((item) => item.kind === "exploration_rollup")).toBe(true);

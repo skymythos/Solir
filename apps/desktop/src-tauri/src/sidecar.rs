@@ -154,6 +154,13 @@ fn monitor_stdout(stdout: ChildStdout, vault: Arc<KeychainVault>) -> mpsc::Recei
     receiver
 }
 
+#[cfg(unix)]
+fn notify_closed(view: &tauri::Webview) {
+    if let Err(err) = view.eval("window.solirEmitLinkFrame?.(null)") {
+        eprintln!("Failed to notify closed link: {err}");
+    }
+}
+
 impl SolirdSidecar {
     pub fn start(vault: Arc<KeychainVault>) -> Result<Self, String> {
         let signing_key = load_or_create_host_signing_key()?;
@@ -259,7 +266,11 @@ impl SolirdSidecar {
     }
 
     #[cfg(unix)]
-    fn connect_stream<F>(&self, on_frame: F) -> Result<Stream, String>
+    fn connect_stream<F>(
+        &self,
+        on_frame: F,
+        on_close: impl FnOnce(&str) + Send + 'static,
+    ) -> Result<Stream, String>
     where
         F: Fn(Vec<u8>) -> bool + Send + 'static,
     {
@@ -307,6 +318,7 @@ impl SolirdSidecar {
                 }
             }
             approvals.clear();
+            on_close(&tag);
             let _ = reader.shutdown(std::net::Shutdown::Both);
         });
         Ok(connection)
@@ -334,20 +346,42 @@ impl SolirdSidecar {
             Entry::Vacant(empty) => {
                 let view = webview.clone();
                 let main = webview.get_webview("main").ok_or("Main view unavailable")?;
-                empty.insert(self.connect_stream(move |frame| {
-                    let view = if frame[0] == approval::RPC_REQUEST {
-                        &main
-                    } else {
-                        &view
-                    };
-                    let b64 = base64::engine::general_purpose::STANDARD.encode(frame);
-                    view.eval(format!("window.solirEmitLinkFrame?.('{b64}')"))
-                        .is_ok()
-                })?)
+                let owner = view.clone();
+                empty.insert(self.connect_stream(
+                    move |frame| {
+                        let view = if frame[0] == approval::RPC_REQUEST {
+                            &main
+                        } else {
+                            &view
+                        };
+                        let b64 = base64::engine::general_purpose::STANDARD.encode(frame);
+                        view.eval(format!("window.solirEmitLinkFrame?.('{b64}')"))
+                            .is_ok()
+                    },
+                    move |tag| {
+                        let Some(host) = owner.try_state::<crate::AppDesktopState>() else {
+                            return;
+                        };
+                        let Ok(mut open) = host.sidecar.streams.lock() else {
+                            return;
+                        };
+                        if open
+                            .get(owner.label())
+                            .is_none_or(|stream| stream.tag != tag)
+                        {
+                            return;
+                        }
+                        open.remove(owner.label());
+                        drop(open);
+                        notify_closed(&owner);
+                    },
+                )?)
             }
         };
         if let Err(err) = stream.writer.write_all(bytes) {
             streams.remove(&label);
+            drop(streams);
+            notify_closed(webview);
             return Err(format!("write Clef frame: {err}"));
         }
         Ok(())

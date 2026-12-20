@@ -1,4 +1,3 @@
-import { ActiveSendReview } from "../SendReview";
 import { lazy, Suspense, useCallback, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import type { PrimaryTab } from "@solir/stave";
@@ -188,7 +187,7 @@ export function SolirWorkspace() {
         />
         <SpotlightCommandDialog />
         <NewProjectDialog />
-        <ActiveSendReview />
+
         <QuickPairConnectorDialog />
         <EmployeeEditorDialog />
         <AutomationEditorDialog />

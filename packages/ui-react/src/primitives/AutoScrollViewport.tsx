@@ -98,13 +98,17 @@ function attachAutoScrollObserver(args: {
   if (!node) return undefined;
   localRef.current = node;
   if (viewportRef) viewportRef.current = node;
-  let following = true;
+  node.dataset.following = "true";
   let pinnedTop = 0;
+  let manual = false;
+  const markManual = () => {
+    manual = true;
+  };
   let pinnedHeight = 0;
   let pinnedClient = 0;
   const sameLayout = () => node.scrollHeight === pinnedHeight && node.clientHeight === pinnedClient;
   const onDetach = () => {
-    following = false;
+    node.dataset.following = "false";
     setDetached(true);
   };
   const onScroll = () => {
@@ -112,11 +116,16 @@ function attachAutoScrollObserver(args: {
       pinnedTop = node.scrollTop;
       pinnedHeight = node.scrollHeight;
       pinnedClient = node.clientHeight;
-      following = true;
+      node.dataset.following = "true";
       setDetached(false);
       return;
     }
-    if (sameLayout() && node.scrollTop < pinnedTop) onDetach();
+    if (!sameLayout() || node.scrollTop >= pinnedTop) return;
+    if (node.dataset.streaming && !manual) {
+      pin();
+      return;
+    }
+    onDetach();
   };
   const onWheel = (event: WheelEvent) => {
     if (event.deltaY >= 0 || event.ctrlKey || node.scrollTop <= 0) return;
@@ -125,24 +134,24 @@ function attachAutoScrollObserver(args: {
   };
   const pin = () => {
     const bottom = Math.max(0, node.scrollHeight - node.clientHeight);
-    if (!following && bottom > 0) return;
-    if (sameLayout() && node.scrollTop + 1 < Math.min(pinnedTop, bottom)) {
-      onDetach();
-      return;
-    }
+    if (node.dataset.following === "false" && bottom > 0) return;
     if (Math.abs(node.scrollTop - bottom) > 0.5) node.scrollTop = bottom;
+    manual = false;
     pinnedTop = node.scrollTop;
     pinnedHeight = node.scrollHeight;
     pinnedClient = node.clientHeight;
-    following = true;
+    node.dataset.following = "true";
     setDetached(false);
   };
   const onReattach = () => {
-    following = true;
+    node.dataset.following = "true";
     pinnedTop = 0;
     pin();
   };
 
+  node.addEventListener("pointerdown", markManual);
+  node.addEventListener("keydown", markManual);
+  node.addEventListener("touchmove", markManual, { passive: true });
   node.addEventListener("wheel", onWheel, { passive: true });
   node.addEventListener("scroll", onScroll, { passive: true });
   node.addEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
@@ -156,7 +165,11 @@ function attachAutoScrollObserver(args: {
   pin();
 
   return () => {
+    delete node.dataset.following;
     observer?.disconnect();
+    node.removeEventListener("pointerdown", markManual);
+    node.removeEventListener("keydown", markManual);
+    node.removeEventListener("touchmove", markManual);
     node.removeEventListener("wheel", onWheel);
     node.removeEventListener("scroll", onScroll);
     node.removeEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
@@ -169,11 +182,13 @@ function attachAutoScrollObserver(args: {
 export function AutoScrollViewport({
   className,
   viewportRef,
+  streaming = false,
   scrollToBlockOverride,
   children,
 }: {
   readonly className?: string;
   readonly viewportRef?: RefObject<HTMLDivElement | null>;
+  readonly streaming?: boolean;
   readonly scrollToBlockOverride?: ScrollToBlockHandler;
   readonly children: ReactNode;
 }) {
@@ -192,6 +207,12 @@ export function AutoScrollViewport({
     return registerViewportBlockScrollHandler(localRef.current, scrollToBlockOverride);
   }, [scrollToBlockOverride]);
 
+  useLayoutEffect(() => {
+    const viewport = localRef.current;
+    if (!streaming && viewport?.dataset.following === "true")
+      viewport.dispatchEvent(new Event(REATTACH_STICK_BOTTOM_EVENT));
+  }, [streaming]);
+
   const handleJump = () => {
     localRef.current?.dispatchEvent(new Event(REATTACH_STICK_BOTTOM_EVENT));
   };
@@ -200,6 +221,7 @@ export function AutoScrollViewport({
     <div className={cn("relative flex flex-col", className)}>
       <div
         ref={refCallback}
+        data-streaming={streaming || undefined}
         data-testid="solir-conversation-scroll"
         className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none]"
       >

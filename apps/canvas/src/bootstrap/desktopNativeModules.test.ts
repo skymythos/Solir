@@ -18,6 +18,15 @@ it("keeps Tauri raw buffers and native signing on their dedicated commands", asy
   vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
   const native = createTauriNativeModules(createWebViewDomHelpers());
   if (!native) throw new Error("Expected Tauri bridge");
+  const onClosed = vi.fn();
+  const onFrame = vi.fn();
+  const unsubscribe = native.link.onFrame(onFrame, onClosed);
+  const emit = Reflect.get(window, "solirEmitLinkFrame");
+  emit(null);
+  unsubscribe();
+  emit(null);
+  expect(onClosed).toHaveBeenCalledOnce();
+  expect(onFrame).not.toHaveBeenCalled();
   expect(await native.trust.publicKey()).toBe("device");
   expect(await native.cache.get("entry")).toBe(bytes);
   await native.cache.put("entry", bytes);

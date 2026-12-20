@@ -81,16 +81,31 @@ function renderDisplayNode(node: ConversationDisplayNode, detailMode: Conversati
   return <StreamBlockRow blockId={node.blockId} detailMode={detailMode} />;
 }
 
-function resolvePendingFooter(isStreaming: boolean, hasStreamingBlock: boolean) {
+function resolvePendingFooter(isStreaming: boolean, hasStreamingBlock: boolean, status?: string) {
+  if (!isStreaming && (status === "stopped" || status === "failed"))
+    return <RunOutcome status={status} />;
   if (isStreaming && !hasStreamingBlock) {
     return <PendingAssistantStatus />;
   }
   return null;
 }
 
+function RunOutcome({ status }: { readonly status: "stopped" | "failed" }) {
+  const { t } = useI18n();
+  return (
+    <output className="text-xs text-muted-foreground">
+      {status === "stopped" && t("projectTabs.statusStopped")}
+      {status === "failed" && t("projectTabs.statusFailed")}
+    </output>
+  );
+}
+
 function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string[] }) {
   const activeSessionId = useSlice((s) => s.activeSessionId);
-  const isStreaming = useSlice((s) => s.isStreaming);
+  const status = useSlice(
+    (s) => s.sessions.find((item) => item.id === activeSessionId)?.latestRun?.status
+  );
+  const isStreaming = useSlice((s) => s.isStreaming) && status !== "unknown";
   const descriptors = useSlice(
     (s) => s.blockDescriptorsBySession[activeSessionId] ?? EMPTY_DESCRIPTORS
   );
@@ -112,7 +127,11 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
 
   return (
     <div key={activeSessionId} className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
-      <AutoScrollViewport viewportRef={viewportRef} className="min-h-0 flex-1">
+      <AutoScrollViewport
+        streaming={isStreaming}
+        viewportRef={viewportRef}
+        className="min-h-0 flex-1"
+      >
         <div className="solir-thread-column pt-3 pb-6">
           <VirtualizedMessageList
             items={displayNodes}
@@ -120,7 +139,7 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
             getItemKey={resolveDisplayNodeKey}
             getItemBlockIds={resolveDisplayNodeBlockIds}
             renderItem={(node) => renderDisplayNode(node, detailMode)}
-            footer={resolvePendingFooter(isStreaming, hasStreamingBlock)}
+            footer={resolvePendingFooter(isStreaming, hasStreamingBlock, status)}
           />
         </div>
       </AutoScrollViewport>

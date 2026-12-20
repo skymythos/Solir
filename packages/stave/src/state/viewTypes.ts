@@ -79,8 +79,8 @@ export interface ComposerReview {
   readonly id: string;
   readonly fromCli: string;
   readonly toCli: string;
-  readonly prompt: string;
   readonly handoff: string;
+  readonly handoffRevision: string;
   readonly baseline: GitStatusSummary | null;
   readonly baselineRevision: string;
   readonly settings: string;

@@ -22,8 +22,6 @@ export function ComposerDock() {
 function SessionComposer() {
   const { t } = useI18n();
   const c = useComposerController();
-  const hasDraft = c.draft.trim().length > 0;
-  const canSend = hasDraft && !c.isStreaming && !c.sending && !c.connection;
 
   return (
     <div
@@ -52,7 +50,12 @@ function SessionComposer() {
           )}
         </div>
         <VerifiedChangeBar />
-        <RuntimeNotice connection={c.connection} />
+        {c.offline && (
+          <p role="alert" className="mb-2 px-3 text-xs text-muted-foreground">
+            {t("thread.serviceClosed")}
+          </p>
+        )}
+        {!c.offline && <RuntimeNotice connection={c.connection} />}
         <div
           data-testid="solir-composer-card"
           data-dragging={c.isDragging}
@@ -102,7 +105,7 @@ function SessionComposer() {
               placeholder={t("composer.placeholder")}
               className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
             />
-            <ComposerToolbar canSend={canSend} isStreaming={c.isStreaming} />
+            <ComposerToolbar canSend={c.canSend} isStreaming={c.isStreaming} />
           </form>
         </div>
         <ComposerContextStrip />

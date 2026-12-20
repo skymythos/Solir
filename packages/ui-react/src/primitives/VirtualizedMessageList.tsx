@@ -51,6 +51,7 @@ function scrollViewportOffset(
 ): void {
   const el = instance.scrollElement;
   if (!el) return;
+  if (options.adjustments && el.dataset.following === "true") return;
   const top = Math.max(0, offset + (options.adjustments ?? 0));
   if (typeof el.scrollTo === "function") {
     el.scrollTo({ top, behavior: options.behavior });
