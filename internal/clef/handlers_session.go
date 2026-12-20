@@ -16,6 +16,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
@@ -666,11 +667,14 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 		}
 		return &out, nil
 	}
-	g.deactivateReturnRouteOnLocalTakeover(in.GetSessionId())
 	return g.sendSessionPrompt(ctx, conn, &in, req.GetIdempotencyKey())
 }
 
 func (g *Gateway) sendSessionPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string) (*clefpb.SendPromptResponse, error) {
+	return g.sendRoutedPrompt(ctx, conn, in, key, nil)
+}
+
+func (g *Gateway) sendRoutedPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string, route *bridgeindex.IMRoute) (*clefpb.SendPromptResponse, error) {
 	sess, err := g.prepareSessionSend(in)
 	if err != nil {
 		return nil, err
@@ -678,6 +682,9 @@ func (g *Gateway) sendSessionPrompt(ctx context.Context, conn *peerConn, in *cle
 	if sess.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
 		if in.GetWorkspaceMode() == "coordinate" {
 			return nil, errors.New("dispatch requires a local project")
+		}
+		if err := g.bindPromptRoute(sess.Id, route); err != nil {
+			return nil, err
 		}
 		return g.sendRemoteSessionPrompt(sess, in.Prompt, key)
 	}
@@ -689,9 +696,10 @@ func (g *Gateway) sendSessionPrompt(ctx context.Context, conn *peerConn, in *cle
 		return nil, errors.New("another turn is being prepared")
 	}
 	defer g.admissions.Delete(sid)
-	return g.sendLocalPrompt(ctx, conn, in, key)
+	return g.sendLocalPrompt(ctx, conn, in, key, route)
 }
-func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string) (*clefpb.SendPromptResponse, error) {
+
+func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string, route *bridgeindex.IMRoute) (*clefpb.SendPromptResponse, error) {
 	sid, prompt, toolID := in.SessionId, in.Prompt, in.ToolId
 	sess, err := g.activeSession(sid)
 	if err != nil {
@@ -719,6 +727,9 @@ func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefp
 		"model":  in.GetModel(),
 	}); blocked {
 		return nil, hookBlockedError(reason)
+	}
+	if err := g.bindPromptRoute(sid, route); err != nil {
+		return nil, err
 	}
 	return g.acceptLocalPrompt(ctx, conn, in, key, sess)
 }

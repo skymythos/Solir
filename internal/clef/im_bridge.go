@@ -38,47 +38,30 @@ func (g *Gateway) handleIMInboundEvent(ctx context.Context, ev plugins.IMInbound
 		return "", nil
 	}
 
-	sessionID, toolID, err := g.resolveOrCreateIMSession(ev)
-	if err != nil {
-		return "", err
+	sid := g.lookupExistingIMSession(ev)
+	if sid == "" {
+		sid = fmt.Sprintf("sess-im-%d", time.Now().UTC().UnixNano())
+		g.createIMSessionMeta(sid, pluginID, g.defaultIMSessionToolID(), text)
 	}
-	_, err = g.sendSessionPrompt(ctx, nil, &clefpb.SendPromptRequest{
-		SessionId: sessionID, ToolId: toolID, Prompt: text, WorkspaceMode: "read",
-	}, pluginID+":"+msgID)
-	return sessionID, err
+	route := &bridgeindex.IMRoute{
+		PluginID: pluginID, ChatID: chatID, ThreadID: fallbackStr(strings.TrimSpace(ev.ThreadID), msgID),
+		SessionID: sid, OwnerID: strings.TrimSpace(ev.SenderID),
+	}
+	in := &clefpb.SendPromptRequest{SessionId: sid, Prompt: text, WorkspaceMode: "read"}
+	_, err = g.sendRoutedPrompt(ctx, nil, in, pluginID+":"+msgID, route)
+	return sid, err
 }
 
-func (g *Gateway) resolveOrCreateIMSession(ev plugins.IMInboundEvent) (string, string, error) {
-	sid := g.lookupExistingIMSession(ev)
-	if sid != "" {
-		toolID := g.activateSessionReturnRoute(sid, ev.PluginID)
-		threadID := fallbackStr(strings.TrimSpace(ev.ThreadID), strings.TrimSpace(ev.MessageID))
-		if err := g.bridgeIndex.PutIMRoute(bridgeindex.IMRoute{
-			PluginID:  ev.PluginID,
-			ChatID:    ev.ChatID,
-			ThreadID:  threadID,
-			SessionID: sid,
-			OwnerID:   strings.TrimSpace(ev.SenderID),
-		}); err != nil {
-			return "", "", err
-		}
-		return sid, toolID, nil
+func (g *Gateway) bindPromptRoute(sid string, route *bridgeindex.IMRoute) error {
+	if route == nil {
+		g.deactivateReturnRouteOnLocalTakeover(sid)
+		return nil
 	}
-
-	sid = fmt.Sprintf("sess-im-%d", time.Now().UTC().UnixNano())
-	toolID := g.defaultIMSessionToolID()
-	g.createIMSessionMeta(sid, ev.PluginID, toolID, ev.Text)
-	threadID := fallbackStr(strings.TrimSpace(ev.ThreadID), strings.TrimSpace(ev.MessageID))
-	if err := g.bridgeIndex.PutIMRoute(bridgeindex.IMRoute{
-		PluginID:  ev.PluginID,
-		ChatID:    ev.ChatID,
-		ThreadID:  threadID,
-		SessionID: sid,
-		OwnerID:   strings.TrimSpace(ev.SenderID),
-	}); err != nil {
-		return "", "", err
+	if err := g.bridgeIndex.PutIMRoute(*route); err != nil {
+		return err
 	}
-	return sid, toolID, nil
+	g.activateSessionReturnRoute(sid, route.PluginID)
+	return nil
 }
 
 func (g *Gateway) lookupExistingIMSession(ev plugins.IMInboundEvent) string {
@@ -150,7 +133,7 @@ func (g *Gateway) createIMSessionMeta(sessionID, pluginID, toolID, prompt string
 		PermissionMode:      g.permissionMode,
 		Source:              pluginID,
 		ReturnRoutePluginId: pluginID,
-		ReturnRouteActive:   true,
+		ReturnRouteActive:   false,
 		UpdatedAt:           time.Now().UTC().Format(time.RFC3339),
 	}
 	g.stateMu.Lock()
@@ -160,13 +143,11 @@ func (g *Gateway) createIMSessionMeta(sessionID, pluginID, toolID, prompt string
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sessionID, sess)
 }
 
-func (g *Gateway) activateSessionReturnRoute(sessionID, pluginID string) string {
+func (g *Gateway) activateSessionReturnRoute(sessionID, pluginID string) {
 	g.stateMu.Lock()
 	orig, ok := g.sessionsMeta[sessionID]
 	var updated *clefpb.Session
-	toolID := "claude"
-	if ok {
-		toolID = fallbackStr(orig.GetToolId(), "claude")
+	if ok && (!orig.GetReturnRouteActive() || orig.GetReturnRoutePluginId() != pluginID) {
 		updated = proto.Clone(orig).(*clefpb.Session)
 		updated.ReturnRoutePluginId = pluginID
 		updated.ReturnRouteActive = true
@@ -178,7 +159,6 @@ func (g *Gateway) activateSessionReturnRoute(sessionID, pluginID string) string 
 		g.savePersistedState()
 		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sessionID, updated)
 	}
-	return toolID
 }
 
 func (g *Gateway) deactivateReturnRouteOnLocalTakeover(sessionID string) {
@@ -219,6 +199,12 @@ func (g *Gateway) maybeDeliverIMSessionBlock(topic clefpb.SyncTopic, op clefpb.S
 	}
 	content := strings.TrimSpace(blk.GetContent())
 	if content == "" {
+		return
+	}
+	g.stateMu.RLock()
+	active := g.sessionsMeta[sid].GetReturnRouteActive()
+	g.stateMu.RUnlock()
+	if !active {
 		return
 	}
 	g.asyncWG.Go(func() {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -766,6 +767,19 @@ func TestPhase3DualFeishuLarkBridgeAndAntiLeakTakeover(t *testing.T) {
 		}
 	}
 
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	gw.toolExecHook = func(ctx context.Context, req *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		if req.Prompt == "run tests on PR 42" {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return parsedCLIOutput{}, ctx.Err()
+			}
+		}
+		return parsedCLIOutput{}, nil
+	}
 	imSid, err := gw.handleIMInboundEvent(context.Background(), plugins.IMInboundEvent{
 		PluginID:  "solir.feishu",
 		ChatID:    "oc_chat_cn",
@@ -789,10 +803,20 @@ func TestPhase3DualFeishuLarkBridgeAndAntiLeakTakeover(t *testing.T) {
 		t.Fatalf("expected duplicate IM event ignored, got sid=%q err=%v", dupSid, err)
 	}
 
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("IM turn did not start")
+	}
+	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{SessionId: imSid, Prompt: "premature takeover"}); err == nil {
+		t.Fatal("local turn overlapped IM execution")
+	}
 	snap := gw.sessionSnapshot(imSid)
 	if snap == nil || !snap.GetReturnRouteActive() || snap.GetReturnRoutePluginId() != "solir.feishu" {
 		t.Fatalf("expected active solir.feishu return route on %q, got %+v", imSid, snap)
 	}
+	release <- struct{}{}
+	gw.asyncWG.Wait()
 	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
 		SessionId: imSid,
 		Prompt:    "continue locally in Solir",
