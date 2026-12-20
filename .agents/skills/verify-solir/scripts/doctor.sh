@@ -17,8 +17,10 @@ fi
 echo "[Doctor] 1/5 solird version:"
 "$ROOT/bin/solird" --version
 
-echo "[Doctor] 2/5 INV-10 + anti-hollowing parity gate:"
+echo "[Doctor] 2/5 INV-10 + anti-hollowing parity, Swift guard, and 4-gate i18n/Zero-CJK:"
 node scripts/check-native-spec.mjs
+node scripts/check-swift-guard.mjs
+node scripts/check-i18n.mjs
 
 echo "[Doctor] 3/5 Go AST & zero-escape guard:"
 go run scripts/solir-go-guard.go

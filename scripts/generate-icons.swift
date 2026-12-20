@@ -181,11 +181,11 @@ let slots: [AppIconSlot] = [
 let cwd = FileManager.default.currentDirectoryPath
 let outPath = CommandLine.arguments.count > 1
     ? CommandLine.arguments[1]
-    : cwd + "/apps/macos/Resources/AppIcon.icns"
+    : cwd + "/apps/desktop/src-tauri/icons/icon.icns"
 
-let darkMaster = loadMasterIcon(at: cwd + "/apps/macos/Resources/AppIcon-Dark.png")
-    ?? loadMasterIcon(at: cwd + "/apps/macos/Resources/AppIcon.png")
-let lightMaster = loadMasterIcon(at: cwd + "/apps/macos/Resources/AppIcon-Light.png")
+let darkMaster = loadMasterIcon(at: cwd + "/apps/desktop/src-tauri/icons/AppIcon-Dark.png")
+    ?? loadMasterIcon(at: cwd + "/apps/desktop/src-tauri/icons/icon.png")
+let lightMaster = loadMasterIcon(at: cwd + "/apps/desktop/src-tauri/icons/AppIcon-Light.png")
 
 let fm = FileManager.default
 let outURL = URL(fileURLWithPath: outPath)

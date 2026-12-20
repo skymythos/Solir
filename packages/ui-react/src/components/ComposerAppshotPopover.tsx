@@ -28,8 +28,7 @@ interface DesktopDelightAppshotApi {
 }
 
 interface GlobalAppshotHost {
-  readonly solirElectron?: { readonly desktopDelight?: DesktopDelightAppshotApi };
-  readonly solirElectronBridge?: { readonly desktopDelight?: DesktopDelightAppshotApi };
+  readonly solirDesktopBridge?: { readonly desktopDelight?: DesktopDelightAppshotApi };
 }
 
 const APPSHOT_MODES: ReadonlyArray<{
@@ -43,11 +42,8 @@ const APPSHOT_MODES: ReadonlyArray<{
 
 function resolveCaptureAppshotFn(): DesktopDelightAppshotApi["captureAppshot"] {
   const host = globalThis as GlobalAppshotHost;
-  if (typeof host.solirElectron?.desktopDelight?.captureAppshot === "function") {
-    return host.solirElectron.desktopDelight.captureAppshot;
-  }
-  if (typeof host.solirElectronBridge?.desktopDelight?.captureAppshot === "function") {
-    return host.solirElectronBridge.desktopDelight.captureAppshot;
+  if (typeof host.solirDesktopBridge?.desktopDelight?.captureAppshot === "function") {
+    return host.solirDesktopBridge.desktopDelight.captureAppshot;
   }
   return undefined;
 }

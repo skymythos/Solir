@@ -79,6 +79,8 @@ const (
 	RiskLevel_RISK_LEVEL_UNSPECIFIED RiskLevel = 0
 	RiskLevel_RISK_LEVEL_HIGH        RiskLevel = 1
 	RiskLevel_RISK_LEVEL_CRITICAL    RiskLevel = 2
+	RiskLevel_RISK_LEVEL_LOW         RiskLevel = 3
+	RiskLevel_RISK_LEVEL_MEDIUM      RiskLevel = 4
 )
 
 // Enum value maps for RiskLevel.
@@ -87,11 +89,15 @@ var (
 		0: "RISK_LEVEL_UNSPECIFIED",
 		1: "RISK_LEVEL_HIGH",
 		2: "RISK_LEVEL_CRITICAL",
+		3: "RISK_LEVEL_LOW",
+		4: "RISK_LEVEL_MEDIUM",
 	}
 	RiskLevel_value = map[string]int32{
 		"RISK_LEVEL_UNSPECIFIED": 0,
 		"RISK_LEVEL_HIGH":        1,
 		"RISK_LEVEL_CRITICAL":    2,
+		"RISK_LEVEL_LOW":         3,
+		"RISK_LEVEL_MEDIUM":      4,
 	}
 )
 
@@ -721,11 +727,13 @@ const file_solir_clef_v1_approvals_proto_rawDesc = "" +
 	"\x1bPERMISSION_MODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16PERMISSION_MODE_STRICT\x10\x01\x12\x1c\n" +
 	"\x18PERMISSION_MODE_STANDARD\x10\x02\x12\x18\n" +
-	"\x14PERMISSION_MODE_AUTO\x10\x03*U\n" +
+	"\x14PERMISSION_MODE_AUTO\x10\x03*\x80\x01\n" +
 	"\tRiskLevel\x12\x1a\n" +
 	"\x16RISK_LEVEL_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fRISK_LEVEL_HIGH\x10\x01\x12\x17\n" +
-	"\x13RISK_LEVEL_CRITICAL\x10\x02*n\n" +
+	"\x13RISK_LEVEL_CRITICAL\x10\x02\x12\x12\n" +
+	"\x0eRISK_LEVEL_LOW\x10\x03\x12\x15\n" +
+	"\x11RISK_LEVEL_MEDIUM\x10\x04*n\n" +
 	"\n" +
 	"GrantScope\x12\x1b\n" +
 	"\x17GRANT_SCOPE_UNSPECIFIED\x10\x00\x12\x14\n" +

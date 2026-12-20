@@ -1,4 +1,3 @@
-// White-listed Native Canvas Bootstrap Layer (INV-01, INV-02, INV-03)
 import {
   classifyViewportWidth,
   type Capabilities,
@@ -6,9 +5,6 @@ import {
 } from "@solir/native-spec";
 import { createObjectGraph, type StaveObjectGraph } from "@solir/stave";
 import { createHostNativeModules, isTauriDesktopHost } from "./tauriNativeModules";
-import { getElectronBridge, isElectronNativeHost } from "./electronNativeModules";
-import { attachElectronHostSurface } from "./electronHostSurface";
-import { isMacOSNativeHost } from "./macosNativeModules";
 import { attachNativeComponentBridge, createHostComponentRegistry } from "./nativeComponentBridge";
 
 function matchMediaQuery(query: string): boolean {
@@ -26,7 +22,7 @@ function readViewportWidth(): number {
 
 function detectCanvasCapabilities(): Capabilities {
   const width = readViewportWidth();
-  const isDesktopHost = isElectronNativeHost() || isTauriDesktopHost() || isMacOSNativeHost();
+  const isDesktopHost = isTauriDesktopHost();
 
   return {
     supportsNativeLiquidGlass: isDesktopHost,
@@ -40,6 +36,17 @@ function detectCanvasCapabilities(): Capabilities {
   };
 }
 
+interface DesktopHostBridgeHandle {
+  readonly pty?: Parameters<typeof createObjectGraph>[0]["ptyBridge"];
+  readonly browser?: Parameters<typeof createObjectGraph>[0]["browserBridge"];
+}
+
+function getDesktopHostBridge(): DesktopHostBridgeHandle | undefined {
+  if (typeof window === "undefined") return undefined;
+  return (window as unknown as { readonly solirDesktopBridge?: DesktopHostBridgeHandle })
+    .solirDesktopBridge;
+}
+
 export function bootstrapCanvasGraph(): {
   graph: StaveObjectGraph;
   registry: NativeComponentRegistry;
@@ -47,15 +54,14 @@ export function bootstrapCanvasGraph(): {
 } {
   const capabilities = detectCanvasCapabilities();
   const registry = createHostComponentRegistry();
-  const electronBridge = getElectronBridge();
+  const desktopBridge = getDesktopHostBridge();
   const graph = createObjectGraph({
     native: createHostNativeModules(),
     capabilities,
-    ptyBridge: electronBridge?.pty,
-    browserBridge: electronBridge?.browser,
+    ptyBridge: desktopBridge?.pty,
+    browserBridge: desktopBridge?.browser,
   });
   const detachBridge = attachNativeComponentBridge(graph, registry);
-  const detachElectronSurface = attachElectronHostSurface(graph);
 
   if (capabilities.viewportClass !== "wide") {
     void graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
@@ -86,7 +92,6 @@ export function bootstrapCanvasGraph(): {
     graph,
     registry,
     cleanup: () => {
-      detachElectronSurface();
       detachBridge();
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKeyDown);

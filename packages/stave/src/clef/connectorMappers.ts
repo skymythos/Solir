@@ -33,6 +33,7 @@ const CONNECTOR_STATE_MAP: Readonly<Record<number, ConnectorConnectionStateName>
 
 export function mapExecutionEnv(raw: number): ExecutionEnvironmentName {
   if (raw === PbExecutionEnvironment.REMOTE) return "remote";
+  if (raw === PbExecutionEnvironment.SSH) return "ssh";
   return "local";
 }
 
@@ -40,6 +41,7 @@ export function mapSessionRemoteFields(pb: Session) {
   return {
     executionEnv: mapExecutionEnv(pb.executionEnv),
     clusterId: pb.clusterId || undefined,
+    sshHostId: pb.sshHostId || undefined,
     remoteWorkspaceId: pb.remoteWorkspaceId || undefined,
     remoteProjectRole: pb.remoteProjectRole || undefined,
     source: pb.source || undefined,
@@ -58,6 +60,7 @@ export function mapProjectRemoteFields(pb: Project) {
   return {
     executionEnv: mapExecutionEnv(pb.executionEnv),
     clusterId: pb.clusterId || undefined,
+    sshHostId: pb.sshHostId || undefined,
     remoteWorkspaceId: pb.remoteWorkspaceId || undefined,
     boundDirectoryIds,
   };

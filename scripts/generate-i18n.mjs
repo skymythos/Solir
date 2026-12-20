@@ -212,7 +212,6 @@ pub fn bundled_table(locale: &str) -> &'static [&'static str; ${orderedKeys.leng
 const outputs = [
   { rel: "packages/i18n/native-schema.lock.json", content: nextLockJson },
   { rel: "packages/i18n/src/generated/native-index.gen.ts", content: tsGenerated },
-  { rel: "apps/macos/Sources/SolirMacOS/Generated/SolirI18n.gen.swift", content: renderSwift() },
   { rel: "apps/ios/Sources/SolirIOS/Generated/SolirI18n.gen.swift", content: renderSwift() },
   { rel: "apps/android/app/src/main/java/ai/solir/app/SolirI18nGen.kt", content: renderKotlin() },
   { rel: "apps/desktop/src-tauri/src/i18n_gen.rs", content: renderRust() },

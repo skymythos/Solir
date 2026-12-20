@@ -1,9 +1,27 @@
 import { Check, ChevronRight, Cloud, Lock, Monitor, Plus } from "lucide-react";
-import type { ConnectorClusterProfileSummary, ConnectorConnectionStateName } from "@solir/protocol";
+import type {
+  ConnectorClusterProfileSummary,
+  ConnectorConnectionStateName,
+  ExecutionEnvironmentName,
+  SshHostProfileItem,
+} from "@solir/protocol";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 import { Separator } from "./ui/primitives";
+import { sshDotColor, SshHostMenuSection } from "./WorkLocationSshSection";
+
+export function resolveStatusDotColor(
+  targetEnv: ExecutionEnvironmentName,
+  runtimeMode: string,
+  cluster: ConnectorClusterProfileSummary | null,
+  sshHost: SshHostProfileItem | null
+): string {
+  if (targetEnv === "remote" && cluster) return STATE_COLOR_VAR[cluster.state];
+  if (targetEnv === "ssh" && sshHost) return sshDotColor(sshHost.state);
+  if (runtimeMode === "live") return "var(--ok)";
+  return "var(--warn)";
+}
 
 export const STATE_COLOR_VAR: Readonly<Record<ConnectorConnectionStateName, string>> = {
   online: "var(--ok)",
@@ -123,21 +141,29 @@ export function ClusterListSubmenu({
 }
 
 export function DefaultLocationMenu({
-  isRemote,
+  targetEnv,
   clusterLabel,
   hasProfiles,
+  sshHosts,
+  activeSshHostId,
   onChooseLocal,
   onChooseCloud,
+  onSelectSshHost,
   onOpenQuickPair,
 }: {
-  isRemote: boolean;
+  targetEnv: ExecutionEnvironmentName;
   clusterLabel: string;
   hasProfiles: boolean;
+  sshHosts: readonly SshHostProfileItem[];
+  activeSshHostId: string;
   onChooseLocal: () => void;
   onChooseCloud: () => void;
+  onSelectSshHost: (hostId: string) => void;
   onOpenQuickPair: () => void;
 }) {
   const { t } = useI18n();
+  const isLocal = targetEnv === "local";
+  const isRemote = targetEnv === "remote";
   return (
     <div className="space-y-1">
       <div className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
@@ -149,14 +175,14 @@ export function DefaultLocationMenu({
         onClick={onChooseLocal}
         className={cn(
           "flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
-          rowSelectedClass(!isRemote)
+          rowSelectedClass(isLocal)
         )}
       >
         <span className="flex items-center gap-2">
           <Monitor className="size-3.5 text-muted-foreground" />
           <span>{t("connector.thisComputer")}</span>
         </span>
-        {!isRemote && <Check className="size-3.5 text-primary" />}
+        {isLocal && <Check className="size-3.5 text-primary" />}
       </button>
       <button
         type="button"
@@ -174,6 +200,12 @@ export function DefaultLocationMenu({
         </span>
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
       </button>
+      <SshHostMenuSection
+        targetEnv={targetEnv}
+        sshHosts={sshHosts}
+        activeSshHostId={activeSshHostId}
+        onSelectSshHost={onSelectSshHost}
+      />
       {hasProfiles && (
         <button
           type="button"

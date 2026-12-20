@@ -6,6 +6,8 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -277,5 +279,57 @@ func TestUpdaterOpsRejectRemotePairedPeersAndProtectedBundlePaths(t *testing.T) 
 		MlDsa_87PubHex: mlPubHex,
 	}); err == nil {
 		t.Fatal("expected protected bundle path under ~/.ssh to be rejected")
+	}
+}
+
+func TestUpdaterCheckRemoteManifestFeedAnd404Fallback(t *testing.T) {
+	t.Setenv(sandbox.EnvPQCUpdaterBin, "/nonexistent/solir-pqc-updater")
+	gw, _, _ := newStageCGateway(t)
+	edPriv, mlPriv := makeUpdaterKeys(t)
+	payload := []byte("remote-feed-release-v1.1.0")
+	bundlePath := filepath.Join(t.TempDir(), "bundle-v11.bin")
+	if err := os.WriteFile(bundlePath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, _, err := sandbox.SignUpdaterManifest(edPriv, mlPriv, 2, 20, futureUnixU64(24*time.Hour), "1.1.0", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.BundlePath = bundlePath
+	manifestJSON, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var serve404 bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if serve404 {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(manifestJSON)
+	}))
+	defer srv.Close()
+	t.Setenv("SOLIR_UPDATE_MANIFEST_URL", srv.URL)
+
+	checkMsg, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_UPDATER_CHECK, &clefpb.UpdaterCheckRequest{Channel: "stable"})
+	if err != nil {
+		t.Fatalf("remote feed check failed: %v", err)
+	}
+	checkResp := checkMsg.(*clefpb.UpdaterStatusResponse)
+	if checkResp.GetCurrentVersion() != "1.0.0" || !checkResp.GetUpdateAvailable() || !checkResp.GetVerifiedDualPqc() {
+		t.Fatalf("unexpected remote feed check response: %+v", checkResp)
+	}
+
+	serve404 = true
+	gw404, _, _ := newStageCGateway(t)
+	msg404, err := invokeDirectOp(t, gw404, clefpb.ClefOp_CLEF_OP_UPDATER_CHECK, &clefpb.UpdaterCheckRequest{Channel: "stable"})
+	if err != nil {
+		t.Fatalf("404 fallback should succeed gracefully: %v", err)
+	}
+	resp404 := msg404.(*clefpb.UpdaterStatusResponse)
+	if resp404.GetStatus() != "up_to_date" || resp404.GetCurrentVersion() != "1.0.0" {
+		t.Fatalf("unexpected 404 fallback response: %+v", resp404)
 	}
 }

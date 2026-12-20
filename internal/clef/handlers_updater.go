@@ -17,8 +17,10 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+var BuildVersion = "1.0.0"
+
 const (
-	defaultUpdaterVersion     = "0.1.0"
+	defaultUpdaterVersion     = "1.0.0"
 	defaultUpdaterVersionCode = uint64(1)
 	updaterStateFileName      = "updater_state.json"
 )
@@ -71,16 +73,14 @@ func (g *Gateway) opUpdaterCheck(ctx context.Context, conn *peerConn, req *clefp
 	nowRFC3339 := time.Now().UTC().Format(time.RFC3339)
 	manifestRaw := strings.TrimSpace(in.GetManifestJson())
 	if manifestRaw == "" {
-		state.CheckedAt = nowRFC3339
-		if state.Status == "" {
-			state.Status = "up_to_date"
+		fetched, detail, done := g.fetchRemoteUpdaterManifestIfConfigured(ctx, &state, nowRFC3339)
+		if done {
+			if detail != "" {
+				state.Detail = detail
+			}
+			return g.finishUpToDateCheck(&state, nowRFC3339)
 		}
-		if err := g.saveUpdaterState(state); err != nil {
-			return nil, err
-		}
-		resp := updaterStateToPB(state)
-		g.publishUpdaterState(resp)
-		return resp, nil
+		manifestRaw = fetched
 	}
 
 	verifyReq, err := g.buildUpdaterVerifyRequest(manifestRaw, state)
@@ -270,11 +270,44 @@ func (g *Gateway) updaterStatePath() string {
 	return filepath.Join(g.cfg.SolirHome, "meta", updaterStateFileName)
 }
 
+func (g *Gateway) fetchRemoteUpdaterManifestIfConfigured(ctx context.Context, state *persistedUpdaterState, _ string) (string, string, bool) {
+	feedURL := strings.TrimSpace(os.Getenv("SOLIR_UPDATE_MANIFEST_URL"))
+	if feedURL == "" || strings.EqualFold(feedURL, "disabled") {
+		return "", "", true
+	}
+	raw, status, err := sandbox.FetchRemoteUpdaterManifest(ctx, feedURL)
+	if err != nil {
+		state.Status = "up_to_date"
+		return "", formatUpdaterDetail("feed", fmt.Sprintf("offline or unavailable (status=%d): %v", status, err)), true
+	}
+	if raw == "" {
+		return "", "", true
+	}
+	return raw, "", false
+}
+
+func (g *Gateway) finishUpToDateCheck(state *persistedUpdaterState, nowRFC3339 string) (proto.Message, error) {
+	state.CheckedAt = nowRFC3339
+	if state.Status == "" {
+		state.Status = "up_to_date"
+	}
+	if err := g.saveUpdaterState(*state); err != nil {
+		return nil, err
+	}
+	resp := updaterStateToPB(*state)
+	g.publishUpdaterState(resp)
+	return resp, nil
+}
+
 func (g *Gateway) loadUpdaterState() persistedUpdaterState {
+	curVer := strings.TrimSpace(BuildVersion)
+	if curVer == "" {
+		curVer = defaultUpdaterVersion
+	}
 	base := persistedUpdaterState{
-		CurrentVersion:     defaultUpdaterVersion,
+		CurrentVersion:     curVer,
 		CurrentVersionCode: defaultUpdaterVersionCode,
-		LatestVersion:      defaultUpdaterVersion,
+		LatestVersion:      curVer,
 		Status:             "up_to_date",
 	}
 	updaterStateMu.Lock()

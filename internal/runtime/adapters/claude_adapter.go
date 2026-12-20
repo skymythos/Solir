@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -473,13 +474,7 @@ func buildClaudeArgs(req *parsedTurnRequest, stdinStream bool, resumeID string) 
 	if req.effort != "" {
 		args = append(args, "--effort", req.effort)
 	}
-	hasSystemPromptArg := false
-	for _, arg := range req.extraArgs {
-		if arg == "--append-system-prompt" {
-			hasSystemPromptArg = true
-			break
-		}
-	}
+	hasSystemPromptArg := slices.Contains(req.extraArgs, "--append-system-prompt")
 	if len(req.extraArgs) > 0 {
 		args = append(args, req.extraArgs...)
 	}

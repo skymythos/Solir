@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC="$ROOT_DIR/apps/electron/native/solir-speech/main.swift"
-OUT_DIR="$ROOT_DIR/apps/electron/dist/native"
+SRC="$ROOT_DIR/apps/desktop/native/solir-speech/main.swift"
+OUT_DIR="$ROOT_DIR/bin"
 OUT_BIN="$OUT_DIR/solir-speech"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then

@@ -18,7 +18,7 @@ export type StreamBlockKind =
 export type StreamBlockRole = "user" | "assistant" | "system";
 export type ApprovalStatus = "pending" | "approved" | "rejected";
 export type PermissionModeName = "strict" | "standard" | "auto";
-export type RiskLevelName = "high" | "critical";
+export type RiskLevelName = "low" | "medium" | "high" | "critical";
 export type PtyProfileName = "sandboxed" | "host_shell";
 export type ConversationDetailMode = "STEPS_COMMANDS" | "STEPS_PROSE";
 export type CollaborationModeName = "default" | "plan";
@@ -144,6 +144,7 @@ export interface SessionSummary {
   readonly worktreeMode?: string;
   readonly executionEnv?: ExecutionEnvironmentName;
   readonly clusterId?: string;
+  readonly sshHostId?: string;
   readonly remoteWorkspaceId?: string;
   readonly remoteProjectRole?: string;
   readonly pinned?: boolean;
@@ -166,6 +167,7 @@ export interface WorkspaceProject {
   readonly mainSessionId?: string;
   readonly executionEnv?: ExecutionEnvironmentName;
   readonly clusterId?: string;
+  readonly sshHostId?: string;
   readonly remoteWorkspaceId?: string;
   readonly boundDirectoryIds?: readonly string[];
 }

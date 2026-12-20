@@ -60,6 +60,16 @@ func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.Rp
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
+		var resp clefpb.PtySpawnResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PTY_SPAWN, &in, &resp); err != nil {
+			return nil, err
+		}
+		if resp.GetSession() != nil {
+			g.registerSSHPtyHost(resp.GetSession().GetSessionId(), hostID)
+		}
+		return &resp, nil
+	}
 	if g.pty == nil {
 		return nil, fmt.Errorf("pty manager unavailable")
 	}
@@ -83,13 +93,20 @@ func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.Rp
 	return &clefpb.PtySpawnResponse{Session: ptySessionInfoToPB(info)}, nil
 }
 
-func (g *Gateway) opPtyResize(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opPtyResize(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if err := requireLocalIPCPeer(conn, "resizing interactive pty sessions requires local native host"); err != nil {
 		return nil, err
 	}
 	var in clefpb.PtyResizeRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if hostID := g.sshHostForPTY(in.GetSessionId()); hostID != "" {
+		var resp clefpb.PtyResizeResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PTY_RESIZE, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
 	}
 	if g.pty == nil {
 		return nil, fmt.Errorf("pty manager unavailable")
@@ -105,13 +122,21 @@ func (g *Gateway) opPtyResize(_ context.Context, conn *peerConn, req *clefpb.Rpc
 	return &clefpb.PtyResizeResponse{Session: ptySessionInfoToPB(info)}, nil
 }
 
-func (g *Gateway) opPtyKill(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opPtyKill(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if err := requireLocalIPCPeer(conn, "killing interactive pty sessions requires local native host"); err != nil {
 		return nil, err
 	}
 	var in clefpb.PtyKillRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if hostID := g.sshHostForPTY(in.GetSessionId()); hostID != "" {
+		var resp clefpb.PtyKillResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PTY_KILL, &in, &resp); err != nil {
+			return nil, err
+		}
+		g.deleteSSHPtyHost(in.GetSessionId())
+		return &resp, nil
 	}
 	if g.pty == nil {
 		return nil, fmt.Errorf("pty manager unavailable")
@@ -131,12 +156,15 @@ func (g *Gateway) handleInboundPTYChunk(conn *peerConn, payload []byte) {
 		slog.Debug("rejected non-local inbound pty chunk", "transport", peerTransportOf(conn))
 		return
 	}
-	if g.pty == nil {
-		return
-	}
 	sessionID, data, err := bus.DecodeBinaryChunk(payload)
 	if err != nil {
 		slog.Debug("invalid inbound pty chunk", "err", err)
+		return
+	}
+	if g.forwardSSHPtyChunk(sessionID, data) {
+		return
+	}
+	if g.pty == nil {
 		return
 	}
 	if err := g.pty.Write(sessionID, data); err != nil {

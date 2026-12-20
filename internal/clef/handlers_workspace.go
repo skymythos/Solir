@@ -81,6 +81,9 @@ func (g *Gateway) opProjectCreate(ctx context.Context, conn *peerConn, req *clef
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	if in.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_SSH {
+		return g.createSSHProject(ctx, &in)
+	}
 	dirs, err := g.cleanValidatedProjectDirs(in.GetDir(), in.GetDirs())
 	if err != nil {
 		return nil, err
@@ -538,6 +541,14 @@ func (g *Gateway) opProjectDiff(ctx context.Context, _ *peerConn, req *clefpb.Rp
 	}
 	pid := strings.TrimSpace(in.GetProjectId())
 	sid := strings.TrimSpace(in.GetSessionId())
+	if hostID := g.sshHostForWorkspace(pid, sid); hostID != "" {
+		var resp clefpb.ProjectDiffResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PROJECT_DIFF, &in, &resp); err != nil {
+			return nil, err
+		}
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_DIFFS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED, sid, &resp)
+		return &resp, nil
+	}
 	rawFiles, err := g.collectProjectDiffFiles(ctx, pid, sid)
 	if err != nil {
 		return nil, err
@@ -590,10 +601,17 @@ func clampInt32(v int) int32 {
 	return int32(v)
 }
 
-func (g *Gateway) opProjectListFiles(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opProjectListFiles(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ListFilesRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if hostID := g.sshHostForProject(in.GetProjectId()); hostID != "" {
+		var resp clefpb.ListFilesResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PROJECT_LIST_FILES, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
 	}
 	if g.cfg.Projects == nil {
 		return &clefpb.ListFilesResponse{}, nil
@@ -616,10 +634,17 @@ const (
 	maxBinaryFileReadBytes int64 = 8 << 20
 )
 
-func (g *Gateway) opProjectReadFile(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opProjectReadFile(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ReadFileRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if hostID := g.sshHostForProject(in.GetProjectId()); hostID != "" {
+		var resp clefpb.ReadFileResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PROJECT_READ_FILE, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
 	}
 	if g.cfg.Projects == nil {
 		return nil, fmt.Errorf("projects manager unavailable")
@@ -733,10 +758,17 @@ func (g *Gateway) opProjectDeletePath(_ context.Context, conn *peerConn, req *cl
 	return &clefpb.ProjectPathMutationResponse{Ok: true, RelPath: relPath}, nil
 }
 
-func (g *Gateway) opProjectWriteFile(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opProjectWriteFile(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.WriteFileRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if hostID := g.sshHostForProject(in.GetProjectId()); hostID != "" {
+		var resp clefpb.WriteFileResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PROJECT_WRITE_FILE, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
 	}
 	if g.cfg.Projects == nil {
 		return nil, fmt.Errorf("projects manager unavailable")

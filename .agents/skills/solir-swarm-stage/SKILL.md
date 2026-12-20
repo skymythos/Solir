@@ -4,7 +4,7 @@ description: >-
   Two-wave Swarm staged-delivery playbook for Solir milestones (Stage 2, Stage 3,
   and multi-surface refactors). Use whenever executing a multi-layer Solir stage
   with /swarm across Protobuf, Go solird, Static Guards, TLA+/Lean 4, Stave/UI,
-  and Electron/native hosts.
+  and Tauri 2 / native hosts.
 ---
 
 # Solir Swarm Staged-Delivery Playbook
@@ -30,7 +30,7 @@ Assign strictly disjoint file paths in every worker brief:
   - Octopus-merge all Wave 1 commits into local `main` (expect 0 conflicts).
   - Only AFTER merge succeeds, `kill` Wave 1 workers.
 - **Wave 2 (Parallel on `workspace:"share"` branched from merged `main`)**:
-  - **Stave / UI / Electron Workers** start with the real regenerated Protobufs AND upgraded static guards already in place, with strictly disjoint ownership (e.g., `packages/{stave,ui-react,i18n,native-spec}` vs `apps/electron`).
+  - **Stave / UI / Desktop Host Workers** start with the real regenerated Protobufs AND upgraded static guards already in place, with strictly disjoint ownership (e.g., `packages/{stave,ui-react,i18n,native-spec}` vs `apps/desktop`).
   - Merge Wave 2 commits into `main`, then `kill` Wave 2 workers.
 
 ## 3. Mandatory Worker Brief Contract
@@ -43,7 +43,7 @@ Every author brief MUST state:
 ## 4. Independent Verification, Squash & Push
 
 1. Wake `verifier` on `workspace:"inherit"` to run on merged `main`:
-   - `make check-gate` (0 warnings / 0 errors across Go, TS/Stave/Electron, Rust, Swift)
+   - `make check-gate` (0 warnings / 0 errors across Go, TS/Stave, Rust, Swift)
    - `make check-formal` (exact TLC distinct-state counts + Lean 4 exit 0)
    - Live `verify-solir` (`prove-solird-live.sh`; for Stage 3 / UI milestones: real local screenshots + live local Codex ACP connectivity check)
    - Diff audit (`git diff <stage-base>..HEAD`) verifying 0 unauthorized CJK, 0 prose comments, 0 runtime ternaries, and 0 escape hatches.

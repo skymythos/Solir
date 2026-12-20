@@ -31,12 +31,22 @@ export function resolvedTargetClusterId(state: StaveState): string {
   return state.composerTargetClusterId || state.connector.activeClusterId;
 }
 
+export function resolvedTargetSshHostId(state: StaveState): string {
+  if (isSessionLocationPinned(state)) {
+    const active = state.sessions.find((s) => s.id === state.activeSessionId);
+    return active?.sshHostId ?? "";
+  }
+  return state.composerTargetSshHostId;
+}
+
 export function resolvedTargetLocation(state: StaveState): {
   readonly env: ExecutionEnvironmentName;
   readonly clusterId: string;
+  readonly sshHostId: string;
 } {
   return {
     env: resolvedTargetEnv(state),
     clusterId: resolvedTargetClusterId(state),
+    sshHostId: resolvedTargetSshHostId(state),
   };
 }

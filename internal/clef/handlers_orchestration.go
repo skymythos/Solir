@@ -109,13 +109,26 @@ func (g *Gateway) Adapters() *adapters.Router {
 }
 
 func (g *Gateway) recordGuardianEvaluation(in auth.GuardianActionInput) (auth.AuditReceipt, bool) {
+	receipt, _, ok := g.evaluateGuardianWithStatus(in)
+	return receipt, ok
+}
+
+func (g *Gateway) evaluateGuardianDecision(in auth.GuardianActionInput) (auth.AuditReceipt, auth.GuardianDecisionKind) {
+	receipt, decision, ok := g.evaluateGuardianWithStatus(in)
+	if !ok {
+		return receipt, auth.GuardianEscalateHuman
+	}
+	return receipt, decision
+}
+
+func (g *Gateway) evaluateGuardianWithStatus(in auth.GuardianActionInput) (auth.AuditReceipt, auth.GuardianDecisionKind, bool) {
 	if g.guardian == nil {
-		return auth.AuditReceipt{}, false
+		return auth.AuditReceipt{}, auth.GuardianEscalateHuman, false
 	}
 	receipt, err := g.guardian.Evaluate(in)
 	if err != nil {
 		slog.Debug("guardian evaluate failed", "actionKind", in.ActionKind, "err", err)
-		return auth.AuditReceipt{}, false
+		return auth.AuditReceipt{}, auth.GuardianEscalateHuman, false
 	}
 	g.publishSync(
 		clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION,
@@ -123,7 +136,7 @@ func (g *Gateway) recordGuardianEvaluation(in auth.GuardianActionInput) (auth.Au
 		receipt.SessionID,
 		auditReceiptToPB(receipt),
 	)
-	return receipt, true
+	return receipt, receipt.Decision, true
 }
 
 func (g *Gateway) evaluateAgentPTYWriteStdin(ctx context.Context, info sandbox.PtySessionInfo, data []byte) error {
@@ -132,7 +145,7 @@ func (g *Gateway) evaluateAgentPTYWriteStdin(ctx context.Context, info sandbox.P
 		return policyErr
 	}
 	scrubbedInput := g.scrubber.ScrubString(strings.TrimSpace(string(data)))
-	g.recordGuardianEvaluation(auth.GuardianActionInput{
+	receipt, decision := g.evaluateGuardianDecision(auth.GuardianActionInput{
 		SessionID:      info.SessionID,
 		ProjectID:      info.ProjectID,
 		ActionKind:     "pty_write_stdin",
@@ -141,6 +154,12 @@ func (g *Gateway) evaluateAgentPTYWriteStdin(ctx context.Context, info sandbox.P
 		Transport:      peerTransportName(g.anyActivePeer()),
 		Destructive:    policyErr != nil,
 	})
+	if decision == auth.GuardianDeny {
+		return fmt.Errorf("%w: guardian denied (%s)", sandbox.ErrPTYWriteApprovalRequired, receipt.Rationale)
+	}
+	if decision == auth.GuardianAllowLowRisk {
+		return nil
+	}
 	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
 		ApprovalId:              fmt.Sprintf("ap-pty-%s-%d", info.SessionID, time.Now().UTC().UnixNano()),
 		SessionId:               info.SessionID,

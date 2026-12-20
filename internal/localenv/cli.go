@@ -73,8 +73,8 @@ func findLatestVersionedCLI(rootDir, childName string) string {
 		}
 	}
 	slices.Sort(names)
-	for i := len(names) - 1; i >= 0; i-- {
-		cand := filepath.Join(rootDir, names[i])
+	for _, name := range slices.Backward(names) {
+		cand := filepath.Join(rootDir, name)
 		if childName != "" {
 			cand = filepath.Join(cand, childName)
 		}

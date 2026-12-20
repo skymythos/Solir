@@ -3,6 +3,8 @@ package feishulark
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/packages/i18n"
 )
 
 type CardActionButton struct {
@@ -60,7 +62,10 @@ func BuildReplyCard(title, markdownBody string, buttons []CardActionButton) (str
 }
 
 func BuildApprovalDeepLinkCard(title, operation, summary, deepLinkURL string) (string, error) {
-	bodyText := "**Operation:** " + strings.TrimSpace(operation) + "\n\n" + strings.TrimSpace(summary) +
+	cat := i18n.ForLocale(i18n.LocaleEnUS)
+	actionLine := cat.T("card.actionField", map[string]string{"action": strings.TrimSpace(operation)})
+	impactLine := cat.T("card.impactField", map[string]string{"scope": strings.TrimSpace(summary)})
+	bodyText := actionLine + "\n\n" + impactLine +
 		"\n\nHardware-signed confirmation (INV-09) is required in Solir before execution."
 	elements := []map[string]any{
 		{
@@ -84,7 +89,7 @@ func BuildApprovalDeepLinkCard(title, operation, summary, deepLinkURL string) (s
 		"header": map[string]any{
 			"title": map[string]any{
 				"tag":     "plain_text",
-				"content": fallbackTitle(title, "Approval Required in Solir"),
+				"content": fallbackTitle(title, cat.T("card.approvalTitle", nil)),
 			},
 			"template": "orange",
 		},
@@ -100,12 +105,15 @@ func BuildApprovalDeepLinkCard(title, operation, summary, deepLinkURL string) (s
 }
 
 func BuildInteractiveApprovalCard(title, targetID, operation, summary, deepLinkURL string) (string, error) {
-	bodyText := "**Operation:** " + strings.TrimSpace(operation) + "\n\n" + strings.TrimSpace(summary)
+	cat := i18n.ForLocale(i18n.LocaleEnUS)
+	bodyText := cat.T("card.actionField", map[string]string{"action": strings.TrimSpace(operation)}) +
+		"\n\n" + cat.T("card.impactField", map[string]string{"scope": strings.TrimSpace(summary)}) +
+		"\n\n" + cat.T("card.taskField", map[string]string{"taskId": strings.TrimSpace(targetID)})
 	btnList := []map[string]any{
 		{
 			"tag":  "button",
 			"type": "primary",
-			"text": map[string]any{"tag": "plain_text", "content": "Approve"},
+			"text": map[string]any{"tag": "plain_text", "content": cat.T("card.approveBtn", nil)},
 			"value": map[string]any{
 				"targetId": strings.TrimSpace(targetID),
 				"decision": "approved",
@@ -114,7 +122,7 @@ func BuildInteractiveApprovalCard(title, targetID, operation, summary, deepLinkU
 		{
 			"tag":  "button",
 			"type": "danger",
-			"text": map[string]any{"tag": "plain_text", "content": "Reject"},
+			"text": map[string]any{"tag": "plain_text", "content": cat.T("card.rejectBtn", nil)},
 			"value": map[string]any{
 				"targetId": strings.TrimSpace(targetID),
 				"decision": "rejected",

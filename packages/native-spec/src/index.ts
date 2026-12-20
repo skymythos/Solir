@@ -82,7 +82,7 @@ export interface LinkModule {
   onFrame(cb: (frame: ArrayBuffer) => void): () => void;
 }
 
-export type ApprovalRiskLevel = "high" | "critical";
+export type ApprovalRiskLevel = "low" | "medium" | "high" | "critical";
 export type ApprovalGrantScope = "once" | "project" | "deny";
 
 export interface ApprovalPrompt {

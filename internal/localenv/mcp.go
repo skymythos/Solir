@@ -33,6 +33,34 @@ func ScanMCPServers(homeDir string, grant sandbox.DiscoveryGrant) []DiscoveredMC
 	if !grant.Valid() || cleanHome == "" {
 		return nil
 	}
+	return collectAllMCPServers(cleanHome)
+}
+
+func ResolveExplicitMCPServers(homeDir string, names []string) []DiscoveredMCPServer {
+	cleanHome := strings.TrimSpace(homeDir)
+	if cleanHome == "" || len(names) == 0 {
+		return nil
+	}
+	want := make(map[string]struct{}, len(names))
+	for _, raw := range names {
+		if trimmed := strings.ToLower(strings.TrimSpace(raw)); trimmed != "" {
+			want[trimmed] = struct{}{}
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	all := collectAllMCPServers(cleanHome)
+	out := make([]DiscoveredMCPServer, 0, len(want))
+	for _, item := range all {
+		if _, ok := want[strings.ToLower(strings.TrimSpace(item.Name))]; ok {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func collectAllMCPServers(cleanHome string) []DiscoveredMCPServer {
 	byName := map[string]*DiscoveredMCPServer{}
 
 	scanJSONMCPFile(filepath.Join(cleanHome, ".claude.json"), "claude", byName)

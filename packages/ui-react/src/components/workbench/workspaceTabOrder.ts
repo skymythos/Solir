@@ -8,10 +8,9 @@ export type DelightBridge = {
 export function getDesktopDelight(): DelightBridge | undefined {
   if (typeof window === "undefined") return undefined;
   const win = window as unknown as {
-    readonly solirElectronBridge?: { readonly desktopDelight?: DelightBridge };
-    readonly solirElectron?: { readonly desktopDelight?: DelightBridge };
+    readonly solirDesktopBridge?: { readonly desktopDelight?: DelightBridge };
   };
-  return win.solirElectronBridge?.desktopDelight ?? win.solirElectron?.desktopDelight;
+  return win.solirDesktopBridge?.desktopDelight;
 }
 
 function partitionTabIdsByPin(tabs: readonly WorkspaceTabDescriptor[]): {

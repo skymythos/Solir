@@ -369,8 +369,7 @@ func (r *ToolRelay) readRequestBody(w http.ResponseWriter, req *http.Request) ([
 	if err == nil {
 		return bodyBytes, 0, ""
 	}
-	var maxErr *http.MaxBytesError
-	if errors.As(err, &maxErr) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return nil, http.StatusRequestEntityTooLarge, "request body exceeds relay limit"
 	}
 	return nil, http.StatusBadRequest, "failed to read request body"
@@ -439,10 +438,7 @@ func decodeBoundedGzip(compressed []byte, maxBytes int64) ([]byte, error) {
 		return nil, fmt.Errorf("decode gzip upstream response: %w", err)
 	}
 	defer func() { _ = gz.Close() }()
-	limit := max(int64(len(compressed))*RelayMaxExpansionRatio, relayMinExpansionFloor)
-	if limit > maxBytes {
-		limit = maxBytes
-	}
+	limit := min(max(int64(len(compressed))*RelayMaxExpansionRatio, relayMinExpansionFloor), maxBytes)
 	decoded, err := io.ReadAll(io.LimitReader(gz, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("read gzip upstream response: %w", err)
@@ -518,7 +514,7 @@ func joinRawQuery(baseQuery, reqQuery string) string {
 }
 
 func hasParentPathSegment(p string) bool {
-	for _, seg := range strings.Split(p, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == ".." {
 			return true
 		}
@@ -588,7 +584,7 @@ func scrubHeaderValue(val, secretVal string, scrub func([]byte) []byte) string {
 func parseConnectionHeaderTokens(values []string) map[string]bool {
 	out := make(map[string]bool)
 	for _, raw := range values {
-		for _, part := range strings.Split(raw, ",") {
+		for part := range strings.SplitSeq(raw, ",") {
 			token := strings.ToLower(strings.TrimSpace(part))
 			if token != "" {
 				out[token] = true

@@ -87,15 +87,12 @@ func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
 	daemonPub, epoch, topicSeqs := g.snapshotBootstrapRuntime()
 
 	return &clefpb.BootstrapResponse{
-		DaemonEpoch:        epoch,
-		DaemonPublicKeyHex: daemonPub,
-		PermissionMode:     mode,
-		Locale:             &clefpb.LocaleSettings{Locale: locale, PrefSeq: prefSeq},
-		Sandbox:            sbPB,
-		P2P: &clefpb.P2PStatus{
-			Product: "Solir", Architecture: "Stave x Clef", Transport: "unix-socket / iroh-pqc",
-			Mode: "local-first", PqcHandshake: "X25519+ML-KEM-1024", PqcUpdater: "TUF+Ed25519+ML-DSA-87",
-		},
+		DaemonEpoch:          epoch,
+		DaemonPublicKeyHex:   daemonPub,
+		PermissionMode:       mode,
+		Locale:               &clefpb.LocaleSettings{Locale: locale, PrefSeq: prefSeq},
+		Sandbox:              sbPB,
+		P2P:                  g.p2pStatusSnapshot(),
 		Projects:             g.listProjectsPB(),
 		Sessions:             sessions,
 		Profiles:             profiles,
@@ -262,8 +259,18 @@ func (g *Gateway) resolveProfileDefaultTool(profileID, requestedToolID string) s
 	return "claude"
 }
 
+func (g *Gateway) isSSHCreateRequest(in *clefpb.CreateSessionRequest, projectID string) bool {
+	if in.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_SSH {
+		return true
+	}
+	return g.sshHostForProject(projectID) != ""
+}
+
 func (g *Gateway) createSessionInternal(ctx context.Context, in *clefpb.CreateSessionRequest) (*clefpb.Session, error) {
 	projectID := strings.TrimSpace(in.GetProjectId())
+	if g.isSSHCreateRequest(in, projectID) {
+		return g.createSSHSession(ctx, in)
+	}
 	if g.isRemoteCreateRequest(in, projectID) {
 		return g.createRemoteSessionMeta(in)
 	}
@@ -514,6 +521,13 @@ func (g *Gateway) opSessionStop(ctx context.Context, _ *peerConn, req *clefpb.Rp
 		projID = sessSnap.GetProjectId()
 		toolID = sessSnap.GetToolId()
 	}
+	if hostID := g.sshHostForSession(sid); hostID != "" {
+		var resp clefpb.TurnEvent
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_SESSION_STOP, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
+	}
 	if sess, ok := g.isRemoteSession(sid); ok {
 		g.stopRemoteSession(ctx, sess)
 		g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_INTERRUPT, toolID, map[string]any{"source": "remote_stop"})
@@ -548,27 +562,95 @@ func (g *Gateway) opSessionCompact(ctx context.Context, _ *peerConn, req *clefpb
 			return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
 		}
 	}
-	g.emitGatewayCompactionNotice(sid)
+	summary := g.buildCompactionSummary(sid)
+	g.emitGatewayCompactionNotice(sid, summary)
 	g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, toolID, map[string]any{"toolId": toolID, "source": "gateway"})
 	return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
 }
 
-func (g *Gateway) resolveSessionProjectAndTool(sid string) (string, string) {
-	sess := g.sessionSnapshot(sid)
-	if sess == nil {
-		return "", ""
+func (g *Gateway) buildCompactionSummary(sid string) string {
+	const defaultMsg = "Earlier conversation context was compacted to preserve context window."
+	if g.cfg.Sessions == nil {
+		return defaultMsg
 	}
-	return sess.GetProjectId(), sess.GetToolId()
+	events, err := g.cfg.Sessions.Replay(sid, 0)
+	if err != nil || len(events) == 0 {
+		return defaultMsg
+	}
+	events = sliceEventsFromLatestCompaction(events)
+	lines := summarizeEventsForCompaction(events, g.sessionToolFallback(sid))
+	if len(lines) == 0 {
+		return defaultMsg
+	}
+	return "Compacted conversation summary:\n" + strings.Join(lines, "\n")
 }
 
-func (g *Gateway) emitGatewayCompactionNotice(sid string) {
+func summarizeEventsForCompaction(events []sessionlog.EventEnvelope, fallbackTool string) []string {
+	var lines []string
+	const maxLines = 16
+	const maxLineRunes = 160
+	totalBytes := 0
+	const maxSummaryBytes = 2400
+	for _, ev := range events {
+		if ev.Type == "session.compacted" {
+			lines = appendCompactedCarryover(lines, ev, maxSummaryBytes)
+			continue
+		}
+		if ev.BlockKind != sessionlog.BlockText && ev.BlockKind != sessionlog.BlockToolCall {
+			continue
+		}
+		blk, ok := envelopeToStreamBlock(ev, fallbackTool)
+		if !ok {
+			continue
+		}
+		snippet := truncateHistoryEntry(strings.ReplaceAll(blk.GetContent(), "\n", " "), maxLineRunes)
+		if snippet == "" {
+			continue
+		}
+		line := "- " + compactRoleTag(blk) + ": " + snippet
+		if totalBytes+len(line) > maxSummaryBytes {
+			break
+		}
+		lines = append(lines, line)
+		totalBytes += len(line)
+		if len(lines) >= maxLines {
+			lines = lines[len(lines)-maxLines:]
+		}
+	}
+	return lines
+}
+
+func appendCompactedCarryover(lines []string, ev sessionlog.EventEnvelope, maxBytes int) []string {
+	var payload map[string]any
+	if err := json.Unmarshal(ev.Payload, &payload); err != nil {
+		return lines
+	}
+	raw, _ := payload["content"].(string)
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > maxBytes {
+		return lines
+	}
+	return append(lines, trimmed)
+}
+
+func compactRoleTag(blk *clefpb.StreamBlock) string {
+	if blk.GetKind() == clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL {
+		return "Tool"
+	}
+	if blk.GetRole() == clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER {
+		return "User"
+	}
+	return "Assistant"
+}
+
+func (g *Gateway) emitGatewayCompactionNotice(sid, summary string) {
 	blk := &clefpb.StreamBlock{
 		Id:        fmt.Sprintf("blk-compact-%d", time.Now().UTC().UnixNano()),
 		SessionId: sid,
 		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM,
 		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE,
 		Title:     "Context compacted",
-		Content:   "Earlier conversation context was compacted to preserve context window.",
+		Content:   summary,
 		Streaming: false,
 		Meta:      &clefpb.StreamBlockMeta{ToolKind: compactionToolKind},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
@@ -579,7 +661,7 @@ func (g *Gateway) emitGatewayCompactionNotice(sid string) {
 	}
 	if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
 		SessionID: sid,
-		Type:      "item.completed",
+		Type:      "session.compacted",
 		BlockID:   blk.GetId(),
 		BlockKind: sessionlog.BlockNotice,
 		Payload:   buildStreamBlockLogPayload(blk, ""),
@@ -772,6 +854,13 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	if prompt == "" {
 		return nil, fmt.Errorf("prompt is required")
 	}
+	if hostID := g.sshHostForSession(sid); hostID != "" {
+		var resp clefpb.TurnEvent
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
+	}
 	if sess, ok := g.isRemoteSession(sid); ok {
 		return g.sendRemoteSessionPrompt(ctx, sess, &in)
 	}
@@ -912,6 +1001,13 @@ func (g *Gateway) opSessionLoadBlocks(ctx context.Context, _ *peerConn, req *cle
 	sid := strings.TrimSpace(in.GetSessionId())
 	if sid == "" {
 		return nil, errors.New("session_id is required")
+	}
+	if hostID := g.sshHostForSession(sid); hostID != "" {
+		var resp clefpb.LoadSessionBlocksResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
 	}
 	if sess, ok := g.isRemoteSession(sid); ok {
 		return g.loadRemoteSessionBlocks(ctx, sess, &in)
@@ -1194,6 +1290,14 @@ func (g *Gateway) resolveAttachmentUploadDir(sid string) string {
 	return filepath.Join(g.cfg.SolirHome, "uploads", sid)
 }
 
+func (g *Gateway) resolveSessionProjectAndTool(sid string) (string, string) {
+	sess := g.sessionSnapshot(sid)
+	if sess == nil {
+		return "", ""
+	}
+	return sess.GetProjectId(), sess.GetToolId()
+}
+
 func (g *Gateway) authorizeAgentTurn(
 	ctx context.Context,
 	conn *peerConn,
@@ -1201,7 +1305,7 @@ func (g *Gateway) authorizeAgentTurn(
 	sendReq *clefpb.SendPromptRequest,
 	skipApproval bool,
 ) error {
-	if skipApproval || !g.needsTurnApproval(prompt) {
+	if skipApproval || !g.needsTurnApproval(sessionID) {
 		return nil
 	}
 	apProjectID := sendReq.GetProjectId()
@@ -1216,9 +1320,9 @@ func (g *Gateway) authorizeAgentTurn(
 		SessionId:               sessionID,
 		ProjectId:               apProjectID,
 		Kind:                    clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
-		RiskLevel:               riskLevelForPrompt(prompt),
+		RiskLevel:               clefpb.RiskLevel_RISK_LEVEL_HIGH,
 		TargetResource:          prompt,
-		ImpactScope:             "Execute high-impact agent action in workspace",
+		ImpactScope:             "Strict permission mode requires approval before starting agent turn",
 		AllowRememberForProject: false,
 	})
 	if err == nil && reply.GetGrantScope() != clefpb.GrantScope_GRANT_SCOPE_DENY {
@@ -1427,7 +1531,7 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 		return parsedCLIOutput{}, err
 	}
 	ep, baseMCPs := g.prepareComputerUseForRun()
-	systemPrompt, mcpServers, mountedEnv := g.resolveMountedRunContext(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
+	systemPrompt, mcpServers, mountedEnv, mountedGrants := g.resolveMountedRunContextWithGrants(sendReq.GetMountedSkills(), sendReq.GetMountedMcps(), baseMCPs)
 	if profilePrompt := g.resolveSessionAgentProfilePrompt(sessionID); profilePrompt != "" {
 		systemPrompt = combinePromptSections(profilePrompt, systemPrompt)
 	}
@@ -1469,8 +1573,9 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, sessionID, runID, toolID
 	if authMsg, ok := g.ensureToolSandboxReady(ctx, sessionID, profileID, toolID, binPath, workDir, envOverlay, layout, snap); !ok {
 		return parsedCLIOutput{Text: authMsg}, fmt.Errorf("%s sandbox authentication required", toolID)
 	}
+	baseGrants := append(append([]sandbox.PathGrant(nil), snap.PathGrants...), mountedGrants...)
 	execGrants := g.grantsWithExplicitBinaryDir(
-		appendAttachmentReadGrants(snap.PathGrants, attachments, layout.Root, g.cfg.UserHome),
+		appendAttachmentReadGrants(baseGrants, attachments, layout.Root, g.cfg.UserHome),
 		binPath,
 		layout.Root,
 	)
@@ -1780,10 +1885,10 @@ func copyAttachmentFile(src, dst string) error {
 	return closeErr
 }
 
-func (g *Gateway) resolveMountedRunContext(
+func (g *Gateway) resolveMountedRunContextWithGrants(
 	rawSkills, rawMCPs []string,
 	baseMCPs map[string]any,
-) (string, map[string]any, map[string]string) {
+) (string, map[string]any, map[string]string, []sandbox.PathGrant) {
 	skills := dedupeNonEmptyStrings(rawSkills)
 	mcps := dedupeNonEmptyStrings(rawMCPs)
 	envAdd := make(map[string]string, 2)
@@ -1792,21 +1897,32 @@ func (g *Gateway) resolveMountedRunContext(
 		mcpMap = make(map[string]any, len(baseMCPs)+len(mcps))
 		maps.Copy(mcpMap, baseMCPs)
 	}
-
-	grant, hasGrant := g.cfg.Policy.DiscoveryGrant()
 	var promptParts []string
+	var grants []sandbox.PathGrant
 	if len(skills) > 0 {
 		envAdd["SOLIR_MOUNTED_SKILLS"] = strings.Join(skills, ",")
-		promptParts = append(promptParts, g.buildMountedSkillsPrompt(skills, grant, hasGrant))
+		part, skillGrants := g.buildMountedSkillsPromptAndGrants(skills)
+		promptParts = append(promptParts, part)
+		grants = append(grants, skillGrants...)
 	}
 	if len(mcps) > 0 {
 		envAdd["SOLIR_MOUNTED_MCPS"] = strings.Join(mcps, ",")
-		mcpMap = g.mergeMountedMCPConfigs(mcps, mcpMap, grant, hasGrant)
+		var mcpGrants []sandbox.PathGrant
+		mcpMap, mcpGrants = g.mergeExplicitMountedMCPConfigs(mcps, mcpMap)
+		grants = append(grants, mcpGrants...)
 	}
-	return strings.Join(promptParts, "\n"), mcpMap, envAdd
+	return strings.Join(promptParts, "\n"), mcpMap, envAdd, grants
 }
 
-func (g *Gateway) buildMountedSkillsPrompt(skills []string, grant sandbox.DiscoveryGrant, hasGrant bool) string {
+func (g *Gateway) resolveMountedRunContext(
+	rawSkills, rawMCPs []string,
+	baseMCPs map[string]any,
+) (string, map[string]any, map[string]string) {
+	prompt, mcps, envAdd, _ := g.resolveMountedRunContextWithGrants(rawSkills, rawMCPs, baseMCPs)
+	return prompt, mcps, envAdd
+}
+
+func (g *Gateway) buildMountedSkillsPromptAndGrants(skills []string) (string, []sandbox.PathGrant) {
 	var sb strings.Builder
 	sb.WriteString("Active mounted skills: " + strings.Join(skills, ", "))
 	hasBuiltinA2UI := false
@@ -1816,24 +1932,33 @@ func (g *Gateway) buildMountedSkillsPrompt(skills []string, grant sandbox.Discov
 			break
 		}
 	}
-	if hasGrant && grant.AllowsPathScan() && g.cfg.UserHome != "" {
-		discovered := localenv.ScanSkills(g.cfg.UserHome, grant)
-		byName := make(map[string]localenv.LocalSkill, len(discovered))
-		for _, sk := range discovered {
-			byName[strings.ToLower(sk.Name)] = sk
-		}
-		for _, name := range skills {
-			sk, ok := byName[strings.ToLower(name)]
-			if !ok {
-				continue
+	var grants []sandbox.PathGrant
+	if g.cfg.UserHome != "" {
+		mounts := localenv.ResolveExplicitSkills(g.cfg.UserHome, skills)
+		for _, m := range mounts {
+			appendMountedSkillSection(&sb, m)
+			if err := sandbox.ValidateGrantPath(m.DirPath, g.cfg.UserHome); err == nil {
+				grants = append(grants, sandbox.PathGrant{
+					Path:   m.DirPath,
+					Access: sandbox.AccessReadOnly,
+					Scope:  sandbox.ScopeOnce,
+				})
 			}
-			sb.WriteString("\n- " + sk.Name + ": " + sk.Desc)
 		}
 	}
 	if hasBuiltinA2UI {
 		sb.WriteString("\n\n" + builtInA2UISkillPrompt())
 	}
-	return sb.String()
+	return sb.String(), grants
+}
+
+func appendMountedSkillSection(sb *strings.Builder, m localenv.ExplicitSkillMount) {
+	if m.Description != "" {
+		sb.WriteString("\n- " + m.Name + ": " + m.Description)
+	}
+	if m.Body != "" {
+		sb.WriteString("\n\n[Mounted Skill: " + m.Name + " (" + filepath.Join(m.DirPath, "SKILL.md") + ")]\n" + m.Body)
+	}
 }
 
 func appendBuiltinA2UISkillPrompt(existing string) string {
@@ -1912,6 +2037,19 @@ func trimHistoryEntriesToBudget(entries []string) []string {
 	return entries[start:]
 }
 
+func sliceEventsFromLatestCompaction(events []sessionlog.EventEnvelope) []sessionlog.EventEnvelope {
+	lastIdx := -1
+	for i, ev := range events {
+		if ev.Type == "session.compacted" {
+			lastIdx = i
+		}
+	}
+	if lastIdx >= 0 {
+		return events[lastIdx:]
+	}
+	return events
+}
+
 func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID string) string {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" || g.cfg.Sessions == nil {
@@ -1921,10 +2059,17 @@ func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID strin
 	if err != nil || len(events) == 0 {
 		return ""
 	}
+	events = sliceEventsFromLatestCompaction(events)
 	currentBlockID := "blk-u-" + currentRunID
 	fallbackTool := g.sessionToolFallback(sid)
 	entries := make([]string, 0, len(events))
 	for _, ev := range events {
+		if ev.Type == "session.compacted" {
+			if formatted, ok := formatCompactionHistoryEntry(ev); ok {
+				entries = append(entries, formatted)
+			}
+			continue
+		}
 		if formatted, ok := formatSessionHistoryEntry(ev, currentBlockID, fallbackTool); ok {
 			entries = append(entries, formatted)
 		}
@@ -1939,27 +2084,31 @@ func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID strin
 	return "[Recent Conversation History in This Session]\n" + strings.Join(kept, "\n\n")
 }
 
-func (g *Gateway) mergeMountedMCPConfigs(
+func formatCompactionHistoryEntry(ev sessionlog.EventEnvelope) (string, bool) {
+	var payload map[string]any
+	if err := json.Unmarshal(ev.Payload, &payload); err != nil {
+		return "", false
+	}
+	raw, _ := payload["content"].(string)
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	return "System:\n" + truncateHistoryEntry(trimmed, maxSessionHistoryEntryChars), true
+}
+
+func (g *Gateway) mergeExplicitMountedMCPConfigs(
 	mcps []string,
 	dst map[string]any,
-	grant sandbox.DiscoveryGrant,
-	hasGrant bool,
-) map[string]any {
-	if !hasGrant || g.cfg.UserHome == "" {
-		return dst
+) (map[string]any, []sandbox.PathGrant) {
+	if g.cfg.UserHome == "" {
+		return dst, nil
 	}
-	discovered := localenv.ScanMCPServers(g.cfg.UserHome, grant)
-	byName := make(map[string]localenv.DiscoveredMCPServer, len(discovered))
-	for _, m := range discovered {
-		byName[strings.ToLower(m.Name)] = m
-	}
-	for _, name := range mcps {
-		m, ok := byName[strings.ToLower(name)]
-		if !ok {
-			continue
-		}
+	resolved := localenv.ResolveExplicitMCPServers(g.cfg.UserHome, mcps)
+	var grants []sandbox.PathGrant
+	for _, m := range resolved {
 		if dst == nil {
-			dst = make(map[string]any, len(mcps))
+			dst = make(map[string]any, len(resolved))
 		}
 		if _, exists := dst[m.Name]; exists {
 			continue
@@ -1968,13 +2117,35 @@ func (g *Gateway) mergeMountedMCPConfigs(
 		if m.Command != "" {
 			entry["command"] = m.Command
 			entry["args"] = m.Args
+			if dirGrant, ok := g.validatedMCPBinaryDirGrant(m.Command); ok {
+				grants = append(grants, dirGrant)
+			}
 		}
 		if m.URL != "" {
 			entry["url"] = m.URL
 		}
 		dst[m.Name] = entry
 	}
-	return dst
+	return dst, grants
+}
+
+func (g *Gateway) validatedMCPBinaryDirGrant(cmdPath string) (sandbox.PathGrant, bool) {
+	cleanCmd := strings.TrimSpace(cmdPath)
+	if cleanCmd == "" || !filepath.IsAbs(cleanCmd) {
+		return sandbox.PathGrant{}, false
+	}
+	dir := filepath.Clean(filepath.Dir(cleanCmd))
+	if dir == "" || dir == "." || dir == "/" {
+		return sandbox.PathGrant{}, false
+	}
+	if err := sandbox.ValidateGrantPath(dir, g.cfg.UserHome); err != nil {
+		return sandbox.PathGrant{}, false
+	}
+	return sandbox.PathGrant{
+		Path:   dir,
+		Access: sandbox.AccessReadOnly,
+		Scope:  sandbox.ScopeOnce,
+	}, true
 }
 
 func dedupeNonEmptyStrings(items []string) []string {
@@ -2326,28 +2497,17 @@ func appendAgyAttachmentDirs(args, attachments []string) []string {
 	return args
 }
 
-func (g *Gateway) needsTurnApproval(prompt string) bool {
-	mode := g.currentPermissionMode()
-	if mode == clefpb.PermissionMode_PERMISSION_MODE_STRICT {
-		return true
-	}
-	lower := strings.ToLower(prompt)
-	for _, kw := range []string{"deploy", "push", "merge", "delete", "rm -rf", "migrate", "release", "publish", "drop"} {
-		if strings.Contains(lower, kw) {
-			return true
+func (g *Gateway) effectivePermissionMode(sessionID string) clefpb.PermissionMode {
+	if sess := g.sessionSnapshot(sessionID); sess != nil {
+		if mode := sess.GetPermissionMode(); mode != clefpb.PermissionMode_PERMISSION_MODE_UNSPECIFIED {
+			return mode
 		}
 	}
-	return false
+	return g.currentPermissionMode()
 }
 
-func riskLevelForPrompt(prompt string) clefpb.RiskLevel {
-	lower := strings.ToLower(prompt)
-	for _, kw := range []string{"rm -rf", "drop", "delete", "publish", "deploy", "secret", "key"} {
-		if strings.Contains(lower, kw) {
-			return clefpb.RiskLevel_RISK_LEVEL_CRITICAL
-		}
-	}
-	return clefpb.RiskLevel_RISK_LEVEL_HIGH
+func (g *Gateway) needsTurnApproval(sessionID string) bool {
+	return g.effectivePermissionMode(sessionID) == clefpb.PermissionMode_PERMISSION_MODE_STRICT
 }
 
 func (g *Gateway) currentPermissionMode() clefpb.PermissionMode {

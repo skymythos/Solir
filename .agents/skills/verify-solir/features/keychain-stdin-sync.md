@@ -17,6 +17,6 @@
 2. Go + Rust + Stave contract tests:
    ```bash
    go test -race -v -run 'TestSolirdUnixSocketHandshakeAndExitWithParent' ./cmd/solird
-   go test -race -v -run 'TestGatewayRejectsPrivilegedOpsOverWebSocketAndSyncsHostSecrets|TestSecretScrubber' ./internal/clef
+   go test -race -v -run 'TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets|TestSecretScrubber' ./internal/clef
    SOLIR_HOME="$(mktemp -d)" cargo test -p solir-desktop-shell windows_and_linux_shells_satisfy_native_spec_and_inv13
    ```

@@ -82,7 +82,6 @@ export default async function skybotCoordinatorExtension(pi) {
         const parsed = JSON.parse(response.text);
         if (parsed?.error) msg = String(parsed.error);
       } catch {
-        // Ignore non-JSON error payloads.
       }
       throw new Error(msg);
     }
@@ -115,7 +114,7 @@ export default async function skybotCoordinatorExtension(pi) {
     return {
       block: true,
       terminate: false,
-      reason: `主会话仅允许只读侦察与项目协调工具；请使用 project_dispatch_thread 派发执行线程完成 "${event.toolName}"。`,
+      reason: `Main coordinator session permits read-only inspection and project coordination tools only; use project_dispatch_thread to execute "${event.toolName}" in an isolated worktree thread.`,
     };
   });
 

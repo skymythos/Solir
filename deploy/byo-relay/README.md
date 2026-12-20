@@ -12,7 +12,7 @@ Then configure your desktop `solird` daemon to advertise your private relay:
 
 ```bash
 export SOLIR_IROH_RELAY_URL="https://relay.your-domain.com"
-solird --addr 127.0.0.1:18790
+solird --resident
 ```
 
 All end-to-end traffic is encrypted using Hybrid Post-Quantum E2EE (`X25519 + ML-KEM-1024` + `HKDF-SHA256` + `AES-256-GCM`). The relay forwards opaque ciphertext frames only and can never inspect session payloads.

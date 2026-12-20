@@ -40,6 +40,7 @@ export type ConnectorAppIntent =
       readonly kind: "connector.setTargetEnv";
       readonly env: ExecutionEnvironmentName;
       readonly clusterId?: string;
+      readonly sshHostId?: string;
     } & JsonObject)
   | ({
       readonly kind: "connector.setSidebarFilter";

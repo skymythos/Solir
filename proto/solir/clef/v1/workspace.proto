@@ -24,6 +24,7 @@ message Project {
   string cluster_id = 11;
   string remote_workspace_id = 12;
   repeated string bound_directory_ids = 13;
+  string ssh_host_id = 14;
 }
 
 message CreateProjectRequest {
@@ -31,6 +32,8 @@ message CreateProjectRequest {
   string dir = 2;
   string coordinator_tool = 3;
   repeated string dirs = 4;
+  ExecutionEnvironment execution_env = 5;
+  string ssh_host_id = 6;
 }
 
 message DeleteProjectRequest {

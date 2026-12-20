@@ -5207,6 +5207,7 @@ version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek 2.2.0",
+ "fs-watcher",
  "hex",
  "keyring",
  "native-modules",
@@ -5220,6 +5221,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-global-shortcut",
  "tauri-specta",
+ "terminal-host",
 ]
 
 [[package]]

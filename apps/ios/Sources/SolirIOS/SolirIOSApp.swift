@@ -2,11 +2,6 @@
 import SwiftUI
 import WebKit
 
-/// Research Blueprint §2.2, §4.3, §5.3 & §6.3:
-/// iOS Thin Native Shell = SwiftUI Native Chrome (NavigationStack, iOS 26+ Liquid Glass `.glassEffect()`,
-/// FaceID + Keychain, Haptics, Layer 2 INV-09 High-Contrast Approval Sheet)
-/// + WKWebView hosting the single shared React 19 + `@solir/stave` canvas via
-/// `WKURLSchemeHandler (solir://)` and `WKScriptMessageHandler (solirNativeBridge)`.
 @available(iOS 17.0, *)
 public final class SolirSchemeHandler: NSObject, WKURLSchemeHandler {
     private var handleCache: [String: Data] = [:]
@@ -32,6 +27,9 @@ public final class SolirSchemeHandler: NSObject, WKURLSchemeHandler {
         if uri.hasPrefix("solir://health") {
             data = Data(#"{"status":"ok","product":"Solir","host":"ios-wkwebview","biometrics":true}"#.utf8)
             mime = "application/json"
+        } else if uri.hasPrefix("solir://app/index.html") {
+            data = Data(#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div></body></html>"#.utf8)
+            mime = "text/html"
         } else if let cached = handleCache[uri] ?? uniffiAdapter?.cacheGet(handle: uri) {
             data = cached
             mime = "application/octet-stream"
@@ -93,8 +91,7 @@ public struct SolirStaveWebCanvas: UIViewRepresentable {
     public func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(context.coordinator.schemeHandler, forURLScheme: "solir")
-        config.userContentController.add(context.coordinator, name: "solirNativeBridge")
-        config.userContentController.add(context.coordinator, name: "solirComponentBridge")
+        config.userContentController.add(context.coordinator, name: "solirBridge")
 
         let inject = WKUserScript(
             source: "window.solirDaemonUrl = \(String(reflecting: daemonURL.absoluteString)); window.solirHost = 'ios-wkwebview'; window.solirBiometricGate = true;",
@@ -137,15 +134,15 @@ public struct SolirStaveWebCanvas: UIViewRepresentable {
             didReceive message: WKScriptMessage
         ) {
             guard let body = message.body as? [String: Any] else { return }
-            if message.name == "solirComponentBridge",
-               (body["op"] as? String) == "i18n.sync" {
+            guard message.name == "solirBridge" else { return }
+            let op = (body["op"] as? String) ?? (body["kind"] as? String)
+            if op == "i18n.sync" {
                 Task { @MainActor in
                     self.i18n.applySyncMessage(body)
                 }
                 return
             }
-            guard message.name == "solirNativeBridge",
-                  let kind = body["kind"] as? String else { return }
+            guard let kind = op else { return }
 
             switch kind {
             case "ui.securityModal":
@@ -178,7 +175,6 @@ public struct SolirStaveWebCanvas: UIViewRepresentable {
     }
 }
 
-/// Applies native iOS 26+ Liquid Glass (`.glassEffect()`) with graceful `.ultraThinMaterial` fallback.
 @available(iOS 17.0, *)
 private struct SolirNativeGlassChromeModifier: ViewModifier {
     func body(content: Content) -> some View {
@@ -205,7 +201,7 @@ public struct SolirIOSRootView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     public init(
-        daemonURL: URL = URL(string: "http://127.0.0.1:18790")!,
+        daemonURL: URL = URL(string: "solir://app/index.html")!,
         uniffiAdapter: SolirUniFFINativeAdapter? = nil
     ) {
         self.daemonURL = daemonURL
@@ -264,7 +260,6 @@ public struct SolirIOSRootView: View {
             }
         }
         .sheet(item: $pendingApproval) { approval in
-            // Layer 2 Native SecuritySurface (INV-09): strictly opaque, high-contrast, FaceID-gated.
             VStack(alignment: .leading, spacing: 16) {
                 Text(i18n.t(.approvalTitle))
                     .font(.system(size: 18, weight: .semibold, design: .default))

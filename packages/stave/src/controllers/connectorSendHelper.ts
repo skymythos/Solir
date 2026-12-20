@@ -26,6 +26,7 @@ export function resolveTargetCluster(state: StaveState, explicit?: string): stri
 
 function toPbExecEnv(env: ExecutionEnvironmentName): PbExecutionEnvironment {
   if (env === "remote") return PbExecutionEnvironment.REMOTE;
+  if (env === "ssh") return PbExecutionEnvironment.SSH;
   return PbExecutionEnvironment.LOCAL;
 }
 
@@ -33,22 +34,24 @@ export function resolveBootstrapEnvPatch(
   parsed: ParsedBootstrapState,
   current: StaveState,
   nextSessionId: string
-): Pick<StaveState, "composerTargetEnv" | "composerTargetClusterId"> {
+): Pick<StaveState, "composerTargetEnv" | "composerTargetClusterId" | "composerTargetSshHostId"> {
   const activeSess = parsed.sessions.find((s) => s.id === nextSessionId);
   return {
     composerTargetEnv: activeSess?.executionEnv ?? current.composerTargetEnv,
     composerTargetClusterId:
       activeSess?.clusterId || parsed.connector.activeClusterId || current.composerTargetClusterId,
+    composerTargetSshHostId: activeSess?.sshHostId || current.composerTargetSshHostId,
   };
 }
 
 export function resolveSelectEnvPatch(
   prev: StaveState,
   targetSession: SessionSummary | undefined
-): Pick<StaveState, "composerTargetEnv" | "composerTargetClusterId"> {
+): Pick<StaveState, "composerTargetEnv" | "composerTargetClusterId" | "composerTargetSshHostId"> {
   return {
     composerTargetEnv: targetSession?.executionEnv ?? prev.composerTargetEnv,
     composerTargetClusterId: targetSession?.clusterId || prev.composerTargetClusterId,
+    composerTargetSshHostId: targetSession?.sshHostId || prev.composerTargetSshHostId,
   };
 }
 
@@ -57,17 +60,26 @@ export function resolveCreateSessionEnvFields(
   explicitEnv: ExecutionEnvironmentName | undefined,
   explicitClusterId: string | undefined,
   projectId: string
-): { readonly executionEnv: PbExecutionEnvironment; readonly clusterId: string } {
+): {
+  readonly executionEnv: PbExecutionEnvironment;
+  readonly clusterId: string;
+  readonly sshHostId: string;
+} {
   let env: ExecutionEnvironmentName = prev.composerTargetEnv;
+  let sshHostId = prev.composerTargetSshHostId;
   if (explicitEnv) {
     env = explicitEnv;
   } else if (projectId) {
     const proj = prev.projects.find((p) => p.id === projectId);
     if (proj?.executionEnv) env = proj.executionEnv;
+    if (proj?.sshHostId) sshHostId = proj.sshHostId;
   }
   const clusterId =
     explicitClusterId || prev.composerTargetClusterId || prev.connector.activeClusterId;
-  return { executionEnv: toPbExecEnv(env), clusterId };
+  if (env !== "ssh") {
+    sshHostId = "";
+  }
+  return { executionEnv: toPbExecEnv(env), clusterId, sshHostId };
 }
 
 export async function resolveSessionIdForSend(
@@ -84,6 +96,10 @@ export async function resolveSessionIdForSend(
   if (prev.composerTargetEnv === "remote" && !clusterId) {
     throw new Error("No active remote cluster selected");
   }
+  const sshHostId = prev.composerTargetSshHostId;
+  if (prev.composerTargetEnv === "ssh" && !sshHostId) {
+    throw new Error("No active SSH host selected");
+  }
   const created = mapSession(
     await ctx.clef.call({
       op: ClefOp.SESSION_CREATE,
@@ -97,6 +113,7 @@ export async function resolveSessionIdForSend(
         useWorktree: false,
         executionEnv: toPbExecEnv(prev.composerTargetEnv),
         clusterId,
+        sshHostId,
       },
       resSchema: SessionSchema,
     })

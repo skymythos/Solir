@@ -509,7 +509,7 @@ func loadCandidateFromFile(
 
 func parseClaudeSessionJSONL(raw []byte) parsedExternalSession {
 	var out parsedExternalSession
-	for _, line := range bytes.Split(raw, []byte("\n")) {
+	for line := range bytes.SplitSeq(raw, []byte("\n")) {
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) == 0 {
 			continue
@@ -578,7 +578,7 @@ func extractClaudeMessageText(entry *rawClaudeLine) string {
 
 func parseCodexSessionJSONL(raw []byte) parsedExternalSession {
 	var out parsedExternalSession
-	for _, line := range bytes.Split(raw, []byte("\n")) {
+	for line := range bytes.SplitSeq(raw, []byte("\n")) {
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) == 0 {
 			continue
@@ -893,8 +893,8 @@ func buildSessionTitle(explicitTitle string, msgs []ImportedSessionMessage, file
 }
 
 func buildSessionPreview(msgs []ImportedSessionMessage) string {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if preview := formatImportPreview(msgs[i].Content); preview != "" {
+	for _, msg := range slices.Backward(msgs) {
+		if preview := formatImportPreview(msg.Content); preview != "" {
 			return preview
 		}
 	}

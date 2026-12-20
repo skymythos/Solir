@@ -12,17 +12,13 @@ interface DesktopDelightOverlayApi {
 }
 
 interface GlobalOverlayHost {
-  readonly solirElectron?: { readonly desktopDelight?: DesktopDelightOverlayApi };
-  readonly solirElectronBridge?: { readonly desktopDelight?: DesktopDelightOverlayApi };
+  readonly solirDesktopBridge?: { readonly desktopDelight?: DesktopDelightOverlayApi };
 }
 
 function resolveSubmitOverlayPromptFn(): DesktopDelightOverlayApi["submitOverlayPrompt"] {
   const host = globalThis as GlobalOverlayHost;
-  if (typeof host.solirElectron?.desktopDelight?.submitOverlayPrompt === "function") {
-    return host.solirElectron.desktopDelight.submitOverlayPrompt;
-  }
-  if (typeof host.solirElectronBridge?.desktopDelight?.submitOverlayPrompt === "function") {
-    return host.solirElectronBridge.desktopDelight.submitOverlayPrompt;
+  if (typeof host.solirDesktopBridge?.desktopDelight?.submitOverlayPrompt === "function") {
+    return host.solirDesktopBridge.desktopDelight.submitOverlayPrompt;
   }
   return undefined;
 }

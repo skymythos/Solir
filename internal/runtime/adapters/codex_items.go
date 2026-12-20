@@ -561,7 +561,7 @@ func formatCodexMCPSummary(item *codexItemPayload) string {
 
 func countUnifiedDiffLines(diff string) (int32, int32) {
 	var added, deleted int32
-	for _, line := range strings.Split(diff, "\n") {
+	for line := range strings.SplitSeq(diff, "\n") {
 		if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
 			continue
 		}
@@ -576,9 +576,9 @@ func countUnifiedDiffLines(diff string) (int32, int32) {
 }
 
 func extractFirstDiffFilePath(diff string) string {
-	for _, line := range strings.Split(diff, "\n") {
-		if strings.HasPrefix(line, "+++ b/") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
+	for line := range strings.SplitSeq(diff, "\n") {
+		if after, ok := strings.CutPrefix(line, "+++ b/"); ok {
+			return strings.TrimSpace(after)
 		}
 		if strings.HasPrefix(line, "diff --git ") {
 			fields := strings.Fields(line)

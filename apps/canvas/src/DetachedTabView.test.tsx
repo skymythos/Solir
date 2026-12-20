@@ -19,44 +19,14 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "@solir/ui-react";
-import { attachElectronHostSurface } from "./bootstrap/electronHostSurface";
 import { DetachedTabView } from "./DetachedTabView";
 import { resolveSurfaceView } from "./main";
 
-interface TestElectronHostWindow {
+interface TestDesktopHostWindow {
   solirHost?: string;
-  solirElectron?: {
-    desktopDelight?: {
-      restoreTab?: (tabId: string) => Promise<boolean>;
-    };
-  };
-  solirElectronBridge?: {
-    host: "electron";
+  solirDesktopBridge?: {
+    host: "tauri-2";
     platform: "macos" | "windows" | "linux";
-    hasNativeGlass?: boolean;
-    link: {
-      send(frame: ArrayBuffer): Promise<void>;
-      onFrame(cb: (frame: ArrayBuffer) => void): () => void;
-      onFrameBatch(cb: (frames: ArrayBuffer[]) => void): () => void;
-    };
-    native: { invoke(method: string, args?: Record<string, unknown>): Promise<unknown> };
-    pty: {
-      send(sessionId: string, bytes: ArrayBuffer): Promise<void>;
-      onChunk(
-        cb: (chunk: { readonly sessionId: string; readonly bytes: ArrayBuffer }) => void
-      ): () => void;
-      onChunkBatch(
-        cb: (chunks: readonly { readonly sessionId: string; readonly bytes: ArrayBuffer }[]) => void
-      ): () => void;
-    };
-    browser: {
-      invoke(request: Record<string, unknown>): Promise<unknown>;
-      onEvent(cb: (event: Record<string, unknown>) => void): () => void;
-    };
-    hostEvents: {
-      onEvent(cb: (event: Record<string, unknown>) => void): () => void;
-      showContextMenu(): Promise<string | null>;
-    };
     desktopDelight?: {
       restoreTab?: (tabId: string) => Promise<boolean>;
     };
@@ -73,10 +43,9 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 afterEach(() => {
   cleanup();
-  const win = window as unknown as TestElectronHostWindow;
+  const win = window as unknown as TestDesktopHostWindow;
   delete win.solirHost;
-  delete win.solirElectron;
-  delete win.solirElectronBridge;
+  delete win.solirDesktopBridge;
 });
 
 function makeCanvasTestGraph() {
@@ -211,7 +180,9 @@ describe("DetachedTabView routing and Electron detached tab lifecycle", () => {
   it("displays matched tab title and re-docks via desktopDelight.restoreTab and window.restoreTab", async () => {
     const graph = makeCanvasTestGraph();
     const restoreTab = vi.fn(async () => true);
-    (window as unknown as TestElectronHostWindow).solirElectron = {
+    (window as unknown as TestDesktopHostWindow).solirDesktopBridge = {
+      host: "tauri-2",
+      platform: "macos",
       desktopDelight: { restoreTab },
     };
 
@@ -253,45 +224,8 @@ describe("DetachedTabView routing and Electron detached tab lifecycle", () => {
     graph.dispose();
   });
 
-  it("dispatches window.markDetachedClosed when Electron emits detachedTabClosed host event", async () => {
+  it("dispatches window.markDetachedClosed cleanly on desktop host", async () => {
     const graph = makeCanvasTestGraph();
-    const hostListeners = new Set<(ev: Record<string, unknown>) => void>();
-    const win = window as unknown as TestElectronHostWindow;
-    win.solirHost = "electron";
-    win.solirElectronBridge = {
-      host: "electron",
-      platform: "macos",
-      link: {
-        async send() {},
-        onFrame: () => () => {},
-        onFrameBatch: () => () => {},
-      },
-      native: { async invoke() {} },
-      pty: {
-        async send() {},
-        onChunk: () => () => {},
-        onChunkBatch: () => () => {},
-      },
-      browser: {
-        async invoke() {
-          return { ok: true };
-        },
-        onEvent: () => () => {},
-      },
-      hostEvents: {
-        onEvent(cb) {
-          hostListeners.add(cb);
-          return () => {
-            hostListeners.delete(cb);
-          };
-        },
-        async showContextMenu() {
-          return null;
-        },
-      },
-    };
-
-    const detach = attachElectronHostSurface(graph);
     await graph.dispatcher.dispatch({
       kind: "window.detachTab",
       tabId: "tab-term-2",
@@ -300,15 +234,15 @@ describe("DetachedTabView routing and Electron detached tab lifecycle", () => {
     });
     expect(graph.getState().detachedTabIds).toContain("tab-term-2");
 
-    for (const cb of hostListeners) {
-      cb({ type: "detachedTabClosed", tabId: "tab-term-2" });
-    }
+    await graph.dispatcher.dispatch({
+      kind: "window.markDetachedClosed",
+      tabId: "tab-term-2",
+    });
 
     await waitFor(() => {
       expect(graph.getState().detachedTabIds).not.toContain("tab-term-2");
     });
 
-    detach();
     graph.dispose();
   });
 });

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clefclient"
 	"github.com/SkyMythos-ai/skybot/internal/computeruse"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
@@ -172,7 +174,25 @@ type Gateway struct {
 	schedFiredMinute     map[string]time.Time
 	lastArchiveAt        time.Time
 
+	p2pMu          sync.RWMutex
+	p2pNodeID      string
+	p2pMode        string
+	p2pByoRelayURL string
+
+	approvalWaitersMu sync.Mutex
+	approvalWaiters   map[string]chan approvalWaitResult
+
+	sshClientsMu sync.Mutex
+	sshClients   map[string]*clefclient.Client
+	sshPtyHosts  map[string]string
+
 	toolExecHook func(ctx context.Context, sessionID, runID, toolID, prompt string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error)
+}
+
+type approvalWaitResult struct {
+	reply *clefpb.ApprovalReply
+	stamp string
+	err   error
 }
 
 func NewGateway(cfg GatewayConfig) (*Gateway, error) {
@@ -213,6 +233,9 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		activeWaves:          make(map[string]*persistedCoordinationWave),
 		pendingWakeups:       make(map[string][]persistedPendingWakeup),
 		waveDepthByParent:    make(map[string]int),
+		approvalWaiters:      make(map[string]chan approvalWaitResult),
+		sshClients:           make(map[string]*clefclient.Client),
+		sshPtyHosts:          make(map[string]string),
 		maxCoordWaves:        defaultMaxAutonomousWaves,
 		maxThreadsPerWave:    defaultMaxThreadsPerWave,
 		persistHostSecrets:   cfg.PersistHostSecrets,
@@ -326,6 +349,7 @@ func (g *Gateway) closeManagedResources() {
 	if g.cfg.Loop != nil {
 		g.cfg.Loop.Close()
 	}
+	g.closeSSHClients()
 	if g.sshManager != nil {
 		if err := g.sshManager.Close(); err != nil {
 			slog.Debug("ssh manager close error", "err", err)
@@ -365,6 +389,39 @@ func (g *Gateway) ApplyHostSecrets(set map[string]string, del []string) {
 	}
 	if g.pluginMgr != nil {
 		g.pluginMgr.OnSecretsUpdated()
+	}
+}
+
+func (g *Gateway) SetP2PStatus(nodeID, mode, byoRelayURL string) {
+	g.p2pMu.Lock()
+	g.p2pNodeID = strings.TrimSpace(nodeID)
+	g.p2pMode = strings.TrimSpace(mode)
+	g.p2pByoRelayURL = strings.TrimSpace(byoRelayURL)
+	g.p2pMu.Unlock()
+}
+
+func (g *Gateway) p2pStatusSnapshot() *clefpb.P2PStatus {
+	g.p2pMu.RLock()
+	nodeID := g.p2pNodeID
+	mode := g.p2pMode
+	byoRelay := g.p2pByoRelayURL
+	g.p2pMu.RUnlock()
+	if mode == "" {
+		mode = "local-first"
+	}
+	transport := "unix-socket / iroh-pqc"
+	if nodeID != "" {
+		transport = "unix-socket + iroh-p2p"
+	}
+	return &clefpb.P2PStatus{
+		Product:      "Solir",
+		Architecture: "Stave x Clef",
+		Transport:    transport,
+		Mode:         mode,
+		ByoRelayUrl:  byoRelay,
+		PqcHandshake: "X25519+ML-KEM-1024",
+		PqcUpdater:   "TUF+Ed25519+ML-DSA-87",
+		NodeId:       nodeID,
 	}
 }
 
@@ -594,6 +651,47 @@ func (g *Gateway) checkApprovalPermissionHook(ctx context.Context, req *clefpb.A
 	return nil
 }
 
+func (g *Gateway) registerApprovalWaiter(approvalID string) chan approvalWaitResult {
+	ch := make(chan approvalWaitResult, 1)
+	g.approvalWaitersMu.Lock()
+	if g.approvalWaiters == nil {
+		g.approvalWaiters = make(map[string]chan approvalWaitResult)
+	}
+	g.approvalWaiters[approvalID] = ch
+	g.approvalWaitersMu.Unlock()
+	return ch
+}
+
+func (g *Gateway) removeApprovalWaiter(approvalID string) {
+	g.approvalWaitersMu.Lock()
+	delete(g.approvalWaiters, approvalID)
+	g.approvalWaitersMu.Unlock()
+}
+
+func (g *Gateway) deliverApprovalWaiter(approvalID string, res approvalWaitResult) bool {
+	g.approvalWaitersMu.Lock()
+	ch, ok := g.approvalWaiters[approvalID]
+	if ok {
+		delete(g.approvalWaiters, approvalID)
+	}
+	g.approvalWaitersMu.Unlock()
+	if !ok {
+		return false
+	}
+	select {
+	case ch <- res:
+	default:
+	}
+	return true
+}
+
+func (g *Gateway) hasInteractiveIMApprovalPlugin() bool {
+	if g.pluginMgr == nil {
+		return false
+	}
+	return slices.ContainsFunc([]string{"solir.feishu", "solir.slack", "solir.dingtalk"}, g.pluginMgr.PluginAllowsNonRedlineApproval)
+}
+
 func (g *Gateway) RequestApproval(
 	ctx context.Context,
 	conn *peerConn,
@@ -605,7 +703,8 @@ func (g *Gateway) RequestApproval(
 	if conn == nil {
 		conn = g.anyActivePeer()
 	}
-	if conn == nil {
+	canWaitIM := !isApprovalRequestRedline(req) && g.hasInteractiveIMApprovalPlugin()
+	if conn == nil && !canWaitIM {
 		return nil, "", errors.New("no active client connected to authorize approval")
 	}
 	if g.cfg.Trust == nil {
@@ -622,30 +721,77 @@ func (g *Gateway) RequestApproval(
 		req.ChallengeHash = hex.EncodeToString(sum[:])
 	}
 
-	g.recordApproval(buildApprovalRecord(req, conn.peer.Transport, clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING, clefpb.GrantScope_GRANT_SCOPE_UNSPECIFIED, ""))
+	channel := "im"
+	if conn != nil {
+		channel = conn.peer.Transport
+	}
+	waiterCh := g.registerApprovalWaiter(req.GetApprovalId())
+	defer g.removeApprovalWaiter(req.GetApprovalId())
+
+	g.recordApproval(buildApprovalRecord(req, channel, clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING, clefpb.GrantScope_GRANT_SCOPE_UNSPECIFIED, ""))
 	g.notifyIMApprovalAsync(req)
 
-	replyBytes, err := g.callClient(ctx, conn, clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST, req)
-	if err != nil {
-		return nil, "", err
+	if conn == nil {
+		return g.awaitApprovalWaiterOnly(ctx, waiterCh, exp)
 	}
-	var reply clefpb.ApprovalReply
-	if err := proto.Unmarshal(replyBytes, &reply); err != nil {
-		return nil, "", fmt.Errorf("invalid approval reply: %w", err)
+	return g.awaitApprovalClientOrWaiter(ctx, conn, req, waiterCh)
+}
+
+func (g *Gateway) awaitApprovalWaiterOnly(ctx context.Context, waiterCh <-chan approvalWaitResult, exp time.Time) (*clefpb.ApprovalReply, string, error) {
+	timer := time.NewTimer(time.Until(exp))
+	defer timer.Stop()
+	select {
+	case res := <-waiterCh:
+		return res.reply, res.stamp, res.err
+	case <-timer.C:
+		return nil, "", errors.New("approval request timed out")
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
 	}
-	stamp, err := g.cfg.Trust.VerifyAndStampApproval(
-		reply.GetPublicKeyHex(),
-		req.GetChallengeHash(),
-		req.GetNonce(),
-		grantScopeName(reply.GetGrantScope()),
-		reply.GetSignatureHex(),
-	)
-	if err != nil {
-		return nil, "", fmt.Errorf("INV-09 approval verification rejected: %w", err)
+}
+
+func (g *Gateway) awaitApprovalClientOrWaiter(
+	ctx context.Context,
+	conn *peerConn,
+	req *clefpb.ApprovalRequest,
+	waiterCh <-chan approvalWaitResult,
+) (*clefpb.ApprovalReply, string, error) {
+	callCtx, cancelCall := context.WithCancel(ctx)
+	defer cancelCall()
+	clientCh := make(chan approvalWaitResult, 1)
+	go func() {
+		replyBytes, err := g.callClient(callCtx, conn, clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST, req)
+		if err != nil {
+			clientCh <- approvalWaitResult{err: err}
+			return
+		}
+		var reply clefpb.ApprovalReply
+		if err := proto.Unmarshal(replyBytes, &reply); err != nil {
+			clientCh <- approvalWaitResult{err: fmt.Errorf("invalid approval reply: %w", err)}
+			return
+		}
+		stamp, err := g.cfg.Trust.VerifyAndStampApproval(
+			reply.GetPublicKeyHex(),
+			req.GetChallengeHash(),
+			req.GetNonce(),
+			grantScopeName(reply.GetGrantScope()),
+			reply.GetSignatureHex(),
+		)
+		if err != nil {
+			clientCh <- approvalWaitResult{err: fmt.Errorf("INV-09 approval verification rejected: %w", err)}
+			return
+		}
+		status := approvalStatusForGrant(reply.GetGrantScope())
+		g.recordApproval(buildApprovalRecord(req, conn.peer.Transport, status, reply.GetGrantScope(), stamp))
+		clientCh <- approvalWaitResult{reply: &reply, stamp: stamp}
+	}()
+	select {
+	case res := <-waiterCh:
+		cancelCall()
+		return res.reply, res.stamp, res.err
+	case res := <-clientCh:
+		return res.reply, res.stamp, res.err
 	}
-	status := approvalStatusForGrant(reply.GetGrantScope())
-	g.recordApproval(buildApprovalRecord(req, conn.peer.Transport, status, reply.GetGrantScope(), stamp))
-	return &reply, stamp, nil
 }
 
 func approvalStatusForGrant(scope clefpb.GrantScope) clefpb.ApprovalStatus {
@@ -749,12 +895,18 @@ func (g *Gateway) deliverReverseRPCResponse(conn *peerConn, res *clefpb.RpcRespo
 }
 
 func (g *Gateway) handleDomainElevation(ctx context.Context, host, projectID string) (sandbox.GrantScope, error) {
-	g.recordGuardianEvaluation(auth.GuardianActionInput{
+	receipt, decision := g.evaluateGuardianDecision(auth.GuardianActionInput{
 		ProjectID:      projectID,
 		ActionKind:     "network_elevation",
 		TargetResource: host,
 		Transport:      peerTransportName(g.anyActivePeer()),
 	})
+	if decision == auth.GuardianDeny {
+		return sandbox.ScopeDeny, fmt.Errorf("guardian denied outbound access to %s: %s", host, receipt.Rationale)
+	}
+	if decision == auth.GuardianAllowLowRisk {
+		return sandbox.ScopeOnce, nil
+	}
 	reply, _, err := g.RequestApproval(ctx, nil, &clefpb.ApprovalRequest{
 		ApprovalId:              fmt.Sprintf("ap-dom-%d", time.Now().UnixNano()),
 		ProjectId:               projectID,

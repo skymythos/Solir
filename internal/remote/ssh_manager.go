@@ -470,6 +470,55 @@ func (m *Manager) Delete(hostID string) (bool, error) {
 	return true, nil
 }
 
+func (m *Manager) EnsureConnectedSocket(ctx context.Context, hostID string) (string, error) {
+	if m == nil {
+		return "", errors.New("ssh host manager is nil")
+	}
+	cleanID := strings.TrimSpace(hostID)
+	if cleanID == "" {
+		return "", errors.New("ssh host id is required")
+	}
+	if prof, ok := m.Get(cleanID); ok && prof.GetState() == StateConnected {
+		if sock := strings.TrimSpace(prof.GetLocalTunnelSocket()); sock != "" {
+			return sock, nil
+		}
+	}
+	connected, err := m.Connect(ctx, cleanID)
+	if err != nil {
+		return "", err
+	}
+	sock := strings.TrimSpace(connected.GetLocalTunnelSocket())
+	if sock == "" {
+		return "", fmt.Errorf("ssh host %q connected without local tunnel socket", cleanID)
+	}
+	return sock, nil
+}
+
+func (m *Manager) RegisterConnectedSocketForTest(hostID, socketPath string) {
+	cleanID := strings.TrimSpace(hostID)
+	cleanSock := strings.TrimSpace(socketPath)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.hosts == nil {
+		m.hosts = make(map[string]*clefpb.SshHostProfile)
+	}
+	host := m.hosts[cleanID]
+	if host == nil {
+		host = &clefpb.SshHostProfile{
+			Id:               cleanID,
+			Name:             cleanID,
+			Host:             "127.0.0.1",
+			Port:             DefaultSSHPort,
+			Username:         "test",
+			StrictKnownHosts: true,
+			RemoteSocketPath: DefaultRemoteSocketPath,
+		}
+		m.hosts[cleanID] = host
+	}
+	host.LocalTunnelSocket = cleanSock
+	host.State = StateConnected
+}
+
 func (m *Manager) Connect(ctx context.Context, hostID string) (*clefpb.SshHostProfile, error) {
 	if m == nil {
 		return nil, errors.New("ssh host manager is nil")

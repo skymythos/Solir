@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
@@ -17,7 +18,7 @@ import (
 )
 
 type Runtime struct {
-	eng       *supervisor.Engine
+	homeDir   string
 	gateway   *clef.Gateway
 	authMgr   *auth.Manager
 	trust     *auth.TrustAuthority
@@ -26,36 +27,44 @@ type Runtime struct {
 	sessStore *sessionlog.Store
 }
 
-// Open wires all Solir control-plane subsystems into a single Clef Gateway.
-func Open(eng *supervisor.Engine) (*Runtime, error) {
+func Open(solirHome string) (*Runtime, error) {
+	home := strings.TrimSpace(solirHome)
+	if home == "" {
+		return nil, fmt.Errorf("solir home directory is required")
+	}
 	userHome, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve user home: %w", err)
 	}
-	solirHome := eng.HomeDir()
-	authMgr, err := auth.Open(solirHome)
+	authMgr, err := auth.Open(home)
 	if err != nil {
 		return nil, fmt.Errorf("open auth manager: %w", err)
 	}
-	trust, err := auth.OpenTrustAuthority(solirHome)
+	trust, err := auth.OpenTrustAuthority(home)
 	if err != nil {
 		return nil, fmt.Errorf("open trust authority: %w", err)
 	}
-	sessStore, err := sessionlog.Open(solirHome)
+	sessStore, err := sessionlog.Open(home)
 	if err != nil {
 		return nil, fmt.Errorf("open session store: %w", err)
 	}
 	eb := bus.NewEventBus(512)
-	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
+	policy, err := sandbox.OpenPolicyStore(home, userHome)
 	if err != nil {
+		if closeErr := sessStore.Close(); closeErr != nil {
+			return nil, fmt.Errorf("open sandbox policy: %w (close session store: %w)", err, closeErr)
+		}
 		return nil, fmt.Errorf("open sandbox policy: %w", err)
 	}
-	toolMgr, err := tools.OpenManager(solirHome, userHome, policy)
+	toolMgr, err := tools.OpenManager(home, userHome, policy)
 	if err != nil {
+		if closeErr := sessStore.Close(); closeErr != nil {
+			return nil, fmt.Errorf("open tool manager: %w (close session store: %w)", err, closeErr)
+		}
 		return nil, fmt.Errorf("open tool manager: %w", err)
 	}
-	projMgr := projects.NewManager(solirHome, userHome, nil)
-	browserMgr := localbrowser.NewManager(solirHome, userHome)
+	projMgr := projects.NewManager(home, userHome, nil)
+	browserMgr := localbrowser.NewManager(home, userHome)
 	projMgr.SetBrowserManager(browserMgr)
 	cuaMgr := computeruse.NewManager()
 	cuaMgr.SetEnabled(policy.Snapshot().ComputerUse.Enabled)
@@ -63,7 +72,7 @@ func Open(eng *supervisor.Engine) (*Runtime, error) {
 	runCoord := supervisor.NewRunCoordinator(eb, sessStore)
 
 	gw, err := clef.NewGateway(clef.GatewayConfig{
-		SolirHome:   solirHome,
+		SolirHome:   home,
 		UserHome:    userHome,
 		Auth:        authMgr,
 		Trust:       trust,
@@ -85,7 +94,7 @@ func Open(eng *supervisor.Engine) (*Runtime, error) {
 	projMgr.SetProjectDirProvider(gw.ProjectDir)
 
 	return &Runtime{
-		eng:       eng,
+		homeDir:   home,
 		gateway:   gw,
 		authMgr:   authMgr,
 		trust:     trust,
@@ -95,16 +104,14 @@ func Open(eng *supervisor.Engine) (*Runtime, error) {
 	}, nil
 }
 
-// Gateway returns the underlying Clef microkernel gateway for Unix socket / Named Pipe / Iroh listeners.
+func (r *Runtime) HomeDir() string { return r.homeDir }
+
 func (r *Runtime) Gateway() *clef.Gateway { return r.gateway }
 
-// Auth returns the local Bearer & device pairing manager.
 func (r *Runtime) Auth() *auth.Manager { return r.authMgr }
 
-// Trust returns the Ed25519 trust authority.
 func (r *Runtime) Trust() *auth.TrustAuthority { return r.trust }
 
-// Bus returns the Clef causal event bus.
 func (r *Runtime) Bus() *bus.EventBus { return r.bus }
 
 func (r *Runtime) Close() error {

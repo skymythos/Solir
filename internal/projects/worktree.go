@@ -83,7 +83,7 @@ func PrepareSessionWorktree(ctx context.Context, repoDir, worktreeBase, sessionI
 func PrepareWorktree(ctx context.Context, repoDir, worktreeBase, threadID, title string) (workDir, mode, branch string, err error) {
 	info, statErr := os.Stat(repoDir)
 	if statErr != nil || !info.IsDir() {
-		return "", "", "", fmt.Errorf("项目目录不存在或不可访问: %s", repoDir)
+		return "", "", "", fmt.Errorf("project directory does not exist or is inaccessible: %s", repoDir)
 	}
 
 	if !isGitRepo(ctx, repoDir) || !hasGitHEAD(ctx, repoDir) {
@@ -110,7 +110,7 @@ func PrepareWorktree(ctx context.Context, repoDir, worktreeBase, threadID, title
 		// Retry once without -b if branch already exists or fall back cleanly.
 		cmd2 := exec.CommandContext(ctx, "git", "-C", repoDir, "worktree", "add", "--detach", wtPath, "HEAD")
 		if _, wErr2 := cmd2.CombinedOutput(); wErr2 != nil {
-			return repoDir, "direct", currentGitBranch(ctx, repoDir), fmt.Errorf("git worktree 创建失败 (%w): %s", wErr, strings.TrimSpace(string(out)))
+			return repoDir, "direct", currentGitBranch(ctx, repoDir), fmt.Errorf("git worktree creation failed (%w): %s", wErr, strings.TrimSpace(string(out)))
 		}
 		branch = "detached"
 	}
@@ -240,14 +240,14 @@ func appendUnseenStatFiles(files []DiffFile, seen map[string]struct{}, statByFil
 
 func summarizeDiffFiles(files []DiffFile) string {
 	if len(files) == 0 {
-		return "工作区干净，暂无文件变更"
+		return "Working tree clean; no file changes"
 	}
 	totalAdd, totalDel := 0, 0
 	for _, f := range files {
 		totalAdd += f.Added
 		totalDel += f.Deleted
 	}
-	return fmt.Sprintf("共变更 %d 个文件 (+%d / -%d 行)", len(files), totalAdd, totalDel)
+	return fmt.Sprintf("%d file(s) changed (+%d / -%d lines)", len(files), totalAdd, totalDel)
 }
 
 // InspectRepo reports whether dir is a Git working tree and its current branch name.

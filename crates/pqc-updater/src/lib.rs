@@ -134,6 +134,52 @@ impl HybridReleaseSigner {
         Ok(Self { ed_sk, ml_pk, ml_sk })
     }
 
+    pub fn from_seeds(ed25519_seed: [u8; 32], ml_dsa_87_seed: [u8; 32]) -> Result<Self, UpdateError> {
+        struct SeedRng {
+            seed: [u8; 32],
+            counter: u64,
+        }
+        impl rand_core::RngCore for SeedRng {
+            fn next_u32(&mut self) -> u32 {
+                let mut buf = [0u8; 4];
+                self.fill_bytes(&mut buf);
+                u32::from_le_bytes(buf)
+            }
+            fn next_u64(&mut self) -> u64 {
+                let mut buf = [0u8; 8];
+                self.fill_bytes(&mut buf);
+                u64::from_le_bytes(buf)
+            }
+            fn fill_bytes(&mut self, dest: &mut [u8]) {
+                let mut written = 0;
+                while written < dest.len() {
+                    let mut h = Sha256::new();
+                    h.update(self.seed);
+                    h.update(self.counter.to_le_bytes());
+                    self.counter += 1;
+                    let block = h.finalize();
+                    let take = (dest.len() - written).min(block.len());
+                    dest[written..written + take].copy_from_slice(&block[..take]);
+                    written += take;
+                }
+            }
+            fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+                self.fill_bytes(dest);
+                Ok(())
+            }
+        }
+        impl rand_core::CryptoRng for SeedRng {}
+
+        let ed_sk = SigningKey::from_bytes(&ed25519_seed);
+        let mut rng = SeedRng {
+            seed: ml_dsa_87_seed,
+            counter: 0,
+        };
+        let (ml_pk, ml_sk) = ml_dsa_87::try_keygen_with_rng(&mut rng)
+            .map_err(|_| UpdateError::InvalidMlDsa87Signature)?;
+        Ok(Self { ed_sk, ml_pk, ml_sk })
+    }
+
     pub fn public_keys(&self) -> HybridPublicKeySet {
         HybridPublicKeySet {
             ed25519_pk: self.ed_sk.verifying_key().to_bytes().to_vec(),

@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "knowledge-maintainer": {
+      "commit": "dcc821a8e0f4ec50129206b6d078aa70bb858b44",
+      "computedHash": "a6d7261b7df1c1b67b4b86a8df16103e9f9e70a38f6f748a994d02188a045434",
+      "skillPath": "skills/knowledge-maintainer/SKILL.md",
+      "source": "skymythos/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

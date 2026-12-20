@@ -60,23 +60,7 @@ var (
 		"internal/tools":       true,
 	}
 
-	legacySkybotCJKLineRatchet = map[string]int{
-		"cmd/skybot/main.go":                   1,
-		"internal/im/adapters.go":              27,
-		"internal/localbrowser/cdp_actions.go": 16,
-		"internal/localbrowser/discover.go":    1,
-		"internal/localbrowser/manager.go":     7,
-		"internal/piruntime/resolve.go":        4,
-		"internal/projects/coordinator.go":     3,
-		"internal/projects/manager.go":         27,
-		"internal/projects/runner.go":          3,
-		"internal/projects/worktree.go":        5,
-		"internal/runtime/openai.go":           4,
-		"internal/runtime/runtime.go":          16,
-		"internal/store/store.go":              15,
-		"internal/supervisor/engine.go":        12,
-		"internal/tui/tui.go":                  55,
-	}
+	legacySkybotCJKLineRatchet = map[string]int{}
 
 	nolintDirectiveRE = regexp.MustCompile(`(?i)^\s*(//|/\*)\s*nolint\b`)
 	protoFieldRE      = regexp.MustCompile(`^\s*(?:(?:repeated|optional)\s+)?(?:map\s*<[^>]+>|([A-Za-z0-9_.]+))\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\d+`)

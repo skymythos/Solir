@@ -68,6 +68,8 @@ const PERMISSION_MODE_MAP: Readonly<Record<number, PermissionModeName>> = {
 };
 
 const RISK_LEVEL_MAP: Readonly<Record<number, RiskLevelName>> = {
+  [PbRiskLevel.LOW]: "low",
+  [PbRiskLevel.MEDIUM]: "medium",
   [PbRiskLevel.CRITICAL]: "critical",
   [PbRiskLevel.HIGH]: "high",
 };

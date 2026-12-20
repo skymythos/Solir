@@ -106,7 +106,7 @@ func ResolveCoordinator(ctx context.Context, userHome, preferredCLI string, envM
 			return "pi", piInfo.PiCLIPath, nil
 		}
 		return "", "", fmt.Errorf(
-			"%w: 未检测到可用的本机 Agent CLI（claude / codex / agy / qwen），且 Pi 1.6.1 尚未配置模型 API Key；请登录任意本机 CLI 或在 Environment 中配置模型凭据",
+			"%w: no local Agent CLI (claude / codex / agy / qwen) found and Pi 1.6.1 has no model API key configured; sign in to a local CLI or configure model credentials in Environment",
 			ErrCoordinatorUnavailable,
 		)
 	}
@@ -117,7 +117,7 @@ func ResolveCoordinator(ctx context.Context, userHome, preferredCLI string, envM
 			return "", "", fmt.Errorf("%w: %s", ErrPiUnavailable, piInfo.Message)
 		}
 		if !piInfo.ModelReady {
-			return "", "", fmt.Errorf("%w: 请先在 Environment 中添加至少一个模型 Provider API Key（如 ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY）", ErrPiModelUnconfigured)
+			return "", "", fmt.Errorf("%w: add at least one model provider API key in Environment (ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY)", ErrPiModelUnconfigured)
 		}
 		return "pi", piInfo.PiCLIPath, nil
 	}
@@ -247,7 +247,7 @@ func startCoordinatorCmd(cliID string, cmd *exec.Cmd) (stdout, stderr io.ReadClo
 		return nil, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, nil, fmt.Errorf("启动 %s Coordinator 失败: %w", cliID, err)
+		return nil, nil, fmt.Errorf("failed to start %s coordinator: %w", cliID, err)
 	}
 	return stdout, stderr, nil
 }

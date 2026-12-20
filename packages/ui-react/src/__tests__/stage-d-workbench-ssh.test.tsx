@@ -36,7 +36,7 @@ import { WorkbenchFileViewer } from "../components/workbench/WorkbenchFileViewer
 import { WorkspaceTabStrip } from "../components/workbench/WorkspaceTabStrip";
 
 interface MutableWindowBridge {
-  solirElectronBridge?: {
+  solirDesktopBridge?: {
     desktopDelight?: {
       detachTab: (tabId: string, kind: string, title: string) => Promise<boolean>;
       restoreTab: (tabId: string) => Promise<boolean>;
@@ -54,7 +54,7 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 afterEach(() => {
   cleanup();
-  delete (window as unknown as MutableWindowBridge).solirElectronBridge;
+  delete (window as unknown as MutableWindowBridge).solirDesktopBridge;
 });
 
 const MOCK_FILE_CONTENTS: Readonly<Record<string, string>> = {
@@ -261,7 +261,7 @@ describe("Stage D detached workbench tabs, unified annotations, and SSH host man
     const { graph } = makeStageDGraph();
     const detachTab = vi.fn(async () => true);
     const restoreTab = vi.fn(async () => true);
-    (window as unknown as MutableWindowBridge).solirElectronBridge = {
+    (window as unknown as MutableWindowBridge).solirDesktopBridge = {
       desktopDelight: { detachTab, restoreTab },
     };
 

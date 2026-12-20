@@ -1,8 +1,3 @@
-// Single-Source 1:1 Component Parity Registry:
-// Maps every React Web component (@solir/ui-react, shadcn radix-nova + Radix Popups)
-// 1:1 to its native macOS 27 SwiftUI shell counterpart (apps/macos/Sources/SolirMacOS).
-// Verified at CI time by `scripts/check-native-spec.mjs`.
-
 export type MaterialLayer = 0 | 1 | 2;
 
 export interface ComponentParityEntry {
@@ -19,82 +14,48 @@ export const COMPONENT_PARITY_REGISTRY: readonly ComponentParityEntry[] = [
     id: "workspace-shell",
     layer: 0,
     webFile: "packages/ui-react/src/components/workspace/SolirWorkspace.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirMacOSApp.swift",
+    swiftFile: "apps/desktop/src-tauri/src/lib.rs",
     webPopupOrSurface: "Responsive 3-column + Radix Dialog mobile drawers",
-    swiftNativeSurface: "SolirMacOSShellView NavigationSplitView + unified macOS 27 toolbar",
+    swiftNativeSurface: "Tauri 2 WebviewWindow shell with native overlay titlebar",
   },
   {
     id: "liquid-glass-surface",
     layer: 1,
     webFile: "packages/ui-react/src/primitives/LiquidGlassSurface.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirWindowChrome.swift",
-    webPopupOrSurface: "Dev/Demo ONLY: bilalgursen/liquid-glass WebGL2 (0 KB in prod)",
-    swiftNativeSurface: "Native macOS 26/27 .glassEffect(.regular.tint(...).interactive())",
+    swiftFile: "apps/desktop/native/macos-glass/SolirMacGlassBacking.swift",
+    webPopupOrSurface: "Behind-DOM native glass regions via solirDesktopBridge",
+    swiftNativeSurface: "NSGlassEffectView static C-ABI linked into Tauri 2 host",
   },
   {
     id: "top-glass-bar",
     layer: 1,
     webFile: "packages/ui-react/src/components/TopGlassBar.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirMacOSApp.swift",
+    swiftFile: "apps/desktop/src-tauri/src/macos_glass.rs",
     webPopupOrSurface: "Radix Popover + Radix DropdownMenu + Radix Tooltip",
-    swiftNativeSurface:
-      "SolirMacOSShellView native .toolbar ToolbarItemGroup + unified Liquid Glass",
-  },
-  {
-    id: "floating-sidebar",
-    layer: 1,
-    webFile: "packages/ui-react/src/components/SidebarContent.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirNativeSidebarView.swift",
-    webPopupOrSurface: "Radix ContextMenu + Radix ScrollArea",
-    swiftNativeSurface: "SolirNativeSidebarView native List(.sidebar) + .searchable + Review Queue",
+    swiftNativeSurface: "macOS native titlebar overlay + unified Liquid Glass",
   },
   {
     id: "stream-canvas",
     layer: 0,
     webFile: "packages/ui-react/src/components/StreamBlockRow.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirDetailWebCanvas.swift",
+    swiftFile: "apps/ios/Sources/SolirIOS/SolirIOSApp.swift",
     webPopupOrSurface: "Layer 0 Solid Opaque + atomic useBlock(blockId)",
-    swiftNativeSurface: "SolirDetailWebCanvas edge-to-edge WKWebView hosting shared canvas",
+    swiftNativeSurface: "iOS WKWebView hosting shared canvas via single solirBridge",
   },
   {
-    id: "composer-dock",
+    id: "embedded-browser",
+    layer: 0,
+    webFile: "packages/stave/src/controllers/browserSlotParsers.ts",
+    swiftFile: "apps/desktop/src-tauri/src/browser.rs",
+    webPopupOrSurface: "Embedded browser slot via solirDesktopBridge",
+    swiftNativeSurface: "Tauri 2 Window::add_child child Webview with SSRF guardrails",
+  },
+  {
+    id: "desktop-delight",
     layer: 1,
-    webFile: "packages/ui-react/src/components/ComposerDock.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirNativeComposerDock.swift",
-    webPopupOrSurface: "Radix Select + Radix Popover + IME-safe Enter",
-    swiftNativeSurface: "SolirNativeComposerDock optional native inline composer slot",
+    webFile: "packages/ui-react/src/components/ComposerDictationPopover.tsx",
+    swiftFile: "apps/desktop/src-tauri/src/delight.rs",
+    webPopupOrSurface: "Detached tabs, mini overlay, dictation, and appshot popover",
+    swiftNativeSurface: "Tauri 2 secondary windows and solir-speech helper",
   },
-  {
-    id: "workbench-panel",
-    layer: 1,
-    webFile: "packages/ui-react/src/components/workbench/WorkbenchPanel.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirNativeInspectorView.swift",
-    webPopupOrSurface: "Radix Tabs (Diff/Files/Approvals/P2P) + mobile Radix Dialog sheet",
-    swiftNativeSurface:
-      "SolirNativeInspectorView native .inspector(isPresented:) + canvas split/full workbench",
-  },
-  {
-    id: "side-chat-drawer",
-    layer: 1,
-    webFile: "packages/ui-react/src/components/workbench/SideChatPanel.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirNativeComponentRegistry.swift",
-    webPopupOrSurface: "Isolated scratchpad drawer + Radix ScrollArea",
-    swiftNativeSurface: "Stave SolirNativeComponentRegistry sideChatOpen projection",
-  },
-  {
-    id: "spotlight-command",
-    layer: 1,
-    webFile: "packages/ui-react/src/components/dialogs/SpotlightCommandDialog.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirNativeComponentRegistry.swift",
-    webPopupOrSurface: "Radix Dialog (⌘K) + IME-safe Enter",
-    swiftNativeSurface: "Full-window centered Web modal with native backdrop dimming",
-  },
-  {
-    id: "approval-security-modal",
-    layer: 2,
-    webFile: "packages/ui-react/src/components/dialogs/ApprovalSecurityDialog.tsx",
-    swiftFile: "apps/macos/Sources/SolirMacOS/SolirMacOSApp.swift",
-    webPopupOrSurface: "Layer 2 Radix AlertDialog (solir-security-surface, INV-09)",
-    swiftNativeSurface: "Layer 2 SolirNativeSecurityApprovalSheet (solid opaque, INV-09)",
-  },
-] as const;
+];

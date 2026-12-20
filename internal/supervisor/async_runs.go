@@ -93,6 +93,13 @@ type validatedStartRun struct {
 	resumeFn     func(ctx context.Context, run AsyncRun) (string, error)
 }
 
+func fallbackNonEmpty(val, fallback string) string {
+	if trimmed := strings.TrimSpace(val); trimmed != "" {
+		return trimmed
+	}
+	return fallback
+}
+
 func parseStartRunRequest(req StartRunRequest) (validatedStartRun, error) {
 	goal := strings.TrimSpace(req.Goal)
 	if goal == "" {

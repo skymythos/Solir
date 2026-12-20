@@ -1,3 +1,81 @@
+use std::env;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn compile_macos_glass_static_lib() {
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os != "macos" {
+        return;
+    }
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let swift_src = manifest_dir.join("../native/macos-glass/SolirMacGlassBacking.swift");
+    println!("cargo:rerun-if-changed={}", swift_src.display());
+    if !swift_src.exists() {
+        return;
+    }
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let obj_path = out_dir.join("SolirMacGlassBacking.o");
+    let lib_path = out_dir.join("libsolir_macos_glass.a");
+
+    let mut swiftc = Command::new("swiftc");
+    swiftc
+        .args(["-c", "-O", "-parse-as-library", "-target"])
+        .arg(resolve_swift_target_triple())
+        .args(["-emit-object", "-o"])
+        .arg(&obj_path)
+        .arg(&swift_src);
+    let status = swiftc.status().expect("invoke swiftc for SolirMacGlassBacking.swift");
+    assert!(status.success(), "swiftc failed for SolirMacGlassBacking.swift");
+
+    let ar_status = Command::new("ar")
+        .args(["rcs"])
+        .arg(&lib_path)
+        .arg(&obj_path)
+        .status()
+        .expect("invoke ar for libsolir_macos_glass.a");
+    assert!(ar_status.success(), "ar failed for libsolir_macos_glass.a");
+
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+    println!("cargo:rustc-link-lib=static=solir_macos_glass");
+    println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=Foundation");
+    println!("cargo:rustc-link-lib=framework=QuartzCore");
+
+    if let Ok(output) = Command::new("swiftc").arg("-print-target-info").output() {
+        if output.status.success() {
+            let text = String::from_utf8_lossy(&output.stdout);
+            if let Some(lib_dir) = extract_swift_runtime_dir(&text) {
+                println!("cargo:rustc-link-search=native={lib_dir}");
+                println!("cargo:rustc-link-arg=-Wl,-rpath,{lib_dir}");
+            }
+        }
+    }
+}
+
+fn resolve_swift_target_triple() -> String {
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_else(|_| "aarch64".to_string());
+    let swift_arch = if arch == "aarch64" { "arm64" } else { "x86_64" };
+    let min_ver = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "26.0".to_string());
+    format!("{swift_arch}-apple-macos{min_ver}")
+}
+
+fn extract_swift_runtime_dir(target_info_json: &str) -> Option<String> {
+    let key = "\"runtimeLibraryPaths\"";
+    let start = target_info_json.find(key)?;
+    let rest = &target_info_json[start + key.len()..];
+    let bracket_open = rest.find('[')?;
+    let bracket_close = rest[bracket_open..].find(']')?;
+    let slice = &rest[bracket_open + 1..bracket_open + bracket_close];
+    for entry in slice.split(',') {
+        let trimmed = entry.trim().trim_matches('"');
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
 fn main() {
+    compile_macos_glass_static_lib();
     tauri_build::build();
 }

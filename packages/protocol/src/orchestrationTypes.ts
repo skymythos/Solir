@@ -1,4 +1,4 @@
-export type AuditRiskLevelName = "high" | "critical";
+export type AuditRiskLevelName = "low" | "medium" | "high" | "critical";
 
 export type SubagentStatusName =
   | "pending"

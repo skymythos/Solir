@@ -3,6 +3,8 @@ package slack
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/packages/i18n"
 )
 
 type BlockActionButton struct {
@@ -58,15 +60,16 @@ func BuildReplyBlocks(title, text string, buttons []BlockActionButton) []map[str
 }
 
 func BuildApprovalDeepLinkBlocks(title, operation, summary, deepLinkURL string) []map[string]any {
-	body := "*Operation:* `" + strings.TrimSpace(operation) + "`\n" +
-		strings.TrimSpace(summary) +
+	cat := i18n.ForLocale(i18n.LocaleEnUS)
+	body := cat.T("card.actionField", map[string]string{"action": strings.TrimSpace(operation)}) + "\n" +
+		cat.T("card.impactField", map[string]string{"scope": strings.TrimSpace(summary)}) +
 		"\nHardware-signed confirmation (INV-09) is required in Solir before execution."
 	blocks := []map[string]any{
 		{
 			"type": "header",
 			"text": map[string]any{
 				"type": "plain_text",
-				"text": fallbackStr(title, "Solir Approval Required"),
+				"text": fallbackStr(title, cat.T("card.approvalTitle", nil)),
 			},
 		},
 		{
@@ -97,13 +100,16 @@ func BuildApprovalDeepLinkBlocks(title, operation, summary, deepLinkURL string) 
 }
 
 func BuildInteractiveApprovalBlocks(title, targetID, operation, summary string) []map[string]any {
-	body := "*Operation:* `" + strings.TrimSpace(operation) + "`\n" + strings.TrimSpace(summary)
+	cat := i18n.ForLocale(i18n.LocaleEnUS)
+	body := cat.T("card.actionField", map[string]string{"action": strings.TrimSpace(operation)}) + "\n" +
+		cat.T("card.impactField", map[string]string{"scope": strings.TrimSpace(summary)}) + "\n" +
+		cat.T("card.taskField", map[string]string{"taskId": strings.TrimSpace(targetID)})
 	approveVal, _ := json.Marshal(map[string]string{"targetId": strings.TrimSpace(targetID), "decision": "approved"})
 	rejectVal, _ := json.Marshal(map[string]string{"targetId": strings.TrimSpace(targetID), "decision": "rejected"})
 	return []map[string]any{
 		{
 			"type": "header",
-			"text": map[string]any{"type": "plain_text", "text": fallbackStr(title, "Solir Approval")},
+			"text": map[string]any{"type": "plain_text", "text": fallbackStr(title, cat.T("card.approvalTitle", nil))},
 		},
 		{
 			"type": "section",
@@ -116,14 +122,14 @@ func BuildInteractiveApprovalBlocks(title, targetID, operation, summary string) 
 					"type":      "button",
 					"style":     "primary",
 					"action_id": "solir_approve",
-					"text":      map[string]any{"type": "plain_text", "text": "Approve"},
+					"text":      map[string]any{"type": "plain_text", "text": cat.T("card.approveBtn", nil)},
 					"value":     string(approveVal),
 				},
 				{
 					"type":      "button",
 					"style":     "danger",
 					"action_id": "solir_reject",
-					"text":      map[string]any{"type": "plain_text", "text": "Reject"},
+					"text":      map[string]any{"type": "plain_text", "text": cat.T("card.rejectBtn", nil)},
 					"value":     string(rejectVal),
 				},
 			},

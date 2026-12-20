@@ -15,6 +15,7 @@ export const DEFAULT_DICTATION_DICTIONARY: readonly DictationDictionaryEntry[] =
 
 export interface StaveRemoteAndDelightState {
   readonly sshHosts: readonly SshHostProfileItem[];
+  readonly composerTargetSshHostId: string;
   readonly dismissedAttentionAtMs: Readonly<Record<string, number>>;
   readonly detachedTabIds: readonly string[];
   readonly unifiedAnnotations: readonly UnifiedAnnotationItem[];
@@ -27,6 +28,7 @@ export interface StaveRemoteAndDelightState {
 
 export const INITIAL_REMOTE_AND_DELIGHT_STATE: StaveRemoteAndDelightState = {
   sshHosts: [],
+  composerTargetSshHostId: "",
   dismissedAttentionAtMs: {},
   detachedTabIds: [],
   unifiedAnnotations: [],

@@ -1,47 +1,56 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/SkyMythos-ai/skybot/internal/domain"
 )
 
-func TestOpenAndAtomicUpdate(t *testing.T) {
-	home := filepath.Join(t.TempDir(), "skybot-home")
-	st, err := Open(home)
+func TestResolveHomePrefersSolirHomeEnv(t *testing.T) {
+	want := filepath.Join(t.TempDir(), "custom-solir")
+	t.Setenv("SOLIR_HOME", want)
+	t.Setenv("SKYBOT_HOME", "")
+
+	got, err := ResolveHome()
 	if err != nil {
-		t.Fatalf("Open failed: %v", err)
+		t.Fatalf("ResolveHome failed: %v", err)
 	}
+	if got != want {
+		t.Fatalf("ResolveHome = %q, want %q", got, want)
+	}
+}
 
-	snap := st.Snapshot()
-	if len(snap.Employees) != 3 {
-		t.Fatalf("expected 3 default employees, got %d", len(snap.Employees))
-	}
-	if len(snap.IMAdapters) != 4 {
-		t.Fatalf("expected 4 default IM adapters, got %d", len(snap.IMAdapters))
-	}
-	if len(snap.Models) < 3 {
-		t.Fatalf("expected default models, got %d", len(snap.Models))
-	}
+func TestResolveHomeFallsBackToDotSolir(t *testing.T) {
+	fakeUserHome := t.TempDir()
+	t.Setenv("SOLIR_HOME", "")
+	t.Setenv("SKYBOT_HOME", "")
+	t.Setenv("HOME", fakeUserHome)
 
-	if err := st.Update(func(s *domain.State) error {
-		s.Employees = append(s.Employees, domain.Employee{
-			ID:   "custom-qa",
-			Name: "QA 专员",
-			Role: "QA Engineer",
-		})
-		return nil
-	}); err != nil {
-		t.Fatalf("Update failed: %v", err)
-	}
-
-	// Re-open from disk to ensure atomic persistence worked.
-	st2, err := Open(home)
+	got, err := ResolveHome()
 	if err != nil {
-		t.Fatalf("re-Open failed: %v", err)
+		t.Fatalf("ResolveHome failed: %v", err)
 	}
-	if got := len(st2.Snapshot().Employees); got != 4 {
-		t.Fatalf("expected 4 employees after reload, got %d", got)
+	want := filepath.Join(fakeUserHome, ".solir")
+	if got != want {
+		t.Fatalf("ResolveHome = %q, want %q", got, want)
+	}
+}
+
+func TestResolveHomeUsesLegacyDotSkybotWhenPresent(t *testing.T) {
+	fakeUserHome := t.TempDir()
+	legacy := filepath.Join(fakeUserHome, ".skybot")
+	if err := os.MkdirAll(legacy, 0o700); err != nil {
+		t.Fatalf("mkdir legacy: %v", err)
+	}
+	t.Setenv("SOLIR_HOME", "")
+	t.Setenv("SKYBOT_HOME", "")
+	t.Setenv("HOME", fakeUserHome)
+
+	got, err := ResolveHome()
+	if err != nil {
+		t.Fatalf("ResolveHome failed: %v", err)
+	}
+	if got != legacy {
+		t.Fatalf("ResolveHome = %q, want %q", got, legacy)
 	}
 }

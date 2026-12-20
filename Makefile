@@ -1,7 +1,5 @@
-BINARY := bin/skybot
 SOLIRD_BINARY := bin/solird
 SLR_BINARY := bin/slr
-ADDR ?= 127.0.0.1:18790
 FUZZ_TIME ?= 30s
 TLA2TOOLS_JAR ?= $(firstword $(wildcard $(HOME)/.local/share/mise/installs/http-tla2tools/*/tla2tools.jar $(HOME)/.local/share/tla/tla2tools.jar /opt/homebrew/share/tla2tools/tla2tools.jar /usr/local/share/tla2tools/tla2tools.jar))
 LEAN_BIN ?= $(firstword $(wildcard $(shell command -v lean 2>/dev/null) $(HOME)/.elan/bin/lean $(HOME)/.local/share/mise/shims/lean /opt/homebrew/bin/lean /usr/local/bin/lean))
@@ -10,7 +8,6 @@ LEAN_BIN ?= $(firstword $(wildcard $(shell command -v lean 2>/dev/null) $(HOME)/
 
 build:
 	@mkdir -p bin
-	go build -o $(BINARY) ./cmd/skybot
 	go build -o $(SOLIRD_BINARY) ./cmd/solird
 	go build -o $(SLR_BINARY) ./cmd/slr
 
@@ -32,7 +29,8 @@ vet:
 	go vet ./...
 
 test-swift:
-	cd apps/macos && swift build
+	./scripts/build-solir-speech.sh
+	pnpm check:swift
 
 test-rust:
 	cargo clippy --workspace --all-targets -- -D warnings
@@ -121,8 +119,8 @@ check-deep: check-gate check-formal check-fuzz
 
 test-all: check-gate
 
-run-tui: build
-	./$(BINARY) tui
+run-cli: build
+	./$(SLR_BINARY) status
 
 run-solird: build
 	./$(SOLIRD_BINARY)
@@ -137,11 +135,11 @@ run-macos: build-macos
 run-macos-native: run-macos
 
 package-dmg:
-	@chmod +x scripts/build-solir-electron-app.sh scripts/package-solir-dmg.sh
+	@chmod +x scripts/build-solir-macos-app.sh scripts/package-solir-dmg.sh
 	./scripts/package-solir-dmg.sh
 
 run-tauri: build
 	SOLIRD_BIN=$(CURDIR)/bin/solird cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 clean:
-	rm -rf bin dist coverage.out apps/macos/.build apps/ios/.build target
+	rm -rf bin dist coverage.out apps/ios/.build target

@@ -85,6 +85,13 @@ func (g *Gateway) opGitStatus(ctx context.Context, _ *peerConn, req *clefpb.RpcR
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
+		var resp clefpb.GitStatusResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_GIT_STATUS, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
+	}
 	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
 		return nil, err
@@ -148,6 +155,13 @@ func (g *Gateway) opGitCommit(ctx context.Context, conn *peerConn, req *clefpb.R
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
+		var resp clefpb.GitCommitResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_GIT_COMMIT, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
+	}
 	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
 		return nil, err
@@ -169,6 +183,13 @@ func (g *Gateway) opGitBranches(ctx context.Context, conn *peerConn, req *clefpb
 	var in clefpb.GitBranchesRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
+		var resp clefpb.GitBranchesResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_GIT_BRANCHES, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
 	}
 	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
@@ -234,6 +255,13 @@ func (g *Gateway) opGitLogAndSync(ctx context.Context, conn *peerConn, req *clef
 	var in clefpb.GitLogAndSyncRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
+		var resp clefpb.GitLogAndSyncResponse
+		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_GIT_LOG_AND_SYNC, &in, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
 	}
 	_, dir, err := g.resolveWorkspaceActionDir(in.GetProjectId(), in.GetSessionId())
 	if err != nil {

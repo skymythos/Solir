@@ -1,6 +1,9 @@
 pub mod bridge;
+pub mod browser;
+pub mod delight;
 pub mod i18n_gen;
 pub mod i18n_store;
+pub mod macos_glass;
 pub mod sidecar;
 
 use std::collections::HashMap;
@@ -804,6 +807,96 @@ fn current_target_os() -> DesktopTargetOS {
     }
 }
 
+fn build_desktop_bridge_init_script(platform_name: &str) -> String {
+    let has_glass = if cfg!(target_os = "macos") { "true" } else { "false" };
+    format!(
+        r#"(function(){{
+  var invoke = function(cmd, args) {{
+    var internals = window.__TAURI_INTERNALS__;
+    if (internals && typeof internals.invoke === 'function') {{
+      return internals.invoke(cmd, args);
+    }}
+    return Promise.reject(new Error('tauri ipc unavailable'));
+  }};
+  var browserCmds = {{
+    open: 'browser_open_or_navigate',
+    navigate: 'browser_open_or_navigate',
+    setBounds: 'browser_set_bounds',
+    setVisible: 'browser_set_visible',
+    reload: 'browser_reload',
+    goBack: 'browser_go_back',
+    goForward: 'browser_go_forward',
+    close: 'browser_close_tab',
+    startAnnotationPicker: 'browser_start_annotation_picker',
+    captureSnapshot: 'browser_capture_snapshot'
+  }};
+  var subscribeCustomEvent = function(eventName, cb) {{
+    var handler = function(ev) {{ if (ev && ev.detail) {{ cb(ev.detail); }} }};
+    window.addEventListener(eventName, handler);
+    return function() {{ window.removeEventListener(eventName, handler); }};
+  }};
+  window.solirHost = 'tauri-2';
+  window.solirPlatform = '{p}';
+  window.solirRawBinaryIpc = true;
+  window.solirDesktopBridge = {{
+    host: 'tauri-2',
+    platform: '{p}',
+    hasNativeGlass: {g},
+    invoke: invoke,
+    glass: {{
+      setRegions: function(regions) {{ return invoke('glass_set_regions', {{ regions: regions }}); }},
+      setAppearance: function(mode) {{ return invoke('glass_set_appearance', {{ mode: mode }}); }}
+    }},
+    browser: {{
+      invoke: function(req) {{
+        var op = req && (req.op || req.action);
+        var cmd = browserCmds[op];
+        if (!cmd) {{ return Promise.resolve({{ ok: false, error: 'unsupported browser op' }}); }}
+        return invoke(cmd, req);
+      }},
+      onEvent: function(cb) {{ return subscribeCustomEvent('solir:browser-event', cb); }},
+      toggleDevTools: function(tabId) {{ return invoke('browser_open_devtools', {{ tabId: tabId }}); }}
+    }},
+    desktopDelight: {{
+      detachTab: function(tabId, _kind, title) {{ return invoke('detach_tab', {{ tabId: tabId, title: title }}); }},
+      restoreTab: function(tabId) {{ return invoke('restore_tab', {{ tabId: tabId }}); }},
+      toggleMiniOverlay: function() {{ return invoke('toggle_mini_overlay', {{}}); }},
+      submitOverlayPrompt: function(prompt) {{ return invoke('submit_overlay_prompt', {{ prompt: prompt }}); }},
+      captureAppshot: function(mode) {{ return invoke('capture_appshot', {{ mode: mode }}); }}
+    }},
+    hostEvents: {{
+      onEvent: function(cb) {{ return subscribeCustomEvent('solir:host-event', cb); }},
+      showContextMenu: function() {{ return Promise.resolve(null); }}
+    }}
+  }};
+  var apply = function() {{
+    if (document.documentElement) {{
+      document.documentElement.dataset.solirImmersive = '{p}';
+      document.documentElement.dataset.solirHost = 'tauri-2';
+      document.documentElement.dataset.solirPlatform = '{p}';
+    }}
+  }};
+  apply();
+  document.addEventListener('DOMContentLoaded', apply);
+}})();"#,
+        p = platform_name,
+        g = has_glass
+    )
+}
+
+fn mount_main_window_glass(app: &tauri::App, main_win: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(ns_view_ptr) = main_win.ns_view() {
+            let _ = unsafe { app.state::<macos_glass::MacGlassState>().ensure_mounted(ns_view_ptr) };
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, main_win);
+    }
+}
+
 fn focus_or_toggle_main_window(app: &AppHandle, toggle_if_focused: bool) {
     if let Some(window) = app.get_webview_window("main") {
         if toggle_if_focused && window.is_focused().unwrap_or(false) {
@@ -840,15 +933,52 @@ fn trust_public_key(state: tauri::State<'_, AppDesktopState>) -> String {
     state.sidecar.device_public_key_hex.clone()
 }
 
+fn confirm_trust_approval(prompt: &TrustAuthorizePrompt) -> Result<String, String> {
+    if let Ok(auto) = std::env::var("SOLIR_TRUST_AUTO_DECISION") {
+        let normalized = auto.trim().to_ascii_lowercase();
+        if normalized == "once" || normalized == "project" || normalized == "deny" {
+            return Ok(normalized);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            "display dialog \"Authorize Solir action?\\nChallenge: {}\" buttons {{\"Deny\", \"Allow Once\"}} default button \"Deny\" with title \"Solir Security Approval\"",
+            prompt.challenge_hash.chars().take(16).collect::<String>()
+        );
+        let out = Command::new("osascript").args(["-e", &script]).output();
+        if let Ok(res) = out {
+            let stdout = String::from_utf8_lossy(&res.stdout);
+            if res.status.success() && stdout.contains("Allow Once") {
+                return Ok("once".to_string());
+            }
+        }
+        Ok("deny".to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = prompt;
+        Ok("deny".to_string())
+    }
+}
+
 #[tauri::command]
 fn trust_authorize(
     state: tauri::State<'_, AppDesktopState>,
     prompt: TrustAuthorizePrompt,
 ) -> Result<serde_json::Value, String> {
-    let scope = "once";
+    let scope = confirm_trust_approval(&prompt)?;
+    if scope == "deny" {
+        return Ok(serde_json::json!({
+            "grantScope": "deny",
+            "publicKeyHex": state.sidecar.device_public_key_hex,
+            "signatureHex": "",
+            "actor": "Tauri Host",
+        }));
+    }
     let sig = state
         .sidecar
-        .sign_approval(&prompt.challenge_hash, &prompt.nonce, scope);
+        .sign_approval(&prompt.challenge_hash, &prompt.nonce, &scope);
     Ok(serde_json::json!({
         "grantScope": scope,
         "publicKeyHex": state.sidecar.device_public_key_hex,
@@ -939,6 +1069,9 @@ pub fn run_tauri_app() {
             sidecar,
             computer_use,
         })
+        .manage(macos_glass::MacGlassState::default())
+        .manage(browser::BrowserSlotState::default())
+        .manage(delight::DelightState::default())
         .register_uri_scheme_protocol("solir", |ctx, req| {
             let uri = req.uri().to_string();
             match SolirSchemeUri::parse(&uri) {
@@ -1009,7 +1142,28 @@ pub fn run_tauri_app() {
             sync_native_i18n,
             link_send_raw,
             trust_public_key,
-            trust_authorize
+            trust_authorize,
+            macos_glass::glass_set_regions,
+            macos_glass::glass_set_appearance,
+            macos_glass::glass_inspect_layout,
+            browser::browser_open_or_navigate,
+            browser::browser_set_bounds,
+            browser::browser_set_visible,
+            browser::browser_reload,
+            browser::browser_go_back,
+            browser::browser_go_forward,
+            browser::browser_close_tab,
+            browser::browser_start_annotation_picker,
+            browser::browser_capture_snapshot,
+            browser::browser_open_devtools,
+            delight::detach_tab,
+            delight::restore_tab,
+            delight::toggle_mini_overlay,
+            delight::submit_overlay_prompt,
+            delight::set_active_work_count,
+            delight::capture_appshot,
+            delight::dictation_status,
+            delight::dictation_transcribe
         ])
         .setup(move |app| {
             let _ = setup_native_tray(app);
@@ -1023,10 +1177,7 @@ pub fn run_tauri_app() {
             } else {
                 "linux"
             };
-            let init_script = format!(
-                "window.solirHost = 'tauri-2'; window.solirPlatform = '{p}'; window.solirRawBinaryIpc = true; (function(){{ var apply=function(){{ if(document.documentElement){{ document.documentElement.dataset.solirImmersive='{p}'; }} }}; apply(); document.addEventListener('DOMContentLoaded', apply); }})();",
-                p = platform_name
-            );
+            let init_script = build_desktop_bridge_init_script(platform_name);
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Solir")
                 .inner_size(1380.0, 880.0)
@@ -1056,6 +1207,7 @@ pub fn run_tauri_app() {
             }
 
             let main_win = builder.build()?;
+            mount_main_window_glass(app, &main_win);
             #[cfg(unix)]
             {
                 let win_for_frames = main_win.clone();

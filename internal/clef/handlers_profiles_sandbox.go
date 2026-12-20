@@ -288,13 +288,11 @@ func (g *Gateway) submitProfileResumeTurn(ctx context.Context, conn *peerConn, s
 	if parentCtx == nil {
 		parentCtx = context.WithoutCancel(ctx)
 	}
-	g.asyncWG.Add(1)
-	go func() {
-		defer g.asyncWG.Done()
+	g.asyncWG.Go(func() {
 		if err := g.cfg.Loop.Submit(parentCtx, sid, func(runCtx context.Context) error {
 			return g.executeAgentTurn(runCtx, conn, sid, runID, toolID, prompt, resumeReq)
 		}); err != nil {
 			slog.Debug("profile resume turn ended", "sessionId", sid, "runId", runID, "err", err)
 		}
-	}()
+	})
 }

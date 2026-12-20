@@ -27,6 +27,7 @@ const (
 	ExecutionEnvironment_EXECUTION_ENVIRONMENT_UNSPECIFIED ExecutionEnvironment = 0
 	ExecutionEnvironment_EXECUTION_ENVIRONMENT_LOCAL       ExecutionEnvironment = 1
 	ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE      ExecutionEnvironment = 2
+	ExecutionEnvironment_EXECUTION_ENVIRONMENT_SSH         ExecutionEnvironment = 3
 )
 
 // Enum value maps for ExecutionEnvironment.
@@ -35,11 +36,13 @@ var (
 		0: "EXECUTION_ENVIRONMENT_UNSPECIFIED",
 		1: "EXECUTION_ENVIRONMENT_LOCAL",
 		2: "EXECUTION_ENVIRONMENT_REMOTE",
+		3: "EXECUTION_ENVIRONMENT_SSH",
 	}
 	ExecutionEnvironment_value = map[string]int32{
 		"EXECUTION_ENVIRONMENT_UNSPECIFIED": 0,
 		"EXECUTION_ENVIRONMENT_LOCAL":       1,
 		"EXECUTION_ENVIRONMENT_REMOTE":      2,
+		"EXECUTION_ENVIRONMENT_SSH":         3,
 	}
 )
 
@@ -1721,11 +1724,12 @@ const file_solir_clef_v1_connector_proto_rawDesc = "" +
 	"\x1eConnectorSetBrowserModeRequest\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12\x12\n" +
-	"\x04mode\x18\x02 \x01(\tR\x04mode*\x80\x01\n" +
+	"\x04mode\x18\x02 \x01(\tR\x04mode*\x9f\x01\n" +
 	"\x14ExecutionEnvironment\x12%\n" +
 	"!EXECUTION_ENVIRONMENT_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bEXECUTION_ENVIRONMENT_LOCAL\x10\x01\x12 \n" +
-	"\x1cEXECUTION_ENVIRONMENT_REMOTE\x10\x02*\xc9\x02\n" +
+	"\x1cEXECUTION_ENVIRONMENT_REMOTE\x10\x02\x12\x1d\n" +
+	"\x19EXECUTION_ENVIRONMENT_SSH\x10\x03*\xc9\x02\n" +
 	"\x18ConnectorConnectionState\x12*\n" +
 	"&CONNECTOR_CONNECTION_STATE_UNSPECIFIED\x10\x00\x12'\n" +
 	"#CONNECTOR_CONNECTION_STATE_UNPAIRED\x10\x01\x12)\n" +
