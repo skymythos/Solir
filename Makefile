@@ -30,7 +30,7 @@ test-swift:
 	bash scripts/build-solir-speech.sh
 	@result="$$(bin/solir-speech transcribe --locale en-US)"; test "$$?" -eq 2 && printf '%s' "$$result" | grep -q '"error":"missing_wav_path"'
 
-test-rust: $(if $(filter check-gate check-deep check-isolated,$(MAKECMDGOALS)),check-stave)
+test-rust: $(if $(filter check-gate check-deep check-nightly check-isolated,$(MAKECMDGOALS)),check-stave)
 	@test -f apps/canvas/dist/index.html || pnpm --filter @solir/canvas build:embed
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 	@home="$$(mktemp -d "$${TMPDIR:-/tmp}/solir-rust.XXXXXXXX")" || exit 1; trap 'rm -rf -- "$$home"' EXIT; SOLIR_HOME="$$home" cargo test --locked --workspace
@@ -39,10 +39,15 @@ check-go-guard:
 	go run scripts/solir-go-guard.go --self-test
 	go run scripts/solir-go-guard.go
 
-check-go: check-go-static race
+test-go:
+	go test -count=1 ./...
+
+check-go: check-go-static test-go
 
 .PHONY: check-go-static check-isolated
-check-isolated: check-go-static check-stave test-rust check-formal
+SOLIR_MODELS := model-clef model-coordination model-i18n
+check-isolated: check-go-static check-stave test-rust
+	@for target in $(SOLIR_MODELS); do $(MAKE) -f "$(firstword $(MAKEFILE_LIST))" "$$target" || exit 1; done
 
 check-go-static: check-runner
 	@echo "==> [Go] gofmt + go.mod drift"
@@ -72,38 +77,42 @@ fix:
 	pnpm codegen:i18n
 	@echo "FIX OK: Mechanical formatting, go.mod, depaware, Protobuf, and i18n synced."
 
-# Tier 1: Fast inner-loop (<10s target) — run after every edit
-.PHONY: check-runner
+.PHONY: check-runner check-workflow check-nightly test-go model-clef model-coordination model-i18n check-tlc check-lean
 check-runner:
 	python3 -B scripts/test-solir-quality.py
 
-check-fast: check-runner
-	@echo "==> [Fast] Starting inner-loop checks (<10s target)"
-	@unfmt="$$(gofmt -l cmd internal packages)"; if [ -n "$$unfmt" ]; then echo "UNFORMATTED GO FILES:"; echo "$$unfmt"; exit 1; fi
-	go vet ./...
-	go run scripts/solir-go-guard.go
-	node scripts/check-i18n.mjs --self-test
-	pnpm fmt:check
-	pnpm lint:stave
-	pnpm typecheck
-	go test ./internal/supervisor ./internal/auth ./internal/bus
-	@echo "CHECK-FAST OK: Go vet/AST + TS fmt/lint/tsc + fast synctest/alloc tests passed."
+check-workflow: check-runner
+	node --test scripts/workflow.test.mjs
 
-# Tier 2: Full PR / Commit Gate (<45s target) — zero warnings, zero escapes
+check-fast:
+	node scripts/workflow.mjs changed
+
 check-gate: check-go check-stave test-rust test-swift
 	@echo "CHECK-GATE OK: Go, TS/Stave, Tauri/Rust and Swift checks passed."
 
-# Tier 3: Deep Audit (Nightly / Pre-Release) — NilAway, TLA+, Lean 4, Fuzzing, Deadcode, E2E
-check-formal:
-	@echo "==> [Formal] TLA+ (ClefSync, CoordinationWave & SolirI18nOta) + Lean 4 (SolirI18nProofs & ClefInvariants)"
-	@if [ -z "$(TLA2TOOLS_JAR)" ] || [ ! -f "$(TLA2TOOLS_JAR)" ]; then echo "ERROR: TLA2TOOLS_JAR not found (checked mise, ~/.local/share/tla, homebrew)"; exit 1; fi
-	@if [ -z "$(LEAN_BIN)" ] || [ ! -x "$(LEAN_BIN)" ]; then echo "ERROR: LEAN_BIN not found (checked PATH, ~/.elan/bin/lean, mise, homebrew)"; exit 1; fi
+check-tlc:
+	@test -f "$(TLA2TOOLS_JAR)" || { echo "Missing TLA2TOOLS_JAR"; exit 1; }
+
+check-lean:
+	@test -x "$(LEAN_BIN)" || { echo "Missing LEAN_BIN"; exit 1; }
+
+model-clef: check-tlc check-lean
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/clef/ClefSync.cfg formal/clef/ClefSync.tla
+	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/RunLifecycle.cfg formal/clef/RunLifecycle.tla
+	"$(LEAN_BIN)" formal/clef/ClefInvariants.lean
+
+model-coordination: check-tlc
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/clef/CoordinationWave.cfg formal/clef/CoordinationWave.tla
+
+model-i18n: check-tlc check-lean
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/i18n/SolirI18nOta.cfg formal/i18n/SolirI18nOta.tla
 	"$(LEAN_BIN)" formal/i18n/SolirI18nProofs.lean
-	"$(LEAN_BIN)" formal/clef/ClefInvariants.lean
-	@echo "CHECK-FORMAL OK: TLC (ClefSync, CoordinationWave, SolirI18nOta) + Lean 4 (SolirI18nProofs, ClefInvariants) passed."
+
+check-formal:
+	$(MAKE) model-clef
+	$(MAKE) model-coordination
+	$(MAKE) model-i18n
+	@echo "CHECK-FORMAL OK: TLC and Lean passed."
 
 check-fuzz:
 	@echo "==> [Fuzz] Running time-boxed Go fuzzers ($(FUZZ_TIME) each)"
@@ -114,7 +123,10 @@ check-fuzz:
 	go test -run=^$$ -fuzz=^FuzzValidateGrantPath$$ -fuzztime=$(FUZZ_TIME) ./internal/sandbox
 	@if [ "$$(uname -s)" = "Darwin" ]; then go test -run=^$$ -fuzz=^FuzzRenderSeatbeltProfile$$ -fuzztime=$(FUZZ_TIME) ./internal/sandbox; fi
 
-check-deep: check-gate check-formal check-fuzz
+check-nightly: check-deep race check-fuzz
+	@echo "CHECK-NIGHTLY OK: Deep audit, Race and Fuzz passed."
+
+check-deep: check-gate check-formal
 	@echo "==> [Deep] Uber NilAway cross-package nilness solver"
 	@if command -v nilaway >/dev/null 2>&1; then nilaway ./...; else go run go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261216182551-63d69da2df3d ./...; fi
 	@echo "==> [Deep] Hygiene audits (deadcode & go fix -diff)"
@@ -123,7 +135,7 @@ check-deep: check-gate check-formal check-fuzz
 	@echo "==> [Deep] End-to-end & macOS Solir.app packaging"
 	./scripts/build-solir-macos-app.sh
 	bash scripts/run-e2e.sh
-	@echo "CHECK-DEEP OK: Gate + Formal + Fuzz + NilAway + Hygiene + Solir.app + CLI passed."
+	@echo "CHECK-DEEP OK: Gate + Formal + NilAway + Hygiene + Solir.app + CLI passed."
 
 test-e2e: build
 	bash scripts/run-e2e.sh

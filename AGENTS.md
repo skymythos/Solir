@@ -1,13 +1,24 @@
-# Solir Agent Engineering & Verification Contract
+# Solir product and engineering contract
 
-This repository enforces deterministic quality via the **Poteto Pyramid** (`Codebase -> Static Analysis -> Verification -> Prose -> Human Review`) and Google Tricorder's low-false-positive discipline.
+All agents, runtimes and delegates follow [one workflow](docs/workflow.md). Read it before planning. A narrower user request limits the stage. The lead owns design quality, evidence and integration. Delegation never expands scope or authority.
 
-## Mandatory Inner Loop ("Prove It Works")
+## Before planning tasks
 
-1. **Auto-fix mechanical drift**: run `make fix` after formatting, Protobuf/i18n schema edits, or Go dependency changes.
-2. **After every edit**: run `make check-fast` (target `<10s`) to catch formatting, `go vet`, AST invariants, TS lint/types, and `testing/synctest` concurrency regressions immediately.
-3. **Before finishing any task, stage, or PR**: run `make check-gate` (target `<45s`) and `make check-formal` (fail-closed TLC + Lean 4 whenever control plane, trust, sandbox, PTY, or i18n changes) and verify 0 warnings / 0 errors across Go, TypeScript/Stave, Rust, and Swift.
-4. **Before releases or deep protocol/sandbox refactors**: run `make check-deep` (`NilAway`, TLA+, Lean 4, time-boxed `go test -fuzz`, `deadcode`, `go fix -diff`).
+For every code change apply [technical design](docs/workflow.md#technical-design-before-task-breakdown) and [architecture taste](.agents/skills/solir-architecture-taste/SKILL.md) in the first proposal, before a roadmap, decomposition, delegation or edits. Start with a real operation, its model, owner, blast radius and proof. For shared or risky work show current and proposed traces, module contracts and lifetimes, failure containment, cost, rollback and an unaffected control. Assess the entire change before splitting it. A settled outcome skips repeat approval only. Local repairs can fit in one sentence.
+
+## Before implementation
+
+1. Say which user moment, choice and payoff will change. Classify as analysis, exact, fix, prototype, style, design or architecture. Analysis stays read-only. Carry out precise, settled requests and reproducible fixes without asking again. Keep prototypes isolated.
+2. For a new product decision, follow [product design](.agents/skills/solir-product-design/SKILL.md). Inspect the current path, compare two relevant experiences, present the entire journey inline and recommend one direction. Include cancellation, re-entry, failure and the user's visible proof of success. Own the critique. Only the user can decide a genuinely unresolved tradeoff. Bind that decision to the reviewed version before dispatch or implementation.
+3. For interrupted or competing actions use [interaction state](.agents/skills/solir-interaction-state/SKILL.md). Specify the sole writer, commit point, stale replies and recovery before implementing. Try removing the proposed abstraction. Reuse the current owner when possible.
+4. For product work use the same local product record for review, dispatch, implementation and delivery. Give every worker its version, owned paths, exclusions, authorization and remaining checks. Before delegation run `pnpm product:check dispatch <task> -- <paths>`. Every implementer runs `pnpm product:check implement <task> -- <paths>` and checks the version against the brief. Follow [swarm](.agents/skills/solir-swarm-stage/SKILL.md) only for delegated work. Workers run scoped quick checks only.
+
+## Verification budget
+
+- Use `node scripts/workflow.mjs plan -- <paths>` for a read-only plan. Before parallel or dirty-tree edits use `start <task> -- <paths>`. After editing run `changed --since <task> -- <paths>`. In a clean single-task checkout `make check-fast` checks the changed paths. Regenerate with `make fix` for schema, generated data or Go dependency changes in scope.
+- The lead runs the smallest relevant `feature` checks and [experience verification](.agents/skills/verify-solir/SKILL.md). Use the [formal map](.agents/skills/verify-solir-formal/SKILL.md) and run affected models for changed transitions, control, protocol, trust, sandbox, PTY and localization. No unrelated models for cosmetic changes.
+- Integration uses `make check-gate` once on the combined candidate. Release uses `make check-deep`. Full Race and timed Fuzz run in `make check-nightly`. A routine edit, sync, commit or worker task never triggers those audits. Target concurrency diagnostics only for a relevant risk.
+- Report scope, observations, commands, elapsed time, failures and remaining gaps. A timeout or missing tool is incomplete. Product approval, local command consent, trust grants, merge and publication are distinct. Preserve fail-closed checks and never silently expand permissions.
 
 ## Non-Negotiable Rules ("Fix Root Causes")
 

@@ -50,6 +50,16 @@ class QualitySnapshotTest(unittest.TestCase):
         self.git("-c", "user.name=Solir", "-c", "user.email=ci@local", "-c",
                  "commit.gpgsign=false", "commit", "-qm", "test: assemble candidate")
 
+    def test_models_use_candidate_and_local_overlay(self):
+        self.write("local.txt", "dirty")
+        self.write("internal/sandbox/new.go", "changed")
+        self.write(".env.local", "secret")
+        files = self.module.model_inputs(["formal/clef/CoordinationWave.tla"])
+        self.assertEqual(files, ["formal/clef/CoordinationWave.tla", "internal/sandbox/new.go", "local.txt"])
+        self.assertEqual(self.module.model_targets(files), ["model-clef", "model-coordination"])
+        self.assertEqual(self.module.model_targets(["packages/i18n/locales/en-US/web.json"]), ["model-i18n"])
+        self.assertEqual(self.module.model_targets(["docs/workflow.md"]), [])
+
     def test_only_runner_writes_the_host_log(self):
         client, server = socket.socketpair()
         command = [sys.executable, "-c", "import os,stat; print(stat.S_ISFIFO(os.fstat(1).st_mode))"]

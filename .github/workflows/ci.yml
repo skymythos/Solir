@@ -12,12 +12,14 @@ concurrency:
 
 jobs:
   gate:
-    name: Full-Stack Gate (<45s target)
+    name: Integration gate
     runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Select Xcode with macOS 26+ SDK
         run: bash scripts/select-xcode.sh
@@ -58,3 +60,44 @@ jobs:
 
       - name: Run Solir Gate (make check-gate)
         run: make check-gate
+
+      - name: Select models for the integration diff
+        id: models
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            node scripts/workflow.mjs model-plan --base "$BASE" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Lean 4
+        if: steps.models.outputs.required == 'true'
+        run: |
+          brew install elan-init
+          elan toolchain install leanprover/lean4:v4.37.1
+          lean_bin="$(ELAN_TOOLCHAIN=leanprover/lean4:v4.37.1 elan which lean)"
+          "$lean_bin" --version
+          echo "LEAN_BIN=$lean_bin" >> "$GITHUB_ENV"
+
+      - name: Install TLA+ tools
+        if: steps.models.outputs.required == 'true'
+        run: |
+          mkdir -p "$HOME/.local/share/tla"
+          curl -fsSL -o "$HOME/.local/share/tla/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+          echo "TLA2TOOLS_JAR=$HOME/.local/share/tla/tla2tools.jar" >> "$GITHUB_ENV"
+
+      - name: Check affected state models
+        if: steps.models.outputs.required == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL: ${{ steps.models.outputs.full }}
+        run: |
+          if [[ "$FULL" == true ]]; then
+            make check-formal
+          else
+            node scripts/workflow.mjs models --base "$BASE"
+          fi

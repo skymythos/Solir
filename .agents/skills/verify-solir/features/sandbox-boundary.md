@@ -8,6 +8,6 @@
 
 ## How to Drive & Prove
 ```bash
-go test -race -v ./internal/sandbox ./internal/tools
+go test -v ./internal/sandbox ./internal/tools
 ```
 Check evidence in `.solir-verify-evidence/<run-id>/trust-and-sandbox.log` for real `sandbox-exec` Seatbelt `EPERM` pass lines and symlink-escape rejection.

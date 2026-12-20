@@ -1,0 +1,24 @@
+{
+  "model-clef": [
+    "^formal/clef/(?!CoordinationWave)",
+    "^internal/(clef|clefclient|auth|bus|sandbox|supervisor|isolation|pty|projects|hooks|tools|runtime|plugins|daemon|connector|ws|sessionlog|remote|mcp|localenv)/",
+    "^proto/",
+    "^packages/(protocol|native-spec)/",
+    "^packages/stave/src/(clef/|state/(causalEnvelope|store)|.*(sync|approval|sendReview|chatController|pty|browser|sandbox|secrets|remoteSsh))",
+    "^apps/(desktop/(src-tauri/src|native)|canvas/src/bootstrap)/"
+  ],
+  "model-coordination": [
+    "^formal/clef/CoordinationWave",
+    "^internal/clef/(coordina|verif|quality_gate|handlers_orchestration|orchestration)",
+    "^proto/.*(orchestration|sessions)",
+    "^packages/stave/src/.*(coordina|orchestration)"
+  ],
+  "model-i18n": [
+    "^formal/i18n/",
+    "^packages/i18n/",
+    "^scripts/generate-i18n",
+    "^(proto|apps)/.*i18n",
+    "^apps/canvas/src/bootstrap/nativeComponentBridge",
+    "^packages/stave/src/controllers/uiController"
+  ]
+}

@@ -13,4 +13,4 @@ A card can resolve a decision gate or a permitted lower-risk approval. High and 
 1. Implement the provider under `internal/plugins`. Parse configuration and translate provider messages into the shared inbound events and card actions.
 2. Reuse the connection lifecycle, cancellation, public-address checks and bounded transports. Keep authorization checks at the bridge boundary.
 3. Use the shared IM localization catalog. Test reconnects, duplicate and malformed events, secret handling, local takeover and rejection of sensitive approvals.
-4. Run `go test -race ./internal/plugins/... ./internal/ws ./internal/clef` followed by the [repository checks](../CONTRIBUTING.md).
+4. Run `go test ./internal/plugins/... ./internal/ws ./internal/clef` followed by the [repository checks](../CONTRIBUTING.md).

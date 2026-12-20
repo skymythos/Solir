@@ -42,7 +42,7 @@ Use `pnpm dev` to work on the local UI. `pnpm build` also produces a standalone 
 
 ## Verify changes
 
-See [Contributing](CONTRIBUTING.md) for the checks and [AGENTS.md](AGENTS.md) for repository rules.
+See the [product workflow](docs/workflow.md), [contributor checks](CONTRIBUTING.md) and [repository rules](AGENTS.md).
 
 ## License
 

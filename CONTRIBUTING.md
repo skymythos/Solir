@@ -10,18 +10,22 @@ Start with the [build instructions](README.md), [architecture](docs/architecture
 - Change host contracts in `packages/native-spec` and implement capabilities in the host that provides them. Use the [native component guide](docs/native-components.md) to check the boundary.
 - Add translated strings to the [shared catalogs](docs/i18n-architecture.md). Keep source, tests, documentation and commit messages in English.
 
-## Prove the change
+## Choose the smallest evidence
 
-Reproduce the behavior in a focused test. Use channel synchronization or `testing/synctest` for concurrent Go tests.
+Follow [the product and verification workflow](docs/workflow.md) before implementation. Reproduce a regression in the owning layer. Use channel synchronization or `testing/synctest` for concurrent Go tests.
 
 | Command | When to run it |
 | --- | --- |
-| `make fix` | After formatting, schema or dependency changes |
-| `make check-fast` | After each edit |
-| `make check-gate` | Before finishing, including Go race tests, Stave, Tauri, Rust and Swift |
-| `make check-formal` | Before finishing control plane, trust, sandbox, PTY, protocol or localization work |
-| `make check-deep` | For releases and deep protocol or sandbox changes. Includes the gate, formal checks, fuzzing, NilAway, reachability, Go modernization checks and macOS packaging |
-| `make test-e2e` | Exercise a real daemon in a temporary home, including its private socket, host handshake and shutdown |
+| `node scripts/workflow.mjs plan -- <paths>` | Before editing to identify affected checks |
+| `make fix` | When regenerating bindings or dependencies, within the assigned scope |
+| `make check-fast` | Check changed files after an edit |
+| `node scripts/workflow.mjs feature` | Run focused tests before handoff |
+| `node scripts/workflow.mjs models` | Verify affected formal boundaries |
+| `make check-workflow` | Exercise product review, evidence and verification routing |
+| `make check-gate` | Once per integrated candidate for Go, Stave, Tauri, Rust and Swift |
+| `make check-deep` | Release audit with all formal models, NilAway, hygiene and packaging |
+| `make check-nightly` | Scheduled audit including full Race and Fuzz |
+| `make test-e2e` | Exercise the daemon and host handshake in a temporary home |
 
 The complete gate requires the macOS and Rust toolchains. Formal checks use Java, TLC and Lean 4. Set `TLA2TOOLS_JAR` and `LEAN_BIN` if the tools are outside the locations in the Makefile.
 
@@ -31,7 +35,7 @@ Install the reachability checker with `go install golang.org/x/tools/cmd/deadcod
 
 On macOS, `bash scripts/solir-magpie.sh` starts the Tauri client with a private quality runner for this checkout. It requires Claude Code, Codex, Magpie and an existing Codex login. The launcher imports an access-only copy into a temporary home and removes that home on exit. Keep port 3425 free.
 
-Use this workflow only for trusted development code. Review the proposed command and native execution scope before sending. The read-only verification checkout has no installed packages. Keep `scripts.verify` dependency-free. The required second stage overlays the candidate on non-overlapping local sources and uses the installed dependencies. Go race tests and Swift tests execute with your account permissions in a temporary checkout. Static analysis, client tests, Rust and formal checks run separately under Seatbelt. See `.solir-verify-evidence/quality/<commit>.log` for full output.
+Use this workflow only for trusted development code. Review the proposed command and native execution scope before sending. The read-only verification checkout has no installed packages. Keep `scripts.verify` dependency-free. The required second stage overlays the candidate on non-overlapping local sources and uses the installed dependencies. Go tests and Swift tests execute with your account permissions in a temporary checkout. Static analysis, client tests, Rust and affected formal checks run separately under Seatbelt. See `.solir-verify-evidence/quality/<commit>.log` for full output.
 
 A changed target, changed verification command or changed local source snapshot invalidates confirmation. Use `/verify <branch>` in the Coordinator to run a fresh review and verification.
 

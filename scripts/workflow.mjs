@@ -1,0 +1,171 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  architectureScope,
+  changes,
+  check,
+  evidenceDir,
+  localPath,
+  modelTargets,
+  regularFile,
+  since,
+  snapshot,
+  suggestedSkills,
+  taskId,
+} from "./workflow-scope.mjs";
+
+const start = Date.now();
+function run(tool, args, deadline) {
+  const options = { stdio: "inherit" };
+  if (deadline) {
+    options.timeout = deadline - Date.now();
+    check(options.timeout > 0, "Feature budget exhausted, incomplete");
+    options.killSignal = "SIGKILL";
+  }
+  const result = spawnSync(tool, args, options);
+  if (result.error) throw result.error;
+  check(result.status === 0, tool + " failed or timed out");
+}
+
+function quick(files) {
+  const format = [],
+    go = [],
+    lint = [];
+  for (const path of files) {
+    if (!existsSync(path)) continue;
+    const bytes = regularFile(path);
+    if (bytes.includes(0)) continue;
+    const text = bytes.toString();
+    check(!/^(?:<<<<<<< |>>>>>>> |=======$)/m.test(text), "Merge markers in " + path);
+    if (path.endsWith(".json")) JSON.parse(text);
+    if (path.endsWith(".go")) go.push(path);
+    if (path.endsWith(".mjs")) run(process.execPath, ["--check", path]);
+    if (path.endsWith(".py"))
+      run("python3", [
+        "-B",
+        "-c",
+        "import sys; compile(open(sys.argv[1],'rb').read(),sys.argv[1],'exec')",
+        path,
+      ]);
+    if (path.endsWith(".sh")) run("bash", ["-n", path]);
+    if (
+      /^(packages|apps\/canvas)\/.*\/?src\/.*\.(ts|tsx|css)$/.test(path) &&
+      !path.includes("/generated/")
+    )
+      format.push(path);
+    if (/\.(ts|tsx)$/.test(path) && format.at(-1) === path) lint.push(path);
+  }
+  if (go.length) {
+    const result = spawnSync("gofmt", ["-l", ...go], { encoding: "utf8" });
+    check(result.status === 0 && !result.stdout, result.stderr || result.stdout || "gofmt failed");
+  }
+  if (format.length) run("node_modules/.bin/oxfmt", ["--check", ...format]);
+  if (lint.length)
+    run("node_modules/.bin/oxlint", ["--deny-warnings", "-c", ".oxlintrc.json", ...lint]);
+}
+
+function feature(files) {
+  const deadline = Date.now() + 15000;
+  const go = new Set(),
+    web = [],
+    tests = new Set();
+  let python = false;
+  for (const file of files) {
+    if (/^(internal|packages|cmd)\/.*\.go$/.test(file)) go.add("./" + dirname(file));
+    else if (/^(packages|apps\/canvas)\/.*\.tsx?$/.test(file) && existsSync(file)) web.push(file);
+    else if (/^scripts\/(test-)?solir-quality\.py$/.test(file)) python = true;
+    else if (/^scripts\/.*\.test\.mjs$/.test(file) && existsSync(file)) tests.add(file);
+    else if (
+      /^(scripts\/(workflow|model-scope|product-)|AGENTS\.md|CLAUDE\.md|GEMINI\.md|docs\/workflow|\.agents\/|Makefile|package\.json|\.github\/workflows|solir\.yaml)/.test(
+        file
+      )
+    )
+      tests.add("scripts/workflow.test.mjs");
+    else console.log("No automatic feature test, review scope:", file);
+  }
+  if (tests.size) run(process.execPath, ["--test", ...tests], deadline);
+  if (python) run("python3", ["-B", "scripts/test-solir-quality.py"], deadline);
+  if (go.size) run("go", ["test", ...go], deadline);
+  if (web.length) run("node_modules/.bin/vitest", ["related", "--run", ...web], deadline);
+}
+
+function scope(command, args) {
+  const separator = args.indexOf("--");
+  const roots = [];
+  if (separator >= 0) roots.push(...args.splice(separator).slice(1).map(localPath));
+  if (separator >= 0) check(roots.length, "Specify owned paths after --");
+  if (command === "start") {
+    check(args.length === 1 && roots.length, "start <task> -- <owned paths>");
+    const file = evidenceDir("baselines") + "/" + taskId(args[0]) + ".json";
+    writeFileSync(file, JSON.stringify({ roots, files: snapshot(roots) }), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    console.log("Baseline saved:", file);
+    return [];
+  }
+  if (args.length === 2 && args[0] === "--since") {
+    const file = ".solir-verify-evidence/baselines/" + taskId(args[1]) + ".json";
+    const before = JSON.parse(regularFile(file));
+    if (!roots.length) roots.push(...before.roots.map(localPath));
+    return since(before, roots);
+  }
+  if (args.length === 2 && args[0] === "--base") return changes(roots, args[1]);
+  check(!args.length, "Use --since <task> or --base <commit> before -- <paths>");
+  if (roots.length && (command === "plan" || command === "models")) return roots;
+  return changes(roots);
+}
+
+function showPlanningScope(files) {
+  const { groups, reasons } = architectureScope(files);
+  console.log(
+    "Code planning before decomposition:",
+    [...groups.keys()].join(", ") || "discover owners first"
+  );
+  console.log("State the model, writer, blast radius and proof before editing.");
+  if (reasons.length) console.log("System plan required:", reasons.join(", "));
+  else
+    console.log(
+      "Use product:check init <task> <kind> --system -- <paths> for shared interfaces, concurrency, storage, trust or costs."
+    );
+}
+
+function main([command, ...args]) {
+  check(
+    ["start", "plan", "changed", "feature", "models", "model-plan"].includes(command),
+    "Use start, plan, changed, feature or models"
+  );
+  const files = scope(command, args);
+  if (command === "start") return;
+  if (command === "model-plan")
+    return console.log("required=" + Boolean(modelTargets(files).length));
+  console.log(command, files.length, "path(s)");
+  const models = modelTargets(files);
+  const skills = suggestedSkills(files);
+  if (skills.length) console.log("Relevant skills:", skills.join(", "));
+  if (command === "plan") {
+    console.log(files.join("\n"));
+    if (!files.length || files.some((path) => !path.endsWith(".md"))) showPlanningScope(files);
+    console.log("Suggested only:", ["changed", "feature", ...models].join(", "));
+    if (files.some((p) => /^(apps|packages\/(ui-react|stave|i18n))\//.test(p)))
+      console.log("Review product decisions and real interaction evidence");
+    return;
+  }
+  if (command === "models") {
+    for (const target of models) run("make", [target]);
+    if (!models.length)
+      console.log("No model matched. Check semantic changes against the spec map.");
+    return;
+  }
+  quick(files);
+  if (command === "feature") feature(files);
+}
+
+try {
+  main(process.argv.slice(2));
+  if (process.argv[2] !== "model-plan") console.log("Elapsed", Date.now() - start, "ms");
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}

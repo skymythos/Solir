@@ -1,0 +1,154 @@
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
+
+export function check(ok, reason) {
+  if (!ok) throw new Error(reason);
+}
+
+export function taskId(name) {
+  check(/^[a-zA-Z0-9][\w.-]{0,79}$/.test(name ?? ""), "Invalid task name");
+  return name;
+}
+
+export function localPath(file) {
+  check(typeof file === "string" && !/[\x00-\x1f\\]/.test(file), "Invalid path");
+  check(
+    !file.startsWith("-") &&
+      file
+        .split("/")
+        .every(
+          (p) =>
+            p &&
+            p !== "." &&
+            p !== ".." &&
+            !/^(?:\.git|\.ssh|\.aws|\.env.*|.*\.(?:pem|key|p12))$/i.test(p)
+        ),
+    "Unsafe repository path: " + file
+  );
+  return file;
+}
+
+export function digest(data) {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+export function regularFile(path) {
+  localPath(path);
+  check(
+    realpathSync(path) === resolve(path) && lstatSync(path).isFile(),
+    "Expected regular file: " + path
+  );
+  return readFileSync(path);
+}
+
+export function fingerprint(path) {
+  return digest(regularFile(path));
+}
+
+export function owns(roots, path) {
+  return roots.some((root) => path === root || path.startsWith(root + "/"));
+}
+
+function git(...args) {
+  return execFileSync("git", ["--literal-pathspecs", ...args], {
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  })
+    .split("\0")
+    .filter(Boolean);
+}
+
+export function changes(roots, base = "HEAD") {
+  check(base === "HEAD" || /^[0-9a-f]{40}$/.test(base), "Expected a full base commit");
+  const names = [
+    ...git("diff", "--name-only", "--no-renames", "-z", base, "--", ...roots),
+    ...git("ls-files", "--others", "--exclude-standard", "-z", "--", ...roots),
+  ];
+  return [...new Set(names)].sort().map(localPath);
+}
+
+export function snapshot(roots) {
+  const paths = git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ...roots);
+  return Object.fromEntries(
+    paths
+      .filter((p) => existsSync(p))
+      .map((p) => [p, [lstatSync(p).mode, fingerprint(p)].join(":")])
+  );
+}
+
+export function since(before, roots) {
+  check(
+    roots.every((path) => owns(before.roots, path)),
+    "Outside task ownership"
+  );
+  const now = snapshot(roots);
+  return [...new Set([...Object.keys(before.files), ...Object.keys(now)])]
+    .filter((path) => owns(roots, path) && now[path] !== before.files[path])
+    .sort();
+}
+
+const routes = JSON.parse(readFileSync(new URL("./model-scope.json", import.meta.url)));
+
+export function modelTargets(files) {
+  return Object.entries(routes)
+    .filter(([, patterns]) =>
+      patterns.some((pattern) => {
+        const rule = new RegExp(pattern, "i");
+        return files.some((path) => rule.test(path + "/"));
+      })
+    )
+    .map(([name]) => name);
+}
+
+export function architectureScope(paths) {
+  const groups = new Map();
+  for (const path of paths) {
+    const parts = path.split("/");
+    let area = "root";
+    if (parts.length > 1) area = parts[0];
+    if (/^(apps|packages|crates|cmd|internal)$/.test(area)) area = parts.slice(0, 2).join("/");
+    if (!groups.has(area)) groups.set(area, []);
+    groups.get(area).push(path);
+  }
+  const reasons = [];
+  if (groups.size > 1) reasons.push("multiple code areas");
+  if (paths.some((p) => /^(apps|packages|crates|cmd|internal)$/.test(p)))
+    reasons.push("broad scope");
+  if (modelTargets(paths).length) reasons.push("shared model boundary");
+  return { groups, reasons };
+}
+
+export function suggestedSkills(files) {
+  const skills = new Set();
+  if (modelTargets(files).length) skills.add("verify-solir-formal");
+  for (const path of files) {
+    if (/^(apps|packages\/(ui-react|stave|i18n))\//.test(path)) skills.add("solir-product-design");
+    if (/^(apps|internal|packages|proto)\//.test(path)) {
+      skills.add("verify-solir");
+      skills.add("solir-architecture-taste");
+    }
+    if (
+      /^(apps|packages|internal|proto)\//.test(path) &&
+      /(controller|state\/|sync|orchestration|coordina|verif|approval|thread|session|runtime|motion|scroll|composer)/i.test(
+        path
+      )
+    )
+      skills.add("solir-interaction-state");
+  }
+  return [...skills].sort();
+}
+
+export function evidenceDir(...parts) {
+  let path = ".solir-verify-evidence";
+  for (const part of ["", ...parts]) {
+    if (part) path += "/" + taskId(part);
+    if (!existsSync(path)) mkdirSync(path, { mode: 0o700 });
+    check(
+      lstatSync(path).isDirectory() && realpathSync(path) === resolve(path),
+      "Unsafe evidence directory"
+    );
+  }
+  return path;
+}
