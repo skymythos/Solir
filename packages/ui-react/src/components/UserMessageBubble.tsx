@@ -1,7 +1,7 @@
 import { browserNotes } from "../lib/browserNotes";
 import { MessageActions } from "./MessageActions";
 import type { StreamBlock } from "@solir/protocol";
-import { Image, Paperclip } from "lucide-react";
+import { CornerDownLeft, Image, Paperclip } from "lucide-react";
 import { splitLeadingQuote } from "../lib/quoteFormatting";
 import type { TranslateFn } from "./StreamBlockCards";
 
@@ -45,6 +45,12 @@ export function UserMessageBubble({
   return (
     <div className="group -mb-2 flex flex-col items-end gap-1">
       <div className="max-w-[84%] space-y-2 rounded-[19px] bg-foreground/[0.065] px-4 py-2.5 text-[15px] leading-[1.55] [overflow-wrap:anywhere] text-foreground @min-[620px]:max-w-[74%]">
+        {block.id.startsWith("blk-steer-") && (
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <CornerDownLeft className="size-3" />
+            {t("composer.steered")}
+          </div>
+        )}
         {!notes && attachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {attachments.map((item) => {

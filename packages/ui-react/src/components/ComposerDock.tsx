@@ -6,6 +6,7 @@ import { cn } from "../lib/utils";
 import { Textarea } from "./ui/primitives";
 import { ComposerContextStrip } from "./ComposerContextStrip";
 import { AttachmentPills } from "./ComposerControls";
+import { ComposerQueueTray, useRestoreQueue } from "./ComposerQueueTray";
 import { ComposerToolbar } from "./ComposerDockChrome";
 import { ComposerMentionMenu } from "./ComposerMentionMenu";
 import { VerifiedChangeBar } from "./VerifiedChangeBar";
@@ -22,13 +23,14 @@ export function ComposerDock() {
 function SessionComposer() {
   const { t } = useI18n();
   const c = useComposerController();
+  const restoreQueue = useRestoreQueue();
 
   return (
     <div
       ref={c.connectionRef}
       className="solir-thread-column pointer-events-none relative z-20 shrink-0 pb-1.5"
     >
-      <div className="pointer-events-auto relative w-full">
+      <div ref={restoreQueue} className="pointer-events-auto relative w-full">
         <div className="solir-thin-scroll absolute inset-x-0 bottom-full z-30 max-h-[min(45dvh,320px)] overflow-y-auto overscroll-contain empty:hidden">
           {c.slashQuery !== null && (
             <ComposerSlashMenu
@@ -50,6 +52,7 @@ function SessionComposer() {
           )}
         </div>
         <VerifiedChangeBar />
+        <ComposerQueueTray />
         {c.offline && (
           <p role="alert" className="mb-2 px-3 text-xs text-muted-foreground">
             {t("thread.serviceClosed")}
@@ -67,12 +70,7 @@ function SessionComposer() {
             c.isDragging && "ring-2 ring-primary/45"
           )}
         >
-          {c.isDragging && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[22px] bg-card/85 text-xs font-medium text-primary backdrop-blur-xs">
-              <Upload className="size-4" aria-hidden="true" />
-              <span>{t("composer.dropFilesHint")}</span>
-            </div>
-          )}
+          {c.isDragging && <DropFilesHint />}
           <form
             onSubmit={(e: FormEvent<HTMLFormElement>) => {
               e.preventDefault();
@@ -105,11 +103,25 @@ function SessionComposer() {
               placeholder={t("composer.placeholder")}
               className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
             />
-            <ComposerToolbar canSend={c.canSend} isStreaming={c.isStreaming} />
+            <ComposerToolbar
+              onSteer={() => c.submitPrompt(true)}
+              canSend={c.canSend}
+              isStreaming={c.isStreaming}
+            />
           </form>
         </div>
         <ComposerContextStrip />
       </div>
+    </div>
+  );
+}
+
+function DropFilesHint() {
+  const { t } = useI18n();
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[22px] bg-card/85 text-xs font-medium text-primary backdrop-blur-xs">
+      <Upload className="size-4" aria-hidden="true" />
+      <span>{t("composer.dropFilesHint")}</span>
     </div>
   );
 }
