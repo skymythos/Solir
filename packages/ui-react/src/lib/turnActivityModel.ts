@@ -108,7 +108,7 @@ function shouldUnwrapSingleWorkItem(
   }
   const sole = workBlocks[0];
   if (!sole) return false;
-  if (sole.kind === "diff") return true;
+
   return sole.kind === "tool_call" && !isExplorationBlock(sole);
 }
 

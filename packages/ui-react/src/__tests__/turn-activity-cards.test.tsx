@@ -88,7 +88,7 @@ function createGraphWithBlocks(blocks: readonly StreamBlock[]) {
 }
 
 describe("turnActivityModel 5-role folding and exploration rollup", () => {
-  it("auto-folds thinking, commentary, explorations, and diffs once final_answer arrives", () => {
+  it("auto-folds thinking, commentary, and explorations but keeps diffs visible when final_answer arrives", () => {
     const blocks: StreamBlock[] = [
       makeBlock({
         id: "u1",
@@ -142,9 +142,10 @@ describe("turnActivityModel 5-role folding and exploration rollup", () => {
       false,
       { t1: 8400 }
     );
-    expect(nodes).toHaveLength(3);
+    expect(nodes).toHaveLength(4);
     expect(nodes[0]).toEqual({ kind: "block", blockId: "u1", role: "bubble" });
-    expect(nodes[2]).toEqual({ kind: "block", blockId: "f1", role: "final" });
+    expect(nodes[2]).toEqual({ kind: "block", blockId: "d1", role: "keep" });
+    expect(nodes[3]).toEqual({ kind: "block", blockId: "f1", role: "final" });
 
     const group = nodes[1];
     expect(group?.kind).toBe("activity_group");
