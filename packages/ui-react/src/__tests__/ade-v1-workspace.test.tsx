@@ -810,7 +810,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     fireEvent.keyDown(left, { key: "End" });
     expect(graph.getState().sidebarWidth).toBe(520);
     fireEvent.doubleClick(left);
-    expect(graph.getState().sidebarWidth).toBe(260);
+    expect(graph.getState().sidebarWidth).toBe(240);
     fireEvent.keyDown(right, { key: "ArrowLeft" });
     expect(graph.getState().workbenchWidth).toBe(596);
     const resize = async (viewportClass: "compact" | "wide") => {
@@ -854,10 +854,22 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(view.getByTestId("solir-session-approval-sess-1")).toBeTruthy();
     expect(view.queryByTestId("solir-worktree-chip-proj-core")).toBeNull();
     expect(view.getByTestId("project-new-thread-proj-core")).toBeTruthy();
-    fireEvent.click(view.getByTestId("solir-sidebar-more"));
+    expect(view.getByTestId("solir-dest-employees")).toBeTruthy();
     expect(view.getByTestId("solir-dest-automation")).toBeTruthy();
     expect(view.getByTestId("solir-dest-market")).toBeTruthy();
     expect(view.container.textContent).toContain("Quick brainstorm");
+
+    const tree = view.getByTestId("solir-code-mode-tree");
+    const settings = view.getByTestId("solir-dest-settings");
+    const footer = settings.closest("footer");
+    expect(footer).toBeTruthy();
+    expect(tree.nextElementSibling).toBe(footer);
+    expect(tree.closest("[data-sidebar-root]")?.lastElementChild).toBe(footer);
+    fireEvent.click(settings);
+    await waitFor(() => {
+      expect(graph.getState().activeTab).toBe("settings");
+      expect(settings.getAttribute("aria-current")).toBe("page");
+    });
 
     fireEvent.click(view.getByTestId("solir-dest-automation"));
     await waitFor(() => {

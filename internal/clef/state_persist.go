@@ -175,15 +175,19 @@ func (g *Gateway) applyLoadedGatewayState(st *persistedGatewayState) error {
 }
 
 func (g *Gateway) savePersistedState() {
+	if err := g.writePersistedState(); err != nil {
+		slog.Error("save gateway state failed", "err", err)
+	}
+}
+
+func (g *Gateway) writePersistedState() error {
 	g.persistMu.Lock()
 	defer g.persistMu.Unlock()
 	path := g.stateMetaPath()
 	if path == "" {
-		return
+		return nil
 	}
-	if err := statefile.WriteJSON(path, g.snapshotPersistPayload()); err != nil {
-		slog.Error("save gateway state failed", "err", err)
-	}
+	return statefile.WriteJSON(path, g.snapshotPersistPayload())
 }
 
 func (g *Gateway) snapshotPersistPayload() persistedGatewayState {

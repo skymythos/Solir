@@ -20,7 +20,7 @@ export interface ActivityBlockItem {
 export type ActivityRenderItem = ExplorationRollupItem | ActivityBlockItem;
 
 const EXPLORATION_KINDS = new Set(["read", "list", "search"]);
-const KEEP_KINDS = new Set(["a2ui", "approval", "artifact"]);
+const KEEP_KINDS = new Set(["a2ui", "approval", "artifact", "diff"]);
 const FAILED_TOOL_STATUSES = new Set(["failed", "declined"]);
 
 function hasNonZeroExit(meta: StreamBlock["meta"]): boolean {

@@ -278,7 +278,7 @@ afterAll(() => {
 });
 
 describe("Stage B orchestration UI surfaces", () => {
-  it("renders built-in slash commands without a queued follow-up tray in ComposerDock", async () => {
+  it("renders built-in slash commands with a pending follow-up tray in ComposerDock", async () => {
     const { graph, pushDelta } = makeStageBGraph();
     const sid = graph.getState().activeSessionId;
     pushDelta(
@@ -310,7 +310,8 @@ describe("Stage B orchestration UI surfaces", () => {
       </StaveProvider>
     );
 
-    expect(view.queryByText("Verify formal proofs after refactor")).toBeNull();
+    expect(view.getByText("Verify formal proofs after refactor")).toBeTruthy();
+    expect(view.getByText("Paused")).toBeTruthy();
 
     const textarea = view.getByRole("textbox");
     fireEvent.change(textarea, { target: { value: "/ap" } });

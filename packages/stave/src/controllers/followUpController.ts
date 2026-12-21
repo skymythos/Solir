@@ -1,0 +1,153 @@
+import {
+  ClefOp,
+  type SessionQueueListResponse,
+  SessionQueueListRequestSchema,
+  SessionQueueListResponseSchema,
+  SessionQueueUpsertRequestSchema,
+  SessionSteerRequestSchema,
+  SessionSteerResponseSchema,
+} from "@solir/protocol";
+import { mapQueuedMessage, toPbQueueMutationKind } from "../clef/orchestrationMappers";
+import { updateSessionView } from "../state/sessionView";
+import { uploadForSend } from "./composerController";
+import { clearSentDraft, formatPromptWithQuote } from "./sendDraft";
+import type { ParsedIntentByKind } from "../intents";
+import { runWithErrorToast, type ControllerContext } from "./types";
+import type { StaveState } from "../state/types";
+async function followUpRequest(
+  ctx: ControllerContext,
+  fromComposer: boolean | undefined,
+  detail: string,
+  submit: () => Promise<void>
+) {
+  const state = ctx.store.getState();
+  if (fromComposer && state.composerSending) return;
+  const setSending = (composerSending: boolean) =>
+    updateSessionView(ctx.store, state.sessionViewKey, () => ({ composerSending }));
+  if (fromComposer) setSending(true);
+  try {
+    await runWithErrorToast(ctx, detail, submit);
+  } finally {
+    if (fromComposer) setSending(false);
+  }
+}
+
+export async function handleSessionSteer(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.steer">
+): Promise<void> {
+  const sent = ctx.store.getState();
+  const fromComposer = intent.fromComposer && intent.sessionId === sent.activeSessionId;
+  let prompt: string = intent.prompt;
+  if (fromComposer) prompt = formatPromptWithQuote(prompt, sent.composerQuote);
+  if (intent.fromComposer && !fromComposer) return;
+  await followUpRequest(ctx, fromComposer, "Failed to steer session", async () => {
+    const res = await ctx.clef.call({
+      op: ClefOp.SESSION_STEER,
+      reqSchema: SessionSteerRequestSchema,
+      reqInit: {
+        sessionId: intent.sessionId,
+        prompt,
+        expectedRunId: intent.expectedRunId,
+        queueItemId: intent.queueItemId,
+      },
+      resSchema: SessionSteerResponseSchema,
+      idempotencyKey: intent.idempotencyKey,
+    });
+    if (fromComposer && (res.delivered || res.queuedInstead)) clearSentDraft(ctx.store, sent);
+    if (res.delivered && !intent.expectedRunId && !intent.queueItemId)
+      ctx.showToast("Steer sent to running turn");
+    if (res.queuedInstead) {
+      ctx.showToast("Queued follow-up message");
+    }
+  });
+}
+
+export async function handleSessionQueueUpsert(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.queueUpsert">
+): Promise<void> {
+  const sent = ctx.store.getState();
+  const fromComposer =
+    intent.fromComposer &&
+    intent.mutation === "enqueue" &&
+    intent.sessionId === sent.activeSessionId;
+  let prompt: string = intent.prompt ?? "";
+  let attachments: string[] = [];
+  if (fromComposer) {
+    prompt = formatPromptWithQuote(prompt, sent.composerQuote);
+    attachments = [...sent.composerAttachments];
+  }
+  if (intent.fromComposer && !fromComposer) return;
+  await followUpRequest(ctx, fromComposer, "Failed to update session queue", async () => {
+    if (fromComposer) attachments = await uploadForSend(ctx, sent, intent.sessionId, attachments);
+    const followUp = followUpContext(sent, fromComposer && intent.expectedRunId);
+    const before = ctx.store.getState().queuedBySession[intent.sessionId];
+    const res = await ctx.clef.call({
+      op: ClefOp.SESSION_QUEUE_UPSERT,
+      reqSchema: SessionQueueUpsertRequestSchema,
+      reqInit: {
+        sessionId: intent.sessionId,
+        followUp,
+        mutation: toPbQueueMutationKind(intent.mutation),
+        itemId: intent.itemId ?? "",
+        prompt,
+        model: intent.model ?? "",
+        effort: intent.effort ?? "",
+        attachments,
+        orderedIds: [...(intent.orderedIds ?? [])],
+      },
+      resSchema: SessionQueueListResponseSchema,
+    });
+    if (fromComposer) clearSentDraft(ctx.store, sent);
+    acceptQueue(ctx, intent.sessionId, before, res);
+  });
+}
+
+export async function handleSessionQueueList(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.queueList">
+): Promise<void> {
+  await runWithErrorToast(ctx, "Failed to load session queue", async () => {
+    const before = ctx.store.getState().queuedBySession[intent.sessionId];
+    const res = await ctx.clef.call({
+      op: ClefOp.SESSION_QUEUE_LIST,
+      reqSchema: SessionQueueListRequestSchema,
+      reqInit: { sessionId: intent.sessionId },
+      resSchema: SessionQueueListResponseSchema,
+    });
+    acceptQueue(ctx, intent.sessionId, before, res);
+  });
+}
+
+function followUpContext(sent: StaveState, runId: string | undefined | false) {
+  if (!runId) return undefined;
+  let workspaceMode = sent.composerMode;
+  if (!sent.activeProjectId) workspaceMode = "discuss";
+  return {
+    runId,
+    workspaceMode,
+    toolId: sent.selectedCli,
+    agentProfileId: sent.composerRoleId,
+    mountedMcps: [...sent.composerMountedMcps],
+    mountedSkills: [...sent.composerMountedSkills],
+    collaborationMode: sent.collaborationMode,
+  };
+}
+
+function acceptQueue(
+  ctx: ControllerContext,
+  requestedId: string,
+  before: StaveState["queuedBySession"][string] | undefined,
+  res: SessionQueueListResponse
+) {
+  const sessionId = res.sessionId || requestedId;
+  if (sessionId !== requestedId || before !== ctx.store.getState().queuedBySession[sessionId])
+    return;
+  ctx.store.setState((s) => ({
+    queuedBySession: {
+      ...s.queuedBySession,
+      [sessionId]: res.items.map(mapQueuedMessage),
+    },
+  }));
+}

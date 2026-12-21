@@ -826,6 +826,10 @@ func (g *Gateway) submitSessionTurn(conn *peerConn, runID string, in *clefpb.Sen
 		}
 		if outcome != nil {
 			slog.Debug("session turn ended", "runId", runID, "err", outcome)
+			return
+		}
+		if err := g.advanceQueue(g.baseCtx, conn, sid, runID); err != nil {
+			slog.Warn("follow-up paused", "runId", runID, "err", err)
 		}
 	})
 	return nil

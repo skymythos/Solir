@@ -73,6 +73,14 @@ Semantic indicators stay restrained across both themes: emerald (`--ok`), amber 
 - **External Brand**: **`Solir`** is the sole user-facing brand across all window titles, badges, menus, dialogs, and CLI output.
 - **Internal Architecture Codename**: `Stave` (`@solir/stave`) is restricted strictly to internal package names, source paths, and engineering documentation.
 
+## Composer send control
+
+Start with the familiar action the user wants to take. Before adding a visible mode or a second button, check whether the same control can handle the alternate behavior and show its result where it happens.
+
+Use one circular up-arrow button to send a draft. Keep its glyph, size and color stable when a modifier changes how a follow-up is delivered. Expose the destination and shortcut in the tooltip and accessible name. Show queued messages above the composer and accepted guidance in the conversation. Keep Stop separate.
+
+For design review, compare the same draft at rest, during a run, and with the alternate shortcut held. Check that the arrow stays recognizable, the modifier alone leaves the draft intact, and each submission appears once in the intended place.
+
 ## Related Concepts
 
 - [Unified Native Parity Contract](/technical/contracts/native-parity.md)

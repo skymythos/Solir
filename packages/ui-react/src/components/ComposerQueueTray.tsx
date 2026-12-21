@@ -1,12 +1,12 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
   Check,
   CornerDownLeft,
+  Paperclip,
   ListOrdered,
   Pencil,
-  RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
@@ -19,8 +19,6 @@ import { cn } from "../lib/utils";
 const EMPTY_QUEUE: readonly QueuedMessageItem[] = Object.freeze([]);
 const ICON_BTN =
   "inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-35";
-
-type RemovedEntry = { readonly sessionId: string; readonly item: QueuedMessageItem };
 
 function upsertQueue(
   dispatch: IntentDispatcher["dispatch"],
@@ -41,30 +39,6 @@ function buildSwappedIds(items: readonly QueuedMessageItem[], index: number, del
   return ids;
 }
 
-function dispatchSendNow(
-  dispatch: IntentDispatcher["dispatch"],
-  sessionId: string,
-  item: QueuedMessageItem,
-  rt: { isStreaming: boolean; cli: string; model: string; effort: string }
-): void {
-  upsertQueue(dispatch, sessionId, "remove", { itemId: item.id });
-  const idempotencyKey = `queue-now-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  if (rt.isStreaming) {
-    void dispatch({ kind: "session.steer", sessionId, prompt: item.prompt, idempotencyKey });
-    return;
-  }
-  void dispatch({
-    kind: "chat.send",
-    isolated: true,
-    sessionId,
-    prompt: item.prompt,
-    cli: rt.cli,
-    model: item.model || rt.model,
-    effort: item.effort || rt.effort,
-    idempotencyKey,
-  });
-}
-
 function handleEditKey(e: KeyboardEvent, onSave: () => void, onCancel: () => void) {
   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
   if (e.key === "Enter") {
@@ -82,15 +56,13 @@ function useQueueTray() {
   const sessionId = useSlice((s) => s.activeSessionId);
   const items = useSlice((s) => s.queuedBySession[s.activeSessionId] ?? EMPTY_QUEUE);
   const isStreaming = useSlice((s) => s.isStreaming);
-  const cli = useSlice((s) => s.selectedCli);
-  const model = useSlice((s) => s.selectedModel);
-  const effort = useSlice((s) => s.selectedEffort);
+  const run = useSlice((s) => s.sessions.find((item) => item.id === sessionId)?.latestRun);
+  const connected = useSlice((s) => s.connected);
+  let expectedRunId: string | undefined;
+  if (isStreaming && run && ["accepted", "running", "waiting_approval"].includes(run.status))
+    expectedRunId = run.runId;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
-  const [lastRemoved, setLastRemoved] = useState<RemovedEntry | null>(null);
-
-  let undoEntry: RemovedEntry | null = null;
-  if (lastRemoved && lastRemoved.sessionId === sessionId) undoEntry = lastRemoved;
   const clearEdit = () => {
     setEditingId(null);
     setEditDraft("");
@@ -100,7 +72,14 @@ function useQueueTray() {
     items,
     editingId,
     editDraft,
-    undoEntry,
+    isStreaming,
+    expectedRunId,
+    paused: !expectedRunId || items[0]?.runId !== expectedRunId || items[0]?.uncertain,
+    canDeliver: (item: QueuedMessageItem) =>
+      connected &&
+      !item.uncertain &&
+      (!isStreaming ||
+        (Boolean(expectedRunId) && item.runId === expectedRunId && !item.attachments.length)),
     setEditDraft,
     clearEdit,
     startEdit: (item: QueuedMessageItem) => {
@@ -109,7 +88,15 @@ function useQueueTray() {
     },
     sendNow: (item: QueuedMessageItem) => {
       if (editingId === item.id) clearEdit();
-      dispatchSendNow(dispatch, sessionId, item, { isStreaming, cli, model, effort });
+      if (isStreaming && !expectedRunId) return;
+      void dispatch({
+        kind: "session.steer",
+        sessionId,
+        queueItemId: item.id,
+        expectedRunId,
+        prompt: item.prompt,
+        idempotencyKey: crypto.randomUUID(),
+      });
     },
     saveEdit: (item: QueuedMessageItem) => {
       const prompt = editDraft.trim();
@@ -122,15 +109,8 @@ function useQueueTray() {
       if (orderedIds) upsertQueue(dispatch, sessionId, "reorder", { orderedIds });
     },
     remove: (item: QueuedMessageItem) => {
-      setLastRemoved({ sessionId, item });
       if (editingId === item.id) clearEdit();
       upsertQueue(dispatch, sessionId, "remove", { itemId: item.id });
-    },
-    undo: () => {
-      if (!undoEntry) return;
-      const { sessionId: sid, item } = undoEntry;
-      setLastRemoved(null);
-      upsertQueue(dispatch, sid, "enqueue", { prompt: item.prompt });
     },
   };
 }
@@ -193,16 +173,30 @@ function QueueRow(p: { q: QueueTray; item: QueuedMessageItem; idx: number; t: Tr
     );
   }
   return (
-    <div
-      data-queue-item-id={p.item.id}
-      className="flex items-center gap-1.5 rounded-xl border border-border/60 bg-secondary/45 px-2.5 py-1 text-xs"
-    >
-      <span className="min-w-0 flex-1 truncate text-foreground/90">{p.item.prompt}</span>
+    <div data-queue-item-id={p.item.id} className="flex items-center gap-1.5 py-0.5 text-[13px]">
+      {p.item.uncertain && (
+        <span className="text-[var(--warn)]">{p.t("composer.queueUnknown")}</span>
+      )}
+      {p.item.attachments.length > 0 && <Paperclip className="size-3" />}
+      <span title={p.item.prompt} className="min-w-0 flex-1 truncate text-foreground/90">
+        {p.item.prompt}
+      </span>
       <div className="flex shrink-0 items-center gap-0.5">
-        <IconAction label={p.t("composer.queueSendNow")} onClick={() => p.q.sendNow(p.item)}>
+        <button
+          type="button"
+          disabled={!p.q.canDeliver(p.item)}
+          onClick={() => p.q.sendNow(p.item)}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2 py-1 text-xs disabled:cursor-default disabled:opacity-40"
+        >
           <CornerDownLeft className="size-3" />
-        </IconAction>
-        <IconAction label={p.t("composer.queueEdit")} onClick={() => p.q.startEdit(p.item)}>
+          {p.q.isStreaming && p.t("composer.steer")}
+          {!p.q.isStreaming && p.t("composer.queueSendNow")}
+        </button>
+        <IconAction
+          disabled={p.item.uncertain}
+          label={p.t("composer.queueEdit")}
+          onClick={() => p.q.startEdit(p.item)}
+        >
           <Pencil className="size-3" />
         </IconAction>
         <IconAction
@@ -227,14 +221,27 @@ function QueueRow(p: { q: QueueTray; item: QueuedMessageItem; idx: number; t: Tr
   );
 }
 
+export function useRestoreQueue() {
+  const dispatch = useDispatch();
+  const sessionId = useSlice((s) => s.activeSessionId);
+  const connected = useSlice((s) => s.connected);
+  return useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element && connected && sessionId)
+        void dispatch({ kind: "session.queueList", sessionId });
+    },
+    [dispatch, connected, sessionId]
+  );
+}
+
 export function ComposerQueueTray() {
   const { t } = useI18n();
   const q = useQueueTray();
-  if (q.items.length === 0 && q.undoEntry === null) return null;
+  if (q.items.length === 0) return null;
   return (
     <div
       data-testid="solir-composer-queue-tray"
-      className="mb-2 space-y-1.5 rounded-2xl border border-border/80 bg-card/85 px-3 py-2 shadow-xs backdrop-blur-md"
+      className="mx-0.5 -mb-4 space-y-1.5 rounded-t-2xl border border-border/80 bg-secondary/60 px-3 pt-2.5 pb-5"
     >
       <div className="flex items-center justify-between gap-2 text-[11.5px]">
         <div className="flex items-center gap-1.5 font-medium text-foreground">
@@ -246,19 +253,13 @@ export function ComposerQueueTray() {
             </span>
           )}
         </div>
-        {q.undoEntry !== null && (
-          <button
-            type="button"
-            onClick={q.undo}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-secondary/80"
-          >
-            <RotateCcw className="size-3" />
-            <span>{t("composer.queueUndo")}</span>
-          </button>
-        )}
+        <span className="text-muted-foreground">
+          {q.paused && t("composer.queuePaused")}
+          {!q.paused && t("composer.queueAuto")}
+        </span>
       </div>
       {q.items.length > 0 && (
-        <div className="space-y-1">
+        <div className="solir-thin-scroll max-h-[20dvh] space-y-1 overflow-y-auto">
           {q.items.map((item, idx) => (
             <QueueRow key={item.id} q={q} item={item} idx={idx} t={t} />
           ))}

@@ -1,14 +1,20 @@
-import { Brain } from "lucide-react";
+import { effortLabel, modelLabel } from "../lib/engineLabels";
+import { Check, ChevronDown } from "lucide-react";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { AttachmentPills, AttachmentUploadButton } from "./ComposerAttachmentControls";
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "./ui/dropdown-menu";
 
 export { AttachmentPills, AttachmentUploadButton };
-
-const DEFAULT_VALUE = "__default__";
 
 function resolveActiveEfforts(
   activeCli: CLIRuntimeInfo | undefined,
@@ -22,99 +28,90 @@ function resolveActiveEfforts(
   return activeCli.effortLevels;
 }
 
-function formatDefaultLabel(defaultWord: string, value: string | undefined): string {
-  if (value) return `${defaultWord} (${value})`;
-  return defaultWord;
-}
-
-function unwrapDefaultValue(val: string): string {
-  if (val === DEFAULT_VALUE) return "";
-  return val;
-}
-
-function ModelSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) {
-  const dispatch = useDispatch();
+function EngineOptions({
+  label,
+  options,
+  selected,
+  defaultValue,
+  format,
+  choose,
+}: {
+  label: string;
+  options: readonly string[];
+  selected: string;
+  defaultValue: string;
+  format: (value: string) => string;
+  choose: (value: string) => void;
+}) {
   const { t } = useI18n();
-  const selectedModel = useSlice((s) => s.selectedModel);
-  const models = activeCli?.models ?? [];
-  if (models.length === 0) return null;
-
-  const defaultLabel = formatDefaultLabel(t("composer.default"), activeCli?.defaultModel);
+  if (!options.length) return null;
+  let fallback = t("composer.default");
+  if (defaultValue) fallback += " (" + format(defaultValue) + ")";
   return (
-    <Select
-      value={selectedModel || DEFAULT_VALUE}
-      onValueChange={(val) =>
-        void dispatch({ kind: "nav.setModel", model: unwrapDefaultValue(val) })
-      }
-    >
-      <SelectTrigger
-        aria-label={t("composer.selectModelAria")}
-        title={selectedModel || defaultLabel}
-        className="solir-composer-model h-7 min-w-[54px] max-w-[180px] gap-1 border-transparent bg-transparent px-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground [&>span]:truncate"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={DEFAULT_VALUE}>{defaultLabel}</SelectItem>
-        {models.map((m) => (
-          <SelectItem key={m} value={m}>
-            {m}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <>
+      <DropdownMenuLabel>{label}</DropdownMenuLabel>
+      {["", ...options.filter(Boolean)].map((value) => (
+        <DropdownMenuItem key={value} onSelect={() => choose(value)}>
+          <span className="flex-1">{format(value) || fallback}</span>
+          {value === selected && <Check className="size-3.5" />}
+        </DropdownMenuItem>
+      ))}
+    </>
   );
 }
 
-function EffortSelect({ activeCli }: { activeCli: CLIRuntimeInfo | undefined }) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const selectedModel = useSlice((s) => s.selectedModel);
-  const selectedEffort = useSlice((s) => s.selectedEffort);
-  const efforts = resolveActiveEfforts(activeCli, selectedModel);
-  if (efforts.length === 0) return null;
-
-  let defaultEffort: string | undefined;
-  if (activeCli?.defaultEffort && efforts.includes(activeCli.defaultEffort)) {
-    defaultEffort = activeCli.defaultEffort;
-  }
-  const defaultLabel = formatDefaultLabel(t("composer.default"), defaultEffort);
-  return (
-    <Select
-      value={selectedEffort || DEFAULT_VALUE}
-      onValueChange={(val) =>
-        void dispatch({ kind: "nav.setEffort", effort: unwrapDefaultValue(val) })
-      }
-    >
-      <SelectTrigger
-        aria-label={t("composer.selectEffortAria")}
-        title={selectedEffort || defaultLabel}
-        className="solir-composer-effort h-7 min-w-[56px] max-w-32 [&>span]:truncate gap-1 border-transparent bg-transparent px-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground"
-      >
-        <Brain className="size-3.5 shrink-0" />
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={DEFAULT_VALUE}>{defaultLabel}</SelectItem>
-        {efforts.map((lvl) => (
-          <SelectItem key={lvl} value={lvl}>
-            {lvl}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
+function effectiveEffort(levels: readonly string[], defaultLevel: string, selected: string) {
+  const defaultEffort = (levels.includes(defaultLevel) && defaultLevel) || "";
+  const current = effortLabel((levels.includes(selected) && selected) || defaultEffort);
+  return { current, defaultEffort };
 }
 
 export function ComposerEngineControls() {
-  const clis = useSlice((s) => s.clis);
-  const selectedCli = useSlice((s) => s.selectedCli);
-  const activeCli = clis.find((c) => c.id === selectedCli);
-
+  const { t } = useI18n();
+  const dispatch = useDispatch();
+  const active = useSlice((s) => s.clis.find((cli) => cli.id === s.selectedCli));
+  const model = useSlice((s) => s.selectedModel);
+  const effort = useSlice((s) => s.selectedEffort);
+  const levels = resolveActiveEfforts(active, model);
+  if (!active || (!active.models.length && !levels.length)) return null;
+  const { current, defaultEffort } = effectiveEffort(levels, active.defaultEffort, effort);
+  const display = modelLabel(model || active.defaultModel || t("composer.default"));
   return (
-    <>
-      <ModelSelect activeCli={activeCli} />
-      <EffortSelect activeCli={activeCli} />
-    </>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={[t("composer.selectModelAria"), display, current].join(" ")}
+          className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[13px] hover:bg-foreground/[0.06]"
+        >
+          <span className="truncate font-semibold">{display}</span>
+          {current && <span className="shrink-0 text-muted-foreground">{current}</span>}
+          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        side="top"
+        className="solir-thin-scroll max-h-[min(60dvh,420px)] min-w-52 overflow-y-auto"
+      >
+        <EngineOptions
+          label={t("composer.selectModelAria")}
+          options={active.models}
+          selected={model}
+          defaultValue={active.defaultModel}
+          format={modelLabel}
+          choose={(value) => void dispatch({ kind: "nav.setModel", model: value })}
+        />
+        {active.models.length > 0 && levels.length > 0 && <DropdownMenuSeparator />}
+        <EngineOptions
+          label={t("composer.selectEffortAria")}
+          options={levels}
+          selected={effort}
+          defaultValue={defaultEffort}
+          format={effortLabel}
+          choose={(value) => void dispatch({ kind: "nav.setEffort", effort: value })}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

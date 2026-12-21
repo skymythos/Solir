@@ -63,3 +63,7 @@ Semantic indicators stay restrained across both themes: emerald (`--ok`), amber 
 
 - **External Brand**: **`Solir`** is the sole user-facing brand across all window titles, badges, menus, dialogs, and CLI output.
 - **Internal Architecture Codename**: `Stave` (`@solir/stave`) is restricted strictly to internal package names, source paths, and engineering documentation.
+
+## 5. Composer
+
+Use the [composer send control](../context-kg/business/domain/design-system.md#composer-send-control) as the reference when reviewing follow-up actions. Preserve the single up arrow across delivery modes.

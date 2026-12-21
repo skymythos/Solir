@@ -1,4 +1,5 @@
 import {
+  createContext,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -10,6 +11,7 @@ import { ArrowDown } from "lucide-react";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 
+export const ReadingHistory = createContext(false);
 export const DETACH_STICK_BOTTOM_EVENT = "solir:detach-stick-bottom";
 export const REATTACH_STICK_BOTTOM_EVENT = "solir:reattach-stick-bottom";
 
@@ -225,7 +227,7 @@ export function AutoScrollViewport({
         data-testid="solir-conversation-scroll"
         className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none]"
       >
-        {children}
+        <ReadingHistory.Provider value={detached}>{children}</ReadingHistory.Provider>
       </div>
       {detached && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">

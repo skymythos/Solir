@@ -54,7 +54,7 @@ function startsNewTurn(
   currentTurnId: string
 ): boolean {
   if (currentLen === 0) return false;
-  if (blk.role === "user") return true;
+  if (blk.role === "user") return !blk.turnId || blk.turnId !== currentTurnId;
   const blkTurnId = blk.turnId ?? "";
   return Boolean(blkTurnId) && Boolean(currentTurnId) && blkTurnId !== currentTurnId;
 }
@@ -108,7 +108,7 @@ function shouldUnwrapSingleWorkItem(
   }
   const sole = workBlocks[0];
   if (!sole) return false;
-  if (sole.kind === "diff") return true;
+
   return sole.kind === "tool_call" && !isExplorationBlock(sole);
 }
 
