@@ -328,7 +328,7 @@ html[data-solir-host="tauri-2"][data-solir-platform="macos"] #root {
 .solir-thread-column {
   width: 100%;
   min-width: 0;
-  max-width: calc(48rem + 2 * var(--thread-gutter));
+  max-width: calc(42.5rem + 2 * var(--thread-gutter));
   margin-inline: auto;
   padding-inline: var(--thread-gutter);
   --thread-gutter: clamp(14px, 2vw, 24px);
