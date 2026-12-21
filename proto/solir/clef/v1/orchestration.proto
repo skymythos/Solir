@@ -6,6 +6,16 @@ import "solir/clef/v1/approvals.proto";
 
 option go_package = "github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpb";
 
+message FollowUpContext {
+  string run_id = 1;
+  string tool_id = 2;
+  string workspace_mode = 3;
+  repeated string mounted_skills = 4;
+  repeated string mounted_mcps = 5;
+  string collaboration_mode = 6;
+  optional string agent_profile_id = 7;
+}
+
 message QueuedMessage {
   string id = 1;
   string session_id = 2;
@@ -15,11 +25,15 @@ message QueuedMessage {
   repeated string attachments = 6;
   int32 position = 7;
   string created_at = 8;
+  FollowUpContext follow_up = 9;
+  bool uncertain = 10;
 }
 
 message SessionSteerRequest {
   string session_id = 1;
   string prompt = 2;
+  string expected_run_id = 3;
+  string queue_item_id = 4;
 }
 
 message SessionSteerResponse {
@@ -46,6 +60,7 @@ message SessionQueueUpsertRequest {
   string effort = 6;
   repeated string attachments = 7;
   repeated string ordered_ids = 8;
+  FollowUpContext follow_up = 9;
 }
 
 message SessionQueueListRequest {

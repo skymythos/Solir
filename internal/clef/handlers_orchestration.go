@@ -154,45 +154,7 @@ func (g *Gateway) evaluateAgentPTYWriteStdin(ctx context.Context, info sandbox.P
 	return sandbox.ErrPTYWriteApprovalRequired
 }
 
-func (g *Gateway) opSessionSteer(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	var in clefpb.SessionSteerRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	sid := strings.TrimSpace(in.GetSessionId())
-	prompt := strings.TrimSpace(in.GetPrompt())
-	if prompt == "" {
-		return nil, errors.New("prompt is required")
-	}
-	if _, err := g.activeSession(sid); err != nil {
-		return nil, err
-	}
-	if g.adapters != nil {
-		if err := g.adapters.Steer(sid, prompt); err == nil {
-			return &clefpb.SessionSteerResponse{Delivered: true}, nil
-		}
-	}
-	resp, err := g.mutateSessionQueue(&clefpb.SessionQueueUpsertRequest{
-		SessionId: sid,
-		Mutation:  clefpb.QueueMutationKind_QUEUE_MUTATION_KIND_ENQUEUE,
-		Prompt:    prompt,
-	})
-	if err != nil {
-		return nil, err
-	}
-	items := resp.GetItems()
-	var itemID string
-	if len(items) > 0 {
-		itemID = items[len(items)-1].GetId()
-	}
-	return &clefpb.SessionSteerResponse{
-		Delivered:     false,
-		QueuedInstead: true,
-		QueueItemId:   itemID,
-	}, nil
-}
-
-func (g *Gateway) opSessionQueueUpsert(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opSessionQueueUpsert(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SessionQueueUpsertRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
@@ -205,19 +167,35 @@ func (g *Gateway) opSessionQueueUpsert(_ context.Context, _ *peerConn, req *clef
 		return nil, err
 	}
 	in.SessionId = sess.GetId()
+	in.ItemId = strings.TrimSpace(in.ItemId)
+	unlock := g.lockQueue(in.SessionId)
+	defer unlock()
+	if err := g.checkQueueMutation(conn, sess, &in); err != nil {
+		return nil, err
+	}
 	return g.mutateSessionQueue(&in)
 }
 
 func (g *Gateway) mutateSessionQueue(in *clefpb.SessionQueueUpsertRequest) (*clefpb.SessionQueueListResponse, error) {
+	sid := in.SessionId
+	previous := g.orch.ListQueue(sid)
 	items, err := g.orch.MutateQueue(in)
 	if err != nil {
 		return nil, err
 	}
-	sid := strings.TrimSpace(in.GetSessionId())
+	if err := g.writePersistedState(); err != nil {
+		g.orch.mu.Lock()
+		g.orch.queues[sid] = previous
+		g.orch.mu.Unlock()
+		return nil, err
+	}
+	return g.publishQueue(sid, items), nil
+}
+
+func (g *Gateway) publishQueue(sid string, items []*clefpb.QueuedMessage) *clefpb.SessionQueueListResponse {
 	resp := &clefpb.SessionQueueListResponse{SessionId: sid, Items: items}
-	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_QUEUE_UPDATED, sid, resp)
-	return resp, nil
+	return resp
 }
 
 func (g *Gateway) opSessionQueueList(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

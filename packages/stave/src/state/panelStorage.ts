@@ -100,7 +100,7 @@ export function savePanel(prefs: ViewStorage, key: string, layout: PanelLayout):
 }
 
 export const PANEL_LIMITS = {
-  left: { min: 240, max: 520, initial: 260 },
+  left: { min: 240, max: 520, initial: 240 },
   right: { min: 320, max: 1000, initial: 580 },
 } as const;
 

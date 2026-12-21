@@ -1,7 +1,16 @@
 import { useState } from "react";
 import { SidebarEnvFilterBar } from "./SidebarEnvFilterBar";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { Activity, Box, Ellipsis, Plus, CircleCheck, Home, Settings, Users } from "lucide-react";
+import {
+  CalendarClock,
+  Puzzle,
+  Ellipsis,
+  Plus,
+  FileSearch,
+  Home,
+  SlidersHorizontal,
+  Bot,
+} from "lucide-react";
 import type { PrimaryTab } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
@@ -9,41 +18,60 @@ import { useDispatch, useSlice } from "../primitives/StaveContext";
 
 const DESTINATIONS = [
   { tab: "chat", icon: Home, label: "ade.destHome" },
-  { tab: "review", icon: CircleCheck, label: "ade.destReview" },
-  { tab: "automation", icon: Activity, label: "nav.automation" },
-  { tab: "employees", icon: Users, label: "ade.destAgents" },
-  { tab: "market", icon: Box, label: "nav.marketplace" },
-  { tab: "settings", icon: Settings, label: "ade.destSettings" },
+  { tab: "review", icon: FileSearch, label: "ade.destReview" },
+  { tab: "automation", icon: CalendarClock, label: "nav.automation" },
+  { tab: "employees", icon: Bot, label: "ade.destAgents" },
+  { tab: "market", icon: Puzzle, label: "nav.marketplace" },
+  { tab: "settings", icon: SlidersHorizontal, label: "ade.destSettings" },
 ] as const satisfies ReadonlyArray<{
   tab: PrimaryTab | "review";
   icon: typeof Home;
   label: MessageKey;
 }>;
 
-const MORE_ITEMS = DESTINATIONS.filter(({ tab }) => tab !== "review" && tab !== "settings");
+const ITEMS_BY_PLACEMENT = {
+  main: DESTINATIONS.filter(({ tab }) => tab !== "chat" && tab !== "settings"),
+  footer: DESTINATIONS.filter(({ tab }) => tab === "settings"),
+  rail: DESTINATIONS,
+};
 
 export function SidebarNavigation({
-  rail = false,
+  placement,
   onNavigate,
 }: {
-  rail?: boolean;
+  placement: keyof typeof ITEMS_BY_PLACEMENT;
   onNavigate?: () => void;
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
+  const rail = placement === "rail";
+  const count = useSlice((s) => {
+    if (placement !== "main") return 0;
+    return s.diffs.length + s.browserAnnotations.length;
+  });
   const active = useSlice((s) => {
     if (s.reviewRailOpen) return "review";
     return s.activeTab;
   });
-  let items: ReadonlyArray<(typeof DESTINATIONS)[number]> = MORE_ITEMS;
-  if (rail) items = DESTINATIONS;
+  function accessibleName(tab: string, label: MessageKey) {
+    if (rail) return t(label);
+    if (tab === "review") return t("sidebar.reviewChanges");
+    if (tab === "settings") return t("sidebar.settings");
+    return t(label);
+  }
+  const badge = count > 0 && (
+    <span className="order-last min-w-4 rounded-full bg-foreground px-1 text-center text-[11px] text-background">
+      {count}
+    </span>
+  );
+  const items = ITEMS_BY_PLACEMENT[placement];
   return (
     <nav
       data-testid={(rail && "solir-review-icon-rail") || undefined}
       className={cn(
         rail &&
           "flex w-11 shrink-0 flex-col items-center gap-1.5 border-r border-border/80 bg-secondary/40 py-2.5",
-        !rail && "space-y-0.5"
+        !rail && "w-full"
       )}
     >
       {items.map(({ tab, icon: Icon, label }) => (
@@ -51,7 +79,7 @@ export function SidebarNavigation({
           key={tab}
           type="button"
           data-testid={`solir-dest-${tab}`}
-          aria-label={t(label)}
+          aria-label={accessibleName(tab, label)}
           aria-current={(active === tab && "page") || undefined}
           title={(rail && t(label)) || undefined}
           onClick={() => {
@@ -63,15 +91,12 @@ export function SidebarNavigation({
             void dispatch({ kind: "nav.setTab", tab });
           }}
           className={cn(
-            "cursor-pointer transition-colors",
-            rail && "inline-flex size-8 items-center justify-center rounded-lg",
-            !rail &&
-              "flex h-[34px] w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px]",
-            active === tab && "bg-foreground/[0.08] font-medium text-foreground",
-            active !== tab && "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground"
+            destinationClass(rail, active === tab),
+            rail && tab === "settings" && "mt-auto"
           )}
         >
-          <Icon className="size-[15px] shrink-0 opacity-80" strokeWidth={1.7} />
+          <Icon className="size-4 shrink-0" strokeWidth={1.7} />
+          {tab === "review" && badge}
           {!rail && <span className="min-w-0 flex-1 truncate">{t(label)}</span>}
         </button>
       ))}
@@ -80,7 +105,7 @@ export function SidebarNavigation({
 }
 
 export const ACTION =
-  "flex h-[34px] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] text-foreground/95 transition-colors hover:bg-foreground/[0.055] focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none";
+  "flex h-[31px] min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-[13.5px] text-foreground/95 transition-colors hover:bg-foreground/[0.055] focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none";
 export const ICON =
   "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground";
 
@@ -102,7 +127,6 @@ export function SidebarMenu() {
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-56 p-1.5">
-        <SidebarNavigation onNavigate={() => setOpen(false)} />
         <SidebarEnvFilterBar />
         <button
           type="button"
@@ -117,5 +141,15 @@ export function SidebarMenu() {
         </button>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function destinationClass(rail: boolean, selected: boolean) {
+  return cn(
+    "cursor-pointer transition-colors",
+    rail && "inline-flex size-8 items-center justify-center rounded-lg",
+    !rail && "flex h-[31px] w-full items-center gap-2 rounded-[9px] px-2 text-left text-[13.5px]",
+    selected && "bg-foreground/[0.08] font-medium text-foreground",
+    !selected && "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground"
   );
 }

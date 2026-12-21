@@ -42,7 +42,7 @@ afterEach(cleanup);
 
 const SESSION_ID = "sess-solir-welcome";
 
-function encodeBootstrapReply(): Uint8Array {
+function encodeBootstrapReply(running = false): Uint8Array {
   return toBinary(
     BootstrapResponseSchema,
     create(BootstrapResponseSchema, {
@@ -54,13 +54,22 @@ function encodeBootstrapReply(): Uint8Array {
           dir: "/tmp/solir",
           branch: "main",
           coordinatorTool: "codex",
-          mainSessionId: SESSION_ID,
+          mainSessionId: "coordinator",
         }),
       ],
       sessions: [
         create(SessionSchema, {
           id: SESSION_ID,
           title: "Wave 3 Thread",
+          ...(running && {
+            latestRun: create(TurnEventSchema, {
+              sessionId: SESSION_ID,
+              runId: "running-turn",
+              toolId: "codex",
+              status: "running",
+              acceptedSeq: 1n,
+            }),
+          }),
           projectId: "proj-w3",
           toolId: "codex",
         }),
@@ -120,7 +129,10 @@ function encodeReply(op: number): Uint8Array {
   return new Uint8Array();
 }
 
-function makeWave3Graph(seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>) {
+function makeWave3Graph(
+  seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>,
+  running = false
+) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentOps: number[] = [];
   const storageMap = new Map<string, string>();
@@ -142,7 +154,9 @@ function makeWave3Graph(seedBlocks?: Readonly<Record<string, readonly StreamBloc
             encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
               reqId: req.reqId,
               ok: true,
-              payload: encodeReply(req.op),
+              payload:
+                (running && req.op === ClefOp.SESSION_BOOTSTRAP && encodeBootstrapReply(true)) ||
+                encodeReply(req.op),
             })
           )
         );
@@ -290,7 +304,41 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ri
     graph.dispose();
   });
 
-  it("keeps a draft without steering or auto-queuing while streaming", async () => {
+  it("uses one send arrow for follow-ups and keeps stop independent", async () => {
+    const { graph, sentOps } = makeWave3Graph(undefined, true);
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ComposerDock />
+      </StaveProvider>
+    );
+    const input = view.getByRole("textbox") as HTMLTextAreaElement;
+    sentOps.length = 0;
+    fireEvent.change(input, { target: { value: "Run the checks" } });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(sentOps).not.toContain(ClefOp.SESSION_QUEUE_UPSERT);
+    const arrow = view.container.querySelector("button[type=submit]");
+    expect(arrow?.querySelector("svg.lucide-arrow-up")).toBeTruthy();
+    expect(graph.getState().isStreaming).toBe(true);
+    expect(view.getByRole("button", { name: "Stop generating" })).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(input.value).toBe(""));
+    fireEvent.change(input, { target: { value: "Keep the logs" } });
+    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(input.value).toBe(""));
+    expect(
+      sentOps.filter(
+        (op) =>
+          op === ClefOp.SESSION_QUEUE_UPSERT ||
+          op === ClefOp.SESSION_STEER ||
+          op === ClefOp.SESSION_SEND
+      )
+    ).toEqual([ClefOp.SESSION_QUEUE_UPSERT, ClefOp.SESSION_STEER]);
+    graph.dispose();
+  });
+
+  it("keeps a draft when the running turn has no identity", async () => {
     const { graph, sentOps, pushDelta } = makeWave3Graph();
     pushDelta(
       SyncDeltaOp.TURN_STARTED,

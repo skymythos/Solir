@@ -160,13 +160,20 @@ export function useComposerController() {
 
   const batchScript = useBatchScript();
   const canSend =
-    !offline && Boolean(ds.draft.trim()) && !st.isStreaming && !st.sending && !connection;
-  const submitPrompt = () => {
+    !offline &&
+    Boolean(ds.draft.trim()) &&
+    (!st.isStreaming || Boolean(st.followUpRunId)) &&
+    !st.sending &&
+    !connection;
+  const submitPrompt = (steer = false) => {
     const trimmed = ds.draft.trim();
     if (!canSend) return;
     ds.setDismissedDraft(null);
     ds.setHistoryIndex(null);
-    dispatchComposerSubmit(dispatch, st, trimmed, batchScript?.contentSha256);
+    dispatchComposerSubmit(dispatch, st, trimmed, {
+      verifyScriptSha256: batchScript?.contentSha256,
+      steer,
+    });
   };
 
   const tryHistoryNav = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
@@ -195,7 +202,7 @@ export function useComposerController() {
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      submitPrompt();
+      submitPrompt(event.metaKey || event.ctrlKey);
     }
   };
 

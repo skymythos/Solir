@@ -160,6 +160,7 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
       </StaveProvider>
     );
 
+    fireEvent.click(view.getByRole("button", { name: "Upload file to inputs/" }));
     fireEvent.click(view.getByLabelText("Capture Window"));
     expect(
       view.getByText(
@@ -209,6 +210,7 @@ describe("Stage D composer popovers and Alt+Space mini overlay", () => {
       </StaveProvider>
     );
 
+    fireEvent.click(view.getByRole("button", { name: "Upload file to inputs/" }));
     fireEvent.click(view.getByLabelText("Capture Window"));
     fireEvent.click(view.getByText("Capture"));
 

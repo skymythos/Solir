@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { ReadingHistory } from "../primitives/AutoScrollViewport";
+import { useState, useContext } from "react";
 import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import { ChevronDown, ChevronRight, FolderSearch, Loader2, Search } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";
@@ -90,7 +91,7 @@ function ExplorationRollupRow({ item }: { readonly item: ExplorationRollupItem }
   return (
     <div
       data-testid={`solir-exploration-rollup-${item.id}`}
-      className="w-full min-w-0 max-w-full rounded-lg border border-border/60 bg-secondary/25 px-3 py-1.5"
+      className="w-full min-w-0 max-w-full py-1"
     >
       <button
         type="button"
@@ -138,7 +139,11 @@ export function TurnActivityDisclosure({
 }) {
   const { t } = useI18n();
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
-  const expanded = userExpanded ?? !group.autoFolded;
+  const detached = useContext(ReadingHistory);
+  const [automaticOpen, setAutomaticOpen] = useState(!group.autoFolded);
+  if (automaticOpen === group.autoFolded && (!detached || !group.autoFolded))
+    setAutomaticOpen(!group.autoFolded);
+  const expanded = userExpanded ?? automaticOpen;
   const headline = buildGroupHeadline(group, expanded, t);
 
   return (
@@ -159,8 +164,20 @@ export function TurnActivityDisclosure({
         {!expanded && <ChevronRight className="size-3.5 shrink-0 opacity-70" />}
       </button>
       {expanded && (
-        <div className="space-y-2 border-l border-border/65 pl-3">
-          {group.items.map((item) => renderActivityItem(item, detailMode))}
+        <div className="ml-2 space-y-2 border-l border-border pl-4">
+          {group.items.map((item) => {
+            let key: string;
+            if (item.kind === "block") key = item.block.id;
+            else key = item.id;
+            return (
+              <div
+                key={key}
+                className="relative before:absolute before:top-2.5 before:-left-[20.5px] before:size-2 before:rounded-full before:border before:border-muted-foreground/65 before:bg-background"
+              >
+                {renderActivityItem(item, detailMode)}
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

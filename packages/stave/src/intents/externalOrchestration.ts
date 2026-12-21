@@ -82,6 +82,8 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
 > = {
   "session.steer": (o) => ({
     kind: "session.steer",
+    queueItemId: optStr(o, "queueItemId", "session.steer"),
+    expectedRunId: optStr(o, "expectedRunId", "session.steer"),
     fromComposer: optBool(o, "fromComposer", "session.steer"),
     sessionId: reqStr(o, "sessionId", "session.steer"),
     prompt: reqStr(o, "prompt", "session.steer"),
@@ -89,6 +91,7 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
   }),
   "session.queueUpsert": (o) => ({
     kind: "session.queueUpsert",
+    expectedRunId: optStr(o, "expectedRunId", "session.queueUpsert"),
     fromComposer: optBool(o, "fromComposer", "session.queueUpsert"),
     sessionId: reqStr(o, "sessionId", "session.queueUpsert"),
     mutation: reqOneOf(o, "mutation", QUEUE_MUTATIONS),

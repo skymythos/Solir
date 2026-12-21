@@ -19,6 +19,17 @@ export function useComposerSlices() {
     skills: useSlice((s) => s.skills),
     mcps: useSlice((s) => s.mcpServers),
     files: useSlice((s) => s.files),
+    followUpRunId: useSlice((s) => {
+      if (!s.isStreaming || s.composerMode === "coordinate") return "";
+      const run = s.sessions.find((session) => session.id === s.activeSessionId)?.latestRun;
+      if (
+        !run ||
+        !["accepted", "running", "waiting_approval"].includes(run.status) ||
+        run.toolId !== s.selectedCli
+      )
+        return "";
+      return run.runId;
+    }),
     isStreaming: useSlice((s) => s.isStreaming),
     sending: useSlice((s) => s.composerSending || Boolean(s.composerReview)),
     composerQuote: useSlice((s) => s.composerQuote),

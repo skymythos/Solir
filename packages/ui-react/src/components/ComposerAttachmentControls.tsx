@@ -1,5 +1,5 @@
 import { useRef, type ChangeEvent } from "react";
-import { Image, Paperclip, Plus, X } from "lucide-react";
+import { Image, Paperclip, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { isImageFilename, uploadComposerFiles } from "./composerPaste";
@@ -89,9 +89,10 @@ export function AttachmentUploadButton() {
         aria-label={t("composer.attachTooltip")}
         title={t("composer.attachTooltip")}
         onClick={() => inputRef.current?.click()}
-        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-[13px] text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
       >
-        <Plus className="size-4" />
+        <Paperclip className="size-4" />
+        {t("composer.attachTooltip")}
       </button>
     </>
   );

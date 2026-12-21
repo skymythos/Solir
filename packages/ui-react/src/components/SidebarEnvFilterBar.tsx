@@ -1,3 +1,10 @@
+import { ChevronDown } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+} from "./ui/dropdown-menu";
 import type { SidebarEnvFilter } from "@solir/stave";
 import { useI18n, type MessageKey } from "../i18n";
 import { cn } from "../lib/utils";
@@ -42,5 +49,37 @@ export function SidebarEnvFilterBar() {
         ))}
       </div>
     </div>
+  );
+}
+
+export function SidebarEnvironmentMenu() {
+  const { t } = useI18n();
+  const dispatch = useDispatch();
+  const filter = useSlice((s) => s.sidebarEnvFilter);
+  const key = FILTER_OPTIONS.find((option) => option.id === filter)?.key;
+  let label = t("sidebar.allEnvironments");
+  if (filter !== "all" && key) label = t(key);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="ml-auto mr-1 inline-flex h-6 min-w-0 cursor-pointer items-center gap-0.5 rounded-md px-1 text-xs text-muted-foreground hover:bg-foreground/[0.06]"
+        >
+          <span className="truncate">{label}</span>
+          <ChevronDown className="size-3" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {FILTER_OPTIONS.map((opt) => (
+          <DropdownMenuItem
+            key={opt.id}
+            onSelect={() => void dispatch({ kind: "connector.setSidebarFilter", filter: opt.id })}
+          >
+            {t(opt.key)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

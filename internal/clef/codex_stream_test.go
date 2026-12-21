@@ -343,19 +343,24 @@ func TestCodexStructuredStreamSteerAndApprovalBridge(t *testing.T) {
 	}
 
 	steerPayload, err := proto.Marshal(&clefpb.SessionSteerRequest{
-		SessionId: sess.GetId(),
-		Prompt:    "keep it concise",
+		ExpectedRunId: gw.runSnapshot(sess.Id).GetRunId(),
+		SessionId:     sess.GetId(),
+		Prompt:        "keep it concise",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	steerRespMsg, err := gw.opSessionSteer(context.Background(), nil, &clefpb.RpcRequest{
-		ReqId:   "r-steer",
-		Op:      clefpb.ClefOp_CLEF_OP_SESSION_STEER,
-		Payload: steerPayload,
+	steerRespMsg, err := gw.opSessionSteer(context.Background(), &peerConn{peer: PeerContext{Transport: "unix-socket"}}, &clefpb.RpcRequest{
+		IdempotencyKey: "test-steer",
+		ReqId:          "r-steer",
+		Op:             clefpb.ClefOp_CLEF_OP_SESSION_STEER,
+		Payload:        steerPayload,
 	})
 	if err != nil {
 		t.Fatalf("opSessionSteer failed: %v", err)
+	}
+	if ev, ok := gw.cfg.Sessions.RecordedEvent(sess.Id, "queue-test-steer"); !ok || ev.BlockID != "blk-steer-test-steer" || len(gw.orch.ListQueue(sess.Id)) != 0 {
+		t.Fatal("missing steer receipt")
 	}
 	steerResp := steerRespMsg.(*clefpb.SessionSteerResponse)
 	if !steerResp.GetDelivered() || steerResp.GetQueuedInstead() {
