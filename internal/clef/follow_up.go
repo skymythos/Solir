@@ -239,20 +239,24 @@ func (g *Gateway) deliverSteer(sess *clefpb.Session, item *clefpb.QueuedMessage,
 		}
 		return &clefpb.SessionSteerResponse{Delivered: true}, nil
 	}
-	if err := g.claimSteer(item, in); err != nil {
+	if err := g.claimSteer(sess, item, in); err != nil {
 		return nil, err
 	}
 	return g.submitSteer(sess, run, item, key)
 }
 
-func (g *Gateway) claimSteer(item *clefpb.QueuedMessage, in *clefpb.SessionSteerRequest) error {
+func (g *Gateway) claimSteer(sess *clefpb.Session, item *clefpb.QueuedMessage, in *clefpb.SessionSteerRequest) error {
 	sid := item.SessionId
 	if in.QueueItemId == "" {
 		prev := g.cfg.Sessions.History(sid).Latest
-		if prev.ID != in.ExpectedRunId || prev.Mode == "coordinate" {
+		f := in.FollowUp
+		if f == nil {
+			f = &clefpb.FollowUpContext{RunId: prev.ID, ToolId: prev.Tool, WorkspaceMode: prev.Mode, AgentProfileId: &prev.Role}
+		}
+		if prev.ID != in.ExpectedRunId || f.RunId != prev.ID || !g.sameDestination(sess, prev, f) {
 			return errors.New("turn changed")
 		}
-		item.FollowUp = &clefpb.FollowUpContext{RunId: prev.ID, ToolId: prev.Tool, WorkspaceMode: prev.Mode, AgentProfileId: &prev.Role}
+		item.FollowUp = f
 		item.Model = prev.Model
 		item.Effort = prev.Effort
 		if _, err := g.orch.MutateQueue(&clefpb.SessionQueueUpsertRequest{SessionId: sid, Mutation: clefpb.QueueMutationKind_QUEUE_MUTATION_KIND_ENQUEUE, ItemId: item.Id, Prompt: item.Prompt, FollowUp: item.FollowUp, Model: item.Model, Effort: item.Effort}); err != nil {
@@ -262,10 +266,14 @@ func (g *Gateway) claimSteer(item *clefpb.QueuedMessage, in *clefpb.SessionSteer
 	return g.setSteerPending(item, true)
 }
 
+func steerNotSubmitted(err error) bool {
+	return errors.Is(err, adapters.ErrSteerNotSupported) || errors.Is(err, adapters.ErrSessionNotActive)
+}
+
 func (g *Gateway) submitSteer(sess *clefpb.Session, run *clefpb.TurnEvent, item *clefpb.QueuedMessage, key string) (*clefpb.SessionSteerResponse, error) {
 	sid := item.SessionId
 	err := g.adapters.Steer(sid, item.Prompt)
-	if errors.Is(err, adapters.ErrSteerNotSupported) {
+	if steerNotSubmitted(err) {
 		if err := g.setSteerPending(item, false); err != nil {
 			return nil, err
 		}
@@ -315,7 +323,7 @@ func (g *Gateway) legacySteer(sid, prompt string) (*clefpb.SessionSteerResponse,
 		if err == nil {
 			return &clefpb.SessionSteerResponse{Delivered: true}, nil
 		}
-		if !errors.Is(err, adapters.ErrSteerNotSupported) && !errors.Is(err, adapters.ErrSessionNotActive) {
+		if !steerNotSubmitted(err) {
 			return nil, err
 		}
 	}

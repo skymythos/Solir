@@ -34,6 +34,7 @@ message SessionSteerRequest {
   string prompt = 2;
   string expected_run_id = 3;
   string queue_item_id = 4;
+  FollowUpContext follow_up = 5;
 }
 
 message SessionSteerResponse {
