@@ -158,11 +158,12 @@ export function ComposerAppshotPopover() {
           title={t("appshot.buttonLabel")}
           data-testid="solir-appshot-trigger"
           className={cn(
-            "inline-flex size-7 cursor-pointer items-center justify-center rounded-lg transition-colors",
+            "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-[13px] transition-colors",
             triggerButtonClass(Boolean(latestAppshot))
           )}
         >
           <Camera className="size-3.5" />
+          {t("appshot.buttonLabel")}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 space-y-3 rounded-2xl p-3.5">

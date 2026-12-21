@@ -1,3 +1,4 @@
+import { effortLabel, modelLabel } from "../../lib/engineLabels";
 import type { SessionSummary, SessionThreadSummary } from "@solir/protocol";
 import type { AuthoritativeApprovalRecord } from "@solir/stave";
 
@@ -221,7 +222,7 @@ export function formatCompactTime(iso: string): string {
 export function formatThreadRuntimeBadge(cli: string, model?: string, effort?: string): string {
   const parts: string[] = [];
   if (cli) parts.push(cli);
-  if (model) parts.push(model);
-  if (effort) parts.push(effort);
-  return parts.join(" · ");
+  if (model) parts.push(modelLabel(model));
+  if (effort) parts.push(effortLabel(effort));
+  return parts.join(" ");
 }
