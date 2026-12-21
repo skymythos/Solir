@@ -68,7 +68,7 @@ function ThreadTime({ updatedAt }: { updatedAt: string }) {
     <time
       aria-hidden
       dateTime={updatedAt}
-      className="min-w-4 shrink-0 text-right text-[11px] font-normal tabular-nums text-muted-foreground group-has-[[data-state=open]]:invisible group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible"
+      className="sr-only text-right text-[11px] font-normal tabular-nums text-muted-foreground group-has-[[data-state=open]]:invisible group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible"
     >
       {elapsedLabel(minutes, t)}
     </time>
@@ -155,7 +155,7 @@ function SessionLabel(props: RowProps & { shortcut: boolean }) {
       <span
         className={cn(
           "flex shrink-0 items-center justify-center",
-          nested && "w-[18px]",
+          nested && "w-4",
           !nested && "empty:hidden"
         )}
       >
@@ -189,7 +189,7 @@ export function SidebarSessionRow(props: RowProps) {
   return (
     <div
       className={cn(
-        "group relative flex h-8 w-full min-w-0 items-center rounded-lg text-[13px] transition-colors",
+        "group relative flex h-[31px] w-full min-w-0 items-center rounded-[10px] text-[13.5px] transition-colors",
         active && "bg-foreground/[0.09] font-medium text-foreground",
         !active && "text-foreground/85 hover:bg-foreground/[0.05]"
       )}
@@ -207,7 +207,8 @@ export function SidebarSessionRow(props: RowProps) {
         title={`${sess.title} · ${runtime}`}
         onClick={select}
         className={cn(
-          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none",
+          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 text-left focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none",
+          "group-hover:pr-8 group-focus-within:pr-8 [@media(hover:none)]:pr-8",
           shortcut && "pr-8"
         )}
       >

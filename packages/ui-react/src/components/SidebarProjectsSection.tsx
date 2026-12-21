@@ -1,3 +1,4 @@
+import { SidebarEnvironmentMenu } from "./SidebarEnvFilterBar";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, FolderPlus } from "lucide-react";
@@ -203,6 +204,7 @@ export function SidebarProjectsSection({
     <section aria-label={t("ade.projectsTree")}>
       <div className="flex h-7 items-center justify-between pr-1.5 pl-2.5">
         <span className="text-xs font-medium text-muted-foreground">{t("sidebar.workspaces")}</span>
+        <SidebarEnvironmentMenu />
         {groups.length > 0 && (
           <button
             type="button"
