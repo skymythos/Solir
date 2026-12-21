@@ -632,6 +632,7 @@ type SessionSteerRequest struct {
 	Prompt        string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	ExpectedRunId string                 `protobuf:"bytes,3,opt,name=expected_run_id,json=expectedRunId,proto3" json:"expected_run_id,omitempty"`
 	QueueItemId   string                 `protobuf:"bytes,4,opt,name=queue_item_id,json=queueItemId,proto3" json:"queue_item_id,omitempty"`
+	FollowUp      *FollowUpContext       `protobuf:"bytes,5,opt,name=follow_up,json=followUp,proto3" json:"follow_up,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -692,6 +693,13 @@ func (x *SessionSteerRequest) GetQueueItemId() string {
 		return x.QueueItemId
 	}
 	return ""
+}
+
+func (x *SessionSteerRequest) GetFollowUp() *FollowUpContext {
+	if x != nil {
+		return x.FollowUp
+	}
+	return nil
 }
 
 type SessionSteerResponse struct {
@@ -2629,13 +2637,14 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"created_at\x18\b \x01(\tR\tcreatedAt\x12;\n" +
 	"\tfollow_up\x18\t \x01(\v2\x1e.solir.clef.v1.FollowUpContextR\bfollowUp\x12\x1c\n" +
 	"\tuncertain\x18\n" +
-	" \x01(\bR\tuncertain\"\x98\x01\n" +
+	" \x01(\bR\tuncertain\"\xd5\x01\n" +
 	"\x13SessionSteerRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12&\n" +
 	"\x0fexpected_run_id\x18\x03 \x01(\tR\rexpectedRunId\x12\"\n" +
-	"\rqueue_item_id\x18\x04 \x01(\tR\vqueueItemId\"\x7f\n" +
+	"\rqueue_item_id\x18\x04 \x01(\tR\vqueueItemId\x12;\n" +
+	"\tfollow_up\x18\x05 \x01(\v2\x1e.solir.clef.v1.FollowUpContextR\bfollowUp\"\x7f\n" +
 	"\x14SessionSteerResponse\x12\x1c\n" +
 	"\tdelivered\x18\x01 \x01(\bR\tdelivered\x12%\n" +
 	"\x0equeued_instead\x18\x02 \x01(\bR\rqueuedInstead\x12\"\n" +
@@ -2925,30 +2934,31 @@ var file_solir_clef_v1_orchestration_proto_goTypes = []any{
 }
 var file_solir_clef_v1_orchestration_proto_depIdxs = []int32{
 	7,  // 0: solir.clef.v1.QueuedMessage.follow_up:type_name -> solir.clef.v1.FollowUpContext
-	0,  // 1: solir.clef.v1.SessionQueueUpsertRequest.mutation:type_name -> solir.clef.v1.QueueMutationKind
-	7,  // 2: solir.clef.v1.SessionQueueUpsertRequest.follow_up:type_name -> solir.clef.v1.FollowUpContext
-	8,  // 3: solir.clef.v1.SessionQueueListResponse.items:type_name -> solir.clef.v1.QueuedMessage
-	1,  // 4: solir.clef.v1.SubagentActivity.status:type_name -> solir.clef.v1.SubagentStatus
-	2,  // 5: solir.clef.v1.PlanStep.status:type_name -> solir.clef.v1.PlanStepStatus
-	16, // 6: solir.clef.v1.PlanGoalState.steps:type_name -> solir.clef.v1.PlanStep
-	3,  // 7: solir.clef.v1.DagTask.status:type_name -> solir.clef.v1.DagTaskStatus
-	18, // 8: solir.clef.v1.DagTask.exit_proof:type_name -> solir.clef.v1.DurableExitProof
-	19, // 9: solir.clef.v1.DagSnapshot.tasks:type_name -> solir.clef.v1.DagTask
-	20, // 10: solir.clef.v1.DagSnapshot.gates:type_name -> solir.clef.v1.DecisionGate
-	19, // 11: solir.clef.v1.DagDispatchResponse.task:type_name -> solir.clef.v1.DagTask
-	4,  // 12: solir.clef.v1.TrustLedgerEntry.kind:type_name -> solir.clef.v1.TrustEntryKind
-	5,  // 13: solir.clef.v1.TrustLedgerEntry.status:type_name -> solir.clef.v1.TrustEntryStatus
-	27, // 14: solir.clef.v1.TrustLedgerListResponse.entries:type_name -> solir.clef.v1.TrustLedgerEntry
-	4,  // 15: solir.clef.v1.TrustLedgerSetRequest.kind:type_name -> solir.clef.v1.TrustEntryKind
-	35, // 16: solir.clef.v1.AuditReceipt.risk_level:type_name -> solir.clef.v1.RiskLevel
-	6,  // 17: solir.clef.v1.AuditReceipt.decision:type_name -> solir.clef.v1.GuardianDecisionKind
-	31, // 18: solir.clef.v1.AuditReceiptsListResponse.receipts:type_name -> solir.clef.v1.AuditReceipt
-	30, // 19: solir.clef.v1.AuditReceiptsListResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	7,  // 1: solir.clef.v1.SessionSteerRequest.follow_up:type_name -> solir.clef.v1.FollowUpContext
+	0,  // 2: solir.clef.v1.SessionQueueUpsertRequest.mutation:type_name -> solir.clef.v1.QueueMutationKind
+	7,  // 3: solir.clef.v1.SessionQueueUpsertRequest.follow_up:type_name -> solir.clef.v1.FollowUpContext
+	8,  // 4: solir.clef.v1.SessionQueueListResponse.items:type_name -> solir.clef.v1.QueuedMessage
+	1,  // 5: solir.clef.v1.SubagentActivity.status:type_name -> solir.clef.v1.SubagentStatus
+	2,  // 6: solir.clef.v1.PlanStep.status:type_name -> solir.clef.v1.PlanStepStatus
+	16, // 7: solir.clef.v1.PlanGoalState.steps:type_name -> solir.clef.v1.PlanStep
+	3,  // 8: solir.clef.v1.DagTask.status:type_name -> solir.clef.v1.DagTaskStatus
+	18, // 9: solir.clef.v1.DagTask.exit_proof:type_name -> solir.clef.v1.DurableExitProof
+	19, // 10: solir.clef.v1.DagSnapshot.tasks:type_name -> solir.clef.v1.DagTask
+	20, // 11: solir.clef.v1.DagSnapshot.gates:type_name -> solir.clef.v1.DecisionGate
+	19, // 12: solir.clef.v1.DagDispatchResponse.task:type_name -> solir.clef.v1.DagTask
+	4,  // 13: solir.clef.v1.TrustLedgerEntry.kind:type_name -> solir.clef.v1.TrustEntryKind
+	5,  // 14: solir.clef.v1.TrustLedgerEntry.status:type_name -> solir.clef.v1.TrustEntryStatus
+	27, // 15: solir.clef.v1.TrustLedgerListResponse.entries:type_name -> solir.clef.v1.TrustLedgerEntry
+	4,  // 16: solir.clef.v1.TrustLedgerSetRequest.kind:type_name -> solir.clef.v1.TrustEntryKind
+	35, // 17: solir.clef.v1.AuditReceipt.risk_level:type_name -> solir.clef.v1.RiskLevel
+	6,  // 18: solir.clef.v1.AuditReceipt.decision:type_name -> solir.clef.v1.GuardianDecisionKind
+	31, // 19: solir.clef.v1.AuditReceiptsListResponse.receipts:type_name -> solir.clef.v1.AuditReceipt
+	30, // 20: solir.clef.v1.AuditReceiptsListResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_orchestration_proto_init() }
