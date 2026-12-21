@@ -1,0 +1,327 @@
+package clef
+
+import (
+	"context"
+	"errors"
+	"hash/crc32"
+	"strings"
+
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+	"google.golang.org/protobuf/proto"
+)
+
+func (g *Gateway) lockQueue(sid string) func() {
+	lock := &g.followUps[crc32.ChecksumIEEE([]byte(sid))%64]
+	lock.Lock()
+	return lock.Unlock
+}
+
+func currentFollowUp(run *clefpb.TurnEvent, id string) bool {
+	if id == "" || run.GetRunId() != id {
+		return false
+	}
+	switch run.Status {
+	case "accepted", "running", "waiting_approval":
+		return true
+	}
+	return false
+}
+
+func (g *Gateway) checkQueueMutation(conn *peerConn, sess *clefpb.Session, in *clefpb.SessionQueueUpsertRequest) error {
+	f := in.FollowUp
+	if f == nil && !hasBoundMessage(g.orch.ListQueue(sess.Id)) {
+		return nil
+	}
+	if err := requireLocalIPCPeer(conn, "follow-ups require the local host"); err != nil {
+		return err
+	}
+	if f == nil {
+		return nil
+	}
+	if in.Mutation != clefpb.QueueMutationKind_QUEUE_MUTATION_KIND_ENQUEUE || !isSingleSafeSegment(in.ItemId) {
+		return errors.New("invalid follow-up identity")
+	}
+	if g.cfg.Sessions == nil || !currentFollowUp(g.runSnapshot(sess.Id), f.RunId) {
+		return errors.New("turn changed")
+	}
+	prev := g.cfg.Sessions.History(sess.Id).Latest
+	if prev.ID != f.RunId || !g.sameDestination(sess, prev, f) {
+		return errors.New("follow-up requires the same local thread settings")
+	}
+	if _, ok := g.cfg.Sessions.RecordedEvent(sess.Id, "queue-"+in.ItemId); ok {
+		return errors.New("follow-up already delivered")
+	}
+	return nil
+}
+
+func hasBoundMessage(queue []*clefpb.QueuedMessage) bool {
+	for _, item := range queue {
+		if item.FollowUp != nil || item.Uncertain {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Gateway) localThread(sess *clefpb.Session) bool {
+	return g.sshHostForSession(sess.Id) == "" && sess.ExecutionEnv != clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE
+}
+
+func (g *Gateway) sameDestination(sess *clefpb.Session, prev sessionlog.RunFact, f *clefpb.FollowUpContext) bool {
+	return g.localThread(sess) && prev.Mode != "coordinate" && prev.Mode == f.WorkspaceMode && prev.Tool == f.ToolId && prev.Role == f.GetAgentProfileId()
+}
+
+func (g *Gateway) advanceQueue(ctx context.Context, conn *peerConn, sid, runID string) error {
+	if g.orch == nil || ctx.Err() != nil {
+		return nil
+	}
+	unlock := g.lockQueue(sid)
+	defer unlock()
+	items := g.orch.ListQueue(sid)
+	if len(items) == 0 || items[0].FollowUp.GetRunId() != runID || items[0].Uncertain {
+		return nil
+	}
+	return g.sendQueued(ctx, conn, items[0], runID)
+}
+
+func completedRun(run *clefpb.TurnEvent, id string) bool {
+	return run.GetStatus() == "done" && run.GetRunId() == id
+}
+
+func queuedPrompt(item *clefpb.QueuedMessage) *clefpb.SendPromptRequest {
+	in := &clefpb.SendPromptRequest{SessionId: item.SessionId, Prompt: item.Prompt, Model: item.Model, Effort: item.Effort, Attachments: item.Attachments, WorkspaceMode: "read"}
+	if f := item.FollowUp; f != nil {
+		in.ToolId = f.ToolId
+		in.WorkspaceMode = f.WorkspaceMode
+		in.MountedSkills = f.MountedSkills
+		in.MountedMcps = f.MountedMcps
+		in.CollaborationMode = f.CollaborationMode
+		in.AgentProfileId = f.AgentProfileId
+	}
+	return in
+}
+
+func (g *Gateway) sendQueued(ctx context.Context, conn *peerConn, item *clefpb.QueuedMessage, after string) error {
+	if err := requireLocalIPCPeer(conn, "follow-ups require the local host"); err != nil {
+		return err
+	}
+	sid := item.SessionId
+	if _, busy := g.admissions.LoadOrStore(sid, struct{}{}); busy {
+		return errors.New("another turn is being prepared")
+	}
+	defer g.admissions.Delete(sid)
+	run := g.runSnapshot(sid)
+	if after != "" && !completedRun(run, after) {
+		return errors.New("turn changed")
+	}
+	in := queuedPrompt(item)
+	sess, err := g.prepareSessionSend(in)
+	if err != nil {
+		return err
+	}
+	if !g.localThread(sess) {
+		return errors.New("local thread required")
+	}
+	if item.FollowUp != nil && !g.sameDestination(sess, g.cfg.Sessions.History(sid).Latest, item.FollowUp) {
+		return errors.New("thread settings changed")
+	}
+	receipt, err := g.sendLocalPrompt(ctx, conn, in, "queue-"+item.Id, nil)
+	if err != nil {
+		return err
+	}
+	if receipt.GetRunId() == "" {
+		return errors.New("missing turn receipt")
+	}
+	g.completeQueueItem(item, after, receipt.RunId)
+	return nil
+}
+
+func (g *Gateway) completeQueueItem(item *clefpb.QueuedMessage, after, next string) {
+	s := g.orch
+	s.mu.Lock()
+	sid := item.SessionId
+	queue := s.queues[sid]
+	kept := queue[:0]
+	for _, q := range queue {
+		if q.Id == item.Id {
+			continue
+		}
+		if after != "" && q.FollowUp.GetRunId() == after && !q.Uncertain {
+			q.FollowUp.RunId = next
+		}
+		kept = append(kept, q)
+	}
+	reindexQueue(kept)
+	s.queues[sid] = kept
+	snapshot := cloneQueuedList(kept)
+	s.mu.Unlock()
+	g.savePersistedState()
+	g.publishQueue(sid, snapshot)
+}
+
+func (g *Gateway) opSessionSteer(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.SessionSteerRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
+	}
+	sess, err := g.activeSession(in.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	sid := sess.Id
+	unlock := g.lockQueue(sid)
+	defer unlock()
+	if in.ExpectedRunId != "" || in.QueueItemId != "" {
+		if err := requireLocalIPCPeer(conn, "follow-ups require the local host"); err != nil {
+			return nil, err
+		}
+	}
+	item := &clefpb.QueuedMessage{SessionId: sid, Prompt: strings.TrimSpace(in.Prompt), Id: req.IdempotencyKey}
+	if in.QueueItemId == "" {
+		if item.Prompt == "" {
+			return nil, errors.New("prompt is required")
+		}
+		return g.deliverSteer(sess, item, &in)
+	}
+	return g.sendQueueItem(ctx, conn, sess, &in)
+}
+
+func (g *Gateway) sendQueueItem(ctx context.Context, conn *peerConn, sess *clefpb.Session, in *clefpb.SessionSteerRequest) (proto.Message, error) {
+	sid := sess.Id
+	item := findQueued(g.orch.ListQueue(sid), in.QueueItemId)
+	if item == nil || item.Uncertain || item.Prompt != in.Prompt {
+		return nil, errors.New("queued message changed or unresolved")
+	}
+	if in.ExpectedRunId == "" {
+		if err := g.sendQueued(ctx, conn, item, ""); err != nil {
+			return nil, err
+		}
+		return &clefpb.SessionSteerResponse{Delivered: true, QueueItemId: item.Id}, nil
+	}
+	if len(item.Attachments) > 0 || item.FollowUp.GetRunId() != in.ExpectedRunId {
+		return nil, errors.New("cannot steer with this message")
+	}
+	return g.deliverSteer(sess, item, in)
+}
+
+func findQueued(items []*clefpb.QueuedMessage, id string) *clefpb.QueuedMessage {
+	for _, item := range items {
+		if item.Id == id {
+			return item
+		}
+	}
+	return nil
+}
+
+func (g *Gateway) deliverSteer(sess *clefpb.Session, item *clefpb.QueuedMessage, in *clefpb.SessionSteerRequest) (*clefpb.SessionSteerResponse, error) {
+	sid := sess.Id
+	if _, busy := g.admissions.LoadOrStore(sid, struct{}{}); busy {
+		return nil, errors.New("another turn is being prepared")
+	}
+	defer g.admissions.Delete(sid)
+	run := g.runSnapshot(sid)
+	if in.ExpectedRunId == "" {
+		return g.legacySteer(sid, item.Prompt)
+	}
+	if !currentFollowUp(run, in.ExpectedRunId) || g.cfg.Sessions == nil || g.adapters == nil {
+		return nil, errors.New("turn changed")
+	}
+	if !isSingleSafeSegment(item.Id) {
+		return nil, errors.New("missing follow-up identity")
+	}
+	key := "queue-" + item.Id
+	if ev, ok := g.cfg.Sessions.RecordedEvent(sid, key); ok {
+		previous := envelopeToStreamBlock(ev, run.ToolId)
+		if ev.BlockID != "blk-steer-"+item.Id || previous.Content != g.scrubber.ScrubString(item.Prompt) || previous.GetMeta().GetTurnId() != in.ExpectedRunId {
+			return nil, errors.New("follow-up already used")
+		}
+		return &clefpb.SessionSteerResponse{Delivered: true}, nil
+	}
+	if err := g.claimSteer(item, in); err != nil {
+		return nil, err
+	}
+	return g.submitSteer(sess, run, item, key)
+}
+
+func (g *Gateway) claimSteer(item *clefpb.QueuedMessage, in *clefpb.SessionSteerRequest) error {
+	sid := item.SessionId
+	if in.QueueItemId == "" {
+		prev := g.cfg.Sessions.History(sid).Latest
+		if prev.ID != in.ExpectedRunId || prev.Mode == "coordinate" {
+			return errors.New("turn changed")
+		}
+		item.FollowUp = &clefpb.FollowUpContext{RunId: prev.ID, ToolId: prev.Tool, WorkspaceMode: prev.Mode, AgentProfileId: &prev.Role}
+		item.Model = prev.Model
+		item.Effort = prev.Effort
+		if _, err := g.orch.MutateQueue(&clefpb.SessionQueueUpsertRequest{SessionId: sid, Mutation: clefpb.QueueMutationKind_QUEUE_MUTATION_KIND_ENQUEUE, ItemId: item.Id, Prompt: item.Prompt, FollowUp: item.FollowUp, Model: item.Model, Effort: item.Effort}); err != nil {
+			return err
+		}
+	}
+	return g.setSteerPending(item, true)
+}
+
+func (g *Gateway) submitSteer(sess *clefpb.Session, run *clefpb.TurnEvent, item *clefpb.QueuedMessage, key string) (*clefpb.SessionSteerResponse, error) {
+	sid := item.SessionId
+	err := g.adapters.Steer(sid, item.Prompt)
+	if errors.Is(err, adapters.ErrSteerNotSupported) {
+		if err := g.setSteerPending(item, false); err != nil {
+			return nil, err
+		}
+		return &clefpb.SessionSteerResponse{QueuedInstead: true, QueueItemId: item.Id}, nil
+	}
+	if err != nil {
+		g.publishQueue(sid, g.orch.ListQueue(sid))
+		return nil, err
+	}
+	ev, duplicate, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: sid, Title: sess.Title, ProjectID: sess.ProjectId, CLI: run.ToolId, Type: "chat.steer", BlockID: "blk-steer-" + item.Id, BlockKind: sessionlog.BlockText, IdempotencyKey: key, Payload: map[string]any{"role": "user", "content": g.scrubber.ScrubString(item.Prompt), "turnId": run.RunId, "cli": run.ToolId}})
+	if err != nil {
+		g.publishQueue(sid, g.orch.ListQueue(sid))
+		return nil, err
+	}
+	if !duplicate {
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sid, envelopeToStreamBlock(ev, run.ToolId))
+	}
+	g.completeQueueItem(item, "", "")
+	return &clefpb.SessionSteerResponse{Delivered: true}, nil
+}
+
+func (g *Gateway) setSteerPending(item *clefpb.QueuedMessage, pending bool) error {
+	s := g.orch
+	s.mu.Lock()
+	queue := s.queues[item.SessionId]
+	claimed := findQueued(queue, item.Id)
+	if claimed == nil {
+		s.mu.Unlock()
+		return errors.New("follow-up no longer available")
+	}
+	claimed.Uncertain = pending
+	snapshot := cloneQueuedList(queue)
+	s.mu.Unlock()
+	if err := g.writePersistedState(); err != nil {
+		g.publishQueue(item.SessionId, snapshot)
+		return err
+	}
+	if !pending {
+		g.publishQueue(item.SessionId, snapshot)
+	}
+	return nil
+}
+
+func (g *Gateway) legacySteer(sid, prompt string) (*clefpb.SessionSteerResponse, error) {
+	if g.adapters != nil {
+		err := g.adapters.Steer(sid, prompt)
+		if err == nil {
+			return &clefpb.SessionSteerResponse{Delivered: true}, nil
+		}
+		if !errors.Is(err, adapters.ErrSteerNotSupported) && !errors.Is(err, adapters.ErrSessionNotActive) {
+			return nil, err
+		}
+	}
+	resp, err := g.mutateSessionQueue(&clefpb.SessionQueueUpsertRequest{SessionId: sid, Mutation: clefpb.QueueMutationKind_QUEUE_MUTATION_KIND_ENQUEUE, Prompt: prompt})
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.SessionSteerResponse{QueuedInstead: true, QueueItemId: resp.Items[len(resp.Items)-1].Id}, nil
+}

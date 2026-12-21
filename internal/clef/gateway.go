@@ -115,6 +115,7 @@ type Gateway struct {
 
 	createMu           sync.Mutex
 	admissions         sync.Map
+	followUps          [64]sync.Mutex
 	turnModes          sync.Map
 	worktreeMu         sync.Mutex
 	stateMu            sync.RWMutex

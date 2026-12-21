@@ -16,6 +16,8 @@ import type { NonEmptyTrimmedString } from "./parsePrimitives";
 export type OrchestrationAppIntent =
   | ({
       readonly kind: "session.steer";
+      readonly queueItemId?: string;
+      readonly expectedRunId?: string;
       readonly fromComposer?: boolean;
       readonly sessionId: string;
       readonly prompt: string;
@@ -23,6 +25,7 @@ export type OrchestrationAppIntent =
     } & JsonObject)
   | ({
       readonly kind: "session.queueUpsert";
+      readonly expectedRunId?: string;
       readonly fromComposer?: boolean;
       readonly sessionId: string;
       readonly mutation: QueueMutationKindName;
@@ -133,6 +136,8 @@ export type OrchestrationAppIntent =
 export type OrchestrationParsedOverrides = OrchestrationReviewParsedOverrides & {
   readonly "session.steer": {
     readonly kind: "session.steer";
+    readonly queueItemId?: NonEmptyTrimmedString;
+    readonly expectedRunId?: NonEmptyTrimmedString;
     readonly fromComposer?: boolean;
     readonly sessionId: NonEmptyTrimmedString;
     readonly prompt: NonEmptyTrimmedString;
@@ -140,6 +145,7 @@ export type OrchestrationParsedOverrides = OrchestrationReviewParsedOverrides & 
   };
   readonly "session.queueUpsert": {
     readonly kind: "session.queueUpsert";
+    readonly expectedRunId?: NonEmptyTrimmedString;
     readonly fromComposer?: boolean;
     readonly sessionId: NonEmptyTrimmedString;
     readonly mutation: QueueMutationKindName;
