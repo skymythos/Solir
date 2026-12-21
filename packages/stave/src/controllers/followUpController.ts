@@ -50,6 +50,10 @@ export async function handleSessionSteer(
         prompt,
         expectedRunId: intent.expectedRunId,
         queueItemId: intent.queueItemId,
+        followUp: followUpContext(
+          sent,
+          fromComposer && !intent.queueItemId && intent.expectedRunId
+        ),
       },
       resSchema: SessionSteerResponseSchema,
       idempotencyKey: intent.idempotencyKey,
