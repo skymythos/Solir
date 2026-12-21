@@ -114,6 +114,8 @@ export function mapQueuedMessage(pb: QueuedMessage): QueuedMessageItem {
     model: pb.model,
     effort: pb.effort,
     attachments: [...pb.attachments],
+    runId: pb.followUp?.runId,
+    uncertain: pb.uncertain,
     position: pb.position,
     createdAt: pb.createdAt || new Date().toISOString(),
   };

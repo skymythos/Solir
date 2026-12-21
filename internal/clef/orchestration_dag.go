@@ -99,6 +99,7 @@ func (s *OrchestrationStore) enqueueLocked(sid string, req *clefpb.SessionQueueU
 	}
 	item := &clefpb.QueuedMessage{
 		Id:          itemID,
+		FollowUp:    proto.CloneOf(req.FollowUp),
 		SessionId:   sid,
 		Prompt:      prompt,
 		Model:       strings.TrimSpace(req.GetModel()),
@@ -123,6 +124,9 @@ func (s *OrchestrationStore) updateQueuedLocked(sid string, req *clefpb.SessionQ
 	for _, item := range cur {
 		if item.GetId() != itemID {
 			continue
+		}
+		if item.Uncertain {
+			return nil, errors.New("delivery unresolved")
 		}
 		item.Prompt = prompt
 		if m := strings.TrimSpace(req.GetModel()); m != "" {

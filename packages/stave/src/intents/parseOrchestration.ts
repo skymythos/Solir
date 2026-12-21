@@ -41,6 +41,8 @@ function parseSessionSteer(intent: IntentByKind<"session.steer">): ParsedIntentR
     ok: true,
     intent: {
       kind: "session.steer",
+      queueItemId: parseOptionalNonEmptyTrimmed(intent.queueItemId),
+      expectedRunId: parseOptionalNonEmptyTrimmed(intent.expectedRunId),
       fromComposer: intent.fromComposer,
       sessionId,
       prompt,
@@ -61,6 +63,7 @@ function parseSessionQueueUpsert(intent: IntentByKind<"session.queueUpsert">): P
     ok: true,
     intent: {
       kind: "session.queueUpsert",
+      expectedRunId: parseOptionalNonEmptyTrimmed(intent.expectedRunId),
       fromComposer: intent.fromComposer,
       sessionId,
       mutation: intent.mutation,
