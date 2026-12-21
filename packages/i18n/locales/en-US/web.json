@@ -608,6 +608,7 @@
   "composer.queuePaused": "Paused",
   "composer.queueUnknown": "Delivery unconfirmed",
   "composer.steered": "Steered this turn",
+  "sidebar.allEnvironments": "All environments",
   "composer.queueTitle": "Queued follow-ups",
   "composer.queueSendNow": "Send now",
   "composer.queueEdit": "Edit",
