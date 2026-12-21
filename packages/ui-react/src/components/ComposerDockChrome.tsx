@@ -16,16 +16,23 @@ function sendButtonClass(canSend: boolean): string {
 
 function ComposerActionButton({
   isStreaming,
+  onSteer,
   canSend,
 }: {
   readonly isStreaming: boolean;
   readonly canSend: boolean;
+  readonly onSteer: () => void;
 }) {
   const { t } = useI18n();
-  if (isStreaming) return <StopButton />;
+  if (isStreaming && !canSend) return null;
   return (
     <button
       type="submit"
+      onClick={(event) => {
+        if (!isStreaming || !(event.metaKey || event.ctrlKey)) return;
+        event.preventDefault();
+        onSteer();
+      }}
       disabled={!canSend}
       aria-label={t("composer.send")}
       title={t("composer.send")}
@@ -40,10 +47,12 @@ function ComposerActionButton({
 }
 
 export function ComposerToolbar({
+  onSteer,
   canSend,
   isStreaming,
 }: {
   readonly canSend: boolean;
+  readonly onSteer: () => void;
   readonly isStreaming: boolean;
 }) {
   return (
@@ -57,8 +66,9 @@ export function ComposerToolbar({
         <ComposerEngineControls />
         <ComposerDictationPopover />
       </div>
-      <div className="flex shrink-0 items-center">
-        <ComposerActionButton isStreaming={isStreaming} canSend={canSend} />
+      <div className="flex shrink-0 items-center gap-1">
+        {isStreaming && <StopButton />}
+        <ComposerActionButton onSteer={onSteer} isStreaming={isStreaming} canSend={canSend} />
       </div>
     </div>
   );

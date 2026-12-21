@@ -11,6 +11,7 @@ export interface ComposerSubmitTarget {
   readonly mountedSkills: readonly string[];
   readonly mountedMcps: readonly string[];
   readonly isStreaming: boolean;
+  readonly followUpRunId?: string;
 }
 
 export function collectSessionUserPrompts(
@@ -53,9 +54,9 @@ export function dispatchComposerSubmit(
   dispatch: IntentDispatcher["dispatch"],
   st: ComposerSubmitTarget,
   trimmed: string,
-  verifyScriptSha256?: string
+  { verifyScriptSha256, steer = false }: { verifyScriptSha256?: string; steer?: boolean } = {}
 ): void {
-  if (st.isStreaming) return;
+  if (st.isStreaming) return dispatchFollowUp(dispatch, st, trimmed, steer);
   const slashResult = tryDirectSlashSubmit(trimmed, st.activeSessionId, dispatch);
   if (slashResult.handled) {
     if (st.viewKey) void dispatch({ kind: "composer.edit", viewKey: st.viewKey, text: "" });
@@ -137,4 +138,32 @@ export function hasFileTransfer(dataTransfer: DataTransfer | null): boolean {
     return Array.from(dataTransfer.types).includes("Files");
   }
   return false;
+}
+
+function dispatchFollowUp(
+  dispatch: IntentDispatcher["dispatch"],
+  st: ComposerSubmitTarget,
+  trimmed: string,
+  steer: boolean
+) {
+  if (!st.followUpRunId || !trimmed) return;
+  const target = {
+    sessionId: st.activeSessionId,
+    prompt: trimmed,
+    expectedRunId: st.followUpRunId,
+    fromComposer: true,
+  };
+  if (steer && !st.attachments.length) {
+    void dispatch({ kind: "session.steer", ...target, idempotencyKey: crypto.randomUUID() });
+    return;
+  }
+  void dispatch({
+    kind: "session.queueUpsert",
+    ...target,
+    mutation: "enqueue",
+    itemId: crypto.randomUUID(),
+    model: st.selectedModel,
+    effort: st.selectedEffort,
+  });
+  return;
 }
