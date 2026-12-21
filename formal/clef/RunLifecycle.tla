@@ -28,14 +28,15 @@ Finish(r) == /\ Open /\ r = head /\ r \notin finished
              /\ committed' = IF state' = "done" THEN target ELSE committed
              /\ UNCHANGED <<head,target,reviewed,sent,stop,bound,delivery>>
 Resolve == \E r \in 1..Runs : Finish(r)
-Enqueue == /\ delivery = "empty" /\ state = "running"
+CanSteer == state \in {"accepted","running"}
+Enqueue == /\ delivery = "empty" /\ CanSteer
            /\ bound' = head /\ delivery' = "pending"
            /\ UNCHANGED <<head,state,target,committed,reviewed,sent,finished,stop>>
-ClaimSteer == /\ delivery = "pending" /\ bound = head /\ state = "running"
+ClaimSteer == /\ delivery = "pending" /\ bound = head /\ CanSteer
               /\ delivery' = "claimed"
               /\ UNCHANGED <<head,state,target,committed,reviewed,sent,finished,stop,bound>>
 SteerReceipt == /\ delivery = "claimed"
-                /\ delivery' \in {"steered","uncertain","pending"}
+                /\ delivery' \in IF state = "accepted" THEN {"pending"} ELSE {"steered","uncertain","pending"}
                 /\ UNCHANGED <<head,state,target,committed,reviewed,sent,finished,stop,bound>>
 Advance == /\ delivery = "pending" /\ head = bound /\ head < Runs
            /\ state = "done" /\ delivery' = "sent" /\ state' = "accepted"
@@ -50,6 +51,6 @@ PreciseStop == [][state' = "stopping" /\ state # state' => stop = head]_vars
 SuccessOnly == [][committed # committed' => state' = "done" /\ head \in sent]_vars
 Exclusive == [][(delivery \in {"sent","steered","uncertain"}) => delivery' = delivery]_vars
 BoundSuccess == [][delivery' = "sent" /\ delivery # delivery' => state = "done" /\ bound = head /\ delivery = "pending"]_vars
-SteerLive == [][delivery' = "claimed" /\ delivery # delivery' => state = "running" /\ bound = head]_vars
+SteerLive == [][delivery' = "claimed" /\ delivery # delivery' => CanSteer /\ bound = head]_vars
 NoRetry == [][state' = "running" /\ state # state' => head \notin sent]_vars
 =============================================================================

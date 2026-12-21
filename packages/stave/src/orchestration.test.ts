@@ -625,6 +625,43 @@ describe("Stage B Orchestration, Governance, Review & Attention", () => {
     graph.dispose();
   });
 
+  it("sends the composer context only for a new bound steer", async () => {
+    const env = createOrchestrationTestHarness((req) => {
+      if (req.op !== ClefOp.SESSION_STEER) return null;
+      return toBinary(
+        SessionSteerResponseSchema,
+        create(SessionSteerResponseSchema, { queuedInstead: true, queueItemId: "follow" })
+      );
+    });
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.select", sessionId: "sess-main" });
+    await dispatch({ kind: "composer.toggleSkill", name: "review" });
+    await dispatch({ kind: "composer.toggleMcp", name: "docs" });
+    await dispatch({ kind: "composer.setCollaborationMode", mode: "plan" });
+    const steer = {
+      kind: "session.steer",
+      sessionId: "sess-main",
+      prompt: "Check this",
+      expectedRunId: "run-1",
+    } as const;
+    await dispatch({ ...steer, idempotencyKey: "follow", fromComposer: true });
+    await dispatch({ ...steer, idempotencyKey: "retry", queueItemId: "follow" });
+    const requests = env.sentRequests
+      .filter((req) => req.op === ClefOp.SESSION_STEER)
+      .map((req) => fromBinary(SessionSteerRequestSchema, req.payload));
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.followUp).toMatchObject({
+      runId: "run-1",
+      mountedSkills: ["review"],
+      mountedMcps: ["docs"],
+      collaborationMode: "plan",
+    });
+    expect(requests[1]?.followUp).toBeUndefined();
+    graph.dispose();
+  });
+
   it("handles queue upsert, update, reorder, remove, clear, list, and steer -> queue sync delta", async () => {
     let steerMode: "deliver" | "queue" = "deliver";
     const env = createOrchestrationTestHarness((req) => {

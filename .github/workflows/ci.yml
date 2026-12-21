@@ -47,8 +47,10 @@ jobs:
       - name: Install Rust cache
         uses: Swatinem/rust-cache@v2
 
-      - name: Install Buf CLI
+      - name: Install Buf CLI and check Protobuf
         uses: bufbuild/buf-action@v1
+        with:
+          pr_comment: false
 
       - name: Install Go quality tools (golangci-lint v2 & govulncheck)
         run: |
