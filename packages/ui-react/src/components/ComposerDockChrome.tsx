@@ -1,4 +1,5 @@
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Plus, Square } from "lucide-react";
+import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
 import { ModeSelect } from "./ThreadControls";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
@@ -46,6 +47,28 @@ function ComposerActionButton({
   );
 }
 
+function ComposerExtras() {
+  const { t } = useI18n();
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={t("composer.attachTooltip")}
+          title={t("composer.attachTooltip")}
+          className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/[0.06]"
+        >
+          <Plus className="size-[18px]" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" side="top" className="w-auto min-w-44 p-1">
+        <AttachmentUploadButton />
+        <ComposerAppshotPopover />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function ComposerToolbar({
   onSteer,
   canSend,
@@ -58,8 +81,7 @@ export function ComposerToolbar({
   return (
     <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
       <div className="flex shrink-0 items-center gap-0.5">
-        <AttachmentUploadButton />
-        <ComposerAppshotPopover />
+        <ComposerExtras />
         <ModeSelect />
       </div>
       <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-0.5">
