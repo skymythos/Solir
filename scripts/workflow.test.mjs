@@ -2,19 +2,22 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
+  chmodSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
   symlinkSync,
   renameSync,
+  statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { review, template } from "./product-review.mjs";
 import { crc32, deflateSync } from "node:zlib";
-import { modelTargets, suggestedSkills } from "./workflow-scope.mjs";
+import { digest, modelTargets, suggestedSkills } from "./workflow-scope.mjs";
 
 function project(t) {
   const cwd = mkdtempSync(join(tmpdir(), "solir-workflow-"));
@@ -114,7 +117,9 @@ test("a settled request still needs its technical plan before dispatch or implem
     "packages/ui-react/src/Composer.tsx",
     "packages/stave/src/controllers/chatController.ts",
   ];
-  assert.match(flow("plan", "--", ...scopes), /System plan required/);
+  const hint = flow("plan", "--", ...scopes);
+  assert.match(hint, /System plan required/);
+  assert.match(hint, /product:check preview/);
   const record = template("exact", scopes);
   Object.assign(record.plan, { request: "Keep each draft", basis: "Existing behavior" });
   const system = record.plan.architecture;
@@ -152,6 +157,10 @@ test("analysis is read-only, precise repairs need a basis and prototype permissi
     Object.assign(item.plan.architecture, localPlan);
     if (kind === "prototype") {
       assert.throws(() => review(item, "implement", "item"), /isolated/);
+      item.plan.scopes = ["prototype/item"];
+      review(item, "implement", "item");
+      item.plan.visual = true;
+      assert.throws(() => review(item, "review", "item"), /real-page design/);
       continue;
     }
     review(item, "implement", "item");
@@ -160,14 +169,48 @@ test("analysis is read-only, precise repairs need a basis and prototype permissi
   }
 });
 
+const pageOwner = "packages/ui-react/src/Composer.tsx";
+
+function pageFixture(cwd, dir, write) {
+  const modules = [
+    "apps/canvas/src/main.tsx",
+    "packages/ui-react/src/components/workspace/SolirWorkspace.tsx",
+    pageOwner,
+  ];
+  const sources = {};
+  for (const path of modules) {
+    mkdirSync(join(cwd, path, ".."), { recursive: true });
+    write(path, "original");
+    sources[path] = statSync(join(cwd, path)).mode + ":" + digest("original");
+  }
+  for (const name of ["base", "choice"]) {
+    const folder = join(dir, "previews", name);
+    mkdirSync(folder, { recursive: true });
+    if (name === "choice") sources[pageOwner] = "changed";
+    writeFileSync(join(folder, "index.html"), name);
+    writeFileSync(
+      join(folder, "build.json"),
+      JSON.stringify({ modules, sources, build: digest(name) })
+    );
+  }
+}
+
 function journey(t) {
   const { cwd, write, product } = project(t);
-  const path = product("init", "handoff", "design", "--", "main.ts");
+  const path = product("init", "handoff", "design", "--", "main.ts", pageOwner);
   const dir = join(cwd, path, "..");
   const record = JSON.parse(readFileSync(join(cwd, path)));
   const save = () => write(path, JSON.stringify(record));
   const run = (phase, ...args) => product(phase, "handoff", ...args);
   const { plan } = record;
+  pageFixture(cwd, dir, write);
+  Object.assign(plan.preview, {
+    owner: pageOwner,
+    variant: "choice",
+    viewport: "desktop",
+    fixtures: "sample thread",
+    control: "unchanged sidebar",
+  });
   plan.request = "Continue the current thread in another runtime";
   fillSystemPlan(plan.architecture);
   plan.architecture.statechart = {
@@ -199,7 +242,7 @@ function journey(t) {
   });
   const j = d.journeys[0];
   j.cancel = "keep old runtime";
-  const image = (name, index) => {
+  const image = (name, index, width = 1) => {
     const chunk = (name, data) => {
       const bytes = Buffer.alloc(data.length + 12);
       bytes.writeUInt32BE(data.length);
@@ -208,15 +251,18 @@ function journey(t) {
       bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4);
       return bytes;
     };
+    const header = Buffer.from("00000001000000010806000000", "hex");
+    header.writeUInt32BE(width);
     const png = Buffer.concat([
       Buffer.from("89504e470d0a1a0a", "hex"),
-      chunk("IHDR", Buffer.from("00000001000000010806000000", "hex")),
-      chunk("IDAT", deflateSync(Buffer.from([0, index, 0, 0, 255]))),
+      chunk("IHDR", header),
+      chunk("IDAT", deflateSync(Buffer.from([0, ...Array(width).fill([index, 0, 0, 255]).flat()]))),
       chunk("IEND", Buffer.alloc(0)),
     ]);
     writeFileSync(join(dir, name), png);
   };
   image("anchor.png", 1);
+  image("before.png", 0);
   for (const [i, frame] of j.frames.entries()) {
     Object.assign(frame, { visible: "thread", screen: "chat", action: "continue" });
     image(frame.image, i + 2);
@@ -224,6 +270,93 @@ function journey(t) {
   save();
   return { cwd, dir, write, record, run, save, image };
 }
+
+test("visual reviews bind the real page baseline, scoped variant and rendered owner", (t) => {
+  const { cwd, dir, record, write, run, save, image } = journey(t);
+  const p = record.plan.preview;
+  delete record.plan.preview;
+  save();
+  assert.throws(() => run("review"), /real-page/);
+  record.plan.preview = p;
+  p.owner = "prototype/standalone.html";
+  save();
+  assert.throws(() => run("review"), /real Canvas/);
+  p.owner = pageOwner;
+  save();
+  chmodSync(join(cwd, pageOwner), 0o600);
+  assert.match(run("review"), /Current page/);
+  image("choice.png", 3, 2);
+  assert.throws(() => run("review"), /baseline size/);
+  image("choice.png", 3);
+  const build = run("review").split(" ").at(-1);
+  record.approval = { by: "user", version: build, message: "Use this page" };
+  save();
+  const manifest = join(dir, "previews/choice/build.json");
+  const original = JSON.parse(readFileSync(manifest));
+  for (const [mutate, reason] of [
+    [(m) => m.modules.pop(), /owner missing/],
+    [(m) => m.modules.shift(), /Missing Canvas/],
+    [
+      (m) => {
+        m.sources[m.modules[0]] = "replaced";
+      },
+      /outside scope/,
+    ],
+    [
+      (m) => {
+        m.sources[pageOwner] = m.sources[m.modules[0]];
+      },
+      /changed page/,
+    ],
+  ]) {
+    const m = structuredClone(original);
+    mutate(m);
+    writeFileSync(manifest, JSON.stringify(m));
+    assert.throws(() => run("review"), reason);
+  }
+  writeFileSync(manifest, JSON.stringify(original));
+  writeFileSync(
+    manifest,
+    JSON.stringify({ ...original, sources: { ...original.sources, [pageOwner]: "other version" } })
+  );
+  assert.throws(() => run("implement", "--", pageOwner), /user decision/);
+  writeFileSync(manifest, JSON.stringify(original));
+  write(pageOwner, "changed after recording");
+  assert.throws(() => run("review"), /baseline changed/);
+  write(pageOwner, "original");
+  writeFileSync(join(dir, "previews/choice/index.html"), "recreated shell");
+  assert.throws(() => run("review"), /build changed/);
+});
+
+test("native previews require the actual owner and distinct binary artifacts", (t) => {
+  const { record, cwd, run, save, write } = journey(t);
+  const owner = "apps/ios/Sources/Window.swift";
+  mkdirSync(join(cwd, "apps/ios/Sources"), { recursive: true });
+  write(owner, "Window");
+  const plan = record.plan;
+  plan.scopes = [owner];
+  plan.architecture = template("design", plan.scopes).plan.architecture;
+  fillSystemPlan(plan.architecture);
+  Object.assign(plan.preview, {
+    surface: "mobile",
+    owner,
+    sourceHash: digest("Window"),
+    baseBuild: "app",
+    variantBuild: "app2",
+  });
+  write("app", "original");
+  write("app2", "original");
+  save();
+  assert.throws(() => run("review"), /distinct native/);
+  write("app2", "candidate");
+  run("review");
+  write(owner, "new window");
+  assert.throws(() => run("review"), /Native page baseline changed/);
+  write(owner, "Window");
+  plan.preview.variantBuild = "mock.html";
+  save();
+  assert.throws(() => run("review"), /native build/);
+});
 
 test("design decision binds user, full journey, scopes and pixels", (t) => {
   const { record, run, save, image, dir } = journey(t);
@@ -264,6 +397,12 @@ test("delivery binds scenario, implementation, binary, inputs and actual frames"
   record.run = { surface: "tauri", build: "app", inputs: [], inputsUsed: ["keyboard", "mouse"] };
   save();
   run("implement", "--", "main.ts");
+  record.run.surface = "preview";
+  save();
+  assert.throws(() => run("begin"), /shipped UI/);
+  record.run.surface = "tauri";
+  write(pageOwner, "implemented after preview");
+  save();
   const capture = run("begin").split("\n")[0].split(" ").at(-1);
   const primary = {};
   Object.assign(record.outcome, {
@@ -321,6 +460,9 @@ test("runtime instructions and relevant skills point to the same workflow", () =
     assert.ok(text.includes("AGENTS.md") && text.includes("docs/workflow.md"), path);
   }
   for (const name of [
+    "solir-solution-design",
+    "solir-agent-runtime",
+    "solir-agent-identity",
     "solir-product-design",
     "solir-interaction-state",
     "solir-architecture-taste",
@@ -383,7 +525,8 @@ test("an approved style cannot authorize a journey or substitute a new keyframe"
   };
   save();
   assert.throws(() => run("implement", "--", "main.ts"), /Style approval/);
-  const next = template("design", ["main.ts"]);
+  const next = template("design", plan.scopes);
+  next.plan.preview = structuredClone(plan.preview);
   next.plan.request = "New handoff";
   next.plan.design = structuredClone(plan.design);
   Object.assign(next.plan.design.style, { preset: "handoff", version: record.approval.version });
@@ -414,4 +557,281 @@ test("an approved style cannot authorize a journey or substitute a new keyframe"
   assert.throws(() => invoke("implement"), /user decision/);
   image("result.png", 10);
   assert.throws(() => invoke("review"), /user decision/);
+});
+
+function draftSolution() {
+  const r = template("architecture", ["packages/stave/src/controllers/chatController.ts"]);
+  const { plan } = r;
+  plan.request = "Protect drafts when a final reply arrives in another window";
+  fillSystemPlan(plan.architecture);
+  const s = plan.solution;
+  s.operation = "Dictate in A then switch to B";
+  s.call = "applyFinal(viewKey, generation, text)";
+  s.rollback = "Disable automatic insertion and preserve manual typing";
+  s.evidence = [
+    { id: "lost", kind: "observed", source: "Replay 1", finding: "A final overwrote B" },
+    { id: "idea", kind: "hypothesis", source: "Trace 1", finding: "The window may have changed" },
+    {
+      id: "editor",
+      kind: "code",
+      source: "Editor fixture v1",
+      finding: "Final carries a draft ID",
+    },
+    {
+      id: "notes",
+      kind: "documented",
+      source: "Notes fixture v2",
+      finding: "Blur cancels recording",
+    },
+  ];
+  s.peers = [
+    {
+      product: "Test editor",
+      decision: "bind",
+      evidence: "editor",
+      mechanism: "Pin the draft",
+      takeaway: "Keep the origin ID",
+      limit: "Cannot detect a deleted and recreated draft",
+    },
+    {
+      product: "Test notes",
+      decision: "bind",
+      evidence: "notes",
+      mechanism: "Stop on blur",
+      takeaway: "Keep cancellation explicit",
+      limit: "A temporary focus change loses work",
+    },
+  ];
+  s.decisions = [
+    {
+      id: "bind",
+      owner: plan.architecture.modules[0].name,
+      question: "Where should the final go?",
+      choice: "Originating draft",
+      alternative: "Active draft",
+      tradeoff: "Stale finals may be dropped",
+      evidence: ["lost", "idea", "editor", "notes"],
+    },
+  ];
+  s.scenarios = [
+    ["success", "final", "Finish dictation", "A receives one final"],
+    ["failure", "late", "Switch before final", "B remains unchanged"],
+    ["control", "manual", "Type text", "Text remains editable"],
+  ].map(([kind, id, trigger, expected]) => ({
+    kind,
+    id,
+    trigger,
+    expected,
+    decision: "bind",
+    verify: "Compare both drafts",
+  }));
+  s.metrics = [
+    {
+      id: "overwrites",
+      unit: "drafts",
+      baseline: { value: 1, evidence: "lost" },
+      target: 0,
+      measure: "Count unintended overwrites",
+    },
+  ];
+  return r;
+}
+
+test("architecture decisions require grounded evidence, owned modules and a failure case each", () => {
+  for (const [change, expected] of [
+    [
+      (s) => {
+        s.decisions[0].owner = "another writer";
+      },
+      /owner/,
+    ],
+    [
+      (s) => {
+        s.decisions[0].evidence = ["absent"];
+      },
+      /Unknown evidence/,
+    ],
+    [
+      (s) => {
+        s.decisions[0].evidence = ["idea"];
+      },
+      /hypotheses/,
+    ],
+    [
+      (s) => {
+        s.decisions[0].alternative = s.decisions[0].choice;
+      },
+      /distinct alternative/,
+    ],
+    [
+      (s) => {
+        s.scenarios[0].decision = "missing";
+      },
+      /Unknown decision/,
+    ],
+    [
+      (s) => {
+        s.decisions.push({ ...s.decisions[0], id: "uncovered" });
+      },
+      /failure case/,
+    ],
+    [
+      (s) => {
+        s.scenarios.pop();
+      },
+      /control/,
+    ],
+    [
+      (s) => {
+        s.scenarios[1].id = "final";
+      },
+      /distinct scenario/,
+    ],
+    [
+      (s) => {
+        s.metrics[0].baseline.evidence = "idea";
+      },
+      /observed evidence/,
+    ],
+    [
+      (s) => {
+        s.metrics[0].target = "low";
+      },
+      /numeric target/,
+    ],
+  ]) {
+    const r = draftSolution();
+    change(r.plan.solution);
+    assert.throws(() => review(r, "review", "drafts"), expected);
+  }
+  const legacy = draftSolution();
+  delete legacy.plan.solution;
+  assert.throws(() => review(legacy, "review", "drafts"), /System solution required/);
+  assert.ok(template("design", ["main.ts"], true).plan.solution);
+  assert.equal(template("exact", ["main.ts"], true).plan.solution, undefined);
+});
+
+test("peer comparisons must inform a decision and disclose research gaps", () => {
+  const r = draftSolution();
+  const s = r.plan.solution;
+  const inspect = () => review(r, "review", "drafts");
+  const second = s.peers[1];
+  second.evidence = "idea";
+  assert.throws(inspect, /primary evidence/);
+  second.evidence = "notes";
+  s.decisions[0].evidence.pop();
+  assert.throws(inspect, /Link peer evidence/);
+  s.decisions[0].evidence.push("notes");
+  second.product = " TEST  Editor ";
+  assert.throws(inspect, /Duplicate peer/);
+  s.peers.pop();
+  assert.throws(inspect, /peerGap/);
+  s.peerGap = "Second editor has no accessible implementation. Cancellation remains unverified.";
+  inspect();
+  delete s.peers;
+  assert.throws(inspect, /peer comparison/);
+});
+
+test("proposal review shows the rationale and binds observations and measurements to delivery", (t) => {
+  const { product, write } = project(t);
+  const r = draftSolution();
+  const path = product("init", "drafts", "architecture", "--", ...r.plan.scopes);
+  const s = r.plan.solution;
+  s.metrics[0].baseline = null;
+  write(path, JSON.stringify(r));
+  const text = product("review", "drafts");
+  for (const value of [
+    s.operation,
+    s.call,
+    s.decisions[0].alternative,
+    s.evidence[0].finding,
+    s.peers[0].takeaway,
+    s.peers[1].limit,
+    s.scenarios[1].expected,
+    "unmeasured",
+    s.rollback,
+  ])
+    assert.ok(text.includes(value));
+  const { version } = review(r, "review", "drafts");
+  r.approval = { by: "user", version, message: "Use the originating draft" };
+  review(r, "implement", "drafts", r.plan.scopes);
+  r.outcome.impact = "Only the originating draft changed";
+  assert.throws(() => review(r, "seal", "drafts"), /passing result/);
+  for (const item of s.scenarios)
+    r.outcome.results[item.id] = {
+      passed: true,
+      observed: item.expected,
+      proof: "result.log " + item.id,
+    };
+  assert.throws(() => review(r, "deliver", "drafts"), /measurement/);
+  r.outcome.measurements.overwrites = {
+    actual: 0,
+    comparison: "Met target",
+    proof: "result.log late",
+  };
+  review(r, "seal", "drafts");
+  r.outcome.results.late.passed = false;
+  assert.throws(() => review(r, "deliver", "drafts"), /passing result/);
+  s.evidence[0].finding = "Different repro";
+  assert.throws(() => review(r, "implement", "drafts", r.plan.scopes), /user decision/);
+});
+
+test("runtime and identity proposals route to the relevant skills without burdening local repairs", () => {
+  const hints = suggestedSkills([
+    "internal/clef/handlers_codex_stream.go",
+    "internal/sandbox/relay.go",
+  ]);
+  for (const name of ["solir-agent-runtime", "solir-agent-identity", "solir-solution-design"])
+    assert.ok(hints.includes(name));
+  assert.ok(
+    !suggestedSkills(["packages/ui-react/src/Button.tsx"]).includes("solir-agent-identity")
+  );
+});
+
+test("an account switch routes UI reviews to identity, runtime and interaction checks", () => {
+  for (const file of [
+    "packages/ui-react/src/AccountSwitcher.tsx",
+    "internal/clef/switch_account.go",
+  ]) {
+    const skills = suggestedSkills([file]);
+    for (const name of ["solir-agent-identity", "solir-agent-runtime", "solir-interaction-state"])
+      assert.ok(skills.includes(name));
+  }
+  assert.ok(
+    !suggestedSkills(["packages/ui-react/src/AccountAvatar.tsx"]).includes("solir-agent-runtime")
+  );
+});
+
+test("plan distinguishes changed lines on the same path without disclosing the diff", (t) => {
+  const { flow, git, cwd, write } = project(t);
+  const path = "internal/send.go";
+  mkdirSync(join(cwd, "internal"));
+  write(path, "submitSteer()\nplain()\n");
+  git("add", path);
+  git(
+    "-c",
+    "user.name=Tests",
+    "-c",
+    "user.email=tests@local",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    "test: add send fixture"
+  );
+  write(path, "submitSteer()\nrefreshToken(privateExample)\n");
+  const plan = flow("plan", "--", path);
+  assert.match(plan, /renewal ownership/);
+  assert.doesNotMatch(plan, /privateExample|lost receipts/);
+  write(path, "workerIsolationKey()\nplain()\n");
+  const next = flow("plan", "--", path);
+  assert.match(next, /lost receipts/);
+  assert.match(next, /worker and egress/);
+  assert.doesNotMatch(next, /renewal ownership/);
+  assert.doesNotMatch(next, /in-place account switch/);
+  write(path, "switchAccount(privateExample)\nplain()\n");
+  const change = flow("plan", "--", path);
+  assert.match(change, /project default.*in-place account switch/);
+  assert.match(change, /context consent, session continuity and pending work/);
+  assert.doesNotMatch(change, /privateExample/);
 });

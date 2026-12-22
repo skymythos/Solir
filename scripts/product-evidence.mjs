@@ -56,11 +56,7 @@ function inputs({ plan, run }, version) {
       run.build && Array.isArray(run.inputsUsed) && run.inputsUsed.length,
       "Declare build artifact and actual input modes"
     );
-    check(["tauri", "native", "mobile", "preview"].includes(run.surface), "Unknown visual surface");
-    check(
-      plan.kind === "prototype" || run.surface !== "preview",
-      "Preview cannot prove a shipped UI"
-    );
+    check(["tauri", "native", "mobile"].includes(run.surface), "Preview cannot prove a shipped UI");
   }
   let build = null;
   if (run.build) build = fingerprint(localPath(run.build));
