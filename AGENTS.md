@@ -13,6 +13,10 @@ For every code change apply [technical design](docs/workflow.md#technical-design
 3. For interrupted or competing actions use [interaction state](.agents/skills/solir-interaction-state/SKILL.md). Specify the sole writer, commit point, stale replies and recovery before implementing. Try removing the proposed abstraction. Reuse the current owner when possible.
 4. For product work use the same local product record for review, dispatch, implementation and delivery. Give every worker its version, owned paths, exclusions, authorization and remaining checks. Before delegation run `pnpm product:check dispatch <task> -- <paths>`. Every implementer runs `pnpm product:check implement <task> -- <paths>` and checks the version against the brief. Follow [swarm](.agents/skills/solir-swarm-stage/SKILL.md) only for delegated work. Workers run scoped quick checks only.
 
+## Desktop isolation
+
+Run UI tests and recordings on a [private virtual display](docs/workflow.md#desktop-isolation) through the verification harness. Keep the user's cursor, keyboard, focus, clipboard and windows untouched. Stop on unavailable isolation or refused background input. This applies to quick GIFs, retries and delegated work.
+
 ## Verification budget
 
 - Use `node scripts/workflow.mjs plan -- <paths>` for a read-only plan. Before parallel or dirty-tree edits use `start <task> -- <paths>`. After editing run `changed --since <task> -- <paths>`. In a clean single-task checkout `make check-fast` checks the changed paths. Regenerate with `make fix` for schema, generated data or Go dependency changes in scope.
