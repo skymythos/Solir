@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import {
   architectureScope,
   changes,
+  changeHints,
   check,
   evidenceDir,
   localPath,
@@ -124,8 +125,12 @@ function showPlanningScope(files) {
     [...groups.keys()].join(", ") || "discover owners first"
   );
   console.log("State the model, writer, blast radius and proof before editing.");
-  if (reasons.length) console.log("System plan required:", reasons.join(", "));
-  else
+  if (reasons.length) {
+    console.log("System plan required:", reasons.join(", "));
+    console.log(
+      "For proposals, trace one operation, cite alternatives and show failure, control and cost inline."
+    );
+  } else
     console.log(
       "Use product:check init <task> <kind> --system -- <paths> for shared interfaces, concurrency, storage, trust or costs."
     );
@@ -136,6 +141,7 @@ function main([command, ...args]) {
     ["start", "plan", "changed", "feature", "models", "model-plan"].includes(command),
     "Use start, plan, changed, feature or models"
   );
+  const [mode, ref] = args;
   const files = scope(command, args);
   if (command === "start") return;
   if (command === "model-plan")
@@ -146,10 +152,17 @@ function main([command, ...args]) {
   if (skills.length) console.log("Relevant skills:", skills.join(", "));
   if (command === "plan") {
     console.log(files.join("\n"));
+    if (mode !== "--since") {
+      let base = "HEAD";
+      if (mode === "--base") base = ref;
+      for (const hint of changeHints(files, base)) console.log("Diff hint:", hint);
+    }
     if (!files.length || files.some((path) => !path.endsWith(".md"))) showPlanningScope(files);
     console.log("Suggested only:", ["changed", "feature", ...models].join(", "));
     if (files.some((p) => /^(apps|packages\/(ui-react|stave|i18n))\//.test(p)))
-      console.log("Review product decisions and real interaction evidence");
+      console.log(
+        "For UI previews use the current page and product:check preview. Capture the baseline before editing. Never rebuild the shell in standalone HTML."
+      );
     return;
   }
   if (command === "models") {

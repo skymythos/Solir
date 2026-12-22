@@ -7,6 +7,21 @@ export function check(ok, reason) {
   if (!ok) throw new Error(reason);
 }
 
+export function fields(value, keys) {
+  for (const key of keys)
+    check(typeof value?.[key] === "string" && value[key].trim(), "Missing " + key);
+}
+
+export function unique(values, label) {
+  check(
+    Array.isArray(values) &&
+      values.length &&
+      new Set(values).size === values.length &&
+      values.every((v) => typeof v === "string" && v.trim()),
+    "Expected distinct " + label
+  );
+}
+
 export function taskId(name) {
   check(/^[a-zA-Z0-9][\w.-]{0,79}$/.test(name ?? ""), "Invalid task name");
   return name;
@@ -120,10 +135,74 @@ export function architectureScope(paths) {
   return { groups, reasons };
 }
 
+export function changeHints(files, base = "HEAD") {
+  check(base === "HEAD" || /^[0-9a-f]{40}$/.test(base), "Expected a full base commit");
+  const paths = files.filter(
+    (p) =>
+      /^(apps|internal|packages|proto)\/.*\.(go|rs|swift|tsx?|proto)$/.test(p) &&
+      !/(\/generated\/|\.pb\.go$)/.test(p)
+  );
+  if (!paths.length) return [];
+  const patch = git(
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+    "-U0",
+    base,
+    "--",
+    ...paths
+  );
+  const lines = patch
+    .join("")
+    .split("\n")
+    .filter((line) => /^[+-](?![+-])/.test(line));
+  const signals = [
+    [
+      /(?:switch|change|select)[_-]?(?:current[_-]?)?account|account[_-]?switch/i,
+      "Distinguish a project default from an explicit in-place account switch. Check context consent, session continuity and pending work with solir-agent-identity and solir-agent-runtime.",
+    ],
+    [
+      /refresh[_-]?token|account[_-]?(epoch|id)|revokeGrant|credential|auth\.json/i,
+      "Check renewal ownership and stale grants with solir-agent-identity.",
+    ],
+    [
+      /idempotency|advanceQueue|submitSteer|uncertain|sendQueued/i,
+      "Compare rejection and lost receipts with solir-interaction-state.",
+    ],
+    [
+      /workerIsolationKey|CODEX_HOME|thread\/resume|allowDirect|NetworkProxy/i,
+      "Check worker and egress isolation with solir-agent-runtime.",
+    ],
+  ];
+  return signals.filter(([rule]) => lines.some((line) => rule.test(line))).map(([, hint]) => hint);
+}
+
 export function suggestedSkills(files) {
   const skills = new Set();
+  if (architectureScope(files).reasons.length) skills.add("solir-solution-design");
   if (modelTargets(files).length) skills.add("verify-solir-formal");
   for (const path of files) {
+    if (
+      /^(apps|packages|internal|proto)\/.*(?:account[-_]?switch|switch[-_]?account)/i.test(path)
+    ) {
+      skills.add("solir-agent-identity");
+      skills.add("solir-agent-runtime");
+      skills.add("solir-interaction-state");
+    }
+    if (
+      /^internal\/(runtime|isolation)(\/|$)|^internal\/clef\/(handlers_codex|thread_scope|follow_up|run_lifecycle)/.test(
+        path
+      )
+    )
+      skills.add("solir-agent-runtime");
+    if (
+      /^internal\/(auth|isolation|maas)(\/|$)|^internal\/sandbox\/(layout|keychain|proxy|relay|profiles)|^internal\/clef\/(handlers_(codex|profiles|sandbox)|rate_limit)|credential|keychain/i.test(
+        path
+      )
+    )
+      skills.add("solir-agent-identity");
     if (/^(apps|packages\/(ui-react|stave|i18n))\//.test(path)) skills.add("solir-product-design");
     if (/^(apps|internal|packages|proto)\//.test(path)) {
       skills.add("verify-solir");

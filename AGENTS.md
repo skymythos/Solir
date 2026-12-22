@@ -6,7 +6,11 @@ All agents, runtimes and delegates follow [one workflow](docs/workflow.md). Read
 
 For every code change apply [technical design](docs/workflow.md#technical-design-before-task-breakdown) and [architecture taste](.agents/skills/solir-architecture-taste/SKILL.md) in the first proposal, before a roadmap, decomposition, delegation or edits. Start with a real operation, its model, owner, blast radius and proof. For shared or risky work show current and proposed traces, module contracts and lifetimes, failure containment, cost, rollback and an unaffected control. Assess the entire change before splitting it. A settled outcome skips repeat approval only. Local repairs can fit in one sentence.
 
+For a substantial proposal use [solution design](.agents/skills/solir-solution-design/SKILL.md). Present the reasoning and complete recommendation inline. Follow [agent runtime](.agents/skills/solir-agent-runtime/SKILL.md) for provider execution and [agent identity](.agents/skills/solir-agent-identity/SKILL.md) for login, renewal and project access. Choose by the user operation even before paths are known. A review digest alone cannot establish that the user saw the plan.
+
 ## Before implementation
+
+The current product page is the only UI source for [feature previews](docs/workflow.md#preview-the-current-page). This includes quick GIFs and side-by-side options. Capture it first, change its actual components in isolation, and record the same page again. Never recreate the shell from a prior prototype, HTML mock, screenshot or design export.
 
 1. Say which user moment, choice and payoff will change. Classify as analysis, exact, fix, prototype, style, design or architecture. Analysis stays read-only. Carry out precise, settled requests and reproducible fixes without asking again. Keep prototypes isolated.
 2. For a new product decision, follow [product design](.agents/skills/solir-product-design/SKILL.md). Inspect the current path, compare two relevant experiences, present the entire journey inline and recommend one direction. Include cancellation, re-entry, failure and the user's visible proof of success. Own the critique. Only the user can decide a genuinely unresolved tradeoff. Bind that decision to the reviewed version before dispatch or implementation.

@@ -6,12 +6,16 @@ import {
   check,
   digest,
   evidenceDir,
+  fields,
+  unique,
   localPath,
   owns,
   regularFile,
   taskId,
 } from "./workflow-scope.mjs";
 import { capture, media } from "./product-evidence.mjs";
+import { buildPreview, previewEvidence, previewTemplate } from "./product-preview.mjs";
+import { solutionTemplate, reviewSolution, showSolution } from "./product-solution.mjs";
 
 const kinds = ["analysis", "exact", "fix", "prototype", "design", "style", "architecture"];
 
@@ -76,6 +80,7 @@ export function template(kind, scopes, system = false) {
     Object.assign(plan, { basis: "", newDecisions: false });
   if (["design", "style"].includes(kind)) {
     plan.visual = true;
+    plan.preview = previewTemplate();
     plan.design = {
       scene: "",
       payoff: "",
@@ -107,28 +112,15 @@ export function template(kind, scopes, system = false) {
       Object.assign(plan.design, { journeys: [], board: "board.png", keyframe: "keyframe.png" });
   }
   if (kind !== "style") plan.architecture = architectureTemplate(kind, scopes, system);
+  if (kind === "architecture" || (kind === "design" && system)) plan.solution = solutionTemplate();
   const outcome = { finding: "", regression: "", gaps: [], scenarios: {} };
+  if (plan.solution) Object.assign(outcome, { results: {}, measurements: {} });
   if (plan.architecture?.modules) outcome.impact = "";
   return {
     plan,
     run: { inputs: [], build: "", surface: "", inputsUsed: [] },
     outcome,
   };
-}
-
-function fields(value, keys) {
-  for (const key of keys)
-    check(typeof value?.[key] === "string" && value[key].trim(), "Missing " + key);
-}
-
-function unique(values, label) {
-  check(
-    Array.isArray(values) &&
-      values.length &&
-      new Set(values).size === values.length &&
-      values.every((v) => typeof v === "string" && v.trim()),
-    "Expected distinct " + label
-  );
 }
 
 function journey(item, image) {
@@ -189,7 +181,7 @@ function requireDecision(record, version) {
   fields(record.approval, ["message"]);
 }
 
-export function review(record, phase, id, paths = []) {
+export function review(record, phase, id, paths = [], parentPhase = phase) {
   check(
     ["review", "dispatch", "implement", "begin", "seal", "deliver"].includes(phase),
     "Unknown phase"
@@ -202,28 +194,51 @@ export function review(record, phase, id, paths = []) {
   for (const path of paths)
     check(owns(plan.scopes, localPath(path)), "Outside approved scope: " + path);
   const images = [];
+  const root = ".solir-verify-evidence/products/" + taskId(id);
   const image = (path, caption, motion = false) => {
-    const full = ".solir-verify-evidence/products/" + taskId(id) + "/" + localPath(path);
-    const hash = media(full, motion).digest;
-    images.push({ caption, hash, path: resolve(full) });
+    const full = root + "/" + localPath(path);
+    const { digest: hash, width, height } = media(full, motion);
+    images.push({ caption, hash, width, height, path: resolve(full) });
   };
   if (plan.kind === "analysis") check(phase === "review", "Analysis is read-only");
   if (["exact", "fix", "prototype"].includes(plan.kind)) {
     fields(plan, ["basis"]);
     check(plan.newDecisions === false && !plan.design, "Unresolved product decision");
+    check(plan.kind !== "prototype" || !plan.visual, "Use a real-page design for visual previews");
     if (plan.kind === "prototype")
       check(
         plan.scopes.every((p) => p === "prototype/" + id || p.startsWith("prototype/" + id + "/")),
         "Prototype scope must stay isolated"
       );
   }
-  if (["style", "design"].includes(plan.kind)) designReview(plan, image);
+  const design = ["style", "design"].includes(plan.kind);
+  const hashes = [];
+  if (design || plan.preview !== undefined) {
+    check(plan.visual && plan.preview, "Missing real-page preview");
+    hashes.push(previewEvidence(plan, root, parentPhase));
+    image(plan.preview.baseline, "Current page");
+  }
+  if (design) {
+    designReview(plan, image);
+    const [before, , ...outputs] = images;
+    const frames = outputs.filter((i) => i.width && i.caption !== "Style board");
+    check(
+      frames.some((i) => i.hash !== before.hash),
+      "Show the changed page"
+    );
+    check(
+      frames.every((i) => i.width === before.width && i.height === before.height),
+      "Compare full frames at the baseline size"
+    );
+  }
   if (!["analysis", "style"].includes(plan.kind)) {
     architectureReview(plan);
+    if (plan.kind === "architecture" || plan.solution !== undefined)
+      reviewSolution(plan, record.outcome, phase);
     if (plan.architecture.modules && ["seal", "deliver"].includes(phase))
       fields(record.outcome, ["impact"]);
   }
-  const version = digest(JSON.stringify([id, plan, images.map((i) => i.hash)]));
+  const version = digest(JSON.stringify([id, plan, hashes.concat(images.map((i) => i.hash))]));
   if (phase !== "review" && ["design", "style", "architecture"].includes(plan.kind)) {
     requireDecision(record, version);
   }
@@ -235,7 +250,7 @@ export function review(record, phase, id, paths = []) {
       regularFile(".solir-verify-evidence/products/" + preset + "/record.json")
     );
     check(style.plan.kind === "style", "Expected a style record");
-    const approved = review(style, "review", preset, plan.scopes);
+    const approved = review(style, "review", preset, plan.scopes, phase);
     requireDecision(style, approved.version);
     check(approved.version === plan.design.style.version, "Style version changed");
   }
@@ -258,7 +273,7 @@ function showArchitecture(a) {
   console.log("Acceptance", a.verify);
 }
 
-function main([phase, name, ...args]) {
+async function main([phase, name, ...args]) {
   const id = taskId(name);
   const dir = ".solir-verify-evidence/products/" + id;
   const file = dir + "/record.json";
@@ -274,12 +289,18 @@ function main([phase, name, ...args]) {
     writeFileSync(file, JSON.stringify(record, null, 2) + "\n", { flag: "wx", mode: 0o600 });
     return console.log(file);
   }
+  if (phase === "preview") {
+    check(args.length === 1, "preview <task> <base|variant>");
+    return buildPreview(id, args[0], JSON.parse(regularFile(file)).plan);
+  }
   if (args.length) check(args.shift() === "--" && args.length, "Use -- <owned paths>");
   if (["dispatch", "implement"].includes(phase)) check(args.length, "Declare owned paths");
   const record = JSON.parse(regularFile(file));
   const { version, images } = review(record, phase, id, args);
   if (phase === "review") {
     showArchitecture(record.plan.architecture);
+    if (record.plan.preview) console.log("Page preview", record.plan.preview);
+    if (record.plan.solution) showSolution(record.plan.solution);
     for (const image of images) console.log("![" + image.caption + "](" + image.path + ")");
   }
   if (["begin", "seal", "deliver"].includes(phase)) capture(record, phase, id, version);
@@ -288,7 +309,7 @@ function main([phase, name, ...args]) {
 
 if (resolve(process.argv[1] ?? ".") === fileURLToPath(import.meta.url)) {
   try {
-    main(process.argv.slice(2));
+    await main(process.argv.slice(2));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

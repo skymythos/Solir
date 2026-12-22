@@ -1,0 +1,3 @@
+interface:
+  display_name: "Solir Agent Identity"
+  short_description: "Review login reuse, renewal and project access"

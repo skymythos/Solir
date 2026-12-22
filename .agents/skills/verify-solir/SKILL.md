@@ -22,6 +22,8 @@ Use `const win = attach(pid, windowID)`, then `win.snapshot(path)` for the exact
 
 ## 1. Launch
 
+For design evidence follow [preview the current page](../../../docs/workflow.md#preview-the-current-page). Inspect the recorded original and changed builds at the same size. Check at least one unchanged neighboring control. Reject detached mock pages, stale captures and screenshots composited to resemble a running app. Keep Canvas fixture results separate from native verification.
+
 Choose the surface(s) affected by the change:
 
 * **Headless Native-Host Sidecar (`solird` Zero-Port UDS Mode — Primary)**:
