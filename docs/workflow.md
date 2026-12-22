@@ -61,6 +61,14 @@ Before splitting work, replay partial A, switch to B, then final A. B must retai
 5. **State and proof.** Follow [interaction state](../.agents/skills/solir-interaction-state/SKILL.md) for competing or interruptible actions. Name guards, event order, stale messages, commit and recovery. Align visible outcomes across actors. Check dispatch safety, conditional progress and parity with the [formal map](../.agents/skills/verify-solir-formal/references/code-to-spec-map.md). Keep the shortest counterexample as a regression. Simple presentation changes need no new machine.
 6. **Delivery.** Use [the swarm brief](../.agents/skills/solir-swarm-stage/SKILL.md) when delegated. The lead integrates once, drives [real acceptance](../.agents/skills/verify-solir/SKILL.md) and reports observations, version, affected paths, checks, elapsed time and gaps. Show actual frames inline. A passing model does not establish UX quality.
 
+## Desktop isolation
+
+Keep all desktop verification, screenshots, GIFs and retries off the user's active display. Run component tests headlessly first. For native evidence use [the virtual display harness](../scripts/solir-virtual-display.mjs) and the [live runbook](../.agents/skills/verify-solir/SKILL.md#virtual-desktop). A separate monitor still shares input and focus with the user.
+
+1. Allocate a fresh virtual display before launching anything. Use only a fresh background instance with temporary state and initial bounds on that display. If the platform or build cannot guarantee a background launch, use an isolated GUI session or VM. Never launch on the user's screen and move the window afterward.
+2. Bind a single owned PID and window ID. Verify the virtual display and window geometry before captures and actions. Use only window-scoped captures and background accessibility actions on fresh elements. No activation, foreground delivery, pointer events, global keys, clipboard automation, physical displays, or control of existing instances.
+3. On unsupported input, refusal, stale identity, disappearing display or window drift, stop the live step and report the gap. Continue independent headless checks. Close only the test instance before releasing its display, even on failure. No fallback to the user's desktop.
+
 ## Product record
 
 Use Node from the repository root. `pnpm product:check` calls the same script. One ID identifies one decision. Choose new IDs for independent alternatives. The following is a command example, not approval to implement.

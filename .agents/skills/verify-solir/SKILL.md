@@ -12,6 +12,14 @@ description: >-
 
 Follow [the workflow](../../../docs/workflow.md). Only the lead drives affected live journeys. Do not launch a daemon for docs, tooling or pure presentation review. A preview cannot establish native behavior. For a visual delivery, bind the actual build and source inputs with `product:check begin` before the first action. Capture each scenario, record concrete observations and gaps, then seal and deliver. The live daemon summary is separate evidence for the probe only.
 
+## Virtual desktop
+
+Apply [desktop isolation](../../../docs/workflow.md#desktop-isolation) before any GUI launch. Run `node scripts/solir-virtual-display.mjs` for a display-only preflight. The preflight creates and removes its own display without sending input. It cannot certify a GUI flow.
+
+Use `withVirtualDisplay(async ({ bounds, attach }) => { ... })` from that module for the entire live run. Within the callback, start an isolated background instance on the returned `SOLIR_WINDOW_BOUNDS` with a fresh `SOLIR_HOME`. Record the verified test PID and window ID. A bare `target/debug/Solir` launch can steal focus. Use a private GUI session or VM when a background launch cannot be guaranteed. If neither is available, stop before launch.
+
+Use `const win = attach(pid, windowID)`, then `win.snapshot(path)` for the exact window and `win.press(row)` or `win.setValue(row, value)` on one AX element from the latest snapshot. Re-read after every action. Never use raw input calls, `bring_to_front`, foreground retries, global keys, paste or coordinate clicks. A refused popup stays unverified. In the callback's `finally`, close and await the owned process before returning. The harness releases only its own display. Do not run an interactive probe during unattended checks.
+
 ## 1. Launch
 
 Choose the surface(s) affected by the change:
@@ -63,7 +71,7 @@ Consult [features/README.md](./features/README.md) and drive every feature touch
   2. Sends Line 1 `stdinHandshake` with initial secrets, then streams a live NDJSON `secrets.sync` update over `stdin`.
   3. Runs the live Go 2-tier trust matrix, stdin secrets pipeline, and Darwin Seatbelt tests (`TestAuthorizeOpEnforcesTwoTierNativeMatrix`, `TestGatewayRejectsRemoteLocalHostOpsAndSyncsHostSecrets`, `TestSolirdUnixSocketHandshakeAndExitWithParent`, `TestDarwinSeatbeltEnforcesDualBoundaryIsolation`).
   4. Closes the parent `stdin` pipe and asserts `solird` terminates promptly (`ExitWithParent`) with zero orphan processes.
-* **Tauri Desktop Shell** — drive via `cua-driver` when desktop chrome, embedded browser, terminal, or `solirBridge` behavior changes; confirm `lsof -nP -iTCP -sTCP:LISTEN` shows **0 listening control-plane sockets** for the desktop shell and its child `solird`.
+* **Tauri Desktop Shell** — drive through the [virtual desktop harness](#virtual-desktop) when desktop chrome, embedded browser, terminal, or `solirBridge` behavior changes; confirm `lsof -nP -iTCP -sTCP:LISTEN` shows **0 listening control-plane sockets** for the desktop shell and its child `solird`.
 * **Local Screenshot Certification (Required for UI Milestones / Stage 3)** — capture real local window screenshots into `.solir-verify-evidence/<run-id>/` (and worker brain folder for Swarm UI timelines) and visually inspect every screenshot via `read_file` to confirm layout, native vibrancy/chrome, theme parity, and zero leaked secrets.
 * **Live Local Codex ACP Connectivity Test (Required for Stage 3)** — verify end-to-end live connectivity from `solird` / desktop shell to the local Codex CLI/ACP backend under explicit opt-in & sandbox boundaries, recording clean redacted logs and screenshot proof.
 
