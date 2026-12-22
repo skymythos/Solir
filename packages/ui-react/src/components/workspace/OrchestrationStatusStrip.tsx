@@ -1,3 +1,4 @@
+import { DelegatedTasks } from "./DelegatedTasks";
 import { useState } from "react";
 import {
   AlertTriangle,
@@ -241,8 +242,10 @@ export function OrchestrationStatusStrip() {
   const plan = useSlice((s) => s.planGoalBySession[s.activeSessionId] ?? null);
   const subagents = useSlice((s) => s.subagentsBySession[s.activeSessionId] ?? EMPTY_SUBAGENTS);
 
-  const hasPlan = Boolean(plan && plan.steps.length > 0);
-  const hasSubagents = subagents.length > 0;
+  const hasPlan = Boolean(plan?.steps.length);
+
+  const nested = subagents.filter((item) => !item.runId || !item.childSessionId);
+  const hasSubagents = nested.length > 0;
   if (!notice && !hasPlan && !hasSubagents) return null;
 
   return (
@@ -252,7 +255,16 @@ export function OrchestrationStatusStrip() {
     >
       {notice && <RecoveryNoticeBanner notice={notice} />}
       {hasPlan && plan && <PlanGoalCard plan={plan} />}
-      {hasSubagents && <SubagentActivityDrawer subagents={subagents} />}
+
+      {nested.length > 0 && <SubagentActivityDrawer subagents={nested} />}
     </div>
   );
+}
+
+export function TaskDock() {
+  const sid = useSlice((s) => s.activeSessionId);
+  const subagents = useSlice((s) => s.subagentsBySession[s.activeSessionId] ?? EMPTY_SUBAGENTS);
+  const delegated = subagents.filter((item) => item.runId && item.childSessionId);
+  if (!delegated.length) return null;
+  return <DelegatedTasks key={sid} tasks={delegated} />;
 }

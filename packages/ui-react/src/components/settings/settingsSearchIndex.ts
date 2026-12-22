@@ -148,7 +148,16 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
     section: "audit",
     titleKey: "audit.guardianTitle",
     descKey: "audit.subtitle",
-    keywords: ["guardian", "approval", "auto-allow", "policy", "redline", "safety"],
+    keywords: [
+      "agent",
+      "permissions",
+      "guardian",
+      "approval",
+      "auto-allow",
+      "policy",
+      "redline",
+      "safety",
+    ],
   },
   {
     id: "audit-trust-ledger",

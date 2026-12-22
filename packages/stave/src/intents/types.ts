@@ -117,7 +117,6 @@ export type AppIntent =
   | ({ readonly kind: "ui.toggleSideChat"; readonly quote?: string } & JsonObject)
   | ({ readonly kind: "ui.setSpotlight"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "ui.setNewProjectDialog"; readonly open: boolean } & JsonObject)
-  | ({ readonly kind: "ui.setReviewRailOpen"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "ui.setTheme"; readonly preference: ThemePreference } & JsonObject)
   | ({ readonly kind: "ui.setLocale"; readonly preference: LocalePreference } & JsonObject)
   | ({ readonly kind: "ui.setViewportClass"; readonly viewportClass: ViewportClass } & JsonObject)

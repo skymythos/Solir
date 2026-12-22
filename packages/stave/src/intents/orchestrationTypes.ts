@@ -99,6 +99,14 @@ export type OrchestrationAppIntent =
       readonly sessionId?: string;
     } & JsonObject)
   | ({
+      readonly kind: "governance.setAgentPermission";
+      readonly toolId: string;
+      readonly sessionId?: string;
+      readonly mode: "auto" | "ask" | "full" | "inherit";
+      readonly confirmFull: boolean;
+      readonly revision: number;
+    } & JsonObject)
+  | ({
       readonly kind: "governance.setGuardianPolicy";
       readonly enabled: boolean;
       readonly allowLowRiskWorkspaceReads: boolean;

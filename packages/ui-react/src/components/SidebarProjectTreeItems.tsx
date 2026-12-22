@@ -5,8 +5,7 @@ import {
   Folder,
   FolderOpen,
   ListChecks,
-  ShieldAlert,
-  SquarePen,
+  Plus,
 } from "lucide-react";
 import type { WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../i18n";
@@ -42,7 +41,7 @@ function ProjectContextMenuItems({
         {t("projectTabs.tasksOverview")}
       </ContextMenuItem>
       <ContextMenuItem onSelect={onCreateThread}>
-        <SquarePen className="size-3.5" />
+        <Plus className="size-3.5" />
         {t("sidebar.newThread")}
       </ContextMenuItem>
       <ContextMenuItem
@@ -65,7 +64,6 @@ interface HeaderProps {
   status: MainChatStatus;
   threadCount: number;
   expanded: boolean;
-  activeProject: boolean;
   overview: boolean;
   onToggleExpand: () => void;
   onOpenOverview: () => void;
@@ -112,10 +110,10 @@ function ProjectTitle({
         />
       )}
       {status.mainPendingApproval && (
-        <ShieldAlert
+        <span
           aria-label={t("ade.approvalNeededBadge")}
           data-testid={mainSessionId && `solir-session-approval-${mainSessionId}`}
-          className="size-3.5 shrink-0 text-[var(--warn)]"
+          className="size-1.5 shrink-0 rounded-full bg-[var(--warn)]"
         />
       )}
     </button>
@@ -145,7 +143,6 @@ export function ProjectHeaderRow(props: HeaderProps) {
     status,
     threadCount,
     expanded,
-    activeProject,
     overview,
     onOpenOverview,
     onSelectProject,
@@ -191,9 +188,9 @@ export function ProjectHeaderRow(props: HeaderProps) {
             data-testid={`project-new-thread-${proj.id}`}
             title={t("sidebar.newThread")}
             onClick={onCreateThread}
-            className={cn(action, !activeProject && reveal)}
+            className={action}
           >
-            <SquarePen className="size-[15px]" />
+            <Plus className="size-[15px]" />
           </button>
         </div>
       </ContextMenuTrigger>

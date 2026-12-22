@@ -1,11 +1,9 @@
-import type { GuardianPolicyState, SessionContextUsage, SessionSummary } from "@solir/protocol";
-import { useI18n, type MessageKey } from "../../i18n";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import type { SessionContextUsage, SessionSummary } from "@solir/protocol";
+import { useI18n } from "../../i18n";
+import { useSlice } from "../../primitives/StaveContext";
 import { CliBrandIcon } from "../CliBrandIcon";
-import { Switch } from "../ui/primitives";
+import { AgentPermissions } from "../AgentPermissions";
 import { AuditReceiptsCard, TrustLedgerCard } from "./AuditTelemetryCards";
-
-type GuardianPolicyField = keyof GuardianPolicyState;
 
 interface ProviderRate {
   readonly inputPerMillion: number;
@@ -25,15 +23,6 @@ interface ProviderTelemetryRow {
   readonly totalTokens: number;
   readonly estimatedCostUsd: number;
 }
-
-const GUARDIAN_TOGGLES: ReadonlyArray<{
-  readonly field: GuardianPolicyField;
-  readonly labelKey: MessageKey;
-}> = [
-  { field: "enabled", labelKey: "audit.guardianEnabled" },
-  { field: "allowLowRiskWorkspaceReads", labelKey: "audit.guardianReads" },
-  { field: "allowLowRiskWorkspaceWrites", labelKey: "audit.guardianWrites" },
-];
 
 const DEFAULT_PROVIDER_RATE: ProviderRate = {
   inputPerMillion: 2,
@@ -137,49 +126,6 @@ function formatUsdCost(usd: number): string {
   return `$${usd.toFixed(2)}`;
 }
 
-function GuardianPolicyCard() {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const policy = useSlice((s) => s.guardianPolicy);
-
-  const toggleField = (field: GuardianPolicyField, checked: boolean) => {
-    const next: GuardianPolicyState = {
-      enabled: policy.enabled,
-      allowLowRiskWorkspaceReads: policy.allowLowRiskWorkspaceReads,
-      allowLowRiskWorkspaceWrites: policy.allowLowRiskWorkspaceWrites,
-      [field]: checked,
-    };
-    void dispatch({
-      kind: "governance.setGuardianPolicy",
-      enabled: next.enabled,
-      allowLowRiskWorkspaceReads: next.allowLowRiskWorkspaceReads,
-      allowLowRiskWorkspaceWrites: next.allowLowRiskWorkspaceWrites,
-    });
-  };
-
-  return (
-    <section data-testid="solir-audit-guardian-policy" className="space-y-2">
-      <h3 className="px-1 text-[13px] font-medium text-foreground">{t("audit.guardianTitle")}</h3>
-      <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/75 bg-card/85">
-        {GUARDIAN_TOGGLES.map((item) => (
-          <div
-            key={item.field}
-            className="flex items-center justify-between gap-4 px-4 py-3 text-[13px]"
-          >
-            <span className="text-foreground">{t(item.labelKey)}</span>
-            <Switch
-              aria-label={t(item.labelKey)}
-              checked={policy[item.field]}
-              onCheckedChange={(checked) => toggleField(item.field, checked)}
-            />
-          </div>
-        ))}
-      </div>
-      <p className="px-1 text-xs text-muted-foreground">{t("audit.redlineGuarantee")}</p>
-    </section>
-  );
-}
-
 function TelemetrySummaryCard() {
   const { t } = useI18n();
   const sessions = useSlice((s) => s.sessions);
@@ -246,7 +192,7 @@ export function AuditTelemetrySettingsSection() {
         </h2>
         <p className="text-[13px] text-muted-foreground">{t("audit.subtitle")}</p>
       </div>
-      <GuardianPolicyCard />
+      <AgentPermissions />
       <TrustLedgerCard />
       <AuditReceiptsCard />
       <TelemetrySummaryCard />

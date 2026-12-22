@@ -117,6 +117,7 @@ type Gateway struct {
 	admissions         sync.Map
 	followUps          [64]sync.Mutex
 	turnModes          sync.Map
+	dispatchPeers      sync.Map
 	worktreeMu         sync.Mutex
 	stateMu            sync.RWMutex
 	persistMu          sync.Mutex
@@ -664,7 +665,10 @@ func (g *Gateway) requestApproval(ctx context.Context, conn *peerConn, req *clef
 	if g.cfg.Trust == nil {
 		return nil, "", errors.New("trust authority not initialized")
 	}
-	rule := g.approvalRule(conn, req, runtime, operation, scope)
+	var rule auth.TrustLedgerEntry
+	if run, ok := ctx.Value(agentRunKey{}).(agentRun); !ok || run.mode != auth.AgentAsk {
+		rule = g.approvalRule(conn, req, runtime, operation, scope)
+	}
 	req.AllowRememberForProject = rule.ID != ""
 	if conn != nil && rule.Status == auth.TrustStatusTrusted {
 		scope := clefpb.GrantScope_GRANT_SCOPE_PROJECT

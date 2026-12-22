@@ -178,7 +178,6 @@ function runCreateSession(
     activeProjectId: projectId,
     activeTab: "chat",
     projectOverview: null,
-    reviewRailOpen: false,
     sidebarPinnedSessionId: null,
     mobileDrawerOpen: false,
     isStreaming: false,

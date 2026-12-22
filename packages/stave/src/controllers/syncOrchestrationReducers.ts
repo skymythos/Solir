@@ -1,4 +1,6 @@
 import {
+  GuardianPolicySchema,
+  type GuardianPolicyState,
   AuditReceiptSchema,
   DagSnapshotSchema,
   fromBinary,
@@ -11,6 +13,7 @@ import {
   type SyncDelta,
 } from "@solir/protocol";
 import {
+  mapGuardianPolicy,
   mapAuditReceipt,
   mapDagSnapshot,
   mapPlanGoal,
@@ -27,8 +30,13 @@ function upsertSubagentActivity(
   list: readonly SubagentActivityItem[],
   item: SubagentActivityItem
 ): readonly SubagentActivityItem[] {
-  const tasks = [item, ...list.filter((existing) => existing.id !== item.id)];
-  return tasks.toSorted((a, b) => (b.startedAtUnixMs ?? 0) - (a.startedAtUnixMs ?? 0));
+  if (list.some((row) => row.id === item.id))
+    return list.map((row) => {
+      if (row.id === item.id) return item;
+      return row;
+    });
+  const tasks = [...list, item];
+  return tasks.toSorted((a, b) => (a.startedAtUnixMs ?? 0) - (b.startedAtUnixMs ?? 0));
 }
 
 export function prependAuditReceipt(
@@ -94,7 +102,13 @@ function applyAuditRecorded(state: StaveState, delta: SyncDelta): Partial<StaveS
   };
 }
 
+export function policyUpdate(state: StaveState, guardianPolicy: GuardianPolicyState) {
+  if ((state.guardianPolicy.revision ?? 0) > (guardianPolicy.revision ?? 0)) return {};
+  return { guardianPolicy };
+}
 export const ORCHESTRATION_DELTA_REDUCERS: Readonly<Record<number, OrchestrationDeltaReducer>> = {
+  [SyncDeltaOp.GUARDIAN_UPDATED]: (state, delta) =>
+    policyUpdate(state, mapGuardianPolicy(fromBinary(GuardianPolicySchema, delta.payload))),
   [SyncDeltaOp.QUEUE_UPDATED]: applyQueueUpdated,
   [SyncDeltaOp.SUBAGENT_UPDATED]: applySubagentUpdated,
   [SyncDeltaOp.PLAN_UPDATED]: applyPlanUpdated,

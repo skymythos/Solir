@@ -4,6 +4,7 @@ package solir.clef.v1;
 
 import "solir/clef/v1/approvals.proto";
 import "solir/clef/v1/connector.proto";
+import "solir/clef/v1/orchestration.proto";
 import "solir/clef/v1/sandbox.proto";
 import "solir/clef/v1/sessions.proto";
 import "solir/clef/v1/tools.proto";
@@ -479,6 +480,7 @@ message BootstrapResponse {
   map<int32, int64> topic_seqs = 19;
   repeated Automation automations = 21;
   ConnectorSnapshot connector = 22;
+  GuardianPolicy guardian_policy = 23;
 }
 
 message ProjectMemoryRequest {

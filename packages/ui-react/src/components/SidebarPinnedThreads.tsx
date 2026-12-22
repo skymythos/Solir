@@ -180,8 +180,18 @@ export function SidebarApprovalInbox() {
   const dagByProjectId = useSlice((s) => s.dagByProjectId);
 
   const active = useSlice((s) => s.activeSessionId);
+  const sessions = useSlice((s) => s.sessions);
+  const projects = useSlice((s) => s.projects);
   const pendingApprovals = Object.values(approvalsById).filter(
-    (a) => a.status === "pending" && (!active || (a.sessionId && a.sessionId !== active))
+    (a) =>
+      a.status === "pending" &&
+      (!active ||
+        (!a.sessionId &&
+          a.projectId &&
+          !projects.some((p) => p.id === a.projectId && p.mainSessionId)) ||
+        (a.sessionId &&
+          a.sessionId !== active &&
+          !sessions.some((s) => s.id === a.sessionId && !s.archived && s.projectId)))
   );
   const unresolvedGates = collectUnresolvedGates(dagByProjectId);
   const totalCount = pendingApprovals.length + unresolvedGates.length;

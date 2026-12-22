@@ -150,6 +150,7 @@ const (
 	SyncDeltaOp_SYNC_DELTA_OP_RATE_LIMIT_HIT          SyncDeltaOp = 33
 	SyncDeltaOp_SYNC_DELTA_OP_SESSION_REVERTED        SyncDeltaOp = 34
 	SyncDeltaOp_SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED SyncDeltaOp = 35
+	SyncDeltaOp_SYNC_DELTA_OP_GUARDIAN_UPDATED        SyncDeltaOp = 36
 )
 
 // Enum value maps for SyncDeltaOp.
@@ -189,6 +190,7 @@ var (
 		33: "SYNC_DELTA_OP_RATE_LIMIT_HIT",
 		34: "SYNC_DELTA_OP_SESSION_REVERTED",
 		35: "SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED",
+		36: "SYNC_DELTA_OP_GUARDIAN_UPDATED",
 	}
 	SyncDeltaOp_value = map[string]int32{
 		"SYNC_DELTA_OP_UNSPECIFIED":             0,
@@ -225,6 +227,7 @@ var (
 		"SYNC_DELTA_OP_RATE_LIMIT_HIT":          33,
 		"SYNC_DELTA_OP_SESSION_REVERTED":        34,
 		"SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED": 35,
+		"SYNC_DELTA_OP_GUARDIAN_UPDATED":        36,
 	}
 )
 
@@ -1026,7 +1029,7 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x14STATUS_CODE_INTERNAL\x10\r\x12\x1b\n" +
 	"\x17STATUS_CODE_UNAVAILABLE\x10\x0e\x12\x19\n" +
 	"\x15STATUS_CODE_DATA_LOSS\x10\x0f\x12\x1f\n" +
-	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xb5\t\n" +
+	"\x1bSTATUS_CODE_UNAUTHENTICATED\x10\x10*\xd9\t\n" +
 	"\vSyncDeltaOp\x12\x1d\n" +
 	"\x19SYNC_DELTA_OP_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aSYNC_DELTA_OP_TURN_STARTED\x10\x01\x12\x1e\n" +
@@ -1062,7 +1065,8 @@ const file_solir_clef_v1_wire_proto_rawDesc = "" +
 	"\x1bSYNC_DELTA_OP_UPDATER_STATE\x10 \x12 \n" +
 	"\x1cSYNC_DELTA_OP_RATE_LIMIT_HIT\x10!\x12\"\n" +
 	"\x1eSYNC_DELTA_OP_SESSION_REVERTED\x10\"\x12)\n" +
-	"%SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED\x10#\"\x04\b\x0f\x10\x0f\"\x04\b\x1f\x10\x1fB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"%SYNC_DELTA_OP_WORKSPACE_ITEMS_REMOVED\x10#\x12\"\n" +
+	"\x1eSYNC_DELTA_OP_GUARDIAN_UPDATED\x10$\"\x04\b\x0f\x10\x0f\"\x04\b\x1f\x10\x1fB8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_wire_proto_rawDescOnce sync.Once

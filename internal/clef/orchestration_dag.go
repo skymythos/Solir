@@ -242,6 +242,10 @@ func mergeSubagentActivity(prev, next *clefpb.SubagentActivity) *clefpb.Subagent
 }
 
 func preserveSubagentStrings(dst, prev *clefpb.SubagentActivity) {
+	if dst.GetRunId() == "" {
+		dst.RunId = prev.GetRunId()
+		dst.Permission = prev.GetPermission()
+	}
 	if strings.TrimSpace(dst.GetParentSessionId()) == "" {
 		dst.ParentSessionId = prev.GetParentSessionId()
 	}

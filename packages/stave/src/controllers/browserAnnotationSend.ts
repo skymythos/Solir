@@ -104,7 +104,7 @@ export async function finishAnnotationBatch(ctx: ControllerContext, state: Stave
     current.browserAnnotations.length
   )
     return;
-  ctx.store.setState({ reviewRailOpen: false, activeTab: "chat" });
+  ctx.store.setState({ activeTab: "chat" });
   const bridge = ctx.native.desktop.browser;
   if (bridge && tabId) {
     await bridge.invoke({ op: "setAnnotationMode", tabId, enabled: false }).catch(() => null);

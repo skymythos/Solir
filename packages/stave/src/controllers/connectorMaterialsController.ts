@@ -134,7 +134,6 @@ async function handleSetBrowserMode(
 function openConnectorSettingsView(ctx: ControllerContext): void {
   ctx.store.setState({
     activeTab: "settings",
-    reviewRailOpen: false,
     settingsSection: "connector",
   });
 }

@@ -99,6 +99,28 @@ function makePortalGraph(seedBlocks: readonly StreamBlock[] = []) {
 }
 
 describe("ComposerPortalDock priority, reverse userInput RPC, approvals, and plan CTA", () => {
+  it("keeps a diff with no line counts accessible", async () => {
+    const { graph } = makePortalGraph([
+      {
+        id: "rename",
+        sessionId: "sess-solir-welcome",
+        role: "assistant",
+        kind: "diff",
+        content: "",
+        meta: { filePath: "icon.png", added: 0, deleted: 0 },
+        createdAt: "2026-12-13T12:00:00Z",
+      },
+    ]);
+    render(
+      <StaveProvider graph={graph}>
+        <ComposerPortalDock />
+      </StaveProvider>
+    );
+    fireEvent.click(screen.getByTestId("solir-portal-diff-pill"));
+    await waitFor(() => expect(graph.getState().workbenchTab).toBe("diff"));
+    graph.dispose();
+  });
+
   it("handles reverse USER_INPUT_REQUEST RPC end-to-end and hides non-blocking pills while active", async () => {
     const diffBlock: StreamBlock = {
       id: "blk-diff-1",

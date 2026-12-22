@@ -194,7 +194,9 @@ export function ensureWorkspaceTabForWorkbench(
   readonly tabs: readonly WorkspaceTabDescriptor[];
   readonly activeTabId: string;
 } {
-  const existing = tabs.find((item) => item.kind === tabKind);
+  const existing = tabs.find(
+    (item) => item.kind === tabKind && (tabKind !== "diff" || !item.targetId)
+  );
   if (existing) {
     return { tabs, activeTabId: existing.id };
   }

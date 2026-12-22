@@ -150,6 +150,9 @@ export function mapSubagentActivity(pb: SubagentActivity): SubagentActivityItem 
     inputTokens: optPositiveNum(pb.inputTokens),
     outputTokens: optPositiveNum(pb.outputTokens),
     toolCalls: optStringList(pb.toolCalls),
+    permission: parseAgentMode(pb.permission),
+    runId: pb.runId || undefined,
+    changedFiles: optStringList(pb.changedFiles),
   };
 }
 
@@ -234,6 +237,10 @@ export function mapTrustLedgerEntry(pb: TrustLedgerEntry): TrustLedgerItem {
   };
 }
 
+function parseAgentMode(mode: string) {
+  if (mode === "ask" || mode === "auto" || mode === "full") return mode;
+  return undefined;
+}
 export function mapGuardianPolicy(pb?: GuardianPolicy): GuardianPolicyState {
   if (!pb) {
     return {
@@ -243,6 +250,10 @@ export function mapGuardianPolicy(pb?: GuardianPolicy): GuardianPolicyState {
     };
   }
   return {
+    agentModes: Object.fromEntries(
+      Object.entries(pb.agentModes).map(([key, mode]) => [key, parseAgentMode(mode) ?? "ask"])
+    ),
+    revision: pb.revision,
     enabled: Boolean(pb.enabled),
     allowLowRiskWorkspaceReads: Boolean(pb.allowLowRiskWorkspaceReads),
     allowLowRiskWorkspaceWrites: Boolean(pb.allowLowRiskWorkspaceWrites),

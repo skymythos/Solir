@@ -1,46 +1,24 @@
 import { useMemo, useState, useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { PanelLeft, Search, SquarePen, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { useSidebarGroups } from "./sidebarGroups";
-import { ReviewRailDrawer } from "./ReviewRailDrawer";
-import { SidebarNavigation, SidebarMenu, ACTION, ICON } from "./SidebarNavigation";
+import {
+  SidebarNavigation,
+  SidebarTitleBar,
+  NewConversation,
+  ACTION,
+  ICON,
+} from "./SidebarNavigation";
 import { SidebarApprovalInbox, SidebarPinnedThreads } from "./SidebarPinnedThreads";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { SidebarRemoteSection } from "./SidebarRemoteSection";
-import { SidebarClock, SidebarSessionRow } from "./SidebarSessionRow";
+import { SidebarClock, SidebarSessionRow, SearchResultSelection } from "./SidebarSessionRow";
 import { PluginSlotPanels } from "./workspace/MarketPluginPanelRenderer";
 import { Input } from "./ui/primitives";
 
-function SidebarHeader({ mobile }: { mobile: boolean }) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  return (
-    <header className="shrink-0 px-2">
-      <div
-        data-tauri-drag-region
-        className="solir-macos-sidebar-drag-strip solir-macos-drag-strip flex h-11 items-center justify-end px-1"
-      >
-        <SidebarMenu />
-        {!mobile && (
-          <button
-            type="button"
-            aria-label={t("nav.collapseSidebar")}
-            title={t("nav.collapseSidebar")}
-            onClick={() => void dispatch({ kind: "ui.toggleSidebar" })}
-            className={ICON}
-          >
-            <PanelLeft className="size-[17px]" />
-          </button>
-        )}
-      </div>
-      <SidebarQuickActions />
-    </header>
-  );
-}
-
-function SidebarQuickActions() {
+function useSidebarSearch(mobile: boolean) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const { t: tNat } = useTranslation(["web", "native"]);
@@ -58,6 +36,11 @@ function SidebarQuickActions() {
     void dispatch({ kind: "nav.setSearch", query: "" });
   };
   const searching = searchOpen || query.length > 0;
+  const selectResult = (result: HTMLButtonElement) => {
+    if (!query.trim()) return;
+    result.click();
+    if (mobile || result.dataset.sidebarRow === "resource") closeSearch();
+  };
   const handleSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key === "Escape") {
@@ -77,51 +60,85 @@ function SidebarQuickActions() {
       result.focus();
       return;
     }
-    if (!query.trim()) return;
-    result.click();
-    closeSearch();
+    selectResult(result);
   };
+  const field = searching && (
+    <div className="relative flex h-[34px] items-center">
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        data-sidebar-search=""
+        ref={focusSearch}
+        aria-label={tNat("native:sidebar.searchAria")}
+        value={query}
+        onChange={(e) => void dispatch({ kind: "nav.setSearch", query: e.target.value })}
+        onKeyDown={handleSearchKey}
+        placeholder={t("sidebar.searchPlaceholder")}
+        className="h-8 rounded-lg border-transparent bg-foreground/[0.055] pr-8 pl-9 text-[13px] shadow-none"
+      />
+      <button
+        type="button"
+        aria-label={t("common.close")}
+        onClick={closeSearch}
+        className="absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+  let finish;
+  if (searching && !mobile) finish = closeSearch;
+  return { finish, field, searchButton, searching, closeSearch, open: () => setSearchOpen(true) };
+}
+
+function SidebarQuickActions({
+  mobile,
+  search,
+}: {
+  mobile: boolean;
+  search: ReturnType<typeof useSidebarSearch>;
+}) {
+  const { t } = useI18n();
+  const { field, searchButton, searching, closeSearch, open } = search;
+  const create = <NewConversation onCreate={closeSearch} />;
+  if (mobile)
+    return (
+      <>
+        <div className="mb-2 flex h-10 items-center justify-between pl-2">
+          <h2 className="text-[18px] font-semibold tracking-tight">Solir</h2>
+          {!searching && (
+            <button
+              type="button"
+              ref={searchButton}
+              className={ICON}
+              aria-label={t("sidebar.search")}
+              aria-expanded={searching}
+              onClick={open}
+            >
+              <Search className="size-[17px]" />
+            </button>
+          )}
+        </div>
+        {create}
+        {field}
+      </>
+    );
   return (
     <>
-      <div className="mb-2 flex h-10 items-center justify-between pl-2">
-        <h2 className="text-[18px] font-semibold tracking-tight">Solir</h2>
+      {create}
+      <div className="flex h-[31px] flex-col justify-center">
         {!searching && (
           <button
             type="button"
             ref={searchButton}
-            className={ICON}
-            aria-label={t("sidebar.search")}
-            aria-expanded={searching}
-            onClick={() => setSearchOpen(true)}
+            className={ACTION + " w-full text-foreground/75"}
+            onClick={open}
           >
-            <Search className="size-[17px]" />
+            <Search className="size-4" strokeWidth={1.7} />
+            {t("sidebar.search")}
           </button>
         )}
+        {field}
       </div>
-      <NewConversation onCreate={closeSearch} />
-      {searching && (
-        <div className="relative flex h-[34px] items-center">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            data-sidebar-search=""
-            ref={focusSearch}
-            aria-label={tNat("native:sidebar.searchAria")}
-            value={query}
-            onChange={(e) => void dispatch({ kind: "nav.setSearch", query: e.target.value })}
-            onKeyDown={handleSearchKey}
-            placeholder={t("sidebar.searchPlaceholder")}
-            className="h-8 rounded-lg border-transparent bg-foreground/[0.055] pr-8 pl-9 text-[13px] shadow-none"
-          />
-          <button
-            type="button"
-            aria-label={t("common.close")}
-            onClick={closeSearch}
-            className="absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
     </>
   );
 }
@@ -191,46 +208,25 @@ function SidebarTree() {
 }
 
 export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: boolean }) {
-  const review = useSlice((s) => s.reviewRailOpen);
-  return (
-    <>
-      <div
-        data-sidebar-root=""
-        hidden={review}
-        className="flex h-full w-full min-w-0 flex-col overflow-hidden [&[hidden]]:hidden"
-      >
-        <SidebarHeader mobile={inMobileSheet} />
-        <div className="shrink-0 px-2 pb-3">
-          <SidebarNavigation placement="main" />
-        </div>
-        <SidebarClock>
-          <SidebarTree />
-        </SidebarClock>
-        <footer className="shrink-0 px-2 pt-1 pb-2">
-          <SidebarNavigation placement="footer" />
-        </footer>
-      </div>
-      {review && <ReviewRailDrawer inMobileSheet={inMobileSheet} />}
-    </>
-  );
-}
+  const search = useSidebarSearch(inMobileSheet);
 
-function NewConversation({ onCreate }: { onCreate: () => void }) {
-  const { t } = useI18n();
-  const { t: tNat } = useTranslation(["web", "native"]);
-  const dispatch = useDispatch();
   return (
-    <button
-      type="button"
-      className={ACTION + " w-full font-medium"}
-      title={tNat("native:sidebar.newQuickChatAria")}
-      onClick={() => {
-        onCreate();
-        void dispatch({ kind: "session.create", title: t("sidebar.newChat") });
-      }}
-    >
-      <SquarePen className="size-4" />
-      {t("sidebar.newChat")}
-    </button>
+    <div data-sidebar-root="" className="flex h-full w-full min-w-0 flex-col overflow-hidden">
+      <header className="shrink-0 px-2">
+        <SidebarTitleBar mobile={inMobileSheet} />
+        <SidebarQuickActions mobile={inMobileSheet} search={search} />
+      </header>
+      <div className="shrink-0 px-2 pb-3">
+        <SidebarNavigation placement="main" />
+      </div>
+      <SidebarClock>
+        <SearchResultSelection value={search.finish}>
+          <SidebarTree />
+        </SearchResultSelection>
+      </SidebarClock>
+      <footer className="shrink-0 px-2 pt-1 pb-2">
+        <SidebarNavigation placement="footer" />
+      </footer>
+    </div>
   );
 }

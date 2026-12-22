@@ -78,7 +78,6 @@ function buildAdeProjection(state: StaveState) {
     if (count > 0) unreadSessionIds.push(sessionId);
   }
   return {
-    reviewRailOpen: state.reviewRailOpen,
     workspaceLayoutMode: state.workspaceLayoutMode,
     workspaceTabs: state.workspaceTabs.map((tab) => ({
       id: tab.id,

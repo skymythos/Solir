@@ -378,17 +378,20 @@ func (g *Gateway) opAuditReceiptsList(_ context.Context, _ *peerConn, req *clefp
 	}
 	return &clefpb.AuditReceiptsListResponse{
 		Receipts:       out,
-		GuardianPolicy: guardianPolicyToPB(g.guardian.Policy()),
+		GuardianPolicy: g.guardianSnapshot(),
 	}, nil
 }
 
-func (g *Gateway) opGuardianSetPolicy(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opGuardianSetPolicy(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if g.guardian == nil {
 		return nil, errors.New("guardian unavailable")
 	}
 	var in clefpb.GuardianPolicy
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if change := in.GetChange(); change != nil {
+		return g.changeAgentPermission(conn, change)
 	}
 	policy := auth.GuardianPolicy{
 		Enabled:                     in.GetEnabled(),
@@ -398,7 +401,7 @@ func (g *Gateway) opGuardianSetPolicy(_ context.Context, _ *peerConn, req *clefp
 	if err := g.guardian.SetPolicy(policy); err != nil {
 		return nil, err
 	}
-	return guardianPolicyToPB(g.guardian.Policy()), nil
+	return g.publishGuardian(), nil
 }
 
 func (g *Gateway) opGuardianOverride(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

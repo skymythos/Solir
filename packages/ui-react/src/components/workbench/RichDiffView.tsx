@@ -1,6 +1,7 @@
 import { FilePathLabel } from "../FilePathLabel";
 import { DiffToolbar } from "./DiffToolbar";
-import { lazy, Suspense, useState } from "react";
+import { useDiffPosition } from "../../primitives/viewPosition";
+import { lazy, Suspense, useState, useMemo } from "react";
 import { ChevronRight, FileDiff } from "lucide-react";
 import type { DiffFileSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
@@ -160,6 +161,11 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
 
   const selectedPath = resolveEffectiveDiffPath(selection, focusPath);
   const effectivePath = diffs.find((d) => d.path === selectedPath)?.path ?? null;
+  const files = useMemo(
+    () => JSON.stringify(diffs.map((file) => [file.path, file.added, file.deleted])),
+    [diffs]
+  );
+  const viewportRef = useDiffPosition(files, Boolean(effectivePath));
   const visibleFiles = selectVisibleDiffs(diffs, effectivePath);
   const compact = compactOverview(visibleFiles);
   const selectPath = (nextPath: string | null) =>
@@ -207,8 +213,8 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
       )}
 
       {visibleFiles.length > 0 && (
-        <ScrollArea className="min-h-0 flex-1">
-          <div key={effectivePath ?? ""} className="space-y-2.5 pb-4">
+        <ScrollArea key={effectivePath ?? ""} viewportRef={viewportRef} className="min-h-0 flex-1">
+          <div className="space-y-2.5 pb-4">
             {visibleFiles.map((file) => (
               <DiffFilePatchCard
                 key={file.path}

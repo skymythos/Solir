@@ -21,7 +21,6 @@ import {
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { createObjectGraph, type BrowserSlotBridge } from "@solir/stave";
-import { ReviewRailDrawer } from "../components/ReviewRailDrawer";
 import { EmbeddedBrowserSlotView } from "../components/workbench/EmbeddedBrowserSlotView";
 import { TerminalTabView } from "../components/workbench/TerminalTabView";
 import { WorkbenchPanel } from "../components/workbench/WorkbenchPanel";
@@ -356,14 +355,13 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     env.graph.dispose();
   });
 
-  it("supports browser AI annotation tray, sidebar batch review queue, and manual cookie import dialog", async () => {
+  it("supports sending annotations from the browser tray and importing cookies", async () => {
     const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
     await env.graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     await env.graph.dispatcher.dispatch({ kind: "session.select", sessionId: "test" });
     const view = render(
       <StaveProvider graph={env.graph}>
         <EmbeddedBrowserSlotView />
-        <ReviewRailDrawer />
       </StaveProvider>
     );
 
@@ -403,9 +401,7 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
 
     await waitFor(() => {
       expect(view.getByTestId("solir-browser-annotation-1")).toBeTruthy();
-      expect(view.getByTestId("solir-review-annotations-queue").textContent).toContain(
-        "#signup-btn"
-      );
+      expect(env.graph.getState().browserAnnotations[0]?.selector).toBe("#signup-btn");
     });
 
     const noteInput = view.getByPlaceholderText("Add a comment…");
@@ -416,10 +412,9 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     fireEvent.keyDown(noteInput, { key: "Enter" });
     await waitFor(() => expect(view.queryByRole("dialog", { name: "Add a comment…" })).toBeNull());
     expect(env.graph.getState().browserAnnotations[0]?.comment).toBe("Align with header baseline");
-    const reviewSendBtn = view
-      .getByTestId("solir-review-annotations-queue")
-      .querySelector("section > div:last-child > button") as HTMLButtonElement;
-    fireEvent.click(reviewSendBtn);
+    fireEvent.click(
+      view.getByRole("button", { name: "Send 1 annotations with selected screenshots" })
+    );
 
     await waitFor(() => {
       expect(env.graph.getState().browserAnnotations).toHaveLength(0);

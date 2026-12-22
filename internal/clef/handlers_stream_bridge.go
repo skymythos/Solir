@@ -54,6 +54,9 @@ type activeToolStream struct {
 }
 
 type structuredStreamBridge struct {
+	agentMode     string
+	workDir       string
+	readOnly      bool
 	eventMu       sync.Mutex
 	finished      bool
 	gw            *Gateway

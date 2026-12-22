@@ -63,7 +63,6 @@ function toggleWorkbenchOrSwitch(graph: StaveObjectGraph, tab: "terminal" | "bro
 }
 
 function dispatchOpenApprovals(graph: StaveObjectGraph): void {
-  void graph.dispatcher.dispatch({ kind: "ui.setReviewRailOpen", open: true });
   const pending = Object.values(graph.getState().approvalsById).find((a) => a.status === "pending");
   if (pending) {
     void graph.dispatcher.dispatch({ kind: "approval.openModal", approvalId: pending.id });
@@ -89,7 +88,6 @@ function dispatchMenuAction(graph: StaveObjectGraph, action: string): void {
     "toggle-browser": () => toggleWorkbenchOrSwitch(graph, "browser"),
     "cycle-layout": () => void dispatch({ kind: "workspace.cycleLayoutMode" }),
     "reopen-closed-tab": () => void dispatch({ kind: "workspaceTab.undoClose" }),
-    "open-review": () => void dispatch({ kind: "ui.setReviewRailOpen", open: true }),
     "open-approvals": () => dispatchOpenApprovals(graph),
     "open-settings": () => void dispatch({ kind: "nav.setTab", tab: "settings" }),
   };

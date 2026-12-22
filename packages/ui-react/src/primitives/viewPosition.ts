@@ -1,0 +1,167 @@
+import { useCallback } from "react";
+import { useSlice, useStaveGraph } from "./StaveContext";
+
+interface EditorSelection {
+  nonce: number;
+  start: number;
+  end: number;
+  direction: HTMLTextAreaElement["selectionDirection"];
+}
+
+interface ViewPosition {
+  chat?: number;
+  diff?: { files: string; top: number };
+  selection?: EditorSelection;
+}
+
+const windows = new WeakMap<object, Map<string, ViewPosition>>();
+const capacity = 64;
+
+export function viewPosition(owner: object, key: string): ViewPosition {
+  let views = windows.get(owner);
+  if (!views) {
+    views = new Map();
+    windows.set(owner, views);
+  }
+  const position = views.get(key) ?? {};
+  views.delete(key);
+  views.set(key, position);
+  if (views.size > capacity) {
+    const oldest = views.keys().next();
+    if (!oldest.done) views.delete(oldest.value);
+  }
+  return position;
+}
+
+export function useDraftSelection() {
+  const graph = useStaveGraph();
+  const key = useSlice((s) => s.sessionViewKey);
+  return useCallback(
+    (editor: HTMLTextAreaElement | null) => {
+      if (!editor) return;
+      const position = viewPosition(graph, key);
+      const saved = position.selection;
+      const current = graph.getState();
+      if (
+        saved &&
+        current.sessionViewKey === key &&
+        current.composerDraftNonce === saved.nonce &&
+        editor.value
+      ) {
+        editor.setSelectionRange(saved.start, saved.end, saved.direction);
+        const focus = editor.ownerDocument.activeElement;
+        if (
+          current.capabilities.viewportClass === "wide" &&
+          (focus === editor.ownerDocument.body || focus?.closest("[data-sidebar-row]"))
+        )
+          editor.focus({ preventScroll: true });
+      }
+      const remember = () => {
+        const state = graph.getState();
+        if (state.sessionViewKey !== key || state.composerDraft !== editor.value) return;
+        position.selection = {
+          nonce: state.composerDraftNonce,
+          start: editor.selectionStart,
+          end: editor.selectionEnd,
+          direction: editor.selectionDirection,
+        };
+      };
+      editor.addEventListener("blur", remember);
+      editor.addEventListener("select", remember);
+      return () => {
+        editor.removeEventListener("blur", remember);
+        editor.removeEventListener("select", remember);
+      };
+    },
+    [graph, key]
+  );
+}
+
+export function useDiffPosition(files: string, filtered: boolean) {
+  const graph = useStaveGraph();
+  const key = useSlice((s) => s.sessionViewKey);
+  return useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || filtered) return;
+      const position = viewPosition(graph, key);
+      const saved = position.diff;
+      if (saved?.files !== files) delete position.diff;
+      const { cancel, pending } = restoreDiff(node, position.diff?.top);
+      const events = ["wheel", "touchmove", "pointerdown", "keydown"];
+      for (const event of events) node.addEventListener(event, cancel);
+      const remember = () => {
+        if (!pending()) position.diff = { files, top: node.scrollTop };
+      };
+      node.addEventListener("scroll", remember);
+      return () => {
+        remember();
+        cancel();
+        node.removeEventListener("scroll", remember);
+        for (const event of events) node.removeEventListener(event, cancel);
+      };
+    },
+    [graph, key, files, filtered]
+  );
+}
+
+function restoreDiff(node: HTMLDivElement, top: number | undefined) {
+  let observer: ResizeObserver | undefined;
+  const cancel = () => {
+    observer?.disconnect();
+    observer = undefined;
+  };
+  const controls = { cancel, pending: () => Boolean(observer) };
+  if (!top) return controls;
+  const restore = () => {
+    if (node.scrollHeight - node.clientHeight < top) return;
+    node.scrollTop = top;
+    cancel();
+  };
+  if (typeof ResizeObserver === "function" && node.firstElementChild) {
+    observer = new ResizeObserver(restore);
+    observer.observe(node.firstElementChild);
+    observer.observe(node);
+  }
+  restore();
+  return controls;
+}
+
+export const DETACH_STICK_BOTTOM_EVENT = "solir:detach-stick-bottom";
+export const REATTACH_STICK_BOTTOM_EVENT = "solir:reattach-stick-bottom";
+
+export function observeViewport(
+  node: HTMLDivElement,
+  pin: () => void,
+  handlers: {
+    markManual: () => void;
+    onWheel: (event: WheelEvent) => void;
+    onScroll: () => void;
+    onDetach: () => void;
+    onReattach: () => void;
+  }
+) {
+  const { markManual, onWheel, onScroll, onDetach, onReattach } = handlers;
+  node.addEventListener("pointerdown", markManual);
+  node.addEventListener("keydown", markManual);
+  node.addEventListener("touchmove", markManual, { passive: true });
+  node.addEventListener("wheel", onWheel, { passive: true });
+  node.addEventListener("scroll", onScroll, { passive: true });
+  node.addEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
+  node.addEventListener(REATTACH_STICK_BOTTOM_EVENT, onReattach);
+  let observer: ResizeObserver | undefined;
+  if (typeof ResizeObserver === "function") {
+    observer = new ResizeObserver(pin);
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+  }
+  return () => {
+    observer?.disconnect();
+    node.removeEventListener("pointerdown", markManual);
+    node.removeEventListener("keydown", markManual);
+    node.removeEventListener("touchmove", markManual);
+    node.removeEventListener("wheel", onWheel);
+    node.removeEventListener("scroll", onScroll);
+    node.removeEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
+    node.removeEventListener(REATTACH_STICK_BOTTOM_EVENT, onReattach);
+  };
+}

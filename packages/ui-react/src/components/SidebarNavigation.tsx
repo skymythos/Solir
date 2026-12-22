@@ -1,13 +1,14 @@
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { SidebarEnvFilterBar } from "./SidebarEnvFilterBar";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import {
   CalendarClock,
+  SquarePen,
+  PanelLeft,
   Puzzle,
   Ellipsis,
   Plus,
-  FileSearch,
-  Home,
   SlidersHorizontal,
   Bot,
 } from "lucide-react";
@@ -17,87 +18,42 @@ import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 
 const DESTINATIONS = [
-  { tab: "chat", icon: Home, label: "ade.destHome" },
-  { tab: "review", icon: FileSearch, label: "ade.destReview" },
   { tab: "automation", icon: CalendarClock, label: "nav.automation" },
   { tab: "employees", icon: Bot, label: "ade.destAgents" },
   { tab: "market", icon: Puzzle, label: "nav.marketplace" },
-  { tab: "settings", icon: SlidersHorizontal, label: "ade.destSettings" },
+  { tab: "settings", icon: SlidersHorizontal, label: "sidebar.settings" },
 ] as const satisfies ReadonlyArray<{
-  tab: PrimaryTab | "review";
-  icon: typeof Home;
+  tab: PrimaryTab;
+  icon: typeof CalendarClock;
   label: MessageKey;
 }>;
 
 const ITEMS_BY_PLACEMENT = {
-  main: DESTINATIONS.filter(({ tab }) => tab !== "chat" && tab !== "settings"),
+  main: DESTINATIONS.filter(({ tab }) => tab !== "settings"),
   footer: DESTINATIONS.filter(({ tab }) => tab === "settings"),
-  rail: DESTINATIONS,
 };
 
-export function SidebarNavigation({
-  placement,
-  onNavigate,
-}: {
-  placement: keyof typeof ITEMS_BY_PLACEMENT;
-  onNavigate?: () => void;
-}) {
+export function SidebarNavigation({ placement }: { placement: keyof typeof ITEMS_BY_PLACEMENT }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const rail = placement === "rail";
-  const count = useSlice((s) => {
-    if (placement !== "main") return 0;
-    return s.diffs.length + s.browserAnnotations.length;
-  });
-  const active = useSlice((s) => {
-    if (s.reviewRailOpen) return "review";
-    return s.activeTab;
-  });
-  function accessibleName(tab: string, label: MessageKey) {
-    if (rail) return t(label);
-    if (tab === "review") return t("sidebar.reviewChanges");
-    if (tab === "settings") return t("sidebar.settings");
-    return t(label);
-  }
-  const badge = count > 0 && (
-    <span className="order-last min-w-4 rounded-full bg-foreground px-1 text-center text-[11px] text-background">
-      {count}
-    </span>
-  );
-  const items = ITEMS_BY_PLACEMENT[placement];
+  const active = useSlice((s) => s.activeTab);
   return (
-    <nav
-      data-testid={(rail && "solir-review-icon-rail") || undefined}
-      className={cn(
-        rail &&
-          "flex w-11 shrink-0 flex-col items-center gap-1.5 border-r border-border/80 bg-secondary/40 py-2.5",
-        !rail && "w-full"
-      )}
-    >
-      {items.map(({ tab, icon: Icon, label }) => (
+    <nav className="w-full">
+      {ITEMS_BY_PLACEMENT[placement].map(({ tab, icon: Icon, label }) => (
         <button
           key={tab}
           type="button"
           data-testid={`solir-dest-${tab}`}
-          aria-label={accessibleName(tab, label)}
           aria-current={(active === tab && "page") || undefined}
-          title={(rail && t(label)) || undefined}
-          onClick={() => {
-            onNavigate?.();
-            if (tab === "review") {
-              void dispatch({ kind: "ui.setReviewRailOpen", open: true });
-              return;
-            }
-            void dispatch({ kind: "nav.setTab", tab });
-          }}
+          onClick={() => void dispatch({ kind: "nav.setTab", tab })}
           className={cn(
-            destinationClass(rail, active === tab),
-            rail && tab === "settings" && "mt-auto"
+            "flex h-[31px] w-full cursor-pointer items-center gap-2 rounded-[9px] px-2 text-left text-[13.5px] transition-colors",
+            active === tab && "bg-foreground/[0.08] font-medium text-foreground",
+            active !== tab && "text-foreground/75 hover:bg-foreground/[0.05]"
           )}
         >
           <Icon className="size-4 shrink-0" strokeWidth={1.7} />
-          {tab === "review" && badge}
-          {!rail && <span className="min-w-0 flex-1 truncate">{t(label)}</span>}
+          <span className="min-w-0 flex-1 truncate">{t(label)}</span>
         </button>
       ))}
     </nav>
@@ -144,12 +100,51 @@ export function SidebarMenu() {
   );
 }
 
-function destinationClass(rail: boolean, selected: boolean) {
-  return cn(
-    "cursor-pointer transition-colors",
-    rail && "inline-flex size-8 items-center justify-center rounded-lg",
-    !rail && "flex h-[31px] w-full items-center gap-2 rounded-[9px] px-2 text-left text-[13.5px]",
-    selected && "bg-foreground/[0.08] font-medium text-foreground",
-    !selected && "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground"
+export function SidebarTitleBar({ mobile }: { mobile: boolean }) {
+  const dispatch = useDispatch();
+  const { t } = useI18n();
+  return (
+    <div
+      data-tauri-drag-region
+      className="solir-macos-sidebar-drag-strip solir-macos-drag-strip relative flex h-11 items-center justify-end px-1"
+    >
+      {!mobile && (
+        <h2 className="pointer-events-none absolute inset-x-0 text-center text-[14px] font-semibold tracking-tight select-none">
+          Solir
+        </h2>
+      )}
+      <SidebarMenu />
+      {!mobile && (
+        <button
+          type="button"
+          aria-label={t("nav.collapseSidebar")}
+          title={t("nav.collapseSidebar")}
+          onClick={() => void dispatch({ kind: "ui.toggleSidebar" })}
+          className={ICON}
+        >
+          <PanelLeft className="size-[17px]" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function NewConversation({ onCreate }: { onCreate: () => void }) {
+  const { t } = useI18n();
+  const { t: tNat } = useTranslation(["web", "native"]);
+  const dispatch = useDispatch();
+  return (
+    <button
+      type="button"
+      className={ACTION + " w-full font-medium"}
+      title={tNat("native:sidebar.newQuickChatAria")}
+      onClick={() => {
+        onCreate();
+        void dispatch({ kind: "session.create", title: t("sidebar.newChat") });
+      }}
+    >
+      <SquarePen className="size-4" />
+      {t("sidebar.newChat")}
+    </button>
   );
 }

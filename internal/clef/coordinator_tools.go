@@ -758,7 +758,8 @@ func (g *Gateway) coordDispatchThread(
 	}
 	g.setSessionRunStatus(child.GetId(), "running")
 	startedAtMs := time.Now().UTC().UnixMilli()
-	g.recordThreadSubagentStart(parentSessionID, child, cli, parsed.prompt, startedAtMs)
+	permission := g.childPermission(parentSessionID, sendReq)
+	g.recordThreadSubagentStart(parentSessionID, child, cli, parsed.prompt, startedAtMs, runID, permission.mode)
 	g.dispatchHook(ctx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
 		"childSessionId": child.GetId(),
 		"title":          child.GetTitle(),
@@ -768,7 +769,7 @@ func (g *Gateway) coordDispatchThread(
 		"async":          false,
 	})
 	execErr := g.cfg.Loop.Submit(ctx, child.GetId(), func(runCtx context.Context) error {
-		return g.executeAgentTurn(runCtx, nil, runID, sendReq)
+		return g.executeAgentTurn(context.WithValue(runCtx, agentRunKey{}, permission), permission.peer, runID, sendReq)
 	})
 	summary := g.collectThreadSummary(ctx, child.GetId(), execErr, false)
 	g.recordThreadSubagentCompletion(parentSessionID, child, cli, parsed.prompt, summary, execErr, startedAtMs)
@@ -840,7 +841,8 @@ func (g *Gateway) launchAsyncThreadTurn(
 	cli, prompt := sendReq.GetToolId(), sendReq.GetPrompt()
 	g.setSessionRunStatus(child.GetId(), "running")
 	startedAtMs := time.Now().UTC().UnixMilli()
-	g.recordThreadSubagentStart(parentSessionID, child, cli, prompt, startedAtMs)
+	permission := g.childPermission(parentSessionID, sendReq)
+	g.recordThreadSubagentStart(parentSessionID, child, cli, prompt, startedAtMs, runID, permission.mode)
 	expectChanges := sendReq.GetWorkspaceMode() == "write" && g.dispatchRun(parentSessionID) != ""
 	waveID := g.registerAsyncThreadInWave(projectID, parentSessionID, child.GetId(), requestedWaveID, requestedWakePolicy)
 	g.dispatchHook(g.baseCtx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
@@ -855,6 +857,7 @@ func (g *Gateway) launchAsyncThreadTurn(
 	g.asyncWG.Go(func() {
 		runCtx := g.baseCtx
 		execErr := g.cfg.Loop.Submit(runCtx, child.GetId(), func(turnCtx context.Context) error {
+			turnCtx = context.WithValue(turnCtx, agentRunKey{}, permission)
 			if expectChanges {
 				return g.executeBatchEdit(turnCtx, runID, sendReq)
 			}
@@ -1005,7 +1008,7 @@ func (g *Gateway) recordThreadSubagentStart(
 	parentSessionID string,
 	child *clefpb.Session,
 	cli, prompt string,
-	startedAtMs int64,
+	startedAtMs int64, runID, permission string,
 ) {
 	if strings.TrimSpace(parentSessionID) == "" || child == nil {
 		return
@@ -1019,7 +1022,7 @@ func (g *Gateway) recordThreadSubagentStart(
 		ToolId:          fallbackStr(cli, child.GetToolId()),
 		Model:           child.GetModel(),
 		Status:          clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING,
-		Summary:         summarizePromptTitle(scrubbedPrompt),
+		Summary:         summarizePromptTitle(scrubbedPrompt), RunId: runID, Permission: permission,
 		Prompt:          scrubbedPrompt,
 		StartedAtUnixMs: startedAtMs,
 		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
@@ -1050,7 +1053,7 @@ func (g *Gateway) recordThreadSubagentCompletion(
 		ToolId:          fallbackStr(cli, child.GetToolId()),
 		Model:           fallbackStr(summary.Model, child.GetModel()),
 		Status:          status,
-		Summary:         summaryText,
+		Summary:         summaryText, ChangedFiles: summary.ChangedFiles,
 		Prompt:          g.scrubber.ScrubString(prompt),
 		Output:          outputText,
 		StartedAtUnixMs: startedAtMs,

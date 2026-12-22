@@ -1,3 +1,4 @@
+import { useDraftSelection } from "../primitives/viewPosition";
 import type { FormEvent } from "react";
 import { Upload } from "lucide-react";
 import { useSlice } from "../primitives/StaveContext";
@@ -92,17 +93,7 @@ function SessionComposer() {
             <label htmlFor="solir-composer-input" className="sr-only">
               {t("composer.placeholder")}
             </label>
-            <Textarea
-              id="solir-composer-input"
-              spellCheck={false}
-              rows={1}
-              value={c.draft}
-              onChange={(e) => c.onDraftChange(e.target.value)}
-              onKeyDown={c.onKeyDown}
-              onPaste={c.onPaste}
-              placeholder={t("composer.placeholder")}
-              className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
-            />
+            <DraftEditor controller={c} />
             <ComposerToolbar
               onSteer={() => c.submitPrompt(true)}
               canSend={c.canSend}
@@ -123,5 +114,24 @@ function DropFilesHint() {
       <Upload className="size-4" aria-hidden="true" />
       <span>{t("composer.dropFilesHint")}</span>
     </div>
+  );
+}
+
+function DraftEditor({ controller: c }: { controller: ReturnType<typeof useComposerController> }) {
+  const { t } = useI18n();
+  const editor = useDraftSelection();
+  return (
+    <Textarea
+      ref={editor}
+      id="solir-composer-input"
+      spellCheck={false}
+      rows={1}
+      value={c.draft}
+      onChange={(e) => c.onDraftChange(e.target.value)}
+      onKeyDown={c.onKeyDown}
+      onPaste={c.onPaste}
+      placeholder={t("composer.placeholder")}
+      className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
+    />
   );
 }

@@ -1,0 +1,14 @@
+{
+  "ade.destHome": 45,
+  "ade.destReview": 46,
+  "review.title": 49,
+  "review.pendingApprovals": 50,
+  "review.changedFiles": 51,
+  "review.noApprovals": 52,
+  "review.noDiffs": 53,
+  "review.annotationsSection": 72,
+  "review.noAnnotations": 73,
+  "review.sendAnnotationsBatch": 74,
+  "review.clearAnnotations": 75,
+  "review.annotationNoComment": 76
+}

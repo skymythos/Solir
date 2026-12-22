@@ -332,7 +332,7 @@ describe("Pure Workspace Tab Topology (ClefInvariants.lean parity)", () => {
 });
 
 describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
-  it("distinguishes the launcher from a real review tab and parses native actions", async () => {
+  it("distinguishes the launcher from a workbench tab and parses native actions", async () => {
     const { graph } = makeAdeTestHarness();
     const { dispatch } = graph.dispatcher;
     await dispatch({ kind: "session.bootstrap" });
@@ -350,6 +350,30 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
     expect(() =>
       parseExternalAppIntent({ kind: "ui.setWorkbenchTab", tab: "approvals" })
     ).toThrow();
+    graph.dispose();
+  });
+
+  it("opens all changes even when a file-specific diff tab already exists", async () => {
+    const { graph } = makeAdeTestHarness();
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({
+      kind: "workspaceTab.upsert",
+      tab: {
+        id: "diff:src/app.ts",
+        kind: "diff",
+        targetId: "src/app.ts",
+        title: "app.ts",
+        order: 0,
+      },
+      activate: true,
+    });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+    const { workspaceTabs, activeWorkspaceTabId } = graph.getState();
+    expect(workspaceTabs.filter((tab) => tab.kind === "diff")).toHaveLength(2);
+    expect(workspaceTabs.find((tab) => tab.id === activeWorkspaceTabId)?.targetId).toBeUndefined();
+    expect(activeWorkspaceTabId).toBe("tab-diff");
     graph.dispose();
   });
 
@@ -410,15 +434,12 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
     graph.dispose();
   });
 
-  it("uses primary tabs for navigation and opens review from any tab", async () => {
+  it("keeps primary navigation independent of worktrees", async () => {
     const { graph } = makeAdeTestHarness();
     await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "market" });
-    await graph.dispatcher.dispatch({ kind: "ui.setReviewRailOpen", open: true });
-    expect(graph.getState().reviewRailOpen).toBe(true);
-    expect(graph.getState().activeTab).toBe("chat");
+    expect(graph.getState().activeTab).toBe("market");
     await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "employees" });
     expect(graph.getState().activeTab).toBe("employees");
-    expect(graph.getState().reviewRailOpen).toBe(false);
 
     await graph.dispatcher.dispatch({ kind: "worktree.list", projectId: "proj-1" });
     expect(graph.getState().worktreesByProjectId["proj-1"]).toHaveLength(1);
@@ -492,7 +513,7 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
     graph.dispose();
   });
 
-  it("tracks the visible tab on workspaceTab.upsert/select in split mode and auto-fetches diffs on Review", async () => {
+  it("tracks the visible tab on workspaceTab.upsert/select in split mode and reuses the project diff without refetching", async () => {
     const { graph, rpcs } = makeAdeTestHarness({
       bootstrapProjects: [
         { id: "proj-1", name: "core", dir: "/repo/core" },
@@ -533,10 +554,10 @@ describe("Stave ADE v1 Controllers & Bootstrap Mapping", () => {
     expect(graph.getState().workbenchOpen).toBe(true);
 
     await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-2" });
-    await graph.dispatcher.dispatch({ kind: "ui.setReviewRailOpen", open: true });
-    const reviews = rpcs.filter((r) => r.op === ClefOp.PROJECT_DIFF);
-    expect(reviews.map((r) => fromBinary(ProjectDiffRequestSchema, r.payload).projectId)).toEqual([
-      "proj-2",
+    await graph.dispatcher.dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+    expect(graph.getState().workbenchTab).toBe("diff");
+    const diffs = rpcs.filter((r) => r.op === ClefOp.PROJECT_DIFF);
+    expect(diffs.map((r) => fromBinary(ProjectDiffRequestSchema, r.payload).projectId)).toEqual([
       "proj-2",
     ]);
     expect(graph.getState().diffs.map((d) => d.path)).toEqual(["pkg/helper.ts"]);

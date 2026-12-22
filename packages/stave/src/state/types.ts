@@ -186,7 +186,6 @@ export interface StaveState
   readonly sessionViewKey: string;
   readonly backgroundViews: ReadonlyMap<string, SessionView>;
   readonly workbenchDrawerOpen: boolean;
-  readonly reviewRailOpen: boolean;
   readonly worktreesByProjectId: Readonly<Record<string, readonly WorktreeSummary[]>>;
   readonly activeWorktreePathByProjectId: Readonly<Record<string, string>>;
   readonly worktreeBusy: boolean;

@@ -1,7 +1,6 @@
 import { LOCALE_STORAGE_KEY, resolveLocale } from "@solir/i18n";
 import { ClefOp, LocaleSettingsSchema } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { refreshDiffQuiet, resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 import {
   isSessionCliLocked,
   resolveCliSelection,
@@ -56,7 +55,6 @@ type UIHandlers = Pick<
   | "ui.toggleSideChat"
   | "ui.setSpotlight"
   | "ui.setNewProjectDialog"
-  | "ui.setReviewRailOpen"
   | "ui.setTheme"
   | "ui.setConversationDetailMode"
   | "ui.setFollowUpQueueMode"
@@ -105,18 +103,6 @@ async function handleCopyText(
   ctx.showToast("Copied to clipboard");
 }
 
-async function setReviewRailOpen(ctx: ControllerContext, open: boolean): Promise<void> {
-  if (!open) {
-    ctx.store.setState({ reviewRailOpen: false });
-    return;
-  }
-  ctx.store.setState({ activeTab: "chat", reviewRailOpen: true });
-  const state = ctx.store.getState();
-  const projectId = state.activeProjectId;
-  if (!projectId) return;
-  await refreshDiffQuiet(ctx, projectId, resolveWorkspaceSessionId(state, projectId, undefined));
-}
-
 async function openProjectOverview(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"nav.openProjectOverview">
@@ -127,7 +113,6 @@ async function openProjectOverview(
     activeTab: "chat",
     projectOverview: intent.section,
     mobileDrawerOpen: false,
-    reviewRailOpen: false,
   });
   if (intent.section === "memory") return loadProjectMemory(ctx, projectId);
   if (intent.section === "dag") return handleDagRefresh(ctx, projectId);
@@ -146,13 +131,11 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
       ctx.store.setState({
         activeTab: intent.tab,
         projectOverview: null,
-        reviewRailOpen: false,
         mobileDrawerOpen: false,
       }),
     "nav.setSettingsSection": (intent) =>
       ctx.store.setState({
         activeTab: "settings",
-        reviewRailOpen: false,
         settingsSection: intent.section,
       }),
     "nav.setSearch": (intent) => ctx.store.setState({ searchQuery: intent.query }),
@@ -169,7 +152,6 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
     "ui.toggleSideChat": (intent) => toggleSideChat(ctx, intent.quote),
     "ui.setSpotlight": (intent) => ctx.store.setState({ spotlightOpen: intent.open }),
     "ui.setNewProjectDialog": (intent) => ctx.store.setState({ newProjectDialogOpen: intent.open }),
-    "ui.setReviewRailOpen": (intent) => setReviewRailOpen(ctx, intent.open),
     "ui.setTheme": (intent) => handleSetTheme(ctx, intent),
     "ui.setConversationDetailMode": (intent) => {
       ctx.native.storage.setString("conversation-detail-mode", intent.mode);

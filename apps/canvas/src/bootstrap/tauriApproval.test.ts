@@ -93,6 +93,15 @@ describe("Tauri approval cards", () => {
       const root = attach.mock.results[0]?.value;
       if (!(root instanceof ShadowRoot)) throw new Error("Missing approval controls");
       expect(root.querySelector("section")?.textContent).toContain(prompt.targetResource);
+      const menu = root.querySelector("details");
+      expect(Boolean(menu)).toBe(remember);
+      if (menu) {
+        expect(menu.open).toBe(false);
+        menu.open = true;
+        menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        expect(menu.open).toBe(false);
+        expect(invoke).not.toHaveBeenCalled();
+      }
       const buttons = root.querySelectorAll("button");
       expect(buttons.length).toBe(2 + Number(remember));
       for (const button of buttons) button.click();

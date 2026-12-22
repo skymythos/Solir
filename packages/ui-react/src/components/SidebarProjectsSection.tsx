@@ -1,13 +1,13 @@
 import { SidebarEnvironmentMenu } from "./SidebarEnvFilterBar";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, FolderPlus } from "lucide-react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { ProjectHeaderRow } from "./SidebarProjectTreeItems";
-import { SidebarSessionRow } from "./SidebarSessionRow";
-import { matchesProject, type SidebarProjectGroup } from "./sidebarGroups";
+import { SearchResultSelection, SidebarSessionRow } from "./SidebarSessionRow";
+import { heldOrder, matchesProject, type SidebarProjectGroup } from "./sidebarGroups";
 import { partitionProjectSessionsForUi, type MainChatStatus } from "./workspace/projectSessions";
 
 function useMainStatus(
@@ -61,6 +61,7 @@ function ProjectThreads({
   const waiting = useSlice((s) => s.pendingUserInputBySession);
   const streaming = useSlice((s) => s.streamingBySession);
   const active = useSlice((s) => s.activeSessionId);
+  const [held, setHeld] = useState<readonly string[] | null>(null);
   const [showAll, setShowAll] = useState(false);
   const compact = threads.filter(
     (thread, index) =>
@@ -71,9 +72,10 @@ function ProjectThreads({
       waiting[thread.id] ||
       streaming[thread.id]
   );
-  const remaining = threads.length - compact.length;
   let visible: readonly SessionSummary[] = compact;
   if (showAll || query) visible = threads;
+  const rows = heldOrder(threads, visible, held);
+  const remaining = threads.length - rows.length;
   let MoreIcon = ChevronDown;
   let moreLabel = t("sidebar.showMore", { value: remaining });
   if (showAll) {
@@ -81,15 +83,24 @@ function ProjectThreads({
     moreLabel = t("sidebar.showLess");
   }
   return (
-    <div>
-      {visible.map((th) => (
+    <div
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "touch") setHeld(visible.map((thread) => thread.id));
+      }}
+      onPointerLeave={() => setHeld(null)}
+      onPointerCancel={() => setHeld(null)}
+    >
+      {rows.map((th) => (
         <SidebarSessionRow key={th.id} source="project" sess={th} pending={pending.has(th.id)} />
       ))}
-      {!query && remaining > 0 && (
+      {!query && (remaining > 0 || (showAll && compact.length < threads.length)) && (
         <button
           type="button"
           aria-expanded={showAll}
-          onClick={() => setShowAll(!showAll)}
+          onClick={() => {
+            setHeld(null);
+            setShowAll(!showAll);
+          }}
           className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg pl-9 text-xs text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
         >
           {moreLabel}
@@ -130,22 +141,32 @@ function SidebarProjectBranch({
   const overview = useSlice(
     (s) => isActive && s.activeTab === "chat" && Boolean(s.projectOverview)
   );
+  const projectPending = useSlice((s) =>
+    Object.values(s.approvalsById).some(
+      (a) =>
+        !a.sessionId && a.status === "pending" && (a.projectId ?? s.activeProjectId) === proj.id
+    )
+  );
   const mainStatus = useMainStatus(
     isActive,
     mainSession,
-    sessions.some((s) => s.pendingApproval || pending.has(s.id))
+    projectPending ||
+      sessions.some(
+        (s) =>
+          (!expanded || s.id === proj.mainSessionId) && (s.pendingApproval || pending.has(s.id))
+      )
   );
 
+  const finishSearch = useContext(SearchResultSelection);
   const createThread = () => {
+    finishSearch?.();
     setExpanded(true);
-    void dispatch({
-      kind: "session.create",
-      projectId: proj.id,
-      title: t("thread.newThread"),
-    });
+    const title = t("thread.newThread");
+    void dispatch({ kind: "session.create", projectId: proj.id, title });
   };
 
   const selectProject = () => {
+    finishSearch?.();
     setExpanded(true);
     if (mainSession) {
       void dispatch({ kind: "session.select", sessionId: mainSession.id });
@@ -156,6 +177,7 @@ function SidebarProjectBranch({
   };
 
   const openTasksOverview = () => {
+    finishSearch?.();
     setExpanded(true);
     if (!isActive) void dispatch({ kind: "project.select", projectId: proj.id });
     void dispatch({ kind: "nav.openProjectOverview", section: "threads" });
@@ -168,7 +190,6 @@ function SidebarProjectBranch({
         pathHint={pathHint}
         mainSessionId={mainSession?.id}
         status={mainStatus}
-        activeProject={isActive}
         overview={overview}
         threadCount={threads.length}
         expanded={expanded}
@@ -179,7 +200,7 @@ function SidebarProjectBranch({
         onOpenOverview={openTasksOverview}
       />
       {expanded && threads.length > 0 && (
-        <ProjectThreads threads={threads} pending={pending} query={query} />
+        <ProjectThreads key={query} threads={threads} pending={pending} query={query} />
       )}
     </div>
   );

@@ -55,7 +55,6 @@ export interface HostShellProjection {
   readonly activeApprovalModalId: string | null;
   readonly hasWebModalOpen: boolean;
   readonly isStreaming: boolean;
-  readonly reviewRailOpen?: boolean;
   readonly workspaceLayoutMode?: "chat" | "split" | "full";
   readonly workspaceTabs: ReadonlyArray<{
     readonly id: string;

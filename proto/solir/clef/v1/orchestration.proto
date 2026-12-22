@@ -105,6 +105,9 @@ message SubagentActivity {
   int64 input_tokens = 14;
   int64 output_tokens = 15;
   repeated string tool_calls = 16;
+  string permission = 17;
+  repeated string changed_files = 18;
+  string run_id = 19;
 }
 
 enum PlanStepStatus {
@@ -263,10 +266,21 @@ enum GuardianDecisionKind {
   GUARDIAN_DECISION_KIND_DENY = 3;
 }
 
+message AgentPermissionChange {
+  string tool_id = 1;
+  string session_id = 2;
+  string mode = 3;
+  uint32 revision = 4;
+  bool confirm_full = 5;
+}
+
 message GuardianPolicy {
   bool enabled = 1;
   bool allow_low_risk_workspace_reads = 2;
   bool allow_low_risk_workspace_writes = 3;
+  map<string, string> agent_modes = 4;
+  uint32 revision = 5;
+  AgentPermissionChange change = 6;
 }
 
 message AuditReceipt {
