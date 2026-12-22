@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import stave from "./oxlint-stave-plugin.mjs";
 import { parseCatalog, webAudit } from "./check-i18n-web.mjs";
+import { auditNativeUsage } from "./i18n-keys.mjs";
+
+function nativeErrors(retired, active = ["current"]) {
+  const errors = [];
+  const catalog = { current: "Current", legacy: "Legacy" };
+  auditNativeUsage(catalog, ["current", "legacy", "missing"], retired, (key) => active.includes(key), errors);
+  return errors;
+}
+
+assert.deepEqual(nativeErrors({ legacy: 1 }), []);
+assert.match(nativeErrors({ legacy: 0 }).join(), /Invalid retired native slot/);
+assert.match(nativeErrors({ legacy: 1, missing: 2 }).join(), /Invalid retired native slot/);
+assert.match(nativeErrors({ legacy: 1 }, ["current", "legacy"]).join(), /still referenced/);
+assert.match(nativeErrors({}).join(), /Dead native.json key/);
 
 function catalogErrors(text, locale = "en-US") {
   const errors = [];

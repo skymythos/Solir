@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { toCamel, toPascal, toUpperSnake } from "./i18n-keys.mjs";
+import { auditNativeUsage, toCamel, toPascal, toUpperSnake } from "./i18n-keys.mjs";
 import { HAN, parseCatalog, placeholders, webAudit } from "./check-i18n-web.mjs";
 
 const root = process.cwd();
@@ -153,9 +153,9 @@ function runGate2(enCatalogs, errors) {
     rust: readAllText(path.join(root, "apps/desktop/src-tauri/src"), ".rs"),
     react: readAllText(path.join(root, "packages/ui-react/src/components"), ".tsx") + "\n" + readAllText(path.join(root, "apps/canvas/src/bootstrap"), ".ts"),
   };
-  for (const key of Object.keys(enCatalogs.native)) {
-    if (!isNativeKeyConsumed(key, corpora)) errors.push(`[Gate 2] Dead native.json key never referenced across any surface: "${key}"`);
-  }
+  const locked = JSON.parse(fs.readFileSync(path.join(root, "packages/i18n/native-schema.lock.json"), "utf8"));
+  const retired = JSON.parse(fs.readFileSync(path.join(root, "packages/i18n/native-retired.json"), "utf8"));
+  auditNativeUsage(enCatalogs.native, locked.keys, retired, (key) => isNativeKeyConsumed(key, corpora), errors);
 }
 
 function countSwiftAdHocHelpers(relSlash, content) {

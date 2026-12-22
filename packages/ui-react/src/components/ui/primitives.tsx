@@ -33,13 +33,19 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
 }
 
 export function ScrollArea({
+  viewportRef,
   className,
   children,
   ...props
-}: ComponentProps<typeof ScrollAreaPrimitive.Root>) {
+}: ComponentProps<typeof ScrollAreaPrimitive.Root> & {
+  viewportRef?: ComponentProps<typeof ScrollAreaPrimitive.Viewport>["ref"];
+}) {
   return (
     <ScrollAreaPrimitive.Root className={cn("relative overflow-hidden", className)} {...props}>
-      <ScrollAreaPrimitive.Viewport className="h-full w-full rounded-[inherit] [&>div]:!block [&>div]:w-full [&>div]:min-w-0">
+      <ScrollAreaPrimitive.Viewport
+        ref={viewportRef}
+        className="h-full w-full rounded-[inherit] [&>div]:!block [&>div]:w-full [&>div]:min-w-0"
+      >
         {children}
       </ScrollAreaPrimitive.Viewport>
       <ScrollAreaPrimitive.Scrollbar

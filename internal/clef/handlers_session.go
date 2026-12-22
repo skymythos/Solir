@@ -90,6 +90,7 @@ func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
 		DaemonEpoch:        epoch,
 		DaemonPublicKeyHex: daemonPub,
 		PermissionMode:     mode,
+		GuardianPolicy:     g.guardianSnapshot(),
 		Locale:             &clefpb.LocaleSettings{Locale: locale, PrefSeq: prefSeq},
 		Sandbox:            sbPB,
 		P2P: &clefpb.P2PStatus{
@@ -1175,6 +1176,8 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 
 func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID string, sendReq *clefpb.SendPromptRequest, skipApproval bool) (*clefpb.ContextUsage, error) {
 	sessionID, toolID, prompt := sendReq.GetSessionId(), sendReq.GetToolId(), sendReq.GetPrompt()
+	ctx, conn, release := g.bindRun(ctx, conn, runID, sendReq)
+	defer release()
 	projectID := g.sessionSnapshot(sessionID).GetProjectId()
 	defer g.revokeSessionRelayGrants(sessionID)
 	if sendReq.GetWorkspaceMode() == "coordinate" {

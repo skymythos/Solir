@@ -9,11 +9,17 @@ import {
 } from "react";
 import { ArrowDown } from "lucide-react";
 import { useI18n } from "../i18n";
+import { useOptionalSlice, useOptionalStaveGraph } from "./StaveContext";
+import {
+  observeViewport,
+  DETACH_STICK_BOTTOM_EVENT,
+  REATTACH_STICK_BOTTOM_EVENT,
+  viewPosition,
+} from "./viewPosition";
 import { cn } from "../lib/utils";
 
 export const ReadingHistory = createContext(false);
-export const DETACH_STICK_BOTTOM_EVENT = "solir:detach-stick-bottom";
-export const REATTACH_STICK_BOTTOM_EVENT = "solir:reattach-stick-bottom";
+export { DETACH_STICK_BOTTOM_EVENT, REATTACH_STICK_BOTTOM_EVENT } from "./viewPosition";
 
 export type ScrollToBlockHandler = (blockId: string, reducedMotion: boolean) => boolean;
 
@@ -92,28 +98,34 @@ function isScrollableDetached(node: HTMLDivElement): boolean {
 
 function attachAutoScrollObserver(args: {
   readonly node: HTMLDivElement | null;
+  readonly position?: { chat?: number };
   readonly viewportRef?: RefObject<HTMLDivElement | null>;
   readonly localRef: RefObject<HTMLDivElement | null>;
   readonly setDetached: (detached: boolean) => void;
 }): (() => void) | undefined {
-  const { node, viewportRef, localRef, setDetached } = args;
+  const { node, viewportRef, localRef, setDetached, position } = args;
   if (!node) return undefined;
   localRef.current = node;
   if (viewportRef) viewportRef.current = node;
   node.dataset.following = "true";
+  if (position?.chat !== undefined) node.dataset.following = "false";
   let pinnedTop = 0;
+  let restore = position?.chat;
   let manual = false;
   const markManual = () => {
+    restore = undefined;
     manual = true;
   };
   let pinnedHeight = 0;
   let pinnedClient = 0;
   const sameLayout = () => node.scrollHeight === pinnedHeight && node.clientHeight === pinnedClient;
   const onDetach = () => {
+    restore = undefined;
     node.dataset.following = "false";
     setDetached(true);
   };
   const onScroll = () => {
+    if (restore !== undefined) return;
     if (!isScrollableDetached(node)) {
       pinnedTop = node.scrollTop;
       pinnedHeight = node.scrollHeight;
@@ -130,12 +142,18 @@ function attachAutoScrollObserver(args: {
     onDetach();
   };
   const onWheel = (event: WheelEvent) => {
+    if (!event.ctrlKey) restore = undefined;
     if (event.deltaY >= 0 || event.ctrlKey || node.scrollTop <= 0) return;
     const nested = event.composedPath().find((target) => target === node || canScrollUp(target));
     if (nested === node) onDetach();
   };
   const pin = () => {
     const bottom = Math.max(0, node.scrollHeight - node.clientHeight);
+    if (restore !== undefined) {
+      node.scrollTop = Math.min(restore, bottom);
+      if (bottom > restore) onDetach();
+      return;
+    }
     if (node.dataset.following === "false" && bottom > 0) return;
     if (Math.abs(node.scrollTop - bottom) > 0.5) node.scrollTop = bottom;
     manual = false;
@@ -146,36 +164,28 @@ function attachAutoScrollObserver(args: {
     setDetached(false);
   };
   const onReattach = () => {
+    restore = undefined;
     node.dataset.following = "true";
     pinnedTop = 0;
     pin();
   };
 
-  node.addEventListener("pointerdown", markManual);
-  node.addEventListener("keydown", markManual);
-  node.addEventListener("touchmove", markManual, { passive: true });
-  node.addEventListener("wheel", onWheel, { passive: true });
-  node.addEventListener("scroll", onScroll, { passive: true });
-  node.addEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
-  node.addEventListener(REATTACH_STICK_BOTTOM_EVENT, onReattach);
-  let observer: ResizeObserver | undefined;
-  if (typeof ResizeObserver === "function") {
-    observer = new ResizeObserver(pin);
-    observer.observe(node);
-    if (node.firstElementChild) observer.observe(node.firstElementChild);
-  }
+  const disconnect = observeViewport(node, pin, {
+    markManual,
+    onWheel,
+    onScroll,
+    onDetach,
+    onReattach,
+  });
   pin();
 
   return () => {
+    if (position && restore === undefined) {
+      if (node.dataset.following === "false") position.chat = node.scrollTop;
+      else delete position.chat;
+    }
     delete node.dataset.following;
-    observer?.disconnect();
-    node.removeEventListener("pointerdown", markManual);
-    node.removeEventListener("keydown", markManual);
-    node.removeEventListener("touchmove", markManual);
-    node.removeEventListener("wheel", onWheel);
-    node.removeEventListener("scroll", onScroll);
-    node.removeEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
-    node.removeEventListener(REATTACH_STICK_BOTTOM_EVENT, onReattach);
+    disconnect();
     if (localRef.current === node) localRef.current = null;
     if (viewportRef && viewportRef.current === node) viewportRef.current = null;
   };
@@ -198,10 +208,18 @@ export function AutoScrollViewport({
   const localRef = useRef<HTMLDivElement | null>(null);
   const [detached, setDetached] = useState(false);
 
+  const graph = useOptionalStaveGraph();
+  const key = useOptionalSlice((state) => state.sessionViewKey, "");
   const refCallback = useCallback(
     (node: HTMLDivElement | null) =>
-      attachAutoScrollObserver({ node, viewportRef, localRef, setDetached }),
-    [viewportRef]
+      attachAutoScrollObserver({
+        node,
+        viewportRef,
+        localRef,
+        setDetached,
+        position: (graph && key && viewPosition(graph, key)) || undefined,
+      }),
+    [viewportRef, graph, key]
   );
 
   useLayoutEffect(() => {

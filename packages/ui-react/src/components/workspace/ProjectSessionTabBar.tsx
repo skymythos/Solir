@@ -134,7 +134,11 @@ export function ProjectSessionTabBar({ project }: { project: WorkspaceProject })
 
   const { mainSession, threads } = partitionProjectSessionsForUi(project, sessions);
   const closedSet = new Set(closedThreadTabs);
-  const visibleThreads = threads.filter((th) => !closedSet.has(th.id));
+  const tasks = useSlice((s) => s.subagentsBySession[activeSessionId]);
+  const visibleThreads = threads.filter(
+    (th) =>
+      !closedSet.has(th.id) && !tasks?.some((item) => item.runId && item.childSessionId === th.id)
+  );
   const isMainSelected = !tasksOverviewOpen && activeSessionId === mainSession?.id;
   const isMainRunning = Boolean(mainSession && streamingBySession[mainSession.id]);
 

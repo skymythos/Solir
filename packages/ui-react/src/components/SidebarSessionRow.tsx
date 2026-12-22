@@ -1,17 +1,10 @@
-import { moveSidebarFocus } from "./sidebarGroups";
-import {
-  createContext,
-  useContext,
-  useCallback,
-  useSyncExternalStore,
-  useState,
-  type ReactNode,
-} from "react";
-import { Archive, Ellipsis, GitBranch, LoaderCircle, Pin, PinOff, ShieldAlert } from "lucide-react";
+import { useSidebarMinute, elapsedLabel, moveSidebarFocus } from "./sidebarGroups";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { Archive, CircleHelp, Ellipsis, GitBranch, LoaderCircle, Pin, PinOff } from "lucide-react";
 import type { SessionSummary } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
-import { useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
+import { useDispatch, useSlice } from "../primitives/StaveContext";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,35 +21,13 @@ interface RowProps {
   readonly pending?: boolean;
 }
 
+export const SearchResultSelection = createContext<(() => void) | undefined>(undefined);
+
 const Clock = createContext(0);
 
-function readMinute() {
-  return Math.floor(Date.now() / 60_000);
-}
-
 export function SidebarClock({ children }: { children: ReactNode }) {
-  const { scheduler } = useStaveGraph();
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      function tick() {
-        timer = scheduler.schedule(60_000, tick);
-        notify();
-      }
-      let timer = scheduler.schedule(60_000 - (Date.now() % 60_000), tick);
-      return () => timer.cancel();
-    },
-    [scheduler]
-  );
-  const minute = useSyncExternalStore(subscribe, readMinute, readMinute);
+  const minute = useSidebarMinute();
   return <Clock.Provider value={minute}>{children}</Clock.Provider>;
-}
-
-function elapsedLabel(minutes: number, t: ReturnType<typeof useI18n>["t"]) {
-  if (minutes < 1) return t("sidebar.now");
-  if (minutes < 60) return t("sidebar.minutes", { value: minutes });
-  if (minutes < 1440) return t("sidebar.hours", { value: Math.floor(minutes / 60) });
-  if (minutes < 10080) return t("sidebar.days", { value: Math.floor(minutes / 1440) });
-  return t("sidebar.weeks", { value: Math.floor(minutes / 10080) });
 }
 
 function ThreadTime({ updatedAt }: { updatedAt: string }) {
@@ -68,43 +39,56 @@ function ThreadTime({ updatedAt }: { updatedAt: string }) {
     <time
       aria-hidden
       dateTime={updatedAt}
-      className="sr-only text-right text-[11px] font-normal tabular-nums text-muted-foreground group-has-[[data-state=open]]:invisible group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible"
+      className="text-right text-[11px] font-normal tabular-nums text-muted-foreground group-has-[[data-state=open]]:invisible group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible"
     >
       {elapsedLabel(minutes, t)}
     </time>
   );
 }
 
-function SessionStatus({ sess, pending, source }: RowProps) {
+function useThreadActivity({ sess, pending, source }: RowProps) {
   const { t } = useI18n();
   const running = useSlice((s) => Boolean(s.streamingBySession[sess.id]));
   const unread = useSlice((s) => s.unreadBySession[sess.id] ?? 0);
   const waiting = useSlice((s) => Boolean(s.pendingUserInputBySession[sess.id]));
-  if (pending || sess.pendingApproval || waiting)
-    return (
-      <ShieldAlert
-        data-testid={`solir-${source}-approval-${sess.id}`}
-        aria-label={t("ade.approvalNeededBadge")}
-        className="size-3.5 shrink-0 text-[var(--warn)]"
-      />
-    );
+  if (pending || sess.pendingApproval)
+    return {
+      label: "",
+      tone: "text-[var(--warn)]",
+      icon: (
+        <span
+          aria-label={t("ade.approvalNeededBadge")}
+          title={t("ade.approvalNeededBadge")}
+          data-testid={`solir-${source}-approval-${sess.id}`}
+          className="size-1.5 rounded-full bg-current"
+        />
+      ),
+    };
+  if (waiting)
+    return {
+      label: t("sidebar.needsReply"),
+      tone: "text-amber-700 dark:text-amber-400",
+      icon: <CircleHelp className="size-3.5" />,
+    };
   if (running)
-    return (
-      <LoaderCircle
-        aria-label={t("ade.streamingBadge")}
-        className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
-      />
-    );
+    return {
+      label: t("ade.streamingBadge"),
+      tone: "text-teal-700 dark:text-teal-400",
+      icon: <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />,
+    };
   if (unread > 0)
-    return (
-      <span
-        data-testid={`solir-${source}-unread-${sess.id}`}
-        aria-label={t("ade.unreadBadge")}
-        className="size-1.5 shrink-0 rounded-full bg-blue-500"
-      />
-    );
+    return {
+      label: t("ade.unreadBadge"),
+      tone: "text-blue-600 dark:text-blue-400",
+      icon: (
+        <span
+          data-testid={`solir-${source}-unread-${sess.id}`}
+          className="size-1.5 rounded-full bg-blue-500"
+        />
+      ),
+    };
   if (sess.worktreeMode === "worktree")
-    return <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />;
+    return { label: "", tone: "text-muted-foreground", icon: <GitBranch className="size-3.5" /> };
   return null;
 }
 
@@ -149,6 +133,7 @@ function RowOptions({ sess, select }: { sess: SessionSummary; select: () => void
 function SessionLabel(props: RowProps & { shortcut: boolean }) {
   const { sess, source, shortcut } = props;
   const { t } = useI18n();
+  const activity = useThreadActivity(props);
   const nested = source === "project" || source === "remote";
   return (
     <>
@@ -156,13 +141,14 @@ function SessionLabel(props: RowProps & { shortcut: boolean }) {
         className={cn(
           "flex shrink-0 items-center justify-center",
           nested && "w-4",
+          activity?.tone,
           !nested && "empty:hidden"
         )}
       >
-        <SessionStatus {...props} />
+        {activity?.icon}
       </span>
       <span className="min-w-0 flex-1 truncate">{sess.title || t("sidebar.newChat")}</span>
-      {!shortcut && <ThreadTime updatedAt={sess.updatedAt} />}
+      {renderActivity(activity, shortcut, sess.updatedAt)}
     </>
   );
 }
@@ -172,6 +158,7 @@ export function SidebarSessionRow(props: RowProps) {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const [open, setOpen] = useState(false);
+  const finishSearch = useContext(SearchResultSelection);
   const shortcut = index !== undefined && index < 9;
   const fromPinned = source === "pinned";
   const active = useSlice(
@@ -184,6 +171,7 @@ export function SidebarSessionRow(props: RowProps) {
   const select = () => {
     void dispatch({ kind: "session.select", sessionId: sess.id, fromPinned });
     void dispatch({ kind: "attention.ackSession", sessionId: sess.id });
+    finishSearch?.();
   };
   const runtime = formatThreadRuntimeBadge(sess.cli, sess.model, sess.effort);
   return (
@@ -239,4 +227,25 @@ export function SidebarSessionRow(props: RowProps) {
       </DropdownMenu>
     </div>
   );
+}
+
+function renderActivity(
+  activity: ReturnType<typeof useThreadActivity>,
+  shortcut: boolean,
+  updatedAt: string
+) {
+  if (activity?.label)
+    return (
+      <span
+        className={cn(
+          "shrink-0 text-[11px] font-normal group-hover:sr-only group-focus-within:sr-only group-has-[[data-state=open]]:sr-only [@media(hover:none)]:sr-only",
+          activity.tone,
+          shortcut && "sr-only"
+        )}
+      >
+        {activity.label}
+      </span>
+    );
+  if (!shortcut) return <ThreadTime updatedAt={updatedAt} />;
+  return null;
 }

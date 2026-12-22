@@ -18,7 +18,7 @@ import {
   toPbTrustEntryKind,
 } from "../clef/orchestrationMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { prependAuditReceipt } from "./syncOrchestrationReducers";
+import { policyUpdate, prependAuditReceipt } from "./syncOrchestrationReducers";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 const MAX_AUDIT_RECEIPTS = 200;
@@ -28,6 +28,7 @@ export type OrchestrationGovernanceHandlers = Pick<
   | "governance.refreshTrustLedger"
   | "governance.setTrustEntry"
   | "governance.refreshAudit"
+  | "governance.setAgentPermission"
   | "governance.setGuardianPolicy"
   | "governance.overrideReceipt"
 >;
@@ -98,10 +99,10 @@ async function handleRefreshAudit(
       },
       resSchema: AuditReceiptsListResponseSchema,
     });
-    ctx.store.setState({
+    ctx.store.setState((state) => ({
       auditReceipts: res.receipts.map(mapAuditReceipt).slice(0, MAX_AUDIT_RECEIPTS),
-      guardianPolicy: mapGuardianPolicy(res.guardianPolicy),
-    });
+      ...policyUpdate(state, mapGuardianPolicy(res.guardianPolicy)),
+    }));
   });
 }
 
@@ -121,7 +122,7 @@ async function handleSetGuardianPolicy(
       resSchema: GuardianPolicySchema,
     });
     const guardianPolicy = mapGuardianPolicy(pb);
-    ctx.store.setState({ guardianPolicy });
+    ctx.store.setState((state) => policyUpdate(state, guardianPolicy));
     if (guardianPolicy.enabled) {
       ctx.showToast("Guardian auto-review enabled");
       return;
@@ -159,6 +160,17 @@ export function createOrchestrationGovernanceHandlers(
     "governance.refreshTrustLedger": () => handleRefreshTrustLedger(ctx),
     "governance.setTrustEntry": (intent) => handleSetTrustEntry(ctx, intent),
     "governance.refreshAudit": (intent) => handleRefreshAudit(ctx, intent),
+    "governance.setAgentPermission": (intent) =>
+      runWithErrorToast(ctx, "Could not save agent permissions", async () => {
+        const { toolId, sessionId, mode, revision, confirmFull } = intent;
+        const policy = await ctx.clef.call({
+          op: ClefOp.GUARDIAN_SET_POLICY,
+          reqSchema: GuardianPolicySchema,
+          reqInit: { change: { toolId, sessionId, mode, revision, confirmFull } },
+          resSchema: GuardianPolicySchema,
+        });
+        ctx.store.setState((state) => policyUpdate(state, mapGuardianPolicy(policy)));
+      }),
     "governance.setGuardianPolicy": (intent) => handleSetGuardianPolicy(ctx, intent),
     "governance.overrideReceipt": (intent) => handleOverrideReceipt(ctx, intent),
   };

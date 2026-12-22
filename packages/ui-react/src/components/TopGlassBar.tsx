@@ -1,4 +1,5 @@
 import { LiquidGlassSurface } from "../primitives/LiquidGlassSurface";
+import { ConversationPermission } from "./AgentPermissions";
 import { ThreadRuntimeControl } from "./ThreadControls";
 import { useTranslation } from "react-i18next";
 import { Menu, PanelLeft } from "lucide-react";
@@ -93,6 +94,7 @@ export function TopGlassBar() {
           <>
             <SessionHeading />
             <ThreadRuntimeControl key={viewKey} />
+            <ConversationPermission key={"policy-" + viewKey} />
           </>
         )}
       </div>

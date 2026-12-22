@@ -13,7 +13,6 @@ export const INITIAL_WORKSPACE_STATE = {
   workspaceLayoutMode: "chat" as const,
   fullComposerCollapsed: false,
   closedTabUndoStack: [],
-  reviewRailOpen: false,
   worktreesByProjectId: {},
   activeWorktreePathByProjectId: {},
   worktreeBusy: false,

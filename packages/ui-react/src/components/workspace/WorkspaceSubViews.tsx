@@ -16,11 +16,12 @@ import { VirtualizedMessageList } from "../../primitives/VirtualizedMessageList"
 import { StreamBlockRow } from "../StreamBlockRow";
 import { TurnActivityDisclosure } from "../TurnActivityDisclosure";
 import { ComposerDock } from "../ComposerDock";
+import { replacesTool, useThreadApproval } from "../portal/ThreadApproval";
 import { ComposerPortalDock } from "../portal/ComposerPortalDock";
 import { SelectionQuotePopover } from "../SelectionQuotePopover";
 import { ChatEmptyStage } from "./ChatEmptyStage";
 import { ConversationTimelineRail } from "./ConversationTimelineRail";
-import { OrchestrationStatusStrip } from "./OrchestrationStatusStrip";
+import { OrchestrationStatusStrip, TaskDock } from "./OrchestrationStatusStrip";
 import { ProjectSessionTabBar } from "./ProjectSessionTabBar";
 import { ProjectTasksOverviewPanel } from "./ProjectTasksOverviewPanel";
 import { SessionIntegrationBar } from "./SessionIntegrationBar";
@@ -106,15 +107,23 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
     (s) => s.sessions.find((item) => item.id === activeSessionId)?.latestRun?.status
   );
   const isStreaming = useSlice((s) => s.isStreaming) && status !== "unknown";
-  const descriptors = useSlice(
+  const { request, row } = useThreadApproval();
+  const history = useSlice(
     (s) => s.blockDescriptorsBySession[activeSessionId] ?? EMPTY_DESCRIPTORS
   );
+  let descriptors = history;
+  if (replacesTool(request, history.at(-1))) descriptors = history.slice(0, -1);
   const detailMode = useSlice((s) => s.conversationDetailMode);
   const turnDurationMsByTurnId = useSlice((s) => s.turnDurationMsByTurnId);
   const viewportRef = useRef<HTMLDivElement | null>(null);
 
   if (descriptors.length === 0 && !isStreaming) {
-    return <ChatEmptyStage />;
+    return (
+      <>
+        <ChatEmptyStage />
+        <div className="solir-thread-column">{row}</div>
+      </>
+    );
   }
 
   const hasStreamingBlock = descriptors.some((blk) => blk.streaming);
@@ -138,9 +147,15 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
             viewportRef={viewportRef}
             getItemKey={resolveDisplayNodeKey}
             getItemBlockIds={resolveDisplayNodeBlockIds}
-            renderItem={(node) => renderDisplayNode(node, detailMode)}
+            renderItem={(node) => (
+              <>
+                {renderDisplayNode(node, detailMode)}
+                {node === displayNodes.at(-1) && row}
+              </>
+            )}
             footer={resolvePendingFooter(isStreaming, hasStreamingBlock, status)}
           />
+          {displayNodes.length === 0 && row}
         </div>
       </AutoScrollViewport>
       <SelectionQuotePopover containerRef={viewportRef} />
@@ -156,14 +171,13 @@ export function ChatMainCanvas() {
   const tasksOverviewOpen = useSlice((s) => s.projectOverview !== null);
   const activeProject = projects.find((p) => p.id === activeProjectId);
   const showTasksOverview = Boolean(activeProject && tasksOverviewOpen);
-  const nativeApproval = useNativeComponentRegistered("solir.security-modal");
+
   const nativeSidebar = useNativeComponentRegistered("solir.sidebar");
   const sidebarShowsProjects = useSlice(
     (s) =>
       s.sidebarOpenDesktop &&
       s.capabilities.viewportClass === "wide" &&
-      s.sidebarEnvFilter !== "remote" &&
-      !s.searchQuery.trim()
+      s.sidebarEnvFilter !== "remote"
   );
   const showSessionTabs =
     nativeSidebar || !sidebarShowsProjects || activeProject?.executionEnv === "remote";
@@ -179,7 +193,8 @@ export function ChatMainCanvas() {
           <SessionIntegrationBar />
           <OrchestrationStatusStrip />
           <ChatConversationBody blockIds={blockIds} />
-          <ComposerPortalDock nativeApproval={nativeApproval} />
+          <ComposerPortalDock />
+          <TaskDock />
           <NativeComponentSlot
             id="solir.composer"
             mode="inline"

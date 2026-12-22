@@ -164,7 +164,6 @@ async function handleAutomationRun(
         activeSessionId: turn.sessionId,
         activeProjectId: auto?.projectId ?? s.activeProjectId,
         activeTab: "chat",
-        reviewRailOpen: false,
         mobileDrawerOpen: false,
         loadedSessionIds: { ...s.loadedSessionIds, [turn.sessionId]: true },
       }));
@@ -206,7 +205,6 @@ export function createWorkspaceCatalogHandlers(ctx: ControllerContext): Workspac
           composerDraft: intent.text,
           composerDraftNonce: nextNonce,
           activeTab: "chat",
-          reviewRailOpen: false,
           mobileDrawerOpen: false,
         };
       });

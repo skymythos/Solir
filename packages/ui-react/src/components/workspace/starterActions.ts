@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Bug, GitCompareArrows, Layers, ListChecks } from "lucide-react";
+import { Bug, Layers, ListChecks } from "lucide-react";
 import type { MessageKey, TranslateFn } from "../../i18n";
 
 export interface StarterAction {
@@ -30,14 +30,6 @@ export const STARTER_ACTIONS: readonly StarterAction[] = [
     descKey: "starter.arch.desc",
     promptKey: "starter.arch.prompt",
     promptWithProjectKey: "starter.arch.promptWithProject",
-  },
-  {
-    id: "review-diff",
-    icon: GitCompareArrows,
-    titleKey: "starter.diff.title",
-    descKey: "starter.diff.desc",
-    promptKey: "starter.diff.prompt",
-    promptWithProjectKey: "starter.diff.promptWithProject",
   },
   {
     id: "debug-issue",

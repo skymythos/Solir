@@ -53,6 +53,18 @@ const choiceStyle = `
   button:hover {background:var(--secondary); color:var(--foreground)}
   button:last-child {background:var(--foreground); color:var(--background)}
   button:last-child:hover {opacity:.85}
+  :host([data-layout="thread"]) {display:flex; flex-wrap:wrap; align-items:center; gap:10px}
+  :host([data-layout="thread"]) section {flex:1 1 280px; min-width:0; overflow-wrap:anywhere; font:12.5px/1.5 ui-monospace,monospace}
+  :host([data-layout="thread"]) small {font:12px/1.4 -apple-system,sans-serif; margin-top:4px}
+  :host([data-layout="thread"]) footer {margin:0 0 0 auto}
+  footer details {position:relative}
+  footer summary {display:flex; justify-content:center; align-items:center; width:24px; height:28px; line-height:1; font-size:11px; background:var(--foreground); color:var(--background); border-radius:0 7px 7px 0; margin-left:-3px; list-style:none}
+  footer summary::-webkit-details-marker {display:none}
+  footer details button:last-child {position:absolute; right:0; top:34px; z-index:2; text-align:left; width:min(280px,68vw); padding:12px; background:var(--card); color:var(--foreground); border:1px solid var(--border); box-shadow:0 6px 22px #0003}
+  footer details.above button:last-child {top:auto; bottom:34px}
+  footer>button:nth-child(2) {background:var(--foreground);color:var(--background)}
+  footer:has(details)>button:nth-child(2) {border-radius:7px 0 0 7px}
+  :host([data-layout="thread"]) button {font-size:12px; min-height:28px}
   button:disabled {opacity:.5;cursor:default}
   button:focus-visible {outline:2px solid var(--ring); outline-offset:2px}
 `;
@@ -83,6 +95,34 @@ function renderChoice(prompt: Card, root: ShadowRoot) {
   root.replaceChildren(style, details, actions);
 }
 
+function attachMenu(
+  actions: HTMLElement,
+  menu: HTMLDetailsElement,
+  toggle: HTMLElement,
+  remember: HTMLButtonElement
+) {
+  const hint = document.createElement("small");
+  toggle.setAttribute("aria-label", remember.textContent);
+  hint.textContent = remember.title;
+  remember.append(hint);
+  menu.append(toggle, remember);
+  remember.addEventListener("mousedown", (event) => event.preventDefault());
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    const bounds = toggle.getBoundingClientRect();
+    menu.classList.toggle(
+      "above",
+      bounds.bottom + remember.offsetHeight + 8 > window.innerHeight &&
+        bounds.top > remember.offsetHeight + 8
+    );
+  });
+  menu.addEventListener("focusout", (event) => {
+    if (event.relatedTarget instanceof Node && menu.contains(event.relatedTarget)) return;
+    menu.open = false;
+  });
+  actions.append(menu);
+}
+
 function choiceButtons(prompt: Card, root: ShadowRoot, copy: typeof en, domain: boolean) {
   const actions = document.createElement("footer");
   let sent = false;
@@ -104,13 +144,23 @@ function choiceButtons(prompt: Card, root: ShadowRoot, copy: typeof en, domain: 
     actions.append(button);
   };
   add("deny", copy["approval.rejectButton"]);
-  if (prompt.allowRememberForProject && domain)
-    add("project", copy["approval.rememberHost"], copy["approval.hostHint"]);
-  if (prompt.allowRememberForProject && !domain)
-    add("project", copy["approval.remember"], copy["approval.rememberHint"]);
   add("once", copy["approval.approveButton"]);
+  const menu = document.createElement("details");
+  if (prompt.allowRememberForProject) {
+    const toggle = document.createElement("summary");
+    toggle.textContent = "﹀";
+    if (domain) add("project", copy["approval.rememberHost"], copy["approval.hostHint"]);
+    if (!domain) add("project", copy["approval.remember"], copy["approval.rememberHint"]);
+    const remember = actions.lastElementChild;
+    if (remember instanceof HTMLButtonElement) attachMenu(actions, menu, toggle, remember);
+  }
   actions.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") decide(event, "deny");
+    if (event.key !== "Escape") return;
+    if (menu.open) {
+      menu.open = false;
+      return;
+    }
+    decide(event, "deny");
   });
   return actions;
 }

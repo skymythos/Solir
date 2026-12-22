@@ -1,8 +1,9 @@
 import { ProjectDecisionAction } from "../components/ProjectDecisionAction";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import {
   BootstrapResponseSchema,
+  SessionSchema,
   ClefOp,
   create,
   decodeBinaryFramesChunked,
@@ -509,6 +510,102 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     graph.dispose();
   });
 
+  it("leaves project search on click and keeps the selected thread under the pointer until exit", async () => {
+    const { graph, emit } = makeAdeUiTestGraph(false, new Map(), false, { threadCount: 3 });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    startLiveUpdates(emit);
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const tree = view.getByTestId("solir-code-mode-tree");
+    fireEvent.click(view.getByRole("button", { name: "Search" }));
+    const field = view.getByLabelText("Search chats and projects");
+    fireEvent.change(field, { target: { value: "solir-core" } });
+    expect(view.queryByTestId("solir-project-tab-bar")).toBeNull();
+    const project = tree.querySelector('button[data-sidebar-row="project"]');
+    if (!project) throw new Error("Project missing");
+    fireEvent.click(project);
+    await waitFor(() => expect(graph.getState().searchQuery).toBe(""));
+    expect(graph.getState().activeSessionId).toBe("sess-1");
+    const rows = () =>
+      Array.from(tree.querySelectorAll<HTMLButtonElement>('[data-session-id^="child-"]'));
+    const target = rows()[1];
+    if (!target) throw new Error("Thread missing");
+    fireEvent.pointerOver(target);
+    const sessionId = "child-2";
+    const payload = toBinary(
+      SessionSchema,
+      create(SessionSchema, {
+        id: sessionId,
+        title: "Ready",
+        projectId: "proj-core",
+        toolId: "codex",
+        updatedAt: "2026-12-11T14:00:00Z",
+      })
+    );
+    await act(async () =>
+      emit(
+        encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+          topic: SyncTopic.SESSIONS,
+          op: SyncDeltaOp.SESSION_UPDATED,
+          sessionId,
+          epoch: 1n,
+          seq: 1n,
+          payload,
+        })
+      )
+    );
+    expect(rows()[2]?.textContent).toContain("Ready");
+    expect(rows()[1]).toBe(target);
+    fireEvent.click(target);
+    await waitFor(() => expect(graph.getState().activeSessionId).toBe("child-1"));
+    fireEvent.pointerOut(target);
+    expect(rows()[0]?.dataset.sessionId).toBe("child-2");
+    cleanup();
+    graph.dispose();
+  });
+
+  it("resumes the selected draft and ignores a replacement with the same length", async () => {
+    const { graph } = makeAdeUiTestGraph(false, new Map(), false, { threadCount: 2 });
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.select", sessionId: "child-0" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const editor = () => view.container.querySelector<HTMLTextAreaElement>("#solir-composer-input");
+    const input = editor();
+    if (!input) throw new Error("Composer missing");
+    fireEvent.change(input, { target: { value: "hello world" } });
+    input.setSelectionRange(1, 4, "backward");
+    fireEvent.blur(input);
+    const key = graph.getState().sessionViewKey;
+    const select = async (sessionId: string) =>
+      act(async () => {
+        await dispatch({ kind: "session.select", sessionId });
+      });
+    await select("child-1");
+    expect(editor()?.value).toBe("");
+    await select("child-0");
+    expect(editor()?.value).toBe("hello world");
+    expect(editor()?.selectionStart).toBe(1);
+    expect(editor()?.selectionEnd).toBe(4);
+    expect(editor()?.selectionDirection).toBe("backward");
+    await select("child-1");
+    await act(async () => {
+      await dispatch({ kind: "composer.edit", viewKey: key, text: "other words" });
+    });
+    await select("child-0");
+    expect(editor()?.value).toBe("other words");
+    expect(editor()?.selectionStart).not.toBe(1);
+    cleanup();
+    graph.dispose();
+  });
+
   it("keeps active and waiting threads visible and searches beyond the recent five", async () => {
     const { graph } = makeAdeUiTestGraph(false, new Map(), false, { threadCount: 8 });
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
@@ -581,6 +678,10 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       parentSessionId: source.id,
       branch: "product/focus",
     };
+    const pinned = { ...source, projectId: undefined, pinned: true };
+    const standalone = groupSidebar({ sessions: [pinned], projects: [], env: "local", query: "" });
+    expect(standalone.pinned).toEqual([pinned]);
+    expect(standalone.recent).toEqual([]);
     const remote = {
       ...source,
       id: "remote",
@@ -838,7 +939,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     restored.dispose();
   });
 
-  it("renders unified sidebar tree without mode toggle, single-rail Codex destinations, and morphs into Review rail-drawer", async () => {
+  it("keeps primary navigation and pending approvals in the sidebar", async () => {
     const { graph } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     const view = render(
@@ -876,16 +977,79 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(graph.getState().activeTab).toBe("automation");
     });
 
-    fireEvent.click(view.getByTestId("solir-dest-review"));
-    await waitFor(() => {
-      expect(view.getByTestId("solir-review-rail-drawer")).toBeTruthy();
-      expect(view.getByTestId("solir-review-icon-rail")).toBeTruthy();
-      expect(view.container.textContent).toContain("Allow npm registry egress");
-      expect(view.container.textContent).toContain("src/index.ts");
+    expect(view.queryByTestId("solir-dest-review")).toBeNull();
+    await act(async () => {
+      await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-2" });
     });
+    expect(view.queryByTestId("solir-inbox-approval-ap-net-1")).toBeNull();
+    expect(view.getByTestId("solir-session-approval-sess-1")).toBeTruthy();
 
     cleanup();
     graph.dispose();
+  });
+
+  it("opens the project diff from the summary and returns to the same unsent draft", async () => {
+    const { graph, sentPrompts } = makeAdeUiTestGraph(false, new Map(), false);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.select", sessionId: "sess-1" });
+    await dispatch({ kind: "composer.seedDraft", text: "Keep this draft" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const tree = view.getByTestId("solir-code-mode-tree");
+    const summary = await view.findByTestId("solir-portal-diff-pill");
+    expect(summary.textContent).toContain("View changes (2)");
+    fireEvent.click(summary);
+    expect(await view.findByTestId("solir-diff-card-src/index.ts")).toBeTruthy();
+    expect(view.getByTestId("solir-diff-card-src/utils.ts")).toBeTruthy();
+    expect(view.getByTestId("solir-code-mode-tree")).toBe(tree);
+    expect(view.queryByTestId("solir-portal-diff-pill")).toBeNull();
+    fireEvent.click(view.getByTestId("solir-workbench-close-split-btn"));
+    expect(await view.findByTestId("solir-portal-diff-pill")).toBeTruthy();
+    expect(graph.getState().composerDraft).toBe("Keep this draft");
+    expect(sentPrompts).toEqual([]);
+
+    cleanup();
+    graph.dispose();
+  });
+
+  it("resumes a hidden diff but starts at the top from the changes summary", async () => {
+    const { graph } = makeAdeUiTestGraph(false, new Map(), false);
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.select", sessionId: "sess-1" });
+    const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(1300);
+    try {
+      const view = render(
+        <StaveProvider graph={graph}>
+          <SolirWorkspace />
+        </StaveProvider>
+      );
+      const viewport = () =>
+        view
+          .getByTestId("solir-rich-diff-view")
+          .querySelector<HTMLDivElement>("[data-radix-scroll-area-viewport]");
+      fireEvent.click(await view.findByTestId("solir-portal-diff-pill"));
+      const initial = viewport();
+      if (!initial) throw new Error("Missing diff scroll area");
+      initial.scrollTop = 616;
+      fireEvent.scroll(initial);
+      fireEvent.click(view.getByTestId("solir-workbench-close-split-btn"));
+      await act(async () => {
+        await dispatch({ kind: "ui.toggleWorkbench" });
+      });
+      expect(viewport()?.scrollTop).toBe(616);
+      fireEvent.click(view.getByTestId("solir-workbench-close-split-btn"));
+      fireEvent.click(await view.findByTestId("solir-portal-diff-pill"));
+      expect(viewport()?.scrollTop).toBe(0);
+    } finally {
+      cleanup();
+      graph.dispose();
+      height.mockRestore();
+    }
   });
 
   it("expands split workbench to full mode, restores split, promotes preview tabs, and renders FullModeCompactComposer", async () => {
@@ -1363,7 +1527,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     graph.dispose();
   });
 
-  it("bubbles child thread approvals to sidebar project header and renders Failed/Needs Approval/Review controls", async () => {
+  it("locates approvals on a visible child and preserves overview review controls", async () => {
     const { graph, emit, setMockThreads } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     setMockThreads([
@@ -1465,7 +1629,8 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       </StaveProvider>
     );
 
-    expect(view.getByTestId("solir-session-approval-sess-main")).toBeTruthy();
+    expect(view.getByTestId("solir-project-approval-sess-th-ap")).toBeTruthy();
+    expect(view.queryByTestId("solir-session-approval-sess-main")).toBeNull();
 
     const overviewButtons = await view.findAllByRole("button", { name: /Tasks Overview/i });
     fireEvent.click(overviewButtons[0]!);

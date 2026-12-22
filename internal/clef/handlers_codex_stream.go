@@ -85,6 +85,10 @@ func (g *Gateway) executeStructuredAttempt(
 		mainBlockID,
 	)
 
+	authority, _ := ctx.Value(agentRunKey{}).(agentRun)
+	bridge.agentMode = authority.mode
+	bridge.workDir = turnReq.WorkDir
+	bridge.readOnly = turnReq.ReadOnly || sendReq.GetWorkspaceMode() != "write"
 	res, runErr := g.adapters.RunTurn(ctx, turnReq, bridge.handleEvent)
 	bridge.finish()
 	profileID := fallbackStr(turnReq.ExecSpecBase.ProfileID, "default")
@@ -300,6 +304,7 @@ func (g *Gateway) prepareTurnRequest(
 			CoordinatorBinary: coordCfg.BinaryPath,
 		},
 	}
+	g.configureAgentTurn(ctx, sendReq, &turn)
 	scopeAntigravityWorker(&turn, prep, sendReq.GetWorkspaceMode(), snap)
 	g.ensureNativeScope(sendReq, &turn)
 	turn.Prompt = g.promptForTurn(sendReq, &turn)
@@ -571,6 +576,7 @@ func (b *structuredStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalP
 	}
 	actionKind := mapApprovalPromptToGuardianAction(prompt)
 	receipt, ok := b.gw.recordGuardianEvaluation(auth.GuardianActionInput{
+		AgentMode: b.agentMode, WorkspaceBound: b.withinAgentScope(actionKind, prompt),
 		DelegatedDispatch: b.delegatedDispatch(prompt),
 		SessionID:         b.sessionID,
 		ProjectID:         b.projectID,

@@ -38,6 +38,7 @@ export type OrchestrationHandlers = Pick<
   | "governance.refreshTrustLedger"
   | "governance.setTrustEntry"
   | "governance.refreshAudit"
+  | "governance.setAgentPermission"
   | "governance.setGuardianPolicy"
   | "governance.overrideReceipt"
   | "review.addDiffNote"

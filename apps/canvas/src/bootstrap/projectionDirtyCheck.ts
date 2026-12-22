@@ -29,7 +29,6 @@ const PROJECTION_KEYS: ReadonlyArray<keyof StaveState> = [
   "browserCookieDialogOpen",
   "isStreaming",
   "streamingBySession",
-  "reviewRailOpen",
   "workspaceLayoutMode",
   "workspaceTabs",
   "activeWorkspaceTabId",

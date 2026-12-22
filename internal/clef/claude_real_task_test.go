@@ -157,6 +157,9 @@ func TestClaudeWorktreeStreamingApprovalUserInputAndProtectedOriginal(t *testing
 	proj := createClaudeTestProject(t, clientConn, repoDir)
 	sess := prepareTestThread(t, gw, clientConn, proj.GetId(), "claude")
 
+	if err := gw.guardian.UpdatePermission("claude", "", auth.AgentAsk, 0, false); err != nil {
+		t.Fatal(err)
+	}
 	m1 := runClaudeTurnViaGateway(t, clientConn, sess.GetId(), "Fix ledger.py bugs", "claude-t1", pubHex, priv)
 	if m1.approvals == 0 || m1.userInputs == 0 || m1.diffBlocks == 0 || m1.usageUpdates == 0 {
 		t.Fatalf("expected full claude parity signals, got %+v lastErr=%q", m1, m1.lastEvent.GetError())

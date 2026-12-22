@@ -1,7 +1,7 @@
 import { ActiveSendReview } from "../SendReview";
 import { useState } from "react";
 import type { BlockStructuralDescriptor, PlanGoalSnapshot } from "@solir/protocol";
-import type { AuthoritativeApprovalRecord, StaveState } from "@solir/stave";
+import type { StaveState } from "@solir/stave";
 import {
   CheckCircle2,
   ChevronDown,
@@ -14,37 +14,14 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { PortalApprovalCard } from "./PortalApprovalCard";
+import { viewPosition } from "../../primitives/viewPosition";
+import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
+
 import { PortalPlanCtaCard } from "./PortalPlanCtaCard";
 import { PortalRateLimitCard } from "./PortalRateLimitCard";
 import { PortalUserInputCard } from "./PortalUserInputCard";
 
 const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
-
-export function selectPendingSessionApproval(
-  s: Pick<StaveState, "approvalsById" | "activeSessionId" | "activeApprovalModalId">
-): AuthoritativeApprovalRecord | undefined {
-  return Object.values(s.approvalsById).find(
-    (ap) =>
-      ap.status === "pending" &&
-      ap.id !== s.activeApprovalModalId &&
-      (!ap.sessionId || ap.sessionId === s.activeSessionId)
-  );
-}
-
-export function selectConcurrentSessionApproval(
-  s: Pick<StaveState, "approvalsById" | "activeSessionId" | "activeApprovalModalId">
-): AuthoritativeApprovalRecord | undefined {
-  const first = selectPendingSessionApproval(s);
-  if (!first || first.sessionId || !s.activeSessionId) return undefined;
-  return Object.values(s.approvalsById).find(
-    (ap) =>
-      ap.status === "pending" &&
-      ap.id !== s.activeApprovalModalId &&
-      ap.sessionId === s.activeSessionId
-  );
-}
 
 function selectProposedPlanBlockId(s: StaveState): string | null {
   if (s.isStreaming) return null;
@@ -153,21 +130,24 @@ function LiveDiffPill({
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
+  const graph = useStaveGraph();
   const reviewing = useSlice((s) => s.workbenchOpen && s.workbenchTab === "diff");
-  if (reviewing || files === 0 || (added === 0 && deleted === 0)) return null;
+  if (reviewing || files === 0) return null;
   return (
     <button
       type="button"
       data-testid="solir-portal-diff-pill"
-      onClick={() => void dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" })}
-      className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-foreground/[0.04] px-2 text-xs transition-colors hover:bg-foreground/[0.08]"
+      onClick={() => {
+        delete viewPosition(graph, graph.getState().sessionViewKey).diff;
+        void dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+      }}
+      className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border/80 bg-card px-2.5 text-xs transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
     >
       <FileDiff className="size-3.5 text-muted-foreground" />
+      <span className="font-medium">{t("portal.openChanges", { count: files })}</span>
       <span className="text-[var(--ok)] tabular-nums">+{added}</span>
       <span className="text-destructive tabular-nums">-{deleted}</span>
-      <span className="font-sans text-muted-foreground">
-        {t("portal.liveDiffSummary", { count: files })}
-      </span>
+      <ChevronRight className="size-3.5 text-muted-foreground" />
     </button>
   );
 }
@@ -177,10 +157,8 @@ function useProgressDiffStats() {
     (s) => s.blockDescriptorsBySession[s.activeSessionId] ?? EMPTY_DESCRIPTORS
   );
   const diffs = useSlice((s) => s.diffs);
-  const inThread = useSlice((s) =>
-    s.projects.some((p) => p.id === s.activeProjectId && p.mainSessionId !== s.activeSessionId)
-  );
-  if (!inThread) return summarizeSessionDiffStats(descriptors);
+  const projectId = useSlice((s) => s.activeProjectId);
+  if (!projectId) return summarizeSessionDiffStats(descriptors);
   return {
     files: diffs.length,
     added: diffs.reduce((total, file) => total + file.added, 0),
@@ -193,7 +171,7 @@ function LiveProgressPillsBar() {
   const collaborationMode = useSlice((s) => s.collaborationMode);
   const diffStats = useProgressDiffStats();
   const hasPlan = Boolean(plan && plan.steps.length > 0);
-  const hasDiff = diffStats.files > 0 && (diffStats.added > 0 || diffStats.deleted > 0);
+  const hasDiff = diffStats.files > 0;
   const isPlanMode = collaborationMode === "plan";
   if (!hasPlan && !hasDiff && !isPlanMode) return null;
 
@@ -209,18 +187,12 @@ function LiveProgressPillsBar() {
   );
 }
 
-export function ComposerPortalDock({
-  nativeApproval = false,
-}: {
-  readonly nativeApproval?: boolean;
-}) {
+export function ComposerPortalDock() {
   const { t } = useI18n();
   const interrupted = useSlice(
     (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.latestRun?.status === "unknown"
   );
   const reviewing = useSlice((s) => Boolean(s.composerReview));
-  const pendingApproval = useSlice(selectPendingSessionApproval);
-  const concurrent = useSlice(selectConcurrentSessionApproval);
   const pendingUserInput = useSlice((s) => s.pendingUserInputBySession[s.activeSessionId]);
   const rateLimitHit = useSlice((s) => s.rateLimitHitBySession[s.activeSessionId]);
   const proposedPlanBlockId = useSlice(selectProposedPlanBlockId);
@@ -236,14 +208,6 @@ export function ComposerPortalDock({
       </output>
     );
   if (reviewing) content = <ActiveSendReview />;
-  if (pendingApproval && !nativeApproval)
-    content = (
-      <div className="flex flex-col gap-1.5">
-        {concurrent && <PortalApprovalCard key={concurrent.id} approval={concurrent} />}
-        <PortalApprovalCard key={pendingApproval.id} approval={pendingApproval} />
-      </div>
-    );
-
   return (
     <div
       data-above-composer-portal="true"

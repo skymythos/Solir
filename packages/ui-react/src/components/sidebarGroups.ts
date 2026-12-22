@@ -1,4 +1,4 @@
-import { useMemo, type KeyboardEvent } from "react";
+import { useCallback, useSyncExternalStore, useMemo, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import {
@@ -9,7 +9,8 @@ import {
   type SidebarEnvFilter,
 } from "@solir/stave";
 import { resolveTabLabel } from "./workbench/WorkspaceTabPill";
-import { useSlice } from "../primitives/StaveContext";
+import type { useI18n } from "../i18n";
+import { useSlice, useStaveGraph } from "../primitives/StaveContext";
 
 export interface SidebarProjectGroup {
   readonly project: WorkspaceProject;
@@ -167,7 +168,7 @@ export function groupSidebar(options: Options) {
     }
     if (!match) continue;
     if (session.executionEnv === "remote") remoteChats.push(session);
-    else recent.push(session);
+    else if (!session.pinned) recent.push(session);
   }
   const { local, remote } = buildProjectGroups(options, byProject);
   return {
@@ -197,4 +198,48 @@ export function moveSidebarFocus(event: KeyboardEvent<HTMLButtonElement>) {
   event.preventDefault();
   next.focus({ preventScroll: true });
   next.scrollIntoView?.({ block: "nearest" });
+}
+
+export function heldOrder(
+  threads: readonly SessionSummary[],
+  rows: readonly SessionSummary[],
+  held: readonly string[] | null
+) {
+  if (!held) return rows;
+  const current = new Map(threads.map((thread) => [thread.id, thread]));
+  const stable: SessionSummary[] = [];
+  for (const id of held) {
+    const thread = current.get(id);
+    if (thread) stable.push(thread);
+    current.delete(id);
+  }
+  return stable.concat(rows.filter((thread) => current.has(thread.id)));
+}
+
+export function elapsedLabel(minutes: number, t: ReturnType<typeof useI18n>["t"]) {
+  if (minutes < 1) return t("sidebar.now");
+  if (minutes < 60) return t("sidebar.minutes", { value: minutes });
+  if (minutes < 1440) return t("sidebar.hours", { value: Math.floor(minutes / 60) });
+  if (minutes < 10080) return t("sidebar.days", { value: Math.floor(minutes / 1440) });
+  return t("sidebar.weeks", { value: Math.floor(minutes / 10080) });
+}
+
+function readMinute() {
+  return Math.floor(Date.now() / 60_000);
+}
+
+export function useSidebarMinute() {
+  const { scheduler } = useStaveGraph();
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      function tick() {
+        timer = scheduler.schedule(60_000, tick);
+        notify();
+      }
+      let timer = scheduler.schedule(60_000 - (Date.now() % 60_000), tick);
+      return () => timer.cancel();
+    },
+    [scheduler]
+  );
+  return useSyncExternalStore(subscribe, readMinute, readMinute);
 }

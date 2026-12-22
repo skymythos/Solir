@@ -884,7 +884,6 @@ fn workspace_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             "Toggle Browser",
             "CmdOrCtrl+Shift+E",
         ),
-        ("solir-open-review", "Review", "CmdOrCtrl+Shift+R"),
         ("solir-open-settings", "Settings", "CmdOrCtrl+,"),
         ("reload-view", "Reload", "CmdOrCtrl+R"),
     ] {

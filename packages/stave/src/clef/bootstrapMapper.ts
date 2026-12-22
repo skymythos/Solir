@@ -1,3 +1,4 @@
+import { mapGuardianPolicy } from "./orchestrationMappers";
 import type { BootstrapResponse, P2PStatus } from "@solir/protocol";
 import {
   type AuthoritativeApprovalRecord,
@@ -62,6 +63,7 @@ function parseTopicCursors(
 export interface ParsedBootstrapState {
   readonly daemonEpoch: number;
   readonly topicCursors: Readonly<Record<number, TopicCursorState>>;
+  readonly guardianPolicy: StaveState["guardianPolicy"];
   readonly permissionMode: StaveState["permissionMode"];
   readonly sandbox: StaveState["sandbox"];
   readonly tools: StaveState["tools"];
@@ -92,6 +94,7 @@ export function parseBootstrapState(boot: BootstrapResponse): ParsedBootstrapSta
   return {
     daemonEpoch,
     topicCursors: parseTopicCursors(boot.topicSeqs, daemonEpoch),
+    guardianPolicy: mapGuardianPolicy(boot.guardianPolicy),
     permissionMode: mapPermissionMode(boot.permissionMode),
     sandbox,
     tools: boot.tools.map(mapToolEntry),

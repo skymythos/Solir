@@ -46,6 +46,9 @@ export interface QueuedMessageItem {
 }
 
 export interface SubagentActivityItem {
+  readonly permission?: AgentPermission;
+  readonly changedFiles?: readonly string[];
+  readonly runId?: string;
   readonly id: string;
   readonly parentSessionId: string;
   readonly childSessionId: string;
@@ -130,7 +133,10 @@ export interface TrustLedgerItem {
   readonly updatedAt: string;
 }
 
+export type AgentPermission = "ask" | "auto" | "full";
 export interface GuardianPolicyState {
+  readonly agentModes?: Readonly<Record<string, AgentPermission>>;
+  readonly revision?: number;
   readonly enabled: boolean;
   readonly allowLowRiskWorkspaceReads: boolean;
   readonly allowLowRiskWorkspaceWrites: boolean;

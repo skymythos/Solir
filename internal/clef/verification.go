@@ -457,12 +457,13 @@ func (g *Gateway) returnToThread(ctx context.Context, v *verificationRun, id, fe
 	}
 	g.publishSystemNotice(v.parent.GetId(), run, label+" · "+child.GetTitle()+" · "+child.GetToolId(), false)
 	started := time.Now().UnixMilli()
-	g.recordThreadSubagentStart(v.parent.GetId(), child, req.ToolId, prompt, started)
+	permission := g.childPermission(v.parent.GetId(), req)
+	g.recordThreadSubagentStart(v.parent.GetId(), child, req.ToolId, prompt, started, run, permission.mode)
 	err = g.cfg.Loop.Submit(ctx, id, func(turn context.Context) error {
 		if e := g.recordDispatchedUserPrompt(child, run, req.ToolId, prompt); e != nil {
 			return e
 		}
-		return g.executeBatchEdit(turn, run, req)
+		return g.executeBatchEdit(context.WithValue(turn, agentRunKey{}, permission), run, req)
 	})
 	summary = g.collectThreadSummary(ctx, id, err, true)
 	g.recordThreadSubagentCompletion(v.parent.GetId(), child, req.ToolId, prompt, summary, err, started)

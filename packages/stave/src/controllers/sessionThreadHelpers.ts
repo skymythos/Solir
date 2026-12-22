@@ -33,7 +33,6 @@ export async function selectSession(
       ...prev,
       activeSessionId: intent.sessionId,
       sidebarPinnedSessionId,
-      reviewRailOpen: false,
       projectOverview: null,
       activeProjectId: nextProjectId,
       isStreaming: Boolean(prev.streamingBySession[intent.sessionId]),

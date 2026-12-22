@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 type GuardianDecisionKind string
@@ -38,6 +36,8 @@ type GuardianPolicy struct {
 }
 
 type GuardianActionInput struct {
+	AgentMode         string `json:"-"`
+	WorkspaceBound    bool   `json:"-"`
 	DelegatedDispatch bool   `json:"-"`
 	SessionID         string `json:"sessionId"`
 	ProjectID         string `json:"projectId"`
@@ -82,6 +82,7 @@ type Guardian struct {
 	receiptsPath  string
 	policyPath    string
 	policy        GuardianPolicy
+	agents        AgentPreferences
 	receipts      []AuditReceipt
 	receiptsByID  map[string]AuditReceipt
 	overriddenIDs map[string]bool
@@ -257,11 +258,15 @@ func (g *Guardian) SetPolicy(p GuardianPolicy) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	if err := statefile.WriteJSON(g.policyPath, p); err != nil {
-		return fmt.Errorf("persist guardian policy: %w", err)
+	settings := legacyPreferences(p)
+	settings.Revision = g.agents.Revision
+	for key, value := range g.agents.Modes {
+		if strings.Contains(key, ":") {
+			settings.Modes[key] = value
+		}
 	}
-	g.policy = p
-	return nil
+	return g.savePreferencesLocked(p, settings)
+
 }
 
 func (g *Guardian) ListReceipts(limit int, sessionID string) []AuditReceipt {
@@ -351,11 +356,15 @@ func (g *Guardian) loadPolicy() error {
 		}
 		return fmt.Errorf("read guardian policy: %w", err)
 	}
-	var policy GuardianPolicy
+	var policy savedGuardian
 	if err := json.Unmarshal(raw, &policy); err != nil {
 		return fmt.Errorf("decode guardian policy: %w", err)
 	}
-	g.policy = policy
+	g.policy = policy.GuardianPolicy
+	g.agents = policy.AgentPreferences
+	if g.agents.Revision == 0 {
+		g.agents = legacyPreferences(g.policy)
+	}
 	return nil
 }
 
@@ -405,9 +414,18 @@ func classifyGuardianAction(
 		return "critical", GuardianEscalateHuman, "kernel_redline", reason
 	}
 	actionKind := strings.ToLower(strings.TrimSpace(in.ActionKind))
+	if in.AgentMode == AgentAsk {
+		return scopedDecision(in)
+	}
 	if in.localDispatch() {
 		return "low", GuardianAllowLowRisk, "guardian", "local coordinator dispatch authorized for this run"
 	}
+	if in.AgentMode != "" {
+		return scopedDecision(in)
+	}
+	return legacyDecision(actionKind, policy)
+}
+func legacyDecision(actionKind string, policy GuardianPolicy) (string, GuardianDecisionKind, string, string) {
 	isWorkspaceOp := actionKind == "workspace_read" || actionKind == "workspace_write"
 	if !policy.Enabled {
 		risk := "high"

@@ -1,7 +1,5 @@
-import {
-  selectPendingSessionApproval,
-  selectConcurrentSessionApproval,
-} from "../components/portal/ComposerPortalDock";
+import { requestOwner } from "../components/portal/ThreadApproval";
+
 import { describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
@@ -382,7 +380,7 @@ describe("IsolationSettingsSection host CLI discovery and user attachment bubble
   });
 });
 
-it("keeps an earlier network approval in place when a dispatch approval arrives", () => {
+it("scopes network decisions to the project and dispatch decisions to the active thread", () => {
   const global = {
     id: "network",
     taskId: "",
@@ -397,18 +395,11 @@ it("keeps an earlier network approval in place when a dispatch approval arrives"
   } as const;
   const task = { ...global, id: "dispatch", sessionId: "main" };
   const other = { ...task, id: "other", sessionId: "child" };
-  const state = {
-    activeSessionId: "main",
-    activeApprovalModalId: null,
-    approvalsById: { other, global, task },
-  };
-  expect(selectPendingSessionApproval(state)).toBe(global);
-  expect(selectConcurrentSessionApproval(state)).toBe(task);
-  expect(
-    selectConcurrentSessionApproval({ ...state, approvalsById: { other, task } })
-  ).toBeUndefined();
-  expect(
-    selectConcurrentSessionApproval({ ...state, activeApprovalModalId: "dispatch" })
-  ).toBeUndefined();
-  expect(selectPendingSessionApproval({ ...state, approvalsById: { other, task } })).toBe(task);
+  const project = { ...global, projectId: "shop" };
+  expect(requestOwner(global, "main", "main", "shop")).toBe(true);
+  expect(requestOwner(project, "child", "main", "shop")).toBe(false);
+  expect(requestOwner(project, "main", "main", "other")).toBe(false);
+  expect(requestOwner(task, "main", "main", "shop")).toBe(true);
+  expect(requestOwner(other, "main", "main", "shop")).toBe(false);
+  expect(requestOwner(other, "child", "main", "shop")).toBe(true);
 });

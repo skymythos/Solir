@@ -170,6 +170,16 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
     limit: optNum(o, "limit", "governance.refreshAudit"),
     sessionId: optStr(o, "sessionId", "governance.refreshAudit"),
   }),
+  "governance.setAgentPermission": (o) => ({
+    kind: "governance.setAgentPermission",
+    toolId: reqOneOf(o, "toolId", ["codex", "agy", "claude"] as const),
+    sessionId: optStr(o, "sessionId", "governance.setAgentPermission"),
+    mode: reqOneOf(o, "mode", ["auto", "ask", "full", "inherit"] as const),
+    confirmFull: reqBool(o, "confirmFull", "governance.setAgentPermission"),
+    revision:
+      optNum(o, "revision", "governance.setAgentPermission") ??
+      fail("governance.setAgentPermission", "revision"),
+  }),
   "governance.setGuardianPolicy": (o) => ({
     kind: "governance.setGuardianPolicy",
     enabled: reqBool(o, "enabled", "governance.setGuardianPolicy"),

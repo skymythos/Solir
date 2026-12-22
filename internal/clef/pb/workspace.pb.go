@@ -4387,6 +4387,7 @@ type BootstrapResponse struct {
 	TopicSeqs          map[int32]int64        `protobuf:"bytes,19,rep,name=topic_seqs,json=topicSeqs,proto3" json:"topic_seqs,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	Automations        []*Automation          `protobuf:"bytes,21,rep,name=automations,proto3" json:"automations,omitempty"`
 	Connector          *ConnectorSnapshot     `protobuf:"bytes,22,opt,name=connector,proto3" json:"connector,omitempty"`
+	GuardianPolicy     *GuardianPolicy        `protobuf:"bytes,23,opt,name=guardian_policy,json=guardianPolicy,proto3" json:"guardian_policy,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -4550,6 +4551,13 @@ func (x *BootstrapResponse) GetAutomations() []*Automation {
 func (x *BootstrapResponse) GetConnector() *ConnectorSnapshot {
 	if x != nil {
 		return x.Connector
+	}
+	return nil
+}
+
+func (x *BootstrapResponse) GetGuardianPolicy() *GuardianPolicy {
+	if x != nil {
+		return x.GuardianPolicy
 	}
 	return nil
 }
@@ -7854,7 +7862,7 @@ var File_solir_clef_v1_workspace_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\n" +
-	"\x1dsolir/clef/v1/workspace.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\x1a\x1bsolir/clef/v1/sandbox.proto\x1a\x1csolir/clef/v1/sessions.proto\x1a\x19solir/clef/v1/tools.proto\"\xe3\x03\n" +
+	"\x1dsolir/clef/v1/workspace.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\x1a!solir/clef/v1/orchestration.proto\x1a\x1bsolir/clef/v1/sandbox.proto\x1a\x1csolir/clef/v1/sessions.proto\x1a\x19solir/clef/v1/tools.proto\"\xe3\x03\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x10\n" +
@@ -8251,7 +8259,7 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"worktreeId\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x12\x18\n" +
 	"\adeleted\x18\x04 \x01(\bR\adeleted\"\x12\n" +
-	"\x10BootstrapRequest\"\x8e\t\n" +
+	"\x10BootstrapRequest\"\xd6\t\n" +
 	"\x11BootstrapResponse\x12!\n" +
 	"\fdaemon_epoch\x18\x01 \x01(\x03R\vdaemonEpoch\x121\n" +
 	"\x15daemon_public_key_hex\x18\x02 \x01(\tR\x12daemonPublicKeyHex\x12F\n" +
@@ -8274,7 +8282,8 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\n" +
 	"topic_seqs\x18\x13 \x03(\v2/.solir.clef.v1.BootstrapResponse.TopicSeqsEntryR\ttopicSeqs\x12;\n" +
 	"\vautomations\x18\x15 \x03(\v2\x19.solir.clef.v1.AutomationR\vautomations\x12>\n" +
-	"\tconnector\x18\x16 \x01(\v2 .solir.clef.v1.ConnectorSnapshotR\tconnector\x1a<\n" +
+	"\tconnector\x18\x16 \x01(\v2 .solir.clef.v1.ConnectorSnapshotR\tconnector\x12F\n" +
+	"\x0fguardian_policy\x18\x17 \x01(\v2\x1d.solir.clef.v1.GuardianPolicyR\x0eguardianPolicy\x1a<\n" +
 	"\x0eTopicSeqsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x05R\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x14\x10\x15\"5\n" +
@@ -8740,6 +8749,7 @@ var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(*ApprovalRecord)(nil),                  // 125: solir.clef.v1.ApprovalRecord
 	(*StreamBlock)(nil),                     // 126: solir.clef.v1.StreamBlock
 	(*ConnectorSnapshot)(nil),               // 127: solir.clef.v1.ConnectorSnapshot
+	(*GuardianPolicy)(nil),                  // 128: solir.clef.v1.GuardianPolicy
 }
 var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	120, // 0: solir.clef.v1.Project.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
@@ -8783,27 +8793,28 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	119, // 38: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
 	37,  // 39: solir.clef.v1.BootstrapResponse.automations:type_name -> solir.clef.v1.Automation
 	127, // 40: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
-	67,  // 41: solir.clef.v1.ListProjectArtifactsResponse.artifacts:type_name -> solir.clef.v1.ProjectArtifact
-	67,  // 42: solir.clef.v1.ReadProjectArtifactResponse.artifact:type_name -> solir.clef.v1.ProjectArtifact
-	77,  // 43: solir.clef.v1.GitStatusResponse.files:type_name -> solir.clef.v1.GitFileStatus
-	84,  // 44: solir.clef.v1.GitBranchesResponse.branches:type_name -> solir.clef.v1.GitBranchInfo
-	87,  // 45: solir.clef.v1.GitStashResponse.entries:type_name -> solir.clef.v1.GitStashEntry
-	90,  // 46: solir.clef.v1.GitLogAndSyncResponse.commits:type_name -> solir.clef.v1.GitCommitEntry
-	93,  // 47: solir.clef.v1.ProjectConfigResponse.setup_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	93,  // 48: solir.clef.v1.ProjectConfigResponse.archive_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	93,  // 49: solir.clef.v1.ProjectConfigResponse.named_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	98,  // 50: solir.clef.v1.PortsListResponse.ports:type_name -> solir.clef.v1.ListeningPortEntry
-	103, // 51: solir.clef.v1.GitHubPullRequestStatusResponse.checks:type_name -> solir.clef.v1.GitHubCheckRun
-	107, // 52: solir.clef.v1.StorageCleanupScanResponse.categories:type_name -> solir.clef.v1.StorageCleanupCategory
-	8,   // 53: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
-	8,   // 54: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	14,  // 55: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
-	8,   // 56: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	57,  // [57:57] is the sub-list for method output_type
-	57,  // [57:57] is the sub-list for method input_type
-	57,  // [57:57] is the sub-list for extension type_name
-	57,  // [57:57] is the sub-list for extension extendee
-	0,   // [0:57] is the sub-list for field type_name
+	128, // 41: solir.clef.v1.BootstrapResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
+	67,  // 42: solir.clef.v1.ListProjectArtifactsResponse.artifacts:type_name -> solir.clef.v1.ProjectArtifact
+	67,  // 43: solir.clef.v1.ReadProjectArtifactResponse.artifact:type_name -> solir.clef.v1.ProjectArtifact
+	77,  // 44: solir.clef.v1.GitStatusResponse.files:type_name -> solir.clef.v1.GitFileStatus
+	84,  // 45: solir.clef.v1.GitBranchesResponse.branches:type_name -> solir.clef.v1.GitBranchInfo
+	87,  // 46: solir.clef.v1.GitStashResponse.entries:type_name -> solir.clef.v1.GitStashEntry
+	90,  // 47: solir.clef.v1.GitLogAndSyncResponse.commits:type_name -> solir.clef.v1.GitCommitEntry
+	93,  // 48: solir.clef.v1.ProjectConfigResponse.setup_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	93,  // 49: solir.clef.v1.ProjectConfigResponse.archive_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	93,  // 50: solir.clef.v1.ProjectConfigResponse.named_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	98,  // 51: solir.clef.v1.PortsListResponse.ports:type_name -> solir.clef.v1.ListeningPortEntry
+	103, // 52: solir.clef.v1.GitHubPullRequestStatusResponse.checks:type_name -> solir.clef.v1.GitHubCheckRun
+	107, // 53: solir.clef.v1.StorageCleanupScanResponse.categories:type_name -> solir.clef.v1.StorageCleanupCategory
+	8,   // 54: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
+	8,   // 55: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	14,  // 56: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
+	8,   // 57: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	58,  // [58:58] is the sub-list for method output_type
+	58,  // [58:58] is the sub-list for method input_type
+	58,  // [58:58] is the sub-list for extension type_name
+	58,  // [58:58] is the sub-list for extension extendee
+	0,   // [0:58] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_workspace_proto_init() }
@@ -8813,6 +8824,7 @@ func file_solir_clef_v1_workspace_proto_init() {
 	}
 	file_solir_clef_v1_approvals_proto_init()
 	file_solir_clef_v1_connector_proto_init()
+	file_solir_clef_v1_orchestration_proto_init()
 	file_solir_clef_v1_sandbox_proto_init()
 	file_solir_clef_v1_sessions_proto_init()
 	file_solir_clef_v1_tools_proto_init()

@@ -112,10 +112,6 @@ const CORE_EXTERNAL_PARSERS: Readonly<
     kind: "ui.setNewProjectDialog",
     open: reqBool(o, "open", "ui.setNewProjectDialog"),
   }),
-  "ui.setReviewRailOpen": (o) => ({
-    kind: "ui.setReviewRailOpen",
-    open: reqBool(o, "open", "ui.setReviewRailOpen"),
-  }),
   "ui.setTheme": (o) => ({ kind: "ui.setTheme", preference: reqOneOf(o, "preference", THEMES) }),
   "ui.setLocale": (o) => ({ kind: "ui.setLocale", preference: reqLocalePref(o) }),
   "ui.setViewportClass": (o) => ({
