@@ -9,6 +9,7 @@ import type { ControllerContext } from "./types";
 import type { ParsedIntentByKind } from "../intents";
 import { mapGitStatusResponse } from "../clef/workspaceOpsMappers";
 import type { StaveState } from "../state/types";
+import { linkedWorkspaceSource } from "../state/projectSessions";
 import type { ComposerReview } from "../state/viewTypes";
 import { uploadForSend } from "./composerController";
 import { buildSendRequest } from "./sendDraft";
@@ -62,6 +63,39 @@ export function inspectSend(
   });
 }
 
+function linkedBaseline(ctx: ControllerContext, state: StaveState, sessionId: string) {
+  const link = state.sessions.find((item) => item.id === sessionId);
+  if (link?.worktreeMode !== "linked") return;
+  const source = linkedWorkspaceSource(state.sessions, link);
+  if (!source?.worktreePath) throw new Error(ctx.i18n.t("web:reviewSend.linkedUnavailable"));
+  return { sessionId, path: source.worktreePath };
+}
+
+async function reviewSource(
+  ctx: ControllerContext,
+  state: StaveState,
+  sessionId: string,
+  prepare: boolean
+) {
+  const projectId = state.activeProjectId;
+  if (!prepare || !projectId) return { baseline: null, baselineRevision: "" };
+  const linked = linkedBaseline(ctx, state, sessionId);
+  const status = await ctx.clef.call({
+    op: ClefOp.GIT_STATUS,
+    reqSchema: GitStatusRequestSchema,
+    reqInit: { projectId, sessionId: linked?.sessionId, inspectBaseline: true },
+    resSchema: GitStatusResponseSchema,
+  });
+  const baseline = mapGitStatusResponse(status);
+  if (!status.baselineRevision || !baseline.isGitRepo) throw new Error("Invalid Git baseline");
+  return {
+    baseline,
+    baselineRevision: status.baselineRevision,
+    sourceDirectory: linked?.path ?? state.projects.find((item) => item.id === projectId)?.dir,
+    linkedSource: Boolean(linked),
+  };
+}
+
 async function buildReview(
   ctx: ControllerContext,
   state: StaveState,
@@ -81,20 +115,7 @@ async function buildReview(
     handoffRevision = preview.revision;
     fromCli = preview.sourceTool || fromCli;
   }
-  const projectId = state.activeProjectId;
-  let baseline = null;
-  let baselineRevision = "";
-  if (prepare && projectId) {
-    const status = await ctx.clef.call({
-      op: ClefOp.GIT_STATUS,
-      reqSchema: GitStatusRequestSchema,
-      reqInit: { projectId, inspectBaseline: true },
-      resSchema: GitStatusResponseSchema,
-    });
-    baseline = mapGitStatusResponse(status);
-    baselineRevision = status.baselineRevision;
-    if (!baselineRevision || !baseline.isGitRepo) throw new Error("Invalid Git baseline");
-  }
+  const source = await reviewSource(ctx, state, intent.sessionId, prepare);
   return {
     id: crypto.randomUUID(),
     intent,
@@ -104,8 +125,7 @@ async function buildReview(
     revision: revision(state, intent.sessionId),
     handoff,
     handoffRevision,
-    baseline,
-    baselineRevision,
+    ...source,
     mode: state.composerMode,
     role: state.composerRoleId,
     draftNonce: state.composerDraftNonce,

@@ -33,6 +33,8 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
+import { TooltipProvider } from "../components/ui/tooltip";
+import { HistoryDialog } from "../components/dialogs/HistoryDialog";
 import { ComposerDock } from "../components/ComposerDock";
 import { ContextUsageBadge } from "../components/ContextUsageBadge";
 import { StreamBlockRow } from "../components/StreamBlockRow";
@@ -440,4 +442,129 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ri
 
     graph.dispose();
   });
+});
+
+function renderVersionedChat() {
+  const first: StreamBlock = {
+    id: "message",
+    role: "user",
+    kind: "text",
+    sessionId: SESSION_ID,
+    content: "Inspect the table",
+    createdAt: "2026-12-14T00:00:00Z",
+    meta: {
+      eventSeq: 3,
+      turnId: "step",
+      attachments: ["solir://attachments/test/digest"],
+      attachmentNames: ["table.csv"],
+    },
+  };
+  const answer: StreamBlock = {
+    ...first,
+    id: "answer",
+    role: "assistant",
+    content: "Saved [table.csv](/tmp/private/table.csv)",
+    meta: { eventSeq: 4, turnId: "step" },
+  };
+  const host = makeWave3Graph({ [SESSION_ID]: [first, answer] });
+  const version = (revision: string) =>
+    host.pushDelta(
+      SyncDeltaOp.SESSION_UPDATED,
+      toBinary(
+        SessionSchema,
+        create(SessionSchema, {
+          id: SESSION_ID,
+          toolId: "codex",
+          projectId: "proj-w3",
+          title: "Review",
+          lastSeq: 6n,
+          revision,
+          epoch: BigInt(
+            host.graph.getState().sessions.find((s) => s.id === SESSION_ID)?.epoch ?? 0
+          ),
+        })
+      )
+    );
+  version("reviewed");
+  const view = render(
+    <StaveProvider graph={host.graph}>
+      <TooltipProvider>
+        <StreamBlockRow blockId={first.id} />
+        <StreamBlockRow blockId={answer.id} />
+        <ComposerDock />
+        <HistoryDialog />
+      </TooltipProvider>
+    </StaveProvider>
+  );
+  const edit = () => fireEvent.click(view.getByTestId("solir-user-edit-btn"));
+  return { ...host, version, view, edit };
+}
+
+it("keeps an unsent draft separate from editing and ignores IME, repeat and multiline submits", async ({
+  onTestFinished,
+}) => {
+  const { view, edit, graph, sentOps } = renderVersionedChat();
+  onTestFinished(() => graph.dispose());
+  const draft = view.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(draft, { target: { value: "My next idea" } });
+  edit();
+  const input = await view.findByRole("textbox", { name: "Edit" });
+  expect(input).toBe(document.activeElement);
+  expect(view.getByText("table.csv", { selector: "bdi" })).toBeTruthy();
+  fireEvent.change(input, { target: { value: "Revised" } });
+  for (const keys of [
+    { shiftKey: true },
+    { altKey: true },
+    { repeat: true },
+    { isComposing: true },
+    { keyCode: 229 },
+  ]) {
+    fireEvent.keyDown(input, { key: "Enter", ...keys });
+  }
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(view.queryByTestId("solir-sent-editor")).toBeNull();
+  expect(draft.value).toBe("My next idea");
+  edit();
+  fireEvent.click(await view.findByRole("button", { name: "Copy as new follow-up" }));
+  expect(draft.value).toBe("My next idea\n\nInspect the table");
+  expect(sentOps).not.toContain(ClefOp.SESSION_REVISE);
+  expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+});
+
+it("requires a second review when newer history arrives and cancels without sending", async ({
+  onTestFinished,
+}) => {
+  const { view, edit, graph, sentOps, version } = renderVersionedChat();
+  onTestFinished(() => graph.dispose());
+  edit();
+  const input = await view.findByRole("textbox", { name: "Edit" });
+  fireEvent.change(input, { target: { value: "Update this instead" } });
+  act(() => version("newer"));
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.click(await view.findByRole("button", { name: "Review new messages" }));
+  expect(await view.findByRole("button", { name: "Send and remove later messages" })).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+  expect(graph.getState().blocksById["message"]?.content).toBe("Inspect the table");
+  expect(sentOps).not.toContain(ClefOp.SESSION_REVISE);
+});
+
+it("shows retry consequences and branch destinations without changing the original chat", async ({
+  onTestFinished,
+}) => {
+  const { view, graph, sentOps } = renderVersionedChat();
+  onTestFinished(() => graph.dispose());
+  fireEvent.click(view.getByRole("button", { name: "Retry" }));
+  expect((await view.findByRole("dialog")).textContent).toContain("Your files will stay");
+  fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+  const branch = view.getAllByRole("button", { name: "Branch chat from here" }).at(-1);
+  if (!branch) throw new Error("Missing branch action");
+  fireEvent.click(branch);
+  const dialog = await view.findByRole("dialog");
+  expect(dialog.textContent).toContain("Use this workspace");
+  expect(dialog.textContent).toContain("Create a new worktree");
+  expect(dialog.textContent).not.toContain("/tmp/private/");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(sentOps).not.toContain(ClefOp.SESSION_FORK);
+  expect(sentOps).not.toContain(ClefOp.SESSION_REVISE);
 });

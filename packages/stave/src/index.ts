@@ -66,7 +66,11 @@ export type {
   WorkspaceLayoutMode,
   WorkspaceTabDescriptor,
 } from "./state/viewTypes";
-export { projectMainSession, panelKeyForSession } from "./state/projectSessions";
+export {
+  projectMainSession,
+  panelKeyForSession,
+  linkedWorkspaceSource,
+} from "./state/projectSessions";
 export { panelWidth, PANEL_LIMITS } from "./state/panelStorage";
 export {
   activeTerminal,

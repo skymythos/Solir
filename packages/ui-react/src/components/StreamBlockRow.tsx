@@ -202,6 +202,10 @@ export function StreamBlockRow({
 }) {
   const block = useBlock(blockId);
   const storeDetailMode = useSlice((s) => s.conversationDetailMode);
+  const local = useSlice((s) => {
+    const row = s.sessions.find((x) => x.id === block?.sessionId);
+    return Boolean(row?.revision && !row.sshHostId && row.executionEnv !== "remote");
+  });
   const dispatch = useDispatch();
   const { t } = useI18n();
   const [revertOpen, setRevertOpen] = useState(false);
@@ -230,6 +234,10 @@ export function StreamBlockRow({
     void dispatch({ kind: "ui.toggleSideChat", quote: buildQuoteExcerpt(block.content) });
   };
   const handleEdit = () => {
+    if (local && block.meta?.eventSeq && !block.id.startsWith("blk-steer-")) {
+      void dispatch({ kind: "history.action", action: "edit", blockId: block.id });
+      return;
+    }
     const trimmed = block.content.trim();
     if (!trimmed) return;
     void dispatch({ kind: "composer.seedDraft", text: trimmed });

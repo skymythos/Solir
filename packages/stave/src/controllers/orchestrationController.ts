@@ -5,7 +5,6 @@ import {
 } from "./followUpController";
 import {
   ClefOp,
-  ForkSessionRequestSchema,
   SessionSchema,
   SessionSearchRequestSchema,
   SessionSearchResponseSchema,
@@ -19,8 +18,10 @@ import type { ChatHandlers } from "./chatController";
 import { createOrchestrationDagHandlers } from "./orchestrationDagHelpers";
 import { createOrchestrationGovernanceHandlers } from "./orchestrationGovernanceHelpers";
 import { createOrchestrationReviewHandlers } from "./orchestrationReviewHelpers";
-import { refreshProjectWorkspace } from "./projectHelpers";
-import { runWithErrorToast, type ControllerContext } from "./types";
+import { createBranch } from "./sessionBranch";
+import { replaceHistoryAction } from "./historyActions";
+import { selectSession } from "./sessionThreadHelpers";
+import { showErrorToast, runWithErrorToast, type ControllerContext } from "./types";
 
 export type OrchestrationHandlers = Pick<
   ParsedIntentRegistry,
@@ -97,34 +98,46 @@ async function handleSessionTakeoverLocal(
   });
 }
 
+function canFork(
+  action: import("../state/historyAction").HistoryAction,
+  active: string,
+  seq: number
+) {
+  return (
+    !action.pending &&
+    action.mode === "fork" &&
+    active === action.sessionId &&
+    seq === action.eventSeq
+  );
+}
+
+function branchMode(mode: string, confirmed: boolean) {
+  if (mode === "same_worktree" && confirmed) return "linked";
+  return mode;
+}
 async function handleSessionForkAtTurn(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.forkAtTurn">
 ): Promise<void> {
-  await runWithErrorToast(ctx, "Failed to fork session at turn", async () => {
-    const forked = mapSession(
-      await ctx.clef.call({
-        op: ClefOp.SESSION_FORK,
-        reqSchema: ForkSessionRequestSchema,
-        reqInit: {
-          sessionId: intent.sessionId,
-          upToSeq: BigInt(intent.upToSeq),
-          worktreeMode: intent.worktreeMode,
-        },
-        resSchema: SessionSchema,
-      })
+  const source = ctx.store.getState();
+  const action = source.historyActions[intent.sessionId];
+  if (action && !canFork(action, source.activeSessionId, intent.upToSeq)) return;
+  if (action) replaceHistoryAction(ctx, action, { pending: true, error: undefined });
+  try {
+    const mode = branchMode(intent.worktreeMode, Boolean(action));
+    const child = await createBranch(
+      ctx,
+      intent.sessionId,
+      mode,
+      action ?? { eventSeq: intent.upToSeq }
     );
-    ctx.store.setState((s) => ({
-      sessions: [forked, ...s.sessions.filter((item) => item.id !== forked.id)],
-      activeSessionId: forked.id,
-      activeProjectId: forked.projectId ?? null,
-      isStreaming: Boolean(s.streamingBySession[forked.id]),
-    }));
-    ctx.showToast(`Forked session "${forked.title}"`);
-    if (forked.projectId) {
-      await refreshProjectWorkspace(ctx, forked.projectId, forked.id);
-    }
-  });
+    if (action) replaceHistoryAction(ctx, action);
+    if (ctx.store.getState().sessionViewKey !== source.sessionViewKey) return;
+    await selectSession(ctx, { kind: "session.select", sessionId: child.id });
+  } catch (err) {
+    if (action) replaceHistoryAction(ctx, action, { pending: false, error: "failed" });
+    showErrorToast(ctx, err, ctx.i18n.t("web:history.forkFailed"));
+  }
 }
 
 async function handleSessionSearch(

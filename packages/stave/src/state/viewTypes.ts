@@ -115,6 +115,8 @@ export interface ComposerReview {
   readonly handoffRevision: string;
   readonly baseline: GitStatusSummary | null;
   readonly baselineRevision: string;
+  readonly sourceDirectory?: string;
+  readonly linkedSource?: boolean;
   readonly settings: string;
   readonly revision: string;
   readonly attachments: readonly string[];

@@ -30,6 +30,10 @@ function sendRuntime(state: StaveState, sessionId: string) {
   };
 }
 
+export function attachmentNames(state: StaveState, refs: readonly string[]) {
+  return refs.map((ref) => state.pendingAttachments.get(ref)?.filename ?? "");
+}
+
 export function buildSendRequest(state: StaveState, intent: ParsedIntentByKind<"chat.send">) {
   const useComposer = state.activeSessionId === intent.sessionId && !intent.isolated;
   const { model, effort, collaborationMode } = sendRuntime(state, intent.sessionId);
@@ -50,6 +54,7 @@ export function buildSendRequest(state: StaveState, intent: ParsedIntentByKind<"
     effort: intent.effort ?? effort,
     collaborationMode,
     attachments: [...(intent.attachments ?? attachments)],
+    attachmentNames: attachmentNames(state, intent.attachments ?? attachments),
     mountedSkills: [...(intent.mountedSkills ?? skills)],
     mountedMcps: [...(intent.mountedMcps ?? mcps)],
   };

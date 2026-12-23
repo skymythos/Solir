@@ -189,7 +189,10 @@ describe("CliBrandIcon and CLI selector options", () => {
   });
 });
 
-function reviewSetup(fromCli = "claude", toCli = "codex") {
+const radio = (root: HTMLElement, id: string) =>
+  root.querySelector<HTMLInputElement>('[data-testid="baseline-' + id + '"]');
+
+function reviewSetup(fromCli = "claude", toCli = "codex", linkedDirectory?: string) {
   const graph = makeTestGraph();
   const dispatch = vi.spyOn(graph.dispatcher, "dispatch");
   const base = {
@@ -203,6 +206,8 @@ function reviewSetup(fromCli = "claude", toCli = "codex") {
   };
   const review = {
     id: "source-preview",
+    sourceDirectory: linkedDirectory,
+    linkedSource: Boolean(linkedDirectory),
     fromCli,
     toCli,
     handoff: "Read the failing assertion",
@@ -230,6 +235,20 @@ function reviewSetup(fromCli = "claude", toCli = "codex") {
   return { view, dispatch, graph };
 }
 describe("Thread handoff review", () => {
+  it("shows the reviewed directory and keeps independent file choices for two conversations", () => {
+    const main = reviewSetup();
+    const linked = reviewSetup("codex", "codex", "/work/notes");
+    expect(linked.view.getByText("/work/notes")).toBeTruthy();
+    expect(radio(main.view.container, "head")?.checked).toBe(true);
+    expect(radio(linked.view.container, "current")?.checked).toBe(true);
+    expect(radio(linked.view.container, "current")?.name).not.toBe(
+      radio(main.view.container, "head")?.name
+    );
+    expect(linked.dispatch).not.toHaveBeenCalled();
+    cleanup();
+    main.graph.dispose();
+    linked.graph.dispose();
+  });
   it("names the same receiver once while still requiring confirmation after recovery", () => {
     const { view, dispatch, graph } = reviewSetup("agy", "agy");
     expect(

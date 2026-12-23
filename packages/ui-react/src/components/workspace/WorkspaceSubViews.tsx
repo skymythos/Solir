@@ -8,13 +8,14 @@ import {
   buildConversationDisplayNodes,
   type ConversationDisplayNode,
 } from "../../lib/turnActivityModel";
-import { useSlice } from "../../primitives/StaveContext";
+import { useSlice, useDispatch } from "../../primitives/StaveContext";
 import {
   NativeComponentSlot,
   useNativeComponentRegistered,
 } from "../../primitives/NativeComponentRegistry";
 import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { VirtualizedMessageList } from "../../primitives/VirtualizedMessageList";
+import { HistoryDialog } from "../dialogs/HistoryDialog";
 import { StreamBlockRow } from "../StreamBlockRow";
 import { TurnActivityDisclosure } from "../TurnActivityDisclosure";
 import { ComposerDock } from "../ComposerDock";
@@ -95,10 +96,29 @@ function resolvePendingFooter(isStreaming: boolean, hasStreamingBlock: boolean, 
 
 function RunOutcome({ status }: { readonly status: "stopped" | "failed" }) {
   const { t } = useI18n();
+  const dispatch = useDispatch();
+  const local = useSlice((s) =>
+    s.sessions.some(
+      (row) =>
+        row.id === s.activeSessionId &&
+        !row.sshHostId &&
+        row.executionEnv !== "remote" &&
+        row.revision
+    )
+  );
   return (
-    <output className="text-xs text-muted-foreground">
+    <output className="inline-flex items-center gap-2 text-xs text-muted-foreground">
       {status === "stopped" && t("projectTabs.statusStopped")}
       {status === "failed" && t("projectTabs.statusFailed")}
+      {local && (
+        <button
+          type="button"
+          className="rounded-full border px-2 py-1 hover:bg-accent"
+          onClick={() => void dispatch({ kind: "history.action", action: "retry" })}
+        >
+          {t("history.rerun")}
+        </button>
+      )}
     </output>
   );
 }
@@ -203,6 +223,7 @@ export function ChatMainCanvas() {
         <>
           <SessionIntegrationBar />
           <OrchestrationStatusStrip />
+          <HistoryDialog />
           <ChatConversationBody blockIds={blockIds} />
           <ComposerPortalDock />
           <TaskDock />

@@ -619,8 +619,9 @@ describe("Browser annotation attachments", () => {
     expect(graph.getState().activeBrowserTabId).toBe(tabId);
     expect(browser.requests.some((request) => request.op === "closeTab")).toBe(false);
     await submit();
-    expect(JSON.stringify(prompts)).toContain("Tomorrow");
-    expect(JSON.stringify(prompts)).not.toContain("00aaff");
+    const submitted = prompts.map((item) => item.prompt).join("\n");
+    expect(submitted).toContain("Tomorrow");
+    expect(submitted).not.toContain("00aaff");
     expect(graph.getState().browserAnnotations).toHaveLength(0);
     graph.dispose();
   });

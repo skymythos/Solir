@@ -12,6 +12,25 @@ export function projectMainSession(
   );
 }
 
+export function linkedWorkspaceSource(sessions: readonly SessionSummary[], link: SessionSummary) {
+  const seen = new Set([link.id]);
+  let parentId = link.parentSessionId;
+  while (parentId && !seen.has(parentId)) {
+    seen.add(parentId);
+    const source = sessions.find((item) => item.id === parentId);
+    if (
+      !source ||
+      source.archived ||
+      source.projectId !== link.projectId ||
+      source.sshHostId ||
+      source.executionEnv === "remote"
+    )
+      return;
+    if (source.worktreeMode !== "linked") return source;
+    parentId = source.parentSessionId;
+  }
+}
+
 export function availableSession(
   sessions: readonly SessionSummary[],
   projects: readonly WorkspaceProject[],
@@ -19,7 +38,7 @@ export function availableSession(
 ) {
   const visible = new Set(projects.filter((p) => !p.archived).map((p) => p.id));
   const candidates = sessions.filter(
-    (s) => !s.archived && (!s.projectId || visible.has(s.projectId))
+    (s) => !s.sideChat && !s.archived && (!s.projectId || visible.has(s.projectId))
   );
   return candidates.find((s) => s.id === preferredId) ?? candidates[0];
 }

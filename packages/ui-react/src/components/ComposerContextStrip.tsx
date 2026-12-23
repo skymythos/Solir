@@ -225,6 +225,7 @@ function findActiveProject(projects: readonly WorkspaceProject[], activeProjectI
   return projects.find((p) => p.id === activeProjectId);
 }
 
+import { LinkedBranch } from "./LinkedBranch";
 function ProjectBranch({
   project,
   session,
@@ -232,6 +233,7 @@ function ProjectBranch({
   project: WorkspaceProject;
   session?: SessionSummary;
 }) {
+  if (session?.worktreeMode === "linked") return <LinkedBranch session={session} />;
   if (session?.worktreePath)
     return (
       <BranchContextPopover
@@ -260,11 +262,11 @@ export function ComposerContextStrip() {
 
   return (
     <div className="flex min-w-0 items-center gap-0.5 px-1 pt-1 text-xs text-muted-foreground">
-      <WorkspaceQuickSwitcher activeProject={activeProject} />
+      {!session?.sideChat && <WorkspaceQuickSwitcher activeProject={activeProject} />}
       {activeProject && <ProjectBranch project={activeProject} session={session} />}
       {coordinator && <span className="truncate">{t("thread.coordinator")}</span>}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        {showLocation && <WorkLocationPopover />}
+        {showLocation && !session?.sideChat && <WorkLocationPopover />}
         <RoleSelect />
         <ContextUsageBadge />
       </div>

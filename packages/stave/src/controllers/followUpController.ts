@@ -10,7 +10,7 @@ import {
 import { mapQueuedMessage, toPbQueueMutationKind } from "../clef/orchestrationMappers";
 import { updateSessionView } from "../state/sessionView";
 import { uploadForSend } from "./composerController";
-import { clearSentDraft, formatPromptWithQuote } from "./sendDraft";
+import { attachmentNames, clearSentDraft, formatPromptWithQuote } from "./sendDraft";
 import type { ParsedIntentByKind } from "../intents";
 import { runWithErrorToast, type ControllerContext } from "./types";
 import type { StaveState } from "../state/types";
@@ -83,6 +83,7 @@ export async function handleSessionQueueUpsert(
     attachments = [...sent.composerAttachments];
   }
   if (intent.fromComposer && !fromComposer) return;
+  const names = attachmentNames(sent, attachments);
   await followUpRequest(ctx, fromComposer, "Failed to update session queue", async () => {
     if (fromComposer) attachments = await uploadForSend(ctx, sent, intent.sessionId, attachments);
     const followUp = followUpContext(sent, fromComposer && intent.expectedRunId);
@@ -99,6 +100,7 @@ export async function handleSessionQueueUpsert(
         model: intent.model ?? "",
         effort: intent.effort ?? "",
         attachments,
+        attachmentNames: names,
         orderedIds: [...(intent.orderedIds ?? [])],
       },
       resSchema: SessionQueueListResponseSchema,

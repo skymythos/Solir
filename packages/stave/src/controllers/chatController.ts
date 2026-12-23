@@ -10,21 +10,19 @@ import { inspectSend, validateReview } from "./sendReview";
 import { uploadForSend } from "./composerController";
 import { buildSendRequest, clearSentDraft } from "./sendDraft";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import {
-  requestSession,
-  resolveCreateSessionEnvFields,
-  resolveComposerSession,
-} from "./connectorSendHelper";
+import { resolveComposerSession } from "./connectorSendHelper";
 import { stopSession } from "./sessionThreadHelpers";
 import { updateSessionView } from "../state/sessionView";
-import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
-import { toggleWorkbench } from "./workspaceTabsController";
 import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, type ControllerContext } from "./types";
 import { optimisticUserBlockId } from "./userBlockReconcile";
+import { sideChatSession } from "./sideChatSession";
+import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
+import { historyAction } from "./historyActions";
 
 export type ChatHandlers = Pick<
   ParsedIntentRegistry,
+  | "history.action"
   | "composer.cancelSend"
   | "composer.confirmSend"
   | "chat.send"
@@ -35,11 +33,14 @@ export type ChatHandlers = Pick<
 >;
 
 function buildUserBlockMeta(
-  attachments: readonly string[],
+  {
+    attachments,
+    attachmentNames,
+  }: Pick<ReturnType<typeof buildSendRequest>["request"], "attachments" | "attachmentNames">,
   idempotencyKey: string
 ): StreamBlock["meta"] {
   if (attachments.length === 0) return { idempotencyKey };
-  return { idempotencyKey, attachments: [...attachments] };
+  return { idempotencyKey, attachments, attachmentNames };
 }
 
 type State = ReturnType<ControllerContext["store"]["getState"]>;
@@ -116,7 +117,7 @@ async function submitSend(
       kind: "text",
       content: request.prompt,
       cli: intent.cli,
-      meta: buildUserBlockMeta(request.attachments, key),
+      meta: buildUserBlockMeta(request, key),
       createdAt: new Date().toISOString(),
     };
     assertInv08StateSafety(userBlock);
@@ -188,33 +189,6 @@ function workspaceOptions(
   };
 }
 
-async function sideChatSession(ctx: ControllerContext) {
-  if (ctx.store.getState().workbenchTab !== "sidechat") toggleWorkbench(ctx, "sidechat");
-  const state = ctx.store.getState();
-  const tab = state.workspaceTabs.find((item) => item.id === state.activeWorkspaceTabId);
-  if (!tab || tab.kind !== "sidechat") throw new Error("Side chat is unavailable");
-  const existing = state.sessions.find((s) => s.id === tab.targetId && !s.archived);
-  if (existing && existing.id !== state.activeSessionId) return existing;
-  const created = await requestSession(
-    ctx,
-    {
-      title: ctx.i18n.t("web:tabs.sideChat"),
-      toolId: state.selectedCli,
-      model: state.selectedModel,
-      effort: state.selectedEffort,
-      ...resolveCreateSessionEnvFields(state, undefined, undefined, ""),
-    },
-    JSON.stringify([state.sessionViewKey, tab.id])
-  );
-  updateSessionView(ctx.store, state.sessionViewKey, (view) => ({
-    workspaceTabs: view.workspaceTabs.map((item) => {
-      if (item.id !== tab.id || item.kind !== "sidechat") return item;
-      return { ...item, targetId: created.id };
-    }),
-  }));
-  return created;
-}
-
 async function handleSideChatSend(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"sidechat.send">
@@ -236,6 +210,7 @@ async function handleSideChatSend(
 
 export function createChatHandlers(ctx: ControllerContext): ChatHandlers {
   return {
+    "history.action": (intent) => historyAction(ctx, intent),
     "composer.cancelSend": ({ id }) => {
       const state = ctx.store.getState();
       if (state.composerReview?.id !== id) return;
