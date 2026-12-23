@@ -71,6 +71,7 @@ export const INITIAL_ARTIFACT_BROWSER_STATE = {
   ptySessionsById: {},
   activePtySessionId: null,
   terminalSources: new Map(),
+  codeNavigation: { trails: new Map() },
   ptyStarting: new Map(),
   ptyConnection: "ready" as const,
   browserDeviceDefault: false,

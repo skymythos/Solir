@@ -34,6 +34,7 @@ export function editDocument(ctx: ControllerContext, intent: ParsedIntentByKind<
       ...patchDocument(view, tabId, {
         ...doc,
         draft,
+        reveal: undefined,
         highlightLine: null,
       }),
       workspaceTabs: promotePreviewTab(view.workspaceTabs, tabId),

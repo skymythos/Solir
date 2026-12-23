@@ -5,6 +5,11 @@ function localOnly(o: RawIntentObject): never {
 }
 
 export const LOCAL_ACTIONS = {
+  "navigation.settings": localOnly,
+  "navigation.query": localOnly,
+  "navigation.dismiss": localOnly,
+  "navigation.choose": localOnly,
+  "navigation.history": localOnly,
   "project.inspect": (o: RawIntentObject) => ({
     kind: "project.inspect" as const,
     dir: reqStr(o, "dir", "project.inspect"),

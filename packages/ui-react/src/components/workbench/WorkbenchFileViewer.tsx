@@ -1,4 +1,6 @@
 import { useSlice } from "../../primitives/StaveContext";
+import { CodeLocations } from "./CodeLocations";
+import { NavigationTip } from "./CodeNavigationMenu";
 import { ConfirmFileClose } from "./ConfirmFileClose";
 import { FileComparison } from "./FileComparison";
 import { FileOverlays, FileStatus } from "./FileOverlays";
@@ -37,6 +39,8 @@ function DocumentPane() {
             <WorkbenchFileBody m={m} />
           </div>
           <FileOverlays m={m} />
+          <CodeLocations m={m} />
+          <NavigationTip nav={m.navigation} />
           {m.path && m.comment && <InlineFileAnnotationBar m={m} selection={m.comment} />}
         </div>
         {m.tree && (

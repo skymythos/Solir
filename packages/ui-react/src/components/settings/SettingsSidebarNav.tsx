@@ -2,6 +2,7 @@ import {
   Archive,
   Cloud,
   Cpu,
+  CodeXml,
   FileCheck2,
   Palette,
   Radio,
@@ -27,6 +28,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 }> = [
   { id: "maas", key: "settings.tabMaas", icon: Cpu },
   { id: "appearance", key: "settings.tabAppearance", icon: Palette },
+  { id: "navigation", key: "codeNav.title", icon: CodeXml },
   { id: "archive", key: "settings.tabArchive", icon: Archive },
   { id: "isolation", key: "settings.tabIsolation", icon: ShieldCheck },
   { id: "audit", key: "settings.tabAudit", icon: FileCheck2 },
@@ -100,6 +102,7 @@ function SettingsSearchMatches({
 
 export function SettingsSidebarNav(props: {
   readonly section: SettingsSection;
+  readonly desktop: boolean;
   readonly archivedCount: number;
   readonly searchQuery: string;
   readonly onSearchChange: (next: string) => void;
@@ -107,9 +110,14 @@ export function SettingsSidebarNav(props: {
 }) {
   const { t } = useI18n();
   const hasSearch = props.searchQuery.trim().length > 0;
-  const searchMatches = filterSettingsIndex(props.searchQuery, t);
+  const available = (section: SettingsSection) => props.desktop || section !== "navigation";
+  const searchMatches = filterSettingsIndex(props.searchQuery, t).filter((entry) =>
+    available(entry.section)
+  );
   const matchedSections = new Set(searchMatches.map((entry) => entry.section));
-  const visibleNavItems = resolveVisibleNavItems(hasSearch, matchedSections);
+  const visibleNavItems = resolveVisibleNavItems(hasSearch, matchedSections).filter((item) =>
+    available(item.id)
+  );
 
   return (
     <div className="space-y-2.5 md:sticky md:top-5 md:self-start">

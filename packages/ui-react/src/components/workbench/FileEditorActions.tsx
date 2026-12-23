@@ -11,6 +11,7 @@ import {
   ContextMenuContent,
 } from "../ui/context-menu";
 import type { FileViewer } from "./useFileViewer";
+import { definitionClick, NavigationContextItems } from "./CodeNavigationMenu";
 import { ToolButton } from "./ToolChrome";
 
 function quote(m: FileViewer) {
@@ -73,6 +74,7 @@ function Menu({
       className="max-h-[80vh] overflow-y-auto [&_[role=menuitem]]:text-xs [&_kbd]:ms-auto [&_kbd]:ps-5 [&_kbd]:font-sans [&_kbd]:text-muted-foreground"
       onCloseAutoFocus={(e) => e.preventDefault()}
     >
+      <NavigationContextItems nav={m.navigation} />
       <ContextMenuItem disabled={!entry.text.trim()} onSelect={() => quote(m)}>
         {t("review.addChat")}
       </ContextMenuItem>
@@ -157,7 +159,12 @@ export function FileEditorActions({ m, children }: Props) {
             show(tools.menu(e.clientX, e.clientY));
           }}
         >
-          <div className="flex min-h-0 min-w-0 flex-1">{children(setHost)}</div>
+          <div
+            className="flex min-h-0 min-w-0 flex-1"
+            onMouseDownCapture={(e) => definitionClick(e, m)}
+          >
+            {children(setHost)}
+          </div>
         </ContextMenuTrigger>
         {menu && <Menu m={m} entry={menu} edit={edit} />}
       </ContextMenu>

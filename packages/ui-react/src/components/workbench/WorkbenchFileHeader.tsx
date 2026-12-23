@@ -17,6 +17,7 @@ import {
 import { useI18n } from "../../i18n";
 import { FilePathLabel } from "../FilePathLabel";
 import { DropdownMenuSeparator } from "../ui/dropdown-menu";
+import { CodeNavigationMenu, CodeHistory } from "./CodeNavigationMenu";
 import { FileViewerMenu } from "./FileViewerMenu";
 import { ToolBar, ToolButton, ToolItem, ToolMenu, TreeButton } from "./ToolChrome";
 import type { FileViewer } from "./useFileViewer";
@@ -171,6 +172,7 @@ function FileActions({ m }: { m: FileViewer }) {
   return (
     <>
       <ViewModes m={m} />
+      <CodeNavigationMenu m={m} />
       {m.comparison.available && (
         <ToolButton
           label={t("viewer.compare")}
@@ -219,6 +221,7 @@ export function WorkbenchFileHeader({ m }: { m: FileViewer }) {
   return (
     <ToolBar>
       <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
+        <CodeHistory nav={m.navigation} />
         {m.path && <FilePathLabel path={m.path} />}
         {!m.path && (
           <span className="truncate text-muted-foreground">{t("files.explorerTitle")}</span>

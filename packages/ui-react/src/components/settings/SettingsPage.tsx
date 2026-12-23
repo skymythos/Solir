@@ -17,11 +17,13 @@ import {
   IsolationSettingsSection,
   P2PSettingsSection,
 } from "./SettingsGeneralSections";
+import { CodeNavigationSettings } from "./CodeNavigationSettings";
 import { SettingsSidebarNav } from "./SettingsSidebarNav";
 
 const SECTION_RENDERERS: Record<SettingsSection, () => ReactNode> = {
   maas: () => <MaasSettingsSection />,
   appearance: () => <AppearanceSettingsSection />,
+  navigation: () => <CodeNavigationSettings />,
   archive: () => <ArchiveSettingsSection />,
   isolation: () => <IsolationSettingsSection />,
   audit: () => <AuditTelemetrySettingsSection />,
@@ -47,7 +49,11 @@ function countArchivedItems(
 export function SettingsPage() {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const section = useSlice((s) => s.settingsSection);
+  const desktop = useSlice((s) => s.capabilities.supportsLocalPty);
+  const section = useSlice((s) => {
+    if (!desktop && s.settingsSection === "navigation") return "appearance";
+    return s.settingsSection;
+  });
   const activeProjectId = useSlice((s) => s.activeProjectId);
   const projects = useSlice((s) => s.projects);
   const sessions = useSlice((s) => s.sessions);
@@ -89,6 +95,7 @@ export function SettingsPage() {
 
         <div className="grid grid-cols-1 gap-8 md:grid-cols-[216px_minmax(0,1fr)]">
           <SettingsSidebarNav
+            desktop={desktop}
             section={section}
             archivedCount={archivedCount}
             searchQuery={searchQuery}

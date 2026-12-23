@@ -92,6 +92,7 @@ export interface FileDocument {
   readonly error: string | null;
   readonly conflict: string | null;
   readonly highlightLine: number | null;
+  readonly reveal?: import("./navigationTypes").CodePoint;
   readonly draft?: string;
 }
 
