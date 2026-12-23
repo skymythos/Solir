@@ -102,7 +102,8 @@ type codexTurnState struct {
 }
 
 type codexInitializeParams struct {
-	ClientInfo codexClientInfo `json:"clientInfo"`
+	ClientInfo   codexClientInfo `json:"clientInfo"`
+	Capabilities map[string]bool `json:"capabilities,omitempty"`
 }
 
 type codexClientInfo struct {
@@ -330,7 +331,11 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	}
 	defer a.unregisterActiveTurn(worker, turn)
 
-	return a.driveCodexTurn(ctx, worker, turn, &parsed)
+	res, err := a.driveCodexTurn(ctx, worker, turn, &parsed)
+	if err == nil && parsed.codex != nil && parsed.codex.Account != "" && turn.getTurnID() != "" {
+		res.Codex = &CodexReference{Account: parsed.codex.Account, ThreadID: threadID, TurnID: turn.getTurnID()}
+	}
+	return res, err
 }
 
 func (a *CodexAppServerAdapter) driveCodexTurn(
@@ -703,7 +708,8 @@ func (w *codexWorker) initialize(ctx context.Context) error {
 	initCtx, cancel := context.WithTimeout(ctx, codexInitTimeout)
 	defer cancel()
 	_, err := w.call(initCtx, "initialize", codexInitializeParams{
-		ClientInfo: codexClientInfo{Name: "solir", Version: "1.0.0"},
+		ClientInfo:   codexClientInfo{Name: "solir", Version: "1.0.0"},
+		Capabilities: map[string]bool{"experimentalApi": true},
 	})
 	if err != nil {
 		return fmt.Errorf("codex initialize: %w", err)
@@ -712,38 +718,6 @@ func (w *codexWorker) initialize(ctx context.Context) error {
 		return fmt.Errorf("codex initialized notification: %w", err)
 	}
 	return nil
-}
-
-func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnRequest) (string, error) {
-	w.stateMu.Lock()
-	cached := w.threads[parsed.sessionID]
-	w.stateMu.Unlock()
-	if cached != "" {
-		if parsed.resumePrompt != "" {
-			parsed.prompt = parsed.resumePrompt
-		}
-		return cached, nil
-	}
-
-	raw, err := w.call(ctx, "thread/start", codexThreadStartParams{
-		Cwd:                   parsed.workDir,
-		Model:                 resolveCodexWireModel(parsed.model),
-		DeveloperInstructions: parsed.systemPrompt,
-		ApprovalPolicy:        resolveCodexApprovalPolicy(parsed.approvalPolicy),
-		ApprovalsReviewer:     "user",
-		Sandbox:               resolveCodexSandboxMode(parsed.sandboxMode, parsed.readOnly),
-	})
-	if err != nil {
-		return "", fmt.Errorf("codex thread/start: %w", err)
-	}
-	threadID := parseCodexThreadID(raw)
-	if threadID == "" {
-		return "", errors.New("codex thread/start returned empty thread id")
-	}
-	w.stateMu.Lock()
-	w.threads[parsed.sessionID] = threadID
-	w.stateMu.Unlock()
-	return threadID, nil
 }
 
 func (w *codexWorker) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
