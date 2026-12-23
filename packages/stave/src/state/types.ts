@@ -114,6 +114,7 @@ export interface StaveState
     readonly draft: string;
     readonly tabs: readonly import("./viewTypes").WorkspaceTabDescriptor[];
   };
+  readonly turnFile?: import("./viewTypes").TurnFile;
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;

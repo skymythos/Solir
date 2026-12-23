@@ -1,6 +1,7 @@
 import type { DetachedTabTarget } from "@solir/native-spec";
 import {
   activeTerminal,
+  parseReviewTarget,
   type WorkspaceTabDescriptor,
   selectedFile,
   type StaveObjectGraph,
@@ -23,10 +24,25 @@ export async function bindDetachedTarget(
   target: DetachedTabTarget | null
 ): Promise<WorkspaceTabDescriptor | undefined> {
   if (!target) return undefined;
-  const { sessionId, projectId, tabId, kind, title, targetId } = target;
+  const { sessionId, projectId } = target;
   const session = graph.getState().sessions.find((item) => item.id === sessionId);
   if (!session || session.archived || session.projectId !== projectId) return undefined;
   await graph.dispatcher.dispatch({ kind: "session.select", sessionId });
+  if (graph.getState().activeSessionId !== sessionId) return;
+  return bindTab(graph, target);
+}
+async function bindTab(
+  graph: StaveObjectGraph,
+  target: DetachedTabTarget
+): Promise<WorkspaceTabDescriptor | undefined> {
+  const { sessionId, projectId, tabId, kind, title, targetId } = target;
+  const saved = parseReviewTarget(targetId, kind);
+  if (saved === null) return;
+  if (saved) {
+    const tab = { ...saved, id: tabId, kind, title, order: 0, sessionId, projectId };
+    await graph.dispatcher.dispatch({ kind: "workspaceTab.upsert", tab, activate: true });
+    return graph.getState().workspaceTabs.find((item) => item.id === tabId);
+  }
   if (!(await bindResource(graph, target))) return undefined;
   if (graph.getState().activeSessionId !== sessionId) return undefined;
   const tab = { id: tabId, kind, title, order: 0, sessionId, projectId, targetId };

@@ -1,15 +1,21 @@
 import { ContextMenuItem } from "../ui/context-menu";
-import { type WorkspaceTabDescriptor, detachedTabId, protectedFile } from "@solir/stave";
+import {
+  detachedReviewTarget,
+  type WorkspaceTabDescriptor,
+  detachedTabId,
+  protectedFile,
+} from "@solir/stave";
 import { PictureInPicture2, RotateCcw } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 
-export function TabDetachControls(props: {
+type DetachProps = {
   readonly tab: WorkspaceTabDescriptor;
   readonly label: string;
   readonly inMenu?: boolean;
   readonly isDetached: boolean;
-}) {
+};
+export function TabDetachControls(props: DetachProps) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const graph = useStaveGraph();
@@ -56,7 +62,14 @@ export function TabDetachControls(props: {
   const detach = async () => {
     const title = props.label || props.tab.title.trim();
     const ok = await bridge
-      .detachTab?.({ tabId, kind, title, sessionId, projectId: projectId ?? undefined, targetId })
+      .detachTab?.({
+        tabId,
+        kind,
+        title,
+        sessionId,
+        projectId: projectId ?? undefined,
+        targetId: detachedReviewTarget(props.tab),
+      })
       .catch(() => false);
     if (!ok) return;
     const state = graph.getState();

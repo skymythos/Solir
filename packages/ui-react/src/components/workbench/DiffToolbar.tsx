@@ -140,6 +140,24 @@ function ReviewMode({ m }: { m: Review }) {
   );
 }
 
+function ReviewFileCount({ m }: { m: Review }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {" "}
+      {(!m.path || m.large) && (
+        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums @max-[625px]:hidden">
+          {t("diff.filesCount", { count: m.files.length })}
+        </span>
+      )}
+      {!m.large && !m.narrow && (
+        <div className="shrink-0">
+          <ReviewNavigation m={m} />
+        </div>
+      )}
+    </>
+  );
+}
 export function DiffToolbar({ m }: { m: Review }) {
   const { t } = useI18n();
   const [showPr, setShowPr] = useState<boolean>();
@@ -150,23 +168,14 @@ export function DiffToolbar({ m }: { m: Review }) {
       <ToolBar>
         <div className="flex min-w-0 items-center gap-1">
           <ReviewSourceMenu m={m} />
-          {(!m.path || m.large) && (
-            <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums @max-[625px]:hidden">
-              {t("diff.filesCount", { count: m.files.length })}
-            </span>
-          )}
-          {!m.large && !m.narrow && (
-            <div className="shrink-0">
-              <ReviewNavigation m={m} />
-            </div>
-          )}
+          <ReviewFileCount m={m} />
           <GitControlBar m={m} />
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <div className="@max-[550px]:hidden">
-            <WorkbenchUtilityStrip tabKind="diff" />
+            {!m.historical && <WorkbenchUtilityStrip tabKind="diff" />}
           </div>
-          {m.projectId && (
+          {!m.historical && m.projectId && (
             <ToolButton
               label={t("pr.cardTitle")}
               active={!!showPr}
@@ -190,7 +199,7 @@ export function DiffToolbar({ m }: { m: Review }) {
         </div>
       </ToolBar>
       <DiscardChanges m={m} />
-      {m.projectId && showPr !== undefined && (
+      {!m.historical && m.projectId && showPr !== undefined && (
         <div
           key={m.projectId}
           hidden={!showPr}

@@ -11,6 +11,8 @@ import { ToolFind } from "./ToolFind";
 import { useReview, type Review } from "./useReview";
 
 function emptyTitle(m: Review): MessageKey {
+  if (m.phase === "unavailable") return "review.noVersion";
+  if (m.historical && m.phase === "ready") return "review.noTurn";
   if (m.phase === "failed") return "review.failed";
   if (m.phase === "unsupported") return "review.unsupported";
   if (m.isRepo === false) return "review.notGit";
@@ -101,14 +103,14 @@ export function RichDiffView({ focusPath }: { focusPath?: string }) {
     >
       <DiffToolbar m={m} />
       <FindInFiles model={m.projectSearch} />
-      <DiffReviewNoteTray m={m} />
+      {!m.historical && <DiffReviewNoteTray m={m} />}
       <RetainedChanges m={m} />
       <div className="relative flex min-h-0 flex-1" ref={m.read}>
         <div ref={m.measure} className="relative flex min-w-0 flex-1 flex-col">
           <ToolFind
             find={m.find}
             label={t("tool.findDiff")}
-            onFindFiles={m.projectSearch.show}
+            onFindFiles={(!m.historical && m.projectSearch.show) || undefined}
             result={m.matches}
             onClose={() => m.find.close()}
             className="my-2 me-4 max-w-[calc(100%-32px)] shrink-0 self-end"

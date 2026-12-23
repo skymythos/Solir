@@ -12,6 +12,8 @@ import (
 )
 
 type ReviewOptions struct {
+	BeforeTree       string
+	AfterTree        string
 	Source           string
 	BaseBranch       string
 	IgnoreWhitespace bool
@@ -62,6 +64,11 @@ func reviewBase(ctx context.Context, dir string, opts ReviewOptions, sessionBase
 		return nil, errors.New("unexpected base branch")
 	}
 	switch opts.Source {
+	case "turn":
+		if !isValidGitHexSHA(opts.BeforeTree) || !isValidGitHexSHA(opts.AfterTree) {
+			return nil, errors.New("turn snapshot is unavailable")
+		}
+		return []string{opts.BeforeTree, opts.AfterTree}, nil
 	case "staged":
 		return []string{"--cached"}, nil
 	case "unstaged":
@@ -125,6 +132,10 @@ func (opts ReviewOptions) diffArgs(refs []string) []string {
 	return append(append(args, refs...), opts.paths()...)
 }
 
+func (opts ReviewOptions) usesWorkingFiles() bool {
+	return opts.Source != "turn" && opts.Source != "branch" && opts.Source != "staged"
+}
+
 func (opts ReviewOptions) accepts(files []DiffFile) bool {
 	return opts.ContextPath == "" || (len(files) == 1 && files[0].Path == opts.ContextPath)
 }
@@ -148,7 +159,7 @@ func ReviewChanges(ctx context.Context, dir, sessionBase string, opts ReviewOpti
 		return nil, err
 	}
 	files := readReviewDiff(raw, opts.FullContext)
-	if opts.Source != "branch" && opts.Source != "staged" {
+	if opts.usesWorkingFiles() {
 		files, err = appendUntrackedReview(ctx, root, files, len(raw), opts)
 		if err != nil {
 			return nil, err

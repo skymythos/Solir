@@ -11,6 +11,7 @@ import {
 } from "../workspace/MarketPluginPanelRenderer";
 import { ToolBoundary } from "./ToolBoundary";
 import { EmbeddedBrowserSlotView } from "./EmbeddedBrowserSlotView";
+import { TurnFileView } from "./TurnFileView";
 import { SideChatPanel } from "./SideChatPanel";
 import { TerminalTabView } from "./TerminalTabView";
 import { WorkbenchNewTabView } from "./WorkbenchNewTabView";
@@ -55,7 +56,10 @@ const TAB_BODY_RENDERERS: Readonly<Record<string, (args: TabBodyRenderArgs) => R
   [WORKSPACE_NEW_TAB_KIND]: ({ tab }) => <WorkbenchNewTabView tab={tab} />,
   plugin: ({ tab }) => <PluginTab tab={tab} />,
   diff: ({ tab }) => <WorkbenchDiffTab focusPath={tab.targetId} />,
-  files: () => <WorkbenchFilesTab />,
+  files: ({ tab }) => {
+    if (tab.turn) return <TurnFileView tab={tab} turn={tab.turn} />;
+    return <WorkbenchFilesTab />;
+  },
   tasks: () => <WorkbenchApprovalsTab />,
   p2p: () => <WorkbenchP2PTab />,
   threads: () => <WorkbenchThreadsTab />,

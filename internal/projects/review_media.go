@@ -134,7 +134,7 @@ func ReviewFileMedia(ctx context.Context, dir, sessionBase, path string, opts Re
 	if err != nil {
 		return ReviewMedia{}, err
 	}
-	objects, err := mediaChanges(ctx, root, path, refs, opts.Source != "branch" && opts.Source != "staged")
+	objects, err := mediaChanges(ctx, root, path, refs, opts.usesWorkingFiles())
 	if err != nil {
 		return ReviewMedia{}, err
 	}

@@ -61,6 +61,7 @@ type persistedCheckpoint struct {
 	SessionID    string `json:"sessionId"`
 	UserEventSeq int64  `json:"userEventSeq"`
 	TreeSHA      string `json:"treeSha,omitempty"`
+	AfterTree    string `json:"afterTree,omitempty"`
 	WorkDir      string `json:"workDir,omitempty"`
 	Prompt       string `json:"prompt,omitempty"`
 	CreatedAt    string `json:"createdAt,omitempty"`

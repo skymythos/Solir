@@ -6,7 +6,15 @@ interface ToolView {
   readonly workspaceTabs: readonly { readonly id: string }[];
 }
 
-export const REVIEW_SOURCES = ["session", "working", "unstaged", "staged", "branch"] as const;
+export const REVIEW_SOURCES = [
+  "session",
+  "last-turn",
+  "turn",
+  "working",
+  "unstaged",
+  "staged",
+  "branch",
+] as const;
 export type ReviewSource = (typeof REVIEW_SOURCES)[number];
 export type FileNote = {
   readonly text: string;
@@ -125,13 +133,15 @@ export type ReviewMedia =
     };
 
 export interface ReviewSnapshot {
+  readonly turnId?: string;
+  readonly historical?: boolean;
   readonly revision?: string;
   readonly git?: GitStatusSummary;
   readonly media?: ReadonlyMap<string, ReviewMedia>;
   readonly context?: ReadonlyMap<string, ReviewContext>;
   readonly id: string;
   readonly key: string;
-  readonly status: "loading" | "stale" | "ready" | "failed" | "unsupported";
+  readonly status: "loading" | "stale" | "ready" | "failed" | "unsupported" | "unavailable";
   readonly files: readonly DiffFileSummary[];
 }
 

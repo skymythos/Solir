@@ -1,4 +1,5 @@
-import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "./viewTypes";
+export { parseWorkspaceLayoutMode, cycleWorkspaceLayoutMode } from "./workspaceLayout";
+import type { WorkspaceTabDescriptor } from "./viewTypes";
 import type { StaveState, WorkbenchTab } from "./types";
 
 export const WORKSPACE_CHAT_HOME_TAB_ID = "workspace-chat";
@@ -92,6 +93,14 @@ export function upsertWorkspaceTabLocal(
   return tabs.map((item, i) => {
     if (i !== idx) return item;
     if (item.id === tab.id && !item.isPreview && tab.isPreview) return item;
+    if (item.id === tab.id && tab.turn)
+      return {
+        ...tab,
+        order: i,
+        pinned: tab.pinned ?? item.pinned,
+        customTitle: tab.customTitle ?? item.customTitle,
+        openerTabId: tab.openerTabId ?? item.openerTabId,
+      };
     return { ...tab, order: i };
   });
 }
@@ -141,21 +150,6 @@ export function popClosedTabUndo(stack: readonly WorkspaceTabDescriptor[]): {
   return { restored, stack: stack.slice(0, -1) };
 }
 
-export function parseWorkspaceLayoutMode(raw: unknown): WorkspaceLayoutMode | null {
-  if (raw === "chat" || raw === "split" || raw === "full") return raw;
-  return null;
-}
-
-const NEXT_LAYOUT_MODE: Readonly<Record<WorkspaceLayoutMode, WorkspaceLayoutMode>> = {
-  chat: "split",
-  split: "full",
-  full: "chat",
-};
-
-export function cycleWorkspaceLayoutMode(current: WorkspaceLayoutMode): WorkspaceLayoutMode {
-  return NEXT_LAYOUT_MODE[current];
-}
-
 export function cycleWorkspaceTabFocus(
   tabIds: readonly string[],
   activeTabId: string,
@@ -170,6 +164,11 @@ export function cycleWorkspaceTabFocus(
   return tabIds[nextIdx] ?? null;
 }
 
+function uniqueTabId(tabs: readonly WorkspaceTabDescriptor[], kind: WorkbenchTab) {
+  const id = "tab-" + kind;
+  if (hasTabId(tabs, id)) return id + "-" + crypto.randomUUID();
+  return id;
+}
 export function ensureWorkspaceTabForWorkbench(
   tabs: readonly WorkspaceTabDescriptor[],
   tabKind: WorkbenchTab,
@@ -179,13 +178,17 @@ export function ensureWorkspaceTabForWorkbench(
   readonly activeTabId: string;
 } {
   const existing = tabs.find(
-    (item) => item.kind === tabKind && (tabKind !== "diff" || !item.targetId)
+    (item) =>
+      item.kind === tabKind &&
+      !item.turn &&
+      !item.lastTurn &&
+      (tabKind !== "diff" || !item.targetId)
   );
   if (existing) {
     return { tabs, activeTabId: existing.id };
   }
   const created: WorkspaceTabDescriptor = {
-    id: `tab-${tabKind}`,
+    id: uniqueTabId(tabs, tabKind),
     kind: tabKind,
     title: tabKind,
     projectId: activeProjectId ?? undefined,

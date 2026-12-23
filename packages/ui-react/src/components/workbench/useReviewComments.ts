@@ -5,12 +5,15 @@ import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveCont
 
 const EMPTY: readonly InlineDiffReviewNote[] = [];
 
-export function useReviewComments() {
+export function useReviewComments(readOnly = false) {
   const graph = useStaveGraph();
   const dispatch = useDispatch();
   const projectId = useSlice((s) => s.activeProjectId);
-  const target = useSlice((s) => s.reviewDraft?.target);
-  const queued = useSlice((s) => (projectId && s.reviewNotesByProjectId[projectId]) || EMPTY);
+  let target = useSlice((s) => s.reviewDraft?.target);
+  if (readOnly) target = undefined;
+  const queued = useSlice(
+    (s) => (!readOnly && projectId && s.reviewNotesByProjectId[projectId]) || EMPTY
+  );
   const sending = useSlice((s) => Boolean(s.reviewDelivery));
   const input = useRef<HTMLTextAreaElement | null>(null);
   const focus = useCallback((el: HTMLTextAreaElement | null) => {
@@ -29,11 +32,15 @@ export function useReviewComments() {
     return index;
   }, [queued]);
 
-  function begin(next: ReviewAnchor, comment = "", extend = false) {
+  function existingDraft(extend: boolean) {
     const current = graph.getState().reviewDraft;
-    if (current && (current.target.noteId || (current.comment && !extend)))
-      return input.current?.focus();
-    if (current && extend) comment = current.comment;
+    return current?.target.noteId || (!extend && current?.comment);
+  }
+  function begin(next: ReviewAnchor, comment = "", extend = false) {
+    if (readOnly) return;
+    const current = graph.getState().reviewDraft;
+    if (existingDraft(extend)) return input.current?.focus();
+    if (extend) comment = current?.comment ?? comment;
     void dispatch({ kind: "review.compose", target: next, comment });
   }
   function cancel() {

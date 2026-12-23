@@ -37,7 +37,7 @@ function LineMenu({
   const source = file.path + ":" + num;
   return (
     <ContextMenuContent className="max-h-[80vh] min-w-48 overflow-auto [&_[role=menuitem]]:text-xs [&_svg]:size-3.5">
-      <ContextMenuItem onSelect={open}>{t("viewer.comment")}</ContextMenuItem>
+      {!m.historical && <ContextMenuItem onSelect={open}>{t("viewer.comment")}</ContextMenuItem>}
       <ContextMenuItem
         onSelect={() =>
           void m.dispatch({
@@ -51,11 +51,11 @@ function LineMenu({
       >
         {t("review.addChat")}
       </ContextMenuItem>
-      <ContextMenuItem onSelect={() => m.open(file.path, num)}>
+      <ContextMenuItem onSelect={() => m.open(file.path, num, line.kind === "del")}>
         {t("review.openFile")}
       </ContextMenuItem>
       <ContextMenuSeparator />
-      {actions.canOpen && <HostTargets open={actions.open} />}
+      {!m.historical && actions.canOpen && <HostTargets open={actions.open} />}
       <ContextMenuItem
         disabled={!selection}
         onSelect={() => m.copy(selection, t("viewer.copySelection"))}
@@ -65,7 +65,7 @@ function LineMenu({
       <ContextMenuItem onSelect={() => m.copy(source, t("review.copyLine"))}>
         {t("review.copyLine")}
       </ContextMenuItem>
-      {actions.absolute !== file.path && (
+      {!m.historical && actions.absolute !== file.path && (
         <ContextMenuItem onSelect={() => actions.copy(actions.absolute)}>
           {t("viewer.absolute")}
         </ContextMenuItem>
@@ -157,12 +157,12 @@ function ReviewBody({ m, file }: FileReviewProps) {
               selectedLines={inline.selectedLines}
               matches={m.matches}
               active={m.active}
-              open={(line) => m.open(file.path, line)}
+              open={(line, before) => m.open(file.path, line, before)}
               renderHunk={(line) => {
                 const patch = patches?.get(line.id);
                 if (patch) return <HunkActions m={m} file={file} patch={patch} />;
               }}
-              renderNoteTrigger={(line) => m.projectId && inline.trigger(line)}
+              renderNoteTrigger={(line) => !m.historical && m.projectId && inline.trigger(line)}
               renderInlineComposer={inline.after}
             />
           </div>

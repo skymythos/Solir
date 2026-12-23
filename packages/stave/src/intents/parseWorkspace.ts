@@ -3,6 +3,7 @@ import {
   parseOptionalNonEmptyTrimmed,
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
+import { parseTabReview } from "../state/turnReview";
 import { validShortcutId, validShortcutOrder } from "../state/workspaceShortcuts";
 import { canonicalFilePath } from "../state/fileDocuments";
 import type { ParsedIntentResult } from "./parseTypes";
@@ -36,12 +37,15 @@ export function parseWorkspaceTabUpsert(
   const kind = parseNonEmptyTrimmed(intent.tab.kind);
   const title = parseNonEmptyTrimmed(intent.tab.title);
   if (!id || !kind || !title) return { ok: false };
+  const review = parseTabReview(intent.tab, kind);
+  if (!review) return { ok: false };
   return {
     ok: true,
     intent: {
       kind: "workspaceTab.upsert",
       tab: {
         ...intent.tab,
+        ...review,
         id,
         kind,
         title,

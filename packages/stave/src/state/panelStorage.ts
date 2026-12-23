@@ -1,3 +1,4 @@
+import { parseTabReview } from "./turnReview";
 import { loadShortcuts } from "./workspaceShortcuts";
 import { removeDraft } from "./draftStorage";
 import type {
@@ -19,6 +20,12 @@ function isStoredTool(kind: string): boolean {
   return parseWorkbenchTab(kind) !== null;
 }
 
+function tabLabel(value: Record<string, unknown>, kind: string) {
+  return {
+    title: optionalString(value.title) ?? kind,
+    customTitle: optionalString(value.customTitle)?.slice(0, 100),
+  };
+}
 function parseTab(raw: unknown, order: number): WorkspaceTabDescriptor | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
@@ -26,14 +33,16 @@ function parseTab(raw: unknown, order: number): WorkspaceTabDescriptor | null {
   const kind = optionalString(value.kind);
   if (!id || id === WORKSPACE_CHAT_HOME_TAB_ID || !kind || value.isPreview) return null;
   const targetId = optionalString(value.targetId);
+  const review = parseTabReview(value, kind);
+  if (!review) return null;
   if (!isStoredTool(kind)) return null;
   return {
     id,
     kind,
     order,
     targetId,
-    title: optionalString(value.title) ?? kind,
-    customTitle: optionalString(value.customTitle)?.slice(0, 100),
+    ...review,
+    ...tabLabel(value, kind),
     openerTabId: optionalString(value.openerTabId),
     pinned: value.pinned === true,
     isPreview: false,

@@ -93,6 +93,7 @@ function useDiffPath(block: StreamBlock) {
   return { filePath, name };
 }
 
+import { openTurn } from "./workbench/turnTab";
 export function FileChangeDiffCard({
   block,
   detailMode,
@@ -116,6 +117,11 @@ export function FileChangeDiffCard({
   const expanded = userExpanded ?? (detailMode === "STEPS_COMMANDS" && hasContent);
 
   const handleOpenWorkbench = () => {
+    if (block.meta?.turnId && activeProjectId) {
+      let path: string | undefined;
+      if (block.meta.filePath && !filePath.startsWith("/")) path = filePath;
+      return openTurn(dispatch, t, { id: block.meta.turnId, sessionId: block.sessionId }, { path });
+    }
     if (!block.meta?.filePath || filePath.startsWith("/")) {
       void dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
       return;

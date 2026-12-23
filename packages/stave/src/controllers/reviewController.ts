@@ -1,4 +1,6 @@
 import { ClefOp, ProjectDiffRequestSchema, ProjectDiffResponseSchema } from "@solir/protocol";
+import { isClefRpcError } from "../clef/errors";
+import { reviewSelection } from "../state/turnReview";
 import type { ParsedIntentByKind } from "../intents";
 import { mapGitStatusResponse } from "../clef/workspaceOpsMappers";
 import { mapDiffFile } from "../clef/catalogMappers";
@@ -6,7 +8,6 @@ import type { StaveState } from "../state/store";
 import { writableCopy } from "../state/reviewState";
 import {
   activeToolOptions,
-  reviewKey,
   scopedReview,
   type ReviewContext,
   type ReviewSnapshot,
@@ -18,20 +19,33 @@ type Expand = ParsedIntentByKind<"review.context">;
 function reviewTarget(state: StaveState) {
   const projectId = state.activeProjectId;
   if (!projectId || state.workbenchTab !== "diff") return;
-  const sessionId = resolveWorkspaceSessionId(state, projectId, undefined);
+  const tab = state.workspaceTabs.find((item) => item.id === state.activeWorkspaceTabId);
+  const sessionId = resolveWorkspaceSessionId(state, projectId, tab?.turn?.sessionId);
+  const session = state.sessions.find((row) => row.id === sessionId);
   const options = activeToolOptions(state);
-  const { source = "session", ignoreWhitespace, fullContext } = options;
+  const { ignoreWhitespace, fullContext } = options;
+  const { source, key, historical, turnId } = reviewSelection(options, tab, session?.latestRun);
   let baseBranch = "";
   if (source === "branch") baseBranch = options.base ?? "";
   return {
-    key: reviewKey(options),
-    scoped: scopedReview(options, writableCopy(state)),
-    request: { projectId, sessionId, source, baseBranch, ignoreWhitespace, fullContext },
+    key,
+    historical,
+    scoped: historical || scopedReview(options, writableCopy(state)),
+    request: { projectId, sessionId, source, turnId, baseBranch, ignoreWhitespace, fullContext },
   };
 }
 
 type Target = NonNullable<ReturnType<typeof reviewTarget>>;
 
+function gitReview(
+  response: import("@solir/protocol").MessageShape<typeof ProjectDiffResponseSchema>,
+  files: ReturnType<typeof mapDiffFile>[]
+) {
+  const { reviewRevision: revision, reviewStatus: git } = response;
+  if (!git?.isGitRepo || !git.branch || !git.headSha || !/^[a-f0-9]{64}$/.test(revision))
+    return { files };
+  return { files, revision, git: mapGitStatusResponse(git) };
+}
 async function getFiles(ctx: ControllerContext, target: Target, contextPath = "") {
   const reqInit = { ...target.request, contextPath };
   if (contextPath) reqInit.fullContext = true;
@@ -43,10 +57,11 @@ async function getFiles(ctx: ControllerContext, target: Target, contextPath = ""
   });
   if (response.source !== reqInit.source || response.projectId !== reqInit.projectId) return;
   const files = response.files.map(mapDiffFile);
-  const { reviewRevision: revision, reviewStatus: git } = response;
-  if (!git?.isGitRepo || !git.branch || !git.headSha || !/^[a-f0-9]{64}$/.test(revision))
-    return { files };
-  return { files, revision, git: mapGitStatusResponse(git) };
+  if (target.historical) {
+    if (!response.turnId || (reqInit.turnId && response.turnId !== reqInit.turnId)) return;
+    return { files, turnId: response.turnId };
+  }
+  return gitReview(response, files);
 }
 
 export async function loadReview(ctx: ControllerContext) {
@@ -59,7 +74,7 @@ export async function loadReview(ctx: ControllerContext) {
   const retained = (previous?.key === key && previous.files) || [];
   const finish = (
     status: ReviewSnapshot["status"],
-    result: Pick<ReviewSnapshot, "files" | "revision" | "git"> = { files: retained }
+    result: Pick<ReviewSnapshot, "files" | "revision" | "git" | "turnId"> = { files: retained }
   ) =>
     ctx.store.setState((current) => {
       if (
@@ -68,14 +83,18 @@ export async function loadReview(ctx: ControllerContext) {
         current.sessionViewKey !== state.sessionViewKey
       )
         return current;
-      return { review: { id, key, status, ...result } };
+      return { review: { id, key, historical: target.historical, status, ...result } };
     });
-  ctx.store.setState({ review: { id, key, status: "loading", files: retained } });
+  ctx.store.setState({
+    review: { id, key, historical: target.historical, status: "loading", files: retained },
+  });
   try {
     const result = await getFiles(ctx, target);
     if (!result) return finish("unsupported");
     finish("ready", result);
-  } catch {
+  } catch (error) {
+    if (isClefRpcError(error) && error.reason === "SNAPSHOT_UNAVAILABLE")
+      return finish("unavailable", { files: [] });
     finish("failed");
   }
 }
@@ -129,6 +148,7 @@ export function selectReview(ctx: ControllerContext, path: string) {
   if (!target) return;
   const snapshot = getSnapshot(state, target);
   if (snapshot?.status !== "ready" || !snapshot.files.some((file) => file.path === path)) return;
+  if (snapshot.turnId) target.request.turnId = snapshot.turnId;
   return { state, target, snapshot };
 }
 

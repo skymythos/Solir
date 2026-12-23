@@ -45,7 +45,7 @@ export interface DiffRendererProps {
   readonly rich?: boolean;
   readonly matches?: ReviewMatches;
   readonly active?: DiffHit;
-  readonly open?: (line: number) => void;
+  readonly open?: (line: number, before?: boolean) => void;
   readonly selectedLines?: ReadonlySet<string>;
   readonly onLineMenu?: (line: ParsedDiffLine) => void;
   readonly renderHunk?: (line: ParsedDiffLine) => ReactNode;
@@ -64,7 +64,15 @@ function highlightDiff(filePath: string, lines: readonly ParsedDiffLine[]) {
   return new Map(code.map((line, i) => [line.id, rows[i] ?? []] as const));
 }
 
-function LineNumber({ num, m }: { num: number | null; m: Model }) {
+function LineNumber({
+  num,
+  m,
+  before = false,
+}: {
+  num: number | null;
+  m: Model;
+  before?: boolean;
+}) {
   const { t } = useI18n();
   const className =
     "min-w-8 shrink-0 select-none px-1.5 text-right text-[11px] tabular-nums text-muted-foreground";
@@ -72,7 +80,7 @@ function LineNumber({ num, m }: { num: number | null; m: Model }) {
   return (
     <button
       type="button"
-      onClick={() => m.open?.(num)}
+      onClick={() => m.open?.(num, before)}
       title={t("review.openLine", { line: num })}
       aria-label={t("review.openLine", { line: num })}
       className={cn(
@@ -166,7 +174,7 @@ function Cell({ line, m, side }: CellProps) {
         lineStyles[line.kind]
       )}
     >
-      {side !== "right" && <LineNumber num={line.oldLine} m={m} />}
+      {side !== "right" && <LineNumber num={line.oldLine} m={m} before />}
       {side !== "left" && <LineNumber num={line.newLine} m={m} />}
       <span className="flex w-5 shrink-0 items-start justify-center border-r border-border/40 select-none">
         {showNote && m.renderNoteTrigger?.(line)}

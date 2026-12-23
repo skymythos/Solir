@@ -14,12 +14,37 @@ import type { Review } from "./useReview";
 
 const sources: Record<ReviewSource, MessageKey> = {
   session: "review.session",
+  "last-turn": "review.lastTurn",
+  turn: "review.thisTurn",
   working: "review.working",
   staged: "review.staged",
   unstaged: "review.unstaged",
   branch: "review.branch",
 };
 
+function SavedTurnSource({ m }: { m: Review }) {
+  const { t } = useI18n();
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={t("review.source")}
+          title={t("review.saved")}
+          className="flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium hover:bg-accent"
+        >
+          {t("review.thisTurn")}
+          <ChevronDown className="size-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <ToolItem run={() => void m.dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" })}>
+          {t("review.live")}
+        </ToolItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 export function ReviewSourceMenu({ m }: { m: Review }) {
   const { t } = useI18n();
   const [choose, setChoose] = useState(false);
@@ -35,6 +60,7 @@ export function ReviewSourceMenu({ m }: { m: Review }) {
     setChoose(true);
   }
   let current = t(sources[m.source]);
+  if (m.source === "turn") return <SavedTurnSource m={m} />;
   if (m.source === "branch") current = (m.status?.branch ?? "HEAD") + " → " + m.options.base;
   return (
     <DropdownMenu
@@ -62,7 +88,7 @@ export function ReviewSourceMenu({ m }: { m: Review }) {
         className="solir-thin-scroll max-h-80 min-w-48 overflow-y-auto"
       >
         {!choose &&
-          REVIEW_SOURCES.map((source) => (
+          REVIEW_SOURCES.filter((source) => source !== "turn").map((source) => (
             <ToolItem
               key={source}
               run={() => select(source)}

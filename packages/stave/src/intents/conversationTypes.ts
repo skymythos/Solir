@@ -1,5 +1,6 @@
 import type { JsonObject } from "../types/json";
 export type ConversationAction =
+  | ({ readonly kind: "review.snapshot"; readonly tabId: string } & JsonObject)
   | ({
       readonly kind: "sidechat.close";
       readonly token: string;

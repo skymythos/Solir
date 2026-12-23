@@ -1,0 +1,170 @@
+package clef
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/projects"
+)
+
+func (g *Gateway) finishTurnSnapshot(sid, run string) {
+	cp, ok := g.turnCheckpoint(sid, run)
+	if !ok || cp.TreeSHA == "" || cp.AfterTree != "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(g.baseCtx, 10*time.Second)
+	defer cancel()
+	g.worktreeMu.Lock()
+	defer g.worktreeMu.Unlock()
+	dir, err := g.resolveWritableSessionDir(g.sessionSnapshot(sid).GetProjectId(), sid)
+	if err != nil || dir != cp.WorkDir {
+		return
+	}
+	tree, _, captured, err := projects.CreateGitCheckpoint(ctx, dir, sid, run+"-after")
+	if err != nil || !captured {
+		slog.Warn("turn snapshot unavailable", "sessionId", sid, "run", run, "err", err)
+		return
+	}
+	g.recordSessionCheckpoint(persistedCheckpoint{SessionID: sid, CheckpointID: run, AfterTree: tree})
+}
+
+func (g *Gateway) turnCheckpoint(sid, run string) (persistedCheckpoint, bool) {
+	g.stateMu.RLock()
+	defer g.stateMu.RUnlock()
+	for _, cp := range g.sessionCheckpoints[sid] {
+		if cp.CheckpointID == run && cp.SessionID == sid {
+			return cp, true
+		}
+	}
+	return persistedCheckpoint{}, false
+}
+
+func isTurnReview(in *clefpb.ProjectDiffRequest) bool {
+	return in.Source == "turn" || in.Source == "last-turn" || in.TurnId != "" || in.SnapshotPath != "" || in.BeforeSnapshot
+}
+
+func missingTurnReview() error {
+	return &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, Reason: "SNAPSHOT_UNAVAILABLE", I18NKey: "err.snapshot_unavailable", Detail: "The saved version for this turn is unavailable."}
+}
+
+func (g *Gateway) resolveTurnReview(in *clefpb.ProjectDiffRequest) (persistedCheckpoint, error) {
+	if g.cfg.Sessions == nil || in.BaseBranch != "" || (in.Source != "turn" && in.Source != "last-turn") {
+		return persistedCheckpoint{}, missingTurnReview()
+	}
+	owner, run := g.reviewOrigin(in)
+	sess := g.localReviewSession(in.ProjectId, owner)
+	if sess == nil || sess.Archived {
+		return persistedCheckpoint{}, missingTurnReview()
+	}
+	cp, ok := g.turnCheckpoint(sess.Id, run)
+	if !ok || !g.checkpointAvailable(sess, cp) {
+		return persistedCheckpoint{}, missingTurnReview()
+	}
+	return cp, nil
+}
+
+func (g *Gateway) reviewOrigin(in *clefpb.ProjectDiffRequest) (string, string) {
+	active := g.sessionSnapshot(in.SessionId)
+	if active == nil || active.Archived || active.ProjectId != in.ProjectId || !g.localThread(active) {
+		return "", ""
+	}
+	run := g.reviewRun(in, active)
+	if run == "" && in.Source == "turn" {
+		return "", ""
+	}
+	owner := active.Id
+	if !active.SideChat && active.ParentSeq > 0 {
+		if source, ok := g.cfg.Sessions.InheritedTurn(owner, run); ok {
+			owner, run = source.SessionID, source.RunID
+		}
+	}
+	return owner, run
+}
+
+func (g *Gateway) reviewRun(in *clefpb.ProjectDiffRequest, sess *clefpb.Session) string {
+	run := in.TurnId
+	if in.Source == "last-turn" && run == "" {
+		history := g.cfg.Sessions.History(sess.Id)
+		last := history.Latest
+		if last.Status == "accepted" || last.Status == "running" {
+			last = history.Previous
+		}
+		run = last.ID
+	}
+	return run
+}
+
+func (g *Gateway) checkpointAvailable(sess *clefpb.Session, cp persistedCheckpoint) bool {
+	if cp.TreeSHA == "" || cp.AfterTree == "" || cp.WorkDir != sess.WorktreePath || cp.UserEventSeq <= 0 {
+		return false
+	}
+	dir, err := g.resolveWritableSessionDir(sess.ProjectId, sess.Id)
+	if err != nil || dir != cp.WorkDir {
+		return false
+	}
+	events, _, err := g.cfg.Sessions.Page(sess.Id, cp.UserEventSeq+1, sess.Epoch, 1)
+	return err == nil && len(events) == 1 && events[0].Run != nil && events[0].Run.ID == cp.CheckpointID
+}
+
+func (g *Gateway) turnReview(ctx context.Context, conn *peerConn, in *clefpb.ProjectDiffRequest) (*clefpb.ProjectDiffResponse, error) {
+	if conn == nil || !localReviewPeer(conn.peer) {
+		return nil, nativeHostRequired("viewing saved workspace versions requires the local host")
+	}
+	cp, err := g.resolveTurnReview(in)
+	if err != nil {
+		return nil, err
+	}
+	opts := projects.ReviewOptions{Source: "turn", BeforeTree: cp.TreeSHA, AfterTree: cp.AfterTree, IgnoreWhitespace: in.IgnoreWhitespace, FullContext: in.FullContext, ContextPath: in.ContextPath}
+	out := &clefpb.ProjectDiffResponse{ProjectId: in.ProjectId, Source: in.Source, TurnId: cp.CheckpointID}
+	switch {
+	case in.SnapshotPath != "":
+		if in.PreviewPath != "" || in.ContextPath != "" {
+			return nil, errors.New("ambiguous snapshot request")
+		}
+		out.Snapshot, err = g.turnFile(ctx, cp, in)
+	case in.PreviewPath != "":
+		preview, readErr := projects.ReviewFileMedia(ctx, cp.WorkDir, "", in.PreviewPath, opts)
+		if readErr != nil {
+			return nil, readErr
+		}
+		out.Preview = &clefpb.ReviewMedia{Path: in.PreviewPath, MediaType: preview.MediaType, Before: preview.Before, After: preview.After}
+	default:
+		files, readErr := projects.ReviewChanges(ctx, cp.WorkDir, "", opts)
+		if readErr != nil {
+			return nil, readErr
+		}
+		out.Files = g.reviewFiles(files)
+	}
+	return out, err
+}
+
+func (g *Gateway) turnFile(ctx context.Context, cp persistedCheckpoint, in *clefpb.ProjectDiffRequest) (*clefpb.ReadFileResponse, error) {
+	tree := cp.AfterTree
+	if in.BeforeSnapshot {
+		tree = cp.TreeSHA
+	}
+	meta, data, err := projects.TurnFile(ctx, cp.WorkDir, tree, in.SnapshotPath)
+	if err != nil {
+		return nil, err
+	}
+	if meta.Text {
+		return g.readPreviewDocument(ctx, &clefpb.ReadFileRequest{}, meta, bytes.NewReader(data))
+	}
+	raw, truncated, err := readBoundedFileBytes(bytes.NewReader(data), meta.Size, maxBinaryFileReadBytes)
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.ReadFileResponse{RelPath: meta.Path, Revision: meta.Revision, MediaType: meta.MediaType, IsBinary: true, RawBytes: raw, TotalSize: meta.Size, Truncated: truncated}, nil
+}
+
+func (g *Gateway) reviewFiles(raw []projects.DiffFile) []*clefpb.DiffFile {
+	files := make([]*clefpb.DiffFile, 0, len(raw))
+	for _, f := range raw {
+		files = append(files, &clefpb.DiffFile{Path: f.Path, Added: clampInt32(f.Added), Deleted: clampInt32(f.Deleted), Patch: g.scrubber.ScrubString(f.Patch), Generated: f.Generated})
+	}
+	return files
+}

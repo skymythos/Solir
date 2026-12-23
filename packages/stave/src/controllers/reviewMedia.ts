@@ -16,30 +16,33 @@ const LIMIT = 6 * 1024 * 1024;
 
 type Selected = NonNullable<ReturnType<typeof selectReview>>;
 
+function validPreview(mime: string, before: Uint8Array, after: Uint8Array) {
+  return (
+    TYPES.has(mime) &&
+    before.length + after.length > 0 &&
+    before.length <= LIMIT &&
+    after.length <= LIMIT
+  );
+}
 async function read(
   ctx: ControllerContext,
   selected: Selected,
   path: string,
   id: string
 ): Promise<ReviewMedia> {
-  const { projectId, sessionId, source, baseBranch } = selected.target.request;
+  const { projectId, sessionId, source, baseBranch, turnId } = selected.target.request;
   const result = await ctx.clef.call({
     op: ClefOp.PROJECT_DIFF,
     reqSchema: ProjectDiffRequestSchema,
     resSchema: ProjectDiffResponseSchema,
-    reqInit: { projectId, sessionId, source, baseBranch, previewPath: path },
+    reqInit: { projectId, sessionId, source, baseBranch, turnId, previewPath: path },
   });
   const preview = result.preview;
+  if (turnId && result.turnId !== turnId) return { id, status: "failed" };
   if (result.projectId !== projectId || result.source !== source || preview?.path !== path)
     return { id, status: "failed" };
   const { before, after, mediaType: mime } = preview;
-  if (
-    !TYPES.has(mime) ||
-    before.length + after.length === 0 ||
-    before.length > LIMIT ||
-    after.length > LIMIT
-  )
-    return { id, status: "failed" };
+  if (!validPreview(mime, before, after)) return { id, status: "failed" };
   return { id, status: "ready", before, after, mime };
 }
 

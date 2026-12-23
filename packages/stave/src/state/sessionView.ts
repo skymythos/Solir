@@ -83,6 +83,7 @@ function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): 
     backgroundViews,
     workbenchDrawerOpen: false,
     review: undefined,
+    turnFile: undefined,
     diffs: [],
     files: [],
     ...RESET_FILE_QUERIES,

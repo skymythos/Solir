@@ -251,6 +251,9 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 			g.adapters.DropSession(sid)
 		}
 	}
+	if in.Prompt != "" {
+		g.finishTurnSnapshot(sid, id)
+	}
 	if err := g.appendPhase(sid, id, event.Status); err != nil {
 		event.Status = "unknown"
 		event.Error = "could not record execution outcome"

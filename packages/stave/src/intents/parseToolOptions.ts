@@ -37,7 +37,7 @@ const validators: Record<keyof ToolOptions, (value: unknown) => boolean> = {
   compare: toggle,
   scroll: bounded(0, 1e9),
   cursor: bounded(0, 1e9),
-  source: (value) => REVIEW_SOURCES.some((item) => item === value),
+  source: (value) => value !== "turn" && REVIEW_SOURCES.some((item) => item === value),
   base: label,
   focus: label,
   focusSeed: label,

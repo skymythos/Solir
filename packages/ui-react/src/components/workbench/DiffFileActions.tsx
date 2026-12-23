@@ -60,7 +60,23 @@ function Actions({ m, file }: FileReviewProps) {
   const command = useMemo(() => applyCommand([file]), [file]);
   return (
     <ToolMenu label={t("review.moreFile")}>
-      <ToolItem run={() => m.open(file.path)}>{t("review.openFile")}</ToolItem>
+      {!m.historical && <ToolItem run={() => m.open(file.path)}>{t("review.openFile")}</ToolItem>}
+      {m.historical && (
+        <>
+          <ToolItem
+            disabled={file.patch.includes("--- /dev/null")}
+            run={() => m.open(file.path, undefined, true)}
+          >
+            {t("review.turnBefore")}
+          </ToolItem>
+          <ToolItem
+            disabled={file.patch.includes("+++ /dev/null")}
+            run={() => m.open(file.path, undefined, false)}
+          >
+            {t("review.turnAfter")}
+          </ToolItem>
+        </>
+      )}
       <ToolItem run={() => m.select(file.path)}>
         {t("review.changesIn", { path: file.path })}
       </ToolItem>

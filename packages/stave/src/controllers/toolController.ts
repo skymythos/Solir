@@ -1,3 +1,4 @@
+import { loadTurnFile } from "./turnFile";
 import { loadMedia } from "./reviewMedia";
 import { saveFileCopy } from "./fileCopy";
 import { createFileSearch, endSearch } from "./fileSearch";
@@ -23,6 +24,7 @@ export type ToolHandlers = Pick<
   | "review.read"
   | "review.context"
   | "review.media"
+  | "review.snapshot"
   | "file.attribution"
 >;
 
@@ -35,6 +37,13 @@ function adjust(
     if (!tab) return;
     const toolViews = new Map(view.toolViews);
     toolViews.set(tabId, { ...toolViews.get(tabId), ...options });
+    if (options.source && tab.kind === "diff" && !tab.turn) {
+      const workspaceTabs = view.workspaceTabs.map((row) => {
+        if (row !== tab) return row;
+        return { ...tab, lastTurn: options.source === "last-turn" };
+      });
+      return { workspaceTabs, toolViews };
+    }
     if (tab.kind !== "files" || !tab.isPreview || !options.fileNote?.comment.trim())
       return { toolViews };
     return {
@@ -98,6 +107,7 @@ async function loadAttribution(ctx: ControllerContext) {
 
 export function createToolHandlers(ctx: ControllerContext): ToolHandlers {
   return {
+    "review.snapshot": ({ tabId }) => loadTurnFile(ctx, tabId),
     "tool.adjust": (intent) => adjust(ctx, intent),
     "review.media": ({ path }) => loadMedia(ctx, path),
     "review.context": (intent) => expandReview(ctx, intent),
