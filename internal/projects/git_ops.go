@@ -85,7 +85,7 @@ func GitStatus(ctx context.Context, dir string) (GitStatusResult, error) {
 	if cleanDir == "" || !isGitRepo(ctx, cleanDir) {
 		return GitStatusResult{IsGitRepo: false}, nil
 	}
-	statusOut, err := RunGit(ctx, cleanDir, "-c", "core.quotepath=false", "status", "--porcelain=v2", "--branch")
+	statusOut, err := RunGit(ctx, cleanDir, "-c", "core.quotepath=false", "status", "--porcelain=v2", "--branch", "--untracked-files=all")
 	if err != nil {
 		return GitStatusResult{}, wrapGitErr("git status", statusOut, err)
 	}
@@ -115,16 +115,16 @@ func GitStageUnstage(ctx context.Context, dir string, paths []string, stage, all
 		return err
 	}
 	if stage {
-		args := append([]string{"add", "--"}, cleanPaths...)
+		args := append([]string{"--literal-pathspecs", "add", "--"}, cleanPaths...)
 		out, runErr := RunGit(ctx, cleanDir, args...)
 		return wrapGitErr("git add", out, runErr)
 	}
 	if hasGitHEAD(ctx, cleanDir) {
-		args := append([]string{"reset", "HEAD", "--"}, cleanPaths...)
+		args := append([]string{"--literal-pathspecs", "reset", "HEAD", "--"}, cleanPaths...)
 		out, runErr := RunGit(ctx, cleanDir, args...)
 		return wrapGitErr("git reset", out, runErr)
 	}
-	args := append([]string{"rm", "--cached", "--ignore-unmatch", "--"}, cleanPaths...)
+	args := append([]string{"--literal-pathspecs", "rm", "--cached", "--ignore-unmatch", "--"}, cleanPaths...)
 	out, runErr := RunGit(ctx, cleanDir, args...)
 	return wrapGitErr("git rm --cached", out, runErr)
 }
@@ -141,15 +141,18 @@ func GitDiscard(ctx context.Context, dir string, paths []string, includeUntracke
 	if err != nil {
 		return err
 	}
-	tracked := filterTrackedGitPaths(ctx, cleanDir, cleanPaths)
+	tracked, err := filterTrackedGitPaths(ctx, cleanDir, cleanPaths)
+	if err != nil {
+		return err
+	}
 	if len(tracked) > 0 {
-		args := append([]string{"checkout", "--"}, tracked...)
+		args := append([]string{"--literal-pathspecs", "checkout", "--"}, tracked...)
 		if out, runErr := RunGit(ctx, cleanDir, args...); runErr != nil {
 			return wrapGitErr("git checkout", out, runErr)
 		}
 	}
 	if includeUntracked {
-		args := append([]string{"clean", "-fd", "--"}, cleanPaths...)
+		args := append([]string{"--literal-pathspecs", "clean", "-fd", "--"}, cleanPaths...)
 		if out, runErr := RunGit(ctx, cleanDir, args...); runErr != nil {
 			return wrapGitErr("git clean", out, runErr)
 		}
@@ -478,11 +481,11 @@ func discardAllWorkingChanges(ctx context.Context, dir string, includeUntracked 
 	return nil
 }
 
-func filterTrackedGitPaths(ctx context.Context, dir string, relPaths []string) []string {
-	args := append([]string{"-c", "core.quotepath=false", "ls-files", "-z", "--"}, relPaths...)
+func filterTrackedGitPaths(ctx context.Context, dir string, relPaths []string) ([]string, error) {
+	args := append([]string{"--literal-pathspecs", "-c", "core.quotepath=false", "ls-files", "-z", "--"}, relPaths...)
 	out, err := RunGit(ctx, dir, args...)
-	if err != nil || out == "" {
-		return nil
+	if err != nil {
+		return nil, wrapGitErr("git ls-files", out, err)
 	}
 	var tracked []string
 	for entry := range strings.SplitSeq(out, "\x00") {
@@ -490,7 +493,7 @@ func filterTrackedGitPaths(ctx context.Context, dir string, relPaths []string) [
 			tracked = append(tracked, entry)
 		}
 	}
-	return tracked
+	return tracked, nil
 }
 
 func validateGitRelPaths(repoDir string, rawPaths []string) ([]string, error) {

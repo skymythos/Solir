@@ -273,41 +273,33 @@ func TestReadFileBinaryIntactAndWorkspacePathMutations(t *testing.T) {
 }
 
 func TestClefGitHandlersAndWorktreeRouting(t *testing.T) {
-	gw, userHome := newWave2BGateway(t, nil)
-	repoDir := filepath.Join(userHome, "git-repo")
-	wtDir := filepath.Join(userHome, "git-wt")
-	initWave2BGitRepo(t, repoDir)
-	if out, err := projects.RunGit(context.Background(), repoDir, "worktree", "add", "-b", "solir/wt-1", wtDir, "HEAD"); err != nil {
-		t.Fatalf("worktree add: %v (%s)", err, out)
-	}
-
-	gw.stateMu.Lock()
-	gw.projectsMeta["proj-git"] = &clefpb.Project{Id: "proj-git", Name: "Repo", Dir: repoDir}
-	gw.sessionsMeta["sess-wt"] = &clefpb.Session{Id: "sess-wt", ProjectId: "proj-git", WorktreeMode: "worktree", WorktreePath: wtDir}
-	gw.stateMu.Unlock()
+	f := newReviewFixture(t)
+	gw, wtDir := f.gateway, f.thread.GetWorktreePath()
+	pid, sid := f.thread.GetProjectId(), f.thread.GetId()
 
 	if err := os.WriteFile(filepath.Join(wtDir, "wt-only.txt"), []byte("from worktree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	localPeer := PeerContext{Transport: "unix-socket"}
+	localPeer := f.peer
 
 	wtStatusMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_STATUS, &clefpb.GitStatusRequest{
-		ProjectId: "proj-git",
-		SessionId: "sess-wt",
+		ProjectId: pid,
+		SessionId: sid,
 	})
 	if err != nil {
 		t.Fatalf("git status worktree: %v", err)
 	}
 	wtStatus := wtStatusMsg.(*clefpb.GitStatusResponse)
-	if !wtStatus.GetIsGitRepo() || wtStatus.GetBranch() != "solir/wt-1" || len(wtStatus.GetFiles()) != 1 {
-		t.Fatalf("expected worktree status on solir/wt-1 with 1 file, got %+v", wtStatus)
+	if !wtStatus.GetIsGitRepo() || wtStatus.GetBranch() != f.thread.GetBranch() || len(wtStatus.GetFiles()) != 1 {
+		t.Fatalf("expected worktree status on the private branch with 1 file, got %+v", wtStatus)
 	}
 
 	stageMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_STAGE_UNSTAGE, &clefpb.GitStageUnstageRequest{
-		ProjectId: "proj-git",
-		SessionId: "sess-wt",
-		Paths:     []string{"wt-only.txt"},
-		Stage:     true,
+		ExpectedReview: f.revision(t),
+		ProjectId:      pid,
+		SessionId:      sid,
+		Paths:          []string{"wt-only.txt"},
+		Stage:          true,
 	})
 	if err != nil {
 		t.Fatalf("git stage: %v", err)
@@ -317,9 +309,10 @@ func TestClefGitHandlersAndWorktreeRouting(t *testing.T) {
 	}
 
 	commitMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_COMMIT, &clefpb.GitCommitRequest{
-		ProjectId: "proj-git",
-		SessionId: "sess-wt",
-		Message:   "commit in worktree",
+		ExpectedReview: f.revision(t),
+		ProjectId:      pid,
+		SessionId:      sid,
+		Message:        "commit in worktree",
 	})
 	if err != nil {
 		t.Fatalf("git commit: %v", err)
@@ -329,17 +322,17 @@ func TestClefGitHandlersAndWorktreeRouting(t *testing.T) {
 	}
 
 	_, err = invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_BRANCHES, &clefpb.GitBranchesRequest{
-		ProjectId:  "proj-git",
+		ProjectId:  pid,
 		Action:     "delete",
-		BranchName: "solir/wt-1",
+		BranchName: f.thread.GetBranch(),
 	})
 	if err == nil || !strings.Contains(err.Error(), "isolated thread") {
 		t.Fatalf("branch deletion from project root must be denied: %v", err)
 	}
 
 	logMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_LOG_AND_SYNC, &clefpb.GitLogAndSyncRequest{
-		ProjectId: "proj-git",
-		SessionId: "sess-wt",
+		ProjectId: pid,
+		SessionId: sid,
 		Action:    "log",
 		Limit:     5,
 	})
@@ -354,8 +347,8 @@ func TestClefGitHandlersAndWorktreeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	stashPushMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_STASH, &clefpb.GitStashRequest{
-		ProjectId: "proj-git",
-		SessionId: "sess-wt",
+		ProjectId: pid,
+		SessionId: sid,
 		Action:    "push",
 		Message:   "wt stash",
 	})
@@ -363,16 +356,17 @@ func TestClefGitHandlersAndWorktreeRouting(t *testing.T) {
 		t.Fatalf("git stash push: msg=%+v err=%v", stashPushMsg, err)
 	}
 	if _, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_STASH, &clefpb.GitStashRequest{
-		ProjectId: "proj-git",
-		SessionId: "sess-wt",
+		ProjectId: pid,
+		SessionId: sid,
 		Action:    "pop",
 	}); err != nil {
 		t.Fatalf("git stash pop: %v", err)
 	}
 	discardMsg, err := invokePeerOp(t, gw, localPeer, clefpb.ClefOp_CLEF_OP_GIT_DISCARD, &clefpb.GitDiscardRequest{
-		ProjectId: "proj-git",
-		SessionId: "sess-wt",
-		Paths:     []string{"wt-only.txt"},
+		ExpectedReview: f.revision(t),
+		ProjectId:      pid,
+		SessionId:      sid,
+		Paths:          []string{"wt-only.txt"},
 	})
 	if err != nil || len(discardMsg.(*clefpb.GitStatusResponse).GetFiles()) != 0 {
 		t.Fatalf("git discard: msg=%+v err=%v", discardMsg, err)

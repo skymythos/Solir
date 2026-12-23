@@ -1563,6 +1563,18 @@ theorem paired_device_cannot_mutate_workspace_git_ports_pr
   cases op <;> simp [isWorkspaceGitPortsPrMutationOp] at hOp <;>
     simp [authorizeOp, opTrustTier]
 
+def canApplyReview (peer : PeerTransport) (localIdentity verified explicit : Bool)
+    (reviewed current : String) : Bool :=
+  peer == .localIPC && localIdentity && verified && explicit && reviewed != "" && reviewed == current
+
+theorem review_requires_current_local_copy
+    (peer : PeerTransport) (localIdentity verified explicit : Bool)
+    (reviewed current : String)
+    (h : canApplyReview peer localIdentity verified explicit reviewed current = true) :
+    peer = .localIPC ∧ localIdentity = true ∧ verified = true ∧ explicit = true ∧
+      reviewed ≠ "" ∧ reviewed = current := by
+  simpa [canApplyReview, and_assoc] using h
+
 structure SetupScriptRunInput where
   ledger : HookLedgerRecord
   currentSha : String
