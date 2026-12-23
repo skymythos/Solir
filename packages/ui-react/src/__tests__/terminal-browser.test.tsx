@@ -22,6 +22,7 @@ import {
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { createObjectGraph, type BrowserSlotBridge } from "@solir/stave";
 import { EmbeddedBrowserSlotView } from "../components/workbench/EmbeddedBrowserSlotView";
+import { ToolBoundary } from "../components/workbench/ToolBoundary";
 import { TerminalTabView } from "../components/workbench/TerminalTabView";
 import { WorkbenchPanel } from "../components/workbench/WorkbenchPanel";
 import { StaveProvider } from "../primitives/StaveContext";
@@ -145,6 +146,7 @@ function makeTestGraph(options: {
     suspended: boolean;
     agentActive: boolean;
     partition: string;
+    webKit: boolean;
   }[] = [];
 
   let browserBridge: BrowserSlotBridge | null = null;
@@ -166,6 +168,7 @@ function makeTestGraph(options: {
             suspended: false,
             agentActive: false,
             partition,
+            webKit: true,
           });
           return { ok: true, tabs: [...tabs], activeTabId: tabId };
         }
@@ -244,6 +247,38 @@ function makeTestGraph(options: {
 }
 
 describe("Workbench Terminal & Embedded Browser UI", () => {
+  it("isolates a render failure to one tab and retries without replacing its neighbor", () => {
+    const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
+    const caught = vi.fn();
+    const read = vi.fn<() => void>(() => {
+      throw new Error("unavailable renderer");
+    });
+    function Tool() {
+      read();
+      return <output data-testid="recovered" />;
+    }
+    const view = render(
+      <StaveProvider graph={env.graph}>
+        <input aria-label="Chat draft" />
+        <ToolBoundary file>
+          <Tool />
+        </ToolBoundary>
+      </StaveProvider>,
+      { onCaughtError: caught }
+    );
+    const neighbor = view.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(neighbor, { target: { value: "Keep me" } });
+    expect(caught).toHaveBeenCalledTimes(1);
+    expect(view.getByRole("alert").textContent).not.toContain("unavailable renderer");
+    read.mockReset();
+    read.mockImplementation(() => undefined);
+    fireEvent.click(view.getByRole("button"));
+    expect(view.getByTestId("recovered")).toBeTruthy();
+    expect(view.getByRole("textbox")).toBe(neighbor);
+    expect(neighbor.value).toBe("Keep me");
+    cleanup();
+    env.graph.dispose();
+  });
   it("gates terminal and browser tabs strictly to desktop hosts (zero mobile leakage)", async () => {
     const mobile = makeTestGraph({ supportsLocalPty: false, withBrowserBridge: false });
     await mobile.graph.dispatcher.dispatch({ kind: "ui.toggleWorkbench" });
@@ -353,6 +388,67 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
 
     cleanup();
     env.graph.dispose();
+  });
+
+  it("previews a matching visit, preserves the address draft and forgets a single visit without navigation", async () => {
+    const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
+    const { graph } = env;
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "test" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <EmbeddedBrowserSlotView />
+      </StaveProvider>
+    );
+    fireEvent.click(view.getByText("Persistent Dev Profile"));
+    const address = view.getByLabelText("Browser address bar");
+    fireEvent.focus(address);
+    fireEvent.change(address, { target: { value: "https://example.org/" } });
+    fireEvent.submit(address.closest("form") as HTMLFormElement);
+    await view.findByTestId("solir-browser-viewport-slot");
+    const visit = "https://docs.example.org/tutorial";
+    const current = "https://example.org/";
+    for (const url of [visit + "?q=private#details", current]) {
+      env.emitBrowserEvent({
+        type: "navigation",
+        tabId: graph.getState().activeBrowserTabId,
+        url,
+        isLoading: false,
+        canGoBack: true,
+        canGoForward: false,
+      });
+    }
+    await waitFor(() =>
+      expect(graph.getState().browserLibrary.history.map((v) => v.url)).toEqual([current, visit])
+    );
+    const field = view.getByLabelText("Browser address bar");
+    if (!(field instanceof HTMLInputElement)) throw new Error("Expected an address input");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "tutorial" } });
+    const remove = view.getByRole("button", { name: /Remove suggestion for/ });
+    fireEvent.keyDown(field, { key: "ArrowDown", isComposing: true });
+    expect(field.value).toBe("tutorial");
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(field.value).toBe(visit);
+    fireEvent.keyDown(field, { key: "Tab" });
+    expect(document.activeElement).toBe(remove);
+    fireEvent.keyDown(remove, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(field);
+    fireEvent.keyDown(field, { key: "ArrowUp" });
+    expect(field.value).toBe("tutorial");
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.click(remove);
+    await waitFor(() =>
+      expect(graph.getState().browserLibrary.history.map((v) => v.url)).toEqual([current])
+    );
+    expect(field.value).toBe("tutorial");
+    expect(document.activeElement).toBe(field);
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(field.value).toBe(current);
+    expect(env.browserRequests.some((r) => r.op === "navigate")).toBe(false);
+    expect(view.queryByLabelText("Address suggestions")).toBeNull();
+    cleanup();
+    graph.dispose();
   });
 
   it("supports sending annotations from the browser tray and importing cookies", async () => {

@@ -1,8 +1,9 @@
 import type { BrowserSlotBridge } from "@solir/native-spec";
 import type { ParsedIntentRegistry } from "../intents";
-import type { StaveState } from "../state/store";
+import { hasPageNotes, type StaveState } from "../state/store";
 import { bindResourceTab, removeResourceTab, isBoundResource } from "../state/resourceTabs";
 import { detachedTabId } from "../state/workspaceTabs";
+import { browserTools, type BrowserTools } from "./browserTools";
 import { applyBrowserEvent } from "./browserSlotEvents";
 import {
   buildBrowserExtraHandlers,
@@ -31,7 +32,7 @@ type BrowserCoreHandlers = Pick<
   | "browser.setAgentActive"
 >;
 
-type BrowserHandlers = BrowserCoreHandlers & BrowserExtraHandlers;
+type BrowserHandlers = BrowserCoreHandlers & BrowserExtraHandlers & BrowserTools;
 
 function hasOverlayModalOpen(state: StaveState): boolean {
   return (
@@ -40,6 +41,7 @@ function hasOverlayModalOpen(state: StaveState): boolean {
         (item) => item.editing && item.tabId === state.activeBrowserTabId
       ) &&
       isBrowserSlotDisplayed(state)) ||
+    state.browserOverlays.size > 0 ||
     state.spotlightOpen ||
     state.newProjectDialogOpen ||
     state.browserCookieDialogOpen ||
@@ -114,7 +116,11 @@ function buildBrowserHandlers(
       }),
     "browser.activateTab": (intent) =>
       invokeBridge({ op: "activateTab", tabId: intent.tabId, bounds: intent.bounds }),
-    "browser.closeTab": (intent) => invokeBridge({ op: "closeTab", tabId: intent.tabId }),
+    "browser.closeTab": ({ tabId }) => {
+      if (hasPageNotes(ctx.store.getState(), tabId))
+        return ctx.showToast(ctx.i18n.t("web:page.finishAnnotations"));
+      return invokeBridge({ op: "closeTab", tabId });
+    },
     "browser.navigate": (intent) => {
       const tabId = resolveTab(intent.tabId);
       if (!tabId) {
@@ -139,11 +145,14 @@ function buildBrowserHandlers(
     "browser.goForward": (intent) => runSimpleTabOp("goForward", intent.tabId),
     "browser.reload": (intent) => runSimpleTabOp("reload", intent.tabId),
     "browser.setBounds": (intent) => invokeBridge({ op: "setBounds", bounds: intent.bounds }),
-    "browser.setModalVisible": (intent) =>
-      invokeBridge({
-        op: "setModalVisible",
-        visible: intent.visible || hasOverlayModalOpen(ctx.store.getState()),
-      }),
+    "browser.setModalVisible": ({ owner = "window", visible }) => {
+      const previous = ctx.store.getState().browserOverlays;
+      if (previous.has(owner) === visible) return;
+      const browserOverlays = new Set(previous);
+      if (visible) browserOverlays.add(owner);
+      else browserOverlays.delete(owner);
+      ctx.store.setState({ browserOverlays });
+    },
     "browser.setAgentActive": (intent) => {
       const tabId = resolveTab(intent.tabId);
       if (!tabId) return;
@@ -234,6 +243,7 @@ export function createBrowserSlotController(
   return {
     handlers: {
       ...buildBrowserHandlers(ctx, invokeBridge),
+      ...browserTools(ctx),
       ...buildBrowserExtraHandlers(ctx, sendChatPrompt),
     },
     dispose: () => {

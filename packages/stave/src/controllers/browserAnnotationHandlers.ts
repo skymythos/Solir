@@ -1,5 +1,11 @@
+import {
+  syncAnnotationPinsForTab,
+  adjustAnnotation,
+  editComment,
+  restoreVisibility,
+} from "./browserAdjustments";
 import type { ParsedIntentRegistry } from "../intents";
-import { finishAnnotationBatch } from "./browserAnnotationSend";
+import { finishAnnotationBatch, formatBrowserAnnotationsPrompt } from "./browserAnnotationSend";
 import type { BrowserAnnotationItem } from "../state/store";
 import { toggleBrowserTabDevTools } from "./browserDevToolsHelper";
 import { parseBrowserBridgeResponse, type ParsedBrowserEvent } from "./browserSlotParsers";
@@ -9,6 +15,7 @@ export type BrowserExtraHandlers = Pick<
   ParsedIntentRegistry,
   | "browser.toggleDevTools"
   | "browser.setAnnotationMode"
+  | "browser.adjustAnnotation"
   | "browser.updateAnnotationComment"
   | "browser.removeAnnotation"
   | "browser.clearAnnotations"
@@ -27,74 +34,12 @@ function nextAnnotationId(): string {
   return `ann-${annotationSeq}`;
 }
 
-function formatAnnotationPageUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.origin === "null")
-      return "[private URL]";
-    return `${parsed.origin}${parsed.pathname}`;
-  } catch {
-    return "[private URL]";
-  }
-}
-
-export function formatBrowserAnnotationsPrompt(
-  items: readonly BrowserAnnotationItem[],
-  extraPrompt?: string
-): string {
-  const lines: string[] = [`Browser UI Annotations (${items.length}):`, ""];
-  items.forEach((item, idx) => {
-    lines.push(`${idx + 1}. Page: ${formatAnnotationPageUrl(item.url)}`);
-    lines.push(`   Element: <${item.tagName}> \`${item.selector}\``);
-    if (item.area) {
-      const { x, y, width, height } = item.rect;
-      lines.push(
-        "   Selection in viewport pixels: " +
-          [x, y, width, height].join(", ") +
-          " (x, y, width, height)"
-      );
-    }
-    if (item.textExcerpt) {
-      lines.push(`   Text: "${item.textExcerpt}"`);
-    }
-    const note = item.comment.trim() || "Inspect and improve this UI element.";
-    lines.push(`   Note: ${note}`);
-    lines.push("");
-  });
-  const suffix = extraPrompt?.trim();
-  if (suffix) {
-    lines.push(suffix);
-  }
-  return lines.join("\n").trim();
-}
-
-export function syncAnnotationPinsForTab(
-  ctx: ControllerContext,
-  explicitTabId?: string | null
-): void {
-  const bridge = ctx.native.desktop.browser;
-  if (!bridge) return;
-  const state = ctx.store.getState();
-  const tabId = explicitTabId ?? state.activeBrowserTabId;
-  if (!tabId) return;
-  const pins = state.browserAnnotations
-    .map((item, idx) => ({
-      tabId: item.tabId,
-      index: idx + 1,
-      selector: item.selector,
-      page: item.url,
-      area: item.area,
-    }))
-    .filter((pin) => pin.tabId === tabId);
-  void bridge.invoke({ op: "syncAnnotationPins", tabId, pins }).catch(() => null);
-}
-
 export function applyAnnotationPickedEvent(
   ctx: ControllerContext,
   ev: Extract<ParsedBrowserEvent, { readonly type: "annotationPicked" }>
 ): void {
   const state = ctx.store.getState();
-  if (!state.browserAnnotationMode) return;
+  if (!state.browserAnnotationMode || state.browserAnnotationExit) return;
   if (ev.index) {
     const current = state.browserAnnotations[ev.index - 1];
     if (
@@ -107,13 +52,15 @@ export function applyAnnotationPickedEvent(
     ctx.store.setState({
       browserAnnotations: state.browserAnnotations.map((item) => {
         if (item !== current) return item;
-        return { ...item, editing: true, rect: ev.rect };
+        return { ...item, editing: true, adjusting: ev.adjusting, rect: ev.rect };
       }),
     });
     return;
   }
   const item: BrowserAnnotationItem = {
     editing: true,
+    adjusting: ev.adjusting,
+    basis: ev.basis,
     area: ev.area,
     id: nextAnnotationId(),
     tabId: ev.tabId,
@@ -136,14 +83,14 @@ async function runCookieOperation(
   onSuccess: (parsed: ReturnType<typeof parseBrowserBridgeResponse>) => void
 ): Promise<void> {
   const bridge = ctx.native.desktop.browser;
-  if (!bridge) return;
+  if (!bridge || ctx.store.getState().browserCookieBusy) return;
   ctx.store.setState({ browserCookieBusy: true });
   try {
     const raw = await bridge.invoke(request).catch(() => null);
-    if (!raw) return;
+    if (!raw) return ctx.showToast(ctx.i18n.t("web:page.cookieError"));
     const parsed = parseBrowserBridgeResponse(raw, ctx.store.getState().browserTabs);
     if (!parsed.ok) {
-      ctx.showToast(parsed.error ?? "Cookie operation failed");
+      ctx.showToast(ctx.i18n.t("web:page.cookieError"));
       return;
     }
     onSuccess(parsed);
@@ -167,16 +114,28 @@ export async function setPicking(
   tabId: string | null | undefined,
   enabled: boolean
 ) {
-  const bridge = ctx.native.desktop.browser;
-  if (!bridge || !tabId || ctx.store.getState().activeBrowserTabId !== tabId) return;
-  const response = await bridge.invoke({ op: "setAnnotationMode", tabId, enabled });
+  const { browser: bridge } = ctx.native.desktop;
+  const state = ctx.store.getState();
+  if (!bridge || !tabId || state.activeBrowserTabId !== tabId) return;
+  if (!enabled && state.browserAnnotations.length) {
+    ctx.store.setState({ browserAnnotationExit: true });
+    return;
+  }
+  const response = await bridge
+    .invoke({ op: "setAnnotationMode", tabId, enabled })
+    .catch(() => null);
   if (
-    !parseBrowserBridgeResponse(response, ctx.store.getState().browserTabs).ok ||
+    ctx.store.getState().sessionViewKey !== state.sessionViewKey ||
     ctx.store.getState().activeBrowserTabId !== tabId
   )
     return;
-  ctx.store.setState({ browserAnnotationMode: enabled });
-  if (enabled) syncAnnotationPinsForTab(ctx, tabId);
+  if (!parseBrowserBridgeResponse(response, ctx.store.getState().browserTabs).ok)
+    return ctx.showToast(ctx.i18n.t("web:page.failed"));
+  ctx.store.setState({ browserAnnotationMode: enabled, browserAnnotationExit: false });
+  if (enabled) {
+    restoreVisibility(ctx, tabId);
+    syncAnnotationPinsForTab(ctx, tabId);
+  }
 }
 
 function buildAnnotationHandlers(
@@ -185,6 +144,7 @@ function buildAnnotationHandlers(
 ): Pick<
   BrowserExtraHandlers,
   | "browser.setAnnotationMode"
+  | "browser.adjustAnnotation"
   | "browser.updateAnnotationComment"
   | "browser.removeAnnotation"
   | "browser.clearAnnotations"
@@ -192,17 +152,16 @@ function buildAnnotationHandlers(
 > {
   return {
     "browser.setAnnotationMode": async (intent) => {
-      const tabId = intent.tabId ?? ctx.store.getState().activeBrowserTabId;
+      const { activeBrowserTabId, browserAnnotationExit } = ctx.store.getState();
+      const tabId = intent.tabId ?? activeBrowserTabId;
+      if (intent.enabled && browserAnnotationExit && tabId === activeBrowserTabId) {
+        ctx.store.setState({ browserAnnotationExit: false });
+        return;
+      }
       await setPicking(ctx, tabId, intent.enabled);
     },
-    "browser.updateAnnotationComment": (intent) => {
-      ctx.store.setState((s) => ({
-        browserAnnotations: s.browserAnnotations.map((item) => {
-          if (item.id !== intent.id) return item;
-          return { ...item, comment: intent.comment, editing: false };
-        }),
-      }));
-    },
+    "browser.adjustAnnotation": (intent) => adjustAnnotation(ctx, intent),
+    "browser.updateAnnotationComment": (intent) => editComment(ctx, intent),
     "browser.removeAnnotation": (intent) => {
       const target = ctx.store.getState().browserAnnotations.find((item) => item.id === intent.id);
       ctx.store.setState((s) => ({
@@ -211,8 +170,10 @@ function buildAnnotationHandlers(
       syncAnnotationPinsForTab(ctx, target?.tabId);
     },
     "browser.clearAnnotations": () => {
-      ctx.store.setState({ browserAnnotations: [] });
+      const { browserAnnotationExit, activeBrowserTabId } = ctx.store.getState();
+      ctx.store.setState({ browserAnnotations: [], browserAnnotationExit: false });
       syncAnnotationPinsForTab(ctx);
+      if (browserAnnotationExit) return setPicking(ctx, activeBrowserTabId, false);
     },
     "browser.submitAnnotationsBatch": async (intent) => {
       const state = ctx.store.getState();
@@ -231,7 +192,12 @@ export function buildBrowserExtraHandlers(
   const handleImportResult = (parsed: ReturnType<typeof parseBrowserBridgeResponse>) => {
     const info = parsed.cookieImport;
     if (info) {
-      ctx.showToast(`Imported ${info.importedCount} cookies (${info.domainsCount} domains)`);
+      ctx.showToast(
+        ctx.i18n.t("web:page.cookieSuccess", {
+          count: info.importedCount,
+          domains: info.domainsCount,
+        })
+      );
     }
     ctx.store.setState({ browserCookieDialogOpen: false });
     reloadActiveUserTabIfPresent(ctx);
@@ -256,7 +222,7 @@ export function buildBrowserExtraHandlers(
     "browser.clearCookies": () =>
       runCookieOperation(ctx, { op: "clearCookies" }, () => {
         ctx.store.setState({ browserCookieDialogOpen: false });
-        ctx.showToast("Cleared browser cookies");
+        ctx.showToast(ctx.i18n.t("web:page.cookieCleared"));
         reloadActiveUserTabIfPresent(ctx);
       }),
   };

@@ -410,6 +410,9 @@ pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
 
 pub fn menu_action(app: &AppHandle, id: &str) {
     if id == "reload-view" {
+        if crate::browser::reload_visible(app) {
+            return;
+        }
         if !needs_confirmation(app, "main", Action::Reload) {
             if let Some(view) = app.get_webview("main") {
                 let _ = view.reload();

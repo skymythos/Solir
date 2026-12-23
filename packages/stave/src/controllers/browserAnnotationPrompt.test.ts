@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BrowserAnnotationItem } from "../state/viewTypes";
-import { formatBrowserAnnotationsPrompt } from "./browserAnnotationHandlers";
+import { formatBrowserAnnotationsPrompt } from "./browserAnnotationSend";
 
 function annotation(overrides: Partial<BrowserAnnotationItem>): BrowserAnnotationItem {
   return {

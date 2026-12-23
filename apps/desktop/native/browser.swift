@@ -12,13 +12,30 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
     let world = WKContentWorld.world(name: "ai.solir.browser")
     var picker = ""
     var snapshotGeneration = 0
+    var findGeneration = 0
+    var hideMarkers = false
+    var peeking = false
+    var covered = false
+    var selectionGeneration = 0
+    var monitor: Any?
+    var navigationObserver: BrowserNavigationObserver?
 
     init(view: WKWebView, context: UnsafeMutableRawPointer, callback: @escaping BrowserCallback) {
         self.view = view
         self.context = context
         self.callback = callback
         super.init()
+        navigationObserver = BrowserNavigationObserver(view: view) { [weak self] event in
+            self?.selectionGeneration += 1
+            self?.findGeneration += 1
+            self?.send(event)
+        }
         view.configuration.userContentController.add(self, contentWorld: world, name: "solirPick")
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if MainActor.assumeIsolated({ self.handleKey(event) }) { return nil }
+            return event
+        }
         observations = [
             view.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.navigation() } },
             view.observe(\.isLoading) { [weak self] web, _ in
@@ -31,7 +48,8 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
             view.observe(\.canGoForward) { [weak self] _, _ in MainActor.assumeIsolated { self?.navigation() } },
             view.observe(\.title) { [weak self] web, _ in
                 MainActor.assumeIsolated {
-                    self?.send(["type": "title", "title": String((web.title ?? "").prefix(512))])
+                    self?.send(["type": "title", "url": web.url?.absoluteString ?? "",
+                                "title": String((web.title ?? "").prefix(512))])
                 }
             }
         ]
@@ -42,15 +60,141 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
         callback(context, nil)
     }
 
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard let web = view, let window = web.window, event.window === window,
+              let responder = window.firstResponder as? NSView,
+              responder === web || responder.isDescendant(of: web), !web.isHiddenOrHasHiddenAncestor
+        else { return false }
+        if event.keyCode == 53 && web.isLoading {
+            web.stopLoading()
+            return true
+        }
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard modifiers.contains(.command), modifiers.isDisjoint(with: [.control, .option]),
+              var key = event.charactersIgnoringModifiers?.lowercased()
+        else { return false }
+        let shift = modifiers.contains(.shift)
+        if shift && key == ">" { key = "." }
+        guard ["l", "d", "f", "g", "p", "=", "+", "-", "0", "[", "]", "r", "."].contains(key) else { return false }
+        if shift && !["g", "r", "+", "=", "."].contains(key) { return false }
+        if key == "." && !shift { return false }
+        send(["type": "shortcut", "key": key, "shift": shift])
+        return true
+    }
+
+    func find(_ query: String, request: [String: Any]) {
+        guard let web = view else { return }
+        findGeneration += 1
+        let generation = findGeneration
+        let config = WKFindConfiguration()
+        config.backwards = request["backwards"] as? Bool ?? false
+        config.caseSensitive = request["sensitive"] as? Bool ?? false
+        config.wraps = true
+        web.find(query, configuration: config) { [weak self] result in
+            guard let self, generation == self.findGeneration,
+                  let id = request["requestId"] as? String else { return }
+            let event: [String: Any] = ["type": "findResult", "requestId": id, "matched": result.matchFound]
+            guard result.matchFound else { return self.send(event) }
+            web.solirFindOrdinal(query, sensitive: config.caseSensitive, world: self.world) { [weak self] counts in
+                guard let self, generation == self.findGeneration else { return }
+                self.send(event.merging(counts) { original, _ in original })
+            }
+        }
+    }
+
+    func copyScreenshot() {
+        guard let web = view else { return }
+        let url = web.url
+        web.takeSnapshot(with: nil) { [weak self] image, _ in
+            guard let self, let web = self.view, web.url == url else { return }
+            var success = false
+            if let image {
+                let board = NSPasteboard.general
+                board.prepareForNewContents(with: .currentHostOnly)
+                success = board.writeObjects([image])
+            }
+            self.send(["type": "screenshot", "success": success])
+        }
+    }
+
+    func refreshMarkers() {
+        let mode = hideMarkers || peeking
+        let script = "window.solirMarkerVisibility?.(\(mode),\(peeking))"
+        view?.evaluateJavaScript(script, in: nil, in: world, completionHandler: nil)
+    }
+
+    func openDocument(_ web: WKWebView, command: String, expected: String?) -> Bool {
+        guard let window = web.window, !web.isLoading,
+              let url = web.url, url.absoluteString == expected,
+              url.scheme == "http" || url.scheme == "https",
+              url.host != nil, url.user == nil, url.password == nil else { return false }
+        if command == "openExternal" { return NSWorkspace.shared.open(url) }
+        guard command == "print" else { return false }
+        let operation = web.printOperation(with: NSPrintInfo.shared)
+        operation.canSpawnSeparateThread = true
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        return true
+    }
+
+    func act(_ raw: String) {
+        guard let web = view, let data = raw.data(using: .utf8),
+              let request = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let command = request["action"] as? String else { return }
+        switch command {
+        case "print", "openExternal":
+            if !openDocument(web, command: command, expected: request["url"] as? String) {
+                send(["type": "documentFailed"])
+            }
+        case "stopLoading": web.stopLoading()
+        case "reloadFromOrigin": web.reloadFromOrigin()
+        case "find":
+            guard let query = request["query"] as? String else { return }
+            find(query, request: request)
+        case "clearFind": find("", request: [:])
+        case "copyScreenshot": copyScreenshot()
+        case "clearCache":
+            let kinds = Set([WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache])
+            web.configuration.websiteDataStore.removeData(ofTypes: kinds, modifiedSince: .distantPast) { [weak self] in
+                self?.send(["type": "cacheCleared"])
+            }
+        case "pauseMedia", "resumeMedia":
+            if #available(macOS 12.0, *) { web.setAllMediaPlaybackSuspended(command == "pauseMedia", completionHandler: nil) }
+        case "hideMarkers", "showMarkers":
+            hideMarkers = command == "hideMarkers"
+            refreshMarkers()
+        case "peekOriginal", "endPeek":
+            peeking = command == "peekOriginal"
+            refreshMarkers()
+        default: break
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if let view { navigationObserver?.stop(on: view) }
+        navigationObserver = nil
+        view?.configuration.userContentController.removeScriptMessageHandler(forName: "solirPick", contentWorld: world)
+        observations.removeAll()
+    }
+
     func navigation() {
         guard let web = view, let url = web.url?.absoluteString else { return }
-        send(["type": "navigation", "url": url, "canGoBack": web.canGoBack,
-              "canGoForward": web.canGoForward, "isLoading": web.isLoading])
+        var event: [String: Any] = ["type": "navigation", "url": url, "canGoBack": web.canGoBack,
+                                    "canGoForward": web.canGoForward, "isLoading": web.isLoading]
+        if !web.isLoading { event["title"] = String((web.title ?? "").prefix(512)) }
+        send(event)
     }
 
     func installPicker() {
         guard !picker.isEmpty else { return }
-        view?.evaluateJavaScript(picker, in: nil, in: world, completionHandler: nil)
+        selectionGeneration += 1
+        let generation = selectionGeneration
+        view?.evaluateJavaScript(picker, in: nil, in: world) { [weak self] _ in
+            guard let self, self.selectionGeneration == generation else { return }
+            self.refreshMarkers()
+            if self.covered { self.snapshot() }
+        }
     }
 
     func send(_ event: [String: Any]) {
@@ -85,6 +229,10 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, !picker.isEmpty, let view,
               let url = view.url?.absoluteString, var event = message.body as? [String: Any] else { return }
+        if event["type"] as? String == "pickerPaused", let paused = event["paused"] as? Bool {
+            send(["type":"pickerPaused","paused":paused])
+            return
+        }
         if event["type"] as? String == "exitPicker" {
             send(["type": "exitPicker"])
             return
@@ -94,9 +242,12 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
         else { return }
         event["type"] = "annotationPicked"
         event["url"] = url
-        let region = CGRect(x: x, y: y, width: w, height: h)
+        let zoom = view.pageZoom
+        let region = CGRect(x: x * zoom, y: y * zoom, width: w * zoom, height: h * zoom)
+        selectionGeneration += 1
+        let generation = selectionGeneration
         capture(view.bounds.intersection(region), width: 960) { [weak self] image in
-            guard let self, !self.picker.isEmpty, self.view?.url?.absoluteString == url else { return }
+            guard let self, generation == self.selectionGeneration, !self.picker.isEmpty, self.view?.url?.absoluteString == url else { return }
             event["thumbnailDataUrl"] = image
             self.send(event)
         }
@@ -123,17 +274,29 @@ func browserAction(_ ptr: UnsafeMutableRawPointer, _ action: UnsafePointer<CChar
     case "back": web.goBack()
     case "forward": web.goForward()
     case "snapshot": observer.snapshot()
+    case "cover":
+        observer.covered = true
+        observer.snapshot()
     case "stopPicking":
+        observer.send(["type":"pickerPaused","paused":false])
+        observer.selectionGeneration += 1
         observer.picker = ""
+        observer.hideMarkers = false
+        observer.peeking = false
         web.evaluateJavaScript("window.solirStopPicking?.()", in: nil, in: observer.world, completionHandler: nil)
     case "clearSnapshot":
+        observer.covered = false
         observer.snapshotGeneration += 1
         observer.send(["type": "snapshot", "dataUrl": NSNull()])
     case "close":
-        web.configuration.userContentController.removeScriptMessageHandler(forName: "solirPick", contentWorld: observer.world)
+        observer.stop()
         objc_setAssociatedObject(web, &observerKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     default:
-        observer.picker = command
-        observer.installPicker()
+        if command.hasPrefix("page:") {
+            observer.act(String(command.dropFirst(5)))
+        } else if command.hasPrefix("picker:") {
+            observer.picker = String(command.dropFirst(7))
+            observer.installPicker()
+        }
     }
 }

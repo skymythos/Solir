@@ -79,6 +79,8 @@ function parseTabDetached(intent: IntentByKind<"window.setTabDetached">): Parsed
 }
 
 function parseAnnotationAdd(intent: IntentByKind<"annotation.add">): ParsedIntentResult {
+  const annotationId = parseNonEmptyTrimmed(intent.annotationId ?? "");
+  if (intent.annotationId !== undefined && !annotationId) return { ok: false };
   const targetPath = parseNonEmptyTrimmed(intent.targetPath);
   const comment = parseNonEmptyTrimmed(intent.comment);
   if (!ANNOTATION_SOURCE_SET.has(intent.source) || !targetPath || !comment) {
@@ -88,6 +90,7 @@ function parseAnnotationAdd(intent: IntentByKind<"annotation.add">): ParsedInten
     ok: true,
     intent: {
       kind: "annotation.add",
+      annotationId: annotationId ?? undefined,
       source: intent.source,
       targetPath,
       location: intent.location.trim(),

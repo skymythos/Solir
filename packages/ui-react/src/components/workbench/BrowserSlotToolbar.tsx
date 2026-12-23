@@ -1,197 +1,122 @@
-import { BrowserAnnotationTray } from "./BrowserAnnotationTray";
-import { useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Code2, MessageSquarePlus, RotateCw, X } from "lucide-react";
-import type { BrowserPartitionMode, BrowserSlotTab } from "@solir/stave";
+import { ArrowLeft, ArrowRight, Code2, MessageSquarePlus, RotateCw, Star, X } from "lucide-react";
+import { agentControlledPage } from "@solir/stave";
 import { useI18n } from "../../i18n";
-import { cn } from "../../lib/utils";
-import { useDispatch } from "../../primitives/StaveContext";
-import { Button } from "../ui/button";
-import { BrowserOverflowMenu, nextPartitionMode } from "./BrowserOverflowMenu";
+import { useSlice } from "../../primitives/StaveContext";
+import { ToolBar, ToolButton } from "./ToolChrome";
+import { ToolFind } from "./ToolFind";
+import { BrowserOmnibox } from "./BrowserOmnibox";
+import { BrowserOverflowMenu } from "./BrowserOverflowMenu";
+import type { BrowserSurface } from "./useBrowserSurface";
 
-function resolveAnnotateBtnClass(active: boolean): string {
-  if (active) return "bg-foreground text-background";
-  return "text-muted-foreground hover:bg-secondary hover:text-foreground";
+function Navigation({ m }: { m: BrowserSurface }) {
+  const { t } = useI18n();
+  const { tab } = m;
+  let reload = t("browser.reloadAria");
+  if (tab?.isLoading) reload = t("page.stop");
+  return (
+    <div className="flex shrink-0 items-center">
+      <ToolButton
+        label={t("browser.backAria")}
+        disabled={!tab?.canGoBack}
+        onClick={() => m.navigate(true)}
+      >
+        <ArrowLeft />
+      </ToolButton>
+      <ToolButton
+        label={t("browser.forwardAria")}
+        disabled={!tab?.canGoForward}
+        onClick={() => m.navigate(false)}
+      >
+        <ArrowRight />
+      </ToolButton>
+      <ToolButton label={reload} disabled={!tab} onClick={(event) => m.reload(event.shiftKey)}>
+        {tab?.isLoading && <X />}
+        {!tab?.isLoading && <RotateCw />}
+      </ToolButton>
+    </div>
+  );
 }
 
-function BrowserAddressActions(props: {
-  activeTabId?: string;
-  activeMode: BrowserPartitionMode;
-  onToggleMode: () => void;
-  annotationMode: boolean;
-  annotationCount: number;
-}) {
-  const { activeTabId, activeMode, onToggleMode, annotationMode, annotationCount } = props;
-  const dispatch = useDispatch();
+function Actions({ m }: { m: BrowserSurface }) {
   const { t } = useI18n();
-
+  const notes = useSlice((s) => s.browserAnnotations.length);
+  const tab = m.tab;
+  if (!tab) return null;
+  let label = t("page.bookmark");
+  if (m.existing) label = t("page.edit");
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
-      <button
-        type="button"
-        disabled={!activeTabId}
-        aria-label={t("browser.annotateToggleAria")}
-        aria-pressed={annotationMode}
-        title={t("browser.annotateToggleAria")}
-        onClick={() =>
-          void dispatch({
-            kind: "browser.setAnnotationMode",
-            tabId: activeTabId,
-            enabled: !annotationMode,
-          })
-        }
-        className={cn(
-          "inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-          resolveAnnotateBtnClass(annotationMode)
-        )}
+    <>
+      <ToolButton
+        label={label}
+        onClick={m.favorite}
+        className="aria-pressed:[&_svg]:fill-current @max-[380px]:hidden"
+        active={!!m.existing}
       >
-        <MessageSquarePlus className="size-3.5" />
-        {annotationCount > 0 && <span className="font-mono text-[10px]">{annotationCount}</span>}
-      </button>
-      {activeMode === "user" && (
-        <button
-          type="button"
-          disabled={!activeTabId}
+        <Star />
+      </ToolButton>
+      {tab.mode === "user" && (
+        <ToolButton
+          label={t("browser.devToolsAria")}
+          disabled={agentControlledPage(tab)}
           data-testid="solir-browser-devtools-btn"
-          aria-label={t("browser.devToolsAria")}
-          title={t("browser.devToolsAria")}
-          onClick={() => void dispatch({ kind: "browser.toggleDevTools", tabId: activeTabId })}
-          className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+          onClick={() => void m.dispatch({ kind: "browser.toggleDevTools", tabId: tab.tabId })}
         >
-          <Code2 className="size-3.5" />
-        </button>
+          <Code2 />
+        </ToolButton>
       )}
-      {activeTabId && (
-        <>
-          <BrowserOverflowMenu activeMode={activeMode} onToggleMode={onToggleMode} />
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t("browser.closeTabAria")}
-            title={t("browser.closeTabAria")}
-            onClick={() => void dispatch({ kind: "browser.closeTab", tabId: activeTabId })}
-          >
-            <X className="size-3.5" />
-          </Button>
-        </>
-      )}
-    </div>
+      <ToolButton
+        label={t("browser.annotateToggleAria")}
+        className="relative"
+        onClick={m.annotate}
+        disabled={tab.webKit === false || tab.suspended || !!tab.failure}
+      >
+        <MessageSquarePlus />
+        {notes > 0 && (
+          <span className="absolute -end-0.5 -top-0.5 grid min-h-3.5 min-w-3.5 place-items-center rounded-full bg-blue-500 px-0.5 text-[9px] text-white">
+            {notes}
+          </span>
+        )}
+      </ToolButton>
+    </>
   );
 }
 
-function BrowserNavButtons({ activeTab }: { activeTab: BrowserSlotTab | null }) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const tabId = activeTab?.tabId;
-  const navBtn =
-    "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35";
-
+export function BrowserAddressBar({ m }: { m: BrowserSurface }) {
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
-      <button
-        type="button"
-        disabled={!activeTab?.canGoBack}
-        aria-label={t("browser.backAria")}
-        onClick={() => void dispatch({ kind: "browser.goBack", tabId })}
-        className={navBtn}
-      >
-        <ArrowLeft className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        disabled={!activeTab?.canGoForward}
-        aria-label={t("browser.forwardAria")}
-        onClick={() => void dispatch({ kind: "browser.goForward", tabId })}
-        className={navBtn}
-      >
-        <ArrowRight className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        disabled={!activeTab}
-        aria-label={t("browser.reloadAria")}
-        onClick={() => void dispatch({ kind: "browser.reload", tabId })}
-        className={navBtn}
-      >
-        <RotateCw className="size-3.5" />
-      </button>
-    </div>
-  );
-}
-
-export function BrowserAddressBar({
-  activeTab,
-  preferredMode,
-  annotationMode,
-  annotationCount,
-}: {
-  activeTab: BrowserSlotTab | null;
-  preferredMode: BrowserPartitionMode;
-  annotationMode: boolean;
-  annotationCount: number;
-}) {
-  const dispatch = useDispatch();
-  const { t } = useI18n();
-  const [draftUrl, setDraftUrl] = useState(activeTab?.url ?? "");
-  const [editing, setEditing] = useState(false);
-
-  const currentUrl = activeTab?.url ?? "";
-  let displayedUrl = currentUrl;
-  if (editing) displayedUrl = draftUrl;
-  const activeMode = activeTab?.mode ?? preferredMode;
-
-  const openInOtherPartition = () => {
-    if (!activeTab) return;
-    void dispatch({
-      kind: "browser.openTab",
-      url: activeTab.url,
-      mode: nextPartitionMode(activeTab.mode),
-    });
-  };
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const targetUrl = displayedUrl.trim();
-    if (!targetUrl) return;
-    setEditing(false);
-    if (!activeTab) {
-      void dispatch({ kind: "browser.openTab", url: targetUrl, mode: preferredMode });
-      return;
-    }
-    void dispatch({ kind: "browser.navigate", tabId: activeTab.tabId, url: targetUrl });
-  };
-
-  if (annotationMode)
-    return (
-      <div className="flex h-[41px] items-center border-b border-border/75 bg-card px-2.5">
-        <BrowserAnnotationTray />
+    <ToolBar className="relative z-30 gap-1">
+      <Navigation m={m} />
+      <BrowserOmnibox m={m} />
+      <div className="flex shrink-0 items-center">
+        <Actions m={m} />
+        <BrowserOverflowMenu m={m} />
       </div>
-    );
+      {m.tab?.isLoading && (
+        <div className="absolute inset-x-0 bottom-0 h-px animate-pulse bg-blue-500" />
+      )}
+    </ToolBar>
+  );
+}
+
+export function BrowserFind({ m }: { m: BrowserSurface }) {
+  const { t } = useI18n();
+  let message;
+  const result = m.tab?.find?.status;
+  const ordinal = m.tab?.find?.ordinal;
+  if (result === "found" && ordinal) message = ordinal.active + " / " + ordinal.total;
+  if (result === "pending") message = t("tool.searching");
+  if (result === "miss") message = t("tool.miss");
+  if (result === "failed") message = t("tool.findError");
   return (
-    <div className="border-b border-border/75 bg-card px-2.5 py-1.5">
-      <form onSubmit={handleSubmit} className="flex items-center gap-1">
-        <BrowserNavButtons activeTab={activeTab} />
-        <input
-          type="text"
-          value={displayedUrl}
-          aria-label={t("browser.urlInputAria")}
-          placeholder={t("browser.urlPlaceholder")}
-          onFocus={() => {
-            setDraftUrl(currentUrl);
-            setEditing(true);
-          }}
-          onBlur={() => setEditing(false)}
-          onChange={(e) => setDraftUrl(e.target.value)}
-          className="mx-1 h-7 min-w-0 flex-1 rounded-full bg-secondary px-3 text-[12px] text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
-        />
-        <BrowserAddressActions
-          activeTabId={activeTab?.tabId}
-          activeMode={activeMode}
-          onToggleMode={openInOtherPartition}
-          annotationMode={annotationMode}
-          annotationCount={annotationCount}
-        />
-      </form>
-    </div>
+    <ToolFind
+      label={t("tool.findPage")}
+      find={m.find}
+      message={message}
+      className="my-2 me-4 max-w-[calc(100%-32px)] shrink-0 self-end"
+      onStep={m.step}
+      onClose={() => {
+        m.closeFind();
+        m.command({ action: "focus" });
+      }}
+    />
   );
 }

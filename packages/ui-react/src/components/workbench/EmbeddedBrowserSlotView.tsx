@@ -1,13 +1,22 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Bot, Globe, ShieldAlert } from "lucide-react";
 import { isBoundResource, type BrowserPartitionMode } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { BrowserFailurePage } from "./BrowserFailurePage";
 import { BrowserAnnotationEditor } from "./BrowserAnnotationTray";
 import { BrowserCookieDialog } from "./BrowserCookieDialog";
-import { BrowserAddressBar } from "./BrowserSlotToolbar";
+import { BookmarkDialog } from "./BookmarkDialog";
+import { BookmarkBar } from "./BookmarkBar";
+import { BrowserLibrary } from "./BrowserLibrary";
+import { BrowserAnnotationTools } from "./BrowserAnnotationTools";
+import { DeviceHandles } from "./DeviceHandles";
+import { useTabMenu } from "./useTabMenu";
+import { DeviceToolbar } from "./DeviceToolbar";
+import { useBrowserSurface, type BrowserSurface, type BrowserProps } from "./useBrowserSurface";
+import { BrowserAddressBar, BrowserFind } from "./BrowserSlotToolbar";
 
 function BrowserEmptyState({
   mode,
@@ -50,7 +59,20 @@ function BrowserEmptyState({
   );
 }
 
-function BrowserViewportSlot({ snapshotDataUrl }: { snapshotDataUrl?: string | null }) {
+function annotationScale(m: BrowserSurface) {
+  const { enabled, frame } = m.device;
+  return ((enabled && frame.scale) || 1) * (m.tab?.zoom ?? 1);
+}
+
+function BrowserViewportSlot({ m }: { m: BrowserSurface }) {
+  const { device } = m;
+  const { enabled, frame, measure } = device;
+  const scale = useRef<number | undefined>((enabled && frame.scale) || undefined);
+  const menu = useTabMenu();
+  let style;
+  if (enabled) style = { width: frame.width, height: frame.height };
+  const snapshotDataUrl = m.tab?.snapshotDataUrl;
+  const report = useRef<(() => void) | null>(null);
   const dispatch = useDispatch();
 
   const attachSlot = useCallback(
@@ -60,49 +82,76 @@ function BrowserViewportSlot({ snapshotDataUrl }: { snapshotDataUrl?: string | n
       const reportBounds = () => {
         const rect = el.getBoundingClientRect();
         const nextBounds = {
+          scale: scale.current,
           x: Math.round(rect.x),
           y: Math.round(rect.y),
           width: Math.round(rect.width),
           height: Math.round(rect.height),
         };
-        const key = `${nextBounds.x}:${nextBounds.y}:${nextBounds.width}:${nextBounds.height}`;
+        const key = `${nextBounds.x}:${nextBounds.y}:${nextBounds.width}:${nextBounds.height}:${nextBounds.scale}`;
         if (key === lastBoundsKey) return;
         lastBoundsKey = key;
         void dispatch({ kind: "browser.setBounds", bounds: nextBounds });
       };
-      reportBounds();
+      const update = () => {
+        if (el.parentElement) {
+          const { clientWidth: width, clientHeight: height } = el.parentElement;
+          measure((current) => {
+            if (current.width === width && current.height === height) return current;
+            return { width, height };
+          });
+        }
+        reportBounds();
+      };
+      report.current = reportBounds;
       let observer: ResizeObserver | null = null;
       if (typeof ResizeObserver === "function") {
-        observer = new ResizeObserver(reportBounds);
+        observer = new ResizeObserver(update);
         observer.observe(el);
+        if (el.parentElement) observer.observe(el.parentElement);
       }
-      window.addEventListener("resize", reportBounds, { passive: true });
+      update();
+      window.addEventListener("resize", update, { passive: true });
       return () => {
+        report.current = null;
         observer?.disconnect();
-        window.removeEventListener("resize", reportBounds);
+        window.removeEventListener("resize", update);
         void dispatch({
           kind: "browser.setBounds",
           bounds: { x: 0, y: 0, width: 0, height: 0 },
         });
       };
     },
-    [dispatch]
+    [dispatch, measure]
   );
 
   return (
     <div
-      ref={attachSlot}
-      data-testid="solir-browser-viewport-slot"
-      className="relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-card text-[11px] text-muted-foreground"
+      ref={(el) => {
+        if (!el) return;
+        scale.current = (enabled && frame.scale) || undefined;
+        report.current?.();
+      }}
+      className="relative flex min-h-0 flex-1 items-start justify-center overflow-hidden bg-secondary/60"
     >
-      {snapshotDataUrl && (
-        <img
-          src={snapshotDataUrl}
-          alt=""
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
-        />
-      )}
-      <BrowserAnnotationEditor />
+      <div
+        ref={attachSlot}
+        style={style}
+        data-testid="solir-browser-viewport-slot"
+        className="relative h-full min-h-0 w-full bg-card"
+      >
+        {snapshotDataUrl && (
+          <img
+            src={snapshotDataUrl}
+            alt=""
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
+          />
+        )}
+        {m.tab?.failure && <BrowserFailurePage failure={m.tab.failure} retry={m.reload} />}
+        <BrowserAnnotationEditor scale={annotationScale(m)} />
+        <DeviceHandles device={device} />
+        {device.dragging && <div ref={menu.ref} aria-hidden="true" className="absolute inset-0" />}
+      </div>
     </div>
   );
 }
@@ -150,9 +199,7 @@ export function EmbeddedBrowserSlotView() {
     if (!id || !isBoundResource(s, "browser", id)) return null;
     return s.browserTabs.find((tab) => tab.tabId === id) ?? null;
   });
-  const browserAnnotationMode = useSlice((s) => s.browserAnnotationMode);
-  const browserAnnotations = useSlice((s) => s.browserAnnotations);
-  const [preferredMode, setPreferredMode] = useState<BrowserPartitionMode>("sandbox_preview");
+  const workspaceTab = useSlice((s) => s.activeWorkspaceTabId);
 
   if (!browserAvailable) {
     return (
@@ -164,26 +211,47 @@ export function EmbeddedBrowserSlotView() {
 
   if (activeBrowserTabId && !activeTab)
     return <output className="m-auto text-sm text-muted-foreground">{t("browser.expired")}</output>;
-  const showAgentBanner = Boolean(activeTab && activeTab.agentActive);
+  return <BrowserContent key={activeTab?.tabId ?? workspaceTab} tab={activeTab} />;
+}
 
+function BrowserContent({ tab }: Pick<BrowserProps, "tab">) {
+  const [preferred, setPreferred] = useState<BrowserPartitionMode>("sandbox_preview");
+  const m = useBrowserSurface({ tab, preferred });
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-card">
-      {activeTab?.suspended && <Badge variant="outline">{t("browser.suspendedBadge")}</Badge>}
-      <BrowserAddressBar
-        activeTab={activeTab}
-        preferredMode={preferredMode}
-        annotationMode={browserAnnotationMode}
-        annotationCount={browserAnnotations.length}
-      />
-
-      <BrowserSlotNotices
-        showAgentBanner={showAgentBanner}
-        blockedReason={activeTab?.blockedReason}
-      />
-
-      {!activeTab && <BrowserEmptyState mode={preferredMode} onChange={setPreferredMode} />}
-      {activeTab && <BrowserViewportSlot snapshotDataUrl={activeTab.snapshotDataUrl} />}
+    <div
+      ref={m.attach}
+      className="@container relative flex h-full min-h-0 flex-col overflow-hidden bg-background"
+    >
+      <BrowserHeader m={m} />
+      {m.panel && <BrowserLibrary key={m.panel + m.folder} m={m} />}
+      {!m.panel && (
+        <>
+          <DeviceToolbar m={m} />
+          <BrowserFind m={m} />
+          {!tab && <BrowserEmptyState mode={preferred} onChange={setPreferred} />}
+          {tab && <BrowserViewportSlot m={m} />}
+        </>
+      )}
       <BrowserCookieDialog />
+      <BookmarkDialog m={m} />
     </div>
+  );
+}
+
+function BrowserHeader({ m }: { m: BrowserSurface }) {
+  const { t } = useI18n();
+  const tab = m.tab;
+  return (
+    <>
+      {tab?.suspended && <Badge variant="outline">{t("browser.suspendedBadge")}</Badge>}
+      {!m.annotation && (
+        <>
+          <BrowserAddressBar m={m} />
+          <BookmarkBar m={m} />
+        </>
+      )}
+      {m.annotation && <BrowserAnnotationTools m={m} />}
+      <BrowserSlotNotices showAgentBanner={!!tab?.agentActive} blockedReason={tab?.blockedReason} />
+    </>
   );
 }

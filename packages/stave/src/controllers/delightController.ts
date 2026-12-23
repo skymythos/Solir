@@ -35,8 +35,9 @@ async function deliverAllAnnotations(
   nextSeq: () => number
 ): Promise<void> {
   const state = ctx.store.getState();
+  if (state.annotationDelivery) return;
   if (state.unifiedAnnotations.length === 0) {
-    ctx.showToast("No annotations queued");
+    ctx.showToast(ctx.i18n.t("web:annotate.noNotes"));
     return;
   }
   const sessionId = parseNonEmptyTrimmed(state.activeSessionId);
@@ -45,21 +46,28 @@ async function deliverAllAnnotations(
   const idempotencyKey = parseNonEmptyTrimmed(`unified-ann-${Date.now()}-${nextSeq()}`);
   if (!sessionId || !cli || !prompt || !idempotencyKey) return;
   const count = state.unifiedAnnotations.length;
-  await chatHandlers["chat.send"]({
-    kind: "chat.send",
-    isolated: true,
-    sessionId,
-    prompt,
-    cli,
-    idempotencyKey,
-  });
-  if (!ctx.store.getState().processedIdempotencyKeys[idempotencyKey]) return;
-  updateSessionView(ctx.store, state.sessionViewKey, (view) => ({
-    unifiedAnnotations: view.unifiedAnnotations.filter(
-      (item) => !state.unifiedAnnotations.includes(item)
-    ),
-  }));
-  ctx.showToast(`Delivered ${count} annotation(s)`);
+  ctx.store.setState({ annotationDelivery: idempotencyKey });
+  try {
+    await chatHandlers["chat.send"]({
+      kind: "chat.send",
+      isolated: true,
+      sessionId,
+      prompt,
+      cli,
+      idempotencyKey,
+    });
+    if (!ctx.store.getState().processedIdempotencyKeys[idempotencyKey]) return;
+    const sent = new Set(state.unifiedAnnotations);
+    updateSessionView(ctx.store, state.sessionViewKey, (view) => ({
+      unifiedAnnotations: view.unifiedAnnotations.filter((item) => !sent.has(item)),
+    }));
+    if (ctx.store.getState().sessionViewKey === state.sessionViewKey)
+      ctx.showToast(ctx.i18n.t("web:annotate.sent", { count }));
+  } finally {
+    updateSessionView(ctx.store, state.sessionViewKey, (view) => {
+      if (view.annotationDelivery === idempotencyKey) return { annotationDelivery: undefined };
+    });
+  }
 }
 
 function setTabDetached(ctx: ControllerContext, tabId: string, detached: boolean) {
@@ -148,6 +156,14 @@ export function createDelightHandlers(
   return {
     "window.setTabDetached": ({ tabId, detached }) => setTabDetached(ctx, tabId, detached),
     "annotation.add": (intent) => {
+      if (intent.annotationId)
+        return ctx.store.setState((s) => ({
+          unifiedAnnotations: s.unifiedAnnotations.map((item) => {
+            if (item.id !== intent.annotationId || item.targetPath !== intent.targetPath)
+              return item;
+            return { ...item, comment: intent.comment };
+          }),
+        }));
       const item: UnifiedAnnotationItem = {
         id: `uann-${Date.now()}-${nextSeq()}`,
         source: intent.source,
