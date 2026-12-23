@@ -28,6 +28,7 @@ export interface StorageModule {
 
 export interface FileModule {
   pickDirectory(): Promise<string | null>;
+  saveCopy?(name: string, bytes: Uint8Array): Promise<boolean>;
   openInHost(path: string, app?: string): Promise<void>;
 }
 

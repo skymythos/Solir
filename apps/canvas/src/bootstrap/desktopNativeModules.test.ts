@@ -93,3 +93,21 @@ it("maps detached targets, media and live events without giving guest pages a ho
   window.dispatchEvent(event);
   expect(callback.mock.calls).toEqual([[event.detail]]);
 });
+
+it("passes a basename hint and raw bytes to the native save panel and propagates cancellation and app errors", async () => {
+  const invoke = vi.fn(async (command: string) => {
+    if (command === "save_workspace_copy") return false;
+    throw new Error("Viewer unavailable");
+  });
+  vi.stubGlobal("solirHost", "tauri-2");
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  const desktop = createTauriNativeModules(createWebViewDomHelpers())?.desktop;
+  const bytes = new Uint8Array([0, 255, 2, 0]);
+  expect(await desktop?.file?.saveCopy?.("é.txt", bytes)).toBe(false);
+  expect(invoke).toHaveBeenCalledWith("save_workspace_copy", bytes, {
+    headers: { "x-solir-filename": "c3a92e747874" },
+  });
+  await expect(desktop?.file?.openInHost("/tmp/test", "finder")).rejects.toThrow(
+    "Viewer unavailable"
+  );
+});

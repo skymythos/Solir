@@ -119,6 +119,17 @@ export function createTauriNativeModules(dom: WebViewDomHelpers): NativeModules 
     createTauriCacheModule(tauri)
   );
 
+  const file = native.desktop.file;
+  if (file)
+    file.saveCopy = (name, bytes) => {
+      const encoded = Array.from(new TextEncoder().encode(name), (value) =>
+        value.toString(16).padStart(2, "0")
+      ).join("");
+      return tauri.invoke<boolean>("save_workspace_copy", bytes, {
+        headers: { "x-solir-filename": encoded },
+      });
+    };
+
   const desktop = {
     ...native.desktop,
     ...desktopActions(tauri),

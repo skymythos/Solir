@@ -89,7 +89,7 @@ export function createDesktopModules(
           if (app !== undefined) {
             args.app = app;
           }
-          await invoke("file.openInHost", args).catch(() => null);
+          await invoke("file.openInHost", args);
         },
       },
       computerUse: {
