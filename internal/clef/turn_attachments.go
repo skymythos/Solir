@@ -7,10 +7,35 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode"
 
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
+
+func (g *Gateway) attachmentLabels(names []string, count int) []string {
+	if len(names) == 0 || len(names) != count {
+		return nil
+	}
+	for i, name := range names {
+		names[i] = g.scrubber.ScrubString(attachmentLabel(name))
+	}
+	return names
+}
+
+func attachmentLabel(raw string) string {
+	name := filepath.Base(strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/"))
+	if name == "." || name == ".." || name == "/" || len(name) > 255 {
+		return ""
+	}
+	for _, ch := range name {
+		if unicode.IsControl(ch) || unicode.Is(unicode.Cf, ch) {
+			return ""
+		}
+	}
+	return name
+}
 
 type stagedAttachments struct {
 	paths  []string

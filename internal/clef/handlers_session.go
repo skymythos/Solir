@@ -57,6 +57,7 @@ func (g *Gateway) registerSessionHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_DELETE] = g.opSessionDelete
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED] = g.opSessionPurgeArchived
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEND] = g.opSessionSend
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_REVISE] = g.opSessionRevise
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_COMPACT] = g.opSessionCompact
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEARCH] = g.opSessionSearch
@@ -636,6 +637,7 @@ func (g *Gateway) prepareSessionSend(in *clefpb.SendPromptRequest) (*clefpb.Sess
 		return nil, err
 	}
 	in.SessionId = sess.GetId()
+	in.AttachmentNames = g.attachmentLabels(in.AttachmentNames, len(in.Attachments))
 	in.ToolId = strings.TrimSpace(in.GetToolId())
 	if in.ToolId == "" {
 		in.ToolId = sess.GetToolId()
@@ -652,6 +654,9 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	var in clefpb.SendPromptRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if in.ReplaceEventSeq != 0 || in.ReplaceBlockId != "" {
+		return nil, errors.New("use the local edit action to revise history")
 	}
 	if in.GetWorkspaceMode() == "write" || in.GetWorkspaceMode() == "coordinate" || in.GetHandoffConfirmed() {
 		if err := requireLocalIPCPeer(conn, "editing and handoff require the local host"); err != nil {
@@ -712,6 +717,9 @@ func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefp
 	if g.turnInProgress(sid) {
 		return nil, errors.New("stop the current execution before sending")
 	}
+	if err := g.checkRevisionTarget(sess, in); err != nil {
+		return nil, err
+	}
 	if err := g.checkHandoffRevision(ctx, sess, in); err != nil {
 		return nil, err
 	}
@@ -740,11 +748,11 @@ func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *cle
 	treeSHA, workDir, hasGit := g.captureInitialTurnCheckpoint(ctx, sid, runID)
 	scrubbed := g.scrubber.ScrubString(prompt)
 	response, duplicate, err := g.recordUserEvent(sessionlog.AppendInput{
-		Run: g.acceptedFact(runID, in), SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
+		Replace: replacementFor(in), Run: g.acceptedFact(runID, in), SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
 		Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
 		IdempotencyKey: key,
 		Payload: map[string]any{
-			"role": "user", "content": scrubbed, "turnId": runID, "cli": toolID, "attachments": in.GetAttachments(),
+			"role": "user", "content": scrubbed, "turnId": runID, "cli": toolID, "attachments": in.GetAttachments(), "attachmentNames": in.AttachmentNames,
 			"checkpointId": runID, "hasGitCheckpoint": hasGit, "verifyScriptSHA256": in.GetVerifyScriptSha256(),
 		},
 	})
@@ -775,11 +783,17 @@ func (g *Gateway) recordUserEvent(in sessionlog.AppendInput) (*clefpb.SendPrompt
 		return nil, false, errors.New("session log unavailable")
 	}
 	event, duplicate, err := g.cfg.Sessions.Append(in)
+	if errors.Is(err, sessionlog.ErrHistoryChanged) {
+		return nil, false, historyChanged()
+	}
 	if err != nil {
 		return nil, false, err
 	}
 	result, err := promptReceipt(event, in.Type)
 	if err == nil && !duplicate {
+		if in.Replace != nil {
+			g.publishReplacement(event)
+		}
 		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, in.SessionID, envelopeToStreamBlock(event, in.CLI))
 	}
 	return result, duplicate, err
@@ -1040,11 +1054,11 @@ func payloadBool(payload map[string]any, key string) bool {
 	return false
 }
 
-func payloadAttachments(payload map[string]any) []string {
-	raw, _ := payload["attachments"].([]any)
+func payloadFiles(payload map[string]any, key string) []string {
+	raw, _ := payload[key].([]any)
 	var refs []string
 	for _, value := range raw {
-		if ref, ok := value.(string); ok && ref != "" {
+		if ref, ok := value.(string); ok {
 			refs = append(refs, ref)
 		}
 	}
@@ -1062,7 +1076,8 @@ func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any)
 	}
 	meta := &clefpb.StreamBlockMeta{
 		AttachmentUri:    attachmentURI,
-		Attachments:      payloadAttachments(payload),
+		Attachments:      payloadFiles(payload, "attachments"),
+		AttachmentNames:  payloadFiles(payload, "attachmentNames"),
 		FilePath:         payloadString(payload, "filePath"),
 		Command:          payloadString(payload, "command"),
 		Cwd:              payloadString(payload, "cwd"),

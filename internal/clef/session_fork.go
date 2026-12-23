@@ -152,7 +152,7 @@ func (g *Gateway) forkPayload(ev sessionlog.EventEnvelope, target string) (map[s
 		}
 		payload["attachmentUri"] = copied
 	}
-	refs := payloadAttachments(payload)
+	refs := payloadFiles(payload, "attachments")
 	for i, ref := range refs {
 		copied, err := g.copyForkAttachment(ev.SessionID, target, ref)
 		if err != nil {

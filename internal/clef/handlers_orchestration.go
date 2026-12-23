@@ -167,6 +167,7 @@ func (g *Gateway) opSessionQueueUpsert(_ context.Context, conn *peerConn, req *c
 		return nil, err
 	}
 	in.SessionId = sess.GetId()
+	in.AttachmentNames = g.attachmentLabels(in.AttachmentNames, len(in.Attachments))
 	in.ItemId = strings.TrimSpace(in.ItemId)
 	unlock := g.lockQueue(in.SessionId)
 	defer unlock()
