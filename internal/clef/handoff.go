@@ -48,6 +48,10 @@ func (g *Gateway) opPrepareHandoff(ctx context.Context, conn *peerConn, req *cle
 	return g.prepareHandoff(ctx, sess, &in)
 }
 
+func requiredHandoff() error {
+	return &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, Reason: "HANDOFF_REQUIRED", I18NKey: "err.handoff_changed", Detail: "Review the context before switching destinations."}
+}
+
 func staleHandoff() error {
 	return &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, Reason: "STALE_HANDOFF", I18NKey: "err.handoff_changed", Detail: "Thread, files or destination changed. Review the handoff again."}
 }
@@ -56,15 +60,10 @@ func (g *Gateway) checkHandoffRevision(ctx context.Context, sess *clefpb.Session
 	if in.ExpectedRevision != "" && in.ExpectedRevision != sess.Revision {
 		return staleHandoff()
 	}
-	if sess.EventCount == 0 {
-		return nil
-	}
 	if !in.HandoffConfirmed {
-		prev := g.cfg.Sessions.History(sess.Id).Latest
-		switching := sess.ToolId != "" && sess.ToolId != in.ToolId
-		if switching || prev.Receiver != "" && prev.Receiver != g.receiver(in) {
-			return &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, Reason: "HANDOFF_REQUIRED", I18NKey: "err.handoff_changed", Detail: "Review the context before switching destinations."}
-		}
+		return g.checkPreviousDestination(sess, in)
+	}
+	if sess.EventCount == 0 && (g.cfg.Sessions == nil || g.cfg.Sessions.History(sess.Id).Origin == nil) {
 		return nil
 	}
 	preview, err := g.prepareHandoff(ctx, sess, in)
@@ -73,6 +72,25 @@ func (g *Gateway) checkHandoffRevision(ctx context.Context, sess *clefpb.Session
 	}
 	if preview.Revision != in.HandoffRevision {
 		return staleHandoff()
+	}
+	return nil
+}
+
+func (g *Gateway) checkPreviousDestination(sess *clefpb.Session, in *clefpb.SendPromptRequest) error {
+	if g.cfg.Sessions == nil {
+		return nil
+	}
+	history := g.cfg.Sessions.History(sess.Id)
+	if origin := history.Origin; origin != nil && history.Reviewed == "" && (origin.Tool != in.ToolId || origin.Receiver != g.receiver(in)) {
+		return requiredHandoff()
+	}
+	if sess.EventCount == 0 {
+		return nil
+	}
+	prev := history.Latest
+	switching := sess.ToolId != "" && sess.ToolId != in.ToolId
+	if switching || prev.Receiver != "" && prev.Receiver != g.receiver(in) {
+		return requiredHandoff()
 	}
 	return nil
 }

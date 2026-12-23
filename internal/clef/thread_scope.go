@@ -105,6 +105,10 @@ func (g *Gateway) prepareLocalTurn(ctx context.Context, sess *clefpb.Session, re
 			return err
 		}
 	}
+	if req.GetWorkspaceMode() == "read" && sess.WorktreeMode == "linked" {
+		_, err := g.linkedWorkspace(sess)
+		return err
+	}
 	if req.GetWorkspaceMode() == "read" && sess.GetWorktreePath() != "" {
 		return g.validateWorkspaceLocation(sess)
 	}
@@ -178,6 +182,10 @@ func (g *Gateway) turnDirectory(layout *sandbox.SandboxLayout, in *clefpb.SendPr
 	if in.GetWorkspaceMode() == "write" {
 		dir, err := g.resolveWritableSessionDir(sess.GetProjectId(), sid)
 		return dir, false, err
+	}
+	if sess.WorktreeMode == "linked" {
+		dir, err := g.linkedWorkspace(sess)
+		return dir, true, err
 	}
 	if sess.GetWorktreePath() != "" {
 		if err := g.validateWorkspaceLocation(sess); err != nil {

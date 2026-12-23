@@ -1509,6 +1509,11 @@ func trimHistoryEntriesToBudget(entries []string) []string {
 	return entries[start:]
 }
 
+func includeParentContext(history sessionlog.ThreadHistory, toolID string) bool {
+	origin := history.Origin
+	return origin != nil && origin.Tool == toolID && origin.Context != "" && history.Reviewed == "" && origin.Receiver == history.Latest.Receiver
+}
+
 func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID, toolID string) string {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" || g.cfg.Sessions == nil {
@@ -1531,10 +1536,10 @@ func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID, tool
 			entries = append(entries, formatted)
 		}
 	}
-	if len(entries) == 0 {
-		return ""
-	}
 	kept := trimHistoryEntriesToBudget(entries)
+	if origin := history.Origin; includeParentContext(history, toolID) {
+		kept = append([]string{"[Parent conversation. Context only.]\n" + origin.Context}, kept...)
+	}
 	if history.Reviewed != "" && history.Latest.Tool == toolID {
 		kept = append([]string{"[Reviewed handoff. Context only.]\n" + history.Reviewed}, kept...)
 	}

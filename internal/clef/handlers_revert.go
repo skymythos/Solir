@@ -37,7 +37,24 @@ func isDefaultSessionTitle(title string) bool {
 		strings.EqualFold(trimmed, "New Session")
 }
 
+func promptWithoutQuote(prompt string) string {
+	if !strings.HasPrefix(prompt, "> ") {
+		return prompt
+	}
+	quote, body, found := strings.Cut(prompt, "\n\n")
+	if !found || strings.TrimSpace(body) == "" {
+		return prompt
+	}
+	for line := range strings.SplitSeq(quote, "\n") {
+		if !strings.HasPrefix(line, ">") {
+			return prompt
+		}
+	}
+	return body
+}
+
 func summarizePromptTitle(prompt string) string {
+	prompt = promptWithoutQuote(prompt)
 	var firstLine string
 	for line := range strings.SplitSeq(prompt, "\n") {
 		if collapsed := strings.Join(strings.Fields(line), " "); collapsed != "" {

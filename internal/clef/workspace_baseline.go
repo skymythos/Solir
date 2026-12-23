@@ -113,11 +113,47 @@ func (g *Gateway) materializeWorkspace(ctx context.Context, current *clefpb.Sess
 	return updated, nil
 }
 
+func (g *Gateway) canInspectLinkedBaseline(conn *peerConn, in *clefpb.GitStatusRequest) bool {
+	if conn == nil || !localReviewPeer(conn.peer) || in.ProjectId == "" {
+		return false
+	}
+	sess := g.sessionSnapshot(in.SessionId)
+	return sess != nil && !sess.Archived && sess.ProjectId == in.ProjectId && sess.WorktreeMode == "linked" && g.localThread(sess)
+}
+
 func (g *Gateway) stageThreadWorkspace(ctx context.Context, current *clefpb.Session, req *clefpb.SendPromptRequest) error {
-	_, repo, err := g.resolveLocalProjectDir(current.GetProjectId())
+	var linked string
+	if current.WorktreeMode == "linked" {
+		linked = current.Id
+	}
+	_, repo, err := g.resolveWorkspaceActionDir(current.ProjectId, linked)
 	if err != nil {
 		return err
 	}
+	return g.stageWorkspaceFrom(ctx, current, req, repo)
+}
+
+func (g *Gateway) linkedWorkspace(sess *clefpb.Session) (string, error) {
+	seen := map[string]bool{sess.Id: true}
+	for id := sess.ParentSessionId; id != "" && !seen[id]; {
+		seen[id] = true
+		parent, err := g.activeSession(id)
+		if err != nil || parent.ProjectId != sess.ProjectId || !g.localThread(parent) {
+			break
+		}
+		if parent.WorktreeMode == "linked" {
+			id = parent.ParentSessionId
+			continue
+		}
+		if !hasReviewBaseline(parent) {
+			break
+		}
+		return g.resolveWritableSessionDir(parent.ProjectId, id)
+	}
+	return "", errors.New("the original workspace is no longer available")
+}
+
+func (g *Gateway) stageWorkspaceFrom(ctx context.Context, current *clefpb.Session, req *clefpb.SendPromptRequest, repo string) error {
 	b, err := projects.InspectBaseline(ctx, repo)
 	if err != nil {
 		return err

@@ -3,10 +3,12 @@ package clef
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,90 +18,205 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
-func (g *Gateway) opSessionFork(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opSessionFork(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ForkSessionRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	if err := proto.Unmarshal(req.Payload, &in); err != nil {
 		return nil, err
 	}
 	orig, err := g.activeSession(in.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
-	if orig.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
-		return nil, errors.New("local fork requires a local session")
+	if err := g.validateBranch(conn, orig, &in); err != nil {
+		return nil, err
 	}
-	if in.GetWorktreeMode() != "" && in.GetWorktreeMode() != "current" {
-		return nil, errors.New("forked threads must choose their own baseline")
+	fork := newBranch(orig, &in, req.IdempotencyKey)
+	if _, busy := g.admissions.LoadOrStore(fork.Id, struct{}{}); busy {
+		return nil, errors.New("branch is being created")
 	}
-	forkID := fmt.Sprintf("sess-%d", time.Now().UTC().UnixNano())
-	forkTitle := orig.GetTitle() + " (Fork)"
-	fork := &clefpb.Session{
-		Id:               forkID,
-		Title:            forkTitle,
-		ProjectId:        orig.GetProjectId(),
-		AgentProfileId:   orig.GetAgentProfileId(),
-		SandboxProfileId: orig.GetSandboxProfileId(),
-		ParentSessionId:  orig.GetId(),
-		ToolId:           orig.GetToolId(),
-		Model:            orig.GetModel(),
-		Effort:           orig.GetEffort(),
-		PermissionMode:   orig.GetPermissionMode(),
-		UpdatedAt:        time.Now().UTC().Format(time.RFC3339),
+	defer g.admissions.Delete(fork.Id)
+	if previous := g.sessionSnapshot(fork.Id); previous != nil {
+		if previous.ParentSessionId != orig.Id || previous.Archived {
+			return nil, historyChanged()
+		}
+		return previous, nil
 	}
-	err = g.copyForkHistory(fork, in.GetUpToSeq())
-	if err == nil {
-		err = g.registerSession(ctx, fork, in.GetWorktreeMode())
+	prepare := g.prepareBranch
+	if in.QueueItemId != "" {
+		prepare = g.prepareQueuedBranch
 	}
-	if err != nil {
-		if in.GetUpToSeq() > 0 && g.cfg.Sessions != nil {
-			err = errors.Join(err, g.cfg.Sessions.DeleteSessions([]string{forkID}))
+	if err := prepare(ctx, orig, fork, &in); err != nil {
+		if g.cfg.Sessions != nil {
+			err = errors.Join(err, g.cfg.Sessions.DeleteSessions([]string{fork.Id}))
 		}
 		return nil, err
 	}
 	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, forkID, fork)
-	g.dispatchHook(ctx, orig.GetProjectId(), forkID, clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_START, orig.GetToolId(), map[string]any{
-		"title":           forkTitle,
-		"toolId":          orig.GetToolId(),
-		"parentSessionId": orig.GetId(),
-		"forked":          true,
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, fork.Id, fork)
+	g.dispatchHook(ctx, orig.ProjectId, fork.Id, clefpb.HookEventKind_HOOK_EVENT_KIND_SESSION_START, orig.ToolId, map[string]any{
+		"title": fork.Title, "toolId": fork.ToolId, "parentSessionId": orig.Id, "forked": true,
 	})
-	return fork, nil
+	return g.sessionSnapshot(fork.Id), nil
 }
 
-func (g *Gateway) copyForkHistory(fork *clefpb.Session, limit int64) error {
-	if limit == 0 {
+func (g *Gateway) validateBranch(conn *peerConn, orig *clefpb.Session, in *clefpb.ForkSessionRequest) error {
+	if !g.localThread(orig) {
+		return errors.New("local fork requires a local session")
+	}
+	if in.QueueItemId != "" && in.WorktreeMode != "side_chat" {
+		return historyChanged()
+	}
+	if in.UpToSeq < 0 || in.UpToSeq == 0 && in.AnchorBlockId != "" {
+		return historyChanged()
+	}
+	if in.ExpectedEpoch != 0 && orig.Epoch != in.ExpectedEpoch {
+		return historyChanged()
+	}
+	return branchDestination(conn, orig, in.WorktreeMode)
+}
+
+func branchDestination(conn *peerConn, orig *clefpb.Session, mode string) error {
+	switch mode {
+	case "", "current":
 		return nil
+	case "linked", "new_worktree":
+		if orig.ProjectId == "" {
+			return errors.New("this action requires a local project")
+		}
+	case "side_chat":
+		if orig.SideChat {
+			return errors.New("open a side chat from the main conversation")
+		}
+	default:
+		return errors.New("unknown branch destination")
 	}
-	if limit < 0 || g.cfg.Sessions == nil {
-		return errors.New("invalid fork history request")
+	if conn == nil || !localReviewPeer(conn.peer) {
+		return nativeHostRequired("branching this workspace requires the local host")
 	}
-	events, err := g.cfg.Sessions.Replay(fork.GetParentSessionId(), 0)
+	return nil
+}
+
+func newBranch(orig *clefpb.Session, in *clefpb.ForkSessionRequest, key string) *clefpb.Session {
+	id := fmt.Sprintf("sess-%d", time.Now().UTC().UnixNano())
+	if key != "" {
+		digest := sha256.Sum256(fmt.Appendf(nil, "%q/%d/%d", []string{orig.Id, key, in.WorktreeMode, in.AnchorBlockId, in.QueueItemId, in.QueueRunId, in.QueuePrompt}, in.UpToSeq, in.ExpectedEpoch))
+		id = fmt.Sprintf("sess-%x", digest[:16])
+	}
+	title := orig.Title + " (Fork)"
+	side := in.WorktreeMode == "side_chat"
+	if side {
+		title = "New Chat"
+	}
+	return &clefpb.Session{
+		Id: id, Title: title, ProjectId: orig.ProjectId, AgentProfileId: orig.AgentProfileId, SandboxProfileId: orig.SandboxProfileId,
+		ParentSessionId: orig.Id, ToolId: orig.ToolId, Model: orig.Model, Effort: orig.Effort, PermissionMode: orig.PermissionMode,
+		SideChat: side, ParentSeq: in.UpToSeq, ParentEpoch: orig.Epoch, UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func (g *Gateway) prepareBranch(ctx context.Context, orig, fork *clefpb.Session, in *clefpb.ForkSessionRequest) error {
+	mode := in.WorktreeMode
+	if fork.SideChat {
+		mode = "linked"
+		if fork.ParentSeq == 0 {
+			fork.ParentSeq = orig.LastSeq
+		}
+	}
+	if fork.ParentSeq > 0 {
+		if err := g.copyForkHistory(ctx, fork, in.AnchorBlockId); err != nil {
+			return err
+		}
+		if g.sessionSnapshot(orig.Id).GetEpoch() != fork.ParentEpoch {
+			return historyChanged()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if mode == "linked" && orig.WorktreePath == "" && orig.WorktreeMode != "linked" {
+		mode = "current"
+	}
+	if mode == "new_worktree" {
+		mode = "branch_copy"
+	}
+	return g.registerSession(ctx, fork, mode)
+}
+
+func (g *Gateway) copyForkHistory(ctx context.Context, fork *clefpb.Session, anchor string) error {
+	if g.cfg.Sessions == nil {
+		return errors.New("session history unavailable")
+	}
+	point, err := g.cfg.Sessions.Branch(sessionlog.BranchRequest{SessionID: fork.ParentSessionId, Seq: fork.ParentSeq, Epoch: fork.ParentEpoch, Anchor: anchor, SideChat: fork.SideChat})
 	if err != nil {
 		return err
 	}
-	sum, ok := g.cfg.Sessions.Summary(fork.GetParentSessionId())
-	if !ok || sum.LastSeq < limit || len(events) == 0 {
-		return errors.New("fork point is outside session history")
+	fork.ParentSeq = point.Seq
+	origin := sessionlog.Origin{Tool: fork.ToolId, Receiver: g.receiver(&clefpb.SendPromptRequest{SessionId: fork.ParentSessionId, ToolId: fork.ToolId})}
+	if point.Turn.Receiver != "" && point.Turn.Receiver != origin.Receiver {
+		return errors.New("review the conversation destination before branching")
 	}
-	for _, ev := range events {
-		if ev.Seq > limit {
+	if point.Turn.Status == "done" {
+		origin.Native = point.Turn.Native
+	}
+	if fork.SideChat {
+		origin.Context = parentExcerpt(point.Events, origin)
+		point.Events = nil
+	} else if err := g.copyBranchEvents(ctx, fork, point.Events); err != nil {
+		return err
+	}
+	target := sessionlog.SessionSummary{ID: fork.Id, Title: fork.Title, ProjectID: fork.ProjectId, CLI: fork.ToolId}
+	sum, err := g.cfg.Sessions.CreateBranch(ctx, target, point, origin)
+	if err != nil {
+		return err
+	}
+	fork.LastSeq, fork.Epoch, fork.EventCount, fork.Revision = sum.LastSeq, sum.Epoch, clampInt32(sum.EventCount), sum.Revision()
+	return nil
+}
+
+func parentExcerpt(events []sessionlog.EventEnvelope, origin sessionlog.Origin) string {
+	tool, left := origin.Tool, 16*1024
+	var parts []string
+	for i := len(events) - 1; i >= 0 && left > 32; i-- {
+		ev := events[i]
+		if ev.BlockKind != sessionlog.BlockText {
+			continue
+		}
+		blk := envelopeToStreamBlock(ev, tool)
+		if blk.ToolId != tool {
 			break
 		}
-		payload, err := g.forkPayload(ev, fork.GetId())
+		if src := ev.BranchSource(); src != nil && src.Receiver != "" && src.Receiver != origin.Receiver {
+			break
+		}
+		if line, ok := formatSessionHistoryEntry(blk); ok {
+			part := handoffExcerpt(line, left)
+			parts = append(parts, part)
+			left -= len(part) + 2
+		}
+		if ev.Run != nil && ev.Run.Reviewed != "" {
+			if left > 32 {
+				parts = append(parts, handoffExcerpt(ev.Run.Reviewed, left))
+			}
+			break
+		}
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, "\n\n")
+}
+
+func (g *Gateway) copyBranchEvents(ctx context.Context, fork *clefpb.Session, events []sessionlog.EventEnvelope) error {
+	for i, ev := range events {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		payload, err := g.forkPayload(ev, fork.Id)
 		if err != nil {
 			return err
 		}
-		item, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID: fork.GetId(), Title: fork.GetTitle(), ProjectID: fork.GetProjectId(), CLI: fork.GetToolId(),
-			Type: ev.Type, BlockID: fmt.Sprintf("blk-%s-%d", fork.GetId(), ev.Seq), BlockKind: ev.BlockKind, Payload: payload,
-		})
+		events[i].Payload, err = json.Marshal(payload)
 		if err != nil {
 			return err
 		}
-		fork.LastSeq = item.Seq
-		fork.Epoch = item.Epoch
-		fork.EventCount++
 	}
 	return nil
 }
@@ -145,6 +262,8 @@ func (g *Gateway) forkPayload(ev sessionlog.EventEnvelope, target string) (map[s
 	delete(payload, "checkpointId")
 	delete(payload, "hasGitCheckpoint")
 	delete(payload, "eventSeq")
+	delete(payload, "approvalId")
+	delete(payload, "idempotencyKey")
 	if uri := payloadString(payload, "attachmentUri"); uri != "" {
 		copied, err := g.copyForkAttachment(ev.SessionID, target, uri)
 		if err != nil {

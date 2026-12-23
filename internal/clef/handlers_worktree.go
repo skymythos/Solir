@@ -177,7 +177,7 @@ func worktreeInfoToPB(info isolation.WorktreeInfo) *clefpb.WorktreeInfo {
 }
 
 func (g *Gateway) registerSession(ctx context.Context, sess *clefpb.Session, mode string) error {
-	if mode == "new_worktree" {
+	if mode == "new_worktree" || mode == "branch_copy" {
 		g.worktreeMu.Lock()
 		defer g.worktreeMu.Unlock()
 	}
@@ -200,6 +200,17 @@ func (g *Gateway) prepareSessionWorktree(ctx context.Context, sess *clefpb.Sessi
 	}
 	switch mode {
 	case "", "current":
+	case "linked":
+		if _, err := g.linkedWorkspace(sess); err != nil {
+			return err
+		}
+		sess.WorktreeMode = "linked"
+	case "branch_copy":
+		_, dir, err := g.resolveWorkspaceActionDir(sess.ProjectId, sess.ParentSessionId)
+		if err != nil {
+			return err
+		}
+		return g.stageWorkspaceFrom(ctx, sess, &clefpb.SendPromptRequest{BaselineMode: "current"}, dir)
 	case "same_worktree":
 		return errors.New("a fork cannot share an existing thread workspace")
 	case "new_worktree":

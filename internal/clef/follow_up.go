@@ -124,7 +124,7 @@ func (g *Gateway) sendQueued(ctx context.Context, conn *peerConn, item *clefpb.Q
 	if !g.localThread(sess) {
 		return errors.New("local thread required")
 	}
-	if item.FollowUp != nil && !g.sameDestination(sess, g.cfg.Sessions.History(sid).Latest, item.FollowUp) {
+	if !g.validQueuedTarget(sess, item) {
 		return errors.New("thread settings changed")
 	}
 	receipt, err := g.sendLocalPrompt(ctx, conn, in, "queue-"+item.Id, nil)
