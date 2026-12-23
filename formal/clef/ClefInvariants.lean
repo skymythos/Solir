@@ -30,6 +30,10 @@ inductive ClefOp where
   | maasDeleteProvider
   | maasSetCliRouting
   | ptyList
+  | terminalSources
+  | navigationSettings
+  | codeNavigation
+  | fileViewer
   | ptySpawn
   | ptyResize
   | ptyKill
@@ -102,6 +106,7 @@ inductive ClefOp where
   | projectDeletePath
   | gitStatus
   | gitStageUnstage
+  | gitChangeHunk
   | gitDiscard
   | gitCommit
   | gitBranches
@@ -149,6 +154,10 @@ def opTrustTier : ClefOp → OpTrustTier
   | .maasDeleteProvider     => .trustLocalHostOnly
   | .maasSetCliRouting      => .trustLocalHostOnly
   | .ptyList                => .trustPairedDevice
+  | .terminalSources        => .trustLocalHostOnly
+  | .navigationSettings     => .trustLocalHostOnly
+  | .codeNavigation         => .trustLocalHostOnly
+  | .fileViewer             => .trustLocalHostOnly
   | .ptySpawn               => .trustLocalHostOnly
   | .ptyResize              => .trustLocalHostOnly
   | .ptyKill                => .trustLocalHostOnly
@@ -221,6 +230,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .projectDeletePath         => .trustLocalHostOnly
   | .gitStatus                 => .trustPairedDevice
   | .gitStageUnstage           => .trustLocalHostOnly
+  | .gitChangeHunk             => .trustLocalHostOnly
   | .gitDiscard                => .trustLocalHostOnly
   | .gitCommit                 => .trustLocalHostOnly
   | .gitBranches               => .trustLocalHostOnly
@@ -1535,6 +1545,7 @@ def isWorkspaceGitPortsPrMutationOp : ClefOp → Bool
   | .projectRenamePath      => true
   | .projectDeletePath      => true
   | .gitStageUnstage        => true
+  | .gitChangeHunk          => true
   | .gitDiscard             => true
   | .gitCommit              => true
   | .gitBranches            => true

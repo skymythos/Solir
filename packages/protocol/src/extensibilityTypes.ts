@@ -151,6 +151,7 @@ export interface PluginEntryItem {
   readonly updateGrowsAccess: boolean;
   readonly workerEntrypoint?: string;
   readonly panels: readonly PluginPanelItem[];
+  readonly viewers?: readonly import("./generated/solir/clef/v1/extensibility_pb").PluginFileViewer[];
   readonly installedAt?: string;
   readonly sourceManifestSha256?: string;
   readonly configSchema: readonly PluginConfigFieldItem[];

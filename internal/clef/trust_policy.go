@@ -17,6 +17,10 @@ const (
 )
 
 var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
+	clefpb.ClefOp_CLEF_OP_TERMINAL_SOURCES:             TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_NAVIGATION_SETTINGS:          TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_CODE_NAVIGATION:              TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_FILE_VIEWER:                  TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SESSION_BOOTSTRAP:            TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_CREATE:               TrustPairedDevice,
 	clefpb.ClefOp_CLEF_OP_SESSION_DELETE:               TrustPairedDevice,
@@ -115,6 +119,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_PROJECT_RENAME_PATH:          TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_PROJECT_DELETE_PATH:          TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_GIT_STAGE_UNSTAGE:            TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_GIT_CHANGE_HUNK:              TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_GIT_DISCARD:                  TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_GIT_COMMIT:                   TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_GIT_BRANCHES:                 TrustLocalHostOnly,

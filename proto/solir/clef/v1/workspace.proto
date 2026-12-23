@@ -214,16 +214,34 @@ message DiffFile {
   int32 added = 2;
   int32 deleted = 3;
   string patch = 4;
+  bool generated = 5;
 }
 
 message ProjectDiffRequest {
   string project_id = 1;
   string session_id = 2;
+  string source = 3;
+  string base_branch = 4;
+  bool ignore_whitespace = 5;
+  bool full_context = 6;
+  string context_path = 7;
+  string preview_path = 8;
+}
+
+message ReviewMedia {
+  string path = 1;
+  string media_type = 2;
+  bytes before = 3;
+  bytes after = 4;
 }
 
 message ProjectDiffResponse {
   string project_id = 1;
   repeated DiffFile files = 2;
+  string source = 3;
+  ReviewMedia preview = 4;
+  string review_revision = 5;
+  GitStatusResponse review_status = 6;
 }
 
 message FileNode {
@@ -238,16 +256,52 @@ message ListFilesRequest {
   string project_id = 1;
   string rel_path = 2;
   string session_id = 3;
+  string filter = 4;
+  bool direct_children = 5;
+  FileContentQuery content_query = 6;
 }
 
 message ListFilesResponse {
   repeated FileNode files = 1;
+  bool truncated = 2;
+  bool scoped = 3;
+  FileContentResults content_results = 4;
+}
+
+message FileContentQuery {
+  string query = 1;
+  string file_mask = 2;
+}
+
+message FileContentResults {
+  repeated FileContentMatch matches = 1;
+  bool limited = 2;
+  bool skipped = 3;
+  bool invalid_mask = 4;
+}
+
+message FileContentMatch {
+  string path = 1;
+  int32 line = 2;
+  string before = 3;
+  string match = 4;
+  string after = 5;
 }
 
 message ReadFileRequest {
   string project_id = 1;
   string rel_path = 2;
   string session_id = 3;
+  bool include_attribution = 4;
+}
+
+message FileAttribution {
+  int32 start_line = 1;
+  int32 count = 2;
+  string commit_id = 3;
+  string author = 4;
+  int64 timestamp = 5;
+  string summary = 6;
 }
 
 message ReadFileResponse {
@@ -259,6 +313,8 @@ message ReadFileResponse {
   bytes raw_bytes = 6;
   int64 total_size = 7;
   bool truncated = 8;
+  repeated FileAttribution attribution = 9;
+  bool redacted = 10;
 }
 
 message WriteFileRequest {
@@ -369,6 +425,33 @@ message PtySessionInfo {
   bool running = 7;
   bool sandbox_auto_allow = 8;
   int64 created_at_ms = 9;
+  string owner_session_id = 10;
+  string source_key = 11;
+  bool has_input = 12;
+  string replaces_session_id = 13;
+}
+
+message TerminalSource {
+  string key = 1;
+  string cwd = 2;
+  string name = 3;
+  string detail = 4;
+  string session_id = 5;
+  string folder = 6;
+}
+
+message TerminalSourcesRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string action = 3;
+  string source_id = 4;
+  string folder = 5;
+}
+
+message TerminalSourcesResponse {
+  repeated TerminalSource roots = 1;
+  repeated TerminalSource available = 2;
+  uint64 generation = 3;
 }
 
 message PtyListRequest {
@@ -388,6 +471,9 @@ message PtySpawnRequest {
   uint32 rows = 6;
   string shell = 7;
   repeated string args = 8;
+  string owner_session_id = 9;
+  string source_key = 10;
+  string replace_session_id = 11;
 }
 
 message PtySpawnResponse {
@@ -597,6 +683,16 @@ message GitStageUnstageRequest {
   bool stage = 4;
   bool all = 5;
   string patch = 6;
+  string expected_review = 7;
+}
+
+message GitChangeHunkRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string path = 3;
+  string patch = 4;
+  string action = 5;
+  string expected_review = 6;
 }
 
 message GitDiscardRequest {
@@ -604,6 +700,7 @@ message GitDiscardRequest {
   string session_id = 2;
   repeated string paths = 3;
   bool include_untracked = 4;
+  string expected_review = 5;
 }
 
 message GitCommitRequest {
@@ -611,6 +708,8 @@ message GitCommitRequest {
   string session_id = 2;
   string message = 3;
   bool amend = 4;
+  string expected_review = 5;
+  repeated string include_paths = 6;
 }
 
 message GitCommitResponse {
@@ -820,4 +919,68 @@ message StorageCleanupRunResponse {
   int32 sessions_archived = 3;
   bool index_rebuilt = 4;
   repeated string warnings = 5;
+}
+
+message LanguageServer {
+  string language = 1;
+  string name = 2;
+  string path = 3;
+  string version = 4;
+  bool available = 5;
+  bool active = 6;
+  string key = 7;
+  string missing_runtime = 8;
+}
+
+message NavigationSettingsRequest {
+  string action = 1;
+  string language = 2;
+  string project_id = 3;
+  bool enabled = 4;
+  string path = 5;
+  string server_key = 6;
+}
+
+message NavigationSettingsResponse {
+  bool enabled = 1;
+  repeated string paused_projects = 2;
+  repeated string paused_languages = 3;
+  repeated LanguageServer servers = 4;
+  repeated LanguageServer candidates = 5;
+  uint64 generation = 6;
+}
+
+message CodeNavigationRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string path = 3;
+  string revision = 4;
+  string action = 5;
+  uint32 line = 6;
+  uint32 character = 7;
+  string request_id = 8;
+  optional string draft = 9;
+}
+
+message CodeLocation {
+  string path = 1;
+  uint32 line = 2;
+  uint32 character = 3;
+  uint32 end_line = 4;
+  uint32 end_character = 5;
+  string preview = 6;
+  string usage = 7;
+  string revision = 8;
+  uint32 preview_start_character = 9;
+}
+
+message CodeNavigationResponse {
+  string status = 1;
+  string language = 2;
+  LanguageServer server = 3;
+  repeated CodeLocation locations = 4;
+  bool incomplete = 5;
+  string detail = 6;
+  repeated string capabilities = 7;
+  string progress = 8;
 }
