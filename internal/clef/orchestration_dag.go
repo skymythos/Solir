@@ -98,15 +98,16 @@ func (s *OrchestrationStore) enqueueLocked(sid string, req *clefpb.SessionQueueU
 		}
 	}
 	item := &clefpb.QueuedMessage{
-		Id:          itemID,
-		FollowUp:    proto.CloneOf(req.FollowUp),
-		SessionId:   sid,
-		Prompt:      prompt,
-		Model:       strings.TrimSpace(req.GetModel()),
-		Effort:      strings.TrimSpace(req.GetEffort()),
-		Attachments: append([]string(nil), req.GetAttachments()...),
-		Position:    clampInt32(len(cur)),
-		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
+		Id:              itemID,
+		FollowUp:        proto.CloneOf(req.FollowUp),
+		SessionId:       sid,
+		Prompt:          prompt,
+		Model:           strings.TrimSpace(req.GetModel()),
+		Effort:          strings.TrimSpace(req.GetEffort()),
+		Attachments:     append([]string(nil), req.GetAttachments()...),
+		AttachmentNames: append([]string(nil), req.AttachmentNames...),
+		Position:        clampInt32(len(cur)),
+		CreatedAt:       time.Now().UTC().Format(time.RFC3339),
 	}
 	cur = append(cur, item)
 	reindexQueue(cur)

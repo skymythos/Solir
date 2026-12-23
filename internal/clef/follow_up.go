@@ -91,7 +91,7 @@ func completedRun(run *clefpb.TurnEvent, id string) bool {
 }
 
 func queuedPrompt(item *clefpb.QueuedMessage) *clefpb.SendPromptRequest {
-	in := &clefpb.SendPromptRequest{SessionId: item.SessionId, Prompt: item.Prompt, Model: item.Model, Effort: item.Effort, Attachments: item.Attachments, WorkspaceMode: "read"}
+	in := &clefpb.SendPromptRequest{SessionId: item.SessionId, Prompt: item.Prompt, Model: item.Model, Effort: item.Effort, Attachments: item.Attachments, AttachmentNames: item.AttachmentNames, WorkspaceMode: "read"}
 	if f := item.FollowUp; f != nil {
 		in.ToolId = f.ToolId
 		in.WorkspaceMode = f.WorkspaceMode
