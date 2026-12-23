@@ -10,7 +10,7 @@ interface EditorSelection {
 
 interface ViewPosition {
   chat?: number;
-  diff?: { files: string; top: number };
+  diff?: Map<string, { files: string; top: number }>;
   selection?: EditorSelection;
 }
 
@@ -77,20 +77,24 @@ export function useDraftSelection() {
   );
 }
 
-export function useDiffPosition(files: string, filtered: boolean) {
+export function useDiffPosition(files: string, scope: string) {
   const graph = useStaveGraph();
   const key = useSlice((s) => s.sessionViewKey);
   return useCallback(
     (node: HTMLDivElement | null) => {
-      if (!node || filtered) return;
+      if (!node) return;
       const position = viewPosition(graph, key);
-      const saved = position.diff;
-      if (saved?.files !== files) delete position.diff;
-      const { cancel, pending } = restoreDiff(node, position.diff?.top);
+      const positions = (position.diff ??= new Map<string, { files: string; top: number }>());
+      const saved = positions.get(scope);
+      positions.delete(scope);
+      if (saved?.files === files) positions.set(scope, saved);
+      const { cancel, pending } = restoreDiff(node, positions.get(scope)?.top);
       const events = ["wheel", "touchmove", "pointerdown", "keydown"];
       for (const event of events) node.addEventListener(event, cancel);
       const remember = () => {
-        if (!pending()) position.diff = { files, top: node.scrollTop };
+        if (pending()) return;
+        positions.set(scope, { files, top: node.scrollTop });
+        if (positions.size > capacity) positions.delete(positions.keys().next().value ?? "");
       };
       node.addEventListener("scroll", remember);
       return () => {
@@ -100,7 +104,7 @@ export function useDiffPosition(files: string, filtered: boolean) {
         for (const event of events) node.removeEventListener(event, cancel);
       };
     },
-    [graph, key, files, filtered]
+    [graph, key, files, scope]
   );
 }
 

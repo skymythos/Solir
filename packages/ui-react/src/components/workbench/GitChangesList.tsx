@@ -1,4 +1,5 @@
 import type { GitFileStatusSummary } from "@solir/protocol";
+import { useI18n, type MessageKey } from "../../i18n";
 import { Badge, type BadgeProps } from "../ui/badge";
 
 function isStaged(file: GitFileStatusSummary): boolean {
@@ -29,7 +30,15 @@ function statusBadgeVariant(file: GitFileStatusSummary): BadgeProps["variant"] {
   return "secondary";
 }
 
+function stageLabel(file: GitFileStatusSummary): MessageKey {
+  if (file.conflicted) return "review.conflicted";
+  if (!isStaged(file)) return "review.unstaged";
+  if (hasUnstagedWork(file)) return "review.mixed";
+  return "review.staged";
+}
+
 export function GitChangesList({ files }: { readonly files: readonly GitFileStatusSummary[] }) {
+  const { t } = useI18n();
   if (files.length === 0) return null;
 
   return (
@@ -48,11 +57,11 @@ export function GitChangesList({ files }: { readonly files: readonly GitFileStat
               <Badge variant={statusBadgeVariant(file)} className="px-1 py-0 text-[9.5px]">
                 {formatStatusCode(file)}
               </Badge>
-              <span className="truncate font-mono text-foreground">{file.path}</span>
+              <span className="truncate font-mono text-foreground" title={file.path}>
+                {file.path}
+              </span>
             </div>
-            <span className="ml-auto text-muted-foreground">
-              +{file.additions} −{file.deletions}
-            </span>
+            <span className="ms-auto shrink-0 text-muted-foreground">{t(stageLabel(file))}</span>
           </div>
         );
       })}
