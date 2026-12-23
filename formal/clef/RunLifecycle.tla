@@ -5,11 +5,14 @@ VARIABLES head, state, target, committed, reviewed, sent, finished, stop, bound,
 vars == <<head,state,target,committed,reviewed,sent,finished,stop,bound,delivery>>
 Open == state \in {"accepted","running","stopping","unknown"}
 Init == /\ head = 0 /\ state = "idle" /\ target = 0 /\ committed = 0
-        /\ reviewed = 0 /\ sent = {} /\ finished = {} /\ stop = 0
+        /\ reviewed = [version |-> 0, edit |-> FALSE] /\ sent = {} /\ finished = {} /\ stop = 0
         /\ bound = 0 /\ delivery = "empty"
-Prepare == /\ ~Open /\ reviewed' = head + 1
+Prepare == /\ ~Open
+           /\ \E edit \in BOOLEAN : reviewed' = [version |-> head + 1, edit |-> edit]
            /\ UNCHANGED <<head,state,target,committed,sent,finished,stop,bound,delivery>>
-Accept == /\ ~Open /\ head < Runs /\ reviewed = head + 1
+ReadyToEdit == head > 0 /\ delivery \notin {"pending","claimed","uncertain"}
+Accept == /\ ~Open /\ head < Runs /\ reviewed.version = head + 1
+          /\ (reviewed.edit => ReadyToEdit /\ target' = target)
           /\ head' = head + 1 /\ target' \in Tools /\ state' = "accepted"
           /\ UNCHANGED <<committed,reviewed,sent,finished,stop,bound,delivery>>
 Dispatch == /\ state = "accepted" /\ head \notin sent
@@ -38,18 +41,25 @@ ClaimSteer == /\ delivery = "pending" /\ bound = head /\ CanSteer
 SteerReceipt == /\ delivery = "claimed"
                 /\ delivery' \in IF state = "accepted" THEN {"pending"} ELSE {"steered","uncertain","pending"}
                 /\ UNCHANGED <<head,state,target,committed,reviewed,sent,finished,stop,bound>>
+MoveToSide == /\ delivery = "pending" /\ bound = head
+              /\ delivery' = "side"
+              /\ UNCHANGED <<head,state,target,committed,reviewed,sent,finished,stop,bound>>
 Advance == /\ delivery = "pending" /\ head = bound /\ head < Runs
            /\ state = "done" /\ delivery' = "sent" /\ state' = "accepted"
-           /\ head' = head + 1 /\ reviewed' = head + 1
+           /\ head' = head + 1 /\ reviewed' = [version |-> head + 1, edit |-> FALSE]
            /\ UNCHANGED <<target,committed,sent,finished,stop,bound>>
-Next == Enqueue \/ ClaimSteer \/ SteerReceipt \/ Advance \/ Prepare \/ Accept \/ Dispatch \/ RequestStop \/ Cancel \/ Crash \/ Resolve
+Next == Enqueue \/ MoveToSide \/ ClaimSteer \/ SteerReceipt \/ Advance \/ Prepare \/ Accept \/ Dispatch \/ RequestStop \/ Cancel \/ Crash \/ Resolve
 Spec == Init /\ [][Next]_vars /\ WF_vars(Resolve)
 OneActive == (1..head) \ finished = IF Open THEN {head} ELSE {}
-Reviewed == Open => reviewed = head
+Reviewed == Open => reviewed.version = head
+EditAtTip == [][head # head' /\ reviewed'.edit =>
+                ~Open /\ reviewed' = reviewed /\ reviewed.version = head + 1 /\ target' = target /\ ReadyToEdit]_vars
+SingleOwner == [][delivery' = "side" /\ delivery # delivery' =>
+                 delivery = "pending" /\ bound = head /\ head' = head /\ state' = state]_vars
 Progress == Open ~> ~Open
 PreciseStop == [][state' = "stopping" /\ state # state' => stop = head]_vars
 SuccessOnly == [][committed # committed' => state' = "done" /\ head \in sent]_vars
-Exclusive == [][(delivery \in {"sent","steered","uncertain"}) => delivery' = delivery]_vars
+Exclusive == [][(delivery \in {"sent","steered","uncertain","side"}) => delivery' = delivery]_vars
 BoundSuccess == [][delivery' = "sent" /\ delivery # delivery' => state = "done" /\ bound = head /\ delivery = "pending"]_vars
 SteerLive == [][delivery' = "claimed" /\ delivery # delivery' => CanSteer /\ bound = head]_vars
 NoRetry == [][state' = "running" /\ state # state' => head \notin sent]_vars

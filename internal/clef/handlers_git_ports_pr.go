@@ -63,6 +63,10 @@ func (g *Gateway) resolveWorkspaceActionDir(projectID, sessionID string) (string
 	if err != nil {
 		return "", "", err
 	}
+	if sess.WorktreeMode == "linked" {
+		linked, linkErr := g.linkedWorkspace(sess)
+		return pid, linked, linkErr
+	}
 	wt := strings.TrimSpace(sess.GetWorktreePath())
 	if wt == "" && sess.GetWorktreeMode() != "worktree" {
 		return pid, dir, nil
@@ -84,7 +88,7 @@ func (g *Gateway) resolveLocalProjectDir(pid string) (string, string, error) {
 	return pid, project.GetDir(), nil
 }
 
-func (g *Gateway) opGitStatus(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opGitStatus(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.GitStatusRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
@@ -101,8 +105,8 @@ func (g *Gateway) opGitStatus(ctx context.Context, _ *peerConn, req *clefpb.RpcR
 		return nil, err
 	}
 	if in.GetInspectBaseline() {
-		if in.GetSessionId() != "" {
-			return nil, errors.New("inspect the source project, not an existing session")
+		if in.SessionId != "" && !g.canInspectLinkedBaseline(conn, &in) {
+			return nil, errors.New("baseline inspection requires the source project or a local linked session")
 		}
 		base, err := projects.InspectBaseline(ctx, dir)
 		if err != nil {
