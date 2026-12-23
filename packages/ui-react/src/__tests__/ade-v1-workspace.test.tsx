@@ -1218,6 +1218,12 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
   it("mounts only requested patches in a large diff overview", async () => {
     const { graph } = makeAdeUiTestGraph(false, new Map(), false, { extraFiles: 40 });
     await graph.dispatcher.dispatch({ kind: "project.refreshDiff", projectId: "proj-core" });
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "diff", kind: "diff", title: "Changes", order: 0 },
+      activate: true,
+      layoutMode: "split",
+    });
     const view = render(
       <StaveProvider graph={graph}>
         <RichDiffView />
@@ -1233,7 +1239,8 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     );
     fireEvent.click(toggle);
     expect(view.container.querySelectorAll("[data-diff-line]")).toHaveLength(0);
-    fireEvent.click(view.getByRole("button", { name: /^src\/utils\.ts \+1 -0$/ }));
+    fireEvent.click(view.getByRole("button", { name: "Show file tree" }));
+    fireEvent.click(view.getByTestId("solir-file-row-src/utils.ts"));
     await waitFor(() =>
       expect(
         view.getByTestId("solir-diff-card-src/utils.ts").querySelector("[data-diff-line]")
@@ -1243,11 +1250,17 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     graph.dispose();
   });
 
-  it("renders RichDiffView unified hunks and lets file chips and All override focusPath", async () => {
+  it("renders RichDiffView unified hunks and lets the file tree and All override focusPath", async () => {
     const { graph } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({
       kind: "project.refreshDiff",
       projectId: "proj-core",
+    });
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "diff", kind: "diff", title: "Changes", order: 0 },
+      activate: true,
+      layoutMode: "split",
     });
     const view = render(
       <StaveProvider graph={graph}>
@@ -1270,11 +1283,12 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(card.querySelector('[data-diff-line="add"]')).toBeNull();
     fireEvent.click(toggle);
     expect(card.querySelector('[data-diff-line="add"]')?.closest("[hidden]")).toBeNull();
-    const chip = view.getByRole("button", { name: /^src\/utils\.ts \+\d+ -\d+$/, pressed: false });
-    expect(chip.querySelector("[title]")?.getAttribute("title")).toBe("src/utils.ts");
-    expect(chip.textContent).toContain("src/utils.ts");
-    fireEvent.click(chip);
-    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(view.getByRole("button", { name: "Show file tree" }));
+    const row = view.getByTestId("solir-file-row-src/utils.ts");
+    expect(row.getAttribute("title")).toBe("src/utils.ts");
+    expect(row.textContent).toContain("utils.ts");
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-current")).toBe("true");
     await waitFor(() => {
       expect(view.getByTestId("solir-diff-card-src/utils.ts")).toBeTruthy();
       expect(view.queryByTestId("solir-diff-card-src/index.ts")).toBeNull();

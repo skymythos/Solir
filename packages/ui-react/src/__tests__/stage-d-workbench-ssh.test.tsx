@@ -300,6 +300,7 @@ describe("Stage D detached workbench tabs, unified annotations, and SSH host man
       </StaveProvider>
     );
 
+    fireEvent.click(await view.findByRole("button", { name: "Add comment" }));
     const input = view.getByTestId("solir-file-annotation-input");
     fireEvent.change(input, { target: { value: "Clarify zero-port UDS invariant" } });
     fireEvent.click(view.getByTestId("solir-file-annotation-submit"));
@@ -317,6 +318,7 @@ describe("Stage D detached workbench tabs, unified annotations, and SSH host man
       path: "specs/protocol.pdf",
     });
 
+    fireEvent.click(await view.findByRole("button", { name: "Add comment" }));
     fireEvent.change(view.getByTestId("solir-file-annotation-input"), {
       target: { value: "Cross-check section 2.1 checksum" },
     });

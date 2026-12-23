@@ -834,6 +834,12 @@ describe("Wave 2B Workbench UI", () => {
     await h.graph.dispatcher.dispatch({ kind: "git.status", projectId: "proj-1" });
     await h.graph.dispatcher.dispatch({ kind: "project.refreshDiff", projectId: "proj-1" });
 
+    await h.graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "diff", kind: "diff", title: "Changes", order: 0 },
+      activate: true,
+      layoutMode: "split",
+    });
     const view = render(
       <StaveProvider graph={h.graph}>
         <RichDiffView focusPath="removed.ts" />
