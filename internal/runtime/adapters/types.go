@@ -135,6 +135,7 @@ type CanonicalEvent struct {
 }
 
 type TurnRequest struct {
+	Codex              *CodexReference
 	SessionID          string
 	RunID              string
 	ToolID             string
@@ -162,6 +163,7 @@ type TurnRequest struct {
 }
 
 type TurnResult struct {
+	Codex            *CodexReference
 	Text             string
 	Model            string
 	InputTokens      int64
@@ -341,6 +343,7 @@ const (
 )
 
 type parsedTurnRequest struct {
+	codex              *CodexReference
 	sessionID          string
 	runID              string
 	toolID             string
@@ -399,6 +402,7 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		binaryPath: binaryPath,
 		workDir:    strings.TrimSpace(req.WorkDir),
 		prompt:     req.Prompt, resumePrompt: req.ResumePrompt,
+		codex:              req.Codex,
 		model:              strings.TrimSpace(req.Model),
 		effort:             strings.TrimSpace(req.Effort),
 		collaborationMode:  strings.TrimSpace(req.CollaborationMode),

@@ -79,6 +79,8 @@ type GatewayConfig struct {
 }
 
 type sessionActivity struct {
+	resumeScope   string
+	native        *sessionlog.NativeThread
 	nativeScope   [32]byte
 	effort        string
 	cancel        context.CancelFunc

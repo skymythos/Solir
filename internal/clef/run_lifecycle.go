@@ -104,6 +104,11 @@ func (g *Gateway) appendPhase(sid, id, phase string) error {
 		return errors.New("session log unavailable")
 	}
 	f := &sessionlog.RunFact{ID: id, Status: phase}
+	if phase == "done" {
+		g.runStateMu.RLock()
+		f.Native = g.sessionActivity[sid].native
+		g.runStateMu.RUnlock()
+	}
 	_, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: sid, Type: "run." + phase, Run: f})
 	return err
 }
@@ -156,6 +161,7 @@ func (g *Gateway) reserveRun(parent context.Context, id string, in *clefpb.SendP
 		return nil, errors.New("run already dispatched")
 	}
 	ctx, cancel := context.WithCancel(parent)
+	a.native = nil
 	a.cancel, a.runID, a.status, a.lastOutput = cancel, id, "accepted", ""
 	a.effort = in.Effort
 	a.tool, a.model, a.acceptedSeq = in.ToolId, in.Model, f.AcceptedSeq

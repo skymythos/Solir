@@ -90,6 +90,9 @@ func (g *Gateway) executeStructuredAttempt(
 	bridge.workDir = turnReq.WorkDir
 	bridge.readOnly = turnReq.ReadOnly || sendReq.GetWorkspaceMode() != "write"
 	res, runErr := g.adapters.RunTurn(ctx, turnReq, bridge.handleEvent)
+	if runErr == nil && res.Codex != nil {
+		g.recordNativeThread(sessionID, runID, res.Codex)
+	}
 	bridge.finish()
 	profileID := fallbackStr(turnReq.ExecSpecBase.ProfileID, "default")
 	usage := buildStructuredContextUsage(toolID, res, sendReq.GetModel())
@@ -307,6 +310,7 @@ func (g *Gateway) prepareTurnRequest(
 	g.configureAgentTurn(ctx, sendReq, &turn)
 	scopeAntigravityWorker(&turn, prep, sendReq.GetWorkspaceMode(), snap)
 	g.ensureNativeScope(sendReq, &turn)
+	g.configureContinuation(sendReq, &turn, snap)
 	turn.Prompt = g.promptForTurn(sendReq, &turn)
 	return turn, nil
 }
