@@ -209,6 +209,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     connectorRemoteError: null,
     ...INITIAL_CONNECTOR_EXTRAS_STATE,
     ...INITIAL_ORCHESTRATION_STATE,
+    reviewNotesByProjectId: {},
     ...INITIAL_EXTENSIBILITY_STATE,
     ...INITIAL_REMOTE_AND_DELIGHT_STATE,
     ...INITIAL_WORKSPACE_OPS_STATE,

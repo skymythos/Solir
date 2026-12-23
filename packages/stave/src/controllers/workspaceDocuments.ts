@@ -1,7 +1,9 @@
-import { ClefOp, ReadFileRequestSchema, ReadFileResponseSchema } from "@solir/protocol";
+import { isClefRpcError } from "../clef/errors";
+import { StatusCode, ClefOp, ReadFileRequestSchema, ReadFileResponseSchema } from "@solir/protocol";
 import type { ParsedIntentByKind } from "../intents";
 import {
   canonicalFilePath,
+  completeText,
   EMPTY_FILE,
   fileTab,
   openDocument,
@@ -25,11 +27,15 @@ export function editDocument(ctx: ControllerContext, intent: ParsedIntentByKind<
   const { viewKey, tabId, content } = intent;
   updateSessionView(ctx.store, viewKey, (view) => {
     const doc = view.documents.get(tabId);
-    if (!doc || doc.isBinary || doc.truncated || doc.content === null) return;
+    if (!doc || !completeText(doc)) return;
     let draft: string | undefined = content;
     if (!doc.saving && doc.content === content) draft = undefined;
     return {
-      ...patchDocument(view, tabId, { ...doc, draft }),
+      ...patchDocument(view, tabId, {
+        ...doc,
+        draft,
+        highlightLine: null,
+      }),
       workspaceTabs: promotePreviewTab(view.workspaceTabs, tabId),
     };
   });
@@ -49,6 +55,19 @@ export function finishRequest(
     if (!current || current.requestId !== request.id) return;
     return patchDocument(view, tabId, request.apply(current));
   });
+}
+
+function rawPayload(bytes: Uint8Array) {
+  if (!bytes.length) return null;
+  return new Uint8Array(bytes);
+}
+
+function readFailure(err: unknown) {
+  const error = formatKnowledgeError(err, "Failed to read file");
+  const missing =
+    (isClefRpcError(err) && err.code === StatusCode.NOT_FOUND) ||
+    /\b(?:ENOENT|no such file or directory|file does not exist)\b/i.test(error);
+  return { error, missing };
 }
 
 async function loadDocument(
@@ -78,18 +97,19 @@ async function loadDocument(
       resSchema: ReadFileResponseSchema,
     });
     if (res.relPath && res.relPath !== path) return complete({ error: "File target changed" });
-    let rawBytes: Uint8Array | null = null;
-    if (res.rawBytes.length) rawBytes = new Uint8Array(res.rawBytes);
     complete({
       content: res.content,
       revision: res.revision || null,
       mediaType: res.mediaType || null,
       isBinary: res.isBinary,
+      totalSize: Number(res.totalSize),
+      missing: false,
       truncated: res.truncated,
-      rawBytes,
+      redacted: res.redacted,
+      rawBytes: rawPayload(res.rawBytes),
     });
   } catch (err) {
-    complete({ error: formatKnowledgeError(err, "Failed to read file") });
+    complete(readFailure(err));
   }
 }
 
@@ -158,7 +178,7 @@ function refreshChangedDocuments(ctx: ControllerContext, state: StaveState, prev
     const current = ctx.store.getState();
     if (current.sessionViewKey !== state.sessionViewKey || current.documents.get(tab.id) !== file)
       continue;
-    const next = { ...file, requestId: crypto.randomUUID() };
+    const next = { ...file, requestId: crypto.randomUUID(), loading: true };
     ctx.store.setState(patchDocument(current, tab.id, next));
     void loadDocument(ctx, tab, next);
   }

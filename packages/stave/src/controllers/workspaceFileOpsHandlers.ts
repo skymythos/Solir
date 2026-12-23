@@ -1,3 +1,4 @@
+import { refreshProjectFilesQuiet } from "./workspaceTree";
 import {
   ClefOp,
   ProjectCreateDirRequestSchema,
@@ -15,17 +16,13 @@ import {
   type ClefRpcError,
 } from "../clef/errors";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { selectedFile, protectedFile } from "../state/fileDocuments";
+import { selectedFile, protectedFile, completeText } from "../state/fileDocuments";
 import { updateSessionView } from "../state/sessionView";
-import type { SessionView, FileDocument } from "../state/viewTypes";
+import type { SessionView } from "../state/viewTypes";
 import { closeWorkspaceTabWithOpenerFocus } from "../state/workspaceTabs";
 import { editDocument, finishRequest, patchDocument } from "./workspaceDocuments";
 import { runWithErrorToast, type ControllerContext } from "./types";
-import {
-  refreshGitStatusAndDiff,
-  refreshProjectFilesQuiet,
-  resolveWorkspaceSessionId,
-} from "./workspaceOpsRefresh";
+import { refreshGitStatusAndDiff, resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 
 export type WorkspaceFileOpsHandlers = Pick<
   ParsedIntentRegistry,
@@ -47,15 +44,12 @@ function isRevisionConflictError(err: unknown): boolean {
   return false;
 }
 
-function editableFile(file: FileDocument): boolean {
-  return !file.isBinary && !file.truncated && !file.saving && file.content !== null;
-}
-
 async function handleFileSave(ctx: ControllerContext, intent: ParsedIntentByKind<"file.save">) {
   const state = ctx.store.getState();
   const file = selectedFile(state);
   const { projectId, relPath, content } = intent;
-  if (file.projectId !== projectId || file.path !== relPath || !editableFile(file)) return;
+  if (file.projectId !== projectId || file.path !== relPath || file.saving || !completeText(file))
+    return;
   const sessionId = resolveWorkspaceSessionId(state, projectId, undefined);
   const { sessionViewKey, activeWorkspaceTabId: tabId } = state;
   const id = globalThis.crypto.randomUUID();
@@ -87,7 +81,14 @@ async function handleFileSave(ctx: ControllerContext, intent: ParsedIntentByKind
       apply: (doc) => {
         let draft = doc.draft;
         if (draft === content) draft = undefined;
-        return { ...doc, saving: false, content, draft, revision: res.revision || null };
+        return {
+          ...doc,
+          saving: false,
+          attribution: undefined,
+          content,
+          draft,
+          revision: res.revision || null,
+        };
       },
     });
     if (ctx.store.getState().sessionViewKey === sessionViewKey)

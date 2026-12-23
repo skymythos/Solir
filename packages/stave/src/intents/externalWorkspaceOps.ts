@@ -8,12 +8,12 @@ import {
   failExternalField as fail,
   optBool,
   optStr,
-  reqBool,
   reqOneOf,
   reqStr,
-  reqStrArray,
   type RawIntentObject as Obj,
 } from "./externalFields";
+import { parseReviewAnchor } from "./parseReviewAnchor";
+import { parseToolOptions } from "./parseToolOptions";
 import type { WorkspaceOpsAppIntent } from "./workspaceOpsTypes";
 
 export type WorkspaceOpsIntentKind = WorkspaceOpsAppIntent["kind"];
@@ -36,14 +36,52 @@ function optNum(o: Obj, field: string, kind: string): number | undefined {
   return v;
 }
 
-function optStrArray(o: Obj, field: string, kind: string): readonly string[] | undefined {
-  if (o[field] === undefined) return undefined;
-  return reqStrArray(o, field, kind);
-}
-
 export const EXTERNAL_WORKSPACE_OPS_PARSERS: Readonly<
   Record<WorkspaceOpsIntentKind, (o: Obj) => WorkspaceOpsAppIntent>
 > = {
+  "tool.adjust": (o) => ({
+    kind: "tool.adjust",
+    tabId: reqStr(o, "tabId", "tool.adjust"),
+    viewKey: reqStr(o, "viewKey", "tool.adjust"),
+    options: parseToolOptions(o.options) ?? fail("tool.adjust", "options"),
+  }),
+  "review.media": (o) => ({ kind: "review.media", path: reqStr(o, "path", "review.media") }),
+  "review.context": (o) => ({
+    kind: "review.context",
+    path: reqStr(o, "path", "review.context"),
+    gap: reqNum(o, "gap", "review.context"),
+    direction: reqOneOf(o, "direction", ["up", "down", "all"] as const),
+  }),
+  "review.compose": (o) => {
+    const comment = reqStr(o, "comment", "review.compose");
+    if (o.target == null) return { kind: "review.compose", comment, target: o.target };
+    return {
+      kind: "review.compose",
+      comment,
+      target: parseReviewAnchor(o.target) ?? fail("review.compose", "target"),
+    };
+  },
+  "files.search": (o) => ({
+    kind: "files.search",
+    viewKey: reqStr(o, "viewKey", "files.search"),
+    id: reqStr(o, "id", "files.search"),
+    directory: reqStr(o, "directory", "files.search"),
+    fileMask: reqStr(o, "fileMask", "files.search"),
+    query: reqStr(o, "query", "files.search"),
+  }),
+  "files.endSearch": (o) => ({
+    kind: "files.endSearch",
+    id: reqStr(o, "id", "files.endSearch"),
+    remember: optBool(o, "remember", "files.endSearch"),
+  }),
+  "files.browse": (o) => ({
+    kind: "files.browse",
+    directory: optStr(o, "directory", "files.browse"),
+    filter: optStr(o, "filter", "files.browse"),
+  }),
+  "file.saveCopy": (o) => ({ kind: "file.saveCopy", path: reqStr(o, "path", "file.saveCopy") }),
+  "review.read": () => ({ kind: "review.read" }),
+  "file.attribution": () => ({ kind: "file.attribution" }),
   "file.edit": (o) => ({
     kind: "file.edit",
     tabId: reqStr(o, "tabId", "file.edit"),
@@ -78,29 +116,10 @@ export const EXTERNAL_WORKSPACE_OPS_PARSERS: Readonly<
     projectId: reqStr(o, "projectId", "git.status"),
     sessionId: optStr(o, "sessionId", "git.status"),
   }),
-  "git.stageUnstage": (o) => ({
-    kind: "git.stageUnstage",
-    projectId: reqStr(o, "projectId", "git.stageUnstage"),
-    sessionId: optStr(o, "sessionId", "git.stageUnstage"),
-    paths: optStrArray(o, "paths", "git.stageUnstage"),
-    stage: reqBool(o, "stage", "git.stageUnstage"),
-    all: optBool(o, "all", "git.stageUnstage"),
-    patch: optStr(o, "patch", "git.stageUnstage"),
-  }),
-  "git.discard": (o) => ({
-    kind: "git.discard",
-    projectId: reqStr(o, "projectId", "git.discard"),
-    sessionId: optStr(o, "sessionId", "git.discard"),
-    paths: reqStrArray(o, "paths", "git.discard"),
-    includeUntracked: optBool(o, "includeUntracked", "git.discard"),
-  }),
-  "git.commit": (o) => ({
-    kind: "git.commit",
-    projectId: reqStr(o, "projectId", "git.commit"),
-    sessionId: optStr(o, "sessionId", "git.commit"),
-    message: reqStr(o, "message", "git.commit"),
-    amend: optBool(o, "amend", "git.commit"),
-  }),
+  "git.stageUnstage": () => fail("git.stageUnstage", "localReview"),
+  "git.changeHunk": () => fail("git.changeHunk", "localReview"),
+  "git.discard": () => fail("git.discard", "localReview"),
+  "git.commit": () => fail("git.commit", "localReview"),
   "git.branches": (o) => ({
     kind: "git.branches",
     projectId: reqStr(o, "projectId", "git.branches"),

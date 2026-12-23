@@ -6,6 +6,9 @@ export type OrchestrationReviewAppIntent =
       readonly kind: "review.addDiffNote";
       readonly projectId: string;
       readonly filePath: string;
+      readonly lineStart?: number;
+      readonly side?: "old" | "new";
+      readonly noteId?: string;
       readonly lineNumber?: number | null;
       readonly lineText: string;
       readonly comment: string;
@@ -30,6 +33,9 @@ export type OrchestrationReviewParsedOverrides = {
     readonly projectId: NonEmptyTrimmedString;
     readonly filePath: NonEmptyTrimmedString;
     readonly lineNumber: number | null;
+    readonly lineStart?: number;
+    readonly side?: "old" | "new";
+    readonly noteId?: NonEmptyTrimmedString;
     readonly lineText: string;
     readonly comment: NonEmptyTrimmedString;
   };

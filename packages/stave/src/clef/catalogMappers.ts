@@ -199,6 +199,7 @@ export function mapDiffFile(pb: MessageShape<typeof DiffFileSchema>): DiffFileSu
     added: pb.added,
     deleted: pb.deleted,
     patch: pb.patch,
+    generated: pb.generated || undefined,
   };
 }
 

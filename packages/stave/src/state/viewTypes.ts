@@ -68,6 +68,10 @@ export interface ViewStorage {
 }
 
 export interface FileDocument {
+  readonly totalSize?: number;
+  readonly missing?: boolean;
+  readonly redacted?: boolean;
+  readonly attribution?: import("./toolViews").AttributionRead;
   readonly path: string;
   readonly projectId: string;
   readonly requestId: string;
@@ -84,6 +88,14 @@ export interface FileDocument {
   readonly highlightLine: number | null;
   readonly draft?: string;
 }
+
+export type FileClose = {
+  readonly token: string;
+  readonly file: FileDocument;
+  readonly tabId: string;
+  readonly note?: import("./toolViews").FileNote | null;
+  readonly viewKey: string;
+};
 
 export type WorkspaceMode = "read" | "write" | "discuss" | "coordinate";
 
@@ -137,9 +149,20 @@ export interface ComposerView {
 }
 
 export interface SessionView extends PanelLayout, ComposerView {
+  readonly reviewNotesByProjectId: Readonly<
+    Record<string, readonly import("@solir/protocol").InlineDiffReviewNote[]>
+  >;
+  readonly reviewDelivery?: string;
+  readonly reviewDraft?: {
+    readonly target: import("./toolViews").ReviewAnchor;
+    readonly comment: string;
+  };
   readonly browserAnnotationMode: boolean;
+  readonly browserAnnotationExit?: boolean;
   readonly browserAnnotations: readonly BrowserAnnotationItem[];
+  readonly annotationDelivery?: string;
   readonly unifiedAnnotations: readonly UnifiedAnnotationItem[];
+  readonly toolViews: ReadonlyMap<string, import("./toolViews").ToolOptions>;
   readonly documents: ReadonlyMap<string, FileDocument>;
   readonly fullComposerCollapsed: boolean;
   readonly closedTabUndoStack: readonly WorkspaceTabDescriptor[];

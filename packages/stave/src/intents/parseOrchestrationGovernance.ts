@@ -1,3 +1,4 @@
+import { parseReviewAnchor } from "./parseReviewAnchor";
 import type { TrustEntryKindName } from "@solir/protocol";
 import {
   parseNonEmptyTrimmed,
@@ -85,18 +86,11 @@ function parseOverrideReceipt(
   };
 }
 
-function parseReviewLineNumber(raw: number | null | undefined): number | null | "invalid" {
-  if (raw === undefined || raw === null) return null;
-  if (!Number.isInteger(raw) || raw <= 0) return "invalid";
-  return raw;
-}
-
 function parseAddDiffNote(intent: IntentByKind<"review.addDiffNote">): ParsedIntentResult {
   const projectId = parseNonEmptyTrimmed(intent.projectId);
-  const filePath = parseNonEmptyTrimmed(intent.filePath);
   const comment = parseNonEmptyTrimmed(intent.comment);
-  const lineNumber = parseReviewLineNumber(intent.lineNumber);
-  if (!projectId || !filePath || !comment || lineNumber === "invalid") {
+  const target = parseReviewAnchor(intent);
+  if (!projectId || !comment || !target) {
     return { ok: false, toast: "Review note comment is required" };
   }
   return {
@@ -104,9 +98,7 @@ function parseAddDiffNote(intent: IntentByKind<"review.addDiffNote">): ParsedInt
     intent: {
       kind: "review.addDiffNote",
       projectId,
-      filePath,
-      lineNumber,
-      lineText: intent.lineText,
+      ...target,
       comment,
     },
   };

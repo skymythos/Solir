@@ -99,7 +99,9 @@ function createPathHandlers(
         ctx.showToast("Desktop app required to open folders in host");
         return;
       }
-      await fileMod.openInHost(intent.path, intent.app);
+      await runWithErrorToast(ctx, ctx.i18n.t("web:tree.openFailed"), () =>
+        fileMod.openInHost(intent.path, intent.app)
+      );
     },
   };
 }

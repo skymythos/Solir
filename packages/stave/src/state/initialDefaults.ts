@@ -9,6 +9,7 @@ export const INITIAL_WORKSPACE_STATE = {
   workspaceShortcuts: DEFAULT_SHORTCUTS,
   backgroundViews: new Map<string, SessionView>(),
   workbenchDrawerOpen: false,
+  toolViews: new Map(),
   documents: new Map(),
   workspaceTabs: [],
   activeWorkspaceTabId: "",

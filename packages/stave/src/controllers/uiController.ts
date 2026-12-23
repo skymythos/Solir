@@ -95,12 +95,12 @@ async function handleCopyText(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"ui.copyText">
 ): Promise<void> {
-  await ctx.native.hostUI.copyToClipboard(intent.text);
-  if (intent.label) {
-    ctx.showToast(`Copied ${intent.label}`);
-    return;
+  try {
+    await ctx.native.hostUI.copyToClipboard(intent.text);
+    ctx.showToast(ctx.i18n.t("web:stream.copied"));
+  } catch {
+    ctx.showToast(ctx.i18n.t("web:tool.copyFailed"));
   }
-  ctx.showToast("Copied to clipboard");
 }
 
 async function openProjectOverview(

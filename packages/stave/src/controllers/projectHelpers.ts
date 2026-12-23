@@ -1,11 +1,11 @@
+import { RESET_FILE_QUERIES } from "../state/toolViews";
+import { refreshProjectFilesQuiet } from "./workspaceTree";
 import { refreshDiffQuiet, requestWorkspaceDiff } from "./workspaceOpsRefresh";
 import type { ScheduledHandle, StaveScheduler } from "../scheduler";
 import { projectMainSession } from "../state/projectSessions";
 import {
   ClefOp,
   CreateProjectRequestSchema,
-  ListFilesRequestSchema,
-  ListFilesResponseSchema,
   ListThreadsRequestSchema,
   ListThreadsResponseSchema,
   ProjectSchema,
@@ -13,7 +13,7 @@ import {
   type StreamBlock,
   type WorkspaceProject,
 } from "@solir/protocol";
-import { mapSessionThread } from "../clef/catalogMappers";
+import { mapDiffFile, mapSessionThread } from "../clef/catalogMappers";
 import { mapProject } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents";
 import type { StaveState } from "../state/store";
@@ -21,11 +21,6 @@ import { resolveCliSelection } from "../state/cliSelection";
 import { resetArtifactSelectionPatch } from "./projectArtifactsHelpers";
 import { loadSessionBlocks } from "./sessionBlockLoader";
 import { runWithErrorToast, type ControllerContext } from "./types";
-
-function mapFileKind(isDir: boolean): "directory" | "file" {
-  if (isDir) return "directory";
-  return "file";
-}
 
 export function findProjectMainSessionId(
   projects: readonly WorkspaceProject[],
@@ -71,20 +66,15 @@ export async function refreshProjectWorkspace(
   if (before.activeProjectId !== projectId || before.activeSessionId !== sessionId) return;
   const { sessionViewKey } = before;
   await runWithErrorToast(ctx, "Failed to load project workspace", async () => {
-    const [diffRes, filesRes, threadsRes] = await Promise.all([
+    const [diffRes, threadsRes] = await Promise.all([
       requestWorkspaceDiff(ctx, projectId, sessionId),
-      ctx.clef.call({
-        op: ClefOp.PROJECT_LIST_FILES,
-        reqSchema: ListFilesRequestSchema,
-        reqInit: { projectId, sessionId, relPath: "" },
-        resSchema: ListFilesResponseSchema,
-      }),
       ctx.clef.call({
         op: ClefOp.PROJECT_LIST_THREADS,
         reqSchema: ListThreadsRequestSchema,
         reqInit: { projectId },
         resSchema: ListThreadsResponseSchema,
       }),
+      refreshProjectFilesQuiet(ctx, projectId),
     ]);
 
     if (ctx.store.getState().sessionViewKey !== sessionViewKey) return;
@@ -95,19 +85,7 @@ export async function refreshProjectWorkspace(
       if (sessionId) nextThreads[sessionId] = mappedThreads;
       if (mainId) nextThreads[mainId] = mappedThreads;
       return {
-        diffs: diffRes.files.map((f) => ({
-          path: f.path,
-          added: f.added,
-          deleted: f.deleted,
-          patch: f.patch,
-        })),
-        files: filesRes.files.map((f) => ({
-          path: f.path,
-          name: f.name,
-          kind: mapFileKind(f.isDir),
-          size: Number(f.size),
-          language: f.language || undefined,
-        })),
+        diffs: diffRes.files.map(mapDiffFile),
         threadsBySession: nextThreads,
       };
     });
@@ -129,6 +107,7 @@ function clearSelectedProjectState(prev: StaveState): Partial<StaveState> {
     ...resetArtifactSelectionPatch(),
     diffs: [],
     files: [],
+    ...RESET_FILE_QUERIES,
   };
 }
 
