@@ -59,11 +59,35 @@ export const EXTERNAL_WORKSPACE_PARSERS: Readonly<
     kind: "ui.dismissThreadTab",
     sessionId: reqStr(o, "sessionId", "ui.dismissThreadTab"),
   }),
+  "workspaceTab.new": (o) => ({
+    kind: "workspaceTab.new",
+    afterId: optStr(o, "afterId", "workspaceTab.new"),
+  }),
+  "workspaceTab.rename": (o) => ({
+    kind: "workspaceTab.rename",
+    tabId: reqStr(o, "tabId", "workspaceTab.rename"),
+    title: reqStr(o, "title", "workspaceTab.rename"),
+  }),
+  "workspace.recordShortcut": (o) => ({
+    kind: "workspace.recordShortcut",
+    id: reqStr(o, "id", "workspace.recordShortcut"),
+  }),
+  "workspace.resetShortcuts": () => ({ kind: "workspace.resetShortcuts" }),
+  "workspace.setShortcuts": (o) => ({
+    kind: "workspace.setShortcuts",
+    order: reqStrArray(o, "order", "workspace.setShortcuts"),
+    pins: reqStrArray(o, "pins", "workspace.setShortcuts"),
+  }),
   "workspaceTab.upsert": (o) => ({
     kind: "workspaceTab.upsert",
     tab: reqWorkspaceTab(o, "workspaceTab.upsert"),
     activate: optBool(o, "activate", "workspaceTab.upsert"),
     layoutMode: optOneOf(o, "layoutMode", LAYOUT_MODES),
+  }),
+  "workspaceTab.closeMany": (o) => ({
+    kind: "workspaceTab.closeMany",
+    viewKey: reqStr(o, "viewKey", "workspaceTab.closeMany"),
+    tabIds: reqStrArray(o, "tabIds", "workspaceTab.closeMany"),
   }),
   "workspaceTab.close": (o) => ({
     kind: "workspaceTab.close",
@@ -71,6 +95,7 @@ export const EXTERNAL_WORKSPACE_PARSERS: Readonly<
   }),
   "workspaceTab.select": (o) => ({
     kind: "workspaceTab.select",
+    replaceTabId: optStr(o, "replaceTabId", "workspaceTab.select"),
     tabId: reqStr(o, "tabId", "workspaceTab.select"),
     layoutMode: optOneOf(o, "layoutMode", LAYOUT_MODES),
   }),

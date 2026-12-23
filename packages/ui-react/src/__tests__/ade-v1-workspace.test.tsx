@@ -879,7 +879,8 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       </StaveProvider>
     );
     expect(slots.has("solir.composer")).toBe(true);
-    fireEvent.click(view.getByTestId("solir-newtab-open-browser"));
+    fireEvent.click(await view.findByRole("button", { name: "More tools and shortcut options" }));
+    fireEvent.click(await view.findByRole("button", { name: "Browser" }));
     await waitFor(() => expect(slots.has("solir.browser")).toBe(true));
     expect(graph.getState().workspaceTabs).toHaveLength(1);
     expect(graph.getState().workspaceTabs[0]?.initialUrl).toBeUndefined();
@@ -1843,4 +1844,219 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     cleanup();
     graph.dispose();
   });
+});
+
+async function renderProjectLauncher(prefs = new Map<string, string>()) {
+  const { graph } = makeAdeUiTestGraph(false, prefs, false);
+  const { dispatch } = graph.dispatcher;
+  await dispatch({ kind: "session.bootstrap" });
+  await dispatch({ kind: "project.select", projectId: "proj-core" });
+  await dispatch({ kind: "workspaceTab.new" });
+  const view = render(
+    <StaveProvider graph={graph}>
+      <SolirWorkspace />
+    </StaveProvider>
+  );
+  await view.findByTestId("solir-workbench-newtab");
+  return { view, graph };
+}
+
+describe("Workspace launcher interactions", () => {
+  it("hides the whole panel, excludes a lone launcher from the count and restores the selected tool", async () => {
+    const { view, graph } = await renderProjectLauncher();
+    const hide = () => fireEvent.click(view.getByRole("button", { name: "Hide tabs" }));
+    const show = () => view.getByRole("button", { name: "Show tabs" });
+    hide();
+    expect(view.queryByTestId("solir-right-panel")).toBeNull();
+    expect(show().getAttribute("aria-description")).toBeNull();
+    fireEvent.click(show());
+    fireEvent.click(view.getByTestId("solir-newtab-open-files"));
+    const files = graph.getState().activeWorkspaceTabId;
+    hide();
+    expect(show().getAttribute("aria-description")).toBe("1 open tab");
+    fireEvent.click(view.getByRole("button", { name: "Enter full view" }));
+    expect(view.getByTestId("solir-full-workbench")).toBeTruthy();
+    expect(graph.getState().activeWorkspaceTabId).toBe(files);
+    fireEvent.keyDown(window, { key: "F", shiftKey: true, metaKey: true });
+    expect(view.getByTestId("solir-split-workbench")).toBeTruthy();
+    expect(graph.getState().workspaceTabs).toHaveLength(1);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("launches an available tool by name and switches to it on the next search", async () => {
+    const { view, graph } = await renderProjectLauncher();
+    const original = graph.getState().activeWorkspaceTabId;
+    const search = () => within(view.getByTestId("solir-workbench-newtab")).getByRole("searchbox");
+    fireEvent.change(search(), { target: { value: "changes" } });
+    fireEvent.keyDown(search(), { key: "Enter" });
+    await view.findByRole("tab", { name: "Changes" });
+    expect(graph.getState().workspaceTabs[0]).toMatchObject({ kind: "diff", id: original });
+    expect(graph.getState().workspaceShortcuts.clicks.map((c) => c.id)).toEqual(["diff"]);
+    fireEvent.click(view.getByTestId("solir-workspace-add-tab-btn"));
+    fireEvent.change(search(), { target: { value: "changes" } });
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(graph.getState().workspaceTabs).toHaveLength(1);
+    expect(graph.getState().activeWorkspaceTabId).toBe(original);
+    expect(graph.getState().workspaceShortcuts.clicks).toHaveLength(1);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("requires explicit selection before sending a query to the browser slot", async () => {
+    const { graph } = makeAdeUiTestGraph();
+    await graph.dispatcher.dispatch({ kind: "workspaceTab.new" });
+    const view = render(
+      <StaveProvider
+        graph={graph}
+        registry={{ registeredIds: new Set(["solir.browser"]), setSlot: () => {} }}
+      >
+        <SolirWorkspace />
+      </StaveProvider>
+    );
+    const box = within(await view.findByTestId("solir-workbench-newtab")).getByRole("searchbox");
+    fireEvent.change(box, { target: { value: "release & roadmap" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(graph.getState().workspaceTabs[0]?.kind).toBe("newtab");
+    expect(box.hasAttribute("aria-activedescendant")).toBe(false);
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    const chosen = view.getByRole("button", { name: /Google/, current: true });
+    expect(box.getAttribute("aria-activedescendant")).toBe(chosen.id);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(graph.getState().workspaceTabs).toMatchObject([
+      { kind: "browser", initialUrl: "https://www.google.com/search?q=release%20%26%20roadmap" },
+    ]);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("opens a suggested file, finds the live document by basename and keeps IME input local", async () => {
+    const { view, graph } = await renderProjectLauncher();
+    const initial = graph.getState().activeWorkspaceTabId;
+    const panel = within(view.getByTestId("solir-workbench-newtab"));
+    fireEvent.click(panel.getByRole("button", { name: /index.ts src\/index.ts/ }));
+    await waitFor(() =>
+      expect(view.getByTestId("solir-code-viewer-content").textContent).toContain(
+        'export const sourcePath = "src/index.ts"'
+      )
+    );
+    expect(graph.getState().activeWorkspaceTabId).toBe(initial);
+    fireEvent.click(view.getByTestId("solir-workspace-add-tab-btn"));
+    const box = within(view.getByTestId("solir-workbench-newtab")).getByRole("searchbox");
+    fireEvent.change(box, { target: { value: "index.ts" } });
+    const results = within(view.getByRole("group", { name: "Search results" }));
+    const selected = results.getByRole("button", { current: true });
+    expect(box.getAttribute("aria-activedescendant")).toBe(selected.id);
+    expect(box.getAttribute("aria-controls")).toBe(selected.parentElement?.id);
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    expect(graph.getState().workspaceTabs).toHaveLength(2);
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(view.queryByRole("group", { name: "Search results" })).toBeNull();
+    expect(box.hasAttribute("aria-controls")).toBe(false);
+    expect(box.hasAttribute("aria-activedescendant")).toBe(false);
+    fireEvent.change(box, { target: { value: "index.ts" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(graph.getState().workspaceTabs).toHaveLength(1));
+    expect(graph.getState().activeWorkspaceTabId).toBe(initial);
+    expect(graph.getState().closedTabUndoStack).toEqual([]);
+    cleanup();
+    graph.dispose();
+  });
+  it("persists keyboard reordering, honors an unpinned shortcut and resets from the menu", async () => {
+    const prefs = new Map<string, string>();
+    const { view, graph } = await renderProjectLauncher(prefs);
+    const button = (name: string) => view.getByRole("button", { name });
+    const more = "More tools and shortcut options";
+    fireEvent.click(button(more));
+    fireEvent.click(await view.findByRole("button", { name: "Customize" }));
+    fireEvent.keyDown(await view.findByRole("button", { name: "Move Side chat" }), {
+      key: "ArrowRight",
+    });
+    fireEvent.click(button("Pin Files"));
+    fireEvent.keyDown(button("Done"), { key: "Escape" });
+    expect(document.activeElement).toBe(button(more));
+    expect(view.queryByTestId("solir-newtab-open-files")).toBeNull();
+    expect(graph.getState().workspaceShortcuts.order[1]).toBe("sidechat");
+    cleanup();
+    graph.dispose();
+    const restored = await renderProjectLauncher(prefs);
+    expect(restored.graph.getState().workspaceShortcuts.order[1]).toBe("sidechat");
+    fireEvent.click(restored.view.getByRole("button", { name: more }));
+    fireEvent.click(restored.view.getByRole("button", { name: "Reset to default" }));
+    expect(restored.view.getByTestId("solir-newtab-open-files")).toBeTruthy();
+    expect(restored.graph.getState().workspaceShortcuts.pins).toBeNull();
+    cleanup();
+    restored.graph.dispose();
+  });
+  it("leaves the focused terminal, modal and composing text alone while matching workspace shortcuts", async () => {
+    const { graph, view } = await renderProjectLauncher();
+    const key = { key: "t", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false };
+    const state = graph.getState();
+    expect(matchAdeShortcut(key, state)).toEqual({ kind: "workspaceTab.new" });
+    expect(matchAdeShortcut({ ...key, key: "E", shiftKey: true }, state)).toEqual({
+      kind: "ui.setWorkbenchTab",
+      tab: "files",
+    });
+    const ctrl = { ...key, metaKey: false, ctrlKey: true, key: "Tab" };
+    expect(matchAdeShortcut({ ...ctrl, key: "G", shiftKey: true }, state)).toEqual({
+      kind: "ui.setWorkbenchTab",
+      tab: "diff",
+    });
+    expect(matchAdeShortcut({ ...key, key: "b", code: "KeyB", altKey: true }, state)).toEqual({
+      kind: "ui.setWorkbenchTab",
+      tab: "diff",
+    });
+    expect(matchAdeShortcut(ctrl, state)).toEqual({
+      kind: "workspaceTab.cycleFocus",
+      direction: "next",
+    });
+    expect(matchAdeShortcut({ ...ctrl, shiftKey: true }, state)).toEqual({
+      kind: "workspaceTab.cycleFocus",
+      direction: "prev",
+    });
+    expect(matchAdeShortcut(ctrl, { ...state, activeTab: "settings" })).toBeNull();
+    expect(matchAdeShortcut({ ...key, isComposing: true }, state)).toBeNull();
+    expect(matchAdeShortcut(key, { ...state, spotlightOpen: true })).toBeNull();
+    expect(
+      matchAdeShortcut(
+        { ...key, key: "w", ctrlKey: true, metaKey: false },
+        { ...state, workbenchTab: "terminal" }
+      )
+    ).toBeNull();
+    fireEvent.keyDown(view.getByRole("searchbox", { name: "Search files or enter a URL" }), key);
+    expect(graph.getState().workspaceTabs).toHaveLength(2);
+    expect(
+      matchAdeShortcut({ ...key, key: "w", code: "KeyW", altKey: true }, graph.getState())
+    ).toEqual({
+      kind: "workspaceTab.closeMany",
+      viewKey: state.sessionViewKey,
+      tabIds: [state.activeWorkspaceTabId],
+    });
+    fireEvent.keyDown(window, { ...key, key: "w" });
+    expect(graph.getState().activeWorkspaceTabId).toBe(state.activeWorkspaceTabId);
+    cleanup();
+    graph.dispose();
+  });
+});
+
+it("dismisses a close-all prompt without changing tabs, then closes only the confirmed group", async () => {
+  const { view, graph } = await renderProjectLauncher();
+  const { dispatch } = graph.dispatcher;
+  fireEvent.click(view.getByTestId("solir-newtab-open-files"));
+  const fileTab = await view.findByRole("tab", { name: "Files" });
+  fireEvent.click(view.getByTestId("solir-workspace-add-tab-btn"));
+  const prompt = async () => {
+    fireEvent.contextMenu(fileTab);
+    fireEvent.click(await view.findByRole("menuitem", { name: "Close all tabs" }));
+    return within(await view.findByRole("alertdialog"));
+  };
+  fireEvent.click((await prompt()).getByRole("button", { name: "Cancel" }));
+  expect(graph.getState().workspaceTabs).toHaveLength(2);
+  const dialog = await prompt();
+  await act(() => dispatch({ kind: "workspaceTab.new" }));
+  const id = graph.getState().activeWorkspaceTabId;
+  fireEvent.click(dialog.getByRole("button", { name: "Close all tabs" }));
+  expect(graph.getState().workspaceTabs.map((tab) => tab.id)).toEqual([id]);
+  cleanup();
+  graph.dispose();
 });

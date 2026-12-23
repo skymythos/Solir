@@ -1,7 +1,18 @@
-import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../state/viewTypes";
+import { closeMany, commitClose } from "./workspaceClose";
+import {
+  customizeShortcuts,
+  DEFAULT_SHORTCUTS,
+  recordShortcut,
+  saveShortcuts,
+} from "../state/workspaceShortcuts";
+import type {
+  ShortcutPreferences,
+  WorkspaceLayoutMode,
+  WorkspaceTabDescriptor,
+} from "../state/viewTypes";
 import type { ParsedIntentRegistry } from "../intents";
 import {
-  closeWorkspaceTabWithOpenerFocus,
+  tabCloseBlocker,
   cycleWorkspaceLayoutMode,
   cycleWorkspaceTabFocus,
   ensureInitialNewTab,
@@ -11,33 +22,31 @@ import {
   type StaveState,
   popClosedTabUndo,
   promotePreviewTab,
-  pushClosedTabUndo,
   reorderWorkspaceTabsLocal,
   upsertWorkspaceTabLocal,
   WORKSPACE_CHAT_HOME_TAB_ID,
 } from "../state/store";
+import { insertNewTab, selectWorkspaceTabs, renameWorkspaceTab } from "../state/workspaceTabs";
 import { updateSessionView } from "../state/sessionView";
 import { protectedFile } from "../state/fileDocuments";
 import { formatPromptWithQuote } from "./sendDraft";
 import type { ControllerContext } from "./types";
-type WorkspaceTabHandlers = Pick<
-  ParsedIntentRegistry,
-  | "workspaceTab.upsert"
-  | "workspaceTab.close"
-  | "workspaceTab.select"
-  | "workspaceTab.reorder"
-  | "workspaceTab.setPinned"
-  | "workspaceTab.promote"
-  | "workspaceTab.undoClose"
-  | "workspaceTab.cycleFocus"
-  | "workspace.setLayoutMode"
-  | "workspace.cycleLayoutMode"
-  | "workspace.setFullComposerCollapsed"
->;
+import type { WorkspaceTabAppIntent } from "../intents/workspaceTypes";
+
+type WorkspaceTabHandlers = Pick<ParsedIntentRegistry, WorkspaceTabAppIntent["kind"]>;
 
 function openMode(state: StaveState): WorkspaceLayoutMode {
   if (state.workspaceLayoutMode === "full") return "full";
   return "split";
+}
+
+function panelSelection(state: StaveState, kind?: WorkbenchTab) {
+  if (kind) return ensureWorkspaceTabForWorkbench(state.workspaceTabs, kind, state.activeProjectId);
+  return ensureInitialNewTab(
+    state.workspaceTabs,
+    state.activeWorkspaceTabId,
+    state.activeProjectId
+  );
 }
 
 function setPanel(ctx: ControllerContext, mode: WorkspaceLayoutMode, kind?: WorkbenchTab): void {
@@ -46,13 +55,7 @@ function setPanel(ctx: ControllerContext, mode: WorkspaceLayoutMode, kind?: Work
     ctx.store.setState({ workspaceLayoutMode: "chat", workbenchDrawerOpen: false });
     return;
   }
-  let selection = ensureInitialNewTab(
-    state.workspaceTabs,
-    state.activeWorkspaceTabId,
-    state.activeProjectId
-  );
-  if (kind)
-    selection = ensureWorkspaceTabForWorkbench(state.workspaceTabs, kind, state.activeProjectId);
+  const selection = panelSelection(state, kind);
   ctx.store.setState({
     workspaceTabs: selection.tabs,
     activeWorkspaceTabId: selection.activeTabId,
@@ -116,31 +119,12 @@ function closeTab(ctx: ControllerContext, tabId: string) {
     prev.detachedTabIds.includes(detachedTabId(prev.activeSessionId, tabId))
   )
     return;
-  if (protectedFile(prev, tabId)) {
+  const blocker = tabCloseBlocker(prev, tabId);
+  if (blocker) {
     selectTab(ctx, tabId);
-    ctx.showToast(ctx.i18n.t("web:files.finishEditing"));
-    return;
+    return ctx.showToast(ctx.i18n.t(blocker));
   }
-  const result = closeWorkspaceTabWithOpenerFocus(
-    prev.workspaceTabs,
-    prev.activeWorkspaceTabId || null,
-    tabId
-  );
-  if (!result.closedTab) return;
-  const documents = new Map(prev.documents);
-  documents.delete(tabId);
-  let mode = prev.workspaceLayoutMode;
-  let active = result.activeTabId ?? "";
-  if (!active) mode = "chat";
-  if (mode === "full" && prev.activeWorkspaceTabId === WORKSPACE_CHAT_HOME_TAB_ID)
-    active = WORKSPACE_CHAT_HOME_TAB_ID;
-  ctx.store.setState({
-    documents,
-    workspaceTabs: result.tabs,
-    activeWorkspaceTabId: active,
-    workspaceLayoutMode: mode,
-    closedTabUndoStack: pushClosedTabUndo(prev.closedTabUndoStack, result.closedTab),
-  });
+  commitClose(ctx, prev, new Set([tabId]));
 }
 
 function undoClose(ctx: ControllerContext) {
@@ -161,12 +145,20 @@ function undoClose(ctx: ControllerContext) {
   });
 }
 
-function selectTab(ctx: ControllerContext, tabId: string, mode?: WorkspaceLayoutMode) {
+function selectTab(
+  ctx: ControllerContext,
+  tabId: string,
+  mode?: WorkspaceLayoutMode,
+  replaceTabId?: string
+) {
   const state = ctx.store.getState();
   const nextMode = mode ?? openMode(state);
   const home = tabId === WORKSPACE_CHAT_HOME_TAB_ID && nextMode === "full";
   if (!home && !state.workspaceTabs.some((tab) => tab.id === tabId)) return;
+  const workspaceTabs = selectWorkspaceTabs(state, tabId, replaceTabId);
+  if (!workspaceTabs) return;
   ctx.store.setState({
+    workspaceTabs,
     activeWorkspaceTabId: tabId,
     workspaceLayoutMode: nextMode,
     workbenchDrawerOpen: true,
@@ -181,12 +173,47 @@ function cycleTab(ctx: ControllerContext, direction: "prev" | "next") {
   if (nextId) selectTab(ctx, nextId);
 }
 
+function updateShortcuts(ctx: ControllerContext, value: ShortcutPreferences) {
+  ctx.store.setState({ workspaceShortcuts: value });
+  try {
+    saveShortcuts(ctx.viewStorage, value);
+  } catch {
+    ctx.showToast(ctx.i18n.t("web:workbench.shortcutsSaveFailed"));
+  }
+}
+
 export function createWorkspaceTabHandlers(ctx: ControllerContext): WorkspaceTabHandlers {
   return {
+    "workspaceTab.new": ({ afterId }) => {
+      const state = ctx.store.getState();
+      const next = insertNewTab(state, afterId);
+      if (next)
+        ctx.store.setState({
+          ...next,
+          workspaceLayoutMode: openMode(state),
+          workbenchDrawerOpen: true,
+        });
+    },
+    "workspaceTab.rename": ({ tabId, title }) => {
+      const state = ctx.store.getState();
+      const tab = state.workspaceTabs.find((t) => t.id === tabId);
+      if (tab && mayEditTab(state, tab))
+        ctx.store.setState({ workspaceTabs: renameWorkspaceTab(state.workspaceTabs, tab, title) });
+    },
+    "workspace.setShortcuts": ({ order, pins }) =>
+      updateShortcuts(
+        ctx,
+        customizeShortcuts(ctx.store.getState().workspaceShortcuts, order, pins)
+      ),
+    "workspace.recordShortcut": ({ id }) =>
+      updateShortcuts(ctx, recordShortcut(ctx.store.getState().workspaceShortcuts, id)),
+    "workspace.resetShortcuts": () => updateShortcuts(ctx, DEFAULT_SHORTCUTS),
     "workspaceTab.upsert": (intent) =>
       upsertTab(ctx, intent.tab, intent.activate, intent.layoutMode),
+    "workspaceTab.closeMany": ({ viewKey, tabIds }) => closeMany(ctx, viewKey, tabIds),
     "workspaceTab.close": (intent) => closeTab(ctx, intent.tabId),
-    "workspaceTab.select": (intent) => selectTab(ctx, intent.tabId, intent.layoutMode),
+    "workspaceTab.select": (intent) =>
+      selectTab(ctx, intent.tabId, intent.layoutMode, intent.replaceTabId),
     "workspaceTab.reorder": (intent) =>
       ctx.store.setState((s) => ({
         workspaceTabs: reorderWorkspaceTabsLocal(s.workspaceTabs, intent.tabIds),

@@ -745,3 +745,191 @@ it("never revives process-local webviews or terminal IDs after a cold start", ()
   expect(restored.activeWorkspaceTabId).toBe("file");
   expect(restored.workspaceLayoutMode).toBe("split");
 });
+
+describe("Workspace launcher and tab menu", () => {
+  it("restores the last closed tool after reopening the empty workspace without reusing its identity", async () => {
+    const { graph } = makeAdeTestHarness();
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "ui.toggleWorkbench" });
+    const first = graph.getState().activeWorkspaceTabId;
+    await dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: first, kind: "diff", title: "Review", order: 0 },
+      activate: true,
+    });
+    await dispatch({ kind: "workspaceTab.close", tabId: first });
+    expect(graph.getState().workspaceLayoutMode).toBe("chat");
+    await dispatch({ kind: "ui.toggleWorkbench" });
+    const next = graph.getState().activeWorkspaceTabId;
+    expect(next).not.toBe(first);
+    await dispatch({ kind: "workspaceTab.undoClose" });
+    expect(graph.getState().workspaceTabs).toMatchObject([
+      { id: next, kind: "newtab" },
+      { id: first, kind: "diff", title: "Review" },
+    ]);
+    expect(graph.getState().activeWorkspaceTabId).toBe(first);
+    graph.dispose();
+  });
+
+  it("inserts to the right in full view and returns to the opener on close", async () => {
+    const { graph, rpcs } = makeAdeTestHarness();
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
+    await dispatch({ kind: "workspace.setLayoutMode", mode: "full" });
+    await dispatch({ kind: "workspaceTab.new", afterId: "tab-diff" });
+    const id = graph.getState().activeWorkspaceTabId;
+    expect(graph.getState().workspaceTabs.map((t) => [t.id, t.order])).toEqual([
+      ["tab-diff", 0],
+      [id, 1],
+      ["tab-files", 2],
+    ]);
+    expect(graph.getState().workspaceTabs[1]).toMatchObject({
+      kind: "newtab",
+      openerTabId: "tab-diff",
+    });
+    expect(graph.getState().workspaceLayoutMode).toBe("full");
+    await dispatch({ kind: "workspaceTab.close", tabId: id });
+    expect(graph.getState().activeWorkspaceTabId).toBe("tab-diff");
+    await dispatch({ kind: "workspaceTab.new", afterId: "gone" });
+    expect(graph.getState().workspaceTabs).toHaveLength(2);
+    expect(rpcs).toHaveLength(0);
+    graph.dispose();
+  });
+
+  it("consumes only a live launcher once, leaves siblings intact and keeps launchers out of undo", async () => {
+    const { graph } = makeAdeTestHarness();
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
+    await dispatch({ kind: "workspaceTab.new" });
+    const first = graph.getState().activeWorkspaceTabId;
+    await dispatch({ kind: "workspaceTab.new" });
+    const second = graph.getState().activeWorkspaceTabId;
+    const select = (replaceTabId: string, tabId = "tab-files") =>
+      dispatch({ kind: "workspaceTab.select", tabId, replaceTabId });
+    await select(first);
+    await select(second, "gone");
+    expect(graph.getState().activeWorkspaceTabId).toBe(second);
+    expect(graph.getState().workspaceTabs).toHaveLength(3);
+    await select(second);
+    await select("tab-files", first);
+    expect(graph.getState().activeWorkspaceTabId).toBe("tab-files");
+    expect(graph.getState().workspaceTabs.map((t) => t.id)).toEqual(["tab-files", first]);
+    expect(graph.getState().closedTabUndoStack).toEqual([]);
+    graph.dispose();
+  });
+
+  it("promotes renamed previews, restores names on reopen and rejects blank or oversized labels", async () => {
+    const { graph } = makeAdeTestHarness();
+    const { dispatch } = graph.dispatcher;
+    const tab = {
+      id: "file-a",
+      kind: "files",
+      title: "a.ts",
+      targetId: "a.ts",
+      isPreview: true,
+      order: 0,
+    };
+    await dispatch({ kind: "workspaceTab.upsert", tab });
+    for (const title of ["  Entry  ", " ", "x".repeat(101)])
+      await dispatch({ kind: "workspaceTab.rename", tabId: tab.id, title });
+    expect(durablePanel(graph.getState()).workspaceTabs[0]).toMatchObject({
+      customTitle: "Entry",
+      title: "a.ts",
+      isPreview: false,
+    });
+    await dispatch({ kind: "workspaceTab.close", tabId: tab.id });
+    await dispatch({ kind: "workspaceTab.undoClose" });
+    expect(graph.getState().workspaceTabs[0]?.customTitle).toBe("Entry");
+    await dispatch({ kind: "workspaceTab.new" });
+    await dispatch({
+      kind: "workspaceTab.rename",
+      tabId: graph.getState().activeWorkspaceTabId,
+      title: "Unexpected",
+    });
+    expect(graph.getState().workspaceTabs[1]?.customTitle).toBeUndefined();
+    graph.dispose();
+  });
+
+  it("isolates session tabs from window preferences and rejects late choices in another project", async () => {
+    const { graph } = makeAdeTestHarness({
+      bootstrapProjects: [
+        { id: "p", name: "A", dir: "/a" },
+        { id: "q", name: "B", dir: "/b" },
+      ],
+    });
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "project.select", projectId: "p" });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
+    await dispatch({ kind: "workspaceTab.new" });
+    const source = graph.getState().activeWorkspaceTabId;
+    await dispatch({ kind: "workspace.setShortcuts", order: ["files", "diff"], pins: ["diff"] });
+    await dispatch({ kind: "workspace.setLayoutMode", mode: "chat" });
+    await dispatch({ kind: "project.select", projectId: "q" });
+    await dispatch({ kind: "ui.setWorkbenchTab", tab: "files" });
+    await dispatch({ kind: "workspaceTab.new" });
+    const destination = graph.getState().activeWorkspaceTabId;
+    await dispatch({ kind: "workspaceTab.select", tabId: "tab-files", replaceTabId: source });
+    await dispatch({ kind: "workspace.setShortcuts", order: ["browser"], pins: ["diff"] });
+    expect(graph.getState().workspaceShortcuts.pins).toEqual(["diff"]);
+    expect(graph.getState().workspaceLayoutMode).toBe("split");
+    expect(graph.getState().activeWorkspaceTabId).toBe(destination);
+    await dispatch({ kind: "workspace.resetShortcuts" });
+    expect(graph.getState().workspaceShortcuts.pins).toBeNull();
+    await dispatch({ kind: "project.select", projectId: "p" });
+    expect(graph.getState().workspaceLayoutMode).toBe("chat");
+    await dispatch({ kind: "ui.toggleWorkbench" });
+    expect(graph.getState().activeWorkspaceTabId).toBe(source);
+    graph.dispose();
+  });
+});
+
+it("commits a group close once, preserves newly protected tabs and ignores a stale confirmation", async () => {
+  const deferredReads: Array<(text: string) => void> = [];
+  const { graph } = makeAdeTestHarness({ deferredReads });
+  const { dispatch } = graph.dispatcher;
+  const upload = (id: string) =>
+    dispatch({ kind: "workspaceTab.upsert", tab: { id, kind: "diff", title: id, order: 0 } });
+  await upload("pinned");
+  await upload("detached");
+  await upload("one");
+  await upload("two");
+  const read = dispatch({ kind: "project.readFile", projectId: "p", path: "src/changes.ts" });
+  deferredReads[0]?.("file");
+  await read;
+  const {
+    activeWorkspaceTabId: doc,
+    workspaceTabs,
+    sessionViewKey: viewKey,
+    activeSessionId,
+  } = graph.getState();
+  const tabIds = workspaceTabs.map((tab) => tab.id);
+  await dispatch({ kind: "workspaceTab.closeMany", tabIds, viewKey: "stale" });
+  expect(graph.getState().workspaceTabs).toHaveLength(5);
+  await dispatch({ kind: "file.edit", tabId: doc, viewKey, content: "not saved" });
+  await dispatch({ kind: "workspaceTab.setPinned", tabId: "pinned", pinned: true });
+  await dispatch({
+    kind: "window.setTabDetached",
+    tabId: JSON.stringify([activeSessionId, "detached"]),
+    detached: true,
+  });
+  await upload("later");
+  const changes: number[] = [];
+  const off = graph.subscribe(() => changes.push(graph.getState().workspaceTabs.length));
+  await dispatch({ kind: "workspaceTab.closeMany", tabIds, viewKey });
+  off();
+  expect(new Set(changes)).toEqual(new Set([4]));
+  expect(graph.getState().workspaceTabs.map((t) => t.id)).toEqual([
+    "pinned",
+    "detached",
+    doc,
+    "later",
+  ]);
+  expect(graph.getState().documents.get(doc)?.draft).toBe("not saved");
+  await dispatch({ kind: "workspaceTab.undoClose" });
+  expect(graph.getState().activeWorkspaceTabId).toBe("one");
+  await dispatch({ kind: "workspaceTab.undoClose" });
+  expect(graph.getState().activeWorkspaceTabId).toBe("two");
+  graph.dispose();
+});

@@ -1,56 +1,21 @@
-import { useCallback, type ComponentType, type DragEvent, type KeyboardEvent } from "react";
 import {
-  FileCode2,
-  FileDiff,
-  GitBranch,
-  Globe,
-  MessageSquare,
-  Pin,
-  PinOff,
-  Plus,
-  Puzzle,
-  Radio,
-  ShieldAlert,
-  Terminal,
-  X,
-} from "lucide-react";
+  useCallback,
+  useState,
+  type ComponentType,
+  type DragEvent,
+  type KeyboardEvent,
+} from "react";
+import { FileCode2, Pin, PinOff, X } from "lucide-react";
 import { type WorkspaceTabDescriptor, WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
-import { useI18n, type MessageKey, type TranslateFn } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch } from "../../primitives/StaveContext";
 import { TabDetachControls } from "./TabDetachControls";
+import { WorkspaceTabMenu } from "./WorkspaceTabMenu";
+import { tabMeta } from "./workbenchTools";
+export { resolveTabLabel } from "./workbenchTools";
 
 type IconComponent = ComponentType<{ className?: string }>;
-
-const TAB_KIND_META: Readonly<
-  Record<string, { readonly icon: IconComponent; readonly key: MessageKey }>
-> = {
-  [WORKSPACE_NEW_TAB_KIND]: { icon: Plus, key: "tabs.newTab" },
-  diff: { icon: FileDiff, key: "tabs.diff" },
-  files: { icon: FileCode2, key: "tabs.files" },
-  mcp: { icon: Puzzle, key: "sessionOverview.mcp" },
-  tasks: { icon: ShieldAlert, key: "workbench.approvals" },
-  p2p: { icon: Radio, key: "workbench.p2p" },
-  terminal: { icon: Terminal, key: "tabs.terminal" },
-  browser: { icon: Globe, key: "tabs.browser" },
-  threads: { icon: GitBranch, key: "tabs.threads" },
-  sidechat: { icon: MessageSquare, key: "tabs.sideChat" },
-};
-
-export function resolveTabLabel(
-  tab: WorkspaceTabDescriptor,
-  browserTitle: string | undefined,
-  t: TranslateFn
-): string {
-  if (tab.kind === WORKSPACE_NEW_TAB_KIND) return t("tabs.newTab");
-  if (tab.kind === "browser" && browserTitle) return browserTitle;
-  const trimmed = tab.title.trim();
-  if (trimmed && trimmed.toLowerCase() !== tab.kind.toLowerCase()) return trimmed;
-  const meta = TAB_KIND_META[tab.kind];
-  if (meta) return t(meta.key);
-  return trimmed || tab.kind;
-}
-
 function TabIconAction(props: {
   readonly label: string;
   readonly testId?: string;
@@ -93,8 +58,9 @@ function tabPillClassName(props: {
   readonly isDropTarget: boolean;
 }): string {
   return cn(
-    "group relative inline-flex h-8 max-w-[200px] shrink-0 items-center gap-1 rounded-lg border border-transparent pr-1.5 pl-2.5 text-xs transition-colors",
-    props.isDetached && "max-w-[280px]",
+    "group relative inline-flex h-8 max-w-[min(192px,100%)] shrink-0 items-center gap-1 rounded-lg border border-transparent pr-1.5 pl-2.5 text-[13px] transition-colors",
+    props.isDetached && "max-w-[min(280px,100%)]",
+    !props.isDetached && "min-w-[min(96px,100%)]",
     props.isActive && "bg-foreground/[0.08] text-foreground",
     !props.isActive && "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
     props.isDragging && "opacity-50",
@@ -119,51 +85,121 @@ function handleTabReorderKey(
   }
 }
 
+function RenameTab({
+  tab,
+  label,
+  finish,
+}: {
+  readonly tab: WorkspaceTabDescriptor;
+  readonly label: string;
+  readonly finish: () => void;
+}) {
+  const { t } = useI18n();
+  const dispatch = useDispatch();
+  const focus = useCallback((input: HTMLInputElement | null) => {
+    input?.focus();
+    input?.select();
+  }, []);
+  return (
+    <input
+      ref={focus}
+      maxLength={100}
+      defaultValue={label}
+      aria-label={t("tabs.rename")}
+      className="h-7 w-36 min-w-0 rounded-md border border-border-strong bg-card px-1.5 text-sm text-foreground outline-none focus:border-ring"
+      onBlur={finish}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (!["Enter", "Escape"].includes(event.key)) return;
+        event.stopPropagation();
+        event.preventDefault();
+        const title = event.currentTarget.value.trim();
+        if (event.key === "Enter" && title && title !== label)
+          void dispatch({ kind: "workspaceTab.rename", tabId: tab.id, title });
+        finish();
+      }}
+    />
+  );
+}
+
 function TabActions({ tab, label, isDetached }: WorkspaceTabPillProps) {
   const { t } = useI18n();
   const dispatch = useDispatch();
-  let pinIcon = Pin;
+  let PinIcon = Pin;
   let pinLabel = t("tabs.pinAria");
   if (tab.pinned) {
-    pinIcon = PinOff;
+    PinIcon = PinOff;
     pinLabel = t("tabs.unpinAria");
   }
   return (
-    <div
-      className={cn(
-        "flex shrink-0 items-center gap-0.5 empty:hidden",
-        !isDetached &&
-          "pointer-events-none opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-      )}
-    >
-      <TabDetachControls tab={tab} label={label} isDetached={isDetached} />
-      {tab.kind !== WORKSPACE_NEW_TAB_KIND && (
+    <>
+      <div
+        className={cn(
+          "flex shrink-0 items-center empty:hidden",
+          !isDetached &&
+            "invisible group-hover:visible group-focus-within:visible @max-[390px]/strip:hidden [@media(hover:none)]:visible"
+        )}
+      >
+        {!isDetached && tab.kind !== WORKSPACE_NEW_TAB_KIND && (
+          <TabIconAction
+            icon={PinIcon}
+            label={pinLabel}
+            testId={"solir-workspace-pin-" + tab.id}
+            onClick={() =>
+              void dispatch({
+                kind: "workspaceTab.setPinned",
+                tabId: tab.id,
+                pinned: !tab.pinned,
+              })
+            }
+          />
+        )}
+        <TabDetachControls tab={tab} label={label} isDetached={isDetached} />
+      </div>
+      {!isDetached && (
         <TabIconAction
-          label={pinLabel}
-          icon={pinIcon}
-          testId={`solir-workspace-pin-${tab.id}`}
-          onClick={() =>
-            void dispatch({ kind: "workspaceTab.setPinned", tabId: tab.id, pinned: !tab.pinned })
-          }
+          label={t("tabs.closeAria")}
+          icon={X}
+          onClick={() => void dispatch({ kind: "workspaceTab.close", tabId: tab.id })}
         />
       )}
-    </div>
+    </>
   );
+}
+
+function revealActiveTab(node: HTMLButtonElement) {
+  const pill = node.parentElement;
+  const rail = pill?.closest<HTMLElement>('[role="tablist"]');
+  if (!rail || !pill) return;
+  function align() {
+    if (!rail || !pill || !rail.clientWidth) return;
+    const view = rail.getBoundingClientRect();
+    const item = pill.getBoundingClientRect();
+    if (item.left < view.left) rail.scrollLeft -= view.left - item.left;
+    else if (item.right > view.right) rail.scrollLeft += item.right - view.right;
+  }
+  align();
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(align);
+  observer.observe(rail);
+  for (const item of rail.children) observer.observe(item);
+  return () => observer.disconnect();
 }
 
 export function WorkspaceTabPill(props: WorkspaceTabPillProps) {
   const { tab, label, isActive, isDetached, isDragging, isDropTarget } = props;
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const Icon = TAB_KIND_META[tab.kind]?.icon ?? FileCode2;
-  const isPreview = Boolean(tab.isPreview);
-  const isPinned = Boolean(tab.pinned);
+  const Icon = tabMeta(tab.kind)?.icon ?? FileCode2;
+  const [renaming, setRenaming] = useState(false);
+  const { pinned: isPinned, isPreview } = tab;
+
   let tooltip = `${label} · ${t("tabs.reorderHint")}`;
   if (isPreview) tooltip = t("tabs.previewHint");
 
   const reveal = useCallback(
     (node: HTMLButtonElement | null) => {
-      if (isActive) node?.parentElement?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      if (isActive && node) return revealActiveTab(node);
     },
     [isActive]
   );
@@ -186,45 +222,53 @@ export function WorkspaceTabPill(props: WorkspaceTabPillProps) {
     props.onDropTab(transferred, tab.id);
   };
 
+  if (renaming) return <RenameTab tab={tab} label={label} finish={() => setRenaming(false)} />;
   return (
-    <div className={tabPillClassName({ isDetached, isActive, isDragging, isDropTarget })}>
-      <button
-        type="button"
-        draggable
-        data-testid={`solir-workspace-tab-${tab.id}`}
-        data-preview={String(isPreview)}
-        data-pinned={String(isPinned)}
-        data-detached={String(isDetached)}
-        data-dragging={String(isDragging)}
-        data-drop-target={String(isDropTarget)}
-        onDragStart={handleDragStart}
-        onDragOver={handleDragOver}
-        onDrop={handleDrop}
-        onDragEnd={props.onDragEndTab}
-        onDoubleClick={() => {
-          if (isPreview) void dispatch({ kind: "workspaceTab.promote", tabId: tab.id });
-        }}
-        ref={reveal}
-        onKeyDown={(e) => handleTabReorderKey(e, tab.id, props.onKeyboardReorder)}
-        role="tab"
-        tabIndex={Number(isActive) - 1}
-        aria-selected={isActive}
-        title={tooltip}
-        onClick={() => void dispatch({ kind: "workspaceTab.select", tabId: tab.id })}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
-      >
-        {isPinned && !isPreview && <Pin className="size-2.5 shrink-0 text-primary/75" />}
-        <Icon className="size-3.5 shrink-0 opacity-75" />
-        <span className={cn("truncate", isPreview && "italic")}>{label}</span>
-      </button>
-      <TabActions {...props} />
-      {!isDetached && (
-        <TabIconAction
-          label={t("tabs.closeAria")}
-          icon={X}
-          onClick={() => void dispatch({ kind: "workspaceTab.close", tabId: tab.id })}
-        />
-      )}
-    </div>
+    <WorkspaceTabMenu
+      tab={tab}
+      label={label}
+      detached={isDetached}
+      onRename={() => setRenaming(true)}
+    >
+      <div className={tabPillClassName({ isDetached, isActive, isDragging, isDropTarget })}>
+        <button
+          type="button"
+          draggable
+          data-testid={`solir-workspace-tab-${tab.id}`}
+          data-preview={String(!!isPreview)}
+          data-pinned={String(!!isPinned)}
+          data-detached={String(isDetached)}
+          data-dragging={String(isDragging)}
+          data-drop-target={String(isDropTarget)}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+          onDragEnd={props.onDragEndTab}
+          onDoubleClick={() => {
+            if (isPreview) void dispatch({ kind: "workspaceTab.promote", tabId: tab.id });
+          }}
+          ref={reveal}
+          onKeyDown={(e) => {
+            if (e.key === "F2" && !isDetached && tab.kind !== WORKSPACE_NEW_TAB_KIND) {
+              e.preventDefault();
+              setRenaming(true);
+              return;
+            }
+            handleTabReorderKey(e, tab.id, props.onKeyboardReorder);
+          }}
+          role="tab"
+          tabIndex={Number(isActive) - 1}
+          aria-selected={isActive}
+          title={tooltip}
+          onClick={() => void dispatch({ kind: "workspaceTab.select", tabId: tab.id })}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+        >
+          {isPinned && !isPreview && <Pin className="size-2.5 shrink-0 text-primary/75" />}
+          <Icon className="size-3.5 shrink-0 opacity-75" />
+          <span className={cn("truncate", isPreview && "italic")}>{label}</span>
+        </button>
+        <TabActions {...props} />
+      </div>
+    </WorkspaceTabMenu>
   );
 }

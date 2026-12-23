@@ -6,3 +6,4 @@ export { resolveTabLabel } from "./components/workbench/WorkspaceTabPill";
 export { useI18n } from "./i18n";
 export { WindowCloseDialog } from "./components/dialogs/WindowCloseDialog";
 export { Button } from "./components/ui/button";
+export { resolveWorkspaceTabCommand, type WorkspaceTabCommand } from "./lib/adeShortcuts";

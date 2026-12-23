@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useTranslation } from "react-i18next";
-import { LayoutGrid, PanelRight } from "lucide-react";
+import { WorkspaceLayoutControls } from "./workbench/WorkspaceLayoutControls";
+import { LayoutGrid } from "lucide-react";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { useSlice } from "../primitives/StaveContext";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { SessionOverviewCard } from "./SessionOverviewCard";
 
@@ -13,10 +13,7 @@ function menuToggleClass(active: boolean): string {
 }
 
 export function TopBarWorkbenchMenu() {
-  const dispatch = useDispatch();
   const { t } = useI18n();
-  const { t: tNat } = useTranslation(["web", "native"]);
-  const workbenchOpen = useSlice((s) => s.workbenchOpen);
   const hasPendingApproval = useSlice((s) =>
     Object.values(s.approvalsById).some((a) => a.status === "pending")
   );
@@ -48,18 +45,7 @@ export function TopBarWorkbenchMenu() {
           <SessionOverviewCard />
         </PopoverContent>
       </Popover>
-      <button
-        type="button"
-        aria-label={tNat("native:toolbar.workbenchAria")}
-        title={t("nav.workbench")}
-        onClick={() => void dispatch({ kind: "ui.toggleWorkbench" })}
-        className={cn(
-          "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-xs font-medium transition-colors",
-          menuToggleClass(workbenchOpen)
-        )}
-      >
-        <PanelRight className="size-4" />
-      </button>
+      <WorkspaceLayoutControls />
     </div>
   );
 }

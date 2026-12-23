@@ -1,188 +1,140 @@
-import { useTranslation } from "react-i18next";
 import {
-  FileCode2,
-  FileDiff,
-  GitBranch,
-  Globe,
-  MessageSquare,
-  MoreHorizontal,
-  Radio,
-  ShieldAlert,
-  Terminal,
-} from "lucide-react";
-import type { WorkspaceFileNode } from "@solir/protocol";
+  lazy,
+  Suspense,
+  startTransition,
+  useRef,
+  useId,
+  useState,
+  useCallback,
+  useSyncExternalStore,
+} from "react";
+import { NewBadge, gridClass, tileClass } from "./ShortcutTile";
+import { rankShortcuts } from "@solir/stave";
 import { useI18n } from "../../i18n";
-import { Button } from "../ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../ui/dropdown-menu";
+import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
+import { ShortcutMenu } from "./ShortcutMenu";
+import type { WorkbenchTool, ToolActions, ShortcutList } from "./workbenchTools";
 
-interface LaunchCardProps {
-  readonly testId: string;
-  readonly label: string;
-  readonly badge?: number;
-  readonly icon: typeof Terminal;
-  readonly onClick: () => void;
-}
+const CustomizeGrid = lazy(() => import("./CustomizeGrid"));
 
-function LaunchCard({ testId, label, badge, icon: Icon, onClick }: LaunchCardProps) {
+function ShortcutGrid({ tools, newIds, onOpen }: ShortcutList) {
   return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onClick}
-      className="group flex h-[84px] cursor-pointer flex-col justify-between rounded-xl bg-foreground/[0.045] p-3.5 text-left transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <div className="flex w-full items-center justify-between">
-        <Icon className="size-4 text-foreground/80 transition-colors group-hover:text-foreground" />
-        {Boolean(badge && badge > 0) && (
-          <span className="rounded-full bg-background/85 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
-            {badge}
-          </span>
-        )}
-      </div>
-      <span className="truncate text-[13px] font-medium text-foreground">{label}</span>
-    </button>
-  );
-}
-
-export function NewTabFileSuggestions({
-  matchingFiles,
-  onOpenFile,
-}: {
-  matchingFiles: readonly WorkspaceFileNode[];
-  onOpenFile: (path: string) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="mt-2.5 rounded-xl border border-border/80 bg-background/85 p-1.5 shadow-xs">
-      {matchingFiles.length === 0 && (
-        <div className="px-2.5 py-2 text-xs text-muted-foreground">
-          {t("workbench.noMatchingFiles")}
-        </div>
-      )}
-      {matchingFiles.map((file) => (
+    <div className={gridClass}>
+      {tools.map((tool) => (
         <button
-          key={file.path}
+          key={tool.id}
           type="button"
-          onClick={() => onOpenFile(file.path)}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-secondary"
+          className={tileClass}
+          title={tool.label}
+          data-testid={"solir-newtab-open-" + tool.id}
+          onClick={() => onOpen(tool)}
         >
-          <FileCode2 className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">{file.path}</span>
+          <span className="flex h-4 w-full items-center justify-between gap-1">
+            <tool.icon className="size-4 shrink-0" />
+            {newIds.has(tool.id) && <NewBadge />}
+          </span>
+          <span className="max-w-full truncate">{tool.label}</span>
         </button>
       ))}
     </div>
   );
 }
 
-function NewTabMoreToolsMenu({
-  onSelectTool,
-}: {
-  onSelectTool: (kind: string, title: string) => void;
-}) {
-  const { t } = useI18n();
-  const { t: tNat } = useTranslation(["web", "native"]);
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("workbench.moreToolsAria")}
-          title={t("workbench.moreToolsAria")}
-        >
-          <MoreHorizontal className="size-3.5 text-muted-foreground" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          onSelect={() => onSelectTool("tasks", tNat("native:workbench.tabApprovals"))}
-        >
-          <ShieldAlert className="size-3.5 text-muted-foreground" />
-          <span>{tNat("native:workbench.tabApprovals")}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => onSelectTool("threads", t("tabs.threads"))}>
-          <GitBranch className="size-3.5 text-muted-foreground" />
-          <span>{t("tabs.threads")}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => onSelectTool("sidechat", t("tabs.sideChat"))}>
-          <MessageSquare className="size-3.5 text-muted-foreground" />
-          <span>{t("tabs.sideChat")}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => onSelectTool("p2p", tNat("native:workbench.tabP2p"))}>
-          <Radio className="size-3.5 text-muted-foreground" />
-          <span>{tNat("native:workbench.tabP2p")}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+function useExpiry(expiresAt: number) {
+  const { scheduler } = useStaveGraph();
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!Number.isFinite(expiresAt)) return () => {};
+      const timer = scheduler.schedule(Math.max(0, expiresAt - Date.now()), notify);
+      return () => timer.cancel();
+    },
+    [expiresAt, scheduler]
   );
+  const expired = () => Date.now() >= expiresAt;
+  useSyncExternalStore(subscribe, expired, expired);
+}
+
+function focusDone(button: HTMLButtonElement | null) {
+  button?.focus();
 }
 
 export function NewTabLaunchSection({
-  supportsPty,
-  supportsBrowser,
-  diffsCount,
-  onOpenTerminal,
-  onOpenFiles,
-  onOpenDiff,
-  onOpenBrowser,
-  onSelectTool,
+  tools,
+  onOpen,
 }: {
-  supportsPty: boolean;
-  supportsBrowser: boolean;
-  diffsCount: number;
-  onOpenTerminal: () => void;
-  onOpenFiles: () => void;
-  onOpenDiff: () => void;
-  onOpenBrowser: () => void;
-  onSelectTool: (kind: string, title: string) => void;
+  readonly tools: readonly WorkbenchTool[];
+  readonly onOpen: ToolActions["onOpen"];
 }) {
   const { t } = useI18n();
-  const { t: tNat } = useTranslation(["web", "native"]);
+  const dispatch = useDispatch();
+  const heading = useId();
+  const [editing, setEditing] = useState(false);
+  const restoreFocus = useRef(false);
+  const finish = () => {
+    restoreFocus.current = true;
+    setEditing(false);
+  };
+  const triggerRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    button.focus({ preventScroll: true });
+  }, []);
+  const prefs = useSlice((s) => s.workspaceShortcuts);
+  const changes = useSlice((s) => s.diffs.length > 0);
+  const { ordered, shortcuts, newIds, expiresAt } = rankShortcuts(tools, prefs, changes);
+  useExpiry(expiresAt);
+  const pins = new Set(shortcuts.map((tool) => tool.id));
+  const save = (order: string[], selected: ReadonlySet<string>) =>
+    void dispatch({
+      kind: "workspace.setShortcuts",
+      order,
+      pins: order.filter((id) => selected.has(id)),
+    });
+  const onToggle = (id: string) => {
+    const selected = new Set(pins);
+    if (!selected.delete(id)) selected.add(id);
+    save(
+      ordered.map((tool) => tool.id),
+      selected
+    );
+  };
+  const actions = { tools: ordered, pins, newIds, onOpen, onToggle };
+  let title = t("workbench.openSection");
+  if (editing) title = t("workbench.customize");
   return (
-    <div className="mt-7">
-      <div className="mb-2.5 flex items-center justify-between px-0.5">
-        <span className="text-xs font-medium text-muted-foreground">
-          {t("workbench.openSection")}
-        </span>
-        <NewTabMoreToolsMenu onSelectTool={onSelectTool} />
-      </div>
-
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {supportsPty && (
-          <LaunchCard
-            testId="solir-newtab-open-terminal"
-            label={t("tabs.terminal")}
-            icon={Terminal}
-            onClick={onOpenTerminal}
+    <section aria-labelledby={heading} className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={heading} className="text-[13px] font-medium text-muted-foreground">
+          {title}
+        </h3>
+        {!editing && (
+          <ShortcutMenu
+            {...actions}
+            canReset={prefs.pins !== null || prefs.clicks.length > 0}
+            triggerRef={triggerRef}
+            onCustomize={() => startTransition(() => setEditing(true))}
           />
         )}
-        <LaunchCard
-          testId="solir-newtab-open-files"
-          label={tNat("native:workbench.tabFiles")}
-          icon={FileCode2}
-          onClick={onOpenFiles}
-        />
-        <LaunchCard
-          testId="solir-newtab-open-diff"
-          label={tNat("native:workbench.tabDiff")}
-          badge={diffsCount}
-          icon={FileDiff}
-          onClick={onOpenDiff}
-        />
-        {supportsBrowser && (
-          <LaunchCard
-            testId="solir-newtab-open-browser"
-            label={t("tabs.browser")}
-            icon={Globe}
-            onClick={onOpenBrowser}
-          />
+        {editing && (
+          <button
+            type="button"
+            className="h-7 cursor-pointer rounded-lg px-2 text-[13px] font-medium hover:bg-accent"
+            onClick={finish}
+            ref={focusDone}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") finish();
+            }}
+          >
+            {t("workbench.done")}
+          </button>
         )}
       </div>
-    </div>
+      <Suspense fallback={null}>
+        {editing && (
+          <CustomizeGrid {...actions} onExit={finish} onOrder={(order) => save(order, pins)} />
+        )}
+        {!editing && <ShortcutGrid {...actions} tools={shortcuts} />}
+      </Suspense>
+    </section>
   );
 }

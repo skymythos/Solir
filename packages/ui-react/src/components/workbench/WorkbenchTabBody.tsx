@@ -3,7 +3,12 @@ import { type WorkspaceTabDescriptor, detachedTabId, WORKSPACE_NEW_TAB_KIND } fr
 import { useI18n } from "../../i18n";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { useSlice } from "../../primitives/StaveContext";
-import { PluginSlotPanels } from "../workspace/MarketPluginPanelRenderer";
+import { PluginPanelCard } from "../workspace/PluginPanelCard";
+import {
+  collectActivePanels,
+  panelTarget,
+  PluginSlotPanels,
+} from "../workspace/MarketPluginPanelRenderer";
 import { EmbeddedBrowserSlotView } from "./EmbeddedBrowserSlotView";
 import { SideChatPanel } from "./SideChatPanel";
 import { TerminalTabView } from "./TerminalTabView";
@@ -22,8 +27,33 @@ interface TabBodyRenderArgs {
   readonly tab: WorkspaceTabDescriptor;
 }
 
+function PluginTab({ tab }: TabBodyRenderArgs) {
+  const { t } = useI18n();
+  const plugins = useSlice((s) => s.plugins);
+  const entry = collectActivePanels(plugins, "workbench_tab").find(
+    (panel) => panelTarget(panel) === tab.targetId
+  );
+  if (!entry)
+    return (
+      <output className="m-auto text-sm text-muted-foreground">
+        {t("workbench.pluginUnavailable")}
+      </output>
+    );
+  return (
+    <div className="solir-thin-scroll overflow-y-auto">
+      <PluginPanelCard
+        pluginId={entry.pluginId}
+        pluginName={entry.pluginName}
+        panel={entry.panel}
+        projectId={tab.projectId}
+      />
+    </div>
+  );
+}
+
 const TAB_BODY_RENDERERS: Readonly<Record<string, (args: TabBodyRenderArgs) => ReactNode>> = {
   [WORKSPACE_NEW_TAB_KIND]: ({ tab }) => <WorkbenchNewTabView tab={tab} />,
+  plugin: ({ tab }) => <PluginTab tab={tab} />,
   diff: ({ tab }) => <WorkbenchDiffTab focusPath={tab.targetId} />,
   files: () => <WorkbenchFilesTab />,
   tasks: () => <WorkbenchApprovalsTab />,
