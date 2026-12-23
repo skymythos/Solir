@@ -24,6 +24,16 @@ var (
 )
 
 var builtinWorkerScripts = map[string]string{
+	"solir.data-explorer": `#!/bin/sh
+set -eu
+case "$SOLIR_VIEWER_EXTENSION" in
+  .jsonl|.ndjson)
+    awk 'BEGIN { printf "[" } NF { if (n++) printf ","; print } END { print "]" }'
+    ;;
+  .json|.csv|.tsv) cat ;;
+  *) exit 2 ;;
+esac
+`,
 	"solir.git-worktree-lens": `#!/bin/sh
 set -eu
 ACTION="${SOLIR_PLUGIN_ACTION:-${1:-refresh_worktrees}}"
@@ -152,6 +162,17 @@ func builtinWorkerSHA256(pluginID string) string {
 
 func builtinCatalogManifests() []PluginManifest {
 	return []PluginManifest{
+		{
+			ID: "solir.data-explorer", Name: "Data Explorer", Version: "1.0.0", Author: "Solir Core",
+			Description: "Inspect JSON and JSON Lines as a tree, or sort and filter CSV and TSV tables. Runs offline on the file you choose.",
+			PublisherID: builtinPublisherID, IssuedAt: "2026-12-23T00:00:00Z", Capabilities: []string{"file_viewer"},
+			WorkerEntrypoint: builtinWorkerEntrypoint, WorkerSHA256: builtinWorkerSHA256("solir.data-explorer"),
+			Viewers: []FileViewer{
+				{ID: "tree", Title: "JSON Tree", Extensions: []string{".json", ".jsonl", ".ndjson"}, Format: "json"},
+				{ID: "csv", Title: "Data Table", Extensions: []string{".csv"}, Format: "csv"},
+				{ID: "tsv", Title: "Data Table", Extensions: []string{".tsv"}, Format: "tsv"},
+			},
+		},
 		{
 			ID:               "solir.git-worktree-lens",
 			Name:             "Git Worktree Lens",

@@ -32,7 +32,15 @@ type PluginPanelSpec struct {
 	Actions         []string `json:"actions,omitempty"`
 }
 
+type FileViewer struct {
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	Extensions []string `json:"extensions"`
+	Format     string   `json:"format"`
+}
+
 type PluginManifest struct {
+	Viewers          []FileViewer            `json:"viewers,omitempty"`
 	ID               string                  `json:"id"`
 	Name             string                  `json:"name"`
 	Version          string                  `json:"version"`

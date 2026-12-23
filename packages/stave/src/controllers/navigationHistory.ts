@@ -94,6 +94,7 @@ function revealPoint(
       ...doc,
       highlightLine: point.line + 1,
       reveal: point,
+      viewer: undefined,
     }),
     codeNavigation: { ...state.codeNavigation, trails },
   });

@@ -36,6 +36,7 @@ export function editDocument(ctx: ControllerContext, intent: ParsedIntentByKind<
         draft,
         reveal: undefined,
         highlightLine: null,
+        viewer: undefined,
       }),
       workspaceTabs: promotePreviewTab(view.workspaceTabs, tabId),
     };
@@ -179,7 +180,7 @@ function refreshChangedDocuments(ctx: ControllerContext, state: StaveState, prev
     const current = ctx.store.getState();
     if (current.sessionViewKey !== state.sessionViewKey || current.documents.get(tab.id) !== file)
       continue;
-    const next = { ...file, requestId: crypto.randomUUID(), loading: true };
+    const next = { ...file, requestId: crypto.randomUUID(), viewer: undefined, loading: true };
     ctx.store.setState(patchDocument(current, tab.id, next));
     void loadDocument(ctx, tab, next);
   }

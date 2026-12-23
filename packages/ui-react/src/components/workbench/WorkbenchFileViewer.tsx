@@ -1,4 +1,5 @@
 import { useSlice } from "../../primitives/StaveContext";
+import { ExtensionViewer } from "./ExtensionViewer";
 import { CodeLocations } from "./CodeLocations";
 import { NavigationTip } from "./CodeNavigationMenu";
 import { ConfirmFileClose } from "./ConfirmFileClose";
@@ -31,17 +32,33 @@ function DocumentPane() {
       className="@container flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background"
     >
       <WorkbenchFileHeader m={m} />
-      <FileStatus m={m} />
-      <FileComparison m={m} />
+      {!m.extension.view && (
+        <>
+          <FileStatus m={m} />
+          <FileComparison m={m} />
+        </>
+      )}
       <div className="relative flex min-h-0 flex-1">
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1" style={{ paddingTop: findInset(m) }}>
-            <WorkbenchFileBody m={m} />
-          </div>
-          <FileOverlays m={m} />
-          <CodeLocations m={m} />
-          <NavigationTip nav={m.navigation} />
-          {m.path && m.comment && <InlineFileAnnotationBar m={m} selection={m.comment} />}
+        <div className="relative flex min-w-0 flex-1 flex-col" ref={m.extension.attach}>
+          {m.extension.view && (
+            <ExtensionViewer
+              key={m.file.requestId}
+              model={m.extension}
+              viewer={m.extension.view}
+              path={m.hostPath}
+            />
+          )}
+          {!m.extension.view && (
+            <>
+              <div className="flex min-h-0 flex-1" style={{ paddingTop: findInset(m) }}>
+                <WorkbenchFileBody m={m} />
+              </div>
+              <FileOverlays m={m} />
+              <CodeLocations m={m} />
+              <NavigationTip nav={m.navigation} />
+              {m.path && m.comment && <InlineFileAnnotationBar m={m} selection={m.comment} />}
+            </>
+          )}
         </div>
         {m.tree && (
           <WorkspaceTree

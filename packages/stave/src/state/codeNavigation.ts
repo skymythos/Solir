@@ -20,5 +20,9 @@ export function navigationChanged(state: StaveState, previous: StaveState) {
     return true;
   const current = selectedFile(state);
   const before = selectedFile(previous);
-  return current.requestId !== before.requestId || current.revision !== before.revision;
+  return (
+    current.requestId !== before.requestId ||
+    current.revision !== before.revision ||
+    current.viewer?.handler !== before.viewer?.handler
+  );
 }

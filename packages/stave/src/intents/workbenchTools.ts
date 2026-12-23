@@ -3,6 +3,13 @@ import type { NavigationAction, NavigationSetting } from "../state/codeNavigatio
 
 export type WorkbenchToolIntent = (
   | {
+      readonly kind: "viewer.switch";
+      readonly requestId: string;
+      readonly action: "inspect" | "builtin" | "open";
+      readonly handler?: string;
+      readonly grant?: "once" | "always";
+    }
+  | {
       readonly kind: "navigation.settings";
       readonly action: NavigationSetting;
       readonly projectId?: string;

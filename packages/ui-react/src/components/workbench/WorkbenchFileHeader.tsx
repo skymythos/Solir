@@ -136,7 +136,7 @@ function FileMenu({ m }: { m: FileViewer }) {
   const { t } = useI18n();
   return (
     <ToolMenu label={t("viewer.options")}>
-      <SourceOptions m={m} />
+      {!m.extension.view && <SourceOptions m={m} />}
       {m.actions.canExport && (
         <ToolItem
           run={m.actions.saveCopy}
@@ -151,9 +151,11 @@ function FileMenu({ m }: { m: FileViewer }) {
         {t("viewer.absolute")}
       </ToolItem>
       <DropdownMenuSeparator />
-      <ToolItem run={m.toggleComment} checked={!!m.comment}>
-        {t("viewer.comment")}
-      </ToolItem>
+      {!m.extension.view && (
+        <ToolItem run={m.toggleComment} checked={!!m.comment}>
+          {t("viewer.comment")}
+        </ToolItem>
+      )}
       <ToolItem
         run={() => {
           if (m.dirty) return m.setDiscard("reload");
@@ -240,7 +242,7 @@ export function WorkbenchFileHeader({ m }: { m: FileViewer }) {
         )}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
-        {m.path && <FileActions m={m} />}
+        {m.path && !m.extension.view && <FileActions m={m} />}
         {m.path && (
           <>
             <FileViewerMenu m={m} />

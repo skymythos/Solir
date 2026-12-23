@@ -112,8 +112,8 @@ func flipFirstHexByte(t *testing.T, rawHex string) string {
 
 func TestBuiltinCatalogAndInstallByCatalogID(t *testing.T) {
 	bundles := BuiltinCatalogBundles()
-	if len(bundles) != 8 {
-		t.Fatalf("expected 8 builtin catalog bundles, got %d", len(bundles))
+	if len(bundles) != 9 {
+		t.Fatalf("expected 9 builtin catalog bundles, got %d", len(bundles))
 	}
 	wantSlots := map[string]string{
 		"solir.git-worktree-lens":     PanelSlotWorkbenchTab,

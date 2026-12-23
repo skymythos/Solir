@@ -74,6 +74,7 @@ export interface ViewStorage {
 }
 
 export interface FileDocument {
+  readonly viewer?: import("./viewerTypes").ViewerState;
   readonly totalSize?: number;
   readonly missing?: boolean;
   readonly redacted?: boolean;

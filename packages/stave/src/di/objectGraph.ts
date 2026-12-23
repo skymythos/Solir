@@ -19,6 +19,7 @@ import { createPortalHandlers, UserInputPromptHub } from "../controllers/portalC
 import { createWorkspaceRefresh } from "../controllers/projectHelpers";
 import { setTerminalExit } from "../state/terminal";
 import { PtyChunkHub } from "../controllers/ptyChunkHub";
+import { createFileViewerController } from "../controllers/fileViewers";
 import { createNavigationController } from "../controllers/codeNavigation";
 import { createPtyController } from "../controllers/ptyController";
 import { createRemoteSshHandlers } from "../controllers/remoteSshController";
@@ -162,11 +163,13 @@ function receiveEnvelope(
 function attachDocumentTools(ctx: ControllerContext) {
   const detachFiles = attachFileRestoration(ctx);
   const navigation = createNavigationController(ctx);
+  const viewers = createFileViewerController(ctx);
   return {
-    handlers: { ...navigation.handlers },
+    handlers: { ...navigation.handlers, ...viewers.handlers },
     dispose() {
       detachFiles();
       navigation.dispose();
+      viewers.dispose();
     },
   };
 }
