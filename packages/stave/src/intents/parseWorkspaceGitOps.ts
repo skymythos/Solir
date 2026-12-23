@@ -53,36 +53,45 @@ function parseGitStatus(intent: IntentByKind<"git.status">): ParsedIntentResult 
 
 function parseGitStageUnstage(intent: IntentByKind<"git.stageUnstage">): ParsedIntentResult {
   const projectId = parseNonEmptyTrimmed(intent.projectId);
-  if (!projectId) return { ok: false };
   const paths = parsePathList(intent.paths);
-  const all = Boolean(intent.all);
-  let patch: string | undefined;
-  if (intent.patch !== undefined && intent.patch.length > 0) {
-    patch = intent.patch;
-  }
-  if (!all && paths.length === 0 && !patch) return { ok: false };
+  if (!projectId || !intent.reviewId || !paths.length || paths.length !== intent.paths.length)
+    return { ok: false };
   return {
     ok: true,
     intent: {
       kind: "git.stageUnstage",
+      reviewId: intent.reviewId,
       projectId,
       sessionId: parseOptionalNonEmptyTrimmed(intent.sessionId),
       paths,
       stage: Boolean(intent.stage),
-      all,
-      patch,
     },
   };
+}
+
+function parseGitHunk(intent: IntentByKind<"git.changeHunk">): ParsedIntentResult {
+  if (
+    !intent.reviewId ||
+    !intent.projectId ||
+    !intent.path ||
+    !intent.patch ||
+    intent.patch.length > 32768 ||
+    !["stage", "unstage", "discard"].includes(intent.action)
+  )
+    return { ok: false };
+  return { ok: true, intent };
 }
 
 function parseGitDiscard(intent: IntentByKind<"git.discard">): ParsedIntentResult {
   const projectId = parseNonEmptyTrimmed(intent.projectId);
   const paths = parsePathList(intent.paths);
-  if (!projectId || paths.length === 0) return { ok: false };
+  if (!projectId || !intent.reviewId || paths.length === 0 || paths.length !== intent.paths.length)
+    return { ok: false };
   return {
     ok: true,
     intent: {
       kind: "git.discard",
+      reviewId: intent.reviewId,
       projectId,
       sessionId: parseOptionalNonEmptyTrimmed(intent.sessionId),
       paths,
@@ -94,19 +103,20 @@ function parseGitDiscard(intent: IntentByKind<"git.discard">): ParsedIntentResul
 function parseGitCommit(intent: IntentByKind<"git.commit">): ParsedIntentResult {
   const projectId = parseNonEmptyTrimmed(intent.projectId);
   if (!projectId) return { ok: false };
-  const amend = Boolean(intent.amend);
+  if (!intent.reviewId) return { ok: false };
   const message = parseNonEmptyTrimmed(intent.message);
-  if (!message && !amend) {
+  if (!message) {
     return { ok: false, toast: "Commit message is required" };
   }
   return {
     ok: true,
     intent: {
       kind: "git.commit",
+      reviewId: intent.reviewId,
       projectId,
       sessionId: parseOptionalNonEmptyTrimmed(intent.sessionId),
-      message: message ?? "",
-      amend,
+      message,
+      includePaths: parsePathList(intent.includePaths),
     },
   };
 }
@@ -167,6 +177,7 @@ function parseGitLogAndSync(intent: IntentByKind<"git.logAndSync">): ParsedInten
 export const WORKSPACE_GIT_INTENT_PARSERS = {
   "git.status": parseGitStatus,
   "git.stageUnstage": parseGitStageUnstage,
+  "git.changeHunk": parseGitHunk,
   "git.discard": parseGitDiscard,
   "git.commit": parseGitCommit,
   "git.branches": parseGitBranches,

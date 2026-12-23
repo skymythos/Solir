@@ -1,4 +1,10 @@
 import {
+  acknowledgeNotes,
+  deliverReviewBatch,
+  saveReviewNote,
+  type ReviewBatch,
+} from "./reviewNotes";
+import {
   AttentionAckRequestSchema,
   AttentionAckResponseSchema,
   ClefOp,
@@ -27,7 +33,11 @@ export type OrchestrationReviewHandlers = Pick<
 
 function formatNoteLocation(note: InlineDiffReviewNote): string {
   if (note.lineNumber === null) return note.filePath;
-  return `${note.filePath}:${note.lineNumber}`;
+  let lines = String(note.lineNumber);
+  if (note.lineStart && note.lineStart !== note.lineNumber) lines = note.lineStart + "-" + lines;
+  const location = note.filePath + ":" + lines;
+  if (note.side === "old") return location + " (original)";
+  return location;
 }
 
 function formatSingleReviewNote(note: InlineDiffReviewNote, index: number): string {
@@ -36,7 +46,11 @@ function formatSingleReviewNote(note: InlineDiffReviewNote, index: number): stri
   if (!trimmedLine) {
     return `${header}\n   ${note.comment}`;
   }
-  return `${header}\n   > \`${trimmedLine}\`\n   ${note.comment}`;
+  const excerpt = trimmedLine
+    .split("\n")
+    .map((line) => "   > `" + line.replaceAll("`", "\\`") + "`")
+    .join("\n");
+  return `${header}\n${excerpt}\n   ${note.comment}`;
 }
 
 export function formatReviewNotesPrompt(
@@ -62,18 +76,11 @@ function clearProjectReviewNotes(ctx: ControllerContext, projectId: string): voi
   }));
 }
 
-interface DeliverNotesPayload {
-  readonly intent: ParsedIntentByKind<"review.deliverNotes">;
-  readonly formattedPrompt: string;
-  readonly noteCount: number;
-  readonly idempotencyKey: string;
-}
-
 async function deliverNotesWhileStreaming(
   ctx: ControllerContext,
-  payload: DeliverNotesPayload
+  payload: ReviewBatch
 ): Promise<void> {
-  const { intent, formattedPrompt, noteCount, idempotencyKey } = payload;
+  const { intent, formattedPrompt, notes, idempotencyKey } = payload;
   await runWithErrorToast(ctx, "Failed to deliver review notes", async () => {
     const res = await ctx.clef.call({
       op: ClefOp.SESSION_STEER,
@@ -85,8 +92,10 @@ async function deliverNotesWhileStreaming(
       resSchema: SessionSteerResponseSchema,
       idempotencyKey,
     });
-    clearProjectReviewNotes(ctx, intent.projectId);
-    const label = formatNoteCountLabel(noteCount);
+    if (!res.queuedInstead && !res.delivered)
+      throw new Error("Review delivery was not acknowledged");
+    acknowledgeNotes(ctx.store, payload);
+    const label = formatNoteCountLabel(notes.length);
     if (res.queuedInstead) {
       ctx.showToast(`Queued ${label}`);
       return;
@@ -98,9 +107,9 @@ async function deliverNotesWhileStreaming(
 async function deliverNotesViaChat(
   ctx: ControllerContext,
   chatHandlers: ChatHandlers,
-  payload: DeliverNotesPayload
+  payload: ReviewBatch
 ): Promise<void> {
-  const { intent, formattedPrompt, noteCount, idempotencyKey } = payload;
+  const { intent, formattedPrompt, notes, idempotencyKey } = payload;
   const state = ctx.store.getState();
   const prompt = parseNonEmptyTrimmed(formattedPrompt);
   const cli = parseNonEmptyTrimmed(state.selectedCli);
@@ -115,8 +124,8 @@ async function deliverNotesViaChat(
     idempotencyKey: parsedKey,
   });
   if (!ctx.store.getState().processedIdempotencyKeys[parsedKey]) return;
-  clearProjectReviewNotes(ctx, intent.projectId);
-  ctx.showToast(`Delivered ${formatNoteCountLabel(noteCount)}`);
+  acknowledgeNotes(ctx.store, payload);
+  ctx.showToast(`Delivered ${formatNoteCountLabel(notes.length)}`);
 }
 
 function handleAttentionAck(
@@ -157,33 +166,8 @@ export function createOrchestrationReviewHandlers(
   ctx: ControllerContext,
   chatHandlers: ChatHandlers
 ): OrchestrationReviewHandlers {
-  let localSeq = 0;
-  const nextSeq = () => {
-    localSeq += 1;
-    return localSeq;
-  };
-
   return {
-    "review.addDiffNote": (intent) => {
-      const note: InlineDiffReviewNote = {
-        id: `rev-${Date.now()}-${nextSeq()}`,
-        projectId: intent.projectId,
-        filePath: intent.filePath,
-        lineNumber: intent.lineNumber,
-        lineText: intent.lineText,
-        comment: intent.comment,
-        createdAt: new Date().toISOString(),
-      };
-      ctx.store.setState((s) => {
-        const prev = s.reviewNotesByProjectId[intent.projectId] ?? [];
-        return {
-          reviewNotesByProjectId: {
-            ...s.reviewNotesByProjectId,
-            [intent.projectId]: [...prev, note],
-          },
-        };
-      });
-    },
+    "review.addDiffNote": (intent) => saveReviewNote(ctx.store, intent),
     "review.removeDiffNote": (intent) => {
       ctx.store.setState((s) => {
         const prev = s.reviewNotesByProjectId[intent.projectId] ?? [];
@@ -205,17 +189,18 @@ export function createOrchestrationReviewHandlers(
         ctx.showToast("No review notes queued");
         return;
       }
-      const payload: DeliverNotesPayload = {
+      const payload: ReviewBatch = {
         intent,
         formattedPrompt: formatReviewNotesPrompt(notes, intent.summaryPrompt),
-        noteCount: notes.length,
-        idempotencyKey: `review-notes-${Date.now()}-${nextSeq()}`,
+        notes,
+        viewKey: state.sessionViewKey,
+        idempotencyKey: "review-notes-" + globalThis.crypto.randomUUID(),
       };
-      if (state.streamingBySession[intent.sessionId]) {
-        await deliverNotesWhileStreaming(ctx, payload);
-        return;
-      }
-      await deliverNotesViaChat(ctx, chatHandlers, payload);
+      await deliverReviewBatch(ctx.store, payload, () => {
+        if (state.streamingBySession[intent.sessionId])
+          return deliverNotesWhileStreaming(ctx, payload);
+        return deliverNotesViaChat(ctx, chatHandlers, payload);
+      });
     },
     "worktree.dismissRecoveryNotice": () => {
       ctx.store.setState({ worktreeRecoveryNotice: null });

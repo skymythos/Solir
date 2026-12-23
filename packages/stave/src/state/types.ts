@@ -174,8 +174,14 @@ export interface StaveState
   readonly sessions: readonly SessionSummary[];
   readonly employees: readonly EmployeeSummary[];
   readonly automations: readonly AutomationSummary[];
+  readonly review?: import("./toolViews").ReviewSnapshot;
   readonly diffs: readonly DiffFileSummary[];
   readonly files: readonly WorkspaceFileNode[];
+  readonly exportingFile?: string;
+  readonly fileClose?: import("./viewTypes").FileClose;
+  readonly fileSearch?: import("./toolViews").FileSearch;
+  readonly searchRecall?: import("./toolViews").SearchRecall;
+  readonly fileCatalog?: import("./toolViews").TreeCatalog;
   readonly clis: readonly CLIRuntimeInfo[];
   readonly maas: MaasStateSnapshot;
   readonly maasBusyAction: string | null;

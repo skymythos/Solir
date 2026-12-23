@@ -29,6 +29,7 @@ import {
   createStorageCleanupHandlers,
   type StorageCleanupHandlers,
 } from "./storageCleanupHandlers";
+import { createToolHandlers, type ToolHandlers } from "./toolController";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 
 type WorkspaceConfigPortPrHandlers = Pick<
@@ -41,7 +42,8 @@ type WorkspaceConfigPortPrHandlers = Pick<
   | "githubPr.create"
 >;
 
-export type WorkspaceOpsHandlers = WorkspaceFileOpsHandlers &
+export type WorkspaceOpsHandlers = ToolHandlers &
+  WorkspaceFileOpsHandlers &
   WorkspaceGitHandlers &
   StorageCleanupHandlers &
   WorkspaceConfigPortPrHandlers;
@@ -250,6 +252,7 @@ async function handleGithubPrCreate(
 
 export function createWorkspaceOpsHandlers(ctx: ControllerContext): WorkspaceOpsHandlers {
   return {
+    ...createToolHandlers(ctx),
     ...createWorkspaceFileOpsHandlers(ctx),
     ...createWorkspaceGitHandlers(ctx),
     ...createStorageCleanupHandlers(ctx),

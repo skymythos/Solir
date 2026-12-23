@@ -3,7 +3,6 @@ import type {
   CollaborationModeName,
   DagSnapshotSummary,
   GuardianPolicyState,
-  InlineDiffReviewNote,
   PendingUserInputPrompt,
   PlanGoalSnapshot,
   QueuedMessageItem,
@@ -25,7 +24,6 @@ export interface StaveOrchestrationState {
   readonly trustLedger: readonly TrustLedgerItem[];
   readonly guardianPolicy: GuardianPolicyState;
   readonly auditReceipts: readonly AuditReceiptItem[];
-  readonly reviewNotesByProjectId: Readonly<Record<string, readonly InlineDiffReviewNote[]>>;
   readonly worktreeRecoveryNotice: WorktreeRecoveryNotice | null;
   readonly sessionSearchQuery: string;
   readonly sessionSearchHits: readonly SessionSearchHitSummary[];
@@ -47,7 +45,6 @@ export const INITIAL_ORCHESTRATION_STATE: StaveOrchestrationState = {
     allowLowRiskWorkspaceWrites: false,
   },
   auditReceipts: [],
-  reviewNotesByProjectId: {},
   worktreeRecoveryNotice: null,
   sessionSearchQuery: "",
   sessionSearchHits: [],

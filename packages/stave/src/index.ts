@@ -1,6 +1,14 @@
 export * from "./types/json";
 export * from "./a2ui/types";
 export {
+  DEVICE_PRESETS,
+  DEVICE_LIMITS,
+  deviceSize,
+  deviceLayout,
+  type ViewSize,
+  type DeviceId,
+} from "./state/browserDevices";
+export {
   getPointerValue,
   isPlainRecord,
   parseA2uiNDJSON,
@@ -15,6 +23,23 @@ export * from "./scheduler";
 export * from "./clef/client";
 export * from "./clef/errors";
 export * from "./state/store";
+export { writableCopy } from "./state/reviewState";
+export {
+  activeToolOptions,
+  scopedReview,
+  reviewKey,
+  REVIEW_SOURCES,
+  type ReviewSource,
+  type ReviewContext,
+  type ReviewAnchor,
+  type ReviewDirection,
+  type FileSearch,
+  type FileSearchLine,
+  type ToolOptions,
+  type ReviewMedia,
+  type FileAttribution,
+  type AttributionRead,
+} from "./state/toolViews";
 export { rankShortcuts } from "./state/workspaceShortcuts";
 export type {
   ShortcutPreferences,
@@ -24,8 +49,9 @@ export type {
 export { projectMainSession, panelKeyForSession } from "./state/projectSessions";
 export { panelWidth, PANEL_LIMITS } from "./state/panelStorage";
 export { isBoundResource, activeWorkspaceDir } from "./state/resourceTabs";
-export { selectedFile, protectedFile } from "./state/fileDocuments";
+export { selectedFile, protectedFile, completeFile } from "./state/fileDocuments";
 export * from "./state/sessionOverview";
+export { toolSession } from "./state/toolWorkspace";
 export { deriveSessionContextUsage, resolveContextWindowLimit } from "./state/contextUsage";
 export { isSessionCliLocked, resolveModelEffortLevels } from "./state/cliSelection";
 export {

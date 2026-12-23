@@ -1,4 +1,7 @@
 import type { ProjectConfigScriptPhase } from "@solir/protocol";
+import { canonicalFilePath } from "../state/fileDocuments";
+import { parseReviewAnchor } from "./parseReviewAnchor";
+import { parseToolOptions } from "./parseToolOptions";
 import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import { parseNonNegInt, WORKSPACE_GIT_INTENT_PARSERS } from "./parseWorkspaceGitOps";
@@ -130,6 +133,83 @@ function parseGithubPrCreate(intent: IntentByKind<"githubPr.create">): ParsedInt
 }
 
 export const WORKSPACE_OPS_INTENT_PARSERS = {
+  "tool.adjust": (intent: IntentByKind<"tool.adjust">): ParsedIntentResult => {
+    const options = parseToolOptions(intent.options);
+    if (!intent.tabId || !intent.viewKey || !options) return { ok: false };
+    return { ok: true, intent: { ...intent, options } };
+  },
+  "review.media": (intent: IntentByKind<"review.media">): ParsedIntentResult => {
+    const { path } = intent;
+    if (
+      !path ||
+      path.length > 4096 ||
+      canonicalFilePath(path) !== path ||
+      !/[.](pdf|png|jpe?g|gif|webp|bmp|ico)$/i.test(path)
+    )
+      return { ok: false };
+    return { ok: true, intent };
+  },
+  "review.context": (intent: IntentByKind<"review.context">): ParsedIntentResult => {
+    const { gap, path, direction } = intent;
+    if (!Number.isSafeInteger(gap) || gap < 0 || gap > 1000000) return { ok: false };
+    if (!path || path.length > 4096 || !["up", "down", "all"].includes(direction))
+      return { ok: false };
+    return { ok: true, intent };
+  },
+  "review.compose": (intent: IntentByKind<"review.compose">): ParsedIntentResult => {
+    if (typeof intent.comment !== "string") return { ok: false };
+    if (intent.target == null) return { ok: true, intent };
+    const target = parseReviewAnchor(intent.target);
+    if (!target) return { ok: false };
+    return { ok: true, intent: { ...intent, target } };
+  },
+  "files.search": (intent: IntentByKind<"files.search">): ParsedIntentResult => {
+    const { directory, query, fileMask, id, viewKey } = intent;
+    if (
+      !id ||
+      !viewKey ||
+      id.length > 128 ||
+      directory.length > 4096 ||
+      canonicalFilePath(directory) !== directory
+    )
+      return { ok: false };
+    if (
+      !query.trim() ||
+      [...query].length > 256 ||
+      fileMask.length > 256 ||
+      /[\0\r\n]/.test(query + fileMask)
+    )
+      return { ok: false };
+    return { ok: true, intent };
+  },
+  "files.endSearch": (intent: IntentByKind<"files.endSearch">): ParsedIntentResult => {
+    if (!intent.id || intent.id.length > 128) return { ok: false };
+    return { ok: true, intent };
+  },
+  "files.browse": (intent: IntentByKind<"files.browse">): ParsedIntentResult => {
+    const { directory, filter } = intent;
+    if (
+      directory !== undefined &&
+      (filter !== undefined ||
+        directory.length > 4096 ||
+        canonicalFilePath(directory) !== directory)
+    )
+      return { ok: false };
+    if (filter !== undefined && (!filter.trim() || filter.length > 4096)) return { ok: false };
+    return { ok: true, intent: { ...intent, filter: filter?.trim() } };
+  },
+  "file.saveCopy": (intent: IntentByKind<"file.saveCopy">): ParsedIntentResult => {
+    if (!intent.path || canonicalFilePath(intent.path) !== intent.path) return { ok: false };
+    return { ok: true, intent };
+  },
+  "review.read": (intent: IntentByKind<"review.read">): ParsedIntentResult => ({
+    ok: true,
+    intent,
+  }),
+  "file.attribution": (intent: IntentByKind<"file.attribution">): ParsedIntentResult => ({
+    ok: true,
+    intent,
+  }),
   "file.edit": (intent: IntentByKind<"file.edit">): ParsedIntentResult => {
     if (!intent.tabId || !intent.viewKey || typeof intent.content !== "string")
       return { ok: false };

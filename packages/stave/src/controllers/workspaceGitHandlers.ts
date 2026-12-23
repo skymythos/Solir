@@ -2,17 +2,12 @@ import {
   ClefOp,
   GitBranchesRequestSchema,
   GitBranchesResponseSchema,
-  GitCommitRequestSchema,
-  GitCommitResponseSchema,
-  GitDiscardRequestSchema,
   GitLogAndSyncRequestSchema,
   GitLogAndSyncResponseSchema,
-  GitStageUnstageRequestSchema,
   GitStashRequestSchema,
   GitStashResponseSchema,
   GitStatusRequestSchema,
   GitStatusResponseSchema,
-  type GitStatusResponse,
 } from "@solir/protocol";
 import {
   mapGitBranchesResponse,
@@ -21,14 +16,22 @@ import {
   mapGitStatusResponse,
 } from "../clef/workspaceOpsMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { runWithErrorToast, type ControllerContext } from "./types";
+import {
+  handleGitHunk,
+  handleGitStageUnstage,
+  handleGitDiscard,
+  handleGitCommit,
+  runGitOp,
+} from "./workspaceGitMutations";
+import { type ControllerContext } from "./types";
 import { matchesWorkspace } from "../state/sessionView";
-import { refreshGitStatusAndDiff, resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
+import { refreshGitStatusAndDiff } from "./workspaceOpsRefresh";
 
 export type WorkspaceGitHandlers = Pick<
   ParsedIntentRegistry,
   | "git.status"
   | "git.stageUnstage"
+  | "git.changeHunk"
   | "git.discard"
   | "git.commit"
   | "git.branches"
@@ -36,47 +39,10 @@ export type WorkspaceGitHandlers = Pick<
   | "git.logAndSync"
 >;
 
-interface GitOpTarget {
-  readonly projectId: string;
-  readonly sessionId?: string;
-}
-
-async function runGitOp(
-  ctx: ControllerContext,
-  target: GitOpTarget,
-  fallbackError: string,
-  task: (sessionId: string) => Promise<void>
-): Promise<void> {
-  const origin = ctx.store.getState();
-  ctx.store.setState({ gitBusy: true });
-  try {
-    const sessionId = resolveWorkspaceSessionId(
-      ctx.store.getState(),
-      target.projectId,
-      target.sessionId
-    );
-    await runWithErrorToast(ctx, fallbackError, () => task(sessionId));
-  } finally {
-    if (origin.sessionViewKey === ctx.store.getState().sessionViewKey)
-      ctx.store.setState({ gitBusy: false });
-  }
-}
-
-function applyPopulatedGitStatus(ctx: ControllerContext, res: GitStatusResponse): void {
-  if (!res.isGitRepo && !res.branch && res.files.length === 0) return;
-  ctx.store.setState({ gitStatus: mapGitStatusResponse(res) });
-}
-
 function resolveBranchDetail(refusedUnmergedWork: boolean, detail: string): string | null {
   if (detail) return detail;
   if (refusedUnmergedWork) return "Branch has unmerged commits";
   return null;
-}
-
-function formatCommitToast(summary: string, commitSha: string): string {
-  if (summary) return summary;
-  if (commitSha) return `Committed ${commitSha}`;
-  return "Commit created";
 }
 
 async function handleGitStatus(
@@ -92,75 +58,6 @@ async function handleGitStatus(
     });
     if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     ctx.store.setState({ gitStatus: mapGitStatusResponse(res) });
-  });
-}
-
-async function handleGitStageUnstage(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"git.stageUnstage">
-): Promise<void> {
-  await runGitOp(ctx, intent, "Failed to update git staging area", async (sessionId) => {
-    const res = await ctx.clef.call({
-      op: ClefOp.GIT_STAGE_UNSTAGE,
-      reqSchema: GitStageUnstageRequestSchema,
-      reqInit: {
-        projectId: intent.projectId,
-        sessionId,
-        paths: [...intent.paths],
-        stage: intent.stage,
-        all: intent.all,
-        patch: intent.patch ?? "",
-      },
-      resSchema: GitStatusResponseSchema,
-    });
-    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
-    applyPopulatedGitStatus(ctx, res);
-    await refreshGitStatusAndDiff(ctx, intent.projectId, sessionId);
-  });
-}
-
-async function handleGitDiscard(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"git.discard">
-): Promise<void> {
-  await runGitOp(ctx, intent, "Failed to discard git changes", async (sessionId) => {
-    const res = await ctx.clef.call({
-      op: ClefOp.GIT_DISCARD,
-      reqSchema: GitDiscardRequestSchema,
-      reqInit: {
-        projectId: intent.projectId,
-        sessionId,
-        paths: [...intent.paths],
-        includeUntracked: intent.includeUntracked,
-      },
-      resSchema: GitStatusResponseSchema,
-    });
-    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
-    applyPopulatedGitStatus(ctx, res);
-    await refreshGitStatusAndDiff(ctx, intent.projectId, sessionId);
-  });
-}
-
-async function handleGitCommit(
-  ctx: ControllerContext,
-  intent: ParsedIntentByKind<"git.commit">
-): Promise<void> {
-  await runGitOp(ctx, intent, "Failed to create git commit", async (sessionId) => {
-    const res = await ctx.clef.call({
-      op: ClefOp.GIT_COMMIT,
-      reqSchema: GitCommitRequestSchema,
-      reqInit: {
-        projectId: intent.projectId,
-        sessionId,
-        message: intent.message,
-        amend: intent.amend,
-      },
-      resSchema: GitCommitResponseSchema,
-    });
-    if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
-    ctx.store.setState({ gitLastDetail: res.summary || res.commitSha || null });
-    ctx.showToast(formatCommitToast(res.summary, res.commitSha));
-    await refreshGitStatusAndDiff(ctx, intent.projectId, sessionId);
   });
 }
 
@@ -257,6 +154,7 @@ export function createWorkspaceGitHandlers(ctx: ControllerContext): WorkspaceGit
   return {
     "git.status": (intent) => handleGitStatus(ctx, intent),
     "git.stageUnstage": (intent) => handleGitStageUnstage(ctx, intent),
+    "git.changeHunk": (intent) => handleGitHunk(ctx, intent),
     "git.discard": (intent) => handleGitDiscard(ctx, intent),
     "git.commit": (intent) => handleGitCommit(ctx, intent),
     "git.branches": (intent) => handleGitBranches(ctx, intent),

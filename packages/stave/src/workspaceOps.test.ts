@@ -1,5 +1,6 @@
 import { selectedFile } from "./state/fileDocuments";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { fileSnapshot } from "./controllers/fileCopy";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
   BootstrapResponseSchema,
@@ -20,6 +21,7 @@ import {
   GitStashResponseSchema,
   GitStatusRequestSchema,
   GitStatusResponseSchema,
+  ListFilesRequestSchema,
   ListFilesResponseSchema,
   PortsKillRequestSchema,
   PortsKillResponseSchema,
@@ -31,6 +33,7 @@ import {
   ProjectConfigRunScriptResponseSchema,
   ProjectCreateDirRequestSchema,
   ProjectDeletePathRequestSchema,
+  ProjectDiffRequestSchema,
   ProjectDiffResponseSchema,
   ProjectPathMutationResponseSchema,
   ProjectRenamePathRequestSchema,
@@ -68,7 +71,13 @@ function createCapabilities(): Capabilities {
 interface MockWorkspaceState {
   fileContent: string;
   fileRevision: string;
+  redacted?: boolean;
   files: Array<{ path: string; name: string; isDir: boolean; size: bigint; language: string }>;
+  listTruncated?: boolean;
+  treeFailure?: boolean;
+  treeLegacy?: boolean;
+  reviewError?: boolean;
+  reviewChanged?: boolean;
   diffFiles: Array<{ path: string; added: number; deleted: number; patch: string }>;
   stagedPaths: Set<string>;
   unstagedPaths: Set<string>;
@@ -203,6 +212,7 @@ function handleReadFileMock(state: MockWorkspaceState, payload: Uint8Array): Rpc
       create(ReadFileResponseSchema, {
         relPath: req.relPath,
         content: state.fileContent,
+        redacted: state.redacted,
         revision: state.fileRevision,
         mediaType: "text/typescript",
         isBinary: false,
@@ -405,7 +415,8 @@ function buildPrStatusPayload(state: MockWorkspaceState): Uint8Array {
 }
 
 function createRpcHandlers(
-  state: MockWorkspaceState
+  state: MockWorkspaceState,
+  privateCopy: boolean
 ): Readonly<Record<number, (payload: Uint8Array) => RpcFrameResult>> {
   return {
     [ClefOp.SESSION_BOOTSTRAP]: () => ({
@@ -421,13 +432,15 @@ function createRpcHandlers(
               branch: "main",
               coordinatorTool: "claude",
               isGitRepo: true,
-              mainSessionId: "sess-1",
+              mainSessionId: (!privateCopy && "sess-1") || "",
             },
           ],
           sessions: [
             {
               id: "sess-1",
               title: "solir",
+              worktreeMode: (privateCopy && "worktree") || "",
+              worktreePath: (privateCopy && "/sandbox/private") || "",
               projectId: "proj-1",
               toolId: "claude",
             },
@@ -435,20 +448,82 @@ function createRpcHandlers(
         })
       ),
     }),
-    [ClefOp.PROJECT_LIST_FILES]: () => ({
-      ok: true,
-      payload: toBinary(
-        ListFilesResponseSchema,
-        create(ListFilesResponseSchema, { files: state.files })
-      ),
-    }),
-    [ClefOp.PROJECT_DIFF]: () => ({
-      ok: true,
-      payload: toBinary(
-        ProjectDiffResponseSchema,
-        create(ProjectDiffResponseSchema, { projectId: "proj-1", files: state.diffFiles })
-      ),
-    }),
+    [ClefOp.PROJECT_LIST_FILES]: (p) => {
+      const input = fromBinary(ListFilesRequestSchema, p);
+      if (state.treeFailure)
+        return {
+          ok: false,
+          code: StatusCode.UNAVAILABLE,
+          reason: "NO_TREE",
+          detail: "failed",
+          i18nKey: "",
+        };
+      if (input.contentQuery && !state.treeLegacy) {
+        const { query, fileMask } = input.contentQuery;
+        const path = state.files[0]?.path ?? "src/app.ts";
+        const matches = [{ path, line: 2, before: "const ", match: query, after: " = 42;" }];
+        return {
+          ok: true,
+          payload: toBinary(
+            ListFilesResponseSchema,
+            create(ListFilesResponseSchema, {
+              scoped: true,
+              contentResults: {
+                matches,
+                limited: true,
+                skipped: true,
+                invalidMask: fileMask === "[",
+              },
+            })
+          ),
+        };
+      }
+      const scoped = !state.treeLegacy && (!!input.filter || input.directChildren);
+      return {
+        ok: true,
+        payload: toBinary(
+          ListFilesResponseSchema,
+          create(ListFilesResponseSchema, {
+            files: state.files.filter((item) => item.path.includes(input.filter)),
+            truncated: state.listTruncated && !scoped,
+            scoped,
+          })
+        ),
+      };
+    },
+    [ClefOp.PROJECT_DIFF]: (p) => {
+      if (state.reviewError)
+        return {
+          ok: false,
+          code: StatusCode.UNAVAILABLE,
+          reason: "NO_REVIEW",
+          detail: "unavailable",
+          i18nKey: "",
+        };
+      const { source, previewPath } = fromBinary(ProjectDiffRequestSchema, p);
+      let preview;
+      if (previewPath)
+        preview = {
+          path: previewPath,
+          mediaType: "image/png",
+          before: new Uint8Array([1, 2]),
+          after: new Uint8Array([3, 4]),
+        };
+      return {
+        ok: true,
+        payload: toBinary(
+          ProjectDiffResponseSchema,
+          create(ProjectDiffResponseSchema, {
+            projectId: "proj-1",
+            files: state.diffFiles,
+            reviewRevision: "a".repeat(64),
+            reviewStatus: fromBinary(GitStatusResponseSchema, buildGitStatusPayload(state)),
+            source,
+            preview,
+          })
+        ),
+      };
+    },
     [ClefOp.PROJECT_READ_FILE]: (p) => handleReadFileMock(state, p),
     [ClefOp.PROJECT_WRITE_FILE]: (p) => handleWriteFileMock(state, p),
     [ClefOp.PROJECT_CREATE_DIR]: (p) =>
@@ -462,6 +537,14 @@ function createRpcHandlers(
       return { ok: true, payload: buildGitStatusPayload(state) };
     },
     [ClefOp.GIT_STAGE_UNSTAGE]: (p) => {
+      if (state.reviewChanged)
+        return {
+          ok: false,
+          code: StatusCode.FAILED_PRECONDITION,
+          reason: "REVIEW_CHANGED",
+          detail: "outdated",
+          i18nKey: "",
+        };
       const req = fromBinary(GitStageUnstageRequestSchema, p);
       for (const path of req.paths) {
         if (req.stage) {
@@ -621,12 +704,25 @@ function createRpcHandlers(
   };
 }
 
-function makeWorkspaceOpsHarness() {
+function makeWorkspaceOpsHarness(file?: NativeModules["desktop"]["file"], privateCopy = false) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const rpcs: RpcRequest[] = [];
   const state = buildInitialMockState();
-  const handlers = createRpcHandlers(state);
+  const handlers = createRpcHandlers(state, privateCopy);
+  let held: ((send: () => void) => void) | undefined;
+  let delayed: ClefOp = ClefOp.PROJECT_DIFF;
+  function deferReview(operation: ClefOp = ClefOp.PROJECT_DIFF) {
+    delayed = operation;
+    return new Promise<() => void>((resolve) => {
+      held = resolve;
+    });
+  }
 
+  function deliver(op: ClefOp, reply: () => void) {
+    if (!held || op !== delayed) return reply();
+    held(reply);
+    held = undefined;
+  }
   const emit = (frame: Uint8Array) => {
     const ab = toArrayBuffer(frame);
     for (const fn of listeners) fn(ab);
@@ -656,13 +752,15 @@ function makeWorkspaceOpsHarness() {
         }
         const result = handler(req.payload);
         if (result.ok) {
-          emit(
-            encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
-              reqId: req.reqId,
-              ok: true,
-              payload: result.payload,
-            })
-          );
+          const reply = () =>
+            emit(
+              encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+                reqId: req.reqId,
+                ok: true,
+                payload: result.payload,
+              })
+            );
+          deliver(req.op, reply);
         } else {
           emit(
             encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
@@ -716,11 +814,11 @@ function makeWorkspaceOpsHarness() {
         };
       },
     },
-    desktop: {},
+    desktop: { file },
   };
 
   const graph = createObjectGraph({ native, capabilities: createCapabilities() });
-  return { graph, rpcs, state };
+  return { graph, rpcs, state, deferReview };
 }
 
 describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR", () => {
@@ -818,17 +916,30 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
   });
 
   it("wires git status, stage/unstage, discard, and commit with diff refresh", async () => {
-    const { graph, rpcs } = makeWorkspaceOpsHarness();
+    const { graph, rpcs } = makeWorkspaceOpsHarness(undefined, true);
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
 
+    await graph.dispatcher.dispatch({
+      kind: "workspaceTab.upsert",
+      tab: { id: "changes", kind: "diff", title: "Changes", order: 0 },
+      activate: true,
+      layoutMode: "split",
+    });
+    const reviewed = async () => {
+      await graph.dispatcher.dispatch({ kind: "review.read" });
+      return graph.getState().review?.id ?? "";
+    };
     await graph.dispatcher.dispatch({ kind: "git.status", projectId: "proj-1" });
     const initialStatus = graph.getState().gitStatus;
     expect(initialStatus).not.toBeNull();
-    expect(initialStatus?.isGitRepo).toBe(true);
-    expect(initialStatus?.files[0]?.unstagedCode).toBe("M");
+    expect(initialStatus).toMatchObject({
+      isGitRepo: true,
+      files: [expect.objectContaining({ unstagedCode: "M" })],
+    });
 
     await graph.dispatcher.dispatch({
       kind: "git.stageUnstage",
+      reviewId: await reviewed(),
       projectId: "proj-1",
       paths: ["src/app.ts"],
       stage: true,
@@ -838,6 +949,7 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
 
     await graph.dispatcher.dispatch({
       kind: "git.stageUnstage",
+      reviewId: await reviewed(),
       projectId: "proj-1",
       paths: ["src/app.ts"],
       stage: false,
@@ -846,6 +958,7 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
 
     await graph.dispatcher.dispatch({
       kind: "git.discard",
+      reviewId: await reviewed(),
       projectId: "proj-1",
       paths: ["src/app.ts"],
     });
@@ -853,18 +966,25 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
 
     await graph.dispatcher.dispatch({
       kind: "git.stageUnstage",
+      reviewId: await reviewed(),
       projectId: "proj-1",
       paths: ["src/app.ts"],
       stage: true,
     });
     await graph.dispatcher.dispatch({
       kind: "git.commit",
+      reviewId: await reviewed(),
       projectId: "proj-1",
       message: "feat: save app.ts",
     });
     expect(graph.getState().gitLastDetail).toContain("feat: save app.ts");
     expect(graph.getState().diffs).toHaveLength(0);
     expect(graph.getState().gitBusy).toBe(false);
+    const commit = rpcs.find((r) => r.op === ClefOp.GIT_COMMIT);
+    expect(
+      fromBinary(GitCommitRequestSchema, commit?.payload ?? new Uint8Array()).expectedReview
+    ).toBe("a".repeat(64));
+    expect(rpcs.some((r) => r.op === ClefOp.GIT_LOG_AND_SYNC)).toBe(false);
     graph.dispose();
   });
 
@@ -1048,7 +1168,12 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
     );
 
     expect(
-      parseIntentAtBoundary({ kind: "git.commit", projectId: "proj-1", message: "   " }).ok
+      parseIntentAtBoundary({
+        kind: "git.commit",
+        reviewId: "draft",
+        projectId: "proj-1",
+        message: "   ",
+      }).ok
     ).toBe(false);
     expect(
       parseIntentAtBoundary({ kind: "git.branches", projectId: "proj-1", action: "checkout" }).ok
@@ -1057,5 +1182,497 @@ describe("Wave 2B Workspace Ops: file, git, projectConfig, ports, and GitHub PR"
     expect(
       parseIntentAtBoundary({ kind: "githubPr.create", projectId: "proj-1", title: "  " }).ok
     ).toBe(false);
+  });
+});
+
+async function scopedWorkspace(file?: NativeModules["desktop"]["file"], privateCopy = false) {
+  const harness = makeWorkspaceOpsHarness(file, privateCopy);
+  const { graph } = harness;
+  const { dispatch } = graph.dispatcher;
+  await dispatch({ kind: "session.bootstrap" });
+  await dispatch({
+    kind: "workspaceTab.upsert",
+    tab: { id: "changes", kind: "diff", title: "Changes", order: 0 },
+    activate: true,
+    layoutMode: "split",
+  });
+  const { sessionViewKey: viewKey, activeWorkspaceTabId: tabId } = graph.getState();
+  const change = (source: "unstaged" | "staged") =>
+    dispatch({ kind: "tool.adjust", viewKey, tabId, options: { source } });
+  await change("unstaged");
+  return { ...harness, dispatch, change };
+}
+
+describe("Scoped Git reads", () => {
+  it("refreshes the session patch and the chosen review after a stale write, without replaying it", async () => {
+    const { graph, state, dispatch, rpcs } = await scopedWorkspace(undefined, true);
+    const projectId = "proj-1";
+    await dispatch({ kind: "project.refreshDiff", projectId });
+    await dispatch({ kind: "review.read" });
+    const reviewId = graph.getState().review?.id ?? "";
+    const path = "src/app.ts";
+    const patch = "updated outside the current view";
+    state.diffFiles[0]!.patch = patch;
+    state.reviewChanged = true;
+    const start = rpcs.length;
+    await dispatch({ kind: "git.stageUnstage", projectId, reviewId, paths: [path], stage: true });
+    const next = graph.getState();
+    expect(next.gitRequest?.result).toBe("failed");
+    expect(next.review?.status).toBe("ready");
+    expect(next.review?.id).not.toBe(reviewId);
+    expect(next.review?.files[0]?.patch).toBe(patch);
+    expect(next.diffs[0]?.patch).toBe(patch);
+    const writes = rpcs.slice(start);
+    expect(writes.filter((r) => r.op === ClefOp.GIT_STAGE_UNSTAGE)).toHaveLength(1);
+    expect(
+      writes
+        .filter((r) => r.op === ClefOp.PROJECT_DIFF)
+        .map((r) => fromBinary(ProjectDiffRequestSchema, r.payload).source)
+    ).toEqual(["", "unstaged"]);
+    graph.dispose();
+  });
+
+  it("coalesces identical default updates while invalidating stale reviews before any write", async () => {
+    const { graph, state, dispatch, deferReview, rpcs } = await scopedWorkspace(undefined, true);
+    const refresh = () => dispatch({ kind: "project.refreshDiff", projectId: "proj-1" });
+    await refresh();
+    await dispatch({ kind: "review.read" });
+    const before = graph.getState().review;
+    expect(before?.status).toBe("ready");
+    await refresh();
+    expect(graph.getState().review).toBe(before);
+    const held = deferReview();
+    const loading = dispatch({ kind: "review.read" });
+    const reply = await held;
+    state.diffFiles[0]!.patch = "changed behind the current view";
+    await refresh();
+    reply();
+    await loading;
+    const invalidated = graph.getState().review;
+    expect(invalidated?.status).toBe("stale");
+    expect(invalidated?.revision).toBeUndefined();
+    expect(invalidated?.files).toBe(before?.files);
+    const write = {
+      kind: "git.stageUnstage",
+      projectId: "proj-1",
+      reviewId: before?.id ?? "",
+      paths: ["src/app.ts"],
+      stage: true,
+    } as const;
+    await dispatch(write);
+    await dispatch({ kind: "review.read" });
+    await dispatch(write);
+    expect(rpcs.some((r) => r.op === ClefOp.GIT_STAGE_UNSTAGE)).toBe(false);
+    expect(() => parseExternalAppIntent(write)).toThrow();
+    graph.dispose();
+  });
+
+  it("does not send commit or discard requests from a main checkout", async () => {
+    const { graph, dispatch, rpcs } = await scopedWorkspace();
+    await dispatch({ kind: "review.read" });
+    const reviewId = graph.getState().review?.id ?? "";
+    await dispatch({ kind: "git.commit", reviewId, projectId: "proj-1", message: "not allowed" });
+    await dispatch({ kind: "git.discard", reviewId, projectId: "proj-1", paths: ["src/app.ts"] });
+    expect(
+      rpcs.filter((r) => r.op === ClefOp.GIT_COMMIT || r.op === ClefOp.GIT_DISCARD)
+    ).toHaveLength(0);
+    graph.dispose();
+  });
+
+  it("isolates late results across review sources and keeps a previous view on failed refresh", async () => {
+    const { graph, dispatch, change, deferReview, state } = await scopedWorkspace();
+    const held = deferReview();
+    const old = dispatch({ kind: "review.read" });
+    const complete = await held;
+    state.diffFiles[0]!.patch = "new snapshot";
+    await change("staged");
+    await dispatch({ kind: "review.read" });
+    expect(graph.getState().review?.files[0]?.patch).toBe("new snapshot");
+    complete();
+    await old;
+    expect(graph.getState().review?.files[0]?.patch).toBe("new snapshot");
+    state.reviewError = true;
+    await dispatch({ kind: "review.read" });
+    expect(graph.getState().review?.status).toBe("failed");
+    expect(graph.getState().review?.files[0]?.patch).toBe("new snapshot");
+    state.reviewError = false;
+    state.diffFiles = [];
+    await dispatch({ kind: "review.read" });
+    expect(graph.getState().review).toMatchObject({ status: "ready", files: [] });
+    graph.dispose();
+  });
+
+  it("fetches one file on demand and keeps repeated context expansion local", async () => {
+    const { graph, dispatch, rpcs, state } = await scopedWorkspace();
+    const path = "src/app.ts";
+    const expand = { kind: "review.context", path, gap: 1, direction: "down" } as const;
+    await dispatch({ kind: "review.read" });
+    const count = rpcs.length;
+    await dispatch({ ...expand, path: "unknown.txt" });
+    await dispatch({ ...expand, gap: -1 });
+    expect(rpcs).toHaveLength(count);
+    state.reviewError = true;
+    await dispatch(expand);
+    expect(graph.getState().review?.context?.get(path)?.status).toBe("failed");
+    state.reviewError = false;
+    await dispatch(expand);
+    await dispatch(expand);
+    await dispatch({ ...expand, direction: "up" });
+    expect(rpcs).toHaveLength(count + 2);
+    expect(fromBinary(ProjectDiffRequestSchema, rpcs.at(-1)!.payload)).toMatchObject({
+      contextPath: path,
+      source: "unstaged",
+      fullContext: true,
+    });
+    expect(graph.getState().review?.context?.get(path)?.edges.get(1)).toEqual({ up: 20, down: 40 });
+    graph.dispose();
+  });
+
+  it("bounds visible previews, deduplicates concurrent reads, and drops replies across scopes", async () => {
+    const { graph, dispatch, deferReview, rpcs, state, change } = await scopedWorkspace();
+    state.diffFiles = Array.from({ length: 10 }, (_, i) => ({
+      path: "media-" + i + ".png",
+      added: 0,
+      deleted: 0,
+      patch: "Binary files differ",
+    }));
+    const load = (i: number) => dispatch({ kind: "review.media", path: "media-" + i + ".png" });
+    await dispatch({ kind: "review.read" });
+    const count = rpcs.length;
+    const status = (i: number) =>
+      graph.getState().review?.media?.get("media-" + i + ".png")?.status;
+    const one = deferReview();
+    const first = load(0);
+    const releaseOne = await one;
+    const two = deferReview();
+    const second = load(1);
+    const releaseTwo = await two;
+    await load(0);
+    await load(2);
+    await load(99);
+    expect(rpcs).toHaveLength(count + 2);
+    expect(fromBinary(ProjectDiffRequestSchema, rpcs.at(-1)!.payload)).toMatchObject({
+      source: "unstaged",
+      previewPath: "media-1.png",
+      contextPath: "",
+    });
+    releaseTwo();
+    await second;
+    expect(graph.getState().review?.media?.get("media-1.png")).toMatchObject({
+      status: "ready",
+      mime: "image/png",
+      after: new Uint8Array([3, 4]),
+    });
+    await load(1);
+    expect(rpcs).toHaveLength(count + 2);
+    await change("staged");
+    await dispatch({ kind: "review.read" });
+    releaseOne();
+    await first;
+    expect(graph.getState().review?.media).toBeUndefined();
+    state.reviewError = true;
+    await load(0);
+    expect(status(0)).toBe("failed");
+    state.reviewError = false;
+    for (let i = 0; i < 10; i += 1) await load(i);
+    expect(status(0)).toBe("evicted");
+    expect(status(1)).toBe("evicted");
+    expect(status(2)).toBe("ready");
+    await load(0);
+    expect(status(0)).toBe("ready");
+    graph.dispose();
+  });
+  it("drops expanded lines when a refresh supersedes their baseline", async () => {
+    const { graph, dispatch, deferReview } = await scopedWorkspace();
+    await dispatch({ kind: "review.read" });
+    const held = deferReview();
+    const old = dispatch({ kind: "review.context", path: "src/app.ts", gap: 0, direction: "up" });
+    const complete = await held;
+    await dispatch({ kind: "review.read" });
+    complete();
+    await old;
+    expect(graph.getState().review?.status).toBe("ready");
+    expect(graph.getState().review?.context).toBeUndefined();
+    graph.dispose();
+  });
+});
+
+describe("File tree beyond the initial listing", () => {
+  it("preserves the base listing across filtered reads and drops earlier replies", async () => {
+    const { graph, state, deferReview, rpcs, dispatch } = await scopedWorkspace();
+    state.listTruncated = true;
+    await dispatch({ kind: "files.browse" });
+    const baseline = graph.getState().files;
+    expect(graph.getState().fileCatalog?.truncated).toBe(true);
+    const held = deferReview(ClefOp.PROJECT_LIST_FILES);
+    const earlier = dispatch({ kind: "files.browse", filter: "old" });
+    const complete = await held;
+    state.files = [
+      { name: "target.ts", path: "later/target.ts", isDir: false, size: 0n, language: ".ts" },
+    ];
+    await dispatch({ kind: "files.browse", filter: "target" });
+    complete();
+    await earlier;
+    expect(graph.getState().files).toBe(baseline);
+    const { search } = graph.getState().fileCatalog!;
+    expect(search).toMatchObject({
+      filter: "target",
+      status: "ready",
+      files: [{ path: "later/target.ts" }],
+    });
+    expect(fromBinary(ListFilesRequestSchema, rpcs.at(-1)!.payload)).toMatchObject({
+      filter: "target",
+      projectId: "proj-1",
+      sessionId: "sess-1",
+    });
+    const count = rpcs.length;
+    await dispatch({ kind: "files.browse", filter: "target" });
+    expect(rpcs).toHaveLength(count);
+    await dispatch({ kind: "files.browse", directory: "later" });
+    expect(graph.getState().fileCatalog?.folders.get("later")?.status).toBe("ready");
+    expect(graph.getState().fileCatalog?.search).toBe(search);
+    graph.dispose();
+  });
+
+  it("retries failed reads, rejects unsupported peers and clears pages on refresh", async () => {
+    const { graph, state, dispatch } = await scopedWorkspace();
+    state.listTruncated = true;
+    await dispatch({ kind: "files.browse" });
+    const root = { kind: "files.browse", directory: "" } as const;
+    const status = () => graph.getState().fileCatalog?.folders.get("")?.status;
+    state.treeFailure = true;
+    await dispatch(root);
+    expect(status()).toBe("failed");
+    state.treeFailure = false;
+    await dispatch(root);
+    expect(status()).toBe("ready");
+    state.treeLegacy = true;
+    await dispatch({ kind: "files.browse", filter: "target" });
+    expect(graph.getState().fileCatalog?.search?.status).toBe("unsupported");
+    state.listTruncated = false;
+    await dispatch({ kind: "files.browse" });
+    expect(status()).toBeUndefined();
+    expect(graph.getState().fileCatalog?.search).toBeUndefined();
+    graph.dispose();
+  });
+  it("accepts direct child reads or trimmed search terms but never both", () => {
+    for (const input of [
+      { directory: "/other" },
+      { directory: "src/../x" },
+      { directory: "src", filter: "app" },
+      { filter: "  " },
+      { directory: "src/" },
+    ]) {
+      expect(parseIntentAtBoundary({ kind: "files.browse", ...input }).ok).toBe(false);
+    }
+    expect(parseExternalAppIntent({ kind: "files.browse", directory: "src" })).toMatchObject({
+      kind: "files.browse",
+      directory: "src",
+    });
+  });
+});
+
+function copyWorkspace(saveCopy: (name: string, bytes: Uint8Array) => Promise<boolean>) {
+  return scopedWorkspace({ pickDirectory: async () => null, openInHost: async () => {}, saveCopy });
+}
+describe("Native file copies", () => {
+  it("treats a masked file as read only without losing its distinct truncation metadata", async () => {
+    const save = vi.fn().mockResolvedValue(true);
+    const { graph, dispatch, rpcs, state } = await copyWorkspace(save);
+    state.redacted = true;
+    state.fileContent = "value = '[REDACTED]'";
+    const path = "src/app.ts";
+    await dispatch({ kind: "project.readFile", path });
+    expect(selectedFile(graph.getState())).toMatchObject({ truncated: false, redacted: true });
+    const { sessionViewKey: viewKey, activeWorkspaceTabId: tabId } = graph.getState();
+    const count = rpcs.length;
+    await dispatch({ kind: "file.edit", viewKey, tabId, content: "replacement" });
+    await dispatch({
+      kind: "file.save",
+      projectId: "proj-1",
+      relPath: path,
+      content: "replacement",
+    });
+    await dispatch({ kind: "file.saveCopy", path });
+    await dispatch({ kind: "file.attribution" });
+    expect(rpcs).toHaveLength(count);
+    expect(selectedFile(graph.getState()).draft).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+    graph.dispose();
+  });
+  it("retains a hidden explorer between previews and pins the tab while composing a note", async () => {
+    const { graph, dispatch } = await scopedWorkspace();
+    await dispatch({ kind: "project.readFile", path: "src/app.ts" });
+    const { sessionViewKey: viewKey, activeWorkspaceTabId: tabId } = graph.getState();
+    const fileNote = { comment: "Remember", text: "version", line: 1 };
+    await dispatch({ kind: "tool.adjust", viewKey, tabId, options: { fileNote } });
+    await dispatch({ kind: "project.readFile", path: "assets/logo.png" });
+    const next = graph.getState();
+    expect(next.workspaceTabs.find((tab) => tab.id === tabId)?.isPreview).toBe(false);
+    expect(next.toolViews.get(tabId)?.fileNote).toEqual(fileNote);
+    expect(next.toolViews.get(next.activeWorkspaceTabId)?.tree).toBeFalsy();
+    graph.dispose();
+  });
+  it("keeps a dirty source and snapshots the visible draft once even across a cancelled chooser", async () => {
+    let decline!: (saved: boolean) => void;
+    const choice = new Promise<boolean>((resolve) => {
+      decline = resolve;
+    });
+    const save = vi.fn(() => choice);
+    const { graph, dispatch, rpcs } = await copyWorkspace(save);
+    const path = "src/app.ts";
+    await dispatch({ kind: "project.readFile", path });
+    const { sessionViewKey: viewKey, activeWorkspaceTabId: tabId } = graph.getState();
+    const content = "new content\r\nnot saved";
+    await dispatch({ kind: "file.edit", viewKey, tabId, content });
+    const task = dispatch({ kind: "file.saveCopy", path });
+    await dispatch({ kind: "file.saveCopy", path });
+    expect(save).toHaveBeenCalledOnce();
+    expect(save).toHaveBeenCalledWith("app.ts", new TextEncoder().encode(content));
+    await dispatch({ kind: "file.edit", viewKey, tabId, content: "later edit" });
+    decline(false);
+    await task;
+    expect(graph.getState().exportingFile).toBeUndefined();
+    expect(selectedFile(graph.getState()).draft).toBe("later edit");
+    expect(rpcs.filter((r) => r.op === ClefOp.PROJECT_WRITE_FILE)).toHaveLength(0);
+    graph.dispose();
+  });
+  it("reads the selected asset, preserves binary bytes and retries a native error", async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error("Disk full")).mockResolvedValueOnce(true);
+    const { graph, dispatch } = await copyWorkspace(save);
+    const intent = { kind: "file.saveCopy", path: "assets/logo.png" } as const;
+    await dispatch(intent);
+    expect(save).toHaveBeenCalledWith("logo.png", new Uint8Array([137, 80, 78, 71]));
+    expect(graph.getState().toastMessage).toContain("save a copy");
+    expect(graph.getState().exportingFile).toBeUndefined();
+    await dispatch(intent);
+    expect(graph.getState().toastMessage).toContain("logo.png");
+    expect(graph.getState().activeWorkspaceTabId).toBe("changes");
+    graph.dispose();
+  });
+  it("drops a delayed file read after a tab switch and refuses incomplete previews", async () => {
+    const save = vi.fn().mockResolvedValue(true);
+    const { graph, dispatch, deferReview } = await copyWorkspace(save);
+    const delayed = deferReview(ClefOp.PROJECT_READ_FILE);
+    const copy = dispatch({ kind: "file.saveCopy", path: "assets/logo.png" });
+    const complete = await delayed;
+    await dispatch({ kind: "project.readFile", path: "src/app.ts" });
+    complete();
+    await copy;
+    expect(save).not.toHaveBeenCalled();
+    const file = selectedFile(graph.getState());
+    expect(fileSnapshot({ ...file, truncated: true })).toBeUndefined();
+    expect(fileSnapshot({ ...file, redacted: true })).toBeUndefined();
+    expect(fileSnapshot({ ...file, isBinary: true, rawBytes: null })).toBeUndefined();
+    expect(fileSnapshot({ ...file, isBinary: true, rawBytes: new Uint8Array() })).toBeUndefined();
+    expect(parseIntentAtBoundary({ kind: "file.saveCopy", path: "../../secret" }).ok).toBe(false);
+    graph.dispose();
+  });
+});
+
+const textQuery = (viewKey: string, id: string) =>
+  ({
+    kind: "files.search",
+    query: id,
+    id,
+    fileMask: "*.ts",
+    directory: "src",
+    viewKey,
+  }) as const;
+
+describe("Scoped content search", () => {
+  it("serves only the last waiting query, preserves tree rows, and ignores an older dismissal", async () => {
+    const { graph, dispatch, rpcs, state, deferReview } = await scopedWorkspace();
+    const { sessionViewKey: key, files } = graph.getState();
+    state.files = [{ name: "app.ts", path: "src/app.ts", isDir: false, size: 10n, language: "ts" }];
+    const held = deferReview(ClefOp.PROJECT_LIST_FILES);
+    const first = dispatch(textQuery(key, "first"));
+    const finish = await held;
+    const middle = dispatch(textQuery(key, "second"));
+    const latest = dispatch(textQuery(key, "last"));
+    await dispatch({ kind: "files.endSearch", id: "first", remember: true });
+    expect(graph.getState().fileSearch?.id).toBe("last");
+    finish();
+    await Promise.all([first, middle, latest]);
+    const sent = rpcs
+      .filter((r) => r.op === ClefOp.PROJECT_LIST_FILES)
+      .map((r) => fromBinary(ListFilesRequestSchema, r.payload))
+      .filter((r) => r.contentQuery);
+    expect(sent.map((r) => r.contentQuery?.query)).toEqual(["first", "last"]);
+    expect(sent[1]).toMatchObject({
+      sessionId: "sess-1",
+      projectId: "proj-1",
+      contentQuery: { fileMask: "*.ts" },
+      relPath: "src",
+    });
+    expect(graph.getState().files).toBe(files);
+    expect(graph.getState().fileSearch).toMatchObject({
+      status: "ready",
+      limited: true,
+      skipped: true,
+      matches: [{ line: 2, path: "src/app.ts", match: "last" }],
+    });
+    await dispatch({ kind: "files.endSearch", id: "last", remember: true });
+    expect(graph.getState().fileSearch).toBeUndefined();
+    expect(graph.getState().searchRecall).toEqual({
+      queries: ["last"],
+      masks: ["*.ts"],
+      fileMask: "*.ts",
+    });
+    graph.dispose();
+  });
+  it("rejects stale scopes and out-of-scope results, and treats an old peer as unavailable", async () => {
+    const { graph, state, dispatch, rpcs, deferReview } = await scopedWorkspace();
+    const key = graph.getState().sessionViewKey;
+    const before = rpcs.length;
+    await dispatch(textQuery("other", "test"));
+    expect(rpcs).toHaveLength(before);
+    const held = deferReview(ClefOp.PROJECT_LIST_FILES);
+    const pending = dispatch(textQuery(key, "awaiting"));
+    const finish = await held;
+    await dispatch({ kind: "files.endSearch", id: "awaiting" });
+    finish();
+    await pending;
+    expect(graph.getState().fileSearch).toBeUndefined();
+    state.files = [
+      { path: "other/app.ts", name: "app.ts", isDir: false, size: 0n, language: "ts" },
+    ];
+    await dispatch(textQuery(key, "escaped"));
+    expect(graph.getState().fileSearch).toMatchObject({ status: "failed", matches: [] });
+    await dispatch({ ...textQuery(key, "badMask"), fileMask: "[" });
+    expect(graph.getState().fileSearch?.status).toBe("invalidMask");
+    state.treeLegacy = true;
+    await dispatch(textQuery(key, "legacy"));
+    expect(graph.getState().fileSearch?.status).toBe("unsupported");
+    state.treeFailure = true;
+    await dispatch(textQuery(key, "error"));
+    expect(graph.getState().fileSearch?.status).toBe("failed");
+    expect(graph.getState().searchRecall).toBeUndefined();
+    graph.dispose();
+  });
+  it("validates a single line and opens the chosen row without replacing unsaved work", async () => {
+    const intent = textQuery("session", "target");
+    expect(parseExternalAppIntent(intent)).toEqual(intent);
+    for (const input of [
+      { query: " " },
+      { query: "a\nb" },
+      { query: "x".repeat(257) },
+      { directory: "../other" },
+      { fileMask: "*.a\0" },
+      { id: "" },
+    ]) {
+      expect(parseIntentAtBoundary({ ...intent, ...input }).ok).toBe(false);
+    }
+    const { graph, dispatch } = await scopedWorkspace();
+    const open = { kind: "project.readFile", path: "src/app.ts" } as const;
+    await dispatch(open);
+    const { activeWorkspaceTabId: tabId, sessionViewKey: viewKey } = graph.getState();
+    await dispatch({ kind: "file.edit", viewKey, tabId, content: "draft\nnew line" });
+    await dispatch({ ...open, line: 2 });
+    expect(selectedFile(graph.getState())).toMatchObject({
+      draft: "draft\nnew line",
+      highlightLine: 2,
+    });
+    graph.dispose();
   });
 });

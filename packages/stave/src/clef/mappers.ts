@@ -166,6 +166,7 @@ function mapSessionWorktreeFields(pb: Session) {
     worktreePath: pb.worktreePath || undefined,
     branch: pb.branch || undefined,
     baseCommit: pb.baseCommit || undefined,
+    baselineRevision: pb.baselineRevision || undefined,
     worktreeMode: pb.worktreeMode || undefined,
     ...mapSessionRemoteFields(pb),
   };

@@ -9,6 +9,16 @@ import type { NonEmptyTrimmedString } from "./parsePrimitives";
 
 export type WorkspaceOpsAppIntent =
   | ({
+      readonly kind: "git.changeHunk";
+      readonly reviewId: string;
+      readonly projectId: string;
+      readonly sessionId?: string;
+      readonly path: string;
+      readonly patch: string;
+      readonly action: "stage" | "unstage" | "discard";
+    } & JsonObject)
+  | import("./toolTypes").ToolAppIntent
+  | ({
       readonly kind: "file.edit";
       readonly tabId: string;
       readonly viewKey: string;
@@ -44,15 +54,15 @@ export type WorkspaceOpsAppIntent =
     } & JsonObject)
   | ({
       readonly kind: "git.stageUnstage";
+      readonly reviewId: string;
       readonly projectId: string;
       readonly sessionId?: string;
-      readonly paths?: readonly string[];
+      readonly paths: readonly string[];
       readonly stage: boolean;
-      readonly all?: boolean;
-      readonly patch?: string;
     } & JsonObject)
   | ({
       readonly kind: "git.discard";
+      readonly reviewId: string;
       readonly projectId: string;
       readonly sessionId?: string;
       readonly paths: readonly string[];
@@ -60,10 +70,11 @@ export type WorkspaceOpsAppIntent =
     } & JsonObject)
   | ({
       readonly kind: "git.commit";
+      readonly reviewId: string;
       readonly projectId: string;
       readonly sessionId?: string;
       readonly message: string;
-      readonly amend?: boolean;
+      readonly includePaths?: readonly string[];
     } & JsonObject)
   | ({
       readonly kind: "git.branches";
@@ -157,15 +168,15 @@ export type WorkspaceOpsParsedOverrides = {
   };
   readonly "git.stageUnstage": {
     readonly kind: "git.stageUnstage";
+    readonly reviewId: string;
     readonly projectId: NonEmptyTrimmedString;
     readonly sessionId?: NonEmptyTrimmedString;
     readonly paths: readonly NonEmptyTrimmedString[];
     readonly stage: boolean;
-    readonly all: boolean;
-    readonly patch?: string;
   };
   readonly "git.discard": {
     readonly kind: "git.discard";
+    readonly reviewId: string;
     readonly projectId: NonEmptyTrimmedString;
     readonly sessionId?: NonEmptyTrimmedString;
     readonly paths: readonly NonEmptyTrimmedString[];
@@ -173,10 +184,11 @@ export type WorkspaceOpsParsedOverrides = {
   };
   readonly "git.commit": {
     readonly kind: "git.commit";
+    readonly reviewId: string;
     readonly projectId: NonEmptyTrimmedString;
     readonly sessionId?: NonEmptyTrimmedString;
     readonly message: string;
-    readonly amend: boolean;
+    readonly includePaths: readonly NonEmptyTrimmedString[];
   };
   readonly "git.branches": {
     readonly kind: "git.branches";

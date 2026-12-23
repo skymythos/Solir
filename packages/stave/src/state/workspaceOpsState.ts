@@ -17,6 +17,11 @@ export interface StaveWorkspaceOpsState {
   readonly gitBranches: readonly GitBranchSummary[];
   readonly gitStashes: readonly GitStashSummary[];
   readonly gitCommits: readonly GitCommitSummary[];
+  readonly gitRequest?: {
+    readonly id: string;
+    readonly kind: string;
+    readonly result: "pending" | "ok" | "failed";
+  };
   readonly gitBusy: boolean;
   readonly gitLastDetail: string | null;
   readonly projectConfig: ProjectConfigSummary | null;

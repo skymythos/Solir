@@ -1,3 +1,5 @@
+import { RESET_FILE_QUERIES, retainToolViews } from "./toolViews";
+import { invalidateReview } from "./reviewState";
 import { restoreDraft, persistDrafts } from "./draftStorage";
 import { pruneRemovedViews, currentSessionViewKey } from "./projectSessions";
 import type { SessionSummary } from "@solir/protocol";
@@ -5,7 +7,7 @@ import { parseWorkbenchTab, type StaveState, type StaveStoreApi } from "./types"
 import { clearUnreadEntry } from "./orchestrationState";
 import { resolveCliSelection, newDraftRuntime } from "./cliSelection";
 import { initialDrafts } from "./initialDefaults";
-import { protectedFile } from "./fileDocuments";
+import { protectedFile, retainFileClose } from "./fileDocuments";
 import { panelChanged, initialWindowPreferences, loadPanel, savePanel } from "./panelStorage";
 import type { PanelLayout, SessionView, ViewStorage } from "./viewTypes";
 
@@ -17,6 +19,10 @@ function captureView(s: StaveState): SessionView {
     workspaceLayoutMode: s.workspaceLayoutMode,
     fullComposerCollapsed: s.fullComposerCollapsed,
     closedTabUndoStack: s.closedTabUndoStack,
+    toolViews: s.toolViews,
+    reviewNotesByProjectId: s.reviewNotesByProjectId,
+    reviewDelivery: s.reviewDelivery,
+    reviewDraft: s.reviewDraft,
     documents: new Map([...s.documents].filter(([id]) => protectedFile(s, id))),
     composerMode: s.composerMode,
     composerRoleId: s.composerRoleId,
@@ -40,8 +46,10 @@ function captureView(s: StaveState): SessionView {
     selectedModel: s.selectedModel,
     selectedEffort: s.selectedEffort,
     collaborationMode: s.collaborationMode,
+    annotationDelivery: s.annotationDelivery,
     unifiedAnnotations: s.unifiedAnnotations,
     browserAnnotationMode: s.browserAnnotationMode,
+    browserAnnotationExit: s.browserAnnotationExit,
     browserAnnotations: s.browserAnnotations,
   };
 }
@@ -70,6 +78,10 @@ export function initialSessionView(
     ...panel,
     fullComposerCollapsed: false,
     closedTabUndoStack: [],
+    toolViews: new Map(),
+    reviewNotesByProjectId: {},
+    reviewDelivery: undefined,
+    reviewDraft: undefined,
     documents: new Map(),
     activeSessionId: target?.id ?? next.activeSessionId,
     ...initialDrafts(),
@@ -84,8 +96,10 @@ export function initialSessionView(
       selectedEffort: next.selectedEffort,
     }),
     collaborationMode: "default",
+    annotationDelivery: undefined,
     unifiedAnnotations: [],
     browserAnnotationMode: false,
+    browserAnnotationExit: false,
     browserAnnotations: [],
   };
 }
@@ -120,13 +134,16 @@ function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): 
     closedThreadTabs: next.closedThreadTabs.filter((id) => id !== next.activeSessionId),
     backgroundViews,
     workbenchDrawerOpen: false,
+    review: undefined,
     diffs: [],
     files: [],
+    ...RESET_FILE_QUERIES,
     gitStatus: null,
     gitBranches: [],
     gitCommits: [],
     gitStashes: [],
     gitBusy: false,
+    gitRequest: undefined,
     gitLastDetail: null,
   };
 }
@@ -190,12 +207,13 @@ function persistBackgroundPanels(prev: StaveState, next: StaveState, storage?: V
 function applyView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
   if (prev.sessions.length > next.sessions.length) next = pruneRemovedViews(prev, next, storage);
   if (locationChanged(prev, next)) next = switchView(prev, next, storage);
+  if (prev.diffs !== next.diffs) next = invalidateReview(next, prev.diffs);
   if (storage) persistDrafts(storage, prev, next);
   persistBackgroundPanels(prev, next, storage);
   if (panelChanged(prev, next)) {
     if (storage && prev.sessionViewKey === next.sessionViewKey)
       savePanel(storage, next.sessionViewKey, next);
-    return projectPanel(next);
+    return projectPanel({ ...next, toolViews: retainToolViews(next) });
   }
   if (
     prev.capabilities !== next.capabilities ||
@@ -223,8 +241,8 @@ export function attachSessionViews(store: StaveStoreApi, storage?: ViewStorage):
         let patch = update;
         if (typeof update === "function") patch = update(prev);
         if (patch === prev) return prev;
-        if (replace) return applyView(prev, patch as StaveState, storage);
-        return applyView(prev, { ...prev, ...patch }, storage);
+        if (!replace) patch = { ...prev, ...patch };
+        return retainFileClose(applyView(prev, patch as StaveState, storage));
       }, true);
     },
   };
