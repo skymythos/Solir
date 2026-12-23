@@ -31,6 +31,8 @@ func TestSessionWorkspaceRoutesFilesAndDiffTogether(t *testing.T) {
 	}
 	for _, id := range []string{"left", "right"} {
 		checkSessionFiles(t, g, id)
+		checkScopedListing(t, g, id)
+		checkScopedMatches(t, g, id)
 	}
 	for _, id := range []string{"main", ""} {
 		if !strings.Contains(readSessionFile(t, g, id), "package app") {
@@ -129,5 +131,124 @@ func TestSessionWorkspaceRejectsUnknownAndMismatchedTargets(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "wrong.txt")); !os.IsNotExist(err) {
 		t.Fatal("invalid target reached the project root")
+	}
+}
+
+func checkScopedListing(t *testing.T, g *Gateway, id string) {
+	t.Helper()
+	peer := PeerContext{Transport: "unix-socket"}
+	input := &clefpb.ListFilesRequest{ProjectId: "project", SessionId: id, Filter: ".TXT"}
+	msg, err := invokePeerOp(t, g, peer, clefpb.ClefOp_CLEF_OP_PROJECT_LIST_FILES, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := msg.(*clefpb.ListFilesResponse)
+	if !res.GetScoped() || res.GetTruncated() || len(res.Files) != 1 || res.Files[0].Path != id+".txt" {
+		t.Fatalf("unexpected listing for %s: %+v", id, res)
+	}
+	input.Filter = ""
+	input.DirectChildren = true
+	input.RelPath = ".git"
+	if _, err := invokePeerOp(t, g, peer, clefpb.ClefOp_CLEF_OP_PROJECT_LIST_FILES, input); err == nil {
+		t.Fatal("read protected directory")
+	}
+}
+
+func TestSessionReadSignalsRedactedFilesAndScopesPreview(t *testing.T) {
+	g, home := newWave2BGateway(t, nil)
+	repo := filepath.Join(home, "repo")
+	initClefTestGitRepo(t, repo)
+	g.stateMu.Lock()
+	g.projectsMeta["project"] = &clefpb.Project{Id: "project", Dir: repo}
+	g.sessionsMeta["main"] = &clefpb.Session{Id: "main", ProjectId: "project", WorktreeMode: "direct"}
+	g.stateMu.Unlock()
+	const masked = "known-private-marker"
+	g.scrubber.SetSecrets([]string{masked})
+	peer := PeerContext{Transport: "unix-socket"}
+	read := func(content string) *clefpb.ReadFileResponse {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, "app.go"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := invokePeerOp(t, g, peer, clefpb.ClefOp_CLEF_OP_PROJECT_READ_FILE, &clefpb.ReadFileRequest{ProjectId: "project", SessionId: "main", RelPath: "app.go"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return msg.(*clefpb.ReadFileResponse)
+	}
+	changed := read("package value\n" + masked)
+	if !changed.Redacted || changed.Truncated || strings.Contains(changed.Content, masked) {
+		t.Fatal("redacted content exposed as original")
+	}
+	original := read("package value\n[REDACTED]")
+	if original.Redacted || original.Truncated {
+		t.Fatal("literal text misidentified as a redaction")
+	}
+	if err := os.WriteFile(filepath.Join(repo, "draft.pdf"), []byte("%PDF-1.7\nsample"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in := &clefpb.ProjectDiffRequest{ProjectId: "project", SessionId: "main", Source: "working", PreviewPath: "draft.pdf"}
+	op := clefpb.ClefOp_CLEF_OP_PROJECT_DIFF
+	if _, err := invokePeerOp(t, g, PeerContext{Transport: "paired"}, op, in); err == nil {
+		t.Fatal("remote preview")
+	}
+	msg, err := invokePeerOp(t, g, peer, op, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := msg.(*clefpb.ProjectDiffResponse).GetPreview()
+	if preview.GetPath() != in.PreviewPath || len(preview.GetAfter()) == 0 {
+		t.Fatal("missing document")
+	}
+	in.ProjectId = "other"
+	if _, err = invokePeerOp(t, g, peer, op, in); err == nil {
+		t.Fatal("cross-project media")
+	}
+}
+
+func checkScopedMatches(t *testing.T, g *Gateway, id string) {
+	t.Helper()
+	peer := PeerContext{Transport: "unix-socket"}
+	op := clefpb.ClefOp_CLEF_OP_PROJECT_LIST_FILES
+	input := &clefpb.ListFilesRequest{ProjectId: "project", SessionId: id, ContentQuery: &clefpb.FileContentQuery{Query: "package", FileMask: "*.go"}}
+	request := func() *clefpb.FileContentResults {
+		t.Helper()
+		msg, err := invokePeerOp(t, g, peer, op, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := msg.(*clefpb.ListFilesResponse)
+		if !result.Scoped || result.ContentResults == nil || len(result.Files) != 0 {
+			t.Fatal("wrong response format")
+		}
+		return result.ContentResults
+	}
+	if found := request(); len(found.Matches) != 1 || found.Matches[0].After != " "+id || found.Matches[0].Line != 1 {
+		t.Fatalf("wrong workspace %v", found)
+	}
+	if _, err := invokePeerOp(t, g, PeerContext{Transport: "paired"}, op, input); err == nil {
+		t.Fatal("remote bulk search allowed")
+	}
+	input.Filter = "app"
+	if _, err := invokePeerOp(t, g, peer, op, input); err == nil {
+		t.Fatal("ambiguous file query")
+	}
+	input.Filter = ""
+	input.ProjectId = "unrelated"
+	if _, err := invokePeerOp(t, g, peer, op, input); err == nil {
+		t.Fatal("mixed session search")
+	}
+	input.ProjectId = "project"
+	const secret = "private-needle-123"
+	g.scrubber.SetSecrets([]string{secret})
+	defer g.scrubber.SetSecrets(nil)
+	writeSessionFile(t, g, id, "secret.go", "Marker "+secret+"\n")
+	input.ContentQuery.Query = "needle"
+	if len(request().Matches) != 0 {
+		t.Fatal("search matched inside a redaction")
+	}
+	input.ContentQuery.Query = "marker"
+	if got := request(); len(got.Matches) != 1 || got.Matches[0].After != " [REDACTED]" {
+		t.Fatal("unredacted snippet")
 	}
 }
