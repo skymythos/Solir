@@ -128,7 +128,7 @@ func (b *structuredStreamBridge) permitsPath(path string) bool {
 	return b.safeFile(rel)
 }
 func (b *structuredStreamBridge) safeFile(rel string) bool {
-	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+	for seg := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		if strings.HasPrefix(seg, ".") || strings.EqualFold(seg, "solir.yaml") {
 			return false
 		}
