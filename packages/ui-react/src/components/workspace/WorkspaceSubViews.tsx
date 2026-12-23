@@ -1,5 +1,7 @@
 import { CliBrandIcon, resolveCliDisplayName } from "../CliBrandIcon";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
+import { useConversationHistory } from "../../primitives/useHistoryCursor";
+import { HistoryBoundary } from "./HistoryBoundary";
 import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import {
@@ -101,7 +103,13 @@ function RunOutcome({ status }: { readonly status: "stopped" | "failed" }) {
   );
 }
 
-function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string[] }) {
+export function ChatConversationBody({
+  blockIds,
+  empty,
+}: {
+  readonly blockIds: readonly string[];
+  readonly empty?: ReactNode;
+}) {
   const activeSessionId = useSlice((s) => s.activeSessionId);
   const status = useSlice(
     (s) => s.sessions.find((item) => item.id === activeSessionId)?.latestRun?.status
@@ -116,11 +124,13 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
   const detailMode = useSlice((s) => s.conversationDetailMode);
   const turnDurationMsByTurnId = useSlice((s) => s.turnDurationMsByTurnId);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const waiting = useConversationHistory(activeSessionId);
 
   if (descriptors.length === 0 && !isStreaming) {
     return (
       <>
-        <ChatEmptyStage />
+        {waiting && <HistoryBoundary viewportRef={viewportRef} />}
+        {!waiting && (empty ?? <ChatEmptyStage />)}
         <div className="solir-thread-column">{row}</div>
       </>
     );
@@ -142,6 +152,7 @@ function ChatConversationBody({ blockIds }: { readonly blockIds: readonly string
         className="min-h-0 flex-1"
       >
         <div className="solir-thread-column pt-3 pb-6">
+          <HistoryBoundary viewportRef={viewportRef} />
           <VirtualizedMessageList
             items={displayNodes}
             viewportRef={viewportRef}

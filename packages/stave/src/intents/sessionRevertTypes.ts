@@ -14,6 +14,7 @@ export type SessionRevertAppIntent =
       readonly kind: "session.loadBlocks";
       readonly sessionId: string;
       readonly force?: boolean;
+      readonly older?: boolean;
     } & JsonObject);
 
 export type SessionRevertParsedOverrides = {
@@ -29,5 +30,6 @@ export type SessionRevertParsedOverrides = {
     readonly kind: "session.loadBlocks";
     readonly sessionId: NonEmptyTrimmedString;
     readonly force: boolean;
+    readonly older?: boolean;
   };
 };

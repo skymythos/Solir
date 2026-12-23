@@ -1808,5 +1808,10 @@
   "codeNav.definitionCount": "{{count}} definitions",
   "codeNav.oneTypeDefinition": "{{count}} type definition",
   "codeNav.typeDefinitionCount": "{{count}} type definitions",
-  "codeNav.refreshFailed": "Refresh failed. Showing previous results."
+  "codeNav.refreshFailed": "Refresh failed. Showing previous results.",
+  "history.loadFailed": "Couldn’t load earlier messages",
+  "history.loading": "Loading messages…",
+  "history.earlier": "Load earlier messages",
+  "history.retry": "Try loading again",
+  "history.from": "Branched from {{title}}"
 }

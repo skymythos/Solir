@@ -163,6 +163,7 @@ export function VirtualizedMessageList<T>({
   const { scrollElement, viewportHeight } = useMountedViewport(viewportRef);
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: items.length,
+    anchorTo: "end",
     getScrollElement: () => scrollElement,
     estimateSize: () => estimatedItemHeight,
     overscan,

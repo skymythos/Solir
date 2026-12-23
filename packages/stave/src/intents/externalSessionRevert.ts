@@ -32,5 +32,6 @@ export const EXTERNAL_SESSION_REVERT_PARSERS: Readonly<
     kind: "session.loadBlocks",
     sessionId: reqStr(o, "sessionId", "session.loadBlocks"),
     force: optBool(o, "force", "session.loadBlocks"),
+    older: optBool(o, "older", "session.loadBlocks"),
   }),
 };

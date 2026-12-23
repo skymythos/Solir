@@ -121,6 +121,24 @@ export function mintServerApprovedStamp(signature: string): ServerApprovedStamp 
 function initialExecutionState() {
   return { isStreaming: false, pendingReceipts: {}, streamingBySession: {}, stopBySession: {} };
 }
+function initialConversationState() {
+  return {
+    blockIdsBySession: {},
+    blockDescriptorsBySession: {},
+    blocksById: {},
+    bookmarkedBlockIdsBySession: {},
+    lastEpochBySession: {},
+    lastSeqBySession: {},
+    loadedSessionIds: {},
+    loadingSessionIds: {},
+    historyActions: {},
+    historyBySession: {},
+    sessionBlockLruOrder: [],
+    unreadBySession: {},
+    processedIdempotencyKeys: {},
+  };
+}
+
 export function createInitialState(capabilities: Capabilities): StaveState {
   return {
     connected: false,
@@ -176,17 +194,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     replayPendingByTopic: {},
     ...INITIAL_WORKSPACE_STATE,
     ...INITIAL_CATALOG_STATE,
-    blockIdsBySession: {},
-    blockDescriptorsBySession: {},
-    blocksById: {},
-    bookmarkedBlockIdsBySession: {},
-    lastEpochBySession: {},
-    lastSeqBySession: {},
-    loadedSessionIds: {},
-    loadingSessionIds: {},
-    sessionBlockLruOrder: [],
-    unreadBySession: {},
-    processedIdempotencyKeys: {},
+    ...initialConversationState(),
     projectRootPreview: null,
     approvalsById: {},
     usageBySession: {},

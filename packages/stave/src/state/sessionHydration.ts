@@ -1,5 +1,6 @@
 import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 import type { StaveState } from "./types";
+import { visibleSideChatId } from "./sessionView";
 
 export const MAX_HYDRATED_PASSIVE_SESSIONS = 5;
 
@@ -10,6 +11,8 @@ export interface SessionHydrationPatch {
   >;
   readonly blocksById: Readonly<Record<string, StreamBlock>>;
   readonly loadedSessionIds: Readonly<Record<string, true>>;
+  readonly historyBySession: StaveState["historyBySession"];
+  readonly loadingSessionIds: StaveState["loadingSessionIds"];
   readonly sessionBlockLruOrder: readonly string[];
 }
 
@@ -25,6 +28,8 @@ export function collectActiveSetSessionIds(
 ): Set<string> {
   const active = new Set<string>();
   if (state.activeSessionId) active.add(state.activeSessionId);
+  const side = visibleSideChatId(state);
+  if (side) active.add(side);
   if (extraActiveSessionId) active.add(extraActiveSessionId);
   for (const session of state.sessions) {
     if (session.pinned && !session.archived) active.add(session.id);
@@ -48,6 +53,8 @@ interface SessionBlockDraft {
   readonly blockDescriptorsBySession: Record<string, readonly BlockStructuralDescriptor[]>;
   readonly blocksById: Record<string, StreamBlock>;
   readonly loadedSessionIds: Record<string, true>;
+  readonly historyBySession: Record<string, StaveState["historyBySession"][string]>;
+  readonly loadingSessionIds: Record<string, true>;
 }
 
 function removeSessionBlocks(sessionId: string, draft: SessionBlockDraft): void {
@@ -55,6 +62,8 @@ function removeSessionBlocks(sessionId: string, draft: SessionBlockDraft): void 
   delete draft.blockIdsBySession[sessionId];
   delete draft.blockDescriptorsBySession[sessionId];
   delete draft.loadedSessionIds[sessionId];
+  delete draft.historyBySession[sessionId];
+  delete draft.loadingSessionIds[sessionId];
   for (const blockId of evictedIds) {
     delete draft.blocksById[blockId];
   }
@@ -79,6 +88,8 @@ export function evictPassiveSessionBlocks(
       blockDescriptorsBySession: state.blockDescriptorsBySession,
       blocksById: state.blocksById,
       loadedSessionIds: state.loadedSessionIds,
+      historyBySession: state.historyBySession,
+      loadingSessionIds: state.loadingSessionIds,
       sessionBlockLruOrder: nextOrder,
     };
   }
@@ -88,6 +99,8 @@ export function evictPassiveSessionBlocks(
     blockDescriptorsBySession: { ...state.blockDescriptorsBySession },
     blocksById: { ...state.blocksById },
     loadedSessionIds: { ...state.loadedSessionIds },
+    historyBySession: { ...state.historyBySession },
+    loadingSessionIds: { ...state.loadingSessionIds },
   };
   for (const sid of evictTargets) {
     removeSessionBlocks(sid, draft);
@@ -97,6 +110,8 @@ export function evictPassiveSessionBlocks(
     blockDescriptorsBySession: draft.blockDescriptorsBySession,
     blocksById: draft.blocksById,
     loadedSessionIds: draft.loadedSessionIds,
+    historyBySession: draft.historyBySession,
+    loadingSessionIds: draft.loadingSessionIds,
     sessionBlockLruOrder: nextOrder.filter((id) => !evictTargets.has(id)),
   };
 }
@@ -111,6 +126,8 @@ export function evictSessionBlocksPatch(
     blockDescriptorsBySession: { ...state.blockDescriptorsBySession },
     blocksById: { ...state.blocksById },
     loadedSessionIds: { ...state.loadedSessionIds },
+    historyBySession: { ...state.historyBySession },
+    loadingSessionIds: { ...state.loadingSessionIds },
   };
   removeSessionBlocks(sessionId, draft);
   for (const [id, block] of Object.entries(draft.blocksById)) {
@@ -129,6 +146,8 @@ export function evictSessionBlocksPatch(
     blockDescriptorsBySession: draft.blockDescriptorsBySession,
     blocksById: draft.blocksById,
     loadedSessionIds: draft.loadedSessionIds,
+    historyBySession: draft.historyBySession,
+    loadingSessionIds: draft.loadingSessionIds,
     sessionBlockLruOrder: state.sessionBlockLruOrder.filter((id) => id !== sessionId),
     lastSeqBySession: nextLastSeq,
   };

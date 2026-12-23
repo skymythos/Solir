@@ -481,7 +481,7 @@
   "tabs.terminal": "终端",
   "tabs.browser": "浏览器",
   "tabs.threads": "线程",
-  "tabs.sideChat": "侧边聊天",
+  "tabs.sideChat": "侧聊",
   "tabs.closeAria": "关闭标签页",
   "tabs.pinAria": "固定到侧边栏",
   "tabs.reopenClosedAria": "重新打开已关闭标签页",
@@ -1808,5 +1808,10 @@
   "codeNav.definitionCount": "{{count}} 个定义",
   "codeNav.oneTypeDefinition": "{{count}} 个类型定义",
   "codeNav.typeDefinitionCount": "{{count}} 个类型定义",
-  "codeNav.refreshFailed": "刷新失败，已保留上次的结果。"
+  "codeNav.refreshFailed": "刷新失败，已保留上次的结果。",
+  "history.loadFailed": "无法加载更早的消息",
+  "history.loading": "正在加载消息…",
+  "history.earlier": "加载更早的消息",
+  "history.retry": "重新加载",
+  "history.from": "分支来自「{{title}}」"
 }

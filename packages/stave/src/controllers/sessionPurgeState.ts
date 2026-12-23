@@ -99,6 +99,8 @@ function pruneSessionData(prev: StaveState, deletedSet: ReadonlySet<string>): Pa
     ),
     loadedSessionIds: omitRecordKeys(prev.loadedSessionIds, deletedSet),
     loadingSessionIds: omitRecordKeys(prev.loadingSessionIds, deletedSet),
+    historyActions: omitRecordKeys(prev.historyActions, deletedSet),
+    historyBySession: omitRecordKeys(prev.historyBySession, deletedSet),
     sessionBlockLruOrder: prev.sessionBlockLruOrder.filter((id) => !deletedSet.has(id)),
     unreadBySession: omitRecordKeys(prev.unreadBySession, deletedSet),
     pendingReceipts: omitRecordKeys(prev.pendingReceipts, deletedSet),
