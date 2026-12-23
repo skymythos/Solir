@@ -89,6 +89,7 @@ export const EXTERNAL_WORKSPACE_PARSERS: Readonly<
     viewKey: reqStr(o, "viewKey", "workspaceTab.closeMany"),
     tabIds: reqStrArray(o, "tabIds", "workspaceTab.closeMany"),
   }),
+  "workspaceTab.resolveFileClose": () => fail("workspaceTab.resolveFileClose", "internal"),
   "workspaceTab.close": (o) => ({
     kind: "workspaceTab.close",
     tabId: reqStr(o, "tabId", "workspaceTab.close"),

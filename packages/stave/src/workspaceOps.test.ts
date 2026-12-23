@@ -1570,6 +1570,73 @@ describe("Native file copies", () => {
   });
 });
 
+describe("Closing a modified file", () => {
+  it("binds discard to a single draft and tab focus, cancels without writes and restores only disk content", async () => {
+    const { dispatch, graph, rpcs } = await scopedWorkspace();
+    const path = "src/app.ts";
+    await dispatch({ kind: "project.readFile", path });
+    const { sessionViewKey: viewKey, activeWorkspaceTabId: tabId } = graph.getState();
+    const edit = (content: string) => dispatch({ kind: "file.edit", tabId, viewKey, content });
+    const close = () => dispatch({ kind: "workspaceTab.close", tabId });
+    const confirm = (token: string, discard = true) =>
+      dispatch({ kind: "workspaceTab.resolveFileClose", token, discard });
+    const state = () => graph.getState();
+    await edit("A");
+    await close();
+    const original = state().fileClose!.token;
+    await close();
+    expect(state().fileClose!.token).toBe(original);
+    await confirm(original, false);
+    expect(state().fileClose).toBeUndefined();
+    expect(selectedFile(state()).draft).toBe("A");
+    await close();
+    const stale = state().fileClose!.token;
+    await edit("B");
+    expect(state().fileClose).toBeUndefined();
+    await confirm(stale);
+    expect(selectedFile(state()).draft).toBe("B");
+    await close();
+    const moved = state().fileClose!.token;
+    await dispatch({ kind: "workspaceTab.select", tabId: "changes" });
+    expect(state().fileClose).toBeUndefined();
+    await close();
+    expect(state().activeWorkspaceTabId).toBe(tabId);
+    const current = state().fileClose!.token;
+    await confirm(moved);
+    expect(state().fileClose!.token).toBe(current);
+    await confirm(current);
+    expect(state().activeWorkspaceTabId).toBe("changes");
+    expect(state().documents.has(tabId)).toBe(false);
+    expect(state().fileClose).toBeUndefined();
+    expect(rpcs.some((r) => r.op === ClefOp.PROJECT_WRITE_FILE)).toBe(false);
+    await dispatch({ kind: "workspaceTab.undoClose" });
+    await vi.waitFor(() =>
+      expect(selectedFile(state()).content).toBe("export const version = 1;\n")
+    );
+    expect(selectedFile(state()).draft).toBeUndefined();
+    await confirm(current);
+    expect(state().activeWorkspaceTabId).toBe(tabId);
+    graph.dispose();
+  });
+  it("guards an unsaved comment on its own and abandons the request on panel collapse", async () => {
+    const { dispatch, graph } = await scopedWorkspace();
+    await dispatch({ kind: "project.readFile", path: "src/app.ts" });
+    const { sessionViewKey: viewKey, activeWorkspaceTabId: tabId } = graph.getState();
+    const fileNote = { comment: "Improve", text: "version", line: 1 };
+    await dispatch({ kind: "tool.adjust", tabId, viewKey, options: { fileNote } });
+    await dispatch({ kind: "workspaceTab.closeMany", tabIds: [tabId], viewKey });
+    expect(graph.getState().activeWorkspaceTabId).toBe(tabId);
+    await dispatch({ kind: "workspaceTab.close", tabId });
+    const pending = graph.getState().fileClose!;
+    expect(pending.note).toEqual(fileNote);
+    await dispatch({ kind: "workspace.setLayoutMode", mode: "chat" });
+    expect(graph.getState().fileClose).toBeUndefined();
+    await dispatch({ kind: "workspaceTab.resolveFileClose", token: pending.token, discard: true });
+    expect(graph.getState().toolViews.get(tabId)?.fileNote).toEqual(fileNote);
+    graph.dispose();
+  });
+});
+
 const textQuery = (viewKey: string, id: string) =>
   ({
     kind: "files.search",

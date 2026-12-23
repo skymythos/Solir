@@ -27,6 +27,11 @@ export type WorkspaceTabAppIntent =
       readonly viewKey: string;
       readonly tabIds: readonly string[];
     } & JsonObject)
+  | ({
+      readonly kind: "workspaceTab.resolveFileClose";
+      readonly token: string;
+      readonly discard: boolean;
+    } & JsonObject)
   | ({ readonly kind: "workspaceTab.close"; readonly tabId: string } & JsonObject)
   | ({
       readonly kind: "workspaceTab.select";

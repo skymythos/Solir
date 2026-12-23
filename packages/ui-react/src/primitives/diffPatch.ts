@@ -1,7 +1,15 @@
 export type DiffLineKind = "hunk" | "add" | "del" | "meta" | "ctx";
 export type DiffViewMode = "unified" | "split";
 
+export interface ReviewGap {
+  readonly index: number;
+  readonly position: "first" | "middle" | "last";
+  readonly count?: number;
+  readonly state?: "loading" | "failed" | "stale";
+}
+
 export interface ParsedDiffLine {
+  readonly gap?: ReviewGap;
   readonly id: string;
   readonly kind: DiffLineKind;
   readonly oldLine: number | null;
@@ -18,11 +26,19 @@ export type SplitDiffRow =
       readonly right: ParsedDiffLine | null;
     };
 
+export function incompletePatch(patch: string) {
+  return (
+    patch.endsWith("\n... (truncated)") ||
+    patch.includes("\nBinary files ") ||
+    patch.includes("\nGIT binary patch\n")
+  );
+}
+
 const ANNOTATABLE_KINDS: ReadonlySet<DiffLineKind> = new Set(["add", "del", "ctx"]);
 const HUNK_HEADER_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
 function classifyDiffLine(raw: string, inHunk: boolean): DiffLineKind {
-  if (raw.startsWith("\\ No newline")) return "meta";
+  if (raw.startsWith("\\ No newline") || raw === "... (truncated)") return "meta";
   if (raw.startsWith("@@")) return "hunk";
   if (
     !inHunk &&

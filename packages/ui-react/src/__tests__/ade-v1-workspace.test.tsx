@@ -11,6 +11,7 @@ import {
   encodeProtoFrame,
   FRAME_KIND,
   fromBinary,
+  ListFilesRequestSchema,
   ListFilesResponseSchema,
   ListProjectArtifactsResponseSchema,
   ListThreadsResponseSchema,
@@ -253,7 +254,39 @@ function makeAdeUiTestGraph(
         )
       );
     },
-    [ClefOp.PROJECT_LIST_FILES]: (reqId) => {
+    [ClefOp.PROJECT_LIST_FILES]: (reqId, payload) => {
+      const search = fromBinary(ListFilesRequestSchema, payload).contentQuery;
+      if (search) {
+        const hits = [
+          {
+            path: "src/index.ts",
+            line: 2,
+            before: "export const ",
+            match: "ready",
+            after: " = true;",
+          },
+          {
+            path: "guide/index.md",
+            line: 2,
+            before: "export const ",
+            match: "ready",
+            after: " = true;",
+          },
+        ];
+        const matches = hits.filter(
+          (hit) => hit.match === search.query && hit.path.endsWith(search.fileMask.slice(1))
+        );
+        return replyOk(
+          reqId,
+          toBinary(
+            ListFilesResponseSchema,
+            create(ListFilesResponseSchema, {
+              scoped: true,
+              contentResults: { matches },
+            })
+          )
+        );
+      }
       replyOk(
         reqId,
         toBinary(
@@ -1928,6 +1961,37 @@ describe("Workspace launcher interactions", () => {
     ]);
     cleanup();
     graph.dispose();
+  });
+
+  it("expands a tree filter into content search and opens a markdown source line with the keyboard", async () => {
+    const { view, graph } = await renderProjectLauncher();
+    try {
+      fireEvent.click(view.getByTestId("solir-newtab-open-files"));
+      const field = await view.findByRole("textbox", { name: "Filter files" });
+      fireEvent.change(field, { target: { value: "ready" } });
+      fireEvent.click(view.getByRole("button", { name: "Find in files" }));
+      const dialog = within(await view.findByRole("dialog", { name: "Find in files" }));
+      const query = dialog.getByRole("searchbox", { name: "Find in files" });
+      expect((query as HTMLInputElement).value).toBe("ready");
+      const first = await dialog.findByRole("button", { name: "src/index.ts:2" });
+      expect(query.getAttribute("aria-activedescendant")).toBe(first.id);
+      fireEvent.keyDown(query, { key: "ArrowDown" });
+      fireEvent.keyDown(query, { key: "Enter", isComposing: true });
+      const second = dialog.getByRole("button", { name: "guide/index.md:2" });
+      expect(query.getAttribute("aria-activedescendant")).toBe(second.id);
+      fireEvent.keyDown(query, { key: "Enter" });
+      await waitFor(() => expect(view.queryByRole("dialog", { name: "Find in files" })).toBeNull());
+      const state = graph.getState();
+      expect(state.documents.get(state.activeWorkspaceTabId)).toMatchObject({
+        path: "guide/index.md",
+        highlightLine: 2,
+      });
+      expect(state.toolViews.get(state.activeWorkspaceTabId)?.mode).toBe("source");
+      expect(state.searchRecall?.queries).toEqual(["ready"]);
+    } finally {
+      cleanup();
+      graph.dispose();
+    }
   });
 
   it("opens a suggested file, finds the live document by basename and keeps IME input local", async () => {

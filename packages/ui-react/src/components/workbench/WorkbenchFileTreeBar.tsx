@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
-import { ChevronRight, FolderPlus, Pencil, Trash2, X } from "lucide-react";
+import { FolderPlus, Pencil, Trash2, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useDispatch } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
@@ -113,19 +113,12 @@ function TreeDeleteConfirmBar({
   );
 }
 
-interface TreeDisclosure {
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
-}
-
 function TreeBarToolbar({
-  expanded,
-  onToggle,
   selectedFilePath,
   onNewFolder,
   onRename,
   onDelete,
-}: TreeDisclosure & {
+}: {
   readonly selectedFilePath: string | null;
   readonly onNewFolder: () => void;
   readonly onRename: () => void;
@@ -142,15 +135,6 @@ function TreeBarToolbar({
     );
   return (
     <div className="flex items-center justify-between gap-1 px-0.5">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={onToggle}
-        className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground hover:text-foreground aria-expanded:[&>svg]:rotate-90"
-      >
-        <ChevronRight className="size-3.5 transition-transform" />
-        {t("files.explorerTitle")}
-      </button>
       <div className="flex items-center gap-1">
         {actions.map(({ id, label, icon: Icon, run }) => (
           <Button
@@ -174,11 +158,9 @@ function TreeBarToolbar({
 }
 
 export function WorkbenchFileTreeBar({
-  expanded,
-  onToggle,
   projectId,
   selectedFilePath,
-}: TreeDisclosure & {
+}: {
   readonly projectId: string | null;
   readonly selectedFilePath: string | null;
 }) {
@@ -216,10 +198,8 @@ export function WorkbenchFileTreeBar({
   };
 
   return (
-    <div className="shrink-0 space-y-1.5">
+    <div className="shrink-0 space-y-1.5 border-t border-border p-1.5">
       <TreeBarToolbar
-        expanded={expanded}
-        onToggle={onToggle}
         selectedFilePath={selectedFilePath}
         onNewFolder={() => {
           setForm("createDir");

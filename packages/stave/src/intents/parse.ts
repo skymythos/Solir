@@ -232,6 +232,10 @@ const INTENT_PARSERS: Readonly<
   "workspace.recordShortcut": parseRecordShortcut,
   "workspaceTab.rename": parseTabRename,
   "workspaceTab.close": parseWorkspaceTabClose,
+  "workspaceTab.resolveFileClose": (intent) => {
+    if (!intent.token || typeof intent.discard !== "boolean") return { ok: false };
+    return { ok: true, intent };
+  },
   "workspaceTab.select": parseWorkspaceTabSelect,
   "workspaceTab.promote": parseWorkspaceTabPromote,
   "workspaceTab.reorder": parseWorkspaceTabReorder,

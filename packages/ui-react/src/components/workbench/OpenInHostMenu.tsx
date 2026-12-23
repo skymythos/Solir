@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { ChevronDown, Code2, ExternalLink, FolderOpen, RefreshCw, Terminal } from "lucide-react";
 import type { StaveState } from "@solir/stave";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -34,6 +34,7 @@ const CATEGORY_LABEL_KEY: Readonly<Record<string, MessageKey>> = {
 export interface OpenInHostMenuProps {
   readonly targetPath: string;
   readonly compact?: boolean;
+  readonly viewerOptions?: ReactNode;
   readonly testId?: string;
   readonly className?: string;
 }
@@ -78,6 +79,7 @@ function HostAppMenuItem({
 
 export function OpenInHostMenu({
   targetPath,
+  viewerOptions,
   compact = false,
   testId = "solir-open-in-host-trigger",
   className,
@@ -85,25 +87,13 @@ export function OpenInHostMenu({
   const dispatch = useDispatch();
   const { t } = useI18n();
   const hostApps = useSlice((s) => s.hostApps);
-  const discoveryGranted = useSlice((s) => s.hostAppsDiscoveryGranted);
 
+  const granted = useSlice((s) => s.hostAppsDiscoveryGranted);
   const trimmedPath = targetPath.trim();
-  const installedApps = hostApps.filter((app) => app.installed);
-  const hasInstalledFinder = installedApps.some((app) => app.id === "finder");
-
   const handleOpenChange = (open: boolean) => {
-    if (open && hostApps.length === 0) {
+    if (open && trimmedPath && hostApps.length === 0 && (!viewerOptions || granted)) {
       void dispatch({ kind: "tools.detectHostApps" });
     }
-  };
-
-  const openInApp = (appId?: string) => {
-    if (!trimmedPath) return;
-    if (appId) {
-      void dispatch({ kind: "workspace.openInHost", path: trimmedPath, app: appId });
-      return;
-    }
-    void dispatch({ kind: "workspace.openInHost", path: trimmedPath });
   };
 
   return (
@@ -113,7 +103,7 @@ export function OpenInHostMenu({
           type="button"
           size="sm"
           variant="outline"
-          disabled={!trimmedPath}
+          disabled={!trimmedPath && !viewerOptions}
           data-testid={testId}
           aria-label={t("hostApps.openInAria")}
           title={t("hostApps.openInAria")}
@@ -128,41 +118,76 @@ export function OpenInHostMenu({
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" data-testid="solir-open-in-host-menu" className="min-w-52">
-        {installedApps.length > 0 && (
-          <>
-            <DropdownMenuLabel>{t("hostApps.installedHeading")}</DropdownMenuLabel>
-            {installedApps.map((app) => (
-              <HostAppMenuItem key={app.id} app={app} onSelect={openInApp} />
-            ))}
-            <DropdownMenuSeparator />
-          </>
-        )}
-        {!hasInstalledFinder && (
-          <DropdownMenuItem
-            data-testid="solir-open-in-default"
-            onSelect={() => openInApp()}
-            className="text-xs"
-          >
-            <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
-            <span>{t("hostApps.openInFinder")}</span>
-          </DropdownMenuItem>
-        )}
-        {installedApps.length === 0 && !discoveryGranted && (
-          <p className="px-2 py-1.5 text-[11px] leading-snug text-muted-foreground">
-            {t("hostApps.discoveryHint")}
-          </p>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          data-testid="solir-open-in-refresh"
-          onSelect={() => void dispatch({ kind: "tools.detectHostApps" })}
-          className="text-xs text-muted-foreground"
-        >
-          <RefreshCw className="size-3 shrink-0" />
-          <span>{t("hostApps.refreshApps")}</span>
-        </DropdownMenuItem>
+      <DropdownMenuContent
+        align="end"
+        data-testid="solir-open-in-host-menu"
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-52 max-w-[min(22rem,95vw)] overflow-y-auto"
+      >
+        {viewerOptions}
+        {trimmedPath && <HostActions trimmedPath={trimmedPath} grouped={Boolean(viewerOptions)} />}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function HostActions({ trimmedPath, grouped }: { trimmedPath: string; grouped: boolean }) {
+  const dispatch = useDispatch();
+  const { t } = useI18n();
+  const hostApps = useSlice((s) => s.hostApps);
+  const discoveryGranted = useSlice((s) => s.hostAppsDiscoveryGranted);
+  const installedApps = hostApps.filter((app) => app.installed);
+  const hasInstalledFinder = installedApps.some((app) => app.id === "finder");
+
+  const openInApp = (appId?: string) => {
+    if (!trimmedPath) return;
+    if (appId) {
+      void dispatch({ kind: "workspace.openInHost", path: trimmedPath, app: appId });
+      return;
+    }
+    void dispatch({ kind: "workspace.openInHost", path: trimmedPath });
+  };
+
+  return (
+    <>
+      {grouped && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{t("extension.otherApp")}</DropdownMenuLabel>
+        </>
+      )}
+      {installedApps.length > 0 && (
+        <>
+          {!grouped && <DropdownMenuLabel>{t("hostApps.installedHeading")}</DropdownMenuLabel>}
+          {installedApps.map((app) => (
+            <HostAppMenuItem key={app.id} app={app} onSelect={openInApp} />
+          ))}
+          <DropdownMenuSeparator />
+        </>
+      )}
+      {!hasInstalledFinder && (
+        <DropdownMenuItem
+          data-testid="solir-open-in-default"
+          onSelect={() => openInApp()}
+          className="text-xs"
+        >
+          <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
+          <span>{t("hostApps.openInFinder")}</span>
+        </DropdownMenuItem>
+      )}
+      {installedApps.length === 0 && !discoveryGranted && (
+        <p className="px-2 py-1.5 text-[11px] leading-snug text-muted-foreground">
+          {t("hostApps.discoveryHint")}
+        </p>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        data-testid="solir-open-in-refresh"
+        onSelect={() => void dispatch({ kind: "tools.detectHostApps" })}
+        className="text-xs text-muted-foreground"
+      >
+        <RefreshCw className="size-3 shrink-0" />
+        <span>{t("hostApps.refreshApps")}</span>
+      </DropdownMenuItem>
+    </>
   );
 }

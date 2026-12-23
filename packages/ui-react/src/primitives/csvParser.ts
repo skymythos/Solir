@@ -100,6 +100,6 @@ export function parseDelimitedGrid(text: string, delimiter = ","): DelimitedGrid
   }
   const width = computeMaxColumnWidth(cursor.rows);
   const headers = normalizeRowWidth(cursor.rows[0] ?? [], width);
-  const rows = cursor.rows.slice(1).map((r) => normalizeRowWidth(r, width));
+  const rows = cursor.rows.slice(1);
   return { headers, rows, columnCount: width, totalRows: rows.length };
 }

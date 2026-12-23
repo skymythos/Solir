@@ -706,6 +706,9 @@ describe("Document ownership", () => {
       expectedRevision: "r1",
     });
     const state = graph.getState();
+    await dispatch({ kind: "workspaceTab.close", tabId: state.activeWorkspaceTabId });
+    expect(graph.getState().fileClose).toBeUndefined();
+    expect(selectedFile(graph.getState()).saving).toBe(true);
     await dispatch({
       kind: "file.edit",
       tabId: state.activeWorkspaceTabId,

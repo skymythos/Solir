@@ -9,6 +9,7 @@ import {
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
   ProjectDiffResponseSchema,
+  ReadFileResponseSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   SessionSearchRequestSchema,
@@ -31,7 +32,7 @@ import { SpotlightCommandDialog } from "../components/dialogs/SpotlightCommandDi
 import { ArchiveSettingsSection } from "../components/settings/ArchiveSettingsSection";
 import { SettingsPage } from "../components/settings/SettingsPage";
 import { OpenInHostMenu } from "../components/workbench/OpenInHostMenu";
-import { WorkbenchFileHeader } from "../components/workbench/WorkbenchFileHeader";
+import { WorkbenchFileViewer } from "../components/workbench/WorkbenchFileViewer";
 import { WorkspaceTabStrip } from "../components/workbench/WorkspaceTabStrip";
 import { ProjectTasksOverviewPanel } from "../components/workspace/ProjectTasksOverviewPanel";
 import { StaveProvider } from "../primitives/StaveContext";
@@ -150,6 +151,15 @@ function makeWave2dGraph() {
               },
             ],
           },
+        })
+      ),
+    [ClefOp.PROJECT_READ_FILE]: () =>
+      toBinary(
+        ReadFileResponseSchema,
+        create(ReadFileResponseSchema, {
+          relPath: "src/auth.ts",
+          revision: "r1",
+          content: "export const enabled=true;",
         })
       ),
     [ClefOp.PROJECT_LIST_FILES]: () =>
@@ -459,33 +469,21 @@ describe("Wave 2D Productivity UI Track", () => {
     h.graph.dispose();
   });
 
-  it("mounts OpenInHostMenu in WorkbenchFileHeader and ProjectTasksOverviewPanel", async () => {
+  it("mounts OpenInHostMenu in WorkbenchFileViewer and ProjectTasksOverviewPanel", async () => {
     const h = makeWave2dGraph();
     await bootstrapWithHostApps(h);
     const project = h.graph.getState().projects[0];
     expect(project).toBeTruthy();
     if (!project) return;
 
+    await h.graph.dispatcher.dispatch({
+      kind: "project.readFile",
+      path: "src/auth.ts",
+      projectId: project.id,
+    });
     render(
       <StaveProvider graph={h.graph}>
-        <WorkbenchFileHeader
-          filePath="src/auth.ts"
-          hostTargetPath="/Users/dev/solir/src/auth.ts"
-          lineCount={42}
-          isBinary={false}
-          isDirty={false}
-          saving={false}
-          conflict={null}
-          previewKind={null}
-          viewMode="source"
-          canSave
-          canCopy
-          onChangeMode={() => {}}
-          onSave={() => {}}
-          onRevert={() => {}}
-          onReload={() => {}}
-          onCopy={() => {}}
-        />
+        <WorkbenchFileViewer />
         <ProjectTasksOverviewPanel project={project} />
       </StaveProvider>
     );

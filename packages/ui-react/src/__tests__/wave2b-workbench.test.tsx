@@ -256,7 +256,17 @@ function makeWave2BHarness() {
                 mainSessionId: "sess-1",
               },
             ],
-            sessions: [{ id: "sess-1", projectId: "proj-1", title: "Wave 2B", toolId: "claude" }],
+            sessions: [
+              { id: "sess-1", projectId: "proj-1", title: "Wave 2B", toolId: "claude" },
+              {
+                id: "sess-edit",
+                projectId: "proj-1",
+                title: "Edit",
+                toolId: "claude",
+                worktreeMode: "worktree",
+                worktreePath: "/tmp/isolated",
+              },
+            ],
           })
         )
       );
@@ -672,6 +682,7 @@ describe("Wave 2B Workbench UI", () => {
   it("edits and saves via CodeMirror with expectedRevision, shows conflict banner + Reload, and runs tree ops", async () => {
     const h = makeWave2BHarness();
     await h.bootstrapProject();
+    await h.graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-edit" });
     await h.graph.dispatcher.dispatch({
       kind: "project.readFile",
       projectId: "proj-1",
@@ -739,6 +750,7 @@ describe("Wave 2B Workbench UI", () => {
       expect(view.queryByTestId("solir-file-conflict-banner")).toBeNull();
     });
 
+    fireEvent.click(view.getByRole("button", { name: "Workspace Files" }));
     fireEvent.click(view.getByTestId("solir-file-create-dir-btn"));
     fireEvent.change(view.getByTestId("solir-file-create-dir-input"), {
       target: { value: "src/components" },
@@ -781,6 +793,7 @@ describe("Wave 2B Workbench UI", () => {
       </StaveProvider>
     );
 
+    fireEvent.click(view.getByRole("button", { name: "Add comment" }));
     fireEvent.click(view.getByTestId("solir-file-mode-preview"));
     await waitFor(() => {
       expect(view.getByTestId("solir-markdown-preview")).toBeTruthy();
@@ -805,6 +818,7 @@ describe("Wave 2B Workbench UI", () => {
       projectId: "proj-1",
       path: "specs/manual.pdf",
     });
+    fireEvent.click(view.getByRole("button", { name: "Add comment" }));
     await waitFor(() => {
       expect(view.getByTestId("solir-pdf-preview")).toBeTruthy();
       expect(view.getByTestId("solir-pdf-fallback").textContent).toContain("Manual section 1");
