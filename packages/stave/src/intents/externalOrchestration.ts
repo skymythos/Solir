@@ -27,11 +27,7 @@ const QUEUE_MUTATIONS: readonly QueueMutationKindName[] = [
   "clear",
 ];
 
-const FORK_WORKTREE_MODES: readonly TurnForkWorktreeMode[] = [
-  "current",
-  "same_worktree",
-  "new_worktree",
-];
+const FORK_WORKTREE_MODES: readonly TurnForkWorktreeMode[] = ["current"];
 
 const TRUST_ENTRY_KINDS: readonly TrustEntryKindName[] = [
   "workspace_setup",

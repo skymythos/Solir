@@ -9,6 +9,22 @@ import { ClefRpcError } from "../clef/errors";
 import { projectRun, runControls, runOpen, updateSessionStreaming } from "./syncTurnReducers";
 import type { ControllerContext } from "./types";
 import { rollbackSend, type buildSendRequest } from "./sendDraft";
+import { loadSessionBlocks } from "./sessionBlockLoader";
+import { evictSessionBlocksPatch } from "../state/store";
+import type { HistoryAction } from "../state/historyAction";
+
+export async function confirmHistoryReceipt(ctx: ControllerContext, item: HistoryAction) {
+  const sid = item.sessionId;
+  ctx.store.setState((state) => {
+    if (state.historyActions[sid]?.id !== item.id) return state;
+    const historyActions = { ...state.historyActions };
+    delete historyActions[sid];
+    const current = state.sessions.find((s) => s.id === sid);
+    if (!current || current.epoch > item.epoch) return { historyActions };
+    return { historyActions, ...evictSessionBlocksPatch(state, sid, item.eventSeq - 1) };
+  });
+  await loadSessionBlocks(ctx, sid, true);
+}
 
 function lookupReceipt(ctx: ControllerContext, sessionId: string, requestKey: string) {
   return ctx.clef.call({
@@ -24,6 +40,8 @@ export async function recheckReceipt(ctx: ControllerContext, sessionId: string, 
   try {
     const response = await lookupReceipt(ctx, sessionId, key);
     resolveReceipt(ctx, sessionId, key, response.run);
+    const action = ctx.store.getState().historyActions[sessionId];
+    if (action?.id === key) await confirmHistoryReceipt(ctx, action);
   } catch (error) {
     if (
       error instanceof ClefRpcError &&
@@ -43,12 +61,16 @@ export async function sendWithReceipt(
   key: string,
   request: ReturnType<typeof buildSendRequest>["request"] & {
     expectedRevision?: string;
+    replaceBlockId?: string;
+    replaceEventSeq?: bigint;
+    workspaceMode?: string;
+    agentProfileId?: string;
     verifyScriptSha256?: string;
   }
 ) {
   const res = await ctx.clef
     .call({
-      op: ClefOp.SESSION_SEND,
+      op: (request.replaceEventSeq && ClefOp.SESSION_REVISE) || ClefOp.SESSION_SEND,
       timeoutMs: 30000,
       reqSchema: SendPromptRequestSchema,
       reqInit: { ...request, sessionId },
@@ -61,6 +83,7 @@ export async function sendWithReceipt(
         if (failure instanceof ClefRpcError && failure.reason === "PROMPT_NOT_RECORDED")
           throw failure;
         ctx.store.setState((s) => ({
+          ...updateSessionStreaming(s, sessionId, true),
           pendingReceipts: { ...s.pendingReceipts, [sessionId]: key },
           stopBySession: { ...s.stopBySession, [sessionId]: "recheck" as const },
         }));

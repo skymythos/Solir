@@ -1,3 +1,16 @@
+import { tokenizeMarkdownInline, type MarkdownInlineToken } from "./markdownInline";
+function plainToken(token: MarkdownInlineToken) {
+  if (token.type === "link") return token.label;
+  if (token.type === "code") return token.code;
+  if (token.type === "text") return token.text;
+  return token.content;
+}
+export function messageExcerpt(text: string, limit = 600) {
+  const summary = tokenizeMarkdownInline(text.slice(0, Math.max(4096, limit * 4)))
+    .map(plainToken)
+    .join("");
+  return buildQuoteExcerpt(summary, limit);
+}
 export interface SplitLeadingQuoteResult {
   readonly quoteLines: readonly string[];
   readonly body: string;

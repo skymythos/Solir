@@ -1,31 +1,21 @@
 import { browserNotes } from "../lib/browserNotes";
+import { useSlice } from "../primitives/StaveContext";
+import { SentMessageEditor } from "./SentMessageEditor";
 import { MessageActions } from "./MessageActions";
 import type { StreamBlock } from "@solir/protocol";
-import { CornerDownLeft, Image, Paperclip } from "lucide-react";
-import { splitLeadingQuote } from "../lib/quoteFormatting";
+import { SentAttachments } from "./ComposerAttachmentControls";
+import { CornerDownLeft } from "lucide-react";
+import { messageExcerpt, splitLeadingQuote } from "../lib/quoteFormatting";
 import type { TranslateFn } from "./StreamBlockCards";
 
-const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "heic"]);
-
-function extractAttachmentName(path: string): string {
-  const parts = path.split(/[/\\]/);
-  return parts[parts.length - 1] ?? path;
+export function UserMessageBubble(props: Parameters<typeof BubbleContent>[0]) {
+  const { block } = props;
+  const edit = useSlice((s) => s.historyActions[block.sessionId]);
+  if (edit?.mode === "edit" && edit.blockId === block.id)
+    return <SentMessageEditor item={edit} block={block} />;
+  return <BubbleContent {...props} />;
 }
-
-function isImageAttachment(name: string): boolean {
-  const dot = name.lastIndexOf(".");
-  if (dot < 0) return false;
-  return IMAGE_EXTS.has(name.slice(dot + 1).toLowerCase());
-}
-
-function AttachmentBadgeIcon({ name }: { readonly name: string }) {
-  if (isImageAttachment(name)) {
-    return <Image className="size-3 shrink-0 text-primary" aria-hidden="true" />;
-  }
-  return <Paperclip className="size-3 shrink-0 text-primary" aria-hidden="true" />;
-}
-
-export function UserMessageBubble({
+function BubbleContent({
   block,
   t,
   onQuote,
@@ -38,7 +28,6 @@ export function UserMessageBubble({
   readonly onEdit?: () => void;
   readonly onRevert?: () => void;
 }) {
-  const attachments = block.meta?.attachments ?? [];
   const { quoteLines, body } = splitLeadingQuote(block.content);
   const notes = browserNotes(body);
 
@@ -51,30 +40,10 @@ export function UserMessageBubble({
             {t("composer.steered")}
           </div>
         )}
-        {!notes && attachments.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {attachments.map((item) => {
-              const name = extractAttachmentName(item);
-              return (
-                <span
-                  key={item}
-                  title={item}
-                  className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-card/75 px-2 py-0.5 font-mono text-[11px] text-foreground"
-                >
-                  <AttachmentBadgeIcon name={name} />
-                  <span className="max-w-[180px] truncate">{name}</span>
-                </span>
-              );
-            })}
-          </div>
-        )}
+        {!notes && <SentAttachments meta={block.meta} />}
         {quoteLines.length > 0 && (
           <blockquote className="m-0 space-y-0.5 rounded-lg border-l-2 border-primary/70 bg-background/55 px-2.5 py-1.5 text-[12.5px] leading-snug text-muted-foreground">
-            {quoteLines.map((line, idx) => (
-              <p key={idx} className="m-0 whitespace-pre-wrap">
-                {line}
-              </p>
-            ))}
+            <p className="m-0 whitespace-pre-wrap">{messageExcerpt(quoteLines.join("\n"))}</p>
           </blockquote>
         )}
         {notes && (

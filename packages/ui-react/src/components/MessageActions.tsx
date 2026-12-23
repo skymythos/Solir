@@ -1,3 +1,5 @@
+import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { GitBranch, RefreshCw } from "lucide-react";
 import { CopyButton } from "./CopyButton";
 import { MessageSquarePlus, Pencil, Quote, RotateCcw } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
@@ -6,6 +8,57 @@ import { ProjectDecisionAction } from "./ProjectDecisionAction";
 import type { TranslateFn } from "../i18n";
 import { Button } from "./ui/button";
 
+type MessageProps = { readonly block: StreamBlock; readonly t: TranslateFn };
+function HistoryActions({ block, t }: MessageProps) {
+  const dispatch = useDispatch();
+  const row = useSlice((s) => s.sessions.find((x) => x.id === block.sessionId));
+  const user = block.role === "user";
+  const local = useSlice((s) => {
+    const session = s.sessions.find((x) => x.id === block.sessionId);
+    return Boolean(
+      session?.revision &&
+      !session.archived &&
+      !session.sshHostId &&
+      session.executionEnv !== "remote" &&
+      block.meta?.eventSeq
+    );
+  });
+  const active = useSlice((s) => !!s.streamingBySession[block.sessionId]);
+  return (
+    <>
+      {" "}
+      {local && !user && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          title={t("history.rerun")}
+          aria-label={t("history.rerun")}
+          disabled={active}
+          onClick={() =>
+            void dispatch({ kind: "history.action", action: "retry", blockId: block.id })
+          }
+        >
+          <RefreshCw />
+        </Button>
+      )}
+      {local && !row?.sideChat && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          title={t("history.forkFrom")}
+          aria-label={t("history.forkFrom")}
+          onClick={() =>
+            void dispatch({ kind: "history.action", action: "fork", blockId: block.id })
+          }
+        >
+          <GitBranch />
+        </Button>
+      )}
+    </>
+  );
+}
 export function MessageActions({
   block,
   t,
@@ -54,6 +107,7 @@ export function MessageActions({
           <Pencil />
         </Button>
       )}
+      <HistoryActions block={block} t={t} />
       {onOpenSideChat && (
         <Button
           type="button"

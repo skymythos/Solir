@@ -1,3 +1,4 @@
+import type { StreamBlock } from "@solir/protocol";
 import { useRef, type ChangeEvent } from "react";
 import { Image, Paperclip, X } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -25,6 +26,30 @@ function AttachmentThumb({ path, name }: { readonly path: string; readonly name:
   return <Paperclip className="size-3 shrink-0 text-primary" aria-hidden="true" />;
 }
 
+export function SentAttachments({ meta }: { readonly meta: StreamBlock["meta"] }) {
+  const { t } = useI18n();
+  if (!meta?.attachments?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {meta.attachments.map((path, index) => {
+        let name = meta.attachmentNames?.[index];
+        if (!name && !path.startsWith("solir://")) name = extractBasename(path);
+        if (!name) name = t("composer.savedAttachment", { index: index + 1 });
+        return (
+          <span
+            key={index}
+            title={name}
+            className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/80 bg-card/75 px-2 py-0.5 text-xs text-foreground"
+          >
+            <AttachmentThumb path={path} name={name} />
+            <bdi className="max-w-[180px] truncate">{name}</bdi>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AttachmentPills() {
   const { t } = useI18n();
   const dispatch = useDispatch();
@@ -38,15 +63,15 @@ export function AttachmentPills() {
         return (
           <span
             key={item}
-            title={item}
+            title={name}
             className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 py-0.5 pr-2 pl-1.5 font-mono text-[11px] text-foreground"
           >
             <AttachmentThumb path={item} name={name} />
             <span className="max-w-[180px] truncate">{name}</span>
             <button
               type="button"
-              aria-label={t("common.removeItem", { name: item })}
-              title={t("common.removeItem", { name: item })}
+              aria-label={t("common.removeItem", { name })}
+              title={t("common.removeItem", { name })}
               onClick={() => {
                 void dispatch({ kind: "composer.removeAttachment", path: item });
               }}
