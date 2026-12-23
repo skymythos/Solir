@@ -451,8 +451,7 @@ func (b *structuredStreamBridge) emitToolCompleted(ev adapters.CanonicalEvent) {
 		Meta:      meta,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistStreamBlock(blk, sessionlog.BlockToolCall)
+	b.gw.publishCompletedItem(blk, sessionlog.BlockToolCall, b.toolID, true)
 	matchTarget := fallbackStr(ev.ToolKind, fallbackStr(blk.GetTitle(), b.toolID))
 	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_TOOL_USE, matchTarget, map[string]any{
 		"blockId":    blockID,
@@ -522,8 +521,7 @@ func (b *structuredStreamBridge) emitDiff(ev adapters.CanonicalEvent) {
 		Meta:      meta,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistStreamBlock(blk, sessionlog.BlockDiff)
+	b.gw.publishCompletedItem(blk, sessionlog.BlockDiff, b.toolID, true)
 }
 
 func (b *structuredStreamBridge) emitPlan(ev adapters.CanonicalEvent) {
@@ -573,8 +571,7 @@ func (b *structuredStreamBridge) emitProposedPlan(ev adapters.CanonicalEvent) {
 		},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistStreamBlock(blk, sessionlog.BlockText)
+	b.gw.publishCompletedItem(blk, sessionlog.BlockText, b.toolID, true)
 }
 
 func (b *structuredStreamBridge) emitSubagent(ev adapters.CanonicalEvent) {
@@ -714,8 +711,7 @@ func (b *structuredStreamBridge) emitCompaction(ev adapters.CanonicalEvent) {
 		},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistStreamBlock(blk, sessionlog.BlockNotice)
+	b.gw.publishCompletedItem(blk, sessionlog.BlockNotice, b.toolID, true)
 	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, b.toolID, map[string]any{
 		"blockId": blk.GetId(),
 		"title":   blk.GetTitle(),
@@ -778,8 +774,7 @@ func (b *structuredStreamBridge) emitErrorNotice(ev adapters.CanonicalEvent) {
 		},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistStreamBlock(blk, sessionlog.BlockNotice)
+	b.gw.publishCompletedItem(blk, sessionlog.BlockNotice, b.toolID, true)
 }
 
 func (b *structuredStreamBridge) finish() {
@@ -823,8 +818,7 @@ func (b *structuredStreamBridge) completeThinkingStream(think *activeThinkingStr
 		},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	b.persistStreamBlock(blk, sessionlog.BlockThinking)
+	b.gw.publishCompletedItem(blk, sessionlog.BlockThinking, b.toolID, true)
 }
 
 func (b *structuredStreamBridge) finalizeActiveText(isFinal bool) {
@@ -861,10 +855,7 @@ func (b *structuredStreamBridge) completeTextStream(text *activeTextStream, isFi
 		},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-	if strings.TrimSpace(prose) != "" || len(extracted.Surfaces) == 0 {
-		b.persistStreamBlock(blk, sessionlog.BlockText)
-	}
+	b.gw.publishCompletedItem(blk, sessionlog.BlockText, b.toolID, strings.TrimSpace(prose) != "" || len(extracted.Surfaces) == 0)
 	if len(extracted.Surfaces) > 0 {
 		b.gw.emitA2uiSurfaceBlocks(b.sessionID, b.runID, b.toolID, extracted.Surfaces)
 	}
@@ -902,26 +893,22 @@ func (b *structuredStreamBridge) finalizeOpenTools() {
 			},
 			CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		}
-		b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, b.sessionID, blk)
-		b.persistStreamBlock(blk, sessionlog.BlockToolCall)
+		b.gw.publishCompletedItem(blk, sessionlog.BlockToolCall, b.toolID, true)
 	}
 }
 
-func (b *structuredStreamBridge) persistStreamBlock(blk *clefpb.StreamBlock, kind sessionlog.StreamBlockKind) {
-	if b.gw.cfg.Sessions == nil || blk == nil {
-		return
+func (g *Gateway) publishCompletedItem(blk *clefpb.StreamBlock, kind sessionlog.StreamBlockKind, tool string, persist bool) {
+	if persist && g.cfg.Sessions != nil {
+		event, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: blk.SessionId, CLI: tool, Type: "item.completed", BlockID: blk.Id, BlockKind: kind, Payload: buildStreamBlockLogPayload(blk, tool)})
+		if err != nil {
+			slog.Warn("persist completed block", "sessionId", blk.SessionId, "block", blk.Id, "err", err)
+		}
+		if blk.Meta == nil {
+			blk.Meta = &clefpb.StreamBlockMeta{}
+		}
+		blk.Meta.EventSeq = event.Seq
 	}
-	payload := buildStreamBlockLogPayload(blk, b.toolID)
-	if _, _, err := b.gw.cfg.Sessions.Append(sessionlog.AppendInput{
-		SessionID: b.sessionID,
-		CLI:       b.toolID,
-		Type:      "item.completed",
-		BlockID:   blk.GetId(),
-		BlockKind: kind,
-		Payload:   payload,
-	}); err != nil {
-		slog.Debug("append structured stream block failed", "sessionId", b.sessionID, "blockId", blk.GetId(), "err", err)
-	}
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, blk.SessionId, blk)
 }
 
 func buildStreamBlockLogPayload(blk *clefpb.StreamBlock, cli string) map[string]any {

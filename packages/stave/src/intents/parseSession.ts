@@ -161,6 +161,7 @@ export function parseSessionLoadBlocks(
       kind: "session.loadBlocks",
       sessionId,
       force: Boolean(intent.force),
+      ...(intent.older && { older: true }),
     },
   };
 }

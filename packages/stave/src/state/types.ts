@@ -191,6 +191,10 @@ export interface StaveState
   readonly lastSeqBySession: Readonly<Record<string, number>>;
   readonly loadedSessionIds: Readonly<Record<string, true>>;
   readonly loadingSessionIds: Readonly<Record<string, true>>;
+  readonly historyActions: Readonly<Record<string, import("./historyAction").HistoryAction>>;
+  readonly historyBySession: Readonly<
+    Record<string, { readonly cursor: number; readonly epoch: number; readonly failed?: boolean }>
+  >;
   readonly sessionBlockLruOrder: readonly string[];
   readonly unreadBySession: Readonly<Record<string, number>>;
   readonly processedIdempotencyKeys: Readonly<Record<string, true>>;

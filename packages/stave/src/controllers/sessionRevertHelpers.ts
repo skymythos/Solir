@@ -62,6 +62,26 @@ async function refreshDiffAfterRevert(
   ctx.store.setState({ diffs: res.files.map(mapDiffFile) });
 }
 
+async function restoreConversation(
+  ctx: ControllerContext,
+  initial: StaveState,
+  sid: string,
+  result: SessionRevertResult
+) {
+  const before = initial.sessions.find((row) => row.id === sid);
+  const current = ctx.store.getState().sessions.find((row) => row.id === sid);
+  if (!current || !before) return;
+  if (sid === initial.activeSessionId) {
+    updateSessionView(ctx.store, initial.sessionViewKey, (view) => {
+      if (view.composerDraftNonce !== initial.composerDraftNonce) return;
+      return buildRestoredPromptPatch(view, result.restoredPrompt);
+    });
+  }
+  if (current.epoch === before.epoch)
+    ctx.store.setState((s) => evictSessionBlocksPatch(s, sid, result.revertedSeq));
+  await loadSessionBlocks(ctx, sid);
+}
+
 export async function revertSession(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.revert">
@@ -85,16 +105,7 @@ export async function revertSession(
         })
       );
       const targetSessionId = result.sessionId || intent.sessionId;
-      ctx.store.setState((s) => ({
-        ...evictSessionBlocksPatch(s, targetSessionId, result.revertedSeq),
-      }));
-      if (targetSessionId === initial.activeSessionId) {
-        updateSessionView(ctx.store, initial.sessionViewKey, (view) => {
-          if (view.composerDraftNonce !== initial.composerDraftNonce) return;
-          return buildRestoredPromptPatch(view, result.restoredPrompt);
-        });
-      }
-      await loadSessionBlocks(ctx, targetSessionId, true);
+      if (result.chatReverted) await restoreConversation(ctx, initial, targetSessionId, result);
       if (result.gitReverted) {
         const projectId = resolveRevertProjectId(ctx.store.getState(), targetSessionId);
         if (projectId) {
@@ -112,5 +123,5 @@ export async function handleSessionLoadBlocks(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.loadBlocks">
 ): Promise<void> {
-  await loadSessionBlocks(ctx, intent.sessionId, intent.force);
+  await loadSessionBlocks(ctx, intent.sessionId, intent.force, intent.older);
 }

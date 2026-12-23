@@ -10,6 +10,7 @@ import {
   type SessionSummary,
   type SyncDelta,
 } from "@solir/protocol";
+import { visibleSideChatId } from "../state/sessionView";
 import { sessionUpdated } from "./sessionPurgeState";
 import { mapSession, mapContextUsage, mapRateLimitHitNotice } from "../clef/mappers";
 import { evictSessionBlocksPatch, type StaveState } from "../state/store";
@@ -172,6 +173,16 @@ export function applyRateLimitHit(state: StaveState, delta: SyncDelta): Partial<
   };
 }
 
+function completedSideChat(state: StaveState, sid: string) {
+  if (
+    sid === state.activeSessionId ||
+    sid === visibleSideChatId(state) ||
+    state.unreadBySession[sid]
+  )
+    return {};
+  if (!state.sessions.some((row) => row.id === sid && row.sideChat && !row.archived)) return {};
+  return { unreadBySession: { ...state.unreadBySession, [sid]: 1 } };
+}
 export function applyTurnCompleted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const ev = fromBinary(TurnEventSchema, delta.payload);
   const sid = resolveTurnSessionId(state, delta, ev.sessionId);
@@ -187,6 +198,7 @@ export function applyTurnCompleted(state: StaveState, delta: SyncDelta): Partial
     ...streamingPatch,
     toastMessage,
     turnDurationMsByTurnId,
+    ...completedSideChat(state, sid),
     ...clearRateLimitOnTurnSuccess(state, sid, ev.error),
     ...buildUsagePatch(state, sid, ev.usage),
   };
@@ -196,6 +208,10 @@ export function applySessionReverted(state: StaveState, delta: SyncDelta): Parti
   const payload = fromBinary(SessionRevertedPayloadSchema, delta.payload);
   const sid = resolveTurnSessionId(state, delta, payload.sessionId);
   if (!sid) return {};
+  const epoch = Number(payload.epoch);
+  const current = state.sessions.find((s) => s.id === sid);
+  if (payload.gitReverted && !payload.chatReverted) return {};
+  if (epoch && current && epoch <= current.epoch) return {};
   return evictSessionBlocksPatch(state, sid, Math.max(0, Number(payload.revertedSeq)));
 }
 
@@ -224,8 +240,9 @@ export function applySessionUpdated(state: StaveState, delta: SyncDelta): Partia
 }
 
 function projectSessionHead(state: StaveState, old: SessionSummary, sess: SessionSummary) {
-  if (sess.epoch > old.epoch) return replaceHead(state, sess);
-  if (sess.epoch < old.epoch) return {};
+  if (sess.epoch > old.epoch)
+    return { ...evictSessionBlocksPatch(state, sess.id), ...replaceHead(state, sess) };
+  if (sess.epoch < old.epoch || (sess.revision && sess.lastSeq < old.lastSeq)) return {};
   if (sess.latestRun && !staleRun(old.latestRun, sess.latestRun)) return replaceHead(state, sess);
   if (sess.latestRun && old.latestRun?.runId !== sess.latestRun.runId) return {};
   return sessionUpdated(state, { ...sess, latestRun: old.latestRun });

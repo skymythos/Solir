@@ -332,6 +332,7 @@ func (g *Gateway) executeSessionRevert(
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_REVERTED, parsed.sid, &clefpb.SessionRevertedPayload{
 		SessionId:    parsed.sid,
 		RevertedSeq:  revertedSeq,
+		Epoch:        g.sessionSnapshot(parsed.sid).GetEpoch(),
 		CheckpointId: cp.CheckpointID,
 		GitReverted:  gitReverted,
 		ChatReverted: chatReverted,

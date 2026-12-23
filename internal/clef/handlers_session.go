@@ -132,7 +132,7 @@ func (g *Gateway) refreshSessionCounters(sess *clefpb.Session) {
 	if !ok {
 		return
 	}
-	sess.Revision = fmt.Sprintf("%d/%d/%d", sum.Epoch, sum.LastSeq, sum.UpdatedAt.UnixNano())
+	sess.Revision = sum.Revision()
 	sess.Epoch = sum.Epoch
 	sess.LastSeq = sum.LastSeq
 	sess.EventCount = clampInt32(sum.EventCount)
@@ -897,11 +897,31 @@ func (g *Gateway) opSessionLoadBlocks(ctx context.Context, _ *peerConn, req *cle
 	if g.cfg.Sessions == nil {
 		return &clefpb.LoadSessionBlocksResponse{SessionId: sid}, nil
 	}
-	events, err := g.cfg.Sessions.Replay(sid, 0)
+	events, sum, err := g.cfg.Sessions.Page(sid, in.GetBeforeSeq(), in.GetExpectedEpoch(), limit+1)
+	if errors.Is(err, sessionlog.ErrHistoryChanged) {
+		return nil, historyChanged()
+	}
 	if err != nil {
 		return nil, err
 	}
-	return paginateSessionEvents(sid, events, in.GetBeforeSeq(), limit, g.sessionToolFallback(sid)), nil
+	page := paginateSessionEvents(sid, events, in.GetBeforeSeq(), limit, g.sessionToolFallback(sid))
+	if sum.ID != "" {
+		page.Epoch, page.Revision, page.LatestSeq = sum.Epoch, sum.Revision(), sum.LastSeq
+	}
+	g.bindBranchSources(page)
+	return page, nil
+}
+
+func (g *Gateway) bindBranchSources(page *clefpb.LoadSessionBlocksResponse) {
+	for _, block := range page.Blocks {
+		run := block.GetMeta().GetTurnId()
+		if run == "" {
+			continue
+		}
+		if source, ok := g.cfg.Sessions.InheritedTurn(page.SessionId, run); ok {
+			block.Meta.SourceSessionId = source.SessionID
+		}
+	}
 }
 
 func (g *Gateway) sessionToolFallback(sid string) string {
@@ -1261,16 +1281,7 @@ func (g *Gateway) completeFallbackAssistantBlock(sessionID, runID, blockID, tool
 		Meta:      &clefpb.StreamBlockMeta{TurnId: runID, Phase: defaultFinalAnswerPhase, IsError: failed},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sessionID, block)
-	if g.cfg.Sessions != nil && (strings.TrimSpace(prose) != "" || len(extracted.Surfaces) == 0) {
-		if _, _, appendErr := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID: sessionID, CLI: toolID, Type: "item.completed", BlockID: blockID,
-			BlockKind: sessionlog.BlockText,
-			Payload:   buildStreamBlockLogPayload(block, toolID),
-		}); appendErr != nil {
-			slog.Debug("append item.completed failed", "sessionId", sessionID, "err", appendErr)
-		}
-	}
+	g.publishCompletedItem(block, sessionlog.BlockText, toolID, strings.TrimSpace(prose) != "" || len(extracted.Surfaces) == 0)
 	if len(extracted.Surfaces) > 0 {
 		g.emitA2uiSurfaceBlocks(sessionID, runID, toolID, extracted.Surfaces)
 	}
