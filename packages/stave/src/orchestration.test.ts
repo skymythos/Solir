@@ -64,14 +64,13 @@ import {
   TrustLedgerSetRequestSchema,
   type RpcRequest,
 } from "@solir/protocol";
-import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
+import { sessionHost } from "./testSupport/sessionHost";
+import type { LinkModule } from "@solir/native-spec";
 import { createObjectGraph, parseExternalAppIntent } from "./index";
 
 type RpcResponder = (req: RpcRequest) => Uint8Array | null;
 
 function createOrchestrationTestHarness(customHandler?: RpcResponder) {
-  const storageMap = new Map<string, string>();
-  const cacheMap = new Map<string, ArrayBuffer>();
   const listeners = new Set<(frame: ArrayBuffer) => void>();
   const sentRequests: RpcRequest[] = [];
   let queueItems: { id: string; sessionId: string; prompt: string; position: number }[] = [];
@@ -282,66 +281,8 @@ function createOrchestrationTestHarness(customHandler?: RpcResponder) {
     },
   };
 
-  const native: NativeModules = {
-    cache: {
-      async get(h) {
-        return cacheMap.get(h) ?? null;
-      },
-      async put(h, b) {
-        cacheMap.set(h, b);
-      },
-      async evict(h) {
-        cacheMap.delete(h);
-      },
-    },
-    storage: {
-      getString: (k) => storageMap.get(k) ?? null,
-      setString: (k, v) => {
-        storageMap.set(k, v);
-      },
-      remove: (k) => {
-        storageMap.delete(k);
-      },
-    },
-    hostUI: { setColorScheme() {}, async copyToClipboard() {}, notify() {} },
-    link,
-    secureStorage: {
-      async hasKey() {
-        return false;
-      },
-      async setSecret() {},
-      async deleteSecret() {},
-    },
-    trust: {
-      async publicKey() {
-        return "11".repeat(32);
-      },
-      async authorize() {
-        return {
-          grantScope: "once",
-          publicKeyHex: "11".repeat(32),
-          signatureHex: "ab".repeat(64),
-          actor: "test",
-        };
-      },
-    },
-    desktop: {},
-  };
-
-  const capabilities: Capabilities = {
-    supportsNativeLiquidGlass: false,
-    supportsLocalPty: false,
-    supportsFilePicker: false,
-    supportsP2PDirect: false,
-    supportsSystemKeychain: false,
-    prefersReducedTransparency: false,
-    prefersReducedMotion: false,
-    viewportClass: "wide",
-  };
-
   return {
-    native,
-    capabilities,
+    ...sessionHost(link),
     sentRequests,
     emitSyncDelta,
     emitReplayComplete,
