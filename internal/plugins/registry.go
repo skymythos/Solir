@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -57,6 +58,7 @@ type persistedPluginsFile struct {
 }
 
 type installedRecord struct {
+	ViewerEpoch           string            `json:"viewerEpoch,omitempty"`
 	Manifest              PluginManifest    `json:"manifest"`
 	Enabled               bool              `json:"enabled"`
 	SignatureVerified     bool              `json:"signatureVerified"`
@@ -209,6 +211,7 @@ func (r *Registry) commitInstallLocked(manifest PluginManifest, manifestSHA, fp 
 		PermissionFingerprint: fp,
 		SourceManifestSHA256:  manifestSHA,
 		InstalledAt:           time.Now().UTC().Format(time.RFC3339),
+		ViewerEpoch:           newViewerEpoch(manifest),
 		ConfigValues:          defaultConfigValues(manifest.ConfigSchema),
 	}
 	r.installed[manifest.ID] = rec
@@ -344,6 +347,9 @@ func (r *Registry) Toggle(pluginID string, enabled bool) (*clefpb.PluginEntry, e
 		return nil, fmt.Errorf("plugin %q is not installed", cleanID)
 	}
 	updated := cloneRecord(existing)
+	if !enabled && len(existing.Manifest.Viewers) > 0 {
+		updated.ViewerEpoch = rand.Text()
+	}
 	updated.Enabled = enabled
 	r.installed[cleanID] = updated
 	if err := r.saveLocked(); err != nil {
@@ -423,6 +429,9 @@ func (r *Registry) RunWorker(
 	rec, err := r.lookupRunnablePlugin(pluginID)
 	if err != nil {
 		return "", "", err
+	}
+	if len(rec.Manifest.Viewers) > 0 && (len(rec.Manifest.Panels) == 0 || !permitsViewerPanel(rec.Manifest)) {
+		return "", "", errors.New("a file viewer requires explicit document access")
 	}
 	if err := r.ledger.RequireTrusted(
 		rec.Manifest.ID,
@@ -533,6 +542,7 @@ func (r *Registry) applyUpdateLocked(
 		PermissionFingerprint: fp,
 		SourceManifestSHA256:  nextSHA,
 		InstalledAt:           existing.InstalledAt,
+		ViewerEpoch:           newViewerEpoch(nextManifest),
 		ConfigValues:          retainAllowedConfigValues(nextManifest.ConfigSchema, existing.ConfigValues),
 	}
 	r.installed[nextManifest.ID] = updated
@@ -907,6 +917,7 @@ func recordToPB(rec installedRecord) *clefpb.PluginEntry {
 		UpdateGrowsAccess:     rec.UpdateGrowsAccess,
 		WorkerEntrypoint:      rec.Manifest.WorkerEntrypoint,
 		Panels:                panelsToPB(rec.Manifest.Panels),
+		Viewers:               viewersToPB(rec.Manifest.Viewers, rec),
 		InstalledAt:           rec.InstalledAt,
 		SourceManifestSha256:  rec.SourceManifestSHA256,
 		ConfigSchema:          configSchemaToPB(rec.Manifest.ConfigSchema),
@@ -929,6 +940,7 @@ func catalogEntryToPB(manifest PluginManifest, manifestSHA string) *clefpb.Plugi
 		Capabilities:          slices.Clone(manifest.Capabilities),
 		WorkerEntrypoint:      manifest.WorkerEntrypoint,
 		Panels:                panelsToPB(manifest.Panels),
+		Viewers:               viewersToPB(manifest.Viewers, installedRecord{}),
 		SourceManifestSha256:  manifestSHA,
 		ConfigSchema:          configSchemaToPB(manifest.ConfigSchema),
 		ConfigValues:          defaultConfigValues(manifest.ConfigSchema),
@@ -1070,6 +1082,10 @@ func cloneRecord(rec installedRecord) installedRecord {
 
 func cloneManifest(m PluginManifest) PluginManifest {
 	m.Capabilities = slices.Clone(m.Capabilities)
+	m.Viewers = slices.Clone(m.Viewers)
+	for i, v := range m.Viewers {
+		m.Viewers[i].Extensions = slices.Clone(v.Extensions)
+	}
 	if len(m.ConfigSchema) > 0 {
 		schema := make([]PluginConfigFieldSpec, len(m.ConfigSchema))
 		for i, f := range m.ConfigSchema {

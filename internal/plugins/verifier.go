@@ -182,6 +182,10 @@ func normalizeManifest(raw PluginManifest) (PluginManifest, error) {
 		return PluginManifest{}, err
 	}
 	out.Panels = panels
+	out.Viewers, err = normalizeViewers(raw.Viewers, out)
+	if err != nil {
+		return PluginManifest{}, err
+	}
 	schema, err := normalizeConfigSchema(raw.ConfigSchema)
 	if err != nil {
 		return PluginManifest{}, err

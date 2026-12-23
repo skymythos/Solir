@@ -5,6 +5,7 @@ function localOnly(o: RawIntentObject): never {
 }
 
 export const LOCAL_ACTIONS = {
+  "viewer.switch": localOnly,
   "navigation.settings": localOnly,
   "navigation.query": localOnly,
   "navigation.dismiss": localOnly,

@@ -80,6 +80,7 @@ export { isBoundResource, activeWorkspaceDir } from "./state/resourceTabs";
 export { selectedFile, protectedFile, completeFile } from "./state/fileDocuments";
 export * from "./state/sessionOverview";
 export * from "./state/codeNavigation";
+export * from "./state/fileViewers";
 export { toolSession } from "./state/toolWorkspace";
 export { deriveSessionContextUsage, resolveContextWindowLimit } from "./state/contextUsage";
 export { isSessionCliLocked, resolveModelEffortLevels } from "./state/cliSelection";

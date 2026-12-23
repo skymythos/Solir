@@ -160,6 +160,7 @@ export function mapPluginEntry(pb: PluginEntry): PluginEntryItem {
     updateGrowsAccess: pb.updateGrowsAccess,
     workerEntrypoint: pb.workerEntrypoint || undefined,
     panels: pb.panels.map(mapPluginPanel),
+    viewers: pb.viewers,
     installedAt: pb.installedAt || undefined,
     sourceManifestSha256: pb.sourceManifestSha256 || undefined,
     configSchema: pb.configSchema.map((field) => mapPluginConfigField(field, pb.id)),

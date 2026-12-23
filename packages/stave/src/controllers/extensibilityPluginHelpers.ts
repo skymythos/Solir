@@ -70,13 +70,15 @@ function buildPluginSignedReq(intent: {
 
 async function handlePluginsRefresh(ctx: ControllerContext): Promise<void> {
   await runWithExtensibilityLoading(ctx, "Failed to load plugins", async () => {
+    const prior = ctx.store.getState().plugins;
     const res = await ctx.clef.call({
       op: ClefOp.PLUGINS_LIST,
       reqSchema: PluginsListRequestSchema,
       reqInit: {},
       resSchema: PluginsListResponseSchema,
     });
-    ctx.store.setState({ plugins: res.plugins.map(mapPluginEntry) });
+    if (ctx.store.getState().plugins === prior)
+      ctx.store.setState({ plugins: res.plugins.map(mapPluginEntry) });
   });
 }
 

@@ -45,6 +45,7 @@ type peerConn struct {
 	writeMu          sync.Mutex
 	pendingMu        sync.Mutex
 	pendingRPC       map[string]chan *clefpb.RpcResponse
+	viewerReceipts   map[string]viewerReceipt
 	cancelledQueries []string
 }
 
@@ -101,6 +102,8 @@ type Gateway struct {
 	pty               *sandbox.PTYManager
 	terminalSourcesMu sync.Mutex
 	navigation        *navigationHost
+	viewerMu          sync.Mutex
+	activeViewers     int
 	trustLedger       *auth.TrustLedger
 	guardian          *auth.Guardian
 	orch              *OrchestrationStore

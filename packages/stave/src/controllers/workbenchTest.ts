@@ -3,7 +3,21 @@ import { createStaveStore } from "../state/store";
 import { EMPTY_FILE, fileTab, openDocument } from "../state/fileDocuments";
 import type { ControllerContext } from "./types";
 import type { FileDocument } from "../state/viewTypes";
-import type { ClefOp } from "@solir/protocol";
+import { type ClefOp, PluginEntrySchema, create } from "@solir/protocol";
+import { mapPluginEntry } from "../clef/extensibilityMappers";
+
+export function testDataViewer() {
+  return mapPluginEntry(
+    create(PluginEntrySchema, {
+      id: "test",
+      name: "Data",
+      installed: true,
+      enabled: true,
+      signatureVerified: true,
+      viewers: [{ id: "json", key: "tree", title: "Tree", format: "json", extensions: [".json"] }],
+    })
+  );
+}
 
 export type ToolCall = { op: ClefOp; reqInit: Record<string, unknown> };
 
