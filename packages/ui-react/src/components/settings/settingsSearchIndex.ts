@@ -13,6 +13,7 @@ export interface SettingsSearchEntry {
 export const SETTINGS_SECTION_LABEL_KEY: Readonly<Record<SettingsSection, MessageKey>> = {
   maas: "settings.tabMaas",
   appearance: "settings.tabAppearance",
+  navigation: "codeNav.title",
   archive: "settings.tabArchive",
   isolation: "settings.tabIsolation",
   audit: "settings.tabAudit",
@@ -22,6 +23,13 @@ export const SETTINGS_SECTION_LABEL_KEY: Readonly<Record<SettingsSection, Messag
 };
 
 export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
+  {
+    id: "code-navigation",
+    section: "navigation",
+    titleKey: "codeNav.title",
+    descKey: "codeNav.description",
+    keywords: ["lsp", "definition", "references", "language server", "typing", "usages"],
+  },
   {
     id: "maas-overview",
     section: "maas",

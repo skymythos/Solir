@@ -245,6 +245,7 @@ export type AppIntent =
       readonly handle: string;
     } & JsonObject)
   | MaasAppIntent
+  | import("./workbenchTools").WorkbenchToolIntent
   | PtyAppIntent
   | BrowserAppIntent
   | WorkspaceAppIntent

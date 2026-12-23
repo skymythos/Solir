@@ -40,11 +40,12 @@ import (
 type opHandler func(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error)
 
 type peerConn struct {
-	peer       PeerContext
-	writer     io.Writer
-	writeMu    sync.Mutex
-	pendingMu  sync.Mutex
-	pendingRPC map[string]chan *clefpb.RpcResponse
+	peer             PeerContext
+	writer           io.Writer
+	writeMu          sync.Mutex
+	pendingMu        sync.Mutex
+	pendingRPC       map[string]chan *clefpb.RpcResponse
+	cancelledQueries []string
 }
 
 func (c *peerConn) sendFrame(kind bus.FrameKind, payload []byte) error {
@@ -99,6 +100,7 @@ type Gateway struct {
 	relay             *sandbox.ToolRelay
 	pty               *sandbox.PTYManager
 	terminalSourcesMu sync.Mutex
+	navigation        *navigationHost
 	trustLedger       *auth.TrustLedger
 	guardian          *auth.Guardian
 	orch              *OrchestrationStore
@@ -215,6 +217,7 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		maasRouting:         defaultMaasRouting(),
 		peers:               make(map[*peerConn]struct{}),
 		baseCtx:             baseCtx,
+		navigation:          newNavigationHost(baseCtx, cfg),
 		baseCancel:          baseCancel,
 		sessionActivity:     make(map[string]sessionActivity),
 		coordSessionTokens:  make(map[string]struct{}),
@@ -331,6 +334,9 @@ func (g *Gateway) Close() error {
 }
 
 func (g *Gateway) closeManagedResources() {
+	if g.navigation != nil {
+		g.navigation.pool.Stop("")
+	}
 	if g.pty != nil {
 		if err := g.pty.Close(); err != nil {
 			slog.Debug("pty close error", "err", err)

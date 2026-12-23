@@ -37,6 +37,7 @@ export function parsePrimaryTab(raw: unknown): PrimaryTab | null {
 const SETTINGS_SECTIONS: ReadonlySet<string> = new Set<SettingsSection>([
   "maas",
   "appearance",
+  "navigation",
   "isolation",
   "archive",
   "audit",

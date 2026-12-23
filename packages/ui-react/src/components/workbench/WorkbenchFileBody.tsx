@@ -72,6 +72,7 @@ function Source({ m }: { m: FileViewer }) {
             ariaLabel={t("files.editorAria", { path: m.path })}
             onChange={(value, changes) => m.change(editorSource(m.text, value, changes))}
             onSave={m.save}
+            reveal={m.file.reveal}
             highlightLine={m.file.highlightLine}
             className="min-w-0"
           />

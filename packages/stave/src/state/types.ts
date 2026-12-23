@@ -68,6 +68,7 @@ export function parseWorkbenchTab(value: unknown): WorkbenchTab | null {
 export type SettingsSection =
   | "maas"
   | "appearance"
+  | "navigation"
   | "isolation"
   | "archive"
   | "audit"
@@ -137,6 +138,7 @@ export interface StaveState
   readonly editingEmployeeId: string | null;
   readonly automationEditorOpen: boolean;
   readonly editingAutomationId: string | null;
+  readonly codeNavigation: import("./navigationTypes").CodeNavigationState;
   readonly settingsSection: SettingsSection;
   readonly activeApprovalModalId: string | null;
   readonly toastMessage: string | null;

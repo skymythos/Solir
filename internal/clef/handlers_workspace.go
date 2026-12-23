@@ -19,6 +19,8 @@ import (
 )
 
 func (g *Gateway) registerWorkspaceHandlers() {
+	g.handlers[clefpb.ClefOp_CLEF_OP_NAVIGATION_SETTINGS] = g.opNavigationSettings
+	g.handlers[clefpb.ClefOp_CLEF_OP_CODE_NAVIGATION] = g.opCodeNavigation
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_CREATE] = g.opProjectCreate
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_DELETE] = g.opProjectDelete
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_SET_ARCHIVED] = g.opProjectSetArchived

@@ -16,6 +16,7 @@ import { useTextSearch } from "../../primitives/useTextSearch";
 import { writableCopy } from "./treeEntries";
 import { useToolView, useToolKeys } from "./ToolChrome";
 import { useProjectSearch } from "./useProjectSearch";
+import { useCodeNavigation } from "./useCodeNavigation";
 import { useToolFind } from "./ToolFind";
 
 export type FileViewerMode = NonNullable<ToolOptions["mode"]>;
@@ -227,11 +228,13 @@ function fileFindKey(event: KeyboardEvent) {
 export function useFileViewer() {
   const model = useFileModel();
   const actions = useFileActions(model);
+  const navigation = useCodeNavigation(actions.tools);
   const comparison = useComparison(model);
   const projectSearch = useProjectSearch(actions.find.close);
   const { showFind } = actions;
   const source = Boolean(model.path && !model.file.isBinary);
   const keys = useToolKeys((event) => {
+    if (navigation.keyboard(event)) return true;
     if (!(event.metaKey || event.ctrlKey)) return false;
     const key = event.key.toLowerCase();
 
@@ -247,7 +250,7 @@ export function useFileViewer() {
     }
     return false;
   });
-  return { ...model, ...actions, keys, comparison, projectSearch };
+  return { ...model, ...actions, keys, comparison, projectSearch, navigation };
 }
 
 export type FileViewer = ReturnType<typeof useFileViewer>;

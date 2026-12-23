@@ -19,6 +19,7 @@ import { createPortalHandlers, UserInputPromptHub } from "../controllers/portalC
 import { createWorkspaceRefresh } from "../controllers/projectHelpers";
 import { setTerminalExit } from "../state/terminal";
 import { PtyChunkHub } from "../controllers/ptyChunkHub";
+import { createNavigationController } from "../controllers/codeNavigation";
 import { createPtyController } from "../controllers/ptyController";
 import { createRemoteSshHandlers } from "../controllers/remoteSshController";
 import { createSandboxHandlers } from "../controllers/sandboxController";
@@ -81,6 +82,7 @@ function buildObjectGraphRegistry(
   extra: {
     readonly chatHandlers: ReturnType<typeof createChatHandlers>;
     readonly portalHandlers: ReturnType<typeof createPortalHandlers>;
+    readonly documentHandlers: Partial<ParsedIntentRegistry>;
     readonly ptyHandlers: Partial<ParsedIntentRegistry>;
     readonly browserHandlers: Partial<ParsedIntentRegistry>;
   }
@@ -107,6 +109,7 @@ function buildObjectGraphRegistry(
     ...createExtensibilityHandlers(ctx),
     ...createRemoteSshHandlers(ctx),
     ...createDelightHandlers(ctx, extra.chatHandlers),
+    ...extra.documentHandlers,
     ...extra.ptyHandlers,
     ...extra.browserHandlers,
   } as ParsedIntentRegistry;
@@ -142,6 +145,30 @@ function disconnectStore(store: StaveStoreApi) {
     pendingUserInputBySession: {},
     composerReview: null,
   });
+}
+
+function receiveEnvelope(
+  store: StaveStoreApi,
+  a2uiHub: A2uiSurfaceHub,
+  env: Parameters<StaveObjectGraph["applyEnvelope"]>[0],
+  readA2uiBlob: ClefClient["readBlob"]
+) {
+  store.setState((s) => applyCausalEnvelope(s, env));
+  if (!env.blockId) return;
+  const updated = store.getState().blocksById[env.blockId];
+  if (updated?.kind === "a2ui") a2uiHub.ingestBlock(updated, readA2uiBlob);
+}
+
+function attachDocumentTools(ctx: ControllerContext) {
+  const detachFiles = attachFileRestoration(ctx);
+  const navigation = createNavigationController(ctx);
+  return {
+    handlers: { ...navigation.handlers },
+    dispose() {
+      detachFiles();
+      navigation.dispose();
+    },
+  };
 }
 
 export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
@@ -194,7 +221,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     showToast,
   };
   syncContext = ctx;
-  const detachFiles = attachFileRestoration(ctx);
+  const files = attachDocumentTools(ctx);
   const chatHandlers = createChatHandlers(ctx);
   const ptyController = createPtyController(ctx, ptyHub);
   const browserController = createBrowserSlotController(
@@ -205,6 +232,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const registry = buildObjectGraphRegistry(ctx, clearToastTimer, {
     chatHandlers,
     portalHandlers: createPortalHandlers(ctx, userInputHub),
+    documentHandlers: files.handlers,
     ptyHandlers: ptyController.handlers,
     browserHandlers: browserController.handlers,
   });
@@ -221,17 +249,10 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     subscribePtyChunks: (sessionId, listener) => ptyHub.subscribe(sessionId, listener),
     subscribeA2uiSurface: (blockId, listener) => a2uiHub.subscribe(blockId, listener),
     getA2uiSurfaceSnapshot: (blockId) => a2uiHub.getSnapshot(blockId),
-    applyEnvelope: (env) => {
-      store.setState((s) => applyCausalEnvelope(s, env));
-      if (!env.blockId) return;
-      const updated = store.getState().blocksById[env.blockId];
-      if (updated && updated.kind === "a2ui") {
-        a2uiHub.ingestBlock(updated, readA2uiBlob);
-      }
-    },
+    applyEnvelope: (env) => receiveEnvelope(store, a2uiHub, env, readA2uiBlob),
     dispose: () => {
       detachSessions();
-      detachFiles();
+      files.dispose();
       ptyController.dispose();
       browserController.dispose();
       ptyHub.dispose();
