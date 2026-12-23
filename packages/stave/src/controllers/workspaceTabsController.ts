@@ -1,4 +1,4 @@
-import { closeMany, commitClose } from "./workspaceClose";
+import { closeMany, commitClose, promptFileClose, resolveFileClose } from "./workspaceClose";
 import {
   customizeShortcuts,
   DEFAULT_SHORTCUTS,
@@ -122,6 +122,7 @@ function closeTab(ctx: ControllerContext, tabId: string) {
   const blocker = tabCloseBlocker(prev, tabId);
   if (blocker) {
     selectTab(ctx, tabId);
+    if (promptFileClose(ctx, tabId)) return;
     return ctx.showToast(ctx.i18n.t(blocker));
   }
   commitClose(ctx, prev, new Set([tabId]));
@@ -210,6 +211,7 @@ export function createWorkspaceTabHandlers(ctx: ControllerContext): WorkspaceTab
     "workspace.resetShortcuts": () => updateShortcuts(ctx, DEFAULT_SHORTCUTS),
     "workspaceTab.upsert": (intent) =>
       upsertTab(ctx, intent.tab, intent.activate, intent.layoutMode),
+    "workspaceTab.resolveFileClose": ({ token, discard }) => resolveFileClose(ctx, token, discard),
     "workspaceTab.closeMany": ({ viewKey, tabIds }) => closeMany(ctx, viewKey, tabIds),
     "workspaceTab.close": (intent) => closeTab(ctx, intent.tabId),
     "workspaceTab.select": (intent) =>

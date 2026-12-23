@@ -1,7 +1,5 @@
-import { useEffect, useRef } from "react";
-import { Image as ImageIcon } from "lucide-react";
+import { ImageRichPreview, type ImageRichPreviewProps } from "./ImageRichPreview";
 import { MarkdownContent } from "../components/MarkdownContent";
-import { useI18n } from "../i18n";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { PdfCanvasPreview } from "./PdfCanvasPreview";
@@ -10,6 +8,11 @@ export type RichPreviewKind = "markdown" | "csv" | "tsv" | "pdf" | "image" | "sv
 
 const EXTENSION_PREVIEW_KIND: Readonly<Record<string, RichPreviewKind>> = {
   md: "markdown",
+  markdown: "markdown",
+  ico: "image",
+  bmp: "image",
+  avif: "image",
+  apng: "image",
   mdx: "markdown",
   csv: "csv",
   tsv: "tsv",
@@ -20,15 +23,6 @@ const EXTENSION_PREVIEW_KIND: Readonly<Record<string, RichPreviewKind>> = {
   webp: "image",
   gif: "image",
   svg: "svg",
-};
-
-const EXTENSION_IMAGE_MIME: Readonly<Record<string, string>> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-  svg: "image/svg+xml",
 };
 
 const DEFAULT_PREVIEW_KINDS: ReadonlySet<RichPreviewKind> = new Set(["pdf", "image", "svg"]);
@@ -47,12 +41,15 @@ export function detectRichPreviewKind(
 ): RichPreviewKind | null {
   if (filePath) {
     const byExt = EXTENSION_PREVIEW_KIND[lowerExtension(filePath)];
-    if (byExt) return byExt;
+    if (byExt && typeof byExt === "string") return byExt;
   }
-  const mime = (mediaType ?? "").toLowerCase().trim();
+  return fromMediaType(mediaType);
+}
+function fromMediaType(mediaType?: string | null): RichPreviewKind | null {
+  const mime = (mediaType ?? "").split(";", 1)[0]?.toLowerCase().trim() ?? "";
   if (mime === "application/pdf") return "pdf";
   if (mime === "image/svg+xml") return "svg";
-  if (mime.startsWith("image/")) return "image";
+  if (/^image\/(png|jpe?g|bmp|x-icon|webp|avif|apng|gif)$/.test(mime)) return "image";
   if (mime === "text/markdown") return "markdown";
   if (mime === "text/csv") return "csv";
   if (mime === "text/tab-separated-values") return "tsv";
@@ -101,91 +98,18 @@ function MarkdownRichPreview({ content }: { readonly content: string }) {
   );
 }
 
-function buildImageBlob(
-  filePath: string,
-  mediaType: string | null | undefined,
-  rawBytes: Uint8Array | null,
-  content: string | null
-): Blob | null {
-  const ext = lowerExtension(filePath);
-  const mime = mediaType || EXTENSION_IMAGE_MIME[ext] || "application/octet-stream";
-  if (rawBytes && rawBytes.byteLength > 0) {
-    return new Blob([rawBytes.slice()], { type: mime });
-  }
-  if (ext === "svg" && content && content.trim().length > 0) {
-    return new Blob([content], { type: "image/svg+xml" });
-  }
-  return null;
-}
-
-function canCreateObjectUrl(): boolean {
-  return typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
-}
-
-function ImageRichPreview({
-  filePath,
-  mediaType,
-  rawBytes,
-  content,
-}: {
-  readonly filePath: string;
-  readonly mediaType?: string | null;
-  readonly rawBytes: Uint8Array | null;
-  readonly content: string | null;
-}) {
-  const { t } = useI18n();
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const hasPayload = Boolean(
-    canCreateObjectUrl() && buildImageBlob(filePath, mediaType, rawBytes, content)
-  );
-
-  useEffect(() => {
-    const img = imgRef.current;
-    if (!img || !canCreateObjectUrl()) return;
-    const blob = buildImageBlob(filePath, mediaType, rawBytes, content);
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    img.src = url;
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [filePath, mediaType, rawBytes, content]);
-
-  if (!hasPayload) {
-    return (
-      <div
-        data-testid="solir-image-preview-empty"
-        className="flex flex-1 flex-col items-center justify-center gap-1.5 p-4 text-xs text-muted-foreground"
-      >
-        <ImageIcon className="size-5 opacity-60" />
-        <span>{t("preview.imageUnavailable")}</span>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      data-testid="solir-image-preview"
-      className="solir-thin-scroll flex min-h-0 flex-1 items-center justify-center overflow-auto bg-background/40 p-4"
-    >
-      <img
-        ref={imgRef}
-        alt={filePath}
-        className="max-h-full max-w-full rounded-lg border border-border object-contain shadow-xs"
-      />
-    </div>
-  );
-}
-
-export interface RichDocumentPreviewProps {
-  readonly filePath: string;
+export interface RichDocumentPreviewProps extends ImageRichPreviewProps {
+  readonly initialPage?: number;
+  readonly onPage?: (page: number) => void;
   readonly kind: RichPreviewKind;
-  readonly content: string | null;
-  readonly rawBytes: Uint8Array | null;
-  readonly mediaType?: string | null;
 }
 
 export function RichDocumentPreview({
+  zoom,
+  onRetry,
+  compact,
+  initialPage,
+  onPage,
   filePath,
   kind,
   content,
@@ -195,9 +119,23 @@ export function RichDocumentPreview({
   if (kind === "markdown") return <MarkdownRichPreview content={content ?? ""} />;
   if (kind === "csv") return <DelimitedTablePreview content={content ?? ""} delimiter="," />;
   if (kind === "tsv") return <DelimitedTablePreview content={content ?? ""} delimiter={"\t"} />;
-  if (kind === "pdf") return <PdfCanvasPreview rawBytes={rawBytes} textFallback={content} />;
+  if (kind === "pdf")
+    return (
+      <PdfCanvasPreview
+        onRetry={onRetry}
+        initialPage={initialPage}
+        compact={compact}
+        zoom={zoom}
+        onPage={onPage}
+        rawBytes={rawBytes}
+        textFallback={content}
+      />
+    );
   return (
     <ImageRichPreview
+      onRetry={onRetry}
+      compact={compact}
+      zoom={zoom}
       filePath={filePath}
       mediaType={mediaType}
       rawBytes={rawBytes}

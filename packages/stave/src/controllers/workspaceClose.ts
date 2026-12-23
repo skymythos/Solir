@@ -5,7 +5,35 @@ import {
   type StaveState,
 } from "../state/store";
 import { closeWorkspaceTabs } from "../state/workspaceTabs";
+import { protectedFile } from "../state/fileDocuments";
 import type { ControllerContext } from "./types";
+
+export function promptFileClose(ctx: ControllerContext, tabId: string) {
+  const state = ctx.store.getState();
+  const file = state.documents.get(tabId);
+  if (!file || file.saving || state.activeWorkspaceTabId !== tabId || !protectedFile(state, tabId))
+    return false;
+  if (state.fileClose) return true;
+  const note = state.toolViews.get(tabId)?.fileNote;
+  ctx.store.setState({
+    fileClose: {
+      tabId,
+      token: globalThis.crypto.randomUUID(),
+      file,
+      note,
+      viewKey: state.sessionViewKey,
+    },
+  });
+  return true;
+}
+
+export function resolveFileClose(ctx: ControllerContext, token: string, discard: boolean) {
+  const state = ctx.store.getState();
+  const pending = state.fileClose;
+  if (!pending || pending.token !== token) return;
+  if (!discard) return ctx.store.setState({ fileClose: undefined });
+  commitClose(ctx, state, new Set([pending.tabId]));
+}
 
 export function closeMany(ctx: ControllerContext, viewKey: string, tabIds: readonly string[]) {
   const state = ctx.store.getState();

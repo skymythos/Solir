@@ -1,190 +1,125 @@
-import { AlertCircle, FileCode2, Folder, Loader2 } from "lucide-react";
-import type { WorkspaceFileNode } from "@solir/protocol";
-import { useI18n } from "../../i18n";
-import { cn } from "../../lib/utils";
+import { Minus, Plus } from "lucide-react";
+import { FileEditorActions } from "./FileEditorActions";
+import { ToolButton } from "./ToolChrome";
+import { ChooseFile, UnreadableFile, UnsupportedFile } from "./FileUnavailable";
+import { Loader2 } from "lucide-react";
 import { lazy, Suspense } from "react";
-import { RichDocumentPreview, type RichPreviewKind } from "../../primitives/RichDocumentPreview";
-import type { FileViewerMode } from "./WorkbenchFileHeader";
+import { useI18n } from "../../i18n";
+import { RichDocumentPreview } from "../../primitives/RichDocumentPreview";
+import { editorSource } from "../../primitives/editorSource";
+import type { FileViewer } from "./useFileViewer";
 
 const CodeMirrorEditor = lazy(() => import("../../primitives/CodeMirrorEditor"));
 
-function formatFileSize(file: WorkspaceFileNode): string {
-  if (file.kind === "file") return `${(file.size / 1024).toFixed(1)} KB`;
-  return "dir";
-}
-
-function fileRowClass(isSelected: boolean): string {
-  if (isSelected) return "border-transparent bg-foreground/[0.075] text-foreground font-medium";
-  return "border-transparent text-foreground hover:bg-secondary/60";
-}
-
-export function FileListEntry({
-  file,
-  isSelected,
-  onSelect,
-}: {
-  readonly file: WorkspaceFileNode;
-  readonly isSelected: boolean;
-  readonly onSelect: (path: string) => void;
-}) {
-  if (file.kind === "directory") {
-    return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-xs">
-        <span className="inline-flex min-w-0 items-center gap-2">
-          <Folder className="size-3.5 shrink-0 text-primary" />
-          <span className="truncate font-mono text-foreground">{file.path}</span>
-        </span>
-        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-          {formatFileSize(file)}
-        </span>
-      </div>
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-testid={`solir-file-row-${file.path}`}
-      aria-pressed={isSelected}
-      onClick={() => onSelect(file.path)}
-      className={cn(
-        "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors",
-        fileRowClass(isSelected)
-      )}
-    >
-      <span className="inline-flex min-w-0 items-center gap-2">
-        <FileCode2 className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-mono">{file.path}</span>
-      </span>
-      <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-        {formatFileSize(file)}
-      </span>
-    </button>
-  );
-}
-
-function fileListContainerClass(hasSelection: boolean): string {
-  if (hasSelection) return "max-h-[30%] shrink-0";
-  return "min-h-0 flex-1";
-}
-
-export function WorkbenchFileList({
-  files,
-  selectedFilePath,
-  onSelect,
-}: {
-  readonly files: readonly WorkspaceFileNode[];
-  readonly selectedFilePath: string | null;
-  readonly onSelect: (path: string) => void;
-}) {
+function ZoomControls({ m }: { m: FileViewer }) {
   const { t } = useI18n();
+  if (m.kind !== "image" && m.kind !== "svg" && m.kind !== "pdf") return null;
+  const zoom = m.options.zoom ?? 1;
   return (
-    <div
-      className={cn(
-        "solir-thin-scroll overflow-y-auto overscroll-contain",
-        fileListContainerClass(Boolean(selectedFilePath))
-      )}
-    >
-      {files.length === 0 && (
-        <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-border bg-card/60 p-4 text-center text-xs text-muted-foreground">
-          {t("files.emptyList")}
-        </div>
-      )}
-      {files.length > 0 && (
-        <div className="space-y-0.5">
-          {files.map((file) => (
-            <FileListEntry
-              key={file.path}
-              file={file}
-              isSelected={selectedFilePath === file.path}
-              onSelect={onSelect}
-            />
-          ))}
-        </div>
-      )}
+    <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-border bg-popover/95 p-0.5 shadow-sm backdrop-blur-sm">
+      <ToolButton
+        label={t("viewer.zoomOut")}
+        disabled={zoom <= 0.25}
+        onClick={() => m.adjust({ zoom: zoom - 0.25 })}
+      >
+        <Minus />
+      </ToolButton>
+      <ToolButton
+        label={t("viewer.fit")}
+        className="w-12 text-xs tabular-nums"
+        onClick={() => m.adjust({ zoom: 1 })}
+      >
+        {Math.round(zoom * 100)}%
+      </ToolButton>
+      <ToolButton
+        label={t("viewer.zoomIn")}
+        disabled={zoom >= 4}
+        onClick={() => m.adjust({ zoom: zoom + 0.25 })}
+      >
+        <Plus />
+      </ToolButton>
     </div>
   );
 }
 
-export interface WorkbenchFileBodyProps {
-  readonly filePath: string | null;
-  readonly content: string;
-  readonly rawBytes: Uint8Array | null;
-  readonly mediaType: string | null;
-  readonly isBinary: boolean;
-  readonly highlightLine: number | null;
-  readonly loading: boolean;
-  readonly error: string | null;
-  readonly previewKind: RichPreviewKind | null;
-  readonly viewMode: FileViewerMode;
-  readonly canEdit: boolean;
-  readonly onChange: (next: string) => void;
-  readonly onSave: () => void;
-}
-
-export function WorkbenchFileBody(props: WorkbenchFileBodyProps) {
+function Source({ m }: { m: FileViewer }) {
   const { t } = useI18n();
-  if (!props.filePath) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-muted-foreground">
-        {t("files.selectPrompt")}
-      </div>
-    );
-  }
-  if (props.loading) {
-    return (
-      <div className="flex flex-1 items-center justify-center gap-2 p-4 text-xs text-muted-foreground">
-        <Loader2 className="size-3.5 animate-spin" />
-        <span>{t("files.loading")}</span>
-      </div>
-    );
-  }
-  if (props.error) {
-    return (
-      <div
-        role="alert"
-        className="flex flex-1 flex-col items-center justify-center gap-1.5 p-4 text-center text-xs text-destructive"
-      >
-        <div className="inline-flex items-center gap-1.5 font-medium">
-          <AlertCircle className="size-3.5 shrink-0" />
-          <span>{t("files.readError")}</span>
-        </div>
-        <span className="max-w-full break-words font-mono text-[11px] text-muted-foreground">
-          {props.error}
-        </span>
-      </div>
-    );
-  }
-  if (props.viewMode === "preview" && props.previewKind) {
-    return (
-      <RichDocumentPreview
-        filePath={props.filePath}
-        kind={props.previewKind}
-        content={props.content}
-        rawBytes={props.rawBytes}
-        mediaType={props.mediaType}
-      />
-    );
-  }
-  if (props.isBinary) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-muted-foreground">
-        {t("files.binaryUnsupported")}
-      </div>
-    );
-  }
+  const { matches, current } = {
+    matches: m.result.hits,
+    current: Math.max(0, Math.min(m.find.position, m.result.hits.length - 1)),
+  };
+  const { wrap, scroll = 0, cursor = 0 } = m.options;
+  let blame: readonly import("@solir/stave").FileAttribution[] | undefined;
+  if (m.blame && !m.dirty && typeof m.file.attribution === "object") blame = m.file.attribution;
   return (
-    <Suspense
-      fallback={<div className="p-3 text-xs text-muted-foreground">{t("files.loading")}</div>}
-    >
-      <CodeMirrorEditor
-        filePath={props.filePath}
-        value={props.content}
-        readOnly={!props.canEdit}
-        highlightLine={props.highlightLine}
-        ariaLabel={t("files.editorAria", { path: props.filePath })}
-        onChange={props.onChange}
-        onSave={props.onSave}
-      />
+    <Suspense fallback={<output className="p-3 text-xs">{t("files.loading")}</output>}>
+      <FileEditorActions m={m}>
+        {(selectionHost) => (
+          <CodeMirrorEditor
+            selectionHost={selectionHost}
+            filePath={m.path}
+            value={m.code}
+            readOnly={!m.canEdit}
+            tools={m.tools}
+            wrap={wrap}
+            matches={matches}
+            currentMatch={current}
+            blame={blame}
+            original={m.comparison.original}
+            onComparison={m.comparison.setPosition}
+            initialPosition={{ cursor, scroll }}
+            onLeave={m.adjust}
+            ariaLabel={t("files.editorAria", { path: m.path })}
+            onChange={(value, changes) => m.change(editorSource(m.text, value, changes))}
+            onSave={m.save}
+            highlightLine={m.file.highlightLine}
+            className="min-w-0"
+          />
+        )}
+      </FileEditorActions>
     </Suspense>
   );
+}
+
+function Content({ m }: { m: FileViewer }) {
+  if (m.file.isBinary && (!m.kind || m.file.truncated)) return <UnsupportedFile m={m} />;
+  return (
+    <>
+      {m.mode !== "preview" && <Source m={m} />}
+      {m.mode === "split" && <div className="w-px shrink-0 bg-border" />}
+      {m.mode !== "source" && m.kind && (
+        <div
+          ref={m.preview}
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        >
+          <RichDocumentPreview
+            filePath={m.path}
+            kind={m.kind}
+            zoom={m.options.zoom}
+            initialPage={m.page}
+            onRetry={(!m.dirty && (() => m.load(m.path))) || undefined}
+            onPage={m.setPage}
+            content={m.text}
+            rawBytes={m.file.rawBytes}
+            mediaType={m.file.mediaType}
+          />
+          <ZoomControls m={m} />
+        </div>
+      )}
+    </>
+  );
+}
+
+export function WorkbenchFileBody({ m }: { m: FileViewer }) {
+  const { t } = useI18n();
+  if (!m.path) return <ChooseFile m={m} />;
+  if (m.file.loading)
+    return (
+      <output className="m-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" />
+        {t("files.loading")}
+      </output>
+    );
+  if (m.file.error) return <UnreadableFile m={m} />;
+  return <Content m={m} />;
 }

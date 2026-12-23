@@ -9,11 +9,11 @@ import {
   panelTarget,
   PluginSlotPanels,
 } from "../workspace/MarketPluginPanelRenderer";
+import { ToolBoundary } from "./ToolBoundary";
 import { EmbeddedBrowserSlotView } from "./EmbeddedBrowserSlotView";
 import { SideChatPanel } from "./SideChatPanel";
 import { TerminalTabView } from "./TerminalTabView";
 import { WorkbenchNewTabView } from "./WorkbenchNewTabView";
-import { WorkbenchUtilityStrip } from "./WorkbenchUtilityStrip";
 import {
   WorkbenchApprovalsTab,
   WorkbenchDiffTab,
@@ -92,14 +92,18 @@ export function WorkbenchTabBody(props: TabBodyRenderArgs): ReactNode {
     );
   const projectId = props.tab.projectId ?? activeProjectId;
   let padding = "p-2.5";
-  if (props.tab.kind === "browser" || props.tab.kind === WORKSPACE_NEW_TAB_KIND) padding = "p-0";
+  if (["browser", "diff", "files", "terminal", WORKSPACE_NEW_TAB_KIND].includes(props.tab.kind))
+    padding = "p-0";
   return (
     <div className={`flex min-h-0 flex-1 flex-col overflow-hidden ${padding}`}>
-      {props.tab.kind !== "diff" && <WorkbenchUtilityStrip tabKind={props.tab.kind} />}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {renderPrimaryTabBody(props)}
+        <ToolBoundary key={props.tab.id} file={props.tab.kind === "files"}>
+          {renderPrimaryTabBody(props)}
+        </ToolBoundary>
       </div>
-      <PluginSlotPanels slot="workbench_tab" projectId={projectId} />
+      {props.tab.kind !== WORKSPACE_NEW_TAB_KIND && props.tab.kind !== "plugin" && (
+        <PluginSlotPanels slot="workbench_tab" projectId={projectId} />
+      )}
     </div>
   );
 }
