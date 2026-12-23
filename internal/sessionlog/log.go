@@ -47,6 +47,8 @@ const (
 )
 
 type EventEnvelope struct {
+	SourceTurn     *SourceTurn     `json:"sourceTurn,omitempty"`
+	Origin         *Origin         `json:"origin,omitempty"`
 	Run            *RunFact        `json:"run,omitempty"`
 	SessionID      string          `json:"sessionId"`
 	Epoch          int64           `json:"epoch"`
@@ -77,6 +79,7 @@ type SessionSummary struct {
 
 // AppendInput describes an event to append to a session's JSONL log.
 type AppendInput struct {
+	Replace        *PromptReplacement
 	Run            *RunFact
 	SessionID      string
 	Title          string
@@ -90,6 +93,7 @@ type AppendInput struct {
 }
 
 type Store struct {
+	rewriteErrors  map[string]error
 	threads        map[string]*ThreadHistory
 	mu             sync.RWMutex
 	homeDir        string
@@ -240,12 +244,23 @@ func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.rewriteErrors[sidStr]; err != nil {
+		return EventEnvelope{}, false, err
+	}
 	if parsed.idempotencyKey != "" {
 		if existing, ok := s.idemIndex[sidStr][parsed.idempotencyKey]; ok {
 			return existing, true, nil
 		}
 	}
 
+	if in.Replace != nil {
+		return s.replacePromptLocked(parsed, in)
+	}
+	return s.appendLocked(parsed, in)
+}
+
+func (s *Store) appendLocked(parsed validatedAppendInput, in AppendInput) (EventEnvelope, bool, error) {
+	sidStr := string(parsed.sessionID)
 	if in.Run != nil {
 		if err := s.checkPhaseLocked(sidStr, in.Run); err != nil {
 			return EventEnvelope{}, false, err
@@ -406,6 +421,9 @@ func (s *Store) Replay(sessionID string, sinceSeq int64) ([]EventEnvelope, error
 }
 
 func (s *Store) readSessionEventsLocked(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
+	if err := s.rewriteErrors[string(sessionID)]; err != nil {
+		return nil, err
+	}
 	out := make([]EventEnvelope, 0)
 	archivedEvents, err := s.readArchivedShardsLocked(sessionID, sinceSeq)
 	if err != nil {
@@ -517,6 +535,9 @@ func (s *Store) rebuildIndex() error {
 }
 
 func (s *Store) rebuildSessionDir(id string) error {
+	if err := s.finishRewriteLocked(id); err != nil {
+		return err
+	}
 	events, err := s.readSessionEventsLocked(validatedSessionID(id), 0)
 	if err != nil {
 		return err
@@ -529,7 +550,8 @@ func (s *Store) rebuildSessionDir(id string) error {
 		}
 		sum = SessionSummary{ID: id, Title: id, CLI: "auto", Epoch: events[0].Epoch, CreatedAt: events[0].CreatedAt}
 	}
-	if len(events) > 0 && events[len(events)-1].Seq > sum.LastSeq {
+	if len(events) > 0 && (events[len(events)-1].Seq > sum.LastSeq || events[len(events)-1].Epoch > sum.Epoch) {
+		sum.Epoch = max(sum.Epoch, events[len(events)-1].Epoch)
 		sum.UpdatedAt = events[len(events)-1].CreatedAt
 	}
 	s.restoreEventsLocked(&sum, events)

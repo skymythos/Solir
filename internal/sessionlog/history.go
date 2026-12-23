@@ -6,17 +6,52 @@ import (
 	"strings"
 )
 
+type SourceTurn struct {
+	SessionID string
+	RunID     string
+	Receiver  string
+}
+
+func (ev EventEnvelope) BranchSource() *SourceTurn {
+	if ev.Type != "chat.prompt" {
+		return nil
+	}
+	if ev.Run == nil {
+		return ev.SourceTurn
+	}
+	return &SourceTurn{SessionID: ev.SessionID, RunID: ev.Run.ID, Receiver: ev.Run.Receiver}
+}
+
+type Origin struct {
+	Native   *NativeThread `json:"native,omitempty"`
+	Context  string        `json:"context,omitempty"`
+	Receiver string        `json:"receiver,omitempty"`
+	Tool     string        `json:"tool,omitempty"`
+}
+
+type NativeThread struct {
+	ThreadID string
+	TurnID   string
+	Account  string
+	Scope    string
+}
+
 type RunFact struct {
+	Epoch                                                 int64         `json:"-"`
+	Native                                                *NativeThread `json:"native,omitempty"`
 	ID, Status, Tool, Model, Effort, Mode, Role, Receiver string
 	RequestDigest, Reviewed                               string
 	AcceptedSeq                                           int64
 }
 
 type ThreadHistory struct {
-	Latest, Successful RunFact
-	Reviewed           string
-	First              EventEnvelope
-	Tail               []EventEnvelope
+	inherited                    map[string]SourceTurn
+	lastInherited                string
+	Origin                       *Origin
+	Latest, Successful, Previous RunFact
+	Reviewed                     string
+	First                        EventEnvelope
+	Tail                         []EventEnvelope
 }
 
 func (s *Store) History(id string) ThreadHistory {
@@ -27,8 +62,23 @@ func (s *Store) History(id string) ThreadHistory {
 		return ThreadHistory{}
 	}
 	result := *h
+	result.inherited = nil
 	result.Tail = slices.Clone(h.Tail)
 	return result
+}
+
+func (s *Store) InheritedTurn(id, run string) (SourceTurn, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	h := s.threads[id]
+	if h == nil || s.rewriteErrors[id] != nil {
+		return SourceTurn{}, false
+	}
+	if run == "" {
+		run = h.lastInherited
+	}
+	source, ok := h.inherited[run]
+	return source, ok
 }
 
 func (s *Store) indexHistoryLocked(id string, ev EventEnvelope) {
@@ -37,8 +87,20 @@ func (s *Store) indexHistoryLocked(id string, ev EventEnvelope) {
 		h = &ThreadHistory{}
 		s.threads[id] = h
 	}
+	if ev.SourceTurn != nil && ev.Type == "chat.prompt" {
+		if h.inherited == nil {
+			h.inherited = make(map[string]SourceTurn)
+		}
+		h.inherited[ev.SourceTurn.RunID] = *ev.SourceTurn
+		h.lastInherited = ev.SourceTurn.RunID
+	}
+	if ev.Origin != nil {
+		h.Origin = ev.Origin
+	}
 	if ev.Run != nil {
-		h.apply(*ev.Run, ev.Seq)
+		fact := *ev.Run
+		fact.Epoch = ev.Epoch
+		h.apply(fact, ev.Seq)
 	}
 	if ev.BlockKind != BlockText || len(ev.Payload) == 0 {
 		return
@@ -60,6 +122,7 @@ func (h *ThreadHistory) apply(f RunFact, seq int64) {
 			h.First = EventEnvelope{}
 			h.Tail = nil
 		}
+		h.Previous = h.Latest
 		h.Latest = f
 		return
 	}
@@ -68,6 +131,7 @@ func (h *ThreadHistory) apply(f RunFact, seq int64) {
 	}
 	h.Latest.Status = f.Status
 	if f.Status == "done" {
+		h.Latest.Native = f.Native
 		h.Successful = h.Latest
 	}
 }

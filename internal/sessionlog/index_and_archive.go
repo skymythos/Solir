@@ -236,7 +236,7 @@ func (s *Store) ArchiveColdSessions(olderThan time.Duration) ([]string, error) {
 
 	var archived []string
 	for id, sum := range s.summaries {
-		if sum.UpdatedAt.After(cutoff) {
+		if sum.UpdatedAt.After(cutoff) || s.rewriteErrors[id] != nil {
 			continue
 		}
 		didArchive, err := s.archiveSessionLocked(id, sum)
@@ -273,7 +273,7 @@ func (s *Store) archiveSessionLocked(id string, sum *SessionSummary) (bool, erro
 	return true, nil
 }
 
-func (s *Store) readArchivedShardsLocked(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
+func (s *Store) archivedShardPaths(sessionID validatedSessionID) ([]string, error) {
 	archDir := filepath.Join(s.archiveDir, string(sessionID))
 	entries, err := os.ReadDir(archDir)
 	if err != nil {
@@ -285,13 +285,21 @@ func (s *Store) readArchivedShardsLocked(sessionID validatedSessionID, sinceSeq 
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), "events.") && strings.HasSuffix(e.Name(), ".jsonl.zst") {
-			names = append(names, e.Name())
+			names = append(names, filepath.Join(archDir, e.Name()))
 		}
 	}
 	sort.Strings(names)
+	return names, nil
+}
+
+func (s *Store) readArchivedShardsLocked(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
+	names, err := s.archivedShardPaths(sessionID)
+	if err != nil {
+		return nil, err
+	}
 	var out []EventEnvelope
 	for _, name := range names {
-		evs, err := readZstdShardFile(filepath.Join(archDir, name))
+		evs, err := readZstdShardFile(name)
 		if err != nil {
 			return nil, err
 		}
