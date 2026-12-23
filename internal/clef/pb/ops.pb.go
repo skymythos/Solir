@@ -183,6 +183,7 @@ const (
 	ClefOp_CLEF_OP_NAVIGATION_SETTINGS            ClefOp = 179
 	ClefOp_CLEF_OP_CODE_NAVIGATION                ClefOp = 180
 	ClefOp_CLEF_OP_FILE_VIEWER                    ClefOp = 181
+	ClefOp_CLEF_OP_SESSION_REVISE                 ClefOp = 182
 )
 
 // Enum value maps for ClefOp.
@@ -341,6 +342,7 @@ var (
 		179: "CLEF_OP_NAVIGATION_SETTINGS",
 		180: "CLEF_OP_CODE_NAVIGATION",
 		181: "CLEF_OP_FILE_VIEWER",
+		182: "CLEF_OP_SESSION_REVISE",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                    0,
@@ -496,6 +498,7 @@ var (
 		"CLEF_OP_NAVIGATION_SETTINGS":            179,
 		"CLEF_OP_CODE_NAVIGATION":                180,
 		"CLEF_OP_FILE_VIEWER":                    181,
+		"CLEF_OP_SESSION_REVISE":                 182,
 	}
 )
 
@@ -606,7 +609,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xba&\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xd7&\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -761,7 +764,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x18CLEF_OP_TERMINAL_SOURCES\x10\xb2\x01\x12 \n" +
 	"\x1bCLEF_OP_NAVIGATION_SETTINGS\x10\xb3\x01\x12\x1c\n" +
 	"\x17CLEF_OP_CODE_NAVIGATION\x10\xb4\x01\x12\x18\n" +
-	"\x13CLEF_OP_FILE_VIEWER\x10\xb5\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
+	"\x13CLEF_OP_FILE_VIEWER\x10\xb5\x01\x12\x1b\n" +
+	"\x16CLEF_OP_SESSION_REVISE\x10\xb6\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

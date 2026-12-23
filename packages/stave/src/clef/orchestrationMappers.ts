@@ -114,6 +114,7 @@ export function mapQueuedMessage(pb: QueuedMessage): QueuedMessageItem {
     model: pb.model,
     effort: pb.effort,
     attachments: [...pb.attachments],
+    attachmentNames: optStringList(pb.attachmentNames),
     runId: pb.followUp?.runId,
     uncertain: pb.uncertain,
     position: pb.position,

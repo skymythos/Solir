@@ -511,19 +511,20 @@ func (x *FollowUpContext) GetAgentProfileId() string {
 }
 
 type QueuedMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Prompt        string                 `protobuf:"bytes,3,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	Model         string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
-	Effort        string                 `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
-	Attachments   []string               `protobuf:"bytes,6,rep,name=attachments,proto3" json:"attachments,omitempty"`
-	Position      int32                  `protobuf:"varint,7,opt,name=position,proto3" json:"position,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	FollowUp      *FollowUpContext       `protobuf:"bytes,9,opt,name=follow_up,json=followUp,proto3" json:"follow_up,omitempty"`
-	Uncertain     bool                   `protobuf:"varint,10,opt,name=uncertain,proto3" json:"uncertain,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SessionId       string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Prompt          string                 `protobuf:"bytes,3,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Model           string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	Effort          string                 `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
+	Attachments     []string               `protobuf:"bytes,6,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	Position        int32                  `protobuf:"varint,7,opt,name=position,proto3" json:"position,omitempty"`
+	CreatedAt       string                 `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	FollowUp        *FollowUpContext       `protobuf:"bytes,9,opt,name=follow_up,json=followUp,proto3" json:"follow_up,omitempty"`
+	Uncertain       bool                   `protobuf:"varint,10,opt,name=uncertain,proto3" json:"uncertain,omitempty"`
+	AttachmentNames []string               `protobuf:"bytes,11,rep,name=attachment_names,json=attachmentNames,proto3" json:"attachment_names,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *QueuedMessage) Reset() {
@@ -624,6 +625,13 @@ func (x *QueuedMessage) GetUncertain() bool {
 		return x.Uncertain
 	}
 	return false
+}
+
+func (x *QueuedMessage) GetAttachmentNames() []string {
+	if x != nil {
+		return x.AttachmentNames
+	}
+	return nil
 }
 
 type SessionSteerRequest struct {
@@ -763,18 +771,19 @@ func (x *SessionSteerResponse) GetQueueItemId() string {
 }
 
 type SessionQueueUpsertRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Mutation      QueueMutationKind      `protobuf:"varint,2,opt,name=mutation,proto3,enum=solir.clef.v1.QueueMutationKind" json:"mutation,omitempty"`
-	ItemId        string                 `protobuf:"bytes,3,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
-	Prompt        string                 `protobuf:"bytes,4,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	Model         string                 `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
-	Effort        string                 `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`
-	Attachments   []string               `protobuf:"bytes,7,rep,name=attachments,proto3" json:"attachments,omitempty"`
-	OrderedIds    []string               `protobuf:"bytes,8,rep,name=ordered_ids,json=orderedIds,proto3" json:"ordered_ids,omitempty"`
-	FollowUp      *FollowUpContext       `protobuf:"bytes,9,opt,name=follow_up,json=followUp,proto3" json:"follow_up,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	SessionId       string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Mutation        QueueMutationKind      `protobuf:"varint,2,opt,name=mutation,proto3,enum=solir.clef.v1.QueueMutationKind" json:"mutation,omitempty"`
+	ItemId          string                 `protobuf:"bytes,3,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Prompt          string                 `protobuf:"bytes,4,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Model           string                 `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	Effort          string                 `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`
+	Attachments     []string               `protobuf:"bytes,7,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	OrderedIds      []string               `protobuf:"bytes,8,rep,name=ordered_ids,json=orderedIds,proto3" json:"ordered_ids,omitempty"`
+	FollowUp        *FollowUpContext       `protobuf:"bytes,9,opt,name=follow_up,json=followUp,proto3" json:"follow_up,omitempty"`
+	AttachmentNames []string               `protobuf:"bytes,10,rep,name=attachment_names,json=attachmentNames,proto3" json:"attachment_names,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SessionQueueUpsertRequest) Reset() {
@@ -866,6 +875,13 @@ func (x *SessionQueueUpsertRequest) GetOrderedIds() []string {
 func (x *SessionQueueUpsertRequest) GetFollowUp() *FollowUpContext {
 	if x != nil {
 		return x.FollowUp
+	}
+	return nil
+}
+
+func (x *SessionQueueUpsertRequest) GetAttachmentNames() []string {
+	if x != nil {
+		return x.AttachmentNames
 	}
 	return nil
 }
@@ -2747,7 +2763,7 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\fmounted_mcps\x18\x05 \x03(\tR\vmountedMcps\x12-\n" +
 	"\x12collaboration_mode\x18\x06 \x01(\tR\x11collaborationMode\x12-\n" +
 	"\x10agent_profile_id\x18\a \x01(\tH\x00R\x0eagentProfileId\x88\x01\x01B\x13\n" +
-	"\x11_agent_profile_id\"\xbc\x02\n" +
+	"\x11_agent_profile_id\"\xe7\x02\n" +
 	"\rQueuedMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -2761,7 +2777,8 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"created_at\x18\b \x01(\tR\tcreatedAt\x12;\n" +
 	"\tfollow_up\x18\t \x01(\v2\x1e.solir.clef.v1.FollowUpContextR\bfollowUp\x12\x1c\n" +
 	"\tuncertain\x18\n" +
-	" \x01(\bR\tuncertain\"\xd5\x01\n" +
+	" \x01(\bR\tuncertain\x12)\n" +
+	"\x10attachment_names\x18\v \x03(\tR\x0fattachmentNames\"\xd5\x01\n" +
 	"\x13SessionSteerRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
@@ -2772,7 +2789,7 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x14SessionSteerResponse\x12\x1c\n" +
 	"\tdelivered\x18\x01 \x01(\bR\tdelivered\x12%\n" +
 	"\x0equeued_instead\x18\x02 \x01(\bR\rqueuedInstead\x12\"\n" +
-	"\rqueue_item_id\x18\x03 \x01(\tR\vqueueItemId\"\xd7\x02\n" +
+	"\rqueue_item_id\x18\x03 \x01(\tR\vqueueItemId\"\x82\x03\n" +
 	"\x19SessionQueueUpsertRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12<\n" +
@@ -2784,7 +2801,9 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\vattachments\x18\a \x03(\tR\vattachments\x12\x1f\n" +
 	"\vordered_ids\x18\b \x03(\tR\n" +
 	"orderedIds\x12;\n" +
-	"\tfollow_up\x18\t \x01(\v2\x1e.solir.clef.v1.FollowUpContextR\bfollowUp\"8\n" +
+	"\tfollow_up\x18\t \x01(\v2\x1e.solir.clef.v1.FollowUpContextR\bfollowUp\x12)\n" +
+	"\x10attachment_names\x18\n" +
+	" \x03(\tR\x0fattachmentNames\"8\n" +
 	"\x17SessionQueueListRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"m\n" +

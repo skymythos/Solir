@@ -54,6 +54,8 @@ message StreamBlockMeta {
   bool has_git_checkpoint = 25;
   string idempotency_key = 26;
   repeated string attachments = 27;
+  string source_session_id = 28;
+  repeated string attachment_names = 29;
 }
 
 message StreamBlock {
@@ -109,6 +111,9 @@ message Session {
   string ssh_host_id = 37;
   TurnEvent latest_run = 38;
   string revision = 39;
+  bool side_chat = 40;
+  int64 parent_seq = 41;
+  int64 parent_epoch = 42;
 }
 
 message VerifiedChange {
@@ -170,6 +175,7 @@ message LoadSessionBlocksRequest {
   string session_id = 1;
   int64 before_seq = 2;
   int32 limit = 3;
+  int64 expected_epoch = 4;
 }
 
 message LoadSessionBlocksResponse {
@@ -178,6 +184,8 @@ message LoadSessionBlocksResponse {
   int64 next_before_seq = 3;
   bool has_more = 4;
   int64 latest_seq = 5;
+  int64 epoch = 6;
+  string revision = 7;
 }
 
 message SendPromptRequest {
@@ -200,6 +208,9 @@ message SendPromptRequest {
   string verify_script_sha256 = 19;
   string handoff_revision = 20;
   string expected_revision = 21;
+  int64 replace_event_seq = 22;
+  string replace_block_id = 23;
+  repeated string attachment_names = 24;
 }
 
 message PrepareHandoffResponse {
@@ -229,6 +240,11 @@ message ForkSessionRequest {
   string session_id = 1;
   int64 up_to_seq = 2;
   string worktree_mode = 3;
+  int64 expected_epoch = 4;
+  string anchor_block_id = 5;
+  string queue_item_id = 6;
+  string queue_prompt = 7;
+  string queue_run_id = 8;
 }
 
 message ItemDelta {
@@ -366,4 +382,5 @@ message SessionRevertedPayload {
   string checkpoint_id = 3;
   bool git_reverted = 4;
   bool chat_reverted = 5;
+  int64 epoch = 6;
 }

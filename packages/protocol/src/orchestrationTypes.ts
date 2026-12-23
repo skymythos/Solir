@@ -41,6 +41,7 @@ export interface QueuedMessageItem {
   readonly model: string;
   readonly effort: string;
   readonly attachments: readonly string[];
+  readonly attachmentNames?: readonly string[];
   readonly position: number;
   readonly createdAt: string;
 }

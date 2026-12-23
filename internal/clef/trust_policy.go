@@ -129,6 +129,7 @@ var opTrustTiers = map[clefpb.ClefOp]OpTrustTier{
 	clefpb.ClefOp_CLEF_OP_PORTS_KILL:                   TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_GITHUB_PR_CREATE:             TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SESSION_REVERT:               TrustLocalHostOnly,
+	clefpb.ClefOp_CLEF_OP_SESSION_REVISE:               TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_PREVIEW:       TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_SESSION_IMPORT_APPLY:         TrustLocalHostOnly,
 	clefpb.ClefOp_CLEF_OP_STORAGE_CLEANUP_SCAN:         TrustLocalHostOnly,

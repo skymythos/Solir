@@ -169,6 +169,8 @@ type StreamBlockMeta struct {
 	HasGitCheckpoint bool                   `protobuf:"varint,25,opt,name=has_git_checkpoint,json=hasGitCheckpoint,proto3" json:"has_git_checkpoint,omitempty"`
 	IdempotencyKey   string                 `protobuf:"bytes,26,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
 	Attachments      []string               `protobuf:"bytes,27,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	SourceSessionId  string                 `protobuf:"bytes,28,opt,name=source_session_id,json=sourceSessionId,proto3" json:"source_session_id,omitempty"`
+	AttachmentNames  []string               `protobuf:"bytes,29,rep,name=attachment_names,json=attachmentNames,proto3" json:"attachment_names,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -392,6 +394,20 @@ func (x *StreamBlockMeta) GetAttachments() []string {
 	return nil
 }
 
+func (x *StreamBlockMeta) GetSourceSessionId() string {
+	if x != nil {
+		return x.SourceSessionId
+	}
+	return ""
+}
+
+func (x *StreamBlockMeta) GetAttachmentNames() []string {
+	if x != nil {
+		return x.AttachmentNames
+	}
+	return nil
+}
+
 type StreamBlock struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -556,6 +572,9 @@ type Session struct {
 	SshHostId           string                 `protobuf:"bytes,37,opt,name=ssh_host_id,json=sshHostId,proto3" json:"ssh_host_id,omitempty"`
 	LatestRun           *TurnEvent             `protobuf:"bytes,38,opt,name=latest_run,json=latestRun,proto3" json:"latest_run,omitempty"`
 	Revision            string                 `protobuf:"bytes,39,opt,name=revision,proto3" json:"revision,omitempty"`
+	SideChat            bool                   `protobuf:"varint,40,opt,name=side_chat,json=sideChat,proto3" json:"side_chat,omitempty"`
+	ParentSeq           int64                  `protobuf:"varint,41,opt,name=parent_seq,json=parentSeq,proto3" json:"parent_seq,omitempty"`
+	ParentEpoch         int64                  `protobuf:"varint,42,opt,name=parent_epoch,json=parentEpoch,proto3" json:"parent_epoch,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -854,6 +873,27 @@ func (x *Session) GetRevision() string {
 		return x.Revision
 	}
 	return ""
+}
+
+func (x *Session) GetSideChat() bool {
+	if x != nil {
+		return x.SideChat
+	}
+	return false
+}
+
+func (x *Session) GetParentSeq() int64 {
+	if x != nil {
+		return x.ParentSeq
+	}
+	return 0
+}
+
+func (x *Session) GetParentEpoch() int64 {
+	if x != nil {
+		return x.ParentEpoch
+	}
+	return 0
 }
 
 type VerifiedChange struct {
@@ -1397,6 +1437,7 @@ type LoadSessionBlocksRequest struct {
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	BeforeSeq     int64                  `protobuf:"varint,2,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
 	Limit         int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	ExpectedEpoch int64                  `protobuf:"varint,4,opt,name=expected_epoch,json=expectedEpoch,proto3" json:"expected_epoch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1452,6 +1493,13 @@ func (x *LoadSessionBlocksRequest) GetLimit() int32 {
 	return 0
 }
 
+func (x *LoadSessionBlocksRequest) GetExpectedEpoch() int64 {
+	if x != nil {
+		return x.ExpectedEpoch
+	}
+	return 0
+}
+
 type LoadSessionBlocksResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -1459,6 +1507,8 @@ type LoadSessionBlocksResponse struct {
 	NextBeforeSeq int64                  `protobuf:"varint,3,opt,name=next_before_seq,json=nextBeforeSeq,proto3" json:"next_before_seq,omitempty"`
 	HasMore       bool                   `protobuf:"varint,4,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	LatestSeq     int64                  `protobuf:"varint,5,opt,name=latest_seq,json=latestSeq,proto3" json:"latest_seq,omitempty"`
+	Epoch         int64                  `protobuf:"varint,6,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Revision      string                 `protobuf:"bytes,7,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1528,6 +1578,20 @@ func (x *LoadSessionBlocksResponse) GetLatestSeq() int64 {
 	return 0
 }
 
+func (x *LoadSessionBlocksResponse) GetEpoch() int64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *LoadSessionBlocksResponse) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
 type SendPromptRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	SessionId          string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -1549,6 +1613,9 @@ type SendPromptRequest struct {
 	VerifyScriptSha256 string                 `protobuf:"bytes,19,opt,name=verify_script_sha256,json=verifyScriptSha256,proto3" json:"verify_script_sha256,omitempty"`
 	HandoffRevision    string                 `protobuf:"bytes,20,opt,name=handoff_revision,json=handoffRevision,proto3" json:"handoff_revision,omitempty"`
 	ExpectedRevision   string                 `protobuf:"bytes,21,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	ReplaceEventSeq    int64                  `protobuf:"varint,22,opt,name=replace_event_seq,json=replaceEventSeq,proto3" json:"replace_event_seq,omitempty"`
+	ReplaceBlockId     string                 `protobuf:"bytes,23,opt,name=replace_block_id,json=replaceBlockId,proto3" json:"replace_block_id,omitempty"`
+	AttachmentNames    []string               `protobuf:"bytes,24,rep,name=attachment_names,json=attachmentNames,proto3" json:"attachment_names,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1714,6 +1781,27 @@ func (x *SendPromptRequest) GetExpectedRevision() string {
 		return x.ExpectedRevision
 	}
 	return ""
+}
+
+func (x *SendPromptRequest) GetReplaceEventSeq() int64 {
+	if x != nil {
+		return x.ReplaceEventSeq
+	}
+	return 0
+}
+
+func (x *SendPromptRequest) GetReplaceBlockId() string {
+	if x != nil {
+		return x.ReplaceBlockId
+	}
+	return ""
+}
+
+func (x *SendPromptRequest) GetAttachmentNames() []string {
+	if x != nil {
+		return x.AttachmentNames
+	}
+	return nil
 }
 
 type PrepareHandoffResponse struct {
@@ -1953,6 +2041,11 @@ type ForkSessionRequest struct {
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	UpToSeq       int64                  `protobuf:"varint,2,opt,name=up_to_seq,json=upToSeq,proto3" json:"up_to_seq,omitempty"`
 	WorktreeMode  string                 `protobuf:"bytes,3,opt,name=worktree_mode,json=worktreeMode,proto3" json:"worktree_mode,omitempty"`
+	ExpectedEpoch int64                  `protobuf:"varint,4,opt,name=expected_epoch,json=expectedEpoch,proto3" json:"expected_epoch,omitempty"`
+	AnchorBlockId string                 `protobuf:"bytes,5,opt,name=anchor_block_id,json=anchorBlockId,proto3" json:"anchor_block_id,omitempty"`
+	QueueItemId   string                 `protobuf:"bytes,6,opt,name=queue_item_id,json=queueItemId,proto3" json:"queue_item_id,omitempty"`
+	QueuePrompt   string                 `protobuf:"bytes,7,opt,name=queue_prompt,json=queuePrompt,proto3" json:"queue_prompt,omitempty"`
+	QueueRunId    string                 `protobuf:"bytes,8,opt,name=queue_run_id,json=queueRunId,proto3" json:"queue_run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2004,6 +2097,41 @@ func (x *ForkSessionRequest) GetUpToSeq() int64 {
 func (x *ForkSessionRequest) GetWorktreeMode() string {
 	if x != nil {
 		return x.WorktreeMode
+	}
+	return ""
+}
+
+func (x *ForkSessionRequest) GetExpectedEpoch() int64 {
+	if x != nil {
+		return x.ExpectedEpoch
+	}
+	return 0
+}
+
+func (x *ForkSessionRequest) GetAnchorBlockId() string {
+	if x != nil {
+		return x.AnchorBlockId
+	}
+	return ""
+}
+
+func (x *ForkSessionRequest) GetQueueItemId() string {
+	if x != nil {
+		return x.QueueItemId
+	}
+	return ""
+}
+
+func (x *ForkSessionRequest) GetQueuePrompt() string {
+	if x != nil {
+		return x.QueuePrompt
+	}
+	return ""
+}
+
+func (x *ForkSessionRequest) GetQueueRunId() string {
+	if x != nil {
+		return x.QueueRunId
 	}
 	return ""
 }
@@ -3263,6 +3391,7 @@ type SessionRevertedPayload struct {
 	CheckpointId  string                 `protobuf:"bytes,3,opt,name=checkpoint_id,json=checkpointId,proto3" json:"checkpoint_id,omitempty"`
 	GitReverted   bool                   `protobuf:"varint,4,opt,name=git_reverted,json=gitReverted,proto3" json:"git_reverted,omitempty"`
 	ChatReverted  bool                   `protobuf:"varint,5,opt,name=chat_reverted,json=chatReverted,proto3" json:"chat_reverted,omitempty"`
+	Epoch         int64                  `protobuf:"varint,6,opt,name=epoch,proto3" json:"epoch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3332,11 +3461,18 @@ func (x *SessionRevertedPayload) GetChatReverted() bool {
 	return false
 }
 
+func (x *SessionRevertedPayload) GetEpoch() int64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
 var File_solir_clef_v1_sessions_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\n" +
-	"\x1csolir/clef/v1/sessions.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\"\xea\x06\n" +
+	"\x1csolir/clef/v1/sessions.proto\x12\rsolir.clef.v1\x1a\x1dsolir/clef/v1/approvals.proto\x1a\x1dsolir/clef/v1/connector.proto\"\xc1\a\n" +
 	"\x0fStreamBlockMeta\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\tR\acommand\x12\x1f\n" +
 	"\vduration_ms\x18\x02 \x01(\x03R\n" +
@@ -3370,7 +3506,9 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\tevent_seq\x18\x18 \x01(\x03R\beventSeq\x12,\n" +
 	"\x12has_git_checkpoint\x18\x19 \x01(\bR\x10hasGitCheckpoint\x12'\n" +
 	"\x0fidempotency_key\x18\x1a \x01(\tR\x0eidempotencyKey\x12 \n" +
-	"\vattachments\x18\x1b \x03(\tR\vattachments\"\xfc\x02\n" +
+	"\vattachments\x18\x1b \x03(\tR\vattachments\x12*\n" +
+	"\x11source_session_id\x18\x1c \x01(\tR\x0fsourceSessionId\x12)\n" +
+	"\x10attachment_names\x18\x1d \x03(\tR\x0fattachmentNames\"\xfc\x02\n" +
 	"\vStreamBlock\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3385,7 +3523,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04meta\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.StreamBlockMetaR\x04meta\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\tR\tcreatedAt\"\x9d\v\n" +
+	"created_at\x18\v \x01(\tR\tcreatedAt\"\xfc\v\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -3432,7 +3570,11 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\vssh_host_id\x18% \x01(\tR\tsshHostId\x127\n" +
 	"\n" +
 	"latest_run\x18& \x01(\v2\x18.solir.clef.v1.TurnEventR\tlatestRun\x12\x1a\n" +
-	"\brevision\x18' \x01(\tR\brevision\"\xe1\x01\n" +
+	"\brevision\x18' \x01(\tR\brevision\x12\x1b\n" +
+	"\tside_chat\x18( \x01(\bR\bsideChat\x12\x1d\n" +
+	"\n" +
+	"parent_seq\x18) \x01(\x03R\tparentSeq\x12!\n" +
+	"\fparent_epoch\x18* \x01(\x03R\vparentEpoch\"\xe1\x01\n" +
 	"\x0eVerifiedChange\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12#\n" +
@@ -3480,13 +3622,14 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\"n\n" +
+	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\"\x95\x01\n" +
 	"\x18LoadSessionBlocksRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
 	"\n" +
 	"before_seq\x18\x02 \x01(\x03R\tbeforeSeq\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\x05R\x05limit\"\xd0\x01\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12%\n" +
+	"\x0eexpected_epoch\x18\x04 \x01(\x03R\rexpectedEpoch\"\x82\x02\n" +
 	"\x19LoadSessionBlocksResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x122\n" +
@@ -3494,7 +3637,9 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0fnext_before_seq\x18\x03 \x01(\x03R\rnextBeforeSeq\x12\x19\n" +
 	"\bhas_more\x18\x04 \x01(\bR\ahasMore\x12\x1d\n" +
 	"\n" +
-	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\"\xf8\x05\n" +
+	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\x12\x14\n" +
+	"\x05epoch\x18\x06 \x01(\x03R\x05epoch\x12\x1a\n" +
+	"\brevision\x18\a \x01(\tR\brevision\"\xf9\x06\n" +
 	"\x11SendPromptRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
@@ -3515,7 +3660,10 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x10agent_profile_id\x18\x12 \x01(\tH\x00R\x0eagentProfileId\x88\x01\x01\x120\n" +
 	"\x14verify_script_sha256\x18\x13 \x01(\tR\x12verifyScriptSha256\x12)\n" +
 	"\x10handoff_revision\x18\x14 \x01(\tR\x0fhandoffRevision\x12+\n" +
-	"\x11expected_revision\x18\x15 \x01(\tR\x10expectedRevisionB\x13\n" +
+	"\x11expected_revision\x18\x15 \x01(\tR\x10expectedRevision\x12*\n" +
+	"\x11replace_event_seq\x18\x16 \x01(\x03R\x0freplaceEventSeq\x12(\n" +
+	"\x10replace_block_id\x18\x17 \x01(\tR\x0ereplaceBlockId\x12)\n" +
+	"\x10attachment_names\x18\x18 \x03(\tR\x0fattachmentNamesB\x13\n" +
 	"\x11_agent_profile_id\"o\n" +
 	"\x16PrepareHandoffResponse\x12\x18\n" +
 	"\acontext\x18\x01 \x01(\tR\acontext\x12\x1a\n" +
@@ -3535,12 +3683,18 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12&\n" +
 	"\x0fexpected_run_id\x18\x02 \x01(\tR\rexpectedRunId\x123\n" +
-	"\x15reconcile_interrupted\x18\x03 \x01(\bR\x14reconcileInterrupted\"t\n" +
+	"\x15reconcile_interrupted\x18\x03 \x01(\bR\x14reconcileInterrupted\"\xac\x02\n" +
 	"\x12ForkSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1a\n" +
 	"\tup_to_seq\x18\x02 \x01(\x03R\aupToSeq\x12#\n" +
-	"\rworktree_mode\x18\x03 \x01(\tR\fworktreeMode\"[\n" +
+	"\rworktree_mode\x18\x03 \x01(\tR\fworktreeMode\x12%\n" +
+	"\x0eexpected_epoch\x18\x04 \x01(\x03R\rexpectedEpoch\x12&\n" +
+	"\x0fanchor_block_id\x18\x05 \x01(\tR\ranchorBlockId\x12\"\n" +
+	"\rqueue_item_id\x18\x06 \x01(\tR\vqueueItemId\x12!\n" +
+	"\fqueue_prompt\x18\a \x01(\tR\vqueuePrompt\x12 \n" +
+	"\fqueue_run_id\x18\b \x01(\tR\n" +
+	"queueRunId\"[\n" +
 	"\tItemDelta\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
@@ -3657,14 +3811,15 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x0efiles_restored\x18\x04 \x01(\x05R\rfilesRestored\x12'\n" +
 	"\x0frestored_prompt\x18\x05 \x01(\tR\x0erestoredPrompt\x12!\n" +
 	"\fgit_reverted\x18\x06 \x01(\bR\vgitReverted\x12#\n" +
-	"\rchat_reverted\x18\a \x01(\bR\fchatReverted\"\xc7\x01\n" +
+	"\rchat_reverted\x18\a \x01(\bR\fchatReverted\"\xdd\x01\n" +
 	"\x16SessionRevertedPayload\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
 	"\freverted_seq\x18\x02 \x01(\x03R\vrevertedSeq\x12#\n" +
 	"\rcheckpoint_id\x18\x03 \x01(\tR\fcheckpointId\x12!\n" +
 	"\fgit_reverted\x18\x04 \x01(\bR\vgitReverted\x12#\n" +
-	"\rchat_reverted\x18\x05 \x01(\bR\fchatReverted*\xa7\x02\n" +
+	"\rchat_reverted\x18\x05 \x01(\bR\fchatReverted\x12\x14\n" +
+	"\x05epoch\x18\x06 \x01(\x03R\x05epoch*\xa7\x02\n" +
 	"\x0fStreamBlockKind\x12!\n" +
 	"\x1dSTREAM_BLOCK_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STREAM_BLOCK_KIND_TEXT\x10\x01\x12\x1e\n" +

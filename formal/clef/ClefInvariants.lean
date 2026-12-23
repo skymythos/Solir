@@ -119,6 +119,7 @@ inductive ClefOp where
   | githubPrStatus
   | githubPrCreate
   | sessionRevert
+  | sessionRevise
   | sessionImportPreview
   | sessionImportApply
   | storageCleanupScan
@@ -243,6 +244,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .githubPrStatus            => .trustPairedDevice
   | .githubPrCreate            => .trustLocalHostOnly
   | .sessionRevert             => .trustLocalHostOnly
+  | .sessionRevise             => .trustLocalHostOnly
   | .sessionImportPreview      => .trustLocalHostOnly
   | .sessionImportApply        => .trustLocalHostOnly
   | .storageCleanupScan        => .trustLocalHostOnly
@@ -1634,6 +1636,7 @@ theorem paired_device_cannot_take_over_session :
 
 def isSessionRevertOrImportOp : ClefOp → Bool
   | .sessionRevert        => true
+  | .sessionRevise        => true
   | .sessionImportPreview => true
   | .sessionImportApply   => true
   | _                     => false

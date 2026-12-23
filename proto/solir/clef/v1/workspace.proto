@@ -226,6 +226,9 @@ message ProjectDiffRequest {
   bool full_context = 6;
   string context_path = 7;
   string preview_path = 8;
+  string turn_id = 9;
+  string snapshot_path = 10;
+  bool before_snapshot = 11;
 }
 
 message ReviewMedia {
@@ -242,6 +245,8 @@ message ProjectDiffResponse {
   ReviewMedia preview = 4;
   string review_revision = 5;
   GitStatusResponse review_status = 6;
+  string turn_id = 7;
+  ReadFileResponse snapshot = 8;
 }
 
 message FileNode {
