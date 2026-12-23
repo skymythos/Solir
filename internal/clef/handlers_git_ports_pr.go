@@ -26,9 +26,10 @@ const (
 
 func (g *Gateway) registerGitPortsPRHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_STATUS] = g.opGitStatus
-	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_STAGE_UNSTAGE] = g.opGitStageUnstage
-	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_DISCARD] = g.opGitDiscard
-	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_COMMIT] = g.opGitCommit
+	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_STAGE_UNSTAGE] = g.opReviewMutation
+	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_CHANGE_HUNK] = g.opReviewMutation
+	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_DISCARD] = g.opReviewMutation
+	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_COMMIT] = g.opReviewMutation
 	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_BRANCHES] = g.opGitBranches
 	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_STASH] = g.opGitStash
 	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_LOG_AND_SYNC] = g.opGitLogAndSync
@@ -118,79 +119,6 @@ func (g *Gateway) opGitStatus(ctx context.Context, _ *peerConn, req *clefpb.RpcR
 	return gitStatusToPB(st), nil
 }
 
-func (g *Gateway) opGitStageUnstage(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	if err := requireLocalIPCPeer(conn, "git staging requires local native host"); err != nil {
-		return nil, err
-	}
-	var in clefpb.GitStageUnstageRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	dir, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
-	if err != nil {
-		return nil, err
-	}
-	if err := projects.GitStageUnstage(ctx, dir, in.GetPaths(), in.GetStage(), in.GetAll(), in.GetPatch()); err != nil {
-		return nil, err
-	}
-	st, err := projects.GitStatus(ctx, dir)
-	if err != nil {
-		return nil, err
-	}
-	return gitStatusToPB(st), nil
-}
-
-func (g *Gateway) opGitDiscard(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	if err := requireLocalIPCPeer(conn, "git discard requires local native host"); err != nil {
-		return nil, err
-	}
-	var in clefpb.GitDiscardRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	dir, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
-	if err != nil {
-		return nil, err
-	}
-	if err := projects.GitDiscard(ctx, dir, in.GetPaths(), in.GetIncludeUntracked()); err != nil {
-		return nil, err
-	}
-	st, err := projects.GitStatus(ctx, dir)
-	if err != nil {
-		return nil, err
-	}
-	return gitStatusToPB(st), nil
-}
-
-func (g *Gateway) opGitCommit(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	if err := requireLocalIPCPeer(conn, "git commit requires local native host"); err != nil {
-		return nil, err
-	}
-	var in clefpb.GitCommitRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
-		var resp clefpb.GitCommitResponse
-		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_GIT_COMMIT, &in, &resp); err != nil {
-			return nil, err
-		}
-		return &resp, nil
-	}
-	dir, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
-	if err != nil {
-		return nil, err
-	}
-	res, err := projects.GitCommit(ctx, dir, in.GetMessage(), in.GetAmend())
-	if err != nil {
-		return nil, err
-	}
-	return &clefpb.GitCommitResponse{
-		CommitSha: res.CommitSHA,
-		Summary:   res.Summary,
-	}, nil
-}
-
 func (g *Gateway) opGitBranches(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if err := requireLocalIPCPeer(conn, "git branch operations require local native host"); err != nil {
 		return nil, err
@@ -208,6 +136,8 @@ func (g *Gateway) opGitBranches(ctx context.Context, conn *peerConn, req *clefpb
 	}
 	dir, err := g.resolveSessionDir(in.GetProjectId(), in.GetSessionId())
 	if action := in.GetAction(); action != "" && action != "list" && action != "log" {
+		g.worktreeMu.Lock()
+		defer g.worktreeMu.Unlock()
 		dir, err = g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId())
 	}
 	if err != nil {

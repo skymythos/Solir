@@ -4,10 +4,11 @@ import "time"
 
 // DiffFile describes a modified or newly added file inside a thread worktree.
 type DiffFile struct {
-	Path    string `json:"path"`
-	Added   int    `json:"added"`
-	Deleted int    `json:"deleted"`
-	Patch   string `json:"patch,omitempty"`
+	Generated bool   `json:"generated,omitempty"`
+	Path      string `json:"path"`
+	Added     int    `json:"added"`
+	Deleted   int    `json:"deleted"`
+	Patch     string `json:"patch,omitempty"`
 }
 
 type SessionFileEntry struct {

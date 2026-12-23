@@ -268,7 +268,7 @@ func turnApprovalPolicy(mode clefpb.PermissionMode, req *clefpb.SendPromptReques
 	return codexApprovalPolicyForMode(mode)
 }
 
-func threadOperationEnabled(op clefpb.ClefOp) bool {
+func threadOperationEnabled(peer PeerContext, op clefpb.ClefOp) bool {
 	switch op {
 	case clefpb.ClefOp_CLEF_OP_WORKTREE_CREATE,
 		clefpb.ClefOp_CLEF_OP_WORKTREE_DELETE,
@@ -277,11 +277,17 @@ func threadOperationEnabled(op clefpb.ClefOp) bool {
 		clefpb.ClefOp_CLEF_OP_STORAGE_CLEANUP_RUN,
 		clefpb.ClefOp_CLEF_OP_PROJECT_DELETE,
 		clefpb.ClefOp_CLEF_OP_GITHUB_PR_CREATE,
-		clefpb.ClefOp_CLEF_OP_GIT_STAGE_UNSTAGE,
-		clefpb.ClefOp_CLEF_OP_GIT_DISCARD,
-		clefpb.ClefOp_CLEF_OP_GIT_COMMIT,
 		clefpb.ClefOp_CLEF_OP_GIT_STASH:
 		return false
+	case clefpb.ClefOp_CLEF_OP_TERMINAL_SOURCES,
+		clefpb.ClefOp_CLEF_OP_NAVIGATION_SETTINGS,
+		clefpb.ClefOp_CLEF_OP_CODE_NAVIGATION,
+		clefpb.ClefOp_CLEF_OP_FILE_VIEWER,
+		clefpb.ClefOp_CLEF_OP_GIT_STAGE_UNSTAGE,
+		clefpb.ClefOp_CLEF_OP_GIT_CHANGE_HUNK,
+		clefpb.ClefOp_CLEF_OP_GIT_DISCARD,
+		clefpb.ClefOp_CLEF_OP_GIT_COMMIT:
+		return localReviewPeer(peer)
 	default:
 		return true
 	}

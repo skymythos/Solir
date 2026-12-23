@@ -1,13 +1,16 @@
 package projects
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const maxDiffBytes = 32 * 1024
@@ -87,7 +90,7 @@ func parseGitStatusFiles(workDir, statusOut string, statByFile map[string][2]int
 		counts := statByFile[path]
 		patch := patchByFile[path]
 		if patch == "" && code == "??" {
-			patch, addedLines := readUntrackedPreview(path, filepath.Join(workDir, path))
+			patch, addedLines := readUntrackedPreview(workDir, path, false)
 			if counts[0] == 0 && addedLines > 0 {
 				counts[0] = addedLines
 			}
@@ -209,50 +212,115 @@ func RunGit(ctx context.Context, dir string, args ...string) (string, error) {
 
 func splitUnifiedDiff(raw string) map[string]string {
 	out := map[string]string{}
-	if strings.TrimSpace(raw) == "" {
-		return out
-	}
-	sections := strings.SplitSeq(raw, "diff --git ")
-	for sec := range sections {
-		sec = strings.TrimSpace(sec)
-		if sec == "" {
+	body := strings.TrimPrefix(raw, "diff --git ")
+	for section := range strings.SplitSeq(body, "\ndiff --git ") {
+		header, _, ok := strings.Cut(section, "\n")
+		if !ok {
 			continue
 		}
-		full := "diff --git " + sec
-		firstLine, _, _ := strings.Cut(sec, "\n")
-		fields := strings.Fields(firstLine)
-		if len(fields) >= 2 {
-			target := strings.TrimPrefix(fields[len(fields)-1], "b/")
-			out[target] = full
+		path, valid := diffHeaderPath(header)
+		if !valid {
+			continue
 		}
+		data := "diff --git " + section
+		if !strings.HasSuffix(data, "\n") {
+			data += "\n"
+		}
+		out[path] = data
 	}
 	return out
 }
 
-func readUntrackedPreview(relPath, fullPath string) (string, int) {
-	info, err := os.Lstat(fullPath)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 128*1024 {
-		return "", 0
+func diffHeaderPath(header string) (string, bool) {
+	if strings.HasPrefix(header, "\"a/") {
+		_, quoted, ok := strings.Cut(header, "\" \"b/")
+		if !ok {
+			return "", false
+		}
+		decoded, err := strconv.Unquote("\"" + quoted)
+		return decoded, err == nil
 	}
-	raw, err := os.ReadFile(fullPath)
+	mid := len(header) / 2
+	if mid < 3 || header[mid] != ' ' {
+		return "", false
+	}
+	path, ok := strings.CutPrefix(header[:mid], "a/")
+	return path, ok && header[mid+1:] == "b/"+path
+}
+
+const untrackedLimit = 128 * 1024
+
+func regularPreview(dir, path string, limit int64) ([]byte, os.FileMode, error) {
+	root, err := os.OpenRoot(dir)
 	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = root.Close() }()
+	info, err := root.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, 0, errors.New("invalid preview file")
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = file.Close() }()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, 0, errors.New("preview file changed")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if int64(len(data)) > limit {
+		return nil, 0, errReviewLimit
+	}
+	return data, opened.Mode(), nil
+}
+
+func untrackedSource(dir, path string) (string, string, bool) {
+	data, mode, err := regularPreview(dir, path, untrackedLimit)
+	if err != nil || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return "", "", false
+	}
+	if mode&0o100 != 0 {
+		return string(data), "100755", true
+	}
+	return string(data), "100644", true
+}
+
+func patchPath(path string) string {
+	if strings.ContainsAny(path, " \t\"\\") || !strconv.CanBackquote(path) {
+		return strconv.Quote(path)
+	}
+	return path
+}
+
+func readUntrackedPreview(dir, path string, full bool) (string, int) {
+	data, mode, ok := untrackedSource(dir, path)
+	if !ok {
 		return "", 0
 	}
-	trimmed := strings.TrimRight(string(raw), "\n")
-	if trimmed == "" {
-		return "", 0
-	}
-	lines := strings.Split(trimmed, "\n")
-	shown := min(len(lines), 120)
 	var b strings.Builder
-	fmt.Fprintf(&b, "diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n", relPath, relPath, relPath, shown)
-	for i := range shown {
+	dst := patchPath("b/" + path)
+	fmt.Fprintf(&b, "diff --git %s %s\nnew file mode %s\n", patchPath("a/"+path), dst, mode)
+	if data == "" {
+		return b.String(), 0
+	}
+	lines := strings.Split(strings.TrimSuffix(data, "\n"), "\n")
+	fmt.Fprintf(&b, "--- /dev/null\n+++ %s\n@@ -0,0 +1,%d @@\n", dst, len(lines))
+	for i, line := range lines {
+		if !full && i >= 120 {
+			b.WriteString("... (truncated)")
+			return b.String(), len(lines)
+		}
 		b.WriteByte('+')
-		b.WriteString(lines[i])
+		b.WriteString(line)
 		b.WriteByte('\n')
 	}
-	if len(lines) > shown {
-		b.WriteString("+... (truncated)\n")
+	if !strings.HasSuffix(data, "\n") {
+		b.WriteString("\\ No newline at end of file\n")
 	}
 	return b.String(), len(lines)
 }
@@ -260,6 +328,9 @@ func readUntrackedPreview(relPath, fullPath string) (string, int) {
 func truncateString(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
+	}
+	for maxLen > 0 && !utf8.RuneStart(s[maxLen]) {
+		maxLen--
 	}
 	return s[:maxLen] + "\n... (truncated)"
 }

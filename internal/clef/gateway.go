@@ -520,7 +520,7 @@ func (g *Gateway) handleClientRPC(ctx context.Context, conn *peerConn, req *clef
 		g.sendRPCError(conn, req.GetReqId(), newRpcError(code, reason, i18nKey, req.GetOp().String(), opMetadata(req.GetOp())))
 		return
 	}
-	if !threadOperationEnabled(req.GetOp()) {
+	if !threadOperationEnabled(conn.peer, req.GetOp()) {
 		g.sendRPCError(conn, req.GetReqId(), newRpcError(clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED, "WORKSPACE_PROTECTED", "err.unsupported_op", req.GetOp().String(), opMetadata(req.GetOp())))
 		return
 	}

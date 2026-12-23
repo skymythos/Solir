@@ -312,46 +312,117 @@ func sumDiffCounts(files []projects.DiffFile) (added, deleted int) {
 	return added, deleted
 }
 
-func (g *Gateway) opProjectDiff(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opProjectDiff(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ProjectDiffRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
 	pid := strings.TrimSpace(in.GetProjectId())
 	sid := strings.TrimSpace(in.GetSessionId())
+	if in.GetPreviewPath() != "" {
+		return g.projectReviewMedia(ctx, conn, pid, sid, &in)
+	}
+	if err := checkDiffSource(&in); err != nil {
+		return nil, err
+	}
 	if hostID := g.sshHostForWorkspace(pid, sid); hostID != "" {
 		var resp clefpb.ProjectDiffResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PROJECT_DIFF, &in, &resp); err != nil {
 			return nil, err
 		}
-		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_DIFFS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED, sid, &resp)
-		return &resp, nil
+		resp.ReviewRevision, resp.ReviewStatus = "", nil
+		return g.finishProjectDiff(sid, in.GetSource(), &resp)
 	}
-	rawFiles, err := g.collectProjectDiffFiles(ctx, pid, sid)
+	before := g.reviewForDiff(ctx, conn, &in)
+	rawFiles, err := g.readProjectChanges(ctx, pid, sid, &in)
 	if err != nil {
 		return nil, err
 	}
 	files := make([]*clefpb.DiffFile, 0, len(rawFiles))
 	for _, f := range rawFiles {
 		files = append(files, &clefpb.DiffFile{
-			Path: f.Path, Added: clampInt32(f.Added), Deleted: clampInt32(f.Deleted), Patch: g.scrubber.ScrubString(f.Patch),
+			Path: f.Path, Added: clampInt32(f.Added), Deleted: clampInt32(f.Deleted), Patch: g.scrubber.ScrubString(f.Patch), Generated: f.Generated,
 		})
 	}
-	resp := &clefpb.ProjectDiffResponse{ProjectId: pid, Files: files}
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_DIFFS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED, sid, resp)
+	resp := &clefpb.ProjectDiffResponse{ProjectId: pid, Files: files, Source: in.GetSource()}
+	if before.Revision != "" && before.Revision == g.reviewForDiff(ctx, conn, &in).Revision {
+		resp.ReviewRevision = before.Revision
+		resp.ReviewStatus = gitStatusToPB(before.Status)
+	}
+	return g.finishProjectDiff(sid, in.GetSource(), resp)
+}
+
+func checkDiffSource(in *clefpb.ProjectDiffRequest) error {
+	if in.GetContextPath() != "" && !in.GetFullContext() {
+		return fmt.Errorf("full context is required for a file expansion")
+	}
+	if in.GetSource() == "" && (in.GetBaseBranch() != "" || in.GetIgnoreWhitespace() || in.GetFullContext()) {
+		return fmt.Errorf("a review source is required")
+	}
+	return nil
+}
+
+func (g *Gateway) finishProjectDiff(sid, source string, resp *clefpb.ProjectDiffResponse) (proto.Message, error) {
+	if resp.GetSource() != source {
+		return nil, fmt.Errorf("review source unavailable on this host")
+	}
+	if source == "" {
+		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_DIFFS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DIFF_UPDATED, sid, resp)
+	}
 	return resp, nil
 }
 
 func (g *Gateway) collectProjectDiffFiles(ctx context.Context, projectID, sessionID string) ([]projects.DiffFile, error) {
+	return g.readProjectChanges(ctx, projectID, sessionID, nil)
+}
+
+func (g *Gateway) readProjectChanges(ctx context.Context, projectID, sessionID string, in *clefpb.ProjectDiffRequest) ([]projects.DiffFile, error) {
 	dir, err := g.resolveSessionDir(projectID, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	var baseCommit string
-	if sessionID != "" {
-		if sess := g.sessionSnapshot(sessionID); sess != nil && strings.TrimSpace(sess.GetWorktreePath()) != "" {
-			baseCommit = sess.GetBaseCommit()
-		}
+	files, err := readChanges(ctx, dir, g.reviewBaseCommit(sessionID), in)
+	if err == nil && in != nil && in.GetContextPath() == "" {
+		projects.MarkGeneratedChanges(ctx, dir, files)
+	}
+	return files, err
+}
+
+func (g *Gateway) reviewBaseCommit(sessionID string) string {
+	if sessionID == "" {
+		return ""
+	}
+	sess := g.sessionSnapshot(sessionID)
+	if sess == nil || strings.TrimSpace(sess.GetWorktreePath()) == "" {
+		return ""
+	}
+	return sess.GetBaseCommit()
+}
+
+func (g *Gateway) projectReviewMedia(ctx context.Context, conn *peerConn, pid, sid string, in *clefpb.ProjectDiffRequest) (proto.Message, error) {
+	if err := requireLocalIPCPeer(conn, "previewing change media requires local native host"); err != nil {
+		return nil, err
+	}
+	if in.GetContextPath() != "" || in.GetFullContext() || in.GetIgnoreWhitespace() || g.sshHostForWorkspace(pid, sid) != "" {
+		return nil, fmt.Errorf("media comparison is unavailable for this selection")
+	}
+	dir, err := g.resolveSessionDir(pid, sid)
+	if err != nil {
+		return nil, err
+	}
+	opts := projects.ReviewOptions{Source: in.GetSource(), BaseBranch: in.GetBaseBranch()}
+	preview, err := projects.ReviewFileMedia(ctx, dir, g.reviewBaseCommit(sid), in.GetPreviewPath(), opts)
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.ProjectDiffResponse{ProjectId: pid, Source: opts.Source, Preview: &clefpb.ReviewMedia{
+		Path: in.GetPreviewPath(), MediaType: preview.MediaType, Before: preview.Before, After: preview.After,
+	}}, nil
+}
+
+func readChanges(ctx context.Context, dir, baseCommit string, in *clefpb.ProjectDiffRequest) ([]projects.DiffFile, error) {
+	if in.GetSource() != "" {
+		return projects.ReviewChanges(ctx, dir, baseCommit, projects.ReviewOptions{Source: in.GetSource(), BaseBranch: in.GetBaseBranch(), IgnoreWhitespace: in.GetIgnoreWhitespace(), FullContext: in.GetFullContext(), ContextPath: in.GetContextPath()})
 	}
 	_, files := projects.CollectWorktreeDiff(ctx, dir, baseCommit)
 	return files, nil
@@ -422,19 +493,7 @@ func (g *Gateway) opProjectReadFile(ctx context.Context, _ *peerConn, req *clefp
 		return nil, fmt.Errorf("unsupported file type")
 	}
 	if meta.Text {
-		data, truncated, readErr := readBoundedFileBytes(f, meta.Size, maxTextFileReadBytes)
-		if readErr != nil {
-			return nil, readErr
-		}
-		return &clefpb.ReadFileResponse{
-			RelPath:   meta.Path,
-			Content:   g.scrubber.ScrubString(string(data)),
-			Revision:  meta.Revision,
-			MediaType: meta.MediaType,
-			IsBinary:  false,
-			TotalSize: meta.Size,
-			Truncated: truncated,
-		}, nil
+		return g.readPreviewDocument(ctx, &in, meta, f)
 	}
 	data, truncated, readErr := readBoundedFileBytes(f, meta.Size, maxBinaryFileReadBytes)
 	if readErr != nil {
@@ -449,6 +508,50 @@ func (g *Gateway) opProjectReadFile(ctx context.Context, _ *peerConn, req *clefp
 		TotalSize: meta.Size,
 		Truncated: truncated,
 	}, nil
+}
+
+func (g *Gateway) readPreviewDocument(ctx context.Context, in *clefpb.ReadFileRequest, meta projects.SessionFileEntry, f io.Reader) (*clefpb.ReadFileResponse, error) {
+	data, truncated, readErr := readBoundedFileBytes(f, meta.Size, maxTextFileReadBytes)
+	if readErr != nil {
+		return nil, readErr
+	}
+	if in.GetIncludeAttribution() {
+		if truncated {
+			return nil, fmt.Errorf("attribution unavailable for truncated files")
+		}
+		return g.readFileAttribution(ctx, in, meta.Revision, data)
+	}
+	raw := string(data)
+	content := g.scrubber.ScrubString(strings.ToValidUTF8(raw, "\uFFFD"))
+	return &clefpb.ReadFileResponse{
+		RelPath:   meta.Path,
+		Content:   content,
+		Redacted:  content != raw,
+		Revision:  meta.Revision,
+		MediaType: meta.MediaType,
+		IsBinary:  false,
+		TotalSize: meta.Size,
+		Truncated: truncated,
+	}, nil
+}
+
+func (g *Gateway) readFileAttribution(ctx context.Context, in *clefpb.ReadFileRequest, revision string, contents []byte) (*clefpb.ReadFileResponse, error) {
+	dir, err := g.resolveSessionDir(in.GetProjectId(), in.GetSessionId())
+	if err != nil {
+		return nil, err
+	}
+	spans, err := projects.FileAttribution(ctx, dir, in.GetRelPath(), contents)
+	if err != nil {
+		return nil, err
+	}
+	resp := &clefpb.ReadFileResponse{RelPath: in.GetRelPath(), Revision: revision}
+	for _, span := range spans {
+		resp.Attribution = append(resp.Attribution, &clefpb.FileAttribution{
+			StartLine: clampInt32(span.StartLine), Count: clampInt32(span.Count), CommitId: span.CommitID,
+			Author: g.scrubber.ScrubString(span.Author), Timestamp: span.Timestamp, Summary: g.scrubber.ScrubString(span.Summary),
+		})
+	}
+	return resp, nil
 }
 
 func readBoundedFileBytes(r io.Reader, totalSize, limit int64) ([]byte, bool, error) {
@@ -472,6 +575,8 @@ func (g *Gateway) opProjectCreateDir(_ context.Context, conn *peerConn, req *cle
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	g.worktreeMu.Lock()
+	defer g.worktreeMu.Unlock()
 	if _, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId()); err != nil {
 		return nil, err
 	}
@@ -490,6 +595,8 @@ func (g *Gateway) opProjectRenamePath(_ context.Context, conn *peerConn, req *cl
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	g.worktreeMu.Lock()
+	defer g.worktreeMu.Unlock()
 	if _, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId()); err != nil {
 		return nil, err
 	}
@@ -509,6 +616,8 @@ func (g *Gateway) opProjectDeletePath(_ context.Context, conn *peerConn, req *cl
 		return nil, err
 	}
 	relPath := strings.TrimSpace(in.GetRelPath())
+	g.worktreeMu.Lock()
+	defer g.worktreeMu.Unlock()
 	if _, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId()); err != nil {
 		return nil, err
 	}
@@ -533,6 +642,8 @@ func (g *Gateway) opProjectWriteFile(ctx context.Context, conn *peerConn, req *c
 		}
 		return &resp, nil
 	}
+	g.worktreeMu.Lock()
+	defer g.worktreeMu.Unlock()
 	if _, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId()); err != nil {
 		return nil, err
 	}
