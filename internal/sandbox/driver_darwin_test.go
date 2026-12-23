@@ -568,3 +568,16 @@ func TestDarwinSeatbeltAllowsVersionedXcodeBundles(t *testing.T) {
 		t.Fatalf("expected git --version to succeed with DEVELOPER_DIR=%s under Seatbelt, err=%v out=%q", devDir, err, string(out))
 	}
 }
+
+func TestOfflineSeatbeltHasNoLoopbackOrHostToolchain(t *testing.T) {
+	dir := t.TempDir()
+	spec, err := (OfflineTool{UserHome: dir, WorkDir: filepath.Join(dir, "copy"), Binary: "/usr/bin/clangd"}).spec(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.AllowDirect = true
+	profile := renderSeatbeltProfile(spec, spec.Layout.ProfileHome("default"), t.TempDir())
+	if strings.Contains(profile, "(allow network") || !strings.HasSuffix(profile, "(deny network*)\n") {
+		t.Fatal(profile)
+	}
+}
