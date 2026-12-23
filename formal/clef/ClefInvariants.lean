@@ -532,6 +532,7 @@ structure PtySession where
   profile : PtyProfile
   cwd : HostPath
   sandboxAutoAllow : Bool
+  linked : Bool := false
   deriving DecidableEq, Repr
 
 structure PtyRegistry where
@@ -539,6 +540,15 @@ structure PtyRegistry where
   hostShellSessions : List PtySession
   hSandboxedOnly : ∀ s ∈ sandboxedSessions, s.profile = .sandboxed
   hHostShellOnly : ∀ s ∈ hostShellSessions, s.profile = .hostShell
+
+def canSwitchSource (peer : PeerTransport) (localUser verified linked isolated hasInput : Bool) : Bool :=
+  authorizeOp peer .terminalSources && localUser && verified && linked && isolated && !hasInput
+
+theorem source_switch_requires_fresh_local_session (peer : PeerTransport)
+    (localUser verified linked isolated hasInput : Bool)
+    (ok : canSwitchSource peer localUser verified linked isolated hasInput = true) :
+    peer = .localIPC ∧ localUser = true ∧ verified = true ∧ linked = true ∧ isolated = true ∧ hasInput = false := by
+  cases peer <;> simp_all [canSwitchSource, authorizeOp, opTrustTier, and_assoc]
 
 def isPtyMutationOp : ClefOp → Bool
   | .ptySpawn      => true
@@ -602,19 +612,22 @@ def writePtyStdin
 def listPtysForPeer (peer : PeerTransport) (reg : PtyRegistry) : List PtySession :=
   match peer with
   | .localIPC  => reg.sandboxedSessions ++ reg.hostShellSessions
-  | .pairedP2P => reg.sandboxedSessions
+  | .pairedP2P => reg.sandboxedSessions.filter (fun s => !s.linked)
   | .unpaired  => []
 
 def listPtysForAgent (reg : PtyRegistry) : List PtySession :=
-  reg.sandboxedSessions
+  reg.sandboxedSessions.filter (fun s => !s.linked)
 
-def agentCanReadPty : PtySession → Bool
-  | { profile := .sandboxed, .. } => true
-  | { profile := .hostShell, .. } => false
+def agentCanReadPty (s : PtySession) : Bool :=
+  s.profile == .sandboxed && !s.linked
 
-def agentCanWritePty : PtySession → Bool
-  | { profile := .sandboxed, .. } => true
-  | { profile := .hostShell, .. } => false
+def agentCanWritePty (s : PtySession) : Bool :=
+  s.profile == .sandboxed && !s.linked
+
+theorem linked_terminals_are_local_only (reg : PtyRegistry) (s : PtySession) (h : s.linked = true) :
+    s ∉ listPtysForPeer .pairedP2P reg ∧ s ∉ listPtysForAgent reg ∧
+    agentCanReadPty s = false ∧ agentCanWritePty s = false := by
+  simp [listPtysForPeer, listPtysForAgent, agentCanReadPty, agentCanWritePty, h]
 
 theorem paired_device_cannot_spawn_or_write_pty
     (op : ClefOp)
@@ -640,7 +653,7 @@ theorem host_shell_invisible_and_unwritable_to_agent
     agentCanWritePty s = false := by
   refine ⟨?_, ?_, ?_⟩
   · intro hMem
-    have hSand : s.profile = .sandboxed := reg.hSandboxedOnly s hMem
+    have hSand : s.profile = .sandboxed := reg.hSandboxedOnly s (List.mem_filter.mp hMem).1
     rw [hHost] at hSand
     cases hSand
   · cases s
@@ -655,7 +668,7 @@ theorem paired_device_list_filters_host_shell
     (s : PtySession)
     (hMem : s ∈ listPtysForPeer .pairedP2P reg) :
     s.profile ≠ .hostShell ∧ s.profile = .sandboxed := by
-  have hSand : s.profile = .sandboxed := reg.hSandboxedOnly s hMem
+  have hSand : s.profile = .sandboxed := reg.hSandboxedOnly s (List.mem_filter.mp hMem).1
   refine ⟨?_, hSand⟩
   rw [hSand]
   intro hEq
@@ -1248,7 +1261,7 @@ theorem agent_pty_write_requires_policy_gate
   · simp only [Bool.and_eq_true] at hCond
     rcases hCond with ⟨hCan, hPol⟩
     cases sess with
-    | mk sid prof cwd auto =>
+    | mk sid prof cwd auto linked =>
         cases prof with
         | sandboxed => exact ⟨rfl, hPol⟩
         | hostShell => simp [agentCanWritePty] at hCan

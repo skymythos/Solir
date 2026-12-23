@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 )
 
 type linuxBwrapDriver struct{}
@@ -33,6 +34,9 @@ func (d *linuxBwrapDriver) Prepare(ctx context.Context, spec ExecSpec) (*Prepare
 	}
 
 	bwrapPath, err := exec.LookPath("bwrap")
+	if spec.linkedPTY && err != nil {
+		return nil, ErrPTYIsolation
+	}
 	if spec.offline && err != nil {
 		return nil, ErrOfflineUnavailable
 	}
@@ -68,11 +72,15 @@ func buildBwrapArgs(spec ExecSpec, profileHome, tmpDir string) []string {
 		}
 		args = append(args, workDirFlag, spec.WorkDir, spec.WorkDir)
 	}
-	args = append(args,
-		"--bind", spec.Layout.Root, spec.Layout.Root,
-		"--bind", profileHome, profileHome,
-		"--bind", tmpDir, tmpDir,
-	)
+	if spec.linkedPTY {
+		bin, session := spec.Layout.BinDir(), filepath.Dir(tmpDir)
+		args = append(args, "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+			"--ro-bind-try", "/lib64", "/lib64", "--ro-bind", bin, bin, "--bind", session, session)
+	}
+	if !spec.linkedPTY {
+		args = append(args, "--bind", spec.Layout.Root, spec.Layout.Root)
+	}
+	args = append(args, "--bind", profileHome, profileHome, "--bind", tmpDir, tmpDir)
 	if spec.CoordinatorSocket != "" && spec.CoordinatorBinary != "" {
 		args = append(args,
 			"--ro-bind", spec.CoordinatorBinary, spec.CoordinatorBinary,

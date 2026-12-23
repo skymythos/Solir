@@ -68,6 +68,14 @@ export type {
 } from "./state/viewTypes";
 export { projectMainSession, panelKeyForSession } from "./state/projectSessions";
 export { panelWidth, PANEL_LIMITS } from "./state/panelStorage";
+export {
+  activeTerminal,
+  currentSources,
+  terminalOwner,
+  terminalSlotKey,
+  terminalWorkspace,
+  workspaceTerminal,
+} from "./state/terminal";
 export { isBoundResource, activeWorkspaceDir } from "./state/resourceTabs";
 export { selectedFile, protectedFile, completeFile } from "./state/fileDocuments";
 export * from "./state/sessionOverview";

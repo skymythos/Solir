@@ -13,6 +13,7 @@ import (
 )
 
 func (g *Gateway) registerPTYHandlers() {
+	g.handlers[clefpb.ClefOp_CLEF_OP_TERMINAL_SOURCES] = g.opTerminalSources
 	g.handlers[clefpb.ClefOp_CLEF_OP_PTY_LIST] = g.opPtyList
 	g.handlers[clefpb.ClefOp_CLEF_OP_PTY_SPAWN] = g.opPtySpawn
 	g.handlers[clefpb.ClefOp_CLEF_OP_PTY_RESIZE] = g.opPtyResize
@@ -45,19 +46,25 @@ func (g *Gateway) opPtyList(_ context.Context, conn *peerConn, req *clefpb.RpcRe
 }
 
 func (g *Gateway) listPTYSessionsForPeer(conn *peerConn, projectID string) []sandbox.PtySessionInfo {
-	if conn != nil && isLocalIPCTransport(conn.peer.Transport) {
+	if localToolUser(conn) {
 		return g.pty.ListAllLocal(projectID)
 	}
-	return g.pty.ListForPairedPeer(projectID)
+	if conn != nil && conn.peer.Transport == "iroh-p2p" && conn.peer.DevicePubKeyHex != "" {
+		return g.pty.ListForPairedPeer(projectID)
+	}
+	return nil
 }
 
 func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	if err := requireLocalIPCPeer(conn, "spawning interactive pty sessions requires local native host"); err != nil {
+	if err := requirePTYUser(conn, "spawning interactive pty sessions requires local native host"); err != nil {
 		return nil, err
 	}
 	var in clefpb.PtySpawnRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if selectsTerminalSource(&in) {
+		return g.spawnTerminalSource(ctx, conn, &in)
 	}
 	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
 		var resp clefpb.PtySpawnResponse
@@ -96,7 +103,7 @@ func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.Rp
 }
 
 func (g *Gateway) opPtyResize(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	if err := requireLocalIPCPeer(conn, "resizing interactive pty sessions requires local native host"); err != nil {
+	if err := requirePTYUser(conn, "resizing interactive pty sessions requires local native host"); err != nil {
 		return nil, err
 	}
 	var in clefpb.PtyResizeRequest
@@ -125,7 +132,7 @@ func (g *Gateway) opPtyResize(ctx context.Context, conn *peerConn, req *clefpb.R
 }
 
 func (g *Gateway) opPtyKill(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	if err := requireLocalIPCPeer(conn, "killing interactive pty sessions requires local native host"); err != nil {
+	if err := requirePTYUser(conn, "killing interactive pty sessions requires local native host"); err != nil {
 		return nil, err
 	}
 	var in clefpb.PtyKillRequest
@@ -154,7 +161,7 @@ func (g *Gateway) opPtyKill(ctx context.Context, conn *peerConn, req *clefpb.Rpc
 }
 
 func (g *Gateway) handleInboundPTYChunk(conn *peerConn, payload []byte) {
-	if conn == nil || !isLocalIPCTransport(conn.peer.Transport) {
+	if !localToolUser(conn) {
 		slog.Debug("rejected non-local inbound pty chunk", "transport", peerTransportOf(conn))
 		return
 	}
@@ -178,6 +185,14 @@ func (g *Gateway) handlePTYOutput(sessionID string, profile sandbox.PtyProfile, 
 	if len(chunk) == 0 {
 		return
 	}
+	g.sendPTYChunk(sessionID, profile, chunk)
+}
+
+func (g *Gateway) handlePTYExit(sessionID string, profile sandbox.PtyProfile) {
+	g.sendPTYChunk(sessionID, profile, nil)
+}
+
+func (g *Gateway) sendPTYChunk(sessionID string, profile sandbox.PtyProfile, chunk []byte) {
 	framePayload, err := bus.EncodeBinaryChunk(sessionID, chunk)
 	if err != nil {
 		slog.Debug("encode pty chunk failed", "sessionId", sessionID, "err", err)
@@ -193,9 +208,9 @@ func (g *Gateway) handlePTYOutput(sessionID string, profile sandbox.PtyProfile, 
 
 func peerCanReceivePTYOutput(peer PeerContext, profile sandbox.PtyProfile) bool {
 	if isLocalIPCTransport(peer.Transport) {
-		return true
+		return localReviewPeer(peer)
 	}
-	if profile == sandbox.PtyProfileHostShell {
+	if profile != sandbox.PtyProfileSandboxed {
 		return false
 	}
 	return peer.Transport == "iroh-p2p" && peer.DevicePubKeyHex != ""
@@ -211,10 +226,21 @@ func (g *Gateway) snapshotPeers() []*peerConn {
 	return out
 }
 
+func requirePTYUser(conn *peerConn, detail string) error {
+	if localToolUser(conn) {
+		return nil
+	}
+	return nativeHostRequired(detail)
+}
+
 func requireLocalIPCPeer(conn *peerConn, detail string) error {
 	if conn != nil && isLocalIPCTransport(conn.peer.Transport) {
 		return nil
 	}
+	return nativeHostRequired(detail)
+}
+
+func nativeHostRequired(detail string) error {
 	return &RemoteRPCError{
 		Code:    clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED,
 		Reason:  "ERR_NATIVE_HOST_REQUIRED",

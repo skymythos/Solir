@@ -9,6 +9,7 @@ import {
   BootstrapResponseSchema,
   ReadFileResponseSchema,
   ReadFileRequestSchema,
+  PtyProfile,
   PtyListResponseSchema,
   create,
   decodeBinaryFramesChunked,
@@ -73,8 +74,41 @@ function replyToHost(op: ClefOp, payload: Uint8Array) {
       PtyListResponseSchema,
       create(PtyListResponseSchema, {
         sessions: [
-          { sessionId: "pty", projectId: "project", running: true },
-          { sessionId: "closed", projectId: "project", running: false },
+          {
+            sessionId: "pty",
+            projectId: "project",
+            cwd: "/test/two",
+            profile: PtyProfile.SANDBOXED,
+            running: true,
+          },
+          {
+            sessionId: "closed",
+            projectId: "project",
+            cwd: "/test/two",
+            profile: PtyProfile.SANDBOXED,
+            running: false,
+          },
+          {
+            sessionId: "other",
+            projectId: "project",
+            cwd: "/test/one",
+            profile: PtyProfile.SANDBOXED,
+            running: true,
+          },
+          { sessionId: "unknown", projectId: "project", cwd: "/test/two", running: true },
+          {
+            sessionId: "unscoped",
+            projectId: "project",
+            profile: PtyProfile.SANDBOXED,
+            running: true,
+          },
+          {
+            sessionId: "host",
+            projectId: "project",
+            cwd: "/test/two",
+            profile: PtyProfile.HOST_SHELL,
+            running: true,
+          },
         ],
       })
     );
@@ -197,8 +231,11 @@ describe("DetachedTabView routing and Tauri detached tab lifecycle", () => {
       [graph, other].map((g) => g.dispatcher.dispatch({ kind: "session.bootstrap" }))
     );
     const terminal = { ...target, kind: "terminal", targetId: "pty" };
-    expect(await bindDetachedTarget(graph, { ...terminal, targetId: "closed" })).toBeUndefined();
-    expect(await bindDetachedTarget(graph, { ...terminal, targetId: "absent" })).toBeUndefined();
+    const rejected = ["closed", "absent", "other", "unknown", "unscoped", "host"];
+    for (const targetId of rejected) {
+      expect(await bindDetachedTarget(graph, { ...terminal, targetId })).toBeUndefined();
+      expect(graph.getState().activePtySessionId).toBeNull();
+    }
     expect(await bindDetachedTarget(graph, terminal)).toMatchObject({ id: "ref" });
     expect(graph.getState().activePtySessionId).toBe("pty");
     const diff = { ...target, sessionId: "session", kind: "diff", title: "Changes" };
@@ -206,7 +243,7 @@ describe("DetachedTabView routing and Tauri detached tab lifecycle", () => {
     expect(other.getState().workbenchTab).toBe("diff");
     expect(graph.getState().workbenchTab).toBe("terminal");
     expect(ops).not.toContain(ClefOp.PTY_SPAWN);
-    expect(ops.filter((op) => op === ClefOp.PTY_LIST)).toHaveLength(3);
+    expect(ops.filter((op) => op === ClefOp.PTY_LIST)).toHaveLength(rejected.length + 1);
     graph.dispose();
     other.dispose();
   });

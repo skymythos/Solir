@@ -13,77 +13,93 @@ import {
   type PtyProfileName,
   type PtySessionSummary,
 } from "@solir/protocol";
+import {
+  sourceController,
+  terminalLocation,
+  checkTerminal,
+  replaceTerminal,
+} from "./terminalSources";
 import { bindResourceTab, removeResourceTab, isBoundResource } from "../state/resourceTabs";
+import type { StaveState } from "../state/types";
 import type { ParsedIntentRegistry } from "../intents";
 import type { PtyChunkHub } from "./ptyChunkHub";
-import { runWithErrorToast, type ControllerContext } from "./types";
+import {
+  activeTerminal,
+  liveTerminal,
+  removePtySession,
+  terminalListPatch,
+  terminalSlotKey,
+  workspaceTerminal,
+} from "../state/terminal";
+import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
 
 type PtyHandlers = Pick<
   ParsedIntentRegistry,
-  "pty.list" | "pty.spawn" | "pty.resize" | "pty.kill" | "pty.select" | "pty.writeStdin"
+  | "pty.sources"
+  | "pty.list"
+  | "pty.spawn"
+  | "pty.resize"
+  | "pty.kill"
+  | "pty.select"
+  | "pty.writeStdin"
 >;
 
 const textEncoder = new TextEncoder();
 
-export function mapPtySession(pb: PbPtySessionInfo): PtySessionSummary {
+function validPtySession(pb: PbPtySessionInfo) {
+  return Boolean(
+    pb.sessionId && (pb.profile === PtyProfile.SANDBOXED || pb.profile === PtyProfile.HOST_SHELL)
+  );
+}
+
+function mapPtySession(pb: PbPtySessionInfo, hub: PtyChunkHub): PtySessionSummary {
   let profile: PtyProfileName = "sandboxed";
   if (pb.profile === PtyProfile.HOST_SHELL) {
     profile = "host_shell";
   }
   return {
     sessionId: pb.sessionId,
+    sourceKey: pb.sourceKey,
+    replacesSessionId: pb.replacesSessionId,
+    ownerSessionId: pb.ownerSessionId,
+    hasInput: pb.hasInput,
     projectId: pb.projectId,
     cwd: pb.cwd,
     profile,
     cols: pb.cols,
     rows: pb.rows,
-    running: pb.running,
+    running: pb.running && !hub.hasExited(pb.sessionId),
     sandboxAutoAllow: pb.sandboxAutoAllow,
     createdAtMs: Number(pb.createdAtMs),
   };
 }
 
-function removePtySession(
-  map: Readonly<Record<string, PtySessionSummary>>,
-  sessionId: string
-): Readonly<Record<string, PtySessionSummary>> {
-  const next = { ...map };
-  delete next[sessionId];
-  return next;
-}
-
-function terminalLocation(
-  state: ReturnType<ControllerContext["store"]["getState"]>,
-  intent: Parameters<PtyHandlers["pty.spawn"]>[0]
-) {
-  const projectId = state.activeProjectId;
-  const active = state.sessions.find((s) => s.id === state.activeSessionId && !s.archived);
-  if (!projectId || active?.projectId !== projectId || !active.worktreePath)
-    throw new Error("Select a thread with an isolated workspace to open a terminal");
-  const cwd = active.worktreePath;
-  if (
-    intent.profile !== "sandboxed" ||
-    (intent.projectId && intent.projectId !== projectId) ||
-    (intent.cwd && intent.cwd !== cwd)
-  )
-    throw new Error("Terminal access is limited to this thread's isolated workspace");
-  return { projectId, cwd };
+function starting(ctx: ControllerContext, key: string, status?: "opening" | "failed") {
+  ctx.store.setState((state) => {
+    const ptyStarting = new Map(state.ptyStarting);
+    if (!status) ptyStarting.delete(key);
+    if (status) ptyStarting.set(key, status);
+    return { ptyStarting };
+  });
 }
 
 async function handlePtySpawn(
+  hub: PtyChunkHub,
   ctx: ControllerContext,
   intent: Parameters<PtyHandlers["pty.spawn"]>[0]
 ): Promise<void> {
-  await runWithErrorToast(ctx, "Failed to start terminal session", async () => {
-    const state = ctx.store.getState();
-    const { projectId, cwd } = terminalLocation(state, intent);
+  const state = ctx.store.getState();
+  const key = terminalSlotKey(state);
+  if (state.ptyStarting.get(key) === "opening") return;
+  starting(ctx, key, "opening");
+  try {
+    const source = terminalLocation(state, intent);
     const res = await ctx.clef.call({
       op: ClefOp.PTY_SPAWN,
       reqSchema: PtySpawnRequestSchema,
       reqInit: {
         sessionId: "",
-        projectId,
-        cwd,
+        ...source,
         profile: PtyProfile.SANDBOXED,
         cols: intent.cols,
         rows: intent.rows,
@@ -92,69 +108,99 @@ async function handlePtySpawn(
       },
       resSchema: PtySpawnResponseSchema,
     });
-    if (!res.session) return;
-    const created = mapPtySession(res.session);
+    if (!res.session || !validPtySession(res.session)) throw new Error("No terminal returned");
+    const created = mapPtySession(res.session, hub);
+    checkTerminal(created, source);
     ctx.store.setState((s) => ({
       ptyAvailable: true,
       ptySessionsById: { ...s.ptySessionsById, [created.sessionId]: created },
     }));
-    bindResourceTab(ctx.store, state, "terminal", created.sessionId);
-  });
+    if (intent.replaceSessionId)
+      await replaceTerminal(ctx, hub, state, {
+        id: intent.replaceSessionId,
+        next: created.sessionId,
+      });
+    else bindResourceTab(ctx.store, state, "terminal", created.sessionId);
+    starting(ctx, key);
+  } catch (error) {
+    starting(ctx, key, "failed");
+    showErrorToast(ctx, error, "Failed to start terminal session");
+  }
+}
+
+function listTerminals(ctx: ControllerContext, hub: PtyChunkHub) {
+  let request = 0;
+  return async ({ projectId }: Parameters<PtyHandlers["pty.list"]>[0]) => {
+    const before = ctx.store.getState();
+    const current = ++request;
+    ctx.store.setState({ ptyConnection: "checking" });
+    try {
+      const res = await ctx.clef.call({
+        op: ClefOp.PTY_LIST,
+        reqSchema: PtyListRequestSchema,
+        reqInit: { projectId: projectId ?? "" },
+        resSchema: PtyListResponseSchema,
+      });
+      if (request !== current) return;
+      const received = res.sessions.filter(validPtySession).map((item) => mapPtySession(item, hub));
+      ctx.store.setState((state) => ({
+        ptyConnection: "ready",
+        ptyAvailable: true,
+        ...terminalListPatch(before, state, received, projectId),
+      }));
+    } catch (error) {
+      if (request !== current) return;
+      ctx.store.setState({ ptyConnection: "failed" });
+      showErrorToast(ctx, error, "Failed to list terminal sessions");
+    }
+  };
 }
 
 function buildPtyHandlers(ctx: ControllerContext, hub: PtyChunkHub): PtyHandlers {
   return {
-    "pty.list": (intent) =>
-      runWithErrorToast(ctx, "Failed to list terminal sessions", async () => {
-        const res = await ctx.clef.call({
-          op: ClefOp.PTY_LIST,
-          reqSchema: PtyListRequestSchema,
-          reqInit: { projectId: intent.projectId ?? "" },
-          resSchema: PtyListResponseSchema,
-        });
-        const sessionsById: Record<string, PtySessionSummary> = {};
-        for (const item of res.sessions) {
-          const mapped = mapPtySession(item);
-          sessionsById[mapped.sessionId] = mapped;
-        }
-        ctx.store.setState((s) => {
-          if (!intent.projectId) return { ptyAvailable: true, ptySessionsById: sessionsById };
-          const other = Object.entries(s.ptySessionsById).filter(
-            ([, pty]) => pty.projectId !== intent.projectId
-          );
-          return {
-            ptyAvailable: true,
-            ptySessionsById: { ...Object.fromEntries(other), ...sessionsById },
-          };
-        });
-      }),
-
-    "pty.spawn": (intent) => handlePtySpawn(ctx, intent),
+    "pty.sources": sourceController(ctx),
+    "pty.list": listTerminals(ctx, hub),
+    "pty.spawn": (intent) => handlePtySpawn(hub, ctx, intent),
 
     "pty.resize": (intent) =>
       runWithErrorToast(ctx, "Failed to resize terminal", async () => {
+        const state = ctx.store.getState();
+        if (state.ptyStarting.get(terminalSlotKey(state)) === "opening") return;
+        const before = liveTerminal(state, intent.sessionId);
+        if (!before) return;
         const res = await ctx.clef.call({
           op: ClefOp.PTY_RESIZE,
           reqSchema: PtyResizeRequestSchema,
           reqInit: { sessionId: intent.sessionId, cols: intent.cols, rows: intent.rows },
           resSchema: PtyResizeResponseSchema,
         });
-        if (!res.session) return;
-        const updated = mapPtySession(res.session);
-        ctx.store.setState((s) => ({
-          ptySessionsById: { ...s.ptySessionsById, [updated.sessionId]: updated },
-        }));
+        if (res.session?.sessionId !== intent.sessionId) return;
+        const { cols, rows } = res.session;
+        ctx.store.setState((s) => {
+          const current = s.ptySessionsById[intent.sessionId];
+          if (!current?.running || current.createdAtMs !== before.createdAtMs) return s;
+          return {
+            ptySessionsById: {
+              ...s.ptySessionsById,
+              [intent.sessionId]: { ...current, cols, rows },
+            },
+          };
+        });
       }),
 
     "pty.kill": (intent) =>
       runWithErrorToast(ctx, "Failed to close terminal session", async () => {
-        const key = ctx.store.getState().sessionViewKey;
-        await ctx.clef.call({
-          op: ClefOp.PTY_KILL,
-          reqSchema: PtyKillRequestSchema,
-          reqInit: { sessionId: intent.sessionId },
-          resSchema: PtyKillResponseSchema,
-        });
+        const state = ctx.store.getState();
+        const key = state.sessionViewKey;
+        const current = workspaceTerminal(state, intent.sessionId);
+        if (!current || !isBoundResource(state, "terminal", intent.sessionId)) return;
+        if (current.running)
+          await ctx.clef.call({
+            op: ClefOp.PTY_KILL,
+            reqSchema: PtyKillRequestSchema,
+            reqInit: { sessionId: intent.sessionId },
+            resSchema: PtyKillResponseSchema,
+          });
         hub.clearSession(intent.sessionId);
         ctx.store.setState((s) => ({
           ptySessionsById: removePtySession(s.ptySessionsById, intent.sessionId),
@@ -165,15 +211,38 @@ function buildPtyHandlers(ctx: ControllerContext, hub: PtyChunkHub): PtyHandlers
     "pty.select": (intent) => {
       if (!intent.sessionId) return;
       const state = ctx.store.getState();
-      const pty = state.ptySessionsById[intent.sessionId];
-      if (!pty?.running || pty.projectId !== (state.activeProjectId ?? "")) return;
+      if (!workspaceTerminal(state, intent.sessionId)?.running) return;
       bindResourceTab(ctx.store, state, "terminal", intent.sessionId);
     },
     "pty.writeStdin": async (intent) => {
+      const current = liveTerminal(ctx.store.getState(), intent.sessionId);
+      if (!current || !intent.data) return;
+      if (current.ownerSessionId && !current.hasInput)
+        ctx.store.setState((s) => ({
+          ptySessionsById: {
+            ...s.ptySessionsById,
+            [current.sessionId]: { ...current, hasInput: true },
+          },
+        }));
       const bytes = textEncoder.encode(intent.data);
       await ctx.clef.sendPtyStdin(intent.sessionId, bytes);
     },
   };
+}
+
+function sourceSyncRequired(state: StaveState, prev: StaveState, id: string) {
+  return (
+    id !== prev.activePtySessionId ||
+    !prev.connected ||
+    !prev.workbenchOpen ||
+    state.detachedTabIds !== prev.detachedTabIds
+  );
+}
+
+function syncRequired(state: StaveState, prev: StaveState, id: string) {
+  if (!prev.connected || state.detachedTabIds !== prev.detachedTabIds) return true;
+  if (prev.activePtySessionId === id && prev.workbenchOpen) return false;
+  return !activeTerminal(state);
 }
 
 export function createPtyController(
@@ -183,16 +252,12 @@ export function createPtyController(
   const handlers = buildPtyHandlers(ctx, hub);
   const unsubscribe = ctx.store.subscribe((state, prev) => {
     const id = state.activePtySessionId;
-    if (!id || !state.workbenchOpen || !state.ptyAvailable) return;
-    if (
-      prev.activePtySessionId === id &&
-      prev.workbenchOpen &&
-      state.detachedTabIds === prev.detachedTabIds
-    )
-      return;
+    if (!id || !state.workbenchOpen || !state.ptyAvailable || !state.connected) return;
     if (!isBoundResource(state, "terminal", id)) return;
-    if (!state.ptySessionsById[id] || state.detachedTabIds !== prev.detachedTabIds)
-      void handlers["pty.list"]({ kind: "pty.list" });
+    if (sourceSyncRequired(state, prev, id))
+      void handlers["pty.sources"]({ kind: "pty.sources", action: "refresh" });
+    if (!syncRequired(state, prev, id)) return;
+    void handlers["pty.list"]({ kind: "pty.list" });
   });
   return {
     handlers,

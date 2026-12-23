@@ -20,6 +20,9 @@ func (d *windowsSandboxDriver) Kind() DriverKind {
 }
 
 func (d *windowsSandboxDriver) Prepare(ctx context.Context, spec ExecSpec) (*PreparedCmd, error) {
+	if spec.linkedPTY {
+		return nil, ErrPTYIsolation
+	}
 	if spec.offline {
 		return nil, ErrOfflineUnavailable
 	}

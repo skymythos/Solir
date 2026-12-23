@@ -109,6 +109,14 @@ func (g *Gateway) makeSSHSyncDeltaForwarder(hostID string) func(*clefpb.SyncDelt
 }
 
 func (g *Gateway) forwardRemoteSSHPtyChunk(streamID string, data []byte) {
+	if len(data) == 0 {
+		if g.sshHostForPTY(streamID) == "" {
+			return
+		}
+		g.deleteSSHPtyHost(streamID)
+		g.handlePTYExit(streamID, sandbox.PtyProfileSandboxed)
+		return
+	}
 	g.handlePTYOutput(streamID, sandbox.PtyProfileSandboxed, data)
 }
 

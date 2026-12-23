@@ -83,6 +83,8 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
     };
     readonly "pty.spawn": {
       readonly kind: "pty.spawn";
+      readonly sourceKey?: string;
+      readonly replaceSessionId?: NonEmptyTrimmedString;
       readonly profile: PtyProfileName;
       readonly projectId?: NonEmptyTrimmedString;
       readonly cwd?: NonEmptyTrimmedString;

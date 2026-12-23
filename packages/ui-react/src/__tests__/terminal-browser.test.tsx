@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import {
   BootstrapResponseSchema,
+  TerminalSourcesResponseSchema,
   ClefOp,
   create,
   decodeBinaryFramesChunked,
@@ -27,7 +28,17 @@ import { TerminalTabView } from "../components/workbench/TerminalTabView";
 import { WorkbenchPanel } from "../components/workbench/WorkbenchPanel";
 import { StaveProvider } from "../primitives/StaveContext";
 
-function terminalBootstrap(op: number) {
+function terminalBootstrap(op: number, linked?: boolean) {
+  if (op === ClefOp.TERMINAL_SOURCES)
+    return toBinary(
+      TerminalSourcesResponseSchema,
+      create(TerminalSourcesResponseSchema, {
+        roots: [
+          { sessionId: "test", cwd: "/copies/test", name: "test" },
+          { sessionId: "aux", key: "aux-id", cwd: "/copies/aux", name: "aux" },
+        ],
+      })
+    );
   if (op !== ClefOp.SESSION_BOOTSTRAP) return new Uint8Array();
   return toBinary(
     BootstrapResponseSchema,
@@ -51,12 +62,14 @@ function terminalBootstrap(op: number) {
           toolId: "claude",
           title: "Tests",
           worktreePath: "/copies/test",
+          ...(linked && { branch: "test", baselineRevision: "id" }),
         },
       ],
     })
   );
 }
 function makeTestGraph(options: {
+  readonly linked?: boolean;
   readonly supportsLocalPty: boolean;
   readonly withBrowserBridge: boolean;
 }) {
@@ -78,7 +91,7 @@ function makeTestGraph(options: {
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         if (req.op !== ClefOp.PTY_SPAWN && req.op !== ClefOp.PTY_KILL) {
-          const payload = terminalBootstrap(req.op);
+          const payload = terminalBootstrap(req.op, options.linked);
           emitFrame(
             encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
               reqId: req.reqId,
@@ -102,6 +115,9 @@ function makeTestGraph(options: {
                   session: {
                     sessionId,
                     projectId: spawnReq.projectId,
+                    ownerSessionId: spawnReq.ownerSessionId,
+                    sourceKey: spawnReq.sourceKey,
+                    hasInput: Boolean(spawnReq.replaceSessionId),
                     cwd: spawnReq.cwd,
                     profile: spawnReq.profile,
                     cols: spawnReq.cols,
@@ -303,6 +319,38 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     expect(desktopView.getByText("Browser")).toBeTruthy();
     cleanup();
     desktop.graph.dispose();
+  });
+
+  it("displays the initial source list and consumes the physical Option digit exactly once", async () => {
+    const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const runtime = await import("../primitives/terminalRuntime");
+    canvas.mockRestore();
+    const mount = vi.spyOn(runtime, "mountTerminal").mockReturnValue(undefined);
+    const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: false, linked: true });
+    const { dispatch } = env.graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.select", sessionId: "test" });
+    await dispatch({ kind: "pty.spawn", profile: "sandboxed" });
+    const view = render(
+      <StaveProvider graph={env.graph}>
+        <TerminalTabView />
+      </StaveProvider>
+    );
+    await view.findByText("Source directories");
+    expect(view.getByRole("button", { name: "1 test" }).getAttribute("aria-current")).toBe(
+      "location"
+    );
+    const container = view.getByTestId("solir-xterm-container");
+    const key = { altKey: true, key: "2", code: "Digit2" };
+    fireEvent.keyDown(container, { ...key, metaKey: true });
+    expect(env.graph.getState().activePtySessionId).toBe("pty-ui-1");
+    fireEvent.keyDown(container, key);
+    await view.findByText("/copies/aux");
+    expect(view.queryByText("Source directories")).toBeNull();
+    expect(env.graph.getState().activePtySessionId).toBe("pty-ui-2");
+    cleanup();
+    mount.mockRestore();
+    env.graph.dispose();
   });
 
   it("limits terminals to sandboxed copies, keeps daemon PTY alive on unmount, and kills on explicit close", async () => {

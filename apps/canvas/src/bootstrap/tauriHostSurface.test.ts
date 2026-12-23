@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as ui from "@solir/ui-react";
 import { createObjectGraph } from "@solir/stave";
 import { createDevNativeModules } from "./devNativeModules";
 import { attachTauriHostSurface } from "./tauriHostSurface";
@@ -50,6 +51,23 @@ afterEach(() => {
 });
 
 describe("workspace menu on the main canvas", () => {
+  it("prefers terminal creation and clear when the native menu targets a focused PTY", () => {
+    const { state, dispose } = setup();
+    try {
+      const terminal = vi.spyOn(ui, "focusedTerminalCommand").mockReturnValue(true);
+      menu("new-tab");
+      menu("command-palette");
+      expect(terminal.mock.calls).toEqual([["create"], ["clear"]]);
+      expect(state().workspaceTabs).toHaveLength(0);
+      expect(state().spotlightOpen).toBe(false);
+      terminal.mockReturnValue(false);
+      menu("command-palette");
+      expect(state().spotlightOpen).toBe(true);
+    } finally {
+      dispose();
+    }
+  });
+
   it("routes New Tab to the launcher and closes the tab before asking to close the window", () => {
     const { state, dispose } = setup();
     try {

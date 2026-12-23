@@ -18,6 +18,7 @@ const (
 )
 
 type ExecSpec struct {
+	linkedPTY         bool
 	offline           bool
 	SessionID         string
 	ProfileID         string

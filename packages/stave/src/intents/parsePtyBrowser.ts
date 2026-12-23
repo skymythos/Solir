@@ -65,6 +65,8 @@ export function parsePtySpawn(intent: IntentByKind<"pty.spawn">): ParsedIntentRe
     ok: true,
     intent: {
       kind: "pty.spawn",
+      sourceKey: intent.sourceKey,
+      replaceSessionId: parseOptionalNonEmptyTrimmed(intent.replaceSessionId),
       profile: parseProfile(intent.profile),
       projectId: parseOptionalNonEmptyTrimmed(intent.projectId),
       cwd: parseOptionalNonEmptyTrimmed(intent.cwd),

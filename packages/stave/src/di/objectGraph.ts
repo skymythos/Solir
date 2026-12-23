@@ -17,6 +17,7 @@ import { createMaasHandlers } from "../controllers/maasController";
 import { createOrchestrationHandlers } from "../controllers/orchestrationController";
 import { createPortalHandlers, UserInputPromptHub } from "../controllers/portalController";
 import { createWorkspaceRefresh } from "../controllers/projectHelpers";
+import { setTerminalExit } from "../state/terminal";
 import { PtyChunkHub } from "../controllers/ptyChunkHub";
 import { createPtyController } from "../controllers/ptyController";
 import { createRemoteSshHandlers } from "../controllers/remoteSshController";
@@ -63,6 +64,7 @@ export interface StaveObjectGraph {
   readonly i18n: I18nInstance;
   readonly getState: () => StaveState;
   readonly subscribe: StaveStoreApi["subscribe"];
+  readonly clearPtyReplay: (sessionId: string) => void;
   readonly subscribePtyChunks: (
     sessionId: string,
     listener: (bytes: Uint8Array) => void
@@ -148,7 +150,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const scheduler = new StaveScheduler();
   const { clearToastTimer, showToast } = createToastActions(scheduler, store);
 
-  const ptyHub = new PtyChunkHub();
+  const ptyHub = new PtyChunkHub((id) => setTerminalExit(store, id));
   const a2uiHub = new A2uiSurfaceHub();
   const userInputHub = new UserInputPromptHub();
   let clefRef: ClefClient | null = null;
@@ -215,6 +217,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     i18n,
     getState: () => store.getState(),
     subscribe: store.subscribe,
+    clearPtyReplay: (id) => ptyHub.clearReplay(id),
     subscribePtyChunks: (sessionId, listener) => ptyHub.subscribe(sessionId, listener),
     subscribeA2uiSurface: (blockId, listener) => a2uiHub.subscribe(blockId, listener),
     getA2uiSurfaceSnapshot: (blockId) => a2uiHub.getSnapshot(blockId),
