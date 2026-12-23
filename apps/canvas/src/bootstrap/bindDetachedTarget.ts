@@ -1,10 +1,15 @@
 import type { DetachedTabTarget } from "@solir/native-spec";
-import { type WorkspaceTabDescriptor, selectedFile, type StaveObjectGraph } from "@solir/stave";
+import {
+  activeTerminal,
+  type WorkspaceTabDescriptor,
+  selectedFile,
+  type StaveObjectGraph,
+} from "@solir/stave";
 
 async function bindResource(graph: StaveObjectGraph, target: DetachedTabTarget): Promise<boolean> {
   const { kind, targetId, projectId } = target;
   const { dispatch } = graph.dispatcher;
-  if (kind === "terminal" && targetId) return bindTerminal(graph, projectId, targetId);
+  if (kind === "terminal" && targetId) return bindTerminal(graph, target, targetId);
   if (kind === "files" && targetId) {
     await dispatch({ kind: "project.readFile", projectId, path: targetId });
     const doc = selectedFile(graph.getState());
@@ -32,12 +37,13 @@ export async function bindDetachedTarget(
 
 async function bindTerminal(
   graph: StaveObjectGraph,
-  projectId: string | undefined,
+  { projectId, sessionId }: DetachedTabTarget,
   targetId: string
 ) {
   await graph.dispatcher.dispatch({ kind: "pty.list", projectId });
-  const pty = graph.getState().ptySessionsById[targetId];
-  if (!pty?.running || pty.projectId !== (projectId ?? "")) return false;
+  const state = graph.getState();
+  if (state.activeSessionId !== sessionId || state.ptyConnection !== "ready") return false;
   await graph.dispatcher.dispatch({ kind: "pty.select", sessionId: targetId });
-  return true;
+  const selected = activeTerminal(graph.getState());
+  return selected?.sessionId === targetId && selected.running;
 }

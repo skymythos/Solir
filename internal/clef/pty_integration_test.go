@@ -27,6 +27,7 @@ type testClefClient struct {
 	rpcWait  map[string]chan *clefpb.RpcResponse
 	ptyOut   map[string]*strings.Builder
 	ptyPulse chan struct{}
+	ptyExit  chan string
 	done     chan struct{}
 }
 
@@ -38,6 +39,7 @@ func startTestClefClient(t *testing.T, conn net.Conn) *testClefClient {
 		rpcWait:  make(map[string]chan *clefpb.RpcResponse),
 		ptyOut:   make(map[string]*strings.Builder),
 		ptyPulse: make(chan struct{}, 128),
+		ptyExit:  make(chan string, 16),
 		done:     make(chan struct{}),
 	}
 	go c.readLoop()
@@ -65,22 +67,32 @@ func (c *testClefClient) readLoop() {
 			continue
 		}
 		if kind == bus.FrameKindPTYChunk {
-			id, data, decErr := bus.DecodeBinaryChunk(payload)
-			if decErr == nil {
-				c.mu.Lock()
-				b := c.ptyOut[id]
-				if b == nil {
-					b = &strings.Builder{}
-					c.ptyOut[id] = b
-				}
-				b.Write(data)
-				c.mu.Unlock()
-				select {
-				case c.ptyPulse <- struct{}{}:
-				default:
-				}
-			}
+			c.receivePTY(payload)
 		}
+	}
+}
+
+func (c *testClefClient) receivePTY(payload []byte) {
+	id, data, err := bus.DecodeBinaryChunk(payload)
+	if err != nil {
+		c.t.Errorf("decode PTY chunk: %v", err)
+		return
+	}
+	if len(data) == 0 {
+		c.ptyExit <- id
+		return
+	}
+	c.mu.Lock()
+	b := c.ptyOut[id]
+	if b == nil {
+		b = &strings.Builder{}
+		c.ptyOut[id] = b
+	}
+	b.Write(data)
+	c.mu.Unlock()
+	select {
+	case c.ptyPulse <- struct{}{}:
+	default:
 	}
 }
 
@@ -161,6 +173,18 @@ func (c *testClefClient) waitPTYContains(sessionID, substr string, timeout time.
 		case <-timer.C:
 			c.t.Fatalf("timed out waiting for %q in pty %s; got:\n%s", substr, sessionID, cur)
 		}
+	}
+}
+
+func (c *testClefClient) waitPTYExit(sessionID string) {
+	c.t.Helper()
+	select {
+	case id := <-c.ptyExit:
+		if id != sessionID {
+			c.t.Fatalf("received PTY exit for %q, want %q", id, sessionID)
+		}
+	case <-time.After(5 * time.Second):
+		c.t.Fatalf("missing PTY exit for %q", sessionID)
 	}
 }
 
@@ -399,11 +423,13 @@ func TestClefPTYDualLaneStreamingAndIsolationOverUDS(t *testing.T) {
 		if err := proto.Unmarshal(killRes.GetPayload(), &kr); err != nil {
 			t.Fatal(err)
 		}
+		localClient.waitPTYExit(id)
 		if !kr.GetKilled() || kr.GetSessionId() != id {
 			t.Fatalf("unexpected kill response for %s: %+v", id, &kr)
 		}
 	}
 
+	pairedClient.waitPTYExit("pty-sb-1")
 	afterKillRes := localClient.callRPC("pty-list-empty", clefpb.ClefOp_CLEF_OP_PTY_LIST, &clefpb.PtyListRequest{})
 	var emptyList clefpb.PtyListResponse
 	if err := proto.Unmarshal(afterKillRes.GetPayload(), &emptyList); err != nil {

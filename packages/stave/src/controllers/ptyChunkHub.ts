@@ -11,6 +11,22 @@ function newChannel() {
 }
 
 export class PtyChunkHub {
+  private readonly exited = new Set<string>();
+
+  constructor(private readonly onExit?: (id: string) => void) {}
+
+  hasExited(id: string) {
+    return this.exited.has(id);
+  }
+
+  private exit(id: string) {
+    this.exited.add(id);
+    this.onExit?.(id);
+    if (this.exited.size <= 128) return;
+    const oldest = this.exited.values().next().value;
+    if (oldest) this.exited.delete(oldest);
+  }
+
   private readonly channels = new Map<string, ReturnType<typeof newChannel>>();
 
   private channel(sessionId: string) {
@@ -22,7 +38,8 @@ export class PtyChunkHub {
   }
 
   push(sessionId: string, bytes: Uint8Array): void {
-    if (!sessionId || !bytes.length) return;
+    if (!sessionId || this.hasExited(sessionId)) return;
+    if (!bytes.length) return this.exit(sessionId);
     const channel = this.channel(sessionId);
     const tail = bytes.subarray(-REPLAY_BYTES);
     const first = Math.min(REPLAY_BYTES - channel.offset, tail.length);
@@ -47,11 +64,20 @@ export class PtyChunkHub {
     };
   }
 
+  clearReplay(sessionId: string) {
+    const channel = this.channels.get(sessionId);
+    if (!channel) return;
+    channel.replay.fill(0);
+    channel.size = 0;
+    channel.offset = 0;
+  }
+
   clearSession(sessionId: string): void {
     this.channels.delete(sessionId);
   }
 
   dispose(): void {
+    this.exited.clear();
     this.channels.clear();
   }
 }

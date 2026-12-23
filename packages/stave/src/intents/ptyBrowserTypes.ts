@@ -3,9 +3,17 @@ import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
 import type { JsonObject } from "../types/json";
 
 export type PtyAppIntent =
+  | ({
+      readonly kind: "pty.sources";
+      readonly action: "refresh" | "list" | "add" | "remove";
+      readonly sourceId?: string;
+      readonly folder?: string;
+    } & JsonObject)
   | ({ readonly kind: "pty.list"; readonly projectId?: string } & JsonObject)
   | ({
       readonly kind: "pty.spawn";
+      readonly sourceKey?: string;
+      readonly replaceSessionId?: string;
       readonly profile?: PtyProfileName;
       readonly projectId?: string;
       readonly cwd?: string;

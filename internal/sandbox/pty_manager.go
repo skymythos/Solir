@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -40,6 +41,8 @@ var (
 )
 
 type PtySessionInfo struct {
+	Source           PtySource
+	HasInput         bool
 	SessionID        string
 	ProjectID        string
 	Cwd              string
@@ -52,14 +55,16 @@ type PtySessionInfo struct {
 }
 
 type PtySpawnInput struct {
-	SessionID string
-	ProjectID string
-	Cwd       string
-	Profile   PtyProfile
-	Cols      uint16
-	Rows      uint16
-	Shell     string
-	Args      []string
+	Source          PtySource
+	selectingSource bool
+	SessionID       string
+	ProjectID       string
+	Cwd             string
+	Profile         PtyProfile
+	Cols            uint16
+	Rows            uint16
+	Shell           string
+	Args            []string
 }
 
 type PTYManagerConfig struct {
@@ -143,6 +148,7 @@ func (v *AgentPTYView) List(projectID string) []PtySessionInfo {
 		return nil
 	}
 	out := v.sandboxed.list(strings.TrimSpace(projectID))
+	out = slices.DeleteFunc(out, func(s PtySessionInfo) bool { return s.Source.Key != "" })
 	sortPTYInfos(out)
 	return out
 }
@@ -158,7 +164,7 @@ func (v *AgentPTYView) Write(ctx context.Context, sessionID string, data []byte)
 	if sess == nil {
 		return fmt.Errorf("%w: %s", ErrPTYNotFound, sessionID)
 	}
-	if v.writePolicy == nil {
+	if sess.source.Key != "" || v.writePolicy == nil {
 		return ErrPTYWriteDenied
 	}
 	if err := v.writePolicy(ctx, sess.snapshot(), data); err != nil {
@@ -171,6 +177,8 @@ func (v *AgentPTYView) Write(ctx context.Context, sessionID string, data []byte)
 }
 
 type ptySession struct {
+	source           PtySource
+	prompt           atomic.Uint32
 	id               string
 	projectID        string
 	cwd              string
@@ -198,6 +206,8 @@ func (s *ptySession) snapshot() PtySessionInfo {
 	s.mu.Unlock()
 	return PtySessionInfo{
 		SessionID:        s.id,
+		Source:           s.source,
+		HasInput:         s.prompt.Load() != promptReady,
 		ProjectID:        s.projectID,
 		Cwd:              s.cwd,
 		Profile:          s.profile,
@@ -215,6 +225,9 @@ func (s *ptySession) write(data []byte) error {
 	}
 	if !s.running.Load() {
 		return fmt.Errorf("pty session %s is not running", s.id)
+	}
+	if !s.acceptInput() {
+		return ErrPTYWriteDenied
 	}
 	_, err := s.ptmx.Write(data)
 	return err
@@ -320,6 +333,7 @@ func (m *PTYManager) ListAllLocal(projectID string) []PtySessionInfo {
 }
 
 type parsedPTYSpawn struct {
+	linked    bool
 	sessionID string
 	projectID string
 	cwd       string
@@ -355,6 +369,7 @@ func (m *PTYManager) Spawn(ctx context.Context, in PtySpawnInput) (PtySessionInf
 	}
 	sess := &ptySession{
 		id:               spec.sessionID,
+		source:           in.Source,
 		projectID:        spec.projectID,
 		cwd:              spec.cwd,
 		profile:          spec.profile,
@@ -367,6 +382,9 @@ func (m *PTYManager) Spawn(ctx context.Context, in PtySpawnInput) (PtySessionInf
 		waitDone:         make(chan struct{}),
 		cols:             spec.cols,
 		rows:             spec.rows,
+	}
+	if in.selectingSource {
+		sess.prompt.Store(promptUsed)
 	}
 	sess.running.Store(true)
 	if err := m.registerSession(sess); err != nil {
@@ -444,11 +462,16 @@ func (m *PTYManager) parseSpawnInput(in PtySpawnInput) (parsedPTYSpawn, error) {
 	if err != nil {
 		return parsedPTYSpawn{}, err
 	}
+	linked := in.Source.Key != ""
+	if linked && (in.Source.OwnerID == "" || profile != PtyProfileSandboxed || cwd != in.Cwd || in.Shell != "" || len(in.Args) != 0) {
+		return parsedPTYSpawn{}, ErrPTYWriteDenied
+	}
 	shell, err := resolveShellBinary(in.Shell, profile)
 	if err != nil {
 		return parsedPTYSpawn{}, err
 	}
 	return parsedPTYSpawn{
+		linked:    linked,
 		sessionID: sessionID,
 		projectID: strings.TrimSpace(in.ProjectID),
 		cwd:       cwd,
@@ -567,6 +590,7 @@ func (m *PTYManager) prepareCommand(ctx context.Context, spec parsedPTYSpawn) (*
 		proxyURL = m.proxyURL()
 	}
 	prepared, err := m.driver.Prepare(ctx, ExecSpec{
+		linkedPTY: spec.linked,
 		SessionID: "pty-" + spec.sessionID,
 		ProfileID: "pty-" + spec.sessionID,
 		WorkDir:   spec.cwd,
@@ -715,7 +739,7 @@ func (m *PTYManager) emitScrubbed(sess *ptySession, carry, chunk []byte) []byte 
 	hold := m.trailingSecretPrefixLen(combined)
 	emitLen := len(combined) - hold
 	if emitLen > 0 && m.onOutput != nil {
-		m.onOutput(sess.id, sess.profile, combined[:emitLen])
+		m.onOutput(sess.id, sess.outputProfile(), combined[:emitLen])
 	}
 	if hold == 0 {
 		return nil
@@ -734,7 +758,7 @@ func (m *PTYManager) flushPTYChunk(sess *ptySession, carry []byte) {
 		out = m.scrub(out)
 	}
 	if len(out) > 0 && m.onOutput != nil {
-		m.onOutput(sess.id, sess.profile, out)
+		m.onOutput(sess.id, sess.outputProfile(), out)
 	}
 }
 
@@ -795,7 +819,7 @@ func (m *PTYManager) waitLoop(sess *ptySession) {
 	}
 	m.removeLocal(sess.id)
 	if m.onExit != nil {
-		m.onExit(sess.id, sess.profile)
+		m.onExit(sess.id, sess.outputProfile())
 	}
 }
 

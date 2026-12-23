@@ -212,6 +212,9 @@ export interface StaveState
   readonly selectedArtifactError: string | null;
   readonly ptySessionsById: Readonly<Record<string, PtySessionSummary>>;
   readonly activePtySessionId: string | null;
+  readonly terminalSources: ReadonlyMap<string, import("./navigationTypes").SourceList>;
+  readonly ptyStarting: ReadonlyMap<string, "opening" | "failed">;
+  readonly ptyConnection: "checking" | "ready" | "failed";
   readonly ptyAvailable: boolean;
   readonly browserDeviceDefault: boolean;
   readonly browserMarkersHidden: boolean;

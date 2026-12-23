@@ -2,6 +2,7 @@ import { PtyChunkHub } from "./controllers/ptyChunkHub";
 import { describe, expect, it } from "vitest";
 import {
   BootstrapResponseSchema,
+  TerminalSourcesResponseSchema,
   ClefOp,
   create,
   decodeBinaryChunk,
@@ -51,7 +52,8 @@ interface PtyRpcState {
   readonly sentRawPtyFrames: { readonly sessionId: string; readonly text: string }[];
 }
 
-function makeNativeWithPtyLink() {
+function makeNativeWithPtyLink(verified = false) {
+  const baseline = verified && { branch: "work", baselineRevision: "base" };
   const listeners = new Set<(frame: ArrayBuffer) => void>();
   const state: PtyRpcState = { sessions: new Map(), sentRawPtyFrames: [] };
   const uploaded: ReturnType<typeof fromBinary<typeof UploadAttachmentRequestSchema>>[] = [];
@@ -67,6 +69,42 @@ function makeNativeWithPtyLink() {
   const respondOk = (reqId: string, payload: Uint8Array) => {
     emitFrame(
       encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, { reqId, ok: true, payload })
+    );
+  };
+
+  const handleSpawn = (req: ReturnType<typeof decodeProtoFrame<typeof RpcRequestSchema>>) => {
+    const spawnReq = fromBinary(PtySpawnRequestSchema, req.payload);
+    const current = state.sessions.get(spawnReq.replaceSessionId);
+    if (current && current.cwd === spawnReq.cwd) {
+      const updated = { ...current, hasInput: true };
+      state.sessions.set(current.sessionId, updated);
+      respondOk(
+        req.reqId,
+        toBinary(PtySpawnResponseSchema, create(PtySpawnResponseSchema, { session: updated }))
+      );
+      return;
+    }
+    spawnSeq += 1;
+    const sessionId = `pty-${spawnSeq}`;
+    const info = {
+      sessionId,
+      projectId: spawnReq.projectId,
+      ownerSessionId: spawnReq.ownerSessionId,
+      sourceKey: spawnReq.sourceKey,
+      hasInput: Boolean(spawnReq.replaceSessionId),
+      cwd: spawnReq.cwd || "/workspace",
+      profile: spawnReq.profile,
+      cols: spawnReq.cols,
+      rows: spawnReq.rows,
+      running: true,
+      sandboxAutoAllow: spawnReq.profile === PtyProfile.SANDBOXED,
+      createdAtMs: BigInt(1700000000000 + spawnSeq),
+    };
+    state.sessions.delete(spawnReq.replaceSessionId);
+    state.sessions.set(sessionId, info);
+    respondOk(
+      req.reqId,
+      toBinary(PtySpawnResponseSchema, create(PtySpawnResponseSchema, { session: info }))
     );
   };
 
@@ -86,6 +124,7 @@ function makeNativeWithPtyLink() {
                 projectId: "p",
                 worktreePath: "/workspace/thread",
                 worktreeMode: "worktree",
+                ...baseline,
               },
             ],
             sandbox: create(SandboxSettingsSchema, {
@@ -108,26 +147,23 @@ function makeNativeWithPtyLink() {
       ].includes(req.op)
     )
       return respondOk(req.reqId, new Uint8Array());
-    if (req.op === ClefOp.PTY_SPAWN) {
-      const spawnReq = fromBinary(PtySpawnRequestSchema, req.payload);
-      spawnSeq += 1;
-      const sessionId = `pty-${spawnSeq}`;
-      const info = {
-        sessionId,
-        projectId: spawnReq.projectId,
-        cwd: spawnReq.cwd || "/workspace",
-        profile: spawnReq.profile,
-        cols: spawnReq.cols,
-        rows: spawnReq.rows,
-        running: true,
-        sandboxAutoAllow: spawnReq.profile === PtyProfile.SANDBOXED,
-        createdAtMs: BigInt(1700000000000 + spawnSeq),
-      };
-      state.sessions.set(sessionId, info);
-      respondOk(
+    if (req.op === ClefOp.TERMINAL_SOURCES) {
+      return respondOk(
         req.reqId,
-        toBinary(PtySpawnResponseSchema, create(PtySpawnResponseSchema, { session: info }))
+        toBinary(
+          TerminalSourcesResponseSchema,
+          create(TerminalSourcesResponseSchema, {
+            generation: 1n,
+            roots: [
+              { sessionId: "thread", cwd: "/workspace/thread", name: "Web" },
+              { sessionId: "worker", key: "app", cwd: "/copies/api", name: "API" },
+            ],
+          })
+        )
       );
+    }
+    if (req.op === ClefOp.PTY_SPAWN) {
+      handleSpawn(req);
       return;
     }
     if (req.op === ClefOp.PTY_LIST) {
@@ -334,6 +370,98 @@ function makeMockBrowserBridge() {
 }
 
 describe("Dual-Lane PTY Controller & 0x31 Binary Routing", () => {
+  it("replaces only a pristine prompt, retains the tab and rejects forged directory keys", async () => {
+    const env = makeNativeWithPtyLink(true);
+    const graph = createObjectGraph({ native: env.native, capabilities: makeCapabilities(true) });
+    const { dispatch } = graph.dispatcher;
+    const spawn = { kind: "pty.spawn", profile: "sandboxed" } as const;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch(spawn);
+    const tab = graph.getState().activeWorkspaceTabId;
+    await dispatch({ kind: "pty.sources", action: "list" });
+    for (const intent of [
+      { kind: "pty.sources", action: "list" },
+      { ...spawn, sourceKey: "app" },
+    ])
+      expect(() => parseExternalAppIntent(intent)).toThrow();
+    await dispatch({ ...spawn, sourceKey: "foreign", replaceSessionId: "pty-1" });
+    expect(graph.getState().activePtySessionId).toBe("pty-1");
+    await dispatch({ ...spawn, sourceKey: "app", replaceSessionId: "pty-1" });
+    expect(graph.getState().activeWorkspaceTabId).toBe(tab);
+    expect(graph.getState().activePtySessionId).toBe("pty-2");
+    expect(graph.getState().ptySessionsById["pty-2"]).toMatchObject({
+      ownerSessionId: "thread",
+      sourceKey: "app",
+      cwd: "/copies/api",
+      hasInput: true,
+    });
+    await dispatch({ ...spawn, replaceSessionId: "pty-2", sourceKey: "" });
+    await dispatch({ kind: "pty.writeStdin", sessionId: "pty-2", data: "pwd" });
+    expect(env.state.sentRawPtyFrames).toEqual([{ sessionId: "pty-2", text: "pwd" }]);
+    await dispatch(spawn);
+    await dispatch({ kind: "pty.writeStdin", sessionId: "pty-3", data: "ls" });
+    await dispatch({ ...spawn, replaceSessionId: "pty-3", sourceKey: "app" });
+    expect(graph.getState().activePtySessionId).toBe("pty-3");
+    graph.dispose();
+  });
+
+  it("keeps the terminal when choosing its current directory", async () => {
+    const env = makeNativeWithPtyLink(true);
+    const graph = createObjectGraph({ native: env.native, capabilities: makeCapabilities(true) });
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "pty.spawn", profile: "sandboxed" });
+    const tab = graph.getState().activeWorkspaceTabId;
+    await dispatch({ kind: "pty.sources", action: "list" });
+    await dispatch({
+      kind: "pty.spawn",
+      profile: "sandboxed",
+      sourceKey: "",
+      replaceSessionId: "pty-1",
+    });
+    expect(graph.getState().activeWorkspaceTabId).toBe(tab);
+    expect(graph.getState().activePtySessionId).toBe("pty-1");
+    expect(graph.getState().ptySessionsById["pty-1"]?.hasInput).toBe(true);
+    await dispatch({ kind: "pty.writeStdin", sessionId: "pty-1", data: "pwd" });
+    expect(env.state.sentRawPtyFrames).toEqual([{ sessionId: "pty-1", text: "pwd" }]);
+    graph.dispose();
+  });
+
+  it("preserves output on EOF, rejects stale resizes and never replays input into an exited shell", async () => {
+    const env = makeNativeWithPtyLink();
+    const graph = createObjectGraph({ native: env.native, capabilities: makeCapabilities(true) });
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "pty.spawn", profile: "sandboxed" });
+    const output = (value: string) =>
+      env.emitFrame(
+        encodeBinaryFrame(
+          FRAME_KIND.PTY_CHUNK,
+          encodeBinaryChunk("pty-1", new TextEncoder().encode(value))
+        )
+      );
+    output("done");
+    const pending = dispatch({ kind: "pty.resize", sessionId: "pty-1", cols: 95, rows: 36 });
+    output("");
+    await pending;
+    expect(graph.getState().ptySessionsById["pty-1"]?.running).toBe(false);
+    await dispatch({ kind: "pty.writeStdin", sessionId: "pty-1", data: "echo stale" });
+    await dispatch({ kind: "pty.list" });
+    expect(env.state.sentRawPtyFrames).toEqual([]);
+    expect(graph.getState().ptySessionsById["pty-1"]?.running).toBe(false);
+    const received: string[] = [];
+    const read = () =>
+      graph.subscribePtyChunks("pty-1", (bytes) => received.push(new TextDecoder().decode(bytes)));
+    read()();
+    expect(received).toEqual(["done"]);
+    graph.clearPtyReplay("pty-1");
+    read()();
+    expect(received).toEqual(["done"]);
+    await dispatch({ kind: "pty.kill", sessionId: "pty-1" });
+    expect(graph.getState().activePtySessionId).toBeNull();
+    graph.dispose();
+  });
+
   it("maps sandboxAutoAllow, requires isolated sandboxed PTYs, resizes, routes 0x31 chunks, and kills cleanly", async () => {
     const env = makeNativeWithPtyLink();
     const graph = createObjectGraph({

@@ -92,26 +92,27 @@ type sessionActivity struct {
 
 // Gateway is the single unified Clef Protobuf control plane for all 5 platforms.
 type Gateway struct {
-	computerUse   ComputerUseEndpoint
-	projects      *projects.Manager
-	cfg           GatewayConfig
-	proxy         *sandbox.NetworkProxy
-	relay         *sandbox.ToolRelay
-	pty           *sandbox.PTYManager
-	trustLedger   *auth.TrustLedger
-	guardian      *auth.Guardian
-	orch          *OrchestrationStore
-	adapters      *adapters.Router
-	hooksEngine   *hooks.Engine
-	autoScheduler *automations.Scheduler
-	pluginsReg    *plugins.Registry
-	pluginMgr     *plugins.RuntimeManager
-	bridgeIndex   *bridgeindex.Store
-	sshManager    *remote.Manager
-	scrubber      *SecretScrubber
-	secrets       *RuntimeSecretStore
-	idem          responseCache
-	handlers      map[clefpb.ClefOp]opHandler
+	computerUse       ComputerUseEndpoint
+	projects          *projects.Manager
+	cfg               GatewayConfig
+	proxy             *sandbox.NetworkProxy
+	relay             *sandbox.ToolRelay
+	pty               *sandbox.PTYManager
+	terminalSourcesMu sync.Mutex
+	trustLedger       *auth.TrustLedger
+	guardian          *auth.Guardian
+	orch              *OrchestrationStore
+	adapters          *adapters.Router
+	hooksEngine       *hooks.Engine
+	autoScheduler     *automations.Scheduler
+	pluginsReg        *plugins.Registry
+	pluginMgr         *plugins.RuntimeManager
+	bridgeIndex       *bridgeindex.Store
+	sshManager        *remote.Manager
+	scrubber          *SecretScrubber
+	secrets           *RuntimeSecretStore
+	idem              responseCache
+	handlers          map[clefpb.ClefOp]opHandler
 
 	createMu           sync.Mutex
 	admissions         sync.Map
@@ -292,6 +293,7 @@ func (g *Gateway) initRuntimeSubsystems() error {
 		ScrubBytes:       g.scrubber.ScrubBytes,
 		SecretValues:     g.scrubber.SnapshotSecrets,
 		OnOutput:         g.handlePTYOutput,
+		OnExit:           g.handlePTYExit,
 		WriteStdinPolicy: g.evaluateAgentPTYWriteStdin,
 	})
 	return nil

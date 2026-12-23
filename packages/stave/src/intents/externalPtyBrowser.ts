@@ -71,15 +71,19 @@ export const EXTERNAL_PTY_BROWSER_PARSERS: Readonly<
     kind: "pty.list",
     projectId: optStr(o, "projectId", "pty.list"),
   }),
-  "pty.spawn": (o) => ({
-    kind: "pty.spawn",
-    profile: optOneOf(o, "profile", PTY_PROFILES),
-    projectId: optStr(o, "projectId", "pty.spawn"),
-    cwd: optStr(o, "cwd", "pty.spawn"),
-    cols: optNum(o, "cols", "pty.spawn"),
-    rows: optNum(o, "rows", "pty.spawn"),
-    shell: optStr(o, "shell", "pty.spawn"),
-  }),
+  "pty.sources": () => fail("pty.sources", "action"),
+  "pty.spawn": (o) => {
+    if ("sourceKey" in o || "replaceSessionId" in o) return fail("pty.spawn", "sourceKey");
+    return {
+      kind: "pty.spawn",
+      profile: optOneOf(o, "profile", PTY_PROFILES),
+      projectId: optStr(o, "projectId", "pty.spawn"),
+      cwd: optStr(o, "cwd", "pty.spawn"),
+      cols: optNum(o, "cols", "pty.spawn"),
+      rows: optNum(o, "rows", "pty.spawn"),
+      shell: optStr(o, "shell", "pty.spawn"),
+    };
+  },
   "pty.resize": (o) => ({
     kind: "pty.resize",
     sessionId: reqStr(o, "sessionId", "pty.resize"),

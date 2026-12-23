@@ -1,4 +1,8 @@
-import { resolveWorkspaceTabCommand, type WorkspaceTabCommand } from "@solir/ui-react";
+import {
+  focusedTerminalCommand,
+  resolveWorkspaceTabCommand,
+  type WorkspaceTabCommand,
+} from "@solir/ui-react";
 import type { StaveObjectGraph } from "@solir/stave";
 import { getTauriInternals, listenHost } from "./tauriNativeModules";
 
@@ -80,8 +84,10 @@ function dispatchTabCommand(graph: StaveObjectGraph, command: WorkspaceTabComman
 function dispatchMenuAction(graph: StaveObjectGraph, action: string): void {
   const dispatch = graph.dispatcher.dispatch;
   const handlers: Readonly<Record<string, () => void>> = {
-    "command-palette": () =>
-      void dispatch({ kind: "ui.setSpotlight", open: !graph.getState().spotlightOpen }),
+    "command-palette": () => {
+      if (focusedTerminalCommand("clear")) return;
+      void dispatch({ kind: "ui.setSpotlight", open: !graph.getState().spotlightOpen });
+    },
     "new-thread": () => void dispatch({ kind: "session.create" }),
     "new-terminal": () => {
       void dispatch({ kind: "ui.setWorkbenchTab", tab: "terminal" });
@@ -96,6 +102,7 @@ function dispatchMenuAction(graph: StaveObjectGraph, action: string): void {
     "toggle-browser": () => toggleWorkbenchOrSwitch(graph, "browser"),
     "cycle-layout": () => void dispatch({ kind: "workspace.cycleLayoutMode" }),
     "new-tab": () => {
+      if (focusedTerminalCommand("create")) return;
       dispatchTabCommand(graph, "new-tab");
     },
     "full-view": () => dispatchTabCommand(graph, "full-view"),

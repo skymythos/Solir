@@ -310,14 +310,18 @@ func ptyProfileFromPB(p clefpb.PtyProfile) sandbox.PtyProfile {
 
 func ptySessionInfoToPB(info sandbox.PtySessionInfo) *clefpb.PtySessionInfo {
 	return &clefpb.PtySessionInfo{
-		SessionId:        info.SessionID,
-		ProjectId:        info.ProjectID,
-		Cwd:              info.Cwd,
-		Profile:          ptyProfileToPB(info.Profile),
-		Cols:             uint32(info.Cols),
-		Rows:             uint32(info.Rows),
-		Running:          info.Running,
-		SandboxAutoAllow: info.SandboxAutoAllow,
-		CreatedAtMs:      info.CreatedAtMs,
+		SessionId:         info.SessionID,
+		ProjectId:         info.ProjectID,
+		Cwd:               info.Cwd,
+		Profile:           ptyProfileToPB(info.Profile),
+		Cols:              uint32(info.Cols),
+		Rows:              uint32(info.Rows),
+		Running:           info.Running,
+		SandboxAutoAllow:  info.SandboxAutoAllow,
+		OwnerSessionId:    info.Source.OwnerID,
+		ReplacesSessionId: info.Source.Replaces,
+		SourceKey:         info.Source.Key,
+		HasInput:          info.HasInput,
+		CreatedAtMs:       info.CreatedAtMs,
 	}
 }

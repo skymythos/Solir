@@ -68,7 +68,7 @@ func startLocalUDSGatewayServer(t *testing.T, gw *Gateway) (string, func()) {
 			}
 			go func(c net.Conn) {
 				defer func() { _ = c.Close() }()
-				_ = gw.ServeStream(ctx, c, PeerContext{Transport: "unix-socket"})
+				_ = gw.ServeStream(ctx, c, PeerContext{Transport: "unix-socket", Principal: auth.Principal{Kind: "local"}})
 			}(conn)
 		}
 	}()
@@ -159,7 +159,8 @@ func TestSSHProxyProjectSessionAndPTYRoundTrip(t *testing.T) {
 		t.Fatalf("ssh load blocks failed: %v", err)
 	}
 
-	if _, err := invokeDirectOp(t, localGW, clefpb.ClefOp_CLEF_OP_PTY_SPAWN, &clefpb.PtySpawnRequest{ProjectId: proj.GetId(), SessionId: sess.GetId(), Cwd: remoteRepo}); err == nil {
+	desktop := PeerContext{Transport: "unix-socket", Principal: auth.Principal{Kind: "local"}}
+	if _, err := invokePeerOp(t, localGW, desktop, clefpb.ClefOp_CLEF_OP_PTY_SPAWN, &clefpb.PtySpawnRequest{ProjectId: proj.GetId(), SessionId: sess.GetId(), Cwd: remoteRepo}); err == nil {
 		t.Fatal("terminal opened outside the remote worktree")
 	}
 	baseline, err := invokeDirectOp(t, localGW, clefpb.ClefOp_CLEF_OP_GIT_STATUS, &clefpb.GitStatusRequest{ProjectId: proj.GetId(), InspectBaseline: true})
@@ -170,7 +171,7 @@ func TestSSHProxyProjectSessionAndPTYRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spawnMsg, err := invokeDirectOp(t, localGW, clefpb.ClefOp_CLEF_OP_PTY_SPAWN, &clefpb.PtySpawnRequest{
+	spawnMsg, err := invokePeerOp(t, localGW, desktop, clefpb.ClefOp_CLEF_OP_PTY_SPAWN, &clefpb.PtySpawnRequest{
 		Cwd:       prepared.GetWorktreePath(),
 		ProjectId: proj.GetId(),
 		SessionId: sess.GetId(),
@@ -184,7 +185,7 @@ func TestSSHProxyProjectSessionAndPTYRoundTrip(t *testing.T) {
 	if localGW.sshHostForPTY(ptyID) != "ssh-box-1" {
 		t.Fatalf("expected ssh pty host binding for %q", ptyID)
 	}
-	if _, err := invokeDirectOp(t, localGW, clefpb.ClefOp_CLEF_OP_PTY_KILL, &clefpb.PtyKillRequest{
+	if _, err := invokePeerOp(t, localGW, desktop, clefpb.ClefOp_CLEF_OP_PTY_KILL, &clefpb.PtyKillRequest{
 		SessionId: ptyID,
 	}); err != nil {
 		t.Fatalf("ssh pty kill failed: %v", err)
