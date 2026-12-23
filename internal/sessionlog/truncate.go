@@ -42,10 +42,7 @@ func (s *Store) TruncateAfterSeq(sessionID string, upToSeq int64) (SessionSummar
 	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
 		return SessionSummary{}, err
 	}
-	if err := rewritePrimaryShardAtomic(sessionDir, retained); err != nil {
-		return SessionSummary{}, err
-	}
-	if err := removeSupersededSessionFiles(sessionDir, filepath.Join(s.archiveDir, sidStr)); err != nil {
+	if err := s.rewriteLocked(sidStr, retained); err != nil {
 		return SessionSummary{}, err
 	}
 
@@ -82,8 +79,8 @@ func retainEventsUpToSeq(events []EventEnvelope, upToSeq int64) []EventEnvelope 
 	return retained
 }
 
-func rewritePrimaryShardAtomic(sessionDir string, events []EventEnvelope) error {
-	targetPath := filepath.Join(sessionDir, "events.0001.jsonl")
+func (s *Store) rewriteLocked(id string, events []EventEnvelope) error {
+	targetPath := filepath.Join(s.rootDir, id, "rewrite.pending")
 	tmpPath := targetPath + ".tmp"
 	committed := false
 	defer func() {
@@ -99,7 +96,14 @@ func rewritePrimaryShardAtomic(sessionDir string, events []EventEnvelope) error 
 		return err
 	}
 	committed = true
-	return nil
+	err := s.finishRewriteLocked(id)
+	if err != nil {
+		if s.rewriteErrors == nil {
+			s.rewriteErrors = make(map[string]error)
+		}
+		s.rewriteErrors[id] = fmt.Errorf("finish history rewrite on restart: %w", err)
+	}
+	return err
 }
 
 func writeEnvelopesJSONL(path string, events []EventEnvelope) error {
@@ -128,6 +132,9 @@ func writeEnvelopesJSONL(path string, events []EventEnvelope) error {
 		}
 	}
 	if err := w.Flush(); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
 		return err
 	}
 	closed = true
