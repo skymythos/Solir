@@ -438,10 +438,13 @@ func clampInt32(v int) int32 {
 	return int32(v)
 }
 
-func (g *Gateway) opProjectListFiles(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opProjectListFiles(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ListFilesRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
+	}
+	if in.GetContentQuery() != nil {
+		return g.searchProjectFiles(ctx, conn, &in)
 	}
 	if hostID := g.sshHostForProject(in.GetProjectId()); hostID != "" {
 		var resp clefpb.ListFilesResponse
@@ -450,7 +453,8 @@ func (g *Gateway) opProjectListFiles(ctx context.Context, _ *peerConn, req *clef
 		}
 		return &resp, nil
 	}
-	entries, _, _, err := g.projects.ListWorkspaceFiles(in.GetProjectId(), "project", in.GetSessionId())
+	scoped := in.GetDirectChildren() || in.GetFilter() != ""
+	entries, truncated, err := g.listProjectTree(ctx, &in, scoped)
 	if err != nil {
 		return nil, err
 	}
@@ -460,7 +464,17 @@ func (g *Gateway) opProjectListFiles(ctx context.Context, _ *peerConn, req *clef
 			Path: entry.Path, Name: entry.Name, IsDir: entry.Kind == "directory", Size: entry.Size, Language: filepath.Ext(entry.Name),
 		})
 	}
-	return &clefpb.ListFilesResponse{Files: nodes}, nil
+	return &clefpb.ListFilesResponse{Files: nodes, Truncated: truncated, Scoped: scoped}, nil
+}
+
+func (g *Gateway) listProjectTree(ctx context.Context, in *clefpb.ListFilesRequest, scoped bool) ([]projects.SessionFileEntry, bool, error) {
+	if scoped {
+		return g.projects.BrowseProjectFiles(ctx, in.GetProjectId(), in.GetSessionId(), projects.ProjectTreeQuery{
+			Directory: in.GetRelPath(), Filter: in.GetFilter(), DirectChildren: in.GetDirectChildren(),
+		})
+	}
+	entries, truncated, _, err := g.projects.ListWorkspaceFiles(in.GetProjectId(), "project", in.GetSessionId())
+	return entries, truncated, err
 }
 
 const (
