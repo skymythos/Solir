@@ -1,3 +1,4 @@
+import { loadShortcuts } from "./workspaceShortcuts";
 import { removeDraft } from "./draftStorage";
 import type {
   WorkspaceLayoutMode,
@@ -32,6 +33,7 @@ function parseTab(raw: unknown, order: number): WorkspaceTabDescriptor | null {
     order,
     targetId,
     title: optionalString(value.title) ?? kind,
+    customTitle: optionalString(value.customTitle)?.slice(0, 100),
     openerTabId: optionalString(value.openerTabId),
     pinned: value.pinned === true,
     isPreview: false,
@@ -116,8 +118,12 @@ function readWidth(prefs: ViewStorage | undefined, side: keyof typeof PANEL_LIMI
   return panelWidth(side, Number(raw));
 }
 
-export function initialWidths(prefs?: ViewStorage) {
-  return { sidebarWidth: readWidth(prefs, "left"), workbenchWidth: readWidth(prefs, "right") };
+export function initialWindowPreferences(prefs?: ViewStorage) {
+  return {
+    sidebarWidth: readWidth(prefs, "left"),
+    workbenchWidth: readWidth(prefs, "right"),
+    workspaceShortcuts: loadShortcuts(prefs),
+  };
 }
 
 export function saveWidth(
@@ -129,4 +135,12 @@ export function saveWidth(
   prefs?.storage.setString(storageKey(prefs.windowId, side), String(width));
   if (side === "left") return { sidebarWidth: width };
   return { workbenchWidth: width };
+}
+
+export function panelChanged(prev: PanelLayout, next: PanelLayout): boolean {
+  return (
+    prev.workspaceTabs !== next.workspaceTabs ||
+    prev.activeWorkspaceTabId !== next.activeWorkspaceTabId ||
+    prev.workspaceLayoutMode !== next.workspaceLayoutMode
+  );
 }

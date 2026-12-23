@@ -36,6 +36,7 @@ export type WorkspaceTabDescriptor = {
   readonly title: string;
   readonly targetId?: string;
   readonly initialUrl?: string;
+  readonly customTitle?: string;
   readonly projectId?: string;
   readonly sessionId?: string;
   readonly pinned?: boolean;
@@ -48,6 +49,17 @@ export interface PanelLayout {
   readonly workspaceTabs: readonly WorkspaceTabDescriptor[];
   readonly activeWorkspaceTabId: string;
   readonly workspaceLayoutMode: WorkspaceLayoutMode;
+}
+
+export interface ShortcutUse {
+  readonly id: string;
+  readonly at: number;
+}
+
+export interface ShortcutPreferences {
+  readonly pins: readonly string[] | null;
+  readonly order: readonly string[];
+  readonly clicks: readonly ShortcutUse[];
 }
 
 export interface ViewStorage {

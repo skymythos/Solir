@@ -66,6 +66,7 @@ function RightWorkbenchRegion() {
       }}
     >
       <DialogContent
+        data-workspace-pane=""
         showClose={false}
         className="left-auto right-0 top-0 h-dvh w-[min(100vw,28rem)] max-w-full translate-x-0 translate-y-0 overflow-hidden rounded-none p-0 sm:rounded-l-2xl"
       >
@@ -117,6 +118,17 @@ export function SolirWorkspace() {
     s.workspaceTabs.some((tab) => tab.id === s.activeWorkspaceTabId)
   );
   const PrimaryView = PRIMARY_VIEWS[activeTab];
+  const toast = toastMessage && (
+    <output
+      aria-live="polite"
+      style={TOAST_TOP_STYLE}
+      className="pointer-events-none absolute left-1/2 z-40 -translate-x-1/2"
+    >
+      <div className="solir-glass-surface rounded-full px-3.5 py-1.5 text-xs font-medium text-foreground">
+        {toastMessage}
+      </div>
+    </output>
+  );
   const isFullWorkbenchActive = activeTab === "chat" && layoutMode === "full" && hasSelectedTab;
 
   const attachRootShortcuts = (el: HTMLDivElement | null) => {
@@ -154,8 +166,9 @@ export function SolirWorkspace() {
         </Dialog>
 
         {isFullWorkbenchActive && (
-          <div className="solir-main-safe-canvas flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-card">
+          <div className="solir-main-safe-canvas relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-card">
             <WorkbenchPanel />
+            {toast}
           </div>
         )}
 
@@ -165,17 +178,7 @@ export function SolirWorkspace() {
             <Suspense fallback={null}>
               <PrimaryView />
             </Suspense>
-            {toastMessage && (
-              <output
-                aria-live="polite"
-                style={TOAST_TOP_STYLE}
-                className="pointer-events-none absolute left-1/2 z-40 -translate-x-1/2"
-              >
-                <div className="solir-glass-surface rounded-full px-3.5 py-1.5 text-xs font-medium text-foreground">
-                  {toastMessage}
-                </div>
-              </output>
-            )}
+            {toast}
           </main>
         )}
 

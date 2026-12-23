@@ -1,3 +1,4 @@
+import { DEFAULT_SHORTCUTS } from "./workspaceShortcuts";
 import type { SessionView, WorkspaceMode, PendingAttachment } from "./viewTypes";
 
 export const INITIAL_WORKSPACE_STATE = {
@@ -5,6 +6,7 @@ export const INITIAL_WORKSPACE_STATE = {
   sidebarPinnedSessionId: null,
   sidebarWidth: 260,
   workbenchWidth: 580,
+  workspaceShortcuts: DEFAULT_SHORTCUTS,
   backgroundViews: new Map<string, SessionView>(),
   workbenchDrawerOpen: false,
   documents: new Map(),

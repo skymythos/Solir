@@ -1,3 +1,4 @@
+import { resolveWorkspaceTabCommand, type WorkspaceTabCommand } from "@solir/ui-react";
 import type { StaveObjectGraph } from "@solir/stave";
 import { getTauriInternals, listenHost } from "./tauriNativeModules";
 
@@ -69,6 +70,13 @@ function dispatchOpenApprovals(graph: StaveObjectGraph): void {
   }
 }
 
+function dispatchTabCommand(graph: StaveObjectGraph, command: WorkspaceTabCommand) {
+  const intent = resolveWorkspaceTabCommand(command, graph.getState());
+  if (intent === "close-window") return true;
+  if (intent) void graph.dispatcher.dispatch(intent);
+  return false;
+}
+
 function dispatchMenuAction(graph: StaveObjectGraph, action: string): void {
   const dispatch = graph.dispatcher.dispatch;
   const handlers: Readonly<Record<string, () => void>> = {
@@ -87,7 +95,15 @@ function dispatchMenuAction(graph: StaveObjectGraph, action: string): void {
     "toggle-terminal": () => toggleWorkbenchOrSwitch(graph, "terminal"),
     "toggle-browser": () => toggleWorkbenchOrSwitch(graph, "browser"),
     "cycle-layout": () => void dispatch({ kind: "workspace.cycleLayoutMode" }),
-    "reopen-closed-tab": () => void dispatch({ kind: "workspaceTab.undoClose" }),
+    "new-tab": () => {
+      dispatchTabCommand(graph, "new-tab");
+    },
+    "full-view": () => dispatchTabCommand(graph, "full-view"),
+    "close-other-tabs": () => dispatchTabCommand(graph, "close-other-tabs"),
+    "reopen-closed-tab": () => dispatchTabCommand(graph, "reopen-closed-tab"),
+    "toggle-files": () => dispatchTabCommand(graph, "toggle-files"),
+    "toggle-changes": () => dispatchTabCommand(graph, "toggle-changes"),
+    "open-review": () => dispatchTabCommand(graph, "open-review"),
     "open-approvals": () => dispatchOpenApprovals(graph),
     "open-settings": () => void dispatch({ kind: "nav.setTab", tab: "settings" }),
   };
@@ -185,6 +201,10 @@ export function attachTauriHostSurface(graph: StaveObjectGraph): () => void {
   const detachHostEvents = listenHost("host-event", (event) =>
     handleHostSurfaceEvent(graph, event)
   );
+  const detachClose = listenHost("close-tab", (request) => {
+    if (!isRecord(request) || request.closeWindow !== false) return;
+    request.closeWindow = dispatchTabCommand(graph, "close-tab");
+  });
   const detachStatusSync = subscribeHostWorkSync(
     graph,
     (activeRuns, activePtys) => {
@@ -196,6 +216,7 @@ export function attachTauriHostSurface(graph: StaveObjectGraph): () => void {
   );
   return () => {
     detachHostEvents();
+    detachClose();
     detachStatusSync();
   };
 }

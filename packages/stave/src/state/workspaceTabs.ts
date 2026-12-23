@@ -1,5 +1,5 @@
 import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "./viewTypes";
-import type { WorkbenchTab } from "./types";
+import type { StaveState, WorkbenchTab } from "./types";
 
 export const WORKSPACE_CHAT_HOME_TAB_ID = "workspace-chat";
 export const WORKSPACE_NEW_TAB_KIND = "newtab";
@@ -26,45 +26,31 @@ function hasTabId(tabs: readonly WorkspaceTabDescriptor[], tabId: string): boole
   return tabs.some((tab) => tab.id === tabId);
 }
 
-function fallbackFocusTabId(
+function retainedFocus(
   remaining: readonly WorkspaceTabDescriptor[],
-  closingIdx: number
-): string | null {
-  if (remaining.length === 0) return null;
-  const rightNeighbor = remaining[closingIdx];
-  if (rightNeighbor) return rightNeighbor.id;
-  const leftNeighbor = remaining[closingIdx - 1];
-  if (leftNeighbor) return leftNeighbor.id;
-  return remaining[0]?.id ?? null;
+  active: string | null,
+  closed: WorkspaceTabDescriptor | null
+) {
+  const focus = [active, closed?.openerTabId].find((id) => id && hasTabId(remaining, id));
+  if (focus) return focus;
+  const position = closed?.order ?? Infinity;
+  const right = remaining.find((tab) => tab.order > position);
+  return right?.id ?? remaining.at(-1)?.id ?? null;
 }
 
-function pickOpenerOrFallback(
+export function closeWorkspaceTabs(
   tabs: readonly WorkspaceTabDescriptor[],
-  remaining: readonly WorkspaceTabDescriptor[],
-  closingId: string
-): string | null {
-  const closingIdx = tabs.findIndex((tab) => tab.id === closingId);
-  if (closingIdx >= 0) {
-    const closed = tabs[closingIdx];
-    if (closed?.openerTabId && hasTabId(remaining, closed.openerTabId)) {
-      return closed.openerTabId;
-    }
-    return fallbackFocusTabId(remaining, closingIdx);
-  }
-  return fallbackFocusTabId(remaining, remaining.length);
-}
-
-function resolveCloseFocus(
-  tabs: readonly WorkspaceTabDescriptor[],
-  activeTabId: string | null,
-  closingId: string
-): string | null {
-  const remaining = tabs.filter((tab) => tab.id !== closingId);
-  if (remaining.length === 0) return null;
-  if (activeTabId && activeTabId !== closingId && hasTabId(remaining, activeTabId)) {
-    return activeTabId;
-  }
-  return pickOpenerOrFallback(tabs, remaining, closingId);
+  active: string | null,
+  closing: ReadonlySet<string>
+) {
+  const closed = tabs.filter((tab) => closing.has(tab.id));
+  const focused = closed.find((tab) => tab.id === active) ?? closed[0] ?? null;
+  const remaining = tabs.filter((tab) => !closing.has(tab.id));
+  return {
+    tabs: reindexTabs(remaining),
+    activeTabId: retainedFocus(remaining, active, focused),
+    closed,
+  };
 }
 
 export function closeWorkspaceTabWithOpenerFocus(
@@ -72,13 +58,11 @@ export function closeWorkspaceTabWithOpenerFocus(
   activeTabId: string | null,
   closingId: string
 ): WorkspaceTabCloseResult {
-  const closedTab = tabs.find((tab) => tab.id === closingId) ?? null;
-  const remaining = reindexTabs(tabs.filter((tab) => tab.id !== closingId));
-  const nextActiveTabId = resolveCloseFocus(tabs, activeTabId, closingId);
+  const result = closeWorkspaceTabs(tabs, activeTabId, new Set([closingId]));
   return {
-    tabs: remaining,
-    activeTabId: nextActiveTabId,
-    closedTab,
+    tabs: result.tabs,
+    activeTabId: result.activeTabId,
+    closedTab: result.closed[0] ?? null,
   };
 }
 
@@ -214,6 +198,22 @@ export function ensureWorkspaceTabForWorkbench(
   };
 }
 
+function launcherTab(
+  projectId: string | null,
+  order: number,
+  openerTabId?: string
+): WorkspaceTabDescriptor {
+  return {
+    id: "tab-new-" + crypto.randomUUID(),
+    kind: WORKSPACE_NEW_TAB_KIND,
+    title: WORKSPACE_NEW_TAB_KIND,
+    order,
+    projectId: projectId ?? undefined,
+    openerTabId,
+    isPreview: false,
+  };
+}
+
 export function ensureInitialNewTab(
   tabs: readonly WorkspaceTabDescriptor[],
   activeTabId: string,
@@ -227,13 +227,43 @@ export function ensureInitialNewTab(
     if (valid) return { tabs, activeTabId };
     return { tabs, activeTabId: tabs[0]?.id ?? "" };
   }
-  const created: WorkspaceTabDescriptor = {
-    id: "tab-new-1",
-    kind: WORKSPACE_NEW_TAB_KIND,
-    title: "New Tab",
-    projectId: activeProjectId ?? undefined,
-    order: 0,
-    isPreview: false,
-  };
+  const created = launcherTab(activeProjectId, 0);
   return { tabs: [created], activeTabId: created.id };
+}
+
+export function insertNewTab(state: StaveState, afterId?: string) {
+  if (state.activeTab !== "chat") return;
+  const tabs = state.workspaceTabs;
+  let order = tabs.length;
+  if (afterId) {
+    order = tabs.findIndex((tab) => tab.id === afterId) + 1;
+    if (!order) return;
+  }
+  const opener = afterId ?? (state.activeWorkspaceTabId || undefined);
+  const tab = launcherTab(state.activeProjectId, order, opener);
+  return {
+    workspaceTabs: reindexTabs([...tabs.slice(0, order), tab, ...tabs.slice(order)]),
+    activeWorkspaceTabId: tab.id,
+  };
+}
+
+export function selectWorkspaceTabs(state: StaveState, tabId: string, replaceTabId?: string) {
+  if (!replaceTabId) return state.workspaceTabs;
+  if (replaceTabId !== state.activeWorkspaceTabId || tabId === replaceTabId) return;
+  const current = state.workspaceTabs.find((tab) => tab.id === replaceTabId);
+  if (
+    current?.kind !== WORKSPACE_NEW_TAB_KIND ||
+    state.detachedTabIds.includes(detachedTabId(state.activeSessionId, replaceTabId))
+  )
+    return;
+  return reindexTabs(state.workspaceTabs.filter((tab) => tab.id !== replaceTabId));
+}
+
+export function renameWorkspaceTab(
+  tabs: readonly WorkspaceTabDescriptor[],
+  tab: WorkspaceTabDescriptor,
+  title: string
+) {
+  if (tab.kind === WORKSPACE_NEW_TAB_KIND) return tabs;
+  return upsertWorkspaceTabLocal(tabs, { ...tab, customTitle: title, isPreview: false });
 }

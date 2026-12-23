@@ -3,9 +3,31 @@ import {
   parseOptionalNonEmptyTrimmed,
   type NonEmptyTrimmedString,
 } from "./parsePrimitives";
+import { validShortcutId, validShortcutOrder } from "../state/workspaceShortcuts";
 import { canonicalFilePath } from "../state/fileDocuments";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
+
+export function parseSetShortcuts(
+  intent: IntentByKind<"workspace.setShortcuts">
+): ParsedIntentResult {
+  if (!validShortcutOrder(intent.order, intent.pins)) return { ok: false };
+  return { ok: true, intent };
+}
+
+export function parseRecordShortcut(
+  intent: IntentByKind<"workspace.recordShortcut">
+): ParsedIntentResult {
+  if (!validShortcutId(intent.id)) return { ok: false };
+  return { ok: true, intent };
+}
+
+export function parseTabRename(intent: IntentByKind<"workspaceTab.rename">): ParsedIntentResult {
+  const title = parseNonEmptyTrimmed(intent.title);
+  const tabId = parseNonEmptyTrimmed(intent.tabId);
+  if (!title || title.length > 100 || !tabId) return { ok: false };
+  return { ok: true, intent: { kind: intent.kind, tabId, title } };
+}
 
 export function parseWorkspaceTabUpsert(
   intent: IntentByKind<"workspaceTab.upsert">
@@ -49,7 +71,12 @@ export function parseWorkspaceTabSelect(
   if (!tabId) return { ok: false };
   return {
     ok: true,
-    intent: { kind: "workspaceTab.select", tabId, layoutMode: intent.layoutMode },
+    intent: {
+      kind: "workspaceTab.select",
+      tabId,
+      layoutMode: intent.layoutMode,
+      replaceTabId: parseOptionalNonEmptyTrimmed(intent.replaceTabId),
+    },
   };
 }
 

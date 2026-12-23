@@ -1,108 +1,142 @@
-import { normalizeBrowserUrl, type WorkspaceTabDescriptor } from "@solir/stave";
-import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Search } from "lucide-react";
+import { activeWorkspaceDir, type WorkspaceTabDescriptor } from "@solir/stave";
+import { Puzzle } from "lucide-react";
+import { collectActivePanels, panelTarget } from "../workspace/MarketPluginPanelRenderer";
 import { useI18n } from "../../i18n";
 import { useNativeComponentRegistered } from "../../primitives/NativeComponentRegistry";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { NewTabFileSuggestions, NewTabLaunchSection } from "./NewTabLauncherParts";
-import { extractDomainTitle, looksLikeUrl, resolveFileTabTitle } from "./newTabHelpers";
+import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
+import { NewTabLaunchSection } from "./NewTabLauncherParts";
+import { NewTabSearch, SuggestedFiles } from "./NewTabSearch";
+import { resolveFileTabTitle, type LaunchTarget, type LauncherContext } from "./newTabHelpers";
+import { existingToolTab, workbenchTools, type WorkbenchTool } from "./workbenchTools";
+
+function useLauncherContext(nativeBrowser: boolean): LauncherContext {
+  const { t, locale } = useI18n();
+  const browser = useSlice((s) => s.browserAvailable) || nativeBrowser;
+  const { t: native } = useTranslation(["web", "native"]);
+  return {
+    nativeTitles: new Map([
+      ["diff", native("native:workbench.tabDiff")],
+      ["files", native("native:workbench.tabFiles")],
+      ["tasks", native("native:workbench.tabApprovals")],
+      ["p2p", native("native:workbench.tabP2p")],
+    ]),
+    t,
+    tabs: useSlice((s) => s.workspaceTabs),
+    browsers: useSlice((s) => s.browserTabs),
+    browser,
+    locale,
+    tools: useLauncherTools(t, browser),
+    files: useSlice((s) => s.files),
+    closed: useSlice((s) => s.closedTabUndoStack),
+    diffs: useSlice((s) => s.diffs),
+    blocks: useSlice((s) => s.blockDescriptorsBySession[s.activeSessionId]),
+    dir: useSlice(activeWorkspaceDir),
+  };
+}
+
+function useLauncherTools(t: LauncherContext["t"], browser: boolean) {
+  const supportsPty = useSlice((s) => s.ptyAvailable);
+  const plugins = useSlice((s) => s.plugins);
+  return workbenchTools(
+    t,
+    browser,
+    supportsPty,
+    collectActivePanels(plugins, "workbench_tab").map((entry) => ({
+      kind: "plugin",
+      id: panelTarget(entry),
+      label: entry.panel.title || entry.pluginName,
+      icon: Puzzle,
+      installedAt: entry.installedAt,
+    }))
+  );
+}
 
 export function WorkbenchNewTabView({ tab }: { tab: WorkspaceTabDescriptor }) {
   const dispatch = useDispatch();
-  const { t } = useI18n();
-  const { t: tNat } = useTranslation(["web", "native"]);
-  const activeProjectId = useSlice((s) => s.activeProjectId);
-  const files = useSlice((s) => s.files);
-  const diffsCount = useSlice((s) => s.diffs.length);
+  const graph = useStaveGraph();
+  const viewKey = useSlice((s) => s.sessionViewKey);
   const nativeBrowser = useNativeComponentRegistered("solir.browser");
-  const supportsPty = useSlice((s) => s.ptyAvailable);
-  const supportsBrowser = useSlice((s) => s.browserAvailable) || nativeBrowser;
-  const [query, setQuery] = useState("");
-
-  const replaceTab = (kind: string, title: string, targetId?: string, initialUrl?: string) => {
+  const context = useLauncherContext(nativeBrowser);
+  const isolated = useSlice((s) =>
+    Boolean(
+      s.activeProjectId &&
+      s.sessions.some(
+        (session) =>
+          session.id === s.activeSessionId &&
+          session.projectId === s.activeProjectId &&
+          session.worktreePath &&
+          !session.archived
+      )
+    )
+  );
+  const current = () => {
+    const state = graph.getState();
+    return (
+      state.activeTab === "chat" &&
+      state.workbenchOpen &&
+      state.sessionViewKey === viewKey &&
+      state.activeWorkspaceTabId === tab.id &&
+      state.workspaceTabs.includes(tab)
+    );
+  };
+  const select = (tabId: string) =>
+    void dispatch({ kind: "workspaceTab.select", tabId, replaceTabId: tab.id });
+  const replace = (kind: string, title: string, targetId?: string, initialUrl?: string) => {
     void dispatch({
       kind: "workspaceTab.upsert",
+      activate: true,
       tab: {
         ...tab,
         kind,
         title,
         targetId,
         initialUrl,
-        projectId: activeProjectId ?? tab.projectId,
+        projectId: graph.getState().activeProjectId ?? tab.projectId,
         isPreview: false,
       },
-      activate: true,
     });
   };
-
-  const openTerminal = () => {
-    replaceTab("terminal", t("tabs.terminal"));
-    void dispatch({ kind: "pty.spawn", profile: "sandboxed" });
-  };
-
-  const openFiles = (filePath?: string) => {
-    replaceTab("files", resolveFileTabTitle(filePath, tNat("native:workbench.tabFiles")), filePath);
-  };
-
-  const openBrowser = (rawUrl = "") => {
-    const targetUrl = normalizeBrowserUrl(rawUrl);
-    if (!targetUrl) return replaceTab("browser", t("tabs.browser"));
-    if (nativeBrowser)
-      return replaceTab("browser", extractDomainTitle(targetUrl), undefined, targetUrl);
-    replaceTab("browser", extractDomainTitle(targetUrl));
-    void dispatch({ kind: "browser.openTab", url: targetUrl, mode: "sandbox_preview" });
-  };
-
-  const trimmed = query.trim();
-  const matchingFiles = files
-    .filter((f) => f.kind === "file" && f.path.toLowerCase().includes(trimmed.toLowerCase()))
-    .slice(0, 6);
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!trimmed) return;
-    if (supportsBrowser && looksLikeUrl(trimmed)) {
-      openBrowser(trimmed);
+  const openTool = (tool: WorkbenchTool) => {
+    if (!current()) return;
+    void dispatch({ kind: "workspace.recordShortcut", id: tool.id });
+    const { kind } = tool;
+    if (kind === "terminal" || kind === "browser") {
+      replace(kind, kind);
+      if (kind === "terminal" && isolated)
+        void dispatch({ kind: "pty.spawn", profile: "sandboxed" });
       return;
     }
-    openFiles(matchingFiles[0]?.path);
+    const existing = existingToolTab(tool, context.tabs);
+    if (existing) return select(existing.id);
+    if (kind === "plugin") return replace(kind, tool.label, tool.id);
+    replace(kind, kind);
   };
-
+  const choose = (target: LaunchTarget) => {
+    if (!current()) return;
+    if (target.kind === "tool") return openTool(target.tool);
+    if (target.kind === "tab") return select(target.tabId);
+    if (target.kind === "file") {
+      const existing = context.tabs.find((t) => t.kind === "files" && t.targetId === target.path);
+      if (existing) return select(existing.id);
+      return replace("files", resolveFileTabTitle(target.path), target.path);
+    }
+    if (!context.browser) return;
+    const url = target.url;
+    const title = new URL(url).hostname;
+    if (nativeBrowser) return replace("browser", title, undefined, url);
+    replace("browser", title);
+    void dispatch({ kind: "browser.openTab", url, mode: "sandbox_preview" });
+  };
   return (
     <div
       data-testid="solir-workbench-newtab"
-      className="flex h-full w-full flex-col items-center overflow-y-auto px-5 py-6"
+      className="solir-thin-scroll @container-size flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto bg-card px-5 select-none"
     >
-      <div className="my-auto w-full max-w-[440px]">
-        <form onSubmit={handleSubmit}>
-          <div className="flex h-11 items-center gap-2.5 rounded-full border border-border bg-card px-4 shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition-colors focus-within:border-border-strong">
-            <Search className="size-4 shrink-0 text-muted-foreground" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label={t("workbench.omniboxPlaceholder")}
-              placeholder={t("workbench.omniboxPlaceholder")}
-              className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground outline-none"
-            />
-          </div>
-        </form>
-
-        {trimmed.length > 0 && !looksLikeUrl(trimmed) && (
-          <NewTabFileSuggestions matchingFiles={matchingFiles} onOpenFile={openFiles} />
-        )}
-
-        <NewTabLaunchSection
-          supportsPty={supportsPty}
-          supportsBrowser={supportsBrowser}
-          diffsCount={diffsCount}
-          onOpenTerminal={openTerminal}
-          onOpenFiles={() => openFiles()}
-          onOpenDiff={() => replaceTab("diff", tNat("native:workbench.tabDiff"))}
-          onOpenBrowser={() => openBrowser()}
-          onSelectTool={replaceTab}
-        />
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-8 pt-[max(25cqh,2rem)] pb-8">
+        <NewTabSearch context={context} onChoose={choose} />
+        <NewTabLaunchSection tools={context.tools} onOpen={openTool} />
+        <SuggestedFiles context={context} onChoose={choose} />
       </div>
     </div>
   );

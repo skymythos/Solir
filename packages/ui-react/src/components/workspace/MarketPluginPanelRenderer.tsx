@@ -7,6 +7,7 @@ import { PluginPanelCard } from "./PluginPanelCard";
 interface ActivePluginPanelEntry {
   readonly pluginId: string;
   readonly pluginName: string;
+  readonly installedAt?: number;
   readonly panel: PluginPanelItem;
 }
 
@@ -23,7 +24,11 @@ const SLOT_GRID_CLASSES: Readonly<Record<PluginPanelSlotName, string>> = {
   settings_card: "grid grid-cols-1 gap-3 sm:grid-cols-2",
 };
 
-function collectActivePanels(
+export function panelTarget(entry: ActivePluginPanelEntry) {
+  return "plugin:" + encodeURIComponent(entry.pluginId) + ":" + encodeURIComponent(entry.panel.id);
+}
+
+export function collectActivePanels(
   plugins: readonly PluginEntryItem[],
   slot?: PluginPanelSlotName
 ): readonly ActivePluginPanelEntry[] {
@@ -35,6 +40,7 @@ function collectActivePanels(
         .map((panel) => ({
           pluginId: plugin.id,
           pluginName: plugin.name,
+          installedAt: Date.parse(plugin.installedAt ?? ""),
           panel,
         }))
     );

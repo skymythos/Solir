@@ -1,4 +1,4 @@
-import type { SessionView } from "./viewTypes";
+import type { SessionView, ShortcutPreferences } from "./viewTypes";
 import type { StoreApi } from "zustand/vanilla";
 import type {
   ApprovalItem,
@@ -56,6 +56,7 @@ export const WORKBENCH_TABS = [
   "threads",
   "sidechat",
   "mcp",
+  "plugin",
 ] as const;
 export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
 
@@ -137,6 +138,7 @@ export interface StaveState
   readonly sidebarPinnedSessionId: string | null;
   readonly sidebarWidth: number;
   readonly workbenchWidth: number;
+  readonly workspaceShortcuts: ShortcutPreferences;
   readonly mobileDrawerOpen: boolean;
   readonly workbenchOpen: boolean;
   readonly workbenchTab: WorkbenchTab | null;

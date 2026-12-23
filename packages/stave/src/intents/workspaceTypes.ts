@@ -3,15 +3,34 @@ import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../state/viewT
 import type { JsonObject } from "../types/json";
 
 export type WorkspaceTabAppIntent =
+  | ({ readonly kind: "workspaceTab.new"; readonly afterId?: string } & JsonObject)
+  | ({
+      readonly kind: "workspaceTab.rename";
+      readonly tabId: string;
+      readonly title: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "workspace.setShortcuts";
+      readonly order: readonly string[];
+      readonly pins: readonly string[];
+    } & JsonObject)
+  | ({ readonly kind: "workspace.recordShortcut"; readonly id: string } & JsonObject)
+  | ({ readonly kind: "workspace.resetShortcuts" } & JsonObject)
   | ({
       readonly kind: "workspaceTab.upsert";
       readonly tab: WorkspaceTabDescriptor;
       readonly activate?: boolean;
       readonly layoutMode?: WorkspaceLayoutMode;
     } & JsonObject)
+  | ({
+      readonly kind: "workspaceTab.closeMany";
+      readonly viewKey: string;
+      readonly tabIds: readonly string[];
+    } & JsonObject)
   | ({ readonly kind: "workspaceTab.close"; readonly tabId: string } & JsonObject)
   | ({
       readonly kind: "workspaceTab.select";
+      readonly replaceTabId?: string;
       readonly tabId: string;
       readonly layoutMode?: WorkspaceLayoutMode;
     } & JsonObject)

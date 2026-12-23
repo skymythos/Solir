@@ -1,3 +1,4 @@
+import { ContextMenuItem } from "../ui/context-menu";
 import { type WorkspaceTabDescriptor, detachedTabId, protectedFile } from "@solir/stave";
 import { PictureInPicture2, RotateCcw } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -6,6 +7,7 @@ import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveCont
 export function TabDetachControls(props: {
   readonly tab: WorkspaceTabDescriptor;
   readonly label: string;
+  readonly inMenu?: boolean;
   readonly isDetached: boolean;
 }) {
   const dispatch = useDispatch();
@@ -16,6 +18,13 @@ export function TabDetachControls(props: {
   const projectId = useSlice((s) => s.activeProjectId);
   const tabId = detachedTabId(sessionId, props.tab.id);
   const bridge = graph.desktop;
+  if (props.inMenu && props.isDetached)
+    return (
+      <ContextMenuItem onSelect={() => void bridge.restoreTab?.(tabId)}>
+        <RotateCcw className="size-4" />
+        {t("workbench.restoreWindow")}
+      </ContextMenuItem>
+    );
   if (props.isDetached) {
     return (
       <>
@@ -45,7 +54,7 @@ export function TabDetachControls(props: {
   if (!bridge.detachTab || !["terminal", "files", "diff", "browser"].includes(kind)) return null;
   if (dirty || (["terminal", "browser"].includes(kind) && !targetId)) return null;
   const detach = async () => {
-    const title = props.tab.title.trim() || props.label;
+    const title = props.label || props.tab.title.trim();
     const ok = await bridge
       .detachTab?.({ tabId, kind, title, sessionId, projectId: projectId ?? undefined, targetId })
       .catch(() => false);
@@ -64,6 +73,13 @@ export function TabDetachControls(props: {
     await dispatch({ kind: "workspaceTab.promote", tabId: props.tab.id });
     await dispatch({ kind: "window.setTabDetached", tabId, detached: true });
   };
+  if (props.inMenu)
+    return (
+      <ContextMenuItem onSelect={() => void detach()}>
+        <PictureInPicture2 className="size-4" />
+        {t("workbench.detachWindow")}
+      </ContextMenuItem>
+    );
   return (
     <button
       type="button"

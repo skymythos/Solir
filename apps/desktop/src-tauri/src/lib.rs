@@ -7,6 +7,7 @@ pub mod i18n_store;
 pub mod macos_glass;
 mod media;
 mod placement;
+mod workspace_menu;
 pub mod sidecar;
 
 use std::collections::HashMap;
@@ -859,40 +860,6 @@ fn setup_native_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-fn workspace_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = Menu::default(app)?;
-    let view = tauri::menu::Submenu::new(app, "Workspace", true)?;
-    for (id, title, key) in [
-        ("solir-new-thread", "New Thread", "CmdOrCtrl+N"),
-        ("solir-new-terminal", "New Terminal", "CmdOrCtrl+T"),
-        (
-            "solir-reopen-closed-tab",
-            "Reopen Closed Tab",
-            "CmdOrCtrl+Shift+T",
-        ),
-        ("solir-command-palette", "Command Palette", "CmdOrCtrl+K"),
-        ("solir-toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+B"),
-        (
-            "solir-toggle-inspector",
-            "Toggle Inspector",
-            "CmdOrCtrl+Alt+I",
-        ),
-        ("solir-cycle-layout", "Cycle Layout", "CmdOrCtrl+Shift+B"),
-        ("solir-toggle-terminal", "Toggle Terminal", "CmdOrCtrl+J"),
-        (
-            "solir-toggle-browser",
-            "Toggle Browser",
-            "CmdOrCtrl+Shift+E",
-        ),
-        ("solir-open-settings", "Settings", "CmdOrCtrl+,"),
-        ("reload-view", "Reload", "CmdOrCtrl+R"),
-    ] {
-        view.append(&MenuItem::with_id(app, id, title, true, Some(key))?)?;
-    }
-    menu.append(&view)?;
-    Ok(menu)
-}
-
 pub fn run_tauri_app() {
     let byo_relay = std::env::var("SOLIR_IROH_RELAY_URL").ok();
     let runtime = DesktopShellRuntime::new(current_target_os(), byo_relay);
@@ -1032,8 +999,8 @@ pub fn run_tauri_app() {
             dispatch(invoke)
         })
         .on_window_event(delight::window_event)
-        .on_menu_event(|app,event|delight::menu_action(app,event.id.as_ref()))
-        .menu(workspace_menu)
+        .on_menu_event(|app,event|workspace_menu::dispatch(app,event.id.as_ref()))
+        .menu(workspace_menu::build)
         .setup(move |app| {
             let _ = setup_native_tray(app);
             let _ = app.global_shortcut().register("CmdOrCtrl+Shift+S");

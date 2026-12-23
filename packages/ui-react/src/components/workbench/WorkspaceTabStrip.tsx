@@ -1,31 +1,88 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { Plus, RotateCcw } from "lucide-react";
-import { detachedTabId, WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
+import { tabCountLabel, WorkspaceLayoutControls } from "./WorkspaceLayoutControls";
+import { useTabMenu } from "./useTabMenu";
+import { useState, type KeyboardEvent } from "react";
+import { Check, ChevronDown, FileCode2, MessageSquare, Plus, RotateCcw } from "lucide-react";
+import { detachedTabId, WORKSPACE_CHAT_HOME_TAB_ID } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { computeKeyboardReorderedTabIds, computeReorderedTabIds } from "./workspaceTabOrder";
-import { resolveTabLabel, WorkspaceTabPill } from "./WorkspaceTabPill";
+import { WorkspaceTabPill } from "./WorkspaceTabPill";
 
-function buildNewTabIntent(
-  title: string,
-  order: number,
-  activeProjectId: string | null,
-  activeWorkspaceTabId: string
-) {
-  return {
-    kind: "workspaceTab.upsert" as const,
-    activate: true,
-    tab: {
-      id: `tab-new-${Date.now().toString(36)}`,
-      kind: WORKSPACE_NEW_TAB_KIND,
-      title,
-      projectId: activeProjectId ?? undefined,
-      order,
-      isPreview: false,
-      openerTabId: activeWorkspaceTabId || undefined,
-    },
-  };
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
+import { tabMeta, workspaceLabel } from "./workbenchTools";
+
+function TabListMenu() {
+  const dispatch = useDispatch();
+  const { t } = useI18n();
+  const openTabs = useSlice((s) => s.workspaceTabs);
+  const activeId = useSlice((s) => s.activeWorkspaceTabId);
+  const browserTabs = useSlice((s) => s.browserTabs);
+  const menu = useTabMenu();
+  const full = useSlice((s) => s.workspaceLayoutMode === "full");
+  const closed = useSlice((s) => s.closedTabUndoStack.length);
+  const count = tabCountLabel(t, openTabs.length);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={count}
+          title={count}
+          className="text-muted-foreground"
+        >
+          <ChevronDown className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        {...menu}
+        align="end"
+        className="solir-thin-scroll max-h-[var(--radix-dropdown-menu-content-available-height)] w-60 overflow-y-auto"
+      >
+        {full && (
+          <DropdownMenuItem
+            onSelect={() =>
+              void dispatch({ kind: "workspaceTab.select", tabId: WORKSPACE_CHAT_HOME_TAB_ID })
+            }
+          >
+            <MessageSquare className="size-4" />
+            {t("tabs.focusChat")}
+          </DropdownMenuItem>
+        )}
+        {openTabs.map((tab) => {
+          const Icon = tabMeta(tab.kind)?.icon ?? FileCode2;
+          return (
+            <DropdownMenuItem
+              key={tab.id}
+              onSelect={() => void dispatch({ kind: "workspaceTab.select", tabId: tab.id })}
+            >
+              <Icon className="size-4 shrink-0" />
+              <span className="flex-1 truncate">
+                {workspaceLabel(tab, openTabs, browserTabs, t)}
+              </span>
+              {tab.id === activeId && <Check className="size-4 shrink-0" />}
+            </DropdownMenuItem>
+          );
+        })}
+        {closed > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => void dispatch({ kind: "workspaceTab.undoClose" })}>
+              <RotateCcw className="size-4" />
+              {t("tabs.reopenClosedAria")}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function moveTabFocus(event: KeyboardEvent<HTMLDivElement>) {
@@ -47,20 +104,18 @@ function moveTabFocus(event: KeyboardEvent<HTMLDivElement>) {
   next.click();
 }
 
-export function WorkspaceTabStrip({ trailingActions }: { trailingActions?: ReactNode }) {
+export function WorkspaceTabStrip({
+  actionsRef,
+}: {
+  actionsRef?: (node: HTMLDivElement | null) => void;
+}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const workspaceTabs = useSlice((s) => s.workspaceTabs);
   const activeWorkspaceTabId = useSlice((s) => s.activeWorkspaceTabId);
   const sessionId = useSlice((s) => s.activeSessionId);
   const detachedTabIds = useSlice((s) => s.detachedTabIds);
-  const closedCount = useSlice((s) => s.closedTabUndoStack.length);
-  const activeProjectId = useSlice((s) => s.activeProjectId);
   const browserTabs = useSlice((s) => s.browserTabs);
-  const titleFor = (targetId?: string) => {
-    const b = browserTabs.find((item) => item.tabId === targetId);
-    return b?.title || b?.url;
-  };
   const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
   const [dropTargetTabId, setDropTargetTabId] = useState<string | null>(null);
 
@@ -81,20 +136,12 @@ export function WorkspaceTabStrip({ trailingActions }: { trailingActions?: React
     if (nextIds) void dispatch({ kind: "workspaceTab.reorder", tabIds: nextIds });
   };
 
-  const openFreshNewTab = () =>
-    void dispatch(
-      buildNewTabIntent(
-        t("tabs.newTab"),
-        workspaceTabs.length,
-        activeProjectId,
-        activeWorkspaceTabId
-      )
-    );
+  const openFreshNewTab = () => void dispatch({ kind: "workspaceTab.new" });
 
   return (
     <div
       data-testid="solir-workspace-tab-strip"
-      className="flex h-12 min-w-0 shrink-0 items-center gap-1 border-b border-border/70 px-2"
+      className="@container/strip flex h-12 min-w-0 shrink-0 items-center gap-1 border-b border-border/70 px-2"
     >
       <div
         role="tablist"
@@ -106,7 +153,7 @@ export function WorkspaceTabStrip({ trailingActions }: { trailingActions?: React
           <WorkspaceTabPill
             key={tab.id}
             tab={tab}
-            label={resolveTabLabel(tab, titleFor(tab.targetId), t)}
+            label={workspaceLabel(tab, workspaceTabs, browserTabs, t)}
             isActive={activeWorkspaceTabId === tab.id}
             isDetached={detachedTabIds.includes(detachedTabId(sessionId, tab.id))}
             isDragging={draggedTabId === tab.id}
@@ -131,18 +178,12 @@ export function WorkspaceTabStrip({ trailingActions }: { trailingActions?: React
         <Plus className="size-3.5" />
       </Button>
       <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-1">
-        {closedCount > 0 && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("tabs.reopenClosedAria")}
-            title={t("tabs.reopenClosedAria")}
-            onClick={() => void dispatch({ kind: "workspaceTab.undoClose" })}
-          >
-            <RotateCcw className="size-3" />
-          </Button>
-        )}
-        {trailingActions}
+        <div
+          ref={actionsRef}
+          className="me-0.5 flex items-center gap-0.5 border-e border-border pe-1 empty:hidden"
+        />
+        <TabListMenu />
+        <WorkspaceLayoutControls />
       </div>
     </div>
   );

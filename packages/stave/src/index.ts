@@ -15,7 +15,12 @@ export * from "./scheduler";
 export * from "./clef/client";
 export * from "./clef/errors";
 export * from "./state/store";
-export type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "./state/viewTypes";
+export { rankShortcuts } from "./state/workspaceShortcuts";
+export type {
+  ShortcutPreferences,
+  WorkspaceLayoutMode,
+  WorkspaceTabDescriptor,
+} from "./state/viewTypes";
 export { projectMainSession, panelKeyForSession } from "./state/projectSessions";
 export { panelWidth, PANEL_LIMITS } from "./state/panelStorage";
 export { isBoundResource, activeWorkspaceDir } from "./state/resourceTabs";

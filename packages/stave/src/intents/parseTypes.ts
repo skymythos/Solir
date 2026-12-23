@@ -145,6 +145,7 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
     };
     readonly "workspaceTab.select": {
       readonly kind: "workspaceTab.select";
+      readonly replaceTabId?: NonEmptyTrimmedString;
       readonly tabId: NonEmptyTrimmedString;
       readonly layoutMode?: WorkspaceLayoutMode;
     };

@@ -1,24 +1,13 @@
 import { restoreDraft, persistDrafts } from "./draftStorage";
-import { pruneRemovedViews, sessionViewKey } from "./projectSessions";
+import { pruneRemovedViews, currentSessionViewKey } from "./projectSessions";
 import type { SessionSummary } from "@solir/protocol";
-import type { StaveState, StaveStoreApi } from "./types";
+import { parseWorkbenchTab, type StaveState, type StaveStoreApi } from "./types";
 import { clearUnreadEntry } from "./orchestrationState";
 import { resolveCliSelection, newDraftRuntime } from "./cliSelection";
 import { initialDrafts } from "./initialDefaults";
 import { protectedFile } from "./fileDocuments";
-import { initialWidths, loadPanel, savePanel } from "./panelStorage";
+import { panelChanged, initialWindowPreferences, loadPanel, savePanel } from "./panelStorage";
 import type { PanelLayout, SessionView, ViewStorage } from "./viewTypes";
-import { parseWorkbenchTab } from "./types";
-
-function keyFor(state: StaveState): string {
-  const { activeSessionId, activeProjectId } = state;
-  return sessionViewKey(
-    state.sessions.find((s) => s.id === activeSessionId),
-    state.projects.find((p) => p.id === activeProjectId),
-    activeSessionId,
-    activeProjectId
-  );
-}
 
 function captureView(s: StaveState): SessionView {
   return {
@@ -102,7 +91,7 @@ export function initialSessionView(
 }
 
 function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
-  const key = keyFor(next);
+  const key = currentSessionViewKey(next);
   if (key === next.sessionViewKey) {
     if (storage && key !== prev.sessionViewKey) savePanel(storage, key, next);
     return next;
@@ -185,14 +174,6 @@ function locationChanged(prev: StaveState, next: StaveState): boolean {
   );
 }
 
-function panelChanged(prev: SessionView, next: SessionView): boolean {
-  return (
-    prev.workspaceTabs !== next.workspaceTabs ||
-    prev.activeWorkspaceTabId !== next.activeWorkspaceTabId ||
-    prev.workspaceLayoutMode !== next.workspaceLayoutMode
-  );
-}
-
 function persistBackgroundPanels(prev: StaveState, next: StaveState, storage?: ViewStorage) {
   if (
     !storage ||
@@ -225,11 +206,11 @@ function applyView(prev: StaveState, next: StaveState, storage?: ViewStorage): S
 }
 
 export function attachSessionViews(store: StaveStoreApi, storage?: ViewStorage): StaveStoreApi {
-  const key = keyFor(store.getState());
+  const key = currentSessionViewKey(store.getState());
   store.setState(
     projectPanel({
       ...store.getState(),
-      ...initialWidths(storage),
+      ...initialWindowPreferences(storage),
       ...loadPanel(storage, key),
       ...restoreDraft(storage, key),
       sessionViewKey: key,

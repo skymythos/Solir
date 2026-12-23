@@ -41,6 +41,16 @@ export function sessionViewKey(
   ]);
 }
 
+export function currentSessionViewKey(state: StaveState): string {
+  const { activeSessionId, activeProjectId } = state;
+  return sessionViewKey(
+    state.sessions.find((s) => s.id === activeSessionId),
+    state.projects.find((p) => p.id === activeProjectId),
+    activeSessionId,
+    activeProjectId
+  );
+}
+
 export function panelKeyForSession(
   session: SessionSummary,
   projects: ReadonlyMap<string, WorkspaceProject>
