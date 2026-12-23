@@ -1,7 +1,15 @@
 import type { IntentDispatcher } from "@solir/stave";
 import type { MessageKey } from "../i18n";
 
-export type BuiltinSlashCommandId = "plan" | "verify" | "compact" | "init" | "status" | "approve";
+export type BuiltinSlashCommandId =
+  | "plan"
+  | "verify"
+  | "compact"
+  | "init"
+  | "status"
+  | "approve"
+  | "fork"
+  | "side";
 
 export interface BuiltinSlashCommand {
   readonly id: BuiltinSlashCommandId;
@@ -22,6 +30,8 @@ export interface BuiltinSlashCommandContext {
 export const BUILTIN_SLASH_COMMANDS: readonly BuiltinSlashCommand[] = [
   { id: "plan", name: "/plan", descKey: "composer.slashPlanDesc" },
   { id: "verify", name: "/verify", descKey: "composer.slashVerifyDesc" },
+  { id: "side", name: "/side", descKey: "sidechat.slash" },
+  { id: "fork", name: "/fork", descKey: "history.slash" },
   { id: "compact", name: "/compact", descKey: "composer.slashCompactDesc" },
   { id: "init", name: "/init", descKey: "composer.slashInitDesc" },
   { id: "status", name: "/status", descKey: "composer.slashStatusDesc" },
@@ -49,6 +59,8 @@ const COMMAND_HANDLERS: Readonly<
     if (!ctx.activeProjectId) return;
     void ctx.dispatch({ kind: "composer.seedDraft", text: "/verify " });
   },
+  side: (ctx) => void ctx.dispatch({ kind: "sidechat.open" }),
+  fork: (ctx) => void ctx.dispatch({ kind: "history.action", action: "fork" }),
   compact: runCompactCommand,
   init: (ctx) => {
     void ctx.dispatch({ kind: "composer.seedDraft", text: INIT_DRAFT_SEED });

@@ -1,3 +1,4 @@
+import { useSideChatLabels } from "./sideChatLabels";
 import { tabCountLabel, WorkspaceLayoutControls } from "./WorkspaceLayoutControls";
 import { useTabMenu } from "./useTabMenu";
 import { useState, type KeyboardEvent } from "react";
@@ -27,6 +28,7 @@ function TabListMenu() {
   const menu = useTabMenu();
   const full = useSlice((s) => s.workspaceLayoutMode === "full");
   const closed = useSlice((s) => s.closedTabUndoStack.length);
+  const labels = useSideChatLabels();
   const count = tabCountLabel(t, openTabs.length);
   return (
     <DropdownMenu>
@@ -65,7 +67,12 @@ function TabListMenu() {
             >
               <Icon className="size-4 shrink-0" />
               <span className="flex-1 truncate">
-                {workspaceLabel(tab, openTabs, browserTabs, t)}
+                {workspaceLabel(tab, {
+                  tabs: openTabs,
+                  browsers: browserTabs,
+                  t,
+                  sideChatLabels: labels,
+                })}
               </span>
               {tab.id === activeId && <Check className="size-4 shrink-0" />}
             </DropdownMenuItem>
@@ -111,6 +118,7 @@ export function WorkspaceTabStrip({
 }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
+  const labels = useSideChatLabels();
   const workspaceTabs = useSlice((s) => s.workspaceTabs);
   const activeWorkspaceTabId = useSlice((s) => s.activeWorkspaceTabId);
   const sessionId = useSlice((s) => s.activeSessionId);
@@ -153,7 +161,12 @@ export function WorkspaceTabStrip({
           <WorkspaceTabPill
             key={tab.id}
             tab={tab}
-            label={workspaceLabel(tab, workspaceTabs, browserTabs, t)}
+            label={workspaceLabel(tab, {
+              tabs: workspaceTabs,
+              browsers: browserTabs,
+              t,
+              sideChatLabels: labels,
+            })}
             isActive={activeWorkspaceTabId === tab.id}
             isDetached={detachedTabIds.includes(detachedTabId(sessionId, tab.id))}
             isDragging={draggedTabId === tab.id}

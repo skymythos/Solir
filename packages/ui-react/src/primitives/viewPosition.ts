@@ -33,12 +33,27 @@ export function viewPosition(owner: object, key: string): ViewPosition {
   return position;
 }
 
-export function useDraftSelection() {
+function focusSideEditor(editor: HTMLTextAreaElement, side: boolean) {
+  if (!side) return;
+  const doc = editor.ownerDocument;
+  const focused = doc.activeElement;
+  if (focused === doc.body || focused?.closest('[role="tab"]'))
+    return editor.focus({ preventScroll: true });
+  if (
+    focused instanceof HTMLTextAreaElement &&
+    focused.id === "solir-composer-input" &&
+    !focused.value
+  )
+    editor.focus({ preventScroll: true });
+}
+
+export function useDraftSelection(side = false) {
   const graph = useStaveGraph();
   const key = useSlice((s) => s.sessionViewKey);
   return useCallback(
     (editor: HTMLTextAreaElement | null) => {
       if (!editor) return;
+      focusSideEditor(editor, side);
       const position = viewPosition(graph, key);
       const saved = position.selection;
       const current = graph.getState();
@@ -73,7 +88,7 @@ export function useDraftSelection() {
         editor.removeEventListener("select", remember);
       };
     },
-    [graph, key]
+    [graph, key, side]
   );
 }
 

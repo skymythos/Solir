@@ -45,6 +45,9 @@ export type SpotlightAction =
   | { readonly kind: "automation.run"; readonly automationId: string }
   | { readonly kind: "host.open"; readonly path: string; readonly app?: string }
   | { readonly kind: "action.newChat" }
+  | { readonly kind: "action.openSideChat" }
+  | { readonly kind: "action.focusSideChat"; readonly tabId: string }
+  | { readonly kind: "action.toggleChatFocus" }
   | { readonly kind: "action.openDiff" }
   | { readonly kind: "action.openCleanup" }
   | { readonly kind: "action.newEmployee" }
@@ -73,6 +76,8 @@ export interface SpotlightGroup {
 export interface SpotlightModelInput {
   readonly query: string;
   readonly activeProjectId: string | null;
+  readonly activeSessionId?: string;
+  readonly activeWorkspaceTabId?: string;
   readonly projects: readonly WorkspaceProject[];
   readonly sessions: readonly SessionSummary[];
   readonly sessionSearchHits: readonly SessionSearchHitSummary[];

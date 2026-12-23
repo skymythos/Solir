@@ -28,6 +28,7 @@ function renderMcpCountInline(count: number) {
   );
 }
 
+import { SideChatList } from "./workbench/SideChatSummary";
 export function SessionOverviewCard() {
   const dispatch = useDispatch();
   const { t } = useI18n();
@@ -56,7 +57,7 @@ export function SessionOverviewCard() {
         </span>
         <OverviewHeaderOverflow
           pendingApprovals={pendingApprovals}
-          onSideChat={() => openTab("sidechat")}
+          onSideChat={() => void dispatch({ kind: "sidechat.open" })}
           onApprovals={() => openTab("tasks")}
           onPlugins={() => void dispatch({ kind: "nav.setTab", tab: "market" })}
         />
@@ -86,6 +87,7 @@ export function SessionOverviewCard() {
         />
       </div>
 
+      <SideChatList />
       <ThreadsFooterSection
         threads={overview.threads}
         expanded={threadsExpanded}

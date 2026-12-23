@@ -1,4 +1,10 @@
-import { closeMany, commitClose, promptFileClose, resolveFileClose } from "./workspaceClose";
+import {
+  resolveSideClose,
+  closeMany,
+  commitClose,
+  promptFileClose,
+  resolveFileClose,
+} from "./workspaceClose";
 import {
   customizeShortcuts,
   DEFAULT_SHORTCUTS,
@@ -30,10 +36,14 @@ import { insertNewTab, selectWorkspaceTabs, renameWorkspaceTab } from "../state/
 import { updateSessionView } from "../state/sessionView";
 import { protectedFile } from "../state/fileDocuments";
 import { formatPromptWithQuote } from "./sendDraft";
+import { openSideChat, canStartSideChat } from "./sideChatController";
 import type { ControllerContext } from "./types";
 import type { WorkspaceTabAppIntent } from "../intents/workspaceTypes";
 
-type WorkspaceTabHandlers = Pick<ParsedIntentRegistry, WorkspaceTabAppIntent["kind"]>;
+type WorkspaceTabHandlers = Pick<
+  ParsedIntentRegistry,
+  WorkspaceTabAppIntent["kind"] | "sidechat.close"
+>;
 
 function openMode(state: StaveState): WorkspaceLayoutMode {
   if (state.workspaceLayoutMode === "full") return "full";
@@ -73,6 +83,8 @@ export function toggleWorkbench(ctx: ControllerContext, kind?: WorkbenchTab) {
 
 export function toggleSideChat(ctx: ControllerContext, quote?: string) {
   const state = ctx.store.getState();
+  const parent = canStartSideChat(state);
+  if (parent?.revision) return openSideChat(ctx, { kind: "sidechat.open", quote });
   if (!quote && state.workbenchOpen && state.workbenchTab === "sidechat")
     return setPanel(ctx, "chat");
   if (quote)
@@ -185,6 +197,7 @@ function updateShortcuts(ctx: ControllerContext, value: ShortcutPreferences) {
 
 export function createWorkspaceTabHandlers(ctx: ControllerContext): WorkspaceTabHandlers {
   return {
+    "sidechat.close": (intent) => resolveSideClose(ctx, intent),
     "workspaceTab.new": ({ afterId }) => {
       const state = ctx.store.getState();
       const next = insertNewTab(state, afterId);

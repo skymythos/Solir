@@ -15,6 +15,7 @@ import {
 import { applyWorkspaceRemoval } from "./sessionPurgeState";
 import { refreshProjectWorkspace } from "./projectHelpers";
 import { loadSessionBlocks } from "./sessionBlockLoader";
+import { openSideChat } from "./sideChatController";
 import { recheckReceipt } from "./sendReceipt";
 import { projectRun } from "./syncTurnReducers";
 import { runWithErrorToast, type ControllerContext } from "./types";
@@ -23,6 +24,23 @@ export async function selectSession(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.select">
 ): Promise<void> {
+  const state = ctx.store.getState();
+  const child = state.sessions.find((row) => row.id === intent.sessionId && row.sideChat);
+  if (!child) return selectMainChat(ctx, intent);
+  const parent = state.sessions.find(
+    (row) => row.id === child.parentSessionId && !row.archived && !row.sideChat
+  );
+  if (!parent || child.archived || parent.projectId !== child.projectId)
+    return ctx.showToast(ctx.i18n.t("web:sidechat.expired"));
+  const loading = selectMainChat(ctx, { kind: "session.select", sessionId: parent.id });
+  await openSideChat(ctx, { kind: "sidechat.open", targetId: child.id });
+  await loading;
+}
+
+async function selectMainChat(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.select">
+) {
   let nextProjectId: string | null = null;
   ctx.store.setState((prev) => {
     const targetSession = prev.sessions.find((s) => s.id === intent.sessionId);

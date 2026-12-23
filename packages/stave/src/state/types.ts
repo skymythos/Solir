@@ -108,6 +108,12 @@ export interface StaveState
     StaveExtensibilityState,
     StaveRemoteAndDelightState,
     StaveWorkspaceOpsState {
+  readonly sideClose?: {
+    readonly token: string;
+    readonly viewKey: string;
+    readonly draft: string;
+    readonly tabs: readonly import("./viewTypes").WorkspaceTabDescriptor[];
+  };
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;

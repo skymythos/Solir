@@ -5,6 +5,9 @@ function localOnly(o: RawIntentObject): never {
 }
 
 export const LOCAL_ACTIONS = {
+  "sidechat.open": localOnly,
+  "sidechat.close": localOnly,
+  "sidechat.append": localOnly,
   "history.action": localOnly,
   "viewer.switch": localOnly,
   "navigation.settings": localOnly,

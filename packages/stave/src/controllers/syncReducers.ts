@@ -82,7 +82,11 @@ function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveSta
   const streamingPatch = startedBlockPatch(state, block);
   if (!streamingPatch) return {};
   const isLoaded = Boolean(state.loadedSessionIds[block.sessionId]);
-  if (!isLoaded && block.sessionId !== state.activeSessionId) {
+  if (
+    !isLoaded &&
+    block.sessionId !== state.activeSessionId &&
+    block.sessionId !== visibleSideChatId(state)
+  ) {
     return { ...streamingPatch, unreadBySession };
   }
   const nextIds = appendUniqueBlockId(existing, block.id);
@@ -130,7 +134,12 @@ function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveS
   assertInv08StateSafety(block);
   const isLoaded = Boolean(state.loadedSessionIds[block.sessionId]);
   const hasBlock = Boolean(state.blocksById[block.id]);
-  if (!hasBlock && !isLoaded && block.sessionId !== state.activeSessionId) {
+  if (
+    !hasBlock &&
+    !isLoaded &&
+    block.sessionId !== state.activeSessionId &&
+    block.sessionId !== visibleSideChatId(state)
+  ) {
     return {};
   }
   const existing = state.blockIdsBySession[block.sessionId] ?? [];

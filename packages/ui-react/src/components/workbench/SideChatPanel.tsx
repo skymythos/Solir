@@ -1,130 +1,170 @@
-import { useCallback, type FormEvent, type KeyboardEvent } from "react";
+import { useMemo, type ReactNode } from "react";
+import { LoaderCircle, MessageSquareDashed, MessageSquarePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ArrowUp } from "lucide-react";
+import type { WorkspaceTabDescriptor } from "@solir/stave";
 import { useI18n } from "../../i18n";
-import { useBlock, useDispatch, useSlice } from "../../primitives/StaveContext";
+import { StaveProvider, useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
-import { ScrollArea, Textarea } from "../ui/primitives";
+import { ComposerDock } from "../ComposerDock";
+import { ComposerPortalDock } from "../portal/ComposerPortalDock";
+import { HistoryDialog } from "../dialogs/HistoryDialog";
+import { ChatConversationBody } from "../workspace/WorkspaceSubViews";
+import { SideChatMenu } from "./SideChatSummary";
+import { TabAccessory } from "./TabAccessory";
 
-function SideChatComposerForm({ sessionId }: { sessionId?: string }) {
+const EMPTY: readonly string[] = [];
+
+function EmptySideChat({
+  title,
+  hint,
+  children,
+}: {
+  readonly title: string;
+  readonly hint: string;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 py-4 text-center select-none">
+      <MessageSquareDashed className="mb-1 size-7 text-muted-foreground" strokeWidth={1.5} />
+      <h3 className="text-[15px] font-medium">{title}</h3>
+      <p className="max-w-72 text-[13px] leading-5 text-muted-foreground">{hint}</p>
+      {children}
+    </div>
+  );
+}
+
+function SideChatBody() {
+  const { t } = useI18n();
+  const source = useSlice(
+    (s) => s.sessions.find((c) => c.id === s.activeSessionId)?.parentSessionId
+  );
+  const parent = useSlice((s) => s.sessions.find((p) => p.id === source));
+  let title = t("tabs.sideChat");
+  if (parent?.title) title = t("sidechat.from", { title: parent.title });
+  const ids = useSlice((s) => s.blockIdsBySession[s.activeSessionId] ?? EMPTY);
+  return (
+    <>
+      <HistoryDialog />
+      <ChatConversationBody
+        blockIds={ids}
+        empty={<EmptySideChat title={title} hint={t("sidechat.prompt")} />}
+      />
+      <ComposerPortalDock />
+      <ComposerDock side />
+    </>
+  );
+}
+
+function StartSideChat({ tab }: { readonly tab: WorkspaceTabDescriptor }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const selectedCli = useSlice(
-    (s) => s.sessions.find((item) => item.id === sessionId)?.cli ?? s.selectedCli
+  const ready = useSlice((s) =>
+    s.sessions.some(
+      (row) =>
+        row.id === s.activeSessionId &&
+        !row.archived &&
+        !row.sideChat &&
+        !row.sshHostId &&
+        row.executionEnv !== "remote"
+    )
   );
   const draft = useSlice((s) => s.sideChatDraft);
   const viewKey = useSlice((s) => s.sessionViewKey);
-  const setDraft = (text: string) =>
-    void dispatch({ kind: "composer.edit", text, viewKey, sideChat: true });
-
-  const send = () => {
-    const trimmed = draft.trim();
-    if (!trimmed) return;
-    void dispatch({
-      kind: "sidechat.send",
-      prompt: trimmed,
-      idempotencyKey: `side-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    });
-  };
-
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    send();
-  };
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-      send();
-    }
-  };
-
-  return (
-    <div className="px-3 pt-2 pb-3 sm:pb-4">
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-2 rounded-[18px] border border-border bg-card p-2.5 shadow-sm"
-      >
-        <label htmlFor="solir-sidechat-input" className="sr-only">
-          {t("sidechat.inputLabel")}
-        </label>
-        <Textarea
-          id="solir-sidechat-input"
-          rows={2}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={t("sidechat.placeholder")}
-          className="max-h-32 min-h-[44px] px-1.5 py-0.5 text-[13px]"
-        />
-        <div className="flex items-center justify-between">
-          <span className="px-1.5 font-mono text-xs text-muted-foreground">{selectedCli}</span>
-          <Button
-            type="submit"
-            size="icon"
-            aria-label={t("composer.send")}
-            className="size-8 rounded-full"
-          >
-            <ArrowUp className="size-4" />
+  const submit = () =>
+    void dispatch({ kind: "sidechat.open", replaceTabId: tab.id, prompt: draft });
+  if (tab.sideStatus === "opening")
+    return (
+      <output className="m-auto flex items-center gap-2 text-sm text-muted-foreground">
+        <LoaderCircle className="size-4 motion-safe:animate-spin" />
+        {t("sidechat.opening")}
+      </output>
+    );
+  if (tab.targetId || tab.sideStatus === "failed") {
+    let hint = t("sidechat.expired");
+    if (tab.sideStatus === "failed") hint = t("sidechat.failed");
+    return (
+      <EmptySideChat title={t("sidechat.expiredTitle")} hint={hint}>
+        {ready && (
+          <Button type="button" size="sm" className="mt-2 rounded-full" onClick={submit}>
+            {t("sidechat.start")}
           </Button>
-        </div>
+        )}
+      </EmptySideChat>
+    );
+  }
+  let hint = t("sidechat.empty");
+  if (!ready) hint = t("sidechat.needsChat");
+  return (
+    <>
+      <EmptySideChat title={t("tabs.sideChat")} hint={hint} />
+      <form
+        className="m-3 flex items-end gap-2 rounded-[20px] border border-border bg-card p-3 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <textarea
+          id="solir-sidechat-input"
+          aria-label={t("sidechat.inputLabel")}
+          rows={1}
+          placeholder={t("sidechat.placeholder")}
+          disabled={!ready}
+          value={draft}
+          className="max-h-44 min-h-9 min-w-0 flex-1 resize-none field-sizing-content bg-transparent px-1 py-1.5 text-sm outline-none"
+          onChange={(e) =>
+            void dispatch({ kind: "composer.edit", text: e.target.value, sideChat: true, viewKey })
+          }
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key !== "Enter" || e.shiftKey)
+              return;
+            e.preventDefault();
+            if (!e.repeat) submit();
+          }}
+        />
+        <Button
+          type="submit"
+          className="rounded-full"
+          size="icon"
+          disabled={!ready}
+          aria-label={t("sidechat.start")}
+        >
+          <MessageSquarePlus />
+        </Button>
       </form>
-    </div>
+    </>
   );
 }
 
-function SideChatMessage({ id }: { id: string }) {
-  const block = useBlock(id);
-  if (!block) return null;
-  let style = "mr-4 bg-card";
-  if (block.role === "user") style = "ml-6 bg-secondary";
+export function SideChatPanel({ tab }: { readonly tab: WorkspaceTabDescriptor }) {
+  const graph = useStaveGraph();
+  const { t } = useTranslation("native");
+  const id = useSlice(
+    (s) =>
+      s.sessions.find(
+        (row) =>
+          row.id === tab.targetId &&
+          row.sideChat &&
+          !row.archived &&
+          row.parentSessionId === s.activeSessionId
+      )?.id
+  );
+  const child = useMemo(() => id && graph.sideChat?.(id), [id, graph]);
   return (
     <div
-      className={`rounded-xl border border-border px-3 py-2 text-xs text-foreground whitespace-pre-wrap ${style}`}
+      data-testid="solir-side-chat"
+      aria-label={t("toolbar.sideChatAria")}
+      className="@container flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden [&_.solir-thread-column]:px-3"
     >
-      {block.content}
-    </div>
-  );
-}
-
-export function SideChatPanel({ sessionId }: { sessionId?: string }) {
-  const { t } = useI18n();
-  const { t: tNat } = useTranslation(["web", "native"]);
-  const dispatch = useDispatch();
-  const target = useSlice(
-    (s) => s.sessions.find((item) => item.id === sessionId && !item.archived)?.id
-  );
-  const ids = useSlice((s) => {
-    if (target) return s.blockIdsBySession[target];
-    return undefined;
-  });
-  const load = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (!element || !target) return;
-      void dispatch({ kind: "session.loadBlocks", sessionId: target });
-    },
-    [dispatch, target]
-  );
-
-  return (
-    <div
-      aria-label={tNat("native:toolbar.sideChatAria")}
-      className="flex h-full w-full min-w-0 flex-col overflow-hidden"
-    >
-      <ScrollArea className="flex-1 p-3">
-        <div ref={load} className="space-y-3">
-          {!ids?.length && (
-            <p className="rounded-xl border border-dashed border-border p-3 text-xs leading-relaxed text-muted-foreground">
-              {t("sidechat.empty")}
-            </p>
-          )}
-          {ids?.map((id) => (
-            <SideChatMessage key={id} id={id} />
-          ))}
-        </div>
-      </ScrollArea>
-      <SideChatComposerForm sessionId={target} />
+      <TabAccessory>
+        <SideChatMenu />
+      </TabAccessory>
+      {child && (
+        <StaveProvider key={id} graph={child}>
+          <SideChatBody />
+        </StaveProvider>
+      )}
+      {!child && <StartSideChat tab={tab} />}
     </div>
   );
 }

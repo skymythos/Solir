@@ -87,6 +87,7 @@ function matchingFiles(files: readonly WorkspaceFileNode[], query: string, seen:
 }
 
 export interface LauncherContext {
+  readonly sideChatLabels?: ReadonlyMap<string, string>;
   readonly tools: readonly WorkbenchTool[];
   readonly locale: string;
   readonly nativeTitles: ReadonlyMap<string, string>;
@@ -114,7 +115,7 @@ function tabDetail(tab: WorkspaceTabDescriptor, ctx: LauncherContext) {
 function matchingTab(tab: WorkspaceTabDescriptor, ctx: LauncherContext, query: string) {
   if (tab.kind === "newtab") return null;
   const browser = ctx.browsers.find((b) => tab.kind === "browser" && b.tabId === tab.targetId);
-  const title = workspaceLabel(tab, ctx.tabs, ctx.browsers, ctx.t);
+  const title = workspaceLabel(tab, ctx);
   const extra = extraTabText(tab, browser?.url);
   const values = [title, extra].map((v) => v.toLowerCase());
   const nativeTitle = ctx.nativeTitles.get(tab.kind);

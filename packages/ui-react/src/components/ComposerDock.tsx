@@ -16,12 +16,38 @@ import { ComposerQuoteBar } from "./ComposerQuoteBar";
 import { ComposerSlashMenu, MountedCapabilityPills } from "./ComposerSlashMenu";
 import { useComposerController } from "./useComposerController";
 
-export function ComposerDock() {
+export function ComposerDock({ side = false }: { readonly side?: boolean } = {}) {
   const key = useSlice((s) => s.sessionViewKey);
-  return <SessionComposer key={key} />;
+  return <SessionComposer key={key} side={side} />;
 }
 
-function SessionComposer() {
+function ComposerSuggestions({ c }: { readonly c: ReturnType<typeof useComposerController> }) {
+  return (
+    <div className="solir-thin-scroll absolute inset-x-0 bottom-full z-30 max-h-[min(45dvh,320px)] overflow-y-auto overscroll-contain empty:hidden">
+      {c.slashQuery !== null && (
+        <ComposerSlashMenu
+          query={c.slashQuery}
+          items={c.slashItems}
+          selectedIndex={c.selectedIndex}
+          onSelect={c.selectSlashEntry}
+          onDismiss={c.dismissPopover}
+        />
+      )}
+      {c.slashQuery === null && c.activeMention !== null && (
+        <ComposerMentionMenu
+          mention={c.activeMention}
+          items={c.mentionItems}
+          selectedIndex={c.selectedIndex}
+          onSelect={c.selectMentionEntry}
+          onDismiss={c.dismissPopover}
+        />
+      )}
+    </div>
+  );
+}
+function SessionComposer({ side }: { readonly side: boolean }) {
+  let inputId = "solir-composer-input";
+  if (side) inputId = "solir-sidechat-input";
   const { t } = useI18n();
   const c = useComposerController();
   const restoreQueue = useRestoreQueue();
@@ -32,27 +58,8 @@ function SessionComposer() {
       className="solir-thread-column pointer-events-none relative z-20 shrink-0 pb-1.5"
     >
       <div ref={restoreQueue} className="pointer-events-auto relative w-full">
-        <div className="solir-thin-scroll absolute inset-x-0 bottom-full z-30 max-h-[min(45dvh,320px)] overflow-y-auto overscroll-contain empty:hidden">
-          {c.slashQuery !== null && (
-            <ComposerSlashMenu
-              query={c.slashQuery}
-              items={c.slashItems}
-              selectedIndex={c.selectedIndex}
-              onSelect={c.selectSlashEntry}
-              onDismiss={c.dismissPopover}
-            />
-          )}
-          {c.slashQuery === null && c.activeMention !== null && (
-            <ComposerMentionMenu
-              mention={c.activeMention}
-              items={c.mentionItems}
-              selectedIndex={c.selectedIndex}
-              onSelect={c.selectMentionEntry}
-              onDismiss={c.dismissPopover}
-            />
-          )}
-        </div>
-        <VerifiedChangeBar />
+        <ComposerSuggestions c={c} />
+        {!side && <VerifiedChangeBar />}
         <ComposerQueueTray />
         {c.offline && (
           <p role="alert" className="mb-2 px-3 text-xs text-muted-foreground">
@@ -90,10 +97,11 @@ function SessionComposer() {
             <ComposerQuoteBar />
             <MountedCapabilityPills />
             <AttachmentPills />
-            <label htmlFor="solir-composer-input" className="sr-only">
-              {t("composer.placeholder")}
+            <label htmlFor={inputId} className="sr-only">
+              {side && t("sidechat.inputLabel")}
+              {!side && t("composer.placeholder")}
             </label>
-            <DraftEditor controller={c} />
+            <DraftEditor controller={c} inputId={inputId} side={side} />
             <ComposerToolbar
               onSteer={() => c.submitPrompt(true)}
               canSend={c.canSend}
@@ -117,20 +125,28 @@ function DropFilesHint() {
   );
 }
 
-function DraftEditor({ controller: c }: { controller: ReturnType<typeof useComposerController> }) {
+function DraftEditor({
+  controller: c,
+  inputId,
+  side,
+}: {
+  controller: ReturnType<typeof useComposerController>;
+  inputId: string;
+  side: boolean;
+}) {
   const { t } = useI18n();
-  const editor = useDraftSelection();
+  const editor = useDraftSelection(side);
   return (
     <Textarea
       ref={editor}
-      id="solir-composer-input"
+      id={inputId}
       spellCheck={false}
       rows={1}
       value={c.draft}
       onChange={(e) => c.onDraftChange(e.target.value)}
       onKeyDown={c.onKeyDown}
       onPaste={c.onPaste}
-      placeholder={t("composer.placeholder")}
+      placeholder={(side && t("sidechat.placeholder")) || t("composer.placeholder")}
       className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
     />
   );

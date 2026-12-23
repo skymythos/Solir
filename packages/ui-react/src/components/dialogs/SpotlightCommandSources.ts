@@ -1,3 +1,4 @@
+import { sideChatActions } from "./sideChatActions";
 import type { WorkspaceProject } from "@solir/protocol";
 import type { StaveState } from "@solir/stave";
 import type { TranslateFn } from "../../i18n";
@@ -131,7 +132,7 @@ function buildProjectAndSessionItems(input: SpotlightModelInput): readonly Spotl
       icon: "session",
       title: session.title,
       subtitle: session.branch || session.updatedAt,
-      badge: session.cli,
+      badge: (session.sideChat && input.t("tabs.sideChat")) || session.cli,
       keywords: ["session", "chat", "thread", session.cli, session.branch ?? ""],
       action: { kind: "session.select", sessionId: session.id },
     });
@@ -242,6 +243,7 @@ export function collectSpotlightCandidates(input: SpotlightModelInput): readonly
   const activeProjectDir = resolveActiveProjectDir(input.projects, input.activeProjectId);
   return [
     ...buildQuickActionItems(input.t),
+    ...sideChatActions(input),
     ...buildHostAppItems(input.hostApps, activeProjectDir, input.t),
     ...buildProjectAndSessionItems(input),
     ...buildFileTabSettingItems(input),

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { ConversationDetailMode, StreamBlock, StreamBlockKind } from "@solir/protocol";
 import { GitMerge, Info, PackageCheck } from "lucide-react";
 import { useI18n } from "../i18n";
-import { buildQuoteExcerpt } from "../lib/quoteFormatting";
+import { buildQuoteExcerpt, messageExcerpt } from "../lib/quoteFormatting";
 import { useBlock, useDispatch, useSlice } from "../primitives/StaveContext";
 import { A2uiSurfaceBlock } from "./a2ui/A2uiSurfaceBlock";
 import { RevertCheckpointDialog } from "./dialogs/RevertCheckpointDialog";
@@ -231,7 +231,11 @@ export function StreamBlockRow({
     });
   };
   const handleOpenSideChat = () => {
-    void dispatch({ kind: "ui.toggleSideChat", quote: buildQuoteExcerpt(block.content) });
+    void dispatch({
+      kind: "sidechat.open",
+      blockId: block.id,
+      quote: messageExcerpt(block.content),
+    });
   };
   const handleEdit = () => {
     if (local && block.meta?.eventSeq && !block.id.startsWith("blk-steer-")) {

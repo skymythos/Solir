@@ -1,5 +1,5 @@
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { GitBranch, RefreshCw } from "lucide-react";
+import { GitBranch, RefreshCw, CornerUpLeft } from "lucide-react";
 import { CopyButton } from "./CopyButton";
 import { MessageSquarePlus, Pencil, Quote, RotateCcw } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
@@ -59,6 +59,44 @@ function HistoryActions({ block, t }: MessageProps) {
     </>
   );
 }
+function SideActions({
+  block,
+  t,
+  onOpenSideChat,
+}: MessageProps & { readonly onOpenSideChat?: () => void }) {
+  const dispatch = useDispatch();
+  const row = useSlice((s) => s.sessions.find((x) => x.id === block.sessionId));
+  const user = block.role === "user";
+  return (
+    <>
+      {" "}
+      {onOpenSideChat && !row?.sideChat && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          title={t("stream.sideChatFollowup")}
+          aria-label={t("stream.sideChatFollowup")}
+          onClick={onOpenSideChat}
+        >
+          <MessageSquarePlus />
+        </Button>
+      )}
+      {row?.sideChat && !user && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("sidechat.copyAnswer")}
+          title={t("sidechat.copyAnswer")}
+          onClick={() => void dispatch({ kind: "sidechat.append", blockId: block.id })}
+        >
+          <CornerUpLeft />
+        </Button>
+      )}
+    </>
+  );
+}
 export function MessageActions({
   block,
   t,
@@ -108,18 +146,7 @@ export function MessageActions({
         </Button>
       )}
       <HistoryActions block={block} t={t} />
-      {onOpenSideChat && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={t("stream.sideChatFollowup")}
-          aria-label={t("stream.sideChatFollowup")}
-          onClick={onOpenSideChat}
-        >
-          <MessageSquarePlus />
-        </Button>
-      )}
+      <SideActions block={block} t={t} onOpenSideChat={onOpenSideChat} />
       {onRevert && (
         <Button
           type="button"
