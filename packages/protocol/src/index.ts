@@ -61,6 +61,10 @@ export type {
 } from "./connectorTypes";
 
 export interface PtySessionSummary {
+  readonly replacesSessionId?: string;
+  readonly ownerSessionId?: string;
+  readonly sourceKey?: string;
+  readonly hasInput?: boolean;
   readonly sessionId: string;
   readonly projectId: string;
   readonly cwd: string;
@@ -150,6 +154,7 @@ export interface SessionSummary {
   readonly updatedAt: string;
   readonly archived?: boolean;
   readonly baseCommit?: string;
+  readonly baselineRevision?: string;
   readonly worktreeMode?: string;
   readonly executionEnv?: ExecutionEnvironmentName;
   readonly clusterId?: string;
@@ -220,6 +225,7 @@ export interface AutomationSummary {
 }
 
 export interface DiffFileSummary {
+  readonly generated?: boolean;
   readonly path: string;
   readonly added: number;
   readonly deleted: number;

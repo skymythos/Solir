@@ -157,6 +157,8 @@ export interface AuditReceiptItem {
 }
 
 export interface InlineDiffReviewNote {
+  readonly lineStart?: number;
+  readonly side?: "old" | "new";
   readonly id: string;
   readonly projectId: string;
   readonly filePath: string;

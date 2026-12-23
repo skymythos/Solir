@@ -1165,6 +1165,7 @@ type PluginEntry struct {
 	ConfigSchema          []*PluginConfigFieldSpec `protobuf:"bytes,19,rep,name=config_schema,json=configSchema,proto3" json:"config_schema,omitempty"`
 	ConfigValues          map[string]string        `protobuf:"bytes,20,rep,name=config_values,json=configValues,proto3" json:"config_values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	RuntimeStatus         *PluginRuntimeStatus     `protobuf:"bytes,21,opt,name=runtime_status,json=runtimeStatus,proto3" json:"runtime_status,omitempty"`
+	Viewers               []*PluginFileViewer      `protobuf:"bytes,22,rep,name=viewers,proto3" json:"viewers,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1346,6 +1347,281 @@ func (x *PluginEntry) GetRuntimeStatus() *PluginRuntimeStatus {
 	return nil
 }
 
+func (x *PluginEntry) GetViewers() []*PluginFileViewer {
+	if x != nil {
+		return x.Viewers
+	}
+	return nil
+}
+
+type PluginFileViewer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Extensions    []string               `protobuf:"bytes,3,rep,name=extensions,proto3" json:"extensions,omitempty"`
+	Format        string                 `protobuf:"bytes,4,opt,name=format,proto3" json:"format,omitempty"`
+	Key           string                 `protobuf:"bytes,5,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginFileViewer) Reset() {
+	*x = PluginFileViewer{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginFileViewer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginFileViewer) ProtoMessage() {}
+
+func (x *PluginFileViewer) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginFileViewer.ProtoReflect.Descriptor instead.
+func (*PluginFileViewer) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *PluginFileViewer) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PluginFileViewer) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PluginFileViewer) GetExtensions() []string {
+	if x != nil {
+		return x.Extensions
+	}
+	return nil
+}
+
+func (x *PluginFileViewer) GetFormat() string {
+	if x != nil {
+		return x.Format
+	}
+	return ""
+}
+
+func (x *PluginFileViewer) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+type FileViewerRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Revision      string                 `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
+	Action        string                 `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`
+	Handler       string                 `protobuf:"bytes,6,opt,name=handler,proto3" json:"handler,omitempty"`
+	Grant         string                 `protobuf:"bytes,7,opt,name=grant,proto3" json:"grant,omitempty"`
+	Receipt       string                 `protobuf:"bytes,8,opt,name=receipt,proto3" json:"receipt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileViewerRequest) Reset() {
+	*x = FileViewerRequest{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileViewerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileViewerRequest) ProtoMessage() {}
+
+func (x *FileViewerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileViewerRequest.ProtoReflect.Descriptor instead.
+func (*FileViewerRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *FileViewerRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *FileViewerRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *FileViewerRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FileViewerRequest) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *FileViewerRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *FileViewerRequest) GetHandler() string {
+	if x != nil {
+		return x.Handler
+	}
+	return ""
+}
+
+func (x *FileViewerRequest) GetGrant() string {
+	if x != nil {
+		return x.Grant
+	}
+	return ""
+}
+
+func (x *FileViewerRequest) GetReceipt() string {
+	if x != nil {
+		return x.Receipt
+	}
+	return ""
+}
+
+type FileViewerResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Handler       string                 `protobuf:"bytes,1,opt,name=handler,proto3" json:"handler,omitempty"`
+	Preference    string                 `protobuf:"bytes,2,opt,name=preference,proto3" json:"preference,omitempty"`
+	Format        string                 `protobuf:"bytes,3,opt,name=format,proto3" json:"format,omitempty"`
+	Content       string                 `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
+	Revision      string                 `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	Status        string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
+	Receipt       string                 `protobuf:"bytes,7,opt,name=receipt,proto3" json:"receipt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileViewerResponse) Reset() {
+	*x = FileViewerResponse{}
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileViewerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileViewerResponse) ProtoMessage() {}
+
+func (x *FileViewerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileViewerResponse.ProtoReflect.Descriptor instead.
+func (*FileViewerResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *FileViewerResponse) GetHandler() string {
+	if x != nil {
+		return x.Handler
+	}
+	return ""
+}
+
+func (x *FileViewerResponse) GetPreference() string {
+	if x != nil {
+		return x.Preference
+	}
+	return ""
+}
+
+func (x *FileViewerResponse) GetFormat() string {
+	if x != nil {
+		return x.Format
+	}
+	return ""
+}
+
+func (x *FileViewerResponse) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *FileViewerResponse) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *FileViewerResponse) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *FileViewerResponse) GetReceipt() string {
+	if x != nil {
+		return x.Receipt
+	}
+	return ""
+}
+
 type PluginsListRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1354,7 +1630,7 @@ type PluginsListRequest struct {
 
 func (x *PluginsListRequest) Reset() {
 	*x = PluginsListRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[13]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1366,7 +1642,7 @@ func (x *PluginsListRequest) String() string {
 func (*PluginsListRequest) ProtoMessage() {}
 
 func (x *PluginsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[13]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1379,7 +1655,7 @@ func (x *PluginsListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginsListRequest.ProtoReflect.Descriptor instead.
 func (*PluginsListRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{13}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{16}
 }
 
 type PluginsListResponse struct {
@@ -1391,7 +1667,7 @@ type PluginsListResponse struct {
 
 func (x *PluginsListResponse) Reset() {
 	*x = PluginsListResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[14]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1403,7 +1679,7 @@ func (x *PluginsListResponse) String() string {
 func (*PluginsListResponse) ProtoMessage() {}
 
 func (x *PluginsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[14]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1416,7 +1692,7 @@ func (x *PluginsListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginsListResponse.ProtoReflect.Descriptor instead.
 func (*PluginsListResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{14}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PluginsListResponse) GetPlugins() []*PluginEntry {
@@ -1441,7 +1717,7 @@ type PluginInstallRequest struct {
 
 func (x *PluginInstallRequest) Reset() {
 	*x = PluginInstallRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[15]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1453,7 +1729,7 @@ func (x *PluginInstallRequest) String() string {
 func (*PluginInstallRequest) ProtoMessage() {}
 
 func (x *PluginInstallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[15]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1466,7 +1742,7 @@ func (x *PluginInstallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginInstallRequest.ProtoReflect.Descriptor instead.
 func (*PluginInstallRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{15}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *PluginInstallRequest) GetPluginId() string {
@@ -1534,7 +1810,7 @@ type PluginUpdateRequest struct {
 
 func (x *PluginUpdateRequest) Reset() {
 	*x = PluginUpdateRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[16]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1546,7 +1822,7 @@ func (x *PluginUpdateRequest) String() string {
 func (*PluginUpdateRequest) ProtoMessage() {}
 
 func (x *PluginUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[16]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1559,7 +1835,7 @@ func (x *PluginUpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginUpdateRequest.ProtoReflect.Descriptor instead.
 func (*PluginUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{16}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *PluginUpdateRequest) GetPluginId() string {
@@ -1628,7 +1904,7 @@ type PluginToggleRequest struct {
 
 func (x *PluginToggleRequest) Reset() {
 	*x = PluginToggleRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[17]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1640,7 +1916,7 @@ func (x *PluginToggleRequest) String() string {
 func (*PluginToggleRequest) ProtoMessage() {}
 
 func (x *PluginToggleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[17]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1653,7 +1929,7 @@ func (x *PluginToggleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginToggleRequest.ProtoReflect.Descriptor instead.
 func (*PluginToggleRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{17}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PluginToggleRequest) GetPluginId() string {
@@ -1679,7 +1955,7 @@ type PluginRemoveRequest struct {
 
 func (x *PluginRemoveRequest) Reset() {
 	*x = PluginRemoveRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[18]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1691,7 +1967,7 @@ func (x *PluginRemoveRequest) String() string {
 func (*PluginRemoveRequest) ProtoMessage() {}
 
 func (x *PluginRemoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[18]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1704,7 +1980,7 @@ func (x *PluginRemoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginRemoveRequest.ProtoReflect.Descriptor instead.
 func (*PluginRemoveRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{18}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PluginRemoveRequest) GetPluginId() string {
@@ -1724,7 +2000,7 @@ type PluginRemoveResponse struct {
 
 func (x *PluginRemoveResponse) Reset() {
 	*x = PluginRemoveResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[19]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1736,7 +2012,7 @@ func (x *PluginRemoveResponse) String() string {
 func (*PluginRemoveResponse) ProtoMessage() {}
 
 func (x *PluginRemoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[19]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1749,7 +2025,7 @@ func (x *PluginRemoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginRemoveResponse.ProtoReflect.Descriptor instead.
 func (*PluginRemoveResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{19}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PluginRemoveResponse) GetPluginId() string {
@@ -1776,7 +2052,7 @@ type PluginConfigureRequest struct {
 
 func (x *PluginConfigureRequest) Reset() {
 	*x = PluginConfigureRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[20]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1788,7 +2064,7 @@ func (x *PluginConfigureRequest) String() string {
 func (*PluginConfigureRequest) ProtoMessage() {}
 
 func (x *PluginConfigureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[20]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1801,7 +2077,7 @@ func (x *PluginConfigureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginConfigureRequest.ProtoReflect.Descriptor instead.
 func (*PluginConfigureRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{20}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PluginConfigureRequest) GetPluginId() string {
@@ -1827,7 +2103,7 @@ type PluginTestConnectionRequest struct {
 
 func (x *PluginTestConnectionRequest) Reset() {
 	*x = PluginTestConnectionRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[21]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1839,7 +2115,7 @@ func (x *PluginTestConnectionRequest) String() string {
 func (*PluginTestConnectionRequest) ProtoMessage() {}
 
 func (x *PluginTestConnectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[21]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1852,7 +2128,7 @@ func (x *PluginTestConnectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginTestConnectionRequest.ProtoReflect.Descriptor instead.
 func (*PluginTestConnectionRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{21}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PluginTestConnectionRequest) GetPluginId() string {
@@ -1875,7 +2151,7 @@ type PluginTestConnectionResponse struct {
 
 func (x *PluginTestConnectionResponse) Reset() {
 	*x = PluginTestConnectionResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[22]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1887,7 +2163,7 @@ func (x *PluginTestConnectionResponse) String() string {
 func (*PluginTestConnectionResponse) ProtoMessage() {}
 
 func (x *PluginTestConnectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[22]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1900,7 +2176,7 @@ func (x *PluginTestConnectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginTestConnectionResponse.ProtoReflect.Descriptor instead.
 func (*PluginTestConnectionResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{22}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *PluginTestConnectionResponse) GetPluginId() string {
@@ -1947,7 +2223,7 @@ type PluginReconnectRequest struct {
 
 func (x *PluginReconnectRequest) Reset() {
 	*x = PluginReconnectRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[23]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1959,7 +2235,7 @@ func (x *PluginReconnectRequest) String() string {
 func (*PluginReconnectRequest) ProtoMessage() {}
 
 func (x *PluginReconnectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[23]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1972,7 +2248,7 @@ func (x *PluginReconnectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginReconnectRequest.ProtoReflect.Descriptor instead.
 func (*PluginReconnectRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{23}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *PluginReconnectRequest) GetPluginId() string {
@@ -1994,7 +2270,7 @@ type PluginActionRequest struct {
 
 func (x *PluginActionRequest) Reset() {
 	*x = PluginActionRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[24]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2006,7 +2282,7 @@ func (x *PluginActionRequest) String() string {
 func (*PluginActionRequest) ProtoMessage() {}
 
 func (x *PluginActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[24]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2019,7 +2295,7 @@ func (x *PluginActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginActionRequest.ProtoReflect.Descriptor instead.
 func (*PluginActionRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{24}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PluginActionRequest) GetPluginId() string {
@@ -2062,7 +2338,7 @@ type PluginActionResponse struct {
 
 func (x *PluginActionResponse) Reset() {
 	*x = PluginActionResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[25]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2074,7 +2350,7 @@ func (x *PluginActionResponse) String() string {
 func (*PluginActionResponse) ProtoMessage() {}
 
 func (x *PluginActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[25]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2087,7 +2363,7 @@ func (x *PluginActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginActionResponse.ProtoReflect.Descriptor instead.
 func (*PluginActionResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{25}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PluginActionResponse) GetPluginId() string {
@@ -2132,7 +2408,7 @@ type PluginRunActionRequest struct {
 
 func (x *PluginRunActionRequest) Reset() {
 	*x = PluginRunActionRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[26]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2144,7 +2420,7 @@ func (x *PluginRunActionRequest) String() string {
 func (*PluginRunActionRequest) ProtoMessage() {}
 
 func (x *PluginRunActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[26]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2157,7 +2433,7 @@ func (x *PluginRunActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginRunActionRequest.ProtoReflect.Descriptor instead.
 func (*PluginRunActionRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{26}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PluginRunActionRequest) GetPluginId() string {
@@ -2218,7 +2494,7 @@ type PluginRunActionResponse struct {
 
 func (x *PluginRunActionResponse) Reset() {
 	*x = PluginRunActionResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[27]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2230,7 +2506,7 @@ func (x *PluginRunActionResponse) String() string {
 func (*PluginRunActionResponse) ProtoMessage() {}
 
 func (x *PluginRunActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[27]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2243,7 +2519,7 @@ func (x *PluginRunActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginRunActionResponse.ProtoReflect.Descriptor instead.
 func (*PluginRunActionResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{27}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *PluginRunActionResponse) GetPluginId() string {
@@ -2319,7 +2595,7 @@ type ConfigImportCandidate struct {
 
 func (x *ConfigImportCandidate) Reset() {
 	*x = ConfigImportCandidate{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[28]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2331,7 +2607,7 @@ func (x *ConfigImportCandidate) String() string {
 func (*ConfigImportCandidate) ProtoMessage() {}
 
 func (x *ConfigImportCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[28]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2344,7 +2620,7 @@ func (x *ConfigImportCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportCandidate.ProtoReflect.Descriptor instead.
 func (*ConfigImportCandidate) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{28}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ConfigImportCandidate) GetId() string {
@@ -2419,7 +2695,7 @@ type ConfigImportPreviewRequest struct {
 
 func (x *ConfigImportPreviewRequest) Reset() {
 	*x = ConfigImportPreviewRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[29]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2431,7 +2707,7 @@ func (x *ConfigImportPreviewRequest) String() string {
 func (*ConfigImportPreviewRequest) ProtoMessage() {}
 
 func (x *ConfigImportPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[29]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2444,7 +2720,7 @@ func (x *ConfigImportPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportPreviewRequest.ProtoReflect.Descriptor instead.
 func (*ConfigImportPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{29}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ConfigImportPreviewRequest) GetSources() []string {
@@ -2464,7 +2740,7 @@ type ConfigImportPreviewResponse struct {
 
 func (x *ConfigImportPreviewResponse) Reset() {
 	*x = ConfigImportPreviewResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[30]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2476,7 +2752,7 @@ func (x *ConfigImportPreviewResponse) String() string {
 func (*ConfigImportPreviewResponse) ProtoMessage() {}
 
 func (x *ConfigImportPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[30]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2489,7 +2765,7 @@ func (x *ConfigImportPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportPreviewResponse.ProtoReflect.Descriptor instead.
 func (*ConfigImportPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{30}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ConfigImportPreviewResponse) GetCandidates() []*ConfigImportCandidate {
@@ -2516,7 +2792,7 @@ type ConfigImportApplyRequest struct {
 
 func (x *ConfigImportApplyRequest) Reset() {
 	*x = ConfigImportApplyRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[31]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2528,7 +2804,7 @@ func (x *ConfigImportApplyRequest) String() string {
 func (*ConfigImportApplyRequest) ProtoMessage() {}
 
 func (x *ConfigImportApplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[31]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2541,7 +2817,7 @@ func (x *ConfigImportApplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportApplyRequest.ProtoReflect.Descriptor instead.
 func (*ConfigImportApplyRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{31}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ConfigImportApplyRequest) GetCandidateIds() []string {
@@ -2570,7 +2846,7 @@ type ConfigImportApplyResponse struct {
 
 func (x *ConfigImportApplyResponse) Reset() {
 	*x = ConfigImportApplyResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[32]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2582,7 +2858,7 @@ func (x *ConfigImportApplyResponse) String() string {
 func (*ConfigImportApplyResponse) ProtoMessage() {}
 
 func (x *ConfigImportApplyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[32]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2595,7 +2871,7 @@ func (x *ConfigImportApplyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigImportApplyResponse.ProtoReflect.Descriptor instead.
 func (*ConfigImportApplyResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{32}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ConfigImportApplyResponse) GetImportedCount() int32 {
@@ -2636,7 +2912,7 @@ type UpdaterCheckRequest struct {
 
 func (x *UpdaterCheckRequest) Reset() {
 	*x = UpdaterCheckRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[33]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2648,7 +2924,7 @@ func (x *UpdaterCheckRequest) String() string {
 func (*UpdaterCheckRequest) ProtoMessage() {}
 
 func (x *UpdaterCheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[33]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2661,7 +2937,7 @@ func (x *UpdaterCheckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdaterCheckRequest.ProtoReflect.Descriptor instead.
 func (*UpdaterCheckRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{33}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *UpdaterCheckRequest) GetManifestJson() string {
@@ -2694,7 +2970,7 @@ type UpdaterStatusResponse struct {
 
 func (x *UpdaterStatusResponse) Reset() {
 	*x = UpdaterStatusResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[34]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2706,7 +2982,7 @@ func (x *UpdaterStatusResponse) String() string {
 func (*UpdaterStatusResponse) ProtoMessage() {}
 
 func (x *UpdaterStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[34]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2719,7 +2995,7 @@ func (x *UpdaterStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdaterStatusResponse.ProtoReflect.Descriptor instead.
 func (*UpdaterStatusResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{34}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *UpdaterStatusResponse) GetCurrentVersion() string {
@@ -2792,7 +3068,7 @@ type UpdaterStageRequest struct {
 
 func (x *UpdaterStageRequest) Reset() {
 	*x = UpdaterStageRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[35]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2804,7 +3080,7 @@ func (x *UpdaterStageRequest) String() string {
 func (*UpdaterStageRequest) ProtoMessage() {}
 
 func (x *UpdaterStageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[35]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2817,7 +3093,7 @@ func (x *UpdaterStageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdaterStageRequest.ProtoReflect.Descriptor instead.
 func (*UpdaterStageRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{35}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *UpdaterStageRequest) GetManifestJson() string {
@@ -2874,7 +3150,7 @@ type UpdaterStageResponse struct {
 
 func (x *UpdaterStageResponse) Reset() {
 	*x = UpdaterStageResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[36]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2886,7 +3162,7 @@ func (x *UpdaterStageResponse) String() string {
 func (*UpdaterStageResponse) ProtoMessage() {}
 
 func (x *UpdaterStageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[36]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2899,7 +3175,7 @@ func (x *UpdaterStageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdaterStageResponse.ProtoReflect.Descriptor instead.
 func (*UpdaterStageResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{36}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *UpdaterStageResponse) GetStaged() bool {
@@ -2947,7 +3223,7 @@ type ExternalSessionCandidate struct {
 
 func (x *ExternalSessionCandidate) Reset() {
 	*x = ExternalSessionCandidate{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[37]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2959,7 +3235,7 @@ func (x *ExternalSessionCandidate) String() string {
 func (*ExternalSessionCandidate) ProtoMessage() {}
 
 func (x *ExternalSessionCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[37]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2972,7 +3248,7 @@ func (x *ExternalSessionCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExternalSessionCandidate.ProtoReflect.Descriptor instead.
 func (*ExternalSessionCandidate) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{37}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ExternalSessionCandidate) GetId() string {
@@ -3047,7 +3323,7 @@ type SessionImportPreviewRequest struct {
 
 func (x *SessionImportPreviewRequest) Reset() {
 	*x = SessionImportPreviewRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[38]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3059,7 +3335,7 @@ func (x *SessionImportPreviewRequest) String() string {
 func (*SessionImportPreviewRequest) ProtoMessage() {}
 
 func (x *SessionImportPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[38]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3072,7 +3348,7 @@ func (x *SessionImportPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionImportPreviewRequest.ProtoReflect.Descriptor instead.
 func (*SessionImportPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{38}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *SessionImportPreviewRequest) GetSources() []string {
@@ -3092,7 +3368,7 @@ type SessionImportPreviewResponse struct {
 
 func (x *SessionImportPreviewResponse) Reset() {
 	*x = SessionImportPreviewResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[39]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3104,7 +3380,7 @@ func (x *SessionImportPreviewResponse) String() string {
 func (*SessionImportPreviewResponse) ProtoMessage() {}
 
 func (x *SessionImportPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[39]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3117,7 +3393,7 @@ func (x *SessionImportPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionImportPreviewResponse.ProtoReflect.Descriptor instead.
 func (*SessionImportPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{39}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SessionImportPreviewResponse) GetCandidates() []*ExternalSessionCandidate {
@@ -3144,7 +3420,7 @@ type SessionImportApplyRequest struct {
 
 func (x *SessionImportApplyRequest) Reset() {
 	*x = SessionImportApplyRequest{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[40]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3156,7 +3432,7 @@ func (x *SessionImportApplyRequest) String() string {
 func (*SessionImportApplyRequest) ProtoMessage() {}
 
 func (x *SessionImportApplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[40]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3169,7 +3445,7 @@ func (x *SessionImportApplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionImportApplyRequest.ProtoReflect.Descriptor instead.
 func (*SessionImportApplyRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{40}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SessionImportApplyRequest) GetCandidateIds() []string {
@@ -3198,7 +3474,7 @@ type SessionImportApplyResponse struct {
 
 func (x *SessionImportApplyResponse) Reset() {
 	*x = SessionImportApplyResponse{}
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[41]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3210,7 +3486,7 @@ func (x *SessionImportApplyResponse) String() string {
 func (*SessionImportApplyResponse) ProtoMessage() {}
 
 func (x *SessionImportApplyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[41]
+	mi := &file_solir_clef_v1_extensibility_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3223,7 +3499,7 @@ func (x *SessionImportApplyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionImportApplyResponse.ProtoReflect.Descriptor instead.
 func (*SessionImportApplyResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{41}
+	return file_solir_clef_v1_extensibility_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *SessionImportApplyResponse) GetImportedCount() int32 {
@@ -3348,7 +3624,7 @@ const file_solir_clef_v1_extensibility_proto_rawDesc = "" +
 	"\x04slot\x18\x03 \x01(\tR\x04slot\x12\x18\n" +
 	"\asummary\x18\x04 \x01(\tR\asummary\x12*\n" +
 	"\x11a2ui_surface_json\x18\x05 \x01(\tR\x0fa2uiSurfaceJson\x12\x18\n" +
-	"\aactions\x18\x06 \x03(\tR\aactions\"\xf9\a\n" +
+	"\aactions\x18\x06 \x03(\tR\aactions\"\xb4\b\n" +
 	"\vPluginEntry\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -3371,10 +3647,40 @@ const file_solir_clef_v1_extensibility_proto_rawDesc = "" +
 	"\x16source_manifest_sha256\x18\x12 \x01(\tR\x14sourceManifestSha256\x12I\n" +
 	"\rconfig_schema\x18\x13 \x03(\v2$.solir.clef.v1.PluginConfigFieldSpecR\fconfigSchema\x12Q\n" +
 	"\rconfig_values\x18\x14 \x03(\v2,.solir.clef.v1.PluginEntry.ConfigValuesEntryR\fconfigValues\x12I\n" +
-	"\x0eruntime_status\x18\x15 \x01(\v2\".solir.clef.v1.PluginRuntimeStatusR\rruntimeStatus\x1a?\n" +
+	"\x0eruntime_status\x18\x15 \x01(\v2\".solir.clef.v1.PluginRuntimeStatusR\rruntimeStatus\x129\n" +
+	"\aviewers\x18\x16 \x03(\v2\x1f.solir.clef.v1.PluginFileViewerR\aviewers\x1a?\n" +
 	"\x11ConfigValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x82\x01\n" +
+	"\x10PluginFileViewer\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1e\n" +
+	"\n" +
+	"extensions\x18\x03 \x03(\tR\n" +
+	"extensions\x12\x16\n" +
+	"\x06format\x18\x04 \x01(\tR\x06format\x12\x10\n" +
+	"\x03key\x18\x05 \x01(\tR\x03key\"\xe3\x01\n" +
+	"\x11FileViewerRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x1a\n" +
+	"\brevision\x18\x04 \x01(\tR\brevision\x12\x16\n" +
+	"\x06action\x18\x05 \x01(\tR\x06action\x12\x18\n" +
+	"\ahandler\x18\x06 \x01(\tR\ahandler\x12\x14\n" +
+	"\x05grant\x18\a \x01(\tR\x05grant\x12\x18\n" +
+	"\areceipt\x18\b \x01(\tR\areceipt\"\xce\x01\n" +
+	"\x12FileViewerResponse\x12\x18\n" +
+	"\ahandler\x18\x01 \x01(\tR\ahandler\x12\x1e\n" +
+	"\n" +
+	"preference\x18\x02 \x01(\tR\n" +
+	"preference\x12\x16\n" +
+	"\x06format\x18\x03 \x01(\tR\x06format\x12\x18\n" +
+	"\acontent\x18\x04 \x01(\tR\acontent\x12\x1a\n" +
+	"\brevision\x18\x05 \x01(\tR\brevision\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\x12\x18\n" +
+	"\areceipt\x18\a \x01(\tR\areceipt\"\x14\n" +
 	"\x12PluginsListRequest\"K\n" +
 	"\x13PluginsListResponse\x124\n" +
 	"\aplugins\x18\x01 \x03(\v2\x1a.solir.clef.v1.PluginEntryR\aplugins\"\xad\x02\n" +
@@ -3572,7 +3878,7 @@ func file_solir_clef_v1_extensibility_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_extensibility_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_solir_clef_v1_extensibility_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
+var file_solir_clef_v1_extensibility_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_solir_clef_v1_extensibility_proto_goTypes = []any{
 	(HookEventKind)(0),                   // 0: solir.clef.v1.HookEventKind
 	(HookTrustStatus)(0),                 // 1: solir.clef.v1.HookTrustStatus
@@ -3590,38 +3896,41 @@ var file_solir_clef_v1_extensibility_proto_goTypes = []any{
 	(*PluginRuntimeStatus)(nil),          // 13: solir.clef.v1.PluginRuntimeStatus
 	(*PluginPanelDescriptor)(nil),        // 14: solir.clef.v1.PluginPanelDescriptor
 	(*PluginEntry)(nil),                  // 15: solir.clef.v1.PluginEntry
-	(*PluginsListRequest)(nil),           // 16: solir.clef.v1.PluginsListRequest
-	(*PluginsListResponse)(nil),          // 17: solir.clef.v1.PluginsListResponse
-	(*PluginInstallRequest)(nil),         // 18: solir.clef.v1.PluginInstallRequest
-	(*PluginUpdateRequest)(nil),          // 19: solir.clef.v1.PluginUpdateRequest
-	(*PluginToggleRequest)(nil),          // 20: solir.clef.v1.PluginToggleRequest
-	(*PluginRemoveRequest)(nil),          // 21: solir.clef.v1.PluginRemoveRequest
-	(*PluginRemoveResponse)(nil),         // 22: solir.clef.v1.PluginRemoveResponse
-	(*PluginConfigureRequest)(nil),       // 23: solir.clef.v1.PluginConfigureRequest
-	(*PluginTestConnectionRequest)(nil),  // 24: solir.clef.v1.PluginTestConnectionRequest
-	(*PluginTestConnectionResponse)(nil), // 25: solir.clef.v1.PluginTestConnectionResponse
-	(*PluginReconnectRequest)(nil),       // 26: solir.clef.v1.PluginReconnectRequest
-	(*PluginActionRequest)(nil),          // 27: solir.clef.v1.PluginActionRequest
-	(*PluginActionResponse)(nil),         // 28: solir.clef.v1.PluginActionResponse
-	(*PluginRunActionRequest)(nil),       // 29: solir.clef.v1.PluginRunActionRequest
-	(*PluginRunActionResponse)(nil),      // 30: solir.clef.v1.PluginRunActionResponse
-	(*ConfigImportCandidate)(nil),        // 31: solir.clef.v1.ConfigImportCandidate
-	(*ConfigImportPreviewRequest)(nil),   // 32: solir.clef.v1.ConfigImportPreviewRequest
-	(*ConfigImportPreviewResponse)(nil),  // 33: solir.clef.v1.ConfigImportPreviewResponse
-	(*ConfigImportApplyRequest)(nil),     // 34: solir.clef.v1.ConfigImportApplyRequest
-	(*ConfigImportApplyResponse)(nil),    // 35: solir.clef.v1.ConfigImportApplyResponse
-	(*UpdaterCheckRequest)(nil),          // 36: solir.clef.v1.UpdaterCheckRequest
-	(*UpdaterStatusResponse)(nil),        // 37: solir.clef.v1.UpdaterStatusResponse
-	(*UpdaterStageRequest)(nil),          // 38: solir.clef.v1.UpdaterStageRequest
-	(*UpdaterStageResponse)(nil),         // 39: solir.clef.v1.UpdaterStageResponse
-	(*ExternalSessionCandidate)(nil),     // 40: solir.clef.v1.ExternalSessionCandidate
-	(*SessionImportPreviewRequest)(nil),  // 41: solir.clef.v1.SessionImportPreviewRequest
-	(*SessionImportPreviewResponse)(nil), // 42: solir.clef.v1.SessionImportPreviewResponse
-	(*SessionImportApplyRequest)(nil),    // 43: solir.clef.v1.SessionImportApplyRequest
-	(*SessionImportApplyResponse)(nil),   // 44: solir.clef.v1.SessionImportApplyResponse
-	nil,                                  // 45: solir.clef.v1.PluginRuntimeStatus.ConfiguredRefsEntry
-	nil,                                  // 46: solir.clef.v1.PluginEntry.ConfigValuesEntry
-	nil,                                  // 47: solir.clef.v1.PluginConfigureRequest.ConfigValuesEntry
+	(*PluginFileViewer)(nil),             // 16: solir.clef.v1.PluginFileViewer
+	(*FileViewerRequest)(nil),            // 17: solir.clef.v1.FileViewerRequest
+	(*FileViewerResponse)(nil),           // 18: solir.clef.v1.FileViewerResponse
+	(*PluginsListRequest)(nil),           // 19: solir.clef.v1.PluginsListRequest
+	(*PluginsListResponse)(nil),          // 20: solir.clef.v1.PluginsListResponse
+	(*PluginInstallRequest)(nil),         // 21: solir.clef.v1.PluginInstallRequest
+	(*PluginUpdateRequest)(nil),          // 22: solir.clef.v1.PluginUpdateRequest
+	(*PluginToggleRequest)(nil),          // 23: solir.clef.v1.PluginToggleRequest
+	(*PluginRemoveRequest)(nil),          // 24: solir.clef.v1.PluginRemoveRequest
+	(*PluginRemoveResponse)(nil),         // 25: solir.clef.v1.PluginRemoveResponse
+	(*PluginConfigureRequest)(nil),       // 26: solir.clef.v1.PluginConfigureRequest
+	(*PluginTestConnectionRequest)(nil),  // 27: solir.clef.v1.PluginTestConnectionRequest
+	(*PluginTestConnectionResponse)(nil), // 28: solir.clef.v1.PluginTestConnectionResponse
+	(*PluginReconnectRequest)(nil),       // 29: solir.clef.v1.PluginReconnectRequest
+	(*PluginActionRequest)(nil),          // 30: solir.clef.v1.PluginActionRequest
+	(*PluginActionResponse)(nil),         // 31: solir.clef.v1.PluginActionResponse
+	(*PluginRunActionRequest)(nil),       // 32: solir.clef.v1.PluginRunActionRequest
+	(*PluginRunActionResponse)(nil),      // 33: solir.clef.v1.PluginRunActionResponse
+	(*ConfigImportCandidate)(nil),        // 34: solir.clef.v1.ConfigImportCandidate
+	(*ConfigImportPreviewRequest)(nil),   // 35: solir.clef.v1.ConfigImportPreviewRequest
+	(*ConfigImportPreviewResponse)(nil),  // 36: solir.clef.v1.ConfigImportPreviewResponse
+	(*ConfigImportApplyRequest)(nil),     // 37: solir.clef.v1.ConfigImportApplyRequest
+	(*ConfigImportApplyResponse)(nil),    // 38: solir.clef.v1.ConfigImportApplyResponse
+	(*UpdaterCheckRequest)(nil),          // 39: solir.clef.v1.UpdaterCheckRequest
+	(*UpdaterStatusResponse)(nil),        // 40: solir.clef.v1.UpdaterStatusResponse
+	(*UpdaterStageRequest)(nil),          // 41: solir.clef.v1.UpdaterStageRequest
+	(*UpdaterStageResponse)(nil),         // 42: solir.clef.v1.UpdaterStageResponse
+	(*ExternalSessionCandidate)(nil),     // 43: solir.clef.v1.ExternalSessionCandidate
+	(*SessionImportPreviewRequest)(nil),  // 44: solir.clef.v1.SessionImportPreviewRequest
+	(*SessionImportPreviewResponse)(nil), // 45: solir.clef.v1.SessionImportPreviewResponse
+	(*SessionImportApplyRequest)(nil),    // 46: solir.clef.v1.SessionImportApplyRequest
+	(*SessionImportApplyResponse)(nil),   // 47: solir.clef.v1.SessionImportApplyResponse
+	nil,                                  // 48: solir.clef.v1.PluginRuntimeStatus.ConfiguredRefsEntry
+	nil,                                  // 49: solir.clef.v1.PluginEntry.ConfigValuesEntry
+	nil,                                  // 50: solir.clef.v1.PluginConfigureRequest.ConfigValuesEntry
 }
 var file_solir_clef_v1_extensibility_proto_depIdxs = []int32{
 	0,  // 0: solir.clef.v1.HookEntry.event:type_name -> solir.clef.v1.HookEventKind
@@ -3629,21 +3938,22 @@ var file_solir_clef_v1_extensibility_proto_depIdxs = []int32{
 	3,  // 2: solir.clef.v1.HooksListResponse.hooks:type_name -> solir.clef.v1.HookEntry
 	9,  // 3: solir.clef.v1.AutomationRunHistoryResponse.runs:type_name -> solir.clef.v1.AutomationRunRecord
 	2,  // 4: solir.clef.v1.PluginRuntimeStatus.state:type_name -> solir.clef.v1.PluginConnectionState
-	45, // 5: solir.clef.v1.PluginRuntimeStatus.configured_refs:type_name -> solir.clef.v1.PluginRuntimeStatus.ConfiguredRefsEntry
+	48, // 5: solir.clef.v1.PluginRuntimeStatus.configured_refs:type_name -> solir.clef.v1.PluginRuntimeStatus.ConfiguredRefsEntry
 	14, // 6: solir.clef.v1.PluginEntry.panels:type_name -> solir.clef.v1.PluginPanelDescriptor
 	12, // 7: solir.clef.v1.PluginEntry.config_schema:type_name -> solir.clef.v1.PluginConfigFieldSpec
-	46, // 8: solir.clef.v1.PluginEntry.config_values:type_name -> solir.clef.v1.PluginEntry.ConfigValuesEntry
+	49, // 8: solir.clef.v1.PluginEntry.config_values:type_name -> solir.clef.v1.PluginEntry.ConfigValuesEntry
 	13, // 9: solir.clef.v1.PluginEntry.runtime_status:type_name -> solir.clef.v1.PluginRuntimeStatus
-	15, // 10: solir.clef.v1.PluginsListResponse.plugins:type_name -> solir.clef.v1.PluginEntry
-	47, // 11: solir.clef.v1.PluginConfigureRequest.config_values:type_name -> solir.clef.v1.PluginConfigureRequest.ConfigValuesEntry
-	2,  // 12: solir.clef.v1.PluginTestConnectionResponse.state:type_name -> solir.clef.v1.PluginConnectionState
-	31, // 13: solir.clef.v1.ConfigImportPreviewResponse.candidates:type_name -> solir.clef.v1.ConfigImportCandidate
-	40, // 14: solir.clef.v1.SessionImportPreviewResponse.candidates:type_name -> solir.clef.v1.ExternalSessionCandidate
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	16, // 10: solir.clef.v1.PluginEntry.viewers:type_name -> solir.clef.v1.PluginFileViewer
+	15, // 11: solir.clef.v1.PluginsListResponse.plugins:type_name -> solir.clef.v1.PluginEntry
+	50, // 12: solir.clef.v1.PluginConfigureRequest.config_values:type_name -> solir.clef.v1.PluginConfigureRequest.ConfigValuesEntry
+	2,  // 13: solir.clef.v1.PluginTestConnectionResponse.state:type_name -> solir.clef.v1.PluginConnectionState
+	34, // 14: solir.clef.v1.ConfigImportPreviewResponse.candidates:type_name -> solir.clef.v1.ConfigImportCandidate
+	43, // 15: solir.clef.v1.SessionImportPreviewResponse.candidates:type_name -> solir.clef.v1.ExternalSessionCandidate
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_extensibility_proto_init() }
@@ -3657,7 +3967,7 @@ func file_solir_clef_v1_extensibility_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_extensibility_proto_rawDesc), len(file_solir_clef_v1_extensibility_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   45,
+			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -159,6 +159,36 @@ message PluginEntry {
   repeated PluginConfigFieldSpec config_schema = 19;
   map<string, string> config_values = 20;
   PluginRuntimeStatus runtime_status = 21;
+  repeated PluginFileViewer viewers = 22;
+}
+
+message PluginFileViewer {
+  string id = 1;
+  string title = 2;
+  repeated string extensions = 3;
+  string format = 4;
+  string key = 5;
+}
+
+message FileViewerRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string path = 3;
+  string revision = 4;
+  string action = 5;
+  string handler = 6;
+  string grant = 7;
+  string receipt = 8;
+}
+
+message FileViewerResponse {
+  string handler = 1;
+  string preference = 2;
+  string format = 3;
+  string content = 4;
+  string revision = 5;
+  string status = 6;
+  string receipt = 7;
 }
 
 message PluginsListRequest {}
