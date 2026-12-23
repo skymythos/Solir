@@ -1,3 +1,4 @@
+import { EMPTY_LIBRARY } from "./browserLibrary";
 import { DEFAULT_SHORTCUTS } from "./workspaceShortcuts";
 import type { SessionView, WorkspaceMode, PendingAttachment } from "./viewTypes";
 
@@ -69,12 +70,16 @@ export const INITIAL_ARTIFACT_BROWSER_STATE = {
   selectedArtifactError: null,
   ptySessionsById: {},
   activePtySessionId: null,
+  browserDeviceDefault: false,
+  browserMarkersHidden: false,
+  browserLibrary: EMPTY_LIBRARY,
   browserTabs: [],
   activeBrowserTabId: null,
   browserAgentActive: false,
   browserAvailable: false,
   browserAnnotationMode: false,
   browserAnnotations: [],
+  browserOverlays: new Set<string>(),
   browserCookieDialogOpen: false,
   browserCookieBusy: false,
 };

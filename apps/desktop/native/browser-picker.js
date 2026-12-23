@@ -1,4 +1,4 @@
-function solirPickElements(pins) {
+function solirPickElements(pins,canAdjust=true) {
   window.solirStopPicking?.();
   if (!document.documentElement) return;
   const host = document.createElement("div");
@@ -32,6 +32,7 @@ function solirPickElements(pins) {
     }
     return parts.join(" > ");
   };
+  const preview=solirAdjustments(root,selector);
   const controller = new AbortController();
   const listen = (name, fn) =>
     window.addEventListener(name, fn, { capture: true, signal: controller.signal });
@@ -52,27 +53,38 @@ function solirPickElements(pins) {
     if (!area) return rect;
     return new DOMRect(rect.x + area.x, rect.y + area.y, area.width, area.height);
   };
-  const pick = (target, area, index) => {
+  const pick = (target, area, index, adjusting=false) => {
     const rect = bounds(target, area);
     const excerpt =
       (!area &&
         (target.getAttribute("aria-label") || target.getAttribute("alt") || target.innerText)) ||
       "";
     box.hidden = true;
-    send({
+    const event = {
       selector: selector(target),
       tagName: target.localName,
       textExcerpt: excerpt.replace(/\s+/g, " ").trim().slice(0, 160),
       rect: rect.toJSON(),
       area,
       index,
-    });
+    };
+    if(!area&&canAdjust){
+      event.basis=preview.basis(target);
+      event.adjusting=Boolean(adjusting&&event.basis);
+    }
+    send(event);
   };
+  function resolve(pin){
+    try{return document.querySelector(pin.selector)}
+    catch{return null}
+  }
   const markers = [];
   for (const pin of pins) {
     if (pin.page && pin.page !== location.href) continue;
-    const target = document.querySelector(pin.selector);
+    const target = resolve(pin);
     if (!target) continue;
+    if (canAdjust && pin.page===location.href && !pin.area)preview.add(target,pin.style);
+    if(pin.editing)continue;
     const mark = document.createElement("button");
     mark.className = "marker";
     mark.textContent = String(pin.index);
@@ -81,18 +93,22 @@ function solirPickElements(pins) {
       box.hidden = true;
     };
     mark.onclick = (e) => {
-      if (e.isTrusted) pick(target, pin.area, pin.index);
+      if (e.isTrusted) pick(target, pin.area, pin.index, e.altKey);
     };
     root.append(mark);
     markers.push({ target, mark, area: pin.area });
   }
   let start;
   let paused = false;
+  let hideMarkers = false;
+  let peeking = false;
   const reposition = () => {
+    preview.layout();
     box.hidden = true;
     for (const { target, mark, area } of markers) {
       const rect = bounds(target, area);
       mark.hidden =
+        hideMarkers ||
         paused ||
         !target.isConnected ||
         rect.bottom <= 0 ||
@@ -113,7 +129,7 @@ function solirPickElements(pins) {
     return new DOMRect(Math.min(start.x, e.clientX), Math.min(start.y, e.clientY), w, h);
   };
   const captures = (e) =>
-    !paused && e.isTrusted && e.target !== host && e.target instanceof Element;
+    !paused && !peeking && e.isTrusted && e.target !== host && e.target instanceof Element;
   const stop = (e) => {
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -137,7 +153,7 @@ function solirPickElements(pins) {
     if (!rect && !inside(e)) return resume();
     const target = start.target;
     start = undefined;
-    if (!rect) return pick(target);
+    if (!rect) return pick(target,undefined,undefined,e.altKey);
     const anchor = target.getBoundingClientRect();
     pick(target, {
       x: rect.x - anchor.x,
@@ -150,29 +166,50 @@ function solirPickElements(pins) {
     if (captures(e)) stop(e);
   });
   listen("keydown", (e) => {
-    if (!e.isTrusted || !["Space", "Escape"].includes(e.code)) return;
+    if (e.isComposing || !e.isTrusted || !["Space", "Escape"].includes(e.code)) return;
     stop(e);
     if (e.code === "Escape") return send({ type: "exitPicker" });
+    if (!paused) send({ type: "pickerPaused", paused:true });
     paused = true;
+    preview.original(true);
     start = undefined;
     reposition();
   });
   const resume = () => {
+    if (paused) send({ type:"pickerPaused",paused:false });
     paused = false;
+    preview.original(peeking);
     start = undefined;
     reposition();
   };
   listen("keyup", (e) => {
-    if (e.code === "Space") resume();
+    if (e.code !== "Space" || !e.isTrusted || !paused) return;
+    stop(e);
+    resume();
   });
-  listen("blur", resume);
-  listen("pointercancel", resume);
+  listen("blur", (e) => {
+    if (e.target === window) resume();
+  });
+  listen("pointercancel", () => {
+    start = undefined;
+    reposition();
+  });
   listen("scroll", reposition);
   listen("resize", reposition);
   const observer = new ResizeObserver(reposition);
   for (const { target } of markers) observer.observe(target);
   reposition();
+  window.solirMarkerVisibility = (hide, peek) => {
+    hideMarkers = hide;
+    peeking = peek;
+    preview.original(peeking||paused);
+    start = undefined;
+    reposition();
+  };
   window.solirStopPicking = () => {
+    resume();
+    delete window.solirMarkerVisibility;
+    preview.dispose();
     controller.abort();
     observer.disconnect();
     host.remove();

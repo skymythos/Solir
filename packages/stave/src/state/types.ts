@@ -1,3 +1,4 @@
+import type { BrowserSlotTab, BrowserPartitionMode } from "./browserPage";
 import type { SessionView, ShortcutPreferences } from "./viewTypes";
 import type { StoreApi } from "zustand/vanilla";
 import type {
@@ -73,25 +74,10 @@ export type SettingsSection =
   | "hooks"
   | "p2p"
   | "connector";
-export type BrowserPartitionMode = "user" | "sandbox_preview";
+export type { BrowserSlotTab, BrowserPartitionMode };
 export type SidebarEnvFilter = "all" | "local" | "remote";
 
 export type { BrowserBoundsRect, BrowserAnnotationItem } from "./viewTypes";
-
-export interface BrowserSlotTab {
-  readonly tabId: string;
-  readonly mode: BrowserPartitionMode;
-  readonly url: string;
-  readonly title: string;
-  readonly partition: string;
-  readonly canGoBack: boolean;
-  readonly canGoForward: boolean;
-  readonly isLoading: boolean;
-  readonly suspended: boolean;
-  readonly agentActive: boolean;
-  readonly blockedReason?: string;
-  readonly snapshotDataUrl?: string | null;
-}
 
 declare const ServerApprovalBrand: unique symbol;
 export type ServerApprovedStamp = string & { readonly [ServerApprovalBrand]: true };
@@ -227,10 +213,14 @@ export interface StaveState
   readonly ptySessionsById: Readonly<Record<string, PtySessionSummary>>;
   readonly activePtySessionId: string | null;
   readonly ptyAvailable: boolean;
+  readonly browserDeviceDefault: boolean;
+  readonly browserMarkersHidden: boolean;
+  readonly browserLibrary: import("./browserLibrary").Library;
   readonly browserTabs: readonly BrowserSlotTab[];
   readonly activeBrowserTabId: string | null;
   readonly browserAgentActive: boolean;
   readonly browserAvailable: boolean;
+  readonly browserOverlays: ReadonlySet<string>;
   readonly browserCookieDialogOpen: boolean;
   readonly browserCookieBusy: boolean;
   readonly connector: ConnectorSnapshotSummary;

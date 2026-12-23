@@ -94,6 +94,7 @@ export async function finishAnnotationBatch(ctx: ControllerContext, state: Stave
     );
     return {
       browserAnnotations,
+      browserAnnotationExit: false,
       browserAnnotationMode: view.browserAnnotationMode && browserAnnotations.length > 0,
     };
   });
@@ -110,4 +111,48 @@ export async function finishAnnotationBatch(ctx: ControllerContext, state: Stave
     await bridge.invoke({ op: "setAnnotationMode", tabId, enabled: false }).catch(() => null);
     await bridge.invoke({ op: "syncAnnotationPins", tabId, pins: [] }).catch(() => null);
   }
+}
+
+function formatAnnotationPageUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.origin === "null")
+      return "[private URL]";
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return "[private URL]";
+  }
+}
+
+export function formatBrowserAnnotationsPrompt(
+  items: readonly BrowserAnnotationItem[],
+  extraPrompt?: string
+): string {
+  const lines: string[] = [`Browser UI Annotations (${items.length}):`, ""];
+  items.forEach((item, idx) => {
+    lines.push(`${idx + 1}. Page: ${formatAnnotationPageUrl(item.url)}`);
+    lines.push(`   Element: <${item.tagName}> \`${item.selector}\``);
+    if (item.area) {
+      const { x, y, width, height } = item.rect;
+      lines.push(
+        "   Selection in viewport pixels: " +
+          [x, y, width, height].join(", ") +
+          " (x, y, width, height)"
+      );
+    }
+    if (item.textExcerpt) {
+      lines.push(`   Text: "${item.textExcerpt}"`);
+    }
+    if (item.style && Object.keys(item.style).length) {
+      lines.push("   Requested adjustments: " + JSON.stringify(item.style));
+    }
+    const note = item.comment.trim() || "Inspect and improve this UI element.";
+    lines.push(`   Note: ${note}`);
+    lines.push("");
+  });
+  const suffix = extraPrompt?.trim();
+  if (suffix) {
+    lines.push(suffix);
+  }
+  return lines.join("\n").trim();
 }

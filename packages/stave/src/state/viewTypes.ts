@@ -7,6 +7,7 @@ import type {
   UnifiedAnnotationItem,
 } from "@solir/protocol";
 export type BrowserBoundsRect = {
+  readonly scale?: number;
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -23,6 +24,11 @@ export interface BrowserAnnotationItem {
   readonly rect: BrowserBoundsRect;
   readonly area?: BrowserBoundsRect;
   readonly editing?: boolean;
+  readonly draft?: string;
+  readonly basis?: import("./browserStyle").BrowserStyle;
+  readonly style?: import("./browserStyle").BrowserStyle;
+  readonly draftStyle?: import("./browserStyle").BrowserStyle;
+  readonly adjusting?: boolean;
   readonly comment: string;
   readonly thumbnailDataUrl?: string;
   readonly createdAt: string;

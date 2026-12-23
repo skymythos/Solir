@@ -31,6 +31,7 @@ import {
 } from "./parsePrimitives";
 import { SESSION_INTENT_PARSERS } from "./parseSession";
 import {
+  BROWSER_TOOL_PARSERS,
   parseBrowserActivateTab,
   parseBrowserCloseTab,
   parseBrowserNavigate,
@@ -222,6 +223,7 @@ const INTENT_PARSERS: Readonly<
   "pty.resize": parsePtyResize,
   "pty.kill": parsePtyKill,
   "pty.writeStdin": parsePtyWriteStdin,
+  ...BROWSER_TOOL_PARSERS,
   "browser.openTab": parseBrowserOpenTab,
   "browser.activateTab": parseBrowserActivateTab,
   "browser.closeTab": parseBrowserCloseTab,

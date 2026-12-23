@@ -31,6 +31,7 @@ export type RemoteAppIntent =
     } & JsonObject)
   | ({
       readonly kind: "annotation.add";
+      readonly annotationId?: string;
       readonly source: UnifiedAnnotationSourceName;
       readonly targetPath: string;
       readonly location: string;
@@ -90,6 +91,7 @@ export type RemoteParsedOverrides = {
   };
   readonly "annotation.add": {
     readonly kind: "annotation.add";
+    readonly annotationId?: NonEmptyTrimmedString;
     readonly source: UnifiedAnnotationSourceName;
     readonly targetPath: NonEmptyTrimmedString;
     readonly location: string;

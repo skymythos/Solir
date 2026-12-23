@@ -40,15 +40,27 @@ export function bindResourceTab(
   updateSessionView(store, origin.sessionViewKey, (view) => {
     const tab = resourceTab(view, kind, targetId, origin);
     const workspaceTabs = upsertWorkspaceTabLocal(view.workspaceTabs, tab);
+    let toolViews = view.toolViews;
+    if (
+      kind === "browser" &&
+      origin.browserDeviceDefault &&
+      !view.workspaceTabs.some((item) => item.targetId === targetId && item.kind === kind)
+    ) {
+      toolViews = new Map(view.toolViews).set(tab.id, {
+        ...view.toolViews.get(tab.id),
+        previewEnabled: true,
+      });
+    }
     if (
       origin.activeWorkspaceTabId !== view.activeWorkspaceTabId ||
       origin.workspaceLayoutMode !== view.workspaceLayoutMode
     )
-      return { workspaceTabs };
+      return { workspaceTabs, toolViews };
     let workspaceLayoutMode = view.workspaceLayoutMode;
     if (workspaceLayoutMode === "chat") workspaceLayoutMode = "split";
     return {
       workspaceTabs,
+      toolViews,
       workspaceLayoutMode,
       activeWorkspaceTabId: tab.id,
       workbenchDrawerOpen: true,

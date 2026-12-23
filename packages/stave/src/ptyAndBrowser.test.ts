@@ -281,6 +281,7 @@ function buildMockOpenedTab(req: Record<string, unknown>) {
     mode,
     url: String(req.url),
     title: String(req.url),
+    webKit: true,
     suspended: false,
     agentActive: false,
     partition,
@@ -434,6 +435,213 @@ async function annotationGraph() {
 }
 
 describe("Browser annotation attachments", () => {
+  it("previews bounded changes on their own page, cancels to the saved design and protects unsent tabs", async () => {
+    const { graph, dispatch, browser, prompts, submit } = await annotationGraph();
+    const tabId = graph.getState().activeBrowserTabId!;
+    const tab = graph.getState().activeWorkspaceTabId;
+    const pick = (index?: number) =>
+      browser.emitEvent({
+        type: "annotationPicked",
+        tabId,
+        url: "https://solir.ai",
+        selector: "#label",
+        tagName: "p",
+        basis: { fontSize: "14px", color: "#000000", text: "Today" },
+        rect: { x: 5, y: 20, width: 130, height: 27 },
+        index,
+      });
+    pick();
+    const current = () => graph.getState().browserAnnotations[0]!;
+    const id = current().id;
+    const adjust = (style: import("./state/browserStyle").BrowserStyle) =>
+      dispatch({ kind: "browser.adjustAnnotation", id, style, adjusting: true });
+    await adjust({ marginTop: "23px" });
+    expect(current().draftStyle).toBeUndefined();
+    const change = { text: "Tomorrow", fontSize: "18px" };
+    await adjust(change);
+    expect(current().draftStyle).toEqual(change);
+    expect(current().style).toBeUndefined();
+    expect(browser.requests.at(-1)).toMatchObject({
+      op: "syncAnnotationPins",
+      tabId,
+      pins: [{ index: 1, selector: "#label", style: change }],
+    });
+    await dispatch({ kind: "browser.updateAnnotationComment", id, comment: "Increase emphasis" });
+    pick(1);
+    await adjust({ color: "#00aaff" });
+    await dispatch({
+      kind: "browser.updateAnnotationComment",
+      id,
+      comment: "Cancel",
+      cancel: true,
+    });
+    expect(current()).toMatchObject({
+      style: change,
+      editing: false,
+      comment: "Increase emphasis",
+    });
+    expect(current().draftStyle).toBeUndefined();
+    await dispatch({ kind: "workspaceTab.close", tabId: tab });
+    await dispatch({
+      kind: "workspaceTab.closeMany",
+      tabIds: [tab],
+      viewKey: graph.getState().sessionViewKey,
+    });
+    await dispatch({ kind: "browser.closeTab", tabId });
+    expect(graph.getState().activeBrowserTabId).toBe(tabId);
+    expect(browser.requests.some((request) => request.op === "closeTab")).toBe(false);
+    await submit();
+    expect(JSON.stringify(prompts)).toContain("Tomorrow");
+    expect(JSON.stringify(prompts)).not.toContain("00aaff");
+    expect(graph.getState().browserAnnotations).toHaveLength(0);
+    graph.dispose();
+  });
+
+  it("keeps a draft through a native exit request and terminates picking only after discard", async () => {
+    const { graph, pick, dispatch, browser } = await annotationGraph();
+    const tabId = graph.getState().activeBrowserTabId!;
+    pick("");
+    const id = graph.getState().browserAnnotations[0]!.id;
+    await dispatch({ kind: "browser.updateAnnotationComment", id, comment: "Draft", draft: true });
+    browser.emitEvent({ type: "exitPicker", tabId });
+    expect(graph.getState().browserAnnotationExit).toBe(true);
+    expect(graph.getState().browserAnnotations[0]).toMatchObject({
+      draft: "Draft",
+      editing: true,
+      comment: "",
+    });
+    await dispatch({ kind: "browser.setAnnotationMode", enabled: true });
+    expect(graph.getState().browserAnnotationExit).toBe(false);
+    expect(graph.getState().browserAnnotationMode).toBe(true);
+    await dispatch({ kind: "browser.updateAnnotationComment", id, comment: "Committed" });
+    expect(graph.getState().browserAnnotations[0]?.draft).toBeUndefined();
+    await dispatch({ kind: "browser.setAnnotationMode", enabled: false });
+    await dispatch({ kind: "browser.clearAnnotations" });
+    expect(graph.getState().browserAnnotations).toEqual([]);
+    expect(graph.getState().browserAnnotationMode).toBe(false);
+    graph.dispose();
+  });
+  it("allows printing and external opening only on the current user document", async () => {
+    const { graph, browser, dispatch } = await annotationGraph();
+    const tabId = graph.getState().activeBrowserTabId!;
+    const url = graph.getState().browserTabs[0]!.url;
+    await dispatch({ kind: "browser.setAnnotationMode", enabled: false });
+    const run = (action: "print" | "openExternal", address = url, id = tabId) =>
+      dispatch({ kind: "browser.pageAction", tabId: id, command: { action, url: address } });
+    for (const action of ["print", "openExternal"] as const) {
+      expect(() =>
+        parseExternalAppIntent({ kind: "browser.pageAction", tabId, command: { action, url } })
+      ).toThrow();
+      await run(action);
+      await run(action, "https://example.org/stale");
+    }
+    browser.emitEvent({ type: "documentFailed", tabId });
+    expect(graph.getState().toastMessage).toMatch(/Page action failed/);
+    browser.emitEvent({ type: "navigation", tabId, url, agentNavigation: true });
+    await run("openExternal");
+    expect(graph.getState().browserLibrary.history).toHaveLength(0);
+    expect(graph.getState().browserTabs[0]?.agentActive).toBe(false);
+    browser.emitEvent({ type: "navigation", tabId, url, agentNavigation: false });
+    expect(graph.getState().browserLibrary.history).toHaveLength(1);
+    await run("print");
+    browser.emitEvent({ type: "agentState", tabId, active: true });
+    await run("print");
+    browser.emitEvent({ type: "agentState", tabId, active: false });
+    browser.emitEvent({ type: "navigation", tabId, url, isLoading: true });
+    await run("openExternal");
+    await dispatch({ kind: "browser.openTab", mode: "sandbox_preview", url });
+    const next = graph.getState().activeBrowserTabId!;
+    await run("print", url, next);
+    await run("openExternal", url, next);
+    await run("print");
+    expect(
+      browser.requests.filter((req) => req.op === "pageAction").map((req) => req.command)
+    ).toEqual([
+      { action: "print", url },
+      { action: "openExternal", url },
+      { action: "print", url },
+    ]);
+    graph.dispose();
+  });
+  it("applies late page titles only to the matching visit and never reinstates a forgotten address", async () => {
+    const { graph, browser, dispatch } = await annotationGraph();
+    const tabId = graph.getState().activeBrowserTabId!;
+    const url = "https://docs.example.org/guide";
+    const title = (href: string, text: string) =>
+      browser.emitEvent({ type: "title", tabId, url: href, title: text });
+    const visits = () => graph.getState().browserLibrary.history;
+    browser.emitEvent({ type: "navigation", tabId, url });
+    expect(visits()[0]?.name).toBe("docs.example.org");
+    title(url, "Guide");
+    title("https://example.org/old", "Previous page");
+    expect(visits()).toEqual([{ name: "Guide", url }]);
+    expect(graph.getState().browserTabs[0]?.title).toBe("Guide");
+    await dispatch({ kind: "browser.library", edit: { action: "forget", url } });
+    title(url, "Updated document");
+    expect(visits()).toEqual([]);
+    expect(graph.getState().browserTabs[0]?.title).toBe("Updated document");
+    browser.emitEvent({ type: "navigation", tabId, url, agentNavigation: true });
+    title(url, "Controlled page");
+    expect(visits()).toEqual([]);
+    graph.dispose();
+  });
+
+  it("ignores stale find replies, late results after navigation, and commands targeting an inactive tab", async () => {
+    const { graph, browser, dispatch } = await annotationGraph();
+    const tabId = graph.getState().activeBrowserTabId!;
+    const search = (requestId: string) =>
+      dispatch({
+        kind: "browser.pageAction",
+        tabId,
+        command: { action: "find", query: "word", sensitive: false, backwards: false, requestId },
+      });
+    const result = (requestId: string, active = 2, total = 4) =>
+      browser.emitEvent({ type: "findResult", tabId, requestId, matched: true, active, total });
+    const find = () => graph.getState().browserTabs[0]?.find;
+    await search("one");
+    await search("two");
+    result("one");
+    expect(find()).toEqual({ requestId: "two", status: "pending" });
+    result("two");
+    expect(find()?.status).toBe("found");
+    expect(find()?.ordinal).toEqual({ active: 2, total: 4 });
+    result("two", 5, 4);
+    expect(find()?.ordinal).toBeUndefined();
+    result("two", 3.1, 10);
+    expect(find()?.ordinal).toBeUndefined();
+    browser.emitEvent({ type: "title", tabId, title: "Previous page" });
+    browser.emitEvent({
+      type: "navigation",
+      tabId,
+      url: "https://example.org/new?key=private#fragment",
+    });
+    result("two");
+    expect(find()).toBeUndefined();
+    expect(graph.getState().browserLibrary.history[0]).toEqual({
+      name: "example.org",
+      url: "https://example.org/new",
+    });
+    browser.emitEvent({
+      type: "navigation",
+      tabId,
+      title: "Guide",
+      url: "https://example.org/new",
+    });
+    expect(graph.getState().browserLibrary.history).toEqual([
+      { name: "Guide", url: "https://example.org/new" },
+    ]);
+    await dispatch({
+      kind: "browser.openTab",
+      mode: "sandbox_preview",
+      url: "https://example.org/preview",
+    });
+    const active = graph.getState().activeBrowserTabId;
+    browser.emitEvent({ type: "navigation", tabId: active, url: "https://example.org/preview" });
+    expect(graph.getState().browserLibrary.history).toHaveLength(1);
+    await search("three");
+    expect(browser.requests.filter((req) => req.op === "pageAction")).toHaveLength(2);
+    graph.dispose();
+  });
   it("moves the native picker with the active browser tab", async () => {
     const { graph, dispatch, browser } = await annotationGraph();
     const first = graph.getState().activeBrowserTabId;
@@ -523,6 +731,97 @@ describe("Browser annotation attachments", () => {
 });
 
 describe("Browser slot controller", () => {
+  it("scopes failed loads to their own tab, preserves agent policy and clears them on retry", async () => {
+    const env = makeNativeWithPtyLink();
+    const mockBrowser = makeMockBrowserBridge();
+    const graph = createObjectGraph({
+      native: { ...env.native, desktop: { browser: mockBrowser.bridge } },
+      capabilities: makeCapabilities(true),
+    });
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "browser.openTab", url: "https://solir.ai", mode: "user" });
+    const first = graph.getState().activeBrowserTabId!;
+    const lookup = () => graph.getState().browserTabs.find((tab) => tab.tabId === first);
+    const fail = (url: string) =>
+      mockBrowser.emitEvent({ type: "loadFailed", tabId: first, reason: "dns", url, agent: true });
+    for (const url of ["file:///hosts", "data:text/html,test", "https://user:test@host.test/"]) {
+      fail(url);
+      expect(lookup()?.failure).toBeUndefined();
+    }
+    await dispatch({ kind: "browser.openTab", url: "https://example.org", mode: "user" });
+    const next = graph.getState().activeBrowserTabId;
+    fail("https://test.example/index.html");
+    expect(lookup()?.failure).toMatchObject({ agent: true, host: "test.example", reason: "dns" });
+    expect(graph.getState().browserTabs.find((tab) => tab.tabId === next)?.failure).toBeUndefined();
+    mockBrowser.emitEvent({ type: "loadStarted", tabId: first });
+    expect(lookup()?.failure).toBeUndefined();
+    expect(graph.getState().activeBrowserTabId).toBe(next);
+    graph.dispose();
+  });
+
+  it("preserves bookmarks until the host can read back a save and restores them on re-entry", async () => {
+    const env = makeNativeWithPtyLink();
+    const values = new Map<string, string>();
+    let full = true;
+    const storage = {
+      getString: (key: string) => values.get(key) ?? null,
+      setString(key: string, value: string) {
+        if (!full) values.set(key, value);
+      },
+      remove(key: string) {
+        values.delete(key);
+      },
+    };
+    const open = () =>
+      createObjectGraph({
+        native: { ...env.native, storage },
+        capabilities: makeCapabilities(true),
+      });
+    const graph = open();
+    const entry = { id: "book", name: "Home", url: "https://example.org/", parent: "" };
+    const save = () =>
+      graph.dispatcher.dispatch({ kind: "browser.library", edit: { action: "save", entry } });
+    const enable = () =>
+      graph.dispatcher.dispatch({ kind: "browser.deviceDefault", enabled: true });
+    await save();
+    await enable();
+    expect(graph.getState().browserLibrary.entries).toEqual([]);
+    expect(graph.getState().browserDeviceDefault).toBe(false);
+    full = false;
+    await save();
+    await enable();
+    graph.dispose();
+    const restored = open();
+    expect(restored.getState().browserLibrary.entries).toEqual([entry]);
+    expect(restored.getState().browserDeviceDefault).toBe(true);
+    restored.dispose();
+  });
+
+  it("keeps the page covered until the last menu, window prompt and modal have closed", async () => {
+    const env = makeNativeWithPtyLink();
+    const mockBrowser = makeMockBrowserBridge();
+    const graph = createObjectGraph({
+      native: { ...env.native, desktop: { browser: mockBrowser.bridge } },
+      capabilities: makeCapabilities(true),
+    });
+    const overlay = (visible: boolean, owner?: string) =>
+      graph.dispatcher.dispatch({ kind: "browser.setModalVisible", visible, owner });
+    await overlay(true, "menu");
+    await overlay(true, "menu");
+    await overlay(true);
+    await overlay(false, "menu");
+    await graph.dispatcher.dispatch({ kind: "browser.setCookieDialogOpen", open: true });
+    await overlay(false);
+    await overlay(false, "menu");
+    expect(mockBrowser.requests).toEqual([{ op: "setModalVisible", visible: true }]);
+    await graph.dispatcher.dispatch({ kind: "browser.setCookieDialogOpen", open: false });
+    expect(mockBrowser.requests).toEqual([
+      { op: "setModalVisible", visible: true },
+      { op: "setModalVisible", visible: false },
+    ]);
+    graph.dispose();
+  });
+
   it("keeps the agent policy on the first navigation and opens an isolated profile", async () => {
     const env = makeNativeWithPtyLink();
     const mockBrowser = makeMockBrowserBridge();

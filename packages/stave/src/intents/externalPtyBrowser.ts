@@ -1,7 +1,10 @@
+import { parseBrowserStyle } from "../state/browserStyle";
+import { parsePageAction, parseLibraryEdit } from "./browserActions";
 import type { PtyProfileName } from "@solir/protocol";
 import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
 import {
   failExternalField as fail,
+  optBool,
   optOneOf,
   optStr,
   reqBool,
@@ -12,6 +15,12 @@ import {
 } from "./externalFields";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { AppIntent } from "./types";
+function publicPageAction(raw: unknown) {
+  const command = parsePageAction(raw);
+  if (!command || command.action === "openExternal" || command.action === "print")
+    return fail("browser.pageAction", "command");
+  return command;
+}
 
 const PTY_PROFILES: readonly PtyProfileName[] = ["sandboxed", "host_shell"];
 const BROWSER_MODES: readonly BrowserPartitionMode[] = ["user", "sandbox_preview"];
@@ -40,6 +49,7 @@ function reqBounds(obj: Obj, field: string, kind: string): BrowserBoundsRect {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail(kind, field);
   const rec = raw as Obj;
   return {
+    scale: optNum(rec, "scale", kind),
     x: reqNum(rec, "x", kind),
     y: reqNum(rec, "y", kind),
     width: reqNum(rec, "width", kind),
@@ -102,6 +112,19 @@ export const EXTERNAL_PTY_BROWSER_PARSERS: Readonly<
     tabId: reqStr(o, "tabId", "browser.activateTab"),
     bounds: optBounds(o, "bounds", "browser.activateTab"),
   }),
+  "browser.deviceDefault": (o) => ({
+    kind: "browser.deviceDefault",
+    enabled: reqBool(o, "enabled", "browser.deviceDefault"),
+  }),
+  "browser.pageAction": (o) => ({
+    kind: "browser.pageAction",
+    tabId: reqStr(o, "tabId", "browser.pageAction"),
+    command: publicPageAction(o.command),
+  }),
+  "browser.library": (o) => ({
+    kind: "browser.library",
+    edit: parseLibraryEdit(o.edit) ?? fail("browser.library", "edit"),
+  }),
   "browser.closeTab": (o) => ({
     kind: "browser.closeTab",
     tabId: reqStr(o, "tabId", "browser.closeTab"),
@@ -148,10 +171,18 @@ export const EXTERNAL_PTY_BROWSER_PARSERS: Readonly<
     tabId: optStr(o, "tabId", "browser.setAnnotationMode"),
     enabled: reqBool(o, "enabled", "browser.setAnnotationMode"),
   }),
+  "browser.adjustAnnotation": (o) => ({
+    kind: "browser.adjustAnnotation",
+    id: reqStr(o, "id", "browser.adjustAnnotation"),
+    style: parseBrowserStyle(o.style) ?? fail("browser.adjustAnnotation", "style"),
+    adjusting: reqBool(o, "adjusting", "browser.adjustAnnotation"),
+  }),
   "browser.updateAnnotationComment": (o) => ({
+    cancel: optBool(o, "cancel", "browser.updateAnnotationComment"),
     kind: "browser.updateAnnotationComment",
     id: reqStr(o, "id", "browser.updateAnnotationComment"),
     comment: reqStr(o, "comment", "browser.updateAnnotationComment"),
+    draft: optBool(o, "draft", "browser.updateAnnotationComment"),
   }),
   "browser.removeAnnotation": (o) => ({
     kind: "browser.removeAnnotation",

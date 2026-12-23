@@ -1,3 +1,5 @@
+import { parseBrowserStyle } from "../state/browserStyle";
+import { parseLibraryEdit, parsePageAction } from "./browserActions";
 import type { PtyProfileName } from "@solir/protocol";
 import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
 import {
@@ -20,7 +22,10 @@ function clampTerminalDim(raw: number | undefined, fallback: number): number {
 }
 
 function normalizeBoundsRect(raw: BrowserBoundsRect): BrowserBoundsRect {
+  let scale = raw.scale;
+  if (scale === undefined || !Number.isFinite(scale) || scale <= 0 || scale > 1) scale = undefined;
   return {
+    ...(scale && { scale }),
     x: Math.round(raw.x),
     y: Math.round(raw.y),
     width: Math.max(0, Math.round(raw.width)),
@@ -161,3 +166,29 @@ export function parseBrowserSetBounds(
     },
   };
 }
+
+export const BROWSER_TOOL_PARSERS = {
+  "browser.adjustAnnotation": (
+    input: IntentByKind<"browser.adjustAnnotation">
+  ): ParsedIntentResult => {
+    const style = parseBrowserStyle(input.style);
+    const id = parseNonEmptyTrimmed(input.id);
+    if (!style || !id || typeof input.adjusting !== "boolean") return { ok: false };
+    return { ok: true, intent: { kind: input.kind, id, style, adjusting: input.adjusting } };
+  },
+  "browser.deviceDefault": (input: IntentByKind<"browser.deviceDefault">): ParsedIntentResult => {
+    if (typeof input.enabled !== "boolean") return { ok: false };
+    return { ok: true, intent: input };
+  },
+  "browser.library": (input: IntentByKind<"browser.library">): ParsedIntentResult => {
+    const edit = parseLibraryEdit(input.edit);
+    if (!edit) return { ok: false };
+    return { ok: true, intent: { kind: input.kind, edit } };
+  },
+  "browser.pageAction": (input: IntentByKind<"browser.pageAction">): ParsedIntentResult => {
+    const tabId = parseNonEmptyTrimmed(input.tabId);
+    const command = parsePageAction(input.command);
+    if (!tabId || !command) return { ok: false };
+    return { ok: true, intent: { kind: input.kind, tabId, command } };
+  },
+};

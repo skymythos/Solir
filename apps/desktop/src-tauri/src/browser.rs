@@ -7,6 +7,9 @@ use serde_json::{json, Value};
 use tauri::webview::{NewWindowResponse, PermissionResponse, WebviewBuilder};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Rect, Url, Webview, WebviewUrl};
 
+#[path = "browser_page.rs"]
+mod page;
+pub use page::reload_visible;
 #[path = "browser_cookies.rs"]
 mod cookies;
 #[cfg(target_os = "macos")]
@@ -21,6 +24,22 @@ pub struct Bounds {
     y: i32,
     width: i32,
     height: i32,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "fit_scale"
+    )]
+    scale: Option<f64>,
+}
+
+fn fit_scale<'de, D: serde::Deserializer<'de>>(
+    raw: D,
+) -> std::result::Result<Option<f64>, D::Error> {
+    let scale = Option::<f64>::deserialize(raw)?;
+    if scale.is_some_and(|n| !(0.001..=1.0).contains(&n)) {
+        return Err(serde::de::Error::custom("Invalid viewport scale"));
+    }
+    Ok(scale)
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Serialize)]
@@ -46,6 +65,21 @@ pub struct Pin {
     page: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     area: Option<Bounds>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    editing: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<HashMap<String, String>>,
+}
+
+impl Pin {
+    fn bounded(&self) -> bool {
+        self.selector.len() <= 8192
+            && self.index > 0
+            && self.page.as_ref().is_none_or(|url| url.len() <= 16384)
+            && self.style.as_ref().is_none_or(|style| {
+                style.len() <= 32 && style.iter().all(|(k, v)| k.len() <= 32 && v.len() <= 1024)
+            })
+    }
 }
 
 #[derive(Deserialize)]
@@ -71,6 +105,10 @@ pub enum Request {
         url: String,
         actor: Option<Actor>,
         allowed_hosts: Option<Vec<String>>,
+    },
+    PageAction {
+        tab_id: String,
+        command: page::Action,
     },
     GoBack {
         tab_id: String,
@@ -137,6 +175,9 @@ struct Tab {
     view: Option<Webview>,
     page: Arc<Mutex<Page>>,
     last_used: u64,
+    zoom: f64,
+    fit: f64,
+    media_paused: bool,
     picking: bool,
     pins: Vec<Pin>,
 }
@@ -147,6 +188,9 @@ struct Page {
     url: String,
     title: String,
     agent_active: bool,
+    can_go_back: bool,
+    can_go_forward: bool,
+    loading: bool,
     agent_navigation: bool,
     hosts: Vec<String>,
 }
@@ -186,8 +230,12 @@ fn restricted_host(host: &str) -> bool {
 }
 
 impl Page {
+    fn agent_controlled(&self) -> bool {
+        self.agent_active || self.agent_navigation
+    }
+
     fn allows(&self, url: &Url) -> bool {
-        let agent = self.agent_active || self.agent_navigation;
+        let agent = self.agent_controlled();
         if url.as_str() == "about:blank" {
             return !agent;
         }
@@ -261,9 +309,16 @@ impl Events {
             };
             match event["type"].as_str() {
                 Some("navigation") => {
+                    event["agentNavigation"] = json!(page.agent_controlled());
+                    page.loading = event["isLoading"].as_bool().unwrap_or(false);
+                    page.can_go_back = event["canGoBack"].as_bool().unwrap_or(false);
+                    page.can_go_forward = event["canGoForward"].as_bool().unwrap_or(false);
                     if let Some(url) = event["url"].as_str() {
                         page.url = url.to_owned();
                     }
+                }
+                Some("loadFailed") => {
+                    event["agent"] = json!(page.agent_controlled());
                 }
                 Some("title") => {
                     page.title = event["title"].as_str().unwrap_or_default().to_owned()
@@ -275,6 +330,14 @@ impl Events {
         let Some(main) = self.app.get_webview(&owner) else {
             return;
         };
+        if event["type"] == "shortcut"
+            && matches!(event["key"].as_str(), Some("l" | "d" | "f" | "."))
+        {
+            if let Err(error) = main.set_focus() {
+                eprintln!("Cannot focus browser controls: {error}");
+                return;
+            }
+        }
         event["tabId"] = json!(self.id);
         if let Err(error) = main.eval(format!(
             "window.dispatchEvent(new CustomEvent('solir:browser-event',{{detail:{event}}}))"
@@ -297,7 +360,10 @@ impl Tab {
         };
         Ok(
             json!({"tabId": self.id, "mode": self.mode, "url": page.url, "title": page.title,
-            "suspended": self.view.is_none(), "agentActive": page.agent_active, "partition": partition}),
+            "canGoBack":page.can_go_back,"canGoForward":page.can_go_forward,"isLoading":page.loading,
+            "webKit":cfg!(target_os="macos"),"zoom":self.zoom,"mediaPaused":self.media_paused,
+            "suspended": self.view.is_none(), "agentActive": page.agent_active,
+            "agentNavigation":page.agent_navigation,"partition": partition}),
         )
     }
 
@@ -354,7 +420,14 @@ impl Tab {
         view.hide().map_err(stringify)?;
         #[cfg(target_os = "macos")]
         platform::observe(&view, events)?;
+        self.fit = 1.0;
+        if (self.zoom - 1.0).abs() > f64::EPSILON {
+            view.set_zoom(self.zoom).map_err(stringify)?;
+        }
         self.view = Some(view);
+        if self.media_paused {
+            self.page_action(page::Action::PauseMedia {})?;
+        }
         if self.picking {
             self.render_picker()?;
         }
@@ -382,14 +455,16 @@ impl Tab {
         }
         let pins = serde_json::to_string(&self.pins).map_err(stringify)?;
         let picker = include_str!("../../native/browser-picker.js");
+        let adjustments = include_str!("../../native/browser-adjustments.js");
+        let can_adjust = !self.page()?.agent_controlled();
         platform::action(
             self.live()?,
-            &format!("{picker}\nsolirPickElements({pins})"),
+            &format!("picker:{adjustments}\n{picker}\nsolirPickElements({pins},{can_adjust})"),
         )
     }
 
     fn toggle_devtools(&self) -> Result<()> {
-        if self.mode != Mode::User || self.page()?.agent_active {
+        if self.mode != Mode::User || self.page()?.agent_controlled() {
             return Err("DevTools requires a user-controlled tab".into());
         }
         let view = self.live()?;
@@ -418,8 +493,15 @@ impl Slot {
             .as_ref()
     }
 
-    fn sync(&self, slot: &Viewport) -> Result<()> {
-        let Some(view) = self.active_view(slot) else {
+    fn sync(&mut self, slot: &Viewport) -> Result<()> {
+        let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|tab| Some(&tab.id) == slot.active.as_ref())
+        else {
+            return Ok(());
+        };
+        let Some(view) = tab.view.as_ref() else {
             return Ok(());
         };
         let Bounds {
@@ -427,6 +509,7 @@ impl Slot {
             y,
             width,
             height,
+            scale,
         } = slot.bounds;
         if slot.modal || width <= 0 || height <= 0 {
             return view.hide().map_err(stringify);
@@ -436,6 +519,11 @@ impl Slot {
             size: LogicalSize::new(width, height).into(),
         })
         .map_err(stringify)?;
+        let fit = scale.unwrap_or(1.0);
+        if (fit - tab.fit).abs() > f64::EPSILON {
+            view.set_zoom(tab.zoom * fit).map_err(stringify)?;
+            tab.fit = fit;
+        }
         view.show().map_err(stringify)
     }
 
@@ -490,7 +578,7 @@ impl Slot {
             .iter()
             .find(|t| t.mode == Mode::User && Some(&t.id) == slot.active.as_ref())
             .ok_or("Open a user browser tab first")?;
-        if tab.page()?.agent_active {
+        if tab.page()?.agent_controlled() {
             return Err("Cookies require a user-controlled tab".into());
         }
         tab.live()
@@ -526,6 +614,9 @@ impl Slot {
                         view: None,
                         page: Arc::new(Mutex::new(page)),
                         last_used: 0,
+                        zoom: 1.0,
+                        fit: 1.0,
+                        media_paused: false,
                         picking: false,
                         pins: Vec::new(),
                     };
@@ -555,7 +646,7 @@ impl Slot {
                 let tab = self.tab(&tab_id)?;
                 let url = tab.page()?.prepare(url, actor, allowed_hosts)?;
                 if let Some(view) = &tab.view {
-                    if tab.page()?.agent_navigation && view.is_devtools_open() {
+                    if tab.page()?.agent_controlled() && view.is_devtools_open() {
                         view.close_devtools();
                     }
                     view.navigate(url).map_err(stringify)?;
@@ -572,7 +663,7 @@ impl Slot {
                 }
                 slot.modal = visible;
                 if let Some(view) = self.active_view(slot) {
-                    platform::action(view, if visible { "snapshot" } else { "clearSnapshot" })?;
+                    platform::action(view, if visible { "cover" } else { "clearSnapshot" })?;
                 }
                 self.sync(slot)?;
                 return Ok(json!({"ok": true}));
@@ -597,6 +688,16 @@ impl Slot {
                 if let Some(hosts) = allowed_hosts {
                     page.hosts = hosts.iter().map(|h| hostname(h)).collect();
                 }
+                drop(page);
+                if tab.picking && tab.view.is_some() {
+                    tab.render_picker()?;
+                }
+            }
+            Request::PageAction { tab_id, command } => {
+                if slot.active.as_ref() != Some(&tab_id) {
+                    return Err("Inactive browser tab".into());
+                }
+                self.tab(&tab_id)?.page_action(command)?;
             }
             Request::GoBack { tab_id } => platform::action(self.tab(&tab_id)?.live()?, "back")?,
             Request::GoForward { tab_id } => {
@@ -617,6 +718,9 @@ impl Slot {
                 }
             }
             Request::SyncAnnotationPins { tab_id, pins } => {
+                if pins.len() > 256 || pins.iter().any(|pin| !pin.bounded()) {
+                    return Err("Annotation is too large".into());
+                }
                 let tab = self.tab(&tab_id)?;
                 tab.pins = pins;
                 if tab.picking {
@@ -707,9 +811,11 @@ mod platform {
 
     pub(super) fn action(view: &Webview, command: &str) -> Result<()> {
         let script = match command {
+            "page:{\"action\":\"stopLoading\"}" => "window.stop()",
+            "page:{\"action\":\"reloadFromOrigin\"}" => "location.reload()",
             "forward" => "history.forward()",
             "back" => "history.back()",
-            "close" | "snapshot" | "clearSnapshot" | "stopPicking" => return Ok(()),
+            "close" | "cover" | "snapshot" | "clearSnapshot" | "stopPicking" => return Ok(()),
             _ => return Err("Element selection requires WebKit on macOS".into()),
         };
         view.eval(script).map_err(stringify)
@@ -743,6 +849,21 @@ mod tests {
     }
 
     #[test]
+    fn navigation_source_is_guarded_until_explicit_user_navigation() {
+        let mut page = Page::default();
+        let url = "https://example.com/guide".to_string();
+        page.prepare(url.clone(), Some(Actor::Agent), None).unwrap();
+        assert!(!page.agent_active && page.agent_controlled());
+        assert!(page.prepare("file:///invalid".into(), None, None).is_err());
+        assert!(page.agent_controlled());
+        page.prepare(url.clone(), None, None).unwrap();
+        assert!(!page.agent_controlled());
+        page.agent_active = true;
+        page.prepare(url, None, None).unwrap();
+        assert!(page.agent_controlled());
+    }
+
+    #[test]
     fn agent_redirects_obey_the_same_host_rules() {
         let mut page = Page::default();
         page.prepare(
@@ -762,6 +883,24 @@ mod tests {
         ] {
             assert!(!page.allows(&Url::parse(raw).unwrap()));
         }
+    }
+
+    #[test]
+    fn viewport_scale_is_bounded_and_optional() {
+        let parse = |scale: f64| {
+            serde_json::from_value::<Bounds>(
+                json!({"x":0,"y":10,"width":400,"height":300,"scale":scale}),
+            )
+        };
+        for scale in [0.0, -1.0, 1.1] {
+            assert!(parse(scale).is_err());
+        }
+        assert_eq!(parse(0.5).unwrap().scale, Some(0.5));
+        let raw = json!({"x":0,"y":10,"width":400,"height":300});
+        assert_eq!(
+            serde_json::to_value(serde_json::from_value::<Bounds>(raw.clone()).unwrap()).unwrap(),
+            raw
+        );
     }
 
     #[test]

@@ -29,6 +29,22 @@ export type PtyAppIntent =
 
 export type BrowserAppIntent =
   | ({
+      readonly kind: "browser.adjustAnnotation";
+      readonly id: string;
+      readonly style: import("../state/browserStyle").BrowserStyle;
+      readonly adjusting: boolean;
+    } & JsonObject)
+  | ({ readonly kind: "browser.deviceDefault"; readonly enabled: boolean } & JsonObject)
+  | ({
+      readonly kind: "browser.pageAction";
+      readonly tabId: string;
+      readonly command: import("./browserActions").BrowserPageAction;
+    } & JsonObject)
+  | ({
+      readonly kind: "browser.library";
+      readonly edit: import("../state/browserLibrary").LibraryEdit;
+    } & JsonObject)
+  | ({
       readonly kind: "browser.openTab";
       readonly tabId?: string;
       readonly url: string;
@@ -54,7 +70,11 @@ export type BrowserAppIntent =
   | ({ readonly kind: "browser.reload"; readonly tabId?: string } & JsonObject)
   | ({ readonly kind: "browser.toggleDevTools"; readonly tabId?: string } & JsonObject)
   | ({ readonly kind: "browser.setBounds"; readonly bounds: BrowserBoundsRect } & JsonObject)
-  | ({ readonly kind: "browser.setModalVisible"; readonly visible: boolean } & JsonObject)
+  | ({
+      readonly kind: "browser.setModalVisible";
+      readonly owner?: string;
+      readonly visible: boolean;
+    } & JsonObject)
   | ({
       readonly kind: "browser.setAgentActive";
       readonly tabId?: string;
@@ -70,6 +90,8 @@ export type BrowserAppIntent =
       readonly kind: "browser.updateAnnotationComment";
       readonly id: string;
       readonly comment: string;
+      readonly cancel?: boolean;
+      readonly draft?: boolean;
     } & JsonObject)
   | ({
       readonly kind: "browser.removeAnnotation";

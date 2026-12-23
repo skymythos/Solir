@@ -12,6 +12,10 @@ fn compile_macos_static_lib() {
     println!("cargo:rerun-if-changed={}", swift_src.display());
     let browser = manifest_dir.join("../native/browser.swift");
     println!("cargo:rerun-if-changed={}", browser.display());
+    let navigation = manifest_dir.join("../native/browser-navigation.swift");
+    println!("cargo:rerun-if-changed={}", navigation.display());
+    let find = manifest_dir.join("../native/browser-find.swift");
+    println!("cargo:rerun-if-changed={}", find.display());
     let media = manifest_dir.join("../native/media.swift");
     println!("cargo:rerun-if-changed={}", media.display());
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
@@ -32,6 +36,8 @@ fn compile_macos_static_lib() {
         .arg(&obj_path)
         .arg(&swift_src)
         .arg(&browser)
+        .arg(&navigation)
+        .arg(&find)
         .arg(&media);
     let status = swiftc
         .status()
