@@ -2,14 +2,12 @@ import { RESET_FILE_QUERIES, retainToolViews } from "./toolViews";
 import { invalidateReview } from "./reviewState";
 import { restoreDraft, persistDrafts } from "./draftStorage";
 import { pruneRemovedViews, currentSessionViewKey } from "./projectSessions";
-import type { SessionSummary } from "@solir/protocol";
 import { parseWorkbenchTab, type StaveState, type StaveStoreApi } from "./types";
 import { clearUnreadEntry } from "./orchestrationState";
-import { resolveCliSelection, newDraftRuntime } from "./cliSelection";
-import { initialDrafts } from "./initialDefaults";
 import { protectedFile, retainFileClose } from "./fileDocuments";
 import { panelChanged, initialWindowPreferences, loadPanel, savePanel } from "./panelStorage";
-import type { PanelLayout, SessionView, ViewStorage } from "./viewTypes";
+import { initialSessionView } from "./initialSessionView";
+import type { SessionView, ViewStorage } from "./viewTypes";
 
 function captureView(s: StaveState): SessionView {
   return {
@@ -51,56 +49,6 @@ function captureView(s: StaveState): SessionView {
     browserAnnotationMode: s.browserAnnotationMode,
     browserAnnotationExit: s.browserAnnotationExit,
     browserAnnotations: s.browserAnnotations,
-  };
-}
-
-function roleOf(target?: SessionSummary) {
-  return target?.agentProfileId ?? "";
-}
-
-function initialMode(state: StaveState, session?: SessionSummary) {
-  if (!state.activeProjectId) return "discuss";
-  if (session?.worktreePath) return "write";
-  return "read";
-}
-
-function viewRuntime(state: StaveState, session?: SessionSummary) {
-  if (session) return resolveCliSelection(state.clis, session.cli, session.model, session.effort);
-  return resolveCliSelection(state.clis, newDraftRuntime(state, state.activeProjectId));
-}
-
-export function initialSessionView(
-  next: StaveState,
-  panel: PanelLayout,
-  target: SessionSummary | undefined
-): SessionView {
-  return {
-    ...panel,
-    fullComposerCollapsed: false,
-    closedTabUndoStack: [],
-    toolViews: new Map(),
-    reviewNotesByProjectId: {},
-    reviewDelivery: undefined,
-    reviewDraft: undefined,
-    documents: new Map(),
-    activeSessionId: target?.id ?? next.activeSessionId,
-    ...initialDrafts(),
-    composerRoleId: roleOf(target),
-    composerMode: initialMode(next, target),
-    composerTargetEnv: target?.executionEnv ?? "local",
-    composerTargetSshHostId: target?.sshHostId ?? "",
-    composerTargetClusterId: target?.clusterId || next.connector.activeClusterId,
-    ...(viewRuntime(next, target) ?? {
-      selectedCli: next.selectedCli,
-      selectedModel: next.selectedModel,
-      selectedEffort: next.selectedEffort,
-    }),
-    collaborationMode: "default",
-    annotationDelivery: undefined,
-    unifiedAnnotations: [],
-    browserAnnotationMode: false,
-    browserAnnotationExit: false,
-    browserAnnotations: [],
   };
 }
 

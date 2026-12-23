@@ -106,7 +106,20 @@ export function existingToolTab(tool: WorkbenchTool, tabs: StaveState["workspace
   return tabs.find((tab) => tab.kind === tool.kind && tab.targetId === target);
 }
 
-export function workspaceLabel(
+interface WorkspaceTitles {
+  readonly tabs: StaveState["workspaceTabs"];
+  readonly browsers: StaveState["browserTabs"];
+  readonly sideChatLabels?: ReadonlyMap<string, string>;
+  readonly t: TranslateFn;
+}
+export function workspaceLabel(tab: WorkspaceTabDescriptor, titles: WorkspaceTitles) {
+  const { tabs, browsers, t, sideChatLabels } = titles;
+  if (tab.kind === "sidechat" && tab.targetId)
+    return tab.customTitle || sideChatLabels?.get(tab.targetId) || t("tabs.sideChat");
+  return toolLabel(tab, tabs, browsers, t);
+}
+
+function toolLabel(
   tab: WorkspaceTabDescriptor,
   tabs: StaveState["workspaceTabs"],
   browsers: StaveState["browserTabs"],

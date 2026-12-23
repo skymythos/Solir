@@ -52,6 +52,7 @@ type UIHandlers = Pick<
   | "ui.setMobileDrawer"
   | "ui.toggleWorkbench"
   | "ui.setWorkbenchTab"
+  | "sidechat.append"
   | "ui.toggleSideChat"
   | "ui.setSpotlight"
   | "ui.setNewProjectDialog"
@@ -149,6 +150,24 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
     "ui.setMobileDrawer": (intent) => ctx.store.setState({ mobileDrawerOpen: intent.open }),
     "ui.toggleWorkbench": (intent) => toggleWorkbench(ctx, intent.tab),
     "ui.setWorkbenchTab": (intent) => toggleWorkbench(ctx, intent.tab),
+    "sidechat.append": ({ blockId }) => {
+      const state = ctx.store.getState();
+      const block = state.blocksById[blockId];
+      const child = state.sessions.find((s) => s.id === block?.sessionId);
+      if (
+        !child?.sideChat ||
+        child.parentSessionId !== state.activeSessionId ||
+        child.archived ||
+        block?.role !== "assistant" ||
+        block.streaming
+      )
+        return;
+      ctx.store.setState({
+        composerDraft: [state.composerDraft.trimEnd(), block.content].filter(Boolean).join("\n\n"),
+        composerDraftNonce: state.composerDraftNonce + 1,
+      });
+      ctx.showToast(ctx.i18n.t("web:sidechat.copied"));
+    },
     "ui.toggleSideChat": (intent) => toggleSideChat(ctx, intent.quote),
     "ui.setSpotlight": (intent) => ctx.store.setState({ spotlightOpen: intent.open }),
     "ui.setNewProjectDialog": (intent) => ctx.store.setState({ newProjectDialogOpen: intent.open }),

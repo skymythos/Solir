@@ -58,7 +58,12 @@ function useComposerPopovers(
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inlineSlash = extractTrailingSlashQuery(ds.draft);
   const slashQuery = resolveActiveQuery(inlineSlash, ds.dismissedDraft, ds.draft);
-  const slashItems = resolveSlashItems(slashQuery, st.skills, st.mcps);
+  const nested = useSlice(
+    (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.sideChat
+  );
+  const slashItems = resolveSlashItems(slashQuery, st.skills, st.mcps).filter(
+    (entry) => !nested || entry.kind !== "command" || !["fork", "side"].includes(entry.item.id)
+  );
   const inlineMention = extractTrailingMention(ds.draft);
   const activeMention = resolveActiveQuery(inlineMention, ds.dismissedDraft, ds.draft);
   const mentionItems = filterMentionItems(activeMention, st.files, st.skills);
@@ -159,15 +164,20 @@ export function useComposerController() {
   const popovers = useComposerPopovers(dispatch, st, ds);
 
   const batchScript = useBatchScript();
+  const sideCommand = /^\/side\s+/.test(ds.draft.trim());
   const canSend =
     !offline &&
     Boolean(ds.draft.trim()) &&
-    (!st.isStreaming || Boolean(st.followUpRunId)) &&
+    (sideCommand || !st.isStreaming || Boolean(st.followUpRunId)) &&
     !st.sending &&
     !connection;
   const submitPrompt = (steer = false) => {
     const trimmed = ds.draft.trim();
     if (!canSend) return;
+    if (sideCommand) {
+      void dispatch({ kind: "sidechat.open", prompt: trimmed.slice(5).trim() });
+      return;
+    }
     ds.setDismissedDraft(null);
     ds.setHistoryIndex(null);
     dispatchComposerSubmit(dispatch, st, trimmed, {

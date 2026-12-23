@@ -1,3 +1,4 @@
+import { CloseSideChatDialog } from "./CloseSideChatDialog";
 import { useState } from "react";
 import { TabAccessoryTarget } from "./TabAccessory";
 import { useTranslation } from "react-i18next";
@@ -21,6 +22,7 @@ export function WorkbenchPanel() {
       aria-label={t("workbench.title")}
       className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-card"
     >
+      <CloseSideChatDialog />
       <WorkspaceTabStrip key={viewKey} actionsRef={setAccessory} />
       <TabAccessoryTarget value={accessory}>
         <WorkbenchTabBody key={JSON.stringify([viewKey, tab.id])} tab={tab} />

@@ -1,6 +1,11 @@
 import { Quote, X } from "lucide-react";
+import { messageExcerpt } from "../lib/quoteFormatting";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
+
+function focusQuotedComposer(node: HTMLDivElement | null) {
+  node?.closest("form")?.querySelector("textarea")?.focus({ preventScroll: true });
+}
 
 export function ComposerQuoteBar() {
   const { t } = useI18n();
@@ -11,17 +16,11 @@ export function ComposerQuoteBar() {
 
   return (
     <div
+      key={quote.nonce}
+      ref={focusQuotedComposer}
       data-testid="solir-composer-quote-bar"
       className="flex items-start gap-2 rounded-xl border border-border/70 border-l-2 border-l-primary bg-secondary/55 px-2.5 py-1.5 text-xs"
     >
-      <span
-        key={quote.nonce}
-        ref={(el) => {
-          if (el) document.getElementById("solir-composer-input")?.focus();
-        }}
-        className="hidden"
-        aria-hidden="true"
-      />
       <Quote className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
@@ -30,7 +29,7 @@ export function ComposerQuoteBar() {
           <span className="truncate font-mono text-foreground">{quote.sourceLabel}</span>
         </div>
         <p className="line-clamp-2 whitespace-pre-wrap text-[12px] leading-snug text-foreground/85">
-          {quote.text}
+          {messageExcerpt(quote.text)}
         </p>
       </div>
       <button

@@ -18,10 +18,12 @@ import { runWithErrorToast, type ControllerContext } from "./types";
 import { optimisticUserBlockId } from "./userBlockReconcile";
 import { sideChatSession } from "./sideChatSession";
 import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
+import { openSideChat } from "./sideChatController";
 import { historyAction } from "./historyActions";
 
 export type ChatHandlers = Pick<
   ParsedIntentRegistry,
+  | "sidechat.open"
   | "history.action"
   | "composer.cancelSend"
   | "composer.confirmSend"
@@ -210,6 +212,7 @@ async function handleSideChatSend(
 
 export function createChatHandlers(ctx: ControllerContext): ChatHandlers {
   return {
+    "sidechat.open": (intent) => openSideChat(ctx, intent, handleChatSend),
     "history.action": (intent) => historyAction(ctx, intent),
     "composer.cancelSend": ({ id }) => {
       const state = ctx.store.getState();

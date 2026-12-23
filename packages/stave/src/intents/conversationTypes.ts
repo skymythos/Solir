@@ -1,6 +1,22 @@
 import type { JsonObject } from "../types/json";
 export type ConversationAction =
   | ({
+      readonly kind: "sidechat.close";
+      readonly token: string;
+      readonly discard: boolean;
+      readonly skip?: boolean;
+    } & JsonObject)
+  | ({ readonly kind: "sidechat.append"; readonly blockId: string } & JsonObject)
+  | ({
+      readonly kind: "sidechat.open";
+      readonly targetId?: string;
+      readonly replaceTabId?: string;
+      readonly blockId?: string;
+      readonly quote?: string;
+      readonly prompt?: string;
+      readonly queueItemId?: string;
+    } & JsonObject)
+  | ({
       readonly kind: "history.action";
       readonly action:
         | "edit"

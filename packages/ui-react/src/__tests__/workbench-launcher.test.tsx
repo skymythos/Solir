@@ -7,6 +7,7 @@ import {
   suggestedFiles,
   type LauncherContext,
 } from "../components/workbench/newTabHelpers";
+import { sideChatLabels } from "../components/workbench/sideChatLabels";
 import { workspaceLabel, workbenchTools } from "../components/workbench/workbenchTools";
 
 function file(path: string): WorkspaceFileNode {
@@ -158,9 +159,38 @@ describe("Workspace launcher search", () => {
     expect(local.some((t) => ["browser", "terminal"].includes(t.kind))).toBe(false);
     const first = { id: "one", kind: "terminal", title: "terminal", order: 0 };
     const second = { ...first, id: "two", order: 1 };
-    expect(workspaceLabel(second, [first, second], [], ctx.t)).toBe("tabs.terminal 2");
-    expect(workspaceLabel({ ...first, customTitle: "Build" }, [first, second], [], ctx.t)).toBe(
-      "Build"
-    );
+    expect(workspaceLabel(second, { ...ctx, tabs: [first, second] })).toBe("tabs.terminal 2");
+    expect(
+      workspaceLabel({ ...first, customTitle: "Build" }, { ...ctx, tabs: [first, second] })
+    ).toBe("Build");
   });
+});
+
+it("shares side chat titles across search, overflow and open tabs without renumbering on drag", () => {
+  const chats = ["a", "b", "c", "d"].map((id, i) => ({
+    id,
+    title: "New Chat",
+    updatedAt: "2026-12-24T11:01:0" + i + "Z",
+  }));
+  const tabs: WorkspaceTabDescriptor[] = chats.map((chat, order) => ({
+    id: chat.id,
+    targetId: chat.id,
+    title: "sidechat",
+    kind: "sidechat",
+    order,
+  }));
+  const titled = tabs.map((tab) => {
+    if (tab.id === "c") return { ...tab, customTitle: "Side chat 2" };
+    if (tab.id === "d") return { ...tab, customTitle: "Design notes" };
+    return tab;
+  });
+  const labels = sideChatLabels(chats.toReversed(), titled.toReversed(), (key, vars) => {
+    if (key === "tabs.sideChat") return "Side chat";
+    return "Side chat " + vars?.["index"];
+  });
+  expect(
+    titled.map((tab) => workspaceLabel(tab, { ...ctx, tabs: titled, sideChatLabels: labels }))
+  ).toEqual(["Side chat", "Side chat 3", "Side chat 2", "Design notes"]);
+  const matches = searchLauncher({ ...ctx, tabs: titled, sideChatLabels: labels }, "Design");
+  expect(matches[0]?.target).toEqual({ kind: "tab", tabId: "d" });
 });

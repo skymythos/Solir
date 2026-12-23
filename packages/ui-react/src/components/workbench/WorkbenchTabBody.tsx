@@ -60,7 +60,7 @@ const TAB_BODY_RENDERERS: Readonly<Record<string, (args: TabBodyRenderArgs) => R
   p2p: () => <WorkbenchP2PTab />,
   threads: () => <WorkbenchThreadsTab />,
   mcp: () => <WorkbenchMcpTab />,
-  sidechat: ({ tab }) => <SideChatPanel sessionId={tab.targetId} />,
+  sidechat: ({ tab }) => <SideChatPanel tab={tab} />,
   terminal: () => <TerminalTabView />,
   browser: () => (
     <NativeComponentSlot

@@ -41,6 +41,7 @@ export type WorkspaceTabDescriptor = {
   readonly kind: string;
   readonly title: string;
   readonly targetId?: string;
+  readonly sideStatus?: "opening" | "failed";
   readonly initialUrl?: string;
   readonly customTitle?: string;
   readonly projectId?: string;

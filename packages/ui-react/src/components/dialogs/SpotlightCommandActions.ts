@@ -7,6 +7,7 @@ export interface ExecuteSpotlightContext {
   readonly activeSessionId: string;
   readonly selectedCli: string;
   readonly t: TranslateFn;
+  readonly focusChat?: (goal: "side" | "toggle") => void;
 }
 
 type ActionExecutorMap = {
@@ -45,6 +46,12 @@ const ACTION_EXECUTORS: ActionExecutorMap = {
   },
   "action.newChat": (_action, ctx) =>
     void ctx.dispatch({ kind: "session.create", title: ctx.t("spotlight.newQuickChatTitle") }),
+  "action.openSideChat": (_, ctx) => void ctx.dispatch({ kind: "sidechat.open" }),
+  "action.focusSideChat": (action, ctx) => {
+    void ctx.dispatch({ kind: "workspaceTab.select", tabId: action.tabId });
+    ctx.focusChat?.("side");
+  },
+  "action.toggleChatFocus": (_, ctx) => ctx.focusChat?.("toggle"),
   "action.openDiff": (_action, ctx) =>
     void ctx.dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" }),
   "action.openCleanup": (_action, ctx) =>

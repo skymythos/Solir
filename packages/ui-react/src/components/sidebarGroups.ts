@@ -43,7 +43,7 @@ export function matchesSession(session: SessionSummary, query: string) {
 }
 
 function visible(item: SessionSummary | WorkspaceProject, options: Options) {
-  if (item.archived) return false;
+  if (item.archived || ("sideChat" in item && item.sideChat)) return false;
   if (item.executionEnv === "remote")
     return options.env !== "local" && item.clusterId === options.clusterId;
   return options.env !== "remote";

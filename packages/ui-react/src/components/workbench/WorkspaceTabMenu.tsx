@@ -1,6 +1,6 @@
 import { ConfirmCloseTabs, TabCloseActions, type CloseGroup } from "./TabCloseActions";
 import { useTabMenu } from "./useTabMenu";
-import { Copy, Link2, Pencil, Pin, PinOff, Plus, RotateCw } from "lucide-react";
+import { Archive, Copy, Link2, Pencil, Pin, PinOff, Plus, RotateCw } from "lucide-react";
 import { WORKSPACE_NEW_TAB_KIND, type WorkspaceTabDescriptor } from "@solir/stave";
 import { useState, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
@@ -13,6 +13,26 @@ import {
 } from "../ui/context-menu";
 import { TabDetachControls } from "./TabDetachControls";
 import { browserUrl } from "./newTabHelpers";
+
+function ArchiveSideChat({ id }: { readonly id: string }) {
+  const { t } = useI18n();
+  const dispatch = useDispatch();
+  const valid = useSlice((s) =>
+    s.sessions.some(
+      (row) =>
+        row.id === id && row.sideChat && !row.archived && row.parentSessionId === s.activeSessionId
+    )
+  );
+  if (!valid) return null;
+  return (
+    <ContextMenuItem
+      onSelect={() => void dispatch({ kind: "session.setArchived", sessionId: id, archived: true })}
+    >
+      <Archive className="size-4" />
+      {t("sidechat.archive")}
+    </ContextMenuItem>
+  );
+}
 
 function BrowserActions({ tab }: { readonly tab: WorkspaceTabDescriptor }) {
   const { t } = useI18n();
@@ -105,6 +125,9 @@ export function WorkspaceTabMenu({
         )}
         <TabDetachControls tab={tab} label={label} isDetached={detached} inMenu />
         {!detached && tab.kind === "browser" && <BrowserActions tab={tab} />}
+        {!detached && tab.kind === "sidechat" && tab.targetId && (
+          <ArchiveSideChat id={tab.targetId} />
+        )}
         <TabCloseActions tabId={tab.id} detached={detached} confirm={setPending} />
       </ContextMenuContent>
       {pending && <ConfirmCloseTabs group={pending} cancel={() => setPending(undefined)} />}

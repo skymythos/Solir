@@ -112,7 +112,7 @@ function toThreadSummaryFromSession(
   projectId: string,
   running: boolean
 ): SessionThreadSummary | null {
-  if (s.archived || s.projectId !== projectId) return null;
+  if (s.sideChat || s.archived || s.projectId !== projectId) return null;
   return {
     id: s.id,
     title: s.title,
@@ -130,7 +130,10 @@ function toThreadSummaryFromSession(
 }
 
 function resolveOverviewThreads(state: SessionOverviewInput): readonly SessionThreadSummary[] {
-  const cached = state.threadsBySession[state.activeSessionId] ?? [];
+  const sideIds = new Set(state.sessions.filter((s) => s.sideChat).map((s) => s.id));
+  const cached = (state.threadsBySession[state.activeSessionId] ?? []).filter(
+    (item) => !sideIds.has(item.id)
+  );
   const projectId = state.activeProjectId;
   if (!projectId) return cached;
 

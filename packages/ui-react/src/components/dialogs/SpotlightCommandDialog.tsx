@@ -1,4 +1,5 @@
-import { useState, type KeyboardEvent } from "react";
+import { focusChatInput } from "../../lib/adeShortcuts";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Command } from "lucide-react";
 import type { SandboxProfileSummary } from "@solir/protocol";
@@ -45,6 +46,9 @@ function useSpotlightSlices() {
   const sessionSearchQuery = useSlice((s) => s.sessionSearchQuery);
   const files = useSlice((s) => s.files);
   const workspaceTabs = useSlice((s) => s.workspaceTabs);
+  const activeWorkspaceTabId = useSlice(
+    (s) => (s.workbenchOpen && s.activeWorkspaceTabId) || undefined
+  );
   const sandboxProfiles = useSlice((s) => s.sandbox?.profiles ?? EMPTY_SANDBOX_PROFILES);
   const activeSandboxProfileId = useSlice((s) => s.sandbox?.activeProfileId ?? "");
   const automations = useSlice((s) => s.automations);
@@ -61,6 +65,7 @@ function useSpotlightSlices() {
     sessionSearchQuery,
     files,
     workspaceTabs,
+    activeWorkspaceTabId,
     sandboxProfiles,
     activeSandboxProfileId,
     automations,
@@ -104,6 +109,17 @@ function useSpotlightController() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const slices = useSpotlightSlices();
+  const sideWasFocused = useRef(false);
+  const focusSide = useRef<boolean | null>(null);
+  const rememberFocus = () => {
+    sideWasFocused.current = !!document.activeElement?.closest('[data-testid="solir-side-chat"]');
+    focusSide.current = null;
+  };
+  const applyFocus = (event: Event) => {
+    const next = focusSide.current;
+    focusSide.current = null;
+    if (next !== null && focusChatInput(next)) event.preventDefault();
+  };
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -126,6 +142,9 @@ function useSpotlightController() {
       dispatch,
       activeSessionId: slices.activeSessionId,
       selectedCli: slices.selectedCli,
+      focusChat: (goal) => {
+        focusSide.current = goal === "side" || !sideWasFocused.current;
+      },
       t,
     });
   };
@@ -155,6 +174,8 @@ function useSpotlightController() {
     t,
     dispatch,
     open: slices.open,
+    rememberFocus,
+    applyFocus,
     sessionSearchBusy: slices.sessionSearchBusy,
     query,
     trimmedQuery,
@@ -177,7 +198,11 @@ export function SpotlightCommandDialog() {
 
   return (
     <Dialog open={ctrl.open} onOpenChange={ctrl.handleOpenChange}>
-      <DialogContent className="max-w-xl gap-3 p-4">
+      <DialogContent
+        onOpenAutoFocus={ctrl.rememberFocus}
+        onCloseAutoFocus={ctrl.applyFocus}
+        className="max-w-xl gap-3 p-4"
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <Command className="size-4 text-primary" />

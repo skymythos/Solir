@@ -2,13 +2,56 @@ import { LiquidGlassSurface } from "../primitives/LiquidGlassSurface";
 import { ConversationPermission } from "./AgentPermissions";
 import { ThreadRuntimeControl } from "./ThreadControls";
 import { useTranslation } from "react-i18next";
-import { Menu, PanelLeft } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "./ui/dropdown-menu";
+import { Menu, PanelLeft, GitBranch, ChevronDown, MessageSquarePlus } from "lucide-react";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { P2PStatusPopover } from "./TopBarMenus";
 import { ConnectorStatusPopover } from "./ConnectorStatusPopover";
 import { TopBarWorkbenchMenu } from "./TopBarWorkbenchMenu";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+
+function HistoryMenu() {
+  const dispatch = useDispatch();
+  const { t } = useTranslation("web");
+  const enabled = useSlice((s) =>
+    s.sessions.some(
+      (row) =>
+        row.id === s.activeSessionId &&
+        row.eventCount > 0 &&
+        !row.sideChat &&
+        !row.sshHostId &&
+        row.executionEnv !== "remote"
+    )
+  );
+  if (!enabled) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" type="button" aria-label={t("history.menu")}>
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem onSelect={() => void dispatch({ kind: "sidechat.open" })}>
+          <MessageSquarePlus />
+          {t("sidechat.start")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => void dispatch({ kind: "history.action", action: "fork" })}
+        >
+          <GitBranch />
+          {t("history.fork")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 function SessionHeading() {
   const { t } = useTranslation("web");
@@ -21,13 +64,16 @@ function SessionHeading() {
   if (projectId && tasksOverviewOpen) heading = t("projectTabs.tasksOverview");
   if (!heading) return null;
   return (
-    <h1
-      data-testid="solir-session-heading"
-      className="truncate px-1 text-[13px] font-semibold text-foreground/95"
-      title={heading}
-    >
-      {heading}
-    </h1>
+    <>
+      <h1
+        data-testid="solir-session-heading"
+        className="truncate px-1 text-[13px] font-semibold text-foreground/95"
+        title={heading}
+      >
+        {heading}
+      </h1>
+      {!tasksOverviewOpen && <HistoryMenu />}
+    </>
   );
 }
 

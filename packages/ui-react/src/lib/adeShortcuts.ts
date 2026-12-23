@@ -243,6 +243,27 @@ export function matchAdeShortcut(ev: ShortcutKeyEvent, state: StaveState): AppIn
   return matchPlainPrimaryShortcut(ev, lower, state);
 }
 
+export function focusChatInput(side = true) {
+  let id = "solir-sidechat-input";
+  if (!side) id = "solir-composer-input";
+  const target = document.getElementById(id);
+  if (!(target instanceof HTMLTextAreaElement) || target.disabled) return false;
+  target.focus({ preventScroll: true });
+  return document.activeElement === target;
+}
+
+function switchChatInput(ev: KeyboardEvent, state: StaveState) {
+  if (!ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.isComposing) return false;
+  if (ev.key !== "/" && ev.code !== "Slash") return false;
+  if (!/Macintosh|Mac OS X/.test(navigator.userAgent) || blocked(state)) return false;
+  return toggleChatFocus();
+}
+export function toggleChatFocus() {
+  if (!document.getElementById("solir-sidechat-input")) return false;
+  const side = document.activeElement?.closest('[data-testid="solir-side-chat"]');
+  return focusChatInput(!side);
+}
+
 export function attachAdeShortcuts(
   dispatch: ShortcutDispatch,
   getState: () => StaveState
@@ -251,7 +272,9 @@ export function attachAdeShortcuts(
   const onKeyDown = (ev: KeyboardEvent) => {
     if (ev.defaultPrevented) return;
     if (ev.target instanceof Element && ev.target.closest(overlaySelector)) return;
-    const intent = matchAdeShortcut(ev, getState());
+    const state = getState();
+    if (switchChatInput(ev, state)) return ev.preventDefault();
+    const intent = matchAdeShortcut(ev, state);
     if (!intent) return;
     ev.preventDefault();
     void dispatch(intent);

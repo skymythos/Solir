@@ -1,5 +1,5 @@
 import { loadPanel } from "../state/panelStorage";
-import { initialSessionView } from "../state/sessionView";
+import { initialSessionView } from "../state/initialSessionView";
 import { panelKeyForSession } from "../state/projectSessions";
 import type { ControllerContext } from "./types";
 

@@ -9,12 +9,14 @@ import { FileCode2, Pin, PinOff, X } from "lucide-react";
 import { type WorkspaceTabDescriptor, WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { SideChatStatus } from "./SideChatSummary";
 import { useDispatch } from "../../primitives/StaveContext";
 import { TabDetachControls } from "./TabDetachControls";
 import { WorkspaceTabMenu } from "./WorkspaceTabMenu";
 import { tabMeta } from "./workbenchTools";
 export { resolveTabLabel } from "./workbenchTools";
 
+import { RenameTab, revealActiveTab } from "./RenameTab";
 type IconComponent = ComponentType<{ className?: string }>;
 function TabIconAction(props: {
   readonly label: string;
@@ -85,43 +87,6 @@ function handleTabReorderKey(
   }
 }
 
-function RenameTab({
-  tab,
-  label,
-  finish,
-}: {
-  readonly tab: WorkspaceTabDescriptor;
-  readonly label: string;
-  readonly finish: () => void;
-}) {
-  const { t } = useI18n();
-  const dispatch = useDispatch();
-  const focus = useCallback((input: HTMLInputElement | null) => {
-    input?.focus();
-    input?.select();
-  }, []);
-  return (
-    <input
-      ref={focus}
-      maxLength={100}
-      defaultValue={label}
-      aria-label={t("tabs.rename")}
-      className="h-7 w-36 min-w-0 rounded-md border border-border-strong bg-card px-1.5 text-sm text-foreground outline-none focus:border-ring"
-      onBlur={finish}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (!["Enter", "Escape"].includes(event.key)) return;
-        event.stopPropagation();
-        event.preventDefault();
-        const title = event.currentTarget.value.trim();
-        if (event.key === "Enter" && title && title !== label)
-          void dispatch({ kind: "workspaceTab.rename", tabId: tab.id, title });
-        finish();
-      }}
-    />
-  );
-}
-
 function TabActions({ tab, label, isDetached }: WorkspaceTabPillProps) {
   const { t } = useI18n();
   const dispatch = useDispatch();
@@ -167,27 +132,9 @@ function TabActions({ tab, label, isDetached }: WorkspaceTabPillProps) {
   );
 }
 
-function revealActiveTab(node: HTMLButtonElement) {
-  const pill = node.parentElement;
-  const rail = pill?.closest<HTMLElement>('[role="tablist"]');
-  if (!rail || !pill) return;
-  function align() {
-    if (!rail || !pill || !rail.clientWidth) return;
-    const view = rail.getBoundingClientRect();
-    const item = pill.getBoundingClientRect();
-    if (item.left < view.left) rail.scrollLeft -= view.left - item.left;
-    else if (item.right > view.right) rail.scrollLeft += item.right - view.right;
-  }
-  align();
-  if (typeof ResizeObserver === "undefined") return;
-  const observer = new ResizeObserver(align);
-  observer.observe(rail);
-  for (const item of rail.children) observer.observe(item);
-  return () => observer.disconnect();
-}
-
 export function WorkspaceTabPill(props: WorkspaceTabPillProps) {
-  const { tab, label, isActive, isDetached, isDragging, isDropTarget } = props;
+  const { tab, isActive, isDetached, isDragging, isDropTarget } = props;
+  const label = props.label;
   const dispatch = useDispatch();
   const { t } = useI18n();
   const Icon = tabMeta(tab.kind)?.icon ?? FileCode2;
@@ -265,6 +212,7 @@ export function WorkspaceTabPill(props: WorkspaceTabPillProps) {
         >
           {isPinned && !isPreview && <Pin className="size-2.5 shrink-0 text-primary/75" />}
           <Icon className="size-3.5 shrink-0 opacity-75" />
+          {tab.kind === "sidechat" && tab.targetId && <SideChatStatus id={tab.targetId} />}
           <span className={cn("truncate", isPreview && "italic")}>{label}</span>
         </button>
         <TabActions {...props} />

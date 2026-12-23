@@ -1,3 +1,5 @@
+import { createToastActions } from "./toast";
+import { sideChatBinding } from "./sideChat";
 import { SyncDeltaOp, type EventEnvelope, type StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
 import type { I18nInstance } from "@solir/i18n";
@@ -61,6 +63,7 @@ export interface ObjectGraphDeps {
 export interface StaveObjectGraph {
   readonly desktop: NativeModules["desktop"];
   readonly dispatcher: IntentDispatcher;
+  readonly sideChat?: (id: string) => StaveObjectGraph | undefined;
   readonly clef: ClefClient;
   readonly scheduler: StaveScheduler;
   readonly i18n: I18nInstance;
@@ -114,20 +117,6 @@ function buildObjectGraphRegistry(
     ...extra.ptyHandlers,
     ...extra.browserHandlers,
   } as ParsedIntentRegistry;
-}
-
-function createToastActions(scheduler: StaveScheduler, store: StaveStoreApi) {
-  let timer: { cancel(): void } | null = null;
-  const clearToastTimer = () => {
-    timer?.cancel();
-    timer = null;
-  };
-  const showToast = (message: string) => {
-    clearToastTimer();
-    store.setState({ toastMessage: message });
-    timer = scheduler.schedule(3200, () => store.setState({ toastMessage: null }));
-  };
-  return { showToast, clearToastTimer };
 }
 
 function resolveViewStorage(deps: ObjectGraphDeps) {
@@ -240,7 +229,12 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     browserHandlers: browserController.handlers,
   });
 
-  return {
+  const graph: StaveObjectGraph = {
+    sideChat(id) {
+      const binding = sideChatBinding(id, ctx, userInputHub, registry);
+      if (!binding) return;
+      return { ...graph, ...binding, sideChat: undefined, dispose: () => {} };
+    },
     desktop: deps.native.desktop,
     dispatcher: createIntentDispatcher(registry, showToast),
     clef,
@@ -266,4 +260,5 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
       scheduler.disposeAll();
     },
   };
+  return graph;
 }

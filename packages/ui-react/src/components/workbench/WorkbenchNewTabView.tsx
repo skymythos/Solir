@@ -1,3 +1,4 @@
+import { useSideChatLabels } from "./sideChatLabels";
 import { useTranslation } from "react-i18next";
 import { activeWorkspaceDir, type WorkspaceTabDescriptor } from "@solir/stave";
 import { Puzzle } from "lucide-react";
@@ -15,6 +16,7 @@ function useLauncherContext(nativeBrowser: boolean): LauncherContext {
   const browser = useSlice((s) => s.browserAvailable) || nativeBrowser;
   const { t: native } = useTranslation(["web", "native"]);
   return {
+    sideChatLabels: useSideChatLabels(),
     nativeTitles: new Map([
       ["diff", native("native:workbench.tabDiff")],
       ["files", native("native:workbench.tabFiles")],
@@ -101,6 +103,7 @@ export function WorkbenchNewTabView({ tab }: { tab: WorkspaceTabDescriptor }) {
     if (!current()) return;
     void dispatch({ kind: "workspace.recordShortcut", id: tool.id });
     const { kind } = tool;
+    if (kind === "sidechat") return void dispatch({ kind: "sidechat.open", replaceTabId: tab.id });
     if (kind === "terminal" || kind === "browser") {
       replace(kind, kind);
       if (kind === "terminal" && isolated)

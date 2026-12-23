@@ -7,7 +7,7 @@ export type ProjectOverviewViewMode = "kanban" | "grouped";
 export function projectSessions(project: WorkspaceProject, sessions: readonly SessionSummary[]) {
   const mainSession = projectMainSession(project, sessions);
   const threads = sessions
-    .filter((s) => s.projectId === project.id && s.id !== mainSession?.id)
+    .filter((s) => !s.sideChat && s.projectId === project.id && s.id !== mainSession?.id)
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return { mainSession, threads };
 }
