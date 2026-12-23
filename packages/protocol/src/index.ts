@@ -143,6 +143,9 @@ export interface SessionSummary {
   readonly agentProfileId?: string;
   readonly sandboxProfileId?: string;
   readonly parentSessionId?: string;
+  readonly sideChat?: boolean;
+  readonly parentSeq?: number;
+  readonly parentEpoch?: number;
   readonly cli: string;
   readonly model?: string;
   readonly effort?: string;

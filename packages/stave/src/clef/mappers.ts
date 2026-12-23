@@ -125,12 +125,14 @@ function mapOptionalBlockMeta(meta: PbStreamBlock["meta"]): StreamBlock["meta"] 
     status: mapApprovalStatus(meta.status),
     attachmentUri: optMetaStr(meta.attachmentUri),
     attachments: meta.attachments,
+    attachmentNames: meta.attachmentNames,
     isError: meta.isError || undefined,
     model: optMetaStr(meta.model),
     surfaceId: optMetaStr(meta.surfaceId),
     catalogId: optMetaStr(meta.catalogId),
     protocolVersion: optMetaStr(meta.protocolVersion),
     turnId: optMetaStr(meta.turnId),
+    sourceSessionId: optMetaStr(meta.sourceSessionId),
     phase: optMetaStr(meta.phase),
     toolKind: optMetaStr(meta.toolKind),
     exitCode,
@@ -172,17 +174,26 @@ function mapSessionWorktreeFields(pb: Session) {
   };
 }
 
+function sessionOrigin(pb: Session) {
+  return {
+    parentSessionId: pb.parentSessionId || undefined,
+    sideChat: pb.sideChat || undefined,
+    parentSeq: Number(pb.parentSeq) || undefined,
+    parentEpoch: Number(pb.parentEpoch) || undefined,
+  };
+}
+
 export function mapSession(pb: Session): SessionSummary {
   return {
     id: pb.id,
     title: pb.title,
     ...mapSessionWorktreeFields(pb),
+    ...sessionOrigin(pb),
     latestRun: pb.latestRun,
     revision: pb.revision,
     verifiedChange: pb.verifiedChange,
     agentProfileId: pb.agentProfileId || undefined,
     sandboxProfileId: pb.sandboxProfileId || undefined,
-    parentSessionId: pb.parentSessionId || undefined,
     cli: pb.toolId || "claude",
     model: pb.model || undefined,
     effort: pb.effort || undefined,

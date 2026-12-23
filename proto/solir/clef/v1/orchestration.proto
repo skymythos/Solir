@@ -27,6 +27,7 @@ message QueuedMessage {
   string created_at = 8;
   FollowUpContext follow_up = 9;
   bool uncertain = 10;
+  repeated string attachment_names = 11;
 }
 
 message SessionSteerRequest {
@@ -62,6 +63,7 @@ message SessionQueueUpsertRequest {
   repeated string attachments = 7;
   repeated string ordered_ids = 8;
   FollowUpContext follow_up = 9;
+  repeated string attachment_names = 10;
 }
 
 message SessionQueueListRequest {

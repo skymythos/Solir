@@ -182,12 +182,14 @@ export interface StreamBlockMeta {
   readonly status?: "pending" | "approved" | "rejected";
   readonly attachmentUri?: string;
   readonly attachments?: readonly string[];
+  readonly attachmentNames?: readonly string[];
   readonly isError?: boolean;
   readonly model?: string;
   readonly surfaceId?: string;
   readonly catalogId?: string;
   readonly protocolVersion?: string;
   readonly turnId?: string;
+  readonly sourceSessionId?: string;
   readonly phase?: string;
   readonly toolKind?: string;
   readonly exitCode?: number;
