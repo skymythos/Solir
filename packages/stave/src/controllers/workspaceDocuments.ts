@@ -155,7 +155,7 @@ export async function readProjectFile(
 
 function restoreActiveFile(ctx: ControllerContext, state: StaveState) {
   const tab = state.workspaceTabs.find((t) => t.id === state.activeWorkspaceTabId);
-  if (tab?.kind !== "files" || !tab.targetId || state.documents.has(tab.id)) return;
+  if (tab?.kind !== "files" || tab.turn || !tab.targetId || state.documents.has(tab.id)) return;
   if (state.detachedTabIds.includes(detachedTabId(state.activeSessionId, tab.id))) return;
   const path = canonicalFilePath(tab.targetId);
   const doc = makeFile(tab.projectId ?? state.activeProjectId ?? "", path);

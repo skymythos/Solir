@@ -1,11 +1,14 @@
 import { FilePathLabel } from "./FilePathLabel";
-import type { ReactNode } from "react";
-import type { WorkspaceProject } from "@solir/protocol";
+import { createContext, useContext, type ReactNode } from "react";
+import { useI18n, type TranslateFn } from "../i18n";
+import { openTurn } from "./workbench/turnTab";
+import type { WorkspaceProject, StreamBlock } from "@solir/protocol";
 import type { StaveObjectGraph } from "@solir/stave";
 import type { MarkdownLinkTarget } from "../lib/markdownInline";
 import { useOptionalStaveGraph } from "../primitives/StaveContext";
 import { ThreadShortcutButton } from "./ThreadShortcutButton";
 
+export const MarkdownTurn = createContext<StreamBlock["meta"]>(undefined);
 function formatPathTooltip(path: string, lineRef: string | undefined): string {
   if (!lineRef) return path;
   return `${path}#${lineRef}`;
@@ -49,19 +52,33 @@ function parseLineNumber(lineRef: string | undefined): number | undefined {
 
 function openFileTargetInWorkbench(
   graph: StaveObjectGraph | null,
-  target: Extract<MarkdownLinkTarget, { kind: "file" | "relative" }>
+  target: Extract<MarkdownLinkTarget, { kind: "file" | "relative" }>,
+  t: TranslateFn,
+  message?: StreamBlock["meta"]
 ): void {
   if (!graph) return;
   const st = graph.getState();
   const activeProj = findActiveProject(st.projects, st.activeProjectId);
-  const worktree = st.sessions.find((s) => s.id === st.activeSessionId)?.worktreePath;
+  const { turnId, sourceSessionId } = message ?? {};
+  const origin = sourceSessionId ?? st.activeSessionId;
+  const worktree = st.sessions.find(
+    (s) => s.id === origin && s.projectId === st.activeProjectId
+  )?.worktreePath;
   const relPath = resolveProjectRelativePath(activeProj, worktree, target);
   if (!activeProj || !relPath) return;
+  const line = parseLineNumber(target.lineRef);
+  if (turnId && (worktree || sourceSessionId))
+    return openTurn(
+      graph.dispatcher.dispatch,
+      t,
+      { sessionId: st.activeSessionId, id: turnId, side: "after", line },
+      { path: relPath }
+    );
   void graph.dispatcher.dispatch({
     kind: "project.readFile",
     projectId: activeProj.id,
     path: relPath,
-    line: parseLineNumber(target.lineRef),
+    line,
   });
 }
 
@@ -127,6 +144,8 @@ export function MarkdownInlineLink({
   children: ReactNode;
 }) {
   const graph = useOptionalStaveGraph();
+  const message = useContext(MarkdownTurn);
+  const { t } = useI18n();
 
   if (target.kind === "external") {
     return (
@@ -172,7 +191,7 @@ export function MarkdownInlineLink({
     <button
       type="button"
       title={tooltip}
-      onClick={() => openFileTargetInWorkbench(graph, target)}
+      onClick={() => openFileTargetInWorkbench(graph, target, t, message)}
       className={FILE_LINK_BTN_CLASS}
     >
       <FileLinkLabel path={target.path} label={label} lineRef={target.lineRef}>

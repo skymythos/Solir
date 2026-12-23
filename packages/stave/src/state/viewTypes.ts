@@ -36,11 +36,26 @@ export interface BrowserAnnotationItem {
 
 export type WorkspaceLayoutMode = "chat" | "split" | "full";
 
+export interface TurnFile {
+  readonly tabId: string;
+  readonly viewKey: string;
+  readonly document: FileDocument;
+}
+
+export type TurnReference = {
+  readonly sessionId: string;
+  readonly id: string;
+  readonly side?: "before" | "after";
+  readonly line?: number;
+};
+
 export type WorkspaceTabDescriptor = {
   readonly id: string;
   readonly kind: string;
   readonly title: string;
   readonly targetId?: string;
+  readonly turn?: TurnReference;
+  readonly lastTurn?: boolean;
   readonly sideStatus?: "opening" | "failed";
   readonly initialUrl?: string;
   readonly customTitle?: string;

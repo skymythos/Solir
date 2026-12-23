@@ -137,6 +137,9 @@ func (g *Gateway) recordSessionCheckpoint(cp persistedCheckpoint) {
 
 func mergePersistedCheckpoint(prev, next persistedCheckpoint) persistedCheckpoint {
 	out := prev
+	if next.AfterTree != "" {
+		out.AfterTree = next.AfterTree
+	}
 	if next.UserEventSeq > 0 {
 		out.UserEventSeq = next.UserEventSeq
 	}

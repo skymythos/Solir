@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useState } from "react";
-import { reviewKey, scopedReview, type ReviewSource, type ToolOptions } from "@solir/stave";
+import { useMemo, useState } from "react";
+import { openTurn } from "./turnTab";
+import { useI18n } from "../../i18n";
+import { type ReviewSource, type ToolOptions } from "@solir/stave";
 import type { DiffFileSummary, GitFileStatusSummary } from "@solir/protocol";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { useSlice } from "../../primitives/StaveContext";
 import { matchReview } from "../../primitives/diffReview";
 import { useDiffPosition } from "../../primitives/viewPosition";
 import { useToolView, useToolKeys } from "./ToolChrome";
@@ -9,9 +11,8 @@ import { useReviewLayout, reviewWindow } from "./useReviewLayout";
 import { useProjectSearch } from "./useProjectSearch";
 import { useToolFind } from "./ToolFind";
 import { useReviewComments } from "./useReviewComments";
-import { writableCopy } from "./treeEntries";
+import { useReviewData } from "./useReviewData";
 
-const emptyFiles: readonly DiffFileSummary[] = [];
 function focusedPath(options: ToolOptions, focusPath = "", files: readonly DiffFileSummary[]) {
   let selected = focusPath;
   if (options.focusSeed === focusPath) selected = options.focus ?? "";
@@ -25,85 +26,6 @@ export function inIndex(file: GitFileStatusSummary) {
 export function inWorktree(file: GitFileStatusSummary) {
   if (file.conflicted) return false;
   return file.untracked || (!!file.unstagedCode.trim() && file.unstagedCode !== ".");
-}
-
-function selectedReview<S extends { key: string }>(snapshot: S | undefined, key: string) {
-  if (snapshot?.key === key) return snapshot;
-}
-function needsReview(current: { status: string } | undefined, busy: boolean) {
-  return !busy && (!current || current.status === "stale");
-}
-function useReviewSnapshot(options: ToolOptions, privateCopy: boolean, busy: boolean) {
-  const diffs = useSlice((s) => s.diffs);
-  const snapshot = useSlice((s) => s.review);
-  const source = options.source ?? "session";
-  const key = reviewKey(options);
-  const scoped = scopedReview(options, privateCopy);
-  const current = selectedReview(snapshot, key);
-  let readKey;
-  if (needsReview(current, busy)) readKey = key;
-  let files = diffs;
-  let phase: NonNullable<typeof snapshot>["status"] = "ready";
-  if (scoped) {
-    files = current?.files ?? emptyFiles;
-    phase = current?.status ?? "loading";
-    if (phase === "stale") phase = "loading";
-  }
-  const { context, media } = current || {};
-  return { key, media, context, scoped, source, readKey, files, phase, current };
-}
-
-function useReviewData(options: ToolOptions) {
-  const dispatch = useDispatch();
-  const projectId = useSlice((s) => s.activeProjectId);
-  const fallback = useSlice((s) => s.gitStatus);
-  const isRepo = useSlice(
-    (s) => s.projects.find((item) => item.id === s.activeProjectId)?.isGitRepo
-  );
-  const busy = useSlice((s) => s.gitBusy);
-  const privateCopy = useSlice(writableCopy);
-  const { key, media, context, scoped, source, readKey, files, phase, current } = useReviewSnapshot(
-    options,
-    privateCopy,
-    busy
-  );
-  const status = current?.git ?? fallback;
-  const writable = privateCopy && !!current?.revision;
-  const reviewId = current?.id ?? "";
-  const shouldLoadStatus = isRepo && !status;
-  const read = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (!node || !projectId) return;
-      if (shouldLoadStatus) void dispatch({ kind: "git.status", projectId });
-      if (scoped && readKey) void dispatch({ kind: "review.read" });
-    },
-    [dispatch, scoped, readKey, shouldLoadStatus, projectId]
-  );
-  const refresh = () => {
-    if (!projectId) return;
-    if (isRepo) void dispatch({ kind: "git.status", projectId });
-    if (scoped) return void dispatch({ kind: "review.read" });
-    void dispatch({ kind: "project.refreshDiff", projectId });
-  };
-  return {
-    projectId,
-    status,
-    isRepo,
-    context,
-    media,
-    busy: busy || phase !== "ready",
-    files,
-    source,
-    phase,
-    read,
-    refresh,
-    dispatch,
-    writable,
-    privateCopy,
-    reviewId,
-    revision: current?.revision,
-    key,
-  };
 }
 
 function useReviewFind(
@@ -202,7 +124,8 @@ function useReviewActions(data: ReturnType<typeof useReviewData>) {
 export function useReview(focusPath = "") {
   const { options, adjust } = useToolView();
   const data = useReviewData(options);
-  const comments = useReviewComments();
+  const { t } = useI18n();
+  const comments = useReviewComments(data.historical);
   const { files } = data;
   const tab = useSlice((s) => s.activeWorkspaceTabId);
   const chosen = focusedPath(options, focusPath, files);
@@ -234,7 +157,19 @@ export function useReview(focusPath = "") {
       viewed: [],
     });
   }
-  function open(path: string, line?: number) {
+  function open(path: string, line?: number, before?: boolean) {
+    if (data.historical) {
+      if (!data.turnId) return;
+      let side: "before" | "after" = "after";
+      const removed = files.find((item) => item.path === path)?.patch.includes("+++ /dev/null");
+      if (before || (before === undefined && removed)) side = "before";
+      return openTurn(
+        data.dispatch,
+        t,
+        { sessionId: data.sessionId, id: data.turnId, side, line },
+        { path, openerTabId: tab }
+      );
+    }
     void data.dispatch({
       kind: "project.readFile",
       path,

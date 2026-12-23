@@ -63,6 +63,7 @@ export function fileTab(
   const existing = view.workspaceTabs.find(
     (tab) =>
       tab.kind === "files" &&
+      !tab.turn &&
       tab.targetId === path &&
       (!tab.projectId || tab.projectId === projectId)
   );

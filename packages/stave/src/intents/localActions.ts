@@ -8,6 +8,7 @@ export const LOCAL_ACTIONS = {
   "sidechat.open": localOnly,
   "sidechat.close": localOnly,
   "sidechat.append": localOnly,
+  "review.snapshot": localOnly,
   "history.action": localOnly,
   "viewer.switch": localOnly,
   "navigation.settings": localOnly,

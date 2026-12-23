@@ -23,6 +23,12 @@ export * from "./scheduler";
 export * from "./clef/client";
 export * from "./clef/errors";
 export * from "./state/store";
+export {
+  reviewSelection,
+  detachedReviewTarget,
+  parseReviewTarget,
+  type TurnReference,
+} from "./state/turnReview";
 export { writableCopy } from "./state/reviewState";
 export {
   activeToolOptions,

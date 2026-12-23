@@ -31,7 +31,7 @@ export function invalidateReview(
   previous: readonly DiffFileSummary[]
 ): StaveState {
   const { review } = state;
-  if (!review || sameChanges(previous, state.diffs)) return state;
+  if (!review || review.historical || sameChanges(previous, state.diffs)) return state;
   if (!scopedReview(activeToolOptions(state), writableCopy(state)))
     return { ...state, review: undefined };
   const { id, key, files } = review;

@@ -4,6 +4,7 @@ import type { StreamBlock } from "@solir/protocol";
 import { ShieldAlert } from "lucide-react";
 import type { MessageKey } from "../i18n";
 import { useSlice } from "../primitives/StaveContext";
+import { MarkdownTurn } from "./MarkdownInlineLink";
 import { MarkdownContent } from "./MarkdownContent";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -45,8 +46,13 @@ export function ApprovalBlockCard(p: {
   );
 }
 
-function AssistantBody(p: { content: string; isStreaming: boolean; t: TranslateFn }) {
-  if (p.content) return <MarkdownContent content={p.content} />;
+function AssistantBody(p: { block: StreamBlock; isStreaming: boolean; t: TranslateFn }) {
+  if (p.block.content)
+    return (
+      <MarkdownTurn value={p.block.meta}>
+        <MarkdownContent content={p.block.content} />
+      </MarkdownTurn>
+    );
   if (!p.isStreaming) return null;
   return (
     <div className="flex items-center gap-2 py-0.5 text-[13px] text-muted-foreground">
@@ -107,7 +113,7 @@ export function AssistantMessageBlock(p: {
         data-block-phase="commentary"
         className="w-full min-w-0 max-w-full text-[13.5px] leading-relaxed text-muted-foreground"
       >
-        <AssistantBody content={p.block.content} isStreaming={isStreaming} t={p.t} />
+        <AssistantBody block={p.block} isStreaming={isStreaming} t={p.t} />
       </div>
     );
   }
@@ -115,7 +121,7 @@ export function AssistantMessageBlock(p: {
   return (
     <article className="group w-full min-w-0 max-w-full space-y-2">
       <MessageSource block={p.block} />
-      <AssistantBody content={p.block.content} isStreaming={isStreaming} t={p.t} />
+      <AssistantBody block={p.block} isStreaming={isStreaming} t={p.t} />
       {showActions && (
         <MessageActions
           block={p.block}

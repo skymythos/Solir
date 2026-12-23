@@ -321,6 +321,9 @@ func (g *Gateway) opProjectDiff(ctx context.Context, conn *peerConn, req *clefpb
 	}
 	pid := strings.TrimSpace(in.GetProjectId())
 	sid := strings.TrimSpace(in.GetSessionId())
+	if isTurnReview(&in) {
+		return g.turnReview(ctx, conn, &in)
+	}
 	if in.GetPreviewPath() != "" {
 		return g.projectReviewMedia(ctx, conn, pid, sid, &in)
 	}
@@ -340,13 +343,7 @@ func (g *Gateway) opProjectDiff(ctx context.Context, conn *peerConn, req *clefpb
 	if err != nil {
 		return nil, err
 	}
-	files := make([]*clefpb.DiffFile, 0, len(rawFiles))
-	for _, f := range rawFiles {
-		files = append(files, &clefpb.DiffFile{
-			Path: f.Path, Added: clampInt32(f.Added), Deleted: clampInt32(f.Deleted), Patch: g.scrubber.ScrubString(f.Patch), Generated: f.Generated,
-		})
-	}
-	resp := &clefpb.ProjectDiffResponse{ProjectId: pid, Files: files, Source: in.GetSource()}
+	resp := &clefpb.ProjectDiffResponse{ProjectId: pid, Files: g.reviewFiles(rawFiles), Source: in.GetSource()}
 	if before.Revision != "" && before.Revision == g.reviewForDiff(ctx, conn, &in).Revision {
 		resp.ReviewRevision = before.Revision
 		resp.ReviewStatus = gitStatusToPB(before.Status)

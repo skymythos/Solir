@@ -1,5 +1,6 @@
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { GitBranch, RefreshCw, CornerUpLeft } from "lucide-react";
+import { openTurn } from "./workbench/turnTab";
+import { GitBranch, RefreshCw, CornerUpLeft, FileDiff } from "lucide-react";
 import { CopyButton } from "./CopyButton";
 import { MessageSquarePlus, Pencil, Quote, RotateCcw } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
@@ -9,6 +10,34 @@ import type { TranslateFn } from "../i18n";
 import { Button } from "./ui/button";
 
 type MessageProps = { readonly block: StreamBlock; readonly t: TranslateFn };
+function ViewTurn({ block, t }: MessageProps) {
+  const dispatch = useDispatch();
+  const row = useSlice((s) => s.sessions.find((x) => x.id === block.sessionId));
+  const user = block.role === "user";
+  const turnId = block.meta?.turnId;
+  const hasDiff = useSlice((s) =>
+    s.blockDescriptorsBySession[block.sessionId]?.some(
+      (entry) => entry.turnId === turnId && entry.kind === "diff"
+    )
+  );
+  return (
+    <>
+      {" "}
+      {turnId && !user && hasDiff && row?.projectId && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          title={t("review.viewTurn")}
+          aria-label={t("review.viewTurn")}
+          onClick={() => openTurn(dispatch, t, { id: turnId, sessionId: block.sessionId })}
+        >
+          <FileDiff />
+        </Button>
+      )}
+    </>
+  );
+}
 function HistoryActions({ block, t }: MessageProps) {
   const dispatch = useDispatch();
   const row = useSlice((s) => s.sessions.find((x) => x.id === block.sessionId));
@@ -145,6 +174,7 @@ export function MessageActions({
           <Pencil />
         </Button>
       )}
+      <ViewTurn block={block} t={t} />
       <HistoryActions block={block} t={t} />
       <SideActions block={block} t={t} onOpenSideChat={onOpenSideChat} />
       {onRevert && (

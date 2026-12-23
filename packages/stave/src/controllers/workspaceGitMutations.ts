@@ -60,6 +60,7 @@ function currentRevision(state: StaveState, id: string) {
     review?.status === "ready" &&
     review.id === id &&
     review.key === reviewKey(options) &&
+    !review.historical &&
     options.source !== "branch"
   )
     return review.revision;

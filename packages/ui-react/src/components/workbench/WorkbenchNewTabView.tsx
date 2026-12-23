@@ -120,7 +120,9 @@ export function WorkbenchNewTabView({ tab }: { tab: WorkspaceTabDescriptor }) {
     if (target.kind === "tool") return openTool(target.tool);
     if (target.kind === "tab") return select(target.tabId);
     if (target.kind === "file") {
-      const existing = context.tabs.find((t) => t.kind === "files" && t.targetId === target.path);
+      const existing = context.tabs.find(
+        (t) => t.kind === "files" && !t.turn && t.targetId === target.path
+      );
       if (existing) return select(existing.id);
       return replace("files", resolveFileTabTitle(target.path), target.path);
     }
