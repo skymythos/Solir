@@ -20,6 +20,9 @@ func (d *windowsSandboxDriver) Kind() DriverKind {
 }
 
 func (d *windowsSandboxDriver) Prepare(ctx context.Context, spec ExecSpec) (*PreparedCmd, error) {
+	if spec.offline {
+		return nil, ErrOfflineUnavailable
+	}
 	if spec.Layout == nil {
 		return nil, fmt.Errorf("sandbox layout is required")
 	}

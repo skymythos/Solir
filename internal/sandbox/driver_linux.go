@@ -33,6 +33,9 @@ func (d *linuxBwrapDriver) Prepare(ctx context.Context, spec ExecSpec) (*Prepare
 	}
 
 	bwrapPath, err := exec.LookPath("bwrap")
+	if spec.offline && err != nil {
+		return nil, ErrOfflineUnavailable
+	}
 	var cmd *exec.Cmd
 	if err == nil {
 		args := buildBwrapArgs(spec, profileHome, tmpDir)
@@ -44,7 +47,7 @@ func (d *linuxBwrapDriver) Prepare(ctx context.Context, spec ExecSpec) (*Prepare
 		cmd.Dir = spec.WorkDir
 	}
 	cmd.Env = buildSandboxEnv(spec, profileHome, cfgDir, tmpDir)
-	return &PreparedCmd{Cmd: cmd, Cleanup: func() {}}, nil
+	return &PreparedCmd{offline: spec.offline, Cmd: cmd, Cleanup: func() {}}, nil
 }
 
 func buildBwrapArgs(spec ExecSpec, profileHome, tmpDir string) []string {
@@ -54,6 +57,9 @@ func buildBwrapArgs(spec ExecSpec, profileHome, tmpDir string) []string {
 		"--ro-bind", "/lib", "/lib",
 		"--dev", "/dev",
 		"--proc", "/proc",
+	}
+	if spec.offline {
+		args = append(args, "--die-with-parent", "--unshare-all", "--new-session", "--ro-bind-try", "/lib64", "/lib64", "--ro-bind", spec.Binary, spec.Binary)
 	}
 	if spec.WorkDir != "" {
 		workDirFlag := "--bind"

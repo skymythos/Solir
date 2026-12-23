@@ -18,6 +18,7 @@ const (
 )
 
 type ExecSpec struct {
+	offline           bool
 	SessionID         string
 	ProfileID         string
 	WorkDir           string
@@ -41,6 +42,7 @@ type ExecSpec struct {
 
 // PreparedCmd wraps an *exec.Cmd and a cleanup function for ephemeral sandbox policy files.
 type PreparedCmd struct {
+	offline bool
 	Cmd     *exec.Cmd
 	Cleanup func()
 }

@@ -54,7 +54,8 @@ func (d *darwinSeatbeltDriver) Prepare(ctx context.Context, spec ExecSpec) (*Pre
 	preferDeveloperTools(cmd.Env)
 
 	return &PreparedCmd{
-		Cmd: cmd,
+		offline: spec.offline,
+		Cmd:     cmd,
 		Cleanup: func() {
 			if err := os.Remove(policyPath); err != nil && !os.IsNotExist(err) {
 				fmt.Fprintf(os.Stderr, "sandbox cleanup policy %s: %v\n", policyPath, err)
@@ -80,7 +81,9 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 	if spec.UserHome != "" {
 		writeDenySubpathRule(&b, spec.UserHome)
 	}
-	writeUserToolchainReadRules(&b, spec.UserHome)
+	if !spec.offline {
+		writeUserToolchainReadRules(&b, spec.UserHome)
+	}
 	writeBinaryReadRule(&b, spec.Binary, spec.UserHome)
 
 	writeSubpathRule(&b, "file-read* file-map-executable", spec.Layout.BinDir())
@@ -97,12 +100,7 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 		}
 		writeSubpathRule(&b, workDirOps, spec.WorkDir)
 	}
-	for _, g := range spec.Grants {
-		if g.Scope == ScopeDeny || g.Path == "" || g.ProjectID != "" {
-			continue
-		}
-		writeSubpathRule(&b, "file-read*", g.Path)
-	}
+	writeSeatbeltGrants(&b, spec)
 
 	b.WriteString("(deny file-write* (regex #\"/\\.git(/|$)\"))\n")
 	b.WriteString("(deny file-read* file-write* (regex #\"/(\\.env[^/]*|id_ed25519[^/]*|id_rsa[^/]*|[^/]*\\.(pem|key|p12|pfx))$\"))\n")
@@ -116,6 +114,10 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 		}
 	}
 
+	if spec.offline {
+		b.WriteString("(deny network*)\n")
+		return b.String()
+	}
 	writeTunnelSocketRule(&b, spec)
 	if spec.AllowDirect {
 		b.WriteString("(allow network*)\n")
@@ -329,5 +331,18 @@ func writeTunnelSocketRule(b *strings.Builder, spec ExecSpec) {
 		if err == nil {
 			writeLiteralRule(b, "file-read* file-write*", filepath.Join(dir, filepath.Base(spec.TunnelSocket)))
 		}
+	}
+}
+
+func writeSeatbeltGrants(b *strings.Builder, spec ExecSpec) {
+	for _, g := range spec.Grants {
+		if g.Scope == ScopeDeny || g.Path == "" || g.ProjectID != "" {
+			continue
+		}
+		ops := "file-read*"
+		if spec.offline {
+			ops += " file-map-executable"
+		}
+		writeSubpathRule(b, ops, g.Path)
 	}
 }
