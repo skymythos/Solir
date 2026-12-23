@@ -2,6 +2,7 @@ mod approval;
 pub mod bridge;
 pub mod browser;
 pub mod delight;
+mod file_copy;
 pub mod i18n_gen;
 pub mod i18n_store;
 pub mod macos_glass;
@@ -306,35 +307,52 @@ impl HostAppId {
     }
 }
 
-fn open_path_in_host(target_path: &NonEmptyPath, app: Option<HostAppId>) -> Result<(), String> {
+fn host_open_command(target_path: &NonEmptyPath, app: Option<HostAppId>) -> Command {
     let path_str = target_path.as_str();
     #[cfg(target_os = "macos")]
-    let mut cmd = {
+    let cmd = {
         let mut c = Command::new("/usr/bin/open");
         if let Some(app_name) = app.and_then(HostAppId::macos_app_name) {
             c.args(["-a", app_name]);
+        } else if std::path::Path::new(path_str).is_dir() {
+            c.args(["-a", "Finder"]);
+        } else {
+            c.arg("-R");
         }
         c.arg(path_str);
         c
     };
     #[cfg(target_os = "windows")]
-    let mut cmd = {
+    let cmd = {
         let mut c = match app.and_then(HostAppId::cli_bin) {
             Some(bin) => Command::new(bin),
             None => Command::new("explorer"),
         };
+        if matches!(app, None | Some(HostAppId::Finder)) && !std::path::Path::new(path_str).is_dir() {
+            c.arg("/select,");
+        }
         c.arg(path_str);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
-    let mut cmd = {
+    let cmd = {
         let mut c = match app.and_then(HostAppId::cli_bin) {
             Some(bin) => Command::new(bin),
             None => Command::new("xdg-open"),
         };
-        c.arg(path_str);
+        let path = std::path::Path::new(path_str);
+        if app.and_then(HostAppId::cli_bin).is_none() && !path.is_dir() {
+            c.arg(path.parent().unwrap_or(path));
+        } else {
+            c.arg(path);
+        }
         c
     };
+    cmd
+}
+
+fn open_path_in_host(target_path: &NonEmptyPath, app: Option<HostAppId>) -> Result<(), String> {
+    let mut cmd = host_open_command(target_path, app);
     let status = cmd
         .status()
         .map_err(|e| format!("file.openInHost failed: {e}"))?;
@@ -882,6 +900,7 @@ pub fn run_tauri_app() {
         get_p2p_pairing_ticket_json,
         cache_get_raw,
         cache_put_raw,
+        file_copy::save_workspace_copy,
         stave_native_invoke,
         sync_native_i18n,
         link_send_raw,
