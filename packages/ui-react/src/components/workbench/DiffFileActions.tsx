@@ -60,20 +60,20 @@ function Actions({ m, file }: FileReviewProps) {
   const command = useMemo(() => applyCommand([file]), [file]);
   return (
     <ToolMenu label={t("review.moreFile")}>
-      {!m.historical && <ToolItem run={() => m.open(file.path)}>{t("review.openFile")}</ToolItem>}
-      {m.historical && (
+      {!m.snapshot && <ToolItem run={() => m.open(file.path)}>{t("review.openFile")}</ToolItem>}
+      {m.snapshot && (
         <>
           <ToolItem
             disabled={file.patch.includes("--- /dev/null")}
             run={() => m.open(file.path, undefined, true)}
           >
-            {t("review.turnBefore")}
+            {(m.source === "commit" && t("repo.before")) || t("review.turnBefore")}
           </ToolItem>
           <ToolItem
             disabled={file.patch.includes("+++ /dev/null")}
             run={() => m.open(file.path, undefined, false)}
           >
-            {t("review.turnAfter")}
+            {(m.source === "commit" && t("repo.after")) || t("review.turnAfter")}
           </ToolItem>
         </>
       )}

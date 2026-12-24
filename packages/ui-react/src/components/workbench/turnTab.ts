@@ -7,13 +7,18 @@ export function openTurn(
   turn: TurnReference,
   { path, openerTabId }: { path?: string; openerTabId?: string } = {}
 ) {
-  const id = "turn:" + JSON.stringify([turn.sessionId, turn.id, turn.side, path]);
+  let id = "turn:" + JSON.stringify([turn.sessionId, turn.id, turn.side, path]);
   let kind = "diff";
   let title = t("review.thisTurn");
   if (turn.side) {
     kind = "files";
     title = t("review.turnAfter");
     if (turn.side === "before") title = t("review.turnBefore");
+  }
+  if (turn.commit) {
+    id = "commit:" + JSON.stringify([turn.sessionId, turn.rootKey, turn.id, turn.side, path]);
+    title = turn.id.slice(0, 8);
+    if (turn.side === "before") title += "^";
   }
   if (path) title = (path.split("/").at(-1) ?? path) + " · " + title;
   void dispatch({

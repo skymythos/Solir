@@ -1,3 +1,4 @@
+import { RootPicker } from "./RootPicker";
 import { useMemo, useState } from "react";
 import { Columns2, GitPullRequest, Rows2, Search } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -167,6 +168,9 @@ export function DiffToolbar({ m }: { m: Review }) {
     <>
       <ToolBar>
         <div className="flex min-w-0 items-center gap-1">
+          {m.source !== "turn" && m.source !== "last-turn" && (
+            <RootPicker root={m.options.repository} compare={m.changeRepository} />
+          )}
           <ReviewSourceMenu m={m} />
           <ReviewFileCount m={m} />
           <GitControlBar m={m} />

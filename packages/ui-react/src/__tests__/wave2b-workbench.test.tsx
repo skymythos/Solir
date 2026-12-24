@@ -1,3 +1,7 @@
+import { ComposerDock } from "../components/ComposerDock";
+import { TooltipProvider } from "../components/ui/tooltip";
+import { SendPromptRequestSchema } from "@solir/protocol";
+import { PullRequestTab } from "../components/workbench/PullRequestTab";
 import { selectedFile } from "@solir/stave";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
@@ -13,6 +17,8 @@ import {
   GitCommitResponseSchema,
   GitDiscardRequestSchema,
   GitHubPullRequestCreateRequestSchema,
+  GitHubReviewSchema,
+  GitHubReviewRequestSchema,
   GitHubPullRequestStatusResponseSchema,
   GitLogAndSyncRequestSchema,
   GitLogAndSyncResponseSchema,
@@ -21,6 +27,8 @@ import {
   GitStashResponseSchema,
   GitStatusResponseSchema,
   ListFilesResponseSchema,
+  ListFilesRequestSchema,
+  TerminalSourcesResponseSchema,
   PortsKillRequestSchema,
   PortsKillResponseSchema,
   PortsListResponseSchema,
@@ -33,6 +41,7 @@ import {
   ProjectDiffResponseSchema,
   ProjectPathMutationResponseSchema,
   ProjectRenamePathRequestSchema,
+  OfficeDocumentSchema,
   ReadFileRequestSchema,
   ReadFileResponseSchema,
   RpcRequestSchema,
@@ -72,6 +81,7 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 afterEach(cleanup);
 
 interface MockFileEntry {
+  document?: import("@solir/protocol").OfficeDocument;
   content: string;
   revision: string;
   mediaType: string;
@@ -85,6 +95,28 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
   const browserOpens: string[] = [];
 
   const fileStore = new Map<string, MockFileEntry>([
+    [
+      "data/budget.xlsx",
+      {
+        content: "",
+        revision: "budget-r1",
+        mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        isBinary: true,
+        rawBytes: new Uint8Array(),
+        document: create(OfficeDocumentSchema, {
+          spreadsheet: true,
+          sections: [
+            {
+              name: "Budget",
+              values: [
+                { row: 0, column: 0, text: "Travel" },
+                { row: 0, column: 1, text: "=B4", locked: true, style: "formula" },
+              ],
+            },
+          ],
+        }),
+      },
+    ],
     [
       "src/app.ts",
       {
@@ -269,13 +301,46 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
                 toolId: "claude",
                 worktreeMode: "worktree",
                 worktreePath: "/tmp/isolated",
+                branch: "isolated",
+                baselineRevision: "3".repeat(64),
               },
             ],
           })
         )
       );
     },
+    [ClefOp.TERMINAL_SOURCES]: (req) =>
+      respondOk(
+        req.reqId,
+        toBinary(
+          TerminalSourcesResponseSchema,
+          create(TerminalSourcesResponseSchema, {
+            roots: [
+              {
+                key: "1".repeat(64),
+                name: "Current",
+                cwd: "/tmp/isolated",
+                sessionId: "sess-edit",
+              },
+              { key: "2".repeat(64), name: "Library", cwd: "/tmp/library", sessionId: "other" },
+              { key: "3".repeat(64), name: "Removed", cwd: "/tmp/removed", sessionId: "removed" },
+            ],
+          })
+        )
+      ),
     [ClefOp.PROJECT_LIST_FILES]: (req) => {
+      const input = fromBinary(ListFilesRequestSchema, req.payload);
+      if (input.directChildren) {
+        let items = [{ name: "src", path: "src", isDir: true }];
+        if (input.relPath === "src") items = [{ name: "app.ts", path: "src/app.ts", isDir: false }];
+        return respondOk(
+          req.reqId,
+          toBinary(
+            ListFilesResponseSchema,
+            create(ListFilesResponseSchema, { files: items, scoped: true, rootKey: input.rootKey })
+          )
+        );
+      }
       const files = [...fileStore.keys()].map((p) => ({
         path: p,
         name: p.split("/").pop() ?? p,
@@ -303,11 +368,13 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
           ReadFileResponseSchema,
           create(ReadFileResponseSchema, {
             relPath: parsed.relPath,
-            content: entry.content,
+            rootKey: parsed.rootKey,
+            content: (parsed.rootKey && "linkedContents") || entry.content,
             revision: entry.revision,
             mediaType: entry.mediaType,
             isBinary: entry.isBinary,
             rawBytes: entry.rawBytes,
+            ...(parsed.includeDocument && { document: entry.document }),
           })
         )
       );
@@ -381,8 +448,10 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
             ProjectDiffResponseSchema,
             create(ProjectDiffResponseSchema, {
               projectId: "proj-1",
-              source: "turn",
-              turnId: "final-turn",
+              source: request.source,
+              rootKey: request.rootKey,
+              commitSha: request.commitSha,
+              turnId: request.turnId,
               snapshot: { relPath: "src/app.ts", content: "savedOutput" },
             })
           )
@@ -393,6 +462,9 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
           ProjectDiffResponseSchema,
           create(ProjectDiffResponseSchema, {
             projectId: "proj-1",
+            source: request.source,
+            rootKey: request.rootKey.replaceAll("3", "1"),
+            commitSha: request.commitSha,
             files: [
               {
                 path: "src/app.ts",
@@ -475,7 +547,19 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
         req.reqId,
         toBinary(
           GitLogAndSyncResponseSchema,
-          create(GitLogAndSyncResponseSchema, { commits: [], detail: `${parsed.action} complete` })
+          create(GitLogAndSyncResponseSchema, {
+            rootKey: parsed.rootKey,
+            commits: [
+              {
+                sha: "a".repeat(40),
+                subject: "A traced commit",
+                author: "Jo",
+                shortSha: "aaaaaaa",
+              },
+            ],
+            sourceUrl: "https://github.com/team/app/blob/" + "a".repeat(40) + "/src/app.ts",
+            detail: `${parsed.action} complete`,
+          })
         )
       );
     },
@@ -559,6 +643,36 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
         toBinary(
           PortsKillResponseSchema,
           create(PortsKillResponseSchema, { killed: true, pid: parsed.pid, detail: "stopped" })
+        )
+      );
+    },
+    [ClefOp.GITHUB_PR_REVIEW]: (req) => {
+      const input = fromBinary(GitHubReviewRequestSchema, req.payload);
+      let path = "latest.md";
+      if (input.commitSha) path = "previous.md";
+      respondOk(
+        req.reqId,
+        toBinary(
+          GitHubReviewSchema,
+          create(GitHubReviewSchema, {
+            revision: "b".repeat(64),
+            commitSha: input.commitSha,
+            head: "b".repeat(40),
+            repository: "example/app",
+            filesLoaded: true,
+            files: [{ path, patch: "@@ -1 +1 @@\n-old\n+new", additions: 1, deletions: 1 }],
+            status: {
+              title: "Review revision",
+              number: 7,
+              hasPr: true,
+              state: "OPEN",
+              url: "https://github.com/example/app/pull/7",
+            },
+            commits: [
+              { sha: "a".repeat(40), title: "Record version", parentSha: "d".repeat(40) },
+              { sha: "b".repeat(40), title: "Missing parent" },
+            ],
+          })
         )
       );
     },
@@ -1025,4 +1139,236 @@ describe("Wave 2B Workbench UI", () => {
 
     h.graph.dispose();
   });
+});
+
+it("edits a spreadsheet through the same workbench save and sends only changed cells", async () => {
+  const h = makeWave2BHarness();
+  await h.bootstrapProject();
+  await h.graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-edit" });
+  await h.graph.dispatcher.dispatch({
+    kind: "project.readFile",
+    projectId: "proj-1",
+    path: "data/budget.xlsx",
+  });
+  const view = render(
+    <StaveProvider graph={h.graph}>
+      <WorkbenchFileViewer />
+    </StaveProvider>
+  );
+  const editor = await view.findByRole("textbox", { name: "Edit A1" });
+  fireEvent.change(editor, { target: { value: "Meals" } });
+  fireEvent.click(view.getByRole("button", { name: "B1" }));
+  expect(view.getByRole("textbox", { name: "Edit B1" }).hasAttribute("readonly")).toBe(true);
+  fireEvent.click(view.getByTestId("solir-file-save-btn"));
+  await waitFor(() => expect(view.queryByTestId("solir-file-dirty-badge")).toBeNull());
+  const sent = h.sentReqs.find((r) => r.op === ClefOp.PROJECT_WRITE_FILE);
+  if (!sent) throw new Error("missing document write");
+  const payload = fromBinary(WriteFileRequestSchema, sent.payload);
+  expect(payload.content).toBe("");
+  expect(payload.expectedRevision).toBe("budget-r1");
+  expect(payload.documentEdits).toMatchObject([{ section: 0, index: 0, text: "Meals" }]);
+});
+
+it("edits table cells and undoes a column insertion before saving", async () => {
+  const h = makeWave2BHarness();
+  await h.bootstrapProject();
+  await h.graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-edit" });
+  await h.graph.dispatcher.dispatch({
+    kind: "project.readFile",
+    projectId: "proj-1",
+    path: "data/metrics.csv",
+  });
+  const view = render(
+    <StaveProvider graph={h.graph}>
+      <WorkbenchFileViewer />
+    </StaveProvider>
+  );
+  fireEvent.click(view.getByTestId("solir-file-mode-preview"));
+  fireEvent.click(await view.findByRole("button", { name: "B2" }));
+  fireEvent.change(view.getByRole("textbox", { name: "Edit B2" }), {
+    target: { value: "new, note" },
+  });
+  fireEvent.click(view.getByRole("button", { name: "Insert column to the right" }));
+  expect(view.getByRole("button", { name: "C2" })).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Undo" }));
+  expect(view.queryByRole("button", { name: "C2" })).toBeNull();
+  fireEvent.click(view.getByTestId("solir-file-save-btn"));
+  await waitFor(() => expect(view.queryByTestId("solir-file-dirty-badge")).toBeNull());
+  const sent = h.sentReqs.find((r) => r.op === ClefOp.PROJECT_WRITE_FILE);
+  if (!sent) throw new Error("missing file write");
+  expect(fromBinary(WriteFileRequestSchema, sent.payload).content).toContain('alpha,"new, note"');
+});
+
+async function openRepositoryHarness() {
+  const h = makeWave2BHarness();
+  await h.bootstrapProject();
+  const { graph } = h;
+  await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-edit" });
+  await graph.dispatcher.dispatch({
+    kind: "workspaceTab.upsert",
+    tab: { id: "diff", kind: "diff", title: "Changes", order: 0 },
+    activate: true,
+    layoutMode: "split",
+  });
+  const view = render(
+    <StaveProvider graph={graph}>
+      <RichDiffView />
+    </StaveProvider>
+  );
+  function active() {
+    const state = graph.getState();
+    const tab = state.workspaceTabs.find((t) => t.id === state.activeWorkspaceTabId);
+    if (!tab) throw new Error("No active tab");
+    view.rerender(
+      <StaveProvider graph={graph}>
+        <WorkbenchTabBody tab={tab} />
+      </StaveProvider>
+    );
+    return tab;
+  }
+  return { ...h, view, active };
+}
+
+it("selects a commit, opens the exact version and returns to its diff", async () => {
+  const { graph, view, active, sentReqs } = await openRepositoryHarness();
+  try {
+    fireEvent.keyDown(view.getByLabelText("Changes to review"), { key: "ArrowDown" });
+    fireEvent.click(await view.findByText("Commits"));
+    fireEvent.click(await view.findByText("A traced commit"));
+    await waitFor(() => expect(graph.getState().review?.historical).toBe(true));
+    const menu = await view.findByLabelText("File actions");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    fireEvent.click(await view.findByText("Before this commit"));
+    await waitFor(() => expect(graph.getState().workbenchTab).toBe("files"));
+    expect(active().turn).toMatchObject({ commit: true, id: "a".repeat(40), side: "before" });
+    expect(await view.findByText("savedOutput")).toBeTruthy();
+    const snapshot = sentReqs
+      .filter((r) => r.op === ClefOp.PROJECT_DIFF)
+      .map((r) => fromBinary(ProjectDiffRequestSchema, r.payload))
+      .find((i) => i.snapshotPath);
+    expect(snapshot).toMatchObject({ commitSha: "a".repeat(40), beforeSnapshot: true, turnId: "" });
+    fireEvent.click(view.getByLabelText("Back to changes"));
+    await waitFor(() => expect(graph.getState().activeWorkspaceTabId).toBe("diff"));
+  } finally {
+    graph.dispose();
+  }
+});
+
+it("keeps matching paths distinct, rejects a different root and opens the linked file read-only", async () => {
+  const { graph, view, active, sentReqs } = await openRepositoryHarness();
+  try {
+    fireEvent.click(view.getByLabelText("Select a repository"));
+    fireEvent.click(await view.findByText("All repositories"));
+    expect(await view.findByText("Couldn’t load this view")).toBeTruthy();
+    const paths = view.getAllByText("src/app.ts");
+    expect(paths.length).toBe(2);
+    fireEvent.click(paths[1]!);
+    const menu = await view.findByLabelText("File actions");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    fireEvent.click(await view.findByText("Open file in a tab"));
+    await waitFor(() => expect(graph.getState().workbenchTab).toBe("source-tree"));
+    expect(active().kind).toBe("source-tree");
+    expect(await view.findByText("linkedContents")).toBeTruthy();
+    expect(view.container.querySelector(".cm-content")?.getAttribute("contenteditable")).toBe(
+      "false"
+    );
+    fireEvent.click(view.getByRole("button", { name: "app.ts" }));
+    expect(await view.findByLabelText("Search this folder")).toBeTruthy();
+    expect(
+      sentReqs.some((req) => req.op === ClefOp.PROJECT_WRITE_FILE || req.op === ClefOp.PTY_SPAWN)
+    ).toBe(false);
+  } finally {
+    graph.dispose();
+  }
+});
+
+it("switches a PR to its recorded commit and back without replacing the current discussion", async () => {
+  const h = makeWave2BHarness();
+  try {
+    await h.bootstrapProject();
+    const view = render(
+      <StaveProvider graph={h.graph}>
+        <PullRequestTab />
+      </StaveProvider>
+    );
+    fireEvent.click(await view.findByText("Files changed"));
+    expect(await view.findByTitle("latest.md")).toBeTruthy();
+    fireEvent.keyDown(view.getByLabelText("PR revision"), { key: "ArrowDown" });
+    fireEvent.click(await view.findByText("Commits"));
+    expect(
+      view.getByText("Missing parent").closest("[role=menuitem]")?.getAttribute("aria-disabled")
+    ).toBe("true");
+    fireEvent.click(view.getByText("Record version"));
+    expect(await view.findByTitle("previous.md")).toBeTruthy();
+    expect(h.graph.getState().pullRequest?.data?.files[0]?.path).toBe("latest.md");
+    fireEvent.keyDown(view.getByLabelText("PR revision"), { key: "ArrowDown" });
+    fireEvent.click(await view.findByText("All PR changes"));
+    expect(await view.findByTitle("latest.md")).toBeTruthy();
+    expect(
+      h.sentReqs
+        .filter((req) => req.op === ClefOp.GITHUB_PR_REVIEW)
+        .map((req) => fromBinary(GitHubReviewRequestSchema, req.payload).action)
+    ).toEqual(["load", "files"]);
+  } finally {
+    h.graph.dispose();
+  }
+});
+
+it("reviews just the file list and live editor selection and invalidates changed selections", async ({
+  onTestFinished,
+}) => {
+  for (const [name, value] of Object.entries({
+    getClientRects: () => [],
+    getBoundingClientRect: () => new DOMRect(),
+  })) {
+    if (name in Range.prototype) continue;
+    Object.defineProperty(Range.prototype, name, { value, configurable: true });
+    onTestFinished(() => {
+      Reflect.deleteProperty(Range.prototype, name);
+    });
+  }
+  const h = makeWave2BHarness();
+  onTestFinished(() => h.graph.dispose());
+  await h.bootstrapProject();
+  const { dispatch } = h.graph.dispatcher;
+  await dispatch({ kind: "session.select", sessionId: "sess-edit" });
+  await dispatch({ kind: "project.readFile", projectId: "proj-1", path: "src/app.ts" });
+  const view = render(
+    <StaveProvider graph={h.graph}>
+      <TooltipProvider>
+        <WorkbenchFileViewer />
+        <ComposerDock />
+      </TooltipProvider>
+    </StaveProvider>
+  );
+  const host = await view.findByTestId("solir-code-viewer-content");
+  const editor = EditorView.findFromDOM(host);
+  if (!editor) throw new Error("Missing editor");
+  editor.dispatch({ selection: { anchor: 13, head: 21 } });
+  const input = view.container.querySelector("#solir-composer-input") as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "/ide" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(await view.findByLabelText("Turn off IDE context")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "Explain this variable" } });
+  const submit = () => fireEvent.submit(input.closest("form")!);
+  submit();
+  const dialog = await view.findByRole("dialog");
+  expect(dialog.querySelector("pre")?.textContent).toBe("greeting");
+  expect(dialog.textContent).toContain("src/app.ts");
+  expect(dialog.textContent).not.toContain("hello");
+  editor.dispatch({ selection: { anchor: 0, head: 6 } });
+  fireEvent.click(view.getByText("Send with context"));
+  expect(await view.findByRole("alert")).toBeTruthy();
+  expect(h.sentReqs.some((r) => r.op === ClefOp.SESSION_SEND)).toBe(false);
+  fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  submit();
+  fireEvent.click(await view.findByText("Send with context"));
+  await waitFor(() => expect(h.sentReqs.some((r) => r.op === ClefOp.SESSION_SEND)).toBe(true));
+  const req = h.sentReqs.find((r) => r.op === ClefOp.SESSION_SEND)!;
+  const sent = fromBinary(SendPromptRequestSchema, req.payload);
+  expect(sent.prompt).toContain("Explain this variable");
+  expect(sent.prompt).toContain("export");
+  expect(sent.prompt).not.toContain("greeting");
+  expect(sent.prompt).not.toContain("hello");
 });

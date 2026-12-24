@@ -1,3 +1,4 @@
+import { openLinked } from "./RootPicker";
 import { useMemo, useState } from "react";
 import { openTurn } from "./turnTab";
 import { useI18n } from "../../i18n";
@@ -121,6 +122,16 @@ function useReviewActions(data: ReturnType<typeof useReviewData>) {
   return { stage, hunk, discard, setDiscard, confirm };
 }
 
+function reviewSide(
+  files: readonly DiffFileSummary[],
+  path: string,
+  before?: boolean
+): "before" | "after" {
+  const removed = files.find((item) => item.path === path)?.patch.includes("+++ /dev/null");
+  if (before || (before === undefined && removed)) return "before";
+  return "after";
+}
+
 export function useReview(focusPath = "") {
   const { options, adjust } = useToolView();
   const data = useReviewData(options);
@@ -145,12 +156,18 @@ export function useReview(focusPath = "") {
       collapsed: options.collapsed?.filter((item) => item !== path) ?? [],
     });
   }
-  function changeSource(source: ReviewSource, base = "") {
+  function changeSource(
+    source: ReviewSource,
+    base = "",
+    repository = options.repository ?? "",
+    focus = ""
+  ) {
     actions.setDiscard(null);
     adjust({
       source,
       base,
-      focus: "",
+      repository,
+      focus,
       focusSeed: focusPath,
       collapsed: [],
       expanded: [],
@@ -158,18 +175,26 @@ export function useReview(focusPath = "") {
     });
   }
   function open(path: string, line?: number, before?: boolean) {
-    if (data.historical) {
-      if (!data.turnId) return;
-      let side: "before" | "after" = "after";
-      const removed = files.find((item) => item.path === path)?.patch.includes("+++ /dev/null");
-      if (before || (before === undefined && removed)) side = "before";
-      return openTurn(
-        data.dispatch,
-        t,
-        { sessionId: data.sessionId, id: data.turnId, side, line },
-        { path, openerTabId: tab }
-      );
+    if (data.snapshot) {
+      const id = data.turnId || options.base;
+      if (!id) return;
+      const selected = {
+        sessionId: data.sessionId,
+        id,
+        side: reviewSide(files, path, before),
+        line,
+      };
+      if (data.source === "commit")
+        return openTurn(
+          data.dispatch,
+          t,
+          { ...selected, commit: true, rootKey: options.repository ?? "" },
+          { path, openerTabId: tab }
+        );
+      return openTurn(data.dispatch, t, selected, { path, openerTabId: tab });
     }
+    if (options.repository)
+      return openLinked(data.dispatch, options.repository, "", { path, line });
     void data.dispatch({
       kind: "project.readFile",
       path,
@@ -191,6 +216,8 @@ export function useReview(focusPath = "") {
     viewport,
     select,
     changeSource,
+    changeRepository: (repository: string, focus = "") =>
+      changeSource("working", "", repository, focus),
     open,
     ...actions,
     copy,
