@@ -5,6 +5,7 @@ function localOnly(o: RawIntentObject): never {
 }
 
 export const LOCAL_ACTIONS = {
+  "composer.markup": localOnly,
   "composer.references": localOnly,
   "session.processes": localOnly,
   "session.goal": localOnly,
@@ -17,6 +18,11 @@ export const LOCAL_ACTIONS = {
   "sidechat.close": localOnly,
   "sidechat.append": localOnly,
   "review.snapshot": localOnly,
+  "history.select": localOnly,
+  "conversation.export": localOnly,
+  "conversation.open": localOnly,
+  "session.notes": localOnly,
+  "composer.ide": localOnly,
   "history.action": localOnly,
   "viewer.switch": localOnly,
   "navigation.settings": localOnly,

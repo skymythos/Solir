@@ -158,6 +158,12 @@ function undoClose(ctx: ControllerContext) {
   });
 }
 
+export function revealConversation(ctx: ControllerContext) {
+  const view = ctx.store.getState();
+  if (view.workspaceLayoutMode === "full") return selectTab(ctx, WORKSPACE_CHAT_HOME_TAB_ID);
+  if (view.capabilities.viewportClass !== "wide" && view.workbenchOpen) setPanel(ctx, "chat");
+}
+
 function selectTab(
   ctx: ControllerContext,
   tabId: string,

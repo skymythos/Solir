@@ -63,6 +63,7 @@ export async function sendWithReceipt(
     expectedRevision?: string;
     replaceBlockId?: string;
     replaceEventSeq?: bigint;
+    keepResponses?: boolean;
     workspaceMode?: string;
     agentProfileId?: string;
     verifyScriptSha256?: string;

@@ -185,8 +185,15 @@ function applyAction(ctx: ControllerContext, sid: string, prev: ConversationFind
       if (prev.status !== "pending" || !prev.query) return;
       return findMatches(ctx, sid, prev);
     case "stale":
-      return setFind(ctx, sid, { ...prev, hits: [], status: "stale" });
+      return markStale(ctx, sid, prev, intent.blockId);
     case "move":
       return setFind(ctx, sid, move(prev, intent.step));
   }
+}
+
+function markStale(ctx: ControllerContext, sid: string, prev: ConversationFind, blockId?: string) {
+  if (blockId && prev.hits[prev.index]?.blockId !== blockId) return;
+  if (!prev.jumpOnly) return setFind(ctx, sid, { ...prev, hits: [], status: "stale" });
+  setFind(ctx, sid);
+  ctx.showToast(ctx.i18n.t("web:transcript.messageMissing"));
 }

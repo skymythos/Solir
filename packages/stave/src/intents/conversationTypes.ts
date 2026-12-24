@@ -1,5 +1,49 @@
 import type { JsonObject } from "../types/json";
 export type ConversationAction =
+  | ({ readonly kind: "composer.ide"; readonly enabled?: boolean } & JsonObject)
+  | ({
+      readonly kind: "session.notes";
+      readonly action:
+        | "inspect"
+        | "memory"
+        | "feedback"
+        | "reload"
+        | "save"
+        | "remove"
+        | "summary"
+        | "cancel";
+      readonly rating?: "up" | "down";
+      readonly blockId?: string;
+      readonly detail?: string;
+      readonly use?: boolean;
+      readonly generate?: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "conversation.open";
+      readonly href: string;
+      readonly window?: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "conversation.export";
+      readonly sessionId: string;
+      readonly action: "save" | "copy" | "cancel";
+    } & JsonObject)
+  | ({
+      readonly kind: "history.select";
+      readonly blockId: string;
+      readonly step: 1 | -1;
+      readonly viewKey: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "composer.markup";
+      readonly viewKey: string;
+      readonly nonce: number;
+      readonly path?: string;
+      readonly name: string;
+      readonly source: string;
+      readonly rendered: string;
+      readonly marks: readonly import("../state/viewTypes").ImageMark[];
+    } & JsonObject)
   | ({
       readonly kind: "composer.references";
       readonly viewKey: string;

@@ -634,3 +634,16 @@ it("keeps the loaded version when late undo notifications or older heads arrive"
   );
   expect(state().blockIdsBySession[sessionId]).toBeUndefined();
 });
+
+it("abandons a retry when history changes during prompt lookup", async ({ onTestFinished }) => {
+  const { graph, dispatch, paused, reply, requests, state, update, revisions } = await setup();
+  onTestFinished(() => graph.dispose());
+  paused.add(ClefOp.SESSION_LOAD_BLOCKS);
+  const action = dispatch({ kind: "history.action", action: "retry", blockId: "answer" });
+  const req = requests(ClefOp.SESSION_LOAD_BLOCKS).at(-1);
+  update("different", 8n);
+  reply(req?.reqId ?? "", packPage(true));
+  await action;
+  expect(state().historyActions[sessionId]).toBeUndefined();
+  expect(revisions()).toHaveLength(0);
+});

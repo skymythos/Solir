@@ -1,3 +1,5 @@
+import { applyMarkup, checkAttachmentCapacity, decodeAttachment } from "./draftImages";
+export { checkAttachmentCapacity, decodeAttachment } from "./draftImages";
 import {
   ClefOp,
   UploadAttachmentRequestSchema,
@@ -13,6 +15,7 @@ type ComposerHandlers = Pick<
   ParsedIntentRegistry,
   | "composer.setMode"
   | "composer.setRole"
+  | "composer.markup"
   | "composer.references"
   | "composer.edit"
   | "composer.addAttachment"
@@ -36,15 +39,6 @@ function toggleItem(list: readonly string[], item: string): readonly string[] {
   return [...list, clean];
 }
 
-function decodeBase64ToBytes(rawBase64: string): Uint8Array {
-  const binary = atob(rawBase64);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    out[i] = binary.charCodeAt(i);
-  }
-  return out;
-}
-
 export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers {
   return {
     "composer.setMode": ({ mode }) => {
@@ -59,6 +53,7 @@ export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers
         if (state.composerSending || state.composerReview) return state;
         return { composerRoleId: agentProfileId };
       }),
+    "composer.markup": (intent) => applyMarkup(ctx, intent),
     "composer.references": (intent) =>
       updateSessionView(ctx.store, intent.viewKey, (view) => {
         if (view.composerDraftNonce !== intent.nonce) return;
@@ -126,28 +121,6 @@ export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers
       ctx.store.setState({ composerQuote: null });
     },
   };
-}
-
-export function decodeAttachment(filename: string, contentBase64: string) {
-  const maxBytes = 5 * 1024 * 1024;
-  if (contentBase64.length > Math.ceil(maxBytes / 3) * 4)
-    throw new Error(filename + " exceeds 5 MiB");
-  const content = decodeBase64ToBytes(contentBase64);
-  if (content.byteLength > maxBytes) throw new Error(filename + " exceeds 5 MiB");
-  return content;
-}
-
-export function checkAttachmentCapacity(
-  files: ReadonlyMap<string, PendingAttachment>,
-  count: number,
-  file: PendingAttachment
-) {
-  const size = [...files.values()].reduce(
-    (total, item) => total + item.content.byteLength,
-    file.content.byteLength
-  );
-  if (count >= 5 || size > 10 * 1024 * 1024)
-    throw new Error(file.filename + " exceeds the 5 file or 10 MiB limit");
 }
 
 async function uploadAttachment(
