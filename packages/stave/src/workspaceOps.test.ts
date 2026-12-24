@@ -1428,6 +1428,12 @@ describe("File tree beyond the initial listing", () => {
     const count = rpcs.length;
     await dispatch({ kind: "files.browse", filter: "target" });
     expect(rpcs).toHaveLength(count);
+    await dispatch({ kind: "files.browse", target: "mention", filter: "other" });
+    expect(graph.getState().fileCatalog?.mention).toMatchObject({
+      filter: "other",
+      status: "ready",
+    });
+    expect(graph.getState().fileCatalog?.search).toBe(search);
     await dispatch({ kind: "files.browse", directory: "later" });
     expect(graph.getState().fileCatalog?.folders.get("later")?.status).toBe("ready");
     expect(graph.getState().fileCatalog?.search).toBe(search);

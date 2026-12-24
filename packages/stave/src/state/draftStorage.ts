@@ -1,3 +1,4 @@
+import { restoreReferences } from "./composerReferences";
 import type { ViewStorage, ComposerView } from "./viewTypes";
 import type { StaveState } from "./types";
 
@@ -40,6 +41,7 @@ export function restoreDraft(prefs: ViewStorage | undefined, key: string) {
   if (typeof obj.composerDraft !== "string" || typeof obj.draftCreationKey !== "string") return;
   const composerQuote = readQuote(obj.composerQuote);
   return {
+    composerReferences: restoreReferences(obj.composerReferences),
     composerDraft: obj.composerDraft,
     draftCreationKey: obj.draftCreationKey,
     composerQuote,
@@ -55,16 +57,18 @@ export function restoredLocation(prefs?: ViewStorage) {
 }
 
 function save(prefs: ViewStorage, key: string, view: ComposerView) {
-  const { composerDraft, draftCreationKey, composerQuote } = view;
-  if (!composerQuote && !composerDraft && !draftCreationKey) return removeDraft(prefs, key);
+  const { composerDraft, draftCreationKey, composerQuote, composerReferences } = view;
+  if (!composerReferences.length && !composerQuote && !composerDraft && !draftCreationKey)
+    return removeDraft(prefs, key);
   prefs.storage.setString(
     keyOf(prefs, key),
-    JSON.stringify({ composerDraft, draftCreationKey, composerQuote })
+    JSON.stringify({ composerDraft, draftCreationKey, composerQuote, composerReferences })
   );
 }
 
 function changed(a: ComposerView, b: ComposerView) {
   return (
+    a.composerReferences !== b.composerReferences ||
     a.composerQuote !== b.composerQuote ||
     a.composerDraft !== b.composerDraft ||
     a.draftCreationKey !== b.draftCreationKey

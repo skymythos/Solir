@@ -13,6 +13,7 @@ type ComposerHandlers = Pick<
   ParsedIntentRegistry,
   | "composer.setMode"
   | "composer.setRole"
+  | "composer.references"
   | "composer.edit"
   | "composer.addAttachment"
   | "composer.removeAttachment"
@@ -57,6 +58,15 @@ export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers
       ctx.store.setState((state) => {
         if (state.composerSending || state.composerReview) return state;
         return { composerRoleId: agentProfileId };
+      }),
+    "composer.references": (intent) =>
+      updateSessionView(ctx.store, intent.viewKey, (view) => {
+        if (view.composerDraftNonce !== intent.nonce) return;
+        return {
+          composerDraft: intent.text ?? view.composerDraft,
+          composerReferences: intent.references,
+          composerDraftNonce: view.composerDraftNonce + 1,
+        };
       }),
     "composer.edit": (intent) =>
       updateSessionView(ctx.store, intent.viewKey, (view) => {

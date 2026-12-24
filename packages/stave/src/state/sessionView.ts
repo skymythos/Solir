@@ -28,6 +28,7 @@ function captureView(s: StaveState): SessionView {
     composerReview: s.composerReview,
     pendingAttachments: s.pendingAttachments,
     draftCreationKey: s.draftCreationKey,
+    composerReferences: s.composerReferences,
     composerDraft: s.composerDraft,
     sideChatDraft: s.sideChatDraft,
     composerDraftNonce: s.composerDraftNonce,

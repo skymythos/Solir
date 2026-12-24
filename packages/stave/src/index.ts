@@ -105,3 +105,16 @@ export { normalizeBrowserUrl } from "./intents/parsePtyBrowser";
 export * from "./di/objectGraph";
 
 export type { ConversationMatch, ConversationFind } from "./state/conversationFind";
+
+export {
+  type ComposerReference,
+  type ReferenceKind,
+  MAX_REFERENCES,
+  MAX_REFERENCE_LENGTH,
+  PASTE_THRESHOLD,
+  referenceContent,
+  draftPrompt,
+  mentionSessions,
+  chatExcerpt,
+  browserReference,
+} from "./state/composerReferences";

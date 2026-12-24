@@ -38,6 +38,7 @@ export type ToolAppIntent =
     } & JsonObject)
   | ({
       readonly kind: "files.browse";
+      readonly target?: "mention";
       readonly directory?: string;
       readonly filter?: string;
     } & JsonObject)

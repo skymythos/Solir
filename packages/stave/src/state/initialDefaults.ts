@@ -30,6 +30,7 @@ export function initialDrafts() {
     composerReview: null,
     pendingAttachments: new Map<string, PendingAttachment>(),
     draftCreationKey: "",
+    composerReferences: [],
     composerDraft: "",
     sideChatDraft: "",
     composerDraftNonce: 0,
