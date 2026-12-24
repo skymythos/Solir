@@ -19,16 +19,38 @@ async function bindResource(graph: StaveObjectGraph, target: DetachedTabTarget):
   return kind === "files" || kind === "diff" || (kind === "browser" && Boolean(targetId));
 }
 
+export type BoundWindow =
+  | WorkspaceTabDescriptor
+  | { readonly kind: "conversation"; readonly id: string; readonly sessionId: string };
+
+function matchesThread(
+  target: DetachedTabTarget,
+  session: import("@solir/protocol").SessionSummary
+) {
+  return (
+    !target.targetId &&
+    target.tabId === "thread-" + session.id &&
+    !session.sshHostId &&
+    !session.sideChat &&
+    session.executionEnv !== "remote"
+  );
+}
 export async function bindDetachedTarget(
   graph: StaveObjectGraph,
   target: DetachedTabTarget | null
-): Promise<WorkspaceTabDescriptor | undefined> {
+): Promise<BoundWindow | undefined> {
   if (!target) return undefined;
   const { sessionId, projectId } = target;
   const session = graph.getState().sessions.find((item) => item.id === sessionId);
   if (!session || session.archived || session.projectId !== projectId) return undefined;
+  if (target.kind === "conversation" && !matchesThread(target, session)) return;
   await graph.dispatcher.dispatch({ kind: "session.select", sessionId });
   if (graph.getState().activeSessionId !== sessionId) return;
+  if (target.kind === "conversation") {
+    if (graph.getState().sidebarOpenDesktop)
+      await graph.dispatcher.dispatch({ kind: "ui.toggleSidebar" });
+    return { kind: "conversation", sessionId, id: target.tabId };
+  }
   return bindTab(graph, target);
 }
 async function bindTab(

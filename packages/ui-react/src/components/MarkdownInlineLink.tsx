@@ -161,7 +161,11 @@ export function MarkdownInlineLink({
   }
 
   if (target.kind === "thread") {
-    return <ThreadShortcutButton sessionId={target.sessionId}>{children}</ThreadShortcutButton>;
+    return (
+      <ThreadShortcutButton sessionId={target.sessionId} blockId={target.blockId}>
+        {children}
+      </ThreadShortcutButton>
+    );
   }
 
   if (target.kind === "conversation") {

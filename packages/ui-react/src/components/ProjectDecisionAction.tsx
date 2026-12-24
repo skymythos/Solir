@@ -1,3 +1,4 @@
+import { threadLink } from "@solir/stave";
 import { useState } from "react";
 import { Bookmark } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
@@ -31,8 +32,7 @@ function ProjectDecisionEditor({
   const saving = entry?.saving;
   const error = entry?.error;
   const busy = !entry || entry.loading || saving;
-  const source =
-    "solir://thread/" + encodeURIComponent(block.sessionId) + "#" + encodeURIComponent(block.id);
+  const source = threadLink(block.sessionId, block.id);
   const save = async () => {
     if (busy || !value.trim() || entry.error) return;
     const content = [entry.content, value.trim() + "\n" + source].filter(Boolean).join("\n\n");

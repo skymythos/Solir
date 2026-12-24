@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import type { SessionSummary } from "@solir/protocol";
-import type { StaveObjectGraph } from "@solir/stave";
+import { threadLink, type StaveObjectGraph } from "@solir/stave";
 import { ArrowUpRight, GitBranch, MessageSquare } from "lucide-react";
 import { useOptionalSlice, useOptionalStaveGraph } from "../primitives/StaveContext";
 
@@ -18,8 +18,17 @@ function formatThreadTooltip(session: SessionSummary): string {
   return `${session.title} (${session.id})`;
 }
 
-function openThreadSession(graph: StaveObjectGraph | null, sessionId: string): void {
+function openThreadSession(
+  graph: StaveObjectGraph | null,
+  sessionId: string,
+  blockId?: string
+): void {
   if (!graph) return;
+  if (blockId)
+    return void graph.dispatcher.dispatch({
+      kind: "conversation.open",
+      href: threadLink(sessionId, blockId),
+    });
   void graph.dispatcher.dispatch({ kind: "session.select", sessionId });
 }
 
@@ -57,10 +66,12 @@ function ShortcutModeIcon({ worktreeMode }: { readonly worktreeMode?: string }) 
 
 export function ThreadShortcutButton({
   sessionId,
+  blockId,
   children,
   fallbackMode = "badge",
 }: {
   readonly sessionId: string;
+  readonly blockId?: string;
   readonly children?: ReactNode;
   readonly fallbackMode?: "badge" | "code" | "text";
 }) {
@@ -84,7 +95,7 @@ export function ThreadShortcutButton({
     <button
       type="button"
       title={formatThreadTooltip(session)}
-      onClick={() => openThreadSession(graph, session.id)}
+      onClick={() => openThreadSession(graph, session.id, blockId)}
       data-thread-shortcut={session.id}
       className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/[0.08] px-2 py-0.5 align-baseline font-sans text-[12.5px] font-medium leading-snug text-primary transition-colors hover:border-primary/45 hover:bg-primary/[0.14]"
     >

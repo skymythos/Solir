@@ -223,6 +223,21 @@ describe("DetachedTabView routing and Tauri detached tab lifecycle", () => {
     graph.dispose();
   });
 
+  it("opens the selected local conversation without claiming a tool tab or saved window state", async ({
+    onTestFinished,
+  }) => {
+    const graph = makeCanvasTestGraph([]);
+    onTestFinished(() => graph.dispose());
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const input = { ...target, kind: "conversation", tabId: "thread-two", targetId: undefined };
+    expect(await bindDetachedTarget(graph, { ...input, tabId: "thread-one" })).toBeUndefined();
+    expect(await bindDetachedTarget(graph, { ...input, targetId: "src/app.ts" })).toBeUndefined();
+    const bound = await bindDetachedTarget(graph, input);
+    expect(bound).toMatchObject({ kind: "conversation", sessionId: "two" });
+    expect(graph.getState().activeSessionId).toBe("two");
+    expect(graph.getState().workspaceTabs.some((tab) => tab.kind === "conversation")).toBe(false);
+    expect(resolveSurfaceView("?detached=1", bound)).toEqual(resolveSurfaceView(""));
+  });
   it("moves only an existing terminal and leaves the other window on its own selection", async () => {
     const ops: ClefOp[] = [];
     const graph = makeCanvasTestGraph(ops);

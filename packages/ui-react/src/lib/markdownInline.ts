@@ -1,8 +1,9 @@
+import { parseThreadLink } from "@solir/stave";
 export type MarkdownLinkTarget =
   | { readonly kind: "external"; readonly url: string }
   | { readonly kind: "file"; readonly path: string; readonly lineRef?: string }
   | { readonly kind: "artifact"; readonly relPath: string }
-  | { readonly kind: "thread"; readonly sessionId: string }
+  | { readonly kind: "thread"; readonly sessionId: string; readonly blockId?: string }
   | { readonly kind: "conversation"; readonly id: string }
   | { readonly kind: "relative"; readonly path: string; readonly lineRef?: string };
 
@@ -75,11 +76,9 @@ function parseSolirSchemeTarget(trimmed: string, lower: string): MarkdownLinkTar
     if (!relPath || containsParentTraversal(relPath)) return null;
     return { kind: "artifact", relPath };
   }
-  const sessionId = decodePathSafely(trimmed.slice("solir://thread/".length))
-    .replace(/^\/+/, "")
-    .trim();
-  if (!sessionId || sessionId.includes("/") || containsParentTraversal(sessionId)) return null;
-  return { kind: "thread", sessionId };
+  const link = parseThreadLink(trimmed);
+  if (!link) return null;
+  return { kind: "thread", ...link };
 }
 
 export function parseMarkdownLinkTarget(rawHref: string): MarkdownLinkTarget | null {

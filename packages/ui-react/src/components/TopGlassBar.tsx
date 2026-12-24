@@ -1,3 +1,4 @@
+import { ThreadMenuItems } from "./ThreadMenuItems";
 import { LiquidGlassSurface } from "../primitives/LiquidGlassSurface";
 import { ConversationPermission } from "./AgentPermissions";
 import { ThreadRuntimeControl } from "./ThreadControls";
@@ -19,17 +20,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 function HistoryMenu() {
   const dispatch = useDispatch();
   const { t } = useTranslation("web");
-  const enabled = useSlice((s) =>
-    s.sessions.some(
-      (row) =>
-        row.id === s.activeSessionId &&
-        row.eventCount > 0 &&
-        !row.sideChat &&
-        !row.sshHostId &&
-        row.executionEnv !== "remote"
-    )
-  );
-  if (!enabled) return null;
+  const session = useSlice((s) => s.sessions.find((row) => row.id === s.activeSessionId));
+  if (!session || session.sideChat || session.sshHostId || session.executionEnv === "remote")
+    return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -50,11 +43,13 @@ function HistoryMenu() {
           {t("sidechat.start")}
         </DropdownMenuItem>
         <DropdownMenuItem
+          disabled={!session.eventCount}
           onSelect={() => void dispatch({ kind: "history.action", action: "fork" })}
         >
           <GitBranch />
           {t("history.fork")}
         </DropdownMenuItem>
+        <ThreadMenuItems session={session} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

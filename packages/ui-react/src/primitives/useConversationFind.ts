@@ -133,7 +133,12 @@ export function useFindLocation(viewport: ConversationViewport, find?: Conversat
   useEffect(() => {
     if (!hit || find?.status !== "ready") return;
     const stale = () =>
-      void dispatch({ kind: "conversation.find", action: "stale", sessionId: sid });
+      void dispatch({
+        kind: "conversation.find",
+        action: "stale",
+        sessionId: sid,
+        blockId: hit.blockId,
+      });
     if (staleEpoch(hit, epoch)) return stale();
     if (!canLoad) return;
     if (page && !page.cursor) return stale();

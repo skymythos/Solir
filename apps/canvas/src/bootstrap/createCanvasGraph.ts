@@ -1,3 +1,4 @@
+import { attachThreadLinks } from "./threadLinks";
 // White-listed Native Canvas Bootstrap Layer (INV-01, INV-02, INV-03)
 import {
   classifyViewportWidth,
@@ -83,6 +84,7 @@ export function bootstrapCanvasGraph(secondary = false): {
 
   const ready = graph.dispatcher.dispatch({ kind: "session.bootstrap" });
 
+  const disconnectLinks = !secondary && attachThreadLinks(graph, ready);
   const onResize = () => {
     const nextClass = classifyViewportWidth(window.innerWidth);
     if (nextClass !== graph.getState().capabilities.viewportClass) {
@@ -108,17 +110,33 @@ export function bootstrapCanvasGraph(secondary = false): {
   if (!close) window.addEventListener("beforeunload", onUnload);
   window.addEventListener("resize", onResize, { passive: true });
 
+  let disposed = false;
   return {
     ready,
     graph,
     registry,
     cleanup: () => {
-      if (detachTauriSurface) detachTauriSurface();
-      unsubscribe?.();
-      detachBridge();
+      if (disposed) return;
+      disposed = true;
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener("resize", onResize);
-      graph.dispose();
+      for (const release of [
+        unsubscribe,
+        disconnectLinks,
+        detachTauriSurface,
+        detachBridge,
+        graph.dispose,
+      ]) {
+        if (release) releaseCanvasBinding(release);
+      }
     },
   };
+}
+
+function releaseCanvasBinding(release: () => void) {
+  try {
+    release();
+  } catch (error) {
+    console.error("Unable to release canvas binding", error);
+  }
 }
