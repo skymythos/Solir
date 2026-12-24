@@ -1,105 +1,99 @@
+export const tableLimit = { columns: 16384, fields: 200000, pasteWidth: 256 } as const;
 export interface DelimitedGrid {
   readonly headers: readonly string[];
   readonly rows: readonly (readonly string[])[];
   readonly columnCount: number;
   readonly totalRows: number;
 }
+export type Cell = { readonly raw: string; readonly value: string };
+export type RecordRow = { readonly cells: readonly Cell[]; readonly end: string };
+export type TableData = {
+  readonly bom: string;
+  readonly records: readonly RecordRow[];
+  readonly valid: boolean;
+  readonly delimiter: string;
+  readonly width: number;
+  readonly newline: string;
+};
 
-interface ParserCursor {
-  rows: string[][];
-  row: string[];
-  cell: string;
-  inQuotes: boolean;
+function separator(ch: string | undefined, delimiter: string) {
+  return ch === undefined || ch === delimiter || ch === "\r" || ch === "\n";
 }
-
-function flushRow(cursor: ParserCursor) {
-  cursor.row.push(cursor.cell);
-  cursor.cell = "";
-  const isTrailingBlank = cursor.row.length === 1 && cursor.row[0] === "";
-  if (!isTrailingBlank) {
-    cursor.rows.push(cursor.row);
+function readField(text: string, start: number, delimiter: string) {
+  if (text[start] !== '"') {
+    let idx = start;
+    while (!separator(text[idx], delimiter)) idx++;
+    const raw = text.slice(start, idx);
+    return { raw, value: raw, valid: !raw.includes('"') };
   }
-  cursor.row = [];
-}
-
-function stepQuotedChar(text: string, idx: number, cursor: ParserCursor): number {
-  const ch = text[idx] ?? "";
-  if (ch !== '"') {
-    cursor.cell += ch;
-    return idx + 1;
-  }
-  if (text[idx + 1] === '"') {
-    cursor.cell += '"';
-    return idx + 2;
-  }
-  cursor.inQuotes = false;
-  return idx + 1;
-}
-
-function stepUnquotedChar(
-  text: string,
-  idx: number,
-  delimiter: string,
-  cursor: ParserCursor
-): number {
-  const ch = text[idx] ?? "";
-  if (ch === '"' && cursor.cell.length === 0) {
-    cursor.inQuotes = true;
-    return idx + 1;
-  }
-  if (ch === delimiter) {
-    cursor.row.push(cursor.cell);
-    cursor.cell = "";
-    return idx + 1;
-  }
-  if (ch === "\r") {
-    flushRow(cursor);
-    if (text[idx + 1] === "\n") return idx + 2;
-    return idx + 1;
-  }
-  if (ch === "\n") {
-    flushRow(cursor);
-    return idx + 1;
-  }
-  cursor.cell += ch;
-  return idx + 1;
-}
-
-function normalizeRowWidth(row: readonly string[], width: number): readonly string[] {
-  if (row.length >= width) return row;
-  const padded = [...row];
-  while (padded.length < width) padded.push("");
-  return padded;
-}
-
-function computeMaxColumnWidth(rows: readonly (readonly string[])[]): number {
-  let width = 0;
-  for (const row of rows) {
-    if (row.length > width) width = row.length;
-  }
-  return width;
-}
-
-export function parseDelimitedGrid(text: string, delimiter = ","): DelimitedGrid {
-  const cleaned = text.replace(/^\uFEFF/, "");
-  if (!cleaned.trim()) {
-    return { headers: [], rows: [], columnCount: 0, totalRows: 0 };
-  }
-  const cursor: ParserCursor = { rows: [], row: [], cell: "", inQuotes: false };
-  let idx = 0;
-  while (idx < cleaned.length) {
-    if (cursor.inQuotes) {
-      idx = stepQuotedChar(cleaned, idx, cursor);
+  let next = start + 1;
+  while (next < text.length) {
+    const stop = text.indexOf('"', next);
+    if (stop < 0) break;
+    if (text[stop + 1] === '"') {
+      next = stop + 2;
       continue;
     }
-    idx = stepUnquotedChar(cleaned, idx, delimiter, cursor);
+    if (!separator(text[stop + 1], delimiter)) break;
+    const raw = text.slice(start, stop + 1);
+    return { raw, value: raw.slice(1, -1).replaceAll('""', '"'), valid: true };
   }
-  if (cursor.cell.length > 0 || cursor.row.length > 0) flushRow(cursor);
-  if (cursor.rows.length === 0) {
-    return { headers: [], rows: [], columnCount: 0, totalRows: 0 };
+  const raw = text.slice(start);
+  return { raw, value: raw, valid: false };
+}
+function tableBom(text: string) {
+  if (text.startsWith("\uFEFF")) return "\uFEFF";
+  return "";
+}
+function record(text: string, start: number, delimiter: string) {
+  let idx = start;
+  let valid = true;
+  const cells: Cell[] = [];
+  for (;;) {
+    const field = readField(text, idx, delimiter);
+    idx += field.raw.length;
+    cells.push(field);
+    if (!field.valid) valid = false;
+    if (text[idx] !== delimiter || cells.length > tableLimit.columns) break;
+    idx++;
   }
-  const width = computeMaxColumnWidth(cursor.rows);
-  const headers = normalizeRowWidth(cursor.rows[0] ?? [], width);
-  const rows = cursor.rows.slice(1);
-  return { headers, rows, columnCount: width, totalRows: rows.length };
+  let end = text.slice(idx, idx + 1);
+  if (text.startsWith("\r\n", idx)) end = "\r\n";
+  return { cells, end, next: idx + end.length, valid };
+}
+
+export function readTable(text: string, delimiter: string): TableData {
+  if (delimiter !== "," && delimiter !== "\t") throw new Error("Unsupported table delimiter");
+  const bom = tableBom(text);
+  const records: RecordRow[] = [];
+  let width = 1,
+    valid = true,
+    fields = 0;
+  for (let idx = bom.length; idx < text.length;) {
+    const row = record(text, idx, delimiter);
+    width = Math.max(width, row.cells.length);
+    fields += row.cells.length;
+    if (fields > tableLimit.fields || width > tableLimit.columns) {
+      valid = false;
+      width = tableLimit.columns + 1;
+      break;
+    }
+    records.push(row);
+    idx = row.next;
+    if (!row.valid) valid = false;
+  }
+  return { bom, records, delimiter, width, valid, newline: records[0]?.end || "\n" };
+}
+export function parseDelimitedGrid(text: string, delimiter = ","): DelimitedGrid {
+  const { width, records } = readTable(text, delimiter);
+  const rows = records.map((row) => row.cells.map((cell) => cell.value));
+  const headers = rows.shift() ?? [];
+  if (records.length && width <= tableLimit.columns)
+    while (headers.length < width) headers.push("");
+  return {
+    headers,
+    rows,
+    columnCount: (width > tableLimit.columns && width) || headers.length,
+    totalRows: rows.length,
+  };
 }

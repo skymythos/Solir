@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useActiveEditor, useSlice } from "../../primitives/StaveContext";
+import { useCallback, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquarePlus, Quote } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -133,8 +134,20 @@ interface Props {
   readonly m: FileViewer;
   readonly children: (mount: SelectionHost) => ReactNode;
 }
+function useEditorBinding({ path, tools }: FileViewer) {
+  const slot = useActiveEditor();
+  const tabId = useSlice((s) => s.activeWorkspaceTabId);
+  return useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!slot || !el) return;
+      return slot.bind({ tabId, path, tools });
+    },
+    [slot, tools, path, tabId]
+  );
+}
 export function FileEditorActions({ m, children }: Props) {
   const { t } = useI18n();
+  const bind = useEditorBinding(m);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [menu, show] = useState<EditorMenu>();
   const [failed, error] = useState(false);
@@ -161,6 +174,7 @@ export function FileEditorActions({ m, children }: Props) {
         >
           <div
             className="flex min-h-0 min-w-0 flex-1"
+            ref={bind}
             onMouseDownCapture={(e) => definitionClick(e, m)}
           >
             {children(setHost)}

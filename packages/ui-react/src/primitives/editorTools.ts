@@ -45,7 +45,10 @@ export function revealPoint(view: EditorView, point: EditorPoint) {
   view.focus();
 }
 
+type Range = import("../lib/draftFormatting").DraftRange;
 export interface EditorTools {
+  range: () => Range;
+  format: (source: string, range: Range) => void;
   point: (coords?: { x: number; y: number }) => EditorPoint | undefined;
   anchorRect: (point: EditorPoint) => DOMRect;
   focus: () => void;
@@ -61,6 +64,12 @@ export interface EditorTools {
 
 export function bindEditor(view: EditorView): EditorTools {
   return {
+    range: () => ({
+      text: view.state.doc.toString(),
+      start: view.state.selection.main.from,
+      end: view.state.selection.main.to,
+    }),
+    format: (source, range) => applyFormat(view, source, range),
     focus: () => view.focus(),
     point: (coords) => pointAt(view, coords),
     anchorRect: (point) => anchorRect(view, point),
@@ -194,4 +203,26 @@ export function attachEditor(
       scroll: Math.max(0, view.scrollDOM.scrollTop),
     });
   };
+}
+
+function applyFormat(view: EditorView, source: string, change: Range) {
+  if (view.state.readOnly || source !== view.state.doc.toString()) return;
+  const { text, start, end } = change;
+  let first = 0,
+    last = 0;
+  const limit = Math.min(source.length, text.length);
+  while (first < limit && source[first] === text[first]) first++;
+  while (last < limit - first && text[text.length - last - 1] === source[source.length - last - 1])
+    last++;
+  view.dispatch({
+    changes: {
+      from: first,
+      to: source.length - last,
+      insert: text.slice(first, text.length - last),
+    },
+    selection: { anchor: start, head: end },
+    userEvent: "input.format",
+    scrollIntoView: true,
+  });
+  view.focus();
 }

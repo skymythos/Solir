@@ -59,7 +59,7 @@ function useFileModel() {
   const dirty = draft !== undefined;
   const selected = diffs.find((item) => item.path === path);
   const complete = completeFile(file);
-  const canEdit = writable && !isBinary && complete;
+  const canEdit = writable && (!isBinary || !!file.document) && complete;
   const tree = options.tree ?? !path;
   const actions = usePathActions(path);
   return {
@@ -241,16 +241,17 @@ export function useFileViewer() {
     if (!(event.metaKey || event.ctrlKey)) return false;
     const key = event.key.toLowerCase();
 
+    if (key === "s" && model.canEdit) {
+      model.save();
+      return true;
+    }
     if (!source) return false;
     if (fileFindKey(event)) {
       showFind(event.altKey);
       return true;
     }
     if (key === "g") return goToResult(actions, event);
-    if (key === "s" && model.canEdit) {
-      model.save();
-      return true;
-    }
+
     return false;
   });
   return { ...model, ...actions, keys, comparison, projectSearch, navigation, extension };

@@ -1,4 +1,7 @@
 import { Minus, Plus } from "lucide-react";
+import { MarkdownToolbar } from "./MarkdownToolbar";
+import { OfficeEditor } from "./OfficeEditor";
+import { DelimitedEditor } from "./DelimitedEditor";
 import { FileEditorActions } from "./FileEditorActions";
 import { ToolButton } from "./ToolChrome";
 import { ChooseFile, UnreadableFile, UnsupportedFile } from "./FileUnavailable";
@@ -53,31 +56,33 @@ function Source({ m }: { m: FileViewer }) {
   if (m.blame && !m.dirty && typeof m.file.attribution === "object") blame = m.file.attribution;
   return (
     <Suspense fallback={<output className="p-3 text-xs">{t("files.loading")}</output>}>
-      <FileEditorActions m={m}>
-        {(selectionHost) => (
-          <CodeMirrorEditor
-            selectionHost={selectionHost}
-            filePath={m.path}
-            value={m.code}
-            readOnly={!m.canEdit}
-            tools={m.tools}
-            wrap={wrap}
-            matches={matches}
-            currentMatch={current}
-            blame={blame}
-            original={m.comparison.original}
-            onComparison={m.comparison.setPosition}
-            initialPosition={{ cursor, scroll }}
-            onLeave={m.adjust}
-            ariaLabel={t("files.editorAria", { path: m.path })}
-            onChange={(value, changes) => m.change(editorSource(m.text, value, changes))}
-            onSave={m.save}
-            reveal={m.file.reveal}
-            highlightLine={m.file.highlightLine}
-            className="min-w-0"
-          />
-        )}
-      </FileEditorActions>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <FileEditorActions m={m}>
+          {(selectionHost) => (
+            <CodeMirrorEditor
+              selectionHost={selectionHost}
+              filePath={m.path}
+              value={m.code}
+              readOnly={!m.canEdit}
+              tools={m.tools}
+              wrap={wrap}
+              matches={matches}
+              currentMatch={current}
+              blame={blame}
+              original={m.comparison.original}
+              onComparison={m.comparison.setPosition}
+              initialPosition={{ cursor, scroll }}
+              onLeave={m.adjust}
+              ariaLabel={t("files.editorAria", { path: m.path })}
+              onChange={(value, changes) => m.change(editorSource(m.text, value, changes))}
+              onSave={m.save}
+              reveal={m.file.reveal}
+              highlightLine={m.file.highlightLine}
+              className="min-w-0"
+            />
+          )}
+        </FileEditorActions>
+      </div>
     </Suspense>
   );
 }
@@ -93,17 +98,7 @@ function Content({ m }: { m: FileViewer }) {
           ref={m.preview}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         >
-          <RichDocumentPreview
-            filePath={m.path}
-            kind={m.kind}
-            zoom={m.options.zoom}
-            initialPage={m.page}
-            onRetry={(!m.dirty && (() => m.load(m.path))) || undefined}
-            onPage={m.setPage}
-            content={m.text}
-            rawBytes={m.file.rawBytes}
-            mediaType={m.file.mediaType}
-          />
+          <DocumentPreview m={m} />
           <ZoomControls m={m} />
         </div>
       )}
@@ -122,5 +117,34 @@ export function WorkbenchFileBody({ m }: { m: FileViewer }) {
       </output>
     );
   if (m.file.error) return <UnreadableFile m={m} />;
+  if (m.file.document) return <OfficeEditor m={m} model={m.file.document} key={m.path} />;
+  if (m.kind === "markdown" && m.canEdit)
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {m.mode !== "preview" && <MarkdownToolbar key={m.path} m={m} />}
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <Content m={m} />
+        </div>
+      </div>
+    );
   return <Content m={m} />;
+}
+
+function DocumentPreview({ m }: { m: FileViewer }) {
+  if (!m.kind) return null;
+  if (m.canEdit && (m.kind === "csv" || m.kind === "tsv"))
+    return <DelimitedEditor key={m.path} m={m} kind={m.kind} />;
+  return (
+    <RichDocumentPreview
+      filePath={m.path}
+      kind={m.kind}
+      zoom={m.options.zoom}
+      initialPage={m.page}
+      onRetry={(!m.dirty && (() => m.load(m.path))) || undefined}
+      onPage={m.setPage}
+      content={m.text}
+      rawBytes={m.file.rawBytes}
+      mediaType={m.file.mediaType}
+    />
+  );
 }
