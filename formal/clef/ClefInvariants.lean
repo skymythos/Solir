@@ -120,6 +120,8 @@ inductive ClefOp where
   | githubPrCreate
   | sessionRevert
   | sessionRevise
+  | sessionSelectResponse
+  | sessionNotes
   | sessionGoal
   | sessionProcesses
   | sessionQueueRecover
@@ -249,6 +251,8 @@ def opTrustTier : ClefOp → OpTrustTier
   | .githubPrCreate            => .trustLocalHostOnly
   | .sessionRevert             => .trustLocalHostOnly
   | .sessionRevise             => .trustLocalHostOnly
+  | .sessionSelectResponse     => .trustLocalHostOnly
+  | .sessionNotes              => .trustLocalHostOnly
   | .sessionGoal               => .trustLocalHostOnly
   | .sessionProcesses          => .trustLocalHostOnly
   | .sessionQueueRecover       => .trustLocalHostOnly
@@ -1643,9 +1647,11 @@ theorem paired_device_cannot_take_over_session :
     authorizeOp .localIPC .sessionTakeoverLocal = true := by
   decide
 
-def isSessionRevertOrImportOp : ClefOp → Bool
+def isLocalSessionControl : ClefOp → Bool
   | .sessionRevert        => true
-  | .sessionRevise        => true
+  | .sessionRevise          => true
+  | .sessionSelectResponse  => true
+  | .sessionNotes           => true
   | .sessionGoal            => true
   | .sessionProcesses       => true
   | .sessionQueueRecover    => true
@@ -1653,13 +1659,13 @@ def isSessionRevertOrImportOp : ClefOp → Bool
   | .sessionImportApply   => true
   | _                     => false
 
-theorem paired_device_cannot_revert_or_import_sessions
+theorem paired_device_cannot_control_local_history
     (op : ClefOp)
-    (hOp : isSessionRevertOrImportOp op = true) :
+    (hOp : isLocalSessionControl op = true) :
     authorizeOp .pairedP2P op = false ∧
     authorizeOp .unpaired op = false ∧
     authorizeOp .localIPC op = true := by
-  cases op <;> simp [isSessionRevertOrImportOp] at hOp <;>
+  cases op <;> simp [isLocalSessionControl] at hOp <;>
     simp [authorizeOp, opTrustTier]
 
 def isStorageCleanupOrHostAppOp : ClefOp → Bool
@@ -1676,5 +1682,77 @@ theorem paired_device_cannot_cleanup_or_detect_host_apps
     authorizeOp .localIPC op = true := by
   cases op <;> simp [isStorageCleanupOrHostAppOp] at hOp <;>
     simp [authorizeOp, opTrustTier]
+
+
+structure LocalThreadEdit where
+  localIdentity : Bool
+  localThread : Bool
+  expectedEpoch : Nat
+  actualEpoch : Nat
+  expectedVersion : String
+  actualVersion : String
+
+def currentEdit (request : LocalThreadEdit) : Bool :=
+  request.localIdentity && request.localThread &&
+  request.expectedEpoch == request.actualEpoch &&
+  request.expectedVersion != "" && request.expectedVersion == request.actualVersion
+
+def selectResponse (peer : PeerTransport) (request : LocalThreadEdit)
+    (idle queueEmpty goalInactive sameReceiver : Bool) : Bool :=
+  authorizeOp peer .sessionSelectResponse && currentEdit request &&
+  idle && queueEmpty && goalInactive && sameReceiver
+
+theorem selection_requires_open_local_history
+    (peer : PeerTransport) (request : LocalThreadEdit) (idle queueEmpty goalInactive sameReceiver : Bool)
+    (accepted : selectResponse peer request idle queueEmpty goalInactive sameReceiver = true) :
+    peer = .localIPC ∧ request.localIdentity = true ∧ request.localThread = true ∧
+    request.expectedEpoch = request.actualEpoch ∧ request.expectedVersion ≠ "" ∧
+    request.expectedVersion = request.actualVersion ∧ idle = true ∧ queueEmpty = true ∧
+    goalInactive = true ∧ sameReceiver = true := by
+  cases peer <;> simp [selectResponse, authorizeOp, opTrustTier, currentEdit, and_assoc] at accepted ⊢
+  exact accepted
+
+def changeMemory (peer : PeerTransport) (request : LocalThreadEdit)
+    (idle started before after : Bool) : Bool :=
+  authorizeOp peer .sessionNotes && currentEdit request && idle && (!started || before == after)
+
+theorem started_memory_use_is_fixed
+    (peer : PeerTransport) (request : LocalThreadEdit) (idle before after : Bool)
+    (accepted : changeMemory peer request idle true before after = true) :
+    request.expectedEpoch = request.actualEpoch ∧ request.expectedVersion = request.actualVersion ∧
+    idle = true ∧ before = after := by
+  simp [changeMemory, currentEdit, and_assoc] at accepted
+  exact ⟨accepted.2.2.2.1, accepted.2.2.2.2.2.1, accepted.2.2.2.2.2.2⟩
+
+structure PageOwner where
+  userProfile : Bool
+  activeAgent : Bool
+  agentDocument : Bool
+  handoff : Option Nat
+
+def admitPageUser (page : PageOwner) : Bool :=
+  page.userProfile && !page.activeAgent && !page.agentDocument && page.handoff.isNone
+
+def commitDocument (page : PageOwner) (token : Nat) : PageOwner :=
+  if page.handoff == some token && !page.activeAgent && !page.agentDocument then
+    { page with handoff := none }
+  else page
+
+theorem superseded_navigation_cannot_reclaim_page
+    (page : PageOwner) (expected stale : Nat)
+    (pending : page.handoff = some expected) (different : expected ≠ stale) :
+    admitPageUser (commitDocument page stale) = false := by
+  simp [admitPageUser, commitDocument, pending, different]
+
+def publishDownload (page : PageOwner) (userGesture mainFrame originAllowed targetAllowed : Bool) : Bool :=
+  admitPageUser page && userGesture && mainFrame && originAllowed && targetAllowed
+
+theorem download_requires_current_user_and_both_origins
+    (page : PageOwner) (userGesture mainFrame originAllowed targetAllowed : Bool)
+    (accepted : publishDownload page userGesture mainFrame originAllowed targetAllowed = true) :
+    page.userProfile = true ∧ page.activeAgent = false ∧ page.agentDocument = false ∧
+    page.handoff = none ∧ userGesture = true ∧ mainFrame = true ∧
+    originAllowed = true ∧ targetAllowed = true := by
+  simpa [publishDownload, admitPageUser, and_assoc] using accepted
 
 end SolirClef
