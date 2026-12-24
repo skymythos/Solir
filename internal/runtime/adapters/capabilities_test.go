@@ -17,15 +17,16 @@ func TestAgentCapabilityMatrix(t *testing.T) {
 	acp.PersistentThreads = Fallback
 	interactive.PersistentThreads = Native
 	acp.Steer, acp.ImageInput, acp.NegotiatesImageInput = Fallback, Fallback, true
-	single := Capabilities{Interrupt: Native, Steer: Fallback, ImageInput: Fallback, LocalImageInput: Fallback}
+	dsh := acp
+	dsh.Plan, dsh.UserInput, dsh.InteractiveApps = Unsupported, Unsupported, Unsupported
 	matrix := map[string]Capabilities{
 		"codex": codex, "claude": interactive, "gemini": acp, "opencode": acp, "pi": acp, "agy": acp,
-		"qwen": single, "grok": single,
+		"qwen": acp, "grok": acp, "dsh": dsh,
 	}
 	for id, want := range matrix {
 		t.Run(id, func(t *testing.T) {
 			a, ok := r.adapterForTool(id)
-			if !ok || r.Capabilities(id) != want || a.Capabilities() != want {
+			if !ok || r.Capabilities(id) != want || capabilitiesForTool(a, id) != want {
 				t.Fatalf("unexpected capabilities for %s: %+v", id, r.Capabilities(id))
 			}
 			if a.HasThread("missing") || r.CanCompact(id, "missing") {
@@ -54,12 +55,9 @@ func TestAgentCapabilityMatrix(t *testing.T) {
 }
 
 func TestAgentCapabilityFallback(t *testing.T) {
-	for _, id := range []string{"gemini", "qwen", "grok"} {
+	for _, id := range []string{"gemini", "qwen", "grok", "dsh"} {
 		t.Run(id, func(t *testing.T) {
-			drv := newFakeDriver("oneshot_echo")
-			if id == "gemini" {
-				drv = newFakeDriver("acp_isolation")
-			}
+			drv := newFakeDriver("acp_isolation")
 			r := NewRouter(drv)
 			t.Cleanup(func() {
 				if err := r.Close(); err != nil {

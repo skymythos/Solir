@@ -193,7 +193,8 @@ func TestClaudeRestartAndRollback(t *testing.T) {
 
 func TestACPPendingReplyTypes(t *testing.T) {
 	s := &acpActiveSession{requests: make(map[string]acpPendingRequest)}
-	if !s.recordPendingRequest("x", json.RawMessage("1"), nil, true) || s.recordPendingRequest("x", json.RawMessage("2"), nil, false) {
+	pending := acpPendingRequest{rpcID: json.RawMessage("1"), input: func(map[string][]string) any { return nil }}
+	if !s.recordPendingRequest("x", pending) || s.recordPendingRequest("x", acpPendingRequest{rpcID: json.RawMessage("2"), approval: func(string) any { return nil }}) {
 		t.Fatal("request overwritten")
 	}
 	if _, ok := s.popPendingRequest("x", false); ok {
@@ -262,7 +263,7 @@ func TestAPendingRunCannotBeReplaced(t *testing.T) {
 
 func TestACPDetachedSessionCannotBeRebound(t *testing.T) {
 	w := &acpWorker{sessionMeta: map[string]*acpSessionMeta{"s": {acpSessionID: "new"}}}
-	if w.markPrompted("s", "old") {
+	if w.markPrompted("s", &acpSessionMeta{acpSessionID: "old"}) || w.markPrompted("s", &acpSessionMeta{acpSessionID: "new", generation: 1}) {
 		t.Fatal("late prompt accepted")
 	}
 	if w.sessionMeta["s"].prompted {

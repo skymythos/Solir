@@ -43,7 +43,18 @@ func (r *Router) Capabilities(toolID string) Capabilities {
 	if !ok {
 		return Capabilities{}
 	}
-	return supportedCapabilities(adapter, adapter.Capabilities())
+	return capabilitiesForTool(adapter, toolID)
+}
+
+type ToolCapabilityProvider interface {
+	ToolCapabilities(toolID string) Capabilities
+}
+
+func capabilitiesForTool(a StructuredAdapter, toolID string) Capabilities {
+	if provider, ok := a.(ToolCapabilityProvider); ok {
+		return supportedCapabilities(a, provider.ToolCapabilities(normalizeToolID(toolID)))
+	}
+	return supportedCapabilities(a, a.Capabilities())
 }
 
 func supportedCapabilities(a StructuredAdapter, c Capabilities) Capabilities {
@@ -94,8 +105,15 @@ func (*ACPPool) Capabilities() Capabilities {
 	return c
 }
 
-func (*CLIOneShotAdapter) Capabilities() Capabilities {
-	return Capabilities{Interrupt: Native, Steer: Fallback, ImageInput: Fallback, LocalImageInput: Fallback}
+func (p *ACPPool) ToolCapabilities(toolID string) Capabilities {
+	if !p.SupportsTool(toolID) {
+		return Capabilities{}
+	}
+	c := p.Capabilities()
+	if toolID == "dsh" {
+		c.Plan, c.UserInput, c.InteractiveApps = Unsupported, Unsupported, Unsupported
+	}
+	return c
 }
 
 func (r *Router) CanCompact(toolID, sessionID string) bool {

@@ -19,7 +19,7 @@ type Router struct {
 
 func NewRouter(driver sandbox.Driver, extra ...StructuredAdapter) *Router {
 	return &Router{
-		adapters: append(extra, NewClaudeAdapter(driver), NewCodexAppServerAdapter(driver), NewACPPool(driver), NewCLIOneShotAdapter(driver)),
+		adapters: append(extra, NewClaudeAdapter(driver), NewCodexAppServerAdapter(driver), NewACPPool(driver)),
 		active:   make(map[string]StructuredAdapter),
 	}
 }
@@ -59,7 +59,7 @@ func (r *Router) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (
 		}
 		defer r.unregisterActive(sessionID, adapter)
 	}
-	caps := adapter.Capabilities()
+	caps := capabilitiesForTool(adapter, req.ToolID)
 	if strings.EqualFold(req.CollaborationMode, "plan") && caps.Plan != Native {
 		return TurnResult{}, errors.New("plan mode is unavailable for this agent")
 	}
@@ -128,7 +128,7 @@ func (r *Router) CompactThread(ctx context.Context, toolID, sessionID string) er
 	if !ok || r.isClosed() || !adapter.HasThread(id) {
 		return ErrSessionNotActive
 	}
-	if adapter.Capabilities().Compact != Native {
+	if capabilitiesForTool(adapter, toolID).Compact != Native {
 		return ErrCompactNotSupported
 	}
 	return adapter.CompactThread(ctx, id)
