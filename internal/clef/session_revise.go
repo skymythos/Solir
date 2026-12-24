@@ -48,6 +48,9 @@ func hasReplacement(in *clefpb.SendPromptRequest, key string) bool {
 }
 
 func (g *Gateway) canRevise(sess *clefpb.Session, in *clefpb.SendPromptRequest) error {
+	if current := g.sessionSnapshot(sess.Id); current == nil || current.Goal.GetStatus() == "active" || current.Revision != in.ExpectedRevision {
+		return historyChanged()
+	}
 	if in.WorkspaceMode == "" || in.WorkspaceMode == "coordinate" || in.HandoffConfirmed {
 		return errors.New("choose a local conversation mode before editing history")
 	}
@@ -64,7 +67,7 @@ func replacementFor(in *clefpb.SendPromptRequest) *sessionlog.PromptReplacement 
 	if in.ReplaceEventSeq == 0 {
 		return nil
 	}
-	return &sessionlog.PromptReplacement{Seq: in.ReplaceEventSeq, BlockID: in.ReplaceBlockId, Revision: in.ExpectedRevision}
+	return &sessionlog.PromptReplacement{KeepResponses: in.KeepResponses, Seq: in.ReplaceEventSeq, BlockID: in.ReplaceBlockId, Revision: in.ExpectedRevision}
 }
 
 func (g *Gateway) checkRevisionTarget(sess *clefpb.Session, in *clefpb.SendPromptRequest) error {
@@ -83,6 +86,9 @@ func (g *Gateway) checkRevisionTarget(sess *clefpb.Session, in *clefpb.SendPromp
 
 func (g *Gateway) verifyRevisionEvent(ev sessionlog.EventEnvelope, in *clefpb.SendPromptRequest) error {
 	if ev.Seq != in.ReplaceEventSeq || ev.Type != "chat.prompt" || ev.BlockID != in.ReplaceBlockId {
+		return historyChanged()
+	}
+	if in.KeepResponses && !sameResponsePrompt(ev, in) {
 		return historyChanged()
 	}
 	if source := ev.BranchSource(); source != nil && source.Receiver != "" && source.Receiver != g.receiver(in) {

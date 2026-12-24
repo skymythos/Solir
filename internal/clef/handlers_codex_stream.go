@@ -308,6 +308,15 @@ func (g *Gateway) prepareTurnRequest(
 			CoordinatorBinary: coordCfg.BinaryPath,
 		},
 	}
+	return g.finishTurnRequest(ctx, sendReq, turn, prep, snap)
+}
+
+func (g *Gateway) finishTurnRequest(ctx context.Context, sendReq *clefpb.SendPromptRequest, turn adapters.TurnRequest, prep *isolation.PreparedRun, snap sandbox.PersistedPolicy) (adapters.TurnRequest, error) {
+	memory, err := g.turnMemory(sendReq)
+	if err != nil {
+		return adapters.TurnRequest{}, err
+	}
+	turn.MemoryPreferences = memory
 	g.configureAgentTurn(ctx, sendReq, &turn)
 	scopeAntigravityWorker(&turn, prep, sendReq.GetWorkspaceMode(), snap)
 	g.ensureNativeScope(sendReq, &turn)

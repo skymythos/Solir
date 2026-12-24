@@ -107,7 +107,7 @@ func (g *Gateway) checkpointAvailable(sess *clefpb.Session, cp persistedCheckpoi
 		return false
 	}
 	events, _, err := g.cfg.Sessions.Page(sess.Id, cp.UserEventSeq+1, sess.Epoch, 1)
-	return err == nil && len(events) == 1 && events[0].Run != nil && events[0].Run.ID == cp.CheckpointID
+	return err == nil && len(events) == 1 && !events[0].Restored && events[0].Run != nil && events[0].Run.ID == cp.CheckpointID
 }
 
 func (g *Gateway) turnReview(ctx context.Context, conn *peerConn, in *clefpb.ProjectDiffRequest) (*clefpb.ProjectDiffResponse, error) {
@@ -118,6 +118,10 @@ func (g *Gateway) turnReview(ctx context.Context, conn *peerConn, in *clefpb.Pro
 	if err != nil {
 		return nil, err
 	}
+	return g.readSnapshot(ctx, cp, in)
+}
+func (g *Gateway) readSnapshot(ctx context.Context, cp persistedCheckpoint, in *clefpb.ProjectDiffRequest) (*clefpb.ProjectDiffResponse, error) {
+	var err error
 	opts := projects.ReviewOptions{Source: "turn", BeforeTree: cp.TreeSHA, AfterTree: cp.AfterTree, IgnoreWhitespace: in.IgnoreWhitespace, FullContext: in.FullContext, ContextPath: in.ContextPath}
 	out := &clefpb.ProjectDiffResponse{ProjectId: in.ProjectId, Source: in.Source, TurnId: cp.CheckpointID}
 	switch {

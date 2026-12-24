@@ -57,6 +57,8 @@ func (g *Gateway) registerSessionHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_DELETE] = g.opSessionDelete
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED] = g.opSessionPurgeArchived
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEND] = g.opSessionSend
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_NOTES] = g.opSessionNotes
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SELECT_RESPONSE] = g.opSelectResponse
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_REVISE] = g.opSessionRevise
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_COMPACT] = g.opSessionCompact
@@ -1099,6 +1101,9 @@ func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any)
 		eventSeq = ev.Seq
 	}
 	meta := &clefpb.StreamBlockMeta{
+		PayloadOffloaded: ev.AttachmentURI != "" && payloadBool(payload, "offloaded"),
+		ResponseCount:    clampInt32(len(ev.Responses)),
+		ResponseIndex:    clampInt32(ev.ResponseIndex()),
 		AttachmentUri:    attachmentURI,
 		Attachments:      payloadFiles(payload, "attachments"),
 		AttachmentNames:  payloadFiles(payload, "attachmentNames"),
@@ -1123,6 +1128,10 @@ func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any)
 		EventSeq:         eventSeq,
 		HasGitCheckpoint: payloadBool(payload, "hasGitCheckpoint"),
 		IdempotencyKey:   ev.IdempotencyKey,
+	}
+	if ev.Restored {
+		meta.CheckpointId = ""
+		meta.HasGitCheckpoint = false
 	}
 	return meta
 }

@@ -238,6 +238,11 @@ func TestNativeBindingScopeAndEpoch(t *testing.T) {
 	if ref := continuationFor(h, "other", false); ref.ThreadID != "" || ref.Account != "actor" {
 		t.Fatalf("reused another project: %+v", ref)
 	}
+	h.Previous.Restored = true
+	if ref := continuationFor(h, "workspace", false); !ref.Fork || ref.TurnID != "t" {
+		t.Fatalf("restored response resumed in place: %+v", ref)
+	}
+	h.Previous.Restored = false
 	h.Latest.Epoch = 2
 	if ref := continuationFor(h, "workspace", false); !ref.Fork || ref.TurnID != "t" {
 		t.Fatalf("edited in place: %+v", ref)
