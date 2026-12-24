@@ -1,3 +1,4 @@
+import { QueuePreview, QueueResume } from "./QueuePreview";
 import { useQueueTray } from "./useQueueTray";
 export { useRestoreQueue } from "./useQueueTray";
 import { type KeyboardEvent, type ReactNode } from "react";
@@ -6,7 +7,6 @@ import {
   ArrowUp,
   Check,
   CornerDownLeft,
-  Paperclip,
   ListOrdered,
   MessageSquarePlus,
   Pencil,
@@ -22,7 +22,7 @@ const ICON_BTN =
 
 function handleEditKey(e: KeyboardEvent, onSave: () => void, onCancel: () => void) {
   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-  if (e.key === "Enter") {
+  if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     onSave();
   }
@@ -61,8 +61,8 @@ function QueueRow(p: { q: QueueTray; item: QueuedMessageItem; idx: number; t: Tr
   if (p.q.editingId === p.item.id) {
     return (
       <div className="flex items-center gap-1.5 rounded-xl border border-border/80 bg-background/80 px-2 py-1">
-        <input
-          type="text"
+        <textarea
+          rows={2}
           value={p.q.editDraft}
           onChange={(e) => p.q.setEditDraft(e.target.value)}
           onKeyDown={(e) => handleEditKey(e, () => p.q.saveEdit(p.item), p.q.clearEdit)}
@@ -91,62 +91,54 @@ function QueueRow(p: { q: QueueTray; item: QueuedMessageItem; idx: number; t: Tr
   }
   return (
     <div data-queue-item-id={p.item.id} className="flex items-center gap-1.5 py-0.5 text-[13px]">
-      {p.item.uncertain && (
-        <span className="text-[var(--warn)]">{p.t("composer.queueUnknown")}</span>
-      )}
-      {p.item.attachments.length > 0 && (
-        <span title={p.item.attachmentNames?.join(", ")}>
-          <Paperclip className="size-3" />
-        </span>
-      )}
-      <span title={p.item.prompt} className="min-w-0 flex-1 truncate text-foreground/90">
-        {p.item.prompt}
-      </span>
-      <div className="flex shrink-0 items-center gap-0.5">
-        <button
-          type="button"
-          disabled={!p.q.canDeliver(p.item)}
-          onClick={() => p.q.sendNow(p.item)}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2 py-1 text-xs disabled:cursor-default disabled:opacity-40"
-        >
-          <CornerDownLeft className="size-3" />
-          {p.q.isStreaming && p.t("composer.steer")}
-          {!p.q.isStreaming && p.t("composer.queueSendNow")}
-        </button>
-        <IconAction
-          disabled={p.item.uncertain}
-          label={p.t("composer.queueEdit")}
-          onClick={() => p.q.startEdit(p.item)}
-        >
-          <Pencil className="size-3" />
-        </IconAction>
-        {p.q.canOpenSide && (
-          <IconAction
-            label={p.t("sidechat.fromQueue")}
-            disabled={p.item.uncertain}
-            onClick={() => p.q.openSide(p.item)}
+      <QueuePreview item={p.item} />
+      {!p.item.uncertain && (
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            disabled={!p.q.canDeliver(p.item)}
+            onClick={() => p.q.sendNow(p.item)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2 py-1 text-xs disabled:cursor-default disabled:opacity-40"
           >
-            <MessageSquarePlus className="size-3" />
+            <CornerDownLeft className="size-3" />
+            {p.q.isStreaming && p.t("composer.steer")}
+            {!p.q.isStreaming && p.t("composer.queueSendNow")}
+          </button>
+          <IconAction
+            disabled={p.item.uncertain}
+            label={p.t("composer.queueEdit")}
+            onClick={() => p.q.startEdit(p.item)}
+          >
+            <Pencil className="size-3" />
           </IconAction>
-        )}
-        <IconAction
-          label={p.t("composer.queueMoveUp")}
-          disabled={p.idx === 0}
-          onClick={() => p.q.move(p.idx, -1)}
-        >
-          <ArrowUp className="size-3" />
-        </IconAction>
-        <IconAction
-          label={p.t("composer.queueMoveDown")}
-          disabled={p.idx === p.q.items.length - 1}
-          onClick={() => p.q.move(p.idx, 1)}
-        >
-          <ArrowDown className="size-3" />
-        </IconAction>
-        <IconAction label={p.t("composer.queueRemove")} danger onClick={() => p.q.remove(p.item)}>
-          <Trash2 className="size-3" />
-        </IconAction>
-      </div>
+          {p.q.canOpenSide && (
+            <IconAction
+              label={p.t("sidechat.fromQueue")}
+              disabled={p.item.uncertain}
+              onClick={() => p.q.openSide(p.item)}
+            >
+              <MessageSquarePlus className="size-3" />
+            </IconAction>
+          )}
+          <IconAction
+            label={p.t("composer.queueMoveUp")}
+            disabled={p.idx === 0}
+            onClick={() => p.q.move(p.idx, -1)}
+          >
+            <ArrowUp className="size-3" />
+          </IconAction>
+          <IconAction
+            label={p.t("composer.queueMoveDown")}
+            disabled={p.idx === p.q.items.length - 1}
+            onClick={() => p.q.move(p.idx, 1)}
+          >
+            <ArrowDown className="size-3" />
+          </IconAction>
+          <IconAction label={p.t("composer.queueRemove")} danger onClick={() => p.q.remove(p.item)}>
+            <Trash2 className="size-3" />
+          </IconAction>
+        </div>
+      )}
     </div>
   );
 }
@@ -170,10 +162,11 @@ export function ComposerQueueTray() {
             </span>
           )}
         </div>
-        <span className="text-muted-foreground">
-          {q.paused && t("composer.queuePaused")}
-          {!q.paused && t("composer.queueAuto")}
-        </span>
+        {!q.isStreaming && q.items[0] && !q.items[0].uncertain && <QueueResume item={q.items[0]} />}
+        {q.isStreaming && q.paused && (
+          <span className="text-muted-foreground">{t("composer.queuePaused")}</span>
+        )}
+        {!q.paused && <span className="text-muted-foreground">{t("composer.queueAuto")}</span>}
       </div>
       {q.items.length > 0 && (
         <div className="solir-thin-scroll max-h-[20dvh] space-y-1 overflow-y-auto">

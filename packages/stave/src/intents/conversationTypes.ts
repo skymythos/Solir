@@ -8,6 +8,14 @@ export type ConversationAction =
       readonly references: readonly import("../state/composerReferences").ComposerReference[];
     } & JsonObject)
   | ({
+      readonly kind: "session.queueRecover";
+      readonly action: "resume" | "retry" | "reconcile" | "dismiss";
+      readonly itemId: string;
+      readonly sessionId: string;
+      readonly prompt: string;
+      readonly runId?: string;
+    } & JsonObject)
+  | ({
       readonly kind: "conversation.find";
       readonly action: "open" | "close" | "move" | "jump" | "query" | "search" | "stale";
       readonly sessionId?: string;

@@ -3,6 +3,8 @@ import {
   type SessionQueueListResponse,
   SessionQueueListRequestSchema,
   SessionQueueListResponseSchema,
+  SessionQueueRecoverRequestSchema,
+  SessionQueueRecoverResponseSchema,
   SessionQueueUpsertRequestSchema,
   SessionSteerRequestSchema,
   SessionSteerResponseSchema,
@@ -156,4 +158,41 @@ function acceptQueue(
       [sessionId]: res.items.map(mapQueuedMessage),
     },
   }));
+}
+
+export async function recoverQueue(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"session.queueRecover">
+) {
+  const { sessionId, itemId, action, prompt, runId } = intent;
+  const state = ctx.store.getState();
+  const before = state.queuedBySession[sessionId];
+  const item = before?.find((q) => q.id === itemId);
+  const session = state.sessions.find((x) => x.id === sessionId);
+  if (!item || !session || item.prompt !== prompt || item.runId !== runId) return;
+  await runWithErrorToast(ctx, ctx.i18n.t("web:queue.failed"), async () => {
+    const result = await ctx.clef.call({
+      op: ClefOp.SESSION_QUEUE_RECOVER,
+      reqSchema: SessionQueueRecoverRequestSchema,
+      resSchema: SessionQueueRecoverResponseSchema,
+      reqInit: {
+        action,
+        sessionId,
+        itemId,
+        prompt,
+        expectedRunId: runId,
+        expectedEpoch: BigInt(session.epoch),
+      },
+    });
+    if (result.items.some((x) => x.sessionId !== sessionId))
+      throw new Error("Invalid queue receipt");
+    if (ctx.store.getState().queuedBySession[sessionId] === before) {
+      ctx.store.setState((s) => ({
+        queuedBySession: { ...s.queuedBySession, [sessionId]: result.items.map(mapQueuedMessage) },
+      }));
+    }
+    if (ctx.store.getState().activeSessionId !== sessionId) return;
+    if (result.status === "delivered") ctx.showToast(ctx.i18n.t("web:queue.delivered"));
+    if (result.status === "unknown") ctx.showToast(ctx.i18n.t("web:queue.unknown"));
+  });
 }

@@ -155,7 +155,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     ...initialDrafts(),
     themePreference: "system",
     conversationDetailMode: "STEPS_COMMANDS",
-    followUpQueueMode: "steer",
+    followUpQueueMode: "queue",
     localePreference: "system",
     resolvedLocale: "en-US",
     localePrefSeq: 0,

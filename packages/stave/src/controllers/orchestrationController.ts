@@ -1,4 +1,5 @@
 import {
+  recoverQueue,
   handleSessionQueueList,
   handleSessionQueueUpsert,
   handleSessionSteer,
@@ -28,6 +29,7 @@ export type OrchestrationHandlers = Pick<
   ParsedIntentRegistry,
   | "session.steer"
   | "session.queueUpsert"
+  | "session.queueRecover"
   | "session.queueList"
   | "session.setPinned"
   | "session.takeoverLocal"
@@ -182,6 +184,7 @@ export function createOrchestrationHandlers(
   return {
     "session.steer": (intent) => handleSessionSteer(ctx, intent),
     "session.queueUpsert": (intent) => handleSessionQueueUpsert(ctx, intent),
+    "session.queueRecover": (intent) => recoverQueue(ctx, intent),
     "session.queueList": (intent) => handleSessionQueueList(ctx, intent),
     "session.setPinned": (intent) => handleSessionSetPinned(ctx, intent),
     "session.takeoverLocal": (intent) => handleSessionTakeoverLocal(ctx, intent),

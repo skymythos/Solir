@@ -21,6 +21,7 @@ import (
 func (g *Gateway) registerOrchestrationHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STEER] = g.opSessionSteer
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_QUEUE_UPSERT] = g.opSessionQueueUpsert
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_QUEUE_RECOVER] = g.opSessionQueueRecover
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_QUEUE_LIST] = g.opSessionQueueList
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SET_PINNED] = g.opSessionSetPinned
 	g.handlers[clefpb.ClefOp_CLEF_OP_ORCHESTRATION_DAG_GET] = g.opOrchestrationDagGet

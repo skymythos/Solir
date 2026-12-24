@@ -107,6 +107,7 @@ export function AppearanceSettingsSection() {
   const { t } = useI18n();
   const themePreference = useSlice((s) => s.themePreference);
   const localePreference = useSlice((s) => s.localePreference);
+  const followUp = useSlice((s) => s.followUpQueueMode);
   const conversationDetailMode = useSlice((s) => s.conversationDetailMode);
 
   return (
@@ -132,6 +133,17 @@ export function AppearanceSettingsSection() {
           value={conversationDetailMode}
           options={DETAIL_MODE_BUTTONS}
           onSelect={(mode) => void dispatch({ kind: "ui.setConversationDetailMode", mode })}
+        />
+        <SegmentedSettingRow
+          label={t("settings.followUpModeLabel")}
+          value={followUp}
+          options={
+            [
+              { id: "queue", key: "queue.queue" },
+              { id: "steer", key: "queue.steer" },
+            ] as const
+          }
+          onSelect={(mode) => void dispatch({ kind: "ui.setFollowUpQueueMode", mode })}
         />
       </div>
       <RoleSettings />
