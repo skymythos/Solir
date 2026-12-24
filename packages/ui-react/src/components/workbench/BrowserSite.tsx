@@ -100,9 +100,7 @@ export function BrowserSite({ m }: { m: BrowserSurface }) {
           <Shield className="size-3.5" />
           {mode}
         </div>
-        <p className="border-t border-border pt-2.5 leading-relaxed text-muted-foreground">
-          {t("page.restrictedSite")}
-        </p>
+        <SiteSettings m={m} close={() => change(false)} />
         {m.documentUrl && (
           <ToolButton
             label={t("page.external")}
@@ -132,5 +130,28 @@ export function BrowserExternal({ m }: { m: BrowserSurface }) {
     >
       <ExternalLink />
     </ToolButton>
+  );
+}
+
+function SiteSettings({ m, close }: { m: BrowserSurface; close: () => void }) {
+  const { t } = useI18n();
+  if (!m.controls.allowed)
+    return (
+      <p className="border-t border-border pt-2.5 leading-relaxed text-muted-foreground">
+        {t("page.restrictedSite")}
+      </p>
+    );
+  return (
+    <button
+      type="button"
+      className="flex w-full cursor-pointer items-center gap-2 rounded-md px-1 py-1.5 text-start hover:bg-accent"
+      onClick={() => {
+        close();
+        m.panelView("sites");
+      }}
+    >
+      <SlidersHorizontal size={14} />
+      {t("webHost.sites")}
+    </button>
   );
 }

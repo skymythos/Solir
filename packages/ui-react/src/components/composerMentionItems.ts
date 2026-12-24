@@ -119,7 +119,7 @@ function browserLabel(title: string, url: string) {
   return title;
 }
 
-function browserRefs(state: StaveState) {
+export function browserRefs(state: StaveState) {
   const owned = new Set(
     state.workspaceTabs
       .filter(

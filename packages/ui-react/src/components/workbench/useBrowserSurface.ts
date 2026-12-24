@@ -1,3 +1,4 @@
+import { useWebProfile } from "./useWebProfile";
 import { useLibrary, type Panel } from "./useBrowserLibrary";
 import { useRef, useState, useCallback } from "react";
 import {
@@ -132,6 +133,7 @@ function useBrowserModel(props: BrowserProps) {
   const m = usePageActions(props);
   const device = useDevice(m);
   const lib = useLibrary(m.tab);
+  const controls = useWebProfile(m.tab);
   const search = usePageFind(m);
   const annotation = useSlice((s) => s.browserAnnotationMode && !!s.activeBrowserTabId);
   const [bottom, dock] = useState(false);
@@ -168,6 +170,7 @@ function useBrowserModel(props: BrowserProps) {
   return {
     ...m,
     ...lib,
+    controls,
     ...search,
     annotation,
     bottom,
@@ -188,6 +191,9 @@ function runShortcut(m: BrowserModel, key: string, shift: boolean) {
     l: () => {
       m.address.current?.focus();
       m.address.current?.select();
+    },
+    j: () => {
+      if (m.controls.allowed) m.panelView("downloads");
     },
     p: () => m.documentAction("print"),
     f: m.showFind,

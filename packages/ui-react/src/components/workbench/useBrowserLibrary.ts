@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { bookmarkUrl, type Bookmark, type BrowserSlotTab, type LibraryEdit } from "@solir/stave";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-export type Panel = "history" | "bookmarks" | null;
+export type Panel = "history" | "bookmarks" | "downloads" | "extensions" | "sites" | null;
 export type Confirmation = "cache" | "history" | "notes" | Bookmark;
 
 export function useLibrary(tab: BrowserSlotTab | null) {

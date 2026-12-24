@@ -1,4 +1,14 @@
-import { ArrowLeft, ArrowRight, Code2, MessageSquarePlus, RotateCw, Star, X } from "lucide-react";
+import { BrowserPins } from "./BrowserManagement";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Code2,
+  MessagesSquare,
+  MessageSquarePlus,
+  RotateCw,
+  Star,
+  X,
+} from "lucide-react";
 import { agentControlledPage } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
@@ -54,6 +64,14 @@ function Actions({ m }: { m: BrowserSurface }) {
       >
         <Star />
       </ToolButton>
+      <ToolButton
+        label={t("webHost.float")}
+        className="@max-[485px]:hidden"
+        active={!!m.options.browserComposer}
+        onClick={() => m.adjust({ browserComposer: !m.options.browserComposer })}
+      >
+        <MessagesSquare />
+      </ToolButton>
       {tab.mode === "user" && (
         <ToolButton
           label={t("browser.devToolsAria")}
@@ -87,6 +105,7 @@ export function BrowserAddressBar({ m }: { m: BrowserSurface }) {
       <Navigation m={m} />
       <BrowserOmnibox m={m} />
       <div className="flex shrink-0 items-center">
+        <BrowserPins m={m} />
         <Actions m={m} />
         <BrowserOverflowMenu m={m} />
       </div>

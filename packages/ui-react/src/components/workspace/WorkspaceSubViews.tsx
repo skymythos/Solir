@@ -9,7 +9,8 @@ import {
   buildConversationDisplayNodes,
   type ConversationDisplayNode,
 } from "../../lib/turnActivityModel";
-import { useSlice, useDispatch } from "../../primitives/StaveContext";
+import { RunOutcome } from "../FailedMessage";
+import { useSlice } from "../../primitives/StaveContext";
 import {
   NativeComponentSlot,
   useNativeComponentRegistered,
@@ -17,8 +18,10 @@ import {
 import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { VirtualizedMessageList } from "../../primitives/VirtualizedMessageList";
 import { HistoryDialog } from "../dialogs/HistoryDialog";
+import { retryableFailure } from "../FailedMessage";
 import { StreamBlockRow } from "../StreamBlockRow";
 import { TurnActivityDisclosure } from "../TurnActivityDisclosure";
+import { floatingBrowser } from "../workbench/floatingBrowser";
 import { ComposerDock } from "../ComposerDock";
 import { replacesTool, useThreadApproval } from "../portal/ThreadApproval";
 import { ComposerPortalDock } from "../portal/ComposerPortalDock";
@@ -99,42 +102,19 @@ function renderDisplayNode(
   return <StreamBlockRow blockId={node.blockId} detailMode={detailMode} />;
 }
 
-function resolvePendingFooter(isStreaming: boolean, hasStreamingBlock: boolean, status?: string) {
+function resolvePendingFooter(
+  isStreaming: boolean,
+  hasStreamingBlock: boolean,
+  status: string | undefined,
+  last: BlockStructuralDescriptor | undefined
+) {
+  if (!isStreaming && last?.isError && retryableFailure(last)) return null;
   if (!isStreaming && (status === "stopped" || status === "failed"))
     return <RunOutcome status={status} />;
   if (isStreaming && !hasStreamingBlock) {
     return <PendingAssistantStatus />;
   }
   return null;
-}
-
-function RunOutcome({ status }: { readonly status: "stopped" | "failed" }) {
-  const { t } = useI18n();
-  const dispatch = useDispatch();
-  const local = useSlice((s) =>
-    s.sessions.some(
-      (row) =>
-        row.id === s.activeSessionId &&
-        !row.sshHostId &&
-        row.executionEnv !== "remote" &&
-        row.revision
-    )
-  );
-  return (
-    <output className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-      {status === "stopped" && t("projectTabs.statusStopped")}
-      {status === "failed" && t("projectTabs.statusFailed")}
-      {local && (
-        <button
-          type="button"
-          className="rounded-full border px-2 py-1 hover:bg-accent"
-          onClick={() => void dispatch({ kind: "history.action", action: "retry" })}
-        >
-          {t("history.rerun")}
-        </button>
-      )}
-    </output>
-  );
 }
 
 export function ChatConversationBody({
@@ -204,7 +184,12 @@ export function ChatConversationBody({
                 {node === displayNodes.at(-1) && row}
               </>
             )}
-            footer={resolvePendingFooter(isStreaming, hasStreamingBlock, status)}
+            footer={resolvePendingFooter(
+              isStreaming,
+              hasStreamingBlock,
+              status,
+              descriptors.at(-1)
+            )}
           />
           {displayNodes.length === 0 && row}
         </div>
@@ -215,6 +200,18 @@ export function ChatConversationBody({
   );
 }
 
+function WorkspaceComposer() {
+  const inBrowser = useSlice(floatingBrowser);
+  if (inBrowser) return null;
+  return (
+    <NativeComponentSlot
+      id="solir.composer"
+      mode="inline"
+      className="h-0 w-full shrink-0"
+      fallback={<ComposerDock />}
+    />
+  );
+}
 export function ChatMainCanvas() {
   const blockIds = useSlice((s) => s.blockIdsBySession[s.activeSessionId] ?? EMPTY_BLOCK_IDS);
   const activeProjectId = useSlice((s) => s.activeProjectId);
@@ -247,12 +244,7 @@ export function ChatMainCanvas() {
           <ChatConversationBody blockIds={blockIds} />
           <ComposerPortalDock />
           <TaskDock />
-          <NativeComponentSlot
-            id="solir.composer"
-            mode="inline"
-            className="h-0 w-full shrink-0"
-            fallback={<ComposerDock />}
-          />
+          <WorkspaceComposer />
         </>
       )}
     </div>

@@ -601,3 +601,180 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     env.graph.dispose();
   });
 });
+
+async function browserProfileFixture(url = "https://example.com") {
+  const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
+  const { graph } = env;
+  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+  await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "test" });
+  const view = render(
+    <StaveProvider graph={graph}>
+      <EmbeddedBrowserSlotView />
+    </StaveProvider>
+  );
+  fireEvent.click(view.getByText("Persistent Dev Profile"));
+  const address = view.getByLabelText("Browser address bar");
+  fireEvent.focus(address);
+  fireEvent.change(address, { target: { value: url } });
+  fireEvent.submit(address.closest("form") as HTMLFormElement);
+  await view.findByTestId("solir-browser-viewport-slot");
+  const tabId = graph.getState().activeBrowserTabId;
+  if (!tabId) throw new Error("Expected active browser");
+  await waitFor(() =>
+    expect(env.browserRequests).toContainEqual({
+      op: "manage",
+      tabId,
+      command: { kind: "inspect" },
+    })
+  );
+  const report = {
+    type: "browserProfile",
+    tabId,
+    revision: 4,
+    directory: "/Test/Downloads",
+    askLocation: true,
+    defaults: {
+      browse: "allow",
+      download: "allow",
+      upload: "ask",
+      tools: "allow",
+      camera: "ask",
+      microphone: "ask",
+      debug: "allow",
+    },
+    sites: { "https://example.com": { camera: "block" } },
+    downloads: [
+      {
+        id: "d1",
+        name: "report.pdf",
+        time: 100,
+        site: "https://example.com",
+        received: 128,
+        total: 1024,
+        status: "running",
+        pausable: true,
+      },
+    ],
+    extensions: [
+      {
+        id: "ext",
+        name: "Preview Tool",
+        permissions: ["activeTab"],
+        publisher: "Tools",
+        version: "2",
+        enabled: true,
+        pinned: true,
+        loaded: true,
+      },
+    ],
+    extensionBusy: false,
+  };
+  env.emitBrowserEvent(report);
+  fireEvent.click(await view.findByLabelText("Downloads"));
+  return { ...env, tabId, report, view };
+}
+
+it("uses native download controls, ignores stale profiles and closes access on takeover", async ({
+  onTestFinished,
+}) => {
+  const { graph, tabId, view, report, emitBrowserEvent, browserRequests } =
+    await browserProfileFixture();
+  onTestFinished(() => {
+    cleanup();
+    graph.dispose();
+  });
+  const command = (x: unknown) => ({ op: "manage", tabId, command: x });
+  expect(await view.findByText("report.pdf")).toBeTruthy();
+  expect(view.queryByTestId("solir-browser-viewport-slot")).toBeNull();
+  emitBrowserEvent({ ...report, revision: 1, askLocation: false });
+  const ask = view.getByRole("switch", { name: "Ask where to save downloads" });
+  expect(ask.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(ask);
+  await waitFor(() =>
+    expect(browserRequests).toContainEqual(command({ kind: "askLocation", enabled: false }))
+  );
+  fireEvent.click(view.getByLabelText("Pause download"));
+  await waitFor(() =>
+    expect(browserRequests).toContainEqual(command({ kind: "transfer", id: "d1", action: "pause" }))
+  );
+  emitBrowserEvent({ type: "agentState", tabId, active: true });
+  await view.findByText("Browser settings are unavailable for this page.");
+  expect(view.queryByText("report.pdf")).toBeNull();
+  emitBrowserEvent({ type: "agentState", tabId, active: false });
+  await graph.dispatcher.dispatch({
+    kind: "browser.manage",
+    tabId,
+    command: { kind: "chooseDirectory" },
+  });
+  expect(browserRequests).not.toContainEqual(command({ kind: "chooseDirectory" }));
+});
+
+it("edits a site exception and requires confirmation before removing an extension", async ({
+  onTestFinished,
+}) => {
+  const { graph, view, tabId, browserRequests } = await browserProfileFixture();
+  onTestFinished(() => {
+    cleanup();
+    graph.dispose();
+  });
+  fireEvent.click(view.getByText("Site permissions"));
+  const cameras = await view.findAllByRole("combobox", { name: "Camera" });
+  const site = cameras.at(-1) as HTMLSelectElement;
+  expect(site.value).toBe("block");
+  fireEvent.change(site, { target: { value: "inherit" } });
+  await waitFor(() =>
+    expect(browserRequests).toContainEqual({
+      op: "manage",
+      tabId,
+      command: {
+        kind: "setPermission",
+        permission: "camera",
+        value: "inherit",
+        origin: "https://example.com",
+      },
+    })
+  );
+  fireEvent.click(view.getByText("Extensions"));
+  fireEvent.click(view.getByLabelText("Remove extension"));
+  const action = {
+    op: "manage",
+    tabId,
+    command: { kind: "extension", id: "ext", action: "remove" },
+  };
+  expect(browserRequests).not.toContainEqual(action);
+  fireEvent.click(view.getByText("Cancel"));
+  expect(browserRequests).not.toContainEqual(action);
+  fireEvent.click(view.getByLabelText("Remove extension"));
+  fireEvent.click(view.getByText("Remove"));
+  await waitFor(() => expect(browserRequests).toContainEqual(action));
+});
+
+it("moves one composer between browser and conversation with explicit safe page context", async ({
+  onTestFinished,
+}) => {
+  const { graph, view } = await browserProfileFixture(
+    "https://example.com/account?token=hidden#secret"
+  );
+  onTestFinished(() => {
+    cleanup();
+    graph.dispose();
+  });
+  fireEvent.click(view.getByLabelText("Floating composer"));
+  const dock = await view.findByTestId("browser-composer");
+  const input = dock.querySelector("textarea")!;
+  fireEvent.change(input, { target: { value: "Review this" } });
+  fireEvent.click(view.getByText("Add page"));
+  await waitFor(() =>
+    expect(graph.getState().composerReferences).toMatchObject([
+      { kind: "browser", text: "Browser tab: https://example.com/account" },
+    ])
+  );
+  expect(graph.getState().composerDraft).toBe("Review this");
+  fireEvent.click(view.getByLabelText("Hide floating composer"));
+  await waitFor(() => expect(view.queryByTestId("browser-composer")).toBeNull());
+  fireEvent.click(view.getByLabelText("Floating composer"));
+  expect((await view.findByTestId("browser-composer")).querySelector("textarea")?.value).toBe(
+    "Review this"
+  );
+  expect(view.queryByText("Add page")).toBeNull();
+});

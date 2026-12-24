@@ -3,6 +3,7 @@ import { useState } from "react";
 import { TabAccessoryTarget } from "./TabAccessory";
 import { useTranslation } from "react-i18next";
 import { useSlice } from "../../primitives/StaveContext";
+import { floatingBrowser } from "./floatingBrowser";
 import { FullModeCompactComposer } from "./FullModeCompactComposer";
 import { WorkbenchTabBody } from "./WorkbenchTabBody";
 import { WorkspaceTabStrip } from "./WorkspaceTabStrip";
@@ -10,6 +11,7 @@ import { WorkspaceTabStrip } from "./WorkspaceTabStrip";
 export function WorkbenchPanel() {
   const [accessory, setAccessory] = useState<HTMLDivElement | null>(null);
   const { t } = useTranslation("native");
+  const inBrowser = useSlice(floatingBrowser);
   const full = useSlice((s) => s.workspaceLayoutMode === "full");
   const tab = useSlice((s) => s.workspaceTabs.find((entry) => entry.id === s.activeWorkspaceTabId));
   const viewKey = useSlice((s) => s.sessionViewKey);
@@ -27,7 +29,7 @@ export function WorkbenchPanel() {
       <TabAccessoryTarget value={accessory}>
         <WorkbenchTabBody key={JSON.stringify([viewKey, tab.id])} tab={tab} />
       </TabAccessoryTarget>
-      {full && tab.kind !== "sidechat" && <FullModeCompactComposer />}
+      {full && !inBrowser && tab.kind !== "sidechat" && <FullModeCompactComposer />}
     </section>
   );
 }
