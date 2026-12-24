@@ -88,6 +88,8 @@ func (a *ClaudeAdapter) Capabilities() Capabilities {
 
 func (*ACPPool) Capabilities() Capabilities {
 	c := interactiveCapabilities()
+	c.InteractiveApps = Native
+	c.PersistentThreads = Fallback
 	c.Steer, c.ImageInput, c.NegotiatesImageInput = Fallback, Fallback, true
 	return c
 }

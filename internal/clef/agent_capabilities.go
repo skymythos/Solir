@@ -19,7 +19,7 @@ func capabilityMode(mode adapters.CapabilityMode) clefpb.CapabilityMode {
 }
 
 func agentCapabilities(c adapters.Capabilities) *clefpb.AgentCapabilities {
-	return &clefpb.AgentCapabilities{
+	result := &clefpb.AgentCapabilities{
 		Streaming:            capabilityMode(c.Streaming),
 		ToolEvents:           capabilityMode(c.ToolEvents),
 		Interrupt:            capabilityMode(c.Interrupt),
@@ -38,6 +38,11 @@ func agentCapabilities(c adapters.Capabilities) *clefpb.AgentCapabilities {
 		BackgroundProcesses:  capabilityMode(c.BackgroundProcesses),
 		NegotiatesImageInput: c.NegotiatesImageInput,
 	}
+	if o := c.Options; o != nil {
+		result.Models, result.EffortLevels = o.Models, o.EffortLevels
+		result.CurrentModel, result.CurrentEffort = o.CurrentModel, o.CurrentEffort
+	}
+	return result
 }
 
 func compactTargetMatches(in *clefpb.CompactSessionRequest, s *clefpb.Session) bool {

@@ -132,6 +132,11 @@ func (b *structuredStreamBridge) handleEvent(ev adapters.CanonicalEvent) {
 		return
 	}
 	switch ev.Kind {
+	case adapters.EventCapabilitiesChanged:
+		sess := b.gw.sessionSnapshot(b.sessionID)
+		if sess.GetLatestRun().GetRunId() == b.runID && sess.ToolId == b.toolID {
+			b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, b.sessionID, sess)
+		}
 	case adapters.EventTextDelta:
 		b.emitTextDelta(ev)
 	case adapters.EventThinkingDelta:

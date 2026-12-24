@@ -1,4 +1,4 @@
-import type { AgentCapabilities } from "./generated/solir/clef/v1/workspace_pb";
+import type { AgentCapabilities } from "./generated/solir/clef/v1/sessions_pb";
 
 export interface CLIRuntimeInfo {
   readonly capabilities?: Readonly<AgentCapabilities>;

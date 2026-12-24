@@ -128,6 +128,7 @@ export interface EventEnvelope {
 
 export interface SessionSummary {
   readonly compactReady?: boolean;
+  readonly agentCapabilities?: import("./catalogTypes").CLIRuntimeInfo["capabilities"];
   readonly goal?: import("./clefReexports").SessionGoal;
   readonly goalVersion?: number;
   readonly latestRun?: import("./clefReexports").TurnEvent;

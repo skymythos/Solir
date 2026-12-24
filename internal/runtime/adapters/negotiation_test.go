@@ -2,11 +2,135 @@ package adapters
 
 import (
 	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+func mockACPConfig() {
+	in := bufio.NewScanner(os.Stdin)
+	method := os.Getenv("SOLIR_MOCK_RECOVERY")
+	var calls []string
+	for in.Scan() {
+		var env jsonRPCEnvelope
+		if json.Unmarshal(in.Bytes(), &env) != nil {
+			return
+		}
+		calls = append(calls, env.Method)
+		var result any = map[string]string{}
+		switch env.Method {
+		case "initialize":
+			if !strings.Contains(string(env.Params), `"form":{}`) {
+				return
+			}
+			caps := map[string]any{"loadSession": method != "", "promptCapabilities": map[string]bool{"image": method != ""}}
+			if method == "session/resume" {
+				caps["sessionCapabilities"] = map[string]any{"resume": map[string]any{}}
+			}
+			result = map[string]any{"agentCapabilities": caps, "protocolVersion": 1}
+		case "session/new", "session/resume", "session/load":
+			result = mockACPSession(env, method)
+		case "session/set_config_option":
+			var cfg struct{ ConfigID, Value string }
+			if json.Unmarshal(env.Params, &cfg) != nil {
+				return
+			}
+			calls = append(calls, cfg.ConfigID+"="+cfg.Value)
+		case "session/prompt":
+			calls = append(calls, string(env.Params))
+			writeMockLine(json.RawMessage(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"acp-thread","update":{"sessionUpdate":"config_option_update","configOptions":[]}}}`))
+			result = map[string]string{"text": strings.Join(calls, " "), "stopReason": "end_turn"}
+		default:
+			return
+		}
+		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: result})
+	}
+}
+
+func mockACPSession(env jsonRPCEnvelope, method string) any {
+	out := map[string]any{"configOptions": json.RawMessage(`[
+ {"type":"boolean","id":"speed","currentValue":true},
+ {"type":"select","category":"model","id":"engine","currentValue":"base","options":[{"group":"engine","options":[{"value":"advanced"}]}]},
+ {"category":"thought_level","id":"thinking","options":[{"value":"high"}]},
+ {"category":"mode","id":"behavior","options":[{"value":"plan"},{"value":"build"}],"currentValue":"build"}]`)}
+	if env.Method == "session/new" {
+		out["sessionId"] = "acp-thread"
+		return out
+	}
+	if env.Method != method || !strings.Contains(string(env.Params), `"sessionId":"acp-thread"`) {
+		return map[string]string{"sessionId": "wrong"}
+	}
+	writeMockLine(json.RawMessage(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"acp-thread","update":{"sessionUpdate":"agent_message_chunk","text":"old-message"}}}`))
+	return out
+}
+
+func TestACPNegotiationAndColdResume(t *testing.T) {
+	for _, row := range []struct{ tool, method string }{{"agy", "session/resume"}, {"gemini", "session/load"}, {"opencode", "session/resume"}, {"pi", ""}} {
+		t.Run(row.tool, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			d := newFakeDriver("acp_config")
+			d.extraEnv = map[string]string{"SOLIR_MOCK_RECOVERY": row.method}
+			r := NewRouter(d)
+			t.Cleanup(func() {
+				if err := r.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			req := TurnRequest{SessionID: "s", ToolID: row.tool, RunID: "r", BinaryPath: "/bin/" + row.tool, WorkDir: t.TempDir(), Thread: &ThreadReference{Account: "A"}, Prompt: "full-history", ResumePrompt: "increment", Model: "advanced", Effort: "xhigh", CollaborationMode: "plan"}
+			var before *SessionOptions
+			result, err := r.RunTurn(ctx, req, func(ev CanonicalEvent) {
+				if ev.Kind == EventCapabilitiesChanged && before == nil {
+					c, _ := r.SessionCapabilities(row.tool, "s")
+					before = c.Options
+				}
+			})
+			if before == nil || !slices.Equal(before.Models, []string{"advanced"}) || before.CurrentEffort != "high" {
+				t.Fatalf("negotiation lost: %+v", before)
+			}
+			if err != nil || result.Thread == nil {
+				t.Fatalf("first: %v %+v", err, result)
+			}
+			for _, part := range []string{"session/new", "engine=advanced", "thinking=high", "behavior=plan", "full-history"} {
+				if !strings.Contains(result.Text, part) {
+					t.Fatalf("missing %s in %s", part, result.Text)
+				}
+			}
+			caps, ok := r.SessionCapabilities(row.tool, "s")
+			if !ok || caps.NegotiatesImageInput || caps.Plan != Unsupported || (caps.ImageInput == Native) != (row.method != "") || (caps.PersistentThreads == Native) != (row.method != "") {
+				t.Fatalf("incorrect snapshot %+v", caps)
+			}
+			if _, ok := r.SessionCapabilities(row.tool, "t"); ok {
+				t.Fatal("cross-session projection")
+			}
+			req.Thread = result.Thread
+			req.RunID = "next"
+			if _, err = r.RunTurn(ctx, req, nil); !errors.Is(err, ErrSessionConfiguration) {
+				t.Fatalf("removed mode: %v", err)
+			}
+			r.DropSession("s")
+			if _, ok := r.SessionCapabilities(row.tool, "s"); ok {
+				t.Fatal("stale projected options")
+			}
+			req.WorkerIsolationKey = "replacement"
+			resumed, err := r.RunTurn(ctx, req, nil)
+			if err != nil || strings.Contains(resumed.Text, "old-message") {
+				t.Fatalf("resume: %v %+v", err, resumed)
+			}
+			if row.method == "" && (!strings.Contains(resumed.Text, "session/new") || strings.Contains(resumed.Text, "increment")) {
+				t.Fatal(resumed.Text)
+			}
+			if row.method != "" && (!strings.Contains(resumed.Text, row.method) || !strings.Contains(resumed.Text, "increment") || strings.Contains(resumed.Text, "full-history")) {
+				t.Fatal(resumed.Text)
+			}
+		})
+	}
+}
 
 const assistantCheckpoint = "3cde46de-aa3e-4955-9a6d-933966934abf"
 
@@ -67,6 +191,22 @@ func TestClaudeRestartAndRollback(t *testing.T) {
 	}
 }
 
+func TestACPPendingReplyTypes(t *testing.T) {
+	s := &acpActiveSession{requests: make(map[string]acpPendingRequest)}
+	if !s.recordPendingRequest("x", json.RawMessage("1"), nil, true) || s.recordPendingRequest("x", json.RawMessage("2"), nil, false) {
+		t.Fatal("request overwritten")
+	}
+	if _, ok := s.popPendingRequest("x", false); ok {
+		t.Fatal("accepted approval for question")
+	}
+	if reply, ok := s.popPendingRequest("x", true); !ok || string(reply.rpcID) != "1" {
+		t.Fatal("question lost")
+	}
+	if _, ok := s.popPendingRequest("x", true); ok {
+		t.Fatal("replayed question")
+	}
+}
+
 func TestClaudeRequestsStayScoped(t *testing.T) {
 	s := &activeClaudeSession{}
 	var event CanonicalEvent
@@ -81,6 +221,23 @@ func TestClaudeRequestsStayScoped(t *testing.T) {
 	dispatchClaudeLine(`{"type":"control_cancel_request","request_id":"x"}`, parsed, &claudeTurnState{}, s)
 	if _, ok := s.takePendingControl("x", true); ok {
 		t.Fatal("answered cancelled question")
+	}
+}
+
+func TestEmbeddedAppsAcrossAdapters(t *testing.T) {
+	raw := json.RawMessage(`[{"type":"resource","resource":{"uri":"ui://app/card","mimeType":"text/html;profile=mcp-app","text":"<article>sk-secret-1234</article>"}}]`)
+	for _, provider := range []MCPAppProvider{NewClaudeAdapter(nil), NewACPPool(nil)} {
+		p := &parsedTurnRequest{apps: provider, scrub: testSecretScrubber}
+		ev := CanonicalEvent{}
+		p.attachEmbeddedApp(&ev, nil, raw)
+		if ev.ToolKind != "mcp_app" || len(ev.ToolAttachment) == 0 || strings.Contains(string(ev.ToolAttachment), "sk-secret-1234") {
+			t.Fatal("unsafe embedded application")
+		}
+		ev = CanonicalEvent{IsError: true}
+		p.attachEmbeddedApp(&ev, nil, raw)
+		if ev.ToolAttachment != nil {
+			t.Fatal("rendered failed tool")
+		}
 	}
 }
 
@@ -100,5 +257,26 @@ func TestAPendingRunCannotBeReplaced(t *testing.T) {
 	s := &activeClaudeSession{}
 	if !s.storePendingControl("x", claudePendingControl{question: true}) || s.storePendingControl("x", claudePendingControl{}) {
 		t.Fatal("duplicate request replaced")
+	}
+}
+
+func TestACPDetachedSessionCannotBeRebound(t *testing.T) {
+	w := &acpWorker{sessionMeta: map[string]*acpSessionMeta{"s": {acpSessionID: "new"}}}
+	if w.markPrompted("s", "old") {
+		t.Fatal("late prompt accepted")
+	}
+	if w.sessionMeta["s"].prompted {
+		t.Fatal("new session lost context")
+	}
+}
+
+func TestACPModelReplyReplacesEfforts(t *testing.T) {
+	m := &acpSessionMeta{}
+	err := m.applyOptionReply(json.RawMessage(`{"configOptions":[{"id":"m","category":"model","currentValue":"next"},{"id":"thinking","category":"thought_level","options":[{"value":"deep"}]}]}`), "model", "next")
+	if err != nil || !slices.Equal(m.publicOptions().EffortLevels, []string{"deep"}) {
+		t.Fatalf("stale effort: %v", err)
+	}
+	if err := m.applyOptionReply(json.RawMessage(`{"configOptions":[]}`), "model", "next"); err == nil {
+		t.Fatal("unapplied model accepted")
 	}
 }
