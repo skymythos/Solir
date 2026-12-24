@@ -858,6 +858,8 @@ func runMockHelperProcess(mode string) {
 		mockCodexAppServer()
 	case "codex_excess":
 		mockCodexOversize()
+	case "claude_checkpoint":
+		mockClaudeCheckpoint()
 	case "acp_isolation":
 		mockACPIsolation()
 	case "acp_backpressure":

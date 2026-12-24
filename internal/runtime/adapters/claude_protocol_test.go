@@ -71,6 +71,13 @@ func TestClaudeControlProtocolApprovalsQuestionsPlanDiffAndResume(t *testing.T) 
 		t.Fatalf("RespondUserInput failed: %v", err)
 	}
 
+	plan := <-approvalCh
+	if plan.Kind != "exit_plan" {
+		t.Fatalf("unexpected plan approval: %+v", plan)
+	}
+	if err := adapter.RespondApproval("sess-claude-parity", plan.RequestID, "accept"); err != nil {
+		t.Fatal(err)
+	}
 	if err := <-doneCh; err != nil {
 		t.Fatalf("claude parity turn failed: %v", err)
 	}

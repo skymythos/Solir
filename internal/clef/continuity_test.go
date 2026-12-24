@@ -322,12 +322,16 @@ func recordColdTurn(t *testing.T, g *Gateway, req *clefpb.SendPromptRequest) *ad
 		if err != nil {
 			return parsedCLIOutput{}, err
 		}
-		turn := adapters.TurnRequest{SessionID: in.SessionId, RunID: id, ToolID: "codex", WorkDir: work, ReadOnly: readOnly, ExecSpecBase: sandbox.ExecSpec{ProfileID: "default", Layout: layout.ForTool("codex")}}
+		turn := adapters.TurnRequest{SessionID: in.SessionId, RunID: id, ToolID: in.ToolId, WorkDir: work, ReadOnly: readOnly, ExecSpecBase: sandbox.ExecSpec{ProfileID: "default", Layout: layout.ForTool(in.ToolId)}}
 		g.configureAgentTurn(ctx, in, &turn)
 		g.ensureNativeScope(in, &turn)
 		g.configureContinuation(in, &turn, g.cfg.Policy.Snapshot())
 		actual = turn.Thread
-		g.recordNativeThread(in.SessionId, id, &adapters.ThreadReference{Account: "account", ThreadID: "native", TurnID: "turn-" + in.Prompt})
+		account := "account"
+		if in.ToolId != "codex" {
+			account = actual.Account
+		}
+		g.recordNativeThread(in.SessionId, id, &adapters.ThreadReference{Account: account, ThreadID: "native", TurnID: "turn-" + in.Prompt})
 		return parsedCLIOutput{Text: "answer"}, nil
 	}
 	op := clefpb.ClefOp_CLEF_OP_SESSION_SEND
@@ -423,5 +427,59 @@ func TestBranchFirstWriteUsesReviewedParent(t *testing.T) {
 	}
 	if callPipeRPC(t, f.client, "inspect-again", clefpb.ClefOp_CLEF_OP_GIT_STATUS, status).Ok {
 		t.Fatal("inspection still treated the independent copy as linked")
+	}
+}
+
+func TestProfileThreadRecovery(t *testing.T) {
+	for _, tool := range []string{"claude"} {
+		t.Run(tool, func(t *testing.T) {
+			home, user := t.TempDir(), t.TempDir()
+			g := openTestProjectGateway(t, home, user)
+			session, err := g.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ToolId: tool})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := &clefpb.SendPromptRequest{SessionId: session.Id, ToolId: tool, WorkspaceMode: "discuss", Prompt: "first"}
+			first := recordColdTurn(t, g, in)
+			if err := g.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if first.Account == "" || first.ThreadID != "" {
+				t.Fatal("missing scoped account")
+			}
+			g = openTestProjectGateway(t, home, user)
+			t.Cleanup(func() {
+				if err := g.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			in.Prompt = "second"
+			next := recordColdTurn(t, g, in)
+			if next.Account != first.Account || next.ThreadID != "native" || next.TurnID != "turn-first" {
+				t.Fatalf("restart lost reference: %+v", next)
+			}
+		})
+	}
+}
+
+func TestProfileBindingIsolation(t *testing.T) {
+	home := t.TempDir()
+	base := adapters.TurnRequest{SessionID: "s", ToolID: "claude", WorkDir: home, ExecSpecBase: sandbox.ExecSpec{ProfileID: "a"}}
+	owner := profileBinding(&base, home)
+	for _, change := range []func(*adapters.TurnRequest){
+		func(p *adapters.TurnRequest) { p.SessionID = "t" },
+		func(p *adapters.TurnRequest) { p.ExecSpecBase.ProfileID = "b" },
+		func(p *adapters.TurnRequest) {
+			p.Env = map[string]string{"ANTHROPIC_BASE_URL": "https://other.invalid"}
+		},
+		func(p *adapters.TurnRequest) { p.ToolID = "pi" },
+	} {
+		candidate := base
+		change(&candidate)
+		candidate.Thread = &adapters.ThreadReference{Account: owner, ThreadID: "other", TurnID: "turn"}
+		(&Gateway{}).bindProfileThread(&candidate, sessionlog.ThreadHistory{}, home)
+		if candidate.Thread.ThreadID != "" || candidate.Thread.Account == owner {
+			t.Fatal("reused stale session")
+		}
 	}
 }
