@@ -1,3 +1,4 @@
+import { draftPrompt } from "@solir/stave";
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
@@ -9,6 +10,7 @@ import {
   ListFilesResponseSchema,
   ListThreadsResponseSchema,
   ProjectDiffResponseSchema,
+  PluginsListResponseSchema,
   ProjectSchema,
   RpcRequestSchema,
   RpcResponseSchema,
@@ -18,6 +20,8 @@ import {
   SessionSteerResponseSchema,
   SetPermissionModeRequestSchema,
   SkillInfoSchema,
+  SubagentActivitySchema,
+  SubagentStatus,
   SyncDeltaOp,
   SyncDeltaSchema,
   SyncTopic,
@@ -76,6 +80,11 @@ function encodeBootstrapReply(running = false): Uint8Array {
           toolId: "codex",
         }),
       ],
+      profiles: [{ id: "writer", name: "Editor", role: "Writing" }],
+      mcpServers: [
+        { id: "catalog", name: "Catalog", enabled: true, command: "private-config" },
+        { id: "offline", name: "Disconnected", enabled: false },
+      ],
       skills: [
         create(SkillInfoSchema, {
           id: "sk-verify",
@@ -91,6 +100,17 @@ function encodeBootstrapReply(running = false): Uint8Array {
 
 const REPLY_ENCODERS: Readonly<Record<number, () => Uint8Array>> = {
   [ClefOp.SESSION_BOOTSTRAP]: encodeBootstrapReply,
+  [ClefOp.PLUGINS_LIST]: () =>
+    toBinary(
+      PluginsListResponseSchema,
+      create(PluginsListResponseSchema, {
+        plugins: [
+          { id: "chart", name: "Charts", installed: true, enabled: true },
+          { id: "video", name: "Video", installed: true, enabled: false },
+          { id: "audio", name: "Audio", installed: false, enabled: true },
+        ],
+      })
+    ),
   [ClefOp.PROJECT_LIST_FILES]: () =>
     toBinary(
       ListFilesResponseSchema,
@@ -133,7 +153,8 @@ function encodeReply(op: number): Uint8Array {
 
 function makeWave3Graph(
   seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>,
-  running = false
+  running = false,
+  desktop: NativeModules["desktop"] = {}
 ) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentOps: number[] = [];
@@ -209,7 +230,7 @@ function makeWave3Graph(
         };
       },
     },
-    desktop: {},
+    desktop,
   };
 
   const capabilities: Capabilities = {
@@ -228,12 +249,12 @@ function makeWave3Graph(
     capabilities,
     seedBlocks: seedBlocks ?? { [SESSION_ID]: [] },
   });
-  const pushDelta = (op: SyncDeltaOp, payload: Uint8Array) => {
-    seq += 1n;
+  const pushDelta = (op: SyncDeltaOp, payload: Uint8Array, topic = SyncTopic.SESSIONS) => {
+    if (op !== SyncDeltaOp.REPLAY_COMPLETE) seq += 1n;
     emit(
       toArrayBuffer(
         encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
-          topic: SyncTopic.SESSIONS,
+          topic,
           epoch: 1n,
           seq,
           op,
@@ -248,6 +269,139 @@ function makeWave3Graph(
 }
 
 describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ring", () => {
+  it.each([
+    ["Review @", "Add context"],
+    ["Run $ver", "Skills"],
+    ["/plan", "Mount Skill or MCP"],
+  ])("dismisses suggestions for only the current edit of %s", (value, heading) => {
+    const { graph } = makeWave3Graph();
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ComposerDock />
+      </StaveProvider>
+    );
+    const input = view.getByRole("textbox");
+    const edit = (text: string) => fireEvent.change(input, { target: { value: text } });
+    edit(value);
+    expect(view.queryByText(heading)).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(view.queryByText(heading)).toBeNull();
+    expect(graph.getState().composerDraft).toBe(value);
+    edit(value.slice(0, -1));
+    edit(value);
+    expect(view.queryByText(heading)).toBeTruthy();
+    expect(graph.getState().composerReferences).toEqual([]);
+    graph.dispose();
+  });
+
+  it("attaches only available agents, servers and apps without activating tools", async () => {
+    const { graph, pushDelta, sentOps } = makeWave3Graph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: SESSION_ID });
+    expect(graph.getState().activeSessionId).toBe(SESSION_ID);
+    const activity = (status: SubagentStatus) => {
+      const data = create(SubagentActivitySchema, {
+        id: "live-1",
+        parentSessionId: graph.getState().activeSessionId,
+        childSessionId: "session-child",
+        role: "Reviewer",
+        toolId: "codex",
+        status,
+      });
+      pushDelta(
+        SyncDeltaOp.SUBAGENT_UPDATED,
+        toBinary(SubagentActivitySchema, data),
+        SyncTopic.ORCHESTRATION
+      );
+    };
+    activity(SubagentStatus.RUNNING);
+    pushDelta(SyncDeltaOp.REPLAY_COMPLETE, new Uint8Array(), SyncTopic.ORCHESTRATION);
+    expect(graph.getState().subagentsBySession[SESSION_ID]?.[0]?.status).toBe("running");
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ComposerDock />
+      </StaveProvider>
+    );
+    const input = view.getByRole("textbox");
+    function category(label: string) {
+      fireEvent.change(input, { target: { value: "Review @" } });
+      fireEvent.click(view.getByText(label));
+    }
+    category("Live agents");
+    fireEvent.click(await view.findByText("Reviewer"));
+    act(() => activity(SubagentStatus.COMPLETED));
+    category("Agents");
+    fireEvent.click(view.getByText("Editor"));
+    category("MCP servers");
+    expect(view.queryByText("Disconnected")).toBeNull();
+    fireEvent.click(view.getByText("Catalog"));
+    category("Apps");
+    const app = await view.findByText("Charts");
+    expect(view.queryByText("Video")).toBeNull();
+    expect(view.queryByText("Audio")).toBeNull();
+    fireEvent.click(app);
+    expect(graph.getState().composerReferences.map((item) => item.text)).toEqual([
+      "Live agent: Reviewer (session-child)",
+      "Agent: Editor (Writing)",
+      "MCP server: Catalog",
+      "App: Charts (chart)",
+    ]);
+    category("Live agents");
+    expect(view.getByTestId("solir-composer-mention-menu").textContent).not.toContain("Reviewer");
+    expect(graph.getState().composerMountedMcps).toEqual([]);
+    expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+    graph.dispose();
+  });
+
+  it("keeps private URL fields out of browser references after reopening the picker", async () => {
+    const clean = "https://example.org/guide";
+    const url = clean + "?token=private#section";
+    const { graph, sentOps } = makeWave3Graph(undefined, false, {
+      browser: {
+        async invoke({ tabId }) {
+          return {
+            ok: true,
+            activeTabId: tabId,
+            tabs: [
+              { tabId, url, title: url, mode: "user" },
+              { tabId: "different-session", url: clean, title: "Other window" },
+            ],
+          };
+        },
+        onEvent: () => () => undefined,
+      },
+    });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({ kind: "browser.openTab", url, mode: "user" });
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ComposerDock />
+      </StaveProvider>
+    );
+    const input = view.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "Check @" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.change(input, { target: { value: "Check" } });
+    fireEvent.change(input, { target: { value: "Check @" } });
+    fireEvent.click(view.getByText("Browser tabs"));
+    const menu = view.getByTestId("solir-composer-mention-menu");
+    expect(menu.textContent).toContain(clean);
+    expect(menu.textContent).not.toContain("private");
+    expect(menu.textContent).not.toContain("Other window");
+    fireEvent.keyDown(input, { key: "Enter" });
+    const expected = "Browser tab: " + clean;
+    expect(graph.getState().composerReferences).toMatchObject([
+      { kind: "browser", label: clean, text: expected },
+    ]);
+    fireEvent.click(view.getByRole("button", { name: "Preview " + clean }));
+    fireEvent.click(view.getByRole("button", { name: "Insert as text" }));
+    expect(graph.getState().composerReferences).toEqual([]);
+    expect(graph.getState().composerDraft).toContain(expected);
+    expect(graph.getState().composerDraft).not.toContain("private");
+    expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+    graph.dispose();
+  });
+
   it("supports @file fuzzy mention insertion and $skill mounting", async () => {
     const { graph } = makeWave3Graph();
     await act(async () => {
@@ -267,7 +421,13 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ri
     expect(view.getByText("gateway.go")).toBeTruthy();
 
     fireEvent.keyDown(textarea, { key: "Enter" });
-    expect(textarea.value).toBe("Review @internal/clef/gateway.go ");
+    expect(textarea.value).toBe("Review ");
+    const refs = graph.getState().composerReferences;
+    expect(refs).toMatchObject([{ kind: "file", text: "@internal/clef/gateway.go" }]);
+    expect(view.getByText("gateway.go")).toBeTruthy();
+    expect(draftPrompt(textarea.value, refs)).toBe("Review\n\n@internal/clef/gateway.go");
+    fireEvent.click(view.getByRole("button", { name: "Remove gateway.go" }));
+    expect(graph.getState().composerReferences).toHaveLength(0);
 
     fireEvent.change(textarea, { target: { value: "Run $ver" } });
     expect(view.getByText("verify-solir")).toBeTruthy();

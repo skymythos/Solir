@@ -1,3 +1,10 @@
+import {
+  MAX_REFERENCES,
+  PASTE_THRESHOLD,
+  MAX_REFERENCE_LENGTH,
+  type ComposerReference,
+} from "@solir/stave";
+import { extractTrailingMention } from "./composerMentionItems";
 import { useState, type ClipboardEvent, type DragEvent } from "react";
 import type { IntentDispatcher } from "@solir/stave";
 import { useSlice, useDispatch } from "../primitives/StaveContext";
@@ -40,16 +47,38 @@ export function useComposerSlices() {
 
 export type ComposerSlices = ReturnType<typeof useComposerSlices>;
 
-export function useComposerTransfer(dispatch: IntentDispatcher["dispatch"], viewKey: string) {
+export function useComposerTransfer(
+  dispatch: IntentDispatcher["dispatch"],
+  viewKey: string,
+  ds: SessionDraftStore
+) {
   const [isDragging, setIsDragging] = useState(false);
 
   return {
     isDragging,
     onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => {
       const files = extractClipboardFiles(event.clipboardData);
-      if (files.length === 0) return;
+      if (files.length) {
+        event.preventDefault();
+        void uploadComposerFiles(files, dispatch, viewKey);
+        return;
+      }
+      const text = event.clipboardData.getData?.("text/plain") ?? "";
+      if (
+        text.length < PASTE_THRESHOLD ||
+        text.length > MAX_REFERENCE_LENGTH ||
+        !text.trim() ||
+        ds.references.length >= MAX_REFERENCES
+      )
+        return;
       event.preventDefault();
-      void uploadComposerFiles(files, dispatch, viewKey);
+      const editor = event.currentTarget;
+      const draft = ds.draft.slice(0, editor.selectionStart) + ds.draft.slice(editor.selectionEnd);
+      ds.commit(
+        [...ds.references, { id: crypto.randomUUID(), kind: "paste", label: "", text }],
+        draft
+      );
+      ds.setHistoryIndex(null);
     },
     onDragOver: (event: DragEvent<HTMLDivElement>) => {
       if (!hasFileTransfer(event.dataTransfer)) return;
@@ -73,14 +102,30 @@ export function useComposerTransfer(dispatch: IntentDispatcher["dispatch"], view
 export function useSessionDraftStore(viewKey: string) {
   const dispatch = useDispatch();
   const draft = useSlice((s) => s.composerDraft);
-  const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
+  const nonce = useSlice((s) => s.composerDraftNonce);
+  const references = useSlice((s) => s.composerReferences);
+  const [selection, setSelection] = useState<{ draft: string; caret: number } | null>(null);
+  function commit(next: readonly ComposerReference[], text?: string) {
+    setSelection(null);
+    void dispatch({ kind: "composer.references", viewKey, nonce, references: next, text });
+  }
+  const [dismissedAt, setDismissedAt] = useState<number>();
+  const dismissed = dismissedAt === nonce;
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [savedDraft, setSavedDraft] = useState("");
   return {
     draft,
+    references,
+    commit,
+    setSelection,
+    mention() {
+      if (dismissed) return null;
+      if (selection?.draft === draft) return extractTrailingMention(draft, selection.caret);
+      return extractTrailingMention(draft);
+    },
     setDraft: (text: string) => void dispatch({ kind: "composer.edit", viewKey, text }),
-    dismissedDraft,
-    setDismissedDraft,
+    dismissed,
+    dismiss: () => setDismissedAt(nonce),
     historyIndex,
     setHistoryIndex,
     savedDraft,

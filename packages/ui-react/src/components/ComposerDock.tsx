@@ -9,6 +9,7 @@ import { ComposerContextStrip } from "./ComposerContextStrip";
 import { AttachmentPills } from "./ComposerControls";
 import { ComposerQueueTray, useRestoreQueue } from "./ComposerQueueTray";
 import { ComposerToolbar } from "./ComposerDockChrome";
+import { ComposerReferences } from "./ComposerReferences";
 import { ComposerMentionMenu } from "./ComposerMentionMenu";
 import { VerifiedChangeBar } from "./VerifiedChangeBar";
 import { RuntimeNotice } from "./RuntimeNotice";
@@ -33,15 +34,7 @@ function ComposerSuggestions({ c }: { readonly c: ReturnType<typeof useComposerC
           onDismiss={c.dismissPopover}
         />
       )}
-      {c.slashQuery === null && c.activeMention !== null && (
-        <ComposerMentionMenu
-          mention={c.activeMention}
-          items={c.mentionItems}
-          selectedIndex={c.selectedIndex}
-          onSelect={c.selectMentionEntry}
-          onDismiss={c.dismissPopover}
-        />
-      )}
+      {c.slashQuery === null && c.picker.active && <ComposerMentionMenu picker={c.picker} />}
     </div>
   );
 }
@@ -97,6 +90,7 @@ function SessionComposer({ side }: { readonly side: boolean }) {
             <ComposerQuoteBar />
             <MountedCapabilityPills />
             <AttachmentPills />
+            <ComposerReferences />
             <label htmlFor={inputId} className="sr-only">
               {side && t("sidechat.inputLabel")}
               {!side && t("composer.placeholder")}
@@ -143,7 +137,10 @@ function DraftEditor({
       spellCheck={false}
       rows={1}
       value={c.draft}
-      onChange={(e) => c.onDraftChange(e.target.value)}
+      onChange={(e) => c.onDraftChange(e.target.value, e.target.selectionStart)}
+      onSelect={(e) =>
+        c.setSelection({ draft: e.currentTarget.value, caret: e.currentTarget.selectionStart })
+      }
       onKeyDown={c.onKeyDown}
       onPaste={c.onPaste}
       placeholder={(side && t("sidechat.placeholder")) || t("composer.placeholder")}

@@ -3,13 +3,8 @@ import { useState, type KeyboardEvent } from "react";
 import type { MCPServerInfo, SkillInfo } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
 import { useSlice, useDispatch, useStaveGraph } from "../primitives/StaveContext";
-import {
-  extractTrailingMention,
-  filterMentionItems,
-  handleMentionNavKey,
-  replaceTrailingMention,
-  type MentionItem,
-} from "./ComposerMentionMenu";
+import { draftPrompt } from "@solir/stave";
+import { useMentionPicker } from "./useMentionPicker";
 import { executeBuiltinSlashCommand } from "./ComposerSlashCommands";
 import {
   collectSessionUserPrompts,
@@ -31,11 +26,6 @@ import {
   type SessionDraftStore,
 } from "./useComposerHooks";
 
-function resolveActiveQuery<T>(inlineVal: T | null, dismissedDraft: string | null, draft: string) {
-  if (inlineVal !== null && dismissedDraft !== draft) return inlineVal;
-  return null;
-}
-
 function resolveSlashItems(
   slashQuery: string | null,
   skills: readonly SkillInfo[],
@@ -56,22 +46,19 @@ function useComposerPopovers(
   ds: SessionDraftStore
 ) {
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const inlineSlash = extractTrailingSlashQuery(ds.draft);
-  const slashQuery = resolveActiveQuery(inlineSlash, ds.dismissedDraft, ds.draft);
+  let slashQuery = extractTrailingSlashQuery(ds.draft);
+  if (ds.dismissed) slashQuery = null;
   const nested = useSlice(
     (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.sideChat
   );
   const slashItems = resolveSlashItems(slashQuery, st.skills, st.mcps).filter(
     (entry) => !nested || entry.kind !== "command" || !["fork", "side"].includes(entry.item.id)
   );
-  const inlineMention = extractTrailingMention(ds.draft);
-  const activeMention = resolveActiveQuery(inlineMention, ds.dismissedDraft, ds.draft);
-  const mentionItems = filterMentionItems(activeMention, st.files, st.skills);
-  const dismissPopover = () => ds.setDismissedDraft(ds.draft);
+  const dismissPopover = ds.dismiss;
+  const picker = useMentionPicker(ds, { selectedIndex, setSelectedIndex, dismiss: dismissPopover });
 
   const selectSlashEntry = (entry: SlashItem) => {
-    if (inlineSlash !== null) ds.setDraft(stripTrailingSlashToken(ds.draft));
-    ds.setDismissedDraft(null);
+    if (slashQuery !== null) ds.setDraft(stripTrailingSlashToken(ds.draft));
     setSelectedIndex(0);
     if (entry.kind === "command") {
       executeBuiltinSlashCommand(entry.item.id, {
@@ -88,17 +75,6 @@ function useComposerPopovers(
     void dispatch({ kind: resolveToggleKind(entry.kind), name: entry.item.name });
   };
 
-  const selectMentionEntry = (entry: MentionItem) => {
-    ds.setDismissedDraft(null);
-    setSelectedIndex(0);
-    if (entry.kind === "file") {
-      ds.setDraft(replaceTrailingMention(ds.draft, `@${entry.path} `));
-      return;
-    }
-    ds.setDraft(replaceTrailingMention(ds.draft, ""));
-    void dispatch({ kind: "composer.toggleSkill", name: entry.item.name });
-  };
-
   const tryPopoverNav = (key: string): boolean => {
     if (slashQuery !== null) {
       return handleSlashNavKey({
@@ -110,29 +86,17 @@ function useComposerPopovers(
         onDismiss: dismissPopover,
       });
     }
-    if (activeMention !== null) {
-      return handleMentionNavKey({
-        key,
-        items: mentionItems,
-        selectedIndex,
-        setSelectedIndex,
-        onPick: selectMentionEntry,
-        onDismiss: dismissPopover,
-      });
-    }
-    return false;
+    return picker.navigate(key);
   };
 
   return {
     slashQuery,
     slashItems,
-    activeMention,
-    mentionItems,
+    picker,
     selectedIndex,
     resetIndex: () => setSelectedIndex(0),
     dismissPopover,
     selectSlashEntry,
-    selectMentionEntry,
     tryPopoverNav,
   };
 }
@@ -155,30 +119,28 @@ function useBatchScript() {
 
 export function useComposerController() {
   const dispatch = useDispatch();
-  const graph = useStaveGraph();
   const st = useComposerSlices();
   const offline = useSlice((s) => s.runtimeMode === "live" && !s.connected);
   const { connection, connectionRef } = useRuntimeConnection();
-  const transfer = useComposerTransfer(dispatch, st.viewKey);
   const ds = useSessionDraftStore(st.viewKey);
+  const transfer = useComposerTransfer(dispatch, st.viewKey, ds);
   const popovers = useComposerPopovers(dispatch, st, ds);
 
   const batchScript = useBatchScript();
   const sideCommand = /^\/side\s+/.test(ds.draft.trim());
   const canSend =
     !offline &&
-    Boolean(ds.draft.trim()) &&
+    Boolean(ds.draft.trim() || ds.references.length) &&
     (sideCommand || !st.isStreaming || Boolean(st.followUpRunId)) &&
     !st.sending &&
     !connection;
   const submitPrompt = (steer = false) => {
-    const trimmed = ds.draft.trim();
+    const trimmed = draftPrompt(ds.draft, ds.references);
     if (!canSend) return;
     if (sideCommand) {
       void dispatch({ kind: "sidechat.open", prompt: trimmed.slice(5).trim() });
       return;
     }
-    ds.setDismissedDraft(null);
     ds.setHistoryIndex(null);
     dispatchComposerSubmit(dispatch, st, trimmed, {
       verifyScriptSha256: batchScript?.contentSha256,
@@ -186,25 +148,11 @@ export function useComposerController() {
     });
   };
 
-  const tryHistoryNav = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
-    const step = stepPromptHistory({
-      key: event.key,
-      selectionStart: event.currentTarget.selectionStart,
-      draft: ds.draft,
-      history: collectSessionUserPrompts(st.blockIds, graph.getState().blocksById),
-      historyIndex: ds.historyIndex,
-      savedDraft: ds.savedDraft,
-    });
-    if (!step) return false;
-    if (step.saveDraft !== undefined) ds.setSavedDraft(step.saveDraft);
-    ds.setHistoryIndex(step.nextIndex);
-    ds.setDraft(step.nextDraft);
-    return true;
-  };
-
+  const tryHistoryNav = usePromptHistory(st, ds);
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (popovers.tryPopoverNav(event.key) || tryHistoryNav(event)) return event.preventDefault();
+    if (popovers.tryPopoverNav(event.key) || (!ds.references.length && tryHistoryNav(event)))
+      return event.preventDefault();
     if (shouldClearQuoteOnEscape(event.key, ds.draft, Boolean(st.composerQuote))) {
       event.preventDefault();
       void dispatch({ kind: "composer.clearQuote" });
@@ -228,23 +176,45 @@ export function useComposerController() {
     sending: st.sending,
     slashQuery: popovers.slashQuery,
     slashItems: popovers.slashItems,
-    activeMention: popovers.activeMention,
-    mentionItems: popovers.mentionItems,
+    picker: popovers.picker,
+    setSelection: ds.setSelection,
     selectedIndex: popovers.selectedIndex,
     isDragging: transfer.isDragging,
     dismissPopover: popovers.dismissPopover,
     selectSlashEntry: popovers.selectSlashEntry,
-    selectMentionEntry: popovers.selectMentionEntry,
     submitPrompt,
     onKeyDown,
     onPaste: transfer.onPaste,
     onDragOver: transfer.onDragOver,
     onDragLeave: transfer.onDragLeave,
     onDrop: transfer.onDrop,
-    onDraftChange: (val: string) => {
+    onDraftChange: (val: string, caret: number) => {
+      popovers.picker.edit(val, caret);
+      ds.setSelection({ draft: val, caret });
       ds.setDraft(val);
       ds.setHistoryIndex(null);
       popovers.resetIndex();
     },
   };
+}
+
+function usePromptHistory(st: ComposerSlices, ds: SessionDraftStore) {
+  const graph = useStaveGraph();
+  const tryHistoryNav = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const step = stepPromptHistory({
+      key: event.key,
+      selectionStart: event.currentTarget.selectionStart,
+      draft: ds.draft,
+      history: collectSessionUserPrompts(st.blockIds, graph.getState().blocksById),
+      historyIndex: ds.historyIndex,
+      savedDraft: ds.savedDraft,
+    });
+    if (!step) return false;
+    if (step.saveDraft !== undefined) ds.setSavedDraft(step.saveDraft);
+    ds.setHistoryIndex(step.nextIndex);
+    ds.setDraft(step.nextDraft);
+    return true;
+  };
+
+  return tryHistoryNav;
 }

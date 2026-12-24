@@ -1,6 +1,13 @@
 import type { JsonObject } from "../types/json";
 export type ConversationAction =
   | ({
+      readonly kind: "composer.references";
+      readonly viewKey: string;
+      readonly nonce: number;
+      readonly text?: string;
+      readonly references: readonly import("../state/composerReferences").ComposerReference[];
+    } & JsonObject)
+  | ({
       readonly kind: "conversation.find";
       readonly action: "open" | "close" | "move" | "jump" | "query" | "search" | "stale";
       readonly sessionId?: string;

@@ -65,10 +65,12 @@ export async function refreshProjectFilesQuiet(ctx: ControllerContext, projectId
 }
 
 function getPage(catalog: TreeCatalog, page: Browse) {
+  if (page.target === "mention" && page.filter) return catalog.mention;
   if (page.filter) return catalog.search;
   return catalog.folders.get(page.directory ?? "");
 }
 function withPage(catalog: TreeCatalog, page: Browse, data: TreePage): TreeCatalog {
+  if (page.target === "mention" && page.filter) return { ...catalog, mention: data };
   if (page.filter) return { ...catalog, search: data };
   const folders = new Map(catalog.folders);
   folders.set(page.directory ?? "", data);

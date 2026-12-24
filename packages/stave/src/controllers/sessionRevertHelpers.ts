@@ -21,6 +21,7 @@ function buildRestoredPromptPatch(
 ): Partial<SessionView> {
   if (!restoredPrompt.trim()) return {};
   return {
+    composerReferences: [],
     composerDraft: restoredPrompt,
     composerDraftNonce: state.composerDraftNonce + 1,
   };

@@ -70,6 +70,7 @@ export function clearSentDraft(store: StaveStoreApi, sent: StaveState, key = sen
     )
       return;
     return {
+      composerReferences: [],
       composerDraft: "",
       composerDraftNonce: view.composerDraftNonce + 1,
       composerQuote: null,

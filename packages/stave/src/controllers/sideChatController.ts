@@ -1,3 +1,4 @@
+import { draftPrompt } from "../state/composerReferences";
 import type { SessionSummary, QueuedMessageItem } from "@solir/protocol";
 import type { ParsedIntentByKind } from "../intents";
 import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
@@ -101,7 +102,7 @@ async function deliverQueue(
 
 function composerSource(state: StaveState, intent: Open) {
   if (!intent.prompt || intent.replaceTabId) return false;
-  const draft = state.composerDraft.trim();
+  const draft = draftPrompt(state.composerDraft, state.composerReferences).trim();
   return /^\/side\s+/.test(draft) && draft.slice(5).trim() === intent.prompt;
 }
 
@@ -111,7 +112,7 @@ function seedChatDraft(
   { initial, intent }: { initial: StaveState; intent: Open },
   prompt: string
 ) {
-  const draft = { composerDraft: prompt, composerDraftNonce: 1 };
+  const draft = { composerReferences: [], composerDraft: prompt, composerDraftNonce: 1 };
   if (composerSource(initial, intent)) {
     store.setState({
       ...draft,

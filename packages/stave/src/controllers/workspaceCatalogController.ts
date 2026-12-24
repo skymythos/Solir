@@ -199,9 +199,14 @@ export function createWorkspaceCatalogHandlers(ctx: ControllerContext): Workspac
       ctx.store.setState((s) => {
         const nextNonce = s.composerDraftNonce + 1;
         if (!intent.switchToChat) {
-          return { composerDraft: intent.text, composerDraftNonce: nextNonce };
+          return {
+            composerReferences: [],
+            composerDraft: intent.text,
+            composerDraftNonce: nextNonce,
+          };
         }
         return {
+          composerReferences: [],
           composerDraft: intent.text,
           composerDraftNonce: nextNonce,
           activeTab: "chat",

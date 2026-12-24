@@ -163,6 +163,7 @@ export interface ComposerView {
   readonly composerTargetEnv: ExecutionEnvironmentName;
   readonly composerTargetClusterId: string;
   readonly composerTargetSshHostId: string;
+  readonly composerReferences: readonly import("./composerReferences").ComposerReference[];
   readonly composerDraft: string;
   readonly sideChatDraft: string;
   readonly composerDraftNonce: number;

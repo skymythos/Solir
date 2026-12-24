@@ -101,6 +101,7 @@ export type TreeCatalog = {
   readonly truncated: boolean;
   readonly folders: ReadonlyMap<string, TreePage>;
   readonly search?: TreePage;
+  readonly mention?: TreePage;
 };
 
 export type ReviewAnchor = {
