@@ -114,6 +114,7 @@ export function useReviewData(options: ToolOptions) {
     privateCopy: privateCopy && !historical,
     historical,
     sessionId,
+    snapshot: ["turn", "last-turn", "commit"].includes(source),
     turnId: current?.turnId,
     reviewId,
     revision: current?.revision,

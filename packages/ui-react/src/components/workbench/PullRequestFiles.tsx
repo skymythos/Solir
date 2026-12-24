@@ -1,3 +1,4 @@
+import { PrVersionPicker, PrCommitFiles } from "./PullRequestVersion";
 import { lazy, Suspense, useMemo, useState } from "react";
 import type { GitHubReviewFile, GitHubReviewThread } from "@solir/protocol";
 import { ChevronDown, ExternalLink, FileCode2, MessageCircle } from "lucide-react";
@@ -116,7 +117,7 @@ function ChangedFile({ initial, ...props }: FileProps & { initial: boolean }) {
           <span className="text-[var(--ok)]">+{file.additions}</span>
           <span className="text-destructive">−{file.deletions}</span>
         </button>
-        {file.change !== "removed" && (
+        {!pr.commitSha && file.change !== "removed" && (
           <ToolButton label={m.t("pr.viewLocal")} onClick={() => m.open(file.path)}>
             <FileCode2 />
           </ToolButton>
@@ -127,17 +128,30 @@ function ChangedFile({ initial, ...props }: FileProps & { initial: boolean }) {
   );
 }
 
-export function Files({ m, pr }: ReviewProps) {
-  const [mode, changeMode] = useState<DiffViewMode>("unified");
+function Patches({ m, pr, mode }: ReviewProps & { mode: DiffViewMode }) {
   if (!pr.files.length)
     return <p className="py-8 text-center text-sm text-muted-foreground">{m.t("pr.noChanges")}</p>;
-  const url = reviewLink(pr.status?.url ?? "");
   return (
-    <section ref={m.loadFiles} className="space-y-2">
+    <>
+      {pr.files.map((file, index) => (
+        <ChangedFile key={file.path} m={m} pr={pr} file={file} mode={mode} initial={index === 0} />
+      ))}
+    </>
+  );
+}
+export function Files(props: ReviewProps) {
+  return <FileComparison key={props.pr.revision} {...props} />;
+}
+function FileComparison({ m, pr }: ReviewProps) {
+  const [mode, changeMode] = useState<DiffViewMode>("unified");
+  const [sha, select] = useState("");
+  const url = prUrl(pr, sha);
+  let mount;
+  if (!sha) mount = m.loadFiles;
+  return (
+    <section ref={mount} className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 pb-1 text-xs text-muted-foreground">
-        <span className="font-mono" title={pr.head}>
-          {pr.head.slice(0, 8)}
-        </span>
+        <PrVersionPicker m={m} pr={pr} sha={sha} select={select} />
         <select
           className="h-7 cursor-pointer rounded-md bg-secondary px-1.5"
           aria-label={m.t("pr.diffMode")}
@@ -152,7 +166,7 @@ export function Files({ m, pr }: ReviewProps) {
         </select>
         {url && (
           <a
-            href={url + "/files"}
+            href={url}
             target="_blank"
             rel="noreferrer"
             className="ml-auto inline-flex items-center gap-1 hover:underline"
@@ -162,9 +176,19 @@ export function Files({ m, pr }: ReviewProps) {
           </a>
         )}
       </div>
-      {pr.files.map((file, index) => (
-        <ChangedFile key={file.path} m={m} pr={pr} file={file} mode={mode} initial={index === 0} />
-      ))}
+      {!sha && <Patches m={m} pr={pr} mode={mode} />}
+      {sha && (
+        <PrCommitFiles key={sha} m={m} pr={pr} sha={sha}>
+          {(data) => <Patches m={m} pr={data} mode={mode} />}
+        </PrCommitFiles>
+      )}
     </section>
   );
+}
+
+function prUrl(pr: ReviewProps["pr"], sha: string) {
+  const url = reviewLink(pr.status?.url ?? "");
+  if (!url) return;
+  if (sha) return url + "/commits/" + sha;
+  return url + "/files";
 }

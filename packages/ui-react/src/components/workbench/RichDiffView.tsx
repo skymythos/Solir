@@ -1,3 +1,7 @@
+import { currentSources } from "@solir/stave";
+import { useSlice } from "../../primitives/StaveContext";
+import { RepositoryChanges } from "./RepositoryChanges";
+import { RootPicker } from "./RootPicker";
 import { FileDiff, Loader2 } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ScrollArea } from "../ui/primitives";
@@ -12,7 +16,7 @@ import { useReview, type Review } from "./useReview";
 
 function emptyTitle(m: Review): MessageKey {
   if (m.phase === "unavailable") return "review.noVersion";
-  if (m.historical && m.phase === "ready") return "review.noTurn";
+  if (["turn", "last-turn"].includes(m.source) && m.phase === "ready") return "review.noTurn";
   if (m.phase === "failed") return "review.failed";
   if (m.phase === "unsupported") return "review.unsupported";
   if (m.isRepo === false) return "review.notGit";
@@ -95,6 +99,20 @@ function RetainedChanges({ m }: { m: Review }) {
 export function RichDiffView({ focusPath }: { focusPath?: string }) {
   const { t } = useI18n();
   const m = useReview(focusPath);
+  const sources = useSlice(currentSources);
+  const root = m.options.repository;
+  if (root === "all") return <RepositoryChanges choose={m.changeRepository} />;
+  if (root && sources?.status === "ready" && !sources.roots.slice(1).some((s) => s.key === root))
+    return (
+      <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+        <RootPicker compare={m.changeRepository} />
+        {t("repo.missing")}
+      </div>
+    );
+  return <RepositoryReview m={m} />;
+}
+function RepositoryReview({ m }: { m: Review }) {
+  const { t } = useI18n();
   return (
     <div
       ref={m.keys}

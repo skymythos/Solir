@@ -1,21 +1,18 @@
+import { SourceOptions } from "./FileSourceOptions";
 import {
   Code2,
   Eye,
-  FolderSearch,
   GitCompare,
-  GitCommitHorizontal,
   Loader2,
   LockKeyhole,
   MessageSquarePlus,
   PanelsLeftRight,
-  Redo2,
   Save,
   Search,
-  Undo2,
-  WrapText,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { FilePathLabel } from "../FilePathLabel";
+import { PathBrowser, GitHubSource } from "./PathBrowser";
+import { RootPicker } from "./RootPicker";
 import { DropdownMenuSeparator } from "../ui/dropdown-menu";
 import { CodeNavigationMenu, CodeHistory } from "./CodeNavigationMenu";
 import { FileViewerMenu } from "./FileViewerMenu";
@@ -54,93 +51,25 @@ function ViewModes({ m }: { m: FileViewer }) {
   );
 }
 
-function SourceOptions({ m }: { m: FileViewer }) {
-  const { t } = useI18n();
-  if (m.file.isBinary) return null;
-  return (
-    <>
-      <ToolItem run={() => m.showFind()} icon={<Search />} shortcut="⌘F">
-        {t("tool.findFile")}
-      </ToolItem>
-      <ToolItem
-        run={() => m.projectSearch.show(m.tools.current?.selected().text)}
-        icon={<FolderSearch />}
-      >
-        {t("contentSearch.title")}
-      </ToolItem>
-      {m.canEdit && (
-        <ToolItem run={() => m.showFind(true)} shortcut="⌥⌘F">
-          {t("tool.replace")}
-        </ToolItem>
-      )}
-      <ToolItem run={m.showJump} shortcut="⌃G">
-        {t("viewer.jump")}
-      </ToolItem>
-      <DropdownMenuSeparator />
-      <ToolItem
-        checked={m.options.wrap ?? true}
-        icon={<WrapText />}
-        run={() => m.adjust({ wrap: !(m.options.wrap ?? true) })}
-      >
-        {t("tool.wrap")}
-      </ToolItem>
-      {m.git && (
-        <ToolItem
-          checked={m.blame}
-          disabled={!m.complete}
-          icon={<GitCommitHorizontal />}
-          run={m.toggleBlame}
-        >
-          {t("viewer.blame")}
-        </ToolItem>
-      )}
-      {m.comparison.available && (
-        <ToolItem run={m.comparison.toggle} checked={m.comparison.visible} icon={<GitCompare />}>
-          {t("viewer.compare")}
-        </ToolItem>
-      )}
-      {m.selected && (
-        <ToolItem run={m.showDiff} icon={<GitCompare />}>
-          {t("viewer.revealChanges")}
-        </ToolItem>
-      )}
-      <DropdownMenuSeparator />
-      {m.canEdit && (
-        <>
-          <ToolItem icon={<Undo2 />} run={() => m.tools.current?.undo()} shortcut="⌘Z">
-            {t("viewer.undo")}
-          </ToolItem>
-          <ToolItem icon={<Redo2 />} run={() => m.tools.current?.redo()} shortcut="⇧⌘Z">
-            {t("viewer.redo")}
-          </ToolItem>
-          {m.dirty && (
-            <ToolItem
-              testId="solir-file-revert-btn"
-              disabled={m.file.saving}
-              run={() => m.setDiscard("revert")}
-            >
-              {t("viewer.discard")}
-            </ToolItem>
-          )}
-          <DropdownMenuSeparator />
-        </>
-      )}
-      <ToolItem run={() => m.copy(m.text)} disabled={!m.text}>
-        {t("files.copyAria")}
-      </ToolItem>
-    </>
-  );
-}
-
 function FileMenu({ m }: { m: FileViewer }) {
   const { t } = useI18n();
   return (
     <ToolMenu label={t("viewer.options")}>
       {!m.extension.view && <SourceOptions m={m} />}
+      {m.file.document && m.dirty && (
+        <ToolItem disabled={m.file.saving} run={() => m.setDiscard("revert")}>
+          {t("viewer.discard")}
+        </ToolItem>
+      )}
       {m.actions.canExport && (
         <ToolItem
           run={m.actions.saveCopy}
-          disabled={m.actions.copying || !m.complete || m.file.loading}
+          disabled={
+            m.actions.copying ||
+            !m.complete ||
+            m.file.loading ||
+            Boolean(m.file.document && m.dirty)
+          }
         >
           {t("tree.saveAs")}
         </ToolItem>
@@ -223,8 +152,9 @@ export function WorkbenchFileHeader({ m }: { m: FileViewer }) {
   return (
     <ToolBar>
       <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
+        <RootPicker />
         <CodeHistory nav={m.navigation} />
-        {m.path && <FilePathLabel path={m.path} />}
+        {m.path && <PathBrowser path={m.path} />}
         {!m.path && (
           <span className="truncate text-muted-foreground">{t("files.explorerTitle")}</span>
         )}
@@ -242,9 +172,14 @@ export function WorkbenchFileHeader({ m }: { m: FileViewer }) {
         )}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
-        {m.path && !m.extension.view && <FileActions m={m} />}
         {m.path && (
           <>
+            <GitHubSource
+              key={m.path}
+              path={m.path}
+              line={() => m.tools.current?.selected().line}
+            />
+            {!m.extension.view && <FileActions m={m} />}
             <FileViewerMenu m={m} />
             <FileMenu m={m} />
           </>

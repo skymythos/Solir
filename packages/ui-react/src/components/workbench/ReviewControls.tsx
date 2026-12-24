@@ -1,14 +1,9 @@
-import { ChevronDown, ChevronLeft, ChevronRight, GitBranch, Check } from "lucide-react";
+import { RevisionPicker } from "./RevisionPicker";
+import { ChevronDown, ChevronLeft, ChevronRight, Check } from "lucide-react";
 import { REVIEW_SOURCES, type ReviewSource } from "@solir/stave";
 import { useState } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
-import { useSlice } from "../../primitives/StaveContext";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-  DropdownMenuSeparator,
-} from "../ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { ToolButton, ToolItem } from "./ToolChrome";
 import type { Review } from "./useReview";
 
@@ -20,6 +15,7 @@ const sources: Record<ReviewSource, MessageKey> = {
   staged: "review.staged",
   unstaged: "review.unstaged",
   branch: "review.branch",
+  commit: "repo.commits",
 };
 
 function SavedTurnSource({ m }: { m: Review }) {
@@ -47,29 +43,24 @@ function SavedTurnSource({ m }: { m: Review }) {
 }
 export function ReviewSourceMenu({ m }: { m: Review }) {
   const { t } = useI18n();
-  const [choose, setChoose] = useState(false);
-  const [filter, setFilter] = useState("");
-  const branches = useSlice((state) => state.gitBranches);
-  const visible = branches.filter(
-    (item) => !item.current && item.name.toLowerCase().includes(filter.toLowerCase())
-  );
+  const [visible, toggle] = useState(false);
+  const [choose, setChoose] = useState<"commit" | "branch" | false>(false);
+
   function select(source: ReviewSource) {
-    if (source !== "branch") return m.changeSource(source);
-    if (m.projectId)
-      void m.dispatch({ kind: "git.branches", projectId: m.projectId, action: "list" });
-    setChoose(true);
+    if (source === "branch" || source === "commit") return setChoose(source);
+    m.changeSource(source);
   }
   let current = t(sources[m.source]);
+  if (m.source === "commit") current = m.options.base?.slice(0, 8) || current;
   if (m.source === "turn") return <SavedTurnSource m={m} />;
   if (m.source === "branch") current = (m.status?.branch ?? "HEAD") + " → " + m.options.base;
   return (
     <DropdownMenu
       modal={false}
+      open={visible}
       onOpenChange={(open) => {
-        if (open) {
-          setChoose(false);
-          setFilter("");
-        }
+        toggle(open);
+        if (open) setChoose(false);
       }}
     >
       <DropdownMenuTrigger asChild>
@@ -88,51 +79,29 @@ export function ReviewSourceMenu({ m }: { m: Review }) {
         className="solir-thin-scroll max-h-80 min-w-48 overflow-y-auto"
       >
         {!choose &&
-          REVIEW_SOURCES.filter((source) => source !== "turn").map((source) => (
+          REVIEW_SOURCES.filter(
+            (source) => source !== "turn" && (!m.options.repository || source !== "last-turn")
+          ).map((source) => (
             <ToolItem
               key={source}
               run={() => select(source)}
               checked={m.source === source}
               disabled={!m.isRepo && source !== "session"}
-              keepOpen={source === "branch"}
+              keepOpen={source === "branch" || source === "commit"}
             >
               {t(sources[source])}
-              {source === "branch" && <ChevronRight className="ms-2 inline" />}
+              {(source === "branch" || source === "commit") && (
+                <ChevronRight className="ms-2 inline" />
+              )}
             </ToolItem>
           ))}
         {choose && (
-          <>
-            <ToolItem run={() => setChoose(false)} keepOpen icon={<ChevronLeft />}>
-              {t("review.base")}
-            </ToolItem>
-            <input
-              aria-label={t("review.branchName")}
-              placeholder={t("review.branchName")}
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              className="m-1 h-7 rounded-md bg-secondary px-2 text-xs outline-ring"
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") event.stopPropagation();
-              }}
-            />
-            <DropdownMenuSeparator />
-            {m.busy && <span className="block px-2 py-1 text-xs">{t("review.loading")}</span>}
-            {visible.map((item) => (
-              <ToolItem
-                key={item.name}
-                run={() => m.changeSource("branch", item.name)}
-                icon={<GitBranch />}
-                checked={m.options.base === item.name}
-              >
-                {item.name}
-              </ToolItem>
-            ))}
-            {!m.busy && !visible.length && (
-              <span className="block px-2 py-1 text-xs text-muted-foreground">
-                {t("tool.miss")}
-              </span>
-            )}
-          </>
+          <RevisionPicker
+            m={m}
+            close={() => toggle(false)}
+            source={choose}
+            back={() => setChoose(false)}
+          />
         )}
       </DropdownMenuContent>
     </DropdownMenu>

@@ -54,18 +54,25 @@ function useSavedViewer(file: Document) {
   };
 }
 
+function savedLabel(linked?: boolean) {
+  if (linked) return "repo.readonly";
+  return "review.saved";
+}
 function SavedActions({
   file,
   model: m,
+  linked,
 }: {
   readonly file: Document;
   readonly model: ReturnType<typeof useSavedViewer>;
+  readonly linked?: boolean;
 }) {
   const { t } = useI18n();
   const zoom = m.options.zoom ?? 1;
+  const label = t(savedLabel(linked));
   return (
     <ToolBar className="justify-start gap-0.5 border-none">
-      <span className="mr-auto min-w-0 truncate text-muted-foreground">{t("review.saved")}</span>
+      <span className="mr-auto min-w-0 truncate text-muted-foreground">{label}</span>
       {m.preview && file.isBinary && (
         <>
           <ToolButton
@@ -121,13 +128,21 @@ function SavedActions({
   );
 }
 
-function SavedContent({ file, retry }: { readonly file: Document; readonly retry: () => void }) {
+export function SavedContent({
+  file,
+  retry,
+  linked,
+}: {
+  readonly file: Document;
+  readonly retry: () => void;
+  readonly linked?: boolean;
+}) {
   const { t } = useI18n();
   const m = useSavedViewer(file);
   const { options, adjust, kind } = m;
   return (
     <div ref={m.keys} className="flex min-h-0 flex-1 flex-col">
-      <SavedActions file={file} model={m} />
+      <SavedActions file={file} model={m} linked={linked} />
       {file.truncated && (
         <output className="p-2 text-xs text-muted-foreground">{t("review.savedTruncated")}</output>
       )}

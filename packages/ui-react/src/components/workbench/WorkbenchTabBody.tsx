@@ -1,3 +1,4 @@
+import { LinkedFiles } from "./LinkedFiles";
 import type { ReactNode } from "react";
 import { type WorkspaceTabDescriptor, detachedTabId, WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
 import { useI18n } from "../../i18n";
@@ -11,6 +12,7 @@ import {
 } from "../workspace/MarketPluginPanelRenderer";
 import { BackgroundProcesses } from "./BackgroundProcesses";
 import { PullRequestTab } from "./PullRequestTab";
+import { AppResourceTab } from "../AppResource";
 import { ResourceTab } from "./ConversationResources";
 import { ToolBoundary } from "./ToolBoundary";
 import { EmbeddedBrowserSlotView } from "./EmbeddedBrowserSlotView";
@@ -70,6 +72,8 @@ const TAB_BODY_RENDERERS: Readonly<Record<string, (args: TabBodyRenderArgs) => R
   tasks: () => <WorkbenchApprovalsTab />,
   p2p: () => <WorkbenchP2PTab />,
   threads: () => <WorkbenchThreadsTab />,
+  "source-tree": ({ tab }) => <LinkedFiles key={tab.id} tab={tab} />,
+  "app-resource": ({ tab }) => <AppResourceTab tab={tab} />,
   mcp: () => <WorkbenchMcpTab />,
   sidechat: ({ tab }) => <SideChatPanel tab={tab} />,
   terminal: () => <TerminalTabView />,

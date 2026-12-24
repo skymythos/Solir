@@ -27,7 +27,7 @@ const field =
   "flex items-center gap-2 rounded-md border border-border px-2 text-muted-foreground focus-within:border-ring";
 type Panel = { m: TerminalModel; close: () => void };
 
-function Directory({ source }: { source: TerminalSource }) {
+export function Directory({ source }: { source: TerminalSource }) {
   return (
     <>
       <Folder className="size-3.5 shrink-0 text-muted-foreground" />
@@ -41,7 +41,7 @@ function Directory({ source }: { source: TerminalSource }) {
   );
 }
 
-function AddSource({ back }: { back: () => void }) {
+export function AddSource({ back }: { back: () => void }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const sessionId = useSlice(terminalOwner);
