@@ -25,6 +25,8 @@ type GitHubPRStatus struct {
 	State          string
 	URL            string
 	HeadBranch     string
+	HeadOID        string
+	BaseOID        string
 	BaseBranch     string
 	Mergeable      string
 	ReviewDecision string
@@ -39,6 +41,8 @@ type rawGHPRView struct {
 	State             string             `json:"state"`
 	URL               string             `json:"url"`
 	HeadRefName       string             `json:"headRefName"`
+	HeadRefOID        string             `json:"headRefOid"`
+	BaseRefOID        string             `json:"baseRefOid"`
 	BaseRefName       string             `json:"baseRefName"`
 	Mergeable         string             `json:"mergeable"`
 	ReviewDecision    string             `json:"reviewDecision"`
@@ -59,6 +63,7 @@ type rawGHCheckRollup struct {
 var (
 	ghLookPath = exec.LookPath
 	ghExecFn   = runGHCLI
+	githubAPI  = runGitHubAPI
 )
 
 func InspectGitHubPR(ctx context.Context, dir string) (GitHubPRStatus, error) {
@@ -164,6 +169,8 @@ func parseGHPRViewJSON(raw string) (GitHubPRStatus, error) {
 		State:          parsed.State,
 		URL:            parsed.URL,
 		HeadBranch:     parsed.HeadRefName,
+		HeadOID:        parsed.HeadRefOID,
+		BaseOID:        parsed.BaseRefOID,
 		BaseBranch:     parsed.BaseRefName,
 		Mergeable:      parsed.Mergeable,
 		ReviewDecision: parsed.ReviewDecision,
@@ -246,9 +253,33 @@ func extractFirstHTTPURL(raw string) string {
 func runGHCLI(ctx context.Context, ghBin, dir string, args ...string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, ghBin, args...)
 	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
+	var stdout apiBuffer
+	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
-	return stdout.String(), stderr.String(), err
+	return stdout.buffer.String(), stderr.String(), err
+}
+
+type apiBuffer struct {
+	buffer bytes.Buffer
+}
+
+func (w *apiBuffer) Write(data []byte) (int, error) {
+	if w.buffer.Len()+len(data) > 8<<20 {
+		return 0, errors.New("GitHub response exceeded the size limit")
+	}
+	return w.buffer.Write(data)
+}
+
+func runGitHubAPI(ctx context.Context, bin, dir string, input []byte) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, bin, "api", "graphql", "--hostname", "github.com", "--input", "-")
+	cmd.Dir = dir
+	cmd.Stdin = bytes.NewReader(input)
+	var stdout apiBuffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return nil, err
+	}
+	return stdout.buffer.Bytes(), nil
 }

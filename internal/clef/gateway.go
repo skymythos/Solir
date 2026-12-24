@@ -124,6 +124,7 @@ type Gateway struct {
 
 	createMu           sync.Mutex
 	admissions         sync.Map
+	prWrites           sync.Mutex
 	followUps          [64]sync.Mutex
 	turnModes          sync.Map
 	dispatchPeers      sync.Map
