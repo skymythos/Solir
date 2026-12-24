@@ -1,5 +1,6 @@
 import type { StreamBlock } from "@solir/protocol";
-import { useRef, type ChangeEvent } from "react";
+import { ImageGallery } from "./ImageGallery";
+import { useRef, useState, type ChangeEvent } from "react";
 import { Image, Paperclip, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
@@ -26,38 +27,110 @@ function AttachmentThumb({ path, name }: { readonly path: string; readonly name:
   return <Paperclip className="size-3 shrink-0 text-primary" aria-hidden="true" />;
 }
 
-export function SentAttachments({ meta }: { readonly meta: StreamBlock["meta"] }) {
+export function SentAttachments({
+  meta,
+  sessionId,
+}: {
+  readonly meta: StreamBlock["meta"];
+  readonly sessionId: string;
+}) {
   const { t } = useI18n();
+  const [open, show] = useState<string>();
   if (!meta?.attachments?.length) return null;
+  const all = meta.attachments.map((path, index) => ({
+    path,
+    sessionId,
+    name:
+      meta.attachmentNames?.[index] ||
+      (!path.startsWith("solir://") && extractBasename(path)) ||
+      t("composer.savedAttachment", { index: index + 1 }),
+  }));
+  const items = all.filter((i) => i.path.startsWith("solir://") && isImageFilename(i.name));
   return (
     <div className="flex flex-wrap gap-1.5">
-      {meta.attachments.map((path, index) => {
-        let name = meta.attachmentNames?.[index];
-        if (!name && !path.startsWith("solir://")) name = extractBasename(path);
-        if (!name) name = t("composer.savedAttachment", { index: index + 1 });
+      {all.map((item, index) => {
+        const thumb = (
+          <>
+            <AttachmentThumb path={item.path} name={item.name} />
+            <bdi className="max-w-[180px] truncate">{item.name}</bdi>
+          </>
+        );
+        const chip =
+          "inline-flex max-w-full items-center gap-1 rounded-md border border-border/80 bg-card/75 px-2 py-0.5 text-xs text-foreground";
+        if (!items.includes(item))
+          return (
+            <span key={index} title={item.name} className={chip}>
+              {thumb}
+            </span>
+          );
         return (
-          <span
+          <button
             key={index}
-            title={name}
-            className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/80 bg-card/75 px-2 py-0.5 text-xs text-foreground"
+            type="button"
+            title={item.name}
+            className={chip + " hover:bg-accent"}
+            onClick={() => show(item.path)}
           >
-            <AttachmentThumb path={path} name={name} />
-            <bdi className="max-w-[180px] truncate">{name}</bdi>
-          </span>
+            {thumb}
+          </button>
         );
       })}
+      {open && <ImageGallery items={items} start={open} close={() => show(undefined)} />}
     </div>
   );
 }
-
+function DraftThumb({
+  path,
+  name,
+  open,
+}: {
+  readonly path: string;
+  readonly name: string;
+  readonly open: () => void;
+}) {
+  const preview = useSlice((s) => s.composerPreviews.get(path));
+  const marks = useSlice((s) => s.pendingAttachments.get(path)?.markup?.marks.length);
+  const { t } = useI18n();
+  const info = (
+    <>
+      <AttachmentThumb path={path} name={name} />
+      <span className="max-w-[180px] truncate">{name}</span>
+    </>
+  );
+  if (!preview) return <>{info}</>;
+  return (
+    <button
+      type="button"
+      onClick={open}
+      aria-label={t("media.open", { name })}
+      className="inline-flex min-w-0 items-center gap-1.5 hover:text-primary"
+    >
+      {info}
+      {marks && (
+        <span
+          className="rounded-full bg-primary px-1 text-primary-foreground"
+          title={t("media.marked", { count: marks })}
+        >
+          {marks}
+        </span>
+      )}
+    </button>
+  );
+}
 export function AttachmentPills() {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const attachments = useSlice((s) => s.composerAttachments);
+  const previews = useSlice((s) => s.composerPreviews);
+  const [open, show] = useState<string>();
+  const items = attachments
+    .filter((path) => previews.has(path))
+    .map((path) => ({ path, name: extractBasename(path) }));
   if (attachments.length === 0) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 pb-1">
+      {open && <ImageGallery items={items} start={open} close={() => show(undefined)} />}
       {attachments.map((item) => {
         const name = extractBasename(item);
         return (
@@ -66,8 +139,7 @@ export function AttachmentPills() {
             title={name}
             className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 py-0.5 pr-2 pl-1.5 font-mono text-[11px] text-foreground"
           >
-            <AttachmentThumb path={item} name={name} />
-            <span className="max-w-[180px] truncate">{name}</span>
+            <DraftThumb path={item} name={name} open={() => show(item)} />
             <button
               type="button"
               aria-label={t("common.removeItem", { name })}
