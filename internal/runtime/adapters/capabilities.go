@@ -9,7 +9,13 @@ const (
 	Unavailable
 )
 
+type SessionOptions struct {
+	Models, EffortLevels        []string
+	CurrentModel, CurrentEffort string
+}
+
 type Capabilities struct {
+	Options              *SessionOptions
 	Streaming            CapabilityMode
 	ToolEvents           CapabilityMode
 	Interrupt            CapabilityMode
@@ -37,7 +43,23 @@ func (r *Router) Capabilities(toolID string) Capabilities {
 	if !ok {
 		return Capabilities{}
 	}
-	return adapter.Capabilities()
+	return supportedCapabilities(adapter, adapter.Capabilities())
+}
+
+func supportedCapabilities(a StructuredAdapter, c Capabilities) Capabilities {
+	if _, ok := a.(MemoryProvider); !ok {
+		c.Memory = Unsupported
+	}
+	if _, ok := a.(BackgroundProcessProvider); !ok {
+		c.BackgroundProcesses = Unsupported
+	}
+	if _, ok := a.(ImageProvider); !ok {
+		c.ImageGeneration = Unsupported
+	}
+	if _, ok := a.(MCPAppProvider); !ok {
+		c.InteractiveApps = Unsupported
+	}
+	return c
 }
 
 func interactiveCapabilities() Capabilities {

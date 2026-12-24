@@ -44,7 +44,7 @@ type processOwner struct {
 var processGeneration atomic.Uint64
 var ErrProcessesChanged = errors.New("the background process list changed")
 
-type processController interface {
+type BackgroundProcessProvider interface {
 	BackgroundProcesses(context.Context, ProcessAction) (ProcessSnapshot, error)
 }
 
@@ -56,7 +56,7 @@ func (r *Router) BackgroundProcesses(ctx context.Context, in ProcessAction) (Pro
 	if !found || adapter.Capabilities().BackgroundProcesses != Native {
 		return unavailableProcesses(in)
 	}
-	target, ok := adapter.(processController)
+	target, ok := adapter.(BackgroundProcessProvider)
 	if !ok {
 		return unavailableProcesses(in)
 	}
@@ -85,10 +85,10 @@ func (w *codexWorker) rememberOwner(parsed *parsedTurnRequest, thread string) {
 		w.owners = make(map[string]processOwner)
 	}
 	delete(w.owners, parsed.sessionID)
-	if parsed.codex == nil || parsed.codex.Account == "" {
+	if parsed.thread == nil || parsed.thread.Account == "" {
 		return
 	}
-	w.owners[parsed.sessionID] = processOwner{thread: thread, account: parsed.codex.Account, generation: processGeneration.Add(1)}
+	w.owners[parsed.sessionID] = processOwner{thread: thread, account: parsed.thread.Account, generation: processGeneration.Add(1)}
 }
 
 func (a *CodexAppServerAdapter) BackgroundProcesses(ctx context.Context, in ProcessAction) (ProcessSnapshot, error) {

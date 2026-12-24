@@ -30,11 +30,11 @@ func (g *Gateway) configureContinuation(req *clefpb.SendPromptRequest, turn *ada
 	a.resumeScope = fmt.Sprintf("%x", digest)
 	g.sessionActivity[turn.SessionID] = a
 	g.runStateMu.Unlock()
-	turn.Codex = continuationFor(history, a.resumeScope, req.HandoffConfirmed)
+	turn.Thread = continuationFor(history, a.resumeScope, req.HandoffConfirmed)
 }
 
-func continuationFor(h sessionlog.ThreadHistory, scope string, handoff bool) *adapters.CodexReference {
-	ref := &adapters.CodexReference{}
+func continuationFor(h sessionlog.ThreadHistory, scope string, handoff bool) *adapters.ThreadReference {
+	ref := &adapters.ThreadReference{}
 	if handoff {
 		return ref
 	}
@@ -58,7 +58,7 @@ func continuationFor(h sessionlog.ThreadHistory, scope string, handoff bool) *ad
 	return ref
 }
 
-func (g *Gateway) recordNativeThread(sid, run string, ref *adapters.CodexReference) {
+func (g *Gateway) recordNativeThread(sid, run string, ref *adapters.ThreadReference) {
 	g.runStateMu.Lock()
 	defer g.runStateMu.Unlock()
 	a := g.sessionActivity[sid]

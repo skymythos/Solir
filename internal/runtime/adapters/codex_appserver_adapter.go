@@ -27,6 +27,9 @@ const (
 )
 
 type CodexAppServerAdapter struct {
+	EmbeddedApps
+	ImageResults
+
 	driver sandbox.Driver
 
 	mu      sync.Mutex
@@ -320,6 +323,8 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 		return TurnResult{}, ErrMissingDriver
 	}
 	parsed, err := parseTurnRequest(req, sink)
+	parsed.apps = a
+	parsed.imageProvider = a
 	if err != nil {
 		return TurnResult{}, err
 	}
@@ -348,8 +353,8 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	defer a.unregisterActiveTurn(worker, turn)
 
 	res, err := a.driveCodexTurn(ctx, worker, turn, &parsed)
-	if err == nil && parsed.codex != nil && parsed.codex.Account != "" && turn.getTurnID() != "" {
-		res.Codex = &CodexReference{Account: parsed.codex.Account, ThreadID: threadID, TurnID: turn.getTurnID()}
+	if err == nil && parsed.thread != nil && parsed.thread.Account != "" && turn.getTurnID() != "" {
+		res.Thread = &ThreadReference{Account: parsed.thread.Account, ThreadID: threadID, TurnID: turn.getTurnID()}
 	}
 	return res, err
 }

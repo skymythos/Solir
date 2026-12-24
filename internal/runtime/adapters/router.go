@@ -171,6 +171,9 @@ func (r *Router) registerActive(sessionID string, adapter StructuredAdapter) err
 	if r.closed {
 		return ErrAdapterClosed
 	}
+	if r.active[sessionID] != nil {
+		return fmt.Errorf("%w: session already running", ErrInvalidRequest)
+	}
 	r.active[sessionID] = adapter
 	return nil
 }

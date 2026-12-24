@@ -34,7 +34,7 @@ func TestAgentCapabilityMatrix(t *testing.T) {
 			if want.Compact == Unsupported && !errors.Is(a.CompactThread(t.Context(), "missing"), ErrCompactNotSupported) {
 				t.Fatal("compact contract drift")
 			}
-			if _, ok := a.(processController); ok != (want.BackgroundProcesses == Native) {
+			if _, ok := a.(BackgroundProcessProvider); ok != (want.BackgroundProcesses == Native) {
 				t.Fatal("process controller contract drift")
 			}
 		})

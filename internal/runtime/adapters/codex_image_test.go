@@ -35,7 +35,7 @@ func TestCodexImageEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	var events []CanonicalEvent
-	parsed := &parsedTurnRequest{generatedImageHome: home, sink: func(ev CanonicalEvent) { events = append(events, ev) }, scrub: func(s string) string { return strings.ReplaceAll(s, "secret", "...") }}
+	parsed := &parsedTurnRequest{imageProvider: ImageResults{}, generatedImageHome: home, sink: func(ev CanonicalEvent) { events = append(events, ev) }, scrub: func(s string) string { return strings.ReplaceAll(s, "secret", "...") }}
 	item := &codexItemPayload{ID: "x", Type: "imageGeneration", SavedPath: path, RevisedPrompt: "secret"}
 	params, err := json.Marshal(codexItemParams{ThreadID: "thread-1", TurnID: "turn-1", Item: item})
 	if err != nil {
@@ -54,11 +54,11 @@ func TestCodexImageEvents(t *testing.T) {
 	}
 	item.SavedPath = ""
 	item.Result = json.RawMessage("\"" + base64.StdEncoding.EncodeToString(raw.Bytes()) + "\"")
-	if !bytes.Equal(state.images.generatedImage("", item), raw.Bytes()) {
+	if !bytes.Equal((ImageResults{}).GeneratedImage(state.images.data("", item)), raw.Bytes()) {
 		t.Fatal("missing inline image")
 	}
 	item.Result = json.RawMessage("\"YWJj\"")
-	if state.images.generatedImage("", item) != nil {
+	if (ImageResults{}).GeneratedImage(state.images.data("", item)) != nil {
 		t.Fatal("accepted non-image")
 	}
 }
@@ -117,7 +117,7 @@ func TestCodexImageOrdering(t *testing.T) {
 			turn.queue.closeWithErr(io.ErrUnexpectedEOF)
 			var images []CanonicalEvent
 			started, finished := 0, 0
-			parsed := &parsedTurnRequest{scrub: testSecretScrubber, sink: func(ev CanonicalEvent) {
+			parsed := &parsedTurnRequest{imageProvider: ImageResults{}, scrub: testSecretScrubber, sink: func(ev CanonicalEvent) {
 				switch ev.Kind {
 				case EventToolCall:
 					started++
@@ -172,7 +172,7 @@ func TestCodexImageReadFileReference(t *testing.T) {
 	}
 	state := &codexTurnState{images: newCodexTurnImages(t.Context(), call, "thread", "turn")}
 	var events []CanonicalEvent
-	parsed := &parsedTurnRequest{scrub: testSecretScrubber, sink: func(ev CanonicalEvent) { events = append(events, ev) }}
+	parsed := &parsedTurnRequest{imageProvider: ImageResults{}, scrub: testSecretScrubber, sink: func(ev CanonicalEvent) { events = append(events, ev) }}
 	const msg = `{"threadId":"thread","turnId":"turn","item":{"id":"img","type":"imageGeneration","fileId":"durable","status":"completed","result":""}}`
 	for _, input := range []string{strings.Replace(msg, `"turn"`, `"prior"`, 1), strings.Replace(msg, `"thread"`, `"another"`, 1), msg, msg, strings.Replace(msg, "img", "foreign", 1), strings.Replace(msg, "img", "error", 1), strings.Replace(msg, `"img"`, `"failed","failure":{"code":"blocked"}`, 1)} {
 		handleCodexItemEvent("item/completed", json.RawMessage(input), parsed, state)

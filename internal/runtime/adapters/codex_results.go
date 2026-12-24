@@ -212,7 +212,7 @@ func toolResult(raw json.RawMessage, scrub func(string) string) (string, bool) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", false
 	}
-	var result appResult
+	var result AppResult
 	if json.Unmarshal(raw, &result) != nil || (result.Content == nil && len(result.Structured) == 0) {
 		return string(scrubAppValue(raw, scrub)), result.Failed
 	}

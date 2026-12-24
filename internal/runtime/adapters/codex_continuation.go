@@ -8,13 +8,6 @@ import (
 	"fmt"
 )
 
-type CodexReference struct {
-	ThreadID string
-	TurnID   string
-	Account  string
-	Fork     bool
-}
-
 type codexContinueParams struct {
 	codexThreadStartParams
 	ThreadID         string         `json:"threadId"`
@@ -69,14 +62,14 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 	w.stateMu.Lock()
 	cached := w.threads[parsed.sessionID]
 	w.stateMu.Unlock()
-	if parsed.codex != nil {
-		ref := *parsed.codex
+	if parsed.thread != nil {
+		ref := *parsed.thread
 		account := w.accountBinding(ctx)
 		if ref.Account != "" && account != ref.Account {
 			return "", errors.New("the original Codex account and workspace could not be verified")
 		}
 		ref.Account = account
-		parsed.codex = &ref
+		parsed.thread = &ref
 		if ref.ThreadID != cached || ref.Fork {
 			cached = ""
 		}
@@ -95,7 +88,7 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 	if err != nil {
 		return "", err
 	}
-	if parsed.memoryPreferences != nil && parsed.codex != nil && parsed.codex.ThreadID != "" {
+	if parsed.memoryPreferences != nil && parsed.thread != nil && parsed.thread.ThreadID != "" {
 		if err = w.setMemoryMode(ctx, id, parsed.memoryPreferences.Generate); err != nil {
 			return "", err
 		}
@@ -114,7 +107,7 @@ func (p *parsedTurnRequest) useCurrentPrompt() {
 }
 
 func (w *codexWorker) openCodexThread(ctx context.Context, parsed *parsedTurnRequest, params codexThreadStartParams) (string, error) {
-	ref := parsed.codex
+	ref := parsed.thread
 	if ref != nil && ref.ThreadID != "" {
 		if ref.Account == "" || ref.TurnID == "" {
 			return "", errors.New("unverified Codex thread")
@@ -138,7 +131,7 @@ func (w *codexWorker) openCodexThread(ctx context.Context, parsed *parsedTurnReq
 	return threadID, nil
 }
 
-func (w *codexWorker) continueCodexThread(ctx context.Context, ref CodexReference, start codexThreadStartParams) (string, error) {
+func (w *codexWorker) continueCodexThread(ctx context.Context, ref ThreadReference, start codexThreadStartParams) (string, error) {
 	p := codexContinueParams{codexThreadStartParams: start, ThreadID: ref.ThreadID, ExcludeTurns: true}
 	method := "thread/resume"
 	if ref.Fork {
