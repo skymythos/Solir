@@ -116,6 +116,7 @@ export const EXTERNAL_PTY_BROWSER_PARSERS: Readonly<
     tabId: reqStr(o, "tabId", "browser.activateTab"),
     bounds: optBounds(o, "bounds", "browser.activateTab"),
   }),
+  "browser.manage": () => fail("browser.manage", "external"),
   "browser.deviceDefault": (o) => ({
     kind: "browser.deviceDefault",
     enabled: reqBool(o, "enabled", "browser.deviceDefault"),

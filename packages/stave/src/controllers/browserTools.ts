@@ -1,3 +1,4 @@
+import { manageBrowser } from "./browserManagement";
 import { readHiddenMarkers, setHiddenMarkers } from "./browserAdjustments";
 import { DEFAULT_DEVICE_KEY } from "../state/browserDevices";
 import type { BrowserPageAction } from "../intents/browserActions";
@@ -15,7 +16,7 @@ import type { ControllerContext } from "./types";
 
 export type BrowserTools = Pick<
   ParsedIntentRegistry,
-  "browser.library" | "browser.pageAction" | "browser.deviceDefault"
+  "browser.library" | "browser.pageAction" | "browser.deviceDefault" | "browser.manage"
 >;
 
 function persist(ctx: ControllerContext, key: string, value: string) {
@@ -127,6 +128,7 @@ export function browserTools(ctx: ControllerContext): BrowserTools {
         return ctx.showToast(ctx.i18n.t("web:page.preferenceError"));
       ctx.store.setState({ browserDeviceDefault: enabled });
     },
+    "browser.manage": ({ tabId, command }) => manageBrowser(ctx, tabId, command),
     "browser.library": ({ edit }) => libraryEdit(ctx, edit),
     "browser.pageAction": ({ tabId, command }) => runPageAction(ctx, tabId, command),
   };

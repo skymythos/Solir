@@ -1,3 +1,4 @@
+import { applyManagement } from "./browserManagement";
 import type { BrowserSlotBridge } from "@solir/native-spec";
 import type { ParsedIntentRegistry } from "../intents";
 import { hasPageNotes, type StaveState } from "../state/store";
@@ -234,6 +235,7 @@ export function createBrowserSlotController(
   const bridge = ctx.native.desktop.browser;
   if (bridge) ctx.store.setState({ browserAvailable: true });
   const unsubEvents = bridge?.onEvent((raw) => {
+    if (applyManagement(ctx, raw)) return;
     const parsed = parseBrowserBridgeEvent(raw);
     if (parsed) applyBrowserEvent(ctx, parsed);
   });

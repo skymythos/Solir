@@ -1,3 +1,4 @@
+import { parseControl } from "../state/browserManagement";
 import { parseBrowserStyle } from "../state/browserStyle";
 import { parseLibraryEdit, parsePageAction } from "./browserActions";
 import type { PtyProfileName } from "@solir/protocol";
@@ -186,6 +187,12 @@ export const BROWSER_TOOL_PARSERS = {
     const edit = parseLibraryEdit(input.edit);
     if (!edit) return { ok: false };
     return { ok: true, intent: { kind: input.kind, edit } };
+  },
+  "browser.manage": (input: IntentByKind<"browser.manage">): ParsedIntentResult => {
+    const tabId = parseNonEmptyTrimmed(input.tabId);
+    const command = parseControl(input.command);
+    if (!tabId || !command) return { ok: false };
+    return { ok: true, intent: { kind: input.kind, tabId, command } };
   },
   "browser.pageAction": (input: IntentByKind<"browser.pageAction">): ParsedIntentResult => {
     const tabId = parseNonEmptyTrimmed(input.tabId);
