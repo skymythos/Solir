@@ -510,12 +510,13 @@ func (b *structuredStreamBridge) resolveCodexUserInput(prompt adapters.UserInput
 			})
 		}
 		pbQuestions = append(pbQuestions, &clefpb.UserInputQuestion{
-			Id:         q.ID,
-			Header:     q.Header,
-			Question:   q.Question,
-			AllowOther: q.AllowOther,
-			MaskInput:  q.MaskInput,
-			Options:    opts,
+			Id:          q.ID,
+			Header:      q.Header,
+			Question:    q.Question,
+			AllowOther:  q.AllowOther,
+			MaskInput:   q.MaskInput,
+			MultiSelect: q.MultiSelect,
+			Options:     opts,
 		})
 	}
 	reply, err := b.gw.RequestUserInput(b.ctx, b.conn, &clefpb.UserInputRequest{

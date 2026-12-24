@@ -200,7 +200,17 @@ export function ComposerPortalDock() {
   let content = <LiveProgressPillsBar />;
   if (proposedPlanBlockId) content = <PortalPlanCtaCard blockId={proposedPlanBlockId} />;
   if (rateLimitHit) content = <PortalRateLimitCard hit={rateLimitHit} />;
-  if (pendingUserInput) content = <PortalUserInputCard prompt={pendingUserInput} />;
+  if (pendingUserInput)
+    content = (
+      <PortalUserInputCard
+        key={JSON.stringify([
+          pendingUserInput.sessionId,
+          pendingUserInput.runId,
+          pendingUserInput.requestId,
+        ])}
+        prompt={pendingUserInput}
+      />
+    );
   if (interrupted)
     content = (
       <output className="px-3 py-2 text-xs text-muted-foreground">

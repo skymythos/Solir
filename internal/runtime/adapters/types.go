@@ -88,12 +88,13 @@ type UserInputOption struct {
 }
 
 type UserInputQuestion struct {
-	ID         string
-	Header     string
-	Question   string
-	AllowOther bool
-	MaskInput  bool
-	Options    []UserInputOption
+	ID          string
+	Header      string
+	Question    string
+	AllowOther  bool
+	MaskInput   bool
+	MultiSelect bool
+	Options     []UserInputOption
 }
 
 type UserInputPrompt struct {

@@ -195,6 +195,67 @@ describe("ComposerPortalDock priority, reverse userInput RPC, approvals, and pla
     graph.dispose();
   });
 
+  it("preserves multi-select answers and clears them on dismissal or replacement", async ({
+    onTestFinished,
+  }) => {
+    const { graph, emitToClient, sentFrames } = makePortalGraph();
+    onTestFinished(() => graph.dispose());
+    render(
+      <StaveProvider graph={graph}>
+        <ComposerPortalDock />
+      </StaveProvider>
+    );
+    const ask = (requestId: string) =>
+      emitToClient(
+        encodeProtoFrame(FRAME_KIND.RPC_REQ, RpcRequestSchema, {
+          reqId: requestId,
+          op: ClefOp.USER_INPUT_REQUEST,
+          payload: toBinary(
+            UserInputRequestSchema,
+            create(UserInputRequestSchema, {
+              requestId,
+              sessionId: "sess-solir-welcome",
+              runId: "run-1",
+              questions: [
+                {
+                  id: "files",
+                  question: "What should we check?",
+                  multiSelect: true,
+                  allowOther: true,
+                  options: [{ label: "Code" }, { label: "Tests" }, { label: "Docs" }],
+                },
+              ],
+            })
+          ),
+        })
+      );
+    const reply = async () => {
+      await waitFor(() => expect(screen.queryByTestId("solir-portal-user-input-card")).toBeNull());
+      const bytes = sentFrames.at(-1);
+      if (!bytes) throw new Error("missing reply");
+      const { frames } = decodeBinaryFramesChunked(bytes);
+      const res = decodeProtoFrame(RpcResponseSchema, frames[0]!);
+      return fromBinary(UserInputReplySchema, res.payload);
+    };
+    ask("pick");
+    await screen.findByText("Select all that apply");
+    for (const label of ["Tests", "Code", "Docs", "Code"]) {
+      fireEvent.click(screen.getByRole("button", { name: label }));
+    }
+    expect(screen.getByRole("button", { name: "Code" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "  Builds  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect((await reply()).answers["files"]?.answers).toEqual(["Tests", "Docs", "Builds"]);
+    ask("again");
+    const tests = await screen.findByRole("button", { name: "Tests" });
+    expect(tests.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(tests);
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    const dismissed = await reply();
+    expect(dismissed.dismissed).toBe(true);
+    expect(Object.keys(dismissed.answers)).toHaveLength(0);
+  });
+
   it("renders Implement this plan CTA when a proposed_plan block completes and dispatches build mode", async () => {
     const planBlock: StreamBlock = {
       id: "blk-plan-1",

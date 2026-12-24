@@ -374,6 +374,7 @@ message UserInputQuestion {
   bool allow_other = 4;
   bool mask_input = 5;
   repeated UserInputOption options = 6;
+  bool multi_select = 7;
 }
 
 message UserInputRequest {

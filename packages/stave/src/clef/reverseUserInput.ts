@@ -40,6 +40,7 @@ export async function dispatchReverseUserInput(
       question: q.question,
       allowOther: q.allowOther,
       maskInput: q.maskInput,
+      multiSelect: q.multiSelect,
       options: q.options.map((o) => ({ label: o.label, description: o.description })),
     })),
   };
