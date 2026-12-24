@@ -59,6 +59,10 @@ func (r *Router) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (
 		}
 		defer r.unregisterActive(sessionID, adapter)
 	}
+	caps := adapter.Capabilities()
+	if sink != nil && caps.imageFallback(req) {
+		sink(CanonicalEvent{Kind: EventImageFallback, SessionID: sessionID, RunID: req.RunID, ToolID: req.ToolID})
+	}
 	return adapter.RunTurn(ctx, req, sink)
 }
 

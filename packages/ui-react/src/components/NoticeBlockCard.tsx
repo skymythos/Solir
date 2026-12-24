@@ -59,11 +59,18 @@ export function NoticeBlockCard({
     );
   }
   if (block.meta?.isError) return <FailedMessage block={block} t={t} />;
+  return <NoticeText block={block} t={t} />;
+}
+
+function NoticeText({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
   return (
     <div className="flex w-full min-w-0 max-w-full items-start gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
       <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
       <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-        <InlineTextWithThreads text={block.content} />
+        {block.meta?.toolKind === "image_path_only" && t("agent.imageFallback")}
+        {block.meta?.toolKind !== "image_path_only" && (
+          <InlineTextWithThreads text={block.content} />
+        )}
       </span>
     </div>
   );

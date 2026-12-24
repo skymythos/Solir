@@ -157,6 +157,8 @@ func (b *structuredStreamBridge) handleControlEvent(ev adapters.CanonicalEvent) 
 		b.emitProposedPlan(ev)
 	case adapters.EventSubagentUpdated:
 		b.emitSubagent(ev)
+	case adapters.EventImageFallback:
+		b.gw.publishImageFallback(b.sessionID, b.runID, b.toolID)
 	case adapters.EventCompaction:
 		b.emitCompaction(ev)
 	case adapters.EventUsageUpdated:
@@ -1041,4 +1043,14 @@ func (b *structuredStreamBridge) attachToolOutput(meta *clefpb.StreamBlockMeta, 
 		return
 	}
 	meta.AttachmentUri = uri
+}
+
+func (g *Gateway) publishImageFallback(sid, runID, toolID string) {
+	g.publishCompletedItem(&clefpb.StreamBlock{
+		Id: "blk-image-path-" + runID, SessionId: sid, ToolId: toolID,
+		Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM, Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE,
+		Content:   "One or more images are provided as file paths only. The agent may not be able to read them.",
+		Meta:      &clefpb.StreamBlockMeta{TurnId: runID, ToolKind: "image_path_only"},
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}, sessionlog.BlockNotice, toolID, true)
 }

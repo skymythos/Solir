@@ -196,6 +196,9 @@ func (p *ACPPool) driveACPTurn(
 	startEv.Model = parsed.model
 	parsed.sink(startEv)
 
+	if !parsed.pathOnlyImage && len(parsed.images) > 0 && !worker.caps.supportsImagePrompt {
+		parsed.sink(parsed.baseEvent(EventImageFallback))
+	}
 	promptText := formatACPUserPromptWithSystem(parsed, isNewSession, worker.caps.supportsAntigravitySystemPrompt)
 	promptParams := acpSessionPromptParams{
 		SessionID: sess.acpSessionID,
