@@ -10,7 +10,7 @@ Init == /\ head = 0 /\ state = "idle" /\ target = 0 /\ committed = 0
 Prepare == /\ ~Open
            /\ \E edit \in BOOLEAN : reviewed' = [version |-> head + 1, edit |-> edit]
            /\ UNCHANGED <<head,state,target,committed,sent,finished,stop,bound,delivery>>
-ReadyToEdit == head > 0 /\ delivery \notin {"pending","claimed","uncertain"}
+ReadyToEdit == head > 0 /\ goal # "active" /\ delivery \notin {"pending","claimed","uncertain"}
 Accept == /\ ~Open /\ head < Runs /\ reviewed.version = head + 1
           /\ (reviewed.edit => ReadyToEdit /\ target' = target)
           /\ head' = head + 1 /\ target' \in Tools /\ state' = "accepted"
