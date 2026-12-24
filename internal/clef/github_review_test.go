@@ -17,6 +17,8 @@ func TestConversationWorkbenchAuthority(t *testing.T) {
 	paired.Transport = "iroh-p2p"
 	paired.DevicePubKeyHex = "paired-test-device"
 	for _, op := range []clefpb.ClefOp{
+		clefpb.ClefOp_CLEF_OP_SESSION_SELECT_RESPONSE,
+		clefpb.ClefOp_CLEF_OP_SESSION_NOTES,
 		clefpb.ClefOp_CLEF_OP_SESSION_GOAL,
 		clefpb.ClefOp_CLEF_OP_SESSION_QUEUE_RECOVER,
 		clefpb.ClefOp_CLEF_OP_SESSION_PROCESSES,

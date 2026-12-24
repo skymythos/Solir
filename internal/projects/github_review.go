@@ -20,6 +20,8 @@ var (
 )
 
 type GitHubReview struct {
+	Commits     []GitHubReviewCommit
+	CommitSHA   string
 	FilesLoaded bool
 	Status      GitHubPRStatus
 	Repository  string
@@ -38,11 +40,12 @@ type GitHubReview struct {
 }
 
 type GitHubReviewAction struct {
-	Action   string
-	Number   int
-	Revision string
-	ThreadID string
-	Body     string
+	CommitSHA string
+	Action    string
+	Number    int
+	Revision  string
+	ThreadID  string
+	Body      string
 }
 
 func githubCheckout(ctx context.Context, projectDir, dir string) (githubBranch, error) {
@@ -118,7 +121,7 @@ func (b githubBranch) read(ctx context.Context) (GitHubReview, error) {
 		}
 		vars["after"] = pr.ReviewThreads.PageInfo.EndCursor
 	}
-	fingerprint, err := json.Marshal([]any{b.dir, result.Repository, result.Head, status.BaseOID, result.Viewer, status.Number, status.State, version, result.Threads})
+	fingerprint, err := json.Marshal([]any{b.dir, result.Repository, result.Head, status.BaseOID, result.Viewer, status.Number, status.State, version, result.Commits, result.Threads})
 	if err != nil {
 		return GitHubReview{}, err
 	}
@@ -152,7 +155,7 @@ func initialReview(status GitHubPRStatus, data *reviewData) GitHubReview {
 		Status: status, Repository: data.Repository.NameWithOwner, Viewer: data.Viewer.Login, Head: pr.HeadRefOid,
 		Author: pr.Author.Login, Body: pr.Body, Comments: comments, Files: pr.Files.Nodes,
 		CreatedAt: pr.CreatedAt, Reviewers: pr.reviewers(), Events: pr.events(),
-		Partial: pr.partial(),
+		Partial: pr.partial() || pr.Commits.partial(), Commits: pr.versions(),
 	}
 }
 
@@ -229,6 +232,9 @@ func (b githubBranch) current(ctx context.Context, projectDir string) bool {
 }
 
 func ReviewGitHubPR(ctx context.Context, projectDir, dir string, a GitHubReviewAction) (GitHubReview, error) {
+	if a.CommitSHA != "" && a.Action != "files" {
+		return GitHubReview{}, ErrReviewForbidden
+	}
 	b, err := githubCheckout(ctx, projectDir, dir)
 	if err != nil {
 		return GitHubReview{}, err
