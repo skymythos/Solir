@@ -10,6 +10,7 @@ import {
   SessionSearchResponseSchema,
   SessionTakeoverLocalRequestSchema,
   SetSessionPinnedRequestSchema,
+  type SessionSearchHitSummary,
   type SessionSummary,
 } from "@solir/protocol";
 import { mapSession, mapSessionSearchHit } from "../clef/mappers";
@@ -148,22 +149,29 @@ async function handleSessionSearch(
     ctx.store.setState({ sessionSearchQuery: "", sessionSearchHits: [], sessionSearchBusy: false });
     return;
   }
-  ctx.store.setState({ sessionSearchQuery: intent.query, sessionSearchBusy: true });
+  const pending: readonly SessionSearchHitSummary[] = [];
+  ctx.store.setState({
+    sessionSearchQuery: intent.query,
+    sessionSearchBusy: true,
+    sessionSearchHits: pending,
+  });
+  const current = () => ctx.store.getState().sessionSearchHits === pending;
   try {
-    await runWithErrorToast(ctx, "Failed to search sessions", async () => {
-      const res = await ctx.clef.call({
-        op: ClefOp.SESSION_SEARCH,
-        reqSchema: SessionSearchRequestSchema,
-        reqInit: { query: intent.query, limit: intent.limit },
-        resSchema: SessionSearchResponseSchema,
-      });
-      if (ctx.store.getState().sessionSearchQuery !== intent.query) return;
-      ctx.store.setState({ sessionSearchHits: res.hits.map(mapSessionSearchHit) });
+    const res = await ctx.clef.call({
+      op: ClefOp.SESSION_SEARCH,
+      reqSchema: SessionSearchRequestSchema,
+      reqInit: { query: intent.query, limit: intent.limit },
+      resSchema: SessionSearchResponseSchema,
     });
-  } finally {
-    if (ctx.store.getState().sessionSearchQuery === intent.query) {
-      ctx.store.setState({ sessionSearchBusy: false });
-    }
+    if (current())
+      ctx.store.setState({
+        sessionSearchHits: res.hits.map(mapSessionSearchHit),
+        sessionSearchBusy: false,
+      });
+  } catch (err) {
+    if (!current()) return;
+    ctx.store.setState({ sessionSearchBusy: false });
+    showErrorToast(ctx, err, ctx.i18n.t("web:chatFind.failed"));
   }
 }
 

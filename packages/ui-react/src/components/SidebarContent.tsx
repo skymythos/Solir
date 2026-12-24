@@ -12,6 +12,7 @@ import {
   ICON,
 } from "./SidebarNavigation";
 import { SidebarApprovalInbox, SidebarPinnedThreads } from "./SidebarPinnedThreads";
+import { SidebarHistory } from "./SidebarHistory";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { SidebarRemoteSection } from "./SidebarRemoteSection";
 import { SidebarClock, SidebarSessionRow, SearchResultSelection } from "./SidebarSessionRow";
@@ -199,9 +200,7 @@ function SidebarTree() {
           pending={pending}
         />
       )}
-      {query && empty && (
-        <p className="px-2.5 text-xs text-muted-foreground">{t("sidebar.noMatches")}</p>
-      )}
+      {query && <SidebarHistory empty={empty} />}
       <PluginSlotPanels slot="sidebar_tab" projectId={activeProjectId} />
     </div>
   );

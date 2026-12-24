@@ -37,6 +37,7 @@ export type SpotlightIconKind =
 
 export type SpotlightAction =
   | { readonly kind: "project.select"; readonly projectId: string }
+  | { readonly kind: "session.hit"; readonly hit: SessionSearchHitSummary; readonly query: string }
   | { readonly kind: "session.select"; readonly sessionId: string }
   | { readonly kind: "file.open"; readonly projectId: string | undefined; readonly path: string }
   | { readonly kind: "workspaceTab.select"; readonly tabId: string }

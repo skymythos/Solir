@@ -8,15 +8,11 @@ import {
   type ApprovalRecord,
   type ContextUsage,
   type GrantScopeName,
-  type PbSessionSearchHit,
   type PbStreamBlock,
   type PermissionModeName,
-  type RevertSessionResponse,
   type RiskLevelName,
   type Session,
   type SessionContextUsage,
-  type SessionRevertResult,
-  type SessionSearchHitSummary,
   type SessionSummary,
   type StreamBlock,
   type StreamBlockKind,
@@ -255,24 +251,4 @@ export function mapContextUsage(
   };
 }
 
-export function mapSessionSearchHit(pb: PbSessionSearchHit): SessionSearchHitSummary {
-  return {
-    sessionId: pb.sessionId,
-    title: pb.title,
-    cli: pb.cli,
-    snippet: pb.snippet,
-    updatedAtUnix: Number(pb.updatedAtUnix),
-  };
-}
-
-export function mapRevertSessionResponse(pb: RevertSessionResponse): SessionRevertResult {
-  return {
-    sessionId: pb.sessionId,
-    revertedSeq: Number(pb.revertedSeq),
-    restoredTreeSha: pb.restoredTreeSha,
-    filesRestored: pb.filesRestored,
-    restoredPrompt: pb.restoredPrompt,
-    gitReverted: pb.gitReverted,
-    chatReverted: pb.chatReverted,
-  };
-}
+export { mapSessionSearchHit, mapRevertSessionResponse } from "./sessionResults";

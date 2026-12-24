@@ -43,8 +43,10 @@ var allDerivedBuckets = [][]byte{
 }
 
 type SearchHit struct {
-	Summary SessionSummary
-	Snippet string
+	BlockID  string
+	EventSeq int64
+	Summary  SessionSummary
+	Snippet  string
 }
 
 func (s *Store) ensureIndexDBLocked() (*bolt.DB, error) {
@@ -167,62 +169,83 @@ func (s *Store) SearchSessionsWithSnippets(query string, limit int) ([]SearchHit
 	if limit > 0 && len(summaries) > limit {
 		summaries = summaries[:limit]
 	}
+	query = strings.ToLower(strings.TrimSpace(query))
 	tokens := tokenize(query)
 	hits := make([]SearchHit, 0, len(summaries))
 	for _, sum := range summaries {
-		snippet := s.findSessionSnippet(sum, tokens)
-		hits = append(hits, SearchHit{
-			Summary: sum,
-			Snippet: snippet,
-		})
+		hit := s.findSessionSnippet(sum, query, tokens)
+		if hit.BlockID != "" || containsTerms(strings.ToLower(sum.Title), tokens) {
+			hits = append(hits, hit)
+		}
 	}
 	return hits, nil
 }
 
-func (s *Store) findSessionSnippet(sum SessionSummary, tokens []string) string {
+func (s *Store) findSessionSnippet(sum SessionSummary, query string, tokens []string) SearchHit {
+	hit := SearchHit{Summary: sum, Snippet: sum.Title}
 	if len(tokens) == 0 {
-		return sum.Title
+		return hit
 	}
-	events, err := s.Replay(sum.ID, 0)
-	if err != nil {
-		return sum.Title
-	}
-	for _, ev := range slices.Backward(events) {
-		text := extractEnvelopeSearchText(ev)
-		if text == "" {
-			continue
+	before := int64(0)
+	for {
+		events, _, err := s.Page(sum.ID, before, sum.Epoch, 200)
+		if err != nil || len(events) == 0 {
+			return hit
 		}
-		if snippet, ok := extractMatchingSnippet(text, tokens); ok {
-			return snippet
+		next, exact := findInPage(events, query, tokens, hit)
+		if exact || len(events) < 200 {
+			return next
 		}
+		hit = next
+		before = events[0].Seq
 	}
-	return sum.Title
 }
 
-func extractMatchingSnippet(text string, tokens []string) (string, bool) {
-	lower := strings.ToLower(text)
-	matchIdx := -1
-	for _, tok := range tokens {
-		if idx := strings.Index(lower, tok); idx >= 0 && (matchIdx < 0 || idx < matchIdx) {
-			matchIdx = idx
+func containsTerms(lower string, tokens []string) bool {
+	for _, term := range tokens {
+		if !strings.Contains(lower, term) {
+			return false
 		}
 	}
-	if matchIdx < 0 {
-		return "", false
+	return true
+}
+
+func findInPage(events []EventEnvelope, query string, tokens []string, hit SearchHit) (SearchHit, bool) {
+	for _, ev := range slices.Backward(events) {
+		if ev.BlockID == "" {
+			continue
+		}
+		text := extractEnvelopeSearchText(ev)
+		lower := strings.ToLower(text)
+		match := strings.Index(lower, query)
+		exact := match >= 0
+		if !exact {
+			if hit.BlockID != "" || !containsTerms(lower, tokens) {
+				continue
+			}
+			match = strings.Index(lower, tokens[0])
+		}
+		hit.Snippet = matchingSnippet(text, utf8.RuneCountInString(lower[:match]))
+		hit.BlockID = ev.BlockID
+		hit.EventSeq = ev.Seq
+		if exact {
+			return hit, true
+		}
 	}
-	start := max(matchIdx-40, 0)
-	for start > 0 && !utf8.RuneStart(text[start]) {
-		start--
-	}
-	sliced := strings.TrimSpace(text[start:])
-	runes := []rune(sliced)
-	if len(runes) > maxSnippetRunes {
-		sliced = string(runes[:maxSnippetRunes]) + "..."
+	return hit, false
+}
+
+func matchingSnippet(text string, match int) string {
+	start := max(match-40, 0)
+	runes := []rune(text)
+	sliced := string(runes[start:min(len(runes), start+maxSnippetRunes)])
+	if start+maxSnippetRunes < len(runes) {
+		sliced += "..."
 	}
 	if start > 0 {
 		sliced = "..." + sliced
 	}
-	return strings.Join(strings.Fields(sliced), " "), true
+	return strings.Join(strings.Fields(sliced), " ")
 }
 
 func (s *Store) ArchiveColdSessions(olderThan time.Duration) ([]string, error) {

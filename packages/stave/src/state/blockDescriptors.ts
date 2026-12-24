@@ -29,12 +29,14 @@ const DESCRIPTOR_KEYS: readonly (keyof BlockStructuralDescriptor)[] = [
   "status",
   "exitCode",
   "hasExitCode",
+  "eventSeq",
   "createdAt",
 ];
 
 export function toBlockStructuralDescriptor(block: StreamBlock): BlockStructuralDescriptor {
   const meta = block.meta ?? EMPTY_META;
   return {
+    eventSeq: meta.eventSeq,
     id: block.id,
     role: block.role,
     kind: block.kind,

@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import {
+  ClefOp,
+  create,
+  fromBinary,
+  SessionSearchRequestSchema,
+  SessionSearchResponseSchema,
+  toBinary,
+} from "@solir/protocol";
+import { sessionId, setup } from "./testSupport/continuity";
+
+function matches(blockId: string, epoch = 7n, nextBeforeSeq = 0n) {
+  return toBinary(
+    SessionSearchResponseSchema,
+    create(SessionSearchResponseSchema, {
+      epoch,
+      nextBeforeSeq,
+      hits: [{ blockId, sessionId, eventSeq: nextBeforeSeq + 1n, epoch, length: 5 }],
+    })
+  );
+}
+const find = "conversation.find";
+describe("Search ownership", () => {
+  it("ignores superseded and dismissed searches including pending replies", async ({
+    onTestFinished,
+  }) => {
+    const { graph, state, dispatch, reply, paused, requests } = await setup();
+    onTestFinished(() => graph.dispose());
+    const op = ClefOp.SESSION_SEARCH;
+    paused.add(op);
+    await dispatch({ kind: find, action: "query", query: "alpha" });
+    const older = dispatch({ kind: find, action: "search" });
+    await dispatch({ kind: find, action: "query", query: "bravo" });
+    const newer = dispatch({ kind: find, action: "search" });
+    reply(requests(op)[1]?.reqId ?? "", matches("current"));
+    await newer;
+    reply(requests(op)[0]?.reqId ?? "", matches("old"));
+    await older;
+    expect(state().findBySession[sessionId]).toMatchObject({
+      query: "bravo",
+      status: "ready",
+      hits: [{ blockId: "current" }],
+    });
+    await dispatch({ kind: find, action: "query", regex: true });
+    const closing = dispatch({ kind: find, action: "search" });
+    await dispatch({ kind: find, action: "close" });
+    reply(requests(op)[2]?.reqId ?? "", matches("current"));
+    await closing;
+    expect(state().findBySession[sessionId]).toBeUndefined();
+  });
+  it("paginates against a fixed epoch and wraps from the anchor in both directions", async ({
+    onTestFinished,
+  }) => {
+    const { graph, state, dispatch, handlers, requests } = await setup();
+    onTestFinished(() => graph.dispose());
+    const op = ClefOp.SESSION_SEARCH;
+    handlers[op] = (req) => {
+      const input = fromBinary(SessionSearchRequestSchema, req.payload);
+      if (input.beforeSeq) return matches("answer");
+      return matches("current", 7n, 3n);
+    };
+    await dispatch({
+      kind: find,
+      action: "jump",
+      blockId: "answer",
+      query: "result",
+      caseSensitive: true,
+    });
+    await dispatch({ kind: find, action: "search" });
+    const current = () => state().findBySession[sessionId];
+    expect(current()).toMatchObject({
+      status: "ready",
+      index: 0,
+      hits: [{ blockId: "answer" }, { blockId: "current" }],
+    });
+    expect(
+      requests(op).map((r) => fromBinary(SessionSearchRequestSchema, r.payload))
+    ).toMatchObject([
+      { beforeSeq: 0n, expectedEpoch: 7n, caseSensitive: true },
+      { beforeSeq: 3n, expectedEpoch: 7n },
+    ]);
+    await dispatch({ kind: find, action: "move", step: -1 });
+    expect(current()?.index).toBe(1);
+    await dispatch({ kind: find, action: "move", step: 1 });
+    expect(current()?.index).toBe(0);
+    handlers[op] = () => matches("other", 8n);
+    await dispatch({ kind: find, action: "query", query: "changed" });
+    await dispatch({ kind: find, action: "search" });
+    expect(current()).toMatchObject({ status: "stale", hits: [] });
+  });
+});

@@ -489,3 +489,20 @@ html[data-solir-host="tauri-2"][data-solir-platform="macos"] .solir-macos-drag-s
 .tok-definition {
   color: light-dark(#6639ba, #d2a8ff);
 }
+
+::highlight(solir-find-others),
+::highlight(solir-find-side-others) {
+  background-color: color-mix(in srgb, var(--warn) 24%, transparent);
+}
+
+::highlight(solir-find),
+::highlight(solir-find-side) {
+  background-color: color-mix(in srgb, var(--warn) 44%, transparent);
+  color: var(--foreground);
+}
+
+[data-conversation-hit="true"] {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  border-radius: 0.6rem;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 9%, transparent);
+}

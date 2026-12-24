@@ -1,3 +1,4 @@
+import type { SessionSearchHitSummary } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
 import type { TranslateFn } from "../../i18n";
 import type { SpotlightAction } from "./SpotlightCommandSources";
@@ -17,9 +18,29 @@ type ActionExecutorMap = {
   ) => void;
 };
 
+export async function openHistoryHit(
+  dispatch: IntentDispatcher["dispatch"],
+  hit: SessionSearchHitSummary,
+  query: string
+) {
+  await dispatch({ kind: "session.select", sessionId: hit.sessionId });
+  if (!hit.blockId) return;
+  const exact = hit.snippet.toLowerCase().includes(query.toLowerCase());
+  await dispatch({
+    kind: "conversation.find",
+    action: "jump",
+    sessionId: hit.sessionId,
+    blockId: hit.blockId,
+    epoch: hit.epoch,
+    eventSeq: hit.eventSeq,
+    ...(exact && { query }),
+  });
+}
+
 const ACTION_EXECUTORS: ActionExecutorMap = {
   "project.select": (action, ctx) =>
     void ctx.dispatch({ kind: "project.select", projectId: action.projectId }),
+  "session.hit": ({ hit, query }, ctx) => void openHistoryHit(ctx.dispatch, hit, query),
   "session.select": (action, ctx) =>
     void ctx.dispatch({ kind: "session.select", sessionId: action.sessionId }),
   "file.open": (action, ctx) => {

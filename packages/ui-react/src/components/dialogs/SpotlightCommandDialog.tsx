@@ -123,7 +123,9 @@ function useSpotlightController() {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const { groups, flatItems } = buildSpotlightGroups({ ...slices, query, t });
+  let sessionSearchHits = slices.sessionSearchHits;
+  if (query.trim() !== slices.sessionSearchQuery) sessionSearchHits = [];
+  const { groups, flatItems } = buildSpotlightGroups({ ...slices, query, t, sessionSearchHits });
   const clampedIndex = Math.min(activeIndex, Math.max(0, flatItems.length - 1));
   const activeItem = flatItems[clampedIndex] ?? null;
   const itemIndexById = buildItemIndexMap(flatItems);

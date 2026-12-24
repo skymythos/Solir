@@ -1889,5 +1889,21 @@
   "sidechat.switchFocus": "切换对话焦点",
   "composer.savedAttachment": "附件 {{index}}",
   "sidechat.numbered": "侧聊 {{index}}",
-  "reviewSend.linkedUnavailable": "找不到原工作区。请重新打开主对话，确认工作区位置。"
+  "reviewSend.linkedUnavailable": "找不到原工作区。请重新打开主对话，确认工作区位置。",
+  "chatFind.title": "在对话中查找",
+  "chatFind.placeholder": "搜索对话…",
+  "chatFind.case": "区分大小写",
+  "chatFind.word": "全字匹配",
+  "chatFind.regex": "使用正则表达式",
+  "chatFind.previous": "上一处结果",
+  "chatFind.next": "下一处结果",
+  "chatFind.close": "关闭查找",
+  "chatFind.invalid": "正则表达式无效",
+  "chatFind.failed": "无法搜索对话",
+  "chatFind.stale": "对话已更新，请重新搜索。",
+  "chatFind.none": "无结果",
+  "chatFind.searching": "正在搜索…",
+  "chatFind.loading": "正在定位…",
+  "chatFind.refresh": "重新搜索",
+  "sidebar.messages": "消息"
 }

@@ -565,7 +565,7 @@ func (g *Gateway) emitGatewayCompactionNotice(sid string) {
 	}
 }
 
-func (g *Gateway) opSessionSearch(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opSessionSearch(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SessionSearchRequest
 	if len(req.GetPayload()) > 0 {
 		if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
@@ -574,6 +574,9 @@ func (g *Gateway) opSessionSearch(_ context.Context, _ *peerConn, req *clefpb.Rp
 	}
 	if g.cfg.Sessions == nil {
 		return &clefpb.SessionSearchResponse{}, nil
+	}
+	if in.SessionId != "" {
+		return g.findInSession(ctx, &in)
 	}
 	limit := int(in.GetLimit())
 	if limit <= 0 {
@@ -599,7 +602,7 @@ func (g *Gateway) opSessionSearch(_ context.Context, _ *peerConn, req *clefpb.Rp
 			}
 		}
 		out = append(out, &clefpb.SessionSearchHit{
-			SessionId:     hit.Summary.ID,
+			SessionId: hit.Summary.ID, BlockId: hit.BlockID, EventSeq: hit.EventSeq, Epoch: hit.Summary.Epoch,
 			Title:         g.scrubber.ScrubString(title),
 			Cli:           cli,
 			Snippet:       g.scrubber.ScrubString(hit.Snippet),
@@ -882,6 +885,13 @@ func (g *Gateway) opSessionUploadAttachment(_ context.Context, _ *peerConn, req 
 	}, nil
 }
 
+func sessionPageLimit(requested int32) int {
+	if requested <= 0 {
+		return defaultLoadBlocksLimit
+	}
+	return min(int(requested), maxLoadBlocksLimit)
+}
+
 func (g *Gateway) opSessionLoadBlocks(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.LoadSessionBlocksRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
@@ -901,13 +911,7 @@ func (g *Gateway) opSessionLoadBlocks(ctx context.Context, _ *peerConn, req *cle
 	if sess, ok := g.isRemoteSession(sid); ok {
 		return g.loadRemoteSessionBlocks(ctx, sess, &in)
 	}
-	limit := int(in.GetLimit())
-	if limit <= 0 {
-		limit = defaultLoadBlocksLimit
-	}
-	if limit > maxLoadBlocksLimit {
-		limit = maxLoadBlocksLimit
-	}
+	limit := sessionPageLimit(in.GetLimit())
 	if g.cfg.Sessions == nil {
 		return &clefpb.LoadSessionBlocksResponse{SessionId: sid}, nil
 	}
@@ -923,6 +927,9 @@ func (g *Gateway) opSessionLoadBlocks(ctx context.Context, _ *peerConn, req *cle
 		page.Epoch, page.Revision, page.LatestSeq = sum.Epoch, sum.Revision(), sum.LastSeq
 	}
 	g.bindBranchSources(page)
+	if in.ResourcesOnly {
+		page.Blocks = resourceBlocks(page.Blocks)
+	}
 	return page, nil
 }
 

@@ -131,6 +131,7 @@ function initialConversationState() {
     lastSeqBySession: {},
     loadedSessionIds: {},
     loadingSessionIds: {},
+    findBySession: {},
     historyActions: {},
     historyBySession: {},
     sessionBlockLruOrder: [],

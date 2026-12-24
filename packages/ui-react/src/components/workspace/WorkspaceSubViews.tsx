@@ -1,6 +1,7 @@
 import { CliBrandIcon, resolveCliDisplayName } from "../CliBrandIcon";
 import { useRef, type ReactNode } from "react";
 import { useConversationHistory } from "../../primitives/useHistoryCursor";
+import { ConversationFindBar } from "./ConversationFindBar";
 import { HistoryBoundary } from "./HistoryBoundary";
 import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import { useI18n } from "../../i18n";
@@ -78,7 +79,20 @@ function resolveDisplayNodeBlockIds(node: ConversationDisplayNode): readonly str
   return [node.blockId];
 }
 
-function renderDisplayNode(node: ConversationDisplayNode, detailMode: ConversationDetailMode) {
+function renderDisplayNode(
+  node: ConversationDisplayNode,
+  detailMode: ConversationDetailMode,
+  match?: string
+) {
+  if (node.kind === "activity_group" && match && node.rawBlockIds.includes(match)) {
+    return (
+      <div className="space-y-2">
+        {node.rawBlockIds.map((id) => (
+          <StreamBlockRow key={id} blockId={id} detailMode="STEPS_COMMANDS" />
+        ))}
+      </div>
+    );
+  }
   if (node.kind === "activity_group") {
     return <TurnActivityDisclosure group={node} detailMode={detailMode} />;
   }
@@ -144,11 +158,16 @@ export function ChatConversationBody({
   const detailMode = useSlice((s) => s.conversationDetailMode);
   const turnDurationMsByTurnId = useSlice((s) => s.turnDurationMsByTurnId);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const match = useSlice((s) => {
+    const find = s.findBySession[s.activeSessionId];
+    return find?.hits[find.index]?.blockId;
+  });
   const waiting = useConversationHistory(activeSessionId);
 
   if (descriptors.length === 0 && !isStreaming) {
     return (
       <>
+        <ConversationFindBar viewport={viewportRef} />
         {waiting && <HistoryBoundary viewportRef={viewportRef} />}
         {!waiting && (empty ?? <ChatEmptyStage />)}
         <div className="solir-thread-column">{row}</div>
@@ -166,6 +185,7 @@ export function ChatConversationBody({
 
   return (
     <div key={activeSessionId} className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
+      <ConversationFindBar viewport={viewportRef} />
       <AutoScrollViewport
         streaming={isStreaming}
         viewportRef={viewportRef}
@@ -180,7 +200,7 @@ export function ChatConversationBody({
             getItemBlockIds={resolveDisplayNodeBlockIds}
             renderItem={(node) => (
               <>
-                {renderDisplayNode(node, detailMode)}
+                {renderDisplayNode(node, detailMode, match)}
                 {node === displayNodes.at(-1) && row}
               </>
             )}
