@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,6 +22,7 @@ type MaaSModelSpec struct {
 
 type MaaSBindingSpec struct {
 	SandboxRoot   string
+	RunDir        string
 	CLI           string
 	Mode          string
 	ProviderID    string
@@ -42,6 +44,13 @@ type CLIMaaSBinding struct {
 	PiProvider string
 	Mode       string
 	ProviderID string
+}
+
+func (s MaaSBindingSpec) RuntimeModel(requested string) string {
+	if s.CLI == "dsh" && s.Mode == "maas" {
+		return s.SelectedModel
+	}
+	return requested
 }
 
 func PrepareCLIMaaSBinding(spec MaaSBindingSpec) (*CLIMaaSBinding, error) {
@@ -241,13 +250,19 @@ func buildPiModelEntry(m MaaSModelSpec, spec MaaSBindingSpec) map[string]any {
 
 func prepareDshMaaS(homeDir string, spec MaaSBindingSpec) (*CLIMaaSBinding, error) {
 	model := pickSelectedModel(spec.SelectedModel, spec.Models)
-	if model == "" {
-		model = "deepseek-flash"
+	if model == "" || model == "auto" {
+		return nil, fmt.Errorf("select a DeepSeek Harness model for this provider")
 	}
-	dshModels := buildDshModelList(model, spec.Models)
+	dshModels := buildDshModelList(spec.Models)
+	if !slices.ContainsFunc(dshModels, func(m MaaSModelSpec) bool { return m.ID == model }) {
+		return nil, fmt.Errorf("model is not assigned to DeepSeek Harness")
+	}
 	patchBytes := renderDshPatchYAML(spec.RootURL, model, dshModels)
 
-	cfgPath := filepath.Join(homeDir, "maas-patch.yml")
+	if !filepath.IsAbs(spec.RunDir) {
+		return nil, fmt.Errorf("a private run directory is required for DeepSeek Harness")
+	}
+	cfgPath := filepath.Join(spec.RunDir, "maas-patch.yml")
 	if err := os.WriteFile(cfgPath, patchBytes, 0o600); err != nil {
 		return nil, err
 	}
@@ -266,7 +281,7 @@ func prepareDshMaaS(homeDir string, spec MaaSBindingSpec) (*CLIMaaSBinding, erro
 	}, nil
 }
 
-func buildDshModelList(fallbackModel string, models []MaaSModelSpec) []MaaSModelSpec {
+func buildDshModelList(models []MaaSModelSpec) []MaaSModelSpec {
 	var out []MaaSModelSpec
 	seen := map[string]struct{}{}
 	for _, m := range models {
@@ -278,15 +293,8 @@ func buildDshModelList(fallbackModel string, models []MaaSModelSpec) []MaaSModel
 			continue
 		}
 		seen[id] = struct{}{}
+		m.ID = id
 		out = append(out, m)
-	}
-	if len(out) == 0 {
-		out = append(out, MaaSModelSpec{
-			ID:              fallbackModel,
-			ContextWindow:   1048576,
-			MaxOutputTokens: 256000,
-			Vision:          true,
-		})
 	}
 	return out
 }
@@ -318,10 +326,12 @@ func renderDshPatchYAML(rootURL, defaultModel string, models []MaaSModelSpec) []
 			sb.WriteString("        inputModalities: [\"text\"]\n")
 		}
 	}
-	sb.WriteString("- id: agent-default-model\n")
-	sb.WriteString("  config:\n")
-	sb.WriteString("    provider: \"deepseek-official\"\n")
-	sb.WriteString("    model: " + quoteYAML(defaultModel) + "\n")
+	for _, id := range []string{"agent-default-model", "acp"} {
+		sb.WriteString("- id: " + id + "\n")
+		sb.WriteString("  config:\n")
+		sb.WriteString("    provider: \"deepseek-official\"\n")
+		sb.WriteString("    model: " + quoteYAML(defaultModel) + "\n")
+	}
 	sb.WriteString("- id: llm-deepseek-account\n")
 	sb.WriteString("  disabled: true\n")
 	return []byte(sb.String())

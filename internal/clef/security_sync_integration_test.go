@@ -13,6 +13,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/maas"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
@@ -302,7 +304,7 @@ func TestMaasSecretsAreRAMOnlyNeverPersistedAndEnvUnsetApplied(t *testing.T) {
 		t.Fatalf("raw maas:<id> key must not leak into child env overlay")
 	}
 	var args []string
-	envUnset, err := env.gw.applyMaasRunBinding(layout.Root, "codex", "gpt-5.4", envOverlay, &args)
+	envUnset, err := applyMaasRunBinding(env.gw.buildMaasBindingSpec(layout.Root, "codex", "gpt-5.4"), envOverlay, &args)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +326,7 @@ func TestMaasSecretsAreRAMOnlyNeverPersistedAndEnvUnsetApplied(t *testing.T) {
 	}
 
 	env.gw.ApplyHostSecrets(nil, []string{MaasSecretKey(providerID)})
-	if _, err := env.gw.applyMaasRunBinding(layout.Root, "codex", "gpt-5.4", map[string]string{}, &args); err == nil {
+	if _, err := applyMaasRunBinding(env.gw.buildMaasBindingSpec(layout.Root, "codex", "gpt-5.4"), map[string]string{}, &args); err == nil {
 		t.Fatal("MaaS must fail closed without a key")
 	}
 	ssrfRes := callPipeRPC(t, localConn, "maas-ssrf", clefpb.ClefOp_CLEF_OP_MAAS_UPSERT_PROVIDER, &clefpb.UpsertMaasProviderRequest{
@@ -633,5 +635,93 @@ func TestBlobChunkIsAddressedToTheFetchingRequest(t *testing.T) {
 	var response clefpb.RpcResponse
 	if err := proto.Unmarshal(body, &response); err != nil || !response.GetOk() || response.GetReqId() != id {
 		t.Fatalf("wrong receipt for %s: %v", id, err)
+	}
+}
+
+func TestDSHManagedRoute(t *testing.T) {
+	g := newTestGatewayEnv(t, t.TempDir(), t.TempDir()).gw
+	layout, err := g.cfg.Policy.Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "test-managed-route-secret"
+	provider := &maas.MaasProvider{
+		ID: "gateway", Enabled: true,
+		RootURL: "https://gateway.example", V1URL: "https://gateway.example/v1",
+		Models:         []maas.MaasModel{{ID: "other"}, {ID: "flash"}, {ID: "pro"}},
+		CLIAssignments: map[string][]string{"dsh": {"flash", "pro"}},
+	}
+	g.ApplyHostSecrets(map[string]string{MaasSecretKey(provider.ID): secret}, nil)
+	g.maasRouting["dsh"] = maas.CLIRoutingConfig{Mode: "maas", ProviderID: provider.ID, DefaultModel: "pro"}
+	g.maasProviders[provider.ID] = provider
+	runtime := &clefpb.CliRuntimeInfo{}
+	g.applyMaasToCLI(runtime, "dsh")
+	if !runtime.Enabled || runtime.DefaultModel != "pro" || !slices.Equal(runtime.Models, provider.CLIAssignments["dsh"]) {
+		t.Fatal("incorrect managed model menu")
+	}
+	bind := func(model string) (map[string]string, []string, error) {
+		env := map[string]string{"DEEPSEEK_API_KEY": "native"}
+		var args []string
+		req := &clefpb.SendPromptRequest{ToolId: "dsh", Model: model}
+		spec := g.turnBinding(layout, "default", t.TempDir(), req)
+		_, err := applyMaasRunBinding(spec, env, &args)
+		return env, args, err
+	}
+	env, args, err := bind("auto")
+	if err != nil || len(args) != 2 || args[0] != "--patch" {
+		t.Fatalf("missing managed patch: %v", err)
+	}
+	profile := layout.ProfileHome("default")
+	if env["DSH_HOME"] != filepath.Join(profile, "maas-homes", provider.ID, "dsh") || env["DEEPSEEK_API_KEY"] != "" || env["SOLIR_MAAS_API_KEY"] != secret {
+		t.Fatal("wrong credential scope")
+	}
+	_, second, err := bind("flash")
+	if err != nil || len(second) != 2 || second[1] == args[1] {
+		t.Fatalf("managed settings shared across runs: %v", err)
+	}
+	data, err := os.ReadFile(args[1])
+	patch := string(data)
+	if err != nil || strings.Contains(patch, "other") || strings.Contains(patch, secret) || !strings.Contains(patch, "- id: acp\n") || strings.Count(patch, `model: "pro"`) != 2 {
+		t.Fatalf("wrong model patch: %v", err)
+	}
+	assertDSHProfileBinding(t, env, profile)
+	if _, _, err := bind("other"); err == nil {
+		t.Error("unassigned model accepted")
+	}
+	provider.CLIAssignments["dsh"] = []string{"stale"}
+	if _, _, err := bind("auto"); err == nil {
+		t.Error("missing model silently synthesized")
+	}
+	provider.CLIAssignments = nil
+	if _, _, err := bind("auto"); err == nil {
+		t.Error("empty assignment exposed the complete catalog")
+	}
+	provider.Enabled = false
+	g.applyMaasToCLI(runtime, "dsh")
+	if runtime.Enabled || len(runtime.Models) != 0 || runtime.DefaultModel != "" {
+		t.Fatal("disabled provider offered models")
+	}
+	if _, _, err := bind("auto"); err == nil {
+		t.Error("disabled provider silently used the native account")
+	}
+}
+
+func assertDSHProfileBinding(t *testing.T, env map[string]string, profile string) {
+	t.Helper()
+	turn := adapters.TurnRequest{ToolID: "dsh", Env: env}
+	account := profileBinding(&turn, profile)
+	native := filepath.Join(profile, ".dsh")
+	if err := os.MkdirAll(native, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(native, ".credentials.yaml"), []byte("native"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if profileBinding(&turn, profile) != account {
+		t.Error("native login invalidated a managed conversation")
+	}
+	env["SOLIR_MAAS_API_KEY"] = "rotated"
+	if profileBinding(&turn, profile) == account {
+		t.Error("managed credential change retained an earlier conversation")
 	}
 }
