@@ -48,6 +48,7 @@ export const PROJECT_OVERVIEW_SECTIONS = ["threads", "memory", "artifacts", "dag
 export type ProjectOverviewSection = (typeof PROJECT_OVERVIEW_SECTIONS)[number];
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
 export const WORKBENCH_TABS = [
+  "processes",
   "files",
   "diff",
   "tasks",
@@ -198,6 +199,9 @@ export interface StaveState
   readonly lastSeqBySession: Readonly<Record<string, number>>;
   readonly loadedSessionIds: Readonly<Record<string, true>>;
   readonly loadingSessionIds: Readonly<Record<string, true>>;
+  readonly processesBySession: Readonly<
+    Record<string, import("./sessionProcesses").SessionProcessList>
+  >;
   readonly findBySession: Readonly<Record<string, import("./conversationFind").ConversationFind>>;
   readonly historyActions: Readonly<Record<string, import("./historyAction").HistoryAction>>;
   readonly historyBySession: Readonly<

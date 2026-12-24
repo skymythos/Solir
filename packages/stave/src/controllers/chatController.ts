@@ -22,10 +22,12 @@ import { openSideChat } from "./sideChatController";
 import { historyAction } from "./historyActions";
 
 import { controlGoal } from "./sessionGoal";
+import { sessionProcesses } from "./sessionProcesses";
 import { conversationFind } from "./conversationFind";
 export type ChatHandlers = Pick<
   ParsedIntentRegistry,
   | "sidechat.open"
+  | "session.processes"
   | "session.goal"
   | "conversation.find"
   | "history.action"
@@ -217,6 +219,7 @@ async function handleSideChatSend(
 export function createChatHandlers(ctx: ControllerContext): ChatHandlers {
   return {
     "sidechat.open": (intent) => openSideChat(ctx, intent, handleChatSend),
+    "session.processes": (intent) => sessionProcesses(ctx, intent),
     "session.goal": (intent) => controlGoal(ctx, intent),
     "conversation.find": (intent) => conversationFind(ctx, intent),
     "history.action": (intent) => historyAction(ctx, intent),

@@ -96,6 +96,7 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 	}
 	w.stateMu.Lock()
 	w.threads[parsed.sessionID] = id
+	w.rememberOwner(parsed, id)
 	w.stateMu.Unlock()
 	return id, nil
 }

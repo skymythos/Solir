@@ -6,6 +6,8 @@ import {
   FRAME_KIND,
   fromBinary,
   SessionSchema,
+  SessionProcessesRequestSchema,
+  SessionProcessesResponseSchema,
   SessionSearchRequestSchema,
   SessionSearchResponseSchema,
   SyncDeltaSchema,
@@ -126,5 +128,32 @@ describe("Conversation control", () => {
     send(2n, "Current");
     expect(state().sessions[0]?.goal).toBeUndefined();
     expect(state().sessions[0]?.goalVersion).toBe(3);
+  });
+  it("never stops a process from a stale list", async ({ onTestFinished }) => {
+    const { graph, state, handlers, dispatch, requests } = await setup();
+    onTestFinished(() => graph.dispose());
+    const op = ClefOp.SESSION_PROCESSES;
+    handlers[op] = () =>
+      toBinary(
+        SessionProcessesResponseSchema,
+        create(SessionProcessesResponseSchema, {
+          sessionId,
+          available: true,
+          revision: "live",
+          processes: [{ processId: "server", command: "dev" }],
+        })
+      );
+    const command = { kind: "session.processes", sessionId } as const;
+    await dispatch({ ...command, action: "list" });
+    expect(state().processesBySession[sessionId]?.snapshot?.revision).toBe("live");
+    await dispatch({ ...command, action: "stop", revision: "expired", processId: "server" });
+    await dispatch({ ...command, action: "stop-all", revision: "expired" });
+    await dispatch({ ...command, action: "stop", revision: "live", processId: "server" });
+    expect(
+      requests(op).map((r) => fromBinary(SessionProcessesRequestSchema, r.payload))
+    ).toMatchObject([
+      { action: "list" },
+      { action: "stop", revision: "live", sessionId, processId: "server" },
+    ]);
   });
 });

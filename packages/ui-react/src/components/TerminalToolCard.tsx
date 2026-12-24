@@ -1,18 +1,7 @@
 import { useState } from "react";
-import { CopyButton } from "./CopyButton";
+import { TerminalHeaderActions } from "./TerminalToolActions";
 import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ClipboardList,
-  ClipboardCopy,
-  Globe,
-  Loader2,
-  Plug,
-  Terminal,
-  XCircle,
-} from "lucide-react";
+import { Check, Globe, Loader2, Plug, Terminal, XCircle } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";
 import { formatToolContent } from "../lib/formatToolContent";
 import { formatShortDuration, isBlockFailed } from "../lib/turnActivityModel";
@@ -99,50 +88,6 @@ function TerminalExitFooter({
         <span>{badge.label}</span>
       </span>
       {duration && <span className="font-mono text-[10.5px] tabular-nums">{duration}</span>}
-    </div>
-  );
-}
-
-function ToolChevron({
-  canExpand,
-  expanded,
-}: {
-  readonly canExpand: boolean;
-  readonly expanded: boolean;
-}) {
-  if (!canExpand) return null;
-  if (expanded) return <ChevronDown className="size-3.5" />;
-  return <ChevronRight className="size-3.5" />;
-}
-
-interface TerminalHeaderActionsProps {
-  readonly commandText: string;
-  readonly output: string;
-  readonly durationText: string;
-  readonly expanded: boolean;
-  readonly canExpand: boolean;
-  readonly t: TranslateFn;
-}
-
-function TerminalHeaderActions(p: TerminalHeaderActionsProps) {
-  return (
-    <div className="flex shrink-0 items-center gap-1 text-muted-foreground">
-      <div className="flex gap-0.5 transition-opacity group-hover/tool:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:opacity-0">
-        {p.commandText && (
-          <CopyButton
-            content={p.commandText}
-            icon={ClipboardCopy}
-            label={p.t("stream.copyCommand")}
-          />
-        )}
-        {p.output && (
-          <CopyButton content={p.output} icon={ClipboardList} label={p.t("stream.copyOutput")} />
-        )}
-      </div>
-      {!p.expanded && p.durationText && (
-        <span className="font-mono text-[10.5px] tabular-nums">{p.durationText}</span>
-      )}
-      <ToolChevron canExpand={p.canExpand} expanded={p.expanded} />
     </div>
   );
 }
@@ -246,6 +191,7 @@ export function TerminalToolCard({
           </span>
         </button>
         <TerminalHeaderActions
+          block={block}
           commandText={vm.commandText}
           output={vm.output}
           durationText={vm.durationText}

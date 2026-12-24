@@ -55,9 +55,11 @@ type codexWorker struct {
 	pendingMu sync.Mutex
 	pending   map[string]chan rpcReply
 
-	stateMu sync.Mutex
-	threads map[string]string
-	turns   map[string]*codexActiveTurn
+	stateMu   sync.Mutex
+	processMu sync.Mutex
+	owners    map[string]processOwner
+	threads   map[string]string
+	turns     map[string]*codexActiveTurn
 
 	broken     atomic.Bool
 	stderrDone chan struct{}
@@ -539,6 +541,7 @@ func (a *CodexAppServerAdapter) DropSession(sessionID string) {
 	for _, w := range workers {
 		w.stateMu.Lock()
 		delete(w.threads, sid)
+		delete(w.owners, sid)
 		w.stateMu.Unlock()
 	}
 }

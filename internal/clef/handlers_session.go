@@ -60,6 +60,7 @@ func (g *Gateway) registerSessionHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_REVISE] = g.opSessionRevise
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_COMPACT] = g.opSessionCompact
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PROCESSES] = g.opSessionProcesses
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_GOAL] = g.opSessionGoal
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEARCH] = g.opSessionSearch
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_FORK] = g.opSessionFork
