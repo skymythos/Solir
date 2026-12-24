@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -221,19 +220,11 @@ func (g *Gateway) copyBranchEvents(ctx context.Context, fork *clefpb.Session, ev
 	return nil
 }
 
-func (g *Gateway) readAttachmentRef(owner, uri string) ([]byte, error) {
-	_, path, err := g.cfg.Sessions.ResolveAttachmentURI(owner, uri)
-	if err != nil {
-		return nil, err
-	}
-	return os.ReadFile(path)
-}
-
 func (g *Gateway) copyForkAttachment(owner, target, ref string) (string, error) {
 	if !strings.HasPrefix(ref, "solir://attachments/") {
 		return ref, nil
 	}
-	data, err := g.readAttachmentRef(owner, ref)
+	data, err := g.cfg.Sessions.ReadAttachmentURI(owner, ref)
 	if err != nil {
 		return "", err
 	}
@@ -244,7 +235,7 @@ func (g *Gateway) copyForkAttachment(owner, target, ref string) (string, error) 
 func (g *Gateway) forkPayload(ev sessionlog.EventEnvelope, target string) (map[string]any, error) {
 	raw := ev.Payload
 	if ev.AttachmentURI != "" {
-		data, err := g.readAttachmentRef(ev.SessionID, ev.AttachmentURI)
+		data, err := g.cfg.Sessions.ReadAttachmentURI(ev.SessionID, ev.AttachmentURI)
 		if err != nil {
 			return nil, err
 		}

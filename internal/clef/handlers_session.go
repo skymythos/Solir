@@ -1452,26 +1452,16 @@ func (g *Gateway) checkPromptAttachments(sess *clefpb.Session, refs []string) er
 	if sess.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
 		return errors.New("remote sessions do not support local attachments")
 	}
+	remaining := maxAttachmentUploadBytes
 	for i, raw := range refs {
 		refs[i] = strings.TrimSpace(raw)
-		if _, _, err := g.attachmentSource(sess.GetId(), refs[i]); err != nil {
+		source, err := g.attachmentSource(sess.GetId(), refs[i], remaining)
+		if err != nil {
 			return err
 		}
+		remaining -= len(source.data)
 	}
 	return nil
-}
-
-func (g *Gateway) attachmentSource(sessionID, ref string) (digest, source string, err error) {
-	if strings.HasPrefix(ref, "solir://attachments/") {
-		if g.cfg.Sessions == nil {
-			return "", "", errors.New("session log unavailable")
-		}
-		return g.cfg.Sessions.ResolveAttachmentURI(sessionID, ref)
-	}
-	if g.cfg.Policy == nil || !g.cfg.Policy.IsPathWithinAllowedScope(ref) {
-		return "", "", fmt.Errorf("attachment path %q is outside allowed sandbox scope", ref)
-	}
-	return "", filepath.Clean(ref), nil
 }
 
 func appendBuiltinA2UISkillPrompt(existing string) string {

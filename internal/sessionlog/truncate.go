@@ -46,6 +46,7 @@ func (s *Store) TruncateAfterSeq(sessionID string, upToSeq int64) (SessionSummar
 		return SessionSummary{}, err
 	}
 
+	s.sweepResponses(sid, retained)
 	s.restoreEventsLocked(sum, retained)
 	sum.Epoch++
 	sum.UpdatedAt = time.Now().UTC()

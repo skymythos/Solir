@@ -2,8 +2,6 @@ package sessionlog
 
 import (
 	"bufio"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +45,8 @@ const (
 )
 
 type EventEnvelope struct {
+	Restored       bool            `json:"restored,omitempty"`
+	Responses      []string        `json:"responses,omitempty"`
 	SourceTurn     *SourceTurn     `json:"sourceTurn,omitempty"`
 	Origin         *Origin         `json:"origin,omitempty"`
 	Run            *RunFact        `json:"run,omitempty"`
@@ -449,75 +449,6 @@ func (s *Store) readSessionEventsLocked(sessionID validatedSessionID, sinceSeq i
 	return out, nil
 }
 
-func (s *Store) ReadAttachment(sessionID, digest string) ([]byte, error) {
-	sessionID = sanitizeID(sessionID)
-	digest = sanitizeHex(digest)
-	if sessionID == "" || digest == "" {
-		return nil, errors.New("invalid attachment coordinates")
-	}
-	path := filepath.Join(s.rootDir, sessionID, "attachments", digest)
-	return os.ReadFile(path)
-}
-
-func (s *Store) StoreAttachment(sessionID string, data []byte) (digest, uri string, err error) {
-	sid, err := parseSessionID(sessionID)
-	if err != nil {
-		return "", "", err
-	}
-	if len(data) == 0 {
-		return "", "", errors.New("attachment content is required")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	digest, err = s.writeAttachmentLocked(sid, data)
-	if err != nil {
-		return "", "", err
-	}
-	uri = fmt.Sprintf("solir://attachments/%s/%s", sid, digest)
-	return digest, uri, nil
-}
-
-func (s *Store) ResolveAttachmentURI(owner, uri string) (digest, path string, err error) {
-	raw, ok := strings.CutPrefix(uri, "solir://attachments/"+owner+"/")
-	if !ok || sanitizeID(owner) == "" || sanitizeHex(raw) != raw || raw == "" {
-		return "", "", errors.New("invalid attachment for this session")
-	}
-	path = filepath.Join(s.rootDir, owner, "attachments", raw)
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", "", errors.New("attachment not found")
-	}
-	return raw, path, nil
-}
-
-func (s *Store) writeAttachmentLocked(sessionID validatedSessionID, data []byte) (string, error) {
-	sum := sha256.Sum256(data)
-	digest := hex.EncodeToString(sum[:])
-	attachDir := filepath.Join(s.rootDir, string(sessionID), "attachments")
-	if err := os.MkdirAll(attachDir, 0o700); err != nil {
-		return "", err
-	}
-	target := filepath.Join(attachDir, digest)
-	if _, err := os.Stat(target); err == nil {
-		return digest, nil
-	}
-	tmp := target + ".tmp"
-	committed := false
-	defer func() {
-		if !committed {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		return "", err
-	}
-	committed = true
-	return digest, nil
-}
-
 func (s *Store) rebuildIndex() error {
 	entries, err := os.ReadDir(s.rootDir)
 	if err != nil {
@@ -555,6 +486,7 @@ func (s *Store) rebuildSessionDir(id string) error {
 		sum.UpdatedAt = events[len(events)-1].CreatedAt
 	}
 	s.restoreEventsLocked(&sum, events)
+	s.sweepResponses(validatedSessionID(id), events)
 	s.summaries[id] = &sum
 	return nil
 }
@@ -653,19 +585,6 @@ func sanitizeID(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "." || strings.ContainsAny(raw, "/\\\x00\r\n") || strings.Contains(raw, "..") {
 		return ""
-	}
-	return raw
-}
-
-func sanitizeHex(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if len(raw) != 64 {
-		return ""
-	}
-	for _, r := range raw {
-		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
-			return ""
-		}
 	}
 	return raw
 }

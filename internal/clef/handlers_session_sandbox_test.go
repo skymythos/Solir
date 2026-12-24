@@ -228,6 +228,41 @@ func TestOpSessionUploadAttachmentStoresInsideSandboxSessionDir(t *testing.T) {
 	}
 }
 
+func TestReeditedImageUsesVerifiedBytes(t *testing.T) {
+	g, _ := newWave2BGateway(t, nil)
+	const id = "sess-checked"
+	original := []byte("previously generated")
+	digest, uri, err := g.cfg.Sessions.StoreAttachment(id, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.attachmentSource(id, uri, len(original)-1); err == nil {
+		t.Fatal("exceeded remaining attachment budget")
+	}
+	_, file, err := g.cfg.Sessions.ResolveAttachmentURI(id, uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := g.attachmentSource(id, uri, len(original))
+	if err != nil || src.name != digest {
+		t.Fatal("invalid image scope", err)
+	}
+	if err = os.WriteFile(file, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), src.name)
+	if err = stageUpload(src.data, dest); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || string(got) != string(original) {
+		t.Fatalf("verified bytes changed: %q, %v", got, err)
+	}
+	if _, err = g.attachmentSource(id, uri, len(original)); err == nil {
+		t.Fatal("reused altered file")
+	}
+}
+
 type captureExecDriver struct {
 	sandbox.Driver
 	spec sandbox.ExecSpec
