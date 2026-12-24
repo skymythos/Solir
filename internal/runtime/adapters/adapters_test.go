@@ -798,7 +798,7 @@ func TestRouterAutoNegotiationAndFallback(t *testing.T) {
 		t.Fatalf("router gemini ACP turn failed: res=%+v err=%v", acpRes, err)
 	}
 
-	if err := router.CompactThread(context.Background(), "sess-r-claude"); !errors.Is(err, ErrSessionNotActive) {
+	if err := router.CompactThread(context.Background(), "claude", "sess-r-claude"); !errors.Is(err, ErrSessionNotActive) {
 		t.Fatalf("expected no retained session without a runtime session ID, got %v", err)
 	}
 }

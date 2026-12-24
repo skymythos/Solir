@@ -1,4 +1,7 @@
 {
+  "agent.compactStarted": "Context compaction started.",
+  "agent.compactFailed": "Could not start context compaction. Check the current thread and try again.",
+  "agent.unavailable": "This command is unavailable for the current agent or conversation.",
   "decision.unbound": "Project request · No linked thread",
   "decision.pending": "{{count}} pending",
   "decision.approved": "Allowed once",

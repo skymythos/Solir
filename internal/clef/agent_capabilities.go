@@ -39,3 +39,7 @@ func agentCapabilities(c adapters.Capabilities) *clefpb.AgentCapabilities {
 		NegotiatesImageInput: c.NegotiatesImageInput,
 	}
 }
+
+func compactTargetMatches(in *clefpb.CompactSessionRequest, s *clefpb.Session) bool {
+	return in.ExpectedToolId != "" && in.ExpectedToolId == s.ToolId && in.ExpectedRevision == s.Revision
+}

@@ -186,7 +186,7 @@ func TestDispatchHookExecutesScrubbedPayloadAndBlocksExitCode2(t *testing.T) {
 	}
 
 	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_COMPACT, &clefpb.CompactSessionRequest{
-		SessionId: sess.GetId(),
+		SessionId: sess.GetId(), ExpectedToolId: "claude", ExpectedRevision: gw.sessionSnapshot(sess.Id).Revision,
 	}); err == nil || !strings.Contains(err.Error(), "compact denied") {
 		t.Fatalf("expected PRE_COMPACT exit 2 to block compact, got err=%v", err)
 	}
