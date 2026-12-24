@@ -192,6 +192,7 @@ export function mapSession(pb: Session): SessionSummary {
     ...sessionOrigin(pb),
     latestRun: pb.latestRun,
     compactReady: pb.compactReady,
+    agentCapabilities: pb.agentCapabilities,
     revision: pb.revision,
     verifiedChange: pb.verifiedChange,
     agentProfileId: pb.agentProfileId || undefined,
