@@ -549,7 +549,7 @@ func (g *Gateway) readProjectDocument(ctx context.Context, reader *projects.Mana
 	if readErr != nil {
 		return nil, readErr
 	}
-	return &clefpb.ReadFileResponse{
+	result := &clefpb.ReadFileResponse{RootKey: in.RootKey,
 		RelPath:   meta.Path,
 		Revision:  meta.Revision,
 		MediaType: meta.MediaType,
@@ -557,7 +557,11 @@ func (g *Gateway) readProjectDocument(ctx context.Context, reader *projects.Mana
 		RawBytes:  data,
 		TotalSize: meta.Size,
 		Truncated: truncated,
-	}, nil
+	}
+	if in.GetIncludeDocument() {
+		g.officePreview(ctx, result)
+	}
+	return result, nil
 }
 
 func (g *Gateway) readPreviewDocument(ctx context.Context, in *clefpb.ReadFileRequest, meta projects.SessionFileEntry, f io.Reader) (*clefpb.ReadFileResponse, error) {
@@ -686,6 +690,9 @@ func (g *Gateway) opProjectWriteFile(ctx context.Context, conn *peerConn, req *c
 		return nil, err
 	}
 	if hostID := g.sshHostForProject(in.GetProjectId()); hostID != "" {
+		if len(in.GetDocumentEdits()) > 0 {
+			return nil, protectedReview()
+		}
 		var resp clefpb.WriteFileResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PROJECT_WRITE_FILE, &in, &resp); err != nil {
 			return nil, err
@@ -697,7 +704,21 @@ func (g *Gateway) opProjectWriteFile(ctx context.Context, conn *peerConn, req *c
 	if _, err := g.resolveWritableSessionDir(in.GetProjectId(), in.GetSessionId()); err != nil {
 		return nil, err
 	}
-	meta, err := g.projects.WriteWorkspaceFile(in.GetProjectId(), "project", in.GetSessionId(), in.GetRelPath(), []byte(in.GetContent()), in.GetExpectedRevision())
+	data := []byte(in.GetContent())
+	if len(in.GetDocumentEdits()) > 0 {
+		if !localToolUser(conn) {
+			return nil, protectedReview()
+		}
+		updated, err := g.editDocument(ctx, &in)
+		if err != nil {
+			return nil, err
+		}
+		data = updated
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	meta, err := g.projects.WriteWorkspaceFile(in.GetProjectId(), "project", in.GetSessionId(), in.GetRelPath(), data, in.GetExpectedRevision())
 	if err != nil {
 		return nil, err
 	}
