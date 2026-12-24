@@ -1,6 +1,6 @@
 {
   "bundledSeq": 2,
-  "schemaHash": "45908e51b84c29c6",
+  "schemaHash": "62c655dfe1fc524c",
   "keys": [
     "nav.automation",
     "toolbar.openDrawer",
@@ -86,6 +86,14 @@
     "approval.rememberHint",
     "approval.rememberHost",
     "approval.hostHint",
-    "approval.runTurn"
+    "approval.runTurn",
+    "browser.cancel",
+    "browser.browsePrompt",
+    "browser.toolsPrompt",
+    "browser.debugPrompt",
+    "browser.enablePrompt",
+    "browser.publisher",
+    "browser.pageAccess",
+    "browser.enableExtension"
   ]
 }

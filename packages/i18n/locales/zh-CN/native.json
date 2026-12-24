@@ -83,5 +83,13 @@
   "composer.slashTitle": "挂载 Skill 或 MCP",
   "composer.slashEmpty": "没有匹配的 Skill 或 MCP 服务",
   "composer.clearQuote": "取消引用",
-  "browser.reload": "刷新"
+  "browser.reload": "刷新",
+  "browser.cancel": "取消",
+  "browser.browsePrompt": "允许浏览此网站吗？",
+  "browser.toolsPrompt": "允许在此网站使用页面工具吗？",
+  "browser.debugPrompt": "允许在此网站使用开发者工具吗？",
+  "browser.enablePrompt": "启用 {{name}} 吗？",
+  "browser.publisher": "开发者团队 {{id}}",
+  "browser.pageAccess": "只有你手动运行扩展时，它才能访问当前页面。扩展无法访问私密预览。",
+  "browser.enableExtension": "启用扩展"
 }

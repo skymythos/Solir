@@ -87,13 +87,21 @@ enum class SolirTextKey(val index: Int) {
     APPROVAL_REMEMBER_HOST(82),
     APPROVAL_HOST_HINT(83),
     APPROVAL_RUN_TURN(84),
+    BROWSER_CANCEL(85),
+    BROWSER_BROWSE_PROMPT(86),
+    BROWSER_TOOLS_PROMPT(87),
+    BROWSER_DEBUG_PROMPT(88),
+    BROWSER_ENABLE_PROMPT(89),
+    BROWSER_PUBLISHER(90),
+    BROWSER_PAGE_ACCESS(91),
+    BROWSER_ENABLE_EXTENSION(92),
 }
 
 object SolirBundledI18n {
     const val BUNDLED_SEQ: Int = 2
-    const val SCHEMA_HASH: String = "45908e51b84c29c6"
-    const val REVISION: String = "7aa8198f416ccfa4"
-    const val KEY_COUNT: Int = 85
+    const val SCHEMA_HASH: String = "62c655dfe1fc524c"
+    const val REVISION: String = "d46569403243527f"
+    const val KEY_COUNT: Int = 93
 
     val enUS: List<String> = listOf(
         "Automation",
@@ -181,6 +189,14 @@ object SolirBundledI18n {
         "Always allow this host",
         "Only this host across all local projects. Revoke in Settings under Trust.",
         "Allow this turn to run?",
+        "Cancel",
+        "Allow browsing this site?",
+        "Allow page tools on this site?",
+        "Allow developer tools on this site?",
+        "Enable {{name}}?",
+        "Developer team {{id}}",
+        "Page access requires a manual action. Private previews are excluded.",
+        "Enable Extension",
     )
 
     val zhCN: List<String> = listOf(
@@ -269,6 +285,14 @@ object SolirBundledI18n {
         "始终允许此域名",
         "本机所有项目，仅此域名。可在设置信任记录中撤销。",
         "允许运行本轮任务？",
+        "取消",
+        "允许浏览此网站吗？",
+        "允许在此网站使用页面工具吗？",
+        "允许在此网站使用开发者工具吗？",
+        "启用 {{name}} 吗？",
+        "开发者团队 {{id}}",
+        "只有你手动运行扩展时，它才能访问当前页面。扩展无法访问私密预览。",
+        "启用扩展",
     )
 
     fun normalizeLocale(raw: String): String =

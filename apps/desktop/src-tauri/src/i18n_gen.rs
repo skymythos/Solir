@@ -2,9 +2,9 @@
 #![allow(dead_code)]
 
 pub const NATIVE_I18N_BUNDLED_SEQ: u64 = 2;
-pub const NATIVE_I18N_SCHEMA_HASH: &str = "45908e51b84c29c6";
-pub const NATIVE_I18N_REVISION: &str = "7aa8198f416ccfa4";
-pub const NATIVE_I18N_KEY_COUNT: usize = 85;
+pub const NATIVE_I18N_SCHEMA_HASH: &str = "62c655dfe1fc524c";
+pub const NATIVE_I18N_REVISION: &str = "d46569403243527f";
+pub const NATIVE_I18N_KEY_COUNT: usize = 93;
 
 #[repr(usize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,9 +94,17 @@ pub enum SolirTextKey {
     ApprovalRememberHost = 82,
     ApprovalHostHint = 83,
     ApprovalRunTurn = 84,
+    BrowserCancel = 85,
+    BrowserBrowsePrompt = 86,
+    BrowserToolsPrompt = 87,
+    BrowserDebugPrompt = 88,
+    BrowserEnablePrompt = 89,
+    BrowserPublisher = 90,
+    BrowserPageAccess = 91,
+    BrowserEnableExtension = 92,
 }
 
-pub const EN_US_TABLE: [&str; 85] = [
+pub const EN_US_TABLE: [&str; 93] = [
     "Automation",
     "Open navigation drawer",
     "Expand sidebar",
@@ -182,9 +190,17 @@ pub const EN_US_TABLE: [&str; 85] = [
     "Always allow this host",
     "Only this host across all local projects. Revoke in Settings under Trust.",
     "Allow this turn to run?",
+    "Cancel",
+    "Allow browsing this site?",
+    "Allow page tools on this site?",
+    "Allow developer tools on this site?",
+    "Enable {{name}}?",
+    "Developer team {{id}}",
+    "Page access requires a manual action. Private previews are excluded.",
+    "Enable Extension",
 ];
 
-pub const ZH_CN_TABLE: [&str; 85] = [
+pub const ZH_CN_TABLE: [&str; 93] = [
     "自动化",
     "打开导航抽屉",
     "展开侧栏",
@@ -270,6 +286,14 @@ pub const ZH_CN_TABLE: [&str; 85] = [
     "始终允许此域名",
     "本机所有项目，仅此域名。可在设置信任记录中撤销。",
     "允许运行本轮任务？",
+    "取消",
+    "允许浏览此网站吗？",
+    "允许在此网站使用页面工具吗？",
+    "允许在此网站使用开发者工具吗？",
+    "启用 {{name}} 吗？",
+    "开发者团队 {{id}}",
+    "只有你手动运行扩展时，它才能访问当前页面。扩展无法访问私密预览。",
+    "启用扩展",
 ];
 
 pub fn normalize_locale(raw: &str) -> &'static str {
@@ -280,7 +304,7 @@ pub fn normalize_locale(raw: &str) -> &'static str {
     }
 }
 
-pub fn bundled_table(locale: &str) -> &'static [&'static str; 85] {
+pub fn bundled_table(locale: &str) -> &'static [&'static str; 93] {
     if normalize_locale(locale) == "zh-CN" {
         &ZH_CN_TABLE
     } else {
