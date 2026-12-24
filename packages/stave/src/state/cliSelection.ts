@@ -18,6 +18,7 @@ function resolveAutoCliId(clis: readonly CLIRuntimeInfo[]): string {
 function supportedModel(cli: CLIRuntimeInfo | undefined, preferred?: string) {
   const model = preferred?.trim();
   if (!model) return "";
+  if (model === "auto") return model;
   if (!cli?.models.length || cli.models.includes(model)) return model;
   return "";
 }
@@ -71,7 +72,7 @@ function projectOptions(
   current?: string
 ) {
   const models = (caps.models.length && caps.models) || cli.models;
-  const effortMatches = !current || !selected || selected === current;
+  const effortMatches = matchesActiveModel(selected, current);
   const projected = { ...cli, models, defaultModel: caps.currentModel || cli.defaultModel };
   if (!effortMatches || !caps.effortLevels.length) return projected;
   return {
@@ -102,6 +103,19 @@ export function resolveCliSelection(
     selectedCli: nextCli,
     ...resolveSelectedModelAndEffort(cliEntry, session?.model, session?.effort),
   };
+}
+
+export function isAutomaticModel(model?: string) {
+  return !model || model === "auto";
+}
+
+export function matchesActiveModel(selected?: string, current?: string) {
+  return !current || isAutomaticModel(selected) || current === selected;
+}
+
+export function runtimeModel(cli: CLIRuntimeInfo | undefined, selected: string): string {
+  if (isAutomaticModel(selected)) return cli?.defaultModel || selected;
+  return selected;
 }
 
 export function resolveModelEffortLevels(
