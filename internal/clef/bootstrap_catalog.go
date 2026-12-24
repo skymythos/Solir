@@ -68,11 +68,15 @@ func resolveBootstrapCLICatalog(id string, entry tools.ToolEntry) tools.RuntimeM
 }
 
 func (g *Gateway) applyMaasToCLI(pb *clefpb.CliRuntimeInfo, cliID string) {
-	cfg, ok := g.maasRouting[cliID]
-	if !ok || cfg.Mode != "maas" {
+	cfg := g.maasRouting[cliID]
+	if cfg.Mode != "maas" {
 		return
 	}
 	prov := g.maasProviders[cfg.ProviderID]
+	if cliID == "dsh" {
+		applyDSHCatalog(pb, prov, cfg)
+		return
+	}
 	if prov == nil || !prov.Enabled {
 		return
 	}
@@ -98,6 +102,48 @@ func (g *Gateway) applyMaasToCLI(pb *clefpb.CliRuntimeInfo, cliID string) {
 	if w := pb.ModelContextWindows[pb.DefaultModel]; w > 0 {
 		pb.DefaultContextWindow = w
 	}
+}
+
+func applyDSHCatalog(pb *clefpb.CliRuntimeInfo, prov *maas.MaasProvider, cfg maas.CLIRoutingConfig) {
+	pb.Mode, pb.ProviderId = cfg.Mode, cfg.ProviderID
+	pb.Models, pb.DefaultModel, pb.ProviderName = nil, "", ""
+	pb.ModelContextWindows, pb.DefaultContextWindow, pb.Enabled = nil, 0, false
+	if prov == nil || !prov.Enabled {
+		return
+	}
+	choices, selected := dshRoutedModels(prov, cfg.DefaultModel)
+	pb.DefaultModel, pb.ProviderName, pb.Enabled = selected, prov.Name, len(choices) > 0
+	pb.ModelContextWindows = make(map[string]int64, len(choices))
+	for _, model := range choices {
+		pb.Models = append(pb.Models, model.ID)
+		if model.ContextWindow > 0 {
+			pb.ModelContextWindows[model.ID] = int64(model.ContextWindow)
+		}
+	}
+	pb.DefaultContextWindow = pb.ModelContextWindows[selected]
+}
+
+func dshRoutedModels(prov *maas.MaasProvider, preferred string) ([]maas.MaasModel, string) {
+	catalog := make(map[string]maas.MaasModel, len(prov.Models))
+	for _, model := range prov.Models {
+		if model.ID != "" && model.ID != "auto" {
+			catalog[model.ID] = model
+		}
+	}
+	var choices []maas.MaasModel
+	var selected string
+	for _, id := range prov.CLIAssignments["dsh"] {
+		model, ok := catalog[id]
+		if !ok {
+			continue
+		}
+		if selected == "" || id == preferred {
+			selected = id
+		}
+		choices = append(choices, model)
+		delete(catalog, id)
+	}
+	return choices, selected
 }
 
 func buildBootstrapSkills(userHome string, grant sandbox.DiscoveryGrant) []*clefpb.SkillInfo {

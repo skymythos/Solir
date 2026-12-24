@@ -21,7 +21,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
-	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
@@ -1702,12 +1701,10 @@ func appendAttachmentsToPrompt(prompt string, attachments []string) string {
 	return prompt + "\n\nAttached files:\n- " + strings.Join(attachments, "\n- ")
 }
 
-func (g *Gateway) applyMaasRunBinding(
-	sandboxRoot, toolID, selectedModel string,
-	env map[string]string,
-	args *[]string,
-) ([]string, error) {
-	spec := g.buildMaasBindingSpec(sandboxRoot, strings.ToLower(toolID), selectedModel)
+func applyMaasRunBinding(spec isolation.MaaSBindingSpec, env map[string]string, args *[]string) ([]string, error) {
+	if spec.Mode == "maas" && spec.RootURL == "" {
+		return nil, fmt.Errorf("provider %s is unavailable, check Settings > Models", spec.ProviderID)
+	}
 	if spec.Mode == "maas" && strings.TrimSpace(spec.APIKey) == "" {
 		return nil, fmt.Errorf("missing API key for %s, configure the provider in Settings > Models", spec.ProviderID)
 	}
@@ -1725,19 +1722,28 @@ func (g *Gateway) applyMaasRunBinding(
 
 func (g *Gateway) buildMaasBindingSpec(sandboxRoot, cliID, selectedModel string) isolation.MaaSBindingSpec {
 	g.stateMu.RLock()
-	cfg, ok := g.maasRouting[cliID]
-	var prov *maas.MaasProvider
-	if ok && cfg.Mode == "maas" {
-		prov = g.maasProviders[cfg.ProviderID]
-	}
-	g.stateMu.RUnlock()
-
-	if prov == nil || !prov.Enabled {
+	defer g.stateMu.RUnlock()
+	cfg := g.maasRouting[cliID]
+	if cfg.Mode != "maas" {
 		return isolation.MaaSBindingSpec{CLI: cliID, Mode: "native"}
 	}
+	prov := g.maasProviders[cfg.ProviderID]
+	if prov == nil || !prov.Enabled {
+		if cliID == "dsh" {
+			return isolation.MaaSBindingSpec{CLI: cliID, Mode: "maas", ProviderID: cfg.ProviderID}
+		}
+		return isolation.MaaSBindingSpec{CLI: cliID, Mode: "native"}
+	}
+	available := prov.Models
 	modelID := fallbackStr(selectedModel, cfg.DefaultModel)
-	models := make([]isolation.MaaSModelSpec, 0, len(prov.Models))
-	for _, m := range prov.Models {
+	if cliID == "dsh" {
+		available, modelID = dshRoutedModels(prov, cfg.DefaultModel)
+		if selectedModel != "" && !strings.EqualFold(selectedModel, "auto") {
+			modelID = selectedModel
+		}
+	}
+	models := make([]isolation.MaaSModelSpec, 0, len(available))
+	for _, m := range available {
 		models = append(models, isolation.MaaSModelSpec{
 			ID: m.ID, ContextWindow: m.ContextWindow, MaxOutputTokens: m.MaxOutputTokens,
 			Reasoning: m.Reasoning, Vision: m.Vision,

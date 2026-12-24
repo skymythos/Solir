@@ -253,7 +253,8 @@ func (g *Gateway) prepareTurnRequest(
 	layout = layout.ForTool(toolID)
 	extraArgs := append([]string(nil), prep.CLIArgs...)
 	envOverlay := g.turnEnvironment(sendReq, prep.EnvOverlay, ep, mountedEnv, coordCfg)
-	envUnset, err := g.applyMaasRunBinding(layout.Root, toolID, sendReq.GetModel(), envOverlay, &extraArgs)
+	binding := g.turnBinding(layout, profileID, prep.RunDir, sendReq)
+	envUnset, err := applyMaasRunBinding(binding, envOverlay, &extraArgs)
 	if err != nil {
 		return adapters.TurnRequest{}, err
 	}
@@ -263,7 +264,7 @@ func (g *Gateway) prepareTurnRequest(
 		return adapters.TurnRequest{}, dirErr
 	}
 	extraArgs = scopeClaudeTools(ctx, sendReq, extraArgs)
-	model, err := applyMagpieBinding(toolID, sendReq.GetModel(), envOverlay, &extraArgs)
+	model, err := applyMagpieBinding(toolID, binding.RuntimeModel(sendReq.GetModel()), envOverlay, &extraArgs)
 	if err != nil {
 		return adapters.TurnRequest{}, err
 	}
@@ -310,6 +311,14 @@ func (g *Gateway) prepareTurnRequest(
 		},
 	}
 	return g.finishTurnRequest(ctx, sendReq, turn, prep, snap)
+}
+
+func (g *Gateway) turnBinding(layout *sandbox.SandboxLayout, profile, runDir string, req *clefpb.SendPromptRequest) isolation.MaaSBindingSpec {
+	spec := g.buildMaasBindingSpec(layout.Root, req.GetToolId(), req.GetModel())
+	if spec.CLI == "dsh" {
+		spec.SandboxRoot, spec.RunDir = layout.ProfileHome(profile), runDir
+	}
+	return spec
 }
 
 func (g *Gateway) finishTurnRequest(ctx context.Context, sendReq *clefpb.SendPromptRequest, turn adapters.TurnRequest, prep *isolation.PreparedRun, snap sandbox.PersistedPolicy) (adapters.TurnRequest, error) {

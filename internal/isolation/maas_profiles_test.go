@@ -35,6 +35,7 @@ func TestPrepareCLIMaaSBinding_ZeroIntrusionAndSecrets(t *testing.T) {
 	for _, cli := range []string{"codex", "claude", "pi", "dsh"} {
 		b, err := PrepareCLIMaaSBinding(MaaSBindingSpec{
 			SandboxRoot:   sandboxRoot,
+			RunDir:        t.TempDir(),
 			CLI:           cli,
 			Mode:          "maas",
 			ProviderID:    "prov-apigo",
