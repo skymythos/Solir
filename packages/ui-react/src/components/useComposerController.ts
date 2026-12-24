@@ -1,3 +1,7 @@
+import { useIdeContext } from "./IdeContext";
+import { canUseEditor } from "../primitives/ideContext";
+import { supportsChatMemory } from "@solir/stave";
+import { useI18n } from "../i18n";
 import { useRuntimeConnection } from "./useRuntimeConnection";
 import { useState, type KeyboardEvent } from "react";
 import type { MCPServerInfo, SkillInfo } from "@solir/protocol";
@@ -45,19 +49,31 @@ function useComposerPopovers(
   st: ComposerSlices,
   ds: SessionDraftStore
 ) {
+  const { t } = useI18n();
   const [selectedIndex, setSelectedIndex] = useState(0);
   let slashQuery = extractTrailingSlashQuery(ds.draft);
   if (ds.dismissed) slashQuery = null;
   const nested = useSlice(
     (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.sideChat
   );
-  const slashItems = resolveSlashItems(slashQuery, st.skills, st.mcps).filter(
-    (entry) => !nested || entry.kind !== "command" || !["fork", "side"].includes(entry.item.id)
-  );
+  const memory = useSlice(supportsChatMemory);
+  const editor = useSlice(canUseEditor);
+  const slashItems = resolveSlashItems(slashQuery, st.skills, st.mcps).filter((entry) => {
+    if (entry.kind !== "command") return true;
+    if (entry.item.id === "ide") return editor;
+    if (entry.item.id === "memories") return memory;
+    if (entry.item.id === "image") return st.selectedCli === "codex";
+    return !nested || !["fork", "side"].includes(entry.item.id);
+  });
   const dismissPopover = ds.dismiss;
   const picker = useMentionPicker(ds, { selectedIndex, setSelectedIndex, dismiss: dismissPopover });
 
   const selectSlashEntry = (entry: SlashItem) => {
+    if (entry.kind === "command" && entry.item.id === "image") {
+      ds.setDraft(stripTrailingSlashToken(ds.draft) + t("media.prompt"));
+      setSelectedIndex(0);
+      return;
+    }
     if (slashQuery !== null) ds.setDraft(stripTrailingSlashToken(ds.draft));
     setSelectedIndex(0);
     if (entry.kind === "command") {
@@ -128,15 +144,22 @@ export function useComposerController() {
 
   const batchScript = useBatchScript();
   const sideCommand = /^\/side\s+/.test(ds.draft.trim());
+  const instructions = useImageInstructions();
   const canSend =
     !offline &&
-    Boolean(ds.draft.trim() || ds.references.length) &&
+    Boolean(ds.draft.trim() || ds.references.length || (!sideCommand && instructions)) &&
     (sideCommand || !st.isStreaming || Boolean(st.followUpRunId)) &&
     !st.sending &&
     !connection;
+  const ide = useIdeContext();
   const mode = useSlice((s) => s.followUpQueueMode);
   const submitPrompt = (alternate = false) => {
-    const trimmed = draftPrompt(ds.draft, ds.references);
+    const trimmed = [
+      draftPrompt(ds.draft.replace(/^\/image\s+/, "Create an image of "), ds.references),
+      !sideCommand && instructions,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     if (!canSend) return;
     if (/^\/goal(?:\s|$)/.test(ds.draft.trim())) {
       void dispatch({ kind: "session.goal", action: "show", sheet: "set" });
@@ -147,10 +170,13 @@ export function useComposerController() {
       return;
     }
     ds.setHistoryIndex(null);
-    dispatchComposerSubmit(dispatch, st, trimmed, {
-      verifyScriptSha256: batchScript?.contentSha256,
-      steer: (mode === "steer") !== alternate,
-    });
+    const send = (context: string) =>
+      dispatchComposerSubmit(dispatch, st, [trimmed, context].filter(Boolean).join("\n\n"), {
+        verifyScriptSha256: batchScript?.contentSha256,
+        steer: (mode === "steer") !== alternate,
+      });
+    if (!ide.enabled || trimmed === "/compact" || trimmed === "/plan") return send("");
+    ide.prepare(send);
   };
 
   const tryHistoryNav = usePromptHistory(st, ds);
@@ -171,6 +197,7 @@ export function useComposerController() {
 
   return {
     batchScript,
+    ide,
     draft: ds.draft,
     attachmentsCount: st.attachments.length,
     isStreaming: st.isStreaming,
@@ -222,4 +249,21 @@ function usePromptHistory(st: ComposerSlices, ds: SessionDraftStore) {
   };
 
   return tryHistoryNav;
+}
+
+function useImageInstructions() {
+  return useSlice((state) =>
+    state.composerAttachments
+      .flatMap((path, index) => {
+        const entries = state.pendingAttachments.get(path)?.markup?.marks;
+        if (!entries?.length) return [];
+        return [
+          "Image " +
+            (index + 1) +
+            "\n" +
+            entries.map((mark, i) => "[" + (i + 1) + "] " + mark.text.trim()).join("\n"),
+        ];
+      })
+      .join("\n\n")
+  );
 }

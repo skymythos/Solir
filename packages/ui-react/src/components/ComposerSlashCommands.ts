@@ -2,6 +2,9 @@ import type { IntentDispatcher } from "@solir/stave";
 import type { MessageKey } from "../i18n";
 
 export type BuiltinSlashCommandId =
+  | "ide"
+  | "memories"
+  | "image"
   | "goal"
   | "plan"
   | "verify"
@@ -29,6 +32,9 @@ export interface BuiltinSlashCommandContext {
 }
 
 export const BUILTIN_SLASH_COMMANDS: readonly BuiltinSlashCommand[] = [
+  { id: "ide", name: "/ide", descKey: "ide.include" },
+  { id: "memories", name: "/memories", descKey: "chatNotes.slash" },
+  { id: "image", name: "/image", descKey: "media.generate" },
   { id: "goal", name: "/goal", descKey: "goal.slash" },
   { id: "plan", name: "/plan", descKey: "composer.slashPlanDesc" },
   { id: "verify", name: "/verify", descKey: "composer.slashVerifyDesc" },
@@ -54,6 +60,9 @@ function runCompactCommand(ctx: BuiltinSlashCommandContext): void {
 const COMMAND_HANDLERS: Readonly<
   Record<BuiltinSlashCommandId, (ctx: BuiltinSlashCommandContext) => void>
 > = {
+  ide: (ctx) => void ctx.dispatch({ kind: "composer.ide" }),
+  memories: (ctx) => void ctx.dispatch({ kind: "session.notes", action: "memory" }),
+  image: (ctx) => void ctx.dispatch({ kind: "composer.seedDraft", text: "Create an image of " }),
   goal: (ctx) => void ctx.dispatch({ kind: "session.goal", action: "show", sheet: "set" }),
   plan: (ctx) => {
     void ctx.dispatch({ kind: "composer.setCollaborationMode", mode: "plan" });
