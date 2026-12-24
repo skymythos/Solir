@@ -133,8 +133,13 @@ export function createTauriNativeModules(dom: WebViewDomHelpers): NativeModules 
   const desktop = {
     ...native.desktop,
     ...desktopActions(tauri),
+    appFrame:
+      (platform === "windows" && "http://solir-mcp.localhost/frame") ||
+      "solir-mcp://localhost/frame",
     browser: createTauriBrowser(tauri.invoke),
   };
+  if (new URLSearchParams(window.location.search).get("detached") === "1")
+    return { ...native, desktop: { ...desktop, detachTab: undefined } };
   if (!hasTauriGlass()) return { ...native, desktop };
   return {
     ...native,

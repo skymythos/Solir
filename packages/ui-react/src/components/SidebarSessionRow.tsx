@@ -1,3 +1,4 @@
+import { ThreadMenuItems } from "./ThreadMenuItems";
 import { useSidebarMinute, elapsedLabel, moveSidebarFocus } from "./sidebarGroups";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Archive, CircleHelp, Ellipsis, GitBranch, LoaderCircle, Pin, PinOff } from "lucide-react";
@@ -114,6 +115,7 @@ function RowOptions({ sess, select }: { sess: SessionSummary; select: () => void
         {pinLabel}
       </DropdownMenuItem>
 
+      <ThreadMenuItems session={sess} />
       {sess.executionEnv !== "remote" && (
         <>
           <DropdownMenuItem
