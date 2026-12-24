@@ -42,7 +42,7 @@ func continuationFor(h sessionlog.ThreadHistory, scope string, handoff bool) *ad
 		ref.Account = prev.Native.Account
 	}
 	prior := h.Previous.Native
-	fork := h.Previous.Epoch != h.Latest.Epoch
+	fork := h.Previous.Restored || h.Previous.Epoch != h.Latest.Epoch
 	if h.Previous.ID == "" && h.Origin != nil && h.Origin.Receiver == h.Latest.Receiver {
 		prior = h.Origin.Native
 		fork = true
