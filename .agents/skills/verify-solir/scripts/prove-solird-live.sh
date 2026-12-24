@@ -6,6 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 cd "$ROOT"
+source scripts/stop-test-process.sh
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 EVIDENCE_DIR="$ROOT/.solir-verify-evidence/$RUN_ID"
@@ -18,29 +19,30 @@ TRUST_LOG="$EVIDENCE_DIR/trust-and-sandbox.log"
 DOCTOR_LOG="$EVIDENCE_DIR/doctor.log"
 SUMMARY_JSON="$EVIDENCE_DIR/summary.json"
 
-mkdir -p "$EVIDENCE_DIR"
-
 UDS_PID=""
 FIFO_FD_OPEN=0
 
 cleanup() {
   local exit_code=$?
+  trap - EXIT
+  trap '' HUP INT TERM
   if [[ "$FIFO_FD_OPEN" -eq 1 ]]; then
     exec 3>&- || true
     FIFO_FD_OPEN=0
   fi
-  if [[ -n "$UDS_PID" ]] && kill -0 "$UDS_PID" 2>/dev/null; then
-    kill "$UDS_PID" 2>/dev/null || true
-    wait "$UDS_PID" 2>/dev/null || true
+  if [[ -n "$UDS_PID" ]]; then
+    stop_test_process "$UDS_PID" || exit_code=1
   fi
-  rm -rf "$SCRATCH_DIR"
+  rm -rf -- "$SCRATCH_DIR" || exit_code=1
   # IRON RULE: Never delete $EVIDENCE_DIR during cleanup!
   if [[ "$exit_code" -ne 0 ]]; then
     printf '{"runId":"%s","status":"FAIL","evidenceDir":"%s"}\n' "$RUN_ID" "$EVIDENCE_DIR" > "$SUMMARY_JSON"
     echo "VERIFY-SOLIR FAIL (evidence preserved at $EVIDENCE_DIR)" >&2
   fi
+  exit "$exit_code"
 }
-trap cleanup EXIT
+trap_test_cleanup
+mkdir -p "$EVIDENCE_DIR"
 
 echo "==> [1/4 Doctor] Running pre-flight checks..."
 bash "$ROOT/.agents/skills/verify-solir/scripts/doctor.sh" | tee "$DOCTOR_LOG"

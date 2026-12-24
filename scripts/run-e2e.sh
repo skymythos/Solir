@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+source scripts/stop-test-process.sh
+
 export SOLIR_HOME
 SOLIR_HOME="$(mktemp -d /tmp/solir-cli.XXXXXXXX)"
 log="$SOLIR_HOME/solird.log"
@@ -9,13 +11,16 @@ socket="$SOLIR_HOME/run/solird.sock"
 daemon_pid=""
 
 cleanup() {
+  local code=$?
+  trap - EXIT
+  trap '' HUP INT TERM
   if [[ -n "$daemon_pid" ]]; then
-    kill "$daemon_pid" 2>/dev/null || true
-    wait "$daemon_pid" || true
+    stop_test_process "$daemon_pid" || code=1
   fi
-  rm -rf -- "$SOLIR_HOME"
+  rm -rf -- "$SOLIR_HOME" || code=1
+  exit "$code"
 }
-trap cleanup EXIT
+trap_test_cleanup
 
 bin/solird --socket "$socket" > "$log" 2>&1 &
 daemon_pid=$!
