@@ -99,6 +99,7 @@ export {
   isSessionCliLocked,
   resolveModelEffortLevels,
   sessionRuntime,
+  threadRuntimeIds,
   runtimeModel,
 } from "./state/cliSelection";
 export {
