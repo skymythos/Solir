@@ -140,6 +140,61 @@ func (StreamBlockRole) EnumDescriptor() ([]byte, []int) {
 	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{1}
 }
 
+type CapabilityMode int32
+
+const (
+	CapabilityMode_CAPABILITY_MODE_UNSPECIFIED CapabilityMode = 0
+	CapabilityMode_CAPABILITY_MODE_NATIVE      CapabilityMode = 1
+	CapabilityMode_CAPABILITY_MODE_FALLBACK    CapabilityMode = 2
+	CapabilityMode_CAPABILITY_MODE_UNAVAILABLE CapabilityMode = 3
+	CapabilityMode_CAPABILITY_MODE_UNSUPPORTED CapabilityMode = 4
+)
+
+// Enum value maps for CapabilityMode.
+var (
+	CapabilityMode_name = map[int32]string{
+		0: "CAPABILITY_MODE_UNSPECIFIED",
+		1: "CAPABILITY_MODE_NATIVE",
+		2: "CAPABILITY_MODE_FALLBACK",
+		3: "CAPABILITY_MODE_UNAVAILABLE",
+		4: "CAPABILITY_MODE_UNSUPPORTED",
+	}
+	CapabilityMode_value = map[string]int32{
+		"CAPABILITY_MODE_UNSPECIFIED": 0,
+		"CAPABILITY_MODE_NATIVE":      1,
+		"CAPABILITY_MODE_FALLBACK":    2,
+		"CAPABILITY_MODE_UNAVAILABLE": 3,
+		"CAPABILITY_MODE_UNSUPPORTED": 4,
+	}
+)
+
+func (x CapabilityMode) Enum() *CapabilityMode {
+	p := new(CapabilityMode)
+	*p = x
+	return p
+}
+
+func (x CapabilityMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CapabilityMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_solir_clef_v1_sessions_proto_enumTypes[2].Descriptor()
+}
+
+func (CapabilityMode) Type() protoreflect.EnumType {
+	return &file_solir_clef_v1_sessions_proto_enumTypes[2]
+}
+
+func (x CapabilityMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CapabilityMode.Descriptor instead.
+func (CapabilityMode) EnumDescriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{2}
+}
+
 type StreamBlockMeta struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Command          string                 `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
@@ -602,6 +657,7 @@ type Session struct {
 	Goal                *SessionGoal           `protobuf:"bytes,43,opt,name=goal,proto3" json:"goal,omitempty"`
 	GoalVersion         int64                  `protobuf:"varint,44,opt,name=goal_version,json=goalVersion,proto3" json:"goal_version,omitempty"`
 	CompactReady        bool                   `protobuf:"varint,45,opt,name=compact_ready,json=compactReady,proto3" json:"compact_ready,omitempty"`
+	AgentCapabilities   *AgentCapabilities     `protobuf:"bytes,46,opt,name=agent_capabilities,json=agentCapabilities,proto3" json:"agent_capabilities,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -942,6 +998,13 @@ func (x *Session) GetCompactReady() bool {
 		return x.CompactReady
 	}
 	return false
+}
+
+func (x *Session) GetAgentCapabilities() *AgentCapabilities {
+	if x != nil {
+		return x.AgentCapabilities
+	}
+	return nil
 }
 
 type VerifiedChange struct {
@@ -4540,6 +4603,210 @@ func (x *SessionProcessesResponse) GetAvailable() bool {
 	return false
 }
 
+type AgentCapabilities struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Streaming            CapabilityMode         `protobuf:"varint,1,opt,name=streaming,proto3,enum=solir.clef.v1.CapabilityMode" json:"streaming,omitempty"`
+	ToolEvents           CapabilityMode         `protobuf:"varint,2,opt,name=tool_events,json=toolEvents,proto3,enum=solir.clef.v1.CapabilityMode" json:"tool_events,omitempty"`
+	Interrupt            CapabilityMode         `protobuf:"varint,3,opt,name=interrupt,proto3,enum=solir.clef.v1.CapabilityMode" json:"interrupt,omitempty"`
+	Steer                CapabilityMode         `protobuf:"varint,4,opt,name=steer,proto3,enum=solir.clef.v1.CapabilityMode" json:"steer,omitempty"`
+	Approval             CapabilityMode         `protobuf:"varint,5,opt,name=approval,proto3,enum=solir.clef.v1.CapabilityMode" json:"approval,omitempty"`
+	UserInput            CapabilityMode         `protobuf:"varint,6,opt,name=user_input,json=userInput,proto3,enum=solir.clef.v1.CapabilityMode" json:"user_input,omitempty"`
+	Plan                 CapabilityMode         `protobuf:"varint,7,opt,name=plan,proto3,enum=solir.clef.v1.CapabilityMode" json:"plan,omitempty"`
+	ImageInput           CapabilityMode         `protobuf:"varint,8,opt,name=image_input,json=imageInput,proto3,enum=solir.clef.v1.CapabilityMode" json:"image_input,omitempty"`
+	Compact              CapabilityMode         `protobuf:"varint,9,opt,name=compact,proto3,enum=solir.clef.v1.CapabilityMode" json:"compact,omitempty"`
+	Resume               CapabilityMode         `protobuf:"varint,10,opt,name=resume,proto3,enum=solir.clef.v1.CapabilityMode" json:"resume,omitempty"`
+	PersistentThreads    CapabilityMode         `protobuf:"varint,11,opt,name=persistent_threads,json=persistentThreads,proto3,enum=solir.clef.v1.CapabilityMode" json:"persistent_threads,omitempty"`
+	ImageGeneration      CapabilityMode         `protobuf:"varint,12,opt,name=image_generation,json=imageGeneration,proto3,enum=solir.clef.v1.CapabilityMode" json:"image_generation,omitempty"`
+	InteractiveApps      CapabilityMode         `protobuf:"varint,13,opt,name=interactive_apps,json=interactiveApps,proto3,enum=solir.clef.v1.CapabilityMode" json:"interactive_apps,omitempty"`
+	Memory               CapabilityMode         `protobuf:"varint,14,opt,name=memory,proto3,enum=solir.clef.v1.CapabilityMode" json:"memory,omitempty"`
+	BackgroundProcesses  CapabilityMode         `protobuf:"varint,15,opt,name=background_processes,json=backgroundProcesses,proto3,enum=solir.clef.v1.CapabilityMode" json:"background_processes,omitempty"`
+	NegotiatesImageInput bool                   `protobuf:"varint,16,opt,name=negotiates_image_input,json=negotiatesImageInput,proto3" json:"negotiates_image_input,omitempty"`
+	LocalImageInput      CapabilityMode         `protobuf:"varint,17,opt,name=local_image_input,json=localImageInput,proto3,enum=solir.clef.v1.CapabilityMode" json:"local_image_input,omitempty"`
+	Models               []string               `protobuf:"bytes,18,rep,name=models,proto3" json:"models,omitempty"`
+	EffortLevels         []string               `protobuf:"bytes,19,rep,name=effort_levels,json=effortLevels,proto3" json:"effort_levels,omitempty"`
+	CurrentModel         string                 `protobuf:"bytes,20,opt,name=current_model,json=currentModel,proto3" json:"current_model,omitempty"`
+	CurrentEffort        string                 `protobuf:"bytes,21,opt,name=current_effort,json=currentEffort,proto3" json:"current_effort,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *AgentCapabilities) Reset() {
+	*x = AgentCapabilities{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentCapabilities) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentCapabilities) ProtoMessage() {}
+
+func (x *AgentCapabilities) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentCapabilities.ProtoReflect.Descriptor instead.
+func (*AgentCapabilities) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *AgentCapabilities) GetStreaming() CapabilityMode {
+	if x != nil {
+		return x.Streaming
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetToolEvents() CapabilityMode {
+	if x != nil {
+		return x.ToolEvents
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetInterrupt() CapabilityMode {
+	if x != nil {
+		return x.Interrupt
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetSteer() CapabilityMode {
+	if x != nil {
+		return x.Steer
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetApproval() CapabilityMode {
+	if x != nil {
+		return x.Approval
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetUserInput() CapabilityMode {
+	if x != nil {
+		return x.UserInput
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetPlan() CapabilityMode {
+	if x != nil {
+		return x.Plan
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetImageInput() CapabilityMode {
+	if x != nil {
+		return x.ImageInput
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetCompact() CapabilityMode {
+	if x != nil {
+		return x.Compact
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetResume() CapabilityMode {
+	if x != nil {
+		return x.Resume
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetPersistentThreads() CapabilityMode {
+	if x != nil {
+		return x.PersistentThreads
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetImageGeneration() CapabilityMode {
+	if x != nil {
+		return x.ImageGeneration
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetInteractiveApps() CapabilityMode {
+	if x != nil {
+		return x.InteractiveApps
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetMemory() CapabilityMode {
+	if x != nil {
+		return x.Memory
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetBackgroundProcesses() CapabilityMode {
+	if x != nil {
+		return x.BackgroundProcesses
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetNegotiatesImageInput() bool {
+	if x != nil {
+		return x.NegotiatesImageInput
+	}
+	return false
+}
+
+func (x *AgentCapabilities) GetLocalImageInput() CapabilityMode {
+	if x != nil {
+		return x.LocalImageInput
+	}
+	return CapabilityMode_CAPABILITY_MODE_UNSPECIFIED
+}
+
+func (x *AgentCapabilities) GetModels() []string {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *AgentCapabilities) GetEffortLevels() []string {
+	if x != nil {
+		return x.EffortLevels
+	}
+	return nil
+}
+
+func (x *AgentCapabilities) GetCurrentModel() string {
+	if x != nil {
+		return x.CurrentModel
+	}
+	return ""
+}
+
+func (x *AgentCapabilities) GetCurrentEffort() string {
+	if x != nil {
+		return x.CurrentEffort
+	}
+	return ""
+}
+
 var File_solir_clef_v1_sessions_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sessions_proto_rawDesc = "" +
@@ -4598,7 +4865,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04meta\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.StreamBlockMetaR\x04meta\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\tR\tcreatedAt\"\xf4\f\n" +
+	"created_at\x18\v \x01(\tR\tcreatedAt\"\xc5\r\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -4652,7 +4919,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\fparent_epoch\x18* \x01(\x03R\vparentEpoch\x12.\n" +
 	"\x04goal\x18+ \x01(\v2\x1a.solir.clef.v1.SessionGoalR\x04goal\x12!\n" +
 	"\fgoal_version\x18, \x01(\x03R\vgoalVersion\x12#\n" +
-	"\rcompact_ready\x18- \x01(\bR\fcompactReady\"\xe1\x01\n" +
+	"\rcompact_ready\x18- \x01(\bR\fcompactReady\x12O\n" +
+	"\x12agent_capabilities\x18. \x01(\v2 .solir.clef.v1.AgentCapabilitiesR\x11agentCapabilities\"\xe1\x01\n" +
 	"\x0eVerifiedChange\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12#\n" +
@@ -5013,7 +5281,33 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12;\n" +
 	"\tprocesses\x18\x02 \x03(\v2\x1d.solir.clef.v1.SessionProcessR\tprocesses\x12\x1a\n" +
 	"\brevision\x18\x03 \x01(\tR\brevision\x12\x1c\n" +
-	"\tavailable\x18\x04 \x01(\bR\tavailable*\xa7\x02\n" +
+	"\tavailable\x18\x04 \x01(\bR\tavailable\"\xd3\t\n" +
+	"\x11AgentCapabilities\x12;\n" +
+	"\tstreaming\x18\x01 \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\tstreaming\x12>\n" +
+	"\vtool_events\x18\x02 \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\n" +
+	"toolEvents\x12;\n" +
+	"\tinterrupt\x18\x03 \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\tinterrupt\x123\n" +
+	"\x05steer\x18\x04 \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x05steer\x129\n" +
+	"\bapproval\x18\x05 \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\bapproval\x12<\n" +
+	"\n" +
+	"user_input\x18\x06 \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\tuserInput\x121\n" +
+	"\x04plan\x18\a \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x04plan\x12>\n" +
+	"\vimage_input\x18\b \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\n" +
+	"imageInput\x127\n" +
+	"\acompact\x18\t \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\acompact\x125\n" +
+	"\x06resume\x18\n" +
+	" \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x06resume\x12L\n" +
+	"\x12persistent_threads\x18\v \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x11persistentThreads\x12H\n" +
+	"\x10image_generation\x18\f \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x0fimageGeneration\x12H\n" +
+	"\x10interactive_apps\x18\r \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x0finteractiveApps\x125\n" +
+	"\x06memory\x18\x0e \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x06memory\x12P\n" +
+	"\x14background_processes\x18\x0f \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x13backgroundProcesses\x124\n" +
+	"\x16negotiates_image_input\x18\x10 \x01(\bR\x14negotiatesImageInput\x12I\n" +
+	"\x11local_image_input\x18\x11 \x01(\x0e2\x1d.solir.clef.v1.CapabilityModeR\x0flocalImageInput\x12\x16\n" +
+	"\x06models\x18\x12 \x03(\tR\x06models\x12#\n" +
+	"\reffort_levels\x18\x13 \x03(\tR\feffortLevels\x12#\n" +
+	"\rcurrent_model\x18\x14 \x01(\tR\fcurrentModel\x12%\n" +
+	"\x0ecurrent_effort\x18\x15 \x01(\tR\rcurrentEffort*\xa7\x02\n" +
 	"\x0fStreamBlockKind\x12!\n" +
 	"\x1dSTREAM_BLOCK_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STREAM_BLOCK_KIND_TEXT\x10\x01\x12\x1e\n" +
@@ -5028,7 +5322,13 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x1dSTREAM_BLOCK_ROLE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STREAM_BLOCK_ROLE_USER\x10\x01\x12\x1f\n" +
 	"\x1bSTREAM_BLOCK_ROLE_ASSISTANT\x10\x02\x12\x1c\n" +
-	"\x18STREAM_BLOCK_ROLE_SYSTEM\x10\x03B8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
+	"\x18STREAM_BLOCK_ROLE_SYSTEM\x10\x03*\xad\x01\n" +
+	"\x0eCapabilityMode\x12\x1f\n" +
+	"\x1bCAPABILITY_MODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16CAPABILITY_MODE_NATIVE\x10\x01\x12\x1c\n" +
+	"\x18CAPABILITY_MODE_FALLBACK\x10\x02\x12\x1f\n" +
+	"\x1bCAPABILITY_MODE_UNAVAILABLE\x10\x03\x12\x1f\n" +
+	"\x1bCAPABILITY_MODE_UNSUPPORTED\x10\x04B8Z6github.com/SkyMythos-ai/skybot/internal/clef/pb;clefpbb\x06proto3"
 
 var (
 	file_solir_clef_v1_sessions_proto_rawDescOnce sync.Once
@@ -5042,92 +5342,111 @@ func file_solir_clef_v1_sessions_proto_rawDescGZIP() []byte {
 	return file_solir_clef_v1_sessions_proto_rawDescData
 }
 
-var file_solir_clef_v1_sessions_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
+var file_solir_clef_v1_sessions_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(StreamBlockKind)(0),                 // 0: solir.clef.v1.StreamBlockKind
 	(StreamBlockRole)(0),                 // 1: solir.clef.v1.StreamBlockRole
-	(*StreamBlockMeta)(nil),              // 2: solir.clef.v1.StreamBlockMeta
-	(*StreamBlock)(nil),                  // 3: solir.clef.v1.StreamBlock
-	(*Session)(nil),                      // 4: solir.clef.v1.Session
-	(*VerifiedChange)(nil),               // 5: solir.clef.v1.VerifiedChange
-	(*CreateSessionRequest)(nil),         // 6: solir.clef.v1.CreateSessionRequest
-	(*DeleteSessionRequest)(nil),         // 7: solir.clef.v1.DeleteSessionRequest
-	(*SetSessionArchivedRequest)(nil),    // 8: solir.clef.v1.SetSessionArchivedRequest
-	(*PurgeArchivedSessionsRequest)(nil), // 9: solir.clef.v1.PurgeArchivedSessionsRequest
-	(*WorkspaceRemoval)(nil),             // 10: solir.clef.v1.WorkspaceRemoval
-	(*UploadAttachmentRequest)(nil),      // 11: solir.clef.v1.UploadAttachmentRequest
-	(*UploadAttachmentResponse)(nil),     // 12: solir.clef.v1.UploadAttachmentResponse
-	(*LoadSessionBlocksRequest)(nil),     // 13: solir.clef.v1.LoadSessionBlocksRequest
-	(*LoadSessionBlocksResponse)(nil),    // 14: solir.clef.v1.LoadSessionBlocksResponse
-	(*SendPromptRequest)(nil),            // 15: solir.clef.v1.SendPromptRequest
-	(*SelectResponseRequest)(nil),        // 16: solir.clef.v1.SelectResponseRequest
-	(*SelectResponseResult)(nil),         // 17: solir.clef.v1.SelectResponseResult
-	(*SessionNotesRequest)(nil),          // 18: solir.clef.v1.SessionNotesRequest
-	(*ResponseFeedback)(nil),             // 19: solir.clef.v1.ResponseFeedback
-	(*SessionNotes)(nil),                 // 20: solir.clef.v1.SessionNotes
-	(*PrepareHandoffResponse)(nil),       // 21: solir.clef.v1.PrepareHandoffResponse
-	(*SessionReceiptRequest)(nil),        // 22: solir.clef.v1.SessionReceiptRequest
-	(*SendPromptResponse)(nil),           // 23: solir.clef.v1.SendPromptResponse
-	(*StopSessionRequest)(nil),           // 24: solir.clef.v1.StopSessionRequest
-	(*ForkSessionRequest)(nil),           // 25: solir.clef.v1.ForkSessionRequest
-	(*ItemDelta)(nil),                    // 26: solir.clef.v1.ItemDelta
-	(*ContextUsage)(nil),                 // 27: solir.clef.v1.ContextUsage
-	(*TurnEvent)(nil),                    // 28: solir.clef.v1.TurnEvent
-	(*MergeSessionRequest)(nil),          // 29: solir.clef.v1.MergeSessionRequest
-	(*MergeSessionResponse)(nil),         // 30: solir.clef.v1.MergeSessionResponse
-	(*SessionA2UiActionRequest)(nil),     // 31: solir.clef.v1.SessionA2uiActionRequest
-	(*SessionTakeoverLocalRequest)(nil),  // 32: solir.clef.v1.SessionTakeoverLocalRequest
-	(*UserInputOption)(nil),              // 33: solir.clef.v1.UserInputOption
-	(*UserInputQuestion)(nil),            // 34: solir.clef.v1.UserInputQuestion
-	(*UserInputRequest)(nil),             // 35: solir.clef.v1.UserInputRequest
-	(*UserInputAnswer)(nil),              // 36: solir.clef.v1.UserInputAnswer
-	(*UserInputReply)(nil),               // 37: solir.clef.v1.UserInputReply
-	(*CompactSessionRequest)(nil),        // 38: solir.clef.v1.CompactSessionRequest
-	(*SessionSearchRequest)(nil),         // 39: solir.clef.v1.SessionSearchRequest
-	(*SessionSearchHit)(nil),             // 40: solir.clef.v1.SessionSearchHit
-	(*SessionSearchResponse)(nil),        // 41: solir.clef.v1.SessionSearchResponse
-	(*RevertSessionRequest)(nil),         // 42: solir.clef.v1.RevertSessionRequest
-	(*RevertSessionResponse)(nil),        // 43: solir.clef.v1.RevertSessionResponse
-	(*SessionRevertedPayload)(nil),       // 44: solir.clef.v1.SessionRevertedPayload
-	(*SessionGoal)(nil),                  // 45: solir.clef.v1.SessionGoal
-	(*SessionGoalRequest)(nil),           // 46: solir.clef.v1.SessionGoalRequest
-	(*SessionProcessesRequest)(nil),      // 47: solir.clef.v1.SessionProcessesRequest
-	(*SessionProcess)(nil),               // 48: solir.clef.v1.SessionProcess
-	(*SessionProcessesResponse)(nil),     // 49: solir.clef.v1.SessionProcessesResponse
-	nil,                                  // 50: solir.clef.v1.UserInputReply.AnswersEntry
-	(ApprovalStatus)(0),                  // 51: solir.clef.v1.ApprovalStatus
-	(PermissionMode)(0),                  // 52: solir.clef.v1.PermissionMode
-	(ExecutionEnvironment)(0),            // 53: solir.clef.v1.ExecutionEnvironment
+	(CapabilityMode)(0),                  // 2: solir.clef.v1.CapabilityMode
+	(*StreamBlockMeta)(nil),              // 3: solir.clef.v1.StreamBlockMeta
+	(*StreamBlock)(nil),                  // 4: solir.clef.v1.StreamBlock
+	(*Session)(nil),                      // 5: solir.clef.v1.Session
+	(*VerifiedChange)(nil),               // 6: solir.clef.v1.VerifiedChange
+	(*CreateSessionRequest)(nil),         // 7: solir.clef.v1.CreateSessionRequest
+	(*DeleteSessionRequest)(nil),         // 8: solir.clef.v1.DeleteSessionRequest
+	(*SetSessionArchivedRequest)(nil),    // 9: solir.clef.v1.SetSessionArchivedRequest
+	(*PurgeArchivedSessionsRequest)(nil), // 10: solir.clef.v1.PurgeArchivedSessionsRequest
+	(*WorkspaceRemoval)(nil),             // 11: solir.clef.v1.WorkspaceRemoval
+	(*UploadAttachmentRequest)(nil),      // 12: solir.clef.v1.UploadAttachmentRequest
+	(*UploadAttachmentResponse)(nil),     // 13: solir.clef.v1.UploadAttachmentResponse
+	(*LoadSessionBlocksRequest)(nil),     // 14: solir.clef.v1.LoadSessionBlocksRequest
+	(*LoadSessionBlocksResponse)(nil),    // 15: solir.clef.v1.LoadSessionBlocksResponse
+	(*SendPromptRequest)(nil),            // 16: solir.clef.v1.SendPromptRequest
+	(*SelectResponseRequest)(nil),        // 17: solir.clef.v1.SelectResponseRequest
+	(*SelectResponseResult)(nil),         // 18: solir.clef.v1.SelectResponseResult
+	(*SessionNotesRequest)(nil),          // 19: solir.clef.v1.SessionNotesRequest
+	(*ResponseFeedback)(nil),             // 20: solir.clef.v1.ResponseFeedback
+	(*SessionNotes)(nil),                 // 21: solir.clef.v1.SessionNotes
+	(*PrepareHandoffResponse)(nil),       // 22: solir.clef.v1.PrepareHandoffResponse
+	(*SessionReceiptRequest)(nil),        // 23: solir.clef.v1.SessionReceiptRequest
+	(*SendPromptResponse)(nil),           // 24: solir.clef.v1.SendPromptResponse
+	(*StopSessionRequest)(nil),           // 25: solir.clef.v1.StopSessionRequest
+	(*ForkSessionRequest)(nil),           // 26: solir.clef.v1.ForkSessionRequest
+	(*ItemDelta)(nil),                    // 27: solir.clef.v1.ItemDelta
+	(*ContextUsage)(nil),                 // 28: solir.clef.v1.ContextUsage
+	(*TurnEvent)(nil),                    // 29: solir.clef.v1.TurnEvent
+	(*MergeSessionRequest)(nil),          // 30: solir.clef.v1.MergeSessionRequest
+	(*MergeSessionResponse)(nil),         // 31: solir.clef.v1.MergeSessionResponse
+	(*SessionA2UiActionRequest)(nil),     // 32: solir.clef.v1.SessionA2uiActionRequest
+	(*SessionTakeoverLocalRequest)(nil),  // 33: solir.clef.v1.SessionTakeoverLocalRequest
+	(*UserInputOption)(nil),              // 34: solir.clef.v1.UserInputOption
+	(*UserInputQuestion)(nil),            // 35: solir.clef.v1.UserInputQuestion
+	(*UserInputRequest)(nil),             // 36: solir.clef.v1.UserInputRequest
+	(*UserInputAnswer)(nil),              // 37: solir.clef.v1.UserInputAnswer
+	(*UserInputReply)(nil),               // 38: solir.clef.v1.UserInputReply
+	(*CompactSessionRequest)(nil),        // 39: solir.clef.v1.CompactSessionRequest
+	(*SessionSearchRequest)(nil),         // 40: solir.clef.v1.SessionSearchRequest
+	(*SessionSearchHit)(nil),             // 41: solir.clef.v1.SessionSearchHit
+	(*SessionSearchResponse)(nil),        // 42: solir.clef.v1.SessionSearchResponse
+	(*RevertSessionRequest)(nil),         // 43: solir.clef.v1.RevertSessionRequest
+	(*RevertSessionResponse)(nil),        // 44: solir.clef.v1.RevertSessionResponse
+	(*SessionRevertedPayload)(nil),       // 45: solir.clef.v1.SessionRevertedPayload
+	(*SessionGoal)(nil),                  // 46: solir.clef.v1.SessionGoal
+	(*SessionGoalRequest)(nil),           // 47: solir.clef.v1.SessionGoalRequest
+	(*SessionProcessesRequest)(nil),      // 48: solir.clef.v1.SessionProcessesRequest
+	(*SessionProcess)(nil),               // 49: solir.clef.v1.SessionProcess
+	(*SessionProcessesResponse)(nil),     // 50: solir.clef.v1.SessionProcessesResponse
+	(*AgentCapabilities)(nil),            // 51: solir.clef.v1.AgentCapabilities
+	nil,                                  // 52: solir.clef.v1.UserInputReply.AnswersEntry
+	(ApprovalStatus)(0),                  // 53: solir.clef.v1.ApprovalStatus
+	(PermissionMode)(0),                  // 54: solir.clef.v1.PermissionMode
+	(ExecutionEnvironment)(0),            // 55: solir.clef.v1.ExecutionEnvironment
 }
 var file_solir_clef_v1_sessions_proto_depIdxs = []int32{
-	51, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
+	53, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
 	1,  // 1: solir.clef.v1.StreamBlock.role:type_name -> solir.clef.v1.StreamBlockRole
 	0,  // 2: solir.clef.v1.StreamBlock.kind:type_name -> solir.clef.v1.StreamBlockKind
-	2,  // 3: solir.clef.v1.StreamBlock.meta:type_name -> solir.clef.v1.StreamBlockMeta
-	52, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	53, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	5,  // 6: solir.clef.v1.Session.verified_change:type_name -> solir.clef.v1.VerifiedChange
-	28, // 7: solir.clef.v1.Session.latest_run:type_name -> solir.clef.v1.TurnEvent
-	45, // 8: solir.clef.v1.Session.goal:type_name -> solir.clef.v1.SessionGoal
-	53, // 9: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	3,  // 10: solir.clef.v1.LoadSessionBlocksResponse.blocks:type_name -> solir.clef.v1.StreamBlock
-	4,  // 11: solir.clef.v1.SelectResponseResult.session:type_name -> solir.clef.v1.Session
-	19, // 12: solir.clef.v1.SessionNotes.feedback:type_name -> solir.clef.v1.ResponseFeedback
-	28, // 13: solir.clef.v1.SendPromptResponse.run:type_name -> solir.clef.v1.TurnEvent
-	27, // 14: solir.clef.v1.TurnEvent.usage:type_name -> solir.clef.v1.ContextUsage
-	33, // 15: solir.clef.v1.UserInputQuestion.options:type_name -> solir.clef.v1.UserInputOption
-	34, // 16: solir.clef.v1.UserInputRequest.questions:type_name -> solir.clef.v1.UserInputQuestion
-	50, // 17: solir.clef.v1.UserInputReply.answers:type_name -> solir.clef.v1.UserInputReply.AnswersEntry
-	40, // 18: solir.clef.v1.SessionSearchResponse.hits:type_name -> solir.clef.v1.SessionSearchHit
-	15, // 19: solir.clef.v1.SessionGoalRequest.target:type_name -> solir.clef.v1.SendPromptRequest
-	48, // 20: solir.clef.v1.SessionProcessesResponse.processes:type_name -> solir.clef.v1.SessionProcess
-	36, // 21: solir.clef.v1.UserInputReply.AnswersEntry.value:type_name -> solir.clef.v1.UserInputAnswer
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	3,  // 3: solir.clef.v1.StreamBlock.meta:type_name -> solir.clef.v1.StreamBlockMeta
+	54, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	55, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	6,  // 6: solir.clef.v1.Session.verified_change:type_name -> solir.clef.v1.VerifiedChange
+	29, // 7: solir.clef.v1.Session.latest_run:type_name -> solir.clef.v1.TurnEvent
+	46, // 8: solir.clef.v1.Session.goal:type_name -> solir.clef.v1.SessionGoal
+	51, // 9: solir.clef.v1.Session.agent_capabilities:type_name -> solir.clef.v1.AgentCapabilities
+	55, // 10: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	4,  // 11: solir.clef.v1.LoadSessionBlocksResponse.blocks:type_name -> solir.clef.v1.StreamBlock
+	5,  // 12: solir.clef.v1.SelectResponseResult.session:type_name -> solir.clef.v1.Session
+	20, // 13: solir.clef.v1.SessionNotes.feedback:type_name -> solir.clef.v1.ResponseFeedback
+	29, // 14: solir.clef.v1.SendPromptResponse.run:type_name -> solir.clef.v1.TurnEvent
+	28, // 15: solir.clef.v1.TurnEvent.usage:type_name -> solir.clef.v1.ContextUsage
+	34, // 16: solir.clef.v1.UserInputQuestion.options:type_name -> solir.clef.v1.UserInputOption
+	35, // 17: solir.clef.v1.UserInputRequest.questions:type_name -> solir.clef.v1.UserInputQuestion
+	52, // 18: solir.clef.v1.UserInputReply.answers:type_name -> solir.clef.v1.UserInputReply.AnswersEntry
+	41, // 19: solir.clef.v1.SessionSearchResponse.hits:type_name -> solir.clef.v1.SessionSearchHit
+	16, // 20: solir.clef.v1.SessionGoalRequest.target:type_name -> solir.clef.v1.SendPromptRequest
+	49, // 21: solir.clef.v1.SessionProcessesResponse.processes:type_name -> solir.clef.v1.SessionProcess
+	2,  // 22: solir.clef.v1.AgentCapabilities.streaming:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 23: solir.clef.v1.AgentCapabilities.tool_events:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 24: solir.clef.v1.AgentCapabilities.interrupt:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 25: solir.clef.v1.AgentCapabilities.steer:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 26: solir.clef.v1.AgentCapabilities.approval:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 27: solir.clef.v1.AgentCapabilities.user_input:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 28: solir.clef.v1.AgentCapabilities.plan:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 29: solir.clef.v1.AgentCapabilities.image_input:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 30: solir.clef.v1.AgentCapabilities.compact:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 31: solir.clef.v1.AgentCapabilities.resume:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 32: solir.clef.v1.AgentCapabilities.persistent_threads:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 33: solir.clef.v1.AgentCapabilities.image_generation:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 34: solir.clef.v1.AgentCapabilities.interactive_apps:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 35: solir.clef.v1.AgentCapabilities.memory:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 36: solir.clef.v1.AgentCapabilities.background_processes:type_name -> solir.clef.v1.CapabilityMode
+	2,  // 37: solir.clef.v1.AgentCapabilities.local_image_input:type_name -> solir.clef.v1.CapabilityMode
+	37, // 38: solir.clef.v1.UserInputReply.AnswersEntry.value:type_name -> solir.clef.v1.UserInputAnswer
+	39, // [39:39] is the sub-list for method output_type
+	39, // [39:39] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_sessions_proto_init() }
@@ -5144,8 +5463,8 @@ func file_solir_clef_v1_sessions_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_sessions_proto_rawDesc), len(file_solir_clef_v1_sessions_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   49,
+			NumEnums:      3,
+			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

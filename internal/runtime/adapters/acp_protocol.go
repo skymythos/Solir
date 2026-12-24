@@ -18,9 +18,14 @@ type acpInitParams struct {
 	ClientInfo         acpClientInfoSpec `json:"clientInfo"`
 }
 
+type acpElicitationCapabilities struct {
+	Form struct{} `json:"form"`
+}
+
 type acpClientCaps struct {
-	FS       acpFSCaps `json:"fs"`
-	Terminal bool      `json:"terminal"`
+	Elicitation acpElicitationCapabilities `json:"elicitation"`
+	FS          acpFSCaps                  `json:"fs"`
+	Terminal    bool                       `json:"terminal"`
 }
 
 type acpFSCaps struct {
@@ -34,18 +39,22 @@ type acpClientInfoSpec struct {
 }
 
 type acpServerCaps struct {
+	restoreMethod                   string
 	supportsAntigravitySystemPrompt bool
 	supportsCloseSession            bool
 	supportsImagePrompt             bool
 }
 
 type acpInitResult struct {
+	ProtocolVersion   int `json:"protocolVersion"`
 	AgentCapabilities struct {
+		LoadSession        bool `json:"loadSession"`
 		PromptCapabilities struct {
 			Image bool `json:"image"`
 		} `json:"promptCapabilities"`
 		SessionCapabilities struct {
-			Close *json.RawMessage `json:"close"`
+			Resume *struct{} `json:"resume"`
+			Close  *struct{} `json:"close"`
 		} `json:"sessionCapabilities"`
 		Meta struct {
 			Antigravity struct {
@@ -70,6 +79,7 @@ type acpMCPServerEntry struct {
 }
 
 type acpSessionNewParams struct {
+	SessionID  string              `json:"sessionId,omitempty"`
 	Cwd        string              `json:"cwd,omitempty"`
 	MCPServers []acpMCPServerEntry `json:"mcpServers"`
 	Model      string              `json:"model,omitempty"`
@@ -77,14 +87,30 @@ type acpSessionNewParams struct {
 }
 
 type acpConfigOptionValue struct {
-	Value string `json:"value"`
-	Name  string `json:"name"`
+	Options []acpConfigOptionValue `json:"options"`
+	Value   string                 `json:"value"`
+	Name    string                 `json:"name"`
 }
 
 type acpConfigOption struct {
+	Category     string                 `json:"category"`
 	ID           string                 `json:"id"`
 	CurrentValue string                 `json:"currentValue"`
 	Options      []acpConfigOptionValue `json:"options"`
+}
+
+func (o *acpConfigOption) UnmarshalJSON(raw []byte) error {
+	var head struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return err
+	}
+	if head.Type != "" && head.Type != "select" {
+		return nil
+	}
+	type option acpConfigOption
+	return json.Unmarshal(raw, (*option)(o))
 }
 
 type acpModeItem struct {
@@ -94,6 +120,9 @@ type acpModeItem struct {
 type acpSessionNewResult struct {
 	SessionID string `json:"sessionId"`
 	Models    *struct {
+		AvailableModels []struct {
+			ModelID string `json:"modelId"`
+		} `json:"availableModels"`
 		CurrentModelID string `json:"currentModelId"`
 	} `json:"models"`
 	Modes *struct {
@@ -104,6 +133,13 @@ type acpSessionNewResult struct {
 }
 
 type acpSessionMeta struct {
+	legacyModels      []acpConfigOptionValue
+	legacyModes       []string
+	legacyMode        string
+	legacyModel       string
+	hasModels         bool
+	account           string
+	prompted          bool
 	acpSessionID      string
 	availableModes    []string
 	configOptionsByID map[string]acpConfigOption
@@ -278,15 +314,15 @@ type acpPromptResult struct {
 	Usage      *acpUsageBody `json:"usage"`
 }
 
-func parseACPServerCaps(raw json.RawMessage) acpServerCaps {
-	if len(raw) == 0 {
-		return acpServerCaps{}
-	}
-	var res acpInitResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return acpServerCaps{}
+func (res acpInitResult) capabilities() acpServerCaps {
+	method := ""
+	if res.AgentCapabilities.SessionCapabilities.Resume != nil {
+		method = "session/resume"
+	} else if res.AgentCapabilities.LoadSession {
+		method = "session/load"
 	}
 	return acpServerCaps{
+		restoreMethod:                   method,
 		supportsAntigravitySystemPrompt: res.AgentCapabilities.Meta.Antigravity.SystemPrompt.Append,
 		supportsCloseSession:            res.AgentCapabilities.SessionCapabilities.Close != nil,
 		supportsImagePrompt:             res.AgentCapabilities.PromptCapabilities.Image,
@@ -490,13 +526,14 @@ func mapACPEffortValue(effort string, opt acpConfigOption) string {
 	if clean == "" {
 		return ""
 	}
-	if clean == "max" {
-		clean = "xhigh"
-	}
+
 	for _, item := range opt.Options {
 		if strings.EqualFold(item.Value, clean) {
 			return item.Value
 		}
+	}
+	if clean == "max" {
+		return mapACPEffortValue("xhigh", opt)
 	}
 	if clean == "xhigh" {
 		for _, item := range opt.Options {
@@ -508,7 +545,7 @@ func mapACPEffortValue(effort string, opt acpConfigOption) string {
 	return ""
 }
 
-func resolveACPTargetMode(parsed *parsedTurnRequest, available []string) string {
+func resolveACPTargetMode(parsed *parsedTurnRequest, current string, available []string) string {
 	if len(available) == 0 {
 		return ""
 	}
@@ -521,9 +558,15 @@ func resolveACPTargetMode(parsed *parsedTurnRequest, available []string) string 
 	case strings.EqualFold(parsed.permissionMode, "strict"):
 		want = "default"
 	}
-	for _, mode := range available {
-		if strings.EqualFold(mode, want) {
-			return mode
+	targets := []string{want}
+	if want != "plan" && strings.EqualFold(current, "plan") {
+		targets = append(targets, "default", "ask", "build", "code")
+	}
+	for _, target := range targets {
+		for _, mode := range available {
+			if strings.EqualFold(mode, target) {
+				return mode
+			}
 		}
 	}
 	return ""
@@ -638,25 +681,24 @@ func isAutoOrEmptyModel(model string) bool {
 
 func parseACPNewSessionMeta(res acpSessionNewResult) *acpSessionMeta {
 	meta := &acpSessionMeta{
-		acpSessionID:      strings.TrimSpace(res.SessionID),
-		configOptionsByID: make(map[string]acpConfigOption, len(res.ConfigOptions)),
+		acpSessionID: strings.TrimSpace(res.SessionID),
 	}
 	if res.Models != nil {
-		meta.currentModel = strings.TrimSpace(res.Models.CurrentModelID)
+		meta.hasModels = true
+		for _, model := range res.Models.AvailableModels {
+			meta.legacyModels = append(meta.legacyModels, acpConfigOptionValue{Value: model.ModelID})
+		}
+		meta.legacyModel = strings.TrimSpace(res.Models.CurrentModelID)
 	}
 	if res.Modes != nil {
-		meta.currentMode = strings.TrimSpace(res.Modes.CurrentModeID)
+		meta.legacyMode = strings.TrimSpace(res.Modes.CurrentModeID)
 		for _, m := range res.Modes.AvailableModes {
 			if id := strings.TrimSpace(m.ID); id != "" {
-				meta.availableModes = append(meta.availableModes, id)
+				meta.legacyModes = append(meta.legacyModes, id)
 			}
 		}
 	}
-	for _, opt := range res.ConfigOptions {
-		if id := strings.TrimSpace(opt.ID); id != "" {
-			meta.configOptionsByID[id] = opt
-		}
-	}
+	meta.replaceOptions(res.ConfigOptions)
 	return meta
 }
 

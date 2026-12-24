@@ -431,7 +431,7 @@ func TestBranchFirstWriteUsesReviewedParent(t *testing.T) {
 }
 
 func TestProfileThreadRecovery(t *testing.T) {
-	for _, tool := range []string{"claude"} {
+	for _, tool := range []string{"claude", "gemini", "pi", "agy", "opencode"} {
 		t.Run(tool, func(t *testing.T) {
 			home, user := t.TempDir(), t.TempDir()
 			g := openTestProjectGateway(t, home, user)

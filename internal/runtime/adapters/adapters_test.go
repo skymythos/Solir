@@ -672,7 +672,7 @@ func TestACPPoolStderrScrubCancelAndRetire(t *testing.T) {
 		if err := pool.Interrupt("sess-cancel"); err != nil {
 			t.Fatalf("ACP Interrupt failed: %v", err)
 		}
-		if err := <-doneCh; err != nil {
+		if err := <-doneCh; !errors.Is(err, context.Canceled) {
 			t.Fatalf("ACP cancelled turn returned unexpected error: %v", err)
 		}
 	})
@@ -858,6 +858,8 @@ func runMockHelperProcess(mode string) {
 		mockCodexAppServer()
 	case "codex_excess":
 		mockCodexOversize()
+	case "acp_config":
+		mockACPConfig()
 	case "claude_checkpoint":
 		mockClaudeCheckpoint()
 	case "acp_isolation":

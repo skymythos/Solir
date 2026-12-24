@@ -120,6 +120,7 @@ message Session {
   SessionGoal goal = 43;
   int64 goal_version = 44;
   bool compact_ready = 45;
+  AgentCapabilities agent_capabilities = 46;
 }
 
 message VerifiedChange {
@@ -502,4 +503,36 @@ message SessionProcessesResponse {
   repeated SessionProcess processes = 2;
   string revision = 3;
   bool available = 4;
+}
+
+enum CapabilityMode {
+  CAPABILITY_MODE_UNSPECIFIED = 0;
+  CAPABILITY_MODE_NATIVE = 1;
+  CAPABILITY_MODE_FALLBACK = 2;
+  CAPABILITY_MODE_UNAVAILABLE = 3;
+  CAPABILITY_MODE_UNSUPPORTED = 4;
+}
+
+message AgentCapabilities {
+  CapabilityMode streaming = 1;
+  CapabilityMode tool_events = 2;
+  CapabilityMode interrupt = 3;
+  CapabilityMode steer = 4;
+  CapabilityMode approval = 5;
+  CapabilityMode user_input = 6;
+  CapabilityMode plan = 7;
+  CapabilityMode image_input = 8;
+  CapabilityMode compact = 9;
+  CapabilityMode resume = 10;
+  CapabilityMode persistent_threads = 11;
+  CapabilityMode image_generation = 12;
+  CapabilityMode interactive_apps = 13;
+  CapabilityMode memory = 14;
+  CapabilityMode background_processes = 15;
+  bool negotiates_image_input = 16;
+  CapabilityMode local_image_input = 17;
+  repeated string models = 18;
+  repeated string effort_levels = 19;
+  string current_model = 20;
+  string current_effort = 21;
 }

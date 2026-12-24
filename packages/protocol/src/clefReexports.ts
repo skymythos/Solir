@@ -59,9 +59,6 @@ export {
   AutomationSchema,
   BootstrapRequestSchema,
   BootstrapResponseSchema,
-  AgentCapabilitiesSchema,
-  type AgentCapabilities,
-  CapabilityMode,
   CliRuntimeInfoSchema,
   CreateProjectRequestSchema,
   DeleteAutomationRequestSchema,
@@ -193,3 +190,9 @@ export {
   type MessageInitShape,
   type MessageShape,
 } from "@bufbuild/protobuf";
+
+export {
+  AgentCapabilitiesSchema,
+  type AgentCapabilities,
+  CapabilityMode,
+} from "./generated/solir/clef/v1/sessions_pb";

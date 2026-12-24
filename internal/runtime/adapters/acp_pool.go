@@ -27,6 +27,8 @@ const (
 )
 
 type ACPPool struct {
+	EmbeddedApps
+
 	driver  sandbox.Driver
 	idleTTL time.Duration
 
@@ -61,8 +63,9 @@ type acpQueuedItem struct {
 }
 
 type acpPendingRequest struct {
-	rpcID   json.RawMessage
-	options []acpPermOption
+	elicitation bool
+	rpcID       json.RawMessage
+	options     []acpPermOption
 }
 
 type acpWorker struct {
@@ -149,14 +152,17 @@ func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) 
 		return TurnResult{}, ErrMissingDriver
 	}
 	parsed, err := parseTurnRequest(req, sink)
+	parsed.apps = p
 	if err != nil {
 		return TurnResult{}, err
 	}
+	p.RetireIdle(-1)
 	worker, err := p.acquireWorker(ctx, &parsed)
 	if err != nil {
 		return TurnResult{}, err
 	}
 	defer worker.releaseTurn()
+	p.dropSessionExcept(parsed.sessionID, worker)
 
 	worker.registerScrubber(parsed.sessionID, parsed.scrub)
 	defer worker.unregisterScrubber(parsed.sessionID)
@@ -168,9 +174,10 @@ func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) 
 	if !isNew && parsed.resumePrompt != "" {
 		parsed.prompt = parsed.resumePrompt
 	}
-	worker.configureSessionOptions(ctx, meta, &parsed)
-	if strings.EqualFold(parsed.collaborationMode, "plan") && !strings.EqualFold(meta.currentMode, "plan") {
-		return TurnResult{}, errors.New("the ACP session did not enable plan mode")
+	err = worker.configureSessionOptions(ctx, meta, &parsed)
+	parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
+	if err != nil {
+		return TurnResult{}, fmt.Errorf("%w: %w", ErrSessionConfiguration, err)
 	}
 
 	sess := &acpActiveSession{
@@ -185,7 +192,14 @@ func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) 
 	}
 	defer p.unregisterActiveSession(worker, sess)
 
-	return p.driveACPTurn(ctx, worker, sess, &parsed, isNew)
+	res, err := p.driveACPTurn(ctx, worker, sess, &parsed, isNew)
+	if err == nil {
+		if !worker.markPrompted(parsed.sessionID, meta.acpSessionID) {
+			return TurnResult{}, ErrSessionNotActive
+		}
+		res.Thread = parsed.completedThread(meta.acpSessionID, parsed.runID)
+	}
+	return res, err
 }
 
 func (p *ACPPool) driveACPTurn(
@@ -287,7 +301,7 @@ func (p *ACPPool) RespondApproval(sessionID, requestID, decision string) error {
 	if sess == nil {
 		return ErrSessionNotActive
 	}
-	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID))
+	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID), false)
 	if !ok {
 		return fmt.Errorf("%w: permission request %s not pending", ErrInvalidRequest, requestID)
 	}
@@ -346,22 +360,35 @@ func (p *ACPPool) HasThread(sessionID string) bool {
 }
 
 func (p *ACPPool) DropSession(sessionID string) {
+	p.dropSessionExcept(sessionID, nil)
+}
+
+func (p *ACPPool) dropSessionExcept(sessionID string, keep *acpWorker) {
 	cleanID := strings.TrimSpace(sessionID)
 	if cleanID == "" {
 		return
 	}
 	p.mu.Lock()
+	if p.active[cleanID] != nil && p.active[cleanID].worker != keep {
+		delete(p.active, cleanID)
+	}
 	workers := make([]*acpWorker, 0, len(p.workers))
 	for _, w := range p.workers {
 		workers = append(workers, w)
 	}
 	p.mu.Unlock()
 	for _, w := range workers {
+		if w == keep {
+			continue
+		}
 		w.routeMu.Lock()
 		acpID, ok := w.solirToACP[cleanID]
 		if ok {
 			delete(w.solirToACP, cleanID)
 			delete(w.sessionMeta, cleanID)
+			if active := w.routes[acpID]; active != nil {
+				active.queue.closeWithErr(ErrSessionNotActive)
+			}
 			delete(w.routes, acpID)
 		}
 		w.routeMu.Unlock()
@@ -378,7 +405,7 @@ func (p *ACPPool) RespondPermission(sessionID, requestID, outcome string) error 
 	if sess == nil {
 		return ErrSessionNotActive
 	}
-	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID))
+	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID), false)
 	if !ok {
 		return fmt.Errorf("%w: permission request %s not pending", ErrInvalidRequest, requestID)
 	}
@@ -396,7 +423,7 @@ func (p *ACPPool) RespondElicitation(sessionID, requestID, action string, conten
 	if sess == nil {
 		return ErrSessionNotActive
 	}
-	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID))
+	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID), true)
 	if !ok {
 		return fmt.Errorf("%w: elicitation request %s not pending", ErrInvalidRequest, requestID)
 	}
@@ -629,16 +656,17 @@ func (p *ACPPool) detachWorker(w *acpWorker) {
 
 func (p *ACPPool) registerActiveSession(w *acpWorker, sess *acpActiveSession) error {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.closed {
-		p.mu.Unlock()
 		return ErrAdapterClosed
 	}
-	p.active[sess.solirSessionID] = sess
-	p.mu.Unlock()
-
 	w.routeMu.Lock()
+	defer w.routeMu.Unlock()
+	if p.active[sess.solirSessionID] != nil || w.solirToACP[sess.solirSessionID] != sess.acpSessionID || w.broken.Load() {
+		return ErrSessionNotActive
+	}
+	p.active[sess.solirSessionID] = sess
 	w.routes[sess.acpSessionID] = sess
-	w.routeMu.Unlock()
 	return nil
 }
 
@@ -668,15 +696,20 @@ func (w *acpWorker) initialize(ctx context.Context) error {
 	raw, err := w.call(initCtx, "initialize", acpInitParams{
 		ProtocolVersion: acpProtocolVersion,
 		ClientCapabilities: acpClientCaps{
-			FS:       acpFSCaps{ReadTextFile: false, WriteTextFile: false},
-			Terminal: false,
+			Elicitation: acpElicitationCapabilities{Form: struct{}{}},
+			FS:          acpFSCaps{ReadTextFile: false, WriteTextFile: false},
+			Terminal:    false,
 		},
 		ClientInfo: acpClientInfoSpec{Name: "solir", Version: "1.0.0"},
 	})
 	if err != nil {
 		return fmt.Errorf("acp initialize: %w", err)
 	}
-	w.caps = parseACPServerCaps(raw)
+	var init acpInitResult
+	if json.Unmarshal(raw, &init) != nil || (init.ProtocolVersion != 0 && init.ProtocolVersion != acpProtocolVersion) {
+		return errors.New("invalid ACP initialization")
+	}
+	w.caps = init.capabilities()
 	return nil
 }
 
@@ -685,9 +718,16 @@ func (w *acpWorker) ensureSession(ctx context.Context, parsed *parsedTurnRequest
 	existing := w.sessionMeta[parsed.sessionID]
 	w.routeMu.RUnlock()
 	if existing != nil && existing.acpSessionID != "" {
-		return existing, false, nil
+		if existing.account != parsed.threadAccount() || (parsed.thread != nil && existing.prompted && parsed.resumeID() != existing.acpSessionID) {
+			return nil, false, ErrSessionNotActive
+		}
+		return existing, !existing.prompted, nil
 	}
 
+	return w.openSession(ctx, parsed)
+}
+
+func (w *acpWorker) openSession(ctx context.Context, parsed *parsedTurnRequest) (*acpSessionMeta, bool, error) {
 	params := acpSessionNewParams{
 		Cwd:        parsed.workDir,
 		MCPServers: buildACPMCPServers(parsed.mcpServers, parsed.env),
@@ -705,98 +745,48 @@ func (w *acpWorker) ensureSession(ctx context.Context, parsed *parsedTurnRequest
 		}
 	}
 
-	raw, err := w.call(ctx, "session/new", params)
-	if err != nil {
-		return nil, false, fmt.Errorf("acp session/new: %w", err)
+	method := "session/new"
+	if id := parsed.resumeID(); id != "" && w.caps.restoreMethod != "" {
+		method = w.caps.restoreMethod
+		params.SessionID = id
+		params.Model = ""
 	}
+	raw, err := w.call(ctx, method, params)
+	if err != nil {
+		return nil, false, fmt.Errorf("acp %s: %w", method, err)
+	}
+	return w.bindSession(parsed, params.SessionID, raw)
+}
+
+func (w *acpWorker) bindSession(parsed *parsedTurnRequest, resumed string, raw json.RawMessage) (*acpSessionMeta, bool, error) {
 	var res acpSessionNewResult
 	if err := json.Unmarshal(raw, &res); err != nil {
-		return nil, false, fmt.Errorf("decode acp session/new: %w", err)
+		return nil, false, fmt.Errorf("decode ACP session: %w", err)
+	}
+	if resumed != "" {
+		if res.SessionID != "" && res.SessionID != resumed {
+			return nil, false, ErrSessionNotActive
+		}
+		res.SessionID = resumed
 	}
 	meta := parseACPNewSessionMeta(res)
+	meta.account = parsed.threadAccount()
+	meta.prompted = resumed != ""
 	if meta.acpSessionID == "" {
 		return nil, false, errors.New("acp session/new returned empty sessionId")
 	}
 
 	w.routeMu.Lock()
+	for sid, id := range w.solirToACP {
+		if sid != parsed.sessionID && id == meta.acpSessionID {
+			w.routeMu.Unlock()
+			return nil, false, errors.New("ACP session already bound")
+		}
+	}
 	w.solirToACP[parsed.sessionID] = meta.acpSessionID
 	w.sessionMeta[parsed.sessionID] = meta
 	w.routeMu.Unlock()
-	return meta, true, nil
-}
-
-func (w *acpWorker) configureSessionOptions(ctx context.Context, meta *acpSessionMeta, parsed *parsedTurnRequest) {
-	if meta == nil {
-		return
-	}
-	cfgCtx, cancel := context.WithTimeout(ctx, acpConfigTimeout)
-	defer cancel()
-
-	w.applyACPModelOption(cfgCtx, meta, parsed)
-	w.applyACPEffortOption(cfgCtx, meta, parsed)
-	w.applyACPModeOption(cfgCtx, meta, parsed)
-}
-
-func (w *acpWorker) applyACPModelOption(ctx context.Context, meta *acpSessionMeta, parsed *parsedTurnRequest) {
-	if isAutoOrEmptyModel(parsed.model) || strings.EqualFold(meta.currentModel, parsed.model) {
-		return
-	}
-	if _, hasOpt := meta.configOptionsByID["model"]; hasOpt {
-		_, err := w.call(ctx, "session/set_config_option", map[string]any{
-			"sessionId": meta.acpSessionID,
-			"configId":  "model",
-			"value":     parsed.model,
-		})
-		if err == nil {
-			meta.currentModel = parsed.model
-			return
-		}
-		slog.Debug("acp set_config_option model skipped", "model", parsed.model, "err", err)
-		return
-	}
-	if _, err := w.call(ctx, "session/set_model", map[string]any{
-		"sessionId": meta.acpSessionID,
-		"modelId":   parsed.model,
-	}); err == nil {
-		meta.currentModel = parsed.model
-	}
-}
-
-func (w *acpWorker) applyACPEffortOption(ctx context.Context, meta *acpSessionMeta, parsed *parsedTurnRequest) {
-	opt, hasOpt := meta.configOptionsByID["thought_level"]
-	if !hasOpt {
-		return
-	}
-	mapped := mapACPEffortValue(parsed.effort, opt)
-	if mapped == "" || strings.EqualFold(meta.currentEffort, mapped) {
-		return
-	}
-	_, err := w.call(ctx, "session/set_config_option", map[string]any{
-		"sessionId": meta.acpSessionID,
-		"configId":  "thought_level",
-		"value":     mapped,
-	})
-	if err == nil {
-		meta.currentEffort = mapped
-		return
-	}
-	slog.Debug("acp set_config_option thought_level skipped", "effort", mapped, "err", err)
-}
-
-func (w *acpWorker) applyACPModeOption(ctx context.Context, meta *acpSessionMeta, parsed *parsedTurnRequest) {
-	targetMode := resolveACPTargetMode(parsed, meta.availableModes)
-	if targetMode == "" || strings.EqualFold(meta.currentMode, targetMode) {
-		return
-	}
-	_, err := w.call(ctx, "session/set_mode", map[string]any{
-		"sessionId": meta.acpSessionID,
-		"modeId":    targetMode,
-	})
-	if err == nil {
-		meta.currentMode = targetMode
-		return
-	}
-	slog.Debug("acp set_mode skipped", "mode", targetMode, "err", err)
+	return meta, !meta.prompted, nil
 }
 
 func (w *acpWorker) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -948,6 +938,9 @@ func (w *acpWorker) routeSessionEvent(env jsonRPCEnvelope) {
 	if acpSessionID == "" {
 		return
 	}
+	if env.Method == "session/update" && w.applySessionUpdate(acpSessionID, env.Params) {
+		env = jsonRPCEnvelope{Method: "solir/capabilities"}
+	}
 	w.routeMu.RLock()
 	sess := w.routes[acpSessionID]
 	w.routeMu.RUnlock()
@@ -1050,22 +1043,29 @@ func (w *acpWorker) combinedScrubber() func(string) string {
 	}
 }
 
-func (s *acpActiveSession) recordPendingRequest(requestID string, rpcID json.RawMessage, options []acpPermOption) {
+func (s *acpActiveSession) recordPendingRequest(requestID string, rpcID json.RawMessage, options []acpPermOption, elicitation bool) bool {
 	if requestID == "" || len(rpcID) == 0 {
-		return
+		return false
 	}
 	s.mu.Lock()
-	s.requests[requestID] = acpPendingRequest{
+	defer s.mu.Unlock()
+	if _, ok := s.requests[requestID]; ok {
+		return false
+	}
+	s.requests[requestID] = acpPendingRequest{elicitation: elicitation,
 		rpcID:   append(json.RawMessage(nil), rpcID...),
 		options: append([]acpPermOption(nil), options...),
 	}
-	s.mu.Unlock()
+	return true
 }
 
-func (s *acpActiveSession) popPendingRequest(requestID string) (acpPendingRequest, bool) {
+func (s *acpActiveSession) popPendingRequest(requestID string, elicitation bool) (acpPendingRequest, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	req, ok := s.requests[requestID]
+	if req.elicitation != elicitation {
+		return acpPendingRequest{}, false
+	}
 	if ok {
 		delete(s.requests, requestID)
 	}
@@ -1091,6 +1091,8 @@ func handleACPEnvelope(
 	state *acpTurnState,
 ) {
 	switch env.Method {
+	case "solir/capabilities":
+		parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
 	case "session/update":
 		handleACPSessionUpdate(env.Params, parsed, state)
 	case "session/request_permission":
@@ -1213,6 +1215,9 @@ func emitACPToolLifecycleEvent(u *acpSessionUpdate, contentText string, parsed *
 	ev.HasExitCode = hasExit
 	ev.IsError = isErr || (hasExit && exitCode != 0)
 	ev.Text = parsed.scrub(firstNonEmpty(outText, toolStatus))
+	if terminal {
+		parsed.attachEmbeddedApp(&ev, u.RawInput, u.RawOutput)
+	}
 	parsed.sink(ev)
 }
 
@@ -1271,7 +1276,9 @@ func handleACPPermissionRequest(env jsonRPCEnvelope, sess *acpActiveSession, par
 	}
 	toolCallID, title, kind, scope := extractACPPermFields(p)
 	reqID := firstNonEmpty(p.RequestID, toolCallID, normalizeRPCID(env.ID))
-	sess.recordPendingRequest(reqID, env.ID, p.Options)
+	if !sess.recordPendingRequest(reqID, env.ID, p.Options, false) {
+		return
+	}
 
 	ev := parsed.baseEvent(EventApprovalNeeded)
 	ev.BlockID = reqID
@@ -1301,7 +1308,15 @@ func handleACPElicitationRequest(env jsonRPCEnvelope, sess *acpActiveSession, pa
 		return
 	}
 	reqID := firstNonEmpty(p.ElicitationID, normalizeRPCID(env.ID))
-	sess.recordPendingRequest(reqID, env.ID, nil)
+	if p.Mode != "" && p.Mode != "form" {
+		if err := writeJSONLine(sess.worker.stdin, &sess.worker.writeMu, jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"action": "decline"}}); err != nil {
+			sess.worker.failAll(err)
+		}
+		return
+	}
+	if !sess.recordPendingRequest(reqID, env.ID, nil, true) {
+		return
+	}
 
 	ev := parsed.baseEvent(EventUserInputNeeded)
 	ev.BlockID = reqID
@@ -1330,7 +1345,9 @@ func handleACPPromptDone(
 		}
 		return state.buildResult(), rep.err
 	}
-	applyACPPromptResult(rep.result, parsed, state)
+	if err := applyACPPromptResult(rep.result, parsed, state); err != nil {
+		return state.buildResult(), err
+	}
 	finalRes := state.buildResult()
 	ev := parsed.baseEvent(EventTurnCompleted)
 	ev.Text = finalRes.Text
@@ -1345,13 +1362,13 @@ func handleACPPromptDone(
 	return finalRes, nil
 }
 
-func applyACPPromptResult(raw json.RawMessage, parsed *parsedTurnRequest, state *acpTurnState) {
-	if len(raw) == 0 {
-		return
-	}
+func applyACPPromptResult(raw json.RawMessage, parsed *parsedTurnRequest, state *acpTurnState) error {
 	var res acpPromptResult
 	if err := json.Unmarshal(raw, &res); err != nil {
-		return
+		return errors.New("invalid ACP prompt response")
+	}
+	if res.StopReason == "cancelled" || res.StopReason == "canceled" {
+		return context.Canceled
 	}
 	if res.Model != "" {
 		state.model = res.Model
@@ -1360,6 +1377,7 @@ func applyACPPromptResult(raw json.RawMessage, parsed *parsedTurnRequest, state 
 		state.text.WriteString(parsed.scrub(res.Text))
 	}
 	applyACPUsage(res.Usage, state)
+	return nil
 }
 
 func extractACPUpdateText(u *acpSessionUpdate) string {

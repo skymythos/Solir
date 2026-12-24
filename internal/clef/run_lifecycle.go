@@ -247,7 +247,7 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 			event.Status = "stopped"
 			event.Error = ""
 		}
-		if _, limited := adapters.IsRateLimitError(execErr); g.adapters != nil && !limited {
+		if g.adapters != nil && discardFailedSession(execErr) {
 			g.adapters.DropSession(sid)
 		}
 	}
@@ -275,4 +275,9 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, sess)
 	g.dispatchTurnCompletionHooks(g.baseCtx, sess.GetProjectId(), sid, id, in.ToolId, in.Model, event.Status, event.Error, elapsed, execErr)
 	return execErr
+}
+
+func discardFailedSession(err error) bool {
+	_, limited := adapters.IsRateLimitError(err)
+	return !limited && !errors.Is(err, adapters.ErrSessionConfiguration)
 }
