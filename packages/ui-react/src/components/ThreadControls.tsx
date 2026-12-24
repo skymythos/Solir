@@ -1,14 +1,19 @@
 import { Network, BookOpen, MessageSquare, PencilLine, UsersRound } from "lucide-react";
-import { isSessionCliLocked } from "@solir/stave";
+import { isSessionCliLocked, threadRuntimeIds } from "@solir/stave";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "./CliBrandIcon";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
-export const runtimeIds = ["claude", "codex", "agy"] as const;
+export function useRuntimeIds() {
+  const clis = useSlice((s) => s.clis);
+  const tools = useSlice((s) => s.tools);
+  return threadRuntimeIds(clis, tools);
+}
+
 export function runtimeOptions(clis: readonly CLIRuntimeInfo[]) {
-  return runtimeIds.map((id) => {
+  return threadRuntimeIds(clis).map((id) => {
     const tool = clis.find((c) => c.id === id);
     return {
       id,

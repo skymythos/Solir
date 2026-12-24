@@ -4,7 +4,6 @@ import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
 import { AddSandboxProfileForm, FailoverToggleSection } from "./SandboxProfilesFailover";
 import { SandboxProfileRow } from "./SandboxProfilesParts";
-import { runtimeIds } from "../ThreadControls";
 
 export function SandboxProfilesCard() {
   const { t } = useI18n();
@@ -14,7 +13,9 @@ export function SandboxProfilesCard() {
   const profiles = sandbox?.profiles ?? [];
   const activeProfileId = sandbox?.activeProfileId || "default";
   const installedTools = tools.filter(
-    (tool) => tool.installed && runtimeIds.some((id) => id === tool.id)
+    (tool) =>
+      tool.installed &&
+      profiles.some((profile) => Object.hasOwn(profile.authenticatedTools ?? {}, tool.id))
   );
 
   return (

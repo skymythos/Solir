@@ -5,7 +5,6 @@ import { useDispatch } from "../../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "../CliBrandIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { runtimeIds } from "../ThreadControls";
 
 export function formatUnixClock(unixSeconds: number): string {
   const date = new Date(unixSeconds * 1000);
@@ -33,7 +32,7 @@ function ProfileAuthPills({
 }) {
   const { t } = useI18n();
   if (!authenticatedTools) return null;
-  const entries = runtimeIds.filter((id) => Object.hasOwn(authenticatedTools, id));
+  const entries = Object.keys(authenticatedTools);
   if (entries.length === 0) return null;
 
   return (

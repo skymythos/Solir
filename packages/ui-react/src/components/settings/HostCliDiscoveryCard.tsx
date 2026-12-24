@@ -1,6 +1,6 @@
 import { ToolImportAction } from "./ToolImportAction";
 import { ManualToolPath } from "./ManualToolPath";
-import { runtimeIds } from "../ThreadControls";
+import { useRuntimeIds } from "../ThreadControls";
 import { useState } from "react";
 import { RefreshCw, Terminal, UserPlus } from "lucide-react";
 import type { ToolEntrySummary } from "@solir/protocol";
@@ -153,7 +153,12 @@ function ToolStatusRow({
       <RuntimeSourceSwitcher tool={tool} candidates={switchable} />
 
       {showOtherAccount && tool.loginHint && (
-        <SandboxOtherAccountBox loginHint={tool.loginHint} profileHome={profileHome} />
+        <SandboxOtherAccountBox
+          key={profileHome + tool.binaryPath}
+          loginHint={tool.loginHint}
+          profileHome={profileHome}
+          binaryPath={tool.binaryPath}
+        />
       )}
     </div>
   );
@@ -174,6 +179,7 @@ export function HostCliDiscoveryCard() {
   const { t } = useI18n();
   const sandbox = useSlice((s) => s.sandbox);
   const allowPathScan = sandbox?.discovery.allowPathScan ?? false;
+  const runtimeIds = useRuntimeIds();
   const tools = useSlice((s) => s.tools);
   const checkingUpdates = useSlice((s) => s.toolsCheckingUpdates);
   const { profileId, profileHome } = resolveActiveProfileHome(sandbox);
@@ -236,7 +242,7 @@ export function HostCliDiscoveryCard() {
         </div>
       )}
       {tools
-        .filter((tool) => runtimeIds.some((id) => id === tool.id))
+        .filter((tool) => runtimeIds.includes(tool.id))
         .filter((tool) => allowPathScan || tool.installed)
         .map((tool) => (
           <ToolStatusRow

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
   ClefOp,
@@ -34,6 +34,18 @@ function makeScannedToolsPayload(): Uint8Array {
     create(ListToolsResponseSchema, {
       discoveryEnabled: true,
       tools: [
+        ...["qwen", "grok login", "dsh tui"].map((loginHint) => {
+          const id = loginHint.split(" ")[0]!;
+          return {
+            id,
+            name: id,
+            installed: true,
+            source: ToolSource.CUSTOM_PATH,
+            binaryPath: "/Tools Space/$profile/" + id,
+            capabilityTier: "tier1_acp",
+            loginHint,
+          };
+        }),
         {
           id: "agy",
           name: "Antigravity",
@@ -219,6 +231,19 @@ describe("HostCliDiscoveryCard multi-source badges, switcher, and sandboxed agy 
         <HostCliDiscoveryCard />
       </StaveProvider>
     );
+
+    for (const [id, variable, args] of [
+      ["qwen", "QWEN_CODE_HOME", ""],
+      ["grok", "GROK_HOME", " login"],
+      ["dsh", "DSH_HOME", " tui"],
+    ] as const) {
+      const row = view.getByTestId("solir-tool-row-" + id);
+      fireEvent.click(within(row).getByRole("button", { name: "Use another account" }));
+      expect(row.textContent).toContain("-u " + variable);
+      expect(row.textContent).toContain(
+        'HOME="/solir/sandbox/profiles/default/home" "/Tools Space/\\$profile/' + id + '"' + args
+      );
+    }
 
     expect(view.getByTestId("solir-tool-origin-agy").textContent).toBe(
       "Antigravity Desktop (agentapi) · v2.40.0"

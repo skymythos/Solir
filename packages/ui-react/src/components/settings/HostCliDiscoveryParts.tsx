@@ -1,3 +1,4 @@
+import { buildIsolatedLoginCommand } from "./isolatedLogin";
 import { useState } from "react";
 import { Check, Copy, Sparkles } from "lucide-react";
 import type {
@@ -91,24 +92,19 @@ export function pickPreferredInstallMethod(tool: ToolEntrySummary): ToolInstallO
   return tool.installMethods[0];
 }
 
-function buildIsolatedLoginCommand(profileHome: string, loginHint: string): string {
-  if (!profileHome) return loginHint;
-  let home = profileHome;
-  if (loginHint === "agy login" && /Macintosh|Mac OS X/.test(navigator.userAgent))
-    home = home.replace(/\/home$/, "/agy");
-  return `HOME="${home.replace(/["\\$\x60]/g, "\\$&")}" ${loginHint}`;
-}
-
 export function SandboxOtherAccountBox({
   loginHint,
+  binaryPath,
   profileHome,
 }: {
   readonly loginHint: string;
+  readonly binaryPath?: string;
   readonly profileHome: string;
 }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
-  const cmd = buildIsolatedLoginCommand(profileHome, loginHint);
+  const cmd = buildIsolatedLoginCommand(profileHome, loginHint, binaryPath);
+  if (!cmd) return null;
 
   const handleCopy = async () => {
     await navigator.clipboard?.writeText(cmd);

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { useI18n } from "../../i18n";
-import { runtimeIds } from "../ThreadControls";
+import { useRuntimeIds } from "../ThreadControls";
 import { resolveCliDisplayName } from "../CliBrandIcon";
 import { Button } from "../ui/button";
 import { Input } from "../ui/primitives";
@@ -10,6 +10,7 @@ import { Select, SelectTrigger, SelectValue, SelectItem, SelectContent } from ".
 export function ManualToolPath() {
   const dispatch = useDispatch();
   const { t } = useI18n();
+  const runtimeIds = useRuntimeIds();
   const [toolId, setTool] = useState("claude");
   const [path, setPath] = useState("");
   const tool = useSlice((s) => s.tools.find((c) => c.id === toolId));

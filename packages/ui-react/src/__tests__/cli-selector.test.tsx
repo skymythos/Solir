@@ -1,7 +1,12 @@
 import { SendReview } from "../components/SendReview";
 import { describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import type { CLIRuntimeInfo } from "@solir/protocol";
+import {
+  AgentCapabilitiesSchema,
+  CapabilityMode,
+  create,
+  type CLIRuntimeInfo,
+} from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
@@ -132,7 +137,7 @@ describe("CliBrandIcon and CLI selector options", () => {
     expect(options.some((o) => o.id === "auto")).toBe(false);
   });
 
-  it("only offers the three supported runtimes", () => {
+  it("keeps the legacy choices when the host has no capability catalog", () => {
     const clis: CLIRuntimeInfo[] = [
       makeCli("claude", "Claude Code", true),
       makeCli("codex", "OpenAI Codex", true),
@@ -147,6 +152,21 @@ describe("CliBrandIcon and CLI selector options", () => {
       { id: "agy", name: "Antigravity CLI" },
     ]);
     expect(resolveCliDisplayName("agy", "agy")).toBe("Antigravity");
+  });
+
+  it("adds structured agents to project choices in host order without exposing fallback tools", () => {
+    const capabilities = create(AgentCapabilitiesSchema, { streaming: CapabilityMode.NATIVE });
+    const agents = ["qwen", "grok", "dsh", "pi"].map((id) => ({
+      ...makeCli(id, id),
+      capabilities,
+    }));
+    const options = resolveProjectCliOptions([...agents, makeCli("other", "Legacy CLI")]);
+    expect(options.slice(3)).toEqual([
+      { id: "qwen", name: "Qwen Code" },
+      { id: "grok", name: "Grok Build" },
+      { id: "dsh", name: "DeepSeek Harness" },
+      { id: "pi", name: "Pi Runtime" },
+    ]);
   });
 
   it("keeps the runtime selector available for the next turn", async () => {

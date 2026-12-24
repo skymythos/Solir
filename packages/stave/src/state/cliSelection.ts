@@ -1,4 +1,9 @@
-import type { CLIRuntimeInfo, SessionSummary } from "@solir/protocol";
+import {
+  CapabilityMode,
+  type CLIRuntimeInfo,
+  type SessionSummary,
+  type ToolEntrySummary,
+} from "@solir/protocol";
 import type { StaveState } from "./types";
 
 export interface CliSelectionPatch {
@@ -147,13 +152,29 @@ export function isSessionCliLocked(
   return state.composerSending || state.composerReview !== null;
 }
 
+const legacyRuntimes = ["claude", "codex", "agy"];
+
+export function threadRuntimeIds(
+  clis: readonly CLIRuntimeInfo[],
+  tools: readonly ToolEntrySummary[] = []
+) {
+  const ids = new Set(legacyRuntimes);
+  for (const cli of clis) {
+    if (cli.capabilities?.streaming === CapabilityMode.NATIVE) ids.add(cli.id);
+  }
+  for (const tool of tools) {
+    if (tool.capabilityTier === "tier1_acp" || tool.capabilityTier === "tier1_native")
+      ids.add(tool.id);
+  }
+  return [...ids];
+}
+
 export function newDraftRuntime(
   state: Pick<StaveState, "clis" | "projects" | "sessions" | "selectedCli">,
   projectId: string | null
 ) {
-  const ready = state.clis.filter(
-    (c) => c.found && c.enabled && ["claude", "codex", "agy"].includes(c.id)
-  );
+  const ids = threadRuntimeIds(state.clis);
+  const ready = state.clis.filter((c) => c.found && c.enabled && ids.includes(c.id));
   const hasTool = (id?: string) => ready.some((c) => c.id === id);
   const recent = state.sessions
     .filter(
