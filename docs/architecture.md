@@ -56,6 +56,18 @@ Side chat tabs project the child session's Stave view over the shared connection
 
 Turn review uses the before and after Git trees captured for a verified local copy. Last Turn resolves a completed run. A message link, diff hunk or restored snapshot tab names a particular run and file version. Clef checks session membership, inherited provenance and checkpoint availability before reading that tree. A missing version stays unavailable. Snapshot reads carry no mutable review revision and never open the current file as a substitute.
 
+### Conversation tools
+
+Summary uses the current session's plan, approvals, changes, rooms and tool state. Resizing the summary leaves the workspace tabs in place. Narrow layouts open it as a dialog. Sources and Outputs merge loaded blocks with compact history pages pinned to the active epoch. The source of a message, a result in history and a background command all navigate by block ID. In-chat search uses RE2 and returns UTF-16 ranges for the renderer. Stave discards results for superseded queries and loads earlier pages on demand.
+
+Each composer owns its text, attachments and references. A chat excerpt requires an explicit selection within the project and execution environment. Browser references omit credentials, queries and fragments. Large pastes remain editable. Sending snapshots the references together with the draft. A late receipt can clear only the submitted version.
+
+Clef serializes goal accounting and follow-up delivery for each conversation. A queue entry with an uncertain delivery first checks the session log for its receipt. Retrying an unconfirmed entry requires a local decision. Admitted follow-ups take priority over another goal turn. A goal keeps its objective, revision, usage and budget across restarts. Only the running daemon holds the permission to continue. It checks the account, workspace, role and grants before each admission. The budget applies between turns, so the last turn can exceed it. Missing reliable usage, a failed run or a restart pauses further work.
+
+Background terminals belong to the runtime's account and thread. The adapter rechecks the displayed process set before stopping the selected handles. Stop all uses those handles individually. A newer process cannot join an earlier stop request. A process links back to a logged command only when its item, turn, working directory and command match. The workbench terminal retains its own PTY lifecycle.
+
+Pull request review uses the project's GitHub origin and the selected checkout's branch. The activity view combines discussions, reviews, commit summaries and timeline events. Opening Files requests patches for the displayed comparison. Clef verifies the repository, checkout, base, head and changed paths before returning the patch data. The read-only renderer anchors discussions on the original or modified line. Opening a local file is a separate action. Adding checks or a comment with optional guidance to the composer creates a removable draft reference. A local user can explicitly post a reply, resolve a discussion or reopen it. Each update rechecks the viewer, pull request, head, thread, revision and permissions. The gateway makes one mutation and reads the discussion again to verify the receipt. A lost receipt leaves the draft available for manual review. This path cannot push, merge or create a pull request.
+
 ## Transport, storage and trust
 
 - `proto/solir/clef/v1` defines the wire contract. A frame carries a one-byte kind, a four-byte big-endian payload length and up to 16 MiB of payload. `internal/bus` and `packages/protocol` implement framing.
