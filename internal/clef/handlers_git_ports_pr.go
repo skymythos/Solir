@@ -37,6 +37,7 @@ func (g *Gateway) registerGitPortsPRHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT] = g.opProjectConfigRunScript
 	g.handlers[clefpb.ClefOp_CLEF_OP_PORTS_LIST] = g.opPortsList
 	g.handlers[clefpb.ClefOp_CLEF_OP_PORTS_KILL] = g.opPortsKill
+	g.handlers[clefpb.ClefOp_CLEF_OP_GITHUB_PR_REVIEW] = g.opGitHubReview
 	g.handlers[clefpb.ClefOp_CLEF_OP_GITHUB_PR_STATUS] = g.opGitHubPRStatus
 	g.handlers[clefpb.ClefOp_CLEF_OP_GITHUB_PR_CREATE] = g.opGitHubPRCreate
 }
