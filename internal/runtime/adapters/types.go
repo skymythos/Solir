@@ -100,6 +100,7 @@ type UserInputPrompt struct {
 }
 
 type CanonicalEvent struct {
+	ToolAttachment   []byte
 	Kind             EventKind
 	SessionID        string
 	RunID            string
@@ -149,6 +150,8 @@ type TurnRequest struct {
 	PermissionMode     string
 	SystemPrompt       string
 	WorkerIsolationKey string
+	MemoryPreferences  *MemoryPreferences
+	GeneratedImageHome string
 	ExtraArgs          []string
 	Attachments        []string
 	Images             []PromptImage
@@ -343,6 +346,7 @@ const (
 )
 
 type parsedTurnRequest struct {
+	readApp            appRead
 	codex              *CodexReference
 	sessionID          string
 	runID              string
@@ -357,6 +361,8 @@ type parsedTurnRequest struct {
 	permissionMode     string
 	systemPrompt       string
 	workerIsolationKey string
+	memoryPreferences  *MemoryPreferences
+	generatedImageHome string
 	extraArgs          []string
 	attachments        []string
 	images             []PromptImage
@@ -409,6 +415,8 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		permissionMode:     strings.TrimSpace(req.PermissionMode),
 		systemPrompt:       strings.TrimSpace(req.SystemPrompt),
 		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
+		memoryPreferences:  req.MemoryPreferences,
+		generatedImageHome: req.GeneratedImageHome,
 		extraArgs:          append([]string(nil), req.ExtraArgs...),
 		attachments:        append([]string(nil), req.Attachments...),
 		images:             req.Images,

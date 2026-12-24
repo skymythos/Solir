@@ -28,6 +28,17 @@ type codexCollabAgentState struct {
 }
 
 type codexItemPayload struct {
+	Action           json.RawMessage                  `json:"action"`
+	Results          []json.RawMessage                `json:"results"`
+	AppContext       appMetadata                      `json:"appContext"`
+	AppUI            appMetadata                      `json:"mcpAppUi"`
+	ResourceURI      string                           `json:"mcpAppResourceUri"`
+	Environment      string                           `json:"environmentId"`
+	Arguments        json.RawMessage                  `json:"arguments"`
+	FileID           string                           `json:"fileId"`
+	Failure          *struct{}                        `json:"failure"`
+	SavedPath        string                           `json:"savedPath"`
+	RevisedPrompt    string                           `json:"revisedPrompt"`
 	ID               string                           `json:"id"`
 	Type             string                           `json:"type"`
 	Phase            string                           `json:"phase"`
@@ -54,7 +65,9 @@ type codexErrorMessage struct {
 }
 
 type codexItemParams struct {
-	Item *codexItemPayload `json:"item"`
+	TurnID   string            `json:"turnId"`
+	ThreadID string            `json:"threadId"`
+	Item     *codexItemPayload `json:"item"`
 }
 
 func handleCodexItemEvent(method string, raw json.RawMessage, parsed *parsedTurnRequest, state *codexTurnState) {
@@ -63,6 +76,12 @@ func handleCodexItemEvent(method string, raw json.RawMessage, parsed *parsedTurn
 		return
 	}
 	item := p.Item
+	if item.Type == "imageGeneration" {
+		if state.images.matches(p.ThreadID, p.TurnID) {
+			handleGeneratedImage(method, item, parsed, state)
+		}
+		return
+	}
 	if method == "item/started" && item.ID != "" {
 		state.recordItemStart(item.ID, item.Phase)
 	}
@@ -224,22 +243,28 @@ func handleCodexMCPItem(method string, item *codexItemPayload, parsed *parsedTur
 	if srv := strings.TrimSpace(item.Server); srv != "" && title != "" {
 		title = srv + "/" + title
 	}
-	title = firstNonEmpty(title, "mcpToolCall")
+	title = displayValue(firstNonEmpty(title, "mcpToolCall"), 256, parsed.scrub)
+	input := toolInput(item.Arguments, parsed.scrub)
 	if method == "item/started" {
 		ev := parsed.baseEvent(EventToolCall)
 		ev.BlockID = item.ID
 		ev.Title = title
 		ev.ToolKind = "mcp"
+		ev.Text = input
 		ev.ToolStatus = "running"
 		parsed.sink(ev)
 		return
 	}
 	status, isErr := normalizeCodexToolStatus(item.Status, nil)
-	body := formatCodexMCPSummary(item)
+	body, failed := toolResult(item.Result, parsed.scrub)
+	if failed {
+		isErr = true
+		status = "failed"
+	}
 	if item.Error != nil && strings.TrimSpace(item.Error.Message) != "" {
 		isErr = true
 		status = "failed"
-		body = item.Error.Message
+		body = parsed.scrub(item.Error.Message)
 	}
 	ev := parsed.baseEvent(EventToolCompleted)
 	ev.BlockID = item.ID
@@ -248,18 +273,20 @@ func handleCodexMCPItem(method string, item *codexItemPayload, parsed *parsedTur
 	ev.ToolStatus = status
 	ev.DurationMs = state.resolveDurationMs(item.ID, item.DurationMs)
 	ev.IsError = isErr
-	ev.Text = parsed.scrub(body)
+	ev.Text = strings.TrimSpace(input + "\n\n" + body)
+	attachApp(&ev, item, parsed)
 	parsed.sink(ev)
 }
 
 func handleCodexWebSearchItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
-	query := parsed.scrub(strings.TrimSpace(item.Query))
+	query, details := webDetails(item, parsed.scrub)
 	title := firstNonEmpty(query, "Web search")
 	if method == "item/started" {
 		ev := parsed.baseEvent(EventToolCall)
 		ev.BlockID = item.ID
 		ev.Title = title
 		ev.ToolKind = "web_search"
+		ev.Text = details
 		ev.ToolStatus = "running"
 		ev.Command = query
 		parsed.sink(ev)
@@ -269,7 +296,8 @@ func handleCodexWebSearchItem(method string, item *codexItemPayload, parsed *par
 	ev.BlockID = item.ID
 	ev.Title = title
 	ev.ToolKind = "web_search"
-	ev.ToolStatus = "completed"
+	ev.Text = details
+	ev.ToolStatus, ev.IsError = normalizeCodexToolStatus(item.Status, nil)
 	ev.Command = query
 	ev.DurationMs = state.resolveDurationMs(item.ID, item.DurationMs)
 	parsed.sink(ev)
@@ -566,17 +594,6 @@ func normalizeFileChangeVerb(raw string) string {
 	default:
 		return "edit"
 	}
-}
-
-func formatCodexMCPSummary(item *codexItemPayload) string {
-	if len(item.Result) == 0 {
-		return ""
-	}
-	var text string
-	if err := json.Unmarshal(item.Result, &text); err == nil {
-		return strings.TrimSpace(text)
-	}
-	return strings.TrimSpace(string(item.Result))
 }
 
 func countUnifiedDiffLines(diff string) (int32, int32) {
