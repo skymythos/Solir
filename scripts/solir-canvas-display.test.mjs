@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { withCanvasDisplay } from "./solir-canvas-display.mjs";
-import { runTestProcess, scratch, verificationScope } from "./verification-scope.mjs";
+import {
+  runTestProcess,
+  scratch,
+  startTestProcess,
+  verificationScope,
+} from "./verification-scope.mjs";
 
 function fixture() {
   const calls = [];
@@ -124,6 +129,21 @@ test("interrupts run all releases in reverse order once and unregister process l
   assert.ok(!existsSync(home));
   assert.deepEqual(calls, ["inner", "outer"]);
   assert.deepEqual(signals.eventNames(), []);
+});
+
+test("a failed probe releases its gateway", async () => {
+  let pid;
+  await assert.rejects(
+    verificationScope(async (scope) => {
+      const args = ["-e", "setInterval(() => {}, 1000)"];
+      const { child } = startTestProcess(scope, process.execPath, args);
+      pid = child.pid;
+      await once(child, "spawn");
+      throw new Error("provider mismatch");
+    }, 3500),
+    /provider mismatch/
+  );
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
 
 test(
