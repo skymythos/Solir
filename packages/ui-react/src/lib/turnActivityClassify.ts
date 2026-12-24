@@ -17,7 +17,15 @@ export interface ActivityBlockItem {
   readonly block: BlockStructuralDescriptor;
 }
 
-export type ActivityRenderItem = ExplorationRollupItem | ActivityBlockItem;
+export interface ToolRollupItem {
+  readonly kind: "tool_rollup";
+  readonly family: "web_search" | "mcp" | "command";
+  readonly name: string;
+  readonly id: string;
+  readonly blocks: readonly BlockStructuralDescriptor[];
+  readonly isStreaming: boolean;
+}
+export type ActivityRenderItem = ExplorationRollupItem | ActivityBlockItem | ToolRollupItem;
 
 const EXPLORATION_KINDS = new Set(["read", "list", "search"]);
 const KEEP_KINDS = new Set(["a2ui", "approval", "artifact", "diff"]);
@@ -69,7 +77,12 @@ function classifyTextRole(block: BlockStructuralDescriptor): TurnBlockRole {
 
 export function classifyBlockRole(block: BlockStructuralDescriptor): TurnBlockRole {
   if (block.role === "user") return "bubble";
-  if (KEEP_KINDS.has(block.kind)) return "keep";
+  if (
+    KEEP_KINDS.has(block.kind) ||
+    block.toolKind === "mcp_app" ||
+    block.toolKind === "image_generation"
+  )
+    return "keep";
   if (block.kind === "notice") return classifyNoticeRole(block);
   if (isDescriptorFailed(block)) return "keep";
   if (block.kind === "text") return classifyTextRole(block);
@@ -114,26 +127,51 @@ function rollupExplorationRun(run: readonly BlockStructuralDescriptor[]): Explor
   };
 }
 
-export function collapseExplorations(
+function toolGroup(block: BlockStructuralDescriptor) {
+  if (block.kind !== "tool_call" || isDescriptorFailed(block) || block.toolStatus === "proposed")
+    return;
+  if (isExplorationBlock(block)) return { family: "explore", name: "" } as const;
+  const family = block.toolKind;
+  if (family === "mcp") return { family, name: block.title?.split("/")[0] || "MCP" } as const;
+  if (family === "web_search" || family === "command") return { family, name: "" } as const;
+  return;
+}
+
+function appendGroup(items: ActivityRenderItem[], blocks: BlockStructuralDescriptor[]) {
+  const first = blocks[0];
+  if (!first) return;
+  const group = toolGroup(first);
+  if (group?.family === "explore") {
+    items.push(rollupExplorationRun(blocks));
+    return;
+  }
+  if (!group || blocks.length === 1) {
+    items.push({ kind: "block", block: first });
+    return;
+  }
+  items.push({
+    kind: "tool_rollup",
+    ...group,
+    id: `tool-${first.id}`,
+    blocks,
+    isStreaming: blocks.some((b) => b.streaming),
+  });
+}
+export function groupActivity(
   workBlocks: readonly BlockStructuralDescriptor[]
 ): readonly ActivityRenderItem[] {
   const items: ActivityRenderItem[] = [];
   let run: BlockStructuralDescriptor[] = [];
-
-  const flushRun = () => {
-    if (run.length === 0) return;
-    items.push(rollupExplorationRun(run));
-    run = [];
-  };
-
-  for (const blk of workBlocks) {
-    if (isExplorationBlock(blk)) {
-      run.push(blk);
-      continue;
+  let last: ReturnType<typeof toolGroup>;
+  for (const block of workBlocks) {
+    const next = toolGroup(block);
+    if (!next || next.family !== last?.family || next.name !== last.name) {
+      appendGroup(items, run);
+      run = [];
     }
-    flushRun();
-    items.push({ kind: "block", block: blk });
+    run.push(block);
+    last = next;
   }
-  flushRun();
+  appendGroup(items, run);
   return items;
 }

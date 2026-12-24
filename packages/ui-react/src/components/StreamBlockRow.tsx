@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { ConversationDetailMode, StreamBlock, StreamBlockKind } from "@solir/protocol";
-import { GitMerge, Info, PackageCheck } from "lucide-react";
+import { PackageCheck } from "lucide-react";
 import { useI18n } from "../i18n";
 import { buildQuoteExcerpt, messageExcerpt } from "../lib/quoteFormatting";
 import { useBlock, useDispatch, useSlice } from "../primitives/StaveContext";
@@ -8,9 +8,13 @@ import { A2uiSurfaceBlock } from "./a2ui/A2uiSurfaceBlock";
 import { RevertCheckpointDialog } from "./dialogs/RevertCheckpointDialog";
 import { FileChangeDiffCard } from "./FileChangeDiffCard";
 import { ApprovalBlockCard, AssistantMessageBlock, type TranslateFn } from "./StreamBlockCards";
+import { AppResourceCard } from "./AppResource";
+import { GeneratedImageCard } from "./GeneratedImageCard";
 import { TerminalToolCard } from "./TerminalToolCard";
 import { ThinkingCard } from "./ThinkingCard";
-import { InlineTextWithThreads } from "./ThreadShortcutButton";
+import { NoticeBlockCard } from "./NoticeBlockCard";
+import { FailedMessage } from "./FailedMessage";
+import { ToolActivityCard } from "./ToolActivityCard";
 import { UserMessageBubble } from "./UserMessageBubble";
 
 import { AnswerSources, answerTurn } from "./workbench/ConversationResources";
@@ -76,75 +80,6 @@ function ArtifactBlockCard({ block, t }: { readonly block: StreamBlock; readonly
   );
 }
 
-function MergeReceipt({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
-  const [title, ...files] = block.content.split("\n");
-  return (
-    <div data-testid="merged-change" className="rounded-xl border px-3 py-2 text-xs">
-      <div className="flex items-center gap-2">
-        <GitMerge className="size-4 text-emerald-500" aria-hidden="true" />
-        {files.length > 0 && t("thread.merged")}
-        <code className="truncate">{title}</code>
-      </div>
-      {files.length > 0 && (
-        <div className="mt-1 max-h-32 overflow-auto break-all whitespace-pre-wrap font-mono text-muted-foreground">
-          {files.join("\n")}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CompactionDivider({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
-  return (
-    <div
-      data-testid={`solir-compaction-divider-${block.id}`}
-      className="flex w-full items-center gap-3 py-1 text-[11.5px] text-muted-foreground"
-    >
-      <span className="h-px flex-1 bg-border/75" aria-hidden="true" />
-      <span className="shrink-0 font-medium">{block.title ?? t("stream.compactedTitle")}</span>
-      <span className="h-px flex-1 bg-border/75" aria-hidden="true" />
-    </div>
-  );
-}
-
-function NoticeBlockCard({ block, t }: { readonly block: StreamBlock; readonly t: TranslateFn }) {
-  if (block.id.startsWith("blk-notice-merged-")) return <MergeReceipt block={block} t={t} />;
-  if (block.id.startsWith("blk-notice-no-check-"))
-    return <p className="text-xs text-muted-foreground">{t("thread.noCheck")}</p>;
-  if (block.meta?.toolKind === "compaction") return <CompactionDivider block={block} t={t} />;
-  if (block.id.startsWith("blk-notice-fail-") && block.meta?.isError) {
-    const [summary, ...lines] = block.content.split("\n");
-    return (
-      <details className="min-w-0 rounded-lg border border-destructive/30 px-3 py-2 text-xs">
-        <summary className="cursor-pointer text-destructive">
-          {t("thread.testFailure")} · {summary}
-        </summary>
-        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all text-muted-foreground">
-          {lines.join("\n")}
-        </pre>
-      </details>
-    );
-  }
-  if (block.meta?.isError) {
-    return (
-      <div className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-destructive/35 border-l-4 border-l-destructive bg-destructive/8 px-3.5 py-2.5 text-xs">
-        <div className="font-semibold text-destructive">{t("stream.errorTitle")}</div>
-        <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/90">
-          <InlineTextWithThreads text={block.content} />
-        </p>
-      </div>
-    );
-  }
-  return (
-    <div className="flex w-full min-w-0 max-w-full items-start gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
-      <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-      <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-        <InlineTextWithThreads text={block.content} />
-      </span>
-    </div>
-  );
-}
-
 const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactNode> = {
   text: ({ block, t, onQuote, onEdit, onOpenSideChat, onRevert }) => {
     if (block.role === "user") {
@@ -158,6 +93,7 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
         />
       );
     }
+    if (block.meta?.isError) return <FailedMessage block={block} t={t} />;
     return (
       <AssistantMessageBlock
         block={block}
@@ -171,8 +107,12 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
   thinking: ({ block }) => <ThinkingCard block={block} />,
 
   tool_call: ({ block, detailMode }) => {
+    const kind = block.meta?.toolKind;
+    if (kind === "mcp_app") return <AppResourceCard block={block} />;
+    if (kind === "image_generation") return <GeneratedImageCard block={block} />;
     if (block.streaming && block.meta?.toolStatus === "proposed")
       return <FileChangeDiffCard block={block} detailMode={detailMode} />;
+    if (kind === "web_search" || kind === "mcp") return <ToolActivityCard block={block} />;
     return <TerminalToolCard block={block} detailMode={detailMode} />;
   },
 
