@@ -28,6 +28,7 @@ type ProcessSnapshot struct {
 	Available bool
 }
 type ProcessAction struct {
+	ToolID    string
 	SessionID string
 	Action    string
 	ProcessID string
@@ -51,7 +52,11 @@ func (r *Router) BackgroundProcesses(ctx context.Context, in ProcessAction) (Pro
 	if r.isClosed() {
 		return ProcessSnapshot{}, ErrAdapterClosed
 	}
-	target, ok := r.requestAdapter(in.SessionID).(processController)
+	adapter, found := r.adapterForTool(in.ToolID)
+	if !found || adapter.Capabilities().BackgroundProcesses != Native {
+		return unavailableProcesses(in)
+	}
+	target, ok := adapter.(processController)
 	if !ok {
 		return unavailableProcesses(in)
 	}

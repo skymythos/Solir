@@ -34,7 +34,7 @@ func (g *Gateway) opSessionProcesses(ctx context.Context, conn *peerConn, req *c
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	snapshot, err := g.adapters.BackgroundProcesses(ctx, adapters.ProcessAction{SessionID: s.Id, Action: in.Action, ProcessID: in.ProcessId, Revision: in.Revision})
+	snapshot, err := g.adapters.BackgroundProcesses(ctx, adapters.ProcessAction{ToolID: s.ToolId, SessionID: s.Id, Action: in.Action, ProcessID: in.ProcessId, Revision: in.Revision})
 	if errors.Is(err, adapters.ErrProcessesChanged) {
 		return nil, historyChanged()
 	}

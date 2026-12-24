@@ -46,7 +46,7 @@ func TestBackgroundProcessesOnlyControlReviewedThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := ProcessAction{SessionID: "local", Action: "list"}
+	req := ProcessAction{ToolID: "codex", SessionID: "local", Action: "list"}
 	first, err := router.BackgroundProcesses(ctx, req)
 	if err != nil || !first.Available || len(first.Processes) != 2 || first.Revision == "" {
 		t.Fatalf("list: %+v %v", first, err)

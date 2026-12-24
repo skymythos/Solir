@@ -565,3 +565,5 @@ func TestSandboxProfileDeleteCleanupAndTrustTier(t *testing.T) {
 		}
 	}
 }
+
+func (*failoverStubAdapter) Capabilities() adapters.Capabilities { return adapters.Capabilities{} }

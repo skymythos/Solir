@@ -704,3 +704,5 @@ func TestRuntimeSwitchResetsProviderThreadOnly(t *testing.T) {
 		t.Fatalf("provider change lost local history: %v %v", history, err)
 	}
 }
+
+func (*spyDropAdapter) Capabilities() adapters.Capabilities { return adapters.Capabilities{} }

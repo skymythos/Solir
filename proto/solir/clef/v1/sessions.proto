@@ -119,6 +119,7 @@ message Session {
   int64 parent_epoch = 42;
   SessionGoal goal = 43;
   int64 goal_version = 44;
+  bool compact_ready = 45;
 }
 
 message VerifiedChange {
@@ -393,6 +394,8 @@ message UserInputReply {
 
 message CompactSessionRequest {
   string session_id = 1;
+  string expected_tool_id = 2;
+  string expected_revision = 3;
 }
 
 message SessionSearchRequest {

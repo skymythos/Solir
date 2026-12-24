@@ -1,3 +1,4 @@
+import { supportsAgentFeature } from "@solir/stave";
 import type { StreamBlock } from "@solir/protocol";
 import { Activity, ChevronDown, ChevronRight, ClipboardCopy, ClipboardList } from "lucide-react";
 import { useStaveGraph, useSlice } from "../primitives/StaveContext";
@@ -9,16 +10,7 @@ function InspectProcess({ block }: { readonly block: StreamBlock }) {
   const { t } = useI18n();
   const graph = useStaveGraph();
   const local = useSlice(
-    (s) =>
-      s.activeSessionId === block.sessionId &&
-      s.sessions.some(
-        (row) =>
-          row.id === block.sessionId &&
-          !row.archived &&
-          !row.sshHostId &&
-          row.executionEnv !== "remote" &&
-          row.cli === "codex"
-      )
+    (s) => s.activeSessionId === block.sessionId && supportsAgentFeature(s, "backgroundProcesses")
   );
   if (!local) return null;
   const open = async () => {

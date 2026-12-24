@@ -601,6 +601,7 @@ type Session struct {
 	ParentEpoch         int64                  `protobuf:"varint,42,opt,name=parent_epoch,json=parentEpoch,proto3" json:"parent_epoch,omitempty"`
 	Goal                *SessionGoal           `protobuf:"bytes,43,opt,name=goal,proto3" json:"goal,omitempty"`
 	GoalVersion         int64                  `protobuf:"varint,44,opt,name=goal_version,json=goalVersion,proto3" json:"goal_version,omitempty"`
+	CompactReady        bool                   `protobuf:"varint,45,opt,name=compact_ready,json=compactReady,proto3" json:"compact_ready,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -934,6 +935,13 @@ func (x *Session) GetGoalVersion() int64 {
 		return x.GoalVersion
 	}
 	return 0
+}
+
+func (x *Session) GetCompactReady() bool {
+	if x != nil {
+		return x.CompactReady
+	}
+	return false
 }
 
 type VerifiedChange struct {
@@ -3493,10 +3501,12 @@ func (x *UserInputReply) GetAnswers() map[string]*UserInputAnswer {
 }
 
 type CompactSessionRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	SessionId        string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ExpectedToolId   string                 `protobuf:"bytes,2,opt,name=expected_tool_id,json=expectedToolId,proto3" json:"expected_tool_id,omitempty"`
+	ExpectedRevision string                 `protobuf:"bytes,3,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CompactSessionRequest) Reset() {
@@ -3532,6 +3542,20 @@ func (*CompactSessionRequest) Descriptor() ([]byte, []int) {
 func (x *CompactSessionRequest) GetSessionId() string {
 	if x != nil {
 		return x.SessionId
+	}
+	return ""
+}
+
+func (x *CompactSessionRequest) GetExpectedToolId() string {
+	if x != nil {
+		return x.ExpectedToolId
+	}
+	return ""
+}
+
+func (x *CompactSessionRequest) GetExpectedRevision() string {
+	if x != nil {
+		return x.ExpectedRevision
 	}
 	return ""
 }
@@ -4574,7 +4598,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04meta\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.StreamBlockMetaR\x04meta\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\tR\tcreatedAt\"\xcf\f\n" +
+	"created_at\x18\v \x01(\tR\tcreatedAt\"\xf4\f\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -4627,7 +4651,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"parent_seq\x18) \x01(\x03R\tparentSeq\x12!\n" +
 	"\fparent_epoch\x18* \x01(\x03R\vparentEpoch\x12.\n" +
 	"\x04goal\x18+ \x01(\v2\x1a.solir.clef.v1.SessionGoalR\x04goal\x12!\n" +
-	"\fgoal_version\x18, \x01(\x03R\vgoalVersion\"\xe1\x01\n" +
+	"\fgoal_version\x18, \x01(\x03R\vgoalVersion\x12#\n" +
+	"\rcompact_ready\x18- \x01(\bR\fcompactReady\"\xe1\x01\n" +
 	"\x0eVerifiedChange\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12#\n" +
@@ -4878,10 +4903,12 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\aanswers\x18\x03 \x03(\v2*.solir.clef.v1.UserInputReply.AnswersEntryR\aanswers\x1aZ\n" +
 	"\fAnswersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
-	"\x05value\x18\x02 \x01(\v2\x1e.solir.clef.v1.UserInputAnswerR\x05value:\x028\x01\"6\n" +
+	"\x05value\x18\x02 \x01(\v2\x1e.solir.clef.v1.UserInputAnswerR\x05value:\x028\x01\"\x8d\x01\n" +
 	"\x15CompactSessionRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\x83\x02\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12(\n" +
+	"\x10expected_tool_id\x18\x02 \x01(\tR\x0eexpectedToolId\x12+\n" +
+	"\x11expected_revision\x18\x03 \x01(\tR\x10expectedRevision\"\x83\x02\n" +
 	"\x14SessionSearchRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x1d\n" +

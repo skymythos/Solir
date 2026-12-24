@@ -191,6 +191,7 @@ export function mapSession(pb: Session): SessionSummary {
     ...mapSessionWorktreeFields(pb),
     ...sessionOrigin(pb),
     latestRun: pb.latestRun,
+    compactReady: pb.compactReady,
     revision: pb.revision,
     verifiedChange: pb.verifiedChange,
     agentProfileId: pb.agentProfileId || undefined,

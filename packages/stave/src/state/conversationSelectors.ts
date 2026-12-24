@@ -1,14 +1,78 @@
+import { CapabilityMode, type AgentCapabilities } from "@solir/protocol";
 import type { StaveState } from "./types";
 import { resolvedTargetEnv } from "./connectorSelectors";
-export function supportsChatMemory(state: StaveState) {
+
+export type AgentFeature = {
+  [K in keyof AgentCapabilities]: AgentCapabilities[K] extends CapabilityMode ? K : never;
+}[keyof AgentCapabilities] &
+  string;
+
+type Session = StaveState["sessions"][number];
+
+function availableHere(state: StaveState, session?: Session) {
+  if (state.runtimeMode === "live" && !state.connected) return false;
+  if (session?.archived || session?.sshHostId || session?.executionEnv === "remote") return false;
+  return resolvedTargetEnv(state) === "local";
+}
+
+function compactReady(state: StaveState, session?: Session) {
+  return session?.compactReady && session.revision && !state.isStreaming && !state.composerSending;
+}
+
+const sessionFeatures = new Set<AgentFeature>(["compact", "memory", "backgroundProcesses"]);
+
+function selectedRuntime(state: StaveState, session?: Session) {
+  if (!availableHere(state, session)) return;
+  return state.clis.find((c) => c.id === state.selectedCli && c.enabled && c.found);
+}
+
+export function agentCapability(state: StaveState, feature: AgentFeature): CapabilityMode {
   const session = state.sessions.find((s) => s.id === state.activeSessionId);
+  const cli = selectedRuntime(state, session);
+  if (!cli?.capabilities) return CapabilityMode.UNAVAILABLE;
+  const mode = cli.capabilities[feature];
+  if (mode === CapabilityMode.UNSUPPORTED) return mode;
+  if (sessionFeatures.has(feature) && session?.cli !== cli.id) return CapabilityMode.UNAVAILABLE;
+  if (feature === "compact" && !compactReady(state, session)) return CapabilityMode.UNAVAILABLE;
+  return knownMode(mode);
+}
+
+function knownMode(mode?: CapabilityMode) {
+  if (mode === CapabilityMode.NATIVE || mode === CapabilityMode.FALLBACK) return mode;
+  return CapabilityMode.UNAVAILABLE;
+}
+
+export function supportsAgentFeature(state: StaveState, feature: AgentFeature) {
+  return agentCapability(state, feature) === CapabilityMode.NATIVE;
+}
+
+export function supportsChatMemory(state: StaveState) {
+  return supportsAgentFeature(state, "memory");
+}
+
+function localImage(state: StaveState, path: string) {
   return (
-    (session?.cli ?? state.selectedCli) === "codex" &&
-    resolvedTargetEnv(state) === "local" &&
-    !session?.archived &&
-    !session?.sshHostId
+    !state.pendingAttachments.has(path) &&
+    !path.startsWith("solir://") &&
+    /\.(png|jpe?g|gif|webp)$/i.test(path)
   );
 }
+
+export function imageDelivery(state: StaveState) {
+  if (state.composerAttachments.some((path) => /\.(bmp|tiff|heic)$/i.test(path))) return "path";
+  if (state.composerAttachments.some((path) => localImage(state, path))) {
+    const local = agentCapability(state, "localImageInput");
+    if (local === CapabilityMode.FALLBACK) return "path";
+    if (local !== CapabilityMode.NATIVE) return "unknown";
+  }
+  const mode = agentCapability(state, "imageInput");
+  if (mode === CapabilityMode.NATIVE) return "native";
+  if (mode !== CapabilityMode.FALLBACK) return "unknown";
+  if (state.clis.find((c) => c.id === state.selectedCli)?.capabilities?.negotiatesImageInput)
+    return "negotiated";
+  return "path";
+}
+
 function selectable(
   s: import("@solir/protocol").SessionSummary | undefined
 ): s is import("@solir/protocol").SessionSummary {

@@ -81,7 +81,7 @@ func (g *Gateway) nativeMemoryThread(s *clefpb.Session) adapters.CodexReference 
 
 func (g *Gateway) memorySummary(ctx context.Context, s *clefpb.Session, n sessionlog.Notes) (proto.Message, error) {
 	result := g.notesResult(s, n)
-	if s.ToolId != "codex" || !result.UseMemories || g.adapters == nil {
+	if g.adapters.Capabilities(s.ToolId).Memory != adapters.Native || !result.UseMemories || g.adapters == nil {
 		return nil, historyChanged()
 	}
 	summary, err := g.adapters.ReadThreadMemory(ctx, s.Id, g.nativeMemoryThread(s))
@@ -123,7 +123,7 @@ func (g *Gateway) changeNotes(ctx context.Context, s *clefpb.Session, n sessionl
 }
 
 func (g *Gateway) setMemory(ctx context.Context, s *clefpb.Session, n *sessionlog.Notes, in *clefpb.SessionNotesRequest) (bool, error) {
-	if s.ToolId != "codex" || g.turnInProgress(s.Id) {
+	if g.adapters.Capabilities(s.ToolId).Memory != adapters.Native || g.turnInProgress(s.Id) {
 		return false, historyChanged()
 	}
 	prev := g.notesResult(s, *n)
@@ -179,7 +179,7 @@ func checkAnswerRating(s *clefpb.Session, in *clefpb.SessionNotesRequest) error 
 }
 
 func (g *Gateway) turnMemory(req *clefpb.SendPromptRequest) (*adapters.MemoryPreferences, error) {
-	if req.ToolId != "codex" || g.cfg.Sessions == nil || req.HandoffConfirmed {
+	if g.adapters.Capabilities(req.ToolId).Memory != adapters.Native || g.cfg.Sessions == nil || req.HandoffConfirmed {
 		return nil, nil
 	}
 	n, err := g.cfg.Sessions.Notes(req.SessionId)

@@ -36,6 +36,7 @@ const (
 	EventApprovalNeeded  EventKind = "approval_needed"
 	EventUserInputNeeded EventKind = "user_input_needed"
 	EventPlanProposed    EventKind = "plan_proposed"
+	EventImageFallback   EventKind = "image_fallback"
 	EventCompaction      EventKind = "compaction"
 	EventUsageUpdated    EventKind = "usage_updated"
 	EventTurnCompleted   EventKind = "turn_completed"
@@ -155,6 +156,7 @@ type TurnRequest struct {
 	ExtraArgs          []string
 	Attachments        []string
 	Images             []PromptImage
+	PathOnlyImage      bool
 	MCPServers         []isolation.MCPServerSpec
 	ApprovalPolicy     string
 	SandboxMode        string
@@ -181,6 +183,7 @@ type TurnResult struct {
 type EventSink func(CanonicalEvent)
 
 type StructuredAdapter interface {
+	Capabilities() Capabilities
 	SupportsTool(toolID string) bool
 	RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error)
 	Steer(sessionID, prompt string) error
@@ -366,6 +369,7 @@ type parsedTurnRequest struct {
 	extraArgs          []string
 	attachments        []string
 	images             []PromptImage
+	pathOnlyImage      bool
 	mcpServers         []isolation.MCPServerSpec
 	approvalPolicy     string
 	sandboxMode        string
@@ -419,6 +423,7 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		generatedImageHome: req.GeneratedImageHome,
 		extraArgs:          append([]string(nil), req.ExtraArgs...),
 		attachments:        append([]string(nil), req.Attachments...),
+		pathOnlyImage:      req.PathOnlyImage,
 		images:             req.Images,
 		mcpServers:         cloneMCPServers(req.MCPServers),
 		approvalPolicy:     strings.TrimSpace(req.ApprovalPolicy),

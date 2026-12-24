@@ -52,6 +52,7 @@ export function mapCliRuntime(pb: PbCliRuntimeInfo): CLIRuntimeInfo {
     id: pb.id,
     name: pb.name,
     cmd: pb.cmd,
+    capabilities: pb.capabilities,
     path: pb.path,
     ver: pb.ver,
     auth: pb.auth,
