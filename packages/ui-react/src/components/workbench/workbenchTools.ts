@@ -1,5 +1,6 @@
 import {
   FileCode2,
+  Activity,
   FileDiff,
   GitBranch,
   Globe,
@@ -23,6 +24,7 @@ type ToolMeta = { readonly icon: LucideIcon; readonly key: MessageKey };
 
 const TOOL_META = {
   [WORKSPACE_NEW_TAB_KIND]: { icon: Plus, key: "tabs.newTab" },
+  processes: { icon: Activity, key: "activity.processes" },
   diff: { icon: FileDiff, key: "tabs.diff" },
   files: { icon: FileCode2, key: "tabs.files" },
   mcp: { icon: Puzzle, key: "sessionOverview.mcp" },
@@ -89,7 +91,7 @@ export function workbenchTools(
   if (supportsPty) kinds.push("terminal");
   kinds.push("files");
   if (supportsBrowser) kinds.push("browser");
-  kinds.push("tasks", "threads", "mcp", "p2p");
+  kinds.push("processes", "tasks", "threads", "mcp", "p2p");
   const tools: WorkbenchTool[] = kinds.map((kind) => ({
     kind,
     id: kind,

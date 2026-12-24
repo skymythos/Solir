@@ -103,6 +103,7 @@ function pruneSessionData(prev: StaveState, deletedSet: ReadonlySet<string>): Pa
     ),
     loadedSessionIds: omitRecordKeys(prev.loadedSessionIds, deletedSet),
     loadingSessionIds: omitRecordKeys(prev.loadingSessionIds, deletedSet),
+    processesBySession: omitRecordKeys(prev.processesBySession, deletedSet),
     findBySession: omitRecordKeys(prev.findBySession, deletedSet),
     historyActions: omitRecordKeys(prev.historyActions, deletedSet),
     historyBySession: omitRecordKeys(prev.historyBySession, deletedSet),

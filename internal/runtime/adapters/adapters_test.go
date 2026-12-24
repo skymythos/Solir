@@ -968,6 +968,10 @@ func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
 		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"serverInfo": map[string]string{"name": "mock-codex"}}})
 	case "initialized":
 		return
+	case "thread/backgroundTerminals/list":
+		mockProcessList(env)
+	case "thread/backgroundTerminals/terminate":
+		mockProcessStop(env)
 	case "accountSession/list":
 		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"activeSessionId": "a", "sessions": []any{map[string]any{"sessionId": "a", "isActive": true, "userId": "actor", "selectedWorkspaceAccountId": "team"}}}})
 	case "thread/resume", "thread/fork":

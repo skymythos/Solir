@@ -118,3 +118,20 @@ func TestConversationHistoryPreviewAnchorsTheWholeQuery(t *testing.T) {
 		t.Fatalf("unrelated terms across messages matched: %v %v", hits, err)
 	}
 }
+
+func TestProcessOutputRequiresExactCommandOrigin(t *testing.T) {
+	p := &clefpb.SessionProcess{Command: "dev", Cwd: "/repo"}
+	block := &clefpb.StreamBlock{Id: "blk-tool-r1-cmd-9", Meta: &clefpb.StreamBlockMeta{TurnId: "r1", Command: "dev", Cwd: "/repo"}}
+	if !matchesProcessBlock(p, block, "cmd-9") || matchesProcessBlock(p, block, "9") || matchesProcessBlock(p, block, "") {
+		t.Fatal("only the exact item can identify a process")
+	}
+	block.Meta.TurnId = "r2"
+	if matchesProcessBlock(p, block, "cmd-9") {
+		t.Fatal("mismatched turn")
+	}
+	block.Meta.TurnId = "r1"
+	block.Meta.Cwd = "/other"
+	if matchesProcessBlock(p, block, "cmd-9") {
+		t.Fatal("mismatched working directory")
+	}
+}

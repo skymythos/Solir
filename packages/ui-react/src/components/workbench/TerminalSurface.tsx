@@ -1,4 +1,5 @@
 import {
+  Activity,
   ChevronDown,
   Clipboard,
   MessageSquarePlus,
@@ -12,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { useDispatch } from "../../primitives/StaveContext";
 import { useI18n } from "../../i18n";
 import {
   ContextMenu,
@@ -35,6 +37,7 @@ import {
 function Options({ m }: { m: Model }) {
   const { t } = useI18n();
   const { terminal, session } = m;
+  const dispatch = useDispatch();
   const { cwd, cols, rows } = session;
   return (
     <ToolMenu label={t("terminal.options")}>
@@ -51,6 +54,12 @@ function Options({ m }: { m: Model }) {
       <DropdownMenuSeparator />
       <ToolItem icon={<Search />} run={m.show} shortcut="⌘F">
         {t("tool.findTerminal")}
+      </ToolItem>
+      <ToolItem
+        icon={<Activity />}
+        run={() => void dispatch({ kind: "ui.setWorkbenchTab", tab: "processes" })}
+      >
+        {t("activity.processes")}
       </ToolItem>
       <ToolItem icon={<TextSelect />} run={terminal.select}>
         {t("terminal.select")}
