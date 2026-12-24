@@ -42,7 +42,7 @@ import type { StaveExtensibilityState } from "./extensibilityState";
 import type { StaveOrchestrationState } from "./orchestrationState";
 import type { StaveRemoteAndDelightState } from "./remoteAndDelightState";
 import type { StaveWorkspaceOpsState } from "./workspaceOpsState";
-import type { SessionBookmarksMap } from "./sessionBookmarks";
+import type { ResponseHistory } from "./historyAction";
 
 export const PROJECT_OVERVIEW_SECTIONS = ["threads", "memory", "artifacts", "dag"] as const;
 export type ProjectOverviewSection = (typeof PROJECT_OVERVIEW_SECTIONS)[number];
@@ -60,6 +60,8 @@ export const WORKBENCH_TABS = [
   "browser",
   "threads",
   "sidechat",
+  "app-resource",
+  "source-tree",
   "mcp",
   "plugin",
 ] as const;
@@ -106,6 +108,7 @@ export interface ProjectMemoryEntry extends ProjectMemoryState {
 export interface StaveState
   extends
     SessionView,
+    ResponseHistory,
     StaveBlockStoreState,
     StaveConnectorExtrasState,
     StaveOrchestrationState,
@@ -198,23 +201,6 @@ export interface StaveState
   readonly activeWorktreePathByProjectId: Readonly<Record<string, string>>;
   readonly worktreeBusy: boolean;
 
-  readonly bookmarkedBlockIdsBySession: SessionBookmarksMap;
-  readonly lastEpochBySession: Readonly<Record<string, number>>;
-  readonly lastSeqBySession: Readonly<Record<string, number>>;
-  readonly loadedSessionIds: Readonly<Record<string, true>>;
-  readonly loadingSessionIds: Readonly<Record<string, true>>;
-  readonly processesBySession: Readonly<
-    Record<string, import("./sessionProcesses").SessionProcessList>
-  >;
-  readonly resourcesBySession: Readonly<
-    Record<string, import("./conversationResources").ResourcePage>
-  >;
-  readonly findBySession: Readonly<Record<string, import("./conversationFind").ConversationFind>>;
-  readonly historyActions: Readonly<Record<string, import("./historyAction").HistoryAction>>;
-  readonly historyBySession: Readonly<
-    Record<string, { readonly cursor: number; readonly epoch: number; readonly failed?: boolean }>
-  >;
-  readonly sessionBlockLruOrder: readonly string[];
   readonly unreadBySession: Readonly<Record<string, number>>;
   readonly processedIdempotencyKeys: Readonly<Record<string, true>>;
   readonly projectRootPreview: {
@@ -243,6 +229,8 @@ export interface StaveState
   readonly ptyAvailable: boolean;
   readonly browserDeviceDefault: boolean;
   readonly browserMarkersHidden: boolean;
+  readonly browserProfile?: import("@solir/native-spec").BrowserProfile;
+  readonly browserProfileProblem?: import("./browserManagement").ProfileProblem;
   readonly browserLibrary: import("./browserLibrary").Library;
   readonly browserTabs: readonly BrowserSlotTab[];
   readonly activeBrowserTabId: string | null;

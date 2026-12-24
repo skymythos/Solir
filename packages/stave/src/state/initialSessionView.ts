@@ -30,6 +30,8 @@ export function initialSessionView(
     ...panel,
     pullRequest: undefined,
     goalBusy: false,
+    ideEnabled: false,
+    notes: undefined,
     goalSheet: undefined,
     fullComposerCollapsed: false,
     closedTabUndoStack: [],

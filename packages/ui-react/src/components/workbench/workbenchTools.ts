@@ -33,6 +33,8 @@ const TOOL_META = {
   "pull-request": { icon: GitPullRequest, key: "activity.pr" },
   diff: { icon: FileDiff, key: "tabs.diff" },
   files: { icon: FileCode2, key: "tabs.files" },
+  "source-tree": { icon: FileCode2, key: "tabs.files" },
+  "app-resource": { icon: Puzzle, key: "appFrame.title" },
   mcp: { icon: Puzzle, key: "sessionOverview.mcp" },
   tasks: { icon: ShieldAlert, key: "workbench.approvals" },
   p2p: { icon: Radio, key: "workbench.p2p" },

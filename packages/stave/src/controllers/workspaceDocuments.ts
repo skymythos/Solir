@@ -1,9 +1,10 @@
+import { documentText, documentValues } from "../state/officeDocument";
 import { isClefRpcError } from "../clef/errors";
 import { StatusCode, ClefOp, ReadFileRequestSchema, ReadFileResponseSchema } from "@solir/protocol";
 import type { ParsedIntentByKind } from "../intents";
 import {
   canonicalFilePath,
-  completeText,
+  completeEditable,
   EMPTY_FILE,
   fileTab,
   openDocument,
@@ -27,7 +28,8 @@ export function editDocument(ctx: ControllerContext, intent: ParsedIntentByKind<
   const { viewKey, tabId, content } = intent;
   updateSessionView(ctx.store, viewKey, (view) => {
     const doc = view.documents.get(tabId);
-    if (!doc || !completeText(doc)) return;
+    if (!doc || !completeEditable(doc)) return;
+    if (doc.document && !documentValues(doc.document, content)) return;
     let draft: string | undefined = content;
     if (!doc.saving && doc.content === content) draft = undefined;
     return {
@@ -95,12 +97,18 @@ async function loadDocument(
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_READ_FILE,
       reqSchema: ReadFileRequestSchema,
-      reqInit: { projectId, sessionId, relPath: path },
+      reqInit: {
+        projectId,
+        sessionId,
+        relPath: path,
+        includeDocument: /\.(xlsx|docx)$/i.test(path),
+      },
       resSchema: ReadFileResponseSchema,
     });
     if (res.relPath && res.relPath !== path) return complete({ error: "File target changed" });
     complete({
-      content: res.content,
+      document: res.document,
+      content: fileContent(res.document, res.content),
       revision: res.revision || null,
       mediaType: res.mediaType || null,
       isBinary: res.isBinary,
@@ -205,4 +213,9 @@ export function attachFileRestoration(ctx: ControllerContext) {
       return;
     restoreActiveFile(ctx, state);
   });
+}
+
+function fileContent(model: import("@solir/protocol").OfficeDocument | undefined, content: string) {
+  if (model) return documentText(model);
+  return content;
 }

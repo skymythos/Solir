@@ -16,6 +16,26 @@ import type { ControllerContext } from "./types";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 
 type Expand = ParsedIntentByKind<"review.context">;
+function selectedBase(source: string, base = "") {
+  if (source === "commit") return { commitSha: base, baseBranch: "" };
+  if (source === "branch") return { baseBranch: base, commitSha: "" };
+  return { commitSha: "", baseBranch: "" };
+}
+
+type VersionRequest = {
+  projectId: string;
+  source: string;
+  turnId?: string;
+  rootKey: string;
+  commitSha: string;
+};
+export function sameVersion(request: VersionRequest, response: VersionRequest) {
+  if (request.projectId !== response.projectId || request.source !== response.source) return false;
+  if (request.turnId && request.turnId !== response.turnId) return false;
+  return (
+    request.rootKey === (response.rootKey ?? "") && request.commitSha === (response.commitSha ?? "")
+  );
+}
 function reviewTarget(state: StaveState) {
   const projectId = state.activeProjectId;
   if (!projectId || state.workbenchTab !== "diff") return;
@@ -25,13 +45,24 @@ function reviewTarget(state: StaveState) {
   const options = activeToolOptions(state);
   const { ignoreWhitespace, fullContext } = options;
   const { source, key, historical, turnId } = reviewSelection(options, tab, session?.latestRun);
-  let baseBranch = "";
-  if (source === "branch") baseBranch = options.base ?? "";
+  const { commitSha, baseBranch } = selectedBase(source, options.base);
+  const rootKey = options.repository ?? "";
+  if (rootKey === "all") return;
   return {
     key,
     historical,
     scoped: historical || scopedReview(options, writableCopy(state)),
-    request: { projectId, sessionId, source, turnId, baseBranch, ignoreWhitespace, fullContext },
+    request: {
+      projectId,
+      sessionId,
+      source,
+      turnId,
+      baseBranch,
+      rootKey,
+      commitSha,
+      ignoreWhitespace,
+      fullContext,
+    },
   };
 }
 
@@ -55,10 +86,11 @@ async function getFiles(ctx: ControllerContext, target: Target, contextPath = ""
     reqInit,
     resSchema: ProjectDiffResponseSchema,
   });
-  if (response.source !== reqInit.source || response.projectId !== reqInit.projectId) return;
+  if (!sameVersion(reqInit, response)) return;
   const files = response.files.map(mapDiffFile);
+  if (reqInit.rootKey || reqInit.commitSha) return { files };
   if (target.historical) {
-    if (!response.turnId || (reqInit.turnId && response.turnId !== reqInit.turnId)) return;
+    if (!response.turnId) return;
     return { files, turnId: response.turnId };
   }
   return gitReview(response, files);

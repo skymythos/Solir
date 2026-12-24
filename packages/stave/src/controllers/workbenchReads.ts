@@ -1,0 +1,147 @@
+import {
+  ClefOp,
+  GitBranchesRequestSchema,
+  GitBranchesResponseSchema,
+  ProjectDiffRequestSchema,
+  ProjectDiffResponseSchema,
+  ListFilesRequestSchema,
+  ListFilesResponseSchema,
+  ReadFileRequestSchema,
+  ReadFileResponseSchema,
+  GitLogAndSyncRequestSchema,
+  GitLogAndSyncResponseSchema,
+} from "@solir/protocol";
+import type { StaveObjectGraph } from "../di/objectGraph";
+import { currentSources } from "../state/terminal";
+import { canonicalFilePath, EMPTY_FILE } from "../state/fileDocuments";
+import { mapDiffFile } from "../clef/catalogMappers";
+
+export function repositoryReader(graph: Pick<StaveObjectGraph, "clef" | "getState">, rootKey = "") {
+  const state = graph.getState();
+  const { sessionViewKey, activeWorkspaceTabId } = state;
+  const projectId = state.activeProjectId || "";
+  const sessionId = state.activeSessionId;
+  const scope = { projectId, sessionId, rootKey };
+  function current() {
+    const now = graph.getState();
+    if (
+      !projectId ||
+      sessionViewKey !== now.sessionViewKey ||
+      activeWorkspaceTabId !== now.activeWorkspaceTabId
+    )
+      return false;
+    if (!rootKey) return true;
+    const sources = currentSources(now);
+    return sources?.status !== "ready" || sources.roots.slice(1).some((s) => s.key === rootKey);
+  }
+  function check(key: string) {
+    if (key !== rootKey || !current()) throw new Error("Workspace changed");
+  }
+  async function list(relPath: string) {
+    check(rootKey);
+    const result = await graph.clef.call({
+      op: ClefOp.PROJECT_LIST_FILES,
+      reqSchema: ListFilesRequestSchema,
+      resSchema: ListFilesResponseSchema,
+      reqInit: { ...scope, relPath, directChildren: true },
+    });
+    check(result.rootKey);
+    if (!result.scoped) throw new Error("Directory unavailable");
+    const files = result.files.filter(
+      (f) =>
+        f.path === canonicalFilePath([relPath, f.name].filter(Boolean).join("/")) &&
+        !f.name.includes("/")
+    );
+    files.sort(
+      (a, b) =>
+        Number(b.isDir) - Number(a.isDir) ||
+        a.name.localeCompare(b.name, undefined, { numeric: true })
+    );
+    return { files, truncated: result.truncated };
+  }
+  async function read(relPath: string, line?: number) {
+    check(rootKey);
+    if (!rootKey || !relPath || canonicalFilePath(relPath) !== relPath)
+      throw new Error("Invalid source file");
+    const file = await graph.clef.call({
+      op: ClefOp.PROJECT_READ_FILE,
+      reqSchema: ReadFileRequestSchema,
+      resSchema: ReadFileResponseSchema,
+      reqInit: { ...scope, relPath },
+    });
+    check(file.rootKey);
+    if (file.relPath !== relPath) throw new Error("File changed");
+    return {
+      ...EMPTY_FILE,
+      projectId,
+      path: relPath,
+      content: file.content,
+      highlightLine: line ?? null,
+      revision: file.revision,
+      redacted: file.redacted,
+      truncated: file.truncated,
+      mediaType: file.mediaType,
+      isBinary: file.isBinary,
+      rawBytes: file.rawBytes,
+      totalSize: Number(file.totalSize),
+    };
+  }
+  return { list, read, ...repositoryGit(graph.clef, scope, check) };
+}
+function repositoryGit(
+  clef: StaveObjectGraph["clef"],
+  scope: { projectId: string; sessionId: string; rootKey: string },
+  check: (key: string) => void
+) {
+  const { projectId, rootKey } = scope;
+  async function git(action: "log" | "source", sourcePath = "") {
+    check(rootKey);
+    const result = await clef.call({
+      op: ClefOp.GIT_LOG_AND_SYNC,
+      reqSchema: GitLogAndSyncRequestSchema,
+      resSchema: GitLogAndSyncResponseSchema,
+      reqInit: { ...scope, action, sourcePath, limit: 100 },
+    });
+    check(result.rootKey);
+    return result;
+  }
+  async function github(path: string, line?: number) {
+    const { sourceUrl } = await git("source", path);
+    if (
+      !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/(?:[a-f0-9]{40}|[a-f0-9]{64})\//.test(
+        sourceUrl
+      )
+    )
+      throw new Error("No GitHub source");
+    if (line && line > 0 && Number.isSafeInteger(line)) return sourceUrl + "#L" + line;
+    return sourceUrl;
+  }
+  async function branches() {
+    check(rootKey);
+    const result = await clef.call({
+      op: ClefOp.GIT_BRANCHES,
+      reqSchema: GitBranchesRequestSchema,
+      resSchema: GitBranchesResponseSchema,
+      reqInit: { ...scope, action: "list" },
+    });
+    check(result.rootKey);
+    return result.branches.filter((branch) => !branch.current);
+  }
+  async function commits() {
+    return (await git("log")).commits;
+  }
+  async function changes() {
+    check(rootKey);
+    const response = await clef.call({
+      op: ClefOp.PROJECT_DIFF,
+      reqSchema: ProjectDiffRequestSchema,
+      resSchema: ProjectDiffResponseSchema,
+      reqInit: { ...scope, source: "working" },
+    });
+    check(response.rootKey);
+    if (response.source !== "working" || response.projectId !== projectId)
+      throw new Error("Repository changed");
+    return response.files.map(mapDiffFile);
+  }
+  return { commits, github, branches, changes };
+}

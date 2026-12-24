@@ -1,3 +1,4 @@
+import { sameVersion } from "./reviewController";
 import { ClefOp, ProjectDiffRequestSchema, ProjectDiffResponseSchema } from "@solir/protocol";
 import { canonicalFilePath, EMPTY_FILE } from "../state/fileDocuments";
 import type { FileDocument } from "../state/viewTypes";
@@ -6,16 +7,11 @@ import type { ControllerContext } from "./types";
 function fromSnapshot(
   result: import("@solir/protocol").MessageShape<typeof ProjectDiffResponseSchema>,
   projectId: string,
-  turnId: string,
+  selection: ReturnType<typeof snapshotRequest>,
   path: string
 ): Partial<FileDocument> {
   const doc = result.snapshot;
-  if (
-    result.projectId !== projectId ||
-    result.turnId !== turnId ||
-    result.source !== "turn" ||
-    doc?.relPath !== path
-  )
+  if (!sameVersion({ ...selection, projectId }, result) || doc?.relPath !== path)
     return { error: "unavailable" };
   return {
     content: doc.content,
@@ -28,6 +24,11 @@ function fromSnapshot(
     rawBytes: doc.rawBytes,
   };
 }
+function snapshotRequest(turn: import("../state/viewTypes").TurnReference) {
+  if (turn.commit)
+    return { source: "commit", commitSha: turn.id, rootKey: turn.rootKey ?? "", turnId: "" };
+  return { source: "turn", turnId: turn.id, rootKey: "", commitSha: "" };
+}
 export async function loadTurnFile(ctx: ControllerContext, tabId: string) {
   const state = ctx.store.getState();
   const { activeProjectId: projectId, sessionViewKey: viewKey } = state;
@@ -39,7 +40,8 @@ export async function loadTurnFile(ctx: ControllerContext, tabId: string) {
     !tab.turn?.side
   )
     return;
-  const { sessionId, id: turnId, side, line } = tab.turn;
+  const { sessionId, side, line } = tab.turn;
+  const selection = snapshotRequest(tab.turn);
   const path = canonicalFilePath(tab.targetId ?? "");
   const requestId = crypto.randomUUID();
   const initial: FileDocument = {
@@ -63,15 +65,14 @@ export async function loadTurnFile(ctx: ControllerContext, tabId: string) {
       reqSchema: ProjectDiffRequestSchema,
       resSchema: ProjectDiffResponseSchema,
       reqInit: {
-        source: "turn",
+        ...selection,
         projectId,
         sessionId,
-        turnId,
         snapshotPath: path,
         beforeSnapshot: side === "before",
       },
     });
-    complete(fromSnapshot(result, projectId, turnId, path));
+    complete(fromSnapshot(result, projectId, selection, path));
   } catch {
     complete({ error: "unavailable" });
   }

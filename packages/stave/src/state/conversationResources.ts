@@ -1,3 +1,4 @@
+import { webActivity } from "./webActivity";
 import type { StreamBlock } from "@solir/protocol";
 
 export type ResourceGroup = "sources" | "outputs";
@@ -102,6 +103,7 @@ function fileActivity(b: StreamBlock): Entry | undefined {
 }
 
 function searchActivity(b: StreamBlock): Entry | undefined {
+  if (webActivity(b)?.action === "openPage") return;
   const query = singleLine(b.meta?.command || b.title || b.content);
   if (query) return { kind: "search", group: "sources", title: query, value: query };
 }
@@ -113,11 +115,25 @@ function incomplete(b: StreamBlock) {
 function toolActivity(b: StreamBlock): Entry | undefined {
   const kind = b.meta?.toolKind;
   if (kind === "web_search" || kind === "search") return searchActivity(b);
-  if (kind === "mcp" && b.title)
+  if ((kind === "mcp" || kind === "mcp_app") && b.title)
     return { kind: "tool", group: "sources", title: b.title, value: b.title };
   if (b.kind === "artifact" && b.title)
     return { kind: "tool", group: "outputs", title: b.title, value: b.title };
   return;
+}
+
+function relatedResources(b: StreamBlock): Entry[] {
+  const activity = webActivity(b);
+  if (activity)
+    return activity.sources.map((s) => ({
+      group: "sources",
+      kind: "url",
+      title: s.title,
+      value: s.url,
+    }));
+  if (b.kind === "text" || b.meta?.toolKind === "web_search" || b.kind === "artifact")
+    return links(b.content);
+  return [];
 }
 
 const byBlock = new WeakMap<StreamBlock, readonly ConversationResource[]>();
@@ -129,8 +145,7 @@ export function blockResources(b: StreamBlock): readonly ConversationResource[] 
   const rows: Entry[] = [];
   const primary = fileActivity(b) ?? toolActivity(b);
   if (primary) rows.push(primary);
-  if (b.kind === "text" || b.meta?.toolKind === "web_search" || b.kind === "artifact")
-    rows.push(...links(b.content));
+  rows.push(...relatedResources(b));
   const items = rows.map((row) => ({
     ...row,
     blockId: b.id,

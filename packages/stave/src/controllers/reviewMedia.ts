@@ -1,7 +1,7 @@
 import { ClefOp, ProjectDiffRequestSchema, ProjectDiffResponseSchema } from "@solir/protocol";
 import type { ReviewMedia, ReviewSnapshot } from "../state/toolViews";
 import type { ControllerContext } from "./types";
-import { selectReview } from "./reviewController";
+import { sameVersion, selectReview } from "./reviewController";
 
 const TYPES = new Set([
   "application/pdf",
@@ -30,16 +30,25 @@ async function read(
   path: string,
   id: string
 ): Promise<ReviewMedia> {
-  const { projectId, sessionId, source, baseBranch, turnId } = selected.target.request;
+  const { projectId, sessionId, source, baseBranch, turnId, rootKey, commitSha } =
+    selected.target.request;
   const result = await ctx.clef.call({
     op: ClefOp.PROJECT_DIFF,
     reqSchema: ProjectDiffRequestSchema,
     resSchema: ProjectDiffResponseSchema,
-    reqInit: { projectId, sessionId, source, baseBranch, turnId, previewPath: path },
+    reqInit: {
+      projectId,
+      sessionId,
+      source,
+      baseBranch,
+      turnId,
+      rootKey,
+      commitSha,
+      previewPath: path,
+    },
   });
   const preview = result.preview;
-  if (turnId && result.turnId !== turnId) return { id, status: "failed" };
-  if (result.projectId !== projectId || result.source !== source || preview?.path !== path)
+  if (!sameVersion(selected.target.request, result) || preview?.path !== path)
     return { id, status: "failed" };
   const { before, after, mediaType: mime } = preview;
   if (!validPreview(mime, before, after)) return { id, status: "failed" };

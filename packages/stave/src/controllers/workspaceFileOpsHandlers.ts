@@ -1,3 +1,5 @@
+import type { FileDocument } from "../state/viewTypes";
+import { documentWrite } from "../state/officeDocument";
 import { refreshProjectFilesQuiet } from "./workspaceTree";
 import {
   ClefOp,
@@ -16,7 +18,7 @@ import {
   type ClefRpcError,
 } from "../clef/errors";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { selectedFile, protectedFile, completeText } from "../state/fileDocuments";
+import { selectedFile, protectedFile, completeEditable } from "../state/fileDocuments";
 import { updateSessionView } from "../state/sessionView";
 import type { SessionView } from "../state/viewTypes";
 import { closeWorkspaceTabWithOpenerFocus } from "../state/workspaceTabs";
@@ -48,8 +50,9 @@ async function handleFileSave(ctx: ControllerContext, intent: ParsedIntentByKind
   const state = ctx.store.getState();
   const file = selectedFile(state);
   const { projectId, relPath, content } = intent;
-  if (file.projectId !== projectId || file.path !== relPath || file.saving || !completeText(file))
-    return;
+  if (!saveTarget(file, projectId, relPath)) return;
+  const payload = documentWrite(file, content, intent.expectedRevision);
+  if (!payload) return;
   const sessionId = resolveWorkspaceSessionId(state, projectId, undefined);
   const { sessionViewKey, activeWorkspaceTabId: tabId } = state;
   const id = globalThis.crypto.randomUUID();
@@ -71,7 +74,7 @@ async function handleFileSave(ctx: ControllerContext, intent: ParsedIntentByKind
         projectId,
         relPath,
         sessionId,
-        content,
+        ...payload,
         expectedRevision: intent.expectedRevision ?? "",
       },
       resSchema: WriteFileResponseSchema,
@@ -223,4 +226,8 @@ export function createWorkspaceFileOpsHandlers(ctx: ControllerContext): Workspac
     "file.renamePath": (intent) => handleFileRenamePath(ctx, intent),
     "file.deletePath": (intent) => handleFileDeletePath(ctx, intent),
   };
+}
+
+function saveTarget(file: FileDocument, pid: string, path: string) {
+  return file.projectId === pid && file.path === path && !file.saving && completeEditable(file);
 }

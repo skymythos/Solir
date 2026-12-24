@@ -15,6 +15,8 @@ function captureView(s: StaveState): SessionView {
     summaryOpen: s.summaryOpen,
     pullRequest: s.pullRequest,
     goalBusy: s.goalBusy,
+    ideEnabled: s.ideEnabled,
+    notes: s.notes,
     goalSheet: s.goalSheet,
     workspaceTabs: s.workspaceTabs,
     activeWorkspaceTabId: s.activeWorkspaceTabId,
