@@ -42,6 +42,10 @@ func reviewResponse(r *projects.GitHubReview) *clefpb.GitHubReview {
 		Status: gitHubPRStatusToPB(r.Status), FilesLoaded: r.FilesLoaded, Repository: r.Repository, Author: r.Author, Body: r.Body, Revision: r.Revision, Head: r.Head,
 		Comments: reviewComments(r.Comments), Partial: r.Partial, Viewer: r.Viewer, CreatedAt: r.CreatedAt,
 	}
+	msg.CommitSha = r.CommitSHA
+	for _, c := range r.Commits {
+		msg.Commits = append(msg.Commits, &clefpb.GitHubReviewCommit{Sha: c.SHA, ParentSha: c.ParentSHA, Title: c.Title})
+	}
 	for _, e := range r.Events {
 		msg.Events = append(msg.Events, &clefpb.GitHubReviewEvent{Id: e.ID, Kind: e.Kind, Author: e.Author, CreatedAt: e.CreatedAt, Url: e.URL, Subject: e.Subject, IsBot: e.IsBot})
 	}
@@ -59,6 +63,10 @@ func reviewResponse(r *projects.GitHubReview) *clefpb.GitHubReview {
 
 func reviewAction(in *clefpb.GitHubReviewRequest) (projects.GitHubReviewAction, error) {
 	a := projects.GitHubReviewAction{Action: in.Action, Number: int(in.Number), ThreadID: in.ThreadId, Revision: in.Revision, Body: strings.TrimSpace(in.Body)}
+	a.CommitSHA = in.CommitSha
+	if a.CommitSHA != "" && a.Action != "files" {
+		return a, projects.ErrReviewForbidden
+	}
 	if a.Action == "load" {
 		return a, nil
 	}

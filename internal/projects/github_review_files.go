@@ -20,6 +20,9 @@ func (b githubBranch) fileChanges(ctx context.Context, snapshot GitHubReview, ac
 	if action.Number != snapshot.Status.Number || !snapshot.Status.HasPR || action.Revision == "" || action.Revision != snapshot.Revision {
 		return GitHubReview{}, ErrReviewChanged
 	}
+	if action.CommitSHA != "" {
+		return b.commitChanges(ctx, snapshot, action.CommitSHA)
+	}
 	endpoint := fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100", b.repo, action.Number)
 	out, _, err := ghExecFn(ctx, b.bin, b.dir, "api", "--hostname", "github.com", "--method", "GET", endpoint)
 	if err != nil {

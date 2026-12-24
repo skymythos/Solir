@@ -16,6 +16,7 @@ const reviewQuery = `query($owner:String!,$name:String!,$number:Int!,$after:Stri
  reviews(last:50) @include(if:$details){totalCount nodes{id author{...ReviewActor} body state createdAt url}}
  latestReviews(first:50) @include(if:$details){totalCount nodes{author{login} state}}
  reviewRequests(first:50) @include(if:$details){totalCount nodes{requestedReviewer{...Reviewer}}}
+ commits(last:100) @include(if:$details){totalCount nodes{commit{oid messageHeadline parents(first:1){nodes{oid}}}}}
  files(first:100) @include(if:$details){totalCount nodes{path additions deletions}}
  timelineItems(last:60,itemTypes:[PULL_REQUEST_COMMIT MERGED_EVENT CLOSED_EVENT REOPENED_EVENT READY_FOR_REVIEW_EVENT CONVERT_TO_DRAFT_EVENT HEAD_REF_FORCE_PUSHED_EVENT REVIEW_REQUESTED_EVENT]) @include(if:$details){
  totalCount
@@ -123,6 +124,7 @@ type pullRequest struct {
 	Body           string
 	Comments       reviewList[GitHubReviewComment]
 	Reviews        reviewList[GitHubReviewComment]
+	Commits        reviewList[reviewCommitNode]
 	Files          reviewList[GitHubReviewFile]
 	ReviewThreads  reviewList[GitHubReviewThread]
 }
