@@ -1,3 +1,4 @@
+mod app_frame;
 mod approval;
 pub mod bridge;
 pub mod browser;
@@ -8,8 +9,9 @@ pub mod i18n_store;
 pub mod macos_glass;
 mod media;
 mod placement;
-mod workspace_menu;
 pub mod sidecar;
+mod thread_links;
+mod workspace_menu;
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -328,7 +330,8 @@ fn host_open_command(target_path: &NonEmptyPath, app: Option<HostAppId>) -> Comm
             Some(bin) => Command::new(bin),
             None => Command::new("explorer"),
         };
-        if matches!(app, None | Some(HostAppId::Finder)) && !std::path::Path::new(path_str).is_dir() {
+        if matches!(app, None | Some(HostAppId::Finder)) && !std::path::Path::new(path_str).is_dir()
+        {
             c.arg("/select,");
         }
         c.arg(path_str);
@@ -905,6 +908,7 @@ pub fn run_tauri_app() {
         cache_get_raw,
         cache_put_raw,
         file_copy::save_workspace_copy,
+        thread_links::take_thread_link,
         stave_native_invoke,
         sync_native_i18n,
         link_send_raw,
@@ -950,7 +954,9 @@ pub fn run_tauri_app() {
         .manage(macos_glass::MacGlassState::default())
         .manage(browser::BrowserSlotState::default())
         .manage(delight::DelightState::default())
+        .manage(thread_links::Pending::default())
         .manage(media::MediaState::default())
+        .register_uri_scheme_protocol("solir-mcp", |ctx, req| app_frame::serve(ctx.webview_label(),req))
         .register_uri_scheme_protocol("solir", |ctx, req| {
             if !delight::trusted(ctx.webview_label()) {
                 return Response::builder().status(403).body(Vec::new()).unwrap();
@@ -1034,7 +1040,7 @@ pub fn run_tauri_app() {
                 .min_inner_size(520.0, 560.0)
                 .background_color(Color(19, 19, 20, 255))
                 .profile_identifier(delight::profile("canvas"))
-                .on_navigation(delight::canvas_url)
+                .on_navigation(delight::canvas_navigation)
                 .on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny)
                 .initialization_script(delight::init_script(cfg!(target_os="macos")));
 
@@ -1074,6 +1080,10 @@ pub fn run_tauri_app() {
         .expect("failed to build Solir Tauri 2 application");
 
     app.run(move |handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Opened { ref urls } = event {
+            thread_links::opened(handle, urls);
+        }
         if let RunEvent::ExitRequested { ref api, .. } = event {
             if delight::guard_exit(handle) {
                 api.prevent_exit();
