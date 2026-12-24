@@ -19,16 +19,27 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
     var selectionGeneration = 0
     var monitor: Any?
     var navigationObserver: BrowserNavigationObserver?
+    var access: BrowserAccess?
 
-    init(view: WKWebView, context: UnsafeMutableRawPointer, callback: @escaping BrowserCallback) {
+    init(view: WKWebView, context: UnsafeMutableRawPointer, callback: @escaping BrowserCallback, _ userProfile: Bool, _ permitted: @escaping BrowserPermission) {
         self.view = view
         self.context = context
         self.callback = callback
         super.init()
-        navigationObserver = BrowserNavigationObserver(view: view) { [weak self] event in
+        let check: BrowserCheck = { [weak self] url, navigation in
+            guard let self else { return false }
+            guard let url else { return permitted(self.context, nil, navigation) }
+            return url.absoluteString.withCString { permitted(self.context, $0, navigation) }
+        }
+        if userProfile, let profile = BrowserProfile.current {
+            access = BrowserAccess(view, profile: profile, check: check, report: { [weak self] event in self?.send(event) })
+            access?.onStopPicking = { [weak self] in self?.endPicking() }
+        }
+        navigationObserver = BrowserNavigationObserver(view: view, access: access, check: check) { [weak self] event in
             self?.selectionGeneration += 1
             self?.findGeneration += 1
             self?.send(event)
+            if event["type"] as? String == "userDocument" { self?.navigation() }
         }
         view.configuration.userContentController.add(self, contentWorld: world, name: "solirPick")
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -75,7 +86,7 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
         else { return false }
         let shift = modifiers.contains(.shift)
         if shift && key == ">" { key = "." }
-        guard ["l", "d", "f", "g", "p", "=", "+", "-", "0", "[", "]", "r", "."].contains(key) else { return false }
+        guard ["j", "l", "d", "f", "g", "p", "=", "+", "-", "0", "[", "]", "r", "."].contains(key) else { return false }
         if shift && !["g", "r", "+", "=", "."].contains(key) { return false }
         if key == "." && !shift { return false }
         send(["type": "shortcut", "key": key, "shift": shift])
@@ -169,13 +180,31 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
         }
     }
 
+    func endPicking(notify: Bool = true) {
+        guard !picker.isEmpty else { return }
+        send(["type":"pickerPaused","paused":false])
+        selectionGeneration += 1
+        picker = ""
+        hideMarkers = false
+        peeking = false
+        view?.evaluateJavaScript("window.solirStopPicking?.()", in: nil, in: world, completionHandler: nil)
+        if notify { send(["type":"exitPicker"]) }
+    }
+
     func stop() {
+        selectionGeneration += 1
+        findGeneration += 1
+        snapshotGeneration += 1
+        endPicking(notify: false)
+        access?.stop()
+        access = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         if let view { navigationObserver?.stop(on: view) }
         navigationObserver = nil
         view?.configuration.userContentController.removeScriptMessageHandler(forName: "solirPick", contentWorld: world)
         observations.removeAll()
+        view = nil
     }
 
     func navigation() {
@@ -188,6 +217,7 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
 
     func installPicker() {
         guard !picker.isEmpty else { return }
+        if let access, !access.toolsAllowed { return endPicking() }
         selectionGeneration += 1
         let generation = selectionGeneration
         view?.evaluateJavaScript(picker, in: nil, in: world) { [weak self] _ in
@@ -227,7 +257,7 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, !picker.isEmpty, let view,
+        guard message.frameInfo.isMainFrame, !picker.isEmpty, access?.toolsAllowed != false, let view,
               let url = view.url?.absoluteString, var event = message.body as? [String: Any] else { return }
         if event["type"] as? String == "pickerPaused", let paused = event["paused"] as? Bool {
             send(["type":"pickerPaused","paused":paused])
@@ -258,9 +288,9 @@ private var observerKey: UInt8 = 0
 
 @MainActor
 @_cdecl("solir_browser_observe")
-func browserObserve(_ ptr: UnsafeMutableRawPointer, _ context: UnsafeMutableRawPointer, _ callback: @escaping BrowserCallback) {
+func browserObserve(_ ptr: UnsafeMutableRawPointer, _ context: UnsafeMutableRawPointer, _ callback: @escaping BrowserCallback, _ userProfile: Bool, _ permitted: @escaping BrowserPermission) {
     let web = Unmanaged<WKWebView>.fromOpaque(ptr).takeUnretainedValue()
-    let observer = BrowserObserver(view: web, context: context, callback: callback)
+    let observer = BrowserObserver(view: web, context: context, callback: callback, userProfile, permitted)
     objc_setAssociatedObject(web, &observerKey, observer, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 }
 
@@ -277,13 +307,11 @@ func browserAction(_ ptr: UnsafeMutableRawPointer, _ action: UnsafePointer<CChar
     case "cover":
         observer.covered = true
         observer.snapshot()
-    case "stopPicking":
-        observer.send(["type":"pickerPaused","paused":false])
-        observer.selectionGeneration += 1
-        observer.picker = ""
-        observer.hideMarkers = false
-        observer.peeking = false
-        web.evaluateJavaScript("window.solirStopPicking?.()", in: nil, in: observer.world, completionHandler: nil)
+    case "stopPicking": observer.endPicking(notify: false)
+    case "restrict":
+        observer.navigationObserver?.invalidate()
+        observer.access?.restrict()
+    case "requestDebug": observer.access?.requestDebugger()
     case "clearSnapshot":
         observer.covered = false
         observer.snapshotGeneration += 1
@@ -292,11 +320,31 @@ func browserAction(_ ptr: UnsafeMutableRawPointer, _ action: UnsafePointer<CChar
         observer.stop()
         objc_setAssociatedObject(web, &observerKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     default:
+        if command.hasPrefix("userDocument:") {
+            observer.navigationObserver?.load(web, claim: String(command.dropFirst("userDocument:".count)))
+            return
+        }
         if command.hasPrefix("page:") {
             observer.act(String(command.dropFirst(5)))
-        } else if command.hasPrefix("picker:") {
-            observer.picker = String(command.dropFirst(7))
-            observer.installPicker()
+            return
+        }
+        if command.hasPrefix("profile:"), let access = observer.access {
+            access.profile.handle(String(command.dropFirst(8)), from: access)
+            return
+        }
+        if command.hasPrefix("picker:") {
+            let install: (Bool) -> Void = { [weak observer] granted in
+                guard let observer else { return }
+                guard granted else {
+                    observer.send(["type":"exitPicker"])
+                    observer.access?.fail("denied")
+                    return
+                }
+                observer.picker = String(command.dropFirst(7))
+                observer.installPicker()
+            }
+            if let access = observer.access { return access.requestTools(install) }
+            install(true)
         }
     }
 }

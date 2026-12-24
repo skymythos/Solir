@@ -5294,6 +5294,8 @@ dependencies = [
  "keyring",
  "native-modules",
  "notify-rust",
+ "objc2",
+ "objc2-web-kit",
  "pqc-updater",
  "prost",
  "rand 0.8.8",

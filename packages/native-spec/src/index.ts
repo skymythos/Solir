@@ -1,5 +1,6 @@
 import type { GlassRegionRect, BrowserSlotBridge, DesktopDelightBridge } from "./desktop";
 export type * from "./desktop";
+export type * from "./browserProfile";
 
 export type ViewportClass = "compact" | "medium" | "wide";
 
@@ -126,6 +127,7 @@ export interface NativeBaseModules {
 
 export interface NativeDesktopModules extends Partial<DesktopDelightBridge> {
   readonly setGlassRegions?: (regions: readonly GlassRegionRect[]) => void;
+  readonly appFrame?: string;
   readonly browser?: BrowserSlotBridge;
   readonly file?: FileModule;
   readonly computerUse?: ComputerUseModule;
