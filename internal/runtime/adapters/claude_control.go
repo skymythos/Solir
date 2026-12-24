@@ -7,9 +7,12 @@ import (
 )
 
 type claudeControlRequestBody struct {
-	Subtype  string          `json:"subtype"`
-	ToolName string          `json:"tool_name"`
-	Input    json.RawMessage `json:"input"`
+	Mode            string          `json:"mode"`
+	Message         string          `json:"message"`
+	RequestedSchema json.RawMessage `json:"requested_schema"`
+	Subtype         string          `json:"subtype"`
+	ToolName        string          `json:"tool_name"`
+	Input           json.RawMessage `json:"input"`
 }
 
 type claudeControlResponseEnvelope struct {
@@ -35,8 +38,10 @@ type claudeControlOutBody struct {
 }
 
 type claudePendingControl struct {
-	toolName string
-	rawInput json.RawMessage
+	question    bool
+	elicitation bool
+	toolName    string
+	rawInput    json.RawMessage
 }
 
 type claudeAskUserQuestionInput struct {
@@ -74,7 +79,12 @@ func handleClaudeControlRequest(
 	if rec.Request == nil || strings.TrimSpace(rec.RequestID) == "" {
 		return
 	}
+	if rec.Request.Subtype == "elicitation" {
+		handleClaudeElicitation(rec, parsed, sess)
+		return
+	}
 	if rec.Request.Subtype != "can_use_tool" {
+		sess.refuseControl(rec.RequestID)
 		return
 	}
 	toolName := strings.TrimSpace(rec.Request.ToolName)
@@ -83,13 +93,14 @@ func handleClaudeControlRequest(
 		return
 	}
 	if toolName == "ExitPlanMode" {
-		handleClaudeExitPlanMode(rec.RequestID, rec.Request.Input, parsed, sess)
-		return
+		handleClaudeExitPlanMode(rec.RequestID, rec.Request.Input, parsed)
 	}
-	sess.storePendingControl(rec.RequestID, claudePendingControl{
+	if !sess.storePendingControl(rec.RequestID, claudePendingControl{
 		toolName: toolName,
 		rawInput: append(json.RawMessage(nil), rec.Request.Input...),
-	})
+	}) {
+		return
+	}
 	_, command, filePath, title := classifyClaudeToolUse(toolName, rec.Request.Input, parsed.scrub)
 	target := firstNonEmpty(command, filePath, title, toolName)
 	ev := parsed.baseEvent(EventApprovalNeeded)
@@ -104,6 +115,8 @@ func handleClaudeControlRequest(
 
 func claudeApprovalKind(toolName string) string {
 	switch strings.ToLower(strings.TrimSpace(toolName)) {
+	case "exitplanmode":
+		return "exit_plan"
 	case "read", "notebookread", "glob", "grep", "ls", "view_file", "search":
 		return "workspace_read"
 	case "edit", "write", "multiedit", "notebookedit", "file_change":
@@ -123,6 +136,7 @@ func handleClaudeAskUserQuestion(
 ) {
 	var in claudeAskUserQuestionInput
 	if err := json.Unmarshal(rawInput, &in); err != nil {
+		sess.refuseControl(requestID)
 		return
 	}
 	questions := make([]UserInputQuestion, 0, len(in.Questions))
@@ -143,12 +157,15 @@ func handleClaudeAskUserQuestion(
 		})
 	}
 	if len(questions) == 0 {
+		sess.refuseControl(requestID)
 		return
 	}
-	sess.storePendingControl(requestID, claudePendingControl{
-		toolName: "AskUserQuestion",
+	if !sess.storePendingControl(requestID, claudePendingControl{
+		question: true, toolName: "AskUserQuestion",
 		rawInput: append(json.RawMessage(nil), rawInput...),
-	})
+	}) {
+		return
+	}
 	ev := parsed.baseEvent(EventUserInputNeeded)
 	ev.UserInput = &UserInputPrompt{
 		RequestID: requestID,
@@ -161,7 +178,6 @@ func handleClaudeExitPlanMode(
 	requestID string,
 	rawInput json.RawMessage,
 	parsed *parsedTurnRequest,
-	sess *activeClaudeSession,
 ) {
 	var in claudeExitPlanInput
 	if err := json.Unmarshal(rawInput, &in); err == nil {
@@ -173,9 +189,7 @@ func handleClaudeExitPlanMode(
 			parsed.sink(ev)
 		}
 	}
-	if err := sess.writeControlAllow(requestID, rawInput); err != nil {
-		return
-	}
+
 }
 
 func buildClaudeUpdatedQuestionInput(rawInput json.RawMessage, answers map[string][]string) any {
@@ -292,19 +306,26 @@ func claudePermissionModeArg(req *parsedTurnRequest) string {
 	return "default"
 }
 
-func (s *activeClaudeSession) storePendingControl(requestID string, ctrl claudePendingControl) {
+func (s *activeClaudeSession) storePendingControl(requestID string, ctrl claudePendingControl) bool {
 	s.ctrlMu.Lock()
 	defer s.ctrlMu.Unlock()
 	if s.pendingControls == nil {
 		s.pendingControls = make(map[string]claudePendingControl)
 	}
+	if _, ok := s.pendingControls[requestID]; ok {
+		return false
+	}
 	s.pendingControls[requestID] = ctrl
+	return true
 }
 
-func (s *activeClaudeSession) takePendingControl(requestID string) (claudePendingControl, bool) {
+func (s *activeClaudeSession) takePendingControl(requestID string, question bool) (claudePendingControl, bool) {
 	s.ctrlMu.Lock()
 	defer s.ctrlMu.Unlock()
 	ctrl, ok := s.pendingControls[requestID]
+	if ctrl.question != question {
+		return claudePendingControl{}, false
+	}
 	if ok {
 		delete(s.pendingControls, requestID)
 	}
@@ -373,4 +394,36 @@ func (s *activeClaudeSession) writeControlJSON(payload any) error {
 		return err
 	}
 	return nil
+}
+
+func (s *activeClaudeSession) refuseControl(id string) {
+	err := s.writeControlJSON(claudeControlResponseEnvelope{Type: "control_response", Response: claudeControlResponseBody{Subtype: "error", RequestID: id, Error: "Unsupported control request"}})
+	if err != nil {
+		s.cancel()
+	}
+}
+
+func handleClaudeElicitation(rec claudeNDJSONRecord, p *parsedTurnRequest, s *activeClaudeSession) {
+	r := rec.Request
+	if r.Mode != "" && r.Mode != "form" {
+		if err := s.answerElicitation(rec.RequestID, nil); err != nil {
+			s.cancel()
+		}
+		return
+	}
+	if !s.storePendingControl(rec.RequestID, claudePendingControl{question: true, elicitation: true}) {
+		return
+	}
+	ev := p.baseEvent(EventUserInputNeeded)
+	ev.UserInput = elicitationPrompt(rec.RequestID, r.Message, r.RequestedSchema, p.scrub)
+	p.sink(ev)
+}
+
+func (s *activeClaudeSession) answerElicitation(id string, answers map[string][]string) error {
+	result := map[string]any{"action": "decline"}
+	if len(answers) > 0 {
+		result["action"] = "accept"
+		result["content"] = elicitationContent(answers)
+	}
+	return s.writeControlJSON(claudeControlResponseEnvelope{Type: "control_response", Response: claudeControlResponseBody{Subtype: "success", RequestID: id, Response: result}})
 }

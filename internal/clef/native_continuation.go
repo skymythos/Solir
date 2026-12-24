@@ -3,6 +3,8 @@ package clef
 import (
 	"crypto/sha256"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
@@ -11,7 +13,7 @@ import (
 )
 
 func (g *Gateway) configureContinuation(req *clefpb.SendPromptRequest, turn *adapters.TurnRequest, policy sandbox.PersistedPolicy) {
-	if turn.ToolID != "codex" || g.cfg.Sessions == nil || req.WorkspaceMode == "" || req.WorkspaceMode == "coordinate" {
+	if !g.supportsContinuation(turn.ToolID) || g.cfg.Sessions == nil || req.WorkspaceMode == "" || req.WorkspaceMode == "coordinate" {
 		return
 	}
 	sess := g.sessionSnapshot(turn.SessionID)
@@ -31,6 +33,56 @@ func (g *Gateway) configureContinuation(req *clefpb.SendPromptRequest, turn *ada
 	g.sessionActivity[turn.SessionID] = a
 	g.runStateMu.Unlock()
 	turn.Thread = continuationFor(history, a.resumeScope, req.HandoffConfirmed)
+	if turn.ToolID != "codex" {
+		g.bindProfileThread(turn, history, profile)
+	}
+}
+
+func (g *Gateway) bindProfileThread(turn *adapters.TurnRequest, history sessionlog.ThreadHistory, profile string) {
+	account := profileBinding(turn, profile)
+	if account == "" || turn.Thread.Account != account || (turn.Thread.Fork && turn.ToolID != "claude") || history.Previous.Receiver != history.Latest.Receiver {
+		turn.Thread = &adapters.ThreadReference{Account: account}
+	}
+	if turn.Thread.ThreadID == "" && g.adapters != nil {
+		g.adapters.DropSession(turn.SessionID)
+	}
+}
+
+func (g *Gateway) supportsContinuation(tool string) bool {
+	caps := g.adapters.Capabilities(tool)
+	return tool == "codex" || caps.PersistentThreads == adapters.Native || caps.PersistentThreads == adapters.Fallback
+}
+
+func profileBinding(t *adapters.TurnRequest, home string) string {
+	fields := []string{t.ToolID, t.SessionID, t.ExecSpecBase.ProfileID, home}
+	for _, key := range []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENCODE_CONFIG", "PI_CODING_AGENT_DIR"} {
+		fields = append(fields, t.Env[key])
+	}
+	for _, name := range profileAuthFiles(t.ToolID) {
+		info, err := os.Lstat(filepath.Join(home, name))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return ""
+		}
+		fields = append(fields, name, fmt.Sprint(info.ModTime().UnixNano(), info.Size()))
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q", fields)))
+}
+
+func profileAuthFiles(tool string) []string {
+	switch tool {
+	case "claude":
+		return []string{".claude/.credentials.json"}
+	case "gemini":
+		return []string{".gemini/oauth_creds.json", ".gemini/google_accounts.json"}
+	case "opencode":
+		return []string{".local/share/opencode/auth.json"}
+	case "pi":
+		return []string{".pi/agent/auth.json"}
+	}
+	return nil
 }
 
 func continuationFor(h sessionlog.ThreadHistory, scope string, handoff bool) *adapters.ThreadReference {

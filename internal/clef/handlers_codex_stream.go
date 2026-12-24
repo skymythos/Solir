@@ -605,7 +605,7 @@ func (b *structuredStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalP
 	if !ok {
 		return "", false
 	}
-	if receipt.Decision == auth.GuardianAllowLowRisk {
+	if receipt.Decision == auth.GuardianAllowLowRisk && prompt.Kind != "exit_plan" {
 		return "accept", true
 	}
 	if receipt.Decision == auth.GuardianDeny {

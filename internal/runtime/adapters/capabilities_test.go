@@ -13,6 +13,8 @@ func TestAgentCapabilityMatrix(t *testing.T) {
 	codex.Compact, codex.PersistentThreads, codex.Memory = Native, Native, Native
 	codex.BackgroundProcesses, codex.ImageGeneration, codex.InteractiveApps = Native, Native, Native
 	acp := interactive
+	interactive.InteractiveApps = Native
+	interactive.PersistentThreads = Native
 	acp.Steer, acp.ImageInput, acp.NegotiatesImageInput = Fallback, Fallback, true
 	single := Capabilities{Interrupt: Native, Steer: Fallback, ImageInput: Fallback, LocalImageInput: Fallback}
 	matrix := map[string]Capabilities{
