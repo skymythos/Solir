@@ -22,6 +22,7 @@ const (
 	maxPausedEvents    = 256
 	acpInitTimeout     = 15 * time.Second
 	acpConfigTimeout   = 5 * time.Second
+	acpCloseTimeout    = 1500 * time.Millisecond
 	acpDefaultIdleTTL  = 5 * time.Minute
 	acpProtocolVersion = 1
 )
@@ -43,6 +44,9 @@ type acpPoolKey struct {
 	toolID       string
 	workDir      string
 	isolationKey string
+	binary       string
+	account      string
+	patch        string
 }
 
 type acpWorkerSlot struct {
@@ -60,12 +64,6 @@ type acpQueuedItem struct {
 	env          jsonRPCEnvelope
 	isPromptDone bool
 	promptReply  rpcReply
-}
-
-type acpPendingRequest struct {
-	elicitation bool
-	rpcID       json.RawMessage
-	options     []acpPermOption
 }
 
 type acpWorker struct {
@@ -89,6 +87,7 @@ type acpWorker struct {
 	sessionMeta map[string]*acpSessionMeta
 	routes      map[string]*acpActiveSession
 
+	idleTimer   *time.Timer
 	activeTurns atomic.Int32
 	lastUsed    atomic.Int64
 	broken      atomic.Bool
@@ -105,13 +104,19 @@ type acpActiveSession struct {
 	queue          *boundedQueue[acpQueuedItem]
 
 	mu       sync.Mutex
+	finished bool
+	cancel   context.CancelFunc
 	requests map[string]acpPendingRequest
+}
+
+type acpToolSummary struct {
+	title, kind, command, path string
 }
 
 type acpTurnState struct {
 	model            string
 	text             strings.Builder
-	startedTools     map[string]bool
+	startedTools     map[string]acpToolSummary
 	inputTokens      int64
 	outputTokens     int64
 	cacheReadTokens  int64
@@ -138,6 +143,12 @@ func acpArgs(toolID string) []string {
 		return []string{"--experimental-acp"}
 	case "opencode", "pi":
 		return []string{"acp"}
+	case "qwen":
+		return []string{"--acp"}
+	case "grok":
+		return []string{"agent", "stdio"}
+	case "dsh":
+		return []string{"--profile", "acp"}
 	default:
 		return nil
 	}
@@ -152,35 +163,48 @@ func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) 
 		return TurnResult{}, ErrMissingDriver
 	}
 	parsed, err := parseTurnRequest(req, sink)
-	parsed.apps = p
 	if err != nil {
 		return TurnResult{}, err
+	}
+	caps := p.ToolCapabilities(parsed.toolID)
+	if caps.InteractiveApps == Native {
+		parsed.apps = p
+	}
+	if caps.Plan != Native && strings.EqualFold(parsed.collaborationMode, "plan") {
+		return TurnResult{}, ErrSessionConfiguration
 	}
 	p.RetireIdle(-1)
 	worker, err := p.acquireWorker(ctx, &parsed)
 	if err != nil {
 		return TurnResult{}, err
 	}
-	defer worker.releaseTurn()
+	defer p.releaseTurn(worker)
 	p.dropSessionExcept(parsed.sessionID, worker)
 
 	worker.registerScrubber(parsed.sessionID, parsed.scrub)
 	defer worker.unregisterScrubber(parsed.sessionID)
 
-	meta, isNew, err := worker.ensureSession(ctx, &parsed)
+	return p.runSession(ctx, worker, &parsed)
+}
+
+func (p *ACPPool) runSession(ctx context.Context, worker *acpWorker, parsed *parsedTurnRequest) (TurnResult, error) {
+	meta, isNew, err := worker.ensureSession(ctx, parsed)
 	if err != nil {
 		return TurnResult{}, err
 	}
 	if !isNew && parsed.resumePrompt != "" {
 		parsed.prompt = parsed.resumePrompt
 	}
-	err = worker.configureSessionOptions(ctx, meta, &parsed)
-	parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
-	if err != nil {
+	if err := worker.configureSessionOptions(ctx, meta, parsed); err != nil {
+		p.DropSession(parsed.sessionID)
 		return TurnResult{}, fmt.Errorf("%w: %w", ErrSessionConfiguration, err)
 	}
+	parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
 
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	sess := &acpActiveSession{
+		cancel:         cancel,
 		solirSessionID: parsed.sessionID,
 		acpSessionID:   meta.acpSessionID,
 		worker:         worker,
@@ -192,14 +216,17 @@ func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) 
 	}
 	defer p.unregisterActiveSession(worker, sess)
 
-	res, err := p.driveACPTurn(ctx, worker, sess, &parsed, isNew)
-	if err == nil {
-		if !worker.markPrompted(parsed.sessionID, meta.acpSessionID) {
-			return TurnResult{}, ErrSessionNotActive
-		}
-		res.Thread = parsed.completedThread(meta.acpSessionID, parsed.runID)
+	res, err := p.driveACPTurn(ctx, worker, sess, parsed, isNew)
+	sess.finish()
+	if err != nil || ctx.Err() != nil {
+		p.DropSession(parsed.sessionID)
+		return res, errors.Join(err, ctx.Err())
 	}
-	return res, err
+	if !worker.markPrompted(parsed.sessionID, meta) {
+		return TurnResult{}, ErrSessionNotActive
+	}
+	res.Thread = parsed.completedThread(meta.acpSessionID, parsed.runID)
+	return res, nil
 }
 
 func (p *ACPPool) driveACPTurn(
@@ -221,6 +248,9 @@ func (p *ACPPool) driveACPTurn(
 		SessionID: sess.acpSessionID,
 		Prompt:    acpContent(promptText, parsed.images, worker.caps.supportsImagePrompt),
 	}
+	if err := ctx.Err(); err != nil {
+		return TurnResult{}, err
+	}
 	idKey, err := worker.startPromptCall(promptParams, sess.queue)
 	if err != nil {
 		ev := parsed.baseEvent(EventError)
@@ -232,7 +262,7 @@ func (p *ACPPool) driveACPTurn(
 
 	state := &acpTurnState{
 		model:        parsed.model,
-		startedTools: make(map[string]bool),
+		startedTools: make(map[string]acpToolSummary),
 	}
 	return consumeACPQueue(ctx, worker, sess, parsed, state)
 }
@@ -246,10 +276,14 @@ func consumeACPQueue(
 ) (TurnResult, error) {
 	for {
 		item, ok, err := sess.queue.pop(ctx)
-		if err != nil {
+		if ctx.Err() != nil || (item.isPromptDone && !sess.finish()) {
+			sendBestEffortACPCancel(worker, sess.acpSessionID)
 			if ctx.Err() != nil {
-				sendBestEffortACPCancel(worker, sess.acpSessionID)
+				return state.buildResult(), ctx.Err()
 			}
+			return state.buildResult(), context.Canceled
+		}
+		if err != nil {
 			clean := parsed.scrub(err.Error())
 			ev := parsed.baseEvent(EventError)
 			ev.ErrMsg = clean
@@ -288,53 +322,11 @@ func (p *ACPPool) Steer(sessionID, prompt string) error {
 
 func (p *ACPPool) Interrupt(sessionID string) error {
 	sess := p.lookupActiveSession(strings.TrimSpace(sessionID))
-	if sess == nil {
+	if sess == nil || !sess.finish() {
 		return ErrSessionNotActive
 	}
-	return sess.worker.notify("session/cancel", acpSessionCancelParams{
-		SessionID: sess.acpSessionID,
-	})
-}
-
-func (p *ACPPool) RespondApproval(sessionID, requestID, decision string) error {
-	sess := p.lookupActiveSession(strings.TrimSpace(sessionID))
-	if sess == nil {
-		return ErrSessionNotActive
-	}
-	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID), false)
-	if !ok {
-		return fmt.Errorf("%w: permission request %s not pending", ErrInvalidRequest, requestID)
-	}
-	if optID, hasOpt := resolveACPPermissionOptionID(pending.options, decision); hasOpt {
-		return writeJSONLine(sess.worker.stdin, &sess.worker.writeMu, jsonRPCResponse{
-			JSONRPC: "2.0",
-			ID:      pending.rpcID,
-			Result: map[string]any{
-				"outcome": map[string]string{
-					"outcome":  "selected",
-					"optionId": optID,
-				},
-			},
-		})
-	}
-	outcome := "rejected"
-	if decision == "accept" || decision == "acceptForSession" {
-		outcome = "approved"
-	}
-	return writeJSONLine(sess.worker.stdin, &sess.worker.writeMu, jsonRPCResponse{
-		JSONRPC: "2.0",
-		ID:      pending.rpcID,
-		Result: map[string]any{
-			"outcome": map[string]string{"outcome": outcome},
-		},
-	})
-}
-
-func (p *ACPPool) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
-	if len(answers) == 0 {
-		return p.RespondElicitation(sessionID, requestID, "decline", nil)
-	}
-	return p.RespondElicitation(sessionID, requestID, "accept", elicitationContent(answers))
+	sess.cancel()
+	return nil
 }
 
 func (p *ACPPool) CompactThread(_ context.Context, _ string) error {
@@ -386,55 +378,18 @@ func (p *ACPPool) dropSessionExcept(sessionID string, keep *acpWorker) {
 		if ok {
 			delete(w.solirToACP, cleanID)
 			delete(w.sessionMeta, cleanID)
-			if active := w.routes[acpID]; active != nil {
-				active.queue.closeWithErr(ErrSessionNotActive)
+			if active := w.routes[acpID]; active != nil && active.finish() {
+				active.cancel()
 			}
 			delete(w.routes, acpID)
 		}
 		w.routeMu.Unlock()
-		if ok && w.caps.supportsCloseSession {
-			if err := w.notify("session/close", acpSessionCancelParams{SessionID: acpID}); err != nil {
-				slog.Debug("acp session/close failed", "sessionId", acpID, "err", err)
-			}
+		if !ok {
+			continue
 		}
+		w.closeSession(acpID)
+		p.retireIfEmpty(w)
 	}
-}
-
-func (p *ACPPool) RespondPermission(sessionID, requestID, outcome string) error {
-	sess := p.lookupActiveSession(strings.TrimSpace(sessionID))
-	if sess == nil {
-		return ErrSessionNotActive
-	}
-	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID), false)
-	if !ok {
-		return fmt.Errorf("%w: permission request %s not pending", ErrInvalidRequest, requestID)
-	}
-	return writeJSONLine(sess.worker.stdin, &sess.worker.writeMu, jsonRPCResponse{
-		JSONRPC: "2.0",
-		ID:      pending.rpcID,
-		Result: map[string]any{
-			"outcome": map[string]string{"outcome": outcome},
-		},
-	})
-}
-
-func (p *ACPPool) RespondElicitation(sessionID, requestID, action string, content map[string]any) error {
-	sess := p.lookupActiveSession(strings.TrimSpace(sessionID))
-	if sess == nil {
-		return ErrSessionNotActive
-	}
-	pending, ok := sess.popPendingRequest(strings.TrimSpace(requestID), true)
-	if !ok {
-		return fmt.Errorf("%w: elicitation request %s not pending", ErrInvalidRequest, requestID)
-	}
-	return writeJSONLine(sess.worker.stdin, &sess.worker.writeMu, jsonRPCResponse{
-		JSONRPC: "2.0",
-		ID:      pending.rpcID,
-		Result: map[string]any{
-			"action":  action,
-			"content": content,
-		},
-	})
 }
 
 func (p *ACPPool) RetireIdle(maxIdle time.Duration) int {
@@ -498,6 +453,16 @@ func (p *ACPPool) acquireWorker(ctx context.Context, parsed *parsedTurnRequest) 
 		toolID:       parsed.toolID,
 		workDir:      parsed.workDir,
 		isolationKey: parsed.workerIsolationKey,
+		binary:       parsed.binaryPath,
+		account:      parsed.threadAccount(),
+	}
+	if parsed.toolID == "dsh" {
+		if err := validateDSHLaunch(parsed); err != nil {
+			return nil, err
+		}
+		if len(parsed.extraArgs) > 0 {
+			key.patch = parsed.extraArgs[1]
+		}
 	}
 	for {
 		w, slot, dead, err := p.tryGrabOrStartSlot(key)
@@ -529,6 +494,7 @@ func (p *ACPPool) tryGrabOrStartSlot(key acpPoolKey) (*acpWorker, *acpWorkerSlot
 	var dead *acpWorker
 	if existing := p.workers[key]; existing != nil {
 		if !existing.broken.Load() {
+			existing.stopIdleTimer()
 			existing.activeTurns.Add(1)
 			return existing, nil, nil, nil
 		}
@@ -593,10 +559,13 @@ func (p *ACPPool) spawnACPWorker(
 	if args == nil {
 		return nil, fmt.Errorf("%w: unknown ACP tool %q", ErrInvalidRequest, key.toolID)
 	}
-	workerCtx, workerCancel := context.WithCancel(context.Background())
-	if key.toolID == "agy" {
+	switch key.toolID {
+	case "agy":
 		args = append(args, mapACPAgyAddDirs(parsed.workDir, parsed.attachments)...)
+	case "dsh":
+		args = append(args, parsed.extraArgs...)
 	}
+	workerCtx, workerCancel := context.WithCancel(context.Background())
 	prepared, err := p.driver.Prepare(workerCtx, parsed.execSpec(args))
 	if err != nil {
 		workerCancel()
@@ -649,6 +618,7 @@ func (p *ACPPool) spawnACPWorker(
 func (p *ACPPool) detachWorker(w *acpWorker) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	w.stopIdleTimer()
 	if p.workers[w.key] == w {
 		delete(p.workers, w.key)
 	}
@@ -732,7 +702,7 @@ func (w *acpWorker) openSession(ctx context.Context, parsed *parsedTurnRequest) 
 		Cwd:        parsed.workDir,
 		MCPServers: buildACPMCPServers(parsed.mcpServers, parsed.env),
 	}
-	if !isAutoOrEmptyModel(parsed.model) {
+	if !usesStandardACPOptions(parsed.toolID) && !isAutoOrEmptyModel(parsed.model) {
 		params.Model = parsed.model
 	}
 	if parsed.systemPrompt != "" && w.caps.supportsAntigravitySystemPrompt {
@@ -751,7 +721,9 @@ func (w *acpWorker) openSession(ctx context.Context, parsed *parsedTurnRequest) 
 		params.SessionID = id
 		params.Model = ""
 	}
-	raw, err := w.call(ctx, method, params)
+	openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	raw, err := w.call(openCtx, method, params)
 	if err != nil {
 		return nil, false, fmt.Errorf("acp %s: %w", method, err)
 	}
@@ -769,7 +741,8 @@ func (w *acpWorker) bindSession(parsed *parsedTurnRequest, resumed string, raw j
 		}
 		res.SessionID = resumed
 	}
-	meta := parseACPNewSessionMeta(res)
+	meta := parseACPNewSessionMeta(res, parsed)
+	meta.generation = w.seq.Add(1)
 	meta.account = parsed.threadAccount()
 	meta.prompted = resumed != ""
 	if meta.acpSessionID == "" {
@@ -934,8 +907,17 @@ func (w *acpWorker) resolvePending(idKey string, env jsonRPCEnvelope) {
 }
 
 func (w *acpWorker) routeSessionEvent(env jsonRPCEnvelope) {
+	if w.key.toolID == "grok" {
+		var ok bool
+		env, ok = unwrapGrokRequest(env)
+		if !ok {
+			w.rejectReverseRequest(env.ID)
+			return
+		}
+	}
 	acpSessionID := extractACPSessionID(env.Params)
 	if acpSessionID == "" {
+		w.rejectReverseRequest(env.ID)
 		return
 	}
 	if env.Method == "session/update" && w.applySessionUpdate(acpSessionID, env.Params) {
@@ -945,6 +927,7 @@ func (w *acpWorker) routeSessionEvent(env jsonRPCEnvelope) {
 	sess := w.routes[acpSessionID]
 	w.routeMu.RUnlock()
 	if sess == nil {
+		w.rejectReverseRequest(env.ID)
 		return
 	}
 	priority := isACPPriorityMethod(env.Method)
@@ -992,9 +975,46 @@ func (w *acpWorker) retire(reason error) {
 	w.failAll(reason)
 }
 
-func (w *acpWorker) releaseTurn() {
+func (w *acpWorker) closeSession(id string) {
+	if !w.caps.supportsCloseSession || w.broken.Load() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), acpCloseTimeout)
+	defer cancel()
+	if _, err := w.call(ctx, "session/close", acpSessionCancelParams{SessionID: id}); err != nil {
+		slog.Debug("ACP session close did not complete", "tool", w.key.toolID)
+	}
+}
+
+func (w *acpWorker) stopIdleTimer() {
+	if w.idleTimer != nil {
+		w.idleTimer.Stop()
+		w.idleTimer = nil
+	}
+}
+
+func (p *ACPPool) releaseTurn(w *acpWorker) {
+	p.mu.Lock()
 	w.lastUsed.Store(time.Now().UnixNano())
-	w.activeTurns.Add(-1)
+	if w.activeTurns.Add(-1) == 0 && p.workers[w.key] == w {
+		w.idleTimer = time.AfterFunc(p.idleTTL, func() { p.RetireIdle(-1) })
+	}
+	p.mu.Unlock()
+	p.retireIfEmpty(w)
+}
+
+func (p *ACPPool) retireIfEmpty(w *acpWorker) {
+	p.mu.Lock()
+	w.routeMu.RLock()
+	empty := p.workers[w.key] == w && w.activeTurns.Load() == 0 && len(w.solirToACP) == 0
+	w.routeMu.RUnlock()
+	if empty {
+		delete(p.workers, w.key)
+	}
+	p.mu.Unlock()
+	if empty {
+		w.retire(ErrSessionNotActive)
+	}
 }
 
 func (w *acpWorker) shouldRetireIdle(now time.Time, maxIdle time.Duration) bool {
@@ -1043,37 +1063,15 @@ func (w *acpWorker) combinedScrubber() func(string) string {
 	}
 }
 
-func (s *acpActiveSession) recordPendingRequest(requestID string, rpcID json.RawMessage, options []acpPermOption, elicitation bool) bool {
-	if requestID == "" || len(rpcID) == 0 {
-		return false
-	}
+func (s *acpActiveSession) finish() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.requests[requestID]; ok {
+	if s.finished {
 		return false
 	}
-	s.requests[requestID] = acpPendingRequest{elicitation: elicitation,
-		rpcID:   append(json.RawMessage(nil), rpcID...),
-		options: append([]acpPermOption(nil), options...),
-	}
+	s.finished = true
+	clear(s.requests)
 	return true
-}
-
-func (s *acpActiveSession) popPendingRequest(requestID string, elicitation bool) (acpPendingRequest, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	req, ok := s.requests[requestID]
-	if req.elicitation != elicitation {
-		return acpPendingRequest{}, false
-	}
-	if ok {
-		delete(s.requests, requestID)
-	}
-	return req, ok
-}
-
-func isACPPriorityMethod(method string) bool {
-	return method == "session/request_permission" || method == "elicitation/create"
 }
 
 func extractACPSessionID(raw json.RawMessage) string {
@@ -1096,9 +1094,9 @@ func handleACPEnvelope(
 	case "session/update":
 		handleACPSessionUpdate(env.Params, parsed, state)
 	case "session/request_permission":
-		handleACPPermissionRequest(env, sess, parsed)
-	case "elicitation/create":
-		handleACPElicitationRequest(env, sess, parsed)
+		handleACPPermissionRequest(env, sess, parsed, state)
+	default:
+		sess.handleReverseRequest(env, parsed)
 	}
 }
 
@@ -1172,8 +1170,8 @@ func emitACPDiffEvents(u *acpSessionUpdate, diffs []acpDiffContent, parsed *pars
 		if idx > 0 && ev.BlockID != "" {
 			ev.BlockID = fmt.Sprintf("%s-diff-%d", ev.BlockID, idx)
 		}
-		ev.Title = firstNonEmpty(u.Title, u.Name, u.Kind, "diff")
-		ev.FilePath = firstNonEmpty(d.Path, defaultPath)
+		ev.Title = parsed.scrub(firstNonEmpty(u.Title, u.Name, u.Kind, "diff"))
+		ev.FilePath = parsed.scrub(firstNonEmpty(d.Path, defaultPath))
 		ev.ToolKind = "edit"
 		ev.AddedLines = d.Added
 		ev.DeletedLines = d.Deleted
@@ -1186,37 +1184,38 @@ func emitACPToolLifecycleEvent(u *acpSessionUpdate, contentText string, parsed *
 	toolStatus, terminal, isErr := normalizeACPToolStatus(u.Status)
 	rawOutText, exitCode, hasExit := extractACPRawOutput(u.RawOutput)
 	outText := firstNonEmpty(contentText, rawOutText, u.Text)
-	cmdText := extractACPRawCommand(u.RawInput)
+	cmdText, filePath := acpToolInput(u.RawInput)
 	locPaths := extractACPLocationPaths(u.Locations)
-	filePath := ""
 	if len(locPaths) > 0 {
 		filePath = locPaths[0]
 	}
 
 	kind := EventToolCall
-	alreadyStarted := u.ToolCallID != "" && state.startedTools[u.ToolCallID]
+	previous, alreadyStarted := state.startedTools[u.ToolCallID]
 	if terminal {
 		kind = EventToolCompleted
 	} else if alreadyStarted && outText != "" {
 		kind = EventToolDelta
 	}
-	if u.ToolCallID != "" {
-		state.startedTools[u.ToolCallID] = true
-	}
-
 	ev := parsed.baseEvent(kind)
 	ev.BlockID = u.ToolCallID
-	ev.Title = firstNonEmpty(u.Title, u.Name, u.Kind, "tool_call")
-	ev.ToolKind = mapACPToolKind(u.Kind, u.Name)
+	ev.Title = parsed.scrub(firstNonEmpty(u.Title, u.Name, previous.title, u.Kind, "tool_call"))
+	ev.ToolKind = mapACPToolKind(firstNonEmpty(u.Kind, previous.kind), u.Name)
+	if ev.ToolKind == "other" && cmdText != "" {
+		ev.ToolKind = "command"
+	}
 	ev.ToolStatus = toolStatus
-	ev.Command = parsed.scrub(cmdText)
-	ev.FilePath = filePath
+	ev.Command = parsed.scrub(firstNonEmpty(cmdText, previous.command))
+	ev.FilePath = parsed.scrub(firstNonEmpty(filePath, previous.path))
 	ev.ExitCode = exitCode
 	ev.HasExitCode = hasExit
 	ev.IsError = isErr || (hasExit && exitCode != 0)
 	ev.Text = parsed.scrub(firstNonEmpty(outText, toolStatus))
 	if terminal {
+		delete(state.startedTools, u.ToolCallID)
 		parsed.attachEmbeddedApp(&ev, u.RawInput, u.RawOutput)
+	} else if u.ToolCallID != "" {
+		state.startedTools[u.ToolCallID] = acpToolSummary{title: ev.Title, kind: ev.ToolKind, command: ev.Command, path: ev.FilePath}
 	}
 	parsed.sink(ev)
 }
@@ -1269,59 +1268,51 @@ func (p *parsedTurnRequest) hasCoordinatorServer(name string) bool {
 	return false
 }
 
-func handleACPPermissionRequest(env jsonRPCEnvelope, sess *acpActiveSession, parsed *parsedTurnRequest) {
+func handleACPPermissionRequest(env jsonRPCEnvelope, sess *acpActiveSession, parsed *parsedTurnRequest, state *acpTurnState) {
 	var p acpPermissionParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
+		sess.worker.rejectReverseRequest(env.ID)
 		return
 	}
-	toolCallID, title, kind, scope := extractACPPermFields(p)
-	reqID := firstNonEmpty(p.RequestID, toolCallID, normalizeRPCID(env.ID))
-	if !sess.recordPendingRequest(reqID, env.ID, p.Options, false) {
-		return
+	toolCallID, title, kind, scope := extractACPPermFields(parsed.toolID, p)
+	if previous, ok := state.startedTools[toolCallID]; ok {
+		title = firstNonEmpty(title, previous.command, previous.title)
+		scope = firstNonEmpty(scope, previous.path)
+		if kind == "" || kind == "permission" {
+			kind = previous.kind
+		}
 	}
-
-	ev := parsed.baseEvent(EventApprovalNeeded)
-	ev.BlockID = reqID
-	ev.Approval = &ApprovalPrompt{
+	if kind == "command" {
+		kind = "command_execution"
+	}
+	prompt := &ApprovalPrompt{
 		CoordinatorDispatch: parsed.coordinatorDispatch(p.ToolCall),
-		RequestID:           reqID,
 		Kind:                firstNonEmpty(kind, "permission"),
 		Target:              parsed.scrub(title),
 		ImpactScope:         parsed.scrub(scope),
 	}
-	parsed.sink(ev)
+	sess.askApproval(env, parsed, prompt, func(decision string) any {
+		return map[string]any{"outcome": acpPermissionOutcome(parsed.toolID, decision, p.Options)}
+	})
 }
 
-func extractACPPermFields(p acpPermissionParams) (string, string, string, string) {
-	if p.ToolCall == nil {
+func extractACPPermFields(tool string, p acpPermissionParams) (string, string, string, string) {
+	call := p.ToolCall
+	if call == nil {
 		return "", "", "permission", p.Scope
 	}
-	locs := extractACPLocationPaths(p.ToolCall.Locations)
-	scope := firstNonEmpty(p.Scope, strings.Join(locs, ", "))
-	title := firstNonEmpty(p.ToolCall.Title, extractACPRawCommand(p.ToolCall.RawInput))
-	return p.ToolCall.ToolCallID, title, p.ToolCall.Kind, scope
-}
-
-func handleACPElicitationRequest(env jsonRPCEnvelope, sess *acpActiveSession, parsed *parsedTurnRequest) {
-	var p acpElicitationParams
-	if err := json.Unmarshal(env.Params, &p); err != nil {
-		return
+	cmd, path := acpToolInput(call.RawInput)
+	locs := extractACPLocationPaths(call.Locations)
+	scope := firstNonEmpty(p.Scope, strings.Join(locs, ", "), path)
+	if tool == "qwen" && qwenExitPlan(p.Options) {
+		text, _ := parseACPUpdateContent(call.Content)
+		return call.ToolCallID, firstNonEmpty(text, call.Title), "exit_plan", "Exit plan mode and manually approve edits"
 	}
-	reqID := firstNonEmpty(p.ElicitationID, normalizeRPCID(env.ID))
-	if p.Mode != "" && p.Mode != "form" {
-		if err := writeJSONLine(sess.worker.stdin, &sess.worker.writeMu, jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"action": "decline"}}); err != nil {
-			sess.worker.failAll(err)
-		}
-		return
+	title := firstNonEmpty(cmd, call.Title, path)
+	if !usesStandardACPOptions(tool) {
+		title = firstNonEmpty(call.Title, cmd, path)
 	}
-	if !sess.recordPendingRequest(reqID, env.ID, nil, true) {
-		return
-	}
-
-	ev := parsed.baseEvent(EventUserInputNeeded)
-	ev.BlockID = reqID
-	ev.UserInput = elicitationPrompt(reqID, p.Message, p.RequestedSchema, parsed.scrub)
-	parsed.sink(ev)
+	return call.ToolCallID, title, call.Kind, scope
 }
 
 func handleACPPromptDone(

@@ -10,6 +10,7 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
 func TestAgentCapabilityCatalog(t *testing.T) {
@@ -37,11 +38,14 @@ func TestAgentCapabilityCatalog(t *testing.T) {
 		if decoded.Capabilities.Interrupt == clefpb.CapabilityMode_CAPABILITY_MODE_NATIVE {
 			count++
 		}
+		if decoded.Capabilities.Streaming != clefpb.CapabilityMode_CAPABILITY_MODE_NATIVE {
+			t.Fatalf("%s missing structured streaming", entry.Id)
+		}
 		if (decoded.Capabilities.Memory == clefpb.CapabilityMode_CAPABILITY_MODE_NATIVE) != (entry.Id == "codex") {
 			t.Fatalf("memory leaked to %s", entry.Id)
 		}
 	}
-	if count != 8 {
+	if count != len(tools.DefaultRegistrySpecs()) || count != len(catalog) {
 		t.Fatalf("got %d structured runtimes", count)
 	}
 }

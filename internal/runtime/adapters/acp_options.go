@@ -11,6 +11,10 @@ import (
 
 var ErrSessionConfiguration = errors.New("ACP session configuration failed")
 
+func usesStandardACPOptions(toolID string) bool {
+	return toolID == "qwen" || toolID == "grok" || toolID == "dsh"
+}
+
 func optionCategory(o acpConfigOption) string {
 	switch firstNonEmpty(o.Category, o.ID) {
 	case "model":
@@ -40,6 +44,9 @@ func (m *acpSessionMeta) replaceOptions(options []acpConfigOption) {
 			values = append(values, v.Options...)
 		}
 		opt.Options = values
+		if key == "model" && m.toolID == "dsh" {
+			opt = m.dshModelOption(opt)
+		}
 		m.configOptionsByID[key] = opt
 		switch key {
 		case "mode":
@@ -75,10 +82,14 @@ func (m *acpSessionMeta) selectOption(ctx context.Context, w *acpWorker, key, va
 	if !ok {
 		return m.setLegacy(ctx, w, key, value)
 	}
-	if len(opt.Options) > 0 && !slices.ContainsFunc(opt.Options, func(x acpConfigOptionValue) bool { return x.Value == value }) {
+	i := slices.IndexFunc(opt.Options, func(x acpConfigOptionValue) bool { return x.Value == value })
+	wire := value
+	if i >= 0 {
+		wire = firstNonEmpty(opt.Options[i].wireValue, value)
+	} else if len(opt.Options) > 0 || m.toolID == "dsh" {
 		return errors.New("unsupported ACP " + key)
 	}
-	raw, err := w.call(ctx, "session/set_config_option", map[string]string{"sessionId": m.acpSessionID, "configId": opt.ID, "value": value})
+	raw, err := w.call(ctx, "session/set_config_option", map[string]string{"sessionId": m.acpSessionID, "configId": opt.ID, "value": wire})
 	if err != nil {
 		return errors.New("agent rejected " + key)
 	}
@@ -91,6 +102,9 @@ func (m *acpSessionMeta) applyOptionReply(raw json.RawMessage, key, value string
 	}
 	if json.Unmarshal(raw, &reply) != nil {
 		return errors.New("invalid configuration response")
+	}
+	if reply.Options == nil && usesStandardACPOptions(m.toolID) {
+		return errors.New("agent did not confirm " + key)
 	}
 	if reply.Options != nil {
 		m.replaceOptions(reply.Options)
@@ -112,6 +126,9 @@ func (m *acpSessionMeta) applyOptionReply(raw json.RawMessage, key, value string
 
 func (m *acpSessionMeta) setLegacy(ctx context.Context, w *acpWorker, key, value string) error {
 	if key == "model" && !m.hasModels {
+		if usesStandardACPOptions(m.toolID) {
+			return errors.New("agent did not advertise model selection")
+		}
 		return nil
 	}
 	if key != "mode" && key != "model" {
@@ -130,12 +147,18 @@ func (m *acpSessionMeta) setLegacy(ctx context.Context, w *acpWorker, key, value
 }
 
 func (m *acpSessionMeta) configure(ctx context.Context, w *acpWorker, p *parsedTurnRequest) error {
+	if m.toolID == "dsh" && !m.hasDSHRoute() {
+		return errors.New("DeepSeek Harness did not confirm the configured model route")
+	}
 	if !isAutoOrEmptyModel(p.model) {
 		if err := m.selectOption(ctx, w, "model", p.model); err != nil {
 			return err
 		}
 	}
 	effort := mapACPEffortValue(p.effort, m.configOptionsByID["thought_level"])
+	if usesStandardACPOptions(m.toolID) && !strings.EqualFold(p.effort, effort) {
+		return errors.New("unsupported ACP reasoning effort")
+	}
 	if err := m.selectOption(ctx, w, "thought_level", effort); err != nil {
 		return err
 	}
@@ -143,8 +166,29 @@ func (m *acpSessionMeta) configure(ctx context.Context, w *acpWorker, p *parsedT
 	if err := m.selectOption(ctx, w, "mode", mode); err != nil {
 		return err
 	}
+	return m.confirmTurnOptions(p, effort)
+}
+
+func (m *acpSessionMeta) confirmTurnOptions(p *parsedTurnRequest, effort string) error {
 	if strings.EqualFold(p.collaborationMode, "plan") != strings.EqualFold(m.currentMode, "plan") {
 		return errors.New("the agent could not switch plan mode")
+	}
+	if !usesStandardACPOptions(m.toolID) {
+		return nil
+	}
+	if m.toolID == "dsh" && !m.hasDSHRoute() {
+		return errors.New("DeepSeek Harness lost its model route")
+	}
+	if !isAutoOrEmptyModel(p.model) && m.currentModel != p.model || effort != "" && m.currentEffort != effort {
+		return errors.New("agent changed the selected model or effort")
+	}
+	switch strings.ToLower(m.currentMode) {
+	case "yolo", "bypasspermissions", "acceptedits":
+		return errors.New("the agent requires broader permissions")
+	case "auto":
+		if !strings.EqualFold(p.permissionMode, "auto") {
+			return errors.New("the agent could not disable automatic approval")
+		}
 	}
 	return nil
 }
@@ -156,17 +200,30 @@ func (w *acpWorker) configureSessionOptions(ctx context.Context, old *acpSession
 	err := next.configure(cfg, w, p)
 	w.routeMu.Lock()
 	defer w.routeMu.Unlock()
-	if w.sessionMeta[p.sessionID] != old {
+	live := w.sessionMeta[p.sessionID]
+	if live == nil || live.generation != old.generation {
 		return ErrSessionNotActive
 	}
-	w.sessionMeta[p.sessionID] = &next
-	return err
+	if live == old {
+		w.sessionMeta[p.sessionID] = &next
+		live = &next
+	}
+	if err != nil {
+		return err
+	}
+	if live.currentModel != next.currentModel || live.currentMode != next.currentMode || live.currentEffort != next.currentEffort {
+		return errors.New("agent settings changed during configuration")
+	}
+	if model := publicOption(live.currentModel); model != "" {
+		p.model = model
+	}
+	return nil
 }
 
-func (w *acpWorker) markPrompted(sid, id string) bool {
+func (w *acpWorker) markPrompted(sid string, meta *acpSessionMeta) bool {
 	w.routeMu.Lock()
 	defer w.routeMu.Unlock()
-	if m := w.sessionMeta[sid]; m != nil && m.acpSessionID == id {
+	if m := w.sessionMeta[sid]; m != nil && m.generation == meta.generation && m.acpSessionID == meta.acpSessionID {
 		next := *m
 		next.prompted = true
 		w.sessionMeta[sid] = &next
@@ -225,7 +282,7 @@ func (p *ACPPool) SessionCapabilities(toolID, sid string) (Capabilities, bool) {
 		if m == nil {
 			continue
 		}
-		c := p.Capabilities()
+		c := p.ToolCapabilities(toolID)
 		c.NegotiatesImageInput = false
 		c.Options = m.publicOptions()
 		if w.caps.supportsImagePrompt {

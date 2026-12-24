@@ -87,9 +87,10 @@ type acpSessionNewParams struct {
 }
 
 type acpConfigOptionValue struct {
-	Options []acpConfigOptionValue `json:"options"`
-	Value   string                 `json:"value"`
-	Name    string                 `json:"name"`
+	wireValue string
+	Options   []acpConfigOptionValue `json:"options"`
+	Value     string                 `json:"value"`
+	Name      string                 `json:"name"`
 }
 
 type acpConfigOption struct {
@@ -133,6 +134,9 @@ type acpSessionNewResult struct {
 }
 
 type acpSessionMeta struct {
+	toolID            string
+	dshProvider       string
+	generation        int64
 	legacyModels      []acpConfigOptionValue
 	legacyModes       []string
 	legacyMode        string
@@ -284,6 +288,7 @@ type acpPermissionParams struct {
 }
 
 type acpPermToolCall struct {
+	Content    json.RawMessage   `json:"content"`
 	Name       string            `json:"name"`
 	Args       json.RawMessage   `json:"args"`
 	ToolCallID string            `json:"toolCallId"`
@@ -371,35 +376,48 @@ func collectACPMCPEnv(srv isolation.MCPServerSpec, envOverlay map[string]string)
 	return out
 }
 
-func resolveACPPermissionOptionID(options []acpPermOption, decision string) (string, bool) {
-	if len(options) == 0 {
-		return "", false
+func qwenExitPlan(options []acpPermOption) bool {
+	var approve, keep bool
+	for _, opt := range options {
+		approve = approve || (opt.OptionID == "default" && opt.Kind == "allow_once")
+		keep = keep || (opt.OptionID == "plan" && opt.Kind == "reject_once")
 	}
-	wantKinds := []string{"reject_once", "reject_always"}
-	wantIDs := []string{"deny", "reject", "cancel"}
-	switch decision {
-	case "accept":
-		wantKinds = []string{"allow_once", "allow_always"}
-		wantIDs = []string{"allow", "allow_once", "approve"}
-	case "acceptForSession":
-		wantKinds = []string{"allow_always", "allow_once"}
-		wantIDs = []string{"allow_always", "allow", "approve"}
+	return approve && keep
+}
+
+func acpPermissionOutcome(tool, decision string, options []acpPermOption) map[string]string {
+	id := acpPermissionChoice(tool, decision, options)
+	if id == "" {
+		return map[string]string{"outcome": "cancelled"}
 	}
-	for _, kind := range wantKinds {
-		for _, opt := range options {
-			if strings.EqualFold(opt.Kind, kind) && opt.OptionID != "" {
-				return opt.OptionID, true
-			}
+	return map[string]string{"outcome": "selected", "optionId": id}
+}
+
+func acpPermissionChoice(tool, decision string, options []acpPermOption) string {
+	accept := decision == "accept" || decision == "acceptForSession"
+	if tool == "qwen" && qwenExitPlan(options) {
+		if accept {
+			return "default"
+		}
+		return "plan"
+	}
+	if tool == "qwen" && decision == "acceptForSession" && slices.ContainsFunc(options, qwenSessionGrant) {
+		return "proceed_always"
+	}
+	kind := "reject_once"
+	if accept {
+		kind = "allow_once"
+	}
+	for _, opt := range options {
+		if opt.Kind == kind {
+			return opt.OptionID
 		}
 	}
-	for _, id := range wantIDs {
-		for _, opt := range options {
-			if strings.EqualFold(opt.OptionID, id) {
-				return opt.OptionID, true
-			}
-		}
-	}
-	return options[0].OptionID, options[0].OptionID != ""
+	return ""
+}
+
+func qwenSessionGrant(opt acpPermOption) bool {
+	return opt.Kind == "allow_always" && opt.OptionID == "proceed_always"
 }
 
 func parseACPUpdateContent(raw json.RawMessage) (string, []acpDiffContent) {
@@ -486,19 +504,19 @@ func extractACPLocationPaths(locs []acpPermLocation) []string {
 	return out
 }
 
-func extractACPRawCommand(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
+func acpToolInput(raw json.RawMessage) (command, path string) {
 	var obj struct {
 		Command     string `json:"command"`
 		CommandLine string `json:"CommandLine"`
 		Cmd         string `json:"cmd"`
+		Path        string `json:"path"`
+		FilePath    string `json:"filePath"`
+		File        string `json:"file_path"`
 	}
 	if json.Unmarshal(raw, &obj) != nil {
-		return ""
+		return "", ""
 	}
-	return firstNonEmpty(obj.Command, obj.CommandLine, obj.Cmd)
+	return firstNonEmpty(obj.Command, obj.CommandLine, obj.Cmd), firstNonEmpty(obj.Path, obj.FilePath, obj.File)
 }
 
 func extractACPRawOutput(raw json.RawMessage) (string, int32, bool) {
@@ -679,9 +697,13 @@ func isAutoOrEmptyModel(model string) bool {
 	return clean == "" || strings.EqualFold(clean, "auto") || strings.EqualFold(clean, "default")
 }
 
-func parseACPNewSessionMeta(res acpSessionNewResult) *acpSessionMeta {
+func parseACPNewSessionMeta(res acpSessionNewResult, p *parsedTurnRequest) *acpSessionMeta {
 	meta := &acpSessionMeta{
 		acpSessionID: strings.TrimSpace(res.SessionID),
+		toolID:       p.toolID,
+	}
+	if p.toolID == "dsh" && p.env["SOLIR_MAAS_API_KEY"] != "" {
+		meta.dshProvider = "deepseek-official"
 	}
 	if res.Models != nil {
 		meta.hasModels = true

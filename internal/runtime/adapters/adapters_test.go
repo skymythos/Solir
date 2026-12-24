@@ -746,10 +746,10 @@ func TestRouterAutoNegotiationAndFallback(t *testing.T) {
 	if tier := router.TierForTool("arbitrary-cli"); tier != TierPTYFallback {
 		t.Fatalf("expected arbitrary-cli to negotiate TierPTYFallback, got %q", tier)
 	}
-	for _, id := range []string{"qwen", "grok"} {
+	for _, id := range []string{"qwen", "grok", "dsh"} {
 		adapter, ok := router.adapterForTool(id)
-		if _, oneshot := adapter.(*CLIOneShotAdapter); !ok || !oneshot {
-			t.Fatalf("expected %s to use the one-shot adapter, got %T", id, adapter)
+		if _, acp := adapter.(*ACPPool); !ok || !acp {
+			t.Fatalf("expected %s to use the ACP pool, got %T", id, adapter)
 		}
 	}
 
@@ -803,39 +803,6 @@ func TestRouterAutoNegotiationAndFallback(t *testing.T) {
 	}
 }
 
-func TestCLIOneShotAdapterEmitsCanonicalEventsAndScrubs(t *testing.T) {
-	drv := &fakeSandboxDriver{mode: "oneshot_echo"}
-	router := NewRouter(drv)
-	defer func() {
-		if err := router.Close(); err != nil {
-			t.Errorf("close router: %v", err)
-		}
-	}()
-
-	var events []CanonicalEvent
-	res, err := router.RunTurn(context.Background(), TurnRequest{
-		SessionID:  "sess-grok-1",
-		RunID:      "run-grok-1",
-		ToolID:     "grok",
-		BinaryPath: "/bin/grok",
-		WorkDir:    t.TempDir(),
-		Prompt:     "ping",
-		Model:      "grok-code",
-		ScrubFunc:  testSecretScrubber,
-	}, func(ev CanonicalEvent) {
-		events = append(events, ev)
-	})
-	if err != nil {
-		t.Fatalf("oneshot RunTurn failed: %v", err)
-	}
-	if strings.Contains(res.Text, "sk-secret-1234") || !strings.Contains(res.Text, "[REDACTED]") {
-		t.Fatalf("expected scrubbed output, got %q", res.Text)
-	}
-	if len(events) < 3 || events[0].Kind != EventTurnStarted || events[len(events)-1].Kind != EventTurnCompleted {
-		t.Fatalf("unexpected oneshot events: %+v", events)
-	}
-}
-
 func TestHelperMockAdapterProcess(t *testing.T) {
 	if os.Getenv("SOLIR_ADAPTER_TEST_HELPER") != "1" {
 		return
@@ -860,6 +827,8 @@ func runMockHelperProcess(mode string) {
 		mockCodexOversize()
 	case "acp_config":
 		mockACPConfig()
+	case "acp_provider":
+		mockACPProvider()
 	case "claude_checkpoint":
 		mockClaudeCheckpoint()
 	case "acp_isolation":
@@ -874,8 +843,6 @@ func runMockHelperProcess(mode string) {
 		mockACPRetireOnce()
 	case "agy_acp_full":
 		runMockAgyACPFullServer()
-	case "oneshot_echo":
-		_, _ = io.WriteString(os.Stdout, "oneshot ok sk-secret-1234\n")
 	default:
 		os.Exit(2)
 	}
@@ -1114,7 +1081,12 @@ func mockACPIsolation() {
 			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
 		case "session/new":
 			nextSession++
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": fmt.Sprintf("acp-%d", nextSession)}})
+			result := map[string]any{"sessionId": fmt.Sprintf("acp-%d", nextSession)}
+			if filepath.Base(os.Getenv("SOLIR_MOCK_BINARY")) == "dsh" {
+				f := providerFixture{tool: "dsh", model: "fast"}
+				result["configOptions"] = f.options()
+			}
+			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: result})
 		case "session/prompt":
 			buffered = handleMockACPPrompt(env, buffered)
 		}
