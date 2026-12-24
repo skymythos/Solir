@@ -67,6 +67,10 @@ pub fn trusted(label: &str) -> bool {
     matches!(label, "main" | "mini-overlay") || label.starts_with("detached-")
 }
 
+pub fn canvas_navigation(url: &tauri::Url) -> bool {
+    canvas_url(url) || crate::app_frame::resource(url)
+}
+
 pub fn canvas_url(url: &tauri::Url) -> bool {
     let host = url.host_str().unwrap_or_default();
     match (url.scheme(), host, url.port()) {
@@ -100,15 +104,30 @@ pub fn init_script(glass: bool) -> String {
     )
 }
 
+fn detachable(target: &Target) -> bool {
+    if target.kind == "conversation" {
+        return !target.session_id.is_empty()
+            && target.tab_id == format!("thread-{}", target.session_id)
+            && target.target_id.is_none()
+            && target.session_id.len() <= 255
+            && target
+                .session_id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c));
+    }
+    !target.tab_id.starts_with("thread-")
+        && matches!(
+            target.kind.as_str(),
+            "terminal" | "files" | "diff" | "browser"
+        )
+}
+
 #[tauri::command]
 pub async fn detach_tab(app: AppHandle, webview: Webview, target: Target) -> Result<bool> {
     if webview.label() != "main"
         || target.tab_id.is_empty()
         || target.tab_id.len() > 4096
-        || !matches!(
-            target.kind.as_str(),
-            "terminal" | "files" | "diff" | "browser"
-        )
+        || !detachable(&target)
     {
         return Err("Invalid detached target".into());
     }
@@ -139,7 +158,7 @@ pub async fn detach_tab(app: AppHandle, webview: Webview, target: Target) -> Res
         WebviewUrl::App("index.html?detached=1".into()),
     )
     .profile_identifier(profile("canvas"))
-    .on_navigation(canvas_url)
+    .on_navigation(canvas_navigation)
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
     .initialization_script(init_script(false))
     .title(title)
@@ -227,7 +246,7 @@ pub async fn toggle_mini_overlay(app: AppHandle) -> Result<bool> {
         WebviewUrl::App("index.html?overlay=1".into()),
     )
     .profile_identifier(profile("canvas"))
-    .on_navigation(canvas_url)
+    .on_navigation(canvas_navigation)
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
     .initialization_script(init_script(false))
     .title("Solir")
@@ -397,7 +416,7 @@ pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
                 .lock()
                 .ok()
                 .and_then(|mut tabs| tabs.remove(label));
-            if let Some(d) = item {
+            if let Some(d) = item.filter(|d| d.target.kind != "conversation") {
                 let _ = host_event(
                     app,
                     json!({"type":"detachedTabClosed","tabId":d.target.tab_id}),

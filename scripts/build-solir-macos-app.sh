@@ -74,8 +74,19 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <string>${APP_VERSION}</string>
   <key>CFBundleVersion</key>
   <string>${BUILD_NUMBER}</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>ai.solir.desktop.thread</string>
+      <key>CFBundleURLSchemes</key>
+      <array><string>solir</string></array>
+    </dict>
+  </array>
+  <key>NSCameraUsageDescription</key>
+  <string>Use the camera on websites you approve.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Solir uses your microphone for voice dictation.</string>
+  <string>Use the microphone for dictation and websites you approve.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Solir uses speech recognition to transcribe dictation.</string>
   <key>LSMinimumSystemVersion</key>
