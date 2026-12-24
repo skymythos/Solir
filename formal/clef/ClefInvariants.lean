@@ -120,6 +120,10 @@ inductive ClefOp where
   | githubPrCreate
   | sessionRevert
   | sessionRevise
+  | sessionGoal
+  | sessionProcesses
+  | sessionQueueRecover
+  | githubPrReview
   | sessionImportPreview
   | sessionImportApply
   | storageCleanupScan
@@ -245,6 +249,10 @@ def opTrustTier : ClefOp → OpTrustTier
   | .githubPrCreate            => .trustLocalHostOnly
   | .sessionRevert             => .trustLocalHostOnly
   | .sessionRevise             => .trustLocalHostOnly
+  | .sessionGoal               => .trustLocalHostOnly
+  | .sessionProcesses          => .trustLocalHostOnly
+  | .sessionQueueRecover       => .trustLocalHostOnly
+  | .githubPrReview            => .trustLocalHostOnly
   | .sessionImportPreview      => .trustLocalHostOnly
   | .sessionImportApply        => .trustLocalHostOnly
   | .storageCleanupScan        => .trustLocalHostOnly
@@ -1569,6 +1577,7 @@ def isWorkspaceGitPortsPrMutationOp : ClefOp → Bool
   | .projectConfigRunScript => true
   | .portsKill              => true
   | .githubPrCreate         => true
+  | .githubPrReview         => true
   | _                       => false
 
 theorem paired_device_cannot_mutate_workspace_git_ports_pr
@@ -1637,6 +1646,9 @@ theorem paired_device_cannot_take_over_session :
 def isSessionRevertOrImportOp : ClefOp → Bool
   | .sessionRevert        => true
   | .sessionRevise        => true
+  | .sessionGoal            => true
+  | .sessionProcesses       => true
+  | .sessionQueueRecover    => true
   | .sessionImportPreview => true
   | .sessionImportApply   => true
   | _                     => false

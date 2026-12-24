@@ -575,6 +575,8 @@ type Session struct {
 	SideChat            bool                   `protobuf:"varint,40,opt,name=side_chat,json=sideChat,proto3" json:"side_chat,omitempty"`
 	ParentSeq           int64                  `protobuf:"varint,41,opt,name=parent_seq,json=parentSeq,proto3" json:"parent_seq,omitempty"`
 	ParentEpoch         int64                  `protobuf:"varint,42,opt,name=parent_epoch,json=parentEpoch,proto3" json:"parent_epoch,omitempty"`
+	Goal                *SessionGoal           `protobuf:"bytes,43,opt,name=goal,proto3" json:"goal,omitempty"`
+	GoalVersion         int64                  `protobuf:"varint,44,opt,name=goal_version,json=goalVersion,proto3" json:"goal_version,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -892,6 +894,20 @@ func (x *Session) GetParentSeq() int64 {
 func (x *Session) GetParentEpoch() int64 {
 	if x != nil {
 		return x.ParentEpoch
+	}
+	return 0
+}
+
+func (x *Session) GetGoal() *SessionGoal {
+	if x != nil {
+		return x.Goal
+	}
+	return nil
+}
+
+func (x *Session) GetGoalVersion() int64 {
+	if x != nil {
+		return x.GoalVersion
 	}
 	return 0
 }
@@ -1438,6 +1454,7 @@ type LoadSessionBlocksRequest struct {
 	BeforeSeq     int64                  `protobuf:"varint,2,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
 	Limit         int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
 	ExpectedEpoch int64                  `protobuf:"varint,4,opt,name=expected_epoch,json=expectedEpoch,proto3" json:"expected_epoch,omitempty"`
+	ResourcesOnly bool                   `protobuf:"varint,5,opt,name=resources_only,json=resourcesOnly,proto3" json:"resources_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1498,6 +1515,13 @@ func (x *LoadSessionBlocksRequest) GetExpectedEpoch() int64 {
 		return x.ExpectedEpoch
 	}
 	return 0
+}
+
+func (x *LoadSessionBlocksRequest) GetResourcesOnly() bool {
+	if x != nil {
+		return x.ResourcesOnly
+	}
+	return false
 }
 
 type LoadSessionBlocksResponse struct {
@@ -3048,6 +3072,12 @@ type SessionSearchRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Query         string                 `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
 	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	SessionId     string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	CaseSensitive bool                   `protobuf:"varint,4,opt,name=case_sensitive,json=caseSensitive,proto3" json:"case_sensitive,omitempty"`
+	WholeWord     bool                   `protobuf:"varint,5,opt,name=whole_word,json=wholeWord,proto3" json:"whole_word,omitempty"`
+	Regex         bool                   `protobuf:"varint,6,opt,name=regex,proto3" json:"regex,omitempty"`
+	ExpectedEpoch int64                  `protobuf:"varint,7,opt,name=expected_epoch,json=expectedEpoch,proto3" json:"expected_epoch,omitempty"`
+	BeforeSeq     int64                  `protobuf:"varint,8,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3096,6 +3126,48 @@ func (x *SessionSearchRequest) GetLimit() int32 {
 	return 0
 }
 
+func (x *SessionSearchRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionSearchRequest) GetCaseSensitive() bool {
+	if x != nil {
+		return x.CaseSensitive
+	}
+	return false
+}
+
+func (x *SessionSearchRequest) GetWholeWord() bool {
+	if x != nil {
+		return x.WholeWord
+	}
+	return false
+}
+
+func (x *SessionSearchRequest) GetRegex() bool {
+	if x != nil {
+		return x.Regex
+	}
+	return false
+}
+
+func (x *SessionSearchRequest) GetExpectedEpoch() int64 {
+	if x != nil {
+		return x.ExpectedEpoch
+	}
+	return 0
+}
+
+func (x *SessionSearchRequest) GetBeforeSeq() int64 {
+	if x != nil {
+		return x.BeforeSeq
+	}
+	return 0
+}
+
 type SessionSearchHit struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -3103,6 +3175,12 @@ type SessionSearchHit struct {
 	Cli           string                 `protobuf:"bytes,3,opt,name=cli,proto3" json:"cli,omitempty"`
 	Snippet       string                 `protobuf:"bytes,4,opt,name=snippet,proto3" json:"snippet,omitempty"`
 	UpdatedAtUnix int64                  `protobuf:"varint,5,opt,name=updated_at_unix,json=updatedAtUnix,proto3" json:"updated_at_unix,omitempty"`
+	BlockId       string                 `protobuf:"bytes,6,opt,name=block_id,json=blockId,proto3" json:"block_id,omitempty"`
+	EventSeq      int64                  `protobuf:"varint,7,opt,name=event_seq,json=eventSeq,proto3" json:"event_seq,omitempty"`
+	Epoch         int64                  `protobuf:"varint,8,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Offset        int32                  `protobuf:"varint,9,opt,name=offset,proto3" json:"offset,omitempty"`
+	Length        int32                  `protobuf:"varint,10,opt,name=length,proto3" json:"length,omitempty"`
+	TurnId        string                 `protobuf:"bytes,11,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3172,9 +3250,54 @@ func (x *SessionSearchHit) GetUpdatedAtUnix() int64 {
 	return 0
 }
 
+func (x *SessionSearchHit) GetBlockId() string {
+	if x != nil {
+		return x.BlockId
+	}
+	return ""
+}
+
+func (x *SessionSearchHit) GetEventSeq() int64 {
+	if x != nil {
+		return x.EventSeq
+	}
+	return 0
+}
+
+func (x *SessionSearchHit) GetEpoch() int64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *SessionSearchHit) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *SessionSearchHit) GetLength() int32 {
+	if x != nil {
+		return x.Length
+	}
+	return 0
+}
+
+func (x *SessionSearchHit) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
 type SessionSearchResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Hits          []*SessionSearchHit    `protobuf:"bytes,1,rep,name=hits,proto3" json:"hits,omitempty"`
+	Truncated     bool                   `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	Epoch         int64                  `protobuf:"varint,3,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	NextBeforeSeq int64                  `protobuf:"varint,4,opt,name=next_before_seq,json=nextBeforeSeq,proto3" json:"next_before_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3214,6 +3337,27 @@ func (x *SessionSearchResponse) GetHits() []*SessionSearchHit {
 		return x.Hits
 	}
 	return nil
+}
+
+func (x *SessionSearchResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *SessionSearchResponse) GetEpoch() int64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *SessionSearchResponse) GetNextBeforeSeq() int64 {
+	if x != nil {
+		return x.NextBeforeSeq
+	}
+	return 0
 }
 
 type RevertSessionRequest struct {
@@ -3468,6 +3612,442 @@ func (x *SessionRevertedPayload) GetEpoch() int64 {
 	return 0
 }
 
+type SessionGoal struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Objective     string                 `protobuf:"bytes,1,opt,name=objective,proto3" json:"objective,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	BudgetTokens  int64                  `protobuf:"varint,3,opt,name=budget_tokens,json=budgetTokens,proto3" json:"budget_tokens,omitempty"`
+	TokensUsed    int64                  `protobuf:"varint,4,opt,name=tokens_used,json=tokensUsed,proto3" json:"tokens_used,omitempty"`
+	TimeUsedMs    int64                  `protobuf:"varint,5,opt,name=time_used_ms,json=timeUsedMs,proto3" json:"time_used_ms,omitempty"`
+	Reason        string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Epoch         int64                  `protobuf:"varint,7,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	RunId         string                 `protobuf:"bytes,8,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	StartedAtMs   int64                  `protobuf:"varint,9,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionGoal) Reset() {
+	*x = SessionGoal{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionGoal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionGoal) ProtoMessage() {}
+
+func (x *SessionGoal) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionGoal.ProtoReflect.Descriptor instead.
+func (*SessionGoal) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *SessionGoal) GetObjective() string {
+	if x != nil {
+		return x.Objective
+	}
+	return ""
+}
+
+func (x *SessionGoal) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *SessionGoal) GetBudgetTokens() int64 {
+	if x != nil {
+		return x.BudgetTokens
+	}
+	return 0
+}
+
+func (x *SessionGoal) GetTokensUsed() int64 {
+	if x != nil {
+		return x.TokensUsed
+	}
+	return 0
+}
+
+func (x *SessionGoal) GetTimeUsedMs() int64 {
+	if x != nil {
+		return x.TimeUsedMs
+	}
+	return 0
+}
+
+func (x *SessionGoal) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *SessionGoal) GetEpoch() int64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *SessionGoal) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *SessionGoal) GetStartedAtMs() int64 {
+	if x != nil {
+		return x.StartedAtMs
+	}
+	return 0
+}
+
+type SessionGoalRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	SessionId       string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Action          string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
+	ExpectedVersion int64                  `protobuf:"varint,3,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"`
+	Objective       string                 `protobuf:"bytes,4,opt,name=objective,proto3" json:"objective,omitempty"`
+	BudgetTokens    int64                  `protobuf:"varint,5,opt,name=budget_tokens,json=budgetTokens,proto3" json:"budget_tokens,omitempty"`
+	ExpectedEpoch   int64                  `protobuf:"varint,6,opt,name=expected_epoch,json=expectedEpoch,proto3" json:"expected_epoch,omitempty"`
+	Target          *SendPromptRequest     `protobuf:"bytes,7,opt,name=target,proto3" json:"target,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SessionGoalRequest) Reset() {
+	*x = SessionGoalRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionGoalRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionGoalRequest) ProtoMessage() {}
+
+func (x *SessionGoalRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionGoalRequest.ProtoReflect.Descriptor instead.
+func (*SessionGoalRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *SessionGoalRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionGoalRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *SessionGoalRequest) GetExpectedVersion() int64 {
+	if x != nil {
+		return x.ExpectedVersion
+	}
+	return 0
+}
+
+func (x *SessionGoalRequest) GetObjective() string {
+	if x != nil {
+		return x.Objective
+	}
+	return ""
+}
+
+func (x *SessionGoalRequest) GetBudgetTokens() int64 {
+	if x != nil {
+		return x.BudgetTokens
+	}
+	return 0
+}
+
+func (x *SessionGoalRequest) GetExpectedEpoch() int64 {
+	if x != nil {
+		return x.ExpectedEpoch
+	}
+	return 0
+}
+
+func (x *SessionGoalRequest) GetTarget() *SendPromptRequest {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+type SessionProcessesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Action        string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
+	Revision      string                 `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	ProcessId     string                 `protobuf:"bytes,4,opt,name=process_id,json=processId,proto3" json:"process_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionProcessesRequest) Reset() {
+	*x = SessionProcessesRequest{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionProcessesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionProcessesRequest) ProtoMessage() {}
+
+func (x *SessionProcessesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionProcessesRequest.ProtoReflect.Descriptor instead.
+func (*SessionProcessesRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *SessionProcessesRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionProcessesRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *SessionProcessesRequest) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *SessionProcessesRequest) GetProcessId() string {
+	if x != nil {
+		return x.ProcessId
+	}
+	return ""
+}
+
+type SessionProcess struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProcessId     string                 `protobuf:"bytes,1,opt,name=process_id,json=processId,proto3" json:"process_id,omitempty"`
+	BlockId       string                 `protobuf:"bytes,2,opt,name=block_id,json=blockId,proto3" json:"block_id,omitempty"`
+	Command       string                 `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
+	Cwd           string                 `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	Pid           *int64                 `protobuf:"varint,5,opt,name=pid,proto3,oneof" json:"pid,omitempty"`
+	Cpu           *float64               `protobuf:"fixed64,6,opt,name=cpu,proto3,oneof" json:"cpu,omitempty"`
+	MemoryKb      *int64                 `protobuf:"varint,7,opt,name=memory_kb,json=memoryKb,proto3,oneof" json:"memory_kb,omitempty"`
+	Output        string                 `protobuf:"bytes,8,opt,name=output,proto3" json:"output,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionProcess) Reset() {
+	*x = SessionProcess{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionProcess) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionProcess) ProtoMessage() {}
+
+func (x *SessionProcess) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionProcess.ProtoReflect.Descriptor instead.
+func (*SessionProcess) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *SessionProcess) GetProcessId() string {
+	if x != nil {
+		return x.ProcessId
+	}
+	return ""
+}
+
+func (x *SessionProcess) GetBlockId() string {
+	if x != nil {
+		return x.BlockId
+	}
+	return ""
+}
+
+func (x *SessionProcess) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *SessionProcess) GetCwd() string {
+	if x != nil {
+		return x.Cwd
+	}
+	return ""
+}
+
+func (x *SessionProcess) GetPid() int64 {
+	if x != nil && x.Pid != nil {
+		return *x.Pid
+	}
+	return 0
+}
+
+func (x *SessionProcess) GetCpu() float64 {
+	if x != nil && x.Cpu != nil {
+		return *x.Cpu
+	}
+	return 0
+}
+
+func (x *SessionProcess) GetMemoryKb() int64 {
+	if x != nil && x.MemoryKb != nil {
+		return *x.MemoryKb
+	}
+	return 0
+}
+
+func (x *SessionProcess) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+type SessionProcessesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Processes     []*SessionProcess      `protobuf:"bytes,2,rep,name=processes,proto3" json:"processes,omitempty"`
+	Revision      string                 `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	Available     bool                   `protobuf:"varint,4,opt,name=available,proto3" json:"available,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionProcessesResponse) Reset() {
+	*x = SessionProcessesResponse{}
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionProcessesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionProcessesResponse) ProtoMessage() {}
+
+func (x *SessionProcessesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_sessions_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionProcessesResponse.ProtoReflect.Descriptor instead.
+func (*SessionProcessesResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_sessions_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *SessionProcessesResponse) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionProcessesResponse) GetProcesses() []*SessionProcess {
+	if x != nil {
+		return x.Processes
+	}
+	return nil
+}
+
+func (x *SessionProcessesResponse) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *SessionProcessesResponse) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
 var File_solir_clef_v1_sessions_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_sessions_proto_rawDesc = "" +
@@ -3523,7 +4103,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04meta\x18\n" +
 	" \x01(\v2\x1e.solir.clef.v1.StreamBlockMetaR\x04meta\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\tR\tcreatedAt\"\xfc\v\n" +
+	"created_at\x18\v \x01(\tR\tcreatedAt\"\xcf\f\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -3574,7 +4154,9 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\tside_chat\x18( \x01(\bR\bsideChat\x12\x1d\n" +
 	"\n" +
 	"parent_seq\x18) \x01(\x03R\tparentSeq\x12!\n" +
-	"\fparent_epoch\x18* \x01(\x03R\vparentEpoch\"\xe1\x01\n" +
+	"\fparent_epoch\x18* \x01(\x03R\vparentEpoch\x12.\n" +
+	"\x04goal\x18+ \x01(\v2\x1a.solir.clef.v1.SessionGoalR\x04goal\x12!\n" +
+	"\fgoal_version\x18, \x01(\x03R\vgoalVersion\"\xe1\x01\n" +
 	"\x0eVerifiedChange\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12#\n" +
@@ -3622,14 +4204,15 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\"\x95\x01\n" +
+	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\"\xbc\x01\n" +
 	"\x18LoadSessionBlocksRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
 	"\n" +
 	"before_seq\x18\x02 \x01(\x03R\tbeforeSeq\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12%\n" +
-	"\x0eexpected_epoch\x18\x04 \x01(\x03R\rexpectedEpoch\"\x82\x02\n" +
+	"\x0eexpected_epoch\x18\x04 \x01(\x03R\rexpectedEpoch\x12%\n" +
+	"\x0eresources_only\x18\x05 \x01(\bR\rresourcesOnly\"\x82\x02\n" +
 	"\x19LoadSessionBlocksResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x122\n" +
@@ -3781,19 +4364,38 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x1e.solir.clef.v1.UserInputAnswerR\x05value:\x028\x01\"6\n" +
 	"\x15CompactSessionRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"B\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x83\x02\n" +
 	"\x14SessionSearchRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x05R\x05limit\"\x9b\x01\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x03 \x01(\tR\tsessionId\x12%\n" +
+	"\x0ecase_sensitive\x18\x04 \x01(\bR\rcaseSensitive\x12\x1d\n" +
+	"\n" +
+	"whole_word\x18\x05 \x01(\bR\twholeWord\x12\x14\n" +
+	"\x05regex\x18\x06 \x01(\bR\x05regex\x12%\n" +
+	"\x0eexpected_epoch\x18\a \x01(\x03R\rexpectedEpoch\x12\x1d\n" +
+	"\n" +
+	"before_seq\x18\b \x01(\x03R\tbeforeSeq\"\xb2\x02\n" +
 	"\x10SessionSearchHit\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
 	"\x03cli\x18\x03 \x01(\tR\x03cli\x12\x18\n" +
 	"\asnippet\x18\x04 \x01(\tR\asnippet\x12&\n" +
-	"\x0fupdated_at_unix\x18\x05 \x01(\x03R\rupdatedAtUnix\"L\n" +
+	"\x0fupdated_at_unix\x18\x05 \x01(\x03R\rupdatedAtUnix\x12\x19\n" +
+	"\bblock_id\x18\x06 \x01(\tR\ablockId\x12\x1b\n" +
+	"\tevent_seq\x18\a \x01(\x03R\beventSeq\x12\x14\n" +
+	"\x05epoch\x18\b \x01(\x03R\x05epoch\x12\x16\n" +
+	"\x06offset\x18\t \x01(\x05R\x06offset\x12\x16\n" +
+	"\x06length\x18\n" +
+	" \x01(\x05R\x06length\x12\x17\n" +
+	"\aturn_id\x18\v \x01(\tR\x06turnId\"\xa8\x01\n" +
 	"\x15SessionSearchResponse\x123\n" +
-	"\x04hits\x18\x01 \x03(\v2\x1f.solir.clef.v1.SessionSearchHitR\x04hits\"\xb6\x01\n" +
+	"\x04hits\x18\x01 \x03(\v2\x1f.solir.clef.v1.SessionSearchHitR\x04hits\x12\x1c\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\x12\x14\n" +
+	"\x05epoch\x18\x03 \x01(\x03R\x05epoch\x12&\n" +
+	"\x0fnext_before_seq\x18\x04 \x01(\x03R\rnextBeforeSeq\"\xb6\x01\n" +
 	"\x14RevertSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12#\n" +
@@ -3819,7 +4421,55 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"\rcheckpoint_id\x18\x03 \x01(\tR\fcheckpointId\x12!\n" +
 	"\fgit_reverted\x18\x04 \x01(\bR\vgitReverted\x12#\n" +
 	"\rchat_reverted\x18\x05 \x01(\bR\fchatReverted\x12\x14\n" +
-	"\x05epoch\x18\x06 \x01(\x03R\x05epoch*\xa7\x02\n" +
+	"\x05epoch\x18\x06 \x01(\x03R\x05epoch\"\x94\x02\n" +
+	"\vSessionGoal\x12\x1c\n" +
+	"\tobjective\x18\x01 \x01(\tR\tobjective\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12#\n" +
+	"\rbudget_tokens\x18\x03 \x01(\x03R\fbudgetTokens\x12\x1f\n" +
+	"\vtokens_used\x18\x04 \x01(\x03R\n" +
+	"tokensUsed\x12 \n" +
+	"\ftime_used_ms\x18\x05 \x01(\x03R\n" +
+	"timeUsedMs\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x14\n" +
+	"\x05epoch\x18\a \x01(\x03R\x05epoch\x12\x15\n" +
+	"\x06run_id\x18\b \x01(\tR\x05runId\x12\"\n" +
+	"\rstarted_at_ms\x18\t \x01(\x03R\vstartedAtMs\"\x9a\x02\n" +
+	"\x12SessionGoalRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12)\n" +
+	"\x10expected_version\x18\x03 \x01(\x03R\x0fexpectedVersion\x12\x1c\n" +
+	"\tobjective\x18\x04 \x01(\tR\tobjective\x12#\n" +
+	"\rbudget_tokens\x18\x05 \x01(\x03R\fbudgetTokens\x12%\n" +
+	"\x0eexpected_epoch\x18\x06 \x01(\x03R\rexpectedEpoch\x128\n" +
+	"\x06target\x18\a \x01(\v2 .solir.clef.v1.SendPromptRequestR\x06target\"\x8b\x01\n" +
+	"\x17SessionProcessesRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\tR\brevision\x12\x1d\n" +
+	"\n" +
+	"process_id\x18\x04 \x01(\tR\tprocessId\"\xfc\x01\n" +
+	"\x0eSessionProcess\x12\x1d\n" +
+	"\n" +
+	"process_id\x18\x01 \x01(\tR\tprocessId\x12\x19\n" +
+	"\bblock_id\x18\x02 \x01(\tR\ablockId\x12\x18\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\x12\x10\n" +
+	"\x03cwd\x18\x04 \x01(\tR\x03cwd\x12\x15\n" +
+	"\x03pid\x18\x05 \x01(\x03H\x00R\x03pid\x88\x01\x01\x12\x15\n" +
+	"\x03cpu\x18\x06 \x01(\x01H\x01R\x03cpu\x88\x01\x01\x12 \n" +
+	"\tmemory_kb\x18\a \x01(\x03H\x02R\bmemoryKb\x88\x01\x01\x12\x16\n" +
+	"\x06output\x18\b \x01(\tR\x06outputB\x06\n" +
+	"\x04_pidB\x06\n" +
+	"\x04_cpuB\f\n" +
+	"\n" +
+	"_memory_kb\"\xb0\x01\n" +
+	"\x18SessionProcessesResponse\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12;\n" +
+	"\tprocesses\x18\x02 \x03(\v2\x1d.solir.clef.v1.SessionProcessR\tprocesses\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\tR\brevision\x12\x1c\n" +
+	"\tavailable\x18\x04 \x01(\bR\tavailable*\xa7\x02\n" +
 	"\x0fStreamBlockKind\x12!\n" +
 	"\x1dSTREAM_BLOCK_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STREAM_BLOCK_KIND_TEXT\x10\x01\x12\x1e\n" +
@@ -3849,7 +4499,7 @@ func file_solir_clef_v1_sessions_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_sessions_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_solir_clef_v1_sessions_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(StreamBlockKind)(0),                 // 0: solir.clef.v1.StreamBlockKind
 	(StreamBlockRole)(0),                 // 1: solir.clef.v1.StreamBlockRole
@@ -3891,34 +4541,42 @@ var file_solir_clef_v1_sessions_proto_goTypes = []any{
 	(*RevertSessionRequest)(nil),         // 37: solir.clef.v1.RevertSessionRequest
 	(*RevertSessionResponse)(nil),        // 38: solir.clef.v1.RevertSessionResponse
 	(*SessionRevertedPayload)(nil),       // 39: solir.clef.v1.SessionRevertedPayload
-	nil,                                  // 40: solir.clef.v1.UserInputReply.AnswersEntry
-	(ApprovalStatus)(0),                  // 41: solir.clef.v1.ApprovalStatus
-	(PermissionMode)(0),                  // 42: solir.clef.v1.PermissionMode
-	(ExecutionEnvironment)(0),            // 43: solir.clef.v1.ExecutionEnvironment
+	(*SessionGoal)(nil),                  // 40: solir.clef.v1.SessionGoal
+	(*SessionGoalRequest)(nil),           // 41: solir.clef.v1.SessionGoalRequest
+	(*SessionProcessesRequest)(nil),      // 42: solir.clef.v1.SessionProcessesRequest
+	(*SessionProcess)(nil),               // 43: solir.clef.v1.SessionProcess
+	(*SessionProcessesResponse)(nil),     // 44: solir.clef.v1.SessionProcessesResponse
+	nil,                                  // 45: solir.clef.v1.UserInputReply.AnswersEntry
+	(ApprovalStatus)(0),                  // 46: solir.clef.v1.ApprovalStatus
+	(PermissionMode)(0),                  // 47: solir.clef.v1.PermissionMode
+	(ExecutionEnvironment)(0),            // 48: solir.clef.v1.ExecutionEnvironment
 }
 var file_solir_clef_v1_sessions_proto_depIdxs = []int32{
-	41, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
+	46, // 0: solir.clef.v1.StreamBlockMeta.status:type_name -> solir.clef.v1.ApprovalStatus
 	1,  // 1: solir.clef.v1.StreamBlock.role:type_name -> solir.clef.v1.StreamBlockRole
 	0,  // 2: solir.clef.v1.StreamBlock.kind:type_name -> solir.clef.v1.StreamBlockKind
 	2,  // 3: solir.clef.v1.StreamBlock.meta:type_name -> solir.clef.v1.StreamBlockMeta
-	42, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
-	43, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	47, // 4: solir.clef.v1.Session.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	48, // 5: solir.clef.v1.Session.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
 	5,  // 6: solir.clef.v1.Session.verified_change:type_name -> solir.clef.v1.VerifiedChange
 	23, // 7: solir.clef.v1.Session.latest_run:type_name -> solir.clef.v1.TurnEvent
-	43, // 8: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	3,  // 9: solir.clef.v1.LoadSessionBlocksResponse.blocks:type_name -> solir.clef.v1.StreamBlock
-	23, // 10: solir.clef.v1.SendPromptResponse.run:type_name -> solir.clef.v1.TurnEvent
-	22, // 11: solir.clef.v1.TurnEvent.usage:type_name -> solir.clef.v1.ContextUsage
-	28, // 12: solir.clef.v1.UserInputQuestion.options:type_name -> solir.clef.v1.UserInputOption
-	29, // 13: solir.clef.v1.UserInputRequest.questions:type_name -> solir.clef.v1.UserInputQuestion
-	40, // 14: solir.clef.v1.UserInputReply.answers:type_name -> solir.clef.v1.UserInputReply.AnswersEntry
-	35, // 15: solir.clef.v1.SessionSearchResponse.hits:type_name -> solir.clef.v1.SessionSearchHit
-	31, // 16: solir.clef.v1.UserInputReply.AnswersEntry.value:type_name -> solir.clef.v1.UserInputAnswer
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	40, // 8: solir.clef.v1.Session.goal:type_name -> solir.clef.v1.SessionGoal
+	48, // 9: solir.clef.v1.CreateSessionRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	3,  // 10: solir.clef.v1.LoadSessionBlocksResponse.blocks:type_name -> solir.clef.v1.StreamBlock
+	23, // 11: solir.clef.v1.SendPromptResponse.run:type_name -> solir.clef.v1.TurnEvent
+	22, // 12: solir.clef.v1.TurnEvent.usage:type_name -> solir.clef.v1.ContextUsage
+	28, // 13: solir.clef.v1.UserInputQuestion.options:type_name -> solir.clef.v1.UserInputOption
+	29, // 14: solir.clef.v1.UserInputRequest.questions:type_name -> solir.clef.v1.UserInputQuestion
+	45, // 15: solir.clef.v1.UserInputReply.answers:type_name -> solir.clef.v1.UserInputReply.AnswersEntry
+	35, // 16: solir.clef.v1.SessionSearchResponse.hits:type_name -> solir.clef.v1.SessionSearchHit
+	15, // 17: solir.clef.v1.SessionGoalRequest.target:type_name -> solir.clef.v1.SendPromptRequest
+	43, // 18: solir.clef.v1.SessionProcessesResponse.processes:type_name -> solir.clef.v1.SessionProcess
+	31, // 19: solir.clef.v1.UserInputReply.AnswersEntry.value:type_name -> solir.clef.v1.UserInputAnswer
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_sessions_proto_init() }
@@ -3929,13 +4587,14 @@ func file_solir_clef_v1_sessions_proto_init() {
 	file_solir_clef_v1_approvals_proto_init()
 	file_solir_clef_v1_connector_proto_init()
 	file_solir_clef_v1_sessions_proto_msgTypes[13].OneofWrappers = []any{}
+	file_solir_clef_v1_sessions_proto_msgTypes[41].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_sessions_proto_rawDesc), len(file_solir_clef_v1_sessions_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   39,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

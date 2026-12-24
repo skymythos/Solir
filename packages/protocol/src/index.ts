@@ -91,6 +91,7 @@ export interface StreamBlock {
 }
 
 export interface BlockStructuralDescriptor {
+  readonly eventSeq?: number;
   readonly id: string;
   readonly role: StreamBlockRole;
   readonly kind: StreamBlockKind;
@@ -126,6 +127,8 @@ export interface EventEnvelope {
 }
 
 export interface SessionSummary {
+  readonly goal?: import("./clefReexports").SessionGoal;
+  readonly goalVersion?: number;
   readonly latestRun?: import("./clefReexports").TurnEvent;
   readonly revision?: string;
   readonly verifiedChange?: {
