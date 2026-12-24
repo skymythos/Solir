@@ -17,6 +17,7 @@ import { TopGlassBar } from "../TopGlassBar";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { TooltipProvider } from "../ui/tooltip";
 import { PanelResizeHandle } from "./PanelResizeHandle";
+import { SummaryRegion } from "./SummaryRegion";
 import { WorkbenchPanel } from "../workbench/WorkbenchPanel";
 import { ChatMainCanvas } from "./WorkspaceSubViews";
 
@@ -183,6 +184,7 @@ export function SolirWorkspace() {
         )}
 
         <RightWorkbenchRegion />
+        <SummaryRegion />
         <NativeComponentSlot
           id="solir.security-modal"
           mode="region"

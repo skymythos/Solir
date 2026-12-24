@@ -11,6 +11,7 @@ import {
 } from "../workspace/MarketPluginPanelRenderer";
 import { BackgroundProcesses } from "./BackgroundProcesses";
 import { PullRequestTab } from "./PullRequestTab";
+import { ResourceTab } from "./ConversationResources";
 import { ToolBoundary } from "./ToolBoundary";
 import { EmbeddedBrowserSlotView } from "./EmbeddedBrowserSlotView";
 import { TurnFileView } from "./TurnFileView";
@@ -58,6 +59,8 @@ const TAB_BODY_RENDERERS: Readonly<Record<string, (args: TabBodyRenderArgs) => R
   [WORKSPACE_NEW_TAB_KIND]: ({ tab }) => <WorkbenchNewTabView tab={tab} />,
   processes: () => <BackgroundProcesses />,
   "pull-request": () => <PullRequestTab />,
+  sources: () => <ResourceTab group="sources" />,
+  outputs: () => <ResourceTab group="outputs" />,
   plugin: ({ tab }) => <PluginTab tab={tab} />,
   diff: ({ tab }) => <WorkbenchDiffTab focusPath={tab.targetId} />,
   files: ({ tab }) => {

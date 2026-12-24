@@ -50,6 +50,7 @@ type UIHandlers = Pick<
   | "ui.setPanelWidth"
   | "ui.toggleSidebar"
   | "ui.setMobileDrawer"
+  | "ui.toggleSummary"
   | "ui.toggleWorkbench"
   | "ui.setWorkbenchTab"
   | "sidechat.append"
@@ -148,6 +149,8 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
     "ui.toggleSidebar": () =>
       ctx.store.setState((s) => ({ sidebarOpenDesktop: !s.sidebarOpenDesktop })),
     "ui.setMobileDrawer": (intent) => ctx.store.setState({ mobileDrawerOpen: intent.open }),
+    "ui.toggleSummary": ({ open }) =>
+      ctx.store.setState((s) => ({ summaryOpen: open ?? !s.summaryOpen })),
     "ui.toggleWorkbench": (intent) => toggleWorkbench(ctx, intent.tab),
     "ui.setWorkbenchTab": (intent) => toggleWorkbench(ctx, intent.tab),
     "sidechat.append": ({ blockId }) => {

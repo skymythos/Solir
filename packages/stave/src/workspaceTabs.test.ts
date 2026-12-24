@@ -741,6 +741,13 @@ it("never revives process-local webviews or terminal IDs after a cold start", ()
     workspaceTabs: [],
     activeWorkspaceTabId: "",
     workspaceLayoutMode: "chat",
+    summaryOpen: false,
+  });
+  expect(durablePanel({ ...saved, summaryOpen: true })).toEqual({
+    workspaceTabs: [],
+    activeWorkspaceTabId: "",
+    workspaceLayoutMode: "chat",
+    summaryOpen: true,
   });
   const file = { id: "file", kind: "files", title: "Notes", targetId: "notes.md", pinned: true };
   const restored = durablePanel({ ...saved, workspaceTabs: [...resources, file] });

@@ -1,50 +1,36 @@
-import { useState } from "react";
-import { WorkspaceLayoutControls } from "./workbench/WorkspaceLayoutControls";
-import { LayoutGrid } from "lucide-react";
+import { ListTree } from "lucide-react";
 import { useI18n } from "../i18n";
-import { cn } from "../lib/utils";
-import { useSlice } from "../primitives/StaveContext";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { SessionOverviewCard } from "./SessionOverviewCard";
+import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { WorkspaceLayoutControls } from "./workbench/WorkspaceLayoutControls";
 
-function menuToggleClass(active: boolean): string {
-  if (active) return "bg-secondary text-foreground";
-  return "text-muted-foreground hover:bg-secondary/80 hover:text-foreground";
+export function SummaryToggle() {
+  const dispatch = useDispatch();
+  const { t } = useI18n();
+  const open = useSlice((s) => s.summaryOpen);
+  const pending = useSlice((s) =>
+    Object.values(s.approvalsById).some((a) => a.status === "pending")
+  );
+  return (
+    <button
+      type="button"
+      aria-label={t("activity.summary")}
+      aria-pressed={!!open}
+      title={t("activity.summary")}
+      onClick={() => void dispatch({ kind: "ui.toggleSummary" })}
+      className="relative inline-flex size-7 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground aria-pressed:bg-secondary aria-pressed:text-foreground"
+    >
+      <ListTree className="size-4" />
+      {pending && (
+        <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[var(--warn)]" />
+      )}
+    </button>
+  );
 }
 
 export function TopBarWorkbenchMenu() {
-  const { t } = useI18n();
-  const hasPendingApproval = useSlice((s) =>
-    Object.values(s.approvalsById).some((a) => a.status === "pending")
-  );
-  const [open, setOpen] = useState(false);
-
   return (
     <div className="relative flex items-center gap-0.5">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={t("sessionOverview.title")}
-            title={t("sessionOverview.title")}
-            className={cn(
-              "relative inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-xs font-medium transition-colors",
-              menuToggleClass(open)
-            )}
-          >
-            <LayoutGrid className="size-4" />
-            {hasPendingApproval && (
-              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[var(--warn)]" />
-            )}
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          className="solir-thin-scroll max-h-[var(--radix-popover-content-available-height)] w-auto overflow-y-auto rounded-2xl border-0 bg-transparent p-0"
-        >
-          <SessionOverviewCard />
-        </PopoverContent>
-      </Popover>
+      <SummaryToggle />
       <WorkspaceLayoutControls />
     </div>
   );

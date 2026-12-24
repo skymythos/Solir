@@ -13,6 +13,7 @@ import { ThinkingCard } from "./ThinkingCard";
 import { InlineTextWithThreads } from "./ThreadShortcutButton";
 import { UserMessageBubble } from "./UserMessageBubble";
 
+import { AnswerSources, answerTurn } from "./workbench/ConversationResources";
 function canRevertMessage(block: StreamBlock) {
   if (block.role !== "user") return false;
   return Boolean(block.meta?.checkpointId) || (block.meta?.eventSeq ?? 0) > 0;
@@ -212,6 +213,7 @@ export function StreamBlockRow({
   if (!block) return null;
 
   const detailMode = explicitDetailMode ?? storeDetailMode;
+  const turnId = answerTurn(block);
   const render = BLOCK_RENDERERS[block.kind];
   const sourceLabel = resolveBlockSourceLabel(block, t);
   let onRevert: (() => void) | undefined;
@@ -265,6 +267,7 @@ export function StreamBlockRow({
         onOpenSideChat: handleOpenSideChat,
         onRevert,
       })}
+      {turnId && <AnswerSources sessionId={block.sessionId} turnId={turnId} />}
       {onRevert && revertOpen && (
         <RevertCheckpointDialog open={revertOpen} block={block} onOpenChange={setRevertOpen} />
       )}

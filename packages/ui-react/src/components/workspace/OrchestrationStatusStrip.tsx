@@ -85,7 +85,7 @@ function RecoveryNoticeBanner({ notice }: { readonly notice: WorktreeRecoveryNot
   );
 }
 
-function PlanGoalCard({ plan }: { readonly plan: PlanGoalSnapshot }) {
+export function PlanGoalCard({ plan }: { readonly plan: PlanGoalSnapshot }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(true);
   const doneCount = plan.steps.filter((step) => step.status === "completed").length;
@@ -185,7 +185,7 @@ function SubagentRow({
   );
 }
 
-function SubagentActivityDrawer({
+export function SubagentActivityDrawer({
   subagents,
 }: {
   readonly subagents: readonly SubagentActivityItem[];

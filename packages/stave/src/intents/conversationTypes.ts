@@ -56,6 +56,7 @@ export type ConversationAction =
       readonly threadId?: string;
       readonly reference?: import("../state/composerReferences").ComposerReference;
     } & JsonObject)
+  | ({ readonly kind: "conversation.resources" } & JsonObject)
   | ({
       readonly kind: "conversation.find";
       readonly action: "open" | "close" | "move" | "jump" | "query" | "search" | "stale";

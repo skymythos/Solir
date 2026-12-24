@@ -48,6 +48,8 @@ export const PROJECT_OVERVIEW_SECTIONS = ["threads", "memory", "artifacts", "dag
 export type ProjectOverviewSection = (typeof PROJECT_OVERVIEW_SECTIONS)[number];
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
 export const WORKBENCH_TABS = [
+  "sources",
+  "outputs",
   "processes",
   "pull-request",
   "files",
@@ -134,6 +136,7 @@ export interface StaveState
   readonly sidebarPinnedSessionId: string | null;
   readonly sidebarWidth: number;
   readonly workbenchWidth: number;
+  readonly summaryWidth: number;
   readonly workspaceShortcuts: ShortcutPreferences;
   readonly mobileDrawerOpen: boolean;
   readonly workbenchOpen: boolean;
@@ -202,6 +205,9 @@ export interface StaveState
   readonly loadingSessionIds: Readonly<Record<string, true>>;
   readonly processesBySession: Readonly<
     Record<string, import("./sessionProcesses").SessionProcessList>
+  >;
+  readonly resourcesBySession: Readonly<
+    Record<string, import("./conversationResources").ResourcePage>
   >;
   readonly findBySession: Readonly<Record<string, import("./conversationFind").ConversationFind>>;
   readonly historyActions: Readonly<Record<string, import("./historyAction").HistoryAction>>;

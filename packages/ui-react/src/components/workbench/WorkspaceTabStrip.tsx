@@ -1,4 +1,5 @@
 import { useSideChatLabels } from "./sideChatLabels";
+import { SummaryToggle } from "../TopBarWorkbenchMenu";
 import { tabCountLabel, WorkspaceLayoutControls } from "./WorkspaceLayoutControls";
 import { useTabMenu } from "./useTabMenu";
 import { useState, type KeyboardEvent } from "react";
@@ -196,6 +197,7 @@ export function WorkspaceTabStrip({
           className="me-0.5 flex items-center gap-0.5 border-e border-border pe-1 empty:hidden"
         />
         <TabListMenu />
+        <SummaryToggle />
         <WorkspaceLayoutControls />
       </div>
     </div>
