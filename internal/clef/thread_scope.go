@@ -35,17 +35,11 @@ func (g *Gateway) createLocalThread(ctx context.Context, in *clefpb.CreateSessio
 }
 
 func (g *Gateway) validateTurnSelection(in *clefpb.SendPromptRequest, sess *clefpb.Session) error {
-	switch in.GetWorkspaceMode() {
-	case "coordinate":
-		if !g.isProjectMainChatSession(sess) {
-			return errors.New("dispatch requires the project coordinator")
-		}
-	case "read", "write", "discuss", "":
-	default:
-		return errors.New("invalid workspace mode")
+	if strings.EqualFold(in.CollaborationMode, "plan") && g.adapters.Capabilities(in.ToolId).Plan != adapters.Native {
+		return errors.New("plan mode is unavailable for this agent")
 	}
-	if in.GetWorkspaceMode() == "write" && (sess.GetProjectId() == "" || g.isProjectMainChatSession(sess)) {
-		return errors.New("editing requires an independent project thread")
+	if err := g.validateWorkspaceMode(in, sess); err != nil {
+		return err
 	}
 	if in.AgentProfileId != nil && in.GetAgentProfileId() != "" {
 		g.stateMu.RLock()
@@ -62,6 +56,23 @@ func (g *Gateway) validateTurnSelection(in *clefpb.SendPromptRequest, sess *clef
 	}
 	return g.validateHandoff(in)
 }
+
+func (g *Gateway) validateWorkspaceMode(in *clefpb.SendPromptRequest, sess *clefpb.Session) error {
+	switch in.GetWorkspaceMode() {
+	case "coordinate":
+		if !g.isProjectMainChatSession(sess) {
+			return errors.New("dispatch requires the project coordinator")
+		}
+	case "read", "write", "discuss", "":
+	default:
+		return errors.New("invalid workspace mode")
+	}
+	if in.GetWorkspaceMode() == "write" && (sess.GetProjectId() == "" || g.isProjectMainChatSession(sess)) {
+		return errors.New("editing requires an independent project thread")
+	}
+	return nil
+}
+
 func (g *Gateway) checkMountedSkills(names []string) error {
 	available := map[string]bool{A2UIBuiltinSkillName: true}
 	if g.cfg.Policy != nil {

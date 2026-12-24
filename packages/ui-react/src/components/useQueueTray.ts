@@ -1,5 +1,6 @@
 import { useState, useCallback } from "react";
 import type { QueueMutationKindName, QueuedMessageItem } from "@solir/protocol";
+import { supportsAgentFeature } from "@solir/stave";
 import type { IntentDispatcher } from "@solir/stave";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 const EMPTY_QUEUE: readonly QueuedMessageItem[] = Object.freeze([]);
@@ -32,6 +33,7 @@ export function useQueueTray() {
     )
   );
   const items = useSlice((s) => s.queuedBySession[s.activeSessionId] ?? EMPTY_QUEUE);
+  const steer = useSlice((s) => supportsAgentFeature(s, "steer"));
   const isStreaming = useSlice((s) => s.isStreaming);
   const run = useSlice((s) => s.sessions.find((item) => item.id === sessionId)?.latestRun);
   const connected = useSlice((s) => s.connected);
@@ -59,7 +61,10 @@ export function useQueueTray() {
       connected &&
       !item.uncertain &&
       (!isStreaming ||
-        (Boolean(expectedRunId) && item.runId === expectedRunId && !item.attachments.length)),
+        (steer &&
+          Boolean(expectedRunId) &&
+          item.runId === expectedRunId &&
+          !item.attachments.length)),
     setEditDraft,
     clearEdit,
     startEdit: (item: QueuedMessageItem) => {
@@ -68,7 +73,7 @@ export function useQueueTray() {
     },
     sendNow: (item: QueuedMessageItem) => {
       if (editingId === item.id) clearEdit();
-      if (isStreaming && !expectedRunId) return;
+      if (isStreaming && (!steer || !expectedRunId)) return;
       void dispatch({
         kind: "session.steer",
         sessionId,

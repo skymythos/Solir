@@ -1,3 +1,4 @@
+import { supportsAgentFeature } from "@solir/stave";
 import { useState } from "react";
 import { ArrowRight, ListOrdered, Paperclip, Share, Check, ChevronDown } from "lucide-react";
 import type { QueuedMessageItem } from "@solir/protocol";
@@ -133,6 +134,17 @@ export function FollowUpMode() {
   const dispatch = useDispatch();
   const mode = useSlice((s) => s.followUpQueueMode);
   const [open, setOpen] = useState(false);
+  const steer = useSlice((s) => supportsAgentFeature(s, "steer"));
+  if (!steer)
+    return (
+      <span
+        title={t("agent.queue")}
+        className="flex items-center gap-1 px-1.5 text-xs text-muted-foreground"
+      >
+        <ListOrdered className="size-3.5" />
+        {t("queue.queue")}
+      </span>
+    );
   const selected = modes.find((x) => x.mode === mode) ?? modes[0];
   return (
     <Popover open={open} onOpenChange={setOpen}>

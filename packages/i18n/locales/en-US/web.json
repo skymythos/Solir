@@ -6,6 +6,7 @@
   "agent.imageNegotiated": "Image support is checked when sending. If unavailable, only file paths will be sent.",
   "agent.imageUnknown": "Image support is unknown. The agent may receive only file paths.",
   "agent.imageFallback": "One or more images are provided as paths only. The agent may not be able to read them.",
+  "agent.queue": "This agent queues follow-ups until the current turn ends.",
   "decision.unbound": "Project request · No linked thread",
   "decision.pending": "{{count}} pending",
   "decision.approved": "Allowed once",

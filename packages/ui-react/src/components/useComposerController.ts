@@ -1,6 +1,5 @@
 import { useIdeContext } from "./IdeContext";
-import { canUseEditor } from "../primitives/ideContext";
-import { supportsChatMemory } from "@solir/stave";
+import { useAgentCommands } from "./useAgentCommands";
 import { useI18n } from "../i18n";
 import { useRuntimeConnection } from "./useRuntimeConnection";
 import { useState, type KeyboardEvent } from "react";
@@ -52,17 +51,14 @@ function useComposerPopovers(
   const { t } = useI18n();
   const [selectedIndex, setSelectedIndex] = useState(0);
   let slashQuery = extractTrailingSlashQuery(ds.draft);
-  if (ds.dismissed) slashQuery = null;
+  const commands = useAgentCommands(ds.draft);
+  if (ds.dismissed || commands.unavailable) slashQuery = null;
   const nested = useSlice(
     (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.sideChat
   );
-  const memory = useSlice(supportsChatMemory);
-  const editor = useSlice(canUseEditor);
   const slashItems = resolveSlashItems(slashQuery, st.skills, st.mcps).filter((entry) => {
     if (entry.kind !== "command") return true;
-    if (entry.item.id === "ide") return editor;
-    if (entry.item.id === "memories") return memory;
-    if (entry.item.id === "image") return st.selectedCli === "codex";
+    if (!commands.permits(entry.item.id)) return false;
     return !nested || !["fork", "side"].includes(entry.item.id);
   });
   const dismissPopover = ds.dismiss;
@@ -106,6 +102,7 @@ function useComposerPopovers(
   };
 
   return {
+    commands,
     slashQuery,
     slashItems,
     picker,
@@ -146,13 +143,10 @@ export function useComposerController() {
   const sideCommand = /^\/side\s+/.test(ds.draft.trim());
   const instructions = useImageInstructions();
   const canSend =
-    !offline &&
+    ![offline, popovers.commands.unavailable, st.sending, connection].some(Boolean) &&
     Boolean(ds.draft.trim() || ds.references.length || (!sideCommand && instructions)) &&
-    (sideCommand || !st.isStreaming || Boolean(st.followUpRunId)) &&
-    !st.sending &&
-    !connection;
+    (sideCommand || !st.isStreaming || Boolean(st.followUpRunId));
   const ide = useIdeContext();
-  const mode = useSlice((s) => s.followUpQueueMode);
   const submitPrompt = (alternate = false) => {
     const trimmed = [
       draftPrompt(ds.draft.replace(/^\/image\s+/, "Create an image of "), ds.references),
@@ -173,7 +167,7 @@ export function useComposerController() {
     const send = (context: string) =>
       dispatchComposerSubmit(dispatch, st, [trimmed, context].filter(Boolean).join("\n\n"), {
         verifyScriptSha256: batchScript?.contentSha256,
-        steer: (mode === "steer") !== alternate,
+        steer: popovers.commands.shouldSteer(alternate),
       });
     if (!ide.enabled || trimmed === "/compact" || trimmed === "/plan") return send("");
     ide.prepare(send);
@@ -203,6 +197,7 @@ export function useComposerController() {
     isStreaming: st.isStreaming,
     offline,
     canSend,
+    unavailable: popovers.commands.unavailable,
     connectionRef,
     connection,
     sending: st.sending,

@@ -169,6 +169,9 @@ func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) 
 		parsed.prompt = parsed.resumePrompt
 	}
 	worker.configureSessionOptions(ctx, meta, &parsed)
+	if strings.EqualFold(parsed.collaborationMode, "plan") && !strings.EqualFold(meta.currentMode, "plan") {
+		return TurnResult{}, errors.New("the ACP session did not enable plan mode")
+	}
 
 	sess := &acpActiveSession{
 		solirSessionID: parsed.sessionID,
