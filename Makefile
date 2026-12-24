@@ -25,7 +25,14 @@ race:
 vet:
 	go vet ./...
 
-test-swift:
+.PHONY: test-browser-storage
+test-browser-storage:
+	@set -eu; home="$$(mktemp -d "$${TMPDIR:-/tmp}/solir-webkit.XXXXXXXX")"; \
+	trap 'rm -rf -- "$$home" || exit 1' EXIT; trap 'exit 130' HUP INT TERM; \
+	swiftc -warnings-as-errors -target "$$(uname -m)-apple-macos26.0" -parse-as-library apps/desktop/native/browser*.swift apps/desktop/native/tests/BrowserStorageChecks.swift -o "$$home/check"; \
+	TMPDIR="$$home" "$$home/check"
+
+test-swift: test-browser-storage
 	swiftc -warnings-as-errors -target "$$(uname -m)-apple-macos26.0" -typecheck -parse-as-library apps/desktop/native/macos-glass/*.swift apps/desktop/native/*.swift
 	bash scripts/build-solir-speech.sh
 	@result="$$(bin/solir-speech transcribe --locale en-US)"; test "$$?" -eq 2 && printf '%s' "$$result" | grep -q '"error":"missing_wav_path"'

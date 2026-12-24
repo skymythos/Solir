@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 use tauri::webview::{NewWindowResponse, PermissionResponse, WebviewBuilder};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Rect, Url, Webview, WebviewUrl};
 
+#[path = "browser_management.rs"]
+mod management;
 #[path = "browser_page.rs"]
 mod page;
 pub use page::reload_visible;
@@ -15,6 +17,8 @@ mod cookies;
 #[cfg(target_os = "macos")]
 #[path = "browser_macos.rs"]
 mod platform;
+#[cfg(target_os = "macos")]
+pub(crate) use platform::localize;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -133,6 +137,10 @@ pub enum Request {
         active: bool,
         allowed_hosts: Option<Vec<String>>,
     },
+    Manage {
+        tab_id: String,
+        command: management::Control,
+    },
     ListTabs,
     ImportJsonCookies {
         raw_payload: String,
@@ -192,6 +200,7 @@ struct Page {
     can_go_forward: bool,
     loading: bool,
     agent_navigation: bool,
+    pending_document: Option<u64>,
     hosts: Vec<String>,
 }
 
@@ -231,11 +240,17 @@ fn restricted_host(host: &str) -> bool {
 
 impl Page {
     fn agent_controlled(&self) -> bool {
-        self.agent_active || self.agent_navigation
+        self.agent_active || self.agent_navigation || self.pending_document.is_some()
+    }
+
+    fn commit_document(&mut self, token: u64) {
+        if self.pending_document == Some(token) && !self.agent_active && !self.agent_navigation {
+            self.pending_document = None;
+        }
     }
 
     fn allows(&self, url: &Url) -> bool {
-        let agent = self.agent_controlled();
+        let agent = self.agent_active || self.agent_navigation;
         if url.as_str() == "about:blank" {
             return !agent;
         }
@@ -275,8 +290,9 @@ impl Page {
         hosts: Option<Vec<String>>,
     ) -> Result<Url> {
         let url = Url::parse(raw.trim()).map_err(stringify)?;
+        let restricted = self.agent_controlled();
         let previous = self.agent_navigation;
-        self.agent_navigation = actor == Some(Actor::Agent);
+        self.agent_navigation = self.agent_active || actor == Some(Actor::Agent);
         let previous_hosts = self.hosts.clone();
         if let Some(hosts) = hosts {
             self.hosts = hosts.iter().map(|h| hostname(h)).collect();
@@ -286,6 +302,8 @@ impl Page {
             self.hosts = previous_hosts;
             return Err("Browser navigation blocked".into());
         }
+        self.pending_document =
+            (cfg!(target_os = "macos") && restricted && !self.agent_navigation).then(rand::random);
         self.url = url.to_string();
         Ok(url)
     }
@@ -296,6 +314,8 @@ fn stringify(error: impl std::fmt::Display) -> String {
 }
 
 struct Events {
+    #[cfg(target_os = "macos")]
+    user_profile: bool,
     app: AppHandle,
     id: String,
     page: Arc<Mutex<Page>>,
@@ -308,6 +328,12 @@ impl Events {
                 return;
             };
             match event["type"].as_str() {
+                Some("userDocument") => {
+                    if let Some(token) = event["token"].as_u64() {
+                        page.commit_document(token);
+                    }
+                    return;
+                }
                 Some("navigation") => {
                     event["agentNavigation"] = json!(page.agent_controlled());
                     page.loading = event["isLoading"].as_bool().unwrap_or(false);
@@ -327,11 +353,25 @@ impl Events {
             }
             page.owner.clone()
         };
+        if matches!(event["type"].as_str(), Some("debugOn" | "debugOff")) {
+            let label = format!("solir-browser-{}", hex::encode(self.id.as_bytes()));
+            if let Some(view) = self.app.get_webview(&label) {
+                if event["type"] == "debugOff" && view.is_devtools_open() {
+                    view.close_devtools();
+                }
+                if event["type"] == "debugOn"
+                    && self.page.lock().is_ok_and(|p| !p.agent_controlled())
+                {
+                    view.open_devtools();
+                }
+            }
+            return;
+        }
         let Some(main) = self.app.get_webview(&owner) else {
             return;
         };
         if event["type"] == "shortcut"
-            && matches!(event["key"].as_str(), Some("l" | "d" | "f" | "."))
+            && matches!(event["key"].as_str(), Some("l" | "d" | "f" | "." | "j"))
         {
             if let Err(error) = main.set_focus() {
                 eprintln!("Cannot focus browser controls: {error}");
@@ -363,7 +403,7 @@ impl Tab {
             "canGoBack":page.can_go_back,"canGoForward":page.can_go_forward,"isLoading":page.loading,
             "webKit":cfg!(target_os="macos"),"zoom":self.zoom,"mediaPaused":self.media_paused,
             "suspended": self.view.is_none(), "agentActive": page.agent_active,
-            "agentNavigation":page.agent_navigation,"partition": partition}),
+            "agentNavigation":page.agent_controlled(),"partition": partition}),
         )
     }
 
@@ -379,6 +419,8 @@ impl Tab {
         self.page()?.owner = main.label().into();
         let url = Url::parse(&self.page()?.url).map_err(stringify)?;
         let events = Arc::new(Events {
+            #[cfg(target_os = "macos")]
+            user_profile: self.mode == Mode::User,
             app: main.app_handle().clone(),
             id: self.id.clone(),
             page: self.page.clone(),
@@ -386,7 +428,11 @@ impl Tab {
         let guard = events.clone();
         let label = format!("solir-browser-{}", hex::encode(self.id.as_bytes()));
         let preview = self.mode == Mode::Preview;
-        let builder = WebviewBuilder::new(label, WebviewUrl::External(url))
+        let mut initial = url.clone();
+        if cfg!(target_os = "macos") && !preview {
+            initial = Url::parse("about:blank").map_err(stringify)?;
+        }
+        let builder = WebviewBuilder::new(label, WebviewUrl::External(initial))
             .incognito(preview)
             .profile_identifier(crate::delight::profile("browser"))
             .devtools(!preview)
@@ -400,6 +446,8 @@ impl Tab {
                 guard.send(json!({"type":"blocked","url":url.as_str(),"reason":"Browser navigation blocked"}));
                 false
             });
+        #[cfg(target_os = "macos")]
+        let builder = platform::configure(builder, preview)?;
         #[cfg(not(target_os = "macos"))]
         let builder = platform::observe(builder, events);
         #[cfg(target_os = "linux")]
@@ -419,7 +467,12 @@ impl Tab {
             .map_err(stringify)?;
         view.hide().map_err(stringify)?;
         #[cfg(target_os = "macos")]
-        platform::observe(&view, events)?;
+        {
+            platform::observe(&view, events)?;
+            if !preview {
+                self.load(&view, url)?;
+            }
+        }
         self.fit = 1.0;
         if (self.zoom - 1.0).abs() > f64::EPSILON {
             view.set_zoom(self.zoom).map_err(stringify)?;
@@ -430,6 +483,35 @@ impl Tab {
         }
         if self.picking {
             self.render_picker()?;
+        }
+        Ok(())
+    }
+
+    fn load(&self, view: &Webview, url: Url) -> Result<()> {
+        let restricted = self.page()?.agent_controlled();
+        if restricted && view.is_devtools_open() {
+            view.close_devtools();
+        }
+        #[cfg(target_os = "macos")]
+        if restricted {
+            platform::action(view, "restrict")?;
+            let pending = self.page()?.pending_document;
+            if let Some(token) = pending {
+                return platform::action(view, &format!("userDocument:{token}:{url}"));
+            }
+        }
+        view.navigate(url).map_err(stringify)
+    }
+
+    fn navigate(
+        &self,
+        url: String,
+        actor: Option<Actor>,
+        hosts: Option<Vec<String>>,
+    ) -> Result<()> {
+        let url = self.page()?.prepare(url, actor, hosts)?;
+        if let Some(view) = &self.view {
+            self.load(view, url)?;
         }
         Ok(())
     }
@@ -471,6 +553,9 @@ impl Tab {
         if view.is_devtools_open() {
             view.close_devtools();
         } else {
+            #[cfg(target_os = "macos")]
+            platform::action(view, "requestDebug")?;
+            #[cfg(not(target_os = "macos"))]
             view.open_devtools();
         }
         Ok(())
@@ -601,10 +686,7 @@ impl Slot {
                     if tab.mode != mode {
                         return Err("Browser partition mismatch".into());
                     }
-                    let url = tab.page()?.prepare(url, actor, allowed_hosts)?;
-                    if let Some(view) = &tab.view {
-                        view.navigate(url).map_err(stringify)?;
-                    }
+                    tab.navigate(url, actor, allowed_hosts)?;
                 } else {
                     let mut page = Page::default();
                     page.prepare(url, actor, allowed_hosts)?;
@@ -643,14 +725,7 @@ impl Slot {
                 actor,
                 allowed_hosts,
             } => {
-                let tab = self.tab(&tab_id)?;
-                let url = tab.page()?.prepare(url, actor, allowed_hosts)?;
-                if let Some(view) = &tab.view {
-                    if tab.page()?.agent_controlled() && view.is_devtools_open() {
-                        view.close_devtools();
-                    }
-                    view.navigate(url).map_err(stringify)?;
-                }
+                self.tab(&tab_id)?.navigate(url, actor, allowed_hosts)?;
             }
             Request::SetBounds { bounds } => {
                 slot.bounds = bounds;
@@ -684,11 +759,18 @@ impl Slot {
                 }
                 let mut page = tab.page()?;
                 page.agent_active = active;
-                page.agent_navigation = false;
+                page.agent_navigation |= active;
+                if active {
+                    page.pending_document = None;
+                }
                 if let Some(hosts) = allowed_hosts {
                     page.hosts = hosts.iter().map(|h| hostname(h)).collect();
                 }
                 drop(page);
+                #[cfg(target_os = "macos")]
+                if active {
+                    platform::action(tab.live()?, "restrict")?;
+                }
                 if tab.picking && tab.view.is_some() {
                     tab.render_picker()?;
                 }
@@ -732,6 +814,13 @@ impl Slot {
                 domain_filter,
             } => return cookies::import(self.user_view(slot)?, raw_payload, domain_filter),
             Request::ClearCookies => cookies::clear(self.user_view(slot)?)?,
+            Request::Manage { tab_id, command } => {
+                if slot.active.as_ref() != Some(&tab_id) {
+                    return Err("Inactive browser tab".into());
+                }
+                self.tab(&tab_id)?.manage(main.label(), command)?;
+                return Ok(json!({"ok":true}));
+            }
             Request::ListTabs => {}
         }
         let tabs = self
@@ -857,9 +946,19 @@ mod tests {
         assert!(page.prepare("file:///invalid".into(), None, None).is_err());
         assert!(page.agent_controlled());
         page.prepare(url.clone(), None, None).unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            assert!(page.agent_controlled());
+            let superseded = page.pending_document.unwrap();
+            page.prepare(url.clone(), None, None).unwrap();
+            page.commit_document(superseded);
+            assert!(page.agent_controlled());
+            page.commit_document(page.pending_document.unwrap());
+        }
         assert!(!page.agent_controlled());
         page.agent_active = true;
         page.prepare(url, None, None).unwrap();
+        page.agent_active = false;
         assert!(page.agent_controlled());
     }
 

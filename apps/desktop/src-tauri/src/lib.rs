@@ -837,6 +837,8 @@ fn sync_native_i18n(
     let mut i18n = state.i18n.lock().map_err(|_| "i18n lock poisoned")?;
     let updated = i18n.apply_sync(&runtime, &packet);
     if updated {
+        #[cfg(target_os = "macos")]
+        browser::localize(&app, &i18n).map_err(|error| error.to_string())?;
         if let Some(tray) = app.tray_by_id("solir-tray") {
             if let Ok(menu) = build_localized_tray_menu(&app, &i18n) {
                 let _ = tray.set_menu(Some(menu));
@@ -854,6 +856,8 @@ fn setup_native_tray(app: &tauri::App) -> tauri::Result<()> {
     let state = app.state::<AppDesktopState>();
     let menu = {
         let i18n = state.i18n.lock().expect("i18n lock");
+        #[cfg(target_os = "macos")]
+        browser::localize(app.handle(), &i18n)?;
         build_localized_tray_menu(app.handle(), &i18n)?
     };
 
