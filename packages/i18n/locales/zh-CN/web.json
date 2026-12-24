@@ -1,4 +1,7 @@
 {
+  "agent.compactStarted": "已开始压缩上下文。",
+  "agent.compactFailed": "未能开始压缩上下文，请检查当前会话后重试。",
+  "agent.unavailable": "当前 Agent 或会话无法使用此命令。",
   "decision.unbound": "项目请求 · 未关联会话",
   "decision.pending": "{{count}} 条待处理",
   "decision.approved": "已允许一次",

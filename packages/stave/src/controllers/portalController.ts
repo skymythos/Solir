@@ -4,10 +4,11 @@ import {
   TurnEventSchema,
   type PendingUserInputPrompt,
 } from "@solir/protocol";
+import { supportsAgentFeature } from "../state/conversationSelectors";
 import type { UserInputReplyPayload } from "../clef/client";
 import type { ParsedIntentRegistry } from "../intents";
 import type { StaveStoreApi } from "../state/store";
-import { runWithErrorToast, type ControllerContext } from "./types";
+import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
 
 export type PortalHandlers = Pick<
   ParsedIntentRegistry,
@@ -61,10 +62,19 @@ export class UserInputPromptHub {
   }
 }
 
+function accepted(
+  reply: { sessionId: string; toolId: string; status: string },
+  id: string,
+  cli: string
+) {
+  return reply.sessionId === id && reply.toolId === cli && reply.status === "compaction_started";
+}
+
 export function createPortalHandlers(
   ctx: ControllerContext,
   userInputHub: UserInputPromptHub
 ): PortalHandlers {
+  const pending = new Set<string>();
   return {
     "portal.respondUserInput": async (intent) => {
       await runWithErrorToast(ctx, "Failed to submit answer", async () => {
@@ -83,15 +93,42 @@ export function createPortalHandlers(
       ctx.store.setState({ collaborationMode: intent.mode });
     },
     "session.compact": async (intent) => {
-      await runWithErrorToast(ctx, "Failed to compact context", async () => {
-        await ctx.clef.call({
+      const { sessionId } = intent;
+      const state = ctx.store.getState();
+      if (sessionId !== state.activeSessionId || pending.has(sessionId)) return;
+      const session = state.sessions.find((row) => row.id === sessionId);
+      if (!session || !supportsAgentFeature(state, "compact")) {
+        ctx.showToast(ctx.i18n.t("web:agent.unavailable"));
+        return;
+      }
+      const current = () => {
+        const next = ctx.store.getState();
+        return (
+          next.activeSessionId === sessionId &&
+          next.sessionViewKey === state.sessionViewKey &&
+          next.selectedCli === state.selectedCli &&
+          next.sessions.find((row) => row.id === sessionId)?.revision === session.revision
+        );
+      };
+      pending.add(sessionId);
+      try {
+        const reply = await ctx.clef.call({
           op: ClefOp.SESSION_COMPACT,
           reqSchema: CompactSessionRequestSchema,
-          reqInit: { sessionId: intent.sessionId },
+          reqInit: { sessionId, expectedToolId: session.cli, expectedRevision: session.revision },
           resSchema: TurnEventSchema,
         });
-        ctx.showToast("Context compacted");
-      });
+        if (!current()) return;
+        if (!accepted(reply, sessionId, session.cli)) {
+          ctx.showToast(ctx.i18n.t("web:agent.compactFailed"));
+          return;
+        }
+        ctx.showToast(ctx.i18n.t("web:agent.compactStarted"));
+      } catch (err) {
+        if (current()) showErrorToast(ctx, err, ctx.i18n.t("web:agent.compactFailed"));
+      } finally {
+        pending.delete(sessionId);
+      }
     },
   };
 }

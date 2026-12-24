@@ -171,7 +171,14 @@ const REPLY_ENCODERS: Readonly<Record<number, () => Uint8Array>> = {
       })
     ),
   [ClefOp.SESSION_COMPACT]: () =>
-    toBinary(TurnEventSchema, create(TurnEventSchema, { sessionId: SESSION_ID })),
+    toBinary(
+      TurnEventSchema,
+      create(TurnEventSchema, {
+        sessionId: SESSION_ID,
+        toolId: "codex",
+        status: "compaction_started",
+      })
+    ),
   [ClefOp.SETTINGS_SET_PERMISSION_MODE]: () =>
     toBinary(SetPermissionModeRequestSchema, create(SetPermissionModeRequestSchema, {})),
 };
@@ -494,6 +501,7 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ri
     });
     const textareaAfter = view.getByRole("textbox") as HTMLTextAreaElement;
     expect(textareaAfter).toBe(textareaBefore);
+    expect(graph.getState().toastMessage).toBe("Context compaction started.");
     expect(textareaAfter.value).toBe("Seeded cleanly");
 
     graph.dispose();

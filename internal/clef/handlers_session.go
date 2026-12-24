@@ -527,50 +527,27 @@ func (g *Gateway) opSessionCompact(ctx context.Context, _ *peerConn, req *clefpb
 		return nil, err
 	}
 	sid := strings.TrimSpace(in.GetSessionId())
-	if sid == "" {
-		return nil, errors.New("session_id is required")
+	if _, busy := g.admissions.LoadOrStore(sid, struct{}{}); busy {
+		return nil, historyChanged()
 	}
-	sess := g.sessionSnapshot(sid)
-	projID, toolID := sess.GetProjectId(), sess.GetToolId()
-	if blocked, reason := g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_COMPACT, toolID, map[string]any{"toolId": toolID}); blocked {
+	defer g.admissions.Delete(sid)
+	sess, err := g.activeSession(sid)
+	if err != nil {
+		return nil, err
+	}
+	if !g.localThread(sess) || g.turnInProgress(sid) || !compactTargetMatches(&in, sess) {
+		return nil, historyChanged()
+	}
+	if blocked, reason := g.dispatchHook(ctx, sess.ProjectId, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_COMPACT, sess.ToolId, map[string]any{"toolId": sess.ToolId}); blocked {
 		return nil, hookBlockedError(reason)
 	}
-	if g.adapters != nil {
-		if err := g.adapters.CompactThread(ctx, sid); err == nil {
-			g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, toolID, map[string]any{"toolId": toolID, "source": "adapter"})
-			return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
-		}
+	if !sess.CompactReady {
+		return nil, errors.New("context compaction requires an active supported thread")
 	}
-	g.emitGatewayCompactionNotice(sid)
-	g.dispatchHook(ctx, projID, sid, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, toolID, map[string]any{"toolId": toolID, "source": "gateway"})
-	return &clefpb.TurnEvent{SessionId: sid, Status: "compacted"}, nil
-}
-
-func (g *Gateway) emitGatewayCompactionNotice(sid string) {
-	blk := &clefpb.StreamBlock{
-		Id:        fmt.Sprintf("blk-compact-%d", time.Now().UTC().UnixNano()),
-		SessionId: sid,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE,
-		Title:     "Context compacted",
-		Content:   "Earlier conversation context was compacted to preserve context window.",
-		Streaming: false,
-		Meta:      &clefpb.StreamBlockMeta{ToolKind: compactionToolKind},
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	if err := g.adapters.CompactThread(ctx, sess.ToolId, sid); err != nil {
+		return nil, err
 	}
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sid, blk)
-	if g.cfg.Sessions == nil {
-		return
-	}
-	if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-		SessionID: sid,
-		Type:      "item.completed",
-		BlockID:   blk.GetId(),
-		BlockKind: sessionlog.BlockNotice,
-		Payload:   buildStreamBlockLogPayload(blk, ""),
-	}); err != nil {
-		slog.Debug("append compact notice failed", "sessionId", sid, "err", err)
-	}
+	return &clefpb.TurnEvent{SessionId: sid, ToolId: sess.ToolId, Status: "compaction_started"}, nil
 }
 
 func (g *Gateway) opSessionSearch(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

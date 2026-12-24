@@ -196,11 +196,14 @@ func TestWave2IMApprovalWaiterAndDefaultProjectBinding(t *testing.T) {
 	}
 }
 
-func TestWave2CompactCheckpointSlicesPriorHistory(t *testing.T) {
+func TestUnsupportedCompactPreservesHistory(t *testing.T) {
 	gw := newPluginIMTestGateway(t, t.TempDir(), t.TempDir())
 	defer func() { _ = gw.Close() }()
 
 	sid := "sess-compact-wave2"
+	gw.stateMu.Lock()
+	gw.sessionsMeta[sid] = &clefpb.Session{Id: sid, ToolId: "claude"}
+	gw.stateMu.Unlock()
 	if _, _, err := gw.cfg.Sessions.Append(sessionlog.AppendInput{
 		SessionID: sid,
 		Type:      "message.user",
@@ -220,10 +223,11 @@ func TestWave2CompactCheckpointSlicesPriorHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	before := gw.sessionSnapshot(sid)
 	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_COMPACT, &clefpb.CompactSessionRequest{
-		SessionId: sid,
-	}); err != nil {
-		t.Fatalf("CLEF_OP_SESSION_COMPACT failed: %v", err)
+		SessionId: sid, ExpectedToolId: before.ToolId, ExpectedRevision: before.Revision,
+	}); err == nil || gw.sessionSnapshot(sid).LastSeq != before.LastSeq {
+		t.Fatalf("unsupported compaction reported success or appended a receipt: %v", err)
 	}
 
 	if _, _, err := gw.cfg.Sessions.Append(sessionlog.AppendInput{
@@ -240,8 +244,8 @@ func TestWave2CompactCheckpointSlicesPriorHistory(t *testing.T) {
 	if !strings.Contains(history, "new turn after compaction") {
 		t.Fatalf("expected post-compaction turn in history, got: %s", history)
 	}
-	if strings.Contains(history, "blk-u-1") {
-		t.Fatalf("expected pre-compaction raw event sliced out, got: %s", history)
+	if !strings.Contains(history, "old turn before compaction") || !strings.Contains(history, "old assistant answer") {
+		t.Fatalf("failed compaction lost earlier text: %s", history)
 	}
 }
 

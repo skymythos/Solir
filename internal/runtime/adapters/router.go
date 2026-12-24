@@ -115,11 +115,14 @@ func (r *Router) RespondUserInput(sessionID, requestID string, answers map[strin
 	return adapter.RespondUserInput(id, requestID, answers)
 }
 
-func (r *Router) CompactThread(ctx context.Context, sessionID string) error {
+func (r *Router) CompactThread(ctx context.Context, toolID, sessionID string) error {
 	id := strings.TrimSpace(sessionID)
-	adapter := r.threadAdapter(id)
-	if adapter == nil {
+	adapter, ok := r.adapterForTool(toolID)
+	if !ok || r.isClosed() || !adapter.HasThread(id) {
 		return ErrSessionNotActive
+	}
+	if adapter.Capabilities().Compact != Native {
+		return ErrCompactNotSupported
 	}
 	return adapter.CompactThread(ctx, id)
 }
