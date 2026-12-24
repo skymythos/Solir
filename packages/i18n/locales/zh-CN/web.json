@@ -856,6 +856,7 @@
   "stream.commandFailed": "命令执行失败",
   "portal.approvalEyebrow": "需要你确认",
   "portal.questionEyebrow": "助手向你确认",
+  "portal.questionMultiSelect": "可多选",
   "portal.questionStep": "第 {{current}} / {{total}} 题",
   "portal.questionOtherPlaceholder": "输入其他回答…",
   "portal.questionSecretPlaceholder": "输入敏感信息（已遮蔽）…",

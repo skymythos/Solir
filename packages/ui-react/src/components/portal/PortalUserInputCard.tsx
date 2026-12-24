@@ -23,18 +23,18 @@ function inputPlaceholderForQuestion(maskInput: boolean, t: TranslateFn): string
 
 function QuestionOptionsList({
   question,
-  selectedValue,
+  choices,
   onSelect,
 }: {
   readonly question: UserInputQuestionItem;
-  readonly selectedValue: string;
+  readonly choices: readonly string[];
   readonly onSelect: (label: string) => void;
 }) {
   if (question.options.length === 0) return null;
   return (
     <div className="grid gap-1.5 sm:grid-cols-2">
       {question.options.map((opt) => {
-        const selected = selectedValue === opt.label;
+        const selected = choices.includes(opt.label);
         return (
           <button
             key={opt.label}
@@ -59,16 +59,29 @@ function QuestionOptionsList({
   );
 }
 
-function buildFinalAnswersMap(
-  prompt: PendingUserInputPrompt,
-  answersById: Readonly<Record<string, string>>
-): Record<string, readonly string[]> {
-  const out: Record<string, readonly string[]> = {};
-  for (const q of prompt.questions) {
-    const val = (answersById[q.id] ?? "").trim();
-    if (val) out[q.id] = [val];
+interface Answer {
+  readonly choices: readonly string[];
+  readonly other: string;
+}
+
+const emptyAnswer: Answer = { choices: [], other: "" };
+
+function selectChoice(answer: Answer, label: string, multi: boolean): Answer {
+  if (!multi) return { choices: [label], other: "" };
+  const choices = new Set(answer.choices);
+  if (!choices.delete(label)) choices.add(label);
+  return { ...answer, choices: [...choices] };
+}
+
+function buildFinalAnswersMap(answers: ReadonlyMap<string, Answer>) {
+  const entries: Array<[string, string[]]> = [];
+  for (const [id, answer] of answers) {
+    const values = [...answer.choices];
+    const other = answer.other.trim();
+    if (other && !values.includes(other)) values.push(other);
+    if (values.length) entries.push([id, values]);
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 
 function resolvePrimaryLabel(isLast: boolean, t: TranslateFn): string {
@@ -108,17 +121,17 @@ export function PortalUserInputCard({ prompt }: { readonly prompt: PendingUserIn
   const dispatch = useDispatch();
   const { t } = useI18n();
   const [stepIdx, setStepIdx] = useState(0);
-  const [answersById, setAnswersById] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<ReadonlyMap<string, Answer>>(() => new Map());
 
   const question = prompt.questions[stepIdx] ?? prompt.questions[0];
   if (!question) return null;
   const total = prompt.questions.length;
   const isLast = stepIdx >= total - 1;
-  const currentVal = answersById[question.id] ?? "";
+  const current = answers.get(question.id) ?? emptyAnswer;
   const showFreeInput = question.allowOther || question.options.length === 0 || question.maskInput;
 
-  const setAnswer = (value: string) => {
-    setAnswersById((prev) => ({ ...prev, [question.id]: value }));
+  const setAnswer = (answer: Answer) => {
+    setAnswers((prev) => new Map(prev).set(question.id, answer));
   };
 
   const handleDismiss = () => {
@@ -142,7 +155,7 @@ export function PortalUserInputCard({ prompt }: { readonly prompt: PendingUserIn
       sessionId: prompt.sessionId,
       requestId: prompt.requestId,
       dismissed: false,
-      answers: buildFinalAnswersMap(prompt, answersById),
+      answers: buildFinalAnswersMap(answers),
     });
   };
 
@@ -154,17 +167,25 @@ export function PortalUserInputCard({ prompt }: { readonly prompt: PendingUserIn
     >
       <form onSubmit={handleSubmit} className="space-y-2.5">
         <QuestionHeaderRow header={question.header} stepIdx={stepIdx} total={total} t={t} />
-        <p className="text-[13px] leading-snug text-foreground">{question.question}</p>
+        <p className="whitespace-pre-line break-words text-[13px] leading-snug text-foreground">
+          {question.question}
+        </p>
+        {question.multiSelect && (
+          <p className="text-xs text-muted-foreground">{t("portal.questionMultiSelect")}</p>
+        )}
         <QuestionOptionsList
           question={question}
-          selectedValue={currentVal}
-          onSelect={(label) => setAnswer(label)}
+          choices={current.choices}
+          onSelect={(label) => setAnswer(selectChoice(current, label, question.multiSelect))}
         />
         {showFreeInput && (
           <input
             type={inputTypeForQuestion(question.maskInput)}
-            value={currentVal}
-            onChange={(e) => setAnswer(e.target.value)}
+            value={current.other}
+            onChange={(e) => {
+              const choices = (question.multiSelect && current.choices) || [];
+              setAnswer({ choices, other: e.target.value });
+            }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.preventDefault();

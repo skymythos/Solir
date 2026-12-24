@@ -3315,6 +3315,7 @@ type UserInputQuestion struct {
 	AllowOther    bool                   `protobuf:"varint,4,opt,name=allow_other,json=allowOther,proto3" json:"allow_other,omitempty"`
 	MaskInput     bool                   `protobuf:"varint,5,opt,name=mask_input,json=maskInput,proto3" json:"mask_input,omitempty"`
 	Options       []*UserInputOption     `protobuf:"bytes,6,rep,name=options,proto3" json:"options,omitempty"`
+	MultiSelect   bool                   `protobuf:"varint,7,opt,name=multi_select,json=multiSelect,proto3" json:"multi_select,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3389,6 +3390,13 @@ func (x *UserInputQuestion) GetOptions() []*UserInputOption {
 		return x.Options
 	}
 	return nil
+}
+
+func (x *UserInputQuestion) GetMultiSelect() bool {
+	if x != nil {
+		return x.MultiSelect
+	}
+	return false
 }
 
 type UserInputRequest struct {
@@ -5145,7 +5153,7 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"I\n" +
 	"\x0fUserInputOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xd1\x01\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xf4\x01\n" +
 	"\x11UserInputQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x12\x1a\n" +
@@ -5154,7 +5162,8 @@ const file_solir_clef_v1_sessions_proto_rawDesc = "" +
 	"allowOther\x12\x1d\n" +
 	"\n" +
 	"mask_input\x18\x05 \x01(\bR\tmaskInput\x128\n" +
-	"\aoptions\x18\x06 \x03(\v2\x1e.solir.clef.v1.UserInputOptionR\aoptions\"\xa7\x01\n" +
+	"\aoptions\x18\x06 \x03(\v2\x1e.solir.clef.v1.UserInputOptionR\aoptions\x12!\n" +
+	"\fmulti_select\x18\a \x01(\bR\vmultiSelect\"\xa7\x01\n" +
 	"\x10UserInputRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +

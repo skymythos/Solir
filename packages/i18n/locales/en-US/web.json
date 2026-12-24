@@ -856,6 +856,7 @@
   "stream.commandFailed": "Command failed",
   "portal.approvalEyebrow": "Approval required",
   "portal.questionEyebrow": "Question from assistant",
+  "portal.questionMultiSelect": "Select all that apply",
   "portal.questionStep": "Question {{current}} of {{total}}",
   "portal.questionOtherPlaceholder": "Type another answer…",
   "portal.questionSecretPlaceholder": "Enter value (hidden)…",

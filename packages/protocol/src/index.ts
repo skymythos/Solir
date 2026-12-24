@@ -35,6 +35,7 @@ export interface UserInputQuestionItem {
   readonly question: string;
   readonly allowOther: boolean;
   readonly maskInput: boolean;
+  readonly multiSelect: boolean;
   readonly options: readonly UserInputOptionItem[];
 }
 
