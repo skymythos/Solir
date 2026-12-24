@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
@@ -431,7 +432,7 @@ func TestBranchFirstWriteUsesReviewedParent(t *testing.T) {
 }
 
 func TestProfileThreadRecovery(t *testing.T) {
-	for _, tool := range []string{"claude", "gemini", "pi", "agy", "opencode"} {
+	for _, tool := range []string{"claude", "gemini", "pi", "agy", "opencode", "qwen", "grok", "dsh"} {
 		t.Run(tool, func(t *testing.T) {
 			home, user := t.TempDir(), t.TempDir()
 			g := openTestProjectGateway(t, home, user)
@@ -458,7 +459,30 @@ func TestProfileThreadRecovery(t *testing.T) {
 			if next.Account != first.Account || next.ThreadID != "native" || next.TurnID != "turn-first" {
 				t.Fatalf("restart lost reference: %+v", next)
 			}
+			if names := profileAuthFiles(tool); len(names) > 0 {
+				replaceProfileCredential(t, g, in, names[0], next.Account)
+			}
 		})
+	}
+}
+
+func replaceProfileCredential(t *testing.T, g *Gateway, req *clefpb.SendPromptRequest, name, previous string) {
+	t.Helper()
+	layout, err := g.cfg.Policy.Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(layout.ForTool(req.ToolId).ProfileHome("default"), name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("new credential"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	req.Prompt = "after rotation"
+	next := recordColdTurn(t, g, req)
+	if next.Account == "" || next.Account == previous || next.ThreadID != "" || next.TurnID != "" {
+		t.Fatal("reused a reference after the account changed")
 	}
 }
 
@@ -481,5 +505,66 @@ func TestProfileBindingIsolation(t *testing.T) {
 		if candidate.Thread.ThreadID != "" || candidate.Thread.Account == owner {
 			t.Fatal("reused stale session")
 		}
+	}
+}
+
+func TestProfileRoutingChange(t *testing.T) {
+	for _, tc := range []struct {
+		id, file, metadata, config, rewritten, changed string
+	}{
+		{"qwen", ".qwen/settings.json", `{"$version":2}`, `{"env":{"KEY":"first"},"model":{"name":"demo"}}`,
+			`{"$version":2, "model": {"name":"demo"}, "env": {"KEY":"first"}}`,
+			`{"$version":2, "model": {"name":"demo"}, "env": {"KEY":"other"}}`},
+		{"grok", ".grok/config.toml", "marketplace.default_skills_installs_purged = true", `api_key = "first"`, `api_key = "first"
+[marketplace]
+default_skills_installs_purged = true`, `api_key = "other"
+[marketplace]
+default_skills_installs_purged = true`},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			home := t.TempDir()
+			req := adapters.TurnRequest{ToolID: tc.id, SessionID: "session"}
+			name := filepath.Join(home, tc.file)
+			if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			timestamp := time.Unix(1000, 0)
+			write := func(content string) string {
+				t.Helper()
+				if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(name, timestamp, timestamp); err != nil {
+					t.Fatal(err)
+				}
+				return profileBinding(&req, home)
+			}
+			if write("invalid !") != "" || write(strings.Repeat(" ", 1<<20)+tc.config) != "" {
+				t.Error("unreadable profile configuration allowed native session reuse")
+			}
+			first := write(tc.config)
+			if first == "" || first != write(tc.rewritten) {
+				t.Error("cosmetic configuration update discarded the session")
+			}
+			if next := write(tc.changed); next == "" || next == first {
+				t.Error("same-size credential replacement reused the old session")
+			}
+			if err := os.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+			missing := profileBinding(&req, home)
+			if missing == "" || missing == first || missing != write(tc.metadata) {
+				t.Error("initial profile metadata changed the account")
+			}
+			if err := os.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(t.TempDir(), "settings"), name); err != nil {
+				t.Fatal(err)
+			}
+			if profileBinding(&req, home) != "" {
+				t.Error("followed a settings link")
+			}
+		})
 	}
 }

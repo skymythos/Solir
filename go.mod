@@ -7,6 +7,7 @@ require (
 	github.com/coder/websocket v1.8.16
 	github.com/creack/pty v1.1.24
 	github.com/klauspost/compress v1.20.5
+	github.com/pelletier/go-toml/v2 v2.4.3
 	go.etcd.io/bbolt v1.5.1
 	go.uber.org/goleak v1.3.0
 	google.golang.org/protobuf v1.36.12
