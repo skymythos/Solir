@@ -186,6 +186,9 @@ export interface StreamBlockMeta {
   readonly attachmentUri?: string;
   readonly attachments?: readonly string[];
   readonly attachmentNames?: readonly string[];
+  readonly responseIndex?: number;
+  readonly responseCount?: number;
+  readonly payloadOffloaded?: boolean;
   readonly isError?: boolean;
   readonly model?: string;
   readonly surfaceId?: string;

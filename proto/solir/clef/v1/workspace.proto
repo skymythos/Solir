@@ -229,6 +229,8 @@ message ProjectDiffRequest {
   string turn_id = 9;
   string snapshot_path = 10;
   bool before_snapshot = 11;
+  string root_key = 12;
+  string commit_sha = 13;
 }
 
 message ReviewMedia {
@@ -247,6 +249,8 @@ message ProjectDiffResponse {
   GitStatusResponse review_status = 6;
   string turn_id = 7;
   ReadFileResponse snapshot = 8;
+  string root_key = 9;
+  string commit_sha = 10;
 }
 
 message FileNode {
@@ -264,6 +268,7 @@ message ListFilesRequest {
   string filter = 4;
   bool direct_children = 5;
   FileContentQuery content_query = 6;
+  string root_key = 7;
 }
 
 message ListFilesResponse {
@@ -271,6 +276,7 @@ message ListFilesResponse {
   bool truncated = 2;
   bool scoped = 3;
   FileContentResults content_results = 4;
+  string root_key = 5;
 }
 
 message FileContentQuery {
@@ -298,6 +304,8 @@ message ReadFileRequest {
   string rel_path = 2;
   string session_id = 3;
   bool include_attribution = 4;
+  bool include_document = 5;
+  string root_key = 6;
 }
 
 message FileAttribution {
@@ -307,6 +315,30 @@ message FileAttribution {
   string author = 4;
   int64 timestamp = 5;
   string summary = 6;
+}
+
+message DocumentValue {
+  int32 row = 1;
+  int32 column = 2;
+  string text = 3;
+  string style = 4;
+  bool locked = 5;
+}
+
+message DocumentSection {
+  string name = 1;
+  repeated DocumentValue values = 2;
+}
+
+message OfficeDocument {
+  repeated DocumentSection sections = 1;
+  bool spreadsheet = 2;
+}
+
+message DocumentEdit {
+  int32 section = 1;
+  int32 index = 2;
+  string text = 3;
 }
 
 message ReadFileResponse {
@@ -320,6 +352,8 @@ message ReadFileResponse {
   bool truncated = 8;
   repeated FileAttribution attribution = 9;
   bool redacted = 10;
+  OfficeDocument document = 11;
+  string root_key = 12;
 }
 
 message WriteFileRequest {
@@ -328,6 +362,7 @@ message WriteFileRequest {
   string content = 3;
   string expected_revision = 4;
   string session_id = 5;
+  repeated DocumentEdit document_edits = 6;
 }
 
 message WriteFileResponse {
@@ -738,6 +773,7 @@ message GitBranchesRequest {
   string branch_name = 4;
   string start_point = 5;
   bool force = 6;
+  string root_key = 7;
 }
 
 message GitBranchesResponse {
@@ -745,6 +781,7 @@ message GitBranchesResponse {
   repeated GitBranchInfo branches = 2;
   bool refused_unmerged_work = 3;
   string detail = 4;
+  string root_key = 5;
 }
 
 message GitStashEntry {
@@ -779,11 +816,15 @@ message GitLogAndSyncRequest {
   string session_id = 2;
   string action = 3;
   int32 limit = 4;
+  string root_key = 5;
+  string source_path = 6;
 }
 
 message GitLogAndSyncResponse {
   repeated GitCommitEntry commits = 1;
   string detail = 2;
+  string root_key = 3;
+  string source_url = 4;
 }
 
 message ProjectConfigScript {
@@ -998,6 +1039,13 @@ message GitHubReviewRequest {
   string thread_id = 5;
   string body = 6;
   int32 number = 7;
+  string commit_sha = 8;
+}
+
+message GitHubReviewCommit {
+  string sha = 1;
+  string parent_sha = 2;
+  string title = 3;
 }
 
 message GitHubReviewComment {
@@ -1063,4 +1111,6 @@ message GitHubReview {
   repeated GitHubReviewer reviewers = 13;
   string created_at = 14;
   bool files_loaded = 15;
+  repeated GitHubReviewCommit commits = 16;
+  string commit_sha = 17;
 }
