@@ -40,6 +40,23 @@ export type ConversationAction =
       readonly runId?: string;
     } & JsonObject)
   | ({
+      readonly kind: "githubPr.review";
+      readonly action:
+        | "load"
+        | "files"
+        | "edit"
+        | "add"
+        | "reply"
+        | "resolve"
+        | "reopen"
+        | "cancel";
+      readonly viewKey: string;
+      readonly revision?: string;
+      readonly body?: string;
+      readonly threadId?: string;
+      readonly reference?: import("../state/composerReferences").ComposerReference;
+    } & JsonObject)
+  | ({
       readonly kind: "conversation.find";
       readonly action: "open" | "close" | "move" | "jump" | "query" | "search" | "stale";
       readonly sessionId?: string;

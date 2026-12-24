@@ -49,6 +49,7 @@ export type ProjectOverviewSection = (typeof PROJECT_OVERVIEW_SECTIONS)[number];
 export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
 export const WORKBENCH_TABS = [
   "processes",
+  "pull-request",
   "files",
   "diff",
   "tasks",

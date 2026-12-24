@@ -28,6 +28,7 @@ export function initialSessionView(
 ): SessionView {
   return {
     ...panel,
+    pullRequest: undefined,
     goalBusy: false,
     goalSheet: undefined,
     fullComposerCollapsed: false,

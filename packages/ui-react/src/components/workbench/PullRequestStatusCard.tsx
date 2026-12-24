@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { reviewStatus } from "./reviewLabels";
 import {
   CheckCircle2,
   Clock,
   ExternalLink,
   GitPullRequest,
   Loader2,
-  Plus,
+  ArrowUpRight,
   RefreshCw,
   XCircle,
 } from "lucide-react";
@@ -14,7 +14,6 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
-import { PrCreateForm } from "./PrCreateForm";
 
 const PR_STATE_VARIANTS: Readonly<Record<string, BadgeProps["variant"]>> = {
   OPEN: "ok",
@@ -66,8 +65,10 @@ function PrActiveSummary({ pr }: { readonly pr: GitHubPrStatusSummary }) {
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {pr.isDraft && <Badge variant="outline">{t("pr.draftBadge")}</Badge>}
-          {pr.state && <Badge variant={stateVariant}>{pr.state}</Badge>}
-          {pr.reviewDecision && <Badge variant={reviewVariant}>{pr.reviewDecision}</Badge>}
+          {pr.state && <Badge variant={stateVariant}>{reviewStatus(t, pr.state)}</Badge>}
+          {pr.reviewDecision && (
+            <Badge variant={reviewVariant}>{reviewStatus(t, pr.reviewDecision)}</Badge>
+          )}
           {pr.url && (
             <a
               href={pr.url}
@@ -102,21 +103,7 @@ function PrActiveSummary({ pr }: { readonly pr: GitHubPrStatusSummary }) {
   );
 }
 
-function PrCardBody({
-  pr,
-  projectId,
-  sessionId,
-  loading,
-  creating,
-  onCloseCreate,
-}: {
-  readonly pr: GitHubPrStatusSummary | null;
-  readonly projectId: string;
-  readonly sessionId?: string;
-  readonly loading: boolean;
-  readonly creating: boolean;
-  readonly onCloseCreate: () => void;
-}) {
+function PrCardBody({ pr }: { readonly pr: GitHubPrStatusSummary | null }) {
   const { t } = useI18n();
   if (!pr) return <div className="text-[11px] text-muted-foreground">{t("pr.notLoadedHint")}</div>;
   if (!pr.ghAvailable) {
@@ -125,16 +112,6 @@ function PrCardBody({
     );
   }
   if (pr.hasPr) return <PrActiveSummary pr={pr} />;
-  if (creating) {
-    return (
-      <PrCreateForm
-        projectId={projectId}
-        sessionId={sessionId}
-        loading={loading}
-        onClose={onCloseCreate}
-      />
-    );
-  }
   return <div className="text-[11px] text-muted-foreground">{t("pr.noPrYet")}</div>;
 }
 
@@ -145,12 +122,10 @@ export function PullRequestStatusCard() {
   const activeSessionId = useSlice((s) => s.activeSessionId);
   const pr = useSlice((s) => s.githubPrStatus);
   const loading = useSlice((s) => s.githubPrLoading);
-  const [creating, setCreating] = useState(false);
 
   if (!activeProjectId) return null;
 
   const sessionId = optionalSessionId(activeSessionId);
-  const showCreateBtn = Boolean(pr && pr.ghAvailable && !pr.hasPr && !creating);
 
   return (
     <div
@@ -163,19 +138,17 @@ export function PullRequestStatusCard() {
           <span>{t("pr.cardTitle")}</span>
         </div>
         <div className="flex items-center gap-1">
-          {showCreateBtn && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="solir-pr-create-toggle"
-              onClick={() => setCreating(true)}
-              className="h-6 gap-1 px-2 text-[11px]"
-            >
-              <Plus className="size-3" />
-              <span>{t("pr.createAction")}</span>
-            </Button>
-          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 gap-1 px-2 text-[11px]"
+            data-testid="solir-pr-details"
+            onClick={() => void dispatch({ kind: "ui.setWorkbenchTab", tab: "pull-request" })}
+          >
+            {t("pr.details")}
+            <ArrowUpRight className="size-3" />
+          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -195,14 +168,7 @@ export function PullRequestStatusCard() {
         </div>
       </div>
 
-      <PrCardBody
-        pr={pr}
-        projectId={activeProjectId}
-        sessionId={sessionId}
-        loading={loading}
-        creating={creating}
-        onCloseCreate={() => setCreating(false)}
-      />
+      <PrCardBody pr={pr} />
     </div>
   );
 }
