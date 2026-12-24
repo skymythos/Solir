@@ -1,4 +1,5 @@
 import type { StreamBlock } from "@solir/protocol";
+import { imageDelivery } from "@solir/stave";
 import { ImageGallery } from "./ImageGallery";
 import { useRef, useState, type ChangeEvent } from "react";
 import { Image, Paperclip, X } from "lucide-react";
@@ -117,9 +118,23 @@ function DraftThumb({
     </button>
   );
 }
+const imageHints = {
+  negotiated: "agent.imageNegotiated",
+  path: "agent.imagePath",
+  unknown: "agent.imageUnknown",
+} as const;
+
 export function AttachmentPills() {
   const { t } = useI18n();
   const dispatch = useDispatch();
+  const delivery = useSlice(imageDelivery);
+  const hasImage = useSlice((s) =>
+    s.composerAttachments.some(
+      (path) =>
+        s.composerPreviews.has(path) ||
+        isImageFilename(s.pendingAttachments.get(path)?.filename ?? path)
+    )
+  );
   const attachments = useSlice((s) => s.composerAttachments);
   const previews = useSlice((s) => s.composerPreviews);
   const [open, show] = useState<string>();
@@ -131,6 +146,11 @@ export function AttachmentPills() {
   return (
     <div className="flex flex-wrap items-center gap-1.5 pb-1">
       {open && <ImageGallery items={items} start={open} close={() => show(undefined)} />}
+      {hasImage && delivery !== "native" && (
+        <output className="w-full px-1 text-xs text-muted-foreground">
+          {t(imageHints[delivery])}
+        </output>
+      )}
       {attachments.map((item) => {
         const name = extractBasename(item);
         return (

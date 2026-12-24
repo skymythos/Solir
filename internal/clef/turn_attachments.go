@@ -38,8 +38,10 @@ func attachmentLabel(raw string) string {
 }
 
 type stagedAttachments struct {
-	paths  []string
-	images []adapters.PromptImage
+	paths            []string
+	images           []adapters.PromptImage
+	localImage       bool
+	unsupportedImage bool
 }
 
 type promptAttachment struct {
@@ -83,7 +85,7 @@ func (g *Gateway) resolveValidatedAttachments(sessionID string, refs []string, l
 			return staged, err
 		}
 		if src.data == nil {
-			staged.paths = append(staged.paths, src.name)
+			staged.addLocalPath(src.name)
 			continue
 		}
 		dest := filepath.Join(dir, src.name)
@@ -93,10 +95,7 @@ func (g *Gateway) resolveValidatedAttachments(sessionID string, refs []string, l
 		}
 		remaining -= len(data)
 		staged.paths = append(staged.paths, dest)
-		switch mime := http.DetectContentType(data); mime {
-		case "image/png", "image/jpeg", "image/webp", "image/gif":
-			staged.images = append(staged.images, adapters.PromptImage{MIME: mime, Data: base64.StdEncoding.EncodeToString(data)})
-		}
+		staged.addImage(data)
 	}
 	return staged, nil
 }
@@ -113,4 +112,24 @@ func stageUpload(data []byte, dest string) error {
 		return err
 	}
 	return os.Rename(out.Name(), dest)
+}
+
+func (staged *stagedAttachments) addLocalPath(path string) {
+	staged.paths = append(staged.paths, path)
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		staged.localImage = true
+	case ".bmp", ".tiff", ".heic":
+		staged.unsupportedImage = true
+	}
+}
+
+func (staged *stagedAttachments) addImage(data []byte) {
+	mime := http.DetectContentType(data)
+	switch mime {
+	case "image/png", "image/jpeg", "image/webp", "image/gif":
+		staged.images = append(staged.images, adapters.PromptImage{MIME: mime, Data: base64.StdEncoding.EncodeToString(data)})
+	default:
+		staged.unsupportedImage = staged.unsupportedImage || strings.HasPrefix(mime, "image/")
+	}
 }

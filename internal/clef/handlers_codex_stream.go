@@ -289,6 +289,7 @@ func (g *Gateway) prepareTurnRequest(
 		ExtraArgs:          extraArgs,
 		Attachments:        attachments.paths,
 		Images:             attachments.images,
+		PathOnlyImage:      attachments.unsupportedImage || (attachments.localImage && g.adapters.Capabilities(toolID).LocalImageInput != adapters.Native),
 		MCPServers:         prep.TypedMCPServers,
 		ApprovalPolicy:     turnApprovalPolicy(permMode, sendReq),
 		ReadOnly:           readOnly,

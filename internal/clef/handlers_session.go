@@ -1357,6 +1357,9 @@ func (g *Gateway) runSandboxedTool(ctx context.Context, runID string, sendReq *c
 	if err != nil {
 		return parsedCLIOutput{}, err
 	}
+	if turn.PathOnlyImage || len(turn.Images) > 0 {
+		g.publishImageFallback(turn.SessionID, runID, turn.ToolID)
+	}
 	spec := turn.ExecSpecBase
 	spec.SessionID = turn.SessionID
 	spec.WorkDir = turn.WorkDir
