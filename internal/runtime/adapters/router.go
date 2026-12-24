@@ -60,6 +60,9 @@ func (r *Router) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (
 		defer r.unregisterActive(sessionID, adapter)
 	}
 	caps := adapter.Capabilities()
+	if strings.EqualFold(req.CollaborationMode, "plan") && caps.Plan != Native {
+		return TurnResult{}, errors.New("plan mode is unavailable for this agent")
+	}
 	if sink != nil && caps.imageFallback(req) {
 		sink(CanonicalEvent{Kind: EventImageFallback, SessionID: sessionID, RunID: req.RunID, ToolID: req.ToolID})
 	}

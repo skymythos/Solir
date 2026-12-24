@@ -6,6 +6,7 @@
   "agent.imageNegotiated": "发送时将检查图片支持。若不支持，仅发送文件路径。",
   "agent.imageUnknown": "暂时无法确认图片支持，Agent 可能只收到文件路径。",
   "agent.imageFallback": "本次有图片仅提供了文件路径，Agent 可能无法读取图片。",
+  "agent.queue": "此 Agent 会在当前轮次结束后处理排队消息。",
   "decision.unbound": "项目请求 · 未关联会话",
   "decision.pending": "{{count}} 条待处理",
   "decision.approved": "已允许一次",

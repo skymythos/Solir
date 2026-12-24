@@ -102,6 +102,7 @@ function SessionComposer({ side }: { readonly side: boolean }) {
             <ComposerQuoteBar />
             <MountedCapabilityPills />
             <AttachmentPills />
+            <CommandNotice unavailable={c.unavailable} />
             <ComposerReferences />
             <IdeContext model={c.ide} />
             <label htmlFor={inputId} className="sr-only">
@@ -233,4 +234,12 @@ function useFormatting(formatting: boolean, draft: string) {
   if (!formatting && link) editLink(undefined);
   if (preview && (!formatting || !draft)) setPreview(false);
   return { preview, setPreview, link, editLink };
+}
+
+function CommandNotice({ unavailable }: { readonly unavailable: boolean }) {
+  const { t } = useI18n();
+  if (!unavailable) return null;
+  return (
+    <output className="block px-1 text-xs text-muted-foreground">{t("agent.unavailable")}</output>
+  );
 }
