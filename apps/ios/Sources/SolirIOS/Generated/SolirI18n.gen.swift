@@ -87,13 +87,21 @@ public enum SolirTextKey: Int, CaseIterable, Sendable {
     case approvalRememberHost = 82
     case approvalHostHint = 83
     case approvalRunTurn = 84
+    case browserCancel = 85
+    case browserBrowsePrompt = 86
+    case browserToolsPrompt = 87
+    case browserDebugPrompt = 88
+    case browserEnablePrompt = 89
+    case browserPublisher = 90
+    case browserPageAccess = 91
+    case browserEnableExtension = 92
 }
 
 public enum SolirBundledI18n {
     public static let bundledSeq: Int = 2
-    public static let schemaHash: String = "45908e51b84c29c6"
-    public static let revision: String = "7aa8198f416ccfa4"
-    public static let keyCount: Int = 85
+    public static let schemaHash: String = "62c655dfe1fc524c"
+    public static let revision: String = "d46569403243527f"
+    public static let keyCount: Int = 93
 
     public static let enUS: [String] = [
         "Automation",
@@ -181,6 +189,14 @@ public enum SolirBundledI18n {
         "Always allow this host",
         "Only this host across all local projects. Revoke in Settings under Trust.",
         "Allow this turn to run?",
+        "Cancel",
+        "Allow browsing this site?",
+        "Allow page tools on this site?",
+        "Allow developer tools on this site?",
+        "Enable {{name}}?",
+        "Developer team {{id}}",
+        "Page access requires a manual action. Private previews are excluded.",
+        "Enable Extension",
     ]
 
     public static let zhCN: [String] = [
@@ -269,6 +285,14 @@ public enum SolirBundledI18n {
         "始终允许此域名",
         "本机所有项目，仅此域名。可在设置信任记录中撤销。",
         "允许运行本轮任务？",
+        "取消",
+        "允许浏览此网站吗？",
+        "允许在此网站使用页面工具吗？",
+        "允许在此网站使用开发者工具吗？",
+        "启用 {{name}} 吗？",
+        "开发者团队 {{id}}",
+        "只有你手动运行扩展时，它才能访问当前页面。扩展无法访问私密预览。",
+        "启用扩展",
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {

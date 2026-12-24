@@ -83,5 +83,13 @@
   "composer.slashTitle": "Mount Skill or MCP",
   "composer.slashEmpty": "No matching skills or MCP servers",
   "composer.clearQuote": "Remove quote",
-  "browser.reload": "Reload"
+  "browser.reload": "Reload",
+  "browser.cancel": "Cancel",
+  "browser.browsePrompt": "Allow browsing this site?",
+  "browser.toolsPrompt": "Allow page tools on this site?",
+  "browser.debugPrompt": "Allow developer tools on this site?",
+  "browser.enablePrompt": "Enable {{name}}?",
+  "browser.publisher": "Developer team {{id}}",
+  "browser.pageAccess": "Page access requires a manual action. Private previews are excluded.",
+  "browser.enableExtension": "Enable Extension"
 }
