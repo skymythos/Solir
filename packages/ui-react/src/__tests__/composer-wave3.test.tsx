@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
+  fromBinary,
   CapabilityMode,
   BootstrapResponseSchema,
   ClefOp,
@@ -192,7 +193,8 @@ function encodeReply(op: number): Uint8Array {
 function makeWave3Graph(
   seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>,
   running = false,
-  desktop: NativeModules["desktop"] = {}
+  desktop: NativeModules["desktop"] = {},
+  respond?: (op: number) => Promise<Uint8Array | undefined>
 ) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentOps: number[] = [];
@@ -210,12 +212,15 @@ function makeWave3Graph(
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         sentOps.push(req.op);
+        let override: Uint8Array | undefined;
+        if (respond) override = await respond(req.op);
         emit(
           toArrayBuffer(
             encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
               reqId: req.reqId,
               ok: true,
               payload:
+                override ||
                 (running && req.op === ClefOp.SESSION_BOOTSTRAP && encodeBootstrapReply(true)) ||
                 encodeReply(req.op),
             })
@@ -802,3 +807,136 @@ it("locks memory use for existing chats and keeps answer feedback separate from 
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
   expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
 });
+
+it("keeps unsupported typed commands in the draft and never submits them to an old runtime", async ({
+  onTestFinished,
+}) => {
+  const { graph, sentOps } = makeWave3Graph();
+  onTestFinished(() => graph.dispose());
+  const view = render(
+    <StaveProvider graph={graph}>
+      <ComposerDock />
+    </StaveProvider>
+  );
+  const input = view.getByRole("textbox") as HTMLTextAreaElement;
+  for (const command of ["/compact", "/image a landscape", "/plan make a list", "/memories"]) {
+    fireEvent.change(input, { target: { value: command } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe(command);
+    expect(view.queryByText("Mount Skill or MCP")).toBeNull();
+    expect(
+      view.getByText("This command is unavailable for the current agent or conversation.")
+    ).toBeTruthy();
+  }
+  expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+  expect(sentOps).not.toContain(ClefOp.SESSION_COMPACT);
+  fireEvent.change(input, { target: { value: "plain text" } });
+  expect(
+    view.queryByText("This command is unavailable for the current agent or conversation.")
+  ).toBeNull();
+});
+
+it("honors an alternative adapter and queues the alternate shortcut without native steer", async ({
+  onTestFinished,
+}) => {
+  const boot = fromBinary(BootstrapResponseSchema, encodeBootstrapReply(true));
+  const runtime = boot.clis[0]!;
+  runtime.id = "other";
+  runtime.capabilities!.steer = CapabilityMode.FALLBACK;
+  runtime.capabilities!.imageInput = CapabilityMode.FALLBACK;
+  runtime.capabilities!.negotiatesImageInput = true;
+  boot.sessions[0]!.toolId = "other";
+  boot.sessions[0]!.latestRun!.toolId = "other";
+  const { graph, sentOps } = makeWave3Graph(undefined, true, {}, async (op) => {
+    if (op === ClefOp.SESSION_BOOTSTRAP) return toBinary(BootstrapResponseSchema, boot);
+  });
+  onTestFinished(() => graph.dispose());
+  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+  const view = render(
+    <StaveProvider graph={graph}>
+      <ComposerDock />
+    </StaveProvider>
+  );
+  const input = view.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "a follow-up" } });
+  fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+  await waitFor(() => expect(sentOps).toContain(ClefOp.SESSION_QUEUE_UPSERT));
+  expect(sentOps).not.toContain(ClefOp.SESSION_STEER);
+});
+
+it("ignores a late compaction receipt after the session revision changes", async ({
+  onTestFinished,
+}) => {
+  let complete: (bytes: Uint8Array) => void;
+  const pending = new Promise<Uint8Array>((resolve) => {
+    complete = resolve;
+  });
+  const { graph, sentOps, pushDelta } = makeWave3Graph(undefined, false, {}, async (op) => {
+    if (op === ClefOp.SESSION_COMPACT) return pending;
+  });
+  onTestFinished(() => graph.dispose());
+  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+  const cmd = { kind: "session.compact", sessionId: SESSION_ID } as const;
+  const first = graph.dispatcher.dispatch(cmd);
+  await waitFor(() => expect(sentOps).toContain(ClefOp.SESSION_COMPACT));
+  await graph.dispatcher.dispatch(cmd);
+  pushDelta(
+    SyncDeltaOp.SESSION_UPDATED,
+    toBinary(
+      SessionSchema,
+      create(SessionSchema, { id: SESSION_ID, toolId: "claude", revision: "replaced", epoch: 2n })
+    )
+  );
+  pushDelta(SyncDeltaOp.REPLAY_COMPLETE, new Uint8Array());
+  const revision = graph.getState().sessions.find((s) => s.id === SESSION_ID)?.revision;
+  complete!(encodeReply(ClefOp.SESSION_COMPACT));
+  expect(revision).toBe("replaced");
+  await first;
+  expect(sentOps.filter((op) => op === ClefOp.SESSION_COMPACT)).toHaveLength(1);
+  expect(graph.getState().toastMessage).not.toBe("Context compaction started.");
+});
+
+it.each([
+  [CapabilityMode.FALLBACK, false, "One or more images will be sent as paths only."],
+  [CapabilityMode.FALLBACK, true, "Image support is checked when sending."],
+  [CapabilityMode.UNSPECIFIED, false, "Image support is unknown."],
+  [CapabilityMode.NATIVE, false, ""],
+] as const)(
+  "projects image delivery from the wire %s negotiated %s",
+  async (mode, negotiated, hint) => {
+    const boot = fromBinary(BootstrapResponseSchema, encodeBootstrapReply());
+    const caps = boot.clis[0]!.capabilities!;
+    caps.imageInput = mode;
+    caps.localImageInput = CapabilityMode.FALLBACK;
+    caps.negotiatesImageInput = negotiated;
+    const { graph } = makeWave3Graph(undefined, false, {}, async (op) => {
+      if (op === ClefOp.SESSION_BOOTSTRAP) return toBinary(BootstrapResponseSchema, boot);
+    });
+    try {
+      await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+      await graph.dispatcher.dispatch({
+        kind: "composer.uploadAttachment",
+        filename: "diagram.png",
+        contentBase64: "iVBORw0KGgo=",
+        mediaType: "image/png",
+      });
+      const view = render(
+        <StaveProvider graph={graph}>
+          <ComposerDock />
+        </StaveProvider>
+      );
+      const notice = view.container.querySelector("output");
+      if (hint) expect(notice?.textContent).toContain(hint);
+      else expect(notice).toBeNull();
+      await act(() =>
+        graph.dispatcher.dispatch({
+          kind: "composer.addAttachment",
+          path: "/tmp/uploads/local.jpg",
+        })
+      );
+      expect(view.getByText(/One or more images will be sent as paths only/)).toBeTruthy();
+    } finally {
+      graph.dispose();
+    }
+  }
+);
