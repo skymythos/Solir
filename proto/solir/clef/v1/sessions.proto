@@ -114,6 +114,8 @@ message Session {
   bool side_chat = 40;
   int64 parent_seq = 41;
   int64 parent_epoch = 42;
+  SessionGoal goal = 43;
+  int64 goal_version = 44;
 }
 
 message VerifiedChange {
@@ -176,6 +178,7 @@ message LoadSessionBlocksRequest {
   int64 before_seq = 2;
   int32 limit = 3;
   int64 expected_epoch = 4;
+  bool resources_only = 5;
 }
 
 message LoadSessionBlocksResponse {
@@ -344,6 +347,12 @@ message CompactSessionRequest {
 message SessionSearchRequest {
   string query = 1;
   int32 limit = 2;
+  string session_id = 3;
+  bool case_sensitive = 4;
+  bool whole_word = 5;
+  bool regex = 6;
+  int64 expected_epoch = 7;
+  int64 before_seq = 8;
 }
 
 message SessionSearchHit {
@@ -352,10 +361,19 @@ message SessionSearchHit {
   string cli = 3;
   string snippet = 4;
   int64 updated_at_unix = 5;
+  string block_id = 6;
+  int64 event_seq = 7;
+  int64 epoch = 8;
+  int32 offset = 9;
+  int32 length = 10;
+  string turn_id = 11;
 }
 
 message SessionSearchResponse {
   repeated SessionSearchHit hits = 1;
+  bool truncated = 2;
+  int64 epoch = 3;
+  int64 next_before_seq = 4;
 }
 
 message RevertSessionRequest {
@@ -383,4 +401,51 @@ message SessionRevertedPayload {
   bool git_reverted = 4;
   bool chat_reverted = 5;
   int64 epoch = 6;
+}
+
+message SessionGoal {
+  string objective = 1;
+  string status = 2;
+  int64 budget_tokens = 3;
+  int64 tokens_used = 4;
+  int64 time_used_ms = 5;
+  string reason = 6;
+  int64 epoch = 7;
+  string run_id = 8;
+  int64 started_at_ms = 9;
+}
+
+message SessionGoalRequest {
+  string session_id = 1;
+  string action = 2;
+  int64 expected_version = 3;
+  string objective = 4;
+  int64 budget_tokens = 5;
+  int64 expected_epoch = 6;
+  SendPromptRequest target = 7;
+}
+
+message SessionProcessesRequest {
+  string session_id = 1;
+  string action = 2;
+  string revision = 3;
+  string process_id = 4;
+}
+
+message SessionProcess {
+  string process_id = 1;
+  string block_id = 2;
+  string command = 3;
+  string cwd = 4;
+  optional int64 pid = 5;
+  optional double cpu = 6;
+  optional int64 memory_kb = 7;
+  string output = 8;
+}
+
+message SessionProcessesResponse {
+  string session_id = 1;
+  repeated SessionProcess processes = 2;
+  string revision = 3;
+  bool available = 4;
 }

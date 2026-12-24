@@ -2750,6 +2750,142 @@ func (x *GuardianOverrideRequest) GetComment() string {
 	return ""
 }
 
+type SessionQueueRecoverRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Action        string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
+	ItemId        string                 `protobuf:"bytes,3,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Prompt        string                 `protobuf:"bytes,4,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	ExpectedRunId string                 `protobuf:"bytes,5,opt,name=expected_run_id,json=expectedRunId,proto3" json:"expected_run_id,omitempty"`
+	ExpectedEpoch int64                  `protobuf:"varint,6,opt,name=expected_epoch,json=expectedEpoch,proto3" json:"expected_epoch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionQueueRecoverRequest) Reset() {
+	*x = SessionQueueRecoverRequest{}
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionQueueRecoverRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionQueueRecoverRequest) ProtoMessage() {}
+
+func (x *SessionQueueRecoverRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionQueueRecoverRequest.ProtoReflect.Descriptor instead.
+func (*SessionQueueRecoverRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *SessionQueueRecoverRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionQueueRecoverRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *SessionQueueRecoverRequest) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *SessionQueueRecoverRequest) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *SessionQueueRecoverRequest) GetExpectedRunId() string {
+	if x != nil {
+		return x.ExpectedRunId
+	}
+	return ""
+}
+
+func (x *SessionQueueRecoverRequest) GetExpectedEpoch() int64 {
+	if x != nil {
+		return x.ExpectedEpoch
+	}
+	return 0
+}
+
+type SessionQueueRecoverResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        string                 `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	Items         []*QueuedMessage       `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionQueueRecoverResponse) Reset() {
+	*x = SessionQueueRecoverResponse{}
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionQueueRecoverResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionQueueRecoverResponse) ProtoMessage() {}
+
+func (x *SessionQueueRecoverResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionQueueRecoverResponse.ProtoReflect.Descriptor instead.
+func (*SessionQueueRecoverResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *SessionQueueRecoverResponse) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *SessionQueueRecoverResponse) GetItems() []*QueuedMessage {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 var File_solir_clef_v1_orchestration_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
@@ -2994,7 +3130,18 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x17GuardianOverrideRequest\x12\x1d\n" +
 	"\n" +
 	"receipt_id\x18\x01 \x01(\tR\treceiptId\x12\x18\n" +
-	"\acomment\x18\x02 \x01(\tR\acomment*\xd9\x01\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\"\xd3\x01\n" +
+	"\x1aSessionQueueRecoverRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12\x17\n" +
+	"\aitem_id\x18\x03 \x01(\tR\x06itemId\x12\x16\n" +
+	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x12&\n" +
+	"\x0fexpected_run_id\x18\x05 \x01(\tR\rexpectedRunId\x12%\n" +
+	"\x0eexpected_epoch\x18\x06 \x01(\x03R\rexpectedEpoch\"i\n" +
+	"\x1bSessionQueueRecoverResponse\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\x122\n" +
+	"\x05items\x18\x02 \x03(\v2\x1c.solir.clef.v1.QueuedMessageR\x05items*\xd9\x01\n" +
 	"\x11QueueMutationKind\x12#\n" +
 	"\x1fQUEUE_MUTATION_KIND_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bQUEUE_MUTATION_KIND_ENQUEUE\x10\x01\x12\x1e\n" +
@@ -3055,46 +3202,48 @@ func file_solir_clef_v1_orchestration_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_orchestration_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_solir_clef_v1_orchestration_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_solir_clef_v1_orchestration_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_solir_clef_v1_orchestration_proto_goTypes = []any{
-	(QueueMutationKind)(0),            // 0: solir.clef.v1.QueueMutationKind
-	(SubagentStatus)(0),               // 1: solir.clef.v1.SubagentStatus
-	(PlanStepStatus)(0),               // 2: solir.clef.v1.PlanStepStatus
-	(DagTaskStatus)(0),                // 3: solir.clef.v1.DagTaskStatus
-	(TrustEntryKind)(0),               // 4: solir.clef.v1.TrustEntryKind
-	(TrustEntryStatus)(0),             // 5: solir.clef.v1.TrustEntryStatus
-	(GuardianDecisionKind)(0),         // 6: solir.clef.v1.GuardianDecisionKind
-	(*FollowUpContext)(nil),           // 7: solir.clef.v1.FollowUpContext
-	(*QueuedMessage)(nil),             // 8: solir.clef.v1.QueuedMessage
-	(*SessionSteerRequest)(nil),       // 9: solir.clef.v1.SessionSteerRequest
-	(*SessionSteerResponse)(nil),      // 10: solir.clef.v1.SessionSteerResponse
-	(*SessionQueueUpsertRequest)(nil), // 11: solir.clef.v1.SessionQueueUpsertRequest
-	(*SessionQueueListRequest)(nil),   // 12: solir.clef.v1.SessionQueueListRequest
-	(*SessionQueueListResponse)(nil),  // 13: solir.clef.v1.SessionQueueListResponse
-	(*SetSessionPinnedRequest)(nil),   // 14: solir.clef.v1.SetSessionPinnedRequest
-	(*SubagentActivity)(nil),          // 15: solir.clef.v1.SubagentActivity
-	(*PlanStep)(nil),                  // 16: solir.clef.v1.PlanStep
-	(*PlanGoalState)(nil),             // 17: solir.clef.v1.PlanGoalState
-	(*DurableExitProof)(nil),          // 18: solir.clef.v1.DurableExitProof
-	(*DagTask)(nil),                   // 19: solir.clef.v1.DagTask
-	(*DecisionGate)(nil),              // 20: solir.clef.v1.DecisionGate
-	(*DagSnapshot)(nil),               // 21: solir.clef.v1.DagSnapshot
-	(*DagGetRequest)(nil),             // 22: solir.clef.v1.DagGetRequest
-	(*DagDispatchRequest)(nil),        // 23: solir.clef.v1.DagDispatchRequest
-	(*DagGateCreateRequest)(nil),      // 24: solir.clef.v1.DagGateCreateRequest
-	(*DagDispatchResponse)(nil),       // 25: solir.clef.v1.DagDispatchResponse
-	(*DagGateResolveRequest)(nil),     // 26: solir.clef.v1.DagGateResolveRequest
-	(*TrustLedgerEntry)(nil),          // 27: solir.clef.v1.TrustLedgerEntry
-	(*TrustLedgerListResponse)(nil),   // 28: solir.clef.v1.TrustLedgerListResponse
-	(*TrustLedgerSetRequest)(nil),     // 29: solir.clef.v1.TrustLedgerSetRequest
-	(*AgentPermissionChange)(nil),     // 30: solir.clef.v1.AgentPermissionChange
-	(*GuardianPolicy)(nil),            // 31: solir.clef.v1.GuardianPolicy
-	(*AuditReceipt)(nil),              // 32: solir.clef.v1.AuditReceipt
-	(*AuditReceiptsListRequest)(nil),  // 33: solir.clef.v1.AuditReceiptsListRequest
-	(*AuditReceiptsListResponse)(nil), // 34: solir.clef.v1.AuditReceiptsListResponse
-	(*GuardianOverrideRequest)(nil),   // 35: solir.clef.v1.GuardianOverrideRequest
-	nil,                               // 36: solir.clef.v1.GuardianPolicy.AgentModesEntry
-	(RiskLevel)(0),                    // 37: solir.clef.v1.RiskLevel
+	(QueueMutationKind)(0),              // 0: solir.clef.v1.QueueMutationKind
+	(SubagentStatus)(0),                 // 1: solir.clef.v1.SubagentStatus
+	(PlanStepStatus)(0),                 // 2: solir.clef.v1.PlanStepStatus
+	(DagTaskStatus)(0),                  // 3: solir.clef.v1.DagTaskStatus
+	(TrustEntryKind)(0),                 // 4: solir.clef.v1.TrustEntryKind
+	(TrustEntryStatus)(0),               // 5: solir.clef.v1.TrustEntryStatus
+	(GuardianDecisionKind)(0),           // 6: solir.clef.v1.GuardianDecisionKind
+	(*FollowUpContext)(nil),             // 7: solir.clef.v1.FollowUpContext
+	(*QueuedMessage)(nil),               // 8: solir.clef.v1.QueuedMessage
+	(*SessionSteerRequest)(nil),         // 9: solir.clef.v1.SessionSteerRequest
+	(*SessionSteerResponse)(nil),        // 10: solir.clef.v1.SessionSteerResponse
+	(*SessionQueueUpsertRequest)(nil),   // 11: solir.clef.v1.SessionQueueUpsertRequest
+	(*SessionQueueListRequest)(nil),     // 12: solir.clef.v1.SessionQueueListRequest
+	(*SessionQueueListResponse)(nil),    // 13: solir.clef.v1.SessionQueueListResponse
+	(*SetSessionPinnedRequest)(nil),     // 14: solir.clef.v1.SetSessionPinnedRequest
+	(*SubagentActivity)(nil),            // 15: solir.clef.v1.SubagentActivity
+	(*PlanStep)(nil),                    // 16: solir.clef.v1.PlanStep
+	(*PlanGoalState)(nil),               // 17: solir.clef.v1.PlanGoalState
+	(*DurableExitProof)(nil),            // 18: solir.clef.v1.DurableExitProof
+	(*DagTask)(nil),                     // 19: solir.clef.v1.DagTask
+	(*DecisionGate)(nil),                // 20: solir.clef.v1.DecisionGate
+	(*DagSnapshot)(nil),                 // 21: solir.clef.v1.DagSnapshot
+	(*DagGetRequest)(nil),               // 22: solir.clef.v1.DagGetRequest
+	(*DagDispatchRequest)(nil),          // 23: solir.clef.v1.DagDispatchRequest
+	(*DagGateCreateRequest)(nil),        // 24: solir.clef.v1.DagGateCreateRequest
+	(*DagDispatchResponse)(nil),         // 25: solir.clef.v1.DagDispatchResponse
+	(*DagGateResolveRequest)(nil),       // 26: solir.clef.v1.DagGateResolveRequest
+	(*TrustLedgerEntry)(nil),            // 27: solir.clef.v1.TrustLedgerEntry
+	(*TrustLedgerListResponse)(nil),     // 28: solir.clef.v1.TrustLedgerListResponse
+	(*TrustLedgerSetRequest)(nil),       // 29: solir.clef.v1.TrustLedgerSetRequest
+	(*AgentPermissionChange)(nil),       // 30: solir.clef.v1.AgentPermissionChange
+	(*GuardianPolicy)(nil),              // 31: solir.clef.v1.GuardianPolicy
+	(*AuditReceipt)(nil),                // 32: solir.clef.v1.AuditReceipt
+	(*AuditReceiptsListRequest)(nil),    // 33: solir.clef.v1.AuditReceiptsListRequest
+	(*AuditReceiptsListResponse)(nil),   // 34: solir.clef.v1.AuditReceiptsListResponse
+	(*GuardianOverrideRequest)(nil),     // 35: solir.clef.v1.GuardianOverrideRequest
+	(*SessionQueueRecoverRequest)(nil),  // 36: solir.clef.v1.SessionQueueRecoverRequest
+	(*SessionQueueRecoverResponse)(nil), // 37: solir.clef.v1.SessionQueueRecoverResponse
+	nil,                                 // 38: solir.clef.v1.GuardianPolicy.AgentModesEntry
+	(RiskLevel)(0),                      // 39: solir.clef.v1.RiskLevel
 }
 var file_solir_clef_v1_orchestration_proto_depIdxs = []int32{
 	7,  // 0: solir.clef.v1.QueuedMessage.follow_up:type_name -> solir.clef.v1.FollowUpContext
@@ -3114,17 +3263,18 @@ var file_solir_clef_v1_orchestration_proto_depIdxs = []int32{
 	5,  // 14: solir.clef.v1.TrustLedgerEntry.status:type_name -> solir.clef.v1.TrustEntryStatus
 	27, // 15: solir.clef.v1.TrustLedgerListResponse.entries:type_name -> solir.clef.v1.TrustLedgerEntry
 	4,  // 16: solir.clef.v1.TrustLedgerSetRequest.kind:type_name -> solir.clef.v1.TrustEntryKind
-	36, // 17: solir.clef.v1.GuardianPolicy.agent_modes:type_name -> solir.clef.v1.GuardianPolicy.AgentModesEntry
+	38, // 17: solir.clef.v1.GuardianPolicy.agent_modes:type_name -> solir.clef.v1.GuardianPolicy.AgentModesEntry
 	30, // 18: solir.clef.v1.GuardianPolicy.change:type_name -> solir.clef.v1.AgentPermissionChange
-	37, // 19: solir.clef.v1.AuditReceipt.risk_level:type_name -> solir.clef.v1.RiskLevel
+	39, // 19: solir.clef.v1.AuditReceipt.risk_level:type_name -> solir.clef.v1.RiskLevel
 	6,  // 20: solir.clef.v1.AuditReceipt.decision:type_name -> solir.clef.v1.GuardianDecisionKind
 	32, // 21: solir.clef.v1.AuditReceiptsListResponse.receipts:type_name -> solir.clef.v1.AuditReceipt
 	31, // 22: solir.clef.v1.AuditReceiptsListResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	8,  // 23: solir.clef.v1.SessionQueueRecoverResponse.items:type_name -> solir.clef.v1.QueuedMessage
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_orchestration_proto_init() }
@@ -3140,7 +3290,7 @@ func file_solir_clef_v1_orchestration_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_orchestration_proto_rawDesc), len(file_solir_clef_v1_orchestration_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   30,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

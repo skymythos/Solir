@@ -85,6 +85,9 @@ export interface SessionContextUsage {
 }
 
 export interface SessionSearchHitSummary {
+  readonly blockId?: string;
+  readonly eventSeq?: number;
+  readonly epoch?: number;
   readonly sessionId: string;
   readonly title: string;
   readonly cli: string;

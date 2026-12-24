@@ -313,3 +313,17 @@ message GuardianOverrideRequest {
   string receipt_id = 1;
   string comment = 2;
 }
+
+message SessionQueueRecoverRequest {
+  string session_id = 1;
+  string action = 2;
+  string item_id = 3;
+  string prompt = 4;
+  string expected_run_id = 5;
+  int64 expected_epoch = 6;
+}
+
+message SessionQueueRecoverResponse {
+  string status = 1;
+  repeated QueuedMessage items = 2;
+}

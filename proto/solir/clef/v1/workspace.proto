@@ -989,3 +989,78 @@ message CodeNavigationResponse {
   repeated string capabilities = 7;
   string progress = 8;
 }
+
+message GitHubReviewRequest {
+  string project_id = 1;
+  string session_id = 2;
+  string action = 3;
+  string revision = 4;
+  string thread_id = 5;
+  string body = 6;
+  int32 number = 7;
+}
+
+message GitHubReviewComment {
+  string id = 1;
+  string author = 2;
+  string body = 3;
+  string created_at = 4;
+  string url = 5;
+  bool is_bot = 6;
+}
+
+message GitHubReviewThread {
+  string id = 1;
+  string path = 2;
+  int32 line = 3;
+  bool resolved = 4;
+  bool outdated = 5;
+  bool can_resolve = 6;
+  bool can_reply = 7;
+  repeated GitHubReviewComment comments = 8;
+  bool partial = 9;
+  string diff_hunk = 10;
+  bool left_side = 11;
+}
+
+message GitHubReviewFile {
+  string path = 1;
+  int32 additions = 2;
+  int32 deletions = 3;
+  string patch = 4;
+  string previous_path = 5;
+  string change = 6;
+}
+
+message GitHubReviewEvent {
+  string id = 1;
+  string kind = 2;
+  string author = 3;
+  string created_at = 4;
+  string url = 5;
+  string subject = 6;
+  bool is_bot = 7;
+}
+
+message GitHubReviewer {
+  string name = 1;
+  string state = 2;
+}
+
+message GitHubReview {
+  GitHubPullRequestStatusResponse status = 1;
+  string repository = 2;
+  string author = 3;
+  string body = 4;
+  string revision = 5;
+  string head = 6;
+  repeated GitHubReviewComment comments = 7;
+  repeated GitHubReviewThread threads = 8;
+  repeated GitHubReviewFile files = 9;
+  bool partial = 10;
+  string viewer = 11;
+  repeated GitHubReviewEvent events = 12;
+  repeated GitHubReviewer reviewers = 13;
+  string created_at = 14;
+  bool files_loaded = 15;
+}

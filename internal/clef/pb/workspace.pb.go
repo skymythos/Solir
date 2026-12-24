@@ -9382,6 +9382,690 @@ func (x *CodeNavigationResponse) GetProgress() string {
 	return ""
 }
 
+type GitHubReviewRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Action        string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
+	Revision      string                 `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
+	ThreadId      string                 `protobuf:"bytes,5,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
+	Body          string                 `protobuf:"bytes,6,opt,name=body,proto3" json:"body,omitempty"`
+	Number        int32                  `protobuf:"varint,7,opt,name=number,proto3" json:"number,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubReviewRequest) Reset() {
+	*x = GitHubReviewRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[126]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubReviewRequest) ProtoMessage() {}
+
+func (x *GitHubReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[126]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubReviewRequest.ProtoReflect.Descriptor instead.
+func (*GitHubReviewRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{126}
+}
+
+func (x *GitHubReviewRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *GitHubReviewRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *GitHubReviewRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *GitHubReviewRequest) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *GitHubReviewRequest) GetThreadId() string {
+	if x != nil {
+		return x.ThreadId
+	}
+	return ""
+}
+
+func (x *GitHubReviewRequest) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *GitHubReviewRequest) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+type GitHubReviewComment struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Author        string                 `protobuf:"bytes,2,opt,name=author,proto3" json:"author,omitempty"`
+	Body          string                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Url           string                 `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+	IsBot         bool                   `protobuf:"varint,6,opt,name=is_bot,json=isBot,proto3" json:"is_bot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubReviewComment) Reset() {
+	*x = GitHubReviewComment{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[127]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubReviewComment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubReviewComment) ProtoMessage() {}
+
+func (x *GitHubReviewComment) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[127]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubReviewComment.ProtoReflect.Descriptor instead.
+func (*GitHubReviewComment) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{127}
+}
+
+func (x *GitHubReviewComment) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *GitHubReviewComment) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *GitHubReviewComment) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *GitHubReviewComment) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *GitHubReviewComment) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *GitHubReviewComment) GetIsBot() bool {
+	if x != nil {
+		return x.IsBot
+	}
+	return false
+}
+
+type GitHubReviewThread struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Line          int32                  `protobuf:"varint,3,opt,name=line,proto3" json:"line,omitempty"`
+	Resolved      bool                   `protobuf:"varint,4,opt,name=resolved,proto3" json:"resolved,omitempty"`
+	Outdated      bool                   `protobuf:"varint,5,opt,name=outdated,proto3" json:"outdated,omitempty"`
+	CanResolve    bool                   `protobuf:"varint,6,opt,name=can_resolve,json=canResolve,proto3" json:"can_resolve,omitempty"`
+	CanReply      bool                   `protobuf:"varint,7,opt,name=can_reply,json=canReply,proto3" json:"can_reply,omitempty"`
+	Comments      []*GitHubReviewComment `protobuf:"bytes,8,rep,name=comments,proto3" json:"comments,omitempty"`
+	Partial       bool                   `protobuf:"varint,9,opt,name=partial,proto3" json:"partial,omitempty"`
+	DiffHunk      string                 `protobuf:"bytes,10,opt,name=diff_hunk,json=diffHunk,proto3" json:"diff_hunk,omitempty"`
+	LeftSide      bool                   `protobuf:"varint,11,opt,name=left_side,json=leftSide,proto3" json:"left_side,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubReviewThread) Reset() {
+	*x = GitHubReviewThread{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[128]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubReviewThread) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubReviewThread) ProtoMessage() {}
+
+func (x *GitHubReviewThread) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[128]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubReviewThread.ProtoReflect.Descriptor instead.
+func (*GitHubReviewThread) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{128}
+}
+
+func (x *GitHubReviewThread) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *GitHubReviewThread) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *GitHubReviewThread) GetLine() int32 {
+	if x != nil {
+		return x.Line
+	}
+	return 0
+}
+
+func (x *GitHubReviewThread) GetResolved() bool {
+	if x != nil {
+		return x.Resolved
+	}
+	return false
+}
+
+func (x *GitHubReviewThread) GetOutdated() bool {
+	if x != nil {
+		return x.Outdated
+	}
+	return false
+}
+
+func (x *GitHubReviewThread) GetCanResolve() bool {
+	if x != nil {
+		return x.CanResolve
+	}
+	return false
+}
+
+func (x *GitHubReviewThread) GetCanReply() bool {
+	if x != nil {
+		return x.CanReply
+	}
+	return false
+}
+
+func (x *GitHubReviewThread) GetComments() []*GitHubReviewComment {
+	if x != nil {
+		return x.Comments
+	}
+	return nil
+}
+
+func (x *GitHubReviewThread) GetPartial() bool {
+	if x != nil {
+		return x.Partial
+	}
+	return false
+}
+
+func (x *GitHubReviewThread) GetDiffHunk() string {
+	if x != nil {
+		return x.DiffHunk
+	}
+	return ""
+}
+
+func (x *GitHubReviewThread) GetLeftSide() bool {
+	if x != nil {
+		return x.LeftSide
+	}
+	return false
+}
+
+type GitHubReviewFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Additions     int32                  `protobuf:"varint,2,opt,name=additions,proto3" json:"additions,omitempty"`
+	Deletions     int32                  `protobuf:"varint,3,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	Patch         string                 `protobuf:"bytes,4,opt,name=patch,proto3" json:"patch,omitempty"`
+	PreviousPath  string                 `protobuf:"bytes,5,opt,name=previous_path,json=previousPath,proto3" json:"previous_path,omitempty"`
+	Change        string                 `protobuf:"bytes,6,opt,name=change,proto3" json:"change,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubReviewFile) Reset() {
+	*x = GitHubReviewFile{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[129]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubReviewFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubReviewFile) ProtoMessage() {}
+
+func (x *GitHubReviewFile) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[129]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubReviewFile.ProtoReflect.Descriptor instead.
+func (*GitHubReviewFile) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{129}
+}
+
+func (x *GitHubReviewFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *GitHubReviewFile) GetAdditions() int32 {
+	if x != nil {
+		return x.Additions
+	}
+	return 0
+}
+
+func (x *GitHubReviewFile) GetDeletions() int32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
+func (x *GitHubReviewFile) GetPatch() string {
+	if x != nil {
+		return x.Patch
+	}
+	return ""
+}
+
+func (x *GitHubReviewFile) GetPreviousPath() string {
+	if x != nil {
+		return x.PreviousPath
+	}
+	return ""
+}
+
+func (x *GitHubReviewFile) GetChange() string {
+	if x != nil {
+		return x.Change
+	}
+	return ""
+}
+
+type GitHubReviewEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Author        string                 `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Url           string                 `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+	Subject       string                 `protobuf:"bytes,6,opt,name=subject,proto3" json:"subject,omitempty"`
+	IsBot         bool                   `protobuf:"varint,7,opt,name=is_bot,json=isBot,proto3" json:"is_bot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubReviewEvent) Reset() {
+	*x = GitHubReviewEvent{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[130]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubReviewEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubReviewEvent) ProtoMessage() {}
+
+func (x *GitHubReviewEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[130]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubReviewEvent.ProtoReflect.Descriptor instead.
+func (*GitHubReviewEvent) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{130}
+}
+
+func (x *GitHubReviewEvent) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *GitHubReviewEvent) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *GitHubReviewEvent) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *GitHubReviewEvent) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *GitHubReviewEvent) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *GitHubReviewEvent) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *GitHubReviewEvent) GetIsBot() bool {
+	if x != nil {
+		return x.IsBot
+	}
+	return false
+}
+
+type GitHubReviewer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubReviewer) Reset() {
+	*x = GitHubReviewer{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[131]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubReviewer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubReviewer) ProtoMessage() {}
+
+func (x *GitHubReviewer) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[131]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubReviewer.ProtoReflect.Descriptor instead.
+func (*GitHubReviewer) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{131}
+}
+
+func (x *GitHubReviewer) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GitHubReviewer) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+type GitHubReview struct {
+	state         protoimpl.MessageState           `protogen:"open.v1"`
+	Status        *GitHubPullRequestStatusResponse `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	Repository    string                           `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	Author        string                           `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	Body          string                           `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
+	Revision      string                           `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	Head          string                           `protobuf:"bytes,6,opt,name=head,proto3" json:"head,omitempty"`
+	Comments      []*GitHubReviewComment           `protobuf:"bytes,7,rep,name=comments,proto3" json:"comments,omitempty"`
+	Threads       []*GitHubReviewThread            `protobuf:"bytes,8,rep,name=threads,proto3" json:"threads,omitempty"`
+	Files         []*GitHubReviewFile              `protobuf:"bytes,9,rep,name=files,proto3" json:"files,omitempty"`
+	Partial       bool                             `protobuf:"varint,10,opt,name=partial,proto3" json:"partial,omitempty"`
+	Viewer        string                           `protobuf:"bytes,11,opt,name=viewer,proto3" json:"viewer,omitempty"`
+	Events        []*GitHubReviewEvent             `protobuf:"bytes,12,rep,name=events,proto3" json:"events,omitempty"`
+	Reviewers     []*GitHubReviewer                `protobuf:"bytes,13,rep,name=reviewers,proto3" json:"reviewers,omitempty"`
+	CreatedAt     string                           `protobuf:"bytes,14,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	FilesLoaded   bool                             `protobuf:"varint,15,opt,name=files_loaded,json=filesLoaded,proto3" json:"files_loaded,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubReview) Reset() {
+	*x = GitHubReview{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[132]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubReview) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubReview) ProtoMessage() {}
+
+func (x *GitHubReview) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[132]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubReview.ProtoReflect.Descriptor instead.
+func (*GitHubReview) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{132}
+}
+
+func (x *GitHubReview) GetStatus() *GitHubPullRequestStatusResponse {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+func (x *GitHubReview) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *GitHubReview) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *GitHubReview) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *GitHubReview) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *GitHubReview) GetHead() string {
+	if x != nil {
+		return x.Head
+	}
+	return ""
+}
+
+func (x *GitHubReview) GetComments() []*GitHubReviewComment {
+	if x != nil {
+		return x.Comments
+	}
+	return nil
+}
+
+func (x *GitHubReview) GetThreads() []*GitHubReviewThread {
+	if x != nil {
+		return x.Threads
+	}
+	return nil
+}
+
+func (x *GitHubReview) GetFiles() []*GitHubReviewFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *GitHubReview) GetPartial() bool {
+	if x != nil {
+		return x.Partial
+	}
+	return false
+}
+
+func (x *GitHubReview) GetViewer() string {
+	if x != nil {
+		return x.Viewer
+	}
+	return ""
+}
+
+func (x *GitHubReview) GetEvents() []*GitHubReviewEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *GitHubReview) GetReviewers() []*GitHubReviewer {
+	if x != nil {
+		return x.Reviewers
+	}
+	return nil
+}
+
+func (x *GitHubReview) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *GitHubReview) GetFilesLoaded() bool {
+	if x != nil {
+		return x.FilesLoaded
+	}
+	return false
+}
+
 var File_solir_clef_v1_workspace_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_workspace_proto_rawDesc = "" +
@@ -10289,7 +10973,78 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"incomplete\x12\x16\n" +
 	"\x06detail\x18\x06 \x01(\tR\x06detail\x12\"\n" +
 	"\fcapabilities\x18\a \x03(\tR\fcapabilities\x12\x1a\n" +
-	"\bprogress\x18\b \x01(\tR\bprogress*`\n" +
+	"\bprogress\x18\b \x01(\tR\bprogress\"\xd0\x01\n" +
+	"\x13GitHubReviewRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x16\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\x12\x1a\n" +
+	"\brevision\x18\x04 \x01(\tR\brevision\x12\x1b\n" +
+	"\tthread_id\x18\x05 \x01(\tR\bthreadId\x12\x12\n" +
+	"\x04body\x18\x06 \x01(\tR\x04body\x12\x16\n" +
+	"\x06number\x18\a \x01(\x05R\x06number\"\x99\x01\n" +
+	"\x13GitHubReviewComment\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06author\x18\x02 \x01(\tR\x06author\x12\x12\n" +
+	"\x04body\x18\x03 \x01(\tR\x04body\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x04 \x01(\tR\tcreatedAt\x12\x10\n" +
+	"\x03url\x18\x05 \x01(\tR\x03url\x12\x15\n" +
+	"\x06is_bot\x18\x06 \x01(\bR\x05isBot\"\xd6\x02\n" +
+	"\x12GitHubReviewThread\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
+	"\x04line\x18\x03 \x01(\x05R\x04line\x12\x1a\n" +
+	"\bresolved\x18\x04 \x01(\bR\bresolved\x12\x1a\n" +
+	"\boutdated\x18\x05 \x01(\bR\boutdated\x12\x1f\n" +
+	"\vcan_resolve\x18\x06 \x01(\bR\n" +
+	"canResolve\x12\x1b\n" +
+	"\tcan_reply\x18\a \x01(\bR\bcanReply\x12>\n" +
+	"\bcomments\x18\b \x03(\v2\".solir.clef.v1.GitHubReviewCommentR\bcomments\x12\x18\n" +
+	"\apartial\x18\t \x01(\bR\apartial\x12\x1b\n" +
+	"\tdiff_hunk\x18\n" +
+	" \x01(\tR\bdiffHunk\x12\x1b\n" +
+	"\tleft_side\x18\v \x01(\bR\bleftSide\"\xb5\x01\n" +
+	"\x10GitHubReviewFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1c\n" +
+	"\tadditions\x18\x02 \x01(\x05R\tadditions\x12\x1c\n" +
+	"\tdeletions\x18\x03 \x01(\x05R\tdeletions\x12\x14\n" +
+	"\x05patch\x18\x04 \x01(\tR\x05patch\x12#\n" +
+	"\rprevious_path\x18\x05 \x01(\tR\fpreviousPath\x12\x16\n" +
+	"\x06change\x18\x06 \x01(\tR\x06change\"\xb1\x01\n" +
+	"\x11GitHubReviewEvent\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06author\x18\x03 \x01(\tR\x06author\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x04 \x01(\tR\tcreatedAt\x12\x10\n" +
+	"\x03url\x18\x05 \x01(\tR\x03url\x12\x18\n" +
+	"\asubject\x18\x06 \x01(\tR\asubject\x12\x15\n" +
+	"\x06is_bot\x18\a \x01(\bR\x05isBot\":\n" +
+	"\x0eGitHubReviewer\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\"\xf1\x04\n" +
+	"\fGitHubReview\x12F\n" +
+	"\x06status\x18\x01 \x01(\v2..solir.clef.v1.GitHubPullRequestStatusResponseR\x06status\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x02 \x01(\tR\n" +
+	"repository\x12\x16\n" +
+	"\x06author\x18\x03 \x01(\tR\x06author\x12\x12\n" +
+	"\x04body\x18\x04 \x01(\tR\x04body\x12\x1a\n" +
+	"\brevision\x18\x05 \x01(\tR\brevision\x12\x12\n" +
+	"\x04head\x18\x06 \x01(\tR\x04head\x12>\n" +
+	"\bcomments\x18\a \x03(\v2\".solir.clef.v1.GitHubReviewCommentR\bcomments\x12;\n" +
+	"\athreads\x18\b \x03(\v2!.solir.clef.v1.GitHubReviewThreadR\athreads\x125\n" +
+	"\x05files\x18\t \x03(\v2\x1f.solir.clef.v1.GitHubReviewFileR\x05files\x12\x18\n" +
+	"\apartial\x18\n" +
+	" \x01(\bR\apartial\x12\x16\n" +
+	"\x06viewer\x18\v \x01(\tR\x06viewer\x128\n" +
+	"\x06events\x18\f \x03(\v2 .solir.clef.v1.GitHubReviewEventR\x06events\x12;\n" +
+	"\treviewers\x18\r \x03(\v2\x1d.solir.clef.v1.GitHubReviewerR\treviewers\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x0e \x01(\tR\tcreatedAt\x12!\n" +
+	"\ffiles_loaded\x18\x0f \x01(\bR\vfilesLoaded*`\n" +
 	"\n" +
 	"PtyProfile\x12\x1b\n" +
 	"\x17PTY_PROFILE_UNSPECIFIED\x10\x00\x12\x19\n" +
@@ -10309,7 +11064,7 @@ func file_solir_clef_v1_workspace_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 134)
+var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 141)
 var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(PtyProfile)(0),                         // 0: solir.clef.v1.PtyProfile
 	(*Project)(nil),                         // 1: solir.clef.v1.Project
@@ -10438,37 +11193,44 @@ var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(*CodeNavigationRequest)(nil),           // 124: solir.clef.v1.CodeNavigationRequest
 	(*CodeLocation)(nil),                    // 125: solir.clef.v1.CodeLocation
 	(*CodeNavigationResponse)(nil),          // 126: solir.clef.v1.CodeNavigationResponse
-	nil,                                     // 127: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	nil,                                     // 128: solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
-	nil,                                     // 129: solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	nil,                                     // 130: solir.clef.v1.MaasProvider.ModelProtocolsEntry
-	nil,                                     // 131: solir.clef.v1.MaasState.CliRoutingEntry
-	nil,                                     // 132: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	nil,                                     // 133: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
-	nil,                                     // 134: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
-	(ExecutionEnvironment)(0),               // 135: solir.clef.v1.ExecutionEnvironment
-	(PermissionMode)(0),                     // 136: solir.clef.v1.PermissionMode
-	(*SandboxSettings)(nil),                 // 137: solir.clef.v1.SandboxSettings
-	(*Session)(nil),                         // 138: solir.clef.v1.Session
-	(*ToolEntry)(nil),                       // 139: solir.clef.v1.ToolEntry
-	(*ApprovalRecord)(nil),                  // 140: solir.clef.v1.ApprovalRecord
-	(*StreamBlock)(nil),                     // 141: solir.clef.v1.StreamBlock
-	(*ConnectorSnapshot)(nil),               // 142: solir.clef.v1.ConnectorSnapshot
-	(*GuardianPolicy)(nil),                  // 143: solir.clef.v1.GuardianPolicy
+	(*GitHubReviewRequest)(nil),             // 127: solir.clef.v1.GitHubReviewRequest
+	(*GitHubReviewComment)(nil),             // 128: solir.clef.v1.GitHubReviewComment
+	(*GitHubReviewThread)(nil),              // 129: solir.clef.v1.GitHubReviewThread
+	(*GitHubReviewFile)(nil),                // 130: solir.clef.v1.GitHubReviewFile
+	(*GitHubReviewEvent)(nil),               // 131: solir.clef.v1.GitHubReviewEvent
+	(*GitHubReviewer)(nil),                  // 132: solir.clef.v1.GitHubReviewer
+	(*GitHubReview)(nil),                    // 133: solir.clef.v1.GitHubReview
+	nil,                                     // 134: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	nil,                                     // 135: solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
+	nil,                                     // 136: solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	nil,                                     // 137: solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	nil,                                     // 138: solir.clef.v1.MaasState.CliRoutingEntry
+	nil,                                     // 139: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	nil,                                     // 140: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	nil,                                     // 141: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	(ExecutionEnvironment)(0),               // 142: solir.clef.v1.ExecutionEnvironment
+	(PermissionMode)(0),                     // 143: solir.clef.v1.PermissionMode
+	(*SandboxSettings)(nil),                 // 144: solir.clef.v1.SandboxSettings
+	(*Session)(nil),                         // 145: solir.clef.v1.Session
+	(*ToolEntry)(nil),                       // 146: solir.clef.v1.ToolEntry
+	(*ApprovalRecord)(nil),                  // 147: solir.clef.v1.ApprovalRecord
+	(*StreamBlock)(nil),                     // 148: solir.clef.v1.StreamBlock
+	(*ConnectorSnapshot)(nil),               // 149: solir.clef.v1.ConnectorSnapshot
+	(*GuardianPolicy)(nil),                  // 150: solir.clef.v1.GuardianPolicy
 }
 var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
-	135, // 0: solir.clef.v1.Project.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	135, // 1: solir.clef.v1.CreateProjectRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	142, // 0: solir.clef.v1.Project.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	142, // 1: solir.clef.v1.CreateProjectRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
 	5,   // 2: solir.clef.v1.ListThreadsResponse.threads:type_name -> solir.clef.v1.SessionThread
-	127, // 3: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	128, // 4: solir.clef.v1.CliRuntimeInfo.model_context_windows:type_name -> solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
+	134, // 3: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	135, // 4: solir.clef.v1.CliRuntimeInfo.model_context_windows:type_name -> solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
 	12,  // 5: solir.clef.v1.MaasProvider.models:type_name -> solir.clef.v1.MaasModel
-	129, // 6: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	130, // 7: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	136, // 6: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	137, // 7: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
 	13,  // 8: solir.clef.v1.MaasState.providers:type_name -> solir.clef.v1.MaasProvider
-	131, // 9: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
-	132, // 10: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	133, // 11: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	138, // 9: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
+	139, // 10: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	140, // 11: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
 	22,  // 12: solir.clef.v1.ProjectDiffResponse.files:type_name -> solir.clef.v1.DiffFile
 	24,  // 13: solir.clef.v1.ProjectDiffResponse.preview:type_name -> solir.clef.v1.ReviewMedia
 	87,  // 14: solir.clef.v1.ProjectDiffResponse.review_status:type_name -> solir.clef.v1.GitStatusResponse
@@ -10480,7 +11242,7 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	33,  // 20: solir.clef.v1.ReadFileResponse.attribution:type_name -> solir.clef.v1.FileAttribution
 	37,  // 21: solir.clef.v1.ListProfilesResponse.profiles:type_name -> solir.clef.v1.AgentProfile
 	42,  // 22: solir.clef.v1.ListAutomationsResponse.automations:type_name -> solir.clef.v1.Automation
-	136, // 23: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
+	143, // 23: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
 	0,   // 24: solir.clef.v1.PtySessionInfo.profile:type_name -> solir.clef.v1.PtyProfile
 	52,  // 25: solir.clef.v1.TerminalSourcesResponse.roots:type_name -> solir.clef.v1.TerminalSource
 	52,  // 26: solir.clef.v1.TerminalSourcesResponse.available:type_name -> solir.clef.v1.TerminalSource
@@ -10490,24 +11252,24 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	51,  // 30: solir.clef.v1.PtyResizeResponse.session:type_name -> solir.clef.v1.PtySessionInfo
 	63,  // 31: solir.clef.v1.WorktreeListResponse.worktrees:type_name -> solir.clef.v1.WorktreeInfo
 	63,  // 32: solir.clef.v1.WorktreeCreateResponse.worktree:type_name -> solir.clef.v1.WorktreeInfo
-	136, // 33: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	143, // 33: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
 	48,  // 34: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
-	137, // 35: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
+	144, // 35: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
 	50,  // 36: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
 	1,   // 37: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
-	138, // 38: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
+	145, // 38: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
 	37,  // 39: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
-	139, // 40: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
-	140, // 41: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
-	141, // 42: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
+	146, // 40: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
+	147, // 41: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
+	148, // 42: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
 	9,   // 43: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
 	10,  // 44: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
 	11,  // 45: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
 	15,  // 46: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
-	134, // 47: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	141, // 47: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
 	42,  // 48: solir.clef.v1.BootstrapResponse.automations:type_name -> solir.clef.v1.Automation
-	142, // 49: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
-	143, // 50: solir.clef.v1.BootstrapResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
+	149, // 49: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
+	150, // 50: solir.clef.v1.BootstrapResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
 	75,  // 51: solir.clef.v1.ListProjectArtifactsResponse.artifacts:type_name -> solir.clef.v1.ProjectArtifact
 	75,  // 52: solir.clef.v1.ReadProjectArtifactResponse.artifact:type_name -> solir.clef.v1.ProjectArtifact
 	85,  // 53: solir.clef.v1.GitStatusResponse.files:type_name -> solir.clef.v1.GitFileStatus
@@ -10524,15 +11286,22 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	121, // 64: solir.clef.v1.NavigationSettingsResponse.candidates:type_name -> solir.clef.v1.LanguageServer
 	121, // 65: solir.clef.v1.CodeNavigationResponse.server:type_name -> solir.clef.v1.LanguageServer
 	125, // 66: solir.clef.v1.CodeNavigationResponse.locations:type_name -> solir.clef.v1.CodeLocation
-	8,   // 67: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
-	8,   // 68: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	14,  // 69: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
-	8,   // 70: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	71,  // [71:71] is the sub-list for method output_type
-	71,  // [71:71] is the sub-list for method input_type
-	71,  // [71:71] is the sub-list for extension type_name
-	71,  // [71:71] is the sub-list for extension extendee
-	0,   // [0:71] is the sub-list for field type_name
+	128, // 67: solir.clef.v1.GitHubReviewThread.comments:type_name -> solir.clef.v1.GitHubReviewComment
+	114, // 68: solir.clef.v1.GitHubReview.status:type_name -> solir.clef.v1.GitHubPullRequestStatusResponse
+	128, // 69: solir.clef.v1.GitHubReview.comments:type_name -> solir.clef.v1.GitHubReviewComment
+	129, // 70: solir.clef.v1.GitHubReview.threads:type_name -> solir.clef.v1.GitHubReviewThread
+	130, // 71: solir.clef.v1.GitHubReview.files:type_name -> solir.clef.v1.GitHubReviewFile
+	131, // 72: solir.clef.v1.GitHubReview.events:type_name -> solir.clef.v1.GitHubReviewEvent
+	132, // 73: solir.clef.v1.GitHubReview.reviewers:type_name -> solir.clef.v1.GitHubReviewer
+	8,   // 74: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
+	8,   // 75: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	14,  // 76: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
+	8,   // 77: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	78,  // [78:78] is the sub-list for method output_type
+	78,  // [78:78] is the sub-list for method input_type
+	78,  // [78:78] is the sub-list for extension type_name
+	78,  // [78:78] is the sub-list for extension extendee
+	0,   // [0:78] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_workspace_proto_init() }
@@ -10553,7 +11322,7 @@ func file_solir_clef_v1_workspace_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_workspace_proto_rawDesc), len(file_solir_clef_v1_workspace_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   134,
+			NumMessages:   141,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
