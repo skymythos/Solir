@@ -34,6 +34,7 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 			Id:                   id,
 			Name:                 name,
 			Cmd:                  id,
+			Capabilities:         agentCapabilities(g.adapters.Capabilities(id)),
 			Path:                 entry.BinaryPath,
 			Ver:                  entry.Version,
 			DefaultModel:         cat.DefaultModel,

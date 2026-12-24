@@ -127,6 +127,7 @@ export interface EventEnvelope {
 }
 
 export interface SessionSummary {
+  readonly compactReady?: boolean;
   readonly goal?: import("./clefReexports").SessionGoal;
   readonly goalVersion?: number;
   readonly latestRun?: import("./clefReexports").TurnEvent;

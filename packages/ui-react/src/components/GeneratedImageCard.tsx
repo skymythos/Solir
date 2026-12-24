@@ -1,6 +1,7 @@
 import { ImageDownload } from "./ImageDownload";
 import type { StreamBlock } from "@solir/protocol";
 import { ImagePlus, RefreshCcw, ScanLine } from "lucide-react";
+import { supportsAgentFeature } from "@solir/stave";
 import { useState } from "react";
 import { useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
 import { usePicture } from "../primitives/usePicture";
@@ -14,7 +15,7 @@ export function ImageMenuEntry({ close }: { readonly close: () => void }) {
   const dispatch = useDispatch();
   const draft = useSlice((s) => s.composerDraft);
   const viewKey = useSlice((s) => s.sessionViewKey);
-  const supported = useSlice((s) => s.selectedCli === "codex");
+  const supported = useSlice((s) => supportsAgentFeature(s, "imageGeneration"));
   if (!supported) return null;
   return (
     <button
@@ -59,6 +60,9 @@ function Regenerate({ block }: { readonly block: StreamBlock }) {
   const { t } = useI18n();
   const viewKey = useSlice((s) => s.sessionViewKey);
   const draft = useSlice((s) => s.composerDraft);
+  const supported = useSlice(
+    (s) => s.activeSessionId === block.sessionId && supportsAgentFeature(s, "imageGeneration")
+  );
   const description = useSlice((s) => {
     if (!block.meta?.isError && block.content) return block.content;
     const ids = s.blockIdsBySession[block.sessionId];
@@ -68,6 +72,7 @@ function Regenerate({ block }: { readonly block: StreamBlock }) {
       .find((b) => b?.role === "user" && b.meta?.turnId === block.meta?.turnId);
     return prompt?.content ?? "";
   });
+  if (!supported) return null;
   return (
     <Button
       type="button"

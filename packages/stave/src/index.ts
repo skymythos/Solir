@@ -142,7 +142,14 @@ export {
 
 export { webActivity, type WebActivity, type WebSource } from "./state/webActivity";
 export { imageFileName } from "./state/imageFile";
-export { responseState, supportsChatMemory } from "./state/conversationSelectors";
+export {
+  agentCapability,
+  supportsAgentFeature,
+  imageDelivery,
+  type AgentFeature,
+  responseState,
+  supportsChatMemory,
+} from "./state/conversationSelectors";
 
 export { threadLink, parseThreadLink } from "./state/threadLink";
 

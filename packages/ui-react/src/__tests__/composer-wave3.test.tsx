@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
+  CapabilityMode,
   BootstrapResponseSchema,
   ClefOp,
   ContextUsageSchema,
@@ -54,6 +55,21 @@ function encodeBootstrapReply(running = false): Uint8Array {
     BootstrapResponseSchema,
     create(BootstrapResponseSchema, {
       daemonEpoch: 1n,
+      clis: [
+        {
+          id: "codex",
+          enabled: true,
+          found: true,
+          capabilities: {
+            plan: CapabilityMode.NATIVE,
+            steer: CapabilityMode.NATIVE,
+            compact: CapabilityMode.NATIVE,
+            memory: CapabilityMode.NATIVE,
+            imageGeneration: CapabilityMode.NATIVE,
+            imageInput: CapabilityMode.NATIVE,
+          },
+        },
+      ],
       projects: [
         create(ProjectSchema, {
           id: "proj-w3",
@@ -68,6 +84,8 @@ function encodeBootstrapReply(running = false): Uint8Array {
         create(SessionSchema, {
           id: SESSION_ID,
           title: "Wave 3 Thread",
+          compactReady: true,
+          revision: "thread-r1",
           ...(running && {
             latestRun: create(TurnEventSchema, {
               sessionId: SESSION_ID,
@@ -286,8 +304,9 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ri
     ["Review @", "Add context"],
     ["Run $ver", "Skills"],
     ["/plan", "Mount Skill or MCP"],
-  ])("dismisses suggestions for only the current edit of %s", (value, heading) => {
+  ])("dismisses suggestions for only the current edit of %s", async (value, heading) => {
     const { graph } = makeWave3Graph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     const view = render(
       <StaveProvider graph={graph}>
         <ComposerDock />
@@ -452,6 +471,7 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ri
 
   it("wires real /plan mode and /compact RPC without losing textarea identity on seed", async () => {
     const { graph, sentOps } = makeWave3Graph();
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     const view = render(
       <StaveProvider graph={graph}>
         <ComposerDock />
@@ -764,6 +784,7 @@ it("locks memory use for existing chats and keeps answer feedback separate from 
   fireEvent.change(comment, { target: { value: "Missing a step" } });
   fireEvent.click(view.getByRole("button", { name: "Save feedback" }));
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  await act(() => graph.dispatcher.dispatch({ kind: "session.bootstrap" }));
   await act(() => graph.dispatcher.dispatch({ kind: "session.notes", action: "memory" }));
   const read = await view.findByRole("switch", { name: "Use memories" });
   expect(read.hasAttribute("disabled")).toBe(true);

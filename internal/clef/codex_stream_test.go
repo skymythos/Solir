@@ -524,3 +524,7 @@ func installTestAdapter(t *testing.T, gw *Gateway, adapter adapters.StructuredAd
 	}
 	gw.adapters = adapters.NewRouter(gw.cfg.Driver, adapter)
 }
+
+func (*stubCodexStreamAdapter) Capabilities() adapters.Capabilities {
+	return adapters.NewCodexAppServerAdapter(nil).Capabilities()
+}

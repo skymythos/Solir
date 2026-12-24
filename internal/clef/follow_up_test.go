@@ -133,6 +133,9 @@ type steerTestAdapter struct {
 	result  error
 }
 
+func (*steerTestAdapter) Capabilities() adapters.Capabilities {
+	return adapters.Capabilities{Plan: adapters.Native, Steer: adapters.Native}
+}
 func (a *steerTestAdapter) SupportsTool(tool string) bool { return tool == "claude" }
 func (a *steerTestAdapter) Steer(_, _ string) error       { return a.result }
 func (a *steerTestAdapter) RunTurn(ctx context.Context, _ adapters.TurnRequest, _ adapters.EventSink) (adapters.TurnResult, error) {

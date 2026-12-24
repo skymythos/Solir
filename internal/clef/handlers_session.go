@@ -133,6 +133,7 @@ func (g *Gateway) refreshSessionCounters(sess *clefpb.Session) {
 		return
 	}
 	sess.LatestRun = g.runSnapshot(sess.GetId())
+	sess.CompactReady = !sess.Archived && g.adapters.CanCompact(sess.ToolId, sess.Id) && g.localThread(sess)
 	sum, ok := g.cfg.Sessions.Summary(sess.GetId())
 	if !ok {
 		return
