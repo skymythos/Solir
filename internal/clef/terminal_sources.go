@@ -219,21 +219,11 @@ func (g *Gateway) selectedTerminalDirectory(in *clefpb.PtySpawnRequest) (string,
 	if key == "" && owner.GetWorktreePath() == in.GetCwd() {
 		return owner.GetWorktreePath(), nil
 	}
-	var current terminalDirectories
-	if err := readToolOptions(g.terminalOptions(owner), &current); err != nil {
-		return "", err
+	dir, err := g.checkedSource(owner, key)
+	if err != nil || dir.GetCwd() != in.GetCwd() {
+		return "", protectedReview()
 	}
-	for _, link := range current.Linked {
-		if key == "" || key != link.Key {
-			continue
-		}
-		dir, err := g.terminalDirectory(owner, link.ID, link.Folder)
-		if err != nil || dir.GetKey() != key || dir.GetCwd() != in.GetCwd() {
-			return "", protectedReview()
-		}
-		return dir.GetCwd(), nil
-	}
-	return "", protectedReview()
+	return dir.GetCwd(), nil
 }
 
 func (g *Gateway) spawnTerminalSource(ctx context.Context, conn *peerConn, in *clefpb.PtySpawnRequest) (proto.Message, error) {

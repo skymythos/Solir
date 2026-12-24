@@ -132,6 +132,16 @@ func (g *Gateway) opGitBranches(ctx context.Context, conn *peerConn, req *clefpb
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	if in.RootKey != "" {
+		if in.Action != "list" {
+			return nil, protectedReview()
+		}
+		loc, err := g.reviewLocation(ctx, conn, in.ProjectId, in.SessionId, in.RootKey)
+		if err != nil {
+			return nil, err
+		}
+		return runBranches(ctx, loc.dir, &in)
+	}
 	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
 		var resp clefpb.GitBranchesResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_GIT_BRANCHES, &in, &resp); err != nil {
@@ -148,6 +158,10 @@ func (g *Gateway) opGitBranches(ctx context.Context, conn *peerConn, req *clefpb
 	if err != nil {
 		return nil, err
 	}
+	return runBranches(ctx, dir, &in)
+}
+
+func runBranches(ctx context.Context, dir string, in *clefpb.GitBranchesRequest) (*clefpb.GitBranchesResponse, error) {
 	res, err := projects.GitBranches(ctx, dir, in.GetAction(), in.GetBranchName(), in.GetStartPoint(), in.GetForce())
 	if err != nil {
 		return nil, err
@@ -164,6 +178,7 @@ func (g *Gateway) opGitBranches(ctx context.Context, conn *peerConn, req *clefpb
 		})
 	}
 	return &clefpb.GitBranchesResponse{
+		RootKey:             in.RootKey,
 		CurrentBranch:       res.CurrentBranch,
 		Branches:            branches,
 		RefusedUnmergedWork: res.RefusedUnmergedWork,
@@ -212,6 +227,9 @@ func (g *Gateway) opGitLogAndSync(ctx context.Context, conn *peerConn, req *clef
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	if in.GetRootKey() != "" || in.Action == "source" {
+		return g.repositoryLog(ctx, conn, &in)
+	}
 	if hostID := g.sshHostForWorkspace(in.GetProjectId(), in.GetSessionId()); hostID != "" {
 		var resp clefpb.GitLogAndSyncResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_GIT_LOG_AND_SYNC, &in, &resp); err != nil {
@@ -226,6 +244,9 @@ func (g *Gateway) opGitLogAndSync(ctx context.Context, conn *peerConn, req *clef
 	if err != nil {
 		return nil, err
 	}
+	return readGitLog(ctx, dir, &in)
+}
+func readGitLog(ctx context.Context, dir string, in *clefpb.GitLogAndSyncRequest) (*clefpb.GitLogAndSyncResponse, error) {
 	res, err := projects.GitLogAndSync(ctx, dir, in.GetAction(), int(in.GetLimit()))
 	if err != nil {
 		return nil, err
@@ -241,6 +262,7 @@ func (g *Gateway) opGitLogAndSync(ctx context.Context, conn *peerConn, req *clef
 		})
 	}
 	return &clefpb.GitLogAndSyncResponse{
+		RootKey: in.RootKey,
 		Commits: commits,
 		Detail:  res.Detail,
 	}, nil

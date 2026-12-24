@@ -321,6 +321,9 @@ func (g *Gateway) opProjectDiff(ctx context.Context, conn *peerConn, req *clefpb
 	}
 	pid := strings.TrimSpace(in.GetProjectId())
 	sid := strings.TrimSpace(in.GetSessionId())
+	if isRepositoryReview(&in) {
+		return g.repositoryReview(ctx, conn, &in)
+	}
 	if isTurnReview(&in) {
 		return g.turnReview(ctx, conn, &in)
 	}
@@ -349,6 +352,10 @@ func (g *Gateway) opProjectDiff(ctx context.Context, conn *peerConn, req *clefpb
 		resp.ReviewStatus = gitStatusToPB(before.Status)
 	}
 	return g.finishProjectDiff(sid, in.GetSource(), resp)
+}
+
+func isRepositoryReview(in *clefpb.ProjectDiffRequest) bool {
+	return in.GetRootKey() != "" || in.GetCommitSha() != "" || in.GetSource() == "commit"
 }
 
 func checkDiffSource(in *clefpb.ProjectDiffRequest) error {
@@ -442,6 +449,9 @@ func (g *Gateway) opProjectListFiles(ctx context.Context, conn *peerConn, req *c
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	if in.RootKey != "" && (!in.DirectChildren || in.ContentQuery != nil || g.sshHostForProject(in.ProjectId) != "") {
+		return nil, protectedReview()
+	}
 	if in.GetContentQuery() != nil {
 		return g.searchProjectFiles(ctx, conn, &in)
 	}
@@ -453,26 +463,34 @@ func (g *Gateway) opProjectListFiles(ctx context.Context, conn *peerConn, req *c
 		return &resp, nil
 	}
 	scoped := in.GetDirectChildren() || in.GetFilter() != ""
-	entries, truncated, err := g.listProjectTree(ctx, &in, scoped)
+	reader, err := g.fileReader(conn, in.ProjectId, in.SessionId, in.RootKey)
 	if err != nil {
 		return nil, err
 	}
+	entries, truncated, err := listProjectTree(ctx, reader, &in, scoped)
+	if err != nil {
+		return nil, err
+	}
+	return &clefpb.ListFilesResponse{Files: projectTreeNodes(entries), Truncated: truncated, Scoped: scoped, RootKey: in.RootKey}, nil
+}
+
+func projectTreeNodes(entries []projects.SessionFileEntry) []*clefpb.FileNode {
 	nodes := make([]*clefpb.FileNode, 0, len(entries))
 	for _, entry := range entries {
 		nodes = append(nodes, &clefpb.FileNode{
 			Path: entry.Path, Name: entry.Name, IsDir: entry.Kind == "directory", Size: entry.Size, Language: filepath.Ext(entry.Name),
 		})
 	}
-	return &clefpb.ListFilesResponse{Files: nodes, Truncated: truncated, Scoped: scoped}, nil
+	return nodes
 }
 
-func (g *Gateway) listProjectTree(ctx context.Context, in *clefpb.ListFilesRequest, scoped bool) ([]projects.SessionFileEntry, bool, error) {
+func listProjectTree(ctx context.Context, reader *projects.Manager, in *clefpb.ListFilesRequest, scoped bool) ([]projects.SessionFileEntry, bool, error) {
 	if scoped {
-		return g.projects.BrowseProjectFiles(ctx, in.GetProjectId(), in.GetSessionId(), projects.ProjectTreeQuery{
+		return reader.BrowseProjectFiles(ctx, in.GetProjectId(), in.GetSessionId(), projects.ProjectTreeQuery{
 			Directory: in.GetRelPath(), Filter: in.GetFilter(), DirectChildren: in.GetDirectChildren(),
 		})
 	}
-	entries, truncated, _, err := g.projects.ListWorkspaceFiles(in.GetProjectId(), "project", in.GetSessionId())
+	entries, truncated, _, err := reader.ListWorkspaceFiles(in.GetProjectId(), "project", in.GetSessionId())
 	return entries, truncated, err
 }
 
@@ -481,12 +499,15 @@ const (
 	maxBinaryFileReadBytes int64 = 8 << 20
 )
 
-func (g *Gateway) opProjectReadFile(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opProjectReadFile(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ReadFileRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
 	if hostID := g.sshHostForProject(in.GetProjectId()); hostID != "" {
+		if in.GetRootKey() != "" {
+			return nil, protectedReview()
+		}
 		var resp clefpb.ReadFileResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PROJECT_READ_FILE, &in, &resp); err != nil {
 			return nil, err
@@ -497,7 +518,18 @@ func (g *Gateway) opProjectReadFile(ctx context.Context, _ *peerConn, req *clefp
 	if relPath == "" {
 		return nil, fmt.Errorf("rel_path is required")
 	}
-	f, meta, err := g.projects.OpenWorkspaceFileForRaw(in.GetProjectId(), "project", in.GetSessionId(), relPath)
+	if in.RootKey != "" && in.IncludeAttribution {
+		return nil, protectedReview()
+	}
+	reader, err := g.fileReader(conn, in.ProjectId, in.SessionId, in.RootKey)
+	if err != nil {
+		return nil, err
+	}
+	return g.readProjectDocument(ctx, reader, &in, relPath)
+}
+
+func (g *Gateway) readProjectDocument(ctx context.Context, reader *projects.Manager, in *clefpb.ReadFileRequest, relPath string) (*clefpb.ReadFileResponse, error) {
+	f, meta, err := reader.OpenWorkspaceFileForRaw(in.GetProjectId(), "project", in.GetSessionId(), relPath)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +538,12 @@ func (g *Gateway) opProjectReadFile(ctx context.Context, _ *peerConn, req *clefp
 		return nil, fmt.Errorf("unsupported file type")
 	}
 	if meta.Text {
-		return g.readPreviewDocument(ctx, &in, meta, f)
+		result, err := g.readPreviewDocument(ctx, in, meta, f)
+		if err != nil {
+			return nil, err
+		}
+		result.RootKey = in.RootKey
+		return result, nil
 	}
 	data, truncated, readErr := readBoundedFileBytes(f, meta.Size, maxBinaryFileReadBytes)
 	if readErr != nil {
