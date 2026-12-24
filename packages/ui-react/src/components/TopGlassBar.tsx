@@ -8,7 +8,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "./ui/dropdown-menu";
-import { Menu, PanelLeft, GitBranch, ChevronDown, MessageSquarePlus } from "lucide-react";
+import { Menu, PanelLeft, GitBranch, ChevronDown, MessageSquarePlus, Search } from "lucide-react";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { P2PStatusPopover } from "./TopBarMenus";
 import { ConnectorStatusPopover } from "./ConnectorStatusPopover";
@@ -38,6 +38,13 @@ function HistoryMenu() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
+        <DropdownMenuItem
+          onSelect={() => void dispatch({ kind: "conversation.find", action: "open" })}
+        >
+          <Search />
+          {t("chatFind.title")}
+          <span className="ml-auto pl-6 text-xs text-muted-foreground">⌘F</span>
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void dispatch({ kind: "sidechat.open" })}>
           <MessageSquarePlus />
           {t("sidechat.start")}

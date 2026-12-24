@@ -103,3 +103,5 @@ export type { BrowserSlotBridge } from "@solir/native-spec";
 export * from "./intents";
 export { normalizeBrowserUrl } from "./intents/parsePtyBrowser";
 export * from "./di/objectGraph";
+
+export type { ConversationMatch, ConversationFind } from "./state/conversationFind";

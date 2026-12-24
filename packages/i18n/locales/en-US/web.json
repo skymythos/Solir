@@ -1889,5 +1889,21 @@
   "sidechat.switchFocus": "Switch chat focus",
   "composer.savedAttachment": "Attachment {{index}}",
   "sidechat.numbered": "Side chat {{index}}",
-  "reviewSend.linkedUnavailable": "The original worktree is unavailable. Reopen the parent chat to check its location."
+  "reviewSend.linkedUnavailable": "The original worktree is unavailable. Reopen the parent chat to check its location.",
+  "chatFind.title": "Find in chat",
+  "chatFind.placeholder": "Search chat…",
+  "chatFind.case": "Match case",
+  "chatFind.word": "Match whole word",
+  "chatFind.regex": "Use regular expression",
+  "chatFind.previous": "Previous result",
+  "chatFind.next": "Next result",
+  "chatFind.close": "Close find",
+  "chatFind.invalid": "Invalid regular expression",
+  "chatFind.failed": "Couldn’t search chat",
+  "chatFind.stale": "Chat changed. Search again.",
+  "chatFind.none": "0 results",
+  "chatFind.searching": "Searching…",
+  "chatFind.loading": "Loading result…",
+  "chatFind.refresh": "Search again",
+  "sidebar.messages": "Messages"
 }

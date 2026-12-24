@@ -193,7 +193,7 @@ function buildSecondaryItems(input: SpotlightModelInput): readonly SpotlightItem
         subtitle: hit.snippet,
         badge: hit.cli,
         keywords: ["vault", "history", hit.cli, hit.snippet],
-        action: { kind: "session.select", sessionId: hit.sessionId },
+        action: { kind: "session.hit", hit, query: trimmed },
         alwaysInclude: true,
       });
     }

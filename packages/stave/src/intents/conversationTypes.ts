@@ -1,5 +1,18 @@
 import type { JsonObject } from "../types/json";
 export type ConversationAction =
+  | ({
+      readonly kind: "conversation.find";
+      readonly action: "open" | "close" | "move" | "jump" | "query" | "search" | "stale";
+      readonly sessionId?: string;
+      readonly blockId?: string;
+      readonly eventSeq?: number;
+      readonly epoch?: number;
+      readonly query?: string;
+      readonly caseSensitive?: boolean;
+      readonly wholeWord?: boolean;
+      readonly regex?: boolean;
+      readonly step?: 1 | -1;
+    } & JsonObject)
   | ({ readonly kind: "review.snapshot"; readonly tabId: string } & JsonObject)
   | ({
       readonly kind: "sidechat.close";
