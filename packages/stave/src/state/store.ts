@@ -132,6 +132,7 @@ function initialConversationState() {
     loadedSessionIds: {},
     loadingSessionIds: {},
     processesBySession: {},
+    resourcesBySession: {},
     findBySession: {},
     historyActions: {},
     historyBySession: {},

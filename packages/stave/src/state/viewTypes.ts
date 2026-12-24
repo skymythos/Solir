@@ -68,6 +68,7 @@ export type WorkspaceTabDescriptor = {
 };
 
 export interface PanelLayout {
+  readonly summaryOpen?: boolean;
   readonly workspaceTabs: readonly WorkspaceTabDescriptor[];
   readonly activeWorkspaceTabId: string;
   readonly workspaceLayoutMode: WorkspaceLayoutMode;

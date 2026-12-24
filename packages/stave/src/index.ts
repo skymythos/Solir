@@ -106,6 +106,14 @@ export * from "./di/objectGraph";
 
 export type { ConversationMatch, ConversationFind } from "./state/conversationFind";
 
+export {
+  blockResources,
+  collectResources,
+  type ConversationResource,
+  type ResourceGroup,
+  type ResourceKind,
+} from "./state/conversationResources";
+
 export type { PullRequestView, PullRequestOperation } from "./state/pullRequest";
 
 export {

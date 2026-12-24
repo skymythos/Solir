@@ -15,6 +15,7 @@ import {
   SyncTopic,
   toBinary,
 } from "@solir/protocol";
+import { parseExternalAppIntent } from "./index";
 import { parent, sessionId, setup } from "./testSupport/continuity";
 
 function matches(blockId: string, epoch = 7n, nextBeforeSeq = 0n) {
@@ -155,5 +156,19 @@ describe("Conversation control", () => {
       { action: "list" },
       { action: "stop", revision: "live", sessionId, processId: "server" },
     ]);
+  });
+  it("keeps tools and remote writes off the external dispatch surface", () => {
+    for (const intent of [
+      "githubPr.review",
+      "composer.references",
+      "session.goal",
+      "session.processes",
+      "session.queueRecover",
+      find,
+      "conversation.resources",
+      "ui.toggleSummary",
+    ]) {
+      expect(() => parseExternalAppIntent({ kind: intent, action: "load", sessionId })).toThrow();
+    }
   });
 });

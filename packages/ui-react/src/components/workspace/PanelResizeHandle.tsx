@@ -7,7 +7,7 @@ import { cn } from "../../lib/utils";
 type Side = keyof typeof PANEL_LIMITS;
 
 function direction(side: Side) {
-  if (side === "right") return -1;
+  if (side !== "left") return -1;
   return 1;
 }
 
@@ -18,6 +18,7 @@ export function PanelResizeHandle({ side, width }: { side: Side; width: number }
   const { initial, min, max } = PANEL_LIMITS[side];
   let label = t("sidebar.resize");
   if (side === "right") label = t("workbench.resize");
+  if (side === "summary") label = t("activity.resize");
   const commit = (value: number) =>
     void dispatch({ kind: "ui.setPanelWidth", side, width: panelWidth(side, value) });
   const onStart = (e: PointerEvent<HTMLInputElement>) => {
@@ -73,7 +74,7 @@ export function PanelResizeHandle({ side, width }: { side: Side; width: number }
       className={cn(
         "absolute inset-y-0 z-20 m-0 h-full w-1.5 appearance-none border-0 bg-transparent [&::-webkit-slider-thumb]:appearance-none touch-none cursor-col-resize select-none transition-colors hover:bg-primary/25 focus-visible:bg-primary/35 active:bg-primary/40",
         side === "left" && "right-0",
-        side === "right" && "left-0"
+        side !== "left" && "left-0"
       )}
       onDoubleClick={() => commit(initial)}
       onPointerDown={onStart}

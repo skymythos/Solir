@@ -6,6 +6,7 @@ import { collectActivePanels, panelTarget } from "../workspace/MarketPluginPanel
 import { useI18n } from "../../i18n";
 import { useNativeComponentRegistered } from "../../primitives/NativeComponentRegistry";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
+import { RecentOutputs } from "./SummaryActivity";
 import { NewTabLaunchSection } from "./NewTabLauncherParts";
 import { NewTabSearch, SuggestedFiles } from "./NewTabSearch";
 import { resolveFileTabTitle, type LaunchTarget, type LauncherContext } from "./newTabHelpers";
@@ -141,6 +142,7 @@ export function WorkbenchNewTabView({ tab }: { tab: WorkspaceTabDescriptor }) {
       <div className="mx-auto flex w-full max-w-xl flex-col gap-8 pt-[max(25cqh,2rem)] pb-8">
         <NewTabSearch context={context} onChoose={choose} />
         <NewTabLaunchSection tools={context.tools} onOpen={openTool} />
+        <RecentOutputs />
         <SuggestedFiles context={context} onChoose={choose} />
       </div>
     </div>

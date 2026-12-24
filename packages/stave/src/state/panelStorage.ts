@@ -72,7 +72,12 @@ export function durablePanel(raw: unknown): PanelLayout {
     workspaceLayoutMode,
     data?.activeWorkspaceTabId
   );
-  return { workspaceTabs, workspaceLayoutMode, activeWorkspaceTabId };
+  return {
+    workspaceTabs,
+    workspaceLayoutMode,
+    activeWorkspaceTabId,
+    summaryOpen: data?.summaryOpen === true,
+  };
 }
 
 function storedFocus(
@@ -112,6 +117,7 @@ export function savePanel(prefs: ViewStorage, key: string, layout: PanelLayout):
 
 export const PANEL_LIMITS = {
   left: { min: 240, max: 520, initial: 240 },
+  summary: { min: 260, max: 1280, initial: 320 },
   right: { min: 320, max: 1000, initial: 580 },
 } as const;
 
@@ -130,6 +136,7 @@ function readWidth(prefs: ViewStorage | undefined, side: keyof typeof PANEL_LIMI
 export function initialWindowPreferences(prefs?: ViewStorage) {
   return {
     sidebarWidth: readWidth(prefs, "left"),
+    summaryWidth: readWidth(prefs, "summary"),
     workbenchWidth: readWidth(prefs, "right"),
     workspaceShortcuts: loadShortcuts(prefs),
   };
@@ -143,11 +150,13 @@ export function saveWidth(
   const width = panelWidth(side, value);
   prefs?.storage.setString(storageKey(prefs.windowId, side), String(width));
   if (side === "left") return { sidebarWidth: width };
+  if (side === "summary") return { summaryWidth: width };
   return { workbenchWidth: width };
 }
 
 export function panelChanged(prev: PanelLayout, next: PanelLayout): boolean {
   return (
+    prev.summaryOpen !== next.summaryOpen ||
     prev.workspaceTabs !== next.workspaceTabs ||
     prev.activeWorkspaceTabId !== next.activeWorkspaceTabId ||
     prev.workspaceLayoutMode !== next.workspaceLayoutMode

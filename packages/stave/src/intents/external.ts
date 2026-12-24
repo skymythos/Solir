@@ -80,7 +80,7 @@ const CORE_EXTERNAL_PARSERS: Readonly<
     if (typeof o.width !== "number" || !Number.isFinite(o.width)) fail("ui.setPanelWidth", "width");
     return {
       kind: "ui.setPanelWidth",
-      side: reqOneOf(o, "side", ["left", "right"] as const),
+      side: reqOneOf(o, "side", ["left", "right", "summary"] as const),
       width: o.width,
     };
   },

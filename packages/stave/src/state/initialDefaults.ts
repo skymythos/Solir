@@ -7,6 +7,8 @@ export const INITIAL_WORKSPACE_STATE = {
   sidebarPinnedSessionId: null,
   sidebarWidth: 260,
   workbenchWidth: 580,
+  summaryWidth: 320,
+  summaryOpen: false,
   workspaceShortcuts: DEFAULT_SHORTCUTS,
   backgroundViews: new Map<string, SessionView>(),
   workbenchDrawerOpen: false,

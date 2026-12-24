@@ -29,6 +29,7 @@ import {
   ProjectConfigRunScriptResponseSchema,
   ProjectCreateDirRequestSchema,
   ProjectDeletePathRequestSchema,
+  ProjectDiffRequestSchema,
   ProjectDiffResponseSchema,
   ProjectPathMutationResponseSchema,
   ProjectRenamePathRequestSchema,
@@ -47,10 +48,13 @@ import {
   toArrayBuffer,
   toBinary,
   type RpcRequest,
+  type StreamBlock,
 } from "@solir/protocol";
 import { createObjectGraph, type BrowserSlotBridge } from "@solir/stave";
 import { parseDelimitedGrid } from "../primitives/csvParser";
 import { StaveProvider } from "../primitives/StaveContext";
+import { ResourceTab } from "../components/workbench/ConversationResources";
+import { RecentOutputs } from "../components/workbench/SummaryActivity";
 import { PortsPanel } from "../components/workbench/PortsPanel";
 import { ProjectScriptsBar } from "../components/workbench/ProjectScriptsBar";
 import { RichDiffView } from "../components/workbench/RichDiffView";
@@ -75,7 +79,7 @@ interface MockFileEntry {
   rawBytes: Uint8Array;
 }
 
-function makeWave2BHarness() {
+function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentReqs: RpcRequest[] = [];
   const browserOpens: string[] = [];
@@ -369,6 +373,20 @@ function makeWave2BHarness() {
       );
     },
     [ClefOp.PROJECT_DIFF]: (req) => {
+      const request = fromBinary(ProjectDiffRequestSchema, req.payload);
+      if (request.snapshotPath)
+        return respondOk(
+          req.reqId,
+          toBinary(
+            ProjectDiffResponseSchema,
+            create(ProjectDiffResponseSchema, {
+              projectId: "proj-1",
+              source: "turn",
+              turnId: "final-turn",
+              snapshot: { relPath: "src/app.ts", content: "savedOutput" },
+            })
+          )
+        );
       respondOk(
         req.reqId,
         toBinary(
@@ -649,6 +667,7 @@ function makeWave2BHarness() {
 
   const graph = createObjectGraph({
     native: { ...native, desktop: { browser: browserBridge } },
+    ...(outputs && { seedBlocks: { "sess-edit": outputs } }),
     capabilities,
   });
   const bootstrapProject = async () => {
@@ -671,6 +690,47 @@ function makeWave2BHarness() {
 }
 
 describe("Wave 2B Workbench UI", () => {
+  it.each(["outputs", "recent"])(
+    "opens the saved version of a repeated path from %s",
+    async (entry) => {
+      const changes = ["first-turn", "final-turn"].map((id, index): StreamBlock => ({
+        kind: "diff",
+        role: "assistant",
+        sessionId: "sess-edit",
+        id,
+        content: "patch",
+        createdAt: "2026-12-24T00:00:00Z",
+        meta: { eventSeq: index + 1, turnId: id, filePath: "src/app.ts" },
+      }));
+      const h = makeWave2BHarness(changes);
+      await h.bootstrapProject();
+      await h.graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-edit" });
+      const view = render(
+        <StaveProvider graph={h.graph}>
+          {entry === "outputs" && <ResourceTab group="outputs" />}
+          {entry === "recent" && <RecentOutputs />}
+        </StaveProvider>
+      );
+      fireEvent.click(view.getByText("app.ts"));
+      const state = h.graph.getState();
+      const tab = state.workspaceTabs.find((item) => item.id === state.activeWorkspaceTabId);
+      expect(tab).toMatchObject({
+        kind: "files",
+        targetId: "src/app.ts",
+        turn: { id: "final-turn", side: "after", sessionId: "sess-edit" },
+      });
+      if (!tab) throw new Error("Output tab missing");
+      view.rerender(
+        <StaveProvider graph={h.graph}>
+          <WorkbenchTabBody tab={tab} />
+        </StaveProvider>
+      );
+      expect(await view.findByText("savedOutput")).toBeTruthy();
+      expect(h.sentReqs.some((req) => req.op === ClefOp.PROJECT_READ_FILE)).toBe(false);
+      h.graph.dispose();
+    }
+  );
+
   it("parses RFC 4180 CSV/TSV with quoted commas, escaped quotes, and multiline cells", () => {
     const grid = parseDelimitedGrid('colA,colB\n"a,b","c""d"\n"line1\nline2",plain\n');
     expect(grid.headers).toEqual(["colA", "colB"]);
@@ -882,7 +942,7 @@ describe("Wave 2B Workbench UI", () => {
     h.graph.dispose();
   });
 
-  it("renders PullRequestStatusCard create form and active PR CI check badges", async () => {
+  it("opens pull request details and shows CI badges without offering creation", async () => {
     const h = makeWave2BHarness();
     await h.bootstrapProject();
     await h.graph.dispatcher.dispatch({ kind: "githubPr.status", projectId: "proj-1" });
@@ -895,21 +955,18 @@ describe("Wave 2B Workbench UI", () => {
 
     const toggle = view.getByRole("button", { name: "Pull Request" });
     fireEvent.click(toggle);
-    fireEvent.click(view.getByTestId("solir-pr-create-toggle"));
-    fireEvent.change(view.getByTestId("solir-pr-title-input"), {
-      target: { value: "feat(ui): Wave 2B Workbench" },
-    });
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(toggle);
-    expect(view.getByDisplayValue("feat(ui): Wave 2B Workbench")).toBeTruthy();
-    fireEvent.click(view.getByTestId("solir-pr-submit-btn"));
-
+    expect(view.queryByTestId("solir-pr-create-toggle")).toBeNull();
+    expect(view.getByTestId("solir-pr-details")).toBeTruthy();
+    h.setHasPr(true);
+    fireEvent.click(view.getByTestId("solir-pr-refresh-btn"));
     await waitFor(() => {
       expect(view.getByText("#142")).toBeTruthy();
       expect(view.getByTestId("solir-pr-check-vitest")).toBeTruthy();
       expect(view.getByTestId("solir-pr-check-lint-gate")).toBeTruthy();
     });
+    fireEvent.click(view.getByTestId("solir-pr-details"));
+    expect(h.graph.getState().workbenchTab).toBe("pull-request");
+    expect(h.sentReqs.some((r) => r.op === ClefOp.GITHUB_PR_CREATE)).toBe(false);
 
     h.graph.dispose();
   });

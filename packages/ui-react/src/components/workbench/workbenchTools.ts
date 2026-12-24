@@ -1,5 +1,7 @@
 import {
   FileCode2,
+  BookOpen,
+  FolderOutput,
   GitPullRequest,
   Activity,
   FileDiff,
@@ -25,6 +27,8 @@ type ToolMeta = { readonly icon: LucideIcon; readonly key: MessageKey };
 
 const TOOL_META = {
   [WORKSPACE_NEW_TAB_KIND]: { icon: Plus, key: "tabs.newTab" },
+  sources: { icon: BookOpen, key: "activity.sources" },
+  outputs: { icon: FolderOutput, key: "activity.outputs" },
   processes: { icon: Activity, key: "activity.processes" },
   "pull-request": { icon: GitPullRequest, key: "activity.pr" },
   diff: { icon: FileDiff, key: "tabs.diff" },
@@ -93,7 +97,7 @@ export function workbenchTools(
   if (supportsPty) kinds.push("terminal");
   kinds.push("files");
   if (supportsBrowser) kinds.push("browser");
-  kinds.push("processes", "pull-request", "tasks", "threads", "mcp", "p2p");
+  kinds.push("outputs", "sources", "processes", "pull-request", "tasks", "threads", "mcp", "p2p");
   const tools: WorkbenchTool[] = kinds.map((kind) => ({
     kind,
     id: kind,

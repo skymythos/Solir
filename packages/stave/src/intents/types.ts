@@ -95,9 +95,10 @@ export type AppIntent =
   | ComposerAppIntent
   | ({
       readonly kind: "ui.setPanelWidth";
-      readonly side: "left" | "right";
+      readonly side: "left" | "right" | "summary";
       readonly width: number;
     } & JsonObject)
+  | ({ readonly kind: "ui.toggleSummary"; readonly open?: boolean } & JsonObject)
   | ({ readonly kind: "ui.toggleSidebar" } & JsonObject)
   | ({ readonly kind: "ui.setMobileDrawer"; readonly open: boolean } & JsonObject)
   | ({ readonly kind: "ui.toggleWorkbench"; readonly tab?: WorkbenchTab } & JsonObject)

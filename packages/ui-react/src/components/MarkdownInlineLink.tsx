@@ -50,7 +50,7 @@ function parseLineNumber(lineRef: string | undefined): number | undefined {
   return num;
 }
 
-function openFileTargetInWorkbench(
+export function openFileTargetInWorkbench(
   graph: StaveObjectGraph | null,
   target: Extract<MarkdownLinkTarget, { kind: "file" | "relative" }>,
   t: TranslateFn,
