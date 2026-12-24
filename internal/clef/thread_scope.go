@@ -291,6 +291,8 @@ func threadOperationEnabled(peer PeerContext, op clefpb.ClefOp) bool {
 		clefpb.ClefOp_CLEF_OP_NAVIGATION_SETTINGS,
 		clefpb.ClefOp_CLEF_OP_CODE_NAVIGATION,
 		clefpb.ClefOp_CLEF_OP_FILE_VIEWER,
+		clefpb.ClefOp_CLEF_OP_SESSION_SELECT_RESPONSE,
+		clefpb.ClefOp_CLEF_OP_SESSION_NOTES,
 		clefpb.ClefOp_CLEF_OP_SESSION_GOAL,
 		clefpb.ClefOp_CLEF_OP_SESSION_QUEUE_RECOVER,
 		clefpb.ClefOp_CLEF_OP_SESSION_PROCESSES,

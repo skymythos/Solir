@@ -56,6 +56,9 @@ message StreamBlockMeta {
   repeated string attachments = 27;
   string source_session_id = 28;
   repeated string attachment_names = 29;
+  int32 response_count = 30;
+  int32 response_index = 31;
+  bool payload_offloaded = 32;
 }
 
 message StreamBlock {
@@ -214,6 +217,54 @@ message SendPromptRequest {
   int64 replace_event_seq = 22;
   string replace_block_id = 23;
   repeated string attachment_names = 24;
+  bool keep_responses = 25;
+}
+
+message SelectResponseRequest {
+  string session_id = 1;
+  string expected_revision = 2;
+  string prompt_id = 3;
+  int64 event_seq = 4;
+  int32 response_index = 5;
+}
+
+message SelectResponseResult {
+  Session session = 1;
+  string prompt_id = 2;
+}
+
+message SessionNotesRequest {
+  string session_id = 1;
+  string action = 2;
+  string expected_version = 3;
+  bool use_memories = 4;
+  bool generate_memories = 5;
+  string block_id = 6;
+  int64 event_seq = 7;
+  string rating = 8;
+  string detail = 9;
+  int64 expected_epoch = 10;
+}
+
+message ResponseFeedback {
+  string block_id = 1;
+  string rating = 2;
+  string detail = 3;
+}
+
+message SessionNotes {
+  string session_id = 1;
+  string version = 2;
+  bool use_memories = 3;
+  bool generate_memories = 4;
+  repeated ResponseFeedback feedback = 5;
+  string tool_id = 6;
+  bool configured = 7;
+  bool deferred = 8;
+  string summary = 9;
+  bool started = 10;
+  bool inherit_use = 11;
+  bool summary_available = 12;
 }
 
 message PrepareHandoffResponse {
