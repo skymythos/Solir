@@ -26,11 +26,8 @@ func newTestUpdateClient() (*http.Client, func()) {
 	}, tr.CloseIdleConnections
 }
 
-func TestDefaultRegistrySpecsIncludeUpdateSourcesForAllEightTools(t *testing.T) {
+func TestDefaultRegistrySpecsIncludeUpdateSources(t *testing.T) {
 	specs := DefaultRegistrySpecs()
-	if len(specs) != 8 {
-		t.Fatalf("expected 8 default specs, got %d", len(specs))
-	}
 	want := map[string]struct {
 		kind string
 		pkg  string
@@ -42,7 +39,11 @@ func TestDefaultRegistrySpecsIncludeUpdateSourcesForAllEightTools(t *testing.T) 
 		"opencode": {kind: UpdateSourceKindNPM, pkg: "opencode-ai"},
 		"pi":       {kind: UpdateSourceKindNPM, pkg: "@mariozechner/pi-coding-agent"},
 		"qwen":     {kind: UpdateSourceKindNPM, pkg: "@qwen-code/qwen-code"},
-		"grok":     {kind: UpdateSourceKindNPM, pkg: "@xai-org/grok-cli"},
+		"grok":     {kind: UpdateSourceKindURL, pkg: "https://x.ai/cli"},
+		"dsh":      {kind: UpdateSourceKindNPM, pkg: "@deepseek-ai/dsh"},
+	}
+	if len(specs) != len(want) {
+		t.Fatalf("expected %d default specs, got %d", len(want), len(specs))
 	}
 	for _, sp := range specs {
 		exp, ok := want[sp.ID]
@@ -227,7 +228,7 @@ func TestCheckUpdatesTTLCacheForceRefreshAndListPropagation(t *testing.T) {
 		"/opencode-ai/latest":                   "0.9.1",
 		"/@mariozechner/pi-coding-agent/latest": "0.5.0",
 		"/@qwen-code/qwen-code/latest":          "0.4.2",
-		"/@xai-org/grok-cli/latest":             "0.3.0",
+		"/@deepseek-ai/dsh/latest":              "0.3.0",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()

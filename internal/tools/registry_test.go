@@ -151,3 +151,67 @@ func TestOptInDiscoveryFindsUserApplicationsChatGPTCodexBundle(t *testing.T) {
 		t.Fatalf("expected %q in host search dirs, got %v", bundleBinDir, dirs)
 	}
 }
+
+func TestProviderDiscoveryAndProfileBoundLogin(t *testing.T) {
+	solirHome, userHome := t.TempDir(), t.TempDir()
+	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := OpenManager(solirHome, userHome, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := policy.Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"SOLIR_GROK_BIN", "SOLIR_DSH_BIN", "SOLIR_QWEN_BIN"} {
+		t.Setenv(key, "")
+	}
+	grok := filepath.Join(userHome, ".grok", "bin", "grok")
+	writeFakeToolBinary(t, grok, "grok 0.2.95")
+	writeFakeToolBinary(t, filepath.Join(layout.BinDir(), "dsh"), "dsh 0.2.2")
+	writeFakeToolBinary(t, filepath.Join(layout.BinDir(), "qwen"), "qwen 0.18.0")
+	login := func(home string) {
+		t.Helper()
+		for _, name := range []string{".grok/auth.json", ".dsh/.credentials.yaml"} {
+			path := filepath.Join(home, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	login(userHome)
+	before := manager.List()
+	if findToolEntry(t, before, "grok").Installed {
+		t.Fatal("Grok discovered before opt-in")
+	}
+	for _, name := range []string{"qwen", "dsh"} {
+		entry := findToolEntry(t, before, name)
+		if !entry.Installed || entry.Source != SourceSandbox || entry.CapabilityTier != "tier1_acp" {
+			t.Fatalf("missing sandbox provider %s", name)
+		}
+	}
+	if _, err := policy.SetDiscovery(true, true); err != nil {
+		t.Fatal(err)
+	}
+	host := manager.List()
+	entry := findToolEntry(t, host, "grok")
+	if !slices.ContainsFunc(entry.Candidates, func(c RuntimeCandidate) bool {
+		return c.BinaryPath == grok && c.Source == SourceHost && c.CapabilityTier == "tier1_acp"
+	}) {
+		t.Fatal("standalone Grok not found")
+	}
+	if entry.Authenticated || findToolEntry(t, host, "dsh").Authenticated {
+		t.Fatal("host credential reported as a profile login")
+	}
+	login(layout.ProfileHome("default"))
+	isolated := manager.List()
+	if !findToolEntry(t, isolated, "grok").Authenticated || !findToolEntry(t, isolated, "dsh").Authenticated {
+		t.Fatal("isolated profile login not found")
+	}
+}

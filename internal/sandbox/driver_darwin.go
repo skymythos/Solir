@@ -109,9 +109,10 @@ func renderSeatbeltProfile(spec ExecSpec, profileHome, tmpDir string) string {
 		writeDenySubpathRule(&b, protected)
 	}
 	if spec.UserHome != "" {
-		for _, cliHome := range []string{".claude", ".codex", ".gemini", ".grok"} {
+		for _, cliHome := range []string{".claude", ".codex", ".gemini", ".grok", ".qwen", ".dsh"} {
 			writeDenySubpathRule(&b, filepath.Join(spec.UserHome, cliHome))
 		}
+		writeGrokExecutableRule(&b, spec.Binary, spec.UserHome)
 	}
 
 	if spec.offline {
@@ -220,6 +221,25 @@ func writeUserToolchainReadRules(b *strings.Builder, userHome string) {
 	}
 }
 
+func writeGrokExecutableRule(b *strings.Builder, binary, home string) {
+	if binary != filepath.Join(home, ".grok", "bin", "grok") {
+		return
+	}
+	resolved, err := filepath.EvalSymlinks(binary)
+	if err != nil {
+		return
+	}
+	root := filepath.Join(resolveWithExistingAncestor(home), ".grok")
+	switch resolved {
+	case filepath.Join(root, "bin", "grok"), filepath.Join(root, "downloads", "grok-macos-aarch64"), filepath.Join(root, "downloads", "grok-macos-x86_64"):
+		for _, path := range []string{binary, resolved} {
+			if escaped, ok := escapeSBPLString(path); ok {
+				fmt.Fprintf(b, "(allow file-read* file-map-executable (literal \"%s\"))\n", escaped)
+			}
+		}
+	}
+}
+
 func writeBinaryReadRule(b *strings.Builder, binaryPath, userHome string) {
 	if binaryPath == "" {
 		return
@@ -244,7 +264,24 @@ func resolveCompanionBundleRoot(cleanBin string) string {
 	if strings.HasSuffix(dir, "/Contents/Resources/codex-cli") {
 		return dir
 	}
-	return ""
+	if filepath.Base(dir) != "bin" {
+		return ""
+	}
+	var pkg string
+	switch filepath.Base(cleanBin) {
+	case "qwen":
+		pkg = "@qwen-code/qwen-code"
+	case "dsh":
+		pkg = "@deepseek-ai/dsh"
+	default:
+		return ""
+	}
+	root := filepath.Join(resolveWithExistingAncestor(filepath.Dir(dir)), "lib", "node_modules", pkg)
+	resolved, err := filepath.EvalSymlinks(cleanBin)
+	if err != nil || !strings.HasPrefix(resolved, root+string(filepath.Separator)) {
+		return ""
+	}
+	return root
 }
 
 func writeSubpathRule(b *strings.Builder, ops, rawPath string) {

@@ -79,7 +79,7 @@ func dispatchTools() []mcp.ToolDef {
 					"thread_id":    map[string]any{"type": "string", "description": "Optional existing child thread session ID to route a follow-up prompt back into the same thread/worktree instead of creating a new thread. Pass this whenever a request continues, refines, debugs, or builds on an existing thread with the same goal."},
 					"title":        map[string]any{"type": "string", "description": "Short descriptive title for the thread"},
 					"prompt":       map[string]any{"type": "string", "description": "Task prompt to execute inside the thread"},
-					"cli":          map[string]any{"type": "string", "description": "Optional target CLI id (claude, codex, qwen, agy, gemini, opencode, grok, pi, or auto/omit to infer from model or inherit main chat)"},
+					"cli":          map[string]any{"type": "string", "description": "Optional target CLI id (claude, codex, qwen, agy, gemini, opencode, grok, pi, dsh, or auto/omit to infer from model or inherit main chat)"},
 					"model":        map[string]any{"type": "string", "description": "Optional model id for the target CLI (omit or auto to use the target CLI default model, or inherit when using the same CLI as main chat)"},
 					"effort":       map[string]any{"type": "string", "description": "Optional reasoning effort level supported by the target CLI/model (e.g. low, medium, high, xhigh, max)"},
 					"use_worktree": map[string]any{"type": "boolean", "description": "Create an isolated Git worktree branch (default false). Keep false for read-only analysis/review/research; set true ONLY when the task edits code or mutates repository files."},
@@ -511,7 +511,7 @@ func sanitizeEffortForCLI(info *clefpb.CliRuntimeInfo, model, effort string) str
 		}
 		return ""
 	}
-	if len(info.GetEffortLevels()) > 0 && !slices.Contains(info.GetEffortLevels(), effort) {
+	if !slices.Contains(info.GetEffortLevels(), effort) {
 		return ""
 	}
 	return effort
