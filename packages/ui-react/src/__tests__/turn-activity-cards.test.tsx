@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
-import { createObjectGraph, toBlockStructuralDescriptor } from "@solir/stave";
+import { StreamBlockRow } from "../components/StreamBlockRow";
+import {
+  createObjectGraph,
+  blockResources,
+  webActivity,
+  toBlockStructuralDescriptor,
+} from "@solir/stave";
 import { classifyBlockRole } from "../lib/turnActivityClassify";
 import { buildConversationDisplayNodes } from "../lib/turnActivityModel";
 import { tokenizeMarkdownInline } from "../lib/markdownInline";
@@ -326,4 +332,92 @@ it("keeps merge receipts, missing checks and repairs visible after review", () =
     const notice = makeBlock({ id: `blk-notice-${tag}-123`, kind: "notice" });
     expect(classifyBlockRole(toBlockStructuralDescriptor(notice))).toBe("keep");
   }
+});
+
+const tool = (id: string, toolKind: string, title: string, content = "") =>
+  makeBlock({ id, kind: "tool_call", title, content, meta: { turnId: "t", toolKind } });
+it("keeps apps and generated images visible, groups consecutive related calls and preserves detail on demand", ({
+  onTestFinished,
+}) => {
+  const input = `args: {"query":"term"}\n\nMatches\n\n[{"name":"one","count":3},{"name":"two","count":4}]`;
+  const blocks = [
+    tool("a", "mcp", "drive/list", input),
+    tool("b", "mcp", "drive/get"),
+    tool("c", "mcp", "mail/get"),
+    tool("d", "command", "ls"),
+    tool("e", "command", "pwd"),
+    tool("f", "web_search", "first search"),
+    tool("g", "web_search", "next search"),
+    tool("h", "mcp_app", "Open app"),
+    tool("i", "image_generation", "Result image"),
+  ];
+  const nodes = buildConversationDisplayNodes(
+    blocks.map(toBlockStructuralDescriptor),
+    "STEPS_COMMANDS",
+    false,
+    {}
+  );
+  expect(nodes.slice(1)).toMatchObject([
+    { role: "keep", blockId: "h" },
+    { role: "keep", blockId: "i" },
+  ]);
+  const group = nodes[0];
+  if (group?.kind !== "activity_group") throw new Error("Missing activity");
+  expect(group.items).toMatchObject([
+    { kind: "tool_rollup", family: "mcp", name: "drive" },
+    { kind: "block", block: { id: "c" } },
+    { family: "command" },
+    { family: "web_search" },
+  ]);
+  const graph = createGraphWithBlocks(blocks);
+  onTestFinished(() => graph.dispose());
+  const view = render(
+    <StaveProvider graph={graph}>
+      <TurnActivityDisclosure group={group} detailMode="STEPS_COMMANDS" />
+    </StaveProvider>
+  );
+  fireEvent.click(view.getByRole("button"));
+  expect(view.queryByText("drive/list")).toBeNull();
+  fireEvent.click(view.getByText("Used drive 2 times"));
+  fireEvent.click(view.getByText("drive/list"));
+  expect(view.getByRole("table").textContent).toContain("one3two4");
+  expect(view.getByText(/term/u)).toBeTruthy();
+  expect(view.getByText("Matches")).toBeTruthy();
+  fireEvent.click(view.getByLabelText("View raw result"));
+  expect(view.queryByRole("table")).toBeNull();
+  expect(view.getByText(/"count":3/u)).toBeTruthy();
+});
+it("shares web sources with the thread, omits unsafe links and expands long lists", ({
+  onTestFinished,
+}) => {
+  const urls = [
+    "file:///tmp/file",
+    "javascript:bad()",
+    "https://x:y@example.org",
+    ...Array.from({ length: 4 }, (_, index) => "https://example.org/item/" + index),
+  ];
+  const web = tool(
+    "w",
+    "web_search",
+    "tools",
+    JSON.stringify({
+      action: "search",
+      queries: ["tools", "tool use"],
+      sources: urls.map((url) => ({ url, title: "Docs", snippet: url })),
+    })
+  );
+  expect(webActivity(web)?.sources).toHaveLength(4);
+  expect(blockResources(web).map((x) => x.value)).toEqual(["tools", ...urls.slice(3)]);
+  const graph = createGraphWithBlocks([web]);
+  onTestFinished(() => graph.dispose());
+  const view = render(
+    <StaveProvider graph={graph}>
+      <StreamBlockRow blockId="w" />
+    </StaveProvider>
+  );
+  fireEvent.click(view.getByText("tools"));
+  expect(view.getAllByText("Docs")).toHaveLength(3);
+  fireEvent.click(view.getByText("Show 1 more"));
+  expect(view.getAllByText("Docs")).toHaveLength(4);
+  expect(view.container.textContent).not.toContain("javascript");
 });

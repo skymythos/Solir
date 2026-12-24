@@ -1,7 +1,7 @@
 import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import {
   classifyBlockRole,
-  collapseExplorations,
+  groupActivity,
   countExplorations,
   formatShortDuration,
   isBlockFailed,
@@ -147,7 +147,7 @@ function flushPendingWorkGroup(
     kind: "activity_group",
     id: `activity-${firstBlock.id}`,
     turnId: ctx.turnId,
-    items: collapseExplorations(pending),
+    items: groupActivity(pending),
     rawBlockIds: pending.map((b) => b.id),
     totalSteps: pending.length,
     readCount: counts.readCount,

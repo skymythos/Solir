@@ -36,10 +36,14 @@ function unwrapShellCommand(cmd: string): string {
 }
 
 function formatJsonValue(value: unknown): string | null {
-  if (typeof value === "object" && value !== null) {
+  if (typeof value !== "object" || value === null) return null;
+  try {
+    const compact = JSON.stringify(value);
+    if (compact.length > 192 * 1024) return compact;
     return JSON.stringify(value, null, 2);
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function formatJsonIfValid(raw: string): string | null {
