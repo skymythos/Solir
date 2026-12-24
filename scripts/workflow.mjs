@@ -1,3 +1,4 @@
+import { runTestProcess } from "./verification-scope.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -17,16 +18,10 @@ import {
 } from "./workflow-scope.mjs";
 
 const start = Date.now();
-function run(tool, args, deadline) {
-  const options = { stdio: "inherit" };
-  if (deadline) {
-    options.timeout = deadline - Date.now();
-    check(options.timeout > 0, "Feature budget exhausted, incomplete");
-    options.killSignal = "SIGKILL";
-  }
-  const result = spawnSync(tool, args, options);
+function run(tool, args) {
+  const result = spawnSync(tool, args, { stdio: "inherit" });
   if (result.error) throw result.error;
-  check(result.status === 0, tool + " failed or timed out");
+  check(result.status === 0, tool + " failed");
 }
 
 function quick(files) {
@@ -66,18 +61,28 @@ function quick(files) {
     run("node_modules/.bin/oxlint", ["--deny-warnings", "-c", ".oxlintrc.json", ...lint]);
 }
 
-function feature(files) {
+async function feature(files) {
   const deadline = Date.now() + 15000;
   const go = new Set(),
     web = [],
     tests = new Set();
   let python = false;
+  let webkit = false;
   for (const file of files) {
     if (/^(internal|packages|cmd)\/.*\.go$/.test(file)) go.add("./" + dirname(file));
     else if (/^(packages|apps\/canvas)\/.*\.tsx?$/.test(file) && existsSync(file)) web.push(file);
     else if (/^scripts\/(test-)?solir-quality\.py$/.test(file)) python = true;
-    else if (/^scripts\/.*\.test\.mjs$/.test(file) && existsSync(file)) tests.add(file);
     else if (
+      /^apps\/desktop\/native\/(browser[^/]*|tests\/BrowserStorageChecks)\.swift$/.test(file)
+    )
+      webkit = true;
+    else if (/^scripts\/(stop-test-process|run-e2e)\.sh$/.test(file))
+      tests.add("scripts/solir-canvas-display.test.mjs");
+    else if (/^scripts\/.*\.test\.mjs$/.test(file) && existsSync(file)) tests.add(file);
+    else if (/^scripts\/(solir-(canvas|virtual)-display|verification-scope)\.mjs$/.test(file)) {
+      tests.add("scripts/solir-canvas-display.test.mjs");
+      tests.add("scripts/solir-virtual-display.test.mjs");
+    } else if (
       /^(scripts\/(workflow|model-scope|product-)|AGENTS\.md|CLAUDE\.md|GEMINI\.md|docs\/workflow|\.agents\/|Makefile|package\.json|\.github\/workflows|solir\.yaml)/.test(
         file
       )
@@ -85,10 +90,26 @@ function feature(files) {
       tests.add("scripts/workflow.test.mjs");
     else console.log("No automatic feature test, review scope:", file);
   }
-  if (tests.size) run(process.execPath, ["--test", ...tests], deadline);
-  if (python) run("python3", ["-B", "scripts/test-solir-quality.py"], deadline);
-  if (go.size) run("go", ["test", ...go], deadline);
-  if (web.length) run("node_modules/.bin/vitest", ["related", "--run", ...web], deadline);
+  const execute = (tool, args) => {
+    const remaining = deadline - Date.now();
+    check(remaining > 0, "Feature budget exhausted, incomplete");
+    return runTestProcess(tool, args, remaining);
+  };
+  if (tests.size) await execute(process.execPath, ["--test", "--test-concurrency=2", ...tests]);
+  if (webkit) {
+    check(process.platform === "darwin", "Browser storage checks require a macOS runner");
+    await execute("make", ["test-browser-storage"]);
+  }
+  if (python) await execute("python3", ["-B", "scripts/test-solir-quality.py"]);
+  if (go.size) await execute("go", ["test", "-p", "2", ...go]);
+  if (web.length)
+    await execute("node_modules/.bin/vitest", [
+      "related",
+      "--run",
+      "--maxWorkers=2",
+      "--minWorkers=1",
+      ...web,
+    ]);
 }
 
 function scope(command, args) {
@@ -136,7 +157,7 @@ function showPlanningScope(files) {
     );
 }
 
-function main([command, ...args]) {
+async function main([command, ...args]) {
   check(
     ["start", "plan", "changed", "feature", "models", "model-plan"].includes(command),
     "Use start, plan, changed, feature or models"
@@ -172,11 +193,11 @@ function main([command, ...args]) {
     return;
   }
   quick(files);
-  if (command === "feature") feature(files);
+  if (command === "feature") await feature(files);
 }
 
 try {
-  main(process.argv.slice(2));
+  await main(process.argv.slice(2));
   if (process.argv[2] !== "model-plan") console.log("Elapsed", Date.now() - start, "ms");
 } catch (error) {
   console.error(error.message);

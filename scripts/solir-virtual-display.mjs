@@ -1,15 +1,23 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { lstatSync } from "node:fs";
+import { dirname } from "node:path";
+import { scratch, verificationScope } from "./verification-scope.mjs";
 import { pathToFileURL } from "node:url";
 
-function driver(tool, args, screenshot) {
-  const argv = ["call", tool, JSON.stringify(args)];
-  if (screenshot) argv.push("--screenshot-out-file", screenshot);
-  return JSON.parse(
-    execFileSync("cua-driver", argv, { encoding: "utf8", timeout: 12000, maxBuffer: 8388608 })
-  );
+function driver(socket) {
+  return function invoke(tool, args, screenshot) {
+    const argv = ["call", "--socket", socket, tool, JSON.stringify(args)];
+    if (screenshot) argv.push("--screenshot-out-file", screenshot);
+    return JSON.parse(
+      execFileSync("cua-driver", argv, {
+        encoding: "utf8",
+        timeout: 5000,
+        killSignal: "SIGKILL",
+        maxBuffer: 8388608,
+      })
+    );
+  };
 }
-
 function requireSafe(ok, reason) {
   if (!ok) throw new Error("Virtual desktop verification stopped. " + reason);
 }
@@ -99,45 +107,84 @@ function windowDriver(call, display, pid, windowID) {
   });
 }
 
-export async function withVirtualDisplay(run, invoke = driver) {
-  const session = "Solir QA " + randomUUID().slice(0, 8);
-  let active = true;
-  function call(tool, args, screenshot) {
-    requireSafe(active, "Session already closed.");
-    return invoke(tool, { ...args, session }, screenshot);
-  }
-  const display = call("agent_display", {
-    action: "create",
-    width: 1600,
-    height: 1040,
-    name: session,
-  });
-  const display_id = display.display_id;
-  requireSafe(positiveID(display_id), "No virtual display ID.");
-  try {
-    const { x, y, width, height } = display;
-    requireSafe(
-      [x, y, width, height].every(Number.isFinite) &&
-        width >= 1500 &&
-        height >= 980 &&
-        (x !== 0 || y !== 0),
-      "Invalid or primary display."
-    );
-    checkDisplay(call, display);
-    return await run(
+function environmentLease() {
+  const session = process.env.SOLIR_QA_SESSION;
+  const display_id = Number(process.env.SOLIR_QA_DISPLAY_ID);
+  const socket = process.env.SOLIR_QA_SOCKET;
+  requireSafe(
+    session?.startsWith("solir-qa-") && positiveID(display_id) && socket?.startsWith("/"),
+    "Provide a private runner lease. No system display will be created."
+  );
+  const metadata = lstatSync(socket);
+  requireSafe(metadata.isSocket() && metadata.uid === process.getuid(), "Unsafe driver socket.");
+  const parent = lstatSync(dirname(socket));
+  requireSafe(
+    parent.isDirectory() && parent.uid === process.getuid() && (parent.mode & 0o077) === 0,
+    "Use a private driver directory."
+  );
+  return { session, display_id, socket };
+}
+
+function readDisplay(call, id) {
+  const matches = call("agent_display", { action: "list" }).displays.filter(
+    (d) => d.display_id === id
+  );
+  requireSafe(matches.length === 1 && positiveID(id), "Private display missing or ambiguous.");
+  const display = { ...matches[0] };
+  const { x, y, width, height } = display;
+  requireSafe(
+    [x, y, width, height].every(Number.isFinite) &&
+      width >= 1500 &&
+      height >= 980 &&
+      (x !== 0 || y !== 0),
+    "Invalid or primary display."
+  );
+  return display;
+}
+
+function release(invoke, session, display_id) {
+  const result = invoke("agent_display", { session, action: "remove", display_id });
+  requireSafe(result.display_id === display_id, "Could not confirm display removal.");
+  const list = invoke("agent_display", { session, action: "list" });
+  requireSafe(
+    !list.displays.some((d) => d.display_id === display_id),
+    "Private display is still registered with the runner."
+  );
+}
+
+export async function withVirtualDisplay(run, invoke, lease = environmentLease()) {
+  const { session, display_id, socket } = lease;
+  const send = invoke ?? driver(socket);
+  return verificationScope(async ({ signal, defer }) => {
+    function call(tool, args, screenshot) {
+      requireSafe(!signal.aborted, "Session already closed.");
+      return send(tool, { ...args, session }, screenshot);
+    }
+    const display = readDisplay(call, display_id);
+    defer(() => release(send, session, display_id));
+    const { x, y } = display;
+    const home = await scratch({ signal, defer });
+    const result = await run(
       Object.freeze({
         bounds: [x + 60, y + 60, 1380, 880].join(","),
+        home,
+        signal,
+        defer,
         attach: (pid, windowID) => windowDriver(call, display, pid, windowID),
       })
     );
-  } finally {
-    active = false;
-    const result = invoke("agent_display", { session, action: "remove", display_id });
-    requireSafe(result.display_id === display_id, "Could not confirm display removal.");
-  }
+    return result;
+  }, lease.timeoutMs ?? 120000);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await withVirtualDisplay(({ bounds }) => console.log("Virtual Solir window bounds", bounds));
-  console.log("Virtual display removed. No app launched or input sent.");
+  try {
+    const { session, display_id, socket } = environmentLease();
+    const send = driver(socket);
+    readDisplay((tool, args) => send(tool, { ...args, session }), display_id);
+    console.log("Verified a private virtual display. No display or app created.");
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

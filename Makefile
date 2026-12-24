@@ -82,7 +82,7 @@ check-runner:
 	python3 -B scripts/test-solir-quality.py
 
 check-workflow: check-runner
-	node --test scripts/workflow.test.mjs scripts/solir-virtual-display.test.mjs
+	node --test --test-concurrency=2 scripts/workflow.test.mjs scripts/solir-virtual-display.test.mjs scripts/solir-canvas-display.test.mjs
 
 check-fast:
 	node scripts/workflow.mjs changed
