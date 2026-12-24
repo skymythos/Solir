@@ -1,6 +1,6 @@
 import { effortLabel, modelLabel } from "../lib/engineLabels";
 import { Check, ChevronDown } from "lucide-react";
-import { resolveModelEffortLevels, sessionRuntime } from "@solir/stave";
+import { resolveModelEffortLevels, runtimeModel, sessionRuntime } from "@solir/stave";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { AttachmentPills, AttachmentUploadButton } from "./ComposerAttachmentControls";
@@ -48,6 +48,11 @@ function EngineOptions({
   );
 }
 
+function modelChoice(value: string) {
+  if (value === "auto") return "";
+  return value;
+}
+
 function effectiveEffort(levels: readonly string[], defaultLevel: string, selected: string) {
   const defaultEffort = (levels.includes(defaultLevel) && defaultLevel) || "";
   const current = effortLabel((levels.includes(selected) && selected) || defaultEffort);
@@ -59,13 +64,14 @@ export function ComposerEngineControls() {
   const dispatch = useDispatch();
   const session = useSlice((s) => s.sessions.find((item) => item.id === s.activeSessionId));
   const cli = useSlice((s) => s.clis.find((entry) => entry.id === s.selectedCli));
-  const model = useSlice((s) => s.selectedModel);
+  const selected = useSlice((s) => s.selectedModel);
   const effort = useSlice((s) => s.selectedEffort);
-  const active = sessionRuntime(cli, session, model);
+  const active = sessionRuntime(cli, session, selected);
+  const model = runtimeModel(active, selected);
   const levels = resolveModelEffortLevels(active, model);
   if (!active || (!active.models.length && !levels.length)) return null;
   const { current, defaultEffort } = effectiveEffort(levels, active.defaultEffort, effort);
-  const display = modelLabel(model || active.defaultModel || t("composer.default"));
+  const display = modelLabel(modelChoice(model) || t("composer.default"));
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -86,9 +92,9 @@ export function ComposerEngineControls() {
       >
         <EngineOptions
           label={t("composer.selectModelAria")}
-          options={active.models}
-          selected={model}
-          defaultValue={active.defaultModel}
+          options={active.models.filter((id) => id !== "auto")}
+          selected={modelChoice(selected)}
+          defaultValue={modelChoice(active.defaultModel)}
           format={modelLabel}
           choose={(value) => void dispatch({ kind: "nav.setModel", model: value })}
         />

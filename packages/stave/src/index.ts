@@ -95,7 +95,12 @@ export * from "./state/codeNavigation";
 export * from "./state/fileViewers";
 export { toolSession } from "./state/toolWorkspace";
 export { deriveSessionContextUsage, resolveContextWindowLimit } from "./state/contextUsage";
-export { isSessionCliLocked, resolveModelEffortLevels, sessionRuntime } from "./state/cliSelection";
+export {
+  isSessionCliLocked,
+  resolveModelEffortLevels,
+  sessionRuntime,
+  runtimeModel,
+} from "./state/cliSelection";
 export {
   applyDictationDictionary,
   formatAppshotDraftSeed,

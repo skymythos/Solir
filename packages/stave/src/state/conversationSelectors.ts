@@ -1,4 +1,5 @@
 import { CapabilityMode, type AgentCapabilities } from "@solir/protocol";
+import { matchesActiveModel } from "./cliSelection";
 import type { StaveState } from "./types";
 import { resolvedTargetEnv } from "./connectorSelectors";
 
@@ -30,8 +31,8 @@ function selectedCapabilities(state: StaveState, session?: Session) {
   const cli = selectedRuntime(state, session);
   if (!cli?.capabilities) return;
   if (session?.cli !== cli.id || !session.agentCapabilities) return cli.capabilities;
-  if (session.model && state.selectedModel && session.model !== state.selectedModel)
-    return cli.capabilities;
+  const current = session.agentCapabilities.currentModel || session.model;
+  if (!matchesActiveModel(state.selectedModel, current)) return cli.capabilities;
   return session.agentCapabilities;
 }
 

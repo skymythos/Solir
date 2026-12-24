@@ -1,4 +1,10 @@
-import { draftPrompt, supportsAgentFeature, imageDelivery, sessionRuntime } from "@solir/stave";
+import {
+  draftPrompt,
+  supportsAgentFeature,
+  imageDelivery,
+  sessionRuntime,
+  runtimeModel,
+} from "@solir/stave";
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
@@ -941,56 +947,59 @@ it.each([
   }
 );
 
-it("uses only the current ACP session negotiation and resets it on replacement", async ({
-  onTestFinished,
-}) => {
-  const boot = fromBinary(BootstrapResponseSchema, encodeBootstrapReply());
-  const cli = boot.clis[0]!;
-  cli.id = "opencode";
-  const caps = cli.capabilities!;
-  caps.imageInput = CapabilityMode.FALLBACK;
-  caps.negotiatesImageInput = true;
-  const session = boot.sessions[0]!;
-  session.toolId = cli.id;
-  session.model = "first";
-  cli.models = ["static-model"];
-  session.agentCapabilities = {
-    ...caps,
-    models: ["first", "second"],
-    currentModel: "first",
-    currentEffort: "low",
-    effortLevels: ["low", "medium"],
-    plan: CapabilityMode.UNSUPPORTED,
-    negotiatesImageInput: false,
-  };
-  const { graph, pushDelta } = makeWave3Graph(undefined, false, {}, async (op) => {
-    if (op === ClefOp.SESSION_BOOTSTRAP) return toBinary(BootstrapResponseSchema, boot);
-  });
-  onTestFinished(() => graph.dispose());
-  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-  const state = graph.getState();
-  expect(state.selectedModel).toBe("first");
-  const active = state.sessions.find((row) => row.id === SESSION_ID);
-  expect(sessionRuntime(state.clis[0], active)?.models).toEqual(["first", "second"]);
-  expect(sessionRuntime(state.clis[0], active)?.effortLevels).toEqual(["low", "medium"]);
-  expect(sessionRuntime(state.clis[0], active, "second")?.effortLevels).toEqual([]);
-  expect(state.clis[0]?.models).toEqual(["static-model"]);
-  expect(supportsAgentFeature(state, "plan")).toBe(false);
-  expect(imageDelivery(state)).toBe("path");
-  expect(imageDelivery({ ...state, selectedModel: "second" })).toBe("negotiated");
-  expect(imageDelivery({ ...state, selectedCli: "other" })).toBe("unknown");
-  session.epoch = 2n;
-  session.agentCapabilities.imageInput = CapabilityMode.NATIVE;
-  pushDelta(SyncDeltaOp.SESSION_UPDATED, toBinary(SessionSchema, session));
-  pushDelta(SyncDeltaOp.REPLAY_COMPLETE, new Uint8Array());
-  expect(imageDelivery(graph.getState())).toBe("native");
-  session.epoch = 1n;
-  session.agentCapabilities = undefined;
-  pushDelta(SyncDeltaOp.SESSION_UPDATED, toBinary(SessionSchema, session));
-  pushDelta(SyncDeltaOp.REPLAY_COMPLETE, new Uint8Array());
-  expect(imageDelivery(graph.getState())).toBe("native");
-  session.epoch = 3n;
-  pushDelta(SyncDeltaOp.SESSION_UPDATED, toBinary(SessionSchema, session));
-  pushDelta(SyncDeltaOp.REPLAY_COMPLETE, new Uint8Array());
-  expect(imageDelivery(graph.getState())).toBe("negotiated");
-});
+it.for(["opencode", "qwen", "grok", "dsh"])(
+  "uses only the current %s negotiation and resets it on replacement",
+  async (tool, { onTestFinished }) => {
+    const boot = fromBinary(BootstrapResponseSchema, encodeBootstrapReply());
+    const cli = boot.clis[0]!;
+    cli.id = tool;
+    const caps = cli.capabilities!;
+    caps.imageInput = CapabilityMode.FALLBACK;
+    caps.negotiatesImageInput = true;
+    const session = boot.sessions[0]!;
+    session.toolId = cli.id;
+    session.model = "auto";
+    if (tool === "opencode") session.model = "first";
+    cli.models = ["static-model"];
+    session.agentCapabilities = {
+      ...caps,
+      models: ["first", "second"],
+      currentModel: "first",
+      currentEffort: "low",
+      effortLevels: ["low", "medium"],
+      plan: CapabilityMode.UNSUPPORTED,
+      negotiatesImageInput: false,
+    };
+    const { graph, pushDelta } = makeWave3Graph(undefined, false, {}, async (op) => {
+      if (op === ClefOp.SESSION_BOOTSTRAP) return toBinary(BootstrapResponseSchema, boot);
+    });
+    onTestFinished(() => graph.dispose());
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    const state = graph.getState();
+    expect(state.selectedModel).toBe(session.model);
+    const active = state.sessions.find((row) => row.id === SESSION_ID);
+    expect(runtimeModel(sessionRuntime(state.clis[0], active), state.selectedModel)).toBe("first");
+    expect(sessionRuntime(state.clis[0], active)?.models).toEqual(["first", "second"]);
+    expect(sessionRuntime(state.clis[0], active)?.effortLevels).toEqual(["low", "medium"]);
+    expect(sessionRuntime(state.clis[0], active, "second")?.effortLevels).toEqual([]);
+    expect(state.clis[0]?.models).toEqual(["static-model"]);
+    expect(supportsAgentFeature(state, "plan")).toBe(false);
+    expect(imageDelivery(state)).toBe("path");
+    expect(imageDelivery({ ...state, selectedModel: "second" })).toBe("negotiated");
+    expect(imageDelivery({ ...state, selectedCli: "other" })).toBe("unknown");
+    session.epoch = 2n;
+    session.agentCapabilities.imageInput = CapabilityMode.NATIVE;
+    pushDelta(SyncDeltaOp.SESSION_UPDATED, toBinary(SessionSchema, session));
+    pushDelta(SyncDeltaOp.REPLAY_COMPLETE, new Uint8Array());
+    expect(imageDelivery(graph.getState())).toBe("native");
+    session.epoch = 1n;
+    session.agentCapabilities = undefined;
+    pushDelta(SyncDeltaOp.SESSION_UPDATED, toBinary(SessionSchema, session));
+    pushDelta(SyncDeltaOp.REPLAY_COMPLETE, new Uint8Array());
+    expect(imageDelivery(graph.getState())).toBe("native");
+    session.epoch = 3n;
+    pushDelta(SyncDeltaOp.SESSION_UPDATED, toBinary(SessionSchema, session));
+    pushDelta(SyncDeltaOp.REPLAY_COMPLETE, new Uint8Array());
+    expect(imageDelivery(graph.getState())).toBe("negotiated");
+  }
+);

@@ -1,4 +1,5 @@
 import type { CLIRuntimeInfo, SessionContextUsage } from "@solir/protocol";
+import { isAutomaticModel, runtimeModel, sessionRuntime } from "./cliSelection";
 import type { StaveState } from "./types";
 
 const CLI_DEFAULT_WINDOWS: Readonly<Record<string, number>> = {
@@ -8,7 +9,7 @@ const CLI_DEFAULT_WINDOWS: Readonly<Record<string, number>> = {
   gemini: 1_048_576,
   qwen: 262_144,
   pi: 200_000,
-  dsh: 131_072,
+  dsh: 1_048_576,
   opencode: 200_000,
   grok: 131_072,
 };
@@ -21,6 +22,7 @@ const MODEL_WINDOW_RULES: ReadonlyArray<{
   { tokens: ["codex", "gpt-5"], window: 400_000 },
   { tokens: ["claude"], window: 200_000 },
   { tokens: ["qwen"], window: 262_144 },
+  { tokens: ["deepseek-v4"], window: 1_048_576 },
   { tokens: ["deepseek", "grok"], window: 131_072 },
 ];
 
@@ -54,7 +56,11 @@ export function resolveContextWindowLimit(
   if (perModel && perModel > 0) return perModel;
   const maasWin = findMaasContextWindow(state, cliInfo, modelId);
   if (maasWin > 0) return maasWin;
-  if (!modelId && cliInfo?.defaultContextWindow && cliInfo.defaultContextWindow > 0) {
+  if (
+    isAutomaticModel(modelId) &&
+    cliInfo?.defaultContextWindow &&
+    cliInfo.defaultContextWindow > 0
+  ) {
     return cliInfo.defaultContextWindow;
   }
   return inferModelWindow(cliId, modelId);
@@ -85,7 +91,7 @@ function pickReportedWindow(
   activeModel: string,
   resolvedWindow: number
 ): number {
-  if (reportedWindow > 0 && (!activeModel || reportedModel === activeModel)) {
+  if (reportedWindow > 0 && (isAutomaticModel(activeModel) || reportedModel === activeModel)) {
     return reportedWindow;
   }
   return resolvedWindow;
@@ -94,8 +100,12 @@ function pickReportedWindow(
 const derivedUsageCache = new WeakMap<StaveState, SessionContextUsage>();
 
 function computeSessionContextUsage(state: StaveState): SessionContextUsage {
-  const cliInfo = state.clis.find((c) => c.id === state.selectedCli);
-  const activeModel = state.selectedModel || cliInfo?.defaultModel || "";
+  const cliInfo = sessionRuntime(
+    state.clis.find((c) => c.id === state.selectedCli),
+    state.sessions.find((s) => s.id === state.activeSessionId),
+    state.selectedModel
+  );
+  const activeModel = runtimeModel(cliInfo, state.selectedModel);
   const resolvedWindow = resolveContextWindowLimit(state, cliInfo, state.selectedCli, activeModel);
   const reported = state.usageBySession[state.activeSessionId];
   if (reported && reported.cli === state.selectedCli && reported.usedTokens > 0) {
