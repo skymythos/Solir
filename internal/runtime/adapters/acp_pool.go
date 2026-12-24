@@ -320,15 +320,7 @@ func (p *ACPPool) RespondUserInput(sessionID, requestID string, answers map[stri
 	if len(answers) == 0 {
 		return p.RespondElicitation(sessionID, requestID, "decline", nil)
 	}
-	content := make(map[string]any, len(answers))
-	for k, vals := range answers {
-		if len(vals) == 1 {
-			content[k] = vals[0]
-			continue
-		}
-		content[k] = vals
-	}
-	return p.RespondElicitation(sessionID, requestID, "accept", content)
+	return p.RespondElicitation(sessionID, requestID, "accept", elicitationContent(answers))
 }
 
 func (p *ACPPool) CompactThread(_ context.Context, _ string) error {
@@ -1313,7 +1305,7 @@ func handleACPElicitationRequest(env jsonRPCEnvelope, sess *acpActiveSession, pa
 
 	ev := parsed.baseEvent(EventUserInputNeeded)
 	ev.BlockID = reqID
-	ev.UserInput = buildACPElicitationPrompt(reqID, p, parsed.scrub)
+	ev.UserInput = elicitationPrompt(reqID, p.Message, p.RequestedSchema, parsed.scrub)
 	parsed.sink(ev)
 }
 

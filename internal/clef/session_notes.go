@@ -71,12 +71,12 @@ func (g *Gateway) notesResult(s *clefpb.Session, notes sessionlog.Notes) *clefpb
 	return r
 }
 
-func (g *Gateway) nativeMemoryThread(s *clefpb.Session) adapters.CodexReference {
+func (g *Gateway) nativeMemoryThread(s *clefpb.Session) adapters.ThreadReference {
 	latest := g.cfg.Sessions.History(s.Id).Latest
 	if latest.Native == nil || latest.Receiver != g.memoryReceiver(s) {
-		return adapters.CodexReference{}
+		return adapters.ThreadReference{}
 	}
-	return adapters.CodexReference{ThreadID: latest.Native.ThreadID, Account: latest.Native.Account}
+	return adapters.ThreadReference{ThreadID: latest.Native.ThreadID, Account: latest.Native.Account}
 }
 
 func (g *Gateway) memorySummary(ctx context.Context, s *clefpb.Session, n sessionlog.Notes) (proto.Message, error) {

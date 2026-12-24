@@ -42,7 +42,7 @@ func TestBackgroundProcessesOnlyControlReviewedThread(t *testing.T) {
 		}
 	}()
 	ctx := t.Context()
-	_, err := router.RunTurn(ctx, TurnRequest{SessionID: "local", RunID: "run", ToolID: "codex", BinaryPath: "/bin/codex", WorkDir: t.TempDir(), Prompt: "quick:ready", Codex: &CodexReference{}}, nil)
+	_, err := router.RunTurn(ctx, TurnRequest{SessionID: "local", RunID: "run", ToolID: "codex", BinaryPath: "/bin/codex", WorkDir: t.TempDir(), Prompt: "quick:ready", Thread: &ThreadReference{}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

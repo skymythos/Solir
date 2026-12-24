@@ -5,18 +5,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
+
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
-
-const maxGeneratedImage = 5 << 20
 
 type codexTurnImages struct {
 	threadID  string
@@ -130,7 +125,7 @@ func (state *codexTurnState) completeImage(ev *CanonicalEvent, item *codexItemPa
 	ev.DurationMs = state.resolveDurationMs(item.ID, item.DurationMs)
 	ev.ToolStatus, ev.IsError = normalizeCodexToolStatus(item.Status, nil)
 	if ev.ToolStatus == "completed" && item.Error == nil && item.Failure == nil {
-		ev.ToolAttachment = state.images.generatedImage(parsed.generatedImageHome, item)
+		ev.ToolAttachment = parsed.imageProvider.GeneratedImage(state.images.data(parsed.generatedImageHome, item))
 		ev.Text = parsed.scrub(item.RevisedPrompt)
 	}
 	if len(ev.ToolAttachment) == 0 {
@@ -153,18 +148,6 @@ func (images codexTurnImages) data(home string, item *codexItemPayload) []byte {
 		return data
 	}
 	return inlineImage(item.Result)
-}
-
-func (images codexTurnImages) generatedImage(home string, item *codexItemPayload) []byte {
-	data := images.data(home, item)
-	if len(data) == 0 || len(data) > maxGeneratedImage {
-		return nil
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 16384 || cfg.Height > 16384 || cfg.Width*cfg.Height > 24_000_000 {
-		return nil
-	}
-	return data
 }
 
 func inlineImage(result json.RawMessage) []byte {

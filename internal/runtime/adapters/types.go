@@ -24,23 +24,24 @@ import (
 type EventKind string
 
 const (
-	EventTurnStarted     EventKind = "turn_started"
-	EventTextDelta       EventKind = "text_delta"
-	EventThinkingDelta   EventKind = "thinking_delta"
-	EventToolCall        EventKind = "tool_call"
-	EventToolDelta       EventKind = "tool_delta"
-	EventToolCompleted   EventKind = "tool_completed"
-	EventDiff            EventKind = "diff"
-	EventPlanUpdated     EventKind = "plan_updated"
-	EventSubagentUpdated EventKind = "subagent_updated"
-	EventApprovalNeeded  EventKind = "approval_needed"
-	EventUserInputNeeded EventKind = "user_input_needed"
-	EventPlanProposed    EventKind = "plan_proposed"
-	EventImageFallback   EventKind = "image_fallback"
-	EventCompaction      EventKind = "compaction"
-	EventUsageUpdated    EventKind = "usage_updated"
-	EventTurnCompleted   EventKind = "turn_completed"
-	EventError           EventKind = "error"
+	EventTurnStarted         EventKind = "turn_started"
+	EventTextDelta           EventKind = "text_delta"
+	EventThinkingDelta       EventKind = "thinking_delta"
+	EventToolCall            EventKind = "tool_call"
+	EventToolDelta           EventKind = "tool_delta"
+	EventToolCompleted       EventKind = "tool_completed"
+	EventDiff                EventKind = "diff"
+	EventPlanUpdated         EventKind = "plan_updated"
+	EventSubagentUpdated     EventKind = "subagent_updated"
+	EventApprovalNeeded      EventKind = "approval_needed"
+	EventUserInputNeeded     EventKind = "user_input_needed"
+	EventPlanProposed        EventKind = "plan_proposed"
+	EventCapabilitiesChanged EventKind = "capabilities_changed"
+	EventImageFallback       EventKind = "image_fallback"
+	EventCompaction          EventKind = "compaction"
+	EventUsageUpdated        EventKind = "usage_updated"
+	EventTurnCompleted       EventKind = "turn_completed"
+	EventError               EventKind = "error"
 )
 
 type AdapterTier string
@@ -137,7 +138,7 @@ type CanonicalEvent struct {
 }
 
 type TurnRequest struct {
-	Codex              *CodexReference
+	Thread             *ThreadReference
 	SessionID          string
 	RunID              string
 	ToolID             string
@@ -168,7 +169,7 @@ type TurnRequest struct {
 }
 
 type TurnResult struct {
-	Codex            *CodexReference
+	Thread           *ThreadReference
 	Text             string
 	Model            string
 	InputTokens      int64
@@ -349,8 +350,10 @@ const (
 )
 
 type parsedTurnRequest struct {
+	apps               MCPAppProvider
+	imageProvider      ImageProvider
 	readApp            appRead
-	codex              *CodexReference
+	thread             *ThreadReference
 	sessionID          string
 	runID              string
 	toolID             string
@@ -412,7 +415,7 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		binaryPath: binaryPath,
 		workDir:    strings.TrimSpace(req.WorkDir),
 		prompt:     req.Prompt, resumePrompt: req.ResumePrompt,
-		codex:              req.Codex,
+		thread:             req.Thread,
 		model:              strings.TrimSpace(req.Model),
 		effort:             strings.TrimSpace(req.Effort),
 		collaborationMode:  strings.TrimSpace(req.CollaborationMode),

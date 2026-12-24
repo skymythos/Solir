@@ -309,13 +309,13 @@ func TestBranchReviewOnlyIncludesInheritedTurns(t *testing.T) {
 	}
 }
 
-func recordColdTurn(t *testing.T, g *Gateway, req *clefpb.SendPromptRequest) *adapters.CodexReference {
+func recordColdTurn(t *testing.T, g *Gateway, req *clefpb.SendPromptRequest) *adapters.ThreadReference {
 	t.Helper()
 	layout, err := g.cfg.Policy.Layout()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var actual *adapters.CodexReference
+	var actual *adapters.ThreadReference
 	g.toolExecHook = func(ctx context.Context, in *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
 		id := g.runSnapshot(in.SessionId).RunId
 		work, readOnly, err := g.turnDirectory(layout, in)
@@ -326,8 +326,8 @@ func recordColdTurn(t *testing.T, g *Gateway, req *clefpb.SendPromptRequest) *ad
 		g.configureAgentTurn(ctx, in, &turn)
 		g.ensureNativeScope(in, &turn)
 		g.configureContinuation(in, &turn, g.cfg.Policy.Snapshot())
-		actual = turn.Codex
-		g.recordNativeThread(in.SessionId, id, &adapters.CodexReference{Account: "account", ThreadID: "native", TurnID: "turn-" + in.Prompt})
+		actual = turn.Thread
+		g.recordNativeThread(in.SessionId, id, &adapters.ThreadReference{Account: "account", ThreadID: "native", TurnID: "turn-" + in.Prompt})
 		return parsedCLIOutput{Text: "answer"}, nil
 	}
 	op := clefpb.ClefOp_CLEF_OP_SESSION_SEND

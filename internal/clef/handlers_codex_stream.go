@@ -90,8 +90,8 @@ func (g *Gateway) executeStructuredAttempt(
 	bridge.workDir = turnReq.WorkDir
 	bridge.readOnly = turnReq.ReadOnly || sendReq.GetWorkspaceMode() != "write"
 	res, runErr := g.adapters.RunTurn(ctx, turnReq, bridge.handleEvent)
-	if runErr == nil && res.Codex != nil {
-		g.recordNativeThread(sessionID, runID, res.Codex)
+	if runErr == nil && res.Thread != nil {
+		g.recordNativeThread(sessionID, runID, res.Thread)
 	}
 	bridge.finish()
 	profileID := fallbackStr(turnReq.ExecSpecBase.ProfileID, "default")

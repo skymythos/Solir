@@ -37,22 +37,18 @@ func (w *codexWorker) setMemoryMode(ctx context.Context, id string, enabled bool
 	return nil
 }
 
-func (r *Router) memoryWorker(sessionID, threadID string) *codexWorker {
+func (r *CodexAppServerAdapter) memoryWorker(sessionID, threadID string) *codexWorker {
 	if threadID == "" || sessionID == "" {
 		return nil
 	}
-	adapter, ok := r.threadAdapter(sessionID).(*CodexAppServerAdapter)
-	if !ok {
-		return nil
-	}
-	worker, id := adapter.lookupThreadWorker(sessionID)
+	worker, id := r.lookupThreadWorker(sessionID)
 	if id != threadID {
 		return nil
 	}
 	return worker
 }
 
-func (r *Router) HasThreadMemory(sessionID string, ref CodexReference) bool {
+func (r *CodexAppServerAdapter) HasThreadMemory(sessionID string, ref ThreadReference) bool {
 	worker := r.memoryWorker(sessionID, ref.ThreadID)
 	if worker == nil || ref.Account == "" {
 		return false
@@ -61,7 +57,7 @@ func (r *Router) HasThreadMemory(sessionID string, ref CodexReference) bool {
 	return owner.thread == ref.ThreadID && owner.account == ref.Account
 }
 
-func (r *Router) withMemoryThread(ctx context.Context, sessionID string, ref CodexReference, apply func(*codexWorker) error) (bool, error) {
+func (r *CodexAppServerAdapter) withMemoryThread(ctx context.Context, sessionID string, ref ThreadReference, apply func(*codexWorker) error) (bool, error) {
 	worker := r.memoryWorker(sessionID, ref.ThreadID)
 	if worker == nil {
 		return false, nil
@@ -83,10 +79,10 @@ func (r *Router) withMemoryThread(ctx context.Context, sessionID string, ref Cod
 	}
 	return true, nil
 }
-func (r *Router) SetMemoryMode(ctx context.Context, sessionID string, ref CodexReference, enabled bool) (bool, error) {
+func (r *CodexAppServerAdapter) SetMemoryMode(ctx context.Context, sessionID string, ref ThreadReference, enabled bool) (bool, error) {
 	return r.withMemoryThread(ctx, sessionID, ref, func(w *codexWorker) error { return w.setMemoryMode(ctx, ref.ThreadID, enabled) })
 }
-func (r *Router) ReadThreadMemory(ctx context.Context, sessionID string, ref CodexReference) (string, error) {
+func (r *CodexAppServerAdapter) ReadThreadMemory(ctx context.Context, sessionID string, ref ThreadReference) (string, error) {
 	var summary string
 	active, err := r.withMemoryThread(ctx, sessionID, ref, func(w *codexWorker) error {
 		result, err := w.readSummary(ctx, ref.ThreadID)
