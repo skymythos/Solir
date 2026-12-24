@@ -130,15 +130,9 @@ var builtinModelCatalog = map[string]RuntimeModelCatalog{
 		},
 	},
 	"qwen": {
-		DefaultModel:         "qwen3-coder-plus",
-		Models:               []string{"qwen3-coder-plus", "qwen3-coder-flash"},
-		DefaultEffort:        "medium",
-		EffortLevels:         []string{"low", "medium", "high"},
+		DefaultModel:         "auto",
+		Models:               []string{"auto", "qwen3-coder-plus", "qwen3-coder-flash"},
 		DefaultContextWindow: 262_144,
-		ModelContextWindows: map[string]int64{
-			"qwen3-coder-plus":  262_144,
-			"qwen3-coder-flash": 262_144,
-		},
 	},
 	"pi": {
 		DefaultModel:  "claude-sonnet-4-6",
@@ -156,19 +150,9 @@ var builtinModelCatalog = map[string]RuntimeModelCatalog{
 		},
 	},
 	"dsh": {
-		DefaultModel:  "deepseek-reasoner",
-		Models:        []string{"deepseek-reasoner", "deepseek-chat"},
-		DefaultEffort: "high",
-		EffortLevels:  []string{"low", "medium", "high"},
-		ModelEffortLevels: map[string][]string{
-			"deepseek-reasoner": {"medium", "high"},
-			"deepseek-chat":     {"low", "medium"},
-		},
-		DefaultContextWindow: 131_072,
-		ModelContextWindows: map[string]int64{
-			"deepseek-reasoner": 131_072,
-			"deepseek-chat":     131_072,
-		},
+		DefaultModel:         "auto",
+		Models:               []string{"auto", "deepseek-v4-flash", "deepseek-v4-pro"},
+		DefaultContextWindow: 1_048_576,
 	},
 	"opencode": {
 		DefaultModel:         "claude-sonnet-4-6",
@@ -183,19 +167,9 @@ var builtinModelCatalog = map[string]RuntimeModelCatalog{
 		},
 	},
 	"grok": {
-		DefaultModel:  "grok-3",
-		Models:        []string{"grok-3", "grok-3-mini"},
-		DefaultEffort: "medium",
-		EffortLevels:  []string{"low", "medium", "high"},
-		ModelEffortLevels: map[string][]string{
-			"grok-3":      {"low", "medium", "high"},
-			"grok-3-mini": {"low", "medium"},
-		},
+		DefaultModel:         "auto",
+		Models:               []string{"auto", "grok-build"},
 		DefaultContextWindow: 131_072,
-		ModelContextWindows: map[string]int64{
-			"grok-3":      131_072,
-			"grok-3-mini": 131_072,
-		},
 	},
 }
 
@@ -213,6 +187,9 @@ func InferContextWindow(cliID, modelID string) int64 {
 	}
 	if strings.Contains(lower, "qwen") {
 		return 262_144
+	}
+	if strings.Contains(lower, "deepseek-v4") {
+		return 1_048_576
 	}
 	if strings.Contains(lower, "deepseek") || strings.Contains(lower, "grok") {
 		return 131_072

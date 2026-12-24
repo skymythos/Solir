@@ -132,9 +132,14 @@ var defaultToolUpdateSources = map[string]UpdateSource{
 		ReleaseNotesURL: "https://github.com/QwenLM/qwen-code/releases",
 	},
 	"grok": {
+		Kind:            UpdateSourceKindURL,
+		PackageOrRepo:   "https://x.ai/cli",
+		ReleaseNotesURL: "https://github.com/xai-org/grok-build",
+	},
+	"dsh": {
 		Kind:            UpdateSourceKindNPM,
-		PackageOrRepo:   "@xai-org/grok-cli",
-		ReleaseNotesURL: "https://www.npmjs.com/package/@xai-org/grok-cli",
+		PackageOrRepo:   "@deepseek-ai/dsh",
+		ReleaseNotesURL: "https://github.com/deepseek-ai/deepseek-harness/releases",
 	},
 }
 
@@ -172,8 +177,8 @@ func DefaultRegistrySpecs() []ToolSpec {
 			},
 		},
 		{
-			ID: "qwen", Name: "Qwen Code", BinName: "qwen", CapabilityTier: "tier2_oneshot",
-			VersionArgs: []string{"--version"}, LoginHint: "qwen auth login",
+			ID: "qwen", Name: "Qwen Code", BinName: "qwen", CapabilityTier: "tier1_acp",
+			VersionArgs: []string{"--version"}, LoginHint: "qwen",
 			AuthFiles: []string{".qwen/oauth_creds.json"},
 			Methods: []InstallMethod{
 				{Kind: MethodNPM, Label: "npm", Command: "npm install -g @qwen-code/qwen-code"},
@@ -205,10 +210,19 @@ func DefaultRegistrySpecs() []ToolSpec {
 			},
 		},
 		{
-			ID: "grok", Name: "Grok Build", BinName: "grok", CapabilityTier: "tier2_oneshot",
+			ID: "grok", Name: "Grok Build", BinName: "grok", CapabilityTier: "tier1_acp",
 			VersionArgs: []string{"--version"}, LoginHint: "grok login",
+			AuthFiles: []string{".grok/auth.json"},
 			Methods: []InstallMethod{
-				{Kind: MethodCargo, Label: "Cargo", Command: "cargo install grok-build"},
+				{Kind: MethodOfficialBinary, Label: "Official Installer", Command: `curl -fsSL https://x.ai/cli/install.sh | GROK_BIN_DIR="$SOLIR_SANDBOX_BIN" bash`},
+			},
+		},
+		{
+			ID: "dsh", Name: "DeepSeek Harness", BinName: "dsh", CapabilityTier: "tier1_acp",
+			VersionArgs: []string{"--version"}, LoginHint: "dsh tui",
+			AuthFiles: []string{".dsh/.credentials.yaml"},
+			Methods: []InstallMethod{
+				{Kind: MethodNPM, Label: "npm", Command: "npm install -g @deepseek-ai/dsh"},
 			},
 		},
 	}

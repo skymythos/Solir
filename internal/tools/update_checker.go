@@ -100,7 +100,7 @@ func detectHostUpgradeChannel(entry ToolEntry, realPath string) (string, []strin
 	if npmPkg != "" {
 		return UpgradeMethodNPM, []string{"npm", "install", "-g", npmPkg + "@latest"}, true
 	}
-	if id == "agy" {
+	if id == "agy" || id == "grok" {
 		return UpgradeMethodSandboxInstall, nil, true
 	}
 	return "", nil, false

@@ -132,6 +132,9 @@ func buildRunnableCandidate(sp ToolSpec, src ToolSource, origin, binPath string)
 
 func (m *Manager) collectStandaloneCandidates(sp ToolSpec, hostDirs []string) []RuntimeCandidate {
 	var out []RuntimeCandidate
+	if sp.ID == "grok" && m.userHome != "" {
+		hostDirs = append(slices.Clone(hostDirs), filepath.Join(m.userHome, ".grok", "bin"))
+	}
 	for _, dir := range hostDirs {
 		if isDesktopBundleDir(dir) {
 			continue
@@ -349,16 +352,20 @@ func compareRuntimeCandidates(a, b RuntimeCandidate) int {
 }
 
 func (m *Manager) checkAuthenticated(sp ToolSpec, profileHome string, allowHostAuth bool) bool {
-	for _, rel := range sp.AuthFiles {
-		if profileHome != "" {
-			if _, err := os.Stat(filepath.Join(profileHome, rel)); err == nil {
-				return true
-			}
-		}
-		if allowHostAuth && m.userHome != "" {
-			if _, err := os.Stat(filepath.Join(m.userHome, rel)); err == nil {
-				return true
-			}
+	if hasCredentialFile(profileHome, sp.AuthFiles) {
+		return true
+	}
+	return allowHostAuth && sandbox.HasAuthSpecForTool(sp.ID) && hasCredentialFile(m.userHome, sp.AuthFiles)
+}
+
+func hasCredentialFile(home string, names []string) bool {
+	if home == "" {
+		return false
+	}
+	for _, rel := range names {
+		info, err := os.Lstat(filepath.Join(home, rel))
+		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			return true
 		}
 	}
 	return false

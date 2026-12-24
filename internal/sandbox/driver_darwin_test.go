@@ -581,3 +581,70 @@ func TestOfflineSeatbeltHasNoLoopbackOrHostToolchain(t *testing.T) {
 		t.Fatal(profile)
 	}
 }
+
+func TestDarwinACPInstallBoundaries(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
+		t.Skip("sandbox-exec unavailable")
+	}
+	home := t.TempDir()
+	layout, err := NewLayout(filepath.Join(t.TempDir(), "agent-root"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, text string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	auth := filepath.Join(home, ".grok", "auth.json")
+	write(auth, "private", 0o600)
+	write(filepath.Join(home, ".dsh", ".credentials.yaml"), "private", 0o600)
+	write(filepath.Join(home, ".qwen", "oauth_creds.json"), "private", 0o600)
+	sibling := filepath.Join(layout.Root, "lib", "node_modules", "unrelated", "payload")
+	write(sibling, "private", 0o600)
+	for _, row := range []struct{ name, pkg string }{{"grok", ""}, {"qwen", "@qwen-code/qwen-code"}, {"dsh", "@deepseek-ai/dsh"}} {
+		t.Run(row.name, func(t *testing.T) {
+			bin := filepath.Join(layout.BinDir(), row.name)
+			module := filepath.Join(layout.Root, "lib", "node_modules", row.pkg)
+			target := filepath.Join(module, "bin", "cli")
+			if row.name == "grok" {
+				bin = filepath.Join(home, ".grok", "bin", "grok")
+				target = filepath.Join(home, ".grok", "downloads", "grok-macos-aarch64")
+			}
+			if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, bin); err != nil {
+				t.Fatal(err)
+			}
+			check := `#!/bin/sh
+for path in "$1/.grok/auth.json" "$1/.qwen/oauth_creds.json" "$1/.dsh/.credentials.yaml" "$2"; do
+  if cat "$path" 2>/dev/null; then exit 41; fi
+done
+`
+			if row.pkg != "" {
+				write(filepath.Join(module, "lib", "main.js"), "ready", 0o600)
+				check += `cat "$3/lib/main.js"`
+			} else {
+				check += "printf ready"
+			}
+			write(target, check, 0o700)
+			cmd, err := NewDefaultDriver().Prepare(t.Context(), ExecSpec{
+				Layout: layout, UserHome: home, ProfileID: "default", SessionID: row.name, WorkDir: t.TempDir(), ReadOnlyWorkDir: true,
+				Binary: bin, Args: []string{home, sibling, module},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cmd.Cleanup()
+			out, err := cmd.Cmd.CombinedOutput()
+			if err != nil || string(out) != "ready" {
+				t.Fatalf("runtime launch: %q %v", out, err)
+			}
+		})
+	}
+}

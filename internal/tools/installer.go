@@ -98,7 +98,7 @@ func (m *Manager) Install(
 	preferred InstallMethodKind,
 	onLog InstallLogFunc,
 ) error {
-	_, method, err := m.ResolveInstallCommand(toolID, preferred)
+	sp, method, err := m.ResolveInstallCommand(toolID, preferred)
 	if err != nil {
 		return err
 	}
@@ -118,7 +118,7 @@ func (m *Manager) Install(
 
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-lc", method.Command)
 	env := append([]string(nil), cmd.Environ()...)
-	if method.Kind == MethodOfficialBinary && strings.EqualFold(strings.TrimSpace(toolID), "agy") {
+	if method.Kind == MethodOfficialBinary && (sp.ID == "agy" || sp.ID == "grok") {
 		env = replaceEnvVar(env, "HOME", profileHome)
 	}
 	env = append(env,
