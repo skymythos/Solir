@@ -104,6 +104,10 @@ func queuedPrompt(item *clefpb.QueuedMessage) *clefpb.SendPromptRequest {
 }
 
 func (g *Gateway) sendQueued(ctx context.Context, conn *peerConn, item *clefpb.QueuedMessage, after string) error {
+	return g.sendQueueTurn(ctx, conn, item, after, false)
+}
+
+func (g *Gateway) sendQueueTurn(ctx context.Context, conn *peerConn, item *clefpb.QueuedMessage, after string, resume bool) error {
 	if err := requireLocalIPCPeer(conn, "follow-ups require the local host"); err != nil {
 		return err
 	}
@@ -133,6 +137,9 @@ func (g *Gateway) sendQueued(ctx context.Context, conn *peerConn, item *clefpb.Q
 	}
 	if receipt.GetRunId() == "" {
 		return errors.New("missing turn receipt")
+	}
+	if resume {
+		after = item.FollowUp.GetRunId()
 	}
 	g.completeQueueItem(item, after, receipt.RunId)
 	return nil

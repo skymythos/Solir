@@ -61,8 +61,8 @@ function parseConversationDetailMode(raw: string | null | undefined): Conversati
 }
 
 function parseFollowUpQueueMode(raw: string | null | undefined): FollowUpQueueMode {
-  if (raw === "queue") return "queue";
-  return "steer";
+  if (raw === "steer" || raw === "interrupt") return "steer";
+  return "queue";
 }
 
 export function hydrateStoragePreferences(

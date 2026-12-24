@@ -1,5 +1,6 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
+import { FollowUpMode } from "./QueuePreview";
 import { ModeSelect } from "./ThreadControls";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
@@ -89,6 +90,7 @@ export function ComposerToolbar({
         <ComposerDictationPopover />
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        {isStreaming && canSend && <FollowUpMode />}
         {isStreaming && <StopButton />}
         <ComposerActionButton onSteer={onSteer} isStreaming={isStreaming} canSend={canSend} />
       </div>

@@ -134,7 +134,8 @@ export function useComposerController() {
     (sideCommand || !st.isStreaming || Boolean(st.followUpRunId)) &&
     !st.sending &&
     !connection;
-  const submitPrompt = (steer = false) => {
+  const mode = useSlice((s) => s.followUpQueueMode);
+  const submitPrompt = (alternate = false) => {
     const trimmed = draftPrompt(ds.draft, ds.references);
     if (!canSend) return;
     if (sideCommand) {
@@ -144,7 +145,7 @@ export function useComposerController() {
     ds.setHistoryIndex(null);
     dispatchComposerSubmit(dispatch, st, trimmed, {
       verifyScriptSha256: batchScript?.contentSha256,
-      steer,
+      steer: (mode === "steer") !== alternate,
     });
   };
 
