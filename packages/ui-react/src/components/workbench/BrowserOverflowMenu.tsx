@@ -1,4 +1,6 @@
+import { ManagementItems } from "./BrowserManagement";
 import {
+  MessagesSquare,
   Bookmark,
   BookMarked,
   PanelTop,
@@ -62,6 +64,13 @@ function PageActions({ m }: { m: BrowserSurface }) {
   return (
     <>
       <Zoom m={m} />
+      <ToolItem
+        icon={<MessagesSquare />}
+        run={() => m.adjust({ browserComposer: !m.options.browserComposer })}
+      >
+        {m.options.browserComposer && t("webHost.hideComposer")}
+        {!m.options.browserComposer && t("webHost.showComposer")}
+      </ToolItem>
       <DropdownMenuSeparator />
       {tab.webKit !== false && (
         <ToolItem icon={<Search />} shortcut="⌘F" run={m.showFind}>
@@ -184,6 +193,7 @@ export function BrowserOverflowMenu({ m }: { m: BrowserSurface }) {
       <ToolItem icon={<History />} run={() => m.panelView("history")}>
         {t("page.history")}
       </ToolItem>
+      <ManagementItems m={m} />
       <ProfileItems m={m} />
     </ToolMenu>
   );

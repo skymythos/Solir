@@ -1,3 +1,5 @@
+import { BrowserComposer } from "./BrowserComposer";
+import { BrowserManagement, ProfileNotice } from "./BrowserManagement";
 import { useCallback, useRef, useState } from "react";
 import { Bot, Globe, ShieldAlert } from "lucide-react";
 import { isBoundResource, type BrowserPartitionMode } from "@solir/stave";
@@ -223,7 +225,8 @@ function BrowserContent({ tab }: Pick<BrowserProps, "tab">) {
       className="@container relative flex h-full min-h-0 flex-col overflow-hidden bg-background"
     >
       <BrowserHeader m={m} />
-      {m.panel && <BrowserLibrary key={m.panel + m.folder} m={m} />}
+      <ProfileNotice m={m} />
+      {m.panel && <BrowserPanel m={m} />}
       {!m.panel && (
         <>
           <DeviceToolbar m={m} />
@@ -232,12 +235,18 @@ function BrowserContent({ tab }: Pick<BrowserProps, "tab">) {
           {tab && <BrowserViewportSlot m={m} />}
         </>
       )}
+      <BrowserComposer m={m} />
       <BrowserCookieDialog />
       <BookmarkDialog m={m} />
     </div>
   );
 }
 
+function BrowserPanel({ m }: { m: BrowserSurface }) {
+  if (m.panel === "history" || m.panel === "bookmarks")
+    return <BrowserLibrary key={m.panel + m.folder} m={m} />;
+  return <BrowserManagement key={m.panel} m={m} />;
+}
 function BrowserHeader({ m }: { m: BrowserSurface }) {
   const { t } = useI18n();
   const tab = m.tab;
