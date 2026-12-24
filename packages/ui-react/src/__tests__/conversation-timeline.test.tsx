@@ -12,6 +12,7 @@ import {
   stripInlineMarkdown,
 } from "../lib/conversationTimeline";
 import { AutoScrollViewport, DETACH_STICK_BOTTOM_EVENT } from "../primitives/AutoScrollViewport";
+import { highlightVisible } from "../primitives/conversationHighlight";
 import { StaveProvider } from "../primitives/StaveContext";
 
 afterEach(() => {
@@ -141,6 +142,48 @@ function makeSampleBlocks(sessionId: string): StreamBlock[] {
     },
   ];
 }
+
+it("keeps every visible match in its own row without Map.groupBy", ({ onTestFinished }) => {
+  const sessionId = "sess-solir-welcome";
+  const blocks = makeSampleBlocks(sessionId).map((block) => ({ ...block, content: "hit gap hit" }));
+  const graph = makeTimelineGraph(sessionId, blocks);
+  onTestFinished(() => graph.dispose());
+  const viewport = document.createElement("div");
+  for (const block of blocks) {
+    const row = document.createElement("div");
+    row.dataset.blockId = block.id;
+    row.textContent = block.content;
+    viewport.append(row);
+  }
+  const highlights = new Map<string, Set<Range>>();
+  const browserMap = Object.defineProperty(class extends Map {}, "groupBy", { value: undefined });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  vi.stubGlobal("CSS", { highlights });
+  vi.stubGlobal("Highlight", Set);
+  vi.stubGlobal("Map", browserMap);
+  const hit = { epoch: 1, eventSeq: 1, length: 3, snippet: "hit" };
+  const clear = highlightVisible(
+    viewport,
+    [
+      { ...hit, blockId: "u-1", offset: 0 },
+      { ...hit, blockId: "a-1", offset: 8 },
+      { ...hit, blockId: "u-1", offset: 8 },
+    ],
+    graph.getState
+  );
+  const ranges = [...(highlights.get("solir-find-others") ?? [])];
+  clear?.();
+  expect(
+    ranges.map((r) => [r.startContainer.parentElement?.dataset.blockId, r.startOffset])
+  ).toEqual([
+    ["u-1", 0],
+    ["u-1", 8],
+    ["a-1", 8],
+  ]);
+  expect(highlights.size).toBe(0);
+});
 
 function RailProfilerHarness({ blockIds }: { readonly blockIds: readonly string[] }) {
   const viewportRef = useRef<HTMLDivElement | null>(null);

@@ -93,7 +93,12 @@ export function highlightVisible(
   const css = el.ownerDocument.defaultView?.CSS;
   if (!css?.highlights || typeof Highlight === "undefined") return;
   const key = highlightKey(el) + "-others";
-  const grouped = Map.groupBy(hits, (hit) => hit.blockId);
+  const grouped = new Map<string, ConversationMatch[]>();
+  for (const hit of hits) {
+    const matches = grouped.get(hit.blockId) ?? [];
+    matches.push(hit);
+    grouped.set(hit.blockId, matches);
+  }
   let id = 0;
   const update = () => {
     id = 0;
