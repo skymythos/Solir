@@ -239,7 +239,7 @@ export function applySessionUpdated(state: StaveState, delta: SyncDelta): Partia
   return projectSessionHead(state, old, sess);
 }
 
-function projectSessionHead(state: StaveState, old: SessionSummary, sess: SessionSummary) {
+export function projectSessionHead(state: StaveState, old: SessionSummary, sess: SessionSummary) {
   if (sess.epoch > old.epoch)
     return { ...evictSessionBlocksPatch(state, sess.id), ...replaceHead(state, sess) };
   if (sess.epoch < old.epoch || (sess.revision && sess.lastSeq < old.lastSeq)) return {};

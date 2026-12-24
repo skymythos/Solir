@@ -19,28 +19,19 @@ import { optimisticUserBlockId } from "./userBlockReconcile";
 import { sideChatSession } from "./sideChatSession";
 import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
 import { openSideChat } from "./sideChatController";
-import { historyAction } from "./historyActions";
-
-import { controlGoal } from "./sessionGoal";
-import { sessionProcesses } from "./sessionProcesses";
-import { earlierResources } from "./conversationResources";
-import { conversationFind } from "./conversationFind";
-export type ChatHandlers = Pick<
-  ParsedIntentRegistry,
-  | "sidechat.open"
-  | "session.processes"
-  | "session.goal"
-  | "conversation.resources"
-  | "conversation.find"
-  | "history.action"
-  | "composer.cancelSend"
-  | "composer.confirmSend"
-  | "chat.send"
-  | "chat.stop"
-  | "sidechat.send"
-  | "block.toggleCollapse"
-  | "block.toggleBookmark"
->;
+import { conversationHandlers, type ConversationHandlers } from "./conversationHandlers";
+export type ChatHandlers = ConversationHandlers &
+  Pick<
+    ParsedIntentRegistry,
+    | "sidechat.open"
+    | "composer.cancelSend"
+    | "composer.confirmSend"
+    | "chat.send"
+    | "chat.stop"
+    | "sidechat.send"
+    | "block.toggleCollapse"
+    | "block.toggleBookmark"
+  >;
 
 function buildUserBlockMeta(
   {
@@ -221,11 +212,7 @@ async function handleSideChatSend(
 export function createChatHandlers(ctx: ControllerContext): ChatHandlers {
   return {
     "sidechat.open": (intent) => openSideChat(ctx, intent, handleChatSend),
-    "session.processes": (intent) => sessionProcesses(ctx, intent),
-    "session.goal": (intent) => controlGoal(ctx, intent),
-    "conversation.resources": () => earlierResources(ctx),
-    "conversation.find": (intent) => conversationFind(ctx, intent),
-    "history.action": (intent) => historyAction(ctx, intent),
+    ...conversationHandlers(ctx),
     "composer.cancelSend": ({ id }) => {
       const state = ctx.store.getState();
       if (state.composerReview?.id !== id) return;

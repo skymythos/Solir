@@ -541,6 +541,59 @@ describe("Composer target and version", () => {
     expect(sends).toHaveLength(0);
     graph.dispose();
   });
+  it("keeps the original image and uses the rendered format until annotations are cleared", async () => {
+    const { graph, uploaded } = makeQuoteTestGraph();
+    const { dispatch } = graph.dispatcher;
+    try {
+      await dispatch({ kind: "session.bootstrap" });
+      const viewKey = graph.getState().sessionViewKey;
+      await dispatch({
+        kind: "composer.uploadAttachment",
+        viewKey,
+        filename: "Plan.webp",
+        contentBase64: "YQ==",
+        mediaType: "image/webp",
+      });
+      const path = graph.getState().composerAttachments[0] ?? "";
+      const source = "data:image/webp;base64,YQ==";
+      const mark = { x: 0.2, y: 0.8, width: 0, height: 0, text: "align" };
+      const change = {
+        kind: "composer.markup",
+        viewKey,
+        path,
+        source,
+        name: "Plan.webp",
+        nonce: graph.getState().composerDraftNonce,
+        marks: [mark],
+        rendered: "data:image/png;base64,Yg==",
+      } as const;
+      const current = () => graph.getState().pendingAttachments.get(path);
+      await dispatch(change);
+      expect(current()).toMatchObject({
+        filename: "Plan.png",
+        content: Uint8Array.of(98),
+        markup: { source, marks: [mark] },
+      });
+      await expect(dispatch(change)).rejects.toThrow("Draft changed");
+      await dispatch({
+        ...change,
+        nonce: graph.getState().composerDraftNonce,
+        rendered: "data:image/jpeg;base64,Yw==",
+      });
+      expect(current()?.filename).toBe("Plan.jpg");
+      await dispatch({
+        ...change,
+        nonce: graph.getState().composerDraftNonce,
+        rendered: source,
+        marks: [],
+      });
+      expect(current()).toEqual({ filename: "Plan.webp", content: Uint8Array.of(97) });
+      expect(graph.getState().composerAttachments).toEqual([path]);
+      expect(uploaded).toEqual([]);
+    } finally {
+      graph.dispose();
+    }
+  });
   it("stages files locally in the original draft until the user sends it", async () => {
     const { graph, completions, uploaded } = makeQuoteTestGraph(true);
     const { dispatch } = graph.dispatcher;

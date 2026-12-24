@@ -166,23 +166,33 @@ function matchingPrompt(state: StaveState, sid: string, answer?: StreamBlock) {
   const turn = answer?.meta?.turnId;
   const ids = state.blockIdsBySession[sid] ?? [];
   const index = answer && ids.indexOf(answer.id);
+  if (index === -1) return;
   return ids.slice(0, index).findLast((id) => {
     const b = state.blocksById[id];
     return editable(b) && (!turn || b?.meta?.turnId === turn);
   });
 }
+function nextPromptPage(s: StaveState, sid: string) {
+  if (s.loadingSessionIds[sid]) return;
+  return s.historyBySession[sid]?.cursor;
+}
+function promptEpoch(s: StaveState, sid: string) {
+  return s.sessions.find((row) => row.id === sid)?.epoch;
+}
 async function findPrompt(ctx: ControllerContext, initial: StaveState, answer?: StreamBlock) {
   const sid = initial.activeSessionId;
   const previous = stateAction(initial, sid);
+  const expected = promptEpoch(initial, sid);
   let state = initial;
   while (state.activeSessionId === sid && stateAction(state, sid) === previous) {
+    if (promptEpoch(state, sid) !== expected) return;
     const prompt = matchingPrompt(state, sid, answer);
     if (prompt) {
       openHistoryAction(ctx, state, "retry", prompt);
       return;
     }
-    const cursor = state.historyBySession[sid]?.cursor;
-    if (!cursor || state.loadingSessionIds[sid]) break;
+    const cursor = nextPromptPage(state, sid);
+    if (!cursor) break;
     await loadSessionBlocks(ctx, sid, false, true);
     state = ctx.store.getState();
     if (state.historyBySession[sid]?.cursor === cursor) break;
@@ -226,6 +236,7 @@ function revisionRequest(s: StaveState, item: HistoryAction, session: SessionSum
     expectedRevision: item.revision,
     replaceBlockId: item.blockId,
     replaceEventSeq: BigInt(item.eventSeq),
+    keepResponses: item.mode === "retry",
   };
 }
 
