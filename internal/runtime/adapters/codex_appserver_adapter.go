@@ -1,6 +1,8 @@
 package adapters
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +20,7 @@ import (
 
 const (
 	maxCodexQueuedEvents = 256
+	maxCodexLineBytes    = 16 << 20
 	codexInitTimeout     = 15 * time.Second
 	codexControlTimeout  = 10 * time.Second
 	codexCancelTimeout   = 2 * time.Second
@@ -73,11 +76,17 @@ type codexPendingApproval struct {
 	permissions json.RawMessage
 }
 
+type codexQueuedEvent struct {
+	turnID   string
+	envelope jsonRPCEnvelope
+	rawImage *codexItemParams
+}
+
 type codexActiveTurn struct {
 	sessionID string
 	threadID  string
 	worker    *codexWorker
-	queue     *boundedQueue[jsonRPCEnvelope]
+	queue     *boundedQueue[codexQueuedEvent]
 
 	mu         sync.Mutex
 	turnID     string
@@ -86,6 +95,7 @@ type codexActiveTurn struct {
 }
 
 type codexTurnState struct {
+	images            codexTurnImages
 	fileTargets       map[string]string
 	model             string
 	lastMessageItemID string
@@ -114,13 +124,15 @@ type codexClientInfo struct {
 }
 
 type codexThreadStartParams struct {
-	Cwd                   string `json:"cwd,omitempty"`
-	Model                 string `json:"model,omitempty"`
-	DeveloperInstructions string `json:"developerInstructions,omitempty"`
-	ApprovalPolicy        string `json:"approvalPolicy,omitempty"`
-	ApprovalsReviewer     string `json:"approvalsReviewer,omitempty"`
-	Sandbox               string `json:"sandbox,omitempty"`
-	Ephemeral             bool   `json:"ephemeral,omitempty"`
+	RawEvents             bool            `json:"experimentalRawEvents,omitempty"`
+	Config                map[string]bool `json:"config,omitempty"`
+	Cwd                   string          `json:"cwd,omitempty"`
+	Model                 string          `json:"model,omitempty"`
+	DeveloperInstructions string          `json:"developerInstructions,omitempty"`
+	ApprovalPolicy        string          `json:"approvalPolicy,omitempty"`
+	ApprovalsReviewer     string          `json:"approvalsReviewer,omitempty"`
+	Sandbox               string          `json:"sandbox,omitempty"`
+	Ephemeral             bool            `json:"ephemeral,omitempty"`
 }
 
 type codexThreadStartResult struct {
@@ -280,10 +292,12 @@ type codexErrorNotificationParams struct {
 }
 
 type codexTurnCompletedParams struct {
-	Status string            `json:"status"`
-	Text   string            `json:"text"`
-	Error  *codexErrorDetail `json:"error"`
-	Turn   *struct {
+	ThreadID string            `json:"threadId"`
+	Status   string            `json:"status"`
+	Text     string            `json:"text"`
+	Error    *codexErrorDetail `json:"error"`
+	Turn     *struct {
+		ID     string            `json:"id"`
 		Status string            `json:"status"`
 		Error  *codexErrorDetail `json:"error"`
 	} `json:"turn"`
@@ -324,7 +338,7 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 		sessionID:  parsed.sessionID,
 		threadID:   threadID,
 		worker:     worker,
-		queue:      newBoundedQueue[jsonRPCEnvelope](maxCodexQueuedEvents),
+		queue:      newBoundedQueue[codexQueuedEvent](maxCodexQueuedEvents),
 		approvals:  make(map[string]codexPendingApproval),
 		userInputs: make(map[string]json.RawMessage),
 	}
@@ -372,7 +386,8 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 	startEv.Model = wireModel
 	parsed.sink(startEv)
 
-	state := &codexTurnState{model: wireModel}
+	parsed.readApp = appReader(ctx, worker, turn.threadID)
+	state := &codexTurnState{model: wireModel, images: newCodexTurnImages(ctx, worker.call, turn.threadID, turn.getTurnID())}
 	return consumeCodexTurnQueue(ctx, worker, turn, parsed, state)
 }
 
@@ -383,8 +398,9 @@ func consumeCodexTurnQueue(
 	parsed *parsedTurnRequest,
 	state *codexTurnState,
 ) (TurnResult, error) {
+	turnID := turn.getTurnID()
 	for {
-		env, ok, err := turn.queue.pop(ctx)
+		event, ok, err := turn.queue.pop(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				sendBestEffortCodexInterrupt(worker, turn)
@@ -401,7 +417,16 @@ func consumeCodexTurnQueue(
 		if !ok {
 			return state.buildResult(), nil
 		}
-		done, turnErr := handleCodexEnvelope(env, turn, parsed, state)
+		if event.turnID != "" && turnID != "" && event.turnID != turnID {
+			continue
+		}
+		if p := event.rawImage; p != nil {
+			if state.images.matches(p.ThreadID, p.TurnID) {
+				handleGeneratedImage("rawResponseItem/completed", p.Item, parsed, state)
+			}
+			continue
+		}
+		done, turnErr := handleCodexEnvelope(event.envelope, turn, parsed, state)
 		if done {
 			return state.buildResult(), turnErr
 		}
@@ -780,15 +805,20 @@ func (w *codexWorker) deletePending(idKey string) {
 }
 
 func (w *codexWorker) readLoop(stdout io.ReadCloser) {
-	sc := newLineScanner(stdout)
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 0, 64*1024), maxCodexLineBytes)
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if !strings.HasPrefix(line, "{") {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 || line[0] != '{' {
 			continue
 		}
 		w.dispatchLine(line)
 	}
 	scanErr := sc.Err()
+	if scanErr != nil {
+		w.broken.Store(true)
+		w.cancel()
+	}
 	<-w.stderrDone
 	waitErr := w.prepared.Cmd.Wait()
 	runCleanup(w.prepared)
@@ -801,9 +831,9 @@ func (w *codexWorker) readLoop(stdout io.ReadCloser) {
 	close(w.doneCh)
 }
 
-func (w *codexWorker) dispatchLine(line string) {
+func (w *codexWorker) dispatchLine(line []byte) {
 	var env jsonRPCEnvelope
-	if err := json.Unmarshal([]byte(line), &env); err != nil {
+	if err := json.Unmarshal(line, &env); err != nil {
 		return
 	}
 	idKey := normalizeRPCID(env.ID)
@@ -835,13 +865,30 @@ func (w *codexWorker) resolvePending(idKey string, env jsonRPCEnvelope) {
 }
 
 func (w *codexWorker) routeServerEvent(env jsonRPCEnvelope) {
-	threadID := extractCodexThreadID(env.Params)
-	turn := w.lookupTurnForThread(threadID)
+	if env.Method == "rawResponseItem/completed" {
+		image := codexRawImage(env.Params)
+		if image == nil {
+			return
+		}
+		if turn := w.lookupTurnForThread(image.ThreadID); turn != nil {
+			turn.queue.push(codexQueuedEvent{rawImage: image}, false)
+		}
+		return
+	}
+	var h codexNotificationHeader
+	if json.Unmarshal(env.Params, &h) != nil {
+		return
+	}
+	if h.Turn != nil {
+		h.ThreadID = firstNonEmpty(h.ThreadID, h.Turn.ThreadID)
+		h.TurnID = firstNonEmpty(h.TurnID, h.Turn.ID)
+	}
+	turn := w.lookupTurnForThread(h.ThreadID)
 	if turn == nil {
 		return
 	}
 	terminal := isCodexPriorityMethod(env.Method)
-	turn.queue.push(env, terminal)
+	turn.queue.push(codexQueuedEvent{envelope: env, turnID: h.TurnID}, terminal)
 }
 
 func (w *codexWorker) lookupTurnForThread(threadID string) *codexActiveTurn {
@@ -1343,6 +1390,9 @@ func handleCodexTurnCompleted(
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil
 	}
+	if p.Turn != nil && state.images.matches(p.ThreadID, p.Turn.ID) && bytes.Contains(raw, []byte(`"imageGeneration"`)) {
+		handleCompletedImages(raw, parsed, state)
+	}
 	if state.text.Len() == 0 && p.Text != "" {
 		state.text.WriteString(parsed.scrub(p.Text))
 	}
@@ -1435,20 +1485,6 @@ func parseCodexTurnID(raw json.RawMessage) string {
 		return res.Turn.ID
 	}
 	return strings.TrimSpace(res.TurnID)
-}
-
-func extractCodexThreadID(raw json.RawMessage) string {
-	var hdr codexNotificationHeader
-	if err := json.Unmarshal(raw, &hdr); err != nil {
-		return ""
-	}
-	if hdr.ThreadID != "" {
-		return hdr.ThreadID
-	}
-	if hdr.Turn != nil {
-		return hdr.Turn.ThreadID
-	}
-	return ""
 }
 
 func buildWorkerExitError(name string, scanErr, waitErr error, stderrRing *cappedRing) error {

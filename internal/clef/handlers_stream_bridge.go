@@ -456,6 +456,7 @@ func (b *structuredStreamBridge) emitToolCompleted(ev adapters.CanonicalEvent) {
 		Meta:      meta,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
+	b.attachToolOutput(meta, ev)
 	b.gw.publishCompletedItem(blk, sessionlog.BlockToolCall, b.toolID, true)
 	matchTarget := fallbackStr(ev.ToolKind, fallbackStr(blk.GetTitle(), b.toolID))
 	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_TOOL_USE, matchTarget, map[string]any{
@@ -938,6 +939,7 @@ func buildStreamBlockLogPayload(blk *clefpb.StreamBlock, cli string) map[string]
 	putNonEmpty(payload, "filePath", meta.GetFilePath())
 	putNonEmpty(payload, "toolKind", meta.GetToolKind())
 	putNonEmpty(payload, "toolStatus", meta.GetToolStatus())
+	putNonEmpty(payload, "attachmentUri", meta.GetAttachmentUri())
 	putNonEmpty(payload, "model", meta.GetModel())
 	putNonEmpty(payload, "checkpointId", meta.GetCheckpointId())
 	if meta.GetEventSeq() > 0 {
@@ -1021,4 +1023,22 @@ func truncateUTF8Bytes(s string, maxBytes int) string {
 		n--
 	}
 	return s[:n]
+}
+
+func (b *structuredStreamBridge) attachToolOutput(meta *clefpb.StreamBlockMeta, ev adapters.CanonicalEvent) {
+	if (ev.ToolKind != "image_generation" && ev.ToolKind != "mcp_app") || ev.IsError || len(ev.ToolAttachment) == 0 {
+		return
+	}
+	if b.gw.cfg.Sessions == nil {
+		meta.IsError = true
+		meta.ToolStatus = "unavailable"
+		return
+	}
+	_, uri, err := b.gw.cfg.Sessions.StoreAttachment(b.sessionID, ev.ToolAttachment)
+	if err != nil {
+		meta.IsError = true
+		meta.ToolStatus = "unavailable"
+		return
+	}
+	meta.AttachmentUri = uri
 }

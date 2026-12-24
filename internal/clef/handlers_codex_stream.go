@@ -284,6 +284,7 @@ func (g *Gateway) prepareTurnRequest(
 		CollaborationMode:  sendReq.GetCollaborationMode(),
 		PermissionMode:     structuredPermissionModeName(permMode),
 		SystemPrompt:       systemPrompt,
+		GeneratedImageHome: fallbackStr(envOverlay["CODEX_HOME"], filepath.Join(layout.ProfileHome(profileID), ".codex")),
 		WorkerIsolationKey: computeCodexWorkerIsolationKey(layout.ProfileHome(profileID), coordCfg, envOverlay["CODEX_HOME"], extraArgs, execGrants, g.pluginToolsRevision()),
 		ExtraArgs:          extraArgs,
 		Attachments:        attachments.paths,

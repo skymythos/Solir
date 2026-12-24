@@ -86,13 +86,19 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 		return cached, nil
 	}
 	params := codexThreadStartParams{
-		Cwd: parsed.workDir, Model: resolveCodexWireModel(parsed.model),
+		Config: parsed.memoryPreferences.config(),
+		Cwd:    parsed.workDir, Model: resolveCodexWireModel(parsed.model),
 		DeveloperInstructions: parsed.systemPrompt, ApprovalPolicy: resolveCodexApprovalPolicy(parsed.approvalPolicy),
 		ApprovalsReviewer: "user", Sandbox: resolveCodexSandboxMode(parsed.sandboxMode, parsed.readOnly),
 	}
 	id, err := w.openCodexThread(ctx, parsed, params)
 	if err != nil {
 		return "", err
+	}
+	if parsed.memoryPreferences != nil && parsed.codex != nil && parsed.codex.ThreadID != "" {
+		if err = w.setMemoryMode(ctx, id, parsed.memoryPreferences.Generate); err != nil {
+			return "", err
+		}
 	}
 	w.stateMu.Lock()
 	w.threads[parsed.sessionID] = id
@@ -120,6 +126,7 @@ func (w *codexWorker) openCodexThread(ctx context.Context, parsed *parsedTurnReq
 		parsed.useCurrentPrompt()
 		return id, nil
 	}
+	params.RawEvents = parsed.generatedImageHome != ""
 	raw, err := w.call(ctx, "thread/start", params)
 	if err != nil {
 		return "", fmt.Errorf("codex thread/start: %w", err)

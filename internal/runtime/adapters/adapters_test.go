@@ -856,6 +856,8 @@ func runMockHelperProcess(mode string) {
 		mockClaudeParityControl()
 	case "codex_appserver":
 		mockCodexAppServer()
+	case "codex_excess":
+		mockCodexOversize()
 	case "acp_isolation":
 		mockACPIsolation()
 	case "acp_backpressure":
@@ -968,6 +970,12 @@ func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
 		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"serverInfo": map[string]string{"name": "mock-codex"}}})
 	case "initialized":
 		return
+	case "thread/memoryMode/set", "thread/memory/read":
+		var params map[string]string
+		if json.Unmarshal(env.Params, &params) != nil || params["threadId"] != "thr-100" || (env.Method == "thread/memoryMode/set" && params["mode"] != "enabled") {
+			os.Exit(10)
+		}
+		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"summary": "test summary"}})
 	case "thread/backgroundTerminals/list":
 		mockProcessList(env)
 	case "thread/backgroundTerminals/terminate":
