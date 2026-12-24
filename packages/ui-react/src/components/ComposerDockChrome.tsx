@@ -1,4 +1,8 @@
-import { ArrowUp, Plus, Square } from "lucide-react";
+import { useState } from "react";
+import { IdeMenu } from "./IdeContext";
+import { MemoryMenu } from "./NoteActions";
+import { ImageMenuEntry } from "./GeneratedImageCard";
+import { Baseline, ArrowUp, Plus, Square } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
 import { GoalMenuItem } from "./ConversationGoal";
 import { FollowUpMode } from "./QueuePreview";
@@ -50,9 +54,10 @@ function ComposerActionButton({
 }
 
 function ComposerExtras() {
+  const [open, show] = useState(false);
   const { t } = useI18n();
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={show}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -65,6 +70,9 @@ function ComposerExtras() {
       </PopoverTrigger>
       <PopoverContent align="start" side="top" className="w-auto min-w-44 p-1">
         <AttachmentUploadButton />
+        <ImageMenuEntry close={() => show(false)} />
+        <IdeMenu close={() => show(false)} />
+        <MemoryMenu close={() => show(false)} />
         <GoalMenuItem />
         <ComposerAppshotPopover />
       </PopoverContent>
@@ -73,6 +81,8 @@ function ComposerExtras() {
 }
 
 export function ComposerToolbar({
+  onFormat,
+  formatting,
   onSteer,
   canSend,
   isStreaming,
@@ -80,11 +90,24 @@ export function ComposerToolbar({
   readonly canSend: boolean;
   readonly onSteer: () => void;
   readonly isStreaming: boolean;
+  readonly onFormat: () => void;
+  readonly formatting: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
       <div className="flex shrink-0 items-center gap-0.5">
         <ComposerExtras />
+        <button
+          type="button"
+          aria-label={t("format.toolbar")}
+          title={t("format.toolbar")}
+          aria-pressed={formatting}
+          onClick={onFormat}
+          className="grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground"
+        >
+          <Baseline className="size-4" />
+        </button>
         <ModeSelect />
       </div>
       <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-0.5">

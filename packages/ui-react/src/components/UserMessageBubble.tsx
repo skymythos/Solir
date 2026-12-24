@@ -50,7 +50,7 @@ function BubbleContent({
             {t("composer.steered")}
           </div>
         )}
-        {!notes && <SentAttachments meta={block.meta} />}
+        {!notes && <SentAttachments meta={block.meta} sessionId={block.sessionId} />}
         {quoteLines.length > 0 && (
           <blockquote className="m-0 space-y-0.5 rounded-lg border-l-2 border-primary/70 bg-background/55 px-2.5 py-1.5 text-[12.5px] leading-snug text-muted-foreground">
             <p className="m-0 whitespace-pre-wrap">{messageExcerpt(quoteLines.join("\n"))}</p>

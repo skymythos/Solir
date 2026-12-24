@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -18,6 +19,19 @@ import type {
 } from "@solir/stave";
 import { NativeRegistryProvider } from "./NativeComponentRegistry";
 
+class EditorBinding {
+  current: import("./ideContext").Source | null = null;
+  bind(source: import("./ideContext").Source) {
+    this.current = source;
+    return () => {
+      if (this.current === source) this.current = null;
+    };
+  }
+}
+const EditorContext = createContext<EditorBinding | null>(null);
+export function useActiveEditor() {
+  return useContext(EditorContext);
+}
 const StaveContext = createContext<StaveObjectGraph | null>(null);
 
 export function StaveProvider({
@@ -29,10 +43,13 @@ export function StaveProvider({
   registry?: NativeComponentRegistry;
   children: ReactNode;
 }) {
+  const [editor] = useState(() => new EditorBinding());
   return (
     <StaveContext.Provider value={graph}>
       <I18nextProvider i18n={graph.i18n}>
-        <NativeRegistryProvider registry={registry}>{children}</NativeRegistryProvider>
+        <EditorContext.Provider value={editor}>
+          <NativeRegistryProvider registry={registry}>{children}</NativeRegistryProvider>
+        </EditorContext.Provider>
       </I18nextProvider>
     </StaveContext.Provider>
   );

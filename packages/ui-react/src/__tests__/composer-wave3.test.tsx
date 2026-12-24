@@ -14,6 +14,7 @@ import {
   ProjectSchema,
   RpcRequestSchema,
   RpcResponseSchema,
+  SessionNotesSchema,
   SendPromptResponseSchema,
   SessionQueueListResponseSchema,
   SessionSchema,
@@ -139,6 +140,18 @@ const REPLY_ENCODERS: Readonly<Record<number, () => Uint8Array>> = {
     ),
   [ClefOp.SESSION_SEND]: () =>
     toBinary(SendPromptResponseSchema, create(SendPromptResponseSchema, { userEventSeq: 2n })),
+  [ClefOp.SESSION_NOTES]: () =>
+    toBinary(
+      SessionNotesSchema,
+      create(SessionNotesSchema, {
+        sessionId: SESSION_ID,
+        toolId: "codex",
+        started: true,
+        version: "v1",
+        configured: true,
+        useMemories: true,
+      })
+    ),
   [ClefOp.SESSION_COMPACT]: () =>
     toBinary(TurnEventSchema, create(TurnEventSchema, { sessionId: SESSION_ID })),
   [ClefOp.SETTINGS_SET_PERMISSION_MODE]: () =>
@@ -604,7 +617,7 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ri
   });
 });
 
-function renderVersionedChat() {
+function renderVersionedChat(responseCount = 0) {
   const first: StreamBlock = {
     id: "message",
     role: "user",
@@ -614,6 +627,8 @@ function renderVersionedChat() {
     createdAt: "2026-12-14T00:00:00Z",
     meta: {
       eventSeq: 3,
+      responseCount,
+      responseIndex: Math.max(0, responseCount - 1),
       turnId: "step",
       attachments: ["solir://attachments/test/digest"],
       attachmentNames: ["table.csv"],
@@ -727,4 +742,34 @@ it("shows retry consequences and branch destinations without changing the origin
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
   expect(sentOps).not.toContain(ClefOp.SESSION_FORK);
   expect(sentOps).not.toContain(ClefOp.SESSION_REVISE);
+});
+
+it("keeps response controls on the prompt and disables the last arrow", ({ onTestFinished }) => {
+  const { graph, view } = renderVersionedChat(3);
+  onTestFinished(() => graph.dispose());
+  expect(view.getByText("3/3")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Previous response" }).hasAttribute("disabled")).toBe(
+    false
+  );
+  expect(view.getByRole("button", { name: "Next response" }).hasAttribute("disabled")).toBe(true);
+});
+
+it("locks memory use for existing chats and keeps answer feedback separate from the composer", async ({
+  onTestFinished,
+}) => {
+  const { graph, view, sentOps } = renderVersionedChat();
+  onTestFinished(() => graph.dispose());
+  fireEvent.click(view.getByRole("button", { name: "Bad response" }));
+  const comment = await view.findByPlaceholderText("Add a comment (optional)");
+  fireEvent.change(comment, { target: { value: "Missing a step" } });
+  fireEvent.click(view.getByRole("button", { name: "Save feedback" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  await act(() => graph.dispatcher.dispatch({ kind: "session.notes", action: "memory" }));
+  const read = await view.findByRole("switch", { name: "Use memories" });
+  expect(read.hasAttribute("disabled")).toBe(true);
+  expect(read.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(view.getByRole("switch", { name: "Generate memories" }));
+  fireEvent.click(view.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
 });

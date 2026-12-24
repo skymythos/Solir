@@ -1,6 +1,8 @@
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { openTurn } from "./workbench/turnTab";
 import { GitBranch, RefreshCw, CornerUpLeft, FileDiff } from "lucide-react";
+import { AnswerFeedback } from "./NoteActions";
+import { ResponseChoice } from "./ResponseChoice";
 import { CopyButton } from "./CopyButton";
 import { MessageSquarePlus, Pencil, Quote, RotateCcw } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
@@ -126,6 +128,9 @@ function SideActions({
     </>
   );
 }
+function hasVersions(block: StreamBlock) {
+  return block.role === "user" && (block.meta?.responseCount ?? 0) > 1;
+}
 export function MessageActions({
   block,
   t,
@@ -142,13 +147,16 @@ export function MessageActions({
   readonly onRevert?: () => void;
 }) {
   const user = block.role === "user";
+  const variants = hasVersions(block);
   return (
     <div
       className={cn(
         "flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+        variants && "opacity-100",
         !user && "-ml-1.5"
       )}
     >
+      {variants && <ResponseChoice block={block} />}
       <CopyButton content={block.content} />
       <Button
         type="button"
@@ -160,6 +168,7 @@ export function MessageActions({
       >
         <Quote />
       </Button>
+      <AnswerFeedback block={block} />
       <ProjectDecisionAction block={block} />
       {onEdit && (
         <Button

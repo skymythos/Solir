@@ -1,5 +1,8 @@
-import { useDraftSelection } from "../primitives/viewPosition";
-import type { FormEvent } from "react";
+import { useDraftCaret, useDraftSelection } from "../primitives/viewPosition";
+import { useRef, useState, useCallback, type FormEvent, type KeyboardEvent } from "react";
+import { DraftFormatting, draftSelection, markdownShortcut } from "./DraftFormatting";
+import { formatMark, type DraftRange } from "../lib/draftFormatting";
+import { MarkdownContent } from "./MarkdownContent";
 import { Upload } from "lucide-react";
 import { useSlice } from "../primitives/StaveContext";
 import { useI18n } from "../i18n";
@@ -7,6 +10,8 @@ import { cn } from "../lib/utils";
 import { Textarea } from "./ui/primitives";
 import { ComposerContextStrip } from "./ComposerContextStrip";
 import { AttachmentPills } from "./ComposerControls";
+import { IdeContext } from "./IdeContext";
+import { ChatNotes } from "./ChatNotes";
 import { ConversationGoal } from "./ConversationGoal";
 import { ComposerQueueTray, useRestoreQueue } from "./ComposerQueueTray";
 import { ComposerToolbar } from "./ComposerDockChrome";
@@ -25,7 +30,10 @@ export function ComposerDock({ side = false }: { readonly side?: boolean } = {})
 
 function ComposerSuggestions({ c }: { readonly c: ReturnType<typeof useComposerController> }) {
   return (
-    <div className="solir-thin-scroll absolute inset-x-0 bottom-full z-30 max-h-[min(45dvh,320px)] overflow-y-auto overscroll-contain empty:hidden">
+    <div
+      data-composer-suggestions=""
+      className="solir-thin-scroll absolute inset-x-0 bottom-full z-30 max-h-[min(45dvh,320px)] overflow-y-auto overscroll-contain empty:hidden"
+    >
       {c.slashQuery !== null && (
         <ComposerSlashMenu
           query={c.slashQuery}
@@ -44,6 +52,7 @@ function SessionComposer({ side }: { readonly side: boolean }) {
   if (side) inputId = "solir-sidechat-input";
   const { t } = useI18n();
   const c = useComposerController();
+  const [formatting, setFormatting] = useState(false);
   const restoreQueue = useRestoreQueue();
 
   return (
@@ -54,6 +63,7 @@ function SessionComposer({ side }: { readonly side: boolean }) {
       <div ref={restoreQueue} className="pointer-events-auto relative w-full">
         <ComposerSuggestions c={c} />
         {!side && <VerifiedChangeBar />}
+        <ChatNotes />
         <ConversationGoal />
         <ComposerQueueTray />
         {c.offline && (
@@ -93,12 +103,21 @@ function SessionComposer({ side }: { readonly side: boolean }) {
             <MountedCapabilityPills />
             <AttachmentPills />
             <ComposerReferences />
+            <IdeContext model={c.ide} />
             <label htmlFor={inputId} className="sr-only">
               {side && t("sidechat.inputLabel")}
               {!side && t("composer.placeholder")}
             </label>
-            <DraftEditor controller={c} inputId={inputId} side={side} />
+            <DraftEditor
+              controller={c}
+              inputId={inputId}
+              side={side}
+              formatting={formatting}
+              toggle={() => setFormatting((open) => !open)}
+            />
             <ComposerToolbar
+              formatting={formatting}
+              onFormat={() => setFormatting((open) => !open)}
               onSteer={() => c.submitPrompt(true)}
               canSend={c.canSend}
               isStreaming={c.isStreaming}
@@ -124,29 +143,94 @@ function DropFilesHint() {
 function DraftEditor({
   controller: c,
   inputId,
+  formatting,
+  toggle,
   side,
 }: {
   controller: ReturnType<typeof useComposerController>;
   inputId: string;
+  readonly formatting: boolean;
+  readonly toggle: () => void;
   side: boolean;
 }) {
   const { t } = useI18n();
-  const editor = useDraftSelection(side);
-  return (
-    <Textarea
-      ref={editor}
-      id={inputId}
-      spellCheck={false}
-      rows={1}
-      value={c.draft}
-      onChange={(e) => c.onDraftChange(e.target.value, e.target.selectionStart)}
-      onSelect={(e) =>
-        c.setSelection({ draft: e.currentTarget.value, caret: e.currentTarget.selectionStart })
-      }
-      onKeyDown={c.onKeyDown}
-      onPaste={c.onPaste}
-      placeholder={(side && t("sidechat.placeholder")) || t("composer.placeholder")}
-      className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
-    />
+  const restore = useDraftSelection(side);
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  const bind = useCallback(
+    (el: HTMLTextAreaElement | null) => {
+      field.current = el;
+      return restore(el);
+    },
+    [restore]
   );
+  const { preview, setPreview, link, editLink } = useFormatting(formatting, c.draft);
+  const close = () => {
+    setPreview(false);
+    editLink(undefined);
+    toggle();
+    field.current?.focus();
+  };
+  const pendingRef = useDraftCaret(field);
+  const commit = (change: DraftRange) => {
+    if (link && link.text !== c.draft) return editLink(undefined);
+    c.onDraftChange(change.text, change.start);
+    setPreview(false);
+    editLink(undefined);
+    pendingRef.current = change;
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    const mark = markdownShortcut(e);
+    if (!mark) return c.onKeyDown(e);
+    e.preventDefault();
+    const range = draftSelection(e.currentTarget);
+    if (!formatting) toggle();
+    if (mark === "link") return editLink(range);
+    commit(formatMark(range, mark));
+  };
+  const showing = preview && formatting && Boolean(c.draft);
+  return (
+    <>
+      {formatting && (
+        <DraftFormatting
+          selection={() => (field.current && draftSelection(field.current)) || undefined}
+          focus={() => field.current?.focus()}
+          link={link}
+          editLink={editLink}
+          close={close}
+          preview={showing}
+          setPreview={setPreview}
+          commit={commit}
+        />
+      )}
+      {showing && (
+        <div className="solir-thin-scroll max-h-[min(30dvh,200px)] overflow-auto px-2 text-sm">
+          <MarkdownContent content={c.draft} />
+        </div>
+      )}
+      <Textarea
+        ref={bind}
+        style={{ display: (showing && "none") || undefined }}
+        id={inputId}
+        spellCheck={false}
+        rows={1}
+        value={c.draft}
+        onChange={(e) => c.onDraftChange(e.target.value, e.target.selectionStart)}
+        onSelect={(e) =>
+          c.setSelection({ draft: e.currentTarget.value, caret: e.currentTarget.selectionStart })
+        }
+        onKeyDown={onKeyDown}
+        onPaste={c.onPaste}
+        placeholder={(side && t("sidechat.placeholder")) || t("composer.placeholder")}
+        className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
+      />
+    </>
+  );
+}
+
+function useFormatting(formatting: boolean, draft: string) {
+  const [preview, setPreview] = useState(false);
+  const [link, editLink] = useState<DraftRange>();
+  if (!formatting && link) editLink(undefined);
+  if (preview && (!formatting || !draft)) setPreview(false);
+  return { preview, setPreview, link, editLink };
 }

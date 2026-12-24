@@ -119,7 +119,7 @@ export function SentMessageEditor({
       data-testid="solir-sent-editor"
       className="ml-auto w-full max-w-2xl rounded-[20px] border border-border bg-card p-3 shadow-sm focus-within:border-foreground/25"
     >
-      <SentAttachments meta={block.meta} />
+      <SentAttachments meta={block.meta} sessionId={block.sessionId} />
       <textarea
         key={item.id}
         ref={focusEditor}

@@ -175,6 +175,7 @@ function useRetryHint(item: Action, missing: boolean) {
   const { t } = useI18n();
   const { busy, changed, uncertain } = useRevisionStatus(item);
   let hint = t("history.retryDetail");
+  if (item.mode === "edit") hint = t("history.consequence");
   if (busy) hint = t("history.busy");
   if (item.error === "failed") hint = t("history.editFailed");
   if (changed) hint = t("history.changed");
