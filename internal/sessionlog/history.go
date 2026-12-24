@@ -37,6 +37,7 @@ type NativeThread struct {
 }
 
 type RunFact struct {
+	Restored                                              bool          `json:"-"`
 	Epoch                                                 int64         `json:"-"`
 	Native                                                *NativeThread `json:"native,omitempty"`
 	ID, Status, Tool, Model, Effort, Mode, Role, Receiver string
@@ -100,6 +101,7 @@ func (s *Store) indexHistoryLocked(id string, ev EventEnvelope) {
 	if ev.Run != nil {
 		fact := *ev.Run
 		fact.Epoch = ev.Epoch
+		fact.Restored = ev.Restored
 		h.apply(fact, ev.Seq)
 	}
 	if ev.BlockKind != BlockText || len(ev.Payload) == 0 {

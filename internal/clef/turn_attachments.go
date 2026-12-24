@@ -3,7 +3,7 @@ package clef
 import (
 	"encoding/base64"
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -42,6 +42,31 @@ type stagedAttachments struct {
 	images []adapters.PromptImage
 }
 
+type promptAttachment struct {
+	name string
+	data []byte
+}
+
+func (g *Gateway) attachmentSource(sessionID, ref string, remaining int) (promptAttachment, error) {
+	if !strings.HasPrefix(ref, "solir://attachments/") {
+		if g.cfg.Policy == nil || !g.cfg.Policy.IsPathWithinAllowedScope(ref) {
+			return promptAttachment{}, fmt.Errorf("attachment path %q is outside allowed sandbox scope", ref)
+		}
+		return promptAttachment{name: filepath.Clean(ref)}, nil
+	}
+	if g.cfg.Sessions == nil {
+		return promptAttachment{}, errors.New("session log unavailable")
+	}
+	data, err := g.cfg.Sessions.ReadAttachmentURI(sessionID, ref)
+	if err != nil {
+		return promptAttachment{}, err
+	}
+	if len(data) > remaining {
+		return promptAttachment{}, errors.New("attachments exceed the turn size limit")
+	}
+	return promptAttachment{name: filepath.Base(ref), data: data}, nil
+}
+
 func (g *Gateway) resolveValidatedAttachments(sessionID string, refs []string, layout *sandbox.SandboxLayout) (stagedAttachments, error) {
 	var staged stagedAttachments
 	if len(refs) == 0 {
@@ -53,17 +78,17 @@ func (g *Gateway) resolveValidatedAttachments(sessionID string, refs []string, l
 	}
 	remaining := maxAttachmentUploadBytes
 	for _, ref := range refs {
-		digest, src, err := g.attachmentSource(sessionID, ref)
+		src, err := g.attachmentSource(sessionID, ref, remaining)
 		if err != nil {
 			return staged, err
 		}
-		if digest == "" {
-			staged.paths = append(staged.paths, src)
+		if src.data == nil {
+			staged.paths = append(staged.paths, src.name)
 			continue
 		}
-		dest := filepath.Join(dir, digest)
-		data, err := stageUpload(src, dest, remaining)
-		if err != nil {
+		dest := filepath.Join(dir, src.name)
+		data := src.data
+		if err := stageUpload(data, dest); err != nil {
 			return staged, err
 		}
 		remaining -= len(data)
@@ -76,27 +101,16 @@ func (g *Gateway) resolveValidatedAttachments(sessionID string, refs []string, l
 	return staged, nil
 }
 
-func stageUpload(src, dest string, remaining int) ([]byte, error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return nil, err
-	}
-	data, readErr := io.ReadAll(io.LimitReader(in, int64(remaining)+1))
-	if err := errors.Join(readErr, in.Close()); err != nil {
-		return nil, err
-	}
-	if len(data) > remaining {
-		return nil, errors.New("attachments exceed the turn size limit")
-	}
+func stageUpload(data []byte, dest string) error {
 	out, err := os.CreateTemp(filepath.Dir(dest), ".upload-*")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = os.Remove(out.Name()) }()
 	_, writeErr := out.Write(data)
 	closeErr := out.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
-		return nil, err
+		return err
 	}
-	return data, os.Rename(out.Name(), dest)
+	return os.Rename(out.Name(), dest)
 }

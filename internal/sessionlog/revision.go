@@ -12,9 +12,10 @@ import (
 )
 
 type PromptReplacement struct {
-	Revision string
-	BlockID  string
-	Seq      int64
+	KeepResponses bool
+	Revision      string
+	BlockID       string
+	Seq           int64
 }
 
 var ErrHistoryChanged = errors.New("conversation changed since it was opened")
@@ -39,12 +40,23 @@ func (s *Store) finishRewriteLocked(id string) error {
 	return os.Rename(pending, filepath.Join(dir, "events.0001.jsonl"))
 }
 
+func (s *Store) reviewedHistoryLocked(id string, match *PromptReplacement) (*SessionSummary, error) {
+	sum := s.summaries[id]
+	if sum == nil || sum.PendingApproval || sum.Revision() != match.Revision || match.Seq <= 0 {
+		return nil, ErrHistoryChanged
+	}
+	if h := s.threads[id]; h != nil && (h.Latest.Status == "running" || h.Latest.Status == "accepted") {
+		return nil, ErrHistoryChanged
+	}
+	return sum, nil
+}
+
 func (s *Store) replacePromptLocked(parsed validatedAppendInput, in AppendInput) (EventEnvelope, bool, error) {
 	id := string(parsed.sessionID)
 	match := in.Replace
-	sum := s.summaries[id]
-	if sum == nil || sum.Revision() != match.Revision || sum.PendingApproval {
-		return EventEnvelope{}, false, ErrHistoryChanged
+	sum, err := s.reviewedHistoryLocked(id, match)
+	if err != nil {
+		return EventEnvelope{}, false, err
 	}
 	if !acceptedReplacement(parsed, in.Run) {
 		return EventEnvelope{}, false, errors.New("replacement needs an accepted prompt and a receipt")
@@ -69,14 +81,33 @@ func (s *Store) replacePromptLocked(parsed validatedAppendInput, in AppendInput)
 		BlockID: parsed.blockID, BlockKind: parsed.blockKind, IdempotencyKey: parsed.idempotencyKey,
 		AttachmentURI: uri, Payload: payload, CreatedAt: time.Now().UTC(),
 	}
+	if match.KeepResponses {
+		ev.Responses, err = s.retainAnswers(parsed.sessionID, events[len(next):], in.Run.Receiver)
+		if err != nil {
+			return EventEnvelope{}, false, err
+		}
+	}
 	next = append(next, ev)
 	if err := s.rewriteLocked(id, next); err != nil {
+		if match.KeepResponses {
+			s.sweepResponses(parsed.sessionID, events)
+		}
 		return EventEnvelope{}, false, err
+	}
+	if !match.KeepResponses {
+		s.sweepResponses(parsed.sessionID, next)
 	}
 	s.restoreEventsLocked(sum, next)
 	sum.Epoch, sum.UpdatedAt, sum.CLI = ev.Epoch, ev.CreatedAt, parsed.cli
 	s.refreshDerivedHistoryLocked(sum, next)
 	return ev, false, nil
+}
+
+func (s *Store) retainAnswers(id validatedSessionID, tail []EventEnvelope, receiver string) ([]string, error) {
+	if !matchesReceiver(tail, receiver) {
+		return nil, ErrHistoryChanged
+	}
+	return s.archiveResponse(id, tail, max(1, len(tail[0].Responses)))
 }
 
 func (s *Store) refreshDerivedHistoryLocked(sum *SessionSummary, next []EventEnvelope) {
@@ -87,7 +118,6 @@ func (s *Store) refreshDerivedHistoryLocked(sum *SessionSummary, next []EventEnv
 	if err := s.replaceSessionIndexLocked(sum, next); err != nil {
 		slog.Warn("reindex history", "sessionId", id, "err", err)
 	}
-
 }
 
 func acceptedReplacement(parsed validatedAppendInput, run *RunFact) bool {
@@ -102,7 +132,7 @@ func priorTurns(events []EventEnvelope, match *PromptReplacement) ([]EventEnvelo
 		if ev.Type != "chat.prompt" || ev.BlockID != match.BlockID || ev.BlockID == "" {
 			break
 		}
-		return events[:i], nil
+		return events[:i:i], nil
 	}
 	return nil, ErrHistoryChanged
 }
