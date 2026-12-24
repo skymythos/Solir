@@ -68,6 +68,7 @@ export { currentWebDocument, agentControlledPage } from "./state/browserPage";
 export type { BrowserPageAction } from "./intents/browserActions";
 export { rankShortcuts } from "./state/workspaceShortcuts";
 export type {
+  ImageMark,
   ShortcutPreferences,
   WorkspaceLayoutMode,
   WorkspaceTabDescriptor,
@@ -87,6 +88,7 @@ export {
   workspaceTerminal,
 } from "./state/terminal";
 export { isBoundResource, activeWorkspaceDir } from "./state/resourceTabs";
+export { documentValues, changeDocument } from "./state/officeDocument";
 export { selectedFile, protectedFile, completeFile } from "./state/fileDocuments";
 export * from "./state/sessionOverview";
 export * from "./state/codeNavigation";
@@ -128,3 +130,20 @@ export {
   chatExcerpt,
   browserReference,
 } from "./state/composerReferences";
+export { repositoryReader } from "./controllers/workbenchReads";
+export { readPrRevision } from "./controllers/prRevision";
+export {
+  managedBrowser,
+  SITE_PERMISSIONS,
+  SITE_DECISIONS,
+  parseSite,
+  type ProfileProblem,
+} from "./state/browserManagement";
+
+export { webActivity, type WebActivity, type WebSource } from "./state/webActivity";
+export { imageFileName } from "./state/imageFile";
+export { responseState, supportsChatMemory } from "./state/conversationSelectors";
+
+export { threadLink, parseThreadLink } from "./state/threadLink";
+
+export { detachedTabId } from "./state/workspaceTabs";

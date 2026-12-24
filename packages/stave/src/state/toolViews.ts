@@ -14,6 +14,7 @@ export const REVIEW_SOURCES = [
   "unstaged",
   "staged",
   "branch",
+  "commit",
 ] as const;
 export type ReviewSource = (typeof REVIEW_SOURCES)[number];
 export type FileNote = {
@@ -38,6 +39,7 @@ export type ToolOptions = {
   readonly cursor?: number;
   readonly source?: ReviewSource;
   readonly base?: string;
+  readonly repository?: string;
   readonly focus?: string;
   readonly focusSeed?: string;
   readonly viewed?: readonly string[];
@@ -52,6 +54,7 @@ export type ToolOptions = {
   readonly fontSize?: number;
   readonly zoom?: number;
   readonly page?: number;
+  readonly browserComposer?: boolean;
   readonly previewEnabled?: boolean;
   readonly previewRotated?: boolean;
   readonly previewPreset?: import("./browserDevices").DeviceId;
@@ -165,12 +168,15 @@ export function activeToolOptions(view: ToolView): ToolOptions {
 
 export function reviewKey(options: ToolOptions): string {
   const { source = "session", base = "", ignoreWhitespace = false, fullContext = false } = options;
-  return JSON.stringify([source, base, ignoreWhitespace, fullContext]);
+  const parts = [source, base, ignoreWhitespace, fullContext];
+  if (options.repository) parts.push(options.repository);
+  return JSON.stringify(parts);
 }
 
 export function scopedReview(options: ToolOptions, privateCopy = false) {
   return Boolean(
     privateCopy ||
+    options.repository ||
     (options.source && options.source !== "session") ||
     options.ignoreWhitespace ||
     options.fullContext

@@ -46,6 +46,8 @@ export type TurnReference = {
   readonly sessionId: string;
   readonly id: string;
   readonly side?: "before" | "after";
+  readonly commit?: true;
+  readonly rootKey?: string;
   readonly line?: number;
 };
 
@@ -91,6 +93,7 @@ export interface ViewStorage {
 }
 
 export interface FileDocument {
+  readonly document?: import("@solir/protocol").OfficeDocument;
   readonly viewer?: import("./viewerTypes").ViewerState;
   readonly totalSize?: number;
   readonly missing?: boolean;
@@ -143,7 +146,16 @@ export interface ComposerReview {
   readonly intent: ChatSend;
 }
 
+export type ImageMark = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly text: string;
+};
+
 export interface PendingAttachment {
+  readonly markup?: { readonly source: string; readonly marks: readonly ImageMark[] };
   readonly filename: string;
   readonly content: Uint8Array;
 }
@@ -178,6 +190,8 @@ export interface ComposerView {
 
 export interface SessionView extends PanelLayout, ComposerView {
   readonly goalBusy?: boolean;
+  readonly ideEnabled?: boolean;
+  readonly notes?: import("./chatNotes").NotesView;
   readonly goalSheet?: {
     readonly mode: "edit" | "clear" | "resume" | "set" | "replace";
     readonly version: number;

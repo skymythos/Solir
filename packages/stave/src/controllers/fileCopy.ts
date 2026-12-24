@@ -30,7 +30,9 @@ async function snapshot(
   const existing = Array.from(state.documents.values()).find(
     (file) => file.path === path && file.projectId === projectId
   );
-  if (existing && !existing.loading && !existing.error) return fileSnapshot(existing);
+  if (unsavedDocument(existing)) return;
+  if (existing && !existing.document && !existing.loading && !existing.error)
+    return fileSnapshot(existing);
   const sessionId = resolveWorkspaceSessionId(state, projectId, undefined);
   const result = await ctx.clef.call({
     op: ClefOp.PROJECT_READ_FILE,
@@ -39,6 +41,7 @@ async function snapshot(
     resSchema: ReadFileResponseSchema,
   });
   if (result.relPath !== path) throw new Error("File target changed");
+  if (existing?.document && existing.revision !== result.revision) return;
   return fileSnapshot(result);
 }
 
@@ -75,4 +78,7 @@ export async function saveFileCopy(ctx: ControllerContext, path: string) {
   } finally {
     ctx.store.setState({ exportingFile: undefined });
   }
+}
+function unsavedDocument(file: import("../state/viewTypes").FileDocument | undefined) {
+  return file?.document && (file.draft !== undefined || file.redacted);
 }

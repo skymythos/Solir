@@ -134,6 +134,7 @@ function initialConversationState() {
     processesBySession: {},
     resourcesBySession: {},
     findBySession: {},
+    responsePicking: {},
     historyActions: {},
     historyBySession: {},
     sessionBlockLruOrder: [],

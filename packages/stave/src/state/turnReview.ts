@@ -20,7 +20,16 @@ function parseTurn(value: unknown): TurnReference | undefined {
   const { sessionId, id, side, line } = value as Record<string, unknown>;
   if (!validIdentity(sessionId) || !validIdentity(id) || !validLine(line)) return;
   if (side !== undefined && side !== "before" && side !== "after") return;
-  return { sessionId, id, side, line };
+  return parseVersion(value, { sessionId, id, side, line });
+}
+
+function parseVersion(value: object, ref: TurnReference): TurnReference | undefined {
+  const { sessionId, id, side, line } = ref;
+  const { commit, rootKey } = value as Record<string, unknown>;
+  if (commit === undefined && rootKey === undefined) return { sessionId, id, side, line };
+  if (commit !== true || !side || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id)) return;
+  if (typeof rootKey !== "string" || !/^(?:[a-f0-9]{64})?$/.test(rootKey)) return;
+  return { sessionId, id, side, line, commit, rootKey };
 }
 
 type SavedTab = {
@@ -97,5 +106,6 @@ export function reviewSelection(
   const source = selectedSource(options, tab);
   const { version, turnId } = reviewVersion(source, tab?.turn, run);
   const key = reviewKey({ ...options, source }) + version;
-  return { source, turnId, key, historical: source === "turn" || source === "last-turn" };
+  const snapshot = source === "turn" || source === "last-turn" || source === "commit";
+  return { source, turnId, key, snapshot, historical: snapshot || !!options.repository };
 }

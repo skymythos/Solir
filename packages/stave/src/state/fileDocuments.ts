@@ -24,11 +24,19 @@ export function selectedFile(view: SessionView): FileDocument {
   return view.documents.get(view.activeWorkspaceTabId) ?? EMPTY_FILE;
 }
 
-type Payload = Pick<FileDocument, "truncated" | "redacted" | "isBinary" | "rawBytes" | "content">;
+type Payload = Pick<
+  FileDocument,
+  "truncated" | "redacted" | "isBinary" | "rawBytes" | "content" | "document"
+>;
 export function completeFile(file: Payload) {
   if (file.truncated || file.redacted) return false;
+  if (file.document) return !!file.document.sections.length && file.content !== null;
   if (file.isBinary) return !!file.rawBytes?.byteLength;
   return file.content !== null;
+}
+
+export function completeEditable(file: Payload) {
+  return (!file.isBinary || !!file.document) && completeFile(file);
 }
 
 export function completeText(file: Payload) {
