@@ -93,9 +93,7 @@ function resolveBootstrapCliPatch(
 ): Partial<CliSelectionPatch> {
   const activeSess = parsed.sessions.find((s) => s.id === nextSessionId);
   if (activeSess?.cli) {
-    return (
-      resolveCliSelection(parsed.clis, activeSess.cli, activeSess.model, activeSess.effort) ?? {}
-    );
+    return resolveCliSelection(parsed.clis, activeSess.cli, activeSess) ?? {};
   }
   if (parsed.clis.length === 0) return {};
   return (

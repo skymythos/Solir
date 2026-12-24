@@ -5,6 +5,7 @@ import {
   isSessionCliLocked,
   resolveCliSelection,
   resolveEffortForModel,
+  sessionRuntime,
 } from "../state/cliSelection";
 import { toggleWorkbench, toggleSideChat } from "./workspaceTabsController";
 import { loadProjectMemory } from "./projectMemoryHelpers";
@@ -78,7 +79,12 @@ function handleSetCli(ctx: ControllerContext, cli: string): void {
 
 function handleSetModel(ctx: ControllerContext, model: string): void {
   const state = ctx.store.getState();
-  const cliEntry = state.clis.find((c) => c.id === state.selectedCli);
+  const session = state.sessions.find((s) => s.id === state.activeSessionId);
+  const cliEntry = sessionRuntime(
+    state.clis.find((c) => c.id === state.selectedCli),
+    session,
+    model
+  );
   const nextEffort = resolveEffortForModel(cliEntry, model, state.selectedEffort);
   ctx.store.setState({ selectedModel: model, selectedEffort: nextEffort });
 }

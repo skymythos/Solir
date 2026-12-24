@@ -26,13 +26,23 @@ function selectedRuntime(state: StaveState, session?: Session) {
   return state.clis.find((c) => c.id === state.selectedCli && c.enabled && c.found);
 }
 
+function selectedCapabilities(state: StaveState, session?: Session) {
+  const cli = selectedRuntime(state, session);
+  if (!cli?.capabilities) return;
+  if (session?.cli !== cli.id || !session.agentCapabilities) return cli.capabilities;
+  if (session.model && state.selectedModel && session.model !== state.selectedModel)
+    return cli.capabilities;
+  return session.agentCapabilities;
+}
+
 export function agentCapability(state: StaveState, feature: AgentFeature): CapabilityMode {
   const session = state.sessions.find((s) => s.id === state.activeSessionId);
-  const cli = selectedRuntime(state, session);
-  if (!cli?.capabilities) return CapabilityMode.UNAVAILABLE;
-  const mode = cli.capabilities[feature];
+  const caps = selectedCapabilities(state, session);
+  if (!caps) return CapabilityMode.UNAVAILABLE;
+  const mode = caps[feature];
   if (mode === CapabilityMode.UNSUPPORTED) return mode;
-  if (sessionFeatures.has(feature) && session?.cli !== cli.id) return CapabilityMode.UNAVAILABLE;
+  if (sessionFeatures.has(feature) && session?.cli !== state.selectedCli)
+    return CapabilityMode.UNAVAILABLE;
   if (feature === "compact" && !compactReady(state, session)) return CapabilityMode.UNAVAILABLE;
   return knownMode(mode);
 }
@@ -68,8 +78,8 @@ export function imageDelivery(state: StaveState) {
   const mode = agentCapability(state, "imageInput");
   if (mode === CapabilityMode.NATIVE) return "native";
   if (mode !== CapabilityMode.FALLBACK) return "unknown";
-  if (state.clis.find((c) => c.id === state.selectedCli)?.capabilities?.negotiatesImageInput)
-    return "negotiated";
+  const session = state.sessions.find((s) => s.id === state.activeSessionId);
+  if (selectedCapabilities(state, session)?.negotiatesImageInput) return "negotiated";
   return "path";
 }
 

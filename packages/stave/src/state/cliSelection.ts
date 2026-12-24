@@ -1,4 +1,4 @@
-import type { CLIRuntimeInfo } from "@solir/protocol";
+import type { CLIRuntimeInfo, SessionSummary } from "@solir/protocol";
 import type { StaveState } from "./types";
 
 export interface CliSelectionPatch {
@@ -44,11 +44,48 @@ function resolveSelectedModelAndEffort(
   return { selectedModel, selectedEffort };
 }
 
+export function sessionRuntime(
+  cli: CLIRuntimeInfo | undefined,
+  session?: SessionSummary,
+  model?: string
+): CLIRuntimeInfo | undefined {
+  if (!cli || !session || !matchesRuntime(cli, session)) return cli;
+  const caps = session.agentCapabilities;
+  if (!caps) return cli;
+  return projectOptions(cli, caps, model || session.model, caps.currentModel || session.model);
+}
+
+function matchesRuntime(cli: CLIRuntimeInfo, session: SessionSummary) {
+  return (
+    cli.id === session.cli &&
+    !session.archived &&
+    !session.sshHostId &&
+    session.executionEnv !== "remote"
+  );
+}
+
+function projectOptions(
+  cli: CLIRuntimeInfo,
+  caps: NonNullable<SessionSummary["agentCapabilities"]>,
+  selected?: string,
+  current?: string
+) {
+  const models = (caps.models.length && caps.models) || cli.models;
+  const effortMatches = !current || !selected || selected === current;
+  const projected = { ...cli, models, defaultModel: caps.currentModel || cli.defaultModel };
+  if (!effortMatches || !caps.effortLevels.length) return projected;
+  return {
+    ...projected,
+    modelEffortLevels: {},
+    effortLevels: caps.effortLevels,
+    defaultEffort: caps.currentEffort || cli.defaultEffort,
+  };
+}
+
 export function resolveCliSelection(
   clis: readonly CLIRuntimeInfo[],
   targetCli: string | undefined,
-  preferredModel?: string,
-  preferredEffort?: string
+  session?: SessionSummary
 ): CliSelectionPatch | null {
   const normalized = (targetCli ?? "").trim().toLowerCase();
   if (!normalized) return null;
@@ -56,10 +93,14 @@ export function resolveCliSelection(
   if (normalized === "auto") {
     nextCli = resolveAutoCliId(clis);
   }
-  const cliEntry = clis.find((c) => c.id === nextCli);
+  const cliEntry = sessionRuntime(
+    clis.find((c) => c.id === nextCli),
+    session,
+    session?.model
+  );
   return {
     selectedCli: nextCli,
-    ...resolveSelectedModelAndEffort(cliEntry, preferredModel, preferredEffort),
+    ...resolveSelectedModelAndEffort(cliEntry, session?.model, session?.effort),
   };
 }
 

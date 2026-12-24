@@ -1,6 +1,6 @@
 import { effortLabel, modelLabel } from "../lib/engineLabels";
 import { Check, ChevronDown } from "lucide-react";
-import type { CLIRuntimeInfo } from "@solir/protocol";
+import { resolveModelEffortLevels, sessionRuntime } from "@solir/stave";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { AttachmentPills, AttachmentUploadButton } from "./ComposerAttachmentControls";
@@ -15,18 +15,6 @@ import {
 } from "./ui/dropdown-menu";
 
 export { AttachmentPills, AttachmentUploadButton };
-
-function resolveActiveEfforts(
-  activeCli: CLIRuntimeInfo | undefined,
-  model: string
-): readonly string[] {
-  if (!activeCli) return [];
-  const activeModel = model || activeCli.defaultModel;
-  if (Object.hasOwn(activeCli.modelEffortLevels, activeModel)) {
-    return activeCli.modelEffortLevels[activeModel] ?? [];
-  }
-  return activeCli.effortLevels;
-}
 
 function EngineOptions({
   label,
@@ -69,10 +57,12 @@ function effectiveEffort(levels: readonly string[], defaultLevel: string, select
 export function ComposerEngineControls() {
   const { t } = useI18n();
   const dispatch = useDispatch();
-  const active = useSlice((s) => s.clis.find((cli) => cli.id === s.selectedCli));
+  const session = useSlice((s) => s.sessions.find((item) => item.id === s.activeSessionId));
+  const cli = useSlice((s) => s.clis.find((entry) => entry.id === s.selectedCli));
   const model = useSlice((s) => s.selectedModel);
   const effort = useSlice((s) => s.selectedEffort);
-  const levels = resolveActiveEfforts(active, model);
+  const active = sessionRuntime(cli, session, model);
+  const levels = resolveModelEffortLevels(active, model);
   if (!active || (!active.models.length && !levels.length)) return null;
   const { current, defaultEffort } = effectiveEffort(levels, active.defaultEffort, effort);
   const display = modelLabel(model || active.defaultModel || t("composer.default"));

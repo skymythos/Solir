@@ -10,7 +10,7 @@ function initialMode(state: StaveState, session?: SessionSummary) {
 }
 
 function viewRuntime(state: StaveState, session?: SessionSummary) {
-  if (session) return resolveCliSelection(state.clis, session.cli, session.model, session.effort);
+  if (session) return resolveCliSelection(state.clis, session.cli, session);
   return resolveCliSelection(state.clis, newDraftRuntime(state, state.activeProjectId));
 }
 
