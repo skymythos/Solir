@@ -1,4 +1,5 @@
-import { useCallback } from "react";
+import type { DraftRange } from "../lib/draftFormatting";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { useSlice, useStaveGraph } from "./StaveContext";
 
 interface EditorSelection {
@@ -183,4 +184,17 @@ export function observeViewport(
     node.removeEventListener(DETACH_STICK_BOTTOM_EVENT, onDetach);
     node.removeEventListener(REATTACH_STICK_BOTTOM_EVENT, onReattach);
   };
+}
+
+export function useDraftCaret(field: RefObject<HTMLTextAreaElement | null>) {
+  const pending = useRef<DraftRange | undefined>(undefined);
+  useLayoutEffect(() => {
+    const change = pending.current;
+    pending.current = undefined;
+    const el = field.current;
+    if (!el || !change || el.value !== change.text) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(change.start, change.end);
+  });
+  return pending;
 }
