@@ -24,6 +24,7 @@ const (
 )
 
 type activeTextStream struct {
+	pending string
 	blockID string
 	itemKey string
 	phase   string
@@ -220,6 +221,7 @@ func (b *structuredStreamBridge) emitTextDelta(ev adapters.CanonicalEvent) {
 		b.activeText.phase = strings.TrimSpace(ev.Phase)
 	}
 	b.activeText.buf.WriteString(ev.Text)
+	delta := turnGoal(b.ctx).visibleDelta(b.activeText, ev.Text)
 	b.streamedText = true
 	blockID = b.activeText.blockID
 	b.mu.Unlock()
@@ -230,10 +232,13 @@ func (b *structuredStreamBridge) emitTextDelta(ev adapters.CanonicalEvent) {
 	if startedBlk != nil {
 		b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, b.sessionID, startedBlk)
 	}
+	if delta == "" {
+		return
+	}
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_DELTA, b.sessionID, &clefpb.ItemDelta{
 		SessionId: b.sessionID,
 		BlockId:   blockID,
-		Delta:     ev.Text,
+		Delta:     delta,
 	})
 }
 
@@ -833,7 +838,7 @@ func (b *structuredStreamBridge) finalizeActiveText(isFinal bool) {
 }
 
 func (b *structuredStreamBridge) completeTextStream(text *activeTextStream, isFinal bool) {
-	rawContent := b.gw.scrubber.ScrubString(text.buf.String())
+	rawContent := turnGoal(b.ctx).visibleText(b.gw.scrubber.ScrubString(text.buf.String()))
 	extracted := extractA2uiFromCLIOutput(rawContent)
 	prose := clampInlineStreamText(extracted.Prose)
 	phase := text.phase

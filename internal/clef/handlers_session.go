@@ -60,6 +60,7 @@ func (g *Gateway) registerSessionHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_REVISE] = g.opSessionRevise
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_COMPACT] = g.opSessionCompact
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_GOAL] = g.opSessionGoal
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEARCH] = g.opSessionSearch
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_FORK] = g.opSessionFork
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SET_ARCHIVED] = g.opSessionSetArchived
@@ -467,6 +468,9 @@ func (g *Gateway) opSessionSetArchived(_ context.Context, _ *peerConn, req *clef
 	if ok {
 		sess = proto.CloneOf(orig)
 		sess.Archived = in.GetArchived()
+		if sess.Archived {
+			stopGoal(sess, "archived")
+		}
 		sess.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		g.sessionsMeta[sid] = sess
 	}
@@ -750,19 +754,20 @@ func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *cle
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
 	treeSHA, workDir, hasGit := g.captureInitialTurnCheckpoint(ctx, sid, runID)
 	scrubbed := g.scrubber.ScrubString(prompt)
+	goal := turnGoal(ctx)
 	response, duplicate, err := g.recordUserEvent(sessionlog.AppendInput{
 		Replace: replacementFor(in), Run: g.acceptedFact(runID, in), SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
 		Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
 		IdempotencyKey: key,
 		Payload: map[string]any{
-			"role": "user", "content": scrubbed, "turnId": runID, "cli": toolID, "attachments": in.GetAttachments(), "attachmentNames": in.AttachmentNames,
+			"role": "user", "phase": goal.phase, "content": scrubbed, "turnId": runID, "cli": toolID, "attachments": in.GetAttachments(), "attachmentNames": in.AttachmentNames,
 			"checkpointId": runID, "hasGitCheckpoint": hasGit, "verifyScriptSHA256": in.GetVerifyScriptSha256(),
 		},
 	})
 	if err != nil || duplicate {
 		return response, err
 	}
-	g.maybeAutoNameSession(sid, prompt)
+	g.maybeAutoNameSession(sid, scrubbed)
 	g.recordSessionCheckpoint(persistedCheckpoint{
 		CheckpointID: runID, SessionID: sid, UserEventSeq: response.GetUserEventSeq(),
 		TreeSHA: treeSHA, WorkDir: workDir, Prompt: scrubbed,
@@ -774,7 +779,7 @@ func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *cle
 		g.asyncMu.Unlock()
 	}
 	in.Prompt = prompt
-	if submitErr := g.submitSessionTurn(conn, runID, in); submitErr != nil {
+	if submitErr := g.submitAcceptedTurn(conn, runID, in, goal); submitErr != nil {
 		response.Run = g.runSnapshot(sid)
 		slog.Warn("accepted turn could not be scheduled", "runId", runID, "err", submitErr)
 	}
@@ -822,33 +827,44 @@ func promptReceipt(event sessionlog.EventEnvelope, kind string) (*clefpb.SendPro
 }
 
 func (g *Gateway) submitSessionTurn(conn *peerConn, runID string, in *clefpb.SendPromptRequest) error {
+	return g.submitAcceptedTurn(conn, runID, in, goalTurn{})
+}
+
+func (g *Gateway) submitAcceptedTurn(conn *peerConn, runID string, in *clefpb.SendPromptRequest, goal goalTurn) error {
 	sid := in.GetSessionId()
 	runCtx, err := g.reserveRun(g.baseCtx, runID, in)
 	if err != nil {
 		return err
 	}
 	started := false
+	out := submittedOutcome{id: runID}
 	result, err := g.cfg.Loop.Enqueue(runCtx, sid, func(ctx context.Context) error {
 		started = true
 		start := time.Now()
-		usage, execErr := g.executeSubmittedTurn(ctx, conn, runID, in)
-		return g.finishLocalRun(in, runID, execErr, usage, max(time.Since(start).Milliseconds(), 1))
+		if goal.instruction != "" {
+			ctx = context.WithValue(ctx, goalTurnKey{}, goal)
+		}
+		response, execErr := g.executeSubmittedTurn(ctx, conn, runID, in)
+		out.usage = response.Usage
+		out.text = response.Text
+		out.prompt = in.Prompt
+		out.elapsed = max(time.Since(start).Milliseconds(), 1)
+		return g.finishLocalRun(in, runID, execErr, response.Usage, out.elapsed)
 	})
 	if err != nil {
-		return g.finishLocalRun(in, runID, err, nil, 0)
+		out.err = g.finishLocalRun(in, runID, err, nil, 0)
+		g.asyncWG.Go(func() { g.afterSubmittedTurn(conn, sid, out) })
+		return out.err
 	}
 	g.asyncWG.Go(func() {
-		outcome := <-result
+		out.err = <-result
 		if !started {
-			outcome = g.finishLocalRun(in, runID, outcome, nil, 0)
+			out.err = g.finishLocalRun(in, runID, out.err, nil, 0)
 		}
-		if outcome != nil {
-			slog.Debug("session turn ended", "runId", runID, "err", outcome)
-			return
+		if out.err != nil {
+			slog.Debug("session turn ended", "runId", runID, "err", out.err)
 		}
-		if err := g.advanceQueue(g.baseCtx, conn, sid, runID); err != nil {
-			slog.Warn("follow-up paused", "runId", runID, "err", err)
-		}
+		g.afterSubmittedTurn(conn, sid, out)
 	})
 	return nil
 }
@@ -1212,11 +1228,11 @@ func (g *Gateway) executeAgentTurnInternal(ctx context.Context, conn *peerConn, 
 		return err
 	}
 	start := time.Now()
-	usage, err := g.performAgentTurn(ctx, conn, runID, req, skipApproval)
-	return g.finishLocalRun(req, runID, err, usage, max(time.Since(start).Milliseconds(), 1))
+	response, err := g.performAgentTurn(ctx, conn, runID, req, skipApproval)
+	return g.finishLocalRun(req, runID, err, response.Usage, max(time.Since(start).Milliseconds(), 1))
 }
 
-func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID string, sendReq *clefpb.SendPromptRequest, skipApproval bool) (*clefpb.ContextUsage, error) {
+func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID string, sendReq *clefpb.SendPromptRequest, skipApproval bool) (parsedCLIOutput, error) {
 	sessionID, toolID, prompt := sendReq.GetSessionId(), sendReq.GetToolId(), sendReq.GetPrompt()
 	ctx, conn, release := g.bindRun(ctx, conn, runID, sendReq)
 	defer release()
@@ -1226,16 +1242,16 @@ func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID st
 		defer g.finishDispatch(sessionID, runID)
 	}
 	if err := g.authorizeAgentTurn(ctx, conn, projectID, runID, sendReq, skipApproval); err != nil {
-		return nil, err
+		return parsedCLIOutput{}, err
 	}
 	if blocked, reason := g.dispatchHook(ctx, projectID, sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_MODEL_REQUEST, toolID, map[string]any{"runId": runID, "toolId": toolID, "model": sendReq.GetModel(), "prompt": prompt}); blocked {
-		return nil, hookBlockedError(reason)
+		return parsedCLIOutput{}, hookBlockedError(reason)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return parsedCLIOutput{}, err
 	}
 	if err := g.markDispatch(sessionID, runID); err != nil {
-		return nil, err
+		return parsedCLIOutput{}, err
 	}
 	g.applyTurnScope(sendReq)
 	blockID := "blk-a-" + runID
@@ -1243,19 +1259,21 @@ func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID st
 		g.emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID)
 	}
 	g.refreshTurnGitCheckpoint(ctx, sessionID, runID, prompt)
-	out, streamed, err := g.dispatchAgentTurnBackend(ctx, conn, runID, blockID, sendReq)
+	goal := turnGoal(ctx)
+	out, streamed, err := g.dispatchAgentTurnBackend(ctx, conn, runID, blockID, goal.modelRequest(sendReq))
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return parsedCLIOutput{Usage: out.Usage}, ctx.Err()
 	}
 	if out.Text == "" && err != nil {
 		out.Text = err.Error()
 	}
-	scrubbed := g.scrubber.ScrubString(out.Text)
-	g.setSessionLastOutput(sessionID, scrubbed)
+	out.Text = g.scrubber.ScrubString(out.Text)
+	visible := goal.visibleText(out.Text)
+	g.setSessionLastOutput(sessionID, visible)
 	if !streamed {
-		g.completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, scrubbed, err != nil)
+		g.completeFallbackAssistantBlock(sessionID, runID, blockID, toolID, visible, err != nil)
 	}
-	return out.Usage, err
+	return out, err
 }
 
 func (g *Gateway) emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID string) {

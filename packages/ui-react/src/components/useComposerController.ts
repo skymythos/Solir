@@ -138,6 +138,10 @@ export function useComposerController() {
   const submitPrompt = (alternate = false) => {
     const trimmed = draftPrompt(ds.draft, ds.references);
     if (!canSend) return;
+    if (/^\/goal(?:\s|$)/.test(ds.draft.trim())) {
+      void dispatch({ kind: "session.goal", action: "show", sheet: "set" });
+      return;
+    }
     if (sideCommand) {
       void dispatch({ kind: "sidechat.open", prompt: trimmed.slice(5).trim() });
       return;

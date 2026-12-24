@@ -21,10 +21,12 @@ import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
 import { openSideChat } from "./sideChatController";
 import { historyAction } from "./historyActions";
 
+import { controlGoal } from "./sessionGoal";
 import { conversationFind } from "./conversationFind";
 export type ChatHandlers = Pick<
   ParsedIntentRegistry,
   | "sidechat.open"
+  | "session.goal"
   | "conversation.find"
   | "history.action"
   | "composer.cancelSend"
@@ -215,6 +217,7 @@ async function handleSideChatSend(
 export function createChatHandlers(ctx: ControllerContext): ChatHandlers {
   return {
     "sidechat.open": (intent) => openSideChat(ctx, intent, handleChatSend),
+    "session.goal": (intent) => controlGoal(ctx, intent),
     "conversation.find": (intent) => conversationFind(ctx, intent),
     "history.action": (intent) => historyAction(ctx, intent),
     "composer.cancelSend": ({ id }) => {

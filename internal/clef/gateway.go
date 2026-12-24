@@ -79,6 +79,7 @@ type GatewayConfig struct {
 }
 
 type sessionActivity struct {
+	goal          *goalPermit
 	resumeScope   string
 	native        *sessionlog.NativeThread
 	nativeScope   [32]byte

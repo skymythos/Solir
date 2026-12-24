@@ -1,12 +1,12 @@
 -------------------------- MODULE RunLifecycle --------------------------
 EXTENDS Naturals, FiniteSets
 CONSTANT Runs, Tools
-VARIABLES head, state, target, committed, reviewed, sent, finished, stop, bound, delivery
-vars == <<head,state,target,committed,reviewed,sent,finished,stop,bound,delivery>>
+VARIABLES head, state, target, committed, reviewed, sent, finished, stop, bound, delivery, goal
+vars == <<head,state,target,committed,reviewed,sent,finished,stop,bound,delivery,goal>>
 Open == state \in {"accepted","running","stopping","unknown"}
 Init == /\ head = 0 /\ state = "idle" /\ target = 0 /\ committed = 0
         /\ reviewed = [version |-> 0, edit |-> FALSE] /\ sent = {} /\ finished = {} /\ stop = 0
-        /\ bound = 0 /\ delivery = "empty"
+        /\ bound = 0 /\ delivery = "empty" /\ goal = "off"
 Prepare == /\ ~Open
            /\ \E edit \in BOOLEAN : reviewed' = [version |-> head + 1, edit |-> edit]
            /\ UNCHANGED <<head,state,target,committed,sent,finished,stop,bound,delivery>>
@@ -48,8 +48,29 @@ Advance == /\ delivery = "pending" /\ head = bound /\ head < Runs
            /\ state = "done" /\ delivery' = "sent" /\ state' = "accepted"
            /\ head' = head + 1 /\ reviewed' = [version |-> head + 1, edit |-> FALSE]
            /\ UNCHANGED <<target,committed,sent,finished,stop,bound>>
-Next == Enqueue \/ MoveToSide \/ ClaimSteer \/ SteerReceipt \/ Advance \/ Prepare \/ Accept \/ Dispatch \/ RequestStop \/ Cancel \/ Crash \/ Resolve
-Spec == Init /\ [][Next]_vars /\ WF_vars(Resolve)
+UserAdvance == /\ delivery \in {"pending","uncertain"} /\ ~Open /\ head < Runs
+               /\ state \in {"done","failed","stopped"}
+               /\ delivery' = "confirmed" /\ state' = "accepted"
+               /\ head' = head + 1 /\ reviewed' = [version |-> head + 1, edit |-> FALSE]
+               /\ UNCHANGED <<target,committed,sent,finished,stop,bound>>
+Reconcile == /\ delivery = "uncertain" /\ delivery' = "recorded"
+             /\ UNCHANGED <<head,state,target,committed,reviewed,sent,finished,stop,bound>>
+SetGoal == /\ goal \in {"off","paused"} /\ state \in {"running","accepted"}
+           /\ goal' = "active"
+           /\ UNCHANGED <<head,state,target,committed,reviewed,sent,finished,stop,bound,delivery>>
+PauseGoal == /\ goal = "active" /\ goal' \in {"paused","limited"}
+             /\ UNCHANGED <<head,state,target,committed,reviewed,sent,finished,stop,bound,delivery>>
+Idle == state = "done" /\ delivery \notin {"pending","uncertain","claimed"} /\ stop # head
+ContinueGoal == /\ goal = "active" /\ Idle /\ head < Runs
+                /\ head' = head + 1 /\ state' = "accepted" /\ goal' = "limited"
+                /\ reviewed' = [version |-> head + 1, edit |-> FALSE]
+                /\ UNCHANGED <<target,committed,sent,finished,stop,bound,delivery>>
+UpdateGoal == goal' = IF state' \in {"stopping","unknown","failed","stopped"} /\ goal = "active" THEN "paused" ELSE goal
+Next == \/ /\ Enqueue \/ MoveToSide \/ ClaimSteer \/ SteerReceipt \/ Advance \/ Prepare \/ Accept \/ Dispatch
+              \/ RequestStop \/ Cancel \/ Crash \/ Resolve \/ UserAdvance \/ Reconcile
+           /\ UpdateGoal
+        \/ SetGoal \/ PauseGoal \/ ContinueGoal
+Spec == Init /\ [][Next]_vars /\ WF_vars(Resolve /\ UpdateGoal)
 OneActive == (1..head) \ finished = IF Open THEN {head} ELSE {}
 Reviewed == Open => reviewed.version = head
 EditAtTip == [][head # head' /\ reviewed'.edit =>
@@ -59,8 +80,11 @@ SingleOwner == [][delivery' = "side" /\ delivery # delivery' =>
 Progress == Open ~> ~Open
 PreciseStop == [][state' = "stopping" /\ state # state' => stop = head]_vars
 SuccessOnly == [][committed # committed' => state' = "done" /\ head \in sent]_vars
-Exclusive == [][(delivery \in {"sent","steered","uncertain","side"}) => delivery' = delivery]_vars
+Exclusive == [][(delivery \in {"sent","steered","recorded","confirmed","side"}) => delivery' = delivery]_vars
 BoundSuccess == [][delivery' = "sent" /\ delivery # delivery' => state = "done" /\ bound = head /\ delivery = "pending"]_vars
 SteerLive == [][delivery' = "claimed" /\ delivery # delivery' => CanSteer /\ bound = head]_vars
+NoUnattendedRetry == [][delivery = "uncertain" /\ delivery' # delivery => UserAdvance \/ Reconcile]_vars
+GoalGuard == [][goal' = "limited" /\ goal' # goal /\ head' # head => goal = "active" /\ Idle /\ target' = target]_vars
+StopPauses == [][state' \in {"unknown","failed","stopped","stopping"} => goal' # "active"]_vars
 NoRetry == [][state' = "running" /\ state # state' => head \notin sent]_vars
 =============================================================================

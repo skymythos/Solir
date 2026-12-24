@@ -52,7 +52,11 @@ function fallbackSelection(
 }
 
 export function sessionUpdated(prev: StaveState, updated: SessionSummary): Partial<StaveState> {
-  const sessions = [updated, ...prev.sessions.filter((s) => s.id !== updated.id)];
+  const old = prev.sessions.find((x) => x.id === updated.id);
+  let head = updated;
+  if (old && (old.goalVersion ?? 0) > (updated.goalVersion ?? 0))
+    head = { ...updated, goal: old.goal, goalVersion: old.goalVersion };
+  const sessions = [head, ...prev.sessions.filter((s) => s.id !== updated.id)];
   if (!updated.archived || updated.id !== prev.activeSessionId) return { sessions };
   return { sessions, ...fallbackSelection(prev, sessions, prev.projects) };
 }

@@ -172,6 +172,8 @@ function mapSessionWorktreeFields(pb: Session) {
 
 function sessionOrigin(pb: Session) {
   return {
+    goal: pb.goal,
+    goalVersion: Number(pb.goalVersion) || undefined,
     parentSessionId: pb.parentSessionId || undefined,
     sideChat: pb.sideChat || undefined,
     parentSeq: Number(pb.parentSeq) || undefined,
