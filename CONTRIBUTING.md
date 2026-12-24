@@ -31,6 +31,22 @@ The complete gate requires the macOS and Rust toolchains. Formal checks use Java
 
 Install the reachability checker with `go install golang.org/x/tools/cmd/deadcode@latest` before running the deep audit.
 
+## Verify ACP clients with local Magpie
+
+On macOS, put Magpie and the clients you want to test on your path. To select specific installations, set `SOLIR_QWEN_BIN`, `SOLIR_GROK_BIN` or `SOLIR_DSH_BIN`. Run these checks from the repository root.
+
+```sh
+node scripts/verify-magpie-acp.mjs
+node scripts/verify-magpie-acp.mjs qwen grok
+node scripts/verify-magpie-acp.mjs --questions
+```
+
+The default check sends two messages through the local Clef connection for each of Qwen Code, Grok Build and DeepSeek Harness. It closes the client between turns and verifies the streaming requests, replies, completion events and native session recovery. The second turn must include one copy of the first message and its reply. Pass client names to select a subset.
+
+With `--questions`, Qwen and Grok each ask one multiple-choice question. The check selects two of three options and verifies the exact choices received by the model fixture.
+
+Magpie uses a temporary home, loopback ports and a local streaming fixture. Account discovery and keychain access are off. The test profiles disable background memory extraction, prompt suggestions and summaries where supported. Qwen usage statistics, catalog refresh and automatic updates are also off. The checks leave personal settings alone and require no subscription. They verify transport and client behavior only.
+
 ## Test a Coordinator delivery
 
 On macOS, `bash scripts/solir-magpie.sh` starts the Tauri client with a private quality runner for this checkout. It requires Claude Code, Codex, Magpie and an existing Codex login. The launcher imports an access-only copy into a temporary home and removes that home on exit. Keep port 3425 free.

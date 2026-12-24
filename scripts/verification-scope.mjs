@@ -18,6 +18,16 @@ export async function bounded(operation, ms, label) {
   }
 }
 
+async function releaseResources(resources, errors) {
+  for (const dispose of [...resources].toReversed()) {
+    try {
+      await bounded(dispose, 30000, "Verification cleanup");
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+}
+
 export async function verificationScope(run, timeoutMs, signals = process) {
   const abort = new AbortController();
   const resources = new Set();
@@ -55,13 +65,7 @@ export async function verificationScope(run, timeoutMs, signals = process) {
   } finally {
     open = false;
     abort.abort();
-    for (const dispose of [...resources].reverse()) {
-      try {
-        await bounded(dispose, 30000, "Verification cleanup");
-      } catch (error) {
-        errors.push(error);
-      }
-    }
+    await releaseResources(resources, errors);
     for (const [name, stop] of listeners) signals.off(name, stop);
   }
   if (errors.length === 1) throw errors[0];
@@ -90,13 +94,18 @@ function signalGroup(pid, signal) {
   }
 }
 
+function groupGone(pid) {
+  try {
+    return !signalGroup(pid, 0);
+  } catch (error) {
+    if (process.platform === "darwin" && error.code === "EPERM") return false;
+    throw error;
+  }
+}
+
 async function groupExited(pid) {
   for (let i = 0; i < 20; i++) {
-    try {
-      if (!signalGroup(pid, 0)) return true;
-    } catch (error) {
-      if (process.platform !== "darwin" || error.code !== "EPERM") throw error;
-    }
+    if (groupGone(pid)) return true;
     await delay(50);
   }
   return !signalGroup(pid, 0);
@@ -115,16 +124,25 @@ async function stopGroup(child, closed) {
   if (!(await groupExited(child.pid))) throw new Error("Test process group did not exit");
 }
 
-export function runTestProcess(tool, args, timeoutMs, options = {}) {
-  return verificationScope(async (scope) => {
-    const child = spawn(tool, args, {
-      stdio: "inherit",
-      ...options,
-      detached: process.platform !== "win32",
-    });
-    const closed = once(child, "close");
-    scope.defer(() => stopGroup(child, closed));
+export function startTestProcess(scope, tool, args, options = {}) {
+  scope.signal.throwIfAborted();
+  const child = spawn(tool, args, {
+    stdio: "inherit",
+    ...options,
+    detached: process.platform !== "win32",
+  });
+  const closed = once(child, "close");
+  const stop = scope.defer(() => stopGroup(child, closed));
+  async function wait() {
     const [code, signal] = await closed;
     if (code !== 0) throw new Error(tool + " failed with " + (signal ?? code));
-  }, timeoutMs);
+  }
+  return { child, wait, stop };
+}
+
+export function runTestProcess(tool, args, timeoutMs, options = {}) {
+  return verificationScope(
+    (scope) => startTestProcess(scope, tool, args, options).wait(),
+    timeoutMs
+  );
 }
