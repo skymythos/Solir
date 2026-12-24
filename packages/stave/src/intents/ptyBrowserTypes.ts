@@ -42,6 +42,11 @@ export type BrowserAppIntent =
       readonly style: import("../state/browserStyle").BrowserStyle;
       readonly adjusting: boolean;
     } & JsonObject)
+  | ({
+      readonly kind: "browser.manage";
+      readonly tabId: string;
+      readonly command: import("@solir/native-spec").BrowserControl;
+    } & JsonObject)
   | ({ readonly kind: "browser.deviceDefault"; readonly enabled: boolean } & JsonObject)
   | ({
       readonly kind: "browser.pageAction";

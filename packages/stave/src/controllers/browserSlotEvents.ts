@@ -148,7 +148,7 @@ function applyTabEvent(
       const nextTabs = updateTabById(s.browserTabs, ev.tabId, (tab) => ({
         ...tab,
         agentActive: ev.active,
-        agentNavigation: false,
+        agentNavigation: ev.active || !!tab.agentNavigation,
       }));
       return { browserTabs: nextTabs, browserAgentActive: nextTabs.some((t) => t.agentActive) };
     });
