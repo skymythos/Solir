@@ -185,6 +185,7 @@ export interface SessionView extends PanelLayout, ComposerView {
     readonly draftNonce: number;
     readonly failed?: boolean;
   };
+  readonly pullRequest?: import("./pullRequest").PullRequestView;
   readonly reviewNotesByProjectId: Readonly<
     Record<string, readonly import("@solir/protocol").InlineDiffReviewNote[]>
   >;

@@ -106,6 +106,8 @@ export * from "./di/objectGraph";
 
 export type { ConversationMatch, ConversationFind } from "./state/conversationFind";
 
+export type { PullRequestView, PullRequestOperation } from "./state/pullRequest";
+
 export {
   type ComposerReference,
   type ReferenceKind,

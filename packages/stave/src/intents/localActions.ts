@@ -9,6 +9,7 @@ export const LOCAL_ACTIONS = {
   "session.processes": localOnly,
   "session.goal": localOnly,
   "session.queueRecover": localOnly,
+  "githubPr.review": localOnly,
   "conversation.find": localOnly,
   "sidechat.open": localOnly,
   "sidechat.close": localOnly,

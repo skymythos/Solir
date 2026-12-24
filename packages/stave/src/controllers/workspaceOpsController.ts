@@ -30,6 +30,7 @@ import {
   type StorageCleanupHandlers,
 } from "./storageCleanupHandlers";
 import { createToolHandlers, type ToolHandlers } from "./toolController";
+import { pullRequestReview } from "./pullRequest";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 
 type WorkspaceConfigPortPrHandlers = Pick<
@@ -38,6 +39,7 @@ type WorkspaceConfigPortPrHandlers = Pick<
   | "projectConfig.runScript"
   | "ports.list"
   | "ports.kill"
+  | "githubPr.review"
   | "githubPr.status"
   | "githubPr.create"
 >;
@@ -191,6 +193,7 @@ async function handleGithubPrStatus(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"githubPr.status">
 ): Promise<void> {
+  const key = ctx.store.getState().sessionViewKey;
   ctx.store.setState({ githubPrLoading: true });
   try {
     await runWithErrorToast(ctx, "Failed to load GitHub pull request status", async () => {
@@ -205,10 +208,11 @@ async function handleGithubPrStatus(
         reqInit: { projectId: intent.projectId, sessionId },
         resSchema: GitHubPullRequestStatusResponseSchema,
       });
-      ctx.store.setState({ githubPrStatus: mapGitHubPrStatusResponse(res) });
+      if (key === ctx.store.getState().sessionViewKey)
+        ctx.store.setState({ githubPrStatus: mapGitHubPrStatusResponse(res) });
     });
   } finally {
-    ctx.store.setState({ githubPrLoading: false });
+    if (key === ctx.store.getState().sessionViewKey) ctx.store.setState({ githubPrLoading: false });
   }
 }
 
@@ -260,6 +264,7 @@ export function createWorkspaceOpsHandlers(ctx: ControllerContext): WorkspaceOps
     "projectConfig.runScript": (intent) => handleProjectConfigRunScript(ctx, intent),
     "ports.list": (intent) => handlePortsList(ctx, intent),
     "ports.kill": (intent) => handlePortsKill(ctx, intent),
+    "githubPr.review": (intent) => pullRequestReview(ctx, intent),
     "githubPr.status": (intent) => handleGithubPrStatus(ctx, intent),
     "githubPr.create": (intent) => handleGithubPrCreate(ctx, intent),
   };

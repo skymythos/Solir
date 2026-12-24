@@ -12,6 +12,7 @@ import type { SessionView, ViewStorage } from "./viewTypes";
 function captureView(s: StaveState): SessionView {
   return {
     activeSessionId: s.activeSessionId,
+    pullRequest: s.pullRequest,
     goalBusy: s.goalBusy,
     goalSheet: s.goalSheet,
     workspaceTabs: s.workspaceTabs,
@@ -91,6 +92,8 @@ function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): 
     files: [],
     ...RESET_FILE_QUERIES,
     gitStatus: null,
+    githubPrStatus: null,
+    githubPrLoading: false,
     gitBranches: [],
     gitCommits: [],
     gitStashes: [],
