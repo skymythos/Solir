@@ -1,5 +1,6 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
+import { GoalMenuItem } from "./ConversationGoal";
 import { FollowUpMode } from "./QueuePreview";
 import { ModeSelect } from "./ThreadControls";
 import { useI18n } from "../i18n";
@@ -64,6 +65,7 @@ function ComposerExtras() {
       </PopoverTrigger>
       <PopoverContent align="start" side="top" className="w-auto min-w-44 p-1">
         <AttachmentUploadButton />
+        <GoalMenuItem />
         <ComposerAppshotPopover />
       </PopoverContent>
     </Popover>

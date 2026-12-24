@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   ClefOp,
   create,
+  encodeProtoFrame,
+  FRAME_KIND,
   fromBinary,
+  SessionSchema,
   SessionSearchRequestSchema,
   SessionSearchResponseSchema,
+  SyncDeltaSchema,
+  SyncDeltaOp,
+  SyncTopic,
   toBinary,
 } from "@solir/protocol";
-import { sessionId, setup } from "./testSupport/continuity";
+import { parent, sessionId, setup } from "./testSupport/continuity";
 
 function matches(blockId: string, epoch = 7n, nextBeforeSeq = 0n) {
   return toBinary(
@@ -87,5 +93,38 @@ describe("Search ownership", () => {
     await dispatch({ kind: find, action: "query", query: "changed" });
     await dispatch({ kind: find, action: "search" });
     expect(current()).toMatchObject({ status: "stale", hits: [] });
+  });
+});
+
+describe("Conversation control", () => {
+  it("preserves newer goal revisions through late session updates and explicit removal", async ({
+    onTestFinished,
+  }) => {
+    const { graph, state, emit, update } = await setup();
+    onTestFinished(() => graph.dispose());
+    const send = (goalVersion: bigint, objective?: string) => {
+      const goal = objective && { objective, status: "active", budgetTokens: 100n };
+      const session = create(SessionSchema, { ...parent, goalVersion, goal: goal || undefined });
+      emit(
+        encodeProtoFrame(FRAME_KIND.SYNC_DELTA, SyncDeltaSchema, {
+          topic: SyncTopic.UNSPECIFIED,
+          op: SyncDeltaOp.SESSION_UPDATED,
+          sessionId,
+          payload: toBinary(SessionSchema, session),
+        })
+      );
+    };
+    send(2n, "Current");
+    send(1n, "Old");
+    update("next");
+    expect(state().sessions[0]).toMatchObject({
+      revision: "next",
+      goalVersion: 2,
+      goal: { objective: "Current" },
+    });
+    send(3n);
+    send(2n, "Current");
+    expect(state().sessions[0]?.goal).toBeUndefined();
+    expect(state().sessions[0]?.goalVersion).toBe(3);
   });
 });

@@ -176,6 +176,15 @@ export interface ComposerView {
 }
 
 export interface SessionView extends PanelLayout, ComposerView {
+  readonly goalBusy?: boolean;
+  readonly goalSheet?: {
+    readonly mode: "edit" | "clear" | "resume" | "set" | "replace";
+    readonly version: number;
+    readonly objective: string;
+    readonly budgetTokens: number;
+    readonly draftNonce: number;
+    readonly failed?: boolean;
+  };
   readonly reviewNotesByProjectId: Readonly<
     Record<string, readonly import("@solir/protocol").InlineDiffReviewNote[]>
   >;

@@ -152,6 +152,7 @@ func (g *Gateway) applyLoadedGatewayState(st *persistedGatewayState) error {
 	}
 	for _, sess := range g.sessionsMeta {
 		sess.PendingApproval = g.hasPendingApprovalForSessionLocked(sess.GetId())
+		stopGoal(sess, "restart")
 	}
 	for _, prov := range st.MaasProviders {
 		if prov != nil && prov.ID != "" {

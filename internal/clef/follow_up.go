@@ -74,11 +74,6 @@ func (g *Gateway) sameDestination(sess *clefpb.Session, prev sessionlog.RunFact,
 }
 
 func (g *Gateway) advanceQueue(ctx context.Context, conn *peerConn, sid, runID string) error {
-	if g.orch == nil || ctx.Err() != nil {
-		return nil
-	}
-	unlock := g.lockQueue(sid)
-	defer unlock()
 	items := g.orch.ListQueue(sid)
 	if len(items) == 0 || items[0].FollowUp.GetRunId() != runID || items[0].Uncertain {
 		return nil

@@ -4,13 +4,23 @@ import { SentMessageEditor } from "./SentMessageEditor";
 import { MessageActions } from "./MessageActions";
 import type { StreamBlock } from "@solir/protocol";
 import { SentAttachments } from "./ComposerAttachmentControls";
-import { CornerDownLeft } from "lucide-react";
+import { CornerDownLeft, Target } from "lucide-react";
 import { messageExcerpt, splitLeadingQuote } from "../lib/quoteFormatting";
 import type { TranslateFn } from "./StreamBlockCards";
 
 export function UserMessageBubble(props: Parameters<typeof BubbleContent>[0]) {
   const { block } = props;
   const edit = useSlice((s) => s.historyActions[block.sessionId]);
+  if (block.meta?.phase === "goal_continuation")
+    return (
+      <div className="flex min-w-0 items-center gap-2 py-1.5 text-xs text-muted-foreground">
+        <Target aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="shrink-0">{props.t("goal.continued")}</span>
+        <span className="truncate" title={block.content}>
+          {block.content}
+        </span>
+      </div>
+    );
   if (edit?.mode === "edit" && edit.blockId === block.id)
     return <SentMessageEditor item={edit} block={block} />;
   return <BubbleContent {...props} />;

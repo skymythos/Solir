@@ -7,6 +7,7 @@ import { cn } from "../lib/utils";
 import { Textarea } from "./ui/primitives";
 import { ComposerContextStrip } from "./ComposerContextStrip";
 import { AttachmentPills } from "./ComposerControls";
+import { ConversationGoal } from "./ConversationGoal";
 import { ComposerQueueTray, useRestoreQueue } from "./ComposerQueueTray";
 import { ComposerToolbar } from "./ComposerDockChrome";
 import { ComposerReferences } from "./ComposerReferences";
@@ -53,6 +54,7 @@ function SessionComposer({ side }: { readonly side: boolean }) {
       <div ref={restoreQueue} className="pointer-events-auto relative w-full">
         <ComposerSuggestions c={c} />
         {!side && <VerifiedChangeBar />}
+        <ConversationGoal />
         <ComposerQueueTray />
         {c.offline && (
           <p role="alert" className="mb-2 px-3 text-xs text-muted-foreground">

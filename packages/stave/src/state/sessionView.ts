@@ -12,6 +12,8 @@ import type { SessionView, ViewStorage } from "./viewTypes";
 function captureView(s: StaveState): SessionView {
   return {
     activeSessionId: s.activeSessionId,
+    goalBusy: s.goalBusy,
+    goalSheet: s.goalSheet,
     workspaceTabs: s.workspaceTabs,
     activeWorkspaceTabId: s.activeWorkspaceTabId,
     workspaceLayoutMode: s.workspaceLayoutMode,

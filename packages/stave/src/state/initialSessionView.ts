@@ -28,6 +28,8 @@ export function initialSessionView(
 ): SessionView {
   return {
     ...panel,
+    goalBusy: false,
+    goalSheet: undefined,
     fullComposerCollapsed: false,
     closedTabUndoStack: [],
     toolViews: new Map(),

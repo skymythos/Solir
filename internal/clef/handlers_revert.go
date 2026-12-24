@@ -469,6 +469,7 @@ func (g *Gateway) applyTruncatedSessionMeta(sid string, lastSeq int64, eventCoun
 	}
 	updated := proto.CloneOf(orig)
 	updated.LastSeq = lastSeq
+	stopGoal(updated, "changed")
 	updated.EventCount = clampInt32(eventCount)
 	updated.PendingApproval = pendingApproval
 	updated.UpdatedAt = time.Now().UTC().Format(time.RFC3339)

@@ -10,11 +10,11 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
 
-func (g *Gateway) executeSubmittedTurn(ctx context.Context, conn *peerConn, run string, req *clefpb.SendPromptRequest) (*clefpb.ContextUsage, error) {
+func (g *Gateway) executeSubmittedTurn(ctx context.Context, conn *peerConn, run string, req *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
 	args := strings.Fields(req.GetPrompt())
-	if len(args) == 0 || args[0] != "/verify" {
+	if turnGoal(ctx).instruction != "" || len(args) == 0 || args[0] != "/verify" {
 		if _, err := g.activeSession(req.SessionId); err != nil {
-			return nil, err
+			return parsedCLIOutput{}, err
 		}
 		return g.performAgentTurn(ctx, conn, run, req, false)
 	}
@@ -22,7 +22,7 @@ func (g *Gateway) executeSubmittedTurn(ctx context.Context, conn *peerConn, run 
 	if err != nil && !errors.Is(err, errBranchTests) {
 		g.publishSystemNotice(req.SessionId, "verify-"+run, err.Error(), true)
 	}
-	return nil, err
+	return parsedCLIOutput{}, err
 }
 
 func (g *Gateway) verifyExistingBranch(ctx context.Context, conn *peerConn, run string, req *clefpb.SendPromptRequest, args []string) error {

@@ -2,6 +2,7 @@ import type { IntentDispatcher } from "@solir/stave";
 import type { MessageKey } from "../i18n";
 
 export type BuiltinSlashCommandId =
+  | "goal"
   | "plan"
   | "verify"
   | "compact"
@@ -28,6 +29,7 @@ export interface BuiltinSlashCommandContext {
 }
 
 export const BUILTIN_SLASH_COMMANDS: readonly BuiltinSlashCommand[] = [
+  { id: "goal", name: "/goal", descKey: "goal.slash" },
   { id: "plan", name: "/plan", descKey: "composer.slashPlanDesc" },
   { id: "verify", name: "/verify", descKey: "composer.slashVerifyDesc" },
   { id: "side", name: "/side", descKey: "sidechat.slash" },
@@ -52,6 +54,7 @@ function runCompactCommand(ctx: BuiltinSlashCommandContext): void {
 const COMMAND_HANDLERS: Readonly<
   Record<BuiltinSlashCommandId, (ctx: BuiltinSlashCommandContext) => void>
 > = {
+  goal: (ctx) => void ctx.dispatch({ kind: "session.goal", action: "show", sheet: "set" }),
   plan: (ctx) => {
     void ctx.dispatch({ kind: "composer.setCollaborationMode", mode: "plan" });
   },
