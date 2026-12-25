@@ -153,6 +153,7 @@ type TurnRequest struct {
 	PermissionMode     string
 	SystemPrompt       string
 	WorkerIsolationKey string
+	Prediction         PredictionMode
 	MemoryPreferences  *MemoryPreferences
 	GeneratedImageHome string
 	ExtraArgs          []string
@@ -169,7 +170,10 @@ type TurnRequest struct {
 	ScrubFunc          func(string) string
 }
 
+type PromptPrediction func(context.Context) (string, error)
+
 type TurnResult struct {
+	Predict          PromptPrediction
 	Thread           *ThreadReference
 	Text             string
 	Model            string
@@ -368,6 +372,7 @@ type parsedTurnRequest struct {
 	permissionMode     string
 	systemPrompt       string
 	workerIsolationKey string
+	prediction         PredictionMode
 	memoryPreferences  *MemoryPreferences
 	generatedImageHome string
 	extraArgs          []string
@@ -409,6 +414,7 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 	if safeSink == nil {
 		safeSink = noopSink
 	}
+	collaboration := strings.TrimSpace(req.CollaborationMode)
 	return parsedTurnRequest{
 		sessionID:  sessionID,
 		runID:      strings.TrimSpace(req.RunID),
@@ -419,10 +425,11 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		thread:             req.Thread,
 		model:              strings.TrimSpace(req.Model),
 		effort:             strings.TrimSpace(req.Effort),
-		collaborationMode:  strings.TrimSpace(req.CollaborationMode),
+		collaborationMode:  collaboration,
 		permissionMode:     strings.TrimSpace(req.PermissionMode),
 		systemPrompt:       strings.TrimSpace(req.SystemPrompt),
 		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
+		prediction:         req.Prediction.forTurn(collaboration),
 		memoryPreferences:  req.MemoryPreferences,
 		generatedImageHome: req.GeneratedImageHome,
 		extraArgs:          append([]string(nil), req.ExtraArgs...),

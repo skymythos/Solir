@@ -32,6 +32,7 @@ type Capabilities struct {
 	InteractiveApps      CapabilityMode
 	Memory               CapabilityMode
 	BackgroundProcesses  CapabilityMode
+	PromptPrediction     CapabilityMode
 	NegotiatesImageInput bool
 }
 
@@ -82,6 +83,7 @@ func interactiveCapabilities() Capabilities {
 
 func (*CodexAppServerAdapter) Capabilities() Capabilities {
 	c := interactiveCapabilities()
+	c.PromptPrediction = Native
 	c.LocalImageInput = Native
 	c.Compact, c.PersistentThreads, c.ImageGeneration = Native, Native, Native
 	c.InteractiveApps, c.Memory, c.BackgroundProcesses = Native, Native, Native
@@ -90,6 +92,7 @@ func (*CodexAppServerAdapter) Capabilities() Capabilities {
 
 func (a *ClaudeAdapter) Capabilities() Capabilities {
 	c := interactiveCapabilities()
+	c.PromptPrediction = Native
 	c.InteractiveApps, c.PersistentThreads = Native, Native
 	if !a.stdinStream {
 		c.Steer, c.Approval, c.UserInput, c.ImageInput = Fallback, Unavailable, Unavailable, Fallback

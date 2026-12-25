@@ -36,9 +36,10 @@ type ProcessAction struct {
 }
 
 type processOwner struct {
-	account    string
-	thread     string
-	generation uint64
+	account        string
+	thread         string
+	generation     uint64
+	predictionOnly bool
 }
 
 var processGeneration atomic.Uint64
@@ -71,6 +72,14 @@ func unavailableProcesses(in ProcessAction) (ProcessSnapshot, error) {
 }
 
 func (w *codexWorker) processOwner(sid string) processOwner {
+	owner := w.threadOwner(sid)
+	if owner.predictionOnly {
+		return processOwner{}
+	}
+	return owner
+}
+
+func (w *codexWorker) threadOwner(sid string) processOwner {
 	w.stateMu.Lock()
 	defer w.stateMu.Unlock()
 	owner := w.owners[sid]
@@ -80,15 +89,15 @@ func (w *codexWorker) processOwner(sid string) processOwner {
 	return owner
 }
 
-func (w *codexWorker) rememberOwner(parsed *parsedTurnRequest, thread string) {
+func (w *codexWorker) rememberOwner(parsed *parsedTurnRequest, thread, account string) {
 	if w.owners == nil {
 		w.owners = make(map[string]processOwner)
 	}
 	delete(w.owners, parsed.sessionID)
-	if parsed.thread == nil || parsed.thread.Account == "" {
+	if account == "" {
 		return
 	}
-	w.owners[parsed.sessionID] = processOwner{thread: thread, account: parsed.thread.Account, generation: processGeneration.Add(1)}
+	w.owners[parsed.sessionID] = processOwner{thread: thread, account: account, generation: processGeneration.Add(1), predictionOnly: parsed.thread == nil}
 }
 
 func (a *CodexAppServerAdapter) BackgroundProcesses(ctx context.Context, in ProcessAction) (ProcessSnapshot, error) {

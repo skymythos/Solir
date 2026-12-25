@@ -353,10 +353,14 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	defer a.unregisterActiveTurn(worker, turn)
 
 	res, err := a.driveCodexTurn(ctx, worker, turn, &parsed)
-	if err == nil && parsed.thread != nil && parsed.thread.Account != "" && turn.getTurnID() != "" {
+	if err != nil || turn.getTurnID() == "" {
+		return res, err
+	}
+	if parsed.thread != nil && parsed.thread.Account != "" {
 		res.Thread = &ThreadReference{Account: parsed.thread.Account, ThreadID: threadID, TurnID: turn.getTurnID()}
 	}
-	return res, err
+	res.Predict = worker.predictor(&parsed, threadID, turn.getTurnID())
+	return res, nil
 }
 
 func (a *CodexAppServerAdapter) driveCodexTurn(
@@ -754,10 +758,16 @@ func (w *codexWorker) initialize(ctx context.Context) error {
 }
 
 func (w *codexWorker) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	return w.callID(ctx, w.seq.Add(1), method, params)
+}
+
+func (w *codexWorker) callID(ctx context.Context, id int64, method string, params any) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if w.broken.Load() {
 		return nil, errors.New("codex worker is closed")
 	}
-	id := w.seq.Add(1)
 	idKey := strconv.FormatInt(id, 10)
 	replyCh := make(chan rpcReply, 1)
 

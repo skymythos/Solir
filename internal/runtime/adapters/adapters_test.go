@@ -813,6 +813,8 @@ func TestHelperMockAdapterProcess(t *testing.T) {
 
 func runMockHelperProcess(mode string) {
 	switch mode {
+	case "claude_prediction":
+		mockClaudePrediction()
 	case "claude_stream":
 		mockClaudeStream()
 	case "claude_steer":
@@ -941,6 +943,8 @@ func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
 		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"serverInfo": map[string]string{"name": "mock-codex"}}})
 	case "initialized":
 		return
+	case "thread/sample":
+		mockCodexPrediction(env)
 	case "thread/memoryMode/set", "thread/memory/read":
 		var params map[string]string
 		if json.Unmarshal(env.Params, &params) != nil || params["threadId"] != "thr-100" || (env.Method == "thread/memoryMode/set" && params["mode"] != "enabled") {

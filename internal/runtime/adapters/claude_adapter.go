@@ -29,13 +29,14 @@ type ClaudeAdapter struct {
 }
 
 type activeClaudeSession struct {
-	dropped         bool
-	cancel          context.CancelFunc
-	stdinMu         sync.Mutex
-	stdin           io.WriteCloser
-	stdinOpen       bool
-	ctrlMu          sync.Mutex
-	pendingControls map[string]claudePendingControl
+	dropped          bool
+	cancel           context.CancelFunc
+	expirePrediction func()
+	stdinMu          sync.Mutex
+	stdin            io.WriteCloser
+	stdinOpen        bool
+	ctrlMu           sync.Mutex
+	pendingControls  map[string]claudePendingControl
 }
 
 type claudeUserLine struct {
@@ -57,6 +58,7 @@ type claudeNDJSONRecord struct {
 	RequestID       string                      `json:"request_id"`
 	Request         *claudeControlRequestBody   `json:"request"`
 	Model           string                      `json:"model"`
+	Suggestion      string                      `json:"suggestion"`
 	Result          string                      `json:"result"`
 	IsError         bool                        `json:"is_error"`
 	TotalCostUSD    float64                     `json:"total_cost_usd"`
@@ -147,6 +149,8 @@ type claudePendingTool struct {
 }
 
 type claudeTurnState struct {
+	suggestion       string
+	predictionTimer  *time.Timer
 	resultID         string
 	model            string
 	claudeSessionID  string
@@ -197,7 +201,8 @@ func (a *ClaudeAdapter) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		return TurnResult{}, ErrAdapterClosed
 	}
 
-	runCtx, runCancel := context.WithCancel(ctx)
+	runCtx, abort := context.WithCancelCause(ctx)
+	runCancel := func() { abort(context.Canceled) }
 	defer runCancel()
 
 	resumeID := claudeResumeID(&parsed)
@@ -229,9 +234,10 @@ func (a *ClaudeAdapter) RunTurn(ctx context.Context, req TurnRequest, sink Event
 	}
 
 	sess := &activeClaudeSession{
-		cancel:    runCancel,
-		stdin:     stdin,
-		stdinOpen: a.stdinStream,
+		cancel:           runCancel,
+		expirePrediction: func() { abort(errClaudePredictionExpired) },
+		stdin:            stdin,
+		stdinOpen:        a.stdinStream,
 	}
 	if err := a.registerSession(parsed.sessionID, sess); err != nil {
 		runCancel()
@@ -282,7 +288,7 @@ func (a *ClaudeAdapter) executeClaudeTurn(
 	<-stderrDone
 	waitErr := prepared.Cmd.Wait()
 
-	result, err := finalizeClaudeTurn(parsed, state, stderrRing, scanErr, waitErr, runCtx.Err())
+	result, err := state.finishClaudeStream(runCtx, parsed, stderrRing, scanErr, waitErr)
 	if err != nil || !state.completed || !validClaudeID(state.claudeSessionID) {
 		a.DropSession(parsed.sessionID)
 		return result, err
@@ -291,6 +297,7 @@ func (a *ClaudeAdapter) executeClaudeTurn(
 	defer a.mu.Unlock()
 	if !a.closed && a.sessions[parsed.sessionID] == sess && !sess.dropped {
 		a.sessionIDs[parsed.sessionID] = state.claudeSessionID
+		result.Predict = a.predictor(parsed.sessionID, state.claudeSessionID, state.suggestion)
 		result.Thread = parsed.completedThread(state.claudeSessionID, firstNonEmpty(state.resultID, "run:"+parsed.runID))
 	}
 	return result, nil
@@ -479,6 +486,9 @@ func (s *activeClaudeSession) closeStdin() {
 
 func buildClaudeArgs(req *parsedTurnRequest, stdinStream bool, resumeID string) []string {
 	args := []string{"--output-format", "stream-json", "--verbose"}
+	if req.prediction != PredictionOff {
+		args = append(args, "--prompt-suggestions", "true")
+	}
 	args = appendClaudeInputArgs(args, req.prompt, stdinStream)
 	if stdinStream {
 		args = append(args, "--include-partial-messages", "--permission-prompt-tool", "stdio")
@@ -569,7 +579,18 @@ func dispatchClaudeLine(
 	if err := json.Unmarshal([]byte(line), &rec); err != nil {
 		return
 	}
+	if rec.Type == "prompt_suggestion" {
+		state.observeSuggestion(parsed, rec)
+		return
+	}
+	if state.completed && parsed.prediction != PredictionOff {
+		return
+	}
 	state.observeIdentity(rec)
+	applyClaudeRecord(rec, parsed, state, sess)
+}
+
+func applyClaudeRecord(rec claudeNDJSONRecord, parsed *parsedTurnRequest, state *claudeTurnState, sess *activeClaudeSession) {
 	switch rec.Type {
 	case "system":
 		if rec.Model != "" {
@@ -963,6 +984,9 @@ func handleClaudeResult(
 	ev.CostUSD = res.CostUSD
 	parsed.sink(ev)
 	state.completed = true
+	if parsed.prediction != PredictionOff && state.turnErr == nil && sess.expirePrediction != nil {
+		state.predictionTimer = time.AfterFunc(3*time.Second, sess.expirePrediction)
+	}
 	sess.closeStdin()
 }
 
