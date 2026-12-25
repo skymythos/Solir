@@ -35,6 +35,7 @@ function captureView(s: StaveState): SessionView {
     pendingAttachments: s.pendingAttachments,
     draftCreationKey: s.draftCreationKey,
     composerReferences: s.composerReferences,
+    prediction: s.prediction,
     composerDraft: s.composerDraft,
     sideChatDraft: s.sideChatDraft,
     composerDraftNonce: s.composerDraftNonce,
@@ -211,6 +212,10 @@ export function matchesWorkspace(state: StaveState, projectId: string, sessionId
   if (sessionId) return sessionId === state.activeSessionId;
   const active = state.sessions.find((s) => s.id === state.activeSessionId);
   return !active?.worktreePath;
+}
+
+export function editDraft(view: SessionView, text: string) {
+  return { composerDraft: text, composerDraftNonce: view.composerDraftNonce + 1 };
 }
 
 export function updateSessionView(

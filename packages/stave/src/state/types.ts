@@ -131,6 +131,8 @@ export interface StaveState
   readonly themePreference: ThemePreference;
   readonly conversationDetailMode: ConversationDetailMode;
   readonly followUpQueueMode: FollowUpQueueMode;
+  readonly showPredictions: boolean;
+  readonly acceptedPrediction: boolean;
   readonly localePreference: LocalePreference;
   readonly resolvedLocale: SupportedLocale;
   readonly localePrefSeq: number;

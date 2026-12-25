@@ -91,6 +91,11 @@ export { isBoundResource, activeWorkspaceDir } from "./state/resourceTabs";
 export { documentValues, changeDocument } from "./state/officeDocument";
 export { selectedFile, protectedFile, completeFile } from "./state/fileDocuments";
 export * from "./state/sessionOverview";
+export {
+  hasPredictionRuntime,
+  predictionTarget,
+  visiblePrediction,
+} from "./state/promptPrediction";
 export * from "./state/codeNavigation";
 export * from "./state/fileViewers";
 export { toolSession } from "./state/toolWorkspace";

@@ -33,6 +33,7 @@ export function initialDrafts() {
     pendingAttachments: new Map<string, PendingAttachment>(),
     draftCreationKey: "",
     composerReferences: [],
+    prediction: undefined,
     composerDraft: "",
     sideChatDraft: "",
     composerDraftNonce: 0,

@@ -146,8 +146,8 @@ function endpoints() {
   };
   return handlers;
 }
-export async function setup() {
-  const handlers = endpoints();
+export async function setup(overrides: ReturnType<typeof endpoints> = {}) {
+  const handlers = { ...endpoints(), ...overrides };
   const sent: RpcRequest[] = [];
   const listeners = new Set<(bytes: ArrayBuffer) => void>();
   const emit = (bytes: Uint8Array) => {

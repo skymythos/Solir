@@ -159,6 +159,8 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     themePreference: "system",
     conversationDetailMode: "STEPS_COMMANDS",
     followUpQueueMode: "queue",
+    showPredictions: true,
+    acceptedPrediction: false,
     localePreference: "system",
     resolvedLocale: "en-US",
     localePrefSeq: 0,

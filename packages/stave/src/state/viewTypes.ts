@@ -160,6 +160,22 @@ export interface PendingAttachment {
   readonly content: Uint8Array;
 }
 
+export type Prediction =
+  | {
+      readonly status: "waiting";
+      readonly target: string;
+      readonly runId: string;
+      readonly sessionId: string;
+      readonly epoch: number;
+    }
+  | {
+      readonly status: "ready";
+      readonly target: string;
+      readonly text: string;
+      readonly expiresAt: number;
+    }
+  | { readonly status: "dismissed"; readonly target: string; readonly runId: string };
+
 export interface ComposerView {
   readonly composerMode: WorkspaceMode;
   readonly composerRoleId: string;
@@ -177,6 +193,7 @@ export interface ComposerView {
   readonly composerTargetClusterId: string;
   readonly composerTargetSshHostId: string;
   readonly composerReferences: readonly import("./composerReferences").ComposerReference[];
+  readonly prediction: Prediction | undefined;
   readonly composerDraft: string;
   readonly sideChatDraft: string;
   readonly composerDraftNonce: number;

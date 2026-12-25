@@ -45,6 +45,15 @@ export type ConversationAction =
       readonly marks: readonly import("../state/viewTypes").ImageMark[];
     } & JsonObject)
   | ({
+      readonly kind: "composer.prediction";
+      readonly action: "request" | "dismiss" | "accept";
+      readonly target: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "ui.showPredictions";
+      readonly enabled: boolean;
+    } & JsonObject)
+  | ({
       readonly kind: "composer.references";
       readonly viewKey: string;
       readonly nonce: number;

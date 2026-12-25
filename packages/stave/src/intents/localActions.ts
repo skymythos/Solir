@@ -7,6 +7,8 @@ function localOnly(o: RawIntentObject): never {
 export const LOCAL_ACTIONS = {
   "composer.markup": localOnly,
   "composer.references": localOnly,
+  "composer.prediction": localOnly,
+  "ui.showPredictions": localOnly,
   "session.processes": localOnly,
   "session.goal": localOnly,
   "session.queueRecover": localOnly,

@@ -1,3 +1,4 @@
+import { allowNativePrediction } from "../state/promptPrediction";
 import type { SessionSummary, StreamBlock } from "@solir/protocol";
 import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
 import type { ParsedIntentByKind } from "../intents";
@@ -223,6 +224,7 @@ function revisionRequest(s: StaveState, item: HistoryAction, session: SessionSum
   if (!toolId) throw new Error("Missing session runtime");
   return {
     prompt: item.text.trim(),
+    allowPrediction: allowNativePrediction(s, toolId),
     toolId,
     model: session.model ?? "",
     effort: session.effort ?? "",
