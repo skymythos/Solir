@@ -86,6 +86,8 @@ export function hydrateStoragePreferences(
     themePreference,
     conversationDetailMode,
     followUpQueueMode,
+    showPredictions: native.storage.getString("show-predictions") !== "false",
+    acceptedPrediction: native.storage.getString("accepted-prediction") === "true",
     localePreference,
     resolvedLocale,
     bookmarkedBlockIdsBySession,

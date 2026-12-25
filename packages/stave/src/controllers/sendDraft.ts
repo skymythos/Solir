@@ -1,3 +1,4 @@
+import { allowNativePrediction } from "../state/promptPrediction";
 import type { ParsedIntentByKind } from "../intents";
 import { optimisticUserBlockId } from "./userBlockReconcile";
 import { updateSessionView } from "../state/sessionView";
@@ -50,6 +51,7 @@ export function buildSendRequest(state: StaveState, intent: ParsedIntentByKind<"
   const request = {
     prompt,
     toolId: intent.cli,
+    allowPrediction: useComposer && allowNativePrediction(state, intent.cli),
     model: intent.model ?? model,
     effort: intent.effort ?? effort,
     collaborationMode,

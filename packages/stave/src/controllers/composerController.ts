@@ -1,3 +1,4 @@
+import { handlePrediction, setPredictionPreference } from "./promptPrediction";
 import { applyMarkup, checkAttachmentCapacity, decodeAttachment } from "./draftImages";
 export { checkAttachmentCapacity, decodeAttachment } from "./draftImages";
 import {
@@ -7,7 +8,7 @@ import {
 } from "@solir/protocol";
 import { refreshProjectConfigQuiet } from "./workspaceOpsController";
 import type { PendingAttachment } from "../state/viewTypes";
-import { updateSessionView } from "../state/sessionView";
+import { editDraft, updateSessionView } from "../state/sessionView";
 import type { ParsedIntentRegistry, ParsedIntentByKind } from "../intents";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -16,6 +17,8 @@ type ComposerHandlers = Pick<
   | "composer.setMode"
   | "composer.setRole"
   | "composer.markup"
+  | "ui.showPredictions"
+  | "composer.prediction"
   | "composer.references"
   | "composer.edit"
   | "composer.addAttachment"
@@ -54,6 +57,8 @@ export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers
         return { composerRoleId: agentProfileId };
       }),
     "composer.markup": (intent) => applyMarkup(ctx, intent),
+    "ui.showPredictions": (intent) => setPredictionPreference(ctx, intent.enabled),
+    "composer.prediction": (intent) => handlePrediction(ctx, intent),
     "composer.references": (intent) =>
       updateSessionView(ctx.store, intent.viewKey, (view) => {
         if (view.composerDraftNonce !== intent.nonce) return;
@@ -66,7 +71,7 @@ export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers
     "composer.edit": (intent) =>
       updateSessionView(ctx.store, intent.viewKey, (view) => {
         if (intent.sideChat) return { sideChatDraft: intent.text };
-        return { composerDraft: intent.text, composerDraftNonce: view.composerDraftNonce + 1 };
+        return editDraft(view, intent.text);
       }),
     "composer.addAttachment": (intent) => {
       const clean = intent.path.trim();
