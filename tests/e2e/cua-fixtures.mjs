@@ -1,0 +1,190 @@
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+
+const FAKE_CLAUDE_SCRIPT = [
+  "#!/usr/bin/python3",
+  "import json, os, re, subprocess, sys",
+  "",
+  "def extract_text(content):",
+  "    if isinstance(content, str):",
+  "        return content",
+  "    if isinstance(content, list):",
+  '        return " ".join(b.get("text", "") for b in content if isinstance(b, dict))',
+  '    return ""',
+  "",
+  "def read_prompt():",
+  "    for raw in sys.stdin:",
+  "        line = raw.strip()",
+  '        if not line.startswith("{"):',
+  "            continue",
+  "        try:",
+  "            obj = json.loads(line)",
+  "        except Exception:",
+  "            continue",
+  '        if obj.get("type") == "user":',
+  '            msg = obj.get("message") or {}',
+  '            return extract_text(msg.get("content", ""))',
+  "    argv = sys.argv[1:]",
+  '    if "-p" in argv:',
+  '        idx = argv.index("-p")',
+  "        if idx + 1 < len(argv):",
+  "            return argv[idx + 1]",
+  '    return ""',
+  "",
+  "def read_settings_text():",
+  '    run_dir = os.environ.get("SOLIR_EPHEMERAL_RUN_DIR", "")',
+  "    if not run_dir:",
+  '        return ""',
+  '    path = os.path.join(run_dir, "settings.json")',
+  "    if not os.path.exists(path):",
+  '        return ""',
+  '    with open(path, "r", encoding="utf-8") as fh:',
+  "        return fh.read()",
+  "",
+  "def extract_flag(args, name):",
+  "    if name in args:",
+  "        idx = args.index(name)",
+  "        if idx + 1 < len(args):",
+  "            return args[idx + 1]",
+  '    return ""',
+  "",
+  "def dispatch_super_agent_thread():",
+  '    run_dir = os.environ.get("SOLIR_EPHEMERAL_RUN_DIR", "")',
+  '    cfg_path = os.path.join(run_dir, "mcp-config.json")',
+  '    with open(cfg_path, "r", encoding="utf-8") as fh:',
+  "        cfg = json.load(fh)",
+  '    entry = cfg["mcpServers"]["solir-coordinator"]',
+  '    cmd = entry["command"]',
+  '    args = entry["args"]',
+  '    sock = extract_flag(args, "--socket")',
+  '    pid = extract_flag(args, "--project-id")',
+  '    sid = extract_flag(args, "--session-id")',
+  "    payload = json.dumps({",
+  '        "title": "Audit sample-repo modules",',
+  '        "prompt": "WORKER_TASK: inspect README and hello.ts",',
+  '        "cli": "claude",',
+  '        "use_worktree": False,',
+  '        "wait": False,',
+  "    })",
+  "    subprocess.run(",
+  "        [",
+  '            cmd, "coordinator-call",',
+  '            "--socket", sock,',
+  '            "--project-id", pid,',
+  '            "--session-id", sid,',
+  '            "--tool", "project_dispatch_thread",',
+  '            "--input", payload,',
+  "        ],",
+  "        check=True,",
+  "        capture_output=True,",
+  "        text=True,",
+  "    )",
+  '    return "SOLIR_COORDINATOR_DISPATCHED: Audit sample-repo modules"',
+  "",
+  "def emit_json(obj):",
+  "    sys.stdout.write(json.dumps(obj) + chr(10))",
+  "    sys.stdout.flush()",
+  "",
+  "def has_coordinator_cfg():",
+  '    run_dir = os.environ.get("SOLIR_EPHEMERAL_RUN_DIR", "")',
+  "    if not run_dir:",
+  "        return False",
+  '    return os.path.exists(os.path.join(run_dir, "mcp-config.json"))',
+  "",
+  "def main():",
+  "    args = sys.argv[1:]",
+  '    if "--version" in args or "-v" in args:',
+  '        print("fake-claude 1.0.0")',
+  "        return",
+  "    prompt = read_prompt()",
+  '    mounted = os.environ.get("SOLIR_MOUNTED_SKILLS", "")',
+  "    settings_text = read_settings_text()",
+  '    joined_args = " ".join(args)',
+  "    combined_sys = joined_args + chr(10) + settings_text",
+  '    has_body = "[Mounted Skill:" in combined_sys',
+  "    if not mounted:",
+  '        match = re.search(r"\\[Mounted Skill:\\s*([^\\s(]+)", combined_sys)',
+  '        if match and match.group(1) != "solir-a2ui":',
+  "            mounted = match.group(1)",
+  '    if "SUPER_AGENT_DISPATCH:" in prompt and has_coordinator_cfg():',
+  "        reply = dispatch_super_agent_thread()",
+  '    elif "SUPER_AGENT_DISPATCH:" in prompt:',
+  '        reply = "SOLIR_WAKE_SUMMARY_OK: delegated worker finished"',
+  '    elif "WORKER_TASK:" in prompt:',
+  '        reply = "SOLIR_WORKER_DONE: sample-repo modules audited"',
+  '    elif "CHAT_SKILL_CHECK:" in prompt:',
+  '        status = "missing"',
+  "        if has_body:",
+  '            status = "verified"',
+  '        reply = "SOLIR_CHAT_OK skill=" + mounted + " mounted_body=" + status',
+  "    else:",
+  '        reply = "SOLIR_TURN_OK"',
+  '    session_id = "sess_solir_qa_" + str(os.getpid())',
+  '    emit_json({"type": "system", "subtype": "init", "session_id": session_id, "model": "claude-sonnet-4-6"})',
+  '    emit_json({"type": "assistant", "session_id": session_id, "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": reply}]}})',
+  '    emit_json({"type": "result", "subtype": "success", "session_id": session_id, "result": reply, "is_error": False})',
+  "",
+  'if __name__ == "__main__":',
+  "    main()",
+  "",
+].join("\n");
+
+export function seedIsolatedSandboxPolicy(home) {
+  const metaDir = join(home, "meta");
+  const sandboxRoot = join(home, "sandbox-root");
+  mkdirSync(metaDir, { recursive: true, mode: 0o700 });
+  mkdirSync(sandboxRoot, { recursive: true, mode: 0o700 });
+  const policyPath = join(metaDir, "sandbox.json");
+  writeFileSync(policyPath, JSON.stringify({ rootPath: sandboxRoot, isCustomRoot: true }) + "\n", {
+    mode: 0o600,
+  });
+  return { sandboxRoot, policyPath };
+}
+
+export function createFakeClaudeBinary(home) {
+  const binDir = join(home, "bin");
+  mkdirSync(binDir, { recursive: true, mode: 0o700 });
+  const binPath = join(binDir, "fake-claude");
+  writeFileSync(binPath, FAKE_CLAUDE_SCRIPT, "utf8");
+  chmodSync(binPath, 0o755);
+  return binPath;
+}
+
+export async function startLocalBrowserFixture() {
+  let hits = 0;
+  const server = createServer((req, res) => {
+    if (req.url === "/proof") {
+      hits += 1;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      "<!doctype html><html><head><title>Solir Local Browser Proof #" +
+        hits +
+        "</title></head><body><h1>Solir Browser Ready #" +
+        hits +
+        "</h1></body></html>"
+    );
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  const port = address.port;
+  return {
+    url: "http://127.0.0.1:" + port + "/proof",
+    port,
+    getHits: () => hits,
+    close: () =>
+      new Promise((resolve, reject) => {
+        server.close((error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve();
+        });
+      }),
+  };
+}

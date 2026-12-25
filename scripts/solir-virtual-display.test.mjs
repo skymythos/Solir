@@ -24,8 +24,11 @@ function fixture() {
     if (tool === "list_windows") return { windows: state.windows };
     if (tool === "get_window_state")
       return { pid: 100, window_id: 42, window_bounds: bounds, snapshot_id: "snap" };
-    if (tool === "click" || tool === "set_value")
-      return { effect: state.effect, delivery: { mode: "background" } };
+    if (tool === "click" || tool === "set_value" || tool === "type_text") {
+      const reply = { effect: state.effect, delivery: { mode: "background" } };
+      if (state.escalation) reply.escalation = state.escalation;
+      return reply;
+    }
     assert.fail("Unexpected action " + tool);
   }
   return { state, invoke, win, display };
@@ -205,6 +208,55 @@ test("unconfirmed removal never passes or hides the test error", async () => {
       return true;
     }
   );
+});
+
+test("snapshot keeps owned target and typeText stays in background", async () => {
+  const { state, invoke } = fixture();
+  await withVirtualDisplay(
+    ({ attach }) => {
+      const win = attach(100, 42);
+      win.snapshot(undefined, { query: "Settings", max_elements: 600, pid: 999 });
+      win.typeText(4, "/tmp/sample-repo");
+    },
+    invoke,
+    lease
+  );
+  const read = state.calls.find((c) => c.tool === "get_window_state");
+  assert.equal(read.pid, 100);
+  assert.equal(read.window_id, 42);
+  assert.equal(read.query, "Settings");
+  assert.equal(read.max_elements, 600);
+  const typed = state.calls.find((c) => c.tool === "type_text");
+  assert.deepEqual(typed, {
+    tool: "type_text",
+    session: lease.session,
+    element_token: "snap:4",
+    text: "/tmp/sample-repo",
+    literal: true,
+    delivery_mode: "background",
+  });
+});
+
+test("typeText allows async WebKit readback while press rejects suspected_noop", async () => {
+  const { state, invoke } = fixture();
+  state.effect = "suspected_noop";
+  state.escalation = { hint: "verify from snapshot" };
+  await assert.rejects(
+    withVirtualDisplay(
+      ({ attach }) => {
+        const win = attach(100, 42);
+        win.snapshot();
+        win.typeText(4, "/tmp/sample-repo");
+        win.snapshot();
+        win.press(4);
+      },
+      invoke,
+      lease
+    ),
+    /No foreground retry/
+  );
+  assert.equal(state.calls.filter((c) => c.tool === "type_text").length, 1);
+  assert.equal(state.calls.filter((c) => c.tool === "click").length, 1);
 });
 
 test("an unprovisioned native check refuses without consulting the default daemon", async () => {
