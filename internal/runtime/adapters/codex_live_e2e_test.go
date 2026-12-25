@@ -11,6 +11,57 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+func temporaryAgentProfile(t *testing.T) (*sandbox.PolicyStore, *sandbox.SandboxLayout) {
+	t.Helper()
+	root := t.TempDir()
+	home := filepath.Join(root, "guest")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "local"))
+	policy, err := sandbox.OpenPolicyStore(filepath.Join(root, "service"), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := policy.Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := layout.ProfileHome("default")
+	rel, err := filepath.Rel(root, profile)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		t.Fatal("test profile escaped its temporary root")
+	}
+	if files, err := os.ReadDir(profile); err != nil || len(files) != 0 {
+		t.Fatal("expected a fresh agent profile")
+	}
+	return policy, layout
+}
+
+func TestTemporaryAgentProfile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", home)
+	t.Setenv("LOCALAPPDATA", home)
+	var root string
+	t.Run("isolated", func(t *testing.T) {
+		policy, layout := temporaryAgentProfile(t)
+		root = layout.Root
+		if root != policy.Snapshot().RootPath || root == sandbox.DefaultSandboxRoot(home) {
+			t.Fatal("agent reached the host profile")
+		}
+		if err := os.WriteFile(filepath.Join(layout.ProfileHome("default"), "fixture"), []byte("temporary"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatal("temporary agent profile survived the test")
+	}
+	if files, err := os.ReadDir(home); err != nil || len(files) != 0 {
+		t.Fatal("the host account directory was touched")
+	}
+}
+
 func TestCodexLiveAppServerInMacOSSandbox(t *testing.T) {
 	if os.Getenv("SOLIR_LIVE_CODEX_E2E") != "1" {
 		t.Skip("set SOLIR_LIVE_CODEX_E2E=1 to run live codex-cli 0.177.1 sandbox integration test")
@@ -30,19 +81,11 @@ func TestCodexLiveAppServerInMacOSSandbox(t *testing.T) {
 		t.Skip("host ~/.codex/auth.json not present")
 	}
 
-	solirHome := t.TempDir()
 	workDir := filepath.Join(t.TempDir(), "repo")
 	if err := os.MkdirAll(workDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
-	if err != nil {
-		t.Fatal(err)
-	}
-	layout, err := policy.Layout()
-	if err != nil {
-		t.Fatal(err)
-	}
+	policy, layout := temporaryAgentProfile(t)
 	copied, err := layout.ImportHostAuth(userHome, "default", "codex")
 	if err != nil || len(copied) == 0 {
 		t.Fatalf("ImportHostAuth(codex) failed: copied=%v err=%v", copied, err)
