@@ -18,7 +18,7 @@ import {
 } from "@solir/protocol";
 import { mapSandboxSettings, mapToolEntry, toPbGrantScope } from "../clef/mappers";
 import type { ParsedIntentRegistry } from "../intents";
-import { syncClisFromTools } from "./toolsSync";
+import { refreshDiscoveryInventory, syncClisFromTools } from "./toolsSync";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type SandboxHandlers = Pick<
@@ -184,18 +184,14 @@ export function createSandboxHandlers(ctx: ControllerContext): SandboxHandlers {
           reqInit: { allowPathScan: intent.allowPathScan, allowAuthCheck: intent.allowAuthCheck },
           resSchema: SandboxSettingsSchema,
         });
-        const toolsRes = await ctx.clef.call({
-          op: ClefOp.TOOLS_LIST,
-          reqSchema: ListToolsRequestSchema,
-          reqInit: {},
-          resSchema: ListToolsResponseSchema,
-        });
-        const tools = toolsRes.tools.map(mapToolEntry);
+        const inventory = await refreshDiscoveryInventory(
+          ctx.clef,
+          Boolean(res.discovery?.allowPathScan)
+        );
         ctx.store.setState((s) => ({
           sandbox: mapSandboxSettings(res),
-          tools,
-          miseDetected: toolsRes.miseDetected,
-          clis: syncClisFromTools(s.clis, tools),
+          ...inventory,
+          clis: syncClisFromTools(s.clis, inventory.tools),
         }));
       }),
     "sandbox.allowDomain": (intent) =>
