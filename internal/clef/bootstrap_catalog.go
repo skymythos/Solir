@@ -9,6 +9,7 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
@@ -48,6 +49,9 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 			SupportsMaas:         maas.IsTargetCLI(id),
 			Enabled:              true,
 			Found:                entry.Installed,
+		}
+		if pb.Found && pb.Capabilities.PromptPrediction == clefpb.CapabilityMode_CAPABILITY_MODE_NATIVE && predictionSupport(entry) == adapters.PredictionOff {
+			pb.Capabilities.PromptPrediction = clefpb.CapabilityMode_CAPABILITY_MODE_UNAVAILABLE
 		}
 		g.applyMaasToCLI(pb, id)
 		out = append(out, pb)

@@ -93,6 +93,9 @@ func (g *Gateway) executeStructuredAttempt(
 	if runErr == nil && res.Thread != nil {
 		g.recordNativeThread(sessionID, runID, res.Thread)
 	}
+	if runErr == nil && turnReq.Prediction != adapters.PredictionOff && res.Predict != nil {
+		g.offerPrediction(sendReq, runID, res.Predict)
+	}
 	bridge.finish()
 	profileID := fallbackStr(turnReq.ExecSpecBase.ProfileID, "default")
 	usage := buildStructuredContextUsage(toolID, res, sendReq.GetModel())
@@ -228,7 +231,8 @@ func (g *Gateway) prepareTurnRequest(
 	if err != nil {
 		return adapters.TurnRequest{}, err
 	}
-	binPath := g.resolveToolBinary(toolID)
+	entry := g.resolveToolEntry(toolID)
+	binPath := entry.BinaryPath
 	if binPath == "" {
 		return adapters.TurnRequest{}, errors.New(g.missingToolMessage(toolID))
 	}
@@ -275,6 +279,7 @@ func (g *Gateway) prepareTurnRequest(
 	execGrants := append(threadGrants(prep.RunDir, attachments.paths), mountedGrants...)
 	permMode := g.currentPermissionMode()
 	turn := adapters.TurnRequest{
+		Prediction:         g.predictionForTurn(ctx, sendReq, entry),
 		SessionID:          sessionID,
 		RunID:              runID,
 		ToolID:             toolID,

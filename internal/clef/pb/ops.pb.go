@@ -190,6 +190,7 @@ const (
 	ClefOp_CLEF_OP_GITHUB_PR_REVIEW               ClefOp = 186
 	ClefOp_CLEF_OP_SESSION_SELECT_RESPONSE        ClefOp = 187
 	ClefOp_CLEF_OP_SESSION_NOTES                  ClefOp = 188
+	ClefOp_CLEF_OP_SESSION_PREDICTION             ClefOp = 189
 )
 
 // Enum value maps for ClefOp.
@@ -355,6 +356,7 @@ var (
 		186: "CLEF_OP_GITHUB_PR_REVIEW",
 		187: "CLEF_OP_SESSION_SELECT_RESPONSE",
 		188: "CLEF_OP_SESSION_NOTES",
+		189: "CLEF_OP_SESSION_PREDICTION",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                    0,
@@ -517,6 +519,7 @@ var (
 		"CLEF_OP_GITHUB_PR_REVIEW":               186,
 		"CLEF_OP_SESSION_SELECT_RESPONSE":        187,
 		"CLEF_OP_SESSION_NOTES":                  188,
+		"CLEF_OP_SESSION_PREDICTION":             189,
 	}
 )
 
@@ -627,7 +630,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\x97(\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xb8(\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -789,7 +792,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1dCLEF_OP_SESSION_QUEUE_RECOVER\x10\xb9\x01\x12\x1d\n" +
 	"\x18CLEF_OP_GITHUB_PR_REVIEW\x10\xba\x01\x12$\n" +
 	"\x1fCLEF_OP_SESSION_SELECT_RESPONSE\x10\xbb\x01\x12\x1a\n" +
-	"\x15CLEF_OP_SESSION_NOTES\x10\xbc\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
+	"\x15CLEF_OP_SESSION_NOTES\x10\xbc\x01\x12\x1f\n" +
+	"\x1aCLEF_OP_SESSION_PREDICTION\x10\xbd\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

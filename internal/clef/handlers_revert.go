@@ -313,9 +313,7 @@ func (g *Gateway) stopAndDropSessionForRevert(sid string) {
 	if g.cfg.Loop != nil {
 		g.cfg.Loop.StopSession(sid)
 	}
-	if g.adapters != nil {
-		g.adapters.DropSession(sid)
-	}
+	g.dropRuntimeSession(sid)
 }
 
 func (g *Gateway) executeSessionRevert(

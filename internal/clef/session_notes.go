@@ -113,7 +113,7 @@ func (g *Gateway) changeNotes(ctx context.Context, s *clefpb.Session, n sessionl
 	saved, err := g.cfg.Sessions.SaveNotes(s.Id, n)
 	if err != nil {
 		if applied {
-			g.adapters.DropSession(s.Id)
+			g.dropRuntimeSession(s.Id)
 		}
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func (g *Gateway) setMemory(ctx context.Context, s *clefpb.Session, n *sessionlo
 	}
 	applied, err := g.adapters.SetMemoryMode(ctx, s.Id, g.nativeMemoryThread(s), in.GenerateMemories)
 	if !applied || err != nil {
-		g.adapters.DropSession(s.Id)
+		g.dropRuntimeSession(s.Id)
 	}
 	return applied, err
 }

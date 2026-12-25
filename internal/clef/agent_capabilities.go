@@ -36,6 +36,7 @@ func agentCapabilities(c adapters.Capabilities) *clefpb.AgentCapabilities {
 		InteractiveApps:      capabilityMode(c.InteractiveApps),
 		Memory:               capabilityMode(c.Memory),
 		BackgroundProcesses:  capabilityMode(c.BackgroundProcesses),
+		PromptPrediction:     capabilityMode(c.PromptPrediction),
 		NegotiatesImageInput: c.NegotiatesImageInput,
 	}
 	if o := c.Options; o != nil {

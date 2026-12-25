@@ -116,6 +116,24 @@ func readPlistBundleVersion(appPath string) string {
 	return strings.TrimSpace(string(out))
 }
 
+func (t ToolEntry) SupportsRelease(minimum string, firstAlpha int) bool {
+	if order := compareSemver(t.Version, minimum); order != 0 {
+		return order > 0
+	}
+	version, _, _ := strings.Cut(t.Version, "+")
+	_, pre, preview := strings.Cut(version, "-")
+	if !preview {
+		return true
+	}
+	alpha, ok := strings.CutPrefix(pre, "alpha.")
+	if !ok || firstAlpha < 1 {
+		return false
+	}
+	build, _, _ := strings.Cut(alpha, ".")
+	n, err := strconv.Atoi(build)
+	return err == nil && n >= firstAlpha
+}
+
 func compareSemver(a, b string) int {
 	pa, okA := parseSemverParts(a)
 	pb, okB := parseSemverParts(b)

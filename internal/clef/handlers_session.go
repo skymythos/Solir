@@ -57,6 +57,7 @@ func (g *Gateway) registerSessionHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PURGE_ARCHIVED] = g.opSessionPurgeArchived
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SEND] = g.opSessionSend
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_NOTES] = g.opSessionNotes
+	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_PREDICTION] = g.opSessionPrediction
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_SELECT_RESPONSE] = g.opSelectResponse
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_REVISE] = g.opSessionRevise
 	g.handlers[clefpb.ClefOp_CLEF_OP_SESSION_STOP] = g.opSessionStop
@@ -365,9 +366,7 @@ func (g *Gateway) releaseSessionResources(ctx context.Context, sess *clefpb.Sess
 	sid := sess.GetId()
 	g.cfg.Loop.StopSession(sid)
 	g.revokeSessionRelayGrants(sid)
-	if g.adapters != nil {
-		g.adapters.DropSession(sid)
-	}
+	g.dropRuntimeSession(sid)
 	g.runStateMu.Lock()
 	delete(g.sessionActivity, sid)
 	g.runStateMu.Unlock()
@@ -487,9 +486,7 @@ func (g *Gateway) opSessionSetArchived(_ context.Context, _ *peerConn, req *clef
 	}
 	if in.GetArchived() {
 		g.revokeSessionRelayGrants(sid)
-		if g.adapters != nil {
-			g.adapters.DropSession(sid)
-		}
+		g.dropRuntimeSession(sid)
 	}
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, sess)
@@ -658,6 +655,7 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 		in.WorkspaceMode = "read"
 	}
 	if hostID := g.sshHostForSession(in.GetSessionId()); hostID != "" {
+		in.AllowPrediction = false
 		var out clefpb.SendPromptResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &in, &out); err != nil {
 			return nil, err
@@ -1758,15 +1756,19 @@ func (g *Gateway) buildMaasBindingSpec(sandboxRoot, cliID, selectedModel string)
 }
 
 func (g *Gateway) resolveToolBinary(toolID string) string {
+	return g.resolveToolEntry(toolID).BinaryPath
+}
+
+func (g *Gateway) resolveToolEntry(toolID string) tools.ToolEntry {
 	if g.cfg.Tools == nil {
-		return tools.ExplicitEnvToolPath(toolID, g.cfg.UserHome)
+		return tools.ToolEntry{ID: toolID, BinaryPath: tools.ExplicitEnvToolPath(toolID, g.cfg.UserHome)}
 	}
 	for _, entry := range g.cfg.Tools.List().Tools {
 		if entry.ID == toolID && entry.Installed {
-			return entry.BinaryPath
+			return entry
 		}
 	}
-	return ""
+	return tools.ToolEntry{}
 }
 
 func (g *Gateway) syncSessionRuntimeSelection(sid, toolID, model, effort string) {

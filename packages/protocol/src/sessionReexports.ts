@@ -24,6 +24,8 @@ export {
   SelectResponseResultSchema,
   SessionNotesRequestSchema,
   SessionNotesSchema,
+  SessionPredictionRequestSchema,
+  SessionPredictionResponseSchema,
   SessionGoalRequestSchema,
   SessionProcessesRequestSchema,
   SessionProcessesResponseSchema,

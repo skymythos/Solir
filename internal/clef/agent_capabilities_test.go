@@ -35,6 +35,13 @@ func TestAgentCapabilityCatalog(t *testing.T) {
 		if !proto.Equal(decoded.Capabilities, agentCapabilities(r.Capabilities(entry.Id))) {
 			t.Fatalf("mismatched capabilities for %s", entry.Id)
 		}
+		want := clefpb.CapabilityMode_CAPABILITY_MODE_UNSUPPORTED
+		if entry.Id == "codex" || entry.Id == "claude" {
+			want = clefpb.CapabilityMode_CAPABILITY_MODE_NATIVE
+		}
+		if decoded.Capabilities.PromptPrediction != want {
+			t.Errorf("%s prediction mode %v", entry.Id, decoded.Capabilities.PromptPrediction)
+		}
 		if decoded.Capabilities.Interrupt == clefpb.CapabilityMode_CAPABILITY_MODE_NATIVE {
 			count++
 		}
