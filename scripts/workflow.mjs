@@ -46,11 +46,12 @@ function quick(files) {
       ]);
     if (path.endsWith(".sh")) run("bash", ["-n", path]);
     if (
-      /^(packages|apps\/canvas)\/.*\/?src\/.*\.(ts|tsx|css)$/.test(path) &&
-      !path.includes("/generated/")
+      (/^(packages|apps\/canvas)\/.*\/?src\/.*\.(ts|tsx|css)$/.test(path) &&
+        !path.includes("/generated/")) ||
+      /^tests\/.*\.(mjs|js|ts|tsx)$/.test(path)
     )
       format.push(path);
-    if (/\.(ts|tsx)$/.test(path) && format.at(-1) === path) lint.push(path);
+    if (/\.(mjs|js|ts|tsx)$/.test(path) && format.at(-1) === path) lint.push(path);
   }
   if (go.length) {
     const result = spawnSync("gofmt", ["-l", ...go], { encoding: "utf8" });
@@ -78,6 +79,8 @@ async function feature(files) {
       webkit = true;
     else if (/^scripts\/(stop-test-process|run-e2e)\.sh$/.test(file))
       tests.add("scripts/solir-canvas-display.test.mjs");
+    else if (/^tests\/.*\.test\.mjs$/.test(file) && existsSync(file)) tests.add(file);
+    else if (/^tests\/e2e\/.*\.(mjs|sh)$/.test(file)) tests.add("tests/e2e/cua-ax-helpers.test.mjs");
     else if (/^scripts\/.*\.test\.mjs$/.test(file) && existsSync(file)) tests.add(file);
     else if (/^scripts\/(solir-(canvas|virtual)-display|verification-scope)\.mjs$/.test(file)) {
       tests.add("scripts/solir-canvas-display.test.mjs");

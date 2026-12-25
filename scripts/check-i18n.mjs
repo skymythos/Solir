@@ -23,6 +23,7 @@ const CJK_SCAN_SPECS = [
   { dir: "proto", exts: [".proto"] },
   { dir: "formal", exts: [".tla", ".lean"] },
   { dir: "scripts", exts: [".go", ".js", ".mjs", ".cjs", ".sh", ".py", ".swift"] },
+  { dir: "tests", exts: [".mjs", ".js", ".ts", ".sh", ".md"] },
   { dir: "packages/protocol/src", exts: [".ts", ".tsx", ".js", ".mjs"] },
   { dir: "packages/native-spec/src", exts: [".ts", ".tsx", ".js", ".mjs"] },
   { dir: "packages/i18n/locales/en-US", exts: [".json"] },
@@ -213,7 +214,7 @@ function checkSource(absPath, errors, audit) {
 }
 
 function runGate4ZeroCJK(errors, audit) {
-  const docs = ["README.md", "AGENTS.md", "CONTRIBUTING.md", "apps/desktop/README.md"];
+  const docs = ["README.md", "AGENTS.md", "CONTRIBUTING.md", "apps/desktop/README.md", "tests/README.md"];
   for (const file of docs) checkSource(path.join(root, file), errors, audit);
   let scannedFiles = docs.length;
   for (const spec of CJK_SCAN_SPECS) {

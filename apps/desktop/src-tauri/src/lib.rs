@@ -935,7 +935,11 @@ pub fn run_tauri_app() {
         media::dictation_start,
         media::dictation_stop
     ];
-    let app = tauri::Builder::default()
+    let bg = placement::background_launch();
+    let app_builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let app_builder = app_builder.activate_ignoring_other_apps(!bg);
+    let app = app_builder
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -1031,8 +1035,10 @@ pub fn run_tauri_app() {
         .on_menu_event(|app,event|workspace_menu::dispatch(app,event.id.as_ref()))
         .menu(workspace_menu::build)
         .setup(move |app| {
-            let _ = setup_native_tray(app);
-            let _ = app.global_shortcut().register("CmdOrCtrl+Shift+S");
+            if !bg {
+                let _ = setup_native_tray(app);
+                let _ = app.global_shortcut().register("CmdOrCtrl+Shift+S");
+            }
 
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Solir")
@@ -1065,19 +1071,35 @@ pub fn run_tauri_app() {
 
             let initial = placement::initial(app);
             if let Some(frame) = initial {
-                builder = builder.position(frame.x,frame.y).visible(false);
+                if bg {
+                    builder = builder
+                        .inner_size(frame.width, frame.height)
+                        .position(frame.x, frame.y)
+                        .focused(false);
+                } else {
+                    builder = builder.position(frame.x, frame.y).visible(false);
+                }
             }
             let main_win = builder.build()?;
             if let Some(frame) = initial {
-                main_win.set_size(tauri::LogicalSize::new(frame.width,frame.height))?;
-                main_win.set_position(LogicalPosition::new(frame.x,frame.y))?;
-                main_win.show()?;
+                main_win.set_size(tauri::LogicalSize::new(frame.width, frame.height))?;
+                main_win.set_position(LogicalPosition::new(frame.x, frame.y))?;
+                if !bg {
+                    main_win.show()?;
+                }
             }
             mount_main_window_glass(app, &main_win);
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("failed to build Solir Tauri 2 application");
+
+    #[cfg(target_os = "macos")]
+    if bg {
+        let _ = app
+            .handle()
+            .set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
 
     app.run(move |handle, event| {
         #[cfg(target_os = "macos")]

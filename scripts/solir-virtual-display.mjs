@@ -48,6 +48,24 @@ function checkDisplay(call, display) {
   );
 }
 
+const SAFE_READ_KEYS = [
+  "query",
+  "max_elements",
+  "max_depth",
+  "tree_format",
+  "include_screenshot",
+  "full_output",
+];
+
+function readArgs(target, options) {
+  if (!options) return target;
+  const filtered = {};
+  for (const key of SAFE_READ_KEYS) {
+    if (options[key] !== undefined) filtered[key] = options[key];
+  }
+  return { ...filtered, ...target };
+}
+
 function windowDriver(call, display, pid, windowID) {
   requireSafe(positiveID(pid) && positiveID(windowID), "Expected an isolated PID and window ID.");
   const target = { pid, window_id: windowID };
@@ -62,10 +80,10 @@ function windowDriver(call, display, pid, windowID) {
       "Window missing or outside the agent display."
     );
   }
-  function snapshotWindow(screenshot) {
+  function snapshotWindow(screenshot, options) {
     snapshot = undefined;
     verify();
-    const view = call("get_window_state", target, screenshot);
+    const view = call("get_window_state", readArgs(target, options), screenshot);
     requireSafe(
       view.pid === pid &&
         view.window_id === windowID &&
@@ -77,7 +95,7 @@ function windowDriver(call, display, pid, windowID) {
     snapshot = view.snapshot_id;
     return view;
   }
-  function act(tool, row, args) {
+  function act(tool, row, args, allowAsyncReadback = false) {
     requireSafe(
       snapshot && Number.isSafeInteger(row) && row >= 0,
       "Take a fresh snapshot and select one AX row."
@@ -90,11 +108,10 @@ function windowDriver(call, display, pid, windowID) {
       !reply.delivery || reply.delivery.mode === "background",
       "Unexpected delivery mode."
     );
+    const noopRejected = !allowAsyncReadback && reply.effect === "suspected_noop";
+    const escalationRejected = !allowAsyncReadback && Boolean(reply.escalation);
     requireSafe(
-      !reply.error &&
-        !reply.escalation &&
-        reply.effect !== "refused" &&
-        reply.effect !== "suspected_noop",
+      !reply.error && !escalationRejected && reply.effect !== "refused" && !noopRejected,
       "Background action unavailable. No foreground retry."
     );
     verify();
@@ -104,6 +121,8 @@ function windowDriver(call, display, pid, windowID) {
     snapshot: snapshotWindow,
     press: (row) => act("click", row, { delivery_mode: "background" }),
     setValue: (row, value) => act("set_value", row, { value }),
+    typeText: (row, text) =>
+      act("type_text", row, { text, literal: true, delivery_mode: "background" }, true),
   });
 }
 
@@ -174,7 +193,7 @@ export async function withVirtualDisplay(run, invoke, lease = environmentLease()
       })
     );
     return result;
-  }, lease.timeoutMs ?? 120000);
+  }, lease.timeoutMs ?? 240000);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

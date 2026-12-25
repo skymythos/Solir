@@ -50,6 +50,26 @@ impl Frame {
     }
 }
 
+pub fn background_launch() -> bool {
+    if std::env::var("SOLIR_BACKGROUND_LAUNCH").as_deref() != Ok("1") {
+        return false;
+    }
+    std::env::var("SOLIR_WINDOW_BOUNDS")
+        .ok()
+        .and_then(|v| Frame::parse(&v))
+        .is_some_and(|f| f.x != 0.0 || f.y != 0.0)
+}
+
+pub fn child_origin(width: f64, height: f64) -> Option<(f64, f64)> {
+    if !background_launch() {
+        return None;
+    }
+    let frame = Frame::parse(&std::env::var("SOLIR_WINDOW_BOUNDS").ok()?)?;
+    let max_x = (frame.x + frame.width - width).max(frame.x);
+    let max_y = (frame.y + frame.height - height).max(frame.y);
+    Some(((frame.x + 24.0).min(max_x), (frame.y + 24.0).min(max_y)))
+}
+
 fn path() -> std::path::PathBuf {
     crate::sidecar::resolve_solir_home().join("meta/window-bounds.json")
 }
@@ -121,5 +141,35 @@ mod tests {
             Frame::parse("1550,50,1800,1300").unwrap().fits(area),
             Some(area)
         );
+    }
+
+    #[test]
+    fn background_launch_requires_flag_and_non_primary_bounds() {
+        let prev_flag = std::env::var_os("SOLIR_BACKGROUND_LAUNCH");
+        let prev_bounds = std::env::var_os("SOLIR_WINDOW_BOUNDS");
+
+        std::env::remove_var("SOLIR_BACKGROUND_LAUNCH");
+        std::env::set_var("SOLIR_WINDOW_BOUNDS", "1600,60,1380,880");
+        assert!(!background_launch());
+        assert_eq!(child_origin(960.0, 680.0), None);
+
+        std::env::set_var("SOLIR_BACKGROUND_LAUNCH", "1");
+        std::env::set_var("SOLIR_WINDOW_BOUNDS", "0,0,1380,880");
+        assert!(!background_launch());
+        assert_eq!(child_origin(960.0, 680.0), None);
+
+        std::env::set_var("SOLIR_WINDOW_BOUNDS", "1600,60,1380,880");
+        assert!(background_launch());
+        assert_eq!(child_origin(960.0, 680.0), Some((1624.0, 84.0)));
+        assert_eq!(child_origin(1500.0, 1000.0), Some((1600.0, 60.0)));
+
+        match prev_flag {
+            Some(val) => std::env::set_var("SOLIR_BACKGROUND_LAUNCH", val),
+            None => std::env::remove_var("SOLIR_BACKGROUND_LAUNCH"),
+        }
+        match prev_bounds {
+            Some(val) => std::env::set_var("SOLIR_WINDOW_BOUNDS", val),
+            None => std::env::remove_var("SOLIR_WINDOW_BOUNDS"),
+        }
     }
 }

@@ -132,8 +132,11 @@ pub async fn detach_tab(app: AppHandle, webview: Webview, target: Target) -> Res
         return Err("Invalid detached target".into());
     }
     let label = detached_label(&target.tab_id);
+    let bg = crate::placement::background_launch();
     if let Some(win) = app.get_window(&label) {
-        win.set_focus().map_err(|e| e.to_string())?;
+        if !bg {
+            win.set_focus().map_err(|e| e.to_string())?;
+        }
         return Ok(true);
     }
     let title = target.title.clone();
@@ -152,7 +155,7 @@ pub async fn detach_tab(app: AppHandle, webview: Webview, target: Target) -> Res
             },
         );
     }
-    let build = WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         &app,
         &label,
         WebviewUrl::App("index.html?detached=1".into()),
@@ -163,8 +166,11 @@ pub async fn detach_tab(app: AppHandle, webview: Webview, target: Target) -> Res
     .initialization_script(init_script(false))
     .title(title)
     .visible(false)
-    .inner_size(960.0, 680.0)
-    .build();
+    .inner_size(960.0, 680.0);
+    if let Some((x, y)) = crate::placement::child_origin(960.0, 680.0) {
+        builder = builder.position(x, y).focused(false);
+    }
+    let build = builder.build();
     if let Err(err) = build {
         state
             .detached
@@ -213,8 +219,11 @@ pub fn detached_bound(
         .and_then(|d| d.ready.take())
         .ok_or("No waiting tab")?;
     if success {
-        webview.window().show().map_err(|e| e.to_string())?;
-        webview.window().set_focus().map_err(|e| e.to_string())?;
+        let win = webview.window();
+        if !crate::placement::background_launch() {
+            win.show().map_err(|e| e.to_string())?;
+            win.set_focus().map_err(|e| e.to_string())?;
+        }
     }
     sender.send(success).map_err(|e| e.to_string())?;
     Ok(success)
@@ -231,16 +240,19 @@ pub fn restore_tab(app: AppHandle, tab_id: String) -> Result<bool> {
 
 #[tauri::command]
 pub async fn toggle_mini_overlay(app: AppHandle) -> Result<bool> {
+    let bg = crate::placement::background_launch();
     if let Some(win) = app.get_window("mini-overlay") {
         if win.is_visible().unwrap_or(false) {
             win.hide().map_err(|e| e.to_string())?;
             return Ok(false);
         }
         win.show().map_err(|e| e.to_string())?;
-        win.set_focus().map_err(|e| e.to_string())?;
+        if !bg {
+            win.set_focus().map_err(|e| e.to_string())?;
+        }
         return Ok(true);
     }
-    WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         &app,
         "mini-overlay",
         WebviewUrl::App("index.html?overlay=1".into()),
@@ -253,9 +265,11 @@ pub async fn toggle_mini_overlay(app: AppHandle) -> Result<bool> {
     .decorations(false)
     .always_on_top(true)
     .inner_size(640.0, 120.0)
-    .resizable(false)
-    .build()
-    .map_err(|e| e.to_string())?;
+    .resizable(false);
+    if let Some((x, y)) = crate::placement::child_origin(640.0, 120.0) {
+        builder = builder.position(x, y).focused(false);
+    }
+    builder.build().map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -333,9 +347,11 @@ fn needs_confirmation(app: &AppHandle, label: &str, action: Action) -> bool {
     let id = work.seq;
     work.pending = Some((id, label.into(), action));
     drop(work);
-    if let Some(win) = app.get_window(label) {
-        let _ = win.show();
-        let _ = win.set_focus();
+    if !crate::placement::background_launch() {
+        if let Some(win) = app.get_window(label) {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
     }
     let payload =
         json!({"id":id,"action":action,"unsaved":unsaved,"activeRuns":runs,"activePtys":ptys});

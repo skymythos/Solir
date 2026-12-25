@@ -4,7 +4,7 @@ FUZZ_TIME ?= 30s
 TLA2TOOLS_JAR ?= $(firstword $(wildcard $(HOME)/.local/share/mise/installs/http-tla2tools/*/tla2tools.jar $(HOME)/.local/share/tla/tla2tools.jar /opt/homebrew/share/tla2tools/tla2tools.jar /usr/local/share/tla2tools/tla2tools.jar))
 LEAN_BIN ?= $(firstword $(wildcard $(shell command -v lean 2>/dev/null) $(HOME)/.elan/bin/lean $(HOME)/.local/share/mise/shims/lean /opt/homebrew/bin/lean /usr/local/bin/lean))
 
-.PHONY: build build-updater test race vet run-tui run-solird build-macos run-macos package-dmg run-tauri test-swift test-rust check-stave check-go-guard check-go fix check-fast check-gate check-deep check-formal check-fuzz test-e2e clean
+.PHONY: build build-updater test race vet run-tui run-solird build-macos run-macos package-dmg run-tauri test-swift test-rust check-stave check-go-guard check-go fix check-fast check-gate check-deep check-formal check-fuzz test-e2e test-cua test-regression clean
 
 build:
 	@mkdir -p bin
@@ -149,6 +149,12 @@ check-deep: check-gate check-formal
 test-e2e: build
 	bash scripts/run-e2e.sh
 	bash .agents/skills/verify-solir/scripts/prove-solird-live.sh
+
+test-cua:
+	bash tests/e2e/cua-lease-runner.sh
+
+test-regression: build
+	bash tests/e2e/run-local-regression.sh
 
 run-tui: build
 	./$(SLR_BINARY) tui
