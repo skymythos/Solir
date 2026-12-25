@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 )
 
 type codexContinueParams struct {
@@ -78,6 +79,7 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 		parsed.useCurrentPrompt()
 		return cached, nil
 	}
+	account := w.newThreadAccount(ctx, parsed)
 	params := codexThreadStartParams{
 		Config: parsed.memoryPreferences.config(),
 		Cwd:    parsed.workDir, Model: resolveCodexWireModel(parsed.model),
@@ -95,9 +97,21 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 	}
 	w.stateMu.Lock()
 	w.threads[parsed.sessionID] = id
-	w.rememberOwner(parsed, id)
+	w.rememberOwner(parsed, id, account)
 	w.stateMu.Unlock()
 	return id, nil
+}
+
+func (w *codexWorker) newThreadAccount(ctx context.Context, p *parsedTurnRequest) string {
+	if p.thread != nil {
+		return p.thread.Account
+	}
+	if p.prediction == PredictionOff {
+		return ""
+	}
+	lookup, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	return w.accountBinding(lookup)
 }
 
 func (p *parsedTurnRequest) useCurrentPrompt() {

@@ -14,6 +14,7 @@ func TestAgentCapabilityMatrix(t *testing.T) {
 	codex.BackgroundProcesses, codex.ImageGeneration, codex.InteractiveApps = Native, Native, Native
 	interactive.InteractiveApps = Native
 	acp := interactive
+	codex.PromptPrediction, interactive.PromptPrediction = Native, Native
 	acp.PersistentThreads = Fallback
 	interactive.PersistentThreads = Native
 	acp.Steer, acp.ImageInput, acp.NegotiatesImageInput = Fallback, Fallback, true
