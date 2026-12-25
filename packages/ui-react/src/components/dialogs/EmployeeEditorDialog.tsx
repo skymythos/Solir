@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import type { EmployeeSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { CliBrandIcon } from "../CliBrandIcon";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -13,8 +12,12 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input, Textarea } from "../ui/primitives";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
-import { resolveProjectCliOptions, type ProjectCliOption } from "./NewProjectDialog";
+import {
+  ProjectCliSelect,
+  resolveInitialRuntime,
+  resolveProjectCliOptions,
+  type ProjectCliOption,
+} from "./NewProjectDialog";
 
 function resolveTitleKey(
   editing: EmployeeSummary | undefined
@@ -30,13 +33,13 @@ function resolveSubmitKey(
   return "agents.saveCreate";
 }
 
-function resolveEmployeeDefaults(editing: EmployeeSummary | undefined) {
+function resolveEmployeeDefaults(editing: EmployeeSummary | undefined, defaultModelId: string) {
   if (!editing) {
     return {
       name: "",
       role: "",
       description: "",
-      defaultModelId: "claude",
+      defaultModelId,
       systemPrompt: "",
     };
   }
@@ -53,46 +56,67 @@ function EmployeeCliField({
   value,
   options,
   onChange,
+  onConnectTools,
 }: {
   readonly value: string;
   readonly options: readonly ProjectCliOption[];
   readonly onChange: (next: string) => void;
+  readonly onConnectTools: () => void;
 }) {
   const { t } = useI18n();
   return (
     <div className="space-y-1">
       <span className="text-xs font-medium text-foreground">{t("agents.cliLabel")}</span>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-8 w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((opt) => (
-            <SelectItem key={opt.id} value={opt.id}>
-              <span className="inline-flex items-center gap-2">
-                <CliBrandIcon cliId={opt.id} className="size-3.5 shrink-0" />
-                <span>{opt.name}</span>
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <ProjectCliSelect
+        value={value}
+        options={options}
+        onSelect={onChange}
+        onConnectTools={onConnectTools}
+        className="h-8 w-full justify-start"
+        connectTestId="employee-connect-tools"
+      />
     </div>
   );
 }
 
-function EmployeeEditorForm({
-  editing,
-  onClose,
-}: {
+interface EmployeeEditorFormProps {
   readonly editing: EmployeeSummary | undefined;
   readonly onClose: () => void;
+  readonly onConnectTools: () => void;
+}
+
+function EmployeePromptField({
+  value,
+  onChange,
+}: {
+  readonly value: string;
+  readonly onChange: (next: string) => void;
 }) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-1">
+      <label htmlFor="emp-prompt" className="text-xs font-medium text-foreground">
+        {t("agents.systemPromptLabel")}
+      </label>
+      <Textarea
+        id="emp-prompt"
+        rows={3}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={t("agents.systemPromptPlaceholder")}
+        className="min-h-[84px] rounded-lg border border-border bg-card/85 px-2.5 py-2 text-[13px] focus-visible:ring-2 focus-visible:ring-ring"
+      />
+    </div>
+  );
+}
+
+function EmployeeEditorForm({ editing, onClose, onConnectTools }: EmployeeEditorFormProps) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const clis = useSlice((s) => s.clis);
-  const cliOptions = resolveProjectCliOptions(clis);
-  const init = resolveEmployeeDefaults(editing);
+  const selectedCli = useSlice((s) => s.selectedCli);
+  const cliOptions = resolveProjectCliOptions(clis, editing?.defaultModelId);
+  const init = resolveEmployeeDefaults(editing, resolveInitialRuntime(clis, selectedCli));
 
   const [name, setName] = useState(init.name);
   const [role, setRole] = useState(init.role);
@@ -151,20 +175,13 @@ function EmployeeEditorForm({
           placeholder={t("agents.descPlaceholder")}
         />
       </div>
-      <EmployeeCliField value={defaultModelId} options={cliOptions} onChange={setDefaultModelId} />
-      <div className="space-y-1">
-        <label htmlFor="emp-prompt" className="text-xs font-medium text-foreground">
-          {t("agents.systemPromptLabel")}
-        </label>
-        <Textarea
-          id="emp-prompt"
-          rows={3}
-          value={systemPrompt}
-          onChange={(e) => setSystemPrompt(e.target.value)}
-          placeholder={t("agents.systemPromptPlaceholder")}
-          className="min-h-[84px] rounded-lg border border-border bg-card/85 px-2.5 py-2 text-[13px] focus-visible:ring-2 focus-visible:ring-ring"
-        />
-      </div>
+      <EmployeeCliField
+        value={defaultModelId}
+        options={cliOptions}
+        onChange={setDefaultModelId}
+        onConnectTools={onConnectTools}
+      />
+      <EmployeePromptField value={systemPrompt} onChange={setSystemPrompt} />
       <DialogFooter className="pt-2">
         <Button type="button" variant="outline" onClick={onClose}>
           {t("agents.cancel")}
@@ -188,6 +205,10 @@ export function EmployeeEditorDialog() {
   const closeDialog = () => {
     void dispatch({ kind: "ui.setEmployeeEditor", open: false });
   };
+  const openIsolationSettings = () => {
+    closeDialog();
+    void dispatch({ kind: "nav.setSettingsSection", section: "isolation" });
+  };
 
   return (
     <Dialog
@@ -202,7 +223,12 @@ export function EmployeeEditorDialog() {
           <DialogDescription>{t("agents.dialogDesc")}</DialogDescription>
         </DialogHeader>
         {open && (
-          <EmployeeEditorForm key={editing?.id ?? "new"} editing={editing} onClose={closeDialog} />
+          <EmployeeEditorForm
+            key={editing?.id ?? "new"}
+            editing={editing}
+            onClose={closeDialog}
+            onConnectTools={openIsolationSettings}
+          />
         )}
       </DialogContent>
     </Dialog>

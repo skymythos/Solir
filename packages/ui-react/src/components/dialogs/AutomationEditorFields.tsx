@@ -4,11 +4,10 @@ import type {
   WorkspaceProject,
 } from "@solir/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
-import { CliBrandIcon } from "../CliBrandIcon";
 import { Input } from "../ui/primitives";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { normalizeTriggerKind } from "../workspace/AutomationRunHistoryDrawer";
-import type { ProjectCliOption } from "./NewProjectDialog";
+import { ProjectCliSelect, type ProjectCliOption } from "./NewProjectDialog";
 
 export const WORKSPACE_SCOPE_VALUE = "__none__";
 
@@ -62,13 +61,14 @@ function resolveCustomSchedule(schedule: string): string {
 
 export function resolveAutomationDefaults(
   editing: AutomationSummary | undefined,
-  activeProjectId: string | null
+  activeProjectId: string | null,
+  defaultToolId = "claude"
 ): AutomationDraft {
   if (!editing) {
     return {
       name: "",
       projectId: activeProjectId ?? WORKSPACE_SCOPE_VALUE,
-      toolId: "claude",
+      toolId: defaultToolId,
       triggerKind: "manual",
       schedulePreset: "manual",
       customSchedule: "",
@@ -131,6 +131,7 @@ export function AutomationProjectAndCliFields(props: {
   readonly projects: readonly WorkspaceProject[];
   readonly cliOptions: readonly ProjectCliOption[];
   readonly onPatch: (next: Partial<AutomationDraft>) => void;
+  readonly onConnectTools: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -156,21 +157,14 @@ export function AutomationProjectAndCliFields(props: {
       </div>
       <div className="space-y-1">
         <span className="text-xs font-medium text-foreground">{t("automation.cliLabel")}</span>
-        <Select value={props.draft.toolId} onValueChange={(v) => props.onPatch({ toolId: v })}>
-          <SelectTrigger className="h-8 w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {props.cliOptions.map((opt) => (
-              <SelectItem key={opt.id} value={opt.id}>
-                <span className="inline-flex items-center gap-2">
-                  <CliBrandIcon cliId={opt.id} className="size-3.5 shrink-0" />
-                  <span>{opt.name}</span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <ProjectCliSelect
+          value={props.draft.toolId}
+          options={props.cliOptions}
+          onSelect={(toolId) => props.onPatch({ toolId })}
+          onConnectTools={props.onConnectTools}
+          className="h-8 w-full justify-start"
+          connectTestId="automation-connect-tools"
+        />
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "./CliBrandIcon";
+import { Button } from "./ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 export function useRuntimeIds() {
@@ -23,6 +24,74 @@ export function runtimeOptions(clis: readonly CLIRuntimeInfo[]) {
   });
 }
 
+export interface ProjectCliOption {
+  readonly id: string;
+  readonly name: string;
+  readonly disabled?: boolean;
+}
+
+export function availableRuntimeOptions(clis: readonly CLIRuntimeInfo[]) {
+  const all = runtimeOptions(clis);
+  if (clis.length === 0) return all;
+  return all.filter((opt) => opt.available);
+}
+
+interface ProjectCliSelectProps {
+  readonly value: string;
+  readonly options: readonly ProjectCliOption[];
+  readonly onSelect: (next: string) => void;
+  readonly onConnectTools: () => void;
+  readonly ariaLabel?: string;
+  readonly className?: string;
+  readonly connectTestId: string;
+}
+
+export function ProjectCliSelect({
+  value,
+  options,
+  onSelect,
+  onConnectTools,
+  ariaLabel,
+  className,
+  connectTestId,
+}: ProjectCliSelectProps) {
+  const { t } = useI18n();
+  if (options.length === 0) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className={className}
+        data-testid={connectTestId}
+        onClick={onConnectTools}
+      >
+        {t("thread.tools")}
+      </Button>
+    );
+  }
+  return (
+    <Select value={value} onValueChange={onSelect}>
+      <SelectTrigger aria-label={ariaLabel} className={className}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((o) => (
+          <SelectItem key={o.id} value={o.id} disabled={o.disabled}>
+            <span className="inline-flex items-center gap-2">
+              <CliBrandIcon cliId={o.id} className="size-3.5 shrink-0" />
+              <span>{o.name}</span>
+              {o.disabled && (
+                <span className="text-xs text-muted-foreground">{t("thread.setup")}</span>
+              )}
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 function RuntimeLabel({ id, name }: { readonly id: string; readonly name: string }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
@@ -39,8 +108,25 @@ export function ThreadRuntimeControl() {
   const clis = useSlice((s) => s.clis);
   const locked = useSlice(isSessionCliLocked);
 
-  const options = runtimeOptions(clis);
-  const current = options.find((o) => o.id === selected);
+  const available = availableRuntimeOptions(clis);
+  if (available.length === 0) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={locked}
+        aria-label={t("thread.tools")}
+        data-testid="runtime-connect-tools"
+        onClick={() => void dispatch({ kind: "nav.setSettingsSection", section: "isolation" })}
+        className="h-7 max-w-44 shrink-0 px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+      >
+        <span className="truncate">{t("thread.tools")}</span>
+      </Button>
+    );
+  }
+  const current =
+    available.find((o) => o.id === selected) ?? runtimeOptions(clis).find((o) => o.id === selected);
   const choose = (cli: string) => {
     if (cli === selected) return;
 
@@ -59,14 +145,9 @@ export function ThreadRuntimeControl() {
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
-        {options.map((opt) => (
+        {available.map((opt) => (
           <SelectItem key={opt.id} value={opt.id} data-testid={`runtime-${opt.id}`}>
-            <span className="flex items-center gap-3">
-              <RuntimeLabel id={opt.id} name={opt.name} />
-              {!opt.available && (
-                <span className="text-xs text-muted-foreground">{t("thread.setup")}</span>
-              )}
-            </span>
+            <RuntimeLabel id={opt.id} name={opt.name} />
           </SelectItem>
         ))}
       </SelectContent>

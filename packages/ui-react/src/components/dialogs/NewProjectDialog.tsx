@@ -3,8 +3,12 @@ import { FolderOpen, FolderGit2 } from "lucide-react";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { CliBrandIcon } from "../CliBrandIcon";
-import { runtimeOptions } from "../ThreadControls";
+import { resolveCliDisplayName } from "../CliBrandIcon";
+import {
+  availableRuntimeOptions,
+  ProjectCliSelect,
+  type ProjectCliOption,
+} from "../ThreadControls";
 import {
   Dialog,
   DialogContent,
@@ -15,20 +19,52 @@ import {
 } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/primitives";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 
-export interface ProjectCliOption {
-  readonly id: string;
-  readonly name: string;
-}
-function resolveInitialRuntime(clis: readonly CLIRuntimeInfo[], selected: string) {
-  const available = runtimeOptions(clis).filter((o) => o.available);
+export { ProjectCliSelect, type ProjectCliOption };
+export function resolveInitialRuntime(clis: readonly CLIRuntimeInfo[], selected: string) {
+  const available = availableRuntimeOptions(clis);
   return available.find((o) => o.id === selected)?.id || available[0]?.id || "claude";
 }
 export function resolveProjectCliOptions(
-  clis: readonly CLIRuntimeInfo[]
+  clis: readonly CLIRuntimeInfo[],
+  preserveId?: string
 ): readonly ProjectCliOption[] {
-  return runtimeOptions(clis).map(({ id, name }) => ({ id, name }));
+  const base: ProjectCliOption[] = availableRuntimeOptions(clis).map(({ id, name }) => ({
+    id,
+    name,
+  }));
+  const kept = preserveId?.trim() ?? "";
+  if (!kept || base.some((o) => o.id === kept)) return base;
+  const matched = clis.find((c) => c.id === kept);
+  return [...base, { id: kept, name: resolveCliDisplayName(kept, matched?.name), disabled: true }];
+}
+
+function ProjectCoordinatorField({
+  value,
+  options,
+  onSelect,
+  onConnectTools,
+}: {
+  readonly value: string;
+  readonly options: readonly ProjectCliOption[];
+  readonly onSelect: (next: string) => void;
+  readonly onConnectTools: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[13px] font-medium">{t("thread.coordinator")}</span>
+      <ProjectCliSelect
+        value={value}
+        options={options}
+        onSelect={onSelect}
+        onConnectTools={onConnectTools}
+        ariaLabel={t("newProject.cliLabel")}
+        className="h-8 text-xs"
+        connectTestId="new-project-connect-tools"
+      />
+    </div>
+  );
 }
 
 function ProjectDirectory({ draft }: { readonly draft: string }) {
@@ -129,24 +165,15 @@ function NewProjectForm() {
         </section>
       )}
       <ProjectName name={name} />
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium">{t("thread.coordinator")}</span>
-        <Select value={cli} onValueChange={setChoice}>
-          <SelectTrigger aria-label={t("newProject.cliLabel")} className="h-8 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((o) => (
-              <SelectItem key={o.id} value={o.id}>
-                <span className="inline-flex items-center gap-2">
-                  <CliBrandIcon cliId={o.id} />
-                  {o.name}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      <ProjectCoordinatorField
+        value={cli}
+        options={options}
+        onSelect={setChoice}
+        onConnectTools={() => {
+          void dispatch({ kind: "ui.setNewProjectDialog", open: false });
+          void dispatch({ kind: "nav.setSettingsSection", section: "isolation" });
+        }}
+      />
       <DialogFooter>
         <Button
           type="button"

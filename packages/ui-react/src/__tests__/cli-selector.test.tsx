@@ -3,18 +3,45 @@ import { describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import {
   AgentCapabilitiesSchema,
+  BootstrapResponseSchema,
   CapabilityMode,
+  ClefOp,
+  FRAME_KIND,
+  RpcRequestSchema,
+  RpcResponseSchema,
   create,
+  decodeBinaryFramesChunked,
+  decodeProtoFrame,
+  encodeProtoFrame,
+  toArrayBuffer,
+  toBinary,
   type CLIRuntimeInfo,
 } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "../components/CliBrandIcon";
-import { ThreadRuntimeControl } from "../components/ThreadControls";
+import { availableRuntimeOptions, ThreadRuntimeControl } from "../components/ThreadControls";
+import { AutomationEditorDialog } from "../components/dialogs/AutomationEditorDialog";
+import { EmployeeEditorDialog } from "../components/dialogs/EmployeeEditorDialog";
 import { NewProjectDialog, resolveProjectCliOptions } from "../components/dialogs/NewProjectDialog";
 
-function makeTestGraph() {
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+function makeTestGraph(seedClis: readonly CLIRuntimeInfo[] = []) {
+  const listeners = new Set<(buf: ArrayBuffer) => void>();
+  const respond = (reqId: string, payload: Uint8Array) => {
+    const ab = toArrayBuffer(
+      encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, { reqId, ok: true, payload })
+    );
+    for (const cb of listeners) cb(ab);
+  };
   const native: NativeModules = {
     cache: {
       async get() {
@@ -26,8 +53,38 @@ function makeTestGraph() {
     storage: { getString: () => null, setString() {}, remove() {} },
     hostUI: { setColorScheme() {}, async copyToClipboard() {}, notify() {} },
     link: {
-      async send() {},
-      onFrame: () => () => {},
+      async send(frame) {
+        if (seedClis.length === 0) return;
+        for (const chunk of decodeBinaryFramesChunked(new Uint8Array(frame)).frames) {
+          if (chunk.kind !== FRAME_KIND.RPC_REQ) continue;
+          const req = decodeProtoFrame(RpcRequestSchema, chunk);
+          if (req.op !== ClefOp.SESSION_BOOTSTRAP) continue;
+          respond(
+            req.reqId,
+            toBinary(
+              BootstrapResponseSchema,
+              create(BootstrapResponseSchema, {
+                daemonEpoch: 1n,
+                clis: seedClis.map((cli) => ({
+                  id: cli.id,
+                  name: cli.name,
+                  cmd: cli.cmd,
+                  mode: cli.mode,
+                  enabled: cli.enabled,
+                  found: cli.found,
+                  capabilities: cli.capabilities,
+                })),
+              })
+            )
+          );
+        }
+      },
+      onFrame: (cb) => {
+        listeners.add(cb);
+        return () => {
+          listeners.delete(cb);
+        };
+      },
     },
     secureStorage: {
       async hasKey() {
@@ -161,12 +218,115 @@ describe("CliBrandIcon and CLI selector options", () => {
       capabilities,
     }));
     const options = resolveProjectCliOptions([...agents, makeCli("other", "Legacy CLI")]);
-    expect(options.slice(3)).toEqual([
+    expect(options).toEqual([
       { id: "qwen", name: "Qwen Code" },
       { id: "grok", name: "Grok Build" },
       { id: "dsh", name: "DeepSeek Harness" },
       { id: "pi", name: "Pi Runtime" },
     ]);
+  });
+
+  it("filters live catalogs to locally found and enabled CLIs only", () => {
+    const capabilities = create(AgentCapabilitiesSchema, { streaming: CapabilityMode.NATIVE });
+    const catalog = [
+      "claude",
+      "codex",
+      "agy",
+      "gemini",
+      "pi",
+      "dsh",
+      "qwen",
+      "opencode",
+      "grok",
+    ].map((id) => ({
+      ...makeCli(id, id, id !== "agy"),
+      found: id === "claude" || id === "codex" || id === "agy",
+      capabilities,
+    }));
+    expect(availableRuntimeOptions(catalog).map((o) => o.id)).toEqual(["claude", "codex"]);
+    expect(resolveProjectCliOptions(catalog)).toEqual([
+      { id: "claude", name: "Claude Code" },
+      { id: "codex", name: "OpenAI Codex" },
+    ]);
+    expect(resolveProjectCliOptions(catalog, "grok")).toEqual([
+      { id: "claude", name: "Claude Code" },
+      { id: "codex", name: "OpenAI Codex" },
+      { id: "grok", name: "Grok Build", disabled: true },
+    ]);
+  });
+
+  it("shows connect-a-tool across all four selectors when live catalog has zero local CLIs", async () => {
+    const capabilities = create(AgentCapabilitiesSchema, { streaming: CapabilityMode.NATIVE });
+    const emptyLocalCatalog = ["claude", "codex", "agy", "gemini", "grok"].map((id) => ({
+      ...makeCli(id, id, true),
+      found: false,
+      capabilities,
+    }));
+    const graph = makeTestGraph(emptyLocalCatalog);
+    await act(async () => {
+      await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+      await graph.dispatcher.dispatch({ kind: "ui.setNewProjectDialog", open: true });
+      await graph.dispatcher.dispatch({ kind: "ui.setEmployeeEditor", open: true });
+      await graph.dispatcher.dispatch({ kind: "ui.setAutomationEditor", open: true });
+    });
+
+    const view = render(
+      <StaveProvider graph={graph}>
+        <ThreadRuntimeControl />
+        <NewProjectDialog />
+        <EmployeeEditorDialog />
+        <AutomationEditorDialog />
+      </StaveProvider>
+    );
+
+    expect(view.getByTestId("runtime-connect-tools")).toBeTruthy();
+    expect(document.body.querySelector('[data-testid="new-project-connect-tools"]')).toBeTruthy();
+    expect(document.body.querySelector('[data-testid="employee-connect-tools"]')).toBeTruthy();
+    expect(document.body.querySelector('[data-testid="automation-connect-tools"]')).toBeTruthy();
+    expect(document.body.querySelector('[data-testid="runtime-select"]')).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(
+        document.body.querySelector('[data-testid="new-project-connect-tools"]') as HTMLElement
+      );
+    });
+    expect(graph.getState().newProjectDialogOpen).toBe(false);
+    expect(graph.getState().settingsSection).toBe("isolation");
+
+    graph.dispose();
+    cleanup();
+  });
+
+  it("defaults new employee and automation forms to the first locally available CLI", async () => {
+    const capabilities = create(AgentCapabilitiesSchema, { streaming: CapabilityMode.NATIVE });
+    const onlyCodex = [
+      { ...makeCli("claude", "Claude Code", true), found: false, capabilities },
+      { ...makeCli("codex", "OpenAI Codex", true), found: true, capabilities },
+    ];
+    const graph = makeTestGraph(onlyCodex);
+    await act(async () => {
+      await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+      await graph.dispatcher.dispatch({ kind: "nav.setCli", cli: "claude" });
+      await graph.dispatcher.dispatch({ kind: "ui.setEmployeeEditor", open: true });
+      await graph.dispatcher.dispatch({ kind: "ui.setAutomationEditor", open: true });
+    });
+
+    render(
+      <StaveProvider graph={graph}>
+        <EmployeeEditorDialog />
+        <AutomationEditorDialog />
+      </StaveProvider>
+    );
+
+    const dialogs = Array.from(document.body.querySelectorAll('[role="dialog"]'));
+    expect(dialogs).toHaveLength(2);
+    for (const dialog of dialogs) {
+      expect(dialog.querySelector('[data-cli-icon="codex"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-cli-icon="claude"]')).toBeNull();
+    }
+
+    graph.dispose();
+    cleanup();
   });
 
   it("keeps the runtime selector available for the next turn", async () => {

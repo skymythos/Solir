@@ -1,6 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { findControlAfterText, findElement, pollSnapshot } from "./cua-ax-helpers.mjs";
-import { READ_OPTS, takeShot, waitPress } from "./cua-journeys-core.mjs";
+import {
+  collectMissingCliNames,
+  READ_OPTS,
+  takeShot,
+  verifyNewProjectLocalClisOnly,
+  waitPress,
+} from "./cua-journeys-core.mjs";
 import { findChildPid, isProcessAlive, listRunSockets } from "./cua-runtime-checks.mjs";
 
 const TOGGLE_ROLES = ["AXButton", "AXCheckBox"];
@@ -104,6 +110,12 @@ function tryFillApiKey(ctx, row, value) {
   }
 }
 
+async function readSettledMissingCliNames(ctx) {
+  await waitPress(ctx, { text: "Safety & Isolation" }, "Safety & Isolation settled");
+  const settledDiscovery = takeShot(ctx, "17b0-host-cli-discovery-settled");
+  return collectMissingCliNames(settledDiscovery.elements);
+}
+
 export async function runModelManagementJourney(ctx) {
   await waitPress(
     ctx,
@@ -188,11 +200,14 @@ export async function runModelManagementJourney(ctx) {
       label: "Custom MaaS provider removed",
     }
   );
+  const missingCliNames = await readSettledMissingCliNames(ctx);
   await waitPress(ctx, { text: "Back" }, "Back from Settings");
+  await verifyNewProjectLocalClisOnly(ctx, missingCliNames);
   return {
     status: "PASS",
     providerUrl: "https://maas-qa.example.com/v1",
     egressRejected: true,
+    missingCliNames,
     keyMode,
   };
 }
