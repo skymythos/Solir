@@ -1,7 +1,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { findElement, normalizeElements, pollSnapshot, requireElement } from "./cua-ax-helpers.mjs";
+import {
+  findAllElements,
+  findControlAfterText,
+  findElement,
+  normalizeElements,
+  pollSnapshot,
+  requireElement,
+} from "./cua-ax-helpers.mjs";
 
 export const READ_OPTS = { max_elements: 900, tree_format: "elements" };
 
@@ -81,13 +88,23 @@ export async function runDestinationsJourney(ctx) {
 
 export async function runProjectOnboardingJourney(ctx, repoDir) {
   await waitPress(ctx, { text: "Add local project" }, "Add local project");
-  const dialog = await pollSnapshot(
+  await pollSnapshot(
     ctx.win,
     (_, els) => findElement(els, { role: "AXTextField", text: "Folder Path" }),
     { attempts: 15, intervalMs: 200, signal: ctx.signal, read: READ_OPTS, label: "Folder Path" }
   );
   takeShot(ctx, "03-new-project-dialog");
-  ctx.win.typeText(dialog.result.row, repoDir);
+  await verifyCoordinatorExcludes(
+    ctx,
+    CATALOG_CLI_NAMES.filter((name) => name !== "Claude Code"),
+    "03b-new-project-claude-only"
+  );
+  const folderField = await pollSnapshot(
+    ctx.win,
+    (_, els) => findElement(els, { role: "AXTextField", text: "Folder Path" }),
+    { attempts: 15, intervalMs: 200, signal: ctx.signal, read: READ_OPTS, label: "Folder Path" }
+  );
+  ctx.win.typeText(folderField.result.row, repoDir);
   await waitPress(ctx, { role: "AXButton", text: "Review access" }, "Review access");
   await waitPress(ctx, { role: "AXButton", text: "Open project" }, "Open project");
   await pollSnapshot(ctx.win, (_, els) => findElement(els, { text: "sample-repo" }), {
@@ -131,6 +148,104 @@ export async function runWorkbenchJourney(ctx) {
   await waitPress(ctx, { role: toggleRole, text: /Restore split view/i }, "Restore split");
   await waitPress(ctx, { role: toggleRole, text: /Hide tabs|Close Workbench/i }, "Close Workbench");
   return { status: "PASS", tools };
+}
+
+const CATALOG_CLI_NAMES = [
+  "Claude Code",
+  "OpenAI Codex",
+  "Antigravity",
+  "Gemini CLI",
+  "Pi Coding Agent",
+  "Pi Runtime",
+  "DeepSeek Harness",
+  "Qwen Code",
+  "OpenCode",
+  "Grok Build",
+];
+
+function isExactName(el, target) {
+  return el.label.trim() === target || el.value.trim() === target;
+}
+
+function findRowEndIndex(els, startIdx, currentName) {
+  const limit = Math.min(els.length, startIdx + 30);
+  for (let i = startIdx + 1; i < limit; i += 1) {
+    if (CATALOG_CLI_NAMES.some((other) => other !== currentName && isExactName(els[i], other))) {
+      return i;
+    }
+  }
+  return limit;
+}
+
+export function collectMissingCliNames(els) {
+  const missing = [];
+  for (const name of CATALOG_CLI_NAMES) {
+    const idx = els.findIndex((el) => isExactName(el, name));
+    if (idx < 0) continue;
+    const rowEls = els.slice(idx, findRowEndIndex(els, idx, name));
+    if (rowEls.some((el) => isExactName(el, "Installed"))) continue;
+    missing.push(name);
+    if (name === "Pi Coding Agent") missing.push("Pi Runtime");
+  }
+  return missing;
+}
+
+function isCoordinatorOpen(els) {
+  const matches = findAllElements(els, { text: /^Claude Code$/i });
+  if (matches.length >= 2) return matches;
+  if (!findElement(els, { role: "AXTextField", text: "Folder Path" }) && matches.length === 1) {
+    return matches;
+  }
+  return null;
+}
+
+async function verifyCoordinatorExcludes(ctx, missingNames, shotName) {
+  const triggerSnap = await pollSnapshot(
+    ctx.win,
+    (_, els) =>
+      findElement(els, { text: "Default Assistant" }) ??
+      findControlAfterText(els, "Coordinator", ["AXPopUpButton", "AXComboBox", "AXButton"]),
+    {
+      attempts: 15,
+      intervalMs: 200,
+      signal: ctx.signal,
+      read: READ_OPTS,
+      label: "New project Coordinator selector",
+    }
+  );
+  ctx.win.press(triggerSnap.result.row);
+  await delay(250, undefined, { signal: ctx.signal });
+  takeShot(ctx, shotName);
+  const openSnap = await pollSnapshot(ctx.win, (_, els) => isCoordinatorOpen(els), {
+    attempts: 15,
+    intervalMs: 200,
+    signal: ctx.signal,
+    read: READ_OPTS,
+    label: "Coordinator dropdown options",
+  });
+  for (const missing of missingNames) {
+    if (findElement(openSnap.elements, { text: missing })) {
+      throw new Error("Uninstalled CLI appeared in Coordinator dropdown: " + missing);
+    }
+  }
+  ctx.win.press(openSnap.result[openSnap.result.length - 1].row);
+  await pollSnapshot(
+    ctx.win,
+    (_, els) => Boolean(findElement(els, { role: "AXTextField", text: "Folder Path" })),
+    {
+      attempts: 15,
+      intervalMs: 200,
+      signal: ctx.signal,
+      read: READ_OPTS,
+      label: "Coordinator dropdown closed",
+    }
+  );
+}
+
+export async function verifyNewProjectLocalClisOnly(ctx, missingNames) {
+  await waitPress(ctx, { text: "Add local project" }, "Add local project post-discovery");
+  await verifyCoordinatorExcludes(ctx, missingNames, "17b-new-project-local-clis-only");
+  await waitPress(ctx, { role: "AXButton", text: "Cancel" }, "Close New Project dialog");
 }
 
 export async function runChatControlsJourney(ctx) {

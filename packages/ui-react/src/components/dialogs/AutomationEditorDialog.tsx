@@ -25,7 +25,7 @@ import {
   resolveAutomationDefaults,
   type AutomationDraft,
 } from "./AutomationEditorFields";
-import { resolveProjectCliOptions } from "./NewProjectDialog";
+import { resolveInitialRuntime, resolveProjectCliOptions } from "./NewProjectDialog";
 
 function resolveAutomationTitleKey(
   editing: AutomationSummary | undefined
@@ -113,12 +113,17 @@ function AutomationEditorForm(props: {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const clis = useSlice((s) => s.clis);
+  const selectedCli = useSlice((s) => s.selectedCli);
   const projects = useSlice((s) => s.projects);
   const activeProjectId = useSlice((s) => s.activeProjectId);
-  const cliOptions = resolveProjectCliOptions(clis);
+  const cliOptions = resolveProjectCliOptions(clis, props.editing?.toolId);
   const activeProjects = projects.filter((p) => !p.archived);
   const [draft, setDraft] = useState<AutomationDraft>(() =>
-    resolveAutomationDefaults(props.editing, activeProjectId)
+    resolveAutomationDefaults(
+      props.editing,
+      activeProjectId,
+      resolveInitialRuntime(clis, selectedCli)
+    )
   );
 
   const patch = (next: Partial<AutomationDraft>) => {
@@ -165,6 +170,10 @@ function AutomationEditorForm(props: {
         projects={activeProjects}
         cliOptions={cliOptions}
         onPatch={patch}
+        onConnectTools={() => {
+          props.onClose();
+          void dispatch({ kind: "nav.setSettingsSection", section: "isolation" });
+        }}
       />
       <AutomationTriggerField
         triggerKind={draft.triggerKind}
