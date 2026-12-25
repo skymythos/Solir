@@ -79,6 +79,7 @@ type GatewayConfig struct {
 }
 
 type sessionActivity struct {
+	prediction    *sessionPrediction
 	goal          *goalPermit
 	resumeScope   string
 	native        *sessionlog.NativeThread
@@ -318,6 +319,7 @@ func (g *Gateway) stopRuntime() {
 	if g.baseCancel != nil {
 		g.baseCancel()
 	}
+	g.stopPredictions()
 	g.closeCoordinatorBridge()
 	g.closeManagedResources()
 	g.closeOrchestration()

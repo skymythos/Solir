@@ -161,6 +161,8 @@ func (g *Gateway) reserveRun(parent context.Context, id string, in *clefpb.SendP
 		return nil, errors.New("run already dispatched")
 	}
 	ctx, cancel := context.WithCancel(parent)
+	a.prediction.stop()
+	a.prediction = nil
 	a.native = nil
 	a.cancel, a.runID, a.status, a.lastOutput = cancel, id, "accepted", ""
 	a.effort = in.Effort
@@ -264,10 +266,7 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 	}
 	g.runStateMu.Lock()
 	a = g.sessionActivity[sid]
-	a.status = event.Status
-	if a.status != "unknown" {
-		a.runID = ""
-	}
+	a.complete(event.Status)
 	g.sessionActivity[sid] = a
 	g.runStateMu.Unlock()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sid, event)
@@ -275,6 +274,17 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, sess)
 	g.dispatchTurnCompletionHooks(g.baseCtx, sess.GetProjectId(), sid, id, in.ToolId, in.Model, event.Status, event.Error, elapsed, execErr)
 	return execErr
+}
+
+func (a *sessionActivity) complete(status string) {
+	a.status = status
+	if status != "done" {
+		a.prediction.stop()
+		a.prediction = nil
+	}
+	if status != "unknown" {
+		a.runID = ""
+	}
 }
 
 func discardFailedSession(err error) bool {

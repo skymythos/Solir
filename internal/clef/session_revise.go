@@ -99,9 +99,7 @@ func (g *Gateway) verifyRevisionEvent(ev sessionlog.EventEnvelope, in *clefpb.Se
 
 func (g *Gateway) publishReplacement(ev sessionlog.EventEnvelope) {
 	sid := ev.SessionID
-	if g.adapters != nil {
-		g.adapters.DropSession(sid)
-	}
+	g.dropRuntimeSession(sid)
 	g.pruneCheckpointsAfterSeq(sid, ev.Seq-1, "")
 	g.clearVerifiedChange(sid)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_REVERTED, sid, &clefpb.SessionRevertedPayload{SessionId: sid, RevertedSeq: ev.Seq - 1, ChatReverted: true, Epoch: ev.Epoch})

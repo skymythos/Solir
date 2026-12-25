@@ -95,10 +95,7 @@ func (g *Gateway) opSandboxProfileSetActive(_ context.Context, conn *peerConn, r
 	}
 	sessionID := strings.TrimSpace(in.GetSessionId())
 	if sessionID == "" {
-		if err := g.cfg.Policy.SetActiveProfile(profileID); err != nil {
-			return nil, err
-		}
-		return g.publishSandboxSettingsUpdate(), nil
+		return g.setDefaultSandboxProfile(profileID)
 	}
 	if _, busy := g.admissions.LoadOrStore(sessionID, struct{}{}); busy {
 		return nil, errors.New("thread is being prepared")
@@ -120,6 +117,17 @@ func (g *Gateway) opSandboxProfileSetActive(_ context.Context, conn *peerConn, r
 		}
 	}
 	return sandboxPolicyToPB(g.cfg.Policy.Snapshot(), g.cfg.UserHome), nil
+}
+
+func (g *Gateway) setDefaultSandboxProfile(profileID string) (*clefpb.SandboxSettings, error) {
+	previous := g.activeSandboxProfileID()
+	if err := g.cfg.Policy.SetActiveProfile(profileID); err != nil {
+		return nil, err
+	}
+	if previous != profileID {
+		g.stopPredictions()
+	}
+	return g.publishSandboxSettingsUpdate(), nil
 }
 
 func (g *Gateway) opSandboxProfileSetFailover(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -180,9 +188,7 @@ func (g *Gateway) reassignSessionsFromDeletedProfile(deletedID string) {
 		return
 	}
 	for _, sess := range updated {
-		if g.adapters != nil {
-			g.adapters.DropSession(sess.GetId())
-		}
+		g.dropRuntimeSession(sess.GetId())
 		g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sess.GetId(), sess)
 	}
 	g.savePersistedState()
@@ -290,7 +296,7 @@ func (g *Gateway) submitProfileResumeTurn(conn *peerConn, sess *clefpb.Session) 
 
 func (g *Gateway) resetProviderSession(sessionID string) {
 	if g.adapters != nil {
-		g.adapters.DropSession(sessionID)
+		g.dropRuntimeSession(sessionID)
 		g.runStateMu.Lock()
 		a := g.sessionActivity[sessionID]
 		a.nativeScope = [32]byte{}

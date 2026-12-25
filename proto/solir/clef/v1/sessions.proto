@@ -220,6 +220,20 @@ message SendPromptRequest {
   string replace_block_id = 23;
   repeated string attachment_names = 24;
   bool keep_responses = 25;
+  bool allow_prediction = 26;
+}
+
+message SessionPredictionRequest {
+  string session_id = 1;
+  string run_id = 2;
+  int64 expected_epoch = 3;
+  bool cancel = 4;
+}
+
+message SessionPredictionResponse {
+  string run_id = 1;
+  string text = 2;
+  int64 expires_at_unix_ms = 3;
 }
 
 message SelectResponseRequest {
@@ -536,4 +550,5 @@ message AgentCapabilities {
   repeated string effort_levels = 19;
   string current_model = 20;
   string current_effort = 21;
+  CapabilityMode prompt_prediction = 22;
 }
