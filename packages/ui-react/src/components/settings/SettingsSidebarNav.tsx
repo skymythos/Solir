@@ -103,6 +103,7 @@ function SettingsSearchMatches({
 export function SettingsSidebarNav(props: {
   readonly section: SettingsSection;
   readonly desktop: boolean;
+  readonly predictions?: boolean;
   readonly archivedCount: number;
   readonly searchQuery: string;
   readonly onSearchChange: (next: string) => void;
@@ -111,8 +112,9 @@ export function SettingsSidebarNav(props: {
   const { t } = useI18n();
   const hasSearch = props.searchQuery.trim().length > 0;
   const available = (section: SettingsSection) => props.desktop || section !== "navigation";
-  const searchMatches = filterSettingsIndex(props.searchQuery, t).filter((entry) =>
-    available(entry.section)
+  const searchMatches = filterSettingsIndex(props.searchQuery, t).filter(
+    (entry) =>
+      available(entry.section) && (entry.id !== "appearance-predictions" || props.predictions)
   );
   const matchedSections = new Set(searchMatches.map((entry) => entry.section));
   const visibleNavItems = resolveVisibleNavItems(hasSearch, matchedSections).filter((item) =>

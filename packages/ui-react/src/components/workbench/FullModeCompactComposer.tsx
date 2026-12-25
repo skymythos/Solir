@@ -1,3 +1,4 @@
+import { usePromptPrediction, PredictionHint } from "../PromptPrediction";
 import { StopButton } from "../ComposerDockChrome";
 import type { FormEvent, KeyboardEvent } from "react";
 import { ArrowUp, ChevronDown, ChevronUp } from "lucide-react";
@@ -43,6 +44,7 @@ export function FullModeCompactComposer() {
   const isStreaming = useSlice((s) => s.isStreaming);
   const viewKey = useSlice((s) => s.sessionViewKey);
   const draft = useSlice((s) => s.composerDraft);
+  const prediction = usePromptPrediction(collapsed);
   const setDraft = (text: string) => void dispatch({ kind: "composer.edit", viewKey, text });
 
   if (collapsed) {
@@ -69,6 +71,7 @@ export function FullModeCompactComposer() {
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (prediction.handleKey(event)) return;
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -94,14 +97,18 @@ export function FullModeCompactComposer() {
         >
           <ChevronDown className="size-3.5" />
         </Button>
-        <Input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={handleKeyDown}
-          aria-label={t("fullComposer.placeholder")}
-          placeholder={t("fullComposer.placeholder")}
-          className="h-8 flex-1 text-xs"
-        />
+        <div ref={prediction.ref} className="grid min-w-0 flex-1">
+          <PredictionHint compact hint={prediction.hint} />
+          <Input
+            {...prediction.field}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={handleKeyDown}
+            aria-label={t("fullComposer.placeholder")}
+            placeholder={prediction.placeholder(t("fullComposer.placeholder"))}
+            className="col-start-1 row-start-1 h-8 min-w-0 text-xs"
+          />
+        </div>
         {isStreaming && <StopButton />}
         {!isStreaming && (
           <Button

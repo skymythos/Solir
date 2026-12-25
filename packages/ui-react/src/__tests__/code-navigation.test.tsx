@@ -41,6 +41,20 @@ describe("Code navigation results", () => {
     view.rerender(<SettingsSidebarNav {...setup} desktop searchQuery="lsp" />);
     expect(screen.getAllByText("codeNav.title").length).toBeGreaterThan(0);
   });
+  it("lists prediction settings only when a compatible agent is available", () => {
+    const setup = {
+      section: "appearance",
+      archivedCount: 0,
+      onSearchChange: vi.fn(),
+      onSelectSection: vi.fn(),
+      desktop: true,
+      searchQuery: "prediction",
+    } as const;
+    const view = render(<SettingsSidebarNav {...setup} />);
+    expect(screen.queryByText("settings.predictions")).toBeNull();
+    view.rerender(<SettingsSidebarNav {...setup} predictions />);
+    expect(screen.getByText("settings.predictions")).toBeTruthy();
+  });
   it("labels source languages consistently for alternate extensions", () => {
     expect(languageForFile("one/header.HPP")).toBe("cpp");
     expect(languageForFile("tsx/app.tsx")).toBe("typescript");

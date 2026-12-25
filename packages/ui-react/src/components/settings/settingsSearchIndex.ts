@@ -65,6 +65,13 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
     ],
   },
   {
+    id: "appearance-predictions",
+    section: "appearance",
+    titleKey: "settings.predictions",
+    descKey: "settings.predictionsDescription",
+    keywords: ["prediction", "suggestion", "completion", "prompt", "tab"],
+  },
+  {
     id: "appearance-theme",
     section: "appearance",
     titleKey: "settings.tabAppearance",
@@ -241,24 +248,18 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   },
 ];
 
-function entrySearchFields(entry: SettingsSearchEntry, t: TranslateFn): readonly string[] {
-  const title = t(entry.titleKey);
-  const sectionLabel = t(SETTINGS_SECTION_LABEL_KEY[entry.section]);
-  let desc = "";
-  if (entry.descKey) desc = t(entry.descKey);
-  return [title, sectionLabel, entry.section, ...entry.keywords, desc];
+function searchScore(entry: SettingsSearchEntry, t: TranslateFn, query: string) {
+  const { titleKey, section, keywords, descKey } = entry;
+  const fields = [t(titleKey), t(SETTINGS_SECTION_LABEL_KEY[section]), section, ...keywords];
+  if (descKey) fields.push(t(descKey));
+  return scoreFuzzyFields(query, fields);
 }
 
 export function filterSettingsIndex(query: string, t: TranslateFn): readonly SettingsSearchEntry[] {
   const trimmed = query.trim();
   if (!trimmed) return SETTINGS_SEARCH_INDEX;
-
-  const scored: Array<{ readonly entry: SettingsSearchEntry; readonly score: number }> = [];
-  for (const entry of SETTINGS_SEARCH_INDEX) {
-    const score = scoreFuzzyFields(trimmed, entrySearchFields(entry, t));
-    if (score <= 0) continue;
-    scored.push({ entry, score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.map((item) => item.entry);
+  return SETTINGS_SEARCH_INDEX.map((entry) => ({ entry, score: searchScore(entry, t, trimmed) }))
+    .filter((item) => item.score > 0)
+    .toSorted((a, b) => b.score - a.score)
+    .map((item) => item.entry);
 }
