@@ -5,7 +5,7 @@ import {
   sessionRuntime,
   runtimeModel,
 } from "@solir/stave";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi, onTestFinished as afterTest } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
@@ -23,6 +23,7 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SessionNotesSchema,
+  SessionPredictionResponseSchema,
   SendPromptResponseSchema,
   SessionQueueListResponseSchema,
   SessionSchema,
@@ -48,6 +49,7 @@ import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { HistoryDialog } from "../components/dialogs/HistoryDialog";
+import { FullModeCompactComposer } from "../components/workbench/FullModeCompactComposer";
 import { ComposerDock } from "../components/ComposerDock";
 import { ContextUsageBadge } from "../components/ContextUsageBadge";
 import { StreamBlockRow } from "../components/StreamBlockRow";
@@ -1003,3 +1005,104 @@ it.for(["opencode", "qwen", "grok", "dsh"])(
     expect(imageDelivery(graph.getState())).toBe("negotiated");
   }
 );
+
+const nextMessage = "Check this in both layouts.";
+async function predictionComposer(compact = false) {
+  const { graph, sentOps, storageMap } = makeWave3Graph(undefined, false, {}, async (op) => {
+    if (op === ClefOp.SESSION_BOOTSTRAP) {
+      const boot = fromBinary(BootstrapResponseSchema, encodeBootstrapReply(true));
+      const features = boot.clis[0]?.capabilities;
+      const run = boot.sessions[0]?.latestRun;
+      if (!features || !run) throw new Error("No current runtime");
+      features.promptPrediction = CapabilityMode.NATIVE;
+      run.status = "done";
+      return toBinary(BootstrapResponseSchema, boot);
+    }
+    if (op === ClefOp.SESSION_PREDICTION)
+      return toBinary(
+        SessionPredictionResponseSchema,
+        create(SessionPredictionResponseSchema, {
+          runId: "running-turn",
+          text: nextMessage,
+          expiresAtUnixMs: BigInt(Date.now() + 600000),
+        })
+      );
+    return;
+  });
+  afterTest(() => graph.dispose());
+  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+  await graph.dispatcher.dispatch({ kind: "ui.showPredictions", enabled: true });
+  if (compact)
+    await graph.dispatcher.dispatch({
+      kind: "workspace.setFullComposerCollapsed",
+      collapsed: false,
+    });
+  const view = render(
+    <StaveProvider graph={graph}>
+      {compact && <FullModeCompactComposer />}
+      {!compact && <ComposerDock />}
+    </StaveProvider>
+  );
+  const box = view.getByRole("textbox");
+  await view.findByText(nextMessage);
+  return { graph, view, box, sentOps, storageMap };
+}
+
+describe("editable composer predictions", () => {
+  it.each(["Tab", "ArrowRight", "Enter"])("accepts once with %s without sending", async (key) => {
+    const { graph, view, box, sentOps, storageMap } = await predictionComposer();
+    expect(view.queryByText("Press Tab to accept")).toBeTruthy();
+    expect(graph.getState().composerDraft).toBe("");
+    fireEvent.click(box);
+    fireEvent.keyDown(box, { key: "Tab", shiftKey: true });
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+    expect(graph.getState().composerDraft).toBe("");
+    fireEvent.keyDown(box, { key });
+    fireEvent.keyDown(box, { key, repeat: true });
+    expect(view.queryByText("Press Tab to accept")).toBeNull();
+    expect(graph.getState().composerDraft).toBe(nextMessage);
+    expect(storageMap.get("accepted-prediction")).toBe("true");
+    expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+    fireEvent.change(box, { target: { value: "" } });
+    expect(view.queryByText(nextMessage)).toBeNull();
+    expect(sentOps.filter((op) => op === ClefOp.SESSION_PREDICTION)).toHaveLength(1);
+  });
+
+  it("defers to an IME and dismisses with Escape", async () => {
+    const { graph, view, box } = await predictionComposer();
+    fireEvent.compositionStart(box);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(view.queryByText(nextMessage)).toBeNull();
+    fireEvent.compositionEnd(box);
+    expect(view.queryByText(nextMessage)).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(view.queryByText(nextMessage)).toBeNull();
+    expect(graph.getState().composerDraft).toBe("");
+  });
+
+  it("uses the shared draft in compact mode", async () => {
+    const { graph, view, box, sentOps } = await predictionComposer(true);
+    expect(view.queryByText("Press Tab to accept")).toBeNull();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(graph.getState().composerDraft).toBe(nextMessage);
+    expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+  });
+
+  it("accepts mobile spaces through native beforeinput", async () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");
+    afterTest(() => agent.mockRestore());
+    const { graph, view, box, sentOps } = await predictionComposer();
+    expect(view.queryByText("Space to accept")).toBeTruthy();
+    fireEvent(
+      box,
+      new InputEvent("beforeinput", {
+        inputType: "insertText",
+        data: "\u3000",
+        cancelable: true,
+        bubbles: true,
+      })
+    );
+    expect(graph.getState().composerDraft).toBe(nextMessage);
+    expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+  });
+});

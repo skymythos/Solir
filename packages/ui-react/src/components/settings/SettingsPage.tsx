@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
-import type { SettingsSection } from "@solir/stave";
+import { hasPredictionRuntime, type SettingsSection } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
@@ -49,6 +49,7 @@ function countArchivedItems(
 export function SettingsPage() {
   const dispatch = useDispatch();
   const { t } = useI18n();
+  const predictions = useSlice(hasPredictionRuntime);
   const desktop = useSlice((s) => s.capabilities.supportsLocalPty);
   const section = useSlice((s) => {
     if (!desktop && s.settingsSection === "navigation") return "appearance";
@@ -96,6 +97,7 @@ export function SettingsPage() {
         <div className="grid grid-cols-1 gap-8 md:grid-cols-[216px_minmax(0,1fr)]">
           <SettingsSidebarNav
             desktop={desktop}
+            predictions={predictions}
             section={section}
             archivedCount={archivedCount}
             searchQuery={searchQuery}

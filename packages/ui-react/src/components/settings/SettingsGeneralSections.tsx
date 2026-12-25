@@ -1,3 +1,4 @@
+import { PredictionSetting } from "../PromptPrediction";
 import { RoleSettings } from "./RoleSettings";
 import { useTranslation } from "react-i18next";
 import { ShieldCheck } from "lucide-react";
@@ -145,6 +146,7 @@ export function AppearanceSettingsSection() {
           }
           onSelect={(mode) => void dispatch({ kind: "ui.setFollowUpQueueMode", mode })}
         />
+        <PredictionSetting />
       </div>
       <RoleSettings />
     </div>

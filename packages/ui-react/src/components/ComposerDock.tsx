@@ -21,6 +21,7 @@ import { VerifiedChangeBar } from "./VerifiedChangeBar";
 import { RuntimeNotice } from "./RuntimeNotice";
 import { ComposerQuoteBar } from "./ComposerQuoteBar";
 import { ComposerSlashMenu, MountedCapabilityPills } from "./ComposerSlashMenu";
+import { usePromptPrediction, PredictionHint } from "./PromptPrediction";
 import { useComposerController } from "./useComposerController";
 
 export function ComposerDock({ side = false }: { readonly side?: boolean } = {}) {
@@ -141,6 +142,19 @@ function DropFilesHint() {
   );
 }
 
+function useDraftField(side: boolean) {
+  const restore = useDraftSelection(side);
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  const bind = useCallback(
+    (el: HTMLTextAreaElement | null) => {
+      field.current = el;
+      return restore(el);
+    },
+    [restore]
+  );
+  return { field, bind };
+}
+
 function DraftEditor({
   controller: c,
   inputId,
@@ -155,15 +169,7 @@ function DraftEditor({
   side: boolean;
 }) {
   const { t } = useI18n();
-  const restore = useDraftSelection(side);
-  const field = useRef<HTMLTextAreaElement | null>(null);
-  const bind = useCallback(
-    (el: HTMLTextAreaElement | null) => {
-      field.current = el;
-      return restore(el);
-    },
-    [restore]
-  );
+  const { field, bind } = useDraftField(side);
   const { preview, setPreview, link, editLink } = useFormatting(formatting, c.draft);
   const close = () => {
     setPreview(false);
@@ -172,6 +178,9 @@ function DraftEditor({
     field.current?.focus();
   };
   const pendingRef = useDraftCaret(field);
+  const prediction = usePromptPrediction(
+    [formatting, c.isDragging, c.connection, c.canSend].some(Boolean)
+  );
   const commit = (change: DraftRange) => {
     if (link && link.text !== c.draft) return editLink(undefined);
     c.onDraftChange(change.text, change.start);
@@ -180,6 +189,7 @@ function DraftEditor({
     pendingRef.current = change;
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (prediction.handleKey(e)) return;
     const mark = markdownShortcut(e);
     if (!mark) return c.onKeyDown(e);
     e.preventDefault();
@@ -208,22 +218,28 @@ function DraftEditor({
           <MarkdownContent content={c.draft} />
         </div>
       )}
-      <Textarea
-        ref={bind}
-        style={{ display: (showing && "none") || undefined }}
-        id={inputId}
-        spellCheck={false}
-        rows={1}
-        value={c.draft}
-        onChange={(e) => c.onDraftChange(e.target.value, e.target.selectionStart)}
-        onSelect={(e) =>
-          c.setSelection({ draft: e.currentTarget.value, caret: e.currentTarget.selectionStart })
-        }
-        onKeyDown={onKeyDown}
-        onPaste={c.onPaste}
-        placeholder={(side && t("sidechat.placeholder")) || t("composer.placeholder")}
-        className="solir-thin-scroll field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
-      />
+      <div ref={prediction.ref} className="grid min-w-0">
+        <PredictionHint hint={prediction.hint} />
+        <Textarea
+          {...prediction.field}
+          ref={bind}
+          style={{ display: (showing && "none") || undefined }}
+          id={inputId}
+          spellCheck={false}
+          rows={1}
+          value={c.draft}
+          onChange={(e) => c.onDraftChange(e.target.value, e.target.selectionStart)}
+          onSelect={(e) =>
+            c.setSelection({ draft: e.currentTarget.value, caret: e.currentTarget.selectionStart })
+          }
+          onKeyDown={onKeyDown}
+          onPaste={c.onPaste}
+          placeholder={prediction.placeholder(
+            t((side && "sidechat.placeholder") || "composer.placeholder")
+          )}
+          className="solir-thin-scroll col-start-1 row-start-1 min-w-0 field-sizing-content max-h-[min(30dvh,200px)] min-h-9 overflow-y-auto overscroll-contain border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-[1.55] shadow-none focus-visible:ring-0"
+        />
+      </div>
     </>
   );
 }
