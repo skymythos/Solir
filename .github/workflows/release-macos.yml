@@ -130,7 +130,7 @@ jobs:
           printf '%s  %s\n' "$CUA_DRIVER_SHA256" "$ARCHIVE" | shasum -a 256 -c -
           tar -xzf "$ARCHIVE" -C "$CUA_DIR" cua-driver
           chmod 0755 "$CUA_DIR/cua-driver"
-          lipo -verify_arch "${{ matrix.arch }}" "$CUA_DIR/cua-driver"
+          lipo "$CUA_DIR/cua-driver" -verify_arch "${{ matrix.arch }}"
           echo "CUA_DRIVER_BIN=$CUA_DIR/cua-driver" >> "$GITHUB_ENV"
           echo "SOLIR_REQUIRE_CUA_DRIVER=1" >> "$GITHUB_ENV"
 
@@ -155,7 +155,7 @@ jobs:
           test -f "dist/${SHA_FILE}"
           (cd dist && shasum -a 256 -c "${SHA_FILE}")
           for binary in Solir solird slr solir-speech solir-pqc-updater cua-driver; do
-            lipo -verify_arch "${{ matrix.arch }}" "dist/Solir.app/Contents/MacOS/$binary"
+            lipo "dist/Solir.app/Contents/MacOS/$binary" -verify_arch "${{ matrix.arch }}"
           done
           codesign --verify --strict --deep dist/Solir.app
 
