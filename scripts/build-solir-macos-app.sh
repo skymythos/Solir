@@ -5,7 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 SIGN_IDENTITY="${SOLIR_CODESIGN_IDENTITY:--}"
-if [[ "$(uname -s)" != Darwin || "${SOLIR_ARCH:-$(uname -m)}" != "$(uname -m)" ]]; then
+TARGET_ARCH="${SOLIR_ARCH:-$(uname -m)}"
+if [[ "$(uname -s)" != Darwin || "$TARGET_ARCH" != "$(uname -m)" ]]; then
   echo "Build the macOS bundle on a matching macOS host." >&2
   exit 1
 fi
@@ -40,7 +41,17 @@ cp "$target_dir/$profile/Solir" "$target_dir/$profile/solir-pqc-updater" bin/sol
 
 CUA_DRIVER_SRC="${CUA_DRIVER_BIN:-$(command -v cua-driver 2>/dev/null || echo "$HOME/.local/bin/cua-driver")}"
 if [[ -x "$CUA_DRIVER_SRC" ]]; then
-  cp "$CUA_DRIVER_SRC" "$APP_DIR/Contents/MacOS/cua-driver"
+  if ! lipo -verify_arch "$TARGET_ARCH" "$CUA_DRIVER_SRC"; then
+    echo "cua-driver at $CUA_DRIVER_SRC does not support architecture $TARGET_ARCH." >&2
+    exit 1
+  fi
+  CUA_ARCHS="$(lipo -archs "$CUA_DRIVER_SRC")"
+  if [[ "$CUA_ARCHS" == *" "* ]]; then
+    lipo -thin "$TARGET_ARCH" "$CUA_DRIVER_SRC" -output "$APP_DIR/Contents/MacOS/cua-driver"
+  else
+    cp "$CUA_DRIVER_SRC" "$APP_DIR/Contents/MacOS/cua-driver"
+  fi
+  chmod 0755 "$APP_DIR/Contents/MacOS/cua-driver"
 elif [[ "${SOLIR_REQUIRE_CUA_DRIVER:-0}" == "1" ]]; then
   echo "Missing cua-driver. Set CUA_DRIVER_BIN." >&2
   exit 1
@@ -89,6 +100,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <string>Use the microphone for dictation and websites you approve.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Solir uses speech recognition to transcribe dictation.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Control applications you approve during desktop automation.</string>
   <key>LSMinimumSystemVersion</key>
   <string>26.0</string>
   <key>NSHighResolutionCapable</key>
@@ -105,7 +118,10 @@ if [[ "$SIGN_IDENTITY" == Developer\ ID\ Application* ]]; then
 fi
 
 codesign "${SIGN_FLAGS[@]}" --entitlements apps/desktop/entitlements.speech.plist "$BIN/solir-speech"
-for helper in solird slr solir-pqc-updater cua-driver; do
+if [[ -f "$BIN/cua-driver" ]]; then
+  codesign "${SIGN_FLAGS[@]}" --entitlements apps/desktop/entitlements.mac.plist "$BIN/cua-driver"
+fi
+for helper in solird slr solir-pqc-updater; do
   if [[ -f "$BIN/$helper" ]]; then
     codesign "${SIGN_FLAGS[@]}" "$BIN/$helper"
   fi

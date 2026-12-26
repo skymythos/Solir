@@ -117,6 +117,23 @@ jobs:
             echo "SOLIR_HAS_SIGNING_CERT=0" >> "$GITHUB_ENV"
           fi
 
+      - name: Install pinned cua-driver binary
+        env:
+          CUA_DRIVER_VERSION: "0.73.7"
+          CUA_DRIVER_SHA256: "5a20e20d1decb87a411edbc9bacc5da3496761abd09033a50fba56fe5876c9b9"
+        run: |
+          CUA_DIR="$RUNNER_TEMP/cua-driver-dist"
+          ARCHIVE="$CUA_DIR/cua-driver-rs-${CUA_DRIVER_VERSION}-darwin-universal-binary.tar.gz"
+          mkdir -p "$CUA_DIR"
+          curl -fsSL -o "$ARCHIVE" \
+            "https://github.com/trycua/cua/releases/download/cua-driver-rs-v${CUA_DRIVER_VERSION}/cua-driver-rs-${CUA_DRIVER_VERSION}-darwin-universal-binary.tar.gz"
+          printf '%s  %s\n' "$CUA_DRIVER_SHA256" "$ARCHIVE" | shasum -a 256 -c -
+          tar -xzf "$ARCHIVE" -C "$CUA_DIR" cua-driver
+          chmod 0755 "$CUA_DIR/cua-driver"
+          lipo -verify_arch "${{ matrix.arch }}" "$CUA_DIR/cua-driver"
+          echo "CUA_DRIVER_BIN=$CUA_DIR/cua-driver" >> "$GITHUB_ENV"
+          echo "SOLIR_REQUIRE_CUA_DRIVER=1" >> "$GITHUB_ENV"
+
       - name: Package macOS DMG
         env:
           SOLIR_ARCH: ${{ matrix.arch }}
@@ -137,7 +154,7 @@ jobs:
           test -f "dist/${DMG_FILE}"
           test -f "dist/${SHA_FILE}"
           (cd dist && shasum -a 256 -c "${SHA_FILE}")
-          for binary in Solir solird slr solir-speech solir-pqc-updater; do
+          for binary in Solir solird slr solir-speech solir-pqc-updater cua-driver; do
             lipo -verify_arch "${{ matrix.arch }}" "dist/Solir.app/Contents/MacOS/$binary"
           done
           codesign --verify --strict --deep dist/Solir.app

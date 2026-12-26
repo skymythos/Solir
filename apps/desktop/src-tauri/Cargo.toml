@@ -1,6 +1,6 @@
 [package]
 name = "solir-desktop-shell"
-version = "1.0.0"
+version = "0.1.1"
 edition = "2021"
 description = "Solir Tauri 2 + WebView Desktop Client (macOS / Windows / Linux) with Vibrancy/Mica, Tray, Keychain, Global Hotkey, Raw Binary IPC, solir:// protocol, PQC Updater, and solird sidecar"
 
