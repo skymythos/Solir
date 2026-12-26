@@ -41,13 +41,13 @@ cp "$target_dir/$profile/Solir" "$target_dir/$profile/solir-pqc-updater" bin/sol
 
 CUA_DRIVER_SRC="${CUA_DRIVER_BIN:-$(command -v cua-driver 2>/dev/null || echo "$HOME/.local/bin/cua-driver")}"
 if [[ -x "$CUA_DRIVER_SRC" ]]; then
-  if ! lipo -verify_arch "$TARGET_ARCH" "$CUA_DRIVER_SRC"; then
+  if ! lipo "$CUA_DRIVER_SRC" -verify_arch "$TARGET_ARCH"; then
     echo "cua-driver at $CUA_DRIVER_SRC does not support architecture $TARGET_ARCH." >&2
     exit 1
   fi
-  CUA_ARCHS="$(lipo -archs "$CUA_DRIVER_SRC")"
+  CUA_ARCHS="$(lipo "$CUA_DRIVER_SRC" -archs)"
   if [[ "$CUA_ARCHS" == *" "* ]]; then
-    lipo -thin "$TARGET_ARCH" "$CUA_DRIVER_SRC" -output "$APP_DIR/Contents/MacOS/cua-driver"
+    lipo "$CUA_DRIVER_SRC" -thin "$TARGET_ARCH" -output "$APP_DIR/Contents/MacOS/cua-driver"
   else
     cp "$CUA_DRIVER_SRC" "$APP_DIR/Contents/MacOS/cua-driver"
   fi
