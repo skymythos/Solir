@@ -221,7 +221,7 @@ func (g *Gateway) runGitSyncCommand(ctx context.Context, sessionID, repoDir stri
 		RootDir:     repoDir,
 		SessionID:   sessionID,
 		Argv:        argv,
-		Timeout:     25 * time.Second,
+		Limit:       sandbox.GitSyncLimit(),
 	})
 	if err != nil {
 		return res, err

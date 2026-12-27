@@ -59,6 +59,21 @@ func NewDefaultDriver() Driver {
 	return newPlatformDriver()
 }
 
+func prepareSessionDirs(spec ExecSpec) (string, string, string, error) {
+	if spec.Layout == nil {
+		return "", "", "", fmt.Errorf("sandbox layout is required")
+	}
+	home := spec.Layout.ProfileHome(spec.ProfileID)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return "", "", "", err
+	}
+	config, temp, _, err := spec.Layout.EnsureSessionDirs(spec.SessionID)
+	if err != nil {
+		return "", "", "", err
+	}
+	return home, config, temp, nil
+}
+
 func buildSandboxEnv(spec ExecSpec, profileHome, configDir, tmpDir string) []string {
 	base := make(map[string]string)
 	for _, k := range []string{"PATH", "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "TERM", "COLORTERM", "COLUMNS", "LINES", "SHELL", "USER", "LOGNAME", "NO_COLOR", "FORCE_COLOR"} {

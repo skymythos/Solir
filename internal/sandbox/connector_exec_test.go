@@ -84,7 +84,7 @@ func TestRunConnectorCommandExecutesInsideSandbox(t *testing.T) {
 		UserHome:    home,
 		RootDir:     workDir,
 		Argv:        cmdArgv,
-		Timeout:     10 * time.Second,
+		Limit:       CommandLimit{10 * time.Second},
 	})
 	if err != nil {
 		t.Fatalf("RunConnectorCommand: %v", err)

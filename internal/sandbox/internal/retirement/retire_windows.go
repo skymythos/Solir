@@ -1,16 +1,15 @@
 //go:build windows
 
-package sandbox
+package retirement
 
 import (
 	"errors"
 	"log/slog"
 	"os"
-	"time"
 )
 
-func retireProcessTree(rootPID int, _ time.Duration) RetirementReport {
-	report := RetirementReport{RootPID: rootPID}
+func (Tree) Retire(rootPID int) Report {
+	report := Report{RootPID: rootPID}
 	if rootPID <= 1 {
 		return report
 	}
@@ -34,10 +33,6 @@ func retireProcessTree(rootPID int, _ time.Duration) RetirementReport {
 	return report
 }
 
-func isRetirementPIDAlive(_ int) bool {
-	return false
-}
-
-func anyRetirementTargetAlive(_ []int) bool {
+func (Tree) AnyAlive(_ []int) bool {
 	return false
 }

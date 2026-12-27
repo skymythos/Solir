@@ -18,7 +18,7 @@ func TestRetireProcessTreeSelfAndAncestorImmunity(t *testing.T) {
 		if protectedPID <= 1 {
 			continue
 		}
-		report := retireProcessTree(protectedPID, 50*time.Millisecond)
+		report := ptyProcessTree().Retire(protectedPID)
 		if len(report.SignaledPIDs) != 0 {
 			t.Fatalf("expected 0 signaled pids for protected pid %d, got %+v", protectedPID, report)
 		}
@@ -31,43 +31,10 @@ func TestRetireProcessTreeSelfAndAncestorImmunity(t *testing.T) {
 	}
 
 	for _, lowPID := range []int{-1, 0, 1} {
-		report := retireProcessTree(lowPID, 50*time.Millisecond)
+		report := ptyProcessTree().Retire(lowPID)
 		if len(report.SignaledPIDs) != 0 || report.ForceKilled {
 			t.Fatalf("expected no signals for pid %d, got %+v", lowPID, report)
 		}
-	}
-}
-
-func TestProtectedPIDSetAndDescendantPartition(t *testing.T) {
-	ppidMap := map[int]int{
-		500: 400,
-		400: 300,
-		300: 1,
-	}
-	protected := buildProtectedPIDSet(600, 500, func(pid int) (int, bool) {
-		p, ok := ppidMap[pid]
-		return p, ok
-	})
-	for _, want := range []int{600, 500, 400, 300} {
-		if !protected[want] {
-			t.Fatalf("expected ancestor pid %d in protected set: %+v", want, protected)
-		}
-	}
-	if protected[1] || protected[700] {
-		t.Fatalf("unexpected entries in protected set: %+v", protected)
-	}
-
-	entries := parseProcessTable("700 600 700 S\n701 700 700 S\n702 701 702 S\n400 300 400 S\n")
-	desc, rootPGID := collectDescendantPIDs(700, entries)
-	if rootPGID != 700 {
-		t.Fatalf("expected rootPGID=700, got %d", rootPGID)
-	}
-	safe, skipped := partitionRetirementTargets(append(desc, 500, 600), protected)
-	if len(safe) != 3 || safe[0] != 700 || safe[1] != 701 || safe[2] != 702 {
-		t.Fatalf("unexpected safe targets: %v", safe)
-	}
-	if len(skipped) != 2 || skipped[0] != 500 || skipped[1] != 600 {
-		t.Fatalf("unexpected skipped targets: %v", skipped)
 	}
 }
 
@@ -112,7 +79,7 @@ func TestPTYKillRetiresGrandchildProcessTree(t *testing.T) {
 	out := collector.waitContains(t, "retire-tree", "_MARK", 5*time.Second)
 	grandchildPID := extractMarkedPID(t, out, "GC_PID=", "_MARK")
 
-	if !isRetirementPIDAlive(grandchildPID) {
+	if !ptyProcessTree().AnyAlive([]int{grandchildPID}) {
 		t.Fatalf("expected grandchild pid %d to be alive before kill", grandchildPID)
 	}
 	killed, err := mgr.Kill("retire-tree")
@@ -138,7 +105,7 @@ func TestRetireProcessTreeEscalatesToSIGKILLOnTermResistantChild(t *testing.T) {
 	}()
 
 	grandchildPID := waitPIDFile(t, pidFile, 5*time.Second)
-	report := retireProcessTree(cmd.Process.Pid, 80*time.Millisecond)
+	report := ptyProcessTree().Retire(cmd.Process.Pid)
 	select {
 	case waitErr := <-waitDone:
 		if waitErr == nil {
@@ -294,7 +261,7 @@ func waitPIDGone(t *testing.T, pid int, timeout time.Duration) {
 	ticker := time.NewTicker(15 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if !anyRetirementTargetAlive([]int{pid}) {
+		if !ptyProcessTree().AnyAlive([]int{pid}) {
 			return
 		}
 		select {

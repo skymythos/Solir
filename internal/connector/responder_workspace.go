@@ -240,7 +240,7 @@ func (m *Manager) handleGitFileDiffRPC(ctx context.Context, params json.RawMessa
 		UserHome:    m.cfg.UserHome,
 		RootDir:     dir.Path,
 		Argv:        []string{"git", "show", "HEAD:" + filepath.ToSlash(rel)},
-		Timeout:     15 * time.Second,
+		Limit:       sandbox.GitDiffLimit(),
 	})
 	original := ""
 	if err == nil && res.ExitCode == 0 {

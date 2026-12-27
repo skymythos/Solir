@@ -12,8 +12,9 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 )
+
+const maxRedirects = 5
 
 // DomainApprovalFunc pauses an unknown outbound host request until the user grants ONCE/PROJECT or DENY.
 type DomainApprovalFunc func(ctx context.Context, host, projectID string) (GrantScope, error)
@@ -54,7 +55,7 @@ func StartNetworkProxy(policy *PolicyStore, approveFn DomainApprovalFunc) (*Netw
 	}
 	p.server = &http.Server{
 		Handler:           p,
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: headerReadLimit,
 	}
 	p.wg.Go(func() {
 		if err := p.server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -73,12 +74,9 @@ func (p *NetworkProxy) Port() int {
 	return p.port
 }
 
-func (p *NetworkProxy) HTTPClient(timeout time.Duration) *http.Client {
+func (p *NetworkProxy) HTTPClient() *http.Client {
 	if p == nil {
 		return nil
-	}
-	if timeout <= 0 {
-		timeout = 15 * time.Second
 	}
 	proxyURL, err := url.Parse(p.URL())
 	if err != nil {
@@ -89,10 +87,10 @@ func (p *NetworkProxy) HTTPClient(timeout time.Duration) *http.Client {
 		DisableKeepAlives: true,
 	}
 	return &http.Client{
-		Timeout:   timeout,
+		Timeout:   proxyRequestLimit,
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
+			if len(via) >= maxRedirects {
 				return errors.New("stopped after 5 redirects")
 			}
 			return ValidatePublicURL(req.URL.String())
@@ -183,7 +181,7 @@ func dialUpstreamSafe(ctx context.Context, network, addr string) (net.Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialer := &net.Dialer{Timeout: upstreamDialLimit}
 	if isExplicitLoopbackHost(host) {
 		return dialer.DialContext(ctx, network, addr)
 	}
@@ -194,7 +192,7 @@ func DialPublicTCP(ctx context.Context, network, addr string) (net.Conn, error) 
 	if err != nil {
 		return nil, err
 	}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialer := &net.Dialer{Timeout: upstreamDialLimit}
 	if err := ValidatePublicHost(host); err != nil {
 		return nil, err
 	}
@@ -222,7 +220,7 @@ func (p *NetworkProxy) SetActiveProject(projectID string) {
 
 // Close shuts down the local network proxy and drains all active tunnel goroutines.
 func (p *NetworkProxy) Close() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := shutdownBudget.bind(context.Background())
 	defer cancel()
 	err := p.server.Shutdown(ctx)
 	p.closeTrackedConns()
@@ -330,6 +328,18 @@ func (p *NetworkProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	go p.pipeAndClose(clientConn, upstream)
 }
 
+func upstreamResponse(w http.ResponseWriter, transport http.RoundTripper, req *http.Request) *http.Response {
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return nil
+	}
+	if resp == nil {
+		http.Error(w, "upstream returned empty response", http.StatusBadGateway)
+	}
+	return resp
+}
+
 func (p *NetworkProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
@@ -338,13 +348,8 @@ func (p *NetworkProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		DisableKeepAlives: true,
 	}
 	defer transport.CloseIdleConnections()
-	resp, err := transport.RoundTrip(outReq)
-	if err != nil || resp == nil {
-		msg := "upstream returned empty response"
-		if err != nil {
-			msg = err.Error()
-		}
-		http.Error(w, msg, http.StatusBadGateway)
+	resp := upstreamResponse(w, transport, outReq)
+	if resp == nil {
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
@@ -289,7 +288,7 @@ func (m *Manager) handleGitRPC(ctx context.Context, method string, params json.R
 		UserHome:    m.cfg.UserHome,
 		RootDir:     dir.Path,
 		Argv:        argv,
-		Timeout:     20 * time.Second,
+		Limit:       sandbox.GitQueryLimit(),
 	})
 	if err != nil {
 		return nil, &RPCError{Code: "exec_failed", Message: err.Error()}
@@ -400,9 +399,9 @@ func (m *Manager) buildExecSpec(params json.RawMessage) (sandbox.ConnectorComman
 	if len(argv) == 0 {
 		return sandbox.ConnectorCommandSpec{}, "", &RPCError{Code: "invalid_request", Message: "command is required"}
 	}
-	timeout := 30 * time.Second
-	if in.TimeoutMs > 0 {
-		timeout = time.Duration(in.TimeoutMs) * time.Millisecond
+	limit, err := sandbox.ParseCommandLimit(in.TimeoutMs)
+	if err != nil {
+		return sandbox.ConnectorCommandSpec{}, "", &RPCError{Code: "invalid_request", Message: err.Error()}
 	}
 	return sandbox.ConnectorCommandSpec{
 		Driver:      m.cfg.Driver,
@@ -411,7 +410,7 @@ func (m *Manager) buildExecSpec(params json.RawMessage) (sandbox.ConnectorComman
 		RootDir:     dir.Path,
 		Argv:        argv,
 		Env:         in.Env,
-		Timeout:     timeout,
+		Limit:       limit,
 	}, dir.ID, nil
 }
 

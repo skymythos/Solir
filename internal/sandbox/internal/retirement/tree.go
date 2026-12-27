@@ -1,4 +1,4 @@
-package sandbox
+package retirement
 
 import (
 	"sort"
@@ -8,19 +8,29 @@ import (
 )
 
 const (
-	defaultPTYRetirementGrace = 150 * time.Millisecond
-	ptyRetirementPollInterval = 15 * time.Millisecond
-	maxAncestorWalkDepth      = 64
+	minProcessFields   = 3
+	processStateFields = 4
 )
 
-type RetirementReport struct {
+const (
+	gracePeriod          = 150 * time.Millisecond
+	pollInterval         = 15 * time.Millisecond
+	maxAncestorWalkDepth = 64
+)
+
+type Tree struct {
+	Snapshot  func() []Entry
+	ParentPID func(int) (int, bool)
+}
+
+type Report struct {
 	RootPID               int
 	SignaledPIDs          []int
 	SkippedSelfOrAncestor []int
 	ForceKilled           bool
 }
 
-type procTableEntry struct {
+type Entry struct {
 	pid   int
 	ppid  int
 	pgid  int
@@ -50,7 +60,7 @@ func buildProtectedPIDSet(selfPID, parentPID int, lookupPPID func(int) (int, boo
 	return protected
 }
 
-func buildProtectedPGIDSet(selfPGID int, protectedPIDs map[int]bool, entries []procTableEntry) map[int]bool {
+func buildProtectedPGIDSet(selfPGID int, protectedPIDs map[int]bool, entries []Entry) map[int]bool {
 	out := make(map[int]bool)
 	if selfPGID > 0 {
 		out[selfPGID] = true
@@ -68,9 +78,9 @@ func buildProtectedPGIDSet(selfPGID int, protectedPIDs map[int]bool, entries []p
 	return out
 }
 
-func parseProcessTable(raw string) []procTableEntry {
+func Parse(raw string) []Entry {
 	lines := strings.Split(raw, "\n")
-	out := make([]procTableEntry, 0, len(lines))
+	out := make([]Entry, 0, len(lines))
 	for _, line := range lines {
 		entry, ok := parseProcessTableLine(line)
 		if ok {
@@ -80,25 +90,25 @@ func parseProcessTable(raw string) []procTableEntry {
 	return out
 }
 
-func parseProcessTableLine(line string) (procTableEntry, bool) {
+func parseProcessTableLine(line string) (Entry, bool) {
 	fields := strings.Fields(line)
-	if len(fields) < 3 {
-		return procTableEntry{}, false
+	if len(fields) < minProcessFields {
+		return Entry{}, false
 	}
 	pid, err1 := strconv.Atoi(fields[0])
 	ppid, err2 := strconv.Atoi(fields[1])
 	pgid, err3 := strconv.Atoi(fields[2])
 	if err1 != nil || err2 != nil || err3 != nil || pid <= 0 {
-		return procTableEntry{}, false
+		return Entry{}, false
 	}
 	state := ""
-	if len(fields) >= 4 {
+	if len(fields) >= processStateFields {
 		state = fields[3]
 	}
-	return procTableEntry{pid: pid, ppid: ppid, pgid: pgid, state: state}, true
+	return Entry{pid: pid, ppid: ppid, pgid: pgid, state: state}, true
 }
 
-func collectDescendantPIDs(rootPID int, entries []procTableEntry) ([]int, int) {
+func collectDescendantPIDs(rootPID int, entries []Entry) ([]int, int) {
 	children := make(map[int][]int)
 	rootPGID := 0
 	for _, e := range entries {
@@ -128,7 +138,7 @@ func collectDescendantPIDs(rootPID int, entries []procTableEntry) ([]int, int) {
 	return out, rootPGID
 }
 
-func collectSafeGroupMembers(pgid int, entries []procTableEntry, existing map[int]bool) []int {
+func collectSafeGroupMembers(pgid int, entries []Entry, existing map[int]bool) []int {
 	if pgid <= 1 {
 		return nil
 	}

@@ -12,10 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/ebitengine/purego"
 )
+
+const minQuotedBytes = 2
 
 type keychainItemSpec struct {
 	Service string
@@ -50,7 +51,7 @@ func hasIsolatedKeychainAuth(profileHome, toolID string) bool {
 	if _, err := os.Stat(dstKC); err != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := keychainProbeBudget.bind(context.Background())
 	defer cancel()
 	for _, spec := range specs {
 		if hasIsolatedKeychainItem(ctx, profileHome, dstKC, spec.Service, spec.Account) {
@@ -172,7 +173,7 @@ func importHostKeychainAuth(userHome, profileHome, toolID string) ([]string, err
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := keychainImportBudget.bind(context.Background())
 	defer cancel()
 
 	if err := validateLoginHome(profileHome); err != nil {
@@ -274,7 +275,7 @@ func parseSecurityPasswordHex(out string) (string, bool) {
 			}
 			return rawHex, true
 		}
-		if len(val) >= 2 && strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`) {
+		if len(val) >= minQuotedBytes && strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`) {
 			inner := val[1 : len(val)-1]
 			return hex.EncodeToString([]byte(inner)), true
 		}
@@ -290,7 +291,7 @@ func parseKeychainAccount(out string) string {
 			continue
 		}
 		rest = strings.TrimSpace(rest)
-		if len(rest) >= 2 && strings.HasPrefix(rest, `"`) && strings.HasSuffix(rest, `"`) {
+		if len(rest) >= minQuotedBytes && strings.HasPrefix(rest, `"`) && strings.HasSuffix(rest, `"`) {
 			return rest[1 : len(rest)-1]
 		}
 	}

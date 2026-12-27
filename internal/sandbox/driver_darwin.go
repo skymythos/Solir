@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 type darwinSeatbeltDriver struct{}
@@ -25,14 +24,7 @@ func (d *darwinSeatbeltDriver) Kind() DriverKind {
 }
 
 func (d *darwinSeatbeltDriver) Prepare(ctx context.Context, spec ExecSpec) (*PreparedCmd, error) {
-	if spec.Layout == nil {
-		return nil, fmt.Errorf("sandbox layout is required")
-	}
-	profileHome := spec.Layout.ProfileHome(spec.ProfileID)
-	if err := os.MkdirAll(profileHome, 0o700); err != nil {
-		return nil, err
-	}
-	cfgDir, tmpDir, _, err := spec.Layout.EnsureSessionDirs(spec.SessionID)
+	profileHome, cfgDir, tmpDir, err := prepareSessionDirs(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +135,7 @@ func ensureIsolatedKeychain(ctx context.Context, profileHome string) {
 		fmt.Fprintf(os.Stderr, "sandbox create keychain dir %s: %v\n", filepath.Dir(kcPath), err)
 		return
 	}
-	kcCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	kcCtx, cancel := keychainSetupBudget.bind(ctx)
 	defer cancel()
 	env := withReplacedEnv(os.Environ(), "HOME", profileHome)
 	commands := [][]string{
@@ -229,7 +221,7 @@ func writeGrokExecutableRule(b *strings.Builder, binary, home string) {
 	if err != nil {
 		return
 	}
-	root := filepath.Join(resolveWithExistingAncestor(home), ".grok")
+	root := filepath.Join(ResolveWithExistingAncestor(home), ".grok")
 	switch resolved {
 	case filepath.Join(root, "bin", "grok"), filepath.Join(root, "downloads", "grok-macos-aarch64"), filepath.Join(root, "downloads", "grok-macos-x86_64"):
 		for _, path := range []string{binary, resolved} {
@@ -276,7 +268,7 @@ func resolveCompanionBundleRoot(cleanBin string) string {
 	default:
 		return ""
 	}
-	root := filepath.Join(resolveWithExistingAncestor(filepath.Dir(dir)), "lib", "node_modules", pkg)
+	root := filepath.Join(ResolveWithExistingAncestor(filepath.Dir(dir)), "lib", "node_modules", pkg)
 	resolved, err := filepath.EvalSymlinks(cleanBin)
 	if err != nil || !strings.HasPrefix(resolved, root+string(filepath.Separator)) {
 		return ""
@@ -285,7 +277,7 @@ func resolveCompanionBundleRoot(cleanBin string) string {
 }
 
 func writeSubpathRule(b *strings.Builder, ops, rawPath string) {
-	resolved := resolveWithExistingAncestor(filepath.Clean(rawPath))
+	resolved := ResolveWithExistingAncestor(filepath.Clean(rawPath))
 	if escaped, ok := escapeSBPLString(resolved); ok {
 		fmt.Fprintf(b, "(allow %s (subpath \"%s\"))\n", ops, escaped)
 	}
@@ -302,7 +294,7 @@ func writeDenySubpathRule(b *strings.Builder, rawPath string) {
 	if escaped, ok := escapeSBPLString(clean); ok {
 		fmt.Fprintf(b, "(deny file-read* file-write* (subpath \"%s\"))\n", escaped)
 	}
-	resolved := resolveWithExistingAncestor(clean)
+	resolved := ResolveWithExistingAncestor(clean)
 	if resolved != clean {
 		if escRes, ok := escapeSBPLString(resolved); ok {
 			fmt.Fprintf(b, "(deny file-read* file-write* (subpath \"%s\"))\n", escRes)
@@ -332,7 +324,7 @@ func writeLiteralRule(b *strings.Builder, ops, rawPath string) {
 	if escaped, ok := escapeSBPLString(clean); ok {
 		fmt.Fprintf(b, "(allow %s (literal \"%s\"))\n", ops, escaped)
 	}
-	resolved := resolveWithExistingAncestor(clean)
+	resolved := ResolveWithExistingAncestor(clean)
 	if resolved != clean {
 		if escRes, ok := escapeSBPLString(resolved); ok {
 			fmt.Fprintf(b, "(allow %s (literal \"%s\"))\n", ops, escRes)
@@ -345,7 +337,7 @@ func writeUnixSocketOutboundRule(b *strings.Builder, rawPath string) {
 	if escaped, ok := escapeSBPLString(clean); ok {
 		fmt.Fprintf(b, "(allow network-outbound (local unix-socket (literal \"%s\")))\n", escaped)
 	}
-	resolved := resolveWithExistingAncestor(clean)
+	resolved := ResolveWithExistingAncestor(clean)
 	if resolved != clean {
 		if escRes, ok := escapeSBPLString(resolved); ok {
 			fmt.Fprintf(b, "(allow network-outbound (local unix-socket (literal \"%s\")))\n", escRes)

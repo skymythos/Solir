@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 var (
@@ -33,7 +32,7 @@ type ConnectorCommandSpec struct {
 	SessionID   string
 	Argv        []string
 	Env         map[string]string
-	Timeout     time.Duration
+	Limit       CommandLimit
 }
 
 func expandHomePrefix(raw, userHome string) (string, error) {
@@ -87,7 +86,7 @@ func ValidateJailedPath(rootDir, target string) (string, error) {
 	if cleanRoot == "" || cleanRoot == "." || !filepath.IsAbs(cleanRoot) {
 		return "", ErrPathOutsideRoot
 	}
-	resolvedRoot := resolveWithExistingAncestor(cleanRoot)
+	resolvedRoot := ResolveWithExistingAncestor(cleanRoot)
 	trimmedTarget := strings.TrimSpace(target)
 	if trimmedTarget == "" || trimmedTarget == "." {
 		return resolvedRoot, nil
@@ -96,7 +95,7 @@ func ValidateJailedPath(rootDir, target string) (string, error) {
 	if !filepath.IsAbs(candidate) {
 		candidate = filepath.Join(resolvedRoot, candidate)
 	}
-	resolvedCandidate := resolveWithExistingAncestor(filepath.Clean(candidate))
+	resolvedCandidate := ResolveWithExistingAncestor(filepath.Clean(candidate))
 	rel, err := filepath.Rel(resolvedRoot, resolvedCandidate)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", ErrPathOutsideRoot
@@ -162,11 +161,7 @@ func runPreparedConnectorCommand(
 	if driver == nil {
 		driver = NewDefaultDriver()
 	}
-	timeout := cfg.Timeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	runCtx, cancel := commandContext(ctx, cfg)
 	defer cancel()
 
 	sid := strings.TrimSpace(cfg.SessionID)

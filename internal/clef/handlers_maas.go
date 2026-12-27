@@ -147,7 +147,7 @@ func (g *Gateway) syncProviderModels(ctx context.Context, id string, reset bool)
 	if prov == nil {
 		return
 	}
-	client := g.proxy.HTTPClient(15 * time.Second)
+	client := g.proxy.HTTPClient()
 	if client == nil {
 		g.recordMaasSyncError(prov, "network proxy unavailable")
 		return

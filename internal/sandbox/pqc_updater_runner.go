@@ -23,14 +23,18 @@ import (
 )
 
 const (
+	updateRejected = "rejected"
+	updateVerified = "verified"
+	updateStaged   = "staged"
+)
+
+const (
 	EnvPQCUpdaterBin      = "SOLIR_PQC_UPDATER_BIN"
 	pqcUpdaterBinaryName  = "solir-pqc-updater"
 	UpdaterVerifierRust   = "rust-pqc-updater"
 	UpdaterVerifierGo     = "go-fips204-fallback"
 	UpdaterSigningContext = "solir-tuf-pqc-v1"
-	pqcUpdaterExecTimeout = 15 * time.Second
 	maxUpdaterFeedBytes   = 1 << 20
-	updaterFeedTimeout    = 5 * time.Second
 )
 
 func FetchRemoteUpdaterManifest(ctx context.Context, feedURL string) (string, int, error) {
@@ -38,14 +42,14 @@ func FetchRemoteUpdaterManifest(ctx context.Context, feedURL string) (string, in
 	if cleanURL == "" {
 		return "", 0, nil
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, updaterFeedTimeout)
+	reqCtx, cancel := updaterFeedBudget.bind(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, cleanURL, nil)
 	if err != nil {
 		return "", 0, fmt.Errorf("build updater feed request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	client := &http.Client{Timeout: updaterFeedTimeout}
+	client := &http.Client{Timeout: time.Duration(updaterFeedBudget)}
 	status, raw, err := httpbody.Do(client, req, maxUpdaterFeedBytes)
 	if err != nil {
 		return "", status, err
@@ -164,7 +168,7 @@ func StagePQCUpdate(ctx context.Context, req UpdaterRequest, stateDir string) (U
 	if cleanDir == "" {
 		return UpdaterResult{
 			Verifier: UpdaterVerifierGo,
-			Status:   "rejected",
+			Status:   updateRejected,
 			Detail:   "state_dir is required",
 		}, errors.New("state_dir is required")
 	}
@@ -190,11 +194,11 @@ func runPQCUpdaterBinary(
 	}
 	raw, err := json.Marshal(req)
 	if err != nil {
-		return UpdaterResult{Verifier: UpdaterVerifierRust, Status: "rejected", Detail: err.Error()}, err
+		return UpdaterResult{Verifier: UpdaterVerifierRust, Status: updateRejected, Detail: err.Error()}, err
 	}
 	tmpPath, err := writePrivateTempJSON(raw)
 	if err != nil {
-		return UpdaterResult{Verifier: UpdaterVerifierRust, Status: "rejected", Detail: err.Error()}, err
+		return UpdaterResult{Verifier: UpdaterVerifierRust, Status: updateRejected, Detail: err.Error()}, err
 	}
 	defer func() { _ = os.Remove(tmpPath) }()
 
@@ -202,7 +206,7 @@ func runPQCUpdaterBinary(
 	if subcommand == "stage" {
 		args = append(args, "--state-dir", stateDir)
 	}
-	runCtx, cancel := context.WithTimeout(ctx, pqcUpdaterExecTimeout)
+	runCtx, cancel := updaterExecutionBudget.bind(ctx)
 	defer cancel()
 
 	cmd := exec.CommandContext(runCtx, binPath, args...)
@@ -221,7 +225,7 @@ func decodePQCUpdaterBinaryOutput(subcommand string, stdout, stderr []byte, runE
 	}
 	if parseErr != nil {
 		detail := firstNonEmptyErrorDetail(string(stderr), runErr, parseErr)
-		res.Status = "rejected"
+		res.Status = updateRejected
 		res.Detail = detail
 		return res, fmt.Errorf("solir-pqc-updater %s failed: %s", subcommand, detail)
 	}
@@ -285,7 +289,7 @@ func verifyPQCUpdateInProcess(req UpdaterRequest) (UpdaterResult, error) {
 		Version:         req.Manifest.Version,
 		VersionLabel:    req.Manifest.VersionLabel,
 		ManifestSeq:     req.Manifest.ManifestSeq,
-		Status:          "verified",
+		Status:          updateVerified,
 		Detail:          "ed25519 + ml-dsa-87 dual signature and tuf checks passed",
 	}, nil
 }
@@ -316,7 +320,7 @@ func stagePQCUpdateInProcess(req UpdaterRequest, stateDir string) (UpdaterResult
 		Staged:          true,
 		StagedPath:      stagedPath,
 		StageDir:        stateDir,
-		Status:          "staged",
+		Status:          updateStaged,
 		Detail:          "verified dual-pqc bundle staged atomically",
 	}, nil
 }
@@ -506,7 +510,7 @@ func failedGoUpdaterResult(req UpdaterRequest, code, detail string) UpdaterResul
 		ManifestSeq:     req.Manifest.ManifestSeq,
 		Staged:          false,
 		StageDir:        req.StateDir,
-		Status:          "rejected",
+		Status:          updateRejected,
 		ErrorCode:       code,
 		Detail:          detail,
 	}

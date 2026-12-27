@@ -4,8 +4,6 @@ package sandbox
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"os/exec"
 )
 
@@ -26,14 +24,7 @@ func (d *windowsSandboxDriver) Prepare(ctx context.Context, spec ExecSpec) (*Pre
 	if spec.offline {
 		return nil, ErrOfflineUnavailable
 	}
-	if spec.Layout == nil {
-		return nil, fmt.Errorf("sandbox layout is required")
-	}
-	profileHome := spec.Layout.ProfileHome(spec.ProfileID)
-	if err := os.MkdirAll(profileHome, 0o700); err != nil {
-		return nil, err
-	}
-	cfgDir, tmpDir, _, err := spec.Layout.EnsureSessionDirs(spec.SessionID)
+	profileHome, cfgDir, tmpDir, err := prepareSessionDirs(spec)
 	if err != nil {
 		return nil, err
 	}

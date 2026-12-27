@@ -33,8 +33,6 @@ type OfflineProcess struct {
 	result error
 }
 
-func (p *OfflineProcess) Done() <-chan struct{} { return p.done }
-
 func (p *OfflineProcess) Wait() error {
 	<-p.done
 	return p.result
