@@ -12,6 +12,13 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	jobRunning   = "running"
+	jobCanceled  = "canceled"
+	jobFailed    = "failed"
+	jobSucceeded = "succeeded"
+)
+
 const maxJobTailBytes = 32 * 1024
 
 type trackedJob struct {
@@ -60,7 +67,7 @@ func (r *JobRegistry) Start(
 			JobID:       id,
 			DirectoryID: directoryID,
 			Command:     strings.Join(spec.Argv, " "),
-			State:       "running",
+			State:       jobRunning,
 		},
 	}
 	r.jobs[id] = entry
@@ -78,17 +85,17 @@ func (r *JobRegistry) runTracked(runCtx context.Context, entry *trackedJob, spec
 	entry.payload.StderrTail = clipTail(res.Stderr, maxJobTailBytes)
 	switch {
 	case errors.Is(runCtx.Err(), context.Canceled):
-		entry.payload.State = "canceled"
+		entry.payload.State = jobCanceled
 	case err != nil:
-		entry.payload.State = "failed"
+		entry.payload.State = jobFailed
 		entry.payload.Error = err.Error()
 	case res.TimedOut:
-		entry.payload.State = "failed"
+		entry.payload.State = jobFailed
 		entry.payload.Error = "command timed out"
 	case res.ExitCode != 0:
-		entry.payload.State = "failed"
+		entry.payload.State = jobFailed
 	default:
-		entry.payload.State = "succeeded"
+		entry.payload.State = jobSucceeded
 	}
 	snap := entry.payload
 	entry.mu.Unlock()
@@ -97,10 +104,15 @@ func (r *JobRegistry) runTracked(runCtx context.Context, entry *trackedJob, spec
 	}
 }
 
-func (r *JobRegistry) Status(jobID string) (JobStatusPayload, bool) {
+func (r *JobRegistry) lookup(jobID string) (*trackedJob, bool) {
 	r.mu.RLock()
 	entry, ok := r.jobs[strings.TrimSpace(jobID)]
 	r.mu.RUnlock()
+	return entry, ok
+}
+
+func (r *JobRegistry) Status(jobID string) (JobStatusPayload, bool) {
+	entry, ok := r.lookup(jobID)
 	if !ok {
 		return JobStatusPayload{}, false
 	}
@@ -108,9 +120,7 @@ func (r *JobRegistry) Status(jobID string) (JobStatusPayload, bool) {
 }
 
 func (r *JobRegistry) Cancel(jobID string) (JobStatusPayload, bool) {
-	r.mu.RLock()
-	entry, ok := r.jobs[strings.TrimSpace(jobID)]
-	r.mu.RUnlock()
+	entry, ok := r.lookup(jobID)
 	if !ok {
 		return JobStatusPayload{}, false
 	}

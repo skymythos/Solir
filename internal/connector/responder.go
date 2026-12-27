@@ -12,17 +12,47 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	frameRPCResponse            = "rpc_response"
+	methodFSList                = "fs.list"
+	methodFSRead                = "fs.read"
+	methodFSWrite               = "fs.write"
+	methodFSStat                = "fs.stat"
+	methodFSMkdir               = "fs.mkdir"
+	methodFSRemove              = "fs.remove"
+	methodFSTree                = "fs.tree"
+	methodFSStatRead            = "fs.statRead"
+	methodFSMutate              = "fs.mutate"
+	methodFSListDirs            = "fs.listDirs"
+	methodFSPickNativeDirectory = "fs.pickNativeDirectory"
+	methodIDEOpenVSCodeWeb      = "ide.openVSCodeWeb"
+	methodBrowserOpenURL        = "browser.openURL"
+	methodBrowserConfigure      = "browser.configure"
+	methodGitFileDiff           = "git.fileDiff"
+	methodGitStatus             = "git.status"
+	methodGitDiff               = "git.diff"
+	methodGitChanges            = "git.changes"
+	methodProcExec              = "proc.exec"
+	methodJobStart              = "job.start"
+	methodJobStatus             = "job.status"
+	methodJobCancel             = "job.cancel"
+	methodJobList               = "job.list"
+)
+
 const maxRPCReadBytes = 2 << 20
 
-type fsTargetParams struct {
+type directorySelector struct {
 	DirectoryID string `json:"directoryId"`
 	WorkspaceID string `json:"workspaceId"`
-	Path        string `json:"path"`
-	Content     string `json:"content"`
-	Recursive   bool   `json:"recursive"`
+}
+type fsTargetParams struct {
+	directorySelector
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	Recursive bool   `json:"recursive"`
 }
 
-func (p fsTargetParams) resolvedDirectoryID() string {
+func (p directorySelector) resolvedDirectoryID() string {
 	if strings.TrimSpace(p.DirectoryID) != "" {
 		return p.DirectoryID
 	}
@@ -30,50 +60,75 @@ func (p fsTargetParams) resolvedDirectoryID() string {
 }
 
 type procExecParams struct {
-	DirectoryID string            `json:"directoryId"`
-	WorkspaceID string            `json:"workspaceId"`
-	Cwd         string            `json:"cwd"`
-	Command     string            `json:"command"`
-	Argv        []string          `json:"argv"`
-	Args        []string          `json:"args"`
-	Env         map[string]string `json:"env"`
-	TimeoutMs   int64             `json:"timeoutMs"`
-	JobID       string            `json:"jobId"`
+	directorySelector
+	Cwd       string            `json:"cwd"`
+	Command   string            `json:"command"`
+	Argv      []string          `json:"argv"`
+	Args      []string          `json:"args"`
+	Env       map[string]string `json:"env"`
+	TimeoutMs int64             `json:"timeoutMs"`
+	JobID     string            `json:"jobId"`
 }
 
-func (p procExecParams) resolvedDirectoryID() string {
-	if strings.TrimSpace(p.DirectoryID) != "" {
-		return p.DirectoryID
+type targetMode uint8
+
+const (
+	directoryRoot targetMode = iota
+	optionalFile
+	requiredFile
+)
+
+type authorizedFSTarget struct {
+	fsTargetParams
+	dir      DispatchedDirectory
+	fullPath string
+}
+
+func (m *Manager) fileTarget(params json.RawMessage, mode targetMode) (authorizedFSTarget, *RPCError) {
+	var in fsTargetParams
+	if err := unmarshalOptionalJSON(params, &in); err != nil {
+		return authorizedFSTarget{}, &RPCError{Code: "invalid_request", Message: err.Error()}
 	}
-	return p.WorkspaceID
+	path := in.Path
+	if mode == directoryRoot {
+		path = ""
+	}
+	if mode == requiredFile && strings.TrimSpace(path) == "" {
+		return authorizedFSTarget{}, &RPCError{Code: "invalid_request", Message: "path is required"}
+	}
+	dir, full, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), path)
+	if rpcErr != nil {
+		return authorizedFSTarget{}, rpcErr
+	}
+	return authorizedFSTarget{fsTargetParams: in, dir: dir, fullPath: full}, nil
 }
 
 func (m *Manager) handleDeviceRPCRequest(ctx context.Context, frame Frame) Frame {
 	res, rpcErr := m.dispatchIncomingRPC(ctx, frame.Method, frame.Params)
 	if rpcErr != nil {
-		return Frame{Type: "rpc_response", ID: frame.ID, Error: rpcErr}
+		return Frame{Type: frameRPCResponse, ID: frame.ID, Error: rpcErr}
 	}
 	if len(res) == 0 {
 		res = json.RawMessage(`{}`)
 	}
-	return Frame{Type: "rpc_response", ID: frame.ID, Result: res}
+	return Frame{Type: frameRPCResponse, ID: frame.ID, Result: res}
 }
 
 func (m *Manager) dispatchIncomingRPC(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, *RPCError) {
 	switch method {
-	case "fs.list", "fs.read", "fs.write", "fs.stat", "fs.mkdir", "fs.remove":
+	case methodFSList, methodFSRead, methodFSWrite, methodFSStat, methodFSMkdir, methodFSRemove:
 		return m.handleFSRPC(method, params)
-	case "fs.tree", "fs.statRead", "fs.mutate":
+	case methodFSTree, methodFSStatRead, methodFSMutate:
 		return m.handleWorkspaceFSRPC(method, params)
-	case "fs.listDirs", "fs.pickNativeDirectory", "ide.openVSCodeWeb", "browser.openURL", "browser.configure":
+	case methodFSListDirs, methodFSPickNativeDirectory, methodIDEOpenVSCodeWeb, methodBrowserOpenURL, methodBrowserConfigure:
 		return m.handleDesktopBridgeRPC(ctx, method, params)
-	case "git.fileDiff":
+	case methodGitFileDiff:
 		return m.handleGitFileDiffRPC(ctx, params)
-	case "git.status", "git.diff", "git.changes":
+	case methodGitStatus, methodGitDiff, methodGitChanges:
 		return m.handleGitRPC(ctx, method, params)
-	case "proc.exec":
+	case methodProcExec:
 		return m.handleProcExecRPC(ctx, params)
-	case "job.start", "job.status", "job.cancel", "job.list":
+	case methodJobStart, methodJobStatus, methodJobCancel, methodJobList:
 		return m.handleJobRPC(method, params)
 	default:
 		return nil, &RPCError{Code: "unsupported_method", Message: method}
@@ -127,26 +182,23 @@ func (m *Manager) resolveByTargetPath(dirs []DispatchedDirectory, target string)
 }
 
 func (m *Manager) handleFSRPC(method string, params json.RawMessage) (json.RawMessage, *RPCError) {
-	var in fsTargetParams
-	if err := unmarshalOptionalJSON(params, &in); err != nil {
-		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
-	}
-	_, fullPath, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), in.Path)
+	in, rpcErr := m.fileTarget(params, optionalFile)
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
+	fullPath := in.fullPath
 	switch method {
-	case "fs.list":
+	case methodFSList:
 		return fsListJSON(fullPath)
-	case "fs.read":
+	case methodFSRead:
 		return fsReadJSON(fullPath)
-	case "fs.write":
+	case methodFSWrite:
 		return fsWriteJSON(fullPath, in.Content)
-	case "fs.stat":
+	case methodFSStat:
 		return fsStatJSON(fullPath)
-	case "fs.mkdir":
+	case methodFSMkdir:
 		return fsMkdirJSON(fullPath)
-	case "fs.remove":
+	case methodFSRemove:
 		return fsRemoveJSON(fullPath, in.Recursive)
 	default:
 		return nil, &RPCError{Code: "unsupported_method", Message: method}
@@ -270,14 +322,11 @@ func fsRemoveJSON(targetPath string, recursive bool) (json.RawMessage, *RPCError
 }
 
 func (m *Manager) handleGitRPC(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, *RPCError) {
-	var in fsTargetParams
-	if err := unmarshalOptionalJSON(params, &in); err != nil {
-		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
-	}
-	dir, _, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), "")
+	in, rpcErr := m.fileTarget(params, directoryRoot)
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
+	dir := in.dir
 	argv := gitArgvForMethod(method, in.Path)
 	if len(argv) == 0 {
 		return nil, &RPCError{Code: "unsupported_method", Message: method}
@@ -302,9 +351,9 @@ func (m *Manager) handleGitRPC(ctx context.Context, method string, params json.R
 
 func gitArgvForMethod(method, filePath string) []string {
 	switch method {
-	case "git.status", "git.changes":
+	case methodGitStatus, methodGitChanges:
 		return []string{"git", "status", "--porcelain=v1", "-b"}
-	case "git.diff":
+	case methodGitDiff:
 		if trimmed := strings.TrimSpace(filePath); trimmed != "" {
 			return []string{"git", "diff", "--", trimmed}
 		}
@@ -333,11 +382,11 @@ func (m *Manager) handleProcExecRPC(ctx context.Context, params json.RawMessage)
 
 func (m *Manager) handleJobRPC(method string, params json.RawMessage) (json.RawMessage, *RPCError) {
 	switch method {
-	case "job.start":
+	case methodJobStart:
 		return m.handleJobStart(params)
-	case "job.status", "job.cancel":
+	case methodJobStatus, methodJobCancel:
 		return m.handleJobQueryOrCancel(method, params)
-	case "job.list":
+	case methodJobList:
 		raw, err := m.jobs.MarshalListJSON()
 		if err != nil {
 			return nil, &RPCError{Code: "encode_failed", Message: err.Error()}
@@ -375,7 +424,7 @@ func (m *Manager) handleJobQueryOrCancel(method string, params json.RawMessage) 
 		status JobStatusPayload
 		ok     bool
 	)
-	if method == "job.cancel" {
+	if method == methodJobCancel {
 		status, ok = m.jobs.Cancel(in.JobID)
 	} else {
 		status, ok = m.jobs.Status(in.JobID)

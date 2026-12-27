@@ -17,6 +17,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const materialResponseLimit = 1 << 20
+
 const maxImportManifestBytes = 32 << 20
 
 type ImportStagingReceipt struct {
@@ -163,11 +165,11 @@ func (m *Manager) PushImportStaging(
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
-	status, body, err := httpbody.Do(m.httpClient, req, 1<<20)
+	status, body, err := httpbody.Do(m.httpClient, req, materialResponseLimit)
 	if err != nil {
 		return ImportStagingReceipt{}, err
 	}
-	if status < 200 || status >= 300 {
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
 		return ImportStagingReceipt{}, fmt.Errorf("staging push failed (HTTP %d): %s", status, strings.TrimSpace(string(body)))
 	}
 	receipt := parseStagingReceipt(body, endpoint, prof.DeviceName, warnings)

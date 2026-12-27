@@ -15,6 +15,19 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const initialDirectoryCapacity = 64
+
+const (
+	fileActionWrite  = "write"
+	fileActionCreate = "create"
+	fileActionMkdir  = "mkdir"
+	fileActionRename = "rename"
+	fileActionDelete = "delete"
+	fileModified     = "M"
+	fileDeleted      = "D"
+	fileAdded        = "A"
+)
+
 const maxTreeFiles = 2000
 
 type workspaceFileEntry struct {
@@ -27,11 +40,11 @@ type workspaceFileEntry struct {
 
 func (m *Manager) handleWorkspaceFSRPC(method string, params json.RawMessage) (json.RawMessage, *RPCError) {
 	switch method {
-	case "fs.tree":
+	case methodFSTree:
 		return m.handleFSTreeRPC(params)
-	case "fs.statRead":
+	case methodFSStatRead:
 		return m.handleFSStatReadRPC(params)
-	case "fs.mutate":
+	case methodFSMutate:
 		return m.handleFSMutateRPC(params)
 	default:
 		return nil, &RPCError{Code: "unsupported_method", Message: method}
@@ -39,16 +52,12 @@ func (m *Manager) handleWorkspaceFSRPC(method string, params json.RawMessage) (j
 }
 
 func (m *Manager) handleFSTreeRPC(params json.RawMessage) (json.RawMessage, *RPCError) {
-	var in fsTargetParams
-	if err := unmarshalOptionalJSON(params, &in); err != nil {
-		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
-	}
-	dir, root, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), "")
+	in, rpcErr := m.fileTarget(params, directoryRoot)
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
-	_ = dir
-	files := make([]workspaceFileEntry, 0, 64)
+	root := in.fullPath
+	files := make([]workspaceFileEntry, 0, initialDirectoryCapacity)
 	truncated := false
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -105,17 +114,11 @@ func buildWorkspaceFileEntry(root, path string, d fs.DirEntry) workspaceFileEntr
 }
 
 func (m *Manager) handleFSStatReadRPC(params json.RawMessage) (json.RawMessage, *RPCError) {
-	var in fsTargetParams
-	if err := unmarshalOptionalJSON(params, &in); err != nil {
-		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
-	}
-	if strings.TrimSpace(in.Path) == "" {
-		return nil, &RPCError{Code: "invalid_request", Message: "path is required"}
-	}
-	_, fullPath, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), in.Path)
+	in, rpcErr := m.fileTarget(params, requiredFile)
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
+	fullPath := in.fullPath
 	info, err := os.Stat(fullPath)
 	if err != nil {
 		return nil, &RPCError{Code: "not_found", Message: err.Error()}
@@ -147,8 +150,7 @@ func (m *Manager) handleFSStatReadRPC(params json.RawMessage) (json.RawMessage, 
 }
 
 type fsMutateParams struct {
-	DirectoryID   string `json:"directoryId"`
-	WorkspaceID   string `json:"workspaceId"`
+	directorySelector
 	Action        string `json:"action"`
 	Path          string `json:"path"`
 	TargetPath    string `json:"targetPath"`
@@ -161,10 +163,7 @@ func (m *Manager) handleFSMutateRPC(params json.RawMessage) (json.RawMessage, *R
 	if err := unmarshalOptionalJSON(params, &in); err != nil {
 		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
 	}
-	dirID := in.DirectoryID
-	if strings.TrimSpace(dirID) == "" {
-		dirID = in.WorkspaceID
-	}
+	dirID := in.resolvedDirectoryID()
 	_, fullPath, rpcErr := m.resolveAuthorizedTarget(dirID, in.Path)
 	if rpcErr != nil {
 		return nil, rpcErr
@@ -182,7 +181,7 @@ func (m *Manager) handleFSMutateRPC(params json.RawMessage) (json.RawMessage, *R
 
 func executeFSMutateAction(m *Manager, dirID, fullPath string, in fsMutateParams) *RPCError {
 	switch in.Action {
-	case "write", "create":
+	case fileActionWrite, fileActionCreate:
 		rawBytes, err := base64.StdEncoding.DecodeString(in.ContentBase64)
 		if err != nil {
 			return &RPCError{Code: "invalid_request", Message: err.Error()}
@@ -194,12 +193,12 @@ func executeFSMutateAction(m *Manager, dirID, fullPath string, in fsMutateParams
 			return &RPCError{Code: "io_error", Message: err.Error()}
 		}
 		return nil
-	case "mkdir":
+	case fileActionMkdir:
 		if err := os.MkdirAll(fullPath, 0o755); err != nil {
 			return &RPCError{Code: "io_error", Message: err.Error()}
 		}
 		return nil
-	case "rename":
+	case fileActionRename:
 		_, dstPath, rpcErr := m.resolveAuthorizedTarget(dirID, in.TargetPath)
 		if rpcErr != nil {
 			return rpcErr
@@ -208,7 +207,7 @@ func executeFSMutateAction(m *Manager, dirID, fullPath string, in fsMutateParams
 			return &RPCError{Code: "io_error", Message: err.Error()}
 		}
 		return nil
-	case "delete":
+	case fileActionDelete:
 		if err := os.RemoveAll(fullPath); err != nil {
 			return &RPCError{Code: "io_error", Message: err.Error()}
 		}
@@ -219,17 +218,11 @@ func executeFSMutateAction(m *Manager, dirID, fullPath string, in fsMutateParams
 }
 
 func (m *Manager) handleGitFileDiffRPC(ctx context.Context, params json.RawMessage) (json.RawMessage, *RPCError) {
-	var in fsTargetParams
-	if err := unmarshalOptionalJSON(params, &in); err != nil {
-		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
-	}
-	if strings.TrimSpace(in.Path) == "" {
-		return nil, &RPCError{Code: "invalid_request", Message: "path is required"}
-	}
-	dir, fullPath, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), in.Path)
+	in, rpcErr := m.fileTarget(params, requiredFile)
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
+	dir, fullPath := in.dir, in.fullPath
 	rel, err := filepath.Rel(dir.Path, fullPath)
 	if err != nil {
 		return nil, &RPCError{Code: "forbidden_directory", Message: err.Error()}
@@ -249,16 +242,16 @@ func (m *Manager) handleGitFileDiffRPC(ctx context.Context, params json.RawMessa
 	modifiedBytes, readErr := os.ReadFile(fullPath)
 	modified := ""
 	isBin := false
-	status := "M"
+	status := fileModified
 	if readErr != nil {
-		status = "D"
+		status = fileDeleted
 	} else {
 		isBin = bytes.IndexByte(modifiedBytes, 0) >= 0
 		if !isBin {
 			modified = string(modifiedBytes)
 		}
 		if original == "" {
-			status = "A"
+			status = fileAdded
 		}
 	}
 	return marshalRPCJSON(struct {

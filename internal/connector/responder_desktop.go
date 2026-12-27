@@ -14,15 +14,15 @@ import (
 
 func (m *Manager) handleDesktopBridgeRPC(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, *RPCError) {
 	switch method {
-	case "fs.listDirs":
+	case methodFSListDirs:
 		return m.handleFSListDirsRPC(params)
-	case "fs.pickNativeDirectory":
+	case methodFSPickNativeDirectory:
 		return m.handleFSPickNativeDirectoryRPC(ctx, params)
-	case "ide.openVSCodeWeb":
+	case methodIDEOpenVSCodeWeb:
 		return m.handleIDEOpenRPC(ctx, params)
-	case "browser.openURL":
+	case methodBrowserOpenURL:
 		return m.handleBrowserOpenURLRPC(ctx, params)
-	case "browser.configure":
+	case methodBrowserConfigure:
 		return m.handleBrowserConfigureRPC(params)
 	default:
 		return nil, &RPCError{Code: "unsupported_method", Message: method}
@@ -125,19 +125,15 @@ func (m *Manager) handleFSPickNativeDirectoryRPC(ctx context.Context, params jso
 
 func (m *Manager) handleIDEOpenRPC(ctx context.Context, params json.RawMessage) (json.RawMessage, *RPCError) {
 	var in struct {
-		WorkspaceID      string `json:"workspaceId"`
-		DirectoryID      string `json:"directoryId"`
+		directorySelector
 		Target           string `json:"target"`
 		InstallIfMissing bool   `json:"installIfMissing"`
 	}
 	if err := unmarshalOptionalJSON(params, &in); err != nil {
 		return nil, &RPCError{Code: "invalid_request", Message: err.Error()}
 	}
-	dirID := in.DirectoryID
-	if strings.TrimSpace(dirID) == "" {
-		dirID = in.WorkspaceID
-	}
-	dir, _, rpcErr := m.resolveAuthorizedTarget(dirID, "")
+
+	dir, _, rpcErr := m.resolveAuthorizedTarget(in.resolvedDirectoryID(), "")
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
