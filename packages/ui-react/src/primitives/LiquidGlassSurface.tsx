@@ -1,10 +1,10 @@
 // White-listed Layer 1 Warm Liquid Glass surface primitive.
 // - Dev / Local HTML Demo: renders authentic WebGL2 refractive glass from `bilalgursen/liquid-glass` (MIT).
 import type { ReactNode } from "react";
-import { GlassLayer, GlassLens, type GlassOptics } from "@solir/dev-liquid-glass";
+import { GlassLayer, type GlassOptics } from "@solir/dev-liquid-glass";
 import { cn } from "../lib/utils";
 
-export interface LiquidGlassSurfaceProps {
+interface LiquidGlassSurfaceProps {
   children: ReactNode;
   className?: string;
   contentClassName?: string;
@@ -63,15 +63,17 @@ export function LiquidGlassSurface({
   disabled = false,
 }: LiquidGlassSurfaceProps) {
   const enableDevGlass = !disabled && canMountWebGLGlass();
+  let glassHost: string | undefined;
+  if (enableDevGlass) glassHost = "";
 
   return (
     <div
-      data-glass-host={enableDevGlass ? "" : undefined}
+      data-glass-host={glassHost}
       data-slot="liquid-glass-surface"
       className={cn("solir-glass-surface relative isolate overflow-hidden", className)}
       style={{ borderRadius: `${cornerRadius}px` }}
     >
-      {enableDevGlass ? (
+      {enableDevGlass && (
         <GlassLayer
           material="clear"
           tint={tint}
@@ -81,13 +83,8 @@ export function LiquidGlassSurface({
           pull={false}
           optics={WARM_SOLIR_OPTICS}
         />
-      ) : null}
+      )}
       <div className={cn("relative z-10", contentClassName)}>{children}</div>
     </div>
   );
-}
-
-export function DevGlassTabLens({ value }: { value: string }) {
-  if (!canMountWebGLGlass()) return null;
-  return <GlassLens value={value} />;
 }

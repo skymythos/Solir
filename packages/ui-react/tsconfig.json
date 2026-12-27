@@ -6,6 +6,5 @@
       "@solir/dev-liquid-glass": ["./src/primitives/dev-liquid-glass/noop.tsx"]
     }
   },
-  "include": ["src"],
-  "exclude": ["src/primitives/dev-liquid-glass"]
+  "include": ["src"]
 }
