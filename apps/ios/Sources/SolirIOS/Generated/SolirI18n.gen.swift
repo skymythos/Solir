@@ -296,10 +296,12 @@ public enum SolirBundledI18n {
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {
-        raw.lowercased().hasPrefix("zh") ? "zh-CN" : "en-US"
+        if raw.lowercased().hasPrefix("zh") { return "zh-CN" }
+        return "en-US"
     }
 
     public static func table(for locale: String) -> [String] {
-        normalizeLocale(locale) == "zh-CN" ? zhCN : enUS
+        if normalizeLocale(locale) == "zh-CN" { return zhCN }
+        return enUS
     }
 }

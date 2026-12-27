@@ -14,6 +14,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+private const val GCM_IV_BYTES = 12
+private const val GCM_TAG_BITS = 128
+
 /**
  * Hardware-backed AndroidKeyStore AES-256-GCM secret vault (Research Blueprint §5.3 SecureStorageModule).
  * Pairing tokens & E2EE secrets never touch WebView localStorage.
@@ -53,11 +56,11 @@ class SolirKeystoreVault(context: Context) {
     fun getSecret(key: String): String? {
         val raw = prefs.getString(key, null) ?: return null
         val bytes = Base64.decode(raw, Base64.NO_WRAP)
-        if (bytes.size <= 12) return null
-        val iv = bytes.copyOfRange(0, 12)
-        val ciphertext = bytes.copyOfRange(12, bytes.size)
+        if (bytes.size <= GCM_IV_BYTES) return null
+        val iv = bytes.copyOfRange(0, GCM_IV_BYTES)
+        val ciphertext = bytes.copyOfRange(GCM_IV_BYTES, bytes.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
         return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
     }
 

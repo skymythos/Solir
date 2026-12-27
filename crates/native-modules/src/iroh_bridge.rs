@@ -164,11 +164,10 @@ impl IrohClefBridge {
         use std::os::unix::net::UnixStream;
         let frame = self.open_clef_frame(envelope, aad)?;
         let encoded = frame.encode()?;
-        let mut stream = UnixStream::connect(&self.socket_path).map_err(|e| {
-            NativeModuleError::Storage {
+        let mut stream =
+            UnixStream::connect(&self.socket_path).map_err(|e| NativeModuleError::Storage {
                 message: format!("connect solird socket: {e}"),
-            }
-        })?;
+            })?;
         let trimmed_secret = self.boot_secret.trim();
         if !trimmed_secret.is_empty() {
             stream
@@ -218,10 +217,8 @@ mod tests {
 
     #[test]
     fn iroh_clef_bridge_seals_opens_and_relays_frames() {
-        let db_path = std::env::temp_dir().join(format!(
-            "solir-iroh-bridge-{}.redb",
-            std::process::id()
-        ));
+        let db_path =
+            std::env::temp_dir().join(format!("solir-iroh-bridge-{}.redb", std::process::id()));
         let _ = std::fs::remove_file(&db_path);
         let core = SolirNativeCore::open(
             db_path.to_string_lossy().into_owned(),
@@ -249,13 +246,11 @@ mod tests {
             kind: 0x10,
             payload: b"clef-rpc-ping".to_vec(),
         };
-        let env = IrohClefBridge::seal_clef_frame(
-            ticket.pqc_public_key,
-            &frame,
-            b"solir-alpn-aad",
-        )
-        .expect("seal frame");
-        let opened = bridge.open_clef_frame(env, b"solir-alpn-aad").expect("open frame");
+        let env = IrohClefBridge::seal_clef_frame(ticket.pqc_public_key, &frame, b"solir-alpn-aad")
+            .expect("seal frame");
+        let opened = bridge
+            .open_clef_frame(env, b"solir-alpn-aad")
+            .expect("open frame");
         assert_eq!(opened, frame);
 
         #[cfg(unix)]
@@ -297,21 +292,14 @@ mod tests {
             )
             .expect("open core2");
             let ticket2 = core2.pairing_ticket();
-            let bridge2 = IrohClefBridge::new(
-                core2,
-                "desktop-host",
-                None,
-                sock_path,
-                "secret-token",
-            )
-            .expect("create bridge2");
-            let env2 = IrohClefBridge::seal_clef_frame(
-                ticket2.pqc_public_key,
-                &frame,
-                b"aad2",
-            )
-            .expect("seal2");
-            let reply = bridge2.relay_envelope_to_solird(env2, b"aad2").expect("relay");
+            let bridge2 =
+                IrohClefBridge::new(core2, "desktop-host", None, sock_path, "secret-token")
+                    .expect("create bridge2");
+            let env2 = IrohClefBridge::seal_clef_frame(ticket2.pqc_public_key, &frame, b"aad2")
+                .expect("seal2");
+            let reply = bridge2
+                .relay_envelope_to_solird(env2, b"aad2")
+                .expect("relay");
             assert_eq!(reply.kind, 0x11);
             assert_eq!(reply.payload, b"clef-rpc-pong");
             server.join().expect("join server");

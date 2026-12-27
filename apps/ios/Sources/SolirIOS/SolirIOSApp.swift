@@ -2,6 +2,8 @@
 import SwiftUI
 import WebKit
 
+private let syncOperation = "i18n.sync"
+
 @available(iOS 17.0, *)
 public final class SolirSchemeHandler: NSObject, WKURLSchemeHandler {
     private var handleCache: [String: Data] = [:]
@@ -136,7 +138,7 @@ public struct SolirStaveWebCanvas: UIViewRepresentable {
             guard let body = message.body as? [String: Any] else { return }
             guard message.name == "solirBridge" else { return }
             let op = (body["op"] as? String) ?? (body["kind"] as? String)
-            if op == "i18n.sync" {
+            if op == syncOperation {
                 Task { @MainActor in
                     self.i18n.applySyncMessage(body)
                 }
@@ -210,15 +212,18 @@ public struct SolirIOSRootView: View {
     }
 
     private var canvasColor: Color {
-        colorScheme == .dark ? SolirIOSTheme.warmCharcoal : SolirIOSTheme.vellumPaper
+        if colorScheme == .dark { return SolirIOSTheme.warmCharcoal }
+        return SolirIOSTheme.vellumPaper
     }
 
     private var inkColor: Color {
-        colorScheme == .dark ? SolirIOSTheme.darkInk : SolirIOSTheme.lightInk
+        if colorScheme == .dark { return SolirIOSTheme.darkInk }
+        return SolirIOSTheme.lightInk
     }
 
     private var accentColor: Color {
-        colorScheme == .dark ? SolirIOSTheme.terracottaDark : SolirIOSTheme.terracotta
+        if colorScheme == .dark { return SolirIOSTheme.terracottaDark }
+        return SolirIOSTheme.terracotta
     }
 
     private func notifyWebViewApprovalDecision(approvalId: String, decision: String) {

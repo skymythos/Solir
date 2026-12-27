@@ -120,7 +120,7 @@ class SolirAndroidI18nStore(
                     strings.size >= SolirBundledI18n.KEY_COUNT &&
                     strings.none { it.isEmpty() }
 
-            if (canOverlay && strings != null) {
+            if (canOverlay) {
                 activeTable = strings
                 activeOverlayLocale = nextLocale
                 revision = pktRev

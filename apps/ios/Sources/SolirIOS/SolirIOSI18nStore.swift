@@ -34,7 +34,8 @@ public final class SolirIOSI18nStore {
 
         let osLocale = SolirBundledI18n.normalizeLocale(Locale.preferredLanguages.first ?? "en-US")
         let savedPref = uniffiAdapter?.kvGet(key: Self.prefKey)
-        let initialLocale = (savedPref == "en-US" || savedPref == "zh-CN") ? savedPref! : osLocale
+        var initialLocale = osLocale
+        if let savedPref, savedPref == "en-US" || savedPref == "zh-CN" { initialLocale = savedPref }
 
         if let raw = uniffiAdapter?.kvGet(key: Self.overlayKey),
            let data = raw.data(using: .utf8),
@@ -59,7 +60,8 @@ public final class SolirIOSI18nStore {
 
     public func t(_ key: SolirTextKey, _ params: [String: String] = [:]) -> String {
         let idx = key.rawValue
-        var out = idx < activeTable.count ? activeTable[idx] : SolirBundledI18n.enUS[idx]
+        var out = SolirBundledI18n.enUS[idx]
+        if activeTable.indices.contains(idx) { out = activeTable[idx] }
         for (k, v) in params {
             out = out.replacingOccurrences(of: "{{\(k)}}", with: v)
         }
@@ -80,15 +82,14 @@ public final class SolirIOSI18nStore {
         let acceptEpoch = pktEpoch >= otaEpoch
         guard acceptLocale || acceptEpoch else { return }
 
-        let nextLocale = acceptLocale ? pktLocale : locale
         if acceptLocale {
-            locale = nextLocale
+            locale = pktLocale
             prefSeq = pktPrefSeq
             if let pref = body["preference"] as? String {
                 if pref == "system" {
                     _ = uniffi?.kvRemove(key: Self.prefKey)
                 } else {
-                    uniffi?.kvSet(key: Self.prefKey, value: nextLocale)
+                    uniffi?.kvSet(key: Self.prefKey, value: locale)
                 }
             }
         }
@@ -96,7 +97,7 @@ public final class SolirIOSI18nStore {
         if acceptEpoch {
             otaEpoch = pktEpoch
             let canOverlay =
-                pktLocale == nextLocale
+                pktLocale == locale
                 && pktSchemaHash == SolirBundledI18n.schemaHash
                 && pktManifestSeq > SolirBundledI18n.bundledSeq
                 && (pktStrings?.count ?? 0) >= SolirBundledI18n.keyCount
@@ -105,7 +106,7 @@ public final class SolirIOSI18nStore {
                 let ov = IOSPersistedI18nOverlay(
                     epoch: pktEpoch,
                     manifestSeq: pktManifestSeq,
-                    locale: nextLocale,
+                    locale: locale,
                     schemaPrefixHash: pktSchemaHash,
                     revision: pktRevision,
                     strings: strings
@@ -119,13 +120,13 @@ public final class SolirIOSI18nStore {
                 }
             } else {
                 activeOverlay = nil
-                activeTable = SolirBundledI18n.table(for: nextLocale)
+                activeTable = SolirBundledI18n.table(for: locale)
                 revision = SolirBundledI18n.revision
                 _ = uniffi?.kvRemove(key: Self.overlayKey)
             }
-        } else if activeOverlay?.locale != nextLocale {
+        } else if activeOverlay?.locale != locale {
             activeOverlay = nil
-            activeTable = SolirBundledI18n.table(for: nextLocale)
+            activeTable = SolirBundledI18n.table(for: locale)
             revision = SolirBundledI18n.revision
             _ = uniffi?.kvRemove(key: Self.overlayKey)
         }
