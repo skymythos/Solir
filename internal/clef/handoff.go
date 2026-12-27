@@ -6,12 +6,24 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+)
+
+const (
+	handoffSuffix       = " ..."
+	handoffSuffixBytes  = len(handoffSuffix)
+	handoffTailBudget   = 5500
+	minHandoffExcerpt   = 32
+	handoffEntryBudget  = 1100
+	minReviewedSpace    = 64
+	reviewedPrefixLimit = 1024
+	minHandoffSummary   = 1350
 )
 
 const handoffBudget = 12 * 1024
@@ -99,10 +111,10 @@ func handoffExcerpt(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	if n <= 4 {
+	if n <= handoffSuffixBytes {
 		return ""
 	}
-	return strings.ToValidUTF8(s[:n-4], "") + " ..."
+	return strings.ToValidUTF8(s[:n-handoffSuffixBytes], "") + handoffSuffix
 }
 
 func historyExcerpts(h sessionlog.ThreadHistory, tool string) string {
@@ -115,8 +127,8 @@ func historyExcerpts(h sessionlog.ThreadHistory, tool string) string {
 		parts = append(parts, "Latest run: "+h.Latest.Tool+" / "+h.Latest.Status)
 	}
 	recent := []string{}
-	budget := 5500
-	for i := len(h.Tail) - 1; i >= 0 && budget > 32; i-- {
+	budget := handoffTailBudget
+	for i := len(h.Tail) - 1; i >= 0 && budget > minHandoffExcerpt; i-- {
 		ev := h.Tail[i]
 		if ev.Seq == h.First.Seq {
 			continue
@@ -126,12 +138,12 @@ func historyExcerpts(h sessionlog.ThreadHistory, tool string) string {
 		if !ok {
 			continue
 		}
-		text := handoffExcerpt(b.ToolId+" "+entry, min(1100, budget))
+		text := handoffExcerpt(b.ToolId+" "+entry, min(handoffEntryBudget, budget))
 		recent = append(recent, text)
 		budget -= len(text) + 1
 	}
-	for i := len(recent) - 1; i >= 0; i-- {
-		parts = append(parts, recent[i])
+	for _, r := range slices.Backward(recent) {
+		parts = append(parts, r)
 	}
 	return strings.Join(parts, "\n")
 }
@@ -143,12 +155,12 @@ func composeHandoff(reviewed, current, extra string) string {
 		return handoffExcerpt(current+extra, handoffBudget)
 	}
 	available := handoffBudget - len(header) - len(current) - len(extra) - 1
-	if available < 64 {
+	if available < minReviewedSpace {
 		return handoffExcerpt(current+extra, handoffBudget)
 	}
 	if len(reviewed) > available {
 		const omission = "\n[...]\n"
-		prefix := min(1024, available/4)
+		prefix := min(reviewedPrefixLimit, available/4)
 		tail := available - prefix - len(omission)
 		reviewed = strings.ToValidUTF8(reviewed[:prefix], "") + omission + strings.ToValidUTF8(reviewed[len(reviewed)-tail:], "")
 	}
@@ -209,7 +221,7 @@ func (g *Gateway) handoffProject(ctx context.Context, sess *clefpb.Session, h se
 		if _, err := fmt.Fprintf(hash, "%q/%x", f.Path, sha256.Sum256([]byte(f.Patch))); err != nil {
 			return "", err
 		}
-		if text.Len() < 1350 {
+		if text.Len() < minHandoffSummary {
 			text.WriteString("\n" + handoffExcerpt(f.Path, 256))
 		}
 	}

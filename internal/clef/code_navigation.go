@@ -5,13 +5,33 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/navigation"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+)
+
+const navigationReadLimit = 12 << 20
+
+const (
+	maxNavigationRequestID = 160
+	maxNavigationJobs      = 24
+	minNavigationCharge    = 4096
+)
+
+const (
+	navigationActionCancel  = "cancel"
+	navigationWorkspace     = "workspace"
+	navigationUnsupported   = "unsupported"
+	navigationCancelled     = "cancelled"
+	navigationPaused        = "paused"
+	navigationMissing       = "missing"
+	navigationUnavailable   = "unavailable"
+	navigationActionStatus  = "status"
+	navigationReady         = "ready"
+	navigationActionPrepare = "prepare"
 )
 
 type navRequest = clefpb.CodeNavigationRequest
@@ -25,24 +45,24 @@ func (g *Gateway) opCodeNavigation(ctx context.Context, conn *peerConn, req *cle
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	if in.GetRequestId() == "" || len(in.GetRequestId()) > 160 {
+	if in.GetRequestId() == "" || len(in.GetRequestId()) > maxNavigationRequestID {
 		return nil, navigation.ErrUnsupported
 	}
 	job := navigationJob{peer: conn, id: in.GetRequestId()}
-	if in.GetAction() == "cancel" {
+	if in.GetAction() == navigationActionCancel {
 		return g.navigation.cancel(job), nil
 	}
 	out := &navResponse{Language: navigation.Language(in.GetPath())}
 	sess, err := g.localToolCopy(in.GetProjectId(), in.GetSessionId())
 	if err != nil {
-		out.Status = "workspace"
+		out.Status = navigationWorkspace
 		return out, nil
 	}
 	if out.Language == "" {
-		out.Status = "unsupported"
+		out.Status = navigationUnsupported
 		return out, nil
 	}
-	lifetime, cancel := context.WithTimeout(ctx, navigationTimeout(out.Language))
+	lifetime, cancel := navigationBudget(out.Language).bind(ctx)
 	defer cancel()
 	server, err := g.beginNavigation(job, sess.GetWorktreePath(), &in, out, cancel)
 	if err != nil || out.Status != "" {
@@ -54,26 +74,19 @@ func (g *Gateway) opCodeNavigation(ctx context.Context, conn *peerConn, req *cle
 	return out, nil
 }
 
-func navigationTimeout(language string) time.Duration {
-	if language == "swift" {
-		return 38 * time.Second
-	}
-	return 18 * time.Second
-}
-
 func (n *navigationHost) cancel(job navigationJob) *navResponse {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if f, ok := n.jobs[job]; ok {
 		f.cancel()
-		return &navResponse{Status: "cancelled"}
+		return &navResponse{Status: navigationCancelled}
 	}
 	peer := job.peer
 	if len(peer.cancelledQueries) == 64 {
 		peer.cancelledQueries = slices.Delete(peer.cancelledQueries, 0, 1)
 	}
 	peer.cancelledQueries = append(peer.cancelledQueries, job.id)
-	return &navResponse{Status: "cancelled"}
+	return &navResponse{Status: navigationCancelled}
 }
 
 func (n *navigationHost) end(job navigationJob) {
@@ -98,7 +111,7 @@ func (g *Gateway) beginNavigation(job navigationJob, root string, in *navRequest
 	defer n.mu.Unlock()
 	if i := slices.Index(job.peer.cancelledQueries, job.id); i >= 0 {
 		job.peer.cancelledQueries = slices.Delete(job.peer.cancelledQueries, i, i+1)
-		out.Status = "cancelled"
+		out.Status = navigationCancelled
 		return navigation.Server{}, nil
 	}
 	opts, err := g.readNavigationOptions()
@@ -109,19 +122,19 @@ func (g *Gateway) beginNavigation(job navigationJob, root string, in *navRequest
 	g.navigationServerStatus(in.GetProjectId(), root, server, out)
 	switch {
 	case opts.paused(in.GetProjectId(), out.Language):
-		out.Status = "paused"
+		out.Status = navigationPaused
 	case server.Name == "":
-		out.Status = "missing"
+		out.Status = navigationMissing
 	case !out.Server.GetAvailable() || !g.serverLocation(server.Path):
-		out.Status = "unavailable"
+		out.Status = navigationUnavailable
 	case out.Server.GetMissingRuntime() != "":
 		out.Status = g.runtimeStatus(server)
-	case in.GetAction() == "status":
-		out.Status = "ready"
+	case in.GetAction() == navigationActionStatus:
+		out.Status = navigationReady
 	case !navigation.IsAction(in.GetAction()):
-		out.Status = "unsupported"
+		out.Status = navigationUnsupported
 	default:
-		if _, exists := n.jobs[job]; exists || len(n.jobs) >= 24 {
+		if _, exists := n.jobs[job]; exists || len(n.jobs) >= maxNavigationJobs {
 			return server, navigation.ErrBusy
 		}
 		n.jobs[job] = navigationFlight{project: in.GetProjectId(), language: out.Language, cancel: cancel}
@@ -173,7 +186,7 @@ func (g *Gateway) navigationDocument(ctx context.Context, sess *clefpb.Session, 
 		}
 		doc.Content = in.GetDraft()
 	}
-	if in.GetAction() == "prepare" {
+	if in.GetAction() == navigationActionPrepare {
 		return doc, nil
 	}
 	lines := strings.Split(doc.GetContent(), "\n")
@@ -237,7 +250,7 @@ func (g *Gateway) previewLocations(ctx context.Context, sess *clefpb.Session, do
 		return
 	}
 	known := map[string]navigationPreview{doc.GetRelPath(): {revision: doc.GetRevision(), lines: strings.Split(doc.GetContent(), "\n")}}
-	budget := int64(12 << 20)
+	budget := int64(navigationReadLimit)
 	for _, loc := range locations {
 		if ctx.Err() != nil {
 			return
@@ -261,7 +274,7 @@ func (g *Gateway) readNavigationPreview(ctx context.Context, sess *clefpb.Sessio
 	if err != nil {
 		return navigationPreview{}
 	}
-	*budget -= max(4096, doc.GetTotalSize())
+	*budget -= max(minNavigationCharge, doc.GetTotalSize())
 	return navigationPreview{revision: doc.GetRevision(), lines: strings.Split(doc.GetContent(), "\n")}
 }
 

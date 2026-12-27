@@ -11,6 +11,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
@@ -66,7 +67,7 @@ func (g *Gateway) offerPrediction(in *clefpb.SendPromptRequest, run string, pred
 	g.runStateMu.Lock()
 	defer g.runStateMu.Unlock()
 	a := g.sessionActivity[s.Id]
-	if a.runID != run || a.status != "running" || a.prediction != nil || g.baseCtx.Err() != nil {
+	if a.runID != run || a.status != sessionlog.RunRunning || a.prediction != nil || g.baseCtx.Err() != nil {
 		return
 	}
 	a.prediction = &sessionPrediction{
@@ -122,7 +123,7 @@ func (g *Gateway) forgetPrediction(sid, run string, epoch int64) {
 
 func (a sessionActivity) predictionMatches(in *clefpb.SessionPredictionRequest) bool {
 	p := a.prediction
-	return p != nil && p.run == in.RunId && p.epoch == in.ExpectedEpoch && a.status == "done" && time.Now().Before(p.expires)
+	return p != nil && p.run == in.RunId && p.epoch == in.ExpectedEpoch && a.status == sessionlog.RunDone && time.Now().Before(p.expires)
 }
 
 func (a sessionActivity) predictionCurrent(s *clefpb.Session) bool {
@@ -130,7 +131,7 @@ func (a sessionActivity) predictionCurrent(s *clefpb.Session) bool {
 	if s.Epoch != p.epoch || s.ProjectId != p.project || s.AgentProfileId != p.profile || s.PendingApproval {
 		return false
 	}
-	return completedRun(s.LatestRun, p.run) && s.ToolId == a.tool && s.Model == a.model && s.GetGoal().GetStatus() != "active"
+	return completedRun(s.LatestRun, p.run) && s.ToolId == a.tool && s.Model == a.model && s.GetGoal().GetStatus() != goalActive
 }
 
 func (g *Gateway) currentPrediction(in *clefpb.SessionPredictionRequest) *sessionPrediction {
@@ -154,7 +155,7 @@ func (g *Gateway) currentPrediction(in *clefpb.SessionPredictionRequest) *sessio
 }
 
 func (g *Gateway) readPrediction(ctx context.Context, sid string, p *sessionPrediction) {
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	ctx, cancel := promptPredictionBudget.bind(ctx)
 	defer cancel()
 	g.runStateMu.Lock()
 	if g.sessionActivity[sid].prediction != p {

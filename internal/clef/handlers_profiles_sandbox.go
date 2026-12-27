@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -29,7 +30,7 @@ func (g *Gateway) opSandboxProfileList(_ context.Context, _ *peerConn, _ *clefpb
 	if g.cfg.Policy == nil {
 		return &clefpb.SandboxProfileListResponse{}, nil
 	}
-	return sandboxProfileListToPB(g.cfg.Policy.Snapshot()), nil
+	return projection.SandboxProfiles(g.cfg.Policy.Snapshot()), nil
 }
 
 func (g *Gateway) opSandboxProfileUpsert(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -116,7 +117,7 @@ func (g *Gateway) opSandboxProfileSetActive(_ context.Context, conn *peerConn, r
 			return nil, err
 		}
 	}
-	return sandboxPolicyToPB(g.cfg.Policy.Snapshot(), g.cfg.UserHome), nil
+	return projection.SandboxSettings(g.cfg.Policy.Snapshot(), g.cfg.UserHome), nil
 }
 
 func (g *Gateway) setDefaultSandboxProfile(profileID string) (*clefpb.SandboxSettings, error) {
@@ -153,7 +154,7 @@ func (g *Gateway) opSandboxProfileSetFailover(_ context.Context, conn *peerConn,
 }
 
 func (g *Gateway) publishSandboxSettingsUpdate() *clefpb.SandboxSettings {
-	out := sandboxPolicyToPB(g.cfg.Policy.Snapshot(), g.cfg.UserHome)
+	out := projection.SandboxSettings(g.cfg.Policy.Snapshot(), g.cfg.UserHome)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
 	return out
 }

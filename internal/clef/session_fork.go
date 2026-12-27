@@ -17,6 +17,11 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
+const (
+	forkExcerptBudget = 16 * 1024
+	minForkExcerpt    = 32
+)
+
 func (g *Gateway) opSessionFork(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ForkSessionRequest
 	if err := proto.Unmarshal(req.Payload, &in); err != nil {
@@ -154,7 +159,7 @@ func (g *Gateway) copyForkHistory(ctx context.Context, fork *clefpb.Session, anc
 	if point.Turn.Receiver != "" && point.Turn.Receiver != origin.Receiver {
 		return errors.New("review the conversation destination before branching")
 	}
-	if point.Turn.Status == "done" {
+	if point.Turn.Status == sessionlog.RunDone {
 		origin.Native = point.Turn.Native
 	}
 	if fork.SideChat {
@@ -173,9 +178,9 @@ func (g *Gateway) copyForkHistory(ctx context.Context, fork *clefpb.Session, anc
 }
 
 func parentExcerpt(events []sessionlog.EventEnvelope, origin sessionlog.Origin) string {
-	tool, left := origin.Tool, 16*1024
+	tool, left := origin.Tool, forkExcerptBudget
 	var parts []string
-	for i := len(events) - 1; i >= 0 && left > 32; i-- {
+	for i := len(events) - 1; i >= 0 && left > minForkExcerpt; i-- {
 		ev := events[i]
 		if ev.BlockKind != sessionlog.BlockText {
 			continue
@@ -193,7 +198,7 @@ func parentExcerpt(events []sessionlog.EventEnvelope, origin sessionlog.Origin) 
 			left -= len(part) + 2
 		}
 		if ev.Run != nil && ev.Run.Reviewed != "" {
-			if left > 32 {
+			if left > minForkExcerpt {
 				parts = append(parts, handoffExcerpt(ev.Run.Reviewed, left))
 			}
 			break

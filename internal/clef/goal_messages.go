@@ -8,6 +8,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const maxGoalSignalSize = len("[goal-complete]")
+
+const (
+	phaseGoalStart        = "goal_start"
+	phaseGoalContinuation = "goal_continuation"
+)
+
 type goalTurnKey struct{}
 type goalTurn struct {
 	instruction string
@@ -15,9 +22,9 @@ type goalTurn struct {
 }
 
 func newGoalTurn(goal *clefpb.SessionGoal) goalTurn {
-	phase := "goal_start"
+	phase := phaseGoalStart
 	if goal.TimeUsedMs > 0 || goal.TokensUsed > 0 || goal.RunId != "" {
-		phase = "goal_continuation"
+		phase = phaseGoalContinuation
 	}
 	return goalTurn{instruction: goalInstruction(goal), phase: phase}
 }
@@ -57,7 +64,7 @@ func (goal goalTurn) visibleDelta(text *activeTextStream, delta string) string {
 	text.pending = ""
 	last := strings.LastIndexByte(chunk, '\n') + 1
 	fragment := strings.TrimSpace(chunk[last:])
-	if fragment == "" || len(fragment) > 15 {
+	if fragment == "" || len(fragment) > maxGoalSignalSize {
 		return chunk
 	}
 	for _, signal := range []string{"[goal-complete]", "[goal-continue]", "[goal-blocked]"} {

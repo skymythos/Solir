@@ -4,9 +4,9 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
@@ -35,7 +35,7 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 			Id:                   id,
 			Name:                 name,
 			Cmd:                  id,
-			Capabilities:         agentCapabilities(g.adapters.Capabilities(id)),
+			Capabilities:         projection.AgentCapabilities(g.adapters.Capabilities(id)),
 			Path:                 entry.BinaryPath,
 			Ver:                  entry.Version,
 			DefaultModel:         cat.DefaultModel,
@@ -64,7 +64,7 @@ func resolveBootstrapCLICatalog(id string, entry tools.ToolEntry) tools.RuntimeM
 		return tools.RuntimeModelCatalog{Models: []string{model}, DefaultModel: model}
 	}
 	if id == "agy" && entry.Installed && entry.BinaryPath != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := catalogProbeBudget.bind(context.Background())
 		defer cancel()
 		return tools.CatalogForCLIWithBinary(ctx, id, entry.BinaryPath)
 	}

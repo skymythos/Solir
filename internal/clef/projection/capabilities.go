@@ -1,4 +1,4 @@
-package clef
+package projection
 
 import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
@@ -18,7 +18,7 @@ func capabilityMode(mode adapters.CapabilityMode) clefpb.CapabilityMode {
 	}
 }
 
-func agentCapabilities(c adapters.Capabilities) *clefpb.AgentCapabilities {
+func AgentCapabilities(c adapters.Capabilities) *clefpb.AgentCapabilities {
 	result := &clefpb.AgentCapabilities{
 		Streaming:            capabilityMode(c.Streaming),
 		ToolEvents:           capabilityMode(c.ToolEvents),
@@ -44,8 +44,4 @@ func agentCapabilities(c adapters.Capabilities) *clefpb.AgentCapabilities {
 		result.CurrentModel, result.CurrentEffort = o.CurrentModel, o.CurrentEffort
 	}
 	return result
-}
-
-func compactTargetMatches(in *clefpb.CompactSessionRequest, s *clefpb.Session) bool {
-	return in.ExpectedToolId != "" && in.ExpectedToolId == s.ToolId && in.ExpectedRevision == s.Revision
 }

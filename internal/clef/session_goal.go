@@ -13,6 +13,24 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const (
+	maxGoalRunes  = 12000
+	maxGoalTokens = 10000000
+)
+
+const (
+	goalPaused        = "paused"
+	goalActive        = "active"
+	goalComplete      = "complete"
+	goalBudgetLimited = "budgetLimited"
+	goalClear         = "clear"
+	goalSet           = "set"
+	goalReplace       = "replace"
+	goalEdit          = "edit"
+	goalResume        = "resume"
+	goalPause         = "pause"
+)
+
 type goalPermit struct {
 	target *clefpb.SendPromptRequest
 	role   string
@@ -24,12 +42,12 @@ func stopGoal(sess *clefpb.Session, reason string) {
 	if goal == nil {
 		return
 	}
-	active := goal.Status == "active"
+	active := goal.Status == goalActive
 	if !active && goal.RunId == "" {
 		return
 	}
 	if active {
-		goal.Status = "paused"
+		goal.Status = goalPaused
 		goal.Reason = reason
 	}
 	goal.RunId = ""
@@ -134,7 +152,7 @@ func (g *Gateway) updateGoal(ctx context.Context, conn *peerConn, in *clefpb.Ses
 		return nil, err
 	}
 	var permit *goalPermit
-	if s.Goal.GetStatus() == "active" {
+	if s.Goal.GetStatus() == goalActive {
 		permit, err = g.permitGoal(conn, s, in.Target)
 		if err != nil {
 			return nil, err
@@ -152,31 +170,31 @@ func (g *Gateway) updateGoal(ctx context.Context, conn *peerConn, in *clefpb.Ses
 }
 
 func (g *Gateway) changeGoal(s *clefpb.Session, in *clefpb.SessionGoalRequest) error {
-	if in.Action == "clear" {
+	if in.Action == goalClear {
 		s.Goal = nil
 		return nil
 	}
-	if in.Action == "set" || in.Action == "replace" || in.Action == "edit" {
+	if in.Action == goalSet || in.Action == goalReplace || in.Action == goalEdit {
 		return g.editGoal(s, in)
 	}
-	if s.Goal == nil || s.Goal.Status == "complete" {
+	if s.Goal == nil || s.Goal.Status == goalComplete {
 		return historyChanged()
 	}
 	switch in.Action {
-	case "resume":
-		if s.Goal.TokensUsed >= s.Goal.BudgetTokens || s.Goal.Status == "active" {
+	case goalResume:
+		if s.Goal.TokensUsed >= s.Goal.BudgetTokens || s.Goal.Status == goalActive {
 			return historyChanged()
 		}
-		s.Goal.Status = "active"
+		s.Goal.Status = goalActive
 		s.Goal.Reason = ""
 		s.Goal.Epoch = s.Epoch
 		s.Goal.StartedAtMs = 0
-	case "pause":
-		s.Goal.Status = "paused"
+	case goalPause:
+		s.Goal.Status = goalPaused
 		s.Goal.Reason = "user"
 		s.Goal.StartedAtMs = 0
-	case "complete":
-		s.Goal.Status = "complete"
+	case goalComplete:
+		s.Goal.Status = goalComplete
 		s.Goal.Reason = "user"
 		s.Goal.StartedAtMs = 0
 	default:
@@ -187,23 +205,23 @@ func (g *Gateway) changeGoal(s *clefpb.Session, in *clefpb.SessionGoalRequest) e
 
 func (g *Gateway) editGoal(s *clefpb.Session, in *clefpb.SessionGoalRequest) error {
 	name := strings.TrimSpace(in.Objective)
-	if name == "" || utf8.RuneCountInString(name) > 12000 || g.scrubber.ScrubString(name) != name {
+	if name == "" || utf8.RuneCountInString(name) > maxGoalRunes || g.scrubber.ScrubString(name) != name {
 		return errors.New("invalid or sensitive goal")
 	}
-	if in.BudgetTokens < 1 || in.BudgetTokens > 10000000 {
+	if in.BudgetTokens < 1 || in.BudgetTokens > maxGoalTokens {
 		return errors.New("invalid token budget")
 	}
-	if (s.Goal == nil) != (in.Action == "set") {
+	if (s.Goal == nil) != (in.Action == goalSet) {
 		return historyChanged()
 	}
-	goal := &clefpb.SessionGoal{Objective: name, Status: "active", BudgetTokens: in.BudgetTokens, Epoch: s.Epoch}
-	if in.Action == "edit" {
+	goal := &clefpb.SessionGoal{Objective: name, Status: goalActive, BudgetTokens: in.BudgetTokens, Epoch: s.Epoch}
+	if in.Action == goalEdit {
 		goal.RunId = s.Goal.RunId
 		goal.TimeUsedMs = s.Goal.TimeUsedMs
 		goal.TokensUsed = s.Goal.TokensUsed
-		goal.Status = "paused"
+		goal.Status = goalPaused
 		if goal.TokensUsed >= goal.BudgetTokens {
-			goal.Status = "budgetLimited"
+			goal.Status = goalBudgetLimited
 		}
 	}
 	s.Goal = goal

@@ -151,13 +151,13 @@ func (g *Gateway) repositoryLog(ctx context.Context, conn *peerConn, in *pb.GitL
 		return nil, err
 	}
 	switch in.Action {
-	case "source":
+	case gitSource:
 		source, err := g.sourceLink(ctx, loc, in.SourcePath)
 		if err != nil {
 			return nil, err
 		}
 		return &pb.GitLogAndSyncResponse{RootKey: in.RootKey, SourceUrl: source}, nil
-	case "log":
+	case gitLog:
 		return readGitLog(ctx, loc.dir, in)
 	}
 	return nil, protectedReview()

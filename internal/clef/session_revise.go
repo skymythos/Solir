@@ -48,7 +48,7 @@ func hasReplacement(in *clefpb.SendPromptRequest, key string) bool {
 }
 
 func (g *Gateway) canRevise(sess *clefpb.Session, in *clefpb.SendPromptRequest) error {
-	if current := g.sessionSnapshot(sess.Id); current == nil || current.Goal.GetStatus() == "active" || current.Revision != in.ExpectedRevision {
+	if current := g.sessionSnapshot(sess.Id); current == nil || current.Goal.GetStatus() == goalActive || current.Revision != in.ExpectedRevision {
 		return historyChanged()
 	}
 	if in.WorkspaceMode == "" || in.WorkspaceMode == "coordinate" || in.HandoffConfirmed {

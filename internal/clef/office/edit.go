@@ -15,6 +15,11 @@ import (
 	pb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
+const (
+	maxEditBytes        = 65536
+	firstPrintableASCII = 32
+)
+
 type replacement struct {
 	slot
 	data []byte
@@ -116,11 +121,11 @@ func (b *Book) replacement(edit *pb.DocumentEdit) (replacement, error) {
 }
 
 func (b *Book) editableText(text string) bool {
-	return len(text) <= 65536 && utf8.ValidString(text) && !strings.ContainsFunc(text, invalidCharacter) && b.scrub(text) == text
+	return len(text) <= maxEditBytes && utf8.ValidString(text) && !strings.ContainsFunc(text, invalidCharacter) && b.scrub(text) == text
 }
 
 func invalidCharacter(r rune) bool {
-	return r != '\n' && r != '\t' && r != '\r' && r < 32 || r == '\uffff' || r == '\ufffe'
+	return r != '\n' && r != '\t' && r != '\r' && r < firstPrintableASCII || r == '\uffff' || r == '\ufffe'
 }
 
 var cellTag = regexp.MustCompile(`^<([a-zA-Z0-9_]+:)?c(?:\s|/|>)`)

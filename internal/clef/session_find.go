@@ -15,6 +15,11 @@ import (
 )
 
 const (
+	maxSearchQueryBytes = 1024
+	maxSessionMatches   = 10000
+)
+
+const (
 	findPageSize   = 500
 	maxFindMatches = 1000
 )
@@ -25,7 +30,7 @@ type conversationPattern struct {
 }
 
 func parseConversationPattern(in *clefpb.SessionSearchRequest) (conversationPattern, error) {
-	if len(in.Query) > 1024 || in.Query == "" {
+	if len(in.Query) > maxSearchQueryBytes || in.Query == "" {
 		return conversationPattern{}, errors.New("invalid search length")
 	}
 	pattern := in.Query
@@ -151,7 +156,7 @@ func (p conversationPattern) appendMatches(result *clefpb.SessionSearchResponse,
 	}
 	slices.Reverse(hits)
 	room := limit - len(result.Hits)
-	if len(hits) > room || len(matches) > 10000 {
+	if len(hits) > room || len(matches) > maxSessionMatches {
 		result.Truncated = true
 		result.NextBeforeSeq = 0
 	}

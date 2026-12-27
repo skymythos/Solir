@@ -14,6 +14,8 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
+const automationCompleted = "completed"
+
 func sortByName[T interface{ GetName() string }](items []T) []T {
 	slices.SortStableFunc(items, func(a, b T) int {
 		return strings.Compare(strings.ToLower(a.GetName()), strings.ToLower(b.GetName()))
@@ -317,7 +319,7 @@ func (g *Gateway) finalizeAutomationRun(
 			finished.SessionId = sessionID
 		}
 		finished.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-		finished.Status = "completed"
+		finished.Status = automationCompleted
 		if runErr != nil {
 			finished.Status = automations.StatusFailed
 		}

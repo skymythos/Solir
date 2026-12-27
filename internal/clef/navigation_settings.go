@@ -15,6 +15,16 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
+const (
+	navigationSettingRemove   = "remove"
+	navigationSettingGlobal   = "global"
+	navigationSettingProject  = "project"
+	navigationSettingLanguage = "language"
+	navigationSettingRegister = "register"
+	navigationSettingDiscover = "discover"
+	navigationSettingList     = "list"
+)
+
 type navigationHost struct {
 	mu       sync.Mutex
 	pool     *navigation.Pool
@@ -118,7 +128,7 @@ func (g *Gateway) changeServer(opts *navigationOptions, in *clefpb.NavigationSet
 	if old.Key != "" && g.navigation.pool.Active(old.Key) {
 		return errServerActive
 	}
-	if in.GetAction() == "remove" {
+	if in.GetAction() == navigationSettingRemove {
 		if old.Key == "" || in.GetServerKey() != old.Key {
 			return navigation.ErrUnavailable
 		}
@@ -140,19 +150,19 @@ func (g *Gateway) changeServer(opts *navigationOptions, in *clefpb.NavigationSet
 func (g *Gateway) changeNavigation(opts *navigationOptions, in *clefpb.NavigationSettingsRequest) error {
 	lang, pid, enabled := in.GetLanguage(), in.GetProjectId(), in.GetEnabled()
 	switch in.GetAction() {
-	case "global":
+	case navigationSettingGlobal:
 		opts.Enabled = enabled
-	case "project":
+	case navigationSettingProject:
 		if pid == "" || g.projectSnapshot(pid) == nil {
 			return protectedReview()
 		}
 		opts.PausedProjects = pausedItems(opts.PausedProjects, pid, enabled)
-	case "language":
+	case navigationSettingLanguage:
 		if !navigation.Supported(lang) {
 			return navigation.ErrUnsupported
 		}
 		opts.PausedLanguages = pausedItems(opts.PausedLanguages, lang, enabled)
-	case "register", "remove":
+	case navigationSettingRegister, navigationSettingRemove:
 		if err := g.changeServer(opts, in); err != nil {
 			return err
 		}
@@ -166,10 +176,10 @@ func (g *Gateway) changeNavigation(opts *navigationOptions, in *clefpb.Navigatio
 func (n *navigationHost) invalidate(in *clefpb.NavigationSettingsRequest, old navigation.Server) {
 	match := func(job navigationFlight) bool { return job.language == in.GetLanguage() }
 	switch in.GetAction() {
-	case "project":
+	case navigationSettingProject:
 		n.pool.StopProject(in.GetProjectId())
 		match = func(job navigationFlight) bool { return job.project == in.GetProjectId() }
-	case "global":
+	case navigationSettingGlobal:
 		n.pool.Stop("")
 		match = func(navigationFlight) bool { return true }
 	default:
@@ -209,13 +219,13 @@ func (g *Gateway) opNavigationSettings(_ context.Context, conn *peerConn, req *c
 	}
 	var candidates []*clefpb.LanguageServer
 	switch in.GetAction() {
-	case "discover":
+	case navigationSettingDiscover:
 		for _, candidate := range navigation.Candidates(in.GetLanguage(), g.cfg.UserHome) {
 			if g.serverLocation(candidate.Path) {
 				candidates = append(candidates, g.languageServer(candidate))
 			}
 		}
-	case "list":
+	case navigationSettingList:
 	default:
 		old := opts.server(in.GetLanguage())
 		if err := g.changeNavigation(&opts, &in); err != nil {

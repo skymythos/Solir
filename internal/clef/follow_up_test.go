@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"google.golang.org/protobuf/proto"
@@ -185,7 +186,7 @@ func TestSteerFallback(t *testing.T) {
 				t.Fatal(err)
 			}
 			<-a.started
-			f := &clefpb.FollowUpContext{RunId: run.RunId, ToolId: first.ToolId, WorkspaceMode: first.WorkspaceMode, MountedSkills: []string{A2UIBuiltinSkillName}, MountedMcps: []string{"docs"}, CollaborationMode: "plan"}
+			f := &clefpb.FollowUpContext{RunId: run.RunId, ToolId: first.ToolId, WorkspaceMode: first.WorkspaceMode, MountedSkills: []string{a2ui.SkillName}, MountedMcps: []string{"docs"}, CollaborationMode: "plan"}
 			req := &clefpb.SessionSteerRequest{SessionId: sid, ExpectedRunId: run.RunId, Prompt: "second", FollowUp: f}
 			if tc.name == "older client" {
 				req.FollowUp = nil

@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 func (g *Gateway) finishTurnSnapshot(sid, run string) {
@@ -16,7 +16,7 @@ func (g *Gateway) finishTurnSnapshot(sid, run string) {
 	if !ok || cp.TreeSHA == "" || cp.AfterTree != "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(g.baseCtx, 10*time.Second)
+	ctx, cancel := turnSnapshotBudget.bind(g.baseCtx)
 	defer cancel()
 	g.worktreeMu.Lock()
 	defer g.worktreeMu.Unlock()
@@ -90,7 +90,7 @@ func (g *Gateway) reviewRun(in *clefpb.ProjectDiffRequest, sess *clefpb.Session)
 	if in.Source == "last-turn" && run == "" {
 		history := g.cfg.Sessions.History(sess.Id)
 		last := history.Latest
-		if last.Status == "accepted" || last.Status == "running" {
+		if last.Status == sessionlog.RunAccepted || last.Status == sessionlog.RunRunning {
 			last = history.Previous
 		}
 		run = last.ID

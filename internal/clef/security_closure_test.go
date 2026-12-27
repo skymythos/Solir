@@ -25,6 +25,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
@@ -178,7 +179,7 @@ func (h *securityApprovalHarness) handleApprovalRPC(body []byte) {
 	case h.reqCh <- &apReq:
 	default:
 	}
-	msg := auth.ApprovalSignMessage(apReq.GetChallengeHash(), apReq.GetNonce(), grantScopeName(scope))
+	msg := auth.ApprovalSignMessage(apReq.GetChallengeHash(), apReq.GetNonce(), projection.GrantScopeName(scope))
 	sig := ed25519.Sign(h.priv, msg)
 	replyBytes, err := proto.Marshal(&clefpb.ApprovalReply{
 		ApprovalId:   apReq.GetApprovalId(),

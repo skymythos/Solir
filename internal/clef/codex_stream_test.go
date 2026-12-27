@@ -238,11 +238,13 @@ func respondCodexTestApproval(conn net.Conn, frameBody []byte, pubHex string, pr
 	}
 }
 
+const stubCodexVersion = "0.177.1"
+
 func setupCodexBinaryAndAuth(t *testing.T, gw *Gateway, writeAuth bool) string {
 	t.Helper()
 	binDir := t.TempDir()
 	fakeBin := filepath.Join(binDir, "codex")
-	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\necho codex-cli 0.177.1\n"), 0o700); err != nil {
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\necho codex-cli "+stubCodexVersion+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := gw.cfg.Tools.SetCustomPath("codex", fakeBin); err != nil {

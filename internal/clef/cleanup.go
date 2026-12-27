@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
 const (
@@ -437,34 +438,12 @@ func isContainedNonSymlinkPath(baseRoot, target string) bool {
 	}
 	cleanBase := filepath.Clean(baseRoot)
 	cleanTarget := filepath.Clean(target)
-	if !isStrictChildCleanupPath(cleanBase, cleanTarget) {
-		return false
-	}
-	if !verifyNoSymlinksFromBase(cleanBase, cleanTarget) {
+	if err := sandbox.CheckChildPath(cleanBase, cleanTarget); err != nil {
 		return false
 	}
 	resolvedBase := canonicalCleanupPath(cleanBase)
 	resolvedTarget := canonicalCleanupPath(cleanTarget)
-	return isStrictChildCleanupPath(resolvedBase, resolvedTarget)
-}
-
-func verifyNoSymlinksFromBase(cleanBase, cleanTarget string) bool {
-	rel, err := filepath.Rel(cleanBase, cleanTarget)
-	if err != nil {
-		return false
-	}
-	cur := cleanBase
-	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
-		if part == "" || part == "." {
-			continue
-		}
-		cur = filepath.Join(cur, part)
-		info, lErr := os.Lstat(cur)
-		if lErr != nil || info.Mode()&os.ModeSymlink != 0 {
-			return false
-		}
-	}
-	return true
+	return sandbox.IsStrictChildPath(resolvedBase, resolvedTarget)
 }
 
 func canonicalCleanupPath(p string) string {
@@ -473,17 +452,6 @@ func canonicalCleanupPath(p string) string {
 		return filepath.Clean(resolved)
 	}
 	return clean
-}
-
-func isStrictChildCleanupPath(base, target string) bool {
-	rel, err := filepath.Rel(base, target)
-	if err != nil {
-		return false
-	}
-	if rel == "." || rel == ".." {
-		return false
-	}
-	return !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func isSingleSafeSegment(raw string) bool {

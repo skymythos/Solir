@@ -160,15 +160,12 @@ func (g *Gateway) opSessionQueueUpsert(_ context.Context, conn *peerConn, req *c
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	sess, err := g.activeSession(in.GetSessionId())
+	sess, labels, err := g.promptSession(&in)
 	if err != nil {
 		return nil, err
 	}
-	if err := g.checkPromptAttachments(sess, in.GetAttachments()); err != nil {
-		return nil, err
-	}
 	in.SessionId = sess.GetId()
-	in.AttachmentNames = g.attachmentLabels(in.AttachmentNames, len(in.Attachments))
+	in.AttachmentNames = labels
 	in.ItemId = strings.TrimSpace(in.ItemId)
 	unlock := g.lockQueue(in.SessionId)
 	defer unlock()
@@ -202,12 +199,9 @@ func (g *Gateway) publishQueue(sid string, items []*clefpb.QueuedMessage) *clefp
 
 func (g *Gateway) opSessionQueueList(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SessionQueueListRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	sid, err := parseSessionRequest(req, &in)
+	if err != nil {
 		return nil, err
-	}
-	sid := strings.TrimSpace(in.GetSessionId())
-	if sid == "" {
-		return nil, errors.New("session_id is required")
 	}
 	return &clefpb.SessionQueueListResponse{
 		SessionId: sid,
@@ -217,51 +211,23 @@ func (g *Gateway) opSessionQueueList(_ context.Context, _ *peerConn, req *clefpb
 
 func (g *Gateway) opSessionSetPinned(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SetSessionPinnedRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	sid := strings.TrimSpace(in.GetSessionId())
-	if sid == "" {
-		return nil, errors.New("session_id is required")
-	}
-	g.stateMu.Lock()
-	orig, ok := g.sessionsMeta[sid]
-	var sess *clefpb.Session
-	if ok {
-		sess = proto.CloneOf(orig)
-		sess.Pinned = in.GetPinned()
-		sess.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-		g.sessionsMeta[sid] = sess
-	}
-	g.stateMu.Unlock()
-	if !ok {
-		return nil, fmt.Errorf("session %q not found", sid)
-	}
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, sess)
-	return sess, nil
+	return g.updateSessionSetting(req, &in, func(sess *clefpb.Session) { sess.Pinned = in.GetPinned() })
 }
 
 func (g *Gateway) opOrchestrationDagGet(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.DagGetRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	pid, err := parseProjectRequest(req, &in)
+	if err != nil {
 		return nil, err
-	}
-	pid := strings.TrimSpace(in.GetProjectId())
-	if pid == "" {
-		return nil, errors.New("project_id is required")
 	}
 	return g.orch.GetDAG(pid), nil
 }
 
 func (g *Gateway) opOrchestrationDagDispatch(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.DagDispatchRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	pid, err := parseProjectRequest(req, &in)
+	if err != nil {
 		return nil, err
-	}
-	pid := strings.TrimSpace(in.GetProjectId())
-	if pid == "" {
-		return nil, errors.New("project_id is required")
 	}
 	if in.GetPrompt() != "" {
 		return nil, errors.New("automatic dispatch is unavailable")

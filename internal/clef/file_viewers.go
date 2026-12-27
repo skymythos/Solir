@@ -16,6 +16,29 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
+const (
+	maxViewerReceipts     = 128
+	viewerReceiptLifetime = 5 * time.Minute
+	minExtensionBytes     = 2
+	maxExtensionBytes     = 32
+	maxActiveViewers      = 4
+)
+
+const (
+	viewerStale         = "stale"
+	viewerActionBuiltin = "builtin"
+	viewerUnavailable   = "unavailable"
+	viewerFailed        = "failed"
+	viewerReady         = "ready"
+	viewerActionInspect = "inspect"
+	viewerBuiltin       = "builtin"
+	viewerBusy          = "busy"
+	viewerActionOpen    = "open"
+	viewerActionCommit  = "commit"
+	viewerAsk           = "ask"
+	viewerCommitted     = "committed"
+)
+
 type viewerRequest = clefpb.FileViewerRequest
 type viewerResponse = clefpb.FileViewerResponse
 
@@ -58,11 +81,11 @@ func (s *viewerSelection) issue(action string) string {
 			delete(list, id)
 		}
 	}
-	if len(list) >= 128 {
+	if len(list) >= maxViewerReceipts {
 		return ""
 	}
 	key := rand.Text()
-	list[key] = viewerReceipt{s.subject(action), now.Add(5 * time.Minute), s.next}
+	list[key] = viewerReceipt{s.subject(action), now.Add(viewerReceiptLifetime), s.next}
 	return key
 }
 
@@ -92,13 +115,13 @@ func (g *Gateway) opFileViewer(ctx context.Context, conn *peerConn, req *clefpb.
 	if err != nil || in.GetRevision() == "" {
 		return nil, protectedReview()
 	}
-	out := &viewerResponse{Revision: in.GetRevision(), Status: "stale"}
+	out := &viewerResponse{Revision: in.GetRevision(), Status: viewerStale}
 	ext := strings.ToLower(filepath.Ext(in.GetPath()))
-	if len(ext) < 2 || len(ext) > 32 {
+	if len(ext) < minExtensionBytes || len(ext) > maxExtensionBytes {
 		return out, nil
 	}
 	s := viewerSelection{peer: conn, request: &in, extension: ext, settings: g.workbenchPath("viewer-" + workbenchKey(ext))}
-	if in.GetAction() == "builtin" {
+	if in.GetAction() == viewerActionBuiltin {
 		_, err := g.selectViewer(&s, out)
 		return out, err
 	}
@@ -130,11 +153,11 @@ func (g *Gateway) renderViewer(ctx context.Context, s *viewerSelection, data []b
 	in := s.request
 	format, content, err := g.pluginsReg.ViewFile(ctx, s.next.Handler, s.extension, data)
 	if errors.Is(err, sandbox.ErrOfflineUnavailable) {
-		out.Status = "unavailable"
+		out.Status = viewerUnavailable
 		return out, nil
 	}
 	if err != nil || g.scrubber.ScrubString(content) != content {
-		out.Status = "failed"
+		out.Status = viewerFailed
 		return out, nil
 	}
 	sess, err := g.localToolCopy(in.GetProjectId(), in.GetSessionId())
@@ -147,7 +170,7 @@ func (g *Gateway) renderViewer(ctx context.Context, s *viewerSelection, data []b
 	if err := g.finishViewer(s, out); err != nil {
 		return nil, err
 	}
-	if out.GetStatus() == "ready" {
+	if out.GetStatus() == viewerReady {
 		out.Format, out.Content = format, content
 	}
 	return out, nil
@@ -155,7 +178,7 @@ func (g *Gateway) renderViewer(ctx context.Context, s *viewerSelection, data []b
 
 func (g *Gateway) viewerChoice(s *viewerSelection) string {
 	in := s.request
-	if in.GetAction() != "inspect" || in.GetHandler() != "" {
+	if in.GetAction() != viewerActionInspect || in.GetHandler() != "" {
 		return in.GetHandler()
 	}
 	if s.current.Generation > 0 && s.current.Handler == "" {
@@ -171,15 +194,15 @@ func (g *Gateway) selectViewer(s *viewerSelection, out *viewerResponse) (bool, e
 		return false, err
 	}
 	in := s.request
-	if in.GetAction() == "builtin" {
-		out.Status = "builtin"
+	if in.GetAction() == viewerActionBuiltin {
+		out.Status = viewerBuiltin
 		return false, statefile.WriteJSON(s.settings, viewerPreference{Generation: s.current.Generation + 1})
 	}
 	s.next = viewerPreference{Handler: g.viewerChoice(s), Generation: s.current.Generation}
 	if !g.pluginsReg.HasViewer(s.next.Handler, s.extension) {
-		out.Status = "unavailable"
-		if in.GetAction() == "inspect" && in.GetHandler() == "" {
-			out.Status = "builtin"
+		out.Status = viewerUnavailable
+		if in.GetAction() == viewerActionInspect && in.GetHandler() == "" {
+			out.Status = viewerBuiltin
 		}
 		return false, nil
 	}
@@ -189,8 +212,8 @@ func (g *Gateway) selectViewer(s *viewerSelection, out *viewerResponse) (bool, e
 	if err != nil || !ok {
 		return false, err
 	}
-	if g.activeViewers >= 4 {
-		out.Status = "busy"
+	if g.activeViewers >= maxActiveViewers {
+		out.Status = viewerBusy
 		return false, nil
 	}
 	g.activeViewers++
@@ -200,25 +223,25 @@ func (g *Gateway) selectViewer(s *viewerSelection, out *viewerResponse) (bool, e
 func (s *viewerSelection) authorize(out *viewerResponse) (bool, error) {
 	in := s.request
 	switch in.GetAction() {
-	case "inspect":
+	case viewerActionInspect:
 		if s.current.Always && s.current.Handler == s.next.Handler {
 			s.next = s.current
 			return true, nil
 		}
 		out.Receipt = s.issue("open")
-		out.Status = "ask"
+		out.Status = viewerAsk
 		if out.GetReceipt() == "" {
-			out.Status = "busy"
+			out.Status = viewerBusy
 		}
-	case "open":
+	case viewerActionOpen:
 		if (in.GetGrant() == "once" || in.GetGrant() == "always") && s.consume() {
 			s.next.Always = in.GetGrant() == "always"
 			return true, nil
 		}
-	case "commit":
+	case viewerActionCommit:
 		if s.consume() {
 			s.next.Generation++
-			out.Status = "committed"
+			out.Status = viewerCommitted
 			out.Preference = s.next.Handler
 			return false, statefile.WriteJSON(s.settings, s.next)
 		}
@@ -245,10 +268,10 @@ func (g *Gateway) finishViewer(s *viewerSelection, out *viewerResponse) error {
 	if s.next.Always && s.next != s.current {
 		out.Receipt = s.issue("commit")
 		if out.GetReceipt() == "" {
-			out.Status = "busy"
+			out.Status = viewerBusy
 			return nil
 		}
 	}
-	out.Status = "ready"
+	out.Status = viewerReady
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
@@ -44,13 +45,13 @@ func (g *Gateway) coordRenderA2uiSurface(sessionID string, rawInput json.RawMess
 	if rawPayload == "" && len(in.Messages) > 0 {
 		rawPayload = strings.TrimSpace(string(in.Messages))
 	}
-	parsed, err := parseA2uiNDJSON(rawPayload)
+	parsed, err := a2ui.ParseSurface(rawPayload)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
 	toolID, _, _, _ := g.resolveA2uiTurnContext(sessionID)
 	runID := fmt.Sprintf("ui-%d", time.Now().UTC().UnixNano())
-	g.emitA2uiSurfaceBlocks(sessionID, runID, toolID, []parsedA2uiSurface{parsed})
+	g.emitA2uiSurfaceBlocks(sessionID, runID, toolID, []a2ui.Surface{parsed})
 	return jsonCoordinatorResult(map[string]any{
 		"ok":         true,
 		"surface_id": parsed.SurfaceID,
@@ -60,7 +61,7 @@ func (g *Gateway) coordRenderA2uiSurface(sessionID string, rawInput json.RawMess
 }
 
 func (g *Gateway) opSessionA2uiAction(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	in, err := parseA2uiActionRequest(req.GetPayload())
+	in, err := a2ui.ParseAction(req.GetPayload())
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +157,7 @@ func formatA2uiActionPrompt(surfaceID, sourceComponentID, actionName, contextJSO
 	}, "\n")
 }
 
-func (g *Gateway) emitA2uiSurfaceBlocks(sessionID, runID, toolID string, surfaces []parsedA2uiSurface) {
+func (g *Gateway) emitA2uiSurfaceBlocks(sessionID, runID, toolID string, surfaces []a2ui.Surface) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	for idx, surf := range surfaces {
 		blockID := fmt.Sprintf("blk-a2ui-%s-%d", runID, idx)

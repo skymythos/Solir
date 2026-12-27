@@ -13,6 +13,19 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const (
+	maxFeedbackEntries = 500
+	maxFeedbackBlockID = 512
+	maxFeedbackRunes   = 1000
+)
+
+const (
+	noteRead    = "read"
+	noteSummary = "summary"
+	noteMemory  = "memory"
+	noteRate    = "rate"
+)
+
 func (g *Gateway) opSessionNotes(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if !localToolUser(conn) {
 		return nil, nativeHostRequired("chat memories and feedback require the local host")
@@ -38,13 +51,13 @@ func (g *Gateway) opSessionNotes(ctx context.Context, conn *peerConn, req *clefp
 	if err != nil {
 		return nil, err
 	}
-	if in.Action == "read" {
+	if in.Action == noteRead {
 		return g.notesResult(sess, notes), nil
 	}
 	if in.ExpectedVersion != notes.Version {
 		return nil, historyChanged()
 	}
-	if in.Action == "summary" {
+	if in.Action == noteSummary {
 		return g.memorySummary(ctx, sess, notes)
 	}
 	return g.changeNotes(ctx, sess, notes, &in)
@@ -100,9 +113,9 @@ func (g *Gateway) changeNotes(ctx context.Context, s *clefpb.Session, n sessionl
 	var applied bool
 	var err error
 	switch in.Action {
-	case "memory":
+	case noteMemory:
 		applied, err = g.setMemory(ctx, s, &n, in)
-	case "rate":
+	case noteRate:
 		err = g.rateAnswer(s, &n, in)
 	default:
 		return nil, errors.New("unsupported session note action")
@@ -118,7 +131,7 @@ func (g *Gateway) changeNotes(ctx context.Context, s *clefpb.Session, n sessionl
 		return nil, err
 	}
 	result := g.notesResult(s, saved)
-	result.Deferred = in.Action == "memory" && !applied
+	result.Deferred = in.Action == noteMemory && !applied
 	return result, nil
 }
 
@@ -158,7 +171,7 @@ func (g *Gateway) rateAnswer(s *clefpb.Session, n *sessionlog.Notes, in *clefpb.
 	if in.Rating == "" {
 		return nil
 	}
-	if len(n.Feedback) >= 500 {
+	if len(n.Feedback) >= maxFeedbackEntries {
 		return errors.New("feedback limit reached")
 	}
 	n.Feedback = append(n.Feedback, sessionlog.ResponseFeedback{BlockID: in.BlockId, Rating: in.Rating, Detail: g.scrubber.ScrubString(strings.TrimSpace(in.Detail))})
@@ -166,13 +179,13 @@ func (g *Gateway) rateAnswer(s *clefpb.Session, n *sessionlog.Notes, in *clefpb.
 }
 
 func checkAnswerRating(s *clefpb.Session, in *clefpb.SessionNotesRequest) error {
-	if in.EventSeq < 1 || in.EventSeq > s.LastSeq || in.BlockId == "" || len(in.BlockId) > 512 {
+	if in.EventSeq < 1 || in.EventSeq > s.LastSeq || in.BlockId == "" || len(in.BlockId) > maxFeedbackBlockID {
 		return historyChanged()
 	}
 	if in.Rating != "" && in.Rating != "up" && in.Rating != "down" {
 		return errors.New("invalid rating")
 	}
-	if utf8.RuneCountInString(in.Detail) > 1000 {
+	if utf8.RuneCountInString(in.Detail) > maxFeedbackRunes {
 		return errors.New("feedback exceeds length limit")
 	}
 	return nil

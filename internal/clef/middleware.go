@@ -11,6 +11,11 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
+const (
+	minScrubLength     = 6
+	responseCacheLimit = 512
+)
+
 // PeerContext carries verified transport-level identity for a connected Clef stream.
 type PeerContext struct {
 	Principal       auth.Principal
@@ -35,7 +40,7 @@ func (s *SecretScrubber) SetSecrets(values []string) {
 	cleaned := make([]string, 0, len(values))
 	for _, v := range values {
 		t := strings.TrimSpace(v)
-		if len(t) >= 6 {
+		if len(t) >= minScrubLength {
 			cleaned = append(cleaned, t)
 		}
 	}
@@ -224,7 +229,7 @@ func (c *responseCache) put(key string, payload []byte) {
 	if _, cached := c.entries[key]; cached {
 		return
 	}
-	if len(c.order) >= 512 {
+	if len(c.order) >= responseCacheLimit {
 		delete(c.entries, c.order[0])
 		c.order = c.order[1:]
 	}

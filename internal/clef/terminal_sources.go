@@ -12,8 +12,22 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/statefile"
+)
+
+const (
+	maxTerminalFolderBytes = 4096
+	shortBranchRunes       = 14
+	linkedSourceLimit      = 31
+)
+
+const (
+	terminalSourceList    = "list"
+	terminalSourceRefresh = "refresh"
+	terminalSourceAdd     = "add"
+	terminalSourceRemove  = "remove"
 )
 
 type linkedDirectory struct {
@@ -31,7 +45,7 @@ func terminalFolder(root, folder string) (string, error) {
 	if folder == "" {
 		return root, nil
 	}
-	if !fs.ValidPath(folder) || strings.ContainsAny(folder, "\\\x00\t\r\n") || len(folder) > 4096 || strings.TrimSpace(folder) != folder {
+	if !fs.ValidPath(folder) || strings.ContainsAny(folder, "\\\x00\t\r\n") || len(folder) > maxTerminalFolderBytes || strings.TrimSpace(folder) != folder {
 		return "", protectedReview()
 	}
 	if !visibleTerminalFolder(folder) {
@@ -62,8 +76,8 @@ func terminalDirectoryLabel(project *clefpb.Project, sess *clefpb.Session) (stri
 		detail = append(detail, sess.GetTitle())
 	}
 	branch := strings.TrimPrefix(sess.GetBranch(), "feature/")
-	if strings.HasPrefix(branch, "solir-") && len([]rune(branch)) > 14 {
-		branch = string([]rune(branch)[:14])
+	if strings.HasPrefix(branch, "solir-") && len([]rune(branch)) > shortBranchRunes {
+		branch = string([]rune(branch)[:shortBranchRunes])
 	}
 	if branch != "" {
 		detail = append(detail, branch)
@@ -118,9 +132,9 @@ func (g *Gateway) updateDirectories(owner *clefpb.Session, in *clefpb.TerminalSo
 		return current, err
 	}
 	switch in.GetAction() {
-	case "list", "refresh":
+	case terminalSourceList, terminalSourceRefresh:
 		return current, nil
-	case "add":
+	case terminalSourceAdd:
 		dir, err := g.terminalDirectory(owner, in.GetSourceId(), in.GetFolder())
 		if err != nil {
 			return current, err
@@ -128,17 +142,17 @@ func (g *Gateway) updateDirectories(owner *clefpb.Session, in *clefpb.TerminalSo
 		if dir.GetKey() == "" || slices.ContainsFunc(current.Linked, func(d linkedDirectory) bool { return d.Key == dir.GetKey() }) {
 			return current, nil
 		}
-		if len(current.Linked) >= 31 {
+		if len(current.Linked) >= linkedSourceLimit {
 			current.Linked = slices.DeleteFunc(current.Linked, func(link linkedDirectory) bool {
 				verified, err := g.terminalDirectory(owner, link.ID, link.Folder)
 				return err != nil || verified.GetKey() != link.Key
 			})
 		}
-		if len(current.Linked) >= 31 {
+		if len(current.Linked) >= linkedSourceLimit {
 			return current, errors.New("terminal source limit reached")
 		}
 		current.Linked = append(current.Linked, linkedDirectory{ID: dir.GetSessionId(), Folder: dir.GetFolder(), Key: dir.GetKey()})
-	case "remove":
+	case terminalSourceRemove:
 		current.Linked = slices.DeleteFunc(current.Linked, func(d linkedDirectory) bool { return d.Key == in.GetSourceId() })
 	default:
 		return current, protectedReview()
@@ -204,7 +218,7 @@ func (g *Gateway) opTerminalSources(_ context.Context, conn *peerConn, req *clef
 		linked[link.ID] = true
 		out.Roots = append(out.Roots, dir)
 	}
-	if in.GetAction() != "refresh" {
+	if in.GetAction() != terminalSourceRefresh {
 		out.Available = g.sourceCandidates(owner, linked)
 	}
 	return out, nil
@@ -250,7 +264,7 @@ func (g *Gateway) spawnTerminalSource(ctx context.Context, conn *peerConn, in *c
 	if err != nil {
 		return nil, err
 	}
-	return &clefpb.PtySpawnResponse{Session: ptySessionInfoToPB(info)}, nil
+	return &clefpb.PtySpawnResponse{Session: projection.PTYSession(info)}, nil
 }
 
 func selectsTerminalSource(in *clefpb.PtySpawnRequest) bool {

@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
@@ -32,7 +33,7 @@ func TestAgentCapabilityCatalog(t *testing.T) {
 		if err := proto.Unmarshal(wire, &decoded); err != nil {
 			t.Fatal(err)
 		}
-		if !proto.Equal(decoded.Capabilities, agentCapabilities(r.Capabilities(entry.Id))) {
+		if !proto.Equal(decoded.Capabilities, projection.AgentCapabilities(r.Capabilities(entry.Id))) {
 			t.Fatalf("mismatched capabilities for %s", entry.Id)
 		}
 		want := clefpb.CapabilityMode_CAPABILITY_MODE_UNSUPPORTED

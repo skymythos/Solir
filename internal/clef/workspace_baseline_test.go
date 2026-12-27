@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
@@ -129,7 +130,7 @@ func TestMissingSkillDoesNotStartWork(t *testing.T) {
 	if g.sessionSnapshot(sess.GetId()).GetEventCount() != 0 || g.turnInProgress(sess.GetId()) {
 		t.Fatal("work started despite missing skill")
 	}
-	if err := g.checkMountedSkills([]string{A2UIBuiltinSkillName}); err != nil {
+	if err := g.checkMountedSkills([]string{a2ui.SkillName}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -12,6 +12,8 @@ import (
 	pb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
+const maxArchiveEntries = 1024
+
 const (
 	maxArchive = 8 << 20
 	maxPart    = 8 << 20
@@ -46,7 +48,7 @@ func Open(ctx context.Context, filename string, raw []byte, scrub func(string) s
 		return nil, ErrUnsupported
 	}
 	reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil || len(reader.File) > 1024 {
+	if err != nil || len(reader.File) > maxArchiveEntries {
 		return nil, ErrUnsupported
 	}
 	b := &Book{archive: reader, parts: make(map[string]*zip.File), reads: make(map[string][]byte), scrub: scrub, Document: &pb.OfficeDocument{}, remaining: maxTotal}

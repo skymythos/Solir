@@ -13,6 +13,11 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 )
 
+const (
+	maskedKeyEdge      = 4
+	minMaskedKeyLength = 2 * maskedKeyEdge
+)
+
 func (g *Gateway) registerMaasHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_MAAS_UPSERT_PROVIDER] = g.opMaasUpsertProvider
 	g.handlers[clefpb.ClefOp_CLEF_OP_MAAS_SYNC_PROVIDER] = g.opMaasSyncProvider
@@ -28,10 +33,10 @@ func maskAPIKeyPreview(key string) string {
 		return ""
 	}
 	runes := []rune(trimmed)
-	if len(runes) <= 8 {
+	if len(runes) <= minMaskedKeyLength {
 		return "****"
 	}
-	return string(runes[:4]) + "****" + string(runes[len(runes)-4:])
+	return string(runes[:maskedKeyEdge]) + "****" + string(runes[len(runes)-maskedKeyEdge:])
 }
 
 func toEffortListMap(src map[string][]string) map[string]*clefpb.EffortList {
@@ -187,21 +192,27 @@ func (g *Gateway) opMaasSyncProvider(ctx context.Context, _ *peerConn, req *clef
 	return g.maasStatePB(), nil
 }
 
+func (g *Gateway) editMaasProvider(id string, apply func(*maas.MaasProvider)) (proto.Message, error) {
+	g.stateMu.Lock()
+	if prov := g.maasProviders[id]; prov != nil {
+		apply(prov)
+	}
+	g.stateMu.Unlock()
+	g.savePersistedState()
+	return g.maasStatePB(), nil
+}
+
 func (g *Gateway) opMaasUpdateAssignments(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.UpdateMaasAssignmentsRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	g.stateMu.Lock()
-	if prov := g.maasProviders[in.GetProviderId()]; prov != nil {
+	return g.editMaasProvider(in.GetProviderId(), func(prov *maas.MaasProvider) {
 		prov.CLIAssignments = maas.SanitizeAssignments(fromEffortListMap(in.GetCliAssignments()), prov.Models)
 		if len(in.GetModelProtocols()) > 0 {
 			prov.ModelProtocols = in.GetModelProtocols()
 		}
-	}
-	g.stateMu.Unlock()
-	g.savePersistedState()
-	return g.maasStatePB(), nil
+	})
 }
 
 func (g *Gateway) opMaasSetProviderEnabled(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -209,13 +220,9 @@ func (g *Gateway) opMaasSetProviderEnabled(_ context.Context, _ *peerConn, req *
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	g.stateMu.Lock()
-	if prov := g.maasProviders[in.GetProviderId()]; prov != nil {
+	return g.editMaasProvider(in.GetProviderId(), func(prov *maas.MaasProvider) {
 		prov.Enabled = in.GetEnabled()
-	}
-	g.stateMu.Unlock()
-	g.savePersistedState()
-	return g.maasStatePB(), nil
+	})
 }
 
 func (g *Gateway) opMaasDeleteProvider(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

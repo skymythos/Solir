@@ -31,6 +31,7 @@ func TestNativePredictionAdmission(t *testing.T) {
 		{"claude", "2.1.351", adapters.PredictionNative},
 		{"claude", "", adapters.PredictionOff},
 		{"claude", "2.1.12", adapters.PredictionOff},
+		{"codex", "", adapters.PredictionOff},
 		{"codex", "0.163.0", adapters.PredictionOff},
 		{"codex", "0.164.0-alpha.10", adapters.PredictionOff},
 		{"codex", "0.164.0-alpha.11", adapters.PredictionNative},
@@ -213,7 +214,10 @@ func newPredictionGateway(t *testing.T) (*Gateway, *predictionAdapter) {
 			t.Error(err)
 		}
 	})
-	setupCodexBinaryAndAuth(t, g, true)
+	bin := setupCodexBinaryAndAuth(t, g, true)
+	if entry := g.resolveToolEntry("codex"); entry.BinaryPath != bin || entry.Version != stubCodexVersion {
+		t.Fatalf("prediction fixture needs its own Codex %s, matched=%t version=%q", stubCodexVersion, entry.BinaryPath == bin, entry.Version)
+	}
 	stub := &predictionAdapter{stubCodexStreamAdapter: newStubCodexStreamAdapter()}
 	installTestAdapter(t, g, stub)
 	return g, stub

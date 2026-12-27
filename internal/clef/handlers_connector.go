@@ -40,15 +40,12 @@ func (g *Gateway) opConnectorPairExchange(ctx context.Context, _ *peerConn, req 
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	pairCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	pairCtx, cancel := connectorPairBudget.bind(ctx)
 	defer cancel()
 	if _, err := g.connector.PairAndConnect(pairCtx, in.GetEndpointUrl(), in.GetLabel(), in.GetPairingCode(), in.GetDeviceName()); err != nil {
 		return nil, err
 	}
-	snap := g.connectorSnapshotPB()
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_CONNECTOR, clefpb.SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED, "", snap)
-	return snap, nil
+	return g.commitConnectorSnapshot(), nil
 }
 
 func (g *Gateway) opConnectorClusterSwitch(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -62,10 +59,7 @@ func (g *Gateway) opConnectorClusterSwitch(ctx context.Context, _ *peerConn, req
 	if _, err := g.connector.SwitchCluster(ctx, in.GetClusterId()); err != nil {
 		return nil, err
 	}
-	snap := g.connectorSnapshotPB()
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_CONNECTOR, clefpb.SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED, "", snap)
-	return snap, nil
+	return g.commitConnectorSnapshot(), nil
 }
 
 func (g *Gateway) opConnectorUnpair(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -80,16 +74,13 @@ func (g *Gateway) opConnectorUnpair(ctx context.Context, _ *peerConn, req *clefp
 	if target == "" {
 		target = g.connector.Snapshot().ActiveClusterID
 	}
-	unpairCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	unpairCtx, cancel := connectorUnpairBudget.bind(ctx)
 	defer cancel()
 	if _, err := g.connector.UnpairCluster(unpairCtx, target); err != nil {
 		return nil, err
 	}
 	g.clearRemoteClusterState(target)
-	snap := g.connectorSnapshotPB()
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_CONNECTOR, clefpb.SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED, "", snap)
-	return snap, nil
+	return g.commitConnectorSnapshot(), nil
 }
 
 func (g *Gateway) opConnectorDirectoriesSave(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -112,15 +103,12 @@ func (g *Gateway) opConnectorDirectoriesSave(ctx context.Context, _ *peerConn, r
 			Branch: d.GetBranch(),
 		})
 	}
-	saveCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	saveCtx, cancel := directorySaveBudget.bind(ctx)
 	defer cancel()
 	if _, err := g.connector.SaveWorkspaces(saveCtx, in.GetClusterId(), in.GetExpectedRevision(), dirs); err != nil {
 		return nil, err
 	}
-	snap := g.connectorSnapshotPB()
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_CONNECTOR, clefpb.SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED, "", snap)
-	return snap, nil
+	return g.commitConnectorSnapshot(), nil
 }
 
 func (g *Gateway) opConnectorRemoteRefresh(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -140,21 +128,34 @@ func (g *Gateway) opConnectorRemoteRefresh(ctx context.Context, _ *peerConn, req
 	return res, nil
 }
 
+type clusterRequest interface {
+	proto.Message
+	GetClusterId() string
+}
+
+func (g *Gateway) parseRemoteCluster(req *clefpb.RpcRequest, in clusterRequest) (string, error) {
+	if err := proto.Unmarshal(req.GetPayload(), in); err != nil {
+		return "", err
+	}
+	id := g.resolveClusterID(in.GetClusterId())
+	if id == "" {
+		return "", errors.New("no active remote cluster")
+	}
+	return id, nil
+}
+
 func (g *Gateway) opRemoteProjectCreate(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if g.connector == nil {
 		return nil, errors.New("connector manager unavailable")
 	}
 	var in clefpb.RemoteProjectCreateRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	clusterID, err := g.parseRemoteCluster(req, &in)
+	if err != nil {
 		return nil, err
-	}
-	clusterID := g.resolveClusterID(in.GetClusterId())
-	if clusterID == "" {
-		return nil, errors.New("no active remote cluster")
 	}
 	localDirs := g.lookupClusterDirectoriesByID(clusterID, in.GetLocalDirectoryIds())
 	wsID := g.clusterWorkspaceID(clusterID)
-	raw, err := g.connector.CallRemoteRPC(ctx, clusterID, "remote.projects.create", struct {
+	raw, err := g.connector.CallRemoteRPC(ctx, clusterID, methodRemoteProjectsCreate, struct {
 		WorkspaceID      string `json:"workspaceId,omitempty"`
 		Name             string `json:"name"`
 		Instructions     string `json:"instructions,omitempty"`
@@ -186,16 +187,13 @@ func (g *Gateway) opRemoteThreadCreate(ctx context.Context, _ *peerConn, req *cl
 		return nil, errors.New("connector manager unavailable")
 	}
 	var in clefpb.RemoteThreadCreateRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	clusterID, err := g.parseRemoteCluster(req, &in)
+	if err != nil {
 		return nil, err
-	}
-	clusterID := g.resolveClusterID(in.GetClusterId())
-	if clusterID == "" {
-		return nil, errors.New("no active remote cluster")
 	}
 	wsID := g.clusterWorkspaceID(clusterID)
 	parentConvID := g.resolveRemoteConversationID(strings.TrimSpace(in.GetParentSessionId()))
-	raw, err := g.connector.CallRemoteRPC(ctx, clusterID, "remote.projects.threads.create", struct {
+	raw, err := g.connector.CallRemoteRPC(ctx, clusterID, methodRemoteProjectsThreadsCreate, struct {
 		WorkspaceID          string   `json:"workspaceId,omitempty"`
 		ProjectID            string   `json:"projectId"`
 		ParentConversationID string   `json:"parentConversationId"`
@@ -347,26 +345,35 @@ func (g *Gateway) opConnectorMaterialsScan(_ context.Context, _ *peerConn, req *
 	}, nil
 }
 
+type materialSelection interface {
+	clusterRequest
+	GetSelectedIds() []string
+}
+
+func (g *Gateway) parseMaterialSelection(req *clefpb.RpcRequest, in materialSelection) ([]byte, int, []string, error) {
+	if err := proto.Unmarshal(req.GetPayload(), in); err != nil {
+		return nil, 0, nil, err
+	}
+	bundle, err := g.scanConnectorMaterialsBundle(in.GetClusterId(), true)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	if !bundle.DiscoveryGranted {
+		return nil, 0, nil, errors.New("host discovery permission has not been granted")
+	}
+	return connector.BuildImportManifestJSON(bundle, in.GetSelectedIds())
+}
+
 func (g *Gateway) opConnectorMaterialsPush(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if g.connector == nil {
 		return nil, errors.New("connector manager unavailable")
 	}
 	var in clefpb.ConnectorMaterialsPushRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	bundle, err := g.scanConnectorMaterialsBundle(in.GetClusterId(), true)
+	manifestJSON, _, warnings, err := g.parseMaterialSelection(req, &in)
 	if err != nil {
 		return nil, err
 	}
-	if !bundle.DiscoveryGranted {
-		return nil, errors.New("host discovery permission has not been granted")
-	}
-	manifestJSON, _, warnings, err := connector.BuildImportManifestJSON(bundle, in.GetSelectedIds())
-	if err != nil {
-		return nil, err
-	}
-	pushCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	pushCtx, cancel := materialPushBudget.bind(ctx)
 	defer cancel()
 	receipt, err := g.connector.PushImportStaging(pushCtx, in.GetClusterId(), manifestJSON, warnings)
 	if err != nil {
@@ -385,17 +392,7 @@ func (g *Gateway) opConnectorMaterialsPush(ctx context.Context, _ *peerConn, req
 
 func (g *Gateway) opConnectorMaterialsExportZip(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ConnectorMaterialsExportZipRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	bundle, err := g.scanConnectorMaterialsBundle(in.GetClusterId(), true)
-	if err != nil {
-		return nil, err
-	}
-	if !bundle.DiscoveryGranted {
-		return nil, errors.New("host discovery permission has not been granted")
-	}
-	manifestJSON, count, warnings, err := connector.BuildImportManifestJSON(bundle, in.GetSelectedIds())
+	manifestJSON, count, warnings, err := g.parseMaterialSelection(req, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -426,10 +423,14 @@ func (g *Gateway) opConnectorSetBrowserMode(_ context.Context, _ *peerConn, req 
 	if _, err := g.connector.SetBrowserMode(in.GetClusterId(), in.GetMode()); err != nil {
 		return nil, err
 	}
+	return g.commitConnectorSnapshot(), nil
+}
+
+func (g *Gateway) commitConnectorSnapshot() *clefpb.ConnectorSnapshot {
 	snap := g.connectorSnapshotPB()
 	g.savePersistedState()
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_CONNECTOR, clefpb.SyncDeltaOp_SYNC_DELTA_OP_CONNECTOR_UPDATED, "", snap)
-	return snap, nil
+	return snap
 }
 
 func (g *Gateway) publishConnectorSync() {

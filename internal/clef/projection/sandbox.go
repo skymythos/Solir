@@ -1,15 +1,21 @@
-package clef
+package projection
 
 import (
+	"cmp"
 	"maps"
 	"math"
+	"strings"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
-func sandboxPolicyToPB(snap sandbox.PersistedPolicy, userHome string) *clefpb.SandboxSettings {
+func activeProfileID(snap sandbox.PersistedPolicy) string {
+	return cmp.Or(strings.TrimSpace(snap.ActiveProfileID), "default")
+}
+
+func SandboxSettings(snap sandbox.PersistedPolicy, userHome string) *clefpb.SandboxSettings {
 	layout, err := sandbox.NewLayout(snap.RootPath)
 	if err != nil {
 		layout = nil
@@ -39,7 +45,7 @@ func sandboxPolicyToPB(snap sandbox.PersistedPolicy, userHome string) *clefpb.Sa
 		RootPath:        snap.RootPath,
 		IsCustomRoot:    snap.IsCustomRoot,
 		Driver:          clefpb.SandboxDriverKind_SANDBOX_DRIVER_KIND_OS_NATIVE,
-		ActiveProfileId: fallbackStr(snap.ActiveProfileID, "default"),
+		ActiveProfileId: activeProfileID(snap),
 		Profiles:        sandboxProfilesToPB(snap, layout),
 		PathGrants:      grants,
 		DomainRules:     domains,
@@ -62,13 +68,13 @@ func sandboxPolicyToPB(snap sandbox.PersistedPolicy, userHome string) *clefpb.Sa
 	}
 }
 
-func sandboxProfileListToPB(snap sandbox.PersistedPolicy) *clefpb.SandboxProfileListResponse {
+func SandboxProfiles(snap sandbox.PersistedPolicy) *clefpb.SandboxProfileListResponse {
 	layout, err := sandbox.NewLayout(snap.RootPath)
 	if err != nil {
 		layout = nil
 	}
 	return &clefpb.SandboxProfileListResponse{
-		ActiveProfileId:        fallbackStr(snap.ActiveProfileID, "default"),
+		ActiveProfileId:        activeProfileID(snap),
 		Profiles:               sandboxProfilesToPB(snap, layout),
 		AutoSwitchByTool:       cloneBoolMap(snap.AutoSwitchByTool),
 		FailoverOrderByTool:    failoverOrdersToPB(snap.FailoverOrderByTool),
@@ -80,7 +86,7 @@ func sandboxProfilesToPB(snap sandbox.PersistedPolicy, layout *sandbox.SandboxLa
 	raw := snap.Profiles
 	if len(raw) == 0 {
 		raw = []sandbox.ProfileMeta{{
-			ID:       fallbackStr(snap.ActiveProfileID, "default"),
+			ID:       activeProfileID(snap),
 			Name:     "Default",
 			Priority: 0,
 		}}
@@ -146,7 +152,7 @@ func clampIntToInt32(v int) int32 {
 	return int32(v)
 }
 
-func toolListToPB(res tools.ListResult) *clefpb.ListToolsResponse {
+func Tools(res tools.ListResult) *clefpb.ListToolsResponse {
 	out := make([]*clefpb.ToolEntry, 0, len(res.Tools))
 	for _, entry := range res.Tools {
 		methods := make([]*clefpb.InstallMethod, 0, len(entry.InstallMethods))
@@ -199,7 +205,7 @@ func accessToPB(m sandbox.AccessMode) clefpb.PathAccessMode {
 	return clefpb.PathAccessMode_PATH_ACCESS_MODE_READ_ONLY
 }
 
-func accessFromPB(m clefpb.PathAccessMode) sandbox.AccessMode {
+func AccessMode(m clefpb.PathAccessMode) sandbox.AccessMode {
 	if m == clefpb.PathAccessMode_PATH_ACCESS_MODE_READ_WRITE {
 		return sandbox.AccessReadWrite
 	}
@@ -217,7 +223,7 @@ func grantScopeToPB(s sandbox.GrantScope) clefpb.GrantScope {
 	}
 }
 
-func grantScopeFromPB(s clefpb.GrantScope) sandbox.GrantScope {
+func GrantScope(s clefpb.GrantScope) sandbox.GrantScope {
 	switch s {
 	case clefpb.GrantScope_GRANT_SCOPE_ONCE:
 		return sandbox.ScopeOnce
@@ -228,7 +234,7 @@ func grantScopeFromPB(s clefpb.GrantScope) sandbox.GrantScope {
 	}
 }
 
-func grantScopeName(s clefpb.GrantScope) string {
+func GrantScopeName(s clefpb.GrantScope) string {
 	switch s {
 	case clefpb.GrantScope_GRANT_SCOPE_ONCE:
 		return "once"
@@ -273,7 +279,7 @@ func installMethodToPB(k tools.InstallMethodKind) clefpb.InstallMethodKind {
 	}
 }
 
-func installMethodFromPB(k clefpb.InstallMethodKind) tools.InstallMethodKind {
+func InstallMethod(k clefpb.InstallMethodKind) tools.InstallMethodKind {
 	switch k {
 	case clefpb.InstallMethodKind_INSTALL_METHOD_KIND_OFFICIAL_BINARY:
 		return tools.MethodOfficialBinary
@@ -301,14 +307,14 @@ func ptyProfileToPB(p sandbox.PtyProfile) clefpb.PtyProfile {
 	}
 }
 
-func ptyProfileFromPB(p clefpb.PtyProfile) sandbox.PtyProfile {
+func PTYProfile(p clefpb.PtyProfile) sandbox.PtyProfile {
 	if p == clefpb.PtyProfile_PTY_PROFILE_HOST_SHELL {
 		return sandbox.PtyProfileHostShell
 	}
 	return sandbox.PtyProfileSandboxed
 }
 
-func ptySessionInfoToPB(info sandbox.PtySessionInfo) *clefpb.PtySessionInfo {
+func PTYSession(info sandbox.PtySessionInfo) *clefpb.PtySessionInfo {
 	return &clefpb.PtySessionInfo{
 		SessionId:         info.SessionID,
 		ProjectId:         info.ProjectID,

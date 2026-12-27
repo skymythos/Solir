@@ -3,6 +3,8 @@ package clef
 import (
 	"slices"
 	"testing"
+
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
 func TestComputerUseRequiresHostEndpointAndLivePolicy(t *testing.T) {
@@ -16,7 +18,7 @@ func TestComputerUseRequiresHostEndpointAndLivePolicy(t *testing.T) {
 	}
 	assertInactive := func() {
 		t.Helper()
-		ep, servers := gw.prepareComputerUseForRun()
+		ep, servers := gw.prepareComputerUseForRun(&clefpb.SendPromptRequest{})
 		if ep != (ComputerUseEndpoint{}) || servers != nil {
 			t.Fatalf("inactive computer use must not expose a socket or config: %+v %+v", ep, servers)
 		}
@@ -27,7 +29,12 @@ func TestComputerUseRequiresHostEndpointAndLivePolicy(t *testing.T) {
 	})
 	assertInactive()
 	setEnabled(true)
-	ep, servers := gw.prepareComputerUseForRun()
+	for _, req := range []*clefpb.SendPromptRequest{nil, {WorkspaceMode: "discuss"}, {WorkspaceMode: "coordinate"}} {
+		if ep, servers := gw.prepareComputerUseForRun(req); ep != (ComputerUseEndpoint{}) || servers != nil {
+			t.Fatal("workspace exposed computer use")
+		}
+	}
+	ep, servers := gw.prepareComputerUseForRun(&clefpb.SendPromptRequest{})
 	if ep.SocketPath != "/tmp/cua-demo.sock" || ep.BinaryPath != "/usr/local/bin/cua-driver" || ep.HostBundleID != "ai.solir.macos" {
 		t.Fatalf("invalid endpoint: %+v", ep)
 	}

@@ -60,13 +60,20 @@ func (g *Gateway) opRemoteSshList(_ context.Context, _ *peerConn, _ *clefpb.RpcR
 	return &clefpb.SshHostsListResponse{Hosts: g.sshManager.List()}, nil
 }
 
-func (g *Gateway) opRemoteSshUpsert(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	var in clefpb.SshHostUpsertRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
+func (g *Gateway) parseSSHRequest(req *clefpb.RpcRequest, in proto.Message) error {
+	if err := proto.Unmarshal(req.GetPayload(), in); err != nil {
+		return err
 	}
 	if g.sshManager == nil {
-		return nil, errors.New("ssh remote manager is not initialized")
+		return errors.New("ssh remote manager is not initialized")
+	}
+	return nil
+}
+
+func (g *Gateway) opRemoteSshUpsert(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.SshHostUpsertRequest
+	if err := g.parseSSHRequest(req, &in); err != nil {
+		return nil, err
 	}
 	saved, err := g.sshManager.Upsert(in.GetHost())
 	if err != nil {
@@ -78,11 +85,8 @@ func (g *Gateway) opRemoteSshUpsert(_ context.Context, _ *peerConn, req *clefpb.
 
 func (g *Gateway) opRemoteSshDelete(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SshHostDeleteRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	if err := g.parseSSHRequest(req, &in); err != nil {
 		return nil, err
-	}
-	if g.sshManager == nil {
-		return nil, errors.New("ssh remote manager is not initialized")
 	}
 	deleted, err := g.sshManager.Delete(in.GetHostId())
 	if err != nil {
@@ -99,11 +103,8 @@ func (g *Gateway) opRemoteSshDelete(_ context.Context, _ *peerConn, req *clefpb.
 
 func (g *Gateway) opRemoteSshConnect(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SshHostConnectRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	if err := g.parseSSHRequest(req, &in); err != nil {
 		return nil, err
-	}
-	if g.sshManager == nil {
-		return nil, errors.New("ssh remote manager is not initialized")
 	}
 	host, err := g.sshManager.Connect(ctx, in.GetHostId())
 	if err != nil {
@@ -116,11 +117,8 @@ func (g *Gateway) opRemoteSshConnect(ctx context.Context, _ *peerConn, req *clef
 
 func (g *Gateway) opRemoteSshDisconnect(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SshHostDisconnectRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	if err := g.parseSSHRequest(req, &in); err != nil {
 		return nil, err
-	}
-	if g.sshManager == nil {
-		return nil, errors.New("ssh remote manager is not initialized")
 	}
 	host, err := g.sshManager.Disconnect(in.GetHostId())
 	if err != nil {
@@ -132,12 +130,9 @@ func (g *Gateway) opRemoteSshDisconnect(_ context.Context, _ *peerConn, req *cle
 
 func (g *Gateway) opAttentionAck(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.AttentionAckRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+	sid, err := parseSessionRequest(req, &in)
+	if err != nil {
 		return nil, err
-	}
-	sid := strings.TrimSpace(in.GetSessionId())
-	if sid == "" {
-		return nil, errors.New("session_id is required")
 	}
 	resp := &clefpb.AttentionAckResponse{
 		SessionId:         sid,

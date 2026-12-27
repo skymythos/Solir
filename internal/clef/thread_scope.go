@@ -11,11 +11,14 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
+
+const maxHandoffBytes = 65536
 
 func (g *Gateway) createLocalThread(ctx context.Context, in *clefpb.CreateSessionRequest, key string) (*clefpb.Session, error) {
 	if key == "" || g.isRemoteCreateRequest(in, in.GetProjectId()) {
@@ -74,7 +77,7 @@ func (g *Gateway) validateWorkspaceMode(in *clefpb.SendPromptRequest, sess *clef
 }
 
 func (g *Gateway) checkMountedSkills(names []string) error {
-	available := map[string]bool{A2UIBuiltinSkillName: true}
+	available := map[string]bool{a2ui.SkillName: true}
 	if g.cfg.Policy != nil {
 		grant, _ := g.cfg.Policy.DiscoveryGrant()
 		for _, skill := range localenv.ScanSkills(g.cfg.UserHome, grant) {
@@ -93,7 +96,7 @@ func (g *Gateway) validateHandoff(in *clefpb.SendPromptRequest) error {
 	if in.HandoffConfirmed && strings.TrimSpace(in.HandoffContext) == "" {
 		return errors.New("confirmed handoff requires reviewed context")
 	}
-	if len(in.GetHandoffContext()) > 65536 || (in.GetHandoffContext() != "" && !in.GetHandoffConfirmed()) {
+	if len(in.GetHandoffContext()) > maxHandoffBytes || (in.GetHandoffContext() != "" && !in.GetHandoffConfirmed()) {
 		return errors.New("invalid runtime handoff")
 	}
 	if in.GetHandoffConfirmed() && g.cfg.Tools != nil && g.resolveToolBinary(in.GetToolId()) == "" {

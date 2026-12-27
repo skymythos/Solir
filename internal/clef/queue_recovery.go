@@ -8,12 +8,19 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const (
+	queueResume    = "resume"
+	queueReconcile = "reconcile"
+	queueRetry     = "retry"
+	queueDismiss   = "dismiss"
+)
+
 func (g *Gateway) checkRecoveryRequest(in *clefpb.SessionQueueRecoverRequest) error {
 	if !isSingleSafeSegment(in.SessionId) || !isSingleSafeSegment(in.ItemId) || g.orch == nil || g.cfg.Sessions == nil {
 		return historyChanged()
 	}
 	switch in.Action {
-	case "resume", "reconcile", "retry", "dismiss":
+	case queueResume, queueReconcile, queueRetry, queueDismiss:
 		return nil
 	default:
 		return errors.New("invalid recovery action")
@@ -81,24 +88,24 @@ func (g *Gateway) queueReceipt(item *clefpb.QueuedMessage) (bool, error) {
 }
 
 func (g *Gateway) recoverQueued(ctx context.Context, conn *peerConn, item *clefpb.QueuedMessage, action string) (string, error) {
-	if action != "resume" && !item.Uncertain {
+	if action != queueResume && !item.Uncertain {
 		return "", historyChanged()
 	}
 	recorded, err := g.queueReceipt(item)
 	if err != nil {
 		return "", err
 	}
-	if recorded || action == "dismiss" {
+	if recorded || action == queueDismiss {
 		_, err = g.mutateSessionQueue(&clefpb.SessionQueueUpsertRequest{SessionId: item.SessionId, Mutation: clefpb.QueueMutationKind_QUEUE_MUTATION_KIND_REMOVE, ItemId: item.Id})
 		if recorded {
 			return "delivered", err
 		}
 		return "dismissed", err
 	}
-	if action == "reconcile" {
+	if action == queueReconcile {
 		return "unknown", nil
 	}
-	if action == "resume" && (item.Uncertain || item.Position != 0) {
+	if action == queueResume && (item.Uncertain || item.Position != 0) {
 		return "", historyChanged()
 	}
 	if g.turnInProgress(item.SessionId) {

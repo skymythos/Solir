@@ -298,7 +298,7 @@ func TestMaasSecretsAreRAMOnlyNeverPersistedAndEnvUnsetApplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ep, _ := env.gw.prepareComputerUseForRun()
+	ep, _ := env.gw.prepareComputerUseForRun(&clefpb.SendPromptRequest{})
 	envOverlay := buildToolEnvOverlay(map[string]string{}, ep, env.gw.RuntimeSecrets(), nil)
 	if _, leaked := envOverlay[MaasSecretKey(providerID)]; leaked {
 		t.Fatalf("raw maas:<id> key must not leak into child env overlay")

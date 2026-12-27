@@ -9,6 +9,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
@@ -40,7 +41,7 @@ func (g *Gateway) opPtyList(_ context.Context, conn *peerConn, req *clefpb.RpcRe
 	sessions := g.listPTYSessionsForPeer(conn, in.GetProjectId())
 	out := make([]*clefpb.PtySessionInfo, 0, len(sessions))
 	for _, info := range sessions {
-		out = append(out, ptySessionInfoToPB(info))
+		out = append(out, projection.PTYSession(info))
 	}
 	return &clefpb.PtyListResponse{Sessions: out}, nil
 }
@@ -90,7 +91,7 @@ func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.Rp
 		SessionID: in.GetSessionId(),
 		ProjectID: in.GetProjectId(),
 		Cwd:       cwd,
-		Profile:   ptyProfileFromPB(in.GetProfile()),
+		Profile:   projection.PTYProfile(in.GetProfile()),
 		Cols:      sandbox.ClampPTYDimension(in.GetCols(), 80),
 		Rows:      sandbox.ClampPTYDimension(in.GetRows(), 24),
 		Shell:     in.GetShell(),
@@ -99,7 +100,7 @@ func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.Rp
 	if err != nil {
 		return nil, err
 	}
-	return &clefpb.PtySpawnResponse{Session: ptySessionInfoToPB(info)}, nil
+	return &clefpb.PtySpawnResponse{Session: projection.PTYSession(info)}, nil
 }
 
 func (g *Gateway) opPtyResize(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -128,7 +129,7 @@ func (g *Gateway) opPtyResize(ctx context.Context, conn *peerConn, req *clefpb.R
 	if err != nil {
 		return nil, err
 	}
-	return &clefpb.PtyResizeResponse{Session: ptySessionInfoToPB(info)}, nil
+	return &clefpb.PtyResizeResponse{Session: projection.PTYSession(info)}, nil
 }
 
 func (g *Gateway) opPtyKill(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {

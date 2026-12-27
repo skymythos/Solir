@@ -23,7 +23,7 @@ func currentFollowUp(run *clefpb.TurnEvent, id string) bool {
 		return false
 	}
 	switch run.Status {
-	case "accepted", "running", "waiting_approval":
+	case sessionlog.RunAccepted, sessionlog.RunRunning, runWaitingApproval:
 		return true
 	}
 	return false
@@ -82,7 +82,7 @@ func (g *Gateway) advanceQueue(ctx context.Context, conn *peerConn, sid, runID s
 }
 
 func completedRun(run *clefpb.TurnEvent, id string) bool {
-	return run.GetStatus() == "done" && run.GetRunId() == id
+	return run.GetStatus() == sessionlog.RunDone && run.GetRunId() == id
 }
 
 func queuedPrompt(item *clefpb.QueuedMessage) *clefpb.SendPromptRequest {

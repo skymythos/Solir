@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
@@ -38,7 +39,16 @@ func (g *Gateway) registerSandboxAndToolHandlers() {
 }
 
 func (g *Gateway) opSandboxGet(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
-	return sandboxPolicyToPB(g.cfg.Policy.Snapshot(), g.cfg.UserHome), nil
+	return projection.SandboxSettings(g.cfg.Policy.Snapshot(), g.cfg.UserHome), nil
+}
+
+func (g *Gateway) publishSandboxChange(snap sandbox.PersistedPolicy, err error) (proto.Message, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := projection.SandboxSettings(snap, g.cfg.UserHome)
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
+	return out, nil
 }
 
 func (g *Gateway) opSandboxMoveRoot(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -47,12 +57,7 @@ func (g *Gateway) opSandboxMoveRoot(_ context.Context, _ *peerConn, req *clefpb.
 		return nil, err
 	}
 	snap, err := g.cfg.Policy.MoveRoot(in.GetNewRootPath())
-	if err != nil {
-		return nil, err
-	}
-	out := sandboxPolicyToPB(snap, g.cfg.UserHome)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
-	return out, nil
+	return g.publishSandboxChange(snap, err)
 }
 
 func (g *Gateway) opSandboxSetDiscovery(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -61,12 +66,7 @@ func (g *Gateway) opSandboxSetDiscovery(_ context.Context, _ *peerConn, req *cle
 		return nil, err
 	}
 	snap, err := g.cfg.Policy.SetDiscovery(in.GetAllowPathScan(), in.GetAllowAuthCheck())
-	if err != nil {
-		return nil, err
-	}
-	out := sandboxPolicyToPB(snap, g.cfg.UserHome)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
-	return out, nil
+	return g.publishSandboxChange(snap, err)
 }
 
 func (g *Gateway) opSandboxSetComputerUse(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -75,12 +75,7 @@ func (g *Gateway) opSandboxSetComputerUse(_ context.Context, _ *peerConn, req *c
 		return nil, err
 	}
 	snap, err := g.cfg.Policy.SetComputerUse(in.GetEnabled())
-	if err != nil {
-		return nil, err
-	}
-	out := sandboxPolicyToPB(snap, g.cfg.UserHome)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
-	return out, nil
+	return g.publishSandboxChange(snap, err)
 }
 
 func (g *Gateway) opSandboxGrantPath(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -90,16 +85,11 @@ func (g *Gateway) opSandboxGrantPath(_ context.Context, _ *peerConn, req *clefpb
 	}
 	snap, err := g.cfg.Policy.GrantPath(sandbox.PathGrant{
 		Path:      in.GetPath(),
-		Access:    accessFromPB(in.GetAccess()),
-		Scope:     grantScopeFromPB(in.GetScope()),
+		Access:    projection.AccessMode(in.GetAccess()),
+		Scope:     projection.GrantScope(in.GetScope()),
 		ProjectID: in.GetProjectId(),
 	})
-	if err != nil {
-		return nil, err
-	}
-	out := sandboxPolicyToPB(snap, g.cfg.UserHome)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
-	return out, nil
+	return g.publishSandboxChange(snap, err)
 }
 
 func (g *Gateway) opSandboxRevokePath(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -108,12 +98,7 @@ func (g *Gateway) opSandboxRevokePath(_ context.Context, _ *peerConn, req *clefp
 		return nil, err
 	}
 	snap, err := g.cfg.Policy.RevokePath(in.GetPath(), in.GetProjectId())
-	if err != nil {
-		return nil, err
-	}
-	out := sandboxPolicyToPB(snap, g.cfg.UserHome)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
-	return out, nil
+	return g.publishSandboxChange(snap, err)
 }
 
 func (g *Gateway) opSandboxAllowDomain(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -123,15 +108,10 @@ func (g *Gateway) opSandboxAllowDomain(_ context.Context, _ *peerConn, req *clef
 	}
 	snap, err := g.cfg.Policy.AllowDomain(sandbox.DomainRule{
 		Host:      in.GetHost(),
-		Scope:     grantScopeFromPB(in.GetScope()),
+		Scope:     projection.GrantScope(in.GetScope()),
 		ProjectID: in.GetProjectId(),
 	})
-	if err != nil {
-		return nil, err
-	}
-	out := sandboxPolicyToPB(snap, g.cfg.UserHome)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
-	return out, nil
+	return g.publishSandboxChange(snap, err)
 }
 
 func (g *Gateway) opSandboxRemoveDomain(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -140,12 +120,7 @@ func (g *Gateway) opSandboxRemoveDomain(_ context.Context, _ *peerConn, req *cle
 		return nil, err
 	}
 	snap, err := g.cfg.Policy.RemoveDomain(in.GetHost(), in.GetProjectId())
-	if err != nil {
-		return nil, err
-	}
-	out := sandboxPolicyToPB(snap, g.cfg.UserHome)
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SANDBOX, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SANDBOX_UPDATED, "", out)
-	return out, nil
+	return g.publishSandboxChange(snap, err)
 }
 
 func (g *Gateway) opSandboxCheckAuth(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -221,7 +196,7 @@ func enrichToolEntryPB(pb *clefpb.ToolEntry, entry tools.ToolEntry) *clefpb.Tool
 }
 
 func enrichedToolListToPB(res tools.ListResult) *clefpb.ListToolsResponse {
-	pb := toolListToPB(res)
+	pb := projection.Tools(res)
 	for i, entry := range res.Tools {
 		if i < len(pb.Tools) {
 			enrichToolEntryPB(pb.Tools[i], entry)
@@ -317,7 +292,7 @@ func (g *Gateway) opToolsInstall(ctx context.Context, conn *peerConn, req *clefp
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	spec, method, err := g.cfg.Tools.ResolveInstallCommand(in.GetToolId(), installMethodFromPB(in.GetMethod()))
+	spec, method, err := g.cfg.Tools.ResolveInstallCommand(in.GetToolId(), projection.InstallMethod(in.GetMethod()))
 	if err != nil {
 		return nil, err
 	}

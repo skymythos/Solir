@@ -3,7 +3,7 @@ package clef
 import (
 	"context"
 	"errors"
-	"time"
+	"slices"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
@@ -19,7 +19,7 @@ func (g *Gateway) opSessionProcesses(ctx context.Context, conn *peerConn, req *c
 	if err := proto.Unmarshal(req.Payload, &in); err != nil {
 		return nil, err
 	}
-	if in.Action != "list" && in.Action != "stop" && in.Action != "stop-all" {
+	if in.Action != adapters.ProcessList && in.Action != adapters.ProcessStop && in.Action != adapters.ProcessStopAll {
 		return nil, errors.New("invalid process action")
 	}
 	s, err := g.activeSession(in.SessionId)
@@ -32,7 +32,7 @@ func (g *Gateway) opSessionProcesses(ctx context.Context, conn *peerConn, req *c
 	if g.adapters == nil {
 		return nil, errors.New("no local runtime")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	ctx, cancel := processListBudget.bind(ctx)
 	defer cancel()
 	snapshot, err := g.adapters.BackgroundProcesses(ctx, adapters.ProcessAction{ToolID: s.ToolId, SessionID: s.Id, Action: in.Action, ProcessID: in.ProcessId, Revision: in.Revision})
 	if errors.Is(err, adapters.ErrProcessesChanged) {
@@ -64,11 +64,11 @@ func (g *Gateway) attachProcessOutput(result *clefpb.SessionProcessesResponse, e
 	if err != nil {
 		return err
 	}
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].BlockKind != sessionlog.BlockToolCall {
+	for _, row := range slices.Backward(rows) {
+		if row.BlockKind != sessionlog.BlockToolCall {
 			continue
 		}
-		block := envelopeToStreamBlock(rows[i], "codex")
+		block := envelopeToStreamBlock(row, "codex")
 		for j, process := range result.Processes {
 			if process.BlockId != "" || !matchesProcessBlock(process, block, sources[j].ItemID) {
 				continue

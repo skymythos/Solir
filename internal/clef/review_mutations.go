@@ -2,7 +2,6 @@ package clef
 
 import (
 	"context"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -113,7 +112,7 @@ func (g *Gateway) opReviewMutation(ctx context.Context, conn *peerConn, req *cle
 		return nil, protectedReview()
 	}
 	defer g.worktreeMu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := reviewMutationBudget.bind(ctx)
 	defer cancel()
 	dir, v, err := g.currentReview(ctx, in.GetProjectId(), in.GetSessionId())
 	if err != nil {
@@ -150,7 +149,7 @@ func changeReviewedPaths(ctx context.Context, dir string, v projects.ReviewVersi
 		}
 		return projects.GitStageUnstage(ctx, dir, in.GetPaths(), in.GetStage(), false, "")
 	case *clefpb.GitChangeHunkRequest:
-		if v.CheckPaths([]string{in.GetPath()}, in.GetAction() != "unstage", false) != nil {
+		if v.CheckPaths([]string{in.GetPath()}, in.GetAction() != projects.ReviewUnstage, false) != nil {
 			return protectedReview()
 		}
 		return projects.ChangeHunk(ctx, dir, projects.HunkAction{Path: in.GetPath(), Patch: in.GetPatch(), Action: in.GetAction()})

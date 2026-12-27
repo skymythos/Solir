@@ -1,6 +1,10 @@
 package clef
 
-import "strings"
+import (
+	"strings"
+
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+)
 
 type ComputerUseEndpoint struct {
 	Active       bool   `json:"active"`
@@ -21,7 +25,10 @@ func (g *Gateway) ApplyHostComputerUse(ep ComputerUseEndpoint) {
 	g.stateMu.Unlock()
 }
 
-func (g *Gateway) prepareComputerUseForRun() (ComputerUseEndpoint, map[string]any) {
+func (g *Gateway) prepareComputerUseForRun(req *clefpb.SendPromptRequest) (ComputerUseEndpoint, map[string]any) {
+	if req == nil || req.GetWorkspaceMode() != "" {
+		return ComputerUseEndpoint{}, nil
+	}
 	g.stateMu.RLock()
 	ep := g.computerUse
 	g.stateMu.RUnlock()

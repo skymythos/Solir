@@ -11,15 +11,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	dingtalkplugin "github.com/SkyMythos-ai/skybot/internal/plugins/dingtalk"
-	feishularkplugin "github.com/SkyMythos-ai/skybot/internal/plugins/feishulark"
 	ghplugin "github.com/SkyMythos-ai/skybot/internal/plugins/github"
-	slackplugin "github.com/SkyMythos-ai/skybot/internal/plugins/slack"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
-	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
+
+const pullRequestMerged = "MERGED"
 
 const prMergeSyncCooldown = 10 * time.Second
 
@@ -40,74 +37,6 @@ func (l *githubMergedSyncLimiter) allow(projectDir string) bool {
 	}
 	l.lastSync[projectDir] = now
 	return true
-}
-
-func (g *Gateway) registerBuiltinPluginRuntimes() {
-	if g.pluginMgr == nil {
-		return
-	}
-	limiter := &githubMergedSyncLimiter{}
-	ghRuntime := ghplugin.NewRuntime(ghplugin.RuntimeConfig{
-		BridgeIndex: g.bridgeIndex,
-		ResolveCLIToken: func(ctx context.Context, host string) (string, bool) {
-			return tools.ResolveGitHubCLIToken(ctx, host, g.currentDiscoveryGrant())
-		},
-		OnSessionPRsChanged: g.updateSessionBoundPRs,
-		OnPRWatchEvent:      g.handleGitHubPRWatchEvent,
-		OnPRMerged: func(sessionID string, ref ghplugin.PRRef, baseBranch string) {
-			g.handleGitHubPRMerged(limiter, sessionID, ref, baseBranch)
-		},
-		OnStatusChanged: g.publishPluginsSync,
-	})
-	g.pluginMgr.RegisterRuntime(ghRuntime)
-	for _, spec := range []feishularkplugin.RegionSpec{
-		feishularkplugin.RegionFeishu,
-		feishularkplugin.RegionLark,
-	} {
-		imRT := feishularkplugin.NewRuntime(feishularkplugin.RuntimeConfig{
-			Spec:        spec,
-			BridgeIndex: g.bridgeIndex,
-			OnInboundEvent: func(ctx context.Context, ev plugins.IMInboundEvent) error {
-				_, err := g.handleIMInboundEvent(ctx, ev)
-				return err
-			},
-			OnIMCardAction:      g.handlePluginIMCardAction,
-			OnSessionRouteBound: g.markSessionIMRouteBound,
-			OnStatusChanged:     g.publishPluginsSync,
-		})
-		g.pluginMgr.RegisterRuntime(imRT)
-	}
-	slackRT := slackplugin.NewRuntime(slackplugin.RuntimeConfig{
-		BridgeIndex: g.bridgeIndex,
-		OnInboundEvent: func(ctx context.Context, ev plugins.IMInboundEvent) error {
-			_, err := g.handleIMInboundEvent(ctx, ev)
-			return err
-		},
-		OnIMCardAction:      g.handlePluginIMCardAction,
-		OnSessionRouteBound: g.markSessionIMRouteBound,
-		OnStatusChanged:     g.publishPluginsSync,
-	})
-	g.pluginMgr.RegisterRuntime(slackRT)
-	dingTalkRT := dingtalkplugin.NewRuntime(dingtalkplugin.RuntimeConfig{
-		BridgeIndex: g.bridgeIndex,
-		OnInboundEvent: func(ctx context.Context, ev plugins.IMInboundEvent) error {
-			_, err := g.handleIMInboundEvent(ctx, ev)
-			return err
-		},
-		OnIMCardAction:      g.handlePluginIMCardAction,
-		OnSessionRouteBound: g.markSessionIMRouteBound,
-		OnStatusChanged:     g.publishPluginsSync,
-	})
-	g.pluginMgr.RegisterRuntime(dingTalkRT)
-}
-
-func (g *Gateway) markSessionIMRouteBound(sessionID, pluginID string) {
-	sid := strings.TrimSpace(sessionID)
-	pid := strings.TrimSpace(pluginID)
-	if sid == "" || pid == "" {
-		return
-	}
-	g.activateSessionReturnRoute(sid, pid)
 }
 
 func (g *Gateway) updateSessionBoundPRs(sessionID string, prURLs []string) {
@@ -139,7 +68,7 @@ func (g *Gateway) handleGitHubPRWatchEvent(ev ghplugin.PRWatchEvent) {
 	}
 	state := ev.CurrentStatus.State
 	if ev.CurrentStatus.Merged {
-		state = "MERGED"
+		state = pullRequestMerged
 	}
 	text := fmt.Sprintf(
 		"PR Watch [%s]: %s/%s#%d (%s) state=%s mergeable=%s review=%s",
@@ -165,7 +94,7 @@ func (g *Gateway) handleGitHubPRMerged(limiter *githubMergedSyncLimiter, session
 	if repoDir == "" || !limiter.allow(repoDir) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := mergedPullSyncBudget.bind(context.Background())
 	defer cancel()
 
 	statusRes, err := g.runGitSyncCommand(ctx, sid, repoDir, "git", "status", "--porcelain")

@@ -13,6 +13,12 @@ import (
 	pb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
+const (
+	maxSheets             = 64
+	maxSpreadsheetColumns = 16384
+	maxSpreadsheetRows    = 1048576
+)
+
 type sheetName struct {
 	Name string `xml:"name,attr"`
 	ID   string `xml:"id,attr"`
@@ -51,7 +57,7 @@ func (b *Book) workbook(ctx context.Context) error {
 	if err := b.xmlFile("xl/_rels/workbook.xml.rels", &rels); err != nil {
 		return err
 	}
-	if len(book.Sheets) > 64 {
+	if len(book.Sheets) > maxSheets {
 		return ErrUnsupported
 	}
 	names := worksheetPaths(rels.Items)
@@ -208,13 +214,13 @@ func coordinates(address string) (*pb.DocumentValue, error) {
 	var col int32
 	for index < len(address) && address[index] >= 'A' && address[index] <= 'Z' {
 		col = col*26 + int32(address[index]-'A') + 1
-		if col > 16384 {
+		if col > maxSpreadsheetColumns {
 			return nil, ErrUnsupported
 		}
 		index++
 	}
 	row, err := strconv.ParseInt(address[index:], 10, 32)
-	if err != nil || row < 1 || row > 1048576 || col == 0 {
+	if err != nil || row < 1 || row > maxSpreadsheetRows || col == 0 {
 		return nil, ErrUnsupported
 	}
 	return &pb.DocumentValue{Row: int32(row) - 1, Column: col - 1}, nil

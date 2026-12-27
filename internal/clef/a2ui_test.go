@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
+	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -24,16 +25,16 @@ func sampleValidA2uiNDJSON() string {
 }
 
 func TestParseA2uiNDJSONValidation(t *testing.T) {
-	parsed, err := parseA2uiNDJSON(sampleValidA2uiNDJSON())
+	parsed, err := a2ui.ParseSurface(sampleValidA2uiNDJSON())
 	if err != nil {
 		t.Fatalf("expected valid A2UI v1.0 NDJSON, got %v", err)
 	}
-	if parsed.SurfaceID != "surf-1" || parsed.CatalogID != A2UIBasicCatalogID || parsed.ProtocolVersion != "1.0" {
+	if parsed.SurfaceID != "surf-1" || parsed.CatalogID != a2ui.BasicCatalogID || parsed.ProtocolVersion != "1.0" {
 		t.Fatalf("unexpected parsed metadata: %+v", parsed)
 	}
 
 	arrRaw := fmt.Sprintf("[%s]", strings.ReplaceAll(sampleValidA2uiNDJSON(), "\n", ","))
-	if _, err := parseA2uiNDJSON(arrRaw); err != nil {
+	if _, err := a2ui.ParseSurface(arrRaw); err != nil {
 		t.Fatalf("expected valid A2UI v1.0 array payload, got %v", err)
 	}
 
@@ -48,30 +49,9 @@ func TestParseA2uiNDJSONValidation(t *testing.T) {
 		{"obscured textfield blocked", `{"version":"1.0","createSurface":{"surfaceId":"s1","components":[{"id":"root","component":"TextField","variant":"obscured"}]}}`},
 	}
 	for _, tc := range invalidCases {
-		if _, err := parseA2uiNDJSON(tc.raw); err == nil {
+		if _, err := a2ui.ParseSurface(tc.raw); err == nil {
 			t.Fatalf("expected error for case %s", tc.name)
 		}
-	}
-}
-
-func TestParseA2uiNDJSONComponentCap(t *testing.T) {
-	comps := make([]map[string]any, 0, maxA2UIComponents+1)
-	for i := range maxA2UIComponents + 1 {
-		comps = append(comps, map[string]any{"id": fmt.Sprintf("c-%d", i), "component": "Text", "text": "x"})
-	}
-	msg := map[string]any{
-		"version": "1.0",
-		"createSurface": map[string]any{
-			"surfaceId":  "s-cap",
-			"components": comps,
-		},
-	}
-	raw, err := json.Marshal(msg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := parseA2uiNDJSON(string(raw)); err == nil {
-		t.Fatal("expected component cap error")
 	}
 }
 
@@ -88,7 +68,7 @@ func TestExtractA2uiFromCLIOutputAndUniversalPrompts(t *testing.T) {
 		"```",
 		"Done.",
 	}, "\n")
-	extracted := extractA2uiFromCLIOutput(mixed)
+	extracted := a2ui.Extract(mixed)
 	if len(extracted.Surfaces) != 1 {
 		t.Fatalf("expected 1 valid surface extracted, got %d", len(extracted.Surfaces))
 	}
@@ -239,14 +219,14 @@ func TestA2uiActionLifecycleScrubbingDedupAndLargeSurfaceOffload(t *testing.T) {
 	largeText := strings.Repeat("x", sessionlog.MaxInlinePayloadBytes+1024)
 	largeNDJSON := fmt.Sprintf(
 		`{"version":"1.0","createSurface":{"surfaceId":"surf-big","catalogId":%q,"components":[{"id":"root","component":"Text","text":%q}]}}`,
-		A2UIBasicCatalogID,
+		a2ui.BasicCatalogID,
 		largeText,
 	)
-	bigParsed, err := parseA2uiNDJSON(largeNDJSON)
+	bigParsed, err := a2ui.ParseSurface(largeNDJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.gw.emitA2uiSurfaceBlocks(sess.GetId(), "run-big", "codex", []parsedA2uiSurface{bigParsed})
+	env.gw.emitA2uiSurfaceBlocks(sess.GetId(), "run-big", "codex", []a2ui.Surface{bigParsed})
 	afterRes := callPipeRPC(t, conn, "load-2", clefpb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &clefpb.LoadSessionBlocksRequest{
 		SessionId: sess.GetId(),
 		Limit:     20,

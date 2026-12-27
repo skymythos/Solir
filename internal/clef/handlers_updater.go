@@ -17,6 +17,14 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	updateRejected        = "rejected"
+	updateUpdateAvailable = "update_available"
+	updateStageRejected   = "stage_rejected"
+	updateStaged          = "staged"
+	updateUpToDate        = "up_to_date"
+)
+
 var BuildVersion = "1.0.0"
 
 const (
@@ -83,7 +91,7 @@ func (g *Gateway) opUpdaterCheck(ctx context.Context, conn *peerConn, req *clefp
 		manifestRaw = fetched
 	}
 
-	verifyReq, err := g.buildUpdaterVerifyRequest(manifestRaw, state)
+	verifyReq, err := g.buildUpdaterRequest(manifestRaw, state, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +100,7 @@ func (g *Gateway) opUpdaterCheck(ctx context.Context, conn *peerConn, req *clefp
 	if verifyErr != nil {
 		state.UpdateAvailable = false
 		state.VerifiedDualPQC = false
-		state.Status = "rejected"
+		state.Status = updateRejected
 		state.Detail = formatUpdaterDetail(res.Verifier, verifyErr.Error())
 		if saveErr := g.saveUpdaterState(state); saveErr != nil {
 			return nil, fmt.Errorf("%w (persist failed: %w)", verifyErr, saveErr)
@@ -105,7 +113,7 @@ func (g *Gateway) opUpdaterCheck(ctx context.Context, conn *peerConn, req *clefp
 	state.LatestVersion = latest
 	state.UpdateAvailable = true
 	state.VerifiedDualPQC = res.VerifiedDualPQC
-	state.Status = "update_available"
+	state.Status = updateUpdateAvailable
 	state.Detail = formatUpdaterDetail(res.Verifier, res.Detail)
 	if err := g.saveUpdaterState(state); err != nil {
 		return nil, err
@@ -124,7 +132,7 @@ func (g *Gateway) opUpdaterStage(ctx context.Context, conn *peerConn, req *clefp
 		return nil, err
 	}
 	state := g.loadUpdaterState()
-	stageReq, err := g.buildUpdaterStageRequest(&in, state)
+	stageReq, err := g.buildUpdaterRequest(strings.TrimSpace(in.GetManifestJson()), state, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +143,7 @@ func (g *Gateway) opUpdaterStage(ctx context.Context, conn *peerConn, req *clefp
 	state.CheckedAt = nowRFC3339
 	if stageErr != nil {
 		state.VerifiedDualPQC = false
-		state.Status = "stage_rejected"
+		state.Status = updateStageRejected
 		state.Detail = formatUpdaterDetail(res.Verifier, stageErr.Error())
 		if saveErr := g.saveUpdaterState(state); saveErr != nil {
 			return nil, fmt.Errorf("%w (persist failed: %w)", stageErr, saveErr)
@@ -151,7 +159,7 @@ func (g *Gateway) opUpdaterStage(ctx context.Context, conn *peerConn, req *clefp
 	state.UpdateAvailable = true
 	state.VerifiedDualPQC = res.VerifiedDualPQC
 	state.LastManifestSeq = res.ManifestSeq
-	state.Status = "staged"
+	state.Status = updateStaged
 	state.Detail = formatUpdaterDetail(res.Verifier, res.StagedPath)
 	if err := g.saveUpdaterState(state); err != nil {
 		return nil, err
@@ -165,28 +173,7 @@ func (g *Gateway) opUpdaterStage(ctx context.Context, conn *peerConn, req *clefp
 	}, nil
 }
 
-func (g *Gateway) buildUpdaterVerifyRequest(rawJSON string, state persistedUpdaterState) (sandbox.UpdaterRequest, error) {
-	req, err := decodeUpdaterManifestJSON(rawJSON)
-	if err != nil {
-		return sandbox.UpdaterRequest{}, err
-	}
-	if req.CurrentVersion == 0 {
-		req.CurrentVersion = state.CurrentVersionCode
-	}
-	if req.LastManifestSeq == 0 {
-		req.LastManifestSeq = state.LastManifestSeq
-	}
-	if err := g.validateUpdaterBundlePath(req.PayloadPath); err != nil {
-		return sandbox.UpdaterRequest{}, err
-	}
-	if err := g.validateUpdaterBundlePath(req.Manifest.BundlePath); err != nil {
-		return sandbox.UpdaterRequest{}, err
-	}
-	return req, nil
-}
-
-func (g *Gateway) buildUpdaterStageRequest(in *clefpb.UpdaterStageRequest, state persistedUpdaterState) (sandbox.UpdaterRequest, error) {
-	rawJSON := strings.TrimSpace(in.GetManifestJson())
+func (g *Gateway) buildUpdaterRequest(rawJSON string, state persistedUpdaterState, stage *clefpb.UpdaterStageRequest) (sandbox.UpdaterRequest, error) {
 	if rawJSON == "" {
 		return sandbox.UpdaterRequest{}, errors.New("manifest_json is required")
 	}
@@ -200,6 +187,19 @@ func (g *Gateway) buildUpdaterStageRequest(in *clefpb.UpdaterStageRequest, state
 	if req.LastManifestSeq == 0 {
 		req.LastManifestSeq = state.LastManifestSeq
 	}
+	if stage != nil {
+		applyStageOverrides(&req, stage)
+	}
+	if err := g.validateUpdaterBundlePath(req.PayloadPath); err != nil {
+		return sandbox.UpdaterRequest{}, err
+	}
+	if err := g.validateUpdaterBundlePath(req.Manifest.BundlePath); err != nil {
+		return sandbox.UpdaterRequest{}, err
+	}
+	return req, nil
+}
+
+func applyStageOverrides(req *sandbox.UpdaterRequest, in *clefpb.UpdaterStageRequest) {
 	if v := strings.TrimSpace(in.GetBundlePath()); v != "" {
 		req.PayloadPath = v
 	}
@@ -215,13 +215,7 @@ func (g *Gateway) buildUpdaterStageRequest(in *clefpb.UpdaterStageRequest, state
 	if v := strings.TrimSpace(in.GetMlDsa_87PubHex()); v != "" {
 		req.MLDSA87PubHex = v
 	}
-	if err := g.validateUpdaterBundlePath(req.PayloadPath); err != nil {
-		return sandbox.UpdaterRequest{}, err
-	}
-	if err := g.validateUpdaterBundlePath(req.Manifest.BundlePath); err != nil {
-		return sandbox.UpdaterRequest{}, err
-	}
-	return req, nil
+
 }
 
 func (g *Gateway) validateUpdaterBundlePath(raw string) error {
@@ -277,7 +271,7 @@ func (g *Gateway) fetchRemoteUpdaterManifestIfConfigured(ctx context.Context, st
 	}
 	raw, status, err := sandbox.FetchRemoteUpdaterManifest(ctx, feedURL)
 	if err != nil {
-		state.Status = "up_to_date"
+		state.Status = updateUpToDate
 		return "", formatUpdaterDetail("feed", fmt.Sprintf("offline or unavailable (status=%d): %v", status, err)), true
 	}
 	if raw == "" {
@@ -289,7 +283,7 @@ func (g *Gateway) fetchRemoteUpdaterManifestIfConfigured(ctx context.Context, st
 func (g *Gateway) finishUpToDateCheck(state *persistedUpdaterState, nowRFC3339 string) (proto.Message, error) {
 	state.CheckedAt = nowRFC3339
 	if state.Status == "" {
-		state.Status = "up_to_date"
+		state.Status = updateUpToDate
 	}
 	if err := g.saveUpdaterState(*state); err != nil {
 		return nil, err
@@ -308,7 +302,7 @@ func (g *Gateway) loadUpdaterState() persistedUpdaterState {
 		CurrentVersion:     curVer,
 		CurrentVersionCode: defaultUpdaterVersionCode,
 		LatestVersion:      curVer,
-		Status:             "up_to_date",
+		Status:             updateUpToDate,
 	}
 	updaterStateMu.Lock()
 	defer updaterStateMu.Unlock()

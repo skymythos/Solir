@@ -13,6 +13,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const maxReportedUsage = 1000000000
+
 type submittedOutcome struct {
 	id      string
 	prompt  string
@@ -29,7 +31,7 @@ func (g *Gateway) activeGoalPermit(sid string) *goalPermit {
 }
 
 func (g *Gateway) suspendGoal(s *clefpb.Session, reason string) error {
-	s.Goal.Status = "paused"
+	s.Goal.Status = goalPaused
 	s.Goal.Reason = reason
 	s.Goal.StartedAtMs = 0
 	return g.storeGoal(s, nil)
@@ -42,7 +44,7 @@ func (g *Gateway) runIdleGoal(ctx context.Context, conn *peerConn, sid, after st
 	}
 	s := g.sessionSnapshot(sid)
 	goal := s.GetGoal()
-	if goal.GetStatus() != "active" || s.Archived || goal.RunId != "" {
+	if goal.GetStatus() != goalActive || s.Archived || goal.RunId != "" {
 		return nil
 	}
 	if len(g.orch.ListQueue(sid)) > 0 {
@@ -130,23 +132,23 @@ func chargeGoal(goal *clefpb.SessionGoal, out submittedOutcome) {
 	goal.TimeUsedMs += max(out.elapsed, 0)
 	used := out.usage.GetTotalTokens()
 	if used > 0 {
-		goal.TokensUsed += min(used, int64(1000000000))
+		goal.TokensUsed += min(used, int64(maxReportedUsage))
 	}
-	if goal.Status != "active" {
+	if goal.Status != goalActive {
 		return
 	}
 	if out.prompt == goal.Objective || out.err != nil {
 		goal.Status, goal.Reason = goalConclusion(out)
 	}
-	if goal.Status == "complete" || out.err != nil {
+	if goal.Status == goalComplete || out.err != nil {
 		return
 	}
 	if goal.TokensUsed >= goal.BudgetTokens {
-		goal.Status, goal.Reason = "budgetLimited", "budget"
+		goal.Status, goal.Reason = goalBudgetLimited, "budget"
 		return
 	}
 	if used <= 0 || out.usage.GetSource() == "estimated" {
-		goal.Status, goal.Reason = "paused", "meter"
+		goal.Status, goal.Reason = goalPaused, "meter"
 	}
 }
 
@@ -158,13 +160,13 @@ func (g *Gateway) accountGoal(sid string, out submittedOutcome) error {
 	}
 	permit := g.activeGoalPermit(sid)
 	if goal.RunId != out.id {
-		if goal.Status == "active" && out.err != nil {
+		if goal.Status == goalActive && out.err != nil {
 			return g.suspendGoal(s, "stopped")
 		}
 		return nil
 	}
 	chargeGoal(goal, out)
-	if goal.Status != "active" {
+	if goal.Status != goalActive {
 		permit = nil
 	}
 	return g.storeGoal(s, permit)

@@ -44,16 +44,21 @@ func (g *Gateway) resolveProjectRepoDir(projectID string) (string, string, error
 	return pid, dir, nil
 }
 
-func (g *Gateway) opWorktreeList(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
-	var in clefpb.WorktreeListRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
+func (g *Gateway) parseWorktreeRequest(req *clefpb.RpcRequest, in projectRequest) (string, string, *isolation.WorktreeManager, error) {
+	if err := proto.Unmarshal(req.GetPayload(), in); err != nil {
+		return "", "", nil, err
 	}
-	pid, repoDir, err := g.resolveProjectRepoDir(in.GetProjectId())
+	pid, dir, err := g.resolveProjectRepoDir(in.GetProjectId())
 	if err != nil {
-		return nil, err
+		return "", "", nil, err
 	}
 	mgr, err := g.worktreeManager()
+	return pid, dir, mgr, err
+}
+
+func (g *Gateway) opWorktreeList(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.WorktreeListRequest
+	pid, repoDir, mgr, err := g.parseWorktreeRequest(req, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -101,14 +106,7 @@ func (g *Gateway) opWorktreeCreate(ctx context.Context, conn *peerConn, req *cle
 		return nil, err
 	}
 	var in clefpb.WorktreeCreateRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	pid, repoDir, err := g.resolveProjectRepoDir(in.GetProjectId())
-	if err != nil {
-		return nil, err
-	}
-	mgr, err := g.worktreeManager()
+	pid, repoDir, mgr, err := g.parseWorktreeRequest(req, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -132,14 +130,7 @@ func (g *Gateway) opWorktreeDelete(ctx context.Context, conn *peerConn, req *cle
 		return nil, err
 	}
 	var in clefpb.WorktreeDeleteRequest
-	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
-		return nil, err
-	}
-	pid, repoDir, err := g.resolveProjectRepoDir(in.GetProjectId())
-	if err != nil {
-		return nil, err
-	}
-	mgr, err := g.worktreeManager()
+	pid, repoDir, mgr, err := g.parseWorktreeRequest(req, &in)
 	if err != nil {
 		return nil, err
 	}

@@ -34,7 +34,7 @@ func (g *Gateway) opSelectResponse(ctx context.Context, conn *peerConn, req *cle
 		return nil, err
 	}
 	ev, err := g.cfg.Sessions.SelectResponse(ctx, sessionlog.ResponseTarget{
-		SessionID: sid, PromptReplacement: sessionlog.PromptReplacement{Revision: in.ExpectedRevision, Seq: in.EventSeq, BlockID: in.PromptId},
+		SessionID: sid, Revision: in.ExpectedRevision, Seq: in.EventSeq, BlockID: in.PromptId,
 		Index: int(in.ResponseIndex), Receiver: g.receiver(&clefpb.SendPromptRequest{SessionId: sid, ToolId: sess.ToolId}),
 	})
 	if errors.Is(err, sessionlog.ErrHistoryChanged) {
@@ -56,7 +56,7 @@ func (g *Gateway) idleResponseSession(sid string) (*clefpb.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !g.localThread(sess) || g.turnInProgress(sid) || sess.Goal.GetStatus() == "active" {
+	if !g.localThread(sess) || g.turnInProgress(sid) || sess.Goal.GetStatus() == goalActive {
 		return nil, historyChanged()
 	}
 	if g.orch != nil && len(g.orch.ListQueue(sid)) > 0 {

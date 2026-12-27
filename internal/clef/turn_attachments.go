@@ -14,6 +14,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const maxAttachmentNameBytes = 255
+
 func (g *Gateway) attachmentLabels(names []string, count int) []string {
 	if len(names) == 0 || len(names) != count {
 		return nil
@@ -26,7 +28,7 @@ func (g *Gateway) attachmentLabels(names []string, count int) []string {
 
 func attachmentLabel(raw string) string {
 	name := filepath.Base(strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/"))
-	if name == "." || name == ".." || name == "/" || len(name) > 255 {
+	if name == "." || name == ".." || name == "/" || len(name) > maxAttachmentNameBytes {
 		return ""
 	}
 	for _, ch := range name {

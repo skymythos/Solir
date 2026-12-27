@@ -13,6 +13,13 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	permissionWorkspaceRead    = "workspace_read"
+	permissionWorkspaceWrite   = "workspace_write"
+	permissionExecute          = "execute"
+	permissionCommandExecution = "command_execution"
+)
+
 func (g *Gateway) guardianSnapshot() *clefpb.GuardianPolicy {
 	if g.guardian == nil {
 		return nil
@@ -160,12 +167,12 @@ func (b *structuredStreamBridge) withinAgentScope(action string, prompt adapters
 		return false
 	}
 	switch action {
-	case "workspace_read", "workspace_write":
+	case permissionWorkspaceRead, permissionWorkspaceWrite:
 		if b.toolID == "agy" {
 			return filepath.IsAbs(prompt.ImpactScope) && b.permitsPath(prompt.ImpactScope)
 		}
 		return b.permitsPath(prompt.Target)
-	case "execute", "command_execution":
+	case permissionExecute, permissionCommandExecution:
 		return b.agentMode == auth.AgentFull && !prompt.CoordinatorDispatch
 	}
 	return false
