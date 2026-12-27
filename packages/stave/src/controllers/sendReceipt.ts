@@ -10,7 +10,7 @@ import { projectRun, runControls, runOpen, updateSessionStreaming } from "./sync
 import type { ControllerContext } from "./types";
 import { rollbackSend, type buildSendRequest } from "./sendDraft";
 import { loadSessionBlocks } from "./sessionBlockLoader";
-import { evictSessionBlocksPatch } from "../state/store";
+import { evictSessionBlocksPatch } from "../state/sessionHydration";
 import type { HistoryAction } from "../state/historyAction";
 
 export async function confirmHistoryReceipt(ctx: ControllerContext, item: HistoryAction) {
@@ -32,7 +32,6 @@ function lookupReceipt(ctx: ControllerContext, sessionId: string, requestKey: st
     reqSchema: SessionReceiptRequestSchema,
     reqInit: { sessionId, requestKey },
     resSchema: SendPromptResponseSchema,
-    timeoutMs: 10000,
   });
 }
 
@@ -72,7 +71,6 @@ export async function sendWithReceipt(
   const res = await ctx.clef
     .call({
       op: (request.replaceEventSeq && ClefOp.SESSION_REVISE) || ClefOp.SESSION_SEND,
-      timeoutMs: 30000,
       reqSchema: SendPromptRequestSchema,
       reqInit: { ...request, sessionId },
       resSchema: SendPromptResponseSchema,

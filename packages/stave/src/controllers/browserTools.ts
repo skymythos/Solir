@@ -1,17 +1,13 @@
 import { manageBrowser } from "./browserManagement";
 import { readHiddenMarkers, setHiddenMarkers } from "./browserAdjustments";
-import { DEFAULT_DEVICE_KEY } from "../state/browserDevices";
-import type { BrowserPageAction } from "../intents/browserActions";
-import type { ParsedIntentRegistry } from "../intents";
-import {
-  parseLibrary,
-  LIBRARY_STORAGE_KEY,
-  updateLibrary,
-  type LibraryEdit,
-} from "../state/browserLibrary";
-import { currentWebDocument } from "../state/browserPage";
+import { DEFAULT_DEVICE_KEY } from "../types/browserDevices";
+import type { BrowserPageAction } from "../types/browserActions";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import { parseLibrary, LIBRARY_STORAGE_KEY, updateLibrary } from "../state/browserLibrary";
+import type { LibraryEdit } from "../types/bookmarks";
+import { currentWebDocument } from "../types/browserPage";
 import type { BrowserSlotTab } from "../state/types";
-import { parseBrowserBridgeResponse } from "./browserSlotParsers";
+import { parseBrowserBridgeResponse } from "../types/browserSlotParsers";
 import type { ControllerContext } from "./types";
 
 export type BrowserTools = Pick<

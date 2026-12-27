@@ -9,7 +9,7 @@ export function createToastActions(scheduler: StaveScheduler, store: StaveStoreA
   const showToast = (message: string) => {
     clearToastTimer();
     store.setState({ toastMessage: message });
-    timer = scheduler.schedule(3200, () => store.setState({ toastMessage: null }));
+    timer = scheduler.schedule("toastDismissal", () => store.setState({ toastMessage: null }));
   };
   return { showToast, clearToastTimer };
 }

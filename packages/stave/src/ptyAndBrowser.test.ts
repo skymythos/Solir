@@ -581,7 +581,7 @@ describe("Browser annotation attachments", () => {
     pick();
     const current = () => graph.getState().browserAnnotations[0]!;
     const id = current().id;
-    const adjust = (style: import("./state/browserStyle").BrowserStyle) =>
+    const adjust = (style: import("./types/browserStyle").BrowserStyle) =>
       dispatch({ kind: "browser.adjustAnnotation", id, style, adjusting: true });
     await adjust({ marginTop: "23px" });
     expect(current().draftStyle).toBeUndefined();

@@ -41,7 +41,6 @@ export function useRuntimeConnection() {
           reqSchema: CheckAuthRequestSchema,
           reqInit: { sessionId: id, toolId: "agy" },
           resSchema: CheckAuthResponseSchema,
-          timeoutMs: 17000,
         })
         .then(({ ready, loginHome }) => {
           if (!current) return;

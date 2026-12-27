@@ -14,8 +14,9 @@ import {
   reqBool,
   reqOneOf,
   reqStr,
-  reqStrArray,
   type RawIntentObject as Obj,
+  optStrArray,
+  optNum,
 } from "./externalFields";
 import type { OrchestrationAppIntent } from "./orchestrationTypes";
 
@@ -52,18 +53,6 @@ function parseAnswersRecord(raw: unknown): Readonly<Record<string, readonly stri
 }
 
 export type OrchestrationIntentKind = OrchestrationAppIntent["kind"];
-
-function optStrArray(o: Obj, field: string, kind: string): readonly string[] | undefined {
-  if (o[field] === undefined) return undefined;
-  return reqStrArray(o, field, kind);
-}
-
-function optNum(o: Obj, field: string, kind: string): number | undefined {
-  const v = o[field];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
-}
 
 function optNullableNum(o: Obj, field: string, kind: string): number | null | undefined {
   const v = o[field];

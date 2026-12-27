@@ -1,6 +1,8 @@
-import { bookmarkUrl } from "./browserLibrary";
+import { browserLimits } from "./browser";
+import type { BrowserPartitionMode } from "./browser";
+import { bookmarkUrl } from "./bookmarks";
 
-export type BrowserPartitionMode = "user" | "sandbox_preview";
+const maximumMatches = 10000;
 
 export interface BrowserSlotTab {
   readonly agentNavigation?: boolean;
@@ -86,7 +88,7 @@ function findOrdinal({ active, total, matched }: Record<string, unknown>): FindO
     !Number.isInteger(total) ||
     active < 1 ||
     active > total ||
-    total > 10000
+    total > maximumMatches
   )
     return;
   return { active, total };
@@ -96,9 +98,14 @@ export function findResult(tabId: string, raw: Record<string, unknown>): PageFin
   if (
     typeof requestId !== "string" ||
     !requestId ||
-    requestId.length > 64 ||
+    requestId.length > browserLimits.requestChars ||
     typeof matched !== "boolean"
   )
     return null;
   return { type: "findResult", tabId, requestId, matched, ordinal: findOrdinal(raw) };
+}
+export function managedBrowser(tab?: BrowserSlotTab | null): tab is BrowserSlotTab {
+  return (
+    !!tab && tab.mode === "user" && !!tab.webKit && !tab.suspended && !agentControlledPage(tab)
+  );
 }

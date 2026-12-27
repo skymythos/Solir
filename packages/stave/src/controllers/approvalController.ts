@@ -1,4 +1,4 @@
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import type { ControllerContext } from "./types";
 
 type ApprovalHandlers = Pick<ParsedIntentRegistry, "approval.openModal" | "approval.resolve">;

@@ -1,10 +1,10 @@
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import type { ControllerContext } from "./types";
 import { chooseResponse } from "./responseChoice";
 import { exportTranscript } from "./transcript";
 import { openConversation } from "./openConversation";
 import { controlNotes } from "./chatNotes";
-import { resolvedTargetEnv } from "../state/store";
+import { resolvedTargetEnv } from "../state/connectorSelectors";
 import { historyAction } from "./historyActions";
 
 import { controlGoal } from "./sessionGoal";

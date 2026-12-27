@@ -131,14 +131,17 @@ function useCompletionNotice(
   open: boolean
 ) {
   const { scheduler } = useStaveGraph();
-  const deadline =
-    tasks.reduce((time, item) => Math.max(time, Date.parse(item.updatedAt) || 0), 0) + 2400;
+  const completedAt = tasks.reduce(
+    (time, item) => Math.max(time, Date.parse(item.updatedAt) || 0),
+    0
+  );
+  const deadline = scheduler.completionNoticeUntil(completedAt);
   const tracking = finished && !open;
   const expired = () => tracking && Date.now() >= deadline;
   const subscribe = useCallback(
     (notify: () => void) => {
       if (!tracking) return () => {};
-      const timer = scheduler.schedule(Math.max(0, deadline - Date.now()), notify);
+      const timer = scheduler.onExpiry(deadline, notify);
       return () => timer.cancel();
     },
     [deadline, scheduler, tracking]

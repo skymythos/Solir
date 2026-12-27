@@ -1,41 +1,33 @@
+import { isWebScheme } from "../types/browser";
+import {
+  referenceLimits,
+  REFERENCE_KINDS,
+  type ComposerReference,
+  type ReferenceKind,
+} from "../types/composer";
 import type { SessionSummary, StreamBlock, WorkspaceProject } from "@solir/protocol";
 
-const kinds = [
-  "file",
-  "folder",
-  "chat",
-  "agent",
-  "live",
-  "browser",
-  "mcp",
-  "app",
-  "paste",
-  "checks",
-  "review",
-] as const;
-export type ReferenceKind = (typeof kinds)[number];
-export type ComposerReference = {
-  readonly id: string;
-  readonly kind: ReferenceKind;
-  readonly label: string;
-  readonly text: string;
-  readonly subtitle?: string;
-  readonly guidance?: string;
-};
+const maximumTurns = 100;
+const maximumTurnChars = 1200;
 
 export const PASTE_THRESHOLD = 5000;
 export const MAX_REFERENCES = 32;
 export const MAX_REFERENCE_LENGTH = 512 * 1024;
 
 function referenceId(id: unknown): id is string {
-  return typeof id === "string" && id.length > 0 && id.length <= 4096;
+  return typeof id === "string" && id.length > 0 && id.length <= referenceLimits.id;
 }
 
 function referenceDetails(kind: ReferenceKind, subtitle: unknown, guidance: unknown) {
   const result: { subtitle?: string; guidance?: string } = {};
   if (kind !== "review" && kind !== "checks") return result;
-  if (typeof subtitle === "string" && subtitle.length <= 512) result.subtitle = subtitle;
-  if (kind === "review" && typeof guidance === "string" && guidance.length <= 4000)
+  if (typeof subtitle === "string" && subtitle.length <= referenceLimits.label)
+    result.subtitle = subtitle;
+  if (
+    kind === "review" &&
+    typeof guidance === "string" &&
+    guidance.length <= referenceLimits.guidance
+  )
     result.guidance = guidance;
   return result;
 }
@@ -48,9 +40,9 @@ export function referenceContent(ref: ComposerReference) {
 function readReference(raw: unknown): ComposerReference | undefined {
   if (!raw || typeof raw !== "object") return;
   const { id, kind, label, text, subtitle, guidance } = raw as Record<string, unknown>;
-  const known = kinds.find((x) => x === kind);
+  const known = REFERENCE_KINDS.find((x) => x === kind);
   if (!known || !referenceId(id)) return;
-  if (typeof label !== "string" || label.length > 512) return;
+  if (typeof label !== "string" || label.length > referenceLimits.label) return;
   if (typeof text !== "string" || !text.trim() || text.length > MAX_REFERENCE_LENGTH) return;
   return { id, kind: known, label, text, ...referenceDetails(known, subtitle, guidance) };
 }
@@ -105,13 +97,13 @@ export function chatExcerpt(
   byId: Readonly<Record<string, StreamBlock>>
 ) {
   const parts: string[] = [];
-  for (const id of ids.slice(-100).toReversed()) {
+  for (const id of ids.slice(-maximumTurns).toReversed()) {
     const block = byId[id];
     if (!block || block.sessionId !== chat.id || block.kind !== "text") continue;
     if (block.role !== "user" && block.role !== "assistant") continue;
     const text = block.content.trim();
     if (!text) continue;
-    parts.unshift(block.role + ": " + text.slice(0, 1200));
+    parts.unshift(block.role + ": " + text.slice(0, maximumTurnChars));
     if (parts.length === 4) break;
   }
   if (!parts.length) return "";
@@ -120,12 +112,6 @@ export function chatExcerpt(
 
 export function browserReference(url: string) {
   const target = URL.parse(url);
-  if (
-    !target ||
-    !["http:", "https:"].includes(target.protocol) ||
-    target.username ||
-    target.password
-  )
-    return "";
+  if (!target || !isWebScheme(target.protocol) || target.username || target.password) return "";
   return target.origin + target.pathname;
 }

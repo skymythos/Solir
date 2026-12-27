@@ -1,6 +1,6 @@
-export { parseWorkspaceLayoutMode, cycleWorkspaceLayoutMode } from "./workspaceLayout";
-import type { WorkspaceTabDescriptor } from "./viewTypes";
-import type { StaveState, WorkbenchTab } from "./types";
+import type { WorkspaceTabDescriptor } from "../types/workspace";
+import type { StaveState } from "./types";
+import type { WorkbenchTab } from "../types/workbench";
 
 export const WORKSPACE_CHAT_HOME_TAB_ID = "workspace-chat";
 export const WORKSPACE_NEW_TAB_KIND = "newtab";

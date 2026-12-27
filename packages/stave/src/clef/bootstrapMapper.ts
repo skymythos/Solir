@@ -1,10 +1,7 @@
 import { mapGuardianPolicy } from "./orchestrationMappers";
 import type { BootstrapResponse, P2PStatus } from "@solir/protocol";
-import {
-  type AuthoritativeApprovalRecord,
-  type StaveState,
-  type TopicCursorState,
-} from "../state/store";
+import type { AuthoritativeApprovalRecord } from "../state/approvals";
+import type { StaveState, TopicCursorState } from "../state/types";
 import { mapConnectorSnapshot } from "./connectorMappers";
 import {
   mapApprovalRecord,

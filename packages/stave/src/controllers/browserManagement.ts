@@ -1,5 +1,6 @@
 import type { BrowserControl } from "@solir/native-spec";
-import { managedBrowser, parseBrowserProfile, BROWSER_PROBLEMS } from "../state/browserManagement";
+import { managedBrowser } from "../types/browserPage";
+import { parseBrowserProfile, BROWSER_PROBLEMS } from "../types/browserProfile";
 import { isBoundResource } from "../state/resourceTabs";
 import type { ControllerContext } from "./types";
 

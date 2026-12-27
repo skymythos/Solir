@@ -6,14 +6,14 @@ import {
   type LoadSessionBlocksResponse,
 } from "@solir/protocol";
 import { mapStreamBlock } from "../clef/mappers";
+import { assertInv08StateSafety } from "../state/causalEnvelope";
 import {
-  assertInv08StateSafety,
   evictPassiveSessionBlocks,
   evictSessionBlocksPatch,
-  rebuildSessionBlockDescriptors,
   touchLruOrder,
-  type StaveState,
-} from "../state/store";
+} from "../state/sessionHydration";
+import { rebuildSessionBlockDescriptors } from "../state/blockDescriptors";
+import type { StaveState } from "../state/types";
 import { ClefRpcError } from "../clef/errors";
 import { showErrorToast, type ControllerContext } from "./types";
 import { reconcileUserBlock } from "./userBlockReconcile";

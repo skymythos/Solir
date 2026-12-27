@@ -6,8 +6,8 @@ import {
   ReadProjectArtifactRequestSchema,
   ReadProjectArtifactResponseSchema,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
-import type { StaveState } from "../state/store";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import type { StaveState } from "../state/types";
 import { formatKnowledgeError, mapArtifact } from "./projectMemoryHelpers";
 import { runWithErrorToast, type ControllerContext } from "./types";
 

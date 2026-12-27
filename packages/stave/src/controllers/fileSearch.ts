@@ -1,9 +1,17 @@
 import { ClefOp, ListFilesRequestSchema, ListFilesResponseSchema } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
-import { canonicalFilePath } from "../state/fileDocuments";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import { canonicalFilePath } from "../types/workspace";
 import type { FileSearch, FileSearchLine } from "../state/toolViews";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 import type { ControllerContext } from "./types";
+
+const recentQueries = 30;
+const recentMasks = 20;
+const maximumLine = 1048576;
+const maximumMatchChars = 512;
+const maximumBeforeChars = 100;
+const maximumAfterChars = 244;
+const maximumMatches = 100;
 
 function recent(values: readonly string[] = [], next: string, limit: number) {
   if (!next.trim()) return values;
@@ -24,8 +32,8 @@ export function endSearch(
       fileSearch: undefined,
       searchRecall: {
         fileMask,
-        queries: recent(previous?.queries, query, 30),
-        masks: recent(previous?.masks, fileMask.trim(), 20),
+        queries: recent(previous?.queries, query, recentQueries),
+        masks: recent(previous?.masks, fileMask.trim(), recentMasks),
       },
     };
   });
@@ -36,11 +44,11 @@ function validMatch(hit: FileSearchLine, directory: string) {
   if (directory && !hit.path.startsWith(directory + "/")) return false;
   return (
     hit.line >= 1 &&
-    hit.line <= 1048576 &&
+    hit.line <= maximumLine &&
     !!hit.match &&
-    hit.match.length <= 512 &&
-    hit.before.length <= 100 &&
-    hit.after.length <= 244
+    hit.match.length <= maximumMatchChars &&
+    hit.before.length <= maximumBeforeChars &&
+    hit.after.length <= maximumAfterChars
   );
 }
 
@@ -56,12 +64,14 @@ async function requestMatches(
     reqSchema: ListFilesRequestSchema,
     reqInit: { projectId, sessionId, relPath: directory, contentQuery: { query, fileMask } },
     resSchema: ListFilesResponseSchema,
-    timeoutMs: 7000,
   });
   const result = response.contentResults;
   if (!response.scoped || !result) return { ...request, status: "unsupported" };
   if (result.invalidMask) return { ...request, status: "invalidMask" };
-  if (result.matches.length > 100 || !result.matches.every((hit) => validMatch(hit, directory)))
+  if (
+    result.matches.length > maximumMatches ||
+    !result.matches.every((hit) => validMatch(hit, directory))
+  )
     return { ...request, status: "failed" };
   const { matches, limited, skipped } = result;
   return { ...request, status: "ready", matches, limited, skipped };

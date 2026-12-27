@@ -5,8 +5,10 @@ import {
 } from "@solir/protocol";
 import { mapStreamBlock } from "../clef/mappers";
 import { blockResources, type ResourcePage } from "../state/conversationResources";
-import { assertInv08StateSafety } from "../state/store";
+import { assertInv08StateSafety } from "../state/causalEnvelope";
 import type { ControllerContext } from "./types";
+
+const resourceBatchSize = 200;
 
 function setPage(ctx: ControllerContext, sid: string, next: ResourcePage) {
   ctx.store.setState((s) => ({ resourcesBySession: { ...s.resourcesBySession, [sid]: next } }));
@@ -49,7 +51,7 @@ export async function earlierResources(ctx: ControllerContext) {
       reqInit: {
         sessionId: sid,
         resourcesOnly: true,
-        limit: 200,
+        limit: resourceBatchSize,
         beforeSeq: BigInt(request.cursor),
         expectedEpoch: BigInt(request.epoch),
       },

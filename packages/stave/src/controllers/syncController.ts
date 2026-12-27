@@ -13,7 +13,7 @@ import {
 } from "@solir/protocol";
 import type { ClefClient } from "../clef/client";
 import { parseBootstrapState } from "../clef/bootstrapMapper";
-import type { StaveStoreApi } from "../state/store";
+import type { StaveStoreApi } from "../state/types";
 export { updateSessionStreaming } from "./syncReducers";
 import {
   ALL_SYNC_TOPICS,
@@ -203,7 +203,7 @@ export class SyncCoordinator {
   }
 }
 
-export function applyBootstrapSnapshotToStore(store: StaveStoreApi, snapshot: SyncSnapshot): void {
+function applyBootstrapSnapshotToStore(store: StaveStoreApi, snapshot: SyncSnapshot): void {
   const boot = fromBinary(BootstrapResponseSchema, snapshot.payload);
   const parsed = parseBootstrapState(boot);
   store.setState((state) => {

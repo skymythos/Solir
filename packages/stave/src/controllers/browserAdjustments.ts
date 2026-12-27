@@ -1,6 +1,6 @@
-import { agentControlledPage } from "../state/browserPage";
-import { allowedChanges } from "../state/browserStyle";
-import type { BrowserAnnotationItem } from "../state/store";
+import { agentControlledPage } from "../types/browserPage";
+import { allowedChanges } from "../types/browserStyle";
+import type { BrowserAnnotationItem } from "../state/viewTypes";
 import type { IntentByKind } from "../intents/types";
 import type { ControllerContext } from "./types";
 

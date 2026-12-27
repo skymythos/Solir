@@ -6,7 +6,8 @@ import {
   type SyncDelta,
 } from "@solir/protocol";
 import { mapSshHostProfile } from "../clef/remoteMappers";
-import { clearUnreadEntry, type StaveState } from "../state/store";
+import { clearUnreadEntry } from "../state/orchestrationState";
+import type { StaveState } from "../state/types";
 
 type RemoteDeltaReducer = (state: StaveState, delta: SyncDelta) => Partial<StaveState>;
 

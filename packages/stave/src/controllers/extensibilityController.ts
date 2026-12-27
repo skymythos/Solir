@@ -15,7 +15,7 @@ import {
   mapHookEntry,
   mapHookTestResult,
 } from "../clef/extensibilityMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { createExtensibilityUpdaterHandlers } from "./extensibilityUpdaterHelpers";
 import { createExtensibilityPluginHandlers } from "./extensibilityPluginHelpers";
 import {
@@ -25,7 +25,7 @@ import {
 import { runWithExtensibilityLoading } from "./extensibilityShared";
 import type { ControllerContext } from "./types";
 
-export type ExtensibilityHandlers = Pick<
+type ExtensibilityHandlers = Pick<
   ParsedIntentRegistry,
   | "hooks.refresh"
   | "hooks.reload"

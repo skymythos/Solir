@@ -1,5 +1,6 @@
 import type { StaveState, StaveStoreApi } from "./types";
-import type { WorkspaceTabDescriptor, SessionView } from "./viewTypes";
+import type { WorkspaceTabDescriptor } from "../types/workspace";
+import type { SessionView } from "./viewTypes";
 import { updateSessionView } from "./sessionView";
 import {
   closeWorkspaceTabWithOpenerFocus,

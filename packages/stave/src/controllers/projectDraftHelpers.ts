@@ -1,4 +1,4 @@
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import type { ControllerContext } from "./types";
 
 function appendDraftDirList(existing: readonly string[], dir: string): readonly string[] {

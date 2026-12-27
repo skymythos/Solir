@@ -1,4 +1,4 @@
-import { CapabilityMode, type AgentCapabilities } from "@solir/protocol";
+import { goalStatus, turnStatus, CapabilityMode, type AgentCapabilities } from "@solir/protocol";
 import { matchesActiveModel } from "./cliSelection";
 import type { StaveState } from "./types";
 import { resolvedTargetEnv } from "./connectorSelectors";
@@ -94,7 +94,7 @@ export function responseState(state: StaveState, id: string) {
   if (!selectable(session)) return "hidden";
   if (state.responsePicking[id]) return "picking";
   if (
-    session.goal?.status === "active" ||
+    session.goal?.status === goalStatus.active ||
     state.pendingReceipts[id] ||
     state.streamingBySession[id] ||
     state.queuedBySession[id]?.length ||
@@ -102,4 +102,12 @@ export function responseState(state: StaveState, id: string) {
   )
     return "busy";
   return "ready";
+}
+
+export function canReceiveFollowUp(status: string) {
+  return (
+    status === turnStatus.accepted ||
+    status === turnStatus.running ||
+    status === turnStatus.waitingApproval
+  );
 }

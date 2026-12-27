@@ -1,3 +1,4 @@
+import type { ToolOptions, ReviewDirection } from "../types/toolOptions";
 import type { DiffFileSummary, GitStatusSummary } from "@solir/protocol";
 
 interface ToolView {
@@ -5,62 +6,6 @@ interface ToolView {
   readonly toolViews: ReadonlyMap<string, ToolOptions>;
   readonly workspaceTabs: readonly { readonly id: string }[];
 }
-
-export const REVIEW_SOURCES = [
-  "session",
-  "last-turn",
-  "turn",
-  "working",
-  "unstaged",
-  "staged",
-  "branch",
-  "commit",
-] as const;
-export type ReviewSource = (typeof REVIEW_SOURCES)[number];
-export type FileNote = {
-  readonly text: string;
-  readonly comment: string;
-  readonly line?: number;
-  readonly endLine?: number;
-  readonly page?: number;
-};
-export type ToolOptions = {
-  readonly fileNote?: FileNote | null;
-  readonly mode?: "source" | "preview" | "split";
-  readonly wrap?: boolean;
-  readonly compare?: boolean;
-  readonly tree?: boolean;
-  readonly treeWidth?: number;
-  readonly treeFilter?: string;
-  readonly changedOnly?: boolean;
-  readonly hideGenerated?: boolean;
-  readonly folded?: readonly string[];
-  readonly scroll?: number;
-  readonly cursor?: number;
-  readonly source?: ReviewSource;
-  readonly base?: string;
-  readonly repository?: string;
-  readonly focus?: string;
-  readonly focusSeed?: string;
-  readonly viewed?: readonly string[];
-  readonly collapsed?: readonly string[];
-  readonly expanded?: readonly string[];
-  readonly diffMode?: "unified" | "split" | "auto";
-  readonly wordDiff?: boolean;
-  readonly hideImports?: boolean;
-  readonly ignoreWhitespace?: boolean;
-  readonly fullContext?: boolean;
-  readonly rich?: boolean;
-  readonly fontSize?: number;
-  readonly zoom?: number;
-  readonly page?: number;
-  readonly browserComposer?: boolean;
-  readonly previewEnabled?: boolean;
-  readonly previewRotated?: boolean;
-  readonly previewPreset?: import("./browserDevices").DeviceId;
-  readonly previewWidth?: number;
-  readonly previewHeight?: number;
-};
 
 export const RESET_FILE_QUERIES = {
   fileCatalog: undefined,
@@ -107,16 +52,6 @@ export type TreeCatalog = {
   readonly mention?: TreePage;
 };
 
-export type ReviewAnchor = {
-  readonly noteId?: string;
-  readonly filePath: string;
-  readonly lineNumber: number | null;
-  readonly lineStart?: number;
-  readonly side?: "old" | "new";
-  readonly lineText: string;
-};
-
-export type ReviewDirection = "up" | "down" | "all";
 export type GapEdges = { readonly up: number; readonly down: number };
 export type ReviewContext = {
   readonly id: string;
@@ -148,17 +83,6 @@ export interface ReviewSnapshot {
   readonly status: "loading" | "stale" | "ready" | "failed" | "unsupported" | "unavailable";
   readonly files: readonly DiffFileSummary[];
 }
-
-export interface FileAttribution {
-  readonly start: number;
-  readonly count: number;
-  readonly commit: string;
-  readonly author: string;
-  readonly timestamp: number;
-  readonly summary: string;
-}
-
-export type AttributionRead = "loading" | "failed" | "unavailable" | readonly FileAttribution[];
 
 const EMPTY: ToolOptions = {};
 

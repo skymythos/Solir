@@ -1,6 +1,6 @@
 import { ClefOp, ReadFileRequestSchema, ReadFileResponseSchema } from "@solir/protocol";
-import { completeFile } from "../state/fileDocuments";
-import type { StaveState } from "../state/store";
+import { completeFile, type FileDocument } from "../types/fileDocument";
+import type { StaveState } from "../state/types";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 import type { ControllerContext } from "./types";
 
@@ -79,6 +79,6 @@ export async function saveFileCopy(ctx: ControllerContext, path: string) {
     ctx.store.setState({ exportingFile: undefined });
   }
 }
-function unsavedDocument(file: import("../state/viewTypes").FileDocument | undefined) {
+function unsavedDocument(file: FileDocument | undefined) {
   return file?.document && (file.draft !== undefined || file.redacted);
 }

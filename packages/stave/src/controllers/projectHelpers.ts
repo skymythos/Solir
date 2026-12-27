@@ -15,14 +15,14 @@ import {
 } from "@solir/protocol";
 import { mapDiffFile, mapSessionThread } from "../clef/catalogMappers";
 import { mapProject } from "../clef/mappers";
-import type { ParsedIntentByKind } from "../intents";
-import type { StaveState } from "../state/store";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import type { StaveState } from "../state/types";
 import { resolveCliSelection } from "../state/cliSelection";
 import { resetArtifactSelectionPatch } from "./projectArtifactsHelpers";
 import { loadSessionBlocks } from "./sessionBlockLoader";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-export function findProjectMainSessionId(
+function findProjectMainSessionId(
   projects: readonly WorkspaceProject[],
   sessions: readonly SessionSummary[],
   projectId: string
@@ -39,7 +39,7 @@ export function createWorkspaceRefresh(scheduler: StaveScheduler) {
     if (!activeProjectId || block.sessionId !== activeSessionId) return;
     if (block.streaming || block.meta?.isError || block.meta?.toolStatus !== "completed") return;
     pending?.cancel();
-    pending = scheduler.schedule(160, () => {
+    pending = scheduler.schedule("workspaceRefresh", () => {
       if (context.store.getState().sessionViewKey !== sessionViewKey) return;
       void refreshDiffQuiet(context, activeProjectId, activeSessionId);
     });

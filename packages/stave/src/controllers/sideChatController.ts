@@ -1,11 +1,12 @@
+import { sideChatCommand } from "../types/composer";
 import { draftPrompt } from "../state/composerReferences";
 import type { SessionSummary, QueuedMessageItem } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
-import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import { parseNonEmptyTrimmed } from "../types/values";
 import { updateSessionView } from "../state/sessionView";
 import { sideChatStore } from "../state/sideChatView";
 import type { StaveState } from "../state/types";
-import type { WorkspaceTabDescriptor } from "../state/viewTypes";
+import type { WorkspaceTabDescriptor } from "../types/workspace";
 import { upsertWorkspaceTabLocal } from "../state/workspaceTabs";
 import { handleSessionSteer } from "./followUpController";
 import { createBranch } from "./sessionBranch";
@@ -103,7 +104,7 @@ async function deliverQueue(
 function composerSource(state: StaveState, intent: Open) {
   if (!intent.prompt || intent.replaceTabId) return false;
   const draft = draftPrompt(state.composerDraft, state.composerReferences).trim();
-  return /^\/side\s+/.test(draft) && draft.slice(5).trim() === intent.prompt;
+  return /^\/side\s+/.test(draft) && draft.slice(sideChatCommand.length).trim() === intent.prompt;
 }
 
 function seedChatDraft(

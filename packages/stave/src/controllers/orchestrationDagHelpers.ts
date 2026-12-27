@@ -1,3 +1,4 @@
+import { dagPatch } from "../state/orchestrationState";
 import {
   ClefOp,
   DagDispatchRequestSchema,
@@ -7,55 +8,18 @@ import {
   DagGetRequestSchema,
   DagSnapshotSchema,
   DecisionGateSchema,
-  type DagSnapshotSummary,
-  type DagTaskItem,
-  type DecisionGateItem,
 } from "@solir/protocol";
 import { mapDagSnapshot, mapDagTask, mapDecisionGate } from "../clef/orchestrationMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-export type OrchestrationDagHandlers = Pick<
+type OrchestrationDagHandlers = Pick<
   ParsedIntentRegistry,
   | "orchestration.dagRefresh"
   | "orchestration.dagDispatch"
   | "orchestration.gateCreate"
   | "orchestration.gateResolve"
 >;
-
-function upsertDagTaskInSnapshot(
-  prev: DagSnapshotSummary | undefined,
-  projectId: string,
-  task: DagTaskItem
-): DagSnapshotSummary {
-  const base: DagSnapshotSummary = prev ?? { projectId, tasks: [], gates: [], revision: 0 };
-  const idx = base.tasks.findIndex((t) => t.id === task.id);
-  if (idx === -1) {
-    return { ...base, tasks: [...base.tasks, task] };
-  }
-  const nextTasks = base.tasks.map((t, i) => {
-    if (i === idx) return task;
-    return t;
-  });
-  return { ...base, tasks: nextTasks };
-}
-
-function upsertDagGateInSnapshot(
-  prev: DagSnapshotSummary | undefined,
-  projectId: string,
-  gate: DecisionGateItem
-): DagSnapshotSummary {
-  const base: DagSnapshotSummary = prev ?? { projectId, tasks: [], gates: [], revision: 0 };
-  const idx = base.gates.findIndex((g) => g.id === gate.id);
-  if (idx === -1) {
-    return { ...base, gates: [...base.gates, gate] };
-  }
-  const nextGates = base.gates.map((g, i) => {
-    if (i === idx) return gate;
-    return g;
-  });
-  return { ...base, gates: nextGates };
-}
 
 export async function handleDagRefresh(ctx: ControllerContext, projectId: string): Promise<void> {
   await runWithErrorToast(ctx, "Failed to load task DAG", async () => {
@@ -101,16 +65,7 @@ async function handleDagDispatch(
     }
     if (res.task) {
       const task = mapDagTask(res.task);
-      ctx.store.setState((s) => ({
-        dagByProjectId: {
-          ...s.dagByProjectId,
-          [intent.projectId]: upsertDagTaskInSnapshot(
-            s.dagByProjectId[intent.projectId],
-            intent.projectId,
-            task
-          ),
-        },
-      }));
+      ctx.store.setState(dagPatch(intent.projectId, { task }));
     }
     ctx.showToast(`Dispatched task "${res.task?.title || intent.title}"`);
   });
@@ -134,16 +89,7 @@ async function handleGateCreate(
         resSchema: DecisionGateSchema,
       })
     );
-    ctx.store.setState((s) => ({
-      dagByProjectId: {
-        ...s.dagByProjectId,
-        [intent.projectId]: upsertDagGateInSnapshot(
-          s.dagByProjectId[intent.projectId],
-          intent.projectId,
-          gate
-        ),
-      },
-    }));
+    ctx.store.setState(dagPatch(intent.projectId, { gate }));
     ctx.showToast(`Created decision gate "${gate.title}"`);
   });
 }
@@ -166,16 +112,7 @@ async function handleGateResolve(
         resSchema: DecisionGateSchema,
       })
     );
-    ctx.store.setState((s) => ({
-      dagByProjectId: {
-        ...s.dagByProjectId,
-        [intent.projectId]: upsertDagGateInSnapshot(
-          s.dagByProjectId[intent.projectId],
-          intent.projectId,
-          gate
-        ),
-      },
-    }));
+    ctx.store.setState(dagPatch(intent.projectId, { gate }));
     if (intent.approved) {
       ctx.showToast("Decision gate approved");
       return;

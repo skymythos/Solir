@@ -7,8 +7,8 @@ import {
   rankShortcuts,
   recordShortcut,
   saveShortcuts,
-  validShortcutOrder,
 } from "./state/workspaceShortcuts";
+import { validShortcutOrder } from "./types/workbench";
 
 const week = 7 * 24 * 60 * 60 * 1000;
 const now = 3 * week;

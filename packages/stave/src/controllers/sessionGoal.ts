@@ -6,9 +6,10 @@ import {
   type SessionSummary,
 } from "@solir/protocol";
 import { mapSession } from "../clef/mappers";
-import { resolvedTargetLocation, type StaveState } from "../state/store";
+import { resolvedTargetLocation } from "../state/connectorSelectors";
+import type { StaveState } from "../state/types";
 import { updateSessionView } from "../state/sessionView";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { resolveComposerSession } from "./connectorSendHelper";
 import { uploadForSend } from "./composerController";
 import { clearSentDraft, attachmentNames, formatPromptWithQuote } from "./sendDraft";

@@ -1,5 +1,5 @@
-import { normalizeConnectorEndpointUrl } from "./connectorDeepLink";
-import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "./parsePrimitives";
+import { normalizeConnectorEndpointUrl } from "../types/connectorDeepLink";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
 

@@ -7,7 +7,7 @@ import type {
   SessionImportPreviewResult,
 } from "@solir/protocol";
 
-export function mapExternalSessionCandidate(
+function mapExternalSessionCandidate(
   pb: ExternalSessionCandidate
 ): ExternalSessionCandidateSummary {
   return {

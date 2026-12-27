@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vite-plus/test";
 import type { PtySessionSummary } from "@solir/protocol";
-import { workbenchTest } from "./controllers/workbenchTest";
+import { workbenchTest } from "./testSupport/workbenchTest";
 import { terminalListPatch, workspaceTerminal, terminalOwner } from "./state/terminal";
 
 const original: PtySessionSummary = {

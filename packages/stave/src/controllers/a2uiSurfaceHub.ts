@@ -5,7 +5,7 @@ import type { JsonValue } from "../types/json";
 
 const ATTACHMENT_URI_RE = /^solir:\/\/attachments\/([^/]+)\/([a-fA-F0-9]{16,128})$/;
 
-export function extractAttachmentBlobTarget(
+function extractAttachmentBlobTarget(
   uri: string | undefined
 ): { readonly sessionId: string; readonly sha256: string } | null {
   if (!uri) return null;

@@ -14,10 +14,10 @@ import {
   type PermissionModeName,
   type ToolInstallOption,
 } from "@solir/protocol";
-import { mapHostAppEntry, mapToolEntry } from "../clef/mappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import { mapHostAppEntry } from "../clef/mappers";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { resolveCliSelection } from "../state/cliSelection";
-import { syncClisFromTools } from "./toolsSync";
+import { discoveryPatch, installedTools } from "../clef/discoveryInventory";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type ToolsHandlers = Pick<
@@ -81,12 +81,7 @@ async function handleToolsCheckUpdates(
         },
         resSchema: ListToolsResponseSchema,
       });
-      const tools = res.tools.map(mapToolEntry);
-      ctx.store.setState((s) => ({
-        tools,
-        miseDetected: res.miseDetected,
-        clis: syncClisFromTools(s.clis, tools),
-      }));
+      ctx.store.setState(discoveryPatch(res));
     });
   } finally {
     ctx.store.setState({ toolsCheckingUpdates: false });
@@ -103,12 +98,7 @@ export function createToolsHandlers(ctx: ControllerContext): ToolsHandlers {
           reqInit: { includeAuthCheck: intent.includeAuthCheck },
           resSchema: ListToolsResponseSchema,
         });
-        const tools = res.tools.map(mapToolEntry);
-        ctx.store.setState((s) => ({
-          tools,
-          miseDetected: res.miseDetected,
-          clis: syncClisFromTools(s.clis, tools),
-        }));
+        ctx.store.setState(discoveryPatch(res));
       }),
     "tools.detectHostApps": () => handleDetectHostApps(ctx),
     "tools.checkUpdates": (intent) => handleToolsCheckUpdates(ctx, intent),
@@ -120,9 +110,8 @@ export function createToolsHandlers(ctx: ControllerContext): ToolsHandlers {
           reqInit: { toolId: intent.toolId, customPath: intent.customPath },
           resSchema: ListToolsResponseSchema,
         });
-        const tools = res.tools.map(mapToolEntry);
         ctx.store.setState((s) => {
-          const clis = syncClisFromTools(s.clis, tools);
+          const { tools, clis } = installedTools(s, res);
           if (s.activeSessionId || !clis.some((c) => c.id === intent.toolId && c.found))
             return { tools, clis };
           return { tools, clis, ...resolveCliSelection(clis, intent.toolId) };
@@ -139,8 +128,7 @@ export function createToolsHandlers(ctx: ControllerContext): ToolsHandlers {
           },
           resSchema: ListToolsResponseSchema,
         });
-        const tools = res.tools.map(mapToolEntry);
-        ctx.store.setState((s) => ({ tools, clis: syncClisFromTools(s.clis, tools) }));
+        ctx.store.setState((s) => installedTools(s, res));
         ctx.showToast(`Installed ${intent.toolId}`);
       }),
     "tools.upgrade": (intent) =>
@@ -151,8 +139,7 @@ export function createToolsHandlers(ctx: ControllerContext): ToolsHandlers {
           reqInit: { toolId: intent.toolId },
           resSchema: ListToolsResponseSchema,
         });
-        const tools = res.tools.map(mapToolEntry);
-        ctx.store.setState((s) => ({ tools, clis: syncClisFromTools(s.clis, tools) }));
+        ctx.store.setState((s) => installedTools(s, res));
         ctx.showToast(`Upgraded ${intent.toolId}`);
       }),
     "settings.setPermissionMode": (intent) =>

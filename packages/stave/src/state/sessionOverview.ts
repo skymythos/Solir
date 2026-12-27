@@ -7,6 +7,8 @@ import type {
 } from "@solir/protocol";
 import type { StaveState } from "./types";
 
+const toolPrefix = "mcp__";
+
 export interface DerivedSessionOverview {
   readonly threads: readonly SessionThreadSummary[];
   readonly mcpUsage: readonly SessionMcpUsage[];
@@ -35,8 +37,8 @@ interface McpAccumulator {
 }
 
 function matchPrefixedMcp(toolName: string): string | null {
-  if (toolName.startsWith("mcp__")) {
-    const rest = toolName.slice(5);
+  if (toolName.startsWith(toolPrefix)) {
+    const rest = toolName.slice(toolPrefix.length);
     const sep = rest.indexOf("__");
     if (sep > 0) return rest.slice(0, sep);
     return rest || null;

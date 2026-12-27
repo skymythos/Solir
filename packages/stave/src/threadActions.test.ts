@@ -10,7 +10,7 @@ import {
   toBinary,
 } from "@solir/protocol";
 import { packPage, parent, sessionId, setup } from "./testSupport/continuity";
-import { parseThreadLink, threadLink } from "./state/threadLink";
+import { parseThreadLink, threadLink } from "./types/threadLink";
 import { parseExternalAppIntent } from "./index";
 
 it("reads a stable paginated transcript without disturbing the visible page", async ({

@@ -1,3 +1,4 @@
+import { upsertById } from "../types/entries";
 import {
   ClefOp,
   PluginEntrySchema,
@@ -13,14 +14,14 @@ import {
   type PluginActionResultSummary,
 } from "@solir/protocol";
 import { mapPluginEntry, mapPluginRunActionResult } from "../clef/extensibilityMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { pluginActionBusyKeyOf, pluginPanelResultKey } from "../state/extensibilityState";
 import { handleConfigImportApply, handleConfigImportPreview } from "./extensibilityImportHelpers";
 import { createExtensibilityPluginRuntimeHandlers } from "./extensibilityPluginRuntimeHelpers";
-import { runWithExtensibilityLoading, upsertPluginEntry } from "./extensibilityShared";
+import { runWithExtensibilityLoading } from "./extensibilityShared";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-export type ExtensibilityPluginHandlers = Pick<
+type ExtensibilityPluginHandlers = Pick<
   ParsedIntentRegistry,
   | "plugins.refresh"
   | "plugins.install"
@@ -95,7 +96,7 @@ async function handlePluginsInstall(
         resSchema: PluginEntrySchema,
       })
     );
-    ctx.store.setState((s) => ({ plugins: upsertPluginEntry(s.plugins, entry) }));
+    ctx.store.setState((s) => ({ plugins: upsertById(s.plugins, entry) }));
     ctx.showToast(`Installed plugin "${entry.name || entry.id}"`);
   });
 }
@@ -116,7 +117,7 @@ async function handlePluginsUpdate(
         resSchema: PluginEntrySchema,
       })
     );
-    ctx.store.setState((s) => ({ plugins: upsertPluginEntry(s.plugins, entry) }));
+    ctx.store.setState((s) => ({ plugins: upsertById(s.plugins, entry) }));
     ctx.showToast(`Updated plugin "${entry.name || entry.id}"`);
   });
 }
@@ -137,7 +138,7 @@ async function handlePluginsToggle(
         resSchema: PluginEntrySchema,
       })
     );
-    ctx.store.setState((s) => ({ plugins: upsertPluginEntry(s.plugins, entry) }));
+    ctx.store.setState((s) => ({ plugins: upsertById(s.plugins, entry) }));
     if (entry.enabled) {
       ctx.showToast(`Enabled plugin "${entry.name || entry.id}"`);
       return;

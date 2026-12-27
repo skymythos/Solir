@@ -8,6 +8,7 @@ import {
   reqOneOf,
   reqStr,
   type RawIntentObject as Obj,
+  optNum,
 } from "./externalFields";
 import type { WorkspaceCatalogAppIntent } from "./workspaceCatalogTypes";
 
@@ -27,13 +28,6 @@ function optNullableStr(obj: Obj, field: string, kind: string): string | null | 
   const v = obj[field];
   if (v === undefined || v === null) return v;
   if (typeof v !== "string") fail(kind, field);
-  return v;
-}
-
-function optNum(obj: Obj, field: string, kind: string): number | undefined {
-  const v = obj[field];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
   return v;
 }
 

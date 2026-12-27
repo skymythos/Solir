@@ -4,11 +4,11 @@ import { saveFileCopy } from "./fileCopy";
 import { createFileSearch, endSearch } from "./fileSearch";
 import { browseFiles } from "./workspaceTree";
 import { ClefOp, ReadFileRequestSchema, ReadFileResponseSchema } from "@solir/protocol";
-import type { ParsedIntentRegistry, ParsedIntentByKind } from "../intents";
+import type { ParsedIntentRegistry, ParsedIntentByKind } from "../intents/parseTypes";
 import { expandReview, loadReview } from "./reviewController";
-import { selectedFile, completeText } from "../state/fileDocuments";
+import { selectedFile, completeText, type AttributionRead } from "../types/fileDocument";
 import { updateSessionView } from "../state/sessionView";
-import type { AttributionRead } from "../state/toolViews";
+
 import type { ControllerContext } from "./types";
 import { finishRequest } from "./workspaceDocuments";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";

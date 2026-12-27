@@ -1,5 +1,5 @@
 import type { JsonObject } from "../types/json";
-import type { ToolOptions, ReviewDirection } from "../state/toolViews";
+import type { ToolOptions, ReviewDirection } from "../types/toolOptions";
 
 export type ToolAppIntent =
   | ({
@@ -20,7 +20,7 @@ export type ToolAppIntent =
     } & JsonObject)
   | ({
       readonly kind: "review.compose";
-      readonly target?: import("../state/toolViews").ReviewAnchor | null;
+      readonly target?: import("../types/toolOptions").ReviewAnchor | null;
       readonly comment: string;
     } & JsonObject)
   | ({

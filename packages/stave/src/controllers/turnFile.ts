@@ -1,7 +1,7 @@
 import { sameVersion } from "./reviewController";
 import { ClefOp, ProjectDiffRequestSchema, ProjectDiffResponseSchema } from "@solir/protocol";
-import { canonicalFilePath, EMPTY_FILE } from "../state/fileDocuments";
-import type { FileDocument } from "../state/viewTypes";
+import { canonicalFilePath } from "../types/workspace";
+import { EMPTY_FILE, type FileDocument } from "../types/fileDocument";
 import type { ControllerContext } from "./types";
 
 function fromSnapshot(
@@ -24,7 +24,7 @@ function fromSnapshot(
     rawBytes: doc.rawBytes,
   };
 }
-function snapshotRequest(turn: import("../state/viewTypes").TurnReference) {
+function snapshotRequest(turn: import("../types/workspace").TurnReference) {
   if (turn.commit)
     return { source: "commit", commitSha: turn.id, rootKey: turn.rootKey ?? "", turnId: "" };
   return { source: "turn", turnId: turn.id, rootKey: "", commitSha: "" };

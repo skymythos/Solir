@@ -1,5 +1,5 @@
-import type { ProjectOverviewSection } from "../state/types";
-import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../state/viewTypes";
+import type { ProjectOverviewSection } from "../types/workbench";
+import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../types/workspace";
 import type { JsonObject } from "../types/json";
 
 export type WorkspaceTabAppIntent =

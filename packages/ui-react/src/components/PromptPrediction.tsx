@@ -80,14 +80,14 @@ function usePredictionRequest(blocked: boolean) {
       if (!node || !available || !target) return;
       if (target !== known) {
         const timer = scheduler.schedule(
-          180,
+          "promptPrediction",
           () => void dispatch({ kind: "composer.prediction", action: "request", target })
         );
         return () => timer.cancel();
       }
       if (!hint) return;
-      const expiry = scheduler.schedule(
-        Math.max(0, hint.expiresAt - Date.now()),
+      const expiry = scheduler.onExpiry(
+        hint.expiresAt,
         () => void dispatch({ kind: "composer.prediction", action: "dismiss", target })
       );
       if (!touchKeyboard()) return () => expiry.cancel();

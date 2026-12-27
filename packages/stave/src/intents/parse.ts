@@ -17,18 +17,13 @@ import {
   parseWorktreeSelect,
 } from "./parseWorkspace";
 import {
-  parseProjectDeleteArtifact,
   parseProjectLoadArtifacts,
   parseProjectLoadMemory,
-  parseProjectReadArtifact,
+  parseProjectArtifact,
   parseProjectSaveMemory,
 } from "./parseKnowledge";
-import {
-  parseNonBlank,
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import { parseNonBlank, parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import type { NonEmptyTrimmedString } from "./parsePrimitives";
 import { SESSION_INTENT_PARSERS } from "./parseSession";
 import {
   BROWSER_TOOL_PARSERS,
@@ -52,10 +47,8 @@ import { WORKSPACE_OPS_INTENT_PARSERS } from "./parseWorkspaceOps";
 import type { ParsedAppIntent, ParsedIntentResult } from "./parseTypes";
 import type { AppIntent, IntentByKind } from "./types";
 
+export { parseNonBlank, parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
 export {
-  parseNonBlank,
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
   parsePrimaryTab,
   parseSettingsSection,
   parseWorkbenchTab,
@@ -250,8 +243,8 @@ const INTENT_PARSERS: Readonly<
   "project.loadMemory": parseProjectLoadMemory,
   "project.saveMemory": parseProjectSaveMemory,
   "project.loadArtifacts": parseProjectLoadArtifacts,
-  "project.readArtifact": parseProjectReadArtifact,
-  "project.deleteArtifact": parseProjectDeleteArtifact,
+  "project.readArtifact": parseProjectArtifact,
+  "project.deleteArtifact": parseProjectArtifact,
   "a2ui.setDataValue": parseA2uiSetDataValue,
   "a2ui.submitAction": parseA2uiSubmitAction,
   ...WORKSPACE_CATALOG_INTENT_PARSERS,

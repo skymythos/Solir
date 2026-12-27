@@ -1,5 +1,5 @@
 import type { ConnectorBrowserModeName, ExecutionEnvironmentName } from "@solir/protocol";
-import type { SidebarEnvFilter } from "../state/types";
+import type { SidebarEnvFilter } from "../types/workbench";
 import type { JsonObject } from "../types/json";
 import type { NonEmptyTrimmedString } from "./parsePrimitives";
 

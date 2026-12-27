@@ -6,8 +6,8 @@ import {
   type PbProjectArtifact,
   type ProjectArtifactSummary,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
-import type { ProjectMemoryEntry } from "../state/store";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import { memoryPatch } from "../state/projectMemory";
 import type { ControllerContext } from "./types";
 
 export function mapArtifact(raw: PbProjectArtifact): ProjectArtifactSummary {
@@ -29,20 +29,8 @@ export function formatKnowledgeError(err: unknown, fallback: string): string {
   return fallback;
 }
 
-function emptyMemoryEntry(projectId: string): ProjectMemoryEntry {
-  return { projectId, content: "", revision: "", updatedAt: "" };
-}
-
 export async function loadProjectMemory(ctx: ControllerContext, projectId: string): Promise<void> {
-  ctx.store.setState((s) => {
-    const prevEntry = s.projectMemoryByProjectId[projectId] ?? emptyMemoryEntry(projectId);
-    return {
-      projectMemoryByProjectId: {
-        ...s.projectMemoryByProjectId,
-        [projectId]: { ...prevEntry, loading: true, error: null },
-      },
-    };
-  });
+  ctx.store.setState(memoryPatch(projectId, { activity: "loading" }));
 
   try {
     const res = await ctx.clef.call({
@@ -51,31 +39,10 @@ export async function loadProjectMemory(ctx: ControllerContext, projectId: strin
       reqInit: { projectId },
       resSchema: ProjectMemoryResponseSchema,
     });
-    ctx.store.setState((s) => ({
-      projectMemoryByProjectId: {
-        ...s.projectMemoryByProjectId,
-        [projectId]: {
-          projectId,
-          content: res.content,
-          revision: res.revision,
-          updatedAt: res.updatedAt,
-          loading: false,
-          saving: false,
-          error: null,
-        },
-      },
-    }));
+    ctx.store.setState(memoryPatch(projectId, { snapshot: res }));
   } catch (err) {
     const msg = formatKnowledgeError(err, "Failed to load project memory");
-    ctx.store.setState((s) => {
-      const prevEntry = s.projectMemoryByProjectId[projectId] ?? emptyMemoryEntry(projectId);
-      return {
-        projectMemoryByProjectId: {
-          ...s.projectMemoryByProjectId,
-          [projectId]: { ...prevEntry, loading: false, error: msg },
-        },
-      };
-    });
+    ctx.store.setState(memoryPatch(projectId, { activity: "loading", error: msg }));
   }
 }
 
@@ -84,15 +51,7 @@ export async function saveProjectMemory(
   intent: ParsedIntentByKind<"project.saveMemory">
 ): Promise<void> {
   const projectId = intent.projectId;
-  ctx.store.setState((s) => {
-    const prevEntry = s.projectMemoryByProjectId[projectId] ?? emptyMemoryEntry(projectId);
-    return {
-      projectMemoryByProjectId: {
-        ...s.projectMemoryByProjectId,
-        [projectId]: { ...prevEntry, saving: true, error: null },
-      },
-    };
-  });
+  ctx.store.setState(memoryPatch(projectId, { activity: "saving" }));
 
   try {
     const res = await ctx.clef.call({
@@ -105,32 +64,11 @@ export async function saveProjectMemory(
       },
       resSchema: ProjectMemoryResponseSchema,
     });
-    ctx.store.setState((s) => ({
-      projectMemoryByProjectId: {
-        ...s.projectMemoryByProjectId,
-        [projectId]: {
-          projectId,
-          content: res.content,
-          revision: res.revision,
-          updatedAt: res.updatedAt,
-          loading: false,
-          saving: false,
-          error: null,
-        },
-      },
-    }));
+    ctx.store.setState(memoryPatch(projectId, { snapshot: res }));
     ctx.showToast(ctx.i18n.t("web:thread.savedMemory"));
   } catch (err) {
     const msg = formatKnowledgeError(err, "Failed to save project memory");
-    ctx.store.setState((s) => {
-      const prevEntry = s.projectMemoryByProjectId[projectId] ?? emptyMemoryEntry(projectId);
-      return {
-        projectMemoryByProjectId: {
-          ...s.projectMemoryByProjectId,
-          [projectId]: { ...prevEntry, saving: false, error: msg },
-        },
-      };
-    });
+    ctx.store.setState(memoryPatch(projectId, { activity: "saving", error: msg }));
     ctx.showToast(msg);
   }
 }

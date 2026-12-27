@@ -1,10 +1,10 @@
 import { ClefOp, ProjectDiffRequestSchema, ProjectDiffResponseSchema } from "@solir/protocol";
 import { isClefRpcError } from "../clef/errors";
 import { reviewSelection } from "../state/turnReview";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { mapGitStatusResponse } from "../clef/workspaceOpsMappers";
 import { mapDiffFile } from "../clef/catalogMappers";
-import type { StaveState } from "../state/store";
+import type { StaveState } from "../state/types";
 import { writableCopy } from "../state/reviewState";
 import {
   activeToolOptions,
@@ -14,6 +14,8 @@ import {
 } from "../state/toolViews";
 import type { ControllerContext } from "./types";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
+
+const previewCacheBytes = 6 * 1024 * 1024;
 
 type Expand = ParsedIntentByKind<"review.context">;
 function selectedBase(source: string, base = "") {
@@ -158,7 +160,7 @@ function withContext(snapshot: ReviewSnapshot, path: string, item: ReviewContext
   let used = 0;
   for (const [name, entry] of [...entries].toReversed()) {
     used += entry.patch.length;
-    if (used > 6 * 1024 * 1024 && name !== path) entries.delete(name);
+    if (used > previewCacheBytes && name !== path) entries.delete(name);
   }
   return { ...snapshot, context: entries };
 }

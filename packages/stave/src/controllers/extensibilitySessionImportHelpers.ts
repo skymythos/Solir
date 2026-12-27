@@ -7,7 +7,7 @@ import {
   type ExternalSessionCandidateSummary,
 } from "@solir/protocol";
 import { mapSessionImportApply, mapSessionImportPreview } from "../clef/sessionImportMappers";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 async function runWithSessionImportBusy(

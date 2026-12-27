@@ -24,6 +24,8 @@ import type {
   WorktreeSummary,
 } from "@solir/protocol";
 
+const versionSuffix = "/v1";
+
 function mapConnectorType(raw: string): MaasConnectorType {
   if (raw === "apigo" || raw === "skymythos" || raw === "generic") return raw;
   return "generic";
@@ -141,7 +143,7 @@ export function mapSessionThread(pb: PbSessionThread): SessionThreadSummary {
 
 function normalizeRootUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, "");
-  if (trimmed.endsWith("/v1")) return trimmed.slice(0, -3);
+  if (trimmed.endsWith(versionSuffix)) return trimmed.slice(0, -versionSuffix.length);
   return trimmed;
 }
 

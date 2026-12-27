@@ -22,6 +22,33 @@ slr --------------------------------------> Clef
 | Drafts, quotes, pending uploads, edited documents and panel layout | Stave session views | In memory per location and session. Restorable panel state and widths use host storage |
 | Native views, key storage, clipboard and browser guests | Host implementations of `packages/native-spec` | Host or device lifetime |
 
+## Stave boundaries
+
+A window's composition root creates the store, binds session views and connects its dispatcher to the controller registry. Controllers receive the existing store through their context. They read selectors and apply patches without constructing another store. The lifecycle of a background view stays tied to its location and session key.
+
+| Owner | Responsibility | Allowed Stave dependencies |
+| --- | --- | --- |
+| `types` | Shared values, immutable identifiers and pure parsers | Other value modules |
+| `intents` | External input, normalization and the parsed command contract | Values and pure input helpers |
+| `state` | View data, projections, subscriptions and storage | Values and state helpers |
+| `controllers` | Calls to Clef and native services, receipts and error handling | Parsed intent types, state operations and service clients |
+| `di` | One object graph per window | Construction and wiring |
+
+For example, `project.saveMemory` parses a project ID, content and optional expected revision. The controller issues one write. The memory projection applies the receipt to that project alone. A rejected revision leaves the last saved snapshot available. A separate window keeps its own pending actions and subscriptions.
+
+Dependency-cruiser checks direct imports. The [architecture harness](../CONTRIBUTING.md#review-architecture-changes) also follows runtime imports through intermediate files and nested directories. Of the three layers `controllers`, `intents` and `state`, only controllers may reach another layer at runtime, and their target must be a state operation. Store construction and session view binding belong to composition.
+
+File selection and completeness checks need only the read-only document collection, selected tab or tool options in [fileDocument.ts](../packages/stave/src/types/fileDocument.ts). Opening a document and retaining a pending close belong to [fileDocuments.ts](../packages/stave/src/state/fileDocuments.ts). The [workspace shell](../packages/ui-react/src/components/shell/SolirWorkspace.tsx) composes the sidebar, workbench and primary views. The command palette reads the shared search index without loading the settings UI.
+
+## Deadlines and receipts
+
+Business code selects an operation and propagates caller cancellation. The transport, expiry or resource owner chooses its time limit. Only a correlated reply, event or observed condition can confirm success. A deadline may reject, request reconciliation, trigger cleanup or refresh a view.
+
+- The [Clef client](../packages/stave/src/clef/client.ts) associates replies with pending request IDs. [RPC deadlines](../packages/stave/src/clef/deadlines.ts) select budgets by operation and request. Expiry removes the pending entry, so a late reply cannot complete another call. After an uncertain send, [sendWithReceipt](../packages/stave/src/controllers/sendReceipt.ts) checks the same session and idempotency key. An inconclusive lookup keeps a pending receipt for recheck without resubmitting the prompt.
+- [StaveScheduler](../packages/stave/src/scheduler/index.ts) owns named delays, periodic view refresh and recorded expiration times. Cancel the returned handle on replacement or disposal. A completion notice uses the recorded completion time even if its component remounts. Only the [clock](../packages/stave/src/scheduler/clock.ts) arms raw web timers.
+- The daemon uses named context budgets at each boundary, including [Clef](../internal/clef/deadlines.go), [runtime adapters](../internal/runtime/adapters/deadlines.go) and [sandbox execution](../internal/sandbox/deadlines.go). Approval expiry comes from its authoritative deadline. Command durations are parsed at entry. A timer may prompt a process status check or force retirement. Process exit requires an actual wait result.
+- Desktop [native waits](../apps/desktop/src-tauri/src/native_wait.rs) check process and channel results. A [detached tab](../apps/desktop/src-tauri/src/delight/binding.rs) must acknowledge the current binding before the host shows it. The [speech receipt](../apps/desktop/native/solir-speech/Receipt.swift) accepts a single on-time result and rejects stale completion. Cover successful, late, cancelled and unrelated operations with deterministic fixtures.
+
 ## A conversation
 
 A project identifies a repository or collection of directories. A session identifies a conversation. A session can exist without a project or an agent profile. An agent profile supplies identity, instructions and a preferred tool. A runtime adapter owns any provider-specific thread it needs. The Solir session is the address for history, operations and events across runtime changes.

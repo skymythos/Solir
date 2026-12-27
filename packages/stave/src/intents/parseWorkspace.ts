@@ -1,11 +1,8 @@
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
-import { parseTabReview } from "../state/turnReview";
-import { validShortcutId, validShortcutOrder } from "../state/workspaceShortcuts";
-import { canonicalFilePath } from "../state/fileDocuments";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import type { NonEmptyTrimmedString } from "./parsePrimitives";
+import { workbenchLimits, parseTabReview } from "../types/workspace";
+import { validShortcutId, validShortcutOrder } from "../types/workbench";
+import { canonicalFilePath } from "../types/workspace";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
 
@@ -26,7 +23,7 @@ export function parseRecordShortcut(
 export function parseTabRename(intent: IntentByKind<"workspaceTab.rename">): ParsedIntentResult {
   const title = parseNonEmptyTrimmed(intent.title);
   const tabId = parseNonEmptyTrimmed(intent.tabId);
-  if (!title || title.length > 100 || !tabId) return { ok: false };
+  if (!title || title.length > workbenchLimits.tabTitle || !tabId) return { ok: false };
   return { ok: true, intent: { kind: intent.kind, tabId, title } };
 }
 

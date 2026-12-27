@@ -1,3 +1,8 @@
+import { isWebScheme } from "./browser";
+
+const connectorScheme = "skymythos-connector:";
+const connectorAction = { pair: "pair", packConfig: "pack-config" } as const;
+
 export type ParsedConnectorDeepLinkUrl =
   | {
       readonly kind: "pair";
@@ -16,7 +21,7 @@ export function normalizeConnectorEndpointUrl(raw: string | null): string {
   if (!trimmed) return "";
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (!isWebScheme(parsed.protocol)) return "";
     if (parsed.username || parsed.password) return "";
     return parsed.origin + parsed.pathname.replace(/\/+$/, "");
   } catch {
@@ -33,10 +38,10 @@ export function parseConnectorDeepLinkUrl(rawUrl: string): ParsedConnectorDeepLi
   } catch {
     return null;
   }
-  if (parsed.protocol !== "skymythos-connector:") return null;
+  if (parsed.protocol !== connectorScheme) return null;
   const action = (parsed.hostname || parsed.pathname.replace(/^\/+/, "")).toLowerCase();
-  if (action === "pair") return parsePair(parsed.searchParams);
-  if (action === "pack-config") return parsePackConfig(parsed.searchParams);
+  if (action === connectorAction.pair) return parsePair(parsed.searchParams);
+  if (action === connectorAction.packConfig) return parsePackConfig(parsed.searchParams);
   return null;
 }
 

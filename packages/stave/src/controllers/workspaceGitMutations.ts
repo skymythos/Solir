@@ -1,4 +1,5 @@
 import {
+  commitWidth,
   ClefOp,
   GitChangeHunkRequestSchema,
   GitStageUnstageRequestSchema,
@@ -9,12 +10,12 @@ import {
   type GitStatusResponse,
 } from "@solir/protocol";
 import { mapGitStatusResponse } from "../clef/workspaceOpsMappers";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { ClefRpcError } from "../clef/errors";
 import { writableCopy } from "../state/reviewState";
 import { activeToolOptions, reviewKey } from "../state/toolViews";
 import { loadReview } from "./reviewController";
-import type { StaveState } from "../state/store";
+import type { StaveState } from "../state/types";
 import { matchesWorkspace } from "../state/sessionView";
 import { showErrorToast, type ControllerContext } from "./types";
 import {
@@ -195,7 +196,9 @@ export async function handleGitCommit(
     });
     if (!matchesWorkspace(ctx.store.getState(), intent.projectId, sessionId)) return;
     ctx.store.setState({ gitLastDetail: res.summary || res.commitSha || null });
-    ctx.showToast(ctx.i18n.t("web:review.committed", { sha: res.commitSha.slice(0, 8) }));
+    ctx.showToast(
+      ctx.i18n.t("web:review.committed", { sha: res.commitSha.slice(0, commitWidth.standard) })
+    );
     await refreshGitStatusAndDiff(ctx, intent.projectId, sessionId);
   });
 }

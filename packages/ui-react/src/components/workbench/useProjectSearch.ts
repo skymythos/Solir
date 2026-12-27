@@ -42,7 +42,7 @@ function useContentRequest(
     (node: HTMLDivElement | null) => {
       if (!node || !enabled) return;
       const timer = scheduler.schedule(
-        180,
+        "projectSearch",
         () =>
           void dispatch({
             kind: "files.search",

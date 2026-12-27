@@ -7,9 +7,7 @@ import type {
   StorageCleanupScanResult,
 } from "@solir/protocol";
 
-export function mapStorageCleanupCategory(
-  pb: StorageCleanupCategory
-): StorageCleanupCategorySummary {
+function mapStorageCleanupCategory(pb: StorageCleanupCategory): StorageCleanupCategorySummary {
   return {
     id: pb.id,
     label: pb.label,

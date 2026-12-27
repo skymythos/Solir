@@ -18,7 +18,7 @@ import {
   mapProjectConfigResponse,
   mapProjectConfigRunScriptResponse,
 } from "../clef/workspaceOpsMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 import {
   createWorkspaceFileOpsHandlers,
@@ -44,7 +44,7 @@ type WorkspaceConfigPortPrHandlers = Pick<
   | "githubPr.create"
 >;
 
-export type WorkspaceOpsHandlers = ToolHandlers &
+type WorkspaceOpsHandlers = ToolHandlers &
   WorkspaceFileOpsHandlers &
   WorkspaceGitHandlers &
   StorageCleanupHandlers &

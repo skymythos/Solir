@@ -1,4 +1,13 @@
+import { browserLimits, isWebScheme } from "../types/browser";
 import type { StreamBlock } from "@solir/protocol";
+
+const titleLength = 320;
+const snippetLength = 600;
+const maximumSources = 24;
+const maximumQueries = 12;
+const queryLength = 512;
+const maximumActivityBytes = 48 * 1024;
+const webAction = { search: "search", openPage: "openPage", findInPage: "findInPage" } as const;
 
 export interface WebSource {
   readonly url: string;
@@ -22,19 +31,20 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 function source(value: unknown): WebSource | undefined {
-  if (!record(value) || typeof value.url !== "string" || value.url.length > 4096) return;
+  if (!record(value) || typeof value.url !== "string" || value.url.length > browserLimits.urlChars)
+    return;
   let url: URL;
   try {
     url = new URL(value.url);
   } catch {
     return;
   }
-  if (url.username || url.password || !["https:", "http:"].includes(url.protocol)) return;
+  if (url.username || url.password || !isWebScheme(url.protocol)) return;
   return {
     url: url.href,
     host: url.host,
-    title: field(value.title, 320) || url.hostname,
-    snippet: field(value.snippet, 600),
+    title: field(value.title, titleLength) || url.hostname,
+    snippet: field(value.snippet, snippetLength),
   };
 }
 function entries(list: unknown, limit: number): readonly unknown[] {
@@ -44,27 +54,32 @@ function entries(list: unknown, limit: number): readonly unknown[] {
 function fields(value: unknown): WebActivity | null {
   if (!record(value)) return null;
   const { action } = value;
-  if (action !== "search" && action !== "openPage" && action !== "findInPage") return null;
+  if (
+    action !== webAction.search &&
+    action !== webAction.openPage &&
+    action !== webAction.findInPage
+  )
+    return null;
   const sources = new Map<string, WebSource>();
   const queries = new Set<string>();
-  for (const raw of entries(value.sources, 24)) {
+  for (const raw of entries(value.sources, maximumSources)) {
     const row = source(raw);
     if (row) sources.set(row.url, row);
   }
-  for (const raw of entries(value.queries, 12)) {
-    const query = field(raw, 512);
+  for (const raw of entries(value.queries, maximumQueries)) {
+    const query = field(raw, queryLength);
     if (query) queries.add(query);
   }
   return {
     action,
     queries: [...queries],
-    pattern: field(value.pattern, 512),
+    pattern: field(value.pattern, queryLength),
     sources: [...sources.values()],
     truncated: value.truncated === true,
   };
 }
 function parse(raw: string) {
-  if (!raw || raw.length > 48 * 1024) return null;
+  if (!raw || raw.length > maximumActivityBytes) return null;
   try {
     return fields(JSON.parse(raw));
   } catch {

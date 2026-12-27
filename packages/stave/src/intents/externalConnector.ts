@@ -1,5 +1,5 @@
 import type { ConnectorBrowserModeName, ExecutionEnvironmentName } from "@solir/protocol";
-import type { SidebarEnvFilter } from "../state/types";
+import type { SidebarEnvFilter } from "../types/workbench";
 import type { ConnectorAppIntent, ConnectorDirectoryPayload } from "./connectorTypes";
 import {
   failExternalField as fail,
@@ -9,6 +9,8 @@ import {
   reqOneOf,
   reqStr,
   type RawIntentObject as Obj,
+  optStrArray,
+  optNum,
 } from "./externalFields";
 
 const ENV_VALUES: readonly ExecutionEnvironmentName[] = ["local", "remote", "ssh"];
@@ -32,20 +34,6 @@ function parseDirectoriesField(o: Obj, kind: string): readonly ConnectorDirector
       branch: optStr(rec, "branch", kind),
     };
   });
-}
-
-function optStringArray(o: Obj, field: string, kind: string): readonly string[] | undefined {
-  const v = o[field];
-  if (v === undefined) return undefined;
-  if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) fail(kind, field);
-  return v;
-}
-
-function optNum(o: Obj, field: string, kind: string): number | undefined {
-  const v = o[field];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
 }
 
 export const EXTERNAL_CONNECTOR_PARSERS: Readonly<
@@ -110,12 +98,12 @@ export const EXTERNAL_CONNECTOR_PARSERS: Readonly<
   "connector.pushMaterials": (o) => ({
     kind: "connector.pushMaterials",
     clusterId: optStr(o, "clusterId", "connector.pushMaterials"),
-    selectedIds: optStringArray(o, "selectedIds", "connector.pushMaterials") ?? [],
+    selectedIds: optStrArray(o, "selectedIds", "connector.pushMaterials") ?? [],
   }),
   "connector.exportMaterialsZip": (o) => ({
     kind: "connector.exportMaterialsZip",
     clusterId: optStr(o, "clusterId", "connector.exportMaterialsZip"),
-    selectedIds: optStringArray(o, "selectedIds", "connector.exportMaterialsZip") ?? [],
+    selectedIds: optStrArray(o, "selectedIds", "connector.exportMaterialsZip") ?? [],
     destinationPath: optStr(o, "destinationPath", "connector.exportMaterialsZip"),
   }),
   "connector.setBrowserMode": (o) => ({
@@ -135,7 +123,7 @@ export const EXTERNAL_CONNECTOR_PARSERS: Readonly<
     clusterId: optStr(o, "clusterId", "remote.projectCreate"),
     name: reqStr(o, "name", "remote.projectCreate"),
     instructions: optStr(o, "instructions", "remote.projectCreate"),
-    localDirectoryIds: optStringArray(o, "localDirectoryIds", "remote.projectCreate"),
+    localDirectoryIds: optStrArray(o, "localDirectoryIds", "remote.projectCreate"),
   }),
   "remote.threadCreate": (o) => ({
     kind: "remote.threadCreate",

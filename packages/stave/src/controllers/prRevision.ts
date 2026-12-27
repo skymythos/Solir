@@ -4,7 +4,9 @@ import {
   GitHubReviewSchema,
   type GitHubReview,
 } from "@solir/protocol";
-import type { StaveObjectGraph } from "../di/objectGraph";
+import type { ReadContext } from "./types";
+
+const revisionFilesAction = "files";
 
 function belongsToReview(snapshot: GitHubReview, result: GitHubReview, sha: string) {
   return (
@@ -17,11 +19,11 @@ function belongsToReview(snapshot: GitHubReview, result: GitHubReview, sha: stri
     result.threads.length === 0
   );
 }
-function version(graph: StaveObjectGraph) {
+function version(graph: ReadContext) {
   return graph.getState().pullRequest?.data?.revision;
 }
 export async function readPrRevision(
-  graph: StaveObjectGraph,
+  graph: ReadContext,
   snapshot: GitHubReview,
   commitSha: string
 ) {
@@ -35,8 +37,14 @@ export async function readPrRevision(
     op: ClefOp.GITHUB_PR_REVIEW,
     reqSchema: GitHubReviewRequestSchema,
     resSchema: GitHubReviewSchema,
-    reqInit: { action: "files", revision, number: status?.number, projectId, sessionId, commitSha },
-    timeoutMs: 30000,
+    reqInit: {
+      action: revisionFilesAction,
+      revision,
+      number: status?.number,
+      projectId,
+      sessionId,
+      commitSha,
+    },
   });
   const current = graph.getState();
   if (

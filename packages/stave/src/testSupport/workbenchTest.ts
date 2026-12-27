@@ -1,8 +1,8 @@
 import { vi } from "vite-plus/test";
 import { createStaveStore } from "../state/store";
-import { EMPTY_FILE, fileTab, openDocument } from "../state/fileDocuments";
-import type { ControllerContext } from "./types";
-import type { FileDocument } from "../state/viewTypes";
+import { type FileDocument, EMPTY_FILE } from "../types/fileDocument";
+import { fileTab, openDocument } from "../state/fileDocuments";
+import type { ControllerContext } from "../controllers/types";
 import { type ClefOp, PluginEntrySchema, create } from "@solir/protocol";
 import { mapPluginEntry } from "../clef/extensibilityMappers";
 
@@ -19,7 +19,7 @@ export function testDataViewer() {
   );
 }
 
-export type ToolCall = { op: ClefOp; reqInit: Record<string, unknown> };
+type ToolCall = { op: ClefOp; reqInit: Record<string, unknown> };
 
 export function workbenchTest(file: string) {
   const store = createStaveStore({

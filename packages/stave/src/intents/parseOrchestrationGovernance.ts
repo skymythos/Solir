@@ -1,10 +1,7 @@
-import { parseReviewAnchor } from "./parseReviewAnchor";
+import { parseReviewAnchor } from "../types/parseReviewAnchor";
 import type { TrustEntryKindName } from "@solir/protocol";
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import { uniqueIds, positiveLimit, type NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
 
@@ -21,15 +18,7 @@ export function normalizeUniqueTrimmedList(
   raw: readonly string[] | undefined
 ): readonly NonEmptyTrimmedString[] | undefined {
   if (raw === undefined) return undefined;
-  const seen = new Set<string>();
-  const out: NonEmptyTrimmedString[] = [];
-  for (const item of raw) {
-    const trimmed = parseNonEmptyTrimmed(item);
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
-  }
-  return out;
+  return uniqueIds(raw);
 }
 
 function parseSetTrustEntry(intent: IntentByKind<"governance.setTrustEntry">): ParsedIntentResult {
@@ -54,13 +43,8 @@ function parseSetTrustEntry(intent: IntentByKind<"governance.setTrustEntry">): P
 }
 
 function parseRefreshAudit(intent: IntentByKind<"governance.refreshAudit">): ParsedIntentResult {
-  let limit = DEFAULT_AUDIT_LIMIT;
-  if (intent.limit !== undefined) {
-    if (!Number.isInteger(intent.limit) || intent.limit <= 0) {
-      return { ok: false };
-    }
-    limit = intent.limit;
-  }
+  const limit = positiveLimit(intent.limit, DEFAULT_AUDIT_LIMIT);
+  if (limit === null) return { ok: false };
   return {
     ok: true,
     intent: {

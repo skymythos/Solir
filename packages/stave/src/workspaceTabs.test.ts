@@ -1,5 +1,5 @@
 import { durablePanel } from "./state/panelStorage";
-import { selectedFile } from "./state/fileDocuments";
+import { selectedFile } from "./types/fileDocument";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   BootstrapResponseSchema,

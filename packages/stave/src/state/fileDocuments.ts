@@ -1,67 +1,9 @@
-import type { ToolOptions } from "./toolViews";
-import type { WorkspaceTabDescriptor, FileDocument, SessionView } from "./viewTypes";
+import type { ToolOptions } from "../types/toolOptions";
+import type { WorkspaceTabDescriptor } from "../types/workspace";
+import type { FileDocument } from "../types/fileDocument";
+import type { SessionView } from "./viewTypes";
 import type { StaveState } from "./types";
 import { detachedTabId, upsertWorkspaceTabLocal } from "./workspaceTabs";
-
-export const EMPTY_FILE: FileDocument = {
-  path: "",
-  projectId: "",
-  requestId: "",
-  content: null,
-  revision: null,
-  mediaType: null,
-  rawBytes: null,
-  isBinary: false,
-  truncated: false,
-  loading: false,
-  saving: false,
-  error: null,
-  conflict: null,
-  highlightLine: null,
-};
-
-export function selectedFile(view: SessionView): FileDocument {
-  return view.documents.get(view.activeWorkspaceTabId) ?? EMPTY_FILE;
-}
-
-type Payload = Pick<
-  FileDocument,
-  "truncated" | "redacted" | "isBinary" | "rawBytes" | "content" | "document"
->;
-export function completeFile(file: Payload) {
-  if (file.truncated || file.redacted) return false;
-  if (file.document) return !!file.document.sections.length && file.content !== null;
-  if (file.isBinary) return !!file.rawBytes?.byteLength;
-  return file.content !== null;
-}
-
-export function completeEditable(file: Payload) {
-  return (!file.isBinary || !!file.document) && completeFile(file);
-}
-
-export function completeText(file: Payload) {
-  return !file.isBinary && completeFile(file);
-}
-
-export function protectedFile(view: SessionView, tabId: string): boolean {
-  const file = view.documents.get(tabId);
-  return (
-    file?.draft !== undefined ||
-    Boolean(file?.saving || view.toolViews.get(tabId)?.fileNote?.comment.trim())
-  );
-}
-
-export function canonicalFilePath(raw: string): string {
-  const normalized = raw.trim().replaceAll("\\", "/");
-  if (normalized.startsWith("/") || /^[a-z]:/i.test(normalized) || normalized.includes("\0"))
-    return "";
-  const parts: string[] = [];
-  for (const part of normalized.split("/")) {
-    if (part === "..") return "";
-    if (part && part !== ".") parts.push(part);
-  }
-  return parts.join("/");
-}
 
 export function fileTab(
   view: SessionView,

@@ -1,8 +1,6 @@
 import { createStore } from "zustand/vanilla";
-import { attachSessionViews } from "./sessionView";
-import { protectedFile } from "./fileDocuments";
-import { detachedTabId } from "./workspaceTabs";
-import type { ViewStorage, WorkspaceTabDescriptor } from "./viewTypes";
+import { attachSessionViews } from "./sessionViewBinding";
+import type { ViewStorage } from "./viewTypes";
 import type { Capabilities } from "@solir/native-spec";
 import { INITIAL_CONNECTOR_EXTRAS_STATE } from "./connectorExtrasState";
 import { INITIAL_EXTENSIBILITY_STATE } from "./extensibilityState";
@@ -17,17 +15,16 @@ import {
 import { INITIAL_ORCHESTRATION_STATE } from "./orchestrationState";
 import { INITIAL_REMOTE_AND_DELIGHT_STATE } from "./remoteAndDelightState";
 import { INITIAL_WORKSPACE_OPS_STATE } from "./workspaceOpsState";
-import type { ServerApprovedStamp, StaveState, StaveStoreApi } from "./types";
+import type { StaveState, StaveStoreApi } from "./types";
 
+export { parseWorkspaceLayoutMode, cycleWorkspaceLayoutMode } from "../types/workspaceLayout";
 export {
   closeWorkspaceTabWithOpenerFocus,
-  cycleWorkspaceLayoutMode,
   cycleWorkspaceTabFocus,
   detachedTabId,
   ensureInitialNewTab,
   ensureWorkspaceTabForWorkbench,
   MAX_CLOSED_TAB_UNDO_STACK,
-  parseWorkspaceLayoutMode,
   popClosedTabUndo,
   promotePreviewTab,
   pushClosedTabUndo,
@@ -91,17 +88,19 @@ export type {
   BrowserBoundsRect,
   BrowserPartitionMode,
   BrowserSlotTab,
-  PrimaryTab,
-  ProjectOverviewSection,
   ProjectMemoryEntry,
   ServerApprovedStamp,
-  SettingsSection,
-  SidebarEnvFilter,
   StaveState,
   StaveStoreApi,
   TopicCursorState,
-  WorkbenchTab,
 } from "./types";
+export type {
+  PrimaryTab,
+  ProjectOverviewSection,
+  SettingsSection,
+  SidebarEnvFilter,
+  WorkbenchTab,
+} from "../types/workbench";
 export {
   activeConnectorCluster,
   isSessionLocationPinned,
@@ -111,12 +110,7 @@ export {
   resolvedTargetLocation,
 } from "./connectorSelectors";
 
-export function mintServerApprovedStamp(signature: string): ServerApprovedStamp {
-  if (!signature || signature.trim().length < 6) {
-    throw new Error("INV-09 violation: server signature required to confirm approval");
-  }
-  return signature as ServerApprovedStamp;
-}
+export { mintServerApprovedStamp } from "./approvals";
 
 function initialExecutionState() {
   return { isStreaming: false, pendingReceipts: {}, streamingBySession: {}, stopBySession: {} };
@@ -235,21 +229,4 @@ export function createStaveStore(capabilities: Capabilities, storage?: ViewStora
   return attachSessionViews(store, storage);
 }
 
-export function hasPageNotes(state: StaveState, id?: string) {
-  return Boolean(id && state.browserAnnotations.some((note) => note.tabId === id));
-}
-
-export function tabCloseBlocker(state: StaveState, tabId: string) {
-  if (protectedFile(state, tabId)) return "web:files.finishEditing";
-  const tab = state.workspaceTabs.find((item) => item.id === tabId);
-  if (tab?.kind === "browser" && hasPageNotes(state, tab.targetId))
-    return "web:page.finishAnnotations";
-}
-
-export function canCloseInGroup(state: StaveState, tab: WorkspaceTabDescriptor) {
-  return (
-    !tab.pinned &&
-    !tabCloseBlocker(state, tab.id) &&
-    !state.detachedTabIds.includes(detachedTabId(state.activeSessionId, tab.id))
-  );
-}
+export { hasPageNotes, tabCloseBlocker, canCloseInGroup } from "./tabSafety";

@@ -1,7 +1,7 @@
-import { parseBrowserStyle } from "../state/browserStyle";
-import { parsePageAction, parseLibraryEdit } from "./browserActions";
+import { parseBrowserStyle } from "../types/browserStyle";
+import { parsePageAction, parseLibraryEdit } from "../types/browserActions";
 import type { PtyProfileName } from "@solir/protocol";
-import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
+import type { BrowserBoundsRect, BrowserPartitionMode } from "../types/browser";
 import {
   failExternalField as fail,
   optBool,
@@ -10,8 +10,10 @@ import {
   reqBool,
   reqNullableStr,
   reqStr,
-  reqStrArray,
   type RawIntentObject as Obj,
+  reqNum,
+  optNum,
+  optStrArray,
 } from "./externalFields";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { AppIntent } from "./types";
@@ -25,24 +27,6 @@ function publicPageAction(raw: unknown) {
 const PTY_PROFILES: readonly PtyProfileName[] = ["sandboxed", "host_shell"];
 const BROWSER_MODES: readonly BrowserPartitionMode[] = ["user", "sandbox_preview"];
 const BROWSER_ACTORS: readonly ("user" | "agent")[] = ["user", "agent"];
-
-function reqNum(obj: Obj, field: string, kind: string): number {
-  const v = obj[field];
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
-}
-
-function optNum(obj: Obj, field: string, kind: string): number | undefined {
-  const v = obj[field];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
-}
-
-function optStrArray(obj: Obj, field: string, kind: string): readonly string[] | undefined {
-  if (obj[field] === undefined) return undefined;
-  return reqStrArray(obj, field, kind);
-}
 
 function reqBounds(obj: Obj, field: string, kind: string): BrowserBoundsRect {
   const raw = obj[field];

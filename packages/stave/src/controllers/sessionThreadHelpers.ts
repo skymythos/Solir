@@ -1,17 +1,15 @@
 import {
+  turnStatus,
   ClefOp,
   DeleteSessionRequestSchema,
   WorkspaceRemovalSchema,
   StopSessionRequestSchema,
   TurnEventSchema,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
-import {
-  buildWorktreeRecoveryNotice,
-  clearUnreadEntry,
-  evictPassiveSessionBlocks,
-  type StaveState,
-} from "../state/store";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import { buildWorktreeRecoveryNotice, clearUnreadEntry } from "../state/orchestrationState";
+import { evictPassiveSessionBlocks } from "../state/sessionHydration";
+import type { StaveState } from "../state/types";
 import { applyWorkspaceRemoval } from "./sessionPurgeState";
 import { refreshProjectWorkspace } from "./projectHelpers";
 import { loadSessionBlocks } from "./sessionBlockLoader";
@@ -109,10 +107,9 @@ export async function stopSession(ctx: ControllerContext, sessionId: string): Pr
         reqInit: {
           sessionId,
           expectedRunId: target.runId,
-          reconcileInterrupted: target.status === "unknown",
+          reconcileInterrupted: target.status === turnStatus.unknown,
         },
         resSchema: TurnEventSchema,
-        timeoutMs: 10_000,
       });
       ctx.store.setState((s) => {
         if (!s.stopBySession[sessionId]) return s;

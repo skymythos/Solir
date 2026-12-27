@@ -1,8 +1,18 @@
-import type { BrowserSlotTab, BrowserPartitionMode } from "./browserPage";
+import type {
+  PrimaryTab,
+  ProjectOverviewSection,
+  WorkbenchTab,
+  SettingsSection,
+  SidebarEnvFilter,
+} from "../types/workbench";
+import type { SearchRecall } from "./toolViews";
+import type { FileClose } from "./viewTypes";
+import type { TurnFile } from "./viewTypes";
+import type { BrowserSlotTab } from "../types/browserPage";
+import type { BrowserPartitionMode } from "../types/browser";
 import type { SessionView, ShortcutPreferences } from "./viewTypes";
 import type { StoreApi } from "zustand/vanilla";
 import type {
-  ApprovalItem,
   AutomationSummary,
   CLIRuntimeInfo,
   ConnectorSnapshotSummary,
@@ -44,55 +54,13 @@ import type { StaveRemoteAndDelightState } from "./remoteAndDelightState";
 import type { StaveWorkspaceOpsState } from "./workspaceOpsState";
 import type { ResponseHistory } from "./historyAction";
 
-export const PROJECT_OVERVIEW_SECTIONS = ["threads", "memory", "artifacts", "dag"] as const;
-export type ProjectOverviewSection = (typeof PROJECT_OVERVIEW_SECTIONS)[number];
-export type PrimaryTab = "chat" | "automation" | "employees" | "market" | "settings";
-export const WORKBENCH_TABS = [
-  "sources",
-  "outputs",
-  "processes",
-  "pull-request",
-  "files",
-  "diff",
-  "tasks",
-  "p2p",
-  "terminal",
-  "browser",
-  "threads",
-  "sidechat",
-  "app-resource",
-  "source-tree",
-  "mcp",
-  "plugin",
-] as const;
-export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
-
-export function parseWorkbenchTab(value: unknown): WorkbenchTab | null {
-  return WORKBENCH_TABS.find((kind) => kind === value) ?? null;
-}
-
-export type SettingsSection =
-  | "maas"
-  | "appearance"
-  | "navigation"
-  | "isolation"
-  | "archive"
-  | "audit"
-  | "hooks"
-  | "p2p"
-  | "connector";
 export type { BrowserSlotTab, BrowserPartitionMode };
-export type SidebarEnvFilter = "all" | "local" | "remote";
 
-export type { BrowserBoundsRect, BrowserAnnotationItem } from "./viewTypes";
+export type { BrowserBoundsRect } from "../types/browser";
+export type { BrowserAnnotationItem } from "./viewTypes";
 
-declare const ServerApprovalBrand: unique symbol;
-export type ServerApprovedStamp = string & { readonly [ServerApprovalBrand]: true };
-
-export interface AuthoritativeApprovalRecord extends ApprovalItem {
-  readonly serverSignature?: ServerApprovedStamp;
-  readonly submitting?: boolean;
-}
+import type { AuthoritativeApprovalRecord } from "./approvals";
+export type { AuthoritativeApprovalRecord, ServerApprovedStamp } from "./approvals";
 
 export interface TopicCursorState {
   readonly epoch: number;
@@ -119,9 +87,9 @@ export interface StaveState
     readonly token: string;
     readonly viewKey: string;
     readonly draft: string;
-    readonly tabs: readonly import("./viewTypes").WorkspaceTabDescriptor[];
+    readonly tabs: readonly import("../types/workspace").WorkspaceTabDescriptor[];
   };
-  readonly turnFile?: import("./viewTypes").TurnFile;
+  readonly turnFile?: TurnFile;
   readonly connected: boolean;
   readonly runtimeMode: "live" | "demo";
   readonly activeTab: PrimaryTab;
@@ -183,9 +151,9 @@ export interface StaveState
   readonly diffs: readonly DiffFileSummary[];
   readonly files: readonly WorkspaceFileNode[];
   readonly exportingFile?: string;
-  readonly fileClose?: import("./viewTypes").FileClose;
+  readonly fileClose?: FileClose;
   readonly fileSearch?: import("./toolViews").FileSearch;
-  readonly searchRecall?: import("./toolViews").SearchRecall;
+  readonly searchRecall?: SearchRecall;
   readonly fileCatalog?: import("./toolViews").TreeCatalog;
   readonly clis: readonly CLIRuntimeInfo[];
   readonly maas: MaasStateSnapshot;
@@ -232,7 +200,7 @@ export interface StaveState
   readonly browserDeviceDefault: boolean;
   readonly browserMarkersHidden: boolean;
   readonly browserProfile?: import("@solir/native-spec").BrowserProfile;
-  readonly browserProfileProblem?: import("./browserManagement").ProfileProblem;
+  readonly browserProfileProblem?: import("../types/browserProfile").ProfileProblem;
   readonly browserLibrary: import("./browserLibrary").Library;
   readonly browserTabs: readonly BrowserSlotTab[];
   readonly activeBrowserTabId: string | null;

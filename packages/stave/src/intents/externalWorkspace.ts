@@ -1,5 +1,5 @@
-import { PROJECT_OVERVIEW_SECTIONS } from "../state/types";
-import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../state/viewTypes";
+import { PROJECT_OVERVIEW_SECTIONS } from "../types/workbench";
+import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../types/workspace";
 import type { WorkspaceAppIntent } from "./workspaceTypes";
 import {
   failExternalField as fail,

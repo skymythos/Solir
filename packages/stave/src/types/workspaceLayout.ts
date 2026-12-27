@@ -1,4 +1,4 @@
-import type { WorkspaceLayoutMode } from "./viewTypes";
+import type { WorkspaceLayoutMode } from "./workspace";
 export function parseWorkspaceLayoutMode(raw: unknown): WorkspaceLayoutMode | null {
   if (raw === "chat" || raw === "split" || raw === "full") return raw;
   return null;

@@ -1,3 +1,4 @@
+import { reviewLimits } from "../types/toolOptions";
 import { ClefOp, ProjectDiffRequestSchema, ProjectDiffResponseSchema } from "@solir/protocol";
 import type { ReviewMedia, ReviewSnapshot } from "../state/toolViews";
 import type { ControllerContext } from "./types";
@@ -13,6 +14,7 @@ const TYPES = new Set([
   "image/x-icon",
 ]);
 const LIMIT = 6 * 1024 * 1024;
+const cacheBytes = 4 * LIMIT;
 
 type Selected = NonNullable<ReturnType<typeof selectReview>>;
 
@@ -65,7 +67,8 @@ function withPreview(snapshot: ReviewSnapshot, path: string, item: ReviewMedia) 
     if (value.status !== "ready") continue;
     count += 1;
     bytes += value.before.byteLength + value.after.byteLength;
-    if (count > 8 || bytes > 4 * LIMIT) media.set(key, { id: value.id, status: "evicted" });
+    if (count > reviewLimits.cachedItems || bytes > cacheBytes)
+      media.set(key, { id: value.id, status: "evicted" });
   }
   return { ...snapshot, media };
 }
@@ -73,7 +76,10 @@ function withPreview(snapshot: ReviewSnapshot, path: string, item: ReviewMedia) 
 function canLoad({ media }: ReviewSnapshot, path: string) {
   const existing = media?.get(path);
   if (existing?.status === "loading" || existing?.status === "ready") return false;
-  return [...(media?.values() ?? [])].filter((x) => x.status === "loading").length < 2;
+  return (
+    [...(media?.values() ?? [])].filter((x) => x.status === "loading").length <
+    reviewLimits.concurrentLoads
+  );
 }
 
 export async function loadMedia(ctx: ControllerContext, path: string) {

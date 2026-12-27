@@ -11,8 +11,8 @@ import {
 } from "@solir/protocol";
 import { mapConnectorSnapshot } from "../clef/connectorMappers";
 import { mapProject, mapSession } from "../clef/mappers";
-import type { ParsedIntentRegistry } from "../intents";
-import { resolvedTargetLocation } from "../state/store";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import { resolvedTargetLocation } from "../state/connectorSelectors";
 import { applyConnectorState, requestSession, resolveTargetCluster } from "./connectorSendHelper";
 import { runWithErrorToast, type ControllerContext } from "./types";
 

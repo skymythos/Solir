@@ -11,12 +11,16 @@ import {
   GitLogAndSyncRequestSchema,
   GitLogAndSyncResponseSchema,
 } from "@solir/protocol";
-import type { StaveObjectGraph } from "../di/objectGraph";
+import type { ReadContext } from "./types";
 import { currentSources } from "../state/terminal";
-import { canonicalFilePath, EMPTY_FILE } from "../state/fileDocuments";
+import { canonicalFilePath } from "../types/workspace";
+import { EMPTY_FILE } from "../types/fileDocument";
 import { mapDiffFile } from "../clef/catalogMappers";
 
-export function repositoryReader(graph: Pick<StaveObjectGraph, "clef" | "getState">, rootKey = "") {
+const directoryPageSize = 100;
+const listAction = "list";
+
+export function repositoryReader(graph: ReadContext, rootKey = "") {
   const state = graph.getState();
   const { sessionViewKey, activeWorkspaceTabId } = state;
   const projectId = state.activeProjectId || "";
@@ -89,7 +93,7 @@ export function repositoryReader(graph: Pick<StaveObjectGraph, "clef" | "getStat
   return { list, read, ...repositoryGit(graph.clef, scope, check) };
 }
 function repositoryGit(
-  clef: StaveObjectGraph["clef"],
+  clef: ReadContext["clef"],
   scope: { projectId: string; sessionId: string; rootKey: string },
   check: (key: string) => void
 ) {
@@ -100,7 +104,7 @@ function repositoryGit(
       op: ClefOp.GIT_LOG_AND_SYNC,
       reqSchema: GitLogAndSyncRequestSchema,
       resSchema: GitLogAndSyncResponseSchema,
-      reqInit: { ...scope, action, sourcePath, limit: 100 },
+      reqInit: { ...scope, action, sourcePath, limit: directoryPageSize },
     });
     check(result.rootKey);
     return result;
@@ -122,7 +126,7 @@ function repositoryGit(
       op: ClefOp.GIT_BRANCHES,
       reqSchema: GitBranchesRequestSchema,
       resSchema: GitBranchesResponseSchema,
-      reqInit: { ...scope, action: "list" },
+      reqInit: { ...scope, action: listAction },
     });
     check(result.rootKey);
     return result.branches.filter((branch) => !branch.current);

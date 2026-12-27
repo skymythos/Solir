@@ -1,7 +1,8 @@
 import { detachedTabId } from "../state/workspaceTabs";
 import { updateSessionView } from "../state/sessionView";
 import type { AppshotCaptureItem, UnifiedAnnotationItem } from "@solir/protocol";
-import { parseNonEmptyTrimmed, type ParsedIntentRegistry } from "../intents";
+import { parseNonEmptyTrimmed } from "../types/values";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import type { ChatHandlers } from "./chatController";
 import {
   appendComposerDraftSeed,
@@ -13,7 +14,7 @@ import type { ControllerContext } from "./types";
 
 export { applyDictationDictionary, formatAppshotDraftSeed, formatUnifiedAnnotationsPrompt };
 
-export type DelightHandlers = Pick<
+type DelightHandlers = Pick<
   ParsedIntentRegistry,
   | "window.setTabDetached"
   | "annotation.add"

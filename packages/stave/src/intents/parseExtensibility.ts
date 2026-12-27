@@ -1,11 +1,8 @@
 import type { ConfigImportSourceName } from "@solir/protocol";
 import { EXTENSIBILITY_RUNTIME_INTENT_PARSERS } from "./parseExtensibilityRuntime";
 import { IM_UPDATER_INTENT_PARSERS } from "./parseImUpdater";
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import { uniqueIds, positiveLimit, type NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
 
@@ -17,18 +14,6 @@ const CONFIG_IMPORT_SOURCES: ReadonlySet<string> = new Set<ConfigImportSourceNam
   "antigravity",
   "desktop",
 ]);
-
-function normalizeUniqueIds(raw: readonly string[]): readonly NonEmptyTrimmedString[] {
-  const seen = new Set<string>();
-  const out: NonEmptyTrimmedString[] = [];
-  for (const item of raw) {
-    const trimmed = parseNonEmptyTrimmed(item);
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
-  }
-  return out;
-}
 
 function normalizeImportSources(
   raw: readonly ConfigImportSourceName[] | undefined
@@ -98,13 +83,8 @@ function parseHooksTest(intent: IntentByKind<"hooks.test">): ParsedIntentResult 
 function parseAutomationRefreshHistory(
   intent: IntentByKind<"automation.refreshHistory">
 ): ParsedIntentResult {
-  let limit = DEFAULT_AUTOMATION_HISTORY_LIMIT;
-  if (intent.limit !== undefined) {
-    if (!Number.isInteger(intent.limit) || intent.limit <= 0) {
-      return { ok: false };
-    }
-    limit = intent.limit;
-  }
+  const limit = positiveLimit(intent.limit, DEFAULT_AUTOMATION_HISTORY_LIMIT);
+  if (limit === null) return { ok: false };
   return {
     ok: true,
     intent: {
@@ -115,38 +95,20 @@ function parseAutomationRefreshHistory(
   };
 }
 
-function parsePluginsInstall(intent: IntentByKind<"plugins.install">): ParsedIntentResult {
+function parsePluginChange(
+  intent: IntentByKind<"plugins.install"> | IntentByKind<"plugins.update">
+): ParsedIntentResult {
   const pluginId = parseNonEmptyTrimmed(intent.pluginId);
   const consentFingerprint = parseNonEmptyTrimmed(intent.consentFingerprint);
   if (!pluginId || !consentFingerprint) {
     return { ok: false, toast: "Plugin ID and consent fingerprint are required" };
   }
+  const fields = { pluginId, consentFingerprint, ...parseOptionalPluginSignedFields(intent) };
+  if (intent.kind === "plugins.install")
+    return { ok: true, intent: { kind: intent.kind, ...fields } };
   return {
     ok: true,
-    intent: {
-      kind: "plugins.install",
-      pluginId,
-      consentFingerprint,
-      ...parseOptionalPluginSignedFields(intent),
-    },
-  };
-}
-
-function parsePluginsUpdate(intent: IntentByKind<"plugins.update">): ParsedIntentResult {
-  const pluginId = parseNonEmptyTrimmed(intent.pluginId);
-  const consentFingerprint = parseNonEmptyTrimmed(intent.consentFingerprint);
-  if (!pluginId || !consentFingerprint) {
-    return { ok: false, toast: "Plugin ID and consent fingerprint are required" };
-  }
-  return {
-    ok: true,
-    intent: {
-      kind: "plugins.update",
-      pluginId,
-      consentFingerprint,
-      reconsentApproved: Boolean(intent.reconsentApproved),
-      ...parseOptionalPluginSignedFields(intent),
-    },
+    intent: { kind: intent.kind, ...fields, reconsentApproved: Boolean(intent.reconsentApproved) },
   };
 }
 
@@ -175,24 +137,6 @@ function parsePluginsRemove(intent: IntentByKind<"plugins.remove">): ParsedInten
   };
 }
 
-function parsePluginsRunAction(intent: IntentByKind<"plugins.runAction">): ParsedIntentResult {
-  const pluginId = parseNonEmptyTrimmed(intent.pluginId);
-  const panelId = parseNonEmptyTrimmed(intent.panelId);
-  const action = parseNonEmptyTrimmed(intent.action);
-  if (!pluginId || !panelId || !action) return { ok: false };
-  return {
-    ok: true,
-    intent: {
-      kind: "plugins.runAction",
-      pluginId,
-      panelId,
-      action,
-      projectId: parseOptionalNonEmptyTrimmed(intent.projectId),
-      payloadJson: parseOptionalNonEmptyTrimmed(intent.payloadJson),
-    },
-  };
-}
-
 function parseConfigImportPreview(
   intent: IntentByKind<"configImport.preview">
 ): ParsedIntentResult {
@@ -208,7 +152,7 @@ function parseConfigImportPreview(
 }
 
 function parseConfigImportApply(intent: IntentByKind<"configImport.apply">): ParsedIntentResult {
-  const candidateIds = normalizeUniqueIds(intent.candidateIds);
+  const candidateIds = uniqueIds(intent.candidateIds);
   if (candidateIds.length === 0) {
     return { ok: false, toast: "Select at least one item to import" };
   }
@@ -227,7 +171,7 @@ function parseSessionImportPreview(
 ): ParsedIntentResult {
   let sources: readonly NonEmptyTrimmedString[] | undefined;
   if (intent.sources !== undefined) {
-    sources = normalizeUniqueIds(intent.sources);
+    sources = uniqueIds(intent.sources);
   }
   return {
     ok: true,
@@ -239,7 +183,7 @@ function parseSessionImportPreview(
 }
 
 function parseSessionImportApply(intent: IntentByKind<"sessionImport.apply">): ParsedIntentResult {
-  const candidateIds = normalizeUniqueIds(intent.candidateIds);
+  const candidateIds = uniqueIds(intent.candidateIds);
   if (candidateIds.length === 0) {
     return { ok: false, toast: "Select at least one session to import" };
   }
@@ -258,12 +202,11 @@ export const EXTENSIBILITY_INTENT_PARSERS = {
   "hooks.reload": parseHooksReload,
   "hooks.test": parseHooksTest,
   "automation.refreshHistory": parseAutomationRefreshHistory,
-  "plugins.install": parsePluginsInstall,
-  "plugins.update": parsePluginsUpdate,
+  "plugins.install": parsePluginChange,
+  "plugins.update": parsePluginChange,
   "plugins.toggle": parsePluginsToggle,
   "plugins.remove": parsePluginsRemove,
   ...EXTENSIBILITY_RUNTIME_INTENT_PARSERS,
-  "plugins.runAction": parsePluginsRunAction,
   "configImport.preview": parseConfigImportPreview,
   "configImport.apply": parseConfigImportApply,
   "sessionImport.preview": parseSessionImportPreview,

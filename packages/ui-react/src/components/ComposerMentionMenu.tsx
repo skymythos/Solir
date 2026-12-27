@@ -166,7 +166,7 @@ function useFileQuery(picker: MentionPicker) {
       if (load) void dispatch({ kind: "files.browse" });
       if (!search || !query) return;
       const timer = scheduler.schedule(
-        140,
+        "mentionSearch",
         () => void dispatch({ kind: "files.browse", target: "mention", filter: query })
       );
       return () => timer.cancel();

@@ -1,14 +1,15 @@
+import type { BrowserSlotRequest } from "@solir/native-spec";
 import {
   syncAnnotationPinsForTab,
   adjustAnnotation,
   editComment,
   restoreVisibility,
 } from "./browserAdjustments";
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import { finishAnnotationBatch, formatBrowserAnnotationsPrompt } from "./browserAnnotationSend";
-import type { BrowserAnnotationItem } from "../state/store";
+import type { BrowserAnnotationItem } from "../state/viewTypes";
 import { toggleBrowserTabDevTools } from "./browserDevToolsHelper";
-import { parseBrowserBridgeResponse, type ParsedBrowserEvent } from "./browserSlotParsers";
+import { parseBrowserBridgeResponse, type ParsedBrowserEvent } from "../types/browserSlotParsers";
 import type { ControllerContext } from "./types";
 
 export type BrowserExtraHandlers = Pick<
@@ -79,7 +80,7 @@ export function applyAnnotationPickedEvent(
 
 async function runCookieOperation(
   ctx: ControllerContext,
-  request: Record<string, unknown>,
+  request: Extract<BrowserSlotRequest, { op: "importJsonCookies" | "clearCookies" }>,
   onSuccess: (parsed: ReturnType<typeof parseBrowserBridgeResponse>) => void
 ): Promise<void> {
   const bridge = ctx.native.desktop.browser;

@@ -11,7 +11,7 @@ import {
   WorktreeListResponseSchema,
 } from "@solir/protocol";
 import { mapDiffFile, mapWorktreeInfo } from "../clef/catalogMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type WorktreeHandlers = Pick<

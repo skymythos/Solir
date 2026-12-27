@@ -1,55 +1,23 @@
-export type Bookmark = { id: string; name: string; url: string | null; parent: string };
+import { browserLimits } from "../types/browser";
+import { parseBookmark, bookmarkUrl, type Bookmark, type LibraryEdit } from "../types/bookmarks";
+
+const maximumBookmarks = 1000;
+const maximumFolderDepth = 16;
+const maximumLibraryChars = 5000000;
+const historyCapacity = 100;
+
 export type PageLink = { name: string; url: string };
 export type Library = {
   readonly bar: boolean;
   readonly entries: readonly Bookmark[];
   readonly history: readonly PageLink[];
 };
-export type LibraryEdit =
-  | { action: "bar"; enabled: boolean }
-  | { action: "save"; entry: Bookmark }
-  | { action: "move"; id: string; parent: string; before: string }
-  | { action: "remove"; id: string }
-  | { action: "forget"; url: string };
-
 export const EMPTY_LIBRARY: Library = { bar: false, entries: [], history: [] };
 export const LIBRARY_STORAGE_KEY = "browser-bookmarks-v1";
 
-export function bookmarkUrl(raw: string) {
-  if (raw.length > 4096) return;
-  try {
-    const url = new URL(raw);
-    if (url.username || url.password || !["https:", "http:"].includes(url.protocol)) return;
-    return url.href;
-  } catch {
-    return;
-  }
-}
-
-function identifier(value: unknown): value is string {
-  return typeof value === "string" && /^[a-z0-9_-]{0,80}$/i.test(value);
-}
-
-function bookmarkName(name: unknown) {
-  if (typeof name !== "string") return;
-  const title = name.trim();
-  if (title && title.length <= 256) return title;
-}
-
-export function parseBookmark(value: unknown): Bookmark | undefined {
-  if (!value || typeof value !== "object") return;
-  const { id, name, parent, url } = value as Record<string, unknown>;
-  const title = bookmarkName(name);
-  if (!identifier(id) || !id || !identifier(parent) || !title) return;
-  const entry = { id, name: title, parent };
-  if (url === null) return { ...entry, url };
-  const link = typeof url === "string" && bookmarkUrl(url);
-  if (link) return { ...entry, url: link };
-}
-
 function validTree(entries: readonly Bookmark[]) {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  if (byId.size !== entries.length || byId.size > 1000) return false;
+  if (byId.size !== entries.length || byId.size > maximumBookmarks) return false;
   for (const { parent } of entries) {
     if (!validParent(byId, parent)) return false;
   }
@@ -60,19 +28,19 @@ function validParent(entries: ReadonlyMap<string, Bookmark>, id: string) {
   let depth = 0;
   while (id) {
     const item = entries.get(id);
-    if (!item || item.url !== null || ++depth > 16) return false;
+    if (!item || item.url !== null || ++depth > maximumFolderDepth) return false;
     id = item.parent;
   }
   return true;
 }
 
 export function parseLibrary(raw: string | null): Library {
-  if (!raw || raw.length > 5000000) return EMPTY_LIBRARY;
+  if (!raw || raw.length > maximumLibraryChars) return EMPTY_LIBRARY;
   try {
     const data: unknown = JSON.parse(raw);
     if (!data || typeof data !== "object") return EMPTY_LIBRARY;
     const { bar, entries } = data as Record<string, unknown>;
-    if (!Array.isArray(entries) || entries.length > 1000) return EMPTY_LIBRARY;
+    if (!Array.isArray(entries) || entries.length > maximumBookmarks) return EMPTY_LIBRARY;
     const valid = entries.map(parseBookmark).filter((item): item is Bookmark => Boolean(item));
     if (!validTree(valid)) return EMPTY_LIBRARY;
     return { bar: bar === true, entries: valid, history: [] };
@@ -140,7 +108,7 @@ function pageLink(raw: string, title: string): PageLink | undefined {
   if (!href) return;
   const parsed = new URL(href);
   const url = parsed.origin + parsed.pathname;
-  const name = title.trim().slice(0, 256);
+  const name = title.trim().slice(0, browserLimits.bookmarkChars);
   let label = name;
   if (!label || label.includes("?") || label.includes("#")) label = parsed.hostname;
   return { url, name: label };
@@ -150,7 +118,7 @@ export function rememberVisit(library: Library, raw: string, title: string): Lib
   const entry = pageLink(raw, title);
   if (!entry) return library;
   const previous = library.history.filter((item) => item.url !== entry.url);
-  const history = [entry, ...previous].slice(0, 100);
+  const history = [entry, ...previous].slice(0, historyCapacity);
   return { ...library, history };
 }
 

@@ -4,7 +4,7 @@ import type { I18nInstance } from "@solir/i18n";
 import type { ClefClient } from "../clef/client";
 import { createCodesTranslator, formatErrorForToast } from "../clef/errors";
 import type { ViewStorage } from "../state/viewTypes";
-import type { StaveStoreApi } from "../state/store";
+import type { StaveStoreApi } from "../state/types";
 import type { A2uiSurfaceHub } from "./a2uiSurfaceHub";
 import type { SyncCoordinator } from "./syncController";
 
@@ -34,4 +34,9 @@ export async function runWithErrorToast(
   } catch (err) {
     showErrorToast(ctx, err, fallback);
   }
+}
+
+export interface ReadContext {
+  readonly clef: ClefClient;
+  readonly getState: StaveStoreApi["getState"];
 }

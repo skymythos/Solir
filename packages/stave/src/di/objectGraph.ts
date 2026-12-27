@@ -86,9 +86,9 @@ function buildObjectGraphRegistry(
   extra: {
     readonly chatHandlers: ReturnType<typeof createChatHandlers>;
     readonly portalHandlers: ReturnType<typeof createPortalHandlers>;
-    readonly documentHandlers: Partial<ParsedIntentRegistry>;
-    readonly ptyHandlers: Partial<ParsedIntentRegistry>;
-    readonly browserHandlers: Partial<ParsedIntentRegistry>;
+    readonly documentHandlers: ReturnType<typeof attachDocumentTools>["handlers"];
+    readonly ptyHandlers: ReturnType<typeof createPtyController>["handlers"];
+    readonly browserHandlers: ReturnType<typeof createBrowserSlotController>["handlers"];
   }
 ): ParsedIntentRegistry {
   return {
@@ -116,7 +116,7 @@ function buildObjectGraphRegistry(
     ...extra.documentHandlers,
     ...extra.ptyHandlers,
     ...extra.browserHandlers,
-  } as ParsedIntentRegistry;
+  };
 }
 
 function resolveViewStorage(deps: ObjectGraphDeps) {

@@ -18,24 +18,15 @@ import {
   ToolLogDeltaSchema,
   type SyncDelta,
 } from "@solir/protocol";
-import {
-  assertInv08StateSafety,
-  evictPassiveSessionBlocks,
-  touchLruOrder,
-  upsertSessionBlockDescriptor,
-  type AuthoritativeApprovalRecord,
-  type StaveState,
-} from "../state/store";
+import { assertInv08StateSafety } from "../state/causalEnvelope";
+import { evictPassiveSessionBlocks, touchLruOrder } from "../state/sessionHydration";
+import { upsertSessionBlockDescriptor } from "../state/blockDescriptors";
+import type { AuthoritativeApprovalRecord } from "../state/approvals";
+import type { StaveState } from "../state/types";
 import { mapAgentProfile, mapAutomation, mapDiffFile } from "../clef/catalogMappers";
 import { mapConnectorSnapshot } from "../clef/connectorMappers";
-import {
-  mapApprovalRecord,
-  mapProject,
-  mapSandboxSettings,
-  mapStreamBlock,
-  mapToolEntry,
-} from "../clef/mappers";
-import { syncClisFromTools } from "./toolsSync";
+import { mapApprovalRecord, mapProject, mapSandboxSettings, mapStreamBlock } from "../clef/mappers";
+import { discoveryPatch } from "../clef/discoveryInventory";
 import { EXTENSIBILITY_DELTA_REDUCERS } from "./syncExtensibilityReducers";
 import { ORCHESTRATION_DELTA_REDUCERS } from "./syncOrchestrationReducers";
 import { REMOTE_DELTA_REDUCERS } from "./syncRemoteReducers";
@@ -50,6 +41,8 @@ import {
   runOpen,
 } from "./syncTurnReducers";
 import { commitCompletedBlock, reconcileUserBlock } from "./userBlockReconcile";
+
+const logCapacity = 200;
 
 export { updateSessionStreaming };
 
@@ -193,7 +186,7 @@ function applyToolLog(state: StaveState, delta: SyncDelta): Partial<StaveState> 
   const log = fromBinary(ToolLogDeltaSchema, delta.payload);
   if (!log.line) return {};
   const prev = state.toolInstallLogs[log.toolId] ?? [];
-  const next = [...prev.slice(-199), log.line];
+  const next = [...prev.slice(-(logCapacity - 1)), log.line];
   return { toolInstallLogs: { ...state.toolInstallLogs, [log.toolId]: next } };
 }
 
@@ -217,12 +210,7 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
   }),
   [SyncDeltaOp.TOOL_UPDATED]: (s, d) => {
     const res = fromBinary(ListToolsResponseSchema, d.payload);
-    const tools = res.tools.map(mapToolEntry);
-    return {
-      tools,
-      miseDetected: res.miseDetected,
-      clis: syncClisFromTools(s.clis, tools),
-    };
+    return discoveryPatch(res)(s);
   },
   [SyncDeltaOp.TOOL_LOG]: applyToolLog,
   [SyncDeltaOp.LOCALE_UPDATED]: (s, d) => {

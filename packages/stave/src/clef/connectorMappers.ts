@@ -31,7 +31,7 @@ const CONNECTOR_STATE_MAP: Readonly<Record<number, ConnectorConnectionStateName>
   [PbConnectorConnectionState.AUTH_ERROR]: "auth_error",
 };
 
-export function mapExecutionEnv(raw: number): ExecutionEnvironmentName {
+function mapExecutionEnv(raw: number): ExecutionEnvironmentName {
   if (raw === PbExecutionEnvironment.REMOTE) return "remote";
   if (raw === PbExecutionEnvironment.SSH) return "ssh";
   return "local";
@@ -52,7 +52,7 @@ export function mapSessionRemoteFields(pb: Session) {
   };
 }
 
-export function mapProjectRemoteFields(pb: Project) {
+function mapProjectRemoteFields(pb: Project) {
   let boundDirectoryIds: readonly string[] | undefined;
   if (pb.boundDirectoryIds.length > 0) {
     boundDirectoryIds = [...pb.boundDirectoryIds];

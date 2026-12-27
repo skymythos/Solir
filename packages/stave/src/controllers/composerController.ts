@@ -7,9 +7,9 @@ import {
   UploadAttachmentResponseSchema,
 } from "@solir/protocol";
 import { refreshProjectConfigQuiet } from "./workspaceOpsController";
-import type { PendingAttachment } from "../state/viewTypes";
+import type { PendingAttachment } from "../types/composer";
 import { editDraft, updateSessionView } from "../state/sessionView";
-import type { ParsedIntentRegistry, ParsedIntentByKind } from "../intents";
+import type { ParsedIntentRegistry, ParsedIntentByKind } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type ComposerHandlers = Pick<

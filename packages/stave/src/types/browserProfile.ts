@@ -1,3 +1,4 @@
+import { isWebScheme } from "./browser";
 import type {
   BrowserControl,
   BrowserProfile,
@@ -7,7 +8,13 @@ import type {
   SitePermission,
   WebExtensionItem,
 } from "@solir/native-spec";
-import { agentControlledPage, type BrowserSlotTab } from "./browserPage";
+
+const maximumSiteLength = 2048;
+const maximumProfileText = 4096;
+const maximumProfileKeys = 128;
+const maximumPermissions = 16;
+const maximumDownloads = 86;
+const maximumExtensions = 32;
 
 export const SITE_PERMISSIONS = [
   "browse",
@@ -30,17 +37,11 @@ export const BROWSER_PROBLEMS = [
   "unavailable",
 ] as const;
 export type ProfileProblem = (typeof BROWSER_PROBLEMS)[number];
-export function managedBrowser(tab?: BrowserSlotTab | null): tab is BrowserSlotTab {
-  return (
-    !!tab && tab.mode === "user" && !!tab.webKit && !tab.suspended && !agentControlledPage(tab)
-  );
-}
 export function parseSite(input: string) {
-  if (!input.trim() || input.length > 2048 || /[\s*@\\?#]/.test(input)) return;
+  if (!input.trim() || input.length > maximumSiteLength || /[\s*@\\?#]/.test(input)) return;
   try {
     const url = new URL(input);
-    if (!["https:", "http:"].includes(url.protocol) || url.pathname !== "/" || !url.hostname)
-      return;
+    if (!isWebScheme(url.protocol) || url.pathname !== "/" || !url.hostname) return;
     return url.origin;
   } catch {
     return;
@@ -101,7 +102,7 @@ function object(raw: unknown): raw is Record<string, unknown> {
   return !!raw && typeof raw === "object" && !Array.isArray(raw);
 }
 function bounded(raw: unknown): raw is string {
-  return typeof raw === "string" && raw.length <= 4096;
+  return typeof raw === "string" && raw.length <= maximumProfileText;
 }
 function positive(raw: unknown): raw is number {
   return typeof raw === "number" && Number.isFinite(raw) && raw >= 0;
@@ -121,7 +122,7 @@ function defaults(raw: unknown): raw is BrowserProfile["defaults"] {
 function sites(raw: unknown): raw is BrowserProfile["sites"] {
   return (
     object(raw) &&
-    Object.keys(raw).length <= 128 &&
+    Object.keys(raw).length <= maximumProfileKeys &&
     Object.entries(raw).every(([key, row]) => parseSite(key) === key && permissions(row))
   );
 }
@@ -142,7 +143,7 @@ function webExtension(raw: unknown): raw is WebExtensionItem {
   if (!item(raw) || !bounded(raw.publisher) || !bounded(raw.version)) return false;
   return (
     Array.isArray(raw.permissions) &&
-    raw.permissions.length <= 16 &&
+    raw.permissions.length <= maximumPermissions &&
     raw.permissions.every(bounded) &&
     typeof raw.enabled === "boolean" &&
     typeof raw.pinned === "boolean" &&
@@ -173,8 +174,8 @@ export function parseBrowserProfile(raw: Record<string, unknown>): BrowserProfil
   if (
     !defaults(access) ||
     !sites(overrides) ||
-    !list(downloads, 86, download) ||
-    !list(extensions, 32, webExtension)
+    !list(downloads, maximumDownloads, download) ||
+    !list(extensions, maximumExtensions, webExtension)
   )
     return;
   return {

@@ -15,7 +15,7 @@ import {
   type SessionSummary,
 } from "@solir/protocol";
 import { mapSession, mapSessionSearchHit } from "../clef/mappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import type { ChatHandlers } from "./chatController";
 import { createOrchestrationDagHandlers } from "./orchestrationDagHelpers";
 import { createOrchestrationGovernanceHandlers } from "./orchestrationGovernanceHelpers";
@@ -25,7 +25,7 @@ import { replaceHistoryAction } from "./historyActions";
 import { selectSession } from "./sessionThreadHelpers";
 import { showErrorToast, runWithErrorToast, type ControllerContext } from "./types";
 
-export type OrchestrationHandlers = Pick<
+type OrchestrationHandlers = Pick<
   ParsedIntentRegistry,
   | "session.steer"
   | "session.queueUpsert"

@@ -7,7 +7,7 @@ export {
   deviceLayout,
   type ViewSize,
   type DeviceId,
-} from "./state/browserDevices";
+} from "./types/browserDevices";
 export {
   getPointerValue,
   isPlainRecord,
@@ -34,26 +34,20 @@ export {
   activeToolOptions,
   scopedReview,
   reviewKey,
-  REVIEW_SOURCES,
-  type ReviewSource,
   type ReviewContext,
-  type ReviewAnchor,
-  type ReviewDirection,
   type FileSearch,
   type FileSearchLine,
-  type ToolOptions,
   type ReviewMedia,
-  type FileAttribution,
-  type AttributionRead,
 } from "./state/toolViews";
 export {
-  bookmarkUrl,
-  descendantOf,
-  type Bookmark,
-  type LibraryEdit,
-  type Library,
-  type PageLink,
-} from "./state/browserLibrary";
+  REVIEW_SOURCES,
+  type ReviewSource,
+  type ReviewAnchor,
+  type ReviewDirection,
+  type ToolOptions,
+} from "./types/toolOptions";
+export { bookmarkUrl, type Bookmark, type LibraryEdit } from "./types/bookmarks";
+export { descendantOf, type Library, type PageLink } from "./state/browserLibrary";
 export {
   FONT_FAMILIES,
   FLEX_DIRECTIONS,
@@ -63,16 +57,12 @@ export {
   type StyleKey,
   type StyleLength,
   type BrowserStyle,
-} from "./state/browserStyle";
-export { currentWebDocument, agentControlledPage } from "./state/browserPage";
-export type { BrowserPageAction } from "./intents/browserActions";
+} from "./types/browserStyle";
+export { currentWebDocument, agentControlledPage } from "./types/browserPage";
+export type { BrowserPageAction } from "./types/browserActions";
 export { rankShortcuts } from "./state/workspaceShortcuts";
-export type {
-  ImageMark,
-  ShortcutPreferences,
-  WorkspaceLayoutMode,
-  WorkspaceTabDescriptor,
-} from "./state/viewTypes";
+export type { ShortcutPreferences } from "./state/viewTypes";
+export type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "./types/workspace";
 export {
   projectMainSession,
   panelKeyForSession,
@@ -88,8 +78,14 @@ export {
   workspaceTerminal,
 } from "./state/terminal";
 export { isBoundResource, activeWorkspaceDir } from "./state/resourceTabs";
-export { documentValues, changeDocument } from "./state/officeDocument";
-export { selectedFile, protectedFile, completeFile } from "./state/fileDocuments";
+export { documentValues, changeDocument } from "./types/officeDocument";
+export {
+  selectedFile,
+  protectedFile,
+  completeFile,
+  type FileAttribution,
+  type AttributionRead,
+} from "./types/fileDocument";
 export * from "./state/sessionOverview";
 export {
   hasPredictionRuntime,
@@ -97,7 +93,8 @@ export {
   visiblePrediction,
 } from "./state/promptPrediction";
 export * from "./state/codeNavigation";
-export * from "./state/fileViewers";
+export type * from "./types/navigation";
+export * from "./types/fileViewers";
 export { toolSession } from "./state/toolWorkspace";
 export { deriveSessionContextUsage, resolveContextWindowLimit } from "./state/contextUsage";
 export {
@@ -129,9 +126,8 @@ export {
 
 export type { PullRequestView, PullRequestOperation } from "./state/pullRequest";
 
+export type { ComposerReference, ReferenceKind, ImageMark } from "./types/composer";
 export {
-  type ComposerReference,
-  type ReferenceKind,
   MAX_REFERENCES,
   MAX_REFERENCE_LENGTH,
   PASTE_THRESHOLD,
@@ -143,17 +139,18 @@ export {
 } from "./state/composerReferences";
 export { repositoryReader } from "./controllers/workbenchReads";
 export { readPrRevision } from "./controllers/prRevision";
+export { managedBrowser } from "./types/browserPage";
 export {
-  managedBrowser,
   SITE_PERMISSIONS,
   SITE_DECISIONS,
   parseSite,
   type ProfileProblem,
-} from "./state/browserManagement";
+} from "./types/browserProfile";
 
 export { webActivity, type WebActivity, type WebSource } from "./state/webActivity";
-export { imageFileName } from "./state/imageFile";
+export { imageFileName } from "./types/imageFile";
 export {
+  canReceiveFollowUp,
   agentCapability,
   supportsAgentFeature,
   imageDelivery,
@@ -162,6 +159,10 @@ export {
   supportsChatMemory,
 } from "./state/conversationSelectors";
 
-export { threadLink, parseThreadLink } from "./state/threadLink";
+export { threadLink, parseThreadLink } from "./types/threadLink";
 
 export { detachedTabId } from "./state/workspaceTabs";
+export { browserLimits, webScheme, isWebScheme } from "./types/browser";
+export { workbenchLimits, workspaceLimits } from "./types/workspace";
+export { attachmentLimits, referenceLimits, sideChatCommand } from "./types/composer";
+export { reviewLimits } from "./types/toolOptions";

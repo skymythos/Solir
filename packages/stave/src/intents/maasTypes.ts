@@ -1,9 +1,6 @@
+export { maasSecretKey } from "../types/maas";
 import type { MaasConnectorType } from "@solir/protocol";
 import type { JsonObject } from "../types/json";
-
-export function maasSecretKey(providerId: string): string {
-  return `maas:${providerId}`;
-}
 
 export type MaasAppIntent =
   | ({

@@ -1,20 +1,19 @@
-import type {
-  CodePoint,
-  NavigationTrail,
-  NavigationQuery,
-  CodeNavigationState,
-} from "../state/codeNavigation";
-import { navigationTrail } from "../state/codeNavigation";
+import type { CodePoint } from "../types/navigation";
 import {
-  canonicalFilePath,
-  completeText,
-  selectedFile,
-  openDocument,
-} from "../state/fileDocuments";
-import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
+  navigationTrail,
+  type NavigationTrail,
+  type NavigationQuery,
+  type CodeNavigationState,
+} from "../state/codeNavigation";
+import { canonicalFilePath } from "../types/workspace";
+import { completeText, selectedFile } from "../types/fileDocument";
+import { openDocument } from "../state/fileDocuments";
+import { parseNonEmptyTrimmed } from "../types/values";
 import { readProjectFile } from "./workspaceDocuments";
 import type { StaveState } from "../state/types";
 import type { ControllerContext } from "./types";
+
+const historyCapacity = 64;
 
 export function updateNavigation(ctx: ControllerContext, patch: Partial<CodeNavigationState>) {
   ctx.store.setState((s) => ({ codeNavigation: { ...s.codeNavigation, ...patch } }));
@@ -30,8 +29,9 @@ function advance(
 ): NavigationTrail {
   const back = trail?.back ?? [];
   const forward = trail?.forward ?? [];
-  if (step === "back") return { back: back.slice(0, -1), forward: [...forward.slice(-63), origin] };
-  const next = [...back.slice(-63), origin];
+  if (step === "back")
+    return { back: back.slice(0, -1), forward: [...forward.slice(-(historyCapacity - 1)), origin] };
+  const next = [...back.slice(-(historyCapacity - 1)), origin];
   if (step === "forward") return { back: next, forward: forward.slice(0, -1) };
   return { back: next, forward: [] };
 }

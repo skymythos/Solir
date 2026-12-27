@@ -1,5 +1,10 @@
 import type { GlassRegionRect, BrowserSlotBridge, DesktopDelightBridge } from "./desktop";
+
+const mediumViewport = 768;
+const wideViewport = 1180;
+
 export type * from "./desktop";
+export * from "./browserSlot";
 export type * from "./browserProfile";
 
 export type ViewportClass = "compact" | "medium" | "wide";
@@ -170,10 +175,10 @@ export const NATIVE_SPEC_METHODS = [
 ] as const;
 
 export function classifyViewportWidth(widthPx: number): ViewportClass {
-  if (widthPx < 768) {
+  if (widthPx < mediumViewport) {
     return "compact";
   }
-  if (widthPx < 1180) {
+  if (widthPx < wideViewport) {
     return "medium";
   }
   return "wide";

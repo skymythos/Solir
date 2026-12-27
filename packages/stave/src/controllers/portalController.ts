@@ -6,11 +6,13 @@ import {
 } from "@solir/protocol";
 import { supportsAgentFeature } from "../state/conversationSelectors";
 import type { UserInputReplyPayload } from "../clef/client";
-import type { ParsedIntentRegistry } from "../intents";
-import type { StaveStoreApi } from "../state/store";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import type { StaveStoreApi } from "../state/types";
 import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
 
-export type PortalHandlers = Pick<
+const compactionStarted = "compaction_started";
+
+type PortalHandlers = Pick<
   ParsedIntentRegistry,
   | "portal.respondUserInput"
   | "portal.dismissPlanCta"
@@ -67,7 +69,7 @@ function accepted(
   id: string,
   cli: string
 ) {
-  return reply.sessionId === id && reply.toolId === cli && reply.status === "compaction_started";
+  return reply.sessionId === id && reply.toolId === cli && reply.status === compactionStarted;
 }
 
 export function createPortalHandlers(

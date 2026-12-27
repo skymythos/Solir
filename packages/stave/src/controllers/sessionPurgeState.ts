@@ -1,6 +1,7 @@
 import type { SessionSummary, WorkspaceProject, WorkspaceRemoval } from "@solir/protocol";
 import { availableSession } from "../state/projectSessions";
-import { pruneSessionBookmarks, type StaveState } from "../state/store";
+import { pruneSessionBookmarks } from "../state/sessionBookmarks";
+import type { StaveState } from "../state/types";
 
 function omitRecordKeys<T>(
   record: Readonly<Record<string, T>>,

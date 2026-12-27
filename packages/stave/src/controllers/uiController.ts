@@ -1,6 +1,6 @@
 import { LOCALE_STORAGE_KEY, resolveLocale } from "@solir/i18n";
 import { ClefOp, LocaleSettingsSchema } from "@solir/protocol";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import {
   isSessionCliLocked,
   resolveCliSelection,

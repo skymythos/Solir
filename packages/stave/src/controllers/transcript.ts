@@ -7,8 +7,11 @@ import {
 } from "@solir/protocol";
 import { mapStreamBlock } from "../clef/mappers";
 import { transcriptPart, transcriptTitle } from "./transcriptMarkdown";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import type { ControllerContext } from "./types";
+
+const transcriptPageSize = 64;
+const visibleHistorySize = 50;
 
 type Command = ParsedIntentByKind<"conversation.export">;
 const maxBytes = 8 << 20;
@@ -46,7 +49,7 @@ class Transcript {
       op: ClefOp.SESSION_LOAD_BLOCKS,
       reqSchema: LoadSessionBlocksRequestSchema,
       resSchema: LoadSessionBlocksResponseSchema,
-      reqInit: { sessionId, beforeSeq, expectedEpoch: BigInt(epoch), limit: 64 },
+      reqInit: { sessionId, beforeSeq, expectedEpoch: BigInt(epoch), limit: transcriptPageSize },
     });
     verifyPage(this.session, result, beforeSeq);
     const sections: string[] = [];
@@ -77,7 +80,7 @@ function fileName(title: string) {
       .replace(/\s+/gu, " ")
       .trim()
   )
-    .slice(0, 50)
+    .slice(0, visibleHistorySize)
     .join("")
     .replace(/^[. ]+|[. ]+$/gu, "");
   return (stem || "Conversation") + ".md";

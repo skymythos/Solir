@@ -1,5 +1,5 @@
 import type { PtyProfileName } from "@solir/protocol";
-import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
+import type { BrowserBoundsRect, BrowserPartitionMode } from "../types/browser";
 import type { JsonObject } from "../types/json";
 
 export type PtyAppIntent =
@@ -39,7 +39,7 @@ export type BrowserAppIntent =
   | ({
       readonly kind: "browser.adjustAnnotation";
       readonly id: string;
-      readonly style: import("../state/browserStyle").BrowserStyle;
+      readonly style: import("../types/browserStyle").BrowserStyle;
       readonly adjusting: boolean;
     } & JsonObject)
   | ({
@@ -51,11 +51,11 @@ export type BrowserAppIntent =
   | ({
       readonly kind: "browser.pageAction";
       readonly tabId: string;
-      readonly command: import("./browserActions").BrowserPageAction;
+      readonly command: import("../types/browserActions").BrowserPageAction;
     } & JsonObject)
   | ({
       readonly kind: "browser.library";
-      readonly edit: import("../state/browserLibrary").LibraryEdit;
+      readonly edit: import("../types/bookmarks").LibraryEdit;
     } & JsonObject)
   | ({
       readonly kind: "browser.openTab";

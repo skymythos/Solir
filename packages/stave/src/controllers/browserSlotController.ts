@@ -1,7 +1,8 @@
 import { applyManagement } from "./browserManagement";
-import type { BrowserSlotBridge } from "@solir/native-spec";
-import type { ParsedIntentRegistry } from "../intents";
-import { hasPageNotes, type StaveState } from "../state/store";
+import type { BrowserSlotBridge, BrowserSlotRequest } from "@solir/native-spec";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import { hasPageNotes } from "../state/tabSafety";
+import type { StaveState } from "../state/types";
 import { bindResourceTab, removeResourceTab, isBoundResource } from "../state/resourceTabs";
 import { detachedTabId } from "../state/workspaceTabs";
 import { browserTools, type BrowserTools } from "./browserTools";
@@ -16,7 +17,7 @@ import {
   parseBrowserBridgeEvent,
   parseBrowserBridgeResponse,
   toHostBrowserMode,
-} from "./browserSlotParsers";
+} from "../types/browserSlotParsers";
 import type { ControllerContext } from "./types";
 
 type BrowserCoreHandlers = Pick<
@@ -71,13 +72,13 @@ function syncBrowserResponse(ctx: ControllerContext, raw: unknown) {
   return true;
 }
 
-async function invokeBrowser(ctx: ControllerContext, request: Record<string, unknown>) {
+async function invokeBrowser(ctx: ControllerContext, request: BrowserSlotRequest) {
   const bridge = ctx.native.desktop.browser;
   if (!bridge) return;
   const origin = ctx.store.getState();
-  const id = request.tabId;
   const raw = await bridge.invoke(request).catch(() => null);
-  if (!raw || !syncBrowserResponse(ctx, raw) || typeof id !== "string") return;
+  if (!raw || !syncBrowserResponse(ctx, raw) || !("tabId" in request)) return;
+  const id = request.tabId;
   if (request.op === "closeTab")
     return removeResourceTab(ctx.store, origin.sessionViewKey, "browser", id);
   if (request.op === "openTab" || request.op === "activateTab") {
@@ -95,7 +96,7 @@ function nextTabId() {
 
 function buildBrowserHandlers(
   ctx: ControllerContext,
-  invokeBridge: (request: Record<string, unknown>) => Promise<void>
+  invokeBridge: (request: BrowserSlotRequest) => Promise<void>
 ): BrowserCoreHandlers {
   const resolveTab = (explicit?: string): string | null =>
     explicit ?? ctx.store.getState().activeBrowserTabId;
@@ -130,7 +131,7 @@ function buildBrowserHandlers(
           tabId: nextTabId(),
           url: intent.url,
           actor: intent.actor,
-          mode: { agent: "preview", user: "user" }[intent.actor ?? "user"],
+          mode: ({ agent: "preview", user: "user" } as const)[intent.actor ?? "user"],
           allowedHosts: intent.allowedHosts,
         });
       }
@@ -240,7 +241,7 @@ export function createBrowserSlotController(
     if (parsed) applyBrowserEvent(ctx, parsed);
   });
   const unsubStore = attachBrowserOverlayWatcher(ctx);
-  const invokeBridge = (request: Record<string, unknown>) => invokeBrowser(ctx, request);
+  const invokeBridge = (request: BrowserSlotRequest) => invokeBrowser(ctx, request);
 
   return {
     handlers: {

@@ -1,11 +1,11 @@
+import { canCloseInGroup } from "../state/tabSafety";
 import {
-  canCloseInGroup,
+  closeWorkspaceTabs,
   pushClosedTabUndo,
   WORKSPACE_CHAT_HOME_TAB_ID,
-  type StaveState,
-} from "../state/store";
-import { closeWorkspaceTabs } from "../state/workspaceTabs";
-import { protectedFile } from "../state/fileDocuments";
+} from "../state/workspaceTabs";
+import type { StaveState } from "../state/types";
+import { protectedFile } from "../types/fileDocument";
 import type { ControllerContext } from "./types";
 
 export function promptFileClose(ctx: ControllerContext, tabId: string) {
@@ -49,7 +49,7 @@ const skipSideClose = "solir.sidechat.skipClose";
 
 export function resolveSideClose(
   ctx: ControllerContext,
-  intent: import("../intents").ParsedIntentByKind<"sidechat.close">
+  intent: import("../intents/parseTypes").ParsedIntentByKind<"sidechat.close">
 ) {
   const state = ctx.store.getState();
   const pending = state.sideClose;

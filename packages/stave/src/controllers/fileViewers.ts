@@ -5,12 +5,20 @@ import {
   type FileViewerResponse,
 } from "@solir/protocol";
 import type { ControllerContext } from "./types";
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import type { StaveState } from "../state/types";
-import { fileHandlers, readyForViewer, type ViewerState } from "../state/fileViewers";
-import { selectedFile } from "../state/fileDocuments";
+import { fileHandlers, readyForViewer, type ViewerState } from "../types/fileViewers";
+import { selectedFile } from "../types/fileDocument";
 import { toolSession } from "../state/toolWorkspace";
 import { finishRequest } from "./workspaceDocuments";
+
+const commitViewer = "commit";
+const viewerStatus = {
+  builtin: "builtin",
+  ask: "ask",
+  ready: "ready",
+  committed: "committed",
+} as const;
 
 type Handlers = Pick<ParsedIntentRegistry, "viewer.switch">;
 type Selection = Parameters<Handlers["viewer.switch"]>[0];
@@ -49,10 +57,10 @@ function approval(file: ReturnType<typeof selectedFile>, intent: Selection) {
 }
 
 function renderResult(reply: FileViewerResponse, handler: string): ViewerState {
-  if (reply.status === "builtin") return builtin;
-  if (reply.status === "ask" && handler && reply.receipt)
+  if (reply.status === viewerStatus.builtin) return builtin;
+  if (reply.status === viewerStatus.ask && handler && reply.receipt)
     return { status: "ask", handler, receipt: reply.receipt };
-  if (reply.status === "ready" && handler)
+  if (reply.status === viewerStatus.ready && handler)
     return { status: "ready", handler, format: reply.format, content: reply.content };
   return { status: "failed", handler, reason: reply.status };
 }
@@ -78,7 +86,6 @@ function request(
     reqSchema: FileViewerRequestSchema,
     reqInit: { ...target, ...opts },
     resSchema: FileViewerResponseSchema,
-    timeoutMs: 10000,
   });
 }
 
@@ -113,8 +120,8 @@ async function saveSelection(
   receipt: string
 ) {
   try {
-    const reply = await request(ctx, target, { action: "commit", handler, receipt });
-    if (reply.status === "committed") return;
+    const reply = await request(ctx, target, { action: commitViewer, handler, receipt });
+    if (reply.status === viewerStatus.committed) return;
   } catch {
     return ctx.showToast(ctx.i18n.t("web:extension.preferenceFailed"));
   }

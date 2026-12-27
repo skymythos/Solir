@@ -1,4 +1,4 @@
-import { persistSessionBookmarks } from "../state/store";
+import { persistSessionBookmarks } from "../state/sessionBookmarks";
 import { loadSessionBlocks } from "./sessionBlockLoader";
 import { refreshProjectWorkspace } from "./projectHelpers";
 import {
@@ -12,7 +12,7 @@ import {
   SetSessionArchivedRequestSchema,
 } from "@solir/protocol";
 import { mapProject, mapSession } from "../clef/mappers";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { applyWorkspaceRemoval, projectUpdated, sessionUpdated } from "./sessionPurgeState";
 import { runWithErrorToast, type ControllerContext } from "./types";
 

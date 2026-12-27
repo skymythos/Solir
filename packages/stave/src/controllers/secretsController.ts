@@ -1,4 +1,4 @@
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type SecretsHandlers = Pick<

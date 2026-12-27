@@ -1,31 +1,10 @@
+import type { CodePoint, NavigationAction, NavigationSetting } from "../types/navigation";
 import type {
   CodeLocation,
   CodeNavigationResponse,
   NavigationSettingsResponse,
   TerminalSource,
 } from "@solir/protocol";
-export type NavigationAction =
-  | "definition"
-  | "references"
-  | "typeDefinition"
-  | "implementation"
-  | "status"
-  | "prepare";
-export type NavigationSetting =
-  | "list"
-  | "discover"
-  | "project"
-  | "global"
-  | "language"
-  | "register"
-  | "remove";
-export interface CodePoint {
-  readonly path: string;
-  readonly revision: string;
-  readonly line: number;
-  readonly character: number;
-}
-
 type ReferenceRange = Pick<
   CodeLocation,
   "path" | "line" | "character" | "endLine" | "endCharacter"

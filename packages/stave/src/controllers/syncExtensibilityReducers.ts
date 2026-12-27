@@ -17,7 +17,7 @@ import {
   mapUpdaterStatus,
 } from "../clef/extensibilityMappers";
 import { pluginPanelResultKey } from "../state/extensibilityState";
-import type { StaveState } from "../state/store";
+import type { StaveState } from "../state/types";
 
 const MAX_AUTOMATION_RUNS = 100;
 

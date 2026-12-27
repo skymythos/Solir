@@ -21,7 +21,7 @@ import {
 } from "./terminalSources";
 import { bindResourceTab, removeResourceTab, isBoundResource } from "../state/resourceTabs";
 import type { StaveState } from "../state/types";
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import type { PtyChunkHub } from "./ptyChunkHub";
 import {
   activeTerminal,

@@ -1,15 +1,13 @@
 import type { StreamBlock } from "@solir/protocol";
-import {
-  assertInv08StateSafety,
-  toggleSessionBookmark,
-  upsertSessionBlockDescriptor,
-} from "../state/store";
+import { assertInv08StateSafety } from "../state/causalEnvelope";
+import { toggleSessionBookmark } from "../state/sessionBookmarks";
+import { upsertSessionBlockDescriptor } from "../state/blockDescriptors";
 import { isClefRpcError } from "../clef/errors";
 import { sendWithReceipt, rollbackRejected } from "./sendReceipt";
 import { inspectSend, validateReview } from "./sendReview";
 import { uploadForSend } from "./composerController";
 import { buildSendRequest, clearSentDraft } from "./sendDraft";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { resolveComposerSession } from "./connectorSendHelper";
 import { stopSession } from "./sessionThreadHelpers";
 import { updateSessionView } from "../state/sessionView";
@@ -17,7 +15,7 @@ import { updateSessionStreaming } from "./syncController";
 import { runWithErrorToast, type ControllerContext } from "./types";
 import { optimisticUserBlockId } from "./userBlockReconcile";
 import { sideChatSession } from "./sideChatSession";
-import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
+import { parseNonEmptyTrimmed } from "../types/values";
 import { openSideChat } from "./sideChatController";
 import { conversationHandlers, type ConversationHandlers } from "./conversationHandlers";
 export type ChatHandlers = ConversationHandlers &

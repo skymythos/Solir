@@ -139,7 +139,7 @@ function ServerProgress({ nav }: { nav: CodeNavigation }) {
     (element: HTMLProgressElement | null) => {
       if (!element || !response?.progress) return;
       const timer = scheduler.schedule(
-        900,
+        "navigationStatus",
         () => void dispatch({ kind: "navigation.query", action: "status", line: 0, character: 0 })
       );
       return () => timer.cancel();

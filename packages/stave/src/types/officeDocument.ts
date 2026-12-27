@@ -1,5 +1,9 @@
 import type { OfficeDocument } from "@solir/protocol";
-import type { FileDocument } from "./viewTypes";
+import type { FileDocument } from "./fileDocument";
+
+const maximumCellChars = 2097152;
+const maximumDocumentChars = 8388608;
+
 type Values = readonly (readonly string[])[];
 
 export function documentText(model: OfficeDocument) {
@@ -10,11 +14,11 @@ function matchingRow(row: unknown, count: number | undefined): row is string[] {
   return (
     Array.isArray(row) &&
     row.length === count &&
-    row.every((x) => typeof x === "string" && x.length <= 2097152)
+    row.every((x) => typeof x === "string" && x.length <= maximumCellChars)
   );
 }
 export function documentValues(model: OfficeDocument, text: string): Values | undefined {
-  if (!text || text.length > 8388608) return;
+  if (!text || text.length > maximumDocumentChars) return;
   let values: unknown;
   try {
     values = JSON.parse(text);

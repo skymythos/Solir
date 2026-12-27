@@ -5,40 +5,25 @@ import {
   ListToolsRequestSchema,
   ListToolsResponseSchema,
   type CLIRuntimeInfo,
-  type MCPServerInfo,
-  type SkillInfo,
+  type MessageShape,
   type ToolEntrySummary,
 } from "@solir/protocol";
-import type { ClefClient } from "../clef/client";
-import { mapMcpServer, mapSkill } from "../clef/catalogMappers";
-import { mapToolEntry } from "../clef/mappers";
+import type { ClefClient } from "./client";
+import { mapToolEntry } from "./toolMappers";
+import { mapMcpServer, mapSkill } from "./catalogMappers";
 
-export interface DiscoveryInventory {
-  readonly tools: readonly ToolEntrySummary[];
-  readonly miseDetected: boolean;
-  readonly skills: readonly SkillInfo[];
-  readonly mcpServers: readonly MCPServerInfo[];
-}
-
-export async function refreshDiscoveryInventory(
-  clef: ClefClient,
-  allowPathScan: boolean
-): Promise<DiscoveryInventory> {
-  const toolsRes = await clef.call({
+export function readTools(clef: ClefClient) {
+  return clef.call({
     op: ClefOp.TOOLS_LIST,
     reqSchema: ListToolsRequestSchema,
     reqInit: {},
     resSchema: ListToolsResponseSchema,
   });
-  const tools = toolsRes.tools.map(mapToolEntry);
-  if (!allowPathScan) {
-    return {
-      tools,
-      miseDetected: toolsRes.miseDetected,
-      skills: [],
-      mcpServers: [],
-    };
-  }
+}
+
+export async function refreshDiscoveryInventory(clef: ClefClient, allowPathScan: boolean) {
+  const tools = await readTools(clef);
+  if (!allowPathScan) return { tools, skills: [], mcpServers: [] };
   const boot = await clef.call({
     op: ClefOp.SESSION_BOOTSTRAP,
     reqSchema: BootstrapRequestSchema,
@@ -47,13 +32,12 @@ export async function refreshDiscoveryInventory(
   });
   return {
     tools,
-    miseDetected: toolsRes.miseDetected,
     skills: boot.skills.map(mapSkill),
     mcpServers: boot.mcpServers.map(mapMcpServer),
   };
 }
 
-export function syncClisFromTools(
+function syncClisFromTools(
   clis: readonly CLIRuntimeInfo[],
   tools: readonly ToolEntrySummary[]
 ): readonly CLIRuntimeInfo[] {
@@ -68,5 +52,20 @@ export function syncClisFromTools(
       path: tool.binaryPath,
       ver: tool.version,
     };
+  });
+}
+
+type CliInventory = { readonly clis: readonly CLIRuntimeInfo[] };
+type Inventory = MessageShape<typeof ListToolsResponseSchema>;
+
+export function installedTools(state: CliInventory, result: Inventory) {
+  const tools = result.tools.map(mapToolEntry);
+  return { tools, clis: syncClisFromTools(state.clis, tools) };
+}
+
+export function discoveryPatch(result: Inventory) {
+  return (state: CliInventory) => ({
+    ...installedTools(state, result),
+    miseDetected: result.miseDetected,
   });
 }

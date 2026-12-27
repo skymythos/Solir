@@ -1,3 +1,4 @@
+import { sortedCatalog } from "../types/entries";
 import {
   AgentProfileSchema,
   AutomationSchema,
@@ -8,11 +9,9 @@ import {
   DeleteProfileResponseSchema,
   RunAutomationRequestSchema,
   TurnEventSchema,
-  type AutomationSummary,
-  type EmployeeSummary,
 } from "@solir/protocol";
 import { mapAgentProfile, mapAutomation } from "../clef/catalogMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type WorkspaceCatalogHandlers = Pick<
@@ -26,26 +25,6 @@ type WorkspaceCatalogHandlers = Pick<
   | "ui.setAutomationEditor"
   | "composer.seedDraft"
 >;
-
-function sortEmployees(list: readonly EmployeeSummary[]): EmployeeSummary[] {
-  return [...list].toSorted((a, b) => {
-    const cmp = a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-    if (cmp !== 0) return cmp;
-    return a.id.localeCompare(b.id);
-  });
-}
-
-function sortAutomations(list: readonly AutomationSummary[]): AutomationSummary[] {
-  return [...list].toSorted((a, b) => {
-    const cmp = a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-    if (cmp !== 0) return cmp;
-    return a.id.localeCompare(b.id);
-  });
-}
-
-function upsertById<T extends { readonly id: string }>(list: readonly T[], item: T): T[] {
-  return [...list.filter((it) => it.id !== item.id), item];
-}
 
 async function handleProfileUpsert(
   ctx: ControllerContext,
@@ -68,7 +47,7 @@ async function handleProfileUpsert(
       })
     );
     ctx.store.setState((s) => ({
-      employees: sortEmployees(upsertById(s.employees, saved)),
+      employees: sortedCatalog(s.employees, saved),
       employeeEditorOpen: false,
       editingEmployeeId: null,
     }));
@@ -121,7 +100,7 @@ async function handleAutomationUpsert(
       })
     );
     ctx.store.setState((s) => ({
-      automations: sortAutomations(upsertById(s.automations, saved)),
+      automations: sortedCatalog(s.automations, saved),
       automationEditorOpen: false,
       editingAutomationId: null,
     }));

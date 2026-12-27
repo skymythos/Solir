@@ -7,13 +7,12 @@ import {
   type UpdaterStatusSummary,
 } from "@solir/protocol";
 import { mapUpdaterStatus } from "../clef/extensibilityMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-export type ExtensibilityUpdaterHandlers = Pick<
-  ParsedIntentRegistry,
-  "updater.check" | "updater.stage"
->;
+const updaterStatus = { idle: "idle", error: "error", staged: "staged" } as const;
+
+type ExtensibilityUpdaterHandlers = Pick<ParsedIntentRegistry, "updater.check" | "updater.stage">;
 
 async function runWithUpdaterBusy(
   ctx: ControllerContext,
@@ -58,7 +57,7 @@ const EMPTY_UPDATER_STATUS: UpdaterStatusSummary = {
   latestVersion: "",
   updateAvailable: false,
   verifiedDualPqc: false,
-  status: "idle",
+  status: updaterStatus.idle,
 };
 
 function mergeStagedUpdaterStatus(
@@ -73,7 +72,7 @@ function mergeStagedUpdaterStatus(
   const base = prev ?? EMPTY_UPDATER_STATUS;
   const detail = res.detail || base.detail;
   if (!res.staged) {
-    return { ...base, status: "error", detail };
+    return { ...base, status: updaterStatus.error, detail };
   }
   const version = res.version || base.stagedVersion || base.latestVersion;
   return {
@@ -83,7 +82,7 @@ function mergeStagedUpdaterStatus(
     verifiedDualPqc: true,
     stagedVersion: version || undefined,
     stageDir: res.stageDir || undefined,
-    status: "staged",
+    status: updaterStatus.staged,
     detail,
   };
 }

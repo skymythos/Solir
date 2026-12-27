@@ -4,9 +4,9 @@ import {
   ListFilesResponseSchema,
   type WorkspaceFileNode,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import type { TreeCatalog, TreePage } from "../state/toolViews";
-import { canonicalFilePath } from "../state/fileDocuments";
+import { canonicalFilePath } from "../types/workspace";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 import type { ControllerContext } from "./types";
 

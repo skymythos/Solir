@@ -1,4 +1,4 @@
-import { selectedFile } from "./state/fileDocuments";
+import { selectedFile } from "./types/fileDocument";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { fileSnapshot } from "./controllers/fileCopy";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";

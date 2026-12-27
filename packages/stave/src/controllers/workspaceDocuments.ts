@@ -1,18 +1,19 @@
-import { documentText, documentValues } from "../state/officeDocument";
+import { documentText, documentValues } from "../types/officeDocument";
 import { isClefRpcError } from "../clef/errors";
 import { StatusCode, ClefOp, ReadFileRequestSchema, ReadFileResponseSchema } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import { canonicalFilePath } from "../types/workspace";
 import {
-  canonicalFilePath,
+  type FileDocument,
   completeEditable,
   EMPTY_FILE,
-  fileTab,
-  openDocument,
   protectedFile,
-} from "../state/fileDocuments";
+} from "../types/fileDocument";
+import { fileTab, openDocument } from "../state/fileDocuments";
 import { updateSessionView } from "../state/sessionView";
 import type { StaveState } from "../state/types";
-import type { WorkspaceTabDescriptor, FileDocument, SessionView } from "../state/viewTypes";
+import type { WorkspaceTabDescriptor } from "../types/workspace";
+import type { SessionView } from "../state/viewTypes";
 import { detachedTabId, promotePreviewTab } from "../state/workspaceTabs";
 import { formatKnowledgeError } from "./projectMemoryHelpers";
 import type { ControllerContext } from "./types";

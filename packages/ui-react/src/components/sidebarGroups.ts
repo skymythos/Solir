@@ -231,14 +231,7 @@ function readMinute() {
 export function useSidebarMinute() {
   const { scheduler } = useStaveGraph();
   const subscribe = useCallback(
-    (notify: () => void) => {
-      function tick() {
-        timer = scheduler.schedule(60_000, tick);
-        notify();
-      }
-      let timer = scheduler.schedule(60_000 - (Date.now() % 60_000), tick);
-      return () => timer.cancel();
-    },
+    (notify: () => void) => scheduler.watchClock("minute", notify),
     [scheduler]
   );
   return useSyncExternalStore(subscribe, readMinute, readMinute);

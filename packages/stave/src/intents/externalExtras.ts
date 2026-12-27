@@ -7,8 +7,8 @@ import {
   reqBool,
   reqOneOf,
   reqStr,
-  reqStrArray,
   type RawIntentObject as Obj,
+  optStrArray,
 } from "./externalFields";
 import { isPlainRecord } from "../a2ui/engine";
 import type { JsonObject, JsonValue } from "../types/json";
@@ -26,11 +26,6 @@ import type { AppIntent } from "./types";
 const CONNECTORS: readonly MaasConnectorType[] = ["apigo", "skymythos", "generic"];
 const GATEWAY_KINDS: readonly ("auto" | "apigo" | "generic")[] = ["auto", "apigo", "generic"];
 const ROUTING_MODES: readonly ("native" | "maas")[] = ["native", "maas"];
-
-function optStrArray(obj: Obj, field: string, kind: string): readonly string[] | undefined {
-  if (obj[field] === undefined) return undefined;
-  return reqStrArray(obj, field, kind);
-}
 
 function reqStrMapArray(
   obj: Obj,

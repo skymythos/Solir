@@ -1,5 +1,5 @@
 import { ClefOp, SessionA2uiActionRequestSchema, SendPromptResponseSchema } from "@solir/protocol";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { updateSessionStreaming } from "./syncController";
 import { showErrorToast, type ControllerContext } from "./types";
 

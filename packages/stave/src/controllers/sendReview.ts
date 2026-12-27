@@ -6,7 +6,7 @@ import {
   SendPromptRequestSchema,
 } from "@solir/protocol";
 import type { ControllerContext } from "./types";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { mapGitStatusResponse } from "../clef/workspaceOpsMappers";
 import type { StaveState } from "../state/types";
 import { linkedWorkspaceSource } from "../state/projectSessions";
@@ -184,7 +184,6 @@ async function prepareReview(
       agentProfileId: state.composerRoleId,
     },
     resSchema: PrepareHandoffResponseSchema,
-    timeoutMs: 15000,
   });
 
   if (!preview.revision || !preview.context.trim())

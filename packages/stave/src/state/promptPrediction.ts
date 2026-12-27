@@ -1,4 +1,10 @@
-import { CapabilityMode, type CLIRuntimeInfo, type SessionSummary } from "@solir/protocol";
+import {
+  goalStatus,
+  turnStatus,
+  CapabilityMode,
+  type CLIRuntimeInfo,
+  type SessionSummary,
+} from "@solir/protocol";
 import { matchesActiveModel } from "./cliSelection";
 import { supportsAgentFeature } from "./conversationSelectors";
 import type { StaveState } from "./types";
@@ -53,7 +59,7 @@ function composerAvailable(s: StaveState) {
 function canContinue(s: StaveState, session: SessionSummary) {
   if (session.cli !== s.selectedCli || (session.agentProfileId ?? "") !== s.composerRoleId)
     return false;
-  if (session.goal?.status === "active" || session.pendingApproval) return false;
+  if (session.goal?.status === goalStatus.active || session.pendingApproval) return false;
   return matchesActiveModel(
     s.selectedModel,
     session.agentCapabilities?.currentModel || session.model
@@ -66,7 +72,7 @@ export function predictionSource(s: StaveState) {
   if (!session || session.archived || (session.projectId || null) !== s.activeProjectId) return;
   if (!canContinue(s, session)) return;
   const run = session.latestRun;
-  if (!run || run.status !== "done" || !run.runId) return;
+  if (!run || run.status !== turnStatus.done || !run.runId) return;
   return sourceForTurn(s, session, run);
 }
 

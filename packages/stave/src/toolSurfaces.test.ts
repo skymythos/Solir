@@ -1,17 +1,16 @@
 import { describe, it, expect } from "vite-plus/test";
 import { parseIntentAtBoundary } from "./intents/parse";
-import { parseLibraryEdit, parsePageAction } from "./intents/browserActions";
-import { parseToolOptions } from "./intents/parseToolOptions";
+import { parseLibraryEdit, parsePageAction } from "./types/browserActions";
+import { parseToolOptions } from "./types/parseToolOptions";
 import {
   EMPTY_LIBRARY,
-  bookmarkUrl,
   parseLibrary,
   rememberVisit,
   updateLibrary,
-  type Bookmark,
   type Library,
 } from "./state/browserLibrary";
-import { DEVICE_PRESETS, deviceLayout, deviceSize } from "./state/browserDevices";
+import { bookmarkUrl, type Bookmark } from "./types/bookmarks";
+import { DEVICE_PRESETS, deviceLayout, deviceSize } from "./types/browserDevices";
 import { reviewKey, scopedReview } from "./state/toolViews";
 
 const folder: Bookmark = { id: "root", name: "Docs", parent: "", url: null };

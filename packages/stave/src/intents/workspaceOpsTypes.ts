@@ -1,3 +1,4 @@
+import type { ToolAppIntent } from "./toolTypes";
 import type {
   GitBranchAction,
   GitLogAndSyncAction,
@@ -17,7 +18,7 @@ export type WorkspaceOpsAppIntent =
       readonly patch: string;
       readonly action: "stage" | "unstage" | "discard";
     } & JsonObject)
-  | import("./toolTypes").ToolAppIntent
+  | ToolAppIntent
   | ({
       readonly kind: "file.edit";
       readonly tabId: string;

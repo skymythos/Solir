@@ -1,4 +1,3 @@
-// Primitive L0 field decoders for untrusted external JSON intent payloads.
 import { parseLocalePreference, type LocalePreference } from "@solir/i18n";
 
 export type RawIntentObject = Record<string, unknown>;
@@ -77,4 +76,24 @@ export function reqLocalePref(obj: RawIntentObject): LocalePreference {
   const parsed = parseLocalePreference(v);
   if (parsed !== v) failExternalField("ui.setLocale", "preference");
   return parsed;
+}
+
+export function reqNum(obj: RawIntentObject, field: string, kind: string): number {
+  const value = obj[field];
+  if (typeof value !== "number" || !Number.isFinite(value)) failExternalField(kind, field);
+  return value;
+}
+
+export function optNum(obj: RawIntentObject, field: string, kind: string): number | undefined {
+  if (obj[field] === undefined) return undefined;
+  return reqNum(obj, field, kind);
+}
+
+export function optStrArray(
+  obj: RawIntentObject,
+  field: string,
+  kind: string
+): readonly string[] | undefined {
+  if (obj[field] === undefined) return undefined;
+  return reqStrArray(obj, field, kind);
 }

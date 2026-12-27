@@ -1,5 +1,5 @@
 import type { JsonObject } from "../types/json";
-import type { NavigationAction, NavigationSetting } from "../state/codeNavigation";
+import type { NavigationAction, NavigationSetting } from "../types/navigation";
 
 export type WorkbenchToolIntent = (
   | {

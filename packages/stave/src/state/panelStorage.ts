@@ -1,14 +1,11 @@
-import { parseTabReview } from "./turnReview";
+import { workbenchLimits, parseTabReview } from "../types/workspace";
 import { loadShortcuts } from "./workspaceShortcuts";
 import { removeDraft } from "./draftStorage";
-import type {
-  WorkspaceLayoutMode,
-  WorkspaceTabDescriptor,
-  PanelLayout,
-  ViewStorage,
-} from "./viewTypes";
-import { parseWorkspaceLayoutMode, WORKSPACE_CHAT_HOME_TAB_ID } from "./workspaceTabs";
-import { parseWorkbenchTab } from "./types";
+import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../types/workspace";
+import type { PanelLayout, ViewStorage } from "./viewTypes";
+import { parseWorkspaceLayoutMode } from "../types/workspaceLayout";
+import { WORKSPACE_CHAT_HOME_TAB_ID } from "./workspaceTabs";
+import { parseWorkbenchTab } from "../types/workbench";
 
 function optionalString(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.trim()) return undefined;
@@ -23,7 +20,7 @@ function isStoredTool(kind: string): boolean {
 function tabLabel(value: Record<string, unknown>, kind: string) {
   return {
     title: optionalString(value.title) ?? kind,
-    customTitle: optionalString(value.customTitle)?.slice(0, 100),
+    customTitle: optionalString(value.customTitle)?.slice(0, workbenchLimits.tabTitle),
   };
 }
 function parseTab(raw: unknown, order: number): WorkspaceTabDescriptor | null {

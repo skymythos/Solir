@@ -1,11 +1,10 @@
 import type { GitBranchAction, GitLogAndSyncAction, GitStashAction } from "@solir/protocol";
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import { parseTrimmedStringList } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
+
+const maximumPatchChars = 32768;
 
 const BRANCH_ACTIONS: ReadonlySet<string> = new Set<GitBranchAction>([
   "list",
@@ -21,16 +20,6 @@ const LOG_SYNC_ACTIONS: ReadonlySet<string> = new Set<GitLogAndSyncAction>([
   "push",
   "repack",
 ]);
-
-function parsePathList(raw: readonly string[] | undefined): readonly NonEmptyTrimmedString[] {
-  if (!raw) return [];
-  const out: NonEmptyTrimmedString[] = [];
-  for (const entry of raw) {
-    const clean = parseNonEmptyTrimmed(entry);
-    if (clean) out.push(clean);
-  }
-  return out;
-}
 
 export function parseNonNegInt(raw: number | undefined, fallback: number): number | null {
   if (raw === undefined) return fallback;
@@ -53,7 +42,7 @@ function parseGitStatus(intent: IntentByKind<"git.status">): ParsedIntentResult 
 
 function parseGitStageUnstage(intent: IntentByKind<"git.stageUnstage">): ParsedIntentResult {
   const projectId = parseNonEmptyTrimmed(intent.projectId);
-  const paths = parsePathList(intent.paths);
+  const paths = parseTrimmedStringList(intent.paths);
   if (!projectId || !intent.reviewId || !paths.length || paths.length !== intent.paths.length)
     return { ok: false };
   return {
@@ -75,7 +64,7 @@ function parseGitHunk(intent: IntentByKind<"git.changeHunk">): ParsedIntentResul
     !intent.projectId ||
     !intent.path ||
     !intent.patch ||
-    intent.patch.length > 32768 ||
+    intent.patch.length > maximumPatchChars ||
     !["stage", "unstage", "discard"].includes(intent.action)
   )
     return { ok: false };
@@ -84,7 +73,7 @@ function parseGitHunk(intent: IntentByKind<"git.changeHunk">): ParsedIntentResul
 
 function parseGitDiscard(intent: IntentByKind<"git.discard">): ParsedIntentResult {
   const projectId = parseNonEmptyTrimmed(intent.projectId);
-  const paths = parsePathList(intent.paths);
+  const paths = parseTrimmedStringList(intent.paths);
   if (!projectId || !intent.reviewId || paths.length === 0 || paths.length !== intent.paths.length)
     return { ok: false };
   return {
@@ -116,7 +105,7 @@ function parseGitCommit(intent: IntentByKind<"git.commit">): ParsedIntentResult 
       projectId,
       sessionId: parseOptionalNonEmptyTrimmed(intent.sessionId),
       message,
-      includePaths: parsePathList(intent.includePaths),
+      includePaths: parseTrimmedStringList(intent.includePaths),
     },
   };
 }

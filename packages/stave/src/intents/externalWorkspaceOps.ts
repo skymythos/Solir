@@ -11,9 +11,11 @@ import {
   reqOneOf,
   reqStr,
   type RawIntentObject as Obj,
+  reqNum,
+  optNum,
 } from "./externalFields";
-import { parseReviewAnchor } from "./parseReviewAnchor";
-import { parseToolOptions } from "./parseToolOptions";
+import { parseReviewAnchor } from "../types/parseReviewAnchor";
+import { parseToolOptions } from "../types/parseToolOptions";
 import type { WorkspaceOpsAppIntent } from "./workspaceOpsTypes";
 
 export type WorkspaceOpsIntentKind = WorkspaceOpsAppIntent["kind"];
@@ -22,19 +24,6 @@ const BRANCH_ACTIONS: readonly GitBranchAction[] = ["list", "checkout", "create"
 const STASH_ACTIONS: readonly GitStashAction[] = ["list", "push", "pop", "drop"];
 const LOG_SYNC_ACTIONS: readonly GitLogAndSyncAction[] = ["log", "fetch", "pull", "push", "repack"];
 const SCRIPT_PHASES: readonly ProjectConfigScriptPhase[] = ["setup", "archive", "scripts"];
-
-function reqNum(o: Obj, field: string, kind: string): number {
-  const v = o[field];
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
-}
-
-function optNum(o: Obj, field: string, kind: string): number | undefined {
-  const v = o[field];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
-}
 
 export const EXTERNAL_WORKSPACE_OPS_PARSERS: Readonly<
   Record<WorkspaceOpsIntentKind, (o: Obj) => WorkspaceOpsAppIntent>

@@ -10,8 +10,9 @@ import { mapDiffFile } from "../clef/catalogMappers";
 import { mapRevertSessionResponse } from "../clef/mappers";
 import { updateSessionView } from "../state/sessionView";
 import type { SessionView } from "../state/viewTypes";
-import type { ParsedIntentByKind } from "../intents";
-import { evictSessionBlocksPatch, type StaveState } from "../state/store";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import { evictSessionBlocksPatch } from "../state/sessionHydration";
+import type { StaveState } from "../state/types";
 import { loadSessionBlocks } from "./sessionBlockLoader";
 import { runWithErrorToast, type ControllerContext } from "./types";
 

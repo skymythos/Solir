@@ -11,7 +11,7 @@ import {
   mapStorageCleanupRunResponse,
   mapStorageCleanupScanResponse,
 } from "../clef/storageCleanupMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 export type StorageCleanupHandlers = Pick<

@@ -1,21 +1,14 @@
 import {
-  failExternalField as fail,
   optBool,
   optStr,
   reqBool,
   reqStr,
   type RawIntentObject as Obj,
+  optNum,
 } from "./externalFields";
 import type { SessionRevertAppIntent } from "./sessionRevertTypes";
 
 export type SessionRevertIntentKind = SessionRevertAppIntent["kind"];
-
-function optNum(o: Obj, field: string, kind: string): number | undefined {
-  const v = o[field];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
-}
 
 export const EXTERNAL_SESSION_REVERT_PARSERS: Readonly<
   Record<SessionRevertIntentKind, (o: Obj) => SessionRevertAppIntent>

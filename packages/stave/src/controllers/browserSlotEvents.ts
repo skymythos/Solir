@@ -2,7 +2,7 @@ import { rememberVisit, updateVisitTitle } from "../state/browserLibrary";
 import type { BrowserSlotTab } from "../state/types";
 import type { ControllerContext } from "./types";
 import { applyAnnotationPickedEvent, setPicking } from "./browserAnnotationHandlers";
-import type { ParsedBrowserEvent } from "./browserSlotParsers";
+import type { ParsedBrowserEvent } from "../types/browserSlotParsers";
 
 function updateTabById(
   tabs: readonly BrowserSlotTab[],

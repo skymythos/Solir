@@ -1,7 +1,10 @@
+import { upsertById } from "../types/entries";
 import type {
   AuditReceiptItem,
   CollaborationModeName,
   DagSnapshotSummary,
+  DagTaskItem,
+  DecisionGateItem,
   GuardianPolicyState,
   PendingUserInputPrompt,
   PlanGoalSnapshot,
@@ -72,5 +75,19 @@ export function buildWorktreeRecoveryNotice(
     branch: session.branch ?? "",
     baseCommit: session.baseCommit ?? "",
     createdAt: new Date().toISOString(),
+  };
+}
+
+type DagChange = { task: DagTaskItem } | { gate: DecisionGateItem };
+
+function applyDagChange(snapshot: DagSnapshotSummary, change: DagChange): DagSnapshotSummary {
+  if ("task" in change) return { ...snapshot, tasks: upsertById(snapshot.tasks, change.task) };
+  return { ...snapshot, gates: upsertById(snapshot.gates, change.gate) };
+}
+
+export function dagPatch(projectId: string, change: DagChange) {
+  return ({ dagByProjectId }: Pick<StaveOrchestrationState, "dagByProjectId">) => {
+    const snapshot = dagByProjectId[projectId] ?? { projectId, tasks: [], gates: [], revision: 0 };
+    return { dagByProjectId: { ...dagByProjectId, [projectId]: applyDagChange(snapshot, change) } };
   };
 }

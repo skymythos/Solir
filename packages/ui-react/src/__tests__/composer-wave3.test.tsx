@@ -410,7 +410,9 @@ describe("Wave 3 Composer ergonomics, mentions, permissions, drafts, and 12px ri
     const url = clean + "?token=private#section";
     const { graph, sentOps } = makeWave3Graph(undefined, false, {
       browser: {
-        async invoke({ tabId }) {
+        async invoke(request) {
+          if (!("tabId" in request)) return { ok: true };
+          const { tabId } = request;
           return {
             ok: true,
             activeTabId: tabId,

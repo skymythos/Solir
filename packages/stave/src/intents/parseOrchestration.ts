@@ -3,13 +3,13 @@ import {
   normalizeUniqueTrimmedList,
   ORCHESTRATION_GOVERNANCE_PARSERS,
 } from "./parseOrchestrationGovernance";
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import type { NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
+
+const maximumSearchResults = 100;
+const defaultSearchResults = 20;
 
 const FORK_WORKTREE_MODES: ReadonlySet<string> = new Set<TurnForkWorktreeMode>([
   "current",
@@ -141,8 +141,8 @@ function parseSessionForkAtTurn(intent: IntentByKind<"session.forkAtTurn">): Par
 }
 
 function parseSearchLimit(raw: number | undefined): number | null {
-  if (raw === undefined) return 20;
-  if (!Number.isInteger(raw) || raw < 1 || raw > 100) return null;
+  if (raw === undefined) return defaultSearchResults;
+  if (!Number.isInteger(raw) || raw < 1 || raw > maximumSearchResults) return null;
   return raw;
 }
 

@@ -1,4 +1,4 @@
-import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "./parsePrimitives";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
 
@@ -34,20 +34,11 @@ export function parseProjectLoadArtifacts(
   return { ok: true, intent: { kind: "project.loadArtifacts", projectId } };
 }
 
-export function parseProjectReadArtifact(
-  intent: IntentByKind<"project.readArtifact">
+export function parseProjectArtifact(
+  intent: IntentByKind<"project.readArtifact"> | IntentByKind<"project.deleteArtifact">
 ): ParsedIntentResult {
   const projectId = parseNonEmptyTrimmed(intent.projectId);
   const path = parseNonEmptyTrimmed(intent.path);
   if (!projectId || !path) return { ok: false };
-  return { ok: true, intent: { kind: "project.readArtifact", projectId, path } };
-}
-
-export function parseProjectDeleteArtifact(
-  intent: IntentByKind<"project.deleteArtifact">
-): ParsedIntentResult {
-  const projectId = parseNonEmptyTrimmed(intent.projectId);
-  const path = parseNonEmptyTrimmed(intent.path);
-  if (!projectId || !path) return { ok: false };
-  return { ok: true, intent: { kind: "project.deleteArtifact", projectId, path } };
+  return { ok: true, intent: { kind: intent.kind, projectId, path } };
 }

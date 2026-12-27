@@ -1,3 +1,4 @@
+import { openPullRequestState } from "@solir/protocol";
 import type { GitHubReview } from "@solir/protocol";
 
 export type PullRequestOperation = "load" | "files" | "reply" | "resolve" | "reopen";
@@ -15,7 +16,7 @@ export function threadActionAllowed(
   action: PullRequestOperation
 ) {
   const thread = data.threads.find((x) => x.id === threadId);
-  if (!thread || data.status?.state !== "OPEN") return false;
+  if (!thread || data.status?.state !== openPullRequestState) return false;
   if (action === "reply") return thread.canReply;
   if (!thread.canResolve) return false;
   if (thread.resolved) return action === "reopen";

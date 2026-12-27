@@ -1,6 +1,4 @@
 import type { StaveState } from "./types";
-import type { ViewStorage } from "./viewTypes";
-import { removePanel } from "./panelStorage";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 
 export function projectMainSession(
@@ -77,26 +75,4 @@ export function panelKeyForSession(
   const project = projects.get(session.projectId ?? "");
   if (session.archived || (session.projectId && (!project || project.archived))) return null;
   return sessionViewKey(session, project, session.id, session.projectId ?? null);
-}
-
-export function pruneRemovedViews(
-  prev: StaveState,
-  next: StaveState,
-  storage?: ViewStorage
-): StaveState {
-  const ids = new Set(next.sessions.map((s) => s.id));
-  const backgroundViews = new Map(next.backgroundViews);
-  for (const [key, view] of backgroundViews) {
-    if (view.activeSessionId && !ids.has(view.activeSessionId)) backgroundViews.delete(key);
-  }
-  if (storage) {
-    const projects = new Map(prev.projects.map((p) => [p.id, p]));
-    for (const s of prev.sessions.filter((session) => !ids.has(session.id))) {
-      removePanel(
-        storage,
-        sessionViewKey(s, projects.get(s.projectId ?? ""), s.id, s.projectId ?? null)
-      );
-    }
-  }
-  return { ...next, backgroundViews };
 }

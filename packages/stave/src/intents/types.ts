@@ -1,6 +1,7 @@
+import type { WorkbenchToolIntent } from "./workbenchTools";
 // @solir/stave Intents — Exhaustive Compile-Time AppIntent Union (INV-04, INV-05, INV-09)
 import type { JsonObject } from "../types/json";
-import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../state/store";
+import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../types/workbench";
 import type { AccountUpdaterAppIntent } from "./accountUpdaterTypes";
 import type { WorkspaceAppIntent } from "./workspaceTypes";
 import type { A2uiAppIntent } from "./a2uiTypes";
@@ -234,7 +235,7 @@ export type AppIntent =
       readonly handle: string;
     } & JsonObject)
   | MaasAppIntent
-  | import("./workbenchTools").WorkbenchToolIntent
+  | WorkbenchToolIntent
   | PtyAppIntent
   | BrowserAppIntent
   | WorkspaceAppIntent

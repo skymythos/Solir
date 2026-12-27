@@ -1,5 +1,9 @@
+import { browserLimits, isWebScheme } from "../types/browser";
 import { webActivity } from "./webActivity";
 import type { StreamBlock } from "@solir/protocol";
+
+const maximumTitleLength = 240;
+const maximumRows = 100;
 
 export type ResourceGroup = "sources" | "outputs";
 export type ResourceKind =
@@ -29,7 +33,7 @@ export interface ResourcePage {
   readonly status: "loading" | "failed" | "ready";
 }
 type Entry = Pick<ConversationResource, "group" | "kind" | "title" | "value">;
-const singleLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 240);
+const singleLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, maximumTitleLength);
 function fileKind(path: string): ResourceKind {
   if (/\.(png|jpg|jpeg|svg|gif|webp|avif|bmp|heif|tiff?)$/i.test(path)) return "image";
   if (/\.(pptx?|docx?|pdf|odt|rtf|xlsx?|csv|epub|pages|key|numbers)$/i.test(path))
@@ -58,7 +62,7 @@ function urlEntry(raw: string, label?: string): Entry | undefined {
   } catch {
     return;
   }
-  if (url.username || url.password || !["http:", "https:"].includes(url.protocol)) return;
+  if (url.username || url.password || !isWebScheme(url.protocol)) return;
   const title = singleLine(label || url.hostname);
   if (url.hostname === "github.com" && /^\/[^/]+\/[^/]+\/pull\/\d+\/?$/.test(url.pathname))
     return { group: "outputs", kind: "pull-request", title, value: url.href };
@@ -80,10 +84,10 @@ function links(content: string) {
     /(!?)\[([^\]\n]{0,240})\]\((?:<([^>\n]+)>|([^\s)]+))\)|https?:\/\/[^\s<>"'`)\]]+/gi;
   for (const found of content.matchAll(pattern)) {
     const raw = found[3] ?? found[4] ?? found[0].replace(/[.,;:!?]+$/, "");
-    if (raw.length > 4096) continue;
+    if (raw.length > browserLimits.urlChars) continue;
     const item = link(raw, found[2], found[1] === "!");
     if (item) rows.push(item);
-    if (rows.length >= 100) break;
+    if (rows.length >= maximumRows) break;
   }
   return rows;
 }

@@ -11,6 +11,7 @@ import {
   reqOneOf,
   reqStr,
   type RawIntentObject as Obj,
+  optNum,
 } from "./externalFields";
 import type { RemoteAppIntent } from "./remoteTypes";
 
@@ -24,13 +25,6 @@ const ANNOTATION_SOURCES: readonly UnifiedAnnotationSourceName[] = [
 const APPSHOT_MODES: readonly AppshotModeName[] = ["screenshot", "ax_tree", "both"];
 
 export type RemoteIntentKind = RemoteAppIntent["kind"];
-
-function optNum(o: Obj, field: string, kind: string): number | undefined {
-  const v = o[field];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
-}
 
 function parseDictionaryEntry(raw: unknown, kind: string, field: string): DictationDictionaryEntry {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {

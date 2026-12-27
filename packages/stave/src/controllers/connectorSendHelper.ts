@@ -14,8 +14,11 @@ import { removePanel, savePanel } from "../state/panelStorage";
 import type { ComposerView } from "../state/viewTypes";
 import { sessionViewKey } from "../state/projectSessions";
 import { mapSession } from "../clef/mappers";
-import { resolvedTargetLocation, type StaveState } from "../state/store";
+import { resolvedTargetLocation } from "../state/connectorSelectors";
+import type { StaveState } from "../state/types";
 import type { ControllerContext } from "./types";
+
+const titleLength = 60;
 
 export function applyConnectorState(ctx: ControllerContext, snap: ConnectorSnapshotSummary): void {
   ctx.store.setState((s) => ({
@@ -188,7 +191,7 @@ export async function resolveComposerSession(ctx: ControllerContext, key: string
     ctx,
     {
       projectId,
-      title: Array.from(prompt).slice(0, 60).join(""),
+      title: Array.from(prompt).slice(0, titleLength).join(""),
       agentProfileId: view.composerRoleId,
       toolId: view.selectedCli,
       model: view.selectedModel,

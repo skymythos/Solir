@@ -13,9 +13,12 @@ import { mapQueuedMessage, toPbQueueMutationKind } from "../clef/orchestrationMa
 import { updateSessionView } from "../state/sessionView";
 import { uploadForSend } from "./composerController";
 import { attachmentNames, clearSentDraft, formatPromptWithQuote } from "./sendDraft";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 import type { StaveState } from "../state/types";
+
+const deliveryStatus = { delivered: "delivered", unknown: "unknown" } as const;
+
 async function followUpRequest(
   ctx: ControllerContext,
   fromComposer: boolean | undefined,
@@ -192,7 +195,8 @@ export async function recoverQueue(
       }));
     }
     if (ctx.store.getState().activeSessionId !== sessionId) return;
-    if (result.status === "delivered") ctx.showToast(ctx.i18n.t("web:queue.delivered"));
-    if (result.status === "unknown") ctx.showToast(ctx.i18n.t("web:queue.unknown"));
+    if (result.status === deliveryStatus.delivered)
+      ctx.showToast(ctx.i18n.t("web:queue.delivered"));
+    if (result.status === deliveryStatus.unknown) ctx.showToast(ctx.i18n.t("web:queue.unknown"));
   });
 }

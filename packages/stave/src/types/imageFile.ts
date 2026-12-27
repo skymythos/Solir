@@ -1,3 +1,5 @@
+const maximumFileStem = 56;
+
 export function imageFileName(name: string, url: string) {
   const type = /^data:image\/(png|jpeg|jpg|webp|gif|bmp|avif);base64,/iu
     .exec(url)?.[1]
@@ -10,7 +12,7 @@ export function imageFileName(name: string, url: string) {
       .replace(/[^\p{Letter}\p{Number}._ -]/gu, "-")
       .replace(/^[ .]+|[ .]+$/gu, "")
   )
-    .slice(0, 56)
+    .slice(0, maximumFileStem)
     .join("");
   return (stem || "Image") + "." + ext;
 }

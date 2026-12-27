@@ -42,7 +42,7 @@ export type ConversationAction =
       readonly name: string;
       readonly source: string;
       readonly rendered: string;
-      readonly marks: readonly import("../state/viewTypes").ImageMark[];
+      readonly marks: readonly import("../types/composer").ImageMark[];
     } & JsonObject)
   | ({
       readonly kind: "composer.prediction";
@@ -58,7 +58,7 @@ export type ConversationAction =
       readonly viewKey: string;
       readonly nonce: number;
       readonly text?: string;
-      readonly references: readonly import("../state/composerReferences").ComposerReference[];
+      readonly references: readonly import("../types/composer").ComposerReference[];
     } & JsonObject)
   | ({
       readonly kind: "session.processes";
@@ -107,7 +107,7 @@ export type ConversationAction =
       readonly revision?: string;
       readonly body?: string;
       readonly threadId?: string;
-      readonly reference?: import("../state/composerReferences").ComposerReference;
+      readonly reference?: import("../types/composer").ComposerReference;
     } & JsonObject)
   | ({ readonly kind: "conversation.resources" } & JsonObject)
   | ({

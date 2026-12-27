@@ -14,6 +14,8 @@ import { buildHostProjection } from "./hostProjection";
 import { hasProjectionRelevantChange } from "./projectionDirtyCheck";
 import { syncTauriNativeI18n } from "./tauriNativeModules";
 
+const bridgeOp = { slotSet: "slot.set", projectionSync: "projection.sync" } as const;
+
 interface WebKitBridgeHandler {
   postMessage: (msg: unknown) => void;
 }
@@ -63,7 +65,7 @@ export function createHostComponentRegistry(): NativeComponentRegistry {
   const registeredIds = readRegisteredComponentIds();
   return {
     registeredIds,
-    setSlot: (id, rect) => postToNativeComponentBridge({ op: "slot.set", id, rect }),
+    setSlot: (id, rect) => postToNativeComponentBridge({ op: bridgeOp.slotSet, id, rect }),
   };
 }
 
@@ -120,7 +122,7 @@ export function attachNativeComponentBridge(
     const serialized = JSON.stringify(projection);
     if (serialized === lastProjJson) return;
     lastProjJson = serialized;
-    postToNativeComponentBridge({ op: "projection.sync", projection });
+    postToNativeComponentBridge({ op: bridgeOp.projectionSync, projection });
   };
 
   pushIfChanged();

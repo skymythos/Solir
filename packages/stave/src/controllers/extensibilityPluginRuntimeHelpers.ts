@@ -1,3 +1,4 @@
+import { upsertById } from "../types/entries";
 import {
   ClefOp,
   PluginActionRequestSchema,
@@ -13,12 +14,12 @@ import {
   mapPluginEntry,
   mapPluginTestConnectionResult,
 } from "../clef/extensibilityMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { runWithExtensibilityLoading, upsertPluginEntry } from "./extensibilityShared";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
+import { runWithExtensibilityLoading } from "./extensibilityShared";
 import { saveSecret } from "./secretsController";
 import type { ControllerContext } from "./types";
 
-export type ExtensibilityPluginRuntimeHandlers = Pick<
+type ExtensibilityPluginRuntimeHandlers = Pick<
   ParsedIntentRegistry,
   "plugins.configure" | "plugins.testConnection" | "plugins.reconnect" | "plugins.action"
 >;
@@ -56,7 +57,7 @@ async function handlePluginsConfigure(
         resSchema: PluginEntrySchema,
       })
     );
-    ctx.store.setState((s) => ({ plugins: upsertPluginEntry(s.plugins, entry) }));
+    ctx.store.setState((s) => ({ plugins: upsertById(s.plugins, entry) }));
     ctx.showToast(`Saved configuration for "${entry.name || entry.id}"`);
   });
 }
@@ -99,7 +100,7 @@ async function handlePluginsReconnect(
         resSchema: PluginEntrySchema,
       })
     );
-    ctx.store.setState((s) => ({ plugins: upsertPluginEntry(s.plugins, entry) }));
+    ctx.store.setState((s) => ({ plugins: upsertById(s.plugins, entry) }));
     ctx.showToast(`Reconnected "${entry.name || entry.id}"`);
   });
 }

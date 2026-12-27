@@ -15,7 +15,7 @@ import {
   mapGitStashResponse,
   mapGitStatusResponse,
 } from "../clef/workspaceOpsMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import {
   handleGitHunk,
   handleGitStageUnstage,

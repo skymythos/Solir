@@ -1,3 +1,4 @@
+import { upsertById } from "../types/entries";
 import {
   AuditReceiptSchema,
   AuditReceiptsListRequestSchema,
@@ -9,7 +10,6 @@ import {
   TrustLedgerEntrySchema,
   TrustLedgerListResponseSchema,
   TrustLedgerSetRequestSchema,
-  type TrustLedgerItem,
 } from "@solir/protocol";
 import {
   mapAuditReceipt,
@@ -17,13 +17,13 @@ import {
   mapTrustLedgerEntry,
   toPbTrustEntryKind,
 } from "../clef/orchestrationMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { policyUpdate, prependAuditReceipt } from "./syncOrchestrationReducers";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 const MAX_AUDIT_RECEIPTS = 200;
 
-export type OrchestrationGovernanceHandlers = Pick<
+type OrchestrationGovernanceHandlers = Pick<
   ParsedIntentRegistry,
   | "governance.refreshTrustLedger"
   | "governance.setTrustEntry"
@@ -32,18 +32,6 @@ export type OrchestrationGovernanceHandlers = Pick<
   | "governance.setGuardianPolicy"
   | "governance.overrideReceipt"
 >;
-
-function upsertTrustEntry(
-  list: readonly TrustLedgerItem[],
-  entry: TrustLedgerItem
-): readonly TrustLedgerItem[] {
-  const idx = list.findIndex((item) => item.id === entry.id);
-  if (idx === -1) return [...list, entry];
-  return list.map((item, i) => {
-    if (i === idx) return entry;
-    return item;
-  });
-}
 
 async function handleRefreshTrustLedger(ctx: ControllerContext): Promise<void> {
   await runWithErrorToast(ctx, "Failed to load trust ledger", async () => {
@@ -76,7 +64,7 @@ async function handleSetTrustEntry(
       resSchema: TrustLedgerEntrySchema,
     });
     const mapped = mapTrustLedgerEntry(pb);
-    ctx.store.setState((s) => ({ trustLedger: upsertTrustEntry(s.trustLedger, mapped) }));
+    ctx.store.setState((s) => ({ trustLedger: upsertById(s.trustLedger, mapped) }));
     if (intent.trusted) {
       ctx.showToast("Trust entry approved");
       return;

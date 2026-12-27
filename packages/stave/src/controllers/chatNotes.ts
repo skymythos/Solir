@@ -4,8 +4,9 @@ import {
   SessionNotesSchema,
   type SessionSummary,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
-import { resolvedTargetEnv, type StaveState } from "../state/store";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import { resolvedTargetEnv } from "../state/connectorSelectors";
+import type { StaveState } from "../state/types";
 import { supportsChatMemory } from "../state/conversationSelectors";
 import { type ChatNotePanel, type ChatNotes, type NotesView } from "../state/chatNotes";
 import { updateSessionView } from "../state/sessionView";

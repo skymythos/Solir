@@ -9,6 +9,13 @@ import type { LinkModule, NativeModules } from "@solir/native-spec";
 import { base64ToArrayBuffer, createDesktopModules } from "./desktopNativeModules";
 import type { WebViewDomHelpers } from "./webviewDomHelpers";
 
+const hexByteWidth = 2;
+const nativeMethod = {
+  cacheEvict: "cache.evict",
+  trustPublicKey: "trust.publicKey",
+  trustAuthorize: "trust.authorize",
+} as const;
+
 interface TauriInvokeOptions {
   headers?: Record<string, string>;
 }
@@ -59,7 +66,7 @@ function createTauriCacheModule(tauri: TauriInternals): NativeModules["cache"] {
     },
     async evict(handle) {
       await tauri
-        .invoke("stave_native_invoke", { method: "cache.evict", args: { handle } })
+        .invoke("stave_native_invoke", { method: nativeMethod.cacheEvict, args: { handle } })
         .catch(() => null);
     },
   };
@@ -107,9 +114,9 @@ export function createTauriNativeModules(dom: WebViewDomHelpers): NativeModules 
   if (platform === "macos") root.dataset.solirImmersive = platform;
   if (hasTauriGlass()) root.dataset.solirNativeGlass = "macos";
   const invoke = async (method: string, args: Record<string, unknown> = {}) => {
-    if (method === "trust.publicKey")
+    if (method === nativeMethod.trustPublicKey)
       return { publicKeyHex: await tauri.invoke("trust_public_key") };
-    if (method === "trust.authorize") return approval.authorize(args.prompt);
+    if (method === nativeMethod.trustAuthorize) return approval.authorize(args.prompt);
     return tauri.invoke("stave_native_invoke", { method, args });
   };
   const native = createDesktopModules(
@@ -123,7 +130,7 @@ export function createTauriNativeModules(dom: WebViewDomHelpers): NativeModules 
   if (file)
     file.saveCopy = (name, bytes) => {
       const encoded = Array.from(new TextEncoder().encode(name), (value) =>
-        value.toString(16).padStart(2, "0")
+        value.toString(16).padStart(hexByteWidth, "0")
       ).join("");
       return tauri.invoke<boolean>("save_workspace_copy", bytes, {
         headers: { "x-solir-filename": encoded },
@@ -183,10 +190,11 @@ export function getWindowClose(): WindowCloseBridge | undefined {
 
 function desktopActions(tauri: TauriInternals): DesktopDelightBridge {
   const { invoke } = tauri;
+  const binding = new URLSearchParams(window.location.search).get("binding") ?? "";
   return {
     detachTab: (target) => invoke("detach_tab", { target }),
-    detachedTarget: () => invoke("detached_target"),
-    detachedBound: (success) => invoke("detached_bound", { success }),
+    detachedTarget: () => invoke("detached_target", { binding }),
+    detachedBound: (success) => invoke("detached_bound", { binding, success }),
     restoreTab: (tabId) => invoke("restore_tab", { tabId }),
     toggleMiniOverlay: () => invoke("toggle_mini_overlay"),
     submitOverlayPrompt: (prompt) => invoke("submit_overlay_prompt", { prompt }),

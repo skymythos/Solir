@@ -1,3 +1,4 @@
+import { upsertById } from "../types/entries";
 import {
   ClefOp,
   SshHostConnectRequestSchema,
@@ -8,28 +9,15 @@ import {
   SshHostsListRequestSchema,
   SshHostsListResponseSchema,
   SshHostUpsertRequestSchema,
-  type SshHostProfileItem,
 } from "@solir/protocol";
 import { mapSshHostProfile } from "../clef/remoteMappers";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-export type RemoteSshHandlers = Pick<
+type RemoteSshHandlers = Pick<
   ParsedIntentRegistry,
   "ssh.refresh" | "ssh.upsert" | "ssh.delete" | "ssh.connect" | "ssh.disconnect"
 >;
-
-function upsertSshHost(
-  list: readonly SshHostProfileItem[],
-  entry: SshHostProfileItem
-): readonly SshHostProfileItem[] {
-  const idx = list.findIndex((item) => item.id === entry.id);
-  if (idx === -1) return [...list, entry];
-  return list.map((item, i) => {
-    if (i === idx) return entry;
-    return item;
-  });
-}
 
 async function handleSshRefresh(ctx: ControllerContext): Promise<void> {
   await runWithErrorToast(ctx, "Failed to load SSH hosts", async () => {
@@ -73,7 +61,7 @@ async function handleSshUpsert(
         resSchema: SshHostProfileSchema,
       })
     );
-    ctx.store.setState((s) => ({ sshHosts: upsertSshHost(s.sshHosts, profile) }));
+    ctx.store.setState((s) => ({ sshHosts: upsertById(s.sshHosts, profile) }));
     ctx.showToast(`Saved SSH host "${profile.name || profile.host}"`);
   });
 }
@@ -111,7 +99,7 @@ async function handleSshConnect(
         resSchema: SshHostProfileSchema,
       })
     );
-    ctx.store.setState((s) => ({ sshHosts: upsertSshHost(s.sshHosts, profile) }));
+    ctx.store.setState((s) => ({ sshHosts: upsertById(s.sshHosts, profile) }));
     if (profile.state === "error") {
       ctx.showToast(profile.lastError || "SSH connection failed");
       return;
@@ -133,7 +121,7 @@ async function handleSshDisconnect(
         resSchema: SshHostProfileSchema,
       })
     );
-    ctx.store.setState((s) => ({ sshHosts: upsertSshHost(s.sshHosts, profile) }));
+    ctx.store.setState((s) => ({ sshHosts: upsertById(s.sshHosts, profile) }));
     ctx.showToast(`Disconnected SSH host "${profile.name || profile.host}"`);
   });
 }

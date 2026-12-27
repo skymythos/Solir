@@ -7,7 +7,7 @@ import {
   type ConfigImportPreviewSummary,
 } from "@solir/protocol";
 import { mapConfigImportApply, mapConfigImportPreview } from "../clef/extensibilityMappers";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { runWithExtensibilityLoading } from "./extensibilityShared";
 import type { ControllerContext } from "./types";
 

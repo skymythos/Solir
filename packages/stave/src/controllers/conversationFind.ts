@@ -5,7 +5,7 @@ import {
   type SessionSearchResponse,
 } from "@solir/protocol";
 import { ClefRpcError } from "../clef/errors";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import {
   emptyFind,
   type ConversationFind,

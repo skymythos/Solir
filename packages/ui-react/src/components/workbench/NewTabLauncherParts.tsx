@@ -45,7 +45,7 @@ function useExpiry(expiresAt: number) {
   const subscribe = useCallback(
     (notify: () => void) => {
       if (!Number.isFinite(expiresAt)) return () => {};
-      const timer = scheduler.schedule(Math.max(0, expiresAt - Date.now()), notify);
+      const timer = scheduler.onExpiry(expiresAt, notify);
       return () => timer.cancel();
     },
     [expiresAt, scheduler]

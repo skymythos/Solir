@@ -1,3 +1,6 @@
+const pixelTolerance = 0.0000005;
+const minimumLayoutScale = 0.002;
+
 export const DEVICE_PRESETS = [
   { id: "responsive", width: 390, height: 844 },
   { id: "4K", width: 2560, height: 1440 },
@@ -33,7 +36,7 @@ function fitWidth({ width, height }: ViewSize, pixels: number, maxHeight: number
   if (next > maxHeight) return;
   const min = Math.max(pixels / (width + 1), next / (height + 1));
   const max = Math.min(pixels / width, next / height);
-  if (max - min < 0.0000005) return;
+  if (max - min < pixelTolerance) return;
   return { width: pixels, height: next, scale: (max + min) / 2 };
 }
 
@@ -45,7 +48,7 @@ export function deviceLayout(panel: ViewSize, target: ViewSize) {
   };
   const scale = Math.min(1, available.width / width, available.height / height);
   if (scale === 1) return { width, height, scale };
-  if (scale < 0.002) return { width: 0, height: 0, scale: 1 };
+  if (scale < minimumLayoutScale) return { width: 0, height: 0, scale: 1 };
   const start = Math.min(available.width, Math.ceil(width * scale));
   const minimum = Math.max(1, start - 16, Math.floor(start * 0.95));
   for (let pixels = start; pixels >= minimum; pixels--) {

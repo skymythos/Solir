@@ -57,6 +57,17 @@ interface SessionBlockDraft {
   readonly loadingSessionIds: Record<string, true>;
 }
 
+function sessionBlockDraft(state: StaveState): SessionBlockDraft {
+  return {
+    blockIdsBySession: { ...state.blockIdsBySession },
+    blockDescriptorsBySession: { ...state.blockDescriptorsBySession },
+    blocksById: { ...state.blocksById },
+    loadedSessionIds: { ...state.loadedSessionIds },
+    historyBySession: { ...state.historyBySession },
+    loadingSessionIds: { ...state.loadingSessionIds },
+  };
+}
+
 function removeSessionBlocks(sessionId: string, draft: SessionBlockDraft): void {
   const evictedIds = draft.blockIdsBySession[sessionId] ?? [];
   delete draft.blockIdsBySession[sessionId];
@@ -94,24 +105,12 @@ export function evictPassiveSessionBlocks(
     };
   }
   const evictTargets = new Set(passiveIds.slice(0, excess));
-  const draft: SessionBlockDraft = {
-    blockIdsBySession: { ...state.blockIdsBySession },
-    blockDescriptorsBySession: { ...state.blockDescriptorsBySession },
-    blocksById: { ...state.blocksById },
-    loadedSessionIds: { ...state.loadedSessionIds },
-    historyBySession: { ...state.historyBySession },
-    loadingSessionIds: { ...state.loadingSessionIds },
-  };
+  const draft = sessionBlockDraft(state);
   for (const sid of evictTargets) {
     removeSessionBlocks(sid, draft);
   }
   return {
-    blockIdsBySession: draft.blockIdsBySession,
-    blockDescriptorsBySession: draft.blockDescriptorsBySession,
-    blocksById: draft.blocksById,
-    loadedSessionIds: draft.loadedSessionIds,
-    historyBySession: draft.historyBySession,
-    loadingSessionIds: draft.loadingSessionIds,
+    ...draft,
     sessionBlockLruOrder: nextOrder.filter((id) => !evictTargets.has(id)),
   };
 }
@@ -121,14 +120,7 @@ export function evictSessionBlocksPatch(
   sessionId: string,
   revertedSeq?: number
 ): Partial<StaveState> {
-  const draft: SessionBlockDraft = {
-    blockIdsBySession: { ...state.blockIdsBySession },
-    blockDescriptorsBySession: { ...state.blockDescriptorsBySession },
-    blocksById: { ...state.blocksById },
-    loadedSessionIds: { ...state.loadedSessionIds },
-    historyBySession: { ...state.historyBySession },
-    loadingSessionIds: { ...state.loadingSessionIds },
-  };
+  const draft = sessionBlockDraft(state);
   removeSessionBlocks(sessionId, draft);
   for (const [id, block] of Object.entries(draft.blocksById)) {
     if (block.sessionId === sessionId) {
@@ -142,12 +134,7 @@ export function evictSessionBlocksPatch(
     delete nextLastSeq[sessionId];
   }
   return {
-    blockIdsBySession: draft.blockIdsBySession,
-    blockDescriptorsBySession: draft.blockDescriptorsBySession,
-    blocksById: draft.blocksById,
-    loadedSessionIds: draft.loadedSessionIds,
-    historyBySession: draft.historyBySession,
-    loadingSessionIds: draft.loadingSessionIds,
+    ...draft,
     sessionBlockLruOrder: state.sessionBlockLruOrder.filter((id) => id !== sessionId),
     lastSeqBySession: nextLastSeq,
   };

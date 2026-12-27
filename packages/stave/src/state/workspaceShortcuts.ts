@@ -1,34 +1,18 @@
-import { parseWorkbenchTab } from "./types";
+import { validShortcutId, validShortcutOrder, MAX_TOOLS } from "../types/workbench";
 import type { ViewStorage, ShortcutPreferences, ShortcutUse } from "./viewTypes";
 
-const WEEK = 7 * 24 * 60 * 60 * 1000;
-const MAX_CLICKS = 512;
-const MAX_TOOLS = 128;
+const maximumShortcuts = 4;
 
-export interface ShortcutTool {
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+const newInstallationWindow = 2 * WEEK;
+const MAX_CLICKS = 512;
+
+interface ShortcutTool {
   readonly id: string;
   readonly installedAt?: number;
 }
 
 export const DEFAULT_SHORTCUTS: ShortcutPreferences = { pins: null, order: [], clicks: [] };
-
-export function validShortcutId(id: unknown): id is string {
-  if (typeof id !== "string" || id.length > 256) return false;
-  return (id !== "plugin" && parseWorkbenchTab(id) !== null) || /^plugin:[^:\s]+:[^:\s]+$/.test(id);
-}
-
-function validIds(ids: unknown): ids is readonly string[] {
-  return (
-    Array.isArray(ids) &&
-    ids.length <= MAX_TOOLS &&
-    ids.every(validShortcutId) &&
-    new Set(ids).size === ids.length
-  );
-}
-
-export function validShortcutOrder(order: unknown, pins: unknown) {
-  return validIds(order) && validIds(pins) && pins.every((id) => order.includes(id));
-}
 
 function recent(click: ShortcutUse, now: number) {
   return click.at > now - WEEK && click.at <= now;
@@ -119,7 +103,9 @@ export function rankShortcuts<T extends ShortcutTool>(
   );
   const fresh = ranked.filter(
     (tool) =>
-      tool.installedAt !== undefined && tool.installedAt <= now && tool.installedAt > now - 2 * WEEK
+      tool.installedAt !== undefined &&
+      tool.installedAt <= now &&
+      tool.installedAt > now - newInstallationWindow
   );
   const newest = fresh.toSorted((a, b) => (b.installedAt ?? 0) - (a.installedAt ?? 0))[0];
   if (prefs.pins === null && newest) {
@@ -128,10 +114,10 @@ export function rankShortcuts<T extends ShortcutTool>(
   }
   const manual = prefs.order.flatMap((id) => unique.get(id) ?? []);
   const ordered = [...new Set([...manual, ...ranked])];
-  let shortcuts = ordered.slice(0, 4);
+  let shortcuts = ordered.slice(0, maximumShortcuts);
   if (prefs.pins !== null) shortcuts = ordered.filter((t) => prefs.pins?.includes(t.id));
   const expiresAt = fresh.reduce(
-    (at, tool) => Math.min(at, (tool.installedAt ?? Infinity) + 2 * WEEK),
+    (at, tool) => Math.min(at, (tool.installedAt ?? Infinity) + newInstallationWindow),
     nextExpiry
   );
   return { ordered, shortcuts, newIds: new Set(fresh.map((t) => t.id)), expiresAt };

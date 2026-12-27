@@ -1,6 +1,7 @@
 import { EMPTY_LIBRARY } from "./browserLibrary";
 import { DEFAULT_SHORTCUTS } from "./workspaceShortcuts";
-import type { SessionView, WorkspaceMode, PendingAttachment } from "./viewTypes";
+import type { SessionView, WorkspaceMode } from "./viewTypes";
+import type { PendingAttachment } from "../types/composer";
 
 export const INITIAL_WORKSPACE_STATE = {
   sessionViewKey: "",

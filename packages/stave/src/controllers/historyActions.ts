@@ -1,9 +1,9 @@
 import { allowNativePrediction } from "../state/promptPrediction";
 import type { SessionSummary, StreamBlock } from "@solir/protocol";
-import { parseNonEmptyTrimmed } from "../intents/parsePrimitives";
-import type { ParsedIntentByKind } from "../intents";
+import { parseNonEmptyTrimmed } from "../types/values";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import type { HistoryAction } from "../state/historyAction";
-import type { StaveState } from "../state/store";
+import type { StaveState } from "../state/types";
 import { isClefRpcError } from "../clef/errors";
 import { loadSessionBlocks } from "./sessionBlockLoader";
 import { confirmHistoryReceipt, recheckReceipt, sendWithReceipt } from "./sendReceipt";

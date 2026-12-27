@@ -1,5 +1,5 @@
 import { allowNativePrediction } from "../state/promptPrediction";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { optimisticUserBlockId } from "./userBlockReconcile";
 import { updateSessionView } from "../state/sessionView";
 import type { ComposerQuote, StaveState, StaveStoreApi } from "../state/types";

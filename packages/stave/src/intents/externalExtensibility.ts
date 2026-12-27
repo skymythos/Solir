@@ -7,6 +7,8 @@ import {
   reqStr,
   reqStrArray,
   type RawIntentObject as Obj,
+  optNum,
+  optStrArray,
 } from "./externalFields";
 
 const CONFIG_IMPORT_SOURCES: ReadonlySet<string> = new Set<ConfigImportSourceName>([
@@ -17,18 +19,6 @@ const CONFIG_IMPORT_SOURCES: ReadonlySet<string> = new Set<ConfigImportSourceNam
 ]);
 
 export type ExtensibilityIntentKind = ExtensibilityAppIntent["kind"];
-
-function optNum(o: Obj, field: string, kind: string): number | undefined {
-  const v = o[field];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(kind, field);
-  return v;
-}
-
-function optStrArray(o: Obj, field: string, kind: string): readonly string[] | undefined {
-  if (o[field] === undefined) return undefined;
-  return reqStrArray(o, field, kind);
-}
 
 function optImportSources(
   o: Obj,

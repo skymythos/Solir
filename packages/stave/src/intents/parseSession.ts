@@ -1,9 +1,6 @@
 import type { ExecutionEnvironmentName } from "@solir/protocol";
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import type { NonEmptyTrimmedString } from "./parsePrimitives";
 import type { SessionRevertParsedOverrides } from "./sessionRevertTypes";
 import type { IntentByKind } from "./types";
 
@@ -44,7 +41,7 @@ export type ParsedSessionOverrides = {
 
 type SessionParseResult<T> = { readonly ok: true; readonly intent: T } | { readonly ok: false };
 
-export function parseSessionCreate(
+function parseSessionCreate(
   intent: IntentByKind<"session.create">
 ): SessionParseResult<ParsedSessionOverrides["session.create"]> {
   const title = parseOptionalNonEmptyTrimmed(intent.title) ?? DEFAULT_SESSION_TITLE;
@@ -64,7 +61,7 @@ export function parseSessionCreate(
   };
 }
 
-export function parseSessionSetArchived(
+function parseSessionSetArchived(
   intent: IntentByKind<"session.setArchived">
 ): SessionParseResult<ParsedSessionOverrides["session.setArchived"]> {
   const sessionId = parseNonEmptyTrimmed(intent.sessionId);
@@ -79,7 +76,7 @@ export function parseSessionSetArchived(
   };
 }
 
-export function parseSessionPurgeArchived(
+function parseSessionPurgeArchived(
   intent: IntentByKind<"session.purgeArchived">
 ): SessionParseResult<ParsedSessionOverrides["session.purgeArchived"]> {
   if (intent.sessionIds === undefined) {
@@ -106,7 +103,7 @@ export function parseSessionPurgeArchived(
   };
 }
 
-export function parseBlockToggleBookmark(
+function parseBlockToggleBookmark(
   intent: IntentByKind<"block.toggleBookmark">
 ): SessionParseResult<ParsedSessionOverrides["block.toggleBookmark"]> {
   const sessionId = parseNonEmptyTrimmed(intent.sessionId);
@@ -122,7 +119,7 @@ export function parseBlockToggleBookmark(
   };
 }
 
-export function parseSessionRevert(
+function parseSessionRevert(
   intent: IntentByKind<"session.revert">
 ): SessionParseResult<SessionRevertParsedOverrides["session.revert"]> {
   const sessionId = parseNonEmptyTrimmed(intent.sessionId);
@@ -150,7 +147,7 @@ export function parseSessionRevert(
   };
 }
 
-export function parseSessionLoadBlocks(
+function parseSessionLoadBlocks(
   intent: IntentByKind<"session.loadBlocks">
 ): SessionParseResult<SessionRevertParsedOverrides["session.loadBlocks"]> {
   const sessionId = parseNonEmptyTrimmed(intent.sessionId);

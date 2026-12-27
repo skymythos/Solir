@@ -1,3 +1,4 @@
+import { browserLimits } from "./browser";
 export const FONT_FAMILIES = [
   "system-ui",
   "sans-serif",
@@ -59,10 +60,10 @@ function validLength(key: StyleKey, value: string) {
   if (!/^-?\d{1,4}(?:\.\d{1,2})?px$/.test(value)) return false;
   const amount = Number.parseFloat(value);
   if (amount < 0 && !key.startsWith("margin")) return false;
-  return Math.abs(amount) <= 4096;
+  return Math.abs(amount) <= browserLimits.cssPixels;
 }
 function validStyle(key: StyleKey, value: string) {
-  if (key === "text") return value.length <= 256;
+  if (key === "text") return value.length <= browserLimits.styleText;
   if (key === "fontWeight") return /^[1-9]00$/.test(value);
   if (Object.hasOwn(choices, key))
     return choices[key as keyof typeof choices].some((item) => item === value);

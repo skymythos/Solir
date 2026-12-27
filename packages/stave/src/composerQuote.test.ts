@@ -140,7 +140,9 @@ function makeQuoteTestGraph(defer = false, loseStopReply = false) {
             req.reqId,
             toBinary(
               UploadAttachmentResponseSchema,
-              create(UploadAttachmentResponseSchema, { path: item.sessionId + "/" + item.filename })
+              create(UploadAttachmentResponseSchema, {
+                path: item.sessionId + "/" + item.filename,
+              })
             )
           );
         }

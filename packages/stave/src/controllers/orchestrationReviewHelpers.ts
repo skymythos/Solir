@@ -12,16 +12,13 @@ import {
   SessionSteerResponseSchema,
   type InlineDiffReviewNote,
 } from "@solir/protocol";
-import {
-  parseNonEmptyTrimmed,
-  type ParsedIntentByKind,
-  type ParsedIntentRegistry,
-} from "../intents";
-import { clearUnreadEntry } from "../state/store";
+import { parseNonEmptyTrimmed } from "../types/values";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
+import { clearUnreadEntry } from "../state/orchestrationState";
 import type { ChatHandlers } from "./chatController";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-export type OrchestrationReviewHandlers = Pick<
+type OrchestrationReviewHandlers = Pick<
   ParsedIntentRegistry,
   | "review.addDiffNote"
   | "review.removeDiffNote"

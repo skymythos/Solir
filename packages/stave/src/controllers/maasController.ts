@@ -12,7 +12,8 @@ import {
   type PbMaasState,
 } from "@solir/protocol";
 import { mapMaasState } from "../clef/catalogMappers";
-import { maasSecretKey, type ParsedIntentRegistry } from "../intents";
+import { maasSecretKey } from "../types/maas";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import { showErrorToast, type ControllerContext } from "./types";
 
 type MaasHandlers = Pick<

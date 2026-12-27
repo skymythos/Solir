@@ -1,22 +1,7 @@
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import { parseTrimmedStringList, type NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
-
-function parseTrimmedStringList(
-  raw: readonly string[] | undefined
-): readonly NonEmptyTrimmedString[] {
-  if (!raw) return [];
-  const out: NonEmptyTrimmedString[] = [];
-  for (const entry of raw) {
-    const clean = parseNonEmptyTrimmed(entry);
-    if (clean) out.push(clean);
-  }
-  return out;
-}
 
 function parseOptionalInt(raw: number | undefined, fallback: number): number | null {
   if (raw === undefined) return fallback;

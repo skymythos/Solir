@@ -1,5 +1,5 @@
 import type { StaveState } from "./types";
-import { selectedFile } from "./fileDocuments";
+import { selectedFile } from "../types/fileDocument";
 export type * from "./navigationTypes";
 
 export function navigationTrail(state: StaveState) {

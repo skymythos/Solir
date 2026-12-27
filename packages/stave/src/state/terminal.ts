@@ -46,7 +46,7 @@ export function setTerminalExit(store: StaveStoreApi, id: string) {
   });
 }
 
-export function mergeTerminalList(
+function mergeTerminalList(
   before: StaveState,
   current: StaveState,
   received: readonly PtySessionSummary[],

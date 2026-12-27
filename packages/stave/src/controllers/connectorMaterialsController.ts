@@ -15,11 +15,11 @@ import {
   mapConnectorMaterialsScan,
   mapConnectorSnapshot,
 } from "../clef/connectorMappers";
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import {
   normalizeConnectorEndpointUrl,
   parseConnectorDeepLinkUrl,
-} from "../intents/connectorDeepLink";
+} from "../types/connectorDeepLink";
 import { applyConnectorState, resolveTargetCluster } from "./connectorSendHelper";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -33,7 +33,7 @@ type ConnectorMaterialsHandlerKeys =
 
 type ConnectorMaterialsHandlers = Pick<ParsedIntentRegistry, ConnectorMaterialsHandlerKeys>;
 
-export async function handleScanMaterials(
+async function handleScanMaterials(
   ctx: ControllerContext,
   intent: Parameters<ConnectorMaterialsHandlers["connector.scanMaterials"]>[0]
 ): Promise<void> {

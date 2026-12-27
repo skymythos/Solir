@@ -1,19 +1,17 @@
-import {
-  failedLoad,
-  findResult,
-  type PageLoadEvent,
-  type PageFindEvent,
-} from "../state/browserPage";
-import { parseBrowserStyle, type BrowserStyle } from "../state/browserStyle";
-import type { BrowserBoundsRect, BrowserPartitionMode, BrowserSlotTab } from "../state/store";
+import { failedLoad, findResult, type PageLoadEvent, type PageFindEvent } from "./browserPage";
+import { parseBrowserStyle, type BrowserStyle } from "./browserStyle";
+import type { BrowserBoundsRect, BrowserPartitionMode } from "./browser";
+import type { BrowserSlotTab } from "./browserPage";
 
-export interface ParsedCookieImportResult {
+const maximumTabTitle = 512;
+
+interface ParsedCookieImportResult {
   readonly importedCount: number;
   readonly skippedCount: number;
   readonly domainsCount: number;
 }
 
-export interface ParsedBrowserResponse {
+interface ParsedBrowserResponse {
   readonly ok: boolean;
   readonly error?: string;
   readonly tabs?: readonly BrowserSlotTab[];
@@ -224,7 +222,7 @@ const BROWSER_EVENT_PARSERS: Readonly<
   cacheCleared: (tabId) => ({ type: "cacheCleared", tabId }),
   navigation: (tabId, raw) => ({
     type: "navigation",
-    title: readString(raw, "title").slice(0, 512),
+    title: readString(raw, "title").slice(0, maximumTabTitle),
     agentNavigation: readBoolean(raw, "agentNavigation"),
     tabId,
     url: readString(raw, "url"),
@@ -235,7 +233,7 @@ const BROWSER_EVENT_PARSERS: Readonly<
   title: (tabId, raw) => ({
     type: "title",
     tabId,
-    title: readString(raw, "title").slice(0, 512),
+    title: readString(raw, "title").slice(0, maximumTabTitle),
     url: readString(raw, "url"),
   }),
   suspended: (tabId, raw) => ({ type: "suspended", tabId, lastUrl: readString(raw, "lastUrl") }),

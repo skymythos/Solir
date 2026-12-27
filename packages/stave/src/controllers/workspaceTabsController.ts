@@ -11,30 +11,29 @@ import {
   recordShortcut,
   saveShortcuts,
 } from "../state/workspaceShortcuts";
-import type {
-  ShortcutPreferences,
-  WorkspaceLayoutMode,
-  WorkspaceTabDescriptor,
-} from "../state/viewTypes";
-import type { ParsedIntentRegistry } from "../intents";
+import type { ShortcutPreferences } from "../state/viewTypes";
+import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../types/workspace";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import { tabCloseBlocker } from "../state/tabSafety";
 import {
-  tabCloseBlocker,
-  cycleWorkspaceLayoutMode,
+  insertNewTab,
+  selectWorkspaceTabs,
+  renameWorkspaceTab,
   cycleWorkspaceTabFocus,
   ensureInitialNewTab,
   ensureWorkspaceTabForWorkbench,
   detachedTabId,
-  type WorkbenchTab,
-  type StaveState,
   popClosedTabUndo,
   promotePreviewTab,
   reorderWorkspaceTabsLocal,
   upsertWorkspaceTabLocal,
   WORKSPACE_CHAT_HOME_TAB_ID,
-} from "../state/store";
-import { insertNewTab, selectWorkspaceTabs, renameWorkspaceTab } from "../state/workspaceTabs";
+} from "../state/workspaceTabs";
+import type { StaveState } from "../state/types";
+import type { WorkbenchTab } from "../types/workbench";
+import { cycleWorkspaceLayoutMode } from "../types/workspaceLayout";
 import { updateSessionView } from "../state/sessionView";
-import { protectedFile } from "../state/fileDocuments";
+import { protectedFile } from "../types/fileDocument";
 import { formatPromptWithQuote } from "./sendDraft";
 import { openSideChat, canStartSideChat } from "./sideChatController";
 import type { ControllerContext } from "./types";

@@ -1,5 +1,5 @@
-import type { ParsedIntentByKind } from "../intents";
-import { parseThreadLink } from "../state/threadLink";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import { parseThreadLink } from "../types/threadLink";
 import { revealConversation } from "./workspaceTabsController";
 import { selectSession } from "./sessionThreadHelpers";
 import { conversationFind } from "./conversationFind";

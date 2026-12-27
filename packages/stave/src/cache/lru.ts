@@ -1,3 +1,5 @@
+const defaultCacheBytes = 16 * 1024 * 1024;
+
 // INV-08: L1 in-memory LRU cache keyed by solir:// handle.
 // Never places ArrayBuffer/Blob inside Stave state or React props.
 
@@ -6,7 +8,7 @@ export class HandleLRUCache {
   private currentBytes = 0;
   private readonly entries = new Map<string, ArrayBuffer>();
 
-  constructor(maxBytes = 16 * 1024 * 1024) {
+  constructor(maxBytes = defaultCacheBytes) {
     this.maxBytes = maxBytes;
   }
 

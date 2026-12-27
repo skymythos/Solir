@@ -10,8 +10,8 @@ import {
 } from "@solir/protocol";
 import { parseBootstrapState, type ParsedBootstrapState } from "../clef/bootstrapMapper";
 import { restorePinnedPanels } from "./restorePinnedPanels";
-import type { ParsedIntentRegistry } from "../intents";
-import type { StaveState } from "../state/store";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import type { StaveState } from "../state/types";
 import {
   deleteProject,
   purgeArchivedSessions,

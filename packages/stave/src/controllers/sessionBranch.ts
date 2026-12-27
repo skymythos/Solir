@@ -31,7 +31,6 @@ export async function createBranch(
     },
     resSchema: SessionSchema,
     idempotencyKey: anchor.id ?? crypto.randomUUID(),
-    timeoutMs: 60000,
   });
   const forked = mapSession(result);
   if (!forked.id || forked.id === sessionId || (anchor.id && forked.parentSessionId !== sessionId))

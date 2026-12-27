@@ -64,7 +64,7 @@ export function useTreeListing(changedOnly: boolean, term: string) {
     (node: HTMLDivElement | null) => {
       if (!node || !pending) return;
       if (!filter) return read({ directory: "" });
-      const timer = scheduler.schedule(140, () => read({ filter }));
+      const timer = scheduler.schedule("fileTreeFilter", () => read({ filter }));
       return () => timer.cancel();
     },
     [pending, read, scheduler, filter]

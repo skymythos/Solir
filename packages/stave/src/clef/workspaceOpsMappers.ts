@@ -41,7 +41,7 @@ function normalizeScriptPhase(
   return SCRIPT_PHASE_MAP[raw.trim().toLowerCase()] ?? fallback;
 }
 
-export function mapGitFileStatus(pb: GitFileStatus): GitFileStatusSummary {
+function mapGitFileStatus(pb: GitFileStatus): GitFileStatusSummary {
   return {
     path: pb.path,
     stagedCode: pb.stagedCode,
@@ -66,7 +66,7 @@ export function mapGitStatusResponse(pb: GitStatusResponse): GitStatusSummary {
   };
 }
 
-export function mapGitBranchInfo(pb: GitBranchInfo): GitBranchSummary {
+function mapGitBranchInfo(pb: GitBranchInfo): GitBranchSummary {
   return {
     name: pb.name,
     current: pb.current,
@@ -77,7 +77,7 @@ export function mapGitBranchInfo(pb: GitBranchInfo): GitBranchSummary {
   };
 }
 
-export interface MappedGitBranchesResult {
+interface MappedGitBranchesResult {
   readonly currentBranch: string;
   readonly branches: readonly GitBranchSummary[];
   readonly refusedUnmergedWork: boolean;
@@ -93,7 +93,7 @@ export function mapGitBranchesResponse(pb: GitBranchesResponse): MappedGitBranch
   };
 }
 
-export function mapGitStashEntry(pb: GitStashEntry): GitStashSummary {
+function mapGitStashEntry(pb: GitStashEntry): GitStashSummary {
   return {
     ref: pb.ref,
     message: pb.message,
@@ -101,7 +101,7 @@ export function mapGitStashEntry(pb: GitStashEntry): GitStashSummary {
   };
 }
 
-export interface MappedGitStashResult {
+interface MappedGitStashResult {
   readonly entries: readonly GitStashSummary[];
   readonly detail: string;
 }
@@ -113,7 +113,7 @@ export function mapGitStashResponse(pb: GitStashResponse): MappedGitStashResult 
   };
 }
 
-export function mapGitCommitEntry(pb: GitCommitEntry): GitCommitSummary {
+function mapGitCommitEntry(pb: GitCommitEntry): GitCommitSummary {
   return {
     sha: pb.sha,
     shortSha: pb.shortSha,
@@ -123,7 +123,7 @@ export function mapGitCommitEntry(pb: GitCommitEntry): GitCommitSummary {
   };
 }
 
-export interface MappedGitLogAndSyncResult {
+interface MappedGitLogAndSyncResult {
   readonly commits: readonly GitCommitSummary[];
   readonly detail: string;
 }
@@ -135,7 +135,7 @@ export function mapGitLogAndSyncResponse(pb: GitLogAndSyncResponse): MappedGitLo
   };
 }
 
-export function mapProjectConfigScript(
+function mapProjectConfigScript(
   pb: ProjectConfigScript,
   fallbackPhase: ProjectConfigScriptPhase = "scripts"
 ): ProjectConfigScriptSummary {
@@ -177,7 +177,7 @@ export function mapProjectConfigRunScriptResponse(
   };
 }
 
-export function mapListeningPortEntry(pb: ListeningPortEntry): ListeningPortSummary {
+function mapListeningPortEntry(pb: ListeningPortEntry): ListeningPortSummary {
   return {
     port: pb.port,
     address: pb.address,
@@ -194,7 +194,7 @@ export function mapPortsListResponse(pb: PortsListResponse): readonly ListeningP
   return pb.ports.map(mapListeningPortEntry);
 }
 
-export function mapGitHubCheckRun(pb: GitHubCheckRun): GitHubCheckRunSummary {
+function mapGitHubCheckRun(pb: GitHubCheckRun): GitHubCheckRunSummary {
   return {
     name: pb.name,
     status: pb.status,

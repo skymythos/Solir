@@ -4,8 +4,8 @@ import {
   SelectResponseResultSchema,
   type StreamBlock,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
-import type { StaveState } from "../state/store";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
+import type { StaveState } from "../state/types";
 import { mapSession } from "../clef/mappers";
 import { conversationFind } from "./conversationFind";
 import { projectSessionHead } from "./syncTurnReducers";

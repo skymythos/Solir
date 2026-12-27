@@ -1,4 +1,5 @@
 import {
+  turnStatus,
   ContextUsageSchema,
   fromBinary,
   RateLimitHitNoticeSchema,
@@ -13,7 +14,17 @@ import {
 import { visibleSideChatId } from "../state/sessionView";
 import { sessionUpdated } from "./sessionPurgeState";
 import { mapSession, mapContextUsage, mapRateLimitHitNotice } from "../clef/mappers";
-import { evictSessionBlocksPatch, type StaveState } from "../state/store";
+import { evictSessionBlocksPatch } from "../state/sessionHydration";
+import type { StaveState } from "../state/types";
+
+const openRunStates = new Set<string>([
+  turnStatus.accepted,
+  turnStatus.waitingApproval,
+  turnStatus.running,
+  turnStatus.stopping,
+  turnStatus.finishing,
+  turnStatus.unknown,
+]);
 
 export function updateSessionStreaming(
   state: Pick<StaveState, "streamingBySession" | "activeSessionId" | "stopBySession">,
@@ -42,17 +53,15 @@ export function updateSessionStreaming(
 }
 
 export function runOpen(status: string) {
-  return ["accepted", "waiting_approval", "running", "stopping", "finishing", "unknown"].includes(
-    status
-  );
+  return openRunStates.has(status);
 }
 
 function stopState(
   status: string,
   pending: string | undefined
 ): "stopping" | "recheck" | undefined {
-  if (pending || status === "unknown") return "recheck";
-  if (status === "stopping") return "stopping";
+  if (pending || status === turnStatus.unknown) return "recheck";
+  if (status === turnStatus.stopping) return "stopping";
   return undefined;
 }
 
@@ -74,10 +83,10 @@ export function restoreRuns(
 
 function stalePhase(current: TurnEvent, ev: TurnEvent) {
   if (!runOpen(current.status)) return true;
-  if (current.status === "unknown") return ev.status !== "stopped";
-  if (current.status === "stopping" || current.status === "finishing")
-    return runOpen(ev.status) && ev.status !== "unknown";
-  return current.status !== "accepted" && ev.status === "accepted";
+  if (current.status === turnStatus.unknown) return ev.status !== turnStatus.stopped;
+  if (current.status === turnStatus.stopping || current.status === turnStatus.finishing)
+    return runOpen(ev.status) && ev.status !== turnStatus.unknown;
+  return current.status !== turnStatus.accepted && ev.status === turnStatus.accepted;
 }
 
 export function staleRun(current: TurnEvent | undefined, ev: TurnEvent) {

@@ -1,7 +1,7 @@
-import type { ChatSend } from "./values";
-import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../state/viewTypes";
+import type { ChatSend } from "../types/values";
+import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../types/workspace";
 import type { MaasConnectorType, PtyProfileName } from "@solir/protocol";
-import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
+import type { BrowserBoundsRect, BrowserPartitionMode } from "../types/browser";
 import type { AccountUpdaterParsedOverrides } from "./accountUpdaterTypes";
 import type { A2uiParsedOverrides } from "./a2uiTypes";
 import type { NonBlankString, NonEmptyTrimmedString } from "./parsePrimitives";

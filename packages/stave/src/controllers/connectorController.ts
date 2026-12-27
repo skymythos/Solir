@@ -9,14 +9,14 @@ import {
   type ExecutionEnvironmentName,
 } from "@solir/protocol";
 import { mapConnectorSnapshot } from "../clef/connectorMappers";
-import type { ParsedIntentRegistry } from "../intents";
-import { activeConnectorCluster } from "../state/store";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import { activeConnectorCluster } from "../state/connectorSelectors";
 import { createConnectorMaterialsHandlers } from "./connectorMaterialsController";
 import { createConnectorRemoteHandlers } from "./connectorRemoteController";
 import { applyConnectorState, resolveTargetCluster } from "./connectorSendHelper";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-export type ConnectorHandlers = Pick<
+type ConnectorHandlers = Pick<
   ParsedIntentRegistry,
   | "connector.pair"
   | "connector.switchCluster"

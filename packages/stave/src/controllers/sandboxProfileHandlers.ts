@@ -11,8 +11,8 @@ import {
   type RateLimitHitSummary,
 } from "@solir/protocol";
 import { mapSandboxProfileListPatch, mapSandboxSettings } from "../clef/mappers";
-import type { ParsedIntentRegistry } from "../intents";
-import type { StaveState } from "../state/store";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import type { StaveState } from "../state/types";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type SandboxProfileHandlers = Pick<

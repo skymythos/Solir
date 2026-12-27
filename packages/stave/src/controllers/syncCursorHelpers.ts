@@ -8,7 +8,7 @@ import {
   type SyncCursor,
   type SyncDelta,
 } from "@solir/protocol";
-import type { StaveState, StaveStoreApi, TopicCursorState } from "../state/store";
+import type { StaveState, StaveStoreApi, TopicCursorState } from "../state/types";
 import { DELTA_REDUCERS } from "./syncReducers";
 
 export const ALL_SYNC_TOPICS: readonly SyncTopic[] = [
@@ -25,7 +25,7 @@ export const ALL_SYNC_TOPICS: readonly SyncTopic[] = [
   SyncTopic.REMOTE,
 ];
 
-export type LiveDeltaAction =
+type LiveDeltaAction =
   | { readonly kind: "drop" }
   | { readonly kind: "apply" }
   | { readonly kind: "resync"; readonly cursorEpoch: number; readonly cursorSeq: number };

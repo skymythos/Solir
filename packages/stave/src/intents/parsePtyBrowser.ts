@@ -1,15 +1,14 @@
-import { parseControl } from "../state/browserManagement";
-import { parseBrowserStyle } from "../state/browserStyle";
-import { parseLibraryEdit, parsePageAction } from "./browserActions";
+import { parseControl } from "../types/browserProfile";
+import { parseBrowserStyle } from "../types/browserStyle";
+import { parseLibraryEdit, parsePageAction } from "../types/browserActions";
 import type { PtyProfileName } from "@solir/protocol";
-import type { BrowserBoundsRect, BrowserPartitionMode } from "../state/store";
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import type { BrowserBoundsRect, BrowserPartitionMode } from "../types/browser";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import type { NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
+
+const maximumDimension = 1000;
 
 const DEFAULT_PTY_COLS = 80;
 const DEFAULT_PTY_ROWS = 24;
@@ -18,7 +17,7 @@ function clampTerminalDim(raw: number | undefined, fallback: number): number {
   if (typeof raw !== "number" || !Number.isFinite(raw)) return fallback;
   const rounded = Math.round(raw);
   if (rounded < 1) return 1;
-  if (rounded > 1000) return 1000;
+  if (rounded > maximumDimension) return maximumDimension;
   return rounded;
 }
 

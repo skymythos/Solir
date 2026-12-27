@@ -1,24 +1,21 @@
-import { bookmarkUrl, parseBookmark, type LibraryEdit } from "../state/browserLibrary";
+import { browserLimits } from "./browser";
+import { simpleBrowserActions, type BrowserPageAction } from "@solir/native-spec";
+export type { BrowserPageAction } from "@solir/native-spec";
+import { bookmarkUrl, parseBookmark, type LibraryEdit } from "./bookmarks";
 
-const SIMPLE = [
-  "stopLoading",
-  "reloadFromOrigin",
-  "clearFind",
-  "focus",
-  "copyScreenshot",
-  "clearCache",
-  "pauseMedia",
-  "resumeMedia",
-  "hideMarkers",
-  "showMarkers",
-  "peekOriginal",
-  "endPeek",
-] as const;
-export type BrowserPageAction =
-  | { action: (typeof SIMPLE)[number] }
-  | { action: "print" | "openExternal"; url: string }
-  | { action: "zoom"; factor: number }
-  | { action: "find"; query: string; backwards: boolean; sensitive: boolean; requestId: string };
+const pageAction = {
+  print: "print",
+  openExternal: "openExternal",
+  find: "find",
+  zoom: "zoom",
+} as const;
+const libraryAction = {
+  move: "move",
+  bar: "bar",
+  remove: "remove",
+  forget: "forget",
+  save: "save",
+} as const;
 
 function object(raw: unknown) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
@@ -27,14 +24,15 @@ function object(raw: unknown) {
 
 function find(data: Record<string, unknown>): BrowserPageAction | undefined {
   const { requestId, query, backwards, sensitive } = data;
-  if (typeof requestId !== "string" || !requestId || requestId.length > 64) return;
-  if (typeof query !== "string" || !query || query.length > 1024) return;
+  if (typeof requestId !== "string" || !requestId || requestId.length > browserLimits.requestChars)
+    return;
+  if (typeof query !== "string" || !query || query.length > browserLimits.queryChars) return;
   if (typeof sensitive !== "boolean" || typeof backwards !== "boolean") return;
   return { action: "find", requestId, query, backwards, sensitive };
 }
 
 function documentAction({ action, url }: Record<string, unknown>): BrowserPageAction | undefined {
-  if (action !== "print" && action !== "openExternal") return;
+  if (action !== pageAction.print && action !== pageAction.openExternal) return;
   if (typeof url !== "string" || !bookmarkUrl(url)) return;
   return { action, url };
 }
@@ -42,11 +40,16 @@ function documentAction({ action, url }: Record<string, unknown>): BrowserPageAc
 export function parsePageAction(raw: unknown): BrowserPageAction | undefined {
   const data = object(raw);
   if (!data) return;
-  const action = SIMPLE.find((item) => item === data.action);
+  const action = simpleBrowserActions.find((item) => item === data.action);
   if (action) return { action };
-  if (data.action === "find") return find(data);
+  if (data.action === pageAction.find) return find(data);
   const { factor } = data;
-  if (data.action === "zoom" && typeof factor === "number" && factor >= 0.25 && factor <= 4)
+  if (
+    data.action === pageAction.zoom &&
+    typeof factor === "number" &&
+    factor >= browserLimits.minimumZoom &&
+    factor <= browserLimits.maximumZoom
+  )
     return { action: "zoom", factor };
   return documentAction(data);
 }
@@ -64,10 +67,10 @@ export function parseLibraryEdit(raw: unknown): LibraryEdit | undefined {
   const data = object(raw);
   if (!data) return;
   const { enabled, url, id, action } = data;
-  if (action === "move") return move(data);
-  if (action === "bar" && typeof enabled === "boolean") return { action, enabled };
-  if (action === "remove" && typeof id === "string") return { action, id };
-  if (action === "forget" && typeof url === "string") return { action, url };
-  if (action !== "save") return;
+  if (action === libraryAction.move) return move(data);
+  if (action === libraryAction.bar && typeof enabled === "boolean") return { action, enabled };
+  if (action === libraryAction.remove && typeof id === "string") return { action, id };
+  if (action === libraryAction.forget && typeof url === "string") return { action, url };
+  if (action !== libraryAction.save) return;
   return save(data.entry);
 }

@@ -4,8 +4,6 @@ import {
   GrantPathRequestSchema,
   ImportAuthRequestSchema,
   ImportAuthResponseSchema,
-  ListToolsRequestSchema,
-  ListToolsResponseSchema,
   MoveSandboxRequestSchema,
   PathAccessMode as PbPathAccessMode,
   RemoveDomainRequestSchema,
@@ -16,9 +14,9 @@ import {
   type GrantScopeName,
   type PathAccessName,
 } from "@solir/protocol";
-import { mapSandboxSettings, mapToolEntry, toPbGrantScope } from "../clef/mappers";
-import type { ParsedIntentRegistry } from "../intents";
-import { refreshDiscoveryInventory, syncClisFromTools } from "./toolsSync";
+import { mapSandboxSettings, toPbGrantScope } from "../clef/mappers";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import { discoveryPatch, readTools, refreshDiscoveryInventory } from "../clef/discoveryInventory";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type SandboxHandlers = Pick<
@@ -184,15 +182,13 @@ export function createSandboxHandlers(ctx: ControllerContext): SandboxHandlers {
           reqInit: { allowPathScan: intent.allowPathScan, allowAuthCheck: intent.allowAuthCheck },
           resSchema: SandboxSettingsSchema,
         });
-        const inventory = await refreshDiscoveryInventory(
+        const sandbox = mapSandboxSettings(res);
+        const { tools, skills, mcpServers } = await refreshDiscoveryInventory(
           ctx.clef,
-          Boolean(res.discovery?.allowPathScan)
+          sandbox.discovery.allowPathScan
         );
-        ctx.store.setState((s) => ({
-          sandbox: mapSandboxSettings(res),
-          ...inventory,
-          clis: syncClisFromTools(s.clis, inventory.tools),
-        }));
+        const patch = discoveryPatch(tools);
+        ctx.store.setState((s) => ({ sandbox, ...patch(s), skills, mcpServers }));
       }),
     "sandbox.allowDomain": (intent) =>
       runWithErrorToast(ctx, "Failed to allow sandbox domain", async () => {
@@ -232,18 +228,7 @@ export function createSandboxHandlers(ctx: ControllerContext): SandboxHandlers {
           ctx.showToast(ctx.i18n.t("web:settings.authNotFound"));
           return;
         }
-        const toolsRes = await ctx.clef.call({
-          op: ClefOp.TOOLS_LIST,
-          reqSchema: ListToolsRequestSchema,
-          reqInit: {},
-          resSchema: ListToolsResponseSchema,
-        });
-        const tools = toolsRes.tools.map(mapToolEntry);
-        ctx.store.setState((s) => ({
-          tools,
-          miseDetected: toolsRes.miseDetected,
-          clis: syncClisFromTools(s.clis, tools),
-        }));
+        ctx.store.setState(discoveryPatch(await readTools(ctx.clef)));
         ctx.showToast(ctx.i18n.t("web:settings.authImported"));
       }),
   };

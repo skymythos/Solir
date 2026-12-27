@@ -1,4 +1,5 @@
 import {
+  cancelNavigation,
   ClefOp,
   CodeNavigationRequestSchema,
   CodeNavigationResponseSchema,
@@ -7,10 +8,12 @@ import {
   type CodeNavigationResponse,
 } from "@solir/protocol";
 import type { ControllerContext } from "./types";
-import { completeText, selectedFile } from "../state/fileDocuments";
+import { completeText, selectedFile } from "../types/fileDocument";
 import { navigationChanged, type NavigationQuery } from "../state/codeNavigation";
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import { chooseLocation, currentPoint, moveHistory, updateNavigation } from "./navigationHistory";
+
+const navigationStatus = { ready: "ready", failed: "failed" } as const;
 
 type Handlers = Pick<
   ParsedIntentRegistry,
@@ -28,9 +31,8 @@ async function cancelRequest(ctx: ControllerContext, requestId: string) {
     await ctx.clef.call({
       op: ClefOp.CODE_NAVIGATION,
       reqSchema: CodeNavigationRequestSchema,
-      reqInit: { requestId, action: "cancel" },
+      reqInit: { requestId, action: cancelNavigation },
       resSchema: CodeNavigationResponseSchema,
-      timeoutMs: 3000,
     });
   } catch {
     return;
@@ -82,7 +84,7 @@ function publish(ctx: ControllerContext, query: NavigationQuery, reply: CodeNavi
   if (state.query?.id !== query.id) return;
   const result = { id: query.id, origin: query.origin, action: query.action, reply };
   const response = statusOnly(reply);
-  if (reply.status !== "ready") {
+  if (reply.status !== navigationStatus.ready) {
     updateNavigation(ctx, { query: failedQuery(query, reply.status), response });
     return;
   }
@@ -113,11 +115,6 @@ function navigationTarget(ctx: ControllerContext, action: Query["action"]) {
     revision: file.revision,
     draft,
   };
-}
-
-function requestTimeout(path: string) {
-  if (path.toLowerCase().endsWith(".swift")) return 40000;
-  return 20000;
 }
 
 function queryController(ctx: ControllerContext) {
@@ -157,7 +154,6 @@ function queryController(ctx: ControllerContext) {
           requestId: id,
         },
         resSchema: CodeNavigationResponseSchema,
-        timeoutMs: requestTimeout(target.path),
       });
       if (latest !== id) return;
       if (checking) return updateNavigation(ctx, { response: statusOnly(reply) });
@@ -166,7 +162,12 @@ function queryController(ctx: ControllerContext) {
       if (latest !== id) return;
       if (checking)
         return updateNavigation(ctx, {
-          response: { status: "failed", language: "", capabilities: [], progress: "" },
+          response: {
+            status: navigationStatus.failed,
+            language: "",
+            capabilities: [],
+            progress: "",
+          },
         });
       updateNavigation(ctx, { query: failedQuery(query, "failed") });
     }
@@ -215,7 +216,6 @@ function settingsController(ctx: ControllerContext, queries: ReturnType<typeof q
         reqSchema: NavigationSettingsRequestSchema,
         reqInit: { action, projectId, language, path, enabled, serverKey },
         resSchema: NavigationSettingsResponseSchema,
-        timeoutMs: 10000,
       });
       if (token !== seq) return;
       updateNavigation(ctx, { saving: undefined, settings: reply });

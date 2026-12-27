@@ -18,23 +18,19 @@ import {
   type StreamBlockKind,
   type StreamBlockRole,
 } from "@solir/protocol";
-import { mintServerApprovedStamp, type AuthoritativeApprovalRecord } from "../state/store";
+import { mintServerApprovedStamp, type AuthoritativeApprovalRecord } from "../state/approvals";
 import { mapProject, mapSessionRemoteFields } from "./connectorMappers";
 import {
-  mapFailoverOrderByTool,
   mapRateLimitHitNotice,
-  mapSandboxProfile,
   mapSandboxProfileListPatch,
   mapSandboxSettings,
 } from "./sandboxMappers";
 import { mapHostAppEntry, mapToolEntry } from "./toolMappers";
 
 export {
-  mapFailoverOrderByTool,
   mapHostAppEntry,
   mapProject,
   mapRateLimitHitNotice,
-  mapSandboxProfile,
   mapSandboxProfileListPatch,
   mapSandboxSettings,
   mapToolEntry,
@@ -86,13 +82,13 @@ export function mapPermissionMode(mode: number): PermissionModeName {
   return PERMISSION_MODE_MAP[mode] ?? "standard";
 }
 
-export function mapGrantScope(scope: number): "once" | "project" | "deny" {
+function mapGrantScope(scope: number): "once" | "project" | "deny" {
   if (scope === PbGrantScope.ONCE) return "once";
   if (scope === PbGrantScope.PROJECT) return "project";
   return "deny";
 }
 
-export function mapApprovalStatus(status: number): "pending" | "approved" | "rejected" {
+function mapApprovalStatus(status: number): "pending" | "approved" | "rejected" {
   if (status === PbApprovalStatus.APPROVED) return "approved";
   if (status === PbApprovalStatus.REJECTED) return "rejected";
   return "pending";

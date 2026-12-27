@@ -3,18 +3,21 @@ import {
   SessionPredictionRequestSchema,
   SessionPredictionResponseSchema,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { predictionSource, predictionTarget } from "../state/promptPrediction";
 import type { Prediction } from "../state/viewTypes";
 import { editDraft, updateSessionView } from "../state/sessionView";
 import type { ControllerContext } from "./types";
+
+const maximumCodeUnits = 480;
+const maximumCharacters = 240;
 
 type Pending = Extract<Prediction, { status: "waiting" }>;
 type Target = NonNullable<ReturnType<typeof predictionSource>>;
 
 export function plainSuggestion(input: string) {
   const text = input.trim();
-  if (!text || text.length > 480 || [...text].length > 240) return "";
+  if (!text || text.length > maximumCodeUnits || [...text].length > maximumCharacters) return "";
   if (/^[/!$#]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|```/u.test(text)) return "";
   return text;
 }
@@ -40,7 +43,6 @@ async function nativeSuggestion(
         cancel,
       },
       resSchema: SessionPredictionResponseSchema,
-      timeoutMs: 15000,
     });
     const text = plainSuggestion(result.text);
     const expiresAt = Number(result.expiresAtUnixMs);

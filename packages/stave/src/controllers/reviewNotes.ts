@@ -1,5 +1,5 @@
 import type { InlineDiffReviewNote } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { updateSessionView } from "../state/sessionView";
 import type { StaveStoreApi } from "../state/types";
 

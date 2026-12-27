@@ -1,3 +1,4 @@
+import { onExpiry, type ScheduledHandle } from "@solir/stave";
 import type { ApprovalPrompt } from "@solir/native-spec";
 import {
   ApprovalKind,
@@ -20,12 +21,17 @@ type Scope = "deny" | "once" | "project";
 type Card = ApprovalPrompt & { domain: boolean; turn: boolean; decide: (choice: Scope) => void };
 type Entry = {
   request: ApprovalRequest;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ScheduledHandle;
   card?: Card;
   cancel?: () => void;
 };
 type Tauri = { invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown> };
+const millisecondsPerSecond = 1_000;
 const HEADER_BYTES = 5;
+
+function expiryMillis(seconds: number | bigint) {
+  return Number(seconds) * millisecondsPerSecond;
+}
 
 function matches(prompt: ApprovalPrompt, request: ApprovalRequest): boolean {
   return (
@@ -35,7 +41,7 @@ function matches(prompt: ApprovalPrompt, request: ApprovalRequest): boolean {
     prompt.impactScope === request.impactScope &&
     (prompt.riskLevel === "critical") === (request.riskLevel === RiskLevel.CRITICAL) &&
     prompt.expiresAtUnix === Number(request.expiresAtUnix) &&
-    prompt.expiresAtUnix > Date.now() / 1000 &&
+    expiryMillis(prompt.expiresAtUnix) > Date.now() &&
     prompt.allowRememberForProject === request.allowRememberForProject
   );
 }
@@ -128,7 +134,7 @@ function choiceButtons(prompt: Card, root: ShadowRoot, copy: typeof en, domain: 
   let sent = false;
   const decide = (event: Event, choice: Scope) => {
     if (!event.isTrusted || !root.host.isConnected || !root.contains(actions)) return;
-    if (Date.now() >= prompt.expiresAtUnix * 1000 || sent) return;
+    if (Date.now() >= expiryMillis(prompt.expiresAtUnix) || sent) return;
     sent = true;
     if (event.currentTarget instanceof HTMLButtonElement)
       event.currentTarget.textContent = copy["approval.awaitingSignature"];
@@ -202,7 +208,7 @@ export function createTauriApproval(tauri: Tauri) {
     const entry = pending.get(id);
     if (!entry) return;
     pending.delete(id);
-    clearTimeout(entry.timer);
+    entry.timer.cancel();
     entry.cancel?.();
     if (entry.card) update();
   }
@@ -223,10 +229,16 @@ export function createTauriApproval(tauri: Tauri) {
 
   function register(request: ApprovalRequest): void {
     const id = request.approvalId;
-    const remaining = Number(request.expiresAtUnix) * 1000 - Date.now();
-    if (!id || !request.nonce || !request.challengeHash || remaining <= 0 || pending.has(id))
+    const expiresAt = expiryMillis(request.expiresAtUnix);
+    if (
+      !id ||
+      !request.nonce ||
+      !request.challengeHash ||
+      expiresAt <= Date.now() ||
+      pending.has(id)
+    )
       return;
-    const timer = setTimeout(() => close(id), remaining);
+    const timer = onExpiry(expiresAt, () => close(id));
     pending.set(id, { request, timer });
   }
 

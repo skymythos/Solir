@@ -1,7 +1,9 @@
+import { isWebScheme } from "../types/browser";
 import { updateSessionView } from "../state/sessionView";
 import type { StaveState } from "../state/types";
-import { parseNonEmptyTrimmed } from "../intents";
-import type { BrowserAnnotationItem, PendingAttachment } from "../state/viewTypes";
+import { parseNonEmptyTrimmed } from "../types/values";
+import type { BrowserAnnotationItem } from "../state/viewTypes";
+import type { PendingAttachment } from "../types/composer";
 import type { ChatHandlers } from "./chatController";
 import { checkAttachmentCapacity, decodeAttachment, uploadForSend } from "./composerController";
 import { showErrorToast, type ControllerContext } from "./types";
@@ -116,8 +118,7 @@ export async function finishAnnotationBatch(ctx: ControllerContext, state: Stave
 function formatAnnotationPageUrl(url: string): string {
   try {
     const parsed = new URL(url);
-    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.origin === "null")
-      return "[private URL]";
+    if (!isWebScheme(parsed.protocol) || parsed.origin === "null") return "[private URL]";
     return `${parsed.origin}${parsed.pathname}`;
   } catch {
     return "[private URL]";

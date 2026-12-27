@@ -3,11 +3,8 @@ import type {
   DictationDictionaryEntry,
   UnifiedAnnotationSourceName,
 } from "@solir/protocol";
-import {
-  parseNonEmptyTrimmed,
-  parseOptionalNonEmptyTrimmed,
-  type NonEmptyTrimmedString,
-} from "./parsePrimitives";
+import { maximumPort, parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
+import type { NonEmptyTrimmedString } from "./parsePrimitives";
 import type { ParsedIntentResult } from "./parseTypes";
 import type { IntentByKind } from "./types";
 
@@ -29,7 +26,7 @@ const APPSHOT_MODE_SET: ReadonlySet<string> = new Set<AppshotModeName>([
 
 function parseSshPort(raw: number | undefined): number | null {
   if (raw === undefined) return DEFAULT_SSH_PORT;
-  if (!Number.isInteger(raw) || raw < 1 || raw > 65535) return null;
+  if (!Number.isInteger(raw) || raw < 1 || raw > maximumPort) return null;
   return raw;
 }
 

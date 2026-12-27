@@ -1,6 +1,5 @@
 import type { PluginEntryItem } from "@solir/protocol";
-import type { FileDocument } from "./viewTypes";
-import { completeFile } from "./fileDocuments";
+import { completeFile, type FileDocument } from "./fileDocument";
 import type { FileHandler } from "./viewerTypes";
 export type * from "./viewerTypes";
 

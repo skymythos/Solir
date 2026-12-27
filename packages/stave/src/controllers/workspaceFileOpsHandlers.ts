@@ -1,5 +1,4 @@
-import type { FileDocument } from "../state/viewTypes";
-import { documentWrite } from "../state/officeDocument";
+import { documentWrite } from "../types/officeDocument";
 import { refreshProjectFilesQuiet } from "./workspaceTree";
 import {
   ClefOp,
@@ -17,8 +16,13 @@ import {
   isClefRpcError,
   type ClefRpcError,
 } from "../clef/errors";
-import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents";
-import { selectedFile, protectedFile, completeEditable } from "../state/fileDocuments";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
+import {
+  type FileDocument,
+  selectedFile,
+  protectedFile,
+  completeEditable,
+} from "../types/fileDocument";
 import { updateSessionView } from "../state/sessionView";
 import type { SessionView } from "../state/viewTypes";
 import { closeWorkspaceTabWithOpenerFocus } from "../state/workspaceTabs";

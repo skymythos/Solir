@@ -34,7 +34,7 @@ function mapSandboxGrantScope(scope: number): GrantScopeName {
   return GRANT_SCOPE_MAP[scope] ?? "deny";
 }
 
-export function mapSandboxProfile(p: SandboxProfile): SandboxProfileSummary {
+function mapSandboxProfile(p: SandboxProfile): SandboxProfileSummary {
   return {
     id: p.id,
     name: p.name,
@@ -47,7 +47,7 @@ export function mapSandboxProfile(p: SandboxProfile): SandboxProfileSummary {
   };
 }
 
-export function mapFailoverOrderByTool(
+function mapFailoverOrderByTool(
   raw: Readonly<Record<string, ProfileFailoverOrder>>
 ): Readonly<Record<string, readonly string[]>> {
   const out: Record<string, readonly string[]> = {};

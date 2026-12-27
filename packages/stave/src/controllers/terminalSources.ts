@@ -17,7 +17,7 @@ import {
   removePtySession,
 } from "../state/terminal";
 import type { StaveState } from "../state/types";
-import type { ParsedIntentRegistry } from "../intents";
+import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import type { ControllerContext } from "./types";
 import type { PtyChunkHub } from "./ptyChunkHub";
 

@@ -2,6 +2,42 @@
 module.exports = {
   forbidden: [
     {
+      name: "stave-values-are-independent",
+      severity: "error",
+      from: { path: "^packages/stave/src/types/" },
+      to: { path: "^packages/stave/src/(?!types/)" },
+    },
+    {
+      name: "stave-intents-are-independent-of-state",
+      severity: "error",
+      from: { path: "^packages/stave/src/intents/" },
+      to: { path: "^packages/stave/src/(state|controllers|di)/" },
+    },
+    {
+      name: "stave-state-owns-no-dispatch",
+      severity: "error",
+      from: { path: "^packages/stave/src/state/" },
+      to: { path: "^packages/stave/src/(intents|controllers|di)/" },
+    },
+    {
+      name: "stave-controllers-use-intent-types-only",
+      severity: "error",
+      from: { path: "^packages/stave/src/controllers/" },
+      to: { path: "^packages/stave/src/intents/", dependencyTypesNot: ["type-only", "type-import"] },
+    },
+    {
+      name: "stave-store-construction-stays-in-composition",
+      severity: "error",
+      from: { path: "^packages/stave/src/(controllers|clef)/" },
+      to: { path: "^packages/stave/src/state/(store|sessionViewBinding)[.]ts$" },
+    },
+    {
+      name: "stave-controllers-do-not-import-composition",
+      severity: "error",
+      from: { path: "^packages/stave/src/controllers/" },
+      to: { path: "^packages/stave/src/di/" },
+    },
+    {
       name: "inv01-no-ui-react-to-apps",
       comment: "INV-01: packages/ui-react must never import from apps/*",
       severity: "error",

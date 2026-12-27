@@ -1,3 +1,5 @@
+const retainedExits = 128;
+
 const REPLAY_BYTES = 64 * 1024;
 type Listener = (bytes: Uint8Array) => void;
 
@@ -22,7 +24,7 @@ export class PtyChunkHub {
   private exit(id: string) {
     this.exited.add(id);
     this.onExit?.(id);
-    if (this.exited.size <= 128) return;
+    if (this.exited.size <= retainedExits) return;
     const oldest = this.exited.values().next().value;
     if (oldest) this.exited.delete(oldest);
   }

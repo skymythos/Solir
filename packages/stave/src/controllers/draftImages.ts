@@ -1,7 +1,11 @@
-import { imageFileName } from "../state/imageFile";
-import type { PendingAttachment } from "../state/viewTypes";
-import type { ParsedIntentByKind } from "../intents";
+import { attachmentLimits } from "../types/composer";
+import { imageFileName } from "../types/imageFile";
+import type { PendingAttachment, ImageMark } from "../types/composer";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import type { ControllerContext } from "./types";
+
+const coordinateCeiling = 1.0001;
+
 function decodeBase64ToBytes(rawBase64: string): Uint8Array {
   const binary = atob(rawBase64);
   const out = new Uint8Array(binary.length);
@@ -12,11 +16,10 @@ function decodeBase64ToBytes(rawBase64: string): Uint8Array {
 }
 
 export function decodeAttachment(filename: string, contentBase64: string) {
-  const maxBytes = 5 * 1024 * 1024;
-  if (contentBase64.length > Math.ceil(maxBytes / 3) * 4)
+  if (contentBase64.length > Math.ceil(attachmentLimits.fileBytes / 3) * 4)
     throw new Error(filename + " exceeds 5 MiB");
   const content = decodeBase64ToBytes(contentBase64);
-  if (content.byteLength > maxBytes) throw new Error(filename + " exceeds 5 MiB");
+  if (content.byteLength > attachmentLimits.fileBytes) throw new Error(filename + " exceeds 5 MiB");
   return content;
 }
 
@@ -29,7 +32,7 @@ export function checkAttachmentCapacity(
     (total, item) => total + item.content.byteLength,
     file.content.byteLength
   );
-  if (count >= 5 || size > 10 * 1024 * 1024)
+  if (count >= attachmentLimits.files || size > attachmentLimits.totalBytes)
     throw new Error(file.filename + " exceeds the 5 file or 10 MiB limit");
 }
 
@@ -44,7 +47,7 @@ export function applyMarkup(ctx: ControllerContext, intent: ParsedIntentByKind<"
   const state = ctx.store.getState();
   checkDraft(state, intent);
   checkSource(state, intent);
-  if (marks.length > 32 || marks.some((mark) => !validMark(mark)))
+  if (marks.length > attachmentLimits.marks || marks.some((mark) => !validMark(mark)))
     throw new Error("Invalid annotation");
   const target = path ?? "draft:" + crypto.randomUUID() + "/" + name;
   const pendingAttachments = new Map(state.pendingAttachments);
@@ -69,13 +72,13 @@ export function applyMarkup(ctx: ControllerContext, intent: ParsedIntentByKind<"
   });
 }
 
-function validMark(mark: import("../state/viewTypes").ImageMark) {
+function validMark(mark: ImageMark) {
   const { x, y, width, height, text } = mark;
   return (
     [x, y, width, height].every((n) => Number.isFinite(n) && n >= 0 && n <= 1) &&
-    x + width <= 1.0001 &&
-    y + height <= 1.0001 &&
-    text.length <= 2048 &&
+    x + width <= coordinateCeiling &&
+    y + height <= coordinateCeiling &&
+    text.length <= attachmentLimits.markChars &&
     Boolean(text.trim())
   );
 }

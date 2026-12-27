@@ -3,7 +3,7 @@ import {
   SessionProcessesRequestSchema,
   SessionProcessesResponseSchema,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import type { ControllerContext } from "./types";
 import { stopSession } from "./sessionThreadHelpers";
 
@@ -58,7 +58,6 @@ export async function sessionProcesses(ctx: ControllerContext, intent: Action) {
       reqSchema: SessionProcessesRequestSchema,
       resSchema: SessionProcessesResponseSchema,
       reqInit: { sessionId, action, processId, revision },
-      timeoutMs: 10000,
     });
     if (snapshot.sessionId !== sessionId) throw new Error("Wrong process owner");
     if (ctx.store.getState().processesBySession[sessionId] === pending)

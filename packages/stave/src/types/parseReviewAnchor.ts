@@ -1,4 +1,5 @@
-import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "./parsePrimitives";
+import { reviewLimits } from "./toolOptions";
+import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "./values";
 
 function positive(raw: unknown): raw is number {
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0;
@@ -8,7 +9,12 @@ function lineRange(lineStart: unknown, lineNumber: unknown) {
   if (lineNumber == null && lineStart === undefined) return { lineNumber: null };
   if (!positive(lineNumber)) return;
   if (lineStart === undefined) return { lineNumber };
-  if (!positive(lineStart) || lineStart > lineNumber || lineNumber - lineStart >= 1000) return;
+  if (
+    !positive(lineStart) ||
+    lineStart > lineNumber ||
+    lineNumber - lineStart >= reviewLimits.rangeLines
+  )
+    return;
   return { lineNumber, lineStart };
 }
 

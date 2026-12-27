@@ -20,7 +20,7 @@ import {
   mapQueuedMessage,
   mapSubagentActivity,
 } from "../clef/orchestrationMappers";
-import type { StaveState } from "../state/store";
+import type { StaveState } from "../state/types";
 
 const MAX_AUDIT_RECEIPTS = 200;
 

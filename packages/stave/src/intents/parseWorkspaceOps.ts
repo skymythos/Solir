@@ -1,11 +1,13 @@
 import type { ProjectConfigScriptPhase } from "@solir/protocol";
-import { canonicalFilePath } from "../state/fileDocuments";
-import { parseReviewAnchor } from "./parseReviewAnchor";
-import { parseToolOptions } from "./parseToolOptions";
-import { parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "./parsePrimitives";
+import { workspaceLimits, canonicalFilePath } from "../types/workspace";
+import { parseReviewAnchor } from "../types/parseReviewAnchor";
+import { parseToolOptions } from "../types/parseToolOptions";
+import { maximumPort, parseNonEmptyTrimmed, parseOptionalNonEmptyTrimmed } from "../types/values";
 import type { ParsedIntentResult } from "./parseTypes";
 import { parseNonNegInt, WORKSPACE_GIT_INTENT_PARSERS } from "./parseWorkspaceGitOps";
 import type { IntentByKind } from "./types";
+
+const maximumLineGap = 1000000;
 
 const SCRIPT_PHASES: ReadonlySet<string> = new Set<ProjectConfigScriptPhase>([
   "setup",
@@ -85,7 +87,7 @@ function parsePortsList(intent: IntentByKind<"ports.list">): ParsedIntentResult 
 
 function parsePortsKill(intent: IntentByKind<"ports.kill">): ParsedIntentResult {
   const port = parseNonNegInt(intent.port, 0);
-  if (!Number.isInteger(intent.pid) || intent.pid <= 0 || port === null || port > 65535) {
+  if (!Number.isInteger(intent.pid) || intent.pid <= 0 || port === null || port > maximumPort) {
     return { ok: false, toast: "Valid process PID is required" };
   }
   return {
@@ -142,7 +144,7 @@ export const WORKSPACE_OPS_INTENT_PARSERS = {
     const { path } = intent;
     if (
       !path ||
-      path.length > 4096 ||
+      path.length > workspaceLimits.path ||
       canonicalFilePath(path) !== path ||
       !/[.](pdf|png|jpe?g|gif|webp|bmp|ico)$/i.test(path)
     )
@@ -151,8 +153,8 @@ export const WORKSPACE_OPS_INTENT_PARSERS = {
   },
   "review.context": (intent: IntentByKind<"review.context">): ParsedIntentResult => {
     const { gap, path, direction } = intent;
-    if (!Number.isSafeInteger(gap) || gap < 0 || gap > 1000000) return { ok: false };
-    if (!path || path.length > 4096 || !["up", "down", "all"].includes(direction))
+    if (!Number.isSafeInteger(gap) || gap < 0 || gap > maximumLineGap) return { ok: false };
+    if (!path || path.length > workspaceLimits.path || !["up", "down", "all"].includes(direction))
       return { ok: false };
     return { ok: true, intent };
   },
@@ -168,22 +170,22 @@ export const WORKSPACE_OPS_INTENT_PARSERS = {
     if (
       !id ||
       !viewKey ||
-      id.length > 128 ||
-      directory.length > 4096 ||
+      id.length > workspaceLimits.requestId ||
+      directory.length > workspaceLimits.path ||
       canonicalFilePath(directory) !== directory
     )
       return { ok: false };
     if (
       !query.trim() ||
-      [...query].length > 256 ||
-      fileMask.length > 256 ||
+      [...query].length > workspaceLimits.query ||
+      fileMask.length > workspaceLimits.mask ||
       /[\0\r\n]/.test(query + fileMask)
     )
       return { ok: false };
     return { ok: true, intent };
   },
   "files.endSearch": (intent: IntentByKind<"files.endSearch">): ParsedIntentResult => {
-    if (!intent.id || intent.id.length > 128) return { ok: false };
+    if (!intent.id || intent.id.length > workspaceLimits.requestId) return { ok: false };
     return { ok: true, intent };
   },
   "files.browse": (intent: IntentByKind<"files.browse">): ParsedIntentResult => {
@@ -191,11 +193,12 @@ export const WORKSPACE_OPS_INTENT_PARSERS = {
     if (
       directory !== undefined &&
       (filter !== undefined ||
-        directory.length > 4096 ||
+        directory.length > workspaceLimits.path ||
         canonicalFilePath(directory) !== directory)
     )
       return { ok: false };
-    if (filter !== undefined && (!filter.trim() || filter.length > 4096)) return { ok: false };
+    if (filter !== undefined && (!filter.trim() || filter.length > workspaceLimits.filter))
+      return { ok: false };
     return { ok: true, intent: { ...intent, filter: filter?.trim() } };
   },
   "file.saveCopy": (intent: IntentByKind<"file.saveCopy">): ParsedIntentResult => {

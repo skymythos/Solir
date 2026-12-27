@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ClefOp, create, CodeNavigationResponseSchema } from "@solir/protocol";
 import { parseExternalAppIntent, selectedFile, navigationTrail } from "./index";
 import { createNavigationController } from "./controllers/codeNavigation";
-import { workbenchTest } from "./controllers/workbenchTest";
+import { workbenchTest } from "./testSupport/workbenchTest";
 
 const request = { kind: "navigation.query", action: "definition", line: 1, character: 2 } as const;
 const result = create(CodeNavigationResponseSchema, {

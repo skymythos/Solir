@@ -1,3 +1,4 @@
+import { watchCall } from "./deadlines";
 import { HandleLRUCache } from "../cache/lru";
 import { authorizeReverseApproval, startApproval } from "./reverseApproval";
 import type { NativeModules } from "@solir/native-spec";
@@ -63,7 +64,6 @@ export interface ClefCallSpec<Req extends DescMessage, Res extends DescMessage> 
   readonly reqInit: MessageInitShape<Req>;
   readonly resSchema: Res;
   readonly idempotencyKey?: string;
-  readonly timeoutMs?: number;
 }
 
 export class ClefClient {
@@ -97,7 +97,8 @@ export class ClefClient {
     if (this.closed) throw new Error("Local service disconnected");
     this.seq += 1;
     const reqId = `creq-${this.windowId}-${this.seq}`;
-    const payload = toBinary(spec.reqSchema, create(spec.reqSchema, spec.reqInit));
+    const request = create(spec.reqSchema, spec.reqInit);
+    const payload = toBinary(spec.reqSchema, request);
     const frame = encodeProtoFrame(FRAME_KIND.RPC_REQ, RpcRequestSchema, {
       reqId,
       op: spec.op,
@@ -111,17 +112,16 @@ export class ClefClient {
         reject(toError(err));
       });
     });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (spec.timeoutMs)
-      timer = setTimeout(() => {
-        const pending = this.pending.get(reqId);
-        this.pending.delete(reqId);
-        pending?.reject(new Error("No confirmation received. Recheck the status."));
-      }, spec.timeoutMs);
+    const timer = watchCall(spec.op, request, (error) => {
+      const pending = this.pending.get(reqId);
+      this.pending.delete(reqId);
+      pending?.reject(error);
+    });
     try {
       return fromBinary(spec.resSchema, await response);
     } finally {
-      clearTimeout(timer);
+      this.pending.delete(reqId);
+      timer?.cancel();
     }
   }
 

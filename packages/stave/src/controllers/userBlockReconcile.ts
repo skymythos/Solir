@@ -2,8 +2,8 @@ import type { StreamBlock } from "@solir/protocol";
 import {
   replaceSessionBlockDescriptor,
   upsertSessionBlockDescriptor,
-  type StaveState,
-} from "../state/store";
+} from "../state/blockDescriptors";
+import type { StaveState } from "../state/types";
 
 export function optimisticUserBlockId(idempotencyKey: string): string {
   return `blk-user-${idempotencyKey}`;

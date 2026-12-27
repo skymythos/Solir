@@ -1,0 +1,102 @@
+import { expect, it } from "vite-plus/test";
+import {
+  ClefOp,
+  create,
+  encodeProtoFrame,
+  FRAME_KIND,
+  fromBinary,
+  ProjectMemoryResponseSchema,
+  RpcResponseSchema,
+  SetProjectMemoryRequestSchema,
+  toBinary,
+} from "@solir/protocol";
+import { parseExternalAppIntent, parseIntentAtBoundary } from "./index";
+import { setup } from "./testSupport/continuity";
+
+function snapshot(content: string, revision: string) {
+  return toBinary(
+    ProjectMemoryResponseSchema,
+    create(ProjectMemoryResponseSchema, { content, revision, updatedAt: "2026-01-02" })
+  );
+}
+
+it("binds a save to the requested project and revision without altering a second project", async () => {
+  const { dispatch, state, requests } = await setup({
+    [ClefOp.PROJECT_MEMORY_GET]: () => snapshot("original", "one"),
+    [ClefOp.PROJECT_MEMORY_SET]: () => snapshot("confirmed", "two"),
+  });
+  await dispatch({ kind: "project.loadMemory", projectId: "second" });
+  const other = state().projectMemoryByProjectId.second;
+  await dispatch({
+    kind: "project.saveMemory",
+    projectId: "  first ",
+    content: " draft ",
+    expectedRevision: " one ",
+  });
+  const sends = requests(ClefOp.PROJECT_MEMORY_SET);
+  expect(sends).toHaveLength(1);
+  expect(fromBinary(SetProjectMemoryRequestSchema, sends[0]!.payload)).toMatchObject({
+    projectId: "first",
+    content: " draft ",
+    expectedRevision: "one",
+  });
+  expect(state().projectMemoryByProjectId.first).toMatchObject({
+    content: "confirmed",
+    revision: "two",
+    loading: false,
+    saving: false,
+    error: null,
+  });
+  expect(state().projectMemoryByProjectId.second).toBe(other);
+  await dispatch({ kind: "project.saveMemory", projectId: " ", content: "bad" });
+  expect(requests(ClefOp.PROJECT_MEMORY_SET)).toHaveLength(1);
+});
+
+it("keeps the last confirmed memory and clears only the pending save on revision conflict", async () => {
+  const { dispatch, state, requests, paused, emit } = await setup({
+    [ClefOp.PROJECT_MEMORY_GET]: () => snapshot("confirmed", "one"),
+  });
+  await dispatch({ kind: "project.loadMemory", projectId: "first" });
+  paused.add(ClefOp.PROJECT_MEMORY_SET);
+  const saving = dispatch({
+    kind: "project.saveMemory",
+    projectId: "first",
+    content: "edited",
+    expectedRevision: "one",
+  });
+  expect(state().projectMemoryByProjectId.first?.saving).toBe(true);
+  const [request] = requests(ClefOp.PROJECT_MEMORY_SET);
+  emit(
+    encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+      reqId: request!.reqId,
+      ok: false,
+      error: { reason: "conflict", detail: "stale revision" },
+    })
+  );
+  await saving;
+  expect(state().projectMemoryByProjectId.first).toMatchObject({
+    content: "confirmed",
+    revision: "one",
+    saving: false,
+    error: "stale revision",
+  });
+});
+
+it("preserves external field errors and update-only reconsent", () => {
+  expect(() =>
+    parseExternalAppIntent({ kind: "session.revert", sessionId: "s", upToSeq: Infinity })
+  ).toThrow(/session.revert.*upToSeq/);
+  expect(() => parseExternalAppIntent({ kind: "tools.checkUpdates", toolIds: ["git", 1] })).toThrow(
+    /tools.checkUpdates.*toolIds/
+  );
+  const fields = { pluginId: " plugin ", consentFingerprint: " approved " };
+  const install = parseIntentAtBoundary({ kind: "plugins.install", ...fields });
+  expect(install).toMatchObject({
+    ok: true,
+    intent: { kind: "plugins.install", pluginId: "plugin", consentFingerprint: "approved" },
+  });
+  expect(install).not.toHaveProperty("intent.reconsentApproved");
+  expect(
+    parseIntentAtBoundary({ kind: "plugins.update", ...fields, reconsentApproved: true })
+  ).toMatchObject({ ok: true, intent: { kind: "plugins.update", reconsentApproved: true } });
+});

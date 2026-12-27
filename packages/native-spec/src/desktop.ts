@@ -1,3 +1,4 @@
+import type { BrowserSlotRequest } from "./browserSlot";
 export interface DetachedTabTarget {
   readonly tabId: string;
   readonly kind: string;
@@ -89,7 +90,7 @@ export interface DesktopDelightBridge {
 }
 
 export interface BrowserSlotBridge {
-  invoke(request: Record<string, unknown>): Promise<unknown>;
+  invoke(request: BrowserSlotRequest): Promise<unknown>;
   onEvent(cb: (event: Record<string, unknown>) => void): () => void;
 }
 

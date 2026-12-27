@@ -1,15 +1,15 @@
 import { describe, it, expect, vi } from "vite-plus/test";
 import type { SessionSummary } from "@solir/protocol";
-import { createStaveStore } from "../state/store";
-import { parseIntentAtBoundary } from "../intents/parse";
-import { parseExternalAppIntent } from "../index";
+import { createStaveStore } from "./state/store";
+import { parseIntentAtBoundary } from "./intents/parse";
+import { parseExternalAppIntent } from "./index";
 import {
   saveReviewNote,
   deliverReviewBatch,
   acknowledgeNotes,
   type ReviewBatch,
-} from "./reviewNotes";
-import { formatReviewNotesPrompt } from "./orchestrationReviewHelpers";
+} from "./controllers/reviewNotes";
+import { formatReviewNotesPrompt } from "./controllers/orchestrationReviewHelpers";
 
 function session(id: string): SessionSummary {
   return {

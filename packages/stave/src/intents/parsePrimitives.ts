@@ -1,25 +1,7 @@
-import type { NonBlankString, NonEmptyTrimmedString } from "./values";
-export type { NonBlankString, NonEmptyTrimmedString } from "./values";
-import type { PrimaryTab, SettingsSection } from "../state/types";
-export { parseWorkbenchTab } from "../state/types";
-
-export function parseNonEmptyTrimmed(raw: string): NonEmptyTrimmedString | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  return trimmed as NonEmptyTrimmedString;
-}
-
-export function parseOptionalNonEmptyTrimmed(
-  raw: string | undefined
-): NonEmptyTrimmedString | undefined {
-  if (raw === undefined) return undefined;
-  return parseNonEmptyTrimmed(raw) ?? undefined;
-}
-
-export function parseNonBlank(raw: string): NonBlankString | null {
-  if (!raw.trim()) return null;
-  return raw as NonBlankString;
-}
+import { parseNonEmptyTrimmed, type NonEmptyTrimmedString } from "../types/values";
+export type { NonBlankString, NonEmptyTrimmedString } from "../types/values";
+import type { PrimaryTab, SettingsSection } from "../types/workbench";
+export { parseWorkbenchTab } from "../types/workbench";
 
 export function parsePrimaryTab(raw: unknown): PrimaryTab | null {
   if (
@@ -51,4 +33,26 @@ export function parseSettingsSection(raw: unknown): SettingsSection | null {
     return raw as SettingsSection;
   }
   return null;
+}
+
+export function parseTrimmedStringList(
+  raw: readonly string[] | undefined
+): readonly NonEmptyTrimmedString[] {
+  if (!raw) return [];
+  const out: NonEmptyTrimmedString[] = [];
+  for (const entry of raw) {
+    const clean = parseNonEmptyTrimmed(entry);
+    if (clean) out.push(clean);
+  }
+  return out;
+}
+
+export function uniqueIds(raw: readonly string[]): readonly NonEmptyTrimmedString[] {
+  return [...new Set(parseTrimmedStringList(raw))];
+}
+
+export function positiveLimit(raw: number | undefined, fallback: number): number | null {
+  if (raw === undefined) return fallback;
+  if (!Number.isInteger(raw) || raw <= 0) return null;
+  return raw;
 }

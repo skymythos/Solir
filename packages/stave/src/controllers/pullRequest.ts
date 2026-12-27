@@ -4,7 +4,7 @@ import {
   GitHubReviewSchema,
   type GitHubReview,
 } from "@solir/protocol";
-import type { ParsedIntentByKind } from "../intents";
+import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { updateSessionView } from "../state/sessionView";
 import { MAX_REFERENCES, restoreReferences } from "../state/composerReferences";
 import { threadActionAllowed, type PullRequestView } from "../state/pullRequest";
@@ -88,7 +88,6 @@ async function request(
       reqSchema: GitHubReviewRequestSchema,
       resSchema: GitHubReviewSchema,
       reqInit: { projectId, sessionId, action, revision, number, threadId, body },
-      timeoutMs: 30000,
     });
     const next = loaded(view, result);
     if (next.problem) return commit(next);
