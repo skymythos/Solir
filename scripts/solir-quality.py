@@ -127,7 +127,7 @@ def build_environment(root):
     mise = Path.home() / ".local/share/mise/installs"
     lean = mise / "lean/latest/bin/lean"
     tla = mise / "http-tla2tools/latest/tla2tools.jar"
-    bins = [tool("xcrun", "--find", "make").parent, swift, rust / "bin", go / "bin", os.environ["PATH"]]
+    bins = [root / "tools", tool("xcrun", "--find", "make").parent, swift, rust / "bin", go / "bin", os.environ["PATH"]]
     env = dict(HOME=str(home), PATH=os.pathsep.join(map(str, bins)), TMPDIR=str(temp) + "/",
                JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=" + str(temp), USER="solir", LANG="en_US.UTF-8", CI="true", SDKROOT=str(sdk),
                CLANG_MODULE_CACHE_PATH=str(home / "clang"), SWIFT_MODULECACHE_PATH=str(home / "swift"),
@@ -154,6 +154,12 @@ def build_environment(root):
 
 
 def prepare_tools(root):
+    tools = root / "tools"
+    tools.mkdir(exist_ok=True)
+    deadcode = shutil.which("deadcode")
+    if not deadcode:
+        raise FileNotFoundError("deadcode")
+    shutil.copy2(deadcode, tools / "deadcode")
     cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
     registry = root / "home/.cargo/registry"
     registry.parent.mkdir(parents=True, exist_ok=True)

@@ -55,12 +55,15 @@ jobs:
       - name: Install Go quality tools (golangci-lint v2 & govulncheck)
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+          go install golang.org/x/tools/cmd/deadcode@v0.51.0
           go install golang.org/x/vuln/cmd/govulncheck@latest
 
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Run Solir Gate (make check-gate)
+        env:
+          QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: make check-gate
 
       - name: Select models for the integration diff

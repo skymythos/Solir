@@ -80,6 +80,28 @@ test("scoped baseline preserves unrelated work, deletions and new files", (t) =>
 test("route affected models without a blanket formal run", () => {
   assert.deepEqual(modelTargets(["docs/workflow.md", "packages/ui-react/src/Icon.tsx"]), []);
   assert.deepEqual(modelTargets(["internal/sandbox"]), ["model-clef"]);
+  for (const file of [
+    "internal/identifier/segment.go",
+    "internal/bridgeindex/store.go",
+    "internal/statefile/write.go",
+    "crates/pqc-updater/src/args.rs",
+    "apps/desktop/src-tauri/src/browser_slot.rs",
+    "packages/stave/src/state/sessionViewBinding.ts",
+    "packages/stave/src/state/tabSafety.ts",
+    "packages/stave/src/types/workspace.ts",
+    "packages/stave/src/scheduler/clock.ts",
+    "packages/stave/src/controllers/sendReceipt.ts",
+    "packages/stave/src/types/fileDocument.ts",
+    "packages/stave/src/state/fileDocuments.ts",
+    "packages/stave/src/state/approvals.ts",
+  ]) {
+    assert.deepEqual(modelTargets([file]), ["model-clef"], file);
+  }
+  assert.deepEqual(modelTargets(["crates/native-modules/src/store.rs"]), ["model-i18n"]);
+  assert.deepEqual(modelTargets(["internal/clef/coordination_wakeup.go"]), [
+    "model-clef",
+    "model-coordination",
+  ]);
   assert.deepEqual(modelTargets(["internal/clef/handlers_orchestration.go"]), [
     "model-clef",
     "model-coordination",

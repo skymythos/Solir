@@ -1,6 +1,7 @@
 import { runTestProcess } from "./verification-scope.mjs";
+import { webSource } from "./quality-sources.mjs";
 import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   architectureScope,
@@ -45,13 +46,11 @@ function quick(files) {
         path,
       ]);
     if (path.endsWith(".sh")) run("bash", ["-n", path]);
-    if (
-      (/^(packages|apps\/canvas)\/.*\/?src\/.*\.(ts|tsx|css)$/.test(path) &&
-        !path.includes("/generated/")) ||
-      /^tests\/.*\.(mjs|js|ts|tsx)$/.test(path)
-    )
-      format.push(path);
-    if (/\.(mjs|js|ts|tsx)$/.test(path) && format.at(-1) === path) lint.push(path);
+    const source =
+      /^(packages|apps\/canvas)\/.*\/?src\//.test(path) && !path.includes("/generated/");
+    if (!source && !path.startsWith("tests/")) continue;
+    if (webSource(path) || path.endsWith(".css")) format.push(path);
+    if (webSource(path)) lint.push(path);
   }
   if (go.length) {
     const result = spawnSync("gofmt", ["-l", ...go], { encoding: "utf8" });
@@ -66,43 +65,61 @@ function quick(files) {
 async function feature(files) {
   const deadline = Date.now() + 15000;
   const go = new Set(),
-    web = [],
-    tests = new Set();
-  let python = false;
-  let webkit = false;
-  for (const file of files) {
-    if (/^(internal|packages|cmd)\/.*\.go$/.test(file)) go.add("./" + dirname(file));
-    else if (/^(packages|apps\/canvas)\/.*\.tsx?$/.test(file) && existsSync(file)) web.push(file);
-    else if (/^scripts\/(test-)?solir-quality\.py$/.test(file)) python = true;
-    else if (
-      /^apps\/desktop\/native\/(browser[^/]*|tests\/BrowserStorageChecks)\.swift$/.test(file)
+    tests = new Set(),
+    web = [];
+  const swift = new Set();
+  const labels = files.some((file) =>
+    /^internal\/plugins\/catalog[^/]*\.go$|^scripts\/(check-i18n|plugin-keys\/|i18n-keys)/.test(
+      file
     )
-      webkit = true;
-    else if (/^scripts\/(stop-test-process|run-e2e)\.sh$/.test(file))
+  );
+  const python = files.some((file) => /^scripts\/(test-)?solir-quality\.py$/.test(file));
+  function select(file) {
+    if (/^(internal|packages|cmd|scripts\/internal\/goguard)\/.*\.go$/.test(file)) {
+      if (existsSync(dirname(file))) go.add("./" + dirname(file));
+      return;
+    }
+    if (file === "scripts/solir-go-guard.go") return go.add("./scripts/internal/goguard");
+    if (/^(packages|apps\/canvas)\//.test(file) && webSource(file) && existsSync(file))
+      return web.push(file);
+    if (/^(scripts\/quality[.-]|deps\/quality\.json|knip\.json)/.test(file)) {
+      for (const name of readdirSync("scripts"))
+        if (/^quality(?:-.*)?\.test\.mjs$/u.test(name)) tests.add("scripts/" + name);
+      return;
+    }
+    if (/^apps\/desktop\/native\/(browser[^/]*|tests\/BrowserStorageChecks)\.swift$/.test(file))
+      return swift.add("test-browser-storage");
+    if (/^apps\/desktop\/native\/(solir-speech\/.*|tests\/SpeechReceiptChecks)\.swift$/.test(file))
+      return swift.add("test-speech-receipts");
+    if (/^scripts\/(stop-test-process|run-e2e)\.sh$/.test(file))
+      return tests.add("scripts/solir-canvas-display.test.mjs");
+    if (/^(scripts|tests)\/.*\.test\.mjs$/.test(file) && existsSync(file)) return tests.add(file);
+    if (/^tests\/e2e\/.*\.(mjs|sh)$/.test(file))
+      return tests.add("tests/e2e/cua-ax-helpers.test.mjs");
+    if (/^scripts\/(solir-(canvas|virtual)-display|verification-scope)\.mjs$/.test(file)) {
       tests.add("scripts/solir-canvas-display.test.mjs");
-    else if (/^tests\/.*\.test\.mjs$/.test(file) && existsSync(file)) tests.add(file);
-    else if (/^tests\/e2e\/.*\.(mjs|sh)$/.test(file)) tests.add("tests/e2e/cua-ax-helpers.test.mjs");
-    else if (/^scripts\/.*\.test\.mjs$/.test(file) && existsSync(file)) tests.add(file);
-    else if (/^scripts\/(solir-(canvas|virtual)-display|verification-scope)\.mjs$/.test(file)) {
-      tests.add("scripts/solir-canvas-display.test.mjs");
-      tests.add("scripts/solir-virtual-display.test.mjs");
-    } else if (
+      return tests.add("scripts/solir-virtual-display.test.mjs");
+    }
+    if (
       /^(scripts\/(workflow|model-scope|product-)|AGENTS\.md|CLAUDE\.md|GEMINI\.md|docs\/workflow|\.agents\/|Makefile|package\.json|\.github\/workflows|solir\.yaml)/.test(
         file
       )
     )
-      tests.add("scripts/workflow.test.mjs");
-    else console.log("No automatic feature test, review scope:", file);
+      return tests.add("scripts/workflow.test.mjs");
+    if (!/^scripts\/(check-i18n|plugin-keys\/|i18n-keys|(test-)?solir-quality\.py)/.test(file))
+      console.log("No automatic feature test, review scope:", file);
   }
+  files.forEach(select);
   const execute = (tool, args) => {
     const remaining = deadline - Date.now();
     check(remaining > 0, "Feature budget exhausted, incomplete");
     return runTestProcess(tool, args, remaining);
   };
   if (tests.size) await execute(process.execPath, ["--test", "--test-concurrency=2", ...tests]);
-  if (webkit) {
-    check(process.platform === "darwin", "Browser storage checks require a macOS runner");
-    await execute("make", ["test-browser-storage"]);
+  if (labels) await execute(process.execPath, ["scripts/check-i18n.mjs", "--self-test"]);
+  if (swift.size) {
+    check(process.platform === "darwin", "Swift checks require a macOS runner");
+    await execute("make", [...swift]);
   }
   if (python) await execute("python3", ["-B", "scripts/test-solir-quality.py"]);
   if (go.size) await execute("go", ["test", "-p", "2", ...go]);

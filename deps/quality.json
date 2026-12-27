@@ -1,0 +1,541 @@
+{
+  "clones": [],
+  "large": {},
+  "hotspots": {
+    "internal/clef": [
+      25771,
+      29,
+      32.4
+    ],
+    "internal/runtime/adapters": [
+      8524,
+      2,
+      23.72
+    ],
+    "packages/stave/src/controllers": [
+      14789,
+      9,
+      20.39
+    ],
+    "packages/ui-react/src/components/workbench": [
+      12875,
+      11,
+      24.12
+    ],
+    "packages/ui-react/src/components": [
+      12167,
+      8,
+      28.92
+    ],
+    "packages/stave/src/intents": [
+      6985,
+      5,
+      16.16
+    ]
+  },
+  "graphs": {
+    "go": {
+      "cmd/slr": [
+        "internal/bus",
+        "internal/daemon"
+      ],
+      "cmd/solird": [
+        "internal/auth",
+        "internal/clef",
+        "internal/daemon",
+        "internal/mcp"
+      ],
+      "internal/auth": [
+        "internal/statefile"
+      ],
+      "internal/automations": [
+        "internal/sandbox",
+        "internal/statefile"
+      ],
+      "internal/bridgeindex": [],
+      "internal/bus": [],
+      "internal/clef": [
+        "internal/auth",
+        "internal/automations",
+        "internal/bridgeindex",
+        "internal/bus",
+        "internal/clef/a2ui",
+        "internal/clef/office",
+        "internal/clef/projection",
+        "internal/clefclient",
+        "internal/connector",
+        "internal/hooks",
+        "internal/identifier",
+        "internal/isolation",
+        "internal/localenv",
+        "internal/maas",
+        "internal/mcp",
+        "internal/navigation",
+        "internal/plugins",
+        "internal/plugins/github",
+        "internal/plugins/messaging",
+        "internal/projects",
+        "internal/projects/pullrequest",
+        "internal/remote",
+        "internal/runtime/adapters",
+        "internal/sandbox",
+        "internal/sessionlog",
+        "internal/statefile",
+        "internal/supervisor",
+        "internal/tools",
+        "packages/i18n"
+      ],
+      "internal/clef/a2ui": [],
+      "internal/clef/office": [],
+      "internal/clef/projection": [
+        "internal/runtime/adapters",
+        "internal/sandbox",
+        "internal/tools"
+      ],
+      "internal/clefclient": [
+        "internal/bus"
+      ],
+      "internal/connector": [
+        "internal/httpbody",
+        "internal/localenv",
+        "internal/sandbox",
+        "internal/ws"
+      ],
+      "internal/daemon": [
+        "internal/auth",
+        "internal/bus",
+        "internal/clef",
+        "internal/sandbox",
+        "internal/sessionlog",
+        "internal/tools"
+      ],
+      "internal/hooks": [
+        "internal/auth",
+        "internal/sandbox"
+      ],
+      "internal/httpbody": [],
+      "internal/identifier": [],
+      "internal/isolation": [
+        "internal/runtime/mcpwire",
+        "internal/sandbox"
+      ],
+      "internal/localenv": [
+        "internal/auth",
+        "internal/sandbox",
+        "internal/statefile"
+      ],
+      "internal/maas": [
+        "internal/httpbody",
+        "internal/sandbox"
+      ],
+      "internal/mcp": [
+        "internal/httpbody"
+      ],
+      "internal/navigation": [
+        "internal/sandbox"
+      ],
+      "internal/plugins": [
+        "internal/auth",
+        "internal/httpbody",
+        "internal/mcp",
+        "internal/sandbox",
+        "internal/statefile"
+      ],
+      "internal/plugins/dingtalk": [
+        "internal/bridgeindex",
+        "internal/httpbody",
+        "internal/mcp",
+        "internal/plugins",
+        "internal/plugins/im"
+      ],
+      "internal/plugins/feishulark": [
+        "internal/mcp",
+        "internal/plugins",
+        "internal/plugins/im",
+        "internal/ws",
+        "packages/i18n"
+      ],
+      "internal/plugins/github": [
+        "internal/bridgeindex",
+        "internal/httpbody",
+        "internal/mcp",
+        "internal/plugins"
+      ],
+      "internal/plugins/im": [
+        "internal/bridgeindex",
+        "internal/mcp",
+        "internal/plugins",
+        "internal/ws"
+      ],
+      "internal/plugins/messaging": [
+        "internal/bridgeindex",
+        "internal/plugins",
+        "internal/plugins/dingtalk",
+        "internal/plugins/feishulark",
+        "internal/plugins/im",
+        "internal/plugins/slack"
+      ],
+      "internal/plugins/slack": [
+        "internal/mcp",
+        "internal/plugins",
+        "internal/plugins/im",
+        "packages/i18n"
+      ],
+      "internal/projects": [
+        "internal/identifier",
+        "internal/statefile"
+      ],
+      "internal/projects/pullrequest": [
+        "internal/projects"
+      ],
+      "internal/remote": [
+        "internal/sandbox",
+        "internal/statefile"
+      ],
+      "internal/runtime/adapters": [
+        "internal/runtime/mcpwire",
+        "internal/sandbox"
+      ],
+      "internal/runtime/mcpwire": [],
+      "internal/sandbox": [
+        "internal/httpbody",
+        "internal/identifier",
+        "internal/sandbox/internal/retirement"
+      ],
+      "internal/sandbox/internal/retirement": [],
+      "internal/sessionlog": [
+        "internal/statefile"
+      ],
+      "internal/statefile": [],
+      "internal/supervisor": [],
+      "internal/tools": [
+        "internal/httpbody",
+        "internal/sandbox"
+      ],
+      "internal/ws": [],
+      "packages/i18n": []
+    },
+    "web": {
+      "apps/canvas/src": [
+        "apps/canvas/src/bootstrap",
+        "packages/stave/src",
+        "packages/ui-react/src"
+      ],
+      "apps/canvas/src/bootstrap": [
+        "packages/i18n/src",
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src"
+      ],
+      "packages/i18n/src": [],
+      "packages/native-spec/src": [],
+      "packages/protocol/src": [],
+      "packages/stave/src": [
+        "packages/native-spec/src",
+        "packages/stave/src/a2ui",
+        "packages/stave/src/cache",
+        "packages/stave/src/clef",
+        "packages/stave/src/controllers",
+        "packages/stave/src/di",
+        "packages/stave/src/intents",
+        "packages/stave/src/scheduler",
+        "packages/stave/src/state",
+        "packages/stave/src/types"
+      ],
+      "packages/stave/src/a2ui": [
+        "packages/stave/src/types"
+      ],
+      "packages/stave/src/cache": [],
+      "packages/stave/src/clef": [
+        "packages/i18n/src",
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src/cache",
+        "packages/stave/src/scheduler",
+        "packages/stave/src/state"
+      ],
+      "packages/stave/src/controllers": [
+        "packages/i18n/src",
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src/a2ui",
+        "packages/stave/src/clef",
+        "packages/stave/src/intents",
+        "packages/stave/src/scheduler",
+        "packages/stave/src/state",
+        "packages/stave/src/types"
+      ],
+      "packages/stave/src/di": [
+        "packages/i18n/src",
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src/a2ui",
+        "packages/stave/src/clef",
+        "packages/stave/src/controllers",
+        "packages/stave/src/intents",
+        "packages/stave/src/scheduler",
+        "packages/stave/src/state"
+      ],
+      "packages/stave/src/intents": [
+        "packages/i18n/src",
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src/a2ui",
+        "packages/stave/src/types"
+      ],
+      "packages/stave/src/scheduler": [],
+      "packages/stave/src/state": [
+        "packages/i18n/src",
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src/types"
+      ],
+      "packages/stave/src/testSupport": [
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/stave/src/clef",
+        "packages/stave/src/controllers",
+        "packages/stave/src/state",
+        "packages/stave/src/types"
+      ],
+      "packages/stave/src/types": [
+        "packages/native-spec/src",
+        "packages/protocol/src"
+      ],
+      "packages/ui-react/src": [
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/dialogs",
+        "packages/ui-react/src/components/shell",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/components/workbench",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components": [
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components/brands",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/a2ui": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/brands": [],
+      "packages/ui-react/src/components/conversation": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/a2ui",
+        "packages/ui-react/src/components/dialogs",
+        "packages/ui-react/src/components/portal",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/dialogs": [
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/portal",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/portal": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/settings": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/a2ui",
+        "packages/ui-react/src/components/settings/general",
+        "packages/ui-react/src/components/settings/maas",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/settings/general": [
+        "packages/i18n/src",
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/settings/maas": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/shell": [
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/dialogs",
+        "packages/ui-react/src/components/settings",
+        "packages/ui-react/src/components/sidebar",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/components/workbench",
+        "packages/ui-react/src/components/workspace",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/sidebar": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/a2ui",
+        "packages/ui-react/src/components/dialogs",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/ui": [
+        "packages/stave/src",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/workbench": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/a2ui",
+        "packages/ui-react/src/components/conversation",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/components/workbench/browser",
+        "packages/ui-react/src/components/workbench/review",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/workbench/browser": [
+        "packages/native-spec/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/workbench/review": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/components/workspace": [
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/components",
+        "packages/ui-react/src/components/a2ui",
+        "packages/ui-react/src/components/conversation",
+        "packages/ui-react/src/components/dialogs",
+        "packages/ui-react/src/components/ui",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib",
+        "packages/ui-react/src/primitives"
+      ],
+      "packages/ui-react/src/i18n": [
+        "packages/i18n/src"
+      ],
+      "packages/ui-react/src/lib": [
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/i18n"
+      ],
+      "packages/ui-react/src/primitives": [
+        "packages/native-spec/src",
+        "packages/protocol/src",
+        "packages/stave/src",
+        "packages/ui-react/src/i18n",
+        "packages/ui-react/src/lib"
+      ],
+      "packages/ui-react/src/primitives/dev-liquid-glass": []
+    }
+  },
+  "layers": [
+    {
+      "from": "packages/stave/src/controllers",
+      "to": "packages/stave/src/intents",
+      "types": 74,
+      "runtime": 0,
+      "reachable": 0,
+      "consumers": 0
+    },
+    {
+      "from": "packages/stave/src/controllers",
+      "to": "packages/stave/src/state",
+      "types": 65,
+      "runtime": 115,
+      "reachable": 713,
+      "consumers": 87
+    },
+    {
+      "from": "packages/stave/src/intents",
+      "to": "packages/stave/src/controllers",
+      "types": 0,
+      "runtime": 0,
+      "reachable": 0,
+      "consumers": 0
+    },
+    {
+      "from": "packages/stave/src/intents",
+      "to": "packages/stave/src/state",
+      "types": 0,
+      "runtime": 0,
+      "reachable": 0,
+      "consumers": 0
+    },
+    {
+      "from": "packages/stave/src/state",
+      "to": "packages/stave/src/controllers",
+      "types": 0,
+      "runtime": 0,
+      "reachable": 0,
+      "consumers": 0
+    },
+    {
+      "from": "packages/stave/src/state",
+      "to": "packages/stave/src/intents",
+      "types": 0,
+      "runtime": 0,
+      "reachable": 0,
+      "consumers": 0
+    }
+  ]
+}

@@ -73,6 +73,7 @@ check-go-static: check-runner
 	go run scripts/solir-go-guard.go --self-test
 	go run scripts/solir-go-guard.go
 	golangci-lint run ./...
+	@unused="$$(deadcode ./cmd/...)" || exit 1; if [ -n "$$unused" ]; then printf '%s\n' "$$unused"; exit 1; fi
 	go run scripts/check-go-depaware.go
 	govulncheck $(if $(SOLIR_VULN_DB),-db "$(SOLIR_VULN_DB)") ./...
 
@@ -140,13 +141,13 @@ check-fuzz:
 	@if [ "$$(uname -s)" = "Darwin" ]; then go test -run=^$$ -fuzz=^FuzzRenderSeatbeltProfile$$ -fuzztime=$(FUZZ_TIME) ./internal/sandbox; fi
 
 check-nightly: check-deep race check-fuzz
+	pnpm quality:history
 	@echo "CHECK-NIGHTLY OK: Deep audit, Race and Fuzz passed."
 
 check-deep: check-gate check-formal
 	@echo "==> [Deep] Uber NilAway cross-package nilness solver"
 	@if command -v nilaway >/dev/null 2>&1; then nilaway ./...; else go run go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261216182551-63d69da2df3d ./...; fi
-	@echo "==> [Deep] Hygiene audits (deadcode & go fix -diff)"
-	@unused="$$(deadcode ./cmd/...)" || exit 1; if [ -n "$$unused" ]; then printf '%s\n' "$$unused"; exit 1; fi
+	@echo "==> [Deep] Hygiene audit (go fix -diff)"
 	@changes="$$(go fix -diff ./...)" && [ -z "$$changes" ] || { printf '%s\n' "$$changes"; exit 1; }
 	@echo "==> [Deep] End-to-end & macOS Solir.app packaging"
 	./scripts/build-solir-macos-app.sh

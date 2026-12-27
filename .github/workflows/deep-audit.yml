@@ -13,6 +13,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Select Xcode with macOS 26+ SDK
         run: bash scripts/select-xcode.sh
@@ -47,7 +49,7 @@ jobs:
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          go install golang.org/x/tools/cmd/deadcode@latest
+          go install golang.org/x/tools/cmd/deadcode@v0.51.0
           go install go.uber.org/nilaway/cmd/nilaway@latest
 
       - name: Install Lean 4
@@ -70,6 +72,15 @@ jobs:
 
       - name: Run Solir Deep Audit (make check-nightly)
         run: make check-nightly
+
+      - name: Archive architecture report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: architecture
+          path: .solir-verify-evidence/quality/architecture.json
+          include-hidden-files: true
+          if-no-files-found: warn
 
       - name: Upload fuzz failure corpora (on failure)
         if: failure()

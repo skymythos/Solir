@@ -1,0 +1,21 @@
+{
+  "ignore": ["packages/*/src/generated/**"],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/*.mjs",
+        "apps/desktop/native/browser-*.js",
+        "tests/e2e/desktop-cua-suite.mjs"
+      ],
+      "ignoreDependencies": ["@bufbuild/protoc-gen-es", "babel-plugin-react-compiler"]
+    },
+    "apps/canvas": {
+      "entry": ["src/**/*.test.tsx", "src/elkLayout.ts", "src/bootstrap/devNativeModules*.ts"],
+      "ignoreDependencies": ["tailwindcss"]
+    },
+    "packages/ui-react": {
+      "entry": ["src/**/*.test.tsx", "src/primitives/dev-liquid-glass/index.ts"]
+    },
+    "packages/*": {}
+  }
+}

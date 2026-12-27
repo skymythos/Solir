@@ -21,8 +21,14 @@
     "check:swift": "node scripts/check-swift-guard.mjs --self-test && node scripts/check-swift-guard.mjs",
     "package:dmg": "bash scripts/package-solir-dmg.sh",
     "test:stave": "vp test run",
-    "check:stave": "pnpm codegen:check && node --test scripts/*.test.mjs tests/e2e/*.test.mjs && pnpm depcruise && pnpm fmt:check && pnpm lint:stave && pnpm typecheck && pnpm test:stave && pnpm build && pnpm check:prod-glass && pnpm check:swift",
-    "check": "vp run --no-cache check:stave"
+    "check:stave": "pnpm codegen:check && node --test scripts/*.test.mjs tests/e2e/*.test.mjs && pnpm quality:unused && pnpm quality:architecture && node scripts/check-ts-no-escape.mjs && node scripts/test-oxlint-stave-plugin.mjs && vp check --deny-warnings packages/protocol/src packages/native-spec/src packages/i18n/src packages/stave/src packages/ui-react/src apps/canvas/src tests && pnpm typecheck && pnpm test:stave && pnpm build && pnpm check:prod-glass && pnpm check:swift",
+    "quality:unused": "knip --include files,exports,types,dependencies,devDependencies",
+    "check": "vp run --no-cache check:stave",
+    "quality:policy": "node scripts/quality.mjs policy",
+    "quality:architecture": "node scripts/quality.mjs",
+    "quality:baseline": "node scripts/quality.mjs baseline",
+    "quality:history": "node scripts/quality.mjs history",
+    "quality:clones": "jscpd --silent --noSymlinks --min-tokens 50 --min-lines 5 --max-lines 50000 --max-size 5mb --reporters json"
   },
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "^2.17.0",
