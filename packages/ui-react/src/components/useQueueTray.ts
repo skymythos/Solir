@@ -1,3 +1,4 @@
+import { canReceiveFollowUp } from "@solir/stave";
 import { useState, useCallback } from "react";
 import type { QueueMutationKindName, QueuedMessageItem } from "@solir/protocol";
 import { supportsAgentFeature } from "@solir/stave";
@@ -38,8 +39,7 @@ export function useQueueTray() {
   const run = useSlice((s) => s.sessions.find((item) => item.id === sessionId)?.latestRun);
   const connected = useSlice((s) => s.connected);
   let expectedRunId: string | undefined;
-  if (isStreaming && run && ["accepted", "running", "waiting_approval"].includes(run.status))
-    expectedRunId = run.runId;
+  if (isStreaming && run && canReceiveFollowUp(run.status)) expectedRunId = run.runId;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const clearEdit = () => {

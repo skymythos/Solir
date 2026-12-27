@@ -6,7 +6,7 @@ import { useState, type KeyboardEvent } from "react";
 import type { MCPServerInfo, SkillInfo } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
 import { useSlice, useDispatch, useStaveGraph } from "../primitives/StaveContext";
-import { draftPrompt } from "@solir/stave";
+import { sideChatCommand, draftPrompt } from "@solir/stave";
 import { useMentionPicker } from "./useMentionPicker";
 import { executeBuiltinSlashCommand } from "./ComposerSlashCommands";
 import {
@@ -160,7 +160,10 @@ export function useComposerController() {
       return;
     }
     if (sideCommand) {
-      void dispatch({ kind: "sidechat.open", prompt: trimmed.slice(5).trim() });
+      void dispatch({
+        kind: "sidechat.open",
+        prompt: trimmed.slice(sideChatCommand.length).trim(),
+      });
       return;
     }
     ds.setHistoryIndex(null);

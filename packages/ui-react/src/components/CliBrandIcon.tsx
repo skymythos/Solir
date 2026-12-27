@@ -15,28 +15,7 @@ import {
   ZAI_PATH,
 } from "./brands/brandPaths";
 
-export const FALLBACK_CLI_NAMES: Readonly<Record<string, string>> = {
-  claude: "Claude Code",
-  codex: "OpenAI Codex",
-  agy: "Antigravity",
-  gemini: "Gemini CLI",
-  qwen: "Qwen Code",
-  pi: "Pi Runtime",
-  dsh: "DeepSeek Harness",
-  opencode: "OpenCode",
-  grok: "Grok Build",
-  auto: "Auto Router",
-};
-
-export function resolveCliDisplayName(id: string, name?: string): string {
-  const key = id.trim().toLowerCase();
-  const trimmedName = (name ?? "").trim();
-  if (trimmedName && trimmedName.toLowerCase() !== key) return trimmedName;
-  const fallback = FALLBACK_CLI_NAMES[key];
-  if (Object.hasOwn(FALLBACK_CLI_NAMES, key) && fallback) return fallback;
-  if (trimmedName) return trimmedName;
-  return id;
-}
+export { resolveCliDisplayName } from "../lib/runtimeOptions";
 
 type CliIconProps = { readonly className: string };
 
@@ -48,10 +27,10 @@ function ClaudeCliIcon({ className }: CliIconProps) {
   );
 }
 
-function OpenAIIcon({ className }: CliIconProps) {
+function MonochromeMark({ className, path }: CliIconProps & { readonly path: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-      <path d={OPENAI_PATH} fillRule="evenodd" />
+      <path d={path} fillRule="evenodd" />
     </svg>
   );
 }
@@ -108,14 +87,6 @@ function DeepSeekCliIcon({ className }: CliIconProps) {
   );
 }
 
-function GrokCliIcon({ className }: CliIconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-      <path d={GROK_PATH} fillRule="evenodd" />
-    </svg>
-  );
-}
-
 const codexMark = new URL("./brands/codex-color.svg", import.meta.url).href;
 const antigravityMark = new URL("./brands/antigravity.png", import.meta.url).href;
 
@@ -142,7 +113,7 @@ const CLI_ICON_MAP: Readonly<Record<string, ComponentType<CliIconProps>>> = {
   "claude-code": ClaudeCliIcon,
   codex: CodexIcon,
   "codex-cli": CodexIcon,
-  openai: OpenAIIcon,
+  openai: (props) => <MonochromeMark {...props} path={OPENAI_PATH} />,
   agy: AntigravityIcon,
   antigravity: AntigravityIcon,
   gemini: GeminiCliIcon,
@@ -158,7 +129,7 @@ const CLI_ICON_MAP: Readonly<Record<string, ComponentType<CliIconProps>>> = {
   ),
   dsh: DeepSeekCliIcon,
   deepseek: DeepSeekCliIcon,
-  grok: GrokCliIcon,
+  grok: (props) => <MonochromeMark {...props} path={GROK_PATH} />,
   opencode: ({ className }) => (
     <svg viewBox="76 76 360 360" className={className} fill="currentColor" aria-hidden="true">
       <path d="M320 224V352H192V224H320Z" fillOpacity="0.28" />

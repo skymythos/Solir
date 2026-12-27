@@ -1,3 +1,4 @@
+import { commitWidth } from "@solir/protocol";
 import { useState } from "react";
 import { CircleCheck, GitMerge } from "lucide-react";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
@@ -32,7 +33,7 @@ export function VerifiedChangeBar() {
           <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-emerald-500" />
           <span className="truncate">{t("thread.verified")}</span>
           <code className="truncate text-muted-foreground">
-            {commit.slice(0, 8)} → {targetBranch}
+            {commit.slice(0, commitWidth.standard)} → {targetBranch}
           </code>
         </summary>
         <div className="max-h-36 overflow-y-auto break-all font-mono text-muted-foreground">

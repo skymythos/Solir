@@ -2,6 +2,8 @@ import { useCallback, useState } from "react";
 import { CheckAuthRequestSchema, CheckAuthResponseSchema, ClefOp } from "@solir/protocol";
 import { useSlice, useStaveGraph } from "../primitives/StaveContext";
 
+const checkingConnection = "checking";
+
 type ConnectionState = {
   key: string;
   status: "ready" | "failed" | "disconnected";
@@ -59,6 +61,7 @@ export function useRuntimeConnection() {
   );
   if (!enabled || busy || (result?.key === key && result.status === "ready"))
     return { connectionRef, connection: null };
-  if (result?.key !== key) return { connectionRef, connection: { status: "checking" as const } };
+  if (result?.key !== key)
+    return { connectionRef, connection: { status: checkingConnection } as const };
   return { connectionRef, connection: { ...result, retry: () => setAttempt((n) => n + 1) } };
 }

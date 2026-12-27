@@ -1,3 +1,4 @@
+import { approvalStatus } from "@solir/protocol";
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { Activity, ArrowUp, ShieldAlert } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -24,7 +25,7 @@ function countPendingApprovals(
 ): number {
   let count = 0;
   for (const item of Object.values(approvalsById)) {
-    if (item.status === "pending") count += 1;
+    if (item.status === approvalStatus.pending) count += 1;
   }
   return count;
 }

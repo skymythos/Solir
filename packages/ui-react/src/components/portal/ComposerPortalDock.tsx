@@ -1,3 +1,4 @@
+import { turnPhase, turnStatus } from "@solir/protocol";
 import { ActiveSendReview } from "../SendReview";
 import { useState } from "react";
 import type { BlockStructuralDescriptor, PlanGoalSnapshot } from "@solir/protocol";
@@ -21,6 +22,8 @@ import { PortalPlanCtaCard } from "./PortalPlanCtaCard";
 import { PortalRateLimitCard } from "./PortalRateLimitCard";
 import { PortalUserInputCard } from "./PortalUserInputCard";
 
+const stepStatus = { completed: "completed", inProgress: "in_progress" } as const;
+
 const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
 
 function selectProposedPlanBlockId(s: StaveState): string | null {
@@ -29,7 +32,7 @@ function selectProposedPlanBlockId(s: StaveState): string | null {
   for (let i = descriptors.length - 1; i >= 0; i -= 1) {
     const blk = descriptors[i];
     if (!blk) continue;
-    if (blk.phase === "proposed_plan" && !s.dismissedPlanBlockIds[blk.id]) return blk.id;
+    if (blk.phase === turnPhase.proposedPlan && !s.dismissedPlanBlockIds[blk.id]) return blk.id;
     if (blk.role === "user") return null;
   }
   return null;
@@ -53,8 +56,9 @@ function summarizeSessionDiffStats(descriptors: readonly BlockStructuralDescript
 }
 
 function StepIcon({ status }: { readonly status: string }) {
-  if (status === "completed") return <CheckCircle2 className="size-3 shrink-0 text-[var(--ok)]" />;
-  if (status === "in_progress")
+  if (status === stepStatus.completed)
+    return <CheckCircle2 className="size-3 shrink-0 text-[var(--ok)]" />;
+  if (status === stepStatus.inProgress)
     return <Loader2 className="size-3 shrink-0 animate-spin text-primary" />;
   return <Circle className="size-3 shrink-0 text-muted-foreground/70" />;
 }
@@ -190,7 +194,9 @@ function LiveProgressPillsBar() {
 export function ComposerPortalDock() {
   const { t } = useI18n();
   const interrupted = useSlice(
-    (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.latestRun?.status === "unknown"
+    (s) =>
+      s.sessions.find((item) => item.id === s.activeSessionId)?.latestRun?.status ===
+      turnStatus.unknown
   );
   const reviewing = useSlice((s) => Boolean(s.composerReview));
   const pendingUserInput = useSlice((s) => s.pendingUserInputBySession[s.activeSessionId]);

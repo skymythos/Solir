@@ -1,3 +1,4 @@
+import { turnStatus } from "@solir/protocol";
 import { useState } from "react";
 import { IdeMenu } from "./IdeContext";
 import { MemoryMenu } from "./NoteActions";
@@ -128,7 +129,9 @@ export function StopButton() {
   const { t } = useI18n();
   const status = useSlice((s) => s.stopBySession[s.activeSessionId]);
   const interrupted = useSlice(
-    (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.latestRun?.status === "unknown"
+    (s) =>
+      s.sessions.find((item) => item.id === s.activeSessionId)?.latestRun?.status ===
+      turnStatus.unknown
   );
   const labeled = Boolean(status || interrupted);
   let text = t("composer.stop");

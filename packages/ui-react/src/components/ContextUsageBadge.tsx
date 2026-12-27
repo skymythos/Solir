@@ -1,3 +1,4 @@
+import { magnitude } from "../lib/units";
 import type { SessionContextUsage } from "@solir/protocol";
 import { deriveSessionContextUsage } from "@solir/stave";
 import { useI18n, type TranslateFn } from "../i18n";
@@ -5,31 +6,40 @@ import { useSlice } from "../primitives/StaveContext";
 import { CliBrandIcon } from "./CliBrandIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
+const roundingTolerance = 0.05;
+const integerThousands = 100;
+const criticalFraction = 0.9;
+const warningFraction = 0.7;
+const remainingUsageThreshold = 50;
+const minimumVisiblePercent = 2;
+const minimumRingFraction = 0.02;
+
 const RING_RADIUS = 5;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) {
-    const val = tokens / 1_000_000;
-    if (Math.abs(Math.round(val) - val) < 0.05) return `${Math.round(val)}M`;
+  if (tokens >= magnitude.million) {
+    const val = tokens / magnitude.million;
+    if (Math.abs(Math.round(val) - val) < roundingTolerance) return `${Math.round(val)}M`;
     return `${val.toFixed(1)}M`;
   }
-  if (tokens >= 1_000) {
-    const val = tokens / 1_000;
-    if (val >= 100 || Math.abs(Math.round(val) - val) < 0.05) return `${Math.round(val)}k`;
+  if (tokens >= magnitude.thousand) {
+    const val = tokens / magnitude.thousand;
+    if (val >= integerThousands || Math.abs(Math.round(val) - val) < roundingTolerance)
+      return `${Math.round(val)}k`;
     return `${val.toFixed(1)}k`;
   }
   return String(tokens);
 }
 
 function resolveRingColor(fraction: number): string {
-  if (fraction >= 0.9) return "var(--destructive)";
-  if (fraction >= 0.7) return "#d97706";
+  if (fraction >= criticalFraction) return "var(--destructive)";
+  if (fraction >= warningFraction) return "#d97706";
   return "var(--primary)";
 }
 
 function formatUsageHeadline(percent: number, t: TranslateFn): string {
-  if (percent >= 50) {
+  if (percent >= remainingUsageThreshold) {
     return t("composer.contextFullLine", { percent });
   }
   return t("composer.contextUsedLine", { percent, remaining: Math.max(0, 100 - percent) });
@@ -89,7 +99,7 @@ function ContextUsagePopoverBody({
           <div
             className="h-full rounded-full transition-[width] duration-150 ease-out"
             style={{
-              width: `${Math.max(2, Math.round(fraction * 100))}%`,
+              width: `${Math.max(minimumVisiblePercent, Math.round(fraction * 100))}%`,
               backgroundColor: strokeColor,
             }}
           />
@@ -122,7 +132,7 @@ export function ContextUsageBadge() {
   const windowSize = Math.max(1, usage.contextWindow);
   const fraction = Math.min(1, Math.max(0, usage.usedTokens / windowSize));
   const percent = Math.round(fraction * 100);
-  const dashOffset = RING_CIRCUMFERENCE * (1 - Math.max(0.02, fraction));
+  const dashOffset = RING_CIRCUMFERENCE * (1 - Math.max(minimumRingFraction, fraction));
   const strokeColor = resolveRingColor(fraction);
   const titleText = `${t("composer.contextTitle")} · ${formatUsageHeadline(percent, t)} · ${formatCompactTokens(usage.usedTokens)} / ${formatCompactTokens(windowSize)}`;
 

@@ -1,4 +1,4 @@
-import type { ImageMark } from "@solir/stave";
+import { attachmentLimits, type ImageMark } from "@solir/stave";
 import { Trash2, Undo2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { Button } from "./ui/button";
@@ -70,7 +70,7 @@ export function ImageNotes({ marks, selected, select, update }: Props) {
             onFocus={() => select(index)}
             className="mt-1 w-full resize-none bg-transparent p-1 leading-5 outline-none"
             rows={2}
-            maxLength={2048}
+            maxLength={attachmentLimits.markChars}
             placeholder={t("media.instructions")}
             value={mark.text}
             onChange={(e) =>

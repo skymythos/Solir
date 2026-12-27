@@ -47,9 +47,39 @@ export function filterSlashItems(
   return [...commandHits, ...skillHits, ...mcpHits];
 }
 
-export function MountedCapabilityPills() {
+function CapabilityPill({
+  name,
+  kind,
+}: {
+  readonly name: string;
+  readonly kind: "composer.toggleSkill" | "composer.toggleMcp";
+}) {
   const { t } = useI18n();
   const dispatch = useDispatch();
+  const Icon = CAPABILITY_ICONS[kind];
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/75 px-2.5 py-0.5 font-mono text-[11px] text-foreground">
+      <Icon className="size-3 text-primary" />
+      <span>{name}</span>
+      <button
+        type="button"
+        onClick={() => void dispatch({ kind, name })}
+        className="cursor-pointer text-muted-foreground hover:text-foreground"
+        aria-label={t("common.removeItem", { name })}
+        title={t("common.removeItem", { name })}
+      >
+        <X className="size-3" />
+      </button>
+    </span>
+  );
+}
+
+const CAPABILITY_ICONS = {
+  "composer.toggleSkill": Sparkles,
+  "composer.toggleMcp": Puzzle,
+};
+
+export function MountedCapabilityPills() {
   const mountedSkills = useSlice((s) => s.composerMountedSkills);
   const mountedMcps = useSlice((s) => s.composerMountedMcps);
   if (mountedSkills.length === 0 && mountedMcps.length === 0) return null;
@@ -57,40 +87,10 @@ export function MountedCapabilityPills() {
   return (
     <div className="flex flex-wrap gap-1.5 pb-1">
       {mountedSkills.map((name) => (
-        <span
-          key={`sk-${name}`}
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/75 px-2.5 py-0.5 font-mono text-[11px] text-foreground"
-        >
-          <Sparkles className="size-3 text-primary" />
-          <span>{name}</span>
-          <button
-            type="button"
-            onClick={() => void dispatch({ kind: "composer.toggleSkill", name })}
-            className="cursor-pointer text-muted-foreground hover:text-foreground"
-            aria-label={t("common.removeItem", { name })}
-            title={t("common.removeItem", { name })}
-          >
-            <X className="size-3" />
-          </button>
-        </span>
+        <CapabilityPill key={`sk-${name}`} name={name} kind="composer.toggleSkill" />
       ))}
       {mountedMcps.map((name) => (
-        <span
-          key={`mcp-${name}`}
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/75 px-2.5 py-0.5 font-mono text-[11px] text-foreground"
-        >
-          <Puzzle className="size-3 text-primary" />
-          <span>{name}</span>
-          <button
-            type="button"
-            onClick={() => void dispatch({ kind: "composer.toggleMcp", name })}
-            className="cursor-pointer text-muted-foreground hover:text-foreground"
-            aria-label={t("common.removeItem", { name })}
-            title={t("common.removeItem", { name })}
-          >
-            <X className="size-3" />
-          </button>
-        </span>
+        <CapabilityPill key={`mcp-${name}`} name={name} kind="composer.toggleMcp" />
       ))}
     </div>
   );

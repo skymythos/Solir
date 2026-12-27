@@ -1,3 +1,4 @@
+import { turnStatus } from "@solir/protocol";
 import { supportsAgentFeature } from "@solir/stave";
 import { useState } from "react";
 import { ArrowRight, ListOrdered, Paperclip, Share, Check, ChevronDown } from "lucide-react";
@@ -31,7 +32,12 @@ function useRecovery(item: QueuedMessageItem) {
       setBusy(false);
     }
   };
-  return { recover, running, disabled: busy || !connected, stopped: run?.status === "stopped" };
+  return {
+    recover,
+    running,
+    disabled: busy || !connected,
+    stopped: run?.status === turnStatus.stopped,
+  };
 }
 
 export function QueueResume({ item }: { readonly item: QueuedMessageItem }) {

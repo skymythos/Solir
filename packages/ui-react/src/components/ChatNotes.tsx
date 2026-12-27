@@ -15,6 +15,8 @@ import {
 import { Textarea } from "./ui/primitives";
 import { Button } from "./ui/button";
 
+const maximumNoteChars = 1000;
+
 type View = NonNullable<StaveState["notes"]>;
 type Data = NonNullable<View["data"]>;
 
@@ -53,7 +55,7 @@ function Feedback({ notes, id, data }: { notes: View; id: string; data: Data }) 
         aria-label={t("chatNotes.why")}
         placeholder={t("chatNotes.why")}
         className="min-h-24"
-        maxLength={1000}
+        maxLength={maximumNoteChars}
         disabled={disabled}
         value={detail}
         onChange={(event) => edit(event.target.value)}

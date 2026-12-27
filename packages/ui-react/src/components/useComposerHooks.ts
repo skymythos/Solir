@@ -1,3 +1,4 @@
+import { canReceiveFollowUp } from "@solir/stave";
 import {
   MAX_REFERENCES,
   PASTE_THRESHOLD,
@@ -29,12 +30,7 @@ export function useComposerSlices() {
     followUpRunId: useSlice((s) => {
       if (!s.isStreaming || s.composerMode === "coordinate") return "";
       const run = s.sessions.find((session) => session.id === s.activeSessionId)?.latestRun;
-      if (
-        !run ||
-        !["accepted", "running", "waiting_approval"].includes(run.status) ||
-        run.toolId !== s.selectedCli
-      )
-        return "";
+      if (!run || !canReceiveFollowUp(run.status) || run.toolId !== s.selectedCli) return "";
       return run.runId;
     }),
     isStreaming: useSlice((s) => s.isStreaming),

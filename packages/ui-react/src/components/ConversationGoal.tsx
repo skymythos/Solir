@@ -1,3 +1,5 @@
+import { percentScale, millis, seconds } from "../lib/units";
+import { goalStatus } from "@solir/protocol";
 import { useState } from "react";
 import { Check, ChevronDown, Pause, Play, Target, Trash2, PenLine } from "lucide-react";
 import type { SessionGoal } from "@solir/protocol";
@@ -7,6 +9,8 @@ import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { GoalEditor } from "./GoalEditor";
+
+const clockDigits = 2;
 
 const statusLabels: Readonly<Record<string, MessageKey>> = {
   active: "goal.active",
@@ -32,17 +36,21 @@ const reasons: Readonly<Record<string, MessageKey>> = {
   error: "goal.admission",
 };
 function elapsed(ms: number) {
-  const sec = Math.floor(ms / 1000);
-  return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60]
-    .map((n) => String(n).padStart(2, "0"))
+  const sec = Math.floor(ms / millis.second);
+  return [
+    Math.floor(sec / seconds.hour),
+    Math.floor(sec / seconds.minute) % seconds.minute,
+    sec % seconds.minute,
+  ]
+    .map((n) => String(n).padStart(clockDigits, "0"))
     .join(":");
 }
 
 function GoalUsage({ goal }: { readonly goal: SessionGoal }) {
   const { t, locale } = useI18n();
-  const now = useGoalClock(goal.status === "active" && goal.startedAtMs > 0n);
+  const now = useGoalClock(goal.status === goalStatus.active && goal.startedAtMs > 0n);
   let ms = Number(goal.timeUsedMs);
-  if (goal.startedAtMs > 0n) ms += Math.max(0, now * 1000 - Number(goal.startedAtMs));
+  if (goal.startedAtMs > 0n) ms += Math.max(0, now * millis.second - Number(goal.startedAtMs));
   const format = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
   return (
     <div className="flex flex-wrap justify-between gap-1 text-xs text-muted-foreground tabular-nums">
@@ -79,14 +87,14 @@ function GoalActions({
   };
   return (
     <div className="flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
-      {goal.status === "active" && (
+      {goal.status === goalStatus.active && (
         <Button size="sm" disabled={busy} variant="secondary" onClick={() => apply("pause")}>
           <Pause />
           {t("goal.pause")}
         </Button>
       )}
-      {goal.status !== "complete" &&
-        goal.status !== "active" &&
+      {goal.status !== goalStatus.complete &&
+        goal.status !== goalStatus.active &&
         goal.tokensUsed < goal.budgetTokens && (
           <Button size="sm" disabled={busy} variant="secondary" onClick={() => show("resume")}>
             <Play />
@@ -104,7 +112,7 @@ function GoalActions({
         >
           <PenLine />
         </Button>
-        {goal.status !== "complete" && (
+        {goal.status !== goalStatus.complete && (
           <Button
             size="icon-sm"
             variant="ghost"
@@ -140,8 +148,8 @@ export function GoalChip() {
   const status = t(statusLabels[goal.status] ?? "goal.paused");
   const info = reasons[goal.reason];
   const percent = Math.min(
-    100,
-    Math.round((100 * Number(goal.tokensUsed)) / Math.max(1, Number(goal.budgetTokens)))
+    percentScale,
+    Math.round((percentScale * Number(goal.tokensUsed)) / Math.max(1, Number(goal.budgetTokens)))
   );
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -170,7 +178,7 @@ export function GoalChip() {
         {info && <p className="text-xs text-muted-foreground">{t(info)}</p>}
         <progress
           className="block h-1 w-full overflow-hidden rounded-full accent-foreground"
-          max={100}
+          max={percentScale}
           value={percent}
           aria-label={t("goal.budget")}
         />

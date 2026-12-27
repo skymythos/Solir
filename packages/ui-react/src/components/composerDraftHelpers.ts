@@ -1,7 +1,9 @@
 import type { StreamBlock } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
 
-export interface ComposerSubmitTarget {
+const planPrefix = "/plan ";
+
+interface ComposerSubmitTarget {
   readonly viewKey?: string;
   readonly activeSessionId: string;
   readonly selectedCli: string;
@@ -28,7 +30,7 @@ export function collectSessionUserPrompts(
   return prompts;
 }
 
-export function tryDirectSlashSubmit(
+function tryDirectSlashSubmit(
   trimmed: string,
   activeSessionId: string,
   dispatch: IntentDispatcher["dispatch"]
@@ -43,9 +45,9 @@ export function tryDirectSlashSubmit(
     void dispatch({ kind: "composer.setCollaborationMode", mode: "plan" });
     return { handled: true, remainingPrompt: "" };
   }
-  if (trimmed.startsWith("/plan ")) {
+  if (trimmed.startsWith(planPrefix)) {
     void dispatch({ kind: "composer.setCollaborationMode", mode: "plan" });
-    return { handled: false, remainingPrompt: trimmed.slice(6).trim() };
+    return { handled: false, remainingPrompt: trimmed.slice(planPrefix.length).trim() };
   }
   return { handled: false, remainingPrompt: trimmed };
 }
@@ -80,7 +82,7 @@ export function dispatchComposerSubmit(
   });
 }
 
-export interface PromptHistoryStep {
+interface PromptHistoryStep {
   readonly nextDraft: string;
   readonly nextIndex: number | null;
   readonly saveDraft?: string;

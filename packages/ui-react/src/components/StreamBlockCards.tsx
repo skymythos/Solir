@@ -1,3 +1,4 @@
+import { approvalStatus, turnPhase } from "@solir/protocol";
 import { MessageActions } from "./MessageActions";
 import { CliBrandIcon, resolveCliDisplayName } from "./CliBrandIcon";
 import type { StreamBlock } from "@solir/protocol";
@@ -12,7 +13,8 @@ import { Button } from "./ui/button";
 export type TranslateFn = (key: MessageKey) => string;
 
 function resolveApprovalBadge(status: string, t: TranslateFn) {
-  if (status === "approved") return { variant: "ok" as const, label: t("approval.approved") };
+  if (status === approvalStatus.approved)
+    return { variant: "ok" as const, label: t("approval.approved") };
   return { variant: "destructive" as const, label: t("approval.rejected") };
 }
 
@@ -106,7 +108,7 @@ export function AssistantMessageBlock(p: {
   onOpenSideChat: () => void;
 }) {
   const isStreaming = Boolean(p.block.streaming);
-  const isCommentary = p.block.meta?.phase === "commentary";
+  const isCommentary = p.block.meta?.phase === turnPhase.commentary;
   if (isCommentary) {
     return (
       <div

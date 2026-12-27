@@ -1,4 +1,8 @@
+import { turnPhase } from "@solir/protocol";
+import { millis } from "./units";
 import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
+
+const secondsPerMinute = 60;
 
 export type TurnBlockRole = "bubble" | "final" | "commentary" | "work" | "keep";
 
@@ -44,7 +48,7 @@ export function isBlockFailed(block: StreamBlock): boolean {
   return hasNonZeroExit(meta);
 }
 
-export function isDescriptorFailed(block: BlockStructuralDescriptor): boolean {
+function isDescriptorFailed(block: BlockStructuralDescriptor): boolean {
   if (block.isError || block.status === "rejected") return true;
   if (block.toolStatus && FAILED_TOOL_STATUSES.has(block.toolStatus)) return true;
   if (block.hasExitCode) {
@@ -71,7 +75,7 @@ function classifyNoticeRole(block: BlockStructuralDescriptor): TurnBlockRole {
 }
 
 function classifyTextRole(block: BlockStructuralDescriptor): TurnBlockRole {
-  if (block.phase === "commentary") return "commentary";
+  if (block.phase === turnPhase.commentary) return "commentary";
   return "final";
 }
 
@@ -91,11 +95,11 @@ export function classifyBlockRole(block: BlockStructuralDescriptor): TurnBlockRo
 
 export function formatShortDuration(durationMs: number): string {
   if (durationMs <= 0) return "";
-  if (durationMs < 1000) return `${Math.max(1, Math.round(durationMs))}ms`;
-  const totalSec = Math.round(durationMs / 1000);
-  if (totalSec < 60) return `${totalSec}s`;
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
+  if (durationMs < millis.second) return `${Math.max(1, Math.round(durationMs))}ms`;
+  const totalSec = Math.round(durationMs / millis.second);
+  if (totalSec < secondsPerMinute) return `${totalSec}s`;
+  const mins = Math.floor(totalSec / secondsPerMinute);
+  const secs = totalSec % secondsPerMinute;
   if (secs === 0) return `${mins}m`;
   return `${mins}m ${secs}s`;
 }

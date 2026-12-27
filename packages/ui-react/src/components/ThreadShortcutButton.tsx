@@ -7,7 +7,7 @@ import { useOptionalSlice, useOptionalStaveGraph } from "../primitives/StaveCont
 const THREAD_SESSION_ID_RE = /^sess-[a-zA-Z0-9_-]{6,}$/;
 const THREAD_SESSION_SPLIT_RE = /\b(sess-[a-zA-Z0-9_-]{6,})\b/g;
 
-export function isThreadSessionId(raw: string): boolean {
+function isThreadSessionId(raw: string): boolean {
   return THREAD_SESSION_ID_RE.test(raw.trim());
 }
 

@@ -1,3 +1,4 @@
+import { imageZoom } from "../lib/imageMarkup";
 import { ImageDownload } from "./ImageDownload";
 import { ChevronLeft, ChevronRight, Minus, Plus, ScanLine } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -61,7 +62,7 @@ function GalleryZoom({ item, edit, zoom, change, url }: ZoomProps) {
         size="icon-sm"
         variant="ghost"
         aria-label={t("media.zoomOut")}
-        disabled={zoom <= 25}
+        disabled={zoom <= imageZoom.minimum}
         onClick={() => change(-25)}
       >
         <Minus />
@@ -80,7 +81,7 @@ function GalleryZoom({ item, edit, zoom, change, url }: ZoomProps) {
         size="icon-sm"
         variant="ghost"
         aria-label={t("media.zoomIn")}
-        disabled={zoom >= 400}
+        disabled={zoom >= imageZoom.maximum}
         onClick={() => change(25)}
       >
         <Plus />

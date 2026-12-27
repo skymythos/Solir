@@ -10,6 +10,8 @@ import type { GalleryImage } from "../lib/imageMarkup";
 import { ImageGallery, PictureStatus } from "./ImageGallery";
 import { Button } from "./ui/button";
 
+const imageSuffixLength = 8;
+
 export function ImageMenuEntry({ close }: { readonly close: () => void }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
@@ -51,7 +53,11 @@ export function GeneratedImageCard({ block }: { readonly block: StreamBlock }) {
   return (
     <ImageResult
       block={block}
-      item={{ path, sessionId: block.sessionId, name: "image-" + block.id.slice(-8) + ".png" }}
+      item={{
+        path,
+        sessionId: block.sessionId,
+        name: "image-" + block.id.slice(-imageSuffixLength) + ".png",
+      }}
     />
   );
 }
@@ -112,7 +118,7 @@ function ImageResult({
       if (path && meta.toolKind === "image_generation")
         items.set(path, {
           path,
-          name: "image-" + id.slice(-8) + ".png",
+          name: "image-" + id.slice(-imageSuffixLength) + ".png",
           sessionId: block.sessionId,
         });
     }

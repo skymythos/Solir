@@ -1,10 +1,11 @@
+import { attachmentLimits } from "@solir/stave";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { GalleryHeader, GalleryFooter } from "./ImageGalleryTools";
 import type { ImageMark } from "@solir/stave";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { usePicture } from "../primitives/usePicture";
-import { annotatedImage, type GalleryImage } from "../lib/imageMarkup";
+import { imageZoom, annotatedImage, type GalleryImage } from "../lib/imageMarkup";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent } from "./ui/dialog";
 import { ImageCanvas } from "./ImageCanvas";
@@ -66,9 +67,10 @@ function Frame({ item, next, index, total, close, annotate }: FrameProps) {
   const [broken, fail] = useState(false);
   const draft = useAnnotationSave(item, close);
   const url = imageSource(data, edit, broken);
-  const change = (by: number) => scale((value) => Math.min(400, Math.max(25, value + by)));
+  const change = (by: number) =>
+    scale((value) => Math.min(imageZoom.maximum, Math.max(imageZoom.minimum, value + by)));
   function add(mark: ImageMark) {
-    if (marks.length >= 32) return report(t("media.max"));
+    if (marks.length >= attachmentLimits.marks) return report(t("media.max"));
     update([...marks, mark]);
     select(marks.length);
     report("");

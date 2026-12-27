@@ -1,3 +1,4 @@
+import { turnPhase } from "@solir/protocol";
 import { browserNotes } from "../lib/browserNotes";
 import { useSlice } from "../primitives/StaveContext";
 import { SentMessageEditor } from "./SentMessageEditor";
@@ -11,7 +12,7 @@ import type { TranslateFn } from "./StreamBlockCards";
 export function UserMessageBubble(props: Parameters<typeof BubbleContent>[0]) {
   const { block } = props;
   const edit = useSlice((s) => s.historyActions[block.sessionId]);
-  if (block.meta?.phase === "goal_continuation")
+  if (block.meta?.phase === turnPhase.goalContinuation)
     return (
       <div className="flex min-w-0 items-center gap-2 py-1.5 text-xs text-muted-foreground">
         <Target aria-hidden="true" className="size-3.5 shrink-0" />

@@ -23,6 +23,8 @@ import {
 } from "../lib/draftFormatting";
 import { useI18n } from "../i18n";
 
+const visibleStyleCount = 4;
+
 export function draftSelection(input: HTMLTextAreaElement): DraftRange {
   return { text: input.value, start: input.selectionStart, end: input.selectionEnd };
 }
@@ -232,7 +234,7 @@ function TextStyles({
         <option disabled value="">
           {t("format.style")}
         </option>
-        {styles.slice(0, 4).map((key) => (
+        {styles.slice(0, visibleStyleCount).map((key) => (
           <option key={key} value={key}>
             {t(formatLabels[key])}
           </option>

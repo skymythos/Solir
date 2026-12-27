@@ -5,6 +5,8 @@ import type { AppRequest } from "../lib/appProtocol";
 import { useStaveGraph } from "../primitives/StaveContext";
 import { useI18n } from "../i18n";
 import { Button } from "./ui/button";
+
+const maximumMessageChars = 32_768;
 const labels = {
   link: "appFrame.link",
   message: "appFrame.followup",
@@ -35,7 +37,7 @@ export function AppReview({
           readOnly={link}
           value={text}
           onChange={(e) => edit(e.target.value)}
-          maxLength={32768}
+          maxLength={maximumMessageChars}
         />
       </label>
       {failed && (

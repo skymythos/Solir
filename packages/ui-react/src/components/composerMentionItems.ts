@@ -1,5 +1,6 @@
 import type { SkillInfo, WorkspaceFileNode } from "@solir/protocol";
 import {
+  referenceLimits,
   browserReference,
   mentionSessions,
   type ComposerReference,
@@ -8,8 +9,12 @@ import {
 } from "@solir/stave";
 import type { MessageKey, TranslateFn } from "../i18n";
 
+const suggestionCount = 30;
+const defaultFiles = 5;
+const maximumResults = 60;
+
 export type MentionCategory = Exclude<ReferenceKind, "paste" | "review" | "checks">;
-export type TrailingMention = {
+type TrailingMention = {
   readonly trigger: "@" | "$";
   readonly query: string;
   readonly start: number;
@@ -72,7 +77,7 @@ function reference(
   { detail, text }: { detail: string; text: string }
 ): MentionItem {
   const id = type + ":" + key;
-  const name = label.slice(0, 512);
+  const name = label.slice(0, referenceLimits.label);
   return { type, id, label: name, detail, reference: { id, kind: type, label: name, text } };
 }
 
@@ -109,7 +114,7 @@ function chatRefs(state: StaveState): MentionItem[] {
     type: "chat",
     id: "chat:" + s.id,
     sessionId: s.id,
-    label: s.title.slice(0, 512),
+    label: s.title.slice(0, referenceLimits.label),
     detail: s.branch || s.cli,
   }));
 }
@@ -217,7 +222,7 @@ export function mentionItems(
   category?: MentionCategory
 ): MentionItem[] {
   const q = mention.query.toLowerCase();
-  if (mention.trigger === "$") return ranked(skillItems(state.skills), q).slice(0, 30);
+  if (mention.trigger === "$") return ranked(skillItems(state.skills), q).slice(0, suggestionCount);
   const sections: MentionItem[] = categories.map((key) => ({
     id: "section:" + key,
     type: "category",
@@ -226,12 +231,13 @@ export function mentionItems(
     detail: "",
   }));
   const files = fileRefs(projectFiles(state, q));
-  if (!category && !q) return [...sections, ...files.filter((x) => x.type === "file").slice(0, 5)];
+  if (!category && !q)
+    return [...sections, ...files.filter((x) => x.type === "file").slice(0, defaultFiles)];
   const items = [...files, ...chatRefs(state), ...agentRefs(state), ...browserRefs(state)];
   if (category)
     return ranked(
       items.filter((x) => x.type === category),
       q
-    ).slice(0, 60);
-  return [...ranked(items, q).slice(0, 30), ...ranked(sections, q)];
+    ).slice(0, maximumResults);
+  return [...ranked(items, q).slice(0, suggestionCount), ...ranked(sections, q)];
 }

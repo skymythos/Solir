@@ -16,6 +16,8 @@ import { formatShortDuration, isBlockFailed } from "../lib/turnActivityModel";
 import { cn } from "../lib/utils";
 import { ToolResult } from "./ToolResult";
 
+const collapsedSourceCount = 3;
+
 function SourceItem({ source }: { readonly source: WebSource }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
@@ -50,7 +52,7 @@ function SourceItem({ source }: { readonly source: WebSource }) {
 function WebResults({ data }: { readonly data: WebActivity }) {
   const { t } = useI18n();
   const [more, setMore] = useState(false);
-  let sources: readonly WebSource[] = data.sources.slice(0, 3);
+  let sources: readonly WebSource[] = data.sources.slice(0, collapsedSourceCount);
   if (more) sources = data.sources;
   return (
     <div className="solir-thin-scroll max-h-80 overflow-y-auto border-t border-border/55 p-1.5">
@@ -72,7 +74,7 @@ function WebResults({ data }: { readonly data: WebActivity }) {
           <SourceItem key={s.url} source={s} />
         ))}
       </ul>
-      {data.sources.length > 3 && (
+      {data.sources.length > collapsedSourceCount && (
         <button
           type="button"
           aria-expanded={more}

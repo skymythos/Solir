@@ -13,7 +13,7 @@ export function useRuntimeIds() {
   return threadRuntimeIds(clis, tools);
 }
 
-export function runtimeOptions(clis: readonly CLIRuntimeInfo[]) {
+function runtimeOptions(clis: readonly CLIRuntimeInfo[]) {
   return threadRuntimeIds(clis).map((id) => {
     const tool = clis.find((c) => c.id === id);
     return {
@@ -24,72 +24,10 @@ export function runtimeOptions(clis: readonly CLIRuntimeInfo[]) {
   });
 }
 
-export interface ProjectCliOption {
-  readonly id: string;
-  readonly name: string;
-  readonly disabled?: boolean;
-}
-
 export function availableRuntimeOptions(clis: readonly CLIRuntimeInfo[]) {
   const all = runtimeOptions(clis);
   if (clis.length === 0) return all;
   return all.filter((opt) => opt.available);
-}
-
-interface ProjectCliSelectProps {
-  readonly value: string;
-  readonly options: readonly ProjectCliOption[];
-  readonly onSelect: (next: string) => void;
-  readonly onConnectTools: () => void;
-  readonly ariaLabel?: string;
-  readonly className?: string;
-  readonly connectTestId: string;
-}
-
-export function ProjectCliSelect({
-  value,
-  options,
-  onSelect,
-  onConnectTools,
-  ariaLabel,
-  className,
-  connectTestId,
-}: ProjectCliSelectProps) {
-  const { t } = useI18n();
-  if (options.length === 0) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className={className}
-        data-testid={connectTestId}
-        onClick={onConnectTools}
-      >
-        {t("thread.tools")}
-      </Button>
-    );
-  }
-  return (
-    <Select value={value} onValueChange={onSelect}>
-      <SelectTrigger aria-label={ariaLabel} className={className}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((o) => (
-          <SelectItem key={o.id} value={o.id} disabled={o.disabled}>
-            <span className="inline-flex items-center gap-2">
-              <CliBrandIcon cliId={o.id} className="size-3.5 shrink-0" />
-              <span>{o.name}</span>
-              {o.disabled && (
-                <span className="text-xs text-muted-foreground">{t("thread.setup")}</span>
-              )}
-            </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
 }
 
 function RuntimeLabel({ id, name }: { readonly id: string; readonly name: string }) {

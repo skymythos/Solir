@@ -21,7 +21,7 @@ export interface BuiltinSlashCommand {
   readonly descKey: MessageKey;
 }
 
-export interface BuiltinSlashCommandContext {
+interface BuiltinSlashCommandContext {
   readonly dispatch: IntentDispatcher["dispatch"];
   readonly activeSessionId: string;
   readonly activeProjectId: string | null;
@@ -31,7 +31,7 @@ export interface BuiltinSlashCommandContext {
   readonly isStreaming?: boolean;
 }
 
-export const BUILTIN_SLASH_COMMANDS: readonly BuiltinSlashCommand[] = [
+const BUILTIN_SLASH_COMMANDS: readonly BuiltinSlashCommand[] = [
   { id: "ide", name: "/ide", descKey: "ide.include" },
   { id: "memories", name: "/memories", descKey: "chatNotes.slash" },
   { id: "image", name: "/image", descKey: "media.generate" },

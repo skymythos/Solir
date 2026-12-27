@@ -4,6 +4,10 @@ import { useI18n } from "../i18n";
 import { buildQuoteExcerpt } from "../lib/quoteFormatting";
 import { useDispatch } from "../primitives/StaveContext";
 
+const minimumQuoteChars = 2;
+const verticalInset = 12;
+const horizontalInset = 16;
+
 interface SelectionTarget {
   readonly top: number;
   readonly left: number;
@@ -34,7 +38,7 @@ function findSelectedBlock(
 ): { readonly host: HTMLElement; readonly text: string } | null {
   if (!container || sel.isCollapsed || sel.rangeCount === 0) return null;
   const text = sel.toString().trim();
-  if (text.length < 2) return null;
+  if (text.length < minimumQuoteChars) return null;
   const anchorHost = findBlockHost(sel.anchorNode);
   const focusHost = findBlockHost(sel.focusNode);
   if (!anchorHost || anchorHost !== focusHost || !container.contains(anchorHost)) return null;
@@ -51,8 +55,11 @@ function readSelectionTarget(container: HTMLDivElement | null): SelectionTarget 
   const rect = sel.getRangeAt(0).getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
   return {
-    top: Math.max(12, rect.top - 40),
-    left: Math.min(Math.max(16, rect.left + rect.width / 2), window.innerWidth - 16),
+    top: Math.max(verticalInset, rect.top - 40),
+    left: Math.min(
+      Math.max(horizontalInset, rect.left + rect.width / 2),
+      window.innerWidth - horizontalInset
+    ),
     blockId,
     role: resolveQuoteRole(match.host.dataset.blockRole),
     sourceLabel: match.host.dataset.blockSource ?? "Solir",

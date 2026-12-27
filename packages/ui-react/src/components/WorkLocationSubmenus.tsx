@@ -23,7 +23,7 @@ export function resolveStatusDotColor(
   return "var(--warn)";
 }
 
-export const STATE_COLOR_VAR: Readonly<Record<ConnectorConnectionStateName, string>> = {
+const STATE_COLOR_VAR: Readonly<Record<ConnectorConnectionStateName, string>> = {
   online: "var(--ok)",
   connecting: "var(--warn)",
   offline: "var(--muted-foreground)",

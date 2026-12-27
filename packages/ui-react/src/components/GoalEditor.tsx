@@ -6,13 +6,16 @@ import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
+const maximumTokenBudget = 10000000;
+const maximumObjectiveCharacters = 12000;
+
 function validGoal(objective: string, budget: number, tooLong: boolean) {
   return (
     !tooLong &&
     Boolean(objective.trim()) &&
     Number.isSafeInteger(budget) &&
     budget > 0 &&
-    budget <= 10000000
+    budget <= maximumTokenBudget
   );
 }
 function useGoalEditor(sheet: GoalSheet) {
@@ -27,7 +30,7 @@ function useGoalEditor(sheet: GoalSheet) {
   const budget = Number(raw);
   const changed = sheet.version !== version;
   const editable = mode !== "resume" && mode !== "clear";
-  const tooLong = Array.from(objective).length > 12000;
+  const tooLong = Array.from(objective).length > maximumObjectiveCharacters;
   const invalid = editable && !validGoal(objective, budget, tooLong);
   const cancel = () => void dispatch({ kind: "session.goal", action: "cancel" });
   const submit = () => {
@@ -111,7 +114,7 @@ function Objective({ model }: { model: ReturnType<typeof useGoalEditor> }) {
             value={objective}
             placeholder={t("goal.intro")}
             aria-label={t("goal.title")}
-            maxLength={12000}
+            maxLength={maximumObjectiveCharacters}
             disabled={busy}
             className="min-h-28 resize-y rounded-xl border border-border bg-background p-3 text-sm outline-none focus:border-foreground/40"
             onChange={(e) => setObjective(e.target.value)}
@@ -126,7 +129,7 @@ function Objective({ model }: { model: ReturnType<typeof useGoalEditor> }) {
               className="w-32 rounded-lg bg-secondary px-2 py-1.5 text-right tabular-nums"
               type="number"
               min={1}
-              max={10000000}
+              max={maximumTokenBudget}
               value={raw}
               onChange={(e) => setBudget(e.target.value)}
               disabled={busy}

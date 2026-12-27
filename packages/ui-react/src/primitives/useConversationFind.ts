@@ -1,3 +1,4 @@
+import { searchLimits } from "../lib/searchLimits";
 import { useEffect, type RefObject } from "react";
 import type { ConversationFind, ConversationMatch } from "@solir/stave";
 import {
@@ -9,6 +10,8 @@ import { useBlock, useDispatch, useSlice, useStaveGraph } from "./StaveContext";
 
 export type ConversationViewport = RefObject<HTMLDivElement | null>;
 import { highlightVisible, markMatch, sideSelector } from "./conversationHighlight";
+
+const locateFrameBudget = 80;
 
 function findShortcut(e: KeyboardEvent) {
   if (e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey) return false;
@@ -31,6 +34,7 @@ function allowShortcut(e: KeyboardEvent, side: boolean) {
 
 export function useFindCommands(sid: string, find: ConversationFind | undefined) {
   const dispatch = useDispatch();
+  const { scheduler } = useStaveGraph();
   const side = useSlice((s) => Boolean(s.sessions.find((row) => row.id === sid)?.sideChat));
   useEffect(() => {
     if (!sid) return;
@@ -44,31 +48,32 @@ export function useFindCommands(sid: string, find: ConversationFind | undefined)
   }, [sid, dispatch, side]);
   useEffect(() => {
     if (find?.status !== "pending") return;
-    const id = setTimeout(
-      () => void dispatch({ kind: "conversation.find", action: "search", sessionId: sid }),
-      160
+    const id = scheduler.schedule(
+      "conversationFind",
+      () => void dispatch({ kind: "conversation.find", action: "search", sessionId: sid })
     );
-    return () => clearTimeout(id);
-  }, [dispatch, sid, find]);
+    return () => id.cancel();
+  }, [scheduler, dispatch, sid, find]);
 }
 
 export function useSidebarHistory(query: string) {
   const dispatch = useDispatch();
+  const { scheduler } = useStaveGraph();
   const blocked = useSlice(
     (s) => s.spotlightOpen || !s.connected || s.sidebarEnvFilter === "remote"
   );
-  const enabled = !blocked && query.length >= 2;
+  const enabled = !blocked && query.length >= searchLimits.minimumChars;
   const active = useSlice((s) => s.sessionSearchQuery === query);
   const busy = useSlice((s) => s.sessionSearchBusy);
   const results = useSlice((s) => s.sessionSearchHits);
   useEffect(() => {
     if (!enabled) return;
-    const handle = setTimeout(
-      () => void dispatch({ kind: "session.search", query, limit: 8 }),
-      180
+    const handle = scheduler.schedule(
+      "sessionHistorySearch",
+      () => void dispatch({ kind: "session.search", query, limit: searchLimits.suggestions })
     );
-    return () => clearTimeout(handle);
-  }, [dispatch, enabled, query]);
+    return () => handle.cancel();
+  }, [scheduler, dispatch, enabled, query]);
   if (!enabled) return { busy: false, results: [] };
   if (!active) return { busy: true, results: [] };
   return { busy, results };
@@ -86,7 +91,7 @@ function reveal(el: HTMLDivElement, hit: ConversationMatch, text: string) {
       return;
     }
     if (frames % 8 === 0) scrollViewportToBlock(el, hit.blockId, true);
-    if (++frames < 80) id = requestAnimationFrame(locate);
+    if (++frames < locateFrameBudget) id = requestAnimationFrame(locate);
   };
   id = requestAnimationFrame(locate);
   return () => {
@@ -121,6 +126,7 @@ function canPage(present: boolean, loading?: boolean, failed?: boolean) {
 export function useFindLocation(viewport: ConversationViewport, find?: ConversationFind) {
   usePassiveHits(viewport, find);
   const dispatch = useDispatch();
+  const { scheduler } = useStaveGraph();
   const sid = useSlice((s) => s.activeSessionId);
   const hit = find?.hits[find.index];
   const block = useBlock(hit?.blockId ?? "");
@@ -155,11 +161,11 @@ export function useFindLocation(viewport: ConversationViewport, find?: Conversat
   }, [viewport, hit, present, text, find?.status]);
   useEffect(() => {
     if (!find?.jumpOnly || !present) return;
-    const id = setTimeout(
-      () => void dispatch({ kind: "conversation.find", action: "close", sessionId: sid }),
-      2400
+    const id = scheduler.schedule(
+      "dismissJump",
+      () => void dispatch({ kind: "conversation.find", action: "close", sessionId: sid })
     );
-    return () => clearTimeout(id);
-  }, [dispatch, find, present, sid]);
+    return () => id.cancel();
+  }, [scheduler, dispatch, find, present, sid]);
   return loadingStatus(Boolean(hit && !present), page?.failed);
 }

@@ -9,6 +9,8 @@ import { CopyButton } from "./CopyButton";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
+const doubleClickCount = 2;
+
 type Edit = StaveState["historyActions"][string];
 
 export function useRevisionStatus(action: Edit) {
@@ -26,7 +28,7 @@ export function useRevisionStatus(action: Edit) {
   };
 }
 
-export function EditNotice({ action }: { readonly action: Edit }) {
+function EditNotice({ action }: { readonly action: Edit }) {
   const { t } = useI18n();
   const { changed, busy, uncertain } = useRevisionStatus(action);
   if (uncertain) return <span role="alert">{t("history.uncertain")}</span>;
@@ -76,7 +78,7 @@ function EditorSend({ item }: { readonly item: Edit }) {
       type="button"
       disabled={disabled}
       onClick={(event) => {
-        if (event.detail < 2) submit();
+        if (event.detail < doubleClickCount) submit();
       }}
     >
       {item.pending && <LoaderCircle className="motion-safe:animate-spin" />}
