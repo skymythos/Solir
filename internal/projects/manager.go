@@ -2,8 +2,9 @@ package projects
 
 import (
 	"path/filepath"
-	"strings"
 	"sync"
+
+	"github.com/SkyMythos-ai/skybot/internal/identifier"
 )
 
 type Manager struct {
@@ -30,12 +31,7 @@ func (m *Manager) knowledgeLock(projectID string) *sync.Mutex {
 }
 
 func (m *Manager) projectDir(projectID string) string {
-	safe := strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
-			return r
-		}
-		return '_'
-	}, projectID)
+	safe := identifier.Segment(projectID, '_')
 	if safe == "" {
 		safe = "default"
 	}

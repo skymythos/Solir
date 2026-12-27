@@ -1,4 +1,4 @@
-package projects
+package pullrequest
 
 import (
 	"context"
@@ -145,7 +145,7 @@ type reviewReceipt struct {
 	}
 }
 type githubBranch struct {
-	bin    string
+	cli    reviewClient
 	dir    string
 	repo   string
 	branch string
@@ -156,7 +156,7 @@ func (b githubBranch) query(ctx context.Context, operation string, vars map[stri
 	if err != nil {
 		return err
 	}
-	response, err := githubAPI(ctx, b.bin, b.dir, raw)
+	response, err := b.cli.GraphQL(ctx, b.dir, raw)
 	if err != nil {
 		return errors.New("GitHub did not confirm the request")
 	}

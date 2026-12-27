@@ -13,7 +13,7 @@ func TestCommitReviewPinnedToLocalHistory(t *testing.T) {
 	ctx := t.Context()
 	first := strings.TrimSpace(runWorktreeTestGit(t, dir, "rev-parse", "HEAD"))
 	empty, err := CommitParent(ctx, dir, first)
-	if err != nil || empty == first || !isValidGitHexSHA(empty) {
+	if err != nil || empty == first || !IsValidGitHexSHA(empty) {
 		t.Fatalf("root parent %s: %v", empty, err)
 	}
 	runWorktreeTestGit(t, dir, "checkout", "-b", "other")

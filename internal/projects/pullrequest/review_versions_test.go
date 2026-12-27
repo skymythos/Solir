@@ -1,10 +1,8 @@
-package projects
+package pullrequest
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -21,17 +19,13 @@ func TestGitHubReviewCommitUsesOnlyRecordedVersions(t *testing.T) {
 	if err != nil || len(snapshot.Commits) != 1 || snapshot.Commits[0].ParentSHA != parent {
 		t.Fatalf("versions: %v", err)
 	}
-	previous := ghExecFn
 	reads := 0
-	ghExecFn = func(ctx context.Context, bin, path string, args ...string) (string, string, error) {
-		if args[0] != "api" {
-			return previous(ctx, bin, path, args...)
-		}
-		if !slices.Equal(args, []string{"api", "--hostname", "github.com", "--method", "GET", "repos/example/repo/commits/" + sha}) {
-			t.Fatalf("unexpected route %v", args)
+	f.fetch = func(endpoint string) string {
+		if endpoint != "repos/example/repo/commits/"+sha {
+			t.Fatalf("unexpected route %v", endpoint)
 		}
 		reads++
-		return fmt.Sprintf(`{"sha":"%s","parents":[{"sha":"%s"}],"files":[{"filename":"a.md","patch":"+first","status":"modified","additions":1}]}`, sha, parent), "", nil
+		return fmt.Sprintf(`{"sha":"%s","parents":[{"sha":"%s"}],"files":[{"filename":"a.md","patch":"+first","status":"modified","additions":1}]}`, sha, parent)
 	}
 	a := GitHubReviewAction{Action: "files", Number: 42, Revision: snapshot.Revision, CommitSHA: sha}
 	review, err := ReviewGitHubPR(t.Context(), dir, dir, a)

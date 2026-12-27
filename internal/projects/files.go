@@ -1,18 +1,14 @@
 package projects
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"mime"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 const (
@@ -36,134 +32,6 @@ var skippedWorkspaceDirs = map[string]struct{}{
 	".worktree":    {},
 	".pnpm-store":  {},
 	".DS_Store":    {},
-}
-
-// workspaceScope is a parsed, closed-set workspace scope produced once at L0 entrypoints.
-type workspaceScope string
-
-const (
-	scopeInputs    workspaceScope = "inputs"
-	scopeArtifacts workspaceScope = "artifacts"
-	scopeProject   workspaceScope = "project"
-)
-
-func parseWorkspaceScope(raw string) (workspaceScope, error) {
-	switch workspaceScope(raw) {
-	case scopeInputs, scopeArtifacts, scopeProject:
-		return workspaceScope(raw), nil
-	default:
-		return "", fmt.Errorf("invalid workspace scope %q", raw)
-	}
-}
-
-func formatRevision(info os.FileInfo) string {
-	if info == nil || info.IsDir() {
-		return ""
-	}
-	return fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
-}
-
-func (m *Manager) resolveScopeRoot(projectID string, scope workspaceScope, sessionID string) (string, error) {
-	switch scope {
-	case scopeInputs, scopeArtifacts:
-		return m.workspaceScopeDir(projectID, string(scope)), nil
-	case scopeProject:
-		if m.resolveDir == nil {
-			return "", errors.New("project directory is not configured")
-		}
-		return m.resolveDir(projectID, sessionID)
-	default:
-		return "", errors.New("invalid workspace scope")
-	}
-}
-
-func (m *Manager) resolveWorkspacePath(projectID string, scope workspaceScope, sessionID, trimmedRelPath string, allowEmpty bool) (rootAbs, targetAbs, cleanRel string, err error) {
-	root, err := m.resolveScopeRoot(projectID, scope, sessionID)
-	if err != nil {
-		return "", "", "", err
-	}
-	evalRoot, err := evalWorkspaceRoot(root)
-	if err != nil {
-		return "", "", "", err
-	}
-
-	cleaned, isEmpty, err := cleanWorkspaceRelPath(trimmedRelPath, allowEmpty)
-	if err != nil {
-		return "", "", "", err
-	}
-	if isEmpty {
-		return evalRoot, evalRoot, "", nil
-	}
-
-	if scope == scopeProject && !sourcePathAllowed(filepath.ToSlash(cleaned)) {
-		return "", "", "", errors.New("protected workspace path")
-	}
-	candidate := filepath.Join(evalRoot, cleaned)
-	if !pathWithinRoot(evalRoot, candidate) {
-		return "", "", "", fmt.Errorf("path escapes workspace root: %q", trimmedRelPath)
-	}
-	if err := verifySymlinkAncestors(evalRoot, candidate); err != nil {
-		return "", "", "", err
-	}
-	return evalRoot, candidate, filepath.ToSlash(cleaned), nil
-}
-
-func evalWorkspaceRoot(root string) (string, error) {
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return "", err
-	}
-	if resolved, rErr := filepath.EvalSymlinks(absRoot); rErr == nil {
-		return resolved, nil
-	}
-	return absRoot, nil
-}
-
-func cleanWorkspaceRelPath(trimmed string, allowEmpty bool) (cleaned string, isEmpty bool, err error) {
-	if trimmed == "" {
-		if allowEmpty {
-			return "", true, nil
-		}
-		return "", false, fmt.Errorf("invalid relative file path %q", trimmed)
-	}
-	if filepath.IsAbs(trimmed) || strings.ContainsRune(trimmed, '\\') {
-		return "", false, fmt.Errorf("invalid relative file path %q", trimmed)
-	}
-	cleaned = filepath.Clean(trimmed)
-	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) || strings.HasPrefix(cleaned, "../") {
-		return "", false, fmt.Errorf("path traversal rejected: %q", trimmed)
-	}
-	return cleaned, false, nil
-}
-
-func pathWithinRoot(rootAbs, targetAbs string) bool {
-	rel, err := filepath.Rel(rootAbs, targetAbs)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
-}
-
-func verifySymlinkAncestors(evalRoot, candidate string) error {
-	// Walk upward until we hit an existing path, then verify EvalSymlinks stays within evalRoot.
-	cur := candidate
-	for {
-		if _, err := os.Lstat(cur); err == nil {
-			resolved, rErr := filepath.EvalSymlinks(cur)
-			if rErr != nil {
-				return rErr
-			}
-			if resolved != cur || !pathWithinRoot(evalRoot, resolved) {
-				return fmt.Errorf("symlink escapes workspace root: %q", candidate)
-			}
-			return nil
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur || len(parent) < len(evalRoot) {
-			return nil
-		}
-		cur = parent
-	}
 }
 
 // ListWorkspaceFiles returns directories and files under the requested workspace scope.
@@ -262,17 +130,7 @@ func buildSessionFileEntry(rootAbs, p, scope string, d fs.DirEntry) (SessionFile
 		}, true
 	}
 	mediaType, isText := detectFileMetaFromPath(slashRel, p, fInfo.Size())
-	return SessionFileEntry{
-		Scope:     scope,
-		Path:      slashRel,
-		Name:      d.Name(),
-		Kind:      "file",
-		MediaType: mediaType,
-		Text:      isText,
-		Revision:  formatRevision(fInfo),
-		Size:      fInfo.Size(),
-		UpdatedAt: fInfo.ModTime().UTC(),
-	}, true
+	return workspaceEntry(scope, slashRel, fInfo, mediaType, isText), true
 }
 
 func sortWorkspaceEntries(entries []SessionFileEntry) {
@@ -285,130 +143,6 @@ func sortWorkspaceEntries(entries []SessionFileEntry) {
 		}
 		return entries[i].Path < entries[j].Path
 	})
-}
-
-// ReadWorkspaceFile reads up to maxBytes of a file in the requested scope.
-func (m *Manager) ReadWorkspaceFile(projectID, scope, sessionID, relPath string, maxBytes int64) ([]byte, SessionFileEntry, error) {
-	parsedScope, err := parseWorkspaceScope(scope)
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	return m.readWorkspaceFileValidated(projectID, parsedScope, strings.TrimSpace(sessionID), strings.TrimSpace(relPath), maxBytes)
-}
-
-func (m *Manager) readWorkspaceFileValidated(projectID string, scope workspaceScope, sessionID, trimmedRelPath string, maxBytes int64) ([]byte, SessionFileEntry, error) {
-	if maxBytes <= 0 {
-		maxBytes = defaultMaxReadBytes
-	}
-	_, target, cleanRel, err := m.resolveWorkspacePath(projectID, scope, sessionID, trimmedRelPath, false)
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	info, err := os.Lstat(target)
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
-		return nil, SessionFileEntry{}, errors.New("unsupported file type")
-	}
-
-	f, err := os.Open(target)
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	defer func() { _ = f.Close() }()
-
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	if int64(len(data)) > maxBytes {
-		data = data[:maxBytes]
-	}
-
-	mediaType, isText := detectFileMeta(cleanRel, data)
-	entry := SessionFileEntry{
-		Scope:     string(scope),
-		Path:      cleanRel,
-		Name:      filepath.Base(cleanRel),
-		Kind:      "file",
-		MediaType: mediaType,
-		Text:      isText,
-		Revision:  formatRevision(info),
-		Size:      info.Size(),
-		UpdatedAt: info.ModTime().UTC(),
-	}
-	return data, entry, nil
-}
-
-// OpenWorkspaceFileForRaw opens a workspace file (or index.html inside a directory) for streaming HTTP responses.
-func (m *Manager) OpenWorkspaceFileForRaw(projectID, scope, sessionID, relPath string) (*os.File, SessionFileEntry, error) {
-	parsedScope, err := parseWorkspaceScope(scope)
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	trimmedRel := strings.TrimSpace(relPath)
-	rootAbs, target, cleanRel, err := m.resolveWorkspacePath(projectID, parsedScope, strings.TrimSpace(sessionID), trimmedRel, trimmedRel == "")
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	info, err := os.Lstat(target)
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, SessionFileEntry{}, errors.New("unsupported symlink file")
-	}
-	if info.IsDir() {
-		target, info, cleanRel, err = resolveDirectoryIndexFile(rootAbs, target, cleanRel)
-		if err != nil {
-			return nil, SessionFileEntry{}, err
-		}
-	}
-	if !info.Mode().IsRegular() {
-		return nil, SessionFileEntry{}, errors.New("unsupported file type")
-	}
-	return openRegularWorkspaceFile(target, string(parsedScope), cleanRel, info)
-}
-
-func resolveDirectoryIndexFile(rootAbs, dirTarget, cleanRel string) (string, os.FileInfo, string, error) {
-	for _, idxName := range []string{"index.html", "index.htm"} {
-		cand := filepath.Join(dirTarget, idxName)
-		cInfo, cErr := os.Lstat(cand)
-		if cErr == nil && cInfo.Mode()&os.ModeSymlink == 0 && cInfo.Mode().IsRegular() && pathWithinRoot(rootAbs, cand) {
-			foundRel := idxName
-			if cleanRel != "" {
-				foundRel = cleanRel + "/" + idxName
-			}
-			return cand, cInfo, foundRel, nil
-		}
-	}
-	return "", nil, "", os.ErrNotExist
-}
-
-func openRegularWorkspaceFile(target, scope, cleanRel string, info os.FileInfo) (*os.File, SessionFileEntry, error) {
-	f, err := os.Open(target)
-	if err != nil {
-		return nil, SessionFileEntry{}, err
-	}
-	sample := make([]byte, 512)
-	n, _ := io.ReadFull(f, sample)
-	if _, sErr := f.Seek(0, io.SeekStart); sErr != nil {
-		_ = f.Close()
-		return nil, SessionFileEntry{}, sErr
-	}
-	mediaType, isText := detectFileMeta(cleanRel, sample[:n])
-	return f, SessionFileEntry{
-		Scope:     scope,
-		Path:      cleanRel,
-		Name:      filepath.Base(cleanRel),
-		Kind:      "file",
-		MediaType: mediaType,
-		Text:      isText,
-		Revision:  formatRevision(info),
-		Size:      info.Size(),
-		UpdatedAt: info.ModTime().UTC(),
-	}, nil
 }
 
 // WriteWorkspaceFile atomically writes data to a jailed workspace path with optional optimistic revision checking.
@@ -474,26 +208,10 @@ func atomicWriteWorkspaceFile(target string, data []byte) error {
 
 func buildWrittenFileEntry(scope, cleanRel, target string, data []byte) SessionFileEntry {
 	info, err := os.Stat(target)
-	var size int64
-	updated := time.Now().UTC()
-	rev := ""
-	if err == nil && info != nil {
-		size = info.Size()
-		updated = info.ModTime().UTC()
-		rev = formatRevision(info)
+	if err != nil {
+		info = nil
 	}
-	mediaType, isText := detectFileMeta(cleanRel, data)
-	return SessionFileEntry{
-		Scope:     scope,
-		Path:      cleanRel,
-		Name:      filepath.Base(cleanRel),
-		Kind:      "file",
-		MediaType: mediaType,
-		Text:      isText,
-		Revision:  rev,
-		Size:      size,
-		UpdatedAt: updated,
-	}
+	return workspaceFileEntry(scope, cleanRel, info, data)
 }
 
 // CreateWorkspaceDir creates a directory (and parents) inside the requested scope.
@@ -566,17 +284,7 @@ func (m *Manager) RenameWorkspacePath(projectID, scope, sessionID, srcRel, dstRe
 		}, nil
 	}
 	mediaType, isText := detectFileMetaFromPath(cleanDst, dstAbs, info.Size())
-	return SessionFileEntry{
-		Scope:     scopeStr,
-		Path:      cleanDst,
-		Name:      filepath.Base(cleanDst),
-		Kind:      "file",
-		MediaType: mediaType,
-		Text:      isText,
-		Revision:  formatRevision(info),
-		Size:      info.Size(),
-		UpdatedAt: info.ModTime().UTC(),
-	}, nil
+	return workspaceEntry(scopeStr, cleanDst, info, mediaType, isText), nil
 }
 
 // DeleteWorkspacePath deletes a file or empty directory inside a workspace scope.
@@ -597,132 +305,4 @@ func (m *Manager) deleteWorkspacePathValidated(projectID string, scope workspace
 		return err
 	}
 	return nil
-}
-
-func detectFileMetaFromPath(relPath, absPath string, size int64) (string, bool) {
-	ext := strings.ToLower(filepath.Ext(relPath))
-	if mt, isTxt, known := classifyPathMeta(ext, relPath); known {
-		return mt, isTxt
-	}
-	if size == 0 {
-		return "text/plain; charset=utf-8", true
-	}
-	f, err := os.Open(absPath)
-	if err != nil {
-		return "application/octet-stream", false
-	}
-	defer func() { _ = f.Close() }()
-	buf := make([]byte, 2048)
-	n, _ := io.ReadFull(f, buf)
-	return detectFileMetaFromSample(ext, buf[:n])
-}
-
-func detectFileMeta(relPath string, sample []byte) (string, bool) {
-	ext := strings.ToLower(filepath.Ext(relPath))
-	if mt, isTxt, known := classifyPathMeta(ext, relPath); known {
-		return mt, isTxt
-	}
-	return detectFileMetaFromSample(ext, sample)
-}
-
-func classifyPathMeta(ext, relPath string) (string, bool, bool) {
-	if ext != "" {
-		if mt, isTxt, known := classifyKnownExtension(ext); known {
-			return mt, isTxt, true
-		}
-	}
-	switch strings.ToLower(filepath.Base(relPath)) {
-	case "makefile", "dockerfile", "agents.md", ".gitignore", ".env", ".dockerignore":
-		return "text/plain; charset=utf-8", true, true
-	}
-	return "", false, false
-}
-
-func detectFileMetaFromSample(ext string, sample []byte) (string, bool) {
-	if len(sample) == 0 {
-		return "text/plain; charset=utf-8", true
-	}
-	if !bytes.ContainsRune(sample, 0) && utf8.Valid(sample) {
-		if mt := mime.TypeByExtension(ext); mt != "" {
-			return mt, true
-		}
-		return "text/plain; charset=utf-8", true
-	}
-	if mt := mime.TypeByExtension(ext); mt != "" {
-		return mt, false
-	}
-	return "application/octet-stream", false
-}
-
-type knownExtMeta struct {
-	mediaType string
-	isText    bool
-}
-
-var knownExtensionMap = map[string]knownExtMeta{
-	".md":       {mediaType: "text/markdown; charset=utf-8", isText: true},
-	".markdown": {mediaType: "text/markdown; charset=utf-8", isText: true},
-	".html":     {mediaType: "text/html; charset=utf-8", isText: true},
-	".htm":      {mediaType: "text/html; charset=utf-8", isText: true},
-	".css":      {mediaType: "text/css; charset=utf-8", isText: true},
-	".scss":     {mediaType: "text/css; charset=utf-8", isText: true},
-	".js":       {mediaType: "application/javascript; charset=utf-8", isText: true},
-	".mjs":      {mediaType: "application/javascript; charset=utf-8", isText: true},
-	".cjs":      {mediaType: "application/javascript; charset=utf-8", isText: true},
-	".ts":       {mediaType: "text/plain; charset=utf-8", isText: true},
-	".tsx":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".jsx":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".json":     {mediaType: "application/json; charset=utf-8", isText: true},
-	".yaml":     {mediaType: "text/yaml; charset=utf-8", isText: true},
-	".yml":      {mediaType: "text/yaml; charset=utf-8", isText: true},
-	".toml":     {mediaType: "text/plain; charset=utf-8", isText: true},
-	".go":       {mediaType: "text/plain; charset=utf-8", isText: true},
-	".swift":    {mediaType: "text/plain; charset=utf-8", isText: true},
-	".py":       {mediaType: "text/plain; charset=utf-8", isText: true},
-	".rs":       {mediaType: "text/plain; charset=utf-8", isText: true},
-	".sh":       {mediaType: "text/plain; charset=utf-8", isText: true},
-	".zsh":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".sql":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".txt":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".log":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".c":        {mediaType: "text/plain; charset=utf-8", isText: true},
-	".h":        {mediaType: "text/plain; charset=utf-8", isText: true},
-	".cpp":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".hpp":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".java":     {mediaType: "text/plain; charset=utf-8", isText: true},
-	".kt":       {mediaType: "text/plain; charset=utf-8", isText: true},
-	".rb":       {mediaType: "text/plain; charset=utf-8", isText: true},
-	".php":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".env":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".ini":      {mediaType: "text/plain; charset=utf-8", isText: true},
-	".conf":     {mediaType: "text/plain; charset=utf-8", isText: true},
-	".csv":      {mediaType: "text/csv; charset=utf-8", isText: true},
-	".tsv":      {mediaType: "text/csv; charset=utf-8", isText: true},
-	".xml":      {mediaType: "application/xml; charset=utf-8", isText: true},
-	".svg":      {mediaType: "image/svg+xml", isText: true},
-	".png":      {mediaType: "image/png", isText: false},
-	".jpg":      {mediaType: "image/jpeg", isText: false},
-	".jpeg":     {mediaType: "image/jpeg", isText: false},
-	".gif":      {mediaType: "image/gif", isText: false},
-	".webp":     {mediaType: "image/webp", isText: false},
-	".ico":      {mediaType: "image/x-icon", isText: false},
-	".pdf":      {mediaType: "application/pdf", isText: false},
-	".docx":     {mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", isText: false},
-	".xlsx":     {mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", isText: false},
-	".pptx":     {mediaType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", isText: false},
-	".doc":      {mediaType: "application/msword", isText: false},
-	".xls":      {mediaType: "application/vnd.ms-excel", isText: false},
-	".ppt":      {mediaType: "application/vnd.ms-powerpoint", isText: false},
-	".zip":      {mediaType: "application/zip", isText: false},
-	".mp4":      {mediaType: "video/mp4", isText: false},
-	".mp3":      {mediaType: "audio/mpeg", isText: false},
-	".wav":      {mediaType: "audio/wav", isText: false},
-}
-
-func classifyKnownExtension(ext string) (mediaType string, isText bool, known bool) {
-	meta, ok := knownExtensionMap[ext]
-	if !ok {
-		return "", false, false
-	}
-	return meta.mediaType, meta.isText, true
 }

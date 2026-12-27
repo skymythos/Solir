@@ -11,6 +11,11 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	maxVerificationPatchBytes = 48000
+	minVerificationSHA        = 10
+)
+
 type ThreadPatch struct {
 	Paths []string
 	Diff  string
@@ -66,7 +71,7 @@ func (idx verificationIndex) patch(ctx context.Context, base string) (ThreadPatc
 	if err != nil {
 		return ThreadPatch{}, err
 	}
-	if len(patch) > 48000 || !utf8.ValidString(patch) || strings.Contains(patch, "\nGIT binary patch\n") {
+	if len(patch) > maxVerificationPatchBytes || !utf8.ValidString(patch) || strings.Contains(patch, "\nGIT binary patch\n") {
 		return ThreadPatch{}, errors.New("complete text diff required for automatic review")
 	}
 	return ThreadPatch{paths, patch}, nil
@@ -140,7 +145,7 @@ func (b VerificationBranch) CheckRevision(ctx context.Context, repo string) erro
 	if err := b.checkTarget(ctx, repo); err != nil {
 		return err
 	}
-	if len(b.Commit) < 10 || !strings.HasPrefix(b.Name, verificationPrefix) {
+	if len(b.Commit) < minVerificationSHA || !strings.HasPrefix(b.Name, verificationPrefix) {
 		return errors.New("missing verified commit")
 	}
 	sha, err := RunGit(ctx, repo, "rev-parse", "--verify", "refs/heads/"+b.Name)

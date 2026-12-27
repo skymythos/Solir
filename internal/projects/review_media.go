@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 type ReviewMedia struct {
@@ -124,7 +123,7 @@ func ReviewFileMedia(ctx context.Context, dir, sessionBase, path string, opts Re
 	if mime == "" || !sourcePathAllowed(path) {
 		return ReviewMedia{}, errNoPreview
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := reviewContentBudget.bind(ctx)
 	defer cancel()
 	root, err := requireGitRepoDir(ctx, dir)
 	if err != nil {

@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 )
 
 func TurnFile(ctx context.Context, dir, tree, path string) (SessionFileEntry, []byte, error) {
-	if !isValidGitHexSHA(tree) || !sourcePathAllowed(path) {
+	if !IsValidGitHexSHA(tree) || !sourcePathAllowed(path) {
 		return SessionFileEntry{}, nil, errors.New("invalid snapshot path")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := reviewContentBudget.bind(ctx)
 	defer cancel()
 	root, err := requireGitRepoDir(ctx, dir)
 	if err != nil {

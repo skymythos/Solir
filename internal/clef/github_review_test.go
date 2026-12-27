@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/projects/pullrequest"
 )
 
 func TestConversationWorkbenchAuthority(t *testing.T) {
@@ -61,7 +61,7 @@ func TestGitHubReviewActionBoundary(t *testing.T) {
 		if tc.ok && err != nil {
 			t.Fatalf("rejected %q: %v", tc.action, err)
 		}
-		if !tc.ok && !errors.Is(err, projects.ErrReviewForbidden) {
+		if !tc.ok && !errors.Is(err, pullrequest.ErrReviewForbidden) {
 			t.Fatalf("unexpected result for %q: %v", tc.action, err)
 		}
 		if tc.ok && a.Body != strings.TrimSpace(tc.body) {
@@ -71,13 +71,13 @@ func TestGitHubReviewActionBoundary(t *testing.T) {
 }
 
 func TestGitHubReviewPinsThreadSideAndPatch(t *testing.T) {
-	r := &projects.GitHubReview{
+	r := &pullrequest.GitHubReview{
 		FilesLoaded: true,
-		Threads: []projects.GitHubReviewThread{
+		Threads: []pullrequest.GitHubReviewThread{
 			{ID: "left", Path: "old", OriginalLine: 5, DiffSide: "LEFT", IsOutdated: true},
 			{ID: "right", Path: "new", Line: 6, DiffSide: "RIGHT"},
 		},
-		Files: []projects.GitHubReviewFile{{Path: "new", PreviousPath: "old", Patch: "@@ -5 +6 @@\n-old\n+new"}},
+		Files: []pullrequest.GitHubReviewFile{{Path: "new", PreviousPath: "old", Patch: "@@ -5 +6 @@\n-old\n+new"}},
 	}
 	got := reviewResponse(r)
 	if !got.FilesLoaded || got.Files[0].Patch != r.Files[0].Patch || got.Files[0].PreviousPath != "old" {

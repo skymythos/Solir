@@ -1,4 +1,4 @@
-package projects
+package pullrequest
 
 import (
 	"context"
@@ -6,6 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/projects"
+)
+
+const (
+	maxPatchBytes = 256 << 10
+	maxPatchLines = 2000
 )
 
 type pullFilePatch struct {
@@ -24,7 +31,7 @@ func (b githubBranch) fileChanges(ctx context.Context, snapshot GitHubReview, ac
 		return b.commitChanges(ctx, snapshot, action.CommitSHA)
 	}
 	endpoint := fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100", b.repo, action.Number)
-	out, _, err := ghExecFn(ctx, b.bin, b.dir, "api", "--hostname", "github.com", "--method", "GET", endpoint)
+	out, err := b.cli.Fetch(ctx, b.dir, endpoint)
 	if err != nil {
 		return GitHubReview{}, errors.New("unable to load pull request changes")
 	}
@@ -42,7 +49,7 @@ func (b githubBranch) fileChanges(ctx context.Context, snapshot GitHubReview, ac
 	return snapshot, nil
 }
 
-func sameComparison(a, b GitHubPRStatus) bool {
+func sameComparison(a, b projects.GitHubPRStatus) bool {
 	return b.HasPR && a.Number == b.Number && a.URL == b.URL && a.State == b.State &&
 		a.HeadOID == b.HeadOID && a.BaseOID == b.BaseOID && a.HeadBranch == b.HeadBranch && a.BaseBranch == b.BaseBranch
 }
@@ -64,7 +71,7 @@ func (r *GitHubReview) bindPatches(patches []pullFilePatch) error {
 		}
 		file.PreviousPath = p.Previous
 		file.Change = p.Status
-		if len(p.Patch) > remaining || len(p.Patch) > 256<<10 || strings.Count(p.Patch, "\n") >= 2000 {
+		if len(p.Patch) > remaining || len(p.Patch) > maxPatchBytes || strings.Count(p.Patch, "\n") >= maxPatchLines {
 			continue
 		}
 		file.Patch = p.Patch

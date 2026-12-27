@@ -13,6 +13,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
+const knowledgeSections = 2
+
 const (
 	maxPromptMemoryChars   = 4000
 	maxPromptArtifactItems = 20
@@ -74,7 +76,7 @@ func readProjectMemorySnapshot(memPath string) (ProjectMemorySnapshot, error) {
 	}, nil
 }
 
-func (m *Manager) ReadProjectMemory(projectID string) (ProjectMemorySnapshot, error) {
+func (m *Manager) withProjectMemory(projectID string, operation func(string) (ProjectMemorySnapshot, error)) (ProjectMemorySnapshot, error) {
 	id := strings.TrimSpace(projectID)
 	if id == "" {
 		return ProjectMemorySnapshot{}, errors.New("project_id is required")
@@ -82,7 +84,11 @@ func (m *Manager) ReadProjectMemory(projectID string) (ProjectMemorySnapshot, er
 	lock := m.knowledgeLock(id)
 	lock.Lock()
 	defer lock.Unlock()
-	return readProjectMemorySnapshot(m.memoryPath(id))
+	return operation(m.memoryPath(id))
+}
+
+func (m *Manager) ReadProjectMemory(projectID string) (ProjectMemorySnapshot, error) {
+	return m.withProjectMemory(projectID, readProjectMemorySnapshot)
 }
 
 func writeProjectMemoryLocked(memPath, content, expectedRevision string) (ProjectMemorySnapshot, error) {
@@ -100,14 +106,10 @@ func writeProjectMemoryLocked(memPath, content, expectedRevision string) (Projec
 }
 
 func (m *Manager) WriteProjectMemory(projectID, content, expectedRevision string) (ProjectMemorySnapshot, error) {
-	id := strings.TrimSpace(projectID)
-	if id == "" {
-		return ProjectMemorySnapshot{}, errors.New("project_id is required")
-	}
-	lock := m.knowledgeLock(id)
-	lock.Lock()
-	defer lock.Unlock()
-	return writeProjectMemoryLocked(m.memoryPath(id), content, strings.TrimSpace(expectedRevision))
+	revision := strings.TrimSpace(expectedRevision)
+	return m.withProjectMemory(projectID, func(memPath string) (ProjectMemorySnapshot, error) {
+		return writeProjectMemoryLocked(memPath, content, revision)
+	})
 }
 
 func formatAttributedMemoryAppend(existing, entry, producerLabel string) string {
@@ -125,24 +127,18 @@ func formatAttributedMemoryAppend(existing, entry, producerLabel string) string 
 }
 
 func (m *Manager) AppendProjectMemory(projectID, entry, producerLabel string) (ProjectMemorySnapshot, error) {
-	id := strings.TrimSpace(projectID)
-	if id == "" {
-		return ProjectMemorySnapshot{}, errors.New("project_id is required")
-	}
-	trimmedEntry := strings.TrimSpace(entry)
-	if trimmedEntry == "" {
-		return ProjectMemorySnapshot{}, errors.New("memory content is required")
-	}
-	lock := m.knowledgeLock(id)
-	lock.Lock()
-	defer lock.Unlock()
-	memPath := m.memoryPath(id)
-	current, err := readProjectMemorySnapshot(memPath)
-	if err != nil {
-		return ProjectMemorySnapshot{}, err
-	}
-	nextContent := formatAttributedMemoryAppend(current.Content, trimmedEntry, producerLabel)
-	return writeProjectMemoryLocked(memPath, nextContent, current.Revision)
+	return m.withProjectMemory(projectID, func(memPath string) (ProjectMemorySnapshot, error) {
+		trimmedEntry := strings.TrimSpace(entry)
+		if trimmedEntry == "" {
+			return ProjectMemorySnapshot{}, errors.New("memory content is required")
+		}
+		current, err := readProjectMemorySnapshot(memPath)
+		if err != nil {
+			return ProjectMemorySnapshot{}, err
+		}
+		nextContent := formatAttributedMemoryAppend(current.Content, trimmedEntry, producerLabel)
+		return writeProjectMemoryLocked(memPath, nextContent, current.Revision)
+	})
 }
 
 func readArtifactsIndex(indexPath string) artifactsIndexDoc {
@@ -362,7 +358,7 @@ func (m *Manager) BuildProjectKnowledgePromptSection(projectID string) string {
 	if err != nil && artErr != nil {
 		return ""
 	}
-	sections := make([]string, 0, 2)
+	sections := make([]string, 0, knowledgeSections)
 	if memPart := formatBoundedMemoryPrompt(memSnap.Content); memPart != "" {
 		sections = append(sections, memPart)
 	}

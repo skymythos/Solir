@@ -1,4 +1,4 @@
-package projects
+package pullrequest
 
 import (
 	"context"
@@ -7,13 +7,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/projects"
+)
+
+const (
+	threadPageLimit = 5
+	MaxReplyBytes   = 65536
+)
+
+const (
+	ActionReply   = "reply"
+	ActionResolve = "resolve"
+	ActionReopen  = "reopen"
+	ActionFiles   = "files"
+	ActionLoad    = "load"
 )
 
 var (
-	githubRemote         = regexp.MustCompile(`^(?:git@github\.com:|https://github\.com/|ssh://git@github\.com/)([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)$`)
 	ErrReviewChanged     = errors.New("the pull request has changed")
 	ErrReviewUnconfirmed = errors.New("refresh this pull request before trying again")
 	ErrReviewForbidden   = errors.New("this discussion cannot be updated")
@@ -23,7 +36,7 @@ type GitHubReview struct {
 	Commits     []GitHubReviewCommit
 	CommitSHA   string
 	FilesLoaded bool
-	Status      GitHubPRStatus
+	Status      projects.GitHubPRStatus
 	Repository  string
 	Viewer      string
 	CreatedAt   string
@@ -49,37 +62,38 @@ type GitHubReviewAction struct {
 }
 
 func githubCheckout(ctx context.Context, projectDir, dir string) (githubBranch, error) {
-	origin, err := RunGit(ctx, projectDir, "remote", "get-url", "origin")
+	origin, err := projects.RunGit(ctx, projectDir, "remote", "get-url", "origin")
 	if err != nil {
 		return githubBranch{}, errors.New("GitHub origin required")
 	}
-	parts := githubRemote.FindStringSubmatch(strings.TrimSuffix(strings.TrimSpace(origin), ".git"))
-	if len(parts) != 2 || strings.Contains(parts[1], "..") {
+	repo, ok := projects.GitHubRepository(origin)
+	if !ok {
 		return githubBranch{}, errors.New("unsupported GitHub remote")
 	}
-	branch, err := RunGit(ctx, dir, "symbolic-ref", "--short", "HEAD")
+	branch, err := projects.RunGit(ctx, dir, "symbolic-ref", "--short", "HEAD")
 	if err != nil {
 		return githubBranch{}, errors.New("switch to a branch to view its pull request")
 	}
-	bin, err := ghLookPath("gh")
+	cli, err := locateCLI()
 	if err != nil {
 		return githubBranch{}, errors.New("gh CLI not found in PATH")
 	}
-	return githubBranch{dir: dir, bin: bin, repo: parts[1], branch: strings.TrimSpace(branch)}, nil
+	return githubBranch{dir: dir, cli: cli, repo: repo, branch: strings.TrimSpace(branch)}, nil
 }
 
-func (b githubBranch) status(ctx context.Context) (GitHubPRStatus, error) {
-	out, stderr, err := ghExecFn(ctx, b.bin, b.dir, "pr", "view", "--repo", "github.com/"+b.repo, "--json", "number,title,state,url,headRefName,headRefOid,baseRefName,baseRefOid,mergeable,reviewDecision,isDraft,statusCheckRollup", "--", b.branch)
-	if err != nil {
-		if strings.Contains(strings.ToLower(stderr), "no pull requests found") {
-			return GitHubPRStatus{GHAvailable: true, HeadBranch: b.branch}, nil
-		}
-		return GitHubPRStatus{}, errors.New("verify GitHub CLI access to this repository")
-	}
-	return parseGHPRViewJSON(out)
+type reviewClient interface {
+	View(context.Context, string, string, string) (projects.GitHubPRStatus, error)
+	Fetch(context.Context, string, string) (string, error)
+	GraphQL(context.Context, string, []byte) ([]byte, error)
 }
 
-func (b githubBranch) matches(pr *pullRequest, repo string, st GitHubPRStatus) bool {
+var locateCLI = func() (reviewClient, error) { return projects.FindPullRequestCLI() }
+
+func (b githubBranch) status(ctx context.Context) (projects.GitHubPRStatus, error) {
+	return b.cli.View(ctx, b.dir, b.repo, b.branch)
+}
+
+func (b githubBranch) matches(pr *pullRequest, repo string, st projects.GitHubPRStatus) bool {
 	url := fmt.Sprintf("https://github.com/%s/pull/%d", b.repo, st.Number)
 	return pr.ID != "" && pr.Number == st.Number && pr.HeadRefOid != "" && pr.HeadRefOid == st.HeadOID && pr.BaseRefOid == st.BaseOID && pr.HeadRefName == b.branch &&
 		strings.EqualFold(repo, b.repo) && strings.EqualFold(pr.HeadRepository.NameWithOwner, b.repo) &&
@@ -95,7 +109,7 @@ func (b githubBranch) read(ctx context.Context) (GitHubReview, error) {
 	vars := map[string]any{"owner": owner, "name": name, "number": status.Number}
 	var result GitHubReview
 	var version string
-	for page := range 5 {
+	for page := range threadPageLimit {
 		vars["details"] = page == 0
 		var data reviewData
 		if err := b.query(ctx, reviewQuery, vars, &data); err != nil {
@@ -116,7 +130,7 @@ func (b githubBranch) read(ctx context.Context) (GitHubReview, error) {
 		if !pr.ReviewThreads.PageInfo.HasNextPage {
 			break
 		}
-		if page == 4 {
+		if page == threadPageLimit-1 {
 			result.Partial = true
 		}
 		vars["after"] = pr.ReviewThreads.PageInfo.EndCursor
@@ -142,7 +156,7 @@ func (r *GitHubReview) samePage(data *reviewData, updated string) bool {
 	return pr.HeadRefOid == r.Head && data.Viewer.Login == r.Viewer && pr.UpdatedAt == updated
 }
 
-func initialReview(status GitHubPRStatus, data *reviewData) GitHubReview {
+func initialReview(status projects.GitHubPRStatus, data *reviewData) GitHubReview {
 	pr := &data.Repository.PullRequest
 	comments := pr.Comments.Nodes
 	for _, review := range pr.Reviews.Nodes {
@@ -163,7 +177,7 @@ func (r *GitHubReview) target(a GitHubReviewAction) (*GitHubReviewThread, error)
 	if r.Status.Number != a.Number || a.Revision == "" || r.Revision != a.Revision || !r.Status.HasPR {
 		return nil, ErrReviewChanged
 	}
-	if r.Status.State != "OPEN" || a.ThreadID == "" {
+	if r.Status.State != projects.PullRequestOpen || a.ThreadID == "" {
 		return nil, ErrReviewForbidden
 	}
 	for i := range r.Threads {
@@ -177,12 +191,12 @@ func (r *GitHubReview) target(a GitHubReviewAction) (*GitHubReviewThread, error)
 func (t *GitHubReviewThread) mutation(a GitHubReviewAction) (string, map[string]any, error) {
 	vars := map[string]any{"id": t.ID}
 	switch {
-	case a.Action == "reply" && t.ViewerCanReply && a.Body != "" && len(a.Body) <= 65536:
+	case a.Action == ActionReply && t.ViewerCanReply && a.Body != "" && len(a.Body) <= MaxReplyBytes:
 		vars["body"] = a.Body
 		return replyMutation, vars, nil
-	case a.Action == "resolve" && t.ViewerCanResolve && !t.IsResolved:
+	case a.Action == ActionResolve && t.ViewerCanResolve && !t.IsResolved:
 		return resolveMutation, vars, nil
-	case a.Action == "reopen" && t.ViewerCanUnresolve && t.IsResolved:
+	case a.Action == ActionReopen && t.ViewerCanUnresolve && t.IsResolved:
 		return unresolveMutation, vars, nil
 	default:
 		return "", nil, ErrReviewForbidden
@@ -201,7 +215,7 @@ func (b githubBranch) apply(ctx context.Context, t *GitHubReviewThread, a GitHub
 	if operation == replyMutation && receipt.Result.Comment.ID != "" {
 		return receipt, nil
 	}
-	if operation != replyMutation && receipt.Result.Thread.ID == t.ID && receipt.Result.Thread.IsResolved == (a.Action == "resolve") {
+	if operation != replyMutation && receipt.Result.Thread.ID == t.ID && receipt.Result.Thread.IsResolved == (a.Action == ActionResolve) {
 		return receipt, nil
 	}
 	return reviewReceipt{}, ErrReviewUnconfirmed
@@ -216,7 +230,7 @@ func (r *GitHubReview) confirms(previous *GitHubReview, a GitHubReviewAction, re
 		if t.ID != a.ThreadID {
 			continue
 		}
-		if a.Action != "reply" {
+		if a.Action != ActionReply {
 			return t.IsResolved == receipt.Result.Thread.IsResolved
 		}
 		return slices.ContainsFunc(t.Comments.Nodes, func(c GitHubReviewComment) bool {
@@ -232,7 +246,7 @@ func (b githubBranch) current(ctx context.Context, projectDir string) bool {
 }
 
 func ReviewGitHubPR(ctx context.Context, projectDir, dir string, a GitHubReviewAction) (GitHubReview, error) {
-	if a.CommitSHA != "" && a.Action != "files" {
+	if a.CommitSHA != "" && a.Action != ActionFiles {
 		return GitHubReview{}, ErrReviewForbidden
 	}
 	b, err := githubCheckout(ctx, projectDir, dir)
@@ -243,7 +257,7 @@ func ReviewGitHubPR(ctx context.Context, projectDir, dir string, a GitHubReviewA
 	if err != nil {
 		return GitHubReview{}, err
 	}
-	if a.Action == "files" {
+	if a.Action == ActionFiles {
 		result, err = b.fileChanges(ctx, result, a)
 		if err != nil {
 			return GitHubReview{}, err
@@ -252,7 +266,7 @@ func ReviewGitHubPR(ctx context.Context, projectDir, dir string, a GitHubReviewA
 	if !b.current(ctx, projectDir) {
 		return GitHubReview{}, ErrReviewChanged
 	}
-	if a.Action == "load" || a.Action == "files" {
+	if a.Action == ActionLoad || a.Action == ActionFiles {
 		return result, nil
 	}
 	return b.postDiscussion(ctx, projectDir, result, a)

@@ -10,8 +10,7 @@ import (
 
 func initGitOpsTestRepo(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "repo")
-	setupWorktreeTestRepo(t, dir)
+	dir, _ := versionRepo(t)
 	return dir
 }
 
@@ -34,7 +33,7 @@ func TestGitStatusStageUnstageHunkPatchAndCommit(t *testing.T) {
 	if err := GitStageUnstage(ctx, dir, []string{"app.txt"}, true, false, ""); err != nil {
 		t.Fatalf("stage app.txt: %v", err)
 	}
-	commitRes, err := GitCommit(ctx, dir, "seed lines", false)
+	commitRes, err := reviewed(t, dir, ResolveGitHead(ctx, dir)).Commit(ctx, dir, "seed lines", nil)
 	if err != nil {
 		t.Fatalf("GitCommit: %v", err)
 	}
@@ -42,7 +41,7 @@ func TestGitStatusStageUnstageHunkPatchAndCommit(t *testing.T) {
 		t.Fatalf("expected commit sha and summary, got %+v", commitRes)
 	}
 
-	if _, err := GitCommit(ctx, dir, "   ", false); err == nil {
+	if _, err := reviewed(t, dir, ResolveGitHead(ctx, dir)).Commit(ctx, dir, "   ", nil); err == nil {
 		t.Fatalf("expected error on empty commit message")
 	}
 
@@ -110,12 +109,12 @@ func TestGitStatusStageUnstageHunkPatchAndCommit(t *testing.T) {
 	if err := GitStageUnstage(ctx, dir, nil, true, true, ""); err != nil {
 		t.Fatalf("stage all: %v", err)
 	}
-	amended, err := GitCommit(ctx, dir, "amended seed", true)
+	updatedCommit, err := reviewed(t, dir, ResolveGitHead(ctx, dir)).Commit(ctx, dir, "updated seed", nil)
 	if err != nil {
-		t.Fatalf("GitCommit amend: %v", err)
+		t.Fatalf("review commit: %v", err)
 	}
-	if amended.CommitSHA == commitRes.CommitSHA {
-		t.Fatalf("expected new SHA after amend, still %s", amended.CommitSHA)
+	if updatedCommit.CommitSHA == commitRes.CommitSHA {
+		t.Fatalf("expected new SHA after commit, still %s", updatedCommit.CommitSHA)
 	}
 }
 
@@ -173,7 +172,7 @@ func TestGitBranchesUnmergedProtectionAndForceDelete(t *testing.T) {
 	if err := GitStageUnstage(ctx, dir, []string{"feature.txt"}, true, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := GitCommit(ctx, dir, "unmerged feature work", false); err != nil {
+	if _, err := reviewed(t, dir, ResolveGitHead(ctx, dir)).Commit(ctx, dir, "unmerged feature work", nil); err != nil {
 		t.Fatal(err)
 	}
 

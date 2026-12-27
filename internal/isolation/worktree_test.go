@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
 func testRunGit(ctx context.Context, dir string, args ...string) (string, error) {
@@ -72,8 +74,8 @@ func TestWorktreeManagerCreateListDeleteWithinSandbox(t *testing.T) {
 		t.Fatalf("unexpected created worktree metadata: %+v", created)
 	}
 
-	resolvedWorktreesRoot := resolveWithExistingAncestor(filepath.Join(sandboxRoot, "worktrees", "proj-alpha"))
-	if !isStrictChildPath(resolvedWorktreesRoot, created.Path) {
+	resolvedWorktreesRoot := sandbox.ResolveWithExistingAncestor(filepath.Join(sandboxRoot, "worktrees", "proj-alpha"))
+	if !sandbox.IsStrictChildPath(resolvedWorktreesRoot, created.Path) {
 		t.Fatalf("worktree path %q escaped %q", created.Path, resolvedWorktreesRoot)
 	}
 

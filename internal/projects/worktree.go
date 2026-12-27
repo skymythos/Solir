@@ -13,6 +13,12 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	minStatusLineBytes = 4
+	minDiffPathBytes   = 3
+	maxPreviewLines    = 120
+)
+
 const maxDiffBytes = 32 * 1024
 
 // ResolveGitHead returns the current commit SHA of dir, or "" when dir is not a git repo with HEAD.
@@ -68,7 +74,7 @@ func parseGitNumstat(numstatOut string) map[string][2]int {
 			continue
 		}
 		parts := strings.Split(line, "\t")
-		if len(parts) < 3 {
+		if len(parts) < numstatFields {
 			continue
 		}
 		add, _ := strconv.Atoi(parts[0])
@@ -113,7 +119,7 @@ func parseGitStatusFiles(workDir, statusOut string, statByFile map[string][2]int
 }
 
 func parseStatusLine(line string) (code, path string, ok bool) {
-	if len(line) < 4 {
+	if len(line) < minStatusLineBytes {
 		return "", "", false
 	}
 	code = line[:2]
@@ -241,7 +247,7 @@ func diffHeaderPath(header string) (string, bool) {
 		return decoded, err == nil
 	}
 	mid := len(header) / 2
-	if mid < 3 || header[mid] != ' ' {
+	if mid < minDiffPathBytes || header[mid] != ' ' {
 		return "", false
 	}
 	path, ok := strings.CutPrefix(header[:mid], "a/")
@@ -311,7 +317,7 @@ func readUntrackedPreview(dir, path string, full bool) (string, int) {
 	lines := strings.Split(strings.TrimSuffix(data, "\n"), "\n")
 	fmt.Fprintf(&b, "--- /dev/null\n+++ %s\n@@ -0,0 +1,%d @@\n", dst, len(lines))
 	for i, line := range lines {
-		if !full && i >= 120 {
+		if !full && i >= maxPreviewLines {
 			b.WriteString("... (truncated)")
 			return b.String(), len(lines)
 		}

@@ -10,9 +10,19 @@ import (
 	"path"
 	"regexp"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
+)
+
+const (
+	maxTextMatches      = 100
+	maxTextQueryRunes   = 256
+	searchByteBudget    = 64 << 20
+	maxFilterBytes      = 1024
+	maxFilterSeparators = 31
+	maxSearchFileBytes  = 1 << 20
+	searchPrefixBytes   = 96
+	searchExcerptBytes  = 240
 )
 
 type ContentQuery struct {
@@ -52,7 +62,7 @@ func (m *Manager) SearchProjectFiles(ctx context.Context, projectID, sessionID s
 	if err != nil {
 		return TextMatches{}, err
 	}
-	if scrub == nil || strings.TrimSpace(q.Query) == "" || strings.ContainsAny(q.Query, "\x00\r\n") || utf8.RuneCountInString(q.Query) > 256 {
+	if scrub == nil || strings.TrimSpace(q.Query) == "" || strings.ContainsAny(q.Query, "\x00\r\n") || utf8.RuneCountInString(q.Query) > maxTextQueryRunes {
 		return TextMatches{}, errors.New("invalid search query")
 	}
 	pattern := regexp.QuoteMeta(q.Query)
@@ -63,7 +73,7 @@ func (m *Manager) SearchProjectFiles(ctx context.Context, projectID, sessionID s
 	if err != nil {
 		return TextMatches{}, err
 	}
-	s := &contentSearch{directory: listing.directory, pattern: matcher, scrub: scrub, budget: 64 << 20, remaining: listing.remaining}
+	s := &contentSearch{directory: listing.directory, pattern: matcher, scrub: scrub, budget: searchByteBudget, remaining: listing.remaining}
 	if !s.parseMask(q.FileMask) {
 		return TextMatches{InvalidMask: true}, nil
 	}
@@ -75,7 +85,7 @@ func (m *Manager) SearchProjectFiles(ctx context.Context, projectID, sessionID s
 }
 
 func (s *contentSearch) parseMask(input string) bool {
-	if len(input) > 1024 || strings.Count(input, ",") > 31 || strings.ContainsAny(input, "\x00\r\n\\") {
+	if len(input) > maxFilterBytes || strings.Count(input, ",") > maxFilterSeparators || strings.ContainsAny(input, "\x00\r\n\\") {
 		return false
 	}
 	for part := range strings.SplitSeq(input, ",") {
@@ -113,14 +123,7 @@ func matchesMasks(patterns []string, name string) bool {
 }
 
 func (s *contentSearch) search(ctx context.Context, dir string) (TextMatches, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return TextMatches{}, err
-	}
-	defer func() { _ = root.Close() }()
-	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	err = fs.WalkDir(root.FS(), s.directory, func(name string, d fs.DirEntry, walkErr error) error {
+	err := walkWorkspace(ctx, dir, s.directory, func(bounded context.Context, root *os.Root, name string, d fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -170,7 +173,7 @@ func (s *contentSearch) eligible(name string) bool {
 
 func (s *contentSearch) read(root *os.Root, name string, d fs.DirEntry) error {
 	info, err := d.Info()
-	if err != nil || info.Size() > 1<<20 || info.Size() > s.budget {
+	if err != nil || info.Size() > maxSearchFileBytes || info.Size() > s.budget {
 		s.result.Skipped = true
 		return nil
 	}
@@ -217,7 +220,7 @@ func (s *contentSearch) find(name, content string) error {
 		if span == nil {
 			continue
 		}
-		if len(s.result.Matches) == 100 {
+		if len(s.result.Matches) == maxTextMatches {
 			s.result.Limited = true
 			return fs.SkipAll
 		}
@@ -229,10 +232,10 @@ func (s *contentSearch) find(name, content string) error {
 }
 
 func searchPrefix(s string) string {
-	if len(s) <= 96 {
+	if len(s) <= searchPrefixBytes {
 		return s
 	}
-	start := len(s) - 96
+	start := len(s) - searchPrefixBytes
 	for !utf8.RuneStart(s[start]) {
 		start++
 	}
@@ -240,10 +243,10 @@ func searchPrefix(s string) string {
 }
 
 func searchSuffix(s string) string {
-	if len(s) <= 240 {
+	if len(s) <= searchExcerptBytes {
 		return s
 	}
-	end := 240
+	end := searchExcerptBytes
 	for !utf8.RuneStart(s[end]) {
 		end--
 	}

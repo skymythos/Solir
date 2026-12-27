@@ -13,7 +13,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
+)
+
+const (
+	modeFields            = 7
+	maxCommitMessageBytes = 16384
 )
 
 type ReviewVersion struct {
@@ -28,7 +32,7 @@ const maxReviewBytes = 64 << 20
 var errReadOnlyReview = errors.New("review requires a complete, current local copy")
 
 func ReadReviewVersion(ctx context.Context, dir, base string) (ReviewVersion, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := reviewMetadataBudget.bind(ctx)
 	defer cancel()
 	if err := checkReviewRepo(ctx, dir, base); err != nil {
 		return ReviewVersion{}, err
@@ -126,8 +130,8 @@ func completeStatus(raw string, n int) bool {
 }
 
 func regularModes(entry string) bool {
-	fields := strings.SplitN(entry, " ", 7)
-	if len(fields) < 7 {
+	fields := strings.SplitN(entry, " ", modeFields)
+	if len(fields) < modeFields {
 		return false
 	}
 	for _, mode := range fields[3:6] {
@@ -223,7 +227,7 @@ func (v ReviewVersion) CheckPaths(paths []string, stage, includeUntracked bool) 
 }
 
 func (v ReviewVersion) checkCommit(message string, include []string) error {
-	if message == "" || len(message) > 16384 || strings.TrimSpace(message) != message || strings.ContainsRune(message, 0) {
+	if message == "" || len(message) > maxCommitMessageBytes || strings.TrimSpace(message) != message || strings.ContainsRune(message, 0) {
 		return errors.New("invalid commit message")
 	}
 	if len(include) == 0 && !slices.ContainsFunc(v.Status.Files, func(f GitFileStatus) bool { return f.StagedCode != "" }) {

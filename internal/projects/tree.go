@@ -6,8 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"strings"
-	"time"
 )
+
+const maxTreeFilterBytes = 16384
 
 type ProjectTreeQuery struct {
 	Directory      string
@@ -25,7 +26,7 @@ type treeListing struct {
 
 func parseTreeQuery(q ProjectTreeQuery) (*treeListing, error) {
 	filter := strings.ToLower(strings.TrimSpace(q.Filter))
-	if q.DirectChildren == (filter != "") || len(filter) > 16384 || strings.ContainsRune(filter, 0) {
+	if q.DirectChildren == (filter != "") || len(filter) > maxTreeFilterBytes || strings.ContainsRune(filter, 0) {
 		return nil, errors.New("invalid tree filter")
 	}
 	if q.Directory != "" && (!q.DirectChildren || !sourcePathAllowed(q.Directory)) {
@@ -56,14 +57,7 @@ func (m *Manager) BrowseProjectFiles(ctx context.Context, projectID, sessionID s
 }
 
 func (l *treeListing) read(ctx context.Context, dir string) ([]SessionFileEntry, bool, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { _ = root.Close() }()
-	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	err = fs.WalkDir(root.FS(), l.directory, func(path string, d fs.DirEntry, walkErr error) error {
+	err := walkWorkspace(ctx, dir, l.directory, func(bounded context.Context, _ *os.Root, path string, d fs.DirEntry, walkErr error) error {
 		if err := bounded.Err(); err != nil {
 			return err
 		}
@@ -80,6 +74,19 @@ func (l *treeListing) read(ctx context.Context, dir string) ([]SessionFileEntry,
 	}
 	sortWorkspaceEntries(l.entries)
 	return l.entries, l.truncated, nil
+}
+
+func walkWorkspace(ctx context.Context, dir, directory string, visit func(context.Context, *os.Root, string, fs.DirEntry, error) error) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	bounded, cancel := workspaceWalkBudget.bind(ctx)
+	defer cancel()
+	return fs.WalkDir(root.FS(), directory, func(name string, d fs.DirEntry, walkErr error) error {
+		return visit(bounded, root, name, d, walkErr)
+	})
 }
 
 func requireDirectory(d fs.DirEntry, err error) error {

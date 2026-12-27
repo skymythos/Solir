@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/projects/pullrequest"
 	"google.golang.org/protobuf/proto"
 )
 
-func reviewComments(rows []projects.GitHubReviewComment) []*clefpb.GitHubReviewComment {
+const maxReviewThreadID = 256
+
+func reviewComments(rows []pullrequest.GitHubReviewComment) []*clefpb.GitHubReviewComment {
 	comments := make([]*clefpb.GitHubReviewComment, 0, len(rows))
 	for _, c := range rows {
 		comments = append(comments, &clefpb.GitHubReviewComment{Id: c.ID, Author: c.Author.Login, IsBot: c.Author.IsBot(), Body: c.Body, CreatedAt: c.CreatedAt, Url: c.URL})
@@ -19,7 +20,7 @@ func reviewComments(rows []projects.GitHubReviewComment) []*clefpb.GitHubReviewC
 	return comments
 }
 
-func reviewThread(t projects.GitHubReviewThread) *clefpb.GitHubReviewThread {
+func reviewThread(t pullrequest.GitHubReviewThread) *clefpb.GitHubReviewThread {
 	canResolve := t.ViewerCanResolve
 	if t.IsResolved {
 		canResolve = t.ViewerCanUnresolve
@@ -37,7 +38,7 @@ func reviewThread(t projects.GitHubReviewThread) *clefpb.GitHubReviewThread {
 	return result
 }
 
-func reviewResponse(r *projects.GitHubReview) *clefpb.GitHubReview {
+func reviewResponse(r *pullrequest.GitHubReview) *clefpb.GitHubReview {
 	msg := &clefpb.GitHubReview{
 		Status: gitHubPRStatusToPB(r.Status), FilesLoaded: r.FilesLoaded, Repository: r.Repository, Author: r.Author, Body: r.Body, Revision: r.Revision, Head: r.Head,
 		Comments: reviewComments(r.Comments), Partial: r.Partial, Viewer: r.Viewer, CreatedAt: r.CreatedAt,
@@ -61,39 +62,39 @@ func reviewResponse(r *projects.GitHubReview) *clefpb.GitHubReview {
 	return msg
 }
 
-func reviewAction(in *clefpb.GitHubReviewRequest) (projects.GitHubReviewAction, error) {
-	a := projects.GitHubReviewAction{Action: in.Action, Number: int(in.Number), ThreadID: in.ThreadId, Revision: in.Revision, Body: strings.TrimSpace(in.Body)}
+func reviewAction(in *clefpb.GitHubReviewRequest) (pullrequest.GitHubReviewAction, error) {
+	a := pullrequest.GitHubReviewAction{Action: in.Action, Number: int(in.Number), ThreadID: in.ThreadId, Revision: in.Revision, Body: strings.TrimSpace(in.Body)}
 	a.CommitSHA = in.CommitSha
-	if a.CommitSHA != "" && a.Action != "files" {
-		return a, projects.ErrReviewForbidden
+	if a.CommitSHA != "" && a.Action != pullrequest.ActionFiles {
+		return a, pullrequest.ErrReviewForbidden
 	}
-	if a.Action == "load" {
+	if a.Action == pullrequest.ActionLoad {
 		return a, nil
 	}
 	if a.Number <= 0 || len(a.Revision) != 64 {
-		return a, projects.ErrReviewForbidden
+		return a, pullrequest.ErrReviewForbidden
 	}
-	if a.Action == "files" && a.ThreadID == "" && a.Body == "" {
+	if a.Action == pullrequest.ActionFiles && a.ThreadID == "" && a.Body == "" {
 		return a, nil
 	}
 	return discussionAction(a)
 }
 
-func discussionAction(a projects.GitHubReviewAction) (projects.GitHubReviewAction, error) {
-	if a.ThreadID == "" || len(a.ThreadID) > 256 {
-		return a, projects.ErrReviewForbidden
+func discussionAction(a pullrequest.GitHubReviewAction) (pullrequest.GitHubReviewAction, error) {
+	if a.ThreadID == "" || len(a.ThreadID) > maxReviewThreadID {
+		return a, pullrequest.ErrReviewForbidden
 	}
 	switch a.Action {
-	case "reply":
-		if a.Body == "" || len(a.Body) > 65536 {
-			return a, projects.ErrReviewForbidden
+	case pullrequest.ActionReply:
+		if a.Body == "" || len(a.Body) > pullrequest.MaxReplyBytes {
+			return a, pullrequest.ErrReviewForbidden
 		}
-	case "resolve", "reopen":
+	case pullrequest.ActionResolve, pullrequest.ActionReopen:
 		if a.Body != "" {
-			return a, projects.ErrReviewForbidden
+			return a, pullrequest.ErrReviewForbidden
 		}
 	default:
-		return a, projects.ErrReviewForbidden
+		return a, pullrequest.ErrReviewForbidden
 	}
 	return a, nil
 }
@@ -101,11 +102,11 @@ func discussionAction(a projects.GitHubReviewAction) (projects.GitHubReviewActio
 func reviewActionError(err error) error {
 	reason := "PR_UNAVAILABLE"
 	switch {
-	case errors.Is(err, projects.ErrReviewUnconfirmed):
+	case errors.Is(err, pullrequest.ErrReviewUnconfirmed):
 		reason = "PR_UNCONFIRMED"
-	case errors.Is(err, projects.ErrReviewChanged):
+	case errors.Is(err, pullrequest.ErrReviewChanged):
 		reason = "PR_CHANGED"
-	case errors.Is(err, projects.ErrReviewForbidden):
+	case errors.Is(err, pullrequest.ErrReviewForbidden):
 		reason = "PR_DENIED"
 	}
 	return &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, Reason: reason, Domain: DomainClef, I18NKey: "err.rpc_failed", Detail: err.Error()}
@@ -113,7 +114,7 @@ func reviewActionError(err error) error {
 
 func (g *Gateway) opGitHubReview(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if !localToolUser(conn) {
-		return nil, reviewActionError(projects.ErrReviewForbidden)
+		return nil, reviewActionError(pullrequest.ErrReviewForbidden)
 	}
 	var in clefpb.GitHubReviewRequest
 	if err := proto.Unmarshal(req.Payload, &in); err != nil {
@@ -123,33 +124,33 @@ func (g *Gateway) opGitHubReview(ctx context.Context, conn *peerConn, req *clefp
 	if err != nil {
 		return nil, reviewActionError(err)
 	}
-	if a.Action != "load" && a.Action != "files" {
+	if a.Action != pullrequest.ActionLoad && a.Action != pullrequest.ActionFiles {
 		if !g.prWrites.TryLock() {
-			return nil, reviewActionError(projects.ErrReviewChanged)
+			return nil, reviewActionError(pullrequest.ErrReviewChanged)
 		}
 		defer g.prWrites.Unlock()
 	}
 	return g.reviewWorkspacePR(ctx, &in, a)
 }
 
-func (g *Gateway) reviewWorkspacePR(ctx context.Context, in *clefpb.GitHubReviewRequest, a projects.GitHubReviewAction) (*clefpb.GitHubReview, error) {
+func (g *Gateway) reviewWorkspacePR(ctx context.Context, in *clefpb.GitHubReviewRequest, a pullrequest.GitHubReviewAction) (*clefpb.GitHubReview, error) {
 	if in.ProjectId == "" || g.sshHostForWorkspace(in.ProjectId, in.SessionId) != "" {
-		return nil, reviewActionError(projects.ErrReviewForbidden)
+		return nil, reviewActionError(pullrequest.ErrReviewForbidden)
 	}
 	if in.SessionId != "" && g.sessionSnapshot(in.SessionId).GetArchived() {
-		return nil, reviewActionError(projects.ErrReviewForbidden)
+		return nil, reviewActionError(pullrequest.ErrReviewForbidden)
 	}
 	_, dir, err := g.resolveWorkspaceActionDir(in.ProjectId, in.SessionId)
 	if err != nil {
-		return nil, reviewActionError(projects.ErrReviewForbidden)
+		return nil, reviewActionError(pullrequest.ErrReviewForbidden)
 	}
 	_, root, err := g.resolveLocalProjectDir(in.ProjectId)
 	if err != nil {
-		return nil, reviewActionError(projects.ErrReviewForbidden)
+		return nil, reviewActionError(pullrequest.ErrReviewForbidden)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	ctx, cancel := pullReviewBudget.bind(ctx)
 	defer cancel()
-	result, err := projects.ReviewGitHubPR(ctx, root, dir, a)
+	result, err := pullrequest.ReviewGitHubPR(ctx, root, dir, a)
 	if err != nil {
 		return nil, reviewActionError(err)
 	}

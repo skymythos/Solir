@@ -123,3 +123,34 @@ func TestInspectAndCreateGitHubPRParsesChecksAndValidatesTitle(t *testing.T) {
 		t.Fatalf("expected create followed by view, got calls=%v", calls)
 	}
 }
+
+func TestPullRequestCLIBindsRepositoryAndBranch(t *testing.T) {
+	const endpoint = "repos/example/repo/pulls/42/files?per_page=100"
+	stubGHCLI(t, func(string) (string, error) { return "test-gh", nil }, func(_ context.Context, bin, dir string, args ...string) (string, string, error) {
+		if bin != "test-gh" || dir != "checkout" {
+			t.Fatalf("unexpected command %s in %s", bin, dir)
+		}
+		if slices.Equal(args, []string{"api", "--hostname", "github.com", "--method", "GET", endpoint}) {
+			return "[]", "", nil
+		}
+		if len(args) != 8 || !slices.Equal(args[:5], []string{"pr", "view", "--repo", "github.com/example/repo", "--json"}) || args[6] != "--" || args[7] != "feature" {
+			t.Fatalf("unbound query %v", args)
+		}
+		return `{"number":42,"state":"OPEN","url":"https://github.com/example/repo/pull/42","headRefName":"feature","headRefOid":"abc"}`, "", nil
+	})
+	cli, err := FindPullRequestCLI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := cli.View(t.Context(), "checkout", "example/repo", "feature")
+	if err != nil || !status.HasPR || status.Number != 42 || status.HeadOID != "abc" {
+		t.Fatalf("unexpected status %#v: %v", status, err)
+	}
+	body, err := cli.Fetch(t.Context(), "checkout", endpoint)
+	if err != nil || body != "[]" {
+		t.Fatalf("unexpected files %q: %v", body, err)
+	}
+	if _, err = cli.Fetch(t.Context(), "checkout", "--input"); err == nil {
+		t.Fatal("accepted a flag")
+	}
+}

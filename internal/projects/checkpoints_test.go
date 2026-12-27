@@ -78,7 +78,7 @@ func TestCreateAndRestoreGitCheckpointPreservesIndexStashAndIgnoredFiles(t *test
 	if err != nil {
 		t.Fatalf("CreateGitCheckpoint: %v", err)
 	}
-	if !ok || !isValidGitHexSHA(treeSHA) {
+	if !ok || !IsValidGitHexSHA(treeSHA) {
 		t.Fatalf("expected valid checkpoint treeSHA, got ok=%v tree=%q", ok, treeSHA)
 	}
 	if refName != "refs/solir/checkpoints/sess_alpha__1/run_100" {

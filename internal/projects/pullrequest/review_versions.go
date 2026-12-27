@@ -1,10 +1,17 @@
-package projects
+package pullrequest
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/projects"
+)
+
+const (
+	maxCommitResponseBytes = 16 << 20
+	commitFileLimit        = 300
 )
 
 type GitHubReviewCommit struct {
@@ -26,12 +33,12 @@ func (p *pullRequest) versions() []GitHubReviewCommit {
 	seen := make(map[string]bool)
 	for _, item := range p.Commits.Nodes {
 		c := item.Commit
-		if !isValidGitHexSHA(c.OID) || seen[c.OID] {
+		if !projects.IsValidGitHexSHA(c.OID) || seen[c.OID] {
 			continue
 		}
 		seen[c.OID] = true
 		version := GitHubReviewCommit{SHA: c.OID, Title: c.MessageHeadline}
-		if parents := c.Parents.Nodes; len(parents) > 0 && isValidGitHexSHA(parents[0].OID) {
+		if parents := c.Parents.Nodes; len(parents) > 0 && projects.IsValidGitHexSHA(parents[0].OID) {
 			version.ParentSHA = parents[0].OID
 		}
 		rows = append(rows, version)
@@ -56,12 +63,12 @@ type githubCommitDelta struct {
 
 func (b githubBranch) commitChanges(ctx context.Context, snapshot GitHubReview, sha string) (GitHubReview, error) {
 	parent := snapshot.parent(sha)
-	if !isValidGitHexSHA(sha) || !isValidGitHexSHA(parent) {
+	if !projects.IsValidGitHexSHA(sha) || !projects.IsValidGitHexSHA(parent) {
 		return GitHubReview{}, ErrReviewForbidden
 	}
 	endpoint := "repos/" + b.repo + "/commits/" + sha
-	body, _, err := ghExecFn(ctx, b.bin, b.dir, "api", "--hostname", "github.com", "--method", "GET", endpoint)
-	if err != nil || len(body) > 16<<20 {
+	body, err := b.cli.Fetch(ctx, b.dir, endpoint)
+	if err != nil || len(body) > maxCommitResponseBytes {
 		return GitHubReview{}, errors.New("unable to read the recorded commit")
 	}
 	var delta githubCommitDelta
@@ -86,9 +93,9 @@ func (r *GitHubReview) applyCommit(delta *githubCommitDelta) error {
 	r.CommitSHA = delta.SHA
 	r.Threads = nil
 	r.Files = nil
-	r.Partial = len(delta.Files) >= 300
-	if len(delta.Files) > 300 {
-		delta.Files = delta.Files[:300]
+	r.Partial = len(delta.Files) >= commitFileLimit
+	if len(delta.Files) > commitFileLimit {
+		delta.Files = delta.Files[:commitFileLimit]
 	}
 	for _, p := range delta.Files {
 		if strings.ContainsAny(p.Filename, "\r\n\x00") || p.Additions < 0 || p.Deletions < 0 {

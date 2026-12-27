@@ -15,6 +15,15 @@ import (
 	"syscall"
 )
 
+const (
+	minPortRecordBytes  = 2
+	socketFields        = 5
+	processMatches      = 3
+	maxPortNumber       = 65535
+	processFields       = 2
+	initialPortCapacity = 4
+)
+
 const maxAncestorWalkDepth = 16
 
 type ListeningPortEntry struct {
@@ -133,7 +142,7 @@ func parseLsofListeningOutput(raw string) []ListeningPortEntry {
 	curCmd := ""
 	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		if len(line) < 2 {
+		if len(line) < minPortRecordBytes {
 			continue
 		}
 		prefix := line[0]
@@ -187,7 +196,7 @@ func parseSSListeningOutput(raw string) []ListeningPortEntry {
 	seen := make(map[string]struct{})
 	for line := range strings.SplitSeq(raw, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 5 || fields[0] != "LISTEN" {
+		if len(fields) < socketFields || fields[0] != "LISTEN" {
 			continue
 		}
 		addr, port, ok := parseHostPortEndpoint(fields[3])
@@ -212,7 +221,7 @@ func parseSSListeningOutput(raw string) []ListeningPortEntry {
 
 func parseSSProcessInfo(line string) (string, int) {
 	matches := ssUsersEntryRE.FindStringSubmatch(line)
-	if len(matches) < 3 {
+	if len(matches) < processMatches {
 		return "", 0
 	}
 	pid, err := strconv.Atoi(matches[2])
@@ -234,7 +243,7 @@ func parseHostPortEndpoint(raw string) (string, int, bool) {
 	host := strings.TrimSpace(trimmed[:colonIdx])
 	portStr := strings.TrimSpace(trimmed[colonIdx+1:])
 	port, err := strconv.Atoi(portStr)
-	if err != nil || port <= 0 || port > 65535 {
+	if err != nil || port <= 0 || port > maxPortNumber {
 		return "", 0, false
 	}
 	if host == "" {
@@ -301,7 +310,7 @@ func parseLsofCwdOutput(raw string) map[int]string {
 	curPID := 0
 	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		if len(line) < 2 {
+		if len(line) < processFields {
 			continue
 		}
 		switch line[0] {
@@ -362,7 +371,7 @@ func matchProjectIDForCwd(cwd string, projects []normalizedProjectDir) string {
 }
 
 func collectSolirAncestorPIDs(ctx context.Context) map[int]bool {
-	out := make(map[int]bool, 4)
+	out := make(map[int]bool, initialPortCapacity)
 	cur := os.Getpid()
 	if cur > 1 {
 		out[cur] = true

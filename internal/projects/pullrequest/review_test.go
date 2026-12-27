@@ -1,20 +1,24 @@
-package projects
+package pullrequest
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
 
 type reviewFixture struct {
 	data   reviewData
 	writes int
 	fail   bool
+	head   string
+	fetch  func(string) string
+	change string
 }
 
-func (f *reviewFixture) api(_ context.Context, _, _ string, input []byte) ([]byte, error) {
+func (f *reviewFixture) GraphQL(_ context.Context, _ string, input []byte) ([]byte, error) {
 	var in struct {
 		Query     string
 		Variables map[string]any
@@ -48,6 +52,9 @@ func (f *reviewFixture) api(_ context.Context, _, _ string, input []byte) ([]byt
 	default:
 		return nil, errors.New("unexpected operation")
 	}
+	if f.change != "" {
+		f.changeAfterPosting(f.change)
+	}
 	return json.Marshal(map[string]any{"data": receipt})
 }
 
@@ -56,13 +63,10 @@ func prepareReviewFixture(t *testing.T) (string, *reviewFixture) {
 	dir := baselineRepo(t)
 	runWorktreeTestGit(t, dir, "remote", "add", "origin", "git@github.com:example/repo.git")
 	runWorktreeTestGit(t, dir, "switch", "-c", "feature")
-	stubGHCLI(t, func(string) (string, error) { return "test-gh", nil }, func(_ context.Context, _, _ string, args ...string) (string, string, error) {
-		if !strings.Contains(strings.Join(args, " "), "pr view --repo github.com/example/repo") || args[len(args)-1] != "feature" {
-			t.Fatalf("unbound query %v", args)
-		}
-		return `{"number":42,"state":"OPEN","url":"https://github.com/example/repo/pull/42","headRefName":"feature","headRefOid":"abc"}`, "", nil
-	})
-	f := &reviewFixture{}
+	f := &reviewFixture{head: "abc"}
+	prev := locateCLI
+	locateCLI = func() (reviewClient, error) { return f, nil }
+	t.Cleanup(func() { locateCLI = prev })
 	f.data.Viewer.Login = "me"
 	f.data.Repository.NameWithOwner = "example/repo"
 	pr := &f.data.Repository.PullRequest
@@ -74,9 +78,6 @@ func prepareReviewFixture(t *testing.T) (string, *reviewFixture) {
 	pr.HeadRepository.NameWithOwner = "example/repo"
 	pr.URL = "https://github.com/example/repo/pull/42"
 	pr.ReviewThreads.Nodes = []GitHubReviewThread{{ID: "thread", ViewerCanReply: true, ViewerCanResolve: true, ViewerCanUnresolve: true}}
-	prev := githubAPI
-	githubAPI = f.api
-	t.Cleanup(func() { githubAPI = prev })
 	return dir, f
 }
 
@@ -158,13 +159,7 @@ func TestGitHubReviewConfirmationNeedsItsActorHeadAndReceipt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			githubAPI = func(ctx context.Context, bin, dir string, input []byte) ([]byte, error) {
-				raw, err := f.api(ctx, bin, dir, input)
-				if f.writes == 1 && strings.Contains(string(input), "mutation") {
-					f.changeAfterPosting(change)
-				}
-				return raw, err
-			}
+			f.change = change
 			a := GitHubReviewAction{Action: "reply", Number: 42, Revision: current.Revision, ThreadID: "thread", Body: "line\n--flag"}
 			_, err = ReviewGitHubPR(t.Context(), dir, dir, a)
 			if !errors.Is(err, ErrReviewUnconfirmed) || f.writes != 1 {
@@ -205,4 +200,33 @@ func TestGitHubReviewRootAndTail(t *testing.T) {
 	if len(thread.Comments.Nodes) != 2 || thread.Comments.Nodes[0] != root {
 		t.Fatal(thread.Comments.Nodes)
 	}
+}
+
+func (f *reviewFixture) View(_ context.Context, _, repo, branch string) (projects.GitHubPRStatus, error) {
+	if repo != "example/repo" || branch != "feature" {
+		return projects.GitHubPRStatus{}, errors.New("unbound query")
+	}
+	return projects.GitHubPRStatus{Number: 42, HasPR: true, GHAvailable: true, URL: "https://github.com/example/repo/pull/42", State: "OPEN", HeadBranch: branch, HeadOID: f.head}, nil
+}
+
+func (f *reviewFixture) Fetch(_ context.Context, _, endpoint string) (string, error) {
+	if f.fetch == nil {
+		return "", errors.New("unexpected read")
+	}
+	return f.fetch(endpoint), nil
+}
+
+func runWorktreeTestGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if out, err := projects.RunGit(t.Context(), dir, args...); err != nil {
+		t.Fatalf("git %v: %s: %v", args, out, err)
+	}
+}
+
+func baselineRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	runWorktreeTestGit(t, dir, "init", "-b", "main")
+	runWorktreeTestGit(t, dir, "-c", "user.email=review@example.org", "-c", "user.name=Review", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "base")
+	return dir
 }

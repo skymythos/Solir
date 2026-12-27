@@ -156,3 +156,33 @@ func TestWorkspaceScopesSecurityAndRevision(t *testing.T) {
 		t.Fatalf("unexpected diff: %+v", files)
 	}
 }
+
+func TestRawReadSelectsRegularIndex(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	mgr := NewManager(t.TempDir(), func(string, string) (string, error) { return root, nil })
+	writeReviewFile(t, outside, "index.html", "secret")
+	if err := os.Symlink(filepath.Join(outside, "index.html"), filepath.Join(root, "index.html")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := mgr.OpenWorkspaceFileForRaw("p", "project", "", ""); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("served symlink index: %v", err)
+	}
+	writeReviewFile(t, root, "index.htm", "hello")
+	f, entry, err := mgr.OpenWorkspaceFileForRaw("p", "project", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	data := make([]byte, 5)
+	if n, err := f.Read(data); err != nil || n != 5 || string(data) != "hello" || entry.Path != "index.htm" {
+		t.Fatalf("read %q (%v) err %v", data, entry, err)
+	}
+	if _, _, err := mgr.ReadWorkspaceFile("p", "project", "", "", 50); err == nil {
+		t.Fatal("ordinary read served a directory")
+	}
+	got, metadata, err := mgr.ReadWorkspaceFile("p", "project", "", "index.htm", 3)
+	if err != nil || string(got) != "hel" || metadata.Revision != entry.Revision || metadata.Size != entry.Size {
+		t.Fatalf("bounded read %q (%v) err %v", got, metadata, err)
+	}
+}

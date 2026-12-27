@@ -1,9 +1,15 @@
-package projects
+package pullrequest
 
 import (
 	"cmp"
 	"slices"
 	"strings"
+)
+
+const (
+	reviewApproved         = "APPROVED"
+	reviewChangesRequested = "CHANGES_REQUESTED"
+	reviewDismissed        = "DISMISSED"
 )
 
 type GitHubReviewer struct {
@@ -88,7 +94,7 @@ func (p *pullRequest) events() []GitHubReviewEvent {
 		}
 	}
 	for _, review := range p.Reviews.Nodes {
-		if review.State != "APPROVED" && review.State != "CHANGES_REQUESTED" && review.State != "DISMISSED" {
+		if review.State != reviewApproved && review.State != reviewChangesRequested && review.State != reviewDismissed {
 			continue
 		}
 		events = append(events, GitHubReviewEvent{ID: review.ID, Kind: review.State, Author: review.Author.Login, IsBot: review.Author.IsBot(), CreatedAt: review.CreatedAt, URL: review.URL})

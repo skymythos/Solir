@@ -1,9 +1,11 @@
-package projects
+package pullrequest
 
 import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
 
 func TestGitHubReviewActivity(t *testing.T) {
@@ -21,7 +23,7 @@ func TestGitHubReviewActivity(t *testing.T) {
 	if err := json.Unmarshal([]byte(payload), &data); err != nil {
 		t.Fatal(err)
 	}
-	result := initialReview(GitHubPRStatus{}, &data)
+	result := initialReview(projects.GitHubPRStatus{}, &data)
 	expect := []GitHubReviewer{{"ed", "REQUESTED"}, {"maintainers", "REQUESTED"}, {"amy", "APPROVED"}}
 	if !slices.Equal(result.Reviewers, expect) || !result.Partial || len(result.Comments) != 0 || result.CreatedAt != "2026-02-10" {
 		t.Fatalf("review summary: %#v", result)

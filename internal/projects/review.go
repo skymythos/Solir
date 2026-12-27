@@ -8,7 +8,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
+)
+
+const minAbbreviatedSHA = 7
+
+const (
+	ReviewStage   = "stage"
+	ReviewUnstage = "unstage"
+	ReviewDiscard = "discard"
 )
 
 type ReviewOptions struct {
@@ -65,7 +72,7 @@ func reviewBase(ctx context.Context, dir string, opts ReviewOptions, sessionBase
 	}
 	switch opts.Source {
 	case "turn":
-		if !isValidGitHexSHA(opts.BeforeTree) || !isValidGitHexSHA(opts.AfterTree) {
+		if !IsValidGitHexSHA(opts.BeforeTree) || !IsValidGitHexSHA(opts.AfterTree) {
 			return nil, errors.New("turn snapshot is unavailable")
 		}
 		return []string{opts.BeforeTree, opts.AfterTree}, nil
@@ -83,7 +90,7 @@ func reviewBase(ctx context.Context, dir string, opts ReviewOptions, sessionBase
 
 func workingBase(ctx context.Context, dir, source, sessionBase string) ([]string, error) {
 	if source == "session" && sessionBase != "" {
-		if len(sessionBase) < 7 || strings.Trim(sessionBase, "abcdef0123456789") != "" {
+		if len(sessionBase) < minAbbreviatedSHA || strings.Trim(sessionBase, "abcdef0123456789") != "" {
 			return nil, errors.New("invalid session base")
 		}
 		return []string{sessionBase}, nil
@@ -141,7 +148,7 @@ func (opts ReviewOptions) accepts(files []DiffFile) bool {
 }
 
 func ReviewChanges(ctx context.Context, dir, sessionBase string, opts ReviewOptions) ([]DiffFile, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := reviewContentBudget.bind(ctx)
 	defer cancel()
 	root, err := requireGitRepoDir(ctx, dir)
 	if err != nil {
@@ -227,7 +234,7 @@ func FileAttribution(ctx context.Context, dir, path string, contents []byte) ([]
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := reviewContentBudget.bind(ctx)
 	defer cancel()
 	out, err := reviewGit(ctx, dir, contents, "--literal-pathspecs", "blame", "--incremental", "--no-textconv", "--contents", "-", "--", paths[0])
 	if err != nil {
@@ -297,17 +304,17 @@ func ChangeHunk(ctx context.Context, dir string, action HunkAction) error {
 	args := []string{"--literal-pathspecs", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/"}
 	apply := []string{"apply", "--whitespace=nowarn"}
 	switch action.Action {
-	case "stage":
+	case ReviewStage:
 		apply = append(apply, "--cached")
-	case "unstage":
+	case ReviewUnstage:
 		args = append(args, "--cached")
 		apply = append(apply, "--cached", "--reverse")
-	case "discard":
+	case ReviewDiscard:
 		apply = append(apply, "--reverse")
 	default:
 		return errors.New("unknown hunk operation")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := reviewContentBudget.bind(ctx)
 	defer cancel()
 	current, err := reviewGit(ctx, root, nil, append(args, "--", action.Path)...)
 	if err != nil {
@@ -353,7 +360,7 @@ func MarkGeneratedChanges(ctx context.Context, dir string, files []DiffFile) {
 		paths.WriteString(file.Path)
 		paths.WriteByte(0)
 	}
-	bounded, cancel := context.WithTimeout(ctx, time.Second)
+	bounded, cancel := generatedDiffBudget.bind(ctx)
 	defer cancel()
 	raw, err := reviewGit(bounded, dir, paths.Bytes(), "check-attr", "-z", "--stdin", "linguist-generated")
 	if err != nil {

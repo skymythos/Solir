@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/identifier"
 )
 
 const (
@@ -58,7 +60,7 @@ func RestoreGitCheckpoint(ctx context.Context, dir, treeSHA string) (int, error)
 		return 0, err
 	}
 	cleanSHA := strings.TrimSpace(treeSHA)
-	if !isValidGitHexSHA(cleanSHA) {
+	if !IsValidGitHexSHA(cleanSHA) {
 		return 0, fmt.Errorf("invalid git checkpoint tree sha %q", treeSHA)
 	}
 	if out, verifyErr := RunGit(ctx, cleanDir, "rev-parse", "--verify", "--quiet", cleanSHA+"^{tree}"); verifyErr != nil {
@@ -111,7 +113,7 @@ func writeCheckpointTree(ctx context.Context, repoDir, tmpIndexPath string) (str
 		return "", wrapGitErr("git write-tree", treeOut, err)
 	}
 	treeSHA := strings.TrimSpace(treeOut)
-	if !isValidGitHexSHA(treeSHA) {
+	if !IsValidGitHexSHA(treeSHA) {
 		return "", fmt.Errorf("unexpected git write-tree output %q", treeSHA)
 	}
 	return treeSHA, nil
@@ -130,7 +132,7 @@ func commitCheckpointTree(ctx context.Context, repoDir, treeSHA string) (string,
 		return "", wrapGitErr("git commit-tree", out, err)
 	}
 	commitSHA := strings.TrimSpace(out)
-	if !isValidGitHexSHA(commitSHA) {
+	if !IsValidGitHexSHA(commitSHA) {
 		return "", fmt.Errorf("unexpected git commit-tree output %q", commitSHA)
 	}
 	return commitSHA, nil
@@ -143,35 +145,14 @@ func buildCheckpointRefName(sessionID, runID string) string {
 }
 
 func sanitizeGitRefSegment(raw, fallback string) string {
-	var b strings.Builder
-	for _, r := range strings.TrimSpace(raw) {
-		if isGitRefSafeRune(r) {
-			b.WriteRune(r)
-			continue
-		}
-		b.WriteByte('_')
-	}
-	cleaned := strings.Trim(b.String(), "_-")
-	if cleaned == "" {
+	clean := strings.Trim(identifier.Segment(strings.TrimSpace(raw), '_'), "_-")
+	if clean == "" {
 		return fallback
 	}
-	return cleaned
+	return clean
 }
 
-func isGitRefSafeRune(r rune) bool {
-	if r >= 'a' && r <= 'z' {
-		return true
-	}
-	if r >= 'A' && r <= 'Z' {
-		return true
-	}
-	if r >= '0' && r <= '9' {
-		return true
-	}
-	return r == '-' || r == '_'
-}
-
-func isValidGitHexSHA(raw string) bool {
+func IsValidGitHexSHA(raw string) bool {
 	if len(raw) != 40 && len(raw) != 64 {
 		return false
 	}

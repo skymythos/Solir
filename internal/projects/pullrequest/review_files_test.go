@@ -1,9 +1,7 @@
-package projects
+package pullrequest
 
 import (
-	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -15,21 +13,16 @@ func TestGitHubReviewFilesRequireOneStableComparison(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := ghExecFn
 	reads := 0
-	ghExecFn = func(ctx context.Context, bin, path string, args ...string) (string, string, error) {
-		if args[0] != "api" {
-			result, stderr, err := previous(ctx, bin, path, args...)
-			if reads == 2 {
-				result = strings.Replace(result, "abc", "def", 1)
-			}
-			return result, stderr, err
-		}
-		if !slices.Equal(args, []string{"api", "--hostname", "github.com", "--method", "GET", "repos/example/repo/pulls/42/files?per_page=100"}) {
-			t.Fatalf("unexpected route %v", args)
+	f.fetch = func(endpoint string) string {
+		if endpoint != "repos/example/repo/pulls/42/files?per_page=100" {
+			t.Fatalf("unexpected route %v", endpoint)
 		}
 		reads++
-		return `[{"filename":"docs/plan.md","status":"renamed","previous_filename":"plan.md","additions":1,"deletions":1,"patch":"@@ -1 +1 @@\n-a\n+b"}]`, "", nil
+		if reads == 2 {
+			f.head = "def"
+		}
+		return `[{"filename":"docs/plan.md","status":"renamed","previous_filename":"plan.md","additions":1,"deletions":1,"patch":"@@ -1 +1 @@\n-a\n+b"}]`
 	}
 	a := GitHubReviewAction{Action: "files", Number: 42, Revision: "stale"}
 	if _, err := ReviewGitHubPR(t.Context(), dir, dir, a); !errors.Is(err, ErrReviewChanged) || reads != 0 {

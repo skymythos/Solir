@@ -7,8 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 )
+
+const maxGitHubResponseBytes = 8 << 20
+
+const PullRequestOpen = "OPEN"
 
 type GitHubCheckRun struct {
 	Name       string
@@ -63,7 +68,6 @@ type rawGHCheckRollup struct {
 var (
 	ghLookPath = exec.LookPath
 	ghExecFn   = runGHCLI
-	githubAPI  = runGitHubAPI
 )
 
 func InspectGitHubPR(ctx context.Context, dir string) (GitHubPRStatus, error) {
@@ -144,7 +148,7 @@ func fallbackCreatedPRStatus(title, baseBranch string, draft bool, stdout string
 		GHAvailable: true,
 		HasPR:       true,
 		Title:       title,
-		State:       "OPEN",
+		State:       PullRequestOpen,
 		URL:         extractFirstHTTPURL(trimmed),
 		BaseBranch:  strings.TrimSpace(baseBranch),
 		IsDraft:     draft,
@@ -266,14 +270,14 @@ type apiBuffer struct {
 }
 
 func (w *apiBuffer) Write(data []byte) (int, error) {
-	if w.buffer.Len()+len(data) > 8<<20 {
+	if w.buffer.Len()+len(data) > maxGitHubResponseBytes {
 		return 0, errors.New("GitHub response exceeded the size limit")
 	}
 	return w.buffer.Write(data)
 }
 
-func runGitHubAPI(ctx context.Context, bin, dir string, input []byte) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bin, "api", "graphql", "--hostname", "github.com", "--input", "-")
+func (cli PullRequestCLI) GraphQL(ctx context.Context, dir string, input []byte) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, cli.bin, "api", "graphql", "--hostname", "github.com", "--input", "-")
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(input)
 	var stdout apiBuffer
@@ -282,4 +286,40 @@ func runGitHubAPI(ctx context.Context, bin, dir string, input []byte) ([]byte, e
 		return nil, err
 	}
 	return stdout.buffer.Bytes(), nil
+}
+
+type PullRequestCLI struct{ bin string }
+
+func FindPullRequestCLI() (PullRequestCLI, error) {
+	bin, err := ghLookPath("gh")
+	return PullRequestCLI{bin: bin}, err
+}
+
+func (cli PullRequestCLI) Fetch(ctx context.Context, dir, endpoint string) (string, error) {
+	if !strings.HasPrefix(endpoint, "repos/") {
+		return "", errors.New("expected a repository API endpoint")
+	}
+	out, _, err := ghExecFn(ctx, cli.bin, dir, "api", "--hostname", "github.com", "--method", "GET", endpoint)
+	return out, err
+}
+
+func (cli PullRequestCLI) View(ctx context.Context, dir, repo, branch string) (GitHubPRStatus, error) {
+	out, stderr, err := ghExecFn(ctx, cli.bin, dir, "pr", "view", "--repo", "github.com/"+repo, "--json", "number,title,state,url,headRefName,headRefOid,baseRefName,baseRefOid,mergeable,reviewDecision,isDraft,statusCheckRollup", "--", branch)
+	if err != nil {
+		if strings.Contains(strings.ToLower(stderr), "no pull requests found") {
+			return GitHubPRStatus{GHAvailable: true, HeadBranch: branch}, nil
+		}
+		return GitHubPRStatus{}, errors.New("verify GitHub CLI access to this repository")
+	}
+	return parseGHPRViewJSON(out)
+}
+
+var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|https://github\.com/|ssh://git@github\.com/)([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)$`)
+
+func GitHubRepository(origin string) (string, bool) {
+	parts := githubRemote.FindStringSubmatch(strings.TrimSuffix(strings.TrimSpace(origin), ".git"))
+	if len(parts) != 2 || strings.Contains(parts[1], "..") {
+		return "", false
+	}
+	return parts[1], true
 }
