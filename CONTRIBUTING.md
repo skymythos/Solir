@@ -28,7 +28,7 @@ Follow [the product and verification workflow](docs/workflow.md) before implemen
 | `make check-nightly` | Scheduled audit including full Race and Fuzz |
 | `make test-e2e` | Exercise the daemon and host handshake in a temporary home |
 
-Solir Quick CI targets one minute from workflow creation to completion. It checks the diff, source policy and workflow contracts in parallel. A new branch uses its common ancestor with the default branch. An independent root uses the empty tree. A missing nonzero base must be fetched successfully.
+Solir Quick CI targets one minute from workflow creation to completion. Two jobs must pass. One runs the Go and Protobuf guards and their self-tests. The other checks the diff, web and native source policy, and workflow contracts in parallel. A new branch uses its common ancestor with the default branch. An independent root uses the empty tree. A missing nonzero base must be fetched successfully.
 
 Solir Integration runs for an approved PR, auto-merge request or merge queue candidate. Before merging, confirm the result covers the current candidate. For a branch without a matching event, run `gh workflow run integration.yml --ref <branch>`. A manual run checks all models. Releases require the deep audit before packaging. Nightly runs add race detection and timed fuzzing.
 

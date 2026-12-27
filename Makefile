@@ -102,8 +102,9 @@ check-workflow: check-runner
 check-fast:
 	node scripts/workflow.mjs changed
 
-.PHONY: check-ci check-ci-changes check-ci-policy
-check-ci: check-ci-changes check-ci-policy check-workflow
+.PHONY: check-ci check-ci-client check-ci-changes check-ci-policy
+check-ci: check-go-guard check-ci-client
+check-ci-client: check-ci-changes check-ci-policy check-workflow
 
 check-ci-changes:
 	@set -eu; base="$$(bash scripts/workflow-ci-base.sh "$$QUALITY_BASE" "$${DEFAULT_BRANCH:-}")"; \
@@ -111,7 +112,7 @@ check-ci-changes:
 	node scripts/workflow.mjs changed --base "$$base"
 
 check-ci-policy:
-	pnpm quality:policy
+	node scripts/quality.mjs client-policy
 
 check-gate: check-go check-stave test-rust test-swift
 	@echo "CHECK-GATE OK: Go, TS/Stave, Tauri/Rust and Swift checks passed."

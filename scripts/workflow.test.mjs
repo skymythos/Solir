@@ -75,6 +75,10 @@ test("scoped baseline preserves unrelated work, deletions and new files", (t) =>
   assert.equal(flow("model-plan", "--base", git("rev-parse", "HEAD")), "required=false");
   write("broken.mjs", "let = ;");
   assert.throws(() => flow("changed", "--", "broken.mjs"), /SyntaxError/);
+  write("format.go", "package example\nfunc f(){}\n");
+  assert.throws(() => flow("changed", "--", "format.go"), /format\.go/);
+  write("format.go", "package example\n\nfunc f() {}\n");
+  assert.match(flow("changed", "--", "format.go"), /changed 1 path/);
 });
 
 test("desktop runner changes exercise the local contracts without opening a display", (t) => {
@@ -544,8 +548,11 @@ test("pushes and PRs run the quick checks while integration and releases keep fu
   const make = readFileSync("Makefile", "utf8");
   assert.match(quick, /^  push:/m);
   assert.match(quick, /^  pull_request:/m);
-  assert.match(quick, /run: make .*check-ci$/m);
-  assert.match(make, /^check-ci: check-ci-changes check-ci-policy check-workflow$/m);
+  assert.match(quick, /run: make check-go-guard$/m);
+  assert.match(quick, /run: make .*check-ci-client$/m);
+  assert.match(make, /^check-ci: check-go-guard check-ci-client$/m);
+  assert.match(make, /^check-ci-client: check-ci-changes check-ci-policy check-workflow$/m);
+  assert.match(make, /^check-ci-policy:\s+node scripts\/quality\.mjs client-policy$/m);
   assert.doesNotMatch(quick, /check-gate|check-deep|check-nightly|check-formal|go install/);
   assert.doesNotMatch(integration, /^  push:/m);
   assert.match(integration, /merge_group:/);

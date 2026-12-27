@@ -22,23 +22,29 @@ function goReport() {
   return data;
 }
 
-export async function policyReport(paths) {
-  const go = goReport();
+export async function clientPolicyReport(paths) {
   const web = paths.filter(webPolicyFile);
   const business = web.filter((file) => /^(?:apps|packages)\//u.test(file));
   const native = await nativeFindings(paths);
   const count = (suffix) => paths.filter((path) => path.endsWith(suffix)).length;
   const coverage = {
-    goAndProto: go.files,
-    goFunctions: go.functions,
     webBusiness: business.length,
     webTooling: web.length - business.length,
     rust: count(".rs"),
     swift: count(".swift"),
     kotlin: count(".kt"),
   };
-  const findings = [...go.findings, ...webFindings(web), ...native];
+  const findings = [...webFindings(web), ...native];
   return { coverage, findings };
+}
+
+export async function policyReport(paths) {
+  const go = goReport();
+  const client = await clientPolicyReport(paths);
+  return {
+    coverage: { goAndProto: go.files, goFunctions: go.functions, ...client.coverage },
+    findings: [...go.findings, ...client.findings],
+  };
 }
 
 export function enforcePolicy({ findings }) {

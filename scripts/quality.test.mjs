@@ -88,6 +88,30 @@ test("the production inventory includes JavaScript and TypeScript modules and ex
   }
 });
 
+test("the quick client policy rejects web and native violations without a Go module", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "solir-client-policy-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd }).status, 0);
+  mkdirSync(join(cwd, "apps"));
+  const check = () =>
+    spawnSync(process.execPath, [resolve("scripts/quality.mjs"), "client-policy"], {
+      cwd,
+      encoding: "utf8",
+    });
+  const web = join(cwd, "apps/view.ts");
+  const native = join(cwd, "apps/view.swift");
+  writeFileSync(web, "export const large = (n: number) => n > 42;");
+  writeFileSync(native, "func large(_ n: Int) -> Bool { n > 42 }");
+  const failed = check();
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /magic-number.*view\.ts/);
+  assert.match(failed.stderr, /magic-number.*view\.swift/);
+  writeFileSync(web, "export const limit = 42;");
+  writeFileSync(native, "let limit = 42");
+  const passed = check();
+  assert.equal(passed.status, 0, passed.stderr);
+});
+
 test("a refresh cannot turn duplicate or oversized code into accepted debt", () => {
   assert.doesNotThrow(() => enforceInventory([], {}));
   assert.throws(() => enforceInventory([{ id: "known" }], {}), /clones/);

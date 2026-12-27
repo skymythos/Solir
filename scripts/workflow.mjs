@@ -1,8 +1,8 @@
 import { runTestProcess } from "./verification-scope.mjs";
 import { webSource } from "./quality-sources.mjs";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import {
   architectureScope,
   changes,
@@ -53,7 +53,8 @@ function quick(files) {
     if (webSource(path)) lint.push(path);
   }
   if (go.length) {
-    const result = spawnSync("gofmt", ["-l", ...go], { encoding: "utf8" });
+    const root = execFileSync("go", ["env", "GOROOT"], { encoding: "utf8" }).trim();
+    const result = spawnSync(join(root, "bin", "gofmt"), ["-l", ...go], { encoding: "utf8" });
     check(result.status === 0 && !result.stdout, result.stderr || result.stdout || "gofmt failed");
   }
   if (format.length)

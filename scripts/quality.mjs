@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { production, webSource } from "./quality-sources.mjs";
-import { policyReport, enforcePolicy } from "./quality-policy.mjs";
+import { clientPolicyReport, policyReport, enforcePolicy } from "./quality-policy.mjs";
 import { architectureBudget, compareArchitecture } from "./quality-dsm.mjs";
 import { architecture, cochanges, staveChanges, staveDependencies } from "./quality-graph.mjs";
 
@@ -307,6 +307,11 @@ function printArchitecture({ comparison }) {
 
 async function analyze(mode) {
   const paths = inventory();
+  if (mode === "client-policy") {
+    const client = await clientPolicyReport(paths);
+    console.log("Client policy coverage", client.coverage, "violations", client.findings.length);
+    return enforcePolicy(client);
+  }
   const policy = await policyReport(paths);
   mkdirSync(evidence, { recursive: true });
   writeFileSync(join(evidence, "policy.json"), JSON.stringify(policy, null, 2) + "\n");
@@ -403,7 +408,7 @@ async function analyze(mode) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2] ?? "check";
-  if (!["baseline", "check", "history", "policy"].includes(mode))
+  if (!["baseline", "check", "history", "policy", "client-policy"].includes(mode))
     throw new Error("Invalid quality mode");
   await analyze(mode);
 }
