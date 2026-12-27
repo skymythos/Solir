@@ -255,17 +255,26 @@ func writeSyncAndCloseLockFile(f *os.File, payload []byte) error {
 	return nil
 }
 
-func inspectOrReclaimExistingLock(runDir, lockPath, currentHost string) error {
+func staleInstanceLock(lockPath, currentHost string) (bool, error) {
 	if err := rejectSymlinkOrNonRegular(lockPath); err != nil {
-		return err
+		return false, err
 	}
 	now := time.Now().UTC()
 	existing, err := readInstanceLockRecord(lockPath)
 	if err == nil && isLockHolderLive(existing, currentHost, now) {
-		return fmt.Errorf("%w: pid=%d host=%s", ErrDaemonAlreadyRunning, existing.PID, existing.HostName)
+		return false, fmt.Errorf("%w: pid=%d host=%s", ErrDaemonAlreadyRunning, existing.PID, existing.HostName)
 	}
-	if err != nil && errors.Is(err, os.ErrNotExist) {
-		return nil
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+
+	return true, nil
+}
+
+func inspectOrReclaimExistingLock(runDir, lockPath, currentHost string) error {
+	stale, err := staleInstanceLock(lockPath, currentHost)
+	if err != nil || !stale {
+		return err
 	}
 	return reclaimStaleInstanceLock(runDir, lockPath, currentHost)
 }
@@ -281,16 +290,9 @@ func reclaimStaleInstanceLock(runDir, lockPath, currentHost string) error {
 			slog.Debug("remove reclaim guard", "path", reclaimPath, "err", remErr)
 		}
 	}()
-	if err := rejectSymlinkOrNonRegular(lockPath); err != nil {
+	stale, err := staleInstanceLock(lockPath, currentHost)
+	if err != nil || !stale {
 		return err
-	}
-	now := time.Now().UTC()
-	existing, err := readInstanceLockRecord(lockPath)
-	if err == nil && isLockHolderLive(existing, currentHost, now) {
-		return fmt.Errorf("%w: pid=%d host=%s", ErrDaemonAlreadyRunning, existing.PID, existing.HostName)
-	}
-	if err != nil && errors.Is(err, os.ErrNotExist) {
-		return nil
 	}
 	if remErr := os.Remove(lockPath); remErr != nil && !errors.Is(remErr, os.ErrNotExist) {
 		return fmt.Errorf("remove stale instance lock: %w", remErr)

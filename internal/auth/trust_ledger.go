@@ -57,13 +57,9 @@ type TrustLedger struct {
 }
 
 func OpenTrustLedger(solirHome string) (*TrustLedger, error) {
-	home := strings.TrimSpace(solirHome)
-	if home == "" {
-		return nil, errors.New("solir home directory is required")
-	}
-	metaDir := filepath.Join(home, "meta")
-	if err := os.MkdirAll(metaDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create trust ledger meta dir: %w", err)
+	_, metaDir, err := statefile.EnsureMetaDir(solirHome)
+	if err != nil {
+		return nil, err
 	}
 	ledger := &TrustLedger{
 		path:    filepath.Join(metaDir, "trust_ledger.json"),

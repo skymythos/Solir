@@ -5,8 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync"
 	"time"
+)
+
+const (
+	chunkLengthBytes    = 2
+	initialRingCapacity = 64
 )
 
 // FrameKind identifies the Clef binary wire frame type: [u8 kind][u32 big-endian len][payload].
@@ -89,10 +95,10 @@ func EncodeBinaryChunk(id string, raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("binary chunk id exceeds 65535 bytes")
 	}
-	out := make([]byte, 2+len(idBytes)+len(raw))
-	binary.BigEndian.PutUint16(out[0:2], u16Len)
-	copy(out[2:2+len(idBytes)], idBytes)
-	copy(out[2+len(idBytes):], raw)
+	out := make([]byte, chunkLengthBytes+len(idBytes)+len(raw))
+	binary.BigEndian.PutUint16(out[:chunkLengthBytes], u16Len)
+	copy(out[chunkLengthBytes:chunkLengthBytes+len(idBytes)], idBytes)
+	copy(out[chunkLengthBytes+len(idBytes):], raw)
 	return out, nil
 }
 
@@ -104,7 +110,7 @@ func safeUint32(n int) (uint32, error) {
 }
 
 func safeUint16(n int) (uint16, error) {
-	if n < 0 || n > 0xffff {
+	if n < 0 || n > math.MaxUint16 {
 		return 0, fmt.Errorf("length %d out of uint16 range", n)
 	}
 	return uint16(n), nil
@@ -112,16 +118,16 @@ func safeUint16(n int) (uint16, error) {
 
 // DecodeBinaryChunk decodes a zero-JSON binary chunk: [u16 idLen][idUtf8][rawBytes].
 func DecodeBinaryChunk(payload []byte) (string, []byte, error) {
-	if len(payload) < 2 {
+	if len(payload) < chunkLengthBytes {
 		return "", nil, errors.New("binary chunk truncated before id length")
 	}
-	idLen := int(binary.BigEndian.Uint16(payload[0:2]))
-	if len(payload) < 2+idLen {
+	idLen := int(binary.BigEndian.Uint16(payload[:chunkLengthBytes]))
+	if len(payload) < chunkLengthBytes+idLen {
 		return "", nil, errors.New("binary chunk truncated inside id")
 	}
-	id := string(payload[2 : 2+idLen])
-	data := make([]byte, len(payload)-(2+idLen))
-	copy(data, payload[2+idLen:])
+	id := string(payload[chunkLengthBytes : chunkLengthBytes+idLen])
+	data := make([]byte, len(payload)-(chunkLengthBytes+idLen))
+	copy(data, payload[chunkLengthBytes+idLen:])
 	return id, data, nil
 }
 
@@ -220,7 +226,7 @@ func (b *EventBus) topicRingLocked(topic int32) *topicRing {
 		return tr
 	}
 	tr = &topicRing{
-		ring: make([]BusEvent, 0, min(b.ringCap, 64)),
+		ring: make([]BusEvent, 0, min(b.ringCap, initialRingCapacity)),
 	}
 	b.topics[topic] = tr
 	return tr

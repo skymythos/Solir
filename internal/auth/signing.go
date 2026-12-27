@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const defaultNonceLifetime = 5 * time.Minute
+
 // TrustAuthority holds the daemon's persistent Ed25519 signing key,
 // registered device public keys, and single-use approval nonce tracking (INV-09).
 type TrustAuthority struct {
@@ -120,7 +122,7 @@ const maxLiveNonces = 4096
 // IssueNonce creates a single-use approval nonce valid for ttl.
 func (t *TrustAuthority) IssueNonce(ttl time.Duration) (string, time.Time, error) {
 	if ttl <= 0 {
-		ttl = 5 * time.Minute
+		ttl = defaultNonceLifetime
 	}
 	n, err := randomHex(16)
 	if err != nil {

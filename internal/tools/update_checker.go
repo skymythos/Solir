@@ -377,6 +377,17 @@ func (m *Manager) fetchToolUpdate(ctx context.Context, client *http.Client, sp T
 	}
 }
 
+func readUpdateResponse(client *http.Client, req *http.Request, source, target string) ([]byte, error) {
+	status, raw, err := httpbody.Do(client, req, maxUpdateResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("%s returned status %d for %s", source, status, target)
+	}
+	return raw, nil
+}
+
 func (m *Manager) fetchNPMUpdate(ctx context.Context, client *http.Client, sp ToolSpec) (string, string, error) {
 	pkg := strings.TrimLeft(strings.TrimSpace(sp.UpdateSource.PackageOrRepo), "/")
 	if pkg == "" {
@@ -388,12 +399,9 @@ func (m *Manager) fetchNPMUpdate(ctx context.Context, client *http.Client, sp To
 		return "", sp.UpdateSource.ReleaseNotesURL, err
 	}
 	req.Header.Set("Accept", "application/json")
-	status, raw, err := httpbody.Do(client, req, maxUpdateResponseBytes)
+	raw, err := readUpdateResponse(client, req, "npm registry", pkg)
 	if err != nil {
 		return "", sp.UpdateSource.ReleaseNotesURL, err
-	}
-	if status != http.StatusOK {
-		return "", sp.UpdateSource.ReleaseNotesURL, fmt.Errorf("npm registry returned status %d for %s", status, pkg)
 	}
 	var payload npmLatestResponse
 	if err := json.Unmarshal(raw, &payload); err != nil {
@@ -422,12 +430,9 @@ func (m *Manager) fetchGitHubReleaseUpdate(ctx context.Context, client *http.Cli
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "solir-tool-updater")
-	status, raw, err := httpbody.Do(client, req, maxUpdateResponseBytes)
+	raw, err := readUpdateResponse(client, req, "github api", repo)
 	if err != nil {
 		return "", sp.UpdateSource.ReleaseNotesURL, err
-	}
-	if status != http.StatusOK {
-		return "", sp.UpdateSource.ReleaseNotesURL, fmt.Errorf("github api returned status %d for %s", status, repo)
 	}
 	var payload githubLatestReleaseResponse
 	if err := json.Unmarshal(raw, &payload); err != nil {

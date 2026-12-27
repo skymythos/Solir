@@ -11,10 +11,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
-const versionProbeTimeout = 2 * time.Second
+const (
+	versionMatchFields   = 2
+	versionComponents    = 3
+	minVersionComponents = 2
+)
 
 var (
 	semverExtractRE = regexp.MustCompile(`\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z._-]+)?)\b`)
@@ -59,7 +62,7 @@ func probeBinaryVersion(path string, args []string) string {
 	if len(probeArgs) == 0 {
 		probeArgs = []string{"--version"}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), versionProbeTimeout)
+	ctx, cancel := versionProbeBudget.bind(context.Background())
 	defer cancel()
 	out, cmdErr := exec.CommandContext(ctx, clean, probeArgs...).CombinedOutput()
 	ver := ""
@@ -86,7 +89,7 @@ func extractSemverString(raw string) string {
 	if trimmed == "" {
 		return ""
 	}
-	if match := semverExtractRE.FindStringSubmatch(trimmed); len(match) >= 2 {
+	if match := semverExtractRE.FindStringSubmatch(trimmed); len(match) >= versionMatchFields {
 		return match[1]
 	}
 	return ""
@@ -99,7 +102,7 @@ func readPlistBundleVersion(appPath string) string {
 		return ""
 	}
 	if !bytes.HasPrefix(raw, []byte("bplist")) {
-		if match := plistVersionRE.FindSubmatch(raw); len(match) >= 2 {
+		if match := plistVersionRE.FindSubmatch(raw); len(match) >= versionMatchFields {
 			return strings.TrimSpace(string(match[1]))
 		}
 		return ""
@@ -107,7 +110,7 @@ func readPlistBundleVersion(appPath string) string {
 	if runtime.GOOS != "darwin" {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), versionProbeTimeout)
+	ctx, cancel := versionProbeBudget.bind(context.Background())
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "/usr/libexec/PlistBuddy", "-c", "Print :CFBundleShortVersionString", plistPath).Output()
 	if err != nil {
@@ -146,7 +149,7 @@ func compareSemver(a, b string) int {
 	if !okA {
 		return strings.Compare(a, b)
 	}
-	for i := range 3 {
+	for i := range versionComponents {
 		if pa[i] != pb[i] {
 			if pa[i] > pb[i] {
 				return 1
@@ -163,11 +166,11 @@ func parseSemverParts(raw string) ([3]int, bool) {
 		clean = clean[:idx]
 	}
 	segs := strings.Split(clean, ".")
-	if len(segs) < 2 {
+	if len(segs) < minVersionComponents {
 		return [3]int{}, false
 	}
 	var out [3]int
-	for i := 0; i < len(segs) && i < 3; i++ {
+	for i := 0; i < len(segs) && i < versionComponents; i++ {
 		val, err := strconv.Atoi(segs[i])
 		if err != nil || val < 0 {
 			return [3]int{}, false

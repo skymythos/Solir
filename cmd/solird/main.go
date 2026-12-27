@@ -24,6 +24,17 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 )
 
+const hostInputLimit = 1 << 20
+
+const (
+	hostSecretsSync     = "secrets.sync"
+	hostComputerUseSync = "computer_use.sync"
+	hostSystemWake      = "system.wake"
+	hostSecretsPersist  = "secrets.persist"
+)
+
+const lockHeartbeatInterval = 10 * time.Second
+
 type stdinHandshake struct {
 	BootSecret   string                    `json:"bootSecret"`
 	DevicePubKey string                    `json:"devicePubKey"`
@@ -185,13 +196,13 @@ func watchParentControlStream(reader *bufio.Reader, gw *clef.Gateway, cancel con
 
 func applyParentControlMessage(gw *clef.Gateway, msg parentControlMessage) {
 	switch msg.Op {
-	case "secrets.sync":
+	case hostSecretsSync:
 		gw.ApplyHostSecrets(msg.Set, msg.Delete)
-	case "computer_use.sync":
+	case hostComputerUseSync:
 		if msg.ComputerUse != nil {
 			gw.ApplyHostComputerUse(*msg.ComputerUse)
 		}
-	case "system.wake":
+	case hostSystemWake:
 		gw.NotifySystemWake()
 	}
 }
@@ -258,7 +269,7 @@ func serveUnixConn(ctx context.Context, conn net.Conn, hs stdinHandshake, gw *cl
 }
 
 func runInstanceLockHeartbeat(ctx context.Context, lock *daemon.InstanceLock) {
-	ticker := time.NewTicker(10 * time.Second)
+	ticker := time.NewTicker(lockHeartbeatInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -288,7 +299,7 @@ func emitPersistSecrets(mu *sync.Mutex, stdout io.Writer, setMap map[string]stri
 		return
 	}
 	msg := parentControlMessage{
-		Op:     "secrets.persist",
+		Op:     hostSecretsPersist,
 		Set:    setMap,
 		Delete: deleteKeys,
 	}
@@ -339,7 +350,7 @@ func runCoordinatorMCP(args []string, stdin io.Reader, stdout io.Writer) error {
 
 func readToolJSONInput(raw string, stdin io.Reader) ([]byte, error) {
 	if raw == "-" {
-		return io.ReadAll(io.LimitReader(stdin, 1<<20))
+		return io.ReadAll(io.LimitReader(stdin, hostInputLimit))
 	}
 	return []byte(raw), nil
 }

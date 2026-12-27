@@ -2,9 +2,24 @@ package statefile
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+func EnsureMetaDir(rawHome string) (string, string, error) {
+	home := strings.TrimSpace(rawHome)
+	if home == "" {
+		return "", "", errors.New("solir home directory is required")
+	}
+	dir := filepath.Join(home, "meta")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", fmt.Errorf("create meta dir: %w", err)
+	}
+	return home, dir, nil
+}
 
 func WriteJSON(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")

@@ -6,16 +6,19 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"strings"
-	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	pb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/daemon"
+)
+
+const (
+	recentBlocksLimit = 50
+	agentCreateArgs   = 3
 )
 
 const usage = `Solir CLI
@@ -59,7 +62,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return interactive(in, out)
 	}
 	socket := daemon.SocketPath(home)
-	conn, err := net.DialTimeout("unix", socket, 3*time.Second)
+	conn, err := dialClef(socket)
 	if err != nil {
 		return fmt.Errorf("connect to standalone solird at %s: %w", socket, err)
 	}
@@ -110,7 +113,7 @@ func (c *client) dispatch(command string, args []string) error {
 		if len(args) != 1 {
 			return errors.New("usage: slr read <session-id>")
 		}
-		return c.printMessage(pb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &pb.LoadSessionBlocksRequest{SessionId: args[0], Limit: 50}, &pb.LoadSessionBlocksResponse{})
+		return c.printMessage(pb.ClefOp_CLEF_OP_SESSION_LOAD_BLOCKS, &pb.LoadSessionBlocksRequest{SessionId: args[0], Limit: recentBlocksLimit}, &pb.LoadSessionBlocksResponse{})
 	case "agent":
 		return c.agent(args)
 	case "model", "im":
@@ -127,7 +130,7 @@ func (c *client) agent(args []string) error {
 	if len(args) == 0 || (len(args) == 1 && args[0] == "list") {
 		return c.printMessage(pb.ClefOp_CLEF_OP_PROFILES_LIST, &pb.ListProfilesRequest{}, &pb.ListProfilesResponse{})
 	}
-	if args[0] == "create" && len(args) >= 3 {
+	if args[0] == "create" && len(args) >= agentCreateArgs {
 		return c.printMessage(pb.ClefOp_CLEF_OP_PROFILES_UPSERT, &pb.AgentProfile{Name: args[1], Role: strings.Join(args[2:], " ")}, &pb.AgentProfile{})
 	}
 	if args[0] != "export" || len(args) != 2 {

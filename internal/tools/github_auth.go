@@ -4,7 +4,6 @@ import (
 	"context"
 	"os/exec"
 	"strings"
-	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
@@ -24,7 +23,7 @@ func ResolveGitHubCLIToken(ctx context.Context, host string, grant sandbox.Disco
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	runCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	runCtx, cancel := cliTokenBudget.bind(ctx)
 	defer cancel()
 	out, err := exec.CommandContext(runCtx, ghBin, "auth", "token", "--hostname", cleanHost).Output()
 	if err != nil {

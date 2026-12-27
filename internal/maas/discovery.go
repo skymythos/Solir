@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+const modelListResponseLimit = 4 << 20
+
 type rawModelsListResponse struct {
 	Data   []rawModelItem `json:"data"`
 	Models []rawModelItem `json:"models"`
@@ -54,7 +56,7 @@ func FetchModels(ctx context.Context, client *http.Client, baseURL, apiKey, gate
 	if err != nil {
 		return "", nil, fmt.Errorf("request /v1/models failed: %w", err)
 	}
-	if status < 200 || status >= 300 {
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
 		return "", nil, fmt.Errorf("upstream /v1/models HTTP %d: %s", status, strings.TrimSpace(string(body)))
 	}
 
@@ -87,7 +89,7 @@ func doModelsGet(ctx context.Context, client *http.Client, urlStr, apiKey string
 			req.Header.Set("Authorization", "Bearer "+key)
 		}
 	}
-	return httpbody.Do(client, req, 4<<20)
+	return httpbody.Do(client, req, modelListResponseLimit)
 }
 
 func parseModelsResponse(items []rawModelItem, requestedKind string) (string, []MaasModel) {

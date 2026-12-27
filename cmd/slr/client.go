@@ -12,6 +12,15 @@ import (
 	pb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
+const (
+	dialLimit   = 3 * time.Second
+	rpcDeadline = 30 * time.Second
+)
+
+func dialClef(socket string) (net.Conn, error) {
+	return net.DialTimeout("unix", socket, dialLimit)
+}
+
 type client struct {
 	conn net.Conn
 	out  io.Writer
@@ -35,7 +44,7 @@ func (c *client) call(op pb.ClefOp, input, output proto.Message) error {
 	if err != nil {
 		return err
 	}
-	if err := c.conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+	if err := c.conn.SetDeadline(time.Now().Add(rpcDeadline)); err != nil {
 		return err
 	}
 	if err := bus.EncodeFrame(c.conn, bus.FrameKindRPCReq, frame); err != nil {

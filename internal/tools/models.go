@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const minModelFields = 2
+
 // RuntimeModelCatalog describes built-in model and effort metadata for an agent CLI.
 type RuntimeModelCatalog struct {
 	DefaultModel         string
@@ -23,8 +25,7 @@ type RuntimeModelCatalog struct {
 }
 
 const (
-	agyModelsTTL     = 10 * time.Minute
-	agyModelsTimeout = 6 * time.Second
+	agyModelsTTL = 10 * time.Minute
 )
 
 var agyEffortOrder = []string{"low", "medium", "high", "xhigh", "max"}
@@ -398,7 +399,7 @@ func writeCachedAgyCatalog(binPath string, cat RuntimeModelCatalog) {
 }
 
 func probeAgyModels(ctx context.Context, binPath string) []string {
-	runCtx, cancel := context.WithTimeout(ctx, agyModelsTimeout)
+	runCtx, cancel := agyCatalogBudget.bind(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, binPath, "models")
 	out, err := cmd.Output()
@@ -443,7 +444,7 @@ func extractAgyModelID(rawLine string) string {
 		return ""
 	}
 	fields := strings.Fields(line)
-	if len(fields) < 2 {
+	if len(fields) < minModelFields {
 		return ""
 	}
 	cand := fields[0]

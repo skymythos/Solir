@@ -18,6 +18,20 @@ import (
 	"time"
 )
 
+const coordinatorResponseLimit = 16 << 20
+
+const stdinBufferSize = 64 * 1024
+
+const (
+	methodToolsCall                = "tools/call"
+	methodInitialize               = "initialize"
+	methodNotificationsInitialized = "notifications/initialized"
+	methodPing                     = "ping"
+	methodToolsList                = "tools/list"
+)
+
+const coordinatorCallLimit = 15 * time.Minute
+
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -95,7 +109,7 @@ func Serve(ctx context.Context, cfg Config, stdin io.Reader, stdout io.Writer) e
 	}
 
 	httpClient := newSocketClient(creds)
-	reader := bufio.NewReaderSize(stdin, 64*1024)
+	reader := bufio.NewReaderSize(stdin, stdinBufferSize)
 	var writeMu sync.Mutex
 
 	writeResp := func(resp rpcResponse) error {
@@ -132,7 +146,7 @@ func Serve(ctx context.Context, cfg Config, stdin io.Reader, stdout io.Writer) e
 		if uErr := json.Unmarshal(msgBytes, &req); uErr != nil {
 			continue
 		}
-		if req.Method == "tools/call" {
+		if req.Method == methodToolsCall {
 			if err := dispatchMCPConcurrentCall(ctx, sem, &wg, httpClient, creds, req, writeResp); err != nil {
 				return err
 			}
@@ -162,7 +176,7 @@ func fallbackEnv(explicit, envKey string) string {
 }
 
 func newSocketClient(creds Config) *http.Client {
-	client := &http.Client{Timeout: 15 * time.Minute}
+	client := &http.Client{Timeout: coordinatorCallLimit}
 	client.Transport = &http.Transport{
 		DialContext: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
@@ -201,19 +215,19 @@ func isMCPNotification(id json.RawMessage) bool {
 func dispatchMCPRequest(ctx context.Context, client *http.Client, creds Config, req rpcRequest, writeResp func(rpcResponse) error) {
 	isNotification := isMCPNotification(req.ID)
 	switch req.Method {
-	case "initialize":
+	case methodInitialize:
 		if !isNotification {
 			_ = writeResp(mcpInitializeResponse(req.ID))
 		}
-	case "notifications/initialized":
+	case methodNotificationsInitialized:
 		// Standard MCP client ready notification.
-	case "ping":
+	case methodPing:
 		if !isNotification {
 			_ = writeResp(rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}})
 		}
-	case "tools/list":
+	case methodToolsList:
 		handleMCPToolsList(ctx, client, creds, req.ID, isNotification, writeResp)
-	case "tools/call":
+	case methodToolsCall:
 		handleMCPToolsCall(ctx, client, creds, req, isNotification, writeResp)
 	default:
 		if !isNotification {
@@ -407,7 +421,7 @@ func fetchBridgeTools(ctx context.Context, client *http.Client, creds Config) ([
 		return nil, err
 	}
 	applyBridgeHeaders(req, creds)
-	status, raw, err := httpbody.Do(client, req, 16<<20)
+	status, raw, err := httpbody.Do(client, req, coordinatorResponseLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +454,7 @@ func callBridgeTool(ctx context.Context, client *http.Client, creds Config, call
 	}
 	applyBridgeHeaders(req, creds)
 	req.Header.Set("Content-Type", "application/json")
-	status, raw, err := httpbody.Do(client, req, 16<<20)
+	status, raw, err := httpbody.Do(client, req, coordinatorResponseLimit)
 	if err != nil {
 		return ToolResult{}, err
 	}

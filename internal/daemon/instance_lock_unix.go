@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+const bootTimeFields = 2
+
 const (
 	openLockNoFollowFlag       = syscall.O_NOFOLLOW
 	linuxClockTicksPerSec      = 100
@@ -104,7 +106,7 @@ func linuxBootTimeSeconds() (int64, bool) {
 			continue
 		}
 		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		if len(fields) < bootTimeFields {
 			return 0, false
 		}
 		v, parseErr := strconv.ParseInt(fields[1], 10, 64)

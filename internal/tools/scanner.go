@@ -11,6 +11,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const initialToolCapacity = 16
+
 type ListResult struct {
 	Tools            []ToolEntry `json:"tools"`
 	DiscoveryEnabled bool        `json:"discoveryEnabled"`
@@ -373,7 +375,7 @@ func hasCredentialFile(home string, names []string) bool {
 
 func (m *Manager) collectHostSearchDirs() []string {
 	seen := make(map[string]bool)
-	out := make([]string, 0, 16)
+	out := make([]string, 0, initialToolCapacity)
 	add := func(dir string) {
 		clean := filepath.Clean(strings.TrimSpace(dir))
 		if clean == "" || clean == "." || seen[clean] {
