@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -11,42 +12,83 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 command -v cua-driver >/dev/null || { echo "Missing cua-driver binary." >&2; exit 1; }
-[[ -x "$ROOT/dist/Solir.app/Contents/MacOS/Solir" ]] || { echo "Build dist/Solir.app first (make build-macos)." >&2; exit 1; }
-
-PERM_JSON="$(cua-driver permissions status --json)"
-ACCESS_OK="$(printf '%s' "$PERM_JSON" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.accessibility===true ? "1" : "0");')"
-if [[ "$ACCESS_OK" != "1" ]]; then
-  echo "Accessibility permission is required for cua-driver. Run: cua-driver permissions grant" >&2
+APP="$ROOT/dist/Solir.app"
+for executable in Solir solird solir-speech cua-driver; do
+  if [[ ! -x "$APP/Contents/MacOS/$executable" ]]; then
+    echo "Missing $executable. Run SOLIR_REQUIRE_CUA_DRIVER=1 make build-macos." >&2
+    exit 1
+  fi
+done
+EXPECTED_VERSION="$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").version')"
+APP_VERSION="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
+if [[ "$APP_VERSION" != "$EXPECTED_VERSION" ]]; then
+  echo "Solir.app version $APP_VERSION differs from $EXPECTED_VERSION. Rebuild before desktop verification." >&2
   exit 1
 fi
+codesign --verify --deep --strict "$APP"
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 EVIDENCE_DIR="$ROOT/.solir-verify-evidence/cua-$RUN_ID"
-mkdir -p "$EVIDENCE_DIR"
+mkdir -p "$ROOT/.solir-verify-evidence"
+mkdir "$EVIDENCE_DIR"
+echo "Desktop test evidence: $EVIDENCE_DIR"
+node tests/e2e/cua-plan.mjs start "$EVIDENCE_DIR"
 
-RUNNER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/solir-qa-runner.XXXXXXXX")"
+RUNNER_DIR="$(mktemp -d /tmp/solir-qa.XXXXXXXX)"
 chmod 700 "$RUNNER_DIR"
+DISPLAY_CHECK="$RUNNER_DIR/check-display"
 QA_SOCKET="$RUNNER_DIR/cua.sock"
 QA_PID_FILE="$RUNNER_DIR/cua.pid"
 QA_SESSION="solir-qa-$$"
 QA_DISPLAY_ID=""
 DAEMON_PID=""
 
+release_registered_display() {
+  local displays
+  displays="$(cua-driver call --socket "$QA_SOCKET" agent_display \
+    "{\"session\":\"$QA_SESSION\",\"action\":\"list\"}")" || return 1
+  local active
+  active="$(node -e '
+    const { displays } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    console.log(displays.some((d) => d.display_id === Number(process.argv[1])));
+  ' "$QA_DISPLAY_ID" <<< "$displays")" || return 1
+  if [[ "$active" == true ]]; then
+    cua-driver call --socket "$QA_SOCKET" agent_display \
+      "{\"session\":\"$QA_SESSION\",\"action\":\"remove\",\"display_id\":$QA_DISPLAY_ID}" || return 1
+  fi
+}
+
 cleanup() {
   local code=$?
+  local cleanup_status=0
   trap - EXIT
   trap '' HUP INT TERM
   if [[ -n "$QA_DISPLAY_ID" && -S "$QA_SOCKET" ]]; then
-    cua-driver call --socket "$QA_SOCKET" agent_display \
-      "{\"session\":\"$QA_SESSION\",\"action\":\"remove\",\"display_id\":$QA_DISPLAY_ID}" >/dev/null 2>&1 || true
+    release_registered_display >"$EVIDENCE_DIR/display-cleanup.log" 2>&1 || cleanup_status=1
   fi
   if [[ -n "$DAEMON_PID" ]]; then
-    stop_test_process "$DAEMON_PID" || code=1
+    stop_test_process "$DAEMON_PID" || cleanup_status=1
   fi
-  rm -rf -- "$RUNNER_DIR" || code=1
+  if [[ -n "$QA_DISPLAY_ID" ]]; then
+    "$DISPLAY_CHECK" released "$QA_DISPLAY_ID" || cleanup_status=1
+  fi
+  rm -rf -- "$RUNNER_DIR" || cleanup_status=1
+  node tests/e2e/cua-plan.mjs finish "$EVIDENCE_DIR" "$code" "$cleanup_status" || exit 1
   exit "$code"
 }
 trap_test_cleanup
+
+swiftc -warnings-as-errors tests/e2e/cua-display-check.swift -o "$DISPLAY_CHECK"
+"$DISPLAY_CHECK" preflight
+
+PERM_JSON="$(cua-driver permissions status --json)"
+if ! printf '%s' "$PERM_JSON" | node -e '
+  const status = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  if (status.accessibility !== true || status.screen_recording !== true) process.exit(1);
+'; then
+  echo "Accessibility and Screen Recording permissions are required for the private desktop suite." >&2
+  exit 1
+fi
 
 cua-driver serve \
   --socket "$QA_SOCKET" \
@@ -75,9 +117,22 @@ if [[ "$READY" != "1" ]]; then
   exit 1
 fi
 
-CREATE_REPLY="$(cua-driver call --socket "$QA_SOCKET" agent_display "{\"session\":\"$QA_SESSION\",\"action\":\"create\",\"width\":1600,\"height\":1040}")"
-QA_DISPLAY_ID="$(printf '%s' "$CREATE_REPLY" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); if(!Number.isSafeInteger(d.display_id)||d.display_id<=0) process.exit(1); console.log(d.display_id);')"
-sleep 0.5
+LEASE_REPLY="$EVIDENCE_DIR/display-lease.json"
+if ! cua-driver call --socket "$QA_SOCKET" agent_display \
+  "{\"session\":\"$QA_SESSION\",\"action\":\"create\",\"width\":1600,\"height\":1040}" > "$LEASE_REPLY"; then
+  echo "Private display creation failed. See $LEASE_REPLY" >&2
+  cat "$LEASE_REPLY" >&2
+  exit 1
+fi
+QA_DISPLAY_ID="$(node -e '
+  const lease = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  if (!Number.isSafeInteger(lease.display_id) || lease.display_id <= 0 || lease.error) {
+    console.error("Invalid display lease", lease.error ?? lease);
+    process.exit(1);
+  }
+  console.log(lease.display_id);
+' < "$LEASE_REPLY")"
+"$DISPLAY_CHECK" ready "$QA_DISPLAY_ID"
 
 export SOLIR_QA_SOCKET="$QA_SOCKET"
 export SOLIR_QA_SESSION="$QA_SESSION"
@@ -85,5 +140,4 @@ export SOLIR_QA_DISPLAY_ID="$QA_DISPLAY_ID"
 export SOLIR_CUA_EVIDENCE_DIR="$EVIDENCE_DIR"
 
 node scripts/solir-virtual-display.mjs
-node tests/e2e/desktop-cua-suite.mjs
-echo "CUA-REGRESSION OK: Evidence preserved at $EVIDENCE_DIR"
+TMPDIR="$RUNNER_DIR" node tests/e2e/desktop-cua-suite.mjs

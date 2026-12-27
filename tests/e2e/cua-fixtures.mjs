@@ -2,6 +2,10 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
+export const SKILL_NAME = "solir-qa-notes";
+export const WORKER_TITLE = "Audit sample-repo modules";
+const SKILL_BODY = "Include the QA notebook reference in the summary.";
+
 const FAKE_CLAUDE_SCRIPT = [
   "#!/usr/bin/python3",
   "import json, os, re, subprocess, sys",
@@ -61,7 +65,7 @@ const FAKE_CLAUDE_SCRIPT = [
   '    pid = extract_flag(args, "--project-id")',
   '    sid = extract_flag(args, "--session-id")',
   "    payload = json.dumps({",
-  '        "title": "Audit sample-repo modules",',
+  '        "title": ' + JSON.stringify(WORKER_TITLE) + ",",
   '        "prompt": "WORKER_TASK: inspect README and hello.ts",',
   '        "cli": "claude",',
   '        "use_worktree": False,',
@@ -80,7 +84,7 @@ const FAKE_CLAUDE_SCRIPT = [
   "        capture_output=True,",
   "        text=True,",
   "    )",
-  '    return "SOLIR_COORDINATOR_DISPATCHED: Audit sample-repo modules"',
+  "    return " + JSON.stringify("SOLIR_COORDINATOR_DISPATCHED: " + WORKER_TITLE),
   "",
   "def emit_json(obj):",
   "    sys.stdout.write(json.dumps(obj) + chr(10))",
@@ -102,11 +106,12 @@ const FAKE_CLAUDE_SCRIPT = [
   "    settings_text = read_settings_text()",
   '    joined_args = " ".join(args)',
   "    combined_sys = joined_args + chr(10) + settings_text",
-  '    has_body = "[Mounted Skill:" in combined_sys',
-  "    if not mounted:",
-  '        match = re.search(r"\\[Mounted Skill:\\s*([^\\s(]+)", combined_sys)',
-  '        if match and match.group(1) != "solir-a2ui":',
-  "            mounted = match.group(1)",
+  "    skill_name = " + JSON.stringify(SKILL_NAME),
+  "    skill_body = " + JSON.stringify(SKILL_BODY),
+  '    names = re.findall(r"\\[Mounted Skill:\\s*([^\\s(]+)", combined_sys)',
+  "    has_body = skill_name in names and skill_body in combined_sys",
+  "    if not mounted and has_body:",
+  "        mounted = skill_name",
   '    if "SUPER_AGENT_DISPATCH:" in prompt and has_coordinator_cfg():',
   "        reply = dispatch_super_agent_thread()",
   '    elif "SUPER_AGENT_DISPATCH:" in prompt:',
@@ -129,6 +134,25 @@ const FAKE_CLAUDE_SCRIPT = [
   "    main()",
   "",
 ].join("\n");
+
+export function createTestHost(home) {
+  const host = join(home, "host");
+  const skill = join(host, ".agents", "skills", SKILL_NAME);
+  mkdirSync(skill, { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(skill, "SKILL.md"),
+    [
+      "---",
+      "name: " + SKILL_NAME,
+      "description: Check the local test notebook",
+      "---",
+      SKILL_BODY,
+      "",
+    ].join("\n"),
+    { mode: 0o600 }
+  );
+  return host;
+}
 
 export function seedIsolatedSandboxPolicy(home) {
   const metaDir = join(home, "meta");
@@ -154,10 +178,12 @@ export function createFakeClaudeBinary(home) {
 export async function startLocalBrowserFixture() {
   let hits = 0;
   const server = createServer((req, res) => {
-    if (req.url === "/proof") {
-      hits += 1;
+    if (req.method !== "GET" || req.url !== "/proof") {
+      res.writeHead(404).end();
+      return;
     }
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    hits += 1;
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     res.end(
       "<!doctype html><html><head><title>Solir Local Browser Proof #" +
         hits +

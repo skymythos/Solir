@@ -77,6 +77,27 @@ test("scoped baseline preserves unrelated work, deletions and new files", (t) =>
   assert.throws(() => flow("changed", "--", "broken.mjs"), /SyntaxError/);
 });
 
+test("desktop runner changes exercise the local contracts without opening a display", (t) => {
+  const { cwd, write } = project(t);
+  mkdirSync(join(cwd, "tests/e2e"), { recursive: true });
+  const entry = "tests/e2e/cua-display-check.swift";
+  write(entry, "import Foundation");
+  write("tests/e2e/desktop-cua-suite.mjs", 'throw new Error("Unexpected native launch")');
+  for (const name of ["selectors", "lifecycle"])
+    write("tests/e2e/" + name + ".test.mjs", 'console.log("checked ' + name + '")');
+  const results = execFileSync(
+    process.execPath,
+    [resolve("scripts/workflow.mjs"), "feature", "--", entry],
+    {
+      cwd,
+      env: { HOME: cwd, PATH: process.env.PATH },
+      encoding: "utf8",
+    }
+  );
+  assert.match(results, /checked selectors/);
+  assert.match(results, /checked lifecycle/);
+});
+
 test("route affected models without a blanket formal run", () => {
   assert.deepEqual(modelTargets(["docs/workflow.md", "packages/ui-react/src/Icon.tsx"]), []);
   assert.deepEqual(modelTargets(["internal/sandbox"]), ["model-clef"]);

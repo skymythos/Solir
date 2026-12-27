@@ -78,6 +78,7 @@ fn path() -> std::path::PathBuf {
 }
 
 pub fn initial(app: &tauri::App) -> Option<Frame> {
+    let background = background_launch();
     let desired = std::env::var("SOLIR_WINDOW_BOUNDS")
         .ok()
         .and_then(|v| Frame::parse(&v))
@@ -86,6 +87,10 @@ pub fn initial(app: &tauri::App) -> Option<Frame> {
         .ok()?
         .into_iter()
         .find_map(|monitor| {
+            let position = monitor.position();
+            if background && position.x == 0 && position.y == 0 {
+                return None;
+            }
             let scale = monitor.scale_factor();
             let area = monitor.work_area();
             let origin = area.position.to_logical::<f64>(scale);
@@ -99,12 +104,22 @@ pub fn initial(app: &tauri::App) -> Option<Frame> {
         })
 }
 
+fn launch_frame(frame: Option<Frame>, background: bool) -> std::io::Result<Option<Frame>> {
+    if background && frame.is_none() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "Background display unavailable",
+        ));
+    }
+    Ok(frame)
+}
+
 pub fn build_main(
     builder: tauri::WebviewWindowBuilder<'_, tauri::Wry, tauri::App>,
     frame: Option<Frame>,
     background: bool,
 ) -> tauri::Result<tauri::WebviewWindow> {
-    let Some(frame) = frame else {
+    let Some(frame) = launch_frame(frame, background)? else {
         return builder.build();
     };
     let builder = builder.position(frame.x, frame.y);
@@ -152,6 +167,18 @@ pub fn save(app: &AppHandle) -> std::result::Result<(), Box<dyn std::error::Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_interactive_launch_can_use_default_placement() {
+        let frame = Frame::parse("1600,60,1380,880");
+        assert_eq!(launch_frame(None, false).unwrap(), None);
+        assert_eq!(launch_frame(frame, false).unwrap(), frame);
+        assert_eq!(launch_frame(frame, true).unwrap(), frame);
+        assert_eq!(
+            launch_frame(None, true).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+    }
+
     #[test]
     fn reject_unreachable_bounds_and_fit_a_smaller_display() {
         let area = Frame::parse("1512,30,1560,940").unwrap();

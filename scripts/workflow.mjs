@@ -94,8 +94,11 @@ async function feature(files) {
     if (/^scripts\/(stop-test-process|run-e2e)\.sh$/.test(file))
       return tests.add("scripts/solir-canvas-display.test.mjs");
     if (/^(scripts|tests)\/.*\.test\.mjs$/.test(file) && existsSync(file)) return tests.add(file);
-    if (/^tests\/e2e\/.*\.(mjs|sh)$/.test(file))
-      return tests.add("tests/e2e/cua-ax-helpers.test.mjs");
+    if (/^tests\/e2e\/.*\.(mjs|sh|swift)$/.test(file)) {
+      for (const name of readdirSync("tests/e2e"))
+        if (name.endsWith(".test.mjs")) tests.add("tests/e2e/" + name);
+      return;
+    }
     if (/^scripts\/(solir-(canvas|virtual)-display|verification-scope)\.mjs$/.test(file)) {
       tests.add("scripts/solir-canvas-display.test.mjs");
       return tests.add("scripts/solir-virtual-display.test.mjs");

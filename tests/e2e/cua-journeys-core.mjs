@@ -1,153 +1,89 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import {
-  findAllElements,
-  findControlAfterText,
-  findElement,
-  normalizeElements,
-  pollSnapshot,
-  requireElement,
-} from "./cua-ax-helpers.mjs";
+import { realpathSync } from "node:fs";
+import { findElement, MissingView, takeShot, waitForView, waitPress } from "./cua-ax-helpers.mjs";
 
-export const READ_OPTS = { max_elements: 900, tree_format: "elements" };
+export { runWorkbenchJourney } from "./cua-journeys-workbench.mjs";
 
-export function takeShot(ctx, name) {
-  const outPath = join(ctx.evidenceDir, name + ".png");
-  const view = ctx.win.snapshot(outPath, READ_OPTS);
-  if (existsSync(outPath)) ctx.shots.push(outPath);
-  return { view, elements: normalizeElements(view) };
+function assistantEngine(els) {
+  return findElement(els, { role: "AXComboBox", text: "Choose assistant engine" });
 }
 
-export async function waitPress(ctx, matcher, label) {
-  const snap = await pollSnapshot(ctx.win, (_, els) => findElement(els, matcher), {
-    attempts: 25,
-    intervalMs: 250,
-    signal: ctx.signal,
-    read: READ_OPTS,
-    label: "Missing control: " + label,
-  });
-  ctx.win.press(snap.result.row);
-  await delay(300, undefined, { signal: ctx.signal });
-  return takeShot(ctx, "step-" + label.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"));
+function claudeSelected(els) {
+  const trigger = assistantEngine(els);
+  if (!trigger) return false;
+  const caption = els[els.indexOf(trigger) + 1];
+  return (
+    isExactName(trigger, "Claude Code") ||
+    (caption?.role === "AXStaticText" && isExactName(caption, "Claude Code"))
+  );
 }
 
 export async function ensureClaudeRuntime(ctx) {
-  const triggerSnap = await pollSnapshot(
-    ctx.win,
-    (_, els) => findElement(els, { text: "Choose assistant engine" }),
-    {
-      attempts: 20,
-      intervalMs: 250,
-      signal: ctx.signal,
-      read: READ_OPTS,
-      label: "Choose assistant engine selector",
-    }
-  );
-  const current = (triggerSnap.result.label + " " + triggerSnap.result.value).toLowerCase();
-  const idx = triggerSnap.elements.findIndex((el) => el.row === triggerSnap.result.row);
-  let nextText = "";
-  if (idx >= 0 && idx + 1 < triggerSnap.elements.length) {
-    const nextEl = triggerSnap.elements[idx + 1];
-    nextText = (nextEl.label + " " + nextEl.value).toLowerCase();
-  }
-  if (current.includes("claude") || nextText.includes("claude")) return;
-  ctx.win.press(triggerSnap.result.row);
-  await delay(250, undefined, { signal: ctx.signal });
-  await waitPress(ctx, { text: /Claude Code/i }, "Select Claude Code");
+  const trigger = await waitForView(ctx, "Choose assistant engine selector", assistantEngine);
+  if (claudeSelected(trigger.elements)) return;
+  ctx.win.press(trigger.result.row);
+  await waitPress(ctx, { text: /Claude Code/i }, "Select Claude Code", claudeSelected);
 }
 
-function isSidebarReady(_, els) {
-  return (
-    findElement(els, { text: "New Chat" }) &&
-    findElement(els, { text: "Automation" }) &&
-    findElement(els, { text: "Agents" }) &&
-    findElement(els, { text: "Plugins" }) &&
-    findElement(els, { text: "Settings" })
+const SIDEBAR = ["New Chat", "Automations", "Agents", "Plugins", "Settings"];
+
+export function isSidebarReady(els) {
+  return SIDEBAR.every((name) =>
+    findElement(els, { role: "AXButton", text: new RegExp("^" + name + "$", "i") })
   );
 }
 
 export async function runDestinationsJourney(ctx) {
-  await pollSnapshot(ctx.win, isSidebarReady, {
-    attempts: 40,
-    intervalMs: 250,
-    signal: ctx.signal,
-    read: READ_OPTS,
-    label: "Sidebar did not hydrate",
-  });
+  await waitForView(ctx, "Sidebar did not hydrate", isSidebarReady);
   takeShot(ctx, "01-chat-initial");
-  for (const label of ["Automation", "Agents", "Plugins"]) {
-    await waitPress(ctx, { text: label }, label);
+  const routes = [
+    ["Automations", "AXButton", "New Automation"],
+    ["Agents", "AXButton", "New Agent"],
+    ["Plugins", ["AXRadioButton", "AXTab"], "Skills & Tools"],
+    ["Settings", "AXButton", "Appearance"],
+  ];
+  for (const [label, role, result] of routes) {
+    await waitPress(ctx, { role: "AXButton", text: label }, label, (els) =>
+      findElement(els, { role, text: result })
+    );
+    takeShot(ctx, "step-" + label.toLowerCase());
   }
-  const settings = await waitPress(ctx, { text: "Settings" }, "Settings");
-  requireElement(settings.elements, { text: "Appearance" }, "Settings Appearance section");
-  takeShot(ctx, "02-settings");
-  await waitPress(ctx, { text: "Back" }, "Back");
-  return { status: "PASS", destinations: ["Automation", "Agents", "Plugins", "Settings", "Back"] };
+  await waitPress(ctx, { role: "AXButton", text: /^Back$/i }, "Back", isSidebarReady);
+  return { status: "PASS", destinations: [...routes.map(([name]) => name), "Back"] };
+}
+
+function folderField(els) {
+  return findElement(els, { role: "AXTextField", text: "Folder Path" });
 }
 
 export async function runProjectOnboardingJourney(ctx, repoDir) {
-  await waitPress(ctx, { text: "Add local project" }, "Add local project");
-  await pollSnapshot(
-    ctx.win,
-    (_, els) => findElement(els, { role: "AXTextField", text: "Folder Path" }),
-    { attempts: 15, intervalMs: 200, signal: ctx.signal, read: READ_OPTS, label: "Folder Path" }
-  );
+  await waitPress(ctx, { text: "Add local project" }, "Add local project", folderField);
   takeShot(ctx, "03-new-project-dialog");
   await verifyCoordinatorExcludes(
     ctx,
     CATALOG_CLI_NAMES.filter((name) => name !== "Claude Code"),
     "03b-new-project-claude-only"
   );
-  const folderField = await pollSnapshot(
-    ctx.win,
-    (_, els) => findElement(els, { role: "AXTextField", text: "Folder Path" }),
-    { attempts: 15, intervalMs: 200, signal: ctx.signal, read: READ_OPTS, label: "Folder Path" }
+  const folder = await waitForView(ctx, "Folder Path", folderField);
+  ctx.win.typeText(folder.result.row, repoDir);
+  const resolved = realpathSync(repoDir);
+  await waitPress(ctx, { role: "AXButton", text: "Review access" }, "Review access", (els) =>
+    els.some(
+      (el) => el.role === "AXStaticText" && (isExactName(el, resolved) || isExactName(el, repoDir))
+    )
   );
-  ctx.win.typeText(folderField.result.row, repoDir);
-  await waitPress(ctx, { role: "AXButton", text: "Review access" }, "Review access");
-  await waitPress(ctx, { role: "AXButton", text: "Open project" }, "Open project");
-  await pollSnapshot(ctx.win, (_, els) => findElement(els, { text: "sample-repo" }), {
-    attempts: 25,
-    intervalMs: 250,
-    signal: ctx.signal,
-    read: READ_OPTS,
-    label: "sample-repo in sidebar",
-  });
+  takeShot(ctx, "03c-project-access-review");
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: "Open project" },
+    "Open project",
+    (els) =>
+      findElement(els, { role: "AXHeading", text: /^Working in sample-repo$/ }) &&
+      findElement(els, { role: "AXComboBox", text: "Project access" }) &&
+      findElement(els, { role: "AXStaticText", text: /^Read only$/ }) &&
+      !folderField(els)
+  );
   takeShot(ctx, "04-project-opened");
   return { status: "PASS", repoDir };
-}
-
-async function openWorkbenchTool(ctx, label, shotName) {
-  await waitPress(ctx, { role: "AXButton", text: new RegExp("^" + label + "$", "i") }, label);
-  await delay(250, undefined, { signal: ctx.signal });
-  return takeShot(ctx, shotName);
-}
-
-export async function runWorkbenchJourney(ctx) {
-  const toggleRole = ["AXButton", "AXCheckBox"];
-  await waitPress(ctx, { role: toggleRole, text: /Show tabs|Toggle Workbench/i }, "Open Workbench");
-  takeShot(ctx, "05-workbench-launcher");
-  await openWorkbenchTool(ctx, "Files", "06-workbench-files");
-  const tools = ["Files"];
-  const sequence = [
-    ["Changes", "07-workbench-changes", false],
-    ["Terminal", "08-workbench-terminal", false],
-    ["Browser", "09-workbench-browser", true],
-  ];
-  for (const [label, shot, inMenu] of sequence) {
-    await waitPress(ctx, { role: "AXButton", text: "New workbench tab" }, "New workbench tab");
-    if (inMenu) {
-      await waitPress(ctx, { text: /More tools and shortcut options/i }, "More tools");
-    }
-    await openWorkbenchTool(ctx, label, shot);
-    tools.push(label);
-  }
-  await waitPress(ctx, { role: toggleRole, text: /Enter full view|New tab in full view/i }, "Full");
-  takeShot(ctx, "10-workbench-full");
-  await waitPress(ctx, { role: toggleRole, text: /Restore split view/i }, "Restore split");
-  await waitPress(ctx, { role: toggleRole, text: /Hide tabs|Close Workbench/i }, "Close Workbench");
-  return { status: "PASS", tools };
 }
 
 const CATALOG_CLI_NAMES = [
@@ -177,13 +113,24 @@ function findRowEndIndex(els, startIdx, currentName) {
   return limit;
 }
 
+function cliRow(els, name) {
+  const idx = els.findIndex((el) => isExactName(el, name));
+  if (idx < 0) return [];
+  return els.slice(idx, findRowEndIndex(els, idx, name));
+}
+
+export function claudeDetected(els) {
+  return Boolean(
+    findElement(els, { role: "AXButton", text: "Re-scan Local CLIs" }) &&
+    cliRow(els, "Claude Code").some((el) => isExactName(el, "Installed"))
+  );
+}
+
 export function collectMissingCliNames(els) {
   const missing = [];
   for (const name of CATALOG_CLI_NAMES) {
-    const idx = els.findIndex((el) => isExactName(el, name));
-    if (idx < 0) continue;
-    const rowEls = els.slice(idx, findRowEndIndex(els, idx, name));
-    if (rowEls.some((el) => isExactName(el, "Installed"))) continue;
+    const rowEls = cliRow(els, name);
+    if (rowEls.length === 0 || rowEls.some((el) => isExactName(el, "Installed"))) continue;
     missing.push(name);
     if (name === "Pi Coding Agent") missing.push("Pi Runtime");
   }
@@ -191,73 +138,79 @@ export function collectMissingCliNames(els) {
 }
 
 function isCoordinatorOpen(els) {
-  const matches = findAllElements(els, { text: /^Claude Code$/i });
-  if (matches.length >= 2) return matches;
-  if (!findElement(els, { role: "AXTextField", text: "Folder Path" }) && matches.length === 1) {
-    return matches;
-  }
-  return null;
+  if (!findElement(els, { role: "AXList" }) || folderField(els)) return null;
+  return findElement(els, { text: /^Claude Code$/i });
 }
 
 async function verifyCoordinatorExcludes(ctx, missingNames, shotName) {
-  const triggerSnap = await pollSnapshot(
-    ctx.win,
-    (_, els) =>
-      findElement(els, { text: "Default Assistant" }) ??
-      findControlAfterText(els, "Coordinator", ["AXPopUpButton", "AXComboBox", "AXButton"]),
-    {
-      attempts: 15,
-      intervalMs: 200,
-      signal: ctx.signal,
-      read: READ_OPTS,
-      label: "New project Coordinator selector",
-    }
+  const triggerSnap = await waitForView(ctx, "New project Coordinator selector", (els) =>
+    findElement(els, { role: "AXComboBox", text: "Default Assistant" })
   );
   ctx.win.press(triggerSnap.result.row);
-  await delay(250, undefined, { signal: ctx.signal });
-  takeShot(ctx, shotName);
-  const openSnap = await pollSnapshot(ctx.win, (_, els) => isCoordinatorOpen(els), {
-    attempts: 15,
-    intervalMs: 200,
-    signal: ctx.signal,
-    read: READ_OPTS,
-    label: "Coordinator dropdown options",
-  });
+  await waitForView(ctx, "Coordinator dropdown", isCoordinatorOpen);
+  const openSnap = takeShot(ctx, shotName);
+  const claude = isCoordinatorOpen(openSnap.elements);
+  if (!claude)
+    throw new MissingView("Coordinator options changed before selection", openSnap.elements);
   for (const missing of missingNames) {
     if (findElement(openSnap.elements, { text: missing })) {
-      throw new Error("Uninstalled CLI appeared in Coordinator dropdown: " + missing);
+      throw new MissingView(
+        "Uninstalled CLI appeared in Coordinator dropdown: " + missing,
+        openSnap.elements
+      );
     }
   }
-  ctx.win.press(openSnap.result[openSnap.result.length - 1].row);
-  await pollSnapshot(
-    ctx.win,
-    (_, els) => Boolean(findElement(els, { role: "AXTextField", text: "Folder Path" })),
-    {
-      attempts: 15,
-      intervalMs: 200,
-      signal: ctx.signal,
-      read: READ_OPTS,
-      label: "Coordinator dropdown closed",
-    }
+  ctx.win.press(claude.row);
+  await waitForView(
+    ctx,
+    "Coordinator dropdown closed",
+    (els) => folderField(els) && findElement(els, { role: "AXButton", text: /^Cancel$/i })
   );
 }
 
 export async function verifyNewProjectLocalClisOnly(ctx, missingNames) {
   await waitPress(ctx, { text: "Add local project" }, "Add local project post-discovery");
   await verifyCoordinatorExcludes(ctx, missingNames, "17b-new-project-local-clis-only");
-  await waitPress(ctx, { role: "AXButton", text: "Cancel" }, "Close New Project dialog");
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: "Cancel" },
+    "Close New Project dialog",
+    (els) => !folderField(els) && isSidebarReady(els)
+  );
 }
 
 export async function runChatControlsJourney(ctx) {
-  await waitPress(ctx, { text: "Summary" }, "Summary open");
+  const summary = { text: /^Background processes$/i };
+  const toggle = { role: "AXCheckBox", text: /^Summary$/ };
+  await waitPress(ctx, toggle, "Summary open", (els) => findElement(els, summary));
   takeShot(ctx, "11-summary-open");
-  await waitPress(ctx, { text: "Summary" }, "Summary close");
-  await waitPress(ctx, { text: "New Chat" }, "New Chat");
+  await waitPress(
+    ctx,
+    toggle,
+    "Summary close",
+    (els) => !findElement(els, summary) && isSidebarReady(els)
+  );
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^New Chat$/ },
+    "New Chat",
+    (els) =>
+      findElement(els, { role: "AXPopUpButton", text: /^No Project$/ }) &&
+      findElement(els, { role: "AXTextArea", text: /Ask anything|Ask Solir/i })
+  );
   takeShot(ctx, "12-new-chat");
-  await waitPress(ctx, { role: "AXButton", text: /New thread/i }, "New project thread");
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^New Thread$/ },
+    "New project thread",
+    (els) =>
+      findElement(els, { role: "AXComboBox", text: "Project access" }) &&
+      findElement(els, { role: "AXPopUpButton", text: "sample-repo" }) &&
+      !findElement(els, { role: "AXStaticText", text: /^Coordinator$/ })
+  );
   takeShot(ctx, "13-project-thread");
   ctx.gaps.push(
-    "Sidebar Search auto-focus spawns macOS 80x22 IME indicator at primary display x=0; covered headlessly by Vitest."
+    "Sidebar Search is covered headlessly because the macOS input indicator can leave the leased display."
   );
   return {
     status: "PASS",

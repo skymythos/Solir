@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 import { dirname } from "node:path";
 import { scratch, verificationScope } from "./verification-scope.mjs";
@@ -6,16 +6,30 @@ import { pathToFileURL } from "node:url";
 
 function driver(socket) {
   return function invoke(tool, args, screenshot) {
-    const argv = ["call", "--socket", socket, tool, JSON.stringify(args)];
+    const argv = ["call", "--socket", socket, tool];
     if (screenshot) argv.push("--screenshot-out-file", screenshot);
-    return JSON.parse(
-      execFileSync("cua-driver", argv, {
-        encoding: "utf8",
-        timeout: 5000,
-        killSignal: "SIGKILL",
-        maxBuffer: 8388608,
-      })
+    const result = spawnSync("cua-driver", argv, {
+      input: JSON.stringify(args),
+      encoding: "utf8",
+      timeout: 5000,
+      killSignal: "SIGKILL",
+      maxBuffer: 8388608,
+    });
+    requireSafe(!result.error, tool + " driver process failed.");
+    let reply;
+    try {
+      reply = JSON.parse(result.stdout);
+    } catch {
+      throw new Error(tool + " returned an invalid driver response");
+    }
+    const reason = [reply?.code, reply?.reason]
+      .filter((field) => typeof field === "string" && /^[a-z_]{1,80}$/i.test(field))
+      .join(" ");
+    requireSafe(
+      result.status === 0 && reply && !reply.error,
+      tool + " rejected. " + reason
     );
+    return reply;
   };
 }
 function requireSafe(ok, reason) {
@@ -42,28 +56,45 @@ function checkDisplay(call, display) {
   const current = call("agent_display", { action: "list" }).displays.find(
     (d) => d.display_id === display.display_id
   );
-  requireSafe(
-    current && ["x", "y", "width", "height"].every((k) => current[k] === display[k]),
-    "Display changed or disappeared."
-  );
+  requireSafe(current && sameBounds(current, display), "Display changed or disappeared.");
 }
 
-const SAFE_READ_KEYS = [
-  "query",
-  "max_elements",
-  "max_depth",
-  "tree_format",
-  "include_screenshot",
-  "full_output",
-];
+const SAFE_READ_KEYS = ["query", "max_elements", "max_depth", "tree_format", "include_screenshot"];
 
 function readArgs(target, options) {
-  if (!options) return target;
   const filtered = {};
   for (const key of SAFE_READ_KEYS) {
-    if (options[key] !== undefined) filtered[key] = options[key];
+    if (options?.[key] !== undefined) filtered[key] = options[key];
   }
-  return { ...filtered, ...target };
+  return { ...filtered, ...target, full_output: true };
+}
+
+function sameBounds(a, b) {
+  return ["x", "y", "width", "height"].every((key) => a[key] === b[key]);
+}
+
+function snapshotBounds(view) {
+  if (Object.hasOwn(view, "window_bounds")) return view.window_bounds;
+  const root = view.elements?.[0];
+  if (root?.role !== "AXWindow" || !root.frame) return null;
+  const { x, y, w, h } = root.frame;
+  return { x, y, width: w, height: h };
+}
+
+function verifySnapshot(view, target, display, expected) {
+  requireSafe(
+    !view.error,
+    "Driver rejected window snapshot (" + (view.error_code ?? view.code ?? "unknown") + ")."
+  );
+  requireSafe(view.pid === target.pid, "Snapshot process mismatch.");
+  requireSafe(view.window_id === target.window_id, "Snapshot window mismatch.");
+  const frame = snapshotBounds(view);
+  requireSafe(contains(display, frame), "Snapshot outside the private display.");
+  requireSafe(
+    sameBounds(frame, expected),
+    "Snapshot geometry mismatch. " + JSON.stringify({ expected, frame })
+  );
+  requireSafe(view.snapshot_id, "Missing accessibility snapshot token.");
 }
 
 function windowDriver(call, display, pid, windowID) {
@@ -79,20 +110,16 @@ function windowDriver(call, display, pid, windowID) {
       win?.app_name === "Solir" && owned.every((w) => contains(display, w.bounds)),
       "Window missing or outside the agent display."
     );
+    return win.bounds;
   }
   function snapshotWindow(screenshot, options) {
     snapshot = undefined;
-    verify();
+    const expected = verify();
     const view = call("get_window_state", readArgs(target, options), screenshot);
-    requireSafe(
-      view.pid === pid &&
-        view.window_id === windowID &&
-        contains(display, view.window_bounds) &&
-        view.snapshot_id,
-      "Unexpected snapshot target."
-    );
-    verify();
-    snapshot = view.snapshot_id;
+    verifySnapshot(view, target, display, expected);
+    requireSafe(sameBounds(expected, verify()), "Window moved during snapshot.");
+    const popups = (view.elements ?? []).filter((el) => el.role === "AXPopUpButton");
+    snapshot = { id: view.snapshot_id, bounds: expected, popups };
     return view;
   }
   function act(tool, row, args, allowAsyncReadback = false) {
@@ -100,9 +127,12 @@ function windowDriver(call, display, pid, windowID) {
       snapshot && Number.isSafeInteger(row) && row >= 0,
       "Take a fresh snapshot and select one AX row."
     );
-    const token = snapshot + ":" + row;
+    const token = snapshot.id + ":" + row;
+    const expected = snapshot.bounds;
+    const opensPopup = tool === "click" && snapshot.popups.some((el) => el.element_index === row);
     snapshot = undefined;
-    verify();
+    requireSafe(!opensPopup, "A popup menu can raise a window. No foreground retry.");
+    requireSafe(sameBounds(expected, verify()), "Window moved before input.");
     const reply = call(tool, { element_token: token, ...args });
     requireSafe(
       !reply.delivery || reply.delivery.mode === "background",
@@ -112,9 +142,12 @@ function windowDriver(call, display, pid, windowID) {
     const escalationRejected = !allowAsyncReadback && Boolean(reply.escalation);
     requireSafe(
       !reply.error && !escalationRejected && reply.effect !== "refused" && !noopRejected,
-      "Background action unavailable. No foreground retry."
+      "Background action unavailable. No foreground retry. " +
+        tool +
+        " " +
+        (reply.effect ?? "unknown")
     );
-    verify();
+    requireSafe(sameBounds(expected, verify()), "Window moved during input.");
     return reply;
   }
   return Object.freeze({
@@ -182,10 +215,23 @@ export async function withVirtualDisplay(run, invoke, lease = environmentLease()
     const display = readDisplay(call, display_id);
     defer(() => release(send, session, display_id));
     const { x, y } = display;
+    const frame = { x: x + 60, y: y + 60, width: 1380, height: 880 };
     const home = await scratch({ signal, defer });
     const result = await run(
       Object.freeze({
-        bounds: [x + 60, y + 60, 1380, 880].join(","),
+        bounds: Object.values(frame).join(","),
+        findWindow(pid) {
+          requireSafe(positiveID(pid), "Expected a test process.");
+          const owned = call("list_windows", { pid }).windows.filter(
+            (w) => w.pid === pid && w.is_on_screen
+          );
+          requireSafe(
+            owned.every((w) => contains(display, w.bounds)),
+            "Window outside the private display."
+          );
+          return owned.find((w) => w.app_name === "Solir" && sameBounds(w.bounds, frame))
+            ?.window_id;
+        },
         home,
         signal,
         defer,

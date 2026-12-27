@@ -1,17 +1,31 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+const SIDECAR_PATH_LIMIT = 96;
+
+export function sessionHome(root, group) {
+  const home = join(root, group);
+  const socket = join(home, "run", "solir-0000000000000000.sock");
+  if (Buffer.byteLength(socket) > SIDECAR_PATH_LIMIT)
+    throw new Error("Test home would move the sidecar socket outside its run directory");
+  return home;
+}
 
 export function readFrontmostPid() {
   const out = execFileSync(
     "osascript",
     [
+      "-l",
+      "JavaScript",
       "-e",
-      'tell application "System Events" to get unix id of first application process whose frontmost is true',
+      'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier',
     ],
     { encoding: "utf8", timeout: 5000 }
   ).trim();
-  return Number(out);
+  const pid = Number(out);
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Cannot verify foreground process");
+  return pid;
 }
 
 export function findChildPid(parentPid, binaryName) {
@@ -30,7 +44,7 @@ export function createSampleRepo(home) {
   writeFileSync(join(repoDir, "README.md"), "# Sample Repo\n");
   writeFileSync(join(repoDir, "src", "hello.ts"), 'export const greeting = "hello";\n');
   writeFileSync(join(repoDir, "data", "items.csv"), "id,name\n1,alpha\n2,beta\n");
-  const gitEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", HOME: home };
+  const gitEnv = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", HOME: home };
   const git = (args) => execFileSync("git", args, { cwd: repoDir, env: gitEnv, timeout: 5000 });
   git(["init", "-q", "-b", "main"]);
   git(["config", "user.name", "Solir QA"]);
@@ -46,7 +60,11 @@ export function listRunSockets(home) {
   const sockets = readdirSync(runDir).filter((name) => name.endsWith(".sock"));
   return sockets.map((name) => {
     const sockPath = join(runDir, name);
-    const mode = (statSync(sockPath).mode & 0o777).toString(8);
+    const file = lstatSync(sockPath);
+    if (!file.isSocket() || file.uid !== process.getuid()) {
+      throw new Error("Expected an owned Unix socket for " + name);
+    }
+    const mode = (file.mode & 0o777).toString(8);
     if (mode !== "600") {
       throw new Error("Expected 0600 socket mode for " + name + ", got " + mode);
     }

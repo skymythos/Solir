@@ -1,7 +1,17 @@
+import { lstatSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const MARKDOWN_ROW_RE = /^\s*\[(\d+)\]\s+(\S+)(?:\s+"([^"]*)")?(.*)$/;
 const VALUE_ATTR_RE = /\bvalue="([^"]*)"/;
+
+function selectionState(item) {
+  if (typeof item.selected === "boolean") return { selected: item.selected };
+  if (!["AXRadioButton", "AXTab"].includes(item.role)) return {};
+  const value = String(item.value);
+  if (!["0", "1"].includes(value)) return {};
+  return { selected: value === "1" };
+}
 
 function parseElementObject(item) {
   const row = item.element_index;
@@ -14,6 +24,7 @@ function parseElementObject(item) {
     label: String(item.label ?? ""),
     value: String(item.value ?? ""),
     enabled,
+    ...selectionState(item),
   };
 }
 
@@ -118,15 +129,65 @@ export async function pollSnapshot(win, predicate, options = {}) {
   const attempts = options.attempts ?? 20;
   const intervalMs = options.intervalMs ?? 250;
   const signal = options.signal;
+  let observed = [];
   for (let i = 0; i < attempts; i += 1) {
     if (signal?.aborted) throw new Error("Snapshot polling aborted");
     const view = win.snapshot(options.screenshot, options.read);
     const elements = normalizeElements(view);
+    observed = elements;
     const result = predicate(view, elements);
     if (result) return { view, elements, result };
     if (i + 1 < attempts) {
       await delay(intervalMs, undefined, { signal });
     }
   }
-  throw new Error(options.label ?? "Timed out waiting for accessibility state");
+  throw new MissingView(options.label ?? "Timed out waiting for accessibility state", observed);
+}
+
+function controlSummary(elements) {
+  return elements
+    .filter((el) => !/Secure|Password|MenuBar/.test(el.role))
+    .map(({ row, role, label, enabled, selected }) => ({
+      row,
+      role,
+      label: label.slice(0, 100),
+      enabled,
+      selected,
+    }));
+}
+
+export class MissingView extends Error {
+  constructor(label, elements = []) {
+    super(label);
+    Object.defineProperty(this, "controls", { value: controlSummary(elements) });
+  }
+}
+
+export const READ_OPTS = { max_elements: 900, tree_format: "elements", include_screenshot: false };
+
+export function takeShot(ctx, name) {
+  const outPath = join(ctx.evidenceDir, name + ".png");
+  const view = ctx.win.snapshot(outPath, { ...READ_OPTS, include_screenshot: true });
+  const file = lstatSync(outPath, { throwIfNoEntry: false });
+  if (!file?.isFile() || !file.size) throw new Error("Missing screenshot for " + name);
+  const elements = normalizeElements(view);
+  writeFileSync(join(ctx.evidenceDir, name + ".ax.json"), JSON.stringify(controlSummary(elements)));
+  ctx.shots.push(outPath);
+  return { view, elements };
+}
+
+export function waitForView(ctx, label, ready) {
+  return pollSnapshot(ctx.win, (_, elements) => ready(elements), {
+    signal: ctx.signal,
+    read: READ_OPTS,
+    label,
+  });
+}
+
+export async function waitPress(ctx, matcher, label, ready) {
+  const snap = await waitForView(ctx, "Missing control: " + label, (els) =>
+    findElement(els, matcher)
+  );
+  ctx.win.press(snap.result.row);
+  if (ready) return waitForView(ctx, "Missing result: " + label, ready);
 }

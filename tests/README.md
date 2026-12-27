@@ -1,33 +1,36 @@
-# Solir End-to-End Regression Suite
+# Solir end-to-end regression suite
 
-This directory holds repeatable local end-to-end and desktop UI regression suites for Solir.
+## Local commands
 
-## Targets
+- `make test-e2e` runs the standalone `solird` and `slr` CLI over a Unix domain socket, then verifies socket permissions, local secret sync over stdin, parent exit, two-tier trust and the macOS Seatbelt boundaries.
+- `SOLIR_REQUIRE_CUA_DRIVER=1 make build-macos` builds a desktop bundle with the embedded driver. Rebuild after source changes. A matching version and a valid signature alone cannot establish freshness.
+- `make test-cua` runs the native desktop journeys below. It requires an unlocked, active macOS console, an awake primary display, and an installed `cua-driver` with Accessibility and Screen Recording access.
+- `SOLIR_CUA_ONLY=workbench,skillsAndChat make test-cua` runs those journeys in suite order and prepares their prerequisites. Empty, unknown or duplicate names fail before a display is allocated. Unset the variable for full verification.
+- `make test-regression` runs both suites. After building, `bash tests/e2e/run-local-regression.sh` also accepts `--headless-only` or `--cua-only`.
 
-- `make test-e2e`: runs `scripts/run-e2e.sh` (standalone `solird` + `slr` CLI over UDS) and `.agents/skills/verify-solir/scripts/prove-solird-live.sh` (zero-port `0600` UDS, live `stdin` secret sync, `ExitWithParent`, two-tier trust matrix, and macOS Seatbelt dual-boundary sandbox).
-- `make test-cua`: runs `tests/e2e/cua-lease-runner.sh`, which allocates a private `cua-driver` daemon and a `1600x1040` virtual display lease, launches `dist/Solir.app` with `SOLIR_BACKGROUND_LAUNCH=1` and a disposable `SOLIR_HOME`, executes `tests/e2e/desktop-cua-suite.mjs` through `scripts/solir-virtual-display.mjs`, and tears down only the owned processes and display lease.
-- `make test-regression`: runs `tests/e2e/run-local-regression.sh` (`--all` default, `--headless-only`, or `--cua-only`).
+## Native desktop journeys
 
-## Native CUA Journeys (`desktop-cua-suite.mjs`)
+1. `destinations` checks that Automations, Agents, Plugins and Settings each render the expected controls before returning to chat.
+2. `projectOnboarding` reviews access to a disposable Git repository and checks that `sample-repo` appears in the sidebar.
+3. `workbench` opens pinned Files, Changes and Terminal tabs, checks the selected tab and its contents, enters full view, restores split view and closes the panel. A read-only thread must show the worktree requirement. No shell runs.
+4. `chatControls` opens and closes Summary, opens New Chat and creates a project thread. Check sidebar search separately in headless Canvas because the macOS input indicator can leave the leased display.
+5. `superAgent` selects Auto-dispatch in the project coordinator, dispatches a worker through the real `solird coordinator-call` command, opens the delegated thread from Tasks Overview and checks the worker reply.
+6. `computerUse` checks Desktop Control in Safety & Isolation. It observes Ready and Off, the embedded driver process and the creation and removal of its private socket.
+7. `modelManagement` enables Local Agent CLI Discovery, saves an anonymous test provider, rejects outbound access to the exact fixture host, observes zero available models and removes the provider. It checks the local CLI choices in New Project and revokes discovery.
+8. `skillsAndChat` grants discovery in a fresh profile and mounts the disposable `solir-qa-notes` skill from the slash menu. The streamed reply must confirm the skill name and body before the test revokes discovery.
+9. `embeddedBrowser` opens a loopback URL from the new tab search in WKWebView, checks a request to the fixture, verifies entry into and exit from annotation mode and closes the panel.
 
-1. `destinations`: hydrates sidebar and visits Automation, Agents, Plugins, Settings, and Back.
-2. `projectOnboarding`: adds a disposable Git repository (`sample-repo`) and confirms it appears in the sidebar.
-3. `workbench`: opens Workbench Files, Changes, Terminal, Browser, Full view, Restore split view, and Close.
-4. `chatControls`: toggles Summary, opens New Chat, and creates a new project thread.
-5. `computerUse`: toggles built-in Desktop Control ON/OFF in Settings -> Safety & Isolation, verifying `Ready`/`Off` UI status, embedded `cua-driver` child lifecycle, and `0600` socket creation/removal.
-6. `modelManagement`: enables Local Agent CLI Discovery, re-scans CLIs (`Claude Code` detected), creates a Custom Provider in Models & Engines, and removes it.
-7. `skillsAndChat`: discovers a host skill in Plugins -> Skills & Tools, mounts it via `/` slash menu in Composer, sends a message to the deterministic `SOLIR_CLAUDE_BIN` fixture inside Darwin Seatbelt, and asserts the streamed reply echoes `[Mounted Skill: ...]`.
-8. `superAgent`: enters `sample-repo` Main Coordinator (`Auto-dispatch`), runs a dispatch prompt that calls `solird coordinator-call --tool project_dispatch_thread`, and verifies the delegated worker sub-thread on Tasks Overview.
-9. `embeddedBrowser`: navigates the embedded native `WKWebView` browser to a local loopback HTML fixture (`127.0.0.1`), verifies load hit count and AI page annotation mode enter/exit controls.
+## Isolation and evidence
 
-## Isolation Guarantees
+The runner verifies the executable bundle, version and code signature before allocating a private driver session and a 1600 × 1040 virtual display. It rejects a primary or mirrored display. A background Solir window must start on the lease. All actions use fresh, window-scoped accessibility snapshots. Refused actions stop the run without retrying in the foreground.
 
-- Tests never attach to or mutate an existing `/Applications/Solir.app` instance, user `~/.solir` state, `~/Library/Application Support/Solir/sandbox`, or OS Keychain (`SOLIR_KEYCHAIN_MODE=memory`).
-- `SOLIR_HOME/meta/sandbox.json` redirects Seatbelt layout storage into the disposable scratch directory.
-- Deterministic local chat and coordinator turns run through `tests/e2e/cua-fixtures.mjs` (`SOLIR_CLAUDE_BIN`) with zero paid external LLM API calls.
-- Native UI actions stay strictly in `delivery_mode: "background"` on a private virtual display (`SOLIR_WINDOW_BOUNDS` outside `(0, 0)`), with no tray icon, global shortcut registration, or app activation.
+Seven groups share the lease sequentially. Navigation, project, threads, desktop control, providers, skills and browser each get a fresh app, disposable `HOME`, `SOLIR_HOME`, sandbox storage and in-memory keychain. Project and threads each onboard a separate local repository through the UI. A local CLI fixture supplies deterministic replies under Seatbelt. The suite requires no personal skill files, provider credentials or paid model calls. The native flow excludes the More tools popup and secure API key entry because the driver cannot reliably operate them in the background.
 
-## Evidence
+The runner creates a short private directory under `/tmp` to keep each sidecar socket inside its profile's `run` directory. No shell environment override is needed.
 
-- Headless daemon proof: `.solir-verify-evidence/<timestamp>-<pid>/summary.json`
-- CUA desktop proof: `.solir-verify-evidence/cua-<timestamp>-<pid>/cua-desktop-summary.json` and captured `*.png` screenshots
+A missing view fails the journey and blocks later steps in its group. Independent groups can run only after cleanup succeeds. Lost isolation, refused input and unconfirmed cleanup stop the entire run. On normal teardown the runner signals the app alone, checks that the sidecar exits, then reclaims the owned process group and profile.
+
+- The daemon proof is `.solir-verify-evidence/<timestamp>-<pid>/summary.json`.
+- Desktop evidence lives in `.solir-verify-evidence/cua-<timestamp>-<pid>/`. Each journey records its duration, assertions and screenshot paths. Every screenshot needs a valid PNG and a corresponding accessibility snapshot in its group.
+- The runner updates `cua-desktop-pending.json` during execution. It publishes `cua-desktop-summary.json` only after all nine journeys, evidence checks, owned process cleanup, driver lease release and macOS display removal succeed.
+- A successful selection writes `cua-desktop-focused.json` even when it selects all nine names. A failed or blocked run writes `cua-desktop-failure.json` when cleanup can finalize the report. Pending files and standalone captures cannot certify success.
