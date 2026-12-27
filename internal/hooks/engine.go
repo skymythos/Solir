@@ -1,7 +1,6 @@
 package hooks
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -225,6 +224,10 @@ func (e *Engine) isExecutionAllowed(def HookDefinition) bool {
 		status == clefpb.HookTrustStatus_HOOK_TRUST_STATUS_TRUSTED
 }
 
+func (e *Engine) hookContext(ctx context.Context, requestedMS int32) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, e.resolveTimeout(requestedMS))
+}
+
 func (e *Engine) resolveTimeout(timeoutMs int32) time.Duration {
 	if timeoutMs <= 0 {
 		return e.defaultTimeout
@@ -277,7 +280,7 @@ func (e *Engine) executeHook(
 	if cleanupLayout != nil {
 		defer cleanupLayout()
 	}
-	runCtx, cancel := context.WithTimeout(ctx, e.resolveTimeout(def.TimeoutMs))
+	runCtx, cancel := e.hookContext(ctx, def.TimeoutMs)
 	defer cancel()
 
 	spec := buildHookExecSpec(def, projectID, projectDir, matchTarget, layout, e.userHome)
@@ -290,8 +293,8 @@ func (e *Engine) executeHook(
 		defer prepared.Cleanup()
 	}
 
-	stdoutBuf := &limitedBuffer{max: e.maxOutputBytes}
-	stderrBuf := &limitedBuffer{max: e.maxOutputBytes}
+	stdoutBuf := sandbox.NewOutputBuffer(e.maxOutputBytes)
+	stderrBuf := sandbox.NewOutputBuffer(e.maxOutputBytes)
 	if payloadJSON != "" {
 		prepared.Cmd.Stdin = strings.NewReader(payloadJSON)
 	}
@@ -324,7 +327,7 @@ func buildHookExecSpec(
 		workDir = layout.ProfileHome("default")
 	}
 	return sandbox.ExecSpec{
-		SessionID:       sanitizeSessionSegment("hook-" + def.ID),
+		SessionID:       sandbox.CommandSessionID("hook", def.ID),
 		ProfileID:       "default",
 		WorkDir:         workDir,
 		Binary:          def.Command,
@@ -466,23 +469,6 @@ func cloneCachedSet(set cachedProjectHooks) cachedProjectHooks {
 	}
 }
 
-func sanitizeSessionSegment(raw string) string {
-	var b strings.Builder
-	b.Grow(len(raw))
-	for _, r := range raw {
-		isAlphaNum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
-		if isAlphaNum || r == '-' || r == '_' {
-			b.WriteRune(r)
-			continue
-		}
-		b.WriteByte('-')
-	}
-	if b.Len() == 0 {
-		return "hook"
-	}
-	return b.String()
-}
-
 func clampInt32(v int) int32 {
 	if v > math.MaxInt32 {
 		return math.MaxInt32
@@ -491,28 +477,4 @@ func clampInt32(v int) int32 {
 		return math.MinInt32
 	}
 	return int32(v)
-}
-
-type limitedBuffer struct {
-	max int
-	buf bytes.Buffer
-}
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	total := len(p)
-	remaining := b.max - b.buf.Len()
-	if remaining <= 0 {
-		return total, nil
-	}
-	if len(p) > remaining {
-		p = p[:remaining]
-	}
-	if _, err := b.buf.Write(p); err != nil {
-		return 0, err
-	}
-	return total, nil
-}
-
-func (b *limitedBuffer) String() string {
-	return b.buf.String()
 }

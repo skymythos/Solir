@@ -11,6 +11,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 )
 
+const maxPortNumber = 65535
+
 type ProjectScript struct {
 	Name          string
 	Command       string
@@ -441,7 +443,7 @@ func normalizeDeclaredPorts(lineNum int, rawTokens []string) ([]int, error) {
 			return nil, fmt.Errorf("line %d: %w", lineNum, err)
 		}
 		port, err := strconv.Atoi(strings.TrimSpace(scalar))
-		if err != nil || port < 1 || port > 65535 {
+		if err != nil || port < 1 || port > maxPortNumber {
 			return nil, fmt.Errorf("line %d: invalid port %q", lineNum, tok)
 		}
 		if _, dup := seen[port]; dup {

@@ -11,6 +11,11 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	skillRuleLimit = 3
+	skillCodeRunes = 2
+)
+
 type LocalSkill struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
@@ -275,7 +280,7 @@ func extractSkillRules(raw, dir string) []string {
 			if item != "" {
 				rules = append(rules, item)
 			}
-			if len(rules) >= 3 {
+			if len(rules) >= skillRuleLimit {
 				break
 			}
 		}
@@ -301,8 +306,8 @@ func sanitizeID(s string) string {
 func shortCode(name string) string {
 	upper := strings.ToUpper(strings.ReplaceAll(name, "-", ""))
 	runes := []rune(upper)
-	if len(runes) >= 2 {
-		return string(runes[:2])
+	if len(runes) >= skillCodeRunes {
+		return string(runes[:skillCodeRunes])
 	}
 	if len(runes) == 1 {
 		return string(runes)
