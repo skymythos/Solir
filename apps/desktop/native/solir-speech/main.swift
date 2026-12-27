@@ -10,7 +10,7 @@ struct SpeechStatusOutput: Encodable {
   let locale: String
 }
 
-struct TranscribeOutput: Encodable {
+struct TranscribeOutput: Encodable, Sendable {
   let ok: Bool
   let text: String
   let locale: String
@@ -18,8 +18,12 @@ struct TranscribeOutput: Encodable {
   let error: String?
 }
 
-struct LiveStreamEvent: Encodable {
-  let type: String
+enum LiveKind: String, Encodable {
+  case ready, partial, final, stopped, error
+}
+
+struct LiveStreamEvent: Encodable, Sendable {
+  let type: LiveKind
   let text: String?
   let error: String?
 }
@@ -91,14 +95,11 @@ func requestSpeechAuthSync() -> SFSpeechRecognizerAuthorizationStatus {
   if current != .notDetermined {
     return current
   }
-  let sem = DispatchSemaphore(value: 0)
-  var resolved: SFSpeechRecognizerAuthorizationStatus = .notDetermined
+  let permission = SpeechReceipt<SFSpeechRecognizerAuthorizationStatus>(.permission)
   SFSpeechRecognizer.requestAuthorization { status in
-    resolved = status
-    sem.signal()
+    permission.finish(status)
   }
-  _ = sem.wait(timeout: .now() + 15)
-  return resolved
+  return permission.wait() ?? .notDetermined
 }
 
 func requestMicAuthSync() -> Bool {
@@ -109,14 +110,11 @@ func requestMicAuthSync() -> Bool {
   if current != .notDetermined {
     return false
   }
-  let sem = DispatchSemaphore(value: 0)
-  var granted = false
-  AVCaptureDevice.requestAccess(for: .audio) { ok in
-    granted = ok
-    sem.signal()
+  let permission = SpeechReceipt<Bool>(.permission)
+  AVCaptureDevice.requestAccess(for: .audio) { granted in
+    permission.finish(granted)
   }
-  _ = sem.wait(timeout: .now() + 15)
-  return granted
+  return permission.wait() ?? false
 }
 
 func runStatusCommand(localeID: String) -> Int32 {
@@ -172,76 +170,41 @@ func runTranscribeCommand(wavPath: String, localeID: String) -> Int32 {
   request.requiresOnDeviceRecognition = true
   request.shouldReportPartialResults = false
 
-  let sem = DispatchSemaphore(value: 0)
-  var finalText = ""
-  var failureMsg: String?
-  var finished = false
-  let lock = NSLock()
-
+  let receipt = SpeechReceipt<TranscribeOutput>(.transcription)
   let task = recognizer.recognitionTask(with: request) { result, err in
-    lock.lock()
-    defer { lock.unlock() }
-    if finished {
+    if let err {
+      receipt.finish(TranscribeOutput(ok: false, text: "", locale: resolvedLocale, onDevice: true, error: err.localizedDescription))
       return
     }
-    if let result = result {
-      finalText = result.bestTranscription.formattedString
-      if result.isFinal {
-        finished = true
-        sem.signal()
-      }
-      return
-    }
-    if let err = err {
-      failureMsg = err.localizedDescription
-      finished = true
-      sem.signal()
-    }
+    guard let result, result.isFinal else { return }
+    let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+    receipt.finish(TranscribeOutput(ok: true, text: text, locale: resolvedLocale, onDevice: true, error: nil))
   }
-  if sem.wait(timeout: .now() + 25) == .timedOut {
+  guard let output = receipt.wait() else {
     task.cancel()
-    emitJSON(TranscribeOutput(
-      ok: false,
-      text: finalText,
-      locale: resolvedLocale,
-      onDevice: true,
-      error: "transcription_timeout"
-    ))
+    emitJSON(TranscribeOutput(ok: false, text: "", locale: resolvedLocale, onDevice: true, error: "transcription_timeout"))
     return 1
   }
-  if let failureMsg = failureMsg, finalText.isEmpty {
-    emitJSON(TranscribeOutput(
-      ok: false,
-      text: "",
-      locale: resolvedLocale,
-      onDevice: true,
-      error: failureMsg
-    ))
-    return 1
-  }
-  emitJSON(TranscribeOutput(
-    ok: true,
-    text: finalText.trimmingCharacters(in: .whitespacesAndNewlines),
-    locale: resolvedLocale,
-    onDevice: true,
-    error: nil
-  ))
+  emitJSON(output)
+  guard output.ok else { return 1 }
   return 0
 }
+
+private let speechBufferFrames: AVAudioFrameCount = 1024
 
 func runListenCommand(localeID: String) -> Int32 {
   let speechAuth = requestSpeechAuthSync()
   if speechAuth != .authorized {
-    emitJSON(LiveStreamEvent(type: "error", text: nil, error: "speech_permission_" + mapSpeechAuthStatus(speechAuth)))
+    emitJSON(LiveStreamEvent(type: .error, text: nil, error: "speech_permission_" + mapSpeechAuthStatus(speechAuth)))
     return 1
   }
   if !requestMicAuthSync() {
-    emitJSON(LiveStreamEvent(type: "error", text: nil, error: "mic_permission_denied"))
+    emitJSON(LiveStreamEvent(type: .error, text: nil, error: "mic_permission_denied"))
     return 1
   }
   let (recognizerOpt, _) = resolveRecognizer(localeID: localeID)
   guard let recognizer = recognizerOpt, recognizer.supportsOnDeviceRecognition else {
-    emitJSON(LiveStreamEvent(type: "error", text: nil, error: "on_device_model_not_installed"))
+    emitJSON(LiveStreamEvent(type: .error, text: nil, error: "on_device_model_not_installed"))
     return 1
   }
 
@@ -252,28 +215,23 @@ func runListenCommand(localeID: String) -> Int32 {
 
   let inputNode = audioEngine.inputNode
   let format = inputNode.outputFormat(forBus: 0)
-  inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+  inputNode.installTap(onBus: 0, bufferSize: speechBufferFrames, format: format) { buffer, _ in
     request.append(buffer)
   }
 
-  let stopSem = DispatchSemaphore(value: 0)
+  let receipt = SpeechReceipt<LiveStreamEvent>(.listening)
   let task = recognizer.recognitionTask(with: request) { result, err in
-    if let result = result {
-      let text = result.bestTranscription.formattedString
-      var kind = "partial"
-      if result.isFinal {
-        kind = "final"
-      }
-      emitJSON(LiveStreamEvent(type: kind, text: text, error: nil))
-      if result.isFinal {
-        stopSem.signal()
-      }
+    if let err {
+      receipt.finish(LiveStreamEvent(type: .error, text: nil, error: err.localizedDescription))
       return
     }
-    if let err = err {
-      emitJSON(LiveStreamEvent(type: "error", text: nil, error: err.localizedDescription))
-      stopSem.signal()
+    guard let result else { return }
+    let text = result.bestTranscription.formattedString
+    if result.isFinal {
+      receipt.finish(LiveStreamEvent(type: .final, text: text, error: nil))
+      return
     }
+    receipt.whileWaiting { emitJSON(LiveStreamEvent(type: .partial, text: text, error: nil)) }
   }
 
   audioEngine.prepare()
@@ -281,10 +239,10 @@ func runListenCommand(localeID: String) -> Int32 {
     try audioEngine.start()
   } catch {
     task.cancel()
-    emitJSON(LiveStreamEvent(type: "error", text: nil, error: error.localizedDescription))
+    emitJSON(LiveStreamEvent(type: .error, text: nil, error: error.localizedDescription))
     return 1
   }
-  emitJSON(LiveStreamEvent(type: "ready", text: nil, error: nil))
+  receipt.whileWaiting { emitJSON(LiveStreamEvent(type: .ready, text: nil, error: nil)) }
 
   DispatchQueue.global(qos: .utility).async {
     while true {
@@ -296,18 +254,26 @@ func runListenCommand(localeID: String) -> Int32 {
         break
       }
     }
-    audioEngine.stop()
-    inputNode.removeTap(onBus: 0)
-    request.endAudio()
-    stopSem.signal()
+    receipt.finish(LiveStreamEvent(type: .stopped, text: nil, error: nil))
   }
 
-  _ = stopSem.wait(timeout: .now() + 120)
+  let terminal = receipt.wait()
   audioEngine.stop()
   inputNode.removeTap(onBus: 0)
   request.endAudio()
+  guard let terminal else {
+    task.cancel()
+    emitJSON(LiveStreamEvent(type: .error, text: nil, error: "listening_timeout"))
+    return 1
+  }
+  if terminal.type == .error {
+    task.cancel()
+    emitJSON(terminal)
+    return 1
+  }
   task.finish()
-  emitJSON(LiveStreamEvent(type: "stopped", text: nil, error: nil))
+  if terminal.type == .final { emitJSON(terminal) }
+  emitJSON(LiveStreamEvent(type: .stopped, text: nil, error: nil))
   return 0
 }
 
@@ -330,7 +296,7 @@ struct SolirSpeechCLI {
     if cmd == "listen" {
       exit(runListenCommand(localeID: locale))
     }
-    emitJSON(LiveStreamEvent(type: "error", text: nil, error: "unknown_command"))
+    emitJSON(LiveStreamEvent(type: .error, text: nil, error: "unknown_command"))
     exit(2)
   }
 }

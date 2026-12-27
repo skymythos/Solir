@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC="$ROOT_DIR/apps/desktop/native/solir-speech/main.swift"
+SRC="$ROOT_DIR/apps/desktop/native/solir-speech"
 OUT_DIR="$ROOT_DIR/bin"
 OUT_BIN="$OUT_DIR/solir-speech"
 
@@ -29,7 +29,7 @@ swiftc -warnings-as-errors -O -parse-as-library -target "${TARGET_ARCH}-apple-ma
   -framework Foundation \
   -framework Speech \
   -framework AVFoundation \
-  "$SRC" \
+  "$SRC"/*.swift \
   -o "$OUT_BIN"
 chmod +x "$OUT_BIN"
 
