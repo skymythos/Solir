@@ -7,6 +7,9 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { Input } from "../ui/primitives";
 
+const fractionOffset = 2;
+const nonceEnd = 7;
+
 function CollapsedCompactComposer({ selectedCli }: { selectedCli: string }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
@@ -61,7 +64,7 @@ export function FullModeCompactComposer() {
       cli: selectedCli,
       model: selectedModel,
       effort: selectedEffort,
-      idempotencyKey: `full-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      idempotencyKey: `full-${Date.now()}-${Math.random().toString(36).slice(fractionOffset, nonceEnd)}`,
     });
   };
 

@@ -14,11 +14,14 @@ import { FindInFiles } from "./FindInFiles";
 import { WorkspaceTree } from "./WorkspaceTree";
 import { useFileViewer } from "./useFileViewer";
 
+const visibleCodeLines = 6;
+
 function findInset(m: ReturnType<typeof useFileViewer>) {
   if (!m.find.open) return;
   const { hits } = m.result;
   const hit = hits[Math.min(m.find.position, hits.length - 1)];
-  if (!hit || m.code.slice(0, hit.from).split("\n", 7).length > 6) return;
+  if (!hit || m.code.slice(0, hit.from).split("\n", visibleCodeLines + 1).length > visibleCodeLines)
+    return;
   if (m.find.replace) return 96;
   return 60;
 }

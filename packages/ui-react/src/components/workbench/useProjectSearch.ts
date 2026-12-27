@@ -1,3 +1,4 @@
+import { workspaceLimits } from "@solir/stave";
 import { useCallback, useId, useRef, useState } from "react";
 import type { FileSearch, FileSearchLine } from "@solir/stave";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
@@ -27,7 +28,7 @@ function matchingResult(result: FileSearch | undefined, id: string) {
   if (result?.id === id) return result;
 }
 function invalid(query: string) {
-  return /[\0\r\n]/.test(query) || [...query].length > 256;
+  return /[\0\r\n]/.test(query) || [...query].length > workspaceLimits.query;
 }
 
 function useContentRequest(

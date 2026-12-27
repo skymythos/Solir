@@ -21,7 +21,7 @@ function LinePreview({ location }: { location: CodeLocation }) {
   );
 }
 
-export type Row = { location: CodeLocation; index: number };
+type Row = { location: CodeLocation; index: number };
 
 function basename(path: string) {
   return path.slice(path.lastIndexOf("/") + 1);

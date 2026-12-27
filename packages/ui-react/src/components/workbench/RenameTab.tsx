@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import type { WorkspaceTabDescriptor } from "@solir/stave";
+import { workbenchLimits, type WorkspaceTabDescriptor } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch } from "../../primitives/StaveContext";
 export function RenameTab({
@@ -20,7 +20,7 @@ export function RenameTab({
   return (
     <input
       ref={focus}
-      maxLength={100}
+      maxLength={workbenchLimits.tabTitle}
       defaultValue={label}
       aria-label={t("tabs.rename")}
       className="h-7 w-36 min-w-0 rounded-md border border-border-strong bg-card px-1.5 text-sm text-foreground outline-none focus:border-ring"

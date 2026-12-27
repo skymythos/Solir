@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { reviewSelection, scopedReview, type ToolOptions } from "@solir/stave";
+import { reviewSelection, scopedReview, type StaveState, type ToolOptions } from "@solir/stave";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { writableCopy } from "./treeEntries";
 import type { DiffFileSummary } from "@solir/protocol";
@@ -7,7 +7,7 @@ const emptyFiles: readonly DiffFileSummary[] = [];
 function selectedReview<S extends { key: string }>(snapshot: S | undefined, key: string) {
   if (snapshot?.key === key) return snapshot;
 }
-function needsReview(current: { status: string } | undefined, busy: boolean) {
+function needsReview(current: StaveState["review"], busy: boolean) {
   return !busy && (!current || current.status === "stale");
 }
 function useReviewSnapshot(options: ToolOptions, privateCopy: boolean, busy: boolean) {

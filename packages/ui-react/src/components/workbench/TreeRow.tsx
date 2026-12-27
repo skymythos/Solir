@@ -12,6 +12,8 @@ import { cn } from "../../lib/utils";
 import { useI18n } from "../../i18n";
 import type { TreeEntry } from "./treeEntries";
 
+const maximumIndentDepth = 6;
+
 export function TreeRow({
   item,
   selected,
@@ -47,7 +49,10 @@ export function TreeRow({
       data-testid={`solir-file-row-${path}`}
       onClick={run}
       className="flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md pe-2 text-left text-xs text-foreground/90 hover:bg-foreground/5 focus-visible:outline-ring aria-current:bg-foreground/[0.08] aria-current:font-medium"
-      style={{ paddingLeft: 6 + Math.min(6, depth) * 12, contentVisibility: "auto" }}
+      style={{
+        paddingLeft: 6 + Math.min(maximumIndentDepth, depth) * 12,
+        contentVisibility: "auto",
+      }}
     >
       <span className="flex w-2 shrink-0 items-center">
         {pending && <Loader2 className="size-3 shrink-0 animate-spin" />}

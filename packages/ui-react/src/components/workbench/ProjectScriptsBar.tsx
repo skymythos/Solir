@@ -11,6 +11,8 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
+const outputPreviewLength = 220;
+
 const PHASE_LABEL_KEYS: Readonly<Record<ProjectConfigScriptPhase, MessageKey>> = {
   setup: "scripts.phaseSetup",
   archive: "scripts.phaseArchive",
@@ -79,7 +81,7 @@ function ScriptRunOutcome({
     );
   }
 
-  const outputPreview = (result.stdout || result.stderr).trim().slice(0, 220);
+  const outputPreview = (result.stdout || result.stderr).trim().slice(0, outputPreviewLength);
   let exitVariant: "ok" | "destructive" = "destructive";
   if (result.exitCode === 0) exitVariant = "ok";
 

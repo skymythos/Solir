@@ -9,6 +9,8 @@ interface Field {
   readonly offset: number;
 }
 
+const visibleNodeBatch = 100;
+
 function quotedEnd(text: string, at: number) {
   for (let i = at + 1; i < text.length; i++) {
     if (text[i] === '"') return i + 1;
@@ -52,7 +54,7 @@ function childFields(raw: string, max: number) {
 
 function Children({ value }: { value: string }) {
   const { t } = useI18n();
-  const [max, setMax] = useState(100);
+  const [max, setMax] = useState(visibleNodeBatch);
   const fields = useMemo(() => childFields(value, max), [value, max]);
   return (
     <div className="ms-2 border-s border-border ps-3">
@@ -60,7 +62,12 @@ function Children({ value }: { value: string }) {
         <TreeValue key={item.offset} label={item.key} value={item.value} />
       ))}
       {fields.length > max && (
-        <Button type="button" variant="ghost" size="sm" onClick={() => setMax((n) => n + 100)}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => setMax((n) => n + visibleNodeBatch)}
+        >
           {t("extension.more")}
         </Button>
       )}

@@ -2,10 +2,13 @@ import { useRef, useState, type PointerEvent, type RefObject, type ReactNode } f
 import type { ToolOptions } from "@solir/stave";
 import { useI18n } from "../../i18n";
 
+const maximumTreeWidth = 520;
+const minimumTreeWidth = 220;
+
 type Drag = { pointer: number; start: number; width: number };
 
 function treeWidth(value: number) {
-  return Math.min(520, Math.max(220, value));
+  return Math.min(maximumTreeWidth, Math.max(minimumTreeWidth, value));
 }
 function TreeEdge({
   commit,

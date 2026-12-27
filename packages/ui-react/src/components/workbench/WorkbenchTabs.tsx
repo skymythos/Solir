@@ -1,3 +1,4 @@
+import { approvalStatus } from "@solir/protocol";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, GitBranch, ShieldCheck } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -8,6 +9,8 @@ import { ScrollArea } from "../ui/primitives";
 import { useSessionOverview } from "../useSessionOverview";
 import { RichDiffView } from "./RichDiffView";
 import { WorkbenchFileViewer } from "./WorkbenchFileViewer";
+
+const signatureLength = 14;
 
 const STATUS_VARIANTS: Record<string, BadgeProps["variant"]> = {
   approved: "ok",
@@ -23,13 +26,13 @@ function resolveApprovalBadgeLabel(
   status: string,
   t: (k: "approval.approved" | "approval.rejected" | "sidebar.pendingCount") => string
 ): string {
-  if (status === "approved") return t("approval.approved");
-  if (status === "rejected") return t("approval.rejected");
+  if (status === approvalStatus.approved) return t("approval.approved");
+  if (status === approvalStatus.rejected) return t("approval.rejected");
   return t("sidebar.pendingCount");
 }
 
 function formatApprovalStamp(signature: string | undefined, status: string): string {
-  if (signature) return signature.slice(0, 14);
+  if (signature) return signature.slice(0, signatureLength);
   return status;
 }
 

@@ -4,6 +4,8 @@ import type { CodeLocation } from "@solir/protocol";
 import type { MessageKey } from "../../i18n";
 import { moveFocus } from "./LocationChoices";
 
+const filterGroupCount = 2;
+
 const pageSize = 100;
 const kinds = [
   { id: "all", label: "codeNav.all" },
@@ -81,7 +83,7 @@ export function useLocationResults(query: NavigationQuery, trail?: NavigationTra
   );
   const start = Math.max(0, current - above) * pageSize;
   const end = (current + below + 1) * pageSize;
-  const filters = query.action === "references" && groups.length > 2;
+  const filters = query.action === "references" && groups.length > filterGroupCount;
   function select(key: string) {
     set(key);
     earlier(0);

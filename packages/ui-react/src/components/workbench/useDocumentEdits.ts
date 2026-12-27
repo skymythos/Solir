@@ -1,11 +1,17 @@
 import { useState, useRef, type KeyboardEvent } from "react";
+
+const maximumUndoSteps = 60;
+
 type History = {
   readonly text: string;
   readonly back: readonly string[];
   readonly forward: readonly string[];
 };
 function remember(list: readonly string[], text: string) {
-  const limit = Math.max(1, Math.min(60, Math.floor(2_000_000 / Math.max(1, text.length))));
+  const limit = Math.max(
+    1,
+    Math.min(maximumUndoSteps, Math.floor(2_000_000 / Math.max(1, text.length)))
+  );
   return [...list, text].slice(-limit);
 }
 export function useDocumentEdits(text: string, commit: (value: string) => void) {
