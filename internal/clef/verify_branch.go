@@ -8,6 +8,7 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 func (g *Gateway) executeSubmittedTurn(ctx context.Context, conn *peerConn, run string, req *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
@@ -87,7 +88,7 @@ func (g *Gateway) manualThreadReview(ctx context.Context, v *verificationRun) (r
 	if err != nil {
 		return reviewBundle{}, err
 	}
-	if g.isProjectMainChatSession(s) || s.GetWorktreeMode() != "worktree" || s.GetLatestRun().GetStatus() != "done" || g.sessionStatus(s.GetId()) != "done" {
+	if g.isProjectMainChatSession(s) || s.GetWorktreeMode() != "worktree" || s.GetLatestRun().GetStatus() != sessionlog.RunDone || g.sessionStatus(s.GetId()) != "done" {
 		return reviewBundle{}, errors.New("verification requires a completed independent thread")
 	}
 	patch, err := projects.SnapshotThread(ctx, s.GetWorktreePath(), s.GetBaseCommit())

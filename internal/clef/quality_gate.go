@@ -9,11 +9,17 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
+)
+
+const maxGateReceiptBytes = 16384
+
+const (
+	gatePass = "pass"
+	gateFail = "fail"
 )
 
 func (v *verificationRun) checkLabel() string {
@@ -37,7 +43,7 @@ func (g *Gateway) runQualityGate(ctx context.Context, v *verificationRun) (*clef
 	if !filepath.IsAbs(socket) {
 		return nil, errors.New("required local quality runner is offline")
 	}
-	check, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	check, cancel := qualityGateBudget.bind(ctx)
 	defer cancel()
 	baseline, err := projects.InspectBaseline(check, v.repo)
 	if err != nil {
@@ -52,10 +58,10 @@ func (g *Gateway) runQualityGate(ctx context.Context, v *verificationRun) (*clef
 	}
 	detail := g.scrubber.ScrubString(result.Detail)
 	switch result.Status {
-	case "pass":
+	case gatePass:
 		v.workspaceRevision = baseline.Revision
 		return &clefpb.ProjectConfigRunScriptResponse{}, nil
-	case "fail":
+	case gateFail:
 		return &clefpb.ProjectConfigRunScriptResponse{ExitCode: 1, Stderr: detail}, nil
 	default:
 		return nil, errors.New("quality gate unavailable: " + detail)
@@ -80,6 +86,6 @@ func requestQualityGate(ctx context.Context, socket string, v *verificationRun) 
 	if err = json.NewEncoder(conn).Encode(request); err != nil {
 		return result, err
 	}
-	err = json.NewDecoder(io.LimitReader(conn, 16384)).Decode(&result)
+	err = json.NewDecoder(io.LimitReader(conn, maxGateReceiptBytes)).Decode(&result)
 	return result, err
 }

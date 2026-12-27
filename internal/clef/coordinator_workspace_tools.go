@@ -9,6 +9,7 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 const workspaceScopeProjectID = "__workspace__"
@@ -337,6 +338,6 @@ func (g *Gateway) coordRunAutomation(ctx context.Context, rawInput json.RawMessa
 		"automation_id": strings.TrimSpace(in.AutomationID),
 		"session_id":    ev.GetSessionId(),
 		"run_id":        ev.GetRunId(),
-		"status":        "running",
+		"status":        sessionlog.RunRunning,
 	})
 }
