@@ -5,6 +5,9 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
 
+const detailLength = 240;
+const digestLength = 12;
+
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
 interface HookStatusMeta {
@@ -27,8 +30,8 @@ function formatHookCommand(command: string, args: readonly string[]): string {
 
 function formatSnippet(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed.length <= 240) return trimmed;
-  return `${trimmed.slice(0, 240)}…`;
+  if (trimmed.length <= detailLength) return trimmed;
+  return `${trimmed.slice(0, detailLength)}…`;
 }
 
 function resolveExitTone(exitCode: number): string {
@@ -127,7 +130,7 @@ function HookRow(props: {
   const { hook, projectId, testResult } = props;
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const shortSha = hook.contentSha256.slice(0, 12);
+  const shortSha = hook.contentSha256.slice(0, digestLength);
   const metaParts = [hook.event, hook.matcher, hook.sourcePath, shortSha].filter(Boolean);
 
   const updateTrust = async (trusted: boolean) => {

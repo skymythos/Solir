@@ -1,23 +1,13 @@
 import { CheckCircle2, KeyRound, Trash2, XCircle } from "lucide-react";
-import { SOLIR_I18N_RESOURCES } from "@solir/i18n";
 import type {
   PluginConfigFieldItem,
   PluginEntryItem,
   PluginTestConnectionResultItem,
 } from "@solir/protocol";
-import { useI18n, type MessageKey, type TranslateFn } from "../../i18n";
+import { resolveDynamicText, useI18n, type TranslateFn } from "../../i18n";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input, Switch } from "../ui/primitives";
-
-function resolveDynamicText(t: TranslateFn, rawKey: string | undefined, fallback: string): string {
-  if (!rawKey) return fallback;
-  const catalog = SOLIR_I18N_RESOURCES["en-US"].web;
-  if (Object.hasOwn(catalog, rawKey)) {
-    return t(rawKey as MessageKey);
-  }
-  return rawKey;
-}
 
 export function buildInitialConfigValues(plugin: PluginEntryItem): Record<string, string> {
   const out: Record<string, string> = {};
@@ -59,6 +49,13 @@ function secretPlaceholder(
   return field.placeholder ?? "";
 }
 
+function useFieldText(field: PluginConfigFieldItem) {
+  const { t } = useI18n();
+  const label = resolveDynamicText(t, field.labelKey, field.key);
+  const desc = resolveDynamicText(t, field.descriptionKey, "");
+  return { t, label, desc };
+}
+
 export function SecretFieldRow(props: {
   readonly field: PluginConfigFieldItem;
   readonly configured: boolean;
@@ -66,9 +63,7 @@ export function SecretFieldRow(props: {
   readonly onDraftChange: (next: string) => void;
   readonly onClearSecret: (ref: string) => void;
 }) {
-  const { t } = useI18n();
-  const label = resolveDynamicText(t, props.field.labelKey, props.field.key);
-  const desc = resolveDynamicText(t, props.field.descriptionKey, "");
+  const { t, label, desc } = useFieldText(props.field);
   const keychainRef = props.field.keychainRef ?? "";
 
   return (
@@ -112,14 +107,14 @@ export function SecretFieldRow(props: {
   );
 }
 
-export function NonSecretFieldRow(props: {
+type FieldProps = {
   readonly field: PluginConfigFieldItem;
   readonly value: string;
   readonly onChange: (next: string) => void;
-}) {
-  const { t } = useI18n();
-  const label = resolveDynamicText(t, props.field.labelKey, props.field.key);
-  const desc = resolveDynamicText(t, props.field.descriptionKey, "");
+};
+
+export function NonSecretFieldRow(props: FieldProps) {
+  const { label, desc } = useFieldText(props.field);
 
   if (props.field.kind === "toggle") {
     return (
@@ -137,32 +132,6 @@ export function NonSecretFieldRow(props: {
     );
   }
 
-  if (props.field.kind === "select" && props.field.options.length > 0) {
-    return (
-      <div className="space-y-1.5">
-        <label
-          htmlFor={`plugin-field-${props.field.key}`}
-          className="text-xs font-medium text-foreground"
-        >
-          {label}
-        </label>
-        <select
-          id={`plugin-field-${props.field.key}`}
-          value={props.value}
-          onChange={(e) => props.onChange(e.target.value)}
-          className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-        >
-          {props.field.options.map((opt) => (
-            <option key={opt} value={opt}>
-              {opt}
-            </option>
-          ))}
-        </select>
-        {desc && <p className="text-[11px] text-muted-foreground">{desc}</p>}
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-1.5">
       <label
@@ -171,14 +140,36 @@ export function NonSecretFieldRow(props: {
       >
         {label}
       </label>
-      <Input
+      <FieldControl {...props} />
+      {desc && <p className="text-[11px] text-muted-foreground">{desc}</p>}
+    </div>
+  );
+}
+
+function FieldControl(props: FieldProps) {
+  if (props.field.kind === "select" && props.field.options.length > 0) {
+    return (
+      <select
         id={`plugin-field-${props.field.key}`}
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
-        placeholder={props.field.placeholder ?? ""}
-      />
-      {desc && <p className="text-[11px] text-muted-foreground">{desc}</p>}
-    </div>
+        className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+      >
+        {props.field.options.map((opt) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  return (
+    <Input
+      id={`plugin-field-${props.field.key}`}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value)}
+      placeholder={props.field.placeholder ?? ""}
+    />
   );
 }
 

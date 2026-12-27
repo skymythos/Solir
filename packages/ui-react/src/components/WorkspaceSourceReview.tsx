@@ -1,3 +1,4 @@
+import { commitWidth } from "@solir/protocol";
 import { useId } from "react";
 import type { GitStatusSummary } from "@solir/protocol";
 import { GitBranch } from "lucide-react";
@@ -58,7 +59,9 @@ export function WorkspaceSourceReview({
         <span className="truncate" title={status.branch}>
           {status.branch}
         </span>
-        <code className="shrink-0 text-xs text-muted-foreground">{status.headSha.slice(0, 9)}</code>
+        <code className="shrink-0 text-xs text-muted-foreground">
+          {status.headSha.slice(0, commitWidth.detail)}
+        </code>
       </div>
       {!status.files.length && (
         <p className="text-xs text-muted-foreground">{t("reviewSend.clean")}</p>

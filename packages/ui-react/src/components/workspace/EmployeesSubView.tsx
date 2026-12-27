@@ -1,5 +1,6 @@
+import { CreateButtons } from "./CreateButtons";
 import type { EmployeeSummary } from "@solir/protocol";
-import { Bot, MessageSquarePlus, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Bot, MessageSquarePlus, Pencil, Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "../CliBrandIcon";
@@ -82,28 +83,6 @@ function EmployeeCard({ emp }: { readonly emp: EmployeeSummary }) {
   );
 }
 
-function EmployeeCreateButtons({
-  onCreate,
-  onCreateViaChat,
-}: {
-  readonly onCreate: () => void;
-  readonly onCreateViaChat: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <>
-      <Button size="sm" variant="outline" onClick={onCreateViaChat}>
-        <Sparkles className="size-3.5 text-primary" />
-        <span>{t("agents.createViaChat")}</span>
-      </Button>
-      <Button size="sm" onClick={onCreate}>
-        <Plus className="size-3.5" />
-        <span>{t("agents.createButton")}</span>
-      </Button>
-    </>
-  );
-}
-
 function EmployeesBody({
   employees,
   onCreate,
@@ -121,7 +100,12 @@ function EmployeesBody({
         <div className="text-sm font-medium text-foreground">{t("agents.emptyTitle")}</div>
         <p className="mt-1 text-xs text-muted-foreground">{t("agents.emptyDesc")}</p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <EmployeeCreateButtons onCreate={onCreate} onCreateViaChat={onCreateViaChat} />
+          <CreateButtons
+            viaChat={t("agents.createViaChat")}
+            create={t("agents.createButton")}
+            onCreate={onCreate}
+            onCreateViaChat={onCreateViaChat}
+          />
         </div>
       </div>
     );
@@ -165,7 +149,12 @@ export function EmployeesSubView() {
           </div>
           {hasEmployees && (
             <div className="flex flex-wrap items-center gap-2">
-              <EmployeeCreateButtons onCreate={openCreate} onCreateViaChat={createViaChat} />
+              <CreateButtons
+                viaChat={t("agents.createViaChat")}
+                create={t("agents.createButton")}
+                onCreate={openCreate}
+                onCreateViaChat={createViaChat}
+              />
             </div>
           )}
         </div>

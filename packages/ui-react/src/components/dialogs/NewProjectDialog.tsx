@@ -4,11 +4,8 @@ import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { resolveCliDisplayName } from "../CliBrandIcon";
-import {
-  availableRuntimeOptions,
-  ProjectCliSelect,
-  type ProjectCliOption,
-} from "../ThreadControls";
+import { availableRuntimeOptions } from "../ThreadControls";
+import { ProjectCliSelect, type ProjectCliOption } from "./CatalogEditor";
 import {
   Dialog,
   DialogContent,
@@ -20,7 +17,6 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/primitives";
 
-export { ProjectCliSelect, type ProjectCliOption };
 export function resolveInitialRuntime(clis: readonly CLIRuntimeInfo[], selected: string) {
   const available = availableRuntimeOptions(clis);
   return available.find((o) => o.id === selected)?.id || available[0]?.id || "claude";

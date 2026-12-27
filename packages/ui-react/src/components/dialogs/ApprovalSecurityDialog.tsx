@@ -62,7 +62,7 @@ export function ApprovalSecurityDialog() {
           <AlertDialogDescription>{t("approval.desc")}</AlertDialogDescription>
         </AlertDialogHeader>
 
-        {approval ? (
+        {approval && (
           <div className="space-y-2 rounded-xl border border-border bg-secondary/70 p-3 text-xs">
             <div className="font-semibold text-foreground">{approval.title}</div>
             <div className="rounded-lg border border-border bg-card px-2.5 py-2 font-mono text-[11.5px] text-foreground">
@@ -77,7 +77,7 @@ export function ApprovalSecurityDialog() {
               </span>
             </div>
           </div>
-        ) : null}
+        )}
 
         <AlertDialogFooter>
           <Button

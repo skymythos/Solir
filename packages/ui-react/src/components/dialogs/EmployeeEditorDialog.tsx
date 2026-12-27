@@ -2,22 +2,9 @@ import { useState, type FormEvent } from "react";
 import type { EmployeeSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+import { CatalogEditor, EditorFooter, EditorCliField } from "./CatalogEditor";
 import { Input, Textarea } from "../ui/primitives";
-import {
-  ProjectCliSelect,
-  resolveInitialRuntime,
-  resolveProjectCliOptions,
-  type ProjectCliOption,
-} from "./NewProjectDialog";
+import { resolveInitialRuntime, resolveProjectCliOptions } from "./NewProjectDialog";
 
 function resolveTitleKey(
   editing: EmployeeSummary | undefined
@@ -50,33 +37,6 @@ function resolveEmployeeDefaults(editing: EmployeeSummary | undefined, defaultMo
     defaultModelId: editing.defaultModelId,
     systemPrompt: editing.systemPrompt ?? "",
   };
-}
-
-function EmployeeCliField({
-  value,
-  options,
-  onChange,
-  onConnectTools,
-}: {
-  readonly value: string;
-  readonly options: readonly ProjectCliOption[];
-  readonly onChange: (next: string) => void;
-  readonly onConnectTools: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="space-y-1">
-      <span className="text-xs font-medium text-foreground">{t("agents.cliLabel")}</span>
-      <ProjectCliSelect
-        value={value}
-        options={options}
-        onSelect={onChange}
-        onConnectTools={onConnectTools}
-        className="h-8 w-full justify-start"
-        connectTestId="employee-connect-tools"
-      />
-    </div>
-  );
 }
 
 interface EmployeeEditorFormProps {
@@ -175,21 +135,21 @@ function EmployeeEditorForm({ editing, onClose, onConnectTools }: EmployeeEditor
           placeholder={t("agents.descPlaceholder")}
         />
       </div>
-      <EmployeeCliField
+      <EditorCliField
+        label={t("agents.cliLabel")}
+        connectTestId="employee-connect-tools"
         value={defaultModelId}
         options={cliOptions}
         onChange={setDefaultModelId}
         onConnectTools={onConnectTools}
       />
       <EmployeePromptField value={systemPrompt} onChange={setSystemPrompt} />
-      <DialogFooter className="pt-2">
-        <Button type="button" variant="outline" onClick={onClose}>
-          {t("agents.cancel")}
-        </Button>
-        <Button type="submit" disabled={!canSubmit}>
-          {t(resolveSubmitKey(editing))}
-        </Button>
-      </DialogFooter>
+      <EditorFooter
+        onClose={onClose}
+        canSubmit={canSubmit}
+        cancel={t("agents.cancel")}
+        submit={t(resolveSubmitKey(editing))}
+      />
     </form>
   );
 }
@@ -211,26 +171,18 @@ export function EmployeeEditorDialog() {
   };
 
   return (
-    <Dialog
+    <CatalogEditor
       open={open}
-      onOpenChange={(next) => {
-        if (!next) closeDialog();
-      }}
+      onClose={closeDialog}
+      title={t(resolveTitleKey(editing))}
+      description={t("agents.dialogDesc")}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t(resolveTitleKey(editing))}</DialogTitle>
-          <DialogDescription>{t("agents.dialogDesc")}</DialogDescription>
-        </DialogHeader>
-        {open && (
-          <EmployeeEditorForm
-            key={editing?.id ?? "new"}
-            editing={editing}
-            onClose={closeDialog}
-            onConnectTools={openIsolationSettings}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+      <EmployeeEditorForm
+        key={editing?.id ?? "new"}
+        editing={editing}
+        onClose={closeDialog}
+        onConnectTools={openIsolationSettings}
+      />
+    </CatalogEditor>
   );
 }

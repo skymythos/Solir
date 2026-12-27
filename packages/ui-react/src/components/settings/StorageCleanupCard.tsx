@@ -14,8 +14,6 @@ import {
   type StorageScan,
 } from "./StorageCleanupRows";
 
-export { formatStorageBytes };
-
 function resolveScanLabel(busy: boolean, t: TranslateFn): string {
   if (busy) return t("storageCleanup.scanning");
   return t("storageCleanup.scanButton");

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useImportSelection, CandidateChoice, ImportWarnings } from "./ImportSelection";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,44 +7,13 @@ import {
   History,
   MessageSquare,
 } from "lucide-react";
-import type {
-  ExternalSessionCandidateSummary,
-  SandboxState,
-  SessionImportApplyResult,
-} from "@solir/protocol";
+import type { ExternalSessionCandidateSummary, SessionImportApplyResult } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
 const DEFAULT_SESSION_IMPORT_SOURCES: readonly string[] = ["claude", "codex", "antigravity"];
-
-function toggleSelectedId(ids: readonly string[], targetId: string): readonly string[] {
-  if (ids.includes(targetId)) {
-    return ids.filter((id) => id !== targetId);
-  }
-  return [...ids, targetId];
-}
-
-function resolveSelectedSessionIds(
-  selectedIds: readonly string[],
-  candidates: readonly ExternalSessionCandidateSummary[]
-): readonly string[] {
-  const validIds = new Set(candidates.map((item) => item.id));
-  const explicit = selectedIds.filter((id) => validIds.has(id));
-  if (explicit.length > 0) return explicit;
-  return candidates.filter((item) => !item.alreadyImported).map((item) => item.id);
-}
-
-function isSessionDiscoveryBlocked(
-  scanned: boolean,
-  discoveryGranted: boolean,
-  sandbox: SandboxState | null
-): boolean {
-  if (scanned) return !discoveryGranted;
-  if (sandbox) return !sandbox.discovery.allowPathScan;
-  return false;
-}
 
 function SessionCandidateRow({
   candidate,
@@ -59,52 +28,46 @@ function SessionCandidateRow({
   const displayTitle = candidate.title || candidate.id;
 
   return (
-    <label
-      data-testid={`solir-session-import-candidate-${candidate.id}`}
-      className="flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-foreground/[0.02]"
+    <CandidateChoice
+      testId={`solir-session-import-candidate-${candidate.id}`}
+      id={candidate.id}
+      label={displayTitle}
+      checked={checked}
+      onToggle={onToggle}
     >
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={() => onToggle(candidate.id)}
-        aria-label={displayTitle}
-        className="mt-0.5 size-4 shrink-0 rounded border-border accent-primary"
-      />
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="truncate font-sans text-[13px] font-medium text-foreground">
-              {displayTitle}
-            </span>
-            <Badge variant="outline" className="font-mono text-[10.5px]">
-              {candidate.source}
-            </Badge>
-            <Badge variant="secondary" className="gap-1 text-[10.5px]">
-              <MessageSquare className="size-2.5" />
-              <span>{t("market.sessionImportMessages", { count: candidate.messageCount })}</span>
-            </Badge>
-          </div>
-          {candidate.alreadyImported && (
-            <Badge variant="ok" data-testid={`solir-session-imported-${candidate.id}`}>
-              {t("market.sessionImportAlreadyDone")}
-            </Badge>
-          )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="truncate font-sans text-[13px] font-medium text-foreground">
+            {displayTitle}
+          </span>
+          <Badge variant="outline" className="font-mono text-[10.5px]">
+            {candidate.source}
+          </Badge>
+          <Badge variant="secondary" className="gap-1 text-[10.5px]">
+            <MessageSquare className="size-2.5" />
+            <span>{t("market.sessionImportMessages", { count: candidate.messageCount })}</span>
+          </Badge>
         </div>
-
-        {candidate.projectCwd && (
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <FolderGit2 className="size-3 shrink-0" />
-            <span className="truncate font-mono">{candidate.projectCwd}</span>
-          </div>
-        )}
-
-        {candidate.preview && (
-          <p className="m-0 line-clamp-2 text-[11.5px] text-muted-foreground/85">
-            {candidate.preview}
-          </p>
+        {candidate.alreadyImported && (
+          <Badge variant="ok" data-testid={`solir-session-imported-${candidate.id}`}>
+            {t("market.sessionImportAlreadyDone")}
+          </Badge>
         )}
       </div>
-    </label>
+
+      {candidate.projectCwd && (
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <FolderGit2 className="size-3 shrink-0" />
+          <span className="truncate font-mono">{candidate.projectCwd}</span>
+        </div>
+      )}
+
+      {candidate.preview && (
+        <p className="m-0 line-clamp-2 text-[11.5px] text-muted-foreground/85">
+          {candidate.preview}
+        </p>
+      )}
+    </CandidateChoice>
   );
 }
 
@@ -125,16 +88,7 @@ function SessionImportResultBanner({ result }: { readonly result: SessionImportA
           </Badge>
         )}
       </div>
-      {result.warnings.length > 0 && (
-        <div className="space-y-1">
-          {result.warnings.map((warning) => (
-            <div key={warning} className="flex items-start gap-1.5 text-xs text-[var(--warn)]">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              <span>{warning}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      <ImportWarnings warnings={result.warnings} />
     </div>
   );
 }
@@ -193,33 +147,14 @@ export function SessionHistoryImportSection() {
   const scanned = useSlice((s) => s.externalSessionScanned);
   const busy = useSlice((s) => s.externalSessionImportBusy);
   const lastResult = useSlice((s) => s.lastSessionImportResult);
-  const activeProjectId = useSlice((s) => s.activeProjectId);
-  const sandbox = useSlice((s) => s.sandbox);
-  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
-
-  const chosenIds = resolveSelectedSessionIds(selectedIds, candidates);
-  const discoveryBlocked = isSessionDiscoveryBlocked(scanned, discoveryGranted, sandbox);
-  const showEmptyHint = !scanned || (discoveryGranted && candidates.length === 0);
+  const { selectedIds, chosenIds, discoveryBlocked, showEmptyHint, handleApply, handleToggle } =
+    useImportSelection(candidates, scanned, discoveryGranted, "sessionImport.apply");
 
   const handleScan = () => {
     void dispatch({
       kind: "sessionImport.preview",
       sources: DEFAULT_SESSION_IMPORT_SOURCES,
     });
-  };
-
-  const handleApply = () => {
-    if (chosenIds.length === 0) return;
-    void dispatch({
-      kind: "sessionImport.apply",
-      candidateIds: chosenIds,
-      targetProjectId: activeProjectId ?? undefined,
-    });
-    setSelectedIds([]);
-  };
-
-  const handleToggle = (candidateId: string) => {
-    setSelectedIds((prev) => toggleSelectedId(prev, candidateId));
   };
 
   return (

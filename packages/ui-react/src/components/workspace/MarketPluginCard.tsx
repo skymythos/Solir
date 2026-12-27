@@ -9,6 +9,8 @@ import { Switch } from "../ui/primitives";
 import { MarketPluginConfigDialog } from "./MarketPluginConfigDialog";
 import { PluginBrandIcon } from "./PluginBrandIcon";
 
+const permissionPrefix = 16;
+
 const PLUGIN_STATE_META: Readonly<
   Record<
     PluginConnectionStateName,
@@ -185,7 +187,7 @@ function PluginFingerprintDetails({ fingerprint }: { readonly fingerprint: strin
 export function MarketPluginCard({ plugin }: { readonly plugin: PluginEntryItem }) {
   const { t } = useI18n();
   const [configOpen, setConfigOpen] = useState(false);
-  const shortFingerprint = plugin.permissionFingerprint.slice(0, 16);
+  const shortFingerprint = plugin.permissionFingerprint.slice(0, permissionPrefix);
 
   return (
     <div

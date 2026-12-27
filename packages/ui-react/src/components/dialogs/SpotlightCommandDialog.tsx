@@ -1,5 +1,6 @@
+import { searchLimits } from "../../lib/searchLimits";
 import { focusChatInput } from "../../lib/adeShortcuts";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Command } from "lucide-react";
 import type { SandboxProfileSummary } from "@solir/protocol";
@@ -15,24 +16,17 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { ScrollArea } from "../ui/primitives";
-import { executeSpotlightAction } from "./SpotlightCommandActions";
-import { buildSpotlightGroups, type SpotlightItem } from "./SpotlightCommandModel";
+import { executeSpotlightAction, handleSpotlightKey } from "./SpotlightCommandActions";
+import {
+  buildItemIndexMap,
+  buildSpotlightGroups,
+  type SpotlightItem,
+} from "./SpotlightCommandModel";
 import { SpotlightCommandGroupList, SpotlightSearchBar } from "./SpotlightCommandRow";
 
+const expandedResultCount = 12;
+
 const EMPTY_SANDBOX_PROFILES: readonly SandboxProfileSummary[] = Object.freeze([]);
-
-function isImeComposingEvent(e: KeyboardEvent<HTMLInputElement>): boolean {
-  return Boolean(e.nativeEvent.isComposing || e.keyCode === 229);
-}
-
-function buildItemIndexMap(items: readonly SpotlightItem[]): ReadonlyMap<string, number> {
-  const map = new Map<string, number>();
-  for (let i = 0; i < items.length; i += 1) {
-    const item = items[i];
-    if (item) map.set(item.id, i);
-  }
-  return map;
-}
 
 function useSpotlightSlices() {
   const open = useSlice((s) => s.spotlightOpen);
@@ -71,38 +65,6 @@ function useSpotlightSlices() {
     automations,
     hostApps,
   };
-}
-
-function handleSpotlightKey(props: {
-  readonly e: KeyboardEvent<HTMLInputElement>;
-  readonly count: number;
-  readonly clampedIndex: number;
-  readonly activeItem: SpotlightItem | null;
-  readonly onSelectIndex: (idx: number) => void;
-  readonly onRunItem: (item: SpotlightItem | null) => void;
-  readonly onClose: () => void;
-}): void {
-  const { e, count, clampedIndex } = props;
-  if (isImeComposingEvent(e)) return;
-  if (e.key === "ArrowDown" && count > 0) {
-    e.preventDefault();
-    props.onSelectIndex((clampedIndex + 1) % count);
-    return;
-  }
-  if (e.key === "ArrowUp" && count > 0) {
-    e.preventDefault();
-    props.onSelectIndex((clampedIndex - 1 + count) % count);
-    return;
-  }
-  if (e.key === "Enter") {
-    e.preventDefault();
-    props.onRunItem(props.activeItem);
-    return;
-  }
-  if (e.key === "Escape") {
-    e.preventDefault();
-    props.onClose();
-  }
 }
 
 function useSpotlightController() {
@@ -155,8 +117,12 @@ function useSpotlightController() {
     setQuery(next);
     setActiveIndex(0);
     const nextTrimmed = next.trim();
-    if (nextTrimmed.length >= 2) {
-      void dispatch({ kind: "session.search", query: nextTrimmed, limit: 8 });
+    if (nextTrimmed.length >= searchLimits.minimumChars) {
+      void dispatch({
+        kind: "session.search",
+        query: nextTrimmed,
+        limit: searchLimits.suggestions,
+      });
       return;
     }
     if (slices.sessionSearchQuery.length > 0) {
@@ -234,7 +200,11 @@ export function SpotlightCommandDialog() {
               })
             }
             onVaultSearch={() =>
-              void ctrl.dispatch({ kind: "session.search", query: ctrl.trimmedQuery, limit: 12 })
+              void ctrl.dispatch({
+                kind: "session.search",
+                query: ctrl.trimmedQuery,
+                limit: expandedResultCount,
+              })
             }
           />
           <ScrollArea className="max-h-80 rounded-xl border border-border/70 bg-background/40">

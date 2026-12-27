@@ -15,6 +15,8 @@ import { CopyButton } from "../CopyButton";
 import { messageExcerpt } from "../../lib/quoteFormatting";
 import { CheckHistoryReceipt, useRevisionStatus } from "../SentMessageEditor";
 
+const searchExcerptLength = 180;
+
 type Action = StaveState["historyActions"][string];
 
 export function HistoryDialog() {
@@ -62,7 +64,7 @@ function BranchOptions({ item }: { readonly item: Action }) {
       {item.text && (
         <div className="rounded-xl bg-secondary px-3 py-2.5">
           <p className="line-clamp-2 text-[13px] leading-5 [overflow-wrap:anywhere]">
-            {messageExcerpt(item.text, 180)}
+            {messageExcerpt(item.text, searchExcerptLength)}
           </p>
         </div>
       )}

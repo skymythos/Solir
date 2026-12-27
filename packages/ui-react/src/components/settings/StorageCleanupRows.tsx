@@ -1,3 +1,4 @@
+import { byteScale } from "../../lib/units";
 import { CheckCircle2 } from "lucide-react";
 import type { StaveState } from "@solir/stave";
 import { useI18n } from "../../i18n";
@@ -6,14 +7,14 @@ import { Switch } from "../ui/primitives";
 
 export type StorageScan = NonNullable<StaveState["storageCleanupScan"]>;
 export type StorageCategory = StorageScan["categories"][number];
-export type StorageCleanupResult = NonNullable<StaveState["lastStorageCleanupResult"]>;
+type StorageCleanupResult = NonNullable<StaveState["lastStorageCleanupResult"]>;
 
 export function formatStorageBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (bytes < byteScale.kib) return `${Math.round(bytes)} B`;
+  if (bytes < byteScale.mib) return `${(bytes / byteScale.kib).toFixed(1)} KB`;
+  if (bytes < byteScale.gib) return `${(bytes / byteScale.mib).toFixed(1)} MB`;
+  return `${(bytes / byteScale.gib).toFixed(2)} GB`;
 }
 
 export function isCategorySelected(

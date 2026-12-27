@@ -3,25 +3,19 @@ import type { AutomationSummary, AutomationTriggerKindName } from "@solir/protoc
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+import { CatalogEditor, EditorFooter } from "./CatalogEditor";
 import { Input, Switch, Textarea } from "../ui/primitives";
 import {
   AUTOMATION_TRIGGER_LABEL_KEY,
   AUTOMATION_TRIGGER_OPTIONS,
-} from "../workspace/AutomationRunHistoryDrawer";
+} from "./AutomationRunHistoryDrawer";
 import {
   AutomationExecutionFields,
   AutomationProjectAndCliFields,
   WORKSPACE_SCOPE_VALUE,
   clampInt,
+  concurrencyBounds,
+  settleBounds,
   resolveAutomationDefaults,
   type AutomationDraft,
 } from "./AutomationEditorFields";
@@ -146,8 +140,8 @@ function AutomationEditorForm(props: {
       enabled: draft.enabled,
       triggerKind: draft.triggerKind,
       precheckCmd: draft.precheckCmd.trim() || undefined,
-      maxConcurrency: clampInt(draft.maxConcurrency, { min: 1, max: 8, fallback: 1 }),
-      wakeSettleSec: clampInt(draft.wakeSettleSec, { min: 0, max: 600, fallback: 0 }),
+      maxConcurrency: clampInt(draft.maxConcurrency, concurrencyBounds),
+      wakeSettleSec: clampInt(draft.wakeSettleSec, settleBounds),
       triggerFilter: props.editing?.triggerFilter,
     });
   };
@@ -194,14 +188,12 @@ function AutomationEditorForm(props: {
         />
       </div>
       <AutomationEnabledSwitch enabled={draft.enabled} onChange={(enabled) => patch({ enabled })} />
-      <DialogFooter className="pt-2">
-        <Button type="button" variant="outline" onClick={props.onClose}>
-          {t("automation.cancel")}
-        </Button>
-        <Button type="submit" disabled={!canSubmit}>
-          {t(resolveAutomationSubmitKey(props.editing))}
-        </Button>
-      </DialogFooter>
+      <EditorFooter
+        onClose={props.onClose}
+        canSubmit={canSubmit}
+        cancel={t("automation.cancel")}
+        submit={t(resolveAutomationSubmitKey(props.editing))}
+      />
     </form>
   );
 }
@@ -219,25 +211,14 @@ export function AutomationEditorDialog() {
   };
 
   return (
-    <Dialog
+    <CatalogEditor
       open={open}
-      onOpenChange={(next) => {
-        if (!next) closeDialog();
-      }}
+      onClose={closeDialog}
+      title={t(resolveAutomationTitleKey(editing))}
+      description={t("automation.dialogDesc")}
+      className="max-h-[85vh] overflow-y-auto"
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t(resolveAutomationTitleKey(editing))}</DialogTitle>
-          <DialogDescription>{t("automation.dialogDesc")}</DialogDescription>
-        </DialogHeader>
-        {open && (
-          <AutomationEditorForm
-            key={editing?.id ?? "new"}
-            editing={editing}
-            onClose={closeDialog}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+      <AutomationEditorForm key={editing?.id ?? "new"} editing={editing} onClose={closeDialog} />
+    </CatalogEditor>
   );
 }

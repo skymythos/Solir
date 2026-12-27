@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { isPlainRecord } from "@solir/stave";
 import { cn } from "../../lib/utils";
 import { Input, Textarea } from "../ui/primitives";
@@ -42,6 +43,15 @@ function renderTextFieldControl(
   );
 }
 
+function InputLabel({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1 text-xs">
+      {label && <span className="font-medium text-muted-foreground">{label}</span>}
+      {children}
+    </label>
+  );
+}
+
 export const renderTextField: A2uiNodeRenderer = (node, ctx, _depth, scopePath) => {
   const variant = resolveStringProp(ctx, node.props.variant, scopePath) || "shortText";
   if (variant === "obscured") {
@@ -57,12 +67,11 @@ export const renderTextField: A2uiNodeRenderer = (node, ctx, _depth, scopePath) 
   const boundPath = resolveBoundPath(node.props.value, scopePath);
 
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-xs">
-      {label ? <span className="font-medium text-muted-foreground">{label}</span> : null}
+    <InputLabel label={label}>
       {renderTextFieldControl(variant, value, placeholder, (next) =>
         dispatchBoundValue(ctx, boundPath, next)
       )}
-    </label>
+    </InputLabel>
   );
 };
 
@@ -133,7 +142,7 @@ export const renderChoicePicker: A2uiNodeRenderer = (node, ctx, _depth, scopePat
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5 text-xs">
-      {label ? <span className="font-medium text-muted-foreground">{label}</span> : null}
+      {label && <span className="font-medium text-muted-foreground">{label}</span>}
       <div className="flex flex-wrap gap-1.5">
         {options.map((opt) => {
           const isSelected = selectedList.includes(opt.value);
@@ -205,14 +214,13 @@ export const renderDateTimeInput: A2uiNodeRenderer = (node, ctx, _depth, scopePa
   const boundPath = resolveBoundPath(node.props.value, scopePath);
 
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-xs">
-      {label ? <span className="font-medium text-muted-foreground">{label}</span> : null}
+    <InputLabel label={label}>
       <Input
         type={resolveDateTimeInputType(enableDate, enableTime)}
         value={value}
         onChange={(e) => dispatchBoundValue(ctx, boundPath, e.target.value)}
         className="h-8 text-xs"
       />
-    </label>
+    </InputLabel>
   );
 };

@@ -19,9 +19,11 @@ import {
   filterSettingsIndex,
   SETTINGS_SECTION_LABEL_KEY,
   type SettingsSearchEntry,
-} from "./settingsSearchIndex";
+} from "../../lib/settingsSearchIndex";
 
-export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
+const maximumMatches = 8;
+
+const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   readonly id: SettingsSection;
   readonly key: MessageKey;
   readonly icon: typeof Cpu;
@@ -78,7 +80,7 @@ function SettingsSearchMatches({
         {t("settings.searchResultsLabel")}
       </div>
       <div className="space-y-0.5">
-        {matches.slice(0, 8).map((entry) => (
+        {matches.slice(0, maximumMatches).map((entry) => (
           <button
             key={entry.id}
             type="button"

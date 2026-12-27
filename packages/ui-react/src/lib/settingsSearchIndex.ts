@@ -1,6 +1,6 @@
 import type { SettingsSection } from "@solir/stave";
-import type { MessageKey, TranslateFn } from "../../i18n";
-import { scoreFuzzyFields } from "../../lib/fuzzyMatch";
+import type { MessageKey, TranslateFn } from "../i18n";
+import { scoreFuzzyFields } from "./fuzzyMatch";
 
 export interface SettingsSearchEntry {
   readonly id: string;

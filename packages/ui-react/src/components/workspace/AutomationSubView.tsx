@@ -1,6 +1,7 @@
+import { CreateButtons } from "./CreateButtons";
 import { useState } from "react";
 import type { AutomationSummary, WorkspaceProject } from "@solir/protocol";
-import { History, Pencil, Play, Plus, Sparkles, Trash2, Workflow } from "lucide-react";
+import { History, Pencil, Play, Trash2, Workflow } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge } from "../ui/badge";
@@ -10,7 +11,9 @@ import {
   AutomationCardMeta,
   AutomationRunHistoryDrawer,
   normalizeTriggerKind,
-} from "./AutomationRunHistoryDrawer";
+} from "../dialogs/AutomationRunHistoryDrawer";
+
+const historyPageSize = 20;
 
 function resolveEnabledTone(enabled: boolean): string {
   if (enabled) return "text-[var(--ok)]";
@@ -141,25 +144,6 @@ function AutomationCard(props: {
   );
 }
 
-function AutomationCreateButtons(props: {
-  readonly onCreate: () => void;
-  readonly onCreateViaChat: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <>
-      <Button size="sm" variant="outline" onClick={props.onCreateViaChat}>
-        <Sparkles className="size-3.5 text-primary" />
-        <span>{t("automation.createViaChat")}</span>
-      </Button>
-      <Button size="sm" onClick={props.onCreate}>
-        <Plus className="size-3.5" />
-        <span>{t("automation.createButton")}</span>
-      </Button>
-    </>
-  );
-}
-
 export function AutomationSubView() {
   const dispatch = useDispatch();
   const automations = useSlice((s) => s.automations);
@@ -179,13 +163,21 @@ export function AutomationSubView() {
       switchToChat: true,
     });
 
+  const createButtons = (
+    <CreateButtons
+      viaChat={t("automation.createViaChat")}
+      create={t("automation.createButton")}
+      onCreate={openCreate}
+      onCreateViaChat={createViaChat}
+    />
+  );
   const toggleHistory = (automationId: string) => {
     if (historyAutomationId === automationId) {
       setHistoryAutomationId(null);
       return;
     }
     setHistoryAutomationId(automationId);
-    void dispatch({ kind: "automation.refreshHistory", automationId, limit: 20 });
+    void dispatch({ kind: "automation.refreshHistory", automationId, limit: historyPageSize });
   };
 
   return (
@@ -206,9 +198,7 @@ export function AutomationSubView() {
             <p className="text-[13px] text-muted-foreground">{t("automation.subtitle")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {hasAutomations && (
-              <AutomationCreateButtons onCreate={openCreate} onCreateViaChat={createViaChat} />
-            )}
+            {hasAutomations && createButtons}
             <Button
               size="sm"
               variant="ghost"
@@ -224,7 +214,7 @@ export function AutomationSubView() {
             <div className="text-sm font-medium text-foreground">{t("automation.emptyTitle")}</div>
             <p className="mt-1 text-xs text-muted-foreground">{t("automation.emptyDesc")}</p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <AutomationCreateButtons onCreate={openCreate} onCreateViaChat={createViaChat} />
+              {createButtons}
             </div>
           </div>
         )}

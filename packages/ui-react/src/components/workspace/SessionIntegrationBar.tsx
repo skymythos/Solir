@@ -6,6 +6,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { PluginBrandIcon } from "./PluginBrandIcon";
 
+const pollNowAction = "poll_now";
+
 function formatShortPRLabel(rawUrl: string): string {
   const match = rawUrl.match(/\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
   if (!match) return rawUrl;
@@ -95,7 +97,7 @@ export function SessionIntegrationBar() {
                   kind: "plugins.action",
                   pluginId: "solir.github",
                   panelId: "github-pr-watch",
-                  action: "poll_now",
+                  action: pollNowAction,
                   payloadJson: JSON.stringify({ sessionId: activeSession.id }),
                 })
               }

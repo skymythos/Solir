@@ -1,8 +1,9 @@
+import { searchLimits } from "../../lib/searchLimits";
 import { sideChatActions } from "./sideChatActions";
 import type { WorkspaceProject } from "@solir/protocol";
 import type { StaveState } from "@solir/stave";
 import type { TranslateFn } from "../../i18n";
-import { SETTINGS_SEARCH_INDEX, SETTINGS_SECTION_LABEL_KEY } from "../settings/settingsSearchIndex";
+import { SETTINGS_SEARCH_INDEX, SETTINGS_SECTION_LABEL_KEY } from "../../lib/settingsSearchIndex";
 import type { SpotlightItem, SpotlightModelInput } from "./SpotlightCommandTypes";
 
 export type {
@@ -183,7 +184,7 @@ function buildFileTabSettingItems(input: SpotlightModelInput): readonly Spotligh
 function buildSecondaryItems(input: SpotlightModelInput): readonly SpotlightItem[] {
   const trimmed = input.query.trim();
   const items: SpotlightItem[] = [];
-  if (trimmed.length >= 2) {
+  if (trimmed.length >= searchLimits.minimumChars) {
     for (const hit of input.sessionSearchHits) {
       items.push({
         id: `vault-${hit.sessionId}`,

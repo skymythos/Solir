@@ -1,3 +1,4 @@
+import { commitWidth } from "@solir/protocol";
 import { ArrowUpRight, Check, RefreshCw, X } from "lucide-react";
 import type {
   DagTaskItem,
@@ -12,6 +13,8 @@ import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
 import { DagDispatchBar } from "./ProjectDagForms";
 import { DagGateCreateBar } from "./ProjectDagGateForm";
+
+const proofPrefix = 8;
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
@@ -98,7 +101,9 @@ function DecisionGateRow({ gate }: { readonly gate: DecisionGateItem }) {
 function DagTaskRow({ task }: { readonly task: DagTaskItem }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const metaLine = [task.id, task.toolId, task.baseCommit.slice(0, 7)].filter(Boolean).join(" · ");
+  const metaLine = [task.id, task.toolId, task.baseCommit.slice(0, commitWidth.short)]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div data-testid={`solir-dag-task-${task.id}`} className="space-y-1 px-4 py-3">
@@ -137,7 +142,7 @@ function DagTaskRow({ task }: { readonly task: DagTaskItem }) {
             <span aria-hidden="true">·</span>
             <span
               data-testid={`solir-dag-proof-${task.id}`}
-              title={task.exitProof.outputSha256.slice(0, 8)}
+              title={task.exitProof.outputSha256.slice(0, proofPrefix)}
               className="text-[var(--ok)]"
             >
               {t("orch.dagProofBadge")}

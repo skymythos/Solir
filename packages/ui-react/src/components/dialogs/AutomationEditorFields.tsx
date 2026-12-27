@@ -4,10 +4,10 @@ import type {
   WorkspaceProject,
 } from "@solir/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
+import { EditorCliField, type ProjectCliOption } from "./CatalogEditor";
 import { Input } from "../ui/primitives";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
-import { normalizeTriggerKind } from "../workspace/AutomationRunHistoryDrawer";
-import { ProjectCliSelect, type ProjectCliOption } from "./NewProjectDialog";
+import { normalizeTriggerKind } from "./AutomationRunHistoryDrawer";
 
 export const WORKSPACE_SCOPE_VALUE = "__none__";
 
@@ -34,6 +34,9 @@ const SCHEDULE_OPTIONS: ReadonlyArray<{ readonly id: string; readonly key: Messa
 ];
 
 const PRESET_IDS = new Set(["manual", "@hourly", "@daily", "@weekly"]);
+
+export const concurrencyBounds = { min: 1, max: 8, fallback: 1 } as const;
+export const settleBounds = { min: 0, max: 600, fallback: 0 } as const;
 
 export function clampInt(
   raw: string,
@@ -73,8 +76,8 @@ export function resolveAutomationDefaults(
       schedulePreset: "manual",
       customSchedule: "",
       precheckCmd: "",
-      maxConcurrency: "1",
-      wakeSettleSec: "0",
+      maxConcurrency: String(concurrencyBounds.fallback),
+      wakeSettleSec: String(settleBounds.fallback),
       prompt: "",
       enabled: true,
     };
@@ -88,10 +91,10 @@ export function resolveAutomationDefaults(
     customSchedule: resolveCustomSchedule(editing.schedule),
     precheckCmd: editing.precheckCmd ?? "",
     maxConcurrency: String(
-      clampInt(String(editing.maxConcurrency ?? 1), { min: 1, max: 8, fallback: 1 })
+      clampInt(String(editing.maxConcurrency ?? concurrencyBounds.fallback), concurrencyBounds)
     ),
     wakeSettleSec: String(
-      clampInt(String(editing.wakeSettleSec ?? 0), { min: 0, max: 600, fallback: 0 })
+      clampInt(String(editing.wakeSettleSec ?? settleBounds.fallback), settleBounds)
     ),
     prompt: editing.prompt,
     enabled: editing.enabled,
@@ -155,17 +158,14 @@ export function AutomationProjectAndCliFields(props: {
           </SelectContent>
         </Select>
       </div>
-      <div className="space-y-1">
-        <span className="text-xs font-medium text-foreground">{t("automation.cliLabel")}</span>
-        <ProjectCliSelect
-          value={props.draft.toolId}
-          options={props.cliOptions}
-          onSelect={(toolId) => props.onPatch({ toolId })}
-          onConnectTools={props.onConnectTools}
-          className="h-8 w-full justify-start"
-          connectTestId="automation-connect-tools"
-        />
-      </div>
+      <EditorCliField
+        label={t("automation.cliLabel")}
+        value={props.draft.toolId}
+        onChange={(toolId) => props.onPatch({ toolId })}
+        options={props.cliOptions}
+        onConnectTools={props.onConnectTools}
+        connectTestId="automation-connect-tools"
+      />
     </div>
   );
 }
@@ -218,16 +218,16 @@ export function AutomationExecutionFields(props: {
         <NumericBoundField
           id="auto-max-concurrency"
           labelKey="automation.concurrencyLabel"
-          min={1}
-          max={8}
+          min={concurrencyBounds.min}
+          max={concurrencyBounds.max}
           value={draft.maxConcurrency}
           onChange={(maxConcurrency) => onPatch({ maxConcurrency })}
         />
         <NumericBoundField
           id="auto-wake-settle"
           labelKey="automation.wakeSettleLabel"
-          min={0}
-          max={600}
+          min={settleBounds.min}
+          max={settleBounds.max}
           value={draft.wakeSettleSec}
           onChange={(wakeSettleSec) => onPatch({ wakeSettleSec })}
         />

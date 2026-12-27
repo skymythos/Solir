@@ -1,3 +1,4 @@
+import { previewSnippet } from "../../lib/quoteFormatting";
 import { GitBranch, MessageSquare, RotateCcw } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
 import { useI18n } from "../../i18n";
@@ -13,15 +14,12 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 
-function truncateTurnSnippet(raw: string): string {
-  const normalized = raw.replace(/\s+/g, " ").trim();
-  if (normalized.length <= 220) return normalized;
-  return `${normalized.slice(0, 219)}…`;
-}
+const maximumSummary = 220;
+const checkpointPrefix = 12;
 
 function formatCheckpointTag(block: StreamBlock): string | null {
   if (block.meta?.checkpointId) {
-    return block.meta.checkpointId.slice(0, 12);
+    return block.meta.checkpointId.slice(0, checkpointPrefix);
   }
   if (block.meta?.eventSeq && block.meta.eventSeq > 0) {
     return `#${block.meta.eventSeq}`;
@@ -37,7 +35,7 @@ function RevertCheckpointSummary({
   readonly hasGitCheckpoint: boolean;
 }) {
   const { t } = useI18n();
-  const snippet = truncateTurnSnippet(block.content);
+  const snippet = previewSnippet(block.content, maximumSummary);
   const checkpointTag = formatCheckpointTag(block);
 
   return (

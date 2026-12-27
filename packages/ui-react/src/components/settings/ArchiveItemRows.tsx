@@ -11,6 +11,27 @@ function archivedSessionRowClass(selected: boolean): string {
   return "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/55 px-3.5 py-2.5";
 }
 
+function ArchiveActions({
+  onOpen,
+  onRestore,
+}: {
+  readonly onOpen: () => void;
+  readonly onRestore: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <Button type="button" size="sm" variant="outline" onClick={onOpen}>
+        {t("settings.archiveOpen")}
+      </Button>
+      <Button type="button" size="sm" variant="secondary" onClick={onRestore}>
+        <RotateCcw className="mr-1 size-3" />
+        {t("settings.archiveRestore")}
+      </Button>
+    </div>
+  );
+}
+
 export function ArchivedProjectRow({
   proj,
   onOpen,
@@ -20,7 +41,6 @@ export function ArchivedProjectRow({
   readonly onOpen: () => void;
   readonly onRestore: () => void;
 }) {
-  const { t } = useI18n();
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/55 px-3.5 py-2.5">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -35,15 +55,7 @@ export function ArchivedProjectRow({
           <div className="truncate font-mono text-[11px] text-muted-foreground">{proj.dir}</div>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Button type="button" size="sm" variant="outline" onClick={onOpen}>
-          {t("settings.archiveOpen")}
-        </Button>
-        <Button type="button" size="sm" variant="secondary" onClick={onRestore}>
-          <RotateCcw className="mr-1 size-3" />
-          {t("settings.archiveRestore")}
-        </Button>
-      </div>
+      <ArchiveActions onOpen={onOpen} onRestore={onRestore} />
     </div>
   );
 }
@@ -83,15 +95,7 @@ export function ArchivedSessionRow({
           <div className="font-mono text-[11px] text-muted-foreground">{sess.updatedAt}</div>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Button type="button" size="sm" variant="outline" onClick={onOpen}>
-          {t("settings.archiveOpen")}
-        </Button>
-        <Button type="button" size="sm" variant="secondary" onClick={onRestore}>
-          <RotateCcw className="mr-1 size-3" />
-          {t("settings.archiveRestore")}
-        </Button>
-      </div>
+      <ArchiveActions onOpen={onOpen} onRestore={onRestore} />
     </div>
   );
 }

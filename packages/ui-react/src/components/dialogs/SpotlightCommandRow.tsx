@@ -1,3 +1,4 @@
+import { searchLimits } from "../../lib/searchLimits";
 import type { ComponentType, KeyboardEvent } from "react";
 import {
   AppWindow,
@@ -43,7 +44,7 @@ function rowClass(active: boolean): string {
   return "text-foreground/85 hover:bg-secondary/75";
 }
 
-export function SpotlightCommandRow(props: {
+function SpotlightCommandRow(props: {
   readonly item: SpotlightItem;
   readonly active: boolean;
   readonly onHover: () => void;
@@ -151,7 +152,7 @@ export function SpotlightSearchBar(props: {
             className="pl-8"
           />
         </div>
-        {props.trimmedQuery.length >= 2 && (
+        {props.trimmedQuery.length >= searchLimits.minimumChars && (
           <Button
             type="button"
             size="sm"

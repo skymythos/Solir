@@ -1,9 +1,12 @@
+import { magnitude } from "../../lib/units";
 import type { SessionContextUsage, SessionSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
 import { CliBrandIcon } from "../CliBrandIcon";
 import { AgentPermissions } from "../AgentPermissions";
 import { AuditReceiptsCard, TrustLedgerCard } from "./AuditTelemetryCards";
+
+const minimumCurrencyUnit = 0.01;
 
 interface ProviderRate {
   readonly inputPerMillion: number;
@@ -58,9 +61,9 @@ function estimateUsageCostUsd(toolId: string, usage: SessionContextUsage): numbe
   const uncachedFromInput = Math.max(0, usage.inputTokens - cachedTokens);
   const uncachedFromUsed = Math.max(0, usage.usedTokens - outputTokens - cachedTokens);
   const effectiveInput = Math.max(uncachedFromInput, uncachedFromUsed);
-  const inputCost = (effectiveInput * rate.inputPerMillion) / 1_000_000;
-  const cachedCost = (cachedTokens * rate.cachedPerMillion) / 1_000_000;
-  const outputCost = (outputTokens * rate.outputPerMillion) / 1_000_000;
+  const inputCost = (effectiveInput * rate.inputPerMillion) / magnitude.million;
+  const cachedCost = (cachedTokens * rate.cachedPerMillion) / magnitude.million;
+  const outputCost = (outputTokens * rate.outputPerMillion) / magnitude.million;
   return inputCost + cachedCost + outputCost;
 }
 
@@ -115,14 +118,14 @@ function aggregateProviderTelemetry(
 }
 
 function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  if (tokens >= magnitude.million) return `${(tokens / magnitude.million).toFixed(1)}M`;
+  if (tokens >= magnitude.thousand) return `${(tokens / magnitude.thousand).toFixed(1)}k`;
   return String(Math.round(tokens));
 }
 
 function formatUsdCost(usd: number): string {
   if (usd <= 0) return "$0.00";
-  if (usd < 0.01) return `$${usd.toFixed(4)}`;
+  if (usd < minimumCurrencyUnit) return `$${usd.toFixed(4)}`;
   return `$${usd.toFixed(2)}`;
 }
 

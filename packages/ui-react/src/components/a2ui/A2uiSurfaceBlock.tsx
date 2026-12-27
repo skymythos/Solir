@@ -16,7 +16,7 @@ import { Badge } from "../ui/badge";
 import { renderA2uiNode } from "./a2uiCatalogRegistry";
 import type { A2uiRenderContext } from "./a2uiHelpers";
 
-export interface A2uiSurfaceBlockProps {
+interface A2uiSurfaceBlockProps {
   readonly block: StreamBlock;
   readonly inlineSurfaceJson?: string;
   readonly submitting?: boolean;

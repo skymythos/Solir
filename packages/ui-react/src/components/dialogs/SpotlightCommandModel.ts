@@ -2,22 +2,15 @@ import type { MessageKey } from "../../i18n";
 import { scoreFuzzyFields } from "../../lib/fuzzyMatch";
 import {
   collectSpotlightCandidates,
-  type SpotlightAction,
   type SpotlightGroup,
   type SpotlightGroupId,
-  type SpotlightIconKind,
   type SpotlightItem,
   type SpotlightModelInput,
 } from "./SpotlightCommandSources";
 
-export type {
-  SpotlightAction,
-  SpotlightGroup,
-  SpotlightGroupId,
-  SpotlightIconKind,
-  SpotlightItem,
-  SpotlightModelInput,
-};
+const quickActions = 6;
+
+export type { SpotlightItem };
 
 const GROUP_LABEL_KEY: Readonly<Record<SpotlightGroupId, MessageKey>> = {
   vault: "spotlight.groupVault",
@@ -112,7 +105,7 @@ function groupRankedItems(
   }> = [];
   for (const [groupId, entries] of scoredByGroup.entries()) {
     entries.sort((a, b) => b.score - a.score);
-    const items = entries.slice(0, 6).map((entry) => entry.item);
+    const items = entries.slice(0, quickActions).map((entry) => entry.item);
     rankedGroups.push({
       group: { id: groupId, labelKey: GROUP_LABEL_KEY[groupId], items },
       topScore: entries[0]?.score ?? 0,
@@ -136,4 +129,13 @@ export function buildSpotlightGroups(input: SpotlightModelInput): {
   const trimmed = input.query.trim();
   if (!trimmed) return groupEmptyQueryItems(allItems);
   return groupRankedItems(allItems, trimmed);
+}
+
+export function buildItemIndexMap(items: readonly SpotlightItem[]): ReadonlyMap<string, number> {
+  const map = new Map<string, number>();
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (item) map.set(item.id, i);
+  }
+  return map;
 }

@@ -1,9 +1,11 @@
+import type { KeyboardEvent } from "react";
+import type { SpotlightItem } from "./SpotlightCommandModel";
 import type { SessionSearchHitSummary } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
 import type { TranslateFn } from "../../i18n";
 import type { SpotlightAction } from "./SpotlightCommandSources";
 
-export interface ExecuteSpotlightContext {
+interface ExecuteSpotlightContext {
   readonly dispatch: IntentDispatcher["dispatch"];
   readonly activeSessionId: string;
   readonly selectedCli: string;
@@ -98,4 +100,42 @@ export function executeSpotlightAction(
     c: ExecuteSpotlightContext
   ) => void;
   executor(action, ctx);
+}
+
+const imeKeyCode = 229;
+
+function isImeComposingEvent(e: KeyboardEvent<HTMLInputElement>): boolean {
+  return Boolean(e.nativeEvent.isComposing || e.keyCode === imeKeyCode);
+}
+
+export function handleSpotlightKey(props: {
+  readonly e: KeyboardEvent<HTMLInputElement>;
+  readonly count: number;
+  readonly clampedIndex: number;
+  readonly activeItem: SpotlightItem | null;
+  readonly onSelectIndex: (idx: number) => void;
+  readonly onRunItem: (item: SpotlightItem | null) => void;
+  readonly onClose: () => void;
+}): void {
+  const { e, count, clampedIndex } = props;
+  if (isImeComposingEvent(e)) return;
+  if (e.key === "ArrowDown" && count > 0) {
+    e.preventDefault();
+    props.onSelectIndex((clampedIndex + 1) % count);
+    return;
+  }
+  if (e.key === "ArrowUp" && count > 0) {
+    e.preventDefault();
+    props.onSelectIndex((clampedIndex - 1 + count) % count);
+    return;
+  }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    props.onRunItem(props.activeItem);
+    return;
+  }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    props.onClose();
+  }
 }

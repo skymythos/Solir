@@ -1,3 +1,4 @@
+import { formatFileSize } from "../../lib/units";
 import { Eye, FileText, RefreshCw, Trash2, X } from "lucide-react";
 import type { ProjectArtifactSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../../i18n";
@@ -7,12 +8,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
 const EMPTY_ARTIFACTS: readonly ProjectArtifactSummary[] = Object.freeze([]);
-
-function formatArtifactBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function isMarkdownArtifact(path: string, mediaType: string | null): boolean {
   const lowerPath = path.toLowerCase();
@@ -146,7 +141,7 @@ function ArtifactListRow({
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
             <span className="truncate">{artifact.path}</span>
             <span>·</span>
-            <span>{formatArtifactBytes(artifact.size)}</span>
+            <span>{formatFileSize(artifact.size)}</span>
           </div>
         </div>
       </button>

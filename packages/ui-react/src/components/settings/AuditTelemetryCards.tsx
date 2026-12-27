@@ -11,6 +11,9 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
 
+const digestChars = 12;
+const stampChars = 16;
+
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
 const OVERRIDE_PREFIX = "human_override_for=";
@@ -101,7 +104,7 @@ function TrustLedgerRow({ entry }: { readonly entry: TrustLedgerItem }) {
   let label = entry.id;
   if (remembered) label = entry.subjectPath;
   const session = useSlice((s) => s.sessions.find((item) => entry.capabilities.includes(item.id)));
-  let metaLine = [entry.kind, entry.subjectPath, entry.contentSha256.slice(0, 12)]
+  let metaLine = [entry.kind, entry.subjectPath, entry.contentSha256.slice(0, digestChars)]
     .filter(Boolean)
     .join(" · ");
 
@@ -213,7 +216,10 @@ function AuditReceiptRow({
           {isStamped && (
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden="true">·</span>
-              <span className="text-[var(--ok)]" title={receipt.serverStampHex.slice(0, 16)}>
+              <span
+                className="text-[var(--ok)]"
+                title={receipt.serverStampHex.slice(0, stampChars)}
+              >
                 {t("audit.receiptStamped")}
               </span>
             </span>
