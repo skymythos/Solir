@@ -12,6 +12,16 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	maxServerVersionBytes = 96
+	progressComplete      = 100
+)
+
+const (
+	actionPrepare    = "prepare"
+	actionReferences = "references"
+)
+
 type Request struct {
 	Project  string
 	Root     string
@@ -37,7 +47,7 @@ var methods = map[string]string{
 	"references":     "textDocument/references",
 }
 
-func IsAction(action string) bool { return methods[action] != "" || action == "prepare" }
+func IsAction(action string) bool { return methods[action] != "" || action == actionPrepare }
 
 type client struct {
 	*transport
@@ -74,7 +84,7 @@ func clientCapabilities() object {
 }
 
 func (c *client) initialize(ctx context.Context, options object) error {
-	result, err := c.call(ctx, "initialize", object{
+	result, err := c.call(ctx, lspInitialize, object{
 		"processId": nil, "rootUri": c.folder["uri"], "workspaceFolders": []object{c.folder},
 		"clientInfo": object{"name": "Solir"}, "capabilities": clientCapabilities(), "initializationOptions": options,
 	})
@@ -98,11 +108,11 @@ func (c *client) initialize(ctx context.Context, options object) error {
 		}
 	}
 	c.version = cleanVersion(reply.ServerInfo.Version)
-	return c.notify("initialized", object{})
+	return c.notify(lspInitialized, object{})
 }
 
 func cleanVersion(version string) string {
-	if len(version) > 96 {
+	if len(version) > maxServerVersionBytes {
 		return ""
 	}
 	if strings.IndexFunc(version, unicode.IsControl) >= 0 {
@@ -113,7 +123,7 @@ func cleanVersion(version string) string {
 
 func (c *client) status() Result {
 	res := Result{Version: c.version, Capabilities: slices.Clone(c.capabilities)}
-	if progress := c.progress.Load(); progress > 0 && progress < 100 {
+	if progress := c.progress.Load(); progress > 0 && progress < progressComplete {
 		res.Progress = fmt.Sprintf("%d%%", progress)
 	}
 	return res
@@ -121,7 +131,7 @@ func (c *client) status() Result {
 
 func (c *client) run(ctx context.Context, in Request) (Result, error) {
 	res := c.status()
-	if in.Action == "prepare" {
+	if in.Action == actionPrepare {
 		return res, nil
 	}
 	if !slices.Contains(c.capabilities, in.Action) {
@@ -129,16 +139,16 @@ func (c *client) run(ctx context.Context, in Request) (Result, error) {
 	}
 	uri := fileURI(filepath.Join(c.root, in.Path))
 	doc := object{"uri": uri, "version": c.seq + 1, "languageId": languageID(in.Path), "text": in.Content}
-	if err := c.notify("textDocument/didOpen", object{"textDocument": doc}); err != nil {
+	if err := c.notify(lspTextDocumentDidOpen, object{"textDocument": doc}); err != nil {
 		return res, err
 	}
 	id := object{"uri": uri}
 	params := object{"textDocument": id, "position": in.Position}
-	if in.Action == "references" {
+	if in.Action == actionReferences {
 		params["context"] = object{"includeDeclaration": true}
 	}
 	res, err := c.locations(ctx, in, params)
-	if closeErr := c.notify("textDocument/didClose", object{"textDocument": id}); closeErr != nil {
+	if closeErr := c.notify(lspTextDocumentDidClose, object{"textDocument": id}); closeErr != nil {
 		return res, closeErr
 	}
 	return res, err
@@ -155,11 +165,11 @@ func (c *client) locations(ctx context.Context, in Request, params object) (Resu
 		return res, err
 	}
 	res.Locations, res.Incomplete, err = decodeLocations(data, c.root)
-	if err != nil || in.Action != "references" || len(res.Locations) > 0 || !c.highlights {
+	if err != nil || in.Action != actionReferences || len(res.Locations) > 0 || !c.highlights {
 		return res, err
 	}
 	delete(params, "context")
-	data, err = c.call(ctx, "textDocument/documentHighlight", params)
+	data, err = c.call(ctx, lspTextDocumentDocumentHighlight, params)
 	if err != nil {
 		return res, err
 	}

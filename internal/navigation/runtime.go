@@ -8,6 +8,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const minTrustedPathDepth = 3
+
 type launch struct {
 	tool    sandbox.OfflineTool
 	options map[string]any
@@ -124,7 +126,7 @@ func trustedRuntime(home, path string) bool {
 
 func (app *launch) runtimeDirectory(path string) {
 	root := filepath.Dir(filepath.Dir(path))
-	if trustedRuntime(app.tool.UserHome, path) && strings.Count(root, "/") >= 3 {
+	if trustedRuntime(app.tool.UserHome, path) && strings.Count(root, "/") >= minTrustedPathDepth {
 		app.runtimePath(root, filepath.Dir(path))
 	}
 	if regularFile(filepath.Join(root, "pyvenv.cfg")) {

@@ -15,6 +15,34 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	lspInitialize                    = "initialize"
+	lspInitialized                   = "initialized"
+	lspTextDocumentDidOpen           = "textDocument/didOpen"
+	lspTextDocumentDidClose          = "textDocument/didClose"
+	lspTextDocumentDocumentHighlight = "textDocument/documentHighlight"
+)
+
+const (
+	maxHeaderBytes        = 8192
+	rpcReadBufferSize     = 8192
+	maxConfigurationItems = 1024
+)
+
+const (
+	lspProgress                       = "$/progress"
+	lspWorkspaceConfiguration         = "workspace/configuration"
+	lspWorkspaceWorkspaceFolders      = "workspace/workspaceFolders"
+	lspClientRegisterCapability       = "client/registerCapability"
+	lspClientUnregisterCapability     = "client/unregisterCapability"
+	lspWindowWorkDoneProgressCreate   = "window/workDoneProgress/create"
+	lspWindowShowMessageRequest       = "window/showMessageRequest"
+	lspWorkspaceSemanticTokensRefresh = "workspace/semanticTokens/refresh"
+	lspWorkspaceInlayHintRefresh      = "workspace/inlayHint/refresh"
+	lspWorkspaceCodeLensRefresh       = "workspace/codeLens/refresh"
+	lspWorkspaceDiagnosticRefresh     = "workspace/diagnostic/refresh"
+)
+
 const maxFrame = 8 << 20
 
 var (
@@ -43,7 +71,7 @@ func readMessage(reader *bufio.Reader) (message, error) {
 			return result, err
 		}
 		total += len(line)
-		if total > 8192 {
+		if total > maxHeaderBytes {
 			return result, ErrProtocol
 		}
 		if bytes.Equal(line, []byte("\r\n")) {
@@ -87,7 +115,7 @@ func connect(proc *sandbox.OfflineProcess, folder object) *transport {
 func (t *transport) listen() {
 	defer close(t.quit)
 	defer t.proc.Close()
-	r := bufio.NewReaderSize(t.proc.Output, 8192)
+	r := bufio.NewReaderSize(t.proc.Output, rpcReadBufferSize)
 	for {
 		msg, err := readMessage(r)
 		if err != nil {
@@ -101,7 +129,7 @@ func (t *transport) listen() {
 				return
 			}
 		}
-		if msg.Method == "$/progress" {
+		if msg.Method == lspProgress {
 			t.track(msg.Params)
 		}
 		if len(msg.ID) == 0 {
@@ -127,22 +155,22 @@ func (t *transport) track(params json.RawMessage) {
 		t.progress.Store(100)
 		return
 	}
-	t.progress.Store(max(0, min(100, data.Value.Percentage)))
+	t.progress.Store(max(0, min(progressComplete, data.Value.Percentage)))
 }
 
 func (t *transport) respond(m message) object {
 	reply := object{"id": m.ID}
 	switch m.Method {
-	case "workspace/configuration":
+	case lspWorkspaceConfiguration:
 		var data struct{ Items []json.RawMessage }
-		if err := json.Unmarshal(m.Params, &data); err == nil && len(data.Items) <= 1024 {
+		if err := json.Unmarshal(m.Params, &data); err == nil && len(data.Items) <= maxConfigurationItems {
 			reply["result"] = make([]any, len(data.Items))
 			return reply
 		}
-	case "workspace/workspaceFolders":
+	case lspWorkspaceWorkspaceFolders:
 		reply["result"] = []object{t.folder}
 		return reply
-	case "client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create", "window/showMessageRequest", "workspace/semanticTokens/refresh", "workspace/inlayHint/refresh", "workspace/codeLens/refresh", "workspace/diagnostic/refresh":
+	case lspClientRegisterCapability, lspClientUnregisterCapability, lspWindowWorkDoneProgressCreate, lspWindowShowMessageRequest, lspWorkspaceSemanticTokensRefresh, lspWorkspaceInlayHintRefresh, lspWorkspaceCodeLensRefresh, lspWorkspaceDiagnosticRefresh:
 		reply["result"] = nil
 		return reply
 	}

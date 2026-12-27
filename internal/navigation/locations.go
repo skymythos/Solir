@@ -12,6 +12,11 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	maxLocationPathBytes     = 4096
+	maxBasicMultilingualRune = 0xffff
+)
+
 const maxLocations = 400
 
 type Position struct {
@@ -43,7 +48,7 @@ func fileURI(path string) string {
 }
 
 func SafePath(root, path string) bool {
-	if !fs.ValidPath(path) || len(path) > 4096 || strings.ContainsAny(path, "\\\x00\r\n\t") {
+	if !fs.ValidPath(path) || len(path) > maxLocationPathBytes || strings.ContainsAny(path, "\\\x00\r\n\t") {
 		return false
 	}
 	for part := range strings.SplitSeq(path, "/") {
@@ -170,7 +175,7 @@ func collectLocations(raw []rawLocation, root string) ([]Location, bool) {
 }
 
 func characterUnits(r rune) uint32 {
-	if r > 0xffff {
+	if r > maxBasicMultilingualRune {
 		return 2
 	}
 	return 1

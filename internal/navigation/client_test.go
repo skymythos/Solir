@@ -106,7 +106,7 @@ func TestLocationBoundariesAndColumns(t *testing.T) {
 	if snippet, ok := Preview(line, parsed[0]); !ok || snippet.Text != line || snippet.Usage != "call" || snippet.Start != 0 {
 		t.Fatalf("%+v", snippet)
 	}
-	shifted := Location{Range: Range{Start: Position{Character: 4}, End: Position{Character: 8}}}
+	shifted := Location{Start: Position{Character: 4}, End: Position{Character: 8}}
 	if snippet, ok := Preview("  "+line, shifted); !ok || snippet.Start != 2 || snippet.Text != line {
 		t.Fatalf("unexpected preview: %+v", snippet)
 	}

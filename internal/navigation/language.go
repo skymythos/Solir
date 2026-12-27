@@ -14,6 +14,11 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	maxServerBinaryBytes = 512 << 20
+	serverSearchLimit    = 32
+)
+
 var ErrUnavailable = errors.New("select a compatible local language server")
 
 type Server struct {
@@ -85,7 +90,7 @@ func checkExecutable(path, home string) (string, error) {
 		return "", ErrUnavailable
 	}
 	meta, err := os.Stat(real)
-	if err != nil || !meta.Mode().IsRegular() || meta.Mode().Perm()&0111 == 0 || meta.Mode().Perm()&0002 != 0 || meta.Size() <= 0 || meta.Size() > 512<<20 {
+	if err != nil || !meta.Mode().IsRegular() || meta.Mode().Perm()&0111 == 0 || meta.Mode().Perm()&0002 != 0 || meta.Size() <= 0 || meta.Size() > maxServerBinaryBytes {
 		return "", ErrUnavailable
 	}
 	return real, nil
@@ -133,7 +138,7 @@ func Register(language, path, home string) (Server, error) {
 	}
 	digest := sha256.New()
 	digest.Write([]byte(strings.Join([]string{language, path, real, ""}, "\x00")))
-	_, err = io.Copy(digest, io.LimitReader(f, 512<<20))
+	_, err = io.Copy(digest, io.LimitReader(f, maxServerBinaryBytes))
 	if closeErr := f.Close(); err != nil || closeErr != nil {
 		return Server{}, ErrUnavailable
 	}
@@ -169,7 +174,7 @@ func serverPaths(language, home string) []string {
 	if err != nil {
 		return dirs
 	}
-	for _, entry := range entries[:min(32, len(entries))] {
+	for _, entry := range entries[:min(serverSearchLimit, len(entries))] {
 		if entry.IsDir() {
 			dirs = append(dirs, filepath.Join(base, entry.Name(), "bin"))
 		}
