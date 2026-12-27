@@ -239,10 +239,7 @@ func TestReeditedImageUsesVerifiedBytes(t *testing.T) {
 	if _, err := g.attachmentSource(id, uri, len(original)-1); err == nil {
 		t.Fatal("exceeded remaining attachment budget")
 	}
-	_, file, err := g.cfg.Sessions.ResolveAttachmentURI(id, uri)
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := filepath.Join(g.cfg.SolirHome, "sessions", id, "attachments", digest)
 	src, err := g.attachmentSource(id, uri, len(original))
 	if err != nil || src.name != digest {
 		t.Fatal("invalid image scope", err)

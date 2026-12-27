@@ -41,7 +41,7 @@ func versionTurn(t *testing.T, store *Store, id string, replace *PromptReplaceme
 }
 func responseTarget(store *Store, prompt EventEnvelope, index int) ResponseTarget {
 	sum, _ := store.Summary(responseSession)
-	return ResponseTarget{SessionID: responseSession, Index: index, Receiver: "owner", PromptReplacement: PromptReplacement{Revision: sum.Revision(), BlockID: prompt.BlockID, Seq: prompt.Seq, KeepResponses: true}}
+	return ResponseTarget{SessionID: responseSession, Index: index, Receiver: "owner", Revision: sum.Revision(), BlockID: prompt.BlockID, Seq: prompt.Seq, KeepResponses: true}
 }
 func regenerateVersion(t *testing.T, store *Store, prompt EventEnvelope, label string) EventEnvelope {
 	t.Helper()

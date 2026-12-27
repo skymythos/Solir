@@ -9,9 +9,14 @@ import (
 	"strings"
 )
 
+const (
+	maxPageEntries   = 5001
+	minPageNameParts = 3
+)
+
 func (s *Store) Page(id string, before, epoch int64, limit int) ([]EventEnvelope, SessionSummary, error) {
 	sid, err := parseSessionID(id)
-	if err != nil || string(sid) != id || limit <= 0 || limit > 5001 || before < 0 {
+	if err != nil || string(sid) != id || limit <= 0 || limit > maxPageEntries || before < 0 {
 		return nil, SessionSummary{}, errors.New("invalid session page")
 	}
 	s.mu.RLock()
@@ -77,7 +82,7 @@ func (s *Store) pageShards(id validatedSessionID, before int64) ([]string, error
 	}
 	return slices.DeleteFunc(paths, func(path string) bool {
 		parts := strings.Split(filepath.Base(path), ".")
-		if len(parts) < 3 {
+		if len(parts) < minPageNameParts {
 			return false
 		}
 		number, err := strconv.ParseInt(parts[len(parts)-2], 10, 64)

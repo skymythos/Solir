@@ -45,7 +45,7 @@ func (s *Store) reviewedHistoryLocked(id string, match *PromptReplacement) (*Ses
 	if sum == nil || sum.PendingApproval || sum.Revision() != match.Revision || match.Seq <= 0 {
 		return nil, ErrHistoryChanged
 	}
-	if h := s.threads[id]; h != nil && (h.Latest.Status == "running" || h.Latest.Status == "accepted") {
+	if h := s.threads[id]; h != nil && (h.Latest.Status == RunRunning || h.Latest.Status == RunAccepted) {
 		return nil, ErrHistoryChanged
 	}
 	return sum, nil
@@ -121,7 +121,7 @@ func (s *Store) refreshDerivedHistoryLocked(sum *SessionSummary, next []EventEnv
 }
 
 func acceptedReplacement(parsed validatedAppendInput, run *RunFact) bool {
-	return run != nil && run.Status == "accepted" && parsed.eventType == "chat.prompt" && parsed.idempotencyKey != ""
+	return run != nil && run.Status == RunAccepted && parsed.eventType == EventChatPrompt && parsed.idempotencyKey != ""
 }
 
 func priorTurns(events []EventEnvelope, match *PromptReplacement) ([]EventEnvelope, error) {

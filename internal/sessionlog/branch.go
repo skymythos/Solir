@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const branchTurnLimit = 50
+
 type BranchPoint struct {
 	parent     string
 	Events     []EventEnvelope
@@ -59,12 +61,12 @@ func (s *Store) branchEvents(id validatedSessionID, req BranchRequest) ([]EventE
 	}
 	var out []EventEnvelope
 	turns := 0
-	for i := len(paths) - 1; i >= 0 && turns < 50; i-- {
+	for i := len(paths) - 1; i >= 0 && turns < branchTurnLimit; i-- {
 		events, err := pageShard(paths[i])
 		if err != nil {
 			return nil, err
 		}
-		for j := len(events) - 1; j >= 0 && turns < 50; j-- {
+		for j := len(events) - 1; j >= 0 && turns < branchTurnLimit; j-- {
 			ev := events[j]
 			if !neededForContext(ev, req.Seq) {
 				continue
@@ -124,7 +126,7 @@ func includeInBranch(ev EventEnvelope, last RunFact, anchor string) bool {
 	if last.ID == "" {
 		return anchor != "" && !strings.HasPrefix(ev.Type, "run.")
 	}
-	if last.Status != "running" && last.Status != "accepted" {
+	if last.Status != RunRunning && last.Status != RunAccepted {
 		return false
 	}
 	if anchor != "" {
@@ -184,7 +186,7 @@ func (s *Store) branchEnvelopes(ctx context.Context, sid validatedSessionID, poi
 			SourceTurn: source.BranchSource(), CreatedAt: source.CreatedAt, Payload: payload, AttachmentURI: uri,
 		})
 	}
-	return append(events, EventEnvelope{SessionID: string(sid), Epoch: s.epoch, Seq: int64(len(events)) + 1, Type: "run.origin", CreatedAt: now, Origin: &origin}), nil
+	return append(events, EventEnvelope{SessionID: string(sid), Epoch: s.epoch, Seq: int64(len(events)) + 1, Type: EventRunOrigin, CreatedAt: now, Origin: &origin}), nil
 }
 
 func (s *Store) branchPayload(sid validatedSessionID, source EventEnvelope) ([]byte, string, error) {

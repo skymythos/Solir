@@ -64,11 +64,11 @@ func retainEventsUpToSeq(events []EventEnvelope, upToSeq int64) []EventEnvelope 
 	var last *RunFact
 	for _, ev := range events {
 		if ev.Seq > upToSeq {
-			if last == nil || last.Status != "accepted" && last.Status != "running" {
+			if last == nil || last.Status != RunAccepted && last.Status != RunRunning {
 				break
 			}
-			if ev.Run == nil || ev.Run.ID != last.ID || ev.Run.Status == "running" {
-				ev = EventEnvelope{SessionID: ev.SessionID, Epoch: ev.Epoch, Seq: ev.Seq, CreatedAt: ev.CreatedAt, Type: "run.stopped", Run: &RunFact{ID: last.ID, Status: "stopped"}}
+			if ev.Run == nil || ev.Run.ID != last.ID || ev.Run.Status == RunRunning {
+				ev = EventEnvelope{SessionID: ev.SessionID, Epoch: ev.Epoch, Seq: ev.Seq, CreatedAt: ev.CreatedAt, Type: EventRunStopped, Run: &RunFact{ID: last.ID, Status: RunStopped}}
 			}
 			return append(retained, ev)
 		}
@@ -159,24 +159,7 @@ func removeSupersededSessionFiles(sessionDir, archDir string) error {
 }
 
 func (s *Store) replaceSessionIndexLocked(sum *SessionSummary, retained []EventEnvelope) error {
-	bodyTokens := collectEventsBodyTokens(retained)
-
-	s.indexMu.Lock()
-	defer s.indexMu.Unlock()
-
-	db, err := s.ensureIndexDBLocked()
-	if err != nil {
-		return err
-	}
-	return db.Update(func(tx *bolt.Tx) error {
-		if err := ensureDerivedBuckets(tx); err != nil {
-			return err
-		}
-		if err := putSummaryTx(tx, sum); err != nil {
-			return err
-		}
-		return replaceBodyTokensTx(tx, sum.ID, bodyTokens)
-	})
+	return s.writeSessionIndexLocked(sum, collectEventsBodyTokens(retained), replaceBodyTokensTx)
 }
 
 func collectEventsBodyTokens(events []EventEnvelope) []string {

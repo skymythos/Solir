@@ -6,6 +6,16 @@ import (
 	"strings"
 )
 
+const historyTailLimit = 10
+
+const (
+	RunRunning  = "running"
+	RunAccepted = "accepted"
+	RunDone     = "done"
+	RunFailed   = "failed"
+	RunStopped  = "stopped"
+)
+
 type SourceTurn struct {
 	SessionID string
 	RunID     string
@@ -111,13 +121,13 @@ func (s *Store) indexHistoryLocked(id string, ev EventEnvelope) {
 		h.First = ev
 	}
 	h.Tail = append(h.Tail, ev)
-	if len(h.Tail) > 10 {
-		h.Tail = slices.Delete(h.Tail, 0, len(h.Tail)-10)
+	if len(h.Tail) > historyTailLimit {
+		h.Tail = slices.Delete(h.Tail, 0, len(h.Tail)-historyTailLimit)
 	}
 }
 
 func (h *ThreadHistory) apply(f RunFact, seq int64) {
-	if f.Status == "accepted" {
+	if f.Status == RunAccepted {
 		f.AcceptedSeq = seq
 		if strings.TrimSpace(f.Reviewed) != "" {
 			h.Reviewed = f.Reviewed
@@ -132,7 +142,7 @@ func (h *ThreadHistory) apply(f RunFact, seq int64) {
 		return
 	}
 	h.Latest.Status = f.Status
-	if f.Status == "done" {
+	if f.Status == RunDone {
 		h.Latest.Native = f.Native
 		h.Successful = h.Latest
 	}
@@ -150,8 +160,8 @@ func (s *Store) checkPhaseLocked(sid string, next *RunFact) error {
 }
 
 func (last RunFact) transitionTo(next *RunFact) error {
-	open := last.Status == "accepted" || last.Status == "running"
-	if next.Status == "accepted" {
+	open := last.Status == RunAccepted || last.Status == RunRunning
+	if next.Status == RunAccepted {
 		if open {
 			return errors.New("unfinished thread execution")
 		}
@@ -161,15 +171,15 @@ func (last RunFact) transitionTo(next *RunFact) error {
 		return errors.New("execution no longer active")
 	}
 	switch next.Status {
-	case "running":
-		if last.Status != "accepted" {
+	case RunRunning:
+		if last.Status != RunAccepted {
 			return errors.New("duplicate dispatch")
 		}
-	case "done":
-		if last.Status != "running" {
+	case RunDone:
+		if last.Status != RunRunning {
 			return errors.New("execution was never dispatched")
 		}
-	case "failed", "stopped":
+	case RunFailed, RunStopped:
 	default:
 		return errors.New("invalid execution status")
 	}

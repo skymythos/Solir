@@ -3,7 +3,6 @@ package sessionlog
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 )
 
@@ -28,14 +27,6 @@ func (s *Store) ReadAttachmentURI(owner, uri string) ([]byte, error) {
 		return nil, errors.New("invalid attachment for this session")
 	}
 	return s.ReadAttachment(owner, digest)
-}
-
-func (s *Store) ResolveAttachmentURI(owner, uri string) (digest, path string, err error) {
-	if _, err = s.ReadAttachmentURI(owner, uri); err != nil {
-		return "", "", err
-	}
-	digest = filepath.Base(uri)
-	return digest, filepath.Join(s.rootDir, owner, "attachments", digest), nil
 }
 
 func (s *Store) StoreAttachment(sessionID string, data []byte) (digest, uri string, err error) {

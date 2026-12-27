@@ -20,8 +20,9 @@ func TestAttachmentIntegrity(t *testing.T) {
 	if err != nil || second != digest {
 		t.Fatalf("reuse: %q %v", second, err)
 	}
-	original, path, err := s.ResolveAttachmentURI(owner, uri)
-	if err != nil || original != digest {
+	path := filepath.Join(s.rootDir, owner, "attachments", digest)
+	original, err := s.ReadAttachmentURI(owner, uri)
+	if err != nil || string(original) != string(data) {
 		t.Fatalf("resolve: %q %v", original, err)
 	}
 	if _, err = s.ReadAttachmentURI("other", uri); err == nil {
@@ -37,9 +38,6 @@ func TestAttachmentIntegrity(t *testing.T) {
 		t.Helper()
 		if _, err := s.ReadAttachmentURI(owner, uri); err == nil {
 			t.Fatal("read invalid attachment")
-		}
-		if _, _, err := s.ResolveAttachmentURI(owner, uri); err == nil {
-			t.Fatal("resolved invalid attachment")
 		}
 		if _, _, err := s.StoreAttachment(owner, data); err == nil {
 			t.Fatal("reused invalid attachment")
