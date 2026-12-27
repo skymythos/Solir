@@ -23,7 +23,7 @@ type acpInteraction struct {
 func newACPInteraction(tool string) *acpInteraction {
 	c := &acpInteraction{pool: NewACPPool(nil), parsed: parsedTurnRequest{toolID: tool, runID: "run", scrub: testSecretScrubber}}
 	c.session = &acpActiveSession{queue: newBoundedQueue[acpQueuedItem](4), requests: map[string]acpPendingRequest{}}
-	c.worker = &acpWorker{key: acpPoolKey{toolID: tool}, stdin: &c.wire, routes: map[string]*acpActiveSession{"live": c.session}}
+	c.worker = &acpWorker{key: acpPoolKey{toolID: tool}, rpcWorker: newRPCWorker("acp", &c.wire), routes: map[string]*acpActiveSession{"live": c.session}}
 	c.session.worker = c.worker
 	c.pool.active["s"] = c.session
 	return c

@@ -10,8 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
+
+const emptyResultBytes = 2
 
 type codexTurnImages struct {
 	threadID  string
@@ -26,9 +27,9 @@ func newCodexTurnImages(ctx context.Context, call codexImageCall, threadID, turn
 	return codexTurnImages{
 		threadID: threadID, turnID: turnID,
 		read: func(item string) json.RawMessage {
-			readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			readCtx, cancel := codexAttachmentBudget.bind(ctx)
 			defer cancel()
-			raw, err := call(readCtx, "thread/images/read", map[string]any{"threadId": threadID, "turnId": turnID, "itemId": item, "index": 0})
+			raw, err := call(readCtx, codexThreadImagesRead, map[string]any{"threadId": threadID, "turnId": turnID, "itemId": item, "index": 0})
 			var reply struct {
 				Result json.RawMessage `json:"result"`
 			}
@@ -62,7 +63,7 @@ func codexRawImage(raw json.RawMessage) *codexItemParams {
 	if json.Unmarshal(raw, &p) != nil || p.ThreadID == "" || p.TurnID == "" || p.Item.Type != "image_generation_call" {
 		return nil
 	}
-	if p.Item.ID == "" || p.Item.Status != "completed" || len(p.Item.Result) <= 2 || len(p.Item.Result) > base64.StdEncoding.EncodedLen(maxGeneratedImage)+2 {
+	if p.Item.ID == "" || p.Item.Status != toolStatusCompleted || len(p.Item.Result) <= emptyResultBytes || len(p.Item.Result) > base64.StdEncoding.EncodedLen(maxGeneratedImage)+2 {
 		return nil
 	}
 	item := &codexItemPayload{Type: "imageGeneration", ID: p.Item.ID, Status: p.Item.Status, Result: p.Item.Result, RevisedPrompt: p.Item.Prompt}
@@ -84,7 +85,7 @@ func handleCompletedImages(data json.RawMessage, parsed *parsedTurnRequest, stat
 		}
 		var item codexItemPayload
 		if json.Unmarshal(raw, &item) == nil && item.Type == "imageGeneration" {
-			handleGeneratedImage("item/completed", &item, parsed, state)
+			handleGeneratedImage(codexItemCompleted, &item, parsed, state)
 		}
 	}
 }
@@ -98,7 +99,7 @@ func handleGeneratedImage(method string, item *codexItemPayload, parsed *parsedT
 	ev.BlockID = item.ID
 	ev.ToolKind = "image_generation"
 	ev.ToolStatus = "running"
-	if method == "item/started" {
+	if method == codexItemStarted {
 		if _, started := state.itemStartedAt[item.ID]; started {
 			return
 		}
@@ -106,11 +107,11 @@ func handleGeneratedImage(method string, item *codexItemPayload, parsed *parsedT
 		parsed.sink(ev)
 		return
 	}
-	if method != "item/completed" && method != "rawResponseItem/completed" {
+	if method != codexItemCompleted && method != codexRawResponseItemCompleted {
 		return
 	}
 	state.completeImage(&ev, item, parsed)
-	if method == "rawResponseItem/completed" && ev.IsError {
+	if method == codexRawResponseItemCompleted && ev.IsError {
 		return
 	}
 	if state.images.completed == nil {

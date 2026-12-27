@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 )
 
+const maxMemorySummaryBytes = 32768
+
 type MemoryPreferences struct {
 	Use, Generate, InheritUse bool
 }
@@ -28,9 +30,9 @@ func (w *codexWorker) setMemoryMode(ctx context.Context, id string, enabled bool
 	if enabled {
 		mode = "enabled"
 	}
-	scoped, cancel := context.WithTimeout(ctx, codexControlTimeout)
+	scoped, cancel := codexControlBudget.bind(ctx)
 	defer cancel()
-	_, err := w.call(scoped, "thread/memoryMode/set", map[string]string{"threadId": id, "mode": mode})
+	_, err := w.call(scoped, codexThreadMemoryModeSet, map[string]string{"threadId": id, "mode": mode})
 	if err != nil {
 		return fmt.Errorf("codex thread memory mode: %w", err)
 	}
@@ -98,16 +100,16 @@ func (r *CodexAppServerAdapter) ReadThreadMemory(ctx context.Context, sessionID 
 	return summary, nil
 }
 func (worker *codexWorker) readSummary(ctx context.Context, threadID string) (string, error) {
-	scoped, cancel := context.WithTimeout(ctx, codexControlTimeout)
+	scoped, cancel := codexControlBudget.bind(ctx)
 	defer cancel()
-	raw, err := worker.call(scoped, "thread/memory/read", map[string]string{"threadId": threadID})
+	raw, err := worker.call(scoped, codexThreadMemoryRead, map[string]string{"threadId": threadID})
 	if err != nil {
 		return "", err
 	}
 	var value struct {
 		Summary string `json:"summary"`
 	}
-	if json.Unmarshal(raw, &value) != nil || !utf8.ValidString(value.Summary) || len(value.Summary) > 32768 {
+	if json.Unmarshal(raw, &value) != nil || !utf8.ValidString(value.Summary) || len(value.Summary) > maxMemorySummaryBytes {
 		return "", errors.New("invalid thread memory summary")
 	}
 	return value.Summary, nil

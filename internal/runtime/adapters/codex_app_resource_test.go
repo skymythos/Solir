@@ -5,18 +5,20 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
 func TestCodexAppResource(t *testing.T) {
 	var event CanonicalEvent
 	requested := 0
 	parsed := &parsedTurnRequest{apps: EmbeddedApps{}, sink: func(e CanonicalEvent) { event = e }, scrub: func(text string) string { return strings.ReplaceAll(text, "hidden-key", "[scrubbed]") }}
-	parsed.readApp = func(item *codexItemPayload, uri string) (AppResource, error) {
+	parsed.readApp = func(item *codexItemPayload, uri string) (mcpwire.Resource, error) {
 		requested++
 		if item.ID != "call" || item.Server != "host" || uri != "ui://host/card" {
 			t.Fatal("wrong resource scope")
 		}
-		return AppResource{URI: uri, Text: "<form>hello</form>", MIME: "text/html;profile=mcp-app"}, nil
+		return mcpwire.Resource{URI: uri, Text: "<form>hello</form>", MIME: "text/html;profile=mcp-app"}, nil
 	}
 	data := json.RawMessage(`{"threadId":"local","item":{"id":"call","type":"mcpToolCall","server":"host","tool":"budget","arguments":{"title":"hidden-key"},"mcpAppUi":{"resourceUri":"ui://host/card"},"result":{"_meta":{"credential":"other-secret"},"content":[{"type":"text","text":"April"}],"structuredContent":{"key":"hidden-key"}}}}`)
 	handleCodexItemEvent("item/completed", data, parsed, &codexTurnState{})

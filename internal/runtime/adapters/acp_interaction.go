@@ -108,7 +108,7 @@ func (p *ACPPool) RespondUserInput(sessionID, requestID string, answers map[stri
 
 func isACPPriorityMethod(method string) bool {
 	switch method {
-	case "session/request_permission", "elicitation/create", grokAskUser, grokExitPlan, grokElicit:
+	case acpMethodSessionRequestPermission, acpMethodElicitationCreate, grokAskUser, grokExitPlan, grokElicit:
 		return true
 	}
 	return false
@@ -119,7 +119,7 @@ func (s *acpActiveSession) handleReverseRequest(env jsonRPCEnvelope, p *parsedTu
 		return
 	}
 	switch {
-	case env.Method == "elicitation/create" && p.toolID != "dsh":
+	case env.Method == acpMethodElicitationCreate && p.toolID != "dsh":
 		s.askForm(env, p, "action")
 	case p.toolID == "grok" && env.Method == grokElicit:
 		s.askForm(env, p, "outcome")

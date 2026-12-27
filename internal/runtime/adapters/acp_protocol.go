@@ -3,13 +3,35 @@ package adapters
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
-	"github.com/SkyMythos-ai/skybot/internal/isolation"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
+)
+
+const (
+	acpUpdateAgentMessageChunk      = "agent_message_chunk"
+	acpUpdateAgentThoughtChunk      = "agent_thought_chunk"
+	acpUpdateToolCall               = "tool_call"
+	acpUpdateToolCallUpdate         = "tool_call_update"
+	acpUpdatePlan                   = "plan"
+	acpUpdateUsageUpdate            = "usage_update"
+	acpMethodSessionSetConfigOption = "session/set_config_option"
+	acpMethodSessionCancel          = "session/cancel"
+	acpMethodSessionClose           = "session/close"
+	acpMethodInitialize             = "initialize"
+	acpMethodSessionPrompt          = "session/prompt"
+	acpSetOptionPrefix              = "session/set_"
+)
+
+const (
+	acpMethodSolirCapabilities        = "solir/capabilities"
+	acpMethodSessionUpdate            = "session/update"
+	acpMethodSessionRequestPermission = "session/request_permission"
+	acpMethodElicitationCreate        = "elicitation/create"
+	acpMethodSessionResume            = "session/resume"
+	acpMethodSessionLoad              = "session/load"
+	acpMethodSessionNew               = "session/new"
 )
 
 type acpInitParams struct {
@@ -66,22 +88,10 @@ type acpInitResult struct {
 	} `json:"agentCapabilities"`
 }
 
-type acpMCPEnvVar struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
-
-type acpMCPServerEntry struct {
-	Name    string         `json:"name"`
-	Command string         `json:"command"`
-	Args    []string       `json:"args"`
-	Env     []acpMCPEnvVar `json:"env"`
-}
-
 type acpSessionNewParams struct {
 	SessionID  string              `json:"sessionId,omitempty"`
 	Cwd        string              `json:"cwd,omitempty"`
-	MCPServers []acpMCPServerEntry `json:"mcpServers"`
+	MCPServers []mcpwire.ACPServer `json:"mcpServers"`
 	Model      string              `json:"model,omitempty"`
 	Meta       map[string]any      `json:"_meta,omitempty"`
 }
@@ -322,9 +332,9 @@ type acpPromptResult struct {
 func (res acpInitResult) capabilities() acpServerCaps {
 	method := ""
 	if res.AgentCapabilities.SessionCapabilities.Resume != nil {
-		method = "session/resume"
+		method = acpMethodSessionResume
 	} else if res.AgentCapabilities.LoadSession {
-		method = "session/load"
+		method = acpMethodSessionLoad
 	}
 	return acpServerCaps{
 		restoreMethod:                   method,
@@ -332,48 +342,6 @@ func (res acpInitResult) capabilities() acpServerCaps {
 		supportsCloseSession:            res.AgentCapabilities.SessionCapabilities.Close != nil,
 		supportsImagePrompt:             res.AgentCapabilities.PromptCapabilities.Image,
 	}
-}
-
-func buildACPMCPServers(specs []isolation.MCPServerSpec, envOverlay map[string]string) []acpMCPServerEntry {
-	out := make([]acpMCPServerEntry, 0, len(specs))
-	for _, srv := range specs {
-		if strings.TrimSpace(srv.Name) == "" || strings.TrimSpace(srv.Command) == "" {
-			continue
-		}
-		args := make([]string, len(srv.Args))
-		copy(args, srv.Args)
-		envList := collectACPMCPEnv(srv, envOverlay)
-		out = append(out, acpMCPServerEntry{
-			Name:    srv.Name,
-			Command: srv.Command,
-			Args:    args,
-			Env:     envList,
-		})
-	}
-	return out
-}
-
-func collectACPMCPEnv(srv isolation.MCPServerSpec, envOverlay map[string]string) []acpMCPEnvVar {
-	merged := make(map[string]string, len(srv.Env)+len(srv.EnvVars))
-	for _, key := range srv.EnvVars {
-		if val, ok := envOverlay[key]; ok && val != "" {
-			merged[key] = val
-		}
-	}
-	maps.Copy(merged, srv.Env)
-	if len(merged) == 0 {
-		return []acpMCPEnvVar{}
-	}
-	keys := make([]string, 0, len(merged))
-	for k := range merged {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	out := make([]acpMCPEnvVar, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, acpMCPEnvVar{Name: k, Value: merged[k]})
-	}
-	return out
 }
 
 func qwenExitPlan(options []acpPermOption) bool {
@@ -418,312 +386,4 @@ func acpPermissionChoice(tool, decision string, options []acpPermOption) string 
 
 func qwenSessionGrant(opt acpPermOption) bool {
 	return opt.Kind == "allow_always" && opt.OptionID == "proceed_always"
-}
-
-func parseACPUpdateContent(raw json.RawMessage) (string, []acpDiffContent) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return "", nil
-	}
-	if trimmed[0] == '{' {
-		var item acpContentItem
-		if err := json.Unmarshal(trimmed, &item); err != nil {
-			return "", nil
-		}
-		return collectACPContentItems([]acpContentItem{item})
-	}
-	if trimmed[0] == '[' {
-		var items []acpContentItem
-		if err := json.Unmarshal(trimmed, &items); err != nil {
-			return "", nil
-		}
-		return collectACPContentItems(items)
-	}
-	return "", nil
-}
-
-func collectACPContentItems(items []acpContentItem) (string, []acpDiffContent) {
-	var textParts []string
-	var diffs []acpDiffContent
-	for _, item := range items {
-		if item.Type == "diff" || item.Diff != "" || item.OldText != "" || item.NewText != "" {
-			diffs = append(diffs, buildACPDiffContent(item))
-			continue
-		}
-		if item.Text != "" {
-			textParts = append(textParts, item.Text)
-		}
-		if item.Content != nil && item.Content.Text != "" {
-			textParts = append(textParts, item.Content.Text)
-		}
-	}
-	return strings.Join(textParts, ""), diffs
-}
-
-func buildACPDiffContent(item acpContentItem) acpDiffContent {
-	if item.Diff != "" {
-		added, deleted := countUnifiedDiffLines(item.Diff)
-		return acpDiffContent{Path: item.Path, Diff: item.Diff, Added: added, Deleted: deleted}
-	}
-	unified, added, deleted := formatSimpleTextDiff(item.OldText, item.NewText)
-	return acpDiffContent{Path: item.Path, Diff: unified, Added: added, Deleted: deleted}
-}
-
-func formatSimpleTextDiff(oldText, newText string) (string, int32, int32) {
-	var b strings.Builder
-	var added, deleted int32
-	if oldText != "" {
-		for line := range strings.SplitSeq(strings.TrimSuffix(oldText, "\n"), "\n") {
-			b.WriteString("-")
-			b.WriteString(line)
-			b.WriteByte('\n')
-			deleted++
-		}
-	}
-	if newText != "" {
-		for line := range strings.SplitSeq(strings.TrimSuffix(newText, "\n"), "\n") {
-			b.WriteString("+")
-			b.WriteString(line)
-			b.WriteByte('\n')
-			added++
-		}
-	}
-	return strings.TrimSuffix(b.String(), "\n"), added, deleted
-}
-
-func extractACPLocationPaths(locs []acpPermLocation) []string {
-	if len(locs) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(locs))
-	for _, loc := range locs {
-		if loc.Path != "" {
-			out = append(out, loc.Path)
-		}
-	}
-	return out
-}
-
-func acpToolInput(raw json.RawMessage) (command, path string) {
-	var obj struct {
-		Command     string `json:"command"`
-		CommandLine string `json:"CommandLine"`
-		Cmd         string `json:"cmd"`
-		Path        string `json:"path"`
-		FilePath    string `json:"filePath"`
-		File        string `json:"file_path"`
-	}
-	if json.Unmarshal(raw, &obj) != nil {
-		return "", ""
-	}
-	return firstNonEmpty(obj.Command, obj.CommandLine, obj.Cmd), firstNonEmpty(obj.Path, obj.FilePath, obj.File)
-}
-
-func extractACPRawOutput(raw json.RawMessage) (string, int32, bool) {
-	if len(raw) == 0 {
-		return "", 0, false
-	}
-	var obj struct {
-		Output   string `json:"output"`
-		Stdout   string `json:"stdout"`
-		Stderr   string `json:"stderr"`
-		ExitCode *int32 `json:"exit_code"`
-	}
-	if json.Unmarshal(raw, &obj) != nil {
-		return "", 0, false
-	}
-	text := firstNonEmpty(obj.Output, obj.Stdout, obj.Stderr)
-	if obj.ExitCode != nil {
-		return text, *obj.ExitCode, true
-	}
-	return text, 0, false
-}
-
-func mapACPEffortValue(effort string, opt acpConfigOption) string {
-	clean := strings.ToLower(strings.TrimSpace(effort))
-	if clean == "" {
-		return ""
-	}
-
-	for _, item := range opt.Options {
-		if strings.EqualFold(item.Value, clean) {
-			return item.Value
-		}
-	}
-	if clean == "max" {
-		return mapACPEffortValue("xhigh", opt)
-	}
-	if clean == "xhigh" {
-		for _, item := range opt.Options {
-			if strings.EqualFold(item.Value, "high") {
-				return item.Value
-			}
-		}
-	}
-	return ""
-}
-
-func resolveACPTargetMode(parsed *parsedTurnRequest, current string, available []string) string {
-	if len(available) == 0 {
-		return ""
-	}
-	want := "default"
-	switch {
-	case strings.EqualFold(parsed.collaborationMode, "plan"):
-		want = "plan"
-	case strings.EqualFold(parsed.permissionMode, "auto"):
-		want = "auto"
-	case strings.EqualFold(parsed.permissionMode, "strict"):
-		want = "default"
-	}
-	targets := []string{want}
-	if want != "plan" && strings.EqualFold(current, "plan") {
-		targets = append(targets, "default", "ask", "build", "code")
-	}
-	for _, target := range targets {
-		for _, mode := range available {
-			if strings.EqualFold(mode, target) {
-				return mode
-			}
-		}
-	}
-	return ""
-}
-
-func applyACPUsageUpdate(u *acpSessionUpdate, parsed *parsedTurnRequest, state *acpTurnState) {
-	changed := false
-	if u.Size > 0 {
-		state.contextWindow = u.Size
-		changed = true
-	}
-	if u.Usage != nil {
-		applyACPUsage(u.Usage, state)
-		changed = true
-	}
-	if u.Meta != nil && u.Meta.Antigravity != nil && u.Meta.Antigravity.TurnUsage != nil {
-		tu := u.Meta.Antigravity.TurnUsage
-		applyACPUsage(&acpUsageBody{
-			InputTokens:       tu.InputTokens,
-			OutputTokens:      tu.OutputTokens,
-			CacheReadTokens:   tu.CacheReadTokens,
-			CachedReadTokens:  tu.CachedReadTokens,
-			CacheWriteTokens:  tu.CacheWriteTokens,
-			CachedWriteTokens: tu.CachedWriteTokens,
-			CostUSD:           tu.CostUSD,
-		}, state)
-		changed = true
-	}
-	if !changed && u.Used <= 0 {
-		return
-	}
-	ev := parsed.baseEvent(EventUsageUpdated)
-	ev.Model = state.model
-	ev.InputTokens = state.inputTokens
-	if ev.InputTokens == 0 && u.Used > 0 {
-		ev.InputTokens = u.Used
-	}
-	ev.OutputTokens = state.outputTokens
-	ev.CacheReadTokens = state.cacheReadTokens
-	ev.CacheWriteTokens = state.cacheWriteTokens
-	ev.ContextWindow = state.contextWindow
-	ev.CostUSD = state.costUSD
-	parsed.sink(ev)
-}
-
-func formatACPUserPromptWithSystem(parsed *parsedTurnRequest, isNewSession bool, serverSupportsSystemPrompt bool) string {
-	if !isNewSession || parsed.systemPrompt == "" || serverSupportsSystemPrompt {
-		return parsed.prompt
-	}
-	return fmt.Sprintf("[System Instructions]\n%s\n\n[User Request]\n%s", parsed.systemPrompt, parsed.prompt)
-}
-
-func normalizeACPToolStatus(status string) (string, bool, bool) {
-	lower := strings.ToLower(strings.TrimSpace(status))
-	switch lower {
-	case "completed", "done", "succeeded", "success":
-		return "completed", true, false
-	case "failed", "error", "errored", "cancelled", "canceled":
-		return "failed", true, true
-	case "in_progress", "running":
-		return "running", false, false
-	default:
-		return firstNonEmpty(lower, "pending"), false, false
-	}
-}
-
-func mapACPToolKind(kind, name string) string {
-	lower := strings.ToLower(strings.TrimSpace(kind))
-	switch lower {
-	case "execute", "command", "bash", "shell":
-		return "command"
-	case "edit", "write", "patch":
-		return "edit"
-	case "read", "search", "glob", "grep":
-		return "read"
-	}
-	if strings.Contains(strings.ToLower(name), "command") {
-		return "command"
-	}
-	return firstNonEmpty(lower, "tool")
-}
-
-func mapACPAgyAddDirs(workDir string, attachments []string) []string {
-	if len(attachments) == 0 {
-		return nil
-	}
-	cleanWork := strings.TrimSpace(workDir)
-	seen := make(map[string]bool)
-	var args []string
-	for _, raw := range attachments {
-		p := strings.TrimSpace(raw)
-		if p == "" {
-			continue
-		}
-		dir := p
-		if idx := strings.LastIndex(p, "/"); idx > 0 {
-			dir = p[:idx]
-		}
-		if dir == "" || dir == cleanWork || seen[dir] {
-			continue
-		}
-		seen[dir] = true
-		args = append(args, "--add-dir", dir)
-	}
-	return args
-}
-
-func isAutoOrEmptyModel(model string) bool {
-	clean := strings.TrimSpace(model)
-	return clean == "" || strings.EqualFold(clean, "auto") || strings.EqualFold(clean, "default")
-}
-
-func parseACPNewSessionMeta(res acpSessionNewResult, p *parsedTurnRequest) *acpSessionMeta {
-	meta := &acpSessionMeta{
-		acpSessionID: strings.TrimSpace(res.SessionID),
-		toolID:       p.toolID,
-	}
-	if p.toolID == "dsh" && p.env["SOLIR_MAAS_API_KEY"] != "" {
-		meta.dshProvider = "deepseek-official"
-	}
-	if res.Models != nil {
-		meta.hasModels = true
-		for _, model := range res.Models.AvailableModels {
-			meta.legacyModels = append(meta.legacyModels, acpConfigOptionValue{Value: model.ModelID})
-		}
-		meta.legacyModel = strings.TrimSpace(res.Models.CurrentModelID)
-	}
-	if res.Modes != nil {
-		meta.legacyMode = strings.TrimSpace(res.Modes.CurrentModeID)
-		for _, m := range res.Modes.AvailableModes {
-			if id := strings.TrimSpace(m.ID); id != "" {
-				meta.legacyModes = append(meta.legacyModes, id)
-			}
-		}
-	}
-	meta.replaceOptions(res.ConfigOptions)
-	return meta
-}
-
-func parseACPPlanStepID(entryID string, idx int) string {
-	return firstNonEmpty(entryID, strconv.Itoa(idx+1))
 }

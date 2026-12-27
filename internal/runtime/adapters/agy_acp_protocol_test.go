@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/SkyMythos-ai/skybot/internal/isolation"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
 func TestAgyACPProtocolFullParityWireFixes(t *testing.T) {
@@ -44,7 +44,7 @@ func TestAgyACPProtocolFullParityWireFixes(t *testing.T) {
 		PermissionMode:     "standard",
 		SystemPrompt:       "Keep functions short.",
 		WorkerIsolationKey: "iso-key-1",
-		MCPServers: []isolation.MCPServerSpec{{
+		MCPServers: []mcpwire.Server{{
 			Name:    "solir-coordinator",
 			Command: "/bin/solird",
 			Args:    []string{"mcp"},

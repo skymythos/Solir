@@ -10,6 +10,11 @@ import (
 	"strings"
 )
 
+const (
+	defaultPiOutputTokens  = 16384
+	defaultDshOutputTokens = 256000
+)
+
 // MaaSModelSpec describes a single model entry compiled into a CLI's isolated MaaS profile.
 type MaaSModelSpec struct {
 	ID              string
@@ -228,7 +233,7 @@ func buildPiModelEntry(m MaaSModelSpec, spec MaaSBindingSpec) map[string]any {
 	}
 	maxTok := m.MaxOutputTokens
 	if maxTok <= 0 {
-		maxTok = 16384
+		maxTok = defaultPiOutputTokens
 	}
 	return map[string]any{
 		"id":            m.ID,
@@ -314,7 +319,7 @@ func renderDshPatchYAML(rootURL, defaultModel string, models []MaaSModelSpec) []
 		}
 		maxTok := m.MaxOutputTokens
 		if maxTok <= 0 {
-			maxTok = 256000
+			maxTok = defaultDshOutputTokens
 		}
 		sb.WriteString("      - id: " + quoteYAML(m.ID) + "\n")
 		sb.WriteString("        name: " + quoteYAML(m.ID) + "\n")

@@ -6,6 +6,13 @@ import (
 	"strings"
 )
 
+const (
+	claudeControlResponse = "control_response"
+	claudeControlRequest  = "control_request"
+	claudeDecline         = "decline"
+	claudeAccept          = "accept"
+)
+
 type claudeControlRequestBody struct {
 	Mode            string          `json:"mode"`
 	Message         string          `json:"message"`
@@ -343,7 +350,7 @@ func (s *activeClaudeSession) writeControlAllow(requestID string, updatedInput a
 		parsedInput = updatedInput
 	}
 	return s.writeControlJSON(claudeControlResponseEnvelope{
-		Type: "control_response",
+		Type: claudeControlResponse,
 		Response: claudeControlResponseBody{
 			Subtype:   "success",
 			RequestID: requestID,
@@ -357,7 +364,7 @@ func (s *activeClaudeSession) writeControlAllow(requestID string, updatedInput a
 
 func (s *activeClaudeSession) writeControlDeny(requestID, message string) error {
 	return s.writeControlJSON(claudeControlResponseEnvelope{
-		Type: "control_response",
+		Type: claudeControlResponse,
 		Response: claudeControlResponseBody{
 			Subtype:   "success",
 			RequestID: requestID,
@@ -371,7 +378,7 @@ func (s *activeClaudeSession) writeControlDeny(requestID, message string) error 
 
 func (s *activeClaudeSession) writeControlInterrupt() error {
 	return s.writeControlJSON(claudeControlOutRequest{
-		Type:      "control_request",
+		Type:      claudeControlRequest,
 		RequestID: "solir-interrupt",
 		Request:   claudeControlOutBody{Subtype: "interrupt"},
 	})
@@ -397,7 +404,7 @@ func (s *activeClaudeSession) writeControlJSON(payload any) error {
 }
 
 func (s *activeClaudeSession) refuseControl(id string) {
-	err := s.writeControlJSON(claudeControlResponseEnvelope{Type: "control_response", Response: claudeControlResponseBody{Subtype: "error", RequestID: id, Error: "Unsupported control request"}})
+	err := s.writeControlJSON(claudeControlResponseEnvelope{Type: claudeControlResponse, Response: claudeControlResponseBody{Subtype: "error", RequestID: id, Error: "Unsupported control request"}})
 	if err != nil {
 		s.cancel()
 	}
@@ -420,10 +427,10 @@ func handleClaudeElicitation(rec claudeNDJSONRecord, p *parsedTurnRequest, s *ac
 }
 
 func (s *activeClaudeSession) answerElicitation(id string, answers map[string][]string) error {
-	result := map[string]any{"action": "decline"}
+	result := map[string]any{"action": claudeDecline}
 	if len(answers) > 0 {
-		result["action"] = "accept"
+		result["action"] = claudeAccept
 		result["content"] = elicitationContent(answers)
 	}
-	return s.writeControlJSON(claudeControlResponseEnvelope{Type: "control_response", Response: claudeControlResponseBody{Subtype: "success", RequestID: id, Response: result}})
+	return s.writeControlJSON(claudeControlResponseEnvelope{Type: claudeControlResponse, Response: claudeControlResponseBody{Subtype: "success", RequestID: id, Response: result}})
 }

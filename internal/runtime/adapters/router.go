@@ -77,14 +77,6 @@ func (r *Router) Steer(sessionID, prompt string) error {
 	return adapter.Steer(sessionID, prompt)
 }
 
-func (r *Router) Interrupt(sessionID string) error {
-	adapter := r.lookupActive(strings.TrimSpace(sessionID))
-	if adapter == nil {
-		return ErrSessionNotActive
-	}
-	return adapter.Interrupt(sessionID)
-}
-
 func (r *Router) threadAdapter(sessionID string) StructuredAdapter {
 	if sessionID == "" {
 		return nil

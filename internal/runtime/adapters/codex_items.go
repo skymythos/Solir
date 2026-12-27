@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
 type codexCommandAction struct {
@@ -30,8 +32,8 @@ type codexCollabAgentState struct {
 type codexItemPayload struct {
 	Action           json.RawMessage                  `json:"action"`
 	Results          []json.RawMessage                `json:"results"`
-	AppContext       appMetadata                      `json:"appContext"`
-	AppUI            appMetadata                      `json:"mcpAppUi"`
+	AppContext       mcpwire.Metadata                 `json:"appContext"`
+	AppUI            mcpwire.Metadata                 `json:"mcpAppUi"`
 	ResourceURI      string                           `json:"mcpAppResourceUri"`
 	Environment      string                           `json:"environmentId"`
 	Arguments        json.RawMessage                  `json:"arguments"`
@@ -82,7 +84,7 @@ func handleCodexItemEvent(method string, raw json.RawMessage, parsed *parsedTurn
 		}
 		return
 	}
-	if method == "item/started" && item.ID != "" {
+	if method == codexItemStarted && item.ID != "" {
 		state.recordItemStart(item.ID, item.Phase)
 	}
 	switch item.Type {
@@ -116,7 +118,7 @@ func handleCodexAgentMessageItem(method string, item *codexItemPayload, parsed *
 	if item.Phase != "" && item.ID != "" {
 		state.setItemPhase(item.ID, item.Phase)
 	}
-	if method != "item/completed" || item.Text == "" || state.hasStreamedItem(item.ID) {
+	if method != codexItemCompleted || item.Text == "" || state.hasStreamedItem(item.ID) {
 		return
 	}
 	clean := parsed.scrub(item.Text)
@@ -135,7 +137,7 @@ func handleCodexCommandItem(method string, item *codexItemPayload, parsed *parse
 	cleanCwd := parsed.scrub(strings.TrimSpace(item.Cwd))
 	cleanPath := parsed.scrub(strings.TrimSpace(firstPath))
 	title := codexCommandTitle(toolKind, cleanPath, parsed.scrub(firstQuery), cleanCmd)
-	if method == "item/started" {
+	if method == codexItemStarted {
 		ev := parsed.baseEvent(EventToolCall)
 		ev.BlockID = item.ID
 		ev.Title = title
@@ -186,7 +188,7 @@ func (state *codexTurnState) recordFileTargets(item *codexItemPayload, parsed *p
 }
 
 func handleCodexFileChangeItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
-	if method == "item/started" {
+	if method == codexItemStarted {
 		firstPath := ""
 		if len(item.Changes) > 0 {
 			firstPath = parsed.scrub(strings.TrimSpace(item.Changes[0].Path))
@@ -245,7 +247,7 @@ func handleCodexMCPItem(method string, item *codexItemPayload, parsed *parsedTur
 	}
 	title = displayValue(firstNonEmpty(title, "mcpToolCall"), 256, parsed.scrub)
 	input := toolInput(item.Arguments, parsed.scrub)
-	if method == "item/started" {
+	if method == codexItemStarted {
 		ev := parsed.baseEvent(EventToolCall)
 		ev.BlockID = item.ID
 		ev.Title = title
@@ -259,11 +261,11 @@ func handleCodexMCPItem(method string, item *codexItemPayload, parsed *parsedTur
 	body, failed := toolResult(item.Result, parsed.scrub)
 	if failed {
 		isErr = true
-		status = "failed"
+		status = toolStatusFailed
 	}
 	if item.Error != nil && strings.TrimSpace(item.Error.Message) != "" {
 		isErr = true
-		status = "failed"
+		status = toolStatusFailed
 		body = parsed.scrub(item.Error.Message)
 	}
 	ev := parsed.baseEvent(EventToolCompleted)
@@ -281,7 +283,7 @@ func handleCodexMCPItem(method string, item *codexItemPayload, parsed *parsedTur
 func handleCodexWebSearchItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
 	query, details := webDetails(item, parsed.scrub)
 	title := firstNonEmpty(query, "Web search")
-	if method == "item/started" {
+	if method == codexItemStarted {
 		ev := parsed.baseEvent(EventToolCall)
 		ev.BlockID = item.ID
 		ev.Title = title
@@ -304,12 +306,12 @@ func handleCodexWebSearchItem(method string, item *codexItemPayload, parsed *par
 }
 
 func handleCodexCollabAgentItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
-	status := "running"
-	if method == "item/completed" {
+	status := toolStatusRunning
+	if method == codexItemCompleted {
 		normalized, isErr := normalizeCodexToolStatus(item.Status, nil)
 		status = normalized
 		if isErr {
-			status = "failed"
+			status = toolStatusFailed
 		}
 	}
 	promptText := parsed.scrub(strings.TrimSpace(item.Prompt))
@@ -340,7 +342,7 @@ func handleCodexCollabAgentItem(method string, item *codexItemPayload, parsed *p
 }
 
 func handleCodexCompactionItem(method string, item *codexItemPayload, parsed *parsedTurnRequest) {
-	if method != "item/completed" {
+	if method != codexItemCompleted {
 		return
 	}
 	ev := parsed.baseEvent(EventCompaction)
@@ -351,7 +353,7 @@ func handleCodexCompactionItem(method string, item *codexItemPayload, parsed *pa
 }
 
 func handleCodexPlanItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
-	if method != "item/completed" || strings.TrimSpace(item.Text) == "" {
+	if method != codexItemCompleted || strings.TrimSpace(item.Text) == "" {
 		return
 	}
 	ev := parsed.baseEvent(EventPlanProposed)
@@ -360,85 +362,6 @@ func handleCodexPlanItem(method string, item *codexItemPayload, parsed *parsedTu
 	ev.Text = parsed.scrub(item.Text)
 	ev.Model = state.model
 	parsed.sink(ev)
-}
-
-type codexUserInputOptionPayload struct {
-	Label       string `json:"label"`
-	Description string `json:"description"`
-}
-
-type codexUserInputQuestionPayload struct {
-	ID       string                        `json:"id"`
-	Header   string                        `json:"header"`
-	Question string                        `json:"question"`
-	IsOther  bool                          `json:"isOther"`
-	IsSecret bool                          `json:"isSecret"`
-	Options  []codexUserInputOptionPayload `json:"options"`
-}
-
-type codexUserInputParams struct {
-	RequestID string                          `json:"requestId"`
-	ItemID    string                          `json:"itemId"`
-	Questions []codexUserInputQuestionPayload `json:"questions"`
-}
-
-func handleCodexUserInputRequest(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest) {
-	var p codexUserInputParams
-	if err := json.Unmarshal(env.Params, &p); err != nil || len(p.Questions) == 0 {
-		return
-	}
-	reqID := firstNonEmpty(p.RequestID, p.ItemID, normalizeRPCID(env.ID))
-	turn.recordUserInput(reqID, env.ID)
-	questions := make([]UserInputQuestion, 0, len(p.Questions))
-	for _, q := range p.Questions {
-		opts := make([]UserInputOption, 0, len(q.Options))
-		for _, o := range q.Options {
-			opts = append(opts, UserInputOption{
-				Label:       parsed.scrub(o.Label),
-				Description: parsed.scrub(o.Description),
-			})
-		}
-		questions = append(questions, UserInputQuestion{
-			ID:         firstNonEmpty(q.ID, q.Header, "q"),
-			Header:     parsed.scrub(q.Header),
-			Question:   parsed.scrub(q.Question),
-			AllowOther: q.IsOther,
-			MaskInput:  q.IsSecret,
-			Options:    opts,
-		})
-	}
-	ev := parsed.baseEvent(EventUserInputNeeded)
-	ev.BlockID = reqID
-	ev.UserInput = &UserInputPrompt{
-		RequestID: reqID,
-		Questions: questions,
-	}
-	parsed.sink(ev)
-}
-
-func buildCodexUserInputResponsePayload(answers map[string][]string) map[string]any {
-	wrapped := make(map[string]map[string][]string, len(answers))
-	for qID, vals := range answers {
-		cleanVals := make([]string, len(vals))
-		copy(cleanVals, vals)
-		wrapped[qID] = map[string][]string{"answers": cleanVals}
-	}
-	return map[string]any{"answers": wrapped}
-}
-
-func buildCodexCollaborationMode(raw, model string) *codexCollaborationMode {
-	mode := strings.ToLower(strings.TrimSpace(raw))
-	if mode != "plan" {
-		return nil
-	}
-	var settings *codexCollaborationSettings
-	if m := strings.TrimSpace(model); m != "" {
-		settings = &codexCollaborationSettings{Model: m}
-	}
-	return &codexCollaborationMode{
-		Mode:     "plan",
-		Settings: settings,
-	}
 }
 
 func handleCodexToolOutputDelta(raw json.RawMessage, parsed *parsedTurnRequest) {
@@ -469,162 +392,6 @@ func handleCodexReasoningSummaryPartAdded(raw json.RawMessage, parsed *parsedTur
 	ev.Text = "\n\n"
 	ev.Model = state.model
 	parsed.sink(ev)
-}
-
-type codexActionTally struct {
-	sawRead    bool
-	sawList    bool
-	sawSearch  bool
-	sawOther   bool
-	firstPath  string
-	firstQuery string
-}
-
-func (t *codexActionTally) add(act codexCommandAction) {
-	if t.firstPath == "" && strings.TrimSpace(act.Path) != "" {
-		t.firstPath = act.Path
-	}
-	if t.firstQuery == "" && strings.TrimSpace(act.Query) != "" {
-		t.firstQuery = act.Query
-	}
-	switch strings.ToLower(strings.TrimSpace(act.Type)) {
-	case "read":
-		t.sawRead = true
-	case "listfiles", "list_files":
-		t.sawList = true
-	case "search":
-		t.sawSearch = true
-	default:
-		t.sawOther = true
-	}
-}
-
-func (t *codexActionTally) resolveKind() string {
-	if t.sawOther {
-		return "command"
-	}
-	if t.sawSearch {
-		return "search"
-	}
-	if t.sawRead && !t.sawList {
-		return "read"
-	}
-	if t.sawList && !t.sawRead {
-		return "list"
-	}
-	return "search"
-}
-
-func classifyCodexCommandActions(actions []codexCommandAction) (string, string, string) {
-	if len(actions) == 0 {
-		return "command", "", ""
-	}
-	var tally codexActionTally
-	for _, act := range actions {
-		tally.add(act)
-	}
-	return tally.resolveKind(), tally.firstPath, tally.firstQuery
-}
-
-func codexCommandTitle(toolKind, path, query, command string) string {
-	switch toolKind {
-	case "read":
-		return firstNonEmpty(filepath.Base(path), command, "Read file")
-	case "list":
-		return firstNonEmpty(path, command, "List files")
-	case "search":
-		return firstNonEmpty(query, path, command, "Search")
-	default:
-		return firstNonEmpty(command, "Run command")
-	}
-}
-
-func codexFileChangeTitle(verb, filePath string) string {
-	name := firstNonEmpty(filepath.Base(filePath), filePath, "file")
-	switch verb {
-	case "create":
-		return "Created " + name
-	case "delete":
-		return "Deleted " + name
-	default:
-		return "Edited " + name
-	}
-}
-
-func normalizeCodexToolStatus(raw string, exitCode *int32) (string, bool) {
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	if lower == "declined" || lower == "cancelled" || lower == "canceled" {
-		return "declined", true
-	}
-	if lower == "failed" || lower == "error" {
-		return "failed", true
-	}
-	if exitCode != nil && *exitCode != 0 {
-		return "failed", true
-	}
-	if lower == "inprogress" || lower == "in_progress" || lower == "running" {
-		return "running", false
-	}
-	return "completed", false
-}
-
-func parseCodexPatchKind(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return "edit"
-	}
-	var asStr string
-	if err := json.Unmarshal(raw, &asStr); err == nil {
-		return normalizeFileChangeVerb(asStr)
-	}
-	var asObj struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(raw, &asObj); err == nil {
-		return normalizeFileChangeVerb(asObj.Type)
-	}
-	return "edit"
-}
-
-func normalizeFileChangeVerb(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "add", "create", "created":
-		return "create"
-	case "delete", "deleted", "remove":
-		return "delete"
-	default:
-		return "edit"
-	}
-}
-
-func countUnifiedDiffLines(diff string) (int32, int32) {
-	var added, deleted int32
-	for line := range strings.SplitSeq(diff, "\n") {
-		if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
-			continue
-		}
-		if strings.HasPrefix(line, "+") {
-			added++
-		}
-		if strings.HasPrefix(line, "-") {
-			deleted++
-		}
-	}
-	return added, deleted
-}
-
-func extractFirstDiffFilePath(diff string) string {
-	for line := range strings.SplitSeq(diff, "\n") {
-		if after, ok := strings.CutPrefix(line, "+++ b/"); ok {
-			return strings.TrimSpace(after)
-		}
-		if strings.HasPrefix(line, "diff --git ") {
-			fields := strings.Fields(line)
-			if len(fields) >= 4 {
-				return strings.TrimPrefix(fields[3], "b/")
-			}
-		}
-	}
-	return ""
 }
 
 func (s *codexTurnState) recordItemStart(itemID, phase string) {

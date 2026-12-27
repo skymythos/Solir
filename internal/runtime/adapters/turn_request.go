@@ -1,0 +1,183 @@
+package adapters
+
+import (
+	"fmt"
+	"maps"
+	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+)
+
+type parsedTurnRequest struct {
+	apps               MCPAppProvider
+	imageProvider      ImageProvider
+	readApp            appRead
+	thread             *ThreadReference
+	sessionID          string
+	runID              string
+	toolID             string
+	binaryPath         string
+	workDir            string
+	prompt             string
+	resumePrompt       string
+	model              string
+	effort             string
+	collaborationMode  string
+	permissionMode     string
+	systemPrompt       string
+	workerIsolationKey string
+	prediction         PredictionMode
+	memoryPreferences  *MemoryPreferences
+	generatedImageHome string
+	extraArgs          []string
+	attachments        []string
+	images             []PromptImage
+	pathOnlyImage      bool
+	mcpServers         []mcpwire.Server
+	approvalPolicy     string
+	sandboxMode        string
+	readOnly           bool
+	env                map[string]string
+	envUnset           []string
+	execSpecBase       sandbox.ExecSpec
+	scrub              func(string) string
+	sink               EventSink
+}
+
+func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error) {
+	sessionID := strings.TrimSpace(req.SessionID)
+	if sessionID == "" {
+		return parsedTurnRequest{}, fmt.Errorf("%w: session id is required", ErrInvalidRequest)
+	}
+	toolID := normalizeToolID(req.ToolID)
+	if toolID == "" {
+		return parsedTurnRequest{}, fmt.Errorf("%w: tool id is required", ErrInvalidRequest)
+	}
+	binaryPath := strings.TrimSpace(req.BinaryPath)
+	if binaryPath == "" {
+		return parsedTurnRequest{}, fmt.Errorf("%w: binary path is required", ErrInvalidRequest)
+	}
+	if strings.TrimSpace(req.Prompt) == "" {
+		return parsedTurnRequest{}, fmt.Errorf("%w: prompt is required", ErrInvalidRequest)
+	}
+	scrubFn := req.ScrubFunc
+	if scrubFn == nil {
+		scrubFn = identityScrub
+	}
+	safeSink := sink
+	if safeSink == nil {
+		safeSink = noopSink
+	}
+	collaboration := strings.TrimSpace(req.CollaborationMode)
+	return parsedTurnRequest{
+		sessionID:  sessionID,
+		runID:      strings.TrimSpace(req.RunID),
+		toolID:     toolID,
+		binaryPath: binaryPath,
+		workDir:    strings.TrimSpace(req.WorkDir),
+		prompt:     req.Prompt, resumePrompt: req.ResumePrompt,
+		thread:             req.Thread,
+		model:              strings.TrimSpace(req.Model),
+		effort:             strings.TrimSpace(req.Effort),
+		collaborationMode:  collaboration,
+		permissionMode:     strings.TrimSpace(req.PermissionMode),
+		systemPrompt:       strings.TrimSpace(req.SystemPrompt),
+		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
+		prediction:         req.Prediction.forTurn(collaboration),
+		memoryPreferences:  req.MemoryPreferences,
+		generatedImageHome: req.GeneratedImageHome,
+		extraArgs:          append([]string(nil), req.ExtraArgs...),
+		attachments:        append([]string(nil), req.Attachments...),
+		pathOnlyImage:      req.PathOnlyImage,
+		images:             req.Images,
+		mcpServers:         mcpwire.Clone(req.MCPServers),
+		approvalPolicy:     strings.TrimSpace(req.ApprovalPolicy),
+		sandboxMode:        strings.TrimSpace(req.SandboxMode),
+		readOnly:           req.ReadOnly,
+		env:                cloneEnvMap(req.Env),
+		envUnset:           append([]string(nil), req.EnvUnset...),
+		execSpecBase:       req.ExecSpecBase,
+		scrub:              scrubFn,
+		sink:               safeSink,
+	}, nil
+}
+
+func normalizeToolID(toolID string) string {
+	return strings.ToLower(strings.TrimSpace(toolID))
+}
+
+func identityScrub(s string) string {
+	return s
+}
+
+func noopSink(CanonicalEvent) {}
+
+func cloneEnvMap(src map[string]string) map[string]string {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[string]string, len(src))
+	maps.Copy(dst, src)
+	return dst
+}
+
+func (r *parsedTurnRequest) execSpec(args []string) sandbox.ExecSpec {
+	spec := r.execSpecBase
+	spec.SessionID = r.sessionID
+	spec.WorkDir = r.workDir
+	spec.Binary = r.binaryPath
+	spec.Args = append([]string(nil), args...)
+	mergedEnv := make(map[string]string, len(r.execSpecBase.Env)+len(r.env))
+	maps.Copy(mergedEnv, r.execSpecBase.Env)
+	maps.Copy(mergedEnv, r.env)
+	spec.Env = mergedEnv
+	if len(r.execSpecBase.EnvUnset) > 0 || len(r.envUnset) > 0 {
+		unset := make([]string, 0, len(r.execSpecBase.EnvUnset)+len(r.envUnset))
+		unset = append(unset, r.execSpecBase.EnvUnset...)
+		unset = append(unset, r.envUnset...)
+		spec.EnvUnset = unset
+	}
+	if len(r.execSpecBase.Grants) > 0 {
+		spec.Grants = append([]sandbox.PathGrant(nil), r.execSpecBase.Grants...)
+	}
+	return spec
+}
+
+func (r *parsedTurnRequest) baseEvent(kind EventKind) CanonicalEvent {
+	return CanonicalEvent{
+		Kind:      kind,
+		SessionID: r.sessionID,
+		RunID:     r.runID,
+		ToolID:    r.toolID,
+	}
+}
+
+type ThreadReference struct {
+	ThreadID string
+	TurnID   string
+	Account  string
+	Fork     bool
+}
+
+func (p *parsedTurnRequest) threadAccount() string {
+	if p.thread == nil {
+		return ""
+	}
+	return p.thread.Account
+}
+
+func (p *parsedTurnRequest) resumeID() string {
+	r := p.thread
+	if r == nil || r.Fork || r.Account == "" || r.TurnID == "" {
+		return ""
+	}
+	return r.ThreadID
+}
+
+func (p *parsedTurnRequest) completedThread(id, turn string) *ThreadReference {
+	if p.threadAccount() == "" || id == "" || turn == "" {
+		return nil
+	}
+	return &ThreadReference{ThreadID: id, TurnID: turn, Account: p.threadAccount()}
+}

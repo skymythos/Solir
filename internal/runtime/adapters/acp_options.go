@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+const maxOptionBytes = 160
+
 var ErrSessionConfiguration = errors.New("ACP session configuration failed")
 
 func usesStandardACPOptions(toolID string) bool {
@@ -89,7 +91,7 @@ func (m *acpSessionMeta) selectOption(ctx context.Context, w *acpWorker, key, va
 	} else if len(opt.Options) > 0 || m.toolID == "dsh" {
 		return errors.New("unsupported ACP " + key)
 	}
-	raw, err := w.call(ctx, "session/set_config_option", map[string]string{"sessionId": m.acpSessionID, "configId": opt.ID, "value": wire})
+	raw, err := w.call(ctx, acpMethodSessionSetConfigOption, map[string]string{"sessionId": m.acpSessionID, "configId": opt.ID, "value": wire})
 	if err != nil {
 		return errors.New("agent rejected " + key)
 	}
@@ -134,7 +136,7 @@ func (m *acpSessionMeta) setLegacy(ctx context.Context, w *acpWorker, key, value
 	if key != "mode" && key != "model" {
 		return errors.New("unsupported ACP option")
 	}
-	_, err := w.call(ctx, "session/set_"+key, map[string]string{"sessionId": m.acpSessionID, key + "Id": value})
+	_, err := w.call(ctx, acpSetOptionPrefix+key, map[string]string{"sessionId": m.acpSessionID, key + "Id": value})
 	if err != nil {
 		return errors.New("agent rejected " + key)
 	}
@@ -194,7 +196,7 @@ func (m *acpSessionMeta) confirmTurnOptions(p *parsedTurnRequest, effort string)
 }
 
 func (w *acpWorker) configureSessionOptions(ctx context.Context, old *acpSessionMeta, p *parsedTurnRequest) error {
-	cfg, cancel := context.WithTimeout(ctx, acpConfigTimeout)
+	cfg, cancel := acpConfigBudget.bind(ctx)
 	defer cancel()
 	next := *old
 	err := next.configure(cfg, w, p)
@@ -311,7 +313,7 @@ func (m *acpSessionMeta) publicOptions() *SessionOptions {
 }
 
 func publicOption(value string) string {
-	if len(value) > 160 || strings.HasPrefix(value, "-") || strings.ContainsAny(value, "\r\n\t\x00") {
+	if len(value) > maxOptionBytes || strings.HasPrefix(value, "-") || strings.ContainsAny(value, "\r\n\t\x00") {
 		return ""
 	}
 	return value

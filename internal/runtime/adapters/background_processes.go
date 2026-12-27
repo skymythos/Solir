@@ -12,6 +12,17 @@ import (
 	"sync/atomic"
 )
 
+const (
+	processPageSize  = 64
+	processPageLimit = 8
+)
+
+const (
+	ProcessList    = "list"
+	ProcessStopAll = "stop-all"
+	ProcessStop    = "stop"
+)
+
 type BackgroundProcess struct {
 	ItemID    string   `json:"itemId"`
 	ProcessID string   `json:"processId"`
@@ -65,7 +76,7 @@ func (r *Router) BackgroundProcesses(ctx context.Context, in ProcessAction) (Pro
 }
 
 func unavailableProcesses(in ProcessAction) (ProcessSnapshot, error) {
-	if in.Action != "list" {
+	if in.Action != ProcessList {
 		return ProcessSnapshot{}, ErrProcessesChanged
 	}
 	return ProcessSnapshot{}, nil
@@ -124,7 +135,7 @@ func (a *CodexAppServerAdapter) BackgroundProcesses(ctx context.Context, in Proc
 	if w.processOwner(in.SessionID) != owner {
 		return ProcessSnapshot{}, ErrProcessesChanged
 	}
-	if in.Action == "list" {
+	if in.Action == ProcessList {
 		return current, nil
 	}
 	if in.Revision != current.Revision {
@@ -139,9 +150,9 @@ func (a *CodexAppServerAdapter) BackgroundProcesses(ctx context.Context, in Proc
 func (w *codexWorker) listProcesses(ctx context.Context, owner processOwner) (ProcessSnapshot, error) {
 	rows := make([]BackgroundProcess, 0)
 	seen := make(map[string]bool)
-	params := map[string]any{"threadId": owner.thread, "limit": 64}
-	for range 8 {
-		raw, err := w.call(ctx, "thread/backgroundTerminals/list", params)
+	params := map[string]any{"threadId": owner.thread, "limit": processPageSize}
+	for range processPageLimit {
+		raw, err := w.call(ctx, codexThreadBackgroundTerminalsList, params)
 		if err != nil {
 			return ProcessSnapshot{}, err
 		}
@@ -149,7 +160,7 @@ func (w *codexWorker) listProcesses(ctx context.Context, owner processOwner) (Pr
 			Data       []BackgroundProcess
 			NextCursor string
 		}
-		if json.Unmarshal(raw, &page) != nil || page.Data == nil || len(page.Data) > 64 {
+		if json.Unmarshal(raw, &page) != nil || page.Data == nil || len(page.Data) > processPageSize {
 			return ProcessSnapshot{}, ErrInvalidRequest
 		}
 		for _, p := range page.Data {
@@ -184,13 +195,13 @@ func processSnapshot(owner processOwner, rows []BackgroundProcess) ProcessSnapsh
 func (w *codexWorker) stopProcesses(ctx context.Context, owner processOwner, rows []BackgroundProcess, in ProcessAction) error {
 	stopped := false
 	for _, p := range rows {
-		if in.Action != "stop-all" && (in.Action != "stop" || in.ProcessID != p.ProcessID) {
+		if in.Action != ProcessStopAll && (in.Action != ProcessStop || in.ProcessID != p.ProcessID) {
 			continue
 		}
 		if w.processOwner(in.SessionID) != owner {
 			return ErrProcessesChanged
 		}
-		raw, err := w.call(ctx, "thread/backgroundTerminals/terminate", map[string]string{"threadId": owner.thread, "processId": p.ProcessID})
+		raw, err := w.call(ctx, codexThreadBackgroundTerminalsTerminate, map[string]string{"threadId": owner.thread, "processId": p.ProcessID})
 		if err != nil {
 			return err
 		}

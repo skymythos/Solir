@@ -1,5 +1,37 @@
 package adapters
 
+import (
+	"bytes"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+)
+
+const (
+	maxImageEdge   = 16384
+	maxImagePixels = 24_000_000
+)
+
+const maxGeneratedImage = 5 << 20
+
+type ImageProvider interface {
+	GeneratedImage(data []byte) []byte
+}
+
+type ImageResults struct{}
+
+func (ImageResults) GeneratedImage(data []byte) []byte {
+	if len(data) == 0 || len(data) > maxGeneratedImage {
+		return nil
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageEdge || cfg.Height > maxImageEdge || cfg.Width*cfg.Height > maxImagePixels {
+		return nil
+	}
+	return data
+}
+
 type PromptImage struct {
 	MIME string
 	Data string

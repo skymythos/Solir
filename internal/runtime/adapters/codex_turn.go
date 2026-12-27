@@ -1,0 +1,220 @@
+package adapters
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+)
+
+type codexPendingApproval struct {
+	rpcID       json.RawMessage
+	method      string
+	permissions json.RawMessage
+}
+
+type codexQueuedEvent struct {
+	turnID   string
+	envelope jsonRPCEnvelope
+	rawImage *codexItemParams
+}
+
+type codexActiveTurn struct {
+	sessionID string
+	threadID  string
+	worker    *codexWorker
+	queue     *boundedQueue[codexQueuedEvent]
+
+	mu         sync.Mutex
+	turnID     string
+	approvals  map[string]codexPendingApproval
+	userInputs map[string]json.RawMessage
+}
+
+type codexTurnState struct {
+	structuredTurn
+	images            codexTurnImages
+	fileTargets       map[string]string
+	lastMessageItemID string
+	itemPhases        map[string]string
+	itemStartedAt     map[string]time.Time
+	streamedItems     map[string]bool
+	lastErrMsg        string
+	lastRateLimit     *RateLimitError
+}
+
+func (a *CodexAppServerAdapter) driveCodexTurn(
+	ctx context.Context,
+	worker *codexWorker,
+	turn *codexActiveTurn,
+	parsed *parsedTurnRequest,
+) (TurnResult, error) {
+	wireModel := resolveCodexWireModel(parsed.model)
+	startParams := codexTurnStartParams{
+		SandboxPolicy:     worker.turnSandbox(parsed),
+		ThreadID:          turn.threadID,
+		Input:             buildCodexTurnInput(parsed.prompt, parsed.attachments, parsed.images...),
+		Model:             wireModel,
+		Effort:            parsed.effort,
+		CollaborationMode: buildCodexCollaborationMode(parsed.collaborationMode, wireModel),
+	}
+	rawResp, err := worker.call(ctx, codexTurnStart, startParams)
+	if err != nil {
+		if rl := parsed.reportWorkerError(err); rl != nil {
+			return TurnResult{Tier: TierStructured}, rl
+		}
+		return TurnResult{Tier: TierStructured}, fmt.Errorf("codex turn/start: %w", err)
+	}
+	turn.setTurnID(parseCodexTurnID(rawResp))
+
+	startEv := parsed.baseEvent(EventTurnStarted)
+	startEv.Model = wireModel
+	parsed.sink(startEv)
+
+	parsed.readApp = appReader(ctx, worker, turn.threadID)
+	state := &codexTurnState{model: wireModel, images: newCodexTurnImages(ctx, worker.call, turn.threadID, turn.getTurnID())}
+	return consumeCodexTurnQueue(ctx, worker, turn, parsed, state)
+}
+
+func consumeCodexTurnQueue(
+	ctx context.Context,
+	worker *codexWorker,
+	turn *codexActiveTurn,
+	parsed *parsedTurnRequest,
+	state *codexTurnState,
+) (TurnResult, error) {
+	turnID := turn.getTurnID()
+	for {
+		event, ok, err := turn.queue.pop(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				sendBestEffortCodexInterrupt(worker, turn)
+			}
+			if rl := parsed.reportWorkerError(err); rl != nil {
+				return state.buildResult(), rl
+			}
+			return state.buildResult(), err
+		}
+		if !ok {
+			return state.buildResult(), nil
+		}
+		if event.turnID != "" && turnID != "" && event.turnID != turnID {
+			continue
+		}
+		if p := event.rawImage; p != nil {
+			if state.images.matches(p.ThreadID, p.TurnID) {
+				handleGeneratedImage("rawResponseItem/completed", p.Item, parsed, state)
+			}
+			continue
+		}
+		done, turnErr := handleCodexEnvelope(event.envelope, turn, parsed, state)
+		if done {
+			return state.buildResult(), turnErr
+		}
+	}
+}
+
+func sendBestEffortCodexInterrupt(worker *codexWorker, turn *codexActiveTurn) {
+	cancelCtx, cancel := codexCancelBudget.bind(context.Background())
+	defer cancel()
+	_, err := worker.call(cancelCtx, codexTurnInterrupt, codexTurnInterruptParams{
+		ThreadID: turn.threadID,
+		TurnID:   turn.getTurnID(),
+	})
+	if err != nil {
+		return
+	}
+}
+
+func (a *CodexAppServerAdapter) registerActiveTurn(w *codexWorker, turn *codexActiveTurn) error {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return ErrAdapterClosed
+	}
+	a.active[turn.sessionID] = turn
+	a.mu.Unlock()
+
+	w.stateMu.Lock()
+	w.turns[turn.threadID] = turn
+	w.stateMu.Unlock()
+	return nil
+}
+
+func (a *CodexAppServerAdapter) unregisterActiveTurn(w *codexWorker, turn *codexActiveTurn) {
+	a.mu.Lock()
+	if a.active[turn.sessionID] == turn {
+		delete(a.active, turn.sessionID)
+	}
+	a.mu.Unlock()
+
+	w.stateMu.Lock()
+	if w.turns[turn.threadID] == turn {
+		delete(w.turns, turn.threadID)
+	}
+	w.stateMu.Unlock()
+}
+
+func (a *CodexAppServerAdapter) lookupActiveTurn(sessionID string) *codexActiveTurn {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.active[sessionID]
+}
+
+func (t *codexActiveTurn) setTurnID(id string) {
+	t.mu.Lock()
+	t.turnID = id
+	t.mu.Unlock()
+}
+
+func (t *codexActiveTurn) getTurnID() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.turnID
+}
+
+func (t *codexActiveTurn) recordApproval(requestID string, pending codexPendingApproval) {
+	if requestID == "" || len(pending.rpcID) == 0 {
+		return
+	}
+	t.mu.Lock()
+	t.approvals[requestID] = codexPendingApproval{
+		rpcID:       append(json.RawMessage(nil), pending.rpcID...),
+		method:      pending.method,
+		permissions: append(json.RawMessage(nil), pending.permissions...),
+	}
+	t.mu.Unlock()
+}
+
+func (t *codexActiveTurn) popApproval(requestID string) (codexPendingApproval, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	item, ok := t.approvals[requestID]
+	if ok {
+		delete(t.approvals, requestID)
+	}
+	return item, ok
+}
+
+func (t *codexActiveTurn) recordUserInput(requestID string, rpcID json.RawMessage) {
+	if requestID == "" || len(rpcID) == 0 {
+		return
+	}
+	t.mu.Lock()
+	if t.userInputs == nil {
+		t.userInputs = make(map[string]json.RawMessage)
+	}
+	t.userInputs[requestID] = append(json.RawMessage(nil), rpcID...)
+	t.mu.Unlock()
+}
+
+func (t *codexActiveTurn) popUserInput(requestID string) (json.RawMessage, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	rpcID, ok := t.userInputs[requestID]
+	if ok {
+		delete(t.userInputs, requestID)
+	}
+	return rpcID, ok
+}

@@ -177,7 +177,7 @@ func TestCodexCancelPrediction(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	w := &codexWorker{stdin: stdin, pending: make(map[string]chan rpcReply)}
+	w := &codexWorker{rpcWorker: newRPCWorker("codex", stdin)}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)

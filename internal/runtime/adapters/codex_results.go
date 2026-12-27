@@ -5,7 +5,21 @@ import (
 	"encoding/json"
 	"net/url"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
+
+const (
+	maxSourceURLBytes    = 4096
+	maxSearchQueries     = 12
+	maxSourceCandidates  = 100
+	maxSearchSources     = 24
+	maxSourceRowBytes    = 128 << 10
+	maxSearchDepth       = 24
+	maxSearchResultBytes = 512 << 10
+)
+
+const codexActionSearch = "search"
 
 const (
 	maxToolInput     = 8 << 10
@@ -42,7 +56,7 @@ func displayValue(raw string, limit int, scrub func(string) string) string {
 }
 func safeWebSource(row webSource, scrub func(string) string) (webSource, bool) {
 	raw := strings.TrimSpace(row.URL)
-	if len(raw) > 4096 || raw == "" || scrub(raw) != raw {
+	if len(raw) > maxSourceURLBytes || raw == "" || scrub(raw) != raw {
 		return webSource{}, false
 	}
 	u, err := url.Parse(raw)
@@ -75,7 +89,7 @@ func (w *webReport) addSource(row webSource, scrub func(string) string) {
 func (w *webReport) addQueries(a webAction, fallback string, scrub func(string) string) {
 	seen := map[string]bool{}
 	for _, q := range append([]string{firstNonEmpty(a.Query, fallback)}, a.Queries...) {
-		if len(w.Queries) >= 12 {
+		if len(w.Queries) >= maxSearchQueries {
 			w.Truncated = true
 			break
 		}
@@ -125,19 +139,19 @@ func webDetails(item *codexItemPayload, scrub func(string) string) (string, stri
 			label = firstNonEmpty(w.Pattern, label)
 		}
 	default:
-		w.Action = "search"
+		w.Action = codexActionSearch
 		w.addQueries(a, item.Query, scrub)
 		if len(w.Queries) > 0 {
 			label = w.Queries[0]
 		}
 	}
 	for i, raw := range item.Results {
-		if i >= 100 || len(w.Sources) >= 24 {
+		if i >= maxSourceCandidates || len(w.Sources) >= maxSearchSources {
 			w.Truncated = true
 			break
 		}
 		var row webSource
-		if len(raw) > 128<<10 || json.Unmarshal(raw, &row) != nil {
+		if len(raw) > maxSourceRowBytes || json.Unmarshal(raw, &row) != nil {
 			continue
 		}
 		w.addSource(row, scrub)
@@ -155,7 +169,7 @@ func privateResultKey(key string) bool {
 }
 
 func cleanToolValue(value any, scrub func(string) string, depth int) any {
-	if depth > 24 {
+	if depth > maxSearchDepth {
 		return "[truncated]"
 	}
 	switch v := value.(type) {
@@ -180,7 +194,7 @@ func cleanToolValue(value any, scrub func(string) string, depth int) any {
 	}
 }
 func scrubAppValue(value json.RawMessage, scrub func(string) string) json.RawMessage {
-	if len(value) == 0 || len(value) > 512<<10 {
+	if len(value) == 0 || len(value) > maxSearchResultBytes {
 		return nil
 	}
 	var v any
@@ -212,11 +226,11 @@ func toolResult(raw json.RawMessage, scrub func(string) string) (string, bool) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", false
 	}
-	var result AppResult
+	var result mcpwire.Result
 	if json.Unmarshal(raw, &result) != nil || (result.Content == nil && len(result.Structured) == 0) {
 		return string(scrubAppValue(raw, scrub)), result.Failed
 	}
-	text := scrub(appSummary(result))
+	text := scrub(mcpwire.Summary(result))
 	data := scrubAppValue(result.Structured, scrub)
 	if len(data) == 0 || string(data) == "null" {
 		return text, result.Failed

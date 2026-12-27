@@ -2,67 +2,41 @@ package adapters
 
 import (
 	"context"
-
 	"encoding/json"
-	"errors"
 
-	"time"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
-type appRequest struct {
-	Thread      string `json:"threadId"`
-	Server      string `json:"server"`
-	URI         string `json:"uri"`
-	Environment string `json:"environmentId,omitempty"`
-	Origin      string `json:"originCallId"`
-	Connector   string `json:"connectorId,omitempty"`
-}
-type appRead func(*codexItemPayload, string) (AppResource, error)
-type appMetadata struct {
-	URI       string `json:"resourceUri"`
-	Connector string `json:"connectorId"`
-}
+type appRead func(*codexItemPayload, string) (mcpwire.Resource, error)
 
 func appReader(ctx context.Context, worker *codexWorker, thread string) appRead {
-	return func(item *codexItemPayload, uri string) (AppResource, error) {
-		request := appRequest{Thread: thread, Origin: item.ID, Server: item.Server, URI: uri, Environment: item.Environment, Connector: item.AppContext.Connector}
-		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	return func(item *codexItemPayload, uri string) (mcpwire.Resource, error) {
+		request := mcpwire.ReadRequest{Thread: thread, Origin: item.ID, Server: item.Server, URI: uri, Environment: item.Environment, Connector: item.AppContext.Connector}
+		readCtx, cancel := codexAttachmentBudget.bind(ctx)
 		defer cancel()
-		raw, err := worker.call(readCtx, "mcpServer/resource/read", request)
+		raw, err := worker.call(readCtx, codexMcpServerResourceRead, request)
 		if err != nil {
-			return AppResource{}, err
+			return mcpwire.Resource{}, err
 		}
-		var reply struct {
-			Origin   string        `json:"originCallId"`
-			Contents []AppResource `json:"contents"`
-		}
-		if len(raw) > 2*maxAppBytes || json.Unmarshal(raw, &reply) != nil || reply.Origin != "" && reply.Origin != item.ID {
-			return AppResource{}, errors.New("app result unavailable")
-		}
-		for _, resource := range reply.Contents {
-			if resource.URI == uri {
-				return resource, nil
-			}
-		}
-		return AppResource{}, errors.New("app resource changed")
+		return mcpwire.ReadReply(raw, item.ID, uri)
 	}
 }
-func loadAppResource(item *codexItemPayload, out AppResult, read appRead) (AppResource, bool) {
+func loadAppResource(item *codexItemPayload, out mcpwire.Result, read appRead) (mcpwire.Resource, bool) {
 	uri := firstNonEmpty(item.AppUI.URI, item.AppContext.URI, item.ResourceURI)
-	if embedded, ok := embeddedResource(out, uri); ok {
+	if embedded, ok := mcpwire.EmbeddedResource(out, uri); ok {
 		return embedded, true
 	}
-	if read == nil || item.ID == "" || item.Server == "" || !uiResourceURI(uri) {
-		return AppResource{}, false
+	if read == nil || item.ID == "" || item.Server == "" || !mcpwire.ValidUIResourceURI(uri) {
+		return mcpwire.Resource{}, false
 	}
 	r, err := read(item, uri)
 	return r, err == nil && r.URI == uri
 }
 func attachApp(ev *CanonicalEvent, item *codexItemPayload, parsed *parsedTurnRequest) {
-	if ev.IsError || len(item.Result) > 2*maxAppBytes {
+	if ev.IsError || len(item.Result) > mcpwire.MaxEnvelopeBytes {
 		return
 	}
-	var out AppResult
+	var out mcpwire.Result
 	if json.Unmarshal(item.Result, &out) != nil || out.Failed {
 		return
 	}

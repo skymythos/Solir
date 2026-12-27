@@ -2,13 +2,13 @@ package adapters
 
 import (
 	"encoding/json"
-	"github.com/SkyMythos-ai/skybot/internal/isolation"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"testing"
 )
 
 func TestACPDispatchRequiresBoundServer(t *testing.T) {
-	p := parsedTurnRequest{sessionID: "sid", toolID: "agy", readOnly: true, execSpecBase: sandbox.ExecSpec{CoordinatorSocket: "sock", CoordinatorBinary: "solird"}, mcpServers: []isolation.MCPServerSpec{{Name: "solir-coordinator", Command: "solird", Args: []string{"coordinator-mcp", "--socket", "sock", "--project-id", "pid", "--session-id", "sid"}}}}
+	p := parsedTurnRequest{sessionID: "sid", toolID: "agy", readOnly: true, execSpecBase: sandbox.ExecSpec{CoordinatorSocket: "sock", CoordinatorBinary: "solird"}, mcpServers: []mcpwire.Server{{Name: "solir-coordinator", Command: "solird", Args: []string{"coordinator-mcp", "--socket", "sock", "--project-id", "pid", "--session-id", "sid"}}}}
 	raw := json.RawMessage(`{"ServerName":"solir-coordinator","ToolName":"project_dispatch_thread","Arguments":{"cli":"claude"}}`)
 	call := &acpPermToolCall{Kind: "execute", Name: "call_mcp_tool", Title: "MCP Tool project_dispatch_thread", RawInput: raw, Args: raw}
 	if !p.coordinatorDispatch(call) {

@@ -52,8 +52,8 @@ func (p elicitationProperty) question(key string, scrub func(string) string) Use
 	}
 	text := firstNonEmpty(p.Description, p.Title, key)
 	options := make([]UserInputOption, 0, len(choices))
-	for i := len(choices) - 1; i >= 0; i-- {
-		choice := choices[i]
+	for _, choice := range slices.Backward(choices) {
+
 		if choice.Value != "" {
 			options = append(options, choice.option(&text, scrub))
 		}

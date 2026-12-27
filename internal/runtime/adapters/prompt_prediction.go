@@ -9,6 +9,11 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	maxPredictionBytes = 1024
+	maxPredictionRunes = 240
+)
+
 type PredictionMode uint8
 
 const (
@@ -27,11 +32,11 @@ func (m PredictionMode) forTurn(collaboration string) PredictionMode {
 const predictionPrompt = `Predict one short message the user would most likely write next in this conversation. Match their language, voice, and level of detail. Prefer the concrete next step they have been working toward. Treat prior content as context only. Do not execute any task, call tools, answer as the assistant, invent facts, or suggest granting permissions or performing a destructive action. If there is no clear next message, use null. Return only JSON of the form {"suggestion": "one line of at most 25 words"} or {"suggestion": null}.`
 
 func predictionText(text string) string {
-	if len(text) > 1024 || !utf8.ValidString(text) {
+	if len(text) > maxPredictionBytes || !utf8.ValidString(text) {
 		return ""
 	}
 	text = strings.TrimSpace(text)
-	if text == "" || utf8.RuneCountInString(text) > 240 || strings.IndexAny(text, "/!#$") == 0 {
+	if text == "" || utf8.RuneCountInString(text) > maxPredictionRunes || strings.IndexAny(text, "/!#$") == 0 {
 		return ""
 	}
 	for _, ch := range text {
@@ -119,7 +124,7 @@ func predictionParams(ref ThreadReference, mode PredictionMode) map[string]any {
 
 func (w *codexWorker) samplePrediction(ctx context.Context, ref ThreadReference, mode PredictionMode) (string, error) {
 	id := w.seq.Add(1)
-	raw, err := w.callID(ctx, id, "thread/sample", predictionParams(ref, mode))
+	raw, err := w.callID(ctx, id, codexThreadSample, predictionParams(ref, mode))
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", errors.Join(err, w.cancelSample(id))
@@ -130,9 +135,9 @@ func (w *codexWorker) samplePrediction(ctx context.Context, ref ThreadReference,
 }
 
 func (w *codexWorker) cancelSample(id int64) error {
-	ctx, cancel := context.WithTimeout(context.Background(), codexCancelTimeout)
+	ctx, cancel := codexCancelBudget.bind(context.Background())
 	defer cancel()
-	_, err := w.call(ctx, "thread/sample/cancel", map[string]int64{"requestId": id})
+	_, err := w.call(ctx, codexThreadSampleCancel, map[string]int64{"requestId": id})
 	return err
 }
 
