@@ -1,6 +1,9 @@
 import type { TerminalSource } from "@solir/protocol";
 import type { Terminal } from "@xterm/xterm";
 
+const letterKeyPrefix = "Key";
+const keyPressType = "keydown";
+
 type TerminalTarget = Pick<Terminal, "textarea" | "input" | "attachCustomKeyEventHandler">;
 type Commands = {
   readonly clipboard?: Pick<
@@ -37,7 +40,7 @@ function controlLetter(
 ): CopyAction | undefined {
   const { shiftKey } = event;
   let code = event.key.toUpperCase();
-  if (/^[^\p{ASCII}]$/u.test(event.key)) code = event.code.slice(3);
+  if (/^[^\p{ASCII}]$/u.test(event.key)) code = event.code.slice(letterKeyPrefix.length);
   if (code === "C" && (selected || shiftKey)) return "copy";
   if (code === "V" && (shiftKey || /Win/i.test(platform))) return "paste";
 }
@@ -86,7 +89,7 @@ export function attachTerminalKeys(terminal: TerminalTarget, commands: Commands)
   if (target) targets.set(target, commands);
   terminal.attachCustomKeyEventHandler((event) => {
     if (event.defaultPrevented) return false;
-    if (event.type !== "keydown" || event.isComposing) return true;
+    if (event.type !== keyPressType || event.isComposing) return true;
     if (event.key === "CapsLock" && /Mac/i.test(navigator.platform)) return false;
     if (!accelerator(event, terminal, commands) && !clipboardKey(event, commands)) return true;
     event.preventDefault();

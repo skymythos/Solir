@@ -1,5 +1,5 @@
 export const tableLimit = { columns: 16384, fields: 200000, pasteWidth: 256 } as const;
-export interface DelimitedGrid {
+interface DelimitedGrid {
   readonly headers: readonly string[];
   readonly rows: readonly (readonly string[])[];
   readonly columnCount: number;

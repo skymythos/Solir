@@ -1,6 +1,9 @@
 import { cn } from "../lib/utils";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useI18n } from "../i18n";
+
+const multiplePages = 2;
+
 export function PdfToolbar({
   compact,
   pageNumber,
@@ -15,7 +18,7 @@ export function PdfToolbar({
   readonly onNext: () => void;
 }) {
   const { t } = useI18n();
-  if (pageCount < 2) return null;
+  if (pageCount < multiplePages) return null;
   return (
     <div
       data-testid="solir-pdf-page-indicator"

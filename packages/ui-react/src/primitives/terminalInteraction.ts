@@ -1,8 +1,10 @@
 import { activeTerminal, type StaveObjectGraph } from "@solir/stave";
 import type { Terminal } from "@xterm/xterm";
 
+const maximumUrlLength = 8192;
+
 export function terminalHref(value: string) {
-  if (value.length > 8192 || !/^https?:\/\//i.test(value)) return;
+  if (value.length > maximumUrlLength || !/^https?:\/\//i.test(value)) return;
   if (value.includes("\n") || value.includes("\r") || value.includes("\t")) return;
   let url;
   try {

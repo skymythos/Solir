@@ -1,3 +1,4 @@
+import type { ScheduledHandle } from "@solir/stave";
 import { useCallback } from "react";
 import { useSlice, useStaveGraph } from "./StaveContext";
 
@@ -16,9 +17,9 @@ export function useProcessMonitor(visible = true) {
     (node: HTMLElement | null) => {
       if (!node || !sid || !enabled || !visible) return;
       const doc = node.ownerDocument;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let timer: ScheduledHandle | undefined;
       const read = () => {
-        clearTimeout(timer);
+        timer?.cancel();
         const state = graph.getState();
         if (doc.hidden || state.activeSessionId !== sid) return;
         void graph.dispatcher.dispatch({
@@ -26,7 +27,7 @@ export function useProcessMonitor(visible = true) {
           sessionId: sid,
           action: "list",
         });
-        timer = setTimeout(tick, 5000);
+        timer = graph.scheduler.schedule("processPoll", tick);
       };
       const tick = () => {
         const latest = graph.getState().processesBySession[sid];
@@ -36,7 +37,7 @@ export function useProcessMonitor(visible = true) {
       read();
       doc.addEventListener("visibilitychange", read);
       return () => {
-        clearTimeout(timer);
+        timer?.cancel();
         doc.removeEventListener("visibilitychange", read);
       };
     },

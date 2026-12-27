@@ -2,6 +2,10 @@ import { detachedTabId, resolvedTargetEnv, completeFile, type StaveState } from 
 import type { EditorTools } from "./editorTools";
 import { editorText } from "./editorSource";
 
+const maximumPathChars = 1024;
+const maximumSelectionChars = 32_768;
+const maximumFiles = 32;
+
 export type Source = {
   readonly tabId: string;
   readonly path: string;
@@ -18,7 +22,7 @@ export function canUseEditor(s: StaveState) {
 
 function allowedPath(path: string) {
   return (
-    path.length <= 1024 &&
+    path.length <= maximumPathChars &&
     !path.startsWith("/") &&
     !/[\\:\p{Cc}]/u.test(path) &&
     !path.split("/").some((x) => !x || x === ".." || x === ".")
@@ -71,7 +75,7 @@ function selectedText(s: StaveState, active: OpenFile | undefined, source: Sourc
   const { doc, tools, path } = editor;
   const selected = tools.selected();
   if (!selected.text) return;
-  if (selected.text.length > 32_768)
+  if (selected.text.length > maximumSelectionChars)
     return {
       text: "",
       tooLarge: true,
@@ -94,7 +98,9 @@ export function editorSnapshot(state: StaveState, source: Source | null) {
   const entries = state.workspaceTabs
     .map((tab) => openFile(state, tab))
     .filter((f): f is OpenFile => !!f);
-  const files = entries.toSorted((a, b) => Number(b.active) - Number(a.active)).slice(0, 32);
+  const files = entries
+    .toSorted((a, b) => Number(b.active) - Number(a.active))
+    .slice(0, maximumFiles);
   const selected = selectedText(
     state,
     files.find((f) => f.active),

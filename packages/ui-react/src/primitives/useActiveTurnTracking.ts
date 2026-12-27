@@ -1,18 +1,22 @@
 import { useEffect, useState, type RefObject } from "react";
 import { findBlockElement } from "./AutoScrollViewport";
 
+const bottomTolerance = 24;
+const maximumOffset = 120;
+const minimumOffset = 48;
+
 function resolveActiveAnchorBlockId(
   viewport: HTMLDivElement,
   anchorBlockIds: readonly string[]
 ): string | null {
   if (anchorBlockIds.length === 0) return null;
   const remaining = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-  if (viewport.scrollHeight > viewport.clientHeight && remaining < 24) {
+  if (viewport.scrollHeight > viewport.clientHeight && remaining < bottomTolerance) {
     return anchorBlockIds[anchorBlockIds.length - 1] ?? null;
   }
   const anchorLine =
     viewport.getBoundingClientRect().top +
-    Math.min(120, Math.max(48, viewport.clientHeight * 0.28));
+    Math.min(maximumOffset, Math.max(minimumOffset, viewport.clientHeight * 0.28));
   let current: string | null = anchorBlockIds[0] ?? null;
   for (const blockId of anchorBlockIds) {
     const el = findBlockElement(viewport, blockId);

@@ -1,6 +1,9 @@
 import { incompletePatch } from "./diffPatch";
 import { editorText } from "./editorSource";
 
+const maximumTextLength = 524288;
+const maximumPatchLength = 1048576;
+
 interface Section {
   oldStart: number;
   nextStart: number;
@@ -57,7 +60,7 @@ function compatible(part: Section, lines: string[], cursor: number) {
 }
 
 function tooLarge(current: string, patch = "") {
-  return current.length > 524288 || patch.length > 1048576;
+  return current.length > maximumTextLength || patch.length > maximumPatchLength;
 }
 export function comparisonText(
   current: string,

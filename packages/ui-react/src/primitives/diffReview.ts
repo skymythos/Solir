@@ -18,6 +18,8 @@ import {
   type SearchResult,
 } from "./findMatches";
 
+const maximumInlineChars = 640;
+
 const header = /^(?:diff --git |index |[+]{3} |--- )/;
 const importDeclaration =
   /^\s*(?:import\s|from\s+\S+\s+import\s|#\s*include\s*[<"]|use\s+[\w:]+|require\(|(?:const|let|var)\s+.*?=\s*require\()/;
@@ -147,7 +149,7 @@ export function wordRanges(rows: readonly SplitDiffRow[]) {
   const marks = new Map<string, readonly SearchHit[]>();
   for (const row of rows) {
     if (row.kind === "banner" || row.left?.kind !== "del" || row.right?.kind !== "add") continue;
-    if (row.left.text.length + row.right.text.length > 640) continue;
+    if (row.left.text.length + row.right.text.length > maximumInlineChars) continue;
     const { removed, added } = markChanges(row.left.text.slice(1), row.right.text.slice(1));
     marks.set(row.left.id, removed);
     marks.set(row.right.id, added);

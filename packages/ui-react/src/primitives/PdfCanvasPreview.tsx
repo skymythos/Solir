@@ -4,7 +4,9 @@ import { Loader2 } from "lucide-react";
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from "pdfjs-dist/types/src/display/api";
 import { useI18n } from "../i18n";
 
-export interface PdfCanvasPreviewProps {
+const pixelRatioLimit = 2;
+
+interface PdfCanvasPreviewProps {
   readonly onRetry?: () => void;
   readonly zoom?: number;
   readonly compact?: boolean;
@@ -151,7 +153,10 @@ function usePdfDocument(
 }
 
 function renderScale(width: number, height: number, displayWidth: number, zoom: number) {
-  const target = Math.max(displayWidth * Math.min(2, window.devicePixelRatio || 1), 900 * zoom);
+  const target = Math.max(
+    displayWidth * Math.min(pixelRatioLimit, window.devicePixelRatio || 1),
+    900 * zoom
+  );
   const scale = Math.min(
     target / width,
     4096 / width,

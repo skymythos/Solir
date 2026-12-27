@@ -23,6 +23,8 @@ import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { yaml } from "@codemirror/legacy-modes/mode/yaml";
 import { classHighlighter, highlightCode } from "@lezer/highlight";
 
+const highlightLimit = 65536;
+
 export interface SyntaxToken {
   readonly text: string;
   readonly className: string;
@@ -73,7 +75,7 @@ export const solirSyntaxHighlight = syntaxHighlighting(classHighlighter);
 
 export function tokenizeCode(code: string, lang: string): readonly (readonly SyntaxToken[])[] {
   const parser = codeLanguage(lang)?.language.parser;
-  if (!parser || code.length > 65536)
+  if (!parser || code.length > highlightLimit)
     return code.split("\n").map((text) => [{ text, className: "" }]);
   let line: SyntaxToken[] = [];
   const rows = [line];

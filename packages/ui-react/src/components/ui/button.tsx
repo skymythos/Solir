@@ -32,8 +32,7 @@ const buttonVariants = cva(
   }
 );
 
-export interface ButtonProps
-  extends ComponentPropsWithRef<"button">, VariantProps<typeof buttonVariants> {
+interface ButtonProps extends ComponentPropsWithRef<"button">, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
 }
 
@@ -44,5 +43,3 @@ export function Button({ className, variant, size, asChild = false, ...props }: 
   }
   return <button data-slot="button" className={classes} {...props} />;
 }
-
-export { buttonVariants };

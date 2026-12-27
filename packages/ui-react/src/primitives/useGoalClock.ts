@@ -1,16 +1,19 @@
-import { useSyncExternalStore } from "react";
-function subscribeTime(refresh: () => void) {
-  const handle = setInterval(refresh, 1000);
-  return () => clearInterval(handle);
-}
+import { useCallback, useSyncExternalStore } from "react";
+import { useStaveGraph } from "./StaveContext";
+
+const secondMs = 1000;
 function epochSeconds() {
-  return Math.floor(Date.now() / 1000);
+  return Math.floor(Date.now() / secondMs);
 }
-function none() {
-  return () => {};
-}
+
 export function useGoalClock(active: boolean) {
-  let subscribe = none as (cb: () => void) => () => void;
-  if (active) subscribe = subscribeTime;
+  const { scheduler } = useStaveGraph();
+  const subscribe = useCallback(
+    (refresh: () => void) => {
+      if (!active) return () => {};
+      return scheduler.watchClock("second", refresh);
+    },
+    [active, scheduler]
+  );
   return useSyncExternalStore(subscribe, epochSeconds, () => 0);
 }

@@ -1,4 +1,13 @@
+import { attachmentLimits } from "@solir/stave";
 import type { ImageMark } from "@solir/stave";
+
+const encodingChunkBytes = 16 * 1024;
+export const imageZoom = { minimum: 25, maximum: 400 } as const;
+const minimumRegionEdge = 0.008;
+const minimumMarkerRadius = 6;
+const minimumStrokeWidth = 2;
+const maximumPngChars = 6990500;
+
 export type Point = { readonly x: number; readonly y: number };
 export type GalleryImage = {
   readonly path: string;
@@ -8,10 +17,11 @@ export type GalleryImage = {
 export function markRegion(start: Point, end: Point): ImageMark {
   const width = Math.abs(end.x - start.x),
     height = Math.abs(end.y - start.y);
-  if (width < 0.008 || height < 0.008) return { ...start, width: 0, height: 0, text: "" };
+  if (width < minimumRegionEdge || height < minimumRegionEdge)
+    return { ...start, width: 0, height: 0, text: "" };
   return { x: Math.min(end.x, start.x), y: Math.min(end.y, start.y), width, height, text: "" };
 }
-export function imageMedia(bytes: Uint8Array) {
+function imageMedia(bytes: Uint8Array) {
   const head = String.fromCharCode(...bytes.subarray(0, 12));
   if (head.startsWith("\x89PNG")) return "image/png";
   if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
@@ -22,21 +32,21 @@ export function imageMedia(bytes: Uint8Array) {
   return undefined;
 }
 export function pictureUri(bytes: Uint8Array) {
-  if (bytes.byteLength > 5 * 1024 * 1024) throw new Error("Image too large");
+  if (bytes.byteLength > attachmentLimits.fileBytes) throw new Error("Image too large");
   const mime = imageMedia(bytes);
   if (!mime) throw new Error("Invalid image");
   const pieces = [];
-  for (let offset = 0; offset < bytes.length; offset += 16384)
-    pieces.push(String.fromCharCode(...bytes.subarray(offset, offset + 16384)));
+  for (let offset = 0; offset < bytes.length; offset += encodingChunkBytes)
+    pieces.push(String.fromCharCode(...bytes.subarray(offset, offset + encodingChunkBytes)));
   return "data:" + mime + ";base64," + btoa(pieces.join(""));
 }
 function drawNote(ctx: CanvasRenderingContext2D, note: ImageMark, index: number) {
   const { width, height } = ctx.canvas;
-  const radius = Math.max(6, Math.round(Math.min(width, height) / 42));
+  const radius = Math.max(minimumMarkerRadius, Math.round(Math.min(width, height) / 42));
   const x = note.x * width,
     y = note.y * height;
   ctx.strokeStyle = "#216bfa";
-  ctx.lineWidth = Math.max(2, radius / 5);
+  ctx.lineWidth = Math.max(minimumStrokeWidth, radius / 5);
   if (note.width) ctx.strokeRect(x, y, note.width * width, note.height * height);
   const px = Math.max(radius, Math.min(width - radius, x));
   const py = Math.max(radius, Math.min(height - radius, y));
@@ -63,7 +73,7 @@ export function annotatedImage(img: HTMLImageElement, marks: readonly ImageMark[
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     marks.forEach((mark, index) => drawNote(ctx, mark, index));
     const png = canvas.toDataURL("image/png");
-    if (png.length < 6990500) return png;
+    if (png.length < maximumPngChars) return png;
     return canvas.toDataURL("image/jpeg", 0.9);
   } finally {
     canvas.width = 0;

@@ -1,3 +1,21 @@
+import { browserLimits, isWebScheme } from "@solir/stave";
+
+const maximumResourceBytes = 3 * 1024 * 1024;
+const maximumContentItems = 64;
+const maximumMessageBytes = 32768;
+const maximumFrameHeight = 720;
+const minimumFrameHeight = 116;
+const maximumRequestChars = 128;
+const appMethod = {
+  openLink: "ui/open-link",
+  message: "ui/message",
+  updateModelContext: "ui/update-model-context",
+  initialized: "ui/notifications/initialized",
+  sizeChanged: "ui/notifications/size-changed",
+  initialize: "ui/initialize",
+  ping: "ping",
+} as const;
+
 type Dict = Record<string, unknown>;
 type Send = (body: Dict) => void;
 export type AppSource = {
@@ -12,7 +30,7 @@ export type AppRequest = {
   readonly text: string;
   readonly finish: (accepted: boolean) => void;
 };
-export type AppHooks = {
+type AppHooks = {
   readonly send: Send;
   readonly ready: () => void;
   readonly resize: (n: number) => void;
@@ -22,7 +40,7 @@ function object(value: unknown): value is Dict {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 export function readApp(bytes: Uint8Array): AppSource {
-  if (bytes.byteLength > 3 * 1024 * 1024) throw new Error("Resource too large");
+  if (bytes.byteLength > maximumResourceBytes) throw new Error("Resource too large");
   const data: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   if (
     !object(data) ||
@@ -36,10 +54,10 @@ export function readApp(bytes: Uint8Array): AppSource {
 }
 
 function link(params: Dict) {
-  if (typeof params.url !== "string" || params.url.length > 4096) return;
+  if (typeof params.url !== "string" || params.url.length > browserLimits.urlChars) return;
   try {
     const value = new URL(params.url);
-    if (value.username || value.password || !["http:", "https:"].includes(value.protocol)) return;
+    if (value.username || value.password || !isWebScheme(value.protocol)) return;
     return value.href;
   } catch {
     return;
@@ -48,22 +66,22 @@ function link(params: Dict) {
 
 function messageText(params: Dict) {
   const content = params.content;
-  if (!Array.isArray(content) || content.length > 64) return;
+  if (!Array.isArray(content) || content.length > maximumContentItems) return;
   const fragments = [];
   let bytes = 0;
   for (const entry of content) {
     if (!object(entry) || entry.type !== "text" || typeof entry.text !== "string") return;
     bytes += new TextEncoder().encode(entry.text).length;
-    if (bytes > 32768) return;
+    if (bytes > maximumMessageBytes) return;
     fragments.push(entry.text);
   }
   return fragments.join("\n").trim();
 }
 
 function proposal(method: string, params: Dict) {
-  if (method === "ui/open-link") return { kind: "link" as const, text: link(params) };
-  if (method === "ui/message") return { kind: "message" as const, text: messageText(params) };
-  if (method === "ui/update-model-context")
+  if (method === appMethod.openLink) return { kind: "link" as const, text: link(params) };
+  if (method === appMethod.message) return { kind: "message" as const, text: messageText(params) };
+  if (method === appMethod.updateModelContext)
     return { kind: "context" as const, text: messageText(params) };
   return undefined;
 }
@@ -95,7 +113,7 @@ export function appChannel(source: AppSource, hooks: AppHooks, wide: boolean, th
     });
   }
   function notify(method: string, params: Dict) {
-    if (method === "ui/notifications/initialized" && phase === "waiting") {
+    if (method === appMethod.initialized && phase === "waiting") {
       phase = "ready";
       hooks.ready();
       post("ui/notifications/tool-input", { arguments: source.input ?? {} });
@@ -104,17 +122,19 @@ export function appChannel(source: AppSource, hooks: AppHooks, wide: boolean, th
     }
     if (
       phase === "ready" &&
-      method === "ui/notifications/size-changed" &&
+      method === appMethod.sizeChanged &&
       typeof params.height === "number" &&
       Number.isFinite(params.height)
     )
-      hooks.resize(Math.min(720, Math.max(116, Math.ceil(params.height))));
+      hooks.resize(
+        Math.min(maximumFrameHeight, Math.max(minimumFrameHeight, Math.ceil(params.height)))
+      );
   }
   function request(id: number | string, method: string, params: Dict) {
     const error = (code: number, message: string) =>
       hooks.send({ jsonrpc: "2.0", id, error: { code, message } });
-    if (method === "ui/initialize" && phase === "start") return initialize(id);
-    if (method === "ping") return hooks.send({ jsonrpc: "2.0", id, result: {} });
+    if (method === appMethod.initialize && phase === "start") return initialize(id);
+    if (method === appMethod.ping) return hooks.send({ jsonrpc: "2.0", id, result: {} });
     if (phase !== "ready" || pending) return error(-32000, "App not ready");
     const next = proposal(method, params);
     if (!next?.text) return error(-32601, "Operation unavailable");
@@ -158,7 +178,7 @@ export function appChannel(source: AppSource, hooks: AppHooks, wide: boolean, th
 
 function validId(id: unknown): id is string | number {
   return (
-    (typeof id === "string" && id.length <= 128) ||
+    (typeof id === "string" && id.length <= maximumRequestChars) ||
     (typeof id === "number" && Number.isSafeInteger(id))
   );
 }

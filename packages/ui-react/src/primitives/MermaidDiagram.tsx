@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { useI18n } from "../i18n";
 
-export interface MermaidDiagramProps {
+interface MermaidDiagramProps {
   readonly code: string;
 }
 

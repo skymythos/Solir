@@ -1,5 +1,7 @@
 import { isTableStart, parseTableBlock, type TableAlign } from "./markdownTable";
 
+const maximumListDepth = 2;
+
 export type { TableAlign } from "./markdownTable";
 
 export interface MarkdownListItem {
@@ -77,7 +79,7 @@ function consumeCodeFence(
 function measureIndentLevel(rawLine: string): number {
   const match = /^(\s*)/.exec(rawLine);
   const spaces = match?.[1]?.length ?? 0;
-  return Math.min(Math.floor(spaces / 2), 2);
+  return Math.min(Math.floor(spaces / 2), maximumListDepth);
 }
 
 function parseListItem(text: string, ordered: boolean, indent: number): MarkdownListItem {

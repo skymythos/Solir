@@ -1,5 +1,7 @@
 import type { ConversationMatch, StaveState } from "@solir/stave";
 
+const minimumScrollInset = 48;
+
 export const sideSelector = '[data-testid="solir-side-chat"]';
 
 function renderedText(node: HTMLElement) {
@@ -60,7 +62,7 @@ function showRange(row: HTMLElement, range?: Range) {
   const bounds = viewport.getBoundingClientRect();
   const rect = range?.getBoundingClientRect?.() ?? row.getBoundingClientRect();
   if (rect.top >= bounds.top + 48 && rect.bottom <= bounds.bottom) return;
-  viewport.scrollTop += rect.top - bounds.top - Math.max(48, bounds.height * 0.26);
+  viewport.scrollTop += rect.top - bounds.top - Math.max(minimumScrollInset, bounds.height * 0.26);
 }
 
 function highlightKey(el: HTMLElement) {

@@ -3,6 +3,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useStaveGraph } from "./StaveContext";
 import type { StreamBlock } from "@solir/protocol";
 
+const appMethod = { solirAppReady: "solir/app-ready", solirAppMount: "solir/app-mount" } as const;
+
 const offlinePolicy =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; media-src data: blob:; worker-src 'none'; form-action 'none'; base-uri 'none'";
 function inlinePage(page: string) {
@@ -41,7 +43,7 @@ export function useAppSource(block: StreamBlock) {
 }
 
 export function useAppFrame(source: AppSource, wide: boolean) {
-  const { desktop } = useStaveGraph();
+  const { desktop, scheduler } = useStaveGraph();
   const [review, ask] = useState<AppRequest>();
   const [height, resize] = useState(244);
   const [status, show] = useState<"loading" | "ready" | "timeout">("loading");
@@ -50,7 +52,10 @@ export function useAppFrame(source: AppSource, wide: boolean) {
       if (!frame) return;
       const host = frame.ownerDocument.defaultView;
       if (!host) return;
-      const timer = host.setTimeout(() => show("timeout"), 5000);
+      const timer = scheduler.schedule("appHandshake", () => {
+        detach();
+        show("timeout");
+      });
       const dark = host.matchMedia?.("(prefers-color-scheme: dark)").matches;
       const send = (body: object) => frame.contentWindow?.postMessage(body, "*");
       const channel = appChannel(
@@ -60,7 +65,7 @@ export function useAppFrame(source: AppSource, wide: boolean) {
           review: ask,
           resize,
           ready() {
-            host.clearTimeout(timer);
+            timer.cancel();
             show("ready");
           },
         },
@@ -71,9 +76,9 @@ export function useAppFrame(source: AppSource, wide: boolean) {
       const receive = (event: MessageEvent) => {
         if (event.source !== frame.contentWindow || event.origin !== "null") return;
         if (waiting) {
-          if (event.data?.method !== "solir/app-ready") return;
+          if (event.data?.method !== appMethod.solirAppReady) return;
           waiting = false;
-          send({ method: "solir/app-mount", html: source.html });
+          send({ method: appMethod.solirAppMount, html: source.html });
           return;
         }
         channel.receive(event.data);
@@ -81,13 +86,14 @@ export function useAppFrame(source: AppSource, wide: boolean) {
       host.addEventListener("message", receive);
       if (desktop.appFrame) frame.src = desktop.appFrame;
       else frame.srcdoc = inlinePage(source.html);
-      return () => {
-        host.clearTimeout(timer);
+      const detach = () => {
+        timer.cancel();
         host.removeEventListener("message", receive);
         channel.close();
       };
+      return detach;
     },
-    [source, wide, desktop.appFrame]
+    [source, wide, desktop.appFrame, scheduler]
   );
   return { review, clear: () => ask(undefined), height, status, mount };
 }

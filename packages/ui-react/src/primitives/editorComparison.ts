@@ -4,6 +4,8 @@ import { getChunks, goToNextChunk, goToPreviousChunk, unifiedMergeView } from "@
 import { EditorView } from "@codemirror/view";
 import { useI18n } from "../i18n";
 
+const editorDiffBudget = { scanLimit: 1000, timeout: 100 } as const;
+
 export interface ComparisonPosition {
   index: number;
   count: number;
@@ -54,7 +56,7 @@ export function useEditorComparison(
     const part = compartment.current;
     const merge = unifiedMergeView({
       original,
-      diffConfig: { scanLimit: 1000, timeout: 100 },
+      diffConfig: editorDiffBudget,
       mergeControls: !readOnly && controls(accept, reject),
     });
     let last: ComparisonPosition | undefined;

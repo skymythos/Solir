@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { SOLIR_I18N_RESOURCES } from "@solir/i18n";
+import { SOLIR_I18N_RESOURCES } from "@solir/i18n";
 
 export type MessageKey = keyof (typeof SOLIR_I18N_RESOURCES)["en-US"]["web"];
 export type MessageVars = Readonly<Record<string, string | number>>;
@@ -17,4 +17,15 @@ export function useI18n() {
     locale: i18n.language,
     isZh,
   };
+}
+
+export function resolveDynamicText(
+  t: TranslateFn,
+  rawKey: string | undefined,
+  fallback: string
+): string {
+  if (!rawKey) return fallback;
+  const catalog = SOLIR_I18N_RESOURCES["en-US"].web;
+  if (Object.hasOwn(catalog, rawKey)) return t(rawKey as MessageKey);
+  return rawKey;
 }

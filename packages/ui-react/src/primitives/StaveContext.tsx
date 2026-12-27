@@ -17,11 +17,12 @@ import type {
   StaveObjectGraph,
   StaveState,
 } from "@solir/stave";
+import type { Source } from "./ideContext";
 import { NativeRegistryProvider } from "./NativeComponentRegistry";
 
 class EditorBinding {
-  current: import("./ideContext").Source | null = null;
-  bind(source: import("./ideContext").Source) {
+  current: Source | null = null;
+  bind(source: Source) {
     this.current = source;
     return () => {
       if (this.current === source) this.current = null;

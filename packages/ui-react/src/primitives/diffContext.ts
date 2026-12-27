@@ -1,6 +1,8 @@
 import type { ReviewContext } from "@solir/stave";
 import type { ParsedDiffLine, ReviewGap } from "./diffPatch";
 
+const contextLines = 3;
+
 type Row = ParsedDiffLine;
 type Edge = { old: number; next: number };
 type Gap = ReviewGap & { from: Edge; at: number; raw?: readonly string[] };
@@ -105,7 +107,7 @@ function visibleEdges(gap: Gap, context: ReviewContext | true) {
   const edges = context.edges.get(gap.index);
   const up = Math.min(count, edges?.up ?? 0);
   const down = Math.min(count - up, edges?.down ?? 0);
-  if (count - up - down <= 3) return { up: count - down, down };
+  if (count - up - down <= contextLines) return { up: count - down, down };
   return { up, down };
 }
 
@@ -139,7 +141,10 @@ function addGap(view: Expansion, gap: Gap, line: Row) {
 }
 
 function mayHaveTail(last: Section) {
-  return last.body.length >= 3 && last.body.slice(-3).every((row) => row.kind === "ctx");
+  return (
+    last.body.length >= contextLines &&
+    last.body.slice(-contextLines).every((row) => row.kind === "ctx")
+  );
 }
 
 function assembled(groups: Section[], gaps: Gap[], view: Expansion) {

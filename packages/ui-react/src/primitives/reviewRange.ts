@@ -1,3 +1,4 @@
+import { reviewLimits } from "@solir/stave";
 import type { ReviewAnchor } from "@solir/stave";
 import type { ParsedDiffLine } from "./diffPatch";
 
@@ -34,7 +35,7 @@ export function indexReviewLines(filePath: string, lines: readonly ParsedDiffLin
     if (
       !Number.isSafeInteger(lineStart) ||
       !Number.isSafeInteger(lineNumber) ||
-      lineNumber - lineStart >= 1000
+      lineNumber - lineStart >= reviewLimits.rangeLines
     )
       return;
     const rows: ParsedDiffLine[] = [];

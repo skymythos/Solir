@@ -1,3 +1,7 @@
+const firstLowSurrogate = 0xdc00;
+const lastLowSurrogate = 0xdfff;
+const captureLimit = 100;
+
 export type SearchFlags = { query: string; sensitive: boolean; whole: boolean; regex: boolean };
 export type SearchHit = { from: number; to: number; groups?: readonly (string | undefined)[] };
 export type SearchFailure = "invalid" | "slow" | "noRegex";
@@ -14,7 +18,7 @@ const word = /^[\p{L}\p{N}\p{M}_]/u;
 
 function partOfWord(text: string, from: number, to: number) {
   const previous = text.charCodeAt(from - 1);
-  const start = from - 1 - Number(previous >= 0xdc00 && previous <= 0xdfff);
+  const start = from - 1 - Number(previous >= firstLowSurrogate && previous <= lastLowSurrogate);
   return (start >= 0 && word.test(text.slice(start, from))) || word.test(text.slice(to, to + 2));
 }
 
@@ -38,7 +42,7 @@ function collectMatches(
     if (from === to || (options.whole && partOfWord(text, from, to))) continue;
     if (hits.length >= limit) return { hits, clipped: true };
     const hit: SearchHit = { from, to };
-    if (options.regex) hit.groups = match.slice(0, 100);
+    if (options.regex) hit.groups = match.slice(0, captureLimit);
     hits.push(hit);
   }
   return { hits };

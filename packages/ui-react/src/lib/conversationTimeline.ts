@@ -1,11 +1,17 @@
 import type { StreamBlock, StreamBlockKind } from "@solir/protocol";
 
+export const timelineExcerptLength = 160;
+const timelineTitleLength = 110;
+const timelineLabelLength = 88;
+const focalDistance = 0.5;
+const cardInset = 8;
+
 export const TIMELINE_TICK_PITCH_PX = 10;
-export const FISHEYE_RADIUS_STEPS = 3.5;
-export const TICK_MIN_WIDTH_PX = 6;
-export const TICK_ACTIVE_IDLE_WIDTH_PX = 14;
-export const TICK_BOOKMARK_IDLE_WIDTH_PX = 10;
-export const TICK_MAX_WIDTH_PX = 26;
+const FISHEYE_RADIUS_STEPS = 3.5;
+const TICK_MIN_WIDTH_PX = 6;
+const TICK_ACTIVE_IDLE_WIDTH_PX = 14;
+const TICK_BOOKMARK_IDLE_WIDTH_PX = 10;
+const TICK_MAX_WIDTH_PX = 26;
 
 export interface TimelineTurnItem {
   readonly id: string;
@@ -18,7 +24,7 @@ export interface TimelineTurnItem {
   readonly createdAt: string;
 }
 
-export interface FisheyeTickStyle {
+interface FisheyeTickStyle {
   readonly widthPx: number;
   readonly opacity: number;
   readonly isFocal: boolean;
@@ -65,13 +71,13 @@ function isUserTurnStart(block: StreamBlock): boolean {
 
 function extractPromptTitle(block: StreamBlock): string {
   if (!isUserTurnStart(block) && block.title) {
-    const title = stripInlineMarkdown(block.title, 110);
+    const title = stripInlineMarkdown(block.title, timelineTitleLength);
     if (title) return title;
   }
-  const cleaned = stripInlineMarkdown(block.content, 110);
+  const cleaned = stripInlineMarkdown(block.content, timelineTitleLength);
   if (cleaned) return cleaned;
   if (block.title) {
-    const title = stripInlineMarkdown(block.title, 110);
+    const title = stripInlineMarkdown(block.title, timelineTitleLength);
     if (title) return title;
   }
   const firstAttachment = block.meta?.attachments?.[0];
@@ -108,7 +114,7 @@ function resolveTurnSubtitle(group: readonly StreamBlock[]): string | null {
     if (!extractor) continue;
     const raw = extractor(block);
     if (!raw) continue;
-    const label = stripInlineMarkdown(raw, 88);
+    const label = stripInlineMarkdown(raw, timelineLabelLength);
     if (!label) continue;
     bestPriority = priority;
     bestLabel = label;
@@ -117,7 +123,7 @@ function resolveTurnSubtitle(group: readonly StreamBlock[]): string | null {
 }
 
 function toPreviewFallback(content: string): string | null {
-  const text = stripInlineMarkdown(content, 160);
+  const text = stripInlineMarkdown(content, timelineExcerptLength);
   if (text) return text;
   return null;
 }
@@ -139,7 +145,7 @@ function resolveTurnPreview(group: readonly StreamBlock[]): {
     if (block.kind === "notice" && block.content.trim()) {
       return {
         previewBlockId: null,
-        previewFallback: stripInlineMarkdown(block.content, 160),
+        previewFallback: stripInlineMarkdown(block.content, timelineExcerptLength),
       };
     }
   }
@@ -223,7 +229,7 @@ export function computeFisheyeTickStyle(args: {
   return {
     widthPx: Math.round(rawWidth * 10) / 10,
     opacity: Math.round((0.32 + 0.68 * influence) * 100) / 100,
-    isFocal: dist < 0.5,
+    isFocal: dist < focalDistance,
   };
 }
 
@@ -242,7 +248,7 @@ export function computePreviewCardTop(args: {
   readonly containerHeight: number;
   readonly cardEstimatedHeight: number;
 }): number {
-  const maxTop = Math.max(8, args.containerHeight - args.cardEstimatedHeight - 8);
+  const maxTop = Math.max(cardInset, args.containerHeight - args.cardEstimatedHeight - cardInset);
   const centered = args.tickCenterY - args.cardEstimatedHeight / 2;
-  return Math.round(Math.max(8, Math.min(maxTop, centered)));
+  return Math.round(Math.max(cardInset, Math.min(maxTop, centered)));
 }

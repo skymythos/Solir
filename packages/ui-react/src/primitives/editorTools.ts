@@ -1,3 +1,4 @@
+import { commitWidth } from "@solir/protocol";
 import { StateEffect, StateField } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import { Decoration, EditorView, gutter, GutterMarker } from "@codemirror/view";
@@ -62,7 +63,7 @@ export interface EditorTools {
   replace: (hits: readonly SearchHit[], value: string) => void;
 }
 
-export function bindEditor(view: EditorView): EditorTools {
+function bindEditor(view: EditorView): EditorTools {
   return {
     range: () => ({
       text: view.state.doc.toString(),
@@ -166,7 +167,10 @@ function marker(item: FileAttribution, uncommitted: string) {
   if (/^0+$/.test(item.commit)) return new AttributionMarker(uncommitted, uncommitted);
   const date = new Date(item.timestamp * 1000).toLocaleDateString();
   const details = [item.author + " · " + date, item.commit, item.summary].join("\n");
-  return new AttributionMarker(details, item.commit.slice(0, 7) + " " + item.author);
+  return new AttributionMarker(
+    details,
+    item.commit.slice(0, commitWidth.short) + " " + item.author
+  );
 }
 
 export function blameGutter(records: readonly FileAttribution[] | undefined, uncommitted: string) {

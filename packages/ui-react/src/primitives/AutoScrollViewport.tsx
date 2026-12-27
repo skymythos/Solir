@@ -18,10 +18,12 @@ import {
 } from "./viewPosition";
 import { cn } from "../lib/utils";
 
-export const ReadingHistory = createContext(false);
-export { DETACH_STICK_BOTTOM_EVENT, REATTACH_STICK_BOTTOM_EVENT } from "./viewPosition";
+const scrollTolerance = 0.5;
 
-export type ScrollToBlockHandler = (blockId: string, reducedMotion: boolean) => boolean;
+export const ReadingHistory = createContext(false);
+export { DETACH_STICK_BOTTOM_EVENT } from "./viewPosition";
+
+type ScrollToBlockHandler = (blockId: string, reducedMotion: boolean) => boolean;
 
 const viewportBlockScrollHandlers = new WeakMap<HTMLDivElement, ScrollToBlockHandler>();
 
@@ -155,7 +157,7 @@ function attachAutoScrollObserver(args: {
       return;
     }
     if (node.dataset.following === "false" && bottom > 0) return;
-    if (Math.abs(node.scrollTop - bottom) > 0.5) node.scrollTop = bottom;
+    if (Math.abs(node.scrollTop - bottom) > scrollTolerance) node.scrollTop = bottom;
     manual = false;
     pinnedTop = node.scrollTop;
     pinnedHeight = node.scrollHeight;

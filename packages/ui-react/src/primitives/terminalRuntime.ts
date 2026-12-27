@@ -9,6 +9,9 @@ import { attachTerminalKeys } from "./terminalKeys";
 import type { SearchFlags } from "./findMatches";
 import { terminalTheme, matchColors, watchTheme } from "./terminalTheme";
 
+const minimumContrastRatio = 4.5;
+const scrollbackLines = 10_000;
+
 interface Callbacks {
   readonly failed: () => void;
   readonly destination: (href: string) => void;
@@ -30,9 +33,9 @@ function createTerminal(links: ReturnType<typeof terminalLinks>) {
     fontFamily: '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace',
     letterSpacing: 0,
     lineHeight: 1.2,
-    scrollback: 10000,
+    scrollback: scrollbackLines,
     theme: terminalTheme(),
-    minimumContrastRatio: 4.5,
+    minimumContrastRatio,
     disableStdin: true,
   });
   const fit = new FitAddon();

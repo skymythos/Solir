@@ -1,6 +1,6 @@
 export type TableAlign = "left" | "center" | "right";
 
-export interface ParsedTableResult {
+interface ParsedTableResult {
   readonly headers: readonly string[];
   readonly alignments: readonly TableAlign[];
   readonly rows: ReadonlyArray<readonly string[]>;

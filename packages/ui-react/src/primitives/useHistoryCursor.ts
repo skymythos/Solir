@@ -1,6 +1,9 @@
 import { useCallback, useEffect, type RefObject } from "react";
 import { useSlice, useDispatch } from "./StaveContext";
 import { DETACH_STICK_BOTTOM_EVENT } from "./AutoScrollViewport";
+
+const preloadDistance = 140;
+
 export function useConversationHistory(sid: string) {
   const dispatch = useDispatch();
   const session = useSlice((s) => s.sessions.find((item) => item.id === sid));
@@ -35,7 +38,7 @@ export function useHistoryCursor(viewportRef: RefObject<HTMLDivElement | null>, 
     const scroll = () => {
       const earlier = node.scrollTop < previous;
       previous = node.scrollTop;
-      if (earlier && previous < 140 && node.dataset.following === "false") load();
+      if (earlier && previous < preloadDistance && node.dataset.following === "false") load();
     };
     node.addEventListener("scroll", scroll, { passive: true });
     return () => node.removeEventListener("scroll", scroll);

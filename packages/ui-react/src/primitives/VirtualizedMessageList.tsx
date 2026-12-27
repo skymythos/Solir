@@ -6,7 +6,7 @@ import {
   registerViewportBlockScrollHandler,
 } from "./AutoScrollViewport";
 
-export interface VirtualizedMessageListProps<T> {
+interface VirtualizedMessageListProps<T> {
   readonly items: readonly T[];
   readonly viewportRef: RefObject<HTMLDivElement | null>;
   readonly getItemKey: (item: T) => string;

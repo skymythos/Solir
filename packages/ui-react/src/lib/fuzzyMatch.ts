@@ -1,3 +1,5 @@
+const maximumFuzzyScore = 58;
+
 const WORD_BOUNDARY_RE = /[\s/._:-]/;
 
 function normalizeSearchText(value: string): string {
@@ -22,7 +24,7 @@ function scoreSubsequence(token: string, target: string): number {
     qi += 1;
   }
   if (qi < token.length) return 0;
-  return Math.min(58, 12 + score);
+  return Math.min(maximumFuzzyScore, 12 + score);
 }
 
 export function scoreFuzzyToken(rawToken: string, rawTarget: string): number {

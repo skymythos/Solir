@@ -2,6 +2,8 @@ import { useMemo, useState, type UIEvent } from "react";
 import { useI18n } from "../i18n";
 import { parseDelimitedGrid } from "./csvParser";
 
+const maximumTableColumns = 256;
+
 const ROW_HEIGHT_PX = 28;
 const VISIBLE_WINDOW_ROWS = 48;
 const OVERSCAN_ROWS = 10;
@@ -35,7 +37,7 @@ export function DelimitedTablePreview({
   const { t } = useI18n();
   const [scrollTop, setScrollTop] = useState(0);
   const grid = useMemo(() => parseDelimitedGrid(content, delimiter), [content, delimiter]);
-  if (grid.columnCount > 256)
+  if (grid.columnCount > maximumTableColumns)
     return (
       <p className="m-auto p-4 text-center text-xs text-muted-foreground">
         {t("preview.tableLarge")}

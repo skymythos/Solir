@@ -1,22 +1,26 @@
 import { tokenizeMarkdownInline, type MarkdownInlineToken } from "./markdownInline";
+
+const defaultQuoteLength = 600;
+const minimumParseWindow = 4096;
+
 function plainToken(token: MarkdownInlineToken) {
   if (token.type === "link") return token.label;
   if (token.type === "code") return token.code;
   if (token.type === "text") return token.text;
   return token.content;
 }
-export function messageExcerpt(text: string, limit = 600) {
-  const summary = tokenizeMarkdownInline(text.slice(0, Math.max(4096, limit * 4)))
+export function messageExcerpt(text: string, limit = defaultQuoteLength) {
+  const summary = tokenizeMarkdownInline(text.slice(0, Math.max(minimumParseWindow, limit * 4)))
     .map(plainToken)
     .join("");
   return buildQuoteExcerpt(summary, limit);
 }
-export interface SplitLeadingQuoteResult {
+interface SplitLeadingQuoteResult {
   readonly quoteLines: readonly string[];
   readonly body: string;
 }
 
-export function buildQuoteExcerpt(raw: string, maxChars = 600): string {
+export function buildQuoteExcerpt(raw: string, maxChars = defaultQuoteLength): string {
   const collapsed = raw.trim().replace(/\n{3,}/g, "\n\n");
   if (!collapsed) return "";
   let characters: string[];
@@ -54,4 +58,10 @@ export function splitLeadingQuote(content: string): SplitLeadingQuoteResult {
     return { quoteLines: [], body: content };
   }
   return { quoteLines, body };
+}
+
+export function previewSnippet(raw: string, limit: number): string {
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  if (normalized.length <= limit) return normalized;
+  return normalized.slice(0, limit - 1) + "…";
 }

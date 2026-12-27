@@ -1,4 +1,7 @@
-import { formatToolContent } from "./formatToolContent";
+import { toolDisplayBytes, formatToolContent } from "./formatToolContent";
+
+const maximumColumns = 12;
+const maximumRows = 100;
 
 type Cell = string | number | boolean | null;
 type Row = Record<string, Cell>;
@@ -7,7 +10,7 @@ function simpleRow(value: unknown): value is Row {
   const fields = Object.values(value);
   return (
     fields.length > 0 &&
-    fields.length <= 12 &&
+    fields.length <= maximumColumns &&
     fields.every((x) => x === null || ["string", "boolean", "number"].includes(typeof x))
   );
 }
@@ -22,7 +25,7 @@ function records(value: unknown): readonly Row[] | undefined {
   if (validRows(list)) return list;
 }
 export function toolTable(output: string) {
-  if (output.length > 192 * 1024) return;
+  if (output.length > toolDisplayBytes) return;
   const start = output.lastIndexOf("\n\n");
   let value = output;
   if (start >= 0) value = output.slice(start + 2);
@@ -31,12 +34,12 @@ export function toolTable(output: string) {
     const rows = records(JSON.parse(value));
     if (!rows) return;
     const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-    if (columns.length > 12) return;
+    if (columns.length > maximumColumns) return;
     return {
       prefix: output.slice(0, output.length - value.length).trim(),
       columns,
-      rows: rows.slice(0, 100),
-      truncated: rows.length > 100,
+      rows: rows.slice(0, maximumRows),
+      truncated: rows.length > maximumRows,
     };
   } catch {
     return;

@@ -1,4 +1,7 @@
-export interface FormattedToolContent {
+export const toolDisplayBytes = 192 * 1024;
+const minimumJsonChars = 2;
+
+interface FormattedToolContent {
   readonly args?: string;
   readonly output?: string;
   readonly raw?: string;
@@ -20,7 +23,7 @@ function tryParseJson(raw: string): { ok: true; value: unknown } | { ok: false }
 
 function stripOuterQuotes(cmd: string): string {
   const trimmed = cmd.trim();
-  if (trimmed.length < 2) return trimmed;
+  if (trimmed.length < minimumJsonChars) return trimmed;
   const first = trimmed[0];
   const last = trimmed[trimmed.length - 1];
   if ((first === '"' && last === '"') || (first === "'" && last === "'")) {
@@ -39,7 +42,7 @@ function formatJsonValue(value: unknown): string | null {
   if (typeof value !== "object" || value === null) return null;
   try {
     const compact = JSON.stringify(value);
-    if (compact.length > 192 * 1024) return compact;
+    if (compact.length > toolDisplayBytes) return compact;
     return JSON.stringify(value, null, 2);
   } catch {
     return null;

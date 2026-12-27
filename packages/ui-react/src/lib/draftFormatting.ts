@@ -5,7 +5,7 @@ export interface DraftRange {
 }
 
 export const styles = ["paragraph", "h1", "h2", "h3", "ordered", "unordered"] as const;
-export type TextStyle = (typeof styles)[number];
+type TextStyle = (typeof styles)[number];
 export const marks = { bold: "**", italic: "_", code: "`" };
 export type TextMark = keyof typeof marks;
 

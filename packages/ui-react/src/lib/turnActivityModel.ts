@@ -1,3 +1,4 @@
+import { turnPhase } from "@solir/protocol";
 import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import {
   classifyBlockRole,
@@ -5,25 +6,13 @@ import {
   countExplorations,
   formatShortDuration,
   isBlockFailed,
-  isDescriptorFailed,
   isExplorationBlock,
-  type ActivityBlockItem,
   type ActivityRenderItem,
   type ExplorationRollupItem,
   type TurnBlockRole,
 } from "./turnActivityClassify";
 
-export {
-  classifyBlockRole,
-  formatShortDuration,
-  isBlockFailed,
-  isDescriptorFailed,
-  isExplorationBlock,
-  type ActivityBlockItem,
-  type ActivityRenderItem,
-  type ExplorationRollupItem,
-  type TurnBlockRole,
-};
+export { formatShortDuration, isBlockFailed, type ActivityRenderItem, type ExplorationRollupItem };
 
 export interface TurnActivityGroupNode {
   readonly kind: "activity_group";
@@ -90,7 +79,7 @@ function resolveTurnRoles(
   if (lastWorkIdx < 0) return roles;
   return roles.map((role, idx) => {
     const blk = turnBlocks[idx];
-    if (role === "final" && idx < lastWorkIdx && blk?.phase !== "final_answer") {
+    if (role === "final" && idx < lastWorkIdx && blk?.phase !== turnPhase.finalAnswer) {
       return "commentary";
     }
     return role;
