@@ -1,7 +1,30 @@
 import WebKit
 
-final class BrowserNavigationObserver: NSObject, WKNavigationDelegate {
-    private let downstream: WKNavigationDelegate?
+class BrowserDelegateForwarder: NSObject {
+    private(set) var forwardedDelegate: NSObjectProtocol?
+
+    init(forwarding delegate: NSObjectProtocol?) {
+        forwardedDelegate = delegate
+        super.init()
+    }
+
+    @MainActor
+    func stopForwarding() {
+        forwardedDelegate = nil
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || forwardedDelegate?.responds(to: selector) == true
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        if forwardedDelegate?.responds(to: selector) == true { return forwardedDelegate }
+        return super.forwardingTarget(for: selector)
+    }
+}
+
+final class BrowserNavigationObserver: BrowserDelegateForwarder, WKNavigationDelegate {
+    private var downstream: WKNavigationDelegate? { forwardedDelegate as? WKNavigationDelegate }
     private let report: @MainActor ([String: Any]) -> Void
     private var latest: WKNavigation?
     private var completed = false
@@ -12,21 +35,11 @@ final class BrowserNavigationObserver: NSObject, WKNavigationDelegate {
 
     @MainActor
     init(view: WKWebView, access: BrowserAccess?, check: @escaping BrowserCheck, report: @escaping @MainActor ([String: Any]) -> Void) {
-        self.downstream = view.navigationDelegate
         self.report = report
         self.access = access
         self.check = check
-        super.init()
+        super.init(forwarding: view.navigationDelegate)
         view.navigationDelegate = self
-    }
-
-    override func responds(to selector: Selector!) -> Bool {
-        super.responds(to: selector) || downstream?.responds(to: selector) == true
-    }
-
-    override func forwardingTarget(for selector: Selector!) -> Any? {
-        if downstream?.responds(to: selector) == true { return downstream }
-        return super.forwardingTarget(for: selector)
     }
 
     @MainActor

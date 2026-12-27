@@ -1,6 +1,10 @@
 use std::sync::Mutex;
 use tauri::{Manager, Webview};
 
+pub(crate) const SESSION_ID_LIMIT: usize = 255;
+#[cfg(any(test, target_os = "macos"))]
+const FRAGMENT_LIMIT: usize = 1024;
+
 #[derive(Default)]
 pub struct Pending(Mutex<Option<String>>);
 
@@ -17,7 +21,7 @@ fn accepted(url: &tauri::Url) -> bool {
     }
     let id = url.path().strip_prefix('/').unwrap_or_default();
     if id.is_empty()
-        || id.len() > 255
+        || id.len() > SESSION_ID_LIMIT
         || id.contains("..")
         || id.starts_with('.')
         || !id
@@ -28,7 +32,7 @@ fn accepted(url: &tauri::Url) -> bool {
     }
     url.fragment().is_none_or(|part| {
         !part.is_empty()
-            && part.len() <= 1024
+            && part.len() <= FRAGMENT_LIMIT
             && part
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"-_:.%".contains(&c))

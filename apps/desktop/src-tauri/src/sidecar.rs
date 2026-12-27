@@ -1,15 +1,22 @@
+use crate::native_wait::{self, Receipt};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+
+const KEY_FILE_LIMIT: u64 = 66;
+const SOCKET_PATH_LIMIT: usize = 96;
+const PERSIST_SECRETS: &str = "secrets.persist";
 
 use crate::{approval, bridge::KeychainVault};
 use ed25519_dalek::{Signer, SigningKey};
 use rand::rngs::OsRng;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+
+mod computer_use;
+pub use computer_use::{ComputerUseHostStatus, ComputerUseSidecar};
 
 struct Stream {
     tag: String,
@@ -67,7 +74,7 @@ fn load_or_create_host_signing_key() -> Result<SigningKey, String> {
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             let meta = path.symlink_metadata().map_err(|e| e.to_string())?;
-            if !meta.is_file() || meta.len() > 66 {
+            if !meta.is_file() || meta.len() > KEY_FILE_LIMIT {
                 return Err("Invalid host signing key file".into());
             }
             #[cfg(unix)]
@@ -89,7 +96,7 @@ fn load_or_create_host_signing_key() -> Result<SigningKey, String> {
 fn socket_path() -> String {
     let name = format!("solir-{:016x}.sock", rand::random::<u64>());
     let preferred = resolve_solir_home().join("run").join(&name);
-    if preferred.as_os_str().len() <= 96 {
+    if preferred.as_os_str().len() <= SOCKET_PATH_LIMIT {
         return preferred.to_string_lossy().into_owned();
     }
     std::env::temp_dir()
@@ -116,7 +123,7 @@ struct PersistSecrets {
 fn persist_line(vault: &KeychainVault, line: &str) -> Result<(), String> {
     let message: PersistSecrets =
         serde_json::from_str(line).map_err(|_| "Invalid sidecar control message")?;
-    if message.op != "secrets.persist" {
+    if message.op != PERSIST_SECRETS {
         return Ok(());
     }
     for (key, value) in message.set {
@@ -194,8 +201,8 @@ impl SolirdSidecar {
             "hostName": "TauriDesktop",
             "secrets": secrets,
         }))?;
-        let ready = receiver
-            .recv_timeout(Duration::from_secs(8))
+        let ready = Receipt::Startup
+            .receive(receiver)
             .map_err(|e| format!("solird startup: {e}"))?;
         if !ready.ready || ready.socket != sidecar.socket_path {
             return Err("Unexpected solird ready banner".into());
@@ -293,7 +300,7 @@ impl SolirdSidecar {
             let mut header = [0u8; 5];
             while reader.read_exact(&mut header).is_ok() {
                 let len = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
-                if len > 16 * 1024 * 1024 {
+                if len > approval::MAX_FRAME_BYTES {
                     break;
                 }
                 let mut payload = vec![0u8; len];
@@ -408,19 +415,10 @@ impl SolirdSidecar {
         let Ok(mut guard) = self.child.lock() else {
             return;
         };
-        let Some(mut child) = guard.take() else {
+        let Some(child) = guard.take() else {
             return;
         };
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                return;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = std::fs::remove_file(&self.socket_path);
+        native_wait::retire(child, &self.socket_path);
     }
 }
 
@@ -430,15 +428,18 @@ impl Drop for SolirdSidecar {
     }
 }
 
-fn wait_for_socket_ready(path: &str, timeout: Duration) -> Result<(), String> {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if std::path::Path::new(path).exists() {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(30));
-    }
-    Err(format!("timed out waiting for solird socket at {path}"))
+fn bundled_binaries(bin_name: &str) -> Vec<PathBuf> {
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from))
+    else {
+        return Vec::new();
+    };
+    vec![
+        dir.join(bin_name),
+        dir.join("../Resources/bin").join(bin_name),
+        dir.join("binaries").join(bin_name),
+    ]
 }
 
 fn resolve_solird_binary() -> Result<PathBuf, String> {
@@ -454,245 +455,22 @@ fn resolve_solird_binary() -> Result<PathBuf, String> {
     } else {
         "solird"
     };
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(bin_name));
-            candidates.push(dir.join("../Resources/bin").join(bin_name));
-            candidates.push(dir.join("binaries").join(bin_name));
-        }
+    if let Some(path) = bundled_binaries(bin_name)
+        .into_iter()
+        .find(|path| path.is_file())
+    {
+        return Ok(path);
     }
     #[cfg(debug_assertions)]
-    candidates.push(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    {
+        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../bin")
-            .join(bin_name),
-    );
-    for cand in candidates {
-        if cand.is_file() {
-            return Ok(cand);
+            .join(bin_name);
+        if dev.is_file() {
+            return Ok(dev);
         }
     }
     Err("solird binary not found (run `make build` or set SOLIRD_BIN)".into())
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComputerUseHostStatus {
-    pub available: bool,
-    pub running: bool,
-    pub accessibility_granted: bool,
-    pub screen_recording_granted: bool,
-    pub requires_permissions: bool,
-    pub attribution: String,
-    pub binary_path: String,
-    pub permission_mode: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-#[derive(Default)]
-pub struct ComputerUseSidecar {
-    child: Option<Child>,
-    pub socket_path: String,
-    pub binary_path: String,
-    last_error: Option<String>,
-}
-
-#[cfg(target_os = "macos")]
-fn mac_permissions() -> (bool, bool) {
-    #[link(name = "ApplicationServices", kind = "framework")]
-    extern "C" {
-        fn AXIsProcessTrusted() -> bool;
-    }
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
-        fn CGPreflightScreenCaptureAccess() -> bool;
-    }
-    unsafe { (AXIsProcessTrusted(), CGPreflightScreenCaptureAccess()) }
-}
-
-impl ComputerUseSidecar {
-    pub fn host_bundle_id() -> &'static str {
-        "ai.solir.desktop"
-    }
-
-    pub fn is_running(&mut self) -> bool {
-        if let Some(child) = self.child.as_mut() {
-            match child.try_wait() {
-                Ok(None) => return true,
-                Ok(Some(_)) | Err(_) => {
-                    self.child = None;
-                    self.socket_path.clear();
-                    self.binary_path.clear();
-                }
-            }
-        }
-        false
-    }
-
-    pub fn status(&mut self) -> ComputerUseHostStatus {
-        let running = self.is_running();
-        let resolved = resolve_cua_driver_binary();
-        let available = resolved.is_some();
-        let binary_path = resolved
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let attribution = if available { "host" } else { "unavailable" };
-        #[cfg(target_os = "macos")]
-        let (accessibility_granted, screen_recording_granted) = mac_permissions();
-        #[cfg(not(target_os = "macos"))]
-        let (accessibility_granted, screen_recording_granted) = (true, true);
-        ComputerUseHostStatus {
-            available,
-            running,
-            accessibility_granted,
-            screen_recording_granted,
-            requires_permissions: cfg!(target_os = "macos"),
-            attribution: attribution.to_string(),
-            binary_path,
-            permission_mode: "standard".to_string(),
-            error: self.last_error.clone(),
-        }
-    }
-
-    pub fn set_enabled(&mut self, enabled: bool) -> ComputerUseHostStatus {
-        if !enabled {
-            self.stop();
-            return self.status();
-        }
-        if self.is_running() && !self.socket_path.is_empty() && !self.binary_path.is_empty() {
-            return self.status();
-        }
-        let Some(bin) = resolve_cua_driver_binary() else {
-            self.last_error = Some("cua-driver binary not found in bundle or PATH".into());
-            return self.status();
-        };
-        let sock = socket_path();
-        if let Some(dir) = std::path::Path::new(&sock).parent() {
-            if let Err(err) = std::fs::create_dir_all(dir) {
-                self.last_error = Some(err.to_string());
-                return self.status();
-            }
-        }
-        let child = Command::new(&bin)
-            .args([
-                "serve",
-                "--embedded",
-                "--permission-mode",
-                "standard",
-                "--host-bundle-id",
-                Self::host_bundle_id(),
-                "--socket",
-                &sock,
-            ])
-            .env("CUA_DRIVER_EMBEDDED", "1")
-            .env("CUA_DRIVER_HOST_BUNDLE_ID", Self::host_bundle_id())
-            .env("CUA_DRIVER_PERMISSION_MODE", "standard")
-            .env("CUA_DRIVER_DISABLE_SCREENCAPTURE", "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-
-        let mut spawned = match child {
-            Ok(c) => c,
-            Err(err) => {
-                self.last_error = Some(format!("failed to launch cua-driver: {err}"));
-                return self.status();
-            }
-        };
-
-        if let Err(err) = wait_for_socket_ready(&sock, Duration::from_secs(4)) {
-            let _ = spawned.kill();
-            let _ = spawned.wait();
-            let _ = std::fs::remove_file(&sock);
-            self.last_error = Some(err);
-            return self.status();
-        }
-
-        self.child = Some(spawned);
-        self.socket_path = sock;
-        self.binary_path = bin.to_string_lossy().into_owned();
-        self.last_error = None;
-        self.status()
-    }
-
-    pub fn request_permissions(&mut self) -> ComputerUseHostStatus {
-        #[cfg(target_os = "macos")]
-        {
-            let section = match mac_permissions() {
-                (false, _) => "Accessibility",
-                (true, false) => "ScreenCapture",
-                (true, true) => return self.status(),
-            };
-            let url = format!(
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_{section}"
-            );
-            if let Err(e) = Command::new("/usr/bin/open").arg(url).status() {
-                self.last_error = Some(e.to_string());
-            }
-        }
-        self.status()
-    }
-
-    pub fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        if !self.socket_path.is_empty() {
-            let _ = std::fs::remove_file(&self.socket_path);
-        }
-        self.socket_path.clear();
-        self.binary_path.clear();
-        self.last_error = None;
-    }
-}
-
-impl Drop for ComputerUseSidecar {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-fn resolve_cua_driver_binary() -> Option<PathBuf> {
-    if let Ok(env_bin) = std::env::var("CUA_DRIVER_PATH") {
-        let p = PathBuf::from(env_bin.trim());
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    let bin_name = if cfg!(windows) {
-        "cua-driver.exe"
-    } else {
-        "cua-driver"
-    };
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(bin_name));
-            candidates.push(dir.join("../Resources/bin").join(bin_name));
-            candidates.push(dir.join("binaries").join(bin_name));
-        }
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        candidates.push(
-            PathBuf::from(home)
-                .join(".local")
-                .join("bin")
-                .join(bin_name),
-        );
-    }
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            candidates.push(dir.join(bin_name));
-        }
-    }
-    candidates.push(PathBuf::from("/opt/homebrew/bin").join(bin_name));
-    candidates.push(PathBuf::from("/usr/local/bin").join(bin_name));
-    candidates.into_iter().find(|c| c.is_file())
 }
 
 #[cfg(test)]

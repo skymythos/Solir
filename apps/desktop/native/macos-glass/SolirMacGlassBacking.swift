@@ -2,6 +2,14 @@ import AppKit
 import Foundation
 import QuartzCore
 
+private func rectsRoughlyEqual(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+    let frameTolerance: CGFloat = 0.5
+    return abs(lhs.origin.x - rhs.origin.x) <= frameTolerance
+        && abs(lhs.origin.y - rhs.origin.y) <= frameTolerance
+        && abs(lhs.size.width - rhs.size.width) <= frameTolerance
+        && abs(lhs.size.height - rhs.size.height) <= frameTolerance
+}
+
 struct SolirGlassRegionSpec: Decodable, Equatable {
     let id: String
     let x: Double
@@ -126,13 +134,6 @@ final class SolirGlassBackdropHostView: NSView {
         let y = bounds.height - CGFloat(region.y) - h
         return CGRect(x: x, y: y, width: w, height: h)
     }
-
-    private func rectsRoughlyEqual(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
-        abs(lhs.origin.x - rhs.origin.x) <= 0.5
-            && abs(lhs.origin.y - rhs.origin.y) <= 0.5
-            && abs(lhs.size.width - rhs.size.width) <= 0.5
-            && abs(lhs.size.height - rhs.size.height) <= 0.5
-    }
 }
 
 @MainActor
@@ -198,11 +199,7 @@ final class SolirMacGlassSession {
             return
         }
         let target = canvasContentView.bounds
-        if abs(backdropHost.frame.origin.x - target.origin.x) > 0.5
-            || abs(backdropHost.frame.origin.y - target.origin.y) > 0.5
-            || abs(backdropHost.frame.size.width - target.size.width) > 0.5
-            || abs(backdropHost.frame.size.height - target.size.height) > 0.5
-        {
+        if !rectsRoughlyEqual(backdropHost.frame, target) {
             backdropHost.frame = target
         }
     }

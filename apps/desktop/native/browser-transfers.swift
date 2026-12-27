@@ -1,6 +1,26 @@
 import AppKit
 import WebKit
 
+private let filenameByteLimit = 200
+private let simultaneousTransfers = 6
+private let redirectLimit = 10
+private let transferHistoryLimit = 80
+
+enum TransferAction: String {
+    case remove, reveal, cancel, pause, resume
+}
+
+private enum TransferStatus {
+    static let choosing = "choosing"
+    static let running = "running"
+    static let paused = "paused"
+    static let failed = "failed"
+    static let complete = "complete"
+    static let cancelled = "cancelled"
+}
+
+private let transferSampleInterval: Duration = .milliseconds(300)
+
 struct DownloadRecord: Codable {
     let id: String
     let site: String
@@ -20,7 +40,7 @@ struct DownloadRecord: Codable {
         let component = (input as NSString).lastPathComponent
         let clean = component.unicodeScalars.filter { !$0.properties.isBidiControl && !CharacterSet.controlCharacters.contains($0) }
         let name = String(clean).replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !name.hasPrefix("."), name != "/", name.utf8.count <= 200 else { return "download" }
+        guard !name.isEmpty, !name.hasPrefix("."), name != "/", name.utf8.count <= filenameByteLimit else { return "download" }
         return name
     }
 
@@ -77,7 +97,7 @@ final class BrowserTransfers {
         let frame = download.originatingFrame
         guard download.isUserInitiated, frame.isMainFrame, download.webView === page.view,
               let source = frame.request.url, let site = BrowserRules.origin(source),
-              site == BrowserRules.origin(page.view?.url), page.user(source), jobs.count < 6 else {
+              site == BrowserRules.origin(page.view?.url), page.user(source), jobs.count < simultaneousTransfers else {
             download.cancel(nil)
             page.fail("denied")
             return
@@ -113,25 +133,26 @@ final class BrowserTransfers {
         persist()
     }
 
-    func control(id: String, action: String, page: BrowserAccess) {
+    func control(id: String, action rawAction: String, page: BrowserAccess) {
+        guard let action = TransferAction(rawValue: rawAction) else { return page.fail("missing") }
         if let job = jobs.first(where: { $0.record.id == id }) {
             job.control(action)
             return
         }
         guard let item = finished.first(where: { $0.id == id }) else { return page.fail("missing") }
-        if action == "remove" {
+        if action == .remove {
             finished.removeAll { $0.id == id }
             persist()
             return
         }
-        guard action == "reveal", let path = item.path, let identity = item.identity else { return page.fail("missing") }
+        guard action == .reveal, let path = item.path, let identity = item.identity else { return page.fail("missing") }
         let url = URL(fileURLWithPath: path)
         guard DownloadRecord.identity(url) == identity else { return page.fail("missing") }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
     private func persist() {
-        finished = Array(finished.prefix(80))
+        finished = Array(finished.prefix(transferHistoryLimit))
         if let data = try? JSONEncoder().encode(finished) { store.set(data, forKey: "history") }
         changed?()
     }
@@ -159,7 +180,7 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
         self.source = source
         owner = page.profile.downloads
         target = download.originalRequest?.url
-        record = DownloadRecord(id: UUID().uuidString, site: site, time: Date().timeIntervalSince1970 * 1000, name: "download", status: "choosing")
+        record = DownloadRecord(id: UUID().uuidString, site: site, time: Date().timeIntervalSince1970 * 1000, name: "download", status: TransferStatus.choosing)
     }
 
     private func disposition(_ url: URL?, name: String) -> DownloadDisposition {
@@ -173,9 +194,9 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
 
     func download(_ download: WKDownload, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, decisionHandler: @escaping (WKDownload.RedirectPolicy) -> Void) {
         redirects += 1
-        guard redirects <= 10, admits(request.url) else {
+        guard redirects <= redirectLimit, admits(request.url) else {
             decisionHandler(.cancel)
-            end("cancelled")
+            end(TransferStatus.cancelled)
             return
         }
         target = request.url
@@ -185,14 +206,14 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         guard let page, let final = response.url, BrowserRules.origin(page.view?.url) == record.site else {
             completionHandler(nil)
-            return end("cancelled")
+            return end(TransferStatus.cancelled)
         }
         target = final
         record.name = DownloadRecord.filename(suggestedFilename)
         record.total = max(0, response.expectedContentLength)
         completion = completionHandler
         switch disposition(final, name: record.name) {
-        case .deny: end("cancelled")
+        case .deny: end(TransferStatus.cancelled)
         case .ask: prompt(page)
         case .automatic: prepare(page.profile.folder.appendingPathComponent(record.name))
         }
@@ -221,10 +242,10 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
             stage = try BrowserDestination(chosen: url)
         } catch {
             page.fail("directory")
-            return end("failed")
+            return end(TransferStatus.failed)
         }
         record.name = url.lastPathComponent
-        record.status = "running"
+        record.status = TransferStatus.running
         progress = download.progress.observe(\.completedUnitCount) { [weak self] _, _ in
             DispatchQueue.main.async { self?.scheduleProgress() }
         }
@@ -237,7 +258,7 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
     private func scheduleProgress() {
         guard tick == nil, !ended else { return }
         tick = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: transferSampleInterval)
             guard !Task.isCancelled, let self, !self.ended else { return }
             self.tick = nil
             self.record.received = max(0, self.download.progress.completedUnitCount)
@@ -246,16 +267,16 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
         }
     }
 
-    func control(_ action: String) {
-        if action == "cancel" { return cancel() }
+    func control(_ action: TransferAction) {
+        if action == .cancel { return cancel() }
         guard download.progress.isPausable, admits(target) else { return }
         switch action {
-        case "pause" where record.status == "running":
+        case .pause where record.status == TransferStatus.running:
             download.progress.pause()
-            record.status = "paused"
-        case "resume" where record.status == "paused":
+            record.status = TransferStatus.paused
+        case .resume where record.status == TransferStatus.paused:
             download.progress.resume()
-            record.status = "running"
+            record.status = TransferStatus.running
         default: return
         }
         owner?.changed?()
@@ -265,7 +286,7 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
         guard !ended else { return }
         download.delegate = nil
         if completion == nil { download.cancel(nil) }
-        end("cancelled")
+        end(TransferStatus.cancelled)
     }
 
     private func end(_ status: String) {
@@ -287,11 +308,11 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        end("failed")
+        end(TransferStatus.failed)
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        guard admits(target), let stage else { return end("failed") }
+        guard admits(target), let stage else { return end(TransferStatus.failed) }
         do {
             let final = try stage.publish()
             record.path = final.path
@@ -300,7 +321,7 @@ final class BrowserTransfer: NSObject, WKDownloadDelegate {
             let size = try? final.resourceValues(forKeys: [.fileSizeKey]).fileSize
             record.received = Int64(size ?? 0)
             record.total = record.received
-            end("complete")
-        } catch { end("failed") }
+            end(TransferStatus.complete)
+        } catch { end(TransferStatus.failed) }
     }
 }

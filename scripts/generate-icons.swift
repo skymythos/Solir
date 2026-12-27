@@ -39,7 +39,7 @@ func loadMasterIcon(at path: String) -> CGImage? {
     return CGImageSourceCreateImageAtIndex(src, 0, nil)
 }
 
-func resizeImage(_ image: CGImage, size: Int) -> CGImage? {
+func iconContext(size: Int) -> (CGContext, CGColorSpace)? {
     let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     guard let ctx = CGContext(
         data: nil,
@@ -50,22 +50,18 @@ func resizeImage(_ image: CGImage, size: Int) -> CGImage? {
         space: cs,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else { return nil }
+    return (ctx, cs)
+}
+
+func resizeImage(_ image: CGImage, size: Int) -> CGImage? {
+    guard let (ctx, _) = iconContext(size: size) else { return nil }
     ctx.interpolationQuality = .high
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
     return ctx.makeImage()
 }
 
 func drawSolirVectorIcon(size: Int, isDark: Bool) -> CGImage? {
-    let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-    guard let ctx = CGContext(
-        data: nil,
-        width: size,
-        height: size,
-        bitsPerComponent: 8,
-        bytesPerRow: 0,
-        space: cs,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else { return nil }
+    guard let (ctx, cs) = iconContext(size: size) else { return nil }
 
     let s = CGFloat(size)
     ctx.translateBy(x: 0, y: s)
@@ -80,17 +76,19 @@ func drawSolirVectorIcon(size: Int, isDark: Bool) -> CGImage? {
     ctx.addPath(tilePath)
     ctx.clip()
 
-    let bgColors: CFArray = isDark
-        ? [
+    let bgColors: CFArray = if isDark {
+        [
             CGColor(colorSpace: cs, components: [0.165, 0.169, 0.180, 1.0])!,
             CGColor(colorSpace: cs, components: [0.102, 0.106, 0.114, 1.0])!,
             CGColor(colorSpace: cs, components: [0.067, 0.067, 0.075, 1.0])!,
         ] as CFArray
-        : [
+    } else {
+        [
             CGColor(colorSpace: cs, components: [0.988, 0.984, 0.976, 1.0])!,
             CGColor(colorSpace: cs, components: [0.953, 0.941, 0.922, 1.0])!,
             CGColor(colorSpace: cs, components: [0.914, 0.898, 0.871, 1.0])!,
         ] as CFArray
+    }
     if let grad = CGGradient(colorsSpace: cs, colors: bgColors, locations: [0.0, 0.45, 1.0]) {
         ctx.drawLinearGradient(
             grad,
@@ -100,15 +98,17 @@ func drawSolirVectorIcon(size: Int, isDark: Bool) -> CGImage? {
         )
     }
 
-    let glowColors: CFArray = isDark
-        ? [
+    let glowColors: CFArray = if isDark {
+        [
             CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.12])!,
             CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.0])!,
         ] as CFArray
-        : [
+    } else {
+        [
             CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.65])!,
             CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.0])!,
         ] as CFArray
+    }
     if let glow = CGGradient(colorsSpace: cs, colors: glowColors, locations: [0.0, 1.0]) {
         let center = CGPoint(x: 64, y: 24)
         ctx.drawRadialGradient(glow, startCenter: center, startRadius: 0, endCenter: center, endRadius: 64, options: [])
@@ -118,22 +118,24 @@ func drawSolirVectorIcon(size: Int, isDark: Bool) -> CGImage? {
     ctx.saveGState()
     let borderRect = tileRect.insetBy(dx: 1.0, dy: 1.0)
     let borderPath = CGPath(roundedRect: borderRect, cornerWidth: cornerRadius - 1.0, cornerHeight: cornerRadius - 1.0, transform: nil)
-    ctx.setStrokeColor(
-        isDark
-            ? CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.22])!
-            : CGColor(colorSpace: cs, components: [0.086, 0.082, 0.075, 0.12])!
-    )
+    let strokeColor = if isDark {
+        CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.22])!
+    } else {
+        CGColor(colorSpace: cs, components: [0.086, 0.082, 0.075, 0.12])!
+    }
+    ctx.setStrokeColor(strokeColor)
     ctx.setLineWidth(1.5)
     ctx.addPath(borderPath)
     ctx.strokePath()
     ctx.restoreGState()
 
     let markTx = CGAffineTransform(translationX: 30, y: 30).scaledBy(x: 2.8333, y: 2.8333)
-    ctx.setFillColor(
-        isDark
-            ? CGColor(colorSpace: cs, components: [0.957, 0.957, 0.965, 1.0])!
-            : CGColor(colorSpace: cs, components: [0.086, 0.082, 0.075, 1.0])!
-    )
+    let fillColor = if isDark {
+        CGColor(colorSpace: cs, components: [0.957, 0.957, 0.965, 1.0])!
+    } else {
+        CGColor(colorSpace: cs, components: [0.086, 0.082, 0.075, 1.0])!
+    }
+    ctx.setFillColor(fillColor)
     ctx.addPath(makeSolirPrismSPath(transform: markTx))
     ctx.fillPath()
 
@@ -179,9 +181,7 @@ let slots: [AppIconSlot] = [
 ]
 
 let cwd = FileManager.default.currentDirectoryPath
-let outPath = CommandLine.arguments.count > 1
-    ? CommandLine.arguments[1]
-    : cwd + "/apps/desktop/src-tauri/icons/icon.icns"
+let outPath = CommandLine.arguments.dropFirst().first ?? cwd + "/apps/desktop/src-tauri/icons/icon.icns"
 
 let darkMaster = loadMasterIcon(at: cwd + "/apps/desktop/src-tauri/icons/AppIcon-Dark.png")
     ?? loadMasterIcon(at: cwd + "/apps/desktop/src-tauri/icons/icon.png")

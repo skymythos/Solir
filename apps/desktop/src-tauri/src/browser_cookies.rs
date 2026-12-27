@@ -5,6 +5,10 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use tauri::{Url, Webview};
 
+const DOMAIN_LIMIT: usize = 253;
+const COOKIE_BYTES: usize = 4096;
+const COOKIE_IMPORT_BYTES: usize = 4_194_304;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Entry {
@@ -27,7 +31,7 @@ fn normalize(item: Value, filters: &[String]) -> Option<Cookie<'static>> {
         .or_else(|| Url::parse(&entry.url?).ok()?.host_str().map(str::to_owned))?;
     let domain = host.trim().trim_start_matches('.').to_ascii_lowercase();
     if domain.is_empty()
-        || domain.len() > 253
+        || domain.len() > DOMAIN_LIMIT
         || domain.split('.').any(|label| {
             label.is_empty()
                 || !label
@@ -45,7 +49,7 @@ fn normalize(item: Value, filters: &[String]) -> Option<Cookie<'static>> {
         return None;
     }
     if entry.name.is_empty()
-        || entry.name.len() + entry.value.len() > 4096
+        || entry.name.len() + entry.value.len() > COOKIE_BYTES
         || entry.name.contains([';', '=', ',', ' '])
         || entry.name.chars().any(char::is_control)
         || entry.value.chars().any(char::is_control)
@@ -94,7 +98,7 @@ fn normalize(item: Value, filters: &[String]) -> Option<Cookie<'static>> {
 }
 
 pub(super) fn import(view: &Webview, raw: String, filter: Option<String>) -> Result<Value> {
-    if raw.len() > 4_194_304 {
+    if raw.len() > COOKIE_IMPORT_BYTES {
         return Err("Cookie file too large".into());
     }
     let raw: Value = serde_json::from_str(&raw).map_err(|_| "Invalid cookie JSON")?;

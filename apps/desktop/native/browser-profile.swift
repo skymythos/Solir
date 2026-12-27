@@ -1,6 +1,9 @@
 import AppKit
 import WebKit
 
+private let hostLengthLimit = 255
+private let sitePreferenceLimit = 128
+
 struct BrowserRules: Codable {
     static let initial = ["browse":"allow", "download":"allow", "upload":"ask", "camera":"ask", "microphone":"ask", "tools":"allow", "debug":"allow"]
     var settings = initial
@@ -11,10 +14,10 @@ struct BrowserRules: Codable {
     static func origin(_ url: URL?) -> String? {
         guard let url, url.user == nil, url.password == nil,
               let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = url.host?.lowercased(), !host.isEmpty, host.count <= 255 else { return nil }
+              let host = url.host?.lowercased(), !host.isEmpty, host.count <= hostLengthLimit else { return nil }
         var value = scheme + "://" + host
         if let port = url.port, port != (["https":443, "http":80][scheme] ?? -1) {
-            guard port > 0, port <= 65535 else { return nil }
+            guard port > 0, port <= Int(UInt16.max) else { return nil }
             value += ":\(port)"
         }
         return value
@@ -33,7 +36,7 @@ struct BrowserRules: Codable {
             settings[key] = value
             return true
         }
-        guard let site = Self.normalized(raw), sites.count < 128 || sites[site] != nil else { return false }
+        guard let site = Self.normalized(raw), sites.count < sitePreferenceLimit || sites[site] != nil else { return false }
         var current = sites[site] ?? [:]
         current[key] = value
         if value == "inherit" { current.removeValue(forKey: key) }

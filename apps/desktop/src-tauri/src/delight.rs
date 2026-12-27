@@ -1,9 +1,14 @@
+mod binding;
+
+use crate::native_wait::Receipt;
+use binding::Binding;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
-use std::sync::{mpsc, Mutex};
-use std::time::Duration;
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+const TAB_ID_LIMIT: usize = 4096;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -20,7 +25,7 @@ pub struct Target {
 
 struct Detached {
     target: Target,
-    ready: Option<mpsc::Sender<bool>>,
+    binding: Binding,
 }
 
 #[derive(Default)]
@@ -104,12 +109,31 @@ pub fn init_script(glass: bool) -> String {
     )
 }
 
+fn canvas_window<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    page: &str,
+    width: f64,
+    height: f64,
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .profile_identifier(profile("canvas"))
+        .on_navigation(canvas_navigation)
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .initialization_script(init_script(false))
+        .inner_size(width, height);
+    if let Some((x, y)) = crate::placement::child_origin(width, height) {
+        return builder.position(x, y).focused(false);
+    }
+    builder
+}
+
 fn detachable(target: &Target) -> bool {
     if target.kind == "conversation" {
         return !target.session_id.is_empty()
             && target.tab_id == format!("thread-{}", target.session_id)
             && target.target_id.is_none()
-            && target.session_id.len() <= 255
+            && target.session_id.len() <= crate::thread_links::SESSION_ID_LIMIT
             && target
                 .session_id
                 .bytes()
@@ -126,74 +150,82 @@ fn detachable(target: &Target) -> bool {
 pub async fn detach_tab(app: AppHandle, webview: Webview, target: Target) -> Result<bool> {
     if webview.label() != "main"
         || target.tab_id.is_empty()
-        || target.tab_id.len() > 4096
+        || target.tab_id.len() > TAB_ID_LIMIT
         || !detachable(&target)
     {
         return Err("Invalid detached target".into());
     }
     let label = detached_label(&target.tab_id);
-    let bg = crate::placement::background_launch();
+    let state = app.state::<DelightState>();
     if let Some(win) = app.get_window(&label) {
-        if !bg {
+        if !state
+            .detached
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(&label)
+            .is_some_and(|tab| tab.binding.bound())
+        {
+            return Ok(false);
+        }
+        if !crate::placement::background_launch() {
             win.set_focus().map_err(|e| e.to_string())?;
         }
         return Ok(true);
     }
     let title = target.title.clone();
-    let (tx, rx) = mpsc::channel();
-    let state = app.state::<DelightState>();
+    let (binding, id, rx) = Binding::reserve();
     {
         let mut items = state.detached.lock().map_err(|e| e.to_string())?;
         if items.contains_key(&label) {
             return Ok(false);
         }
-        items.insert(
-            label.clone(),
-            Detached {
-                target,
-                ready: Some(tx),
-            },
-        );
+        items.insert(label.clone(), Detached { target, binding });
     }
-    let mut builder = WebviewWindowBuilder::new(
-        &app,
-        &label,
-        WebviewUrl::App("index.html?detached=1".into()),
-    )
-    .profile_identifier(profile("canvas"))
-    .on_navigation(canvas_navigation)
-    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-    .initialization_script(init_script(false))
-    .title(title)
-    .visible(false)
-    .inner_size(960.0, 680.0);
-    if let Some((x, y)) = crate::placement::child_origin(960.0, 680.0) {
-        builder = builder.position(x, y).focused(false);
-    }
-    let build = builder.build();
-    if let Err(err) = build {
-        state
-            .detached
-            .lock()
-            .map_err(|e| e.to_string())?
-            .remove(&label);
-        return Err(err.to_string());
-    }
-    let ready = tauri::async_runtime::spawn_blocking(move || {
-        rx.recv_timeout(Duration::from_secs(30)).unwrap_or(false)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    if !ready {
-        if let Some(win) = app.get_window(&label) {
-            win.destroy().map_err(|e| e.to_string())?;
+    let page = format!("index.html?detached=1&binding={id}");
+    let build = canvas_window(&app, &label, &page, 960.0, 680.0)
+        .title(title)
+        .visible(false)
+        .build();
+    let window = build.map_err(|err| {
+        if let Ok(mut items) = state.detached.lock() {
+            if items
+                .get(&label)
+                .is_some_and(|tab| tab.binding.matches(&id))
+            {
+                items.remove(&label);
+            }
         }
+        err.to_string()
+    })?;
+    let receipt =
+        tauri::async_runtime::spawn_blocking(move || Receipt::DetachedTab.receive(rx)).await;
+    let confirmed = matches!(receipt, Ok(Ok(true)));
+    let Some(ready) = state
+        .detached
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get_mut(&label)
+        .and_then(|tab| tab.binding.complete(&id, confirmed))
+    else {
+        return Ok(false);
+    };
+    if !ready {
+        window.destroy().map_err(|e| e.to_string())?;
+    } else if !crate::placement::background_launch() {
+        if let Err(error) = window.show().and_then(|()| window.set_focus()) {
+            window.destroy().map_err(|e| e.to_string())?;
+            return Err(error.to_string());
+        }
+    }
+    if let Err(error) = receipt {
+        return Err(error.to_string());
     }
     Ok(ready)
 }
 
 #[tauri::command]
 pub fn detached_target(
+    binding: String,
     webview: Webview,
     state: tauri::State<'_, DelightState>,
 ) -> Result<Option<Target>> {
@@ -202,31 +234,24 @@ pub fn detached_target(
         .lock()
         .map_err(|e| e.to_string())?
         .get(webview.label())
+        .filter(|d| d.binding.matches(&binding))
         .map(|d| d.target.clone()))
 }
 
 #[tauri::command]
 pub fn detached_bound(
+    binding: String,
     webview: Webview,
     state: tauri::State<'_, DelightState>,
     success: bool,
 ) -> Result<bool> {
-    let sender = state
+    let matched = state
         .detached
         .lock()
         .map_err(|e| e.to_string())?
         .get_mut(webview.label())
-        .and_then(|d| d.ready.take())
-        .ok_or("No waiting tab")?;
-    if success {
-        let win = webview.window();
-        if !crate::placement::background_launch() {
-            win.show().map_err(|e| e.to_string())?;
-            win.set_focus().map_err(|e| e.to_string())?;
-        }
-    }
-    sender.send(success).map_err(|e| e.to_string())?;
-    Ok(success)
+        .is_some_and(|d| d.binding.reply(&binding, success));
+    Ok(matched && success)
 }
 
 #[tauri::command]
@@ -240,36 +265,24 @@ pub fn restore_tab(app: AppHandle, tab_id: String) -> Result<bool> {
 
 #[tauri::command]
 pub async fn toggle_mini_overlay(app: AppHandle) -> Result<bool> {
-    let bg = crate::placement::background_launch();
     if let Some(win) = app.get_window("mini-overlay") {
         if win.is_visible().unwrap_or(false) {
             win.hide().map_err(|e| e.to_string())?;
             return Ok(false);
         }
         win.show().map_err(|e| e.to_string())?;
-        if !bg {
+        if !crate::placement::background_launch() {
             win.set_focus().map_err(|e| e.to_string())?;
         }
         return Ok(true);
     }
-    let mut builder = WebviewWindowBuilder::new(
-        &app,
-        "mini-overlay",
-        WebviewUrl::App("index.html?overlay=1".into()),
-    )
-    .profile_identifier(profile("canvas"))
-    .on_navigation(canvas_navigation)
-    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-    .initialization_script(init_script(false))
-    .title("Solir")
-    .decorations(false)
-    .always_on_top(true)
-    .inner_size(640.0, 120.0)
-    .resizable(false);
-    if let Some((x, y)) = crate::placement::child_origin(640.0, 120.0) {
-        builder = builder.position(x, y).focused(false);
-    }
-    builder.build().map_err(|e| e.to_string())?;
+    canvas_window(&app, "mini-overlay", "index.html?overlay=1", 640.0, 120.0)
+        .title("Solir")
+        .decorations(false)
+        .always_on_top(true)
+        .resizable(false)
+        .build()
+        .map_err(|e| e.to_string())?;
     Ok(true)
 }
 

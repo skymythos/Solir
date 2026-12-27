@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use prost::Message;
 use serde::{Deserialize, Deserializer};
 
+pub(crate) const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 pub const RPC_REQUEST: u8 = 0x10;
 const RPC_RESPONSE: u8 = 0x11;
 const SYNC_DELTA: u8 = 0x21;
@@ -50,7 +51,7 @@ pub fn reply_route(sender: &str, bytes: &[u8]) -> Result<Option<(String, Vec<u8>
         return Err("Missing Clef frame".into());
     };
     let (header, body) = rest.split_at_checked(4).ok_or("Missing Clef header")?;
-    if header != (body.len() as u32).to_be_bytes() || body.len() > 16 * 1024 * 1024 {
+    if header != (body.len() as u32).to_be_bytes() || body.len() > MAX_FRAME_BYTES {
         return Err("Invalid Clef frame length".into());
     }
     if kind != RPC_RESPONSE {

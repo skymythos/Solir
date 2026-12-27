@@ -1,6 +1,9 @@
 use super::{platform, stringify, Mode, Page, Result, Tab};
 use serde::{Deserialize, Serialize};
 
+const ORIGIN_LIMIT: usize = 2048;
+const TARGET_ID_LIMIT: usize = 256;
+
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
@@ -78,10 +81,10 @@ fn admits(mode: Mode, page: &Page, command: &Control) -> bool {
         return false;
     }
     match command {
-        Control::SetPermission { origin, .. } => origin.len() <= 2048,
-        Control::RemoveSite { origin } => !origin.is_empty() && origin.len() <= 2048,
+        Control::SetPermission { origin, .. } => origin.len() <= ORIGIN_LIMIT,
+        Control::RemoveSite { origin } => !origin.is_empty() && origin.len() <= ORIGIN_LIMIT,
         Control::Transfer { id, .. } | Control::Extension { id, .. } => {
-            !id.is_empty() && id.len() <= 256
+            !id.is_empty() && id.len() <= TARGET_ID_LIMIT
         }
         _ => true,
     }

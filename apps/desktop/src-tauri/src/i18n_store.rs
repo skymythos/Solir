@@ -239,7 +239,11 @@ impl DesktopI18nStore {
         self.active_table.get(key).to_string()
     }
 
-    pub fn apply_sync(&mut self, runtime: &DesktopShellRuntime, pkt: &NativeI18nSyncPacket) -> bool {
+    pub fn apply_sync(
+        &mut self,
+        runtime: &DesktopShellRuntime,
+        pkt: &NativeI18nSyncPacket,
+    ) -> bool {
         let sync = ParsedI18nSync::parse(pkt);
         let accept_locale = sync.pref_seq >= self.pref_seq;
         let accept_epoch = sync.ota_epoch >= self.ota_epoch;
@@ -329,10 +333,11 @@ mod tests {
         let valid_strings: Vec<String> = ZH_CN_TABLE.iter().map(|s| (*s).to_string()).collect();
         let mut wrong_schema = sample_packet(Some(valid_strings.clone()));
         wrong_schema.schema_prefix_hash = "bad-hash".into();
-        assert!(
-            ValidatedOverlay::from_sync(ParsedI18nSync::parse(&wrong_schema), LocaleCode::ZhCN)
-                .is_none()
-        );
+        assert!(ValidatedOverlay::from_sync(
+            ParsedI18nSync::parse(&wrong_schema),
+            LocaleCode::ZhCN
+        )
+        .is_none());
 
         let mut stale_seq = sample_packet(Some(valid_strings));
         stale_seq.manifest_seq = NATIVE_I18N_BUNDLED_SEQ;

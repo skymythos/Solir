@@ -1,4 +1,8 @@
 function solirAdjustments(root,selector) {
+  const hexByteWidth = 2;
+  const rgbEnd = 4;
+  const cssLimits = Object.freeze({ pixels: 4096, textChars: 256 });
+  const heaviestWeightStep = 9;
   const textTags = new Set(["p","b","strong","em","span","label","button","a","h1","h2","h3","h4","h5","h6","small","div","li","code","pre","i","u"]);
   const lengths = ["width","height","fontSize","borderRadius","borderWidth","rowGap","columnGap",
     "paddingTop","paddingBottom","paddingLeft","paddingRight","marginTop","marginBottom","marginLeft","marginRight"];
@@ -13,7 +17,7 @@ function solirAdjustments(root,selector) {
   const canStyle=(node)=>node instanceof HTMLElement && node !== document.documentElement &&
     node !== document.body && !node.isContentEditable &&
     !node.closest("input,textarea,select,option,iframe,script,style,template,noscript,[role=textbox],[contenteditable]");
-  const glyph=(value)=>Math.round(value).toString(16).padStart(2,"0");
+  const glyph=(value)=>Math.round(value).toString(16).padStart(hexByteWidth,"0");
   const converted=(value)=>{
     if(!value||!CSS.supports("color",value))return;
     const canvas=document.createElement("canvas");
@@ -29,14 +33,14 @@ function solirAdjustments(root,selector) {
   const hex=(value)=>{
     const parts=value.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
     if(!parts)return converted(value);
-    let color="#"+parts.slice(1,4).map(Number).map(glyph).join("");
+    let color="#"+parts.slice(1,rgbEnd).map(Number).map(glyph).join("");
     if(parts[4]!==undefined)color+=glyph(Number(parts[4])*255);
     return color;
   };
   const cleanLength=(value,key)=>{
     if(!/^-?\d+(?:\.\d+)?px$/.test(value))return;
     const n=parseFloat(value);
-    if((n<0&&!key.startsWith("margin"))||Math.abs(n)>4096)return;
+    if((n<0&&!key.startsWith("margin"))||Math.abs(n)>cssLimits.pixels)return;
     return Math.round(n*100)/100+"px";
   };
   function basis(node){
@@ -55,19 +59,19 @@ function solirAdjustments(root,selector) {
       if(!value&&key.endsWith("Gap"))result[key]="0px";
     }
     result.fontFamily=style.fontFamily.split(",").map(x=>x.trim()).find(s=>choices.fontFamily.includes(s))||"system-ui";
-    result.fontWeight=String(Math.min(9,Math.max(1,Math.round((parseFloat(style.fontWeight)||400)/100)))*100);
+    result.fontWeight=String(Math.min(heaviestWeightStep,Math.max(1,Math.round((parseFloat(style.fontWeight)||400)/100)))*100);
     if(flex) {
       result.flexDirection=style.flexDirection;
       result.justifyContent=choices.justifyContent.includes(style.justifyContent)&&style.justifyContent||"flex-start";
       result.alignItems=choices.alignItems.includes(style.alignItems)&&style.alignItems||"stretch";
     }
-    if(textTags.has(node.localName)&&node.childNodes.length===1&&node.firstChild.nodeType===Node.TEXT_NODE&&node.textContent.length<=256){
+    if(textTags.has(node.localName)&&node.childNodes.length===1&&node.firstChild.nodeType===Node.TEXT_NODE&&node.textContent.length<=cssLimits.textChars){
       result.text=node.textContent;
     }
     return result;
   }
   function allowed(key,value){
-    if(typeof value!=="string"||value.length>256)return false;
+    if(typeof value!=="string"||value.length>cssLimits.textChars)return false;
     if(key==="text")return true;
     if(key==="fontWeight")return /^[1-9]00$/.test(value);
     if(colors.includes(key))return /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(value);

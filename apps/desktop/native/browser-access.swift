@@ -24,9 +24,8 @@ typealias BrowserPermission = @convention(c) (UnsafeMutableRawPointer, UnsafePoi
 typealias BrowserCheck = @MainActor (URL?, Bool) -> Bool
 
 @MainActor
-final class BrowserAccess: NSObject, WKUIDelegate, WKWebExtensionTab {
+final class BrowserAccess: BrowserDelegateForwarder, WKUIDelegate, WKWebExtensionTab {
     weak var view: WKWebView?
-    private var downstream: WKUIDelegate?
     private var live = true
     private var prompt: NSWindow?
     private var document = UUID()
@@ -40,21 +39,11 @@ final class BrowserAccess: NSObject, WKUIDelegate, WKWebExtensionTab {
     init(_ view: WKWebView, profile: BrowserProfile, check: @escaping BrowserCheck, report: @escaping ([String:Any]) -> Void) {
         self.view = view
         self.profile = profile
-        self.downstream = view.uiDelegate
         self.check = check
         self.report = report
-        super.init()
+        super.init(forwarding: view.uiDelegate)
         view.uiDelegate = self
         profile.attach(self)
-    }
-
-    override func responds(to selector: Selector!) -> Bool {
-        super.responds(to: selector) || downstream?.responds(to: selector) == true
-    }
-
-    override func forwardingTarget(for selector: Selector!) -> Any? {
-        if downstream?.responds(to: selector) == true { return downstream }
-        return super.forwardingTarget(for: selector)
     }
 
     func webView(for context: WKWebExtensionContext) -> WKWebView? {
@@ -89,8 +78,8 @@ final class BrowserAccess: NSObject, WKUIDelegate, WKWebExtensionTab {
         live = false
         resetDocument()
         profile.detach(self)
-        if view?.uiDelegate === self { view?.uiDelegate = downstream }
-        downstream = nil
+        if view?.uiDelegate === self { view?.uiDelegate = forwardedDelegate as? WKUIDelegate }
+        stopForwarding()
         view = nil
     }
 

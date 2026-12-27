@@ -1,4 +1,7 @@
 function solirPickElements(pins,canAdjust=true) {
+  const excerptLength = 160;
+  const markerInset = 3;
+  const minimumAreaEdge = 5;
   window.solirStopPicking?.();
   if (!document.documentElement) return;
   const host = document.createElement("div");
@@ -63,7 +66,7 @@ function solirPickElements(pins,canAdjust=true) {
     const event = {
       selector: selector(target),
       tagName: target.localName,
-      textExcerpt: excerpt.replace(/\s+/g, " ").trim().slice(0, 160),
+      textExcerpt: excerpt.replace(/\s+/g, " ").trim().slice(0, excerptLength),
       rect: rect.toJSON(),
       area,
       index,
@@ -115,8 +118,8 @@ function solirPickElements(pins,canAdjust=true) {
         rect.right <= 0 ||
         rect.x >= innerWidth ||
         rect.y >= innerHeight;
-      mark.style.left = Math.min(innerWidth - 28, Math.max(3, rect.x - 9)) + "px";
-      mark.style.top = Math.max(3, rect.y - 20) + "px";
+      mark.style.left = Math.min(innerWidth - 28, Math.max(markerInset, rect.x - 9)) + "px";
+      mark.style.top = Math.max(markerInset, rect.y - 20) + "px";
     }
   };
   const inside = (e) =>
@@ -125,7 +128,7 @@ function solirPickElements(pins,canAdjust=true) {
     if (!start) return;
     const w = Math.abs(e.clientX - start.x);
     const h = Math.abs(e.clientY - start.y);
-    if (w < 5 || h < 5) return;
+    if (w < minimumAreaEdge || h < minimumAreaEdge) return;
     return new DOMRect(Math.min(start.x, e.clientX), Math.min(start.y, e.clientY), w, h);
   };
   const captures = (e) =>

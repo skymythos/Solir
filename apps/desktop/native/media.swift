@@ -2,6 +2,9 @@ import AppKit
 import ApplicationServices
 import ScreenCaptureKit
 
+private let captureBounds = CGSize(width: 1280, height: 800)
+private let captureScaleLimit: CGFloat = 2
+
 private func mediaAttribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
@@ -12,21 +15,28 @@ private func mediaTitle(_ element: AXUIElement) -> String {
     (mediaAttribute(element, kAXTitleAttribute) as? String) ?? ""
 }
 
+private enum AccessibilityLimits {
+    static let messageSeconds: Float = 0.25
+    static let scan: Duration = .seconds(3)
+    static let children = 40
+}
+
 private func mediaTree(pid: pid_t, title: String) -> (String, String)? {
     guard AXIsProcessTrusted() else { return nil }
     let app = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(app, 0.25)
+    guard AXUIElementSetMessagingTimeout(app, AccessibilityLimits.messageSeconds) == .success else { return nil }
     guard let windows = mediaAttribute(app, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
     guard let window = windows.first(where: { title.isEmpty || mediaTitle($0) == title }) else { return nil }
     let name = mediaTitle(window)
     var lines = ["window: " + name]
-    let deadline = Date().addingTimeInterval(3)
+    let deadline = ContinuousClock.now.advanced(by: AccessibilityLimits.scan)
     let children = mediaAttribute(window, kAXChildrenAttribute) as? [AXUIElement] ?? []
-    for child in children.prefix(40) {
-        guard Date() < deadline else { break }
+    for child in children.prefix(AccessibilityLimits.children) {
+        guard ContinuousClock.now < deadline else { return nil }
         let role = mediaAttribute(child, kAXRoleAttribute) as? String ?? ""
         lines.append("- " + role + ": " + mediaTitle(child))
     }
+    guard ContinuousClock.now < deadline else { return nil }
     return (name, lines.joined(separator: "\n"))
 }
 
@@ -64,7 +74,7 @@ private func captureMedia(mode: String, title: String) async -> MediaCapture {
         result.windowTitle = window.title ?? ""
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = SCStreamConfiguration()
-        let scale = min(1280 / window.frame.width, 800 / window.frame.height, 2)
+        let scale = min(captureBounds.width / window.frame.width, captureBounds.height / window.frame.height, captureScaleLimit)
         config.width = max(1, Int(window.frame.width * scale))
         config.height = max(1, Int(window.frame.height * scale))
         config.showsCursor = false

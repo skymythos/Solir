@@ -1,6 +1,12 @@
 import WebKit
 
+private let matchLimit = 10000
+
 private let selectionOrdinal = #"""
+const elementLimit = 15000;
+const visibleTextLimit = 1048576;
+const walkUnitLimit = 2097152;
+const walkBudgetMs = 20;
 const body = document.body;
 const selection = getSelection();
 if (!body || window.frames.length || selection?.rangeCount !== 1 || selection.isCollapsed) return null;
@@ -11,12 +17,12 @@ function fold(text) {
     return text.toLowerCase();
 }
 const needle = fold(query);
-if (!needle || fold(selection.toString()) !== needle || body.getElementsByTagName("*").length > 15000) return null;
+if (!needle || fold(selection.toString()) !== needle || body.getElementsByTagName("*").length > elementLimit) return null;
 const start = performance.now();
 const visible = body.innerText;
-if (visible.length > 1048576) return null;
-const expected = fold(visible).split(needle, 10002).length - 1;
-if (!expected || expected > 10000) return null;
+if (visible.length > visibleTextLimit) return null;
+const expected = fold(visible).split(needle, matchLimit + 2).length - 1;
+if (!expected || expected > matchLimit) return null;
 const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
 const box = document.createRange();
 let active = 0;
@@ -25,7 +31,7 @@ let units = 0;
 while (walker.nextNode()) {
     const node = walker.currentNode;
     units += node.length;
-    if (units > 2097152 || performance.now() - start > 20) return null;
+    if (units > walkUnitLimit || performance.now() - start > walkBudgetMs) return null;
     const text = fold(node.data);
     let offset = text.indexOf(needle);
     if (offset < 0) continue;
@@ -47,9 +53,9 @@ return {active, total};
 extension WKWebView {
     @MainActor
     func solirFindOrdinal(_ query: String, sensitive: Bool, world: WKContentWorld, completion: @escaping @MainActor ([String: Int]) -> Void) {
-        callAsyncJavaScript(selectionOrdinal, arguments: ["query": query, "sensitive": sensitive], in: nil, in: world) { result in
+        callAsyncJavaScript(selectionOrdinal, arguments: ["query": query, "sensitive": sensitive, "matchLimit": matchLimit], in: nil, in: world) { result in
             guard case .success(let raw) = result, let pair = raw as? [String: Int],
-                  let total = pair["total"], let active = pair["active"], total > 0, total <= 10000, active > 0, active <= total
+                  let total = pair["total"], let active = pair["active"], total > 0, total <= matchLimit, active > 0, active <= total
             else { return completion([:]) }
             completion(["active": active, "total": total])
         }

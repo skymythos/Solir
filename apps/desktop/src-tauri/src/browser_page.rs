@@ -2,6 +2,9 @@ use super::{platform, stringify, BrowserSlotState, Mode, Page, Result, Tab, Url}
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+const FIND_QUERY_LIMIT: usize = 4096;
+const REQUEST_ID_LIMIT: usize = 64;
+
 #[derive(Deserialize, Serialize)]
 #[serde(
     tag = "action",
@@ -48,8 +51,8 @@ impl Action {
             Self::Find {
                 request_id, query, ..
             } if query.is_empty()
-                || query.len() > 4096
-                || request_id.len() > 64
+                || query.len() > FIND_QUERY_LIMIT
+                || request_id.len() > REQUEST_ID_LIMIT
                 || request_id.is_empty() =>
             {
                 Err("Invalid find request".into())
@@ -70,7 +73,10 @@ impl Action {
 
 impl Page {
     fn validate_document(&self, expected: &str) -> Result<()> {
-        if self.agent_controlled() || self.loading || self.url != expected || expected.len() > 16384
+        if self.agent_controlled()
+            || self.loading
+            || self.url != expected
+            || expected.len() > super::PAGE_URL_LIMIT
         {
             return Err("The document has changed".into());
         }

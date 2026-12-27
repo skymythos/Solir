@@ -1,9 +1,10 @@
 use tauri::ipc::{InvokeBody, Request};
 
+const ENCODED_FILENAME_LIMIT: usize = 512;
 const MAX_FILE: usize = 8 << 20;
 
 fn suggested_name(encoded: &str) -> Option<String> {
-    if encoded.len() > 512 {
+    if encoded.len() > ENCODED_FILENAME_LIMIT {
         return None;
     }
     let name = String::from_utf8(hex::decode(encoded).ok()?).ok()?;
@@ -82,23 +83,4 @@ mod tests {
         assert!(copy_bytes(&InvokeBody::Raw(vec![0; MAX_FILE + 1])).is_err());
         assert!(copy_bytes(&InvokeBody::Json(serde_json::json!({}))).is_err());
     }
-}
-
-#[cfg(all(test, target_os = "macos"))]
-#[test]
-fn finder_reveals_files_and_editors_open_them() {
-    use super::{host_open_command, HostAppId, NonEmptyPath};
-    let path = NonEmptyPath::parse("/workspace/path with spaces.sh").unwrap();
-    for finder in [None, Some(HostAppId::Finder)] {
-        let command = host_open_command(&path, finder);
-        assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            ["-R", path.as_str()]
-        );
-    }
-    let command = host_open_command(&path, Some(HostAppId::Vscode));
-    assert_eq!(
-        command.get_args().collect::<Vec<_>>(),
-        ["-a", "Visual Studio Code", path.as_str()]
-    );
 }

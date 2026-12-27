@@ -1,6 +1,8 @@
 import AppKit
 import WebKit
 
+private let browserTitleLimit = 512
+
 typealias BrowserCallback = @convention(c) (UnsafeMutableRawPointer, UnsafePointer<CChar>?) -> Void
 
 @MainActor
@@ -60,7 +62,7 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
             view.observe(\.title) { [weak self] web, _ in
                 MainActor.assumeIsolated {
                     self?.send(["type": "title", "url": web.url?.absoluteString ?? "",
-                                "title": String((web.title ?? "").prefix(512))])
+                                "title": String((web.title ?? "").prefix(browserTitleLimit))])
                 }
             }
         ]
@@ -211,7 +213,7 @@ private final class BrowserObserver: NSObject, WKScriptMessageHandler {
         guard let web = view, let url = web.url?.absoluteString else { return }
         var event: [String: Any] = ["type": "navigation", "url": url, "canGoBack": web.canGoBack,
                                     "canGoForward": web.canGoForward, "isLoading": web.isLoading]
-        if !web.isLoading { event["title"] = String((web.title ?? "").prefix(512)) }
+        if !web.isLoading { event["title"] = String((web.title ?? "").prefix(browserTitleLimit)) }
         send(event)
     }
 

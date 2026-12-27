@@ -3,6 +3,14 @@ import Security
 import UniformTypeIdentifiers
 import WebKit
 
+private let extensionScanLimit = 64
+private let installedExtensionLimit = 32
+private let extensionNameLimit = 100
+
+private enum ExtensionAction: String {
+    case run, enable, pin, unpin, disable, remove
+}
+
 private struct BrowserExtensionRecord: Codable {
     let id: String
     let name: String
@@ -36,7 +44,7 @@ private struct SignedExtension: Sendable {
                 return try verify(resolved)
             }
             let candidates = try FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)
-            let matches = candidates.prefix(64).filter { isSafariExtension($0) }
+            let matches = candidates.prefix(extensionScanLimit).filter { isSafariExtension($0) }
             guard matches.count == 1, let item = matches.first else { throw ExtensionIssue.unsupported }
             return try verify(item.resolvingSymlinksInPath())
         }.value
@@ -167,7 +175,7 @@ final class BrowserExtensions: NSObject, WKWebExtensionControllerDelegate {
     }
 
     func add(from page: BrowserAccess) {
-        guard !busy, items.count < 32, let window = page.windowReady else { return page.fail("busy") }
+        guard !busy, items.count < installedExtensionLimit, let window = page.windowReady else { return page.fail("busy") }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.applicationBundle, UTType(filenameExtension: "appex")].compactMap { $0 }
         panel.allowsMultipleSelection = false
@@ -187,7 +195,7 @@ final class BrowserExtensions: NSObject, WKWebExtensionControllerDelegate {
         guard let bundle = Bundle(url: source.url),
               !items.contains(where: { $0.location == source.url || $0.signature == source.signature }) else { throw ExtensionIssue.unavailable }
         let info = try await WKWebExtension(appExtensionBundle: bundle)
-        let name = String((info.displayName ?? source.url.lastPathComponent).prefix(100))
+        let name = String((info.displayName ?? source.url.lastPathComponent).prefix(extensionNameLimit))
         let permissions = Self.permissions(info)
         guard let window = page.windowReady, let text = BrowserPrompts.current else { throw ExtensionIssue.unavailable }
         let alert = NSAlert()
@@ -213,10 +221,11 @@ final class BrowserExtensions: NSObject, WKWebExtensionControllerDelegate {
         changed?()
     }
 
-    func control(id: String, action: String, from page: BrowserAccess) {
+    func control(id: String, action rawAction: String, from page: BrowserAccess) {
+        guard let action = ExtensionAction(rawValue: rawAction) else { return }
         guard !busy, let index = items.firstIndex(where: { $0.id == id }) else { return page.fail("busy") }
         let item = items[index]
-        if action == "run" {
+        if action == .run {
             guard let context = loaded[id] else { return page.fail("action") }
             page.requestTools { [weak page] allowed in
                 guard let page, page.user(), self.loaded[id] === context else { return }
@@ -225,7 +234,7 @@ final class BrowserExtensions: NSObject, WKWebExtensionControllerDelegate {
             }
             return
         }
-        if action == "enable", !item.enabled {
+        if action == .enable, !item.enabled {
             busy = true
             changed?()
             Task {
@@ -238,17 +247,17 @@ final class BrowserExtensions: NSObject, WKWebExtensionControllerDelegate {
             return
         }
         defer { finish() }
-        if action == "pin" || action == "unpin" {
-            items[index].pinned = action == "pin"
+        if action == .pin || action == .unpin {
+            items[index].pinned = action == .pin
             return
         }
-        guard action == "disable" || action == "remove" else { return }
+        guard action == .disable || action == .remove else { return }
         if let context = loaded[id] {
             revoke(context)
             do { try controller.unload(context) } catch { return page.fail("extension") }
             loaded.removeValue(forKey: id)
         }
-        if action == "remove" { items.remove(at: index); return }
+        if action == .remove { items.remove(at: index); return }
         disableRecord(id)
     }
 

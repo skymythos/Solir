@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+const MIN_WIDTH: f64 = 520.0;
+const MIN_HEIGHT: f64 = 560.0;
+
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     pub x: f64,
@@ -29,8 +32,8 @@ impl Frame {
         if ![self.x, self.y, self.width, self.height]
             .iter()
             .all(|v| v.is_finite())
-            || self.width < 520.0
-            || self.height < 560.0
+            || self.width < MIN_WIDTH
+            || self.height < MIN_HEIGHT
         {
             return None;
         }
@@ -94,6 +97,29 @@ pub fn initial(app: &tauri::App) -> Option<Frame> {
                 height: size.height,
             })
         })
+}
+
+pub fn build_main(
+    builder: tauri::WebviewWindowBuilder<'_, tauri::Wry, tauri::App>,
+    frame: Option<Frame>,
+    background: bool,
+) -> tauri::Result<tauri::WebviewWindow> {
+    let Some(frame) = frame else {
+        return builder.build();
+    };
+    let builder = builder.position(frame.x, frame.y);
+    let builder = if background {
+        builder.inner_size(frame.width, frame.height).focused(false)
+    } else {
+        builder.visible(false)
+    };
+    let window = builder.build()?;
+    window.set_size(tauri::LogicalSize::new(frame.width, frame.height))?;
+    window.set_position(tauri::LogicalPosition::new(frame.x, frame.y))?;
+    if !background {
+        window.show()?;
+    }
+    Ok(window)
 }
 
 pub fn save(app: &AppHandle) -> std::result::Result<(), Box<dyn std::error::Error>> {

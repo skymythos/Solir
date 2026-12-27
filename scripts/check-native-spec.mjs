@@ -51,6 +51,7 @@ if (baseMethods.length !== 16 || desktopOnlyMethods.length !== 5 || desktopMetho
 const tauriRoot = path.join(root, "apps/desktop/src-tauri/src");
 const declSrc = fs.readFileSync(path.join(tauriRoot, "bridge.rs"), "utf8");
 const dispatchSrc = fs.readFileSync(path.join(tauriRoot, "lib.rs"), "utf8");
+const nativeSrc = fs.readFileSync(path.join(tauriRoot, "native_commands.rs"), "utf8");
 const sidecarSrc = fs.readFileSync(path.join(tauriRoot, "sidecar.rs"), "utf8");
 const tauriCommands = new Map([
   ["cache.get", "cache_get_raw"],
@@ -63,12 +64,16 @@ const registeredCommands = Array.from(
   dispatchSrc.matchAll(/generate_handler!\s*\[([^\]]*)\]/g),
   (match) => match[1]
 ).join(",");
+const nativeRouteRegistered =
+  /\bnative_commands::stave_native_invoke\b/.test(registeredCommands) &&
+  /\bfn\s+stave_native_invoke\s*\(/.test(nativeSrc) &&
+  /\bparse_native_command\(&method,\s*args\)/.test(nativeSrc);
 function hasTauriRoute(method) {
   const command = tauriCommands.get(method);
-  const generic = new RegExp(`"${method.replace(".", "\\.")}"\\s*=>`).test(dispatchSrc);
+  const generic = new RegExp(`"${method.replace(".", "\\.")}"\\s*=>`).test(nativeSrc);
   if (method === "link.onFrame")
     return !generic && sidecarSrc.includes("window.solirEmitLinkFrame");
-  if (!command) return generic;
+  if (!command) return nativeRouteRegistered && generic;
   return (
     !generic &&
     new RegExp(`\\bfn\\s+${command}\\s*\\(`).test(dispatchSrc) &&

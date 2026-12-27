@@ -1,15 +1,14 @@
-use regex::Regex;
+mod dictionary;
+use dictionary::{dictionary_file, normalize, read_dictionary, save_dictionary, Dictionary, Entry};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::HashSet,
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{mpsc, Arc, Mutex},
+    sync::{Arc, Mutex},
     thread,
-    time::Duration,
 };
 use tauri::{State, Webview};
 
@@ -28,6 +27,7 @@ pub enum Mode {
 #[cfg(target_os = "macos")]
 fn capture(mode: Mode, title: &str) -> Result<Value, String> {
     use std::ffi::{c_char, CStr, CString};
+    use std::sync::mpsc;
     extern "C" {
         fn solir_capture_media(
             mode: *const c_char,
@@ -50,8 +50,8 @@ fn capture(mode: Mode, title: &str) -> Result<Value, String> {
     let (sender, receiver) = mpsc::channel::<Vec<u8>>();
     let context = Box::into_raw(Box::new(sender)) as usize;
     unsafe { solir_capture_media(name.as_ptr(), target.as_ptr(), context, receive) };
-    let bytes = receiver
-        .recv_timeout(Duration::from_secs(15))
+    let bytes = crate::native_wait::Receipt::Capture
+        .receive(receiver)
         .map_err(message)?;
     serde_json::from_slice(&bytes).map_err(message)
 }
@@ -90,128 +90,6 @@ pub async fn capture_appshot(mode: Mode, target_title: Option<String>) -> Result
     })
     .await
     .map_err(message)
-}
-
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
-pub struct Entry {
-    spoken: String,
-    replacement: String,
-}
-
-fn dictionary_file() -> PathBuf {
-    crate::sidecar::resolve_solir_home().join("meta/dictation_dictionary.json")
-}
-
-fn normalize(entries: Vec<Entry>) -> Vec<Entry> {
-    let mut seen = HashSet::new();
-    entries
-        .into_iter()
-        .map(|e| Entry {
-            spoken: e.spoken.split_whitespace().collect::<Vec<_>>().join(" "),
-            replacement: e.replacement.trim().to_string(),
-        })
-        .filter(|e| {
-            !e.spoken.is_empty()
-                && !e.replacement.is_empty()
-                && e.spoken.len() <= 256
-                && e.replacement.len() <= 1024
-                && seen.insert(e.spoken.to_lowercase())
-        })
-        .take(500)
-        .collect()
-}
-
-fn read_dictionary(path: &Path) -> Vec<Entry> {
-    if let Some(entries) = fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-    {
-        return normalize(entries);
-    }
-    [
-        ("so leer", "Solir"),
-        ("proto buf", "Protobuf"),
-        ("work tree", "worktree"),
-        ("clef", "Clef"),
-    ]
-    .into_iter()
-    .map(|(spoken, replacement)| Entry {
-        spoken: spoken.into(),
-        replacement: replacement.into(),
-    })
-    .collect()
-}
-
-fn save_dictionary(path: &Path, entries: &[Entry]) -> std::io::Result<()> {
-    let bytes = serde_json::to_vec_pretty(entries)?;
-    fs::create_dir_all(path.parent().expect("dictionary directory"))?;
-    let tmp = path.with_extension(format!("{}.tmp", rand::random::<u64>()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&tmp)?;
-    let result = file.write_all(&bytes).and_then(|_| file.sync_all());
-    drop(file);
-    result
-        .and_then(|_| fs::rename(&tmp, path))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&tmp);
-        })
-}
-
-struct Dictionary(Vec<(Regex, String)>);
-
-impl Dictionary {
-    fn compile(mut entries: Vec<Entry>) -> Result<Self, String> {
-        entries.sort_by_key(|e| std::cmp::Reverse(e.spoken.len()));
-        let mut rules = Vec::new();
-        for entry in entries {
-            let pattern = entry
-                .spoken
-                .split_whitespace()
-                .map(regex::escape)
-                .collect::<Vec<_>>()
-                .join(r"\s+");
-            rules.push((
-                Regex::new(&format!("(?i){pattern}")).map_err(message)?,
-                entry.replacement,
-            ));
-        }
-        Ok(Self(rules))
-    }
-
-    fn apply(&self, raw: &str) -> (String, usize) {
-        let mut text = raw.to_string();
-        let mut count = 0;
-        for (pattern, replacement) in &self.0 {
-            let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-            let mut end = 0;
-            let mut next = String::new();
-            for hit in pattern.find_iter(&text) {
-                if text[..hit.start()].chars().next_back().is_some_and(is_word)
-                    || text[hit.end()..].chars().next().is_some_and(is_word)
-                {
-                    continue;
-                }
-                if next.len() + hit.start() - end + replacement.len() > 1024 * 1024 {
-                    break;
-                }
-                next.push_str(&text[end..hit.start()]);
-                next.push_str(replacement);
-                count += 1;
-                end = hit.end();
-            }
-            if end > 0 {
-                next.push_str(&text[end..]);
-                text = next;
-            }
-        }
-        (text, count)
-    }
 }
 
 fn speech_helper() -> Option<PathBuf> {
@@ -268,48 +146,28 @@ fn run_audio(binary: &Path, input: &str, engine: &str) -> Result<String, String>
     } else {
         cmd.args(["transcribe", "--wav", input]);
     }
-    let mut child = cmd
+    let child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(message)?;
-    let stdout = child.stdout.take().expect("piped stdout");
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let result = stdout
-            .take(256 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes);
-        let _ = tx.send(result);
-    });
-    let limit = Duration::from_secs(60);
-    let started = std::time::Instant::now();
-    let result = rx.recv_timeout(limit);
-    let usable = matches!(&result, Ok(Ok(bytes)) if bytes.len() <= 256 * 1024);
-    while usable && started.elapsed() < limit {
-        if child.try_wait().map_err(message)?.is_some() {
-            break;
-        }
-        thread::park_timeout(Duration::from_millis(10));
-    }
-    if !usable || started.elapsed() >= limit {
-        let _ = child.kill();
-    }
-    let status = child.wait().map_err(message)?;
-    let data = result.map_err(message)?.map_err(message)?;
-    if !status.success() || !usable {
-        return Err("audio_transcription_failed".into());
-    }
+    let data = crate::native_wait::audio_output(child)?;
     if engine == "whisper-local" {
         return String::from_utf8(data).map_err(message);
     }
-    let output: Value = serde_json::from_slice(&data).map_err(message)?;
+    speech_text(&data)
+}
+
+fn speech_text(data: &[u8]) -> Result<String, String> {
+    let output: Value = serde_json::from_slice(data).map_err(message)?;
+    if output["ok"] != true {
+        return Err("speech_transcription_failed".into());
+    }
     output["text"]
         .as_str()
         .map(str::to_owned)
-        .ok_or("speech_transcription_failed".into())
+        .ok_or_else(|| "speech_transcription_failed".into())
 }
 
 #[tauri::command]
@@ -458,6 +316,16 @@ pub fn dictation_stop(webview: Webview, state: State<'_, MediaState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transcription_requires_an_explicit_final_receipt() {
+        assert!(speech_text(br#"{"text":"pending"}"#).is_err());
+        assert!(speech_text(br#"{"ok":false,"text":"partial","error":"timeout"}"#).is_err());
+        assert_eq!(
+            speech_text(br#"{"ok":true,"text":"final"}"#).unwrap(),
+            "final"
+        );
+    }
 
     #[test]
     fn normalized_phrases_respect_word_boundaries_and_literal_replacements() {

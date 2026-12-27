@@ -1,8 +1,13 @@
 import Foundation
 
+private final class ForwardedProbe: NSObject {
+    @objc func didReceiveNavigation() {}
+}
+
 @main
 struct BrowserStorageChecks {
     static func main() throws {
+        checkDelegateForwarding()
         try checkDownloadPolicy()
         var rules = BrowserRules()
         precondition(rules.askLocation)
@@ -46,6 +51,17 @@ struct BrowserStorageChecks {
         precondition(names.sorted() == ["report (1).pdf","report.pdf"])
         print("Browser policy and download storage checks passed")
     }
+    @MainActor
+    static func checkDelegateForwarding() {
+        let probe = ForwardedProbe()
+        let selector = #selector(ForwardedProbe.didReceiveNavigation)
+        let proxy = BrowserDelegateForwarder(forwarding: probe)
+        precondition(proxy.responds(to: selector))
+        precondition(proxy.forwardingTarget(for: selector) as? ForwardedProbe === probe)
+        proxy.stopForwarding()
+        precondition(!proxy.responds(to: selector) && proxy.forwardingTarget(for: selector) == nil)
+    }
+
     static func checkDownloadPolicy() throws {
         let source = URL(string: "https://example.org/index")!
         let same = URL(string: "https://example.org:443/file")!
