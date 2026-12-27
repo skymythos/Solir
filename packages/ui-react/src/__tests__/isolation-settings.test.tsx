@@ -1,6 +1,6 @@
 import { requestOwner } from "../components/portal/ThreadApproval";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {

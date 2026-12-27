@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { parseExternalAppIntent, selectedFile, fileHandlers } from "./index";
 import { createFileViewerController } from "./controllers/fileViewers";
 import { workbenchTest, testDataViewer } from "./controllers/workbenchTest";

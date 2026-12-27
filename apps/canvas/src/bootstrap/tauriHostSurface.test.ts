@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as ui from "@solir/ui-react";
 import { createObjectGraph } from "@solir/stave";
 import { createDevNativeModules } from "./devNativeModules";

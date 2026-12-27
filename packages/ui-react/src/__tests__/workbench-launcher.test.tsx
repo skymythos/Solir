@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { BlockStructuralDescriptor, WorkspaceFileNode } from "@solir/protocol";
 import type { WorkspaceTabDescriptor } from "@solir/stave";
 import {

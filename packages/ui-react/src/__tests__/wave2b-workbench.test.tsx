@@ -3,7 +3,7 @@ import { TooltipProvider } from "../components/ui/tooltip";
 import { SendPromptRequestSchema } from "@solir/protocol";
 import { PullRequestTab } from "../components/workbench/PullRequestTab";
 import { selectedFile } from "@solir/stave";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
@@ -266,7 +266,7 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
         reviewDecision: "APPROVED",
         isDraft: false,
         checks: [
-          { name: "vitest", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "" },
+          { name: "vite-plus/test", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "" },
           { name: "lint-gate", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "" },
         ],
       })

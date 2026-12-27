@@ -1,7 +1,11 @@
+import fmt from "./.oxfmtrc.json";
+import lint from "./.oxlintrc.json";
 import path from "node:path";
-import { defineConfig } from "vitest/config";
+import { defineConfig } from "vite-plus";
 
 export default defineConfig({
+  fmt,
+  lint,
   resolve: {
     alias: {
       "@solir/dev-liquid-glass": path.resolve(
@@ -16,10 +20,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    include: [
-      "packages/**/*.test.{ts,tsx}",
-      "apps/**/*.test.{ts,tsx}",
-    ],
+    include: ["packages/**/*.test.{ts,tsx}", "apps/**/*.test.{ts,tsx}"],
     globals: false,
   },
 });

@@ -6,7 +6,7 @@ Solir is a local-first workspace for running coding agents. Start a conversation
 
 ## Run the daemon and CLI
 
-Use Go 1.26 and a Unix domain socket. From the repository root, start the standalone daemon in one terminal.
+Use Go 1.27.5 and a Unix domain socket. From the repository root, start the standalone daemon in one terminal.
 
 ```sh
 make run-solird
@@ -28,7 +28,7 @@ The CLI connects to `$SOLIR_HOME/run/solird.sock`. Desktop hosts launch their ow
 
 ## Run the desktop client
 
-Use Node.js 22+, pnpm 9, Rust, Go 1.26 and the platform build tools. Build the macOS client with Xcode and the macOS 26 SDK or later.
+Use Node.js 26.15.1 LTS, pnpm 9, Rust, Go 1.27.5 and the platform build tools. Build the macOS client with Xcode and the macOS 26 SDK or later.
 
 ```sh
 pnpm install --frozen-lockfile

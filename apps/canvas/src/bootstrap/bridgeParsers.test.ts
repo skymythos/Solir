@@ -1,5 +1,5 @@
 import { NATIVE_I18N_BUNDLED_SEQ } from "@solir/i18n";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
   parseApprovalDecision,
   parseBooleanField,

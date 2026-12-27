@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {

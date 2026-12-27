@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
   BootstrapResponseSchema,

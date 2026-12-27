@@ -1,5 +1,5 @@
 import { authorizeReverseApproval } from "./clef/reverseApproval";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
   ApprovalReplySchema,
   ApprovalRequestSchema,

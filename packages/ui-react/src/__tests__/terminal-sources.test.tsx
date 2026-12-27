@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { create, TerminalSourceSchema } from "@solir/protocol";
 import { TerminalPrompt } from "../components/workbench/TerminalPrompt";

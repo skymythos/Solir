@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { createObjectGraph } from "@solir/stave";
 import { createDevNativeModules } from "./devNativeModules";
 import { createWebViewDomHelpers } from "./webviewDomHelpers";

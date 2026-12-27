@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { ClefOp, create, CodeNavigationResponseSchema } from "@solir/protocol";
 import { parseExternalAppIntent, selectedFile, navigationTrail } from "./index";
 import { createNavigationController } from "./controllers/codeNavigation";

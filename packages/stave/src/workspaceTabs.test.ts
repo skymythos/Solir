@@ -1,6 +1,6 @@
 import { durablePanel } from "./state/panelStorage";
 import { selectedFile } from "./state/fileDocuments";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   BootstrapResponseSchema,
   ClefOp,

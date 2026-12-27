@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { parseUnifiedPatch } from "../primitives/diffPatch";
 
 it("does not consume line numbers for no-newline markers", () => {

@@ -57,9 +57,10 @@ function quick(files) {
     const result = spawnSync("gofmt", ["-l", ...go], { encoding: "utf8" });
     check(result.status === 0 && !result.stdout, result.stderr || result.stdout || "gofmt failed");
   }
-  if (format.length) run("node_modules/.bin/oxfmt", ["--check", ...format]);
+  if (format.length)
+    run("node_modules/.bin/vp", ["fmt", "-c", ".oxfmtrc.json", "--check", ...format]);
   if (lint.length)
-    run("node_modules/.bin/oxlint", ["--deny-warnings", "-c", ".oxlintrc.json", ...lint]);
+    run("node_modules/.bin/vp", ["lint", "--deny-warnings", "-c", ".oxlintrc.json", ...lint]);
 }
 
 async function feature(files) {
@@ -106,13 +107,7 @@ async function feature(files) {
   if (python) await execute("python3", ["-B", "scripts/test-solir-quality.py"]);
   if (go.size) await execute("go", ["test", "-p", "2", ...go]);
   if (web.length)
-    await execute("node_modules/.bin/vitest", [
-      "related",
-      "--run",
-      "--maxWorkers=2",
-      "--minWorkers=1",
-      ...web,
-    ]);
+    await execute("node_modules/.bin/vp", ["test", "related", "--run", "--maxWorkers=2", ...web]);
 }
 
 function scope(command, args) {

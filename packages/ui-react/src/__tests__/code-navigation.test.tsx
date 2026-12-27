@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CodeLocationSchema, CodeNavigationResponseSchema, create } from "@solir/protocol";
 import { Choices, focusResult, moveFocus } from "../components/workbench/LocationChoices";

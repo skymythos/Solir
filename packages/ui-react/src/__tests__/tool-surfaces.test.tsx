@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { matchColors, terminalTheme, watchTheme } from "../primitives/terminalTheme";
 import { terminalHref } from "../primitives/terminalInteraction";
 import {

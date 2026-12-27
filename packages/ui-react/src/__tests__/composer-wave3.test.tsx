@@ -5,7 +5,7 @@ import {
   sessionRuntime,
   runtimeModel,
 } from "@solir/stave";
-import { afterEach, describe, expect, it, vi, onTestFinished as afterTest } from "vitest";
+import { afterEach, describe, expect, it, vi, onTestFinished as afterTest } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { indexReviewLines } from "../primitives/reviewRange";
 import { buildSplitDiffRows } from "../primitives/diffPatch";
 import {

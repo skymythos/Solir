@@ -1,5 +1,5 @@
 import { ProjectDecisionAction } from "../components/ProjectDecisionAction";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import {
   BootstrapResponseSchema,

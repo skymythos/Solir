@@ -1,4 +1,4 @@
-import { afterEach, describe, it, vi, expect } from "vitest";
+import { afterEach, describe, it, vi, expect } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ViewerTree } from "../components/workbench/ViewerTree";
 import { ViewerTable } from "../components/workbench/ViewerTable";

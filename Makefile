@@ -70,7 +70,7 @@ check-go-static: check-runner
 	govulncheck $(if $(SOLIR_VULN_DB),-db "$(SOLIR_VULN_DB)") ./...
 
 check-stave:
-	pnpm check:stave
+	pnpm check
 
 # Tier 0: Auto-remediation for mechanical formatting, module, and codegen drift
 fix:

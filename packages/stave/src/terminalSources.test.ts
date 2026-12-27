@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vite-plus/test";
 import type { PtySessionSummary } from "@solir/protocol";
 import { workbenchTest } from "./controllers/workbenchTest";
 import { terminalListPatch, workspaceTerminal, terminalOwner } from "./state/terminal";

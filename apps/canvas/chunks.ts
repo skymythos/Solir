@@ -1,4 +1,4 @@
-import type { Plugin, Rollup } from "vite";
+import type { Plugin, Rolldown } from "vite-plus";
 
 export function splitMermaidParser(): Plugin {
   const engine = [
@@ -26,7 +26,10 @@ export function splitMermaidParser(): Plugin {
   };
 }
 
-export const canvasChunk: Rollup.GetManualChunk = (id, { getModuleInfo }) => {
+export const canvasChunk: NonNullable<Rolldown.OutputOptions["manualChunks"]> = (
+  id,
+  { getModuleInfo }
+) => {
   if (id.endsWith("?langium")) return "langium";
   if (id.includes("/node_modules/pdfjs-dist/")) return "pdfjs";
   if (id.includes("commonjsHelpers")) return "commonjs";

@@ -1,5 +1,5 @@
 import { Profiler, useEffect, useRef } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { act, cleanup, render } from "@testing-library/react";
 import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";

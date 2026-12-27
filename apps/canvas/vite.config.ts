@@ -1,5 +1,5 @@
 import path from "node:path";
-import { defineConfig, type PluginOption, type Rollup, type Alias } from "vite";
+import { defineConfig, type PluginOption, type Rolldown, type Alias } from "vite-plus";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
@@ -44,9 +44,9 @@ export default defineConfig(({ command, mode }) => {
     { find: "@solir/dev-liquid-glass", replacement: devGlassEntry },
     { find: "@solir/dev-host-modules", replacement: devHostEntry },
   ];
-  const rollupOptions: Rollup.RollupOptions = {};
+  const rolldownOptions: Rolldown.RolldownOptions = {};
   if (command === "build" && !isDemo) {
-    rollupOptions.output = { manualChunks: canvasChunk };
+    rolldownOptions.output = { manualChunks: canvasChunk };
     plugins.push(splitMermaidParser());
     alias.push(
       {
@@ -63,7 +63,7 @@ export default defineConfig(({ command, mode }) => {
       port: 5173,
     },
     build: {
-      rollupOptions,
+      rolldownOptions,
       outDir,
       emptyOutDir: true,
       sourcemap: !isEmbed && !isDemo,

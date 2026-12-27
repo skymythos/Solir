@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
   buildNativeI18nSyncPacket,
   SOLIR_I18N_RESOURCES,

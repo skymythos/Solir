@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vite-plus/test";
 import { parseIntentAtBoundary } from "./intents/parse";
 import { parseLibraryEdit, parsePageAction } from "./intents/browserActions";
 import { parseToolOptions } from "./intents/parseToolOptions";

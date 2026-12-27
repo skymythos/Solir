@@ -1,4 +1,4 @@
-import { it, expect, vi } from "vitest";
+import { it, expect, vi } from "vite-plus/test";
 import { appChannel, readApp, type AppRequest } from "../lib/appProtocol";
 const data = {
   uri: "ui://host/overview",

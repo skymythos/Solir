@@ -1,5 +1,5 @@
 import { parseDelimitedGrid } from "../primitives/csvParser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { ChangeSet, Text } from "@codemirror/state";
 import { comparisonText } from "../primitives/comparisonText";
 import { editorSource, editorText } from "../primitives/editorSource";

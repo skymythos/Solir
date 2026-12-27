@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { browserNotes } from "../lib/browserNotes";
 
 it("shows numbered browser comments without losing multiline notes or extra instructions", () => {

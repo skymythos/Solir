@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vite-plus/test";
 import { formatMark, formatLines, draftLink } from "../lib/draftFormatting";
 import { markRegion, pictureUri } from "../lib/imageMarkup";
 import { readTable } from "../primitives/csvParser";
