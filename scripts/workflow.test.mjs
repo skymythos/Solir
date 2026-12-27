@@ -516,6 +516,48 @@ test("CI recovers an unadvertised comparison commit without changing refs", (t) 
   assert.throws(() => prepare("f".repeat(40)));
 });
 
+test("quick CI compares new branches with the default branch and checks a new root in full", (t) => {
+  const { cwd, git } = project(t);
+  const base = (ref, before) =>
+    execFileSync("bash", [resolve("scripts/workflow-ci-base.sh"), before, "main"], {
+      cwd,
+      env: { ...process.env, GITHUB_REF: "refs/heads/" + ref },
+      encoding: "utf8",
+      stdio: "pipe",
+    }).trim();
+  const firstPush = "0".repeat(40);
+  const head = git("rev-parse", "HEAD");
+  git("update-ref", "refs/remotes/origin/main", head);
+  assert.equal(base("topic", firstPush), head);
+  assert.equal(base("main", head), head);
+  const empty = base("main", firstPush);
+  assert.equal(git("cat-file", "-t", empty), "tree");
+  assert.equal(git("diff", "--name-only", empty, "HEAD"), "main.ts\nother.ts");
+  assert.throws(() => base("topic", "HEAD"), /Invalid comparison commit/);
+});
+
+test("pushes and PRs run the quick checks while integration and releases keep full gates", () => {
+  const read = (name) => readFileSync(".github/workflows/" + name + ".yml", "utf8");
+  const quick = read("ci");
+  const integration = read("integration");
+  const deep = read("deep-audit");
+  const make = readFileSync("Makefile", "utf8");
+  assert.match(quick, /^  push:/m);
+  assert.match(quick, /^  pull_request:/m);
+  assert.match(quick, /run: make .*check-ci$/m);
+  assert.match(make, /^check-ci: check-ci-changes check-ci-policy check-workflow$/m);
+  assert.doesNotMatch(quick, /check-gate|check-deep|check-nightly|check-formal|go install/);
+  assert.doesNotMatch(integration, /^  push:/m);
+  assert.match(integration, /merge_group:/);
+  assert.match(integration, /github.event.review.state == 'approved'/);
+  assert.match(integration, /run: make check-gate/);
+  assert.match(integration, /workflow.mjs models --base/);
+  assert.match(read("release-macos"), /uses: \.\/\.github\/workflows\/deep-audit\.yml/);
+  assert.match(read("release-macos"), /build-macos:\s+needs: verify/);
+  assert.match(deep, /if: inputs.release\s+run: make check-deep/);
+  assert.match(deep, /!inputs.release .*\s+run: make check-nightly/);
+});
+
 test("integration runs Go tests and only Nightly adds race and timed fuzzing", () => {
   const make = readFileSync("Makefile", "utf8");
   assert.match(make, /^check-go: check-go-static test-go$/m);
@@ -523,7 +565,7 @@ test("integration runs Go tests and only Nightly adds race and timed fuzzing", (
   assert.match(make, /^check-deep: check-gate check-formal$/m);
   assert.match(readFileSync(".github/workflows/deep-audit.yml", "utf8"), /run: make check-nightly/);
   assert.doesNotMatch(
-    readFileSync(".github/workflows/ci.yml", "utf8"),
+    readFileSync(".github/workflows/integration.yml", "utf8"),
     /check-nightly|\bcheck-fuzz\b|\brace\b/
   );
   assert.doesNotMatch(readFileSync("scripts/solir-quality.py", "utf8"), /["']race["']|check-fuzz/);

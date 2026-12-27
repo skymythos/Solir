@@ -151,11 +151,14 @@ Use `pnpm quality:policy` to check deadline ownership, timer outcomes, branch sh
 | Trigger | Lead action |
 | --- | --- |
 | Edit | Uncached changed check, including syntax, formats and conflict markers. Workers stop here. |
+| Branch push or PR update | Solir Quick CI targets a result within one minute. It runs changed-file checks, source policy and workflow regression tests in parallel. |
 | Feature | Scoped Go packages, related Vitest cases or workflow tests. A 15 s test budget stops automatic expansion. Run a focused type check for public API changes. Report unmatched paths and incomplete checks. |
 | Experience | Exercise relevant real inputs, split widths, themes, DPI, scroll and focus, long data, interruption and return. Observe the actual runtime when claiming a runtime result. |
 | Models | Run affected TLC and Lean targets. Paths are a lower bound. Include indirect guard changes. Report properties and gaps. |
 | Integration | `make check-gate` once per combined candidate. CI and the local runner select models from [shared rules](../scripts/model-scope.json). The runner uses its own rules over candidate changes and the local overlay. Coordinator retains its required two-stage verification and snapshot checks. |
 | Release | `make check-deep` adds all models, NilAway, hygiene, packaging and CLI checks. Use the live probe for host and trust claims. |
 | Nightly | Scheduled `make check-nightly` adds full Race and timed Fuzz. Manual diagnosis of a specific concurrency regression may use a targeted race test. |
+
+Before merging, check the Solir Integration result for the exact candidate. Approval, enabling auto-merge and entering the merge queue each request integration. If no event covered the current revision, run Solir Integration manually for that branch. Manual integration includes all models. The release workflow requires `make check-deep` before starting either macOS build.
 
 A sync with unchanged verified content does not justify repeating a product cycle. Inspect actual diff and source identity. No gate grants permission to execute untrusted code, read credentials, approve a candidate or push. Fail closed when a required check cannot run. Keep deterministic violations in types or guards, declared exceptions in a shrinking inventory and UX judgments in human or agent review.

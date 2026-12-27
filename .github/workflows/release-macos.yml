@@ -20,7 +20,13 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    uses: ./.github/workflows/deep-audit.yml
+    with:
+      release: true
+
   build-macos:
+    needs: verify
     name: Build macOS ${{ matrix.label }}
     strategy:
       fail-fast: false
@@ -195,7 +201,8 @@ jobs:
       - name: Build and verify combined SHA256SUMS.txt
         run: |
           cd release-assets
-          LC_ALL=C ls -1 *.dmg.sha256 | sort | xargs cat > SHA256SUMS.txt
+          export LC_ALL=C
+          cat -- ./*.dmg.sha256 > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Upload assets to GitHub Release

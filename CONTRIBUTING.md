@@ -19,6 +19,7 @@ Follow [the product and verification workflow](docs/workflow.md) before implemen
 | `node scripts/workflow.mjs plan -- <paths>` | Before editing to identify affected checks |
 | `make fix` | When regenerating bindings or dependencies, within the assigned scope |
 | `make check-fast` | Check changed files after an edit |
+| `QUALITY_BASE=<full-commit> make -j3 check-ci` | Reproduce daily push and PR checks against a known base |
 | `node scripts/workflow.mjs feature` | Run focused tests before handoff |
 | `node scripts/workflow.mjs models` | Verify affected formal boundaries |
 | `make check-workflow` | Exercise product review, evidence and verification routing |
@@ -26,6 +27,10 @@ Follow [the product and verification workflow](docs/workflow.md) before implemen
 | `make check-deep` | Release audit with all formal models, NilAway, hygiene and packaging |
 | `make check-nightly` | Scheduled audit including full Race and Fuzz |
 | `make test-e2e` | Exercise the daemon and host handshake in a temporary home |
+
+Solir Quick CI targets one minute from workflow creation to completion. It checks the diff, source policy and workflow contracts in parallel. A new branch uses its common ancestor with the default branch. An independent root uses the empty tree. A missing nonzero base must be fetched successfully.
+
+Solir Integration runs for an approved PR, auto-merge request or merge queue candidate. Before merging, confirm the result covers the current candidate. For a branch without a matching event, run `gh workflow run integration.yml --ref <branch>`. A manual run checks all models. Releases require the deep audit before packaging. Nightly runs add race detection and timed fuzzing.
 
 The complete gate requires the macOS and Rust toolchains. Formal checks use Java, TLC and Lean 4. Set `TLA2TOOLS_JAR` and `LEAN_BIN` if the tools are outside the locations in the Makefile.
 

@@ -102,6 +102,17 @@ check-workflow: check-runner
 check-fast:
 	node scripts/workflow.mjs changed
 
+.PHONY: check-ci check-ci-changes check-ci-policy
+check-ci: check-ci-changes check-ci-policy check-workflow
+
+check-ci-changes:
+	@set -eu; base="$$(bash scripts/workflow-ci-base.sh "$$QUALITY_BASE" "$${DEFAULT_BRANCH:-}")"; \
+	git diff --check "$$base" HEAD -- . ':(exclude)packages/protocol/src/generated/**'; \
+	node scripts/workflow.mjs changed --base "$$base"
+
+check-ci-policy:
+	pnpm quality:policy
+
 check-gate: check-go check-stave test-rust test-swift
 	@echo "CHECK-GATE OK: Go, TS/Stave, Tauri/Rust and Swift checks passed."
 
