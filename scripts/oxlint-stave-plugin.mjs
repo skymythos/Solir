@@ -2,10 +2,6 @@ const ALLOWED_JSX_LITERALS = new Set(["Solir", "ms"]);
 
 const USER_FACING_ATTRS = new Set(["placeholder", "aria-label", "aria-description", "alt", "title"]);
 const SECRET_FIELD_NAME_RE = /^(?:apiKey|api_key|secret|clientSecret|accessToken|authToken|password)$/i;
-const LOGIC_BOUNDARY_NODES = new Set([
-  "BlockStatement", "FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression",
-  "VariableDeclarator", "ReturnStatement", "ExpressionStatement", "AssignmentExpression", "Program",
-]);
 const WRAPPER_EXPR_TYPES = new Set([
   "TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression",
   "TSTypeAssertion", "ParenthesizedExpression", "ChainExpression",
@@ -18,16 +14,6 @@ function isHardcodedProse(raw) {
   if (!text || ALLOWED_JSX_LITERALS.has(text)) return false;
   if (/^[\s0-9+\-.:/·()⌘⌃⌥⇧%#]+$/.test(text)) return false;
   return /[a-zA-Z]{2,}|[\u4e00-\u9fff]/.test(text);
-}
-
-function isDirectJsxExpression(node) {
-  let cur = node.parent;
-  while (cur) {
-    if (cur.type === "JSXExpressionContainer") return true;
-    if (LOGIC_BOUNDARY_NODES.has(cur.type)) return false;
-    cur = cur.parent;
-  }
-  return false;
 }
 
 function getPropertyKeyName(keyNode, computed) {
@@ -201,16 +187,16 @@ export default {
     "no-logic-ternary": {
       meta: {
         type: "problem",
-        docs: { description: "Ban ternary ConditionalExpressions outside direct JSX render/prop expressions." },
+        docs: { description: "Ban conditional expressions in logic, JSX children and attributes." },
         messages: {
-          noLogicTernary: "Ternary expressions are banned outside direct JSX prop/render expressions. Use guard clauses (early return), an exhaustive Record lookup table, or a small helper function.",
+          noLogicTernary: "Ternary expressions are banned, including JSX children and attributes. Use guard clauses (early return), an exhaustive Record lookup table, or a small helper function.",
         },
         schema: [],
       },
       create(context) {
         return {
           ConditionalExpression(node) {
-            if (!isDirectJsxExpression(node)) context.report({ node, messageId: "noLogicTernary" });
+            context.report({ node, messageId: "noLogicTernary" });
           },
         };
       },

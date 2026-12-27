@@ -120,10 +120,11 @@ export function GoodJsx(props: { active: boolean; title: string; onClick: () => 
   return (
     <button
       type="button"
-      data-active={props.active ? "true" : "false"}
+      data-active={String(props.active)}
       onClick={props.onClick}
     >
-      {props.active ? props.title : "idle"}
+      {props.active && props.title}
+      {!props.active && "idle"}
     </button>
   );
 }
@@ -139,18 +140,21 @@ export function goodStoreSelectors(sessionId: string, blockId: string) {
 `
   );
 
-  const bin = path.join(repoRoot, "node_modules/.bin/oxlint");
-  const badRes = spawnSync(bin, ["-c", cfgPath, "--format", "json", badFile], {
+  const bin = path.join(repoRoot, "node_modules/.bin/vp");
+  const badRes = spawnSync(bin, ["lint", "-c", cfgPath, "--format", "json", badFile], {
     encoding: "utf8",
   });
-  const goodRes = spawnSync(bin, ["-c", cfgPath, "--format", "json", goodFile], {
+  const goodRes = spawnSync(bin, ["lint", "-c", cfgPath, "--format", "json", goodFile], {
     encoding: "utf8",
   });
 
-  const badJson = JSON.parse(badRes.stdout || "{}");
-  const goodJson = JSON.parse(goodRes.stdout || "{}");
-  const badDiags = Array.isArray(badJson.diagnostics) ? badJson.diagnostics : [];
-  const goodDiags = Array.isArray(goodJson.diagnostics) ? goodJson.diagnostics : [];
+  function diagnostics(result) {
+    const { diagnostics } = JSON.parse(result.stdout);
+    if (!Array.isArray(diagnostics)) throw new Error("Missing lint diagnostics");
+    return diagnostics;
+  }
+  const badDiags = diagnostics(badRes);
+  const goodDiags = diagnostics(goodRes);
 
   const counts = {};
   for (const d of badDiags) {
@@ -158,7 +162,7 @@ export function goodStoreSelectors(sessionId: string, blockId: string) {
   }
 
   const expected = {
-    "stave(no-logic-ternary)": 2,
+    "stave(no-logic-ternary)": 5,
     "eslint(no-else-return)": 1,
     "eslint(max-depth)": 1,
     "eslint(no-nested-ternary)": 1,
