@@ -10,6 +10,8 @@ import {
   type MessageShape,
 } from "@bufbuild/protobuf";
 
+const maximumFrameIdBytes = 0xffff;
+
 export const FRAME_KIND = {
   HEARTBEAT: 0x05,
   RPC_REQ: 0x10,
@@ -100,7 +102,7 @@ export function decodeProtoFrame<Desc extends DescMessage>(
 
 export function encodeBinaryChunk(id: string, bytes: Uint8Array): Uint8Array {
   const idBytes = textEncoder.encode(id);
-  if (idBytes.byteLength > 0xffff) {
+  if (idBytes.byteLength > maximumFrameIdBytes) {
     throw new Error(`Binary chunk id exceeds 65535 bytes`);
   }
   const out = new Uint8Array(CHUNK_ID_LEN_BYTES + idBytes.byteLength + bytes.byteLength);

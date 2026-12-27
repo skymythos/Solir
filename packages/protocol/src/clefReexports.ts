@@ -185,6 +185,7 @@ export {
 export {
   create,
   fromBinary,
+  isMessage,
   toBinary,
   type DescMessage,
   type MessageInitShape,
